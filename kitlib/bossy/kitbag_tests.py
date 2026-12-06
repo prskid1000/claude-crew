@@ -15,8 +15,8 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L25 store · L126 stability · L325 record · L416 audit · L579 policy · L947 lint TEST-REAL (owner 2026-12-04) ·
-  L968 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L25 store · L129 stability · L330 record · L422 audit · L587 policy · L955 lint TEST-REAL (owner 2026-12-04) ·
+  L976 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, contextlib, datetime, hashlib, io, json, os, re, statistics, sys, tokenize
 import os.path as osp
@@ -50,6 +50,7 @@ def check_id(area, name):
     return hashlib.sha1(f'{area}|{norm(stem(name))}'.encode('utf-8')).hexdigest()[:8]
 
 def when(s):
+    """Parse ISO timestamp string s into UTC-aware datetime, or None."""
     try:
         t = datetime.datetime.fromisoformat(str(s).replace('Z', '+00:00'))
         return t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)
@@ -57,6 +58,7 @@ def when(s):
         return None
 
 def read_rows(path):
+    """Read non-empty JSONL test-history records from path."""
     out = []
     try:
         with open(path, encoding='utf-8') as fh:
@@ -85,6 +87,7 @@ def window_param(key):
     return max(lo, min(hi, v)) if hi else max(lo, v)
 
 def window():
+    """Return configured rolling history retention window duration from params registry."""
     sp = (load_json(osp.join(KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}
     return {'runs': int(window_param('kitTests.stableRuns')), 'days': window_param('kitTests.stableDays'),
             'runsCeil': int(float(param_spec(sp.get('kitTests.stableRuns', '')).get('ceil') or 100)),
@@ -212,6 +215,7 @@ def area_files(kit):
     return out
 
 def kit_files(kit):
+    """List tracked repository files under kit directory via git ls-files."""
     rc, out, _ = git(kit, 'ls-files', timeout=30)
     if not rc:
         return [x for x in out.split('\n') if x]
@@ -234,6 +238,7 @@ def keep_reasons(kit, texts=None):
     return out
 
 def stats(kit=None, rows=None, now=None):
+    """Aggregate pass/fail/runtime test stats per area over the configured history window."""
     kit, now = kit or KIT_DIR, now or datetime.datetime.now(datetime.timezone.utc)
     w, path = window(), store_path(kit)
     rows = read_rows(path) if rows is None else rows
@@ -335,6 +340,7 @@ def streak_obs(prev, now):
         param_obs('kitTests.stableDays', (now - first).total_seconds() / 86400, 'area')
 
 def record(run, path=None, now=None):
+    """Append a completed test run summary row to kit-tests history JSONL store."""
     if not path and not osp.isfile(store_path()):   # the store's first run: the history the logs still hold
         import_logs()
     path, now = path or store_path(), now or datetime.datetime.now(datetime.timezone.utc)
@@ -507,6 +513,7 @@ def replay(kit, n, tier):
     return out
 
 def audit(kit, flags):
+    """Evaluate area coverage/staleness/runtime policy checks and emit audit findings."""
     texts, w = area_files(kit), window()
     rows, logs = read_rows(store_path(kit)), kit_path('logs', kit=main_clone(kit))
     keep, secs = keep_reasons(kit, texts), area_seconds(rows, logs)
@@ -552,6 +559,7 @@ def audit(kit, flags):
     return 0
 
 def audit_md(r):
+    """Render kit-tests audit summary data as Markdown."""
     p, h = r['pick'], r['history']
     L = [f"# Kit tests audit {kit_stamp('display')}", '',
          f"History: {h['rows']} area rows since {h['from'][:10] or '-'} ({h['path']}); window {r['window']['runs']} runs / {r['window']['days']:g} days.",
@@ -1014,6 +1022,7 @@ def lint_hook(k, problems, flags):
 
 # ---- command
 def cmd_tests(a):
+    """CLI handler for `kitbag.py tests` (stats, audit, pick, gap)."""
     flags, rest = parse_opts(a, {'--out', '--commits', '--project', '--dir', '--base', '--build', '--tree'})
     verb = rest[0] if rest else ''
     if verb == 'record':

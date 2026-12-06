@@ -1,4 +1,4 @@
-"""decide (port of bossy.py Invoke-Decide): decision pauses; only the asking item waits. Actions: ask, list, answer, wait,
+"""decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision · 2 usage.
 Sections: L18 helpers · L86 ask · L132 list · L155 answer · L214 wait · L233 record · L275 check · L370 verb"""
@@ -375,6 +375,7 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
            json_=False, fyi=False, ask=False, max_: int = 4, kind: Literal['decision', 'envfix'] = 'decision', task='', mrs: list = None, commit='',
            parent_id='', rationale='', gate='', source: Literal['', 'askuser', 'chat'] = '', max_hours: int = 12, use=False, supersedes: list = None,
            link='', no_publish=False, propose=False, approve='', revoke='', context='', diagnostic='', rule='', pick_rx='', text=''):
+    """Execute a `bossy decide` action (ask, list, answer, wait, watch, record, check, publish, rules)."""
     d = paths.kit_path('decisions', create=True)
     alias = util.id_alias
     sup_ids = [alias(s, d) for s in config.split_list(supersedes or [])]

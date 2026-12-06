@@ -46,7 +46,7 @@ def _has_mig(range_, repos, brief_repos):
 
 @cli.aliases(task=['Item'])
 def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range_='', mandate: list = None, only: list = None, skip='', complex_=False):
-    """Invoke-BugBrief."""
+    """Run concise multi-agent bug diagnosis briefing for a task/run."""
     if not task:
         cli.stop('bugbrief: -Task <id> missing')
     c = config.conf()
@@ -157,7 +157,7 @@ def _ps(v):
 @cli.whole('options')
 def debate(action: Literal['start', 'brief', 'ask'] = None, *, file='', run='', agent='coordinator', item='', question='', options: list = None,
            why='owner', owner=False, side: Literal['A', 'B', 'revy'] = 'A', round_: int = 0):
-    """Invoke-Debate."""
+    """Orchestrate structured debate review across options and return summary lines."""
     d_dir = osp.join(paths.kit_path('decisions', create=True), 'debates')
     os.makedirs(d_dir, exist_ok=True)
 

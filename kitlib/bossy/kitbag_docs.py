@@ -626,6 +626,7 @@ DESTINATIONS = {   # built-in adapters: the kit's own writers
 
 
 def cmd_doc(argv):
+    """CLI handler for `kitbag.py doc` (schema, fill, render, read, check, testplan)."""
     verb, rest = (argv[0], argv[1:]) if argv else ('', [])
     if verb == 'check':
         p = check_defs(update='--update' in rest)

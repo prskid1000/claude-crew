@@ -5,7 +5,7 @@
 Inputs: supervise.osTimer (unset: health offers it · true: health keeps it installed · false: off · or a scheduler name).
 Outputs: <state>/programs/os-timer.json (installed adapter name minutes at lastTick result); one OS task per kit folder.
 Exit codes: 0 ok · 1 install / uninstall / tick failed, status missing or stale · 2 usage.
-Sections: L17 adapters · L134 state · L220 verb"""
+Sections: L17 adapters · L136 state · L222 verb"""
 import contextlib, datetime, hashlib, os, os.path as osp, re, sys, time
 from typing import Literal
 from xml.sax.saxutils import escape, unescape
@@ -16,6 +16,7 @@ from bossy.lib import util
 
 # ---- adapters: scheduler windows (Task Scheduler XML), cron, launchd, none; verbs install, uninstall, status
 def adapter_name():
+    """Return configured lowercase supervise.osTimer adapter name."""
     v = str(config.setting('supervise.osTimer', '') or '').strip().lower()
     if v == 'false':
         return 'none'
@@ -25,7 +26,7 @@ def adapter_name():
 
 
 def beat_args(minutes):
-    """Get-KitOsBeatArgs: one task per kit folder (several workspaces share a machine); the task runs python tick.py (owner 2026-12-03)."""
+    """Compute OS-timer task name and command arguments executing tick.py for this kit folder."""
     py = proc.python_exe()
     tp = osp.join(paths.KITLIB, 'bossy', 'tick.py')
     tick = f'-X utf8 "{tp}"'
@@ -41,13 +42,13 @@ def stale_script(command, script):
 
 
 def sched_cmd(exe, args=(), stdin=None):
-    """Invoke-KitSchedCmd: tests replace it (no real scheduling) -> {code, out}."""
+    """Invoke OS scheduler CLI command (overridable in tests) -> {code, out}."""
     r = proc.run_exe(exe, list(args), timeout=60, stdin=stdin)
     return {'code': r.code, 'out': '\n'.join(x for x in (r.out, r.err) if x).strip()}
 
 
 def cron_lines(name):
-    """Get-KitCronLines: the table minus this kit's line (no table yet: crontab -l exits 1)."""
+    """Return existing crontab lines excluding this kit's scheduled entry."""
     r = sched_cmd('crontab', ['-l'])
     return [x for x in r['out'].splitlines() if x and not re.search(r'#\s*' + re.escape(name) + r'\s*$', x)] if r['code'] == 0 else []
 
@@ -76,6 +77,7 @@ def launch_agent_dir():   # tests replace it
 
 
 def launch_plist(a):
+    """Render macOS launchd plist XML definition for scheduled tick.py execution."""
     argv = '\n'.join(f'    <string>{escape(str(x))}</string>' for x in [a['exe']] + a['argv'])
     return (f'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
             f'<plist version="1.0">\n<dict>\n  <key>Label</key><string>{escape(a["name"])}</string>\n  <key>ProgramArguments</key>\n  <array>\n{argv}\n  </array>\n'
@@ -148,7 +150,7 @@ def aside_minutes():
 
 
 def next_sweep(at, now=None):
-    """Get-KitOsBeatNextSweep: its first tick (lastTick + k x minutes) at least a beat after at; None when off or not ticking."""
+    """Compute next expected OS-timer sweep timestamp after `at`, or None when disabled/stopped."""
     import math
     now = now or util.now()
     s = read_beat()
@@ -166,7 +168,7 @@ def _is_worktree():
 
 
 def set_beat(on, minutes=0):
-    """Set-KitOsBeat: install / uninstall -> one line, never raises (health calls it)."""
+    """Install or uninstall the OS-timer task cleanly without raising."""
     ad = adapter_name()
     a = beat_args(minutes or util.param('supervise.osTimerTickMinutes'))
     if on and _is_worktree():
@@ -186,7 +188,7 @@ def set_beat(on, minutes=0):
 
 
 def tick():
-    """Invoke-KitOsBeatTick: a paused kit skips; supervise in a child (its -Brief exits); no model call anywhere."""
+    """Execute one OS-timer supervise beat in a child process (skipping when paused; zero model calls)."""
     s = read_beat()
     s['lastTick'] = paths.kit_stamp()
     with contextlib.suppress(Exception):   # paused or stepped aside too: the dashboard stays served (owner 2026-12-03)
@@ -219,6 +221,7 @@ def tick():
 
 # ---- verb: bossy.py heartbeat
 def heartbeat(action: Literal['install', 'uninstall', 'status', 'tick'], *, minutes: float = 0):
+    """Manage `bossy.py heartbeat` OS-timer task installation, status, and manual ticks."""
     if action in ('install', 'uninstall'):
         o = set_beat(action == 'install', minutes if action == 'install' else 0)
         print(f'heartbeat: {o}')
@@ -246,7 +249,7 @@ def heartbeat(action: Literal['install', 'uninstall', 'status', 'tick'], *, minu
 
 
 def os_beat_health():
-    """Get-KitOsBeatHealth (SessionStart): ticked within 2 intervals; gone or running a moved tick.py -> reinstalled; never installed -> the install line; else None."""
+    """Verify OS-timer task health on SessionStart (reinstalling if missing or moved), returning status message or None."""
     ad, s = adapter_name(), read_beat()
     orch = osp.join(paths.KITLIB, 'bossy', 'bossy.py')
     if ad == 'none' or s.get('installed') is False:   # off, or removed on purpose

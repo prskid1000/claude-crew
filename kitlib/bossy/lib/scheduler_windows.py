@@ -14,6 +14,7 @@ def _cmd(args):
 
 
 def task_xml(a):
+    """Render Windows Task Scheduler XML definition for scheduled beat execution."""
     start = (datetime.datetime.now() + datetime.timedelta(minutes=1)).strftime('%Y-%m-%dT%H:%M:%S')
     lim = int(util.fparam('supervise.osTimerLimitMinutes'))
     con = osp.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'conhost.exe')
@@ -29,6 +30,7 @@ def task_xml(a):
 
 
 def install(a, verb=None):
+    """Install or update Windows Task Scheduler beat task via schtasks /Create."""
     f = osp.join(paths.kit_path('tmp', create=True), f"{a['name']}.xml")
     with open(f, 'w', encoding='utf-16') as fh:
         fh.write(task_xml(a))
@@ -42,6 +44,7 @@ def install(a, verb=None):
 
 
 def uninstall(a, verb=None):
+    """Delete Windows Task Scheduler beat task if present."""
     if _cmd(['/Query', '/TN', a['name']])['code'] == 0:
         r = _cmd(['/Delete', '/F', '/TN', a['name']])
         if r['code']:
@@ -49,6 +52,7 @@ def uninstall(a, verb=None):
 
 
 def status(a, verb=None):
+    """Query status, schedule state, and last run result of Windows scheduled task."""
     r = _cmd(['/Query', '/TN', a['name'], '/V', '/FO', 'LIST'])
     if r['code']:
         return {'installed': False}

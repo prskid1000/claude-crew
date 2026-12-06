@@ -90,6 +90,7 @@ def _ls(d):
 # ---- verb
 def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, worktree_root: Optional[list] = None, worktree_idle_hours: float = 2,
             detail=False):
+    """Clean stale temp artifacts, idle worktrees, logs, and temporary files."""
     os_tmp = tempfile.gettempdir().rstrip('\\/')   # arch-ok: reads the OS temp (Claude's own temp, kit leftovers from before <runtime>/tmp)
     roots = config.split_list(worktree_root) if worktree_root else config.conf().worktree_roots
     mark = paths.kit_path('last-cleanup', create=True)

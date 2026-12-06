@@ -1,4 +1,4 @@
-"""Supervise resources (port of bossy/lib/supervise_resources.py): the machine's shared resources for bossy.py: build gate
+"""Supervise resources: the machine's shared resources for bossy.py: build gate
 holders and queue, repeated build failures, the file cache flush (gate.cacheFlush), phone / slot / env leases, QA seats and claims,
 test browsers, idle daemons (cleanup.idleDaemons), the RAM rows of the supervise report, agents' background shells (ORPHAN /
 STALLED, -AutoFix kills, never a shell whose agent holds or waits in the land queue), the dashboard data (write_supervise_html),
@@ -6,13 +6,11 @@ seats and leases in board show and recover, release (every lease of an agent), l
 pause / pause -Status and its finisher, finished runs closed, the kit origin's branch protection.
 Hooks (bossy.lib.hooks) take keywords: auto_fix, sw (bossy.lib.supervise.Sweep: now epoch, state, board_active, deadline), quiet;
 cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, hours)). They return lines and flag dicts.
-Not ported here: Format-KitSuperviseHtml + Get-KitSupervisePageCss (the page renderer, L700-1144 of the ps1): it renders the
-cards of supervise-stats / usage / task-clock / settings-edit by dynamic scope; write_supervise_html hands the json to
-dash_live.write_dash_files, which renders once that renderer is ported.
+Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L1017 shells · L1460 page · L2296 release ·
-  L2418 lines · L2459 cleanup · L2594 launch · L2709 pause · L2986 origin · L3028 page assets
+Sections: L26 helpers · L174 land · L207 reap · L222 builds · L311 supervise · L1010 shells · L1447 page · L2280 release ·
+  L2401 lines · L2442 cleanup · L2576 launch · L2691 pause · L2966 origin · L3008 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -80,7 +78,7 @@ def flag(level, what, action, **cols):
 
 
 def kit_cmd(name):
-    """$KitCmd.<name> as an argv: python -X utf8 the skill's .py entry, [] when absent (orch bossy, dev crafty, local envy,
+    """Command argv for tool role `name`: python -X utf8 <skill>.py, or [] when absent (orch bossy, dev crafty, local envy,
     swarm phoney, qa pokey)."""
     skill = {'orch': 'bossy', 'dev': 'crafty', 'local': 'envy', 'swarm': 'phoney', 'qa': 'pokey'}.get(name, name)
     py = osp.join(paths.KITLIB, skill, f'{skill}.py')
@@ -94,6 +92,7 @@ def kit_cmd_text(name):
 
 
 def run_cmd(name, args, timeout=180):
+    """Run a kit tool subcommand with its resolved argv and return the ExeResult."""
     argv = kit_cmd(name)
     if not argv:
         return proc.ExeResult(127, '', f'{name}: no entry')
@@ -104,7 +103,7 @@ _PROCS = {}
 
 
 def sweep_procs(fresh=False):
-    """Get-KitSweepProcs: one process snapshot per sweep: [{pid, ppid, name, cmd, created (aware), ws (bytes), cpu (s)}]."""
+    """Return one cached process snapshot per sweep: [{pid, ppid, name, cmd, created (aware), ws (bytes), cpu (s)}]."""
     if fresh or 'all' not in _PROCS:
         import psutil
         out = []
@@ -131,7 +130,7 @@ def _read(f):
 
 
 def gate_ledger():
-    """Get-KitGateLedger (_kit.gate, area core): the ledger folder."""
+    """Return the build-gate ledger folder path via _kit.gate."""
     fn = util._core('gate', 'gate_ledger')
     return fn() if fn else paths.kit_path('build-gate')
 
@@ -155,7 +154,7 @@ def _ledger_entries(queue=False):
 
 
 def _live(o):
-    """Test-KitLive (_kit.leases, area core)."""
+    """Return whether a lease row's holder is alive via _kit.leases."""
     fn = util._core('leases', 'live')
     if fn:
         return fn(o)
@@ -168,13 +167,13 @@ def _live(o):
 
 
 def _update_lease(o):
-    """Update-KitLease (_kit.leases): True while a holder lives or its grace runs (graceLeft / graceMin set)."""
+    """Return True while a lease holder lives or its grace window remains active."""
     return _need('_kit.leases:update_lease')(o)
 
 
 # ---- land: who holds or waits in the land queue (<state>/runtimes/locks.json {held: {lock: entry}, waiting: [entry]})
 def land_line(state=None):
-    """The land queue's entries, holder first: [{agent | holder, session, dir, ...}] (lib/kit_admin.py Get-KitLandLine)."""
+    """Return land queue entries, holder first: [{agent | holder, session, dir, ...}]."""
     st = state if isinstance(state, dict) else (jsonio.read_json(paths.kit_path('locks'), {}) or {})
     held = (st.get('held') or {}) if isinstance(st.get('held'), dict) else {}
     out = [held[LAND_LOCK]] if isinstance(held.get(LAND_LOCK), dict) else []
@@ -207,9 +206,8 @@ def held_dirs(board, state=None):
 
 # ---- reap: may -AutoFix kill this orphan shell?
 def reap_ok(owner, land=None, pid=None, made=None, cmd='', dirs=()):
-    """owner: Get-KitShellOwner's {name, session?, finished, live}; False when its agent (name or session) is in the land queue,
-    its command works in a held worktree (held_dirs), or the shell's pid is no longer the process that started at `made`
-    (a reused PID: never the same shell)."""
+    """Check whether an orphan shell owned by `owner` ({name, session?, finished, live}) may be reaped; False when in the
+    land queue, working in held dirs, or the shell PID restarted after `made`."""
     land = land_agents() if land is None else land
     if str(owner.get('name') or '') in land or (owner.get('session') and str(owner['session']) in land):
         return False
@@ -223,7 +221,7 @@ def reap_ok(owner, land=None, pid=None, made=None, cmd='', dirs=()):
 
 # ---- builds: repeated failures, cache flush
 def build_failures(hist, now, log_rows=(), minutes=60):
-    """Get-KitBuildFailures: keys with 3 failed builds in a row -> {key, who}, unless 60+ min old, agent gone or green since."""
+    """Detect keys with 3 failed builds in a row -> {key, who}, ignoring >60 min old, gone agents, or later green runs."""
     out = []
     for k, rows in (hist or {}).items():
         last = list(rows or [])[-3:]
@@ -284,7 +282,7 @@ def _mem():
 
 
 def cache_flush(wait_min, mem, now, timeout_sec=120):
-    """Invoke-KitCacheFlush: gate head waited 10+ min, file cache 25%+ of RAM: run gate.cacheFlush, max once per gate.flushEveryMinutes."""
+    """Flush OS file cache via gate.cacheFlush when gate head waits 10+ min and cache >= 25% of RAM (rate-limited)."""
     cmd = str(config.setting('gate.cacheFlush', '') or '').strip()
     if not cmd or wait_min < 10:
         return None
@@ -312,7 +310,7 @@ def cache_flush(wait_min, mem, now, timeout_sec=120):
 
 # ---- supervise: resource flags and report rows
 def run_live(d, records):
-    """Test-KitRunLive: a holder lives, or its folder got a .jsonl write within supervise.stuckMinutes."""
+    """Return True if a run holder is alive or its folder received a .jsonl write within supervise.stuckMinutes."""
     if any(r and util.holder_alive(r) is True for r in records or []):
         return True
     q = time.time() - 60 * _p('supervise.stuckMinutes')
@@ -320,7 +318,7 @@ def run_live(d, records):
 
 
 def stuck_flags(rows, now, stuck_min):
-    """Get-KitStuckFlags: STUCK rows (agents and steps): WATCH, ACT from 3x the threshold."""
+    """Collect STUCK flags (agents and steps): WATCH at threshold, ACT from 3x the threshold."""
     big = sys.maxsize
     for r in rows or []:
         if r.get('state') != 'STUCK' or r.get('left'):
@@ -346,9 +344,8 @@ def qa_run_held(run):
 
 
 def qa_question_flags(now=None, held=None):
-    """Get-KitQaQuestionFlags: a tester's question in <qa-runs>/<run>/lead-notes.md with no later line of its code, older than
-    qa.questionWatchMinutes; only for a run with a live holder (coordinator 2026-12-04: a stopped run's open question reached the
-    owner as live); held(run) -> bool, default qa_run_held."""
+    """Yield WATCH flags for unanswered tester questions in <qa-runs>/<run>/lead-notes.md older than
+    qa.questionWatchMinutes on runs with a live holder."""
     now = _dt(now) or util.now()   # the sweep passes a naive local time: aware, like the file times
     held = held or qa_run_held
     seen = {}
@@ -382,9 +379,8 @@ def qa_question_flags(now=None, held=None):
 
 
 def qa_left_out_flags(now=None, cleared=None, room=None):
-    """Get-KitQaLeftOutFlags: LEFT-OUT tasks with a fix route until a newer run covers them or the live task no longer has the
-    gap (cleared(id, reason) -> bool, default prepare.left_out_cleared; run.json is a snapshot; one live tracker call each, so
-    only while room() > 0: the beat's supervise.apiCallsPerBeat, default process_gates.api_room); IN TEST UNTESTED past qa.untestedHours."""
+    """Flag LEFT-OUT tasks with a fix route until covered by a newer run or cleared on the live tracker (rate-limited by
+    room() / supervise.apiCallsPerBeat), and flag IN TEST UNTESTED past qa.untestedHours."""
     now = _dt(now) or util.now()
     cleared = cleared or _need('pokey.lib.prepare:left_out_cleared')
     room = room or _need('crafty.lib.process_gates:api_room')
@@ -432,7 +428,7 @@ def qa_left_out_flags(now=None, cleared=None, room=None):
 
 
 def set_flag_age(flags, state, now):
-    """Set-KitFlagAge: every ACT / WATCH flag's age since its text first showed (state.flagSeen; gone over flagGapMinutes restarts)."""
+    """Track how long each ACT / WATCH flag text has been active (restarts if absent > flagGapMinutes)."""
     key = _need('crafty.lib.supervise_report:flag_key')
     seen = state.get('flagSeen') if isinstance(state.get('flagSeen'), dict) else {}
     keep = {}
@@ -451,7 +447,7 @@ def set_flag_age(flags, state, now):
 
 
 def deny_who(d, rows):
-    """Get-KitDenyWho: a guard deny's agent."""
+    """Return the agent associated with a guard deny event."""
     if str(d.get('agent') or '').strip():
         return str(d['agent'])
     i, sid = str(d.get('agentId') or ''), str(d.get('session') or '')
@@ -462,7 +458,7 @@ def deny_who(d, rows):
 
 
 def wasted_trips(denies, rows, mx=3):
-    """Format-KitWastedTrips: denies per agent; 'denied again' = its next try within 5 min was denied too."""
+    """Summarize guard denies per agent (flagged as denied again when retried within 5 min)."""
     groups = {}
     for d in denies:
         groups.setdefault(deny_who(d, rows), []).append(d)
@@ -475,7 +471,7 @@ def wasted_trips(denies, rows, mx=3):
 
 
 def pause_flags(pauses, active, wf_agents):
-    """Get-KitPauseFlags: an active pause whose runs work (relaunched by hand)."""
+    """Flag an active pause whose runs are still working (e.g. relaunched manually)."""
     for p in (p for p in pauses or [] if p.get('state') == 'paused'):
         hit = list(dict.fromkeys(a.get('run') for a in active or [] if not a.get('paused') and util.pause_covers(p, str(a.get('run') or ''))))
         if hit or (p.get('run') == '*' and str(p.get('kind')) != 'kit' and wf_agents):
@@ -497,7 +493,7 @@ def _tree_gb(root, kids, seen):
 
 
 def supervise_guard_resources(auto_fix=False, sw=None):
-    """Get-KitSuperviseGuardResources: flags, sweep lines, report rows (dicts with name/by/gb), {'ramNeed': GB} (section 3)."""
+    """Collect guard resource flags, sweep lines, report rows, and max RAM need."""
     out, rows, grace = [], [], {}
     now = _now(sw)
     state = sw.state if sw is not None else {}
@@ -772,7 +768,7 @@ def _browser_sweep(agent, timeout):
 
 
 def supervise_flags_kit_todo(auto_fix=False, sw=None, board=None):
-    """Get-KitSuperviseFlagsKitTodo: open '- [ ]' lines in <agents>/kitty/kit-*.md and no kitty on the board (bossy K1)."""
+    """Supervise hook: flag open '- [ ]' items in <agents>/kitty/kit-*.md when no kitty is on the board."""
     td = osp.join(paths.kit_path('agents'), 'kitty')
     board = board if board is not None else (getattr(sw, 'board_active', None) or _json_files(paths.kit_path('board')))
     if not osp.isdir(td):
@@ -787,7 +783,7 @@ def supervise_flags_kit_todo(auto_fix=False, sw=None, board=None):
 
 
 def supervise_flags_prior(auto_fix=False):
-    """Get-KitSuperviseFlagsPrior: a WATCH per prior-gate override this beat whose hits hold other work."""
+    """Raise one WATCH per prior-gate override this beat whose hits hold other work."""
     briefs, out = None, []
     beat = _need('_kit.leases:beat_minutes')()
     for e in log.read_log(['calls'], util.now() - datetime.timedelta(minutes=float(beat))):
@@ -810,7 +806,7 @@ def supervise_flags_prior(auto_fix=False):
 
 
 def prior_foreign(entry, briefs):
-    """Get-KitPriorForeign: hits not its own (tagged), named in a live launch with it or as a sibling subtask."""
+    """Return foreign prior-gate hits (not owned by the current step) from live launches or sibling subtasks."""
     tag = str(config.conf().tracker_tag or '')   # tracker.branchTag (was a TrackerTag attr no conf has: always '')
     has = lambda t, i: bool(re.search(rf'(?i)(?<![A-Za-z0-9]){re.escape(str(i))}(?![A-Za-z0-9])', str(t or '')))
     parent_of = lambda i: str(((jsonio.read_state(paths.task_file(str(i))) or {}).get('spec') or {}).get('parent') or '')
@@ -834,8 +830,7 @@ _TRACK_NO_MRS = {}
 
 
 def no_mrs(started, results, label, result, summary, tracking=None):
-    """Test-KitNoMrs: NO MRS (ended runs only): mrs [] saying not done; stale when another step of its item has MRs or a named
-    done / deferred task is open in tracking with an MR in its worktrees' repo."""
+    """Return True if an ended step has empty MRs stating not done, unless another sibling or open tracked task already has MRs."""
     if result.get('mrs') is None or list(result.get('mrs') or []) or not re.search(r'(?i)not done|no MRs', str(summary or '')):
         return False
     item_of = lambda l: str(l or '').split(':', 1)[-1].split('@')[0]
@@ -873,8 +868,7 @@ def land_log_gone(row, line):
 
 
 def resource_rows(since=None):
-    """Get-KitResourceRows: a row per resource from leases.jsonl (holder = unreleased acquire < windowHours; lanes from lease files);
-    quiet = minutes no holder lived."""
+    """Yield one status row per resource from leases.jsonl and active phone lease files."""
     held, last = {}, {}
     win = _p('supervise.windowHours')
     now = util.now()
@@ -914,7 +908,7 @@ def resource_rows(since=None):
 
 
 def resource_table(rows):
-    """Format-KitResourceTable."""
+    """Format resource status rows as a Markdown table."""
     rows = list(rows or [])
     if not rows:
         return []
@@ -925,8 +919,7 @@ def resource_table(rows):
 
 
 def untracked_mr_flag(state, now, within=lambda: True):
-    """Get-KitUntrackedMrFlag: ONE WATCH for the owner's MRs merged in windowHours that no task tracks; each repo's host list
-    cached 2 beats (min supervise.claimTtlMinutes), the login supervise.hostUserHours; 2 lists a beat at most, oldest first."""
+    """Return ONE WATCH for owner MRs merged in windowHours not tracked by any task (repo host lists cached 2 beats, max 2/beat)."""
     from _kit import host
     um = state.get('untrackedMrs') if isinstance(state.get('untrackedMrs'), dict) else {}
     if not isinstance(um.get('repos'), dict):
@@ -1016,7 +1009,7 @@ def untracked_mr_flag(state, now, within=lambda: True):
 
 # ---- shells: agents' background shells (Shells table, ORPHAN / STALLED, -AutoFix kills)
 def shell_command(cl):
-    """Get-KitShellCommand: body of the harness's eval '...' (bash), else after -Command / -c."""
+    """Extract the inner command body from an eval or -Command / -c shell invocation."""
     c = str(cl or '')
     m = re.search(r"(?s)\beval '(.*)'\s*(<\s*/dev/null\s*)?&&\s*pwd -P", c) or re.search(r"(?s)\beval '(.*)'", c)
     if m:
@@ -1039,7 +1032,7 @@ _PRE = re.compile(r"^\s*(?:(?:cd|Set-Location|pushd|export)\s+(?:\"[^\"]*\"|'[^'
 
 
 def shell_short(cmd):
-    """Get-KitShellShort: table cell: quoting undone, cd / export preambles skipped, heredoc as '<cmd> <<EOF (heredoc, N lines)', 60 chars."""
+    """Format a shell command into a compact 60-char table cell."""
     lines = re.split(r'\r?\n', str(cmd or '').replace("'\"'\"'", "'").replace("'\\''", "'"))
     for i, s in enumerate(lines):
         for _ in range(9):
@@ -1062,7 +1055,7 @@ def shell_short(cmd):
 
 
 def shell_dir(cmd):
-    """Get-KitShellDir: work dir: first cd, else -Dir (Git Bash /d/x -> D:/x); '' if unknown or relative."""
+    """Extract the working directory from leading `cd` or `-Dir`, normalized for Windows."""
     c = str(cmd or '')
     m = re.search(r"(?:^|[\s;&|(])(?:cd|Set-Location|pushd)\s+(\"[^\"]+\"|'[^']+'|[^\s;&|)]+)", c, re.I) or re.search(r"\s-Dir\s+(\"[^\"]+\"|'[^']+'|[^\s;&|)]+)", c, re.I)
     if not m:
@@ -1076,7 +1069,7 @@ def shell_dir(cmd):
 
 
 def agent_cli(p):
-    """Test-KitAgentCli: an agent CLI (claude, or node running Claude Code)."""
+    """Return True if a process record is an agent CLI (claude or node running Claude Code)."""
     if not p:
         return False
     n = str(p.get('name') or '')
@@ -1085,7 +1078,7 @@ def agent_cli(p):
 
 
 def agent_shells(procs):
-    """Get-KitAgentShells: shells whose parent is an agent CLI; never this sweep's own chain."""
+    """Return background shells whose parent is an agent CLI, excluding this sweep's own process chain."""
     by_id = {p['pid']: p for p in procs}
     mine, q, i = set(), by_id.get(os.getpid()), 0
     while q and q['pid'] not in mine and i < 64:
@@ -1173,8 +1166,7 @@ def _full(x):
 
 
 def shell_owner(tx, board):
-    """Get-KitShellOwner: main transcript = coordinator; step finished = journal result; subagent = .meta.json finished; board entry:
-    finished once left, live while its holder runs."""
+    """Resolve shell ownership and finished state from coordinator transcript, workflow journal, .meta.json, and board entries."""
     if not tx:
         return {'name': 'unknown', 'finished': False, 'coordinator': False}
     root = _transcript_root('claude').get('dir')
@@ -1227,10 +1219,7 @@ def _kill_shell(pid, tree):
 
 
 def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_seconds=2.0, read_only=False, sample_all=False, kill=None):
-    """Get-KitShellSweep: ORPHAN (owner finished, not live, tree not busy, idle idle.graceMinutes; or dir gone), STALLED (no CPU, IO or
-    output growth for supervise.shellStuckMinutes). -AutoFix kills on the 2nd gone sweep, or the 1st if no poll loop and owner idle
-    20+ min, never a shell whose agent holds or waits in the land queue (reap_ok). read_only (bossy shells): no kill, no learning.
-    Returns {rows, flags}; state['shells'] keeps ended shells for supervise.finishedMinutes."""
+    """Audit agent background shells for ORPHAN and STALLED states; -AutoFix reaps safe shells not held in the land queue."""
     procs = sweep_procs() if procs is None else procs
     sampler = sampler or _stats('proc_sample')
     kill = kill or _kill_shell
@@ -1402,9 +1391,7 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
 
 
 def stop_left_shells(entry, procs=None, hits=None, kill=None, board=None, land_state=None):
-    """Stop-KitLeftShells: board leave: only the leaving session's own background shells (its row's transcript, started after
-    it joined, child of its holder process) killed with their trees; never one whose transcript another live row or the coordinator
-    shares, whose command another transcript ran at that moment, nor one working in a land queue or another live row's worktree (reap_ok)."""
+    """Kill background shells belonging exclusively to a leaving session's transcript and holder process."""
     tx, ses = str(entry.get('transcript') or ''), str(entry.get('session') or '')
     if not tx or not ses:
         return []
@@ -1443,7 +1430,7 @@ def stop_left_shells(entry, procs=None, hits=None, kill=None, board=None, land_s
 
 
 def supervise_guard_shells(auto_fix=False, sw=None):
-    """Get-KitSuperviseGuardShells (section 3): flags only; rows go to sw.shell_rows."""
+    """Supervise hook: collect shell flags and populate sw.shell_rows."""
     if sw is not None:
         sw.shell_rows = []
     if not _within(sw, 'shells'):
@@ -1459,7 +1446,7 @@ def supervise_guard_shells(auto_fix=False, sw=None):
 
 # ---- page: dashboard data (the server renders; supervise.output)
 def dash_url():
-    """Get-KitDashUrl: http://127.0.0.1:<dashboard.port>/."""
+    """Return the local dashboard base URL."""
     dp = int(_p('dashboard.port'))
     if dp < 1:
         try:
@@ -1470,7 +1457,7 @@ def dash_url():
 
 
 def dash_up():
-    """Test-KitDashUp: the server's state names a running process that started before the state."""
+    """Return True if the dashboard server state names a live process started before the state timestamp."""
     st = jsonio.read_json(osp.join(paths.kit_path('cache'), 'dash-server.json')) or {}
     if not (st.get('port') and st.get('pid')):
         return False
@@ -1483,7 +1470,7 @@ def dash_up():
 
 
 def dash_link(path=''):
-    """Get-KitDashLink: the sweep's .json (served from the report folder), else the page."""
+    """Return the URL to the sweep's JSON snapshot or dashboard root."""
     return f"{dash_url()}{osp.basename(path) if re.search(r'[.]json$', str(path or '')) else ''}"
 
 
@@ -1493,7 +1480,7 @@ def _spawn_serve():
 
 
 def start_dash_server(spawn=None):
-    """Start-KitDashServer: up -> 'up'; down -> one detached kitbag.py serve ensure (KIT_SERVE=0: none) -> 'started'."""
+    """Ensure the dashboard server is running (starts detached unless KIT_SERVE=0)."""
     if dash_up():
         return 'up'
     if os.environ.get('KIT_SERVE') == '0':
@@ -1507,13 +1494,13 @@ def start_dash_server(spawn=None):
 
 
 def health_lines_dash():
-    """Get-KitHealthLinesDash: start the server when down; a line only when it could not."""
+    """Health check helper: start the dashboard server when down and report only on failure."""
     r = start_dash_server()
     return [f'dashboard server {r}'] if r.startswith('not started') else None
 
 
 def supervise_flags_dash(auto_fix=False):
-    """Get-KitSuperviseFlagsDash: the sweep (-AutoFix) keeps the server up; a WATCH when it could not."""
+    """Supervise hook: keep the dashboard server up under -AutoFix or raise WATCH on failure."""
     if not auto_fix:
         return None
     r = start_dash_server()
@@ -1521,7 +1508,7 @@ def supervise_flags_dash(auto_fix=False):
 
 
 def supervise_days(prev, now, days=7, stats_from=None):
-    """Get-KitSuperviseDays: agents failed / left a day from the calls logs (board leave -Status failed / blocked / error)."""
+    """Count daily failed/blocked/error agent leaves from the calls log."""
     today = now.astimezone().strftime('%Y-%m-%d')
     cut = stats_from.astimezone().strftime('%Y-%m-%d') if stats_from and stats_from.year > 1970 else '0000-00-00'   # no reset: datetime.min (astimezone: Errno 22)
     kept = {str(p['day']): {'day': str(p['day']), 'final': True, 'failed': p['failed'], 'left': p['left'], 'v': 2}
@@ -1566,7 +1553,7 @@ def supervise_days(prev, now, days=7, stats_from=None):
 
 
 def supervise_series(lines, prev):
-    """Get-KitSuperviseSeries: each drive's free and fill rate (disk lines, storage samples)."""
+    """Compute each drive's free space and fill rate from disk lines and storage samples."""
     def thin(vals, n=48):
         vals = list(vals)
         if len(vals) <= n:
@@ -1601,7 +1588,7 @@ def supervise_series(lines, prev):
 
 
 def supervise_now(lines, grace_minutes=10.0):
-    """Get-KitSuperviseNow: this sweep's tile values from its lines; None = no line."""
+    """Extract current dashboard tile values from sweep output lines."""
     o = {'wfr': [], 'run': 0, 'done': 0, 'total': None, 'stale': [], 'mem': None, 'avail': None, 'gr': None, 'gq': None, 'gw': None,
          'seats': None, 'seatsMax': None, 'disks': [], 'secs': None, 'slow': ''}
     num = lambda s: float(str(s).replace(',', '.'))
@@ -1682,9 +1669,7 @@ def _try(errs, name, fn, default=None):
 
 
 def write_supervise_html(d, sweep_lines, nxt, flags=None):
-    """Write-KitSuperviseHtml: the dashboard data (heavy tier): supervise-report.json + the section files (dash_live.write_dash_files:
-    runs.js / machine.js / trends.js written only when their text changed). Returns the page path; failure: a WATCH and ''.
-    d: {at (datetime), flags, info, rows, resources, shells, mem, keepFree}; flags: the verb's list (a WATCH appended)."""
+    """Render and write `supervise-report.json` and changed section files on the heavy tier; return page path or '' with WATCH on error."""
     dl_mod = 'bossy.lib.dash_live'
     try:
         rk = {'ACT': 0, 'WATCH': 1, 'INFO': 2}
@@ -1793,7 +1778,7 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
 
 
 class PageHelpers(dict):
-    """The page helpers of Format-KitSuperviseHtml (the ps1's dynamic scope): h['e'] and h.e both work."""
+    """Page helper container supporting both dict indexing and attribute lookup."""
     def __getattr__(self, k):
         try:
             return self[k]
@@ -1802,8 +1787,7 @@ class PageHelpers(dict):
 
 
 def page_helpers(j, only=()):
-    """Format-KitSuperviseHtml L701-756: e, n1, at, when, min_ago, st_cls, bar, fold, section, table, grid, task_a, mr_a, icv, item,
-    is_fin, long; j and st ride along (cards read h.j / h.st)."""
+    """Build template/card formatting helpers (`e`, `n1`, `at`, `when`, `fold`, `section`, `table`, etc.) bound to sweep data `j`."""
     from bossy.lib import supervise_stats as ss
     e, n1, ps = ss.enc, ss.n1, ss.ps
     j = j or {}
@@ -1932,7 +1916,7 @@ def _l(v):
 
 
 def _member(o, k):
-    """Get-KitMember: a dict's key (case-insensitive like a PS property), None when absent."""
+    """Return a dict value by key case-insensitively, or None when absent."""
     if not isinstance(o, dict):
         return None
     if k in o:
@@ -1956,7 +1940,7 @@ def _sx_call(fn, x):
 
 
 def format_supervise_html(j, pages=None, parts=False, only=()):
-    """Format-KitSuperviseHtml: the page (or parts={shell, secs, names}); pages: filled with run id -> run page; only: just those sections."""
+    """Format the supervise dashboard HTML page or section parts dict `{shell, secs, names}`."""
     import urllib.parse
     from bossy.lib import supervise_stats as ss
     from bossy.lib import usage as us
@@ -2295,7 +2279,7 @@ def _params_rows():
 
 # ---- release: every lease of an agent (release, board leave, workflows after each stage); idempotent
 def agent_builds(agent, dirs=()):
-    """Get-KitAgentBuilds: live gated builds of agent ('*' = all): its gate owner name, or a dir inside one of its worktrees."""
+    """Find live gated builds for `agent` ('*' matches all) via gate holder or worktree path."""
     def inside(p):
         p = str(p or '').rstrip('\\/').lower()
         return any(w and p.startswith(str(w).rstrip('\\/').lower()) for w in dirs)
@@ -2303,7 +2287,7 @@ def agent_builds(agent, dirs=()):
 
 
 def stop_agent_builds(agent, reason, dirs=()):
-    """Stop-KitAgentBuilds: killed, marked with reason (the gate prints it)."""
+    """Kill live gated builds matching `agent` and annotate each with `reason`."""
     out = []
     for t in agent_builds(agent, dirs):
         if not proc.pid_alive(int(t['pid'])):
@@ -2320,8 +2304,7 @@ RELEASE_FAILED = {'v': False}
 
 
 def release_agent(agents, reason='agent finished', session=''):
-    """Invoke-KitReleaseAgent: every lease of each agent (phone, slot, env, gpu, seat, builds, land queue, tabs, stale log holds).
-    session: the leaver's; a slot another live session leased stays."""
+    """Release every resource lease held by each named agent (phone, slot, env, gpu, seat, builds, land queue, tabs, stale log holds)."""
     agents = config.split_list(agents if isinstance(agents, (list, tuple)) else [agents])
     if not agents:
         from _kit import cli
@@ -2417,7 +2400,7 @@ def release_agent(agents, reason='agent finished', session=''):
 
 # ---- lines: board show and recover
 def board_lines_resources():
-    """Get-KitBoardLinesResources: board show: QA seats and local-env leases."""
+    """Format active QA seats and local-env leases for board show."""
     out = []
     for o in _json_files(osp.join(paths.kit_path('qa-seats'), 'seats')):
         out.append(f"  seat: {o.get('agent')} {o.get('kind')} {o.get('need')} GB since {o.get('since')}{' (holder gone)' if util.holder_alive(o) is False else ''}")
@@ -2428,7 +2411,7 @@ def board_lines_resources():
 
 
 def local_env_status():
-    """Get-KitLocalEnvStatus: envy status -Json: the env's own report, never its files."""
+    """Query local environment status via envy status -Json."""
     if not kit_cmd('local'):
         return []
     r = run_cmd('local', ['status', '-Json'], 60)
@@ -2440,7 +2423,7 @@ def local_env_status():
 
 
 def recover_lines_resources():
-    """Get-KitRecoverLinesResources: env and phone leases with no live holder."""
+    """Report env and phone leases whose holder process is no longer live."""
     out = []
     for ev in local_env_status():
         for l in (x for x in list(ev.get('leases') or []) + list(ev.get('holds') or []) if x and x.get('graceLeft') is not None):
@@ -2462,7 +2445,7 @@ def _cn(ctx):
 
 
 def cleanup_resources(ctx):
-    """Invoke-KitCleanupResources: holderless test browsers, idle / surplus browser profiles, idle daemons (cleanup.idleDaemons)."""
+    """Clean up holderless test browsers, idle/surplus browser profiles, and idle daemons."""
     now = _cn(ctx)
     profiles = paths.kit_path('chrome-profiles')
     rx = re.compile(r'(?i)^(chrome|msedge|chromium(-browser)?|chrome-headless-shell|headless_shell|google chrome|microsoft edge|firefox|MiniBrowser|WebKitWebProcess)(\.exe)?$')
@@ -2519,7 +2502,7 @@ def cleanup_resources(ctx):
 
 
 def cleanup_locks(ctx):
-    """Invoke-KitCleanupLocks: kept lock files whose file went outside the lock: unheld after a day -> gone (4 levels deep)."""
+    """Delete unheld orphaned lock files older than 24 h (up to 4 levels deep)."""
     for rt in (paths.kit_path('work'), paths.kit_path('cache')):
         base = rt.rstrip('\\/').count(os.sep)
         for dp, dn, fn in os.walk(rt):
@@ -2552,8 +2535,7 @@ def _size(p):
 
 
 def cleanup_agent_dirs(ctx):
-    """Invoke-KitCleanupAgentDirs: work/agents/<id> over cleanup.agentDirMaxMB: its oldest entries idle 24 h+ go until it fits;
-    still over = an OVER CAP line."""
+    """Trim work/agents/<id> directories exceeding cleanup.agentDirMaxMB by deleting entries idle 24+ h."""
     cap = _p('cleanup.agentDirMaxMB') * 2 ** 20
     peak = 0
     for ad in (x for x in glob.glob(osp.join(glob.escape(paths.kit_path('agents')), '*')) if osp.isdir(x)):
@@ -2578,14 +2560,14 @@ def cleanup_agent_dirs(ctx):
 
 
 def cleanup_task_files(ctx):
-    """Invoke-KitCleanupTaskFiles: task files named by a CLI flag (.state/tasks/--help.json)."""
+    """Remove malformed task state files named by a CLI flag (e.g. .state/tasks/--help.json)."""
     for tf in glob.glob(osp.join(glob.escape(paths.kit_path('tasks')), '*.json')):
         if not paths.task_id_ok(osp.splitext(osp.basename(tf))[0]):
             ctx.gone(tf, 'task file of an invalid task id')
 
 
 def supervise_flags_scratch(auto_fix=False):
-    """Get-KitSuperviseFlagsScratch: scratch and suspended orphans (storage)."""
+    """Supervise hook: flag scratch and suspended orphans."""
     st = 'bossy.lib.storage'
     ls = list(_need(f'{st}:stop_scratch_orphans')(dry_run=not auto_fix)) + list(_need(f'{st}:stop_suspended_orphans')(dry_run=not auto_fix))
     return [flag('INFO' if auto_fix else 'WATCH', f'auto-fixed: {l}' if auto_fix else l, 'Nothing to do.' if auto_fix else 'supervise -AutoFix or bossy.py cleanup stops it.') for l in ls]
@@ -2600,7 +2582,7 @@ def _bossy(fn):
 
 
 def update_self_holder(d, run_id, script):
-    """Update-KitSelfHolder: resumeFromRunId keeps the folder: its self record re-bound to this session."""
+    """Re-bind the self launch record to this session when resuming inside an existing run folder."""
     from _kit import status
     c, leaf, out = {}, osp.basename(str(script or '')), []
 
@@ -2627,7 +2609,7 @@ def update_self_holder(d, run_id, script):
 
 
 def stop_learn(s, by):
-    """Invoke-KitStopLearn: run stopped before Learn: signals + report once (launch field learned)."""
+    """Record retro signals once for runs stopped before learning."""
     from _kit import status
     recs = [f for f in (s.get('file'), s.get('selfFile')) if f and osp.exists(f)]
     if not recs or any((jsonio.read_json(f) or {}).get('learned') for f in recs):
@@ -2708,15 +2690,14 @@ def clear_pause_for(run):
 
 # ---- pause: pause / pause -Status and the finisher behind them; finished runs closed (bossy pause, resume, recover, health)
 def pause_line(reason, session):
-    """Get-KitPauseLine: one KIT PAUSE line (AGENTS.md 'Pause': the coordinator's word)."""
+    """Format a PAUSE directive line for an agent."""
     return (f'KIT PAUSE from the coordinator (bossy.py pause: {reason}): now: let a running git, push or MR call finish, never cut one; a build, test, env deploy or browser run stops '
             f'(the kit stopped gated builds: that step is not done); crafty.py checkpoint -Step <last done step> -Next \'redo: <the step you were in>\', crafty.py wt commit (WIP, no push), '
             f'release your leases, then board leave -Session {session} -Status paused (again while it prints KIT STOP); return no result')
 
 
 def start_pause(run='', all_=False, reason='owner pause', wait=10.0, status=False, finish='', everyone=False, kind='all', wait_given=False):
-    """Start-KitPause: record + PAUSE messages + runs marked in seconds; waiting for agents, stop-learn and the local-env stop run in
-    the background (wait_given: inline). Returns (lines, exit code)."""
+    """Initiate a run or kit-wide pause, notify live agents, stop builds, and wait or background completion."""
     if status:
         return show_pause()
     if finish:
@@ -2768,7 +2749,7 @@ def start_pause(run='', all_=False, reason='owner pause', wait=10.0, status=Fals
 
 
 def journal_finished(d, leaf, quiet_min=2.0):
-    """Test-KitJournalFinished: an end marker, or its last step (the workflow's last phase) answered and none running."""
+    """Return True if a workflow journal ended or its final step returned with no active steps."""
     from _kit import status
     j = osp.join(str(d or ''), 'journal.jsonl')
     if not d or not osp.isfile(j) or (time.time() - osp.getmtime(j)) / 60 < quiet_min:
@@ -2821,7 +2802,7 @@ def close_finished_runs(hours=168):
 
 
 def pause_job(pf):
-    """Get-KitPauseJob: the background finisher's log and liveness."""
+    """Check liveness and log tail of the background pause finisher job."""
     b = osp.join(paths.kit_path('background', create=True), paths.slug(f'pause-finish {osp.splitext(osp.basename(pf))[0]}'))
     j = jsonio.read_json(f'{b}.json') or {}
     return {'log': f'{b}.out', 'live': bool(j and proc.pid_alive(j.get('pid'), j.get('start') or None))}
@@ -2867,17 +2848,17 @@ def _board(a):
 
 
 def pause_open(rec):
-    """Get-KitPauseOpen: the record's agents still on the board with a live holder."""
+    """Return pause record agent entries still on the board with a live holder."""
     return [a for a in rec.get('agents') or [] if (lambda e: e and e.get('status') != 'left' and util.holder_alive(e) is not False)(_board(a))]
 
 
 def pause_stopped(rec):
-    """Get-KitPauseStopped: left the board with status paused."""
+    """Format summary line for agents that left with status paused."""
     return [a for a in rec.get('agents') or [] if (lambda e: e and e.get('status') == 'left' and e.get('paused'))(_board(a))]
 
 
 def pause_count(rec, opn):
-    """Get-KitPauseCount: the summary line, then the gone and workflow lines."""
+    """Format pause confirmation counts and remaining open/workflow lines."""
     st = pause_stopped(rec)
     sts, ops = {a.get('session') for a in st}, {a.get('session') for a in opn}
     gone = [a for a in rec.get('agents') or [] if a.get('session') not in sts and a.get('session') not in ops]
@@ -2890,8 +2871,7 @@ def pause_count(rec, opn):
 
 
 def pause_safe(a, at):
-    """Test-KitPauseSafe: not confirmed, yet safe to power off (fails closed): a checkpoint since the pause, a clean worktree, no
-    gated build, no local-env lease."""
+    """Verify an unconfirmed paused agent is safe to power off (recent checkpoint, clean worktrees, no builds or local-env leases)."""
     ck = util.checkpoint(a.get('agent'), str(a.get('run') or ''))
     if not ck or ck.get('done') or not ck.get('updated') or (at and _dt(ck['updated']) < _dt(at)):
         return False
@@ -2911,7 +2891,7 @@ def pause_safe(a, at):
 
 
 def complete_pause(pf, wait):
-    """Complete-KitPause: wait for the agents, learn from the stopped runs, stop the local env, state paused; a resume meanwhile wins."""
+    """Wait for agents to stop safely, run stop-learn, stop local env, and transition pause state to paused unless resumed."""
     from bossy.lib import hooks
     rec = jsonio.read_json(pf) or {}
     until = time.time() + 60 * float(wait)
@@ -2985,7 +2965,7 @@ def show_pause():
 
 # ---- origin: the kit origin's default branch (kitBranch, else origin/HEAD): no force push or delete, direct push on
 def set_origin_protection():
-    """Set-KitOriginProtection (branch.protect; never product repos): lines 'protect: ...', also written to kit-protect."""
+    """Protect configured origin kit branches (excluding product repos) and return status lines."""
     from _kit import host
     kit = paths.KIT_DIR
     saved = {k: os.environ.get(k) for k in ('GITLAB_HOST', 'GH_HOST')}
@@ -3026,7 +3006,7 @@ def set_origin_protection():
 
 
 # ---- page assets: verbatim (byte-equal pages)
-# page CSS (Get-KitSupervisePageCss): muted sage palette, light / dark
+# page CSS: muted sage palette, light / dark
 PAGE_CSS = (
     ':root{--bg:#f4f7f4;--sf:#ffffff;--sf2:#eaefea;--fg:#1a221a;--mt:#5e6c5e;--ln:#d5dfd5;--sage:#647c64;--sage2:#79a86a;--act:#ce8f8a;--watch:#c4b06a;--slate:#5e7f8c;--plum:#8f7a98;--k2:#7f9a78;'
     '--k3:#a98a74;--k4:#a6aca2;--kcap:.6;--hmt:#1a221a;--pop:#ffffff;--sh:0 1px 3px rgba(26,34,26,.06),0 1px 2px rgba(26,34,26,.04)}[data-theme=dark]{--bg:#0c0c0c;--sf:#161b16;--sf2:#212a21;--fg:#d8dee9;'
@@ -3205,7 +3185,7 @@ PAGE_CSS = (
     'font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}.tw .lo{display:none!important}.tw>table.tun td:empty{display:none}}'
 )
 
-# page JS (Format-KitSuperviseHtml $js): age chip, folds, filter, masonry, uiChecks, settings tiles
+# page JS: age chip, folds, filter, masonry, uiChecks, settings tiles
 PAGE_JS = (
     "(function(){var d=document,L=localStorage,S=sessionStorage,r=d.documentElement,a=d.getElementById('age'),t=new Date(a.dataset.at),n=+a.dataset.next||15,nx=d.getElementById('nx'),same=S.getItem('kc-at')==a.dataset.at;"
     "S.setItem('kc-at',a.dataset.at);function ag(m){return m<1?'now':m<60?m+' min':m<1440?Math.floor(m/60)+' h '+m%60+' min':Math.floor(m/1440)+' d'}"

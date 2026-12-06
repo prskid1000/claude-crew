@@ -1,8 +1,8 @@
-"""board + release (port of bossy.py Invoke-Board, Invoke-Release, Set-KitBoardCrashed): who is alive; one writer per worktree.
+"""board + release: live agent heartbeat tracking and single-writer worktree locking.
 Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, leave, msg, inbox, help.
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, refused leave, failed release) · 2 usage · 3 beat: unknown session.
-Sections: L21 helpers · L342 check · L507 verbs"""
+Sections: L21 helpers · L343 check · L508 verbs"""
 import json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -76,6 +76,7 @@ def item_keys(s):
 
 
 def warnings(me, act):
+    """Collect active board conflict/duplicate-area/worktree warning lines for joining session."""
     out = []
     for o in [o for o in act if o.get('session') != me.get('session')]:
         same = o.get('agent') == me.get('agent') and (not me.get('run') or o.get('run') == me.get('run'))
@@ -108,7 +109,7 @@ def _set(path, **kv):
 
 
 def set_crashed():
-    """Set-KitBoardCrashed: a row whose holder process is gone (crash, reboot) -> left + crashed. Returns those rows."""
+    """Mark board rows whose holder processes disappeared (crash/reboot) as left + crashed, returning affected rows."""
     out = []
     for e in rows():
         if e.get('status') != 'left' and util.holder_alive(e) is False:
@@ -118,7 +119,7 @@ def set_crashed():
 
 
 def _live(row):
-    """Test-KitLive @{session}: core's leases.live, else the row's holder does not look gone."""
+    """Check board row liveness via _kit.leases.live (or holder PID heuristic)."""
     fn = util._core('leases', 'live')
     return fn({'session': row.get('session')}) if fn else util.holder_alive(row) is not False
 
@@ -510,6 +511,7 @@ def board(action: Literal['join', 'beat', 'show', 'list', 'check', 'leave', 'msg
           worktrees: list = None, run='', contracts='', session='', status='', worktree='', resume=False, type_='', to='', text='', all_=False,
           model='', tool='', handoff='', wait: float = 1.5, force=False, kind='note', ref='', decision: Literal['', 'continue', 'handoff'] = '',
           reason='', ctx='', subject=''):
+    """Manage agent coordination board entries, heartbeats, messages, and conflict checks."""
     if action == 'help':
         util.emit(['  board join|beat|check|leave|show|msg|inbox -Agent -Run [-Subject <words>: the run label] [-Claims] [-Session] [-Tool] [-Kind] [-Ref]   agent board, messages;',
                    '    check -Decision continue|handoff -Reason <why> -Ctx <key>: answers a CONTEXT-CHECK (board beat, the Claude Code hook)'])
@@ -538,7 +540,7 @@ def board(action: Literal['join', 'beat', 'show', 'list', 'check', 'leave', 'msg
 
 
 def release(agent: list = None, reason='agent finished'):
-    """Invoke-Release: every lease of those agents (lib/supervise_resources.py Invoke-KitReleaseAgent); a failed one -> exit 1."""
+    """Release all active leases held by named agent(s); returns exit code 1 if any release fails."""
     ids = config.split_list(agent or [])
     if not ids:
         cli.stop('usage: bossy.py release -Agent <id>[,<id>] [-Reason <why>]')

@@ -1,4 +1,4 @@
-"""bossy.py supervise (port of bossy.py Invoke-Supervise L1149-1494) + tick_sweep for tick.py.
+"""bossy.py supervise + tick_sweep for tick.py.
   supervise [-AutoFix] [-Brief] [-Json] [-Takeover] [-Session] [-Full] | -Ack '<flag start>' [-Reason] | -Collect [-Sections runs] [-Out <dir>: render there + page.html, a worktree's proof]
 One sweep runs the due tiers (supervise_tick: essential every tick, heavy every supervise.fullSweepMinutes, -Full both) in one
 process; each section is a function in SECTIONS, run once when its tier is due; sub-steps gate on sw.within(name) (same tier
@@ -6,8 +6,8 @@ table); section helpers are direct imports (lazy, per section). ACTs go through 
 Outputs: plain: '=== supervise HH:mm ===', summary lines, status table, '--- FLAGS' '[LEVEL] what' '        -> action', 'NEXT <n> min
 (<why>)'; -Brief: the ACT / WATCH lines + stderr NEXT= / HEARTBEAT_PROMPT=; -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack refused · 2 usage · 3 -Collect stepped aside.
-Sections: L21 helpers · L54 context · L175 workflows · L301 board · L416 status · L489 tracker · L602 QA · L693 decisions ·
-  L748 retro · L801 anomalies · L833 sweep · L970 tick · L1007 verb
+Sections: L21 helpers · L54 context · L175 workflows · L302 board · L418 status · L495 tracker · L613 QA · L706 decisions ·
+  L763 retro · L819 anomalies · L852 sweep · L989 tick · L1026 verb
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -20,7 +20,7 @@ from bossy.lib import supervise_tick as tk
 
 # ---- helpers: params, stamps, files, other areas' functions
 def param(key, default=None):
-    """Get-KitParam as a float (bossy.lib.util.fparam: _kit.params once filled; default None = the registry default)."""
+    """Read a numeric param with fallback to the registry default."""
     try:
         return float(util.fparam(key, default))
     except Exception:
@@ -41,7 +41,7 @@ def json_files(name):
 
 
 def holder_alive(o):
-    """Test-KitHolder: True / False, None when the row names no holder (PID reuse: holderStart must match)."""
+    """Return True if a lease holder process is alive, False if gone, or None when unnamed (checking holderStart against PID reuse)."""
     if not o or not o.get('holderPid'):
         return None
     return proc.pid_alive(o['holderPid'], o.get('holderStart') or None)
@@ -51,8 +51,9 @@ def kit_script(skill):
     return osp.join(paths.KITLIB, skill, f'{skill}.py')
 
 
-# ---- context: one sweep's flags, lines, state, tier gate and budget (New-KitSweep / Test-KitSweep / Add-KitResult)
+# ---- context: one sweep's flags, lines, state, tier gate and budget
 class Sweep:
+    """State, budget, tier gating, and collected flags/lines for one supervision sweep."""
     def __init__(self, now, state, tiers, auto_fix=False, me='', budget=240, scope=''):
         self.now, self.state, self.tiers, self.auto_fix, self.me, self.scope = now, state, tuple(tiers), auto_fix, me, scope
         self.flags, self.lines, self.ran, self.pending, self.act_sec, self.skipped, self.timed_out = [], [], {}, [], {}, [], []
@@ -89,8 +90,7 @@ class Sweep:
         return go
 
     def learn(self):
-        """Complete-KitSweep: section costs (EWMA 0.3) and the starved list for the next round (a starved name not reached,
-        e.g. its tier not due, keeps its place)."""
+        """Complete the sweep: update section costs (EWMA 0.3) and return starved items for the next round."""
         for n, s in self.ran.items():
             c = self.cost.get(n)
             self.cost[n] = round(0.7 * float(c) + 0.3 * s if c is not None else s, 2)
@@ -117,7 +117,7 @@ class Sweep:
         self.lines.append(s)
 
     def add(self, x):
-        """Add-KitResult: a line, a flag, owner info, a build's RAM need, or a resource row."""
+        """Append a line, flag dict, owner info, build RAM need, or resource row to the sweep result."""
         if isinstance(x, str):
             self.line(x)
         elif isinstance(x, dict) and x.get('level'):
@@ -130,17 +130,17 @@ class Sweep:
             self.res.append(x)
 
     def background(self, name, skill, a):
-        """Invoke-KitBackground (crafty supervise-report): the last finished result's lines; this one starts detached."""
+        """Run a periodic check detached via supervise_report and return its last finished lines."""
         from crafty.lib import supervise_report as srep
         return list(srep.background_call(name, kit_script(skill), list(a)) or [])
 
     def __getitem__(self, key):
-        """The ps1 sweep hashtable keys crafty's sweep_call reads: deadline (naive local), cost (learned call seconds), timedOut."""
+        """Mapping view for supervise_report sweep_call: deadline (naive local), cost (learned call seconds), and timedOut."""
         return {'deadline': lambda: datetime.datetime.fromtimestamp(self.deadline), 'cost': lambda: self.cost,
                 'timedOut': lambda: self.timed_out}[key]()
 
     def bounded(self, skill, a):
-        """Invoke-Bounded: Invoke-KitSweepCall with the call's sweep mode (budget -Run 90 s; plan, deployed, intest, scope inline)."""
+        """Run a check with its configured sweep mode (90 s run budget; plan/deployed/intest/scope inline)."""
         from crafty.lib import supervise_report as srep
         call = srep.sweep_call
         mode = srep.sweep_mode(list(a))
@@ -174,6 +174,7 @@ def last_activity(tx, entry=None, tool=''):
 
 # ---- workflows: journals of recent runs (L1199-1256)
 def sec_workflows(sw):
+    """Collect active and recently finished workflow journals and flag stale or error states."""
     from _kit import status as kstatus
     from bossy.lib import outcomes
     from bossy.lib import supervise_stats as sstats
@@ -285,7 +286,7 @@ def sec_workflows(sw):
 
 
 def finished_runs():
-    """Get-KitFinishedRuns (bossy.py L1140): completed launch records' run ids, or their workflow folder when none is still open."""
+    """Collect completed launch run ids or workflow folders whose launches are all closed."""
     lr = json_files('launches')
     wl = lambda x: osp.basename(str(x.get('wfDir')).rstrip('\\/')) if x.get('wfDir') else ''
     open_ = {wl(x) for x in lr if not x.get('completed')}
@@ -300,6 +301,7 @@ def finished_runs():
 
 # ---- board: dead holders, re-joins, stale entries, live steps, pauses (L1259-1310)
 def sec_board(sw):
+    """Sweep board entries for dead holders, quiet timeouts, stale heartbeats, and active pauses."""
     entries = json_files('board')
     sw.entries = entries
     for e in entries:
@@ -415,6 +417,7 @@ def land_gone(held, entries, now, quiet, tests_running, train_alive):
 
 # ---- status: rows, memory, guards, storage, guard log (L1305-1329)
 def sec_status_rows(sw):
+    """Gather live agent status rows and emit stuck, QA-question, and left-out flags."""
     from _kit import status as kstatus
     from crafty.lib import supervise_report as srep
     sw.rows = rows = list(srep.status_rows(sw.dt, sw.scope) or [])
@@ -431,6 +434,7 @@ def sec_status_rows(sw):
 
 
 def sec_memory(sw):
+    """Record system memory/CPU load, keep-free floor, and recent setting changes."""
     import psutil
     vm = psutil.virtual_memory()
     tot, avail = vm.total / 2 ** 30, vm.available / 2 ** 30
@@ -459,6 +463,7 @@ def sec_guards(sw):
 
 
 def sec_storage(sw):
+    """Run the storage health check and record any output or WATCH flag."""
     from bossy.lib import storage
     try:
         for x in storage.storage_round() or []:
@@ -470,6 +475,7 @@ def sec_storage(sw):
 
 
 def sec_guard_log(sw):
+    """Flag excessive guard denials, timeouts, or guard crashes from the last beat."""
     since = datetime.datetime.fromtimestamp(sw.now - 3600, datetime.timezone.utc)
     rows = list(log.read_log(['guard'], since) or [])
     blocks = [r for r in rows if r.get('event') == 'deny']
@@ -520,6 +526,7 @@ def _owner_of(sw, repo, iid):
 
 
 def track_flag(sw, l):
+    """Translate a track run output line into a supervise ACT/WATCH/INFO flag."""
     dev = kit_script('crafty')
     for rx, lvl, pre, act in TRACK_RULES:
         if re.match(rx, l):
@@ -538,6 +545,7 @@ def tracking():
 
 
 def sec_tracker_checks(sw):
+    """Run bounded track/outbox checks, clean up stale rows, and schedule periodic maintenance."""
     from bossy.lib import kit_admin
     from crafty.lib import task_items
     if not sw.auto_fix:
@@ -575,6 +583,7 @@ def sec_tracker_checks(sw):
 
 
 def sec_untracked_mrs(sw):
+    """Flag merged owner MRs in configured repos not yet associated with any tracked task."""
     if str(config.conf().tracker_type or '') == 'none':   # was a TrackerType attr no conf has
         return
     x = sr.untracked_mr_flag(sw.state, sw.dt, lambda: sw.within('untracked MRs'))   # one flag or None
@@ -583,6 +592,7 @@ def sec_untracked_mrs(sw):
 
 
 def sec_tags(sw):
+    """Flag missing branch or title task tags when naming checks are active."""
     from crafty.lib import task_items
     if not task_items.naming_on():
         return
@@ -592,6 +602,7 @@ def sec_tags(sw):
 
 
 def sec_scope(sw):
+    """Emit WATCH flags reported by the scope log check."""
     if not osp.exists(paths.kit_path('scope-log')):
         return
     for w in (l for l in sw.bounded('crafty', ['scope']) if l.startswith('WATCH ')):
@@ -601,6 +612,7 @@ def sec_scope(sw):
 
 # ---- QA: new [Bug] tasks, failedTesting tasks, scope watch (L1377-1424)
 def sec_qa_bugs(sw):
+    """Flag newly filed QA [Bug] tasks not yet assigned to a dev fix wave."""
     from crafty.lib import process_gates as gates
     from crafty.lib import task_items
     qb = getattr(gates, 'QA_BUGS', None)
@@ -647,6 +659,7 @@ def sec_qa_bugs(sw):
 
 
 def sec_failed_testing(sw):
+    """Flag tasks that failed QA testing with no linked fix MR or route."""
     from crafty.lib import process_gates as gates
     from crafty.lib import task_items
     ft, ft_at, uw = {}, {}, []
@@ -701,6 +714,7 @@ def pending_decisions():
 
 
 def sec_decisions(sw):
+    """Surface pending ENV-FIX and coordinator decisions as ACT or INFO flags."""
     pd = sorted(pending_decisions(), key=lambda d: ts(d.get('at')))
     orch = kit_script('bossy')
     for d in (d for d in pd if d.get('kind') == 'envfix'):
@@ -732,6 +746,7 @@ hooks.HOOKS['supervise_flags_heavy'] = [t for t in hooks.HOOKS['supervise_flags'
 
 
 def sec_flags(sw):
+    """Run essential supervise flag hooks and raise a RAM floor ACT when needed."""
     for x in hooks.run('supervise_flags_essential', sweep=sw, auto_fix=sw.auto_fix, sw=sw):
         sw.add(x)
     avail = float(sw.mem.get('AvailGB') or 0)
@@ -747,6 +762,7 @@ def sec_stats(sw):
 
 # ---- retro: budgets, handoffs, run budgets (L1444-1459)
 def sec_retro(sw):
+    """Flag a retro ACT when enough signals or finished runs accumulate while idle."""
     from bossy.lib import outcomes
     from bossy.lib import usage
     if sw.run_total or sw.wf_open or sw.paused_runs:
@@ -764,6 +780,7 @@ def sec_retro(sw):
 
 
 def sec_handoffs(sw):
+    """Update live agent spend and flag overdue token handoffs."""
     from bossy.lib import usage
     usage.update_board_spend(sw.active, paths.kit_path('board'))
     for e in sw.active:
@@ -781,6 +798,7 @@ def sec_handoffs(sw):
 
 
 def sec_run_budgets(sw):
+    """Check recent active run spend against configured budget stopAt thresholds."""
     d = paths.kit_path('launches')
     fs = sorted((osp.join(d, f) for f in (os.listdir(d) if osp.isdir(d) else []) if f.startswith('self-') and f.endswith('.json')), key=osp.getmtime, reverse=True)
     for sf in [f for f in fs if osp.getmtime(f) > sw.now - 43200][:3]:
@@ -800,6 +818,7 @@ def sec_run_budgets(sw):
 
 # ---- anomalies: vs last round, outbox, agent errors, API beat (L1462-1464)
 def sec_anomalies(sw):
+    """Detect sudden rises in tool errors or outbox depth compared to the previous sweep."""
     from crafty.lib import supervise_report as srep
     ob = paths.kit_path('outbox')
     cur = {'toolErrors': sw.tool_err, 'errorRun': sw.err_run, 'outbox': len((jsonio.read_text(ob) or '').splitlines()) if osp.exists(ob) else 0}
@@ -810,7 +829,7 @@ def sec_anomalies(sw):
 
 
 def sec_dashboard(sw):
-    """Write-KitSuperviseHtml (supervise_resources): the page and its data files, heavy tier (unchanged text is not rewritten)."""
+    """Render the dashboard data files on the heavy tier (rewrites only when content changes)."""
     d = dict(report(sw), at=datetime.datetime.fromtimestamp(sw.now).astimezone())
     sw.page = sr.write_supervise_html(d, sw.lines, getattr(sw, 'next_line', ''), sw.flags)
     sw.state['pageAt'] = stamp(sw.now)
@@ -948,7 +967,7 @@ def _finish(sw, state, now, me, write):
 
 
 def next_beat(sw):
-    """Get-KitNextBeat (_kit.leases) once core fills it; until then the base heartbeat, 'new ACT' when one woke."""
+    """Return the next suggested heartbeat interval in minutes and the triggering reason."""
     base = param('supervise.heartbeatMinutes', 15)
     try:
         from _kit import leases
@@ -967,9 +986,9 @@ def next_beat(sw):
         return int(base), 'base' if not sw.wake else 'new ACT'
 
 
-# ---- tick: tick.py's in-process run (Invoke-KitOsBeatTick, no child process)
+# ---- tick: tick.py's in-process run (no child process)
 def active_pause(run=''):
-    """Get-KitActivePause: the newest unresumed pause covering run ('' = the OS timer: run '*' not of kind kit)."""
+    """Return the newest unresumed pause covering `run` ('' matches the OS timer run '*')."""
     ps = [p for p in json_files('pauses') if p.get('state') != 'resumed' and (str(p.get('run')) == run if str(p.get('run')) != '*' else
           (run not in (p.get('released') or []) and str(p.get('kind') or '') != 'kit'))]
     return sorted(ps, key=lambda p: ts(p.get('at')))[-1] if ps else None
@@ -980,7 +999,7 @@ def lock_file():
 
 
 def last_sweep_at():
-    """Get-KitLastSweepAt: the lock's live sweep start (its pid started no later than at + 5 s) or the last report."""
+    """Return the newest sweep timestamp from a live supervise.lock PID or the last report."""
     lk = jsonio.read_json(lock_file(), {}) or {}
     ra = ts(((jsonio.read_json(state_file(), {}) or {}).get('report') or {}).get('at'))
     at = ts(lk.get('at'))
@@ -1004,10 +1023,9 @@ def tick_sweep(now=None):
     return f'ok: {sw.lines[-1]}{f"; {len(sw.wake)} ACT woke" if sw.wake else ""}', 0
 
 
-# ---- verb: bossy.py supervise (L1149-1494)
+# ---- verb: bossy.py supervise
 def _aside(me, takeover):
-    """Invoke-KitLocked supervise.lock: another live session swept under half a beat ago -> its line (this run steps aside); else
-    the lock names this process."""
+    """Acquire supervise.lock or step aside when another live session swept within half a beat."""
     lk = lock_file()
     holder = proc.holder()
     with jsonio.locked(lk):
@@ -1050,7 +1068,7 @@ def _print_flags(sw):
 
 
 def status(*, watch: bool = False, seconds: int = 30, json_: bool = False, session='', agents: bool = False):
-    """Invoke-Status (bossy.py L1128): agent / run rows from files, then the resource table; -Watch repeats every -Seconds."""
+    """Display live agent/run rows and resource leases, optionally refreshing every N seconds."""
     from bossy.lib import orphans
     from crafty.lib import supervise_report as srep
     if agents:   # orphans (area bossy)
@@ -1093,6 +1111,7 @@ def _print_beat_prompt():
 @cli.aliases(takeover=['resume'])
 def supervise(*, session='', json_: bool = False, auto_fix: bool = False, brief: bool = False, takeover: bool = False, ack='', reason='',
               collect: bool = False, sections='', full: bool = False, out=''):
+    """Run one supervision sweep, handle flag acknowledgments, or trigger dashboard data collection."""
     from bossy.lib import dash_live
     from crafty.lib import supervise_report as srep
     if collect:   # dash-live: 3 skipped, 0 sections refreshed, None -> the full gather (no action, lock or state write)

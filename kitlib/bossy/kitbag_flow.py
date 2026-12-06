@@ -8,8 +8,8 @@
   python -X utf8 kitlib/bossy/kitbag.py lint ...   # adds FLOW-* problems (never draws the page)
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path).
-Sections: L22 rules · L94 parts · L179 control · L352 parse · L664 link · L909 cycles · L985 pack · L1122 page · L1593 command ·
-  L1594 impact · L1702 receipt
+Sections: L22 rules · L94 parts · L180 control · L354 parse · L671 link · L917 cycles · L996 pack · L1136 page · L1607 command ·
+  L1608 impact · L1718 receipt
 Exit codes: 0 ok · 2 usage error.
 """
 import hashlib, json, os, re, subprocess, sys, time
@@ -113,6 +113,7 @@ class P:
         s.refs.append(list(r))
 
 def doc_bound(t):
+    """Find documentation section boundary character offset inside text t."""
     m = DOC_BOUND.search(t or '')
     if not m:
         return ''
@@ -319,6 +320,7 @@ def scan(p, src, text, ln, code, aliases, mask=None):
             p.ref('step', src, m.group(1), m.group(2), ln + text.count('\n', 0, m.start()))
 
 def spans_of(lines, lg):
+    """Compute function/block line spans (start, end, name) in source lines for language lg."""
     out = []
     if lg == 'py':
         for i, l in enumerate(lines):
@@ -351,6 +353,7 @@ def spans_of(lines, lg):
 
 # ---- parse: parts per file kind
 def parse_code(p, f, text):
+    """Extract flow graph parts and references from source file f into parser collector p."""
     lg, base = lang(f), osp.basename(f)
     if re.match(r'kitlib/bossy/kitbag_\w+\.py$', f):   # a plugin's commands run as kitbag.py <verb>
         base = 'kitbag.py'
@@ -420,7 +423,7 @@ def parse_code(p, f, text):
             tup = '\n'.join(lines[i:i + 6])
             for v in re.findall(r"'([\w-]+)'", tup[tup.index('in', tup.index('for')):tup.index(')')]):
                 p.part(f'{f}#>{v}', f'{base} {v}', 'cmd', i + 1, l.strip())
-    # ps1 dispatch: each case of `switch ($__verb)` is a verb (`'v' {` or `{ $_ -in 'a', 'b' } {`); its function = the case's first Invoke-KitVerb
+    # parse switch dispatch cases in shell/script dispatchers (for legacy graph extraction)
     for i, l in enumerate(lines):
         if lg != 'ps1' or not re.match(r'\s*switch\s*\(\s*\$__verb\s*\)\s*\{', l):
             continue
@@ -542,6 +545,7 @@ def parse_code(p, f, text):
             code_control(p, src, t, '\n'.join(live[n - 1] for n, _ in bl), bl[0][0], lg, src.split('#')[-1] if '#' in src else '', [n for n, _ in bl])
 
 def decision(p, f, src, subj, val, lines, i, base):
+    """Record a parsed config/policy decision edge onto flow parser p."""
     did = f'{f}#?{subj}'
     if not any(x[0] == did for x in p.parts):
         p.part(did, subj + ' ?', 'decision', i + 1, lines[i].strip())
@@ -554,6 +558,7 @@ def decision(p, f, src, subj, val, lines, i, base):
     p.ref('branch', did, val, near[:500], i + 1)
 
 def parse_md(p, f, text):
+    """Extract workflow/skill markdown sections, rules, steps, and decision links into parser p."""
     sec, cur, prev_step, buf, intable, tdec, fence = f, f, None, defaultdict(list), False, None, False
     cbuf, lines = defaultdict(list), text.split('\n')
     aliases = {m.group(1): m.group(2) for m in re.finditer(r"\$(\w+)\s*=\s*'[^'\n]*?([\w-]+\.(?:ps1|py|mjs))'", text)}
@@ -619,6 +624,7 @@ def parse_md(p, f, text):
             p.ref('arrow', src, short(left.split(':')[-1], 50), right[:300], bl[0][0], len(arrows))
 
 def parse_json(p, f, text):
+    """Extract adapter/manifest/config references from JSON file f into parser p."""
     try:
         d = json.loads(text)
     except ValueError:
@@ -647,6 +653,7 @@ def parse_json(p, f, text):
         walk(d, '', 0)
 
 def parse(f, text):
+    """Dispatch flow graph extraction for file f based on extension and kind."""
     p = P(f)
     lg = lang(f)
     if f.startswith('.githooks/'):
@@ -706,6 +713,7 @@ def fkind(f):
       'script' if f.endswith(CODE) or f.startswith('.githooks/') else 'doc')
 
 def link(k, parsed, problems):
+    """Link parsed per-file nodes/edges into global kit flow graph and detect unresolved refs."""
     N, E, issues, grp = {}, {}, [], {}
 
     def node(i, label, kind, f, ln=0, d='', end=0):
@@ -916,6 +924,7 @@ NAMED = [('heartbeat', [('timer', r'(?i)^cron |every \d+ ?min'), ('cmd', r'bossy
             ('slash', r'^/testy$'), ('outcome', r'^failedTesting$')])]
 
 def named_cycles(N, E, issues):
+    """Detect cycles among named entities in flow graph and record cycle diagnostics."""
     out = defaultdict(list)
     for a, b, kind, _, _ in E.values():
         if kind in FLOW:
@@ -937,6 +946,7 @@ def named_cycles(N, E, issues):
     return found
 
 def hop(out, A, B, depth=8):
+    """Run BFS shortest path between source set A and target set B within hop limit."""
     prev = {a: None for a in A}
     fr = list(A)
     for _ in range(depth):
@@ -955,6 +965,7 @@ def hop(out, A, B, depth=8):
     return None
 
 def branch_target(text, f, cmds, kc, N, steps=None, skills=None, wfs=None):
+    """Resolve branch edge target nodes from workflow/doc step label references."""
     for m in re.finditer(r"label:\s*[`']([\w-]+)", text):
         t = f'{f}#call:{m.group(1).rstrip("-:")}'
         if t in N:
@@ -984,6 +995,7 @@ def branch_target(text, f, cmds, kc, N, steps=None, skills=None, wfs=None):
 
 # ---- pack: page data, shortest paths, loops
 def pack(k, N, E, issues, named=()):
+    """Serialize kit flow graph nodes, edges, groups, and issue summaries for UI/impact analysis."""
     ids = list(N)
     ix = {i: n for n, i in enumerate(ids)}
     files = sorted({n[3] for n in N.values()})
@@ -1065,6 +1077,7 @@ def reference(a, b, e, rmw):
                 or e[2] == 'branch' and b[0].endswith('/SKILL.md') and a[3] != b[3])
 
 def shortest(out, a, b, cap=4000):
+    """Find shortest path from node a to node b in adjacency map out."""
     prev, q = {a: None}, deque([a])
     while q and len(prev) < cap:
         u = q.popleft()
@@ -1081,6 +1094,7 @@ def shortest(out, a, b, cap=4000):
     return None
 
 def tarjan(n, out):
+    """Compute strongly connected components on integer-indexed graph out using Tarjan's algorithm."""
     index, low, on, st, comps, c = [None] * n, [0] * n, [False] * n, [], [], [0]
     for r in range(n):
         if index[r] is not None:
@@ -1649,6 +1663,7 @@ def impact(data, q, depth=2, texts=None):
             'unreachable': orphan, 'unhandled': deaf, 'cycles': cyc}
 
 def print_impact(r, cap=40):
+    """Format and print flow impact analysis summary and test-area recommendations."""
     if not r['seeds']:
         print(f"impact {r['query']}: no node matches (a file path or name, a function, a command such as 'bossy.py supervise', a config key, a hook or an event)")
         return 1
@@ -1674,6 +1689,7 @@ def print_impact(r, cap=40):
     return 0
 
 def cmd_impact(kit, flags):
+    """Execute `--impact` / `--impact-diff` query against kit flow graph and write branch receipt."""
     try:
         depth = int(flags.get('--depth') or 2)
     except ValueError:
@@ -2079,6 +2095,7 @@ def public_only(k):
     return k
 
 def build(kit, public=False):
+    """Build full linked flow graph payload for kit."""
     k = load(kit)
     if public:
         k = public_only(k)
@@ -2091,6 +2108,7 @@ def build(kit, public=False):
     return data   # local page: no README link (D.home unset hides it; a file:// link never opened from the served page)
 
 def render(kit, out, quiet=False, data=None, public=False):
+    """Write built flow graph HTML viewer and data bundle to out path."""
     data = data or build(kit, public)
     os.makedirs(osp.dirname(out), exist_ok=True)
     write(out, data, data.pop('_texts', {}))
@@ -2100,6 +2118,7 @@ def render(kit, out, quiet=False, data=None, public=False):
     return data
 
 def cmd_flow(a):
+    """CLI handler for `kitbag.py flow` (graph build, HTML render, and --impact/--impact-diff)."""
     a = list(a)
     if '--html' in a:   # --html [<out>]: the optional path is the page file
         i = a.index('--html')

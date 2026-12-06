@@ -20,13 +20,13 @@ def _p(key):
 
 
 def lane_kind(lane):
-    """Get-KitPlanLaneKind: a lane -> api | ui | app (qa.lanes.<lane>.kind: web -> ui, phone words -> app)."""
+    """Map QA lane name to execution kind ('api', 'ui', or 'app')."""
     k = str(config.setting(f'qa.lanes.{lane}.kind', lane) or '').lower()
     return 'api' if 'api' in k else 'app' if re.search(r'app|phone|android|ios|device|mobile', k) else 'ui'
 
 
 def plan_guide(file, lane=''):
-    """Get-KitPlanGuide: checks of a testing doc by kind (the table header says it, else the lane's kind)."""
+    """Count checks per kind from testing doc guide (or fallback to lane kind)."""
     if not file or not osp.exists(file):
         return None
     lk, n, hdr = lane_kind(lane), {'api': 0, 'ui': 0, 'app': 0}, ''
@@ -65,7 +65,7 @@ def _qa_times(days, now=None):
 
 
 def plan_rows(now=None):
-    """Get-KitPlanRows: clean item rows of past runs, each with its dominant kind."""
+    """Load clean historical QA item rows tagged with their dominant test kind."""
     out = []
     for r in _qa_times(90, now):
         if r.get('event') == 'item' and r.get('clean') and float(r.get('minutes') or 0) > 0 and float(r.get('checks') or 0) > 0:
@@ -76,7 +76,7 @@ def plan_rows(now=None):
 
 
 def plan_rates(rows, model):
-    """Get-KitPlanRates: minutes per check by kind: EWMA (p50) and p90 of the past items of that kind (the model's when enough), else defaults."""
+    """Compute EWMA p50 and p90 minutes-per-check rates by test kind (with sensible defaults)."""
     setup, need, f90, o = _p('plan.setupMinutes'), int(_p('plan.minHistory')), _p('plan.p90Factor'), {}
     for k in KINDS:
         d = _p(f'plan.minPerCheck.{k}')
@@ -96,7 +96,7 @@ def plan_rates(rows, model):
 
 
 def wall_factor(now=None):
-    """Get-KitPlanWallFactor: actual / predicted p50 of the last runs (EWMA, kept 0.7 to 2.5)."""
+    """Compute EWMA actual-vs-predicted wall-clock multiplier clamped between 0.7 and 2.5."""
     rows = sorted([r for r in _qa_times(60, now) if r.get('event') == 'run' and float(r.get('p50') or 0) > 0 and float(r.get('minutes') or 0) > 0],
                   key=lambda r: str(r.get('at') or ''))
     r = [float(x['minutes']) / float(x['p50']) for x in rows]
@@ -106,7 +106,7 @@ def wall_factor(now=None):
 
 
 def makespan(mins, pool):
-    """Get-KitPlanMakespan: longest first onto the earliest free slot."""
+    """Schedule items longest-first onto earliest available parallel slots and return makespan."""
     slot = [0.0] * max(1, pool)
     for m in sorted(mins, reverse=True):
         i = min(range(len(slot)), key=lambda j: (slot[j], j))
@@ -115,7 +115,7 @@ def makespan(mins, pool):
 
 
 def plan_capacity(lane, override):
-    """Get-KitPlanCapacity: -Capacity, else qa.lanes.<lane>.parallel, else the seats free RAM allows (pokey seat capacity), else 5."""
+    """Resolve parallel test slot capacity (-Capacity, qa.lanes.<lane>.parallel, free RAM seats, or 5)."""
     for kv in [x for x in re.split(r'[,;]', override or '') if '=' in x]:
         k, _, v = kv.partition('=')
         if k.strip() == lane and v.strip().isdigit() and int(v):
@@ -136,7 +136,7 @@ def _r(x, n=1):
 
 
 def test_plan(items, target='', model='', devices=0, capacity=''):
-    """Get-KitTestPlan: items [{code, lane, guideFile, model}] -> the plan dict (its 'line' = the PLAN line)."""
+    """Generate QA execution plan dict (including summary 'line') for items [{code, lane, guideFile, model}]."""
     rows, setup, dc, tasks, cache = plan_rows(), _p('plan.setupMinutes'), int(_p('plan.defaultChecks')), [], {}
     lanes_cfg = config.setting('qa.lanes', None) or {'web': 1}
     need = int(_p('plan.minHistory'))
@@ -198,7 +198,7 @@ def test_plan(items, target='', model='', devices=0, capacity=''):
 
 
 def plan_items(run_dir, tasks, lane, only=()):
-    """Get-KitPlanItems: run.json items (-RunDir) or task ids -> their newest guide."""
+    """Load latest guide metadata for run.json items (-RunDir) or explicit task IDs."""
     if run_dir:
         rj = jsonio.read_json(osp.join(run_dir, 'run.json'))
         if not isinstance(rj, dict):
@@ -213,7 +213,7 @@ def _dump(p):
 
 
 def launch_plan_lines(a, run_dir):
-    """Get-KitLaunchPlanLines: launch -Self for testy.js: plan.json in the run dir, its PLAN json line + the PLAN line; none: []."""
+    """Write plan.json for `launch -Self` and return PLAN JSON + summary lines."""
     try:
         if not run_dir or not osp.exists(osp.join(run_dir, 'run.json')):
             return []
@@ -234,7 +234,7 @@ def launch_plan_lines(a, run_dir):
 
 def plan(*, workflow: Literal['testy'] = 'testy', run_dir='', tasks: list = None, lane='', target='', model='', devices: int = 0, capacity='', out='',
          record=False, json_=False):
-    """Invoke-Plan."""
+    """Build and display predicted QA run plan (`bossy.py plan`)."""
     if record:
         if not run_dir:
             print('usage: plan -Record -RunDir <dir>')
@@ -267,7 +267,7 @@ def plan(*, workflow: Literal['testy'] = 'testy', run_dir='', tasks: list = None
 
 # ---- record: actual minutes per task against the prediction -> .state/qa-times.jsonl
 def item_times(d, run_start):
-    """Get-KitPlanItemTimes: the tester's first folder to its last results file (epoch seconds; minutes)."""
+    """Compute elapsed minutes from item workspace creation to final results write."""
     rs = [osp.join(d, x) for x in ('results.json', 'results-retry.json') if osp.isfile(osp.join(d, x))]
     if not rs:
         return None
@@ -280,7 +280,7 @@ def item_times(d, run_start):
 
 
 def item_obs(g, minutes, pt, clean):
-    """Add-KitPlanItemObs: a recorded item's actuals behind the plan defaults."""
+    """Record observed item duration back into plan EWMA parameters."""
     params.add_obs('plan.defaultChecks', float(g['checks']))
     if not clean or not int(g['checks']):
         return
@@ -291,7 +291,7 @@ def item_obs(g, minutes, pt, clean):
 
 
 def plan_record(run_dir):
-    """Add-KitPlanRecord."""
+    """Append predicted vs actual duration record to testplan history."""
     rj = jsonio.read_json(osp.join(run_dir, 'run.json'))
     if not isinstance(rj, dict):
         print('plan -Record: no run.json')
@@ -356,7 +356,7 @@ def plan_record(run_dir):
 
 # ---- watch: a task past its own p90 -> supervise WATCH; the dashboard rows
 def plan_overrun(now):
-    """Get-KitPlanOverrun: started tasks without results past their p90 that still write (quiet < 30 min)."""
+    """Detect started active QA items exceeding their p90 duration estimate (quiet < 30 min)."""
     nt = now.timestamp()
     for pf in glob.glob(osp.join(paths.kit_path('qa-runs'), '*', 'plan.json')):
         if (nt - osp.getmtime(pf)) / 3600 >= 12:
@@ -381,7 +381,7 @@ def plan_overrun(now):
 
 
 def supervise_flags_plan(auto_fix=False, at=None):
-    """Get-KitSuperviseFlagsPlan: TEST OVER P90 WATCH rows."""
+    """Emit TEST OVER P90 WATCH supervise flags for overdue QA items."""
     out = []
     for o in plan_overrun(at or datetime.datetime.now().astimezone()):
         out.append({'level': 'WATCH', 'what': f"TEST OVER P90: {o['run']}/{o['code']} {o['min']} min, planned p50 {util._num(o['p50'])} / p90 {util._num(o['p90'])} min ({o['basis']})",
@@ -391,7 +391,7 @@ def supervise_flags_plan(auto_fix=False, at=None):
 
 
 def plan_days(now=None, days=7):
-    """Get-KitPlanDays: predicted against actual minutes per day (local dates)."""
+    """Aggregate predicted vs actual test minutes per local date."""
     now = (now or datetime.datetime.now()).astimezone()
     start = datetime.datetime.combine(now.date() - datetime.timedelta(days=days - 1), datetime.time()).astimezone()
     rows = [r for r in log.read_log(['qa-times'], start) if r.get('event') == 'item' and float(r.get('p50') or 0) > 0 and float(r.get('minutes') or 0) > 0]
@@ -406,7 +406,7 @@ def plan_days(now=None, days=7):
 
 
 def plan_day_rows(plan_, es=None):
-    """Get-KitPlanDayRows: the dashboard's Test time plan rows; es = the page's escape function."""
+    """Render HTML table rows for dashboard Test time plan section."""
     if not plan_ or not plan_.get('n'):
         return []
     es = es or (lambda s: s)

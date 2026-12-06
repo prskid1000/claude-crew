@@ -1,4 +1,4 @@
-"""bossy shared helpers (bossy.py small functions: NormTask, Get-KitItemTasks) and the _kit names bossy code still reads here
+"""bossy shared helpers (task normalization, item ID extraction) and _kit fallback adapters
 (clock, params, leases, status with the '_file' alias); new code imports _kit directly.
 Usage: from bossy.lib import util. Exit codes: none (library).
 Sections: L19 core · L29 time · L56 files · L87 params · L112 tasks"""
@@ -28,7 +28,7 @@ def _core(mod, name):
 
 # ---- time: stored stamps (UTC ISO 'Z') <-> aware datetimes
 def now():
-    """Get-KitNow: KIT_NOW (the tests' fake clock) or now, aware UTC."""
+    """Return current time from KIT_NOW (test override) or UTC-aware local clock."""
     return clock.now().astimezone(datetime.timezone.utc)
 
 
@@ -55,12 +55,12 @@ def need(target):
 
 # ---- files: folders of JSON state
 def read_json_files(d, pattern='*.json', max_age_hours=0):
-    """Read-KitJsonFiles (_kit.status) with the '_file' alias bossy code reads."""
+    """Read JSON files from a state directory with `_file` path annotation."""
     return [{**o, '_file': o.get('file')} if isinstance(o, dict) else o for o in _read_json_files(d, pattern, max_age_hours)]
 
 
 def write_state(path, data):
-    """Write-KitState of an object read by read_json_files ('_file' is not stored)."""
+    """Write state atomically for an entry loaded by `read_json_files` (stripping `_file`)."""
     jsonio.write_state(path, {k: v for k, v in data.items() if k != '_file' and not (k == 'file' and v == data.get('_file'))})
 
 
@@ -84,7 +84,7 @@ def append_jsonl(path, row):
         fh.write(json.dumps(row, ensure_ascii=False, separators=(',', ':')) + '\n')
 
 
-# ---- params: Get-KitParam as a float
+# ---- params: resolve numeric param as float
 def fparam(key, default=None, context=''):
     """A param as a float; default None = the registry default (was 0.0: every unset key read 0), 0.0 when none."""
     try:
@@ -94,14 +94,14 @@ def fparam(key, default=None, context=''):
 
 
 def active_pause(run):
-    """Get-KitActivePause: the newest pause not resumed that covers run."""
+    """Return newest unresumed pause record covering run."""
     ps = [p for p in read_json_files(paths.kit_path('pauses')) if p.get('state') != 'resumed' and pause_covers(p, run)]
     ps.sort(key=lambda p: parse_at(p.get('at')) or now())
     return ps[-1] if ps else None
 
 
 def checkpoint(agent, run=''):
-    """Get-KitCheckpoint: the agent's checkpoint JSON or None."""
+    """Read latest checkpoint JSON for agent/run, or None."""
     return jsonio.read_json(paths.checkpoint_file(agent, run))
 
 
@@ -178,7 +178,7 @@ def kit_cmd(script, args, timeout=900):
 
 
 def item_tasks(text):
-    """Get-KitItemTasks: task ids in an items string (letters and digits, >= 5 chars)."""
+    """Extract alphanumeric task ID tokens (>=5 chars) from an items string."""
     out = []
     for x in re.split(r'[\s,;()]+', str(text or '')):
         n = norm_task(x)

@@ -1,4 +1,4 @@
-"""Plain bossy setup (port of bossy.py Invoke-Setup): git hooks path, origin protection, .git/info/exclude, the memory flag, the allow-list,
+"""Plain bossy setup: git hooks path, origin protection, .git/info/exclude, memory flags, allow-list,
 runtime folders, missing local files from kit.example.json; setup_check.setup routes the flagless and -Exclude/-Allow/... forms here.
 Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup [-WriteLocal] [-Quiet] | -Allow | -Exclude | -BrowserPolicy [-Undo] [-Clean]
 Writes settings.local.json, .git/info/exclude, missing *.local.* files (-WriteLocal); never logs in. Exit codes: 0 (ps1: problems are lines).
@@ -59,7 +59,7 @@ def set_memory(kit):
 
 # ---- allow-list: vendor CLI + OS-only allows into settings.local.json from the configured adapters
 def allow_catalogue():
-    """Get-KitAllowCatalogue: host:<type> -> a host CLI's allow (else '<noun> *' + 'auth status*'), report:gdocs, os:windows."""
+    """Build default command allow-list entries for configured git host CLI, report backend, and OS."""
     cat = {}
     for hx in host.host_cli():
         own = next((k for k, v in host._HOST_CLI.items() if v == hx), '')
@@ -71,7 +71,7 @@ def allow_catalogue():
 
 
 def set_allow_list(kit):
-    """Set-KitAllowList: generated entries for the configured host, the kit's own host, the report type and the OS; own entries kept."""
+    """Merge generated allow-list entries for host, report backend, and OS while preserving user entries."""
     if _linked(kit):
         return 'allow: a linked kit worktree - generated only in the main clone'
     cat = allow_catalogue()
@@ -154,7 +154,7 @@ def _origin_protection():
 
 
 def run_setup(exclude=False, quiet=False, write_local=False, allow=False, browser_policy=False, undo=False, clean=False):
-    """Invoke-Setup: prints its lines (none with -Quiet), exit 0."""
+    """Configure git hooks, excludes, allow-list, and local files (`bossy.py setup`), printing status unless -Quiet."""
     from bossy.lib import hooks
     kit = config.conf().kit
     def say(s):

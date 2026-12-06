@@ -1,11 +1,11 @@
 """ctx_hook.py: the PostToolUse hook (settings.json, Claude Code): the context self-check of every agent, workflow agent and the
 coordinator (owner 2026-11-23; port of ctx_hook.py). At budget.reviewAt x budget.window tokens, then every budget.reviewEvery, it adds
 one CONTEXT-CHECK line to the agent's context; the agent decides continue or a fresh agent and records it (bossy.py board check
--Decision). Same record and line as lib/usage.py Get-KitCtxCheckLine. Also the event queue: a joined agent's unread board msgs
+-Decision). Matches `_kit.usage` context check format. Also drives the event queue: a joined agent's unread board msgs
 (inbox_lines) and, while a pause covers it, the KIT PAUSE line (pause_line). Runs after every tool call: stdlib imports only, the
 settings layers only once a check is due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input. Exit codes: 0 always (a check never blocks a call).
-Sections: L17 context · L67 events · L179 main
+Sections: L17 context · L67 events · L180 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -115,7 +115,7 @@ def pause_line(row, d):
 
 
 def _key(m):
-    """= Read-KitInboxNew $key: epoch ms | from | FNV-1a over the text's UTF-16 units."""
+    """Compute inbox cursor fingerprint (`epoch_ms|from|fnv1a_utf16`) for deduplication."""
     h = 0x811c9dc5
     b = str(m.get('text')).encode('utf-16-le', 'surrogatepass')
     for i in range(0, len(b), 2):
@@ -135,6 +135,7 @@ def _take_lock(lock):
 
 
 def inbox_lines(row, board):
+    """Collect and pop unread board inbox notification lines for agent row."""
     name = re.sub(r'[^\w.-]', '_', str(row.get('agent')).lower())
     f, pf = osp.join(board, 'inbox', f'{name}.jsonl'), osp.join(board, 'inbox', f'{name}.pushed')
     if not osp.exists(f):
@@ -184,6 +185,7 @@ def _cfg_at(o, path):
 
 
 def check(j, out):
+    """Evaluate prompt-cache age and context-budget thresholds from transcript/checkpoint into out hook lines."""
     tf = transcript_of(j)
     if not tf or not osp.exists(tf):
         return
@@ -240,6 +242,7 @@ def check(j, out):
 
 
 def main():
+    """Hook entrypoint inspecting context/cache thresholds and delivering pending board inbox lines."""
     out = []
     try:
         check(json.loads(sys.stdin.buffer.read().decode('utf-8')), out)
