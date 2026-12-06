@@ -245,8 +245,15 @@ def start_kit_mysql():
             tmp = osp.join(home, 'tmp')   # its own tmpdir: the starting area's temp is deleted when that area ends, the server outlives it
             os.makedirs(tmp, exist_ok=True)
             args = [exe, '--no-defaults', f'--datadir={data}', f'--tmpdir={tmp}', f'--port={port}', '--bind-address=127.0.0.1', '--mysqlx=OFF', *opts]
-            flags = (subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, 'CREATE_BREAKAWAY_FROM_JOB', 0)) if os.name == 'nt' else 0
-            proc = subprocess.Popen(args, cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=flags)
+            base = (subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP) if os.name == 'nt' else 0
+            extras = (getattr(subprocess, 'CREATE_BREAKAWAY_FROM_JOB', 0), 0) if os.name == 'nt' else (0,)
+            for extra in dict.fromkeys(extras):
+                try:
+                    proc = subprocess.Popen(args, cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=base | extra)
+                    break
+                except PermissionError:
+                    if not extra:
+                        raise
             for _ in range(60):
                 if port_open(port):
                     break
