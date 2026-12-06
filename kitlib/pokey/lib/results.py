@@ -63,9 +63,9 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', why=''
     miss = [i for i in set_ids if i not in seen]
     if miss:
         raise RuntimeError(f"results patch refused: no check {', '.join(miss)} in {f}; nothing written")
-    cut = [f'{i}.{k}' for i, row in [(i, st[i]) for i in set_ids] + [(c['id'], c) for c in add if c['id'] in seen] for k, v in row.items()
-           if (isinstance(o := seen[i].get(k), list) and isinstance(v, list) and set(map(str, o)) - set(map(str, v)))
-           or (isinstance(o, str) and isinstance(v, str) and len(v) < len(o) and o.startswith(v.rstrip('. ')))]   # a re-run cut the [basis] and Note (retro 2026-12-05)
+    cut = [f'{i}.{k}' for i, row in [(i, st[i]) for i in set_ids] + [(c['id'], c) for c in add if c['id'] in seen] if 'firstAttempt' not in row   # an adopted retry replaces its row
+           for k, v in row.items() if (isinstance(o := seen[i].get(k), list) and isinstance(v, list) and set(map(str, o)) - set(map(str, v)))
+           or (k in ('observed', 'what_was_done', 'cause', 'defect') and isinstance(o, str) and isinstance(v, str) and len(v) < len(o) and o.startswith(v.rstrip('. ')))]   # a re-run cut the [basis] and Note
     if cut and not p.get('force'):
         raise RuntimeError(f"results patch refused: {', '.join(cut)} would drop evidence or cut text: keep the given items and text ({{\"force\": true}} for a deliberate removal); nothing written")
     for i in set_ids:

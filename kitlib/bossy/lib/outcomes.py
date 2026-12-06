@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L21 helpers · L124 outcomes · L424 summary · L1013 patterns · L1138 rules · L1447 retro due · L1476 tidy ·
-  L1806 collisions · L1838 decisions · L1925 run end · L2104 decision loops · L2465 params · L2574 ci tasks · L2688 planned ·
-  L2755 qa
+  L1811 collisions · L1843 decisions · L1930 run end · L2109 decision loops · L2470 params · L2579 ci tasks · L2693 planned ·
+  L2760 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1616,14 +1616,7 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
             if m and sk:
                 lessons.append({'skill': sk, 'text': m.group(1)})
     groups = sorted(signal_groups(new, lessons), key=lambda g: -g['n'])
-    retired = [{'skill': x.get('skill'), 'text': x.get('text'), 'words': word_set(x.get('text')), 'at': _at(x.get('at')) or MIN} for x in sig if x.get('kind') == 'retired']
-    reg_sim = util.fparam('similarity.wordOverlap', None, 'regression')
-    back = []
-    for x in new:
-        w = word_set(x.get('text'))
-        r = next((r for r in retired if r['skill'] == x.get('skill') and r['at'] < (_at(x.get('at')) or MIN) and overlap(r['words'], w) >= reg_sim), None)   # seen after its fix
-        if r:
-            back.append(f"{x.get('skill')}: {_cut(x.get('text'), 100)} <- retired: {_cut(r['text'], 100)}")
+    back = regressions(new, sig)
     lg = [r for r in log.read_log(None, frm) if (_at(r.get('at')) or MIN) > since]
     by = lambda s, ev: [r for r in lg if r.get('stream') == s and re.search(ev, _s(r.get('event')))]
     deny = by('guard', '^deny$')
@@ -1750,6 +1743,18 @@ def signal_groups(signals, lessons, min_=None):
         out.append({'skill': g['skill'], 'n': len(g['items']), 'kinds': ','.join(_uniq([_s(x.get('kind')) for x in g['items']])), 'text': g['items'][0].get('text'),
                     'refs': _uniq([x.get('ref') for x in g['items'] if x.get('ref')]), 'lesson': best.get('text') if best and bs >= min_ else None, 'score': round(bs, 2)})
     return out
+
+
+def regressions(new, sig):
+    """New signals like a retired one and seen after it (its own pre-fix signal is no regression) -> digest lines."""
+    retired = [{'skill': x.get('skill'), 'text': x.get('text'), 'words': word_set(x.get('text')), 'at': _at(x.get('at')) or MIN} for x in sig if x.get('kind') == 'retired']
+    reg_sim, back = util.fparam('similarity.wordOverlap', None, 'regression'), []
+    for x in new:
+        w = word_set(x.get('text'))
+        r = next((r for r in retired if r['skill'] == x.get('skill') and r['at'] < (_at(x.get('at')) or MIN) and overlap(r['words'], w) >= reg_sim), None)
+        if r:
+            back.append(f"{x.get('skill')}: {_cut(x.get('text'), 100)} <- retired: {_cut(r['text'], 100)}")
+    return back
 
 
 def unfixed_signals(new, sig, min_=None):

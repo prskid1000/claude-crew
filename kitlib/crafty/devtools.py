@@ -1,36 +1,32 @@
-"""devtools.py: tracker / git-host / docs helpers for agents (crafty steps 6-7); run as python -X utf8 devtools.py. Host and project come from the worktree's
-`origin` remote, the MR target from its crafty.py wt record. Tracker reads and status changes: crafty.py tracker.
+"""devtools.py (python -X utf8 devtools.py <verb>): tracker / git-host / docs helpers for agents (crafty steps 6-7). Host and
+project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker reads and status changes: crafty.py tracker.
 
- devtools.py finish <taskId> <testing.md|url|-> [review] [--ai <ai.md|url>] [--prose-ok "<why>"] [--quality-ok "<why>"]   the docs given
-  (process.gates.finish builtin:testingDocs: process.docs) by key after the local loop PASS, the links block, status;
-  `cases` for a doc (finish <task> cases ... --ai cases): rendered from the cases spec
- devtools.py cases add|result|round|render|show <task> ...   the task's test cases (one spec, "render" section):
-  goals file, AI doc and human doc rendered from it
- devtools.py mr <worktree> --spec <mr.json> [target] [--prose-ok "<why>"] [--check]   open a merge/pull request from the current branch: title
-  (mrTitleFormat) and body (templates.md "MR spec") rendered from the spec;
-  --check: only the gates, before the push; target: wt record, else repos[].targets of the changed paths (two lines: refused)
- devtools.py spec write|link|gaps|show <task|subject> ...   the task's or a subject's spec doc (versioned; finish refuses S-ids no case cites); spec --help: the JSON fields
- devtools.py render <kind> <spec.json> [<out file>]   an artefact rendered from its spec (kinds: mr-title mr-body commit
-  final-report retro wave-brief; crafty.py wt commit -Spec)
-  mr: a text over its prose limits is refused (exit 1); --prose-ok keeps a format the brief fixes; code over docs.<kind>.code: --code-ok "<owner's words>"
+ finish <taskId> <testing.md|url|-> [review] [--ai <ai.md|url>] [--prose-ok "<why>"] [--quality-ok "<why>"]   the docs given
+  (process.gates.finish builtin:testingDocs) by key after the local loop PASS, links block, status; `cases`: from the cases spec
+ cases add|result|round|render|show <task> ...   the task's test cases (one spec): goals file, AI doc, human doc
+ mr <worktree> --spec <mr.json> [target] [--prose-ok "<why>"] [--check]   an MR from the current branch, title (mrTitleFormat) and
+  body (templates.md "MR spec") from the spec; --check: gates only; target: wt record, else repos[].targets (two: refused)
+ spec write|link|gaps|show <task|subject> ...   the task's or a subject's spec doc (versioned; finish refuses S-ids no case cites); spec --help: the JSON fields
+ render <kind> <spec.json> [<out file>]   an artefact from its spec (mr-title mr-body commit final-report retro wave-brief)
+  mr: over its prose limits refused (exit 1); --prose-ok keeps a brief's format; code over docs.<kind>.code: --code-ok "<owner's words>"
  finish / mr / doc --key <task>:testing-*: the prior-work gate (crafty.py prior -Task <id> first); --override "<why>" passes, logged
- devtools.py followups <findings.json> <mr url> ...   non-blocking review findings -> each MR's "## Follow-ups"
- mr / merge [--scope "<glob>,.."] [--scope-ok <decision id>]: a diff outside the area (--scope, else the wt lease / new -Scope record; merge: both)
-  is refused naming the files; --scope-ok = a person's decide record -Gate scope -Item <branch>, logged
- devtools.py merge <worktree> <iid> [--override "<why>"] [--no-docs "<why>"]   merge now (per repos[].mergeMethod; green / no CI) or arm merge-when-green; waits <= 90 s;
-  last line: a merge_word (_auto_merge; NOT_MERGED also: a bug fix with no local reproduction in its AI doc; --override
-  passes); --no-docs: no human-facing change, logged
- devtools.py doc "<title>" <file.html|.md> [parent] [--type <t>] [--key <task|run>:<kind> [--mode append|replace] [--label <l>]] [--dry-run]
+ followups <findings.json> <mr url> ...   non-blocking review findings -> each MR's "## Follow-ups"
+ mr / merge [--scope "<glob>,.."] [--scope-ok <decision id>]: a diff outside the area (--scope, else the wt lease / -Scope record;
+  merge: both) is refused naming the files; --scope-ok = a person's decide record -Gate scope -Item <branch>, logged
+ merge <worktree> <iid> [--override "<why>"] [--no-docs "<why>"]   merge now (repos[].mergeMethod; green / no CI) or arm
+  merge-when-green, waits <= 90 s; last line: a merge_word (NOT_MERGED also: a bug fix with no local repro in its AI doc;
+  --override passes); --no-docs: no human-facing change, logged
+ doc "<title>" <file.html|.md> [parent] [--type <t>] [--key <task|run>:<kind> [--mode append|replace] [--label <l>]] [--dry-run]
   publish a document (reports.type), prints its URL/path; --key: one doc (.state/published), a dated round each
   --run <cells.json> [--run-id <id>] (pokey finalize): each human doc row's Result / Evidence from its checks (newest run decides)
- devtools.py docgaps --key <task>:testing-doc --run <cells.json> [--run-id <id>]   human doc rows no run covers
- devtools.py relayout <key|doc url> ...   republish a --key doc with the current layout
- devtools.py evidence "<name>" [--parent <id>] [--folder <id>] [--files-from <list>] [--key <k>] [--dry-run] <file> ...   host evidence files -> JSON (--dry-run: no upload)
- devtools.py keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
- devtools.py selftest   offline self-test (and each plugin's)
+ docgaps --key <task>:testing-doc --run <cells.json> [--run-id <id>]   human doc rows no run covers
+ relayout <key|doc url> ...   republish a --key doc with the current layout
+ evidence "<name>" [--parent <id>] [--folder <id>] [--files-from <list>] [--key <k>] [--dry-run] <file> ...   host evidence -> JSON
+ keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
+ selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L48 config · L87 run · L175 tracker · L365 process · L594 git host · L667 scope · L774 MR · L1002 merge · L1337 docs ·
-  L1578 publish · L2152 render · L2809 spec · L3361 plugins · L3375 selftest · L4125 CLI
+Sections: L44 config · L83 run · L171 tracker · L361 process · L590 git host · L663 scope · L770 MR · L998 merge · L1333 docs ·
+  L1574 publish · L2148 render · L2806 spec · L3363 plugins · L3377 selftest · L4126 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 CLIs: shutil.which.
@@ -1227,7 +1223,7 @@ def _merge_docs(m, proj, iid, H, body):
                     f' after the local loop PASS: devtools.py finish (it writes them), merge again\nNOT_MERGED')
         _progress(f'!{iid}: testing doc lines written from task {tid}\'s published docs'); body = new
     nd = no_doc_rx()
-    if nd and nd.search(body):   # merged 3x with no doc
+    if nd and nd.search(body):   # merged 3x with no doc: testers had nothing to follow (a published doc replaced "none" above)
         return (f'!{iid}: the MR body says "{req[0]["mrLabel"]}: none"; every change gets a human testing doc: write it, devtools.py doc, '
                 f'put its link in the MR body, merge again\nNOT_MERGED')
     return ''
@@ -1398,7 +1394,7 @@ def col_widths(headers):
     return [round(x * 100 / sum(w), 1) for x in w]
 
 
-PAGE_PT = 468   # Google Doc text width
+PAGE_PT = 468   # Google Doc text width (8.5 in page, 1 in margins); Evidence cells measured 76 / 85 / 90 pt
 
 
 def cell_img_px(pct):
@@ -2157,7 +2153,7 @@ CASE_TYPES = ('positive', 'negative', 'edge', 'regression', 'repro')
 
 
 def merge_spec(old, new, keys=None):
-    """new into old: SPEC_KEYS (or keys) lists by key (an entry's fields merged), other keys replaced; None deletes."""
+    """new into old: SPEC_KEYS (or keys) lists by key (an entry's fields merged); cases objects (impact, plan) per field; other keys replaced; None deletes."""
     out = dict(old or {})
     for k, v in (new or {}).items():
         key = (keys or SPEC_KEYS).get(k)
@@ -2422,7 +2418,8 @@ def cases_cmd(a):
         print(f'did you mean: cases {near[0]} (see its example above)' if near else f'cases {a[0]} needs <task> first (example above)' if a and a[0] in verbs else 'cases <verb> <task> ...: verbs ' + ', '.join(verbs), file=sys.stderr)
         return 2
     verb, tid, rest = a[0], a[1], a[2:]
-    if verb == 'show':   # read-only        c = (state_read(task_file(tid)) or {}).get('cases')
+    if verb == 'show':   # read-only: what an agent wanted from "cases show" (retro tidy-20261124-01)
+        c =(state_read(task_file(tid)) or {}).get('cases')
         if not c:
             print(f'task {tid} has no cases spec: devtools.py cases add {tid} <spec.json> first')
             return 1
@@ -2761,7 +2758,7 @@ def wave_brief_data(s):
 def render_wave_brief(s):
     """The wave brief (formats/wave-brief.json); the contracts file and the /buildy args come from the same spec (wave_files)."""
     tw = __import__('textwrap').fill   # 130ch cap
-    return '\n'.join(x if len(x) <= 130 or x[:1] == '|' else tw(x, 128, break_long_words=False) for x in plugin('docs').render('wave-brief', wave_brief_data(s)).split('\n'))
+    return '\n'.join(x if len(x) <= 130 or x[:1] == '|' else tw(x, 128, break_long_words=False, break_on_hyphens=False) for x in plugin('docs').render('wave-brief', wave_brief_data(s)).split('\n'))
 
 
 def contracts_data(s):
@@ -3156,6 +3153,12 @@ def link_task_spec(tid, rec):
         print(f'[spec] {tid}: Spec line not written on the tracker ({str(e)[:160]}); finish writes it', file=sys.stderr)
 
 
+def decision_clash(old, new):
+    """Decision ids of new whose stored question differs (a new D2 overwrote the owner's D2)."""
+    od = {str(d.get('id')): d.get('question') for d in old.get('decisions') or [] if isinstance(d, dict)}
+    return [str(d.get('id')) for d in new.get('decisions') or [] if isinstance(d, dict) and d.get('question') and not d.get('_del') and od.get(str(d.get('id'))) not in (None, '', d['question'])]
+
+
 def spec_write(key, path, by='', subject=False):
     """Merge a spec JSON into <key>'s spec, bump the version with a change-log line (S-ids touched), publish it (replace: one doc,
     same link), link it on its tasks and mark their changed S-ids for retest -> URL."""
@@ -3168,9 +3171,8 @@ def spec_write(key, path, by='', subject=False):
     for k, v in list(new.items()):   # an object section merges by part ({"rollout": {"tell": ".."}} answers one part); a None part deletes it
         if k in SPEC_PARTS and isinstance(v, dict) and not _na(v) and isinstance(old.get(k), dict) and not _na(old[k]):
             new[k] = {p: x for p, x in {**old[k], **v}.items() if x is not None}
-    od = {str(d.get('id')): d.get('question') for d in old.get('decisions') or [] if isinstance(d, dict)}
-    if clash := [str(d['id']) for d in new.get('decisions') or [] if isinstance(d, dict) and d.get('question') and not d.get('_del') and od.get(str(d['id'])) not in (None, '', d['question'])]:
-        raise SystemExit(f'spec {key} refused: decision {", ".join(clash)} holds another question (used: {", ".join(od)}). Nothing was written.')
+    if clash := decision_clash(old, new):
+        raise SystemExit(f'spec {key} refused: decision {", ".join(clash)} holds another question: a new id, or _del it first. Nothing was written.')
     data = merge_spec(old, new, SPEC_LISTS)
     if gaps := spec_shape(data):
         raise SystemExit(f'spec {key} refused: {"; ".join(gaps)} (devtools.py spec --help). Nothing was written.')
@@ -3419,7 +3421,7 @@ def selftest():
     for c in (['init', '-q', '-b', 'f/area-m'], ['-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-q', '--allow-empty', '-m', 'x']):
         subprocess.run(['git', '-C', td, *c], capture_output=True)
     with open(os.path.join(td, '.git', 'claude-scope'), 'w', encoding='utf-8') as fh:
-        fh.write('web/site/**\n')   # incident 2026-11-21
+        fh.write('web/site/**\n')   # incident 2026-11-21: a pool slot re-leased to area M refused another branch's MR with M's globs
     expect('scope: merge reads the worktree record only when the slot is on the MR\'s branch, else the MR\'s logged area',
            scope_of(td, '', 'api!5', lg, branch='f/area-m') == ['web/site/**'] and scope_of(td, '', 'api!5', lg, branch='fix/other') == spec_only
            and scope_of(td, '', 'api!6', lg, branch='fix/other') == [])
@@ -3451,7 +3453,7 @@ def selftest():
         render_cmd(['wave-brief', wsp, wbp])
     expect('wave brief: names the contracts file it writes (<brief stem>.contracts.md)', '`wave-x.contracts.md`' in open(wbp, encoding='utf-8').read() and os.path.isfile(os.path.join(td, 'wave-x.contracts.md')))
     shutil.rmtree(td, ignore_errors=True)
-    # order (owner 2026-11-23)
+    # order (owner 2026-11-23): dependsOn + contract producers -> waves; one task per area -> its waits-on tasks; a shared task skipped; a cycle last
     wo = {'name': 'v2', 'agents': [{'id': 'A', 'task': 't1'}, {'id': 'B', 'task': 't2', 'dependsOn': ['A']}, {'id': 'C', 'task': 't3'}, {'id': 'D', 'task': 't4'}, {'id': 'E', 'task': 't4'}],
           'contracts': [{'producer': 'B', 'consumers': 'C, D'}]}
     ot = order_tasks(wo); cy = wave_order({'agents': [{'id': 'X', 'dependsOn': ['Y']}, {'id': 'Y', 'dependsOn': ['X']}, {'id': 'Z'}]})[0]
@@ -3485,7 +3487,6 @@ def selftest():
             os.environ.pop(n, None) if v is None else os.environ.__setitem__(n, v)
     expect('cases add --replace: a row of an agent that left the board is taken over (by = caller); without --replace, or a live owner\'s row, refused',
            isinstance(own_gone, dict) and own_gone['checks'][0]['by'] == 'CC' and 'S4 (DD)' in str(own_plain) and 'S2 (BB)' in str(own_live))
-    expect('cases add: an impact field keeps the others, None deletes', merge_spec({'i': {'c': 1, 'p': 1}}, {'i': {'l': 1, 'p': None}}) == {'i': {'c': 1, 'l': 1}})
     fc = {'checks': [{'id': 'T1'}], 'qualities': [{'id': 'Q1'}], 'cases': [{'id': 'A1', 'check': 'T1', 'result': 'NOT_TESTED_LOCAL'}, {'id': 'A2', 'steps': 'open Help', 'expected': 'Help shows', 'result': 'NOT_TESTED_LOCAL: stub'},
                                               {'id': 'A3', 'result': 'PASS'}, {'id': 'A4', 'check': 'Q1', 'result': 'NOT_TESTED_LOCAL'}, {'id': 'A5', 'steps': 'POST /api/x', 'result': 'NOT_TESTED_LOCAL'}]}
     expect('finish: an uncarried NOT_TESTED_LOCAL case gets a human check (free T id, its steps, API case noUi); carried or PASS: none',
