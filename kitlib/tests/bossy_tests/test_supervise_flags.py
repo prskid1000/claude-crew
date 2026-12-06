@@ -175,6 +175,8 @@ def test_page_renderers_smoke(kit_env):
     assert 'All clear' in ss.flag_table(h, [], [], [])
     cpu = {'samples': [{'at': (now - datetime.timedelta(minutes=30)).isoformat(), 's': 300, 'all': 40, 'g': {'a · api': 10}, 'm': {'a · api': 1}}]}
     assert 'id=sec-res24' in ss.res_heat(h, cpu, [{'name': 'a · api', 'gb': 1, 'by': 'devy-1'}], [], 16, 8)
+    assert "title='it&#39;s'" in __import__('bossy.lib.usage', fromlist=['legend']).legend('k', "it's")   # WebUtility.HtmlEncode, not &#x27;
+    assert ss.label_case('<span class=gn>agents failed</span>') == '<span class=gn>Agents failed</span>'
 
 
 def test_other_processes_rows_by_kind(kit_env):
@@ -186,5 +188,3 @@ def test_other_processes_rows_by_kind(kit_env):
     assert [ss.proc_kind(x) for x in ('MsMpEng.exe', 'chrome', 'Code.exe', 'tool1.exe')] == ['op-av', 'op-br', 'op-ide', 'op-oth']
     assert "data-g='rg-op-av'" in out and "data-g='rg-op-br'" in out and 'tool4.exe' in out and 'tool5.exe' not in out
     assert 'Other &#183; 2 more &#183; by CPU' in out and 'Top other processes' not in out   # tool5 + tool6 summed into one row
-    assert "title='it&#39;s'" in __import__('bossy.lib.usage', fromlist=['legend']).legend('k', "it's")   # WebUtility.HtmlEncode, not &#x27;
-    assert ss.label_case('<span class=gn>agents failed</span>') == '<span class=gn>Agents failed</span>'

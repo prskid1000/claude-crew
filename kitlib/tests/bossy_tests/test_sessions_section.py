@@ -1,5 +1,5 @@
 """Dashboard sessions in the Runs map (owner 2026-12-05: the Sessions section merged into Runs): the supervising session's live
-state over the map; a session row's total = its own turns + each agent of no run once (own_and_total); command labels; each fact
+state over the map; a session row's total = its own turns + its runs + its agents, each once (map_rollup); command labels; each fact
 once (dash_live.section_dupes); the coordinator's hours ride Trends.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area sessions-section. Exit codes: pytest's (0 pass, 1 a test failed)."""
 SESS = [{'session': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'name': 'codebase-s1', 'holderPid': 100, 'coordinating': True, 'me': True,
@@ -32,15 +32,6 @@ def test_session_join(kit_env):
     assert 'TA' in ra and 'TL' in ra and 'TB' in rb and 'TA' not in rb and 'rr-sess-llllllll' not in s   # no swap; the launch joins the nearest start
 
 
-def test_own_and_total():
-    from bossy.lib.supervise_stats import own_and_total
-    agent = {'own': {'tok': 50, 'in': 5, 'out': 5, 'cr': 30, 'cw': 10, 'cost': 0.5, 'min': 10, 'tm': [1, 0, 0, 0, 2, 7], 'hrs': {'h': [5, 5, 30, 10]}}}
-    sess = {'own': {'tok': 100, 'in': 10, 'out': 20, 'cr': 60, 'cw': 10, 'cost': 1.0, 'min': 30, 'tm': None, 'hrs': {'h': [10, 20, 60, 10]}}, 'kids': [agent]}
-    t = own_and_total(sess)
-    assert t['tok'] == 150 and t['cost'] == 1.5 and t['min'] == 40 and t['hrs'] == {'h': [15, 25, 90, 20]}   # the session's own + its agent, once
-    assert t['tm'] is None and own_and_total({'own': {}})['tok'] is None   # a split one part lacks: none; never recorded: None, never 0
-
-
 def test_map_rollup():
     from bossy.lib.supervise_stats import map_rollup
     cx = lambda pk: {'n': 1, 's0': 10, 'pk': pk, 'sum': pk}
@@ -54,9 +45,8 @@ def test_map_rollup():
 
 
 def test_session_rollup(kit_env):
-    import re
     from bossy.lib import supervise_resources as sr
-    p, h9 ='D:/p/' + 'a' * 8 + '/subagents/', '2026-12-04 09'
+    p, h9 = 'D:/p/' + 'a' * 8 + '/subagents/', '2026-12-04 09'
     ag = lambda i, wf, role, desc, m, t: {'id': i, 'parent': 'a' * 8, 'wf': wf, 'tf': f"{p}{'workflows/' + wf + '/' if wf else ''}agent-{i}.jsonl", 'role': role, 'desc': desc,
                                           'done': True, 'hours': {h9: m}, 'hourTok': {h9: t}, 'shells': {h9: {f'kit|{i}.py run': [2, 10, 20, 3]}}}
     hx = {'sessions': [{'id': 'a' * 8, 'kind': 'coordinator', 'title': 'TA', 'first': '2026-12-04T09:00:00', 'last': '2026-12-04T09:29:00', 'hours': {h9: 20},
@@ -66,12 +56,14 @@ def test_session_rollup(kit_env):
     st = lambda lb, role, tok, at: {'label': lb, 'role': role, 'tok': tok, 'cost': tok / 1000, 'min': 5, 'at': at, 'result': 'pass'}
     run = {'run': 'r1', 'id': 'wf_1', 'label': 'build things', 'kind': 'build', 'started': '2026-12-04T09:05:00', 'status': 'ended', 'at': '2026-12-04T09:25:00', 'tok': 1000,
            'cost': 1.0, 'wall': 20, 'steps': [st('build:area-one', 'devy', 600, '2026-12-04T09:15:00'), st('review:area-two', 'revy', 400, '2026-12-04T09:25:00')]}
+    old = dict(run, run='r2', id='wf_2', tok=0, cost=0, steps=[])   # no agent transcript left: its session from its folder (wfSess)
+    hx['wfSess'] = {'wf_2': 'a' * 8}
     j = {'at': '2026-12-04T09:30:00', 'next': '', 'flags': [], 'agents': [], 'sessions': [{'session': 'a' * 8, 'name': 'sa', 'started': '2026-12-04T09:00:00'}], 'shells': [],
-         'stats': {'usage': {'runs': [run], 'at': '2026-12-04T09:30:00'}}, 'sessionHistory': hx}
+         'stats': {'usage': {'runs': [run, old], 'at': '2026-12-04T09:30:00'}}, 'sessionHistory': hx}
     s = sr.format_supervise_html(j, parts=True, only=('runs',))['secs']['runs']
     row = lambda g: s.split(f"data-g='{g}'")[1].split('</div>')[0]
     assert 'total 1.4k tokens' in row('rr-sess-aaaaaaaa')   # 300 own + 1,000 run + 50 agent, each once
-    assert '1 runs' in row('rs-2026-12-04-aaaaaaaa-wf') and '2 agents' in row('rr-wf_1-ag') and '1 agents' in row('rs-2026-12-04-aaaaaaaa-ag')
+    assert '2 runs' in row('rs-2026-12-04-aaaaaaaa-wf') and "-none'" not in s and '2 agents' in row('rr-wf_1-ag') and '1 agents' in row('rs-2026-12-04-aaaaaaaa-ag')
     assert 'x1.py run' in s.split("data-g='rr-wf_1-a0'")[1].split("data-g='rr-wf_1-a1'")[0]   # a command under its own agent, never a run-level Shells sum
     assert "data-g='rr-wf_1-sh'" not in s and 'x3.py run' in s.split("data-g='rs-2026-12-04-aaaaaaaa-ag'")[1]
 

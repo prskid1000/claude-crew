@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers stay with the page generator (Write-
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22 helpers · L141 gate · L252 waits · L340 cpu · L463 writes (owner 2026-11-18 · L1337 flags · L1393 shells ·
-  L1550 parity + faults · L1628 cards · L3301 page assets
+  L1550 parity + faults · L1628 cards · L3283 page assets
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -2663,24 +2663,6 @@ def _in(v, xs):
 
 
 MAP_TOP = 3   # Runs map: commands per Kit / Other group before one summed "N more" row (page weight: the section file is re-sent on change)
-_SUM = ('tok', 'in', 'out', 'cr', 'cw', 'cost', 'min')
-
-
-def own_and_total(row):
-    """A row's total (owner 2026-12-05: each token and minute counted once): its own record + each child's total, once. row =
-    {'own': {tok, in, out, cr, cw, cost, min, tm, cs, hrs}, 'kids': [rows]}; a key no part recorded stays None; a split (tm, cs) only when every part has one."""
-    parts = [row.get('own') or {}] + [own_and_total(k) for k in row.get('kids') or []]
-    out = {k: (sum(num(p.get(k)) for p in parts) if any(p.get(k) is not None for p in parts) else None) for k in _SUM}
-    for k, n in (('tm', 6), ('cs', 4)):
-        out[k] = [sum(num(_ix(p[k], i)) for p in parts) for i in range(n)] if all(p.get(k) is not None for p in parts) else None
-    hrs = {}
-    for p in parts:
-        for hk, v in (p.get('hrs') or {}).items():
-            hrs[hk] = [num(_ix(hrs.get(hk), i)) + num(_ix(v, i)) for i in range(max(len(v), len(hrs.get(hk) or [])))]
-    out['hrs'] = hrs or None
-    return out
-
-
 MAP_PAGE = 20   # Runs map: rows one "N more" row opens (owner 2026-12-06: expand paged by 20)
 
 
@@ -2732,12 +2714,11 @@ def shell_cmds(shell_maps, keys):
 
 
 def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=None, sessions=(), shells=(), coord=()):
-    """Format-KitRunsTimeline (D9): one runs x hour heatmap; a row per run (workflow runs from usage; board agents outside one by their
-    run), a cell = its minutes in that clock hour; agents under a run on expand; live runs on top (last 24 h), ended ones by day and kind.
-    pages: run ids with a steps page; h.row_c (dash_live.open_dash_row_cache) keeps ended rows. Owner 2026-12-05 (the one map): hx
-    (session_history) adds a Sessions group (a main chat session's own turns, its agents of no run under it) and a Shells row per run and
-    session (commands by Kit / Other); sessions: the live sessions (names, the launch transcript a resume replaced); shells: live shells
-    (chips); coord: usage's coordinator context records."""
+    """Format-KitRunsTimeline (D9): one runs x hour heatmap, session first (owner 2026-12-06): a day (Today = the last 24 h) -> session
+    -> Own turns / Workflows -> run -> Agents -> agent / Agents -> agent, each agent and the own turns with their Shells; runs of no
+    known session: No session; a cell = minutes in that clock hour. runs: usage's workflow runs; agents: board rows; pages: run ids with
+    a steps page; hx: session_history (sessions, their agents, wfSess); sessions: the live sessions; shells: live shells (chips);
+    coord: usage's coordinator context records."""
     import urllib.parse
     from bossy.lib import usage as us
     e, when, st_cls, is_fin, at = h.e, h.when, h.st_cls, h.is_fin, h.at
@@ -3032,7 +3013,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         if act or lv or subs or any(sh_x for sh_x in sh):
             s0 = t_of(lv.get('started')) if lv else None
             s0 = max(s0, h_ax) if s0 else (act[0][0] if act else h_ax)
-            e0 = at if lv else max([act[-1][1]] if act else [s0] + [p[1] for x in subs for p in x['spans']])
+            e0 = at if lv else max(([act[-1][1]] if act else [s0]) + [p[1] for x in subs for p in x['spans']])
             it = {'id': f'sess-{sid[:8]}', 'run': name, 'label': name, 'mandate': ttl, 'kind': 'session', 'grp': 'sessions', 'live': bool(lv), 'state': None, 'lastAt': None,
                   'act': act, 's': s0, 'e': e0, 'tok': own['tok'], 'cost': own['cost'], 'wall': rnd(sum(num(v) for v in mins.values())), 'sp': own, 'oc': '', 'subs': subs,
                   'sh': sh, 'sid': sid, 'sess': sid}
@@ -3211,7 +3192,8 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         sm = s_meta.get(sid) or {'name': sid[:8] if sid else 'No session', 'kind': '', 'ttl': f'session {sid}' if sid else 'runs of no known session'}
         own = [x for x in its if x.get('grp') == 'sessions']
         wf = [run_node(x, h0, full) for x in its if x.get('grp') != 'sessions' and (x['wf'] or not sid)]
-        ag = [agent_node(sb, h0, f"rr-{x['id']}-a{i}", '' if x.get('grp') == 'sessions' else ps(x['label']), None, full)
+        ag = [dict(agent_node(sb, h0, f"rr-{x['id']}-a{i}", '' if x.get('grp') == 'sessions' else ps(x['label']), None, full),
+                   oc=f"k-{'agents' if x.get('grp') == 'sessions' else kind_key(x['kind'])}")   # a board run's agent keeps its run's kind
               for x in its if x.get('grp') == 'sessions' or (not x['wf'] and sid) for i, sb in enumerate(y for y in x['subs'] if y)]
         own_n = [{'gid': f"rr-{x['id']}-own", 'lb': 'Own turns', 'txt': 'Own turns', 'tip': f"{sm['name']}: its own turns (main model)\n{x['mandate']}", 'live': x['live'],
                   'm': mins_of([p for p in x.get('act') or [] if p], h0), 'sp': x.get('sp'), 'wall': x.get('wall'), 'shells': x if full and (x.get('sh') or x.get('chips')) else None}
@@ -3220,7 +3202,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         if wf:
             kids.append(grp_node(f'rs-{d_id}-{sid[:8]}-wf' if sid else f'rs-{d_id}-none-wf', 'Workflows', 'runs', wf, 'workflow runs started from this session', oc_join(wf)))
         if ag:
-            kids.append(grp_node(f'rs-{d_id}-{sid[:8]}-ag', 'Agents', 'agents', ag, 'Agent-tool agents this session started (no workflow)', 'k-agents'))
+            kids.append(grp_node(f'rs-{d_id}-{sid[:8]}-ag', 'Agents', 'agents', ag, 'Agent-tool agents this session started (no workflow)', oc_join(ag)))
         if not sid:
             return grp_node(f'rs-{d_id}-none', 'No session', 'runs', wf, sm['ttl'], oc_join(wf))
         n = grp_node(f"rr-sess-{sid[:8]}" + ('' if any(x['id'] == f'sess-{sid[:8]}' for x in own) else f'-{d_id}'), sm['name'], '', own_n + wf + ag, sm['ttl'],
@@ -3431,7 +3413,7 @@ STATS_CSS = (
     'line-height:normal;overflow:hidden;text-align:right}.hm.kr i.kst.k0{display:grid;align-content:center;text-align:center}.kst .knr{white-space:normal;line-height:11px}.hm.rs i{--a:0%;--b:0%}'
     '.ru>.rh .ks{margin-left:6px}.kh{display:block;margin-top:2px}.hrs.dy .kh .kq,.kh .kq.kt{--a:0%;color:var(--mt);font-size:9px;font-weight:500;align-items:center;white-space:nowrap;overflow:hidden}'
     '.rtl .gk.gk[style*="--lv"]>.gn{padding-left:calc(var(--lv) * 12px)}'
-    + ''.join(f'[data-ocf=k-{k}] #sec-runs [data-oc]:not([data-oc~=k-{k}]){{display:none}}' for k in ('build', 'test', 'tidy', 'kit', 'deploy', 'agents'))
+    + ''.join(f'[data-ocf=k-{k}] #sec-runs [data-oc]:not(.ocb):not([data-oc~=k-{k}]){{display:none}}' for k in ('build', 'test', 'tidy', 'kit', 'deploy', 'agents'))
 )
 
 # card JS (Get-KitStatsJs): idle-row folds, the in-page drawer
