@@ -565,14 +565,32 @@ def env_word_hint(answered, since):
     return [f'env word {words}: add -Item <env>'] if ew else []
 
 
-def word_block(d, want_mrs, commit, since, agent):
-    """Get-KitWordBlock: why a found word does not serve (used, or asked MRs / commit outside its pin), else ''. since: epoch seconds."""
+DEPLOY_SESSION_HOURS = 12   # a deploy word's session ends at deploy record, a rollback word or this age
+
+
+def deploy_session_open(d, items):
+    """A used deploy word still serves its own deploy: the asked envs are the ones it was first used for (every target of
+    their schedule, any run id), with no deploy record or rollback word for them since and under DEPLOY_SESSION_HOURS."""
+    from _kit import log
+    want = [str(x).lower() for x in items or [] if x]
+    envs = [str(x).lower() for x in (d.get('usedFor') or rec_list(d)['list'])]
+    at = clock.parse(d.get('usedAt'), naive=True) if d.get('usedAt') else None
+    if d.get('gate') != 'deploy' or not at or not want or [x for x in want if x not in envs] or (dt.datetime.now() - at).total_seconds() > DEPLOY_SESSION_HOURS * 3600:
+        return False
+    if [l for l in log.read_log(['deploy-log'], at) if l.get('event') == 'record' and str(l.get('target') or '').lower() in want]:
+        return False
+    return not [f for f in status.read_json_files(paths.kit_path('decisions')) if f.get('gate') == 'rollback' and f.get('status') == 'answered'
+                and [x for x in rec_list(f)['list'] if x.lower() in want] and (clock.parse(f.get('answeredAt'), naive=True) or dt.datetime.min) > at]
+
+
+def word_block(d, want_mrs, commit, since, agent, items=None):
+    """Get-KitWordBlock: why a found word does not serve (used outside its deploy session, or asked MRs / commit outside its pin), else ''. since: epoch seconds."""
     ub = used_words(since).get(str(d.get('id')))
     if d.get('usedAt') and not ub:
         ub = str(d.get('usedBy') or '')
     own = bool(agent) and agent not in ('unknown', 'guard') and ub == agent and any(
         str(b.get('agent')) == agent and b.get('status') != 'left' for b in status.read_json_files(paths.kit_path('board')))
-    if (d.get('usedAt') or ub is not None) and not own:
+    if (d.get('usedAt') or ub is not None) and not own and not deploy_session_open(d, items):
         return f"{d.get('id')} already used" + (f" by {d.get('usedBy')} at {d.get('usedAt')}" if d.get('usedAt') else '')
     pn = deploy_word_pin(d)
     po = [m for m in want_mrs or [] if not deploy_pin_covers(pn, m)]

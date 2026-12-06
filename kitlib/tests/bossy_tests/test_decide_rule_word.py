@@ -137,6 +137,33 @@ def test_buildy_refuses_a_bad_waiver_id():
     assert 'localWaiver (a decide id' in bad and 'agents.a.localWaiver (a decide id' in bad
 
 
+def test_deploy_word_serves_one_deploy_session(kit_env, kit_conf, capsys):
+    """One deploy word covers its env's targets and resumes under new run ids until deploy record; after it, a separate deploy is refused."""
+    from bossy.lib.decide import decide
+    from bossy.lib.deploys import deploy
+    kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'env-a', 'branch': 'stage/svc'}]}]})
+    decide('record', gate='deploy', item='env-a', question='Deploy env-a?', answer='yes', source='chat', by='owner', no_publish=True)
+    did = re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
+    use = lambda run: decide('check', id_=did, gate='deploy', item='env-a', use=bool(run), agent=run)
+    assert [use('opsy-1'), use('opsy-2'), use('')] == [0, 0, 0], capsys.readouterr().out
+    deploy('record', env=['env-a'])
+    assert use('opsy-3') == 1 and 'already used' in capsys.readouterr().out
+
+
+@pytest.mark.real
+def test_failed_deploy_run_leaves_the_word_unused(cli, kit):
+    """deploy run of a target that fails before deploying (an awsStack row with no template) does not spend the word."""
+    set_json(osp.join(kit, 'skills', 'crafty', 'kit.local.json'), {'repos': [{'name': 'svc', 'deploys': [{'target': 'env-b', 'awsStack': 'stack-b'}]}]})
+    call = lambda *a: cli('bossy', 'decide', *a, env=ENV)
+    rec = call('record', '-Gate', 'deploy', '-Item', 'env-b', '-Question', 'Deploy env-b?', '-Answer', 'yes', '-Source', 'chat', '-By', 'owner', '-NoPublish')
+    did = re.search(r'RECORDED (\S+) ', _text(rec)).group(1)
+    run = cli('bossy', 'deploy', 'run', '-To', 'env-b', '-Decision', did, '-Agent', 'opsy-1', env=ENV)
+    assert 'FAILED svc -> env-b' in _text(run), _text(run)
+    cli('bossy', 'deploy', 'record', '-Env', 'env-b', env=ENV)   # a used word's session would end here
+    later = call('check', '-Id', did, '-Gate', 'deploy', '-Item', 'env-b', '-Use', '-Agent', 'opsy-9')
+    assert later.returncode == 0, _text(later)
+
+
 @pytest.mark.real
 def test_unconfigured_rule_is_refused(cli, kit):
     call = lambda *a: cli('bossy', 'decide', *a, env=ENV)

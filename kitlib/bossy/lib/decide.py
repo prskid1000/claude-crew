@@ -319,7 +319,7 @@ def _check(d, a, crew):
         if re.search(crew, str(dd.get('by') or '')) or (dd.get('source') == 'rule' and not rule_word):
             why.append(f"{dd['id']} answered by {dd.get('by')}, no person")
             continue
-        wb = util.need(f'{PG}:word_block')(dd, want_mrs, commit, since, agent)
+        wb = util.need(f'{PG}:word_block')(dd, want_mrs, commit, since, agent, items)
         if wb:
             why += [wb] if isinstance(wb, str) else list(wb)
             continue
@@ -333,10 +333,10 @@ def _check(d, a, crew):
                 cur = jsonio.read_json(df) or {}
                 won = cur if cur.get('usedAt') else None
                 if not won:
-                    cur.update(usedAt=paths.kit_stamp(), usedBy=used_by)
+                    cur.update(usedAt=paths.kit_stamp(), usedBy=used_by, usedFor=items)   # usedFor: the deploy session's envs
                     jsonio.write_state(df, cur, 2)
-            if won and not (agent and str(won.get('usedBy')) == agent):
-                why.append(f"{dd['id']} already used by {won.get('usedBy')} at {won.get('usedAt')}")
+            if won and not (agent and str(won.get('usedBy')) == agent) and not util.need(f'{PG}:deploy_session_open')(won, items):
+                why.append(f"{dd['id']} already used by {won.get('usedBy')} at {won.get('usedAt')} (a deploy word serves its env until deploy record, a rollback or 12 h)")
                 continue
             if not won:
                 log.write_log('decisions-log', 'used', {'id': dd['id'], 'gate': dd.get('gate'), 'usedBy': used_by})   # reuse: no new use

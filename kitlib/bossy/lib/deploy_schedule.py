@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running · 2 usage.
-Sections: L13 timing · L94 shape · L191 migrations · L248 schedule · L350 watch"""
+Sections: L13 timing · L94 shape · L191 migrations · L248 schedule · L393 watch"""
 import datetime, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
@@ -174,8 +174,8 @@ def shape(items, mode='auto', max_parallel=0, margin=2.0):
 
 def gate_ok(gate, dep, now):
     """Test-KitDeployGate: <dep> live, or its predicted time left <= lead (past its p90: wait for live)."""
-    if dep.get('status') == 'success':
-        return {'ok': True, 'text': f"{dep['name']} is live"}
+    if dep.get('status') in ('success', 'skipped'):
+        return {'ok': True, 'text': f"{dep['name']} is {'live' if dep['status'] == 'success' else 'skipped'}"}
     if dep.get('status') != 'running' or gate['kind'] == 'live':
         return {'ok': False, 'text': f"waits for {dep['name']} live ({dep.get('status')})"}
     el = minutes(dep.get('startedAt'), now)
@@ -251,6 +251,40 @@ def _f(v):
     return '?' if v is None else f'{v:g}' if isinstance(v, float) else str(v)
 
 
+def manual_why(d):
+    """Why only a person deploys this deploys[] row ('' = an agent can): its kind has no deploy verb, or it would only wait for a person."""
+    kd = _dk('deploy_kind')(d)
+    if kd in ('ci-job', 'branch-mr', 'tag') or ((d.get('command') or {}).get('deploy') and kd != 'command'):
+        return ''
+    if kd == 'manual' or (kd == 'awsStack' and not d.get('template')):
+        return f"deploy kind {kd}{', no deploys[].template' if kd == 'awsStack' else ''}"
+    from _kit import adapters
+    return '' if kd and adapters.has_cap('deploy-kind', kd, 'deploy') else f"deploy kind {kd or 'none'} has no deploy verb"
+
+
+def up_to_date(rp, d):
+    """Why a row has nothing to deploy ('' = it has or unknown): its deploy branch holds the source, or the source's newest commit
+    is older than the row's last recorded deploy (kind lastDeploy, deploy-log timing success / record naming the repo)."""
+    co, src, br = str(rp.get('checkout') or ''), str((_ls(d.get('from')) or [rp.get('target') or ''])[0]), str(d.get('branch') or '')
+    if not co or not src or not osp.isdir(co):
+        return ''
+    if br and _dk('deploy_kind')(d) in ('ci-job', 'branch-mr'):
+        r = util.git('rev-list', '--count', f'origin/{br}..origin/{src}', cwd=co)
+        return f'origin/{br} already holds origin/{src}' if not r.code and r.out.strip() == '0' else ''
+    r = util.git('log', '-1', '--format=%cI', f'origin/{src}', cwd=co)
+    head = offset(r.out.strip()) if not r.code else None
+    last = [offset(l.get('at')) for l in log.read_log(['deploy-log'], datetime.datetime(2000, 1, 1)) if l.get('target') == d.get('target') and (
+        (l.get('event') == 'timing' and l.get('repo') == rp.get('name') and l.get('status') == 'success')
+        or (l.get('event') == 'record' and any(_c(m).split('!')[0].split('/')[-1] == rp.get('name') for m in _ls(l.get('mrs')))))]
+    try:
+        ld = _dk('run_deploy_kind')(d, 'lastDeploy', {'repo': host.host_project(rp['name'], raw=True), 'name': str(rp['name'])}) or {}
+        last.append(offset(ld.get('at')) if isinstance(ld, dict) else None)
+    except Exception:
+        pass
+    last = max([x for x in last if x], default=None)
+    return f"no commits on {src} since its last deploy {last.astimezone().strftime('%Y-%m-%d %H:%M')}" if head and last and head <= last else ''
+
+
 def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
     """Invoke-DeploySchedule."""
     mode = mode or str(config.setting('deploy.schedule.mode', 'auto') or 'auto')
@@ -280,19 +314,26 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
             print(f'deploy schedule: -{k} takes <consumer>=<producer> ({v})')
             return 2
         edges[f'{host.repo_name(c)}|{host.repo_name(p)}'] = k
-    items = []
+    items, left_out = [], []   # left out: manual (a person deploys it, it gates nothing) or up to date (nothing to deploy)
     for rp in _repos():
         if want and str(rp.get('name')) not in want:
             continue
         for d in [d for d in _ls(rp.get('deploys')) if str(d.get('target')) in envs]:
+            nm = f"{rp['name']}@{d['target']}" if len(envs) > 1 else str(rp['name'])
+            mw, uw = manual_why(d), '' if mr_of.get(str(rp['name'])) else up_to_date(rp, d)
+            if mw or uw:
+                left_out.append({'name': nm, 'target': str(d['target']), 'manual': not uw, 'why': uw or mw})
+                continue
             t = timing(str(rp['name']), d)
-            items.append({'name': f"{rp['name']}@{d['target']}" if len(envs) > 1 else str(rp['name']), 'repo': str(rp['name']), 'target': str(d['target']),
+            items.append({'name': nm, 'repo': str(rp['name']), 'target': str(d['target']),
                           'branch': str(d.get('branch') or ''), 'from': str((_ls(d.get('from')) or [rp.get('target') or ''])[0]), 'checkout': str(rp.get('checkout') or ''),
                           'kind': _dk('deploy_kind')(d), 'role': str(rp.get('role') or ''), 'rowAfter': _ls(d.get('after')), 'lock': str(d.get('lock') or ''),
                           'mrs': mr_of.get(str(rp['name']), []), 'n': t['n'], 'p50': t['p50'], 'p90': t['p90'], 'min': t['min'], 'build': t['build'], 'deploy': t['deploy'],
                           'basis': t['basis'], 'job': str(d.get('job') or ''), 'after': [], 'strict': [], 'why': {}, 'status': 'pending'})
+    lo_lines = [f"{'MANUAL, owner' if x['manual'] else 'UP-TO-DATE'} {x['name']} -> {x['target']}: {x['why']}"
+                f"{'; a person deploys it, then deploy record; it gates no agent target' if x['manual'] else '; left out'}" for x in left_out]
     if not items:
-        print(f"deploy schedule: nothing to deploy to {', '.join(envs)}{' for ' + ', '.join(want) if want else ''} (repos[].deploys targets)")
+        print('\n'.join(lo_lines + [f"deploy schedule: nothing for an agent to deploy to {', '.join(envs)}{' for ' + ', '.join(want) if want else ''} (repos[].deploys targets)"]))
         return 2
     for i in items:
         for j in [j for j in items if j is not i and j['target'] == i['target']]:
@@ -328,7 +369,7 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
     if busy:
         print(f"deploy schedule: {', '.join(busy)} still running in {osp.basename(f)}: deploy watch -Env {','.join(envs)} until they finish (a new schedule would drop their state)")
         return 1
-    doc = {'envs': envs, 'at': util.now().astimezone().isoformat(), 'decision': decision, 'pin': str(sp.get('commit') or ''), 'maxParallel': mp, **sh}
+    doc = {'envs': envs, 'at': util.now().astimezone().isoformat(), 'decision': decision, 'pin': str(sp.get('commit') or ''), 'maxParallel': mp, 'leftOut': left_out, **sh}
     jsonio.write_atomic(f, json.dumps(doc, separators=(',', ':'), default=str))
     if json_:
         print(json.dumps(doc, indent=2, default=str))
@@ -342,14 +383,16 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
         bd = f" (build {_f(i['build'])}, deploy {_f(i['deploy'])})" if i['build'] is not None else ''
         print(f"  {i['name']} -> {i['target']}: start {st} · finish {'+' + _f(i['finish']) if i['finish'] is not None else '?'} · p50 {_f(i['p50'])} / p90 {_f(i['p90'])} min{bd} · basis {i['basis']}"
               f"{' · gate: ' + ', '.join(g) if g else ''}{' · lock ' + i['lock'] if i['lock'] else ''}")
+    for w in lo_lines:
+        print(f'  {w}')
     for w in sh['why']:
         print(f'WHY  {w}')
     print(f"Next: deploy each 'start now' target (deploy merge / deploy run), then bossy.py deploy watch -Env {','.join(envs)} -Started <name>=<merge sha>,.. in the background: one loop polls them all, prints START / DONE / FAILED and ends itself (schedule {osp.basename(f)})")
 
 
 # ---- watch: the saved schedule's started pipelines polled in one bounded loop
-def watch(envs, started, finished, wait_minutes, json_=False):
-    """Invoke-DeployWatch."""
+def watch(envs, started, finished, wait_minutes, json_=False, note=''):
+    """Invoke-DeployWatch. -Finished <name>=skipped -Note <why>: lifts its gate, recorded as skipped (never a deploy)."""
     f = osp.join(paths.kit_path('deploys', create=True), f"schedule-{paths.slug('-'.join(envs))}.json")
     doc = jsonio.read_json(f) if osp.exists(f) else None
     if not doc:
@@ -366,12 +409,18 @@ def watch(envs, started, finished, wait_minutes, json_=False):
         if run_ and not v.strip() and i.get('branch') and i.get('kind') in ci:
             print(f'deploy watch: -Started {n} needs =<merge sha> (a CI target is matched by its sha)')
             return 2
-        if not run_ and v not in ('success', 'failed'):
-            print(f'deploy watch: -Finished {n}={v}: use success or failed')
+        if not run_ and v not in ('success', 'failed', 'skipped'):
+            print(f'deploy watch: -Finished {n}={v}: use success, failed or skipped (-Note <why>)')
+            return 2
+        if v == 'skipped' and not run_ and not note.strip():
+            print(f'deploy watch: -Finished {n}=skipped needs -Note <why> (recorded, never a deploy)')
             return 2
         if run_:
             if i.get('status') == 'pending':
                 i.update(status='running', sha=v, startedAt=util.now().astimezone().isoformat())
+        elif v == 'skipped':
+            i.update(status='skipped', finishedAt=util.now().astimezone().isoformat(), skipReason=note, recorded=True)
+            log.write_log('deploy-log', 'skip', {'target': i['target'], 'repo': i['repo'], 'reason': note})
         else:
             i.update(status=v, finishedAt=util.now().astimezone().isoformat(), recorded=False)
     out, end, bk, pz = [], time.time() + wait_minutes * 60, {}, ''
@@ -440,7 +489,7 @@ def watch(envs, started, finished, wait_minutes, json_=False):
         out.append(f"WAIT {i['name']}: {i.get('wait')}")
     for i in [i for i in doc['items'] if i.get('status') == 'running' and not (i.get('branch') and i.get('kind') in ci)]:
         out.append(f"RUNNING {i['name']}: no CI run to poll ({i.get('kind')}): deploy watch -Finished {i['name']}=success|failed once it returns")
-    rank = {'pending': 0, 'running': 1, 'success': 2, 'failed': 2, 'held': 2}
+    rank = {'pending': 0, 'running': 1, 'success': 2, 'failed': 2, 'held': 2, 'skipped': 2}
     with jsonio.locked(f):
         disk = jsonio.read_json(f) or {}
         for d in _ls(disk.get('items')):
