@@ -26,8 +26,8 @@ checks token, signature, expiry and replay, applies each edit as the owner's cli
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
 Sections: L44 catalog · L342 audit · L451 naming · L520 noread ·
-  L638 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L692 rows · L832 check · L892 write ·
-  L1031 edits
+  L677 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L731 rows · L871 check · L931 write ·
+  L1070 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
