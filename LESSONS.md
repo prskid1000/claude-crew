@@ -17,7 +17,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - Launching /buildy or /testy -> always pass `mandate` (the owner's words) (the harness relays the latest chat message as "the request that wins"). (3×)
 - A merged MR adds a dependency -> add it to the shared linkFrom tree yourself (the exact version, unpacked in place), never a full install there (a full install breaks every linked worktree).
 - Writing a brief -> git-grep the target branch before listing work on a second branch; quote producer contracts verbatim; port sibling review findings; task text and brief agree on each area; concept items -> one decisions doc; meetings: ASK lines (briefs drifted from code and tasks). (6×)
-- A QA tester asks a question -> answer in `<runDir>/lead-notes.md` (`pokey.py lead-notes add`), never SendMessage; items a run could not publish: `pokey.py finalize` from the on-disk results.json (testers cannot be messaged; they re-read the notes).
+- A QA tester asks a question -> answer in `<runDir>/lead-notes.md` (`pokey.py lead-notes add`), never SendMessage; items a run could not publish: `pokey.py finalize` from the on-disk results.json (testers cannot be messaged; they read the notes' new lines).
 - Splitting work into agents -> group by AREA (screens / packages), not item count; overlaps and contracts in the brief; ~15 parallel devy; each area its own file prefix and number range; overlap checks list every path any commit touched (net diffs hid overlaps; the memory gate fits ~15). (2×)
 
 ## crafty
@@ -73,7 +73,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - A FAIL found in a retest -> check the build from before the MR (old build or git blame); not caused by the MR: `defect: new` with that evidence (old defects were blamed on the MR). (2×)
 - Retesting a fix in shared code -> cover every caller and screen on the same code path or record (one screen passed while another broke). (3×)
 - Lanes share one user -> one session key per lane, delete only your own data (they share its per-user server state). (3×)
-- Lead notes widen scope -> re-read lead-notes.md before each check; a required check goes into the run item (`pokey.py retest -Only <ids>` + the guide) (checks the lead added were missed). (4×)
+- Lead notes widen scope -> before each check, Read lead-notes.md from your last line seen (offset); a required check goes into the run item (`pokey.py retest -Only <ids>` + the guide) (checks the lead added were missed). (4×)
 - Before any FAIL -> run `pokey.py deployed` for EVERY repo of the task; an owner-confirmed manual deploy counts after an API marker check; re-check the test app's version before finalising FAILs (undeployed fixes were failed). (8×)
 - A layout fix -> test the smallest and largest viewports with real wheel scrolling (scrollIntoView hides overflow:hidden clipping). (3×)
 - Guide data drifted on a shared env -> create your own data via the API; a later screen change: test the same intent (PASS_WITH_NOTE (a)); guide vs screen: read the code, quote both, ask the lead (shared data changes under testers). (6×)

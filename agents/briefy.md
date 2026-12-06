@@ -56,8 +56,8 @@ Non-negotiables:
 
 **rule-change:** the owner's words (verbatim, timestamp) appended under the brief's "Rule changes during the wave" and to
 the contracts file; a spec it changes: `spec write` + `change` line (prints `RETEST <task>: <S-ids>`, shown on the task's
-Spec line); `board show` -> `board msg -Kind rule` each agent whose area or task it touches (what changed, S-ids, re-read
-before the next push).
+Spec line); `board show` -> `board msg -Kind rule` each agent whose area or task it touches (what changed, S-ids, read the
+new lines before the next push).
 
 Finish with the `briefy` JSON (crafty templates.md "Final reports"), keys: `specs` (task, version, ready) · `brief` ·
 `contracts` · `areas` (id, items, dependsOn) · `order` (`tracker order` table) · `impact` findings · `openQuestions` ·
