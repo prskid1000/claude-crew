@@ -584,6 +584,28 @@ def _js_blank(t):
     return ''.join(out)
 
 
+def _build_reader_index(texts):
+    """Build single-pass O(1) lookup tables over source files for `key_readers`."""
+    word_rx = re.compile(r'[A-Za-z_][\w-]*')
+    dyn_rx = re.compile(r'[\w.-]+\.(?:\$|\{|[\'"`]\s*\+)')
+    weak_rx = re.compile(r'''(?<![=!]=)(?<![=!]= )['"`]([A-Za-z_][\w-]*)['"`](?!\s*:)|[.$]([A-Za-z_][\w-]*)(?![\w-])''')
+    brk_rx = re.compile(r'''['"`]([A-Za-z_][\w-]*)['"`]\s*\]\s*\[\s*['"`]([A-Za-z_][\w-]*)['"`]''')
+    get_rx = re.compile(r'''get\(\s*['"]([A-Za-z_][\w-]*)['"]''')
+    idx = {}
+    for f, t in texts.items():
+        wf = set(word_rx.findall(t))
+        dyn = '\n'.join(dyn_rx.findall(t)) if ('.' in t and ('$' in t or '{' in t or '+' in t)) else ''
+        weak = {}
+        for m in weak_rx.finditer(t):
+            w = m.group(1) or m.group(2)
+            if w not in weak:
+                weak[w] = m.start()
+        brks = {(m.group(1), m.group(2)) for m in brk_rx.finditer(t)} if ']' in t else set()
+        gets = set(get_rx.findall(t)) if 'get(' in t else set()
+        idx[f] = (wf, dyn, weak, '$' in t or '{' in t, gets, brks)
+    return word_rx, idx
+
+
 def key_readers(kit, keys, files=None):
     """{key: first 'file:line' that reads it, or ''}: the full key quoted, a built family (prefix.$x, prefix.{x}, 'prefix.' +), its last
     two words as a member chain or index pair, or its last word quoted (no dict key, no compare) / a member in a file that names
@@ -593,38 +615,55 @@ def key_readers(kit, keys, files=None):
         test = f.startswith('kitlib/tests/') and re.match(r'(test_\w+|conftest|helpers)\.py$', osp.basename(f))
         if f.endswith(('.py', '.js')) and not test and f not in NOREAD_SKIP:
             texts[f] = _code_text(f, read(osp.join(kit, f)))
-    word_rx = re.compile(r'[A-Za-z_][\w-]*')
-    dyn_rx = re.compile(r'[\w.-]+\.(?:\$|\{|[\'"`]\s*\+)')
-    words = {f: set(word_rx.findall(t)) for f, t in texts.items()}
-    dyn = {f: '\n'.join(dyn_rx.findall(t)) for f, t in texts.items()}
+    word_rx, idx = _build_reader_index(texts)
     q, out = r'''['"`]''', {}
     for key in keys:
         s, hit = key.split('.'), ''
         last = s[-1]
+        dot_last = f'.{last}'
         is_w = bool(word_rx.fullmatch(last))
         pref_dot = key.rsplit('.', 1)[0] + '.' if len(s) > 1 else ''
         w0_ok, w2_ok = not word_rx.fullmatch(s[0]), len(s) > 1 and not word_rx.fullmatch(s[-2])
-        rx = [q + re.escape(key) + r'''['"`.]''']
-        if len(s) > 1:
-            a, b = re.escape(s[-2]), re.escape(last)
-            rx += [re.escape(key.rsplit('.', 1)[0]) + r'''\.(?:\$|\{|['"`]\s*\+)''', r'(?<![\w-])' + a + r'\??\.' + b + r'(?![\w-])',
-                   q + a + q + r'\s*\]\s*\[\s*' + q + b + q, r'''get\(\s*['"]''' + a + r'''['"].*get\(\s*['"]''' + b + "['\"]"]
-            rx += [q + r'\.'.join(re.escape(x) if j != i else r'(?:\{[^}\n]*\}|\$\(?[\w.]+\)?)' for j, x in enumerate(s)) + q for i in range(1, len(s) - 1)]   # docs.{k}.code, "docs.$kind.code"
-        # weak: the last word quoted or a member; a dict literal's key ('w': ...) or a compare (== 'w') is no read
-        strong, weak = re.compile('|'.join(rx)), re.compile(r'(?<![=!]=)(?<![=!]= )' + q + re.escape(last) + q + r'(?!\s*:)|[.$]' + re.escape(last) + r'(?![\w-])')
+        all_words = is_w and not w0_ok and not w2_ok
+        strong_fb = weak_fb = None
         for f, t in texts.items():
-            wf = words[f]
+            wf, dyn, weak, has_tpl, gets, brks = idx[f]
             has_last = not is_w or last in wf
             if len(s) == 1:
                 if not has_last:
                     continue
+                can_strong = (not is_w) or (key in t)
             else:
                 has_pair = has_last and (w2_ok or s[-2] in wf or w0_ok or s[0] in wf)
-                if not has_pair and (not dyn[f] or pref_dot not in dyn[f]):
+                if not has_pair and (not dyn or pref_dot not in dyn):
                     continue
-            m = strong.search(t) or (weak.search(t) if has_last and (w0_ok or s[0] in wf) and (len(s) < 3 or w2_ok or s[-2] in wf) else None)   # a section read: its parent named too
-            if m:
-                hit = f'{f}:{t.count(chr(10), 0, m.start()) + 1}'
+                a0 = s[-2]
+                can_strong = (not all_words) or (key in t) or (dyn and pref_dot in dyn) or (
+                    has_last and ((a0 in wf and ((dot_last in t) or (a0 in gets and last in gets) or ((a0, last) in brks)))
+                                  or (len(s) > 2 and s[0] in wf and has_tpl and dot_last in t)))
+            pos = None
+            if can_strong:
+                if strong_fb is None:
+                    rx = [q + re.escape(key) + r'''['"`.]''']
+                    if len(s) > 1:
+                        a, b = re.escape(s[-2]), re.escape(last)
+                        rx += [re.escape(pref_dot) + r'''(?:\$|\{|['"`]\s*\+)''', r'(?<![\w-])' + a + r'\??\.' + b + r'(?![\w-])',
+                               q + a + q + r'\s*\]\s*\[\s*' + q + b + q, r'''get\(\s*['"]''' + a + r'''['"].*get\(\s*['"]''' + b + "['\"]"]
+                        rx += [q + r'\.'.join(re.escape(x) if j != i else r'(?:\{[^}\n]*\}|\$\(?[\w.]+\)?)' for j, x in enumerate(s)) + q for i in range(1, len(s) - 1)]
+                    strong_fb = re.compile('|'.join(rx))
+                m = strong_fb.search(t)
+                if m:
+                    pos = m.start()
+            if pos is None and has_last and (w0_ok or s[0] in wf) and (len(s) < 3 or w2_ok or s[-2] in wf):
+                if is_w:
+                    pos = weak.get(last)
+                else:
+                    if weak_fb is None:
+                        weak_fb = re.compile(r'(?<![=!]=)(?<![=!]= )' + q + re.escape(last) + q + r'(?!\s*:)|[.$]' + re.escape(last) + r'(?![\w-])')
+                    m = weak_fb.search(t)
+                    pos = m.start() if m else None
+            if pos is not None:
+                hit = f'{f}:{t.count(chr(10), 0, pos) + 1}'
                 break
         out[key] = hit
     return out

@@ -267,3 +267,22 @@ def test_legacy_names_and_dup_helpers(tmp_path):
     assert ks.dup_helpers(str(tmp_path), list(files), base=1) == []
     got = ks.dup_helpers(str(tmp_path), list(files), base=0)
     assert len(got) == 1 and 'kitlib/a.py:1 uniq = kitlib/b.py:1 _uniq' in got[0][2], got
+
+
+def test_key_readers_index_forms(tmp_path):
+    """_build_reader_index + key_readers match quoted keys, member chains, index pairs, .get() chains, template middles, dynamic prefixes, and weak reads."""
+    files = {
+        'kitlib/a.py': "x = cfg.get('alpha').get('beta')\ny = c['gamma']['delta']\nz = obj.eps\nf'dyn.{k}'\n'docs.{x}.code'\n'weakName'\n",
+    }
+    for rel, text in files.items():
+        os.makedirs(osp.dirname(osp.join(tmp_path, rel)), exist_ok=True)
+        with open(osp.join(tmp_path, rel), 'w', encoding='utf-8') as fh:
+            fh.write(text)
+    kit_import_path('bossy')
+    import kitbag
+    ks = kitbag.plugin('settings')
+    got = ks.key_readers(str(tmp_path), ['alpha.beta', 'gamma.delta', 'obj.eps', 'dyn.sub', 'docs.api.code', 'obj.weakName', 'never.seen'], list(files))
+    assert got == {
+        'alpha.beta': 'kitlib/a.py:1', 'gamma.delta': 'kitlib/a.py:2', 'obj.eps': 'kitlib/a.py:3',
+        'dyn.sub': 'kitlib/a.py:4', 'docs.api.code': 'kitlib/a.py:5', 'obj.weakName': 'kitlib/a.py:6', 'never.seen': '',
+    }
