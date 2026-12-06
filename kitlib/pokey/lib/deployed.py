@@ -57,7 +57,7 @@ def _git(d, *args, timeout=60):
 
 
 def sh(c):
-    """Invoke-Sh: one shell line per OS, stderr dropped -> stdout lines."""
+    """Execute a shell command string (via cmd /d /c on Windows, /bin/sh on POSIX), returning stdout lines."""
     argv = ['cmd.exe', '/d', '/c', c] if os.name == 'nt' else ['/bin/sh', '-c', c]
     try:
         r = subprocess.run(argv, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
@@ -88,7 +88,7 @@ def deploy_touched(d, files):
 
 # ---- probe: version probe, ssh (bounded, memoised per run)
 def bounded_ssh(args, sec):
-    """Invoke-BoundedSsh: ssh bounded by sec (deploy.sshTimeoutSec); a timeout returns []."""
+    """Run ssh bounded by sec (deploy.sshTimeoutSec), returning stdout lines or [] on timeout."""
     if not which('ssh'):
         return []
     r = run_exe('ssh', args, timeout=sec)
@@ -96,7 +96,7 @@ def bounded_ssh(args, sec):
 
 
 def ssh_service_cmd(s, verb, svc):
-    """Get-KitSshServiceCmd: ssh.manager systemd | docker | pm2 | custom (ssh.<verb>Cmd); {svc} = the service, quoted."""
+    """Render SSH service management command (systemd | docker | pm2 | custom) with {svc} quoted."""
     m = _s(_g(s, 'manager')).lower()
     if not m and (_g(s, 'restartCmd') or _g(s, 'statusCmd')):
         m = 'custom'
@@ -111,12 +111,12 @@ def ssh_service_cmd(s, verb, svc):
 
 
 def ssh_sudo(s):
-    """Test-KitSshSudo: ssh.sudo, else deploy.ssh.sudo (default false)."""
+    """Return True if sudo is configured via ssh.sudo or deploy.ssh.sudo (default false)."""
     return _g(s, 'sudo') is True if _g(s, 'sudo') is not None else setting('deploy.ssh.sudo', False) is True
 
 
 def ssh_key(s):
-    """Get-KitSshKey: ssh.key, else deploy.ssh.key; ~ = home."""
+    """Resolve SSH private key path from ssh.key or deploy.ssh.key with leading ~ expanded."""
     return re.sub(r'^~', lambda _: osp.expanduser('~'), _s(_g(s, 'key') or setting('deploy.ssh.key', '')))
 
 
@@ -237,7 +237,7 @@ def beat_shared(key, call):
 # ---- kinds: deploy-kind registry. Verbs: isDeployed (a row; a['ctx'] = the deployed probe), lastDeploy ({at, source} | None),
 # isRunning (True | False | None), restart, plan (a hint line), deploy ({id, note}). A verb a kind lacks = UNKNOWN.
 def deploy_kind(d):
-    """Get-KitDeployKind: deploys[].kind, else the row's keys (laneApk, ssh, tag, probe, manual, awsStack, command; branch = ci-job)."""
+    """Resolve deploy kind from deploys[].kind or row keys (laneApk, ssh, tag, probe, manual, awsStack, command; branch -> ci-job)."""
     if _g(d, 'kind'):
         return _s(d['kind'])
     for k in ('laneApk', 'ssh', 'tag', 'probe', 'manual', 'awsStack', 'command'):
@@ -248,7 +248,7 @@ def deploy_kind(d):
 
 
 def run_deploy_kind(d, verb, a=None):
-    """Invoke-KitDeployKind: the row's kind's verb; None = the kind lacks it (UNKNOWN), never another kind's check."""
+    """Invoke handler verb for a deploy row's kind; returns None if the kind lacks that verb."""
     ad = adapters.ADAPTERS.get('deploy-kind', {}).get(deploy_kind(d))
     if not ad or verb not in ad:
         return None
@@ -463,7 +463,7 @@ def _ssh_running(a, v):
 
 
 def _ssh_restart(a, v):
-    """bossy deploys' Invoke-DeployRestartSsh (area bossy: bossy.lib.deploys.deploy_restart_ssh)."""
+    """Restart a target deploy over SSH via bossy.lib.deploys.deploy_restart_ssh."""
     from bossy.lib.deploys import deploy_restart_ssh
     return deploy_restart_ssh(_s(_g(a['d'], 'target')), a['d'], _s(a.get('service')))
 
@@ -613,7 +613,7 @@ adapters.register('deploy-kind', 'laneApk', {   # adapter:deploy-kind/laneApk
 
 # ---- deployed: is a merged MR live per test env (one Probe per call: memo, cross-beat cache)
 class Probe:
-    """Invoke-Deployed's state: memo (host verbs, ssh), rcache (supervise beats: KIT_API_BEAT), and the MR being checked."""
+    """Stateful probe cache holding memoized host/SSH checks, cross-beat rcache (KIT_API_BEAT), and current MR context."""
 
     def __init__(self):
         self.memo, self.dirty, self.beat = {}, False, bool(os.environ.get('KIT_API_BEAT'))
@@ -856,7 +856,7 @@ def _mr_ref(m):
 
 
 def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None):
-    """Invoke-Deployed's rows: {mr, target, state, detail[, branch, mrState, mergedAt, source]} per MR x target; on_row(row) as each is known."""
+    """Collect deployment status rows ({mr, target, state, detail[, branch, mrState, mergedAt, source]}) per MR x target."""
     c, out = Probe(), []
     repos = _list(value('repos', []))
     tg = split_list([target]) if target else []

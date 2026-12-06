@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
-re-run safe (pokey.py L773-1314). Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
+re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L16 helpers · L84 evidence · L134 guards · L250 check · L519 publish"""
+Sections: L16 helpers · L84 evidence · L134 guards · L250 check · L424 entry · L519 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -421,10 +421,10 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
     return 0
 
 
-# ---- entry
+# ---- entry: finalize CLI verb entry point
 @aliases(code=['Item'])
 def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_names=False, expect_checks: int = -1, results='results.json', report='', date=''):
-    """Invoke-Finalize: publish one package; -Check: the evidence and text checks only (EXIT=<n>); -FixNames: + renames, then publish."""
+    """Publish one test package; -Check runs evidence/text checks only (EXIT=<n>); -FixNames also repairs names before publishing."""
     from _kit.config import conf
     from pokey.lib.results import use_retry_results
     cli.ON_ERROR = lambda e: say('EXIT=1')   # a crash exits 1, EXIT=1 first

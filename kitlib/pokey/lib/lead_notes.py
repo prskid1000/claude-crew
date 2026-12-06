@@ -1,4 +1,4 @@
-"""pokey lead-notes: testers ask and the lead answers in lead-notes.md (pokey.py L1585-1603). Usage: verb `lead-notes add|show` (pokey.py VERBS).
+"""pokey lead-notes: tester Q&A log stored in lead-notes.md. Usage: verb `lead-notes add|show` (pokey.py VERBS).
 Exit codes: 0 ok · 1 crash · 2 usage.
 Sections: L11 lead-notes"""
 import datetime as dt, os.path as osp, re
@@ -11,7 +11,7 @@ from _kit.jsonio import locked
 # ---- lead-notes: one line each under "## Answers (newest last)"
 @aliases(code=['Item'])
 def lead_notes(action: Literal['add', 'show'] = '', *, run_dir, code='', text='', last: int = 5):
-    """Invoke-LeadNotes: add appends '- HH:mm <code>: <text>'; show prints the result line, the code's prerequisite rows, its newest answers."""
+    """Add a '- HH:mm <code>: <text>' note or print existing prerequisite notes and latest answers for code."""
     nf = osp.join(run_dir, 'lead-notes.md')
     if not osp.exists(nf):
         raise RuntimeError(f'no lead-notes.md in {run_dir} (pokey.py prepare writes it)')

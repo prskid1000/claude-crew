@@ -1,5 +1,5 @@
-"""pokey retest: a RETEST item for a live fix (same -Code replaces it)
-(pokey.py L1357-1396). Usage: verb `retest` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage.
+"""pokey retest: create a RETEST QA item for a live fix (same -Code replaces it).
+Usage: verb `retest` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage.
 Sections: L12 retest"""
 import json, os, os.path as osp, re, shutil
 
@@ -12,7 +12,7 @@ from _kit.paths import kit_stamp
 # ---- retest: RETEST item for a live fix
 @aliases(task=['Item'], mrs=['Mr'])
 def retest(*, run_dir, task, code, title='', mrs='', only: list = None, lane=''):
-    """Invoke-Retest: the task's text + comments become its guide; -Only (else the ### ids of its newest text) are re-run."""
+    """Create or replace a RETEST item for a live fix using task text/comments and -Only (or latest ### ids)."""
     from _kit import tracker
     from pokey.lib.common import kind_prefix, naming_next
     from pokey.lib.targets import qa_lanes, resolve_qa_lane

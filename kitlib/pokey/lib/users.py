@@ -1,5 +1,5 @@
-"""pokey user + ui login: test logins agents create through the admin API (kit.local.json qa.userRecipes); passwords stay in
-targets.local.json, never printed (pokey.py L617-770). Usage: verbs `user`, `ui login` (pokey.py VERBS). Exit codes: 0 ok · 1 crash,
+"""pokey user + ui login: test logins created via admin API (kit.local.json qa.userRecipes); passwords stay in
+targets.local.json and are never printed. Usage: verbs `user`, `ui login` (pokey.py VERBS). Exit codes: 0 ok · 1 crash,
 LOGIN-FAIL · 2 usage, NO-USER, REFUSED.
 Sections: L15 steps · L56 user · L257 ui login"""
 import datetime as dt, json, os, re
@@ -14,7 +14,7 @@ from pokey.lib.targets import (USER_STEP_KEYS, dotted, env_target, expand, lane_
 
 # ---- steps: one recipe step as the admin
 def user_step(step, vars_, target, as_, tenant):
-    """Invoke-UserStep: { method, path, body | from + set, match, name, save } -> the answer (match: the element whose match path = login)."""
+    """Execute one user-recipe API step ({method, path, body | from + set, match, name, save}) and return its parsed response."""
     if step.get('from'):
         src = vars_.get('@' + str(step['from']))
         if src is None:
@@ -56,7 +56,7 @@ def _utc():
 # ---- user: create | list | deactivate | auth
 def user(action: Literal['create', 'list', 'deactivate', 'auth'], *, target, name='', role='', as_='', tenant='', run=None, kind='',
          seat: bool = False, path='', web_login=''):
-    """Invoke-User."""
+    """Create, list, deactivate, or validate test logins under target qa.userRecipes."""
     from _kit import cli
     try:
         return _user(action, target, name, role, as_, tenant, os.environ.get('KIT_RUN', '') if run is None else run, kind, seat, path, web_login)
@@ -256,7 +256,7 @@ def _auth(tf, t, target, name, path, web_login, tenant):
 
 # ---- ui login: type a stored login into the app's login screen (qa.userRecipes.<r>.app.steps); the password never reaches stdout
 def ui_login(target, as_, serial='', tenant=''):
-    """Invoke-UiLogin."""
+    """Type stored target user credentials into the mobile app login screen per qa.userRecipes.<r>.app.steps (never logs password)."""
     from _kit.config import setting
     from pokey.lib.ui import ui_call
     if serial:

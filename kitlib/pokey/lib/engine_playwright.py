@@ -5,8 +5,8 @@ browser server per login reused across calls: `playwright launch-server`, exits 
 touching <used>, within 5 s once <used> is gone). quiet_profile: the Local State every kit Chrome profile starts with; no caching
 service worker unless browser.diskCache; spawn_hidden: a background process with no console window. Headless always.
 Exit codes: none (a module) · serve: 0 idle end · 1 the port is taken or the browser did not start (<used>.err names the fix).
-Sections: L20 profile · L41 engine · L114 server ·
-  L228 registry (parity.json browser-engine; browser.py session() picks by browser.engine; context"""
+Sections: L20 profile · L41 engine · L115 server ·
+  L229 registry (parity.json browser-engine; browser.py session() picks by browser.engine; context"""
 import json, os, os.path as osp, secrets, socket, subprocess, sys, time
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -56,6 +56,7 @@ def playwright():
 
 
 def pw_type(eng):
+    """Resolve Playwright BrowserType attribute for engine eng (chromium, firefox, or webkit)."""
     bt = getattr(playwright(), eng, None)
     if bt is None:
         raise RuntimeError(f'browser.engine {eng}: unknown to Playwright (chromium | firefox | webkit)')
@@ -235,6 +236,7 @@ ADAPTERS['browser-engine']['webkit'] = {'session': pw_page, 'reuse': pw_served, 
 
 
 def engine(eng):
+    """Return adapter registration dict for browser.engine eng, raising RuntimeError if unknown."""
     e = ADAPTERS['browser-engine'].get(eng)
     if not e:
         raise RuntimeError(f"browser.engine {eng}: unknown ({' | '.join(ADAPTERS['browser-engine'])})")

@@ -23,6 +23,7 @@ def udid():
 
 
 def idb(*args):
+    """Invoke `idb` CLI with given arguments (timeout 120 s) and return stdout."""
     if not which('idb'):
         raise RuntimeError('ios ui: idb not found (pip install fb-idb; brew install facebook/fb/idb-companion)')
     r = run_exe('idb', [str(x) for x in args], timeout=120)   # stderr apart: a companion warning must not break describe-all's JSON
@@ -51,6 +52,7 @@ def nodes():
 
 
 def shot(name, d=''):
+    """Capture an iOS Simulator screenshot into <d>/<name>.png via `xcrun simctl io`."""
     d = d or osp.join(kit_path('shots'), tag())
     os.makedirs(d, exist_ok=True)
     f = osp.join(d, f'{name}.png')
@@ -72,6 +74,7 @@ def shot_scale(f, al):
 
 # ---- actions
 def run(action, a, emit):
+    """Execute a registered iOS Simulator UI action and emit status lines."""
     arg, arg2, arg3, arg4 = a
     ios = adapters.ADAPTERS.get('device', {}).get('ios', {})
     if action not in ios:

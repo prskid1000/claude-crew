@@ -1,5 +1,5 @@
-"""pokey prepare: a test-only run from a job (lead.md L1 Selection): run.json, lead-notes.md skeleton, Left out; -RunDir: print it;
--Wait: detached once per job text (pokey.py L1398-1584). Usage: verb `prepare` (pokey.py VERBS). Last line RUN <run JSON>.
+"""pokey prepare: create a test-only run directory from a job (run.json, lead-notes.md skeleton, Left out); -RunDir: print it;
+-Wait: detached once per job text. Usage: verb `prepare` (pokey.py VERBS). Last line RUN <run JSON>.
 Exit codes: 0 ok (WAITING too) · 1 crash · 2 usage.
 Sections: L14 guide doc · L115 deploy rows · L395 wait"""
 import json, os, os.path as osp, re, shutil, subprocess, sys, time
@@ -114,7 +114,7 @@ def _write_lines(path, text):
 
 # ---- deploy rows: deployed-checks rows -> not live / local parts / another product
 def deployed_rows(mrs, target):
-    """Invoke-Deployed -Mrs -Target -Json: pokey.py deployed once ported, else pokey.py -> rows [{mr, state, detail, ...}]."""
+    """Query `pokey.py deployed -Mrs -Target -Json` and return [{mr, state, detail, ...}] rows."""
     from _kit.proc import python_exe, run_exe
     args = ['deployed', '-Mrs', ','.join(mrs), '-Target', target, '-Json']
     r = run_exe(python_exe(), ['-X', 'utf8', POKEY_PY, *args], timeout=900)
@@ -132,7 +132,7 @@ def deployed_rows(mrs, target):
 
 
 def split_live_parts(dep):
-    """Split-QaLiveParts: an MR with no build on the target (NO-TARGET) next to a live one runs on the local env."""
+    """Split deploy status rows into blocking notLive entries and NO-TARGET MRs eligible for local fallback."""
     not_live = [r for r in dep if not re.match(r'^(DEPLOYED|N/A|MANUAL)', str(r.get('state') or ''), re.I)]
     no_tgt = [r for r in not_live if str(r.get('state') or '').upper() == 'NO-TARGET']
     if no_tgt and len(no_tgt) == len(not_live) and [r for r in dep if re.match(r'^DEPLOYED', str(r.get('state') or ''), re.I)]:
@@ -141,7 +141,7 @@ def split_live_parts(dep):
 
 
 def waits_on_not_live(tid, tk, target, dep_fn=deployed_rows):
-    """Get-QaWaitsOnNotLive: the tasks this one waits on whose MRs are not live on the target (it stays untested, never failedTesting)."""
+    """Return prerequisite task IDs whose MRs are not yet live on target (keeps task untested, never failedTesting)."""
     from pokey.lib.common import task_waits_on
     out = []
     for w in task_waits_on(tid, tk):
@@ -152,7 +152,7 @@ def waits_on_not_live(tid, tk, target, dep_fn=deployed_rows):
 
 
 def other_target(dep):
-    """Test-QaOtherTarget: every row N/A, at least one proven for this target ('n/a for <t>'): another product's change."""
+    """Return True when all deploy rows are N/A and at least one explicitly cites another target ('n/a for <t>')."""
     rows = [r for r in dep or [] if r]
     return bool(rows) and all(str(r.get('state') or '').upper() == 'N/A' for r in rows) and any(
         str(r.get('detail') or '').lower().startswith('n/a for ') for r in rows)
@@ -164,7 +164,7 @@ def _cell(text):
 
 
 def prepare(*, job='', run_dir='', wait: int = -1):
-    """Invoke-Prepare: the workflow reads the last line 'RUN <run JSON>'."""
+    """Create or inspect a test run directory for -Job / -RunDir, emitting last line 'RUN <run JSON>'."""
     if run_dir:
         rf = osp.join(run_dir, 'run.json')
         if not osp.exists(rf):

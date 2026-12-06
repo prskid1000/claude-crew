@@ -15,6 +15,7 @@ def arg(argv, k):
 
 
 def main(argv):
+    """Run UI matrix tests across configured qa.matrix or recorded task matrixScope variants."""
     if not (arg(argv, 'case') and arg(argv, 'script') and arg(argv, 'out')):
         print('\n'.join(__doc__.split('\n')[:6]), file=sys.stderr)
         return 0 if '--help' in argv or '-?' in argv else 2

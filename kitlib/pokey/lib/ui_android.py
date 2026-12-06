@@ -1,6 +1,6 @@
 """pokey ui on a leased Android phone (uiautomator + adb; ANDROID_SERIAL) (lib/ui_android.py; the laneApk deploy kind: lib/deployed.py).
 Usage: pokey.lib.ui calls run(action, [arg, arg2, arg3, arg4], emit). Exit codes: run's return (0 ok · 1 NOT FOUND / TIMEOUT / failed · 2 usage).
-Sections: L15 device · L163 mic"""
+Sections: L15 device · L165 mic"""
 import glob, os, re, sys, tempfile, time
 import os.path as osp
 import xml.etree.ElementTree as ET
@@ -54,6 +54,7 @@ def nodes():
 
 
 def shot(name, d=''):
+    """Capture an Android screencap PNG into <d>/<name>.png via adb."""
     d = d or osp.join(kit_path('shots'), tag())
     os.makedirs(d, exist_ok=True)
     f = osp.join(d, f'{name}.png')
@@ -68,6 +69,7 @@ def shot(name, d=''):
 
 # ---- actions
 def run(action, a, emit):
+    """Execute an Android UI action (dump, find, tap, type, back, swipe, sleep, shot, mic) and emit status lines."""
     arg, arg2, arg3, arg4 = a
     failed = False
 
@@ -189,6 +191,7 @@ const t0 = Date.now();   // real-time mode, paced 100 ms packets
 
 
 def mic(arg, arg2, emit):
+    """Stream a WAV file or Windows SAPI synthesized phrase into the leased Android emulator microphone."""
     m = re.match(r'^emulator-(\d+)$', os.environ.get('ANDROID_SERIAL', ''))
     if not m:
         emit('mic: set ANDROID_SERIAL to your leased emulator')
