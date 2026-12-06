@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """kitbag.py: the kit's own tooling in one file - lint, audit stamp, prose, budget; plugins (kitbag_<name>.py) add commands.
 
-  python -X utf8 kitbag.py lint  [<kit>] [--summary] [--warn (+ the uncounted warnings, exit 0)] [--no-flow [--reuse: skip when the same files passed within 30 min]] [--ratchet] [--org-terms <kit.local.json | a,b>] [--json <out>]
+  python -X utf8 kitbag.py lint  [<kit>] [--summary] [--warn (+ the uncounted warnings, exit 0)] [--no-flow [--reuse: skip when the same files passed within 30 min]] [--ratchet] [--org-terms <kit.local.json | a,b>] [--json <out>] [--all (every line; else 8 per code)]
   python -X utf8 kitbag.py flow [<kit>] --html [<out.html>] | --impact <x>   # on demand: the interactive kit map, the blast radius (kitbag_flow.py)
   python -X utf8 kitbag.py tools [--days 14] [--json] | --write | --deploy   # crew allowlists vs tool use (exit 1: a used tool not allowed); Character blocks + tools lines (kitbag_admin.py)
   python -X utf8 kitbag.py audit stamp | scan [--kit <dir>] [--json <file>]   # stamp resets the audit nudge; scan: kitbag_admin.py
@@ -27,8 +27,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L43 coverage · L61 paths · L74 state · L122 the one name normaliser (owner 2026-11-25) · L292 kitlog · L411 load ·
-  L998 lint · L1425 lint command · L1724 audit · L1853 registry · L1914 runOn · L1973 tools · L2061 parity · L2757 arch lint ·
-  L2993 prose · L3100 code · L3292 sections · L3416 budget · L3437 migrate · L3701 plugins · L3844 state lint · L4032 main"""
+  L998 lint · L1425 lint command · L1735 audit · L1864 registry · L1925 runOn · L1984 tools · L2072 parity · L2768 arch lint ·
+  L3004 prose · L3111 code · L3303 sections · L3427 budget · L3448 migrate · L3712 plugins · L3855 state lint · L4043 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -1460,6 +1460,17 @@ def lint_reused(stamp, key):
     except (OSError, ValueError, TypeError):
         return False
 
+LINT_PER_CODE = 8   # lines printed per code; a long run of one code pasted ~5k tokens (supervise context ACT 2026-12-06)
+
+def lint_cap(rows, every=False):
+    """(code, where, problem) rows, at most LINT_PER_CODE per code (every: all), then one ('', '', '  ... N more <code>') line per cut code."""
+    seen, out = {}, []
+    for c, w, m in rows:
+        seen[c] = seen.get(c, 0) + 1
+        if every or seen[c] <= LINT_PER_CODE:
+            out.append((c, w, m))
+    return out + [('', '', f'  ... {n - LINT_PER_CODE} more {c} (all: lint --all > <file>, then Read a range)') for c, n in seen.items() if n > LINT_PER_CODE and not every]
+
 def cmd_lint(a):
     flags, rest = parse_opts(a, {'--org-terms', '--json'})
     kit = osp.abspath(rest[0] if rest else KIT_DIR)
@@ -1488,10 +1499,10 @@ def cmd_lint(a):
             c, w, m = problems[0]
             print(f'kitbag lint: {len(problems)} problem(s), e.g. {c} {w}: {m} (list: python {osp.abspath(__file__)} lint)')
     else:
-        for c, w, m in problems:
-            print(f'{c:15} {w}: {m}')
-        for c, w, m in (warns if '--warn' in flags else []):   # standing warnings: a count unless asked (they re-read as tokens on every run)
-            print(f'WARN {c:10} {w}: {m}')
+        for c, w, m in lint_cap(problems, '--all' in flags):
+            print(f'{c:15} {w}: {m}' if w else m)
+        for c, w, m in lint_cap(warns if '--warn' in flags else [], '--all' in flags):   # standing warnings: a count unless asked (they re-read as tokens on every run)
+            print(f'WARN {c:10} {w}: {m}' if w else m)
         if warns and '--warn' not in flags:
             print(f'kitbag lint: {len(warns)} warning(s) not counted (--warn lists them)')
         unmerged = {x.split('\t', 1)[-1] for x in git(kit, 'ls-files', '-u')[1].splitlines() if x}
@@ -4031,7 +4042,7 @@ def collections_counter(items):
 
 # ---- main: argument checks, command dispatch
 # per command: switches, value flags, kit dir positional? (`lint --help` once became a kit dir)
-ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse'}, {'--org-terms', '--json'}, True),
+ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse', '--all'}, {'--org-terms', '--json'}, True),
   'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds', '--code-only'}, {'--kind', '--fit', '--code', '--target'}, False),
   'budget': (set(), set(), False), 'migrate': (set(), set(), False), 'sections': ({'--fix'}, set(), False),
   'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click'}, False), 'parity': ({'--json'}, {'--n'}, False)}

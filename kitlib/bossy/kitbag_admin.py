@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23 helpers · L62 setup · L172 config · L459 recover · L604 release · L655 cost · L765 scan · L845 faults ·
-  L1084 popups · L1205 characters · L1240 tools · L1390 org layer
+  L1086 popups · L1207 characters · L1242 tools · L1392 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -861,7 +861,9 @@ FAULT_CLASSES = [
     ('decide-wait-timeout', r'^Terminated\b', r'\bdecide\s+wait\b', FAULT_GUARD + 'a shell timeout around decide wait; its default -MaxMinutes 4 stays inside the 5 min prompt cache', '2026-11-25'),
     ('shell-timeout', r'^Terminated\b', r'(^|[;&|(]\s*)timeout\s', 'accepted: the caller\'s own shell timeout ended its own script (the limit it chose; crafty SKILL.md: the tool timeout or run_in_background)', ''),
     ('replace-miss', r'^Exception:( miss)?\s*$', r'ReadAllText', 'accepted: the caller\'s scripted replace stopped on its own miss check, nothing written (the Edit tool reports a miss itself)', ''),
-    ('data-shape', r"^(KeyError: |TypeError: Cannot read properties of (undefined|null)|json\.decoder\.JSONDecodeError: Expecting value|AttributeError: '(str|list|NoneType|int|float|bool)' object has no attribute '(get|keys|items|values)')", None, FAULT_GUARD + 'python -c json.load(open(<one literal file>)) indexing a key the file lacks at any depth, or not one JSON document: noted with the file\'s shape at the call; helper kitbag.py shape <file|->', '2026-12-03'),
+    ('data-shape', r"^(KeyError: |TypeError: Cannot read properties of (undefined|null)|json\.decoder\.JSONDecodeError: Expecting value|AttributeError: '(str|list|NoneType|int|float|bool)' object has no attribute '(get|keys|items|values)')", None, FAULT_GUARD + 'python -c json.load(open(<one literal file>)) indexing a key the file lacks at any depth, or not one JSON document: noted with the file\'s shape at the call; denied: a top-level key indexed straight off it with no in / isinstance test, a for loop over an object\'s keys calling .get; helper kitbag.py shape <file|->', '2026-12-06'),
+    ('py-import', r'^ModuleNotFoundError: No module named', None, FAULT_GUARD + 'python -c importing a module its sys.path (cwd + literal inserts) and this python lack, or a module that shadows its package (bossy.py for bossy.lib), is denied with where it lives (kitlib folder, repo venv)', '2026-12-06'),
+    ('kit-plugin', r"^NameError: name '\w+' is not defined", r'\bkitbag_\w+\b(?!\.py)', FAULT_GUARD + "python -c importing a kitbag_<x> plugin straight (it lacks kitbag's names) is denied with kitbag.plugin('<x>')", '2026-12-06'),
     ('board-msg-sender', r'^usage: board msg', FAULT_KIT, 'script: board msg takes the sender from -Session or KIT_AGENT / CLAUDE_AGENT; the SendMessage deny names -Agent', '2026-11-25'),
     ('prose-refused', r'refused: \d+ prose finding', None, 'accepted: a kit prose check refusing by design (wt commit, mr, tracker): its line names the fix (rewrite, same facts, or -ProseOk <why>)', ''),
     ('kit-usage', r'^usage:', FAULT_KIT, '', ''),

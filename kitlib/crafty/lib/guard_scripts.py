@@ -1,11 +1,12 @@
 """Guard rules script-faults, file-dumps, base-tools.
 script-faults (owner 2026-11-25): agents' commands that fail the same way again and again (python -c through a .bat shim, bash -n
 failures, shell -Command payloads that do not parse, Git Bash /x arguments, bare java tools, case-clashing agent scripts, decide wait
-under timeout, /tmp in python / node code, sed -i on .py, cd to a missing folder, python -c opening a missing file or key).
+under timeout, /tmp in python / node code, sed -i on .py, cd to a missing folder, python -c opening a missing file or key or importing a
+module its sys.path lacks).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L24 helpers · L491 edits · L524 commands · L782 reads · L834 base tools"""
+Sections: L25 helpers · L568 edits · L601 commands · L859 reads · L911 base tools"""
 import base64
 import json
 import os
@@ -404,10 +405,78 @@ def json_keys(node, want):
 _PY_OPEN = re.compile(r'\bopen\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1(?P<rest>[^)]*)\)')
 _PY_JL = re.compile(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1')
 _PY_WANT = re.compile(r'(?<=[\w)\]])\[\s*(?P<q1>[\'"])(?P<k1>[^\'"\r\n]{1,80})(?P=q1)\s*\]|\.get\(\s*(?P<q2>[\'"])(?P<k2>[^\'"\r\n]{1,80})(?P=q2)')
+_PY_IMP = re.compile(r'(?:^|;)\s*(?:from\s+(?P<f>[\w.]+)\s+import\b|import\s+(?P<i>[\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*))', re.M)
+_PY_SYSPATH = re.compile(r'sys\.path\.(?P<op>insert)\(\s*0\s*,\s*r?(?P<q>[\'"])(?P<p>[^\'"\r\n]*)(?P=q)\s*\)|sys\.path\.(?P<op2>append)\(\s*r?(?P<q2>[\'"])(?P<p2>[^\'"\r\n]*)(?P=q2)\s*\)'
+                         r'|sys\.path\[\s*:\s*0\s*\]\s*=\s*\[(?P<l>(?:\s*r?[\'"][^\'"\r\n]*[\'"]\s*,?)*)\]')
+
+
+def py_import_miss(code, dir_, raw):
+    """A python -c import that cannot load -> {'deny'} naming where the module lives (faults 2026-12-05: No module named, 'bossy' is not
+    a package, NameError from a kitbag_<x> plugin imported straight); a guess (non-literal sys.path, try / except, cwd unknown) -> None."""
+    import importlib.machinery
+    import sys
+    names = []
+    for m in _PY_IMP.finditer(code):
+        names += [m.group('f')] if m.group('f') else [re.split(r'\s+as\s+', x.strip())[0] for x in m.group('i').split(',')]
+    names = [n for n in dict.fromkeys(names) if n and not n.startswith('.')]
+    plug = next((n for n in names if re.match(r'kitbag_\w+$', n)), None)
+    if plug:
+        return {'deny': f"kit guard: {plug} is a kitbag plugin: it gets kitbag's names (KIT_DIR, load_json, read) only through kitbag: "
+                        f"import kitbag; m = kitbag.plugin('{plug[7:]}') (script-fault kit-plugin)."}
+    if (not dir_ or not names or re.search(r'\bexcept\b|importlib|__import__|runpy|os\.chdir', code) or re.search(r'PYTHONPATH', raw)
+            or code.count('sys.path') != len(_PY_SYSPATH.findall(code))):
+        return None   # a path or import the code builds itself
+    front, back = [], []
+    for m in _PY_SYSPATH.finditer(code):
+        if m.group('op'):
+            front.insert(0, m.group('p'))
+        elif m.group('op2'):
+            back.append(m.group('p2'))
+        else:
+            front = re.findall(r'[\'"]([^\'"\r\n]*)[\'"]', m.group('l')) + front
+    here = [p if _rooted(p) else _join_path(dir_, p) for p in front + ['.']]
+    kit_lib = os.path.dirname(os.path.dirname(os.path.abspath(paths.__file__)))
+    env = [p for p in sys.path if p and not os.path.abspath(p).lower().startswith(kit_lib.lower())]
+    pf = importlib.machinery.PathFinder
+    for n in names:
+        top = n.split('.')[0]
+        if top in sys.builtin_module_names or top in getattr(sys, 'stdlib_module_names', ()) or f'{top}.py' in raw:
+            continue
+        spec = pf.find_spec(top, here)
+        if spec:
+            if '.' in n and spec.submodule_search_locations is None:
+                up = os.path.dirname(os.path.dirname(spec.origin))
+                return {'deny': f'kit guard: {n}: {spec.origin} is a module, not the package {top}/ (its folder is on sys.path before {up}): put only '
+                                f'{up} on sys.path, or with {os.path.dirname(spec.origin)} on it import the part straight (script-fault py-import).'}
+            continue
+        if (any(f.find_spec(top, None) for f in sys.meta_path if f is not pf and hasattr(f, 'find_spec'))
+                or pf.find_spec(top, env) or pf.find_spec(top, [p if _rooted(p) else _join_path(dir_, p) for p in back])):
+            continue
+        lib = re.match(r'(?i)^(.*?[\\/]kitlib)(?=[\\/]|$)', dir_)
+        lib = lib.group(1) if lib else kit_lib
+        lib = lib.replace('\\', '/')
+        at = ([f'sys.path.insert(0, {lib!r})'] if os.path.isdir(os.path.join(lib, top)) else
+              [f'sys.path.insert(0, {lib!r}); from {d} import {top}' if os.path.isfile(os.path.join(lib, d, '__init__.py')) else f'sys.path.insert(0, {lib + "/" + d!r})'
+               for d in _ls(lib, True) if os.path.isfile(os.path.join(lib, d, top + '.py'))])
+        venv, up = '', dir_
+        for _ in range(8):   # the repo root is a few folders up
+            venv = venv or next((os.path.join(up, v) for v in ('.venv', 'venv') if up and os.path.isdir(os.path.join(up, v))), '')
+            up = _split_path(up) if up else ''
+        fix = (f'a kit module: {at[0]}' if at else
+               f'this python has no {top}: run the repo venv ({venv}) python, or crafty.py check' if venv else f'this python has no {top} (pip list; Glob {top}.py)')
+        return {'deny': f'kit guard: python -c imports {n}, which its sys.path (cwd {dir_} + its inserts) does not hold: {fix} (script-fault py-import).'}
+    return None
 
 
 def py_file_read(code, dir_, raw):
-    """Test-KitPyFileRead: a missing literal file -> {'deny'} with near names; one json.load without a key the code indexes -> {'note'}; else None."""
+    """Test-KitPyFileRead: a missing literal file or module -> {'deny'} with near names; one json.load without a key the code indexes -> {'note'}
+    ({'deny'}: a top-level key indexed straight off it, no test); else None."""
+    try:
+        im = py_import_miss(code, dir_, raw)
+    except Exception:   # a finder's own error: no guess (a guard crash blocks the call)
+        im = None
+    if im:
+        return im
     if re.search(r'\b(exists|isfile|is_file|glob)\(|\bexcept\b|\bwalk\(|listdir\(', code, re.I):
         return None   # the code checks or lists itself
     opens = [m.group('f') for m in _PY_OPEN.finditer(code)
@@ -470,6 +539,12 @@ def py_file_read(code, dir_, raw):
         return {'note': f'kit guard: {f} is not one JSON document ({str(e).splitlines()[0]}): a .jsonl is one json.loads per non-empty line; kitbag.py shape {f} shows what it holds (script-fault data-shape).'}
     except OSError:
         return None
+    dv = re.search(r'\b(\w+)\s*=\s*json\.load\(\s*open\(', code)
+    for lm in re.finditer(rf'\bfor\s+(\w+)\s+in\s+{re.escape(dv.group(1)) if dv else "@"}(?:\[\s*([\'"])([^\'"\r\n]+)\2\s*\]|\.get\(\s*([\'"])([^\'"\r\n]+)\4\s*\))\s*:', code):
+        k, lv = lm.group(3) or lm.group(5), lm.group(1)   # for x in d['k']: x.get(...) over an object walks its keys (faults 2026-12-04: 'str' has no 'get')
+        if isinstance(doc, dict) and isinstance(doc.get(k), dict) and re.search(rf'\b{lv}(\.get\(|\[\s*[\'"])', code) and '.items()' not in code:
+            return {'deny': f"kit guard: {f}[{k!r}] is an object ({json_shape(doc[k])[:200]}): a for loop over it yields its keys (str); "
+                            f"loop over [{k!r}].items() or .values() (script-fault data-shape)."}
     miss = json_keys(doc, want) if want else []
     if not miss:   # a key found deeper only: indexed straight off the loaded document, the top level must hold it (faults 2026-12-04: KeyError 'checks')
         v = re.search(r'\b(\w+)\s*=\s*json\.load\(\s*open\(', code)
@@ -479,7 +554,9 @@ def py_file_read(code, dir_, raw):
         miss = [k for k in dict.fromkeys(top) if not isinstance(doc, dict) or k not in doc]
         if miss:
             tl = f'top level keys: {", ".join(map(str, list(doc)[:12]))}' if isinstance(doc, dict) else f'a top level {type(doc).__name__}, not an object'
-            return {'note': f'kit guard: {f}[{miss[0]!r}]: the top level has no such key ({tl}); kitbag.py shape {f} prints the tree (script-fault data-shape).'}
+            why = f'kit guard: {f}[{miss[0]!r}]: the top level has no such key ({tl}); kitbag.py shape {f} prints the tree (script-fault data-shape).'
+            tested = re.search(rf'([\'"]){re.escape(miss[0])}\1\s+(not\s+)?in\b|\bisinstance\(', code)   # a branch may skip it
+            return {'note': why} if tested else {'deny': why}   # a note let the KeyError run anyway (faults 2026-12-05)
         return None
     shape = json_shape(doc)
     if _ulen(shape) > 400:

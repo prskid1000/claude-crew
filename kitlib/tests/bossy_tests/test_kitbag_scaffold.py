@@ -183,6 +183,15 @@ def test_amp_lint_hit_and_miss(tmp_path):
     assert sorted(got) == ['kitlib/zz/hints.py:1', 'kitlib/zz/hints.py:2'], got
 
 
+def test_lint_cap_keeps_eight_per_code():
+    kit_import_path('bossy')
+    import kitbag
+    rows = [('A', f'f:{i}', 'm') for i in range(10)] + [('B', 'g', 'm')]
+    got = kitbag.lint_cap(rows)
+    assert [r[1] for r in got[:9]] == [f'f:{i}' for i in range(8)] + ['g'] and got[-1][2].startswith('  ... 2 more A')
+    assert kitbag.lint_cap(rows, every=True) == rows
+
+
 def test_tests_audit_expects_duplicates_dead_refs(tmp_path):
     """tests audit: expects keeps asserts inside test functions only; duplicates pairs one long condition under like names (digits
     ignored, a repeat in one test counts once); dead_refs lists SRC paths and kitfn functions the kit no longer has."""
