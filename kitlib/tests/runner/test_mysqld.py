@@ -15,6 +15,32 @@ def test_proc_stamp_is_this_process_only():
     assert tm.stamp_alive(s) and not tm.stamp_alive('999999:1') and not tm.stamp_alive('x')
 
 
+def test_start_kit_mysql_retries_without_breakaway_on_permission_error(tmp_path, monkeypatch):
+    if os.name != 'nt':
+        return
+    home = tmp_path / 'home'
+    (home / 'mysql').mkdir(parents=True)
+    (home / 'mysql' / 'mysql.ibd').write_text('ok', encoding='utf-8')
+    exe = tmp_path / 'mysqld.exe'
+    exe.write_text('x', encoding='utf-8')
+    seen = []
+    monkeypatch.setattr(tm.shutil, 'which', lambda _: str(exe))
+    monkeypatch.setattr(tm, 'mysql_home', lambda: str(home))
+    monkeypatch.setattr(tm, 'enter_lock', lambda _: type('L', (), {'release': lambda self: None})())
+    monkeypatch.setattr(tm, 'port_open', lambda p: len(seen) >= 2)
+    monkeypatch.setattr(tm, '_reset_baseline', lambda *a: None)
+
+    def fake_popen(args, **kw):
+        cf = kw.get('creationflags', 0)
+        seen.append(cf)
+        if cf & getattr(tm.subprocess, 'CREATE_BREAKAWAY_FROM_JOB', 0):
+            raise PermissionError(13, 'Access is denied', None, 5)
+        return type('P', (), {'pid': os.getpid()})()
+    monkeypatch.setattr(tm.subprocess, 'Popen', fake_popen)
+    srv = tm.start_kit_mysql()
+    assert len(seen) == 2 and (seen[0] & tm.subprocess.CREATE_BREAKAWAY_FROM_JOB) and not (seen[1] & tm.subprocess.CREATE_BREAKAWAY_FROM_JOB) and srv.port > 0
+
+
 @pytest.mark.real
 def test_take_answers_sql_and_resets_to_the_baseline(mysqld):
     assert mysqld.sql('SELECT 1') == ['1']
