@@ -6,7 +6,7 @@ module its sys.path lacks).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L25 helpers · L568 edits · L601 commands · L859 reads · L911 base tools"""
+Sections: L25 helpers · L576 edits · L609 commands · L867 reads · L919 base tools"""
 import base64
 import json
 import os
@@ -423,7 +423,8 @@ def py_import_miss(code, dir_, raw):
     if plug:
         return {'deny': f"kit guard: {plug} is a kitbag plugin: it gets kitbag's names (KIT_DIR, load_json, read) only through kitbag: "
                         f"import kitbag; m = kitbag.plugin('{plug[7:]}') (script-fault kit-plugin)."}
-    if (not dir_ or not names or re.search(r'\bexcept\b|importlib|__import__|runpy|os\.chdir', code) or re.search(r'PYTHONPATH', raw)
+    if (not dir_ or not names or re.search(r'\bexcept\b|importlib|__import__|runpy|os\.chdir|\bsite\.|\bfrom\s+sys\s+import\b|\bimport\s+sys\s+as\b', code)
+            or re.search(r'PYTHONPATH', raw)
             or code.count('sys.path') != len(_PY_SYSPATH.findall(code))):
         return None   # a path or import the code builds itself
     front, back = [], []
@@ -435,6 +436,9 @@ def py_import_miss(code, dir_, raw):
         else:
             front = re.findall(r'[\'"]([^\'"\r\n]*)[\'"]', m.group('l')) + front
     here = [p if _rooted(p) else _join_path(dir_, p) for p in front + ['.']]
+    back = [p if _rooted(p) else _join_path(dir_, p) for p in back]
+    for p in here + back:   # the warm guard server would keep a then-missing folder cached as None
+        sys.path_importer_cache.pop(p, None)
     kit_lib = os.path.dirname(os.path.dirname(os.path.abspath(paths.__file__)))
     env = [p for p in sys.path if p and not os.path.abspath(p).lower().startswith(kit_lib.lower())]
     pf = importlib.machinery.PathFinder
@@ -450,7 +454,7 @@ def py_import_miss(code, dir_, raw):
                                 f'{up} on sys.path, or with {os.path.dirname(spec.origin)} on it import the part straight (script-fault py-import).'}
             continue
         if (any(f.find_spec(top, None) for f in sys.meta_path if f is not pf and hasattr(f, 'find_spec'))
-                or pf.find_spec(top, env) or pf.find_spec(top, [p if _rooted(p) else _join_path(dir_, p) for p in back])):
+                or pf.find_spec(top, env) or pf.find_spec(top, back)):
             continue
         lib = re.match(r'(?i)^(.*?[\\/]kitlib)(?=[\\/]|$)', dir_)
         lib = lib.group(1) if lib else kit_lib
@@ -458,13 +462,16 @@ def py_import_miss(code, dir_, raw):
         at = ([f'sys.path.insert(0, {lib!r})'] if os.path.isdir(os.path.join(lib, top)) else
               [f'sys.path.insert(0, {lib!r}); from {d} import {top}' if os.path.isfile(os.path.join(lib, d, '__init__.py')) else f'sys.path.insert(0, {lib + "/" + d!r})'
                for d in _ls(lib, True) if os.path.isfile(os.path.join(lib, d, top + '.py'))])
-        venv, up = '', dir_
-        for _ in range(8):   # the repo root is a few folders up
-            venv = venv or next((os.path.join(up, v) for v in ('.venv', 'venv') if up and os.path.isdir(os.path.join(up, v))), '')
-            up = _split_path(up) if up else ''
-        fix = (f'a kit module: {at[0]}' if at else
-               f'this python has no {top}: run the repo venv ({venv}) python, or crafty.py check' if venv else f'this python has no {top} (pip list; Glob {top}.py)')
-        return {'deny': f'kit guard: python -c imports {n}, which its sys.path (cwd {dir_} + its inserts) does not hold: {fix} (script-fault py-import).'}
+        if not at:   # a third-party module: the command's python (venv, uv / poetry run, py -3.x) may differ from the guard's
+            if re.search(r'activate|VIRTUAL_ENV|\b(uv|poetry|pipenv|pdm|hatch|conda)\s+run\b|\bpy\s+-\d|python\d', raw):
+                return None
+            venv, up = '', dir_
+            for _ in range(8):   # the repo root is a few folders up
+                venv = venv or next((os.path.join(up, v) for v in ('.venv', 'venv') if up and os.path.isdir(os.path.join(up, v))), '')
+                up = _split_path(up) if up else ''
+            how = f'the repo venv ({venv}) python, or crafty.py check' if venv else f'pip list; Glob {top}.py'
+            return {'note': f'kit guard: python -c imports {n}, which this python lacks ({how}) (script-fault py-import).'}
+        return {'deny': f'kit guard: python -c imports {n}, which its sys.path (cwd {dir_} + its inserts) does not hold: a kit module: {at[0]} (script-fault py-import).'}
     return None
 
 
@@ -555,7 +562,8 @@ def py_file_read(code, dir_, raw):
         if miss:
             tl = f'top level keys: {", ".join(map(str, list(doc)[:12]))}' if isinstance(doc, dict) else f'a top level {type(doc).__name__}, not an object'
             why = f'kit guard: {f}[{miss[0]!r}]: the top level has no such key ({tl}); kitbag.py shape {f} prints the tree (script-fault data-shape).'
-            tested = re.search(rf'([\'"]){re.escape(miss[0])}\1\s+(not\s+)?in\b|\bisinstance\(', code)   # a branch may skip it
+            q = re.escape(miss[0])
+            tested = re.search(rf'([\'"]){q}\1\s+(not\s+)?in\b|\.get\(\s*([\'"]){q}\3|\bisinstance\(|\bif\b[^:\n]*\belse\b', code)   # a branch may skip it
             return {'note': why} if tested else {'deny': why}   # a note let the KeyError run anyway (faults 2026-12-05)
         return None
     shape = json_shape(doc)
