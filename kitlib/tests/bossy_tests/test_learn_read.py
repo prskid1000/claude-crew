@@ -1,5 +1,5 @@
 """learn -Read (bossy.lib.learn show_lessons): a headings-only section prints nothing; over the cap, the most-hit lessons + one '(N more' line;
-a live-clone lesson waits in lessons-pending (shown) until -Fold writes it from a worktree.
+a live-clone lesson waits in lessons-pending (shown) until -Fold writes it from a worktree; -Fixed -Ref marks signals fixed, tidy prep lists the unfixed friction / failure rest.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area learn-read. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os.path as osp
 
@@ -39,3 +39,15 @@ def test_live_clone_lesson_waits_pending_then_folds(kit_env, monkeypatch):
     assert learn._fold(sig) == 0 and learn._fold(sig) == 0 and len(learn.pending()) == 1   # stays pending until origin/main has it
     assert open(osp.join(kit_env, 'LESSONS.md'), encoding='utf-8').read().count('- new -> do it (cost)') == 1   # a rerun adds no duplicate
     assert not any('pending' in x for x in learn.show_lessons('kitty', max_=5))   # in LESSONS.md now: shown once, from there
+
+
+def test_fixed_ref_marks_signals_and_tidy_lists_the_rest(kit_env):
+    from bossy.lib import learn, outcomes
+    f = learn.paths.kit_path('signals', create=True)
+    for k, t in (('friction', 'land slot lapsed while waiting'), ('failure', 'wt lease crashed on a new branch'), ('win', 'fast land')):
+        learn.learn(skill='kitty', kind=k, text=t)
+    assert learn.learn(skill='kitty', fixed='slot lapsed', ref='abc123') == 0
+    assert learn.learn(skill='kitty', fixed='slot lapsed', ref='abc123') == 1   # already fixed: nothing open holds it
+    sig = learn._signals(f)
+    left = outcomes.unfixed_signals([s for s in sig if s.get('kind') != 'retired'], sig)
+    assert [s['text'] for s in left] == ['wt lease crashed on a new branch'], left

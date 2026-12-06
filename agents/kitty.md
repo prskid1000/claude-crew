@@ -50,7 +50,9 @@ cleanup; return the count):
    self-contained block to an area file with room), script headers, prose (`kit-admin.md` "kitty steps 5-6").
 7. **Improve:** `$O learn -Stats`, `-Show -Last 300`, `-History`, the newest `<runtime>/logs/retros/*.md`,
    `bossy.py audit -Since 7d` (guard blocks, crashes, gate waits), `kitbag.py faults` (agents' failed commands); a retired
-   lesson ("(fixed in kit)") seen again = a regression finding. Each pattern -> the smallest durable change.
+   lesson ("(fixed in kit)") seen again = a regression finding. Each pattern -> the smallest durable change: a kit fix
+   when a script, guard, check or default can prevent it (`learn -Skill <s> -Fixed '<signal text>' -Ref <sha>`), a lesson
+   alone only when no code can, with the reason.
 8. **Fix in `<wt>`:** every finding with a safe fix, a test only for code-level logic (AGENTS.md "Corrections");
    a change an open kit branch also makes (diff it first)
    or an owner decision -> proposed with the exact edit. Once all code is written (`testing.cadence: end`), in `<wt>`:
