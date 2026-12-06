@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers live in supervise_resources (`write_
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22 helpers · L142 gate · L253 waits · L341 cpu · L464 writes (owner 2026-11-18 · L1338 flags · L1394 shells ·
-  L1550 parity + faults · L1628 cards · L3373 page assets
+  L1550 parity + faults · L1628 cards · L3376 page assets
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -2334,7 +2334,10 @@ def repo_day_rows(h, repos, sync, live, dates, total=()):
     return [{'hd': 'Repos', 'g': 'repos', 'cn': len(rr), 'ex': enc(f"{sm[0]} branches · {sm[1]} worktrees · {sm[2]} kept{f' · {sm[3]} dirty' if sm[3] else ''}{f' · {sm[4]} diverged' if sm[4] else ''}{asof}")}] + list(total or []) + rows
 
 
-_MACH = ('whole machine', 'kit-owned', 'agent sessions', 'kit scripts', 'exited between sweeps · kernel · protected')
+UNATTR = 'Unattributed CPU'   # CPU sample 'u': machine CPU minus the summed per-process CPU (owner 2026-12-06: short title + tip)
+UNATTR_TIP = ('Machine CPU no process scan could attribute: processes that ended between sweeps, kernel time, '
+              'protected processes (antivirus). Normal: under ~10%.')
+_MACH = ('whole machine', 'kit-owned', 'agent sessions', 'kit scripts', UNATTR)
 OP_TOP = 5   # Other processes: rows per kind before one "N more · by CPU" row (owner 2026-12-05)
 OP_KINDS = (('op-av', 'Antivirus / OS', r'msmpeng|mssense|nissrv|mpdefender\w*|securityhealth\w*|smartscreen|svchost|system|idle|registry|memcompression|memory compression'
              r'|csrss|lsass|services|wininit|winlogon|dwm|explorer|search\w*|wmiprvse|runtimebroker|tiworker|trustedinstaller|msiexec|compattelrunner|audiodg|spoolsv'
@@ -2406,11 +2409,11 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
         oc = num(s['o']) if s.get('o') is not None else max(0.0, num(s.get('all')) - kc)
         add_c(row('other processes'), s, oc)
         if s.get('u') is not None:
-            add_c(row('exited between sweeps · kernel · protected'), s, num(s['u']))
+            add_c(row(UNATTR), s, num(s['u']))
         if s is last:
             syn_c = {'kit-owned': kc, 'other processes': oc}
             if s.get('u') is not None:
-                syn_c['exited between sweeps · kernel · protected'] = num(s['u'])
+                syn_c[UNATTR] = num(s['u'])
             syn_r = {'kit-owned': km}
     op_pk = {}   # other processes the sweeps listed (supervise.topProcPct+): peak % per name -> a row each, top OP_TOP per kind
     for s in ss:
@@ -2547,7 +2550,7 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
         rows.append({'nm': nm, 'grp': gk, 'subk': w.get('grp') or '', 'has': has, 'busy': busy, 'dk': ps((wr or {}).get('tone')) if is_disk else None, 'tone': tone,
                      'orphan': bool(r0) and not r0.get('shared') and bool(re.search(r'^$|\(grace|^no lease$', by, re.I)), 'sub': sub, 'bt': bt, 'vals': vals, 'hours': hours,
                      'wh': wh, 'wvals': wvals, 'wc': ps((wr or {}).get('c')), 'qh': list(qr.get('hours') or []) if qr else [], 'qvals': qvals, 'cv': list(w['cv']), 'r_raw': r_all, 'r_now': r_now, 'c_now': c_now, 'c_avg': c_avg})
-    mach_ord = {'whole machine': 0, 'kit-owned': 1, 'agent sessions': 2, 'kit scripts': 3, 'exited between sweeps · kernel · protected': 4}
+    mach_ord = {'whole machine': 0, 'kit-owned': 1, 'agent sessions': 2, 'kit scripts': 3, UNATTR: 4}
     op_ord = {k: i for i, (k, _, _) in enumerate(OP_KINDS)}
     rows.sort(key=lambda r: (0 if r['grp'] == 'machine' else 1,
                              mach_ord.get(r['nm'], 5 if re.match('^disk ', r['nm'], re.I) else 6),
@@ -2567,7 +2570,7 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
 
     def fmt_row_bits(nm, r, wsc, is_disk=False, sub_t=''):
         v = r['vals']
-        ttl = (f"{nm}{f' · {sub_t}' if sub_t else ''}: "
+        ttl = (f"{nm}{f' · {sub_t}' if sub_t else ''}: " + (f'{UNATTR_TIP} ' if nm == UNATTR else '')
                + (f"{r['wc']} · Writes GB: what it filled per hour" if r.get('grp') == 'machine' and is_disk else
                   (f'CPU now {v[0]}% · 24 h peak {v[1]}% · avg {v[2]}% · ' if v[0] != '—' else 'CPU not sampled: not running, or no process tree of its own (lease, slot, lock, external) · '))
                + (f'RAM now {v[3]} GB · 24 h peak {v[4]} GB' if v[3] != '—' else ('RAM: not running now' if not is_disk else '')))
