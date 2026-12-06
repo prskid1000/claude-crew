@@ -3263,7 +3263,9 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
     u_old = ''
     ua = dt(usage_at) if usage_at else None
     if ua and (at - ua).total_seconds() / 60 > 2 * num(param('supervise.heartbeatMinutes')):
-        u_old = f"<p class=m>Tokens and steps: usage as of {ua.strftime('%m-%d %H:%M')} (bossy.py budget -Usage refreshes it); running state from this sweep.</p>"
+        u_old = (f"<div class=u-note><span class='chip warn'>Stale usage</span>"
+                 f"<span><b>Tokens &amp; steps</b> as of <b>{ua.strftime('%m-%d %H:%M')}</b> · running state from this sweep</span>"
+                 f"<code class='cp u-cmd' title='Click to copy'>bossy.py budget -Usage</code></div>")
     flt = ''.join(f"<button type=button class='tgk ocb' data-oc=k-{k} aria-pressed=false title='show only {k} rows'>{k} · {kinds[k]} runs</button>"
                   for k in ('build', 'test', 'tidy', 'kit', 'deploy', 'agents') if kinds.get(k))
     leg = us.legend(f'Cell: output / minutes · {us.split_legend()} · Context: {us.context_legend()}',
@@ -3409,6 +3411,16 @@ STATS_CSS = (
     'line-height:normal;overflow:hidden;text-align:right}.hm.kr i.kst.k0{display:grid;align-content:center;text-align:center}.kst .knr{white-space:normal;line-height:11px}.hm.rs i{--a:0%;--b:0%}'
     '.ru>.rh .ks{margin-left:6px}.kh{display:block;margin-top:2px}.hrs.dy .kh .kq,.kh .kq.kt{--a:0%;color:var(--mt);font-size:9px;font-weight:500;align-items:center;white-space:nowrap;overflow:hidden}'
     '.rtl .gk.gk[style*="--lv"]>.gn{padding-left:calc(var(--lv) * 12px)}'
+    '.sup-bar,.u-note{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:7px 11px;margin:0 0 8px;border-radius:8px;border:1px solid var(--ln);font-size:12px;line-height:1.4;color:var(--mt)}'
+    '.sup-bar{background:var(--sf2);border-left:3px solid var(--slate)}.sup-bar.coord{border-left-color:var(--sage2)}.sup-id{display:inline-flex;align-items:center;gap:7px}'
+    '.sup-id b{color:var(--fg);font-weight:650}.sup-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--slate);'
+    'box-shadow:0 0 0 3px color-mix(in srgb,var(--slate) 22%,transparent)}.sup-bar.coord .sup-dot{background:var(--sage2);'
+    'box-shadow:0 0 0 3px color-mix(in srgb,var(--sage2) 22%,transparent)}.sup-kv{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-left:auto}'
+    '.sup-kv>span{display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap}.sup-k{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--mt);opacity:.85}'
+    '.sup-v,.sup-kv b{color:var(--fg);font-weight:550}.u-note{background:color-mix(in srgb,var(--watch) 7%,var(--sf2));'
+    'border-color:color-mix(in srgb,var(--watch) 32%,var(--ln));border-left:3px solid var(--watch)}.u-note b{color:var(--fg);font-weight:600}'
+    '.u-note .u-cmd{margin-left:auto;padding:2px 8px;border-radius:6px;background:var(--sf);border:1px solid var(--ln);font-size:11px;transition:border-color .15s,color .15s}'
+    '.u-note .u-cmd:hover{border-color:var(--sage)}@media(max-width:759px){.sup-kv,.u-note .u-cmd{margin-left:0}}'
     + ''.join(f'[data-ocf=k-{k}] #sec-runs [data-oc]:not(.ocb):not([data-oc~=k-{k}]){{display:none}}' for k in ('build', 'test', 'tidy', 'kit', 'deploy', 'agents'))
 )
 

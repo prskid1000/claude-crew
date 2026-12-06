@@ -15,9 +15,45 @@ def _runs(sess):
 
 def test_supervising_pick(kit_env):
     s = _runs(SESS)
-    assert 'supervising: <b>codebase-s1</b>' in s and 'RAM 1.5 GB' in s   # the live line sits over the Runs map
+    assert 'supervising: <b>codebase-s1</b>' in s and 'RAM 1.5 GB' in s and "class='sup-bar coord'" in s   # the live line sits over the Runs map
     sess = [dict(SESS[0], me=False), dict(SESS[1], name='later', coordinating=True, beat='2026-12-04T09:25:00Z')]
     assert 'supervising: <b>later 200</b>' in _runs(sess)   # no own session: the coordinating one that beat last
+    inter = _runs([dict(SESS[0], coordinating=False)])
+    assert 'class=\'sup-bar\'' in inter and "class='chip s-fin'>Interactive</span>" in inter
+
+
+def test_stale_usage_callout(kit_env):
+    from bossy.lib import supervise_resources as sr
+    j = {'at': '2026-12-06T16:00:00', 'next': 'NEXT 5 min', 'flags': [], 'agents': [], 'sessions': SESS, 'shells': [],
+         'stats': {'usage': {'at': '2026-12-06T10:39:00', 'runs': [{'run': 'r1', 'id': 'wf1', 'label': 'x', 'kind': 'build',
+                                                                      'started': '2026-12-06T10:00:00', 'status': 'ended', 'at': '2026-12-06T10:20:00', 'tok': 100, 'cost': 0.1, 'wall': 5, 'steps': []}]}}}
+    s = sr.format_supervise_html(j, parts=True, only=('runs',))['secs']['runs']
+    assert 'class=u-note' in s and 'Stale usage' in s and '12-06 10:39' in s and 'bossy.py budget -Usage' in s
+
+
+def test_perf_per_day_and_tuning_split(kit_env):
+    from bossy import kitbag_serve as ks
+    from bossy.lib import dash_live as dl, supervise_resources as sr
+    assert tuple(ks.SECTIONS) == ('head', 'flags', 'runs', 'machine', 'perf', 'trends', 'tuning')
+    j = {'at': '2026-12-06T16:00:00', 'next': 'NEXT 5 min', 'flags': [], 'agents': [], 'sessions': SESS, 'shells': [],
+         'stats': {'params': [
+             {'key': 'supervise.heartbeatMinutes', 'ctx': '_', 'value': 15, 'default': 15, 'source': 'default'},
+             {'key': 'supervise.stuckMinutes', 'ctx': 'repo|D:/Codebase/a/b', 'value': [1, 2], 'default': 30, 'source': 'config · kit.local.json', 'changed': '2026-12-06T12:00:00Z'},
+             {'key': 'gate.keepFreeGB', 'ctx': 'D:/Codebase/c', 'value': 8, 'default': 6, 'source': 'learned', 'learned': '7d'},
+             {'key': 'custom.shadowKey', 'ctx': 'agent', 'value': 5, 'default': 5, 'source': 'shadow', 'learned': 'cand'},
+         ], 'paramDays': [
+             {'key': 'supervise.heartbeatMinutes', 'ctx': 'repo|D:/a/b/c', 'cur': 15, 'lf': 10, 'n': 4, 'last': '2026-12-06T12:00:00Z',
+              'why': 'test', 'days': [{'f': 10, 't': 15, 'c': 1}, {'f': 20, 't': 10, 'c': 1}, {'f': 'a', 't': 'b', 'c': 1}, {'f': 10, 't': None, 'c': 1}, None, {}, {'f': 1, 't': 2, 'c': 1}]},
+         ], 'settings': {'misc.flag': {'value': True, 'default': False, 'source': 'local'}}}}
+    pt = sr.format_supervise_html(j, parts=True)
+    assert pt['names'] == ['head', 'flags', 'runs', 'machine', 'perf', 'trends', 'tuning']
+    assert 'id=sec-perf' in pt['secs']['perf'] and 'Agent performance' in pt['secs']['perf']
+    assert 'id=sec-trends' in pt['secs']['trends'] and 'Per day' in pt['secs']['trends'] and 'id=trends' not in pt['secs']['perf']
+    tun = pt['secs']['tuning']
+    assert 'id=sec-tuning' in tun and 'id=sec-param-day' in tun and 'Settings' in tun and 'supervise.heartbeatMinutes' in tun and '[1,2]' in tun
+    assert dl.section_dupes(pt['secs']) == []
+    body, copy_btn, _ = sr._tuning_html(sr.page_helpers(j), j['stats'])
+    assert 'Changed key' in body and 'copy as TSV' in copy_btn
 
 
 def test_session_join(kit_env):
