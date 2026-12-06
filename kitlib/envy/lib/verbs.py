@@ -1,7 +1,9 @@
-"""envy verbs (envy.py L1954-2412: Test-EnvyVerb, Invoke-LocalEnv, Ensure-Loop, New-Request, Exit-Request, Wait-Until, Wait-Request, Wait-Up, Show-Status, the verb switch).
+"""envy verbs: envy verb implementation (envs, status, doctor, deploy, wait, use, release, promote, task, logs, events,
+migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, refresh, teardown, restore, lanes, _exec)
+plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L13 base · L45 former-shell value rendering · L93 lane names in shown text ·
-  L181 private _kit stand-ins / lib/wt_pool.py · L254 verb helpers · L534 the verb · L646 verb bodies · L1289 entry verbs"""
+Sections: L15 base · L47 value formatting · L95 lane names in shown text · L183 process / lease / pool helpers ·
+  L256 verb helpers · L536 the verb · L648 verb bodies · L1291 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -42,9 +44,9 @@ def _has(m):
         return False
 
 
-# ---- former-shell value rendering: byte-compatible text and ConvertTo-Json
+# ---- value formatting: scalar rendering and JSON output helpers
 def _rt(v):
-    """A double as .NET ToString() / -f prints it (shortest round trip, integral without .0)."""
+    """Format a float with shortest round-trip representation (integral without '.0')."""
     if isinstance(v, float):
         if v.is_integer() and abs(v) < 1e15:
             return str(int(v))
@@ -53,7 +55,7 @@ def _rt(v):
 
 
 def _s(v):
-    """"$v" in a former-shell string: null '', bools True / False, doubles G15, arrays space-joined."""
+    """Format scalar/list cleanly: None -> '', bools True/False, floats G15, sequences space-joined."""
     if v is None:
         return ''
     if isinstance(v, bool):
@@ -71,13 +73,13 @@ def _hm(v, fmt='%H:%M'):
 
 
 def _min_since(v):
-    """[int]((Get-Date) - [datetime]v).TotalMinutes (banker's rounding like [int])."""
+    """Whole minutes elapsed since timestamp v (banker's rounding)."""
     m = kitlib.ago_min(v)
     return None if m is None else round(m)
 
 
 def _json_out(items, as_array=False):
-    """`$out | ConvertTo-Json`: nothing for none, one object as itself, more as an array (-AsArray: always an array)."""
+    """Print JSON output: nothing when empty, object if len==1 (unless as_array), else JSON array."""
     items = list(items)
     if not items:
         return
@@ -85,12 +87,12 @@ def _json_out(items, as_array=False):
 
 
 def _one(xs):
-    """An if-statement's array result as the former shell assigns it: @() -> null, one item -> the item."""
+    """Collapse iterable: empty -> None, 1 item -> item, else list."""
     xs = list(xs)
     return None if not xs else xs[0] if len(xs) == 1 else xs
 
 
-# ---- lane names in shown text: lib/wt_pool.py Get-KitLaneNames, Get-KitLaneAlias, ConvertTo-KitLaneText, ConvertFrom-KitLaneLabel
+# ---- lane names in shown text: pool label rewriting for user-facing output
 def _lane_names():
     envs = kc.setting('localEnv.envs', None)
     if not envs:
@@ -132,7 +134,7 @@ def _lane_alias():
 
 
 def _lane_text(text):
-    """ConvertTo-KitLaneText: <env><k> as a word, a base env before ' · ' or after 'env ' / 'lane ' -> its pool label."""
+    """Rewrite <env><k> and base env references in text to display pool lane labels."""
     global _LANE_RX
     if not text:
         return text
@@ -165,7 +167,7 @@ def _from_lane_label(name):
 
 
 def _say(x):
-    """Pipeline output: text lines get shown lane names (ConvertTo-KitLaneOut) unless -Json or a data verb."""
+    """Print text values with lane labels rewritten when LANE_OUT is active (handling lists and generators)."""
     if x is None:
         return
     if isinstance(x, (list, tuple)) or inspect.isgenerator(x):
@@ -178,9 +180,9 @@ def _say(x):
     print(_lane_text(str(x)) if LANE_OUT else str(x))
 
 
-# ---- private _kit stand-ins / lib/wt_pool.py: private _kit stand-ins / lib/wt_pool.py
+# ---- process / lease / pool helpers: psutil snapshots, lease history, and pool dispatch
 def _proc_snap():
-    """Get-KitProcSnap: {procs: pid -> working set, kids: ppid -> [pid], names: pid -> name}."""
+    """Return {procs: pid -> rss bytes, kids: ppid -> [pid], names: pid -> name} across live processes."""
     import psutil
     snap = {'procs': {}, 'kids': {}, 'names': {}}
     for p in psutil.process_iter(['pid', 'ppid', 'memory_info', 'name']):
@@ -192,7 +194,7 @@ def _proc_snap():
 
 
 def _lease_last():
-    """Get-KitLeaseLast: '<kind>|<name>' -> its newest release / reclaim line."""
+    """Map '<kind>|<name>' to its newest release/reclaim event from leases.jsonl."""
     m = {}
     t = None
     try:
@@ -211,7 +213,7 @@ def _lease_last():
 
 
 def _lease_last_text(o):
-    """Format-KitLeaseLast."""
+    """Format a lease_last entry as '<mm-dd HH:MM> by <agent> (<why>)', else 'never'."""
     if not o:
         return 'never'
     r, ev = _s(o.get('reason')), _s(o.get('event'))
@@ -220,7 +222,7 @@ def _lease_last_text(o):
 
 
 def _slot_foreign(d, agent):
-    """Get-KitSlotForeign (lib/wt_pool.py): the crafty port's when present, else '' (no pool slot check)."""
+    """Return pool slot owner mismatch reason from crafty.lib.wt_pool.slot_foreign, else ''."""
     try:
         return importlib.import_module('crafty.lib.wt_pool').slot_foreign(d, agent) or ''
     except (ImportError, AttributeError):
@@ -228,7 +230,7 @@ def _slot_foreign(d, agent):
 
 
 def _lane_pool(fn, *a, **k):
-    """Invoke-LaneResync / Invoke-LaneMigrate (lib/wt_pool.py lanes): the crafty port's when present, else envy.py as a child."""
+    """Dispatch lane_resync / lane_migrate via crafty.lib.wt_pool, falling back to `envy.py lanes` subprocess."""
     try:
         f = getattr(importlib.import_module('crafty.lib.wt_pool'), fn)
     except (ImportError, AttributeError):
@@ -238,7 +240,7 @@ def _lane_pool(fn, *a, **k):
 
 
 def _poll(sec):
-    """Wait-KitPoll: KIT_POLL_MS is the tests' fake clock."""
+    """Sleep sec seconds, or KIT_POLL_MS ms when overridden by tests."""
     ms = os.environ.get('KIT_POLL_MS')
     time.sleep(int(ms) / 1000 if ms else sec)
 
@@ -251,9 +253,9 @@ def _past(at):
     return datetime.datetime.now(datetime.timezone.utc) > at
 
 
-# ---- verb helpers: verb helpers
+# ---- verb helpers: request queueing, waiting loops, and state polling
 def test_envy_verb(v):
-    """Test-EnvyVerb: a built-in verb or one an adapter registered (kind envy-verb)."""
+    """Validate built-in or registered envy-verb adapter name, raising cli.Stop on unknown verb."""
     reg = list(adapters.ADAPTERS.get('envy-verb') or {})
     if v in ENVY_VERBS or v in reg:
         return True
@@ -261,7 +263,7 @@ def test_envy_verb(v):
 
 
 def ensure_loop(e):
-    """Ensure-Loop: the env's controller runs (started detached when not)."""
+    """Ensure the background daemon loop for env e is running, starting it detached if stopped."""
     st = state.read_state(e)
     if state.owned(st.get('loop'), f'_daemon -Env {e}'):
         return
@@ -273,7 +275,7 @@ def ensure_loop(e):
 
 
 def new_request(e, r):
-    """New-Request: queued for the controller (due drops ride along) -> its id."""
+    """Enqueue request r onto env e's controller state (waking deferred requests) and return its request id."""
     r.update(id=uuid.uuid4().hex[:8], at=config.now(), status='queued', agent=state.AGENT)
 
     def ch(x):
@@ -287,7 +289,7 @@ def new_request(e, r):
 
 
 def exit_request(r):
-    """Exit-Request: 3 still running, 1 refused / failed, else go on."""
+    """Exit 3 while request r is unfinished, exit 1 on refusal/failure, or return normally on success."""
     if r and r.get('status') != 'done':
         raise SystemExit(3)
     if r and re.search(r'(?i)refus|reject|error|roll|fail', _s((r.get('result') or {}).get('outcome'))):
@@ -295,7 +297,7 @@ def exit_request(r):
 
 
 def wait_until(e, st_want, names, sec):
-    """Wait-Until (K48): one process polls the status; 0 reached, 1 failed / timeout."""
+    """Poll status until all named services reach st_want, raising SystemExit(1) on failure or timeout."""
     global STATUS_SNAP
     end = time.time() + sec
     want = list(names) if names else [s['name'] for s in config.env_services(e) if config.managed(s)]
@@ -316,7 +318,7 @@ def wait_until(e, st_want, names, sec):
 
 
 def wait_request(e, rid):
-    """Wait-Request: progress lines until done or -Wait min (it keeps going) -> the request."""
+    """Stream progress lines until request rid completes or -Wait minutes elapse, returning the request dict."""
     until, said = _now_add(WAIT), None
     while True:
         st = state.read_state(e)
@@ -350,7 +352,7 @@ def all_managed(e):
 
 
 def wait_up(e, names, wait=None):
-    """Wait-Up: True once every named managed service is healthy; False on 3 failures in 30 min or past -Wait (wait: minutes, default the verb's)."""
+    """Wait until all named managed services become healthy (True), or 3 failures in 30 min / timeout (False)."""
     until, said = _now_add(WAIT if wait is None else wait), None
     while True:
         st = state.read_state(e)
@@ -539,7 +541,7 @@ def localenv(action, op='', *, from_='', tenant='', as_='', mask='', env_name=''
              lanes_only: bool = False, sync: bool = False, quick: bool = False, check: bool = False, use_tool_rollback: bool = False, fix: bool = False,
              minutes: int = 0, wait: float = 4.5, tail: int = 80, grep='', since: float = 0, json_: bool = False, lane: int = 0, until='',
              timeout: int = 270, all_services: bool = False):
-    """Invoke-LocalEnv: one envy verb; a usage refusal exits 2 ('envy.py: <why>'), any other throw 1."""
+    """Execute one envy verb (usage errors exit 2, unexpected errors exit 1)."""
     try:
         return _localenv(**{k: v for k, v in locals().items()})
     except (cli.Stop, SystemExit, KeyboardInterrupt):

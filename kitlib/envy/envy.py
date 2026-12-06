@@ -36,6 +36,7 @@ VERBS['_daemon'] = 'envy.lib.daemon:run_daemon'
 
 # ---- base: shared helpers of this module
 def main(argv):
+    """Dispatch an envy CLI verb or adapter-registered verb (empty argv prints header usage, exit 2)."""
     if argv and argv[0] == 'localenv':   # agents repeat the old action word: envy.py localenv mark
         argv = argv[1:]
     if not argv:   # the old script prints its first 14 header lines

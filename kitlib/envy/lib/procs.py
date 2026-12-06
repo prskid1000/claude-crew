@@ -1,4 +1,4 @@
-"""envy processes (envy.py L1039-1399): CPU, port owners, service pids, logs, health, start / stop, RAM keep-free, start workers.
+"""envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L21 base · L261 processes"""
 import datetime, glob, json, math, os, re, socket, ssl, subprocess, sys, time
@@ -56,12 +56,12 @@ def _first(ex):
 
 
 def _poll(sec):
-    """Wait-KitPoll: KIT_POLL_MS is the tests' fake clock."""
+    """Sleep sec seconds, or KIT_POLL_MS ms when overridden by tests."""
     time.sleep(int(os.environ['KIT_POLL_MS']) / 1000 if os.environ.get('KIT_POLL_MS') else sec)
 
 
 def _proc_snap():
-    """Get-KitProcSnap: {procs: pid -> working set bytes, kids: ppid -> [pid], names: pid -> name}."""
+    """Return {procs: pid -> rss bytes, kids: ppid -> [pid], names: pid -> name} across live processes."""
     import psutil
     snap = {'procs': {}, 'kids': {}, 'names': {}}
     for p in psutil.process_iter(['pid', 'ppid', 'name', 'memory_info']):
@@ -73,7 +73,7 @@ def _proc_snap():
 
 
 def _cmdlines():
-    """Get-SysProcs (Id + CommandLine only)."""
+    """Return list of (pid, cmdline) tuples across live processes."""
     import psutil
     out = []
     for p in psutil.process_iter(['pid', 'cmdline']):
@@ -85,7 +85,7 @@ def _cmdlines():
 
 
 def _stop_sys_process(pid):
-    """Stop-SysProcess: kill, errors ignored."""
+    """Kill process pid, ignoring missing or access errors."""
     import psutil
     try:
         psutil.Process(int(pid)).kill()
@@ -94,7 +94,7 @@ def _stop_sys_process(pid):
 
 
 def _tcp_rows():
-    """Get-KitTcpRows: TCP rows {LocalPort, RemoteAddress, RemotePort, State, OwningProcess} (psutil)."""
+    """Return TCP connection rows {LocalPort, RemoteAddress, RemotePort, State, OwningProcess} via psutil."""
     import psutil
     rows = []
     for c in psutil.net_connections(kind='tcp'):
@@ -140,7 +140,7 @@ def _perf_win():
 
 
 def _sys_mem():
-    """Get-SysMem -> {TotalGB, AvailGB, FreeGB, CacheGB, CommitGB}."""
+    """Return host RAM stats in GB via psutil -> {TotalGB, AvailGB, FreeGB, CacheGB, CommitGB}."""
     import psutil
     vm = psutil.virtual_memory()
     cache = commit = 0.0
@@ -155,12 +155,12 @@ def _sys_mem():
 
 
 def _gate_avail_gb(m):
-    """Get-GateAvailGB: avail + half the file cache - commit over gate.commitRatio x RAM."""
+    """Compute available GB for memory gating (avail + half file cache minus excess commit over gate.commitRatio * RAM)."""
     return round(float(m['AvailGB']) + 0.5 * float(m['CacheGB']) - max(0.0, float(m['CommitGB']) - float(kitlib.param('gate.commitRatio') or 0) * float(m['TotalGB'])), 1)
 
 
 def _param_obs(key, value, ctx='', result='ok', default=0.0):
-    """Add-KitParamObs (no load / wake tags): one params obs line; never raises."""
+    """Record a single params observation line (no load/wake tags); never raises."""
     try:
         sp = kitlib.param_spec(key)
         if not sp or sp.get('how') == 'config' or str(kc.setting('params.learning', 'on')) == 'off':
@@ -181,7 +181,7 @@ def _param_obs(key, value, ctx='', result='ok', default=0.0):
 
 
 def _param_elapsed(key, sec, failed=False, ctx=''):
-    """Add-KitParamElapsed: a guarded call's duration in the param's unit; at 90% of the value: a timeout."""
+    """Record elapsed duration for key in the param unit, flagging >=90% timeouts; never raises."""
     try:
         u = {'ms': 1000, 's': 1, 'min': 1 / 60, 'h': 1 / 3600}.get(str((kitlib.param_spec(key) or {}).get('unit')))
         if not u:
@@ -196,7 +196,7 @@ def _param_elapsed(key, sec, failed=False, ctx=''):
 
 
 def _new_kit_name(kind, topic=''):
-    """New-KitName: kitbag.py naming next name <kind> <topic> --cap 12."""
+    """Allocate a formatted slug name via `kitbag.py naming next name <kind> <topic> --cap 12`."""
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'naming', 'next', 'name', kind, topic, '--cap', '12'], timeout=60)
     nid = (r.out.strip().splitlines() or [''])[-1].strip()
     if r.code:
@@ -260,18 +260,18 @@ class _StartLock:
 
 # ---- processes: CPU load, port owners, service processes
 def get_sys_cpu():
-    """Get-SysCpu: CPU busy % (0.5 s sample)."""
+    """Sample CPU busy percentage over 0.5 s."""
     import psutil
     return round(psutil.cpu_percent(interval=0.5))
 
 
 def test_listen_row(c):
-    """Test-ListenRow: state Listen or no remote end (some Windows boots report state 0)."""
+    """Return True if TCP connection row is listening or has no remote endpoint (Windows state 0 fallback)."""
     return str(c.get('State')) == 'Listen' or (int(c.get('RemotePort') or 0) == 0 and str(c.get('RemoteAddress')) in ('0.0.0.0', '::'))
 
 
 def get_port_pids(port):
-    """Get-PortPids: the pids listening on a TCP port (listen snapshot kept 2 s, 60 s in a status pass)."""
+    """Return PIDs listening on TCP port (using short 2 s or 60 s status-pass snapshot cache)."""
     global LISTEN_SNAP
     port = int(port)
     try:
@@ -294,7 +294,7 @@ def get_port_pids(port):
 
 
 def test_port_listening(port):
-    """Test-PortListening: an IPv4 connect succeeds (127.0.0.1, else the LAN address of a {lanIp}-bound service); a ::1-only server is not up."""
+    """Return True if IPv4 TCP connect succeeds (127.0.0.1 or configured LAN IP); IPv6-only loopback is treated as down."""
     port = int(port)
     if IS_WIN and not get_port_pids(port):   # the listen table first: a refused connect costs ~2 s there
         return False
@@ -340,7 +340,7 @@ def tree_gb(ids, snap=None):
 
 
 def find_new_log_line(f, pattern, pos):
-    """Find-NewLogLine: the first line matching pattern written to f since the last call (byte offset per file in pos; the first call starts at the end)."""
+    """Return first line matching pattern appended to f since last call (tracking byte offsets per file; starts at EOF)."""
     try:
         size = os.stat(f).st_size
     except OSError:
@@ -360,7 +360,7 @@ def find_new_log_line(f, pattern, pos):
 
 
 def read_file_range(f, frm, to):
-    """Read-FileRange: bytes [frm, to) as UTF-8."""
+    """Read byte slice [frm, to) from file f decoded as UTF-8."""
     with open(f, 'rb') as fh:
         fh.seek(frm)
         return fh.read(max(0, to - frm)).decode('utf-8', errors='replace')
@@ -379,8 +379,8 @@ def _parse_ts(t):
 
 
 def read_log_tail(f, tail, grep='', since_min=0.0):
-    """Read-LogTail: a log's last lines, read from the end in 1 MB steps: grep filters, since_min keeps entries whose leading
-    timestamp is newer than that many minutes; untimed lines belong to the entry above."""
+    """Read trailing lines of log file in 1 MB chunks, with optional grep filter and since_min timestamp cutoff;
+    untimed continuation lines stay attached to the entry above."""
     ln = os.stat(f).st_size
     cut = datetime.datetime.now().astimezone() - datetime.timedelta(minutes=since_min) if since_min > 0 else None
     gx = _rx(grep, flags=re.I) if grep else None
@@ -444,7 +444,7 @@ def healthy(e, s):
 
 
 def stop_svc(e, s, why='stopped'):
-    """Stop-Svc: the owned tree and the env's port holders stopped, state down, learned RAM need, a stop event when something ran."""
+    """Stop service processes/port holders for s, update state to down, record observed RAM, and log stop event."""
     global LISTEN_SNAP
     st = state.read_state(e)
     x = st['services'].get(s['name'])
@@ -479,6 +479,7 @@ def stop_svc(e, s, why='stopped'):
 
 
 def get_local_env_history():
+    """Load localenv-history JSON store (returns {} if missing or corrupt)."""
     try:
         h = json.loads(jsonio.read_text(paths.kit_path('localenv-history')) or 'null')
     except Exception:
@@ -492,7 +493,7 @@ def _write_history(f, h):
 
 
 def save_local_env_history(key, v):
-    """Save-LocalEnvHistory: the last 5 values per key."""
+    """Append positive measurement v to the 5-sample sliding history for key."""
     if v <= 0:
         return
     f = paths.kit_path('localenv-history', create=True)
@@ -503,7 +504,7 @@ def save_local_env_history(key, v):
 
 
 def need_gb(e, s):
-    """Need-GB: services[].ramGB, else 1.15 x the max measured, else the stack family's first guess."""
+    """Estimate RAM requirement in GB: services[].ramGB, 1.15x historical max, or stack-family parameter."""
     if s.get('ramGB'):
         return float(s['ramGB'])
     xs = [x for x in (get_local_env_history().get(f"{e}/{s['name']}") or []) if x]
@@ -514,6 +515,7 @@ def need_gb(e, s):
 
 
 def stack_fam(e, s):
+    """Map service s's detected stack name to RAM family (jvm, angular, dotnet, node, light, or other)."""
     st = str((config.stack_of(config.svc_dir(e, s)) or {}).get('stack') or '') if s.get('repo') or s.get('dir') else ''
     for rx, fam in ((r'^java|^gradle|^android', 'jvm'), (r'^angular', 'angular'), (r'^dotnet', 'dotnet'), (r'^node|^react', 'node'), (r'^python|^go|^rust', 'light')):
         if re.search(rx, st, re.I):
@@ -522,6 +524,7 @@ def stack_fam(e, s):
 
 
 def grace_min(e, s):
+    """Compute idle shutdown grace minutes from observed start duration and lane count."""
     xs = [x for x in (get_local_env_history().get(f"{e}/{s['name']}/startSec") or []) if x]
     start = max(xs) if xs else 120
     if int(config.get_env_cfg(e).get('lane') or 0) > 1:   # an extra lane closes after the idle grace (3 starts at least)
@@ -530,7 +533,7 @@ def grace_min(e, s):
 
 
 def add_ram_sample(gb):
-    """Add-RamSample: free RAM, one sample a minute while a controller runs, 24 h kept (localenv-history "ram")."""
+    """Record a free-RAM sample (throttled to ~1/min, 24 h retention) in localenv-history."""
     f = paths.kit_path('localenv-history', create=True)
     with jsonio.locked(f):
         h = get_local_env_history()
@@ -543,7 +546,7 @@ def add_ram_sample(gb):
 
 
 def get_keep_free_from(xs, total):
-    """Get-KeepFreeFrom: the keep-free floor from samples (oldest first): a sane minimum + how far free RAM falls in 10 min + dips under the floor."""
+    """Compute RAM keep-free floor from 24 h samples: base minimum + 90th-pct 10-min drop + dips below floor."""
     mn = max(3.0, round(total * 0.05, 1))   # TODO-PARAM (fixed default)
     floor = float(kitlib.param('localEnv.keepFreeFloorGB') or 0)
     if len(xs) < 60:
@@ -556,6 +559,7 @@ def get_keep_free_from(xs, total):
 
 
 def get_keep_free():
+    """Return active RAM keep-free GB target and its source reason (env override, config, or 60 s cached sample curve)."""
     global KEEP_FREE
     if os.environ.get('CLAUDE_GATE_KEEP_FREE_GB'):
         return {'gb': float(os.environ['CLAUDE_GATE_KEEP_FREE_GB']), 'why': 'fixed (CLAUDE_GATE_KEEP_FREE_GB)'}
@@ -605,7 +609,7 @@ def test_room(e, s, waited_min):
     return _gate_start(_gate_avail_gb(m) - need_gb(e, s), keep_free_gb(), waited_min, float(m['TotalGB']))
 
 
-# Wait-Room (RAM + the CPU queue): shared_builds.wait_room
+# acquire RAM room and CPU queue slot via shared_builds.wait_room
 def start_pwsh(a, d, match='', lg=''):
     """Detached start: a detached `python -X utf8 <kit>/kitlib/envy/envy.py <a>` in d (POSIX: output to lg; Windows: hidden) -> its pid."""
     argv = [proc.python_exe(), '-X', 'utf8', osp.join(paths.KITLIB, 'envy', 'envy.py')] + [str(x) for x in a]
@@ -621,7 +625,7 @@ def start_pwsh(a, d, match='', lg=''):
 # a start waits for its dependsOn to be HEALTHY (one waiting for room: past startMinutes); dependency connection failure: wait, retry once
 # a dependency that is down and that nobody starts is claimed (status waiting, waitFor dep: the loop leaves it) and started here
 def test_svc_start_live(e, name):
-    """Test-SvcStartLive: a start in progress: owned starting, a live claim (room, lock, dep) or the loop worker's pre-claim."""
+    """Return True if a service start is active (owned starting, live room/lock/dep claim, or loop pre-claim)."""
     x = state.read_state(e)['services'].get(name) or {}
     if (x.get('status') == 'starting' and state.owned(x)) or (x.get('status') == 'waiting' and proc.pid_alive(x.get('waitPid'), x.get('waitStart'))):
         return True
@@ -630,7 +634,7 @@ def test_svc_start_live(e, name):
 
 
 def ensure_db_up(e, release):
-    """Ensure-DbUp: a train's DB steps on a lane whose own DB service rests: a start in progress is waited for, else started (latest)."""
+    """Ensure DB service required by train steps is up (wait if starting, else start latest)."""
     d = db.db_svc(e)
     if not d or not db.db_svc_down(e):
         return
@@ -645,7 +649,7 @@ def ensure_db_up(e, release):
 
 
 def wait_deps(e, s):
-    """Wait-Deps: each dependsOn healthy first; a down one nobody starts is claimed and started here."""
+    """Wait for dependsOn services to become healthy (claiming and starting down ones if unowned)."""
     for d in [x for x in (s.get('dependsOn') or []) if x]:
         try:
             ds = config.svc(e, d)
@@ -700,7 +704,7 @@ def wait_deps(e, s):
 
 
 def start_svc(e, s, release, artifact, latest=False):
-    """Start-Svc: dependencies first; a dependency connection failure waits for them, then one retry."""
+    """Start service dependencies first, retrying once if a dependency connection fails."""
     wait_deps(e, s)
     try:
         start_svc_once(e, s, release, artifact, latest=latest)
@@ -738,14 +742,14 @@ def _tail(f, n):
 
 
 def start_svc_once(e, s, release, artifact, latest=False):
-    """Start-SvcOnce: init once, room + the machine-wide start lock, launch, wait for ready / healthy / a fail line; latest: the copy the state names."""
+    """Run one-time init, acquire RAM room + global start lock, launch service, and wait for healthy/fail marker."""
     name = s['name']
     d = lane_standard.resolve_svc_dir(e, s)
     if not osp.exists(d):
         raise RuntimeError(f'[{e}] {name}: folder {d} does not exist')
     cmd = config.start_cmd(e, s, artifact)
     x0 = state.read_state(e)['services'].get(name)
-    # a service never started here (an on-demand lane DB): its row is made first, or Wait-Room's / the up write's .status set fails on null
+    # create state row before wait_room/startup writes so nested updates never hit a missing key
     if x0 is None:
         def mk(x):
             if not isinstance(x['services'].get(name), dict):
@@ -906,8 +910,8 @@ def start_svc_once(e, s, release, artifact, latest=False):
 
 # baseline marks (the first at a DB start, promotion, a lane init's donor): lane_standard "baseline"
 def db_chores(e, st, at):
-    """Invoke-DbChores: temp watchdog and buffer pool once a minute (TODO-PARAM), baseline each 10 min, mark expiry once a day; all rest
-    while the env's own DB service is down. at: {temp, pool, base, marks} -> datetime of the last run."""
+    """Run periodic DB chores: temp watchdog and buffer pool every minute (TODO-PARAM), baseline every 10 min, mark expiry daily;
+    skipped while the env's own DB service is down. at: {temp, pool, base, marks} -> last run datetime."""
     if db.db_svc_down(e):
         return
     nw = datetime.datetime.now()
@@ -946,7 +950,7 @@ def db_chores(e, st, at):
 
 
 def get_loop_stamp():
-    """Get-LoopStamp: the loop's inputs (kit.local.json, envy.py, envy/lib/*.py, _kit/*.py) -> '<leaf>=<mtime ticks>,...'; a changed stamp = a fresh loop."""
+    """Compute mtime fingerprint across config and envy code files so the daemon restarts cleanly when kit code changes."""
     fs = [kc.config_file(), osp.join(paths.KITLIB, 'envy', 'envy.py')] + sorted(glob.glob(osp.join(paths.KITLIB, 'envy', 'lib', '*.py'))) \
         + sorted(glob.glob(osp.join(paths.KITLIB, '_kit', '*.py')))
     return ','.join(f'{osp.basename(f)}={int(os.stat(f).st_mtime * 10 ** 7) + 621355968000000000}' for f in fs if f and osp.exists(f))

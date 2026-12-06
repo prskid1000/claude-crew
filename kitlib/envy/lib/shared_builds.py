@@ -1,4 +1,4 @@
-"""envy shared builds (envy/lib/shared_builds.py L5-498): shared builds, java incremental, lane pick, start room, thin artifacts, lane priority (+ the envy verb priority), static server, restore plan.
+"""envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L22 small helpers · L129 private _kit stand-ins · L254 shared builds · L539 java incremental · L676 lane pick ·
   L769 start room · L887 thin artifacts · L993 lane priority · L1118 static server · L1158 restore plan"""
@@ -96,7 +96,7 @@ def _git1(wt, *args):
 
 
 def _hash(text, alg='sha1'):
-    """Get-KitHash: hex of the UTF-8 bytes (callers lower it)."""
+    """SHA-256 hex digest of UTF-8 text (callers lowercase as needed)."""
     return hashlib.new(alg, text.encode('utf-8')).hexdigest().upper()
 
 
@@ -159,7 +159,7 @@ def _copy_file(src, dst, peers=()):
 
 
 def _sys_mem():
-    """Get-SysMem -> {TotalGB, AvailGB, FreeGB, CacheGB, CommitGB} (FreeGB: free pages where known, else AvailGB)."""
+    """Return {TotalGB, AvailGB, FreeGB, CacheGB, CommitGB} (FreeGB uses free pages where known, else AvailGB)."""
     import psutil
     vm = psutil.virtual_memory()
     total, avail, free = vm.total / GB, vm.available / GB, getattr(vm, 'free', vm.available) / GB
@@ -184,12 +184,12 @@ def _sys_mem():
 
 
 def _gate_avail_gb(m):
-    """Get-GateAvailGB: half the file cache counts; commit over gate.commitRatio x RAM is used."""
+    """Compute available GB for memory gating (avail + half file cache minus excess commit over gate.commitRatio * RAM)."""
     return round(float(m['AvailGB']) + 0.5 * float(m['CacheGB']) - max(0.0, float(m['CommitGB']) - float(kitlib.param('gate.commitRatio') or 0) * float(m['TotalGB'])), 1)
 
 
 def _sys_procs():
-    """Get-SysProcs -NoCommandLine -> [{Name, WorkingSet}]."""
+    """Return running process summary dicts [{Name, WorkingSet}] without parsing full command lines."""
     import psutil
     out = []
     for p in psutil.process_iter(['name', 'memory_info']):
@@ -199,7 +199,7 @@ def _sys_procs():
 
 
 def _read_params(strict=False):
-    """Read-KitParams: the param state (strict: a broken file raises)."""
+    """Load params.json strictly (raising on malformed JSON)."""
     f = paths.kit_path('param-state')
     if strict and not osp.exists(f):
         return {}
@@ -213,7 +213,7 @@ def _read_params(strict=False):
 
 
 def _param_state():
-    """Get-KitParamState: params-hot.json while its src matches the param state, else the state itself."""
+    """Return params-hot.json while its src stamp matches params.json, else fall back to params.json."""
     f = paths.kit_path('param-state')
     try:
         st = os.stat(f)
@@ -227,7 +227,7 @@ def _param_state():
 
 
 def _high_agents():
-    """Get-KitHighAgents: params priority (until ahead) + live board agents of priorityRuns."""
+    """Return active high-priority agent IDs from params priority map and priorityRuns live board entries."""
     s, now = _param_state(), _now()
     p, r = s.get('priority'), s.get('priorityRuns')
     runs = [k for k in (r if isinstance(r, dict) else {}) if (_dt(r[k]) or now) > now]
@@ -238,7 +238,7 @@ def _high_agents():
 
 
 def _add_param_obs(key, value, context='', result='ok', default=0.0):
-    """Add-KitParamObs (no sampling, load or wake tags): a params obs line; never raises."""
+    """Record a single params observation line (no sampling, load, or wake tags); never raises."""
     try:
         sp = kitlib.param_spec(key)
         if not sp or sp.get('how') == 'config' or _s(kc.setting('params.learning', 'on')) == 'off':
@@ -260,7 +260,7 @@ def _flags(c):
 
 
 def find_check_build(e, s):
-    """Find-CheckBuild: a crafty.py check build of this tree, service folder and -P / -D flags, its jar unchanged since -> {path, t}."""
+    """Find a crafty.py check build matching this git tree, service folder, and -P/-D flags with unchanged jar -> {path, t}."""
     sc = s.get('shareCheckBuild')
     env_n = len(s['env']) if isinstance(s.get('env'), dict) else (0 if not s.get('env') else 1)
     on = sc is True or (sc is None and re.search(r'\b(mvn|mvnw|mvnd)\b.*\bpackage\b', _s(s.get('build')), re.I) and not _s(s.get('prepare')) and not env_n)
@@ -315,7 +315,7 @@ def build_key(e, s):
 
 
 def get_svc_inputs(e, s):
-    """Get-SvcInputs: services[].inputs, else a Maven module's top folder + its in-repo deps, else ['.']."""
+    """Return services[].inputs, or Maven module root + in-repo deps, defaulting to ['.']."""
     if s.get('inputs'):
         return [(_s(x).replace('\\', '/').strip('/') or '.') for x in _list(s['inputs'])]
     rel, d = _s(s.get('dir')).replace('\\', '/').strip('/'), config.svc_dir(e, s)
@@ -329,7 +329,7 @@ def get_svc_inputs(e, s):
 
 
 def get_inputs_hash(wt, rev, paths_):
-    """Get-InputsHash: a hash of the paths at rev (+ the root's files); None: no such commit."""
+    """Compute content hash across input paths at git rev (plus root config files), or None if rev is missing."""
     tree = _git1(wt, 'rev-parse', '-q', '--verify', f'{rev}^{{tree}}')
     if not tree:
         return None
@@ -344,7 +344,7 @@ def get_inputs_hash(wt, rev, paths_):
 
 
 def get_same_inputs(e, rn, st):
-    """Get-SameInputs: managed services of repo rn whose live release was built from the same inputs + build config."""
+    """Return managed services of repo rn whose live release was built from the same inputs and build config."""
     out = []
     for s in [s for s in config.env_services(e) if config.managed(s) and s.get('repo') and config.repo_of(e, s) == rn]:
         live = _s(((st.get('services') or {}).get(s['name']) or {}).get('artifact'))
@@ -362,7 +362,7 @@ def get_same_inputs(e, rn, st):
 
 
 def get_seed_down_hint(e):
-    """Get-SeedDownHint: started managed services not healthy -> the hint, else ''."""
+    """Return hint if started managed services failed health checks, else ''."""
     st = state.read_state(e)
     sv = st['services']
     down = [_s(s.get('name')) for s in config.env_services(e)
@@ -373,7 +373,7 @@ def get_seed_down_hint(e):
 
 
 def get_train_pin_base(st, rn, want_keys, live_keys, kinds):
-    """Get-TrainPinBase: the live target commit a train keeps a repo on, else ''."""
+    """Return commit SHA of the live target a running train pins repo onto, else ''."""
     rel = st.get('release') or {}
     lv = (rel.get('repos') or {}).get(rn) or {}
     if int(rel.get('n') or 0) > 0 and lv.get('targetSha') and 'refresh' not in _list(kinds) and '|'.join(_list(want_keys)) == '|'.join(_list(live_keys)):
@@ -382,7 +382,7 @@ def get_train_pin_base(st, rn, want_keys, live_keys, kinds):
 
 
 def find_shared_build(e, s, key):
-    """Find-SharedBuild -> {lane, dir, path} of a recorded copy with this key (this lane first), else None."""
+    """Find a recorded shared build matching key (preferring current lane) -> {lane, dir, path}, else None."""
     lanes = [e] + ([l for l in config.lane_names(e) if l != e] if s.get('shareBuild') is True else [])
     for l in lanes:
         try:
@@ -421,7 +421,7 @@ def _txt(el, tag):
 
 
 def get_pom_parents(pom):
-    """Get-PomParents: groupId:artifactId of each parent found on disk (relativePath, default ../pom.xml)."""
+    """Return groupId:artifactId strings for parent POMs present on disk (walking parent relativePath)."""
     out = []
     for _ in range(8):
         if not osp.exists(pom):
@@ -438,14 +438,14 @@ def get_pom_parents(pom):
 
 
 def _child_dirs(pattern):
-    """Get-ChildItem <pattern> -Directory: wildcard matches, or a folder's sub folders."""
+    """Expand a directory glob pattern, or return immediate subdirectories of path."""
     if glob.has_magic(pattern):
         return [d for d in glob.glob(pattern) if osp.isdir(d)]
     return [osp.join(pattern, n) for n in sorted(os.listdir(pattern)) if osp.isdir(osp.join(pattern, n))] if osp.isdir(pattern) else []
 
 
 def get_reactor_modules(e, s):
-    """Get-ReactorModules -> {wt, me, use, skip}: services[].reactor modules in the service's parent chain."""
+    """Identify Maven reactor modules in the service's parent chain -> {wt, me, use, skip}."""
     wt = _wt_of(e, s)
     me = _rel(wt, config.svc_dir(e, s))
     chain = get_pom_parents(osp.join(wt, me, 'pom.xml'))
@@ -458,7 +458,7 @@ def get_reactor_modules(e, s):
 
 
 def write_reactor(e, s):
-    """Write-Reactor: the {reactor} build flags."""
+    """Render {reactor} Maven flags for the service's reactor modules."""
     rm = get_reactor_modules(e, s)
     if rm['skip']:
         print(f"[{e}] {s['name']} reactor: from the local repository, not built (parent outside {rm['me']}'s chain): {', '.join(rm['skip'])}")
@@ -466,7 +466,7 @@ def write_reactor(e, s):
 
 
 def write_reactor_pom(wt, name, me, mods):
-    """Write-ReactorPom: <wt>/.localenv-reactor-<name>.xml -> '-f "<file>" -pl <me> -am'."""
+    """Write <wt>/.localenv-reactor-<name>.xml aggregator POM and return '-f "<file>" -pl <me> -am'."""
     f = osp.join(wt, f'.localenv-reactor-{name}.xml')
     body = ('<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>localenv</groupId>'
             f'<artifactId>reactor-{name}</artifactId><version>0</version><packaging>pom</packaging><modules>'
@@ -477,7 +477,7 @@ def write_reactor_pom(wt, name, me, mods):
 
 
 def find_marker_dir(wt, frm, marks):
-    """Find-MarkerDir: the folder holding one of marks, from frm up to the worktree; else None."""
+    """Walk upward from frm to worktree root looking for any marker filename, else None."""
     top, d = str(wt).rstrip('\\/'), str(frm).rstrip('\\/')
     while d and len(d) >= len(top):
         if [m for m in _list(marks) if osp.isfile(osp.join(d, m))]:
@@ -490,7 +490,7 @@ def find_marker_dir(wt, frm, marks):
 
 
 def get_layer_reactor_flags(e, s, cmd):
-    """Get-LayerReactorFlags: in-repo deps changed by layers or stale built in one reactor (Maven) / --include-build (Gradle); else ''."""
+    """Return Maven reactor (-pl/-am) or Gradle (--include-build) flags for changed/stale in-repo dependencies, else ''."""
     if re.search(r'(^|\s)(-pl|--projects|-f|--file|--include-build)(\s|=|$)', cmd or '', re.I):
         return ''
     wt = _wt_of(e, s)
@@ -538,14 +538,14 @@ def get_layer_reactor_flags(e, s, cmd):
 
 # ---- java incremental: java incremental
 def get_java_inc_conf(e, s):
-    """Get-JavaIncConf: services[].javaIncremental, else its repo's repos[].javaIncremental."""
+    """Resolve effective javaIncremental setting (services[].javaIncremental else repo config)."""
     if s.get('javaIncremental') is not None:
         return s['javaIncremental']
     return ((config.env_repos(e).get(config.repo_of(e, s)) or {}).get('cfg') or {}).get('javaIncremental')
 
 
 def get_java_inc_off_warn(e, s, rows=None):
-    """Get-JavaIncOffWarn: a Maven service with it off whose builds of the last 7 d rewrote the module -> the WARN text, else None."""
+    """Warn if Maven service has javaIncremental off while recent 7 d builds modified its module."""
     if not _MVN.search(_s(s.get('build'))) or get_java_inc_conf(e, s):
         return None
     if rows is None:
@@ -565,7 +565,7 @@ def _int(v):
 
 
 def get_java_inc_plan(e, s, d, cmd):
-    """Get-JavaIncPlan: the plan of crafty's java_inc_plan, or None (off, not Maven); JAVA_INC_FULL (a person's refresh): a clean full build."""
+    """Compute incremental Java build plan via crafty java_inc_plan (JAVA_INC_FULL forces clean full build)."""
     jc = get_java_inc_conf(e, s)
     if not jc or not _MVN.search(cmd or '') or not osp.exists(osp.join(d, 'pom.xml')):
         return None
@@ -579,7 +579,7 @@ def get_java_inc_plan(e, s, d, cmd):
 
 
 def get_java_deps_print(e, s, wt, save=False):
-    """Get-JavaDepsPrint: MD5 (upper hex) of path|size|ticks of the jars outside the worktree a classpathFile lists; '' when none."""
+    """Compute MD5 fingerprint of path|size|ticks for external jars listed in classpathFile ('' when none)."""
     keep = osp.join(paths.kit_path('localenv', create=True), 'run', e, s['name'], 'javainc-deps.txt')
     if save:
         cp = osp.join(config.svc_dir(e, s), s['classpathFile']) if s.get('classpathFile') else None
@@ -655,7 +655,7 @@ def step_java_inc(e, s, p, bc, logf):
 
 
 def get_build_writes(d, since):
-    """Get-BuildWrites: {files, mb} a build wrote under <d>/target since; None when no target or the walk fails."""
+    """Summarize {files, mb} written under <d>/target since timestamp; None if missing or walk fails."""
     root = osp.join(d, 'target')
     if not osp.isdir(root):
         return None
@@ -679,7 +679,7 @@ def _lease_agents(st):
 
 
 def get_lane_load(n):
-    """Get-LaneLoad -> {env, agents, leased, up, train}."""
+    """Summarize current load per lane -> {env, agents, leased, up, train}."""
     st = state.read_state(n)
     who = (_lease_agents(st) + list(st['holds'])
            + [x.get('agent') for r in st['release']['repos'].values() for x in _list((r or {}).get('layers')) if x]
@@ -749,14 +749,14 @@ def select_lane(e, agent, k, action, id_, pinned=''):
 
 
 def get_lane_wait_min(n):
-    """Get-LaneWaitMin: minutes the lane's oldest queued request has waited (0: none)."""
+    """Return minutes the oldest open request on this lane has waited (0 when none)."""
     now = _now()
     ats = [_dt(r.get('at')) for r in state.read_state(n)['requests'] if r.get('status') == 'queued' and r.get('at')]
     return _round(max([(now - t).total_seconds() / 60 for t in ats if t] + [0]))
 
 
 def get_lanes_open(e):
-    """Get-LanesOpen -> {open, of, lanes, why}; None for a single lane."""
+    """Return group lane availability summary {open, of, lanes, why}, or None for single-lane envs."""
     names = config.lane_names(e)
     if len(names) < 2:
         return None
@@ -780,7 +780,7 @@ def start_queue_dir():
 
 
 def get_start_queue_head():
-    """Get-StartQueueHead: a high lane's start first, then shortest predicted (aged), then oldest."""
+    """Pick next queued start request: priority lane first, then shortest aged predicted duration, then FIFO."""
     now = _now()
     ts = [t for t in kitlib.read_json_files(start_queue_dir()) if proc.pid_alive(t.get('pid'), t.get('pstart'))]
     old = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
@@ -789,7 +789,7 @@ def get_start_queue_head():
 
 
 def wait_room(e, s):
-    """Wait-Room: a start waits for RAM (keep-free) and, past cpuMaxPct, its turn in the machine-wide CPU queue; raises after roomWaitMinutes."""
+    """Wait for RAM keep-free room and machine-wide CPU queue below cpuMaxPct (raising after roomWaitMinutes)."""
     name = s['name']
     need, keep, cost = procs.need_gb(e, s), procs.keep_free_gb(), start_cost_sec(e, s)
     small = cost <= float(kitlib.param('localEnv.cpuSmallStartSec') or 0)
@@ -893,12 +893,12 @@ def java_args_file(artifact):
 
 
 def test_release_artifact(s, a):
-    """Test-ReleaseArtifact: its artifact, and with classpathFile its java.args."""
+    """Verify release artifact (and java.args when classpathFile is configured)."""
     return bool(a and osp.exists(a) and not (s.get('classpathFile') and not osp.exists(java_args_file(a))))
 
 
 def write_java_args(e, s, frm, to, art):
-    """Write-JavaArgs: classpath.txt (own module jars copied to lib/) and java.args (-cp "<artifact>;<libraries>")."""
+    """Copy own module jars to lib/, write classpath.txt and java.args ('-cp "<artifact>;<libraries>"')."""
     cpf = osp.join(to, 'classpath.txt')
     sep = os.pathsep
     if frm:   # a shared stage brings the other lane's classpath.txt; java.args is always rewritten for this release's artifact
@@ -948,7 +948,7 @@ def release_dir_of(root, art):
 
 
 def remove_old_releases(e, s, root, dry_run=False):
-    """Remove-OldReleases -> the release folders past keepReleases that no service runs from (removed; dry_run: listed only)."""
+    """List or prune release directories beyond keepReleases not currently used by any running service."""
     in_use = [osp.normcase(x) for x in (release_dir_of(root, _s((v or {}).get('artifact'))) for v in state.read_state(e)['services'].values()) if x]
     dirs = sorted([osp.join(root, n) for n in os.listdir(root) if osp.isdir(osp.join(root, n)) and not n.startswith('_')], key=osp.getmtime, reverse=True)
     old = [d for d in dirs[config.KEEP_RELEASES:] if osp.normcase(d) not in in_use]
@@ -980,7 +980,7 @@ def lane_env(e, item):
 
 
 def set_killed_build(why, kept, is_new, reqs, cur, rn, results):
-    """Set-KilledBuild: new layers and drops fail with 'deploy again', the live release stays."""
+    """Mark in-flight build as killed so new layers/drops fail and active release stays intact."""
     m = f'{why}: not your branch, deploy again'
     for l in [l for l in _list(kept) if is_new(l)]:
         if l.get('request'):
@@ -992,7 +992,7 @@ def set_killed_build(why, kept, is_new, reqs, cur, rn, results):
 
 # ---- lane priority: lane priority
 def get_priority_agents(run):
-    """Get-PriorityAgents: the area ids of the run's launch record + its live board rows."""
+    """Return agent/area ids associated with run from launch record and live board entries."""
     ids = [_s(a.get('id')) for r in kitlib.read_json_files(paths.kit_path('launches'), 'self-*.json') if _s(r.get('run')) == run
            for a in _list((r.get('args') or {}).get('agents')) if isinstance(a, dict) and a.get('id')]
     ids += [_s(b.get('agent')) for b in kitlib.read_json_files(paths.kit_path('board')) if _s(b.get('run')) == run and _s(b.get('status')) != 'left']
@@ -1000,7 +1000,7 @@ def get_priority_agents(run):
 
 
 def set_lane_priority(level, agents, run):
-    """Set-LanePriority: params.json priority { agent: {run, until} } (72 h) and priorityRuns { run: until }."""
+    """Persist high-priority agent/run overrides in params.json (72 h TTL)."""
     f = paths.kit_path('param-state', create=True)
     now = _now()
     with jsonio.locked(f):
@@ -1030,7 +1030,7 @@ def set_lane_priority(level, agents, run):
 
 
 def test_lane_high(e, train=False):
-    """Test-LaneHigh: a high agent has an open request there or (not train) a lease."""
+    """Return True if a high-priority agent holds an open request or (non-train) lease on lane."""
     st = state.read_state(e)
     who = [r.get('agent') for r in st['requests'] if r.get('status') in ('queued', 'in-train')] + ([] if train else _lease_agents(st))
     high = _high_agents()
@@ -1038,14 +1038,14 @@ def test_lane_high(e, train=False):
 
 
 def get_lease_wait_min(e):
-    """Get-LeaseWaitMin -> (idle holders' minutes, a running check's minutes, note)."""
+    """Summarize lease wait times -> (idle holders' min, running check min, note)."""
     if test_lane_high(e, train=True):
         return 0, config.LEASE_MIN, ', high priority'
     return config.LEASE_MIN, config.MAX_LEASE_MIN, ''
 
 
 def test_lease_busy(e, key):
-    """Test-LeaseBusy: its check runs, or its lease is new / saw client traffic within localEnv.leaseBusyMinutes."""
+    """Return True if lease has a running check, is new, or saw traffic within localEnv.leaseBusyMinutes."""
     if kitlib.agent_busy(key.split('/')[0]):
         return True
     l = state.read_state(e)['leases'].get(key) or {}
@@ -1058,7 +1058,7 @@ def _late(x):
 
 
 def test_late_requests(e):
-    """Test-LateRequests: deploys, drops or refreshes queued during the train's lease wait."""
+    """Return True if deploys, drops, or refreshes queued while the train waited on leases."""
     return bool(_late(state.read_state(e)))
 
 
@@ -1155,7 +1155,7 @@ def static_server():
     return f
 
 
-# ---- restore plan: envy Invoke-RestoreDb / restore use it
+# ---- restore plan: planning used by envy.py restore
 def _before(a, b):
     return db_presets.test_db_pos_before(a, b)
 
@@ -1165,7 +1165,7 @@ def _pos_key(p):
 
 
 def get_restore_plan(e, m, schemas, tag=''):
-    """Get-RestorePlan: the row flashback plan + structure steps (mark slices), drops, renames, objects, fallbacks (read-only)."""
+    """Build dry-run database restore plan (row flashback + slice structure/object steps + drops/renames + seed fallbacks)."""
     if db.snap_on(e):
         return db_presets.get_snap_restore_plan(e, m, schemas)
     st = state.read_state(e)

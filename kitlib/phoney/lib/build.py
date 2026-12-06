@@ -1,4 +1,4 @@
-"""phoney build (phoney.py L343-490 Invoke-Build): the lane APK (-Local: the local-env APK) through the memory gate; stamps apk/app.json.
+"""phoney build: build the lane APK (-Local: the local-env APK) through the memory gate and stamp apk/app.json.
 Gradle kinds: JDK 17/21 picked, apk/<name>.apk + apk/<name>-<commit>.apk; a buildCmd kind (app-kinds presets): its app.artifact.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L27 base"""
@@ -35,7 +35,7 @@ def _out(d, *args):
 
 
 def _gate_run(d, cmd):
-    """& $gate -Dir -Cmd -WaitMinutes 120: its lines on stdout, its exit code back."""
+    """Run cmd through crafty.py gate (-Dir, -WaitMinutes 120), print output, and return its exit code."""
     r = gate('-Dir', d, '-Cmd', cmd, '-WaitMinutes', 120)
     say(*(r.out.splitlines() if r.out else []))
     return r.code
@@ -47,7 +47,7 @@ def _newest(paths, since=None):
 
 
 def _java_major(h, java_exe):
-    """JavaMajor: the JDK's major version from `java -version` (None when no java there)."""
+    """JDK major version parsed from `java -version` under h, or None when missing."""
     if not h or not osp.exists(osp.join(h, java_exe)):
         return None
     lines, _ = exe_all(osp.join(h, java_exe), ['-version'], timeout=60)
@@ -150,7 +150,7 @@ def _gradle(c, app_dir, android, gw, task, build_args, java_home, local, log, t0
 @throws('Build')
 def build(*, app_dir: str = None, task='', build_args: str = None, java_home='', no_update: bool = False, local: bool = False, shared: bool = False,
           any_branch: bool = False):
-    """Invoke-Build: -AppDir, -Task (-Item), -BuildArgs, -JavaHome, -NoUpdate, -Local, -Shared, -AnyBranch."""
+    """Build and publish the lane APK (-AppDir, -Task/-Item, -BuildArgs, -JavaHome, -NoUpdate, -Local, -Shared, -AnyBranch)."""
     c = swarm_config()
     app = c['app']
     app_dir_given = app_dir is not None

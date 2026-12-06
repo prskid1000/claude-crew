@@ -1,4 +1,4 @@
-"""phoney slim: phoney.py L823-849 (Invoke-Slim: disable heavy Google extras once, automation settings; run by up).
+"""phoney slim: disable heavy Google packages once per device and apply automation settings (run by up).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L17 slim"""
 import re
@@ -17,7 +17,7 @@ _SETTINGS = ['window_animation_scale 0', 'transition_animation_scale 0', 'animat
 # ---- slim: one-time per phone (undo: adb shell pm enable <package>)
 @throws('Slim')
 def slim(*, serial):
-    """Invoke-Slim: -Serial."""
+    """Disable non-essential Google packages and configure device animations/screen/location for automation."""
     c = swarm_config()
     a = lambda *args: exe_all(c['adb'], ['-s', serial, 'shell', *args])[0]
     # the Play Store goes too (it updates apps on every boot), except on a play lane: Play services modules install through it

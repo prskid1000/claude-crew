@@ -1,7 +1,7 @@
-"""phoney shared helpers: local stand-ins for the _kit functions phoney.py calls (processes, memory, leases, GPU, gate, kit scripts).
-Stand-ins until area core fills _kit (each names its _kit original); lib/android_sdk.py Get-AndroidSdk, lib/wt_pool.py Get-KitBirdName.
+"""phoney shared helpers: local stand-ins for _kit functions used across phoney (processes, memory, leases, GPU, gate, scripts).
+Modules referenced for full implementations: crafty/lib/android_sdk.py and _kit.config.bird_name.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21 base · L129 processes · L158 memory · L171 kit scripts · L192 leases · L280 files · L334 GPU · L424 mutex"""
+Sections: L21 base · L129 processes · L162 memory · L175 kit scripts · L196 leases · L286 files · L340 GPU · L430 mutex"""
 import datetime, hashlib, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
 
@@ -24,7 +24,7 @@ class Throw(RuntimeError):
 
 
 def throws(fn_name):
-    """Decorator: a Throw / RuntimeError raised in the verb -> '<fn_name> FAILED: msg', exit 1 (Invoke-KitVerb's catch)."""
+    """Decorator: turn Throw / RuntimeError into '<fn_name> FAILED: msg' and exit 1."""
     import functools
 
     def wrap(f):
@@ -51,7 +51,7 @@ def say(*lines):
 
 
 def num(x):
-    """former-shell double text: 12 not 12.0."""
+    """Format an integral float without .0 (12, not 12.0)."""
     try:
         f = float(x)
     except (TypeError, ValueError):
@@ -60,12 +60,12 @@ def num(x):
 
 
 def now_s():
-    """(Get-Date).ToString('s')."""
+    """Current local time as ISO second-precision string (%Y-%m-%dT%H:%M:%S)."""
     return datetime.datetime.now().strftime('%Y-%m-%dT%H:%M:%S')
 
 
 def to_dt(v):
-    """[datetime]$v (ISO with or without zone) -> naive local time, None when unparsable."""
+    """Parse an ISO timestamp (with or without timezone) into naive local datetime, or None when invalid."""
     try:
         d = datetime.datetime.fromisoformat(str(v).replace('Z', '+00:00'))
     except (TypeError, ValueError):
@@ -74,17 +74,17 @@ def to_dt(v):
 
 
 def json_c(o):
-    """ConvertTo-Json -Compress."""
+    """Serialize o as compact single-line UTF-8 JSON."""
     return json.dumps(o, ensure_ascii=False, separators=(',', ':'), default=str)
 
 
 def props(o):
-    """Get-KitProps: (name, value) pairs of a dict."""
+    """Return (key, value) pairs if o is a dict, else []."""
     return list(o.items()) if isinstance(o, dict) else []
 
 
 def as_list(v):
-    """@($x): None -> [], a scalar -> [it]."""
+    """Normalize v to a list: None -> [], list/tuple -> list, scalar -> [v]."""
     return [] if v is None else list(v) if isinstance(v, (list, tuple)) else [v]
 
 
@@ -93,7 +93,7 @@ def exe_name(n):
 
 
 def android_sdk():
-    """Get-AndroidSdk (crafty/lib/android_sdk.py)."""
+    """Locate the Android SDK root from ANDROID_HOME, ANDROID_SDK_ROOT, or OS default path."""
     for e in (os.environ.get('ANDROID_HOME'), os.environ.get('ANDROID_SDK_ROOT')):
         if e:
             return e
@@ -103,31 +103,33 @@ def android_sdk():
 
 
 def bird_name(n):
-    """Get-KitBirdName (lib/wt_pool.py): the n-th pool name."""
+    """Return the n-th 1-based pool name from pool.names (falling back to BIRDS, then Bird<n>)."""
     b = as_list(setting('pool.names', BIRDS))
     return str(b[n - 1]) if 1 <= n <= len(b) else f'Bird{n}'
 
 
 def wait_poll(sec):
-    """Wait-KitPoll: KIT_POLL_MS is the tests' fake clock."""
+    """Sleep sec seconds, or KIT_POLL_MS ms when overridden by tests."""
     ms = os.environ.get('KIT_POLL_MS')
     time.sleep(int(ms) / 1000 if ms else sec)
 
 
 def exe(path, args=(), timeout=120, cwd=None):
-    """& $exe @args: the program's stdout lines (stderr dropped, a missing program = no lines)."""
+    """Run executable and return stdout lines (stderr dropped, missing executable -> [])."""
     r = run_exe(path, args, timeout=timeout, cwd=cwd)
     return r.out.splitlines() if r.out else []
 
 
 def exe_all(path, args=(), timeout=120, cwd=None):
-    """& $exe @args 2>&1: stdout + stderr lines."""
+    """Run executable and return (stdout+stderr lines, exit code)."""
     r = run_exe(path, args, timeout=timeout, cwd=cwd)
     return [x for x in (r.out + ('\n' if r.out and r.err else '') + r.err).splitlines()], r.code
 
 
-# ---- processes: Get-SysProcs, Stop-SysProcess
+# ---- processes: OS process listing and termination
 class Proc:
+    """Lightweight process record returned by sys_procs."""
+
     __slots__ = ('Id', 'Name', 'CommandLine', 'Created')
 
     def __init__(self, i, n, c, t):
@@ -135,6 +137,7 @@ class Proc:
 
 
 def sys_procs(name_rx=''):
+    """Return Proc entries for running processes, optionally filtered by regex on Name."""
     import psutil
     out = []
     for p in psutil.process_iter(['pid', 'name', 'cmdline', 'create_time']):
@@ -148,6 +151,7 @@ def sys_procs(name_rx=''):
 
 
 def stop_proc(pid):
+    """Terminate process pid, ignoring missing or invalid process errors."""
     import psutil
     try:
         psutil.Process(int(pid)).kill()
@@ -155,7 +159,7 @@ def stop_proc(pid):
         pass
 
 
-# ---- memory: Get-SysMem, Get-FreeGB
+# ---- memory: host physical/free RAM via psutil
 def sys_mem():
     import psutil
     v = psutil.virtual_memory()
@@ -170,7 +174,7 @@ def free_gb():
 
 # ---- kit scripts: the phoney verbs (this entry), the crafty gate
 def swarm(*args, timeout=LONG):
-    """& $KitCmd.swarm <verb> ...: a child phoney.py run -> ExeResult (out + err kept apart)."""
+    """Run a child phoney.py command -> ExeResult (out + err kept separate)."""
     return kit_cmd('phoney', *args, timeout=timeout)
 
 
@@ -185,12 +189,13 @@ def show_output(r):
 
 
 def gate(*args, timeout=LONG):
-    """& $KitCmd.dev gate ...: crafty.py gate (memory gate) -> ExeResult."""
+    """Run crafty.py gate (memory gate) -> ExeResult."""
     return run_exe(sys.executable, ['-X', 'utf8', CRAFTY_PY, 'gate', *[str(a) for a in args]], timeout=timeout)
 
 
-# ---- leases: New-KitLease, Update-KitLease, Write-KitLeaseLog, Get-KitLeaseLast, Format-KitLeaseLast
+# ---- leases: phone lease creation, liveness, logging, and expiry
 def new_lease(agent, session='', owner_minutes=0, process_id=0):
+    """Build a lease dict with agent, session, stamp, host holder, and optional owner deadline/pid."""
     l = {'agent': agent, 'session': session, 'at': kit_stamp(), **holder()}
     rn = (log.CALL.get('who') or {}).get('run') or os.environ.get('KIT_RUN', '')
     if rn:
@@ -214,13 +219,13 @@ def _json_files(d):
 
 
 def lease_live(l):
-    """Test-KitLive: the full _kit.leases.live (a running workflow step, the coordinator's heartbeat, a quiet board entry: parity)."""
+    """Return True while the lease's holder, agent step, or heartbeat is still live (_kit.leases.live)."""
     from _kit.leases import live
     return live(l)
 
 
 def update_lease(l):
-    """Update-KitLease: live -> seen moved (once a minute), True; dead -> its grace (idle.graceMinutes) runs down from seen."""
+    """Refresh seen once a minute while live (True); advance idle.graceMinutes once dead and return whether grace remains."""
     now = datetime.datetime.now()
     if lease_live(l):
         s = to_dt(l.get('seen'))
@@ -243,7 +248,7 @@ def update_lease(l):
 
 
 def lease_log(event, kind, name, lease=None, reason=''):
-    """Write-KitLeaseLog: one leases.jsonl line (empty fields dropped)."""
+    """Append one leases.jsonl event row, omitting empty fields."""
     lease = lease or {}
     reason = reason or os.environ.get('KIT_LEASE_REASON', '')
     if event == 'release' and reason.startswith('reclaim'):
@@ -255,7 +260,7 @@ def lease_log(event, kind, name, lease=None, reason=''):
 
 
 def lease_last():
-    """Get-KitLeaseLast: '<kind>|<name>' -> its newest release / reclaim line."""
+    """Map '<kind>|<name>' to its latest release or reclaim row from leases.jsonl."""
     m = {}
     t = read_text(log.log_file('leases'))
     for x in (t or '').splitlines():
@@ -269,6 +274,7 @@ def lease_last():
 
 
 def lease_last_text(o):
+    """Format a lease_last record as '<mm-dd HH:MM> by <agent> (<reason>)', or 'never'."""
     if not o:
         return 'never'
     at = to_dt(o.get('at'))
@@ -277,7 +283,7 @@ def lease_last_text(o):
     return f"{at.strftime('%m-%d %H:%M') if at else ''} by {o.get('agent') or '?'} ({why})"
 
 
-# ---- files: Copy-KitFile, Split-KitCommand, Start-Detached
+# ---- files: hashing, file copies, command splitting, and detached launch
 def _sha1(p):
     h = hashlib.sha1()
     with open(p, 'rb') as fh:
@@ -317,7 +323,7 @@ def split_command(line, a=None):
 
 
 def start_detached(path, args, cwd, log_file=None, stdout=None):
-    """Start-Detached / WMI Win32_Process Create: no child of ours (survives tool timeouts), no window; -> the pid."""
+    """Spawn a detached windowless child process that survives caller exit, returning its pid."""
     from _kit.proc import spawn_hidden
     if IS_WIN:
         kw = dict(cwd=cwd, stdin=subprocess.DEVNULL, stdout=stdout or subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -331,7 +337,7 @@ def start_detached(path, args, cwd, log_file=None, stdout=None):
     return p.pid
 
 
-# ---- GPU: Use-KitGpu, Get-KitGpuBusy, Get-KitGpuProbe; gpu.exclusive
+# ---- GPU: exclusive GPU lease and nvidia-smi probe; gpu.exclusive
 GPU_REFUSED = {}
 
 
@@ -423,6 +429,8 @@ def use_gpu(kind, holder_name, process_id=None, wait_minutes=30.0, min_free_mb=0
 
 # ---- mutex: the phone-lease mutex, the same named one phoney.py takes
 class PhoneMutex:
+    """Cross-process mutex serializing phone lease state mutations (Win32 named mutex or file lock)."""
+
     def __enter__(self):
         self.h = None
         if os.name == 'nt':

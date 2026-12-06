@@ -1,8 +1,7 @@
-"""envy schema tenant model (lib/tenant_schema.py L5-167 tenants, L169-350 tenant import): one schema per tenant + a registry
-(mysql / mariadb). Line producers (tenant_drop, clear_tenant_orphans, tenant_import) are generators: their lines come out
-one by one like a former-shell pipeline, and a raise after them keeps the lines already given.
+"""envy schema tenant model: schema-per-tenant lifecycle and registry management (mysql / mariadb), plus tenant import.
+Line-producing verbs (tenant_drop, clear_tenant_orphans, tenant_import) are generators yielding lines as they execute.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18 small helpers · L84 tenants · L398 tenant import"""
+Sections: L17 small helpers · L83 tenants · L394 tenant import"""
 import collections, copy, datetime, hashlib, json, os, re, subprocess, time
 import os.path as osp
 
@@ -15,7 +14,7 @@ _FK_SQL = ('SELECT TABLE_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_CO
            'WHERE TABLE_SCHEMA = {a} AND REFERENCED_TABLE_SCHEMA = {a} AND REFERENCED_TABLE_NAME IS NOT NULL')
 
 
-# ---- small helpers: (former-shell semantics: -eq / -in / hashtable keys are case-insensitive; doubles print without a trailing .0)
+# ---- small helpers: case-insensitive key lookup and list normalization
 def _lc(v):
     return str(v).lower()
 
@@ -34,7 +33,7 @@ def _list(v):
 
 
 def _member(o, k):
-    """Get-KitMember on a JSON object: the key, else a case-insensitive match."""
+    """Lookup dict key k in o (falling back to a case-insensitive match), or None."""
     if not isinstance(o, dict):
         return None
     if k in o:
@@ -108,13 +107,13 @@ def sql_in(col, vals):
 
 
 def get_tenant_rows(e):
-    """Get-TenantRows: id -> name of every registry row ([{id, name}])."""
+    """Return {id: name} mapping from the tenant registry table."""
     t = tenant_cfg(e)
     return [{'id': r[0], 'name': r[1]} for r in _sql(e, f"SELECT {_id(t['key'])}, {_id(t['name'])} FROM {_id(t['schema'])}.{_id(t['table'])}")]
 
 
 def get_tenant_keep(e, names):
-    """Get-TenantKeep: why a tenant stays (tenants.keep, or its name as a word in a tenants.keepFrom file) -> {lower name: reason}."""
+    """Collect protected tenant names ({lower: reason}) from tenants.keep and tenants.keepFrom files."""
     t = tenant_cfg(e)
     why = {}
     for n in [x for x in _list(t.get('keep')) if x]:
@@ -160,8 +159,7 @@ def _multi(fks):
 
 
 def get_tenant_plan(e, name, others, no_users=False):
-    """Get-TenantPlan: the delete plan of one tenant: [{table, where, rows}] parents first, + the schema; others = tenant schemas that
-    stay (users they have are kept)."""
+    """Build deletion plan [{table, where, rows}] for one tenant (parents first plus schema), keeping users owned by others."""
     t = tenant_cfg(e)
     adm, key, nm = str(t['schema']), t['key'], t['name']
     q = lambda s: _sql(e, s, 600)   # TODO-PARAM (fixed default)
@@ -225,7 +223,7 @@ def get_tenant_plan(e, name, others, no_users=False):
 
 
 def get_tenant_foreign(e, steps, all_):
-    """Get-TenantForeign: rows of steps whose every FK into a table all_ deletes from points at a row that stays -> 'table n (why)'."""
+    """Find remaining table rows whose FKs into deleted tables still point to preserved rows -> 'table n (why)'."""
     adm = str(tenant_cfg(e)['schema'])
     planned = [s for s in _list(all_) if not s.get('missing')]
     fks = _fk_rows(e, adm, 600)
@@ -250,7 +248,7 @@ def get_tenant_foreign(e, steps, all_):
 
 
 def get_tenant_list(e):
-    """Get-TenantList: every tenant of the env (the registry + schemas no env's registry or admin names) with its keep reason and size."""
+    """List all tenants (from registry and discovered schemas) with keep reasons and storage sizes."""
     tenant_cfg(e)
     rows = get_tenant_rows(e)
     mine = [r['name'] for r in rows]
@@ -289,9 +287,8 @@ def _delete_sql(adm, dels):
 
 
 def tenant_drop(e, names, dry_run=False):
-    """Invoke-TenantDrop (a generator of lines): refused for a kept tenant or while any lease, hold or train is on; per tenant one
-    transaction (children first, foreign key checks off inside it), the schema after it commits; then a recount, smoke checks and
-    tenants.verify ({tenant}) of the kept tenants."""
+    """Generator dropping named tenants (refused for kept tenants or active lease/hold/train) in one transaction per tenant,
+    dropping the schema after commit, then recounting and running tenants.verify."""
     t = tenant_cfg(e)
     adm = str(t['schema'])
     lst = get_tenant_list(e)
@@ -362,8 +359,7 @@ def tenant_drop(e, names, dry_run=False):
 
 
 def clear_tenant_orphans(e, dry_run=False, no_mark=False):
-    """Clear-TenantOrphans (a generator of lines): admin rows (tenants.links [{ table, tenant, column, target }]) whose tenant schema
-    exists but lacks the row they point at -> deleted, a mark first."""
+    """Generator purging admin rows in tenants.links whose referenced tenant schema still exists but lacks the target row."""
     t = tenant_cfg(e)
     adm = str(t['schema'])
     have = [str(r[0]) for r in _sql(e, 'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA')]
@@ -397,6 +393,7 @@ def clear_tenant_orphans(e, dry_run=False, no_mark=False):
 
 # ---- tenant import: one tenant schema from a read-only, non-production source (tenants.import.sources), masked by a profile
 def get_import_cfg(e):
+    """Return tenants.import config dict for env e, raising if incomplete."""
     t = tenant_cfg(e)
     ic = t.get('import')
     if not ic or not ic.get('sources'):
@@ -413,7 +410,7 @@ def _match(pat, s):
 
 
 def _run_raw_cmd(cmdline, timeout):
-    """Invoke-KitExe 'cmd.exe' -Raw stand-in: the command line passed as is (no list quoting)."""
+    """Execute cmdline raw through cmd.exe /d /s /c (Windows) or /bin/sh -c without extra argv quoting."""
     try:
         argv = f'cmd.exe /d /s /c "{cmdline}"' if os.name == 'nt' else ['/bin/sh', '-c', cmdline]   # the other-OS shell runs the same line
         r = subprocess.run(argv, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout)
@@ -425,8 +422,7 @@ def _run_raw_cmd(cmdline, timeout):
 
 
 def get_import_source(e, frm):
-    """Get-ImportSource: source credentials by name (creds command printing JSON, or host / port / user + passwordEnv); refused when
-    marked prod or its name / host matches prodPattern."""
+    """Resolve non-production source DB credentials from tenants.import.sources (via creds command or host/port/user+passwordEnv)."""
     ic = get_import_cfg(e)
     s = _member(ic['sources'], frm)
     pp = get_import_prod_re(ic)
@@ -464,7 +460,7 @@ def get_import_source(e, frm):
 
 
 def src_sql(c, e, sql):
-    """Invoke-SrcSql: read-only statements on the source -> rows (the end marker as in Invoke-DbSql)."""
+    """Run read-only SQL against import source and return parsed rows (verified via end marker)."""
     stdin = sql.rstrip().rstrip(';') + ";\nSELECT '__kit_rows_end__';\n"   # stdin: no command-line cap
     with config.with_env({'MYSQL_PWD': c['password']}):
         r = proc.run_exe(_g(db_engines.db_conn(e), 'mysql'), ['-h', c['host'], '-P', c['port'], '-u', c['user'], '--default-character-set=utf8mb4', '-N', '-B',
@@ -478,9 +474,8 @@ def src_sql(c, e, sql):
 
 
 def get_tenant_clone_sql(e, tpl, as_, set_):
-    """Get-TenantCloneSql (Register-Tenant, builtin:clone): the registry rows of a new tenant as_, cloned from tpl's: one transaction,
-    foreign key checks off inside it; each row a new auto-increment id; FK and idColumns values that point at a cloned row follow it;
-    name columns = as_; set_ { table.column: value } -> {sql, rows, counts}."""
+    """Build transactional clone SQL copying registry rows for imported tenant as_ from template tpl, updating FK/idColumns references
+    to new auto-increment ids and applying set_ overrides."""
     t = tenant_cfg(e)
     ic = get_import_cfg(e)
     adm, nm = str(t['schema']), t['name']
@@ -566,9 +561,8 @@ def _write_text(f, text):
 
 
 def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=False):
-    """Invoke-TenantImport (a generator of lines): refused for a production or writable source, a taken name, a missing template, a
-    schema over maxMB, or while any lease, hold or train is on; dry_run: the checks and the plan, no data read; a failed load or
-    registration drops the new schema again."""
+    """Generator importing/anonymizing one schema from a read-only non-prod source (refusing over maxMB or active lease/hold/train);
+    dry_run runs checks only, and failed load/registration cleans up the created schema."""
     if not frm or not tenant or not mask:
         raise RuntimeError('tenant import needs -From <source> -Tenant <schema> -Mask <profile> [-As <name>]')
     as_ = as_ or tenant

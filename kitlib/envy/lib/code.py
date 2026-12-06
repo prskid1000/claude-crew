@@ -1,4 +1,4 @@
-"""envy code (envy.py L478-763): env worktrees + layers, migration sets and tools, slices, builds, shared builds staging, releases, AOT.
+"""envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L11 base · L28 helpers · L142 code · L178 migrations · L183 migration tool · L512 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
@@ -25,9 +25,9 @@ _MIG_FILE_RE = r'(^|/)((deploy|revert)/[^/]+|\d+[_.-][^/]*)\.sql$|(^|/)versions/
 _MIG_LOADED = set()
 
 
-# ---- helpers: helpers
+# ---- helpers: subprocess, git, param, and MR lookup helpers
 def _arr(x):
-    """@(x): None -> [], a list / tuple -> list, else [x]."""
+    """Normalize x to a list: None -> [], list/tuple -> list, else [x]."""
     if x is None:
         return []
     return list(x) if isinstance(x, (list, tuple)) else [x]
@@ -42,7 +42,7 @@ def _lines(t):
 
 
 def _sb(name):
-    """lib/shared_builds.py $script:BuildKeys / SharedStage / CheckBuild (shared_builds.BUILD_KEYS ...), made on first use."""
+    """Return (creating if unset) a shared module dict attribute on envy.lib.shared_builds."""
     m = importlib.import_module('envy.lib.shared_builds')
     d = getattr(m, name, None)
     if d is None:
@@ -56,7 +56,7 @@ def _shell_tail(n):
 
 
 def _gate(d, cmd, on_line=None):
-    """& $KitCmd.dev gate -Dir d -Cmd cmd *>&1 (crafty.py): each output line to on_line -> exit code."""
+    """Run cmd through crafty.py gate (-Dir d), streaming combined output to on_line and returning exit code."""
     p = subprocess.Popen([proc.python_exe(), '-X', 'utf8', osp.join(paths.KITLIB, 'crafty', 'crafty.py'), 'gate', '-Dir', d, '-Cmd', cmd],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, encoding='utf-8', errors='replace')
     for ln in p.stdout:
@@ -66,14 +66,14 @@ def _gate(d, cmd, on_line=None):
 
 
 def _add_tool_flags(cmd, flags):
-    """Add-ToolFlags (crafty/lib/container_tests.py): flags after every mvn / mvnw / mvnd / gradle(w) that starts a command step."""
+    """Inject flags after every mvn / mvnw / mvnd / gradle(w) invocation starting a command segment."""
     rx = (r'((?:^|&&|\|\||;|\||\()\s*(?:call\s+)?(?:cmd(?:\.exe)?\s+/[cs]\s+)?(?:"[^"]*[\\/]|"|[^\s"&|;()]*[\\/])?)'
           r'(mvnw|mvnd|mvn|gradlew|gradle)(\.cmd|\.bat)?"?(?=[\s)]|$)')
     return re.sub(rx, lambda m: f'{m.group(0)} {flags}', cmd)
 
 
 def _param_elapsed(key, t0, failed=False, context=''):
-    """Add-KitParamElapsed (_kit.params): a timing observation (params obs) unless it failed short of the timeout; never raises."""
+    """Log elapsed timing for param key unless it failed before reaching timeout; never raises."""
     try:
         u = {'ms': 1000, 's': 1, 'min': 1 / 60, 'h': 1 / 3600}.get(str((kitlib.param_spec(key) or {}).get('unit')))
         if not u:
@@ -90,7 +90,7 @@ def _param_elapsed(key, t0, failed=False, context=''):
 
 
 def _set_commit_env():
-    """Set-KitCommitEnv (crafty/lib/process_gates.py): commit.env vars + the precommitStrict variable -> the earlier values."""
+    """Apply commit.env overrides and PRECOMMIT_STRICT env var, returning the prior env values for restore."""
     vs = {str(k): str(v) for k, v in (kc.setting('commit.env', None) or {}).items()}
     ps = kc.setting('commit.precommitStrict', None)
     ps = ps if isinstance(ps, dict) else {}
@@ -112,7 +112,7 @@ def _restore_commit_env(prev):
 
 
 def _merged_mrs(d, branch, target):
-    """Get-MergedMrs: merged MRs of branch into target through the git host adapter (_kit.host)."""
+    """List merged MRs for branch into target via the configured git host adapter (_kit.host)."""
     url = _git(d, 'remote', 'get-url', 'origin', timeout=30).out.strip()
     m = re.match(r'^(?:https?://(?:[^@/]+@)?(?P<host>[^/]+)/|[^@]+@(?P<host2>[^:]+):)(?P<path>.+?)(?:\.git)?/?$', url)
     if not m:
@@ -129,7 +129,7 @@ def _merged_mrs(d, branch, target):
 
 
 def _rebased_copy(d, sha, mr_sha):
-    """Test-KitRebasedCopy (crafty/lib/wt_pool.py): each own non-merge commit has a same-subject commit on the MR's side."""
+    """Return True if every non-merge commit unique to sha has a matching subject commit on mr_sha."""
     norm = lambda s: re.sub(r'(\s+[^\w\s(\[][^\s]*)+$', '', s).strip()
     r = _git(d, 'log', '--no-merges', '--format=%s', f'{mr_sha}..{sha}', timeout=60)
     mine = [norm(x) for x in _lines(r.out)]
@@ -141,7 +141,7 @@ def _rebased_copy(d, sha, mr_sha):
 
 # ---- code: worktrees, layers, builds
 def g(d, *args):
-    """G: git -C d args; a failure raises with its output."""
+    """Run git -C d <args> and raise RuntimeError with output if it fails."""
     r = _git(d, *args)
     o = ' '.join(_lines(r.out) + _lines(r.err))
     if r.code:
@@ -688,7 +688,7 @@ def stage_artifacts(e, rn, tag):
 
 
 def _clear_dir(d):
-    """Get-ChildItem d -Force | Remove-Item -Recurse -Force."""
+    """Remove all files and subdirectories (including dotfiles and links) inside directory d."""
     for x in glob.glob(osp.join(glob.escape(d), '*')) + glob.glob(osp.join(glob.escape(d), '.*')):
         try:
             shutil.rmtree(x) if osp.isdir(x) and not osp.islink(x) else os.remove(x)

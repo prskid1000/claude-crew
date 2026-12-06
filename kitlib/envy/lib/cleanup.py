@@ -1,4 +1,4 @@
-"""envy envy.py L1882-1953: cleanup (what no configured env uses; -Quick: old releases + localEnv.cleanup.quick), Test-ReadOnlySql.
+"""envy cleanup: remove unused worktrees, logs, runs, old releases, and dataRoots orphans (test_readonly_sql also lives here).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15 base"""
 import glob, json, os, re, shutil, time
@@ -109,7 +109,7 @@ def _line(verb, b, p, why):
 
 
 def _glob(pat):
-    """Get-Item -Path <wildcard> -Force: hidden items too."""
+    """Expand wildcard path including hidden entries (Python 3.11+ include_hidden)."""
     try:
         return glob.glob(pat, include_hidden=True)
     except TypeError:   # Python < 3.11
@@ -117,7 +117,7 @@ def _glob(pat):
 
 
 def env_cleanup(quick=False, dry_run=False):
-    """Prints one line per item removed / kept and the total line (like the old script's output)."""
+    """Clean unused env assets and print one line per removed/kept entry plus the total summary."""
     verb = 'would remove' if dry_run else 'removed'
     cf = kc.conf()
     freed = [0]

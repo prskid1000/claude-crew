@@ -18,7 +18,7 @@ PRESETS = {'flutter': 'flutter build apk --release|build/app/outputs/flutter-apk
 
 # ---- base: shared helpers of this module
 def set_app_kind_preset(app):
-    """Set-AppKindPreset: app.buildCmd / app.artifact from the kind's preset."""
+    """Fill app.buildCmd and app.artifact from PRESETS for app.kind."""
     pre = PRESETS.get(app.get('kind'))
     if not pre:
         raise RuntimeError(f"app.kind {app.get('kind')} has no preset ({', '.join(PRESETS)}): set app.buildCmd and app.artifact")
@@ -31,7 +31,7 @@ def set_app_kind_preset(app):
 
 
 def lane_abis(c):
-    """Get-LaneAbis (owner 2026-12-01, disk wear B): each lane AVD's abi.type (else avd.abi) + every attached phone's ABI."""
+    """Unique ABIs from each lane AVD's config.ini (else avd.abi) and any attached physical Android device."""
     abis = []
     for l in as_list(c.get('lanes')):
         ini = osp.join(c['avdDir'], f"{l.get('avd') or l.get('name')}.avd", 'config.ini')
@@ -45,7 +45,7 @@ def lane_abis(c):
 
 
 def app_prebuild(app_dir, gw):
-    """Invoke-AppPrebuild: Expo CNG prebuild when android/ is missing."""
+    """Run Expo CNG prebuild when app_dir is an Expo project without android/."""
     pj = osp.join(app_dir, 'package.json')
     if osp.exists(osp.join(app_dir, 'android', gw)) or osp.exists(osp.join(app_dir, gw)) or not osp.isfile(pj) or not re.search(r'"expo"\s*:', read_text(pj) or ''):
         return

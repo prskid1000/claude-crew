@@ -1,4 +1,4 @@
-"""phoney install + launch: phoney.py L492-538 (Invoke-Install, Invoke-Launch).
+"""phoney install + launch: APK installation, ABI fallback rebuilds, permission grants, and app launching.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L17 install · L74 launch"""
 import os.path as osp
@@ -22,7 +22,7 @@ def _last(path, args):
 
 @throws('Install')
 def install(*, apk='', serials: list = None, launch: bool = False):
-    """Invoke-Install: -Apk (default <out>/apk/app.apk), -Serials (default every lane in swarm.json), -Launch."""
+    """Install APK onto target serials (-Apk default <out>/apk/app.apk, -Serials default all lanes, -Launch)."""
     c = swarm_config()
     adb, pkg = c['adb'], str(c['app'].get('package') or '')
     serials = [s for s in split_list(as_list(serials)) if s]
@@ -74,7 +74,7 @@ def install(*, apk='', serials: list = None, launch: bool = False):
 # ---- launch: (re)start or clear the app on one phone
 @throws('Launch')
 def launch(*, serial, no_force_stop: bool = False, clear: bool = False, stop: bool = False):
-    """Invoke-Launch: -Serial, -NoForceStop, -Clear, -Stop (close the app)."""
+    """Start, restart, clear, or force-stop (-Stop) the configured app on serial."""
     c = swarm_config()
     adb, pkg = c['adb'], str(c['app'].get('package') or '')
     if stop:

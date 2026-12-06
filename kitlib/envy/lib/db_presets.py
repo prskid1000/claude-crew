@@ -1,7 +1,6 @@
-"""envy lib/db_presets.py L1-216: db.engine presets, engine dispatch, marks, flashback, snapshot marks, temp, pool, doctor rows.
+"""envy db presets: db.engine presets, engine dispatch, marks, flashback, snapshot marks, temp watchdog, buffer pool, doctor rows.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L20 former-shell value helpers · L78 presets · L109 engine dispatch · L189 marks · L299 snapshot marks · L397 temp ·
-  L514 pool"""
+Sections: L19 value helpers · L77 presets · L108 engine dispatch · L189 marks · L299 snapshot marks · L398 temp · L515 pool"""
 import ctypes, datetime, json, math, os, re, time, urllib.request, uuid
 import os.path as osp
 
@@ -17,9 +16,9 @@ DB_POOL_IDLE_SINCE = None
 GB, MB, KB = 1024 ** 3, 1024 ** 2, 1024
 
 
-# ---- former-shell value helpers: former-shell value helpers
+# ---- value helpers: scalar string/numeric formatting helpers
 def _s(v):
-    """"$v" of the former shell: None -> '', bools True / False, integral doubles without .0, lists space-joined."""
+    """Stringify scalars (None -> '', bools True/False, integral floats without .0, sequences space-joined)."""
     if v is None:
         return ''
     if isinstance(v, bool):
@@ -117,6 +116,7 @@ def get_db_engine(e):
 
 
 def db_engine(e, verb, a=None):
+    """Dispatch verb to env e's registered db-engine adapter, injecting e into args."""
     a = {} if a is None else a
     n, ad = get_db_engine_name(e), get_db_engine(e)
     if not ad or not callable(ad.get(verb)):
@@ -169,7 +169,7 @@ def db_sql_fix(e, q, who):
 
 
 def db_query_verb(e, sql):
-    """Invoke-Hook query with no db.query line (oracle: no one-line client): the engine's sql verb -> None | the error; rows in db.HOOK_OUT."""
+    """Run sql through the engine's sql verb (fallback when no db.query hook exists), storing rows in db.HOOK_OUT."""
     try:
         db.HOOK_OUT = ['\t'.join(_s(x) for x in (r if isinstance(r, (list, tuple)) else [r])) for r in (db_sql(e, sql, db.hook_timeout(e, 'query')) or [])]
         return None
@@ -313,6 +313,7 @@ def get_db_snap_file(e, pos, ext):
 
 
 def db_snap_rest(e, method, path, body=None):
+    """Call OpenSearch/Elasticsearch _snapshot/kit-marks REST API and parse JSON or raw response text."""
     c = db_engines.db_conn(e) or {}
     url = f"http://{_s(c.get('host'))}:{_s(c.get('port'))}/_snapshot/kit-marks/{path}"
     data, hd = None, {}
@@ -439,7 +440,7 @@ def db_temp_watch(e):
 
 
 def _total_gb():
-    """Get-SysMem TotalGB (_kit) stand-in: physical RAM in GB."""
+    """Return physical RAM size in GB."""
     if os.name == 'nt':
         class MS(ctypes.Structure):
             _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong), ('ullTotalPhys', ctypes.c_ulonglong), ('ullAvailPhys', ctypes.c_ulonglong),
@@ -521,6 +522,7 @@ def get_db_pool_vars(e):
 
 
 def run_db_pool(e, now=False):
+    """Resize MySQL innodb_buffer_pool_size online between busyMB (active lease/train) and idleMB (idle past grace)."""
     global DB_POOL_IDLE_SINCE
     b = _db(e).get('bufferPool')
     if not b or not test_db_temp(e):
@@ -562,7 +564,7 @@ def run_db_pool(e, now=False):
 
 
 def _working_set_bytes(*names):
-    """Get-Process <names> WorkingSet64 summed (stand-in): tasklist on Windows, ps elsewhere; 0 when none."""
+    """Sum process working set bytes across process names (tasklist on Windows, ps elsewhere)."""
     tot = 0
     for n in names:
         try:

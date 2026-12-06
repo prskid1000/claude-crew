@@ -1,7 +1,7 @@
-"""phoney phone leases (phoney.py L135-341 Invoke-Phone): acquire, ensure, release, status; the lane boot (Boot) through `up` (gate inside).
+"""phoney phone leases: acquire, ensure, release, and status for device lanes (booting via `up` when needed).
 Lease files <phones>/<lane>.json, waiters <phones>/wait/<agent slug>.json; offline lanes keep their lease.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21 private helpers · L172 status · L201 acquire · L372 ensure / release · L451 verbs"""
+Sections: L21 helpers · L172 status · L201 acquire · L372 ensure / release · L451 verbs"""
 import datetime, os, re, sys, time
 import os.path as osp
 
@@ -18,9 +18,9 @@ _ISO = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{
 _STAMP_FILE = '/sdcard/.qa-apk-stamp'
 
 
-# ---- private helpers: the old script's inner functions
+# ---- helpers: timestamps, stamps, APK checks, and child verb helpers
 def _ps_dt(v):
-    """A JSON date as the former shell ConvertFrom-Json reads it: Z keeps the UTC clock, an offset turns local, none stays."""
+    """Parse ISO JSON timestamp: Z keeps UTC, explicit offset converts to local, naive stays unchanged."""
     s = str(v or '')
     m = _ISO.match(s)
     if not m:
@@ -92,7 +92,7 @@ def _touch(f):
 
 
 def _stamp(c, d, s, val=None):
-    """Stamp: ios <phones>/<serial>.stamp, else the APK stamp on the phone (set, or read)."""
+    """Get or set the installed-app stamp (ios <phones>/<serial>.stamp, else on-device APK stamp file)."""
     if c['kind'] == 'ios':
         f = osp.join(d, f'{s}.stamp')
         if val:
@@ -106,7 +106,7 @@ def _stamp(c, d, s, val=None):
 
 
 def _apk_stamp(c):
-    """ApkStamp: '<length>-<LastWriteTimeUtc.Ticks>' (the legacy format, so stamps already on phones stay valid); an ios .app folder: '-<ticks>'."""
+    """Build APK stamp '<size>-<ticks>' (Windows FileTime ticks kept for existing device stamps); ios .app bundles use '-<ticks>'."""
     f = c['appFile']
     if not osp.exists(f):
         return None
@@ -115,7 +115,7 @@ def _apk_stamp(c):
 
 
 def _apk_info(c):
-    """ApkInfo: what the lanes run (local ref, no fetch)."""
+    """Read built APK metadata from app.json and warn if behind origin/<branch> (local ref check, no fetch)."""
     i = read_json(osp.join(c['apkDir'], 'app.json'))
     if not isinstance(i, dict):
         return None
@@ -127,7 +127,7 @@ def _apk_info(c):
 
 
 def _child(*args):
-    """& $KitCmd.swarm <verb> | Out-Host: its lines shown, the result returned."""
+    """Run a child phoney.py command, streaming its stdout/stderr, and return its result."""
     r = swarm(*args)
     if r.out:
         print(r.out, flush=True)
@@ -137,7 +137,7 @@ def _child(*args):
 
 
 def _install(*args):
-    """swarm install: throws when it fails (the old script's contract)."""
+    """Run phoney.py install as a child process and raise Throw on non-zero exit."""
     r = _child('install', *args)
     if r.code:
         tail = [x for x in (r.err or r.out or '').splitlines() if x.strip()]
@@ -429,7 +429,7 @@ def _release(c, d, wait_dir, agent, keep):
 
 @throws('Phone')
 def _phone(action, agent, lane, wait_minutes, keep, no_install, holder, apk, reverse, cap):
-    """Invoke-Phone: one action; a throw -> 'Phone FAILED: <msg>', exit 1."""
+    """Execute one phone lease verb; Throw is formatted as 'Phone FAILED: <msg>' with exit 1."""
     try:
         reverse = None if reverse is None else [int(x) for x in split_list(reverse)]
     except ValueError as e:
@@ -448,7 +448,7 @@ def _phone(action, agent, lane, wait_minutes, keep, no_install, holder, apk, rev
     return 0
 
 
-# ---- verbs: the old script's Invoke-Phone flags on each
+# ---- verbs: shared options wrapper around _phone
 def acquire(*, agent='', lane='', wait_minutes: int = 90, keep: bool = False, no_install: bool = False, holder='', apk='', reverse: list = None, cap: list = None):
     return _phone('acquire', agent, lane, wait_minutes, keep, no_install, holder, apk, reverse, cap)
 

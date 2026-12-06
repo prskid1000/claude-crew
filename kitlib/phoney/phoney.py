@@ -26,6 +26,7 @@ USAGE = '\n'.join(__doc__.strip('\n').splitlines()[:14])   # the old script prin
 
 
 def main(argv):
+    """Dispatch a phoney CLI verb (forwards to lib/ios.py when devices.type is ios)."""
     from _kit.config import setting
     verb = argv[0] if argv else ''
     dt = str(setting('devices.type', 'none'))
