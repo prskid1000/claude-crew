@@ -23,7 +23,7 @@
     {"id": "bossy-deploy-record-usage", "skill": "bossy", "args": ["deploy", "record"]},
     {"id": "bossy-deploy-record-unknown", "skill": "bossy", "args": ["deploy", "record", "-Env", "no-such-env"]},
     {"id": "bossy-deploy-restart-usage", "skill": "bossy", "args": ["deploy", "restart"]},
-    {"id": "bossy-deploy-schedule-usage", "skill": "bossy", "args": ["deploy", "schedule"]},
+    {"id": "bossy-deploy-schedule-usage", "skill": "bossy", "args": ["deploy", "schedule"], "mask": ["-Finished <name>=success\\|failed(?:\\|skipped)?,\\.\\.\\](?: \\[-Note <why skipped>\\])?"]},
     {"id": "bossy-deploy-watch-noschedule", "skill": "bossy", "args": ["deploy", "watch", "-Env", "no-such-env"]},
     {"id": "bossy-deploy-run-usage", "skill": "bossy", "args": ["deploy", "run"]},
     {"id": "bossy-plan-usage", "skill": "bossy", "args": ["plan"]},
