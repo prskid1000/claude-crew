@@ -23,6 +23,7 @@ def _browser():
 
 
 def publish(a):
+    """Render report HTML to a styled PDF file via headless Chromium/Edge."""
     src = os.path.abspath(dt._html_of(a))
     out = os.path.abspath(os.path.splitext(a['path'])[0] + '.pdf')
     cmd = dt.RCFG.get('pdfCommand')
@@ -118,6 +119,7 @@ def selftest(expect, tmp, md):
 
 
 def register(module):
+    """Register PDF report publisher backend with devtools module."""
     global dt
     dt = module
     dt.ADAPTERS['report']['pdf'] = {'publish': publish, 'selftest': selftest, 'evidence': dt.kept_evidence, 'tags': 'PDF /Keywords'}

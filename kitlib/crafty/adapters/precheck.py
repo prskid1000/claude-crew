@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38 rules · L325 diff checks · L499 context · L667 verb · L729 selftest · L879 areas"""
+Sections: L38 rules · L335 diff checks · L512 context · L682 verb · L745 selftest · L896 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -54,6 +54,7 @@ def title_rx(fmt, task, tag, key='', known=()):
 
 
 def r_title(c):
+    """Check MR title compliance against configured conventional commit / task-key format."""
     fmt = c.get('titleFormat') or '{type}({scope}): {change} ({task})'
     key = (c.get('key') or '') if not c.get('titleFormat') or '{key}' in fmt else ''   # a set mrTitleFormat wins over the naming form (devtools.py render_title)
     if title_rx(fmt, c.get('task') or '', c.get('tag') or '', key, ['repo'] if c.get('repo') else []).match((c.get('title') or '').strip()):
@@ -70,6 +71,7 @@ def counted(body, footer, doc_rx):
 
 
 def r_sections(c):
+    """Check MR body for required sections (Why, What, Testing, Links)."""
     body, out = c.get('body') or '', []
     miss = [h for h in c.get('sections') or [] if not re.search(r'(?m)^' + re.escape(h) + r'\s*$', body)]
     if miss:
@@ -83,6 +85,7 @@ def r_prose(c):
 
 
 def r_how_tested(c):
+    """Verify MR description includes structured test evidence/explanation under How Tested."""
     body, out = c.get('body') or '', []
     m = re.search(r'(?ms)^## How tested[^\n]*\n(.*?)(?=^## |\Z)', body)
     if not m:
@@ -97,6 +100,7 @@ def r_how_tested(c):
 
 
 def r_ui(c):
+    """Require UI verification matrix/screenshot proof when UI files changed."""
     ui = c.get('uiFiles') or []
     if not ui:
         return []
@@ -109,6 +113,7 @@ def r_ui(c):
 
 
 def r_docs(c):
+    """Verify documentation files touched or linked per doc policy."""
     out = []
     for d in c.get('docs') or []:
         if not d['rx'].search(c.get('body') or ''):
@@ -123,6 +128,7 @@ def r_tracker(c):
 
 
 def r_links(c):
+    """Verify MR ## Links section contains required tracker/reference links."""
     m = re.search(r'(?ms)^## Links[^\n]*\n(.*?)(?=^## |\Z)', c.get('body') or '')
     bad = [ln.strip() for ln in (m.group(1) if m else '').split('\n') if re.match(r'\s*[-*]', ln) and re.search(r'\b(MR|PR|merge request|pull request)\b', ln)
            and not re.search(r'https?://|[\w./-]+!\d+|#\d+', ln)]
@@ -130,6 +136,7 @@ def r_links(c):
 
 
 def r_commits(c):
+    """Check commit message style and WIP/fixup hygiene on branch commits."""
     out = []
     for sha, msg, found in c.get('commits') or []:
         subj = msg.split('\n', 1)[0]
@@ -167,6 +174,7 @@ def r_scope(c):
 
 
 def r_loop(c):
+    """Check that dev-loop review completed for the latest MR HEAD commit."""
     ok, head, mr_head, since = c.get('loopOk'), c.get('loopHead') or '', c.get('head') or '', c.get('sinceLoop')
     if not c.get('task'):   # no task branch: no loop to find
         return []
@@ -271,6 +279,7 @@ def diff_u0(gdir, rng):
 
 
 def r_defaults(c):
+    """Flag un-documented default configuration changes in dev-env changesets."""
     if c.get('kind') != 'dev-env':
         return []
     fix = "keep today's value as the fallback (a new key, or an env / config override whose unset path is the old line); a real change of behaviour is no dev-env change: the normal flow (docs, QA), no --kind dev-env"
@@ -316,6 +325,7 @@ def id_comments(diff, rx):
 
 
 def r_id_comment(c):
+    """Flag bare tracking IDs in code comments lacking context."""
     hits = c.get('idHits') or []
     return ([('ID-COMMENT', c['idErr'], 'fix the regex in the kit config')] if c.get('idErr') else []) + \
         ([('ID-COMMENT', f'{len(hits)} added comment(s), log message(s) or changelog line(s) name a task or audit id: ' + ', '.join(f'{f} "{h}"' for f, h in hits[:5]),
@@ -367,6 +377,7 @@ def gitleaks(gdir, rng='', staged=False):
 
 
 def r_secret(c):
+    """Block commits/MRs introducing secret tokens or credential strings."""
     hits = c.get('secretHits') or []
     return ([('SECRET', c['secretErr'], 'install or fix gitleaks, re-run')] if c.get('secretErr') else []) + \
         ([('SECRET', f'{len(hits)} added line(s) look like a secret: ' + ', '.join(f'{f}:{n} {k}' for f, n, k in hits[:5]),
@@ -422,6 +433,7 @@ def lint_facts(gdir, base, head, own=None):
 
 
 def r_lint(c):
+    """Report line-scoped linter violations across changed branch files."""
     hits = c.get('lintHits') or []
     return ([('LINT', f'not run: {c["lintErr"]}', 're-run precheck when RAM is free (crafty.py gate holds it), or fix the tool')] if c.get('lintErr') else []) + \
         ([('LINT', f'{len(hits)} finding(s) on changed lines or in the typecheck: ' + ' · '.join(hits[:5]),
@@ -475,6 +487,7 @@ def staged_cmd(wt):
 
 
 def r_body_lines(c):
+    """Check MR description body line counts against formatting guidelines."""
     out = []
     for rx in c.get('requiredLines') or []:
         try:
@@ -498,6 +511,7 @@ def run_rules(c):
 
 # ---- context: texts from the host or the spec, facts from git and the kit's records
 def timed(phase, fn, *a, **k):
+    """Execute precheck phase fn and record elapsed timing in params observations."""
     t0 = time.monotonic()
     try:
         return fn(*a, **k)
@@ -547,6 +561,7 @@ def loop_facts(tid):
 
 
 def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
+    """Collect MR, git diff, lint, and prose context dict consumed by precheck rule functions."""
     prose = _std()
     dk = DT.docs() if DT.gate_how('mrBody') == 'builtin:testingDocs' or DT.gate_how('finish') == 'builtin:testingDocs' else []
     docs = [{'label': d['mrLabel'], 'rx': DT.doc_link_rx(d), 'url': DT._pub_read(f'{tid}:{d["key"]}').get('url') if tid else ''} for d in dk if d['required'] and tid]
@@ -666,6 +681,7 @@ def mr_targets(tid, refs, wt, spec):
 
 # ---- verb: precheck <task> [--mr <ref> ...] [--dir <wt>] [--spec <mr.json>] [--kind dev-env] [--json] | selftest
 def precheck_cmd(argv):
+    """CLI entrypoint for `devtools.py precheck` and selftest."""
     if argv[:1] == ['selftest']:
         return selftest()
     opt = lambda k: argv[argv.index(k) + 1] if k in argv[:-1] else ''
@@ -728,6 +744,7 @@ def precheck_cmd(argv):
 
 # ---- selftest: each rule on a fixed context (no git, no host)
 def selftest():
+    """Run built-in unit checks for precheck rules."""
     res = []
     ex = lambda what, cond: res.append(print(f'{"PASS" if cond else "FAIL"} precheck: {what}') or bool(cond))
     codes = lambda c: {x[0] for x in run_rules(c)}
@@ -947,6 +964,7 @@ def group_areas(s, mode='area'):
 
 
 def register(dt):
+    """Register precheck rules and hooks with devtools module dt."""
     global DT
     DT = dt
     dt.VERBS['precheck'] = precheck_cmd

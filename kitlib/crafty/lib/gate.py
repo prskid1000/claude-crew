@@ -1,4 +1,4 @@
-"""crafty gate: a heavy command through the machine-wide memory gate (port of crafty.py Invoke-Gate, L400-715).
+"""crafty gate: run heavy commands through the machine-wide memory gate.
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate -Cmd "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite) · 3 no start in time or a PAUSE.
@@ -21,7 +21,7 @@ def _tsc_no_output():
 
 
 def gate_kinds():
-    """$script:GateKinds (ordered: first match wins)."""
+    """Ordered mapping of gate command kind names to detection regexes (first match wins)."""
     return {
         'emulator': r'^exit 0 #emulator',
         'android-build': r'gradlew.*\b(assemble|bundle)',
@@ -48,7 +48,7 @@ def gate_kinds():
 
 
 def gate_kind(c, d=''):
-    """Get-GateKind: a package script is its body."""
+    """Classify command string c into a gate kind (resolving npm/yarn/pnpm/bun script bodies from dir d)."""
     sb = ''
     m = re.match(r'^\s*(npm|yarn|pnpm|bun)\s+(run\s+)?([\w:.-]+)', c) if d else None
     if m:

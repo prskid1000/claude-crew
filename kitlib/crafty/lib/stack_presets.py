@@ -2,7 +2,7 @@
 presets (Android Gradle, .NET SDK / legacy MSBuild, Go, Rust, CMake, Make; stack.presets names which run). detect(a): a = {dir, commands
 (filled in place), deps} -> the stack name or None. A local module registers more with adapters.register('stack', <name>, {'detect': fn}).
 Usage: import from crafty.lib.stack (no CLI). Exit codes: none (library).
-Sections: L19 helpers · L130 core · L255 presets"""
+Sections: L19 helpers · L135 core · L261 presets"""
 import fnmatch, json, os, re, shutil, subprocess, sys
 import os.path as osp
 
@@ -16,8 +16,9 @@ VOCAB = read_json(osp.join(KITLIB, 'crafty', 'vocab.json'), {}) or {}
 TSC_NO_OUTPUT = str(VOCAB.get('tscNoOutput') or '')   # unset: no typecheck command
 
 
-# ---- helpers: crafty.py Invoke-Stack's Wrapper, Has, ReadText, Get-NodePm, NodeRun, TsProject, NodeSpecCmd, Get-NodeTools
+# ---- helpers: wrapper lookup, text read, package-manager detection, and tool command helpers
 def wrapper(d, name, win_ext, fallback):
+    """Resolve local wrapper binary under d (handling Windows extension variants) or return fallback."""
     if WIN:
         if osp.exists(osp.join(d, f'{name}.{win_ext}')):
             return f'.\\{name}.{win_ext}'
@@ -55,6 +56,7 @@ def find_below(d, depth, names=None, exts=None, limit=0):
 
 
 def read_text(f):
+    """Read UTF-8 file text with error replacement, returning '' on OSError."""
     try:
         with open(f, encoding='utf-8', errors='replace') as h:
             return h.read()
@@ -63,6 +65,7 @@ def read_text(f):
 
 
 def node_pm(d):
+    """Detect package manager command ('npm', 'yarn', 'pnpm', or 'bun') for JS project directory d."""
     from _kit.proc import run_exe
     top = run_exe('git', ['-C', d, 'rev-parse', '--show-toplevel'], timeout=20).out.strip()
     top = osp.normcase(osp.abspath(top)) if top else ''
@@ -84,6 +87,7 @@ def node_pm(d):
 
 
 def node_run(pm, script, arg_text):
+    """Format package manager run invocation for script and optional argument string."""
     a = f' {arg_text}' if arg_text else ''
     if pm == 'npm':
         return f"npm {'run ' if script != 'test' else ''}{script}{' --' + a if a else ''}"
@@ -113,6 +117,7 @@ def test_runners():
 
 
 def node_tools(d):
+    """List installed build/test dependencies declared in d/package.json."""
     pkg = read_json(osp.join(d, 'package.json'), {}) or {}
     deps = [k for s in ('dependencies', 'devDependencies') for k in (pkg.get(s) or {})]
     scripts = list((pkg.get('scripts') or {}).keys())
@@ -129,6 +134,7 @@ def _android(d):
 
 # ---- core: Maven, Gradle (not Android), Angular, Node, Python
 def detect_core(a, _verb='detect'):
+    """Detect built-in stack (node, python, maven, gradle, dotnet, go, rust, etc.) and populate commands/deps."""
     d, c, s = a['dir'], a['commands'], None
     if osp.exists(osp.join(d, 'pom.xml')):
         s = 'java-maven'
@@ -254,6 +260,7 @@ def _cap(v):
 
 # ---- presets: Android Gradle, .NET, Go, Rust, CMake, Make
 def detect_presets(a, _verb='detect'):
+    """Detect framework presets (angular, nextjs, vite, nestjs, spring, fastapi, etc.) and refine commands."""
     d, c, s = a['dir'], a['commands'], None
     if has(d, 'build.gradle', 'build.gradle.kts', 'settings.gradle*') and _android(d):
         gw = wrapper(d, 'gradlew', 'bat', 'gradle')

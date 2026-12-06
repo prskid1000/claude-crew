@@ -1,7 +1,7 @@
 # Usage: loaded by devtools.py from adapters/. Exit codes: none here (its verbs exit through devtools.py).
 """Report adapter confluence: reports.type confluence = a page via REST. Env CONFLUENCE_URL (wiki base), CONFLUENCE_TOKEN (bearer;
 + CONFLUENCE_EMAIL: basic); reports.space, reports.parent (page id). Readers = the space / parent page permissions.
-Sections: L10 rest · L35 publish · L46 evidence · L79 selftest
+Sections: L10 rest · L35 publish · L47 evidence · L80 selftest
 """
 import base64, json, os, re, sys, time
 
@@ -34,6 +34,7 @@ def _page(base, auth, title, body, parent):
 
 # ---- publish: the report page (+ the task's tags as labels)
 def publish(a):
+    """Publish rendered HTML report as a Confluence page (create or update by title/id)."""
     base, auth = _conf()
     with open(dt._html_of(a), encoding='utf-8') as fh:   # storage format = XHTML: the body, void tags closed
         body = re.sub(r'<(br|hr|img|meta|input|col)\b([^>]*?)/?>', r'<\1\2/>', re.sub(r'(?is)^.*?<body[^>]*>|</body>.*$', '', fh.read()))
@@ -78,6 +79,7 @@ def evidence(a):
 
 # ---- selftest: recorded REST replies
 def selftest(expect, tmp, md):
+    """Exercise Confluence report publishing against mocked HTTP responses."""
     global _http
     calls, saved = [], _http
     env0 = dict(os.environ)

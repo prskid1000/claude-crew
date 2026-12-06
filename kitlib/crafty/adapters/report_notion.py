@@ -2,7 +2,7 @@
 """Report adapter notion: reports.type notion = a child page of reports.parent via REST (env NOTION_TOKEN; a database parent: a
 row, tags as its Tags multi-select; HTTP 429 retried once): heading, paragraph,
 bulleted, table and code blocks, 100 per call; evidence = files uploaded to one child page. Readers = the parent page's sharing.
-Sections: L12 rest · L31 blocks · L119 evidence
+Sections: L12 rest · L31 blocks · L120 evidence
 """
 import html, json, mimetypes, os, re, sys, time
 
@@ -103,6 +103,7 @@ def _page(parent, title, children, headers, tags=()):
 
 
 def publish(a):
+    """Create or update a Notion report page via Notion REST API."""
     parent = a['parent'] or dt.RCFG.get('parent')
     headers = _auth(parent)
     with open(a['path'], encoding='utf-8') as fh:
@@ -148,6 +149,7 @@ def evidence(a):
 
 
 def selftest(expect, tmp, md):
+    """Exercise Notion report publishing against mocked HTTP responses."""
     global _http
     calls, saved, env0 = [], _http, dict(os.environ)
     page = {'object': 'page', 'id': '59833787-2cf9-4fdf-8782-e53db20768a5', 'url': 'https://www.notion.so/T-598337872cf94fdf8782e53db20768a5'}

@@ -2,7 +2,7 @@
 L1117-1869). The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L24 helpers · L176 shell parse · L228 ps parse · L434 guard state · L1839 entry"""
+Sections: L24 helpers · L176 shell parse · L228 ps parse · L434 guard state · L1863 entry"""
 import copy, json, os, re, sys, time
 import os.path as osp
 
@@ -507,6 +507,7 @@ class _Guard:
 
     # ---- answers: deny, rewrite, notes
     def deny(self, why):
+        """Record a guard deny event to audit log and print JSON deny payload to stdout."""
         h = self.in_
         raw = _s(self.raw)
         if h.get('session_id'):   # test runs must not raise a guard WATCH
@@ -598,6 +599,7 @@ class _Guard:
         return kit > 0
 
     def send_rewrite(self, notes):
+        """Emit Hook rewritten-command response if rewrite changed command text."""
         if self.rw_cmd is None or self.rw_cmd == self.cmd_in:   # a rewrite that changes nothing is not one
             return
         h = self.in_
@@ -614,6 +616,7 @@ class _Guard:
 
     # ---- paths: live clone, runtime kinds, write places
     def in_live(self, p, base):
+        """Return True if path p resolves inside the live kit checkout."""
         if not self.live or not p or re.search(r'[$*?<>|`]', p):
             return None
         if not is_rooted(p):
@@ -635,6 +638,7 @@ class _Guard:
         return _git('-C', self.live, 'check-ignore', '-q', '--', rel).code == 0
 
     def live_file(self, p, base):
+        """Return True if p targets the live kit's writable runtime/state areas or external files."""
         own = '^(' + re.escape(self.rt_leaf) + '|' + re.escape(self.state_dir) + r')([\\/]|$)'
         rel = self.in_live(p, base)
         if rel and rel != '.' and not re.match(own, rel, re.I):
@@ -664,6 +668,7 @@ class _Guard:
             return None
 
     def full_of(self, p, base):
+        """Resolve literal relative path p against base inside the kit, rejecting shell metacharacters."""
         if not p or re.search(r'[$%~*?<>|`]', p):
             return None
         p = drive_path(p)
@@ -686,6 +691,7 @@ class _Guard:
         return 'other'
 
     def runtime_kinds(self, seg, base):
+        """Yield kit runtime store kinds mutated by command segment seg."""
         nn = seg.replace('\\', '/')
         if self.win:
             nn = re.sub(r'(?<![\w:])/([A-Za-z])/', r'\1:/', nn)
@@ -789,6 +795,7 @@ class _Guard:
         return out
 
     def layout_check(self):
+        """Verify live kit layout invariant before running write guards."""
         if not self.off:
             return
         lw = f"kit layout: {', '.join(_uniq(self.off))} is no kit place: {self.place_fix}"
@@ -800,6 +807,7 @@ class _Guard:
         self.layout_note = lw
 
     def guard_path(self, word, base):
+        """Normalize word as a file path inside base for guard rule checks."""
         if not word or re.search(r'[$*?<>|`]', word):
             return None
         p = drive_path(re.sub(r'^~(?=[\\/]|$)', lambda m: self.uh, word))
@@ -811,6 +819,7 @@ class _Guard:
 
     # ---- edits: file tools (live clone, task state, crash switch, write place, logins)
     def check_edits(self):
+        """Enforce write/edit guard rules for live kit files, tracked config files, and script checks."""
         ti, edits = self.ti, [self.ti.get('file_path'), self.ti.get('notebook_path')]
         edits_s = [_s(e) for e in edits]
         for e in edits_s:
@@ -912,6 +921,7 @@ class _Guard:
 
     @staticmethod
     def delete_segments(t):
+        """Strip quoted arguments from shell text so delete-command scanning inspects command targets."""
         def q(m):
             v = (m.group(1) or '') + (m.group(2) or '')
             if re.match(r'^\s*([A-Za-z]:[\\/]|[\\/~$]|\.{1,2}[\\/])', v, re.I) or re.search(r'\brmtree\b|Directory\]::Delete|Remove-Item|rimraf', v, re.I):
@@ -921,6 +931,7 @@ class _Guard:
         return [x for x in re.split(r'\r?\n|;|&&|\|\||\|', t) if x.strip()]
 
     def check_deletes(self):
+        """Deny destructive deletes against kit dirs, dependency stores, DB dirs, or protected files."""
         raw, end = self.raw, r'''['"]?(\s|;|\||\)|$)'''
         cd_rx = r'^\s*(cd|Set-Location|sl|pushd|Push-Location)\s+(?P<to>.*?)\s*$'
         seg_base = self.here
@@ -988,6 +999,7 @@ class _Guard:
 
     # ---- git: worktrees, MR branches, stash, task branches
     def check_git(self):
+        """Validate git operations (branch switches, resets, worktree bypasses, direct main edits)."""
         raw, dev = self.raw, kit_cmd('dev')
         # a bare remove leaves junction skeletons no repo lists, and the branch
         if re.search(r'''(?m)(^|[;&|(\n])\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+("[^"]*"|\S+)\s+)*worktree\s+remove\b''', raw, re.I):
@@ -1029,6 +1041,7 @@ class _Guard:
                     self.deny(f"kit guard: {re.sub('-Override', 'crafty.py wt lease -Override', str(e), flags=re.I)}")
 
     def git_stash(self, text, tool, depth=0):
+        """Detect risky `git stash` usage inside shell/script invocations."""
         if depth > 3:
             return False
 
@@ -1071,6 +1084,7 @@ class _Guard:
 
     # ---- msys: Git Bash /d/x reaches Windows programs as \d\x; MSYS skips strings, JSON, env, code
     def find_msys(self, text, tool, depth=0):
+        """Reject direct MSYS/Git-Bash absolute paths in Windows tool invocations that rewrite arguments."""
         if depth > 3:
             return None
         drive = r'''(?<![\w.:/~\\})\]])/(?P<d>[a-zA-Z])/(?P<r>[\w.$-][^\s'"`;|&<>(){}\[\],]*)'''
@@ -1119,6 +1133,7 @@ class _Guard:
 
     # ---- drive search: a whole-drive search outlives its agent at full CPU (an orphaned find starved local-env starts)
     def find_drive_search(self, text, tool, depth=0):
+        """Deny broad root/drive-wide find/grep scans outside scoped directories."""
         if depth > 3:
             return None
         root_rx = r'^(/+(\.\.?/*)*\*?|/+(mnt/|cygdrive/)?[a-zA-Z]/*(\.\.?/*)*\*?|[a-zA-Z]:[\\/]*|[a-zA-Z]:[\\/]+[^\\/]*[*?][^\\/]*|\\+)$'
@@ -1218,6 +1233,7 @@ class _Guard:
 
     # ---- merges: REST merges, MR create / merge need a task
     def check_merges(self):
+        """Enforce MR-only / holdMerge rules and prevent unauthorized agent merges."""
         raw, cmd = self.raw, self.cmd
         from crafty.lib import process_gates
         held = process_gates.mr_only()
@@ -1326,6 +1342,7 @@ class _Guard:
 
     # ---- open-file: a script / doc run directly opens its associated app
     def open_doc(self, text, tool):
+        """Detect shell commands reading documentation or code files directly instead of scoped tools."""
         de, se = 'md|txt|jsonl?|html?|log|csv|xml|ya?ml|png|jpe?g|gif|svg|pdf|docx?|xlsx?|pptx?', r'pyw?|[cm]?js|ts'
         doc, scr = rf'\.({de})$', rf'\.({se})$'
         gui = r'^(explorer|xdg-open|open|code|code-insiders|notepad|notepad\+\+|wordpad|mspaint|mmc|control|rundll32|mshta|wscript|Invoke-Item|ii)(\.exe)?$'
@@ -1410,6 +1427,7 @@ class _Guard:
         return out
 
     def runs_file(self, word, base, tool):
+        """Resolve an explicit path token to check whether a shell command executes an existing agent/kit script."""
         if not re.search(r'[\\/]|^[A-Za-z]:', word or '') or re.match(r'^\w+=', word):   # a bare name is a command lookup; X=path is data
             return None
         if re.search(_DOC_RX, word, re.I) or (tool == 'Bash' and re.search(r'\.(pyw?|ps[dm]?1|[cm]?js|ts)$', word, re.I)):
@@ -1447,6 +1465,7 @@ class _Guard:
         return word
 
     def find_runs_file(self, text, tool, base):
+        """Inspect command segments and invoked scripts to ensure script checks run safely."""
         cd_rx = r'^(cd|pushd|Set-Location|Push-Location|sl|chdir)$'
         parsed = _ps_parse(text) if tool != 'Bash' else None
         if parsed is None:
@@ -1538,6 +1557,7 @@ class _Guard:
 
     # ---- push: per git push / branch / update-ref, in the folder it runs in
     def check_push(self):
+        """Enforce branch/push safety rules (direct push to main, missing worktree checks, force push)."""
         raw, kc = self.raw, self.kc
         deploy_br = sorted(_uniq([d.get('branch') for r in (kc.get('repos') or []) if isinstance(r, dict)
                                   for d in ((r.get('deploys') or []) if isinstance(r.get('deploys'), list) else [r.get('deploys')]) if isinstance(d, dict)
@@ -1610,6 +1630,7 @@ class _Guard:
 
     # ---- live writes: shell writes into the live clone or off the layout
     def check_live_writes(self):
+        """Block shell commands writing directly inside the live kit checkout outside runtime dirs."""
         cur = self.here
         text = strip_data(re.sub(r'''"([^"\s;|&>]*)"|'([^'\s;|&>]*)\'''', lambda m: (m.group(1) or '') + (m.group(2) or ''), strip_docs(self.raw)))
         rm_rx = r'^(Remove-Item|ri|rm|del|erase|rmdir|rd)$'
@@ -1663,6 +1684,7 @@ class _Guard:
 
     # ---- heavy: builds, tests, e2e through the memory gate; background shells
     def check_heavy(self):
+        """Redirect heavy builds/tests through `crafty gate` instead of raw un-gated execution."""
         cmd, raw, dev = self.cmd, self.raw, kit_cmd('dev')
         gated = re.search(r'''crafty\.py["']?\s+(gate|check)\b|phoney\.py["']?\s+build\b|gate\.ps1|check\.ps1|app-build\.ps1''', cmd, re.I)   # ref-ok: gated wrapper names an agent may type
         # pytest / docker at a command's start (a grep or a message is no run): quoted tool paths unwrapped, quotes emptied, wrappers skipped
@@ -1712,6 +1734,7 @@ class _Guard:
 
     # ---- adapters: rule modules last (script-faults after bans): notes only follow commands that run
     def run_adapters(self):
+        """Evaluate registered `guard` adapters (deployed-env, large-writes, secrets, full-tests, etc.)."""
         from _kit import adapters
         for mod in ('crafty.lib.guard_scripts', 'crafty.lib.guard_localenv', 'crafty.lib.runtimes', 'bossy.lib.guard_sendmessage'):
             try:
@@ -1743,6 +1766,7 @@ class _Guard:
 
     # ---- run: the rules in their fixed order
     def run(self):
+        """Run all guard checks in sequence for the captured hook invocation."""
         self.check_edits()
         if not self.cmd:
             self.layout_check()

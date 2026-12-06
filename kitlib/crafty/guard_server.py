@@ -1,5 +1,5 @@
-"""guard_server.py: the warm PreToolUse guard (port of guard_server.py, K48): one long-lived Python keeps crafty's guard
-imported and answers guard_client.py over a local pipe (Windows named pipe, else a Unix socket under the runtime cache), so a
+"""guard_server.py: the warm PreToolUse guard (K48): one long-lived Python keeps crafty's guard imported
+and answers guard_client.py over a local pipe (Windows named pipe, else a Unix socket under the runtime cache), so a
 tool call costs no interpreter start + kit import. The client starts it when absent and runs the plain guard for that call;
 any kit code change, guard.serverIdleMinutes (default 30) idle or a failed request ends it (the next call restarts it).
   python -X utf8 <kit>/kitlib/crafty/guard_server.py -Pipe <name>   (the client starts it: never by hand)

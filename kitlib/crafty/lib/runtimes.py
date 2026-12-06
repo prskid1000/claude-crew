@@ -17,18 +17,18 @@ from _kit import clock
 
 # ---- state: names, state file, probes
 def runtime_names():
-    """Get-KitRuntimeNames: configured runtimes with an isUp line."""
+    """Return names of configured runtimes defining an isUp check."""
     r = setting('runtimes', None)
     return [k for k, v in r.items() if not k.startswith('_') and isinstance(v, dict) and v.get('isUp')] if isinstance(r, dict) else []
 
 
 def runtime_file(name):
-    """Get-KitRuntimeFile."""
+    """Return path to runtime lease state JSON file."""
     return osp.join(paths.kit_path('runtimes', create=True), f'{name}.json')
 
 
 def runtime_state(name):
-    """Get-KitRuntimeState."""
+    """Read active runtime lease state dict from disk."""
     s = read_json(runtime_file(name))
     if not isinstance(s, dict):
         s = {'name': name, 'startedByKit': False}
@@ -46,13 +46,13 @@ def update_runtime_state(name, change):
 
 
 def runtime_cmd(line, timeout_sec):
-    """Invoke-KitRuntimeCmd: the configured line (runtimes.<name>.isUp / up / down) as shell text."""
+    """Render configured runtime shell command (isUp | up | down) for execution."""
     os.environ['WSL_UTF8'] = '1'   # wsl.exe prints UTF-8 instead of UTF-16
     return run_exe('pwsh', ['-NoProfile', '-NonInteractive', '-Command', line], int(round(timeout_sec)))   # ref-ok: runtimes.* lines in the settings layers are PowerShell text
 
 
 def runtime_up(name, timeout_sec=None):
-    """Test-KitRuntimeUp: True running · False not · None unknown (timed out: never starts or stops anything)."""
+    """Check runtime liveness: True if running, False if stopped, or None on probe timeout."""
     if timeout_sec is None:
         timeout_sec = params.num('runtimeProbe.isUpSec')
     timeout_sec = int(round(timeout_sec))
@@ -67,7 +67,7 @@ def runtime_up(name, timeout_sec=None):
 
 
 def runtime_lease_live(l):
-    """Test-KitRuntimeLease: an auto lease lives while its agent keeps running matching commands; else the idle.graceMinutes rule."""
+    """Check whether an auto-managed runtime lease stays alive (active matching agent command or within idle.graceMinutes)."""
     if l.get('auto'):
         used = clock.parse(l.get('used'), naive=True)
         return bool(used) and (clock.now(naive=True) - used).total_seconds() / 60 < params.num('idle.beatMinutes') and leases.holder_alive(l) is not False
@@ -80,7 +80,7 @@ def _first_line(r):
 
 # ---- leases: use, release, stop
 def stop_runtime(name, st):
-    """Stop-KitRuntime: under the state lock; a failed down keeps startedByKit (supervise retries after idle.graceMinutes)."""
+    """Shut down a kit-started runtime under the state lock (keeping startedByKit if down fails for retry)."""
     down = setting(f'runtimes.{name}.down', '')
     if not down:
         return f'runtime {name}: no lease left; no runtimes.{name}.down: left running'
@@ -172,7 +172,7 @@ def runtime_owner_notice(name, agent, no_wait=False):
 
 
 def remove_runtime_lease(name, which, why='released'):
-    """Remove-KitRuntimeLease: drop the leases `which` picks; never an immediate down (supervise -AutoFix stops it after idle.graceMinutes)."""
+    """Release matching runtime leases without immediate teardown (supervise -AutoFix stops unheld runtimes after grace)."""
     box = {'msg': ''}
 
     def change(st):
@@ -192,7 +192,7 @@ def remove_runtime_lease(name, which, why='released'):
 
 # ---- verb: crafty runtime
 def runtime(action: Literal['use', 'release', 'status'], *, name='', agent='', session='', json_: bool = False):
-    """Invoke-Runtime."""
+    """Execute runtime lease CLI action (acquire, release, status, list, up, down)."""
     agent = agent or os.environ.get('CLAUDE_AGENT') or 'main'
     names = runtime_names()
     if name and name not in names:
@@ -273,7 +273,7 @@ adapters.register('guard', 'runtimes', {'check': lambda a, v: guard_check(a)})
 
 # ---- supervise: idle leases, kit-started runtimes
 def supervise_guard_runtimes(auto_fix=False):
-    """Get-KitSuperviseGuardRuntimes: lease liveness; auto_fix releases dead leases and stops a kit-started runtime nobody holds."""
+    """Audit runtime lease liveness; when auto_fix=True, reclaim dead leases and stop orphaned kit-started runtimes."""
     grace, out = params.num('idle.graceMinutes', 10), []
     for n in runtime_names():
         if not osp.exists(runtime_file(n)):

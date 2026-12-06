@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25 crash · L121 plain · L206 warm · L269 context · L503 idle
+Sections: L25 crash · L122 plain · L209 warm · L273 context · L510 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -84,6 +84,7 @@ def param_obs(key, v, r):
 
 
 def crashed(rc, err, event='crash', path='plain'):
+    """Log guard timeout/crash audit event and exit fail-closed (2) or bypass (0) when KIT_GUARD_BYPASS=1."""
     global _dying
     if _dying:
         _exit(2)
@@ -140,6 +141,7 @@ def noload():
 
 
 def answer(s):
+    """Return True if stdout response s is empty or valid JSON dict/list."""
     s = str(s or '').strip()
     if not s:
         return True
@@ -169,6 +171,7 @@ def start_server():
 
 
 def plain(start):
+    """Execute the cold-start `crafty.py guard` fallback path (optionally starting the warm server first)."""
     import subprocess
     kit_proc()   # no window for the cold guard
     if start and (noload() or left() < 1500):
@@ -238,6 +241,7 @@ def _talk(res):
 
 
 def ask(tries):
+    """Query the warm guard pipe with bounded wait/retries, falling back to plain() when unavailable or busy."""
     import threading
     # a slow or queued server: the plain way only while a cold guard (guard.plainMs, learned) still fits before the hook timeout
     pm = param('guard.plainMs')
@@ -283,6 +287,7 @@ def deny(why):
 
 
 def cache_dir():
+    """Return runtime cache directory path or '' if paths config cannot be read."""
     try:
         m = _paths()
         return osp.join(KIT, m['runtimeDir'], m['runtime']['cache'])
@@ -391,6 +396,7 @@ def _scan_range(f, size, frm, upto):
 
 
 def read_rule(ti, who=''):
+    """Enforce read limits on secret files, duplicate screenshot reads, oversized kit scripts, and token budgets."""
     f = str(ti.get('file_path') or '')
     # the test logins: settings.json's deny covers Claude Code's Read; this covers every CLI's own file view
     if re.search(r'(?i)(^|[\\/])skills[\\/]pokey[\\/]targets\.local\.json$', f):
@@ -465,6 +471,7 @@ def _blank(t):
 
 
 def sql_rule(ti):
+    """Block un-limited SQL SELECT queries or wide SELECT * queries exceeding guard.sqlMaxRows."""
     q0 = str(ti.get('query') or ti.get('sql') or ti.get('statement') or '')
     if not q0.strip():
         return
@@ -560,6 +567,7 @@ def warm_rule(tn, ti, sub):
 
 # ---- main
 def main():
+    """PreToolUse hook entry point routing Read, Monitor, SQL, and warm/plain guard checks."""
     global INPUT, HOOK
     try:
         INPUT = sys.stdin.buffer.read().decode('utf-8')

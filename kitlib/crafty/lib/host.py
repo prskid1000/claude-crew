@@ -1,4 +1,4 @@
-"""crafty host (crafty.py Invoke-Host, ConvertFrom-MrRef): one git-host / ci adapter verb for devtools.py and agents; prints its JSON.
+"""crafty host: git-host / CI adapter verb for devtools.py and agents; prints its JSON.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok · 2 usage (cli.stop)."""
 import json, re, sys
 

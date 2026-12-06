@@ -6,7 +6,7 @@ module its sys.path lacks).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L26 helpers · L571 edits · L604 commands · L862 reads · L914 base tools"""
+Sections: L26 helpers · L570 edits · L603 commands · L861 reads · L913 base tools"""
 import base64
 import json
 import os
@@ -25,7 +25,7 @@ _WIN = os.name == 'nt'
 
 # ---- helpers: guard scope, Windows paths, bash words, the python shim, Git Bash, parsers
 def _int(key):
-    """[int](Get-KitParam key): rounded, 0 when unset."""
+    """Read integer parameter value via kit_param, rounded to nearest int (0 when unset)."""
     return int(round(pnum(key)))
 
 
@@ -98,7 +98,7 @@ def _ls(d, dirs):
 
 
 def _bash_word(text, at):
-    """Get-KitBashWord: the bash word at `at`, quotes removed ($vars kept): (value, next index); value None = an open quote."""
+    """Parse one bash token starting at `at` with quotes stripped ($vars preserved) -> (value, next_index)."""
     sb, i, n = [], at, len(text)
     while i < n and not text[i].isspace() and text[i] not in ';|&<>()':
         ch = text[i]
@@ -128,7 +128,7 @@ def _bash_word(text, at):
 
 
 def bash_words(text, source=False):
-    """Get-KitBashWords: every bash word of one command segment; source: as written (quotes kept)."""
+    """Tokenize one bash command segment into unquoted values and original raw word slices."""
     out, i, text = [], 0, text or ''
     while i < len(text):
         while i < len(text) and text[i].isspace():
@@ -146,13 +146,13 @@ def bash_words(text, source=False):
 
 
 def bash_expansion(word):
-    """Get-KitBashExpansion: what Bash expands in a word as written: '`' (command substitution), '$', or ''."""
+    """Return shell expansion marker present in raw word: '`', '$', or ''."""
     live = re.sub(r'\\[$`"\\]', '', re.sub(r"'[^']*'", '', word))
     return '`' if '`' in live else '$' if re.search(r'\$[\w{(?@*#!-]', live) else ''
 
 
 def py_code(words):
-    """Get-KitPyCode: the -c code of a bare python / python3 / py call (its options first), else None."""
+    """Extract inline `-c` code string from a bare python/python3/py invocation, else None."""
     at = next((k for k, w in enumerate(words) if re.match(r'^py(thon[\d.]*)?(\.exe)?$', w, re.I)), -1)
     if at < 0:
         return None
@@ -175,7 +175,7 @@ _SHIM = {}
 
 
 def py_shim():
-    """Get-KitPyShim: the python on PATH when it is a .bat / .cmd shim (pyenv-win); KIT_PY_SHIM: tests ('0' = none)."""
+    """Return pyenv-win .bat/.cmd python shim path on PATH, or '' if direct executable."""
     if 'v' not in _SHIM:
         ev = os.environ.get('KIT_PY_SHIM', '')
         if ev:
@@ -187,7 +187,7 @@ def py_shim():
 
 
 def py_real():
-    """Get-KitPyReal: the python.exe behind the shim, / separators, '' = unknown; cached a day (cache/python-exe.txt: shim, exe). KIT_PY_REAL: tests."""
+    """Resolve real python.exe backing pyenv-win shim with 24 h cache (cache/python-exe.txt)."""
     if os.environ.get('KIT_PY_SHIM'):
         return os.environ.get('KIT_PY_REAL', '').replace('\\', '/')
     shim = py_shim()
@@ -227,7 +227,7 @@ _GITBASH = {}
 
 
 def git_bash():
-    """Get-KitGitBash: Git for Windows' bash.exe (never WSL's System32 bash); elsewhere /bin/bash."""
+    """Locate Git for Windows bash.exe (avoiding WSL System32 bash), or /bin/bash on POSIX."""
     if 'v' not in _GITBASH:
         if not _WIN:
             _GITBASH['v'] = '/bin/bash'
@@ -240,7 +240,7 @@ def git_bash():
 
 
 def bash_parse(text):
-    """Test-KitBashParse: bash -n's first error line ('' = parses, no bash, or no answer within guard.bashParseMs)."""
+    """Run `bash -n` syntax check bounded by guard.bashParseMs, returning first error line or ''."""
     exe = git_bash()
     if not exe:
         return ''
@@ -303,7 +303,7 @@ def _ps(op, texts):
 
 
 def ps_parse_error(text):
-    """Get-KitPsParseError: the first parse error: 'line <n>: <message>' ('' = parses or no parser)."""
+    """Validate script syntax via AST parser, returning first 'line <n>: <msg>' error or ''."""
     r = _ps('parse', [text])
     return str(r[0] or '') if r else ''
 
@@ -365,7 +365,7 @@ _NET_TYPE = {str: 'String', bool: 'Boolean', int: 'Int64', float: 'Double', dict
 
 
 def json_shape(node, depth=0):
-    """Get-KitJsonShape: one-line shape of parsed JSON: {a, b: [3] of {c, d}} (2 levels, 10 keys each)."""
+    """Format a compact 2-level schema summary of parsed JSON ({a, b: [3] of {c, d}})."""
     if isinstance(node, dict):
         ks = [f'{k}: {json_shape(v, depth + 1)}' if depth < 1 and isinstance(v, (dict, list)) else str(k) for k, v in list(node.items())[:10]]
         return '{' + ', '.join(ks) + (', ...' if len(node) > 10 else '') + '}'
@@ -379,7 +379,7 @@ def json_shape(node, depth=0):
 
 
 def json_keys(node, want):
-    """Get-KitJsonKeys: the wanted keys found nowhere in parsed JSON (keys or string values: Counter / groupby keys), early stop."""
+    """Check whether expected keys or string values are missing anywhere in parsed JSON."""
     left = list(want)
     stack = [node]
     while stack and left:
@@ -471,8 +471,7 @@ def py_import_miss(code, dir_, raw):
 
 
 def py_file_read(code, dir_, raw):
-    """Test-KitPyFileRead: a missing literal file or module -> {'deny'} with near names; one json.load without a key the code indexes -> {'note'}
-    ({'deny'}: a top-level key indexed straight off it, no test); else None."""
+    """Flag missing literal file/module reads (with near-match suggestions) or unverified direct key indexing on json.load results."""
     try:
         im = py_import_miss(code, dir_, raw)
     except Exception:   # a finder's own error: no guess (a guard crash blocks the call)
@@ -570,7 +569,7 @@ def py_file_read(code, dir_, raw):
 
 # ---- edits: Write / Edit / MultiEdit content of an agent's own script (case clash); only new problems count
 def script_edit(path, tool_input):
-    """Test-KitScriptEdit: a Write / Edit of an existing notebook, or an agent script edit that adds a case clash -> deny text, else None."""
+    """Validate Write/Edit script targets against notebook overwrite or agent-script case-clash rules."""
     ti = tool_input or {}
     fp = str(ti.get('file_path') or '')
     if re.search(r'\.ipynb$', fp, re.I) and os.path.isfile(fp) and base_mode('notebook') == 'on':
@@ -917,7 +916,7 @@ _DEFERRED = ('webfetch', 'websearch', 'notebookedit', 'lsp', 'monitor', 'tasksto
 
 
 def base_mode(cls):
-    """Get-KitBaseMode: on | warn | off for a base-tool class."""
+    """Return configured guard mode ('on' | 'warn' | 'off') for a base-tool class."""
     if os.environ.get('KIT_GUARD_BASETOOLS'):
         return os.environ['KIT_GUARD_BASETOOLS']
     m = str(setting(f'guard.baseTools.{cls}', '') or '').lower()
@@ -925,7 +924,7 @@ def base_mode(cls):
 
 
 def base_tool(tool):
-    """Get-KitBaseTool: the tool's name here (a local model proxy on loopback may serve its own: guard.baseTools.local.<Tool>)."""
+    """Resolve active base tool name (accounting for loopback proxy tool overrides)."""
     if re.match(r'^https?://(localhost|127\.[\d.]+|\[::1\])(:|/|$)', os.environ.get('ANTHROPIC_BASE_URL', ''), re.I) and (
             own := str(setting(f'guard.baseTools.local.{tool}', '') or '')):
         return own
@@ -935,7 +934,7 @@ def base_tool(tool):
 
 
 def in_workflow(hook):
-    """Test-KitInWorkflow: a workflow step agent (its turn end is its result: a Monitor notice never reaches it)."""
+    """Return True when agent session is running as a workflow step (cannot receive Monitor notifications)."""
     sub, tp = str((hook or {}).get('agent_id') or ''), str((hook or {}).get('transcript_path') or '')
     if not sub or not tp:
         return False
@@ -1153,7 +1152,7 @@ def split_shell_statements(text, tool):
 
 
 def free_step(p):
-    """Test-KitFreeStep: a chain step that changes nothing (free under guard.chainMaxSegments, owner 2026-12-01)."""
+    """Return True if chain segment performs a read-only step exempt from guard.chainMaxSegments."""
     text, leaf, av = p.get('text') or '', p.get('leaf') or '', list(p.get('args') or [])
     if re.search(r'^\$\w+\s*=\s*(\'[^\']*\'|"[^"]*")$', text, re.I) or (leaf == '' and not re.search(r'\$\(|`', text)):
         return True

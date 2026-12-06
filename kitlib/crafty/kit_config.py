@@ -1,9 +1,8 @@
-"""kit_config.py: the kit's settings layers for hooks and pokey (port of kit_config.py; SETUP.md "Org layer").
-Usage: import kit_config (sys.path holds <kit>/skills/crafty; it adds <kit>/skills for _kit), then kit_config.kit_param(kit, key).
+"""kit_config.py: the kit's settings layers for hooks and pokey (SETUP.md "Org layer").
+Usage: import kit_config (sys.path holds <kit>/kitlib/crafty; adds <kit>/kitlib for _kit), then kit_config.kit_param(kit, key).
 kit_config(kit) = org (person-keyed settings dropped) < personal < machine, org _locks win (_kit.config, one home);
 kit_param(kit, key) = _kit.params.param without context: KIT_PARAM_<KEY>, a layer pin, a param pin, learned, else the registry default.
-Light imports only (hooks run it on every tool call). Exit codes: none (a module).
-"""
+Light imports only (hooks run it on every tool call). Exit codes: none (a module)."""
 import json, os, re, sys
 import os.path as osp
 
@@ -62,6 +61,7 @@ def _num(v):
 
 
 def kit_param(kit, key):
+    """Resolve parameter key for kit path (from _kit.params when in main kit, else env pin, config pin, learned state, or default)."""
     try:   # this kit: _kit.params.param (Get-KitParam); another kit path (tests, a worktree): the local read below
         from _kit import params as _params, paths as _kp
         if osp.normcase(osp.normpath(kit)) == osp.normcase(osp.normpath(_kp.KIT_DIR)):

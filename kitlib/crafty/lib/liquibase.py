@@ -1,4 +1,4 @@
-"""The Liquibase migration adapter (port of crafty/lib/liquibase.py; kind migration, name liquibase): registers its verbs with
+"""The Liquibase migration adapter (kind migration, name liquibase): registers its verbs with
 _kit.adapters (crafty check -Step migrations; envy imports crafty.lib.<tool> on use). Verbs take one dict `a`:
   check {top, dir, since, show} -> exit code (devtools.py lbcheck per master) · discover {e, dirs, registry} -> one set
   pendingSql {e, set, out} / tag / rollback {e, set, tag} -> None | error · resetEdited {e, envRepos, cur, newLayers} -> notes
@@ -24,12 +24,12 @@ MASTERS = ('*master.xml', '*master.yaml', '*master.yml', '*master.json', '*maste
 
 
 def masters(top, other=False):
-    """Get-LiquibaseMasters."""
+    """List tracked Liquibase/changelog master files under top (XML by default, or non-XML when other=True)."""
     return [f for f in _git_lines(top, 'ls-files', *MASTERS) if re.search(r'(?i)liquibase|changelog', f) and bool(re.search(r'(?i)\.xml$', f)) != other]
 
 
 def lb_check(top, ms, since, d='', show=False):
-    """Invoke-LiquibaseCheck: LBCHECK_CHANGED = changelog files touched since; the masters under d first -> rc (show: the lines)."""
+    """Run `devtools.py lbcheck` across changelog masters (respecting subdir d and optional show-only mode)."""
     from _kit.proc import python_exe
     try:
         sd = dt.datetime.strptime(since[:8], '%Y%m%d').strftime('%Y-%m-%d')

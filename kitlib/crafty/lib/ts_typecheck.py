@@ -1,4 +1,4 @@
-"""crafty check -Step typecheck for tsc (port of crafty/lib/ts_typecheck.py): TS5103 (TypeScript newer than the tsconfig) -> one
+"""crafty check -Step typecheck for tsc: TS5103 (TypeScript newer than the tsconfig) -> one
 retry with a temp tsconfig (ignoreDeprecations); errors count only in changed files (+ config ones); > 200 baseline errors = UNRUN.
 Usage: import from crafty.lib.check (no CLI). Exit codes: none (library); typecheck returns an exit code or 'unrun'.
 Sections: L16 typecheck · L110 split errors · L153 gate sample
@@ -23,7 +23,7 @@ def _log_name(repo, lg):
 
 
 def typecheck(tc_cmd, ck):
-    """Invoke-Typecheck -> exit code or 'unrun'."""
+    """Run tsc via gate into its log, returning exit code or 'unrun'."""
     from crafty.lib.gate import gate
     d = ck['dir']
     top = cs._top(d)
