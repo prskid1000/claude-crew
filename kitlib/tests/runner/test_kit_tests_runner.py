@@ -214,10 +214,21 @@ def test_gap_counts_a_pure_function_rename_as_renamed(tmp_path):
 
 
 def test_gap_skips_docstring_and_comment_lines():
-    """kitbag_tests doc_lines: a docstring-only or comment-only edit is no code line for the coverage gap; code beside a docstring is."""
+    """kitbag_tests doc_lines / doc_skip: docstring/comment edits are no code lines; deleted/commented-out code and multi-line strings stay code."""
     kit_import_path('bossy')
     import kitbag
-    doc_lines = kitbag.plugin('tests').doc_lines
+    kt = kitbag.plugin('tests')
+    doc_lines, doc_skip = kt.doc_lines, kt.doc_skip
     src = '"""Mod.\nSections: L4 a"""\nimport os\n# ---- a\ndef f(x):\n    """Why,\n    two lines."""\n    return x  # tail\ndef g(): """same line"""; return 1\n'
     assert doc_lines(src) == {1, 2, 4, 6, 7, 10}   # 9: code before the docstring; 10: the trailing empty line
     assert doc_lines('def (') == set()
+    # R3/R4: multi-line string '#' / blank lines stay code; UTF-8 col offsets on docstring line
+    s3 = 'def f():\n    "hé"  # \u2014\n    x = """\n# in string\n\n"""\n    return x\n'
+    assert doc_lines(s3) == {2, 8}   # 4, 5: inside the multi-line string, so not skipped; 8: trailing empty line
+    # R1/R2: deleting code anchored on blank line or turning code into comment is NOT skipped; deleting a docstring IS skipped
+    old = 'def f(x):\n    y = 1\n\n    if x: return 0\n    return y\n'
+    new_del = 'def f(x):\n    y = 1\n\n    return y\n'
+    assert doc_skip(new_del, old, '@@ -4 +3,0 @@\n-    if x: return 0\n') == set()
+    new_cmt = 'def f(x):\n    y = 1\n\n    # if x: return 0\n    return y\n'
+    assert doc_skip(new_cmt, old, '@@ -4 +4 @@\n-    if x: return 0\n+    # if x: return 0\n') == set()
+    assert doc_skip('def f():\n    return 1\n', 'def f():\n    """Old."""\n    return 1\n', '@@ -2 +1,0 @@\n-    """Old."""\n') == {1}
