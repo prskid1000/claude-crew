@@ -6,7 +6,7 @@ module its sys.path lacks).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L26 helpers · L570 edits · L603 commands · L861 reads · L913 base tools"""
+Sections: L26 helpers · L570 edits · L603 commands · L872 reads · L924 base tools"""
 import base64
 import json
 import os
