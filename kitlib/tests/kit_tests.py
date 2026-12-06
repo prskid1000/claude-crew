@@ -254,7 +254,7 @@ def logs_dir(kit=KIT):
 def run_temp(kit=KIT):
     """A new <main runtime>/tmp/kit-tests/<yyyyMMdd-HHmmss>-<pid>-<x>: the run's pytest --basetemp (tmp/) and junit xml; a passed run removes it,
     a failed run's stays for debugging; kept ones older than FAIL_TEMP_HOURS go here."""
-    from _kit import paths, proc
+    from _kit import paths
     root = osp.join(paths.kit_path('tmp', create=True, kit=paths.main_clone(kit)), 'kit-tests')
     os.makedirs(root, exist_ok=True)
     now = time.time()
@@ -264,10 +264,19 @@ def run_temp(kit=KIT):
                 rm_tree(osp.join(root, d))
     kept = sorted((osp.join(root, x) for x in os.listdir(root)), key=osp.getmtime, reverse=True)
     for old in kept[2:]:   # with the new run at most 3, as pytest's own retention; a parallel run's live temp stays
-        m = re.match(r'^\d{8}-\d{6}-(\d+)-', osp.basename(old))
-        if not (m and proc.pid_alive(int(m.group(1)))):
+        m = re.match(r'^(\d{8}-\d{6})-(\d+)-', osp.basename(old))
+        if not (m and run_alive(int(m.group(2)), m.group(1))):
             rm_tree(old)
     return tempfile.mkdtemp(prefix=f'{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}-', dir=root)   # unique within a second too
+
+
+def run_alive(pid, stamp):
+    """The run's own process: alive and started before its temp folder's stamp (a reused pid starts later)."""
+    import psutil
+    try:
+        return psutil.Process(pid).create_time() <= time.mktime(time.strptime(stamp, '%Y%m%d-%H%M%S')) + 1
+    except (psutil.Error, ValueError, OverflowError):
+        return False
 
 
 def rm_tree(path):

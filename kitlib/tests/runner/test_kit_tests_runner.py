@@ -114,6 +114,46 @@ def test_run_temp_is_kit_owned_and_old_kept_ones_pruned(kt, tmp_path, monkeypatc
     assert not osp.exists(d1) and osp.isdir(d2)
 
 
+def test_kit_template_links_stay_read_only_after_a_reset(tmp_path):   # a chmod through one link is the shared pristine's
+    from conftest import KitTemplate, _build_once
+    pr = tmp_path / 'pr'
+    pr.mkdir()
+    (pr / 'a.py').write_text('keep', encoding='utf-8')
+    os.chmod(pr / 'a.py', 0o444)
+    tpl = KitTemplate(str(pr))
+    d1, d2 = tpl.fresh(str(tmp_path / 'd1')), tpl.fresh(str(tmp_path / 'd2'))
+    os.rename(osp.join(d1, 'a.py'), osp.join(d1, 'b.py'))
+    tpl.fresh(d1)
+    with pytest.raises(PermissionError):
+        open(osp.join(d2, 'a.py'), 'w')
+    assert (pr / 'a.py').read_text(encoding='utf-8') == 'keep' and osp.isfile(osp.join(d1, 'a.py'))
+
+    def boom(d):
+        raise OSError('disk full')
+    with pytest.raises(OSError):
+        _build_once(str(tmp_path), 'tpl', boom)
+    t0 = time.time()
+    with pytest.raises(RuntimeError, match='disk full'):
+        _build_once(str(tmp_path), 'tpl', boom)
+    assert time.time() - t0 < 5   # waiters fail at once
+
+
+def test_run_temp_prunes_read_only_and_spares_a_live_run(kt, tmp_path, monkeypatch):   # read-only git objects kept 1.5 GB of run temps
+    from _kit import paths
+    monkeypatch.setattr(paths, 'kit_path', lambda name, create=False, kit=None: str(tmp_path / '.runtime' / name))
+    monkeypatch.setattr(kt, 'run_alive', lambda pid, stamp: pid == 111)
+    root = tmp_path / '.runtime' / 'tmp' / 'kit-tests'
+    names = ('20261206-100000-111-a', '20261206-100001-222-b', '20261206-100002-333-c', '20261206-100003-444-d')
+    for i, n in enumerate(names):
+        (root / n / 'o').mkdir(parents=True)
+        (root / n / 'o' / 'x').write_text('x', encoding='utf-8')
+        os.chmod(root / n / 'o' / 'x', 0o444)
+        t = time.time() - 600 + i
+        os.utime(root / n, (t, t))
+    kt.run_temp(str(tmp_path))
+    assert [n for n in names if (root / n).exists()] == [names[0], names[2], names[3]]   # 111 live, 222 removed read-only and all
+
+
 @pytest.fixture(scope='module')
 def mini_kit(tmp_path_factory):
     """A throw-away kit with the runner, _kit and two areas: g (green) and c (fails); a git repo so the receipt has a tree."""
