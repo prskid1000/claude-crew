@@ -4,7 +4,7 @@ deploy/<env> pushed, reused per env; MR per deploy.mergeMethod, merged on green)
 Fixes over the ps1: the MR title comes from the commit subject on every path (the resume path crashed on an unset template, 2026-12-04:
 shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -ProseOk passes through to wt commit.
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed · 2 usage or UNRESOLVED.
-Sections: L14 helpers · L71 merge · L319 mr · L415 resume"""
+Sections: L14 helpers · L72 merge · L321 mr · L417 resume"""
 import datetime, glob, os.path as osp, re, time
 
 from _kit import config, host as khost, jsonio, log, paths
@@ -13,7 +13,7 @@ from bossy.lib import util
 
 # ---- helpers: pins, texts
 def decision_pin(id_):
-    """Get-KitDecisionPin: the decision record, else its answered log line; none -> ValueError (fail closed); no id -> None."""
+    """Verify deploy decision pin from decision record or answered log line; missing raises ValueError (fail closed)."""
     if not id_:
         return None
     f = osp.join(paths.kit_path('decisions'), f'{id_}.json')
@@ -36,6 +36,7 @@ def subject(dep, from_, to, env):
 
 
 def commit_message(dep, from_, to, env, conflicts):
+    """Build merge commit subject and body summarizing deploy target, branch, env, and conflicts."""
     s, ct = subject(dep, from_, to, env)
     if ct:   # <= 100 chars a line (prose commit)
         return s + ('\n\nAdd/add conflicts (old squash merge): took the source\'s version over each older deploy copy.' if conflicts else '')
@@ -71,6 +72,7 @@ def _same_path(a, b):
 # ---- merge: tag or trunk, the merge in a worktree
 def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=False, mr=False, mrs: list = None, decision='',
                  wait_minutes: int = 8, history: int = 300, agent='', prose_ok=''):
+    """Merge feature branch or cherry-pick commit into deploy target branch cleanly (handling MRs and decision pins)."""
     mrs = config.split_list(mrs or [])
     repos = [r for r in (config.value('repos', []) or []) if isinstance(r, dict)]
     rc = next((r for r in repos if r.get('checkout') and _same_path(r['checkout'], repo)), None)
@@ -414,7 +416,7 @@ def _merge_on_green(c, iid, url, made, ahead):
 
 # ---- resume: an UNRESOLVED merge's worktree, resolved and committed by a devy or a person, handed back (2026-12-02)
 def deploy_resolved(repo, br, src, to):
-    """Get-KitDeployResolved: its path when it holds origin/<to> and src, clean; a REFUSED line when its own commits would be lost; '' when none."""
+    """Locate a clean local checkout holding origin/<to> and src, returning '' or REFUSED if own commits would be lost."""
     p = cur = ''
     for line in util.git('worktree', 'list', '--porcelain', cwd=repo).out.splitlines():
         if line.startswith('worktree '):

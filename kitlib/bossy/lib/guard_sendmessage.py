@@ -15,6 +15,7 @@ def _deny(why):
 
 @cli.quiet
 def guard_sendmessage():
+    """PreToolUse guard blocking coordinator/agent SendMessage calls when prohibited."""
     try:
         inp = json.loads(sys.stdin.read() or '{}') if not sys.stdin.isatty() else {}   # by hand: no stdin wait
     except ValueError:

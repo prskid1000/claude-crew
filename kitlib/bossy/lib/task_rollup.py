@@ -34,7 +34,7 @@ def _first_line(e):
 
 
 def proj_path(repo):
-    """ProjPath (bossy.py): 'group/repo' for a host call; None without a group."""
+    """Return `'group/repo'` for a host API call, or None when no git host group is configured."""
     if '/' in str(repo):
         return repo
     g = config.conf().git_host_group
@@ -42,7 +42,7 @@ def proj_path(repo):
 
 
 def track_refs(mrs):
-    """Get-KitTrackRefs: a task's tracked MR refs, one per MR (bossy NormRef when ported)."""
+    """Extract canonical MR ref strings tracked on a task."""
     try:
         nr = util.need('bossy.lib.track:norm_ref')
     except NotImplementedError:
@@ -96,7 +96,7 @@ def md_tables(text):
 
 
 def read_triage(frm):
-    """Read-KitTriage: -From 'a;b' -> {source, rows, agents} joined."""
+    """Read and merge triage entries across `;`-delimited source specs -> `{source, rows, agents}`."""
     parts = [p.strip() for p in str(frm).split(';') if p.strip()]
     if len(parts) == 1:
         frm = parts[0]
@@ -168,7 +168,7 @@ def item_kind(decision):
 
 
 def mr_named_ids(ids, mv):
-    """Get-KitMrNamedIds: the ids an MR names (title, description, branch, or a whole branch segment)."""
+    """Extract task item IDs referenced in an MR title, description, or branch name."""
     mv = mv or {}
     txt = f"{mv.get('title') or ''} {mv.get('description') or ''} {mv.get('source_branch') or ''}"
     seg = [s for s in re.split(r'[/_-]', str(mv.get('source_branch') or '')) if s]
@@ -176,7 +176,7 @@ def mr_named_ids(ids, mv):
 
 
 def item_desc(desc, rows):
-    """Get-KitItemDesc: an Items piece naming triage ids -> their titles, else the text."""
+    """Resolve triage IDs in an Items entry to human titles (or keep raw text)."""
     hit = [r for r in rows or [] if r.get('id') and re.search(rf"(?<![\w-]){re.escape(r['id'])}(?![\w-])", desc, re.I)]
     return '; '.join(r['title'] for r in hit) if hit else desc
 
@@ -185,7 +185,7 @@ _PORTS = re.compile(r'\(ports\b(?:[^()]|\([^()]*(?:\)|$))*(?:\)|$)', re.I)
 
 
 def sub_items(tri, area, done_ids, all_done, mrs, desc_map=None, all_=False, foreign=()):
-    """Get-KitSubItems: one subtask's items, severity first; fix items tick when merged."""
+    """Extract severity-sorted Items checklist rows for one subtask (marking merged fix items ticked)."""
     desc_map = desc_map or {}
     said = ' '.join(list(desc_map) + [_PORTS.sub('', str(v)) for v in desc_map.values()])
     pick = [r for r in tri['rows'] if all_ or (area and r.get('area') == area) or (said and r.get('area') not in foreign and re.search(rf"(?<![\w.-]){re.escape(r['id'])}(?![\w-]|\.\w)", said, re.I))]
@@ -224,7 +224,7 @@ ACRONYMS = ['api', 'ui', 'db', 'cli', 'sdk', 'ios', 'cs', 'ai', 'ml', 'etl']
 
 
 def repo_label(repo):
-    """Get-KitRepoLabel: a repo's table heading, its shortest alias + the name, e.g. 'API (backend)'."""
+    """Render concise table column header label for repo (shortest alias + canonical name)."""
     al = sorted((a for r in (config.value('repos', []) or []) if str(r.get('name')) == repo for a in (r.get('aliases') or []) if a), key=len)
     if not al:
         return 'Other' if repo == 'other' else repo
@@ -233,7 +233,7 @@ def repo_label(repo):
 
 
 def sev_counts(items):
-    """Format-KitSevCounts: 11C/1H (C H M L initials, another severity in full)."""
+    """Format severity counts concisely (`11C/1H`, abbreviated initials for C/H/M/L)."""
     g = {}
     for i in items:
         g.setdefault(i.get('sev'), []).append(i)
@@ -282,7 +282,7 @@ def format_doc(kind=None, data=None, many=None):
 
 # ---- rollup: read (throttled), build, write on a diff
 def deploy_index():
-    """Get-KitDeployIndex: MR ref -> [{env, at}] from the deploy log's record events."""
+    """Build MR ref -> [{env, at}] index from deploy audit log record events."""
     ix, f = {}, paths.kit_path('deploy-log')
     if osp.exists(f):
         for ln in open(f, encoding='utf-8', errors='replace'):
@@ -298,7 +298,7 @@ def deploy_index():
 
 
 def rollup_local_sig(ro, subs, tracking):
-    """Get-KitRollupLocalSig: what the local state says about a parent's subtasks: equal + fresh -> no read."""
+    """Compute cache signature over parent subtasks' local state to skip unchanged tracker reads."""
     lf = paths.kit_path('deploy-log')
     try:
         pa = util.need('bossy.lib.outcomes:planned_areas')   # holds and undelivered areas untick items
@@ -320,7 +320,7 @@ def _ps(v):
 
 
 def items_checklist(task, items):
-    """Set-KitItemsChecklist."""
+    """Update Items checklist state on tracker task."""
     return _ti('set_task_checklist')(task, _ti('items_label')(), items, prune=True)
 
 
@@ -331,7 +331,7 @@ def _rollup(x):
 
 
 def update_parent_rollup(parent, force=False):
-    """Update-KitParentRollup -> 'ROLLUP <id>: ...' or None."""
+    """Update parent task rollup status and return `'ROLLUP <id>: ...'` or None."""
     ix = jsonio.read_state(paths.task_file(parent)) or {}
     ro = ix['rollup'] if isinstance(ix.get('rollup'), dict) else {}
     trk = jsonio.read_tracking()['tasks']
@@ -548,7 +548,7 @@ ID_RX = r'^(?P<id>[A-Za-z]+-?\d[\w-]*)(?![\w-])'
 
 
 def desc_items(text):
-    """Get-KitDescItems: the Items list as [{id, text}] (JR (api-repo, refine): P4-JR-01 -> 'api-repo, refine: P4-JR-01')."""
+    """Parse markdown Items checklist lines into [{id, text}] entries."""
     ls = re.split(r'\r?\n', str(text or ''))
     try:
         labels = list(_ti('items_label')(all_=True))
@@ -588,7 +588,7 @@ def desc_items(text):
 
 
 def items_reopen(x):
-    """Test-KitItemsReopen: a final list opens again: a hold, an MR never read, an open MR naming items (a fix round)."""
+    """Return True if a completed Items list reopens due to a hold, unread MR, or open fix-round MR."""
     c = x['itemsMrs'] if isinstance(x.get('itemsMrs'), dict) else {}
     o = x['itemsOpenMrs'] if isinstance(x.get('itemsOpenMrs'), dict) else {}
     tr = x.get('track') or {}
@@ -596,7 +596,7 @@ def items_reopen(x):
 
 
 def update_task_items(task, t=None, force=False):
-    """Update-KitTaskItems: a task's own Items checklist ticked from its MRs -> 'items <id>: n/m done' or None."""
+    """Tick a task's Items checklist against its MRs -> `'items <id>: n/m done'` or None."""
     x = jsonio.read_state(paths.task_file(task)) or {}
     if x.get('itemsFrom') in ('triage', 'subtasks') or (x.get('itemsFinal') and not force and not items_reopen(x)):
         return None
@@ -668,14 +668,14 @@ def update_task_items(task, t=None, force=False):
 
 # ---- mrlinks: a task's tracked MRs on the task itself, any tracker
 def task_mr_line(refs):
-    """Format-KitTaskMrLine: '**MRs:** <links>' (vocab.json mrWord: PR off GitLab)."""
+    """Format the `**MRs:** <links>` summary line using the configured MR term."""
     w = str((config.vocab().get('mrWord') or {}).get(host.host_kind() or '') or 'MR')
     ls = [x for x in (host.format_mr_link(str(r)) for r in refs if r) if x]
     return f"**{w}s:** {' · '.join(ls)}" if ls else None
 
 
 def update_task_mr_links(task, dry_run=False):
-    """Update-KitTaskMrLinks -> a line or ''."""
+    """Update task MR backlinks on the tracker and return a summary line or ''."""
     refs = track_refs((jsonio.read_tracking()['tasks'].get(task) or {}).get('mrs'))
     if not refs:
         return ''
@@ -700,7 +700,7 @@ def update_task_mr_links(task, dry_run=False):
 
 
 def task_mr_links(task='', since='7d', apply=False):
-    """Invoke-KitTaskMrLinks: one named task (written), else every task tracked since -Since lacking its line (-Apply writes)."""
+    """Ensure tracked tasks have MR Links blocks synced (or dry-run check when not -Apply)."""
     if task:
         return [update_task_mr_links(task)]
     since = since or '7d'
@@ -725,7 +725,7 @@ def task_mr_links(task='', since='7d', apply=False):
 
 # ---- markers: old kit markers a tracker shows as text (\<!-- kit:x -->) -> its own form
 def update_task_markers(task, dry_run=False):
-    """Update-KitTaskMarkers."""
+    """Synchronize parity/marker fields onto tracker task descriptions."""
     tracker.clear_memo(task)
     try:
         t = tracker.get_task(task)
@@ -749,7 +749,7 @@ def update_task_markers(task, dry_run=False):
 
 
 def task_markers(task='', apply=False):
-    """Invoke-KitTaskMarkers: every task the kit tracks (-Task: one); -Apply writes, else a dry-run list."""
+    """Synchronize tracker description markers across tracked tasks (`bossy.py track markers`)."""
     ids = [task] if task else sorted(jsonio.read_tracking()['tasks'])
     out, cnt, bad = [], 0, 0
     for i in ids:
@@ -766,7 +766,7 @@ def task_markers(task='', apply=False):
 
 # ---- close: every subtask closed -> the rollup closes the parent; one comment links the subtasks
 def parent_close(parent, pt, rows, ro):
-    """Update-KitParentClose -> {note, did?, byRollup?, comment?}."""
+    """Auto-close an eligible parent task after rollup and return `{note, did?, byRollup?, comment?}`."""
     def txt():   # milestone data: rendered when posted
         return {'event': 'parent-closed', 'n': len(rows), 'subtasks': [f"[{tracker.one_line(str(r['name']))}]({r['url']})" if r.get('url') else f"{tracker.one_line(str(r['name']))} ({r['id']})" for r in rows]}
     if tracker.status_is(str(pt.get('status')), 'closed'):
@@ -789,7 +789,7 @@ def parent_close(parent, pt, rows, ro):
 
 # ---- verb and hook (bossy.py track calls these; each returns its output lines)
 def task_rollup(task='', frm='', quiet=False, status=False, all_=False, apply=False):
-    """Invoke-TaskRollup: track rollup -Task <parent> [-From ...] | -Status (-Task | -All) [-Apply]."""
+    """Compute and optionally write parent rollup summaries (`bossy.py track rollup`)."""
     if status:
         return status_sweep(task, all_, apply)
     if not task:
@@ -810,7 +810,7 @@ def task_rollup(task='', frm='', quiet=False, status=False, all_=False, apply=Fa
 
 
 def status_sweep(task='', all_=False, apply=False):
-    """Invoke-KitStatusSweep: parents follow their open subtasks; dry run lists, -Apply writes; a closed parent with an open subtask reopens."""
+    """Roll up parent task statuses from open subtasks (-Apply writes updates)."""
     if not task and not all_:
         cli.stop('usage: bossy.py track rollup -Status (-Task <parent> | -All) [-Apply]', 2)
     parents = {task: 1} if task else {}
@@ -852,7 +852,7 @@ def status_sweep(task='', all_=False, apply=False):
 
 
 def track_drop(task, entry, reason, force=False):
-    """Invoke-KitTrackDrop: track remove -Task <id> -Reason '<why>' [-Force]: the whole tracking entry goes; its task index stays."""
+    """Remove task from tracking store while keeping its `.state/tasks/<id>.json` history (`track remove`)."""
     use = ("usage: bossy.py track remove -Task <id> -Mrs '<repo>!<iid>[,...]' [-Reason '<why>'] | -Task <id> -Reason '<why>' [-Force] "
            '(the whole entry; -Force: it holds MRs)')
     if not task or not reason:
@@ -867,7 +867,7 @@ def track_drop(task, entry, reason, force=False):
 
 
 def forget_items(task, item):
-    """Invoke-KitForgetItems: items removed from a task's checklist on purpose stay out of its Items, spec and stored words."""
+    """Exclude intentionally removed checklist items from Items, spec, and keyword matching."""
     codes = list(dict.fromkeys(c for x in (item if isinstance(item, (list, tuple)) else [item]) for c in re.split(r'[,\s]+', str(x or '')) if c))
     if not task or not codes:
         cli.stop('usage: bossy.py track forget-item -Task <id> -Item <code>[,<code>...]', 2)
@@ -887,8 +887,7 @@ def forget_items(task, item):
 
 
 def track_rollup_hook(quiet=False):
-    """Invoke-KitTrackRollupHook (track run): parents = a stored triage, or the tracker parent of a not-done tracked task (looked
-    up once per task, 10 per run); each task's own Items list too."""
+    """Hook syncing parent rollups and task Items during `track run`."""
     parents, look, out = {}, 0, []
     td = paths.kit_path('tasks')
     for f in sorted(os.listdir(td)) if osp.isdir(td) else []:

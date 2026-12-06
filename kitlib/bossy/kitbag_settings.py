@@ -25,9 +25,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L44 catalog · L341 audit · L450 naming · L519 noread ·
-  L637 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L691 rows · L829 check · L889 write ·
-  L1027 edits
+Sections: L44 catalog · L342 audit · L451 naming · L520 noread ·
+  L638 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L692 rows · L832 check · L892 write ·
+  L1031 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -241,7 +241,7 @@ LAYER_WORDS = {'default': 'the kit default', 'personal': 'your personal layer', 
 
 
 def learn_text(c, layer='default'):
-    """The "How it's learned" line (owner 2026-12-02), in plain words from the params.registry.json spec and the learner (_kit.params.rec, Invoke-ParamLearn); a fixed setting names the layer that sets it. '' = a spec the learner cannot read."""
+    """Format learned parameter rationale string for settings catalog from params.registry.json spec and learner logic."""
     sp = c.get('spec') or {}
     if not c.get('learned') or sp.get('how') == 'config':
         why = PARAM_FIXED.get(sp.get('fixed') or '')
@@ -300,6 +300,7 @@ def meta_problems(kit):
 
 
 def lint_hook(k, problems, flags):
+    """Lint hook checking config catalog, param defaults, and unused/unregistered settings."""
     for p in meta_problems(k.dir):
         problems.append(('STEP-META', STEPS_JSON, p))
     found, und = settings_check(k.dir)
@@ -721,6 +722,7 @@ def last_changes():
 
 
 def changed_since(days, last=None):
+    """Return set of config/param keys modified within trailing N days or since timestamp."""
     since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
     out = set()
     for key, e in (last if last is not None else last_changes()).items():
@@ -743,7 +745,7 @@ def _sets(key, ly, alias=None):
 
 
 def _learned_now(key, dflt, st, learn_on=True):
-    """A learned key no layer sets, as Get-KitParam reads it (no context): (value, 'pinned' | 'learned' | 'default'); st = param state."""
+    """Resolve unpinned learned parameter value (no context) -> (value, 'pinned' | 'learned' | 'default')."""
     env = os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper())
     pin = ((st.get('pins') or {}).get(key + '|') or {}).get('value')
     lv = (((st.get('byKey') or {}).get(key) or {}).get('_') or {}).get('value')
@@ -818,6 +820,7 @@ def match(row, want):
 
 
 def facet_counts(rs):
+    """Tally settings catalog rows across filter facets (tier, area, kind, status, etc.)."""
     out = {f: {} for f in FACETS}
     for r in rs:
         for f in FACETS:
@@ -948,6 +951,7 @@ def org_ready():
 
 
 def org_push(key):
+    """Push org-layer setting change for key when org_dir git checkout is configured."""
     d = org_dir(KIT_DIR)
     ce = (resolve_config(config_layers(KIT_DIR)).get('commit') or {}).get('env') or {}
     os.environ.update({str(k): str(v) for k, v in (ce.items() if isinstance(ce, dict) else ())})   # commit.env: the repo's hooks see it
@@ -1203,6 +1207,7 @@ def _rule(spec):
 
 # ---- explain
 def explain_text(key, kind=None, repos=()):
+    """Render human-readable explanation block for a config or parameter key."""
     if ((catalog().get(key) or {}).get('entry') or {}).get('secret') or SECRET.search(key):
         return f'{key}: a secret: never shown here'
     if key not in steps_registry():
@@ -1217,6 +1222,7 @@ def explain_text(key, kind=None, repos=()):
 
 # ---- command
 def cmd_settings(argv):
+    """CLI handler for `kitbag.py settings` (catalog, check, explain, org-push, facets)."""
     verb, rest = (argv[0], argv[1:]) if argv else ('', [])
     opt = lambda n, d=None: rest[rest.index(n) + 1] if n in rest and rest.index(n) + 1 < len(rest) else d
     many = lambda n: [rest[i + 1] for i, x in enumerate(rest) if x == n and i + 1 < len(rest)]

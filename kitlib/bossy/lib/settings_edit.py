@@ -10,7 +10,7 @@ from bossy.lib import util
 
 # ---- page js: the edit controls, signing and saving (tests run kcSetCore in node)
 def edit_js():
-    """Get-KitSettingsEditJs: kcSetCore signs an edits doc and POSTs it to the local server; the UI opens a control per type under the row."""
+    """Emit dashboard JS (`kcSetCore`) that signs setting edits and POSTs them to the local server."""
     with open(osp.join(osp.dirname(__file__), 'settings-edit.js'), encoding='utf-8') as fh:
         return re.sub(r'\A(//[^\n]*\n)+', '', fh.read()).rstrip('\n')   # the section marker is not page JS (ps1 parity)
 
@@ -34,7 +34,7 @@ def layer(p):
 
 
 def edit_parts(setx, e=html.escape, prm=()):
-    """Get-KitSettingsEditParts: rows by key, facet chips (AND across facets, OR within), the edit note + JSON, the page token."""
+    """Assemble settings-edit UI rows, facet chips, edit note + JSON payload, and page token."""
     rows = {}
     for r in (setx or {}).get('rows') or []:
         if r:
@@ -69,7 +69,7 @@ def edit_parts(setx, e=html.escape, prm=()):
 
 
 def key_rows(p, skip, tv, hm):
-    """Get-KitSettingsKeyRows: rows of keys no learned param row shows; a map with entries = a header row, each entry its own row <map>.<entry>."""
+    """Build settings-edit rows for non-learned keys, expanding dict maps into header + per-entry rows."""
     out = []
     for r in [r for r in p['rows'].values() if not p['prmK'].get(str(r.get('k'))) and not (skip or {}).get(str(r.get('k')))]:
         lyx, hd = p['ly'](r), int(r.get('n') or 0) > 0
@@ -84,7 +84,7 @@ def key_rows(p, skip, tv, hm):
 
 
 def supervise_settings(params=()):
-    """Get-KitSuperviseSettings: effective supervise.* settings: kit.example.json defaults, local overrides (with the default), supervise.* params."""
+    """Return effective supervise.* settings combining defaults, local overrides, and supervise.* dynamic params."""
     def js(v):
         return v if isinstance(v, (str, int, float, bool)) or v is None else json.dumps(v, separators=(',', ':'))
     out = {}

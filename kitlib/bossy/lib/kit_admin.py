@@ -4,8 +4,8 @@ Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | land board|t
 Land: `board` puts a ready branch on the train (a detached `land conduct` lands boarded branches together: one build, one test pass, bisect,
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
-Sections: L20 helpers · L53 health · L71 mirrors · L142 org layer · L302 browser policy · L392 impact gate · L556 prepush ·
-  L636 land · L793 land train · L1302 weekly tests · L1410 state lint · L1440 precommit · L1495 health verb"""
+Sections: L20 helpers · L53 health · L72 mirrors · L145 org layer · L306 browser policy · L398 impact gate · L562 prepush ·
+  L643 land · L800 land train · L1309 weekly tests · L1418 state lint · L1450 precommit · L1506 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -38,7 +38,7 @@ def _kitbag(*a, timeout=300):
 
 
 def main_root():
-    """Use-KitMainRoot: the main clone is the kit root of gate paths (a kit worktree reads its main clone's runtime)."""
+    """Return the main clone root path for gate paths (worktrees read runtime from their main clone)."""
     return paths.main_clone(_root())
 
 
@@ -52,6 +52,7 @@ def _in_worktree():
 
 # ---- health: the weekly audit nudge (kitAudit.everyDays; 0 = off), quiet while a kitty works
 def health_lines_audit():
+    """Return overdue kitty audit reminder line for SessionStart health when past kitAudit.everyDays."""
     every = util.fparam('kitAudit.everyDays', 7)
     if every <= 0:
         return None
@@ -70,6 +71,7 @@ def health_lines_audit():
 
 # ---- mirrors: kitMirrors = kit remotes that follow origin/main (no network: refs as last fetched or pushed)
 def mirror_state(kit=None):
+    """Compare main kit checkout and branches against origin mirror state."""
     kit = kit or _root()
     o = _git1('rev-parse', '-q', '--verify', 'refs/remotes/origin/main', root=kit)
     if not o:
@@ -123,6 +125,7 @@ def health_lines_mirror():
 
 
 def supervise_flags_mirror(auto_fix=False):
+    """Emit supervise flags when main kit checkout is behind or ahead of origin mirror."""
     if _in_worktree():   # a kit worktree: the main clone's sweep does it
         return []
     bad = [m for m in mirror_state() if m['state'] != 'ok']
@@ -250,6 +253,7 @@ def update_org_skills():
 
 
 def health_lines_org():
+    """Return SessionStart health line reminding about org-layer drift or setup when needed."""
     ol, out = org_layer(), []
     if ol['state'] == 'missing':
         out.append(f"org layer missing ({_no_cred(ol['repo'])}): bossy.py setup clones it (SETUP.md \"Org layer\")")
@@ -301,6 +305,7 @@ def setup_lines_org(undo=False, clean=False):
 
 # ---- browser policy: browsers.chromePolicies -> HKCU\Software\Policies\<key> (setup -BrowserPolicy [-Undo] [-Clean])
 def set_browser_policy(undo=False, root=r'Software\Policies'):
+    """Apply (or remove with undo=True) configured Chrome/Edge enterprise policy registry values."""
     pol = config.setting('browsers.chromePolicies', None)
     if not isinstance(pol, dict) or not pol:
         return None
@@ -372,6 +377,7 @@ def browser_model_dirs():
 
 
 def browser_model_line(clean=False):
+    """Report (and optionally clean with clean=True) Chrome/Edge browser AI model cache size."""
     dirs = browser_model_dirs()
     if not dirs:
         return None
@@ -391,7 +397,7 @@ def setup_lines_browser(undo=False, clean=False):
 
 # ---- impact gate: a kit/* branch commits only files its impact receipts cover (same blob); a push to main also needs their areas green
 def impact_gate(stage, blobs, tree='', sha=''):
-    """Test-KitImpactGate: hit lines (empty = pass). blobs: {path: blob sha ('' = deleted)}. Escape: KIT_IMPACT_OK=<decision id>, logged."""
+    """Evaluate pre-commit/pre-push impact and coverage gates on kit/* branches; returns list of block reasons."""
     root = _root()
     br = _git1('rev-parse', '--abbrev-ref', 'HEAD')
     if sha and _git('merge-base', '--is-ancestor', sha, 'refs/remotes/origin/main')[0] == 0:   # already on origin/main: a mirror push
@@ -566,6 +572,7 @@ def push_blobs(base, head, root=None):
 
 
 def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
+    """Git pre-push hook verifying branch protection, lint, and impact-gate test receipts."""
     root, zero, hits = _root(), '0' * 40, []
     raw = '' if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
     ups = [dict(lsha=p[1], rref=p[2], rsha=p[3]) for p in (ln.split() for ln in raw.splitlines() if ln.strip()) if len(p) >= 4 and p[1] != zero]
@@ -635,8 +642,7 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
 
 # ---- land: one kit/* branch at a time rebases, tests and pushes main; FIFO lock entry with a board session (_kit.gate locks)
 def dir_tests_running(d, h=None):
-    """Test-KitDirTestsRunning: a live python process running the worktree d's kitlib/tests/kit_tests.py (a background wait writes no
-    transcript) keeps the land turn and restarts the grace clock (gate.lock_holder_ok calls it during a land sweep)."""
+    """Return True if a live Python process is running `kit_tests.py` inside worktree d."""
     if not d or not osp.isdir(d):
         return False
     want = osp.normcase(osp.abspath(osp.join(d, 'kitlib', 'tests', 'kit_tests.py')))
@@ -660,7 +666,7 @@ def dir_tests_running(d, h=None):
 
 
 def land_line(st):
-    """Get-KitLandLine: the holder, then the waiters by time."""
+    """Return active land lock queue: held holder followed by waiters sorted by timestamp."""
     held = (st.get('held') or {}).get(LAND)
     wait = sorted([w for w in st.get('waiting') or [] if w.get('lock') == LAND], key=lambda w: util.parse_at(w.get('at')) or util.now())
     return [x for x in [held] + wait if x]
@@ -742,7 +748,7 @@ def update_land(action, agent='', session='', branch='', dir_='', pid=0, at=''):
 
 
 def land_gate(branch):
-    """Test-KitLandGate: a pre-push hit while another branch is first in line."""
+    """Pre-push gate blocking branch push while another branch holds the front of the land line."""
     from _kit import gate
     line = _with_main(lambda: land_line(gate.lock_state()))
     hd = line[0] if line else None
@@ -753,6 +759,7 @@ def land_gate(branch):
 
 
 def land(action: Literal['board', 'take', 'release', 'status', 'conduct', 'unboard'], *, agent='', session='', dir_='', after: list = None, alone: bool = False):
+    """Coordinate `bossy.py land` lock and train queue actions."""
     if action in ('take', 'board') and not (agent and session and dir_):
         cli.stop('usage: bossy.py land board|take -Agent <RUN-ID> -Session <board session> -Dir <kit worktree> [-After <branch,..>] [-Alone]'
                  ' | release -Agent <RUN-ID> [-Session <s>] | status | conduct | unboard [-Agent <RUN-ID>]')
@@ -800,7 +807,7 @@ def train_file():
 
 
 def train_state(fn=None):
-    """Get / Update-KitTrainState {boarded: [entry], run: {pid, start, phase, branches}, stopped, trains: [last 20]}; fn(s) edits under a lock."""
+    """Read or lock-update `land-train.json` `{boarded, run, stopped, trains}`."""
     f = train_file()
     if fn is None:
         s = jsonio.read_json(f) if osp.exists(f) else None
@@ -814,7 +821,7 @@ def train_state(fn=None):
 
 
 def train_order(entries):
-    """Get-KitTrainOrder: boarding time, each -After branch (when boarded) before its dependant; a cycle falls back to boarding time."""
+    """Order boarded train entries by dependency edges (-After) and boarding timestamp."""
     left, out = sorted(entries, key=lambda e: str(e.get('at') or '')), []
     names = {e.get('branch') for e in left}
     while left:
@@ -853,8 +860,7 @@ def train_bisect(kept, failed, touches, retest):
 
 
 def land_waiting(agent='', session=''):
-    """Get-KitLandWait: True = queued in the land line or boarded on the train now; else the stamp its last wait ended (HELD since,
-    or its train's end), '' = none. Waiting is no step time (budget.stepHours counts from that stamp)."""
+    """Return True if agent/session is currently queued/boarded on land, else the stamp of its last completed land wait (or '')."""
     from _kit import gate
 
     def hit(x):
@@ -889,6 +895,7 @@ def train_dir():
 
 
 def train_lines():
+    """Format current land-train conductor status, boarded queue, and recent landed/bounced results."""
     s = train_state()
     out, r = [], s.get('run') or {}
     if s.get('stopped'):
@@ -923,7 +930,7 @@ def lander_red(dir_, br):
 
 
 def land_board(agent, session, dir_, br, after, alone):
-    """Add-KitTrainEntry: a ready branch (clean, committed, its pick green on HEAD) boards the train; the conductor starts if none runs."""
+    """Board a clean, green-tested kit/* branch onto the land train and start conductor if idle."""
     if _git('status', '--porcelain', '-uno', root=dir_)[1]:
         print(f'LAND NOT READY {br}: uncommitted changes: crafty.py wt commit first')
         return 1
@@ -1015,7 +1022,7 @@ def land_unboard(agent=''):
 
 
 def ensure_conductor():
-    """Start-KitTrainConductor: one detached `land conduct` per machine unless one lives or the train is stopped; '' or a note."""
+    """Ensure detached `land conduct` conductor process is running unless train is stopped or empty."""
     s = train_state()
     r, stp = s.get('run') or {}, s.get('stopped') or {}
     t_stop = util.parse_at(stp.get('at'))
@@ -1059,7 +1066,7 @@ def _notify(e, text):
 
 
 def conduct():
-    """Invoke-KitTrainConductor (detached): while anyone is boarded: take kit-land, run one train, release."""
+    """Detached land-train loop acquiring kit-land, merging boarded branches, running red tests, bisecting on failure, and pushing."""
     me = dict(pid=os.getpid(), start=proc.pid_start(os.getpid()), at=paths.kit_stamp(), phase='start')
 
     def claim(s):
@@ -1306,7 +1313,7 @@ def _green_lines():
 
 
 def green_tree_date(tree):
-    """Get-KitGreenTreeDate: the tree's stamp date ('-' = no date), '' = not stamped."""
+    """Read recorded green-tree test date ('-' if undated, '' if unrecorded)."""
     gl = [x for x in _green_lines() if x.split(' ')[0] == tree]
     if not gl:
         return ''
@@ -1327,7 +1334,7 @@ def full_tests_state():
 
 
 def weekly_tests(idle):
-    """Invoke-KitWeeklyTests: read a finished run once (lines for supervise), start the next when idle and due."""
+    """Manage weekly full kit-tests execution and report finished run results for supervise."""
     kt = osp.join(_root(), 'kitlib', 'tests', 'kit_tests.py')
     if os.environ.get('KIT_TESTS_SNAPSHOT') or not osp.exists(kt):   # inside a test run: never
         return []
@@ -1396,6 +1403,7 @@ def weekly_tests(idle):
 
 
 def health_lines_full_tests():
+    """Return SessionStart reminder line if full kit-tests run is overdue."""
     days = util.fparam('kitTests.fullEveryDays', 7)
     if days <= 0:
         return None
@@ -1412,6 +1420,7 @@ _STATE_LINT = {}
 
 
 def supervise_prefetch_state_lint():
+    """Prefetch state/lint check outcome for supervise sweep."""
     from _kit import leases, net
     try:
         since = str(3 * int(leases.beat_minutes()))
@@ -1424,6 +1433,7 @@ def supervise_prefetch_state_lint():
 
 
 def supervise_flags_state_lint(auto_fix=False):
+    """Emit supervise flags for kit config/state lint failures."""
     from _kit import net
     r = _STATE_LINT.pop('run', None)
     if not r:
@@ -1439,12 +1449,13 @@ def supervise_flags_state_lint(auto_fix=False):
 
 # ---- precommit: section maps, agents' Character / tools lines, node --check, impact gate, lint (.githooks/pre-commit)
 def _unstaged(root, path):
-    """Test-UnstagedEdits: never stage the user's changes."""
+    """Return True if a path has unstaged working-tree edits so hooks never auto-stage user changes."""
     r = proc.run_exe('git', ['-C', root, 'status', '--porcelain', '--', path])
     return any(len(x) > 1 and x[1] != ' ' for x in str(r.out or '').splitlines())
 
 
 def precommit():
+    """Git pre-commit hook verifying lint, tools/sections sync, and impact coverage gates."""
     root = _root()
     if not proc.python_exe():
         print('pre-commit: BLOCKED - python is not installed (kitbag lint / flow cannot run)')
@@ -1492,9 +1503,9 @@ def precommit():
     return 0
 
 
-# ---- health verb: the SessionStart hook (bossy.py Invoke-Health); no network but the 10-min fetch (-Fetch)
+# ---- health verb: the SessionStart hook; skips network except optional -Fetch (10-min cached)
 def set_bash_python(env_file=None):
-    """Set-KitBashPython: the real python first on Git Bash's PATH (Claude Code sources CLAUDE_ENV_FILE before each Bash command)."""
+    """Ensure real python.exe precedes shims on Git Bash PATH via CLAUDE_ENV_FILE."""
     env_file = env_file or os.environ.get('CLAUDE_ENV_FILE')
     exe = proc.python_exe()
     if os.name != 'nt' or not env_file or not exe or not osp.isabs(exe):
@@ -1531,7 +1542,7 @@ def _health_kit_lines(kit):
 
 
 def health(*, flow=False, fetch=False, checks=False):
-    """Invoke-Health: SessionStart lines (bossy Events) as the hook JSON; -Checks: lint + tools (background); -Flow / -Fetch: the fetch."""
+    """Run SessionStart health checks and return hook JSON (-Checks runs background lint/tools; -Flow/-Fetch updates graph/origin)."""
     from bossy.lib import hooks
     kit = paths.KIT_DIR
     py = proc.python_exe()

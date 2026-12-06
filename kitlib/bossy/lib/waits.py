@@ -11,7 +11,7 @@ from bossy.lib import util
 
 # ---- waits: test lock (not the landing queue: its waiters keep working) and phone waits at least cap_min old; QA packages past their learned time
 def waits_over_cap(now, cap_min):
-    """Get-KitWaitsOverCap -> [{agent, why, min, holder, next}]."""
+    """Identify agents exceeding configured wait time caps -> [{agent, why, min, holder, next}]."""
     out = []
     st = gate.lock_state() or {}
     phones = [p for p in util.read_json_files(paths.kit_path('phones')) if p.get('lane') and p.get('agent') and p.get('agent') != '__stopping__']
@@ -39,7 +39,7 @@ def waits_over_cap(now, cap_min):
 
 
 def qa_slow(now):
-    """Get-KitQaSlow: a pokey seat (one per QA package) older than qa.packageMinutes for its lane -> [{agent, kind, min, expect, now}]."""
+    """Detect pokey seats held longer than qa.packageMinutes -> [{agent, kind, min, expect, now}]."""
     board = [b for b in util.read_json_files(paths.kit_path('board')) if b.get('status') != 'left']
     out = []
     for s in [s for s in util.read_json_files(osp.join(paths.kit_path('qa-seats'), 'seats')) if s.get('since') and s.get('kind')]:
@@ -55,7 +55,7 @@ def qa_slow(now):
 
 
 def deploy_idle(now, min_):
-    """Get-KitDeployIdle: a schedule target done (a running CI target: its run asked, at most 4 calls a sweep) min_+ ago, no deploy record since."""
+    """Detect scheduled deploy targets whose pipeline finished >=min_ ago without a follow-up deploy record."""
     import datetime
     recs = [r for r in log.read_log(['deploy-log'], now - datetime.timedelta(days=2)) if r.get('event') == 'record']
     who = [b.get('agent') for b in util.read_json_files(paths.kit_path('board')) if b.get('status') != 'left' and str(b.get('type')) == 'opsy']
@@ -93,7 +93,7 @@ _BG = re.compile(r'background with ID: (\w+)|background \(ID: (\w+)\)|<task-id>(
 
 
 def stalled_waits(now, min_):
-    """Get-KitStalledWaits: the last model text says it waits, every background task it started has ended, idle min_+ -> [{agent, min, said}]."""
+    """Detect agents stalled waiting after all their background tasks completed -> [{agent, min, said}]."""
     out = []
     for b in [b for b in util.read_json_files(paths.kit_path('board')) if b.get('status') != 'left' and b.get('transcript')]:
         t = str(b['transcript'])
@@ -130,7 +130,7 @@ def stalled_waits(now, min_):
 
 # ---- flags: supervise rows
 def supervise_flags_waits(auto_fix=False, at=None):
-    """Get-KitSuperviseFlagsWaits -> supervise flag rows {level, what, kind, who, age, problem, action}."""
+    """Collect supervise wait-related WATCH/ACT flag rows -> [{level, what, kind, who, age, problem, action}]."""
     at = at or util.now()
     cap = util.fparam('supervise.stuckMinutes')
     out = []

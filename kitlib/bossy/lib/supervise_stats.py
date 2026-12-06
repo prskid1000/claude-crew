@@ -1,11 +1,11 @@
-"""Supervise stats (port of bossy/lib/supervise_stats.py): the supervise page's history data from the logs the kit already writes:
+"""Supervise stats: history metrics aggregated from kit logs:
 the build gate per kind, lease waits per resource, CPU + RAM per lane process, disk writes per owner (flags + the daily budget),
 test-run results, flags per hour, agent shell progress, the statistics reset (bossy.py stats), the PARITY next batch and FAULTS flags.
-The HTML cards / drawer / popover renderers stay with the page generator (Write-KitSuperviseHtml, supervise_resources).
+The HTML cards / drawer / popover renderers live in supervise_resources (`write_supervise_html`).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L22 helpers · L141 gate · L252 waits · L340 cpu · L463 writes (owner 2026-11-18 · L1337 flags · L1393 shells ·
-  L1550 parity + faults · L1628 cards · L3283 page assets
+Sections: L22 helpers · L143 gate · L254 waits · L342 cpu · L465 writes (owner 2026-11-18 · L1339 flags · L1395 shells ·
+  L1551 parity + faults · L1629 cards · L3279 page assets
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -21,7 +21,7 @@ _TD = datetime.timedelta
 
 # ---- helpers: params, times, process snapshot
 def param(key, default=None):
-    """Get-KitParam (bossy.lib.supervise.param: _kit.params; default None = the registry default)."""
+    """Read a numeric parameter via bossy.lib.supervise.param."""
     try:
         from bossy.lib import supervise
         return supervise.param(key, default)
@@ -52,6 +52,7 @@ def hour0(now):
 
 
 def num(v, d=0.0):
+    """Coerce a value to float, returning default `d` on conversion failure."""
     try:
         return float(v)
     except (TypeError, ValueError):
@@ -59,7 +60,7 @@ def num(v, d=0.0):
 
 
 def mask(s):
-    """Protect-KitText."""
+    """Mask sensitive text before writing to logs or UI output."""
     return log.mask(s) if s else s
 
 
@@ -76,7 +77,7 @@ _SNAP = {'at': 0.0, 'rows': None}
 
 
 def sweep_procs():
-    """Get-KitSweepProcs: one snapshot per sweep (30 s memo) -> [{Id, ParentId, Name, CommandLine, Created, Cpu, WorkingSet}]."""
+    """Return one process snapshot per sweep (30 s cache): [{Id, ParentId, Name, CommandLine, Created, Cpu, WorkingSet}]."""
     if _SNAP['rows'] is not None and time.time() - _SNAP['at'] < 30:
         return _SNAP['rows']
     rows = []
@@ -95,13 +96,13 @@ def sweep_procs():
 
 
 def agent_cli(p):
-    """Test-KitAgentCli: an agent CLI process (claude, or node running claude-code)."""
+    """Return True if a process record is an agent CLI process (claude or node running claude-code)."""
     n, c = str(p.get('Name') or ''), str(p.get('CommandLine') or '')
     return bool(re.match(r'(?i)^claude(\.exe)?$', n) or (re.match(r'(?i)^node(\.exe)?$', n) and re.search(r'(?i)claude-code|@anthropic-ai[\\/]claude|[\\/]claude(\.exe|\.js|\.mjs)?(\s|"|$)', c)))   # ref-ok: the agent CLI's own file names
 
 
 def stats_cutoff():
-    """Get-KitStatsCutoff (usage.py): the statistics reset, datetime.min when none."""
+    """Return the statistics reset timestamp from usage.py, or datetime.min when unset."""
     try:
         from bossy.lib import usage
         return dt(usage.stats_cutoff()) or _D.min
@@ -120,7 +121,7 @@ def cpu_groups():
 
 
 def gate_ledger():
-    """Get-KitGateLedger: _kit.gate.gate_ledger, else the build-gate folder (one <pid>.json per running gated command)."""
+    """Return the build-gate ledger folder path."""
     try:
         from _kit import gate
         return gate.gate_ledger()
@@ -129,6 +130,7 @@ def gate_ledger():
 
 
 def json_dir(d, skip=()):
+    """Read all non-empty JSON object files in directory `d`, skipping filenames in `skip`."""
     out = []
     for f in sorted(os.listdir(d)) if osp.isdir(d) else []:
         if f.endswith('.json') and f not in skip:
@@ -147,7 +149,7 @@ SEAT_RX = r'(^|[\\/])qa-seats$'   # a QA seat lease goes through the gate ledger
 
 
 def gate_group(kind, who):
-    """Get-KitGateGroup: a build kind -> its card row (gate.labels first, then the built-in presets, else the kind)."""
+    """Map a build kind to its gate card group via gate.labels or built-in presets."""
     if re.search('localenv-', who or '', re.I):
         return 'env deploy'
     if not _GATE_LABELS:
@@ -160,7 +162,7 @@ def gate_group(kind, who):
 
 
 def builds_by_owner(ends):
-    """Get-KitBuildsByOwner: builds per owner from builds-log end lines (QA seats aside), most first."""
+    """Count today's completed builds per owner (excluding QA seats), sorted descending."""
     by = {}
     for x in ends:
         if not x or not x.get('owner') or re.search(SEAT_RX, str(x.get('project') or '')):
@@ -175,7 +177,7 @@ def builds_by_owner(ends):
 
 
 def gate_stats(now=None, resources=(), stats_from=None):
-    """Get-KitGateStats: per group running / queued now, done today, avg / peak wait, RAM, hourly heatmap; lanes, emulators, browsers."""
+    """Compute gate group stats, hourly heatmap, lanes, emulators, and browsers."""
     now = now or _D.now()
     stats_from = stats_from or _D.min
     h0 = hour0(now)
@@ -270,7 +272,7 @@ def _grep_json(file, pat, h0):
 
 
 def lease_waits(now=None, stats_from=None):
-    """Get-KitLeaseWaits: rows {name, n, min, max, hours = 24 x [ended, minutes, longest, who]} from leases / builds / env logs + open waits."""
+    """Aggregate resource lease waits across the last 24 hours plus currently open waits."""
     now = now or _D.now()
     stats_from = stats_from or _D.min
     h0 = hour0(now)
@@ -339,7 +341,7 @@ def lease_waits(now=None, stats_from=None):
 
 # ---- cpu: CPU % per lane process tree, agent sessions, kit scripts and the top other processes, from one snapshot per sweep
 def update_cpu_stats(prior, now=None, shells=(), resources=(), dirs=None):
-    """Update-KitCpuStats: a sample {at, s, all, g, m, top, o, u?} per sweep against the last snapshot (60 s..2 h apart); 24 h kept."""
+    """Compute a CPU sample `{at, s, all, g, m, top, o, u?}` per sweep against the prior snapshot (60 s..2 h apart; 24 h retained)."""
     now = dt(now) or _D.now()   # naive local like the stamps and process starts (the sweep passes an aware time)
     prior = prior if isinstance(prior, dict) else {}
     dirs = kit_dirs() if dirs is None else dirs
@@ -463,7 +465,7 @@ def _list(v):
 # ---- writes (owner 2026-11-18: no work that writes huge data): bytes written per process since the last beat, per owner over the
 # last hour; est. = the process's share of all process I/O x the disks' real writes; a tracer (writes.tracer) replaces every estimate
 def write_procs():
-    """Get-KitWriteProcs: the sweep's processes + Write (bytes); none off Windows."""
+    """Return sweep processes augmented with cumulative write bytes (Windows only)."""
     if not IS_WIN:
         return []
     try:
@@ -480,7 +482,7 @@ def write_procs():
 
 
 def disk_written():
-    """Get-KitDiskWritten: bytes written to all physical disks since boot; None off Windows or without counters."""
+    """Return total bytes written across physical disks since boot, or None if unavailable."""
     if not IS_WIN:
         return None
     try:
@@ -491,7 +493,7 @@ def disk_written():
 
 
 def write_tracer_conf():
-    """Get-KitWriteTracerConf: writes.tracer {csv, time, kind, process, folder, file, mb, disk} (writes.tracerCsv: the older csv key)."""
+    """Read disk-write tracer configuration (`writes.tracer`)."""
     c = config.setting('writes.tracer', None)
 
     def v(k, d):
@@ -513,7 +515,7 @@ def _sec0(t):
 
 
 def read_write_tracer(conf, now, since=None):
-    """Read-KitWriteTracer: the tracer's disk writes in (since, now] -> {oldest, newest, rows [{t, p, f, x, mb}], flushes}; None = no tracer."""
+    """Read tracer disk writes in `(since, now]` -> `{oldest, newest, rows [{t, p, f, x, mb}], flushes}`, or None."""
     since = since or now - _TD(hours=1)
     if isinstance(conf, str):
         cf = write_tracer_conf()
@@ -559,7 +561,7 @@ def read_write_tracer(conf, now, since=None):
 
 
 def write_exe(name, cmd):
-    """Get-KitWriteExe: a command's executable without folder and .exe."""
+    """Return the lower-case executable stem for a command line."""
     m = re.match(r'^(?:"(?:[^"]*[\\/])?(?P<x>[^"\\/]+?)(?:\.exe)?"|(?:\S*[\\/])?(?P<y>[^\s\\/]+?)(?:\.exe)?(?:\s|$))', cmd or '', re.I)
     if m:
         return m.group('x') or m.group('y')
@@ -570,7 +572,7 @@ _NICE = {'msedge': 'Edge', 'chrome': 'Chrome', 'brave': 'Brave', 'firefox': 'Fir
 
 
 def write_label(name, cmd):
-    """Get-KitWriteLabel: a process's short label (browser + CDP port, DB server + data folder, runtime + script / jar / module / class)."""
+    """Format a short writer label for a process (browser + CDP port, DB server + data dir, or runtime + target)."""
     cmd = cmd or ''
     b = write_exe(name, cmd)
 
@@ -606,7 +608,7 @@ def write_label(name, cmd):
 
 
 def write_dirs(cmd):
-    """Get-KitWriteDirs: the folders a command names (a DB server: its data folder only), at most 3, never a drive root."""
+    """Extract up to 3 non-root directory paths referenced in a command line."""
     cmd = cmd or ''
     for o in ('datadir', 'defaults-file'):
         m = re.search(rf'--{o}[= ](?:"(?P<d>[^"]+)"|(?P<e>\S+))', cmd, re.I)
@@ -633,7 +635,7 @@ def write_dirs(cmd):
 
 
 def write_folder_in(folder, dirs):
-    """Test-KitWriteFolderIn: under a dir, or a cut tracer folder (4+ parts) above it."""
+    """Return True if a path matches a configured folder or truncated tracer folder prefix."""
     fb = folder.rstrip('\\') + '\\'
     for d in dirs:
         db = d.rstrip('\\') + '\\'
@@ -643,7 +645,7 @@ def write_folder_in(folder, dirs):
 
 
 def write_class(w, dirs):
-    """Get-KitWriteClass: a write no row takes -> [class label, kit-owned 0/1] by folder."""
+    """Classify an unmatched write path into [class_label, kit_owned]."""
     f = str(w.get('f') or '')
     if re.match(r'^[A-Za-z]:\\\$(Mft|MftMirr|LogFile|BitMap|Secure|Extend|UsnJrnl)', f):
         return [f'NTFS metadata {f[:2].upper()}', 0]
@@ -664,7 +666,7 @@ _DB_RX = r'--(?:datadir|defaults-file)[= ]'
 
 
 def tracer_share(tracer, s1, e1, rows, dirs=()):
-    """Get-KitTracerShare: {label: disk GB} of the tracer rows in (s1, e1] over a sample's rows; '@new' = {class label: kit-owned}."""
+    """Compute per-label disk write GB shares from tracer CSV rows in `(s1, e1]`."""
     out = {'@new': {}}
     for r in rows:
         out[str(r['n'])] = 0.0
@@ -694,7 +696,7 @@ def tracer_share(tracer, s1, e1, rows, dirs=()):
 
 
 def write_rows(s):
-    """Get-KitWriteRows: a sample's owner rows (rows from before 2026-11-19, no k: old labels mapped)."""
+    """Return write sample owner rows with normalized kit-ownership tags."""
     out = []
     for w in (s.get('w') or []) if isinstance(s, dict) else []:
         if not w:
@@ -717,7 +719,7 @@ def write_rows(s):
 
 
 def update_write_stats(prior, now, procs, owners=(), disk=None, tracer=None, dirs=()):
-    """Update-KitWriteStats: -> {at, acc, samples, hour, flags, redo}; a sample = {at, s, m, e?, t?, x?, w: [{n, a, g, c, k, f?}]}."""
+    """Update disk write stats -> `{at, acc, samples, hour, flags, redo}`."""
     prior = prior if isinstance(prior, dict) else {}
     os_root = r'(?i)^(System|Idle|smss|csrss|wininit|winlogon|services|svchost|explorer|userinit|init|systemd|launchd)(\.exe)?$'
 
@@ -939,7 +941,7 @@ def _g(v):
 
 
 def write_owners(res, shells=()):
-    """Get-KitWriteOwners: owners from this sweep: resources (an env service with no pid: the pid on its port), agent shells, lanes."""
+    """Resolve current write owners from resource leases, agent shells, and wt pool lanes."""
     rs = [r for r in res if r]
     lsn = {}
     if any(not r.get('pid') and r.get('port') for r in rs):
@@ -972,7 +974,7 @@ def write_owners(res, shells=()):
 
 
 def supervise_flags_writes(auto_fix=False, sw=None):
-    """Get-KitSuperviseFlagsWrites (hook): <runtime>/cache/supervise-writes.json between beats; WRITES flags + the daily budget ACT."""
+    """Supervise hook: update cached disk write sweep and return WRITES flags plus daily budget ACT."""
     cf = osp.join(paths.kit_path('cache', create=True), 'supervise-writes.json')
     if not IS_WIN:
         if not osp.exists(cf):
@@ -1004,6 +1006,7 @@ def supervise_flags_writes(auto_fix=False, sw=None):
 
 
 def read_jsonl(f):
+    """Read valid JSON objects from each line of a `.jsonl` file."""
     out = []
     if osp.isfile(f):
         with open(f, encoding='utf-8', errors='replace') as fh:
@@ -1016,7 +1019,7 @@ def read_jsonl(f):
 
 
 def write_budget_flag(view):
-    """Get-KitWriteBudgetFlag: today's kit-owned GB over writes.kitBudgetGBPerDay (0 = off) -> one ACT naming the top kit writers."""
+    """Raise an ACT flag if today's kit-owned disk writes exceed writes.kitBudgetGBPerDay."""
     bud = param('writes.kitBudgetGBPerDay')
     td = (view.get('days') or [None])[0]
     if bud <= 0 or not td or num(td.get('k')) < bud:
@@ -1034,7 +1037,7 @@ def _hk(h):
 
 
 def add_write_hours(samples, into):
-    """Add-KitWriteHours: a sample's GB spread over the clock hours it spans -> into[yyyyMMddHH] = {m, k, o: {label: GB}, t: {label: tag}}."""
+    """Distribute a write sample's GB across spanned clock hours in `into`."""
     for s in samples:
         if not s or not s.get('at'):
             continue
@@ -1091,7 +1094,7 @@ def compress_write_rows(rows, now):
 
 
 def update_write_history(file, samples, now, redo=()):
-    """Update-KitWriteHistory: closed clock hours since the file's last row -> one line each; a new day compacts; redo hours rewritten."""
+    """Append closed clock hours since the last write-history row and compact new days."""
     hist = read_jsonl(file)
     last = hist[-1] if hist else None
     last_at = dt((last or {}).get('at')) or _D.min
@@ -1131,8 +1134,7 @@ def update_write_history(file, samples, now, redo=()):
 
 
 def write_view(samples, hist, now, top=8):
-    """Get-KitWriteView: the card's numbers: 24 h per owner (top by 7-day total, the rest 'others') under the machine and its kit share;
-    7 days x 24 h of the machine; now / peak / avg / day / d7 / d30 per row."""
+    """Compute dashboard disk-write card summary (24 h per owner, 7x24 heatmap, now/peak/avg/day/d7/d30)."""
     live, hm, dm = {}, {}, {}
     add_write_hours(samples, live)
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -1231,12 +1233,12 @@ def write_view(samples, hist, now, top=8):
 
 # ---- data helpers of the page (the HTML card renderers, popover JS / CSS and bands stay with the page generator port)
 def heat_shade(f):
-    """Get-KitHeatShade: a share 0..1 -> cell shade % (square root; 0 = blank)."""
+    """Map a 0..1 share to a heatmap cell shade percentage."""
     return int(round(25 + 75 * min(1.0, f) ** 0.5)) if f > 0 else 0
 
 
 def heat_num(v):
-    """Format-KitHeatNum: 0 / none blank, under 10 one decimal, else whole."""
+    """Format heatmap numbers: 0/None blank, <10 one decimal, otherwise integer."""
     if v is None or num(v) <= 0:
         return ''
     d = num(v)
@@ -1247,7 +1249,7 @@ _HOLDER = {}
 
 
 def holder_task(holder):
-    """Get-KitHolderTask: a lease holder text -> the task(s) it works on (QA items of the newest runs, board items / run)."""
+    """Resolve task id(s) associated with a lease holder label."""
     c = _HOLDER
     if 'qa' not in c:
         qd = paths.kit_path('qa-runs')
@@ -1292,7 +1294,7 @@ def split_holder(by):
 
 
 def param_days(now, days=7, top=16):
-    """Get-KitParamDays: learned keys changed in `days` days (params-changes), newest change first; per day None or {f, t, c}."""
+    """Return recent learned parameter changes across the requested window of days."""
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     frm = today - _TD(days=days - 1)
     rs = [r for r in read_jsonl(paths.kit_path('params-changes'))[-5000:] if r.get('key') and dt(r.get('at')) and frm <= dt(r['at']) <= now]
@@ -1316,7 +1318,7 @@ _LABEL_IDS = set()
 
 
 def format_label(text, humanize=False):
-    """Format-KitLabel: sentence case unless the first word is an id (crew type, workflow, unit, camelCase, digits, punctuation)."""
+    """Sentence-case display label unless the first token is a known id, unit, camelCase token, digit, or punctuation."""
     if not _LABEL_IDS:
         mf = (jsonio.read_json(osp.join(config.conf().kit, 'kitlib', 'crafty', 'kit.example.json'), {}) or {}).get('_manifest') or {}
         _LABEL_IDS.update(x.lower() for x in list((mf.get('agents') or {}).keys()) + list((mf.get('workflows') or {}).keys()) +
@@ -1336,7 +1338,7 @@ def format_label(text, humanize=False):
 
 # ---- flags: distinct ACT / WATCH / FIXED flags per clock hour, 24 h: [{h: yyyyMMddHH, f: [{l, k = kind, y = key, t = text}]}]
 def flag_kind(what, kind=''):
-    """Get-KitFlagCells(...).kind: the flag's kind, else its leading CAPS words."""
+    """Return the category kind for a supervise flag cell."""
     try:
         from crafty.lib import supervise_report
         return str(supervise_report.flag_cells({'what': what, 'kind': kind}).get('kind') or '').strip()
@@ -1349,7 +1351,7 @@ def flag_kind(what, kind=''):
 
 
 def flag_hour(h):
-    """Get-KitFlagHour."""
+    """Bucket supervise flag counts by hour."""
     try:
         return _D.strptime(str(h), '%Y%m%d%H')
     except ValueError:
@@ -1357,7 +1359,7 @@ def flag_hour(h):
 
 
 def update_flag_hours(prior, now, flags):
-    """Update-KitFlagHours: this hour's distinct flags added (120 an hour at most), hours older than 24 dropped."""
+    """Append this hour's distinct flags (max 120/hour) and prune hours older than 24 h."""
     from bossy.lib import supervise_tick as tk
     now = dt(now)   # flag_hour() is naive local: an aware sweep time raised TypeError
     now = now or _D.now()
@@ -1392,7 +1394,7 @@ def update_flag_hours(prior, now, flags):
 
 # ---- shells: progress of agents' background shells (the sweep: supervise_resources.shell_sweep)
 def read_file_tail(path, n):
-    """Read-KitFileTail: the last n bytes of a file another process may be writing ('' when unreadable)."""
+    """Read up to the last `n` bytes of a potentially locked or actively appended file (returns '' if unreadable)."""
     try:
         with open(path, 'rb') as fh:
             fh.seek(0, 2)
@@ -1418,7 +1420,7 @@ def find_shell_output_path(text, tool_use_id):
 
 
 def shell_output(path):
-    """Get-KitShellOutput: size, last write, last non-empty line (4 KB tail, ANSI stripped, masked, 160 chars)."""
+    """Read shell log size, last modification time, and ANSI-stripped masked last non-empty line (160 chars)."""
     if not path or not osp.isfile(path):
         return None
     tail = re.sub(r'\x1b\[[0-9;?]*[A-Za-z]', '', read_file_tail(path, 4096))
@@ -1431,7 +1433,7 @@ def shell_output(path):
 
 
 def proc_sample(ids, ps_lines=None):
-    """Get-KitProcSample: CPU seconds + IO bytes (read + written) of these pids now; ps_lines: canned `ps -o pid= -o time=` output (tests)."""
+    """Sample CPU seconds and cumulative IO bytes for the specified PIDs."""
     ids1 = list(dict.fromkeys(int(i) for i in ids))
     if not ids1:
         return []
@@ -1500,7 +1502,7 @@ def tree_delta(trees, sampler, gap_seconds):
 
 
 def _md_table(cols, rows):
-    """Format-KitMdTable (crafty): a markdown table, | escaped."""
+    """Render rows as a Markdown table with escaped pipe characters."""
     try:
         from _kit import markdown
         return markdown.md_table(cols, rows)
@@ -1510,8 +1512,7 @@ def _md_table(cols, rows):
 
 
 def shells(*, json_: bool = False, gap_seconds: float = 2):
-    """bossy.py shells [-Json] [-GapSeconds n] (Invoke-Shells): the live agent shells with progress, then the ones ended within
-    supervise.finishedMinutes; read-only (no kill, nothing written)."""
+    """Inspect live and recently ended agent background shells (read-only)."""
     from bossy.lib import supervise_resources as sr
     sst = jsonio.read_json(paths.kit_path('supervise-state'), {}) or {}
     now0 = _D.now()
@@ -1554,7 +1555,7 @@ def _board(sw):
 
 
 def kitty_on(board, rx):
-    """Test-KitKittyOn: a live kitty (beat within supervise.kittyLiveHours) whose run or subject matches rx."""
+    """Return True if a live kitty session (beat within supervise.kittyLiveHours) matches `rx`."""
     hrs = param('supervise.kittyLiveHours', 6)
     now = _D.now()
     return any(b.get('status') != 'left' and dt(b.get('beat')) and (now - dt(b['beat'])).total_seconds() / 3600 < hrs and
@@ -1567,7 +1568,7 @@ def _kitbag(*args, timeout=120):
 
 
 def supervise_flags_parity(auto_fix=False, sw=None):
-    """Get-KitSuperviseFlagsParity (hook): steps.flags.parity on + kitbag.py parity next has open cells + no parity kitty live -> ACT."""
+    """Supervise hook: raise ACT when steps.flags.parity is on, parity cells remain open, and no parity kitty is live."""
     if str(config.setting('steps.flags.parity', 'off') or 'off') != 'on' or kitty_on(_board(sw), 'parity'):
         return []
     kit = config.conf().kit
@@ -1591,7 +1592,7 @@ def supervise_flags_parity(auto_fix=False, sw=None):
 
 
 def supervise_flags_faults(auto_fix=False, sw=None):
-    """Get-KitSuperviseFlagsFaults (hook): kitbag.py faults next has open items + no script-fault kitty live -> ACT (cached scriptFaults.scanMinutes)."""
+    """Supervise hook: raise ACT when open script faults exist and no script-fault kitty is live (cached scan)."""
     if kitty_on(_board(sw), 'script-?fault'):
         return []
     cf = osp.join(paths.kit_path('cache', create=True), 'faults-next.json')
@@ -1613,7 +1614,7 @@ def supervise_flags_faults(auto_fix=False, sw=None):
 
 
 def silent_run(name, silent_hours, quiet, now):
-    """Get-KitSilentRun: a run silent 2+ days with unfinished agents: one WATCH (quiet remembers it), then skipped."""
+    """Flag runs silent 2+ days with unfinished agents (emits WATCH once via quiet state)."""
     if silent_hours < 48:
         quiet.pop(name, None)   # alive again: a later silence flags anew
         return {'skip': False, 'flag': None}
@@ -1668,7 +1669,7 @@ def iso_o(t):
 
 
 def hour_head(h0, clock=False):
-    """Format-KitHourHead: every 6th clock hour over a heatmap, "now" over the last cell; clock: a calendar day, no "now"."""
+    """Format hour-of-day header labels every 6 hours, ending with 'now' unless rendered in clock mode."""
     out = []
     for hi in range(23 if clock else 18):
         t = h0 + _TD(hours=hi)
@@ -1680,7 +1681,7 @@ def hour_head(h0, clock=False):
 
 
 def drive_writes(days):
-    """Get-KitDriveWrites: writes.drives { csv, time, drive, gb, names } -> {<label>: {'yyyy-MM-dd': GB}} for the days asked."""
+    """Read per-drive write GB totals from the configured CSV log."""
     import csv as csvm
     c = config.setting('writes.drives', None) or {}
     f = str(c.get('csv') or '') if isinstance(c, dict) else ''
@@ -1714,7 +1715,7 @@ def _sum(vs):
 
 
 def disk_day_rows(h, w, drives=(), ddays=()):
-    """Get-KitDiskDayRows: Trends' Disk row group: writers GB per day (bar = kit share), each drive's real writes, free GB per drive."""
+    """Build the Disk heatmap row group for Trends (writers, per-drive writes, and free space)."""
     e = enc
     w = w or {}
     drv = [d for d in drives or [] if d and any(x is not None for x in d.get('free') or [])]
@@ -1779,7 +1780,7 @@ def disk_day_rows(h, w, drives=(), ddays=()):
 
 
 def heat_cell(a, text, tip, now, b=-1, btext=''):
-    """Format-KitHeatCell: THE heatmap cell: shade % (--a), its number, hi = dark shade; b >= 0: a split cell (top a, bottom b)."""
+    """Render a single heatmap cell shaded by `--a` (or split top/bottom `--a`/`--b` when `b >= 0`)."""
     hc = lambda s: ' hi' if s >= 55 else ''
     a, b = int(a), int(b)
     if not now and a <= 0 and not text and b <= 0 and not btext:
@@ -1792,7 +1793,7 @@ def heat_cell(a, text, tip, now, b=-1, btext=''):
 
 
 def heat_cells(hours, h0, aria, tip, cell=None, cls='', now_at=23):
-    """Format-KitHeatCells: 24 cells, now_at outlined; default shade and number = minutes in the hour; cell(hv) -> [shade, text[, shade B, text B]]."""
+    """Render a 24-cell hourly heatmap strip with `now_at` highlighted."""
     hs = list(hours or [])
     out = []
     for hi in range(24):
@@ -1807,14 +1808,14 @@ def heat_cells(hours, h0, aria, tip, cell=None, cls='', now_at=23):
 
 
 def heat_busy(hours, busy=None, last=12):
-    """Test-KitHeatBusy: one of the last 12 cells has data (busy(cell); default its first value)."""
+    """Return True if any of the last 12 heatmap cells contain nonzero data."""
     busy = busy or (lambda c: num((c if isinstance(c, (list, tuple)) else [c])[0] if (c if isinstance(c, (list, tuple)) else [c]) else 0) > 0)
     hs = list(hours or [])
     return any(busy(hs[i]) for i in range(max(0, len(hs) - last), len(hs)))
 
 
 def heat_rows(rows, what='rows', span='12 h'):
-    """Format-KitHeatRows: busy rows show; the rest fold into one "N idle rows" line; rows: {html, busy}."""
+    """Render busy heatmap rows openly and collapse idle rows into one expandable summary."""
     rs = [r for r in rows or [] if r]
     on = [r for r in rs if r.get('busy')]
     off = [r for r in rs if not r.get('busy')]
@@ -1830,7 +1831,7 @@ def heat_count(rows):
 
 
 def compact_num(v):
-    """Format-KitCompactNum: 10k+ compact (12k, 3.4M, 1.2B), 4916 -> 4.9k, else heat_num."""
+    """Format large counts compactly (`12k`, `3.4M`, `1.2B`, `4.9k`, or standard heat_num below 1k)."""
     if v is None:
         return ''
     d = num(v)
@@ -1851,8 +1852,7 @@ def _ix(v, i):
 
 
 def day_heat(rows, dates, what, tot_label='7 d'):
-    """Format-KitDayHeat: THE day heatmap: rows = series, columns = dates (the last = today), the row total right; row groups
-    ({hd, g, cn, ex}) fold; idle rows fold per group. A row: {n, sub, subh, title, v, t, tips, fmt, cls, zero, tx, dd, dt, sh, sb, sk, so, ft, fv, keep, gl, mk, id, quiet}."""
+    """Render the multi-day Trends heatmap grid with collapsible row groups and per-group idle row folding."""
     nd = len(dates or [])
     if not nd:
         return ''
@@ -1949,7 +1949,7 @@ def day_heat(rows, dates, what, tot_label='7 d'):
 
 
 def tiles(ts):
-    """Format-KitTiles: stat tiles {v, u, l, t (act | watch), tip, mk}; sentence-case caption and tooltip."""
+    """Render summary stat tiles `{v, u, l, t, tip, mk}` with sentence-case captions and tooltips."""
     out = []
     for t in [t for t in ts or [] if t]:
         v = ps(t.get('v'))
@@ -1960,7 +1960,7 @@ def tiles(ts):
 
 
 def stack_bar(parts, mx, aria, unit='GB'):
-    """Format-KitStackBar: one stacked bar of mx; parts {v, l, c}; the values in a legend."""
+    """Render one proportional stacked bar with legend."""
     pp = [p for p in parts or [] if p and num(p.get('v')) > 0]
     if mx <= 0 or not pp:
         return ''
@@ -1970,7 +1970,7 @@ def stack_bar(parts, mx, aria, unit='GB'):
 
 
 def machine_top(h, gs, nw, mem_pct, mem_free, total_gb, floor):
-    """Format-KitMachineTop: RAM, gate, QA seats, lanes, browsers, agents live, CPU, disk written as tiles + one RAM stacked bar."""
+    """Render Machine section summary tiles and RAM breakdown stacked bar."""
     from bossy.lib import util
     gs, nw, j, st = gs or {}, nw or {}, h.j or {}, h.st or {}
     fr0 = min(num(total_gb), num(mem_free))
@@ -2063,7 +2063,7 @@ def lane_id(name):
 
 
 def shown_name(kind, name, topic='', role=''):
-    """Get-KitShownName: the one normaliser (kitbag.name_shown)."""
+    """Normalize a display label via `kitbag.name_shown`."""
     if not name:
         return ''
     bd = osp.join(paths.KITLIB, 'bossy')
@@ -2090,7 +2090,7 @@ _ICONS = {'run': "<path fill=currentColor stroke=none d='M5 3.2v9.6L12.8 8z'/>",
 
 
 def format_icon(name, label=None):
-    """Format-KitIcon: one inline SVG of the page's icon set (currentColor), its <title> = the tooltip."""
+    """Return an inline SVG icon with `<title>` tooltip using `currentColor`."""
     if name not in _ICONS:
         raise ValueError(f"format_icon: unknown icon '{name}'")
     lb = enc(name if label is None else label)
@@ -2125,7 +2125,7 @@ def label_case(page):
 
 
 def flag_heat(h, fh):
-    """Format-KitFlagHeat: ACT / WATCH / FIXED rows, a sub-row per kind; a cell = distinct flags that hour."""
+    """Render ACT / WATCH / FIXED hourly flag heatmaps with per-kind sub-rows."""
     h0 = hour0(h.at)
     xs = []
     for b in [b for b in fh or [] if b]:
@@ -2178,7 +2178,7 @@ def flag_heat(h, fh):
 
 
 def qa_day_rows(h, qa):
-    """Get-KitQaDayRows: a 'Test checks' group header and a day row per result (pass, fail, not tested, out of scope)."""
+    """Build the 'Test checks' heatmap row group for Trends."""
     qa = qa or {}
     ds = [d for d in qa.get('days') or [] if d]
     kinds = [('pass', 'pass', 'ws'), ('fail', 'fail', 'fh l-act'), ('nt', 'not tested', 'fh l-watch'), ('oos', 'out of scope', '')]
@@ -2199,7 +2199,7 @@ def qa_day_rows(h, qa):
 
 
 def flag_table(h, flags, fixed, notes):
-    """Format-KitFlagTable: one table, ACT first (level, kind, who, problem, next, age); a repeat = one row with its count; fixes and notes folded."""
+    """Render deduplicated ACT / WATCH flag table (with counts) and folded fixes/notes rows."""
     from bossy.lib.supervise_tick import flag_key
     dash = '<span class=m>—</span>'
     grp = {}
@@ -2226,12 +2226,12 @@ def flag_table(h, flags, fixed, notes):
 
 
 def agent_label(sub):
-    """Get-KitAgentLabel: '<role>-<topic> · <area in plain words>' by the one normaliser."""
+    """Format an agent display label via `name_shown` (`<role>-<topic> · <area>`)."""
     return shown_name('agent', ps(sub.get('n')), re.sub(r'^area-', '', ps(sub.get('ar')).strip(), flags=re.I), ps(sub.get('sub')).lower())
 
 
 def format_metric_heat(rows, cols, what, mk, groups=()):
-    """Format-KitMetricHeat: rows x named metric columns, each column shaded by its own peak; split columns (sk + so); column groups."""
+    """Render rows against named metric columns scaled by per-column peaks (supporting split columns and column groups)."""
     from bossy.lib import usage as us
     nc, rs = len(cols), [r for r in rows or [] if r]
     g0, gi = {}, 0
@@ -2284,7 +2284,7 @@ def format_metric_heat(rows, cols, what, mk, groups=()):
 
 
 def repo_day_rows(h, repos, sync, live, dates, total=()):
-    """Get-KitRepoDayRows: a Repos group header, the all-repo rows (total), a row per repo: branches / worktrees per day."""
+    """Build the Repos heatmap row group for Trends (branches and worktrees per day)."""
     sy = {ps(s.get('repo')): s for s in sync or [] if s and s.get('repo')}
     nd = len(dates)
     rr = sorted([r for r in (repos or {}).get('repos') or [] if r and r.get('repo') and rnd(r.get('branches')) + rnd(r.get('worktrees'))],
@@ -2354,7 +2354,7 @@ def proc_kind(name):
 
 
 def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, waits=None, gate=None, head_html=''):
-    """Format-KitResHeat: Resources · 24 h: a row per resource in groups (machine open), metric switch CPU · RAM | Writes GB | Waits min | Builds min."""
+    """Render the Resources 24 h heatmap with metric toggles (CPU · RAM | Writes GB | Waits min | Builds min)."""
     from bossy.lib.usage import legend
     at, cpu, writes, waits, gate = h.at, cpu or {}, writes or {}, waits or {}, gate or {}
     h0 = hour0(at)
@@ -2714,11 +2714,7 @@ def shell_cmds(shell_maps, keys):
 
 
 def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=None, sessions=(), shells=(), coord=()):
-    """Format-KitRunsTimeline (D9): one runs x hour heatmap, session first (owner 2026-12-06): a day (Today = the last 24 h) -> session
-    -> Own turns / Workflows -> run -> Agents -> agent / Agents -> agent, each agent and the own turns with their Shells; runs of no
-    known session: No session; a cell = minutes in that clock hour. runs: usage's workflow runs; agents: board rows; pages: run ids with
-    a steps page; hx: session_history (sessions, their agents, wfSess); sessions: the live sessions; shells: live shells (chips);
-    coord: usage's coordinator context records."""
+    """Render the Runs x Hour timeline heatmap grouped by day -> session -> Own turns / Workflows -> agents and shells."""
     import urllib.parse
     from bossy.lib import usage as us
     e, when, st_cls, is_fin, at = h.e, h.when, h.st_cls, h.is_fin, h.at
@@ -3281,7 +3277,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
 
 
 # ---- page assets: verbatim (byte-equal pages)
-# card CSS (Get-KitStatsCss)
+# card CSS
 STATS_CSS = (
     '@media(min-width:700px){.gks.w1{grid-template-columns:minmax(0,max-content) minmax(120px,1fr) max-content}.gks.w3{grid-template-columns:minmax(0,max-content) minmax(120px,1fr) repeat(3,max-content)}'
     '.gks.w5{grid-template-columns:minmax(0,max-content) minmax(120px,1fr) repeat(5,max-content)}}:is(.gks.w1,.gks.w3,.gks.w5) .gn{white-space:normal;overflow-wrap:anywhere;max-width:260px}'
@@ -3416,7 +3412,7 @@ STATS_CSS = (
     + ''.join(f'[data-ocf=k-{k}] #sec-runs [data-oc]:not(.ocb):not([data-oc~=k-{k}]){{display:none}}' for k in ('build', 'test', 'tidy', 'kit', 'deploy', 'agents'))
 )
 
-# card JS (Get-KitStatsJs): idle-row folds, the in-page drawer
+# card JS: idle-row folds, the in-page drawer
 STATS_JS = (
     '(function(){var d=document;'
     "function gxk(b){var s=b.parentNode.closest('.rgg[data-g],details[id]'),bs=[].filter.call((s||d).querySelectorAll('.gkx'),function(z){return z.parentNode.closest('.rgg[data-g],details[id]')==s});"
@@ -3445,7 +3441,7 @@ STATS_JS = (
     "if(m)d.querySelectorAll('.rgx').forEach(function(r){rp(r,m)})}catch(e){}d.querySelectorAll('.rtg').forEach(function(b){b.setAttribute('aria-expanded',!b.closest('.rgg').classList.contains('cl'))})})()"
 )
 
-# popover CSS (Get-KitPopoverCss)
+# popover CSS
 POPOVER_CSS = (
     '#tip{position:fixed;z-index:20;left:0;top:0;width:max-content;max-width:min(420px,calc(100vw - 16px));padding:9px 11px;border-radius:10px;background:var(--pop);color:var(--fg);'
     'border:1px solid var(--ln);box-shadow:0 10px 30px rgba(0,0,0,.22),0 2px 6px rgba(0,0,0,.1);font-size:12px;line-height:1.4;text-align:left;font-variant-numeric:tabular-nums;pointer-events:none;'
@@ -3469,13 +3465,13 @@ POPOVER_CSS = (
 )
 
 def popover_js():
-    """Get-KitPopoverJs: window.KC_SW (context category -> its swatch colour) + the popover body."""
+    """Return popover JS assigning `window.KC_SW` swatches and popover behavior."""
     from bossy.lib.usage import CTX_CATS
     sw = {str(c[1]): f'var(--x-{c[0]})' for c in CTX_CATS if c}
     return f"window.KC_SW={json.dumps(sw, separators=(',', ':'), ensure_ascii=False)};" + POPOVER_JS_BODY
 
 
-# popover JS (Get-KitPopoverJs) after its window.KC_SW line (popover_js adds it)
+# popover JS body appended after window.KC_SW line
 POPOVER_JS_BODY = (
     "(function(){var d=document,SW=window.KC_SW||{};if(d.getElementById('tip'))return;\r\nvar tp=d.createElement('div');tp.id='tip';tp.setAttribute('role','tooltip');tp.hidden=true;d.body.appendChild(tp);"
     "\r\nvar cur=null,pin=false,pt='mouse',PAL=['var(--sage)','var(--slate)','var(--plum)','var(--watch)','var(--k2)','var(--k3)','var(--k4)'];"

@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23 helpers · L62 setup · L172 config · L459 recover · L604 release · L655 cost · L765 scan · L845 faults ·
-  L1086 popups · L1207 characters · L1242 tools · L1392 org layer
+Sections: L23 helpers · L64 setup · L175 config · L468 recover · L614 release · L665 cost · L775 scan · L857 faults ·
+  L1098 popups · L1219 characters · L1254 tools · L1405 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -35,6 +35,7 @@ def _pairs():
 PAIRS = _pairs()
 
 def example_of(ex_rel):
+    """Load kit.example.json (or relative example JSON) returning (parsed, error)."""
     ex, err = load_json(osp.join(OWN, 'kitlib/crafty/kit.example.json'))
     if not ex_rel.startswith('localFiles:'):
         return {k: v for k, v in (ex or {}).items() if k != 'localFiles'}, err
@@ -52,6 +53,7 @@ def py():
 
 
 def get(d, dotted):
+    """Look up dotted key path inside nested dict d, or None."""
     cur = d
     for part in dotted.split('.'):
         if not isinstance(cur, dict) or part not in cur:
@@ -61,6 +63,7 @@ def get(d, dotted):
 
 # ---- setup: audit setup, the install checks
 def cmd_setup(kit, fix):
+    """Verify kit hooks, local config, and runtime setup (optionally applying safe fixes)."""
     if not osp.isdir(osp.join(kit, '.git')) and not osp.isfile(osp.join(kit, '.git')):
         out('ACT', 'SETUP-CLONE', kit, 'not a git clone of the kit repo', 'README "Quick start": git clone <kit repo> <workspace>/.claude')
         return
@@ -171,6 +174,7 @@ def cmd_setup(kit, fix):
 
 # ---- config: audit config, missing org values
 def cmd_config(kit, fill, ack=False):
+    """Validate local config files against schema, docs, and unused/undocumented keys."""
     doc, documented = config_doc_keys(OWN)
     for ex_rel, loc_rel, what in PAIRS:
         ex, _ = example_of(ex_rel)
@@ -286,6 +290,7 @@ def legacy_refs(kit, fill):
 # capabilities: optional features (off in the generic kit) as this config resolves them; a capability the baseline had on and
 # the config now resolves off = ACT CAPS-LOST (a kit change switched a feature off here). Baseline: <state>/caps-baseline.json
 def caps_of(c):
+    """Extract configured environment capability toggles from kit config c."""
     le = c.get('localEnv') if isinstance(c.get('localEnv'), dict) else {}
     envs = [e for e in (le.get('envs') or {}).values() if isinstance(e, dict)]
     eng = sorted({str((e.get('db') or {}).get('engine') or (get(le, 'defaults.db.engine') or '')).lower() for e in envs} - {''})
@@ -310,6 +315,7 @@ def caps_of(c):
 TRACKER_CAPS = ('attach', 'checklist', 'commentDelete', 'commentEdit', 'move', 'statuses')
 
 def caps_rules(kit, c, ack=False):
+    """Check runtime capability flags against baseline caps-baseline.json."""
     caps, bf = caps_of(c), osp.join(kit, MAP.get('stateDir', '.state'), 'caps-baseline.json')
     out('INFO', 'CAPS', 'kit.local.json', ' · '.join(f'{k}={x}' for k, x in caps.items()))
     base, err = load_json(bf) if osp.isfile(bf) else ({}, 'missing')
@@ -331,6 +337,7 @@ def _deploy_kinds():
         ks += [k for k in re.findall(r"register\(\s*'deploy-kind',\s*'([\w-]+)'", read(f)) if k not in ks]
     return ks
 def deploy_kind(d):
+    """Infer deploy kind from deploys[] item fields."""
     if d.get('kind'):
         return str(d['kind'])
     # registry: deploy kinds: pokey/lib/deployed.py (kind deploy-kind)
@@ -427,6 +434,7 @@ BIRDS = ('falcon', 'kestrel', 'osprey', 'heron', 'merlin', 'harrier', 'kite', 's
 
 
 def targets_rules(t):
+    """Audit targets configuration rows for missing URLs, auth fields, or duplicate aliases."""
     tg = t.get('targets') or {}
     if not tg:
         out('ASK', 'CONFIG-NEED', 'targets.local.json targets', 'no test environment defined')
@@ -448,6 +456,7 @@ def targets_rules(t):
             out('ACT', 'CONFIG-VALUE', f'targets.local.json targets.{n}.auth.type', 'not one of login / token / basic / none')
 
 def swarm_rules(s):
+    """Validate swarm device/emulator lane configuration."""
     if not s.get('lanes'):
         out('ASK', 'CONFIG-NEED', 'swarm.config.json lanes', 'no emulator lane defined')
     for k in ('package', 'appDir'):
@@ -458,6 +467,7 @@ def swarm_rules(s):
 
 # ---- recover: audit recover, stopped work and leftovers
 def cmd_recover(kit, fix):
+    """Audit/recover git worktrees, branches, and runtime state in kit checkout."""
     rc, _, _ = git(kit, 'fetch', '--quiet', '--prune', timeout=kit_param('audit.stepTimeoutSec'), param='audit.stepTimeoutSec')
     if rc:
         out('WARN', 'RECOVER-GIT', kit, 'git fetch failed: ahead/behind and merged checks use the last fetched state')
@@ -764,6 +774,7 @@ def cmd_cost(a):
 
 # ---- scan: consistency and script pitfall candidates for agents/kitty.md step 4 (the agent proves each; moved from kitbag.py)
 def config_doc_keys(kit):
+    """Parse documented dotted config keys from configuration.md."""
     doc = section(read(osp.join(kit, CONF_DOC)), 'Configuration') or ''
     keys = set(re.findall(r'`([A-Za-z][\w]*(?:\.[\w]+)*)', doc))
     for row in doc.split('\n'):   # sub-keys named in a row's Meaning cell -> tracker.statuses
@@ -795,6 +806,7 @@ def script_config_keys(kit, files):
     return keys
 
 def cmd_scan(kit):
+    """Scan all tracked kit files to cross-check config readers against kit.example.json and docs."""
     files = tracked(kit) or []
     k = load(kit)
     terms = list(dict.fromkeys(t for _, v in config_layers(kit) for t in (v.get('orgTerms') or []))) or None   # every layer's, as pre-push
@@ -1360,6 +1372,7 @@ def tool_use(days=14, root=None):
     return out
 
 def cmd_tools(a):
+    """CLI handler for `kitbag.py tools` verifying/updating manifest Character tool blocks."""
     if '--write' in a:   # pre-commit, scaffold: Character blocks + tools lines from the manifest; installed kit: filter + grants
         write_characters(KIT_DIR)
         write_tools(KIT_DIR)

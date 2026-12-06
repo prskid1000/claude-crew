@@ -1,9 +1,9 @@
-"""track: task <-> MRs; promoted once all merge (bossy.py track section + lib/track.py).
+"""track: task <-> MRs; promoted once all merge (bossy.py track + lib/track.py).
 Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] [-Area] | run [-Detail] | show|status [-Task] | ignore -Mrs -Reason
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L15 helpers · L55 refs · L111 track · L899 rebuild · L945 verb"""
+Sections: L15 helpers · L55 refs · L111 track · L918 rebuild · L965 verb"""
 import contextlib, datetime, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -14,7 +14,7 @@ from bossy.lib import util
 
 # ---- helpers: project paths, a task's MRs and their target branches
 def proj_path(repo):
-    """ProjPath: 'group/repo' stays; a bare name gets the git host group; else None."""
+    """Normalize a repo reference to `'group/repo'`, prepending the configured git host group if bare."""
     if '/' in str(repo or ''):
         return repo
     g = config.conf().gitlab_group
@@ -22,7 +22,7 @@ def proj_path(repo):
 
 
 def find_task_mrs(task, repos=None):
-    """Find-TaskMrs: open or merged MRs whose title or source branch carry the tagged task id -> ['repo!n', ..]."""
+    """Find open or merged MRs whose title or source branch contains the tagged task id (`-> ['repo!n', ..]`)."""
     c = config.conf()
     tagged = f'{c.tracker_tag}{task}'
     rx = re.compile(f'(?i){re.escape(tagged)}(?![A-Za-z0-9])')
@@ -38,7 +38,7 @@ def find_task_mrs(task, repos=None):
 
 
 def task_mr_branches(tasks):
-    """Get-TaskMrBranches: a bug fix lands where the original ask shipped -> [{ref, repo, branch}]."""
+    """Collect target branches for prior MRs matching `tasks` (`-> [{ref, repo, branch}]`)."""
     refs = list(dict.fromkeys(x for t in dict.fromkeys(t for t in tasks if t) for x in find_task_mrs(t)))
     out = []
     for ref in refs:
@@ -58,14 +58,14 @@ def _uniq(xs):
 
 
 def _member(d, k):
-    """Get-KitMember: a dict key, case-insensitive."""
+    """Get a dictionary value by key case-insensitively."""
     if not isinstance(d, dict):
         return None
     return next((v for kk, v in d.items() if str(kk).lower() == str(k).lower()), None)
 
 
 def norm_ref(r):
-    """NormRef: URL, group/repo!n, alias -> repo!n."""
+    """Normalize a GitLab/GitHub URL, `group/repo!n`, or repo alias to `repo!n`."""
     r = str(r or '').strip().strip('\'"')
     u = host.mr_url_parts(r)
     if u:
@@ -79,7 +79,7 @@ def norm_ref(r):
 
 
 def task_of_mr(ref):
-    """TaskOfMr: the tagged task id in an MR's title or source branch, else ''."""
+    """Extract the tagged task id from an MR's title or source branch, or return ''."""
     m = re.fullmatch(r'(?P<repo>[\w./-]+)!(?P<iid>\d+)', str(ref or ''))
     if not config.conf().tracker_tag or not m:
         return ''
@@ -116,7 +116,7 @@ _FLAGS = {'since': '', 'reason': '', 'from': '', 'to': '', 'item': [], 'rebuild'
 
 
 def run_track(action='show', **kw):
-    """Invoke-Track: flags by any case (on_merged = OnMerged = onMerged); bound = the flags given (PSBoundParameters)."""
+    """Run a track verb action with case-insensitive flags and explicit bound flag keys."""
     f = dict(_FLAGS)
     bound = {}
     for k, v in kw.items():
@@ -146,6 +146,7 @@ class _Track:
         self.out.extend(x for x in lines if x)
 
     def hold(self, s):
+        """Record or emit a held-promotion message according to verbosity flags."""
         if self.f['quiet']:
             return
         if self.f['detail'] or self.f['task']:
@@ -155,6 +156,7 @@ class _Track:
 
     # tracker + host reads
     def task_status(self, i):
+        """Fetch the tracker status string for a task, pruning deleted tasks."""
         try:
             return str((tracker.get_task(i) or {}).get('status') or '')
         except Exception as e:
@@ -188,6 +190,7 @@ class _Track:
 
     # tracking records
     def load(self, t):
+        """Load the tracking record for a task, normalizing MR refs."""
         x = jsonio.read_state(paths.task_file(t)) or {}
         o = x.get('track') if isinstance(x.get('track'), dict) else jsonio.read_tracking()['tasks'].get(t)
         if o:
@@ -195,6 +198,7 @@ class _Track:
         return o
 
     def save(self, o, run=False):
+        """Persist updated task tracking state atomically to tracking.json."""
         def change(al):
             cur = al['tasks'].get(o['task'])
             if cur:
@@ -239,7 +243,7 @@ class _Track:
         jsonio.update_tracking(change)
 
     def set_items(self, i):
-        """Set-KitTaskMrItems: Items checklist + links block (task_rollup)."""
+        """Update the task Items checklist and MR links block via task_rollup."""
         try:
             fn = util.need('bossy.lib.task_rollup:update_task_items')
         except NotImplementedError:
@@ -253,6 +257,7 @@ class _Track:
 
     # waves: runs still reviewing or fixing an MR
     def wave(self, run, refresh=False):
+        """Read or refresh the wave report JSON for a workflow run."""
         wf = osp.join(self.waves, f'{run}.json')
         if refresh:
             from bossy.lib import report
@@ -270,6 +275,7 @@ class _Track:
             if osp.isdir(self.waves) else []
 
     def in_flight(self, ref):
+        """Return the active workflow step holding an MR ref, if any."""
         m = re.fullmatch(r'(?P<r>[\w./-]+)!(?P<i>\d+)', str(ref))
         if not m:
             return None
@@ -295,6 +301,7 @@ class _Track:
         return None
 
     def producer_open(self, proj, iid):
+        """Return True if an upstream producer MR in mergeAfter is not yet merged."""
         for x in jsonio.read_tracking()['tasks'].values():
             for pair in x.get('mergeAfter') or []:
                 p = str(pair).split('>', 1)
@@ -307,6 +314,7 @@ class _Track:
         return False
 
     def route_refs(self, rt):
+        """Return normalized MR refs belonging to a routed target run or task."""
         if str(rt.get('kind')) == 'run':
             w = self.wave(rt.get('to')) or {}
             rr = [x.get('url') if isinstance(x, dict) and x.get('url') else str(x) for ag in (w.get('agents') or {}).values() for x in (ag or {}).get('mrs') or []]
@@ -316,6 +324,7 @@ class _Track:
 
     # holds
     def lag_live(self, o):
+        """Return True if a lagged task is still in an active tracker status."""
         try:
             lv = str((tracker.get_task(o['task'], fresh=True) or {}).get('status') or '')
         except Exception:
@@ -327,6 +336,7 @@ class _Track:
         return False
 
     def held_past(self, o):
+        """Release a promotion hold when the task is already closed or in test."""
         if o.get('holdCheckedAt') and _mins(o['holdCheckedAt']) < util.fparam('track.holdCheckMinutes'):
             return ''
         hs = self.task_status(o['task'])
@@ -341,6 +351,7 @@ class _Track:
 
     @staticmethod
     def clear_stale_hold(o):
+        """Drop a deferred-items hold once every dependency task is done."""
         hp = str(o.get('holdPromotion') or '')
         m = re.fullmatch(r'deferred items:\s*(?P<l>.+)', hp.strip())
         if not m:
@@ -359,6 +370,7 @@ class _Track:
 
     # verbs
     def go(self, action):
+        """Dispatch the requested track subcommand action."""
         f = self.f
         if f['rebuild']:
             action = 'rebuild'
@@ -403,6 +415,7 @@ class _Track:
         self.say(*_lines(util.need('bossy.lib.task_rollup:task_markers')(util.norm_task(self.f['task']), self.f['apply'])))
 
     def do_add(self):
+        """Register or update tracked MRs, merge dependencies, and holds for a task."""
         f, b = self.f, self.bound
         given, task = f['task'], util.norm_task(f['task'])
         refs = _uniq(norm_ref(x) for x in re.split(r'\s*,\s*', ','.join(f['mrs'] or [])))
@@ -476,6 +489,7 @@ class _Track:
                 self.say(*_lines(util.need('bossy.lib.outcomes:add_area_subtask_track')(task, f['area'], refs, b)))
 
     def do_remove(self):
+        """Remove tracked MR refs from a task or drop its tracking entry."""
         f = self.f
         task = util.norm_task(f['task'])
         refs = _uniq(norm_ref(x) for x in config.split_list(f['mrs']))
@@ -506,6 +520,7 @@ class _Track:
                  + f": its MRs now {', '.join(s.get('mrs') or []) or 'none'}; listed under removed (track add -Mrs re-attaches)")
 
     def do_route(self):
+        """Route a failed or bug task onto a target run or task and re-evaluate."""
         f = self.f
         frm, to = util.norm_task(f['from']), str(f['to'] or '').strip()
         if not frm or not to:
@@ -546,6 +561,7 @@ class _Track:
         self.out.extend(run_track('run', task=frm, detail=True, quiet=f['quiet']))
 
     def do_run(self):
+        """Evaluate all open tracked tasks, re-arm automerges, and promote ready items."""
         f, quiet = self.f, self.f['quiet']
         ig = [norm_ref(x) for x in ((jsonio.read_state(paths.kit_path('mr-ignore')) or {}).get('mrs') or {})]
         if not f['task']:
@@ -606,9 +622,11 @@ class _Track:
             jsonio.update_tracking(change)
 
     def planned(self, o):
+        """Return planned areas still awaiting delivery for a task."""
         return list(util.need('bossy.lib.outcomes:planned_areas')(o['task'], o.get('planReleased'), merged=True) or [])
 
     def run_one(self, i, ig):
+        """Evaluate MR states, holds, and routes for a single tracked task."""
         f, quiet = self.f, self.f['quiet']
         o = self.load(i)
         if not o or o.get('done'):
@@ -788,6 +806,7 @@ class _Track:
         self.promote(o, ig)
 
     def promote(self, o, ig):
+        """Advance a task through its configured post-merge statuses when eligible."""
         quiet, tk = self.f['quiet'], o['task']
         now = self.task_status(tk)   # never backwards (QA may have closed it)
         if self.gone.get(tk):
@@ -896,8 +915,9 @@ def _lines(x):
     return [x] if isinstance(x, str) else [str(y) for y in x]
 
 
-# ---- rebuild: task records from tagged MRs (lib/track.py)
+# ---- rebuild: task records from tagged MRs
 def rebuild(t):
+    """Rebuild tracking.json by scanning recent tagged MRs across configured repos."""
     tf, f = paths.kit_path('tracking'), t.f
     have = len(jsonio.read_tracking()['tasks'])
     if (have or osp.exists(tf)) and not f['force']:
@@ -947,6 +967,7 @@ def rebuild(t):
 def track(action: Literal['add', 'run', 'show', 'status', 'rebuild', 'ignore', 'remove', 'rollup', 'forget-item', 'route', 'links', 'markers'] = 'show', *,
           since='', reason='', from_='', to='', item: Optional[list] = None, rebuild=False, force=False, task='', mrs: Optional[list] = None, on_merged=None, quiet=False,
           discover=False, merge_after: Optional[list] = None, wave='', detail=False, hold_promotion=None, status=False, all_=False, apply=False, area=''):
+    """Manage task-to-MR tracking, automerge re-arming, routes, and tracker promotions."""
     kw = {k: v for k, v in dict(since=since, reason=reason, frm=from_, to=to, item=item or [], rebuild=rebuild, force=force, task=task, mrs=mrs or [],
                                 quiet=quiet, discover=discover, merge_after=merge_after or [], wave=wave, detail=detail, status=status, all_=all_,
                                 apply=apply, area=area).items() if v not in ('', False, [])}

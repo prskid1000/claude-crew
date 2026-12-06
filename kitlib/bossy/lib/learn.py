@@ -1,4 +1,4 @@
-"""learn (port of bossy.py Invoke-Learn + lib/kit_admin.py section learn): signals, lessons -Read with its org role rules,
+"""learn: record/inspect signals and LESSONS.md entries (with org role rules),
 -Show; kitty's tools -Stats, -History, -Lesson / -When -Do -Why, -Bump [-Append], -Fixed, -Trim (LESSONS.md, the org layer's, LESSONS.local.md).
 A new LESSONS.md lesson from the live clone waits in .state/lessons-pending.jsonl (-Read shows it); -Fold (a kit worktree, /tidy) writes it in.
 Usage: bossy.py learn -Skill <s> -Kind <k> -Text <t> | -Read -Skill <s>[,..] [-Phase] [-Project] [-Max] | -Show [-Last] | -Fold | kit-admin flags.
@@ -14,7 +14,7 @@ from bossy.lib import util
 
 # ---- lines: LESSONS files as LF lines; '## <name>' sections as [start, end)
 def lesson_lines(path):
-    """Read-KitLessonLines."""
+    """Read recorded lesson lines."""
     t = jsonio.read_text(path) if osp.exists(path) else None
     return t.replace('\r', '').split('\n') if t is not None else []
 
@@ -72,7 +72,7 @@ def scope(lines, skill, phase='', project=''):
 
 
 def role_lines():
-    """Read-KitRoleLines: org ROLES.md, a block whose {#id} ROLES.local.md states is replaced; then ROLES.local.md."""
+    """Read role definitions from org ROLES.md (applying {#id} block overrides from ROLES.local.md) plus ROLES.local.md."""
     org = lesson_lines(osp.join(config.org_dir(), 'ROLES.md'))
     mine = lesson_lines(osp.join(paths.KIT_DIR, 'ROLES.local.md'))
     ids = [m.group(1) for m in (re.search(r'\{#([\w.-]+)\}', x) for x in mine) if m]
@@ -89,7 +89,7 @@ def role_lines():
 
 
 def role_rules(skill, phase='', project=''):
-    """Get-KitRoleRules: each '## a, b' section of the role lines naming the skill, blank lines dropped."""
+    """Extract '## a, b' role rule sections applicable to skill (dropping blank lines)."""
     on, ro = False, []
     for rl in role_lines():
         m = re.match(r'^## (.+)$', rl)
@@ -180,9 +180,9 @@ def _show(last):
         print(f"{at.astimezone().strftime('%Y-%m-%d %H:%M') if at else '':16} {str(s.get('skill') or ''):<13} {str(s.get('kind') or ''):<15} {s.get('text')}{ref}")
 
 
-# ---- admin: kitty's lesson tools (lib/kit_admin.py Invoke-LearnAdmin)
+# ---- admin: kitty's lesson audit/terms tools
 def org_terms():
-    """Get-KitOrgTerms: orgTerms of every layer together."""
+    """Combine orgTerms configured across all settings layers."""
     ls = config.layers()
     vals = ls.values() if isinstance(ls, dict) else [v for _, v in ls]
     out = []
@@ -194,7 +194,7 @@ def org_terms():
 
 
 def vendor_lesson(text):
-    """Test-KitVendorLesson: a vendor / stack word (lint-vocab.json families with lesson) or lessonOrg pattern."""
+    """Flag vendor/stack terms matching lint-vocab.json or lessonOrg patterns."""
     voc = jsonio.read_json(osp.join(paths.KITLIB, 'bossy', 'lint-vocab.json'))
     if not isinstance(voc, dict):
         return False
@@ -385,6 +385,7 @@ def _fold(f):
 def learn(*, skill='', kind='', text='', ref='', source='agent', show=False, last: int = 30, stats=False, read=False, history=False, grep='',
           lesson='', when='', do='', why='', project='', fixed='', bump='', append='', trim=False, max_: int = None,
           phase: Literal['', 'code', 'local', 'ship'] = '', fold=False):
+    """Record, query, lint, or promote signals and LESSONS.md rules (`bossy.py learn`)."""
     f = paths.kit_path('signals', create=True)
     if fold:
         return _fold(f)

@@ -19,7 +19,7 @@ collector), the collector (a thread: only while a page is open, one gather at a 
 collectors, no actions). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started, key}
 (key: stop only) and its lock file (once).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L27 core · L105 routes · L241 events · L448 lifecycle
+Sections: L27 core · L105 routes · L241 events · L449 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -265,6 +265,7 @@ class DirWatch:
         self.arr = (ctypes.c_void_p * self.n)(*self.h)
 
     def wait(self, cap):
+        """Block until directory change event triggers or cap seconds elapse."""
         if not self.h:
             time.sleep(cap)
             return list(range(self.n))
@@ -604,6 +605,7 @@ def start(wait=True, seconds=15):
 
 
 def stop():   # tick.py (no Claude Code, no live run): an explicit stop, never an idle one
+    """Stop running dashboard server process cleanly."""
     st = _state()
     if not (st.get('port') and _alive(st, 0.5)):
         return False
@@ -615,6 +617,7 @@ def stop():   # tick.py (no Claude Code, no live run): an explicit stop, never a
 
 # ---- CLI
 def cmd_serve(argv):
+    """CLI entrypoint for `kitbag.py serve start|stop|status`."""
     verb = argv[0] if argv else 'start'
     if verb in ('start', 'ensure'):
         url = start(wait=verb == 'start')

@@ -35,7 +35,7 @@ def _props(o):
 
 
 def _root():
-    """Get-KitSetupRoot: the main clone (local files live there, not in a kit worktree)."""
+    """Resolve main kit clone root where local untracked config files live (even when invoked from a worktree)."""
     return paths.main_clone(config.conf().kit)
 
 
@@ -47,7 +47,7 @@ def _read(file):
 
 
 def setup_machine_info(machine=''):
-    """Get-KitSetupMachine: {ramGB, cores, gpu, vramGB, freeGB}; -Machine <json> stands in for this machine."""
+    """Probe host hardware metrics {ramGB, cores, gpu, vramGB, freeGB} (or parse -Machine test JSON)."""
     if machine:
         o = json.loads(machine)
         return dict(ramGB=float(o.get('ramGB') or 0), cores=int(o.get('cores') or 8), gpu=_s(o.get('gpu')), vramGB=float(o.get('vramGB') or 0),
@@ -107,7 +107,7 @@ PRESETS = {
 
 
 def presets():
-    """Get-KitSetupPresets: built in, a whole preset replaced by kit.local.json setup.presets.<name>."""
+    """Resolve built-in setup presets merged with kit.local.json setup.presets overrides."""
     return {**json.loads(json.dumps(PRESETS)), **dict(_props(config.setting('setup.presets', None)))}
 
 
@@ -144,14 +144,14 @@ def cfg_list(root, path):
 
 
 def lane_gb(cfg, env):
-    """Get-KitLaneGB: services' RAM of one env (its own list, else defaults): what one more lane costs."""
+    """Estimate RAM requirement in GB per additional lane for env based on service definitions or defaults."""
     sv = [x for x in (_get(env, 'services') or []) if x] or [x for x in (_get(cfg, 'localEnv', 'defaults', 'services') or []) if x]
     total = sum(float(_get(x, 'ramGB') or 0) for x in sv)
     return 6.0 if total < 1 else total
 
 
 def size_plan(cfg, mc, preset=''):
-    """Get-KitSizePlan: rows {key, current, rec, why, sec}; cfg is read, never changed."""
+    """Compute read-only sizing recommendations {key, current, rec, why, sec} from machine specs and config."""
     ps = presets()
     preset = preset or preset_name(mc['ramGB'])
     pr = ps.get(preset)
@@ -193,7 +193,7 @@ def size_plan(cfg, mc, preset=''):
 
 
 def _live():
-    """Get-KitSetupLive: board entries not left / crashed."""
+    """List live non-left/non-crashed board entries before modifying setup sizing."""
     d = paths.kit_path('board')
     n = 0
     for f in os.listdir(d) if osp.isdir(d) else []:
@@ -203,7 +203,7 @@ def _live():
 
 
 def write_cfg_file(file, cfg):
-    """Write-KitCfgFile: the old file to <file>.bak, then the new JSON."""
+    """Back up the existing config file to <file>.bak and write the new JSON."""
     if osp.exists(file):
         shutil.copyfile(file, jsonio.bak_name(file))
     with open(file, 'w', encoding='utf-8', newline='') as fh:
@@ -211,7 +211,7 @@ def write_cfg_file(file, cfg):
 
 
 def set_size_plan(cfg, plan, live):
-    """Set-KitSizePlan: the plan into cfg (in memory); live runs: raises only -> lines."""
+    """Apply computed sizing plan into in-memory config, refusing modifications while agents are live."""
     out = []
     for r in plan['rows']:
         if r['key'].startswith('swarm.config.json') or (r['current'] is not None and r['current'] == r['rec']):
@@ -231,7 +231,7 @@ def _row(a, b, c, d):
 
 
 def setup_size(apply=False, preset='', machine='', json_=False):
-    """Invoke-KitSetupSize."""
+    """Generate and optionally apply machine-sized kit configuration (`bossy.py setup -Size`)."""
     mc, file = setup_machine_info(machine), config.conf().config_file
     cfg = (_read(file) if osp.exists(file) else {}) or {}
     plan = size_plan(cfg, mc, preset)
@@ -313,7 +313,7 @@ def real_python(path):
 
 
 def setup_items(layer=(), quick=False):
-    """Get-KitSetupItems: rows {layer, id, status, what, fix}."""
+    """Collect layered readiness check items {layer, id, status, what, fix} across config, tools, host, and services."""
     items, kit = [], _root()
     cfg = _cfg_merged(kit)
     on = lambda n: not layer or n in layer
@@ -472,7 +472,7 @@ def setup_items(layer=(), quick=False):
 
 
 def setup_check(layer='', quick=False, json_=False):
-    """Invoke-KitSetupCheck: prints the rows by layer; returns the MISSING count."""
+    """Run setup readiness checks by layer and return count of MISSING items."""
     ls = [int(x) for x in re.split(r',', layer or '') if re.fullmatch(r'\d', x.strip() or 'x')]
     items = setup_items(ls, quick)
     miss = sum(1 for i in items if i['status'] == 'MISSING')
@@ -492,7 +492,7 @@ def setup_check(layer='', quick=False, json_=False):
 
 
 def health_lines_setup():
-    """Get-KitHealthLinesSetup: one line, no network, no probes."""
+    """Return one-line cached setup status summary for SessionStart health without network/probes."""
     try:
         m = [i for i in setup_items([0, 1, 3, 4], quick=True) if i['status'] == 'MISSING']
     except Exception:
@@ -508,14 +508,14 @@ SVC_WIN = {'mysql': r'(?i)mysql|maria', 'elastic': r'(?i)elastic|opensearch', 'r
 
 
 def svc_exe(s):
-    """Get-KitSvcExe: the program a start command runs ("C:/x y/mysqld.exe" --opt, or bin/opensearch.bat -E..)."""
+    """Extract executable name from a service start command string."""
     c = _s(_get(s, 'start')).strip()
     m = re.match(r'^"([^"]+)"', c) or re.match(r'^(\S+)', c)
     return m.group(1) if m else ''
 
 
 def svc_kind(s):
-    """Get-KitSvcKind: by service name, else by its program."""
+    """Classify service kind from configured service name or executable program."""
     for t in (_s(_get(s, 'name')), re.split(r'[\\/]', svc_exe(s))[-1]):
         if t:
             k = next((k for k, rx in SVC_KINDS.items() if re.search(rx, t)), None)
@@ -525,7 +525,7 @@ def svc_kind(s):
 
 
 def service_want(cfg):
-    """Get-KitServiceWant: one row per env/service the lanes expect."""
+    """Collect expected service port/kind requirements across configured envs and lanes."""
     seen = {}
     dflt = _get(cfg, 'localEnv', 'defaults')
     for en, e in _props(_get(cfg, 'localEnv', 'envs')):
@@ -546,7 +546,7 @@ def service_want(cfg):
 
 
 def port_version(kind, port):
-    """Get-KitPortVersion: the version a server announces on its port, no login ('' when it wants credentials or is another program)."""
+    """Probe unauthenticated service version banner on port (returns '' if login required or mismatched)."""
     try:
         if kind == 'elastic':
             import urllib.request
@@ -572,7 +572,7 @@ def port_version(kind, port):
 
 
 def service_found(fixture='', want=None):
-    """Get-KitServiceFound: listening ports, Windows services, docker containers, WSL distros, versions; -Detect <json> stands in."""
+    """Discover local listening ports, Windows services, Docker containers, and WSL distros (-Detect overrides)."""
     if fixture:
         f = json.loads(fixture)
         return dict(ports=[int(x) for x in f.get('ports') or []], services=list(f.get('services') or []), docker=list(f.get('docker') or []),
@@ -628,7 +628,7 @@ def service_found(fixture='', want=None):
 
 
 def service_plan(cfg, found, ram_gb):
-    """Get-KitServicePlan: per wanted service reuse | docker | conflict (shifted port) | running / kit (the lane's own, managed)."""
+    """Build local service port/reuse plan per expected service -> reuse | docker | conflict | running/kit."""
     used, rows, want = set(found['ports']), [], service_want(cfg)
     lane_ports = [w['port'] for w in want if w['port']] + list(SVC_PORTS.values())   # a shifted port avoids the ports the lanes use
 
@@ -686,7 +686,7 @@ def service_plan(cfg, found, ram_gb):
 
 
 def set_service_cfg(cfg, rows):
-    """Set-KitServiceCfg: the chosen host and port into the lanes' config (only where they differ) -> lines."""
+    """Write planned host/port overrides into localenv config where they differ -> summary lines."""
     out, dflt = [], _get(cfg, 'localEnv', 'defaults')
     for r in [x for x in rows if x['decision'] in ('reuse', 'conflict', 'docker') and x['port']]:
         en = _get(cfg, 'localEnv', 'envs', r['env'])
@@ -713,7 +713,7 @@ def set_service_cfg(cfg, rows):
 
 
 def setup_services(apply=False, detect='', json_=False):
-    """Invoke-KitSetupServices: the plan table; -Apply records it, writes the ports, and lets envy doctor veto them."""
+    """Compute and optionally apply local service reuse/port mapping plan (`bossy.py setup -Services`)."""
     cf = config.conf().config_file
     cfg = _read(cf)
     want = service_want(cfg)
@@ -767,7 +767,7 @@ def setup_services(apply=False, detect='', json_=False):
 
 # ---- template: a teammate's kit.local.json from the owner's; org config kept, machine keys re-sized, paths rewritten, owner-only dropped, secrets never copied
 def _pass(confirm=False):
-    """Get-KitBackupPass: env KIT_BACKUP_PASSPHRASE, else a hidden prompt (twice with confirm)."""
+    """Read backup encryption passphrase from KIT_BACKUP_PASSPHRASE or confirmed hidden terminal prompt."""
     if os.environ.get('KIT_BACKUP_PASSPHRASE'):
         return os.environ['KIT_BACKUP_PASSPHRASE']
     import getpass
@@ -879,7 +879,7 @@ def to_stub(o):
 
 
 def setup_template(from_template, root='', preset='', machine='', apply=False):
-    """Invoke-KitSetupTemplate: the owner's kit.local.json (or a sealed backup) re-rooted, cleaned and sized for this machine."""
+    """Re-root, sanitize, and machine-size an imported template or sealed backup config."""
     src, stub_src, stub_json = osp.abspath(from_template), None, None
     if not osp.exists(src):
         raise FileNotFoundError(f"Cannot find path '{from_template}' because it does not exist.")
@@ -930,7 +930,7 @@ def _fresh(*args):
 
 
 def setup_onboard(template='', root='', preset='', machine=''):
-    """Invoke-KitSetupOnboard: the template sized for this machine, then setup -WriteLocal, then setup -Check (a fresh process)."""
+    """Run full machine onboarding flow (template sizing, setup -WriteLocal, fresh setup -Check)."""
     if not template:
         raise ValueError('setup -Onboard needs -Template <owner kit.local.json or backup>')
     setup_template(template, root, preset, machine, apply=True)
@@ -941,7 +941,7 @@ def setup_onboard(template='', root='', preset='', machine=''):
 def setup(*rest, check=False, layer='', quick=False, json_=False, size=False, apply=False, preset='', machine='', from_template='', template='',
           root='', onboard=False, services=False, detect='', exclude=False, quiet=False, write_local=False, allow=False, browser_policy=False,
           undo=False, clean=False):
-    """setup: -Check | -Size | -Services | -FromTemplate | -Onboard here (Invoke-KitSetupMachine); plain setup: setup.py (Invoke-Setup)."""
+    """Dispatch `setup` machine modes (-Check, -Size, -Services, -FromTemplate, -Onboard) or fallback plain setup."""
     if check:
         return setup_check(layer, quick, json_)
     if onboard:
@@ -960,7 +960,7 @@ def setup(*rest, check=False, layer='', quick=False, json_=False, size=False, ap
 
 # ---- backup: layer 0 (local files + .state without caches) -> one AES-GCM encrypted zip; restore never overwrites newer files unless -Force
 def backup_files(full=False):
-    """Get-KitBackupFiles: relative paths (/) of the local files, localOnly trees and .state (caches left out unless full)."""
+    """List relative paths of local untracked config files, localOnly trees, and state files for backup."""
     kit = _root()
     cfg, ex = _read(config.conf().config_file), _read(osp.join(kit, 'kitlib', 'crafty', 'kit.example.json'))
     rd = osp.join(kit, 'rules')
@@ -1003,7 +1003,7 @@ def backup_files(full=False):
 
 
 def backup_local(out, *, full=False, force=False):
-    """Invoke-KitBackupLocal: the local files into one sealed zip (AES-256-GCM, passphrase never stored)."""
+    """Encrypt local untracked config/state files into a password-protected AES-256-GCM archive."""
     if osp.exists(out) and not force:
         raise FileExistsError(f'{out} exists (-Force overwrites)')
     pw = _pass(confirm=True)
@@ -1033,7 +1033,7 @@ def backup_local(out, *, full=False, force=False):
 
 
 def restore_local(in_, *, force=False):
-    """Invoke-KitRestoreLocal: a sealed backup back into the main clone; a newer file on disk is kept unless force (exit 1)."""
+    """Restore local config/state files from sealed backup (preserving newer disk files unless -Force)."""
     tmp, kit, n, skip = open_backup(in_), osp.realpath(_root()), 0, []
     skew = float(params.param('setup.fileSkewSec') or 2)
     try:

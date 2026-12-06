@@ -7,9 +7,9 @@ set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L21 helpers · L124 outcomes · L426 summary · L914 patterns · L1039 rules · L1348 retro due · L1377 tidy ·
-  L1694 collisions · L1726 decisions · L1813 run end · L1992 decision loops · L2353 params · L2462 ci tasks · L2576 planned ·
-  L2644 qa
+Sections: L21 helpers · L124 outcomes · L424 summary · L909 patterns · L1034 rules · L1343 retro due · L1372 tidy ·
+  L1689 collisions · L1721 decisions · L1808 run end · L1987 decision loops · L2348 params · L2457 ci tasks · L2571 planned ·
+  L2638 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -98,7 +98,7 @@ def _core(mod, name):
 
 
 def _repo_name(n):
-    """Get-KitRepoName: alias / path -> repos[] name (core host.repo_name; identity until it lands)."""
+    """Map a repo alias or path to its configured repos[] name."""
     fn = _core('host', 'repo_name')
     return fn(n) if fn else n
 
@@ -133,13 +133,13 @@ def outcome_iso(at):
 
 
 def outcome_hours(frm, to):
-    """Get-KitOutcomeHours."""
+    """Compute task outcome hours."""
     a, b = _at(frm), _at(to)
     return round((b - a).total_seconds() / 3600, 1) if a and b else None
 
 
 def bug_name(name):
-    """Test-KitBugName (crafty task-items): the kind prefix for bug (tracker.kindPrefixes / tracker.bugPrefix) or '[Bug]'."""
+    """Return the configured bug kind prefix (default '[Bug]')."""
     fn = _opt('crafty.lib.task_items:bug_name')
     if fn:
         return fn(name)
@@ -150,7 +150,7 @@ def bug_name(name):
 
 
 def owner_answers():
-    """Get-KitOwnerAnswers: a person's answer, not an agent's, a standing rule's or a superseded one."""
+    """Return recorded owner answers, excluding agent, standing-rule, or superseded entries."""
     crew = ['coordinator'] + sorted(osp.splitext(f)[0] for f in os.listdir(osp.join(paths.KIT_DIR, 'agents')) if f.endswith('.md')) if osp.isdir(osp.join(paths.KIT_DIR, 'agents')) else ['coordinator']
     crew_rx = re.compile(r'(?i)^(' + '|'.join(re.escape(c) for c in crew) + r')([-_ :]|$)')
     last = {}
@@ -167,8 +167,7 @@ def _args_raw(l):
 
 
 def workflow_run_names(u=None):
-    """Get-KitWorkflowRunNames: every name a workflow's board agents join with: launch record run, its transcript folder, its QA
-    runDir (checky rows); usage runs and ids (launch records age out (72 h) before board rows)."""
+    """Collect every name workflow board agents join under (launch run, transcript folder, QA runDir, and usage ids)."""
     if not u:
         fn = _opt('bossy.lib.usage:read_usage_result')
         if fn:
@@ -190,7 +189,7 @@ def workflow_run_names(u=None):
 
 
 def outcome_context():
-    """Get-KitOutcomeContext: task index, [Bug] children, goals-doc rounds, wave reports, owner answers, launches, board spend."""
+    """Assemble outcome context: task index, [Bug] children, goals-doc rounds, wave reports, owner answers, launches, and board spend."""
     c = {'ix': {}, 'agents': {}, 'local': {}, 'review': {}, 'bugs': {}, 'decisions': {}, 'spend': {}, 'startAt': {}, 'goals': {}}
     for x in _json_files('tasks'):
         if x.get('task'):
@@ -256,7 +255,7 @@ def _clean(r):
 
 
 def task_outcome(ix, ctx):
-    """Get-KitTaskOutcome: one task's outcome row (ordered keys as the ps1)."""
+    """Build one task's outcome row with its standard ordered keys."""
     t = _s(ix.get('task'))
     tr = ix.get('track') or {}
     runs = _list(ix.get('envRuns'))
@@ -297,7 +296,7 @@ def task_outcome(ix, ctx):
 
 
 def read_outcome_rows():
-    """Read-KitOutcomeRows."""
+    """Read all recorded rows from `outcomes.jsonl`."""
     f = paths.kit_path('outcomes')
     out = []
     if osp.isfile(f):
@@ -323,7 +322,7 @@ def _sig(o):
 
 
 def update_outcomes(all_=False):
-    """Update-KitOutcomes: rows changed since the last sweep (all_: every task); cumulative fields never shrink -> rows written."""
+    """Update outcomes rows changed since the last sweep (or all tasks), keeping cumulative fields monotonic."""
     t0 = util.now()
     stamp_file = paths.kit_path('outcomes-sweep', create=True)
     stamp = None
@@ -361,7 +360,7 @@ def update_outcomes(all_=False):
 
 
 def supervise_flags_outcomes(auto_fix=False, sw=None):
-    """Get-KitSuperviseFlagsOutcomes (hook): every 30 min (sweep 'outcomes' cadence), only when a task, wave or launch file changed."""
+    """Supervise hook: sweep outcomes every 30 min (outcomes cadence) when a task, wave, or launch file changed."""
     if sw is not None and hasattr(sw, 'within') and not sw.within('outcomes'):
         return []
     out = []
@@ -373,8 +372,7 @@ def supervise_flags_outcomes(auto_fix=False, sw=None):
 
 
 def mr_spread_flags():
-    """Get-KitMrSpreadFlags: an open task's first MR per repo opened more than track.mrSpreadMinutes apart -> one WATCH per task;
-    open times cached per ref (one mr.get each, at most 10 new per sweep)."""
+    """Flag open tasks whose first MR per repo opened more than track.mrSpreadMinutes apart (cached at most 10 new lookups/sweep)."""
     from _kit import host
     cf = osp.join(paths.kit_path('cache', create=True), 'mr-opened.json')
     op = jsonio.read_json(cf, {}) if osp.isfile(cf) else {}
@@ -429,12 +427,12 @@ OUTCOME_BUCKETS = {'r0': 'passed, 0 fix rounds', 'r1': 'passed, 1 round', 'r2': 
 
 
 def outcome_rounds(r):
-    """Test-KitOutcomeRounds: rounds recorded (a wave report names the task, or its goals doc has a Rounds table)."""
+    """Return True if rounds are recorded via a wave report or goals doc Rounds table."""
     return bool(_list(r.get('agents'))) or _int(r.get('localRounds')) >= 1
 
 
 def outcome_bucket(r):
-    """Get-KitOutcomeBucket."""
+    """Classify a task outcome into its reporting bucket."""
     if r.get('cameBack'):
         return 'back'
     if _s(r.get('stage')) != 'passed':
@@ -592,7 +590,7 @@ def format_agent_perf_html(p, h, runs_href='#sec-runs'):
 
 
 def outcome_stats(days=None, stats_from=None):
-    """Get-KitOutcomeStats: the window's rows, per area / agent, repeat causes, the dashboard's tasks / repos / KPIs / stageDays."""
+    """Compute outcome statistics: window rows, per area/agent metrics, repeat causes, tasks, repos, KPIs, and stageDays."""
     days = int(days if days is not None else util.fparam('outcomes.days'))
     now = util.now()
     since = now - datetime.timedelta(days=days)
@@ -681,7 +679,7 @@ def outcome_stats(days=None, stats_from=None):
 
 
 def run_qa(run, ix):
-    """Get-KitRunQa: a test run's QA outcome from the task index: env runs named <date>[-<time>]-<name>, else its tasks' env runs in its window."""
+    """Resolve a test run's QA outcome from matching env runs in the task index."""
     frm = _at(run.get('started'))
     to = _at(run.get('at'))
     to = to + datetime.timedelta(minutes=util.fparam('outcomes.runWindowMinutes')) if to else None
@@ -701,10 +699,7 @@ def run_qa(run, ix):
 
 
 def format_delivery_html(s, up, more=(), blocks='', clock=None, h=None):
-    """Format-KitDeliveryHtml: the dashboard's Trends band (tiles, ONE day heatmap in row groups, blocks, the task list).
-    h = the page's helpers the ps1 took by dynamic scope (supervise_resources Write-KitSuperviseHtml): h.e (escape), h.n1 (number),
-    h.fold(id, title, summary, body, open, tag, cls), h.task_a(id), h.at (now), h.tiles(list), h.day_heat(rows, days, head),
-    h.legend(text, tip), h.split_legend(); clock = Get-KitTaskClock rows (task_clock.task_clock)."""
+    """Render the dashboard's Trends band (tiles, day heatmap row groups, blocks, and task list) using page helper methods `h`."""
     from bossy.lib import task_clock as tcm
     if clock is None:
         try:
@@ -892,7 +887,7 @@ def format_delivery_html(s, up, more=(), blocks='', clock=None, h=None):
 
 
 def outcome_lines(days=None):
-    """Get-KitOutcomeLines: the tidy digest's Outcomes part."""
+    """Build the Outcomes section lines for the tidy digest."""
     days = int(days if days is not None else util.fparam('outcomes.days'))
     s = outcome_stats(days)
     if not s['n']:
@@ -935,7 +930,7 @@ def rule_never_rx():
 
 
 def word_set(text):
-    """Get-KitWordSet (core markdown.word_set once filled)."""
+    """Tokenize text into a normalized word set."""
     fn = _core('markdown', 'word_set')
     if fn:
         return set(fn(text))
@@ -943,7 +938,7 @@ def word_set(text):
 
 
 def overlap(a, b):
-    """Get-KitOverlap: Jaccard."""
+    """Return the Jaccard similarity between two word sets."""
     fn = _core('markdown', 'overlap')
     if fn:
         return fn(a, b)
@@ -954,7 +949,7 @@ def overlap(a, b):
 
 
 def topic_words(question):
-    """Get-KitTopicWords."""
+    """Extract salient topic words from text."""
     q = re.sub(r'\([^)]*\)', ' ', _s(question))
     q = re.sub(r'\b[A-Za-z]+-\d+[a-z]?\b', ' ', q)
     q = re.sub(r'\b[0-9a-z_]*\d[0-9a-z_]*\b', ' ', q)
@@ -962,7 +957,7 @@ def topic_words(question):
 
 
 def choice_words(answer):
-    """Get-KitChoiceWords: choice words keep short ones (no, keep, all): polarity matters."""
+    """Extract choice words, keeping short polarity terms (no, keep, all)."""
     s = _s(answer).lower()
     s = re.sub(r'\(recommended\)', ' ', s)
     s = re.sub(r'\((owner|by|via|standing)[^)]*\)', ' ', s)
@@ -979,7 +974,7 @@ def to_word_set(words):
 
 
 def same_choice(a, b, min_=None):
-    """Test-KitSameChoice: the shorter answer's words sit in the longer one and both say no, or neither does."""
+    """Return True when the shorter answer's words lie in the longer one with matching polarity."""
     min_ = util.fparam('similarity.wordOverlap', None, 'sameChoice') if min_ is None else min_
     if not a or not b:
         return False
@@ -997,7 +992,7 @@ def rule_never_word(text):
 
 
 def rule_sensitive(gate, question):
-    """Test-KitRuleSensitive."""
+    """Return True if text represents a rule-sensitive decision."""
     return gate in RULE_NEVER_GATES or bool(rule_never_word(question))
 
 
@@ -1006,7 +1001,7 @@ def _q(d):
 
 
 def decision_patterns(min_=None, topic=None, same=None):
-    """Get-KitDecisionPatterns."""
+    """Extract recurring decision patterns across logged answers."""
     min_ = int(util.fparam('decide.minMatches')) if min_ is None else min_
     topic = util.fparam('similarity.wordOverlap', None, 'topic') if topic is None else topic
     same = util.fparam('similarity.wordOverlap', None, 'sameChoice') if same is None else same
@@ -1038,12 +1033,12 @@ def decision_patterns(min_=None, topic=None, same=None):
 
 # ---- rules: proposals, the owner's approval (one decide ask), rules/standing-rules.local.md, auto-answers
 def read_standing_rules():
-    """Read-KitStandingRules."""
+    """Read standing approval rules from state."""
     return [r for r in ((jsonio.read_state(paths.kit_path('standing-rules')) or {}).get('rules') or []) if r]
 
 
 def person_id():
-    """Get-KitPersonId: tracker.owner, else the kit's git user.email, else the OS user (kitbag.py person_id: the same)."""
+    """Return the person id from tracker.owner, git user.email, or the OS user (matching kitbag.person_id)."""
     p = _s(config.setting('tracker.owner', ''))
     if not p:
         try:
@@ -1086,7 +1081,7 @@ def find_standing_rule(rules, gate, words, min_=None):
 
 
 def set_standing_rule_answer(ask_id, answer, by):
-    """Set-KitStandingRuleAnswer: "A" / "all" = every rule of the ask; else the ids it names; the rest of the ask -> rejected."""
+    """Apply standing rule approval ('A'/'all' approves every rule; named ids approve those and reject the rest)."""
     f = paths.kit_path('standing-rules', create=True)
     with jsonio.locked(f):
         rules = read_standing_rules()
@@ -1109,7 +1104,7 @@ def set_standing_rule_answer(ask_id, answer, by):
 
 
 def env_blame_gap(text, diagnostic, d):
-    """Get-KitEnvBlameGap: an ask that blames a lane or the env for what it cannot do -> the refusal text; '' = may be asked."""
+    """Return refusal text if an ask blames a lane or the environment, else ''."""
     env_word = r'(?:lanes?|emulators?|simulators?|avds?|local env(?:ironment)?)'
     cant = r"(?:can(?:no|['’])?t|can not|unable to|does(?: not|n['’]t) (?:support|work)|not supported|unsupported|not possible|impossible|no way to|could(?: not|n['’]t)|won['’]t|will not|fails? to|failed to|not able to|not available)"
     m = re.search(rf'(?i)\b{env_word}(?:\s+[\w-]+){{0,3}}?\s+{cant}\b|\b{cant}\b[^.;:]{{0,60}}\b(?:on|in|by|with) (?:the |a |an |this |our |any )?(?:[\w-]+ )?{env_word}\b(?=\s*(?:[,.:;?!)]|$))', _s(text))
@@ -1125,7 +1120,7 @@ def env_blame_gap(text, diagnostic, d):
 
 
 def ask_gap(kind, context, question, opts, recommend, option_text, diagnostic, d):
-    """Get-KitAskGap: decide ask's refusal text ('' = it may be asked). Owner 2026-11-23: today + why, each option's effect, a pick."""
+    """Return decide ask refusal text if today/why, option effects, or a pick is missing, else ''."""
     if kind != 'decision':
         return ''
     opts = _list(opts)
@@ -1146,7 +1141,7 @@ def ask_gap(kind, context, question, opts, recommend, option_text, diagnostic, d
 
 
 def standing_rule_answer(ask, rule_id='', context=''):
-    """Get-KitStandingRuleAnswer: a pending ask matching an approved, auto rule -> (answer text, rule id); None = ask the owner."""
+    """Return `(answer text, rule id)` when a pending ask matches an approved auto rule, else None."""
     if ask.get('kind') != 'decision' or ask.get('item') == 'standing-rules':
         return None
     qc = f"{_s(ask.get('question'))} {context}"
@@ -1216,7 +1211,7 @@ def standing_rule_answer(ask, rule_id='', context=''):
 
 
 def format_rules_ask(open_, max_words=70):
-    """Format-KitRulesAsk: the ask's question under the decision-request cap: cut quotes, then list the rest by id."""
+    """Format rule-approval ask questions within the decision-request cap (trimming quotes and listing trailing ids)."""
     def cut(s, n):
         ws = _s(s).split()
         return ' '.join(ws[:n]) + '...' if len(ws) > n else ' '.join(ws)
@@ -1235,18 +1230,18 @@ _CREW_BY = r'^(coordinator|devy|checky|revy|kitty|briefy|rechy|datay|opsy|watchy
 
 
 def _new_name(kind, text, cap=20):
-    """New-KitName (crafty task-items, area crafty)."""
+    """Generate a unique name for a task or log entry (crafty task_items)."""
     return util.need('crafty.lib.task_items:new_name')(kind, text, cap=cap)
 
 
 def _decide_ask(args):
-    """Invoke-Decide ask (bossy.py decide, area bossy) as a child: its stdout lines."""
+    """Run `bossy.py decide ask` in a child process and return its stdout lines."""
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'decide', 'ask'] + args, timeout=120)
     return (r.out or '').splitlines()
 
 
 def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False, rule='', pick='', text=''):
-    """Invoke-KitStandingRules (bossy.py decide rules): prints its lines, returns the exit code."""
+    """Run `bossy.py decide rules`, print its lines, and return the exit code."""
     f = paths.kit_path('standing-rules', create=True)
     show = lambda r: f'"{r["text"]}" (owner words)' if r.get('text') else f'asked "{_s(r.get("question"))}" -> "{_s(r.get("answer"))}"'
     if text:   # owner 2026-11-30: a free-text rule (owner words): approved, guidance only (never auto-answers)
@@ -1347,7 +1342,7 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
 
 # ---- retro due: one rule for health, supervise and report
 def retro_since():
-    """Get-KitRetroSince."""
+    """Return the cutoff timestamp since the last retro."""
     m = paths.kit_path('last-retro')
     return (_at((jsonio.read_text(m) or '').strip()) or MIN) if osp.isfile(m) else MIN
 
@@ -1361,7 +1356,7 @@ def _signal_lines():
 
 
 def retro_due(run_finished=False):
-    """Get-KitRetroDue: signals since the last retro after a finished run, or retro.dueSignals of them without one; guard blocks shown."""
+    """Return signals since the last retro or retro.dueSignals open entries, including guard blocks."""
     since = retro_since()
     n = 0
     for l in _signal_lines():
@@ -1387,7 +1382,7 @@ def digest_file(folder, t0):
 
 @cli.aliases(prep_run=['Run'])
 def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=False):
-    """Invoke-Tidy (bossy.py tidy prep | done): prints its lines, returns the exit code."""
+    """Run `bossy.py tidy prep | done`, print its lines, and return the exit code."""
     if action == 'done':   # signals up to the prep time count as reviewed
         t = _at(at)
         if not t:
@@ -1627,7 +1622,7 @@ def _capture(fn):
 
 
 def signal_groups(signals, lessons, min_=None):
-    """Get-KitSignalGroups: signals of one skill joined when any two overlap >= min; each group with its closest lesson."""
+    """Group signals of the same skill when pairwise overlap >= min, pairing each with its closest lesson."""
     min_ = util.fparam('similarity.wordOverlap', None, 'group') if min_ is None else min_
     groups = []
     for s in signals:
@@ -1693,12 +1688,12 @@ def orphan_qa_items(hours=48):
 
 # ---- collisions: a step result that reports a collision / halt, open until a later run delivers its area (supervise)
 def test_collision(text):
-    """Test-KitCollision ('another agent' alone appears in normal fix reports: false ACT)."""
+    """Return False for generic fix-report phrasing ('another agent') so it does not trigger false ACT collisions."""
     return bool(re.search(r'(?i)duplicate (agent|copy|writer|instance|session)|\b(agents?|cop(y|ies)|writers?|sessions?) collid|collid\w* with (an)?other (agent|writer|session)|two (agents|writers|sessions) (on|in|editing|writing) the same|another (agent|writer|session) (is|was) (also )?(editing|writing|running) (in |on )?(the same|this|my)|(halted|stopped editing)\b.{0,60}\b(another|other|duplicate|second) (agent|writer|session)', _s(text)))
 
 
 def area_key(label):
-    """Get-KitAreaKey: build:area-ASK-3, fix:ASK-3@2 and resume:ASK-3 share ASK-3."""
+    """Normalize an agent area key (build:area-ASK-3, fix:ASK-3@2, resume:ASK-3 -> ASK-3)."""
     return re.sub(r'^area-', '', re.sub(r'@.*$', '', _s(label).split(':')[-1]))
 
 
@@ -1709,7 +1704,7 @@ def select_open_collisions(collisions, delivered_at):
 
 
 def track_add_per_task(refs, bound):
-    """Invoke-KitTrackAddPerTask: track add without -Task, MRs titled for 2+ tasks: one add per task; an MR naming no task -> NOTE."""
+    """Register MRs grouped by task id when track add omits -Task; emit NOTE for untagged MRs."""
     task_of_mr = util.need('bossy.lib.track:task_of_mr')
     run_track = util.need('bossy.lib.track:run_track')
     by = {r: task_of_mr(r) for r in refs}
@@ -1725,7 +1720,7 @@ def track_add_per_task(refs, bound):
 
 # ---- decisions: the Decisions checklist, scope-word branches
 def item_task_map():
-    """Get-KitItemTaskMap: run item <-> task: every launched brief's agents; a task's own item ids (any run)."""
+    """Map between run item and task ids across launched agent briefs and task item records."""
     rows = []
     for f in _json_files('launches'):
         ba = f.get('args') if f.get('args') else f
@@ -1750,7 +1745,7 @@ def item_task_map():
 
 
 def publish_decisions(task, link=''):
-    """Publish-KitDecisions: the task's Decisions checklist (Format-KitDecisionItems), no comment."""
+    """Update a task's Decisions checklist via task_rollup without posting a comment."""
     from _kit import decisions, tracker
     rows = _list(decisions.task_rows(task))
     if not rows:
@@ -1802,7 +1797,7 @@ def add_scope_keys(rec):
 
 
 def agent_branches(agent, run=''):
-    """Get-KitAgentBranches: an agent's branches (its leased pool slots, its checkpoint worktrees)."""
+    """Return an agent's active branches from its leased pool slots and checkpoint worktrees."""
     if not agent:
         return []
     ck = util.checkpoint(agent, run) or {}
@@ -1892,7 +1887,7 @@ def close_finished_runs_rows():
 
 
 def leave_miss(session, agent, run, force, rows, stale_min):
-    """Get-KitLeaveMiss: board leave found no row to leave: {code, text}."""
+    """Return `{code, text}` when board leave finds no matching row."""
     own = sorted([r for r in rows if agent and not session and r.get('agent') == agent and (not run or r.get('run') == run)], key=lambda r: _s(r.get('beat')))
     opn = [r for r in own if r.get('status') != 'left']
     if opn:
@@ -1907,7 +1902,7 @@ def leave_miss(session, agent, run, force, rows, stale_min):
 
 
 def leave_check(row_file):
-    """Get-KitLeaveCheck: board leave while the row's agent has a gated check running -> the refusal text, else None."""
+    """Return refusal text if board leave is attempted while a gated check is running, else None."""
     from _kit import gate
     lr = jsonio.read_json(row_file) or {}
     gl = gate.gate_ledger()
@@ -1925,7 +1920,7 @@ def leave_check(row_file):
 
 
 def complete_launch_done(hit, files):
-    """Complete-KitLaunchDone: stop-learn, the records completed, the run's rows closed (lines to stderr as Write-Host [launch])."""
+    """Finalize `launch -Done`: run stop-learn, mark launch records completed, and close run board rows (logs to stderr)."""
     say = lambda s: print(f'[launch] {s}', file=sys.stderr)
     sl = _opt('bossy.lib.supervise_resources:stop_learn')
     for h in hit:
@@ -1947,7 +1942,7 @@ def complete_launch_done(hit, files):
 
 
 def add_relaunch_obs(run_id):
-    """Add-KitRelaunchObs: workflows.relaunchTries' observation: the most relaunches one step needed; a last try without result = timeout."""
+    """Record a workflows.relaunchTries observation (max relaunches needed, or timeout when the final try yielded no result)."""
     from _kit import status
     wd = next((d for d in _list(status.workflow_dirs()) if osp.basename(_s(d)) == run_id), None) if run_id else None
     j = osp.join(_s(wd), 'journal.jsonl') if wd else ''
@@ -1974,7 +1969,7 @@ def add_relaunch_obs(run_id):
 
 
 def format_launch_lines(lines):
-    """Format-KitLaunchLines: one line each, no trailing blank, ASCII only (a relay re-types other characters)."""
+    """Normalize launch output lines (non-empty, stripped, printable ASCII only)."""
     out = []
     for x in lines:
         for l in re.split(r'\r?\n', _s(x)):
@@ -1985,13 +1980,13 @@ def format_launch_lines(lines):
 
 
 def launch_sum(lines):
-    """Get-KitLaunchSum: SUM = the fnv of every BUDGET / CONFIG / TASKS / AREA TASK line (buildy.js / testy.js recOk hash the same)."""
+    """Compute SUM as the FNV hash of every BUDGET / CONFIG / TASKS / AREA TASK line (matching JS runner hash)."""
     return f"SUM {paths.fnv(chr(10).join(l for l in lines if re.match(r'^(BUDGET|CONFIG|TASKS|AREA TASK)', l)))}"
 
 
 # ---- decision loops: an area whose last report repeats a decision it reported before (supervise)
 def decision_loops(events, d):
-    """Get-KitDecisionLoops: d = the workflow run folder; rows {label, created, what, action, cols}."""
+    """Collect decision-loop rows `{label, created, what, action, cols}` from a workflow run folder."""
     from _kit import status
     lw = _at(status.workflow_last_write(d))
     if not lw or (util.now() - lw).total_seconds() / 3600 >= 24:
@@ -2038,7 +2033,7 @@ def _ti(name):
 
 
 def test_launch_tasks(a, file='', run_name=''):
-    """Test-KitLaunchTasks: one "TASKS REFUSED" line per gap; file (-Check) writes nothing and returns (lines, exit code)."""
+    """Validate launch tasks and return `(lines, exit_code)` with one 'TASKS REFUSED' line per gap."""
     from _kit import tracker
     if file:
         a = jsonio.read_json(file)
@@ -2103,7 +2098,7 @@ def test_launch_tasks(a, file='', run_name=''):
 
 
 def launch_task_steps(a, run_name, rec_file):
-    """Invoke-KitLaunchTaskSteps: the task check (not on a resume), then the area subtasks when nothing was refused."""
+    """Execute the launch task check (except on resume) and create area subtasks when nothing is refused."""
     tk = []
     if _s(a.get('mode')) != 'resume':
         try:
@@ -2127,7 +2122,7 @@ def _set_area_task(t, mapping):
 
 
 def new_area_tasks(a, run_name, rec_file):
-    """New-KitAreaTasks: 2+ areas on one task: one subtask per area, made once; prints "AREA TASK <area> <id>"; area-tasks.json."""
+    """Create one subtask per area once when 2+ areas share a task, printing 'AREA TASK <area> <id>' and updating area-tasks.json."""
     from _kit import tracker
     by = {}
     for g in [g for g in _list(a.get('agents')) if g.get('id')]:
@@ -2229,7 +2224,7 @@ def new_area_tasks(a, run_name, rec_file):
 
 
 def area_subtask(task, area=''):
-    """Get-KitAreaSubtask: the area subtask of task for area (else the calling agent's board area, CLAUDE_AGENT); '' = none."""
+    """Return the area subtask id for a task and area (or '' when none exists)."""
     am = (jsonio.read_state(paths.task_file(task)) or {}).get('areaTasks')
     if not am:
         return ''
@@ -2241,7 +2236,7 @@ def area_subtask(task, area=''):
 
 
 def add_area_subtask_track(task, area, refs, bound):
-    """Add-KitAreaSubtaskTrack: the item's area subtask gets the same MRs (its Items tick, it promotes with them)."""
+    """Propagate an item's tracked MRs to its area subtask so items tick and promote together."""
     sub = area_subtask(task, area)
     if not sub:
         return []
@@ -2260,7 +2255,7 @@ def add_area_subtask_track(task, area, refs, bound):
 
 
 def supervise_flags_area_tasks(auto_fix=False):
-    """Get-KitSuperviseFlagsAreaTasks (hook): ACT: an area subtask left open while its parent's tracked MRs all merged."""
+    """Supervise hook: raise ACT for any open area subtask whose parent's tracked MRs have all merged."""
     tr = jsonio.read_tracking()
     tasks = tr.get('tasks') or {}
     out = []
@@ -2282,7 +2277,7 @@ def supervise_flags_area_tasks(auto_fix=False):
 
 
 def area_mrs(area):
-    """Get-KitAreaMrs: the MR refs a wave file records for area (agents.<area>.mrs), normalised like tracking (repo!iid)."""
+    """Return normalized tracked MR refs recorded in a wave file for an area."""
     out = []
     wd = paths.kit_path('waves')
     for f in sorted(glob.glob(osp.join(glob.escape(wd), '*.json'))) if osp.isdir(wd) else []:
@@ -2334,7 +2329,7 @@ def find_area_task(pt, id_, title):
 
 
 def launch_tasks_verb(run='', args_file='', d=''):
-    """Invoke-KitLaunchTasksVerb (launch -Tasks): prints the lines + SUM; returns the exit code."""
+    """Run launch tasks preparation, emit lines + SUM, and return the exit code."""
     if not (run and args_file):
         print('usage: launch -Tasks -Run <run> -ArgsFile <buildy args .json>')
         return 2
@@ -2352,7 +2347,7 @@ def launch_tasks_verb(run='', args_file='', d=''):
 
 # ---- params: the bossy.py param verbs (audited in history and params-changes.jsonl)
 def param_verb(action, key='', value='', context='', json_=False):
-    """Invoke-KitParamVerb: history | show | pin | unpin | approve | freeze | reset -> lines or a JSON text (the verb prints them)."""
+    """Execute param subcommands (`history | show | pin | unpin | approve | freeze | reset`) and return `(lines_or_json, exit_code)`."""
     from _kit import params
     st = params.read_params()
     reg = list(params.keys())
@@ -2475,7 +2470,7 @@ def ci_word(w):
 
 
 def ci_task(task):
-    """Get-KitCiTask: a test-only task raised by a CI job (tracker.ciTaskPattern on its name) -> {url, job, jobName, run, branch} | None."""
+    """Return details of a CI-raised test-only task matching tracker.ciTaskPattern, or None."""
     from _kit import host, tracker
     rx = _s(config.setting('tracker.ciTaskPattern', ''))   # none = off
     if not rx:
@@ -2497,7 +2492,7 @@ def ci_task(task):
 
 
 def _proj_path(repo):
-    """ProjPath (bossy.py): 'group/name', or the GitLab group + name, else None."""
+    """Return `'group/repo'` for a host API call, or None without a configured group."""
     if '/' in repo:
         return repo
     g = getattr(config.conf(), 'gitlab_group', '') or ''
@@ -2505,7 +2500,7 @@ def _proj_path(repo):
 
 
 def ci_task_job(ci, mrs):
-    """Test-KitCiTaskJob: pass = a newer run of the same job on the branch whose commit holds every merged MR of the job's repo."""
+    """Return True if a newer run of the same CI job includes every merged MR commit of the repo."""
     from _kit import host
     if not ((ci.get('job') or ci.get('jobName')) and ci.get('run') and ci.get('branch')):
         return {'state': 'bad', 'why': 'its description names no Job (URL or name), Pipeline or Branch'}
@@ -2583,8 +2578,7 @@ def _norm_ref(r):
 
 
 def planned_areas(task_id, since=None, merged=False):
-    """Get-KitPlannedAreas: area ids launched for task_id no wave lists done. merged: an area whose agent left for good = delivered;
-    never joined, run ended -> plan_stale()[id] = run."""
+    """Return planned area ids launched for a task not yet listed done; when merged=True, treat permanently left agents as delivered and record stale areas."""
     task_id = util.norm_task(task_id)
     _PLAN['stale'] = {}
 
@@ -2637,7 +2631,7 @@ def planned_areas(task_id, since=None, merged=False):
 
 
 def plan_stale():
-    """$script:planStale after planned_areas(merged=True): area id -> its ended run."""
+    """Return the stale area-to-run map populated by the most recent `planned_areas(merged=True)` call."""
     return dict(_PLAN['stale'])
 
 
@@ -2646,7 +2640,7 @@ QA_CAUSES = ['env-data', 'phone-only', 'tool-down', 'no-mail-sandbox', 'undeploy
 
 
 def qa_days(now=None, days=7, stats_from=None):
-    """Get-KitQaDays: {days: [{day, pass, fail, nt, oos, runs}], causes: {cause: n}}."""
+    """Aggregate QA daily pass/fail/nt/oos counts and failure causes."""
     now = (now or datetime.datetime.now()).astimezone()
     frm = now.replace(hour=0, minute=0, second=0, microsecond=0) - datetime.timedelta(days=days - 1)
     stats_from = _aware(stats_from)

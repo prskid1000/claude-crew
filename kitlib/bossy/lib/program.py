@@ -1,7 +1,7 @@
 """program + param verbs (bossy.py sections program, param): coordinator state per program; learned parameters.
 Usage: bossy.py program set|get|list -Program <name> [-Key <k>] [-Value <text | JSON>] [-Json] · param show|history|learn|... [<key>] [<value>]
 Exit codes: 0 ok · 1 no such key · 2 usage / param ERROR.
-Sections: L12 program · L52 param"""
+Sections: L12 program · L53 param"""
 import glob, json
 import os.path as osp
 from typing import Literal
@@ -11,6 +11,7 @@ from _kit import jsonio, paths
 
 # ---- program: coordinator state per program, read after a restart
 def program(action: Literal['set', 'get', 'list'] = 'list', *, program='', key='', value='', json_=False):
+    """Get, set, or list persistent program state under `.state/programs/`."""
     d = paths.kit_path('programs', create=True)
     if action == 'list':
         for f in sorted(glob.glob(osp.join(glob.escape(d), '*.json'))):
@@ -52,6 +53,7 @@ def program(action: Literal['set', 'get', 'list'] = 'list', *, program='', key='
 # ---- param: learned parameters (_kit.params; the show / pin / ... verb: bossy.lib.outcomes)
 def param(action: Literal['show', 'history', 'learn', 'pin', 'unpin', 'freeze', 'reset', 'approve'] = 'show', key='', value='', *, context='',
           json_=False):
+    """Inspect, learn, pin, freeze, reset, or approve dynamic kit parameters (`bossy.py param`)."""
     if action == 'learn':
         from _kit import params
         for f in params.learn() or []:

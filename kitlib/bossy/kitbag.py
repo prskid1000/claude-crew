@@ -26,9 +26,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L43 coverage · L61 paths · L74 state · L122 the one name normaliser (owner 2026-11-25) · L292 kitlog · L411 load ·
-  L998 lint · L1425 lint command · L1735 audit · L1864 registry · L1925 runOn · L1984 tools · L2072 parity · L2768 arch lint ·
-  L3004 prose · L3111 code · L3303 sections · L3427 budget · L3448 migrate · L3712 plugins · L3855 state lint · L4043 main"""
+Sections: L43 coverage · L61 paths · L74 state · L122 the one name normaliser (owner 2026-11-25) · L292 kitlog · L410 load ·
+  L1001 lint · L1429 lint command · L1741 audit · L1873 registry · L1935 runOn · L1994 tools · L2082 parity · L2779 arch lint ·
+  L3015 prose · L3122 code · L3314 sections · L3439 budget · L3460 migrate · L3724 plugins · L3868 state lint · L4058 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -71,7 +71,7 @@ from _kit.paths import task_file   # noqa: E402,F401
 with contextlib.suppress(OSError):   # a read-only kit keeps the OS default rather than failing every import
     tempfile.tempdir = kit_path('tmp', create=True)   # every tempfile.* call of a kit script (it imports kitbag): <runtime>/tmp, never the OS temp
 
-# ---- state: skills/bossy/references/state.md (Read-/Write-KitState, Update-KitTaskIndex, Read-KitTracking)
+# ---- state: cache/state read/write, task index updates, and tracking helpers
 def state_read(path):
     """A state file's object; None when missing or unreadable (tolerant reader: state-lint flags the bad file)."""
     try:
@@ -339,8 +339,7 @@ def kitlog(stream, event='', fields=None, who=None):
         pass
 
 def clock_of(script, argv, task_of=None):
-    """crafty lib/task_items.py Get-KitClockPhase (task clock): a verb in crafty/vocab.json clockPhases -> {phase, task?}; the
-    task: a worktree argument's branch, a branch argument (task_of) or a tracked task id argument; a dry run (--check, --dry-run): none."""
+    """Resolve clock phase for a invoked verb via crafty/vocab.json clockPhases -> `{phase, task?}`."""
     m = (load_json(osp.join(KIT_DIR, 'kitlib', 'crafty', 'vocab.json'))[0] or {}).get('clockPhases') or {}
     ph = argv and not {'--check', '--dry-run'} & set(argv) and (m.get(f'{script} {" ".join(argv[:2])}') or m.get(f'{script} {argv[0]}'))
     if not ph:
@@ -422,6 +421,7 @@ DOCS = ('README.md', 'docs/')   # people's docs: README ('docs/' reserved) (budg
 REGISTRIES = ('skills/bossy/assets/formats.json', 'skills/bossy/tests/formats.json')   # kind -> entry; a reader loads one entry
 
 def size_tokens(kdir, f):   # git blob size (LF: a CRLF checkout must not count more)
+    """Estimate token count for file f under kdir using LF-normalized byte length / 4."""
     t = read(os.path.join(kdir, f))
     if f == CONF_DOC:   # the Configuration table is reference, read by lint and people, never loaded at start
         t = re.sub(r'(?ms)^## Configuration\n.*?(?=^## |\Z)', '', t)
@@ -612,6 +612,7 @@ def read(p, raw=False):
     return text if raw else text.replace('\r\n', '\n')
 
 def frontmatter(text):
+    """Parse YAML-style frontmatter key/value pairs from markdown header block."""
     m = re.match(r'^---\s*\n(.*?)\n---', text, re.S)
     fm, key = {}, None
     if not m:
@@ -737,6 +738,7 @@ def stray_runtimes(kit):
     return [p for p in out if osp.normcase(osp.abspath(p)) != osp.normcase(osp.abspath(runtime_dir(main)))]
 
 def load(kit):
+    """Load tracked repository files and parsed metadata for kit into a Kit snapshot."""
     k = Kit()
     k.dir = osp.abspath(kit)
     ign = [l.strip() for l in read(osp.join(k.dir, '.gitignore')).splitlines() if l.strip() and not l.startswith('#')]
@@ -838,6 +840,7 @@ def is_overlay(k, f):
     return '.local.' in osp.basename(f) or any(f == p or f.startswith(p + '/') for p in k.local_only)
 
 def file_kind(f, texts, hook_targets):
+    """Classify a tracked kit path into rule/code/doc/hook/asset categories for linting."""
     b = osp.basename(f)
     if f in ('CLAUDE.md', 'AGENTS.md', 'ROUTER.md'):
         return 'root'
@@ -1043,6 +1046,7 @@ def hidden_window_hits(ext, ls, path=''):
     return out
 
 def lint(k, g=None, org_terms=None):
+    """Run all kitbag lint rules (sections, naming, parity, params, arch, refs, flow) on Kit k."""
     probs = []
 
     def bad(code, where, msg):
@@ -1350,7 +1354,7 @@ def lint(k, g=None, org_terms=None):
                 if rx.search(line):
                     bad('RUNTIME-RAW', f'{f}:{ln}', f'{what}: use paths.kit_path(<name>), workflows rp(<name>) (names in {PATHS_JSON})')
                     break
-    # ---- log lines only through Write-KitLog / kitlog: no append to a .log / .jsonl / *-log / signals target
+    # ---- log lines only through log_write / kitlog: no append to a .log / .jsonl / *-log / signals target
     app = re.compile(r'Add-Content|Out-File\b[^|\n]*-Append|AppendAllText|appendFile|\bopen\([^)]*[\'"]a[\'"]|(?<!>)>>(?!>)')
     tgt = re.compile(r'\.jsonl\b|\.log\b|[\w-]-log\b|\bsignals\b', re.I)
     for f in k.files:
@@ -1453,6 +1457,7 @@ def lint_key(k, flags):
     return h.hexdigest()
 
 def lint_reused(stamp, key):
+    """Return cached clean lint outcome for key when kit file stamps match."""
     try:
         with open(stamp, encoding='utf-8') as fh:
             s = json.load(fh)
@@ -1472,6 +1477,7 @@ def lint_cap(rows, every=False):
     return out + [('', '', f'  ... {n - LINT_PER_CODE} more {c} (all: lint --all > <file>, then Read a range)') for c, n in seen.items() if n > LINT_PER_CODE and not every]
 
 def cmd_lint(a):
+    """CLI handler for `kitbag.py lint` supporting --warn, --all, --no-flow, --json, and --org-terms."""
     flags, rest = parse_opts(a, {'--org-terms', '--json'})
     kit = osp.abspath(rest[0] if rest else KIT_DIR)
     k = load(kit)
@@ -1745,6 +1751,7 @@ def out(level, code, where, what, fix=''):
     findings.append({'level': level, 'code': code, 'where': where, 'what': what, 'fix': fix})
 
 def stdout_is_file():
+    """Return True when sys.stdout is redirected to a regular file."""
     try:
         import stat
         return stat.S_ISREG(os.fstat(sys.stdout.fileno()).st_mode)
@@ -1839,6 +1846,7 @@ def ps_case(t):
     return sorted(hits)
 
 def cmd_stamp(kit):
+    """Write or update last-kitty-audit timestamp stamp file under state/cache."""
     p = kit_path('last-kitty-audit', create=True, kit=kit)
     now = kit_stamp()
     with open(p, 'w', encoding='utf-8') as f:
@@ -1846,6 +1854,7 @@ def cmd_stamp(kit):
     out('FIX', 'AUDIT-STAMP', p, f'last kit audit = {now} (the SessionStart nudge resets)')
 
 def audit_main(a):
+    """CLI dispatcher for `kitbag.py audit` subcommands."""
     verb = a[0]
     flags, _ = parse_opts(a[1:], {'--kit', '--json'})
     # scan: this file's kit (the worktree being changed); other verbs: the live clone
@@ -1916,6 +1925,7 @@ def schema_errors(obj, sch, where='$'):
 PARITY_JSON = 'kitlib/crafty/parity.json'   # the adapter families (manifest 'adapters')
 
 def manifest(kit=None):
+    """Load parsed `_manifest.json` from kit root (or KIT_DIR)."""
     try:
         man = json.loads(read(osp.join(kit or KIT_DIR, PATHS_JSON)) or '{}').get('_manifest') or {}
         return {**man, 'adapters': (json.loads(read(osp.join(kit or KIT_DIR, PARITY_JSON)) or '{}').get('adapters') or {})} if man else man
@@ -2492,7 +2502,7 @@ def registry_lint(k, bad):
         if m:
             bad('NON-CREW', ln(m), f'"{m.group(0)}": only crew agents ({", ".join(sorted(crew))}) are spawned')
 
-# Get-KitParam / Add-KitParamObs / kitParam keys registered, no other site default; code literals (PS AST, py ast,
+# param/param_obs calls: keys must be registered without conflicting call-site defaults; code literals (PS AST, py ast,
 # js regex, TODO-PARAM) ratchet down from _literals
 PARAMS_JSON = 'kitlib/bossy/params.registry.json'
 PARAM_HOWS = {'quantile', 'peak', 'ewma', 'aimd', 'config'}
@@ -2606,6 +2616,7 @@ PERSONAL_JSON = 'kit.personal.local.json'   # the owner's own layer (skills/craf
 
 @functools.lru_cache(maxsize=1)
 def steps_registry():
+    """Load steps/registry JSON definition mapping configurable step settings."""
     try:
         return json.load(open(osp.join(KIT_DIR, STEPS_JSON), encoding='utf-8')).get('steps') or {}
     except Exception:
@@ -2698,7 +2709,7 @@ def params_lint(k, bad):
                 bad('PARAM-DEFAULT', where, f'{key}: {lit} here, default={param_spec(params[key])["default"]} in the registry: drop the literal')
 
 def literal_sites(k):
-    """{file: sorted line numbers} of tunable literals in the core's code files (registered keys read through Get-KitParam are none)."""
+    """Return dict {file: sorted line numbers} of tunable numeric literals missing param registration."""
     files = [f for f in k.files if f.endswith(('.py', '.js')) and not f.startswith(('kitlib/tests/', '.githooks/')) and not is_bundle(f, k.files)]   # a bundle's literals: its sources'
     hits = defaultdict(set)
     for f in files:
@@ -2727,7 +2738,7 @@ OBS_SITE = re.compile(r'''(?:Add-KitParam(?:Obs|Elapsed)\s+|param_obs\(f?|\bpara
 
 
 def param_unmeasured(k=None, texts=None):
-    """Learned registry keys no code observes (Add-KitParamObs '<key>' / param_obs('<key>'), or a built family "<prefix>.$x"): collecting."""
+    """Return learned registry keys with no observed param_obs telemetry call site (collecting state)."""
     keys, fams = set(), set()
     for f, t in (texts if texts is not None else k.texts).items():
         if f.endswith('.py') and not f.startswith('kitlib/tests/'):
@@ -2907,7 +2918,7 @@ def arch_lint(k):
             if not arch_guarded(f, ls, i, grd):
                 probs.append(('ARCH-PLATFORM', f'{f}:{n}', f'Windows-only "{h.group(0).strip()[:30]}" without a platform check: '
                               'wrap it in if ($KitIsWindows) / os.name == "nt" with an other-OS branch'))
-    # ARCH-TEMP: kit scratch lives in <runtime>/tmp (Get-KitTemp / New-KitTempFile, kitPath('tmp'); kitbag sets tempfile.tempdir)
+    # ARCH-TEMP: kit scratch lives in <runtime>/tmp, never the OS temp directory (kitbag sets tempfile.tempdir)
     trx, pyt = [re.compile(p) for p in voc.get('osTemp') or []], re.compile(r'\btempfile\.\w+|\bgettempdir\(|\bfrom\s+tempfile\s+import\b')
     for f in code:
         kb = osp.basename(f).startswith('kitbag') or re.search(r'^\s*(?:from kitbag import|import kitbag)', k.texts.get(f) or read(osp.join(k.dir, f)), re.M)
@@ -3331,6 +3342,7 @@ def sec_parse(lines):
     return None
 
 def sec_render(pre, ents, tail=''):
+    """Render standardized Sections: banner comment block from scanned section entries."""
     out = [pre + 'Sections:']
     for n, (ln, name) in enumerate(ents):
         item = f'L{ln} {name}' + (' ·' if n + 1 < len(ents) else '')
@@ -3483,7 +3495,7 @@ def retire_ports(kit):
     return out + ['ports-deployed.json: removed']
 
 def person_id(kit=KIT_DIR):
-    """The person this kit acts for (lib/outcomes.py Get-KitPersonId): tracker.owner, else the kit's git user.email, else the OS user."""
+    """Resolve effective identity for person acting on kit (tracker.owner, git user.email, or OS user)."""
     p = str((local_config(kit, 'kit.local.json').get('tracker') or {}).get('owner') or '')
     if not p:
         rc, out, _ = git(kit, 'config', 'user.email', timeout=10)
@@ -3709,7 +3721,7 @@ def migrate_config(path):
     os.replace(path + '.tmp', path)
     return None, added
 
-# ---- plugins: skills/bossy/kitbag_<name>.py modules add commands, audit verbs, args and lint hooks
+# ---- plugins: kitlib/bossy/kitbag_<name>.py modules register commands, audit verbs, args, and lint hooks
 PLUGINS = {}      # command -> handler, from the plugins (skills/bossy/kitbag_<name>.py)
 LINT_HOOKS = []   # (kit, problems, flags) -> None: adds problems
 WARN_HOOKS = []   # (kit) -> [(code, where, msg)]: lint warnings, not counted
@@ -3807,6 +3819,7 @@ def settings_explain(key, kit=None):
             'example': smp if smp is not None and plugin('settings')._sample(ex, key, smp) else None}
 
 def local_config(kit, fname):
+    """Read local JSON override file (e.g. kit.local.json) resolving worktree fallback to main clone."""
     if fname == 'kit.local.json':
         return resolve_config(config_layers(kit))
     p = local_config_path(kit, fname)
@@ -3857,6 +3870,7 @@ ISO_TIME = re.compile(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)
 STATE_DOC = 'skills/bossy/references/state.md'
 
 def last_line(path, size=65536):
+    """Read final non-empty line from path using a bounded tail seek."""
     with open(path, 'rb') as fh:
         fh.seek(max(0, osp.getsize(path) - size))
         lines = [x for x in fh.read().decode('utf-8', 'replace').splitlines() if x.strip()]
@@ -4035,6 +4049,7 @@ def cmd_state(a):
     return 1 if any(x[0] == 'BAD' for x in found) else 0
 
 def collections_counter(items):
+    """Count item frequencies into a plain dict mapping element -> count."""
     c = defaultdict(int)
     for x in items:
         c[x] += 1

@@ -1,8 +1,8 @@
-"""Recover, pause, resume (port of bossy.py L487-709): stopped runs with each area's state from host, tracker and worktrees;
+"""Recover, pause, resume: inspect stopped runs with per-area state from host, tracker, and worktrees;
 resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py recover [-RunId <id>] [-Run a,b] [-Hours 24] [-MaxSeconds 150] [-Takeover] | pause ... | resume -Run <run> | -All.
 Exit codes: 0 ok · 1 OFFLINE · 2 usage.
-Sections: L18 area · L178 recover · L379 pause · L400 resume"""
+Sections: L18 area · L177 recover · L378 pause · L399 resume"""
 import datetime, glob, json, os, re, select, socket
 import os.path as osp
 
@@ -30,7 +30,7 @@ def _try(fn):
 
 
 def online(host_name=None, ms=5000, port=None):
-    """Test-KitOnline: a TCP connect to the git host, all addresses at once (a single connect hung on dead IPv6)."""
+    """Test TCP reachability to git host across all resolved addresses in parallel (avoids dead IPv6 stalls)."""
     if os.environ.get('KIT_OFFLINE'):
         return os.environ['KIT_OFFLINE'] == '0'
     host_name = host_name or config.conf().git_host
@@ -61,8 +61,7 @@ def online(host_name=None, ms=5000, port=None):
 
 
 def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
-    """Get-KitAreaState: each item's done steps from MRs (pinned, reported, area branch, task, mention), tracker, testing doc;
-    MRs created before since are earlier work."""
+    """Reconstruct each item's done steps from MRs, tracker status, and testing doc state (excluding MRs created before `since`)."""
     from _kit import host, tracker
     txt = f"{ag.get('items') or ''} {ag.get('note') or ''}"
     tasks, c, fail = util.item_tasks(ag.get('items')), {}, False
@@ -321,7 +320,7 @@ def _read1(f):
 
 @cli.aliases(everyone=['Takeover'])
 def recover(*, run_id='', run: list = None, hours: int = 24, max_seconds: int = 150, everyone=False):
-    """Invoke-Recover: stopped runs -> per area state, resume briefs, RESUME / RELAUNCH calls; then QA, leases, handoffs, outbox."""
+    """Inspect stopped runs -> per-area state, resume briefs, RESUME/RELAUNCH commands, plus QA/lease/outbox recovery."""
     global _DEADLINE, _ONCE
     from _kit import log, status, tracker
     from bossy.lib import hooks, sessions
@@ -378,7 +377,7 @@ def recover(*, run_id='', run: list = None, hours: int = 24, max_seconds: int = 
 
 # ---- pause: checkpoint, commit WIP, release leases, stop (the finisher: supervise_resources start_pause)
 def wt_state(d):
-    """Get-KitWtState."""
+    """Inspect git worktree state (branch, dirty/ahead counts, latest commit)."""
     if not osp.exists(d):
         return {'dir': d, 'gone': True, 'dirty': []}
     return {'dir': d, 'branch': _git1(d, 'branch', '--show-current'), 'head': _git1(d, 'rev-parse', '--short', 'HEAD'),
@@ -386,14 +385,14 @@ def wt_state(d):
 
 
 def set_launch_field(files, name, value):
-    """Set-KitLaunchField: one field on launch records (None removes it)."""
+    """Update or clear (when value is None) a single field on matching launch records."""
     for x in [f for f in files if f and osp.exists(f)]:
         util.update_entry(x, lambda j: {**{k: v for k, v in j.items() if k != name}, **({} if value is None else {name: value})})
 
 
 @cli.aliases(everyone=['Takeover'])
 def pause(*, run='', all_=False, reason='owner pause', wait: float = 10, status=False, finish='', everyone=False, kind='all'):
-    """Invoke-Pause: back in seconds, -Status, the finisher (supervise_resources)."""
+    """Pause active kit/product runs (`bossy.py pause`) or report/stop active pause windows."""
     return util.need('bossy.lib.supervise_resources:start_pause')(run=run, all_=all_, reason=reason, wait=wait, status=status, finish=finish, everyone=everyone, kind=kind)
 
 
@@ -402,7 +401,7 @@ _MR_NOW = {}   # one fresh read per MR per resume: agents share MRs
 
 
 def step_evidence(st):
-    """Test-KitStepEvidence: an MR step -> its live state; a sha -> present in the worktree; else 'recorded'."""
+    """Verify live step evidence (MR state, commit SHA in worktree, or 'recorded')."""
     from _kit import host
     e = str(st.get('evidence') or '').strip()
     u = None
@@ -497,7 +496,7 @@ def _resume_run(s):
 
 @cli.aliases(everyone=['Takeover'])
 def resume(*, run='', all_=False, wait: float = 0, hours: int = 24, max_seconds: int = 150, everyone=False):
-    """Invoke-Resume: paused runs (any age) and crashed ones (within hours) -> resume briefs, then recover for the calls."""
+    """Resume paused runs and recently crashed runs via generated resume briefs and recover commands."""
     global _DEADLINE
     from _kit import net
     from bossy.lib import board as brd, hooks, sessions

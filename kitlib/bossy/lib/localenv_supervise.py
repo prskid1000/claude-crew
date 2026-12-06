@@ -4,7 +4,7 @@ status -Json (never the env's state files) except the controller beat (status wa
 Hooks (bossy.lib.hooks): supervise_prefetch_local_env, supervise_guard_local_env, supervise_flags_local_env (sw = the Sweep: now,
 state, within, deadline), pause_local_env (bossy.py pause), cpu_groups_local_env, status_wait_local_env (status rows).
 Usage: imported by the hooks, no CLI. Exit codes: none (library).
-Sections: L19 helpers · L61 logs · L140 rows · L196 pause · L213 spike · L280 status · L558 waits · L580 cpu
+Sections: L19 helpers · L61 logs · L140 rows · L196 pause · L213 spike · L279 status · L556 waits · L578 cpu
 """
 import datetime, json, os, re, socket, subprocess, sys, time
 import os.path as osp
@@ -86,7 +86,7 @@ ERR_RX = re.compile(r'\b(ERROR|FATAL)\b|Exception\b|Traceback|^\s*\w*Error:|(?i:
 
 
 def log_errors(files, sizes):
-    """Get-KitLogErrors: each log's new error lines since its last size (rotated: from 0; at most the last 1 MB)."""
+    """Inspect each service log for new error lines since the last byte offset (from 0 on rotation, capped at 1 MB)."""
     sizes = sizes or {}
     c = log_classes()
     for x in files:
@@ -112,7 +112,7 @@ def log_errors(files, sizes):
 
 
 def log_class(real, hits=()):
-    """Get-KitLogClass: error lines -> count, class, first line, dependency (host:port of a connection line)."""
+    """Classify error lines into count, class, first line, and dependency endpoint."""
     c = log_classes()
     cls = next((k for k in ('startup', 'connection', '5xx') if any(_rx(c[k]).search(r) for r in real)), None)
     top = next((r for r in real if _rx(c[cls]).search(r)), None) if cls else real[0] if real else (list(hits) or [None])[0]
@@ -126,7 +126,7 @@ def log_class(real, hits=()):
 
 
 def error_signature(line):
-    """Get-KitErrorSignature: no timestamp, [thread], ids, numbers or quoted values (supervise -Ack's known-noise key)."""
+    """Normalize a log error signature by stripping timestamps, threads, ids, numbers, and quoted literals."""
     t = re.sub(r'^\W*\d{4}-\d\d-\d\d[T ][\d:.,]+\S*\s*', '', line)
     t = re.sub(r'\[[^\]]*\]', '', t)
     t = re.sub(r'(?i)\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b', '<id>', t)
@@ -139,7 +139,7 @@ def error_signature(line):
 
 # ---- rows: env rows (pure on status -Json): up services + holders; a down one only while a lease / hold needs it
 def env_rows(envs, now):
-    """Get-KitEnvRows -> {rows, flags, owner}; one service on one port in several envs (a shared external DB) is one row."""
+    """Return deduplicated local env resource rows, flags, and owner lines."""
     rows, fl, own, up = [], [], [], {}
     pd_min = fparam('localEnv.plannedDownActMinutes')
     hold_watch = fparam('localEnv.holdWatchMinutes')
@@ -195,7 +195,7 @@ def env_rows(envs, now):
 
 # ---- pause: bossy.py pause: kit-started services no live lease or hold needs stop now (paused agents' leases are only in grace)
 def pause_local_env():
-    """Invoke-KitPauseLocalEnv."""
+    """Stop local environments during a pause sweep."""
     if not _has_local():
         return []
     st = run_kit('envy', ['status', '-Json'], 60)
@@ -212,8 +212,7 @@ def pause_local_env():
 
 # ---- spike: ERROR SPIKE flags
 def spike_flag(lg, envs, auto_fix=False, known=(), sw=None):
-    """Get-KitSpikeFlag: one log's new errors -> None (expected 4xx while a lease tests), ACT (startup, connection, 5xx), WATCH
-    (other errors); a startup failure whose dependency is up again: restarted once (auto_fix). known: -Ack'ed noise keys."""
+    """Classify new log error spike into None, ACT (startup/connection/5xx), or WATCH (restarts recovered dependencies under auto_fix)."""
     base = osp.splitext(osp.basename(lg['path']))[0]
     ev = next(iter(sorted((e for e in envs if e.get('env') and base.startswith(f"{e['env']}-")), key=lambda e: -len(str(e['env'])))), None)
     svc = base[len(str(ev['env'])) + 1:] if ev else base
@@ -279,7 +278,7 @@ def spike_flag(lg, envs, auto_fix=False, known=(), sw=None):
 
 # ---- status: envy status -Json, cached by what it reads; prefetched at sweep start
 def env_status_err(le):
-    """Get-KitEnvStatusErr: a failed or timed-out status -Json read -> its reason; None when read (or no env set up)."""
+    """Return the failure/timeout reason from an env `status -Json` run, or None when healthy or unconfigured."""
     if not le.code and not le.timed_out:
         return None
     d = paths.kit_path('localenv')
@@ -375,7 +374,7 @@ def supervise_guard_local_env(auto_fix=False, sw=None):
 
 
 def dep_source_flags():
-    """Get-KitDepSourceFlags: a configured dep source not on disk; a _deps-* folder no config names."""
+    """Return flags for missing configured dependency sources or unconfigured `_deps-*` folders."""
     out = []
     for rc in config.value('repos', []) or []:
         lb = rc.get('linkFromByTarget') or {}
@@ -410,8 +409,7 @@ def _known(sw):
 
 
 def supervise_flags_local_env(auto_fix=False, sw=None):
-    """Get-KitSuperviseFlagsLocalEnv: stale layers, lane names, env flags, trains, marks, seed, pressure, data growth, unknown ports,
-    error spikes (sizes cached per round)."""
+    """Audit localenv health (stale layers, lane names, trains, marks, seed, pressure, data growth, unknown ports, error spikes)."""
     global _STATUS, _STATUS_ERR
     if not _has_local():
         return None
@@ -557,7 +555,7 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
 
 # ---- waits: status rows: an agent whose env request is queued or in a train is WAITING, not STUCK, while the controller beats
 def status_wait_local_env():
-    """Get-KitStatusWaitLocalEnv -> [{agent, why, at, next}]."""
+    """Return status-wait lines for active local-env operations `[{agent, why, at, next}]`."""
     d, out = paths.kit_path('localenv'), []
     for f in sorted(os.listdir(d)) if osp.isdir(d) else []:
         if not re.fullmatch(r'[^.]+\.json', f):   # <env>.json, not <env>.seed.json
@@ -579,7 +577,7 @@ def status_wait_local_env():
 
 # ---- cpu: CPU + RAM per lane service on the supervise page: its process tree root, pid + start checked (stopped: pid 0)
 def cpu_groups_local_env():
-    """Get-KitCpuGroupsLocalEnv -> [{name, pid}]."""
+    """Return local-env CPU process group descriptors `[{name, pid}]`."""
     d, out = paths.kit_path('localenv'), []
     for f in sorted(os.listdir(d)) if osp.isdir(d) else []:
         if not f.endswith('.json'):

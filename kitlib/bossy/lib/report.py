@@ -2,7 +2,7 @@
 Usage: bossy.py report -Run <id> [-Detail] [-Stopped] [-Json] [-Session] · audit [-Run <run | wf id>] [-Agent] [-Task] [-Since 2h|3d|<time>] [-Last N] [-All] [-Json]
 Library: wave_report(run, session='', stopped=False) -> the wave dict (written to waves/<run>.json) or None (track reads it).
 Exit codes: 0 ok · 1 workflow not found.
-Sections: L13 report · L189 audit"""
+Sections: L13 report · L190 audit"""
 import json, re
 import os.path as osp
 
@@ -111,6 +111,7 @@ def wave_report(run, session='', stopped=False):
 
 
 def report(*, run, session='', json_=False, detail=False, stopped=False):
+    """Print wave progress/outcome report (`bossy.py report`)."""
     out = wave_report(run, session, stopped)
     if out is None:
         root = (adapters.invoke('transcript', 'claude', 'root') or {}).get('dir')
@@ -202,6 +203,7 @@ def _ms(ms):
 
 @cli.aliases(task=['Item'])
 def audit(*, run='', agent='', task='', since='', last: int = 0, all_=False, json_=False):
+    """Query structured audit JSONL logs filtered by run, agent, task, or time range (`bossy.py audit`)."""
     import datetime
     now = util.now()
     m = re.fullmatch(r'(\d+)([mhd]?)', since or '')

@@ -13,7 +13,7 @@ config keys) are only proposed: --apply writes one batch and prints its decide a
 indexes and produced texts are only proposed. Each cut goes to <state>/forgotten/<kind>/<date>.md (`--restore <id>` puts it
 back); a kind's archive lives 7 days, doubled per restore up to 90, halved after a window with none; --purge deletes the rest.
 Exit codes: 0 fits / done · 1 still over cap, or a confirm refused · 2 usage error.
-Sections: L29 model · L74 items · L213 plan · L265 archive · L475 hooks
+Sections: L29 model · L74 items · L213 plan · L265 archive · L478 hooks
 """
 import ast, contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -298,6 +298,7 @@ def _entries():
                 yield kind, osp.join(d, f), m
 
 def restore(xid, now):
+    """Restore forgotten config/doc entries for transaction xid before expiry."""
     for kind, f, m in _entries():
         if m.group(1) != xid:
             continue
@@ -375,6 +376,7 @@ def _batch(p, xs, now):
     print(f'then: python -X utf8 <kit>/kitlib/bossy/kitbag.py forget --confirm {b} --decision <id>')
 
 def confirm(b, did, now):
+    """Apply confirmed forget removal after recording owner decision did."""
     pf = osp.join(_adir('pending'), b + '.json')
     batch = state_read(pf)
     if not batch or not did:
@@ -415,6 +417,7 @@ def confirm(b, did, now):
     return 0
 
 def cmd_forget(a):
+    """CLI handler for `kitbag.py forget` (propose, confirm, restore, list)."""
     flags, rest = parse_opts(a, {'--target', '--section', '--to', '--kind', '--restore', '--confirm', '--decision', '--now', '--unused-days'})
     now = _now(flags)
     if flags.get('--restore'):
@@ -474,6 +477,7 @@ def over_cap():
 
 # ---- hooks: lint BUDGET / LESSONS-CAP and prose print the forget candidates
 def lint_hook(k, problems, flags):
+    """Lint hook checking forgotten section/decision marker invariants."""
     for n, (code, where, msg) in enumerate(list(problems)):
         if code not in ('BUDGET', 'LESSONS-CAP'):
             continue
@@ -487,6 +491,7 @@ def lint_hook(k, problems, flags):
             pass
 
 def cmd_prose_forget(a):
+    """CLI handler checking prose docs for entries eligible to forget."""
     rc = cmd_prose(a)
     flags, files = parse_opts(a, {'--kind'})
     if rc == 1 and '--json' not in flags and files and files[0] != '-' and isinstance(flags.get('--kind'), str):

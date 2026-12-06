@@ -10,7 +10,7 @@ supervise.fullSweepMinutes; due ACT lines -> the wake file). No child process.
 Inputs: idle.beatMinutes, board.rowHours, supervise.fullSweepMinutes; KIT_TICK_CLAUDE=0|1 (tests: the process check's answer).
 Outputs: the sweep's last line; idle: <state>/programs/os-timer.json lastTick + result; --wait: the ACT lines + 'WAKE seq <n>: ...'.
 Exit codes: 0 ok · 1 the sweep failed · 2 usage error.
-Sections: L27 state · L44 live · L122 tick
+Sections: L27 state · L46 live · L125 tick
 """
 import json, os, subprocess, sys, time
 import os.path as osp
@@ -26,6 +26,7 @@ from _kit.clock import epoch as ts   # noqa: E402
 
 # ---- state: small JSON files
 def read_json(p, default=None):
+    """Read UTF-8 JSON file p, returning default on missing or corrupt file."""
     try:
         with open(p, encoding='utf-8') as fh:
             v = json.load(fh)
@@ -35,6 +36,7 @@ def read_json(p, default=None):
 
 
 def param(key):
+    """Read raw param value from params registry/state safely without raising."""
     try:
         return float(kb.kit_param(key) or 0)
     except (KeyError, ValueError, TypeError):   # a key not in params.registry.json yet: the caller's default
@@ -79,6 +81,7 @@ def holder_alive(r):
 
 
 def claude_running():
+    """Return True if any Claude CLI process is currently running (KIT_TICK_CLAUDE overrides in tests)."""
     forced = os.environ.get('KIT_TICK_CLAUDE')
     if forced in ('0', '1'):
         return forced == '1'
@@ -132,6 +135,7 @@ def plan(now):
 
 
 def write_result(result):
+    """Write os-timer last tick result JSON to programs state."""
     sf = osp.join(kb.kit_path('programs', create=True), 'os-timer.json')
     st = read_json(sf, {}) or {}
     st.update(lastTick=kb.kit_stamp(), result=result)
@@ -141,6 +145,7 @@ def write_result(result):
 
 
 def tick():
+    """Execute one scheduled OS-timer tick (supervise check and idle dashboard stop)."""
     now, serve = time.time(), kb.plugin('serve')
     try:
         p = plan(now)
@@ -164,6 +169,7 @@ def tick():
 
 # ---- main
 def main(argv):
+    """CLI entrypoint for `tick.py` (--plan prints schedule plan; default runs one tick)."""
     if argv == ['--plan']:
         print(json.dumps(plan(time.time())))
         return 0

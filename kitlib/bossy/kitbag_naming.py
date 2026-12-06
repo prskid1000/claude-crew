@@ -26,7 +26,7 @@ DUP-WORDS: a name never repeats what its key or tags say (product, a leading are
 rename strip them. TAGS (owner 2026-11-24): the facts a title no longer says, one vocabulary (TAG_GROUPS, naming.tags);
 one kind, one broad area (naming.tags.areaMap) and one product tag first (scan, WATCH TAGS; fix: tracker retag); no wave or kit state tag (env, decision, origin).
 Exit codes: 0 ok · 1 names off the standard · 2 usage error.
-Sections: L34 model · L127 no repeats · L238 tags
+Sections: L34 model · L128 no repeats · L239 tags
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -38,6 +38,7 @@ DOC_KINDS = ('Spec', 'Brief', 'Testing goals', 'Testing doc', 'Testing doc (AI)'
 
 
 def naming_cfg(kit=None):
+    """Load naming configuration from local config or org/default naming registry."""
     c = local_config(kit or KIT_DIR, 'kit.local.json').get('naming') or {}
     if bad := sorted(set(re.findall(r'\{([^}]*)\}', str(c.get('branchFormat') or ''))) - {'type', 'key', 'task', 'slug'}):   # make and check share one error
         raise SystemExit(f"naming.branchFormat {c.get('branchFormat')!r}: unknown {bad} (placeholders {{type}} {{key}} {{task}} {{slug}})")
@@ -366,14 +367,14 @@ META_RX = re.compile(r'\\?<!-- kit:meta -->(.*?)\\?<!-- /kit:meta -->', re.S)   
 
 
 def meta_read(desc):
-    """dec-60: a description's kit table as {key (row Code), area, product, parent, run, ...} (the last table wins; lib/task_items.py
-    Get-KitTaskMeta / Set-KitTaskMeta; Markdown and Jira wiki rows)."""
+    """Extract a task description's kit metadata table as `{key, area, product, parent, run, ...}` (Markdown and Jira wiki rows; last table wins)."""
     ms = META_RX.findall(str(desc or '').replace('\r\n', '\n'))
     rows = [m for ln in re.sub(r'\\(?=[\W_])', '', ms[-1]).split('\n') if (m := re.match(r'^\s*\|\|?\s*([^|]+?)\s*\|\|?\s*([^|]*?)\s*\|\|?\s*$', ln))] if ms else []
     return {('key' if (n := re.sub(r'\W+', '', m[1].lower())) == 'code' else n): m[2].strip() for m in rows if not re.match(r'^(?:Kit|:?-+:?)$', m[1]) and m[2].strip()}
 
 
 def next_key(product, area, cfg=None):
+    """Return canonical `<PRODUCT>-<AREA>` prefix key (or `<AREA>` when single-product) from naming config."""
     cfg = cfg or naming_cfg()
     product, area = product.upper(), area.upper()
     for code, reg, what in ((product, cfg['products'], 'PRODUCT'), (area, cfg['areas'], 'AREA')):
@@ -464,6 +465,7 @@ def plan_rows(plan, cfg):
 
 
 def cmd_naming(rest):
+    """CLI handler for `kitbag.py naming` (next name, make branch, key, scan)."""
     a = [x for i, x in enumerate(rest) if not x.startswith('--') and not (i and rest[i - 1] in VALUED)]   # a flag's value is no part
     js = '--json' in rest
     opt = lambda f: rest[rest.index(f) + 1] if f in rest and rest.index(f) + 1 < len(rest) else ''
@@ -578,10 +580,10 @@ def hook_entry_names(kd, files):
 
 
 def lint_hook(k, problems, flags):
-    """NAME-CONFIG: a naming registry entry that is no 2-6 letter code (the live names: `naming scan`, WARN-level).
-    NAME-FILE: a script name off its language's rule (py snake_case; ps1 / mjs / js kebab-case), except hook entry points (hook_entry_names).
-    NAME-PADDED: kit code making a name with a padded counter or a date (PAD_RX).
-    NAME-NUMBER: kit code making a counter name (New-KitId / next_id) with no `NAME-NUMBER: <why>` on the line (owner 2026-11-25)."""
+    """NAME-CONFIG: flag naming registry codes not matching 2-6 uppercase letters.
+    NAME-FILE: flag scripts violating language naming rules (Python snake_case; JS/TS kebab-case) except hook entrypoints.
+    NAME-PADDED: flag padded counters or dates in generated names.
+    NAME-NUMBER: flag unannotated counter-generated names (`next_id`) missing `NAME-NUMBER: <why>`."""
     c = local_config(k.dir, 'kit.local.json').get('naming') or {}
     for reg in ('products', 'areas'):
         for code in (c.get(reg) or {}):
@@ -605,8 +607,7 @@ def lint_hook(k, problems, flags):
 
 
 def warn_hook(k):
-    """NAME-BACKUP: a backup beside the live config other than `<file>.bak` (latest) / `<file>.bak.prev` (Get-KitBakName, owner
-    2026-11-24: no counter, no date; the old `.bak-<nnnn>` / `.bak-<yyyyMMdd-HHmmss>` pass)."""
+    """NAME-BACKUP: flag backup files beside live config other than `<file>.bak` / `<file>.bak.prev`."""
     out = []
     for base in {k.dir, main_clone(k.dir)}:
         for d in sorted(os.listdir(osp.join(base, 'skills'))) if osp.isdir(osp.join(base, 'skills')) else []:
