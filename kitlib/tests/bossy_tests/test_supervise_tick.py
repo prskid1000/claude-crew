@@ -355,6 +355,20 @@ def test_train_test_runs_kitlib_runner_and_stops_with_stderr(kit_env, tmp_path, 
     assert seen == [osp.join(str(tmp_path), 'kitlib', 'tests', 'kit_tests.py')]
 
 
+def test_train_areas_adds_what_the_prepush_gate_calls_red(kit_env, monkeypatch):
+    from types import SimpleNamespace as NS
+    from bossy.lib import kit_admin as ka
+    seen = []
+    monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=0, out='{"areas": ["a"]}', err=''))
+    monkeypatch.setattr(ka, '_git1', lambda *a, **k: 'T')
+    monkeypatch.setattr(ka, 'branch_receipts', lambda br: [{'fileAreas': {'x.py': ['a']}}])
+    monkeypatch.setattr(ka, 'push_blobs', lambda base, head, root=None: seen.append((base, head, root)) or {'d.md': 'b1'})
+    monkeypatch.setattr(ka, 'receipt_cover', lambda br, pb: seen.append((br, pb)) or ([], ['a', 'b'], {'d.md': ['a', 'b']}, []))
+    monkeypatch.setattr(ka, '_red_areas', lambda root, need, f_area, tree, **k: [x for x in need if x in f_area.get('d.md', [])])
+    assert ka.train_areas('W') == (['a', 'b'], {'x.py': ['a']})   # the pick saw a green, the gate wants a and b: both run on the train tree
+    assert seen == [('T', 'HEAD', 'W'), (ka.TRAIN_BRANCH, {'d.md': 'b1'})]
+
+
 def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkeypatch):
     from types import SimpleNamespace as NS
     from bossy.lib import kit_admin as ka
