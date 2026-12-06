@@ -1,6 +1,6 @@
 """Memory gate, GPU and named locks: crafty check / gate, local-model, supervise.
 sys_mem keys: TotalGB, AvailGB, FreeGB, CacheGB, CommitGB. Each def names its old function.
-Sections: L21 memory · L167 gpu · L337 locks
+Sections: L21 memory · L166 gpu · L333 locks
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, math, os, re, sys, time
 import os.path as osp
@@ -88,7 +88,7 @@ def gate_avail_gb(mem=None):
 
 
 def disk_hold():
-    """Get-KitDiskHold: the storage disk-rescue hold on a kit drive younger than storage.holdMinutes (gate holds new builds) | None."""
+    """Return active disk-rescue hold record on a kit drive younger than storage.holdMinutes, or None."""
     try:
         hs = json.loads(read_text(osp.join(paths.kit_path('storage'), 'state.json')) or '').get('rescues')
     except (ValueError, AttributeError):
@@ -122,7 +122,7 @@ def gate_ahead(queue, pos):
 
 
 def high_agents():
-    """Get-KitHighAgents: lane priority agents: params.json priority {agent: {until}} + live board agents of priorityRuns {run: until}."""
+    """Collect active lane-priority agent names from params.json priority map and live priorityRuns board entries."""
     from .params import state
     from .status import read_json_files
     s, now = state() or {}, _now()
@@ -135,7 +135,7 @@ def high_agents():
 
 
 def is_high(agent):
-    """Test-KitHigh."""
+    """Return True if named agent currently holds lane priority."""
     return bool(agent and agent in high_agents())
 
 
@@ -151,14 +151,13 @@ def gate_order(tickets, recent, now):
 
 
 def gate_ledger():
-    """Get-KitGateLedger: the folder with one <pid>.json per running gated command (crafty gate)."""
+    """Return ledger folder holding `<pid>.json` files for running `crafty gate` commands."""
     return paths.kit_path('build-gate')
 
 
 @contextlib.contextmanager
 def gate_mutex(timeout=None):
-    """New-KitGateMutex: the machine-wide build-gate mutex (KIT_GATE_MUTEX, default Global\\claude-build-gate) held inside the
-    with block; Windows: a named mutex, elsewhere a lock file in the gate ledger. timeout (s): TimeoutError when not taken."""
+    """Acquire machine-wide build-gate lock (`KIT_GATE_MUTEX` named mutex on Windows, file lock elsewhere)."""
     name = os.environ.get('KIT_GATE_MUTEX') or 'Global\\claude-build-gate'
     with machine_lock(name, timeout, path=osp.join(gate_ledger(), re.sub(r'[^\w.-]', '_', name)), label='gate mutex'):
         yield
@@ -166,12 +165,12 @@ def gate_mutex(timeout=None):
 
 # ---- gpu: exclusive per kind in gpu.exclusive (e.g. emulator lanes)
 def gpu_file():
-    """Get-KitGpuFile: <runtimes>/gpu.json."""
+    """Return path to `<runtimes>/gpu.json` GPU lease state file."""
     return osp.join(paths.kit_path('runtimes', create=True), 'gpu.json')
 
 
 def gpu_state():
-    """Get-KitGpuState -> {leases, waiting, ...} with dead holders dropped (save_gpu_state logs them)."""
+    """Load GPU lease/waiting state with dead holder PIDs pruned (save_gpu_state logs dropped entries)."""
     s = read_json(gpu_file())
     if not isinstance(s, dict):
         s = {}
@@ -191,7 +190,7 @@ def save_gpu_state(file, st):
 
 
 def gpu_holders(st=None):
-    """Get-KitGpuHolders: the leases + running processes matching gpu.exclusive.<kind>.processes -> [{kind, holder, pid}]."""
+    """Return active GPU leases combined with live processes matching `gpu.exclusive.<kind>.processes`."""
     ex = setting('gpu.exclusive', None)
     if not isinstance(ex, dict) or not ex:
         return []
@@ -206,8 +205,7 @@ def gpu_holders(st=None):
 
 
 def gpu_probe():
-    """Get-KitGpuProbe: nvidia-smi -> {usedMB, freeMB, procs: [{pid, name, mb}]} (graphics users too); None without nvidia-smi.
-    KIT_GPU_PROBE = a JSON file standing in (tests)."""
+    """Probe GPU VRAM usage and compute processes via nvidia-smi (or KIT_GPU_PROBE test fixture), else None."""
     if os.environ.get('KIT_GPU_PROBE'):
         return read_json(os.environ['KIT_GPU_PROBE'])
     r = run_exe('nvidia-smi', [], 20)
@@ -230,8 +228,7 @@ def gpu_probe():
 
 
 def gpu_busy(kind, min_free_mb=0):
-    """Get-KitGpuBusy: what blocks kind on the GPU -> {kind: 'gpu', holder, vram?} | None. idleExcept = its backend's process
-    regex: another GPU process, or more than idleMaxMB used with it down, blocks; min_free_mb: too little free VRAM blocks."""
+    """Check whether exclusive GPU usage or insufficient free VRAM blocks kind -> {kind, holder, vram?} | None."""
     rx = str(setting(f'gpu.exclusive.{kind}.idleExcept', '') or '')
     if not rx and min_free_mb <= 0:
         return None
@@ -303,7 +300,7 @@ def use_gpu(kind, holder, pid=None, wait_minutes=30, min_free_mb=0):
 
 
 def remove_gpu(pid=None, holder=''):
-    """Remove-KitGpu: drop this pid's (or holder's: bossy release) GPU leases and waits; each release logged."""
+    """Release GPU leases and waiting entries owned by matching pid or holder (logging each release)."""
     pid = pid or os.getpid()
     f = gpu_file()
     if not osp.exists(f):
@@ -320,8 +317,7 @@ def remove_gpu(pid=None, holder=''):
 
 
 def supervise_guard_gpu(auto_fix=False):
-    """Get-KitSuperviseGuardGpu: the supervise 'gpu: held by ... ; waiting for GPU: ...' line | None; auto_fix drops (and logs)
-    leases of ended processes."""
+    """Summarize GPU leases and waiters for supervise; auto_fix persists cleanup of dead holder leases."""
     st = gpu_state()
     h = gpu_holders(st)
     if auto_fix and _GPU['dropped']:
@@ -336,13 +332,12 @@ def supervise_guard_gpu(auto_fix=False):
 
 # ---- locks: machine-wide named locks (repos[].exclusiveTests, land): FIFO waiters, dead holders dropped
 def lock_file():
-    """Get-KitLockFile."""
+    """Return directory holding named machine-wide lock files."""
     return paths.kit_path('locks', create=True)
 
 
 def lock_holder_ok(h):
-    """Test-KitLockHolder: alive = its process, or a build its gate started (a killed check leaves its test process running);
-    a pid-less holder: alive unless a land sweep finds neither its dir's tests nor a live lease."""
+    """Return True if named lock holder process (or gate build/test/lease in land sweep) is still alive."""
     if not h.get('pid'):
         if not LAND_SWEEP:
             return True
@@ -363,7 +358,7 @@ def lock_holder_ok(h):
 
 
 def lock_state():
-    """Get-KitLockState -> {held: {name: holder}, waiting: [holder]} with dead holders dropped (save_lock_state logs them)."""
+    """Load named lock state {held, waiting} pruning dead holders (save_lock_state logs releases)."""
     s = read_json(lock_file())
     s = s if isinstance(s, dict) else {}
     h = s['held'] if isinstance(s.get('held'), dict) else {}
@@ -383,7 +378,7 @@ def save_lock_state(st):
 
 
 def remove_lock(name, pid=None):
-    """Remove-KitLock: this pid's wait dropped; its hold of name released (logged, its hold minutes observed as gate.waitMinutes)."""
+    """Release current pid's hold and wait entries for named lock, logging duration as gate.waitMinutes."""
     pid = pid or os.getpid()
     f = lock_file()
     if not osp.exists(f):

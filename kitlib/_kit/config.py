@@ -54,7 +54,7 @@ def bird_name(n):
 
 
 def set_cfg_at(o, key, val):
-    """Set-KitCfgAt: None removes the key; missing parents are made."""
+    """Set nested config key path in d (removing key when v is None and creating missing parent dicts)."""
     *head, last = key.split('.')
     for h in head:
         if not isinstance(o.get(h), dict):
@@ -67,7 +67,7 @@ def set_cfg_at(o, key, val):
 
 
 def org_dir(kit=None):
-    """Get-KitOrgDir: KIT_ORG_DIR, else <kit>/org, else (a worktree) the main clone's org/."""
+    """Resolve org config directory: KIT_ORG_DIR, <kit>/org, or main clone's org/ when in a worktree."""
     if os.environ.get('KIT_ORG_DIR'):
         return os.environ['KIT_ORG_DIR']
     k = kit or paths.KIT_DIR
@@ -142,13 +142,13 @@ def setting(key, default=None, kit=None):
 
 
 def value(name, default=None, kit=None):
-    """Get-KitValue: a top-level key; None or '' -> default (lists stay whole)."""
+    """Read top-level config key, returning default if missing, None, or empty string (preserving lists)."""
     v = effective(kit).get(name)
     return default if v is None or (isinstance(v, str) and v == '') else v
 
 
 def as_list(name, default=None, kit=None):
-    """@(Get-KitValue <name> <default>): a top-level key as a list; None, '' or [] -> default; a str stays one item."""
+    """Read top-level config key normalized as a list (returning default when None, '', or []; wrapping scalars)."""
     v = effective(kit).get(name)
     v = default if v is None or v == '' or v == [] else v
     return [] if v is None else list(v) if isinstance(v, (list, tuple)) else [v]
@@ -204,6 +204,7 @@ class KitConf(types.SimpleNamespace):
 
 @functools.lru_cache(maxsize=4)
 def conf(kit=None):
+    """Build and cache KitConf summary of resolved kit settings, paths, tracker, and host options."""
     k = kit or paths.KIT_DIR
     ws = osp.dirname(k)
     vocab = read_json(osp.join(k, 'kitlib', 'crafty', 'vocab.json'), {}) or {}

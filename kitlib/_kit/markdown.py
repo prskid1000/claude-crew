@@ -80,7 +80,7 @@ def md_table(head, rows):
 
 
 def md_cell(text):
-    """Get-KitMdCell: one markdown table cell: one line, pipes escaped, empty -> —."""
+    """Flatten table cell text to one line with escaped pipes (empty -> '—')."""
     return re.sub(r'[\r\n]+', ' ', s_(text)).replace('|', '\\|').strip() or '—'
 
 
@@ -90,17 +90,17 @@ def letters(text):
 
 
 def head_text(text, heading):
-    """Test-KitHeadText: the text's first line is the heading (letters only)."""
+    """Return True when the first line consists purely of heading text (letters/spaces)."""
     return letters(re.split(r'\r?\n', s_(text).strip())[0]) == letters(heading)
 
 
 def word_set(text):
-    """Get-KitWordSet: words of 4+ chars, lower case, without the common ones."""
+    """Extract lowercased content words of 4+ chars, excluding common stopwords."""
     return {w for w in re.findall(r'[a-z][a-z0-9_-]{3,}', s_(text).lower()) if w not in TIDY_COMMON}
 
 
 def overlap(a, b):
-    """Get-KitOverlap: Jaccard of two word sets (0 when one is empty)."""
+    """Compute Jaccard similarity coefficient between two word sets (0 if either is empty)."""
     if not a or not b:
         return 0
     i = sum(1 for w in a if w in b)
@@ -108,7 +108,7 @@ def overlap(a, b):
 
 
 def format_doc(kind=None, data=None, many=None):
-    """Format-KitDoc: kitbag.py doc batch renders skills/bossy/assets/formats.json (kind -> definition); many -> [texts], else one text."""
+    """Render documents via `kitbag.py doc batch` using assets/formats.json templates."""
     import contextlib, json, os, os.path as osp
     from . import os_, paths, proc
     jobs = many if many else [{'kind': kind, 'data': data}]

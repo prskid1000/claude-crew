@@ -71,6 +71,7 @@ def _team_id(k):
 
 # ---- tracker: the linear verbs
 def view(a, v=''):
+    """Fetch Linear issue details via GraphQL mapped to canonical task shape."""
     q = ('query($id: String!) { issue(id: $id) { identifier title url description state { name } assignee { name } parent { identifier } team { key } '
          'labels { nodes { name } } children { nodes { identifier title url state { name } } } } }')
     i = lin(q, {'id': a['id']}).get('issue')
@@ -111,6 +112,7 @@ def labels(a, v=''):
 
 
 def status(a, v=''):
+    """Update Linear issue workflow state by matching candidate status names."""
     nodes = _g(lin('query($id: String!) { issue(id: $id) { team { states { nodes { id name } } } } }', {'id': a['id']}), 'issue', 'team', 'states', 'nodes') or []
     s = next((x for x in nodes if str(x.get('name') or '').lower() == str(a.get('status') or '').lower()), None)
     if not s and not T.DRY:
@@ -147,6 +149,7 @@ def comment_delete(a, v=''):
 
 
 def create(a, v=''):
+    """Create a new Linear issue (with optional parent/priority/assignee) and return identifier/URL."""
     inp = {'teamId': _team_id(a.get('list')), 'title': a.get('name'), 'description': a.get('description')}
     if a.get('parent'):
         inp['parentId'] = _g(lin('query($id: String!) { issue(id: $id) { id } }', {'id': a['parent']}), 'issue', 'id')
@@ -188,6 +191,7 @@ def move(a, v=''):
 
 
 def list_(a, v=''):
+    """List Linear issues filtered by state name (and optional team)."""
     f = {'state': {'name': {'eqIgnoreCase': a.get('status')}}}
     if a.get('list'):
         f['team'] = {'key': {'eq': a['list']}}
@@ -220,6 +224,7 @@ def tag_prune(a, v=''):
 
 
 def owner(a, v=''):
+    """Assign (or unassign) Linear issue owner by matching user display name."""
     u = lin_user(a['name']) if a.get('name') else None
     if u:
         return u

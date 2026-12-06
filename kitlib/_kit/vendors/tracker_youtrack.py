@@ -53,6 +53,7 @@ def _logins(v):
 
 # ---- tracker: the youtrack verbs
 def view(a, v=''):
+    """Fetch YouTrack issue details mapped to canonical task shape."""
     i = yt('GET', f"issues/{a['id']}?fields={FIELDS}") or {}
     if not isinstance(i, dict) or not i.get('idReadable'):
         return None
@@ -127,6 +128,7 @@ def comment_delete(a, v=''):
 
 
 def create(a, v=''):
+    """Create a YouTrack issue (with optional parent subtask link and custom fields) and return readable ID/URL."""
     p = project(a.get('list'))
     t = yt('POST', 'issues?fields=idReadable', {'project': {'id': p.get('id')}, 'summary': a.get('name'), 'description': a.get('description')})
     i = t.get('idReadable') if isinstance(t, dict) and t.get('idReadable') else ('<new>' if T.DRY else None)
@@ -171,6 +173,7 @@ def attach(a, v=''):
 
 
 def list_(a, v=''):
+    """Query YouTrack issues matching optional project and State name."""
     q = quote(f"{'project: {' + a['list'] + '} ' if a.get('list') else ''}State: {{{a.get('status')}}}", safe='')
     rows = yt('GET', f'issues?query={q}&fields=idReadable,summary,customFields(name,value(login,name))&$top=200') or []
     out = []
@@ -203,6 +206,7 @@ def tag_prune(a, v=''):
 
 
 def owner(a, v=''):
+    """Update YouTrack Assignee field on issue a['id']."""
     m = None
     if a.get('name'):
         m = next((x for x in yt('GET', f"users?query={quote(a['name'], safe='')}&fields=login,fullName") or [] if isinstance(x, dict) and x.get('fullName') == a['name']), None)

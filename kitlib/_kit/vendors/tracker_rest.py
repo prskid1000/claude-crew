@@ -1,5 +1,4 @@
-"""Shared helpers of the REST tracker vendors (tracker_jira, tracker_azure, tracker_linear, tracker_youtrack: their ps1s each held a
-copy of __TrHttp / __TrBase / __TrPrioName; lib/task_items.py Get-KitTagPruneRows). Not an adapter: registers nothing.
+"""Shared helpers of the REST tracker vendors (tracker_jira, tracker_azure, tracker_linear, tracker_youtrack). Not an adapter: registers nothing.
 Usage: imported by the tracker vendors. Exit codes: none (library)."""
 import json, mimetypes, os, uuid
 import os.path as osp
@@ -8,20 +7,19 @@ from .. import tracker as T
 
 
 def base(env):
-    """__TrBase: the env var without a trailing /, else '<ENV>' (dry runs show the gap)."""
+    """Return stripped base URL from env var, or '<ENV>' placeholder for dry-run output."""
     v = os.environ.get(env, '')
     return v.rstrip('/') if v else f'<{env}>'
 
 
 def prio_name(p, names):
-    """__TrPrioName: kit priority 1-4 -> the tracker's name (names space-separated); anything else as is."""
+    """Map kit priority level 1-4 to space-separated tracker priority name."""
     p = str(p or '')
     return names.split(' ')[int(p) - 1] if p in ('1', '2', '3', '4') else p
 
 
 def http(method, uri, body=None, headers=None, file='', ctype=''):
-    """__TrHttp: DRY -> a DRYRUN line; JSON -> net.http (a failure raises 'tracker (<type>): <error>'); file without ctype -> a
-    multipart form field 'file'; file + ctype -> the raw file as the body; ctype without file -> body as JSON of that type."""
+    """Execute REST tracker HTTP request (printing DRYRUN line under dry-run, supporting JSON, multipart file, or raw body)."""
     if T.DRY:
         b = '  body=' + T.tr_short(json.dumps(body, ensure_ascii=False, separators=(',', ':'))) if body is not None else ''
         print(f"DRYRUN: {method} {uri}{b}{f'  file={file}' if file else ''}")
@@ -37,7 +35,7 @@ def http(method, uri, body=None, headers=None, file='', ctype=''):
 
 
 def _raw(method, uri, body, hd, file, ctype, timeout):
-    """Invoke-RestMethod -Form / -InFile / -Body bytes; errors raise (as Invoke-RestMethod threw)."""
+    """Send multipart form, raw file, or custom content-type HTTP request with urllib, raising on error."""
     import urllib.request
     if file and not ctype:
         bd = uuid.uuid4().hex
@@ -63,8 +61,7 @@ def _raw(method, uri, body, hd, file, ctype, timeout):
 
 
 def tag_prune_rows(space, have, names, count, delete, keep=''):
-    """Get-KitTagPruneRows (lib/task_items.py; crafty.lib.task_items.tag_prune_rows when ported): per tag {space, tag, uses, result};
-    count(t) -> n | None, delete(t); in use or a status label: skipped; dry run: 'would delete'."""
+    """Evaluate non-status tag prune candidates per tag -> [{space, tag, uses, result}] (skips in-use or status tags)."""
     f = T.hook('tag_prune_rows')
     if f:
         return f(space, have, names, count, delete, keep)

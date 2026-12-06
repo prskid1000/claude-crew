@@ -2,7 +2,7 @@
 observe, learn. State: param-state (one JSON, the learn pass is its one writer), <cache>/params-hot.json (effective values;
 kitbag.py, kit_config.py, lib/browser.py read it too), log streams params (obs, trig) and params-changes.
 Each def names its old function.
-Sections: L24 values · L108 read · L214 observe · L304 math · L444 learn
+Sections: L24 values · L108 read · L213 observe · L302 math · L441 learn
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime as dt, json, math, os, re, socket
 import os.path as osp
@@ -57,12 +57,12 @@ def _host():
 
 
 def now():
-    """Get-KitNow: KIT_NOW (the tests' fake clock) or the local time, aware."""
+    """Return current time from KIT_NOW (test override) or local clock, aware."""
     return _dt(os.environ.get('KIT_NOW')) or dt.datetime.now().astimezone()
 
 
 def spec(key):
-    """Get-KitParamSpec: '<how> q=.95 k=1.5 ...' or an object entry -> dict (how config = fixed default, never learned)."""
+    """Parse param registry spec string or dict into normalized spec fields (how='config' is fixed/never learned)."""
     r = _REG.get(key)
     if not r:
         return None
@@ -85,7 +85,7 @@ def spec(key):
 
 
 def clamp(spec_, d):
-    """Get-KitParamClamp: learned range floor..ceil, else default/4..x4; an owner cap= is a hard maximum -> [lo, hi]."""
+    """Compute [lo, hi] learning bounds from spec floor/ceil, default/4..x4, and hard owner cap."""
     s = spec_ or {}
     if s.get('ceil'):
         hi = float(s['ceil'])
@@ -101,7 +101,7 @@ def clamp(spec_, d):
 
 
 def keys(learned=False):
-    """Get-KitParamKeys: registry keys (learned=True: not how config)."""
+    """List parameter keys from registry (optionally filtered to learnable keys when learned=True)."""
     return [k for k in _REG if not learned or (spec(k) or {}).get('how') != 'config']
 
 
@@ -174,13 +174,12 @@ def _memo(key, getter):
 
 
 def state():
-    """Get-KitParamState: hot() cached 60 s."""
+    """Load cached parameter learning state (hot cache refreshed every 60 s)."""
     return _memo('state', hot)
 
 
 def param(key, default=None, context=''):
-    """Get-KitParam: never raises (the default on any error); a registered default (a map key: default.<context>) beats the call's
-    `default`, which only covers an unregistered key (audit P1: a literal 0 switched the write-budget alarm and the log cap off)."""
+    """Resolve effective parameter value safely without raising (registered default.<context> beats fallback default arg)."""
     sp = spec(key) or {}
     reg = sp.get(f'default.{context}', sp.get('default')) if context else sp.get('default')
     default = reg if reg is not None else default
@@ -191,7 +190,7 @@ def param(key, default=None, context=''):
 
 
 def num(key, default=None, context='') -> float:
-    """[double](Get-KitParam ...): the param as a float, 0.0 when unset or not a number."""
+    """Read parameter value parsed as float (0.0 when unset or non-numeric)."""
     v = param(key, default, context)
     try:
         return float(v) if v is not None and not isinstance(v, (dict, list)) else 0.0
@@ -200,7 +199,7 @@ def num(key, default=None, context='') -> float:
 
 
 def load_tags():
-    """Get-KitLoadTags: the last sweep's load (under 1 h old): {availGB, cpu, agents, lb busy | calm}; else {lb: ''}."""
+    """Read recent (<1 h) sweep machine load tags {availGB, cpu, agents, lb: 'busy'|'calm'}, else {lb: ''}."""
     def get():
         l = (read_json(paths.kit_path('supervise-state')) or {}).get('load') or {}
         at = _dt(l.get('at')) if isinstance(l, dict) else None
@@ -213,7 +212,7 @@ def load_tags():
 
 # ---- observe: obs, elapsed, triggers, wake
 def add_obs(key, value, context='', result='ok', default=0):
-    """Add-KitParamObs: one params obs line; result ok | fail | timeout (censored) | oom | short; never raises."""
+    """Append parameter observation log entry (ok | fail | timeout | oom | short) without raising."""
     try:
         sp = spec(key)
         if not sp or sp['how'] == 'config' or str(setting('params.learning', 'on')) == 'off':
@@ -245,8 +244,7 @@ def add_obs(key, value, context='', result='ok', default=0):
 
 
 def add_elapsed(key, seconds, failed=False, context=''):
-    """Add-KitParamElapsed: a guarded call's duration in the param's unit; >= 90% of the value: a timeout (censored); failed
-    under that: not logged. seconds = the elapsed seconds (time.monotonic() - start)."""
+    """Record elapsed duration against param threshold in its configured unit (marking >=90% timeouts); never raises."""
     try:
         u = {'ms': 1000, 's': 1, 'min': 1 / 60, 'h': 1 / 3600}.get(str((spec(key) or {}).get('unit') or ''))
         if not u:
@@ -261,7 +259,7 @@ def add_elapsed(key, seconds, failed=False, context=''):
 
 
 def add_trigger(why, key='*', context=''):
-    """Add-KitParamTrigger: an outside trigger for the next learn pass (wake, reboot, deploy; key * = every key)."""
+    """Record an external reset/re-evaluation trigger for param learning (wake, reboot, deploy)."""
     write_log('params', 'trig', {'at': paths.kit_stamp('stored', now()), 'key': key, 'ctx': context, 'why': why})
 
 
@@ -277,7 +275,7 @@ def _last_wake():
 
 
 def wake_due():
-    """Test-KitWake (SessionStart): 'reboot' | 'wake' since the last look (and a trigger logged), else None."""
+    """Detect system reboot or sleep wake since last SessionStart check -> 'reboot' | 'wake' | None."""
     from .leases import boot_time
     boot, wake = _dt(boot_time()), _last_wake()
     f = paths.kit_path('param-state', create=True)
@@ -303,7 +301,7 @@ def wake_due():
 
 # ---- math: quantiles, sketches, windows, recommendations
 def quantile(v, q, w=None):
-    """Get-KitQuantile: weighted q-quantile (None for no values)."""
+    """Compute weighted quantile q from weighted observations (None if empty)."""
     v = list(v or [])
     if not v:
         return None
@@ -318,13 +316,13 @@ def quantile(v, q, w=None):
 
 
 def add_sketch(h, v, w=1):
-    """Add-KitSketch: weight into v's DDSketch bucket (key str(index), 'z' for <= 0)."""
+    """Bucket observation value v with weight into DDSketch histogram."""
     i = str(int(math.ceil(math.log(v) / math.log(_G)))) if v > 0 else 'z'
     h[i] = float(h.get(i) or 0) + w
 
 
 def sketch_value(i):
-    """Get-KitSketchValue: a bucket's representative value."""
+    """Return representative float value for a DDSketch bucket index key."""
     return 0.0 if i == 'z' else 2 * math.pow(_G, int(i)) / (_G + 1)
 
 
@@ -356,14 +354,13 @@ def update_window(e, now_, new):
 
 
 def history(e):
-    """Get-KitParamHistory: sketch buckets as weighted observations [hour, value, 'ok', weight]."""
+    """Expand DDSketch buckets into weighted historical observations [hour, value, 'ok', weight]."""
     hr = e.get('hr') or {}
     return [[hk, sketch_value(i), 'ok', float(hr[hk][i])] for hk in sorted(hr) for i in hr[hk]]
 
 
 def rec(spec_, obs, cur, now_, since=None):
-    """Get-KitParamRec: quantile | peak (half-life 7 d) | ewma | aimd recommendation -> dict | None; spikes > median + 5 MAD
-    dropped; two-sided CUSUM on logs (k 0.5, h 4.5 sigma) restarts the window on drift."""
+    """Compute parameter tuning recommendation (quantile | peak | ewma | aimd) filtering spikes (> median + 5 MAD) with CUSUM drift detection."""
     if spec_['how'] == 'config':
         return None
     allo = list(obs or [])
@@ -451,13 +448,13 @@ def write_change(key, ctx, from_, to, why, data=None):
 
 
 def changes(since):
-    """Get-KitParamChanges: heartbeat 'SETTINGS:' lines since a time."""
+    """Read parameter change 'SETTINGS:' entries from supervise heartbeat logs since timestamp."""
     return [f"SETTINGS: {o.get('key')} [{o.get('ctx') or ''}] {_n(o['from']) if o.get('from') is not None else 'default'} -> "
             f"{_n(o['to']) if o.get('to') is not None else 'default'} ({o.get('why') or ''})" for o in read_log(['params-changes'], since)]
 
 
 def _learn_obs(st, o, now_, enq, respec):
-    """One obs row into its key / context entry (Invoke-ParamLearn's row loop)."""
+    """Ingest one params observation row into its key/context learning accumulator."""
     sp = spec(o.get('key'))
     if not sp or sp['how'] == 'config':
         return
@@ -509,7 +506,7 @@ def _learn_obs(st, o, now_, enq, respec):
 
 
 def _learn_eval(st, key, ctx, sp, now_, mode, shadow, enq, respec, flag):
-    """Evaluate one key / context entry (Invoke-ParamLearn's evaluation loop) -> False when skipped."""
+    """Evaluate one key/context learning candidate entry; returns False when skipped."""
     e = st['byKey'][key][ctx]
     respec(e, sp, key, ctx)
     d = float(e.get('d') or 0)
@@ -611,8 +608,7 @@ def _learn_eval(st, key, ctx, sp, now_, mode, shadow, enq, respec, flag):
 
 
 def learn(due=False, deadline=None, max_rows=1500):
-    """Invoke-ParamLearn: the one writer (supervise -AutoFix, tidy prep), one change a day per key -> [flag {level, what, action}].
-    due: skip when the last pass is under 15 min old; deadline: stop reading rows after 150 past it."""
+    """Run parameter learning pass (invoked by supervise -AutoFix and tidy prep; <=1 update/day/key) -> [flag dict]."""
     mode = str(setting('params.learning', 'on'))
     if mode == 'off':
         return []
@@ -688,7 +684,7 @@ def learn(due=False, deadline=None, max_rows=1500):
 
 
 def add_spend_obs(e, r='ok'):
-    """Add-KitSpendObs: an agent's spend vs budget.estimate.<type> (r short: a handoff, the estimate was too low)."""
+    """Record agent spend observation against budget.estimate.<type>."""
     est = ((read_json(osp.join(paths.KITLIB, 'crafty', 'kit.example.json'), {}) or {}).get('budget') or {}).get('estimate') or {}
     d = est.get(str(e.get('type') or ''))
     if e.get('type') and float(e.get('spend') or 0) > 0 and d is not None:
@@ -696,8 +692,7 @@ def add_spend_obs(e, r='ok'):
 
 
 def add_act_obs(state_, acts, now_, sec=None, done=None):
-    """Add-KitActObs: the ACT keys new since the last sweep (supervise heartbeat); sec: ACT key -> sweep section; done:
-    finished sections (an unfinished one keeps its last ACTs, adds none); observes supervise.heartbeatMinutes."""
+    """Track new supervise ACT keys since previous sweep and update supervise.heartbeatMinutes observations."""
     from .leases import boot_time
     sec = sec or {}
     acts = list(acts or [])
@@ -727,7 +722,7 @@ def add_act_obs(state_, acts, now_, sec=None, done=None):
 
 
 def remove_learned_keys(cfg):
-    """Remove-KitLearnedKeys: setup -WriteLocal leaves learned keys out of kit.local.json (a value there pins)."""
+    """Strip auto-learned keys from kit.local.json export dict (user-pinned values stay intact)."""
     for pk in keys(learned=True):
         pp, o = pk.split('.'), cfg
         for x in pp[:-1]:

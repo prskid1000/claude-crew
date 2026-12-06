@@ -1,4 +1,4 @@
-"""kitlog (Protect-KitValue, Get-KitWho, Write-/Read-KitLog): one masked JSON line per event, never raises.
+"""kitlog (mask, log_file, who, write_log, read_log): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, json, os, re, time
 import os.path as osp
@@ -11,7 +11,7 @@ CALL = {'script': '', 'verb': '', 'who': None}   # the running verb (cli.run_ver
 
 
 def mask(v, d=0):
-    """Protect-KitValue: secret-named keys -> [redacted], strings through the mask patterns (5 levels)."""
+    """Recursively redact secret-named dict keys and apply mask regexes to strings up to depth 5."""
     if isinstance(v, str):
         for rx, r in _MASKS:
             v = rx.sub(r, v)
@@ -26,7 +26,7 @@ def mask(v, d=0):
 
 
 def log_file(stream, day=None, create=False):
-    """Get-KitLogFile: a durable stream's own file, else <audit>/<yyyy-MM-dd>/<stream>.jsonl."""
+    """Return path to durable log stream file or `<audit>/<yyyy-MM-dd>/<stream>.jsonl`."""
     if stream not in LOG['streams']:
         raise KeyError(f'kitlog: unknown stream {stream!r} (kit.example.json _paths.log.streams)')
     if stream in MAP['durable']:
@@ -38,8 +38,7 @@ def log_file(stream, day=None, create=False):
 
 
 def who(named=None):
-    """Get-KitWho: run / agent / task from the verb's -Run -Agent -Task, else the board entry (-Session, or one claiming -Dir /
-    -Worktree), else KIT_AGENT / KIT_RUN."""
+    """Resolve caller {run, agent, task} metadata from verb flags, board session entry, or KIT_* env vars."""
     n = {str(k).lower(): v for k, v in (named or {}).items()}
     w = {'run': str(n.get('run') or ''), 'agent': str(n.get('agent') or ''), 'task': str(n.get('task') or '')}
     bd, b = kit_path('board'), None

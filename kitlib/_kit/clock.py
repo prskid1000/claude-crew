@@ -1,4 +1,4 @@
-"""Time (_kit.clock.now, Get-KitStamp, [datetime] casts): the one now, the one parser, the one stored-stamp writer.
+"""Time (_kit.clock.now, parse, kit_stamp): canonical clock, parser, and timestamp formatter.
 Aware local datetimes; naive=True gives the naive local form (the legacy scripts' [datetime]) for callers that compare naive values.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime as dt
@@ -46,7 +46,7 @@ def epoch(s):
 
 
 def now(naive=False):
-    """Get-KitNow: KIT_NOW (the tests' fake clock) or the local time, aware (naive: without tzinfo)."""
+    """Return current time from KIT_NOW (test clock override) or local clock, aware (or naive if naive=True)."""
     t = parse(os.environ.get('KIT_NOW')) or dt.datetime.now().astimezone()
     return t.astimezone().replace(tzinfo=None) if naive else t
 

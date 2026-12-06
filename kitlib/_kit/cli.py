@@ -1,4 +1,4 @@
-"""Entry CLI (_kit.cli.run_verb, Stop-KitVerb): -Flag style flags on Python functions, byte-compatible exits.
+"""Entry CLI (_kit.cli.run_verb, stop): -Flag style flags on Python functions with structured exit codes.
 
 A verb is a function; its parameters are the flags: `def board(sub: Literal['join', 'show'] = '', *, agent='', run='', claims: bool = False,
 mrs: list = None)` takes `board join -Agent a -Run r -Claims -Mrs a,b`. Matching: case-insensitive, `_` ignored (auto_fix = -AutoFix),
@@ -23,12 +23,12 @@ class Stop(Exception):
 
 
 def stop(msg, code=2):
-    """Stop-KitVerb: the verb's own refusal -> msg on stderr, the calls log, exit code."""
+    """Raise Stop to refuse/exit cleanly with stderr message, calls log entry, and exit code."""
     raise Stop(msg, code)
 
 
 def fail(fn, msg):
-    """A bare `throw` in an Invoke-<Fn> verb: '<Fn> FAILED: <msg>', exit 1 (no Python type, no position)."""
+    """Raise `<Fn> FAILED: <msg>` with exit code 1 cleanly without Python traceback framing."""
     raise Stop(f'{fn} FAILED: {msg}', 1)
 
 
@@ -54,7 +54,7 @@ def quiet(fn):
     return fn
 
 
-# ---- parse: tokens -> positional + named (Invoke-KitVerb)
+# ---- parse: bind CLI tokens into positional + named arguments
 def _norm(s):
     return s.replace('_', '').replace('-', '').lower()
 
@@ -125,7 +125,7 @@ def call_args(tokens):
 
 
 def parse(fn, tokens, verb):
-    """tokens -> (positional, named) per fn's signature; raises Stop (usage) like Invoke-KitVerb."""
+    """Bind CLI tokens to (positional, named) per fn's signature, raising usage Stop on errors."""
     sig = _sig(fn)
     own = {n: p for n, p in sig.parameters.items() if p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)}
     if not own:   # no parameters (only *args): every token is passed as is
@@ -195,7 +195,7 @@ def parse(fn, tokens, verb):
 
 # ---- run: one verb between its calls lines
 def run_verb(script, verb, fn, tokens, usage=''):
-    """Invoke-KitVerb: parse, log calls start / end, run; returns the exit code."""
+    """Parse CLI tokens, log calls start/end events, execute verb handler fn, and return exit code."""
     tokens = list(tokens)
     sub = bool(tokens) and bool(re.match(r'(?i)^[a-z][\w-]*$', str(tokens[0])))
     log.CALL.update(script=script, verb=f'{verb} {tokens[0]}'.lower() if sub else verb.lower())

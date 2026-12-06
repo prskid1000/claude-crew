@@ -7,7 +7,7 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L32 hooks · L84 setup · L168 helpers · L419 reads · L586 writes · L1036 prior · L1144 ask bugs
+Sections: L32 hooks · L84 setup · L168 helpers · L424 reads · L591 writes · L1041 prior · L1149 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -152,7 +152,7 @@ def status_is(status, logical, scope=''):
 
 
 def task_tag_rx():
-    """Get-KitTaskTagRx: a task id in a branch or MR title: tracker.branchRx, else branchTag, else vocab branchRx / idPattern."""
+    """Compile task-tag extraction regex for branches/MRs (tracker.branchRx, branchTag, or vocab pattern)."""
     rx = str(setting('tracker.branchRx', ''))
     if rx:
         return rx
@@ -167,7 +167,7 @@ def task_tag_rx():
 
 # ---- helpers: shared by the vendors (old __Tr*)
 def path_like(s):
-    """Test-KitPathLike: drive / ./ / ~/ / UNC start, or one word ending .md / .txt / .json."""
+    """Return True if string looks like a local filesystem path or text/JSON file path."""
     t = str(s or '').strip()
     return bool(t and not re.search(r'[\r\n]', t) and not re.match(r'^\w+://', t) and (
         re.match(r'^(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|~[\\/]|\\\\)', t) or (not re.search(r'\s', t) and re.search(r'(?i)\.(md|txt|json)$', t))))
@@ -225,6 +225,7 @@ def tr_json(out):
 
 
 def tr_temp(text):
+    """Write text to a new temporary file and return its path."""
     from .os_ import new_temp_file
     f = new_temp_file()
     with open(f, 'w', encoding='utf-8', newline='') as fh:
@@ -276,7 +277,7 @@ def tr_task(i, n, s, u, p, who, l, subs, d):
 
 
 def tr_tags(o, tags):
-    """Add-KitTags (lib/task_items.py): o['tags'] = the tags without blanks and status labels -> o."""
+    """Normalize tag list onto task dict o['tags'] (stripping blanks and status-prefixed labels)."""
     if o:
         lp = label_prefix().lower()
         o['tags'] = [str(t) for t in (tags or []) if str(t or '').strip() and not str(t).lower().startswith(lp)]
@@ -293,6 +294,7 @@ def tr_note(a):
 
 
 def tr_attach_text(a):
+    """Post attachment file contents as a tracker comment (truncating past 60 KB)."""
     b = read_text(a['file']) or ''
     if len(b) > 60000:
         b = b[:60000] + f"\n\n_(truncated: the full {a.get('leaf')} is in the QA run folder)_"
@@ -315,6 +317,7 @@ def tr_repo_of(lst):
 
 
 def tr_label_status(labels, closed):
+    """Extract workflow status name from label-prefixed tags or fallback open/closed status."""
     if closed:
         return (statuses().get('closed') or [None])[0]
     lp = label_prefix()
@@ -358,6 +361,7 @@ def tr_none(i, what, change=None):
 
 
 def tr_none_all():
+    """Return all task records stored in local tracker-none fallback directory."""
     d = kit_path('tracker-none')
     out = []
     for n in sorted(os.listdir(d)) if osp.isdir(d) else ():
@@ -370,6 +374,7 @@ def tr_none_all():
 
 
 def tr_none_note(o, t):
+    """Append a comment dict with generated ID and timestamp onto local tracker-none task record o."""
     cs = list(o.get('comments') or [])
     cs.append({'user': os.environ.get('USERNAME') or os.environ.get('USER') or '', 'date': kit_stamp(), 'text': t,
                'id': f'c{len(cs) + 1}{uuid.uuid4().hex[:6]}'})
@@ -455,7 +460,7 @@ def clear_memo(task_id=''):
 
 
 def _plain_markers(v):
-    """Set-KitPlainMarkers: description in one marker form; descriptionRaw = the stored text when it differed."""
+    """Rewrite markdown description comments into plain marker syntax, storing descriptionRaw when altered."""
     if v.get('description') is None:
         return
     raw = str(v['description'])
@@ -595,7 +600,7 @@ def _outbox_add(op, i, arg, why):
 
 
 def write(op, task_id, arg, call):
-    """Invoke-TrackerWrite: call(); a transient network failure queues the write (outbox), else raises."""
+    """Execute tracker write call(), queuing to outbox on transient network failure."""
     from .net import transient
     try:
         return call()
@@ -606,7 +611,7 @@ def write(op, task_id, arg, call):
 
 
 def flush_outbox(dry_run=False):
-    """Invoke-KitOutbox: replay queued writes -> report lines (QUEUED / SENT / GAVE UP)."""
+    """Replay queued tracker writes from outbox and return QUEUED / SENT / GAVE UP summary lines."""
     import datetime as dt
     from .net import transient
     f, out = kit_path('outbox'), []
@@ -713,7 +718,7 @@ def add_comment(task_id, text, kind='comment'):
 
 
 def comment_sig(text):
-    """Get-KitCommentSig: letters and digits of the text without [kit:x] markers, first 60."""
+    """Normalize comment text to first 60 alphanumeric chars (excluding [kit:x] markers) for deduping."""
     from .markdown import letters
     return letters(re.sub(r'(?i)\\?\[kit:[^\]\\]*\\?\]', '', str(text or '')))[:60]
 
@@ -952,7 +957,7 @@ def to_markers(text):
 
 
 def set_desc_section(desc, name, body, after=''):
-    """Set-KitDescSection: only the <!-- kit:<name> --> block replaced; new: after <after>'s block, else under the doc links."""
+    """Insert or replace a `<!-- kit:<name> -->` section block cleanly inside markdown description."""
     s, e = f'<!-- kit:{name} -->', f'<!-- /kit:{name} -->'
     block, d = f'{s}\n{body}\n{e}', str(desc or '').replace('\r\n', '\n')
     i = d.find(s)
@@ -1038,7 +1043,7 @@ _STOP = {'the', 'and', 'for', 'with', 'from', 'into', 'when', 'that', 'this', 'n
 
 
 def title_words(text):
-    """Get-KitTitleWords: a title's key words (tags, ids, filler dropped)."""
+    """Extract significant title keywords (dropping tags, task IDs, and filler words)."""
     t = re.sub(r'\[[^\]]*\]|\S*\d\S*', ' ', str(text or '').lower())
     return list(dict.fromkeys(w for w in re.split(r'[^a-z]+', t) if len(w) >= 3 and w not in _STOP))
 
@@ -1083,7 +1088,7 @@ def similar_tasks(name, list_id='', parent='', related=(), skip=()):
 
 
 def sibling_tasks(task_id):
-    """Get-KitSiblingTasks: launch records (14 days, the caller's KIT_RUN) naming task_id among 2+ areaTasks -> {wave, tasks}."""
+    """Find sibling launch-group tasks from 14-day launch history for current KIT_RUN -> {wave, tasks}."""
     d, ids_out, wave = kit_path('launches'), [], False
     for n in os.listdir(d) if osp.isdir(d) else ():
         f = osp.join(d, n)
@@ -1150,13 +1155,13 @@ def bug_norm(text):
 
 
 def bug_sig_in(hay, sig):
-    """Test-KitBugSig: a whole signature in a text (vector.py:120 is not in vector.py:1205)."""
+    """Check whether whole signature token matches within text without partial line-number false positives."""
     q = bug_norm(sig)
     return len(q) >= 6 and bool(re.search(rf'(?<![\w.:-]){re.escape(q)}(?![\w/:-])', hay, re.I))
 
 
 def defect_sigs(check):
-    """Get-KitDefectSigs: .signature, else file:line (not host:port) and URLs with a path in observed / cause."""
+    """Extract defect signature tokens (explicit signature, file:line, or URL paths) from finding row."""
     s = check.get('signature')
     if s:
         return [x for x in (str(v).strip() for v in (s if isinstance(s, list) else [s])) if len(x) >= 6]
@@ -1172,15 +1177,14 @@ def defect_sigs(check):
 
 
 def bug_collector(task):
-    """Test-KitBugCollector: a QA collector [Bug] (title '— new defects (n)' or text opening with a kit:bug marker)."""
+    """Return True if task looks like a QA collector [Bug] ('— new defects (n)' or kit:bug marker)."""
     tt = re.escape(str(setting('tracker.bugCollectorTitle', 'new defects')))
     return bool(re.search(rf'[—-]\s*{tt}(\s*\(\d+\))?(:|\s*$)', str((task or {}).get('name') or ''), re.I) or
                 re.match(r'^[^\r\n]*\\?\[kit:bug:[^\]\r\n]+?\\?\][ \t]*(\r?\n|$)', str((task or {}).get('description') or '').lstrip(), re.I))
 
 
 def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority='2', task_id='', mine=False, single=False):
-    """Add-KitAskBug: this source's [kit:bug:<key>] section in the ask's open collector [Bug] (known signatures = duplicates),
-    else a new [Bug] -> {id, url, action, duplicates}."""
+    """Merge source defects into ask's open collector [Bug] under `[kit:bug:<key>]` (or create one) -> {id, url, action, duplicates}."""
     from .os_ import temp_dir
     name = hook('bug_name')(name)
     key = re.sub(r'[^\w.-]+', '_', str(key or '')).strip('_')
@@ -1258,7 +1262,7 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
 
 
 def failed_checks(texts):
-    """Get-KitFailedChecks: failed checks in pokey Format-Checks texts -> [{id, screen, saw}]; env-data untested skipped."""
+    """Extract failed check rows [{id, screen, saw}] from QA summary markdown text."""
     seen, out = set(), []
     for tx in texts or []:
         cur, sect = None, ''

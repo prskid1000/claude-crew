@@ -2,7 +2,7 @@
 supervise / board. Transcript adapters: vendors/transcript_claude.py, vendors/transcript_none.py (adapters.load imports them;
 transcript_tail here is their reader). Times are naive local datetimes.
 Workflow folders are path strings. Each def names its old function.
-Sections: L17 times · L63 workflows · L182 files · L252 transcripts · L355 cells
+Sections: L17 times · L63 workflows · L181 files · L251 transcripts · L354 cells
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, fnmatch, glob, json, os, re, time
 import os.path as osp
@@ -62,7 +62,7 @@ def _stuck_min():
 
 # ---- workflows: runs under <Claude project dir>/<session>/subagents/workflows/<run>
 def workflow_dirs(session=''):
-    """Get-KitWorkflowDirs: workflow run folders (paths) of every session, or of one."""
+    """List active or historical workflow run folders (filtered by session when given)."""
     r = adapters.invoke('transcript', 'claude', 'root') or {}
     out = []
     for root in [r.get('dir')] if r.get('dir') else []:
@@ -74,8 +74,7 @@ def workflow_dirs(session=''):
 
 
 def workflow_records(d, events=None, launches=None):
-    """Get-KitWorkflowRecords: launch records by run id or wfDir, plus the record-args step's "RECORDED <leaf> <run> (fnv <h>)"
-    within 30 min of the folder's creation."""
+    """Match launch records by run ID or workflow folder (including RECORDED fnv entries within 30 min of creation)."""
     name, launches = osp.basename(str(d)).lower(), launches or []
     out = [l for l in launches if s_(l.get('runId')).lower() == name or (l.get('wfDir') and osp.basename(str(l['wfDir'])).lower() == name)]
     m = next((x for x in (re.search(r'RECORDED (\S+) (\S+) \(fnv (\w+)\)', s_((e.get('result') or {}).get('output')))
@@ -92,7 +91,7 @@ def workflow_records(d, events=None, launches=None):
 
 
 def _run_live(d, records):
-    """Test-KitRunLive (bossy lib/supervise_resources.py): a holder lives or the folder was written within stuckMinutes."""
+    """Return True if workflow run has an active holder or recent activity within stuckMinutes."""
     from .leases import holder_alive
     if any(r and holder_alive(r) is True for r in records or []):
         return True
@@ -101,7 +100,7 @@ def _run_live(d, records):
 
 
 def workflow_stop(d, records=None):
-    """Get-KitWorkflowStop: no end marker: 'completed', 'session gone' (quiet and every holder gone) or None."""
+    """Determine workflow stop state ('completed', 'session gone', or None if still open)."""
     from .leases import holder_alive
     records = records or []
     if any(r.get('completed') for r in records):
@@ -118,14 +117,14 @@ def workflow_stop(d, records=None):
 
 
 def workflow_last_write(d):
-    """Get-KitWorkflowLastWrite: the folder's newest *.jsonl write, else its creation time."""
+    """Return modification timestamp of newest JSONL write (or directory creation time) in workflow dir."""
     ts = [_mtime(f) for f in glob.glob(osp.join(glob.escape(str(d)), '*.jsonl')) if osp.isfile(f)]
     ts = [t for t in ts if t]
     return max(ts) if ts else _ctime(d)
 
 
 def recent_workflow_dirs(session='', hours=48, max_=12):
-    """Get-KitRecentWorkflowDirs: folders written within hours, newest write last (paths)."""
+    """Return workflow run folders written within the trailing hours window (newest last)."""
     cut = datetime.datetime.now() - datetime.timedelta(hours=hours)
     got = []
     for d in workflow_dirs(session):
@@ -142,7 +141,7 @@ def _open_steps(events):
 
 
 def run_state(d, records=None, events=None, now=None):
-    """Get-KitRunState: ended | paused | stopped | running | stuck | stale."""
+    """Classify workflow run state: ended | paused | stopped | running | stuck | stale."""
     ev, records, now = events or [], records or [], _now(now)
     if any(e.get('type') in ('finished', 'completed', 'done') for e in ev) or any(r.get('completed') for r in records):
         return 'ended'
@@ -160,7 +159,7 @@ def run_state(d, records=None, events=None, now=None):
 
 
 def run_closeable(d, records=None, events=None, now=None):
-    """Test-KitRunCloseable: a stale run with no open step and no live session, or quiet 6x stuckMinutes."""
+    """Return True if stale run can be safely closed (no open step/live session or quiet 6x stuckMinutes)."""
     from .leases import holder_alive
     now = _now(now)
     if run_state(d, records, events, now) != 'stale' or _open_steps(events):
@@ -170,7 +169,7 @@ def run_closeable(d, records=None, events=None, now=None):
 
 
 def claude_starts():
-    """Get-KitClaudeStarts: start times of claude* processes."""
+    """Collect start timestamps of running `claude*` processes."""
     import psutil
     out = []
     for p in psutil.process_iter(['name', 'create_time']):
@@ -220,7 +219,7 @@ def read_json_files(d, filter_='*.json', max_age_hours=0):
 
 
 def sweep_memo():
-    """Start-KitSweepMemo: one supervise sweep reuses parsed JSON files and one process snapshot (os_.PROC_MEMO)."""
+    """Context manager memoizing parsed JSON files and process snapshot (os_.PROC_MEMO) across one supervise sweep."""
     global _JSON_MEMO
     from . import os_
     _JSON_MEMO = {}
@@ -286,7 +285,7 @@ def session_start_text(text, hook=None, context=''):
 
 
 def transcript_kind(tool):
-    """Get-KitTranscriptKind: '' -> claude; a registered transcript adapter; else none."""
+    """Resolve transcript parser adapter kind (defaulting to 'claude' unless unset/custom)."""
     return 'claude' if not tool else tool if adapters.load('transcript', tool) else 'none'
 
 
@@ -299,7 +298,7 @@ def _tail_cached(kind, file):
 
 
 def last_activity(tx, entry=None, tool=''):
-    """Get-KitLastActivity: the newest board beat or transcript (+ task output) write; None when neither."""
+    """Return newest board heartbeat or transcript/task-output mtime, or None."""
     t = None
     if tx and osp.isfile(tx):
         fp = osp.abspath(tx)
@@ -309,7 +308,7 @@ def last_activity(tx, entry=None, tool=''):
 
 
 def set_status_state(r, now=None, stuck_min=0):
-    """Set-KitStatusState: STOPPED · FINISHED · WAITING · ACTIVE (progress within stuck_min) · STUCK; sets state, since, next -> r."""
+    """Classify agent row state (STOPPED | FINISHED | WAITING | ACTIVE | STUCK) updating row dict -> row."""
     now, last = _now(now), _dt(r.get('last'))
     s = ('STOPPED' if r.get('stopped') else 'FINISHED' if r.get('done') else 'WAITING' if r.get('wait')
          else 'ACTIVE' if last and (now - last).total_seconds() / 60 < stuck_min else 'STUCK')
@@ -321,7 +320,7 @@ def set_status_state(r, now=None, stuck_min=0):
 
 
 def live_transcripts(now=None, minutes=0, kind='claude'):
-    """Get-KitLiveTranscripts: agent transcript files written within minutes; the session-folder walk is cached 60 s."""
+    """Find agent transcript files updated within minutes (session-folder scan cached 60 s)."""
     from .jsonio import read_json, write_atomic
     from .paths import kit_path, kit_stamp
     now = _now(now)
@@ -429,7 +428,7 @@ def status_table(rows, now=None, versions=None, cap=0):
 
 
 def status_cells(rows, now=None, cap=0):
-    """Get-KitStatusCells: the status table's cells, cut and escaped (formats/supervise-report.json)."""
+    """Format supervise status table row cells truncated and pipe-escaped per formats/supervise-report.json."""
     now, rows = _now(now), rows or []
 
     def cut(t):

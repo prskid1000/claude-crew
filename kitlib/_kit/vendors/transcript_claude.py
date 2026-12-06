@@ -10,7 +10,7 @@ from ..status import _mtime, transcript_tail
 
 
 def _tool_what(u):
-    """Get-KitToolWhat (crafty lib/supervise_report.py): a tool call's one-line what, masked, <= 160 chars."""
+    """Summarize tool invocation (delegating to crafty.lib.supervise_report.tool_what when available)."""
     try:
         from crafty.lib.supervise_report import tool_what
         return tool_what(u)
