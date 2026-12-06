@@ -9,7 +9,7 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L25 helpers · L81 new · L255 shared · L276 rename · L397 remove · L457 bundle · L504 refs · L697 port lint (audit S6)
+Sections: L25 helpers · L81 new · L255 shared · L276 rename · L397 remove · L457 bundle · L504 refs · L689 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp

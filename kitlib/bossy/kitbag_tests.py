@@ -15,10 +15,10 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L25 store · L126 stability · L325 record · L416 audit · L579 policy · L919 lint TEST-REAL (owner 2026-12-04) ·
-  L940 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L25 store · L126 stability · L325 record · L416 audit · L579 policy · L947 lint TEST-REAL (owner 2026-12-04) ·
+  L968 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
-import ast, contextlib, datetime, hashlib, json, os, re, statistics, sys
+import ast, contextlib, datetime, hashlib, io, json, os, re, statistics, sys, tokenize
 import os.path as osp
 from collections import defaultdict
 
@@ -730,17 +730,43 @@ def changed_units(kit, data, path, mb, skip=()):
 
 def doc_lines(text):
     """Line numbers of a Python text that hold only a docstring, a comment or nothing: no code, so the gap never counts them."""
+    norm = text.replace('\r\n', '\n')
     try:
-        tree = ast.parse(text)
+        tree = ast.parse(norm)
     except SyntaxError:
         return set()
-    lines, out = text.split('\n'), set()
+    lines = norm.split('\n')
+    blines = [ln.encode('utf-8') for ln in lines]   # ast col_offset is UTF-8 byte offset
+    doc_lns, code_lns = set(), set()
     for n in [tree] + [x for x in ast.walk(tree) if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]:
         d = n.body[0] if n.body else None
         if isinstance(d, ast.Expr) and isinstance(d.value, ast.Constant) and isinstance(d.value.value, str) \
-                and not lines[d.lineno - 1][:d.col_offset].strip() and lines[d.end_lineno - 1][d.end_col_offset:].strip()[:1] in ('', '#'):
-            out.update(range(d.lineno, d.end_lineno + 1))
-    return out | {i for i, ln in enumerate(lines, 1) if not ln.strip() or ln.lstrip().startswith('#')}
+                and not blines[d.lineno - 1][:d.col_offset].strip() and blines[d.end_lineno - 1][d.end_col_offset:].strip()[:1] in (b'', b'#'):
+            doc_lns.update(range(d.lineno, d.end_lineno + 1))
+    skip_tok = (tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING, tokenize.ENDMARKER)
+    try:
+        for t in tokenize.generate_tokens(io.StringIO(norm).readline):
+            if t.type in skip_tok or (t.type == tokenize.STRING and set(range(t.start[0], t.end[0] + 1)) <= doc_lns):
+                continue
+            code_lns.update(range(t.start[0], t.end[0] + 1))
+    except tokenize.TokenError:
+        return set()
+    return (set(range(1, len(lines) + 1)) - code_lns) | doc_lns
+
+
+def doc_skip(new_src, old_src, diff_u0):
+    """New-side hunk lines in diff_u0 whose change only touches docstrings, comments or blanks (deleted / replaced code never skips)."""
+    new_doc, old_doc = doc_lines(new_src), doc_lines(old_src)
+    skip = set()
+    for m in re.finditer(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', diff_u0, re.M):
+        os_, oc = int(m.group(1)), 1 if m.group(2) is None else int(m.group(2))
+        ns, nc = int(m.group(3)), 1 if m.group(4) is None else int(m.group(4))
+        if set(range(os_, os_ + oc)) <= old_doc:
+            if nc == 0:
+                skip.add(ns)
+            else:
+                skip.update(ln for ln in range(ns, ns + nc) if ln in new_doc)
+    return skip
 
 AREA_F = re.compile(r'kitlib/tests/\w+/test_(\w+)\.py$')
 _GUARD = {}
@@ -789,13 +815,15 @@ def diff_gap(kit, data, texts, changed, mb):
     for f in code:
         fi = files.index(f) if f in files else -1
         old = fl.renamed_from(kit, mb, f)   # a moved file: the map knows its units by the old path
-        rl = fl.rename_lines(fl.diff_u0(kit, mb, f), rn) if mb else set()
+        diff = fl.diff_u0(kit, mb, f) if mb else ''
+        rl = fl.rename_lines(diff, rn) if mb else set()
         if rl:
             out['lines'] += len(rl)
             out['renamed'] += len(rl)
             out['renames'] = rn
         with open(osp.join(kit, f), encoding='utf-8-sig', errors='replace') as fh:
-            doc = doc_lines(fh.read()) if f.endswith('.py') else set()   # docstring / comment lines: no code to cover
+            old_src = fl.git(kit, 'show', f'{mb}:{old or f}')[1] if mb and f.endswith('.py') else ''
+            doc = doc_skip(fh.read(), old_src, diff) if f.endswith('.py') else set()   # docstring / comment lines: no code to cover
         for u, n in changed_units(kit, data, f, mb, rl | doc).items():
             fn = u.split('#', 1)[1]
             out['lines'] += n

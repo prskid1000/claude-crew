@@ -6,8 +6,8 @@ Cross-area calls (crafty task_items shown names, supervise_stats heat cells, out
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L21 helpers · L136 usage · L426 runs · L569 pass · L982 page · L1275 context · L1910 context flags · L2145 waste ·
-  L2298 split · L2457 budget · L2653 handoffs · L2759 limits · L2809 workflow config · L2924 dead runs · L2937 reset
+Sections: L21 helpers · L131 usage · L421 runs · L564 pass · L977 page · L1270 context · L1905 context flags · L2140 waste ·
+  L2293 split · L2452 budget · L2648 handoffs · L2754 limits · L2804 workflow config · L2919 dead runs · L2932 reset
 """
 import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
 import os.path as osp
