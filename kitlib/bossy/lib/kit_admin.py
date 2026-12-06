@@ -4,8 +4,8 @@ Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | land board|t
 Land: `board` puts a ready branch on the train (a detached `land conduct` lands boarded branches together: one build, one test pass, bisect,
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
-Sections: L20 helpers · L53 health · L71 mirrors · L142 org layer · L302 browser policy · L392 impact gate · L552 prepush ·
-  L632 land · L789 land train · L1298 weekly tests · L1406 state lint · L1436 precommit · L1491 health verb"""
+Sections: L20 helpers · L53 health · L71 mirrors · L142 org layer · L302 browser policy · L392 impact gate · L555 prepush ·
+  L635 land · L792 land train · L1301 weekly tests · L1409 state lint · L1439 precommit · L1494 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -453,6 +453,9 @@ def reusable_areas(root, areas, tree, br):
     branch's newest pick never mapped, e.g. one a rebase brought, blocks reuse)."""
     rc = (branch_receipts(br) or [{}])[-1]
     f_area = {f: [x for x in (v or rc.get('areas') or []) if x] for f, v in (rc.get('fileAreas') or {}).items()}   # receipt_cover's map: a no-area file touches every area, as the push gate sees it
+    mb = _git1('merge-base', 'HEAD', 'origin/main', root=root)
+    for f, v in (receipt_cover(br, push_blobs(mb, 'HEAD', root=root))[2] if mb else {}).items():   # the gate's per-blob map: an older receipt can widen a file
+        f_area[f] = sorted(set(f_area.get(f, [])) | set(v))
     cache = {}
 
     def pick(f):
