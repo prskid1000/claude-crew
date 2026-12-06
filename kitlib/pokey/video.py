@@ -18,8 +18,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L33 config · L164 fetchers · L419 probe · L438 detect · L1695 transcribe · L1815 vision · L1918 index · L2040 read ·
-  L2115 bench · L2806 verbs · L2952 cli
+Sections: L33 config · L173 fetchers · L442 probe · L462 detect · L1727 transcribe · L1853 vision · L1958 index · L2083 read ·
+  L2161 bench · L2854 verbs · L3005 cli
 """
 import base64, contextlib, hashlib, http.client, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -48,12 +48,14 @@ DEFAULTS = {
 }
 
 def merge(a, b):
+    """Recursively merge dict b onto dict a without mutating either input."""
     out = dict(a)
     for k, v in (b or {}).items():
         out[k] = merge(a[k], v) if isinstance(v, dict) and isinstance(a.get(k), dict) else v
     return out
 
 def load_json(p, d=None):
+    """Read UTF-8 JSON file p, returning d when missing or invalid."""
     try:
         with open(p, encoding='utf-8-sig') as f:
             return json.load(f)
@@ -67,7 +69,7 @@ def kit_config(kit=None):
     return resolve_config(config_layers(kit or KIT))
 
 def model_override(models, now=None):
-    """models.override {model, until} while live (lib/usage.py Get-KitModelOverride; KIT_NOW: the tests' clock), else ''."""
+    """Return models.override {model, until} while live (KIT_NOW overrides clock in tests), else ''."""
     from datetime import datetime
     ov = models.get('override') if isinstance(models, dict) else None
     if not isinstance(ov, dict) or not re.match(r'\d{4}-\d\d-\d\d', str(ov.get('until') or '')):   # ISO only, as lib/usage.py
@@ -91,6 +93,7 @@ def media_config(kit=None):
 CFG = media_config()
 
 def cache_root():
+    """Return the root directory for cached fetched media and evidence indexes."""
     sys.path.insert(0, osp.join(KIT, 'kitlib', 'bossy'))
     from kitbag import kit_path   # the one _paths map
     try:
@@ -99,6 +102,7 @@ def cache_root():
         return osp.join(kit_path('cache'), 'media')
 
 def norm_link(link):
+    """Normalize a media URL or local/file:// path for stable cache key hashing."""
     link = link.strip().strip('"\'')
     if link.lower().startswith('file://'):
         link = urllib.parse.unquote(urllib.parse.urlparse(link).path).lstrip('/') if os.name == 'nt' else urllib.parse.unquote(urllib.parse.urlparse(link).path)
@@ -113,6 +117,7 @@ def key_dir(key):
     return osp.join(cache_root(), key)
 
 def sha_file(p):
+    """Compute SHA-256 hex digest of file p."""
     h = hashlib.sha256()
     with open(p, 'rb') as f:
         for b in iter(lambda: f.read(1 << 20), b''):
@@ -120,6 +125,7 @@ def sha_file(p):
     return h.hexdigest()
 
 def ix_dir(key):
+    """Return versioned index directory path for fetched media key, or None if not fetched."""
     f = load_json(osp.join(key_dir(key), 'fetch.json'))
     if not f or not f.get('sha'):
         return None
@@ -128,6 +134,7 @@ def ix_dir(key):
     return osp.join(key_dir(key), f"v{PIPE}-{f['sha'][:12]}-{hashlib.sha1(json.dumps(st, sort_keys=True).encode()).hexdigest()[:6]}")
 
 def save_json(p, o):
+    """Atomically serialize JSON value o to file p."""
     os.makedirs(osp.dirname(p), exist_ok=True)
     tmp = f'{p}.{os.getpid()}.tmp'
     with open(tmp, 'w', encoding='utf-8') as f:
@@ -135,6 +142,7 @@ def save_json(p, o):
     os.replace(tmp, p)
 
 def run(cmd, timeout=600, **kw):
+    """Run subprocess cmd with timeout and captured UTF-8 output, returning CompletedProcess on error/timeout."""
     try:
         return subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout, **kw)
     except subprocess.TimeoutExpired:
@@ -150,6 +158,7 @@ def mmss(t):
     return f'{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}' if t >= 3600 else f'{t // 60}:{t % 60:02d}'
 
 def parse_time(s):
+    """Parse seconds or m:ss / h:mm:ss timestamp string into float seconds."""
     s = str(s).strip()
     if re.fullmatch(r'\d+(\.\d+)?', s):
         return float(s)
@@ -166,6 +175,7 @@ def host_of(link):
     return (urllib.parse.urlparse(link).hostname or '').lower()
 
 def host_in(host, pats):
+    """Return True if lowercase hostname matches any exact or '*.domain' pattern in pats."""
     for p in pats or []:
         p = p.lower()
         if host == p or (p.startswith('*.') and (host.endswith(p[1:]) or host == p[2:])):
@@ -175,6 +185,7 @@ def host_in(host, pats):
 MEDIA_EXT = re.compile(r'(?i)\.(mp4|webm|mov|mkv|avi|m4v|m3u8|png|jpe?g|gif|webp|bmp)(\?|$)')
 
 def matches(name, link):
+    """Return True if fetcher name applies to normalized link."""
     c, web = CFG.get(name.replace('-public', ''), {}) or {}, bool(re.match(r'(?i)^https?://', link))
     h = host_of(link) if web else ''
     if name == 'file':
@@ -195,6 +206,7 @@ def matches(name, link):
     return host_in(h, c.get('hosts'))
 
 def select(link):
+    """Select first configured fetcher matching link (falling back to 'manual')."""
     link = norm_link(link)
     order = [f for f in CFG.get('fetchers') or DEFAULTS['fetchers'] if f in FETCHERS]
     if 'manual' not in order:
@@ -210,12 +222,14 @@ def unreadable(reason):
 class SameHostAuth(urllib.request.HTTPRedirectHandler):
     """A redirect to another host (a signed storage URL) never carries the Authorization header."""
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        """Strip Authorization header when HTTP redirect crosses to a different host."""
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
         if new is not None and host_of(newurl) != host_of(req.full_url):
             new.remove_header('Authorization')
         return new
 
 def http_get(url, dest=None, headers=None, timeout=60):
+    """Fetch URL with SameHostAuth, writing to dest or returning (content_type, body_bytes)."""
     req = urllib.request.Request(url, headers={'User-Agent': UA, **(headers or {})})
     with urllib.request.build_opener(SameHostAuth).open(req, timeout=timeout) as r:
         ctype = r.headers.get('Content-Type', '')
@@ -231,6 +245,7 @@ def kind_of_file(p, ctype=''):
     return 'video'
 
 def ytdlp(url, out_dir, extra=()):
+    """Download video + English VTT subtitles using yt-dlp into out_dir, returning (file_path, error)."""
     exe = tool('yt-dlp')
     if not exe:
         return None, 'yt-dlp is not on PATH'
@@ -242,6 +257,7 @@ def ytdlp(url, out_dir, extra=()):
     return osp.join(out_dir, sorted(vids, key=lambda f: -osp.getsize(osp.join(out_dir, f)))[0]), None
 
 def node_grab(*args):
+    """Invoke lib/media_grab.py via Python/Playwright and return parsed JSON output dict."""
     py = osp.join(HERE, 'lib', 'media_grab.py')   # Python + Playwright (never node: a .py)
     if not osp.isfile(py):
         return {'error': 'lib/media_grab.py missing'}
@@ -256,6 +272,7 @@ def f_file(link, d):
     return {'kind': kind_of_file(link), 'file': link, 'sidecars': {'events': side} if side else {}}
 
 def f_jam(link, d):
+    """Fetch public jam.dev metadata, transcript sidecar, and video stream into d."""
     m = re.search(r'/c/([0-9a-f-]{8,})', link)
     if not m:
         return unreadable('not a jam.dev/c/<id> link')
@@ -294,6 +311,7 @@ def f_jam(link, d):
     return {'kind': 'video', 'file': f, 'sidecars': side, 'meta': meta}
 
 def f_sharepoint(link, d):
+    """Download SharePoint video link using configured host cookies file."""
     h, cookies = host_of(link), CFG['sharepoint'].get('cookies') or {}
     c = cookies.get(h) or cookies.get('*') or ''
     if not c or not osp.isfile(c):
@@ -305,6 +323,7 @@ def f_sharepoint(link, d):
     return {'kind': 'video', 'file': f}
 
 def f_gdrive(link, d):
+    """Download Google Drive media file via `gws` CLI into d."""
     m = re.search(r'/d/([\w-]{10,})|[?&]id=([\w-]{10,})', link)
     gws = tool('gws')
     if not m:
@@ -325,6 +344,7 @@ def f_gdrive(link, d):
     return {'kind': kind_of_file(out, info.get('mimeType', '')), 'file': out, 'meta': {'name': info.get('name', '')}}
 
 def f_jira(link, d):
+    """Download Jira attachment using JIRA_EMAIL/JIRA_API_TOKEN or JIRA_TOKEN credentials."""
     e, tok = os.environ, os.environ.get('JIRA_TOKEN')
     if e.get('JIRA_EMAIL') and e.get('JIRA_API_TOKEN'):
         auth = 'Basic ' + base64.b64encode(f"{e['JIRA_EMAIL']}:{e['JIRA_API_TOKEN']}".encode()).decode()
@@ -341,6 +361,7 @@ def f_jira(link, d):
     return {'kind': kind_of_file(out, ctype), 'file': out}
 
 def f_image(link, d):
+    """Extract and save primary image element from web page via media_grab."""
     sel = {k.lower(): v for k, v in (CFG['image'].get('hosts') or {}).items()}.get(host_of(link), 'img')
     out = osp.join(d, 'image.png')
     g = node_grab(link, 'image', sel, out)
@@ -358,6 +379,7 @@ def f_ytdlp(link, d):
     return {'kind': 'video', 'file': f} if f else unreadable(f'yt-dlp could not read it: {err}')
 
 def f_http(link, d):
+    """Download direct HTTP media or HLS (.m3u8) stream into d, rejecting HTML pages."""
     if re.search(r'(?i)\.m3u8(\?|$)', link):
         return f_ytdlp(link, d)
     ext = (MEDIA_EXT.search(urllib.parse.urlparse(link).path) or [None, 'bin'])[1].lower()
@@ -386,6 +408,7 @@ def seekable(path, src):
     return out if not r.returncode and osp.isfile(out) else path
 
 def fetch(link, refresh=False):
+    """Fetch and cache normalized media link (converting unseekable video to H.264 MP4 when ffprobe present)."""
     link = norm_link(link)
     key, name = key_of(link), select(link)
     d = key_dir(key)
@@ -418,6 +441,7 @@ def fetch(link, refresh=False):
 
 # ---- probe: ffprobe facts
 def probe(path):
+    """Inspect video duration, dimensions, and non-silent audio presence with ffprobe/ffmpeg."""
     exe = tool('ffprobe')
     if not exe:
         raise RuntimeError('ffprobe is not on PATH')
@@ -443,6 +467,7 @@ KP = dict(B=16, settle=0.3, tau0=12, tau_min=5, tau_max=30, mu_min=1.5, mu_max=6
 cv2 = np = None
 
 def need_cv():
+    """Lazily import cv2 and numpy into module globals."""
     global cv2, np
     if cv2 is None:
         import cv2 as c_, numpy as n_
@@ -454,6 +479,7 @@ def scaled_size(W, H):
     return max(B, int(round(W * s / B)) * B), max(B, int(round(H * s / B)) * B)
 
 def decode(path, w, h, fps):
+    """Stream scaled BGR24 numpy frames from video path at target fps via ffmpeg pipe."""
     p = subprocess.Popen([tool('ffmpeg') or 'ffmpeg', '-v', 'error', '-i', path, '-vf', f'fps={fps},scale={w}:{h}:flags=area', '-f', 'rawvideo',
                           '-pix_fmt', 'bgr24', '-'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=w * h * 12)
     n = w * h * 3
@@ -468,12 +494,15 @@ def decode(path, w, h, fps):
         p.wait()
 
 def decode_at(path, w, h, t):   # one frame at t, scaled as the detector sees it
+    """Yield a single scaled BGR24 frame decoded near timestamp t seconds."""
     p = subprocess.run([tool('ffmpeg') or 'ffmpeg', '-v', 'error', '-ss', f'{max(0.0, t):.2f}', '-i', path, '-frames:v', '1', '-vf', f'scale={w}:{h}:flags=area',
                         '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-'], capture_output=True, timeout=120)
     if len(p.stdout) >= w * h * 3:
         yield np.frombuffer(p.stdout[:w * h * 3], np.uint8).reshape(h, w, 3)
 
 class Blocks:
+    """Grid helper dividing scaled w x h frames into B x B pixel blocks for change detection."""
+
     def __init__(s, w, h, B):
         s.B, s.bx, s.by, s.w, s.h = B, w // B, h // B, w, h
         s.iy, s.ix = np.arange(0, h + 1, B), np.arange(0, w + 1, B)
@@ -486,6 +515,7 @@ class Blocks:
         return (I[1:, 1:] - I[:-1, 1:] - I[1:, :-1] + I[:-1, :-1]) * (1.0 / (s.B * s.B))
 
     def cells(s, boxes, pad=4):   # blocks a pixel box (x0, y0, x1, y1) touches
+        """Return boolean block mask covering every padded (x0, y0, x1, y1) pixel box."""
         m = np.zeros((s.by, s.bx), bool)
         for x0, y0, x1, y1 in boxes:
             m[max(0, y0 - pad) // s.B:(y1 + pad) // s.B + 1, max(0, x0 - pad) // s.B:(x1 + pad) // s.B + 1] = True
@@ -1649,6 +1679,7 @@ def detect(path, info, out_dir, fj=None):
             'counts': {k: sum(1 for x in rows if x['kind'] == k) for k in sorted({x['kind'] for x in rows})}}
 
 def grab(path, t, cap=None):
+    """Seek video path to t seconds via OpenCV and return BGR frame, or None."""
     import cv2
     own = cap is None
     cap = cap or cv2.VideoCapture(path)
@@ -1659,6 +1690,7 @@ def grab(path, t, cap=None):
     return fr if ok else None
 
 def save_jpeg(img, out, edge):
+    """Resize img so longest side <= edge px and write JPEG (quality 85) to out."""
     import cv2
     hh, ww = img.shape[:2]
     s = min(1.0, edge / max(hh, ww))
@@ -1694,6 +1726,7 @@ def montage(path, im, kept, kref, cap, out):
 
 # ---- transcribe: sidecars first (Jam transcript, VTT), else the local OpenAI-compatible STT server on speech pieces
 def parse_vtt(p):
+    """Parse WebVTT caption file p into deduplicated [{t, t_end, text, source}] segments."""
     segs, cur = [], None
     for line in open(p, encoding='utf-8', errors='replace'):
         m = re.match(r'\s*((?:\d+:)?\d+:\d+[.,]\d+)\s*-->\s*((?:\d+:)?\d+:\d+[.,]\d+)', line)
@@ -1711,6 +1744,7 @@ def parse_vtt(p):
     return out
 
 def parse_jam_transcript(p):
+    """Parse timestamped Jam transcript markdown file p into speech segments."""
     segs = []
     for line in open(p, encoding='utf-8', errors='replace'):
         m = re.match(r'\s*[-*]?\s*\[(\d+:\d+(?::\d+)?)\]\s*(.+)', line)
@@ -1723,6 +1757,7 @@ def parse_jam_transcript(p):
     return segs
 
 def endpoint_up(base, timeout=5):
+    """Return True if local OpenAI-compatible STT HTTP server at base responds."""
     try:
         urllib.request.urlopen(urllib.request.Request(base.rstrip('/') + '/v1/models', headers={'User-Agent': 'kit-media-evidence'}), timeout=timeout).read(200)
         return True
@@ -1732,6 +1767,7 @@ def endpoint_up(base, timeout=5):
         return False
 
 def speech_pieces(wav, dur):
+    """Detect non-silent intervals in wav via ffmpeg silencedetect and cap piece lengths at CFG.stt.pieceSec."""
     r = run([tool('ffmpeg') or 'ffmpeg', '-hide_banner', '-i', wav, '-af', 'silencedetect=noise=-35dB:d=0.6', '-f', 'null', '-'], timeout=600)
     sil, start = [], None
     for m in re.finditer(r'silence_(start|end): (-?[\d.]+)', r.stderr or ''):
@@ -1758,6 +1794,7 @@ def speech_pieces(wav, dur):
     return out
 
 def multipart(fields, file_field, file_path):
+    """Encode multipart/form-data body and Content-Type header for WAV audio upload."""
     bnd = 'kit' + hashlib.md5(file_path.encode()).hexdigest()
     body = b''
     for k, v in fields.items():
@@ -1767,6 +1804,7 @@ def multipart(fields, file_field, file_path):
     return body, f'multipart/form-data; boundary={bnd}'
 
 def transcribe(path, info, fj, out_dir):
+    """Transcribe video audio using Jam transcript, VTT subtitles, or local STT endpoint."""
     side = fj.get('sidecars') or {}
     if side.get('transcript'):
         segs = parse_jam_transcript(side['transcript'])
@@ -1848,6 +1886,7 @@ def image_tokens(p):
     return claude_tokens(img.shape[1], img.shape[0]) if img is not None else 0
 
 def frames(key, segment=None):
+    """Format pending keyframe batches for visual reading under key (optionally filtered to one segment)."""
     ix = ix_dir(key)
     vi = load_json(osp.join(ix, 'vision.json') if ix else '')
     if vi is None:
@@ -1873,6 +1912,7 @@ def frames(key, segment=None):
     return lines
 
 def write_vision(key, items_file, model=None, tokens=None):
+    """Merge read vision items from items_file into vision.json and rebuild index.md for key."""
     ix = ix_dir(key)
     old = load_json(osp.join(ix, 'vision.json') if ix else '')
     if old is None:
@@ -1917,6 +1957,7 @@ def write_vision(key, items_file, model=None, tokens=None):
 
 # ---- index: chunks of 20-60 s split at page changes / idle, one row each; two levels for long videos
 def chunks_of(dur, cuts):
+    """Partition video duration [0, dur] into bounded time chunks aligned near activity cuts."""
     c = CFG['chunk']
     lo, hi = max(1.0, float(c['minSec'])), max(2.0, float(c['maxSec']), float(c['minSec']))
     cuts = sorted({round(x, 2) for x in cuts if 0 < x < dur})
@@ -1934,6 +1975,7 @@ def pt(p):
     return f'({p[0]:.2f},{p[1]:.2f})' if p else ''
 
 def ev_line(r):
+    """Render one normalized timeline event dict r as a compact index.md line."""
     b = r.get('box')
     where = f' at {pt(b[:2])} {b[2] - b[0]:.2f}x{b[3] - b[1]:.2f}' if b else ''
     if r['kind'] == 'cursor':
@@ -1953,6 +1995,7 @@ def clip(s, n):
     return s if len(s) <= n else s[:n - 1] + '…'
 
 def build(key):
+    """Assemble time-chunked index.json and index.md for key from detect, transcribe, and vision outputs."""
     kd, ix = key_dir(key), ix_dir(key)
     fj = load_json(osp.join(kd, 'fetch.json')) or {}
     det = load_json(osp.join(ix, 'detect.json')) or {'events': [], 'duration': 0}
@@ -2039,6 +2082,7 @@ def build(key):
 
 # ---- read: one window's text + frames as JPEGs
 def window(start, end, at, win, dur):
+    """Resolve and clamp [start, end] seconds window (centered around at when supplied)."""
     if at is not None:
         w = float(win if win is not None else 20)
         s, e = parse_time(at) - w / 2, parse_time(at) + w / 2
@@ -2053,6 +2097,7 @@ def window(start, end, at, win, dur):
     return round(s, 2), round(e, 2)
 
 def error_windows(ixj, det, win):
+    """Return merged [start, end] windows padded by win seconds around error-flagged index chunks."""
     w, pts = float(win or 20), []
     for c in ixj.get('chunks', []):
         if c.get('error'):
@@ -2067,6 +2112,7 @@ def error_windows(ixj, det, win):
     return [(round(a, 2), round(b, 2)) for a, b in out]
 
 def read(key, start=None, end=None, at=None, win=None, around_error=False, frames=3, size=1280, out=None):
+    """Return formatted timeline lines and exported JPEG frame paths for one window of key."""
     kd, ix = key_dir(key), ix_dir(key)
     fj, ixj = load_json(osp.join(kd, 'fetch.json')), load_json(osp.join(ix, 'index.json') if ix else '')
     if not fj or not ixj:
@@ -2501,6 +2547,7 @@ def expect_met(evs, x):
                and e.get('t1', 0) - e.get('t0', 0) >= float(x.get('minSec', 0)) for e in evs)
 
 def bench_clip(out, n, crf):
+    """Generate/load synthetic benchmark clip n and evaluate keyframe detector score metrics."""
     tag = n if crf is None else f'q-{n}'
     v, g = osp.join(out, tag + '.mp4'), load_json(osp.join(out, tag + '.gt.json'))
     if not (g and g.get('synth') == SYNTH and osp.isfile(v)):
@@ -2606,6 +2653,7 @@ def tuned():
     return dict(TUNED['p'], **json.loads(os.environ.get('KIT_MEDIA_PARAMS') or '{}'))
 
 def gray_frames(path, w, h, fps):
+    """Stream scaled grayscale uint8 frames from video path via ffmpeg."""
     p = subprocess.Popen([tool('ffmpeg') or 'ffmpeg', '-v', 'error', '-i', path, '-vf', f'fps={fps},scale={w}:{h}', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'],
                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=w * h * 4)
     try:
@@ -2838,6 +2886,7 @@ def kitbag_mod():
     return kitbag
 
 def log(event, fields):
+    """Write a media-evidence call telemetry event without raising on missing kitbag context."""
     try:
         kitbag_mod().kitlog('calls', event, fields)
     except Exception:
@@ -2864,6 +2913,7 @@ def say_unreadable(f):
     return f"unreadable: {f['reason']}" + ('' if 'ask the tester' in f['reason'] else ', ask the tester for the file')
 
 def v_fetch(link):
+    """CLI handler for `evidence fetch <link>`: download/cache media and print summary or JSON."""
     key = key_of(link)
     lk = busy(key, float(arg('--lock-minutes', 90)))
     if not lk:
@@ -2884,6 +2934,7 @@ def v_fetch(link):
     return 0
 
 def v_index(link):
+    """CLI handler for `evidence index <link>`: run detect, transcribe, and vision stages and build index.md."""
     key, t0 = key_of(link), time.time()
     lk = busy(key, float(arg('--lock-minutes', 90)))
     if not lk:
@@ -2923,6 +2974,7 @@ def v_index(link):
     return 0
 
 def v_write_vision(key):
+    """CLI handler for `evidence write-vision <key> --file <items.json>`: persist read keyframes."""
     if not arg('--file'):
         raise Usage('evidence write-vision: <key> --file <items.json> are required')
     w = write_vision(key, arg('--file'), arg('--model'), arg('--tokens'))
@@ -2934,6 +2986,7 @@ def v_write_vision(key):
     return 0
 
 def v_status(ref):
+    """CLI handler printing cached key, keyDir, and ixDir JSON for a media key or link."""
     if ref:
         k = ref if re.fullmatch(r'[0-9a-f]{16}', ref) else key_of(ref)
         print(json.dumps({'key': k, 'keyDir': key_dir(k), 'ixDir': ix_dir(k)}))
@@ -2951,6 +3004,7 @@ class Usage(Exception):
 
 # ---- cli: stage runner, needs, argv
 def stage(key, name):
+    """Execute or reuse cached stage output ('detect', 'transcribe', or 'vision') for key."""
     kd, ix = key_dir(key), ix_dir(key)
     fj = load_json(osp.join(kd, 'fetch.json'))
     if not fj or not ix:
@@ -3018,6 +3072,7 @@ def norm_argv(argv):
     return out
 
 def main():
+    """CLI dispatcher for pokey video/image evidence commands."""
     sys.argv = [sys.argv[0]] + norm_argv(sys.argv[1:])
     a = [x for i, x in enumerate(sys.argv[1:], 1) if not x.startswith('--') and not (i > 1 and sys.argv[i - 1] in VALUED)]
     if not a:

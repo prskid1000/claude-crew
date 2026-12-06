@@ -1,5 +1,5 @@
-"""pokey targets: QA lanes, targets.local.json, local-env lane targets, user recipes and templates, login pairs (pokey.py L32-45,
-L307-366, L586-616, L739-748). Usage: import from pokey.lib modules (no CLI). Exit codes: none (library).
+"""pokey targets: QA lanes, targets.local.json, local-env lane targets, user recipes and templates, and login pairs.
+Usage: import from pokey.lib modules (no CLI). Exit codes: none (library).
 Sections: L12 lanes · L33 targets file · L64 lane targets · L184 recipes · L238 login pairs (parity.json login)"""
 import copy, json, os, os.path as osp, re, secrets
 
@@ -11,7 +11,7 @@ from pokey.lib.common import bird_name, mem, resolve_secret_ref, secret_op
 
 # ---- lanes: qa.lanes { <lane>: { kind, parallel, followUp, devices } }; unset = one lane web (kind web)
 def qa_lanes():
-    """Get-QaLanes: {name: {name, kind}} in config order."""
+    """Return configured QA lanes {name: {name, kind}} in config order (defaults to single web lane)."""
     cfg, o = setting('qa.lanes', None), {}
     if isinstance(cfg, dict):
         for k, v in cfg.items():
@@ -63,7 +63,7 @@ def production_target(target, t):
 
 # ---- lane targets: '<target>-<bird>' = that lane of a local env (envy envs -Json), cached by config + envy times
 def envy_lanes():
-    """Get-KitEnvyLanes: [{env, group, lane, ports}] from envy envs -Json, cached per kit.local.json + envy times."""
+    """Return [{env, group, lane, ports}] from `envy envs -Json`, cached by config/envy mtimes."""
     from pokey.lib.common import kit_cmd
     envy = osp.join(paths.KITLIB, 'envy', 'envy.py')
     if not osp.isfile(envy):
@@ -237,7 +237,7 @@ def new_test_password(length=20):
 
 # ---- login pairs (parity.json login): api and app read a target user the same way; web: browser
 def login_pair(t, as_):
-    """Get-KitLoginPair -> {u: [login, password], pf: profile | None}; profiles.<As> (login, secret) over users.<As>."""
+    """Resolve login pair {u: [login, password], pf: profile | None}, preferring profiles.<as_> over users.<as_>."""
     pf = mem(mem(t, 'profiles'), as_)
     if pf:
         return {'u': [str(pf.get('login') or as_), secret_op('get', str(pf['secret'])) if pf.get('secret') else None], 'pf': pf}

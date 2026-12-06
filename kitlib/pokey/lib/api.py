@@ -1,6 +1,6 @@
-"""pokey api: a target's API as a test user (pokey.py Invoke-Api L367-586 + lib/api.py): users, login + refresh, auth kinds
-login / none / token / query / basic / cookie / command (+ local api-auth adapters), client certs, the test traffic mark, evidence JSON.
-Usage: verb `api` (pokey.py VERBS); call() runs it in process (user steps). Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER.
+"""pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
+local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
+Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER.
 Sections: L14 auth · L92 call · L423 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
@@ -17,7 +17,7 @@ PRESETS = {'oauth2': {'type': 'login', 'contentType': 'form', 'tokenField': 'acc
 
 
 class ApiError(Exception):
-    """A throw inside Invoke-Api ('Api FAILED: <msg>', exit 1)."""
+    """Error raised by API helpers ('Api FAILED: <msg>', exit 1)."""
 
 
 class NoUser(Exception):
@@ -165,7 +165,7 @@ def _ext(rhead, ctype, b):
 
 def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=None, out_dir=None, headers=None,
          content_type='application/json', timeout_sec=180, anonymous=False, no_exit=False, tenant_given=False):
-    """Invoke-Api -> (lines, rc). no_exit (user create's in-process call): NO-USER raises NoUser."""
+    """Execute an API call against target and return (lines, rc); when no_exit=True, NO-USER raises NoUser."""
     out_dir = re.sub(r'^/([A-Za-z])/', r'\1:/', out_dir or '') or None
     save = re.sub(r'^/([A-Za-z])/', r'\1:/', save or '') or None
     if save and re.search(r'[\x00-\x1f]', save):
@@ -423,7 +423,7 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
 # ---- verb: api -Target <t> -As <user> -Method <M> -Path '/...' (or api <M> '/...')
 def api(path: str, path_after_method: str = '', *, method='GET', body='', target='', as_='', tenant='', save='', out_dir='',
         content_type='application/json', timeout_sec: int = 180, anonymous: bool = False):
-    """Invoke-Api: prints 'HTTP <status>' then the answer; exit 1 on HTTP >= 400 or no answer, 2 NO-USER."""
+    """Run `api` CLI verb: print 'HTTP <status>' and response body; exit 1 on HTTP >= 400 or error, 2 on NO-USER."""
     from _kit import cli, params
     if path_after_method and re.fullmatch(r'GET|POST|PUT|PATCH|DELETE|HEAD', path):
         method, path = path, path_after_method

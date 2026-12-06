@@ -1,6 +1,6 @@
-"""pokey ui: drive the app on your leased phone per devices.type (android: ui_android, ios: ui_ios, none: NOT_TESTED); `ui login` = users.ui_login.
+"""pokey ui: drive the app on your leased device per devices.type (android: ui_android, ios: ui_ios, none: NOT_TESTED); `ui login` = users.ui_login.
 Usage: verb `ui <action> [arg] [arg2] [arg3] [arg4]` | `ui login -Target t -As a [-Serial s] [-Tenant x]` (pokey.py VERBS); ui_call(action, *args)
--> lines for in-process callers (an exit of the action exits the process, as the old script did). Exit codes: 0 ok · 1 NOT FOUND / TIMEOUT / failed ·
+-> lines for in-process callers (an action exit exits the process). Exit codes: 0 ok · 1 NOT FOUND / TIMEOUT / failed ·
 2 usage. Sections: L13 shared · L48 verb"""
 import sys
 
@@ -57,7 +57,7 @@ def _run(action, args, emit):
 
 # ---- verb: pokey ui
 def run_ui(action='dump', arg='', arg2='', arg3='', arg4=''):
-    """Invoke-Ui: one action, its lines printed as they come."""
+    """Run a single `pokey ui` action and stream each output line as it arrives."""
     return _run(action, [arg, arg2, arg3, arg4], lambda x: print(x, flush=True))
 
 

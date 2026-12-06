@@ -9,6 +9,7 @@ from _kit.config import split_list
 
 
 def available():
+    """Return True if Pillow (PIL) is installed and importable."""
     try:
         import PIL   # noqa: F401
         return True
@@ -27,7 +28,7 @@ def _font(size):
 
 
 def annotate(in_, out='', rect=(), copy=False):
-    """Invoke-Annotate -> 'annotated <out> (<n> rect)'; checks every -Rect before the image opens; out may be in_."""
+    """Draw labeled red rectangles on an image, returning 'annotated <out> (<n> rect)'."""
     rect = split_list(list(rect or []), ';')   # one box each, its commas stay
     for r in rect:
         if len([x for x in r.split(',', 4)[:4] if re.fullmatch(r'-?\d+(\.\d+)?', x.strip())]) != 4:

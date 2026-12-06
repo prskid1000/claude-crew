@@ -1,5 +1,5 @@
-"""pokey results: results.json written once (the tester); the workflow's changes as deltas by check id; held.json by the script
-(pokey.py L1316-1355). Usage: verb `results patch|hold` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
+"""pokey results: manage tester results.json, workflow delta patches by check id, and held.json markers.
+Usage: verb `results patch|hold` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
 Sections: L11 rows · L25 results"""
 import json, os.path as osp, shutil, sys
 from typing import Literal
@@ -14,7 +14,7 @@ RESULT_ROW_KEYS = ('id', 'subtask_id', 'case', 'screen', 'result', 'defect', 'kn
 
 
 def use_retry_results(d):
-    """Use-KitRetryResults: a scoped retry's file is the item's result when the first attempt wrote no results.json."""
+    """Adopt scoped results-retry.json as results.json when the initial attempt left no results.json."""
     rj, rr = osp.join(d, 'results.json'), osp.join(d, 'results-retry.json')
     if not osp.exists(rj) and osp.exists(rr):
         shutil.copyfile(rr, rj)
@@ -25,7 +25,7 @@ def use_retry_results(d):
 # ---- results: patch | hold
 @aliases(code=['Item'])
 def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', why='', summary='', env_fix='', results='results.json'):
-    """Invoke-Results: patch = { set: { <id>: { <field>: <value> } }, add: [<rows>], top: { findings, setup_changes, data_created } }."""
+    """Record a held.json marker or apply a delta patch ({set, add, top}) to results.json under <run_dir>/<code>."""
     d = osp.join(run_dir, code)
     if action == 'hold':   # supervise + workers read it; the time is the script's
         write_atomic(osp.join(d, 'held.json'), json.dumps({'code': code, 'held': why, 'envFix': json.loads(env_fix) if env_fix else None, 'summary': summary,

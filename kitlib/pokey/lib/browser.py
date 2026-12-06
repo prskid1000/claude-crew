@@ -7,8 +7,8 @@ webkit (lib/engine_playwright.py).
   b.save_net(s, f) (s.net['failed']); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
 CLI (supervise, bossy release): python -X utf8 <kit>/kitlib/pokey/lib/browser.py sweep [<agent>] -> the count of tabs closed ·
 kill <port> -> a login's browser closed. Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L23 config · L85 login · L248 browsers · L329 tabs · L518 session · L650 actions · L781 ui checks · L798 evidence ·
-  L916 cli"""
+Sections: L23 config · L85 login · L252 browsers · L333 tabs · L524 session · L658 actions · L791 ui checks · L808 evidence ·
+  L928 cli"""
 import atexit, base64, datetime as dt, json, os, os.path as osp, re, shutil, subprocess, sys, threading, time, weakref
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -84,6 +84,7 @@ def browser_opts(t):
 
 # ---- login: targets, network watch, login steps, saved logins
 def target_of(name):
+    """Return configured target dict for name (or cfg default), raising RuntimeError if unknown."""
     c = cfg()
     t = c['targets'].get(name or c.get('default'))
     if not t:
@@ -119,6 +120,7 @@ def _page_url(page, p):   # against the tab's own target
 
 
 def watch(page, api_pattern=None):
+    """Attach response/error/dialog listeners to page and return the live network log dict."""
     net = {'failed': [], 'calls': [], 'jsErrors': 0}
 
     def on_response(r):
@@ -176,6 +178,7 @@ def _cookie(c):
 
 
 def apply_state(page, st):
+    """Restore cookies and localStorage/sessionStorage origins onto page from saved browser state."""
     if st.get('cookies'):
         _quiet_call(page.context.add_cookies, [_cookie(c) for c in st['cookies']])
     for o in st.get('origins') or []:
@@ -185,6 +188,7 @@ def apply_state(page, st):
 
 
 def step(page, s, f):
+    """Execute a single declarative login/UI step (goto, fill, click, waitFor, waitUrl) on page."""
     from playwright.sync_api import TimeoutError as PwTimeout
     if s.get('goto'):
         nav(page, _page_url(page, f(s['goto'])), 'networkidle')
@@ -370,6 +374,7 @@ def _cdp(page):
 
 
 def tab_id(page):
+    """Return and cache the CDP targetId for page."""
     m = meta(page)
     if not m.get('tid'):
         c = page.context.new_cdp_session(page)
@@ -451,6 +456,7 @@ def open_tab(browser, key, agent=None, wait_ms=TAB_WAIT_MS, ctx=None):
 
 
 def close_tab(page, key):
+    """Close page and unregister its tab slot under the session tabs lock."""
     tid = _quiet_call(tab_id, page) or ''
     _quiet_call(page.close)
 
@@ -517,6 +523,7 @@ def relogin(s):
 
 # ---- session: your logged-in tab
 def default_user(t, name=''):
+    """Resolve default login alias for target t (defaultUser config or single non-seat user)."""
     us = [n for n in (t.get('users') or {}) if not ((t.get('created') or {}).get(n) or {}).get('seat')]
     d = t.get('defaultUser') or (kit_config().get('api') or {}).get('defaultUser') or (us[0] if len(us) == 1 else '')
     if d or not us:
@@ -561,6 +568,7 @@ def _chrome_browser(key, port, view, bo):
 
 
 def session(target=None, tenant=None, as_=None, path=None):
+    """Open or reuse a logged-in Playwright browser Session for target/tenant/user and navigate to path."""
     pin = [x for x in re.split(r'[,\s]+', os.environ.get('KIT_QA_TARGETS') or '') if x]
     tn = target or cfg().get('default')
     if pin and tn not in pin:
@@ -668,6 +676,7 @@ def settle(page, ms=1200):
 
 
 def go(page, path):
+    """Navigate page to path, re-authenticating once if redirected to the login screen, and settle."""
     q, u = qa_of(page), _page_url(page, path)
     act(page, 'navigate', u)
     nav(page, u, 'networkidle')
@@ -746,6 +755,7 @@ def pick(page, selector, nth=0, what='element'):
 
 
 def click_sel(page, selector, right=False, nth=0):
+    """Click (or right-click) the nth visible match for selector and record the action."""
     _, b = pick(page, selector, nth, 'clickSel')
     m = _mid(b)
     act(page, 'click', selector, b)
@@ -796,7 +806,7 @@ def sheet(s, files, out, **o):
 
 
 # ---- evidence: marks, network logs, screenshots, recordings, token
-# evidence names: same literal as pokey.py $script:EvidenceName
+# evidence names: kept identical to pokey report.EVIDENCE_NAME
 EVIDENCE_NAME = re.compile(r'^(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-[A-Za-z]*\d+[a-z]?(_verify(_\d{2}m?)?|_\d{2}m?)_[a-z0-9]+([-._][a-z0-9]+)*|'
                            r'[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)\.(jpe?g|png|json|log|mp4|pdf|csv|txt|html|xlsx?|jsonl|ndjson)$', re.I)
 
@@ -832,6 +842,7 @@ def unmark(page):
 
 
 def save_net(s, file, calls=None, meta_=None):
+    """Write network failure/call evidence JSON for session s to a validated evidence path."""
     file = check_name(file)
     m = re.match(r'^([A-Za-z0-9]+)-([A-Za-z]*\d+)', osp.basename(file))
     body = {'meta': {'code': m.group(1) if m else '', 'check': m.group(2) if m else '', 'target': s.target['web'], 'at': _paths.kit_stamp(), 'tool': 'browser.py', **(meta_ or {})},
@@ -843,6 +854,7 @@ def save_net(s, file, calls=None, meta_=None):
 
 
 def shot(page, file, full=False, selector=None):
+    """Capture a viewport, full-page, or element screenshot to file and clear transient UI marks."""
     file = check_name(file)
     png = file.lower().endswith('.png')
     opts = {'path': file, 'type': 'png' if png else 'jpeg', **({} if png else {'quality': 80})}
@@ -915,6 +927,7 @@ def token(page, t=None):
 
 # ---- cli: the sweeps supervise and bossy release run
 def main(argv):
+    """CLI entry point for browser.py (sweep [<agent>] | kill <port> | --help)."""
     if not argv or argv[0] in ('--help', '-?', '-h'):
         print(__doc__)
         return 0 if argv else 2

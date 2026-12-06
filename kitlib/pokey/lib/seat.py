@@ -1,6 +1,6 @@
-"""pokey seat: item claim (first claimer owns <run>/<code>) + a gate memory turn + seat logins (pokey.py Invoke-Seat L151-306).
+"""pokey seat: QA item claims, gate memory leases, and per-seat login allocation.
 Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again).
-Sections: L15 records · L101 logins · L171 verb"""
+Sections: L15 records · L103 logins · L175 verb"""
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re
 from typing import Literal
 
@@ -18,7 +18,7 @@ def _safe(s):
 
 
 def _read(p):
-    """Read-Seat: half-written -> None."""
+    """Load and parse a JSON seat/claim record, returning None if missing or corrupt."""
     o = read_json(p)
     return o if isinstance(o, dict) else None
 
@@ -28,6 +28,8 @@ def _dump(o):
 
 
 class Seats:
+    """Manage QA seat, claim, and login-mark files under qa-seats with locking and lease expiry checks."""
+
     def __init__(self):
         self.dir = paths.kit_path('qa-seats')
         self.seats, self.claims, self.marks = (osp.join(self.dir, x) for x in ('seats', 'claims', 'logins'))
@@ -36,11 +38,11 @@ class Seats:
         self.lock = osp.join(self.dir, 'seats.lock')
 
     def locked(self):
-        """Windows: the named mutex pokey.py takes (old and new share it during the switch); else a file lock."""
+        """Acquire exclusive lock (named Windows mutex or POSIX fcntl file lock) on the seats store."""
         return _mutex() if os.name == 'nt' else locked(self.lock)
 
     def lease_live(self, o, f):
-        """LeaseLive: no holder fields: 6 h; a seat of a run nothing runs any more, past idle.graceMinutes: dead; else the holder."""
+        """Return True if seat lease is live (6 h limit without holderPid, else checks holder PID and run liveness)."""
         from _kit import cli, clock, params, status
         since = clock.parse(o.get('since'), naive=True) or clock.now(naive=True)
         age = (clock.now(naive=True) - since).total_seconds()
@@ -100,6 +102,7 @@ def _mutex():
 
 # ---- logins: qa.userRecipes.<r>.seats, an own login per parallel tester (user create / deactivate)
 def seat_recipe(tg):
+    """Return user_recipe seats config for target tg if configured as a dict, else None."""
     try:
         rc = user_recipe(tg)
     except RuntimeError:
@@ -112,7 +115,7 @@ def _last(out):
 
 
 def seat_login(sx, target, role, ln, run_name):
-    """Get-SeatLogin (under the lock, no API call): this run's free login of the role, else a new name, else {why}."""
+    """Allocate or plan an isolated seat login under the seats lock (no API call), returning {user, role, state} or {why}."""
     rc = seat_recipe(target)
     if not rc:
         return {'why': 'no qa.userRecipes seats for this target'}
@@ -151,7 +154,7 @@ def seat_login(sx, target, role, ln, run_name):
 
 
 def new_seat_login(s, target, ln, run_name):
-    """New-SeatLogin (outside the lock): user create; a failure -> {why} (a login that cannot sign in is deactivated)."""
+    """Provision an allocated seat login via `pokey user create`, deactivating it if sign-in verification fails."""
     adm = ['-As', s['as']] if s.get('as') else []
     code, out = kit_cmd('pokey', 'user', 'create', '-Target', target, '-Name', s['user'], '-Role', s['role'], '-Kind', ln['kind'], '-Run', run_name, '-Seat', *adm)
     if not code:
@@ -162,6 +165,7 @@ def new_seat_login(s, target, ln, run_name):
 
 
 def format_login(s, target):
+    """Format the SEAT_USER status summary line for the tester prompt."""
     if s.get('user'):
         return (f"SEAT_USER {s['user']} (role {s.get('role')}, {s.get('state')}) on {target}: your own login: api -As {s['user']} · b.session(as_="
                 f"'{s['user']}') · ui login -As {s['user']}; never deactivate it")
@@ -171,7 +175,7 @@ def format_login(s, target):
 # ---- verb: seat acquire|release|status|capacity|cleanup
 def seat(action: Literal['acquire', 'release', 'status', 'capacity', 'cleanup'], *, agent='', kind='', run_dir='', code='', owner='w1',
          wait_minutes: int = 8, keep_free_gb_: float = 0, target='', role='', run='', dry_run: bool = False):
-    """Invoke-Seat."""
+    """Acquire, release, inspect, check capacity of, or clean up QA seats and item claims."""
     from _kit import cli, clock, params, status
     sx = Seats()
     try:

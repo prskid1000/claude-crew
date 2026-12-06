@@ -14,6 +14,7 @@ FETCH_JS = """async (s) => { const r = await fetch(s); const b = new Uint8Array(
 
 
 def grab(url, mode, a3, a4):
+    """Open url in headless Chrome/Edge to extract video stream URLs or capture selector image bytes."""
     from pokey.lib import browser as b, engine_playwright as ep
     if not b.CHROME:   # browser.py: the kit's one Chrome / Edge list (CHROME_PATH first)
         return {'error': 'no Chrome/Edge found; set CHROME_PATH'}, 1
@@ -53,6 +54,7 @@ def grab(url, mode, a3, a4):
 
 
 def main(argv):
+    """CLI entry point for media_grab.py (<url> video [timeoutMs] | image <selector> <out file>)."""
     url, mode, a3, a4 = (list(argv) + ['', '', '', ''])[:4]
     if not url or mode not in ('video', 'image') or (mode == 'image' and not (a3 and a4)):
         print('usage: media_grab.py <url> video [timeoutMs] | <url> image <selector> <out file>', file=sys.stderr)
