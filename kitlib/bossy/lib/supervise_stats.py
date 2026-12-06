@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers live in supervise_resources (`write_
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22 helpers · L143 gate · L254 waits · L342 cpu · L465 writes (owner 2026-11-18 · L1339 flags · L1395 shells ·
-  L1551 parity + faults · L1629 cards · L3279 page assets
+  L1551 parity + faults · L1629 cards · L3374 page assets
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
