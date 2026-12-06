@@ -2,7 +2,7 @@
 supervise / board. Transcript adapters: vendors/transcript_claude.py, vendors/transcript_none.py (adapters.load imports them;
 transcript_tail here is their reader). Times are naive local datetimes.
 Workflow folders are path strings. Each def names its old function.
-Sections: L17 times · L63 workflows · L181 files · L251 transcripts · L354 cells
+Sections: L17 times · L63 workflows · L181 files · L259 transcripts · L362 cells
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, fnmatch, glob, json, os, re, time
 import os.path as osp
@@ -224,6 +224,14 @@ def sweep_memo():
     from . import os_
     _JSON_MEMO = {}
     os_.PROC_MEMO = {}
+
+
+def end_sweep_memo():
+    """Clear per-sweep JSON and process snapshot caches so state never carries across sweeps."""
+    global _JSON_MEMO
+    from . import os_
+    _JSON_MEMO = None
+    os_.PROC_MEMO = None
 
 
 def journal_running(started, done_ids):

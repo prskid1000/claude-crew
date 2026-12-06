@@ -7,7 +7,7 @@ Outputs: plain: '=== supervise HH:mm ===', summary lines, status table, '--- FLA
 (<why>)'; -Brief: the ACT / WATCH lines + stderr NEXT= / HEARTBEAT_PROMPT=; -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack refused · 2 usage · 3 -Collect stepped aside.
 Sections: L21 helpers · L54 context · L175 workflows · L302 board · L418 status · L495 tracker · L613 QA · L706 decisions ·
-  L763 retro · L819 anomalies · L852 sweep · L989 tick · L1026 verb
+  L763 retro · L819 anomalies · L852 sweep · L1000 tick · L1037 verb
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -888,23 +888,34 @@ def _acks(sw):
 
 def sweep(tiers, auto_fix=False, me='', write=True, budget=240, scope=''):
     """One process, each due section once. Returns the Sweep (flags, lines, wake lines in .wake)."""
+    from _kit import status as kstatus
     now = time.time()
     state = jsonio.read_json(state_file(), {}) or {}
     sw = Sweep(now, state, tiers, auto_fix, me, budget, scope)
+    sr._PROCS.clear()
+    try:
+        from bossy.lib import supervise_stats as sstats
+        sstats._SNAP.update(at=0.0, rows=None)
+    except Exception:
+        pass
+    kstatus.sweep_memo()
     try:
         pg = importlib.import_module('crafty.lib.process_gates')
         pg.start_api_beat()   # every host / ci / tracker adapter call of this beat counts against supervise.apiCallsPerBeat
     except ImportError:
         pg = None
     try:
-        _beat(sw, auto_fix)
+        try:
+            _beat(sw, auto_fix)
+        finally:
+            os.environ.pop('KIT_API_WHO', None)
+            ab = pg.api_beat_flag() if pg else None   # ends the beat: ledger and memo gone, even after a crash
+        if ab:
+            sw.flag(ab['level'], ab['what'], ab['action'])
+        _acks(sw)
+        return _finish(sw, state, now, me, write)
     finally:
-        os.environ.pop('KIT_API_WHO', None)
-        ab = pg.api_beat_flag() if pg else None   # ends the beat: ledger and memo gone, even after a crash
-    if ab:
-        sw.flag(ab['level'], ab['what'], ab['action'])
-    _acks(sw)
-    return _finish(sw, state, now, me, write)
+        kstatus.end_sweep_memo()
 
 
 def _beat(sw, auto_fix):

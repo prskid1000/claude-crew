@@ -4,8 +4,8 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards / drawer / popover renderers live in supervise_resources (`write_supervise_html`).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L22 helpers · L143 gate · L254 waits · L342 cpu · L465 writes (owner 2026-11-18 · L1339 flags · L1395 shells ·
-  L1551 parity + faults · L1629 cards · L3374 page assets
+Sections: L22 helpers · L142 gate · L253 waits · L341 cpu · L464 writes (owner 2026-11-18 · L1338 flags · L1394 shells ·
+  L1550 parity + faults · L1628 cards · L3373 page assets
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -77,21 +77,20 @@ _SNAP = {'at': 0.0, 'rows': None}
 
 
 def sweep_procs():
-    """Return one process snapshot per sweep (30 s cache): [{Id, ParentId, Name, CommandLine, Created, Cpu, WorkingSet}]."""
-    if _SNAP['rows'] is not None and time.time() - _SNAP['at'] < 30:
+    """Return one process snapshot per sweep (_kit.os_.PROC_MEMO during a sweep, else 30 s cache): [{Id, ParentId, Name, CommandLine, Created, Cpu, WorkingSet}]."""
+    from _kit import os_
+    if os_.PROC_MEMO is None and _SNAP['rows'] is not None and time.time() - _SNAP['at'] < 30:
         return _SNAP['rows']
     rows = []
     try:
-        import psutil
-        for p in psutil.process_iter(['pid', 'ppid', 'name', 'cmdline', 'create_time', 'cpu_times', 'memory_info']):
-            i = p.info
-            ct = i.get('cpu_times')
-            rows.append({'Id': i['pid'], 'ParentId': i.get('ppid') or 0, 'Name': (i.get('name') or '').removesuffix('.exe'),
-                         'CommandLine': ' '.join(i.get('cmdline') or []), 'Created': _D.fromtimestamp(i['create_time']) if i.get('create_time') else None,
-                         'Cpu': (ct.user + ct.system) if ct else None, 'WorkingSet': i['memory_info'].rss if i.get('memory_info') else 0})
+        for p in os_.sys_procs():
+            rows.append({'Id': p['Id'], 'ParentId': p.get('ParentId') or 0, 'Name': (p.get('Name') or '').removesuffix('.exe'),
+                         'CommandLine': p.get('CommandLine') or '', 'Created': p.get('Created'),
+                         'Cpu': p.get('Cpu'), 'WorkingSet': int(p.get('WorkingSet') or 0)})
     except Exception:
         rows = []
-    _SNAP.update(at=time.time(), rows=rows)
+    if os_.PROC_MEMO is None:
+        _SNAP.update(at=time.time(), rows=rows)
     return rows
 
 

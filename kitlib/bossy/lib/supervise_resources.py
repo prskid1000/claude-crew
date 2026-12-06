@@ -9,8 +9,8 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L26 helpers · L174 land · L207 reap · L222 builds · L311 supervise · L1010 shells · L1447 page · L2455 release ·
-  L2576 lines · L2617 cleanup · L2751 launch · L2866 pause · L3141 origin · L3183 page assets
+Sections: L26 helpers · L175 land · L208 reap · L223 builds · L312 supervise · L1011 shells · L1448 page · L2456 release ·
+  L2577 lines · L2618 cleanup · L2752 launch · L2867 pause · L3142 origin · L3184 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -103,21 +103,22 @@ _PROCS = {}
 
 
 def sweep_procs(fresh=False):
-    """Return one cached process snapshot per sweep: [{pid, ppid, name, cmd, created (aware), ws (bytes), cpu (s)}]."""
-    if fresh or 'all' not in _PROCS:
-        import psutil
+    """Return one process snapshot per sweep (shares _kit.os_.PROC_MEMO): [{pid, ppid, name, cmd, created (aware), ws (bytes), cpu (s)}]."""
+    from _kit import os_
+    if fresh:
+        _PROCS.pop('all', None)
+        if os_.PROC_MEMO is not None:
+            os_.PROC_MEMO['all'] = None
+    if os_.PROC_MEMO is not None or 'all' not in _PROCS:
         out = []
-        for p in psutil.process_iter(['pid', 'ppid', 'name', 'cmdline', 'create_time', 'memory_info', 'cpu_times']):
-            i = p.info
-            try:
-                ct = i.get('cpu_times')
-                out.append({'pid': i['pid'], 'ppid': i.get('ppid') or 0, 'name': i.get('name') or '',
-                            'cmd': subprocess.list2cmdline(i.get('cmdline') or []) if IS_WIN else ' '.join(i.get('cmdline') or []),
-                            'created': datetime.datetime.fromtimestamp(i['create_time'], UTC) if i.get('create_time') else None,
-                            'ws': (i.get('memory_info').rss if i.get('memory_info') else 0), 'cpu': (ct.user + ct.system) if ct else None})
-            except (TypeError, AttributeError):
-                continue
-        _PROCS['all'] = out
+        for p in os_.sys_procs():
+            c = p.get('Created')
+            out.append({'pid': p['Id'], 'ppid': p.get('ParentId') or 0, 'name': p.get('Name') or '',
+                        'cmd': p.get('CommandLine') or '', 'created': c.astimezone(UTC) if c else None,
+                        'ws': int(p.get('WorkingSet') or 0), 'cpu': p.get('Cpu')})
+        if os_.PROC_MEMO is None:
+            _PROCS['all'] = out
+        return out
     return _PROCS['all']
 
 
