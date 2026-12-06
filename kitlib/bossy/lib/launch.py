@@ -515,9 +515,11 @@ def _launch_done(run_id, run, d, safe):
         print('usage: launch -Done -RunId <id> | -Run <run> (a self record: the workflow wrote it)')
         return 2
     from _kit import status
-    files = [f for f in ([osp.join(d, f'{safe(run_id)}.json')] if run_id else []) if osp.exists(f)]
     raw = stopped_runs(hours=720, raw=True)
     wf_dirs = status.workflow_dirs() if run_id else []
+    if run_id and not run and not [x for x in raw if x['runId'] == run_id] and not [w for w in wf_dirs if _leaf(w) == run_id] and [x for x in raw if x['run'] == run_id]:
+        run, run_id = run_id, ''   # -RunId given a run name (the label), not the workflow id
+    files = [f for f in ([osp.join(d, f'{safe(run_id)}.json')] if run_id else []) if osp.exists(f)]
     hit = [x for x in raw if (run and x['run'] == run) or (run_id and (x['runId'] == run_id or (not x['runId'] and resolve_run_id(x, wf_dirs) == run_id)))]
     for h in hit if run_id else []:
         h['runId'] = h['runId'] or run_id

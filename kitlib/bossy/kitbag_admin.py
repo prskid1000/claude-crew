@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23 helpers · L64 setup · L175 config · L468 recover · L614 release · L665 cost · L775 scan · L857 faults ·
-  L1098 popups · L1219 characters · L1254 tools · L1405 org layer
+  L1099 popups · L1220 characters · L1255 tools · L1406 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -885,6 +885,7 @@ FAULT_CLASSES = [
     ('file-locked', r'being used by another process|Device or resource busy|Text file busy', None, '', ''),
     ('json-input', r'JSONDecodeError|is not valid JSON|Unexpected token .* in JSON', None, 'doc: AGENTS.md "Multi-agent work" (JSON read by code: exit code, first 200 chars); lesson crafty: a CLI can print warnings or two JSON documents: raw_decode the first, or read the file it writes', '2026-12-01'),
     ('jdk-path', r'\b(javac|java|jshell|jar): command not found', None, FAULT_GUARD + 'a bare java / javac / jshell / jar in Git Bash runs as "$JAVA_HOME/bin/<tool>" (PATH can hold the JDK in Windows form)', '2026-12-01'),
+    ('git-ref', r"fatal: (Needed a single revision|ambiguous argument '[^']*': unknown revision|bad revision)", r'\bgit\b', 'accepted: a guessed branch or ref git names as missing; no guard: 3 of 4 hits fetched it in the same call (git branch -r --list \'<remote>/<glob>*\' lists the real ones)', ''),
     ('not-found', r'command not found|is not recognized as (the name of )?a|No module named', None, '', ''),
     ('probe', r'^(ls|cat|grep|head|tail|wc|find|stat|cd|du|file|diff|cmp|sed|rg):', None, 'accepted: a look at a path that is not there (no fix)', ''),
     ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, FAULT_GUARD + 'cd / git -C to a missing absolute folder (unless its own 2>/dev/null or ||) names the nearest parent\'s folders; python -c opening a missing literal file (open(\'x\'), for f in [\'x\']) names the near files', '2026-12-03'),
