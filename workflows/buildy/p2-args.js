@@ -82,7 +82,7 @@ const REPORT = {
    failing: dsc('failing goal ids, a line each', SA),
    goalsDoc: dsc('cases render <task> goals path') }, required: ['status', 'env', 'rounds', 'failing', 'goalsDoc'] },
   needsLiveCheck: SA,
-  testerGuide: dsc('human testing doc link'),
+  testerGuide: { ...S, pattern: '^(https?://|n/a: \\S)', description: 'human testing doc link (devtools.py finish publishes it), or "n/a: <why>" (handoff, no UI change); never empty or MISSING' },
   seed: dsc('seed after deploy', SA),
   foreignHooks: SA,
   summary: dsc('<=200 words; merge state: mrs'),
