@@ -2,7 +2,7 @@
 Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, leave, msg, inbox, help.
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, refused leave, failed release) · 2 usage · 3 beat: unknown session.
-Sections: L21 helpers · L343 check · L508 verbs"""
+Sections: L21 helpers · L343 check · L510 verbs"""
 import json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -457,7 +457,9 @@ def _leave(a, d, stale):
             time.sleep(10)
             pz = util.active_pause(lr)
         if pz:
-            print(f'KIT STOP from the coordinator ({s}): stay stopped, return no result; the coordinator stops this run or resumes it. Run this same leave again now')
+            # still paused: a pause, never a stop (kitty-faults-10: the STOP wording made paused agents drop their run)
+            print(f'paused ({s}): the pause still holds; end your turn with status paused, your checkpoint is kept; the coordinator\'s '
+                  f'KIT RESUME brings you back (board join -Agent {la} -Run \'{lr}\' -Resume)')
         else:
             print(f"KIT RESUME from the coordinator: board join -Agent {la} -Run '{lr}' -Resume, then go on at your checkpoint's next step")
         return 0

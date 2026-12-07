@@ -1191,8 +1191,9 @@ def bug_collector(task):
                 re.match(r'^[^\r\n]*\\?\[kit:bug:[^\]\r\n]+?\\?\][ \t]*(\r?\n|$)', str((task or {}).get('description') or '').lstrip(), re.I))
 
 
-def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority='2', task_id='', mine=False, single=False):
-    """Merge source defects into ask's open collector [Bug] under `[kit:bug:<key>]` (or create one) -> {id, url, action, duplicates}."""
+def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority='2', task_id='', mine=False, single=False, area=''):
+    """Merge source defects into ask's open collector [Bug] under `[kit:bug:<key>]` (or create one) -> {id, url, action, duplicates};
+    area: the naming key's <P>-<A> for a new bug (the tested task's)."""
     from .os_ import temp_dir
     name = hook('bug_name')(name)
     key = re.sub(r'[^\w.-]+', '_', str(key or '')).strip('_')
@@ -1249,7 +1250,7 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
         if bug:
             return put(bug)
         s0 = put({'id': None, 'description': ''})
-        mk = lambda why='': new_task(list_id, name, s0['section'], ask, assignee, priority, why)
+        mk = lambda why='': new_task(list_id, name, s0['section'], ask, assignee, priority, why, area=area)
         try:
             t = mk()
         except Exception as e:

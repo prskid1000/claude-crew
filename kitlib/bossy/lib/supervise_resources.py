@@ -10,7 +10,7 @@ Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html t
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
 Sections: L26 helpers · L175 land · L208 reap · L223 builds · L312 supervise · L1011 shells · L1448 page · L2470 release ·
-  L2591 lines · L2632 cleanup · L2766 launch · L2881 pause · L3156 origin · L3198 page assets
+  L2591 lines · L2632 cleanup · L2766 launch · L2870 pause · L3137 origin · L3179 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -2859,23 +2859,12 @@ def stop_learn(s, by):
     return [f"learn: run {s.get('run')} stopped by {by} - {f'{n} signal(s) recorded' if n else 'nothing to record (finished, its own Learn phase ran or a clean pause)'}"]
 
 
-def clear_pause_for(run):
-    """Clear-KitPauseFor: a (re)launch ends its pause and leaves a '*' pause."""
-    out = []
-    for p in _json_files(paths.kit_path('pauses')):
-        if p.get('state') == 'resumed' or not util.pause_covers(p, run):
-            continue
-        f = p['_file']
-        with jsonio.locked(f):
-            j = jsonio.read_json(f) or {}
-            if j.get('run') == '*':
-                j['released'] = [x for x in j.get('released') or [] if x] + [run]
-            else:
-                j['state'], j['resumedAt'] = 'resumed', _stamp()
-            j['releasedBy'] = [x for x in j.get('releasedBy') or [] if x] + [f'launch {run} {_stamp()}']
-            jsonio.write_atomic(f, json.dumps(j, indent=2, ensure_ascii=False))
-        out.append(f"PAUSE {osp.basename(f)} ({p.get('reason')}) released for run {run}: it was launched again")
-    return out
+def pause_holds_for(run):
+    """The open pauses covering a (re)launched run: a launch never releases one, only bossy.py resume does (kitty-faults-10:
+    a launch released the owner's product pause and testers kept starting)."""
+    return [f"PAUSE {osp.basename(p['_file'])} ({p.get('reason')}) holds run {run}: the launch does not release it; its agents pause at their first step."
+            f" Only the owner's word ends it: bossy.py resume -Run {run}"
+            for p in _json_files(paths.kit_path('pauses')) if p.get('state') != 'resumed' and util.pause_covers(p, run)]
 
 
 # ---- pause: pause / pause -Status and the finisher behind them; finished runs closed (bossy pause, resume, recover, health)
@@ -2883,7 +2872,7 @@ def pause_line(reason, session):
     """Format a PAUSE directive line for an agent."""
     return (f'KIT PAUSE from the coordinator (bossy.py pause: {reason}): now: let a running git, push or MR call finish, never cut one; a build, test, env deploy or browser run stops '
             f'(the kit stopped gated builds: that step is not done); crafty.py checkpoint -Step <last done step> -Next \'redo: <the step you were in>\', crafty.py wt commit (WIP, no push), '
-            f'release your leases, then board leave -Session {session} -Status paused (again while it prints KIT STOP); return no result')
+            f'release your leases, then board leave -Session {session} -Status paused once (it waits for the pause to end); return status paused, no result')
 
 
 def start_pause(run='', all_=False, reason='owner pause', wait=10.0, status=False, finish='', everyone=False, kind='all', wait_given=False):
@@ -2999,27 +2988,19 @@ def pause_job(pf):
 
 
 def close_stale_pauses(hours=24):
-    """Close-KitStalePauses: an open pause nobody needs -> resumed (its run worked again, or old with session and finisher gone)."""
-    rows = _json_files(paths.kit_path('board'))
+    """Close-KitStalePauses: an open pause nobody needs -> resumed (old, no run to resume, session and finisher gone). An agent
+    joining under a pause never ends it (kitty-faults-10: two owner pauses closed that way); only bossy.py resume does."""
     now = util.now()
     out = []
     for p in _json_files(paths.kit_path('pauses')):
         if p.get('state') not in ('paused', 'pausing') or not p.get('at'):
             continue
         at = _dt(p['at'])
-        own = [a.get('session') for a in p.get('agents') or []]
-        back = None
-        if str(p.get('run')) != '*' and p.get('state') == 'paused':
-            back = next((r for r in rows if r.get('run') == p['run'] and r.get('joined') and not r.get('paused') and r.get('session') not in own and _dt(r['joined']) > at
-                         and (r.get('status') == 'left' or _min(now, _dt(r['joined'])) >= 15)), None)
         why = None
-        if back:
-            why = f"run {p['run']} worked again: {back.get('agent')} joined {_hm(back['joined'], '%m-%d %H:%M')}"
-        else:
-            age = (now - at).total_seconds() / 3600
-            fin_live = p.get('finisher') and proc.pid_alive(p['finisher'])
-            if age >= hours and not p.get('runs') and util.holder_alive(p) is not True and not pause_job(p['_file'])['live'] and not fin_live:
-                why = f'{int(age)} h old, its session and finisher gone, no run to resume'
+        age = (now - at).total_seconds() / 3600
+        fin_live = p.get('finisher') and proc.pid_alive(p['finisher'])
+        if age >= hours and not p.get('runs') and util.holder_alive(p) is not True and not pause_job(p['_file'])['live'] and not fin_live:
+            why = f'{int(age)} h old, its session and finisher gone, no run to resume'
         if not why:
             continue
         f = p['_file']

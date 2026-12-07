@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L15 helpers · L55 refs · L129 track · L950 rebuild · L997 verb"""
+Sections: L15 helpers · L55 refs · L129 track · L963 rebuild · L1010 verb"""
 import contextlib, datetime, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -317,6 +317,16 @@ class _Track:
                         continue
                 return f"{lbl} ({w.get('run')})"
         return None
+
+    def pending_ask(self, ref, recs=None, tracking=None):
+        """The id of a pending decide record naming MR `ref` (<repo>!<n>, any group) or a task that tracks it; '' when none."""
+        short = lambda r: re.sub(r'^.*/', '', str(r or '')).lower()
+        tasks = {t.get('task') for t in ((tracking or jsonio.read_tracking()).get('tasks') or {}).values() if short(ref) in [short(x) for x in t.get('mrs') or []]}
+        if recs is None:
+            from bossy.lib import decide
+            recs = decide._all(paths.kit_path('decisions'))
+        return next((str(o.get('id')) for o in recs if o.get('status') == 'pending' and (short(ref) in [short(x) for x in o.get('mrs') or []]
+                                                                                      or (o.get('task') and o.get('task') in tasks))), '')
 
     def producer_open(self, proj, iid):
         """Return True if an upstream producer MR in mergeAfter is not yet merged."""
@@ -633,6 +643,9 @@ class _Track:
                     or hp in ('failed', 'canceled') or not h.get('head_pipeline'):
                 continue
             if self.producer_open(m['proj'], m['iid']) or self.in_flight(f"{m['proj'].split('/')[-1]}!{m['iid']}"):
+                continue
+            if ask := self.pending_ask(ref):   # an open owner question on this MR or its task (lesson 2026-12-05)
+                self.say(f'HOLD {ref}: decision {ask} is pending: no re-arm until it is answered')
                 continue
             r = host.invoke('mr.merge', {'repo': m['proj'], 'n': m['iid'], 'sha': None, 'auto': hp != 'success'}) or {}
             st = 'merged' if r.get('state') == 'merged' else 'scheduled' if r.get('merge_when_pipeline_succeeds') else 'FAILED - check the MR'

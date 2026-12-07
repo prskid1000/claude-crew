@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L16 helpers · L84 evidence · L134 guards · L250 check · L424 entry · L519 publish"""
+Sections: L16 helpers · L93 evidence · L143 guards · L259 check · L433 entry · L528 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -27,6 +27,15 @@ def eq(a, b):
 def warn(msg):
     print(f'WARNING: {msg}', file=sys.stderr)
     sys.stderr.flush()
+
+
+def key_area(tasks, key_of=None):
+    """The first tested task's naming key as its area '<P>-<A>' (WEB-ORD-12 -> WEB-ORD): a new [Bug]'s key; none: ''."""
+    from pokey.lib.common import task_key
+    for t in tasks:
+        if t and (m := re.match(r'^([A-Z]{2,6}-[A-Z]{2,6})-\d', s((key_of or task_key)(s(t))))):
+            return m.group(1)
+    return ''
 
 
 def say(*lines):
@@ -708,7 +717,8 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
                     bt = tracker.get_task(sg['id']) or {}
             cur = s(bt.get('name'))
             mine = bool(sg.get('id') and not sg.get('adopted') and ((sg.get('name') and cur == sg.get('name')) or s(bt.get('description')).startswith(f'QA run **{title}**')))
-            r = tracker.add_ask_bug(ask['id'], f'qa-{leaf}', name, head, ds, list_id=bug_list, assignee=s(tr.get('owner')), task_id=s(sg.get('id')), mine=mine) or {}
+            r = tracker.add_ask_bug(ask['id'], f'qa-{leaf}', name, head, ds, list_id=bug_list, assignee=s(tr.get('owner')), task_id=s(sg.get('id')), mine=mine,
+                                    area=key_area([st['id']])) or {}   # the tested task's key: one tracker read
             if not r.get('id'):
                 return None
             if r.get('action') != 'updated':
@@ -731,7 +741,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
         with locked(f):
             m = read_json(f) if osp.exists(f) else {}
             m = m if isinstance(m, dict) else {}
-            ids = []
+            ids, ka = [], key_area([st.get('id')])
             for c in defects:
                 sg, md = tracker.defect_sigs(c), format_check(c)
                 k = 'qa-' + paths.hash_text(f"{ask['id']}|{sg[0] if sg else md}")[:12]
@@ -739,7 +749,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
                 bn = t.group(1) if t else f"{code} {s(c.get('id'))}"
                 r = tracker.add_ask_bug(ask['id'], k, f"{kind_prefix('bug')} {bn}", f'QA run **{title}** ({date}): {md_link(doc_url)}',
                                         [{'label': f"{code} {s(c.get('id'))}", 'sig': sg, 'md': md, 'group': ''}], list_id=bug_list, assignee=s(tr.get('owner')),
-                                        task_id=s(m.get(k)), mine=bool(m.get(k)), single=True) or {}
+                                        task_id=s(m.get(k)), mine=bool(m.get(k)), single=True, area=ka) or {}
                 if r.get('id'):
                     m[k] = r['id']
                     ids.append(s(r['id']))

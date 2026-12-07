@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38 rules · L335 diff checks · L512 context · L682 verb · L745 selftest · L896 areas"""
+Sections: L38 rules · L352 diff checks · L529 context · L699 verb · L764 selftest · L915 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -166,6 +166,23 @@ def repo_style(commits, style):
 def r_eol(c):
     return [('EOL', f'{p}: {raw} changed lines, {real} without line-ending changes', 'restore its line endings (.gitattributes / the file\'s own CRLF or LF)')
             for p, raw, real in c.get('eol') or [] if raw >= 20 and real * 2 < raw]
+
+
+def brief_scope(branch, root, task=''):
+    """The newest wave brief's agents[].paths for `branch` or `task` (<agents dir>/**/*.args.json; branch(es) / task(s)); [] = none.
+    The last SCOPE fallback: no --scope, lease or scope log left SCOPE silent (lessons 2026-12-05/06)."""
+    import glob
+    try:
+        files = sorted(glob.glob(os.path.join(root, '**', '*.args.json'), recursive=True), key=os.path.getmtime, reverse=True) if branch or task else []
+    except OSError:
+        return []
+    for f in files:
+        with contextlib.suppress(OSError, ValueError, AttributeError, TypeError), open(f, encoding='utf-8') as fh:
+            for a in json.load(fh).get('agents') or []:
+                if isinstance(a, dict) and a.get('paths') and ((branch and branch in [a.get('branch'), *(a.get('branches') or [])])
+                                                               or (task and task in [a.get('task'), *(a.get('tasks') or [])])):
+                    return [str(g) for g in a['paths'] if str(g).strip()]
+    return []
 
 
 def r_scope(c):
@@ -583,7 +600,7 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
         row = next((r for r in DT.CFG.get('repos') or [] if isinstance(r, dict) and rn in [str(x).lower() for x in [r.get('name'), *(r.get('aliases') or [])]]), {})
         c['marker'], c['commits'] = row.get('commitMarker') or '', repo_style(c['commits'], str(row.get('commitStyle') or ''))
         c['headMsg'] = git(gdir, 'log', '-1', '--format=%B', head) if c['marker'] else ''
-        c['globs'] = DT.scope_of(gdir, DT.SCOPE, ref)
+        c['globs'] = DT.scope_of(gdir, DT.SCOPE, ref) or brief_scope(branch, DT.kit_path('agents'), tid)
         c['outside'] = DT.scope_outside(files, c['globs']) if DT.scope_refusal(files, c['globs'], branch, ref, 'precheck') else []   # a recorded scope word passes
     if tid:
         c['loopOk'], c['loopEv'], c['loopHead'] = loop_facts(tid)
@@ -725,6 +742,8 @@ def precheck_cmd(argv):
         c = context(tid, title, body.replace('\r\n', '\n'), gdir, base, head, ref, branch)
         if kind:
             c.update(kind=kind, diff=diff_u0(gdir, f'{base}...{head}') if gdir and base and head else '')
+        if gdir and base and head and not c.get('globs') and '--json' not in argv:   # a silent SCOPE read as in-area (lessons 2026-12-05/06)
+            print(f'SCOPE: no area for {ref or branch} (no --scope, wt lease -Scope, scope log or wave brief paths for {branch or "its branch"})')
         for code, problem, fix in run_rules(c):   # steps.policy.precheck.<CODE>: block | warn (printed, not counted) | off
             if (pol := DT.step(f'steps.policy.precheck.{code}', DT.CFG)) != 'off':
                 (warned if pol == 'warn' else found).append({'mr': ref, 'code': code, 'problem': problem, 'fix': fix})

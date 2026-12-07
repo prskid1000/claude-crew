@@ -155,6 +155,14 @@ def test_track_dead_hold(kit_env):
     assert finished() is not None and track_add is not None   # the journal set-up comes with the bossy track port (the old script 'dead-hold' block)
 
 
+def test_track_pending_ask_holds_rearm():   # lesson 2026-12-05: an MR auto-merged while a scope ask on it was pending
+    from bossy.lib.track import _Track
+    pa = _Track.pending_ask
+    tr = {'tasks': {'T1': {'task': 'T1', 'mrs': ['grp/web!7']}}}
+    recs = [{'id': 'd-1', 'status': 'answered', 'mrs': ['web!7']}, {'id': 'd-2', 'status': 'pending', 'task': 'T1'}, {'id': 'd-3', 'status': 'pending', 'mrs': ['api!9']}]
+    assert pa(None, 'grp/web!7', recs, tr) == 'd-2' and pa(None, 'grp/api!9', recs, tr) == 'd-3' and pa(None, 'grp/web!8', recs, tr) == ''
+
+
 def test_naming_tags_dev_env(module_kit):
     cfg = osp.join(module_kit, 'skills', 'crafty', 'kit.local.json')
     with open(cfg, 'w', encoding='utf-8') as fh:

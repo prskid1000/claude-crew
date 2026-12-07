@@ -54,6 +54,27 @@ def test_guard_runtime_root_files(module_kit):
     assert ' '.join(got) == 'True True True False False False True True True False True True'
 
 
+def test_guard_main_checkout_edit(module_kit, tmp_path):   # lesson 2026-12-05: a crew agent edited a main checkout before its lease
+    mc = tmp_path / 'app'
+    git(tmp_path, 'init', '-q', '-b', 'main', str(mc))
+    (mc / 'a.ts').write_text('x\n')
+    local_cfg(module_kit, {'repos': [{'name': 'app', 'checkout': str(mc)}]})
+    try:
+        hk = lambda aid: {'tool_name': 'Edit', 'cwd': str(mc), 'tool_input': {'file_path': str(mc / 'a.ts'), 'old_string': 'x', 'new_string': 'y'}, **aid}
+        got = [str('lease a worktree first' in crafty(module_kit, 'guard', '-Json', json.dumps(hk(a))).out) for a in ({'agent_id': 'a1'}, {})]
+    finally:
+        local_cfg(module_kit, None)
+    assert got == ['True', 'False']
+
+
+def test_guard_reviewer_impact_no_receipt(module_kit):   # lesson 2026-12-06: revy's flow --impact wrote the author's branch receipt
+    c = 'python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/a.py 2>&1 && python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/b.py'
+    hk = lambda at: json.dumps({'tool_name': 'Bash', 'cwd': module_kit, 'tool_input': {'command': c}, **at})
+    got = crafty(module_kit, 'guard', '-Json', hk({'agent_type': 'revy'})).out
+    assert 'flow --impact kitlib/a.py --no-receipt 2>&1' in got and 'flow --impact kitlib/b.py --no-receipt' in got
+    assert '--no-receipt' not in crafty(module_kit, 'guard', '-Json', hk({'agent_type': 'kitty'})).out
+
+
 # ---- wt commit / remove / sync (CLAUDE_WT_ROOT = <tmp>/git/wt)
 @pytest.fixture(scope='module')
 def outer(tmp_path_factory):

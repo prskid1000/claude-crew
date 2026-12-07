@@ -16,7 +16,7 @@ import hashlib, json, os, re, subprocess, sys, time
 import os.path as osp
 from collections import defaultdict, deque
 
-ARGS = {'flow': ({'--html', '--open', '--public', '--json', '--impact-diff'}, {'--out', '--impact', '--depth', '--base'}, True)}
+ARGS = {'flow': ({'--html', '--open', '--public', '--json', '--impact-diff', '--no-receipt'}, {'--out', '--impact', '--depth', '--base'}, True)}
 
 # ==== the flow model
 # ---- rules: patterns for refs, control flow, loops, outcomes
@@ -1707,7 +1707,7 @@ def cmd_impact(kit, flags):
         for f in r['files']:
             picks[f] = pick_areas(kit, data, texts, f, mb)
         r['areas'], r['why'] = sorted({a for p in picks.values() for a in p[0]}), [w for p in picks.values() for w in p[1]]
-        note = write_receipt(kit, r['query'], {f: p[0] for f, p in picks.items()}, r['downstream'])
+        note = NO_RECEIPT if '--no-receipt' in flags else write_receipt(kit, r['query'], {f: p[0] for f, p in picks.items()}, r['downstream'])
     if '--json' in flags:
         print(json.dumps(dict(r, receipt=note), indent=1))
         return 0 if r['seeds'] else 1
@@ -1716,6 +1716,8 @@ def cmd_impact(kit, flags):
     return rc
 
 # ---- receipt: what the kit's git hooks check (.githooks; bossy kit-admin.md "Before every push")
+NO_RECEIPT = 'receipt: none (--no-receipt: a reviewer\'s query never writes the author\'s branch receipt)'
+
 def receipt_file(kit, branch):
     return osp.join(kit_path('work', kit=main_clone(kit)), 'impact', re.sub(r'[^\w.-]', '-', branch) + '.json')
 
@@ -1746,7 +1748,7 @@ def write_receipt(kit, query, file_areas, downstream, gap=None):
     return f"receipt: {p} ({len(files)} file(s), areas {','.join(areas) or 'none'})"
 
 def cmd_impact_diff(kit, flags):
-    """--impact-diff [--base <ref>] [--json]: every file changed since the merge-base (+ untracked), one receipt, its picked areas
+    """--impact-diff [--base <ref>] [--json] [--no-receipt (a reviewer; the guard adds it for revy)]: every file changed since the merge-base (+ untracked), one receipt, its picked areas
     (pick_areas; kitlib/tests/kit_tests.py with no -Area runs them)."""
     base = flags.get('--base') or 'origin/main'
     rc, mb, err = git(kit, 'merge-base', 'HEAD', base, timeout=20)
@@ -1781,7 +1783,7 @@ def cmd_impact_diff(kit, flags):
     if gap and gap['gap']:
         why.append(f"GAP {gap['gap']} of {gap['lines']} changed code line(s) no check runs or names ({gap['pct']} % covered): "
                    + ', '.join(gap['units'][:8]) + ': add a case to the area that owns each')
-    note = write_receipt(kit, f'diff {base}', fa, down, gap)
+    note = NO_RECEIPT if '--no-receipt' in flags else write_receipt(kit, f'diff {base}', fa, down, gap)
     if '--json' in flags:
         print(json.dumps({'base': base, 'changed': len(changed), 'areas': areas, 'why': why, 'receipt': note, 'gap': gap}))
         return 0

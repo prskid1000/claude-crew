@@ -40,6 +40,7 @@ def test_rule_word_only_for_proof_and_its_item(waiver, check):
     did = re.search(r'RECORDED (\S+) ', _text(call('record', '-Rule', rid, '-Item', 'area-a', '-NoPublish'))).group(1)
     r = call('check', '-Id', did, *check)
     assert r.returncode == 1 and not _text(r).startswith('WORD ')
+    assert '-Gate' in check or 'standing-rule answer under gate proof' in _text(r)   # lesson 2026-12-05: NO-WORD names the record's gate
 
 
 @pytest.mark.parametrize('args', [('-Rule', 'rule-nope', '-Item', 'area-a'), ('-Item', 'area-a', '-Gate', 'deploy'), ('-Item', 'area-a', '-Gate', 'scope'),

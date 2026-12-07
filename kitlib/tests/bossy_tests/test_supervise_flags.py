@@ -159,6 +159,16 @@ def test_stop_learn_takes_string_findings(kit_env, monkeypatch, tmp_path):
     assert any(g['kind'] == 'defect-missed' for g in got)
 
 
+def test_launch_never_releases_a_pause(monkeypatch, tmp_path):   # kitty-faults-10: a launch released the owner's product pause
+    import json
+    from _kit import paths
+    f = tmp_path / 'pause-x.json'
+    f.write_text(json.dumps({'run': 'testy-9', 'state': 'paused', 'reason': 'owner'}), encoding='utf-8')
+    monkeypatch.setattr(paths, 'kit_path', lambda *a, **k: str(tmp_path))
+    out = sr.pause_holds_for('testy-9')
+    assert len(out) == 1 and 'bossy.py resume -Run testy-9' in out[0] and json.loads(f.read_text(encoding='utf-8'))['state'] == 'paused'
+
+
 def test_write_budget_names_only_kit_writers(monkeypatch):
     monkeypatch.setattr(ss, 'param', lambda k, d=0: 10)
     rows = [{'n': 'NTFS metadata C:', 'a': 'tracer', 'k': 0, 'day': 18.0}, {'n': 'kit files · a / b', 'a': 'tracer', 'k': 1, 'day': 7.0},

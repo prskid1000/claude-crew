@@ -146,6 +146,34 @@ def pytest_args(areas, files, markers, slow, detail, junit, first_fail=False, ba
     return args
 
 
+def run_pytest(args, out, beat=30, **kw):
+    """pytest with a progress line every `beat` s (lesson 2026-12-05: a 45 min run printed nothing); its stdout / stderr kept whole."""
+    import threading, types
+    p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace', **kw)
+    bufs = {'out': [], 'err': []}
+    rd = [threading.Thread(target=lambda s, b: b.extend(iter(s.readline, '')), args=(s, bufs[k]), daemon=True) for k, s in (('out', p.stdout), ('err', p.stderr))]
+    for t in rd:
+        t.start()
+    t0 = time.time()
+    try:
+        for _ in range(int(6 * 3600 / beat)):   # a run past 6 h is hung: killed below
+            try:
+                p.wait(timeout=beat)
+                break
+            except subprocess.TimeoutExpired:
+                pct = re.findall(r'\[\s*(\d+)%\]', ''.join(bufs['out'][-20:]))
+                out(f'  kit-tests: running {int(time.time() - t0)} s' + (f', {pct[-1]} % done' if pct else ''))
+        else:
+            raise TimeoutError('pytest ran past 6 h: killed (hung)')
+    except BaseException:   # Ctrl-C, a hung run: pytest never outlives its slots
+        p.kill()
+        p.wait(30)
+        raise
+    for t in rd:
+        t.join(10)
+    return types.SimpleNamespace(returncode=p.returncode, stdout=''.join(bufs['out']), stderr=''.join(bufs['err']))
+
+
 # ---- slots
 class Slots:
     """run.lock.N files in the state dir (the old script names): a normal run holds one of kitTests.parallel, a wide run all 4, in order; queued
@@ -466,7 +494,7 @@ def run(argv=None, out=print):
     junit = osp.join(rt, 'junit.xml')
     env = {**os.environ, 'KIT_TESTS_RUNNER': str(os.getpid()), 'GIT_CEILING_DIRECTORIES': os.pathsep.join(filter(None, [rt, os.environ.get('GIT_CEILING_DIRECTORIES')]))}   # a test's tmp dir never resolves to the kit's repo
     try:
-        proc = subprocess.run(pytest_args(areas, files + [i for ids in smokes.values() for i in ids], markers, o.slow, o.detail, junit, first_fail=kind == 'pick', basetemp=osp.join(rt, 'tmp')), cwd=KIT, capture_output=True, text=True, encoding='utf-8', env=env)
+        proc = run_pytest(pytest_args(areas, files + [i for ids in smokes.values() for i in ids], markers, o.slow, o.detail, junit, first_fail=kind == 'pick', basetemp=osp.join(rt, 'tmp')), out, cwd=KIT, env=env)
     finally:
         if slots:
             slots.release()

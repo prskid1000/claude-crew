@@ -25,8 +25,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L44 config · L83 run · L171 tracker · L361 process · L590 git host · L663 scope · L770 MR · L998 merge · L1333 docs ·
-  L1574 publish · L2148 render · L2806 spec · L3363 plugins · L3377 selftest · L4126 CLI
+Sections: L44 config · L83 run · L171 tracker · L361 process · L590 git host · L663 scope · L769 MR · L997 merge · L1332 docs ·
+  L1573 publish · L2158 render · L2816 spec · L3373 plugins · L3387 selftest · L4136 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 CLIs: shutil.which.
@@ -565,7 +565,7 @@ def finish(tid, guide, status='review', ai=None):
     else:
         try:
             set_status(tid, status)
-        except SystemExit as e:   # a parent with open subtasks follows them (_kit tracker status SKIPPED): docs and comment stand
+        except SystemExit as e:   # a parent with open subtasks: SKIPPED, docs stand
             if 'SKIPPED' not in str(e):
                 raise
             print(f'[finish] {tid}: status kept: {str(e).split("SKIPPED:", 1)[1].strip().splitlines()[0]}', file=sys.stderr)
@@ -685,8 +685,7 @@ def _json_or_none(line):
 
 
 def merge_scope(given, recorded):
-    """merge's area: the recorded globs (the STEP's) plus a given --scope; a hand-cut --scope never narrows it (MR 6826; tidy-17:
-    a cut list dropped ai/**, liquibase/** and the merge refused in-area files)."""
+    """merge's area: the recorded globs (the STEP's) plus a given --scope; a hand-cut --scope never narrows it (tidy-17)."""
     return list(dict.fromkeys((scope_of('', given) if given else []) + list(recorded)))
 
 
@@ -1223,7 +1222,7 @@ def _merge_docs(m, proj, iid, H, body):
                     f' after the local loop PASS: devtools.py finish (it writes them), merge again\nNOT_MERGED')
         _progress(f'!{iid}: testing doc lines written from task {tid}\'s published docs'); body = new
     nd = no_doc_rx()
-    if nd and nd.search(body):   # merged 3x with no doc: testers had nothing to follow (a published doc replaced "none" above)
+    if nd and nd.search(body):   # merged 3x with no doc
         return (f'!{iid}: the MR body says "{req[0]["mrLabel"]}: none"; every change gets a human testing doc: write it, devtools.py doc, '
                 f'put its link in the MR body, merge again\nNOT_MERGED')
     return ''
@@ -1285,7 +1284,7 @@ def _auto_merge(worktree, iid, max_wait):
     st = (m.get('head_pipeline') or {}).get('status')
     if st in ('failed', 'canceled'):
         return _failed(H, m.get('head_pipeline'), iid)
-    # no CI config: merge now (merge-when-green never fires); no pipeline 5 min after an update: NOT_MERGED
+    # no CI config: merge now; no pipeline 5 min after an update: NOT_MERGED
     no_ci = False
     if st is None:
         if no_mr_pipelines(proj):
@@ -1394,7 +1393,7 @@ def col_widths(headers):
     return [round(x * 100 / sum(w), 1) for x in w]
 
 
-PAGE_PT = 468   # Google Doc text width (8.5 in page, 1 in margins); Evidence cells measured 76 / 85 / 90 pt
+PAGE_PT = 468   # Google Doc text width (8.5 in page, 1 in margins)
 
 
 def cell_img_px(pct):
@@ -1873,6 +1872,16 @@ def bare_evidence(rows):
     return [i for i, r, e in rows if not NO_RUN.fullmatch(r or '') and not EVIDENCE_LINK.search(e or '')]
 
 
+def rows_by_owner(tid, ids, me, spec=None):
+    """(mine, {other agent: ids}) by the cases spec's `by`; untagged or no caller: mine."""
+    c, theirs = (spec if spec is not None else (state_read(task_file(tid)) or {}).get('cases') or {}) if me else {}, {}
+    by = {str(e.get('id')): e['by'] for e in c.get('cases') or [] if isinstance(e, dict) and e.get('by')}
+    for i in ids:
+        if (o := by.get(re.sub(r'\s*\(.*$', '', str(i)))) and o != me:
+            theirs.setdefault(o, []).append(i)
+    return [i for i in ids if not any(i in v for v in theirs.values())], theirs
+
+
 def _round_rows(md):
     """The first cells (round numbers) of the AI doc's Rounds table; None without one."""
     m = ROUNDS_TABLE.search(md or '')
@@ -1932,11 +1941,12 @@ def _check_doc(kind, scope, path, body, prior=()):
             raise SystemExit(f'{path} has no negative row: the AI doc covers every positive and negative case (templates.md "Test cases"). Nothing was published.')
         fresh, earlier = split_rows(body, prior)
         _warn_earlier(f'{scope}:{kind}', {'lack an Evidence link': bare_evidence([r[:3] for r in earlier])})
-        bare = bare_evidence([r[:3] for r in fresh])
+        bare, theirs = rows_by_owner(scope, bare_evidence([r[:3] for r in fresh]), me_agent())
+        if theirs:
+            print(f'[{scope}:{kind}] WARN rows without Evidence of other agents: {theirs}', file=sys.stderr)
         if bare:
-            raise SystemExit(f'{path}: row(s) {", ".join(bare)} have a Result but no Evidence link: upload the screenshot, request + response JSON'
-                             ' or test run output (devtools.py evidence) and put its link or inline image in the cell, never a bare file or test name.'
-                             ' Nothing was published.')
+            raise SystemExit(f'{path}: row(s) {", ".join(bare)} have a Result but no Evidence link: upload the proof (devtools.py evidence),'
+                             ' put its link or inline image in the cell, never a bare file or test name. Nothing was published.')
         gaps = case_gaps(body, prior=prior, where=f'{scope}:{kind}')
         if gaps:
             raise SystemExit(f'{path}: ' + '; '.join(gaps) + '. Nothing was published.')
@@ -2782,12 +2792,12 @@ def wave_files(s, brief_path):
     stem, s = os.path.splitext(brief_path)[0], wave_ids(s)
     con = plugin('docs').render('contracts', contracts_data(s))
     keep = ('id', 'items', 'area', 'paths', 'note', 'kind', 'complex', 'model', 'effort', 'dependsOn', 'migrations', 'branch', 'branches', 'debate', 'task', 'tasks', 'shipAlone', 'localWaiver')   # buildy's agent keys
-    if not s.get('run') and naming_on() and (n := naming()):   # buildy-<brief name words> (owner 2026-11-24), once per brief (a re-render keeps its args' run)
+    if not s.get('run') and naming_on() and (n := naming()):   # buildy-<brief words>, once per brief (owner 2026-11-24)
         old = ''
         with contextlib.suppress(OSError, ValueError, AttributeError), open(f'{stem}.args.json', encoding='utf-8') as fh:
             old = json.load(fh).get('run') or ''
         s = {**s, 'run': old or n.next_name('buildy', s.get('name') or '')}
-    # migrationRange = the area's `migrations` (datay review keys on it); startAfter: area ids -> dependsOn, else the note
+    # migrationRange = the area's `migrations`; startAfter: area ids -> dependsOn, else the note
     ids = {a.get('id') for a in s['agents']}
     sa = lambda a: [x for x in (a.get('startAfter') if isinstance(a.get('startAfter'), list) else [a.get('startAfter')]) if x]
     ags = [{**a, 'migrations': a.get('migrations') or a.get('migrationRange'),
@@ -2914,7 +2924,7 @@ def spec_migrate(s):
     elif dec:
         s['decisions'] = dec
     old = {k: s.pop(k) for k in ('approach', 'impact', 'contracts', 'diagrams') if k in s and (k != 'impact' or s.get('kind') != 'bug')}   # bug: Impact is its own section
-    if old:   # bug -> Fix; subject -> Data model (diagrams) + Interfaces (contracts), the rest carried; feature -> Design
+    if old:   # bug -> Fix; subject -> Data model + Interfaces; feature -> Design
         part = {'approach': old.get('approach'), 'modules': old.get('impact'), 'contracts': old.get('contracts'), 'diagrams': old.get('diagrams')}
         part = {k: v for k, v in part.items() if v is not None}
         tgt = {'bug': 'fix', 'subject': 'dataModel'}.get(s.get('kind'), 'design')
@@ -3168,7 +3178,7 @@ def spec_write(key, path, by='', subject=False):
     old = spec_migrate(rec.get('data') or {})
     kd = new.get('kind') or old.get('kind')
     new = {k: v for k, v in spec_migrate({**new, 'kind': kd}).items() if k != 'kind' or 'kind' in new}
-    for k, v in list(new.items()):   # an object section merges by part ({"rollout": {"tell": ".."}} answers one part); a None part deletes it
+    for k, v in list(new.items()):   # an object section merges by part; a None part deletes it
         if k in SPEC_PARTS and isinstance(v, dict) and not _na(v) and isinstance(old.get(k), dict) and not _na(old[k]):
             new[k] = {p: x for p, x in {**old[k], **v}.items() if x is not None}
     if clash := decision_clash(old, new):
@@ -3421,7 +3431,7 @@ def selftest():
     for c in (['init', '-q', '-b', 'f/area-m'], ['-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-q', '--allow-empty', '-m', 'x']):
         subprocess.run(['git', '-C', td, *c], capture_output=True)
     with open(os.path.join(td, '.git', 'claude-scope'), 'w', encoding='utf-8') as fh:
-        fh.write('web/site/**\n')   # incident 2026-11-21: a pool slot re-leased to area M refused another branch's MR with M's globs
+        fh.write('web/site/**\n')   # incident 2026-11-21: a re-leased slot refused another branch's MR
     expect('scope: merge reads the worktree record only when the slot is on the MR\'s branch, else the MR\'s logged area',
            scope_of(td, '', 'api!5', lg, branch='f/area-m') == ['web/site/**'] and scope_of(td, '', 'api!5', lg, branch='fix/other') == spec_only
            and scope_of(td, '', 'api!6', lg, branch='fix/other') == [])
@@ -3453,7 +3463,7 @@ def selftest():
         render_cmd(['wave-brief', wsp, wbp])
     expect('wave brief: names the contracts file it writes (<brief stem>.contracts.md)', '`wave-x.contracts.md`' in open(wbp, encoding='utf-8').read() and os.path.isfile(os.path.join(td, 'wave-x.contracts.md')))
     shutil.rmtree(td, ignore_errors=True)
-    # order (owner 2026-11-23): dependsOn + contract producers -> waves; one task per area -> its waits-on tasks; a shared task skipped; a cycle last
+    # order (owner 2026-11-23): dependsOn + producers -> waves
     wo = {'name': 'v2', 'agents': [{'id': 'A', 'task': 't1'}, {'id': 'B', 'task': 't2', 'dependsOn': ['A']}, {'id': 'C', 'task': 't3'}, {'id': 'D', 'task': 't4'}, {'id': 'E', 'task': 't4'}],
           'contracts': [{'producer': 'B', 'consumers': 'C, D'}]}
     ot = order_tasks(wo); cy = wave_order({'agents': [{'id': 'X', 'dependsOn': ['Y']}, {'id': 'Y', 'dependsOn': ['X']}, {'id': 'Z'}]})[0]
@@ -3578,7 +3588,7 @@ def selftest():
         expect(f'merge: a task MR without doc lines (or "none") gets them from the published docs and merges; finish writes them into tracked open MRs; a doc not published: NOT_MERGED naming it ({rf}, {miss})',
                rf == 'MERGED' and rfin and up and '## Links\n- Testing doc: https://d/testing-doc\n- Testing doc (AI): https://d/testing-ai\n' in up[0] and 'pending' not in up[0]
                and merge_word(rn) == 'NOT_MERGED' and 'testing-ai' in rn and nm and miss == ['testing-ai'] and 'Testing doc: https://d/testing-doc' in wl and 'pending' not in wl and '- Testing doc: https://d/T8-doc' in wm and 'pending' not in wm)   # several tasks: lines merged
-        # neutral: no process.gates -> no doc lines or refusals; a hook gate refuses with its stdout
+        # neutral: no process.gates -> no doc lines or refusals
         g['CFG']['process'] = {}; g['TRACKER_TYPE'] = 'clickup'; g['TAG'] = 'CU-'
         g['_pub_read'] = lambda key: {}
         calls.clear(); g['_host'] = tb('https://app.clickup.com/t/T7\n- Testing doc: none'); n1 = merge_word(auto_merge('.', '7')); n1u = [v for v, _ in calls if v == 'mr.update']
@@ -4143,7 +4153,7 @@ def _cli():
     ARITY = {'finish': 2, 'mr': 3, 'followups': 2, 'merge': 2, 'doc': 2, 'docgaps': 0, 'relayout': 1, 'evidence': 1, 'selftest': 0}
     FLAGS, opt = {}, {}
     CHECK = cmd == 'mr' and '--check' in a   # the body gates before the push (retro 2026-11-22: 9 mr-body refusals after it)
-    DRY = cmd in ('doc', 'evidence') and '--dry-run' in a   # pokey finalize -Check (tidy-6); evidence: tracker attach -DryRun smokes the Drive path
+    DRY = cmd in ('doc', 'evidence') and '--dry-run' in a   # pokey finalize -Check (tidy-6)
     a = [x for x in a if not (CHECK and x == '--check') and not (DRY and x == '--dry-run')]
     for f in ('--type', '--parent', '--folder', '--files-from', '--key', '--mode', '--label', '--run', '--run-id', '--override', '--code-ok') if cmd in ('doc', 'evidence', 'docgaps') else ('--prose-ok', '--code-ok', '--ai', '--override', '--spec') + (('--scope', '--scope-ok') if cmd == 'mr' else ('--quality-ok',) if cmd == 'finish' else ()) if cmd in ('comment', 'finish', 'mr') else ('--override', '--scope', '--scope-ok', '--no-docs', '--head') if cmd == 'merge' else ():
         if f in a[1:-1]:

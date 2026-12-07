@@ -445,7 +445,7 @@ def launch(*, run_id='', script='', args_json='', args_file='', run_dir='', sess
             print(f'[launch] {x}')
         ln = launch_run_name(a)
         if ln:
-            _need('bossy.lib.supervise_resources:clear_pause_for')(ln)
+            util.emit(_need('bossy.lib.supervise_resources:pause_holds_for')(ln))
         return 0
     util.emit(list_lines(hours=hours, brief=brief))
     return 0
@@ -489,7 +489,6 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
     if verify and not osp.exists(sf):
         print(f'MISSING: no record {sf}')
         return 1
-    prev = jsonio.read_json(sf) if osp.exists(sf) else None   # a live run re-recording keeps its pause
     if not verify:
         jsonio.write_state(sf, rec)
     wcf = _need('bossy.lib.usage:workflow_config')(a, leaf) or {}
@@ -498,8 +497,8 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
     util.emit(ln)
     for sr in ((wcf.get('steps') or {}).get('refused') or []):   # the workflow stops before any agent
         print(f'STEPS REFUSED {sr}')
-    if not verify and (not prev or prev.get('completed') or prev.get('paused')):
-        _need('bossy.lib.supervise_resources:clear_pause_for')(run)
+    if not verify:
+        util.emit(_need('bossy.lib.supervise_resources:pause_holds_for')(run))
     if leaf.lower().startswith('buildy') and not no_tasks:   # TASKS REFUSED: buildy.js refuses; AREA TASK lines
         tl = list(_need('bossy.lib.outcomes:format_launch_lines')(_need('bossy.lib.outcomes:launch_task_steps')(a, run, sf)) or [])
         ln += tl

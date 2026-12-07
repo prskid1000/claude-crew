@@ -220,6 +220,27 @@ def test_devtools_scope_word(kit, tmp_path):
     assert ([x for x in r.stdout.splitlines() if x in ('True', 'False')] or [r.stderr[-300:]])[-1] == 'True'
 
 
+def test_precheck_brief_scope(kit, tmp_path):   # lessons 2026-12-05/06: precheck SCOPE silent with only a wave brief
+    import importlib.util
+    (tmp_path / 'b1').mkdir()
+    (tmp_path / 'b1' / 'w.args.json').write_text(json.dumps({'agents': [{'branch': 'f/x', 'paths': ['a/**']}, {'branches': ['f/y'], 'paths': ['b/**']}]}), encoding='utf-8')
+    sp = importlib.util.spec_from_file_location('precheck_t', osp.join(kit, 'kitlib', 'crafty', 'adapters', 'precheck.py'))
+    pc = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(pc)
+    (tmp_path / 'b1' / 'v.args.json').write_text(json.dumps({'agents': [{'tasks': ['T7'], 'paths': ['c/**']}]}), encoding='utf-8')
+    bs = lambda *a: pc.brief_scope(a[0], str(tmp_path), *a[1:])
+    assert bs('f/y') == ['b/**'] and bs('f/z') == [] and bs('') == [] and bs('f/z', 'T7') == ['c/**']
+
+
+def test_devtools_rows_by_owner(kit, tmp_path):   # lesson 2026-12-05: finish refused on another agent's rows without naming them
+    code = (f"import sys; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\n"
+            "s = {'cases': [{'id': 'A1', 'by': 'me'}, {'id': 'A2', 'by': 'devy-2'}]}\n"
+            "print(d.rows_by_owner('T', ['A1', 'A2 (T2)', 'A3'], 'me', s) == (['A1', 'A3'], {'devy-2': ['A2 (T2)']}) and d.rows_by_owner('T', ['A2'], '', s) == (['A2'], {}))")
+    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
+                       env=clean_env(str(tmp_path / 'home')), timeout=60)
+    assert ([x for x in r.stdout.splitlines() if x in ('True', 'False')] or [r.stderr[-300:]])[-1] == 'True'
+
+
 def test_devtools_spec_merges(kit, tmp_path):   # retro 2026-12-05: a new D2 overwrote the owner's D2; cases add --replace wiped impact fields
     code = (f"import sys; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\nq = {{'decisions': [{{'id': 'D2', 'question': 'q'}}]}}\n"
             "print(d.decision_clash(q, {'decisions': [{'id': 'D2', 'question': 'x'}]}) == ['D2'] and not d.decision_clash(q, q) and not d.decision_clash(q, {'decisions': [{'question': 'x'}]})"

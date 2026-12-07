@@ -1,7 +1,7 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision · 2 usage.
-Sections: L18 helpers · L86 ask · L132 list · L155 answer · L214 wait · L233 record · L275 check · L370 verb"""
+Sections: L18 helpers · L86 ask · L132 list · L155 answer · L214 wait · L233 record · L275 check · L379 verb"""
 import os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -316,7 +316,16 @@ def _check(d, a, crew):
         # a rule's word: a proof record (the -Gate list is "any of"), or a scope record asked with proof / scope gates only
         rule_word = dd.get('source') == 'rule' and gates and (dd.get('gate') == 'proof' or (dd.get('gate') == 'scope' and not [g for g in gates if g not in ('proof', 'scope')])) and \
             not (sens(str(dd.get('gate') or ''), f"{dd.get('question') or ''} {dd.get('ask') or ''}") if sens else True)
-        if re.search(crew, str(dd.get('by') or '')) or (dd.get('source') == 'rule' and not rule_word):
+        if dd.get('source') == 'rule' and not rule_word:   # name the gate: a rule's word counts only as a proof / scope word
+            g_rec = dd.get('gate') or 'ask'
+            mixed = g_rec in ('proof', 'scope') and (not gates or (g_rec == 'scope' and [g for g in gates if g not in ('proof', 'scope')]))
+            why.append(f"{dd['id']} is a standing-rule answer under gate {g_rec}, not a person's word: " + (
+                f"check it with -Gate {g_rec} only (checked: {','.join(gates) or 'none'})" if mixed
+                else "no rule_sensitive check is loaded: a person answers it" if g_rec in ('proof', 'scope') and not sens
+                else "its question is deploy / data / prod / customer-visible: a person answers it" if g_rec in ('proof', 'scope')
+                else f"a rule counts only for gate proof or scope (checked: {','.join(gates) or 'none'}; ask again with -Gate proof)"))
+            continue
+        if re.search(crew, str(dd.get('by') or '')):
             why.append(f"{dd['id']} answered by {dd.get('by')}, no person")
             continue
         wb = util.need(f'{PG}:word_block')(dd, want_mrs, commit, since, agent, items)

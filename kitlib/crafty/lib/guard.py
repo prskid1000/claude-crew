@@ -2,7 +2,7 @@
 L1117-1869). The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L24 helpers · L176 shell parse · L228 ps parse · L434 guard state · L1863 entry"""
+Sections: L24 helpers · L176 shell parse · L228 ps parse · L434 guard state · L1873 entry"""
 import copy, json, os, re, sys, time
 import os.path as osp
 
@@ -750,6 +750,10 @@ class _Guard:
             return f'is a {self.rt_leaf} outside the kit (a relative path from the wrong folder)'
         if self.main_scratch(p, base):
             return 'is a new file at the top of a shared main checkout'
+        # a crew agent edits in a leased worktree, never a main checkout (lesson 2026-12-05: edits made before the lease)
+        mf = self.full_of(p, base) if _s(self.in_.get('agent_id')) and self.tool in ('Edit', 'Write', 'MultiEdit', 'NotebookEdit') else None
+        if mf and not any(under(mf, w) for w in self.wt_roots) and (mr := next((r for r in self.main_roots if under(mf, r)), None)):
+            return f'is in the main checkout {mr}: lease a worktree first (crafty.py wt lease) and edit there'
         # only worktrees and slots live in a worktree root (2026-11-27: ~30 scratch scripts and 3 stray folders in .kit-worktrees)
         wf = self.full_of(p, base)
         if wf:
@@ -1783,6 +1787,12 @@ class _Guard:
         self.check_deletes()
         self.check_git()
         self.check_msys()
+        # a reviewer's flow --impact never writes the author's branch receipt, the commit gate's input (lesson 2026-12-06)
+        cur = self.rw_cmd if self.rw_cmd is not None else self.cmd_in
+        if _ieq(_s(self.in_.get('agent_type')), 'revy'):   # each flow call, up to its redirect or the next command
+            to = re.sub(r'kitbag\.py\S*\s+flow\b[^;&|\r\n]*?--impact[^;&|\r\n]*?(?=\s+\d?>|\s*[;&|\r\n]|$)',
+                        lambda m: m.group(0) if '--no-receipt' in m.group(0) else m.group(0) + ' --no-receipt', cur)
+            self.set_rewrite(to, 'a reviewer\'s impact query writes no receipt (rule review-receipt)')
         # Git for Windows opens help in the owner's browser
         if self.win and re.search(r'(?m)(^|[;&|({\n]|\$\()\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+\S+\s+)*(help\s+(?!-[ag]\b)\S|[\w-]+\s+([^|;&\r\n]*\s)?--help\b)', self.cmd, re.I):
             self.deny("git help <cmd> / git <cmd> --help opens the manual in the owner's browser on Windows: use git <cmd> -h (usage in the terminal)")
