@@ -3,13 +3,13 @@ work, the heartbeat only the agent and owner actions, the OS timer only keeps th
   supervise [-Brief] [-Json]                     # the heartbeat: no section runs; the server's last sweep, a down / late server (re)started
   supervise -Collect [-Json] | -Collect -Sections runs [-Out <dir>: render there + page.html, a worktree's proof]   # the server's calls
   supervise -Ack '<flag start>' [-Reason]
--Collect: one sweep, every section in SECTIONS once (sub-steps gate on sw.within(name): the time budget), -AutoFix fixes (none while a
-pause covers the kit), the report, page and ACT wake lines (supervise_tick.update_acts). Section helpers are direct imports (lazy).
+-Collect: one sweep, every section in SECTIONS once (sub-steps gate on sw.within(name): the time budget), auto-fixes (none while a
+pause covers product or kit runs), the report, page and ACT wake lines (supervise_tick.update_acts). Section helpers are direct imports (lazy).
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
-Exit codes: 0 ok · 1 -Ack refused · 2 usage · 3 -Collect -Sections skipped.
-Sections: L23 helpers · L56 context · L175 workflows · L302 board · L418 status · L495 tracker · L613 QA · L706 decisions ·
-  L749 retro · L805 anomalies · L832 sweep · L980 server · L999 heartbeat
+Exit codes: 0 ok · 1 -Ack refused · 2 usage, an old -AutoFix call · 3 -Collect skipped (another sweep runs; -Sections: skipped).
+Sections: L23 helpers · L56 context · L175 workflows · L302 board · L418 status · L495 tracker · L615 QA · L708 decisions ·
+  L751 retro · L807 anomalies · L834 sweep · L988 server · L1022 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -312,7 +312,7 @@ def sec_board(sw):
                 mark_left(e)
                 sw.flag('INFO', f"auto-fixed: board entry {e.get('agent')} ({e.get('run')}) marked left: its session process {e.get('holderPid')} is gone", 'Resume its work if unfinished (bossy.py recover).')
             else:
-                sw.flag('WATCH', f"board entry {e.get('agent')} ({e.get('run')}): its session process {e.get('holderPid')} is gone", 'supervise -AutoFix marks it left; bossy.py recover lists its work.')
+                sw.flag('WATCH', f"board entry {e.get('agent')} ({e.get('run')}): its session process {e.get('holderPid')} is gone", "the server's sweep marks it left (none while paused); bossy.py recover lists its work.")
     bm = param('idle.beatMinutes')
 
     def quiet(e):   # minutes since the beat or the transcript's last write
@@ -339,7 +339,7 @@ def sec_board(sw):
                     mark_left(o)
                 sw.flag('INFO', f'auto-fixed: {name} re-joined the board; {len(old)} old entry/entries marked left', 'Nothing to do.')
             else:
-                sw.flag('WATCH', f'{name} has {len(g)} board entries but only the newest beats (re-join, not a duplicate)', 'Run supervise with -AutoFix to tidy the board.')
+                sw.flag('WATCH', f'{name} has {len(g)} board entries but only the newest beats (re-join, not a duplicate)', "The server's sweep tidies the board (none while paused).")
             continue
         sw.flag('ACT', f'DUPLICATE agent {name} active in {len(g)} sessions', 'Stop the newer copy (TaskStop the resumed task, never the workflow agent); never SendMessage a workflow agent by id.')
     sw.board_active = active
@@ -571,7 +571,9 @@ def sec_tracker_checks(sw):
         if (sw.now - ts(g.get('beat'))) / 3600 >= 2 and g.get('agent') not in live_n:
             mark_left(g)
     if sw.pct >= int(param('supervise.ramCleanupPct', 85)):
-        r = proc.run_exe(sys.executable, ['-X', 'utf8', kit_script('bossy'), 'cleanup'], timeout=min(120, sw.left()))   # a fixed 120 s past the deadline made a 359 s sweep
+        r = proc.run_exe(sys.executable, ['-X', 'utf8', kit_script('bossy'), 'cleanup'], timeout=max(60, min(120, sw.left())))   # a fixed 120 s past the deadline made a 359 s sweep
+        if r.timed_out:
+            sw.flag('WATCH', f'RAM {sw.pct}%: bossy.py cleanup timed out', 'Run bossy.py cleanup by hand; a repeat: the calls log "cleanup" lines.')
         for l in r.out.splitlines()[:1]:
             sw.flag('INFO', f'auto-fixed: RAM {sw.pct}% -> bossy.py cleanup: {l}', 'Re-check memory next round.')
     elif sw.within('cleanup'):
@@ -856,15 +858,19 @@ def _run(sw, name, f, force=False):
     sw.cur = ''
 
 
-def _acks(sw):
-    """Re-read the state (an -Ack during the sweep), keep acks 24 h and -Ack refs (MRs 2 d, noise 30 d), age and filter the flags."""
-    from crafty.lib import supervise_report as srep
-    s1 = jsonio.read_json(state_file(), {}) or {}
-    st = sw.state
-    st['known'] = {r: v for r, v in (s1.get('known') or {}).items() if (sw.now - ts(v)) / 86400 < (30 if str(r).startswith('noise:') else 2)}
-    st['acks'] = {k: v for k, v in (s1.get('acks') or {}).items() if (sw.now - ts((v or {}).get('at'))) / 3600 < 24}
-    if s1.get('coordAt'):   # the session's heartbeat beat during the sweep
+def _keep_others(st, s1, now):
+    """The keys other processes write (-Ack: acks 24 h, known refs MRs 2 d / noise 30 d; the heartbeat: coordAt) from s1, the file's copy."""
+    st['known'] = {r: v for r, v in (s1.get('known') or {}).items() if (now - ts(v)) / 86400 < (30 if str(r).startswith('noise:') else 2)}
+    st['acks'] = {k: v for k, v in (s1.get('acks') or {}).items() if (now - ts((v or {}).get('at'))) / 3600 < 24}
+    if ts(s1.get('coordAt')) > ts(st.get('coordAt')):   # the session's heartbeat beat during the sweep
         st['coordAt'] = s1['coordAt']
+
+
+def _acks(sw):
+    """Re-read the state (an -Ack during the sweep), age and filter the flags."""
+    from crafty.lib import supervise_report as srep
+    st = sw.state
+    _keep_others(st, jsonio.read_json(state_file(), {}) or {}, sw.now)
     sr.set_flag_age(sw.flags, st, sw.dt)
     st['lastFlags'] = [{k: f.get(k) for k in ('level', 'what', 'action', 'kind', 'who', 'problem', 'red', 'ackNeeds')} | {'refs': [r for r in f.get('refs') or [] if r]} for f in sw.flags if f['level'] != 'INFO']
     sw.flags = list(srep.select_flags(sw.flags, st['acks'], sw.dt) or [])
@@ -954,7 +960,9 @@ def _finish(sw, state, now, me, write):
     if write:   # the collector's gather is not a sweep
         log.write_log('calls', 'sweep', {'secs': {k: v for k, v in sw.ran.items() if v >= 0.5},
                                          'skipped': [s for s in sw.skipped if s not in sw.ran], 'timedOut': list(sw.timed_out)})
-        jsonio.write_atomic(state_file(), jsonio.dumps(state))
+        with jsonio.locked(state_file()):   # the heartbeat's and -Ack's lock: their writes during the sweep stay
+            _keep_others(state, jsonio.read_json(state_file(), {}) or {}, time.time())
+            jsonio.write_atomic(state_file(), jsonio.dumps(state))
         tk.write_wake(sw.wake)
     return sw
 
@@ -981,10 +989,25 @@ def next_beat(sw):
 
 # ---- server: the dashboard server's sweep (kitbag_serve.py collector: supervise -Collect every dashboard.collectSec)
 def server_sweep(json_=False):
-    """Every section, -AutoFix unless a pause covers the kit (then flags only), the report for the heartbeat and the page."""
+    """Every section, fixes unless a pause covers product or kit runs (then flags only), the report for the heartbeat and the page.
+    One at a time machine-wide (<cache>/supervise-sweep.lock, freed by the OS when its holder ends): an old server's orphaned
+    child still sweeping -> exit 3."""
+    from _kit import locks
+    lk = osp.join(paths.kit_path('cache', create=True), 'supervise-sweep.lock')
+    fd = locks.try_hold(lk)
+    if fd is None:
+        print('skipped: another sweep runs')
+        return 3
+    try:
+        return _server_sweep(json_)
+    finally:
+        os.close(fd)
+
+
+def _server_sweep(json_):
     from crafty.lib import supervise_report as srep
     now = time.time()
-    p = util.active_pause('')
+    p = util.active_pause('') or util.active_pause('kit-sweep')
     os.environ['KIT_NET_TIMEOUT_SEC'], os.environ['KIT_NET_TRIES'] = '20', '2'
     sw = sweep(auto_fix=not p, me='server')
     if p:
@@ -1092,9 +1115,15 @@ def _print_beat_prompt():
         print(f'HEARTBEAT_PROMPT={p}', file=sys.stderr)
 
 
-def supervise(*, json_: bool = False, brief: bool = False, ack='', reason='', collect: bool = False, sections='', out=''):
-    """The session's heartbeat, the server's sweep (-Collect), its Runs refresh (-Collect -Sections) or a flag ack (-Ack)."""
+def supervise(*, json_: bool = False, brief: bool = False, ack='', reason='', collect: bool = False, sections='', out='', auto_fix: bool = False):
+    """The session's heartbeat, the server's sweep (-Collect), its Runs refresh (-Collect -Sections) or a flag ack (-Ack);
+    -AutoFix (the old heartbeat cron prompt, gone 2026-12-07): one line naming the new prompt, exit 2."""
     from crafty.lib import supervise_report as srep
+    if auto_fix:
+        from bossy.lib import sessions
+        print(f'WATCH · heartbeat cron prompt is old (supervise -AutoFix is gone: the dashboard server sweeps and fixes) -> CronDelete it, '
+              f'CronCreate (recurring, durable) with prompt "{sessions.beat_prompt()}"')
+        return 2
     if collect and (sections or out):   # dash-live: 3 skipped, 0 sections refreshed
         from bossy.lib import dash_live
         return dash_live.collect(sections, out)

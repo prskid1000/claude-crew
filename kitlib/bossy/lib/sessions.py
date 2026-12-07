@@ -1,7 +1,7 @@
 """Multi-session coordination registry: heartbeat ownership, run locks, task claims, and handoffs.
 Usage: from bossy.lib import sessions; health runs hooks 'register_session' and 'sessions_line'.
 Exit codes: none (library).
-Sections: L12 heartbeat · L86 sessions · L231 claude processes · L430 handoffs"""
+Sections: L12 heartbeat · L86 sessions · L231 claude processes · L412 handoffs"""
 import os, re, sys
 import os.path as osp
 
@@ -31,7 +31,7 @@ def beat_arm_line(at=None, arm=False):
     lt_txt = ''
     if lt:
         b = f"no beat since {util.hhmm(lt['beat'])}" if lt.get('beat') else 'no beat yet'
-        lt_txt = f"heartbeat held by live session {lt['name']} but {b}: a backup here (its sweep steps aside when it returns): "
+        lt_txt = f"heartbeat held by live session {lt['name']} but {b}: a backup here (delete it when that session beats again): "
     ca = util.parse_at(_supervise_state().get('coordAt'))
     if not lt and not arm and ca and (at - ca).total_seconds() / 60 <= bmin + 2:
         return f"heartbeat present (last beat {util.hhmm(ca)}): no CronCreate; CronList shows 2+ heartbeat crons -> CronDelete all but one"
@@ -392,24 +392,6 @@ def beat_holder(late=False):
     h = hs[0]
     fresh = _mins(h.get('beat')) <= 3 * util.fparam('supervise.heartbeatMinutes', 15)
     return h if fresh != bool(late) else None
-
-
-def aside_flags(me_session=''):
-    """Return sweep flags limited to runs owned by the session that stepped aside."""
-    st = _supervise_state()
-    if not st.get('lastFlags'):
-        return []
-    rx = []
-    if me_session:
-        rx += [re.escape(osp.basename(d)) for d in util.need('_kit.status:workflow_dirs')(me_session)]
-    rx += [rf"\brun '?{re.escape(str(x.get('run')))}" for x in util.read_json_files(paths.kit_path('launches'), 'self-*.json')
-           if not x.get('completed') and x.get('holderPid') and is_mine(x)]
-    rx = [rf'(?<![\w-]){r}(?![\w-])' for r in dict.fromkeys(rx)]
-    fl = [f for f in st['lastFlags'] if f.get('level') and any(re.search(r, f"{f.get('what')} {f.get('who')}", re.I) for r in rx)]
-    fl = [f for f in util.need('crafty.lib.supervise_report:select_flags')(fl, st.get('acks') or {}, util.now()) if f.get('level') != 'INFO']
-    if not fl:
-        return []
-    return [f"your runs' flags from that sweep ({util.hhmm((st.get('report') or {}).get('at'))}):"] + [f"[{f['level']}] {f['what']}\n        -> {f.get('action')}" for f in fl]
 
 
 def task_claims(run):

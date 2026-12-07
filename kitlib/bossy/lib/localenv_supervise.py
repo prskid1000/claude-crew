@@ -270,7 +270,7 @@ def spike_flag(lg, envs, auto_fix=False, known=(), sw=None):
                     'what': f"{'ERROR SPIKE' if r.code else 'auto-fixed'}: {where} failed to start while {lg['dep']} was down; it is up now: restarted once" + (f' - FAILED: {str(r.out).strip()}' if r.code else ''),
                     'action': f"python -X utf8 {_local()} logs -Env {ev['env']} -Service {svc}"}
         if not up:
-            return {'level': 'ACT', 'what': f"ERROR SPIKE: {where} failed to start: {lg['dep']} is down: {lg['first']}", 'action': f"Bring {lg['dep']} up; the next heartbeat restarts {svc} once (-AutoFix).",
+            return {'level': 'ACT', 'what': f"ERROR SPIKE: {where} failed to start: {lg['dep']} is down: {lg['first']}", 'action': f"Bring {lg['dep']} up; the server's next sweep restarts {svc} once.",
                     'kind': cells['kind'], 'who': cells['who'], 'problem': f"{svc} failed to start: {lg['dep']} is down", 'next': f"bring {lg['dep']} up"}
     return {'level': 'ACT', 'what': f"ERROR SPIKE: {where}, {cnt} new error line(s), {lg['cls']}: {lg['first']}",
             'action': f"python -X utf8 {_local()} logs -Env {ev['env'] if ev else '<env>'} -Service {svc}; a branch layer in that release caused it -> its agent (board msg), else kitty kind env", **cells}
@@ -422,7 +422,7 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
         da = ['drop', '-Stale'] + ([] if auto_fix else ['-DryRun'])
         for ln in _background(f"envy.py {' '.join(da)}", 'envy', da):
             if re.match(r'^\[[^\]]+\] (drop|stale) ', ln):
-                out.append({'level': 'INFO', 'what': f'auto-fixed: {ln}', 'action': 'Nothing to do.'} if auto_fix else _watch(f'STALE LAYER: {ln}', 'supervise -AutoFix drops it (envy.py drop -Stale).'))
+                out.append({'level': 'INFO', 'what': f'auto-fixed: {ln}', 'action': 'Nothing to do.'} if auto_fix else _watch(f'STALE LAYER: {ln}', "The server's sweep drops it (envy.py drop -Stale)."))
     # old lane names (localenv-<lane>-<repo> worktrees): moved once their lane is idle (envy lanes -Migrate -LanesOnly, background)
     wr0 = (list(config.conf().worktree_roots or []) or [None])[0]
     if wr0 and osp.isdir(wr0) and any(e.is_dir() and e.name.startswith('localenv-') for e in os.scandir(wr0)) and _within(sw, 'lane names'):

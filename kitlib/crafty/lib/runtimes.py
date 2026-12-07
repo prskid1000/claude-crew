@@ -182,7 +182,7 @@ def remove_runtime_lease(name, which, why='released'):
         msg = f"runtime {name}: {len(gone)} lease(s) {why} ({', '.join(str(x.get('agent') or '') for x in gone)}){f'; {left} left' if left else ''}"
         if not left and st.get('startedByKit'):
             st['emptySince'] = st.get('emptySince') or paths.kit_stamp()
-            msg += f"; no lease left: kept running, supervise -AutoFix stops it after {_n(params.param('idle.graceMinutes', 10))} min without a lease"
+            msg += f"; no lease left: kept running, the server's sweep stops it after {_n(params.param('idle.graceMinutes', 10))} min without a lease"
         elif not left:
             msg += '; not started by the kit: left running'
         box['msg'] = msg
@@ -307,7 +307,7 @@ def supervise_guard_runtimes(auto_fix=False):
                     rt_out.append({'level': 'INFO', 'what': f"auto-fixed: runtime {n}: released the lease of {l.get('agent')} (no live holder for {_n(grace)}+ min)", 'action': 'Nothing to do.'})
                 else:
                     rt_out.append({'level': 'WATCH', 'what': f"runtime {n}: the lease of {l.get('agent')} has no live holder",
-                                   'action': 'supervise -AutoFix releases it (and stops the runtime when the kit started it).'})
+                                   'action': "The server's sweep releases it (and stops the runtime when the kit started it)."})
             if st.get('startedByKit') and not st['leases'] and running is not None:   # unknown state: never a stop
                 st['emptySince'] = st.get('emptySince') or paths.kit_stamp('stored', now)
                 empty = (now - (clock.parse(st['emptySince'], naive=True) or now)).total_seconds() / 60
@@ -318,7 +318,7 @@ def supervise_guard_runtimes(auto_fix=False):
                         rt_out.append({'level': 'WATCH' if bad else 'INFO', 'what': msg if bad else f'auto-fixed: {msg}',
                                        'action': f'Run runtimes.{n}.down by hand; check the config.' if bad else 'Nothing to do.'})
                     else:
-                        rt_out.append({'level': 'WATCH', 'what': f'runtime {n}: started by the kit, no lease since {int(round(empty))} min', 'action': 'supervise -AutoFix stops it.'})
+                        rt_out.append({'level': 'WATCH', 'what': f'runtime {n}: started by the kit, no lease since {int(round(empty))} min', 'action': "The server's sweep stops it."})
             word = 'not probed' if isinstance(running, str) else _state_word(running)
             rt_out.append(f"runtime {n}: {word}{' (kit-started)' if st.get('startedByKit') else ''}, {len(st['leases'])} lease(s)")
         update_runtime_state(n, change)

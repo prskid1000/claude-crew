@@ -45,7 +45,7 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
 3. `bossy.py deploy record -Env <target>[,<target>..] -Mrs <refs> -By <who>`: each a `repos[].deploys` target name (one
    per host deployed), never a host group.
 4. `bossy.py deploy intest -Apply -Env <target> -Mrs <refs>` once live: those MRs' tasks move when all their MRs are live.
-   No -Mrs / -Env: every promoted task, whoever deployed it (supervise -AutoFix runs that sweep while no opsy is live: FIXED
+   No -Mrs / -Env: every promoted task, whoever deployed it (the dashboard server's sweep runs it while no opsy is live: FIXED
    lines; a deployed state it cannot read: a STATUS WATCH). `PAGE` -> the same command again (a cursor per env resumes).
 
 Deploy kinds (`repos[].deploys[].kind`, else from the row keys): ci-job (branch + job), branch-mr, ssh, awsStack, probe,

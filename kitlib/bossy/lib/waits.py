@@ -145,7 +145,7 @@ def supervise_flags_waits(auto_fix=False, at=None):
     for w in waits_over_cap(at, cap):
         out.append({'level': 'WATCH', 'what': f"WAIT OVER CAP: {w['agent']} waits {w['min']} min (cap {util._num(cap)}) for {w['why']}, held by {w['holder']}", 'kind': 'WAIT',
                     'who': w['agent'], 'age': f"{w['min']} min", 'problem': w['why'],
-                    'action': f"{w['next']}; the holder releases right after its last use (bossy.py release -Agent <holder>); a dead holder: supervise -AutoFix reclaims it after idle.graceMinutes"})
+                    'action': f"{w['next']}; the holder releases right after its last use (bossy.py release -Agent <holder>); a dead holder: the server's sweep reclaims it after idle.graceMinutes"})
     for q in qa_slow(at):
         out.append({'level': 'WATCH', 'what': f"QA SLOW: {q['agent']} ({q['kind']}) {q['min']} min, learned {q['expect']} min; now: {q['now']}", 'kind': 'QA SLOW',
                     'who': q['agent'], 'age': f"{q['min']} min", 'problem': q['now'],

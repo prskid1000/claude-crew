@@ -1,7 +1,7 @@
 """Leases, holders, pauses, beats (config idle). Gate, GPU and lock state: gate.py; status
 rows: status.py; params: params.py; markdown: markdown.py; decisions: decisions.py; net + exe: net.py; OS: os_.py; time: clock.py; value text: fmt.py.
 holder = {agent, session, pid, pidStart, holderPid, holderStart}. Each def names its old function.
-Sections: L19 time · L43 holders · L102 leases
+Sections: L19 time · L43 holders · L79 leases
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -41,29 +41,6 @@ def _minutes(a, b):
 
 
 # ---- holders: owners, boot time, pauses
-def supervise_owner(session=''):
-    """Get-SuperviseOwner: the supervise lock owner = the heartbeat's session, else holder<pid>, else the topmost shell."""
-    if session:
-        return session
-    if os.environ.get('CLAUDE_CODE_SESSION_ID'):
-        return os.environ['CLAUDE_CODE_SESSION_ID']
-    h = holder()
-    if h.get('holderPid'):
-        return f"holder{h['holderPid']}"
-    import psutil
-    top = os.getpid()
-    try:
-        p = psutil.Process(top)
-        for _ in range(12):
-            p = p.parent()
-            if not p:
-                break
-            top = p.pid
-    except psutil.Error:
-        pass
-    return f'shell{top}' if top != os.getpid() else f'pid{os.getpid()}'
-
-
 def boot_time():
     """Return local timezone-aware boot datetime."""
     import psutil
@@ -189,9 +166,10 @@ def live(l):
     if mine or sess:
         return False   # its step finished / its board entry left or went quiet
     if re.fullmatch(r'main|coordinator', a):
-        f = paths.kit_path('supervise-state')
-        if osp.isfile(f) and (time.time() - osp.getmtime(f)) / 60 < max(bm, beat_minutes() + 5):
-            return True   # its heartbeat writes it
+        s = read_json(paths.kit_path('supervise-state')) or {}
+        ca = _dt(s.get('coordAt')) if isinstance(s, dict) else None
+        if ca and _minutes(now, ca) < max(bm, beat_minutes() + 5):
+            return True   # its heartbeat's mark (the file's mtime is the server's sweep too)
     if allb and not any(e.get('status') != 'left' and fresh(e, 3 * bm) for e in allb):
         return False   # left / long quiet: the holder pid is the shared session's (a subagent)
     return holder_alive(l) is True

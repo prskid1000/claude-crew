@@ -44,10 +44,40 @@ def test_server_sweep_fixes_unless_paused(kit_env, monkeypatch, capsys):
         return s
     monkeypatch.setattr(sv, 'sweep', fake)
     monkeypatch.setattr(srep, 'write_supervise_report', lambda *a: None)
-    for p in (None, {'reason': 'owner pause'}):
-        monkeypatch.setattr(util, 'active_pause', lambda run='', p=p: p)
+    pd = sv.paths.kit_path('pauses', create=True)
+    assert sv.server_sweep() == 0
+    for i, kind in enumerate(('kit', 'product')):   # a kind kit pause stops fixes as a product one does (real pause files)
+        with open(osp.join(pd, f'p{i}.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'run': '*', 'kind': kind, 'state': 'paused', 'at': '2026-12-07T08:00:00Z', 'reason': f'{kind} pause'}, fh)
         assert sv.server_sweep() == 0
-    assert got == [True, False] and 'paused (owner pause): flags only, no fixes' in capsys.readouterr().out
+        os.remove(osp.join(pd, f'p{i}.json'))
+    assert got == [True, False, False] and 'paused (kit pause): flags only, no fixes' in capsys.readouterr().out
+    from _kit import locks
+    fd = locks.try_hold(osp.join(sv.paths.kit_path('cache', create=True), 'supervise-sweep.lock'))   # an orphaned sweep child
+    try:
+        assert sv.server_sweep() == 3 and capsys.readouterr().out.strip() == 'skipped: another sweep runs' and len(got) == 3
+    finally:
+        os.close(fd)
+
+
+def test_old_autofix_cron_names_the_new_prompt(kit_env, capsys):
+    from bossy.lib import supervise as sv, sessions
+    assert sv.supervise(auto_fix=True, brief=True) == 2
+    o = capsys.readouterr().out.strip()
+    assert '\n' not in o and o.startswith('WATCH · heartbeat cron prompt is old') and sessions.beat_prompt() in o and '-AutoFix -Brief' not in sessions.beat_prompt()
+
+
+def test_sweep_state_write_keeps_a_beat_and_an_ack_made_during_it(kit_env, monkeypatch):
+    from bossy.lib import supervise as sv
+    monkeypatch.setattr(sv, 'next_beat', lambda sw: (15, 'base'))
+    monkeypatch.setattr(sv, 'sec_dashboard', lambda sw: sw.state.update(pageAt='x'))
+    old = {'coordAt': '2026-12-07T08:00:00Z', 'acks': {}}
+    sw = sv.Sweep(time.time(), dict(old), True, 'server')
+    with open(sv.state_file(), 'w', encoding='utf-8') as fh:   # the heartbeat and an -Ack wrote while the sweep ran
+        json.dump({'coordAt': sv.paths.kit_stamp(), 'acks': {'disk 9': {'at': sv.paths.kit_stamp()}}}, fh)
+    sv._finish(sw, sw.state, sw.now, 'server', True)
+    st = sv.jsonio.read_json(sv.state_file())
+    assert st['coordAt'] != old['coordAt'] and 'disk 9' in st['acks'] and st['report']
 
 
 def act(what, kind=''):

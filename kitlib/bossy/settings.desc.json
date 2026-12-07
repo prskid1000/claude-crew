@@ -249,7 +249,7 @@
   "naming.products.*": "Name of product code {entry}: keys starting {entry}- are accepted and its name's words count as known title words (text)",
   "net.pollMs": "Wait between checks while the online test waits for a git host connection (at least 10); higher = fewer checks (ms)",
   "net.probePort": "TCP port the online test connects to on the git host; it must be open there, else the kit treats the host as offline; 0 = no probe (port)",
-  "kitMirrors": "Remotes of the kit clone that follow origin/main (a second git host); supervise -AutoFix pushes a behind one fast-forward, health and supervise name a drift; empty = no mirror (list)",
+  "kitMirrors": "Remotes of the kit clone that follow origin/main (a second git host); the server's sweep pushes a behind one fast-forward, health and supervise name a drift; empty = no mirror (list)",
   "net.timeoutSec": "Time limit for one network CLI call (git host, tracker), learned per CLI; higher = slow calls finish (s)",
   "orgTerms": "Org, product, host and tenant words a kit push is blocked on (every layer's list merged); empty = the org-term scan is skipped (list)",
   "outcomes.days": "Days of run outcomes the stats page covers; higher = longer trends (d)",

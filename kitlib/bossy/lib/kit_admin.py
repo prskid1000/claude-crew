@@ -120,7 +120,7 @@ def mirror_drift(ms):
 
 
 def health_lines_mirror():
-    return [f"{mirror_drift(ms)}: bossy.py supervise -AutoFix pushes it (fast-forward only)"
+    return [f"{mirror_drift(ms)}: the server's sweep pushes it (fast-forward only)"
             f"{'; diverged: a person merges its commits into origin/main first' if ms['state'] == 'diverged' else ''}" for ms in mirror_state() if ms['state'] != 'ok']
 
 
@@ -137,7 +137,7 @@ def supervise_flags_mirror(auto_fix=False):
         bad = [m for m in mirror_state() if m['state'] != 'ok']
     for ms in bad:
         act = (f"A person merges {ms['remote']}/main into origin/main (or drops its commits); never a force push" if ms['state'] == 'diverged'
-               else f"bossy.py supervise -AutoFix pushes it: git push {ms['remote']} origin/main:main (fast-forward; a refusal: git fetch {ms['remote']}, check its auth)")
+               else f"the server's sweep pushes it: git push {ms['remote']} origin/main:main (fast-forward; a refusal: git fetch {ms['remote']}, check its auth)")
         out.append(dict(level='WATCH', what=f'KIT MIRROR: {mirror_drift(ms)}', action=act))
     return out
 

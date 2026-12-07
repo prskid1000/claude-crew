@@ -484,7 +484,7 @@ def test_web_login(kit_conf, monkeypatch):
 @pytest.mark.real
 def test_local_env_caps_off(cli):
     rx = re.compile(r'(?i)lane|mark|tenant|partition|phone|device|local env|envy')
-    j = json.loads(cli('bossy', 'supervise', '-Json', env={'KIT_TRACKER_TYPE': 'none'}).stdout)
+    j = json.loads(cli('bossy', 'supervise', '-Collect', '-Json', env={'KIT_TRACKER_TYPE': 'none'}).stdout)
     fl = [f"{f.get('level')} {f.get('kind')} {f.get('what')}" for f in j.get('flags') or [] if f.get('level') in ('WATCH', 'ACT')]
     h = cli('bossy', 'health', env={'KIT_TRACKER_TYPE': 'none'})
     hl = [x for x in (h.stdout + h.stderr).splitlines() if re.search(r'\b(WATCH|ACT)\b', x) and rx.search(x)]

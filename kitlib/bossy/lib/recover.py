@@ -370,7 +370,7 @@ def recover(*, run_id='', run: list = None, hours: int = 24, max_seconds: int = 
         print(f"== HANDOFF {b.get('agent')} ({b.get('run')}): a fresh {b.get('type') or 'agent'} with -Agent {b.get('agent')} -Run {b.get('run')} "
               f"continues from {b.get('handoffBrief')} (a workflow agent: its workflow starts it)")
     for ln in tracker.flush_outbox(dry_run=True) or []:
-        print(f'== tracker outbox: {ln} (bossy.py supervise -AutoFix replays it)')
+        print(f"== tracker outbox: {ln} (the server's sweep replays it)")
     print(f'== heartbeat: {sessions.beat_arm_line()}')
     return 0
 

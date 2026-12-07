@@ -19,7 +19,7 @@ collector), the collector (a thread, one run at a time: the kit's sweep, bossy.p
 page open or not; the Runs section while a page is open). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started, key}
 (key: stop only) and its lock file (once).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L27 core · L105 routes · L241 events · L448 lifecycle
+Sections: L27 core · L105 routes · L241 events · L459 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -338,13 +338,24 @@ def _events(req, path, body):
     return None
 
 
+SWEEP_LIMIT = 600   # s: the sweep child's timeout (collect_tick) and part of sweep_late's limit
+
+
 def _run_collect(args, timeout):
-    """bossy.py supervise -Collect <args> (no window): its exit code."""
+    """bossy.py supervise -Collect <args> (no window): its exit code; non-zero keeps its stderr tail in <cache>/dash-sweep.err."""
     cmd = [sys.executable, '-X', 'utf8', osp.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py'), 'supervise', '-Collect', *args]
     try:
-        return subprocess.run(cmd, capture_output=True, timeout=timeout, cwd=KIT_DIR).returncode   # no window: _kit's hidden default
-    except (OSError, subprocess.TimeoutExpired):
-        return 1
+        r = subprocess.run(cmd, capture_output=True, timeout=timeout, cwd=KIT_DIR)   # no window: _kit's hidden default
+        code, err = r.returncode, r.stderr
+    except (OSError, subprocess.TimeoutExpired) as e:
+        code, err = 1, f'{type(e).__name__}: {e}'.encode()
+    if code:
+        try:
+            with open(osp.join(kit_path('cache'), 'dash-sweep.err'), 'wb') as fh:
+                fh.write(f'{kit_stamp()} {" ".join(args) or "full"} exit {code}\n'.encode() + (err or b'')[-4000:])
+        except OSError:
+            pass
+    return code
 
 
 def _intervals():
@@ -367,7 +378,7 @@ def collect_tick(now=None, run=None, dirty=True):
     try:
         cs, ss = _intervals()
         if now >= full_due(now):
-            kind, args, key, limit = 'full', [], 'dashboard.collectSec', 600
+            kind, args, key, limit = 'full', [], 'dashboard.collectSec', SWEEP_LIMIT
         elif viewers(now) and dirty and now - _COLL['runs'] >= ss:
             kind, args, key, limit = 'runs', ['-Sections', 'runs'], 'dashboard.sectionSec', 120
         else:
@@ -603,26 +614,36 @@ def start(wait=True, seconds=15):
     return ''
 
 
+def _sweep_end():
+    """When the last sweep wrote its report (supervise-report.json mtime; its 'at' is the sweep's start), None when none."""
+    try:
+        return os.stat(osp.join(report_dir(), 'supervise-report.json')).st_mtime
+    except OSError:
+        return None
+
+
 def sweep_late(now=None):
-    """Why the server's sweep is late ('' = on time): no report, or one older than 2 x dashboard.collectSec + 60 s, with the server
-    up longer than that (a fresh server sweeps first)."""
+    """Why the server's sweep is late ('' = on time): no report, or one written longer ago than dashboard.collectSec + SWEEP_LIMIT
+    + 60 s (the next sweep's start plus its longest run: a running sweep is never cut), with the server up longer than that."""
     now = now or time.time()
-    lim = 2 * _intervals()[0] + 60
-    at, up = _epoch(_last_sweep_at()), _epoch(_state().get('started')) or 0
+    lim = _intervals()[0] + SWEEP_LIMIT + 60
+    at, up = _sweep_end(), _epoch(_state().get('started')) or 0
     if (at and now - at <= lim) or now - up <= lim:
         return ''
-    return f'its last sweep is {int((now - at) / 60)} min old' if at else 'no sweep yet'
+    return f'its last sweep ended {int((now - at) / 60)} min ago' if at else 'no sweep yet'
 
 
 def ensure(wait_stop=10.0):
-    """tick.py and the session heartbeat: 'UP <url>'; down -> 'STARTED'; up with a late sweep -> stopped, started again, 'RESTARTED: <why>'."""
+    """tick.py and the session heartbeat: 'UP <url>'; down -> 'STARTED'; up with a late sweep -> stopped, started again, 'RESTARTED: <why>'
+    ('RESTART FAILED: ...' when it refuses the stop)."""
     if not server_url():
         start(wait=False)
         return 'STARTED: it was down'
     why = sweep_late()
     if not why:
         return f'UP {server_url()}'
-    stop()
+    if not stop():
+        return f'RESTART FAILED: {why}; the server refused the stop (kitbag.py serve status)'
     end = time.time() + wait_stop
     while server_url() and time.time() < end:   # flow: bounded by wait_stop
         time.sleep(0.25)

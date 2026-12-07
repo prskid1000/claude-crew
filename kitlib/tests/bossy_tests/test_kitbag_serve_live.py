@@ -114,13 +114,16 @@ def test_ensure_starts_a_down_server_restarts_a_late_sweep(sv, monkeypatch):
     up = iter(['http://x/', 'http://x/'] + [''] * 5)
     monkeypatch.setattr(sv, 'server_url', lambda: next(up, ''))
     monkeypatch.setattr(sv, '_state', lambda: {'started': '2020-01-01T00:00:00Z'})
-    monkeypatch.setattr(sv, '_last_sweep_at', lambda: '2020-01-01T00:00:00Z')
+    lim = sv._intervals()[0] + sv.SWEEP_LIMIT + 60
+    monkeypatch.setattr(sv, '_sweep_end', lambda: time.time() - lim - 30)
     did.clear()
-    assert sv.ensure(wait_stop=1).startswith('RESTARTED: its last sweep is') and did == ['stop', 'start']
+    assert sv.ensure(wait_stop=1).startswith('RESTARTED: its last sweep ended') and did == ['stop', 'start']
     monkeypatch.setattr(sv, 'server_url', lambda: 'http://x/')
-    monkeypatch.setattr(sv, '_last_sweep_at', lambda: _kb().kit_stamp())
+    monkeypatch.setattr(sv, 'stop', lambda: False)
+    assert sv.ensure().startswith('RESTART FAILED: ')   # a refused stop is said, never a RESTARTED
+    monkeypatch.setattr(sv, '_sweep_end', lambda: time.time() - lim + 30)   # a sweep running its whole limit: on time
     assert sv.ensure() == 'UP http://x/'
-    monkeypatch.setattr(sv, '_last_sweep_at', lambda: None)
+    monkeypatch.setattr(sv, '_sweep_end', lambda: None)
     monkeypatch.setattr(sv, '_state', lambda: {'started': _kb().kit_stamp()})
     assert sv.sweep_late(time.time()) == ''   # a fresh server sweeps first
 

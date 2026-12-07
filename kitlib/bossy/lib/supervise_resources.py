@@ -523,7 +523,7 @@ def supervise_guard_resources(auto_fix=False, sw=None):
             proc.kill_tree(int(t['pid']))
             out.append(flag('INFO', f"auto-fixed: stopped build {t.get('kind')} of {t.get('owner')} (pid {t['pid']}): no live holder", 'Nothing to do.'))
         else:
-            out.append(flag('ACT', f"build {t.get('kind')} of {t.get('owner')} (pid {t['pid']}) runs with no live holder", 'supervise -AutoFix stops it.'))
+            out.append(flag('ACT', f"build {t.get('kind')} of {t.get('owner')} (pid {t['pid']}) runs with no live holder", "The server's sweep stops it."))
     oldest = min(queue, key=lambda q: _dt(q.get('since')) or now) if queue else None
     wait = int(_min(now, _dt(oldest.get('since')))) if oldest else 0
     out.append(f"gate: {len(builds)} running ({', '.join(str(b.get('kind') or '') for b in builds)}), {len(queue)} queued, longest wait {wait} min")
@@ -637,7 +637,7 @@ def supervise_guard_resources(auto_fix=False, sw=None):
                     pass
             out.append(flag('INFO', f'auto-fixed: freed {what}', 'Nothing to do.'))
         else:
-            out.append(flag('WATCH', what, 'supervise -AutoFix frees them.'))
+            out.append(flag('WATCH', what, "The server's sweep frees them."))
     if auto_fix and _within(sw, 'browser tabs') and _has_playwright() and glob.glob(osp.join(glob.escape(paths.kit_path('sessions')), 'tabs-*.json')):
         r = _browser_sweep('', int(_left(sw)))
         if r.code == 0 and re.fullmatch(r'[1-9]\d*', r.out.strip()):
@@ -1348,7 +1348,7 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
         elif owner_gone and in_land:
             nxt = f"{o['name']} holds or waits in the land queue: no kill (its land step may run here)"
         elif owner_gone:
-            nxt = f'supervise -AutoFix kills it next sweep; now: {tk}'
+            nxt = f"the server's next sweep kills it; now: {tk}"
         elif o.get('live') or busy:
             nxt = f"board msg {o['name']} to end it (live agent or busy tree: no kill)"
         else:
@@ -2760,7 +2760,7 @@ def supervise_flags_scratch(auto_fix=False):
     """Supervise hook: flag scratch and suspended orphans."""
     st = 'bossy.lib.storage'
     ls = list(_need(f'{st}:stop_scratch_orphans')(dry_run=not auto_fix)) + list(_need(f'{st}:stop_suspended_orphans')(dry_run=not auto_fix))
-    return [flag('INFO' if auto_fix else 'WATCH', f'auto-fixed: {l}' if auto_fix else l, 'Nothing to do.' if auto_fix else 'supervise -AutoFix or bossy.py cleanup stops it.') for l in ls]
+    return [flag('INFO' if auto_fix else 'WATCH', f'auto-fixed: {l}' if auto_fix else l, 'Nothing to do.' if auto_fix else "The server's sweep or bossy.py cleanup stops it.") for l in ls]
 
 
 # ---- launch: pauses a launch releases; a buildy launch's item tasks (launch -Self, launch -Check)

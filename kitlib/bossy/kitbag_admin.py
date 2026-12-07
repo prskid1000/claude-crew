@@ -579,7 +579,7 @@ def cmd_recover(kit, fix):
                 out('FIX', 'RECOVER-BOARD', f, f'stale board entry {e.get("agent")} ({e.get("run")}) marked left ({age_h:.0f} h without a heartbeat)')
             else:
                 out('WARN', 'RECOVER-BOARD', f, f'board entry {e.get("agent")} ({e.get("run")}) has no heartbeat for {age_h:.1f} h',
-                 'bossy.py supervise -AutoFix closes finished workflow agents; > 12 h: kitbag.py audit recover --fix marks it left')
+                 "the server's sweep closes finished workflow agents; > 12 h: kitbag.py audit recover --fix marks it left")
     for root in (cfg or {}).get('worktreeRoots') or []:
         root = osp.expanduser(str(root))
         for d in sorted(os.listdir(root)) if osp.isdir(root) else []:
