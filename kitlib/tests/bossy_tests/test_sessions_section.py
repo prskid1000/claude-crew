@@ -157,7 +157,7 @@ def test_no_record_reason(kit_env):
     assert "from tool 'nosuchtool', which has no transcript reader" in row(tool='nosuchtool')   # another tool: its tokens can never be read
     assert 'no transcript was matched' in row(tool='') and 'board session kitty-x-1a2b' in row(tool='')   # a default-tool row: not matched
     assert 'transcript agent-a1.jsonl is not in the usage pass of 12-04 09:30' in row(tf='C:\\p\\subagents\\agent-a1.jsonl')   # found, not read yet
-    assert all('time: board joined -> last beat' in row(**k) for k in ({'tool': 'nosuchtool'}, {}, {'tf': 'a.jsonl'}))   # the time's source, every case
+    assert all('time: board joined -> last beat' in row(**k) for k in ({'tool': 'nosuchtool'}, {}, {'tf': 'a.jsonl'})) and 'this sweep' in row(live=True)   # the time's source
     from bossy.lib import supervise_resources as sr
     j = {'at': '2026-12-04T09:30:00', 'next': '', 'flags': [], 'agents': [], 'sessions': [], 'shells': [], 'stats': {}, 'boardLive': [
         {'agent': 'kitty-x', 'type': 'kitty', 'run': 'r9', 'joined': '2026-12-04T09:00:00', 'beat': '2026-12-04T09:29:00', 'tool': 'nosuchtool', 'session': 'kitty-x-1a2b'}]}

@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers live in supervise_resources (`write_
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22 helpers · L142 gate · L253 waits · L341 cpu · L464 writes (owner 2026-11-18 · L1338 flags · L1394 shells ·
-  L1550 parity + faults · L1628 cards · L3517 page assets
+  L1550 parity + faults · L1628 cards · L3518 page assets
 """
 import datetime, html, json, os, re, sys, time
 import os.path as osp
@@ -2882,7 +2882,8 @@ def shell_cmds(shell_maps, keys):
 
 def no_record(sb, usage_at=None):
     """Why a board agent's row has no usage record, and where its time comes from (owner 2026-12-07: the exact reason, never a guess)."""
-    who, tool, tf, src = ps(sb.get('n')) or 'the agent', ps(sb.get('tool')), ps(sb.get('tf')), 'time: board joined -> last beat'
+    who, tool, tf = ps(sb.get('n')) or 'the agent', ps(sb.get('tool')), ps(sb.get('tf'))
+    src = 'time: board joined -> this sweep (still running)' if sb.get('live') else 'time: board joined -> last beat'
     if not tf:
         try:
             from _kit import status
@@ -2963,7 +2964,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             e1 = s1
         m = re.search(r'\(([\w-]+)\)', ps(a.get('name')))
         tip = f"{ps(a.get('name'))}: {ps(a.get('state'))}" + ''.join(f' · {pre}{ps(a.get(k))}' for k, pre in (('doing', ''), ('next', 'next: '), ('budget', '')) if ps(a.get(k)).strip())
-        return {'tf': ps(a.get('tx')), 'tool': ps(a.get('tool')), 'bs': ps(a.get('bs')), 'n': code(a.get('name')), 'sub': m.group(1) if m else None, 'ar': ps(a.get('area')),
+        return {'tf': ps(a.get('tx')), 'tool': ps(a.get('tool')), 'bs': ps(a.get('bs') or a.get('session')), 'n': code(a.get('name')), 'sub': m.group(1) if m else None, 'ar': ps(a.get('area')),
                 'st': 'STUCK' if dead else 'finished' if fin else re.sub(r'\s.*', '', ps(a.get('state'))), 'live': not fin, 'since': None if fin else a.get('since'),
                 'spans': [[s1, e1]] if s1 and e1 else [], 'tip': tip, 'tok': None, 'sp': None}
     items, seen = [], set()

@@ -28,7 +28,7 @@ def dash_live():
     """Assemble live board status rows and usage runs snapshot for the dashboard."""
     board = util.need('bossy.lib.usage:board_live')
     sel, res, cut = (util.need(f'bossy.lib.usage:{x}') for x in ('usage_since', 'read_usage_result', 'stats_cutoff'))
-    keys = ('agent', 'type', 'run', 'area', 'transcript', 'joined', 'beat', 'spend')
+    keys = ('agent', 'type', 'run', 'area', 'transcript', 'joined', 'beat', 'spend', 'tool', 'session')
     return {'boardLive': [{k: b.get(k) for k in keys} for b in board()], 'usage': sel(res(), cut())}
 
 
@@ -364,13 +364,13 @@ function kcChip(){if(fails)return;var w=kcState(Date.now(),ok,sw&&sw.at?sw.at:at
 function kcHead(s){if(!s||!s.at)return;a.dataset.at=s.at;if(s.nextMin)a.dataset.next=s.nextMin;var dn=s.osNext?(new Date(s.osNext)-new Date(s.at))/6e4:s.nextMin;if(nx&&dn){nx.dataset.dn=dn;nx.dataset.due=kcT(new Date(s.at).getTime()+dn*6e4)}if(window.kcU)kcU()}
 function kcAsOf(ck,at){[].forEach.call(d.querySelectorAll('details.sec>summary>.asof'),function(s){var n=s.parentNode.parentNode.id.slice(4);s.textContent=kcHm(ck&&(ck[n]||n=='internals'&&ck.trends)||at)})}
 function kcNewer(sec,t0){for(var n in sec)if(sec[n]&&sec[n][0]/1e6>t0)return n;return ''}
-kcAsOf(null,at0);setInterval(function(){kcChip();if(pend&&!sg&&!kcBusy()){sg=1;kcSwap().then(function(){sg=0},function(){sg=0})}},1e4);   // a held swap runs once the page is free again
+kcAsOf(null,at0);setInterval(function(){kcChip();if(pend&&!kcBusy())kcSwap()},1e4);   // a held swap runs once the page is free again
 function kcBusy(){return !window.kcAr||!kcAr()||!!d.querySelector('dialog[open],tr.ed,#tip.pin:not([hidden])')||!!(d.activeElement&&d.activeElement.matches('input,textarea,select'))}
 function kcDraw(j){sw=j.sweep||0;ok=Date.now();kcHead(sw);var nw=kcNewer(j.sections||{},t0);pend=!!nw;if(!nw)kcAsOf(j.checked,at0);kcChip();
  if(nw&&!kcBusy())return kcSwap()}
 function kcSig(){return window.AbortSignal&&AbortSignal.timeout?AbortSignal.timeout(rs):null}
-function kcSwap(){return fetch('/',{cache:'no-store',signal:kcSig()}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){if(kcBusy())return;
-  if(window.kcTipOff)kcTipOff();kcKeep();kcShut();gone=1;for(var i=setTimeout(function(){},0);i>0;i--){clearTimeout(i);clearInterval(i)}d.open();d.write(h);d.close()})}
+function kcSwap(){if(sg||gone)return Promise.resolve();sg=1;return fetch('/',{cache:'no-store',signal:kcSig()}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){sg=0;if(gone||kcBusy())return;
+  if(window.kcTipOff)kcTipOff();kcKeep();kcShut();gone=1;for(var i=setTimeout(function(){},0);i>0;i--){clearTimeout(i);clearInterval(i)}d.open();d.write(h);d.close()},function(x){sg=0;throw x})}
 function kcDown(){c.hidden=false;c.textContent='offline';c.className='chip warn';c.title='the last data: the dashboard server is down (the kit starts it again)'}
 function kcWait(rs,fails){return rs*Math.min(10,Math.pow(2,fails))}
 function kcShut(){clearTimeout(tm);if(es)es.close();es=null}
