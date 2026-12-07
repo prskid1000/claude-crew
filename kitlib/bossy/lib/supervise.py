@@ -698,7 +698,7 @@ def route_failed(sw, ids, route=None):
     for i in ids:
         rx = re.compile(rf'(?<![\w-]){re.escape(tag + str(i))}(?![\w-])', re.I)
         run = next((r for r, t in briefs if rx.search(t)), None)
-        if run and any(str((x or {}).get('to')) == run for x in (trk.get(i) or {}).get('routes') or []):
+        if run and not (trk.get(i) or {}).get('done') and any(str((x or {}).get('to')) == run for x in (trk.get(i) or {}).get('routes') or []):
             continue   # routed there before and no fix MR came in 24 h: the ACT stays
         if run and not route(i, run).code:
             out.append(i)
