@@ -16,11 +16,11 @@ def _cmd(args):
 def task_xml(a):
     """Render Windows Task Scheduler XML definition for scheduled beat execution."""
     start = (datetime.datetime.now() + datetime.timedelta(minutes=1)).strftime('%Y-%m-%dT%H:%M:%S')
-    lim = int(util.fparam('supervise.osTimerLimitMinutes'))
+    lim = a['minutes']   # a tick only checks the dashboard server: it never outlives its interval
     con = osp.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'conhost.exe')
     return f'''<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>claude-crew: tick.py -> bossy heartbeat tick (supervise.osTimer)</Description></RegistrationInfo>
+  <RegistrationInfo><Description>claude-crew: tick.py keeps the dashboard server up (supervise.osTimer)</Description></RegistrationInfo>
   <Triggers><TimeTrigger><StartBoundary>{start}</StartBoundary><Enabled>true</Enabled><Repetition><Interval>PT{a['minutes']}M</Interval></Repetition></TimeTrigger></Triggers>
   <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
   <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>

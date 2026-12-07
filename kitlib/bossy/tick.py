@@ -1,15 +1,15 @@
-"""tick.py: the OS timer's one command (owner 2026-12-03, kit-tick): no Claude Code process and no live run -> the dashboard
-server stops and the tick exits in about a second; else the server is started when its port is dead and the sweep runs in this
-process (bossy.lib.supervise.tick_sweep: paused skip, step-aside, the essential tier every tick, the heavy tier every
-supervise.fullSweepMinutes; due ACT lines -> the wake file). No child process.
+"""tick.py: the OS timer's one command (owner 2026-12-07: the timer only keeps the dashboard server on or off; the server runs the
+kit's sweep): no Claude Code process and no live run -> the server stops; else kitbag.py serve ensure in this process (down:
+started; its sweep late: restarted). Exits in about a second, no sweep, no child process.
 
   python -X utf8 kitlib/bossy/tick.py                     # the scheduled task (bossy heartbeat install points at it)
   python -X utf8 kitlib/bossy/tick.py --plan              # what this tick would do (JSON), nothing run
   python -X utf8 kitlib/bossy/tick.py --wait [--since N] [--max-seconds S]   # the session's waiter: exits with the due ACT lines
 
-Inputs: idle.beatMinutes, board.rowHours, supervise.fullSweepMinutes; KIT_TICK_CLAUDE=0|1 (tests: the process check's answer).
-Outputs: the sweep's last line; idle: <state>/programs/os-timer.json lastTick + result; --wait: the ACT lines + 'WAKE seq <n>: ...'.
-Exit codes: 0 ok · 1 the sweep failed · 2 usage error.
+Inputs: idle.beatMinutes, board.rowHours, dashboard.collectSec; KIT_TICK_CLAUDE=0|1 (tests: the process check's answer).
+Outputs: the server line (UP / STARTED / RESTARTED / idle) and <state>/programs/os-timer.json lastTick + result; --wait: the ACT
+lines + 'WAKE seq <n>: ...'.
+Exit codes: 0 ok · 1 the server check failed · 2 usage error.
 Sections: L27 state · L46 live · L125 tick
 """
 import json, os, subprocess, sys, time
@@ -123,15 +123,9 @@ def live_reason(now):
 
 
 # ---- tick: the scheduled task's run
-def tiers_due(now):
-    from bossy.lib import supervise_tick as tk
-    st = read_json(kb.kit_path('supervise-state'), {}) or {}
-    return list(tk.due_tiers(st, now, param('supervise.fullSweepMinutes') or 20))
-
-
 def plan(now):
     why = live_reason(now)
-    return {'live': bool(why), 'why': why or 'no Claude Code, no live run', 'calls': [['sweep', *tiers_due(now)]] if why else []}
+    return {'live': bool(why), 'why': why or 'no Claude Code, no live run', 'calls': [['serve', 'ensure']] if why else [['serve', 'stop']]}
 
 
 def write_result(result):
@@ -145,24 +139,21 @@ def write_result(result):
 
 
 def tick():
-    """Execute one scheduled OS-timer tick (supervise check and idle dashboard stop)."""
+    """Execute one scheduled OS-timer tick: idle -> the dashboard server stops; live -> it is kept up (serve ensure)."""
     now, serve = time.time(), kb.plugin('serve')
     try:
         p = plan(now)
     except Exception as e:   # a failed check never stops the kit
-        p = {'live': True, 'why': f'check failed: {e}', 'calls': [['sweep']]}
+        p = {'live': True, 'why': f'check failed: {e}'}
     if not p['live']:
         stopped = serve.stop()   # nobody to show it to (owner 2026-12-03)
         res = f"idle: {p['why']}{'; dashboard server stopped' if stopped else ''}"
         write_result(res)
         return res, 0
-    if not serve.server_url():
-        serve.start(wait=False)
-    try:   # in-process (owner 2026-12-04): one python start per tick, both tiers in it when both are due
-        from bossy.lib import supervise
-        res, code = supervise.tick_sweep(now)
+    try:
+        res, code = serve.ensure(), 0
     except Exception as e:
-        res, code = f'exit 1: sweep failed: {type(e).__name__}: {e}', 1
+        res, code = f'exit 1: serve ensure failed: {type(e).__name__}: {e}', 1
     write_result(res)
     return res, code
 

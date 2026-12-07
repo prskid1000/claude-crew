@@ -1,11 +1,9 @@
-"""Supervise tiers, ACT wake state and the session waiter (owner design 2026-12-03, kit-plan-2026-12-04 section 1).
-Two disjoint tiers: essential every tick (agents dead / stuck / orphan, decisions, leases, RAM, task clocks, finished runs,
-auto-fixes, the ACT list) and heavy every supervise.fullSweepMinutes (trends, tuning, kit internals, usage stats, big data files);
-both due -> one process runs both, no section twice. ACT wake: a new ACT wakes the session once; a coordinator ACT still open next
-tick wakes again, then turns red (no more wakes); an owner ACT (decision, deploy ask) wakes again every supervise.ownerRecheckHours;
-gone -> dropped; WATCH never wakes. The tick writes the due lines to <cache>/supervise-wake.json; tick.py --wait prints them.
+"""Supervise ACT wake state and the session waiter (owner design 2026-12-03; one sweep, the dashboard server's, owner 2026-12-07).
+ACT wake: a new ACT wakes the session once; a coordinator ACT still open next sweep wakes again, then turns red (no more wakes); an
+owner ACT (decision, deploy ask) wakes again every supervise.ownerRecheckHours; gone -> dropped; WATCH never wakes. The sweep writes
+the due lines to <cache>/supervise-wake.json; tick.py --wait prints them.
 Usage: imported by bossy.lib.supervise and tick.py (no CLI). Exit codes: none (library).
-Sections: L16 tiers · L42 keys · L56 acts · L99 wake file · L121 waiter
+Sections: L18 keys · L32 acts · L75 wake file · L97 waiter
 """
 import datetime, json, os, re, time
 import os.path as osp
@@ -13,30 +11,8 @@ import os.path as osp
 from _kit import jsonio, paths, proc
 from _kit.clock import epoch as _ts
 
-# ---- tiers: section name -> tier (the sweep's Within / Phase names); a name in both is a bug (test_supervise_tick)
-ESSENTIAL = ('prefetch', 'workflows', 'run records', 'wave reports', 'board', 'status rows', 'memory', 'guards', 'shells', 'guard log',
-             'tracker checks', 'QA bug tasks', 'failedTesting tasks', 'decisions', 'flags', 'task clocks', 'leases', 'retro', 'handoffs',
-             'run budgets', 'anomalies', 'acts')
-HEAVY = ('budget usage', 'param learn', 'storage', 'cleanup', 'repo sync', 'kit tests', 'untracked MRs', 'tags', 'scope', 'stats',
-         'usage stats', 'dashboard data')
 OWNER_KINDS = ('DECISION', 'DEPLOY ASK')   # the owner answers these: re-raised every supervise.ownerRecheckHours, never red
 OWNER_RX = re.compile(r'^(DECISION\b|deploy (ask|request)\b|DEPLOY ASK\b)', re.I)
-
-
-def tier_of(section):
-    return 'heavy' if section in HEAVY else 'essential'
-
-
-def due_tiers(state, now, full_minutes, force_full=False):
-    """('essential',) or ('essential', 'heavy'): heavy when its last run is supervise.fullSweepMinutes old (or never ran)."""
-    last = _ts((state or {}).get('heavyAt'))
-    heavy = force_full or not last or now - last >= 60 * max(1.0, float(full_minutes or 20))
-    return ('essential', 'heavy') if heavy else ('essential',)
-
-
-def runs(section, tiers):
-    """Within's tier gate: the section runs in this process only when its tier is due."""
-    return tier_of(section) in tiers
 
 
 # ---- keys: one ACT = one key across sweeps

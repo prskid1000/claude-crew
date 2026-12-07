@@ -1,4 +1,4 @@
-"""Supervise tiers, ACT wake state, waiter, land-queue reap guard, land train (order, bisect, area reuse, wait not step time), tick.py pid reuse (area supervise).
+"""Supervise routing (server sweeps, heartbeat reads), ACT wake state, waiter, land-queue reap guard, land train (order, bisect, area reuse, wait not step time), tick.py pid reuse (area supervise).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-tick. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, subprocess, sys, threading, time
 import os.path as osp
@@ -10,17 +10,44 @@ from bossy.lib import supervise_tick as tk
 from helpers import kit_import_path
 
 
-def test_tiers_disjoint():
-    assert not set(tk.ESSENTIAL) & set(tk.HEAVY)
+def test_routing_server_sweeps_heartbeat_reads(kit_env, monkeypatch):
+    """Owner 2026-12-07: -Collect (the server) runs the sweep; the session's heartbeat runs no section."""
+    from bossy.lib import supervise as sv
+    calls = []
+    monkeypatch.setattr(sv, 'server_sweep', lambda json_=False: calls.append('server') or 0)
+    monkeypatch.setattr(sv, 'heartbeat', lambda brief=False, json_=False: calls.append(('beat', brief)) or 0)
+    assert sv.supervise(collect=True) == 0 and sv.supervise(brief=True) == 0 and sv.supervise() == 0
+    assert calls == ['server', ('beat', True), ('beat', False)]
 
 
-def test_due_tiers():
-    now = 10_000.0
-    assert tk.due_tiers({}, now, 20) == ('essential', 'heavy')
-    st = {'heavyAt': '1970-01-01T02:40:00Z'}   # 9600 s: 400 s ago
-    assert tk.due_tiers(st, now, 20) == ('essential',)
-    assert tk.due_tiers(st, now, 5) == ('essential', 'heavy')
-    assert tk.due_tiers(st, now, 20, force_full=True) == ('essential', 'heavy')
+def test_heartbeat_reads_the_server_sweep_and_restarts_a_late_one(kit_env, monkeypatch, capsys):
+    from bossy.lib import supervise as sv
+    monkeypatch.setattr(sv, 'sweep', lambda *a, **k: pytest.fail('the heartbeat ran a sweep'))
+    monkeypatch.setattr(sv, 'ensure_server', lambda: 'RESTARTED: its last sweep is 30 min old')
+    monkeypatch.setattr(sv, 'last_report', lambda: {'at': '2026-12-07T08:00:00Z', 'flags': [act('HANDOFF devy-1 (r1) 20 min ago, no fresh agent yet')]})
+    monkeypatch.setattr(sv, 'dash_shell_path', lambda: '')
+    assert sv.heartbeat(brief=True) == 0
+    o = capsys.readouterr()
+    assert o.out.startswith('SERVER RESTARTED: its last sweep is 30 min old') and 'HANDOFF' in o.out and 'NEXT=' in o.err
+    assert sv.jsonio.read_json(sv.state_file())['coordAt']   # health OVERDUE reads the coordinator's mark
+
+
+def test_server_sweep_fixes_unless_paused(kit_env, monkeypatch, capsys):
+    from bossy.lib import supervise as sv, util
+    from crafty.lib import supervise_report as srep
+    got = []
+
+    def fake(**k):
+        got.append(k['auto_fix'])
+        s = sv.Sweep(time.time(), {}, k['auto_fix'], k['me'])
+        s.lines, s.wake, s.next_line = ['sweep: 1 s'], [], ''
+        return s
+    monkeypatch.setattr(sv, 'sweep', fake)
+    monkeypatch.setattr(srep, 'write_supervise_report', lambda *a: None)
+    for p in (None, {'reason': 'owner pause'}):
+        monkeypatch.setattr(util, 'active_pause', lambda run='', p=p: p)
+        assert sv.server_sweep() == 0
+    assert got == [True, False] and 'paused (owner pause): flags only, no fixes' in capsys.readouterr().out
 
 
 def act(what, kind=''):
@@ -445,14 +472,14 @@ def test_os_beat_reregisters_a_moved_tick_script(kit_env, monkeypatch):
 def test_sweep_skipped_sections_go_first_next_round(kit_env):
     from bossy.lib import supervise as sv
     st = {'sweep': {'v': 2, 'cost': {'stats': 30, 'tags': 5, 'storage': 15}, 'starved': []}}
-    sw = sv.Sweep(time.time(), st, ('essential', 'heavy'), budget=40)
+    sw = sv.Sweep(time.time(), st, budget=40)
     sw.deadline = time.time() + 20
     assert not sw.within('stats') and sw.within('tags') and sw.within('board')   # stats' 30 s does not fit
     sw.deadline = time.time() - 1
     assert not sw.within('scope') and not sw.within('board')
     st['sweep'] = sw.learn()
     assert st['sweep']['starved'] == ['stats', 'scope', 'board']
-    sw = sv.Sweep(time.time(), st, ('essential', 'heavy'), budget=40)
+    sw = sv.Sweep(time.time(), st, budget=40)
     sw.deadline = time.time() + 25
     assert not sw.within('storage') and sw.within('tags')   # 15 s + the starved reserve min(12.5, 30) > 25; 5 + 12.5 fits
     sw.cur, sw.deadline = 'tags', time.time() + 1
@@ -463,27 +490,19 @@ def test_sweep_skipped_sections_go_first_next_round(kit_env):
     sw.ran.update({'stats': 10.0, 'board': 1.0})
     nx = sw.learn()
     assert nx['starved'] == ['storage', 'scope'] and nx['cost']['stats'] == 24.0   # scope not reached: kept
-    sw = sv.Sweep(time.time(), {'sweep': nx}, ('essential',), budget=40)
-    assert not sw.within('scope') and sw.learn()['starved'] == ['storage', 'scope']   # heavy not due: both kept
 
 
 def test_dashboard_page_outside_budget(kit_env, monkeypatch):
     from bossy.lib import supervise as sv
-    sw = sv.Sweep(time.time(), {}, ('essential',), budget=40)
-    assert sv.page_due(sw)   # never written
-    sw.state['pageAt'] = sv.stamp(sw.now - 60)
-    assert not sv.page_due(sw) and sv.page_due(sv.Sweep(time.time(), sw.state, ('essential', 'heavy')))
-    sw.state['pageAt'] = sv.stamp(sw.now - 3600)
-    assert sv.page_due(sw)
     monkeypatch.setattr(sv, 'SECTIONS', [])
     monkeypatch.setattr(sv, 'sec_dashboard', lambda s: s.state.__setitem__('pageAt', sv.stamp(s.now)))
-    sw = sv.sweep(('essential', 'heavy'), write=False, budget=0)   # budget spent before the page
+    sw = sv.sweep(budget=0)   # budget spent before the page: written every sweep
     assert 'dashboard data' in sw.ran and sw.state['pageAt']
 
     def boom(s):
         raise OSError('disk full')
     monkeypatch.setattr(sv, 'sec_dashboard', boom)
-    sw = sv.sweep(('essential', 'heavy'), write=False, budget=0)
+    sw = sv.sweep(budget=0)
     assert 'dashboard data' in sw.learn()['starved'] and any(f['what'].startswith('dashboard data section failed') for f in sw.flags)
 
 
@@ -504,22 +523,21 @@ def test_sweep_calls_process_scanner_once(kit_env, monkeypatch):
 
     monkeypatch.setattr(sv, 'SECTIONS', [('readers', readers)])
     monkeypatch.setattr(sv, 'sec_dashboard', lambda s: None)
-    sv.sweep(('essential', 'heavy'), write=False)
+    sv.sweep(write=False)
     assert len(scans) == 2 and os_.PROC_MEMO is None   # three readers share one scan, fresh=True rescans; cleared after sweep
     r, st = got['r'][0], got['s'][0]
     assert set(r) == {'pid', 'ppid', 'name', 'cmd', 'created', 'ws', 'cpu'} and r['created'].tzinfo is not None and r['cpu'] == 1.5
     assert set(st) == {'Id', 'ParentId', 'Name', 'CommandLine', 'Created', 'Cpu', 'WorkingSet'} and st['Created'].tzinfo is None
     assert st['Name'] == 'node' and st['WorkingSet'] == 1024 and len(got['o']) == 1 and len(got['f']) == 1
-    sv.sweep(('essential', 'heavy'), write=False)
+    sv.sweep(write=False)
     assert len(scans) == 4   # never cached across sweeps
 
 
 @pytest.mark.real
 def test_supervise_verb_runs(run):
-    r = run('bossy', 'supervise', '-Json')
+    r = run('bossy', 'supervise', '-Collect', '-Json')
     assert r.returncode == 0, r.stderr
     o = json.loads(r.stdout)
-    assert o['tiers'] == ['essential', 'heavy'] and not any(x.startswith('pending port:') for x in o['summary'])   # every section helper resolves
+    assert not any(x.startswith('pending port:') for x in o['summary'])   # every section helper resolves
     r2 = run('bossy', 'supervise')
     assert r2.returncode == 0 and r2.stdout.startswith('=== supervise') and 'NEXT ' in r2.stdout
-    assert json.loads(run('bossy', 'supervise', '-Json').stdout)['tiers'] == ['essential']   # heavy ran a moment ago

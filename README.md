@@ -77,11 +77,13 @@ testing or a new bug (a bug-fix `/buildy`), a finished run (report, then `/tidy`
 friction (`kitty`), a new repo or stack, a recorded deploy (`watchy` windows).
 
 ## Polling
-- **Heartbeat:** while a run is live, one recurring durable session cron runs `bossy.py supervise -AutoFix -Brief` every
-  `supervise.heartbeatMinutes` (15, learned): board, tracking, decisions, recovery, cleanup; prints ACT / WATCH lines.
+- **Sweep:** the dashboard server runs `bossy.py supervise -Collect` every `dashboard.collectSec` (learned): board, tracking,
+  decisions, recovery, cleanup, script auto-fixes, flags, the page.
+- **Heartbeat:** while a run is live, one recurring durable session cron runs `bossy.py supervise -Brief` every
+  `supervise.heartbeatMinutes` (15, learned): reads the last sweep, prints ACT / WATCH lines for agent and owner actions.
 - **OS timer** (opt-in, no Claude Code needed): `bossy.py heartbeat install` ticks `tick.py` every
-  `supervise.osTimerTickMinutes` (5); it sweeps once the last sweep is a beat old and stops the dashboard when nothing is live.
-- **Dashboard:** `http://127.0.0.1:47831/` (`dashboard.port`), a local server the kit keeps up; the page polls it for new data.
+  `supervise.osTimerTickMinutes` (5): it starts the dashboard server when down or its sweep is late, stops it when nothing is live.
+- **Dashboard:** `http://127.0.0.1:47831/` (`dashboard.port`); the page polls the server for new data.
   Without a browser: `bossy.py status -Watch`.
 - **Decisions:** a Monitor on `bossy.py decide watch` relays agents' questions at once.
 

@@ -1,18 +1,20 @@
-"""bossy.py supervise + tick_sweep for tick.py.
-  supervise [-AutoFix] [-Brief] [-Json] [-Takeover] [-Session] [-Full] | -Ack '<flag start>' [-Reason] | -Collect [-Sections runs] [-Out <dir>: render there + page.html, a worktree's proof]
-One sweep runs the due tiers (supervise_tick: essential every tick, heavy every supervise.fullSweepMinutes, -Full both) in one
-process; each section is a function in SECTIONS, run once when its tier is due; sub-steps gate on sw.within(name) (same tier
-table); section helpers are direct imports (lazy, per section). ACTs go through the wake state (supervise_tick.update_acts).
-Outputs: plain: '=== supervise HH:mm ===', summary lines, status table, '--- FLAGS' '[LEVEL] what' '        -> action', 'NEXT <n> min
-(<why>)'; -Brief: the ACT / WATCH lines + stderr NEXT= / HEARTBEAT_PROMPT=; -Json: {at, seconds, summary, flags, report, nextBeat}.
-Exit codes: 0 ok · 1 -Ack refused · 2 usage · 3 -Collect stepped aside.
-Sections: L21 helpers · L54 context · L175 workflows · L304 board · L420 status · L497 tracker · L615 QA · L708 decisions ·
-  L765 retro · L821 anomalies · L854 sweep · L1002 tick · L1039 verb
+"""bossy.py supervise: the dashboard server's sweep (-Collect) and the session's heartbeat (owner 2026-12-07: the server does the
+work, the heartbeat only the agent and owner actions, the OS timer only keeps the server up).
+  supervise [-Brief] [-Json]                     # the heartbeat: no section runs; the server's last sweep, a down / late server (re)started
+  supervise -Collect [-Json] | -Collect -Sections runs [-Out <dir>: render there + page.html, a worktree's proof]   # the server's calls
+  supervise -Ack '<flag start>' [-Reason]
+-Collect: one sweep, every section in SECTIONS once (sub-steps gate on sw.within(name): the time budget), -AutoFix fixes (none while a
+pause covers the kit), the report, page and ACT wake lines (supervise_tick.update_acts). Section helpers are direct imports (lazy).
+Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
+HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
+Exit codes: 0 ok · 1 -Ack refused · 2 usage · 3 -Collect -Sections skipped.
+Sections: L23 helpers · L56 context · L175 workflows · L302 board · L418 status · L495 tracker · L613 QA · L706 decisions ·
+  L749 retro · L805 anomalies · L832 sweep · L980 server · L999 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
 
-from _kit import cli, config, jsonio, log, paths, proc
+from _kit import config, jsonio, log, paths, proc
 from bossy.lib import hooks, util
 from bossy.lib import supervise_resources as sr
 from bossy.lib import supervise_tick as tk
@@ -51,11 +53,11 @@ def kit_script(skill):
     return osp.join(paths.KITLIB, skill, f'{skill}.py')
 
 
-# ---- context: one sweep's flags, lines, state, tier gate and budget
+# ---- context: one sweep's flags, lines, state and budget
 class Sweep:
-    """State, budget, tier gating, and collected flags/lines for one supervision sweep."""
-    def __init__(self, now, state, tiers, auto_fix=False, me='', budget=240, scope=''):
-        self.now, self.state, self.tiers, self.auto_fix, self.me, self.scope = now, state, tuple(tiers), auto_fix, me, scope
+    """State, budget and collected flags/lines for one supervision sweep."""
+    def __init__(self, now, state, auto_fix=False, me='', budget=240, scope=''):
+        self.now, self.state, self.auto_fix, self.me, self.scope = now, state, auto_fix, me, scope
         self.flags, self.lines, self.ran, self.pending, self.act_sec, self.skipped, self.timed_out = [], [], {}, [], {}, [], []
         self.budget, self.deadline, self.cur, self.cache = budget, time.time() + budget, '', {}
         self.res, self.owner_info, self.ram_need, self.rows, self.entries, self.active, self.stale = [], [], 0.0, [], [], [], []
@@ -71,17 +73,15 @@ class Sweep:
         self.went = set()   # names within() let run
 
     def within(self, name):
-        """Within: the name's tier is due and time is left: a starved name (skipped last round) runs up to 10 s past the
-        deadline; a heavy one also needs its learned cost plus the due starved names' cost (at most half the time left)."""
-        if not tk.runs(name, self.tiers):
-            return False
+        """Within: time is left: a starved name (skipped last round) runs up to 10 s past the deadline; another one also needs
+        its learned cost plus the starved names' cost (at most half the time left)."""
         left = self.deadline - time.time()
         if name in self.starved:
             go = left > -10
-        elif name == self.cur or tk.tier_of(name) != 'heavy':   # a step inside the running section: its cost was charged at its start
+        elif name == self.cur:   # a step inside the running section: its cost was charged at its start
             go = left > 0
         else:
-            hold = sum(float(self.cost.get(x) or 0) for x in self.starved if x not in (name, self.cur, 'dashboard data') and x not in self.ran and tk.runs(x, self.tiers))
+            hold = sum(float(self.cost.get(x) or 0) for x in self.starved if x not in (name, self.cur, 'dashboard data') and x not in self.ran)
             go = left > 0 and left >= float(self.cost.get(name) or 0) + min(0.5 * left, hold)
         if not go and name not in self.skipped:
             self.skipped.append(name)
@@ -452,7 +452,7 @@ def sec_memory(sw):
         sw.owner_info = list(params.changes(datetime.datetime.fromtimestamp(since, datetime.timezone.utc)) or [])
     except NotImplementedError:
         pass
-    if sw.auto_fix and sw.me != 'os-timer':
+    if sw.auto_fix:
         sw.state['settingsSeen'] = stamp(sw.now)
 
 
@@ -571,7 +571,7 @@ def sec_tracker_checks(sw):
         if (sw.now - ts(g.get('beat'))) / 3600 >= 2 and g.get('agent') not in live_n:
             mark_left(g)
     if sw.pct >= int(param('supervise.ramCleanupPct', 85)):
-        r = proc.run_exe(sys.executable, ['-X', 'utf8', kit_script('bossy'), 'cleanup'], timeout=120)
+        r = proc.run_exe(sys.executable, ['-X', 'utf8', kit_script('bossy'), 'cleanup'], timeout=min(120, sw.left()))   # a fixed 120 s past the deadline made a 359 s sweep
         for l in r.out.splitlines()[:1]:
             sw.flag('INFO', f'auto-fixed: RAM {sw.pct}% -> bossy.py cleanup: {l}', 'Re-check memory next round.')
     elif sw.within('cleanup'):
@@ -738,28 +738,14 @@ def sec_decisions(sw):
                 kind='DECISION FYI', who=', '.join(str(x.get('agent')) for x in fyi), problem=' / '.join(str(x.get('question')) for x in fyi))
 
 
-# flag hooks that read trends, kit internals or big files: tier heavy (section 'stats'); the rest every tick (section 'flags')
-HEAVY_FLAG_HOOKS = ('bossy.lib.supervise_stats:supervise_flags_faults', 'bossy.lib.supervise_stats:supervise_flags_parity',
-                    'bossy.lib.supervise_stats:supervise_flags_writes', 'bossy.lib.kit_admin:supervise_flags_mirror',
-                    'bossy.lib.kit_admin:supervise_flags_state_lint', 'bossy.lib.supervise_resources:supervise_flags_kit_todo',
-                    'bossy.lib.outcomes:supervise_flags_outcomes', 'bossy.lib.usage:supervise_flags_usage_limit')
-hooks.HOOKS['supervise_flags_essential'] = [t for t in hooks.HOOKS['supervise_flags'] if t not in HEAVY_FLAG_HOOKS]
-hooks.HOOKS['supervise_flags_heavy'] = [t for t in hooks.HOOKS['supervise_flags'] if t in HEAVY_FLAG_HOOKS]
-
-
 def sec_flags(sw):
-    """Run essential supervise flag hooks and raise a RAM floor ACT when needed."""
-    for x in hooks.run('supervise_flags_essential', sweep=sw, auto_fix=sw.auto_fix, sw=sw):
+    """Run the supervise flag hooks and raise a RAM floor ACT when needed."""
+    for x in hooks.run('supervise_flags', sweep=sw, auto_fix=sw.auto_fix, sw=sw):
         sw.add(x)
     avail = float(sw.mem.get('AvailGB') or 0)
     if sw.ram_need and sw.mem and avail < sw.keep_free + sw.ram_need:
         big = '; '.join(f"{r['name']} {round(float(r['gb']), 1)} GB" for r in sorted((r for r in sw.res if r.get('gb')), key=lambda r: -float(r['gb']))[:3])
         sw.flag('ACT', f'RAM: {round(avail, 1)} GB free < floor {sw.keep_free} + the largest waiting build {sw.ram_need} GB', f'Free the biggest: {big}')
-
-
-def sec_stats(sw):
-    for x in hooks.run('supervise_flags_heavy', sweep=sw, auto_fix=sw.auto_fix, sw=sw):
-        sw.add(x)
 
 
 # ---- retro: budgets, handoffs, run budgets (L1444-1459)
@@ -831,23 +817,17 @@ def sec_anomalies(sw):
 
 
 def sec_dashboard(sw):
-    """Render the dashboard data files on the heavy tier (rewrites only when content changes)."""
+    """Render the dashboard data files, every sweep, outside its budget (rewrites only when content changes)."""
     d = dict(report(sw), at=datetime.datetime.fromtimestamp(sw.now).astimezone())
     sw.page = sr.write_supervise_html(d, sw.lines, getattr(sw, 'next_line', ''), sw.flags)
     sw.state['pageAt'] = stamp(sw.now)
 
 
-def page_due(sw):
-    """The page is the owner's main view: written every heavy round or once it is supervise.fullSweepMinutes old, outside the
-    sweep budget."""
-    return 'heavy' in sw.tiers or sw.now - ts(sw.state.get('pageAt')) >= 60 * (param('supervise.fullSweepMinutes', 20) or 20)
-
-
-# order = the ps1 sweep's order; names = supervise_tick's tier table
+# order = the ps1 sweep's order
 SECTIONS = [('workflows', sec_workflows), ('board', sec_board), ('status rows', sec_status_rows), ('memory', sec_memory),
             ('guards', sec_guards), ('storage', sec_storage), ('guard log', sec_guard_log), ('tracker checks', sec_tracker_checks),
             ('untracked MRs', sec_untracked_mrs), ('tags', sec_tags), ('scope', sec_scope), ('QA bug tasks', sec_qa_bugs),
-            ('failedTesting tasks', sec_failed_testing), ('decisions', sec_decisions), ('flags', sec_flags), ('stats', sec_stats),
+            ('failedTesting tasks', sec_failed_testing), ('decisions', sec_decisions), ('flags', sec_flags),
             ('retro', sec_retro), ('handoffs', sec_handoffs), ('run budgets', sec_run_budgets), ('anomalies', sec_anomalies)]
 
 
@@ -883,17 +863,19 @@ def _acks(sw):
     st = sw.state
     st['known'] = {r: v for r, v in (s1.get('known') or {}).items() if (sw.now - ts(v)) / 86400 < (30 if str(r).startswith('noise:') else 2)}
     st['acks'] = {k: v for k, v in (s1.get('acks') or {}).items() if (sw.now - ts((v or {}).get('at'))) / 3600 < 24}
+    if s1.get('coordAt'):   # the session's heartbeat beat during the sweep
+        st['coordAt'] = s1['coordAt']
     sr.set_flag_age(sw.flags, st, sw.dt)
     st['lastFlags'] = [{k: f.get(k) for k in ('level', 'what', 'action', 'kind', 'who', 'problem', 'red', 'ackNeeds')} | {'refs': [r for r in f.get('refs') or [] if r]} for f in sw.flags if f['level'] != 'INFO']
     sw.flags = list(srep.select_flags(sw.flags, st['acks'], sw.dt) or [])
 
 
-def sweep(tiers, auto_fix=False, me='', write=True, budget=240, scope=''):
-    """One process, each due section once. Returns the Sweep (flags, lines, wake lines in .wake)."""
+def sweep(auto_fix=False, me='', write=True, budget=240, scope=''):
+    """One process, each section once. Returns the Sweep (flags, lines, wake lines in .wake)."""
     from _kit import status as kstatus
     now = time.time()
     state = jsonio.read_json(state_file(), {}) or {}
-    sw = Sweep(now, state, tiers, auto_fix, me, budget, scope)
+    sw = Sweep(now, state, auto_fix, me, budget, scope)
     sr._PROCS.clear()
     try:
         from bossy.lib import supervise_stats as sstats
@@ -955,16 +937,14 @@ def _finish(sw, state, now, me, write):
         params.add_act_obs(state, [tk.flag_key(f['what']) for f in sw.flags if f['level'] == 'ACT'], sw.dt, sw.act_sec, [s for s in sw.ran if s not in sw.skipped])
     except NotImplementedError:
         pass
-    if 'heavy' in sw.tiers:
-        state['heavyAt'] = stamp(now)
-    state['tiers'] = list(sw.tiers)
-    state['coordAt'] = stamp(now) if me != 'os-timer' else (state.get('coordAt') or (state.get('report') or {}).get('at') or '')
+    for k in ('heavyAt', 'tiers'):   # the tiers' marks (gone 2026-12-07)
+        state.pop(k, None)
     state['report'] = {'at': stamp(now)}
     sw.n, sw.why = next_beat(sw)
     state['nextBeat'] = sw.n
     sw.next_line = f'NEXT {sw.n} min ({sw.why})'
-    sw.line(f"sweep: {int(time.time() - now)} s ({' + '.join(sw.tiers)})")
-    if page_due(sw):
+    sw.line(f'sweep: {int(time.time() - now)} s')
+    if write:
         p0 = state.get('pageAt')
         _run(sw, 'dashboard data', sec_dashboard, force=True)
         if state.get('pageAt') == p0 and 'dashboard data' not in sw.skipped:   # failed (its WATCH is in the flags): logged, starved
@@ -999,85 +979,76 @@ def next_beat(sw):
         return int(base), 'base' if not sw.wake else 'new ACT'
 
 
-# ---- tick: tick.py's in-process run (no child process)
-def active_pause(run=''):
-    """Return the newest unresumed pause covering `run` ('' matches the OS timer run '*')."""
-    ps = [p for p in json_files('pauses') if p.get('state') != 'resumed' and (str(p.get('run')) == run if str(p.get('run')) != '*' else
-          (run not in (p.get('released') or []) and str(p.get('kind') or '') != 'kit'))]
-    return sorted(ps, key=lambda p: ts(p.get('at')))[-1] if ps else None
-
-
-def lock_file():
-    return osp.join(paths.kit_path('cache', create=True), 'supervise.lock')
-
-
-def last_sweep_at():
-    """Return the newest sweep timestamp from a live supervise.lock PID or the last report."""
-    lk = jsonio.read_json(lock_file(), {}) or {}
-    ra = ts(((jsonio.read_json(state_file(), {}) or {}).get('report') or {}).get('at'))
-    at = ts(lk.get('at'))
-    if at and lk.get('pid') and proc.pid_alive(lk['pid']) and ts(proc.pid_start(lk['pid'])) <= at + 5:
-        return max(at, ra)
-    return ra
-
-
-def tick_sweep(now=None):
-    """(result line, exit code): paused -> skipped; a session swept under a tick ago -> stepped aside; else the due tiers."""
-    now = now or time.time()
-    p = active_pause('')
+# ---- server: the dashboard server's sweep (kitbag_serve.py collector: supervise -Collect every dashboard.collectSec)
+def server_sweep(json_=False):
+    """Every section, -AutoFix unless a pause covers the kit (then flags only), the report for the heartbeat and the page."""
+    from crafty.lib import supervise_report as srep
+    now = time.time()
+    p = util.active_pause('')
+    os.environ['KIT_NET_TIMEOUT_SEC'], os.environ['KIT_NET_TRIES'] = '20', '2'
+    sw = sweep(auto_fix=not p, me='server')
     if p:
-        return f"skipped: paused ({p.get('reason') or ''})", 0
-    tick_min = param('supervise.osTimerTickMinutes', 5)
-    last = last_sweep_at()
-    if last and (now - last) / 60 < max(1.0, tick_min - 0.5):
-        return f'stepped aside: last sweep {int((now - last) / 60)} min ago, under a tick', 0
-    st = jsonio.read_json(state_file(), {}) or {}
-    sw = sweep(tk.due_tiers(st, now, param('supervise.fullSweepMinutes', 20)), auto_fix=True, me='os-timer')
-    return f'ok: {sw.lines[-1]}{f"; {len(sw.wake)} ACT woke" if sw.wake else ""}', 0
+        sw.line(f"paused ({p.get('reason') or ''}): flags only, no fixes")
+    srep.write_supervise_report(report(sw), sw.lines, sw.next_line)
+    if json_:
+        print(json.dumps({'at': stamp(now), 'seconds': int(time.time() - now), 'summary': sw.lines, 'flags': sw.flags, 'report': report(sw),
+                          'wake': sw.wake, 'nextBeat': {'min': sw.n, 'why': sw.why}}, ensure_ascii=False, indent=2, default=str))
+    else:
+        print(f'ok: {sw.lines[-1]}{f"; {len(sw.wake)} ACT woke" if sw.wake else ""}')
+    return 0
 
 
-# ---- verb: bossy.py supervise
-def _aside(me, takeover):
-    """Acquire supervise.lock or step aside when another live session swept within half a beat."""
-    lk = lock_file()
-    holder = proc.holder()
-    with jsonio.locked(lk):
-        held = jsonio.read_json(lk, {}) or {}
-        mine = held.get('holderPid') and held.get('holderPid') == holder.get('holderPid') and held.get('holderStart') == holder.get('holderStart')
-        other = held and held.get('session') not in (me, 'collector') and not mine and holder_alive(held) is not False
-        lsa = last_sweep_at()
-        ago = (time.time() - lsa) / 60 if lsa else 1e9
-        aside_min = param('supervise.osTimerTickMinutes', 5) - 0.5 if me == 'os-timer' else 0.5 * param('supervise.heartbeatMinutes', 15)
-        if me == 'collector':   # a sweep inside the server's interval: nothing to gather
-            aside_min = float(param('dashboard.collectSec')) / 60
-        if not takeover and (other or me in ('os-timer', 'collector')) and ago < aside_min:
-            if me not in ('os-timer', 'collector'):   # a session that skips still beats: health OVERDUE reads coordAt
-                st0 = jsonio.read_json(state_file(), {}) or {}
-                if st0:
-                    st0['coordAt'] = paths.kit_stamp()
-                    jsonio.write_atomic(state_file(), jsonio.dumps(st0))
-            return f"another session's supervisor ran {int(ago)} min ago (session {held.get('session')}): this heartbeat steps aside (stop it, or -Takeover)"
-        if me != 'collector':   # the collector never holds the lock
-            jsonio.write_atomic(lk, json.dumps({'session': me, 'at': paths.kit_stamp(), 'pid': os.getpid(), **holder}, indent=2))
-    return ''
+# ---- heartbeat: the session's beat reads the server's sweep; no section runs here
+def ensure_server():
+    """kitbag.py serve ensure: 'UP <url>', or the server started / restarted (down, or its sweep late) and why."""
+    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'serve', 'ensure'], timeout=60)
+    return (r.out.strip().splitlines() or [r.err.strip() or f'exit {r.code}'])[-1]
 
 
-def _owner(session):
+def last_report():
+    """The server's last sweep: supervise-report.json (its flags, at, next) or {}."""
+    from bossy.lib import dash_live
+    pj = osp.splitext(paths.kit_path('supervise-report', create=True))[0] + '.json'
+    return dash_live.read_dash_json(pj) or {}
+
+
+def heartbeat(brief=False, json_=False):
+    """The coordinator's beat: its mark (coordAt, health OVERDUE), the server kept up, the last sweep's ACT / WATCH lines."""
+    from crafty.lib import supervise_report as srep
     try:
-        from _kit import leases
-        return leases.supervise_owner(session)
-    except NotImplementedError:
-        return session or 'session'
+        from bossy.lib import sessions
+        sessions.coordinator_beat()
+    except Exception:
+        pass
+    with jsonio.locked(state_file()):
+        st = jsonio.read_json(state_file(), {}) or {}
+        st['coordAt'] = paths.kit_stamp()
+        jsonio.write_atomic(state_file(), jsonio.dumps(st))
+    srv = ensure_server()
+    j = last_report()
+    at = util.parse_at(j.get('at'))
+    age = f"{int((util.now() - at).total_seconds() / 60)} min ago" if at else 'never'
+    head = [] if srv.startswith('UP ') else [f'SERVER {srv}: the lines below are the last sweep ({age})']
+    nb = int(st.get('nextBeat') or param('supervise.heartbeatMinutes', 15))
+    if json_:
+        print(json.dumps({'at': j.get('at'), 'server': srv, 'flags': j.get('flags') or [], 'nextBeat': nb}, ensure_ascii=False, indent=2, default=str))
+        return 0
+    lines = head + (list(srep.format_supervise_out(j, j, dash_shell_path()) or []) if j else [f'no sweep yet: {srv}'])
+    if not brief:
+        print(f"=== supervise {datetime.datetime.now().strftime('%H:%M')} ===")
+    for x in lines:
+        print(x)
+    if brief:
+        print(f'NEXT={nb}', file=sys.stderr)
+        _print_beat_prompt()
+    else:
+        print(f'NEXT {nb} min')
+    return 0
 
 
-def _print_flags(sw):
-    order = {'ACT': 0, 'WATCH': 1, 'INFO': 2}
-    if not sw.flags:
-        print('--- no flags: all good')
-        return
-    print('--- FLAGS')
-    for f in sorted(sw.flags, key=lambda f: order.get(f['level'], 3)):
-        print(f"[{f['level']}] {f['what']}\n        -> {f['action']}")
+def dash_shell_path():
+    from bossy.lib import dash_live
+    return dash_live.dash_shell()
 
 
 def status(*, watch: bool = False, seconds: int = 30, json_: bool = False, session='', agents: bool = False):
@@ -1121,18 +1092,14 @@ def _print_beat_prompt():
         print(f'HEARTBEAT_PROMPT={p}', file=sys.stderr)
 
 
-@cli.aliases(takeover=['resume'])
-def supervise(*, session='', json_: bool = False, auto_fix: bool = False, brief: bool = False, takeover: bool = False, ack='', reason='',
-              collect: bool = False, sections='', full: bool = False, out=''):
-    """Run one supervision sweep, handle flag acknowledgments, or trigger dashboard data collection."""
-    from bossy.lib import dash_live
+def supervise(*, json_: bool = False, brief: bool = False, ack='', reason='', collect: bool = False, sections='', out=''):
+    """The session's heartbeat, the server's sweep (-Collect), its Runs refresh (-Collect -Sections) or a flag ack (-Ack)."""
     from crafty.lib import supervise_report as srep
-    if collect:   # dash-live: 3 skipped, 0 sections refreshed, None -> the full gather (no action, lock or state write)
-        r = dash_live.collect(sections, out)
-        if r is not None:
-            return r
-        sw = sweep(('essential', 'heavy'), me='collector', write=False)
-        return 0
+    if collect and (sections or out):   # dash-live: 3 skipped, 0 sections refreshed
+        from bossy.lib import dash_live
+        return dash_live.collect(sections, out)
+    if collect:
+        return server_sweep(json_)
     if ack:   # flag hidden 24 h
         whole = srep.ack_whole
         if len(ack.strip()) < 20 and not whole(ack):
@@ -1141,53 +1108,4 @@ def supervise(*, session='', json_: bool = False, auto_fix: bool = False, brief:
         r = srep.add_flag_ack(ack, reason)
         print(r)
         return 1 if str(r).startswith('REFUSED') else 0
-    me = _owner(session)
-    if me != 'os-timer':
-        try:
-            from bossy.lib import sessions
-            sessions.coordinator_beat()
-        except Exception:
-            pass
-    aside = _aside(me, takeover)
-    if aside:
-        print(aside)
-        try:
-            from bossy.lib import sessions
-            for x in sessions.aside_flags(me) or []:
-                print(x)
-        except Exception:
-            pass
-        if brief:
-            print(f"NEXT={int(param('supervise.heartbeatMinutes', 15))}", file=sys.stderr)
-            _print_beat_prompt()
-        else:
-            print(f"NEXT {int(param('supervise.heartbeatMinutes', 15))} min (another session supervises)")
-        return 0
-    now = time.time()
-    st = jsonio.read_json(state_file(), {}) or {}
-    budget = int(config.setting('supervise.briefSec', 40) or 40) if brief else 240
-    os.environ['KIT_NET_TIMEOUT_SEC'], os.environ['KIT_NET_TRIES'] = '20', '2'
-    sw = sweep(tk.due_tiers(st, now, param('supervise.fullSweepMinutes', 20), force_full=full), auto_fix=auto_fix, me=me, budget=budget,
-               scope='' if me == 'os-timer' else session)
-    if json_:
-        print(json.dumps({'at': stamp(now), 'seconds': int(time.time() - now), 'summary': sw.lines, 'flags': sw.flags, 'report': report(sw),
-                          'tiers': list(sw.tiers), 'wake': sw.wake, 'nextBeat': {'min': sw.n, 'why': sw.why}}, ensure_ascii=False, indent=2, default=str))
-        return 0
-    if brief:
-        srep.write_supervise_report(report(sw), sw.lines, sw.next_line)
-        for x in srep.format_supervise_out(report(sw), report(sw), getattr(sw, 'page', '')) or []:
-            print(x)
-        print(f'NEXT={sw.n}', file=sys.stderr)
-        _print_beat_prompt()
-        return 0
-    print(f"=== supervise {datetime.datetime.now().strftime('%H:%M')} ===")
-    for x in sw.lines:
-        print(x)
-    try:
-        from _kit import status
-        print(status.status_table(sw.rows, sw.dt))
-    except NotImplementedError:
-        pass
-    _print_flags(sw)
-    print(sw.next_line)
-    return 0
+    return heartbeat(brief, json_)

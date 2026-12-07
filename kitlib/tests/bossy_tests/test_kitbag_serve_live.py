@@ -85,7 +85,7 @@ def test_events_stream_sends_live_on_section_write(sv, monkeypatch):
         srv.shutdown()
 
 
-def test_collect_tick_needs_a_viewer_and_a_dirty_runs_source(sv, monkeypatch):
+def test_collect_tick_sweeps_without_a_viewer_runs_only_with_one(sv, monkeypatch):
     import time
     now = time.time()
     (sv.rd / 'supervise-report.json').write_text(json.dumps({'at': _kb().kit_stamp()}), encoding='utf-8')
@@ -93,14 +93,36 @@ def test_collect_tick_needs_a_viewer_and_a_dirty_runs_source(sv, monkeypatch):
     ran = []
     run = lambda args, limit: ran.append(args) or 0
     monkeypatch.setattr(sv, 'viewers', lambda now=None: 0)
-    assert sv.collect_tick(now, run) == ''   # nobody watching
+    assert sv.collect_tick(now, run) == ''   # nobody watching: no Runs refresh, the sweep not due
     monkeypatch.setattr(sv, 'viewers', lambda now=None: 1)
-    assert sv.collect_tick(now, run, dirty=False) == ''   # nothing changed, full gather not due
+    assert sv.collect_tick(now, run, dirty=False) == ''   # nothing changed, the sweep not due
     assert sv.collect_tick(now, run, dirty=True) == 'runs' and ran == [['-Sections', 'runs']]
     sv._COLL['full'] = 0.0
     monkeypatch.setattr(sv, '_SWEEP_SEEN', {'key': None, 'at': None, 'os': None, 'next': None})
     (sv.rd / 'supervise-report.json').write_text(json.dumps({'at': '2020-01-01T00:00:00Z'}), encoding='utf-8')
-    assert sv.collect_tick(now, run, dirty=False) == 'full'
+    monkeypatch.setattr(sv, 'viewers', lambda now=None: 0)
+    assert sv.collect_tick(now, run, dirty=False) == 'full' and ran[-1] == []   # the sweep runs page open or not
+
+
+def test_ensure_starts_a_down_server_restarts_a_late_sweep(sv, monkeypatch):
+    import time
+    did = []
+    monkeypatch.setattr(sv, 'start', lambda wait=True: did.append('start') or 'STARTING')
+    monkeypatch.setattr(sv, 'stop', lambda: did.append('stop') or True)
+    monkeypatch.setattr(sv, 'server_url', lambda: '')
+    assert sv.ensure() == 'STARTED: it was down' and did == ['start']
+    up = iter(['http://x/', 'http://x/'] + [''] * 5)
+    monkeypatch.setattr(sv, 'server_url', lambda: next(up, ''))
+    monkeypatch.setattr(sv, '_state', lambda: {'started': '2020-01-01T00:00:00Z'})
+    monkeypatch.setattr(sv, '_last_sweep_at', lambda: '2020-01-01T00:00:00Z')
+    did.clear()
+    assert sv.ensure(wait_stop=1).startswith('RESTARTED: its last sweep is') and did == ['stop', 'start']
+    monkeypatch.setattr(sv, 'server_url', lambda: 'http://x/')
+    monkeypatch.setattr(sv, '_last_sweep_at', lambda: _kb().kit_stamp())
+    assert sv.ensure() == 'UP http://x/'
+    monkeypatch.setattr(sv, '_last_sweep_at', lambda: None)
+    monkeypatch.setattr(sv, '_state', lambda: {'started': _kb().kit_stamp()})
+    assert sv.sweep_late(time.time()) == ''   # a fresh server sweeps first
 
 
 def test_dash_live_keeps_board_keys_and_the_usage_window(monkeypatch):

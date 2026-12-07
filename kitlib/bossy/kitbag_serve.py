@@ -2,24 +2,24 @@
 to 127.0.0.1 only; a Save on the served dashboard applies at once (kitbag_settings.py apply_post, the sweep's own apply path).
 
   python -X utf8 kitlib/bossy/kitbag.py serve [start]   # up: its URL; down: starts it detached, waits for it, prints the URL
-  python -X utf8 kitlib/bossy/kitbag.py serve ensure    # the heartbeat's call: up -> its URL; down -> started, no wait (STARTING)
+  python -X utf8 kitlib/bossy/kitbag.py serve ensure    # tick.py's and the heartbeat's call: UP <url> | STARTED | RESTARTED: <why> (sweep late)
   python -X utf8 kitlib/bossy/kitbag.py serve status    # UP <url> pid <n> | DOWN (exit 1)
   python -X utf8 kitlib/bossy/kitbag.py serve stop      # POST /stop with the state key (tick.py's idle stop); exit 1 when down
   python -X utf8 kitlib/bossy/kitbag.py serve run       # the server in the foreground (start and ensure run this detached)
 
 Core: always up on one fixed port, http://127.0.0.1:<dashboard.port>/ (owner 2026-12-03: no idle stop of its own, no file page;
 only tick.py stops it, when no Claude Code and no run is live): one per
-machine by a lock file, started detached outside the caller's job object by health, the OS timer tick and each -AutoFix sweep
-when down; it restarts itself when its code (kitlib/bossy/kitbag*.py) or dashboard.port changes. The access check (peer
+machine by a lock file, started detached outside the caller's job object by health, the OS timer tick and the session heartbeat
+when down (or its sweep late: restarted); it restarts itself when its code (kitlib/bossy/kitbag*.py) or dashboard.port changes. The access check (peer
 127.0.0.1, Host 127.0.0.1:<port> or localhost:<port>, an Origin header must be that origin: no DNS rebinding, no other site's
 page), the token check (a POST body is the page's signed edits doc: kitbag_settings.py check_edit_file), routes in ROUTES
 (@route; kit-admin.md "Dashboard"; /api/live and the /events stream: each section file's version, no section
 value computed here), a watcher thread (folder change events: section files -> /events, code -> restart, Runs sources ->
-collector), the collector (a thread: only while a page is open, one gather at a time, bossy.py supervise -Collect: the sweep's own
-collectors, no actions). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started, key}
+collector), the collector (a thread, one run at a time: the kit's sweep, bossy.py supervise -Collect, every dashboard.collectSec,
+page open or not; the Runs section while a page is open). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started, key}
 (key: stop only) and its lock file (once).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L27 core · L105 routes · L241 events · L449 lifecycle
+Sections: L27 core · L105 routes · L241 events · L448 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -357,17 +357,18 @@ def full_due(now):
 
 
 def collect_tick(now=None, run=None, dirty=True):
-    """One collector step (owner 2026-12-03): no viewer (viewers()) -> nothing; a gather running -> nothing; full_due passed -> a full
-    gather; else a Runs source changed (dirty) and dashboard.sectionSec passed since the last Runs gather -> the Runs section.
-    Both intervals are learned from each gather's time. Returns 'full', 'runs' or ''."""
+    """One collector step (owner 2026-12-07: the server runs the kit's sweep): a gather running -> nothing; full_due passed -> the
+    sweep (every section, -AutoFix), page open or not; else a page is open (viewers()), a Runs source changed (dirty) and
+    dashboard.sectionSec passed since the last Runs gather -> the Runs section. Both intervals are learned from each run's time.
+    Returns 'full', 'runs' or ''."""
     now = now or time.time()
-    if viewers(now) < 1 or not _GATHER.acquire(blocking=False):
+    if not _GATHER.acquire(blocking=False):
         return ''
     try:
         cs, ss = _intervals()
         if now >= full_due(now):
-            kind, args, key, limit = 'full', ['-Brief'], 'dashboard.collectSec', 600
-        elif dirty and now - _COLL['runs'] >= ss:
+            kind, args, key, limit = 'full', [], 'dashboard.collectSec', 600
+        elif viewers(now) and dirty and now - _COLL['runs'] >= ss:
             kind, args, key, limit = 'runs', ['-Sections', 'runs'], 'dashboard.sectionSec', 120
         else:
             return ''
@@ -385,15 +386,13 @@ def collect_tick(now=None, run=None, dirty=True):
 
 
 def collector(srv):   # flow: runs for the server's life (owner 2026-12-03: always up); srv.done ends it
-    """The collector thread: sleeps until _WAKE (a Runs source changed, a page opened) or the next due gather (Runs debounce while
-    dirty, full_due while a page is open; none: dashboard.collectSec); a failed tick never ends it."""
+    """The collector thread: sleeps until _WAKE (a Runs source changed, a page opened) or the next due run (the sweep at full_due;
+    the Runs debounce while dirty and a page is open); a failed tick never ends it."""
     dirty = True
     while not getattr(srv, 'done', False):   # flow: runs for the server's life; srv.done ends it
         now, (cs, ss) = time.time(), _intervals()
-        due = [full_due(now)] if viewers(now) else []
-        if dirty and due:
-            due.append(_COLL['runs'] + ss)
-        if _WAKE.wait(min(cs, max(1.0, min(due, default=now + cs) - now))):
+        due = [full_due(now)] + ([_COLL['runs'] + ss] if dirty and viewers(now) else [])
+        if _WAKE.wait(min(cs, max(1.0, min(due) - now))):
             _WAKE.clear()
             dirty = True
         if getattr(srv, 'done', False):   # shutdown or restart: no gather beside the next server's
@@ -604,6 +603,33 @@ def start(wait=True, seconds=15):
     return ''
 
 
+def sweep_late(now=None):
+    """Why the server's sweep is late ('' = on time): no report, or one older than 2 x dashboard.collectSec + 60 s, with the server
+    up longer than that (a fresh server sweeps first)."""
+    now = now or time.time()
+    lim = 2 * _intervals()[0] + 60
+    at, up = _epoch(_last_sweep_at()), _epoch(_state().get('started')) or 0
+    if (at and now - at <= lim) or now - up <= lim:
+        return ''
+    return f'its last sweep is {int((now - at) / 60)} min old' if at else 'no sweep yet'
+
+
+def ensure(wait_stop=10.0):
+    """tick.py and the session heartbeat: 'UP <url>'; down -> 'STARTED'; up with a late sweep -> stopped, started again, 'RESTARTED: <why>'."""
+    if not server_url():
+        start(wait=False)
+        return 'STARTED: it was down'
+    why = sweep_late()
+    if not why:
+        return f'UP {server_url()}'
+    stop()
+    end = time.time() + wait_stop
+    while server_url() and time.time() < end:   # flow: bounded by wait_stop
+        time.sleep(0.25)
+    start(wait=False)
+    return f'RESTARTED: {why}'
+
+
 def stop():   # tick.py (no Claude Code, no live run): an explicit stop, never an idle one
     """Stop running dashboard server process cleanly."""
     st = _state()
@@ -619,13 +645,16 @@ def stop():   # tick.py (no Claude Code, no live run): an explicit stop, never a
 def cmd_serve(argv):
     """CLI entrypoint for `kitbag.py serve start|stop|status`."""
     verb = argv[0] if argv else 'start'
-    if verb in ('start', 'ensure'):
-        url = start(wait=verb == 'start')
+    if verb == 'ensure':
+        print(ensure())
+        return 0
+    if verb == 'start':
+        url = start()
         print(url or 'DOWN: the server did not answer within 15 s (run kitbag.py serve run to see why)')
         return 0 if url else 1
     if verb == 'status':
         st, url = _state(), server_url()
-        print(f'UP {url} pid {st.get("pid")}' if url else 'DOWN (the kit starts it: health, the OS timer tick, each -AutoFix sweep)')
+        print(f'UP {url} pid {st.get("pid")}' if url else 'DOWN (the kit starts it: health, the OS timer tick, the session heartbeat)')
         return 0 if url else 1
     if verb == 'stop':
         ok = stop()

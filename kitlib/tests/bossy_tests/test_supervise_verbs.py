@@ -15,7 +15,7 @@ def first(tmp_path_factory):
     """(kit, CompletedProcess): one module kit and its first `supervise -Json` (a fresh state), shared by the shape and second-run checks."""
     k = kit_template(tmp_path_factory, ['skills/', 'kitlib/', 'ROUTER.md', 'AGENTS.md']).fresh(str(tmp_path_factory.mktemp('sup') / '.claude'))
     os.makedirs(osp.join(osp.dirname(k), 'home'), exist_ok=True)
-    return k, entry(k, 'bossy', 'supervise', '-Json', timeout=300)
+    return k, entry(k, 'bossy', 'supervise', '-Collect', '-Json', timeout=300)
 
 
 @pytest.mark.real   # the area's supervise run end to end
@@ -23,17 +23,16 @@ def test_supervise_json_shape(first):
     r = first[1]
     assert r.returncode == 0, r.stderr
     o = json.loads(r.stdout)
-    assert {'at', 'seconds', 'summary', 'flags', 'report', 'tiers', 'nextBeat'} <= set(o)
-    assert o['tiers'] == ['essential', 'heavy']   # a fresh state: the heavy tier is due
+    assert {'at', 'seconds', 'summary', 'flags', 'report', 'nextBeat'} <= set(o)
     assert not [f for f in o['flags'] if 'section failed' in f['what']], o['flags']
 
 
 @pytest.mark.real
-def test_supervise_second_run_steps_aside_or_essential(first):
+def test_supervise_heartbeat_reads_the_sweep(first):
     assert first[1].returncode == 0
-    r = entry(first[0], 'bossy', 'supervise', '-Json', '-Takeover', timeout=300)
+    r = entry(first[0], 'bossy', 'supervise', '-Json', timeout=120)
     assert r.returncode == 0, r.stderr
-    assert json.loads(r.stdout)['tiers'] == ['essential']   # heavy ran under supervise.fullSweepMinutes ago: no check twice
+    assert json.loads(r.stdout)['at']   # the server sweep's report, no section run here
 
 
 @pytest.mark.parametrize('args', [['usage', '-Context', '-Json'], ['stats'], ['storage']])

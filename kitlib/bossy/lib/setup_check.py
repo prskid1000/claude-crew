@@ -465,7 +465,7 @@ def setup_items(layer=(), quick=False):
         params.add_elapsed('setup.httpProbeSec', time.time() - t0, failed=not up)
         add(7, 'L7.service', 'PASS' if up else 'WARN', f'{what} answers ({key})', 'start it (optional; off on small machines, SETUP.md "Presets")')
     # L8 verify: run by hand
-    add(8, 'L8.tests', 'MANUAL', 'kit tests, lint, parity', 'bossy.py supervise -AutoFix while idle (runs the essential kit tests once); '
+    add(8, 'L8.tests', 'MANUAL', 'kit tests, lint, parity', "the dashboard server's sweep while idle (runs the essential kit tests once); "
         'python -X utf8 kitlib/bossy/kitbag.py lint; python -X utf8 kitlib/bossy/kitbag.py parity')
     add(8, 'L8.heartbeat', 'MANUAL', 'heartbeat: one recurring durable session cron (bossy E1)', 'bossy.py health prints the CronCreate call')
     return items

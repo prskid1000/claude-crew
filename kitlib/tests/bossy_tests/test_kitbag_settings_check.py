@@ -54,7 +54,7 @@ def lint(module_kit):
     os.makedirs(osp.join(module_kit, 'skills', 'extra'), exist_ok=True)
     with open(osp.join(module_kit, 'skills', 'extra', 'bad.py'), 'w', encoding='utf-8') as fh:
         fh.write(BAD)
-    set_json(layer(module_kit, 'machine'), {'gitHost': 'git.test', 'pool': {'sise': 3}, 'supervise': {'briefSec': 30}})
+    set_json(layer(module_kit, 'machine'), {'gitHost': 'git.test', 'pool': {'sise': 3}, 'supervise': {'ramActPct': 85}})
     reg = osp.join(module_kit, 'kitlib', 'bossy', 'steps.registry.json')   # the test kit holds few readers
     with open(reg, encoding='utf-8') as fh:
         t = fh.read()

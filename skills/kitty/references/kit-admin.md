@@ -62,7 +62,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 - **Hook**: `python -X utf8` exec form, SessionStart < 2 s, slow work async.
 
 ## Before every push
-- `agents/kitty.md` step 8; wide test runs: idle supervise -AutoFix only (full every `kitTests.fullEveryDays`, else
+- `agents/kitty.md` step 8; wide test runs: idle sweeps only (full every `kitTests.fullEveryDays`, else
   essential per new tree).
 - pre-commit regenerates staged `Sections:` maps and Character / tools lines, blocks on lint (`flow: <reason>`:
   deliberate); pre-push: org terms, local files.
@@ -102,7 +102,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 |---|---|
 | dev | Router -> bossy -> `buildy.js` (build + local loop, decisions, review, fix, ci, ship, track, deploy batch, learn) -> `devy` -> `revy` -> crafty (`crafty.py wt/check/gate/stack`, `devtools.py mr/doc/merge`) -> local env -> `bossy.py track`, `deploy` |
 | test-only | Router -> `testy.js` (prepare, load-run, test, audit, verify, close) -> `checky` lead / test / verify -> `pokey.py seat/deployed/api/finalize` -> result rule -> `bossy.py supervise` (failedTesting, [Bug]) -> bugfix /buildy |
-| coordinator | `bossy.py supervise -AutoFix -Brief` -> board, track, decide, launch, recover, outbox, report, cleanup; adapter hooks |
+| coordinator | server: `bossy.py supervise -Collect` -> board, track, decide, recover, report, cleanup, fixes; `-Brief` reads it |
 | kit | `settings.json` hooks (`crafty.py guard`, `bossy.py health/guard-sendmessage`, `bossy.py cleanup -IfDue`), `.githooks`, `kitbag.py lint/flow`, `kitty` -> `revy` -> push main |
 
 ## Audit report

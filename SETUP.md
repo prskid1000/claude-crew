@@ -11,7 +11,7 @@ layers in order and asks the owner only for the manual steps (logins, UAC clicks
    and listed, secrets blanked, login stub with names only), then `setup -Check`.
 4. Do what stays: log in (`glab auth login` ...), fill `skills/pokey/targets.local.json`, `npm ci --prefix kitlib/pokey`, clone the repos, a UAC
    click only when the container engine's service is stopped ("Container engine"), `setup -Services -Apply`, tenant restore (~1 GB per lane, once), the heartbeat cron.
-5. `setup -Check` again until MISSING is 0; the first idle `bossy.py supervise -AutoFix` runs the essential kit tests (log
+5. `setup -Check` again until MISSING is 0; the first idle sweep runs the essential kit tests (log
    `kit-tests-full.txt`).
 
 ## Layers (checks)
@@ -65,7 +65,7 @@ key stays a plain config key; override one by hand, the next `-Size` shows the d
 | `cleanup.maxBrowserProfiles`, `idle.graceMinutes` | 2, 5 | 3, 8 | 4, 10 | 4, 10 | small disks and RAM free resources sooner |
 | `supervise.minDiskFreeGB` | 40 | 35 | 30 | 30 | earlier disk alarm on small drives |
 Limited on small machines: several lanes, phone lanes beside a lane, the local model, parallel testers (RAM per seat).
-OS task (`supervise.osTimer`; `heartbeat install|uninstall`; health re-registers an old one) runs python `tick.py`: idle -> stop the dashboard server; live -> `heartbeat tick`.
+OS task (`supervise.osTimer`; `heartbeat install|uninstall`; health re-registers an old one) runs python `tick.py`: idle -> stop the dashboard server; live -> `kitbag.py serve ensure`.
 
 ## Services inventory (`setup -Services [-Apply] [-Detect <json>]`)
 Wanted: every `localEnv.envs.*.services[]` named like MySQL / MariaDB, Elasticsearch / OpenSearch, Redis, a queue or a mail sandbox, with its

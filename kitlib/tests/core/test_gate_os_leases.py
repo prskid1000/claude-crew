@@ -123,7 +123,7 @@ def test_leases_log_beats_pauses(kit_env, monkeypatch):
     assert jsonio.read_json(paths.kit_path('param-state'))['released']['ag']['grace'] == 10
     leases.lease_back('ag')
     assert 'ag' not in jsonio.read_json(paths.kit_path('param-state'))['released']
-    assert leases.beat_minutes() > 0 and 'supervise -AutoFix -Brief' in leases.beat_prompt()
+    assert leases.beat_minutes() > 0 and 'supervise -Brief' in leases.beat_prompt()
     assert leases.beat_prompt().startswith('Run python -X utf8 ') and 'bossy.py supervise' in leases.beat_prompt()   # a python launcher, no call operator
 
 

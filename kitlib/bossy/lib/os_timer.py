@@ -1,12 +1,13 @@
-"""os_timer: the OS heartbeat (lib/os_timer.py): python tick.py every supervise.osTimerTickMinutes (idle: exits); live: runs supervise
--AutoFix -Brief once the last sweep (any session) is a beat old, so the page, auto-fixes and flags stay fresh while sessions are busy or closed.
-  bossy.py heartbeat install [-Minutes <n>] | uninstall | status | tick   tick = the task's run: skips while paused, steps aside under a beat,
-    never a model call; status exits 1 when missing or stale (no tick for 2 intervals)
+"""os_timer: the OS timer (lib/os_timer.py; owner 2026-12-07: it only keeps the dashboard server on or off): python tick.py every
+supervise.osTimerTickMinutes: idle (no Claude Code, no live run) -> the server stops; live -> kitbag.py serve ensure (down: started; its
+sweep late: restarted). The server runs the kit's sweep (sections, auto-fixes, flags, page); the session's heartbeat reads it.
+  bossy.py heartbeat install [-Minutes <n>] | uninstall | status | tick   tick = the task's run (tick.py), never a model call;
+    status exits 1 when missing or stale (no tick for 2 intervals)
 Inputs: supervise.osTimer (unset: health offers it · true: health keeps it installed · false: off · or a scheduler name).
 Outputs: <state>/programs/os-timer.json (installed adapter name minutes at lastTick result); one OS task per kit folder.
 Exit codes: 0 ok · 1 install / uninstall / tick failed, status missing or stale · 2 usage.
-Sections: L17 adapters · L136 state · L222 verb"""
-import contextlib, datetime, hashlib, os, os.path as osp, re, sys, time
+Sections: L18 adapters · L137 state · L184 verb"""
+import datetime, hashlib, os, os.path as osp, re, sys
 from typing import Literal
 from xml.sax.saxutils import escape, unescape
 
@@ -143,24 +144,10 @@ def read_beat():
     return s if isinstance(s, dict) else {}
 
 
-def aside_minutes():
-    """The tick sweeps once the last sweep (any session, its own too) is a beat old; 0.5 min = its own start-up."""
-    from _kit import leases
-    return max(1.0, float(leases.beat_minutes()) - 0.5)
-
-
 def next_sweep(at, now=None):
-    """Compute next expected OS-timer sweep timestamp after `at`, or None when disabled/stopped."""
-    import math
-    now = now or util.now()
-    s = read_beat()
-    m = float(s.get('minutes') or 0)
-    tk = util.parse_at(s.get('lastTick'))
-    if not s.get('installed') or not tk or m <= 0 or (now - tk).total_seconds() / 60 > 2 * m + 2:
-        return None
-    due = util.parse_at(at) + datetime.timedelta(minutes=aside_minutes())
-    k = max(1, math.ceil((due - tk).total_seconds() / 60 / m))
-    return tk + datetime.timedelta(minutes=k * m)
+    """The dashboard server's next sweep after the one at `at` (at + dashboard.collectSec), or None when `at` is unreadable."""
+    t = util.parse_at(at)
+    return t + datetime.timedelta(seconds=util.fparam('dashboard.collectSec')) if t else None
 
 
 def _is_worktree():
@@ -179,44 +166,19 @@ def set_beat(on, minutes=0):
     except Exception as e:   # noqa: BLE001 (the line says it)
         return f'UNKNOWN: {ad} {verb} failed: {e}'
     s = read_beat()
-    s.update(installed=on, adapter=ad, name=a['name'], minutes=a['minutes'], limit=util.fparam('supervise.osTimerLimitMinutes'), gate='tick-py', at=paths.kit_stamp())
+    s.pop('limit', None)   # the old sweep's run limit
+    s.update(installed=on, adapter=ad, name=a['name'], minutes=a['minutes'], gate='tick-py', at=paths.kit_stamp())
     jsonio.write_state(beat_file(), s)
     if on:
-        return (f"installed: {ad} task {a['name']}, every {a['minutes']} min: tick.py (idle: dashboard server stopped, exit; else bossy.py heartbeat tick: "
-                'supervise -AutoFix -Brief, skips while paused)')
+        return (f"installed: {ad} task {a['name']}, every {a['minutes']} min: tick.py (idle: dashboard server stopped; "
+                'live: started when down or its sweep is late)')
     return f"removed: {ad} task {a['name']}; health stays quiet (back: bossy.py heartbeat install)"
 
 
 def tick():
-    """Execute one OS-timer supervise beat in a child process (skipping when paused; zero model calls)."""
-    s = read_beat()
-    s['lastTick'] = paths.kit_stamp()
-    with contextlib.suppress(Exception):   # paused or stepped aside too: the dashboard stays served (owner 2026-12-03)
-        util.need('bossy.lib.supervise_resources:start_dash_server')()
-    p = util.active_pause('')
-    last = None
-    with contextlib.suppress(Exception):
-        last = util.parse_at(util.need('bossy.lib.supervise:last_sweep_at')())
-    if p:
-        s['result'] = f"skipped: paused ({p.get('reason')})"
-    elif last and (ago := (util.now() - last).total_seconds() / 60) < aside_minutes():
-        s['result'] = f'stepped aside: last sweep {int(ago)} min ago, under a beat'
-    else:   # the child ends 30 s before the task's installed limit
-        lim = float(s.get('limit') or 0) or util.fparam('supervise.osTimerLimitMinutes')
-        sec = int(max(60, 60 * lim - 30))
-        t0 = time.time()
-        r = util.kit_cmd('orch', ['supervise', '-Session', 'os-timer', '-AutoFix', '-Brief'], timeout=sec)
-        with contextlib.suppress(Exception):   # the tick's run time: the task's execution limit
-            from _kit import params
-            if r.timed_out:
-                params.add_obs('supervise.osTimerLimitMinutes', sec / 60, '', 'timeout')
-            elif not r.code:
-                params.add_obs('supervise.osTimerLimitMinutes', (time.time() - t0) / 60)
-        lst = ([x for x in r.out.splitlines() if x.strip()] or [''])[-1]
-        s['result'] = (f'timed out after {sec} s' if r.timed_out else f'exit {r.code}: {lst}' if r.code else
-                       'stepped aside: a session supervises' if 'steps aside' in r.out else f'ok: {lst}')
-    jsonio.write_state(beat_file(), s)
-    return s['result']
+    """Run the task's tick.py once (a child, the task's own command) -> its result line (it writes os-timer.json itself)."""
+    r = proc.run_exe(proc.python_exe(), beat_args(1)['argv'], timeout=120)
+    return ([x for x in r.out.splitlines() if x.strip()] or [r.err.strip() or f'exit {r.code}'])[-1] if not r.timed_out else 'timed out after 120 s'
 
 
 # ---- verb: bossy.py heartbeat
@@ -229,7 +191,7 @@ def heartbeat(action: Literal['install', 'uninstall', 'status', 'tick'], *, minu
     if action == 'tick':   # the task's last result
         r = tick()
         print(r)
-        return 0 if re.match(r'^(ok|skipped|stepped)', r) else 1
+        return 0 if re.match(r'^(UP|STARTED|RESTARTED|idle)', r) else 1
     s, ad = read_beat(), adapter_name()
     a = beat_args(s.get('minutes') or util.param('supervise.heartbeatMinutes'))
     try:
@@ -255,11 +217,11 @@ def os_beat_health():
     if ad == 'none' or s.get('installed') is False:   # off, or removed on purpose
         return None
     if not s.get('installed') and not str(config.setting('supervise.osTimer', '') or ''):
-        return f"OS heartbeat off: the dashboard and auto-fixes stop when no session supervises; turn it on: python -X utf8 '{orch}' heartbeat install"
+        return f"OS heartbeat off: nothing restarts the dashboard server (the kit's sweep) when no session beats; turn it on: python -X utf8 '{orch}' heartbeat install"
     if s.get('installed') and s.get('gate') != 'tick-py' and not _is_worktree():   # a task from before tick.py: re-registered
         r = set_beat(True, 0)
         return (f'OS heartbeat still fires once a beat (re-register failed): {r}' if r.startswith('UNKNOWN') else
-                f'OS heartbeat re-registered (python tick.py: idle exits at once, else sweeps once the last is a beat old): {r}')
+                f'OS heartbeat re-registered (python tick.py: keeps the dashboard server up): {r}')
     m = float(s.get('minutes') or util.param('supervise.heartbeatMinutes'))
     last = util.parse_at(s.get('lastTick') or s.get('at'))
     if last and (util.now() - last).total_seconds() / 60 < 2 * m + 2:
