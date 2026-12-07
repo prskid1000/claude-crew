@@ -352,7 +352,7 @@ def _run_collect(args, timeout):
         code, err = 1, f'{type(e).__name__}: {e}'.encode()
     if code and not (code == 3 and args):
         try:
-            with open(osp.join(kit_path('cache'), 'dash-sweep.err'), 'wb') as fh:
+            with open(osp.join(kit_path('cache', create=True), 'dash-sweep.err'), 'wb') as fh:
                 fh.write(f'{kit_stamp()} {" ".join(args) or "full"} exit {code}\n'.encode() + (err or b'')[-4000:])
         except OSError:
             pass

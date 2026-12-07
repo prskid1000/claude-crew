@@ -63,6 +63,19 @@ def test_server_sweep_fixes_unless_paused(kit_env, monkeypatch, capsys):
         kid.wait(10)
 
 
+def test_mac_sweep_lock_removed_after_and_stale_taken(kit_env, monkeypatch):
+    from bossy.lib import supervise as sv
+    monkeypatch.setattr(sv.sys, 'platform', 'darwin')
+    monkeypatch.setattr(sv, '_server_sweep', lambda j: 0)
+    lk = osp.join(sv.paths.kit_path('cache', create=True), 'supervise-sweep.lock')
+    assert sv.server_sweep() == 0 and not osp.exists(lk)
+    open(lk, 'w').close()
+    os.utime(lk, (time.time() - 1000,) * 2)   # a crashed sweep's file: stale after 900 s
+    assert sv.server_sweep() == 0 and not osp.exists(lk)
+    open(lk, 'w').close()
+    assert sv.server_sweep() == 3 and osp.exists(lk)
+
+
 def test_ram_cleanup_timeout_flags(kit_env, monkeypatch):
     from bossy.lib import supervise as sv
     from _kit import proc
