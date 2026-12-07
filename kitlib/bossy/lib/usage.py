@@ -6,8 +6,8 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L21 helpers · L131 usage · L421 runs · L565 pass · L979 page · L1273 context · L1910 context flags · L2145 waste ·
-  L2298 split · L2457 budget · L2653 handoffs · L2759 limits · L2809 workflow config · L2924 dead runs · L2937 reset
+Sections: L21 helpers · L131 usage · L421 runs · L565 pass · L979 page · L1280 context · L1917 context flags · L2152 waste ·
+  L2305 split · L2464 budget · L2660 handoffs · L2766 limits · L2816 workflow config · L2931 dead runs · L2944 reset
 """
 import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -532,14 +532,14 @@ def board_run_agents(board_runs_, agents, live=()):
     runs_live = {str(a.get('run')) for a in out if a and not re.search(r'\(workflow\)$', str(a.get('name') or '')) and not re.match(r'^(FINISHED|STOPPED|CRASHED)', str(a.get('state') or ''))}
     for b in live or []:
         if b and str(b.get('run')) not in runs_live:
-            out.append({'name': f"{b.get('agent')} ({b.get('type')})", 'area': str(b.get('area') or ''), 'run': str(b.get('run') or ''), 'tx': str(b.get('transcript') or ''),
+            out.append({'name': f"{b.get('agent')} ({b.get('type')})", 'area': str(b.get('area') or ''), 'run': str(b.get('run') or ''), 'tx': str(b.get('transcript') or ''), 'tool': str(b.get('tool') or ''), 'bs': str(b.get('session') or ''),
                         'started': b.get('joined'), 'since': b.get('joined'), 'last': b.get('beat'), 'state': 'ACTIVE', 'spend': b.get('spend')})
     for br in board_runs_ or []:
         if not br or br.get('live'):
             continue
         for b in br.get('rows') or []:
             if b and f"{b.get('run')}|{b.get('agent')}" not in have:
-                out.append({'name': f"{b.get('agent')} ({b.get('type')})", 'area': str(b.get('area') or ''), 'run': str(b.get('run') or ''), 'tx': str(b.get('transcript') or ''),
+                out.append({'name': f"{b.get('agent')} ({b.get('type')})", 'area': str(b.get('area') or ''), 'run': str(b.get('run') or ''), 'tx': str(b.get('transcript') or ''), 'tool': str(b.get('tool') or ''), 'bs': str(b.get('session') or ''),
                             'started': b.get('joined'), 'ended': b.get('beat'), 'last': b.get('beat'), 'since': b.get('beat'), 'state': 'FINISHED'})
     return out
 
@@ -1198,8 +1198,15 @@ def format_usage_html(u, h, runs_only=False):
     oc_list = None
     if not runs_only and when:
         parts = []
+        try:   # the list opens on its steps by failure type (owner 2026-12-05): the tile's count, grouped; the agents' action per type stays in tidy prep
+            fgs = _ext('bossy.lib.outcomes:step_failure_groups')(runs)
+        except Exception:
+            fgs = None
         for o in (o for o in oc if o[3] != 'pass'):
             ok = o[3]
+            ft = [[g['sig'], str(g['n']), g['kinds'], g['roles'], g['repos'], g['example']] for g in fgs or [] if g['result'] == ok]
+            by_type = (table(['Failure type', 'Steps', 'Step kinds', 'Agents', 'Repos', 'Latest'], ft) if ft else
+                       '<p class=m>By failure type: unknown (the grouping failed)</p>' if fgs is None and ok in ('fail', 'stopped', 'wait') else '')
             ss = [(r, s) for r in runs for s in r.get('steps') or [] if s and str(s.get('result')) == ok]
             ss = sorted(ss, key=lambda x: -_f(x[1].get('min'))) if ok in ('stopped', 'wait') else sorted(ss, key=lambda x: str(x[1].get('at')), reverse=True)
             oc_r = []
@@ -1210,7 +1217,7 @@ def format_usage_html(u, h, runs_only=False):
                 oc_r.append([{'h': run_c + (" <span class='chip s-act'>live</span>" if ok == 'running' and r.get('status') == 'running' else '')}, str(s.get('role') or ''),
                              {'h': ' '.join(task_a(t) for t in r.get('tasks') or [] if t)}, sl, {'h': when(s.get('t0') or s.get('at'))}, mn(s.get('min')),
                              f"{oc_why[ok]} {f'{tp} ({sl.split(':', 1)[1]})' if ':' in sl else tp}"])
-            parts.append(f"<div class=ocl data-ocl={ok}>{table(['Run', 'Agent', 'Task', 'Step', 'Since', 'How long', 'Why'], oc_r)}</div>")
+            parts.append(f"<div class=ocl data-ocl={ok}>{by_type}{table(['Run', 'Agent', 'Task', 'Step', 'Since', 'How long', 'Why'], oc_r)}</div>")
         oc_list = ''.join(parts)
     b_all = board_runs(parse_at(u.get('since')) or (util.now() - datetime.timedelta(days=7)), u)
     b_runs = b_all   # kit runs count too: the header, Runs started and the Runs map's kind chips are one count
