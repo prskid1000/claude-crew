@@ -1,7 +1,7 @@
 """github: GitHub / GitHub Enterprise (port of kitlib/_kit/vendors/host_github.py) as git host (gh), CI (Actions, check runs,
 commit statuses) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label, closed = a closed issue).
 Registers git-host/github, ci/github, tracker/github at import (host.vendor, tracker.init load it).
-Sections: L16 gh · L64 tracker · L278 git-host · L384 ci
+Sections: L16 gh · L64 tracker · L279 git-host · L385 ci
 Usage: import _kit.vendors.host_github (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import html, os, re
@@ -272,6 +272,7 @@ adapters.register('tracker', 'github', {
     'labels': _labels,
     'tag-prune': _tag_prune,
     'owner': lambda a, v: _s(gh_cli(['api', 'user', '--jq', '.login'])),
+    'caps': {'linkMarkers': True},   # zero-width link markers, as every tool adapter (owner 2026-12-03: hidden HTML comments never proven live)
 })
 
 

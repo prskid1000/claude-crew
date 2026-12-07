@@ -6,8 +6,8 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L21 helpers · L131 usage · L421 runs · L565 pass · L978 page · L1272 context · L1909 context flags · L2144 waste ·
-  L2297 split · L2456 budget · L2652 handoffs · L2758 limits · L2808 workflow config · L2923 dead runs · L2936 reset
+Sections: L21 helpers · L131 usage · L421 runs · L565 pass · L979 page · L1273 context · L1910 context flags · L2145 waste ·
+  L2298 split · L2457 budget · L2653 handoffs · L2759 limits · L2809 workflow config · L2924 dead runs · L2937 reset
 """
 import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -787,9 +787,9 @@ def get_usage(now=None, days=7, seconds=60.0):
                     labels[lb] = labels.get(lb, 0) + 1
                     r = res.get(s.get('agentId'))
                     age = (now - _mtime(f)).total_seconds() / 60
-                    if r:   # a decide / envfix wait slice that printed PENDING waited, it never failed
+                    if r:   # a decide / envfix wait slice that printed PENDING (or a new ask: DECISION <id> pending) waited, it never failed
                         r = r if isinstance(r, dict) else {'output': r}
-                        out = ('wait' if r.get('ok') is False and not r.get('error') and re.search(r'(?m)^\s*PENDING \S+', str(r.get('output') or '')) else
+                        out = ('wait' if r.get('ok') is False and not r.get('error') and re.search(r'(?m)^\s*(PENDING \S+|DECISION \S+ pending\b)', str(r.get('output') or '')) else
                                'fail' if r.get('error') or r.get('ok') is False else 'empty' if step_empty(r) else 'pass')
                     elif str(s.get('agentId')) in failed:
                         out = 'fail'
@@ -801,6 +801,7 @@ def get_usage(now=None, days=7, seconds=60.0):
                     rmrs = _l((r or {}).get('mrs'))
                     st = mk_step(u, model, {'run': name, 'wid': w.name, 'label': lb, 'type': re.sub(r'-[A-Z][\w-]*$', '', lb.split(':')[0]), 'role': str(m.get('agentType') or ''),
                                             'result': out, 'round': labels[lb], 'retry': no_res.get(lb, 0), 'at': at_of(u, f),
+                                            'err': str(r.get('error') or r.get('output') or '')[:400] if r and out in ('fail', 'wait') else '',   # tidy prep groups failures by it
                                             'mrs': [str(x.get('url') or x.get('ref')) for x in rmrs if isinstance(x, dict) and x.get('merged')],
                                             'mrAll': [y for y in (str((x.get('url') or x.get('ref') or '') if isinstance(x, dict) else x) for x in rmrs) if re.search(r'[!#]\d+$|^https?://', y)]})
                     if not r:

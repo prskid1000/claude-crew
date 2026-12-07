@@ -385,4 +385,5 @@ adapters.register('tracker', 'gitlab', {
     'labels': lambda a, v: tr_gl('PUT', tr_gl_path(a['id']), {'add_labels': ','.join(_s(x) for x in _list(a.get('add'))), 'remove_labels': ','.join(_s(x) for x in _list(a.get('remove')))}) and None,
     'owner': _owner,
     'tag-prune': _tag_prune,
+    'caps': {'linkMarkers': True},   # zero-width link markers, as every tool adapter (owner 2026-12-03: hidden HTML comments never proven live)
 })

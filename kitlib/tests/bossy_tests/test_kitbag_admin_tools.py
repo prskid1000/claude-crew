@@ -207,10 +207,10 @@ def test_parity_next(mods):
     nx = kt.parity_next(kn, m0, {'tracker': {'type': 'linear'}})
     cells = [(f, n, v) for _, f, n, v, s, _ in nx]
     fn = json.loads(json.dumps(m0))
-    fn['adapters']['tracker']['gaps'] = {'jira/checklist': 'no such feature: https://example.org/doc no checklist API'}
+    fn['adapters']['tracker']['gaps'] = {'jira/checklist': 'n/a: https://example.org/doc no checklist API'}
     fn['adapters']['tracker']['accepted'] = {'youtrack/checklist': 'description markdown is its checklist'}
     nf = [(f, n, v) for _, f, n, v, s, _ in kt.parity_next(kn, fn, {})]
-    fn['adapters']['tracker']['gaps'] = {'jira/checklist': 'no such feature (no link)'}
+    fn['adapters']['tracker']['gaps'] = {'jira/checklist': 'n/a: no link', 'jira-server/checklist': 'not built yet', 'none/checklist': 'n/a: no tool'}
     fn['adapters']['tracker']['accepted'] = {'clickup/checklist': 'x', 'linear/checklist': ' '}
     p8 = _par(kn, fn, mods)
     n_lin = sum(1 for f, n, v in cells if (f, n) == ('tracker', 'linear'))   # every org cell first (checklist, tagPrune), none later
@@ -218,7 +218,8 @@ def test_parity_next(mods):
     assert not [c for c in cells if c[1] == 'none'] and all(s in ('fallback', 'gap') for *_, s, _ in nx)
     assert ('tracker', 'jira', 'checklist') in cells and ('tracker', 'jira', 'checklist') not in nf
     assert ('tracker', 'youtrack', 'checklist') in cells and ('tracker', 'youtrack', 'checklist') not in nf and ('tracker', 'linear', 'checklist') in nf
-    assert any('says no such feature without its doc link' in x for x in p8)
+    assert any('gaps "jira/checklist" is n/a without the tool\'s doc link' in x for x in p8) and not any('"none/checklist"' in x for x in p8)
+    assert any('gaps "jira-server/checklist" is open' in x for x in p8)   # a gap without n/a counts (owner 2026-12-05)
     assert any('accepted "clickup/checklist": clickup/checklist is native' in x for x in p8) and any('accepted "linear/checklist" has no reason' in x for x in p8)
 
 

@@ -14,16 +14,16 @@
         "images": "tracker images: the inline image URLs of the description (Markdown / HTML image tags); only a tracker that keeps inline images as attachment nodes with no URL (Jira ADF / wiki) lists its image attachments",
         "checklist": "an Items block in the description (<!-- kit:<name> -->): a markdown task list, the tool's own checklist form where it has no checklist API (Linear, YouTrack: a checklist lives in the description)",
         "dependencies": "a **Waits on:** line in the description",
-        "linkMarkers": "the plain HTML comment markers <!-- kit:<name> -->, hidden where the tool renders HTML comments (GitHub, GitLab); a tool that shows them as text or is not proven to hide them (ClickUp, Jira ADF / wiki, Linear, YouTrack, Azure: its description HTML escapes them) sets caps linkMarkers (zero-width link markers; bossy.py track markers migrates old tasks)",
+        "linkMarkers": "the plain HTML comment markers <!-- kit:<name> --> (tracker none: a local file, nothing renders them); every tool adapter sets caps linkMarkers (zero-width link markers, hidden in every renderer; bossy.py track markers migrates old tasks)",
         "tagPrune": "by hand: tracker tags prune says UNSUPPORTED; a person deletes the labels no task carries in the tool's label settings (Jira labels have no catalogue: an unused one is gone on its own)"
       },
       "gaps": {
-        "linear/checklist": "no such feature: https://linear.app/docs/parent-and-sub-issues an issue has sub-issues, no checklist entity; a checklist is description markdown, which the Items block is (fallback = Linear's own form)",
-        "youtrack/checklist": "no such feature: https://www.jetbrains.com/help/youtrack/devportal/resource-api-issues.html the issue API has no checklist field; checklists are description markdown (https://www.jetbrains.com/help/youtrack/cloud/youtrack-markdown-syntax-issues.html#checklists), which the Items block is (fallback = YouTrack's own form)",
-        "jira-server/checklist": "no such feature: https://docs.atlassian.com/software/jira/docs/api/REST/9.17.0/ Jira Data Center REST has no checklist resource, only sub-tasks (Marketplace apps add one); the Items block stands",
-        "jira/checklist": "no such feature: https://developer.atlassian.com/platform/framework/adf-builder/reference/nodes/taskList/ ADF taskList is not supported in Jira issue fields (Marketplace apps only); the Items block stands",
-        "jira/tagPrune": "no such feature: https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-labels/ labels have no catalogue entity (a GET list only, no delete): a label no issue carries is gone on its own",
-        "jira-server/tagPrune": "no such feature: https://docs.atlassian.com/software/jira/docs/api/REST/9.17.0/ Jira Data Center has no label resource to delete: labels live on issues only, an unused one is gone on its own"
+        "linear/checklist": "n/a: https://linear.app/docs/parent-and-sub-issues an issue has sub-issues, no checklist entity; a checklist is description markdown, which the Items block is (fallback = Linear's own form)",
+        "youtrack/checklist": "n/a: https://www.jetbrains.com/help/youtrack/devportal/resource-api-issues.html the issue API has no checklist field; checklists are description markdown (https://www.jetbrains.com/help/youtrack/cloud/youtrack-markdown-syntax-issues.html#checklists), which the Items block is (fallback = YouTrack's own form)",
+        "jira-server/checklist": "n/a: https://docs.atlassian.com/software/jira/docs/api/REST/9.17.0/ Jira Data Center REST has no checklist resource, only sub-tasks (Marketplace apps add one); the Items block stands",
+        "jira/checklist": "n/a: https://developer.atlassian.com/platform/framework/adf-builder/reference/nodes/taskList/ ADF taskList is not supported in Jira issue fields (Marketplace apps only); the Items block stands",
+        "jira/tagPrune": "n/a: https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-labels/ labels have no catalogue entity (a GET list only, no delete): a label no issue carries is gone on its own",
+        "jira-server/tagPrune": "n/a: https://docs.atlassian.com/software/jira/docs/api/REST/9.17.0/ Jira Data Center has no label resource to delete: labels live on issues only, an unused one is gone on its own"
       },
       "accepted": {
         "clickup,github,gitlab,linear,youtrack,azure/images": "their descriptions keep each inline image as a Markdown / HTML image URL, which tracker images already reads; the image verb fetches it"
@@ -40,7 +40,7 @@
         "mr.labels": "a Tags: line in the MR body (devtools.py mr_labels)"
       },
       "gaps": {
-        "bitbucket/mr.labels": "no such feature: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/ Bitbucket Cloud pull requests have no labels; the Tags: body line (fallback) stands"
+        "bitbucket/mr.labels": "n/a: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/ Bitbucket Cloud pull requests have no labels; the Tags: body line (fallback) stands"
       }
     },
     "report": {
@@ -66,7 +66,7 @@
       "caps": "agentMeta",
       "names": "claude none",
       "gaps": {
-        "none/agentMeta": "no transcript (another tool): no agent to look up; board and journal only"
+        "none/agentMeta": "n/a: no transcript (another tool): no agent to look up; board and journal only"
       }
     },
     "deploy-kind": {
@@ -96,7 +96,7 @@
       "caps": "write list rotate",
       "names": "file env keychain command",
       "gaps": {
-        "env/write,set,delete,rotate": "no such feature: https://learn.microsoft.com/en-us/windows/win32/procthread/environment-variables a process changes only its own environment and its children's, never the owner's shell or CI that set it (UNSUPPORTED names it; a written file would be a second store: use file or keychain)"
+        "env/write,set,delete,rotate": "n/a: https://learn.microsoft.com/en-us/windows/win32/procthread/environment-variables a process changes only its own environment and its children's, never the owner's shell or CI that set it (UNSUPPORTED names it; a written file would be a second store: use file or keychain)"
       }
     },
     "process-gate": {
@@ -126,19 +126,19 @@
         "unsnap": "none needed: a position mark holds no snapshot"
       },
       "gaps": {
-        "mysql,mariadb/snap,unsnap": "no such feature: https://dev.mysql.com/doc/refman/8.0/en/point-in-time-recovery.html no per-schema snapshot on a live server (a clone or dump is a full copy, never made by the kit): the binlog position is the mark and the binlog the undo (revert: db_flashback.py), nothing to make or drop",
-        "oracle/snap,unsnap": "no such feature: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/CREATE-RESTORE-POINT.html a normal restore point only names an SCN (the mark already is one) and a guaranteed one covers the whole database with flashback logging and DBA rights: nothing per schema to make or drop",
-        "oracle/binlogs": "no such feature: https://docs.oracle.com/en/database/oracle/oracle-database/19/admin/managing-undo.html undo_retention is a target, not a list of restorable SCNs: no expiry list; a mark past it fails the FLASHBACK TABLE revert, which says so",
-        "oracle/query": "no such feature: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqpug/ SQL*Plus reads statements from a script or stdin only, no one-line option (and CONNECT on argv would show the password): the sql verb runs it over stdin",
-        "redis/sql": "no such feature: https://redis.io/docs/latest/commands/ commands on keys, no statement language with rows: Invoke-DbSql refuses (db.schemasQuery, tenants column model); envy.py sql runs the query preset (raw commands)",
-        "redis/jdbc": "no such feature: https://redis.io/docs/latest/develop/clients/ Redis clients speak RESP, no JDBC driver or SQL: an app takes the env's redis URL from its own config",
-        "postgres/marks,pos,binlogs,snap,revert,unsnap": "no such feature: https://www.postgresql.org/docs/current/continuous-archiving.html point-in-time recovery replays WAL into a whole cluster from a base backup with the server stopped; no per-database restore point on a live server (a TEMPLATE copy is a full copy, never made by the kit): restore by seed",
-        "mongodb/marks,pos,binlogs,snap,revert,unsnap": "no such feature: https://www.mongodb.com/docs/manual/core/backups/ point-in-time restore needs Atlas / Ops Manager backup; the server alone has mongodump (a full dump, never made by the kit): restore by seed",
-        "redis/marks,pos,binlogs,snap,revert,unsnap": "no such feature: https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/ an RDB snapshot covers the whole instance and loads only at server start: no restore on a live server; restore by seed",
-        "sqlite/temp,kill": "no such feature: https://www.sqlite.org/serverless.html an embedded engine: no server connections to measure or end; the db file is the whole store (the storage guard sizes it)",
-        "mongodb/temp,kill": "no such feature: https://www.mongodb.com/docs/manual/reference/command/currentOp/ currentOp reports no per-operation temp disk (allowDiskUse spills are not counted per op): maxTimeMS bounds a query",
-        "redis/temp,kill": "no such feature: https://redis.io/docs/latest/commands/client-list/ an in-memory store: no temp disk per connection (CLIENT LIST shows memory only)",
-        "elasticsearch,opensearch/temp,kill": "no such feature: https://www.elastic.co/guide/en/elasticsearch/reference/current/tasks.html tasks report no per-search temp disk; search memory is bounded by circuit breakers"
+        "mysql,mariadb/snap,unsnap": "n/a: https://dev.mysql.com/doc/refman/8.0/en/point-in-time-recovery.html no per-schema snapshot on a live server (a clone or dump is a full copy, never made by the kit): the binlog position is the mark and the binlog the undo (revert: db_flashback.py), nothing to make or drop",
+        "oracle/snap,unsnap": "n/a: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/CREATE-RESTORE-POINT.html a normal restore point only names an SCN (the mark already is one) and a guaranteed one covers the whole database with flashback logging and DBA rights: nothing per schema to make or drop",
+        "oracle/binlogs": "n/a: https://docs.oracle.com/en/database/oracle/oracle-database/19/admin/managing-undo.html undo_retention is a target, not a list of restorable SCNs: no expiry list; a mark past it fails the FLASHBACK TABLE revert, which says so",
+        "oracle/query": "n/a: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqpug/ SQL*Plus reads statements from a script or stdin only, no one-line option (and CONNECT on argv would show the password): the sql verb runs it over stdin",
+        "redis/sql": "n/a: https://redis.io/docs/latest/commands/ commands on keys, no statement language with rows: Invoke-DbSql refuses (db.schemasQuery, tenants column model); envy.py sql runs the query preset (raw commands)",
+        "redis/jdbc": "n/a: https://redis.io/docs/latest/develop/clients/ Redis clients speak RESP, no JDBC driver or SQL: an app takes the env's redis URL from its own config",
+        "postgres/marks,pos,binlogs,snap,revert,unsnap": "n/a: https://www.postgresql.org/docs/current/continuous-archiving.html point-in-time recovery replays WAL into a whole cluster from a base backup with the server stopped; no per-database restore point on a live server (a TEMPLATE copy is a full copy, never made by the kit): restore by seed",
+        "mongodb/marks,pos,binlogs,snap,revert,unsnap": "n/a: https://www.mongodb.com/docs/manual/core/backups/ point-in-time restore needs Atlas / Ops Manager backup; the server alone has mongodump (a full dump, never made by the kit): restore by seed",
+        "redis/marks,pos,binlogs,snap,revert,unsnap": "n/a: https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/ an RDB snapshot covers the whole instance and loads only at server start: no restore on a live server; restore by seed",
+        "sqlite/temp,kill": "n/a: https://www.sqlite.org/serverless.html an embedded engine: no server connections to measure or end; the db file is the whole store (the storage guard sizes it)",
+        "mongodb/temp,kill": "n/a: https://www.mongodb.com/docs/manual/reference/command/currentOp/ currentOp reports no per-operation temp disk (allowDiskUse spills are not counted per op): maxTimeMS bounds a query",
+        "redis/temp,kill": "n/a: https://redis.io/docs/latest/commands/client-list/ an in-memory store: no temp disk per connection (CLIENT LIST shows memory only)",
+        "elasticsearch,opensearch/temp,kill": "n/a: https://www.elastic.co/guide/en/elasticsearch/reference/current/tasks.html tasks report no per-search temp disk; search memory is bounded by circuit breakers"
       }
     },
     "tenant-model": {
@@ -148,7 +148,7 @@
       "names": "",
       "vendors": "none schema database column instance",
       "gaps": {
-        "none/list,drop,import,footprint,orphans": "no tenants (tenants.model none): each tenant verb refuses, naming the models to set; every other verb works on the db scope"
+        "none/list,drop,import,footprint,orphans": "n/a: no tenants (tenants.model none): each tenant verb refuses, naming the models to set; every other verb works on the db scope"
       },
       "fallback": {
         "import": "the env's seed (envy.py seed: the tenant's rows as seed items) or the app's own tenant import (column: rows share tables with every tenant; instance: the tenant's server is an env of its own)",
@@ -193,8 +193,8 @@
       "verbs": "dump tap tapid tapxy type clear key swipe openurl shot shotmark wait photo log mic",
       "names": "android ios none",
       "gaps": {
-        "ios/photo,mic": "no such feature: https://developer.apple.com/documentation/xcode/testing-in-simulator-versus-testing-on-hardware-devices a Simulator has no camera and no audio injection: pokey.py ui refuses, naming the ios actions; prove it on an android lane or by hand",
-        "none/dump,tap,tapid,tapxy,type,clear,key,swipe,openurl,shot,shotmark,wait,photo,log,mic": "no device lanes (devices.type none): app checks are NOT_TESTED"
+        "ios/photo,mic": "n/a: https://developer.apple.com/documentation/xcode/testing-in-simulator-versus-testing-on-hardware-devices a Simulator has no camera and no audio injection: pokey.py ui refuses, naming the ios actions; prove it on an android lane or by hand",
+        "none/dump,tap,tapid,tapxy,type,clear,key,swipe,openurl,shot,shotmark,wait,photo,log,mic": "n/a: no device lanes (devices.type none): app checks are NOT_TESTED"
       }
     },
     "browser-engine": {

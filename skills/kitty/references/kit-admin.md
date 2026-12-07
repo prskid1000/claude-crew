@@ -9,8 +9,8 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   Character blocks and tools lines are generated from it; `renamed` lists old names (no aliases). New step label / kind
   [RUNON]: `workflows.<w>.units`.
 - **Parity** [PARITY] (owner 2026-11-24; Claude Code only, 2026-11-27): a kit feature works on every adapter of its family
-  (native, or a documented fallback, same outcome); done when `kitbag.py parity [next]` passes. `parity.json`: new verb in
-  `verbs` / `fallback`, a sibling lacking it in `gaps`. `kitbag.py new adapter <kind> <name>` (`command`: a CLI per verb).
+  (native, or a documented fallback, same outcome); done once `kitbag.py parity` passes. `parity.json`: new verb in
+  `verbs` / `fallback`; gaps only `n/a: <doc link> <why>`. `kitbag.py new adapter <kind> <name>` (`command`: a CLI per verb).
 - **Renames**: no forwarders or old-name stand-ins; outside callers of a renamed path or name (settings, scheduled tasks,
   notes, local files) get the exact edit as a coordinator step in the report.
 - **Formats** [SCHEMA, AGENT-TYPE]: SKILL.md and subagent front matter + the Character shape, JSON-Schema checked; every

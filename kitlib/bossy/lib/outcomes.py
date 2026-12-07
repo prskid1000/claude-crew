@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L21 helpers · L124 outcomes · L424 summary · L1015 patterns · L1140 rules · L1449 retro due · L1478 tidy ·
-  L1813 collisions · L1845 decisions · L1932 run end · L2111 decision loops · L2472 params · L2581 ci tasks · L2695 planned ·
-  L2762 qa
+  L1887 collisions · L1919 decisions · L2006 run end · L2185 decision loops · L2546 params · L2655 ci tasks · L2769 planned ·
+  L2836 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1486,6 +1486,73 @@ def digest_file(folder, t0):
     return osp.join(folder, f"{nn('digest', '', folder) if nn else 'digest-' + t0.strftime('%Y%m%d%H%M%S')}.md")   # digest, a tie digest-2
 
 
+def _mr_repo(m):
+    """The repo leaf of an MR ref (shop-web!12, org/shop-api#3) or MR / PR URL ('' = none)."""
+    x = re.match(r'^([\w./-]+?)[!#]\d+$', _s(m)) or re.search(r'https?://[^/]+/(.+?)/(?:-/)?(?:merge_requests|pull)/\d+', _s(m))
+    return x.group(1).rsplit('/', 1)[-1] if x else ''
+
+
+def _step_sig(admin, err, res):
+    """One failed step's type: its error line folded (kitbag faults); a kit status line (PENDING <id> ..., NO-WORD id <id> ...) = its word."""
+    ln = admin.fault_line(err) or next((x.strip() for x in err.splitlines() if x.strip() and not admin.FAULT_HEAD.match(x.strip())), '')
+    if not ln:
+        return 'no result: the run ended or stopped first' if res == 'stopped' else 'no output'
+    s = re.sub(r'^(&:\s*)+', '', re.sub(r'\[(\d+|<n>)(;(\d+|<n>))*m', '', admin.fault_norm(ln)))   # a shell's '&:' prefix and colour codes
+    m = re.match(r'(PENDING|DECISION|ANSWERED|NO-WORD|WORD)\b', s)   # kit decide status words: their id is the variable part
+    if m:
+        return m.group(1)
+    return s[:90]
+
+
+def step_failure_groups(runs, since=MIN, admin=None):
+    """Failed, stopped and waited workflow steps (usage runs) grouped by failure type (owner 2026-12-05): [{result, sig, n, kinds,
+    roles, repos, example, action}], most first. sig: the error line folded as kitbag faults does; action: a guard rule, a kit fix
+    item or a lesson. admin: the kitbag faults plugin (None: loaded here)."""
+    if admin is None:
+        if osp.join(paths.KITLIB, 'bossy') not in sys.path:
+            sys.path.append(osp.join(paths.KITLIB, 'bossy'))
+        import kitbag   # plugin() binds kitbag's names into kitbag_admin (as _kit.decisions does for docs)
+        admin = kitbag.plugin('admin')
+    gs = {}
+    for r in runs or []:
+        rr = {x for x in map(_mr_repo, _list(r.get('mrAll'))) if x}
+        for s in r.get('steps') or []:
+            res, err = _s(s.get('result')), _s(s.get('err'))
+            if res not in ('fail', 'stopped', 'wait') or (_at(s.get('at')) or MIN) <= since:
+                continue
+            role = _s(s.get('role')) or '-'
+            agent = res == 'fail' and role != 'steppy' and bool(err)   # an agent's own summary: no shared wording, so its role and step kind
+            sig = f"{role} {re.sub(r'-retry$', '', _s(s.get('type')))}: the agent's summary" if agent else _step_sig(admin, err, res)
+            g = gs.setdefault((res, sig), {'result': res, 'sig': sig, 'n': 0, 'kinds': {}, 'roles': {}, 'repos': {}, 'ex': None, 'err': err, 'agent': agent})
+            rp = ','.join(sorted({x for x in map(_mr_repo, _list(s.get('mrAll'))) if x} or rr)) or '-'
+            for k, v in (('kinds', _s(s.get('type')) or '-'), ('roles', role), ('repos', rp)):
+                g[k][v] = g[k].get(v, 0) + 1
+            g['n'] += 1
+            if not g['ex'] or _s(s.get('at')) > _s(g['ex'][1].get('at')):
+                g['ex'], g['err'] = (r, s), err
+    out = []
+    for g in sorted(gs.values(), key=lambda g: -g['n']):
+        r, s = g.pop('ex')
+        err, agent = g.pop('err'), g.pop('agent')
+        cls, prev, gsince = ('', '', '') if agent else admin.fault_class('', err)[:3]   # a raw tool error, not an agent's summary of one
+        role = max(g['roles'], key=g['roles'].get)
+        wf = {'test': 'workflows/testy.js', 'build': 'workflows/buildy.js', 'kit': 'workflows/tidy.js'}.get(_s(r.get('kind')), 'its workflow')
+        if g['result'] == 'wait':
+            act = 'lesson: waits on an owner answer; the same ask 3+ times -> a standing rule (bossy.py decide rules)'
+        elif prev.startswith(admin.FAULT_GUARD) and gsince and _s(s.get('at'))[:10] >= gsince:   # a hit after the guard shipped
+            act = f'guard rule: {cls} has one, so this is a leak: tighten it (kitbag_admin.py FAULT_CLASSES)'
+        elif role == 'steppy':
+            act = f'kit fix item: the step command or prompt in {wf}'
+        elif g['result'] == 'stopped':
+            act = f'kit fix item: the resume / handoff path in {wf}'
+        else:
+            act = f'lesson: bossy.py learn -Skill {role} (the agent judged it; a script can check it -> kit fix item)'
+        top = lambda d: ' '.join(f'{k} {v}' for k, v in sorted(d.items(), key=lambda kv: -kv[1])[:4])
+        out.append(dict(g, kinds=top(g['kinds']), roles=top(g['roles']), repos=top(g['repos']), action=act,
+                        example=f"{_s(r.get('run'))} {_s(s.get('label'))} {_s(s.get('at'))[:16]}{': ' + _cut(err, 90) if agent else ''}"))
+    return out
+
+
 @cli.aliases(prep_run=['Run'])
 def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=False):
     """Run `bossy.py tidy prep | done`, print its lines, and return the exit code."""
@@ -1592,7 +1659,7 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
     run('standing rules', lambda: ['skip: dry run'] if dry_run else _capture(lambda: standing_rules(propose=True)))
     run('lint', lint)
     try:
-        pn = [x for x in py(['parity', 'next', '--n', '3']) if not x.startswith('parity next:')]   # parity proposals (owner 2026-11-24)
+        pn = [x for x in py(['parity', 'next', '--n', '0']) if not x.startswith('parity next:')]   # every open gap and fallback (owner 2026-12-05)
     except Exception:
         pn = []
     try:
@@ -1640,7 +1707,11 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
         srs = [f"{r['id']} (ask {_s(r.get('askId'))}): asked \"{_cut(r.get('question'))}\" -> \"{_cut(r.get('answer'), 90)}\"" for r in read_standing_rules() if r.get('status') == 'proposed']
     failed = [s for s in steps if s['state'] == 'failed']
     pend = (_opt('bossy.lib.learn:pending') or list)()
-    work = len(new) + len(deny) + len(errs) + len(back) + lp + len(failed) + len([x for x in oc if x.startswith('cause ')]) + len(srs) + len(pend)
+    try:   # workflow steps that failed, stopped or waited, by type (owner 2026-12-05)
+        fg = step_failure_groups(((_opt('bossy.lib.usage:read_usage_result') or dict)() or {}).get('runs'), since)
+    except Exception as ex:
+        fg = [{'result': 'fail', 'sig': f'step grouping failed: {_cut(ex, 100)}', 'n': 0, 'kinds': '', 'roles': '', 'repos': '', 'example': '', 'action': 'kit fix item: outcomes.py step_failure_groups'}]
+    work = len(new) + len(deny) + len(errs) + len(back) + lp + len(failed) + len([x for x in oc if x.startswith('cause ')]) + len(srs) + len(pend) + len([g for g in fg if g['result'] != 'wait' and g['n']])   # owner waits are no work
     mn = util.fparam('tidy.judgeMinutes')
     def hit(g):
         refs = f" refs {','.join(_s(r) for r in g['refs'])}" if g['refs'] else ''
@@ -1670,13 +1741,16 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
     part('Retired lessons seen again (regression candidates)', back[:10])
     part('Outcomes, 30 days (worst areas, most fix rounds, repeat causes: lesson or rule candidates)', oc)
     part('Standing rules proposed (owner answers repeated 3+ times; the owner approves in one decide ask)', srs)
-    part('Parity next (proposals; a parity kitty closes them: supervise PARITY)', pn)
+    part('Parity open cells (every gap without n/a, every fallback not accepted; a parity kitty closes them: supervise PARITY)', pn)
     part('Settings lifecycle (delete: kitty applies in the retro; merge / inline: one batched decide ask to the owner)', sl)
     part('Guard blocks', top(deny, lambda x: _cut(x.get('why'), 110)))
     wt = _opt('bossy.lib.supervise_resources:wasted_trips')
     part('Wasted round trips per agent (guard denies)', _list(wt(deny, [], 10)) if deny and wt else [])
     err_tx = lambda x: _cut(x.get('error'), 90) if x.get('error') else f"exit {_s(x.get('rc'))}, message on stderr only (not a crash)"
     part('Script errors (crash or usage)', top(errs, lambda x: f"{_s(x.get('script'))} {_s(x.get('verb'))}: {err_tx(x)}"))
+    part('Failed / stopped / waited workflow steps by type (count · signature · step kinds · roles · repos · newest · one action)',
+         [f"{g['n']}x {g['result']} · {g['sig']} · {g['kinds']} · {g['roles']} · repo {g['repos']} · e.g. {g['example']} -> {g['action']}" for g in fg[:20]]
+         + ([f"{len(fg) - 20} more type(s), {sum(g['n'] for g in fg[20:])} step(s)"] if len(fg) > 20 else []))
     bk = {}
     for b in bld:
         bk.setdefault(_s(b.get('kind')), []).append(b)

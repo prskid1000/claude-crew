@@ -13,7 +13,7 @@
   python -X utf8 kitbag.py bundle [--check]   # workflows/<name>.js from its sources workflows/<name>/*.js (lint BUNDLE-STALE; kitbag_scaffold.py)
   python -X utf8 kitbag.py budget [show]   # start tokens per role vs START_CAP (lint START-BUDGET: local and standing rules count too); repo and tests totals (INFO)
   python -X utf8 kitbag.py naming check|next|make|scan|rename ...   # the naming standard: keys, titles, docs, runs, branches (kitbag_naming.py)
-  python -X utf8 kitbag.py parity [--json] | parity next [--n 3]   # adapter x verb: native / fallback / gap (lint PARITY; kitlib/crafty/parity.json); next: cells to close first
+  python -X utf8 kitbag.py parity [--json] | parity next [--n 3; 0 = all]   # adapter x verb: native / fallback / gap (lint PARITY; kitlib/crafty/parity.json); next: cells to close first
   python -X utf8 kitbag.py settings list|explain|set|reset ...   # the registered settings: layers, the one writer (kitbag_settings.py)
   python -X utf8 kitbag.py doc schema|fill|render|read|check <kind> ...   # the document engine: definitions in skills/bossy/assets/formats.json (kitbag_docs.py)
   python -X utf8 kitbag.py migrate         # one-time: retired install records out (.githooks/post-merge runs it)
@@ -27,8 +27,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L43 coverage · L61 paths · L74 state · L122 the one name normaliser (owner 2026-11-25) · L292 kitlog · L410 load ·
-  L1001 lint · L1429 lint command · L1741 audit · L1873 registry · L1935 runOn · L1994 tools · L2082 parity · L2779 arch lint ·
-  L3015 prose · L3122 code · L3314 sections · L3439 budget · L3460 migrate · L3724 plugins · L3868 state lint · L4058 main"""
+  L1001 lint · L1429 lint command · L1741 audit · L1873 registry · L1935 runOn · L1994 tools · L2082 parity · L2781 arch lint ·
+  L3017 prose · L3124 code · L3316 sections · L3441 budget · L3462 migrate · L3726 plugins · L3870 state lint · L4060 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -2333,13 +2333,15 @@ def adapter_lint(k, man, bad):
     for fam, a in fams.items():
         if isinstance(a, dict):
             adapter_matrix(k, fam, a, bad)
-            for key, why in (a.get('gaps') or {}).items():
-                if re.match(r'no such feature', why) and not NOFEATURE.match(why):
-                    bad('PARITY', PARITY_JSON, f'{fam}: gaps "{key}" says no such feature without its doc link: "no such feature: https://<the tool\'s doc> <why>"')
+            for key, why in (a.get('gaps') or {}).items():   # a gap is open work unless the tool cannot have it (owner 2026-12-05)
+                if not why.startswith('n/a: '):
+                    bad('PARITY', PARITY_JSON, f'{fam}: gaps "{key}" is open: close it natively or with a fallback, else "n/a: <why>" where the tool cannot have it')
+                elif not NA_GAP.match(why) and any(n.strip() != 'none' for n in key.partition('/')[0].split(',')):
+                    bad('PARITY', PARITY_JSON, f'{fam}: gaps "{key}" is n/a without the tool\'s doc link: "n/a: https://<the tool\'s doc> <why>"')
     for kind in sorted(adapter_kinds(k) - set(fams)):
         bad('PARITY', PARITY_JSON, f'family {kind}: the code registers it, {PARITY_JSON} adapters has no entry: add it (or "parity": why it is not walked)')
 
-NOFEATURE = re.compile(r'^no such feature: https?://\S+')   # a gap the tool itself cannot close: kept, never in parity next
+NA_GAP = re.compile(r'^n/a: https?://\S+')   # a gap the tool itself cannot close (its doc says so): kept, never in parity next
 
 def _org_adapters(cfg, spec):
     """Adapter names kit.local.json picks for a family's config spec ('tracker.type', 'localEnv db.engine', 'repos[].deploys[] (kind)'):
@@ -2356,7 +2358,7 @@ def _org_adapters(cfg, spec):
 def parity_next(k, man, cfg):
     """[(rank key, fam, name, verb, state, line)] of the cells to close next (owner 2026-11-24): adapters the org's config picks first,
     then the verbs kit code uses most (no use: last), then the cheapest (most sibling adapters native: a pattern to copy). Skipped: native / config
-    cells, `none` adapters (no tool to call), gaps declared `no such feature: <link>` and `accepted` (by-design) fallbacks."""
+    cells, `none` adapters (no tool to call), `n/a: <why>` gaps and `accepted` (by-design) fallbacks."""
     fams = {f: a for f, a in (man.get('adapters') or {}).items() if isinstance(a, dict)}
     org = {f: _org_adapters(cfg, a.get('config', '')) for f, a in fams.items()}
     if 'host' in org.get('ci', set()) or not org.get('ci'):   # ci.type host (the default) = the git host's vendor
@@ -2369,7 +2371,7 @@ def parity_next(k, man, cfg):
         for n, row in rows.items():
             for v, s in row.items():
                 why = gaps.get((n, v), ('', a.get('fallback', {}).get(v, '')))[1]
-                if s not in ('fallback', 'gap') or n == 'none' or NOFEATURE.match(why) or (n, v) in ok:
+                if s not in ('fallback', 'gap') or n == 'none' or (s == 'gap' and why.startswith('n/a: ')) or (n, v) in ok:
                     continue
                 if '.' in v:   # a dotted git-host verb is its own name: 'mr.parseRef'
                     uses = sum(len(re.findall(r"""['"]%s['"]""" % re.escape(v), t)) for t in code.values())
@@ -2392,9 +2394,9 @@ def cmd_parity(a):
     if 'next' in a:
         flags, _ = parse_opts(a, ('--n',))
         cells = parity_next(k, man, local_config(KIT_DIR, 'kit.local.json'))
-        for c in cells[:int(flags.get('--n') or 3)]:
+        for c in cells[:int(flags.get('--n') or 3) or None]:   # --n 0: every open cell (tidy prep)
             print(c[5])
-        print(f'parity next: {len(cells)} open cell(s) (fallback or gap; `no such feature: <link>` gaps, accepted fallbacks and none adapters excluded)')
+        print(f'parity next: {len(cells)} open cell(s) (fallback or gap; n/a gaps, accepted fallbacks and none adapters excluded)')
         return 0
     fams = {f: adapter_matrix(k, f, a) for f, a in (man.get('adapters') or {}).items() if isinstance(a, dict)}
     adapter_lint(k, man, lambda *x: probs.append(x))
