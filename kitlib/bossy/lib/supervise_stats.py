@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers live in supervise_resources (`write_
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22 helpers · L142 gate · L253 waits · L341 cpu · L464 writes (owner 2026-11-18 · L1338 flags · L1394 shells ·
-  L1550 parity + faults · L1628 cards · L3499 page assets
+  L1550 parity + faults · L1628 cards · L3500 page assets
 """
 import datetime, html, json, os, re, sys, time
 import os.path as osp
@@ -1954,8 +1954,9 @@ def day_heat(rows, dates, what, tot_label='7 d'):
         # two totals per day, folded or open (owner 2026-12-06): top / bottom line as the Runs cells; the long line: the name's hover tip
         (l1, v1, f1, t1), (l2, v2, f2, t2) = pk
         m1, m2 = max([1e-9] + [num(v) for v in v1 if v is not None]), max([1e-9] + [num(v) for v in v2 if v is not None])
+        why = lambda lb, v, f: f'{lb} {f(v)}' if v is not None else f'{lb}: no record that day'   # the popover: a title row, then a value row each
         cells = ''.join(heat_cell(heat_shade(num(v1[i]) / m1) if v1[i] else 0, f1(v1[i]) if v1[i] else '', f"{dates[i]}{' (today)' if i == nd - 1 else ''} · "
-                                  f"{l1} {f1(v1[i]) if v1[i] is not None else '—'} · {l2} {f2(v2[i]) if v2[i] is not None else '—'}", i == nd - 1,
+                                  f"{ps(h0.get('hd'))}\n{why(l1, v1[i], f1)}\n{why(l2, v2[i], f2)}", i == nd - 1,
                                   heat_shade(num(v2[i]) / m2) if v2[i] else 0, f2(v2[i]) if v2[i] else '') for i in range(nd))
         tip = re.sub('<[^>]+>', '', html.unescape(sm)) if sm else ''
         body.append(f"<div class=rgg data-g='dg-{g_id}'><div class='gk rgh dgh'><span class=gn{f' title={chr(39)}{enc(tip)}{chr(39)}' if tip else ''}><button type=button class=rgb aria-expanded=true>"
@@ -3742,8 +3743,13 @@ POPOVER_JS_BODY = (
     "\r\n    if(KV.test(l)&&!/:$/.test(l)&&!/^https?:/i.test(l)){dl=E('dl');do{m=KV.exec(L[i]);dl.appendChild(E('dt',null,cap(m[1])));dl.appendChild(E('dd',null,m[2]));i++}"
     "while(i<L.length&&KV.test(L[i])&&!NOTE.test(L[i])&&!HINT.test(L[i])&&!/:$/.test(L[i]));tp.appendChild(dl);continue}\r\n    tp.appendChild(E('p',null,l));i++}"
     "\r\n  if(hint)tp.appendChild(E('div','tp-ph',hint))}\r\nfunction render(s){try{rd(s)}catch(e){tp.textContent='';tp.className='';tp.appendChild(E('p',null,s))}}"
+    "\r\n// an idle heat cell (bare, no title: page weight; owner 2026-12-07): its hour or day from a sibling's tip, and why it is empty"
+    "\r\nfunction idle(c){var g=c.parentNode,cs=g.children,x=[].indexOf.call(cs,c),dy=g.classList.contains('dy'),k,m,w='',q;"
+    "for(k=0;k<cs.length&&!w;k++){m=(dy?/^(\\d{4})-(\\d\\d)-(\\d\\d)/:/^(\\d\\d):00/).exec(cs[k].dataset.tip||cs[k].getAttribute('title')||'');if(!m)continue;"
+    "if(dy){q=new Date(+m[1],m[2]-1,+m[3]+x-k);w=q.getFullYear()+'-'+('0'+(q.getMonth()+1)).slice(-2)+'-'+('0'+q.getDate()).slice(-2)}else w=('0'+((+m[1]+x-k)%24+24)%24).slice(-2)+':00'}"
+    "\r\n  c.dataset.tip=(w?w+' · ':'')+(g.getAttribute('aria-label')||'').split(/,| per day/)[0]+'\\n'+(dy?'no record that day':'idle: nothing recorded in this hour')}"
     '\r\n// the holder of a tip: data-tip, else a title moved to data-tip (no native tooltip next to the popover; an empty element keeps its name)\r\nfunction src(n){for(;n&&n.nodeType==1&&n!==d.body;'
-    "n=n.parentNode){if(n===tp)return null;var t=n.tagName!='IFRAME'&&n.getAttribute('title'),st=!t&&n.namespaceURI!=d.documentElement.namespaceURI&&n.querySelector(':scope>title');if(st){t=st.textContent;"
+    "n=n.parentNode){if(n===tp)return null;if(n.tagName=='I'&&!n.firstChild&&!n.attributes.length&&n.parentNode.classList.contains('hm'))idle(n);var t=n.tagName!='IFRAME'&&n.getAttribute('title'),st=!t&&n.namespaceURI!=d.documentElement.namespaceURI&&n.querySelector(':scope>title');if(st){t=st.textContent;"
     "st.remove()}if(t){if(!n.hasAttribute('aria-label')&&!n.textContent.trim())n.setAttribute('aria-label',t.split('\\n')[0]);n.dataset.tip=t;n.removeAttribute('title');if(cur===n)render(t);return n}"
     'if(n.dataset&&n.dataset.tip)return n}return null}\r\n// below the holder, else above, else the side with more room (scrolls inside when pinned); a chart column: beside it;'
     ' always in the viewport\r\nfunction place(el){var b=el.getBoundingClientRect(),W=d.documentElement.clientWidth,H=innerHeight,g=8,w,h,l,t,lo,hi;if(!b.width&&!b.height){hide();return}'
