@@ -151,6 +151,15 @@ def test_session_rollup(kit_env):
     assert cnt('rr-wf_1-ag') == ['2'] and cnt('rr-sess-aaaaaaaa') == ['4'] and 'agent-min' not in row('rr-wf_1-a0')
 
 
+def test_no_record_reason(kit_env):
+    from bossy.lib.supervise_stats import no_record
+    row = lambda **k: no_record(dict({'n': 'kitty-x', 'bs': 'kitty-x-1a2b'}, **k), '2026-12-04T09:30:00')
+    assert "from tool 'nosuchtool', which has no transcript reader" in row(tool='nosuchtool')   # another tool: its tokens can never be read
+    assert 'no transcript was matched' in row(tool='') and 'board session kitty-x-1a2b' in row(tool='')   # a default-tool row: not matched
+    assert 'transcript agent-a1.jsonl is not in the usage pass of 12-04 09:30' in row(tf='C:\\p\\subagents\\agent-a1.jsonl')   # found, not read yet
+    assert all('time: board joined -> last beat' in row(**k) for k in ({'tool': 'nosuchtool'}, {}, {'tf': 'a.jsonl'}))   # the time's source, every case
+
+
 def test_cmd_label():
     from bossy.lib.session_history import cmd_label
     cases = {'cd D:/x && python -X utf8 D:/k/kitlib/bossy/bossy.py board beat -S': 'bossy.py board', 'git -C D:/x status': 'git status',

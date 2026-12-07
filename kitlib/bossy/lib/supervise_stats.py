@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers live in supervise_resources (`write_
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22 helpers · L142 gate · L253 waits · L341 cpu · L464 writes (owner 2026-11-18 · L1338 flags · L1394 shells ·
-  L1550 parity + faults · L1628 cards · L3500 page assets
+  L1550 parity + faults · L1628 cards · L3517 page assets
 """
 import datetime, html, json, os, re, sys, time
 import os.path as osp
@@ -2880,6 +2880,23 @@ def shell_cmds(shell_maps, keys):
     return out
 
 
+def no_record(sb, usage_at=None):
+    """Why a board agent's row has no usage record, and where its time comes from (owner 2026-12-07: the exact reason, never a guess)."""
+    who, tool, tf, src = ps(sb.get('n')) or 'the agent', ps(sb.get('tool')), ps(sb.get('tf')), 'time: board joined -> last beat'
+    if not tf:
+        try:
+            from _kit import status
+            blind = bool(tool) and status.transcript_kind(tool) == 'none'
+        except Exception:
+            blind = False
+        if blind:
+            return f"no usage record: {who} joined the board from tool '{tool}', which has no transcript reader, so its tokens cannot be counted · {src}"
+        return f"no usage record: no transcript was matched to {who}'s board session {ps(sb.get('bs')) or '(unnamed)'} (no transcript the sweep read holds its join line) · {src}"
+    ua = dt(usage_at) if usage_at else None
+    leaf, as_of = tf.replace('\\', '/').rsplit('/', 1)[-1], f" of {ua.strftime('%m-%d %H:%M')}" if ua else ''
+    return f"no usage record: {who}'s transcript {leaf} is not in the usage pass{as_of} (bossy.py budget -Usage reads it) · {src}"
+
+
 def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=None, sessions=(), shells=(), coord=()):
     """Render the Runs x Hour timeline heatmap grouped by day -> session -> Own turns / Workflows -> agents and shells."""
     import urllib.parse
@@ -2946,7 +2963,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             e1 = s1
         m = re.search(r'\(([\w-]+)\)', ps(a.get('name')))
         tip = f"{ps(a.get('name'))}: {ps(a.get('state'))}" + ''.join(f' · {pre}{ps(a.get(k))}' for k, pre in (('doing', ''), ('next', 'next: '), ('budget', '')) if ps(a.get(k)).strip())
-        return {'tf': ps(a.get('tx')), 'n': code(a.get('name')), 'sub': m.group(1) if m else None, 'ar': ps(a.get('area')),
+        return {'tf': ps(a.get('tx')), 'tool': ps(a.get('tool')), 'bs': ps(a.get('bs')), 'n': code(a.get('name')), 'sub': m.group(1) if m else None, 'ar': ps(a.get('area')),
                 'st': 'STUCK' if dead else 'finished' if fin else re.sub(r'\s.*', '', ps(a.get('state'))), 'live': not fin, 'since': None if fin else a.get('since'),
                 'spans': [[s1, e1]] if s1 and e1 else [], 'tip': tip, 'tok': None, 'sp': None}
     items, seen = [], set()
@@ -3066,11 +3083,11 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             o_key = 'live' if any(x['live'] for x in subs) else subs[0]['spans'][0][1].strftime('%Y-%m-%d')
             own = []
             for sb in subs:
-                if not sb['tf']:
-                    continue
                 kx = tx_key(sb['tf'])
-                x = ax_path.get(kx) or ax_leaf.get(kx.rsplit('/', 1)[-1])
-                if x:
+                x = (ax_path.get(kx) or ax_leaf.get(kx.rsplit('/', 1)[-1])) if kx else None
+                if not x:
+                    sb['why'] = no_record(sb, usage_at)
+                else:
                     sb['sp'], sb['tok'] = sp_of([x]), num(x.get('tok'))
                     xt = t_of(x.get('at'))
                     if xt and x.get('min') is not None and sb['spans']:
@@ -3087,7 +3104,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
                           'kind': ps(subs[0]['sub']) if len(u_sub) == 1 else 'agents', 'live': lv,
                           'state': 'limit' if not lv and any(_in(wf_dir(x['tf']), lim_ids) for x in subs if wf_dir(x['tf'])) else None,
                           's': s0, 'e': e0, 'tok': (rsp or {}).get('tok'), 'cost': (rsp or {}).get('cost'), 'wall': rnd((e0 - s0).total_seconds() / 60), 'sp': rsp, 'oc': '', 'subs': subs,
-                          'names': [x['n'] for x in subs]})
+                          'why': '' if rsp else '\n'.join(_uniq([x['why'] for x in subs if x.get('why')])), 'names': [x['n'] for x in subs]})
 
     # the tree (owner 2026-12-06, session first): Day -> Session (the rollup of all below, each token once) -> Own turns (its Shells) ·
     # Workflows -> run -> Agents -> agent -> its Shells · Agents (the session's own Agent-tool agents) -> agent -> its Shells; runs of no
@@ -3297,11 +3314,11 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         sm = f'{n_cmd} commands' + (f' · {n_live} live' if n_live else '')
         return f"<div class='rgg cl' data-g='{gid}'>{line('sh1', 'Shells', sum7(all_c), [], 'Shells', lv, True, sm)}{''.join(grp_h)}</div>"
 
-    def vcol(o, tip, wall, s1=None):   # tokens · cost and time: one split cell each; no transcript: its elapsed time, no tokens
+    def vcol(o, tip, wall, s1=None, why=''):   # tokens · cost and time: one split cell each; no transcript: its elapsed time, no tokens
         if not o:
             ua = dt(usage_at) if usage_at else None
             cnt = bool(ua and s1 and ua < s1)
-            ttl = 'tokens are counted when the usage pass reaches this run' if cnt else 'no usage record: the agent started outside a workflow and no transcript of it was found (another tool, or not read yet)'
+            ttl = 'tokens are counted when the usage pass reaches this run' if cnt else e(why) or 'no usage record: the agent started outside a workflow and no transcript of it was found (another tool, or not read yet)'
             txt = f"Counting… (usage as of {ua.strftime('%H:%M')})" if cnt else 'No usage record'
             return f"{us.context_cell(None)}<span class='gc z' title='{ttl}'>{txt}</span><span class=gc>{f'{rnd(wall)} min' if wall is not None else '—'}</span>"
         return (f"{us.context_cell(o.get('cx'), tip.split(chr(10))[0])}{us.split_cell(o, 'tc', tip)}"
@@ -3313,9 +3330,9 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             hv0 = [list(hv[:3]) + [int(num(_ix(cnt, i)))] for i, hv in enumerate(hv0)]
 
         def mins(hv):   # a summing row: its rows' minutes added (parallel agents pass 60 per hour; owner 2026-12-07)
-            if cnt is None:
-                return f'{ps(nm)} · {rnd(hv[1])} min active'
-            return f'{ps(nm)} · {rnd(hv[1])} agent-min · {_ix(hv, 3) or 0} runs + agents'
+            if cnt is None:   # the name ends the title line: its numbers stay out of it
+                return f'{ps(nm)}\n{rnd(hv[1])} min active'
+            return f'{ps(nm)}\n{rnd(hv[1])} agent-min · {_ix(hv, 3) or 0} runs + agents'
         if not has_t:
             return re.sub(r"<i style='--a:0%' title='[^']*'></i>", '<i></i>', heat_cells(
                 hv0, h0, f'{ps(nm)}, minutes active per hour', lambda hv: mins(hv) + '\nno token record for this row (no usage record)', None, 'rn', now_at))
@@ -3359,7 +3376,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         lb = sb.get('lb') or (f"{ps(sb['n'])} · {task}" if task and ps(task) != ps(sb['n']) else agent_label(sb))
         role = ps(sb.get('sub')).split(',')[0].strip()
         sh = sb if full and (sb.get('sh') or sb.get('chips')) else None   # a row that opens: no link on its toggle (its run's Steps link)
-        return {'gid': gid, 'lb': link(pg, e(lb)) if pg and not sh else e(lb), 'txt': lb, 'tip': sb['tip'], 'live': sb.get('live'), 'm': mins_of(sb['spans'], h0), 'sp': sb.get('sp'),
+        return {'gid': gid, 'lb': link(pg, e(lb)) if pg and not sh else e(lb), 'txt': lb, 'tip': sb['tip'], 'live': sb.get('live'), 'm': mins_of(sb['spans'], h0), 'sp': sb.get('sp'), 'why': sb.get('why'),
                 'wall': rnd(sum((p[1] - p[0]).total_seconds() for p in sb['spans']) / 60) if sb['spans'] else None,
                 'chips': (f"<span class='chip k-{e(role)}'>{e(role)}</span>" if role else '') + (st_chip(sb['st']) if sb.get('st') else ''),
                 'small': f"<small>{when(sb.get('since'))}</small>" if sb.get('since') else '', 'shells': sh}
@@ -3368,7 +3385,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         r = map_rollup(kids)
         n_live = sum(1 for k in kids if k.get('live'))
         return {'gid': gid, 'lb': e(lb), 'txt': lb, 'tip': tip, 'live': bool(n_live), 'm': r['m'], 'c': r['c'], 'sp': r['sp'], 'wall': r['wall'], 'grp': True, 'kids': kids, 'noun': noun,
-                'oc': oc, 'open': open_, 'small': small or f"<small>{len(kids)} {noun}{f' · {n_live} running' if n_live else ''}</small>"}
+                'why': '\n'.join(_uniq([y for k in kids for y in ps(k.get('why')).split('\n') if y])[:4]), 'oc': oc, 'open': open_, 'small': small or f"<small>{len(kids)} {noun}{f' · {n_live} running' if n_live else ''}</small>"}
 
     def run_node(it, h0, full=True):   # a workflow run or a board run: kind chip, state, its agents (older days: on its steps page)
         pg = it['id'] in (pages or ())
@@ -3392,7 +3409,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         rsp = [x for x in it.get('act') or [] if x] or [[it['s'], it['e']]]
         oc = ' '.join(_uniq([o for o in ps(it['oc']).split(' ') if o] + [f'k-{kd}']))
         n = {'gid': gid, 'lb': e(lb), 'txt': lb, 'tip': f"{lb} · {ps(it['id'])}" + (f"\n{it['mandate']}" if it.get('mandate') else ''), 'live': it['live'], 'm': mins_of(rsp, h0),
-             'sp': it.get('sp'), 'wall': it.get('wall'), 's1': s, 'oc': oc, 'small': small,
+             'sp': it.get('sp'), 'wall': it.get('wall'), 's1': s, 'oc': oc, 'small': small, 'why': it.get('why'),
              'chips': f"<span class='chip k-{e(kd)}'>{e(kd)}</span>{stc}{link(it, 'steps') if pg else ''}"}
         if ag:
             n['kids'] = [grp_node(f'{gid}-ag', 'Agents', 'agents', ag, f'{lb}: its agents (a workflow step group or a board row each)')]
@@ -3424,9 +3441,9 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         sp = n.get('sp')
         hk = (sp or {}).get('hrs') or {}
         hv0 = [[int(m > 0), m, hk.get((h0 + _TD(hours=i)).strftime('%Y-%m-%d %H'))] for i, m in enumerate(n['m'])]
-        vc = (vcol(sp, us.split_tip(sp, n['txt']), n.get('wall'), n.get('s1')) if sp or not n.get('grp') else
-              f"{us.context_cell(None)}<span class='gc z' title='none of these runs has a usage record: each ran outside a workflow and no transcript of it was found "
-              f"(another tool, or not read yet); time: their elapsed minutes'>No usage record</span><span class=gc>{rnd(n.get('wall'))} min</span>")
+        vc = (vcol(sp, us.split_tip(sp, n['txt']), n.get('wall'), n.get('s1'), ps(n.get('why'))) if sp or not n.get('grp') else
+              f"{us.context_cell(None)}<span class='gc z' title='{e(n.get('why')) or 'none of these runs has a usage record: each ran outside a workflow and no transcript of it was found (another tool, or not read yet); time: their elapsed minutes'}"
+              f"'>No usage record</span><span class=gc>{rnd(n.get('wall'))} min</span>")
         return f"{cells(n['txt'], hv0, bool(hk), h0, now_at, n.get('c') if n.get('grp') else None)}{vc}"
 
     def render(n, h0, now_at, lv):
@@ -3471,7 +3488,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         r = map_rollup(roots)
         busy = [hi == n_d or r['m'][hi] > 0 for hi in range(24)]   # owner 2026-12-05: idle hours narrow
         hg = f" style='--hg:{' '.join('minmax(0,1fr)' if b else 'minmax(0,.3fr)' for b in busy)}'"
-        n_run = sum(1 for x in dg if x['live'] and x.get('grp') != 'sessions')
+        n_run = sum(1 for x in dg if x['live'] and not x.get('grp'))   # a run: not a session's own row, not the run-less agents' "Other" (the header counts runs)
         n_ses = sum(1 for n in roots if n['txt'] != 'No session')
         d_lb = 'Today' if td else d0.strftime('%a %d %b')   # the day row: its sessions summed in the same columns, folded or open (owner 2026-12-06)
         d_n = {'txt': d_lb, 'm': r['m'], 'c': r['c'], 'sp': r['sp'], 'wall': r['wall'], 'grp': True}
@@ -3728,7 +3745,7 @@ POPOVER_JS_BODY = (
     "f.appendChild(E('div','tp-px',cap(k.toLowerCase())));it.slice(0,6).forEach(function(s){var li=E('li');li.appendChild(E('i',w?'':'tp-in',w?'!':'i'));li.appendChild(E('span',null,s));ul.appendChild(li)}"
     ");if(it.length>6)ul.appendChild(E('li','tp-pmo','+'+(it.length-6)+' more'));f.appendChild(ul);return f}\r\nfunction tl(ps){return ps.length>=3&&ps.every(function(p){return/\\d/.test(p)&&p.length<=110})}"
     '\r\n// plain tip text -> title row (line 1: what · scope), stat tiles (the first line of 3+ numbers), breakdown tables ("<name> <value> (<pct>) · <extra>" lines,\r\n// an optional "<cols>:" header), "<header>:" + item lines, waste / note lines, " | " lists, long " · " lines as facts, click hints\r\nfunction rd(s){var L=s.replace(/\\r/g,\'\').split(\'\\n\').map(function(z){return z.trim()}'
-    ").filter(Boolean),t0,ps,ti=[],c,hint='',tlu=false,i=0,m,j,hd,rows,it,pp,dl;tp.textContent='';tp.className='';if(!L.length)return;\r\n  t0=L[0];ps=t0.split(' · ');\r\n  if(!tl(ps)){L.shift();"
+    ").filter(Boolean),t0,ps,ti=[],c,hint='',tlu=false,i=0,m,j,hd,rows,it,pp,dl;tp.textContent='';tp.className='';if(!L.length)return;\r\n  t0=L[0];ps=t0.split(' · ');\r\n  if(!tl(ps)||/^(\\d\\d:00|\\d{4}-\\d\\d-\\d\\d)( |$)/.test(t0)){L.shift();   // a cell's hour or day opens its title, never stat tiles\r\n"
     "if(t0.length>70||ps.length>3){while(ps.length>1&&ti.length<3&&ps[0].length<=32&&ps[0].indexOf(': ')<0)ti.push(ps.shift());if(!ti.length){if(ps.length>1&&ps[0].length<=90)ti=[ps.shift()];"
     "else if((c=CL.exec(t0))){ti=[c[1]];ps=[c[2]]}else{ti=[t0];ps=[]}}if(ps.length)L.unshift(ps.join(' · '))}else ti=ps;\r\n    c=E('div','tp-pt');c.appendChild(E('b',null,ti[0]));"
     "if(ti.length>1)c.appendChild(E('span',null,ti.slice(1).join(' · ')));tp.appendChild(c)}\r\n  if(!L.length){tp.classList.add('one');return}\r\n  for(var n0=0;i<L.length&&n0<400;n0++){var l=L[i];hd=null;"
@@ -3744,8 +3761,10 @@ POPOVER_JS_BODY = (
     "while(i<L.length&&KV.test(L[i])&&!NOTE.test(L[i])&&!HINT.test(L[i])&&!/:$/.test(L[i]));tp.appendChild(dl);continue}\r\n    tp.appendChild(E('p',null,l));i++}"
     "\r\n  if(hint)tp.appendChild(E('div','tp-ph',hint))}\r\nfunction render(s){try{rd(s)}catch(e){tp.textContent='';tp.className='';tp.appendChild(E('p',null,s))}}"
     "\r\n// an idle heat cell (bare, no title: page weight; owner 2026-12-07): its hour or day from a sibling's tip, and why it is empty"
-    "\r\nfunction idle(c){var g=c.parentNode,cs=g.children,x=[].indexOf.call(cs,c),dy=g.classList.contains('dy'),k,m,w='',q;"
-    "for(k=0;k<cs.length&&!w;k++){m=(dy?/^(\\d{4})-(\\d\\d)-(\\d\\d)/:/^(\\d\\d):00/).exec(cs[k].dataset.tip||cs[k].getAttribute('title')||'');if(!m)continue;"
+    "\r\nfunction idle(c){var g=c.parentNode,cs=[].slice.call(g.children),x=cs.indexOf(c),dy=g.classList.contains('dy'),o=g.closest('.rdg,.gks'),s='.hm'+(dy?'.dy':':not(.dy)')+'>i',i,k,m,w='',q;"
+    "\r\n  if(o)cs=cs.concat([].slice.call(o.querySelectorAll(s+'[title],'+s+'[data-tip]')));   // an all-idle row: a row on the same axis (its day group or table) tells the hour"
+    "\r\n  for(i=0;i<cs.length&&!w;i++){q=cs[i].parentNode;if(q.children.length!=g.children.length)continue;"
+    "m=(dy?/^(\\d{4})-(\\d\\d)-(\\d\\d)/:/^(\\d\\d):00/).exec(cs[i].dataset.tip||cs[i].getAttribute('title')||'');if(!m)continue;k=[].indexOf.call(q.children,cs[i]);"
     "if(dy){q=new Date(+m[1],m[2]-1,+m[3]+x-k);w=q.getFullYear()+'-'+('0'+(q.getMonth()+1)).slice(-2)+'-'+('0'+q.getDate()).slice(-2)}else w=('0'+((+m[1]+x-k)%24+24)%24).slice(-2)+':00'}"
     "\r\n  c.dataset.tip=(w?w+' · ':'')+(g.getAttribute('aria-label')||'').split(/,| per day/)[0]+'\\n'+(dy?'0 or no record that day':'idle: nothing recorded in this hour')}"
     '\r\n// the holder of a tip: data-tip, else a title moved to data-tip (no native tooltip next to the popover; an empty element keeps its name)\r\nfunction src(n){for(;n&&n.nodeType==1&&n!==d.body;'

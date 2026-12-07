@@ -355,7 +355,7 @@ def save_dash_row_cache(c, full=False):
 
 
 # ---- live: the served page's event stream (GET /events) and in-place swap (kit-admin.md "Dashboard")
-LIVE_JS = r"""(function(){var d=document,c=d.getElementById('lvs'),a=d.getElementById('age');if(!c||!a)return;var t0=window.KC_T0||Date.now(),rs=Math.max(5,+c.dataset.rs||30)*1e3,tm,es=null,gone=0,fails=0,ok=Date.now(),sw=0,pend=0,at0=a.dataset.at,nx=d.getElementById('nx');
+LIVE_JS = r"""(function(){var d=document,c=d.getElementById('lvs'),a=d.getElementById('age');if(!c||!a)return;var t0=window.KC_T0||Date.now(),rs=Math.max(5,+c.dataset.rs||30)*1e3,tm,es=null,gone=0,fails=0,ok=Date.now(),sw=0,pend=0,sg=0,at0=a.dataset.at,nx=d.getElementById('nx');
 function kcT(s){var t=new Date(s);return ('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2)}
 function kcHm(s){return isNaN(new Date(s))?'':'as of '+kcT(s)}
 function kcState(n,ok,at,hb,rs,st){return n-ok>3*rs+1e4?'the dashboard server did not answer since '+kcT(ok):(st!=null?st:n-new Date(at)>2*hb*6e4)?'server up, last data '+kcT(at)+' (older than 2 x '+hb+' min heartbeat)':''}
@@ -364,8 +364,8 @@ function kcChip(){if(fails)return;var w=kcState(Date.now(),ok,sw&&sw.at?sw.at:at
 function kcHead(s){if(!s||!s.at)return;a.dataset.at=s.at;if(s.nextMin)a.dataset.next=s.nextMin;var dn=s.osNext?(new Date(s.osNext)-new Date(s.at))/6e4:s.nextMin;if(nx&&dn){nx.dataset.dn=dn;nx.dataset.due=kcT(new Date(s.at).getTime()+dn*6e4)}if(window.kcU)kcU()}
 function kcAsOf(ck,at){[].forEach.call(d.querySelectorAll('details.sec>summary>.asof'),function(s){var n=s.parentNode.parentNode.id.slice(4);s.textContent=kcHm(ck&&(ck[n]||n=='internals'&&ck.trends)||at)})}
 function kcNewer(sec,t0){for(var n in sec)if(sec[n]&&sec[n][0]/1e6>t0)return n;return ''}
-kcAsOf(null,at0);setInterval(kcChip,1e4);
-function kcBusy(){return !window.kcAr||!kcAr()||!!d.querySelector('dialog[open],tr.ed')||!!(d.activeElement&&d.activeElement.matches('input,textarea,select'))}
+kcAsOf(null,at0);setInterval(function(){kcChip();if(pend&&!sg&&!kcBusy()){sg=1;kcSwap().then(function(){sg=0},function(){sg=0})}},1e4);   // a held swap runs once the page is free again
+function kcBusy(){return !window.kcAr||!kcAr()||!!d.querySelector('dialog[open],tr.ed,#tip.pin:not([hidden])')||!!(d.activeElement&&d.activeElement.matches('input,textarea,select'))}
 function kcDraw(j){sw=j.sweep||0;ok=Date.now();kcHead(sw);var nw=kcNewer(j.sections||{},t0);pend=!!nw;if(!nw)kcAsOf(j.checked,at0);kcChip();
  if(nw&&!kcBusy())return kcSwap()}
 function kcSig(){return window.AbortSignal&&AbortSignal.timeout?AbortSignal.timeout(rs):null}
