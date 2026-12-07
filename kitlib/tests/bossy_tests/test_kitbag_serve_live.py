@@ -111,5 +111,5 @@ def test_dash_live_keeps_board_keys_and_the_usage_window(monkeypatch):
     monkeypatch.setattr(usage, 'stats_cutoff', lambda: 'cut')
     monkeypatch.setattr(usage, 'usage_since', lambda res, cut: {'from': res, 'cut': cut})
     dl = dash_live.dash_live()
-    assert dl['boardLive'] == [{'agent': 'a-1', 'type': None, 'run': 'r', 'area': None, 'transcript': None, 'joined': None, 'beat': 'b', 'spend': None}]
+    assert dl['boardLive'] == [{'agent': 'a-1', 'type': None, 'run': 'r', 'area': None, 'transcript': None, 'joined': None, 'beat': 'b', 'spend': None, 'tool': None, 'session': None}]
     assert dl['usage'] == {'from': {'days': [1, 2]}, 'cut': 'cut'}
