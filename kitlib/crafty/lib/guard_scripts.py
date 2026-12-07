@@ -555,7 +555,7 @@ def py_json_walk(code, doc, cap=400, budget=60000):
         if isinstance(n, ast.Call):
             f, kws = n.func, {k.arg: k.value for k in n.keywords}
             if isinstance(f, ast.Attribute) and f.attr in ('load', 'loads') and isinstance(f.value, ast.Name) and f.value.id == 'json':
-                return doc
+                return _J_UNK if set(kws) - {'encoding'} else doc   # a hook or decoder class makes other values
             name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ''
             if name in ('exit', 'quit', '_exit'):
                 raise _JsonFlow('end')
@@ -646,8 +646,8 @@ def py_json_walk(code, doc, cap=400, budget=60000):
                 ev(c)
         return _J_UNK
 
-    def breaks(node):
-        return any(isinstance(x, (ast.Break, ast.Continue, ast.Return, ast.Raise)) or
+    def breaks(node, stop=False):
+        return any(isinstance(x, (ast.Break, ast.Return, ast.Raise) if stop else (ast.Break, ast.Continue, ast.Return, ast.Raise)) or
                    (isinstance(x, ast.Call) and (getattr(x.func, 'attr', '') or getattr(x.func, 'id', '')) in ('exit', 'quit', '_exit')) for x in ast.walk(node))
 
     def run(body):
@@ -666,8 +666,8 @@ def py_json_walk(code, doc, cap=400, budget=60000):
                 t = ev(s.test)
                 if t is _J_UNK:
                     stored(s)
-                    if breaks(s):
-                        raise _JsonFlow('continue')
+                    if breaks(s):   # an undecided break or exit may stop the loop: later items stay unread
+                        raise _JsonFlow('end' if breaks(s, stop=True) else 'continue')
                 else:
                     run(s.body if t else s.orelse)
             elif isinstance(s, ast.For):

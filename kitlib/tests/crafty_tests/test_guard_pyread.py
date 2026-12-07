@@ -43,7 +43,10 @@ def test_reads_run_on_the_real_document(tmp_path):
     assert 'a loop cannot walk it' in read("for x in d['n']:\n print(x)")['deny']
     for ok in ("print([b.get('type') for p in d['pages'] for b in p['blocks']])", "print([b['type'] for b in d['pages'][0]['blocks'] if 'type' in b])",
                "for a in d['adapters'].values():\n if isinstance(a, dict): print(a['gaps'])", "print(next((b for b in d['pages'][0]['blocks'] if b['type'] == 'hero'), None))",
-               "for b in d['pages'][0]['blocks']:\n if cond(b): continue\n print(b['type'])", "print(d['n'] + 1, d['pages'][-1]['path'])"):
+               "for b in d['pages'][0]['blocks']:\n if cond(b): continue\n print(b['type'])", "print(d['n'] + 1, d['pages'][-1]['path'])",
+               "for i, b in enumerate(d['pages'][0]['blocks']):\n print(b['type'])\n if i >= 0: break",
+               "import sys\nk = 0\nfor b in d['pages'][0]['blocks']:\n print(b['type'])\n k += 1\n if k == 1: sys.exit()",
+               "import types\nd = json.loads(json.dumps(d), object_hook=lambda o: types.SimpleNamespace(**o))\nprint(d.pages)"):
         assert read(ok) is None, ok   # tested, stopped early or decided elsewhere: no guess
     assert 'deny' not in read("show(d)\nprint(d['made-by-show'])")   # a call may have changed the data: the old note only
 
