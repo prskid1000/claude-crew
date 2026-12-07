@@ -260,8 +260,8 @@ def _line(rec, ln, gap):
     rec['lastId'], rec['lastU'] = mid, uu
 
 
-def scan_file(path, rec, left, gap):
-    """One transcript: rec advanced over its new whole lines; unchanged size + mtime: no read. left = [bytes] (shared budget)."""
+def scan_file(path, rec, left, gap, now_s=None):
+    """One transcript: rec advanced over its new whole lines; unchanged size + mtime: no read. left = [bytes] (shared budget); now_s: prune clock (epoch s)."""
     try:
         size, mt = osp.getsize(path), osp.getmtime(path)
     except OSError:
@@ -281,17 +281,17 @@ def scan_file(path, rec, left, gap):
             rec['off'] += end + 1
             for ln in b[:end].decode('utf-8', 'replace').split('\n'):
                 _line(rec, ln, gap)
-    rec['size'], rec['mt'] = size, mt
-    cut = _day(datetime.datetime.now().timestamp() - 15 * 86400)
+    rec['size'], rec['mt'], now_s = size, mt, now_s or datetime.datetime.now().timestamp()   # history's now, so a pinned clock prunes alike
+    cut = _day(now_s - 15 * 86400)
     rec['d'] = {k: v for k, v in rec['d'].items() if k >= cut}
     rec['tmd'] = {k: v for k, v in (rec.get('tmd') or {}).items() if k >= cut}
-    h_cut = _day(datetime.datetime.now().timestamp() - 2 * 86400)
-    d_cut = _day(datetime.datetime.now().timestamp() - 8 * 86400)   # hour cells of the Runs map's older days (7) too; shell calls: 2 days
+    h_cut = _day(now_s - 2 * 86400)
+    d_cut = _day(now_s - 8 * 86400)   # hour cells of the Runs map's older days (7) too; shell calls: 2 days
     rec['h'] = {k: v for k, v in rec['h'].items() if k >= d_cut}
     rec['ht'] = {k: v for k, v in (rec.get('ht') or {}).items() if k >= d_cut}
     rec['tmh'] = {k: v for k, v in (rec.get('tmh') or {}).items() if k >= d_cut}
     rec['sh'] = {k: v for k, v in (rec.get('sh') or {}).items() if k >= h_cut}
-    rec['pend'] = {k: v for k, v in (rec.get('pend') or {}).items() if v[0] >= datetime.datetime.now().timestamp() - 86400}   # a call with no result in a day: dropped
+    rec['pend'] = {k: v for k, v in (rec.get('pend') or {}).items() if v[0] >= now_s - 86400}   # a call with no result in a day: dropped
     rec['tu'] = {k: v for k, v in (rec.get('tu') or {}).items() if v[0] >= h_cut}   # gone with its hour's entry: never sampled
     return rec
 
@@ -436,7 +436,7 @@ def history(now=None, dirs=None, starts=None, cache_file=None, days=14, budget=S
         budget = 10 ** 12   # a version bump re-reads every transcript: one go (~20 s once), so the map never shows half-read hours for ~10 sweeps
     left, out, keep, agents = [budget], [], {}, []
     for f in every:
-        rec = scan_file(f, cache.get(f), left, gap)
+        rec = scan_file(f, cache.get(f), left, gap, now.timestamp())
         if rec:   # None: the file went between glob and read
             keep[f] = rec
     cpu = jsonio.read_json(osp.join(osp.dirname(cf), 'shell-cpu.json'), {})   # cpu_file() beside the cache
