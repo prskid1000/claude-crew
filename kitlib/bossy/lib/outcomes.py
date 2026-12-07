@@ -1818,7 +1818,7 @@ def regressions(new, sig):
     reg_sim, back = util.fparam('similarity.wordOverlap', None, 'regression'), []
     for x in new:
         w = word_set(x.get('text'))
-        r = next((r for r in retired if r['skill'] == x.get('skill') and r['at'] < (_at(x.get('at')) or MIN) and overlap(r['words'], w) >= reg_sim), None)
+        r = next((r for r in retired if x.get('skill') in str(r['skill']).split(',') and r['at'] < (_at(x.get('at')) or MIN) and overlap(r['words'], w) >= reg_sim), None)
         if r:
             back.append(f"{x.get('skill')}: {_cut(x.get('text'), 100)} <- retired: {_cut(r['text'], 100)}")
     return back

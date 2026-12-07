@@ -48,10 +48,30 @@ def test_duplicate_bumps_similar_asks(kit_env):
     _note('wt-sync', 'rebase the worktree with wt sync before every push to main')
     rc, msg = notes.save('rebase the worktree with wt sync before every push', ['devy'])
     assert rc == 0 and msg.startswith('DUPLICATE kit/wt-sync hits 2'), msg
-    rc, msg = notes.save('rebase the worktree before editing shared files', ['devy'])
-    assert rc == 1 and msg.startswith('SIMILAR kit/wt-sync'), msg
-    rc, msg = notes.save('rebase the worktree before editing shared files', ['devy'], new=True)
+    rc, msg = notes.save('rebase the worktree with wt sync before every push to main', ['devy'], level='user', nid='wt-sync')
+    assert rc == 0 and msg.startswith('SAVED user/wt-sync') and 'replaces kit/wt-sync' in msg, msg   # an override is no duplicate of itself
+    rc, msg = notes.save('rebase the worktree with wt sync before editing files', ['devy'])
+    assert rc == 1 and msg.startswith('SIMILAR ') and 'wt-sync' in msg, msg
+    rc, msg = notes.save('rebase the worktree with wt sync before editing files', ['devy'], new=True)
     assert rc == 0 and msg.startswith('SAVED kit/'), msg
+
+
+def test_pending_folds_into_worktree_notes(kit_env, monkeypatch):
+    from _kit import notes
+    rc, msg = notes.save('alpha beta gamma delta epsilon', ['devy'])
+    assert rc == 0 and 'pending' in msg, msg   # the live clone stays clean
+    monkeypatch.setattr(notes, 'is_worktree', lambda kit=None: True)
+    monkeypatch.setattr(notes.proc, 'git', lambda *a: type('R', (), {'code': 1})())   # not on origin/main yet
+    assert notes.fold()[0] == 0 and notes.fold()[0] == 0
+    kit = [n for n in notes.load_all() if n['level'] == 'kit']
+    assert [n['pending'] for n in kit] == [False] and kit[0]['status'] == 'ok'   # one tracked copy, reviewed
+
+
+def test_project_name_is_one_folder():
+    from _kit import notes
+    ns, _ = notes.lessons_to_notes('## crafty, revy\n- [ship] do x -> y (3×)\n### Project: RM/HM web (shared)\n- z -> w\n', [], 'm', set())
+    assert ns[0]['roles'] == ['crafty', 'revy'] and ns[0]['phases'] == ['ship'] and ns[0]['hits'] == 3
+    assert ns[1]['project'] == 'rm-hm-web-shared' and notes.proj_slug('../x') == 'x'
 
 
 def test_org_term_refused_at_kit_and_default_levels(kit_env, monkeypatch):

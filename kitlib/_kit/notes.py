@@ -5,7 +5,7 @@ layer: <state>/notes/org/, <state>/notes/project/<p>/), <state>/notes/user/, <st
 <state>/notes/pending/ (a kit note saved on the live clone, until /tidy folds it), <state>/notes/use.json (hits).
 Outputs: note files, use.json, one 'retired' signals row per retired note.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L14 model · L130 select · L190 write · L415 roles · L506 tidy · L547 migrate"""
+Sections: L14 model · L135 select · L195 write · L429 roles · L520 tidy · L561 migrate"""
 import json, os, re, time
 import os.path as osp
 
@@ -49,10 +49,15 @@ def roots(kit=None):
             'user': [(osp.join(st, 'user'), False)], 'machine': [(osp.join(st, 'machine'), False)]}
 
 
+def proj_slug(p):
+    """A project name as one safe folder name ('RM/HM web' -> 'rm-hm-web')."""
+    return re.sub(r'[^a-z0-9.-]+', '-', str(p or '').lower()).strip('-.')
+
+
 def folder(level, project='', kit=None):
     """The folder a new note of <level> goes to (a kit note on the live clone: pending), with its pending flag."""
     d, pend = roots(kit)[level][0 if level != 'kit' or is_worktree(kit) else 1]
-    return (osp.join(d, project) if level == 'project' else d), pend
+    return (osp.join(d, proj_slug(project)) if level == 'project' else d), pend
 
 
 def parse(text):
@@ -143,7 +148,7 @@ def matches(n, roles=(), phase='', projects=()):
 def rank(n, u, phase='', projects=()):
     """Sort key: protected, kind, matched selectors, level (machine first), hits, newest."""
     sel = bool(n['phases'] and phase) + bool(n['project'] and projects)
-    return (not n['protect'], KINDS.index(n['kind']) if n['kind'] in KINDS else len(KINDS), -sel, -LEVELS.index(n['level']), -hits(n, u),
+    return (not n['protect'], KINDS.index(n['kind']) if n['kind'] in KINDS else len(KINDS), n['status'] == 'new', -sel, -LEVELS.index(n['level']), -hits(n, u),
             [-ord(c) for c in n['updated']], n['id'])
 
 
@@ -288,14 +293,20 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
     if level == 'kit' and org:
         return 1, f"REFUSED org term: a kit note is generic (no org, product, vendor or stack name, no --project): rerun with --level {'project' if project else 'org'}"
     level = level or pick_level(source, project, org)
+    project = proj_slug(project)
     if level == 'project' and not project:
         return 2, 'note save: --level project needs --project <name>'
     bad = check(body) if check else []
     if bad:
         return 2, 'note save: over the templates.md "Writing standards" note cap: ' + '; '.join(bad)
     notes = load_all(kit)
+    if replaces:   # a refused retire must not leave both notes live
+        old = get(replaces, kit=kit)
+        no = _locked_why(old, kit, source.split(':')[0]) if old else f'note save: no note {replaces}'
+        if no:
+            return 1, no
     if not new and not replaces:
-        near = sorted(((overlap(body, n['body']), n) for n in notes if n['body'] and (not roles or not n['roles'] or any(_in(r, n['roles']) for r in roles))),
+        near = sorted(((overlap(body, n['body']), n) for n in notes if n['body'] and n['id'] != nid and (not roles or not n['roles'] or any(_in(r, n['roles']) for r in roles))),
                       key=lambda x: (-x[0], x[1]['id']))
         if near and near[0][0] >= DUP:
             n = near[0][1]
@@ -357,7 +368,10 @@ def retire(nid, why, level='', kit=None, by='agent'):
     if no:
         return 1, no
     os.remove(n['path'])
-    log.write_log('signals', '', {'skill': ','.join(n['roles']) or 'kit', 'kind': 'retired', 'text': n['body'].split('\n')[0], 'ref': why, 'source': 'note'})
+    f = paths.kit_path('signals', create=True, kit=paths.main_clone(kit or paths.KIT_DIR))   # a worktree's own .state is lost with it
+    row = {'at': log.kit_stamp(), 'skill': ','.join(n['roles']) or 'kit', 'kind': 'retired', 'text': n['body'].split('\n')[0], 'ref': why, 'source': 'note'}
+    with jsonio.locked(f), open(f, 'a', encoding='utf-8', newline='\n') as fh:
+        fh.write(json.dumps(row, ensure_ascii=False) + '\n')
     return 0, f"RETIRED {n['level']}/{nid} ({why})"
 
 
@@ -559,7 +573,7 @@ def lessons_to_notes(text, days, source, taken):
             roles, project, cur, body_on = [x.strip() for x in ln[3:].split(',') if x.strip()], '', None, True
         elif ln.startswith('### '):
             m = re.match(r'^### Project:\s*(.+?)\s*$', ln, re.I)
-            project, cur = (m.group(1) if m else ''), None
+            project, cur = (proj_slug(m.group(1)) if m else ''), None
             dropped += [] if m else [ln]
         elif ln.startswith('- ') and roles:
             body = ln[2:].strip()

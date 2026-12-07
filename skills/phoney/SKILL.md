@@ -28,7 +28,7 @@ description: "Load when: an Android phone lane is needed: devy's local test with
 - Only a clean origin/<app.branch> HEAD or a lane branch (`lane/*`) replaces an APK; else a side APK (`acquire -Apk <path>`).
 
 ## App-lane steps (devy and checky)
-- A0. `kitbag.py note inject --role android-swarm`.
+- A0. `kitbag.py note inject --role phoney`.
 - A1. `phoney.py acquire -Agent <id> -Lane <name> [-Holder <board code>] [-Apk local]`: returns at once if yours, else waits
   its fair turn, boots it through the memory gate, installs the app ("installed: updated" / a side APK = log in again; local
   APK: pick the app's local-server setting at login, per org lessons). Prints serial, login, notes, app commit, `caps`,
@@ -52,7 +52,7 @@ description: "Load when: an Android phone lane is needed: devy's local test with
   it runs). Off by default: `swarm.config.json` `"events": true`.
 
 ## Lead steps
-- L0. `kitbag.py note inject --role android-swarm`; `swarm.config.json` once.
+- L0. `kitbag.py note inject --role phoney`; `swarm.config.json` once.
 - L1. Lane APK: `phoney.py build` (memory gate; fast-forwards a clean checkout to `origin/<branch>`; refuses a branch without
   `app.branch`); a side checkout writes `app-<branch>-<commit>.apk` unless `-Shared`.
 - L2. `phoney.py avd create` once per machine (a lane with `avd`: none). Stuck or corrupt lane: `avd reset -Lanes <name>

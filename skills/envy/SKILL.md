@@ -53,7 +53,7 @@ python -X utf8 $L logs -Env <env> -Service <svc> [-Grep <re>] [-Since <min>]; py
 python -X utf8 $L promote -Env <env> -Agent <id> -Branch <branch> -Note "<goals passed>"   # 5. every goal passed (pre-staging stamp)
 python -X utf8 $L release -Env <env> -Agent <id>                                     # 6. always, also on early stop
 ```
-0. `kitbag.py note inject --role local-env`.
+0. `kitbag.py note inject --role envy`.
 1-2. `deploy` prints LIVE r<n> | REFUSED | REJECTED | ROLLED BACK; "[<env>-<bird>] lane k": test there (target
    `<target>-<bird>`). REFUSED: `crafty.py wt sync`, resolve, deploy again. REJECTED / ROLLED BACK: message + `logs`, fix,
    deploy again.
