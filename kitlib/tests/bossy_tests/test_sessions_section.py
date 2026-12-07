@@ -158,6 +158,11 @@ def test_no_record_reason(kit_env):
     assert 'no transcript was matched' in row(tool='') and 'board session kitty-x-1a2b' in row(tool='')   # a default-tool row: not matched
     assert 'transcript agent-a1.jsonl is not in the usage pass of 12-04 09:30' in row(tf='C:\\p\\subagents\\agent-a1.jsonl')   # found, not read yet
     assert all('time: board joined -> last beat' in row(**k) for k in ({'tool': 'nosuchtool'}, {}, {'tf': 'a.jsonl'}))   # the time's source, every case
+    from bossy.lib import supervise_resources as sr
+    j = {'at': '2026-12-04T09:30:00', 'next': '', 'flags': [], 'agents': [], 'sessions': [], 'shells': [], 'stats': {}, 'boardLive': [
+        {'agent': 'kitty-x', 'type': 'kitty', 'run': 'r9', 'joined': '2026-12-04T09:00:00', 'beat': '2026-12-04T09:29:00', 'tool': 'nosuchtool', 'session': 'kitty-x-1a2b'}]}
+    s = sr.format_supervise_html(j, parts=True, only=('runs',))['secs']['runs']
+    assert s.count('tool &#39;nosuchtool&#39;, which has no transcript reader') >= 2 and '1 runs running' in s   # on the agent's cell and its run's
 
 
 def test_cmd_label():
