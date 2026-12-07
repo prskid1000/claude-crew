@@ -229,8 +229,8 @@ def write_dash_files(j, d, only=()):
     for sk, html in pt['secs'].items():
         tm = sec_pack(lane(html))
         put(osp.join(dd, f'{sk}.js'), f"kcSec({_js(sk)},{_js(tm['h'])},{_js(tm['t'])})")
+    put(osp.join(dd, 'index.html'), lane(pt['shell']))   # every refresh: a kit update's CSS / JS reaches the page with its new sections
     if not only or _OUT:
-        put(osp.join(dd, 'index.html'), lane(pt['shell']))
         for f in os.listdir(dd):   # a section the shell no longer loads
             if f.endswith('.js') and f[:-3] not in pt['names']:
                 try:

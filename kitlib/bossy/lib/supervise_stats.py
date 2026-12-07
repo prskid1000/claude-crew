@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers live in supervise_resources (`write_
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22 helpers · L142 gate · L253 waits · L341 cpu · L464 writes (owner 2026-11-18 · L1338 flags · L1394 shells ·
-  L1550 parity + faults · L1628 cards · L3486 page assets
+  L1550 parity + faults · L1628 cards · L3499 page assets
 """
 import datetime, html, json, os, re, sys, time
 import os.path as osp
@@ -2853,13 +2853,16 @@ def sp_sum(ss):
 
 def map_rollup(nodes):
     """A summing row of the Runs map (a session, "Workflows", "Agents", "N more"; owner 2026-12-06): per hour its rows' minutes added,
-    tokens, cost, time and wall added, the highest context peak. nodes = [{'m': [24 minutes], 'sp': record or None, 'wall': minutes}]."""
+    tokens, cost, time and wall added, the highest context peak; 'c': per hour the rows active (a summing row's own 'c', else 1).
+    nodes = [{'m': [24 minutes], 'sp': record or None, 'wall': minutes, 'c': [24 counts] or absent}]."""
     sps = [n['sp'] for n in nodes if n.get('sp')]
     sp = sp_sum(sps) if sps else None
     wall = float(sum(num(n.get('wall')) for n in nodes))
     if sp:
         sp['wall'] = wall
-    return {'m': [float(sum(num(_ix(n.get('m'), i)) for n in nodes)) for i in range(24)], 'sp': sp, 'wall': wall}
+    cnt = lambda n, i: int(num(_ix(n['c'], i))) if n.get('c') else int(num(_ix(n.get('m'), i)) > 0)
+    return {'m': [float(sum(num(_ix(n.get('m'), i)) for n in nodes)) for i in range(24)], 'sp': sp, 'wall': wall,
+            'c': [sum(cnt(n, i) for n in nodes) for i in range(24)]}
 
 
 def shell_cmds(shell_maps, keys):
@@ -3303,14 +3306,24 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         return (f"{us.context_cell(o.get('cx'), tip.split(chr(10))[0])}{us.split_cell(o, 'tc', tip)}"
                 f"{us.split_cell(o, 'time', us.split_tip({k: o.get(k) for k in ('tm', 'tmN', 'tmAll', 'min', 'wall')}))}")
 
-    def cells(nm, hv0, has_t, h0, now_at):   # an hour cell: minutes active (lower) under that hour's output tokens (upper; the row's peak)
+    def cells(nm, hv0, has_t, h0, now_at, cnt=None):   # an hour cell: minutes active (lower) under that hour's output tokens (upper; the row's peak)
         pk = max(1.0, _max0(num(_ix(hv[2], 1)) for hv in hv0))
+        if cnt is not None:
+            hv0 = [list(hv[:3]) + [int(num(_ix(cnt, i)))] for i, hv in enumerate(hv0)]
+
+        def mins(hv):   # a summing row: its rows' minutes added (parallel agents pass 60 per hour; owner 2026-12-07)
+            if cnt is None:
+                return f'{ps(nm)} · {rnd(hv[1])} min active'
+            return f'{ps(nm)} · {rnd(hv[1])} agent-min · {_ix(hv, 3) or 0} runs + agents'
         if not has_t:
-            return re.sub(r"<i style='--a:0%' title='[^']*'></i>", '<i></i>', heat_cells(hv0, h0, f'{ps(nm)}, minutes active per hour', lambda hv: f'{ps(nm)} · {rnd(hv[1])} min active', None, 'rn', now_at))
+            return re.sub(r"<i style='--a:0%' title='[^']*'></i>", '<i></i>', heat_cells(
+                hv0, h0, f'{ps(nm)}, minutes active per hour', lambda hv: mins(hv) + '\nno token record for this row (no usage record)', None, 'rn', now_at))
 
         def tip(hv):
-            s = f'{ps(nm)} · {rnd(hv[1])} min active'
-            if hv[2] is not None:
+            s = mins(hv)
+            if hv[2] is None:
+                s += '\nno token record for this hour (no model call in it was read)'
+            else:
                 t8 = list(hv[2])
                 s += '\n' + us.split_tip({'in': _ix(t8, 0), 'out': _ix(t8, 1), 'cr': _ix(t8, 2), 'cw': _ix(t8, 3), 'cs': t8[4:8], 'tok': 1})
             return s
@@ -3353,7 +3366,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
     def grp_node(gid, lb, noun, kids, tip, oc='', open_=False, small=''):   # a summing row over its rows (counted once: map_rollup)
         r = map_rollup(kids)
         n_live = sum(1 for k in kids if k.get('live'))
-        return {'gid': gid, 'lb': e(lb), 'txt': lb, 'tip': tip, 'live': bool(n_live), 'm': r['m'], 'sp': r['sp'], 'wall': r['wall'], 'grp': True, 'kids': kids, 'noun': noun,
+        return {'gid': gid, 'lb': e(lb), 'txt': lb, 'tip': tip, 'live': bool(n_live), 'm': r['m'], 'c': r['c'], 'sp': r['sp'], 'wall': r['wall'], 'grp': True, 'kids': kids, 'noun': noun,
                 'oc': oc, 'open': open_, 'small': small or f"<small>{len(kids)} {noun}{f' · {n_live} running' if n_live else ''}</small>"}
 
     def run_node(it, h0, full=True):   # a workflow run or a board run: kind chip, state, its agents (older days: on its steps page)
@@ -3413,7 +3426,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         vc = (vcol(sp, us.split_tip(sp, n['txt']), n.get('wall'), n.get('s1')) if sp or not n.get('grp') else
               f"{us.context_cell(None)}<span class='gc z' title='none of these runs has a usage record: each ran outside a workflow and no transcript of it was found "
               f"(another tool, or not read yet); time: their elapsed minutes'>No usage record</span><span class=gc>{rnd(n.get('wall'))} min</span>")
-        return f"{cells(n['txt'], hv0, bool(hk), h0, now_at)}{vc}"
+        return f"{cells(n['txt'], hv0, bool(hk), h0, now_at, n.get('c') if n.get('grp') else None)}{vc}"
 
     def render(n, h0, now_at, lv):
         if n.get('more') is not None:   # the next page at this level
@@ -3435,7 +3448,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         rest = nodes[keep:]
         r = map_rollup(rest)
         mg = f'{gid}-m{keep}'
-        more = {'gid': mg, 'lb': e(f'{len(rest)} more {noun} · by tokens'), 'txt': f'{len(rest)} more {noun}', 'm': r['m'], 'sp': r['sp'], 'wall': r['wall'], 'grp': True,
+        more = {'gid': mg, 'lb': e(f'{len(rest)} more {noun} · by tokens'), 'txt': f'{len(rest)} more {noun}', 'm': r['m'], 'c': r['c'], 'sp': r['sp'], 'wall': r['wall'], 'grp': True,
                 'tip': f"summed: {', '.join(ps(x['txt']) for x in rest[:12])}{' …' if len(rest) > 12 else ''}", 'more': rest, 'noun': noun, 'oc': oc_join(rest)}
         return ''.join(render(n, h0, now_at, lv) for n in nodes[:keep]) + render(more, h0, now_at, lv)
     if not items:
@@ -3460,7 +3473,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         n_run = sum(1 for x in dg if x['live'] and x.get('grp') != 'sessions')
         n_ses = sum(1 for n in roots if n['txt'] != 'No session')
         d_lb = 'Today' if td else d0.strftime('%a %d %b')   # the day row: its sessions summed in the same columns, folded or open (owner 2026-12-06)
-        d_n = {'txt': d_lb, 'm': r['m'], 'sp': r['sp'], 'wall': r['wall'], 'grp': True}
+        d_n = {'txt': d_lb, 'm': r['m'], 'c': r['c'], 'sp': r['sp'], 'wall': r['wall'], 'grp': True}
         day_g.append(f"<div class='rgg rdg{'' if td else ' cl'}' data-g='rd-{dn}' data-oc='{e(oc_join(roots))}' data-fk='d{dn}'{hg}><div class='gk rgh rdh'><span class=gn>"
                      f"<button type=button class=rgb aria-expanded={'true' if td else 'false'}><span class=gn0>{d_lb}</span><span class=gcn>{n_ses} sessions"
                      f"{f' · {n_run} runs running' if n_run else ''}</span></button></span>{cols(d_n, h_d, n_d)}</div>"
@@ -3477,7 +3490,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
                     'a day -> its sessions (a main chat session: its own turns, the workflow runs and the agents it started; the session row adds them up, each token once) '
                     '-> a run -> its agents -> an agent\'s Shells (Kit scripts / Other programs -> commands); runs of no known session: No session · a cell = minutes active in that '
                     'clock hour (sage, lower part) under its output tokens (slate, upper part, shaded by the row\'s peak; hover: the hour\'s tokens and cost by type); a summing row adds '
-                    'its rows\' minutes · tokens · cost and time: a tile per type and the total · context peak: the largest context of one model call (bossy.py usage -Context) · '
+                    'its rows\' minutes (agent-min: parallel agents pass 60 per hour) · tokens · cost and time: a tile per type and the total · context peak: the largest context of one model call (bossy.py usage -Context) · '
                     '"N more · by tokens": the rest summed, tap for the next 20 · kind chips filter the runs · a command: minutes running per hour, est. tokens (bytes / 4), time: '
                     'tools = CPU-busy, waiting = the rest of the sampled calls · narrow column: an idle hour · — = never recorded')
     return f"{u_old}{f'<div class=tgc>{flt}</div>' if flt else ''}<div class='gks w2 rtl' data-mk=runs-hour>{''.join(day_g)}</div>{leg}"

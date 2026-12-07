@@ -101,6 +101,7 @@ def test_map_rollup():
     assert r['m'][:3] == [65, 5, 0] and r['wall'] == 77   # "N more": each hour's minutes and the time added
     assert r['sp']['tok'] == 150 and r['sp']['cost'] == 1.5 and r['sp']['tm'] == [3, 0, 0, 0, 0, 67] and r['sp']['hrs'] == {'h': [2, 3, 4, 5, 0, 0, 0, 0]}
     assert r['sp']['cx']['pk'] == 900 and map_rollup([{'m': [], 'sp': None}])['sp'] is None   # the highest context peak; nothing recorded: None
+    assert r['c'][:3] == [2, 1, 0] and map_rollup([r, rows[0]])['c'][:2] == [3, 0]   # rows active per hour: a summing row brings its own count
 
 
 def test_day_parts_split(kit_env):
@@ -178,3 +179,14 @@ def test_coord_day_row():
     r = sr.coord_day_row(hx, ['2026-12-02', '2026-12-03', '2026-12-04'])[0]
     assert r['v'] == [None, 1.5, 1.0] and r['t'] == '2.5' and r['mk'] == 'coordinator-hours-day'   # the window's days only, never the lifetime 'active'
     assert sr.coord_day_row({}, ['2026-12-04']) == []
+
+
+def test_section_refresh_rewrites_shell(kit_env, tmp_path):
+    from bossy.lib import dash_live as dl
+    j = {'at': '2026-12-04T09:30:00', 'next': 'NEXT 5 min', 'flags': [], 'agents': [], 'sessions': SESS, 'shells': [], 'stats': {}}
+    shell = tmp_path / 'supervise-data' / 'index.html'
+    assert dl.write_dash_files(j, str(tmp_path), only=['runs'])['files'] >= 1 and shell.exists()   # a kit update's CSS reaches the page
+    shell.write_text('old', encoding='utf-8')
+    dl.write_dash_files(j, str(tmp_path), only=['runs'])
+    assert shell.read_text(encoding='utf-8') != 'old'
+    assert dl.write_dash_files(j, str(tmp_path), only=['runs'])['bytes'] == 0   # same bytes: no write
