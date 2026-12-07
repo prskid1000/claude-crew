@@ -30,4 +30,4 @@ One folder, feature or service; findings only, no code changes.
    `product_decision`, `effort`, `existing_notes`. The caller runs `devtools.py findings validate <file>` (= `schema
    problems: none`), `findings summary <file> --sources "<used>"`, `devtools.py doc` (HTML).
 6. Reviewer of the findings: accepted -> a /buildy brief (bossy step 2) or bug tasks; false positive -> a line in the
-   profile ("Known by-design" / "Review lessons"); a lesson for any codebase -> `bossy.py learn -Skill revy -Lesson "..."`.
+   profile ("Known by-design" / "Review lessons"); a lesson for any codebase -> `kitbag.py note save "..." --role revy`.

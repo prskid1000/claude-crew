@@ -12,7 +12,6 @@ or you are the coordinator running / repairing an env.
 
 | File | Read / run at |
 |---|---|
-| `<kit>/LESSONS.md` | step 0: `bossy.py learn -Read -Skill local-env` |
 | `envy.py`, `lib/*.py` | Steps 1-6; owner verbs: Rules |
 | `references/reference.md` | "Train and leases", "Lanes", "Config" (shape + example), "Speed and disk", "Cleanup": kitty / coordinator editing `localEnv`, owner verbs; a NOTICE, wait or lane you do not follow |
 | `references/db.md` | "DB marks, restore, seed", "DB temp", "DB buffer pool", "Tenants": datay, coordinator `mark` / `restore` / `seed` / `tenant` / `dbtemp`, a migration layer, DB drift |
@@ -54,7 +53,7 @@ python -X utf8 $L logs -Env <env> -Service <svc> [-Grep <re>] [-Since <min>]; py
 python -X utf8 $L promote -Env <env> -Agent <id> -Branch <branch> -Note "<goals passed>"   # 5. every goal passed (pre-staging stamp)
 python -X utf8 $L release -Env <env> -Agent <id>                                     # 6. always, also on early stop
 ```
-0. `bossy.py learn -Read -Skill local-env`.
+0. `kitbag.py note inject --role local-env`.
 1-2. `deploy` prints LIVE r<n> | REFUSED | REJECTED | ROLLED BACK; "[<env>-<bird>] lane k": test there (target
    `<target>-<bird>`). REFUSED: `crafty.py wt sync`, resolve, deploy again. REJECTED / ROLLED BACK: message + `logs`, fix,
    deploy again.

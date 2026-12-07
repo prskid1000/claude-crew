@@ -964,7 +964,7 @@ def backup_files(full=False):
     kit = _root()
     cfg, ex = _read(config.conf().config_file), _read(osp.join(kit, 'kitlib', 'crafty', 'kit.example.json'))
     rd = osp.join(kit, 'rules')
-    names = [x for x in list(_get(cfg, 'localOnly') or []) + ['skills/crafty/kit.local.json', 'settings.local.json', 'ROLES.local.md', 'LESSONS.local.md']
+    names = [x for x in list(_get(cfg, 'localOnly') or []) + ['skills/crafty/kit.local.json', 'settings.local.json', 'ROLES.local.md']
              + [n for n, _ in _props(_get(ex, 'localFiles')) if not n.startswith('_')]
              + [f'rules/{f}' for f in (os.listdir(rd) if osp.isdir(rd) else []) if '.local.' in f and osp.isfile(osp.join(rd, f))] if x]
     clean = [n.replace('\\', '/').strip('/') for n in names]

@@ -27,8 +27,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L43 coverage · L61 paths · L74 state · L122 the one name normaliser (owner 2026-11-25) · L292 kitlog · L410 load ·
-  L1001 lint · L1429 lint command · L1741 audit · L1873 registry · L1935 runOn · L1994 tools · L2082 parity · L2781 arch lint ·
-  L3017 prose · L3124 code · L3316 sections · L3441 budget · L3462 migrate · L3726 plugins · L3870 state lint · L4060 main"""
+  L1002 lint · L1412 lint command · L1724 audit · L1856 registry · L1918 runOn · L1977 tools · L2065 parity · L2764 arch lint ·
+  L3001 prose · L3108 code · L3300 sections · L3425 budget · L3446 migrate · L3710 plugins · L3854 state lint · L4044 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -410,11 +410,11 @@ def audited(script, argv, cli, task_of=None):
 # ---- load: kit files, the reach graph
 SKIP_DIRS = {'node_modules', '__pycache__', '.git', '.runtime', '.state', '.claude-runtime', 'worktrees', 'memory'}
 # outside the graph: git / legal files, assets (README images, never loaded by agents)
-REPO_ONLY = ('LICENSE', '.gitignore', '.gitattributes', '.github', 'assets')
-ASSETS = ('assets/',)   # outside the token budget and the file caps
+REPO_ONLY = ('LICENSE', '.gitignore', '.gitattributes', '.github', 'assets', 'notes')
+ASSETS = ('assets/', 'notes/')   # outside the per-file token budget and the file caps (a note: one fact, capped where it loads: START-BUDGET, NOTE-CAP)
 # caps: content = read by agents / people; plumbing = read only by git, CI, harness
 PLUMBING = ('LICENSE', '.gitignore', '.gitattributes', '.githooks/', '.github/', 'settings.json')
-START_CAP = 12000   # what one role loads at start (always-loaded + its agent file + its skill + its lessons; lint START-BUDGET)
+START_CAP = 12000   # what one role loads at start (always-loaded + its agent file + its skill + its step-0 notes; lint START-BUDGET)
 
 CONF_DOC = 'skills/crafty/references/configuration.md'   # every config key's row (lint CONFIG-UNDOC, scaffold, audit scan)
 DOCS = ('README.md', 'docs/')   # people's docs: README ('docs/' reserved) (budget 'doc', no Files-index pointer)
@@ -459,47 +459,53 @@ def start_standing(k):
     """Tokens of the approved standing rules (decide rules writes them; every session loads them; never cut)."""
     return (len((read(osp.join(k.dir, STANDING_MD)) or '').encode('utf-8')) + 3) // 4
 
+def step0_roles(k, agent, skill):
+    """The --role values of the `note inject --event start` the agent file runs (else its skill's step 0; else agent + skill)."""
+    for f in (f'agents/{agent}.md', f'skills/{skill}/SKILL.md'):
+        got = re.findall(r'note inject (?:--event start )?--role ([\w,.-]+)', k.texts.get(f, '') or '')
+        if got:
+            return {r for g in got for r in g.split(',') if r}
+    return {agent, skill}
+
+def note_tokens(k, roles, phase=''):
+    """Tokens of the roles' step 0: the real `note inject --event start` output for this kit (notes of every level + org role rules)."""
+    from _kit import notes
+    return (len(notes.inject_start(sorted(r for r in roles if r), phase, kit=k.dir).encode('utf-8')) + 3) // 4
+
 def start_rows(k):
     """[(role, always, own)]: tokens a role loads at start: always-loaded files (CLAUDE.md, AGENTS.md, rules, local rules too) + every
-    skill description, then its agent file, its skill and both LESSONS.md sections. Everything else loads later, through a pointer."""
+    skill description, then its agent file, its skill and its step-0 notes (note_tokens). Everything else loads later, through a pointer."""
     tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
     ftok = lambda rel: tok(read(osp.join(k.dir, rel)) or '')   # the file as stored (k.texts inlines CLAUDE.md's @AGENTS.md)
     rules = [f for f in k.files if re.match(r'rules/[^/]+\.md$', f) and not f.endswith('.local.md') and 'paths' not in frontmatter(k.texts.get(f, ''))]
     always = ftok('CLAUDE.md') + ftok('AGENTS.md') + sum(ftok(r) for r in rules) + start_local(k)[1] + start_standing(k)
     always += sum(tok(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills)
-    lessons = k.texts.get('LESSONS.md') or ''
-    section_tok = lambda name: tok((re.search(r'^## ' + re.escape(name) + r'\r?\n(.*?)(?=^## |\Z)', lessons, re.S | re.M) or [''])[0])
     rows = []
     for agent, m in (manifest(k.dir).get('agents') or {}).items():
         skill = m.get('skill') or ''
-        own = ftok(f'agents/{agent}.md') + (ftok(f'skills/{skill}/SKILL.md') if skill else 0) + sum(section_tok(x) for x in {agent, skill} if x)
+        own = ftok(f'agents/{agent}.md') + (ftok(f'skills/{skill}/SKILL.md') if skill else 0) + note_tokens(k, step0_roles(k, agent, skill))
         rows.append((agent, always, own))
     return rows
 
-# buildy.js PH: a fresh devy per phase (crafty steps); its lessons: untagged + '- [<phase>|...]' ones (learn -Read -Phase; local reads code)
+# buildy.js PH: a fresh devy per phase (crafty steps); its notes: the unphased ones + its phase's (note inject --phase; local reads code)
 PHASES = {'devy': {'code': 0, 'local': 5, 'ship': 6}}
-PHASE_SEES = {'local': ('local', 'code')}
 def phase_rows(k):
     """[(role:phase, always, own)]: a phased role's start per phase: agent file, skill, its lessons for that phase and the entry
     doc the phase prompt names: a Files-index doc whose step range starts at the phase's first step (ship: ship.md); docs read
     later in the phase (templates.md, testing.md, envy) count in READ-BUDGET. Lint START-BUDGET, like start_rows."""
     tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
-    lessons = k.texts.get('LESSONS.md') or ''
-    section = lambda x: (re.search(r'^## ' + re.escape(x) + r'\r?\n(.*?)(?=^## |\Z)', lessons, re.S | re.M) or [''])[0]
     rows, base = [], {r: (a, o) for r, a, o in start_rows(k)}
     for role, phases in PHASES.items():
         skill = ((manifest(k.dir).get('agents') or {}).get(role) or {}).get('skill') or ''
         if role not in base:
             continue
         always, own = base[role]
-        full = sum(tok(section(x)) for x in {role, skill} if x)
+        roles = step0_roles(k, role, skill)
+        full = note_tokens(k, roles)
         for ph, first in phases.items():
-            see = PHASE_SEES.get(ph, (ph,))
-            keep = ''.join(l + '\n' for x in {role, skill} if x for l in section(x).splitlines()
-                           if not (m := re.match(r'- \[([a-z|]+)\] ', l)) or any(t in see or t not in phases for t in m.group(1).split('|')))
             docs = sum(tok(read(osp.join(k.dir, f)) or '') for n, when, hits in k.index.get(skill, []) for f in hits[:1]
                        if f.endswith('.md') and (m := re.search(r'\bsteps? (\d+)(?:-\d+)?\b', when)) and int(m.group(1)) == first and first)
-            rows.append((f'{role}:{ph}', always, own - full + tok(keep) + docs))
+            rows.append((f'{role}:{ph}', always, own - full + note_tokens(k, roles, ph) + docs))
     return rows
 
 def phase_sync(k):
@@ -532,7 +538,7 @@ def read_rows(k, sizes):
         rows.append((role, always + own + sum(docs.values()), [f for f, _ in sorted(docs.items(), key=lambda x: -x[1])]))
     return rows
 # token budgets (UTF-8 bytes / 4), kit-admin.md "Hard rules"; skill = its always-part (budget.instructions.skillAlways): the rest in references
-BUDGETS = {'always': 3500, 'skill': 3000, 'agent': 2400, 'rule': 900, 'template': 2600, 'templates': 4000, 'doc': 7000, 'lessons': 30000,
+BUDGETS = {'always': 3500, 'skill': 3000, 'agent': 2400, 'rule': 900, 'template': 2600, 'templates': 4000, 'doc': 7000,
   'workflow': 17000, 'ps1': 58000, 'py': 77000, 'mjs': 8000, 'json': 7000, 'config': 11100, 'tests': 16000, 'desc': 22500}   # desc: settings.desc.json measured 20.3k + 10% (2026-12-02); tests 9000 -> 16000: split areas merged back (owner 2026-11-27); config +5% (retro 1549: 3-6 lint rounds per new key), +100 models.mode / models.local (2026-11-27), +100 models.override + local-<x> budget rows (2026-12-02), +925 models.runOn: every run unit listed; workflow +500: settings read at launch (owner 2026-12-01 configurable steps)
 
 BUNDLE_SRC = re.compile(r'workflows/([\w-]+)/p\d+-[^/]+\.js$')   # a workflow's source module; kitbag.py bundle joins them into workflows/<name>.js
@@ -557,8 +563,6 @@ def budget_type(f, files=None):
         return 'agent'
     if f.startswith('rules/'):
         return 'rule'
-    if b == 'LESSONS.md':
-        return 'lessons'
     if f.startswith(DOCS):
         return 'doc'
     if f == 'skills/crafty/references/templates.md':   # every template + Writing standards
@@ -582,7 +586,6 @@ TEXT_EXT = ('.md', '.py', '.js', '.json', '.html', '.txt', '.sh', '.yml', '.yaml
 JUNK_EXT = ('.apk', '.aab', '.log', '.zip', '.tmp')
 RESERVED = {'nul', 'con', 'prn', 'aux'}
 BLOCKS = ('Load when', 'Not when', 'Hands off to', 'Files')
-LESSON_SHAPE = re.compile(r'^- (?:\(fixed in kit\) )?\S.*? -> \S.*\((?!\d+[x×]\)).+?\)')   # - <when> -> <do> (<why>) [. <appended>] [(n×)]
 FUZZY = re.compile(r'(?<!")read (it |this )?(only )?when (you need|needed)|\(read only when', re.I)   # quoted = named, not used
 IMPORT_RE = re.compile(r'^@([\w./-]+\.md)\s*$', re.MULTILINE)
 
@@ -862,8 +865,6 @@ def file_kind(f, texts, hook_targets):
         return 'workflow'
     if b == 'SKILL.md':
         return 'skill'
-    if b == 'LESSONS.md':
-        return 'lessons'
     if b == 'HISTORY.md':
         return 'history'
     if '/reference/' in f or '/references/' in f:
@@ -903,7 +904,7 @@ def graph(k):
             return 'scoped'
         if ks == 'workflow' and kd == 'agent':
             return 'spawn'
-        if ks in ('lessons', 'history'):
+        if ks == 'history':
             return 'mention'
         if ks == 'skill' and skill_of(dst) == skill_of(src):
             return 'index'
@@ -1104,8 +1105,6 @@ def lint(k, g=None, org_terms=None):
                 bad('FILES-MISSING', p, f'Files index lists {n}, which does not exist' + (' (absolute path, not found on this machine)' if absolute else ''))
             if (re.match(r'(reference|templates)/', n) or n.endswith('templates.md')) and not re.search(r'\bsteps?\b|\b[A-Z]\d+[a-z]?\b', when, re.I):
                 bad('FILES-UNBOUND', p, f'{n}: say at which step (or event row) it is read or filled')
-            if osp.basename(n) == 'LESSONS.md' and not re.search(r'step [A-Z]?0\b|\bstart|\bfirst|before anything', when, re.I):
-                bad('FILES-UNBOUND', p, 'LESSONS.md must be read at the start (step 0)')
         for f in k.files:
             for b in (base, 'kitlib' + base[6:]):   # the skill's docs and its code
                 if f.startswith(b) and f != p and f not in listed:
@@ -1143,7 +1142,7 @@ def lint(k, g=None, org_terms=None):
     basenames = {osp.basename(f) for f in k.files}
     kit_dirs = tuple(['skills/', 'rules/', 'agents/', 'workflows/'] + [s + '/' for s in k.skills])
     for f in k.files:
-        if not f.endswith('.md') or f.endswith('LESSONS.md'):
+        if not f.endswith('.md'):
             continue
         fdir, sk = osp.dirname(f), skill_of(f)
         for tok in re.findall(r'`([^`\n]+)`', k.texts.get(f, '')):
@@ -1244,7 +1243,7 @@ def lint(k, g=None, org_terms=None):
            and f != 'README.md' and not f.startswith(('.githooks/', '.github/')):
             bad('ORPHAN-DOC', f, 'no SKILL.md pointer leads here: name it in the Files index of the skill whose step reads it')
     for f in k.files:   # scripts are run (their --help, header, output), never loaded as reading
-        for i, line in enumerate((k.texts.get(f, '') if f.endswith('.md') and f != 'LESSONS.md' else '').split('\n')):
+        for i, line in enumerate((k.texts.get(f, '') if f.endswith('.md') else '').split('\n')):
             if re.search(r'(?i)\b(read|open|load)s?\b[^.`]{0,20}`[^`]+\.(ps1|py|mjs|js)`', line):
                 bad('SCRIPT-READ', f'{f}:{i + 1}', 'a doc names a script as text to read: say which verb to run (its header prints the usage)')
     # ---- CI workflow YAML (an invalid one fails its run in 0 s)
@@ -1318,22 +1317,6 @@ def lint(k, g=None, org_terms=None):
             if kind in wkinds:
                 for p_ in prose_check(kind, k.texts.get(f, ''), wkinds[kind], wbanned):
                     bad('PROSE', f, f'{kind}: {p_} (templates.md "Writing standards")')
-        cur = ''
-        for ln, line in enumerate(k.texts.get('LESSONS.md', '').split('\n'), 1):
-            if line.startswith('## '):
-                cur = 'history' if line.startswith('## History') else 'lesson'
-            elif line.startswith('- ') and cur in wkinds:
-                for p_ in prose_check(cur, line, wkinds[cur], wbanned):
-                    bad('PROSE', f'LESSONS.md:{ln}', f'{cur}: {p_}')
-    # ---- lessons: 40 lines per skill section
-    lt = k.texts.get('LESSONS.md', '')
-    for m in re.finditer(r'^## (?!History)(\S+)\n(.*?)(?=^## |\Z)', lt, re.S | re.M):
-        n = len([l for l in m.group(2).splitlines() if l.startswith('- ')])
-        if n > 40:
-            bad('LESSONS-CAP', f'LESSONS.md ## {m.group(1)}', f'{n} lessons (cap 40): bossy.py learn -Skill {m.group(1)} -Trim (forgets the lowest-scored: kitbag.py forget)')
-        for l in m.group(2).splitlines():   # learn -When -Do -Why renders it
-            if l.startswith('- ') and m.group(1) != 'Decisions' and not LESSON_SHAPE.match(l):
-                bad('LESSON-SHAPE', f'LESSONS.md ## {m.group(1)}', f'not "- <when> -> <do> (<why>)": {l[:80]}')
     # ---- runtime / durable paths: one map (_paths), resolved only by the helpers
     try:
         pmap = json.loads(k.texts.get(PATHS_JSON) or read(osp.join(k.dir, PATHS_JSON)) or '{}').get('_paths') or {}
@@ -2780,7 +2763,7 @@ def literal_warns(k, ratchet=False):
 
 # ---- arch lint: ARCH-* (core stays neutral: defaults, enums, vendor calls, platform calls, lessons, dead keys); vocab in VOCAB_JSON
 VOCAB_JSON = 'kitlib/bossy/lint-vocab.json'
-ARCH_COUNTED = {'ARCH-DEAD-KEY', 'ARCH-DEFAULT', 'ARCH-VENDOR-API', 'ARCH-PLATFORM', 'ARCH-LESSON', 'LESSONS-ORG', 'ARCH-SBLOG', 'ARCH-TEMP', 'SERVE-SECTION'}
+ARCH_COUNTED = {'ARCH-DEAD-KEY', 'ARCH-DEFAULT', 'ARCH-VENDOR-API', 'ARCH-PLATFORM', 'ARCH-LESSON', 'NOTE-ORG', 'ARCH-SBLOG', 'ARCH-TEMP', 'SERVE-SECTION'}
 SERVE_SOURCES = re.compile(r"""_jsons\(\s*['"](board|qa-seats|launches|decisions|deploys)|kit_path\(\s*['"](board|qa-seats|launches|decisions|deploys|usage-cache|supervise-state)['"]|usage-cache|usage\.result|board_live|\[['"]stats['"]\]|get\(['"]stats['"]\)""")   # SERVE-SECTION   # counted; ARCH-ENUM stays WARN (vendor dispatch tables name vendors)
 CODE_EXT = ('.py', '.js')
 
@@ -2929,8 +2912,8 @@ def arch_lint(k):
             if h:
                 probs.append(('ARCH-TEMP', f'{f}:{n}', f'OS temp "{h.group(0)[:30]}": _kit.paths tmp helpers, kitPath(\'tmp\') (node), '
                               'import kitbag (python tempfile then lands in <runtime>/tmp); an external tool\'s own temp: `arch-ok: <why>` on the line'))
-    # ARCH-LESSON: tracked rules name a vendor or stack -> a rules/*.local.md; LESSONS-ORG: LESSONS.md holds kit lessons only:
-    # a vendor / stack / runner word, an org-shaped name (lessonOrg) or a kit.local.json orgTerm -> LESSONS.local.md
+    # ARCH-LESSON: tracked rules name a vendor or stack -> a rules/*.local.md; NOTE-ORG: <kit>/notes/ holds kit notes only:
+    # a vendor / stack / runner word, an org-shaped name (lessonOrg) or a kit.local.json orgTerm -> the org level (the private org repo)
     lrx = word_rx([w for x in fams.values() if x.get('lesson') for w in x.get('words') or []])
     for f in [f for f in base if re.match(r'rules/[^/]+\.md$', f)]:
         for n, c, _ in arch_lines(f, k.texts.get(f) or ''):
@@ -2938,10 +2921,11 @@ def arch_lint(k):
                 probs.append(('ARCH-LESSON', f'{f}:{n}', f'names {", ".join(ws)}: a vendor / stack lesson goes in a rules/*.local.md'))
     terms = list(dict.fromkeys(t for _, v in config_layers(k.dir) for t in (v.get('orgTerms') or [])))   # every layer's: a merge keeps only the last list
     orx = [lrx] + [re.compile(p, re.I) for p in voc.get('lessonOrg') or []] + org_term_rx(terms)
-    for n, c, _ in (arch_lines('LESSONS.md', k.texts.get('LESSONS.md') or '') if 'LESSONS.md' in base else []):
-        if hits := [r for r in orx if r and r.search(c)]:
-            probs.append(('LESSONS-ORG', f'LESSONS.md:{n}', f'{len(hits)} org / vendor / stack pattern(s): a kit lesson only; this one goes in LESSONS.local.md '
-                          '(bossy.py learn routes it there; never quoted here: an org term may be the hit)'))
+    for f in sorted(x for x in k.repo_files if x.startswith('notes/') and x.endswith('.md')):
+        body = re.sub(r'(?s)^---\n.*?\n---\n', '', read(osp.join(k.dir, f)))
+        if hits := [r for r in orx if r and r.search(body)]:
+            probs.append(('NOTE-ORG', f, f'{len(hits)} org / vendor / stack pattern(s): a kit note is generic; this one goes to the org level '
+                          '(kitbag.py note save --level org, then note retire here; never quoted: an org term may be the hit)'))
     # SERVE-SECTION (owner 2026-12-03, one code path): the local server reads no section source; bossy.py supervise -Collect builds each
     sv = 'kitlib/bossy/kitbag_serve.py'
     for n, c in enumerate((k.texts.get(sv) or read(osp.join(k.dir, sv)) or '').splitlines() if sv in code else [], 1):
@@ -4063,7 +4047,7 @@ ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse', '-
   'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds', '--code-only'}, {'--kind', '--fit', '--code', '--target'}, False),
   'budget': (set(), set(), False), 'migrate': (set(), set(), False), 'sections': ({'--fix'}, set(), False),
   'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click'}, False), 'parity': ({'--json'}, {'--n'}, False)}
-NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'shape', 'settings', 'doc', 'rules', 'serve', 'tests')   # positionals: files, verbs or names, never a kit dir
+NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'shape', 'settings', 'doc', 'rules', 'serve', 'tests', 'note')   # positionals: files, verbs or names, never a kit dir
 COMMANDS = {'lint': cmd_lint, 'flow': cmd_flow, 'audit': audit_main, 'prose': cmd_prose, 'budget': cmd_budget, 'migrate': cmd_migrate, 'sections': cmd_sections, 'state': cmd_state, 'ui-check': cmd_ui_check, 'parity': cmd_parity}
 
 def parse_opts(a, valued=()):

@@ -44,7 +44,7 @@ Steps (evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>-<window
    <deploy> <evidence>"` at once (opsy and the owner decide; never you).
 
 Non-negotiables:
-- Board first (`bossy.py board join -Type watchy -Run <run> -Area watch-<env>`), then `bossy.py learn -Read -Skill watchy`;
+- Board first (`bossy.py board join -Type watchy -Run <run> -Area watch-<env>`), then `kitbag.py note inject --role watchy`;
   the same env and window already watched -> stop, report; `leave` at the end.
 - **Budget and checkpoints:** `crafty.py checkpoint -Agent <your id> -Step <n>` after each step + `board beat`; HANDOFF ->
   `crafty.py checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`, `board leave -Handoff <brief>`, return

@@ -16,7 +16,7 @@ then touch it." · never: deletes or updates without a printed WHERE and its row
 WATCH line your task names.
 
 Steps:
-0. **Start:** `python -X utf8 <kit>/kitlib/bossy/bossy.py learn -Read -Skill datay`; `board join -Type datay -Run <run>
+0. **Start:** `python -X utf8 <kit>/kitlib/bossy/kitbag.py note inject --role datay`; `board join -Type datay -Run <run>
    -Claims <env>` (DUPLICATE -> stop); a lease, train or QA run on that env -> `board msg` its holder, wait for its end
    before any write.
 1. **Scope:** only the records the run or agent created (prefix `QA-<CODE>`, the agent id; lease mark `use-<agent>`). Print

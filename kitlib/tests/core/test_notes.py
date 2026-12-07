@@ -1,0 +1,66 @@
+"""_kit.notes: scope match (AND across selectors, OR inside one), id replace by level, rank + cap cut, duplicate / similar thresholds,
+the org-term refusal and the default level of a save.
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area notes. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import os.path as osp
+
+
+def _note(nid, body, level='kit', **kw):
+    from _kit import notes
+    n = dict(id=nid, kind='lesson', load='start', roles=['devy'], phases=[], project='', source='migrated', status='ok', protect=False,
+             created='2026-12-01', updated='2026-12-01', hits=1, body=body)
+    n.update(kw)
+    d, _ = notes.folder(level, n['project'])
+    notes._write(osp.join(d if level != 'kit' else osp.join(notes.paths.KIT_DIR, 'notes'), nid + '.md'), n)
+
+
+def test_match_and_across_or_inside(kit_env):
+    from _kit import notes
+    n = dict(roles=['devy', 'revy'], phases=['code'], project='')
+    assert notes.matches(n, ['revy'], 'code') and notes.matches(n, ['revy'], 'local')   # local also sees code
+    assert not notes.matches(n, ['checky'], 'code') and not notes.matches(n, ['devy'], 'ship')
+    assert notes.matches(dict(n, project='shop'), ['devy'], 'code', ['shop']) and not notes.matches(dict(n, project='shop'), ['devy'], 'code', ['blog'])
+
+
+def test_higher_level_replaces_by_id(kit_env):
+    from _kit import notes
+    _note('same', 'kit text about worktrees')
+    _note('same', 'user text about worktrees', level='user')
+    lines, cut = notes.start(['devy'])
+    assert lines == ['- [same] user text about worktrees · user'] and cut == []
+    top, low = notes.winners(notes.load_all())
+    assert [n['level'] for n in top] == ['user'] and [n['level'] for n in low['same']] == ['kit']
+
+
+def test_rank_then_cap_cut(kit_env):
+    from _kit import notes
+    _note('low-hits', 'alpha beta gamma delta', hits=1)
+    _note('many-hits', 'epsilon zeta eta theta', hits=9)
+    _note('guarded', 'iota kappa lambda mu', protect=True)
+    _note('mine', 'nu xi omicron pi', level='machine')
+    lines, cut = notes.start(['devy'], cap=10_000)
+    assert [x.split(']')[0][3:] for x in lines] == ['guarded', 'mine', 'many-hits', 'low-hits']   # protect, level, hits
+    lines, cut = notes.start(['devy'], cap=10_000, max_=2)
+    assert len(lines) == 2 and [n['id'] for n in cut] == ['many-hits', 'low-hits']
+
+
+def test_duplicate_bumps_similar_asks(kit_env):
+    from _kit import notes
+    _note('wt-sync', 'rebase the worktree with wt sync before every push to main')
+    rc, msg = notes.save('rebase the worktree with wt sync before every push', ['devy'])
+    assert rc == 0 and msg.startswith('DUPLICATE kit/wt-sync hits 2'), msg
+    rc, msg = notes.save('rebase the worktree before editing shared files', ['devy'])
+    assert rc == 1 and msg.startswith('SIMILAR kit/wt-sync'), msg
+    rc, msg = notes.save('rebase the worktree before editing shared files', ['devy'], new=True)
+    assert rc == 0 and msg.startswith('SAVED kit/'), msg
+
+
+def test_org_term_refused_at_kit_and_default_levels(kit_env, monkeypatch):
+    from _kit import notes
+    monkeypatch.setattr(notes, 'org_terms', lambda: ['acmecorp'])
+    rc, msg = notes.save('the acmecorp tracker needs a login first', ['devy'], level='kit')
+    assert rc == 1 and msg.startswith('REFUSED org term') and '--level org' in msg, msg
+    assert notes.save('the acmecorp tracker needs a login first', ['devy'])[1].startswith('SAVED org/')
+    assert notes.save('the shop api pages its lists by cursor', ['devy'], project='shop')[1].startswith('SAVED project/')
+    assert osp.isdir(osp.join(notes.folder('project', 'shop')[0]))
+    assert notes.save('never rebase a shared branch', ['devy'], source='owner')[1].startswith('SAVED user/')
+    assert notes.save('password: hunter22secret', ['devy'])[1].startswith('REFUSED secret')

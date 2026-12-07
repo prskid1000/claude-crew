@@ -1349,7 +1349,7 @@ def context_cmd_cat(c):
     run = ' ; '.join(segs)
     if re.search(r'(?i)crafty\.py\S*\s+check\b|kit_tests\.py|\b(yarn|npm|pnpm)\s+(run\s+)?(test|build|lint|e2e)|\bdotnet\s+(test|build)|\bng\s+(build|test|lint)\b|kitbag\.py\S*\s+(lint|ui-check|port)\b', run) or any(re.search('(?i)' + _TOOL_RX, s) for s in segs):
         return 4
-    if re.search(r'(?i)learn\s+-Read|\b(SKILL|LESSONS|kit-admin|templates|AGENTS|CLAUDE)\.md', c):
+    if re.search(r'(?i)note\s+inject|\b(SKILL|kit-admin|templates|AGENTS|CLAUDE)\.md', c):
         return 0
     if re.search(r'(?i)resume-[\w.-]+\.md|[\\/]briefs?[\\/]|contracts?[\w-]*\.(md|json)|lead-notes', c):
         return 1

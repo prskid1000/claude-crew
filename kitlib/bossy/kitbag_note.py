@@ -1,0 +1,131 @@
+"""kitbag_note.py (plugin): the notes CLI - one fact per file, levels kit < org < project < user < machine, loaded by scope (_kit/notes.py).
+
+  python -X utf8 kitlib/bossy/kitbag.py note inject [--event start] --role <a,b> [--phase code|local|ship] [--project <repos>]   # step 0
+  python -X utf8 kitlib/bossy/kitbag.py note save "<fact>" --role <a,b> [--why <reason>] [--level kit|org|project|user|machine] [--kind <k>] [--load <l>]
+         [--phase <a,b>] [--project <p>] [--id <id>] [--source owner|retro|agent] [--new | --replaces <id>]
+  python -X utf8 kitlib/bossy/kitbag.py note find [<words>] | list [--count | --retired]   [--role --level --kind --load --new --all]
+  python -X utf8 kitlib/bossy/kitbag.py note show <id> [--level <l>] · bump <id> · retire <id> --why "<why>" [--source owner]
+  python -X utf8 kitlib/bossy/kitbag.py note edit <id> [--text --why --kind --load --role --phase --project --protect | --no-protect --ok] [--source owner]
+  python -X utf8 kitlib/bossy/kitbag.py note why [<id>] [--role <a,b> --phase <p> --project <p>]   # what loads at step 0, what the cap cut
+  python -X utf8 kitlib/bossy/kitbag.py note fold (a kit worktree, /tidy) · push (the org repo's notes/) · migrate kit|org (one-shot)
+
+Kinds: rule, decision, lesson (default), fact, preference. Load: start (default: step 0 of its roles), find (only `note find`), always and
+path (later phases). Level without --level: owner words (--source owner) -> user, --project -> project, an org term or vendor
+word -> org, else kit. Org and project notes live only in the private org repo (`note push`); user and machine notes stay on this
+machine; --level kit refuses an org term. A kit note saved on the live clone waits in <state>/notes/pending/ (loaded as [new]) until
+/tidy folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN or REFUSED (org term, secret).
+Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
+Sections: L23 cli · L108 lint
+"""
+import os.path as osp
+import sys
+
+# ---- cli: kitbag.py note <verb>
+VALUED = {'--event', '--role', '--phase', '--project', '--level', '--kind', '--load', '--id', '--source', '--replaces', '--why', '--text'}
+SWITCHES = {'--new', '--all', '--count', '--retired', '--protect', '--no-protect', '--ok'}
+
+
+def _list(v):
+    return [x.strip() for x in str(v).split(',') if x.strip()] if isinstance(v, str) else []
+
+
+def _note_check(kit):
+    """body -> prose problems of the templates.md "Writing standards" note row ([] when the row is absent)."""
+    try:
+        wk, wb = writing_standards(kit)
+    except OSError:
+        wk, wb = {}, []
+    return (lambda body: prose_check('note', body, wk['note'], wb)) if 'note' in wk else None
+
+
+def cmd_note(a):
+    """CLI handler for the notes store: inject, save, find, list, show, edit, bump, retire, why, fold, push, migrate."""
+    from _kit import notes
+    flags, rest = parse_opts(a, VALUED)
+    verb, args = (rest[0] if rest else ''), rest[1:]
+    s = lambda k: flags[k] if isinstance(flags.get(k), str) else ''
+    roles, phase, projects, by = _list(flags.get('--role')), s('--phase'), _list(flags.get('--project')), s('--source').split(':')[0] or 'agent'
+
+    def done(res):
+        print(res[1], file=sys.stderr if res[0] == 2 else sys.stdout)
+        return res[0]
+    if verb == 'inject':
+        if (s('--event') or 'start') != 'start' or not roles:   # start is the default event (read / new: later phases)
+            print('note inject [--event start] --role <a,b> [--phase <p>] [--project <repos>]', file=sys.stderr)
+            return 2
+        print(notes.inject_start(roles, phase, projects))
+        return 0
+    if verb == 'save':
+        return done(notes.save(' '.join(args), roles, s('--level'), s('--kind') or 'lesson', s('--load') or 'start', _list(flags.get('--phase')),
+                               s('--project'), s('--why'), s('--id'), s('--source') or 'agent', '--new' in flags, s('--replaces'),
+                               check=_note_check(KIT_DIR)))
+    if verb in ('find', 'list'):
+        if '--retired' in flags:
+            print('\n'.join(x for x in notes.retired()[-50:] if all(w.lower() in x.lower() for w in args)) or 'no retired notes')
+            return 0
+        found = notes.find(' '.join(args), roles, s('--level'), s('--kind'), s('--load'), 'new' if '--new' in flags else '', '--all' in flags)
+        if '--count' in flags:
+            for lv in notes.LEVELS:
+                per = [n for n in found if n['level'] == lv]
+                print(f"{lv:<8}{len(per):>4}  " + ' · '.join(f"{ld} {sum(1 for n in per if n['load'] == ld)}" for ld in notes.LOADS))
+            return 0
+        u = notes.use()
+        print('\n'.join(notes.row(n, u) for n in found) or 'no note matches')
+        return 0 if found else 1
+    if verb == 'why':
+        if not args and not roles:
+            print('note why [<id>] [--role <a,b>]', file=sys.stderr)
+            return 2
+        print('\n'.join(notes.why(args[0] if args else '', roles, phase, projects)))
+        return 0
+    if verb in ('fold', 'push'):
+        return done(getattr(notes, verb)())
+    if verb == 'migrate':
+        return done(notes.migrate(args[0] if args else ''))
+    if verb not in ('show', 'edit', 'bump', 'retire') or not args:
+        print(__doc__, file=sys.stderr)
+        return 2
+    nid = args[0]
+    if verb == 'show':
+        n = notes.get(nid, s('--level'))
+        if not n:
+            print(f'no note {nid}')
+            return 1
+        print('\n'.join(notes.why(nid)) + '\n' + notes.render(n).rstrip())
+        return 0
+    if verb == 'bump':
+        h = notes.bump(nid)
+        print(f'{nid} hits {h}' if h else f'no note {nid}')
+        return 0 if h else 1
+    if verb == 'retire':
+        return done(notes.retire(nid, s('--why'), s('--level'), by=by))
+    ch = dict(text=s('--text'), why=s('--why'), kind=s('--kind') or None, load=s('--load') or None, roles=roles or None,
+              phases=_list(flags.get('--phase')) or None, project=s('--project') or None,
+              protect=True if '--protect' in flags else False if '--no-protect' in flags else None, status='ok' if '--ok' in flags else None)
+    return done(notes.edit(nid, s('--level'), by=by, **ch))
+
+
+# ---- lint: NOTE-SCHEMA, NOTE-CAP, the note prose cap (NOTE-ORG: kitbag.py arch lint, with the org terms)
+def lint_hook(k, problems, flags):
+    """Lint hook: every tracked kit note has the note shape, fits the prose cap, and no role matches more start notes than the cap."""
+    from _kit import notes
+    check, per = _note_check(k.dir), {}
+    for f in sorted(x for x in k.repo_files if x.startswith('notes/')):
+        n = notes.parse(read(osp.join(k.dir, f)))
+        bad = ('no front matter with an id' if not n else f"id {n['id']} is not the file name" if f != f"notes/{n['id']}.md"
+               else f"kind {n['kind']}" if n['kind'] not in notes.KINDS else f"load {n['load']}" if n['load'] not in notes.LOADS
+               else 'a start note without roles' if n['load'] == 'start' and not n['roles'] else 'a kit note with a project' if n['project'] else '')
+        if bad:
+            problems.append(('NOTE-SCHEMA', f, f'{bad}: kitbag.py note save / edit write the shape'))
+            continue
+        problems.extend(('PROSE', f, f'note: {p_}') for p_ in (check(n['body']) if check else []))
+        for r in n['roles'] if n['load'] == 'start' else []:
+            per[r] = per.get(r, 0) + 1
+    for r, c in sorted(per.items()):
+        if c > notes.ROLE_CAP:
+            problems.append(('NOTE-CAP', f'notes/ (role {r})', f'{c} start notes (cap {notes.ROLE_CAP}): retire the least-hit ones '
+                             f'(kitbag.py note list --role {r} --load start --level kit, note retire <id> --why ...)'))
+
+
+COMMANDS = {'note': cmd_note}
+ARGS = {'note': (SWITCHES, VALUED, False)}

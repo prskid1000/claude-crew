@@ -13,7 +13,6 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
 
 | File | Read / run at |
 |---|---|
-| `<kit>/LESSONS.md` | step 0 (and H0, L0): `bossy.py learn -Read -Skill pokey` |
 | `pokey.py` | steps 1-4, 6; L1, L3 (verbs: its header) |
 | `<kit>/kitlib/crafty/crafty.py` | step 3 (`check -Step e2e`); L1 Selection (`tracker list/view/owner`; a local env: `envy.py status -Env`) |
 | `lib/browser.py` | step 3 (web: read its header first; one logged-in headless Chrome per port) |
@@ -24,7 +23,7 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
 | `package.json` | L0: `npm install` in this folder (puppeteer-core) |
 
 ## Tester / verifier steps (test environment only, never production)
-0. `bossy.py learn -Read -Skill pokey`; [Bug] / task: `crafty.py prior` (FOUND: tracker scope); read the guide, the run's
+0. `kitbag.py note inject --role pokey`; [Bug] / task: `crafty.py prior` (FOUND: tracker scope); read the guide, the run's
    `context` / `contextFiles` once each: facts into notes, then ranges; a polled output from its last line. Check
    SQL/MCP tools once; a tool down is never NOT_TESTED (read APIs). Only the run's target (run.json `target`,
    `alsoTargets`; `api` refuses others); no load, stress or request floods on a shared env, even when a guide asks.

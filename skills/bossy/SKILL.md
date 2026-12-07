@@ -12,7 +12,6 @@ description: "Load when: you are the main session routed here: launching or supe
 
 | File | Read / run at |
 |---|---|
-| `<kit>/LESSONS.md` | step 0: `bossy.py learn -Read -Skill bossy` |
 | `bossy.py`, `tick.py`, `ctx_hook.py` | every event row; hooks: SessionStart `health`, SendMessage `guard-sendmessage`, PostToolUse `ctx_hook.py`, `.githooks` `prepush` / `precommit` |
 | `references/state.md` | a state file changes, task links |
 | `*.registry.json`, `settings.desc.json`, `py-port-map.json` | a tunable (`param show`), step or its description changes |
@@ -51,7 +50,7 @@ Only these dev paths need you (`workflows/buildy.js` handles the rest):
 **Test-only flow** (/testy) and T1-T4: `skills/checky/references/lead.md` "Coordinator".
 
 ## Steps (you = the coordinator)
-0. `bossy.py learn -Read -Skill bossy`. Project facts: the brief, run.json, memory, the repo's CLAUDE.md. Several coordinators
+0. `kitbag.py note inject --role bossy`. Project facts: the brief, run.json, memory, the repo's CLAUDE.md. Several coordinators
    (sessions): one supervises, the others' heartbeat prints their own runs' flags; pause / resume / recover act on your
    runs (`-Takeover`: all); a task another run works on is refused.
 1. **Scope:** group work by area (disjoint screens / packages per agent), not item count; the local env each repo uses.
@@ -82,7 +81,7 @@ Only these dev paths need you (`workflows/buildy.js` handles the rest):
 | E9 | The owner asks for something destructive while runs go on | do it yourself after they finish |
 | E10 | A run finished or stopped (pause, `launch -Done`: their signals are recorded then), supervise says "retro due", or signals piled up | launch /tidy yourself, no owner ask, once no other workflow of this session runs (one retro covers several runs); a `kitty` applies its sound `proposedForApproval` (scripts: no run live) |
 | E11 | HEAL: guard block wrong, script crash, workaround, kit friction | spawn `kitty` (kind fix; K1-K3) |
-| E12 | LEARN: something cost time, failed or surprised you | `bossy.py learn -Skill <s> -Kind <kind> -Text "<what + fix>"`; 2x -> lesson (`-When -Do -Why`); 3x -> script check / default |
+| E12 | LEARN: something cost time, failed or surprised you | `bossy.py learn -Skill <s> -Kind <kind> -Text "<what + fix>"`; 2x -> note (`kitbag.py note save "<when> -> <do>" --role <s> --why "<cost>"`); 3x -> script check / default |
 | E13 | SessionStart kit line (git state, gates, lint, stopped runs, retro/audit due) | stopped runs -> E3 + E1; uncommitted -> commit + push; behind -> `git pull --rebase` when idle; audit due -> spawn ONE `kitty` (kind audit); pulls live clone when idle, relays ASK list |
 | E14 | A new repo or stack joins | `crafty.py stack -Dir <module>`; wrong commands -> `.claude-stack.json`; conventions -> the org layer (crafty ship.md "Rule examples") |
 | E15 | opsy reported `watch` (a deploy recorded), the nightly timer, or a watchy `ROLLBACK?` board msg | `watch`: one-shot timers (15 min, 2 h, 24 h), each spawning `watchy` kind window; nightly: one `watchy` kind sweep (model haiku); `ROLLBACK?` -> `decide ask` (roll back / fix forward / keep); the owner's answer -> `opsy` kind rollback |

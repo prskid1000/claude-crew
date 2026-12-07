@@ -1,10 +1,10 @@
 """kitbag_forget.py (plugin): forget on cap - an over-cap artefact first loses its least valuable items, anywhere in it.
 
-  python -X utf8 kitlib/bossy/kitbag.py forget --target <file|lessons|memory|over-cap> [--section <s>] [--to <cap>] [--kind <prose kind>] [--unused-days 60] [--dry-run | --apply] [--json]
+  python -X utf8 kitlib/bossy/kitbag.py forget --target <file|memory|over-cap> [--section <s>] [--to <cap>] [--kind <prose kind>] [--unused-days 60] [--dry-run | --apply] [--json]
   python -X utf8 kitlib/bossy/kitbag.py forget --confirm <batch> --decision <id>   # features, after the owner's yes (decide ask)
   python -X utf8 kitlib/bossy/kitbag.py forget --restore <id> · --list · --purge [--dry-run] [--now <iso>]
 
-Items and score (lowest goes first): lessons = lines (hits "(n×)", then last change); docs = ##/### sections (references
+Items and score (lowest goes first): a LESSONS-style file = lines (hits "(n×)", then last change; notes: `note retire`); docs = ##/### sections (references
 `"<heading>"` elsewhere, then git age); code = functions (call sites); config = JSON keys (references); memory index = lines
 (note `updated:`); prose (--kind) = lines (duplicate, generated, then written). Never forgotten: hard rules, owner decisions,
 safety guards (protected headings / lines, `## Decisions`, feedback / user notes), referenced sections, called code.
@@ -13,7 +13,7 @@ config keys) are only proposed: --apply writes one batch and prints its decide a
 indexes and produced texts are only proposed. Each cut goes to <state>/forgotten/<kind>/<date>.md (`--restore <id>` puts it
 back); a kind's archive lives 7 days, doubled per restore up to 90, halved after a window with none; --purge deletes the rest.
 Exit codes: 0 fits / done · 1 still over cap, or a confirm refused · 2 usage error.
-Sections: L29 model · L74 items · L213 plan · L265 archive · L478 hooks
+Sections: L29 model · L74 items · L213 plan · L265 archive · L473 hooks
 """
 import ast, contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -434,8 +434,7 @@ def cmd_forget(a):
     if not isinstance(t, str):
         print(__doc__, file=sys.stderr)
         return 2
-    paths = (over_cap() if t == 'over-cap' else [osp.join(KIT_DIR, 'LESSONS.md')] if t == 'lessons'
-             else [memory_index()] if t == 'memory' else [osp.abspath(t) if osp.isabs(t) or osp.isfile(t) else osp.join(KIT_DIR, t)])
+    paths = (over_cap() if t == 'over-cap' else [memory_index()] if t == 'memory' else [osp.abspath(t) if osp.isabs(t) or osp.isfile(t) else osp.join(KIT_DIR, t)])
     apply, rc, out, summary = '--apply' in flags and '--dry-run' not in flags, 0, [], []
     for path in [x for x in paths if x]:
         p = plan(path, flags, now)
@@ -464,27 +463,22 @@ def cmd_forget(a):
     return rc
 
 def over_cap():
-    """Every kit file over its BUDGETS cap, LESSONS files with a section over 40, the memory index over its lines."""
-    out = [osp.join(KIT_DIR, f) for f in counted_files(KIT_DIR) if (b := budget_type(f)) and cap_tokens(KIT_DIR, f, size_tokens(KIT_DIR, f)) > BUDGETS[b] and b != 'lessons']
-    for f in ('LESSONS.md', 'LESSONS.local.md'):
-        t = read(osp.join(KIT_DIR, f)) if osp.isfile(osp.join(KIT_DIR, f)) else ''
-        if any(len([l for l in m.group(1).splitlines() if l.startswith('- ')]) > LESSON_CAP for m in re.finditer(r'^## \S+\n(.*?)(?=^## |\Z)', t, re.S | re.M)):
-            out.append(osp.join(KIT_DIR, f))
+    """Every kit file over its BUDGETS cap, the memory index over its lines (notes: kitbag.py note retire, lint NOTE-CAP)."""
+    out = [osp.join(KIT_DIR, f) for f in counted_files(KIT_DIR) if (b := budget_type(f)) and cap_tokens(KIT_DIR, f, size_tokens(KIT_DIR, f)) > BUDGETS[b]]
     mi = memory_index()
     if mi and len(read(mi).splitlines()) > MEMORY_CAP:
         out.append(mi)
     return out
 
-# ---- hooks: lint BUDGET / LESSONS-CAP and prose print the forget candidates
+# ---- hooks: lint BUDGET and prose print the forget candidates
 def lint_hook(k, problems, flags):
     """Lint hook checking forgotten section/decision marker invariants."""
     for n, (code, where, msg) in enumerate(list(problems)):
-        if code not in ('BUDGET', 'LESSONS-CAP'):
+        if code != 'BUDGET':
             continue
         try:
-            f = 'LESSONS.md' if code == 'LESSONS-CAP' else where
-            sec = {'--section': where.split('## ', 1)[1]} if code == 'LESSONS-CAP' else {}
-            p = plan(osp.join(k.dir, f), sec) if osp.isfile(osp.join(k.dir, f)) else None
+            f = where
+            p = plan(osp.join(k.dir, f), {}) if osp.isfile(osp.join(k.dir, f)) else None
             if p and p.get('cut'):
                 problems[n] = (code, where, msg + f' · forget first: {"; ".join(x["label"][:40] for x in p["cut"][:3])} (kitbag.py forget --target {f})')
         except Exception:   # a hint: never fail the lint

@@ -91,7 +91,7 @@ The main session routes every request by `ROUTER.md` and follows its "Coordinato
 - Runtime output: `<kit>/.runtime/` (disposable); durable state: `<kit>/.state/` (both git-ignored). Your own files go only where
   `crafty.py dir -Agent <id> [-Item <task>] [-Name <file>]` (or `-Kind evidence -Item <task>`) says (lowercase-kebab, ISO dates; evidence `<agent>-<what>.<ext>`), never `/tmp`, `%TEMP%` itself, a
   main checkout, a drive root or outside the workspace (guard `write-place`; owner-asked places: `guard.writeRoots`).
-- Lessons: read your own at step 0 (`bossy.py learn -Read -Skill <skill>`), record surprises with `bossy.py learn`; no harness
+- Notes: read your own at step 0 (`kitbag.py note inject --role <skill>`), save a surprise with `kitbag.py note save`, log signals with `bossy.py learn`; no harness
   auto-memory. A friction or failure a script, guard, check or default can prevent also gets a kit fix (kitty; `learn -Fixed`
   marks the signal); a lesson alone only when no code can, with the reason (owner 2026-12-06).
 

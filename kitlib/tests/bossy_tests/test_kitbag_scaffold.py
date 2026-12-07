@@ -68,7 +68,8 @@ def test_rename_event_and_adr(kc):
     kb(kc, 'new', 'adr', 'Budget per agent')
     m = manifest(kc)
     assert e2 in m['events'] and e1 not in m['events'] and re.search(rf'\|\s*{e2}\s*\|', text(kc, 'skills/bossy/SKILL.md'))
-    assert re.search(r'## Decisions\r?\n(?:.*\r?\n)*- \d{4}-\d\d-\d\d Budget per agent: context TODO\(new\)', text(kc, 'LESSONS.md'))
+    adr = [f for f in os.listdir(osp.join(kc, 'notes')) if f.endswith('-budget-per-agent.md')]
+    assert adr and re.search(r'kind: decision\n(?:.*\n)*\d{4}-\d\d-\d\d Budget per agent: context TODO\(new\)', text(kc, f'notes/{adr[0]}'))
 
 
 def test_remove_empty_skill_refused(kc):

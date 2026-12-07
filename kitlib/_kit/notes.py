@@ -1,0 +1,616 @@
+"""notes: the kit's notes store: one fact per file, levels kit < org < project < user < machine (the same id at a higher level replaces the lower note).
+Usage: python -X utf8 kitlib/bossy/kitbag.py note save|find|show|list|edit|bump|retire|why|inject|fold|push|migrate (kitbag_note.py holds the CLI).
+Inputs: <kit>/notes/*.md (kit), <org>/notes/org/*.md (org) and <org>/notes/project/<p>/*.md (project) in the private org repo only (no org
+layer: <state>/notes/org/, <state>/notes/project/<p>/), <state>/notes/user/, <state>/notes/machine/ (never pushed),
+<state>/notes/pending/ (a kit note saved on the live clone, until /tidy folds it), <state>/notes/use.json (hits).
+Outputs: note files, use.json, one 'retired' signals row per retired note.
+Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
+Sections: L14 model · L130 select · L190 write · L415 roles · L506 tidy · L547 migrate"""
+import json, os, re, time
+import os.path as osp
+
+from _kit import config, jsonio, log, paths, proc
+
+# ---- model: files, levels, front matter, hits
+LEVELS = ('kit', 'org', 'project', 'user', 'machine')   # low -> high; org and project: the private org repo only; user, machine: never pushed
+KINDS = ('rule', 'decision', 'lesson', 'fact', 'preference')   # rank order
+LOADS = ('always', 'start', 'path', 'find')
+LISTS = ('roles', 'phases')
+PHASES = ('code', 'local', 'ship')
+START_CAP, START_MAX, ROLE_CAP = 2500, 25, 40   # step-0 tokens and notes (a setting once rules join the cap, phase 2); start notes one role matches per level
+DUP, SIMILAR = 0.6, 0.35   # word-set overlap: the same fact / a near one
+OWNERS = ('owner', 'retro', 'migrated')   # sources whose notes start reviewed (status ok)
+SECRET = re.compile(r'(?i)\b(?:passw(?:or)?d|pwd|token|secret|api[-_ ]?key|private[-_ ]?key)\b\s*[:=]\s*\S{6,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:ghp|glpat|xox[bap])[-_][\w-]{16,}')
+STOP = frozenset('a an the and or of to in on for with is are be it its this that at by as from then than into one each'.split())
+
+
+def today():
+    return time.strftime('%Y-%m-%d')
+
+
+def tok(s):
+    return (len(s.encode('utf-8')) + 3) // 4
+
+
+def is_worktree(kit=None):
+    return osp.isfile(osp.join(kit or paths.KIT_DIR, '.git'))
+
+
+def state_dir(kit=None):
+    return paths.kit_path('notes', kit=paths.main_clone(kit or paths.KIT_DIR))
+
+
+def roots(kit=None):
+    """{level: [(folder, pending)]}: where each level's notes live (project: one subfolder per project)."""
+    k, st, org = kit or paths.KIT_DIR, state_dir(kit), config.org_dir(kit)
+    on = osp.join(org, 'notes') if osp.isdir(org) else st
+    return {'kit': [(osp.join(k, 'notes'), False), (osp.join(st, 'pending'), True)],
+            'org': [(osp.join(on, 'org'), False)], 'project': [(osp.join(on, 'project'), False)],
+            'user': [(osp.join(st, 'user'), False)], 'machine': [(osp.join(st, 'machine'), False)]}
+
+
+def folder(level, project='', kit=None):
+    """The folder a new note of <level> goes to (a kit note on the live clone: pending), with its pending flag."""
+    d, pend = roots(kit)[level][0 if level != 'kit' or is_worktree(kit) else 1]
+    return (osp.join(d, project) if level == 'project' else d), pend
+
+
+def parse(text):
+    """A note file -> its dict (front matter + body), None when it has no id."""
+    m = re.match(r'^---\r?\n(.*?)\r?\n---[ \t]*\r?\n?(.*)$', text or '', re.S)
+    if not m:
+        return None
+    n = {'kind': 'lesson', 'load': 'start', 'roles': [], 'phases': [], 'project': '', 'source': '', 'status': 'ok', 'protect': False,
+         'created': '', 'updated': '', 'hits': 1}
+    for line in m.group(1).splitlines():
+        mm = re.match(r'^([\w-]+):\s*(.*?)\s*$', line)
+        if not mm:
+            continue
+        key, v = mm.group(1), mm.group(2)
+        if key in LISTS:
+            n[key] = [x.strip().strip('"\'') for x in v.strip('[]').split(',') if x.strip()]
+        elif key == 'protect':
+            n[key] = v.lower() == 'true'
+        elif key == 'hits':
+            n[key] = int(v) if v.isdigit() else 1
+        else:
+            n[key] = v.strip('"\'')
+    n['body'] = m.group(2).replace('\r', '').strip()
+    return n if n.get('id') else None
+
+
+def render(n):
+    fm = [f"id: {n['id']}", f"kind: {n['kind']}", f"load: {n['load']}"] + [f"{k}: [{', '.join(n[k])}]" for k in LISTS if n.get(k)]
+    fm += [f'project: "{n["project"]}"'] if n.get('project') else []
+    fm += [f"source: {n.get('source') or 'agent'}"] + (['status: new'] if n.get('status') == 'new' else []) + (['protect: true'] if n.get('protect') else [])
+    fm += [f"created: {n['created']}", f"updated: {n['updated']}", f"hits: {int(n.get('hits') or 1)}"]
+    return '---\n' + '\n'.join(fm) + '\n---\n' + n['body'].strip() + '\n'
+
+
+def load_all(kit=None):
+    """Every note with its level, path and pending flag; a pending kit note already tracked is listed once (the tracked file)."""
+    out = []
+    for lv, dirs in roots(kit).items():
+        seen = set()
+        for top, pend in dirs:
+            subs = [(osp.join(top, p), p) for p in sorted(os.listdir(top)) if osp.isdir(osp.join(top, p))] if lv == 'project' and osp.isdir(top) else [(top, '')]
+            for d, proj in subs:
+                for f in sorted(os.listdir(d)) if osp.isdir(d) else []:
+                    n = parse(jsonio.read_text(osp.join(d, f)) or '') if f.endswith('.md') else None
+                    if n and (n['id'], proj) not in seen:
+                        seen.add((n['id'], proj))
+                        out.append(dict(n, level=lv, path=osp.join(d, f), pending=pend, project=proj or n['project']))
+    return out
+
+
+def winners(notes):
+    """(the note that loads per id: the highest level, {id: [the lower notes it replaces]})."""
+    top, low = {}, {}
+    for n in sorted(notes, key=lambda x: LEVELS.index(x['level'])):
+        if n['id'] in top:
+            low.setdefault(n['id'], []).append(top[n['id']])
+        top[n['id']] = n
+    return list(top.values()), low
+
+
+def use_file(kit=None):
+    return osp.join(state_dir(kit), 'use.json')
+
+
+def use(kit=None):
+    u = jsonio.read_json(use_file(kit), {})
+    return u if isinstance(u, dict) else {}
+
+
+def hits(n, u):
+    """Times the note's situation came back: the file's count or this machine's newer one."""
+    return max(int(n.get('hits') or 1), int((u.get(n['id']) or {}).get('hits') or 0))
+
+
+# ---- select: scope match, rank, the step-0 text
+def _in(x, xs):
+    return str(x).lower() in [str(y).lower() for y in xs]
+
+
+def matches(n, roles=(), phase='', projects=()):
+    """Every set selector matches (AND), one value inside it is enough (OR); an empty selector = any; phase local also sees code."""
+    see = [phase] + (['code'] if phase == 'local' else [])
+    return ((not n['roles'] or not roles or any(_in(r, n['roles']) for r in roles))
+            and (not n['phases'] or not phase or any(_in(p, see) for p in n['phases']))
+            and (not n['project'] or not projects or _in(n['project'], projects)))
+
+
+def rank(n, u, phase='', projects=()):
+    """Sort key: protected, kind, matched selectors, level (machine first), hits, newest."""
+    sel = bool(n['phases'] and phase) + bool(n['project'] and projects)
+    return (not n['protect'], KINDS.index(n['kind']) if n['kind'] in KINDS else len(KINDS), -sel, -LEVELS.index(n['level']), -hits(n, u),
+            [-ord(c) for c in n['updated']], n['id'])
+
+
+def scope_text(n):
+    return ' '.join(x for x in [','.join(n['roles']), '[' + '|'.join(n['phases']) + ']' if n['phases'] else '', n['project']] if x) or 'any'
+
+
+def line(n, u):
+    h = hits(n, u)
+    return (f"- [{n['id']}] " + ('[new] ' if n['status'] == 'new' else '') + ' '.join(n['body'].split()) + (f' ({h}×)' if h > 1 else '')
+            + ('' if n['level'] == 'kit' else f" · {n['level']}"))
+
+
+def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX):
+    """(lines step 0 prints, notes cut by the cap): start notes of the roles, ranked."""
+    u = use(kit)
+    top, _ = winners(load_all(kit))
+    cand = sorted((n for n in top if n['load'] == 'start' and n['body'] and matches(n, roles, phase, projects)), key=lambda n: rank(n, u, phase, projects))
+    cap = START_CAP if cap is None else cap
+    out, used = [], 0
+    for i, n in enumerate(cand):
+        ln = line(n, u)
+        if len(out) >= max_ or used + tok(ln) > cap:
+            return out, cand[i:]
+        out.append(ln)
+        used += tok(ln)
+    return out, []
+
+
+def start_text(roles, phase='', projects=(), kit=None, cap=None):
+    """What `note inject --event start` prints ('' when the roles have no note)."""
+    out, cut = start(roles, phase, projects, kit, cap)
+    if not out and not cut:
+        return ''
+    more = [f"({len(cut)} more, lower rank: kitbag.py note find --role {','.join(roles)})"] if cut else []
+    return '\n'.join([f"## notes: {', '.join(roles)}"] + out + more)
+
+
+def inject_start(roles, phase='', projects=(), kit=None):
+    """The whole step-0 text (`note inject --event start`): the roles' start notes, then their org role rules; START-BUDGET counts it."""
+    return '\n'.join(x for x in [start_text(roles, phase, projects, kit)] + role_text(roles, phase, ','.join(projects)) if x)
+
+
+# ---- write: save, bump, edit, retire, find, why
+def wordset(s):
+    return {w for w in re.findall(r'[a-z0-9]+', str(s).lower()) if len(w) > 2 and w not in STOP}
+
+
+def overlap(a, b):
+    """Shared words / all words of two texts (0..1)."""
+    A, B = wordset(a), wordset(b)
+    return len(A & B) / len(A | B) if A and B else 0.0
+
+
+def new_id(text, taken):
+    ws = [w for w in re.findall(r'[a-z0-9]+', str(text).lower()) if w not in STOP and len(w) > 1][:5]
+    base = '-'.join(ws)[:40].strip('-') or 'note'
+    i, nid = 1, base
+    while nid in taken:
+        i += 1
+        nid = f'{base}-{i}'
+    return nid
+
+
+def org_terms():
+    """orgTerms of every settings layer (a merge keeps only the last list)."""
+    out = []
+    for _, v in config.layers():
+        for t in ((v or {}).get('orgTerms') or []):
+            if t and not str(t).startswith('<') and t not in out:
+                out.append(t)
+    return out
+
+
+def vendor_word(text):
+    """A vendor / stack word of lint-vocab.json (families marked lesson) or a lessonOrg pattern is in the text."""
+    voc = jsonio.read_json(osp.join(paths.KITLIB, 'bossy', 'lint-vocab.json'))
+    if not isinstance(voc, dict):
+        return False
+    words = [w for fam in (voc.get('families') or {}).values() if isinstance(fam, dict) and fam.get('lesson') for w in (fam.get('words') or [])]
+    return any(re.search(rf'(?<![\w-]){re.escape(w)}(?![\w-])', text, re.I) for w in words) or any(p and re.search(p, text, re.I) for p in (voc.get('lessonOrg') or []))
+
+
+def org_word(text):
+    """An org term or a vendor / stack word: the text is no kit-level fact."""
+    return any(t.lower() in text.lower() for t in org_terms()) or vendor_word(text)
+
+
+def pick_level(source, project, org):
+    """The level of a save without --level: owner words -> user; --project -> project; an org term -> org; else kit."""
+    return 'user' if source.split(':')[0] == 'owner' else 'project' if project else 'org' if org else 'kit'
+
+
+def get(nid, level='', kit=None):
+    """The note <nid> at <level>, else the one that loads."""
+    al = [n for n in load_all(kit) if n['id'] == nid and (not level or n['level'] == level)]
+    return max(al, key=lambda n: LEVELS.index(n['level'])) if al else None
+
+
+def _locked_why(n, kit, by):
+    if n['protect'] and by != 'owner':
+        return f"REFUSED {n['level']}/{n['id']} is protected: only the owner changes it (--source owner)"
+    if n['level'] == 'kit' and not n['pending'] and not is_worktree(kit):
+        return (f"REFUSED kit/{n['id']} is a tracked kit note: it changes in a kit worktree (kitty, /tidy). Here: note bump {n['id']}, "
+                f"or a note at a higher --level ({' | '.join(LEVELS[1:])}) with --id {n['id']} replaces it")
+    return ''
+
+
+def _write(path, n):
+    os.makedirs(osp.dirname(path), exist_ok=True)
+    jsonio.write_atomic(path, render(n))
+
+
+def bump(nid, kit=None):
+    """hits + 1 in use.json (a tracked file stays clean); the new count, 0 when no such note."""
+    n = get(nid, kit=kit)
+    if not n:
+        return 0
+    f = use_file(kit)
+    os.makedirs(osp.dirname(f), exist_ok=True)
+    with jsonio.locked(f):
+        u = use(kit)
+        h = hits(n, u) + 1
+        u[nid] = dict(u.get(nid) or {}, hits=h, last=today())
+        jsonio.write_atomic(f, jsonio.dumps(u))
+    return h
+
+
+def save(text, roles=(), level='', kind='lesson', load='start', phases=(), project='', why='', nid='', source='agent', new=False, replaces='',
+         kit=None, check=None):
+    """(rc, message): one new note; a duplicate bumps the old one, a similar one asks --new or --replaces."""
+    body = ' '.join(str(text or '').split()) + (f"\n**Why:** {' '.join(why.split())}" if why else '')
+    if not body.strip():
+        return 2, 'note save: no text'
+    if kind not in KINDS or load not in LOADS or (level and level not in LEVELS) or any(p not in PHASES for p in phases):
+        return 2, f"note save: --kind {' | '.join(KINDS)}; --load {' | '.join(LOADS)}; --level {' | '.join(LEVELS)}; --phase {' | '.join(PHASES)}"
+    if load == 'start' and not roles:
+        return 2, 'note save: a start note needs --role <a,b> (who loads it at step 0)'
+    if SECRET.search(body):
+        return 1, 'REFUSED secret: a password, token or key goes to the secret store (skills/pokey/targets.local.json or env), never a note'
+    org = bool(project) or org_word(body)
+    if level == 'kit' and org:
+        return 1, f"REFUSED org term: a kit note is generic (no org, product, vendor or stack name, no --project): rerun with --level {'project' if project else 'org'}"
+    level = level or pick_level(source, project, org)
+    if level == 'project' and not project:
+        return 2, 'note save: --level project needs --project <name>'
+    bad = check(body) if check else []
+    if bad:
+        return 2, 'note save: over the templates.md "Writing standards" note cap: ' + '; '.join(bad)
+    notes = load_all(kit)
+    if not new and not replaces:
+        near = sorted(((overlap(body, n['body']), n) for n in notes if n['body'] and (not roles or not n['roles'] or any(_in(r, n['roles']) for r in roles))),
+                      key=lambda x: (-x[0], x[1]['id']))
+        if near and near[0][0] >= DUP:
+            n = near[0][1]
+            return 0, f"DUPLICATE {n['level']}/{n['id']} hits {bump(n['id'], kit)} (nothing written; a different fact: --new)"
+        sim = [f"{n['level']}/{n['id']}" for s, n in near if s >= SIMILAR][:3]
+        if sim:
+            return 1, f"SIMILAR {', '.join(sim)}: nothing written. The same fact: note bump <id>; it replaces one: --replaces <id>; a different fact: --new"
+    if nid and any(n['id'] == nid and n['level'] == level for n in notes):
+        return 1, f'ID-TAKEN {level}/{nid}: note edit {nid}'
+    nid = nid or new_id(body, {n['id'] for n in notes})
+    if not re.fullmatch(r'[a-z0-9][a-z0-9-]{1,48}', nid):
+        return 2, f'note save: --id is lowercase-kebab, 2 to 49 characters (not {nid!r})'
+    d, pend = folder(level, project, kit)
+    n = dict(id=nid, kind=kind, load=load, roles=list(roles), phases=list(phases), project=project, source=source,
+             status='ok' if source.split(':')[0] in OWNERS else 'new', protect=False, created=today(), updated=today(), hits=1, body=body)
+    _write(osp.join(d, nid + '.md'), n)
+    msg = f"SAVED {level}/{nid} ({load}; {scope_text(n)}) live"
+    msg += ' · pending: /tidy lands it in the kit repo' if pend else ' · commit it: kitbag.py note push' if level in ('org', 'project') and osp.isdir(config.org_dir(kit)) else ''
+    low = [x for x in notes if x['id'] == nid and LEVELS.index(x['level']) < LEVELS.index(level)]
+    msg += f" · replaces {low[-1]['level']}/{nid}" if low else ''
+    if replaces:
+        msg += '\n' + retire(replaces, f'merged into {nid}', kit=kit, by=source.split(':')[0])[1]
+    return 0, msg
+
+
+def edit(nid, level='', kit=None, by='agent', **ch):
+    """(rc, message): change text, why, kind, load, roles, phases, project, protect or status of one note."""
+    n = get(nid, level, kit)
+    if not n:
+        return 1, f'note edit: no note {nid}'
+    no = _locked_why(n, kit, by)
+    if no:
+        return 1, no
+    if ch.get('protect') is not None and by != 'owner':
+        return 1, 'REFUSED protect: only the owner sets it (--source owner)'
+    if ch.get('kind') not in (None, *KINDS) or ch.get('load') not in (None, *LOADS):
+        return 2, f"note edit: --kind {' | '.join(KINDS)}; --load {' | '.join(LOADS)}"
+    fact, _, old_why = n['body'].partition('\n**Why:** ')
+    fact = ' '.join(ch['text'].split()) if ch.get('text') else fact
+    old_why = ' '.join(ch['why'].split()) if ch.get('why') else old_why
+    body = fact + (f'\n**Why:** {old_why}' if old_why else '')
+    if SECRET.search(body):
+        return 1, 'REFUSED secret: a password, token or key goes to the secret store, never a note'
+    if n['level'] == 'kit' and (ch.get('project') or org_word(body)):
+        return 1, 'REFUSED org term: a kit note is generic; save it at --level org'
+    n.update({k: v for k, v in ch.items() if k in ('kind', 'load', 'roles', 'phases', 'project', 'protect', 'status') and v is not None}, body=body, updated=today())
+    _write(n['path'], n)
+    return 0, f"EDITED {n['level']}/{nid}"
+
+
+def retire(nid, why, level='', kit=None, by='agent'):
+    """(rc, message): the note's file goes; a 'retired' signals row keeps its text (seen again = a regression)."""
+    n = get(nid, level, kit)
+    if not n:
+        return 1, f'note retire: no note {nid}'
+    if not str(why or '').strip():
+        return 2, 'note retire: --why "<fixed in kit <sha> | wrong | merged into <id>>"'
+    no = _locked_why(n, kit, by)
+    if no:
+        return 1, no
+    os.remove(n['path'])
+    log.write_log('signals', '', {'skill': ','.join(n['roles']) or 'kit', 'kind': 'retired', 'text': n['body'].split('\n')[0], 'ref': why, 'source': 'note'})
+    return 0, f"RETIRED {n['level']}/{nid} ({why})"
+
+
+def row(n, u):
+    return f"{n['level']}/{n['id']} · {n['kind']} · {n['load']} · {scope_text(n)} · {hits(n, u)}× · " + ' '.join(n['body'].split()[:12])
+
+
+def find(words='', roles=(), level='', kind='', load='', status='', all_=False, kit=None):
+    """Notes that hold the words (most first), filtered by scope; all_ adds the lower notes a higher one replaces."""
+    notes = load_all(kit)
+    u, q = use(kit), [w.lower() for w in str(words).split()]
+
+    def score(n):
+        hay = (n['id'] + ' ' + n['body']).lower()
+        return sum(w in hay for w in q)
+    pool = [n for n in (notes if all_ else winners(notes)[0])
+            if (not roles or matches(n, roles)) and (not level or n['level'] == level) and (not kind or n['kind'] == kind)
+            and (not load or n['load'] == load) and (not status or n['status'] == status) and (not q or score(n))]
+    return sorted(pool, key=lambda n: (-score(n), rank(n, u)))
+
+
+def why(nid='', roles=(), phase='', projects=(), kit=None):
+    """Lines that explain what loads: one note (where it lives, what it replaces, whether step 0 prints it) or a role's whole step 0."""
+    notes = load_all(kit)
+    top, low = winners(notes)
+    u = use(kit)
+    shown, cut = start(roles, phase, projects, kit) if roles else ([], [])
+    if not nid:
+        return [f"step 0 of {','.join(roles)}: {len(shown)} note(s) load, {len(cut)} cut by the cap ({START_CAP} tokens, {START_MAX} notes)"] + \
+               [f"  cut {n['level']}/{n['id']} ({hits(n, u)}×)" for n in cut]
+    n = next((x for x in top if x['id'] == nid), None)
+    if not n:
+        return [f'no note {nid}']
+    out = [row(n, u), f"  file {n['path']}" + (' (pending)' if n['pending'] else '')] + [f"  replaces {x['level']}/{nid}" for x in low.get(nid, [])]
+    if roles:
+        no = ('load is ' + n['load'] if n['load'] != 'start' else 'empty body: it only switches a lower note off' if not n['body']
+              else 'scope does not match: ' + scope_text(n) if not matches(n, roles, phase, projects) else 'cut by the cap' if n in cut else '')
+        out.append(f"  step 0 of {','.join(roles)}: " + (f'no ({no})' if no else 'yes'))
+    return out
+
+
+def retired(kit=None):
+    """The 'retired' rows of the signals log, oldest first: '<day> <roles> <text> (<why>)'."""
+    out = []
+    for ln in (jsonio.read_text(paths.kit_path('signals', kit=paths.main_clone(kit or paths.KIT_DIR))) or '').split('\n'):
+        try:
+            x = json.loads(ln) if ln.strip() else {}
+        except ValueError:
+            continue
+        if x.get('kind') == 'retired':
+            out.append(f"{str(x.get('at'))[:10]} {x.get('skill')} {x.get('text')} ({x.get('ref')})")
+    return out
+
+
+# ---- roles: the org role rules step 0 prints after the notes (ROLES.md < ROLES.local.md; they become notes in the next phase)
+def _lines(path):
+    t = jsonio.read_text(path) if osp.exists(path) else None
+    return t.replace('\r', '').split('\n') if t is not None else []
+
+
+def _known():
+    k = paths.KIT_DIR
+    sk = [n for n in os.listdir(osp.join(k, 'skills')) if osp.isdir(osp.join(k, 'skills', n))] if osp.isdir(osp.join(k, 'skills')) else []
+    ag = [osp.splitext(n)[0] for n in os.listdir(osp.join(k, 'agents')) if n.endswith('.md')] if osp.isdir(osp.join(k, 'agents')) else []
+    return list(PHASES) + sk + ag
+
+
+def scope(lines, skill, phase='', project=''):
+    """Keep the lines a skill sees: '- [phase|..]' lines, '### title (<tags>)' blocks, '### Project: <p>' blocks."""
+    see = [phase] + (['code'] if phase == 'local' else [])
+    known = _known()
+    projects = [p.strip() for p in (project or '').split(',') if p.strip()]
+    keep, out = True, []
+    for ln in lines:
+        if ln.startswith('## '):
+            keep = True
+            out.append(ln)
+            continue
+        m = re.match(r'^### Project:\s*(.+?)\s*$', ln, re.I)
+        mt = re.match(r'^### .*\(([^)]+)\)\s*$', ln)
+        tags = [t.strip() for t in mt.group(1).split(',')] if mt else []
+        if m:
+            keep = not projects or _in(m.group(1), projects)
+        elif mt and tags and all(_in(t, known) for t in tags):
+            ts = [t for t in tags if not _in(t, PHASES)]
+            tp = [t for t in tags if _in(t, PHASES)]
+            keep = (not ts or _in(skill, ts)) and (not tp or not phase or any(_in(t, see) for t in tp))
+        elif ln.startswith('### '):
+            keep = True
+        if not keep:
+            continue
+        mp = re.match(r'^- \[([a-z|]+)\] ', ln, re.I)
+        if phase and mp and not [x for x in mp.group(1).split('|') if _in(x, see) or not _in(x, PHASES)]:
+            continue
+        out.append(ln)
+    return out
+
+
+def role_lines():
+    """The org ROLES.md lines (a block whose {#id} ROLES.local.md also holds is dropped) + ROLES.local.md."""
+    org = _lines(osp.join(config.org_dir(), 'ROLES.md'))
+    mine = _lines(osp.join(paths.KIT_DIR, 'ROLES.local.md'))
+    ids = [m.group(1) for m in (re.search(r'\{#([\w.-]+)\}', x) for x in mine) if m]
+    out, skip = [], False
+    for ol in org:
+        m = re.search(r'\{#([\w.-]+)\}', ol)
+        if m:
+            skip = _in(m.group(1), ids)
+        elif re.match(r'^(- |#|\|)', ol) or not ol.strip():
+            skip = False
+        if not skip:
+            out.append(ol)
+    return out + mine
+
+
+def role_rules(skill, phase='', project=''):
+    """The '## a, b' role rule sections that name the skill (blank lines dropped)."""
+    on, ro = False, []
+    for rl in role_lines():
+        m = re.match(r'^## (.+)$', rl)
+        if m:
+            on = _in(skill, [x.strip() for x in m.group(1).split(',')])
+        if on and rl.strip():
+            ro.append(rl)
+    ro = scope(ro, skill, phase, project)
+    return f"(org rules for {skill}: org/ROLES.md < ROLES.local.md)\n" + '\n'.join(ro) if len(ro) > 1 else ''
+
+
+def role_text(skills, phase='', project=''):
+    """The org role rules of several skills, each rule line once per call."""
+    out, shown = [], set()
+    for sk in skills:
+        head, keys, new = '', [], []
+        for ol in [x for x in role_rules(sk, phase, project).split('\n') if x]:
+            if ol.startswith('## '):
+                head = ol
+            keys.append(f'{head}\n{ol}')
+            if keys[-1] not in shown:
+                new.append(ol)
+        shown.update(keys)
+        if len(new) > 1:
+            out.append('\n'.join(new))
+    return out
+
+
+# ---- tidy: fold pending notes and hits into a kit worktree; push org notes
+def fold(kit=None):
+    """(rc, message), /tidy in its kit worktree: each pending note into <W>/notes/ (off the pending folder once origin/main holds it), use.json hits into the files."""
+    k = kit or paths.KIT_DIR
+    if not is_worktree(k):
+        return 2, 'note fold: run it from a kit worktree (W/kitlib/bossy/kitbag.py note fold), never the live clone'
+    pd, moved, gone, bumped = roots(k)['kit'][1][0], 0, 0, 0
+    for f in sorted(os.listdir(pd)) if osp.isdir(pd) else []:
+        if proc.git(k, 'cat-file', '-e', f'origin/main:notes/{f}').code == 0:   # landed: a refused push loses nothing
+            os.remove(osp.join(pd, f))
+            gone += 1
+            continue
+        n = parse(jsonio.read_text(osp.join(pd, f)) or '')
+        if n and not osp.exists(osp.join(k, 'notes', f)):
+            _write(osp.join(k, 'notes', f), dict(n, status='ok'))
+            moved += 1
+    u = use(k)
+    for n in [x for x in load_all(k) if x['level'] == 'kit' and not x['pending']]:
+        if hits(n, u) > int(n.get('hits') or 1):
+            _write(n['path'], dict(n, hits=hits(n, u)))
+            bumped += 1
+    return 0, f'folded {moved} pending note(s), cleared {gone} landed, {bumped} hit count(s) written; each leaves the pending folder once it is on origin/main'
+
+
+def push(kit=None):
+    """(rc, message): commit and push the org layer's notes/ (org and project facts live only in the private org repo)."""
+    org = config.org_dir(kit)
+    if not osp.exists(osp.join(org, '.git')):
+        return 1, f'note push: {org} is no git checkout (no org layer: org notes stay in <state>/notes/org/)'
+    old = ('LESSONS.md', 'LESSONS.md.lock')   # the migrated store: its deletion goes with the notes
+    st = proc.git(org, 'status', '--porcelain', '--', 'notes', *old)
+    if not st.out.strip():
+        return 0, 'note push: nothing to commit'
+    n, what = len(st.out.strip().split('\n')), ['notes'] + [f for f in old if re.search(rf'(?m) {re.escape(f)}$', st.out)]
+    for step in (('add', '-A', '--', *what), ('commit', '-m', f'docs(notes): {n} note file(s) changed', '--', *what), ('pull', '--rebase'), ('push',)):
+        r = proc.git(org, *step)
+        if r.code:
+            return 1, f"note push: git {step[0]} failed: {(r.err or r.out).strip()[:300]}"
+    return 0, f'note push: {n} note file(s) pushed to the org repo'
+
+
+# ---- migrate: LESSONS.md, the org layer's, lessons-pending.jsonl -> notes (one-shot; goes with the last migration phase)
+def _line_days(repo, rel):
+    """The author day of each line of a tracked file ([] when git cannot say)."""
+    r = proc.git(repo, 'blame', '--line-porcelain', '--', rel)
+    return [time.strftime('%Y-%m-%d', time.gmtime(int(x.split()[1]))) for x in r.out.split('\n') if x.startswith('author-time ')] if r.code == 0 else []
+
+
+def lessons_to_notes(text, days, source, taken):
+    """LESSONS.md text -> (notes, lines that are no lesson): '## a, b' = roles, '### Project: p' = project, '- [local|ship] ' = phases, '(n×)' = hits."""
+    roles, project, cur, out, dropped, body_on = [], '', None, [], [], False
+    for i, ln in enumerate(text.replace('\r', '').split('\n')):
+        if ln.startswith('## '):
+            roles, project, cur, body_on = [x.strip() for x in ln[3:].split(',') if x.strip()], '', None, True
+        elif ln.startswith('### '):
+            m = re.match(r'^### Project:\s*(.+?)\s*$', ln, re.I)
+            project, cur = (m.group(1) if m else ''), None
+            dropped += [] if m else [ln]
+        elif ln.startswith('- ') and roles:
+            body = ln[2:].strip()
+            mp = re.match(r'^\[([a-z|]+)\]\s+', body, re.I)
+            tags = mp.group(1).lower().split('|') if mp else []
+            body = body[mp.end():] if mp else body
+            mh = re.search(r'\s*\((\d+)\s*[x×]\)\s*$', body)
+            body = body[:mh.start()] if mh else body
+            dec, day = roles == ['Decisions'], days[i] if i < len(days) else today()
+            cur = dict(id=new_id(body, taken), kind='decision' if dec else 'lesson', load='find' if dec else 'start', roles=[] if dec else roles,
+                       phases=tags if tags and all(t in PHASES for t in tags) else [], project=project, source=source, status='ok', protect=dec,
+                       created=day, updated=day, hits=int(mh.group(1)) if mh else 1, body=body)
+            taken.add(cur['id'])
+            out.append(cur)
+        elif ln[:1] in (' ', '\t') and ln.strip() and cur:
+            cur['body'] += ' ' + ln.strip()
+        elif ln.strip() and body_on:
+            dropped.append(ln)
+    return out, dropped
+
+
+def migrate(what, kit=None):
+    """(rc, message): 'kit' = <kit>/LESSONS.md -> <kit>/notes/ (a kit worktree); 'org' = the org layer's LESSONS.md and the pending lessons."""
+    k = kit or paths.KIT_DIR
+    taken, out = {n['id'] for n in load_all(k)}, []
+    if what == 'kit':
+        if not is_worktree(k):
+            return 2, 'note migrate kit: run it from a kit worktree'
+        jobs = [(k, 'LESSONS.md', osp.join(k, 'notes'), 'migrated:LESSONS.md')]
+    elif what == 'org':
+        org = config.org_dir(k)
+        jobs = [(org, 'LESSONS.md', '', 'migrated:org/LESSONS.md')]   # '': org, a '### Project:' block -> project
+    else:
+        return 2, 'note migrate kit | org'
+    for repo, rel, dest, source in jobs:
+        src = osp.join(repo, rel)
+        if not osp.isfile(src):
+            out.append(f'{src}: absent, nothing to migrate')
+            continue
+        notes, dropped = lessons_to_notes(jsonio.read_text(src) or '', _line_days(repo, rel), source, taken)
+        for n in notes:
+            _write(osp.join(dest or folder('project' if n['project'] else 'org', n['project'], k)[0], n['id'] + '.md'), n)
+        for f in (src, src + '.lock'):
+            if osp.isfile(f):
+                os.remove(f)
+        proj = sum(1 for n in notes if n['project'])
+        out.append(f'{rel} ({what}): {len(notes)} in, {len(notes)} notes ({proj} project), {len(dropped)} dropped' + ''.join(f'\n  dropped: {d[:120]}' for d in dropped))
+    pf = osp.join(osp.dirname(state_dir(k)), 'lessons-pending.jsonl')
+    if what == 'org' and osp.isfile(pf):
+        rows = [json.loads(x) for x in (jsonio.read_text(pf) or '').split('\n') if x.strip().startswith('{')]
+        res = [save(re.sub(r'^-\s*', '', p['lesson'].strip()), roles=[p['skill']], project=p.get('project') or '', source='agent', new=True, kit=k) for p in rows]
+        os.remove(pf)
+        out.append(f'lessons-pending.jsonl: {len(rows)} in, {sum(1 for rc, _ in res if rc == 0)} notes' + ''.join(f'\n  refused: {m}' for rc, m in res if rc))
+    return 0, '\n'.join(out)

@@ -15,16 +15,15 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   notes, local files) get the exact edit as a coordinator step in the report.
 - **Formats** [SCHEMA, AGENT-TYPE]: SKILL.md and subagent front matter + the Character shape, JSON-Schema checked; every
   workflow `agent()` names a crew agentType.
-- **Versions**: SemVer tags from Conventional Commits (`kitbag.py release`; no CHANGELOG). **Decisions**: ADR lines in
-  LESSONS.md "Decisions".
+- **Versions**: SemVer tags from Conventional Commits (`kitbag.py release`). **Decisions**: `kitbag.py new adr`.
 - Every addition: front matter, manifest entry, reachability edge, test, flow node, docs row; lint refuses a half-added part.
 
 ## Hard rules
 - **Doc and plumbing file caps** (`_manifest.caps`) [FILE-CAP, PLUMBING-CAP]: docs = tracked `.md` files; plumbing =
   LICENSE, .gitignore, .gitattributes, .githooks/*, .github/*, settings.json. Templates fold into a SKILL.md, an agent or
   `skills/crafty/references/templates.md`; tests mirror `kitlib` (conftest.py header) [NAME-TESTPREFIX].
-- **Token budgets** (UTF-8 bytes / 4): a role's start load (always-loaded + its agent file, skill and lessons)
-  [START-BUDGET, 12000], each file by type [BUDGET] (kitbag `BUDGETS`, `kitbag.py budget`; LESSONS.md: 40 lines per skill).
+- **Token budgets** (UTF-8 bytes / 4): a role's start load (always-loaded + its agent file, skill and real
+  `note inject` output) [START-BUDGET, 12000], each file by type [BUDGET] (`kitbag.py budget`); notes [NOTE-SCHEMA, NOTE-CAP].
   Over (forget on cap): `kitbag.py forget` first (least valuable items anywhere; never hard rules, owner decisions, guards;
   features only on the owner's yes), then trim (dense prose, dedupe, no golf) or move detail behind a pointer.
 - **Progressive loading** [ORPHAN-DOC, SCRIPT-READ]: a doc outside the start set is named in the Files index of the skill
@@ -32,7 +31,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 - **Reached from the root** [REACH-NONE, REACH-MENTION]: CLAUDE.md -> ROUTER.md -> skill / workflow / agent -> its Files
   row; mentions do not count; every edge has its reason.
 - **Generic** [ORG-TERM, RETIRED-WORD]: no org, product, tenant, host, id, person, local path or assumed stack; org values,
-  rules, roles, lessons -> the org layer (SETUP.md "Org layer") [LESSONS-ORG]; a person's -> `*.local.*`.
+  rules, roles, org and project notes -> the org layer (SETUP.md "Org layer") [NOTE-ORG]; a person's -> `*.local.*`, user notes.
 - **Neutral** [ARCH-*, `lint-vocab.json`]: defaults off / none; vendor calls in `adapters/`; Windows calls checked. A changed
   default = a `kitbag.py migrate` LEGACY_DEFAULTS row.
 - **Tests** (owner 2026-12-01, rule-tests-only): one behaviour, one case; code-level logic only (a page: `ui-check`);

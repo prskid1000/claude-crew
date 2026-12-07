@@ -6,8 +6,6 @@
     {"id": "crafty-dir-usage", "skill": "crafty", "args": ["dir"]},
     {"id": "crafty-dir-badflag", "skill": "crafty", "args": ["dir", "-Agnt", "x"]},
     {"id": "crafty-checkpoint-read", "skill": "crafty", "args": ["checkpoint", "-Agent", "a1", "-Read"]},
-    {"id": "bossy-learn-read", "skill": "bossy", "args": ["learn", "-Read", "-Skill", "kitty"],
-     "seed": {".state/learning.jsonl": "{\"at\":\"2026-12-01T10:00:00.000Z\",\"skill\":\"kitty\",\"kind\":\"friction\",\"text\":\"a test lesson -> its fix\"}\n"}},
     {"id": "bossy-board-show", "skill": "bossy", "args": ["board", "show"]},
     {"id": "bossy-setup-plain", "skill": "bossy", "args": ["setup"]},
     {"id": "bossy-setup-allow", "skill": "bossy", "args": ["setup", "-Allow"]},

@@ -243,7 +243,7 @@
    "tmp": "tmp/", "build-gate": "work/build-gate/", "tools": "tools/"
   },
   "durable": {
-   "signals": "learning.jsonl", "lessons-pending": "lessons-pending.jsonl", "last-retro": "learning.stamp", "last-kitty-audit": "kitty-audit.stamp",
+   "signals": "learning.jsonl", "notes": "notes/", "last-retro": "learning.stamp", "last-kitty-audit": "kitty-audit.stamp",
    "kit-protect": "kit-protect.txt", "tracking": "tracking.json",
    "deploy-log": "deploys.jsonl", "decisions-log": "decisions.jsonl", "scope-log": "scopes.jsonl", "audit": "audit/",
    "outbox": "outbox.jsonl", "pauses": "pauses/", "programs": "programs/",

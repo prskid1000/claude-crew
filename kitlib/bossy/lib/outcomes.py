@@ -1673,17 +1673,8 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
         except ValueError:
             pass
     new = [x for x in sig if x.get('kind') != 'retired' and (_at(x.get('at')) or MIN) > since]
-    lessons = []
-    for fp in (osp.join(paths.KIT_DIR, 'LESSONS.md'), osp.join(paths.KIT_DIR, 'LESSONS.local.md')):
-        sk = ''
-        for l in (jsonio.read_text(fp) or '').replace('\r', '').split('\n') if osp.isfile(fp) else []:
-            m = re.match(r'^## (.+)$', l)
-            if m:
-                sk = m.group(1).strip()
-                continue
-            m = re.match(r'^- (.+)$', l)
-            if m and sk:
-                lessons.append({'skill': sk, 'text': m.group(1)})
+    notes_all = (_opt('_kit.notes:load_all') or list)()   # a matched note: `note bump <id>`
+    lessons = [{'skill': r, 'text': f"[{n['id']}] {n['body']}"} for n in notes_all if n['kind'] == 'lesson' for r in n['roles']]
     groups = sorted(signal_groups(new, lessons), key=lambda g: -g['n'])
     back = regressions(new, sig)
     lg = [r for r in log.read_log(None, frm) if (_at(r.get('at')) or MIN) > since]
@@ -1706,7 +1697,7 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
     else:
         srs = [f"{r['id']} (ask {_s(r.get('askId'))}): asked \"{_cut(r.get('question'))}\" -> \"{_cut(r.get('answer'), 90)}\"" for r in read_standing_rules() if r.get('status') == 'proposed']
     failed = [s for s in steps if s['state'] == 'failed']
-    pend = (_opt('bossy.lib.learn:pending') or list)()
+    pend = [n for n in notes_all if n['pending']]
     try:   # workflow steps that failed, stopped or waited, by type (owner 2026-12-05)
         fg = step_failure_groups(((_opt('bossy.lib.usage:read_usage_result') or dict)() or {}).get('runs'), since)
     except Exception as ex:
@@ -1734,7 +1725,7 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
     d.append(f'Since the last retro ({since_tx}): '
              f'{len(new)} signal(s), {len(deny)} guard block(s), {len(errs)} script error(s), {len(runs) + len(b_runs)} run(s) ({len(b_runs)} outside a workflow), {len(qa)} QA run(s).')
     part('Signal groups (2+ = lesson candidate; a matched lesson = bump it)', [f"{g['n']}x {g['skill']} [{g['kinds']}] {hit(g)}" for g in groups if g['n'] >= 2][:25])
-    part('Pending lessons (step 1 folds them: learn -Fold)', [f"{_s(p.get('skill'))}: {_cut(p.get('lesson'))}" for p in pend])
+    part('Pending notes (step 1 folds them: note fold)', [f"{','.join(p['roles'])}: [{p['id']}] {_cut(p['body'])}" for p in pend])
     part('Single signals', [f"{g['skill']} [{g['kinds']}] {hit(g)}" for g in groups if g['n'] < 2][:30])
     part('No kit fix (friction / failure: step 3 fixes it, or keeps a lesson with the reason no code can)',
          [f"{_s(x.get('skill'))} [{_s(x.get('kind'))}] {_cut(x.get('text'))}" for x in unfixed_signals(new, sig)])

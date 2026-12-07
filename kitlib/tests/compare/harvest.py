@@ -12,13 +12,13 @@ ENTRIES = ('bossy', 'crafty', 'envy', 'phoney', 'pokey')
 DROP_FIRST = {'envy': 'localenv', 'phoney': 'phone'}   # the .ps1 logs its old action word first
 AREA = {'envy': 'envs', 'phoney': 'envs', 'pokey': 'pokey', 'bossy': 'bossy', 'crafty': 'crafty'}
 HELP = {'help', '-h', '--help', '-?', '-help'}
-SWITCHES = {'-json', '-read', '-list', '-brief', '-dryrun', '-stale', '-check', '-quiet', '-all', '-help', '-h', '-sync', '-detail', '-usage', '-mine',
+SWITCHES = {'-json', '-read', '-show', '-list', '-brief', '-dryrun', '-stale', '-check', '-quiet', '-all', '-help', '-h', '-sync', '-detail', '-usage', '-mine',
             '-ask', '-force', '-use', '-owner', '-quick', '-local', '-seat', '-wait', '-raw', '-verbose', '-stopped', '-ifdue', '-exclude', '-fixnames'}
 FREE_OK = {'-grep'}   # a value with a space stays only after these (a pattern, not words)
 # read-only or fixture-only: '<entry> <verb>[ <sub>]' plus flags the call must carry; never tracker, git host, deploy, worktrees, phone, env, dashboard
 SAFE = {'crafty dir': (), 'crafty checkpoint': ('-read',), 'crafty stack': (), 'crafty wt list': (), 'crafty wt status': (),
         'crafty runtime status': (),   # never 'gate status': the .ps1 runs 'status' as the gated command
-        'bossy learn': ('-read',), 'bossy board show': (), 'bossy board list': (), 'bossy board inbox': (), 'bossy board msgs': (),
+        'bossy learn': ('-show',), 'bossy board show': (), 'bossy board list': (), 'bossy board inbox': (), 'bossy board msgs': (),
         'bossy decide list': (), 'bossy decide show': (), 'bossy decide status': (), 'bossy decide rules': (), 'bossy land status': (),
         'bossy land show': (), 'bossy launch': ('-list',), 'bossy param show': (), 'bossy track show': (), 'bossy track list': (),
         'bossy track status': (),

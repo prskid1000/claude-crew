@@ -637,13 +637,13 @@ def cmd_release(a):
         print(f'kitbag release: nothing since {last or "the first commit"}')
         return 0
     ver = f'v{major + 1}.0.0' if bump == 3 else f'v{major}.{minor + 1}.0' if bump == 2 else f'v{major}.{minor}.{patch + 1}'
-    retired = [l[1:] for l in git(kit, 'log', rng, '-p', '--unified=0', '--format=', '--', 'LESSONS.md')[1].split('\n') if l.startswith('-- ')]
+    retired = [f'- {osp.basename(l)[:-3]}' for l in git(kit, 'log', rng, '--diff-filter=D', '--name-only', '--format=', '--', 'notes')[1].split('\n') if l.endswith('.md')]
     notes = [f'# {ver} ({datetime.date.today().isoformat()})', '']
     for g, items in groups.items():
         if items:
             notes += [f'## {g}', *items, '']
     if retired:
-        notes += ['## Retired lessons (bossy.py learn -History)', *[f'- {x[2:]}' for x in retired[:200]], '']
+        notes += ['## Retired notes (kitbag.py note list --retired)', *[f'- {x[2:]}' for x in retired[:200]], '']
     text = '\n'.join(notes)
     print(text)
     if '--tag' in a or '--publish' in a:
@@ -747,7 +747,7 @@ def workflow_calls(kit):
     return calls
 
 def cmd_cost(a):
-    """Start tokens (UTF-8 bytes / 4) per agent type (always-loaded files, agent definition, its skill, its LESSONS.md sections)
+    """Start tokens (UTF-8 bytes / 4) per agent type (always-loaded files, agent definition, its skill, its step-0 notes)
     plus each workflow run's prompts."""
     flags, rest = parse_opts(a)
     kit = osp.abspath(rest[0] if rest else KIT_DIR)
@@ -906,7 +906,7 @@ FAULT_CLASSES = [
     ('ps-quote', r'.', r"\bpwsh\b[^\n]*-Command\s+'[^']*[^']''[^']", FAULT_GUARD + "'' inside a single-quoted Bash word (PowerShell's escaped quote) vanishes in Bash: denied, the message names '\\'' or a .ps1", '2026-12-02'),   # last: any more specific class wins; ref-ok: classifies agents' past shell faults
 ]
 FAULT_KNOWN = re.compile('|'.join(c[1] for c in FAULT_CLASSES[2:6]))   # error text that marks a fault even under exit 0 (a pipe hides it)
-FAULT_READ = re.compile(r'^\s*(cd\s+\S+\s*(&&|;)\s*)?(cat|grep|rg|sed|head|tail|less|git\s+(show|diff|log|grep)|Get-Content|Select-String)\b|.*\blearn\b[^|;&\n]*\s-(Read|Show|History|Stats)\b(?!.*(;|&&))')   # learn prints lessons that quote fault text
+FAULT_READ = re.compile(r'^\s*(cd\s+\S+\s*(&&|;)\s*)?(cat|grep|rg|sed|head|tail|less|git\s+(show|diff|log|grep)|Get-Content|Select-String)\b|.*\blearn\b[^|;&\n]*\s-(Show|Stats)\b(?!.*(;|&&))|.*\bnote\s+(inject|find|list|show|why)\b(?!.*(;|&&))')   # signals and notes quote fault text
 FAULT_SECRET = re.compile(r'(?i)(-{1,2}(?:passw\w*|token|secret|api-?key|pwd)[\s=]+|\bmysql\w*\b[^|;&\n]*?\s-p(?=\S)|\s-u\s+[^\s:]+:|//[^/\s:@]+:)[^\s\'"]+')
 
 def fault_known(cmd, text):

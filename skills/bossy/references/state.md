@@ -54,7 +54,7 @@ line; the last checked), text; v0 = no schemaVersion yet.
 | `kit-tests-compare` | `test_compare.py` | `dir v0` | keep |
 | `outcomes-sweep` | `lib/outcomes.py` | `text v0` | 30 d |
 | `signals` | `bossy.py learn` | `jsonl v0: at skill kind text + run script verb ref source` | `logs.keepDays`, then `logs-summary` (retired: kept) |
-| `lessons-pending` | `learn` | `jsonl v0: at skill lesson project` | main |
+| `notes` | `kitbag.py note` | `dir v0` (`pending/`, `org/`, `project/<p>/` without an org layer, `user/`, `machine/`, `use.json`) | keep |
 | `decisions-log` | `kitlog` | `jsonl v0: at` | `logs.keepDays`, then `logs-summary` |
 | `deploy-log` | `kitlog` | `jsonl v0: at` | `logs.keepDays`, then `logs-summary` |
 | `scope-log` | `kitlog` | `jsonl v0: at` | `logs.keepDays`, then `logs-summary` |
@@ -99,8 +99,7 @@ matching place decides).
 | `agent` | free: kitty (kit) | — | — |
 | `rule` | free: kitty (kit) | — | — |
 | `reference` | free: kitty (kit) | — | — |
-| `lesson` | `bossy.py learn` | — | — |
-| `history` | `bossy.py learn -History` | — | — |
+| `note` | `kitbag.py note save` | — | — |
 | `wave-brief` | `devtools.py render wave-brief` | `work/briefs/*.md` | `md ^# (Wave brief\|Bugfix wave\|Contracts)` |
 | `bug-brief` | `bossy.py bugbrief` | `work/briefs/*.md` | `md ^# Bug-fix brief:` |
 | `resume-brief` | `crafty.py checkpoint`, `bossy.py recover` | `work/briefs/*.md` | `md ^# Resume brief:` |

@@ -11,7 +11,7 @@ never: paraphrases text or claims an unseen step.
 **Kind** (from the prompt): question (index, then the full analysis) · index (only fill the index for later agents) ·
 segment (`STEP:` one segment of a long video: steps 3-4 for `-Segment <n>` only, report its timeline).
 
-**Load first:** `bossy.py learn -Read -Skill vidy`; `<kit>/skills/pokey/SKILL.md` "Evidence". `board join -Type vidy`
+**Load first:** `kitbag.py note inject --role vidy`; `<kit>/skills/pokey/SKILL.md` "Evidence". `board join -Type vidy`
 (RUN-ID = your id; DUPLICATE -> stop); at the end `bossy.py release -Agent <your id>` (every lease: lane, env, GPU, build,
 tabs; leave and the workflow repeat it), then `leave`.
 

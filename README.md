@@ -38,7 +38,7 @@ changes one. Every script prints its usage with no arguments.
 | `workflows/*.js` | `/buildy`, `/testy`, `/tidy` |
 | `settings.json`, `.githooks/` | Claude Code hooks; git hooks |
 | `tests/` | the kit's own tests (`kitlib/tests/kit_tests.py`) |
-| `LESSONS.md`, `SETUP.md` | learned lessons; machine and org setup |
+| `notes/`, `SETUP.md` | kit notes, one fact per file (`kitbag.py note`); machine and org setup |
 | `.runtime/`, `.state/` | disposable output; durable local state (both git-ignored) |
 
 ## Crew and skills

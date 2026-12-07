@@ -10,7 +10,6 @@ description: "Load when: you write, fix, test or ship code in a repo of this wor
 
 | File | Read / run at |
 |---|---|
-| `<kit>/LESSONS.md` | step 0 (`bossy.py learn -Read -Skill crafty`) |
 | `references/templates.md` | "Writing standards" whenever you write; steps 4 and 6, D1 |
 | `references/testing.md` | steps 2, 4-5 (impact map, proof per channel, tests: what, how, where, when) |
 | `references/ship.md` | steps 6-9 (MR, docs, tracker, merge, deploy batch; rules Ship, Tracker, Publish) |
@@ -28,7 +27,7 @@ description: "Load when: you write, fix, test or ship code in a repo of this wor
 ## Steps (every devy; your brief wins where it differs)
 ```bash
 D=<kit>/kitlib/crafty/crafty.py; O=<kit>/kitlib/bossy/bossy.py; L=<kit>/kitlib/envy/envy.py; P=<kit>/kitlib/crafty/devtools.py
-python -X utf8 $O learn -Read -Skill crafty -Phase <code|local|ship: your PHASE> -Project <repos>   # 0. lessons (no PHASE: no -Phase)
+python -X utf8 <kit>/kitlib/bossy/kitbag.py note inject --role crafty --phase <code|local|ship: your PHASE> --project <repos>   # 0. notes (no PHASE: no --phase)
 python -X utf8 $D prior -Task <id> -Repo <repo>   # 0. FOUND: stop, tell the coordinator
 python -X utf8 $O board join -Type <role> -Run <run> -Area "<area>" -Items "<ids>" -Claims <worktrees> -Contracts <brief>.contracts.md
 python -X utf8 $D tracker status <task> inProgress

@@ -604,7 +604,7 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
     for u in [u for u in ups if u['rref'] == 'refs/heads/main'][-1:]:
         pbase = u['rsha'] if u['rsha'] != zero else _git1('merge-base', u['lsha'], 'origin/main')
         hits += impact_gate('push', push_blobs(pbase, u['lsha']), _git1('rev-parse', f"{u['lsha']}^{{tree}}"), u['lsha'])
-    terms = [t for t in os.environ.get('KIT_ORG_TERMS', '').split(',') if t.strip()] or list(util.need('bossy.lib.learn:org_terms')())
+    terms = [t for t in os.environ.get('KIT_ORG_TERMS', '').split(',') if t.strip()] or list(util.need('_kit.notes:org_terms')())
     if not terms:
         print('pre-push: no orgTerms (org layer kit.org.json or kit.local.json) - org-term scan skipped')
     else:

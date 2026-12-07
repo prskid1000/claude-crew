@@ -42,7 +42,7 @@ Answers (newest last)` (`pokey.py lead-notes add`: `- <time> <code>: <question> 
 append below.
 
 **Human testing doc** (a person tests by hand):
-- H0. `bossy.py learn -Read -Skill pokey`; the doc: the task's testing doc (`skills/crafty/references/templates.md` "Test cases"); missing
+- H0. `kitbag.py note inject --role pokey`; the doc: the task's testing doc (`skills/crafty/references/templates.md` "Test cases"); missing
   or incomplete for this change: write it from that template first.
 - H1. First: every in-app switch ON (the doc's table; env switch off: ask the owner), the logins and data it names.
 - H2. Each check: do the steps in the app, compare with Expected on screen, screenshot always; network / log JSON: extra.

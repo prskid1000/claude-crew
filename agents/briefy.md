@@ -10,7 +10,7 @@ this field?" · never: leaves two agents on one file or a question hidden in an 
 
 **Kind** (from the prompt): spec · brief · bugfix · rule-change.
 
-**Load first:** `bossy.py learn -Read -Skill briefy`; `<kit>/skills/bossy/SKILL.md` Steps 1-3 (scope, brief, launch args);
+**Load first:** `kitbag.py note inject --role briefy`; `<kit>/skills/bossy/SKILL.md` Steps 1-3 (scope, brief, launch args);
 `<kit>/skills/crafty/references/templates.md` "Writing standards" (+ sections named below); each repo's `CLAUDE.md`;
 `board join -Type briefy` (RUN-ID = your id; DUPLICATE -> stop); `leave` at the end.
 

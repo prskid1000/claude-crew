@@ -61,7 +61,7 @@ Steps (evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`):
    place).
 
 Non-negotiables:
-- Board first (`bossy.py board join -Type opsy -Run <run> -Area deploy-<env>`), then `bossy.py learn -Read -Skill opsy`;
+- Board first (`bossy.py board join -Type opsy -Run <run> -Area deploy-<env>`), then `kitbag.py note inject --role opsy`;
   another deploy of the same env live -> stop, report; `board check` before each deploy step; at the end stop your monitors
   and background shells, then `leave`.
 - **Budget and checkpoints:** `crafty.py checkpoint -Agent <your id> -Step <n>` after each step + `board beat`; HANDOFF ->

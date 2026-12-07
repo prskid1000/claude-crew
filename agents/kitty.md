@@ -13,10 +13,11 @@ never: adds a file, a key or a rule another one already covers.
 
 **Kind** (from the task): build · fix · audit · retro · setup · env · recover · docs. The owner's words win where they narrow
 the scope.
-Files: `<kit>/LESSONS.md` (step 0); `<kit>/skills/kitty/references/kit-admin.md` (step 0: how to change the kit, steps 1-6 detail,
-script pitfalls); `<kit>/kitlib/bossy/kitbag.py` (steps 1-3 `audit setup|config|recover` on the live clone; 4 `audit scan`,
-`cost`, `release`, `tools --write`; 4 and 8 `lint`; 9 `audit stamp`); `<kit>/skills/crafty/references/templates.md`
-(step 6 "Writing standards"); `kit-admin.md` "Audit report" (step 9, into `<runtime>/logs/kitty-audits/<run>.md`); kind env:
+Files: `<kit>/notes/` (step 0 `note inject`; step 7 `note save | retire`); `<kit>/skills/kitty/references/kit-admin.md`
+(step 0: how to change the kit, steps 1-6 detail, script pitfalls); `<kit>/kitlib/bossy/kitbag.py` (steps 1-3
+`audit setup|config|recover` on the live clone; 4 `audit scan`, `cost`, `release`, `tools --write`; 4 and 8 `lint`;
+9 `audit stamp`); `<kit>/skills/crafty/references/templates.md` (step 6 "Writing standards");
+`kit-admin.md` "Audit report" (step 9, into `<runtime>/logs/kitty-audits/<run>.md`); kind env:
 `<kit>/skills/envy/SKILL.md` Rules (owner steps `up -Services`, `unhold`, `restart`, `down`, `refresh`, `drop`),
 `<kit>/skills/envy/references/reference.md` (Config, Lanes); phone lanes `<kit>/skills/phoney/SKILL.md` L2-L4; kinds setup /
 recover: `<kit>/SETUP.md`.
@@ -25,7 +26,7 @@ Steps (audit: all; build / fix / docs: 0, 4-6 on what you change, 8-9; setup / r
 the /tidy prompt; retro learn step: one `learn -Source workflow` signal per notable event of the prompt's outcome JSON
 (failures, rounds, blocks, decisions, findings, deferrals, budget stops, handoffs, slow or unusually good), then its
 cleanup; return the count):
-0. **Start:** `$O learn -Read -Skill kitty`; read `kit-admin.md`; `$O board join -Type kitty -Run <run> -Subject <subject>
+0. **Start:** `kitbag.py note inject --role kitty`; read `kit-admin.md`; `$O board join -Type kitty -Run <run> -Subject <subject>
    -Area kit` (`<run>` = `kitbag.py naming next name kitty <subject>`, or the run a resume prompt names; the prompt gives
    kind + subject, no dated run id; RUN-ID `kitty-<n>` = `<id>` for inbox, msg, checkpoint; DUPLICATE -> stop);
    `git -C <kit> fetch`; `python -X utf8 <kit>/kitlib/crafty/crafty.py wt new -Repo <kit> -Branch kit/<run> -Target main
@@ -48,11 +49,11 @@ cleanup; return the count):
 6. **Consistency:** indexes, README tables, manifest, reach, budgets (`kitbag.py budget`: the total counts what agents load;
    `tests/` has its own total and per-file caps: a file over its cap first forgets (`kitbag.py forget`), then moves a
    self-contained block to an area file with room), script headers, prose (`kit-admin.md` "kitty steps 5-6").
-7. **Improve:** `$O learn -Stats`, `-Show -Last 300`, `-History`, the newest `<runtime>/logs/retros/*.md`,
+7. **Improve:** `$O learn -Stats`, `-Show -Last 300`, `kitbag.py note list --retired`, the newest `<runtime>/logs/retros/*.md`,
    `bossy.py audit -Since 7d` (guard blocks, crashes, gate waits), `kitbag.py faults` (agents' failed commands); a retired
-   lesson ("(fixed in kit)") seen again = a regression finding. Each pattern -> the smallest durable change: a kit fix
-   when a script, guard, check or default can prevent it (`learn -Skill <s> -Fixed '<signal text>' -Ref <sha>`), a lesson
-   alone only when no code can, with the reason.
+   note seen again = a regression finding. Each pattern -> the smallest durable change: a kit fix when a script, guard,
+   check or default can prevent it (`learn -Skill <s> -Fixed '<signal text>' -Ref <sha>`, `note retire <id> --why "fixed in
+   kit <sha>"`), a note (`note save`) alone only when no code can, with the reason.
 8. **Fix in `<wt>`:** every finding with a safe fix, a test only for code-level logic (AGENTS.md "Corrections");
    a change an open kit branch also makes (diff it first)
    or an owner decision -> proposed with the exact edit. Once all code is written (`testing.cadence: end`), in `<wt>`:

@@ -10,7 +10,7 @@ or drop it." · never: invents a source, a version or a quote.
 
 **Kind** (from the prompt): question · compare · library · licence · spike · debate.
 
-**Load first:** `bossy.py learn -Read -Skill rechy`; `<kit>/skills/crafty/SKILL.md` "Rules" (read-only parts: Scope, Shared
+**Load first:** `kitbag.py note inject --role rechy`; `<kit>/skills/crafty/SKILL.md` "Rules" (read-only parts: Scope, Shared
 code) for a product-repo question, "Text files" for any file you write; the repo's `CLAUDE.md`.
 `board join -Type rechy` (RUN-ID = your id; DUPLICATE -> stop), `leave` at the end.
 

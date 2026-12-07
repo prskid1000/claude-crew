@@ -9,7 +9,7 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L25 helpers · L81 new · L255 shared · L276 rename · L397 remove · L457 bundle · L504 refs · L689 port lint (audit S6)
+Sections: L25 helpers · L81 new · L252 shared · L273 rename · L394 remove · L454 bundle · L501 refs · L686 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
@@ -86,16 +86,14 @@ def cmd_new(a):
         print(cmd_new.__doc__, file=sys.stderr)
         return 2
     kind, name = a[0], a[1]
-    if kind == 'adr':   # a decision record: one LESSONS.md "## Decisions" line, the title is free text
-        title = ' '.join(a[1:]).strip()
-        line = f'- {datetime.date.today():%Y-%m-%d} {title}: context {TODO} · decision {TODO} · consequences {TODO}'
-
-        def fn(t):
-            if not re.search(r'^## Decisions\s*$', t, re.M):
-                return t.rstrip('\n') + '\n\n## Decisions\n' + line + '\n'
-            return re.sub(r'(^## Decisions\s*\n(?:(?!## ).*\n)*)', lambda m: m.group(1).rstrip('\n') + '\n' + line + '\n', t, count=1, flags=re.M)
-        _sub_file(kit, 'LESSONS.md', fn)
-        print(f'LESSONS.md Decisions: {title}: fill every {TODO}')
+    if kind == 'adr':   # a decision record: one kit note (kind decision, read through `note find`), the title is free text
+        title, day = ' '.join(a[1:]).strip(), f'{datetime.date.today():%Y-%m-%d}'
+        nid = re.sub(r'[^a-z0-9]+', '-', f'{day} {title}'.lower()).strip('-')[:49].strip('-')
+        os.makedirs(osp.join(kit, 'notes'), exist_ok=True)
+        with open(osp.join(kit, 'notes', f'{nid}.md'), 'w', encoding='utf-8', newline='\n') as fh:
+            fh.write(f'---\nid: {nid}\nkind: decision\nload: find\nsource: owner\nprotect: true\ncreated: {day}\nupdated: {day}\nhits: 1\n---\n'
+                     f'{day} {title}: context {TODO} · decision {TODO} · consequences {TODO}\n')
+        print(f'notes/{nid}.md: {title}: fill every {TODO}')
         return 0
     opt = lambda n, d='': a[a.index(n) + 1] if n in a and a.index(n) + 1 < len(a) else d
     if not re.match(r'^[a-z][a-z0-9-]*(\.[a-zA-Z0-9]+)*$', name):
@@ -149,10 +147,9 @@ description: "Load when: {TODO}. Not when: {TODO} -> <sibling skill>."
 
 | File | Read / run at |
 |---|---|
-| `<kit>/LESSONS.md` | step 0: `bossy.py learn -Read -Skill {name}` |
 
 ## Steps
-0. `bossy.py learn -Read -Skill {name}`.
+0. `kitbag.py note inject --role {name}`.
 1. **{TODO}:** action -> result.
 
 **Rules**

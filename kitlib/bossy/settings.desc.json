@@ -188,7 +188,6 @@
   "kitTests.stableDays": "Days of green history a kit test area needs before the stable tier, and how long per-check results are kept; higher = later (d)",
   "launch.learnLookbackDays": "How far back a stopped run collects learning signals when its start time is unknown; higher = more, older signals; lower = fewer (d)",
   "launch.selfRecordHours": "Oldest workflow launch record a resumed run may re-bind to; higher = older launches match (h)",
-  "learn.readCap": "Most lessons printed per skill when an agent reads its lessons, most-hit first; higher = more context used (lines)",
   "localEnv.buildTimeoutSec": "Time limit for unpacking a shared build into a local env service; higher = slow unpacks finish (s)",
   "localEnv.cpuSmallStartSec": "Slowest measured start time at or under which a service starts without waiting for CPU; higher = more skip the CPU wait (s)",
   "localEnv.cpuWaitMinutes": "How long a service start waits on busy CPU, with RAM free, before starting anyway; higher = gentler on CPU (min)",

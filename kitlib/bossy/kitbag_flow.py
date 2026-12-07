@@ -918,8 +918,8 @@ def link(k, parsed, problems):
 # the crew's named cycles: each hop (<= 4 edges) must exist; a missing hop is a GAP, never drawn
 NAMED = [('heartbeat', [('timer', r'(?i)^cron |every \d+ ?min'), ('cmd', r'bossy\.py supervise$'), ('outcome|decision', r'^ACT\b'),
       ('row', r'^E\d+'), ('timer', r'(?i)^cron |every \d+ ?min')]),
-  ('learn -> retro -> lessons', [('cmd', r'bossy\.py learn$'), ('state', r'^signals$'), ('slash', r'^/tidy$'),
-          ('file', r'^LESSONS\.md$'), ('step', r'^0\. .*learn'), ('cmd', r'bossy\.py learn$')]),
+  ('learn -> retro -> notes', [('cmd', r'bossy\.py learn$'), ('state', r'^signals$'), ('slash', r'^/tidy$'),
+          ('cmd', r'kitbag\.py note$')]),   # closes through agents: step 0 `note inject` prints the notes /tidy saved, then they learn
   ('failedTesting -> dev -> deploy -> QA', [('outcome', r'^failedTesting$'), ('slash', r'^/buildy$'), ('row', r'^E5\b'),   # merged work waits for `deploy <env>`
             ('slash', r'^/testy$'), ('outcome', r'^failedTesting$')])]
 

@@ -26,8 +26,7 @@ block; code goes to the repo or `crafty.py tracker attach`, linked; a diagram: `
 | agent | an agent's contract (a crew member holds its own steps) | front matter, Character, Kind, Load first, non-negotiables, report shape, self-improvement | 2400t 130ch | path |
 | rule | a hard rule for one file kind | `paths:` front matter (path-scoped), bullets | 900t 12b 130ch | — |
 | reference | a guide inside a SKILL.md / README | `##` per topic, bullets, tables | each:250w 130ch | path |
-| lesson | one LESSONS.md line | `- <when> -> <do this> (<why>)` | 1l 50w 300ch | — |
-| history | one retired lesson (`learn -History`) | `- <date> <what was retired / merged> -> <where it lives now>` | 1l 50w 300ch | — |
+| note | one note file's body (`kitbag.py note save`) | `<when> -> <do this>` or one fact + optional `**Why:** <cost>` line | 2l 60w 400ch | — |
 | wave-brief | what a wave builds, by whom | ## Repos, ## Agents, ## openQuestions, ## Findings (rechy), ## Rule changes during the wave (newest last) | 600w each:12b 130ch | id path today |
 | spec | a task's or subject's spec ("Spec") | every section always: answered, `n/a — <why>` or its open question; S-id rules + acceptance; change log | 2500w 130ch | id |
 | bug-brief | one bug to fix | the "Bug-fix brief" template + failed checks + evidence | 350w 130ch | id evidence |
