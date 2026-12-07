@@ -278,6 +278,10 @@ def test_af_memsvc_restarts_once_when_ram_is_free(kit_env, monkeypatch):
     out = le.mem_restarts(envs, sw, True, free_gb=20.0, restart=ok)
     assert did == [('rm', 'api')] and out[0]['level'] == 'INFO' and out[0]['what'].startswith('auto-fixed: rm api')   # db: no holder needs it
     assert le.mem_restarts(envs, sw, True, free_gb=20.0, restart=ok) == [] and len(did) == 1   # once per window
+    down = [{'what': 'SERVICE DOWN: rm api is stopped while devy-1 holds it'}, {'what': 'SERVICE DOWN: rm api2 is stopped while devy-1 holds it'},
+            {'what': 'SERVICE DOWN: rm db is stopped while devy-1 holds it'}, {'what': None}]
+    failed = {'level': 'ACT', 'what': 'SERVICE DOWN: rm db was down for memory; 20.0 GB free now: restarted once - FAILED: x'}
+    assert le.drop_restarted(down, out + [failed]) == down[1:]    # restarted api's flag goes; api2 (same prefix) and failed db stay
 
 
 def test_af_park_stuck_rows_of_a_paused_run(kit_env, monkeypatch):

@@ -4,7 +4,7 @@ status -Json (never the env's state files) except the controller beat (status wa
 Hooks (bossy.lib.hooks): supervise_prefetch_local_env, supervise_guard_local_env, supervise_flags_local_env (sw = the Sweep: now,
 state, within, deadline), pause_local_env (bossy.py pause), cpu_groups_local_env, status_wait_local_env (status rows).
 Usage: imported by the hooks, no CLI. Exit codes: none (library).
-Sections: L19 helpers · L61 logs · L140 rows · L196 pause · L213 spike · L279 status · L592 waits · L614 cpu
+Sections: L19 helpers · L61 logs · L140 rows · L196 pause · L213 spike · L279 status · L597 waits · L619 cpu
 """
 import datetime, json, os, re, socket, subprocess, sys, time
 import os.path as osp
@@ -442,6 +442,12 @@ def mem_restarts(envs, sw, auto_fix, free_gb=None, restart=None):
     return out
 
 
+def drop_restarted(flags, mr):
+    """Drop the SERVICE DOWN flags of services mem_restarts brought back (INFO rows); a failed restart (ACT) keeps its flag."""
+    fixed = [m['what'].split(' was down')[0].split(': ', 1)[1] for m in mr if m['level'] == 'INFO']   # '<env> <svc>'
+    return [f for f in flags if not any(str(f.get('what') or '').startswith(f'SERVICE DOWN: {k} ') for k in fixed)]
+
+
 def supervise_flags_local_env(auto_fix=False, sw=None):
     """Audit localenv health (stale layers, lane names, trains, marks, seed, pressure, data growth, unknown ports, error spikes)."""
     global _STATUS, _STATUS_ERR
@@ -476,8 +482,7 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
     if not early:
         out += er['rows']
     mr = mem_restarts(envs, sw, auto_fix)
-    fixed = [m['what'].split(' was down')[0].split(': ', 1)[1] for m in mr if m['level'] == 'INFO']   # '<env> <svc>': its SERVICE DOWN is gone
-    out += [f for f in er['flags'] if not any(str(f.get('what') or '').startswith(f'SERVICE DOWN: {k} ') for k in fixed)] + [{'info': o} for o in er['owner']] + mr
+    out += drop_restarted(er['flags'], mr) + [{'info': o} for o in er['owner']] + mr
     cf = osp.join(paths.kit_path('cache', create=True), 'localenv-supervise.json')
     last = jsonio.read_json(cf)
     last = last if isinstance(last, dict) else {}
