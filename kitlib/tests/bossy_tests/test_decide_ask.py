@@ -3,8 +3,12 @@ standing_rule_answer): an option label keeps its commas, the refusal names the b
 by a rule, a matching rule that cannot pick passes to the next one, and the plan gate (plan_gate) takes only the owner's yes.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-ask. Exit codes: pytest's (0 pass, 1 a test failed)."""
 
+import json
+
+import pytest
+
 from _kit import cli, decisions
-from bossy.lib import decide, outcomes
+from bossy.lib import decide, launch, outcomes
 
 
 def test_option_label_keeps_its_comma():
@@ -43,26 +47,50 @@ def test_rule_that_cannot_pick_passes_to_the_next(kit_env, monkeypatch):
     assert outcomes.standing_rule_answer(ask) is None   # no rule picks: the owner is asked
 
 
-def test_plan_gate_needs_the_owners_yes_per_summary(kit_env, tmp_path, capsys):   # owner 2026-12-07: briefy's plan is confirmed before /buildy
-    a, own = {'brief': str(tmp_path / 'w.md'), 'run': 'wave-x', 'agents': []}, tmp_path / 'w.owner.md'
-    assert outcomes.plan_gate(a, ask=True) == {'state': 'off'}   # no briefy summary (a bugbrief wave): no gate
-    own.write_text('# Plan wave-x\n\n**Result:** feature, 1 area(s), 1 decision(s), 1 NEW (briefy decided, the owner has not seen): T1 D4\n\n', encoding='utf-8')
-    g = outcomes.plan_gate(a, ask=True)
-    assert g['state'] == 'pending' and outcomes.plan_refusal(g).startswith(f"TASKS REFUSED plan: DECISION {g['id']} pending")
-    assert outcomes.plan_gate(a, ask=True)['id'] == g['id'] and outcomes.rule_sensitive('plan', 'x')   # asked once; no rule answers it
-    old = own.read_text(encoding='utf-8')
-    own.write_text(old + '- D5 added\n', encoding='utf-8')
-    g2 = outcomes.plan_gate(a, ask=True)
-    assert g2['state'] == 'pending' and g2['id'] != g['id']   # a changed summary: a new ask, the old one closed
-    own.write_text(old, encoding='utf-8')
-    assert outcomes.plan_gate(a)['state'] == 'crew'   # closed by briefy: an agent's answer is no yes
-    own.write_text(old + '- D5 added\n', encoding='utf-8')
-    decide.decide('answer', id_=g2['id'], answer='B: change the split')
-    assert outcomes.plan_gate(a)['state'] == 'change' and 'rule-change' in outcomes.plan_refusal(outcomes.plan_gate(a))
-    assert outcomes.plan_flags([{'script': 'x/buildy.js', 'args': a}])[0]['cols']['kind'] == 'PLAN UNSEEN'
-    import json
-    from bossy.lib import launch
-    (tmp_path / 'w.args.json').write_text(json.dumps(a), encoding='utf-8')
-    assert launch.launch(check=True, args_file=str(tmp_path / 'w.args.json')) == 1   # -Check: the summary block + the refusal (was a TypeError)
+# ---- plan gate (owner 2026-12-07): briefy's summary is confirmed by the owner before /buildy starts
+SUM = ('# Plan wave-x\n\n**Result:** feature, 1 area(s), 1 decision(s), 1 NEW (briefy decided, the owner has not seen): T1 D4\n\n'
+       '## Areas (merge order)\n1. `api-x` (T1): S1\n\n## Decisions\n- d\n')
+
+
+@pytest.fixture
+def plan(kit_env, tmp_path):
+    (tmp_path / 'w.owner.md').write_text(SUM, encoding='utf-8')   # beside the brief: devtools.py render wave-brief
+    return {'brief': str(tmp_path / 'w.md'), 'run': 'wave-x', 'agents': [{'id': 'api-x'}]}
+
+
+def test_plan_gate_off_without_a_summary(kit_env, tmp_path):   # a bugbrief wave, an older brief
+    assert outcomes.plan_gate({'brief': str(tmp_path / 'none.md'), 'run': 'r'}, ask=True) == {'state': 'off'}
+
+
+def test_plan_gate_reads_only_then_asks_once(plan):
+    g0 = outcomes.plan_gate(plan)   # launch -Self, supervise: never ask
+    assert g0['state'] == 'none' and 'launch -Check' in outcomes.plan_refusal(g0)
+    g = outcomes.plan_gate(plan, ask=True)
+    assert g['state'] == 'pending' and outcomes.plan_gate(plan, ask=True)['id'] == g['id'] and outcomes.rule_sensitive('plan', 'x')
+
+
+@pytest.mark.parametrize('answer,by,state', [('A: Start', 'owner', 'ok'), ('start', 'owner', 'ok'), ('A few changes first', 'owner', 'unclear'),
+                                             ('B: change the split', 'owner', 'change'), ('A: Start', 'briefy', 'crew')])
+def test_plan_gate_takes_only_the_owners_start(plan, answer, by, state):
+    decide.decide('answer', id_=outcomes.plan_gate(plan, ask=True)['id'], answer=answer, by=by)
+    g = outcomes.plan_gate(plan)
+    assert g['state'] == state and bool(outcomes.plan_refusal(g)) == (state != 'ok')
+
+
+def test_plan_gate_changed_summary_or_area_needs_a_new_yes(plan, tmp_path):
+    decide.decide('answer', id_=outcomes.plan_gate(plan, ask=True)['id'], answer='A')
+    assert outcomes.plan_gate({**plan, 'agents': [{'id': 'api-x'}, {'id': 'web-y'}]})['state'] == 'areas'   # an area the owner never saw
+    (tmp_path / 'w.owner.md').write_text(SUM + '- D5\n', encoding='utf-8')
+    assert outcomes.plan_gate(plan)['state'] == 'none' and outcomes.plan_flags([{'script': 'x/buildy.js', 'args': plan}])[0]['cols']['kind'] == 'PLAN UNSEEN'
+
+
+def test_launch_refuses_without_the_yes_and_check_asks_again(plan, tmp_path, capsys, monkeypatch):
+    g = outcomes.plan_gate(plan, ask=True)
+    decide.decide('answer', id_=g['id'], answer='B: change the split')
+    assert [l for l in outcomes.launch_task_steps({**plan, 'mode': 'resume'}, 'wave-x', '') if 'TASKS REFUSED plan: the owner asked a change' in l]   # resume too
+    (tmp_path / 'w.args.json').write_text(json.dumps(plan), encoding='utf-8')
+    assert launch.launch(check=True, args_file=str(tmp_path / 'w.args.json')) == 1   # was a TypeError on every -Check
     out = capsys.readouterr().out
-    assert '\nOWNER SUMMARY ' in out and '\n**Result:** feature, 1 area(s)' in out and '\nPLAN change: ' in out and '\nTASKS REFUSED plan: the owner asked a change' in out
+    assert '\nOWNER SUMMARY ' in out and '\nPLAN pending: ' in out and outcomes.plan_gate(plan)['id'] != g['id']   # the same summary after B: asked again
+    monkeypatch.setattr(outcomes, 'plan_gate', lambda *a, **k: 1 / 0)
+    assert 'TASKS REFUSED plan: gate check failed' in outcomes.launch_task_steps({**plan, 'mode': 'resume'}, 'wave-x', '')[0]   # fails closed

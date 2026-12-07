@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L21 helpers · L124 outcomes · L424 summary · L1015 patterns · L1140 rules · L1449 retro due · L1478 tidy ·
-  L1887 collisions · L1919 decisions · L2006 run end · L2185 decision loops · L2612 params · L2721 ci tasks · L2835 planned ·
-  L2902 qa
+  L1887 collisions · L1919 decisions · L2006 run end · L2185 decision loops · L2627 params · L2736 ci tasks · L2850 planned ·
+  L2917 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -2235,17 +2235,25 @@ PLAN_OPTS = ['A: Start — /buildy launches this plan as summarised', 'B: Change
 
 def plan_gate(a, ask=False):
     """Plan first (owner 2026-12-07): the owner's own yes on briefy's summary (<brief>.owner.md, devtools.py render wave-brief)
-    before /buildy starts; a changed summary needs a new yes. -> {state: off | ok | pending | change | crew | none, id, file,
-    answer, by}; ask: a missing ask is made (gate plan: no standing rule answers it)."""
+    before /buildy starts; a changed summary needs a new yes. -> {state: off | ok | pending | change | unclear | crew | areas |
+    none, id, file, answer, by}; ask (launch -Check only): a missing ask is made, an answer that is no yes is asked again (gate
+    plan: no standing rule answers it); without ask it only reads."""
     f = osp.splitext(_s(a.get('brief')))[0] + '.owner.md' if a.get('brief') else ''
+    if f and not osp.isabs(f) and not osp.exists(f):   # a relative brief: from the workspace root, never the caller's cwd
+        f = osp.join(osp.dirname(paths.KIT_DIR), f)
     if not f or not osp.exists(f):   # no briefy render (a bugbrief wave, an older brief): nothing to confirm
         return {'state': 'off'}
     txt, run = jsonio.read_text(f) or '', _launch_run_name(a)
+    extra = [_s(x.get('id')) for x in _list(a.get('agents')) if isinstance(x, dict) and f"`{_s(x.get('id'))}`" not in txt.partition('## Areas')[2].partition('## Decisions')[0]]
+    if extra:   # the yes covers the summary's areas only (a subset passes: batches)
+        return {'state': 'areas', 'file': f, 'answer': ', '.join(extra)}
     item = f'{run} plan {paths.fnv(txt)}'   # the summary's hash; spaces: never read as a task id
-    find = lambda: next((x for x in sorted(_json_files('decisions'), key=lambda x: _s(x.get('at')), reverse=True)
+    find = lambda: next((x for x in sorted(_json_files('decisions'), key=lambda x: (_s(x.get('at')), x.get('status') == 'pending'), reverse=True)
                          if x.get('gate') == 'plan' and _s(x.get('item')) == item), None)
+    pick = lambda x, k, w: bool(re.match(rf'(?i)\s*(?:{k}\s*(?:[:.)(—-]|$)|{w}\b)', _s(x.get('answer'))))
+    yes = lambda x: x.get('status') == 'answered' and x.get('source') != 'rule' and not re.match(_CREW_BY, _s(x.get('by')), re.I) and pick(x, 'A', 'start')
     o, said = find(), ''
-    if not o and ask:
+    if ask and (not o or (o.get('status') == 'answered' and not yes(o))):
         import contextlib, io
         head = re.search(r'^\*\*Result:\*\* (.*?)\n\n', txt, re.M | re.S)
         with contextlib.redirect_stdout(io.StringIO()) as buf:
@@ -2259,15 +2267,18 @@ def plan_gate(a, ask=False):
         return {**g, 'state': 'pending' if o else 'none'}
     if o.get('source') == 'rule' or re.match(_CREW_BY, g['by'], re.I):
         return {**g, 'state': 'crew'}
-    return {**g, 'state': 'ok' if re.match(r'\s*A\b', g['answer']) else 'change'}
+    return {**g, 'state': 'ok' if yes(o) else 'change' if pick(o, 'B', 'change') else 'unclear'}
 
 
 def plan_refusal(g):
     """The 'TASKS REFUSED plan' line of a plan gate state ('' when off / ok)."""
-    say = {'none': f"no ask could be made ({g.get('why') or 'decide ask printed nothing'}): bossy.py launch -Check -ArgsFile <args> again",
-           'pending': f"DECISION {g.get('id')} pending: show the owner {g.get('file')} in chat, word for word, ask Start / Change (bossy E4), then decide answer -Id {g.get('id')}",
-           'crew': f"{g.get('id')} answered by {g.get('by')}, no person: only the owner's own answer starts a plan",
-           'change': f"the owner asked a change ({g.get('id')}: {g.get('answer')}): briefy kind rule-change with those words, then launch -Check asks on the new summary"}
+    chk = 'bossy.py launch -Check -ArgsFile <args> (prints the summary, opens the ask)'
+    say = {'none': f"no plan ask yet{' (' + g['why'] + ')' if g.get('why') else ''}: {chk}",
+           'areas': f"area {g.get('answer')} is not in the summary the owner confirms ({g.get('file')}): devtools.py render wave-brief, then {chk}",
+           'unclear': f"{g.get('id')} answered '{g.get('answer')}': neither A (Start) nor B (Change): {chk}, then decide answer -Answer 'A' or 'B: <words>'",
+           'pending':f"DECISION {g.get('id')} pending: show the owner {g.get('file')} in chat, word for word, ask Start / Change (bossy E4), then decide answer -Id {g.get('id')}",
+           'crew': f"{g.get('id')} answered by {g.get('by')}, no person: only the owner's own answer starts a plan: {chk}",
+           'change': f"the owner asked a change ({g.get('id')}: {g.get('answer')}): briefy kind rule-change with those words, then {chk}"}
     return f"TASKS REFUSED plan: {say[g['state']]}" if g['state'] in say else ''
 
 
@@ -2282,10 +2293,10 @@ def plan_flags(records):
             g = plan_gate(a)
         except Exception:   # an unreadable brief never stops supervise
             continue
-        if g['state'] in ('none', 'change', 'crew'):   # pending: its DECISION flag asks already
+        if g['state'] in ('none', 'change', 'crew', 'unclear', 'areas'):   # pending: its DECISION flag asks already
             run = _launch_run_name(a)
             out.append({'what': f"run {run}: the plan summary {g['file']} has no owner yes ({g['state']}{': ' + g['id'] if g.get('id') else ''}): briefy decisions the owner never saw may be building",
-                        'action': f"Show the owner {g['file']} in chat, then bossy.py launch -Check -ArgsFile {g['file'][:-len('.owner.md')]}.args.json (opens the ask); decide answer its id.",
+                        'action': f"Show the owner {g['file']} in chat, then bossy.py launch -Check -ArgsFile {g['file'][:-len('.owner.md')]}.args.json (opens the ask again); decide answer its id.",
                         'cols': {'kind': 'PLAN UNSEEN', 'who': run, 'problem': 'plan summary not confirmed by the owner'}})
             break
     return out
@@ -2349,13 +2360,12 @@ def test_launch_tasks(a, file='', run_name=''):
     from bossy.lib import sessions
     claims = sessions.task_claims(run_name or _launch_run_name(a)) or {}   # any session's live run: one run per task
     out = [f'TASKS REFUSED {i}: {claims[i]} works on it now: add the work to that run (bossy E8), never launch it twice' for i in ids if claims.get(i)] + out + mode_bad
-    pg = plan_gate(a, ask=True)
-    out += [x for x in [plan_refusal(pg)] if x]
-    if file and pg['state'] != 'off':   # the coordinator / briefy: the block the owner reads, then the gate's state
-        out = [f"OWNER SUMMARY {pg['file']} (relay to the owner in chat, word for word):", *(jsonio.read_text(pg['file']) or '').splitlines(),
-               f"PLAN {pg['state']}: {pg.get('id')}{' answered ' + pg['answer'] + ' by ' + pg['by'] if pg['state'] == 'ok' else ''}"] + out
     if not file:
-        return out, 0
+        return out, 0   # launch -Self: launch_task_steps adds the plan gate (read-only, fail closed)
+    pg = plan_gate(a, ask=True)   # -Check (the coordinator / briefy): the block the owner reads, the ask, the gate's state
+    if pg['state'] != 'off':
+        out = [f"OWNER SUMMARY {pg['file']} (relay to the owner in chat, word for word):", *(jsonio.read_text(pg['file']) or '').splitlines(),
+               f"PLAN {pg['state']}: {pg.get('id')}{' answered ' + pg['answer'] + ' by ' + pg['by'] if pg['state'] == 'ok' else ''}"] + out + [x for x in [plan_refusal(pg)] if x]
     if any(l.startswith('TASKS REFUSED') for l in out):
         return out, 1
     return out + [f"TASKS ok: {len(_list(a.get('agents')))} area(s)"], 0
@@ -2369,6 +2379,11 @@ def launch_task_steps(a, run_name, rec_file):
             tk = test_launch_tasks(a, run_name=run_name)[0]
         except Exception as ex:
             tk = [f'TASKS UNKNOWN: {ex}']
+    try:   # resume too: an approved plan stays ok, an older brief has no summary (off)
+        pr = plan_refusal(plan_gate(a))
+    except Exception as ex:   # fail closed: no launch on an unread gate
+        pr = f'TASKS REFUSED plan: gate check failed ({ex}): bossy.py launch -Check -ArgsFile <args>'
+    tk += [pr] if pr else []
     if not any(re.match('^TASKS REFUSED', l) for l in tk):
         try:
             tk += new_area_tasks(a, run_name, rec_file)

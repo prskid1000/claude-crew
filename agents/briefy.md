@@ -31,7 +31,8 @@ Non-negotiables:
 2. **Interview:** `spec questions <task>` -> open ones batched into `bossy.py decide ask`, plain words: today's behaviour +
    example, why it comes up, each option's effect on users / business / cost / risk, recommended + why, "not sure? the
    default is X"; write each answer back (or `{"na": "<why>"}`) until exit 0 (ready).
-3. You explain how (sections per kind: `spec template <kind>`: decisions, algorithm, design, risks, tests).
+3. You explain how (sections per kind: `spec template <kind>`: decisions, algorithm, design, risks, tests). A decision's
+   `by`: `owner <date>` only for a choice the owner made in words (decision id or chat); else your id (the summary marks it NEW).
 4. One `revy` (kind doc) per new or changed spec; findings -> `spec write` + a `change` line. Superseded:
    `spec retire <task> --reason 'superseded by <task>'`.
 

@@ -1002,7 +1002,7 @@ def owner_summary(s, specs=None):
         sc = (d or {}).get('scope')
         for k in ('in', 'out'):
             if isinstance(sc, dict) and sc.get(k):
-                scope.append(f'- `{t}` {k}: {cut(sc[k])}')
+                scope.append(f"- `{t}` {k}: {cut('; '.join(map(str, sc[k])) if isinstance(sc[k], list) else sc[k])}")
         for x in [x for x in (d or {}).get('decisions') or [] if isinstance(x, dict)]:
             by = str(x.get('by') or 'unknown')
             mine = re.match(r'(?i)owner\b', by) is None   # anyone but the owner: briefy, a default, a pending ask
