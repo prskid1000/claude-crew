@@ -19,7 +19,7 @@ collector), the collector (a thread, one run at a time: the kit's sweep, bossy.p
 page open or not; the Runs section while a page is open). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started, key}
 (key: stop only) and its lock file (once).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L27 core · L105 routes · L241 events · L459 lifecycle
+Sections: L27 core · L105 routes · L241 events · L460 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -342,14 +342,15 @@ SWEEP_LIMIT = 600   # s: the sweep child's timeout (collect_tick) and part of sw
 
 
 def _run_collect(args, timeout):
-    """bossy.py supervise -Collect <args> (no window): its exit code; non-zero keeps its stderr tail in <cache>/dash-sweep.err."""
+    """bossy.py supervise -Collect <args> (no window): its exit code; a failure keeps its stderr tail in <cache>/dash-sweep.err (a
+    Runs refresh's exit 3 is its SKIP, no failure)."""
     cmd = [sys.executable, '-X', 'utf8', osp.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py'), 'supervise', '-Collect', *args]
     try:
         r = subprocess.run(cmd, capture_output=True, timeout=timeout, cwd=KIT_DIR)   # no window: _kit's hidden default
         code, err = r.returncode, r.stderr
     except (OSError, subprocess.TimeoutExpired) as e:
         code, err = 1, f'{type(e).__name__}: {e}'.encode()
-    if code:
+    if code and not (code == 3 and args):
         try:
             with open(osp.join(kit_path('cache'), 'dash-sweep.err'), 'wb') as fh:
                 fh.write(f'{kit_stamp()} {" ".join(args) or "full"} exit {code}\n'.encode() + (err or b'')[-4000:])
@@ -369,7 +370,7 @@ def full_due(now):
 
 def collect_tick(now=None, run=None, dirty=True):
     """One collector step (owner 2026-12-07: the server runs the kit's sweep): a gather running -> nothing; full_due passed -> the
-    sweep (every section, -AutoFix), page open or not; else a page is open (viewers()), a Runs source changed (dirty) and
+    sweep (every section, fixes unless paused), page open or not; else a page is open (viewers()), a Runs source changed (dirty) and
     dashboard.sectionSec passed since the last Runs gather -> the Runs section. Both intervals are learned from each run's time.
     Returns 'full', 'runs' or ''."""
     now = now or time.time()

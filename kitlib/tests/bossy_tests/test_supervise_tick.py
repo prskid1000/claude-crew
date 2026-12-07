@@ -52,12 +52,31 @@ def test_server_sweep_fixes_unless_paused(kit_env, monkeypatch, capsys):
         assert sv.server_sweep() == 0
         os.remove(osp.join(pd, f'p{i}.json'))
     assert got == [True, False, False] and 'paused (kit pause): flags only, no fixes' in capsys.readouterr().out
-    from _kit import locks
-    fd = locks.try_hold(osp.join(sv.paths.kit_path('cache', create=True), 'supervise-sweep.lock'))   # an orphaned sweep child
+    lk = osp.join(sv.paths.kit_path('cache', create=True), 'supervise-sweep.lock')   # an orphaned sweep child: another process (POSIX locks are per process)
+    kid = subprocess.Popen([sys.executable, '-c', 'import sys; sys.path[:0] = [sys.argv[2]]; from _kit import locks; locks.try_hold(sys.argv[1]); print(1, flush=True); sys.stdin.read()',
+                            lk, sv.paths.KITLIB], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
+        assert kid.stdout.readline().strip() == '1'
         assert sv.server_sweep() == 3 and capsys.readouterr().out.strip() == 'skipped: another sweep runs' and len(got) == 3
     finally:
-        os.close(fd)
+        kid.stdin.close()
+        kid.wait(10)
+
+
+def test_ram_cleanup_timeout_flags(kit_env, monkeypatch):
+    from bossy.lib import supervise as sv
+    from _kit import proc
+    sw = sv.Sweep(time.time(), {}, True, 'server')
+    sw.pct, sw.stale = 99, []
+    monkeypatch.setattr(sv, 'tracking', lambda: {})
+    monkeypatch.setattr(sw, 'bounded', lambda skill, a: [])
+    monkeypatch.setattr(sv.proc, 'run_exe', lambda *a, **k: proc.ExeResult(-1, '', '', timed_out=True))
+    import _kit.tracker as ktr
+    from bossy.lib import kit_admin
+    monkeypatch.setattr(ktr, 'flush_outbox', lambda: [])
+    monkeypatch.setattr(kit_admin, 'weekly_tests', lambda idle: [])
+    sv.sec_tracker_checks(sw)
+    assert [f['what'] for f in sw.flags if f['level'] == 'WATCH'] == ['RAM 99%: bossy.py cleanup timed out']
 
 
 def test_old_autofix_cron_names_the_new_prompt(kit_env, capsys):

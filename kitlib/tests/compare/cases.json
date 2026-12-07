@@ -39,7 +39,7 @@
     {"id": "bossy-track-remove-badref", "skill": "bossy", "args": ["track", "remove", "-Task", "nosuchtask1", "-Mrs", "not-a-ref"]},
     {"id": "bossy-report-missing", "skill": "bossy", "args": ["report", "-Run", "no-such-run"]},
     {"id": "bossy-audit-empty", "skill": "bossy", "args": ["audit", "-Agent", "nobody-xyz", "-Since", "1m"], "mask": ["\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d"]},
-    {"id": "bossy-setup-check-layer8", "skill": "bossy", "args": ["setup", "-Check", "-Quick", "-Layer", "8"]},
+    {"id": "bossy-setup-check-layer8", "skill": "bossy", "args": ["setup", "-Check", "-Quick", "-Layer", "8"], "mask": ["-> [^\\n]*? while idle"]},
     {"id": "bossy-setup-size-16", "skill": "bossy", "args": ["setup", "-Size", "-Machine", "{\"ramGB\":16,\"freeGB\":80}"],
      "seed": {"skills/crafty/kit.local.json": "{\"pool\":{\"size\":9},\"localEnv\":{\"envs\":{\"a\":{\"lanes\":{\"max\":4}}}}}"}},
     {"id": "bossy-setup-services-detect", "skill": "bossy", "unordered": ["^a +(mysql|redis) "], "args": ["setup", "-Services", "-Detect", "{\"ports\":[3306,6379],\"services\":[\"MySQL80\"],\"versions\":{\"mysql\":\"8.0.36\",\"redis\":\"7.2.4\"}}"],

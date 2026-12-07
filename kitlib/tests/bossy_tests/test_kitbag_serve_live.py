@@ -104,6 +104,21 @@ def test_collect_tick_sweeps_without_a_viewer_runs_only_with_one(sv, monkeypatch
     assert sv.collect_tick(now, run, dirty=False) == 'full' and ran[-1] == []   # the sweep runs page open or not
 
 
+def test_failed_sweep_keeps_its_stderr_a_runs_skip_not(sv, monkeypatch):
+    import types
+    err = osp.join(sv.kit_path('cache'), 'dash-sweep.err')
+    code = {'n': 1}
+    monkeypatch.setattr(sv.subprocess, 'run', lambda *a, **k: types.SimpleNamespace(returncode=code['n'], stderr=b'Traceback: boom'))
+    assert sv._run_collect([], 5) == 1
+    with open(err, 'rb') as fh:
+        first = fh.read()
+    assert b' full exit 1\n' in first and first.endswith(b'Traceback: boom')
+    code['n'] = 3
+    assert sv._run_collect(['-Sections', 'runs'], 5) == 3   # a Runs SKIP: the last failure's tail stays
+    with open(err, 'rb') as fh:
+        assert fh.read() == first
+
+
 def test_ensure_starts_a_down_server_restarts_a_late_sweep(sv, monkeypatch):
     import time
     did = []

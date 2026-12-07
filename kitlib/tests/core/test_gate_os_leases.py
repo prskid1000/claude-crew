@@ -103,6 +103,17 @@ def test_os_spend_prose_auth_mark(kit_env, tmp_path, monkeypatch, capsys):
     assert m['id'] == 'r1/a-b' and m['headers'] == {'X-Kit-Test': 'r1/a-b'} and '(r1/a-b)' in m['ua']
 
 
+def test_coordinator_lease_lives_on_coord_at_not_mtime(kit_env, monkeypatch):
+    """The server's sweep writes supervise-state too: only the heartbeat's coordAt keeps a main / coordinator lease live."""
+    f = paths.kit_path('supervise-state', create=True)
+    l = {'agent': 'coordinator', 'holderPid': 999999}
+    monkeypatch.setattr(leases, 'holder_alive', lambda l: False)
+    for at, want in (('2020-01-01T00:00:00Z', False), (leases._now().isoformat(), True)):
+        with open(f, 'w', encoding='utf-8') as fh:
+            json.dump({'coordAt': at}, fh)
+        assert leases.live(l) is want
+
+
 def test_leases_log_beats_pauses(kit_env, monkeypatch):
     assert leases.holder_alive({}) is None and leases.holder_alive({'holderPid': os.getpid()}) is True
     assert leases.pause_covers({'run': 'r1'}, 'r1') and not leases.pause_covers({'run': 'r1'}, 'r2')

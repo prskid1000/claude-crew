@@ -9,7 +9,7 @@ Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Br
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack refused · 2 usage, an old -AutoFix call · 3 -Collect skipped (another sweep runs; -Sections: skipped).
 Sections: L23 helpers · L56 context · L175 workflows · L302 board · L418 status · L495 tracker · L615 QA · L708 decisions ·
-  L751 retro · L807 anomalies · L834 sweep · L988 server · L1022 heartbeat
+  L751 retro · L807 anomalies · L834 sweep · L988 server · L1028 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -994,7 +994,8 @@ def server_sweep(json_=False):
     child still sweeping -> exit 3."""
     from _kit import locks
     lk = osp.join(paths.kit_path('cache', create=True), 'supervise-sweep.lock')
-    fd = locks.try_hold(lk)
+    mac = sys.platform == 'darwin'   # try_hold is a create-new file there: removed below, 900 s (> the server's 600 s limit) = stale
+    fd = locks.try_lock(lk, stale=900) if mac else locks.try_hold(lk)
     if fd is None:
         print('skipped: another sweep runs')
         return 3
@@ -1002,6 +1003,11 @@ def server_sweep(json_=False):
         return _server_sweep(json_)
     finally:
         os.close(fd)
+        if mac:
+            try:
+                os.remove(lk)
+            except OSError:
+                pass
 
 
 def _server_sweep(json_):
