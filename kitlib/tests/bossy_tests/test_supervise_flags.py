@@ -242,14 +242,22 @@ def test_af_leftout_links_found_mrs_once_a_day(kit_env, monkeypatch):
 
 def test_af_failed_routes_to_the_run_whose_brief_names_it(kit_env, monkeypatch, tmp_path):
     from bossy.lib import supervise as sv
+    from _kit import paths
     b = tmp_path / 'brief.md'
-    b.write_text('items: T-42 and T-420', encoding='utf-8')
-    _launch('fix-1', args={'brief': str(b)})
-    _launch('old-1', args={'brief': str(b)}, completed=True)
-    monkeypatch.setattr(sv.config, 'conf', lambda: type('C', (), {'tracker_tag': 'T-'})())
+    b.write_text('items: T-42, T-420 and T-5', encoding='utf-8')
+    for run, kw in (('fix-1', {}), ('old-1', {'completed': True}), ('held-1', {'paused': 'x'}), ('nowave-1', {})):
+        _launch(run, args={'brief': str(b)}, **kw)
+        if run != 'nowave-1':
+            os.makedirs(paths.kit_path('waves'), exist_ok=True)
+            open(osp.join(paths.kit_path('waves'), f'{run}.json'), 'w').close()
+    from bossy.lib import supervise as sv0
+    monkeypatch.setattr(sv0, 'tracking', lambda: {'tasks': {'5': {'routes': [{'to': 'fix-1', 'at': '2026-12-01T00:00:00Z'}]}}})   # routed before: the ACT stays
+    conf = lambda: type('C', (), {'tracker_tag': 'T-'})()
+    conf.cache_clear = lambda: None   # the kit_env teardown clears it
+    monkeypatch.setattr(sv.config, 'conf', conf)
     sw = sv.Sweep(datetime.datetime.now().timestamp(), {}, True, 'server')
     did = []
-    assert sv.route_failed(sw, ['42', '4', '7'], route=lambda i, run: did.append((i, run)) or type('R', (), {'code': 0})()) == ['42']
+    assert sv.route_failed(sw, ['42', '4', '7', '5'], route=lambda i, run: did.append((i, run)) or type('R', (), {'code': 0})()) == ['42']
     assert did == [('42', 'fix-1')] and 'routed to run fix-1' in sw.flags[0]['what']
 
 
@@ -261,6 +269,11 @@ def test_af_memsvc_restarts_once_when_ram_is_free(kit_env, monkeypatch):
     did = []
     ok = lambda env, svc: did.append((env, svc)) or type('R', (), {'code': 0, 'out': ''})()
     assert le.mem_restarts(envs, sw, True, free_gb=8.0, restart=ok) == []            # 8 < 6 + 4: no room yet
+    grace = [dict(envs[0], leases=[{'agent': 'devy-1', 'services': ['api'], 'graceLeft': 5}])]
+    assert le.mem_restarts(grace, sw, True, free_gb=20.0, restart=ok) == []          # a lease in grace needs nothing
+    sw0 = type('S', (), {'keep_free': 0.0})()
+    monkeypatch.setattr(le.config, 'setting', lambda k, d=None: 30 if k == 'gate.keepFreeGB' else d)
+    assert le.mem_restarts(envs, sw0, True, free_gb=20.0, restart=ok) == []          # no sec_memory floor: the gate's (30 GB)
     assert le.mem_restarts(envs, sw, False, free_gb=20.0, restart=ok) == []          # paused: no fix
     out = le.mem_restarts(envs, sw, True, free_gb=20.0, restart=ok)
     assert did == [('rm', 'api')] and out[0]['level'] == 'INFO' and out[0]['what'].startswith('auto-fixed: rm api')   # db: no holder needs it
@@ -276,5 +289,5 @@ def test_af_park_stuck_rows_of_a_paused_run(kit_env, monkeypatch):
     sw = sv.Sweep(datetime.datetime.now().timestamp(), {}, False, 'server')   # a pause: parking still runs
     got = []
     sv.park_paused(sw, rows, leave=lambda a: got.append((a['run'], a['agent'], a['status'])) or 0)
-    assert got == [('web-1', 'build:devy-1@a', 'parked'), ('web-1', 'devy-2', 'parked')]
+    assert got == [('web-1', 'devy-1', 'parked'), ('web-1', 'devy-2', 'parked')]
     assert [r['state'] for r in rows] == ['WAITING', 'WAITING', 'STUCK'] and not list(sr.stuck_flags(rows[:2], datetime.datetime.now(), 30))

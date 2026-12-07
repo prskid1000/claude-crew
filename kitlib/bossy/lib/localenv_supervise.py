@@ -4,7 +4,7 @@ status -Json (never the env's state files) except the controller beat (status wa
 Hooks (bossy.lib.hooks): supervise_prefetch_local_env, supervise_guard_local_env, supervise_flags_local_env (sw = the Sweep: now,
 state, within, deadline), pause_local_env (bossy.py pause), cpu_groups_local_env, status_wait_local_env (status rows).
 Usage: imported by the hooks, no CLI. Exit codes: none (library).
-Sections: L19 helpers · L61 logs · L140 rows · L196 pause · L213 spike · L279 status · L591 waits · L613 cpu
+Sections: L19 helpers · L61 logs · L140 rows · L196 pause · L213 spike · L279 status · L592 waits · L614 cpu
 """
 import datetime, json, os, re, socket, subprocess, sys, time
 import os.path as osp
@@ -411,12 +411,12 @@ def _known(sw):
 def mem_restarts(envs, sw, auto_fix, free_gb=None, restart=None):
     """AF-MEMSVC: a service a holder needs, down for memory, is restarted once per localEnv.retryEveryMinutes (localenv-retries.json)
     when free RAM covers the keep-free floor plus its GB -> INFO auto-fixed, or ACT when the restart fails."""
-    if not auto_fix:
+    if not auto_fix or not _within(sw, 'memory restarts'):
         return []
     if free_gb is None:
         import psutil
         free_gb = psutil.virtual_memory().available / 2 ** 30
-    keep = float(getattr(sw, 'keep_free', 0) or 0)
+    keep = float(getattr(sw, 'keep_free', 0) or config.setting('gate.keepFreeGB', 6) or 6)   # sec_memory did not run: the gate's floor
     restart = restart or (lambda env, svc: run_kit('envy', ['restart', '-Env', env, '-Services', svc, '-Agent', 'supervise'], min(120.0, _left(sw))))
     rf = osp.join(paths.kit_path('cache', create=True), 'localenv-retries.json')
     tried = jsonio.read_json(rf)
@@ -425,7 +425,7 @@ def mem_restarts(envs, sw, auto_fix, free_gb=None, restart=None):
     tried = {k: v for k, v in tried.items() if _at(v) and (util.now() - _at(v)).total_seconds() / 60 < every}
     out = []
     for ev in envs or []:
-        holders = [h for h in (ev.get('leases') or []) + (ev.get('holds') or []) if h]
+        holders = [h for h in (ev.get('leases') or []) + (ev.get('holds') or []) if h and h.get('graceLeft') is None]   # a lease in grace needs nothing
         for s in ev.get('services') or []:
             svc, key, gb = s.get('service'), f"mem:{ev.get('env')}/{s.get('service')}", float(s.get('gb') or 0)
             if (re.match(r'^(up|waiting|start)', str(s.get('state') or '')) or not re.search(r'memory|RAM', str(s.get('why') or ''), re.I)
@@ -475,8 +475,9 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
         out.append(_watch(f'LOCAL ENV STATUS unread this sweep: {se} (down services cannot flag)', f'python -X utf8 {_local()} status; slow or failing: kitty kind env'))
     if not early:
         out += er['rows']
-    out += er['flags'] + [{'info': o} for o in er['owner']]
-    out += mem_restarts(envs, sw, auto_fix)
+    mr = mem_restarts(envs, sw, auto_fix)
+    fixed = [m['what'].split(' was down')[0].split(': ', 1)[1] for m in mr if m['level'] == 'INFO']   # '<env> <svc>': its SERVICE DOWN is gone
+    out += [f for f in er['flags'] if not any(str(f.get('what') or '').startswith(f'SERVICE DOWN: {k} ') for k in fixed)] + [{'info': o} for o in er['owner']] + mr
     cf = osp.join(paths.kit_path('cache', create=True), 'localenv-supervise.json')
     last = jsonio.read_json(cf)
     last = last if isinstance(last, dict) else {}

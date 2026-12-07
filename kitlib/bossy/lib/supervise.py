@@ -8,8 +8,8 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack refused · 2 usage, an old -AutoFix call · 3 -Collect skipped (another sweep runs; -Sections: skipped).
-Sections: L23 helpers · L56 context · L175 workflows · L304 board · L420 status · L519 tracker · L639 QA · L751 decisions ·
-  L794 retro · L850 anomalies · L877 sweep · L1031 server · L1071 heartbeat
+Sections: L23 helpers · L56 context · L175 workflows · L304 board · L420 status · L519 tracker · L639 QA · L756 decisions ·
+  L799 retro · L855 anomalies · L882 sweep · L1036 server · L1076 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -429,7 +429,7 @@ def park_paused(sw, rows, leave=None):
         run = str(r['run'])
         if run not in held and not util.active_pause(run):
             continue
-        name = str(r.get('name') or '').split(' (')[0] if r.get('session') else str(r.get('task') or '').split(' · ')[0]
+        name = str(r.get('name') or '').split(' (')[0]   # a board row's agent, a step's label name (mark_steps matches it)
         with contextlib.redirect_stdout(io.StringIO()):
             rc = leave({'run': run, 'agent': name, 'status': 'parked', 'reason': 'its run is paused (the server sweep parked it)', 'force': True})
         if rc == 0:
@@ -688,13 +688,18 @@ def route_failed(sw, ids, route=None):
     """AF-FAILED: a failed-testing task an open launch's brief names (tagged id) -> bossy.py track route -From <id> -To <run>;
     returns the routed ids (their flag is gone: the run's fix wave carries them)."""
     tag = str(config.conf().tracker_tag or '')
+    trk = tracking().get('tasks') or {}
     briefs = [(str(l['run']), jsonio.read_text(str(l['args']['brief'])) or '') for l in util.read_json_files(paths.kit_path('launches'))
-              if l.get('run') and not l.get('completed') and isinstance(l.get('args'), dict) and l['args'].get('brief') and osp.isfile(str(l['args']['brief']))]
+              if l.get('run') and not (l.get('completed') or l.get('paused') or l.get('stopped')) and not util.active_pause(str(l['run']))
+              and osp.isfile(osp.join(paths.kit_path('waves'), f"{l['run']}.json"))   # track route needs the run's wave
+              and isinstance(l.get('args'), dict) and l['args'].get('brief') and osp.isfile(str(l['args']['brief']))]
     route = route or (lambda i, run: proc.run_exe(sys.executable, ['-X', 'utf8', kit_script('bossy'), 'track', 'route', '-From', i, '-To', run], timeout=min(120, max(10, sw.left()))))
     out = []
     for i in ids:
         rx = re.compile(rf'(?<![\w-]){re.escape(tag + str(i))}(?![\w-])', re.I)
         run = next((r for r, t in briefs if rx.search(t)), None)
+        if run and any(str((x or {}).get('to')) == run for x in (trk.get(i) or {}).get('routes') or []):
+            continue   # routed there before and no fix MR came in 24 h: the ACT stays
         if run and not route(i, run).code:
             out.append(i)
             sw.flag('INFO', f'auto-fixed: failed testing {i} routed to run {run} (its brief names it; bossy.py track route)', 'Nothing to do; that run fixes it.')
