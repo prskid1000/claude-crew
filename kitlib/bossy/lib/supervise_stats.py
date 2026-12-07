@@ -3747,9 +3747,9 @@ POPOVER_JS_BODY = (
     "\r\nfunction idle(c){var g=c.parentNode,cs=g.children,x=[].indexOf.call(cs,c),dy=g.classList.contains('dy'),k,m,w='',q;"
     "for(k=0;k<cs.length&&!w;k++){m=(dy?/^(\\d{4})-(\\d\\d)-(\\d\\d)/:/^(\\d\\d):00/).exec(cs[k].dataset.tip||cs[k].getAttribute('title')||'');if(!m)continue;"
     "if(dy){q=new Date(+m[1],m[2]-1,+m[3]+x-k);w=q.getFullYear()+'-'+('0'+(q.getMonth()+1)).slice(-2)+'-'+('0'+q.getDate()).slice(-2)}else w=('0'+((+m[1]+x-k)%24+24)%24).slice(-2)+':00'}"
-    "\r\n  c.dataset.tip=(w?w+' · ':'')+(g.getAttribute('aria-label')||'').split(/,| per day/)[0]+'\\n'+(dy?'no record that day':'idle: nothing recorded in this hour')}"
+    "\r\n  c.dataset.tip=(w?w+' · ':'')+(g.getAttribute('aria-label')||'').split(/,| per day/)[0]+'\\n'+(dy?'0 or no record that day':'idle: nothing recorded in this hour')}"
     '\r\n// the holder of a tip: data-tip, else a title moved to data-tip (no native tooltip next to the popover; an empty element keeps its name)\r\nfunction src(n){for(;n&&n.nodeType==1&&n!==d.body;'
-    "n=n.parentNode){if(n===tp)return null;if(n.tagName=='I'&&!n.firstChild&&!n.attributes.length&&n.parentNode.classList.contains('hm'))idle(n);var t=n.tagName!='IFRAME'&&n.getAttribute('title'),st=!t&&n.namespaceURI!=d.documentElement.namespaceURI&&n.querySelector(':scope>title');if(st){t=st.textContent;"
+    "n=n.parentNode){if(n===tp)return null;var g=n.parentNode;if(n.tagName=='I'&&!n.firstChild&&!n.dataset.tip&&!n.hasAttribute('title')&&g.classList.contains('hm')&&!g.classList.contains('mh')&&g.hasAttribute('aria-label'))idle(n);var t=n.tagName!='IFRAME'&&n.getAttribute('title'),st=!t&&n.namespaceURI!=d.documentElement.namespaceURI&&n.querySelector(':scope>title');if(st){t=st.textContent;"
     "st.remove()}if(t){if(!n.hasAttribute('aria-label')&&!n.textContent.trim())n.setAttribute('aria-label',t.split('\\n')[0]);n.dataset.tip=t;n.removeAttribute('title');if(cur===n)render(t);return n}"
     'if(n.dataset&&n.dataset.tip)return n}return null}\r\n// below the holder, else above, else the side with more room (scrolls inside when pinned); a chart column: beside it;'
     ' always in the viewport\r\nfunction place(el){var b=el.getBoundingClientRect(),W=d.documentElement.clientWidth,H=innerHeight,g=8,w,h,l,t,lo,hi;if(!b.width&&!b.height){hide();return}'
