@@ -13,7 +13,7 @@ from _kit import jsonio, paths
 from bossy.lib.util import fparam, parse_at
 
 # ---- parse: transcript lines -> one session record
-V = 4   # cache record version: a change re-reads every transcript
+V = 5   # cache record version (5: 8 days of hours): a change re-reads every transcript
 _CWD = re.compile(r'"cwd":"((?:[^"\\]|\\.)*)"')
 _EP = re.compile(r'"entrypoint":"([^"]+)"')
 _STEP = re.compile(r'STEP \(([\w-]+)[^)]*\):\s*((?:[^\\"]|\\[^rn])*)')   # a workflow step session's task: role + its first line

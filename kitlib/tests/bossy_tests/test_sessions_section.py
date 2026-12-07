@@ -103,6 +103,17 @@ def test_map_rollup():
     assert r['sp']['cx']['pk'] == 900 and map_rollup([{'m': [], 'sp': None}])['sp'] is None   # the highest context peak; nothing recorded: None
 
 
+def test_day_parts_split(kit_env):
+    from bossy.lib import supervise_resources as sr
+    st = lambda at: {'label': 'build:devy', 'type': 'build', 'role': 'devy', 'result': 'pass', 'at': at, 'min': 60, 'tok': 500, 'cost': 1.0}
+    run = {'id': 'wf_x', 'run': 'r1', 'kind': 'build', 'status': 'done', 'started': '2026-12-04T21:00:00', 'at': '2026-12-05T02:00:00', 'tok': 1000, 'cost': 2.0, 'wall': 300,
+           'steps': [st('2026-12-04T22:00:00'), st('2026-12-05T02:00:00')]}
+    j = {'at': '2026-12-06T12:30:00', 'next': '', 'flags': [], 'agents': [], 'sessions': [], 'shells': [], 'stats': {'usage': {'runs': [run]}}}
+    s = sr.format_supervise_html(j, parts=True, only=('runs',))['secs']['runs']
+    d4, d5 = s.split("data-g='rd-2026-12-04'")[1].split("data-g='rd-")[0], s.split("data-g='rd-2026-12-05'")[1].split("data-g='rd-")[0]
+    assert '>60 min<' in d4 and '>4 h<' in d5 and '>5 h<' not in d5 and 'Build · 1 runs' in s   # time 300 = 60 + 240; one run in the kind chip
+
+
 def test_day_pick():
     from bossy.lib.supervise_stats import day_pick
     dk = ['2026-12-05', '2026-12-06']

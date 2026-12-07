@@ -3,11 +3,12 @@ parses only new lines; a workflow step session, a hidden one, context per call, 
 (coordinator + interactive sessions only).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area session-history. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, json
-NOW = datetime.datetime(2026, 12, 4, 12, 0).astimezone()
+DAY = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()   # yesterday: inside the 2-day shell-call cut, which reads the real clock
+NOW = datetime.datetime.fromisoformat(f'{DAY}T12:00').astimezone()
 
 
 def _ln(kind, at, ver='2.0.1', **kw):
-    o = {'type': kind, 'timestamp': f'2026-12-04T{at}:00.000Z', 'version': ver, 'sessionId': 's'}
+    o = {'type': kind, 'timestamp': f'{DAY}T{at}:00.000Z', 'version': ver, 'sessionId': 's'}
     o.update(kw)
     return json.dumps(o, separators=(',', ':'))
 

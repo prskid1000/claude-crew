@@ -1214,7 +1214,7 @@ def format_usage_html(u, h, runs_only=False):
     b_all = board_runs(parse_at(u.get('since')) or (util.now() - datetime.timedelta(days=7)), u)
     b_runs = b_all   # kit runs count too: the header, Runs started and the Runs map's kind chips are one count
     by_day = {}
-    for r in dev_runs + b_runs:
+    for r in runs + b_runs:
         dk = day_of(r)
         if dk:
             by_day.setdefault(dk, []).append(r)
@@ -1255,8 +1255,8 @@ def format_usage_html(u, h, runs_only=False):
     u_ex = ' · '.join(x for x in (f'output tokens {tk(u_out)} in 7 d' if u_out else '', f"top: {top['k']} {_num(pc(top['sum'], r_all))}%" if top and r_all else '') if x)
     u_rows = [{'hd': 'Usage', 'g': 'usage', 'ex': e(u_ex), 'pick': [{'l': 'output tokens', 'mk': ['tokens-day'], 'part': 'out', 'fmt': tk},
                                                                     {'l': 'cost', 'mk': ['cost-day'], 'fmt': lambda v: '$' + _num(round(_f(v)))}]}] + u_rows
-    n_running = len([r for r in dev_runs if r.get('status') == 'running']) + len([r for r in b_runs if r.get('live')])
-    n_ended = len(dev_runs) + len(b_runs) - n_running
+    n_running = len([r for r in runs if r.get('status') == 'running']) + len([r for r in b_runs if r.get('live')])
+    n_ended = len(runs) + len(b_runs) - n_running
     return {'runsN': f'{n_ended} ended in 7 days' if n_ended else 0, 'nRunning': n_running, 'tpm': tpm, 'boardRuns': b_all, 'dayRuns': by_day, 'days': dy,
             'mrs': [m for m in u.get('mrList') or [] if m], 'tiles': tiles, 'ocList': oc_list, 'dayRows': u_rows, 'spend': spend, 'pages': pages, 'usageN': f"{tk(td.get('tok'))} tokens today"}
 

@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers live in supervise_resources (`write_
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22 helpers · L142 gate · L253 waits · L341 cpu · L464 writes (owner 2026-11-18 · L1338 flags · L1394 shells ·
-  L1550 parity + faults · L1628 cards · L3483 page assets
+  L1550 parity + faults · L1628 cards · L3486 page assets
 """
 import datetime, html, json, os, re, sys, time
 import os.path as osp
@@ -2990,7 +2990,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         parts = sorted(_group([s for s in steps or [] if s and t_of(s.get('at'))], dk_), key=lambda g: g[0])
         if len(parts) < 2:
             return [it]
-        out, rest = [], dict(it['sp'] or {})
+        out, rest, done_w = [], dict(it['sp'] or {}), 0.0
         for i, (k, ss) in enumerate(parts):
             sp = sp_of(ss)
             if i < len(parts) - 1:
@@ -2999,13 +2999,16 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
                         rest[f] = max(0.0, num(rest[f]) - num(sp[f]))
                 if rest.get('cs') and sp.get('cs'):
                     rest['cs'] = [max(0.0, num(_ix(rest['cs'], j)) - num(_ix(sp['cs'], j))) for j in range(4)]
-            else:   # the last day: the run's own totals less the days before (a step-less token stays with it)
-                sp = dict(rest, hrs=sp.get('hrs'), tm=sp.get('tm'), tmN=sp.get('tmN'), tmAll=sp.get('tmAll'))
             sb = step_subs(ss)
             act = merge_sp([p for x in sb for p in x['spans']])
             wall = float(sum(num(s.get('min')) for s in ss))
+            if i < len(parts) - 1:
+                done_w += wall
+            else:   # the last day: the run's own totals less the days before (a step-less token or minute stays with it)
+                wall = max(0.0, num(it.get('wall')) - done_w) if it.get('wall') is not None else wall
+                sp = dict(rest, wall=wall, hrs=sp.get('hrs'), tm=sp.get('tm'), tmN=sp.get('tmN'), tmAll=sp.get('tmAll'))
             out.append(dict(it, id=it['id'] if i == len(parts) - 1 else f"{it['id']}@{k}", s=act[0][0] if act else it['s'], e=act[-1][1] if act else it['e'], subs=sb,
-                            act=act, sp=sp, tok=sp.get('tok'), cost=sp.get('cost'), wall=rnd(wall) if i < len(parts) - 1 else it.get('wall'),
+                            act=act, sp=sp, tok=sp.get('tok'), cost=sp.get('cost'), wall=rnd(wall),
                             oc=' '.join(_uniq([ps(s.get('result')) for s in ss if ps(s.get('result'))]))))
         return out[::-1]   # the run's own id first: its agents' transcripts and shells join it
     for r in [x for x in runs or [] if x]:
