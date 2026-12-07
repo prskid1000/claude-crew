@@ -101,7 +101,7 @@ def test_map_rollup():
     assert r['m'][:3] == [65, 5, 0] and r['wall'] == 77   # "N more": each hour's minutes and the time added
     assert r['sp']['tok'] == 150 and r['sp']['cost'] == 1.5 and r['sp']['tm'] == [3, 0, 0, 0, 0, 67] and r['sp']['hrs'] == {'h': [2, 3, 4, 5, 0, 0, 0, 0]}
     assert r['sp']['cx']['pk'] == 900 and map_rollup([{'m': [], 'sp': None}])['sp'] is None   # the highest context peak; nothing recorded: None
-    assert r['c'][:3] == [2, 1, 0] and map_rollup([r, rows[0]])['c'][:2] == [3, 0]   # rows active per hour: a summing row brings its own count
+    assert r['c'][:3] == [2, 1, 0] and map_rollup([r, rows[0]])['c'][:2] == [3, 1]  # rows active per hour: a summing row brings its own count
 
 
 def test_day_parts_split(kit_env):
