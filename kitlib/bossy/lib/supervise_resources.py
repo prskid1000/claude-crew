@@ -9,8 +9,8 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L26 helpers · L175 land · L208 reap · L223 builds · L312 supervise · L1011 shells · L1448 page · L2456 release ·
-  L2577 lines · L2618 cleanup · L2752 launch · L2867 pause · L3142 origin · L3184 page assets
+Sections: L26 helpers · L175 land · L208 reap · L223 builds · L312 supervise · L1011 shells · L1448 page · L2470 release ·
+  L2591 lines · L2632 cleanup · L2766 launch · L2881 pause · L3156 origin · L3198 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -1641,6 +1641,20 @@ def claude_sessions(procs):
     return _need('bossy.lib.sessions:process_sessions')(rows)
 
 
+def signals_per_day(dates):
+    """Lesson signals recorded per day (bossy.py learn; retired ones not counted): Kit health's second total per day."""
+    try:
+        from bossy.lib import learn
+        n = {}
+        for s in learn._signals(paths.kit_path('signals')):
+            t = _stats('dt')(s.get('at')) if s.get('kind') != 'retired' else None
+            if t:
+                n[t.strftime('%Y-%m-%d')] = n.get(t.strftime('%Y-%m-%d'), 0) + 1
+        return [float(n.get(d, 0)) for d in dates]
+    except Exception:
+        return [None] * len(dates)
+
+
 def coord_day_row(hx, dates):
     """Trends > Usage: the owner's coordinator and interactive sessions' active hours per day (session_history; owner 2026-12-05: the
     one day heatmap holds it, Sessions keeps only the supervising session + shells)."""
@@ -2163,7 +2177,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
         fd_w = sorted([{'d': d7[i], 'n': ii} for i in range(7) for ii in [rnd(num(fd[i]))] if ii], key=lambda x: -x['n'])[:1]
         kh_ex = f"{s7(fd)} agents failed, most on {fd_w[0]['d']} ({fd_w[0]['n']})" if fd_w else 'all green: no agent failed'
         day_more = (list(ss.qa_day_rows(h, st.get('qa')) or []) + list(_try_need('bossy.lib.testplan:plan_day_rows', st.get('plan'), default=[]) or []) + list(up.get('dayRows') or []) + coord_day_row(j.get('sessionHistory'), d7)
-                    + [{'hd': 'Kit health', 'g': 'kit', 'ex': e(kh_ex)}] + h_rows + list(ss.disk_day_rows(h, st.get('writes'), disk_w, d_days) or [])
+                    + [{'hd': 'Kit health', 'g': 'kit', 'ex': e(kh_ex), 'pick': [{'l': 'agents failed', 'mk': ['agents-failed-day']}, {'l': 'new signals', 'd': d7, 'v': signals_per_day(d7)}]}] + h_rows + list(ss.disk_day_rows(h, st.get('writes'), disk_w, d_days) or [])
                     + list(ss.repo_day_rows(h, st.get('repos'), st.get('sync'), lv, d7, r_tot) or []))
 
     sess_l = [s for s in _l(j.get('sessions')) if s]

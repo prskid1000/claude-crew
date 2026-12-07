@@ -6,8 +6,8 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L21 helpers · L131 usage · L421 runs · L565 pass · L978 page · L1271 context · L1908 context flags · L2143 waste ·
-  L2296 split · L2455 budget · L2651 handoffs · L2757 limits · L2807 workflow config · L2922 dead runs · L2935 reset
+Sections: L21 helpers · L131 usage · L421 runs · L565 pass · L978 page · L1272 context · L1909 context flags · L2144 waste ·
+  L2297 split · L2456 budget · L2652 handoffs · L2758 limits · L2808 workflow config · L2923 dead runs · L2936 reset
 """
 import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -1212,7 +1212,7 @@ def format_usage_html(u, h, runs_only=False):
             parts.append(f"<div class=ocl data-ocl={ok}>{table(['Run', 'Agent', 'Task', 'Step', 'Since', 'How long', 'Why'], oc_r)}</div>")
         oc_list = ''.join(parts)
     b_all = board_runs(parse_at(u.get('since')) or (util.now() - datetime.timedelta(days=7)), u)
-    b_runs = [r for r in b_all if r.get('kind') != 'kit']
+    b_runs = b_all   # kit runs count too: the header, Runs started and the Runs map's kind chips are one count
     by_day = {}
     for r in dev_runs + b_runs:
         dk = day_of(r)
@@ -1253,7 +1253,8 @@ def format_usage_html(u, h, runs_only=False):
         if sp['ok']:
             u_out += sum(_f(p['v']) for p in sp['p4'] if p['k'] == 'out')
     u_ex = ' · '.join(x for x in (f'output tokens {tk(u_out)} in 7 d' if u_out else '', f"top: {top['k']} {_num(pc(top['sum'], r_all))}%" if top and r_all else '') if x)
-    u_rows = [{'hd': 'Usage', 'g': 'usage', 'ex': e(u_ex)}] + u_rows
+    u_rows = [{'hd': 'Usage', 'g': 'usage', 'ex': e(u_ex), 'pick': [{'l': 'output tokens', 'mk': ['tokens-day'], 'part': 'out', 'fmt': tk},
+                                                                    {'l': 'cost', 'mk': ['cost-day'], 'fmt': lambda v: '$' + _num(round(_f(v)))}]}] + u_rows
     n_running = len([r for r in dev_runs if r.get('status') == 'running']) + len([r for r in b_runs if r.get('live')])
     n_ended = len(dev_runs) + len(b_runs) - n_running
     return {'runsN': f'{n_ended} ended in 7 days' if n_ended else 0, 'nRunning': n_running, 'tpm': tpm, 'boardRuns': b_all, 'dayRuns': by_day, 'days': dy,

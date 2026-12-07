@@ -7,9 +7,9 @@ set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L21 helpers · L124 outcomes · L424 summary · L1013 patterns · L1138 rules · L1447 retro due · L1476 tidy ·
-  L1811 collisions · L1843 decisions · L1930 run end · L2109 decision loops · L2470 params · L2579 ci tasks · L2693 planned ·
-  L2760 qa
+Sections: L21 helpers · L124 outcomes · L424 summary · L1015 patterns · L1140 rules · L1449 retro due · L1478 tidy ·
+  L1813 collisions · L1845 decisions · L1932 run end · L2111 decision loops · L2472 params · L2581 ci tasks · L2695 planned ·
+  L2762 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -915,8 +915,8 @@ def format_delivery_html(s, up, more=(), blocks='', clock=None, h=None):
             rc = [f'{n} {c}' for n, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0].lower()))]
             per_repo = f", per repo: {', '.join(rc)}" if rc else ''
             ob_tips = [f"{len(l)} task(s): {id_list([t0['id'] + f' ({repo_tx(t0)})' for t0 in l])} · click: list them" if l else f'{len(l)} task(s)' for l in per]
-            ob_rows.append({'n': bk[kk], 'sub': ' · '.join(rc), 'mk': f'tasks-{kk}-day', 'cls': ob_cls.get(kk, 'ws'), 't': str(len(ts)), 'ft': '#oc-tasks', 'fv': [f'o{kk}{d}' for d in dk],
-                            'title': f"{bk[kk]}: {len(ts)} task(s) in {s.get('days') or '?'} days (right column){per_repo} · a cell: those whose last change fell on that day",
+            ob_rows.append({'n': bk[kk], 'sub': ' · '.join(rc), 'mk': f'tasks-{kk}-day', 'cls': ob_cls.get(kk, 'ws'), 't': str(sum(len(p) for p in per)), 'ft': '#oc-tasks', 'fv': [f'o{kk}{d}' for d in dk],
+                            'title': f"{bk[kk]}: {len(ts)} task(s) in {s.get('days') or '?'} days{per_repo} · a cell: those whose last change fell on that day · 7 d: the cells' sum",
                             'v': [float(len(p)) for p in per], 'tips': ob_tips})
         # work in flight (owner 2026-11-25): a past day = its tasks at that day's end (stageDays), today = now; only today's cell filters
         sd = s.get('stageDays') if isinstance(s.get('stageDays'), dict) else {}
@@ -961,8 +961,10 @@ def format_delivery_html(s, up, more=(), blocks='', clock=None, h=None):
             if p_grp.get(gk_x):
                 more_merged.extend([grp(gk_x, g_label, '')] + p_grp[gk_x])
         qa_ex = f" &#183; {e(_s(qa_h.get('cn')) + ' checks')} {_s(qa_h.get('ex'))}" if qa_h else ''
-        all_rows = ([grp('mr', 'Delivery', '', e(dl_ex))] + repo_rows + sum_rows + f_rows + p_grp.get('mr', [])
-                    + [grp('out', 'Outcomes and test checks' if qa_h else 'Tasks by outcome', len(stasks), f'{e(ob_ex)}{qa_ex}')]
+        pick = lambda l1, mk1, l2, mk2: [{'l': l1, 'mk': mk1}, {'l': l2, 'mk': mk2}]   # the group row's two totals per day (supervise_stats.day_pick)
+        all_rows = ([dict(grp('mr', 'Delivery', '', e(dl_ex)), pick=pick('MRs merged', ['mrs-day-'], 'tasks closed', ['tasks-closed-day']))] + repo_rows + sum_rows + f_rows + p_grp.get('mr', [])
+                    + [dict(grp('out', 'Outcomes and test checks' if qa_h else 'Tasks by outcome', len(stasks), f'{e(ob_ex)}{qa_ex}'),
+                            pick=pick('passed', [f'tasks-{x}-day' for x in ('r0', 'r1', 'r2', 'r3', 'rna')], 'came back', ['tasks-back-day']))]
                     + ob_rows + p_grp.get('out', []) + more_merged)
         legend = h.legend(f'outlined = today · {h.split_legend()}', "a cell = that day's value, shaded by the row's peak · the right column: 7 days (sum, or as the row's tooltip says) · a group header folds its rows · a click on a task row's cell or runs started filters the tasks and runs · est. cost and tokens: a tile per type, each shaded by its own 7-day peak; a narrow cell shows the total over a bar · hover a cell for every value and its cost")
         day_card = h.fold('dl-days', 'Per day', f"{len(mrs)} MRs{f' · lead time p50 {n1(lead_all)} h' if lead_all is not None else ''}",

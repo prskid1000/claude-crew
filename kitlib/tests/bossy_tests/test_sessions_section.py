@@ -69,7 +69,7 @@ def test_machine_group_rollups_and_single_other_procs(kit_env):
                                        {'n': 'slot 1', 'a': '', 'c': '', 'h': [soft + 0.1] * 24, 'now': soft + 0.1, 'peak': soft + 0.1, 'avg': soft + 0.1, 'day': soft + 0.1, 'd7': soft + 0.1}]},
                    'gate': {'h0': '2026-12-05T17:00:00', 'rows': [{'name': 'web build', 'done': 2, 'min': 5, 'failed': 0, 'waitAvg': 0.5, 'waitMax': 1.0, 'hours': [[1, 2.0, 0.5]] * 24}]}}}
     mh = sr.format_supervise_html(j, parts=True, only=('machine',))['secs']['machine']
-    assert "data-g='rg-op'" in mh and "data-g='rg-op-av'" not in mh and 'rgh-f' in mh and 'hot' in mh and 'warn' in mh
+    assert "data-g='rg-op'" in mh and "data-g='rg-op-av'" not in mh and 'rgh dup' in mh and 'hot' in mh and 'warn' in mh
     # Group header rows carry aggregated heatmap spans right on .rgh
     for g in ('rg-build', 'rg-slot', 'rg-op'):
         seg = mh.split(f"data-g='{g}'")[1].split('</div>')[0]
@@ -101,6 +101,15 @@ def test_map_rollup():
     assert r['m'][:3] == [65, 5, 0] and r['wall'] == 77   # "N more": each hour's minutes and the time added
     assert r['sp']['tok'] == 150 and r['sp']['cost'] == 1.5 and r['sp']['tm'] == [3, 0, 0, 0, 0, 67] and r['sp']['hrs'] == {'h': [2, 3, 4, 5, 0, 0, 0, 0]}
     assert r['sp']['cx']['pk'] == 900 and map_rollup([{'m': [], 'sp': None}])['sp'] is None   # the highest context peak; nothing recorded: None
+
+
+def test_day_pick():
+    from bossy.lib.supervise_stats import day_pick
+    dk = ['2026-12-05', '2026-12-06']
+    rows = [{'mk': 'mrs-day-a', 'vs': [1.0, None], 'so': None}, {'mk': 'mrs-day-b', 'vs': [2.0, 3.0], 'so': None}, {'mk': 'br-day', 'vs': [5.0, 4.0], 'so': None}]
+    (l1, v1, _, t1), (_, v2, _, t2) = day_pick([{'l': 'MRs', 'mk': ['mrs-day-']}, {'l': 'x', 'd': ['2026-12-06'], 'v': [7.0]}], rows, dk)
+    assert (l1, v1, t1, v2, t2) == ('MRs', [3.0, 3.0], '6', [None, 7.0], '7')   # prefix rows summed per day, 7 d = the sum; explicit values aligned by date
+    assert day_pick([{'l': 'b', 'mk': ['br-day'], 'agg': 'peak'}, {'l': 'x', 'mk': ['br-day']}], rows, dk)[0][3] == '5' and day_pick([{'l': 'a', 'mk': ['none']}, {}], rows, dk) is None
 
 
 def test_session_rollup(kit_env):

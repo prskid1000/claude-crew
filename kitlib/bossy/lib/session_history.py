@@ -5,7 +5,7 @@ Heavy tier only (write_supervise_html); incremental: a per-transcript cache keye
 No message bodies kept: titles (the transcript's ai-title, else the first owner prompt) cut to 80 chars.
 Usage: from bossy.lib import session_history as sh; sh.history(now[, dirs, starts]) -> {at, days, sessions, totals}
 Exit codes: none (library).
-Sections: L15 parse · L352 rows"""
+Sections: L15 parse · L353 rows"""
 import datetime, glob, json, os, re, shlex
 import os.path as osp
 
@@ -286,9 +286,10 @@ def scan_file(path, rec, left, gap):
     rec['d'] = {k: v for k, v in rec['d'].items() if k >= cut}
     rec['tmd'] = {k: v for k, v in (rec.get('tmd') or {}).items() if k >= cut}
     h_cut = _day(datetime.datetime.now().timestamp() - 2 * 86400)
-    rec['h'] = {k: v for k, v in rec['h'].items() if k >= h_cut}
-    rec['ht'] = {k: v for k, v in (rec.get('ht') or {}).items() if k >= h_cut}
-    rec['tmh'] = {k: v for k, v in (rec.get('tmh') or {}).items() if k >= h_cut}
+    d_cut = _day(datetime.datetime.now().timestamp() - 8 * 86400)   # hour cells of the Runs map's older days (7) too; shell calls: 2 days
+    rec['h'] = {k: v for k, v in rec['h'].items() if k >= d_cut}
+    rec['ht'] = {k: v for k, v in (rec.get('ht') or {}).items() if k >= d_cut}
+    rec['tmh'] = {k: v for k, v in (rec.get('tmh') or {}).items() if k >= d_cut}
     rec['sh'] = {k: v for k, v in (rec.get('sh') or {}).items() if k >= h_cut}
     rec['pend'] = {k: v for k, v in (rec.get('pend') or {}).items() if v[0] >= datetime.datetime.now().timestamp() - 86400}   # a call with no result in a day: dropped
     rec['tu'] = {k: v for k, v in (rec.get('tu') or {}).items() if v[0] >= h_cut}   # gone with its hour's entry: never sampled
