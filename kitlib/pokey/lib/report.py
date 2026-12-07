@@ -1,6 +1,6 @@
 """pokey report: the QA report as Markdown (formats/qa-report.json, tracker comments, report.md) and styled HTML for Google Docs import.
 Usage: import from pokey.lib.finalize (no CLI). Exit codes: none (library).
-Sections: L10 names · L83 markdown · L272 html"""
+Sections: L10 names · L116 markdown · L308 html"""
 import html as _html, json, os.path as osp, re
 from urllib.parse import urlparse
 
@@ -78,6 +78,39 @@ def verify_file(code, c):
     if len([w for w in re.split(r'\s+', ps(c.get('verify'))) if w]) > 20:
         return f"{code}-{re.sub(r'[^A-Za-z0-9-]', '', ps(c.get('id')))}_verify_retest.txt"
     return None
+
+
+NT_MIN_WORDS = 6   # a NOT_TESTED env_fix shorter than this names no exact blocker (owner 2026-12-07)
+
+
+def nt_blocker(c):
+    """A NOT_TESTED check's exact blocker and unblock: env_fix, else observed (step tags and the full-text pointer cut)."""
+    t = ps(c.get('env_fix')).strip() or ps(c.get('observed')).strip()
+    return re.sub(r'\s+', ' ', re.sub(r'\[S\d+\]\s*|\s*\(full text: [^)]*\)\s*$', '', t)).strip()
+
+
+def nt_reason(c, words=25):
+    """'<id> <screen> (<cause>): <blocker>' for owner asks, keptOpen, tracker comments and reports; the blocker capped at words."""
+    w = nt_blocker(c).split()
+    why = ' '.join(w[:words]) + (' …' if len(w) > words else '') if w else 'no blocker recorded'
+    cause = f" ({ps(c.get('cause'))})" if c.get('cause') else ''
+    return f"{ps(c.get('id'))} {ps(c.get('screen'))}{cause}: {why}"
+
+
+def nt_reasons(checks, budget=70):
+    """Every NOT_TESTED check's reason (a list); the checks share the word budget so one ask or comment stays in its limit."""
+    nts = [c for c in checks if isinstance(c, dict) and c.get('result') == 'NOT_TESTED']
+    return [nt_reason(c, max(8, budget // len(nts))) for c in nts] if nts else []
+
+
+def nt_question(task, n, why, doc_url):
+    """The owner's close-or-retest ask: each untested check with its exact blocker, then the report."""
+    return f"{task}: {n} check(s) not tested: {why}. Report {doc_url}. Close it or retest?"
+
+
+def nt_vague(checks):
+    """NOT_TESTED checks whose env_fix names no exact blocker (< NT_MIN_WORDS words): finalize -Check refuses them."""
+    return [ps(c.get('id')) for c in checks if isinstance(c, dict) and c.get('result') == 'NOT_TESTED' and len(ps(c.get('env_fix')).split()) < NT_MIN_WORDS]
 
 
 # ---- markdown: ConvertTo-QaReportData, Build-QaReportMd
@@ -215,6 +248,8 @@ def report_data(title, code, item, res, map_, run, tester, date, guide_url, cell
             saw = '[details](#' + re.sub(r'[^\w\- ]', '', f"{cid} — {ps(c.get('screen'))}".lower()).replace(' ', '-') + ')'
         else:
             saw = _md_esc(c.get('observed'))
+        if c.get('result') == 'NOT_TESTED' and ps(c.get('env_fix')).strip():
+            saw += f"<br>**Blocked:** {_md_esc(nt_blocker(c))}"
         evc = []
         for e in items(c.get('evidence')):
             e = ps(e)
@@ -242,7 +277,8 @@ def report_data(title, code, item, res, map_, run, tester, date, guide_url, cell
             r = ps(c.get('result'))
             cells[cid] = {'result': r.replace('_', ' ') + (f' (known: {kb})' if kn else ''), 'evidence': '<br>'.join(hev), 'case': ps(c.get('case')),
                           'screen': ps(c.get('screen')),
-                          'why': ps(c.get('observed')).split(' vs ', 1)[0].strip() if r not in ('PASS', 'PASS_WITH_NOTE', 'FAIL') else ''}
+                          'why': ' '.join(nt_blocker(c).split()[:25]) if r == 'NOT_TESTED' and ps(c.get('env_fix')).strip()
+                          else ps(c.get('observed')).split(' vs ', 1)[0].strip() if r not in ('PASS', 'PASS_WITH_NOTE', 'FAIL') else ''}
         results.append({'check': f"**{_md_esc(cid)}** {_md_esc(c.get('screen'))}", 'result': f"{LABEL.get(ps(c.get('result')), '')}{kn}{rt}", 'saw': saw,
                         'ev': '<br>'.join(evc)})
     fd = []
@@ -401,6 +437,8 @@ def report_html(title, code, item, res, map_, run, tester, date, guide_url, doc_
         a(H2.format('#1f3a68', 16, '') + 'Notes</h2><ul>')
         for c in notes:
             extra = f'<br>re-test / note audit: {v_full(c)}' if c.get('verify') and ps(c.get('verify')) != verify_status(c.get('verify')) else ''
+            if c.get('result') == 'NOT_TESTED' and ps(c.get('env_fix')).strip():
+                extra = f'<br><b>Blocked:</b> {esc(nt_blocker(c))}{extra}'
             a(f"<li><b>{esc(c.get('id'))}</b> ({pal(c.get('result'))['label']}): {esc(c.get('observed'))}{extra}</li>")
         for f in finds:
             a(f'<li>{esc(f)}</li>')

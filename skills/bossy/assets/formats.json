@@ -3002,7 +3002,7 @@
     "id": "untested",
     "type": "text",
     "source": "untested",
-    "text": ", {{count:untested}} not tested ({{untested}})"
+    "text": ", {{count:untested}} not tested ({{join:untested:; }})"
    },
    {
     "id": "oos",

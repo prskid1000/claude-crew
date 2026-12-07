@@ -64,11 +64,12 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
      `defect: new` under that service's owner, one bug per shared cause.
    - **Retests of a fix** fail on the sibling path: run the whole flow end to end and every screen reading the same
      record/rule; date/shift fixes also cross midnight.
-   - **NOT_TESTED** only when truly impossible: reason, what you tried, `cause` (`no-mail-sandbox` | `phone-only` |
-     `undeployed` | `env-data` | `tool-down`). An unexercised part of an Expected is its own NOT_TESTED check. `phone-only`:
-     after `phoney.py acquire` failed to boot a lane, or hardware the emulator lacks. Env switch off on the target:
-     `tool-down` + `decide ask`, never toggled (guard denies it). ONE stronger retry (`models.retest`, told your blocker);
-     still NOT_TESTED -> failedTesting; never for "no time".
+   - **NOT_TESTED** only when truly impossible: what you tried, `cause` (`no-mail-sandbox` | `phone-only` |
+     `undeployed` | `env-data` | `tool-down`), `env_fix` = the exact blocker + what unblocks it (the owner ask and
+     task comment quote it; finalize `-Check` refuses a vague one). An unexercised part of an Expected is its own
+     NOT_TESTED check. `phone-only`: after `phoney.py acquire` failed to boot a lane, or hardware the emulator lacks. Env
+     switch off on the target: `tool-down` + `decide ask`, never toggled (guard denies it). ONE stronger retry
+     (`models.retest`, told your blocker); still NOT_TESTED -> failedTesting; never for "no time".
    - **Local env item** (`localEnv`): no cause is final (envy "Unblock yourself"); coordinator-only fix -> NOT_TESTED with
      `env_fix`: the workflow raises ENV-FIX, retests (`envFixCycles` 2), then holds it, never failedTesting. Env or lane
      failure ("the lane cannot X"): ENV-FIX first, never a waiver (`decide ask` refuses it without `-Diagnostic`); a phone

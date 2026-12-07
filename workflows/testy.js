@@ -200,7 +200,7 @@ const CHECKS_SCHEMA = {
      knownBug: dsc('FAIL only: tracker id of the open task that already tracks this defect (not a tested task); no new [Bug], not the task\'s own failure'),
      signature: dsc('new defect: file:line, exact error text or URL pattern (the open collector [Bug] dedupes on it)'),
      cause: { type: 'string', enum: ['no-mail-sandbox', 'phone-only', 'undeployed', 'env-data', 'tool-down'], description: 'NOT_TESTED only: why' },
-     env_fix: dsc('local env, NOT_TESTED: the exact coordinator-only fix'),
+     env_fix: dsc('NOT_TESTED: the exact blocker + what unblocks it, by whom'),
      what_was_done: _S,
      observed: dsc('what you saw; for FAIL the failing call (method, URL, status, body excerpt) or message'),
      evidence: dsc('file names (not paths) that exist in shots/ or evidence/; a human testing doc check (PASS / note / FAIL): at least one screenshot; JSON only from the UI action (network / app log)', _SA),
@@ -489,9 +489,9 @@ async function runItem(it, idx, L) {
     // NOT EXERCISED: untested Expected -> check <id>n (NOT_TESTED; FAIL if unreachable)
     let nid = `${c.id}n`, k = 1
     while (res.checks.some((x) => x.id === nid)) nid = `${c.id}n${++k}`
-    res.checks.push({ id: nid, subtask_id: c.subtask_id, screen: c.screen, result: d.unreachable ? 'FAIL' : 'NOT_TESTED', ...(d.unreachable ? { defect: 'own' } : { cause: 'env-data' }),
+    res.checks.push({ id: nid, subtask_id: c.subtask_id, screen: c.screen, result: d.unreachable ? 'FAIL' : 'NOT_TESTED', ...(d.unreachable ? { defect: 'own' } : { cause: 'env-data', env_fix: `${d.part || d.reason}: a retest runs this part` }),
      what_was_done: `Split from ${c.id} by the note audit: this part of its Expected was never exercised: ${d.part || '(see reason)'}`,
-     observed: `${d.unreachable ? 'The screen/endpoint this part needs was missing or unreachable' : 'Not exercised by the tester'}: ${d.reason} (raised by the note audit)`, evidence: [] })
+     observed: `${d.unreachable ? 'The screen/endpoint this part needs was missing or unreachable' : 'Not exercised by the tester'}: ${d.reason}`, evidence: [] })
     c.verify = vJoin(c.verify, `Note audit: the unexercised part moved to ${nid}`)
    }
   }

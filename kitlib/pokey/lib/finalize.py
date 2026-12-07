@@ -7,7 +7,8 @@ import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, sh
 from _kit import cli, paths
 from _kit.cli import aliases
 from _kit.jsonio import dumps, read_json, read_text, write_atomic
-from pokey.lib.report import EVIDENCE_EXT, EVIDENCE_NAME, note_full, ps as s, report_html, report_md, task_link, verify_file, verify_status
+from pokey.lib.report import (EVIDENCE_EXT, EVIDENCE_NAME, NT_MIN_WORDS, note_full, nt_question, nt_reasons, nt_vague, ps as s, report_html, report_md, task_link,
+                              verify_file, verify_status)
 
 POKEY_PY = osp.join(paths.KITLIB, 'pokey', 'pokey.py')
 CODE_EXT = r'\.(mjs|cjs|js|jsx|ts|tsx|java|kt|ps1|py|sh)$|\s'
@@ -256,7 +257,7 @@ GAP_WHY = ('human testing doc row(s) neither this run nor an earlier published r
            '"case": "<row id>" or a screen starting with it): give those checks the row id, or add a NOT_TESTED check per row with why')
 
 
-# ---- check: -Check / -FixNames (names, notes, scope, screenshots, doc rows, prose, upload dry run)
+# ---- check: -Check / -FixNames (names, notes, untested blockers, scope, screenshots, doc rows, prose, upload dry run)
 def _standard_namer(code, checks, files):
     ids = sorted(dict.fromkeys(s(c.get('id')) for c in checks if s(c.get('id'))), key=len, reverse=True)
     ref_by = {}
@@ -369,6 +370,11 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
     if no_class:
         fail = True
         say(f"{code} note check: PASS_WITH_NOTE without its class (observed starts with '(a|b|c|d) <why>', pokey SKILL.md step 5; else FAIL): {', '.join(no_class)}")
+    vague = nt_vague(checks)
+    if vague:
+        fail = True
+        say(f"{code} blocker check: NOT_TESTED without the exact blocker (env_fix: what stopped it and what unblocks it, >= {NT_MIN_WORDS} words, e.g. "
+            f"'no unbooked quote older than 30 days on staging: seed one, then run the purge job'): {', '.join(vague)}")
     pre_rx = (r'(?i)\b(known|ignored?|waived?|accepted|not (our|my|this)|out of scope)\b.{0,40}pre-?existing|pre-?existing\b.{0,30}\b(bug|defect|issue|failure|error|overlap|'
               r'problem|broken|behaviou?r)|\b(unrelated to|not caused by) (this|the) (change|task)\b')
     pre_ex = [s(c.get('id')) for c in checks if re.match(r'^PASS', s(c.get('result')), re.I) and re.search(pre_rx, note_full(d, c, 'observed'))]
@@ -419,10 +425,10 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
         why = f"title arrived as '{up_got}', sent '{up_title}'" if not up_rc and up_got is not None else ' | '.join(up_all[-3:])
         say(f"{code} upload check ({x['rtype']} dry run, exit {up_rc}): {why} - fix run.json title or the CLI, then re-run")
     if fail:
-        fix_text = pr or no_class or pre_ex or dups or kb_bad or oos_bad or (gaps and not x['doc_sib'])
+        fix_text = pr or no_class or vague or pre_ex or dups or kb_bad or oos_bad or (gaps and not x['doc_sib'])
         say(f"next: {f'fix the text above in {results}' + (' (renamed files already in it)' if renamed else '') + ', then ' if fix_text else ''}ONE run: {check_cmd}", 'EXIT=1')
         return 1
-    say(f"{code} evidence check: OK ({len(files)} files, standard names, supported types, none empty, unique check ids, note classes, prose"
+    say(f"{code} evidence check: OK ({len(files)} files, standard names, supported types, none empty, unique check ids, note classes, untested blockers, prose"
         f"{', every human doc row covered, each with a screenshot' if x['h_doc'] else ''})")
     if a['publish_after']:
         return finalize(run_dir=x['run_dir'], code=code, no_tracker=a['no_tracker'], force=a['force'], expect_checks=a['expect_checks'], report=a['report'], date=x['date'])
@@ -645,7 +651,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
                 f"**Independent re-test:** {s(c.get('verify')) if c.get('verify') else 'not re-tested'}\n\n**Evidence:** {ev or 'none'}\n")
 
     def sibling_hold(tid):   # last item on a shared task decides; a retest supersedes the FAILs its only list names (K68r)
-        h = {'fail': 0, 'notTested': 0, 'notTestedHold': 0, 'bugError': None, 'pending': 0}
+        h = {'fail': 0, 'notTested': 0, 'notTestedHold': 0, 'bugError': None, 'pending': 0, 'ntWhy': []}
         only = [s(v) for v in L(item.get('only')) if v]
         for c in [s(i.get('code')) for i in L(run.get('items')) if s(i.get('code')) != code]:
             fr = read_json(f'{run_dir}/{c}/finalize.json')
@@ -658,6 +664,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
                 continue
             for k in ('notTested', 'notTestedHold', 'pending'):
                 h[k] += int(r.get(k) or 0)
+            h['ntWhy'] += [f'{c}/{s(w)}' for w in L(r.get('ntWhy'))]
             if r.get('bugError'):
                 h['bugError'] = f"{c}: {r['bugError']}"
         return h
@@ -845,7 +852,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             rec['keptOpen'] = f"{sib['pending']} check(s) of a sibling item pending in another lane"
             return
         if is_local and not (rec['fail'] + sib['fail']) and (rec['notTested'] + sib['notTested']):   # local env: untested = ENV-FIX
-            rec['keptOpen'] = f"local env {is_local}: {rec['notTested'] + sib['notTested']} check(s) not tested: ENV-FIX + pokey.py retest"
+            rec['keptOpen'] = f"local env {is_local}: {rec['notTested'] + sib['notTested']} check(s) not tested ({'; '.join(rec['ntWhy'] + sib['ntWhy'])}): ENV-FIX + pokey.py retest"
             return
         if not (rec['fail'] + sib['fail'] + sib['notTested']) and rec['undeployed'] and rec['undeployed'] == rec['notTested']:   # every MR N/A here: another product
             from pokey.lib.prepare import deployed_rows, other_target
@@ -858,12 +865,12 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             set_failed_testing(rec, st)
             return
         if hold:
-            causes = ', '.join(nt_hold)
-            rec['keptOpen'] = f'{hold} check(s) not tested for a cause no developer can fix ({causes}): status kept, the owner decides'
+            why = '; '.join(rec['ntWhy'] + sib['ntWhy'])   # each check's exact blocker, never only its cause class (owner 2026-12-07)
+            rec['keptOpen'] = f'{hold} check(s) not tested, no developer can fix: {why}. Status kept, the owner decides'
             rec['decision'] = try_say(lambda: ' '.join(kit_cmd(
                 'bossy', 'decide', 'ask', '-Run', leaf, '-Agent', f'qa-{code}', '-Item', st['id'], '-Task', st['id'],
-                '-Question', f"{st['id']}: {hold} check(s) not tested ({' / '.join(nt_hold)} causes; report {doc_url}). Close it or retest?",
-                '-Options', 'A: close it — testers see it done; the untested checks stay unproven', 'B: keep it open for a retest — it stays in test until a run covers those checks',
+                '-Question', nt_question(st['id'], hold, why, doc_url),
+                '-Options', 'A: close it — testers see it done; the untested checks stay unproven', 'B: keep it open for a retest — it stays in test until the blockers above are fixed and a run covers those checks',
                 '-Recommend', 'B', '-Context', f"the agent run could not test every check of {st['id']}; the rest passed")[1]), f"ask the owner about {st['id']}")
             return
         if orphans:   # never dropped
@@ -909,7 +916,8 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             rec = {'id': st.get('id'), 'pass': pass_, 'total': len(mine), 'fail': len(own), 'newDefects': len(news),
                    'known': [f"{s(c.get('id'))} -> {s(c.get('knownBug')).strip()}" for c in known_fails], 'notTested': nt, 'outOfScope': oos, 'pending': pend,
                    'bug': None, 'closed': False, 'failedTesting': False, 'notTestedHold': len([c for c in nt_checks if s(c.get('cause')) in nt_hold]),
-                   'undeployed': len([c for c in nt_checks if s(c.get('cause')) == 'undeployed']), 'unproven': [c.get('id') for c in unp], 'failIds': [c.get('id') for c in own]}
+                   'undeployed': len([c for c in nt_checks if s(c.get('cause')) == 'undeployed']), 'unproven': [c.get('id') for c in unp], 'failIds': [c.get('id') for c in own],
+                   'ntWhy': nt_reasons(nt_checks)}   # the exact blockers: owner ask, keptOpen, comment (owner 2026-12-07)
             for u in unp:   # supervise reads watch: one WATCH + a watchy triage per unproven finding
                 out['watch'].append({'id': u.get('id'), 'task': st.get('id'), 'screen': u.get('screen'), 'env': target, 'observed': u.get('observed')})
             prev_rec = next((t for t in L(prev.get('subtasks')) if eq(t.get('id'), st.get('id'))), None) if prev else None
@@ -936,7 +944,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             icon = '❌' if all_fails else '⚠️' if nt or pend else '✅'
             ids = lambda xs: [s(c.get('id')) for c in xs]   # formats/qa-result.json: one line; details live in the doc
             qa = {'icon': icon, 'retest': bool(item.get('retest')), 'env': target, 'date': date, 'pass': pass_, 'total': len(mine) - oos, 'fails': ids(own),
-                  'untested': ids(nt_checks) if nt else [], 'oos': oos or '', 'unproven': ids(unp), 'pend': pend or '', 'late': [s(v) for v in rec['late']],
+                  'untested': rec['ntWhy'], 'oos': oos or '', 'unproven': ids(unp), 'pend': pend or '', 'late': [s(v) for v in rec['late']],
                   'known': [f"{s(c.get('id'))} ({s(c.get('knownBug')).strip()})" for c in known_fails]}
             if news and can_create:
                 b = try_say(lambda: add_new_defects(st, news), 'record the new defects in the [Bug] task') or {}
