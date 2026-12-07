@@ -43,6 +43,25 @@ def test_rank_then_cap_cut(kit_env):
     assert len(lines) == 2 and [n['id'] for n in cut] == ['many-hits', 'low-hits']
 
 
+def test_protected_rule_cut_is_reported(kit_env, monkeypatch):
+    from _kit import notes
+    _note('bind-a', 'alpha beta gamma delta', kind='rule', protect=True)
+    _note('bind-b', 'epsilon zeta eta theta', kind='rule', protect=True)
+    _note('tip', 'iota kappa lambda mu')
+    assert notes.protected_cut(['devy']) == []   # the default cap holds all three
+    monkeypatch.setattr(notes, 'start_cap', lambda: 12)   # room for one line: the second rule and the lesson are cut
+    assert [n['id'] for n in notes.protected_cut(['devy'])] == ['bind-b']   # lint START-BUDGET fails on it; the lesson cut is fine
+    assert notes.protected_cut(['revy']) == []   # another role's rules never count
+
+
+def test_rule_or_decision_needs_owner_words(kit_env):
+    from _kit import notes
+    rc, msg = notes.save('never rebase a shared branch', ['devy'], kind='rule')
+    assert rc == 1 and msg.startswith('REFUSED kind rule'), msg
+    assert notes.save('never rebase a shared branch', ['devy'], kind='rule', source='owner')[1].startswith('SAVED user/')
+    assert notes.edit(notes.find('rebase')[0]['id'], kind='decision')[0] == 1   # an agent cannot raise a note to a decision either
+
+
 def test_duplicate_bumps_similar_asks(kit_env):
     from _kit import notes
     _note('wt-sync', 'rebase the worktree with wt sync before every push to main')

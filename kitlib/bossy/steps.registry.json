@@ -1,7 +1,7 @@
 {
  "_readme": "Every step, policy and switch, one entry each; key = its kit.local.json path. Fields: class a (off freely) | b (off with off.say) | c (fixed); default; modes (strictest first) or type number + min / max; strict max | min (numbers); alias + aliasMap; needs (pipeline order); reads (lint STEP-UNREAD); group (Settings panel); doc. Layers, last wins: default (kit.example.json; lint STEP-REG) < org < kit.local.json (alias, then key) < steps.byKind.<kind>.<key> < steps.byRepo.<repo>.<key> < args.steps.<key> (class b: args.stepsDecision) < class c clamp. Resolver: kitbag.py step().",
  "_facets": {
-  "_readme": "Settings facets (owner 2026-12-01; kitbag.py settings, dashboard): each registry and kit.example.json key gets audience + kind from its entry, else the first rule [glob, audience, kind] ('' kind: by unit, key word, type); lint STEP-META. maps: key -> value dicts; ordered: drag-sorted lists; skip: hidden; views: saved filters.",
+  "_readme": "Settings facets (kitbag.py settings): each registry and kit.example.json key gets audience + kind from its entry, else the first rule [glob, audience, kind] ('' kind: by unit, key word, type); lint STEP-META. maps: key -> value dicts; ordered: drag-sorted lists; skip: hidden; views: saved filters.",
   "audiences": ["dev", "qa", "ops", "data", "kit", "tracker", "docs", "models", "machine"],
   "kinds": ["step", "policy", "format", "limit", "timeout", "path", "model", "tag", "flag"],
   "rules": [
@@ -18,7 +18,7 @@
    ["plan.*", "dev", ""], ["scope.*", "dev", ""], ["prior.*", "dev", ""], ["merge.*", "dev", ""], ["check.*", "dev", ""], ["sync.*", "dev", ""],
    ["gate.*", "machine", ""], ["localEnv.*", "machine", ""], ["pool.*", "machine", ""], ["writes.*", "machine", ""], ["storage.*", "machine", ""], ["cleanup.*", "machine", ""],
    ["net.*", "machine", ""], ["idle.*", "machine", ""], ["proc.*", "machine", ""], ["runtimeProbe.*", "machine", ""],
-   ["supervise.*", "kit", ""], ["dashboard.*", "kit", ""], ["usage.*", "kit", ""], ["guard.*", "kit", ""], ["tidy.*", "kit", ""], ["retro.*", "kit", ""], ["learn.*", "kit", ""], ["audit.*", "kit", ""],
+   ["supervise.*", "kit", ""], ["dashboard.*", "kit", ""], ["usage.*", "kit", ""], ["guard.*", "kit", ""], ["tidy.*", "kit", ""], ["retro.*", "kit", ""], ["learn.*", "kit", ""], ["notes.*", "kit", "limit"], ["audit.*", "kit", ""],
    ["kitAudit.*", "kit", ""], ["decide.*", "kit", ""], ["scriptFaults.*", "kit", ""], ["outcomes.*", "kit", ""], ["similarity.*", "kit", ""], ["launch.*", "kit", ""], ["board.*", "kit", ""], ["setup", "kit", "policy"],
    ["setup.*", "kit", ""], ["kitTests.*", "kit", ""], ["lint.*", "kit", ""], ["tests.*", "kit", ""], ["tools.*", "kit", "policy"], ["logs.*", "kit", ""], ["log.*", "kit", ""], ["poll.*", "kit", ""],
    ["uiCheck.*", "kit", ""], ["flow.*", "kit", ""], ["api.*", "kit", ""], ["params.*", "kit", "policy"], ["memory.*", "kit", "flag"], ["settings.*", "kit", ""],

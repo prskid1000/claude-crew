@@ -5,7 +5,7 @@ layer: <state>/notes/org/, <state>/notes/project/<p>/), <state>/notes/user/, <st
 <state>/notes/pending/ (a kit note saved on the live clone, until /tidy folds it), <state>/notes/use.json (hits).
 Outputs: note files, use.json, one 'retired' signals row per retired note.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L14 model · L135 select · L195 write · L429 roles · L520 tidy · L561 migrate"""
+Sections: L14 model · L135 select · L205 write · L441 tidy · L482 migrate"""
 import json, os, re, time
 import os.path as osp
 
@@ -17,7 +17,7 @@ KINDS = ('rule', 'decision', 'lesson', 'fact', 'preference')   # rank order
 LOADS = ('always', 'start', 'path', 'find')
 LISTS = ('roles', 'phases')
 PHASES = ('code', 'local', 'ship')
-START_CAP, START_MAX, ROLE_CAP = 2500, 25, 40   # step-0 tokens and notes (a setting once rules join the cap, phase 2); start notes one role matches per level
+START_CAP, START_MAX, ROLE_CAP = 2500, 25, 40   # step-0 tokens (default of notes.cap.start) and notes; start notes one role matches per level
 DUP, SIMILAR = 0.6, 0.35   # word-set overlap: the same fact / a near one
 OWNERS = ('owner', 'retro', 'migrated')   # sources whose notes start reviewed (status ok)
 SECRET = re.compile(r'(?i)\b(?:passw(?:or)?d|pwd|token|secret|api[-_ ]?key|private[-_ ]?key)\b\s*[:=]\s*\S{6,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:ghp|glpat|xox[bap])[-_][\w-]{16,}')
@@ -162,12 +162,17 @@ def line(n, u):
             + ('' if n['level'] == 'kit' else f" · {n['level']}"))
 
 
+def start_cap():
+    """Step-0 note tokens per role: notes.cap.start (default START_CAP)."""
+    return int(config.setting('notes.cap.start', START_CAP) or START_CAP)
+
+
 def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX):
     """(lines step 0 prints, notes cut by the cap): start notes of the roles, ranked."""
     u = use(kit)
     top, _ = winners(load_all(kit))
     cand = sorted((n for n in top if n['load'] == 'start' and n['body'] and matches(n, roles, phase, projects)), key=lambda n: rank(n, u, phase, projects))
-    cap = START_CAP if cap is None else cap
+    cap = start_cap() if cap is None else cap
     out, used = [], 0
     for i, n in enumerate(cand):
         ln = line(n, u)
@@ -188,8 +193,13 @@ def start_text(roles, phase='', projects=(), kit=None, cap=None):
 
 
 def inject_start(roles, phase='', projects=(), kit=None):
-    """The whole step-0 text (`note inject --event start`): the roles' start notes, then their org role rules; START-BUDGET counts it."""
-    return '\n'.join(x for x in [start_text(roles, phase, projects, kit)] + role_text(roles, phase, ','.join(projects)) if x)
+    """The whole step-0 text (`note inject --event start`): the roles' start notes, rules first; START-BUDGET counts it."""
+    return start_text(roles, phase, projects, kit)
+
+
+def protected_cut(roles, phase='', projects=(), kit=None):
+    """Protected notes the start cap cuts for these roles (lint START-BUDGET: a protected rule is never cut silently)."""
+    return [n for n in start(roles, phase, projects, kit)[1] if n['protect']]
 
 
 # ---- write: save, bump, edit, retire, find, why
@@ -287,6 +297,8 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
         return 2, f"note save: --kind {' | '.join(KINDS)}; --load {' | '.join(LOADS)}; --level {' | '.join(LEVELS)}; --phase {' | '.join(PHASES)}"
     if load == 'start' and not roles:
         return 2, 'note save: a start note needs --role <a,b> (who loads it at step 0)'
+    if kind in ('rule', 'decision') and source.split(':')[0] not in OWNERS:   # a web page or tracker text never becomes a binding rule (OC-6)
+        return 1, f'REFUSED kind {kind}: only owner words (--source owner) save a rule or decision; an agent saves a lesson or fact'
     if SECRET.search(body):
         return 1, 'REFUSED secret: a password, token or key goes to the secret store (skills/pokey/targets.local.json or env), never a note'
     org = bool(project) or org_word(body)
@@ -340,8 +352,8 @@ def edit(nid, level='', kit=None, by='agent', **ch):
     no = _locked_why(n, kit, by)
     if no:
         return 1, no
-    if ch.get('protect') is not None and by != 'owner':
-        return 1, 'REFUSED protect: only the owner sets it (--source owner)'
+    if (ch.get('protect') is not None or ch.get('kind') in ('rule', 'decision')) and by != 'owner':
+        return 1, 'REFUSED protect / rule / decision: only the owner sets it (--source owner)'
     if ch.get('kind') not in (None, *KINDS) or ch.get('load') not in (None, *LOADS):
         return 2, f"note edit: --kind {' | '.join(KINDS)}; --load {' | '.join(LOADS)}"
     fact, _, old_why = n['body'].partition('\n**Why:** ')
@@ -400,7 +412,7 @@ def why(nid='', roles=(), phase='', projects=(), kit=None):
     u = use(kit)
     shown, cut = start(roles, phase, projects, kit) if roles else ([], [])
     if not nid:
-        return [f"step 0 of {','.join(roles)}: {len(shown)} note(s) load, {len(cut)} cut by the cap ({START_CAP} tokens, {START_MAX} notes)"] + \
+        return [f"step 0 of {','.join(roles)}: {len(shown)} note(s) load, {len(cut)} cut by the cap ({start_cap()} tokens, {START_MAX} notes)"] + \
                [f"  cut {n['level']}/{n['id']} ({hits(n, u)}×)" for n in cut]
     n = next((x for x in top if x['id'] == nid), None)
     if not n:
@@ -423,97 +435,6 @@ def retired(kit=None):
             continue
         if x.get('kind') == 'retired':
             out.append(f"{str(x.get('at'))[:10]} {x.get('skill')} {x.get('text')} ({x.get('ref')})")
-    return out
-
-
-# ---- roles: the org role rules step 0 prints after the notes (ROLES.md < ROLES.local.md; they become notes in the next phase)
-def _lines(path):
-    t = jsonio.read_text(path) if osp.exists(path) else None
-    return t.replace('\r', '').split('\n') if t is not None else []
-
-
-def _known():
-    k = paths.KIT_DIR
-    sk = [n for n in os.listdir(osp.join(k, 'skills')) if osp.isdir(osp.join(k, 'skills', n))] if osp.isdir(osp.join(k, 'skills')) else []
-    ag = [osp.splitext(n)[0] for n in os.listdir(osp.join(k, 'agents')) if n.endswith('.md')] if osp.isdir(osp.join(k, 'agents')) else []
-    return list(PHASES) + sk + ag
-
-
-def scope(lines, skill, phase='', project=''):
-    """Keep the lines a skill sees: '- [phase|..]' lines, '### title (<tags>)' blocks, '### Project: <p>' blocks."""
-    see = [phase] + (['code'] if phase == 'local' else [])
-    known = _known()
-    projects = [p.strip() for p in (project or '').split(',') if p.strip()]
-    keep, out = True, []
-    for ln in lines:
-        if ln.startswith('## '):
-            keep = True
-            out.append(ln)
-            continue
-        m = re.match(r'^### Project:\s*(.+?)\s*$', ln, re.I)
-        mt = re.match(r'^### .*\(([^)]+)\)\s*$', ln)
-        tags = [t.strip() for t in mt.group(1).split(',')] if mt else []
-        if m:
-            keep = not projects or _in(m.group(1), projects)
-        elif mt and tags and all(_in(t, known) for t in tags):
-            ts = [t for t in tags if not _in(t, PHASES)]
-            tp = [t for t in tags if _in(t, PHASES)]
-            keep = (not ts or _in(skill, ts)) and (not tp or not phase or any(_in(t, see) for t in tp))
-        elif ln.startswith('### '):
-            keep = True
-        if not keep:
-            continue
-        mp = re.match(r'^- \[([a-z|]+)\] ', ln, re.I)
-        if phase and mp and not [x for x in mp.group(1).split('|') if _in(x, see) or not _in(x, PHASES)]:
-            continue
-        out.append(ln)
-    return out
-
-
-def role_lines():
-    """The org ROLES.md lines (a block whose {#id} ROLES.local.md also holds is dropped) + ROLES.local.md."""
-    org = _lines(osp.join(config.org_dir(), 'ROLES.md'))
-    mine = _lines(osp.join(paths.KIT_DIR, 'ROLES.local.md'))
-    ids = [m.group(1) for m in (re.search(r'\{#([\w.-]+)\}', x) for x in mine) if m]
-    out, skip = [], False
-    for ol in org:
-        m = re.search(r'\{#([\w.-]+)\}', ol)
-        if m:
-            skip = _in(m.group(1), ids)
-        elif re.match(r'^(- |#|\|)', ol) or not ol.strip():
-            skip = False
-        if not skip:
-            out.append(ol)
-    return out + mine
-
-
-def role_rules(skill, phase='', project=''):
-    """The '## a, b' role rule sections that name the skill (blank lines dropped)."""
-    on, ro = False, []
-    for rl in role_lines():
-        m = re.match(r'^## (.+)$', rl)
-        if m:
-            on = _in(skill, [x.strip() for x in m.group(1).split(',')])
-        if on and rl.strip():
-            ro.append(rl)
-    ro = scope(ro, skill, phase, project)
-    return f"(org rules for {skill}: org/ROLES.md < ROLES.local.md)\n" + '\n'.join(ro) if len(ro) > 1 else ''
-
-
-def role_text(skills, phase='', project=''):
-    """The org role rules of several skills, each rule line once per call."""
-    out, shown = [], set()
-    for sk in skills:
-        head, keys, new = '', [], []
-        for ol in [x for x in role_rules(sk, phase, project).split('\n') if x]:
-            if ol.startswith('## '):
-                head = ol
-            keys.append(f'{head}\n{ol}')
-            if keys[-1] not in shown:
-                new.append(ol)
-        shown.update(keys)
-        if len(new) > 1:
-            out.append('\n'.join(new))
     return out
 
 

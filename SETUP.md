@@ -84,7 +84,7 @@ so). `-Apply` records the decisions in `.state/setup-services.json`, writes the 
 ## Org layer
 A private org repo at `<kit>/org` (git-ignored; `org.repo`, else a kit remote's `<url>-org`): `bossy.py setup` clones / pulls it
 and writes `rules/org/`; health says when it is missing, behind or unpushed. It holds `kit.org.json` (settings), `rules/*.md`,
-`ROLES.md` (`note inject`), `notes/org/`, `notes/project/<p>/` (only here; `note push`), `projects/<p>.md` (module audits),
+`notes/org/`, `notes/project/<p>/` (role rules too: `note inject`; only here; `note push`), `projects/<p>.md` (module audits),
 `skills/<name>/` (setup links each to `skills/<name>`: a junction on Windows, a symlink elsewhere, git-excluded; a folder already
 there wins; its router rows: the org rules' "Org router rows").
 - **Settings**, last wins: kit default < org < personal (`kit.personal.local.json`) < machine (`kit.local.json`) < byKind < byRepo

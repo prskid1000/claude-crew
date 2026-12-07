@@ -1439,11 +1439,9 @@ def rule_layers(kit):
     kit_files = [f for f in ('AGENTS.md', 'ROUTER.md') if osp.isfile(osp.join(kit, f))] + (sorted(
         'rules/' + f for f in os.listdir(rd) if f.endswith('.md') and '.local.' not in f) if osp.isdir(rd) else [])
     org_files = sorted(osp.join(od, 'rules', f) for f in os.listdir(osp.join(od, 'rules')) if f.endswith('.md')) if osp.isdir(osp.join(od, 'rules')) else []
-    org_files += [osp.join(od, 'ROLES.md')] if osp.isfile(osp.join(od, 'ROLES.md')) else []
     mc = main_clone(kit)   # git-ignored personal files: a worktree reads the main clone's
     pr = osp.join(mc, 'rules')
     personal = [osp.join(pr, f) for f in sorted(os.listdir(pr)) if f.endswith('.local.md')] if osp.isdir(pr) else []
-    personal += [osp.join(mc, 'ROLES.local.md')] if osp.isfile(osp.join(mc, 'ROLES.local.md')) else []
     return {'kit': [osp.join(kit, f) for f in kit_files], 'org': org_files, 'personal': personal}
 
 def rules_effective(kit):

@@ -62,7 +62,7 @@ Rules only the main session applies (moved out of AGENTS.md so spawned agents do
 |---|---|
 | rule / standing answer | `kitty` change / `decide rules` |
 | lesson | `bossy.py learn` |
-| org fact | the org layer (its `ROLES.md`, `rules/`); personal: `ROLES.local.md`, `rules/*.local.md` |
+| org fact | `kitbag.py note save --level org` or `project` (org layer); personal: `--level user`, `rules/*.local.md` |
 | config | org `kit.org.json` < personal `kit.personal.local.json` < machine `kit.local.json` |
 
 - **Layers** (owner 2026-12-01, SETUP.md "Org layer"): settings and rules by id: kit < org < personal; an org `_locks` key

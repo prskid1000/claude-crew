@@ -27,8 +27,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L43 coverage · L61 paths · L74 state · L122 the one name normaliser (owner 2026-11-25) · L292 kitlog · L410 load ·
-  L1002 lint · L1412 lint command · L1724 audit · L1856 registry · L1918 runOn · L1977 tools · L2065 parity · L2764 arch lint ·
-  L3001 prose · L3108 code · L3300 sections · L3425 budget · L3446 migrate · L3710 plugins · L3854 state lint · L4044 main"""
+  L1002 lint · L1420 lint command · L1732 audit · L1864 registry · L1926 runOn · L1985 tools · L2073 parity · L2772 arch lint ·
+  L3009 prose · L3116 code · L3308 sections · L3433 budget · L3454 migrate · L3718 plugins · L3862 state lint · L4052 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -1221,6 +1221,14 @@ def lint(k, g=None, org_terms=None):
             bad('START-BUDGET', f'agents/{role.split(":")[0]}.md', f'{role} loads {always + own} tokens at start (kit files {always + own - loc_skills - loc_rules - loc_std}, '
                 f'local skill descriptions {loc_skills}, rules/*.local.md + rules/org {loc_rules}, standing rules {loc_std}; cap {START_CAP}): '
                 'move detail behind a pointer (a doc its skill names at the step that needs it), or trim the local rules')
+    from _kit import notes
+    for agent, m in (manifest(k.dir).get('agents') or {}).items():   # a protected rule never falls under the step-0 cap silently
+        roles = sorted(r for r in step0_roles(k, agent, m.get('skill') or '') if r)
+        for ph in [''] + list(PHASES.get(agent, {})):
+            cut = notes.protected_cut(roles, ph, kit=k.dir)
+            if cut:
+                bad('START-BUDGET', f'agents/{agent}.md', f"{agent}{':' + ph if ph else ''}: {len(cut)} protected note(s) cut by the step-0 cap "
+                    f"(notes.cap.start {notes.start_cap()}): {', '.join(n['level'] + '/' + n['id'] for n in cut[:5])}: narrow their roles / phases, merge them, or raise the cap")
     for ghost in phase_sync(k):
         bad('START-BUDGET', 'workflows/buildy.js', f'{ghost}: kitbag.py PHASES names a phase PH no longer prompts ("PHASE <name> "): update PHASES')
     sizes = {f: size_tokens(k.dir, f) for f in counted}
