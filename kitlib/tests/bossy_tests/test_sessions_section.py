@@ -146,6 +146,9 @@ def test_session_rollup(kit_env):
     assert '2 runs' in row('rs-2026-12-04-aaaaaaaa-wf') and "-none'" not in s and '2 agents' in row('rr-wf_1-ag') and '1 agents' in row('rs-2026-12-04-aaaaaaaa-ag')
     assert 'x1.py run' in s.split("data-g='rr-wf_1-a0'")[1].split("data-g='rr-wf_1-a1'")[0]   # a command under its own agent, never a run-level Shells sum
     assert "data-g='rr-wf_1-sh'" not in s and 'x3.py run' in s.split("data-g='rs-2026-12-04-aaaaaaaa-ag'")[1]
+    import re
+    cnt = lambda g: re.findall(r'agent-min &#183; (\d+) runs \+ agents', row(g))   # a summing row's hour tip: its rows' minutes, the rows active
+    assert cnt('rr-wf_1-ag') == ['2'] and cnt('rr-sess-aaaaaaaa') == ['4'] and 'agent-min' not in row('rr-wf_1-a0')
 
 
 def test_cmd_label():
