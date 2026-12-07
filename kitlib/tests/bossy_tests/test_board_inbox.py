@@ -13,31 +13,53 @@ def test_inbox_all_lists_read_messages(run):
     assert every.returncode == 0 and 'ping one' in every.stdout and 'TypeError' not in every.stderr
 
 
-def test_leave_one_step_stopped_or_parked(kit_env, tmp_path):   # board leave -Run -Agent <step> -Status stopped | parked
+def _run_with_steps(tmp_path):
+    """A launch record of run r1 in the kit's launches folder + its journal: three open steps -> (started, launches())."""
     import json
-    from _kit import paths, status
-    from bossy.lib import board
+    from _kit import paths
+    from bossy.lib import util
     wf = tmp_path / 'wf_1'
     wf.mkdir()
     st = [{'type': 'started', 'agentId': i, 'label': l} for i, l in (('a1', 'test:T2'), ('a2', 'retest-strong:T3'), ('a3', 'test:T4'))]
     (wf / 'journal.jsonl').write_text('\n'.join(json.dumps(x) for x in st), encoding='utf-8')
-    for s in st:
-        (wf / f"agent-{s['agentId']}.jsonl").write_text('{}', encoding='utf-8')
-    rec = tmp_path / 'self-testy-r1.json'
-    rec.write_text(json.dumps({'run': 'r1', 'wfDir': str(wf)}), encoding='utf-8')
-    arg = lambda name, status_: dict(run='r1', agent=name, status=status_, reason='emulators off', force=False)
-    launches = lambda: [{**json.loads(rec.read_text(encoding='utf-8')), '_file': str(rec)}]
+    d = paths.kit_path('launches', create=True)
+    with open(f'{d}/self-testy-r1.json', 'w', encoding='utf-8') as fh:
+        json.dump({'run': 'r1', 'wfDir': str(wf)}, fh)
+    return st, lambda: util.read_json_files(d)
+
+
+def test_stopped_step_leaves_the_running_steps(kit_env, tmp_path):   # board.mark_steps -> _kit/status.py step_mark, running_steps
+    from _kit import status
+    from bossy.lib import board
+    st, launches = _run_with_steps(tmp_path)
     assert board.mark_steps('r1', 'T9', {'state': 'stopped'}, launches()) == []   # no such open step: nothing written
-    assert board.mark_steps('r1', 'T2', {'state': 'stopped', 'at': paths.kit_stamp()}, launches()) == ['test:T2']
-    assert board.mark_steps('r1', 'retest-strong:T3', {'state': 'paused', 'at': paths.kit_stamp(), 'why': 'emulators off'}, launches()) == ['retest-strong:T3']
-    recs = launches()
-    assert [s['label'] for s in status.running_steps(st, [], recs, str(wf))] == ['retest-strong:T3', 'test:T4']   # stopped: no row
-    assert status.step_mark(recs, st[1], str(wf))['why'] == 'emulators off' and status.step_mark(recs, st[2], str(wf)) is None
-    old = [{'stepMarks': {'test:T2': {'state': 'stopped', 'at': '2020-01-01T00:00:00Z'}}}]   # the run started the step after the mark: lapsed
-    assert len(status.running_steps(st, [], old, str(wf))) == 3
-    cells = status.status_cells([status.set_status_state({'name': 'T3', 'wait': 'paused: emulators off'}), status.set_status_state({'name': 'T4'})])
-    assert [c['state'] for c in cells] == ['STUCK (no progress seen)', 'PAUSED: emulators off']
-    assert board._leave_row(arg('T9', 'parked'), []) == 1
+    assert board.mark_steps('r1', 'T2', {'state': 'stopped'}, launches()) == ['test:T2']
+    assert board.mark_steps('r1', 'retest-strong:T3', {'state': 'paused', 'why': 'emulators off'}, launches()) == ['retest-strong:T3']
+    assert [s['label'] for s in status.running_steps(st, [], launches())] == ['retest-strong:T3', 'test:T4']
+    assert status.step_mark(launches(), st[1])['why'] == 'emulators off' and status.step_mark(launches(), st[2]) is None
+    again = st + [{'type': 'started', 'agentId': 'a9', 'label': 'test:T2'}]   # the run started the step again: a new attempt
+    assert 'a9' in [s['agentId'] for s in status.running_steps(again, [], launches())]
+
+
+def test_parked_board_row_marks_its_step(kit_env, tmp_path):   # board._leave_row: a joined step keeps its journal row
+    import json
+    from _kit import status
+    from bossy.lib import board
+    st, launches = _run_with_steps(tmp_path)
+    with open(f'{board.board_dir()}/s1.json', 'w', encoding='utf-8') as fh:
+        json.dump({'agent': 'T2', 'run': 'r1', 'session': 's1', 'status': 'working', 'beat': '2020-01-01T00:00:00Z'}, fh)
+    arg = lambda name: dict(run='r1', agent=name, status='parked', reason='emulators off', force=False)
+    assert board._leave_row(arg('T9'), board.rows()) == 1 and board._leave_row(arg('T2'), board.rows()) == 0
+    row = board.rows()[0]
+    assert row['status'] == 'left' and row['paused'] == row['beat'] and row['closedBy'] == 'emulators off'
+    assert status.step_mark(launches(), st[0])['state'] == 'paused'
+
+
+def test_paused_wait_renders_paused():   # _kit/status.py status_cells: the row state stays WAITING
+    from _kit import status
+    rows = [status.set_status_state({'name': 'T3', 'wait': 'paused: emulators off'}), status.set_status_state({'name': 'T5', 'wait': 'owner pause'}),
+            status.set_status_state({'name': 'T4'})]
+    assert [c['state'] for c in status.status_cells(rows)] == ['STUCK (no progress seen)', 'PAUSED: emulators off', 'PAUSED: owner pause']
 
 
 def test_join_area_overlap_watch(kit_env):

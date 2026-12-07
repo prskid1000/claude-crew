@@ -246,7 +246,7 @@ def sec_workflows(sw):
             fl = lb.get(fs.get('agentId'))
             if fl and fl not in ok_s:
                 sw.flag('ACT', f'step failed: run {name} step {fl}', f'Redo: bossy.py report -Run {name}')
-        running = list(kstatus.running_steps(started, list(res), wrec, w) or [])
+        running = list(kstatus.running_steps(started, list(res), wrec) or [])
         if not done:
             sw.wf_open += 1
         if name not in sw.paused_runs:

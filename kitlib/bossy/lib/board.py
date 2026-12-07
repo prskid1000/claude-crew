@@ -396,14 +396,14 @@ def mark_steps(run, name, mark, launches):
         if l.get('run') != run or l.get('completed') or not osp.isfile(j):
             continue
         ev = [x for x in (jsonio.loads_or_text(ln) for ln in jsonio.read_text(j).splitlines()) if isinstance(x, dict)]
-        hit = sorted({str(s.get('label')) for s in status._open_steps(ev)
-                      if name.lower() in (str(s.get('label')).lower(), status.label_names(s.get('label'))[0].lower())})
+        hit = {str(s.get('label')): str(s.get('agentId') or '') for s in status._open_steps(ev)   # unmarked: a stopped step can be parked
+               if name.lower() in (str(s.get('label')).lower(), status.label_names(s.get('label'))[0].lower())}
 
         def ch(x):
-            x['stepMarks'] = {**(x.get('stepMarks') or {}), **{k: mark for k in hit}}
+            x['stepMarks'] = {**(x.get('stepMarks') or {}), **{k: {**mark, 'agentId': i} for k, i in hit.items()}}
             return x
         if hit and util.update_entry(l['_file'], ch):
-            out += hit
+            out += sorted(hit)
     return out
 
 
@@ -417,8 +417,8 @@ def _leave_row(a, every):
         print(f'refused: {name} ({run}) still beats; -Force for a row you stopped')
         return 1
     for e in mine:
-        _set(e['_file'], status='left', closedBy=why, **{'paused' if park else 'stopped': at})
-    steps = [] if mine else mark_steps(run, name, {'state': 'paused' if park else 'stopped', 'at': at, 'why': why}, util.read_json_files(paths.kit_path('launches')))
+        _set(e['_file'], status='left', closedBy=why, **({'paused': at, 'beat': at} if park else {'stopped': at}))
+    steps = mark_steps(run, name, {'state': 'paused' if park else 'stopped', 'at': at, 'why': why}, util.read_json_files(paths.kit_path('launches')))
     if not mine and not steps:
         print(f'no open board row or workflow step {name} in run {run}')
         return 1

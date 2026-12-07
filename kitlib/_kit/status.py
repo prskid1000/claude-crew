@@ -2,7 +2,7 @@
 supervise / board. Transcript adapters: vendors/transcript_claude.py, vendors/transcript_none.py (adapters.load imports them;
 transcript_tail here is their reader). Times are naive local datetimes.
 Workflow folders are path strings. Each def names its old function.
-Sections: L17 times · L63 workflows · L181 files · L276 transcripts · L379 cells
+Sections: L17 times · L63 workflows · L181 files · L274 transcripts · L377 cells
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, fnmatch, glob, json, os, re, time
 import os.path as osp
@@ -135,9 +135,9 @@ def recent_workflow_dirs(session='', hours=48, max_=12):
     return [d for _, d in sorted(got, key=lambda x: x[0])][-max_:] if max_ > 0 else []
 
 
-def _open_steps(events):
+def _open_steps(events, records=None):
     ev = events or []
-    return journal_running([e for e in ev if e.get('type') == 'started'], [e.get('agentId') for e in ev if e.get('type') == 'result'])
+    return running_steps([e for e in ev if e.get('type') == 'started'], [e.get('agentId') for e in ev if e.get('type') == 'result'], records)
 
 
 def run_state(d, records=None, events=None, now=None):
@@ -151,7 +151,7 @@ def run_state(d, records=None, events=None, now=None):
         return 'stopped'
     lw = workflow_last_write(d)
     q, sm = ((now - lw).total_seconds() / 60 if lw else float('inf')), _stuck_min()
-    op = len(_open_steps(ev))
+    op = len(_open_steps(ev, records))
     st = [e for e in ev if e.get('type') == 'started']
     if not op and ev and ev[-1].get('type') == 'result' and st and s_(st[-1].get('phase')).lower() == 'learn':
         return 'ended'   # the harness writes no end event: Learn is the last phase
@@ -162,7 +162,7 @@ def run_closeable(d, records=None, events=None, now=None):
     """Return True if stale run can be safely closed (no open step/live session or quiet 6x stuckMinutes)."""
     from .leases import holder_alive
     now = _now(now)
-    if run_state(d, records, events, now) != 'stale' or _open_steps(events):
+    if run_state(d, records, events, now) != 'stale' or _open_steps(events, records):
         return False
     lw = workflow_last_write(d)
     return not any(r and holder_alive(r) is True for r in records or []) or (lw is not None and (now - lw).total_seconds() / 60 >= 6 * _stuck_min())
@@ -251,19 +251,17 @@ def journal_running(started, done_ids):
 
 def step_mark(records, step, d=''):
     """The coordinator's mark on an open step (board leave -Run -Agent <step> -Status stopped | parked): {state, at, why}
-    from the run's launch records, else None. A step whose transcript in d starts after the mark is a new attempt."""
-    made = _ctime(osp.join(d, f"agent-{s_(step.get('agentId'))}.jsonl")) if d else None
+    from the run's launch records, else None. The mark names the step's agentId: a later start of the label is a new attempt."""
     for r in records or []:
         m = (r.get('stepMarks') or {}).get(s_(step.get('label'))) if isinstance(r.get('stepMarks'), dict) else None
-        at = _dt(m.get('at')) if isinstance(m, dict) else None
-        if m and not (made and at and made > at):
+        if isinstance(m, dict) and s_(m.get('agentId')) == s_(step.get('agentId')):
             return m
     return None
 
 
-def running_steps(started, done_ids, records=None, d=''):
+def running_steps(started, done_ids, records=None):
     """journal_running without the steps the coordinator stopped (step_mark state 'stopped')."""
-    return [s for s in journal_running(started, done_ids) if (step_mark(records, s, d) or {}).get('state') != 'stopped']
+    return [s for s in journal_running(started, done_ids) if (step_mark(records, s) or {}).get('state') != 'stopped']
 
 
 def label_names(l):

@@ -821,7 +821,7 @@ def status_rows(now=None, session=''):
         lr = [x for x in rec if x.get('runId') or x.get('wfDir')]
         started = [x for x in ev if x.get('type') == 'started']
         res = {x.get('agentId'): x for x in ev if x.get('type') == 'result'}
-        running = kst.running_steps(started, list(res), rec, w)
+        running = kst.running_steps(started, list(res), rec)
         seen = [jt]
         paused = any(x.get('paused') and not x.get('completed') for x in rec)
         idle = _mins(now, jt) or 0
@@ -843,7 +843,7 @@ def status_rows(now=None, session=''):
                 st['tx'] = last('claude', st['tf'])
                 seen.append((st['tx'] or {}).get('at'))
                 run_steps.append(st)
-                st['created'], st['type'], st['mark'] = _ctime(st['tf']), _meta_type(st['tf']), kst.step_mark(rec, s, w)
+                st['created'], st['type'], st['mark'] = _ctime(st['tf']), _meta_type(st['tf']), kst.step_mark(rec, s)
                 for n in kst.label_names(st['label']):   # one running step of a name: its agent, whatever run it joined the board under
                     any_run[n] = False if n in any_run and any_run[n] is not st else st
             for n in kst.label_names(st['label']):   # latest step wins, running first; ?/ = run name unknown
@@ -959,7 +959,7 @@ def status_rows(now=None, session=''):
             t = last(e.get('tool'), tx or (st['tf'] if st else None))
         t = t or {}
         if e.get('paused') and not on:
-            w = {'why': 'owner pause', 'at': e['paused'], 'next': f'bossy.py resume -Run {s_(run)}'}
+            w = {'why': f"paused: {s_(e['closedBy'])}" if e.get('closedBy') else 'owner pause', 'at': e['paused'], 'next': f'bossy.py resume -Run {s_(run)}'}
         else:
             w = step_wait(st) if on and st.get('mark') else wait_of(run, [agent])
         if not w and re.match(r'^wait', s_(e.get('status')), re.I) and (_mins(now, e.get('beat')) or 0) < stuck:

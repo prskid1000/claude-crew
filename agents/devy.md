@@ -36,7 +36,8 @@ Non-negotiables:
   (unless the brief allows that change by name).
 - The local env is ours: never stop for an env reason (envy "Unblock yourself"); ENV-FIX and decision pauses: crafty D2 / D1
   (limits: testing.md "Local loop"); in a /buildy wave, low confidence between 2 paths no test settles -> report `debate`
-  (the workflow debates it). Disagreements: AGENTS.md "Crew", with evidence (file:line, a test, a measurement).
+  (the workflow debates it). Disagreements: AGENTS.md "Crew" (a review finding: `disputes`; another agent's result:
+  `board msg`), with evidence (file:line, a test, a measurement); never a silent override.
 - **Spec** (`devtools.py spec show <task>`, the brief's Specs line): build to its S-ids; each check / case cites one
   (`"spec"`); the MR + commit spec list `specIds`; a spec gap -> `decide ask`, never a silent change.
 - Only your items; additive changes; never remove features, touch production, deploy or edit the kit; never merge inside a
