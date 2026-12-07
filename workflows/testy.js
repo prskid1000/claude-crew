@@ -538,10 +538,9 @@ async function runItem(it, idx, L) {
   adoptRetry(res, r3, `after ENV-FIX ${id}`)
   retried = true
  }
- // mostly NOT_TESTED after the strong retry on a shared env: a broken run (local: ENV-FIX)
  if (CAPMIN && await late('Verify')) for (const c of res.checks.filter(retryable)) c.observed = `${c.observed} (run time cap: not retried)`
  const broken = ntShare(res) > 0.5 && !LOCALENV(it) ? `${Math.round(ntShare(res) * 100)}% NOT_TESTED after the stronger retry on a shared env: a broken run, not a verdict - results held, the coordinator decides (retest or close)` : ''
- if (broken) say(it, `${broken}`)   // held below (held.json: supervise asks), never dropped unpublished
+ if (broken) say(it, broken)   // held below (held.json), never dropped
  const envFixOpen = !!LOCALENV(it) && res.checks.some(retryable)
  if (envFixOpen) say(it, `ENV-FIX UNRESOLVED (${envFix ? `${envFix.state}, ${envFix.cycles} cycle(s)` : 'no cycle'}): results held, not failedTesting - the coordinator decides (bossy E4)`)
  const fails = res.checks.filter((c) => c.result === 'FAIL')
@@ -584,7 +583,8 @@ async function runItem(it, idx, L) {
  const holdLocal = envFixOpen && !res.checks.some((c) => c.result === 'FAIL' && c.defect !== 'new' && !c.knownBug)
  if (it.skipClose || holdLocal || broken) {
   // verdicts stay on disk for the lead (finalize -Code); held.json tells supervise + workers
-  const why = broken || (holdLocal ? `local env: checks still NOT_TESTED after ENV-FIX (${envFix ? `${envFix.id || '-'} ${envFix.state}` : 'none raised'}): the coordinator fixes the env + pokey.py retest (never failedTesting for an env reason)` : 'publish left to the lead (skipClose)')
+  const why = (broken || (holdLocal ? `local env: checks still NOT_TESTED after ENV-FIX (${envFix ? `${envFix.id || '-'} ${envFix.state}` : 'none raised'}): the coordinator fixes the env + pokey.py retest (never failedTesting)` : 'publish left to the lead (skipClose)')) +
+   res.checks.filter(retryable).map((c) => `; ${c.id} ${c.screen}: ${c.env_fix || c.observed}`).join('').replace(/\s+/g, ' ').slice(0, 900)
   const q = (s) => String(s).replace(/'/g, "'\\''"), patch = resultsPatch(written, res)
   await agent(`STEP (checky, role lead): run these in Bash, exactly as given, then return ok=true with their output.
 ${patch ? `${patch}\n` : ''}${PY} '${Q}' results hold -RunDir '${R.runDir}' -Code ${it.code} -Why '${q(why)}' -Summary '${q(line)}'${envFix ? ` -EnvFix '${q(JSON.stringify(envFix))}'` : ''}
