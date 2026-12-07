@@ -422,7 +422,9 @@ def launch(*, run_id='', script='', args_json='', args_file='', run_dir='', sess
         return 0
     if check:   # the coordinator, before a /buildy launch
         _need('bossy.lib.usage:add_launch_override')(args_file, _leaf(script) if script else '')
-        util.emit(_need('bossy.lib.outcomes:test_launch_tasks')(file=args_file))
+        tl, rc = _need('bossy.lib.outcomes:test_launch_tasks')(None, file=args_file)   # was (file=..): a TypeError on every -Check
+        util.emit(tl)
+        return rc
     if done:
         return _launch_done(run_id, run, d, safe)
     if not list_:
@@ -479,6 +481,8 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
     leaf, ad = _leaf(script), a if isinstance(a, dict) else {}
     rec = {'script': osp.join(paths.KIT_DIR, 'workflows', leaf), 'run': run, 'args': a, 'argsRaw': raw, 'runDir': run_dir or ad.get('runDir'),
            'fnv': got, 'at': paths.kit_stamp(), **(proc.holder() or {})}
+    if leaf.lower().startswith('buildy'):   # the owner's yes on briefy's plan summary (steps.buildy.plan); supervise flags a run without
+        rec['planDecision'] = _need('bossy.lib.outcomes:plan_gate')(ad).get('id')
     bud = None
     if plan:
         c, b0 = plan_cap(plan), _need('bossy.lib.usage:budget')()

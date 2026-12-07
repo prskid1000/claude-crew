@@ -6,8 +6,8 @@ table); section helpers are direct imports (lazy, per section). ACTs go through 
 Outputs: plain: '=== supervise HH:mm ===', summary lines, status table, '--- FLAGS' '[LEVEL] what' '        -> action', 'NEXT <n> min
 (<why>)'; -Brief: the ACT / WATCH lines + stderr NEXT= / HEARTBEAT_PROMPT=; -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack refused · 2 usage · 3 -Collect stepped aside.
-Sections: L21 helpers · L54 context · L175 workflows · L302 board · L418 status · L495 tracker · L613 QA · L706 decisions ·
-  L763 retro · L819 anomalies · L852 sweep · L1000 tick · L1037 verb
+Sections: L21 helpers · L54 context · L175 workflows · L304 board · L420 status · L497 tracker · L615 QA · L708 decisions ·
+  L765 retro · L821 anomalies · L854 sweep · L1002 tick · L1039 verb
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -249,6 +249,8 @@ def sec_workflows(sw):
         running = list(kstatus.running_steps(started, list(res), wrec) or [])
         if not done:
             sw.wf_open += 1
+            for pf in outcomes.plan_flags(wrec):
+                sw.flag('WATCH', pf['what'], pf['action'], **pf['cols'])
         if name not in sw.paused_runs:
             sw.run_total += len(running)
         errs = sum(1 for r in res.values() if isinstance(r.get('result'), dict) and r['result'].get('error'))

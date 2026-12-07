@@ -50,18 +50,23 @@ Non-negotiables:
    draft; one area's tasks on one repo and paths -> one agent: `buildy.grouping`); never hand-write the brief:
    `python -X utf8 <kit>/kitlib/crafty/devtools.py render wave-brief <data.json> <brief>` (`<brief>` = `crafty.py dir
    -Agent briefy -Item <run> -Name wave-brief.md`) writes the brief, `<brief>.contracts.md`, `<brief>.args.json` (/buildy
-   launch args); check `kitlib/bossy/kitbag.py prose --kind wave-brief <brief>`; return the args path (launch args
-   `argsFile`: recorded as is, no model echo). Data `task`: templates.md "Wave brief" Data.
+   launch args), `<brief>.owner.md` (the owner's plan summary: scope, split, every spec decision, yours marked NEW);
+   check `kitlib/bossy/kitbag.py prose --kind wave-brief <brief>`; return the args path (launch args `argsFile`: recorded
+   as is, no model echo). Data `task`: templates.md "Wave brief" Data.
 7. **Tasks** (new only): templates.md "Wave brief" Tasks.
+8. **Plan ask** (ROUTER "Plan first"): `bossy.py launch -Check -ArgsFile <args>` prints the OWNER SUMMARY block and
+   opens the owner's Start / Change ask (`PLAN pending: <id>`); /buildy is refused until the owner answers A. Never answer it.
 
 **rule-change:** the owner's words (verbatim, timestamp) appended under the brief's "Rule changes during the wave" and to
 the contracts file; a spec it changes: `spec write` + `change` line (prints `RETEST <task>: <S-ids>`, shown on the task's
 Spec line); `board show` -> `board msg -Kind rule` each agent whose area or task it touches (what changed, S-ids, read the
-new lines before the next push).
+new lines before the next push); then `devtools.py render owner-summary <wave-brief data.json> <brief>.owner.md` and step 8
+(a changed summary needs the owner's new yes).
 
 Finish with the `briefy` JSON (crafty templates.md "Final reports"), keys: `specs` (task, version, ready) · `brief` ·
 `contracts` · `areas` (id, items, dependsOn) · `order` (`tracker order` table) · `impact` findings · `openQuestions` ·
-`launchArgs` · `messaged` (rule-change agents) · `decisions` ids (<= 200 words).
+`launchArgs` · `messaged` (rule-change agents) · `decisions` ids · `ownerSummary`
+(`<brief>.owner.md`) · `planDecision` (step 8's id) (<= 200 words).
 
 **Self-improvement:**
 `python -X utf8 <kit>/kitlib/bossy/bossy.py learn -Skill briefy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`

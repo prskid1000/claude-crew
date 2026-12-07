@@ -9,7 +9,7 @@ from typing import Literal
 from _kit import cli, config, decisions, jsonio, log, paths
 from bossy.lib import util
 
-GATES = ('deploy', 'merge', 'premerge', 'close', 'rollback', 'secret', 'data', 'scope', 'proof', 'other')
+GATES = ('deploy', 'merge', 'premerge', 'close', 'rollback', 'secret', 'data', 'scope', 'proof', 'plan', 'other')
 OUT = 'bossy.lib.outcomes'          # area supervise: lib/outcomes.py
 PG = 'crafty.lib.process_gates'     # area crafty: lib/process_gates.py
 TI = 'crafty.lib.task_items'        # area crafty: lib/task_items.py

@@ -139,17 +139,17 @@ edited (QA result: MR URLs in Items; doc links: crafty "Tracker").
 Blocking, Option / Choice / Trade-off table, Recommended, Answer); structured options feed the question tools (bossy E4).
 
 ## Final reports (one JSON shape per crew member, <= 200 words)
-The last reply is at most 10 lines, then one fenced `json` block, `role` first; the coordinator reads it with `devtools.py render final-report <file>`.
-Before it: stop every Monitor and background shell you started (by its id; supervise flags leftovers).
+The last reply is <= 10 lines, then one fenced `json` block, `role` first; the coordinator reads it with `devtools.py render final-report <file>`.
+Before it: stop every Monitor and background shell you started (by id; supervise flags leftovers).
 - **devy**: `{ "role": "devy", "agent", "mrs": [{ "url", "state" }], "localTest": { "status", "rounds", "envFix": [], "blocked" },
   "doc": "<testing doc link>", "done": [], "deferred": [], "needsDecision": [], "seed": "<settings / data>", "hooks": [], "disputes": [] }`
 - **revy**: `{ "role": "revy", "findings": [{ "where": "<file:line | section>", "severity", "change": "<patch hunk | rewritten text>" }] }`
 - **checky**: `{ "role": "checky", "summary": ["<a line per package>"], "report": "<lead: run report link>", "rule": "<result rule applied>",
   "results": "<results.json path>" }`
 - **kitty**: `{ "role": "kitty", "branch", "commits": [], "fixed": 0, "proposed": 0, "ask": 0, "report": "<path>", "next": [] }`
-- keys of the rest (their agent file says what each holds):
-  briefy `specs brief contracts areas order impact openQuestions launchArgs messaged decisions` · datay `items leftovers decisions` ·
+- the rest's keys (meaning: their agent file):
+  briefy `specs brief contracts areas order impact openQuestions launchArgs messaged decisions ownerSummary planDecision` · datay `items leftovers decisions` ·
   opsy `env mrs shape prechecks verify recorded inTest rollback watch` · rechy `answer findings recommendation confidence unread
   decisions` · vidy `answer timeline steps errors proof confidence gaps index frames tokens` · watchy `env window baseline sources
   signatures bugs comments escalation nextWindow`
-- any other: `{ "role", "agent", "result": "<one line>", "links": [], "next": [] }`
+- others: `{ "role", "agent", "result": "<one line>", "links": [], "next": [] }`

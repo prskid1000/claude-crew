@@ -7,7 +7,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  mr <worktree> --spec <mr.json> [target] [--prose-ok "<why>"] [--check]   an MR from the current branch, title (mrTitleFormat) and
   body (templates.md "MR spec") from the spec; --check: gates only; target: wt record, else repos[].targets (two: refused)
  spec write|link|gaps|show <task|subject> ...   the task's or a subject's spec doc (versioned; finish refuses S-ids no case cites); spec --help: the JSON fields
- render <kind> <spec.json> [<out file>]   an artefact from its spec (mr-title mr-body commit final-report retro wave-brief)
+ render <kind> <spec.json> [<out file>]   an artefact from its spec (mr-title mr-body commit final-report retro wave-brief owner-summary)
   mr: over its prose limits refused (exit 1); --prose-ok keeps a brief's format; code over docs.<kind>.code: --code-ok "<owner's words>"
  finish / mr / doc --key <task>:testing-*: the prior-work gate (crafty.py prior -Task <id> first); --override "<why>" passes, logged
  followups <findings.json> <mr url> ...   non-blocking review findings -> each MR's "## Follow-ups"

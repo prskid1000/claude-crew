@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38 rules · L352 diff checks · L529 context · L699 verb · L764 selftest · L915 areas"""
+Sections: L38 rules · L352 diff checks · L529 context · L699 verb · L764 selftest · L923 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -909,6 +909,14 @@ def selftest():
     finally:
         g['finish_lint_gap'] = flg
     ex(f'finish: a SECRET / LINT gap refuses it before anything is written ({fr})', fr.startswith('finish T1: precheck SECRET') and fr.endswith('Nothing was written.'))
+    wx = {'name': 'x', 'run': 'wave-x', 'mandate': ['m'], 'agents': [{'id': 'A', 'task': 'T1', 'items': 'T1 S1'}, {'id': 'B', 'task': 'T1', 'items': 'T1 S2', 'dependsOn': ['A']}]}
+    osum = owner_summary(wx, {'T1': {'scope': {'in': 'orders list', 'out': 'exports'}, 'decisions': [
+        {'id': 'D1', 'question': 'Paging?', 'options': [{'id': 'A', 'text': '50 rows'}], 'chosen': 'A', 'by': 'owner 2026-12-07'},
+        {'id': 'D2', 'question': 'Sort?', 'options': [{'id': 'B', 'text': 'newest first'}], 'chosen': 'B', 'why': 'as today', 'by': 'briefy-1 pending owner'}]}})
+    ex('owner summary (owner 2026-12-07): a decision the owner did not make is NEW (head count, NEW line, its row with why); areas in merge order; scope in / out',
+       '**Result:** feature, 2 area(s), 2 decision(s), 1 NEW (briefy decided, the owner has not seen): T1 D2\n\n' in osum
+       and '- **NEW** `T1` D2 (briefy-1 pending owner): Sort? -> B: newest first · why: as today' in osum and '- `T1` D1 (owner 2026-12-07): Paging? -> A: 50 rows\n' in osum
+       and osum.index('1. `A`') < osum.index('2. `B` (T1): T1 S2 · after A') and '- `T1` out: exports' in osum and 'b.owner.md' in DT.wave_files(wx, 'b.md'))
     return 0 if all(res) else 1
 
 
@@ -982,6 +990,36 @@ def group_areas(s, mode='area'):
             'contracts': [{**c, 'producer': sub(c.get('producer')), 'consumers': sub(c.get('consumers'))} for c in s.get('contracts') or []]}
 
 
+def owner_summary(s, specs=None):
+    """<brief>.owner.md (owner 2026-12-07: "summarize what briefy told the other agents"): scope, the split in merge order and every
+    spec decision, the ones the owner did not make marked NEW; the launch gate (outcomes.py plan_gate) asks the owner to start it.
+    Prose kind kit-report; fields cut, never the list. specs: {task: spec data} (selftest); else each `specs` / area task's stored spec."""
+    cut = lambda t, n=130: (lambda x: x if len(x) <= n else x[:n].rsplit(' ', 1)[0] + ' ...')(re.sub(r'\s+', ' ', str(t or '')).strip())
+    tasks = list(dict.fromkeys(t for t in [*(s.get('specs') or []), s.get('task'), *[a.get('task') for a in s['agents']]] if t))
+    data = {t: (specs or {}).get(t) if specs is not None else DT.spec_rec(t).get('data') for t in tasks}
+    scope, decs, new = [], [], []
+    for t, d in data.items():
+        sc = (d or {}).get('scope')
+        for k in ('in', 'out'):
+            if isinstance(sc, dict) and sc.get(k):
+                scope.append(f'- `{t}` {k}: {cut(sc[k])}')
+        for x in [x for x in (d or {}).get('decisions') or [] if isinstance(x, dict)]:
+            by = str(x.get('by') or 'unknown')
+            mine = re.match(r'(?i)owner\b', by) is None   # anyone but the owner: briefy, a default, a pending ask
+            opt = next((o.get('text') for o in x.get('options') or [] if isinstance(o, dict) and str(o.get('id')) == str(x.get('chosen'))), '')
+            decs.append(f"- {'**NEW** ' if mine else ''}`{t}` {x.get('id')} ({by}): {cut(x.get('question'), 110)} -> {x.get('chosen')}{': ' + cut(opt, 90) if opt else ''}"
+                        + (f' · why: {cut(x.get("why"), 80)}' if mine and x.get('why') else ''))
+            new += [f'{t} {x.get("id")}'] if mine else []
+    waves, waits = DT.wave_order(s)
+    areas = [f"{w}. `{i}` ({a.get('task') or s.get('task') or 'no task'}): {cut(a.get('items'), 110)}{' · after ' + ', '.join(waits[i]) if waits[i] else ''}"
+             for w, grp in waves for i in grp for a in s['agents'] if a['id'] == i]
+    res = (f"**Result:** {s.get('mode') or 'feature'}, {len(s['agents'])} area(s), {len(decs)} decision(s), {len(new)} NEW (briefy decided, the owner has not seen)"
+           + (f": {', '.join(new)}" if new else ''))
+    wrap = lambda x: __import__('textwrap').fill(x, 128, subsequent_indent='  ', break_long_words=False, break_on_hyphens=False)   # kit-report: 130ch
+    return '\n'.join(map(wrap, [f"# Plan {s.get('run') or s.get('name')}", '', res, '', '## Scope', *(scope or ['- n/a — no spec scope']), '',
+                                '## Areas (merge order)', *areas, '', '## Decisions', *(decs or ['- n/a — no spec decisions'])])) + '\n'
+
+
 def register(dt):
     """Register precheck rules and hooks with devtools module dt."""
     global DT
@@ -989,6 +1027,8 @@ def register(dt):
     dt.VERBS['precheck'] = precheck_cmd
     dt.area_gaps = area_gaps
     dt.group_areas = group_areas
+    dt.RENDERERS['owner-summary'], dt.SPEC_NEEDS['owner-summary'], wf = (lambda s: owner_summary(dt.wave_ids(s))), ('agents',), dt.wave_files
+    dt.wave_files = lambda s, p: {**wf(s, p), os.path.splitext(p)[0] + '.owner.md': owner_summary(dt.wave_ids(s))}   # beside the brief
     dt.merge_loop_gap = merge_loop_gap
     fin = dt.finish
 

@@ -35,6 +35,10 @@ the **Target**. A mixed request is split and each part routed on its own.
   `briefy` spec before any devy work or code edit (`by-size`: features, migrations and cross-repo changes only; the rest as
   `current`); devy writes the testing-goals doc and the human testing doc after the code. A
   product decision (user-visible behaviour the task does not state, or several valid ones) -> `bossy.py decide ask` first.
+- **Plan first** (owner 2026-12-07): after every `briefy` run (rule changes too) your next reply shows its `ownerSummary`
+  (`<brief>.owner.md`: scope, split, decisions, briefy's own marked NEW; `bossy.py launch -Check -ArgsFile <args>` prints it)
+  word for word, then asks its `planDecision` (bossy E4). A: launch `/buildy` (refused without the owner's own yes; no rule or
+  agent answers it); B: bossy E8 with the owner's words, then the new summary and ask. Supervise WATCH `PLAN UNSEEN`: do it now.
 - **MR only** (`steps.buildy.merge: mr-only`; default `auto`: merged after review, CI and the local loop): no agent merges an
   MR, in any repo or branch (guard denies CLI and REST merges; opsy's deploy MRs pass); task at `review`, MR link commented; a person
   merges, `bossy.py track run` sets `promoted`. Guard gap: REST merges by other HTTP clients than glab / gh / curl.
