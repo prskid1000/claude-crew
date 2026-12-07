@@ -99,7 +99,7 @@ def nt_reason(c, words=25):
 
 def nt_reasons(checks, budget=70):
     """Every NOT_TESTED check's reason (a list); the checks share the word budget so one ask or comment stays in its limit."""
-    nts = [c for c in checks if isinstance(c, dict) and c.get('result') == 'NOT_TESTED']
+    nts = [c for c in checks if isinstance(c, dict) and ps(c.get('result')).upper() == 'NOT_TESTED']   # any case, as finalize counts them
     return [nt_reason(c, max(8, budget // len(nts))) for c in nts] if nts else []
 
 
@@ -110,7 +110,7 @@ def nt_question(task, n, why, doc_url):
 
 def nt_vague(checks):
     """NOT_TESTED checks whose env_fix names no exact blocker (< NT_MIN_WORDS words): finalize -Check refuses them."""
-    return [ps(c.get('id')) for c in checks if isinstance(c, dict) and c.get('result') == 'NOT_TESTED' and len(ps(c.get('env_fix')).split()) < NT_MIN_WORDS]
+    return [ps(c.get('id')) for c in checks if isinstance(c, dict) and ps(c.get('result')).upper() == 'NOT_TESTED' and len(ps(c.get('env_fix')).split()) < NT_MIN_WORDS]
 
 
 # ---- markdown: ConvertTo-QaReportData, Build-QaReportMd

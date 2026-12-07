@@ -35,4 +35,5 @@ def test_reports_show_the_blocker():
 def test_vague_blocker_fails_the_check():
     from pokey.lib import finalize
     assert finalize.nt_vague is nt_vague and finalize.NT_MIN_WORDS == 6   # _check refuses with the same rule
-    assert nt_vague([J1, J2, {'id': 'J3', 'result': 'NOT_TESTED', 'env_fix': 'env issue'}, {'id': 'P1', 'result': 'PASS'}]) == ['J2', 'J3']
+    assert nt_vague([J1, J2, {'id': 'J3', 'result': 'not_tested', 'env_fix': 'env issue'}, {'id': 'P1', 'result': 'PASS'}]) == ['J2', 'J3']   # any case
+    assert nt_reasons([{'id': 'J3', 'screen': 's', 'result': 'not_tested', 'env_fix': 'env issue'}]) == ['J3 s: env issue']

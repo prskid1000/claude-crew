@@ -311,7 +311,7 @@ LANE "${laneOf(it)}" (kind ${k}): drive it with the tools ${QA}/SKILL.md names f
 // finalize -Check publishes nothing: renames evidence, rewrites the results file
 const CHECK = (it, extra = '') => `${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -Check -FixNames${extra}`
 const BG_RUN = 'Both runs: run_in_background, then Read its output file until the last line is EXIT=<n> (a 600 s foreground wait is denied).'   // tidy-12: 116 denied waits
-const CHECK_FAILS ='It prints EXIT=1 (plus a FAILED line: it crashed, read the error) =evidence named in it is missing, a name it could not fix, duplicate check ids, a human testing doc row no check covers (give a check its row id or case), or a doc check without a screenshot (run it from the UI and capture it)'
+const CHECK_FAILS ='It prints EXIT=1 (plus a FAILED line: it crashed, read the error) =evidence named in it is missing, a name it could not fix, duplicate check ids, a NOT_TESTED without env_fix, a human testing doc row no check covers (give a check its row id or case), or a doc check without a screenshot (run it from the UI and capture it)'
 
 // the plan's pace and levers for one tester (bossy.py plan)
 let PLANJ = null
@@ -435,14 +435,14 @@ const retryable = (c) => c.result === 'NOT_TESTED'
 const ntShare = (r) => (r && r.checks.length ? r.checks.filter(retryable).length / r.checks.length : 1)
 const retryIds = (r) => [...new Set(r.checks.filter(retryable).map((c) => c.guideId || c.id))]
 const tag = (L) => (L ? '@' + L.name : '')
-// a scoped retry's results replace the NOT_TESTED checks it ran (a split id answers to its guide id)
+// a retry's results replace the NOT_TESTED checks it ran (still blocked: its env_fix)
 // verify: '<status> | <re-test> | <note audit>' (pokey.py VerifyStatus reads the status)
 const vJoin = (...parts) => parts.filter(Boolean).join(' | ')
 function adoptRetry(res, retry, note) {
  for (const c2 of (retry && !retry.skipped && retry.checks) || []) {
   const i = res.checks.findIndex((c) => (c.id === c2.id || c.guideId === c2.id) && c.result === 'NOT_TESTED')
+  if (i >= 0 && c2.result === 'NOT_TESTED' && c2.env_fix) res.checks[i].env_fix = c2.env_fix
   if (i < 0 || c2.result === 'NOT_TESTED') continue
-  // the Saw cell shows the retry's view; the blocked first attempt stays in the results file
   res.checks[i] = { ...c2, id: res.checks[i].id, observed: `${c2.observed} (${note})`, firstAttempt: res.checks[i].observed }
  }
 }
@@ -509,7 +509,7 @@ async function runItem(it, idx, L) {
   say(it, `${blocked.length} check(s) NOT_TESTED -> one retry on ${MODELS.retest || 'the session model'} (${blocked.map((c) => c.id).join(', ')})`)
   const why = blocked.map((c) => `- ${c.id} (${c.screen}): blocked by ${c.cause || 'unknown'}: ${c.observed} -> ${causeHint(c)}`).join('\n')
   const r2 = await agent(testPrompt({ ...it, only: [...new Set(blocked.map((c) => c.guideId || c.id))], scoped: true }, L) +
-   `\nSTRONGER RETRY: a first tester could not complete these checks. What blocked it:\n${why}\nWork around each blocker (other data, user, path, the API, the lead notes) and execute the check; NOT_TESTED again only when truly impossible, with the cause.`,
+   `\nSTRONGER RETRY: a first tester could not complete these checks. What blocked it:\n${why}\nWork around each blocker (other data, user, path, the API, the lead notes) and execute the check; NOT_TESTED again only when truly impossible, with cause and env_fix.`,
    { label: `retest-strong:${it.code}${tag(L)}`, phase: 'Verify', schema: CHECKS_SCHEMA, agentType: 'checky', model: MODELS.retest || undefined, effort: MODELS.retestEffort || 'high' })
   adoptRetry(res, r2, 'stronger retry')
   retried = true
@@ -540,7 +540,7 @@ async function runItem(it, idx, L) {
  }
  if (CAPMIN && await late('Verify')) for (const c of res.checks.filter(retryable)) c.observed = `${c.observed} (run time cap: not retried)`
  const broken = ntShare(res) > 0.5 && !LOCALENV(it) ? `${Math.round(ntShare(res) * 100)}% NOT_TESTED after the stronger retry on a shared env: a broken run, not a verdict - results held, the coordinator decides (retest or close)` : ''
- if (broken) say(it, broken)   // held below (held.json), never dropped
+ if (broken) say(it, broken)   // held below
  const envFixOpen = !!LOCALENV(it) && res.checks.some(retryable)
  if (envFixOpen) say(it, `ENV-FIX UNRESOLVED (${envFix ? `${envFix.state}, ${envFix.cycles} cycle(s)` : 'no cycle'}): results held, not failedTesting - the coordinator decides (bossy E4)`)
  const fails = res.checks.filter((c) => c.result === 'FAIL')

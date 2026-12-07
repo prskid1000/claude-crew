@@ -254,7 +254,7 @@ def _no_shot(x):
 
 
 GAP_WHY = ('human testing doc row(s) neither this run nor an earlier published run covers (each row\'s Result / Evidence comes from the checks with its id, '
-           '"case": "<row id>" or a screen starting with it): give those checks the row id, or add a NOT_TESTED check per row with why')
+           '"case": "<row id>" or a screen starting with it): give those checks the row id, or add a NOT_TESTED check per row with cause and env_fix')
 
 
 # ---- check: -Check / -FixNames (names, notes, untested blockers, scope, screenshots, doc rows, prose, upload dry run)
@@ -664,7 +664,8 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
                 continue
             for k in ('notTested', 'notTestedHold', 'pending'):
                 h[k] += int(r.get(k) or 0)
-            h['ntWhy'] += [f'{c}/{s(w)}' for w in L(r.get('ntWhy'))]
+            old = [f"{r.get('notTested')} check(s), blocker not recorded: finalize -Code {c} again"] if int(r.get('notTested') or 0) else []   # a finalize.json from before ntWhy
+            h['ntWhy'] += [f'{c}/{s(w)}' for w in L(r.get('ntWhy')) or old]
             if r.get('bugError'):
                 h['bugError'] = f"{c}: {r['bugError']}"
         return h
