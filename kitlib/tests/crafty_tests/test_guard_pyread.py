@@ -28,6 +28,26 @@ def test_loop_over_object_keys(tmp_path):
     assert gs.py_file_read(f"import json\nd=json.load(open('{p}'))\nfor a in d['agents'].values():\n print(a.get('state'))", str(tmp_path), '') is None
 
 
+def test_reads_run_on_the_real_document(tmp_path):
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    f = tmp_path / 'p.json'
+    doc = {'pages': [{'path': '/', 'blocks': [{'type': 'hero'}, {'id': 'b2'}]}], 'adapters': {'a': {'gaps': {}}, 'note': 'text'}, 'n': 3, 'none': None}
+    f.write_text(json.dumps(doc), encoding='utf-8')
+    head = f"import json, collections\nd=json.load(open('{f.as_posix()}'))\n"
+    read = lambda body: gs.py_file_read(head + body, str(tmp_path), '')
+    hit = read("print(collections.Counter(b['type'] for p in d['pages'] for b in p['blocks']))")   # the second block has no type
+    assert hit and "line 3 `b['type']`" in hit['deny'] and 'keys: id' in hit['deny']
+    assert 'has no .get()' in read("for f, a in d['adapters'].items():\n print(a.get('gaps'))")['deny']   # one value is a string
+    assert 'has no .get()' in read("r = d.get('results', d)\nfor x in r:\n print(x.get('id'))")['deny']   # a loop over the object's keys
+    assert 'no item 2' in read("print(d['pages'][0]['blocks'][2])")['deny'] and 'it is null' in read("print(d['none']['x'])")['deny']
+    assert 'a loop cannot walk it' in read("for x in d['n']:\n print(x)")['deny']
+    for ok in ("print([b.get('type') for p in d['pages'] for b in p['blocks']])", "print([b['type'] for b in d['pages'][0]['blocks'] if 'type' in b])",
+               "for a in d['adapters'].values():\n if isinstance(a, dict): print(a['gaps'])", "print(next((b for b in d['pages'][0]['blocks'] if b['type'] == 'hero'), None))",
+               "for b in d['pages'][0]['blocks']:\n if cond(b): continue\n print(b['type'])", "print(d['n'] + 1, d['pages'][-1]['path'])"):
+        assert read(ok) is None, ok   # tested, stopped early or decided elsewhere: no guess
+    assert 'deny' not in read("show(d)\nprint(d['made-by-show'])")   # a call may have changed the data: the old note only
+
+
 def test_import_misses(tmp_path):
     gs = importlib.import_module('crafty.lib.guard_scripts')
     (tmp_path / 'bossy').mkdir()
@@ -63,6 +83,12 @@ def test_fault_classes_name_the_guards():
     assert fc('python -X utf8 own.py', "NameError: name 'tracked' is not defined")[0] == 'py-exception'   # an agent's own bug
     assert fc('python -X utf8 -c "import helpers"', "AttributeError: module 'helpers' has no attribute 'copy_kit'")[0] == 'py-attr'
     assert fc('cd r && git rev-parse --short origin/rm/x', 'fatal: Needed a single revision')[0] == 'ref-missing'
+    assert fc("python -c \"import json;d=json.load(open('a.json'))\"", "TypeError: string indices must be integers, not 'str'")[0] == 'data-shape'
+    assert fc('python pokey.py api -Path /x | python -X utf8 -c "import sys,json"', "KeyError: 'items'")[0] == 'data-live'   # no shape before the run
+    assert fc('cd scripts; python -X utf8 mk.py probe', "AttributeError: 'int' object has no attribute 'items'")[0] == 'data-live'
+    assert fc('python -X utf8 kitlib/crafty/crafty.py check', "KeyError: 'repo'")[0] == 'data-shape'   # a kit script's own crash stays open
+    assert fc('python -X utf8 -c "import re"', "AttributeError: 'NoneType' object has no attribute 'group'")[0] == 'own-value'
+    assert fc('pwsh -NoProfile -File x/probe.ps1', "The argument 'x/probe.ps1' is not recognized as the name of a script file.")[0] == 'path-missing'   # ref-ok: a past command
 
 
 def test_guessed_module_names_and_cut_refs(tmp_path):
@@ -98,3 +124,5 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     r2 = run(f'python -X utf8 {(sub / "missing.py").as_posix()}')
     assert r2 and 'script-fault path-missing' in r2
     assert run(f'python -X utf8 {(sub / "real.py").as_posix()}') is None
+    r3 = run(f'pwsh -NoProfile -File {(sub / "none" / "probe.ps1").as_posix()}')   # ref-ok: the launcher the guard reads
+    assert r3 and 'script-fault path-missing' in r3 and 'no script' in r3

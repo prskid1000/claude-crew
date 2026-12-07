@@ -6,7 +6,7 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L26 helpers · L642 edits · L675 commands · L948 reads · L1000 base tools"""
+Sections: L26 helpers · L421 json walk · L944 edits · L977 commands · L1262 reads · L1314 base tools"""
 import base64
 import json
 import os
@@ -418,6 +418,300 @@ def json_keys(node, want):
     return left
 
 
+# ---- json walk: python -c reads of one JSON file run on the real document; python -c imports and literal file reads
+class _JsonMiss(Exception):
+    """The first read the real document refuses: (ast node, why)."""
+
+
+class _JsonFlow(Exception):
+    """break / continue / the end of what the walk can know: (kind,)."""
+
+
+_J_UNK = type('unknown', (), {'__repr__': lambda s: '?'})()
+_J_FULL = {'list', 'tuple', 'set', 'frozenset', 'dict', 'sorted', 'sum', 'max', 'min', 'Counter', 'join'}   # they read every item of a generator
+_J_CHANGE = {'append', 'extend', 'insert', 'update', 'setdefault', 'pop', 'popitem', 'remove', 'clear', 'sort', 'reverse'}
+_J_PURE = _J_FULL | {'print', 'len', 'str', 'repr', 'type', 'isinstance', 'enumerate', 'zip', 'reversed', 'any', 'all', 'next', 'range', 'int', 'float',
+                     'bool', 'map', 'filter', 'round', 'abs', 'iter', 'json', 'collections', 'itertools', 'pprint', 're', 'os', 'sys', 'math'}   # never change an argument
+
+
+def _json_say(v):
+    return 'null' if v is None else f'an object (keys: {", ".join(map(str, list(v)[:12])) or "none"})' if isinstance(v, dict) else \
+        f'a list of {len(v)}' if isinstance(v, (list, tuple)) else f'the string {v[:40]!r}' if isinstance(v, str) else f'the {type(v).__name__} {v!r}'
+
+
+def py_json_walk(code, doc, cap=400, budget=60000):
+    """Run the code's reads of its one json.load document on the real data: ['k'] / [n] / .get / .items / attributes, for loops,
+    comprehensions and the if tests the data decides -> (line, expression, why) of the first read Python would refuse, else None.
+    Anything it cannot know (another source, a call, a store into the data) is left alone: no guess (faults 2026-12-07)."""
+    import ast
+    tree = ast.parse(code)
+    for n in ast.walk(tree):   # the code changes the data, or handles its own misses: not walked
+        if (isinstance(n, (ast.Subscript, ast.Attribute)) and not isinstance(n.ctx, ast.Load)) or isinstance(n, (ast.Try, ast.Global, ast.Nonlocal)) \
+                or (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in _J_CHANGE):
+            return None
+    env, left = {}, [budget]
+
+    def stored(node):
+        for n in ast.walk(node):
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+                env[n.id] = _J_UNK
+            elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                env[n.name] = _J_UNK
+
+    def bind(target, v):
+        if isinstance(target, ast.Name):
+            env[target.id] = v
+        elif isinstance(target, (ast.Tuple, ast.List)) and isinstance(v, (tuple, list)) and len(v) == len(target.elts) \
+                and not any(isinstance(e, ast.Starred) for e in target.elts):
+            for e, x in zip(target.elts, v):
+                bind(e, x)
+        else:
+            stored(target)
+
+    def items(node, v):
+        if isinstance(v, (list, tuple)):
+            return list(v)
+        if isinstance(v, dict):
+            return list(v)
+        if v is None or isinstance(v, (bool, int, float)):
+            raise _JsonMiss(node, f'it is {_json_say(v)}: a loop cannot walk it')
+        return None   # unknown, or a string's characters
+
+    def comp(node, elts, lazy=False):
+        out, known, outer = [], [True], dict(env)
+
+        def level(i):
+            if i == len(node.generators):
+                out.append(tuple(ev(e) for e in elts) if len(elts) > 1 else ev(elts[0]))
+                return
+            g = node.generators[i]
+            seq = items(g.iter, ev(g.iter))
+            if seq is None or len(seq) > cap:
+                known[0] = False
+                stored(g.target)
+                return
+            for x in seq:
+                bind(g.target, x)
+                for c in g.ifs:
+                    t = ev(c)
+                    if t is _J_UNK or not t:
+                        known[0] = known[0] and t is not _J_UNK
+                        break
+                else:
+                    level(i + 1)
+                if lazy:   # a generator its caller may stop early: only its first item is sure to be read
+                    known[0] = False
+                    return
+        try:
+            level(0)
+        finally:   # its loop names are its own
+            env.clear()
+            env.update(outer)
+        return out if known[0] and not any(x is _J_UNK for x in out) else _J_UNK
+    full = set()   # generators handed whole to a caller that reads every item
+
+    def ev(n):
+        left[0] -= 1
+        if left[0] < 0:
+            raise _JsonFlow('end')
+        if isinstance(n, ast.Constant):
+            return n.value
+        if isinstance(n, ast.Name):
+            return env.get(n.id, _J_UNK)
+        if isinstance(n, ast.Subscript):
+            v = ev(n.value)
+            if isinstance(n.slice, ast.Slice):
+                lo, hi, st = (ev(x) if x is not None else None for x in (n.slice.lower, n.slice.upper, n.slice.step))
+                if isinstance(v, (list, tuple, str)) and all(x is None or (isinstance(x, int) and not isinstance(x, bool)) for x in (lo, hi, st)) and st != 0:
+                    return v[lo:hi:st]
+                if v is None or isinstance(v, (dict, bool, int, float)):
+                    raise _JsonMiss(n, f'it is {_json_say(v)}: it has no slice')
+                return _J_UNK
+            k = ev(n.slice)
+            if v is _J_UNK or k is _J_UNK:
+                return _J_UNK
+            if isinstance(v, dict):
+                if isinstance(k, (str, int, float, bool, type(None))):
+                    if k in v:
+                        return v[k]
+                    raise _JsonMiss(n, f'no key {k!r}: it is {_json_say(v)}')
+                return _J_UNK
+            if isinstance(v, (list, tuple, str)):
+                if isinstance(k, int) and not isinstance(k, bool):
+                    if -len(v) <= k < len(v):
+                        return v[k]
+                    raise _JsonMiss(n, f'no item {k}: it is {_json_say(v)}')
+                if isinstance(k, str):
+                    raise _JsonMiss(n, f'it is {_json_say(v)}, not an object: no key {k!r}')
+                return _J_UNK
+            if v is None or isinstance(v, (bool, int, float)):
+                raise _JsonMiss(n, f'it is {_json_say(v)}: it has no [{k!r}]')
+            return _J_UNK
+        if isinstance(n, ast.Attribute):
+            v = ev(n.value)
+            if v is not _J_UNK and not hasattr(v, n.attr):
+                raise _JsonMiss(n, f'it is {_json_say(v)}: it has no .{n.attr}')
+            return _J_UNK
+        if isinstance(n, ast.Call):
+            f, kws = n.func, {k.arg: k.value for k in n.keywords}
+            if isinstance(f, ast.Attribute) and f.attr in ('load', 'loads') and isinstance(f.value, ast.Name) and f.value.id == 'json':
+                return doc
+            name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ''
+            if name in ('exit', 'quit', '_exit'):
+                raise _JsonFlow('end')
+            builtin = isinstance(f, ast.Name) and f.id not in env
+            if builtin and name == 'isinstance' and len(n.args) == 2 and not kws:
+                kinds = {'dict': dict, 'list': list, 'str': str, 'int': int, 'float': float, 'bool': bool, 'tuple': tuple}
+                v, want = ev(n.args[0]), n.args[1].elts if isinstance(n.args[1], ast.Tuple) else [n.args[1]]
+                if v is not _J_UNK and all(isinstance(w, ast.Name) and w.id in kinds and w.id not in env for w in want):
+                    return isinstance(v, tuple(kinds[w.id] for w in want))
+                return _J_UNK
+            recv, root = _J_UNK, f
+            while isinstance(root, ast.Attribute):
+                root = root.value
+            if isinstance(f, ast.Attribute):
+                recv = ev(f.value)
+                if recv is not _J_UNK and not hasattr(recv, f.attr):
+                    raise _JsonMiss(n, f'it is {_json_say(recv)}: it has no .{f.attr}()')
+            elif not isinstance(f, ast.Name):
+                ev(f)
+            if len(n.args) == 1 and isinstance(n.args[0], ast.GeneratorExp) and name in _J_FULL and (builtin or isinstance(f, ast.Attribute)):
+                full.add(id(n.args[0]))
+            args = [ev(a.value if isinstance(a, ast.Starred) else a) for a in n.args]
+            for x in kws.values():
+                ev(x)
+            pure = recv is not _J_UNK or (isinstance(root, ast.Name) and root.id in _J_PURE and root.id not in env)
+            if not pure and any(isinstance(a, (dict, list)) for a in args):
+                raise _JsonFlow('end')   # an unknown function may change the data it gets
+            if any(isinstance(a, ast.Starred) for a in n.args) or kws or any(a is _J_UNK for a in args):
+                return _J_UNK
+            if isinstance(recv, dict) and isinstance(f, ast.Attribute):
+                if f.attr == 'get' and 1 <= len(args) <= 2 and isinstance(args[0], (str, int, float, bool, type(None))):
+                    return recv.get(*args)
+                if f.attr in ('items', 'values', 'keys') and not args:
+                    return [tuple(x) for x in recv.items()] if f.attr == 'items' else list(getattr(recv, f.attr)())
+            elif builtin and len(args) == 1 and isinstance(args[0], (dict, list, tuple)):
+                v = args[0]
+                if name in ('len', 'list', 'tuple', 'reversed', 'enumerate'):
+                    return len(v) if name == 'len' else list(enumerate(v)) if name == 'enumerate' else list(v)[::-1] if name == 'reversed' else list(v)
+            return _J_UNK
+        if isinstance(n, ast.BoolOp):
+            v = _J_UNK
+            for x in n.values:
+                v = ev(x)
+                if v is _J_UNK or bool(v) == isinstance(n.op, ast.Or):
+                    return v
+            return v
+        if isinstance(n, ast.UnaryOp):
+            v = ev(n.operand)
+            if isinstance(n.op, ast.USub) and isinstance(v, (int, float)) and not isinstance(v, bool):
+                return -v
+            return (not v) if isinstance(n.op, ast.Not) and v is not _J_UNK else _J_UNK
+        if isinstance(n, ast.Compare):
+            a, b = ev(n.left), ev(n.comparators[0])
+            if len(n.ops) > 1 or a is _J_UNK or b is _J_UNK:
+                return _J_UNK
+            op = n.ops[0]
+            try:
+                return ((a in b) != isinstance(op, ast.NotIn) if isinstance(op, (ast.In, ast.NotIn)) else
+                        (a == b) != isinstance(op, ast.NotEq) if isinstance(op, (ast.Eq, ast.NotEq)) else
+                        (a is b) != isinstance(op, ast.IsNot) if isinstance(op, (ast.Is, ast.IsNot)) and b is None else _J_UNK)
+            except TypeError:
+                return _J_UNK
+        if isinstance(n, ast.IfExp):
+            t = ev(n.test)
+            return _J_UNK if t is _J_UNK else ev(n.body if t else n.orelse)
+        if isinstance(n, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
+            return comp(n, [n.elt], isinstance(n, ast.GeneratorExp) and id(n) not in full)
+        if isinstance(n, ast.DictComp):
+            comp(n, [n.key, n.value])
+            return _J_UNK
+        if isinstance(n, ast.NamedExpr):
+            v = ev(n.value)
+            bind(n.target, v)
+            return v
+        if isinstance(n, (ast.List, ast.Tuple)):
+            vs = [ev(e.value if isinstance(e, ast.Starred) else e) for e in n.elts]
+            if any(v is _J_UNK for v in vs) or any(isinstance(e, ast.Starred) for e in n.elts):
+                return _J_UNK
+            return vs if isinstance(n, ast.List) else tuple(vs)
+        if isinstance(n, ast.Dict):
+            ks, vs = [ev(k) if k is not None else _J_UNK for k in n.keys], [ev(v) for v in n.values]
+            ok = all(isinstance(k, (str, int, float, bool)) for k in ks) and not any(v is _J_UNK for v in vs)
+            return dict(zip(ks, vs)) if ok else _J_UNK
+        if isinstance(n, ast.Lambda):
+            return _J_UNK
+        for c in ast.iter_child_nodes(n):   # f-strings, arithmetic, sets, starred: their parts are read, the value is not known
+            if isinstance(c, ast.expr):
+                ev(c)
+        return _J_UNK
+
+    def breaks(node):
+        return any(isinstance(x, (ast.Break, ast.Continue, ast.Return, ast.Raise)) or
+                   (isinstance(x, ast.Call) and (getattr(x.func, 'attr', '') or getattr(x.func, 'id', '')) in ('exit', 'quit', '_exit')) for x in ast.walk(node))
+
+    def run(body):
+        for s in body:
+            if isinstance(s, ast.Expr):
+                ev(s.value)
+            elif isinstance(s, ast.Assign):
+                v = ev(s.value)
+                for t in s.targets:
+                    bind(t, v)
+            elif isinstance(s, (ast.AugAssign, ast.AnnAssign)):
+                if s.value is not None:
+                    ev(s.value)
+                stored(s.target)
+            elif isinstance(s, ast.If):
+                t = ev(s.test)
+                if t is _J_UNK:
+                    stored(s)
+                    if breaks(s):
+                        raise _JsonFlow('continue')
+                else:
+                    run(s.body if t else s.orelse)
+            elif isinstance(s, ast.For):
+                seq = items(s.iter, ev(s.iter))
+                if seq is None or len(seq) > cap:
+                    stored(s)
+                    continue
+                for x in seq:
+                    bind(s.target, x)
+                    try:
+                        run(s.body)
+                    except _JsonFlow as e:
+                        if e.args[0] == 'break':
+                            break
+                        if e.args[0] == 'end':
+                            raise
+                stored(ast.Module(body=s.orelse, type_ignores=[]))
+            elif isinstance(s, (ast.Break, ast.Continue)):
+                raise _JsonFlow('break' if isinstance(s, ast.Break) else 'continue')
+            elif isinstance(s, (ast.Import, ast.ImportFrom)):
+                for a in s.names:
+                    env[(a.asname or a.name).split('.')[0]] = _J_UNK
+            elif isinstance(s, ast.Assert):
+                t = ev(s.test)
+                if t is _J_UNK or not t:
+                    raise _JsonFlow('end')
+            elif isinstance(s, (ast.Return, ast.Raise)):
+                raise _JsonFlow('end')
+            elif isinstance(s, ast.Pass):
+                pass
+            else:   # def, class, while, with, match: what they store is unknown from here on
+                stored(s)
+                if isinstance(s, (ast.While, ast.With, ast.Match)) and breaks(s):
+                    raise _JsonFlow('end')
+    try:
+        run(tree.body)
+    except _JsonFlow:
+        return None
+    except _JsonMiss as e:
+        node, why = e.args
+        return node.lineno, (ast.get_source_segment(code, node) or '')[:80], why
+    return None
+
+
 # python -c code that opens a literal file (faults 2026-12-03, path-missing / data-shape: agents guess file names and keys)
 _PY_OPEN = re.compile(r'\bopen\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1(?P<rest>[^)]*)\)')
 _PY_JL = re.compile(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1')
@@ -618,6 +912,12 @@ def py_file_read(code, dir_, raw):
         if isinstance(doc, dict) and isinstance(doc.get(k), dict) and re.search(rf'\b{lv}(\.get\(|\[\s*[\'"])', code) and '.items()' not in code:
             return {'deny': f"kit guard: {f}[{k!r}] is an object ({json_shape(doc[k])[:200]}): a for loop over it yields its keys (str); "
                             f"loop over [{k!r}].items() or .values() (script-fault data-shape)."}
+    try:   # the reads run on the real document: the first one Python would refuse (a key one item lacks, .get on a string)
+        hit = py_json_walk(code, doc)
+    except Exception:   # the walk's own error: no guess (a guard crash blocks the call)
+        hit = None
+    walk = {'deny': f'kit guard: {f}: line {hit[0]} `{hit[1]}` fails on this file: {hit[2]}. kitbag.py shape {f} prints the tree; test the key '
+                    '(.get, in, isinstance) (script-fault data-shape).'} if hit else None
     miss = json_keys(doc, want) if want else []
     if not miss:   # a key found deeper only: indexed straight off the loaded document, the top level must hold it (faults 2026-12-04: KeyError 'checks')
         v = re.search(r'\b(\w+)\s*=\s*json\.load\(\s*open\(', code)
@@ -630,8 +930,10 @@ def py_file_read(code, dir_, raw):
             why = f'kit guard: {f}[{miss[0]!r}]: the top level has no such key ({tl}); kitbag.py shape {f} prints the tree (script-fault data-shape).'
             q = re.escape(miss[0])
             tested = re.search(rf'([\'"]){q}\1\s+(not\s+)?in\b|\.get\(\s*([\'"]){q}\3|\bisinstance\(|\bif\b[^:\n]*\belse\b', code)   # a branch may skip it
-            return {'note': why} if tested else {'deny': why}   # a note let the KeyError run anyway (faults 2026-12-05)
-        return None
+            return (walk or {'note': why}) if tested else {'deny': why}   # a note let the KeyError run anyway (faults 2026-12-05)
+        return walk
+    if walk:
+        return walk
     shape = json_shape(doc)
     if _ulen(shape) > 400:
         shape = shape[:400] + '...'
@@ -839,6 +1141,18 @@ def check_script_faults(a, verb=None):
                             f'(Write tool; {fix} x.py) and run python -X utf8 <file> (script-fault ps-parse).')
             # -File <an agent's own script>: parsed first, so a syntax slip costs no run
             fi = next((k for k, w in enumerate(words) if re.match(r'^-(f|file)$', w, re.I)), -1)
+            ps_f = re.sub(r'^/([A-Za-z])(?=/)', r'\1:', words[fi + 1].replace('\\', '/')) if 0 < fi and fi + 1 < len(words) else ''
+            # -File <a script that is not there> (faults 2026-12-03: an agent with no Write tool ran the file it never made)
+            if (is_bash and ps_f.lower().endswith('.ps1') and '/' in ps_f and not re.search(r'[$*?~`]', ps_f) and raw.count(_leaf_name(ps_f)) == 1   # ref-ok: a typed script path
+                    and not re.search(r'\|\||2>\s*/dev/null', raw)):
+                ps_abs = ps_f if re.match(r'^[A-Za-z]:|^/', ps_f) else (_join_path(cwd, ps_f) if cwd and not _rooted(ps_f) else '')
+                ps_up = _split_path(ps_abs) if ps_abs and not os.path.isfile(ps_abs) else ''
+                while ps_up and not os.path.isdir(ps_up):
+                    ps_up = _split_path(ps_up)
+                if ps_up and _split_path(ps_up):   # a guess inside a real folder
+                    near = [x for x in _ls(ps_up, False) if x.lower().endswith('.ps1')][:10]   # ref-ok: lists the folder's scripts
+                    return (f"kit guard: script {words[fi + 1]} does not exist ({ps_up} holds: {', '.join(near) or 'no script'}): write it first (Write tool) "
+                            "or run the code inline (pwsh -Command '<code>') (script-fault path-missing).")   # ref-ok: names what was typed
             if 0 < fi and fi + 1 < len(words) and re.search(r'/work/agents/.+\.ps1$', words[fi + 1].replace('\\', '/'), re.I) and os.path.isfile(words[fi + 1]):   # ref-ok: an agent's own PowerShell script
                 with open(words[fi + 1], encoding='utf-8-sig', errors='replace') as fh:
                     pe = ps_parse_error(fh.read())

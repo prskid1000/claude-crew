@@ -138,6 +138,36 @@ def test_kit_template_links_stay_read_only_after_a_reset(tmp_path):   # a chmod 
     assert time.time() - t0 < 5   # waiters fail at once
 
 
+def test_store_link_writes_a_py_version_once(tmp_path):   # a run's templates wrote every kit .py + .pyc again (73 MB of a 98 MB run)
+    import importlib.util
+    from conftest import store_link, store_prune
+    src, store, used = tmp_path / 'm.py', str(tmp_path / 'store'), set()
+    src.write_text('X = 1\n', encoding='utf-8')
+    a, b = str(tmp_path / 'a' / 'm.py'), str(tmp_path / 'b' / 'm.py')
+    os.makedirs(osp.dirname(a)), os.makedirs(osp.dirname(b))
+    assert store_link(str(src), a, store, used) and store_link(str(src), b, store, used)
+    assert osp.samefile(a, b) and osp.samefile(importlib.util.cache_from_source(a), importlib.util.cache_from_source(b))
+    with open(importlib.util.cache_from_source(b), 'rb') as fh:   # the linked .pyc is valid for the linked .py: its header names that mtime and size
+        head, st = fh.read(16), os.stat(b)
+    assert (int.from_bytes(head[8:12], 'little'), int.from_bytes(head[12:16], 'little')) == (int(st.st_mtime) & 0xFFFFFFFF, st.st_size)
+    key = next(iter(used))
+    os.chmod(osp.join(store, key, 'm.py'), 0o666)   # a write through a link (a cleanup left it writable): never trusted again
+    with open(a, 'w', encoding='utf-8') as fh:
+        fh.write('X = 2\n')
+    c = str(tmp_path / 'c' / 'm.py')
+    os.makedirs(osp.dirname(c))
+    assert store_link(str(src), c, store) is False and not osp.exists(c)
+    store_prune(store, set(), days=0)
+    assert osp.isdir(osp.join(store, key))   # still linked by a and b: kept
+    for p in (a, b, importlib.util.cache_from_source(a), importlib.util.cache_from_source(b)):
+        os.chmod(p, 0o666)
+        os.remove(p)
+    store_prune(store, {key}, days=0)
+    assert osp.isdir(osp.join(store, key))   # this tree's version: kept
+    store_prune(store, set(), days=0)
+    assert not osp.exists(osp.join(store, key))
+
+
 def test_run_temp_prunes_read_only_and_spares_a_live_run(kt, tmp_path, monkeypatch):   # read-only git objects kept 1.5 GB of run temps
     from _kit import paths
     monkeypatch.setattr(paths, 'kit_path', lambda name, create=False, kit=None: str(tmp_path / '.runtime' / name))

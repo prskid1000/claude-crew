@@ -601,7 +601,7 @@ def session(target=None, tenant=None, as_=None, path=None):
         _quiet_call(ctx0.grant_permissions, ['notifications', 'geolocation', 'clipboard-read', 'clipboard-write'], origin=t['web'])   # a prompt eats header clicks
         page = open_tab(browser, key, agent=agent_id, ctx=ctx0)
         page.set_viewport_size(view)
-        ep.block_service_workers(page, bo)
+        ep.block_service_workers(ctx0, bo)   # the context: a popup or a second tab of the run registers none either (61 MB a profile, 2026-12-07)
         if bo.get('timezone') and _cdp(page):
             _quiet_call(_cdp(page).send, 'Emulation.setTimezoneOverride', {'timezoneId': bo['timezone']})
 

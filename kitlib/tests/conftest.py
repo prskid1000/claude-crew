@@ -43,8 +43,74 @@ def tracked(src=SRC):
     return [f for f in out.split('\0') if f and osp.isfile(osp.join(src, f))]
 
 
-def copy_kit(dest, prefixes=None, src=SRC):
-    """Tracked files (under prefixes, default all) into dest; the new kitlib/_kit and entry .py even when not yet committed."""
+STORE_DAYS = 2   # an unlinked .py version no run used this long goes (the next run that needs it writes it again)
+
+
+def store_link(src, to, store, used=None):
+    """to + its .pyc = hard links of <store>/<sha1 of src>/<name>.py[c] (read-only, written once per content): a run's templates write only
+    the .py versions no earlier run had (rule-minimal-disk: templates were 73 MB of a median 98 MB run). False = no link here: the caller copies."""
+    import hashlib, importlib.util, py_compile
+    with open(src, 'rb') as fh:
+        data = fh.read()
+    key = hashlib.sha1(data).hexdigest()
+    py = osp.join(store, key, osp.basename(src))
+
+    def publish(final, make):
+        if not osp.isfile(final):
+            tmp = f'{final}.{os.getpid()}.tmp'
+            make(tmp)
+            try:
+                os.link(tmp, final)   # never replaces: the first writer's file stays (its .pyc is compiled from it)
+            except FileExistsError:
+                pass
+            os.remove(tmp)
+            os.chmod(final, 0o444)
+
+    def write(tmp):
+        with open(tmp, 'wb') as out:
+            out.write(data)
+    pyc = importlib.util.cache_from_source(to)
+    try:
+        os.makedirs(osp.dirname(py), exist_ok=True)
+        publish(py, write)
+        with open(py, 'rb') as fh:
+            if fh.read() != data:
+                return False   # a store file changed through a link is never trusted (a run's cleanup makes it writable)
+        publish(py + 'c', lambda tmp: py_compile.compile(py, cfile=tmp, doraise=True))
+        os.makedirs(osp.dirname(pyc), exist_ok=True)
+        os.link(py + 'c', pyc)
+        os.link(py, to)
+    except (OSError, py_compile.PyCompileError):
+        if osp.isfile(pyc) and not osp.isfile(to):   # half linked (the link limit): the copy compiles its own
+            os.chmod(pyc, 0o666)
+            os.remove(pyc)
+            os.chmod(py + 'c', 0o444)
+        return False
+    if used is not None:
+        used.add(key)
+    return True
+
+
+def store_prune(store, used, days=STORE_DAYS):
+    """Drop the store's versions no kit copy links, this tree does not hold and no run made in the last `days` days."""
+    import time
+    for key in os.listdir(store) if osp.isdir(store) else []:
+        d = osp.join(store, key)
+        try:
+            names = os.listdir(d)
+            if key in used or time.time() - os.stat(d).st_ctime < days * 86400 or any(os.stat(osp.join(d, n)).st_nlink > 1 for n in names):
+                continue
+            for n in names:
+                os.chmod(osp.join(d, n), 0o666)
+                os.remove(osp.join(d, n))
+            os.rmdir(d)
+        except OSError:
+            pass   # another run's file in the making
+
+
+def copy_kit(dest, prefixes=None, src=SRC, store=None, used=None):
+    """Tracked files (under prefixes, default all) into dest; the new kitlib/_kit and entry .py even when not yet committed.
+    store: a .py is linked from it with its .pyc (store_link), never copied."""
     files = set(tracked(src))
     for root, _, names in os.walk(osp.join(src, 'kitlib')):
         files |= {osp.relpath(osp.join(root, n), src).replace('\\', '/') for n in names if n.endswith('.py') and '__pycache__' not in root}
@@ -56,7 +122,7 @@ def copy_kit(dest, prefixes=None, src=SRC):
         if re.match(r'^agents/[^/]+\.md$', f):   # Copy-TestSourceFile: a live kit's rendered grants (kittools smudge) never reach a test copy
             with open(osp.join(src, f), 'rb') as fh, open(to, 'wb') as out:
                 out.write(clean_agent_text(fh.read().decode('utf-8')).encode('utf-8'))
-        else:
+        elif not (store and f.endswith('.py') and store_link(osp.join(src, f), to, store, used)):
             shutil.copyfile(osp.join(src, f), to)
     return dest
 
@@ -166,7 +232,10 @@ def kit_template(tmp_path_factory, prefixes=None):
     if key not in _TEMPLATES:
         def build(d):
             import compileall
-            compileall.compile_dir(copy_kit(osp.join(d, '.claude'), prefixes), quiet=2)   # linked .pyc: a child never compiles a module
+            store, used = os.environ.get('KIT_TESTS_STORE') or None, set()   # kit_tests.py names it; plain pytest: copies, as before
+            compileall.compile_dir(copy_kit(osp.join(d, '.claude'), prefixes, store=store, used=used), quiet=2)   # linked .pyc: a child never compiles a module
+            if store and not key:   # the whole tree's template knows every version in use
+                store_prune(store, used)
             for root, _, names in os.walk(d):
                 for n in names:
                     if n.endswith(('.py', '.pyc')):

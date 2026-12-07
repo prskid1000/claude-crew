@@ -10,7 +10,7 @@ import os.path as osp
 
 import pytest
 
-from conftest import SRC, KitTemplate, clean_env, kit_template
+from conftest import SRC, KitTemplate, _link_or_copy, clean_env, kit_template
 
 CASES = [c for f in ('cases.json', 'cases.harvest.json') if osp.isfile(osp.join(osp.dirname(__file__), f))   # harvest: harvest.py output
          for c in json.load(open(osp.join(osp.dirname(__file__), f), encoding='utf-8'))['cases']]
@@ -30,7 +30,7 @@ def legacy_tree(dest, new):
     r = subprocess.run(['git', '-C', SRC, 'archive', '--format=tar', LEGACY_REF, 'skills'], capture_output=True)
     if r.returncode:
         return None
-    shutil.copytree(new, dest)
+    shutil.copytree(new, dest, copy_function=_link_or_copy)   # .py / .pyc: links of the template's, no bytes written
     lib = osp.join(dest, 'kitlib')   # the old layout: kitlib/<x>/ files also at skills/<x>/, where the legacy scripts read them
     for root, dirs, names in os.walk(lib):
         dirs[:] = [d for d in dirs if d != '__pycache__' and not (root == lib and d == 'tests')]
@@ -38,10 +38,23 @@ def legacy_tree(dest, new):
             to = osp.join(dest, 'skills', osp.relpath(osp.join(root, n), lib))
             if not osp.exists(to):   # a forwarder at the old path stays
                 os.makedirs(osp.dirname(to), exist_ok=True)
-                shutil.copy2(osp.join(root, n), to)
+                _link_or_copy(osp.join(root, n), to)
     with tarfile.open(fileobj=io.BytesIO(r.stdout)) as t:
         t.extractall(dest, members=[m for m in t.getmembers() if m.name.endswith(('.ps1', '.psm1', '.mjs'))])
     return dest
+
+
+class LegacyKit:
+    """The old side's template, built by the first case that runs pwsh live: a run whose records all match never writes it (32 MB a run)."""
+    def __init__(self, dest, new):
+        self.dest, self.new, self.tpl = dest, new, None
+
+    def fresh(self, kit):
+        if self.tpl is None:
+            if not legacy_tree(self.dest, self.new):
+                pytest.skip(f'{LEGACY_REF} not in this clone: nothing to compare against')
+            self.tpl = KitTemplate(self.dest)
+        return self.tpl.fresh(kit)
 
 
 @pytest.fixture(scope='session')
@@ -49,10 +62,7 @@ def fixture_kit(tmp_path_factory):
     """(kit, home, (old template, new template)): each side starts from its pristine (a reset, nothing one side wrote reaches the other)."""
     base = tmp_path_factory.mktemp('cmp')
     new = kit_template(tmp_path_factory)
-    old = legacy_tree(str(base / 'legacy'), new.dir)
-    if not old:
-        pytest.skip(f'{LEGACY_REF} not in this clone: nothing to compare against')
-    return str(base / '.claude'), str(base / 'home'), (KitTemplate(old), new)
+    return str(base / '.claude'), str(base / 'home'), (LegacyKit(str(base / 'legacy'), new.dir), new)
 
 
 def record_path(case):

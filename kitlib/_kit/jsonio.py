@@ -58,7 +58,7 @@ def write_atomic(path, text, volatile=None):
     import re
     p = osp.abspath(path)
     with contextlib.suppress(OSError, ValueError):   # unreadable (not UTF-8): written
-        if osp.isfile(p) and osp.getsize(p) < 8 << 20:
+        if osp.isfile(p) and osp.getsize(p) < 64 << 20:   # 8 MB let the 9 MB usage.cold.json be rewritten every pass (0.98 GB a day, 2026-12-07)
             with open(p, encoding='utf-8', newline='') as fh:
                 old = fh.read()
             if old == text or (volatile and re.sub(volatile, '', old) == re.sub(volatile, '', text)):
