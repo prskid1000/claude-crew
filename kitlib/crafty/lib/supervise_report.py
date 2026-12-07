@@ -792,6 +792,10 @@ def status_rows(now=None, session=''):
                     return waits[k]
         p = _first(p for p in pauses if run and pause_covers(p, run))
         return {'why': f"owner pause: {s_(p.get('reason'))}", 'at': p.get('at'), 'next': f'bossy.py resume -Run {run}'} if p else None
+
+    def step_wait(st):   # a step the coordinator parked (board leave -Status parked) waits, never STUCK
+        m = st.get('mark')
+        return {'why': f"paused: {s_(m.get('why'))}", 'at': m.get('at'), 'next': 'the run starts the step again'} if m else wait_of(st['run'], kst.label_names(st['label']))
     # a board transcript in a workflow folder maps its folder id to the run
     recent = [e for e in kst.read_json_files(paths.kit_path('board'), '*.json', 6)
               if not e.get('takenOverBy') and _mins(now, e.get('beat')) is not None and _mins(now, e['beat']) / 60 < (2 if e.get('status') == 'left' else 6)]
@@ -817,7 +821,7 @@ def status_rows(now=None, session=''):
         lr = [x for x in rec if x.get('runId') or x.get('wfDir')]
         started = [x for x in ev if x.get('type') == 'started']
         res = {x.get('agentId'): x for x in ev if x.get('type') == 'result'}
-        running = kst.journal_running(started, list(res))
+        running = kst.running_steps(started, list(res), rec, w)
         seen = [jt]
         paused = any(x.get('paused') and not x.get('completed') for x in rec)
         idle = _mins(now, jt) or 0
@@ -839,7 +843,7 @@ def status_rows(now=None, session=''):
                 st['tx'] = last('claude', st['tf'])
                 seen.append((st['tx'] or {}).get('at'))
                 run_steps.append(st)
-                st['created'], st['type'] = _ctime(st['tf']), _meta_type(st['tf'])
+                st['created'], st['type'], st['mark'] = _ctime(st['tf']), _meta_type(st['tf']), kst.step_mark(rec, s, w)
                 for n in kst.label_names(st['label']):   # one running step of a name: its agent, whatever run it joined the board under
                     any_run[n] = False if n in any_run and any_run[n] is not st else st
             for n in kst.label_names(st['label']):   # latest step wins, running first; ?/ = run name unknown
@@ -849,7 +853,7 @@ def status_rows(now=None, session=''):
         errs = sum(1 for x in res.values() if isinstance(x.get('result'), dict) and x['result'].get('error'))
         spent, cap = _first(x.get('spent') for x in lr), _first(x.get('cap') for x in lr)
         rs_now = [x for x in run_steps if x['tf'].startswith(w)]
-        cw = [x for x in (wait_of(run, kst.label_names(y['label'])) for y in rs_now) if x]   # every running step waits = the run waits
+        cw = [x for x in (step_wait(y) for y in rs_now) if x]   # every running step waits = the run waits
         ph_now = []
         for x in rs_now:
             if x['phase'] and x['phase'] not in ph_now:
@@ -957,7 +961,7 @@ def status_rows(now=None, session=''):
         if e.get('paused') and not on:
             w = {'why': 'owner pause', 'at': e['paused'], 'next': f'bossy.py resume -Run {s_(run)}'}
         else:
-            w = wait_of(run, [agent])
+            w = step_wait(st) if on and st.get('mark') else wait_of(run, [agent])
         if not w and re.match(r'^wait', s_(e.get('status')), re.I) and (_mins(now, e.get('beat')) or 0) < stuck:
             w = {'why': s_(e.get('status')), 'at': e.get('beat'), 'next': ''}   # its own words while it beats
         w = w or {}
@@ -1028,7 +1032,7 @@ def status_rows(now=None, session=''):
             'budget': budget, 'next': nxt}, now, stuck))
         by_tx[dup_key] = rows[-1]
     for st in [x for x in run_steps if not x['covered']]:
-        w = wait_of(st['run'], kst.label_names(st['label'])) or {}
+        w = step_wait(st) or {}
         ty, np = _meta_type(st['tf']), next_phase(st['script'], st['phase'])
         rows.append(kst.set_status_state({
             'name': f"{st['label'].split(':', 1)[-1].split('@')[0]} ({ty or 'step'})", 'run': st['run'], 'task': f"{st['label']} · {s_(st['run'])}",

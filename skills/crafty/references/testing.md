@@ -29,7 +29,8 @@ Read by devy at steps 2 and 4-5 and revy (kinds mr, kit, config). Any stack; CI 
 
 ## Impact map (crafty step 2, BEFORE any edit; `wt commit` refuses a task branch's code commit without it)
 `impact` in the cases spec (templates.md "Test cases"; one-line fix: a short map); revy checks the diff touches or
-excludes each item:
+excludes each item. Time box `budget.investigateMinutes`: past it stop reading, the Today: line and this map hold what
+you know:
 - `logic`: the existing logic you change and why: `git log -L` / blame of the touched lines, the tests that state it
   (a disabled test expecting the behaviour is the spec).
 - `callers`: callers and consumers of each changed function, endpoint, DTO field and column (grep / LSP in every repo:
@@ -39,6 +40,8 @@ excludes each item:
 - `path`: the tester's end-to-end path (UI -> API -> DB / AI -> UI), cross-repo, run end to end once.
 - Seed shaped like staging: read-only staging queries (counts, nulls, flags, deleted rows, volume; never rows copied out)
   set `data`; never assume a flag or field value.
+- Inline task images: `crafty.py tracker images <task>`. Evidence links (videos, screenshots): `pokey.py evidence index
+  <link>` first; `unread: run vidy` -> spawn `vidy` (R19) with the task, its testing doc and your question; use its report.
 
 ## Preflight (staging-shaped data, `qa.preflight` set; owner 2026-11-26; a gap refuses finish, a non-Draft `mr` and `merge`)
 `preflight` in the cases spec, all four lists (`[]` = the change has none):
@@ -78,7 +81,8 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
   -Session <board token>; rounds until 0 open bugs and every goal PASS (qa.notLocal path: NOT_TESTED_LOCAL naming the stub,
   passes api / job goals; ui needs `preverify` or `waiver`), each republishing the AI doc with its Rounds row (crafty step
   4). Down container engine is no gap: `crafty.py runtime use -Name docker`; `NOT RUN ... left to CI` is no pass: a
-  container test your brief or decision names runs with `-Force`. ENV GAP (engine start failed, owner's click timed out,
+  container test your brief or decision names runs with `-Force`. Env or lane limit: ENV-FIX first, never a waiver ask
+  (phoney "Lane capabilities"; a standing rule: D1 `-Rule`). ENV GAP (engine start failed, owner's click timed out,
   empty local index, model limit; no ENV-FIX closes it): tests run in the MR pipeline: NOT_TESTED_LOCAL + pipeline link in
   the AI doc; localTest FAIL + envGap true (merged on green CI). Product failure: envGap false.
 

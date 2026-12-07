@@ -2,7 +2,7 @@
 supervise / board. Transcript adapters: vendors/transcript_claude.py, vendors/transcript_none.py (adapters.load imports them;
 transcript_tail here is their reader). Times are naive local datetimes.
 Workflow folders are path strings. Each def names its old function.
-Sections: L17 times · L63 workflows · L181 files · L259 transcripts · L362 cells
+Sections: L17 times · L63 workflows · L181 files · L276 transcripts · L379 cells
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, fnmatch, glob, json, os, re, time
 import os.path as osp
@@ -249,6 +249,23 @@ def journal_running(started, done_ids):
             and last_start.get(s_(s.get('label')).lower()) == i]
 
 
+def step_mark(records, step, d=''):
+    """The coordinator's mark on an open step (board leave -Run -Agent <step> -Status stopped | parked): {state, at, why}
+    from the run's launch records, else None. A step whose transcript in d starts after the mark is a new attempt."""
+    made = _ctime(osp.join(d, f"agent-{s_(step.get('agentId'))}.jsonl")) if d else None
+    for r in records or []:
+        m = (r.get('stepMarks') or {}).get(s_(step.get('label'))) if isinstance(r.get('stepMarks'), dict) else None
+        at = _dt(m.get('at')) if isinstance(m, dict) else None
+        if m and not (made and at and made > at):
+            return m
+    return None
+
+
+def running_steps(started, done_ids, records=None, d=''):
+    """journal_running without the steps the coordinator stopped (step_mark state 'stopped')."""
+    return [s for s in journal_running(started, done_ids) if (step_mark(records, s, d) or {}).get('state') != 'stopped']
+
+
 def label_names(l):
     """LabelNames: a workflow label -> the board names its agent may use (X1, X1-review, review-X1)."""
     p = s_(l).split(':')
@@ -452,6 +469,7 @@ def status_cells(rows, now=None, cap=0):
         left = r.get('left')
         steps = f" ({left} step{'s' if left != 1 else ''} left)" if left else ''
         sc = (f'ACTIVE{steps}' if st == 'ACTIVE'
+              else f"PAUSED: {pz.group(1) or 'owner pause'}" if st == 'WAITING' and (pz := re.match(r'(?:owner pause|paused)(?:: )?(.*)', s_(r.get('wait'))))
               else f"WAITING: {s_(r.get('wait'))}" if st == 'WAITING' else f"FINISHED: {s_(r.get('done'))}" if st == 'FINISHED'
               else f"STUCK ({f'{int(round((now - last).total_seconds() / 60))} min' if last else 'no progress seen'})" if st == 'STUCK'
               else f"STOPPED ({s_(r.get('stopped'))})")
