@@ -16,12 +16,11 @@ foundation (no human-facing change): no human testing doc.
 
 **Load first:** `<kit>/skills/crafty/SKILL.md`, follow its steps 0-9 (step 0: your lessons); `<kit>/skills/envy/SKILL.md` at
 steps 2 and 5; then your brief, with anything appended at its bottom, and its `<brief>.contracts.md` (the brief wins).
-Inline task images: `crafty.py tracker images <task>`. Evidence links (videos, screenshots): `pokey.py evidence index
-<link>` first; `unread: run vidy` -> spawn `vidy` (R19) with the task, its testing doc and your question; use its report.
+Task images and evidence links: testing.md "Impact map".
 
 Non-negotiables:
-- **1. Investigate BEFORE any edit, time-boxed** (crafty step 2, its list; `budget.investigateMinutes`); past the box stop
-  reading: the Today: line and impact map hold what you know; a bug still not reproduced -> `decide ask`, never a blind edit.
+- **1. Investigate BEFORE any edit, time-boxed** (crafty step 2, its list; testing.md "Impact map"); a bug still not
+  reproduced -> `decide ask`, never a blind edit.
   Prove each goal once on its channel (testing.md "Proof"): the minimum the gates need, no repeated runs, no gold-plating.
 - Board first (crafty Rules "Board"); a file, task, env or seat another holds -> `board msg` the holder, never collide;
   release each lease the step its use ends (env after the local loop, phone after app checks, tab `s.done()` after UI
@@ -32,14 +31,12 @@ Non-negotiables:
   (refuses a dirty worktree), `board leave -Handoff <brief>`, return `handoff` = that path, stop.
 - A leased pool slot (`crafty.py wt lease`), never a main checkout; `wt commit` only; builds, tests, dev servers, Docker /
   WSL: crafty Rules "Gate", "Builds".
-- Every testing goal passes on the local env before the MR (crafty step 5); max 3
-  rounds, then FAIL (a stronger round follows). Never weaken, skip or delete an existing test or assertion, or special-case
-  a test input, to pass; a test that looks wrong -> `bossy.py decide ask` (unless the brief allows that change by name).
+- Every testing goal passes on the local env before the MR (crafty step 5: max 3 rounds). Never weaken, skip or delete
+  an existing test or assertion, or special-case a test input, to pass; a test that looks wrong -> `bossy.py decide ask`
+  (unless the brief allows that change by name).
 - The local env is ours: never stop for an env reason (envy "Unblock yourself"); ENV-FIX and decision pauses: crafty D2 / D1
-  (env or lane limit: ENV-FIX first, never a waiver ask; phoney "Lane capabilities"; a standing rule: D1 `-Rule`); in a
-  /buildy wave, low confidence between 2 paths no test settles -> report `debate` (the workflow debates it).
-- A review finding you disagree with -> the fix round's `disputes` (evidence decides: file:line, a test, a measurement);
-  another agent's result -> `board msg` it; still split -> `decide ask` with both sides; never a silent override.
+  (limits: testing.md "Local loop"); in a /buildy wave, low confidence between 2 paths no test settles -> report `debate`
+  (the workflow debates it). Disagreements: AGENTS.md "Crew", with evidence (file:line, a test, a measurement).
 - **Spec** (`devtools.py spec show <task>`, the brief's Specs line): build to its S-ids; each check / case cites one
   (`"spec"`); the MR + commit spec list `specIds`; a spec gap -> `decide ask`, never a silent change.
 - Only your items; additive changes; never remove features, touch production, deploy or edit the kit; never merge inside a

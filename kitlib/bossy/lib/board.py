@@ -2,7 +2,7 @@
 Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, leave, msg, inbox, help.
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, refused leave, failed release) · 2 usage · 3 beat: unknown session.
-Sections: L21 helpers · L343 check · L510 verbs"""
+Sections: L21 helpers · L343 check · L552 verbs"""
 import json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -371,10 +371,13 @@ def _check(a, d, stale):
 def _leave_stopped(a, every):
     """-Status stopped: the coordinator stopped a workflow: its rows close; leases and checkpoints stay for resume."""
     run = a['run']
-    if not run or a['session'] or a['agent']:
-        print('usage: board leave -Run <run> -Status stopped (every open row of a workflow you stopped)')
+    if not run or a['session'] or (a['status'] == 'parked' and not a['agent']):
+        print('usage: board leave -Run <run> -Status stopped (every open row of a workflow you stopped) | '
+              '-Run <run> -Agent <row or step> -Status stopped|parked [-Reason <why>] (one row: closed, or shown PAUSED)')
         return 2
-    gone = [e for e in every if e.get('status') != 'left' and e.get('run') == run and str(e.get('type') or '') != 'coordinator']
+    if a['agent']:
+        return _leave_row(a, every)
+    gone =[e for e in every if e.get('status') != 'left' and e.get('run') == run and str(e.get('type') or '') != 'coordinator']
     if not util.active_pause(run) and not a['force'] and (not gone or any(util.holder_alive(e) is not False for e in gone)):
         print(f'refused: no pause covers run {run} (its agents may still work); pause it first, or -Force for a workflow you stopped')
         return 1
@@ -384,9 +387,48 @@ def _leave_stopped(a, every):
     return 0
 
 
+def mark_steps(run, name, mark, launches):
+    """Write mark on the open workflow steps of run named name (label or its item) into their launch records -> the labels."""
+    from _kit import status
+    out = []
+    for l in launches:
+        j = osp.join(str(l.get('wfDir') or ''), 'journal.jsonl')
+        if l.get('run') != run or l.get('completed') or not osp.isfile(j):
+            continue
+        ev = [x for x in (jsonio.loads_or_text(ln) for ln in jsonio.read_text(j).splitlines()) if isinstance(x, dict)]
+        hit = sorted({str(s.get('label')) for s in status._open_steps(ev)
+                      if name.lower() in (str(s.get('label')).lower(), status.label_names(s.get('label'))[0].lower())})
+
+        def ch(x):
+            x['stepMarks'] = {**(x.get('stepMarks') or {}), **{k: mark for k in hit}}
+            return x
+        if hit and util.update_entry(l['_file'], ch):
+            out += hit
+    return out
+
+
+def _leave_row(a, every):
+    """-Run <run> -Agent <row> -Status stopped | parked: the coordinator closes or parks one row: the agent's board row, else an
+    open workflow step (no board row; supervise shows it from the journal). Leases and checkpoints stay for a resume."""
+    run, name, park = a['run'], a['agent'], a['status'] == 'parked'
+    why, at = a['reason'] or f"{'parked' if park else 'stopped'} by the coordinator", paths.kit_stamp()
+    mine = [e for e in every if e.get('status') != 'left' and e.get('run') == run and e.get('agent') == name]
+    if not a['force'] and any(_age(e) < util.fparam('idle.beatMinutes') for e in mine):
+        print(f'refused: {name} ({run}) still beats; -Force for a row you stopped')
+        return 1
+    for e in mine:
+        _set(e['_file'], status='left', closedBy=why, **{'paused' if park else 'stopped': at})
+    steps = [] if mine else mark_steps(run, name, {'state': 'paused' if park else 'stopped', 'at': at, 'why': why}, util.read_json_files(paths.kit_path('launches')))
+    if not mine and not steps:
+        print(f'no open board row or workflow step {name} in run {run}')
+        return 1
+    print(f"{'parked (shown PAUSED)' if park else 'left (stopped)'}: {', '.join([e.get('agent', '') for e in mine] + steps)} of run {run}: {why}")
+    return 0
+
+
 def _leave(a, d, stale):
     every = rows()
-    if a['status'] == 'stopped':
+    if a['status'] in ('stopped', 'parked'):
         return _leave_stopped(a, every)
     s, agent, run = a['session'], a['agent'], a['run']
     mine = [e for e in every if e.get('agent') == agent and e.get('status') != 'left' and (not run or e.get('run') == run)] if not s and agent else []
