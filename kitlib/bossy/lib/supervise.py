@@ -8,8 +8,8 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack refused · 2 usage, an old -AutoFix call · 3 -Collect skipped (another sweep runs; -Sections: skipped).
-Sections: L23 helpers · L56 context · L175 workflows · L304 board · L420 status · L497 tracker · L617 QA · L710 decisions ·
-  L753 retro · L809 anomalies · L836 sweep · L990 server · L1030 heartbeat
+Sections: L23 helpers · L56 context · L175 workflows · L304 board · L420 status · L519 tracker · L639 QA · L751 decisions ·
+  L794 retro · L850 anomalies · L877 sweep · L1031 server · L1071 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -418,12 +418,34 @@ def land_gone(held, entries, now, quiet, tests_running, train_alive):
 
 
 # ---- status: rows, memory, guards, storage, guard log (L1305-1329)
+def park_paused(sw, rows, leave=None):
+    """AF-PARK: a STUCK row (board row or workflow step) of a paused run (a pause record or a paused / stopped launch) is parked
+    (board leave -Status parked: shown PAUSED, never STUCK). Runs during a pause too: a display mark, no work touched."""
+    import contextlib, io
+    from bossy.lib import board
+    held = {str(l.get('run')) for l in util.read_json_files(paths.kit_path('launches')) if l.get('run') and not l.get('completed') and (l.get('paused') or l.get('stopped'))}
+    leave = leave or (lambda a: board._leave_row(a, board.rows()))
+    for r in [r for r in rows if r.get('state') == 'STUCK' and r.get('run')]:
+        run = str(r['run'])
+        if run not in held and not util.active_pause(run):
+            continue
+        name = str(r.get('name') or '').split(' (')[0] if r.get('session') else str(r.get('task') or '').split(' · ')[0]
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = leave({'run': run, 'agent': name, 'status': 'parked', 'reason': 'its run is paused (the server sweep parked it)', 'force': True})
+        if rc == 0:
+            r['state'] = 'WAITING'
+            r['wait'] = 'paused: its run is paused'
+            sw.flag('INFO', f'auto-fixed: parked {name} ({run}): its run is paused', 'Nothing to do; a resume picks it up.')
+
+
 def sec_status_rows(sw):
     """Gather live agent status rows and emit stuck, QA-question, and left-out flags."""
     from _kit import status as kstatus
     from crafty.lib import supervise_report as srep
     sw.rows = rows = list(srep.status_rows(sw.dt, sw.scope) or [])
-    for x in list(sr.stuck_flags(rows, sw.dt, sw.idle_min) or []) + list(sr.qa_question_flags(sw.dt) or []) + list(sr.qa_left_out_flags(sw.dt) or []):
+    park_paused(sw, rows)
+    link = sr.left_out_link if sw.auto_fix else None
+    for x in list(sr.stuck_flags(rows, sw.dt, sw.idle_min) or []) + list(sr.qa_question_flags(sw.dt) or []) + list(sr.qa_left_out_flags(sw.dt, link=link) or []):
         sw.flags.append(x)
     bm = param('idle.beatMinutes')
     for r in rows:   # a subagent that returned but never left: left, never STUCK
@@ -662,6 +684,23 @@ def sec_qa_bugs(sw):
             proc.kill_tree(v['pid'])
 
 
+def route_failed(sw, ids, route=None):
+    """AF-FAILED: a failed-testing task an open launch's brief names (tagged id) -> bossy.py track route -From <id> -To <run>;
+    returns the routed ids (their flag is gone: the run's fix wave carries them)."""
+    tag = str(config.conf().tracker_tag or '')
+    briefs = [(str(l['run']), jsonio.read_text(str(l['args']['brief'])) or '') for l in util.read_json_files(paths.kit_path('launches'))
+              if l.get('run') and not l.get('completed') and isinstance(l.get('args'), dict) and l['args'].get('brief') and osp.isfile(str(l['args']['brief']))]
+    route = route or (lambda i, run: proc.run_exe(sys.executable, ['-X', 'utf8', kit_script('bossy'), 'track', 'route', '-From', i, '-To', run], timeout=min(120, max(10, sw.left()))))
+    out = []
+    for i in ids:
+        rx = re.compile(rf'(?<![\w-]){re.escape(tag + str(i))}(?![\w-])', re.I)
+        run = next((r for r, t in briefs if rx.search(t)), None)
+        if run and not route(i, run).code:
+            out.append(i)
+            sw.flag('INFO', f'auto-fixed: failed testing {i} routed to run {run} (its brief names it; bossy.py track route)', 'Nothing to do; that run fixes it.')
+    return out
+
+
 def sec_failed_testing(sw):
     """Flag tasks that failed QA testing with no linked fix MR or route."""
     from crafty.lib import process_gates as gates
@@ -697,7 +736,9 @@ def sec_failed_testing(sw):
         m = re.match(r'^(\S+) (\S+) (.+)$', l)
         if m and m.group(1) in ids and (not fs.get(m.group(1)) or ts(m.group(2)) > ts(fs[m.group(1)].get('at'))):
             fs[m.group(1)] = {'at': m.group(2), 'st': m.group(3)}
-    back = [f'{i} ({ft[i]})' for i in task_items.failed_live(ids, trk, fs) or []]
+    live_ids = list(task_items.failed_live(ids, trk, fs) or [])
+    routed = route_failed(sw, live_ids) if sw.auto_fix else []
+    back = [f'{i} ({ft[i]})' for i in live_ids if i not in routed]
     if back:
         orch = kit_script('bossy')
         sw.flag('ACT', f"{len(back)} task(s) failed testing, back to the dev flow, no fix MR linked: {'; '.join(back)}",

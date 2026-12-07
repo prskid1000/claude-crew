@@ -1,4 +1,5 @@
-"""Supervise flags: QA QUESTION only for a held run, NO MRS on a one-record tracking entry; page renderers smoke (area supervise).
+"""Supervise flags: QA QUESTION only for a held run, NO MRS on a one-record tracking entry; page renderers smoke; the server sweep's
+auto-fixes (left-out MR links, failed-testing routes, memory restarts, parked rows) (area supervise).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-flags. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, os
 import os.path as osp
@@ -208,3 +209,72 @@ def test_other_processes_rows_by_kind(kit_env):
     assert [ss.proc_kind(x) for x in ('MsMpEng.exe', 'chrome', 'Code.exe', 'tool1.exe')] == ['op-av', 'op-br', 'op-ide', 'op-oth']
     assert "data-g='rg-op'" in out and '<small>Antivirus / OS</small>' in out and '<small>Browsers</small>' in out and 'tool4.exe' in out and 'tool5.exe' not in out
     assert 'Other &#183; 2 more &#183; by CPU' in out and 'Top other processes' not in out   # tool5 + tool6 summed into one row
+
+
+# ---- the server sweep's auto-fixes (owner 2026-12-07): AF-LEFTOUT, AF-FAILED, AF-MEMSVC, AF-PARK
+def _launch(run, **kw):
+    import json
+    from _kit import paths
+    d = paths.kit_path('launches', create=True)
+    with open(osp.join(d, f'self-{run}.json'), 'w', encoding='utf-8') as f:
+        json.dump({'run': run, **kw}, f)
+
+
+def test_af_leftout_links_found_mrs_once_a_day(kit_env, monkeypatch):
+    import json
+    from _kit import paths, proc
+    from bossy.lib import track
+    d = osp.join(paths.kit_path('qa-runs'), 'testy-lo-2')
+    os.makedirs(d, exist_ok=True)
+    with open(osp.join(d, 'run.json'), 'w', encoding='utf-8') as f:
+        json.dump({'started': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'items': [],
+                   'left': [{'id': 'B2', 'reason': 'no MRs (tracking or task links)', 'fix': 'devy'}, {'id': 'A1', 'reason': 'no "Doc" link', 'fix': 'devy'}]}, f)
+    monkeypatch.setattr(sr, '_p', lambda k, d=0.0: {'qa.untestedHours': 9999}.get(k, d))
+    monkeypatch.setattr(track, 'find_task_mrs', lambda t: ['repo-a!9'])
+    calls = []
+    monkeypatch.setattr(proc, 'run_exe', lambda exe, a, timeout=None: calls.append(a[a.index('track'):]) or proc.ExeResult(0, 'ok', ''))
+    fl = list(sr.qa_left_out_flags(cleared=lambda i, r: False, room=lambda: 5, link=sr.left_out_link))
+    assert [(f['level'], 'B2' in f['what']) for f in fl] == [('WATCH', False), ('INFO', True)]   # A1 is no 'no MRs' gap: it flags
+    assert calls == [['track', 'add', '-Task', 'B2', '-Mrs', 'repo-a!9']]
+    assert [f['level'] for f in sr.qa_left_out_flags(cleared=lambda i, r: False, room=lambda: 5, link=sr.left_out_link) if 'B2' in f['what']] == ['WATCH']   # once a day
+    assert len(calls) == 1
+
+
+def test_af_failed_routes_to_the_run_whose_brief_names_it(kit_env, monkeypatch, tmp_path):
+    from bossy.lib import supervise as sv
+    b = tmp_path / 'brief.md'
+    b.write_text('items: T-42 and T-420', encoding='utf-8')
+    _launch('fix-1', args={'brief': str(b)})
+    _launch('old-1', args={'brief': str(b)}, completed=True)
+    monkeypatch.setattr(sv.config, 'conf', lambda: type('C', (), {'tracker_tag': 'T-'})())
+    sw = sv.Sweep(datetime.datetime.now().timestamp(), {}, True, 'server')
+    did = []
+    assert sv.route_failed(sw, ['42', '4', '7'], route=lambda i, run: did.append((i, run)) or type('R', (), {'code': 0})()) == ['42']
+    assert did == [('42', 'fix-1')] and 'routed to run fix-1' in sw.flags[0]['what']
+
+
+def test_af_memsvc_restarts_once_when_ram_is_free(kit_env, monkeypatch):
+    from bossy.lib import localenv_supervise as le
+    sw = type('S', (), {'keep_free': 6.0, 'deadline': None})()
+    envs = [{'env': 'rm', 'leases': [{'agent': 'devy-1', 'services': ['api']}],
+             'services': [{'service': 'api', 'state': 'stopped', 'why': 'memory: 3 GB free', 'gb': 4}, {'service': 'db', 'state': 'stopped', 'why': 'memory'}]}]
+    did = []
+    ok = lambda env, svc: did.append((env, svc)) or type('R', (), {'code': 0, 'out': ''})()
+    assert le.mem_restarts(envs, sw, True, free_gb=8.0, restart=ok) == []            # 8 < 6 + 4: no room yet
+    assert le.mem_restarts(envs, sw, False, free_gb=20.0, restart=ok) == []          # paused: no fix
+    out = le.mem_restarts(envs, sw, True, free_gb=20.0, restart=ok)
+    assert did == [('rm', 'api')] and out[0]['level'] == 'INFO' and out[0]['what'].startswith('auto-fixed: rm api')   # db: no holder needs it
+    assert le.mem_restarts(envs, sw, True, free_gb=20.0, restart=ok) == [] and len(did) == 1   # once per window
+
+
+def test_af_park_stuck_rows_of_a_paused_run(kit_env, monkeypatch):
+    from bossy.lib import supervise as sv
+    _launch('web-1', paused='2026-12-07T08:00:00Z')
+    rows = [{'state': 'STUCK', 'run': 'web-1', 'name': 'devy-1 (devy)', 'task': 'build:devy-1@a · web-1'},
+            {'state': 'STUCK', 'run': 'web-1', 'name': 'devy-2 (devy)', 'session': 's2'},
+            {'state': 'STUCK', 'run': 'live-1', 'name': 'devy-3 (devy)', 'task': 'build:devy-3 · live-1'}]
+    sw = sv.Sweep(datetime.datetime.now().timestamp(), {}, False, 'server')   # a pause: parking still runs
+    got = []
+    sv.park_paused(sw, rows, leave=lambda a: got.append((a['run'], a['agent'], a['status'])) or 0)
+    assert got == [('web-1', 'build:devy-1@a', 'parked'), ('web-1', 'devy-2', 'parked')]
+    assert [r['state'] for r in rows] == ['WAITING', 'WAITING', 'STUCK'] and not list(sr.stuck_flags(rows[:2], datetime.datetime.now(), 30))

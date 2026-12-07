@@ -9,8 +9,8 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L26 helpers · L175 land · L208 reap · L223 builds · L312 supervise · L1011 shells · L1448 page · L2470 release ·
-  L2591 lines · L2632 cleanup · L2766 launch · L2870 pause · L3137 origin · L3179 page assets
+Sections: L26 helpers · L175 land · L208 reap · L223 builds · L312 supervise · L1038 shells · L1475 page · L2497 release ·
+  L2618 lines · L2659 cleanup · L2793 launch · L2897 pause · L3164 origin · L3206 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -379,9 +379,29 @@ def qa_question_flags(now=None, held=None):
                        kind='QA QUESTION', who=f"{run} {q['c']}", age=f'{int(age)} min', problem=q['x'])
 
 
-def qa_left_out_flags(now=None, cleared=None, room=None):
+def left_out_link(tid):
+    """AF-LEFTOUT: a 'no MRs' left-out task whose MRs the host names (title or branch) -> bossy.py track add; once a day per task
+    (<cache>/left-out-links.json). Returns the MRs linked ([] none)."""
+    f = osp.join(paths.kit_path('cache', create=True), 'left-out-links.json')
+    seen = jsonio.read_json(f)
+    seen = seen if isinstance(seen, dict) else {}
+    now = time.time()
+    if now - float(seen.get(tid) or 0) < 86400:
+        return []
+    seen = {k: v for k, v in seen.items() if now - float(v or 0) < 86400} | {tid: now}
+    jsonio.write_atomic(f, json.dumps(seen))
+    from bossy.lib import track
+    mrs = list(track.find_task_mrs(tid) or [])
+    if not mrs:
+        return []
+    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'track', 'add', '-Task', tid, '-Mrs', ','.join(mrs)], timeout=120)
+    return [] if r.code else mrs
+
+
+def qa_left_out_flags(now=None, cleared=None, room=None, link=None):
     """Flag LEFT-OUT tasks with a fix route until covered by a newer run or cleared on the live tracker (rate-limited by
-    room() / supervise.apiCallsPerBeat), and flag IN TEST UNTESTED past qa.untestedHours."""
+    room() / supervise.apiCallsPerBeat), and flag IN TEST UNTESTED past qa.untestedHours. link (the server's sweep: left_out_link)
+    links a 'no MRs' task's MRs instead of flagging it."""
     now = _dt(now) or util.now()
     cleared = cleared or _need('pokey.lib.prepare:left_out_cleared')
     room = room or _need('crafty.lib.process_gates:api_room')
@@ -410,6 +430,13 @@ def qa_left_out_flags(now=None, cleared=None, room=None):
                 continue
         except Exception:
             pass   # tracker unreachable: keep the flag
+        try:
+            got = link(i) if link and lo['reason'].startswith('no MRs') and room() > 0 else []
+        except Exception:
+            got = []   # host unreachable: the flag stays
+        if got:
+            yield flag('INFO', f"auto-fixed: LEFT-OUT {i} ({lo['run']}): linked {', '.join(got)} (bossy.py track add)", 'Nothing to do; the next /testy covers it.')
+            continue
         yield flag('WATCH', f"LEFT-OUT {i} ({lo['run']}): {lo['reason']}", f"{lo['fix']}; then /testy again (bossy E6)", kind='LEFT-OUT', who=f"{i} ({lo['run']})", problem=lo['reason'])
     hrs = _p('qa.untestedHours')
     for tf in sorted(glob.glob(osp.join(glob.escape(paths.kit_path('tasks')), '*.json'))):
