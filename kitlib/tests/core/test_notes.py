@@ -1,5 +1,6 @@
 """_kit.notes: scope match (AND across selectors, OR inside one), id replace by level, rank + cap cut, duplicate / similar thresholds,
-the org-term refusal and the default level of a save; path notes once per agent, the session cap, live notes once, contradictions.
+the org-term refusal and the default level of a save; path notes once per agent, the session cap, live notes once, contradictions;
+tidy merges and expires but never an owner-bound note; a retired text saved again flags a regression.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area notes. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os.path as osp
 
@@ -391,3 +392,36 @@ def test_contradiction_candidates(kit_env):
     assert not [x for x in notes.start(['devy'])[0] if 'never run' in x]   # the loser stays out until resolved
     rc, msg = notes.save('run wt sync before every push to main today', ['devy'])
     assert msg.startswith('DUPLICATE kit/wt-sync'), msg   # the same fact wins over a contradiction elsewhere
+
+
+def test_tidy_merges_and_expires_never_owner_bound(kit_env):
+    from _kit import notes
+    old = dict(level='user', created='2020-01-01', updated='2020-01-01')
+    _note('keep-a', 'rebase the worktree with wt sync before every push to main', level='user', hits=3)
+    _note('dup-b', 'rebase the worktree with wt sync before every push', level='user')
+    _note('stale-tip', 'alpha beta gamma delta epsilon', **old)
+    _note('seen-tip', 'zeta eta theta iota kappa', **old)
+    _note('bound-rule', 'lambda omicron sigma tau', kind='rule', **old)
+    _note('bound-dec', 'upsilon phi chi psi', kind='decision', **old)
+    _note('bound-lesson', 'omega rho nu xi', protect=True, **old)
+    notes.mark_shown(['seen-tip'])
+    assert 'EXPIRY waits' in notes.tidy()[1]   # shown-tracking began today: no window of it yet
+    u = dict(notes.use(), _shown_since='2020-01-01')
+    notes.jsonio.write_atomic(notes.use_file(), notes.jsonio.dumps(u))
+    rc, plan = notes.tidy()
+    assert rc == 0 and 'MERGE user/dup-b into keep-a' in plan and 'EXPIRE user/stale-tip' in plan and 'plan only' in plan, plan
+    assert not any(x in plan for x in ('bound-', 'seen-tip', 'EXPIRE user/keep-a')), plan
+    assert len(notes.load_all()) == 7   # the plan changes nothing
+    rc, out = notes.tidy(apply=True)
+    ids = {n['id']: n for n in notes.load_all()}
+    assert sorted(ids) == ['bound-dec', 'bound-lesson', 'bound-rule', 'keep-a', 'seen-tip'] and ids['keep-a']['hits'] == 4, out
+
+
+def test_retired_text_seen_again_flags(kit_env):
+    from _kit import notes
+    _note('port-hang', 'restart the gate service when its port hangs on start', level='user')
+    assert notes.retire('port-hang', 'fixed in kit abc123')[0] == 0
+    rc, msg = notes.save('restart the gate service when its port hangs on start', ['devy'], level='user')
+    assert rc == 0 and 'REGRESSION port-hang' in msg and 'fixed in kit abc123' in msg, msg
+    rc, msg = notes.save('a different fact about browser tabs', ['devy'], level='user')
+    assert rc == 0 and 'REGRESSION' not in msg, msg

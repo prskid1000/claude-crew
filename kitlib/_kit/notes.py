@@ -1,13 +1,13 @@
 """notes: the kit's notes store: one fact per file, levels kit < org < project < user < machine (the same id at a higher level replaces the lower note).
-Usage: python -X utf8 kitlib/bossy/kitbag.py note save|find|show|list|edit|bump|retire|why|inject|fold|push|migrate|render (kitbag_note.py holds the CLI).
+Usage: python -X utf8 kitlib/bossy/kitbag.py note save|find|show|list|edit|bump|retire|promote|why|inject|fold|tidy|push|migrate|render (kitbag_note.py holds the CLI).
 Inputs: <kit>/notes/*.md (kit), <org>/notes/org/*.md (org) and <org>/notes/project/<p>/*.md (project) in the private org repo only (no org
 layer: <state>/notes/org/, <state>/notes/project/<p>/), <state>/notes/user/, <state>/notes/machine/ (never pushed),
-<state>/notes/pending/ (a kit note saved on the live clone, until /tidy folds it), <state>/notes/use.json (hits).
+<state>/notes/pending/ (a kit note saved on the live clone, until /tidy folds it), <state>/notes/use.json (hits, last bump, last shown day).
 Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.py inject_live, bossy health view + reset_seen (compact).
-Outputs: note files, use.json, one 'retired' signals row per retired note, <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
+Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L321 hook · L476 write · L751 tidy · L792 migrate · L1027 render"""
+Sections: L16 model · L161 select · L321 hook · L495 write · L789 tidy · L915 migrate · L1150 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -394,6 +394,25 @@ def _show(who, rows, kit=None):
     os.makedirs(osp.dirname(f), exist_ok=True)
     with open(f, 'a', encoding='utf-8', newline='\n') as h:
         h.write(''.join(f'{i}\t{t}\n' for i, t in rows))
+    mark_shown([i for i, _ in rows], kit)
+
+
+def mark_shown(ids, kit=None):
+    """use.json `shown` = today for notes an agent was shown (expiry reads it); at most one write a day per note, never a failure."""
+    d = today()
+    if not ids or all((use(kit).get(i) or {}).get('shown') == d for i in ids):
+        return
+    f = use_file(kit)
+    try:
+        os.makedirs(osp.dirname(f), exist_ok=True)
+        with jsonio.locked(f):
+            u = use(kit)
+            u.setdefault('_shown_since', d)   # expiry waits a whole window after it
+            for i in ids:
+                u[i] = dict(u.get(i) or {}, shown=d)
+            jsonio.write_atomic(f, jsonio.dumps(u))
+    except OSError:   # a hook never fails on its bookkeeping
+        pass
 
 
 def _pick(cand, roles, seen, cap, most, room):
@@ -640,6 +659,10 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
     msg += ' · pending: /tidy lands it in the kit repo' if pend else ' · commit it: kitbag.py note push' if level in ('org', 'project') and osp.isdir(config.org_dir(kit)) else ''
     msg += (f" · waits behind {ok_low[-1]['level']}/{nid} (ok): a new note replaces it once /tidy or the owner reviews it" if ok_low
             else f" · replaces {low[-1]['level']}/{nid}" if low else '')
+    back = regression(body, kit)
+    if back:   # the digest's "seen again" list and kitty step 7 read this row
+        _signal({'skill': str(back.get('skill') or 'kit').split(',')[0], 'kind': 'regression', 'text': body.split('\n')[0], 'ref': back.get('id') or back.get('ref')}, kit)
+        msg += f" · REGRESSION {back.get('id') or back.get('text', '')[:40]}: retired {str(back.get('at'))[:10]} ({back.get('ref')}) and seen again: the fix did not hold"
     if replaces:
         msg += '\n' + retire(replaces, f'merged into {nid}', kit=kit, by=source.split(':')[0])[1]
     return 0, msg
@@ -686,11 +709,21 @@ def retire(nid, why, level='', kit=None, by='agent'):
     if no:
         return 1, no
     os.remove(n['path'])
-    f = paths.kit_path('signals', create=True, kit=paths.main_clone(kit or paths.KIT_DIR))   # a worktree's own .state is lost with it
-    row = {'at': log.kit_stamp(), 'skill': ','.join(n['roles']) or 'kit', 'kind': 'retired', 'text': n['body'].split('\n')[0], 'ref': why, 'source': 'note'}
-    with jsonio.locked(f), open(f, 'a', encoding='utf-8', newline='\n') as fh:
-        fh.write(json.dumps(row, ensure_ascii=False) + '\n')
+    _signal({'skill': ','.join(n['roles']) or 'kit', 'kind': 'retired', 'text': n['body'].split('\n')[0], 'ref': why, 'id': nid}, kit)
     return 0, f"RETIRED {n['level']}/{nid} ({why})"
+
+
+def _signal(row, kit=None):
+    """One row of the signals log (a worktree's own .state is lost with it: the main clone's)."""
+    f = paths.kit_path('signals', create=True, kit=paths.main_clone(kit or paths.KIT_DIR))
+    with jsonio.locked(f), open(f, 'a', encoding='utf-8', newline='\n') as fh:
+        fh.write(json.dumps(dict({'at': log.kit_stamp()}, **row, source='note'), ensure_ascii=False) + '\n')
+
+
+def regression(body, kit=None):
+    """The newest retired row whose text this one repeats (word overlap >= DUP), else None: the fix that retired it did not hold."""
+    first = str(body).split('\n')[0]
+    return next((r for r in reversed(retired_rows(kit)) if overlap(first, r.get('text')) >= DUP), None)
 
 
 def row(n, u):
@@ -735,20 +768,25 @@ def why(nid='', roles=(), phase='', projects=(), kit=None):
     return out
 
 
-def retired(kit=None):
-    """The 'retired' rows of the signals log, oldest first: '<day> <roles> <text> (<why>)'."""
+def retired_rows(kit=None):
+    """The 'retired' rows of the signals log, oldest first."""
     out = []
     for ln in (jsonio.read_text(paths.kit_path('signals', kit=paths.main_clone(kit or paths.KIT_DIR))) or '').split('\n'):
         try:
             x = json.loads(ln) if ln.strip() else {}
         except ValueError:
             continue
-        if x.get('kind') == 'retired':
-            out.append(f"{str(x.get('at'))[:10]} {x.get('skill')} {x.get('text')} ({x.get('ref')})")
+        if isinstance(x, dict) and x.get('kind') == 'retired':
+            out.append(x)
     return out
 
 
-# ---- tidy: fold pending notes and hits into a kit worktree; push org notes
+def retired(kit=None):
+    """'<day> <roles> <text> (<why>)' per retired note, oldest first."""
+    return [f"{str(x.get('at'))[:10]} {x.get('skill')} {x.get('text')} ({x.get('ref')})" for x in retired_rows(kit)]
+
+
+# ---- tidy: fold pending notes and hits into a kit worktree; push org notes; merge, expire, promote
 def fold(kit=None):
     """(rc, message), /tidy in its kit worktree: each pending note into <W>/notes/ (off the pending folder once origin/main holds it), use.json hits into the files."""
     k = kit or paths.KIT_DIR
@@ -787,6 +825,91 @@ def push(kit=None):
         if r.code:
             return 1, f"note push: git {step[0]} failed: {(r.err or r.out).strip()[:300]}"
     return 0, f'note push: {n} note file(s) pushed to the org repo'
+
+
+EXPIRY_DAYS = 90   # the expiry window (rule-data-driven: source use.json, counted from the day shown-tracking began); a constant until a second reader
+
+
+def owner_bound(n):
+    """Upkeep never merges or expires owner-bound notes: protected, rule, decision."""
+    return n['protect'] or n['kind'] in ('rule', 'decision')
+
+
+def used_since(n, u, day):
+    """The note came back (hits > 1), or was shown, bumped, created or edited on or after <day>."""
+    x = u.get(n['id']) or {}
+    return hits(n, u) > 1 or max(str(x.get('shown') or ''), str(x.get('last') or ''), n['created'] or '', n['updated'] or '') >= day
+
+
+def tidy(days=0, apply=False, kit=None):
+    """(rc, lines), /tidy's note upkeep: MERGE a same-scope duplicate (word overlap >= DUP) into the higher-ranked one (hits added, the
+    other retired); SIMILAR pairs (>= SIMILAR, or a duplicate in another scope) listed for a reader; EXPIRE a note unused for <days>
+    (EXPIRY_DAYS), only once shown-tracking covers the whole window. Owner-bound notes (protected, rule, decision), pending ones,
+    repo-rendered ones and opposite pairs (lint NOTE-CONFLICT) are never touched. Without apply: the plan only."""
+    u, days = use(kit), days or EXPIRY_DAYS
+    since = time.strftime('%Y-%m-%d', time.localtime(time.time() - days * 86400))
+    t0 = str(u.get('_shown_since') or '')   # before it, an unshown note may still have been in use
+    top = sorted((n for n in winners(load_all(kit))[0] if n['body'] and not n['pending'] and not n['repos'] and not owner_bound(n)), key=lambda n: rank(n, u))
+    key = lambda n: (n['level'], n['project'], n['workspace'], n['load'], sorted(n['when']))
+    scope = lambda n: (sorted(n['roles']), sorted(n['phases']), sorted(n['paths']))
+    out, gone, plan = [], set(), {'merge': 0, 'similar': 0, 'expire': 0}
+
+    def act(n, why):
+        no = _locked_why(n, kit, 'agent')
+        return no or retire(n['id'], why, n['level'], kit)[1]
+    for i, a in enumerate(top):   # rank order: a, the earlier one, is the one kept
+        for b in top[i + 1:]:
+            if a['id'] in gone or b['id'] in gone or key(a) != key(b) or polar(a['body'], b['body']):
+                continue
+            s = overlap(a['body'], b['body'])
+            if s >= DUP and scope(a) == scope(b):
+                gone.add(b['id'])
+                plan['merge'] += 1
+                out.append(f"MERGE {b['level']}/{b['id']} into {a['id']} ({s:.2f})")
+                no = (_locked_why(a, kit, 'agent') or _locked_why(b, kit, 'agent')) if apply else ''
+                if apply and not no:
+                    _write(a['path'], dict(a, hits=hits(a, u) + hits(b, u), updated=today()))
+                out += [f'  {no or act(b, "merged into " + a["id"])}'] if apply else []
+            elif s >= SIMILAR and (not a['roles'] or not b['roles'] or set(a['roles']) & set(b['roles'])):
+                plan['similar'] += 1
+                out.append(f"SIMILAR {a['level']}/{a['id']} ~ {b['id']} ({s:.2f}): one fact? note save \"<both>\" --replaces {a['id']}, then note retire {b['id']} --why \"merged into <id>\"")
+    if not t0 or t0 > since:
+        out.append(f"EXPIRY waits: shown-tracking began {t0 or 'today'}, the {days}-day window needs all of it")
+    for n in top if t0 and t0 <= since else []:
+        if n['id'] not in gone and not used_since(n, u, since):
+            plan['expire'] += 1
+            out.append(f"EXPIRE {n['level']}/{n['id']} (hits {hits(n, u)}, not shown since {since})")
+            out += [f"  {act(n, f'expired: unused {days} days')}"] if apply else []
+    head = f"note tidy: {plan['merge']} merge(s), {plan['similar']} similar, {plan['expire']} expiry(ies) (window {days} days)" + ('' if apply else ' · plan only: --apply')
+    org = apply and any(x.split()[1].split('/')[0] in ('org', 'project') for x in out if x.startswith(('MERGE', 'EXPIRE')))
+    return 0, '\n'.join([head] + out + (['then: kitbag.py note push (org and project notes)'] if org else []))
+
+
+def promote(nid, to, level='', kit=None, by='agent'):
+    """(rc, message): the note moves to level <to>, its id kept; the target level's checks apply (org term, secret, project, workspace)."""
+    n = get(nid, level, kit)
+    if not n:
+        return 1, f'note promote: no note {nid}'
+    if to not in LEVELS or to == n['level']:
+        return 2, f"note promote {nid} --to {' | '.join(x for x in LEVELS if x != n['level'])}"
+    no = _locked_why(n, kit, by)
+    if no:
+        return 1, no
+    if SECRET.search(n['body']):
+        return 1, 'REFUSED secret: a password, token or key goes to the secret store, never a note'
+    if to == 'kit' and (n['project'] or n['repos'] or org_word(n['body'])):
+        return 1, 'REFUSED org term: a kit note is generic (no org, product, vendor or stack name, no project or repos)'
+    if to == 'project' and not n['project']:
+        return 2, f'note promote: --to project needs a project (note edit {nid} --project <name> first)'
+    if n['workspace'] and to not in ('user', 'machine'):
+        return 2, 'note promote: a workspace note is a user or machine fact'
+    d, pend = folder(to, n['project'], kit)
+    if osp.exists(osp.join(d, nid + '.md')):
+        return 1, f'ID-TAKEN {to}/{nid}: note show {nid} --level {to}'
+    _write(osp.join(d, nid + '.md'), dict(n, updated=today()))
+    os.remove(n['path'])
+    return 0, f"PROMOTED {n['level']}/{nid} -> {to}/{nid}" + (' · pending: /tidy lands it in the kit repo' if pend
+                                                             else ' · commit it: kitbag.py note push' if to in ('org', 'project') or n['level'] in ('org', 'project') else '')
 
 
 # ---- migrate: LESSONS.md, the org layer's, lessons-pending.jsonl -> notes (one-shot; goes with the last migration phase)

@@ -8,7 +8,9 @@
          [--when <key>=<v>[|<v>],<key>!=<v> (a start note that loads only while the settings hold; values compared as text,
           booleans true|false; * = set; a key set nowhere or unreadable: loads)]
   python -X utf8 kitlib/bossy/kitbag.py note find [<words>] | list [--count | --retired]   [--role --level --kind --load --new --all --when <key>]
-  python -X utf8 kitlib/bossy/kitbag.py note show <id> [--level <l>] · bump <id> · retire <id> --why "<why>" [--source owner]
+  python -X utf8 kitlib/bossy/kitbag.py note show <id> [--level <l>] · bump <id> · retire <id> --why "<why>" [--source owner] · promote <id> --to <level> [--level <from>]
+  python -X utf8 kitlib/bossy/kitbag.py note tidy [--apply] [--days <n>]   # /tidy: MERGE duplicates, list SIMILAR, EXPIRE notes unused <n> days (default 90,
+         once shown-tracking covers them); never a protected, rule or decision note
   python -X utf8 kitlib/bossy/kitbag.py note edit <id> [--text --why --kind --load --role --phase --project --repos --paths --area --when | --no-when
          --protect | --no-protect --ok] [--source owner]
   python -X utf8 kitlib/bossy/kitbag.py note why [<id>] [--role <a,b> --phase <p> --project <p>]   # what loads at step 0, what the cap cut
@@ -20,9 +22,9 @@ Kinds: rule, decision, lesson (default), fact, preference. Load: start (default:
 word -> org, --workspace -> user, else kit. Org and project notes live only in the private org repo (`note push`); user and machine notes stay on this
 machine; --level kit refuses an org term. A kit note saved on the live clone waits in <state>/notes/pending/ (loaded as [new]) until
 /tidy folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
-term, secret, a rule or decision not from the owner: bossy.py decide ask).
+term, secret, a rule or decision not from the owner: bossy.py decide ask); a SAVED text a retired note held adds REGRESSION <id> (kitty step 7).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L31 cli · L131 lint
+Sections: L33 cli · L145 lint
 """
 import os
 import os.path as osp
@@ -30,8 +32,8 @@ import sys
 
 # ---- cli: kitbag.py note <verb>
 VALUED = {'--event', '--role', '--phase', '--project', '--repos', '--paths', '--level', '--kind', '--load', '--id', '--source', '--replaces', '--why', '--text', '--repo', '--area',
-          '--workspace', '--when'}
-SWITCHES = {'--new', '--all', '--count', '--retired', '--protect', '--no-protect', '--ok', '--check', '--no-when'}
+          '--workspace', '--when', '--to', '--days'}
+SWITCHES = {'--new', '--all', '--count', '--retired', '--protect', '--no-protect', '--ok', '--check', '--no-when', '--apply'}
 
 
 def _list(v):
@@ -48,7 +50,7 @@ def _note_check(kit):
 
 
 def cmd_note(a):
-    """CLI handler for the notes store: inject, save, find, list, show, edit, bump, retire, why, fold, push, migrate."""
+    """CLI handler for the notes store: inject, save, find, list, show, edit, bump, retire, promote, why, fold, tidy, push, migrate, render."""
     from _kit import notes
     flags, rest = parse_opts(a, VALUED)
     verb, args = (rest[0] if rest else ''), rest[1:]
@@ -57,7 +59,7 @@ def cmd_note(a):
 
     def done(res):
         print(res[1], file=sys.stderr if res[0] == 2 else sys.stdout)
-        if res[0] == 0 and verb in ('save', 'edit', 'retire'):
+        if res[0] == 0 and verb in ('save', 'edit', 'retire', 'promote', 'tidy'):
             notes.view()   # an always note or a path rule reaches new sessions through rules/notes/
         return res[0]
     if verb == 'inject':
@@ -66,7 +68,9 @@ def cmd_note(a):
         if (s('--event') or 'start') != 'start' or not (roles or outside):   # start is the default event
             print('note inject [--event start] --role <a,b> [--phase <p>] [--project <repos>] · outside the kit workspace: no --role', file=sys.stderr)
             return 2
-        print(notes.inject_start(roles, phase, projects, ws=ws))
+        txt = notes.inject_start(roles, phase, projects, ws=ws)
+        notes.mark_shown(notes.re.findall(r'(?m)^- \[([a-z0-9-]+)\]', txt))   # expiry: a note step 0 shows is in use
+        print(txt)
         return 0
     if verb == 'save':
         return done(notes.save(' '.join(args), roles, s('--level'), s('--kind') or 'lesson', s('--load') or 'start', _list(flags.get('--phase')),
@@ -83,6 +87,8 @@ def cmd_note(a):
                 per = [n for n in found if n['level'] == lv]
                 print(f"{lv:<8}{len(per):>4}  " + ' · '.join(f"{ld} {sum(1 for n in per if n['load'] == ld)}" for ld in notes.LOADS))
             return 0
+        if verb == 'find' and args:
+            notes.mark_shown([n['id'] for n in found[:10]])   # expiry: a find note someone looked up is in use
         u = notes.use()
         print('\n'.join(notes.row(n, u) for n in found) or 'no note matches')
         return 0 if found else 1
@@ -94,6 +100,12 @@ def cmd_note(a):
         return 0
     if verb in ('fold', 'push'):
         return done(getattr(notes, verb)())
+    if verb == 'tidy':
+        days = s('--days')
+        if days and not days.isdigit():
+            print('note tidy [--apply] [--days <n>]', file=sys.stderr)
+            return 2
+        return done(notes.tidy(int(days or 0), '--apply' in flags))
     if verb == 'migrate' and args[:1] == ['repo']:
         return done(notes.import_repo(args[1] if len(args) > 1 else '', KIT_DIR))
     if verb == 'migrate':
@@ -103,7 +115,7 @@ def cmd_note(a):
             print('note render <repo folder> [--check] [--repo <name>]', file=sys.stderr)
             return 2
         return done(notes.render_repo(args[0], '--check' in flags, s('--repo'), KIT_DIR))
-    if verb not in ('show', 'edit', 'bump', 'retire') or not args:
+    if verb not in ('show', 'edit', 'bump', 'retire', 'promote') or not args:
         print(__doc__, file=sys.stderr)
         return 2
     nid = args[0]
@@ -120,6 +132,8 @@ def cmd_note(a):
         return 0 if h else 1
     if verb == 'retire':
         return done(notes.retire(nid, s('--why'), s('--level'), by=by))
+    if verb == 'promote':
+        return done(notes.promote(nid, s('--to'), s('--level'), by=by))
     ch = dict(text=s('--text'), why=s('--why'), kind=s('--kind') or None, load=s('--load') or None, roles=roles or None,
               phases=_list(flags.get('--phase')) or None, project=s('--project') or None, area=notes.proj_slug(s('--area')) if '--area' in flags else None,
               repos=_list(flags.get('--repos')) or None, paths=_list(flags.get('--paths')) or None,
