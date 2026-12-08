@@ -1,7 +1,7 @@
 # Router (main session only; SessionStart context, else Read it first)
 
 ## Router
-First row whose conditions all hold wins; split a mixed request. Load first: `bossy` for /buildy, /testy, /tidy; `crafty`
+First row whose conditions all hold wins, R18 last (after "More rows"); split a mixed request. Load first: `bossy` for /buildy, /testy, /tidy; `crafty`
 for R6.
 
 | # | Conditions (all hold) | Target |

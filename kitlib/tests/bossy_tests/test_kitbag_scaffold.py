@@ -38,6 +38,11 @@ def kitbag_mod():
     return importlib.import_module('kitbag')
 
 
+def test_table_rows_skips_each_tables_header():
+    two = '| # | C | T |\n|---|---|---|\n| R1 | a | b |\n\n### More\n\n| # | C | T |\n|---|---|---|\n| R9 | c | d |\n'
+    assert [r[0] for r in kitbag_mod().table_rows(two)] == ['R1', 'R9']   # the second header and separator skipped
+
+
 def test_new_agent(kc):
     kb(kc, 'new', 'agent', 'zappy', '--skill', 'crafty')
     k, found = kitbag_mod(), []
