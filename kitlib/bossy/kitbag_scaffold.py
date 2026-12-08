@@ -54,7 +54,7 @@ def _write_new(kit, rel, text):
     print(f'wrote {rel}')
 
 def _router_stub(kit, target, cond):
-    """A Router row stub before the last row (the catch-all 'direct' row keeps its place); returns its id."""
+    """A Router row stub before the last row (ROUTER.md "More rows", checked before the catch-all 'direct' row); returns its id."""
     rid = {}
 
     def fn(t):

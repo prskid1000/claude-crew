@@ -169,6 +169,8 @@ def test_start_context_rules_first_no_cr(kit_conf):
     _note('own-rule', 'alpha beta gamma delta', kind='rule', load='always', protect=True, roles=['bossy'])
     ctx = notes.start_context(ROUTER_CRLF, ['bossy'])
     assert ctx.index('own-rule') < ctx.index('# R') and '\r' not in ctx and 'mode text' in ctx   # an unset key's block loads (fail-open)
+    more = '# R\r\n<!-- at start: - rows: More -->\r\n| R9 | x | y |\r\n<!-- /at start -->\r\nend\r\n'
+    assert notes.start_context(more, []) == '# R\n- rows: More\nend'   # an at-start block: its pointer line only
 
 
 def test_main_start_lint_passes_at_target(kit_conf):

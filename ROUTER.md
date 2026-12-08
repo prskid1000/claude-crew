@@ -15,6 +15,13 @@ for R6.
 | R6 | Coding: one small change in one repo | direct (a task; `track add` before merge) |
 | R7 | `deploy <env>` (or a yes under `deploy.trigger: ask`), deployed tasks to in test, a rollback, a deploy secret move | `opsy` agent (E5) |
 | R8 | Deployed tasks on a test environment, each with a human testing doc, are to be tested by agents | `/testy` |
+| R18 | A question, explanation, analysis, plan, or how the kit fits (README); no code change | direct |
+
+<!-- at start: - **R9-R20** (before R18): a person tests by hand, one check, local env, phones, a review, module audit, data, env watch, research, video, reverse-engineering: Read ROUTER.md "More rows". -->
+### More rows (checked before R18; outside the SessionStart context)
+
+| # | Conditions (all hold) | Target |
+|---|---|---|
 | R9 | A person tests by hand from a human testing doc | `pokey` H steps |
 | R10 | Check one thing outside a run: a deployed change, screen, endpoint, smoke, regression, report repro, local perf, a claim | `checky` agent (role test) |
 | R11 | The local env outside a run: inspect, reproduce, debug | `envy` skill |
@@ -26,7 +33,7 @@ for R6.
 | R17 | Research before building or deciding (options, library, licence, how X works) | `rechy` agent |
 | R19 | Understand a video, recording or screenshot | `vidy` agent |
 | R20 | Reverse-engineer a shipped app or binary without source (exe, APK, JS bundle, wasm, firmware, a capture) | `reversy` skill |
-| R18 | A question, explanation, analysis, plan, or how the kit fits (README); no code change | direct |
+<!-- /at start -->
 
 - One `devy` per brief area; `briefy` writes specs, briefs, contracts; `steppy`: workflow `STEP:` prompts only.
 <!-- when steps.buildy.spec!=current -->

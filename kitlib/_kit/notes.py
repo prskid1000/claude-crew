@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L374 hook · L549 write · L846 tidy · L980 migrate · L1284 render"""
+Sections: L16 model · L161 select · L376 hook · L551 write · L848 tidy · L982 migrate · L1286 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -321,14 +321,16 @@ def bound(roles, phase='', projects=(), kit=None, ws=''):
 
 
 HOOK_CAP, START_TARGET, STATUS_ROOM = 10000, 9000, 600   # chars: over HOOK_CAP the harness shows a 2 KB preview of a SessionStart context
+AT_START = re.compile(r'<!-- at start: (.*?) -->\n.*?<!-- /at start -->\n?', re.S)   # ROUTER.md text read on demand: its pointer line at start
 
 
 def start_context(router, roles, kit=None, over=None):
     """The main session's SessionStart context before health's status lines: the roles' bound rules (their only full print), then
-    ROUTER.md with its when blocks rendered (an error: the raw file); lint START-BUDGET keeps it plus STATUS_ROOM within START_TARGET."""
+    ROUTER.md with each `at start` block as its pointer line and its when blocks rendered (an error: the raw file); lint START-BUDGET
+    keeps it plus STATUS_ROOM within START_TARGET."""
     got = bound(roles, kit=kit) if roles else []
     head = ('## Owner rules bound to your role (notes; they bind)\n' + '\n'.join(got)) if got else ''
-    router = router.replace('\r', '').strip()
+    router = AT_START.sub(lambda m: m.group(1) + '\n', router.replace('\r', '').strip())
     try:
         router = when_blocks(router, kit, over)
     except Exception as e:   # fail-open: the whole file
