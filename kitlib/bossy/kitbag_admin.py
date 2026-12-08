@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23 helpers · L64 setup · L175 config · L468 recover · L614 release · L665 cost · L775 scan · L857 faults ·
-  L1122 popups · L1243 characters · L1278 tools · L1429 org layer
+Sections: L23 helpers · L64 setup · L175 config · L468 recover · L614 release · L665 cost · L776 scan · L858 faults ·
+  L1123 popups · L1244 characters · L1279 tools · L1430 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -757,11 +757,12 @@ def cmd_cost(a):
             print(f"{c['wf']:15} {c['label']:18} {c['agentType']:12} {c['model']:7} {c['effort']:6} {c['tokens']:6}")
         return 0
     starts = start_rows(load(kit))   # the same numbers as lint START-BUDGET
-    always = starts[0][1] if starts else 0
+    always = max((al for _, al, _ in starts), default=0)
+    by_agent = {agent: al for agent, al, _ in starts}   # an omitClaudeMd agent (steppy) loads less
     rows = [{'agent': f'{agent} (start)', 'always': al, 'files': own} for agent, al, own in starts]
     for wf in sorted({c['wf'] for c in calls}):
         cs = [c for c in calls if c['wf'] == wf]
-        rows.append({'agent': f'run: {wf} ({len(cs)} steps)', 'always': always * len(cs), 'files': sum(c['tokens'] for c in cs)})
+        rows.append({'agent': f'run: {wf} ({len(cs)} steps)', 'always': sum(by_agent.get(c['agentType'], always) for c in cs), 'files': sum(c['tokens'] for c in cs)})
     for row in rows:
         row['total'] = row['always'] + row['files']
     if '--json' in flags:

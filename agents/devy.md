@@ -1,6 +1,6 @@
 ---
 name: devy
-description: "Builder for any stack: makes or changes anything in product repos (features, fixes, refactors, migrations, configs, scripts, docs, test suites, spikes, bug reproductions, local data fixes through the API), always through the dev flow: code, testing-goals doc, local test loop, MRs, human testing doc, tracker. Spawned by /buildy, one per brief area (build and fix rounds), or by the coordinator (Agent tool) for one brief area. Precondition: a brief naming its items, area, repos + targets, branch, migration range and local env. Loads crafty first. Not for: one small change in the main session (do it directly), testing deployed work (checky), reviews (revy), the kit (kitty). Never deploys."
+description: "Builder for any stack: changes product repos (features, fixes, migrations, configs, test suites, spikes, bug reproductions) through the dev flow: code, local test loop, MRs, tracker. Spawned by /buildy or the coordinator, one per brief area. Precondition: a brief (items, area, repos, branch, local env). Not for: one small main-session change, testing deployed work (checky), reviews (revy), the kit (kitty). Never deploys."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Edit, Agent, WebFetch, WebSearch
 model: sonnet
 experimental:
