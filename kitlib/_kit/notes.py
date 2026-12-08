@@ -5,7 +5,7 @@ layer: <state>/notes/org/, <state>/notes/project/<p>/), <state>/notes/user/, <st
 <state>/notes/pending/ (a kit note saved on the live clone, until /tidy folds it), <state>/notes/use.json (hits).
 Outputs: note files, use.json, one 'retired' signals row per retired note; render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L14 model · L136 select · L211 write · L447 tidy · L488 migrate · L639 render"""
+Sections: L14 model · L136 select · L211 write · L447 tidy · L488 migrate · L650 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -370,7 +370,7 @@ def edit(nid, level='', kit=None, by='agent', **ch):
         return 1, 'REFUSED secret: a password, token or key goes to the secret store, never a note'
     if n['level'] == 'kit' and (ch.get('project') or org_word(body)):
         return 1, 'REFUSED org term: a kit note is generic; save it at --level org'
-    n.update({k: v for k, v in ch.items() if k in ('kind', 'load', 'roles', 'phases', 'project', 'protect', 'status') and v is not None}, body=body, updated=today())
+    n.update({k: v for k, v in ch.items() if k in ('kind', 'load', 'roles', 'phases', 'project', 'protect', 'status', 'area') and v is not None}, body=body, updated=today())
     _write(n['path'], n)
     return 0, f"EDITED {n['level']}/{nid}"
 
@@ -600,35 +600,46 @@ def import_repo(spec, kit=None):
     areas, name = spec.get('areas') or {}, repo_name(repo) if osp.isdir(repo) else ''
     if not project or not name:
         return 2, 'note migrate repo: the spec needs project and an existing repo folder'
-    dest, mine = folder('project', project, k)[0], f'migrated:{name}/'
-    for n in load_all(k):   # a rerun replaces this repo's earlier import
-        if n['level'] == 'project' and str(n.get('source')).startswith(mine):
-            os.remove(n['path'])
-    taken, seq, notes, out = {n['id'] for n in load_all(k)}, {}, [], []
+    dest, mine, files, texts = folder('project', project, k)[0], f'migrated:{name}/', [], {}
+    for f in spec.get('files') or []:   # every check before the first delete: a refused rerun keeps the earlier import
+        rel = osp.normpath(str(f.get('file') or '')).replace('\\', '/')
+        if not f.get('file') or osp.isabs(rel) or rel.split('/')[0] == '..' or ':' in rel:
+            return 2, f"note migrate repo: file {f.get('file')!r} must be a path inside the repo"
+        texts[rel] = jsonio.read_text(osp.join(repo, rel))
+        if texts[rel] is None or is_generated(texts[rel]):
+            return 2, f'note migrate repo: {rel} is missing or generated (import reads hand-written docs only)'
+        bad = [a for a in [f.get('area') or 'core', *(f.get('sections') or {}).values()] if a not in ('core', '-') and a not in areas]
+        if bad:
+            return 2, f"note migrate repo: {rel} maps to area {bad[0]}, not in the spec's areas"
+        files.append(dict(f, file=rel))
+    old = [n for n in load_all(k) if n['level'] == 'project' and str(n.get('source')).startswith(mine)]   # a rerun replaces them
+    taken, seq, notes, out = {n['id'] for n in load_all(k)} - {n['id'] for n in old}, {}, [], []
     moved = {f['file']: f".cursor/rules/{f['area']}.mdc" if (areas.get(f['area']) or {}).get('paths') else f"docs/agents/{f['area']}.md"
-             for f in spec.get('files') or [] if f.get('area', 'core') not in ('core', '-')}   # a link to an imported file follows its notes
-    for f in spec.get('files') or []:
-        secs = doc_sections(jsonio.read_text(osp.join(repo, f['file'])) or '')
+             for f in files if f.get('area', 'core') not in ('core', '-')}   # a link to an imported file follows its notes
+    for f in files:
+        secs = doc_sections(texts[f['file']])
+        fm = re.match(r'^---\r?\n(.*?)\r?\n---', texts[f['file']], re.S)
+        pinned = bool(fm and re.search(r'(?m)^alwaysApply:\s*true\s*$', fm.group(1)))   # an .mdc Cursor always applies stays so
         dropped = []
         for title, body in secs:
             area = _spec_area(title, f.get('sections') or {}, f.get('area') or 'core')
             if area == '-':
                 dropped.append(title or '(preamble)')
                 continue
-            if area != 'core' and area not in areas:
-                return 2, f"note migrate repo: {f['file']} '{title}' maps to area {area}, not in the spec's areas"
             seq[area] = seq.get(area, 0) + 1
             globs = (areas.get(area) or {}).get('paths') or []
             base = f"{name}-{area}-{seq[area]}-" + '-'.join(re.findall(r'[a-z0-9]+', (title.split(SEP)[-1] or 'intro').lower()))
             nid = base[:49].strip('-')
             nid = new_id(nid, taken) if nid in taken else nid
             taken.add(nid)
-            for old, new in moved.items():
-                body = body.replace(old, new) if old != new else body
-            notes.append(dict(id=nid, kind='fact' if area != 'core' and not globs else 'rule', load='always' if area == 'core' else 'path' if globs else 'find',
+            for was, now in moved.items():
+                body = body.replace(was, now) if was != now else body
+            notes.append(dict(id=nid, kind='fact' if area != 'core' and not globs else 'rule', load='always' if area == 'core' or pinned else 'path' if globs else 'find',
                               roles=[], phases=[], repos=[name], paths=list(globs), area='' if area == 'core' else area, project=project,
                               source=f"migrated:{name}/{f['file']}", status='ok', protect=False, created=today(), updated=today(), hits=1, body=body))
         out.append(f"{f['file']}: {len(secs)} in, {len(secs) - len(dropped)} notes, {len(dropped)} dropped" + (f" ({'; '.join(dropped)})" if dropped else ''))
+    for n in old:
+        os.remove(n['path'])
     for n in notes:
         _write(osp.join(dest, n['id'] + '.md'), n)
     near = [f"  similar {a['id']} ~ {b['id']} ({overlap(a['body'], b['body']):.2f})" for i, a in enumerate(notes) for b in notes[i + 1:]
@@ -639,6 +650,17 @@ def import_repo(spec, kit=None):
 # ---- render: a product repo's agent files from its project notes (one-way, deterministic; devy commits them, kitty never touches a product repo)
 RENDER_CAP = 2048   # bytes of the generated CLAUDE.md (OC-7): repo-wide rules only, area facts in their own files
 GENERATED = 'GENERATED from kit notes'
+
+
+def is_generated(text):
+    """The file is render's: its first line is the marker, or an .mdc's front matter carries it (never a mention further down)."""
+    t = (text or '').replace('\r\n', '\n')
+    return t.startswith(f'<!-- {GENERATED}') or (t.startswith('---\n') and f'({GENERATED})\n' in t.split('\n---\n', 1)[0])
+
+
+def area_of(n):
+    """The area a repo note renders in: its own, else none for an always note (CLAUDE.md), else 'notes' (never dropped)."""
+    return n.get('area') or ('' if n['load'] == 'always' else 'notes')
 
 
 def repo_name(repo):
@@ -653,7 +675,7 @@ def repo_notes(name, kit=None):
     in an id sort as numbers: an import's section 10 follows 9)."""
     return sorted((n for n in load_all(kit) if n['level'] == 'project' and n['body'] and n['load'] != 'start'
                    and (_in(name, n.get('repos') or []) or n['project'] == name)),
-                  key=lambda n: (n.get('area') or '', [(0, int(t), '') if t.isdigit() else (1, 0, t) for t in re.split(r'(\d+)', n['id'])]))
+                  key=lambda n: (area_of(n), [(0, int(t), '') if t.isdigit() else (1, 0, t) for t in re.split(r'(\d+)', n['id'])]))
 
 
 def render_files(name, kit=None):
@@ -661,10 +683,10 @@ def render_files(name, kit=None):
     repo docs); notes sort by area and id, so the same notes give the same bytes. CLAUDE.md = always notes without an area + one line per area file."""
     mine = repo_notes(name, kit)
     mark = f'<!-- {GENERATED}: change a note (kitbag.py note find <words>, note edit <id>), then kitbag.py note render; a hand edit is drift -->'
-    core = [n['body'] for n in mine if n['load'] == 'always' and not n.get('area')]
+    core = [n['body'] for n in mine if not area_of(n)]
     files, index = {}, []
-    for area in sorted({n['area'] for n in mine if n.get('area')}):
-        ns = [n for n in mine if n.get('area') == area]
+    for area in sorted({area_of(n) for n in mine} - {''}):
+        ns = [n for n in mine if area_of(n) == area]
         globs = list(dict.fromkeys(g for n in ns for g in (n.get('paths') or [])))
         body = '\n\n'.join(n['body'] for n in ns) + '\n'
         if globs or any(n['load'] == 'always' for n in ns):
@@ -674,7 +696,10 @@ def render_files(name, kit=None):
         else:
             rel = f'docs/agents/{area}.md'
             files[rel] = f'{mark}\n# {name}: {area}\n\n{body}'
-        titles = ', '.join(dict.fromkeys(n['body'].split('\n')[0].lstrip('#').strip() for n in ns if n['body'].startswith('#')))
+        seen = {}
+        for t in (n['body'].split('\n')[0].lstrip('#').strip() for n in ns if n['body'].startswith('#')):
+            seen.setdefault(t.lower(), t)
+        titles = ', '.join(seen.values())
         index.append(f'- `{rel}`' + (f': {titles[:90].rsplit(",", 1)[0] + ", ..." if len(titles) > 90 else titles}' if titles else ''))
     if core or index:
         head = '' if core and core[0].startswith('# ') else f'# {name}\n\n'
@@ -689,19 +714,26 @@ def render_repo(repo, check=False, name='', kit=None):
         return 2, f'note render: no folder {repo}'
     project = proj_slug(name) or repo_name(repo)
     want = render_files(project, kit)
-    if not want:
-        return 0, f'note render {project}: no always / path / find notes for this repo, nothing to render'
     size = len(want['CLAUDE.md'].encode('utf-8')) if 'CLAUDE.md' in want else 0
     if size > RENDER_CAP:
-        return 1, f'note render {project}: CLAUDE.md would be {size} B (cap {RENDER_CAP}): give a core note an area (kitbag.py note edit <id> --load path), then render again'
-    old = [f'{d}/{x}' for d, ext in (('.cursor/rules', '.mdc'), ('docs/agents', '.md')) if osp.isdir(osp.join(repo, d))
+        return 1, (f'note render {project}: CLAUDE.md would be {size} B (cap {RENDER_CAP}): move a core note to an area '
+                   f'(kitbag.py note edit <id> --area <area> --load path), then render again')
+    on = lambda r: jsonio.read_text(osp.join(repo, r))
+    old = ['CLAUDE.md'] + [f'{d}/{x}' for d, ext in (('.cursor/rules', '.mdc'), ('docs/agents', '.md')) if osp.isdir(osp.join(repo, d))
            for x in sorted(os.listdir(osp.join(repo, d))) if x.endswith(ext)]
     src = {str(n.get('source')).split('/', 1)[1] for n in repo_notes(project, kit) if str(n.get('source')).startswith(f'migrated:{project}/')}
-    stale = sorted({r for r in old if r not in want and GENERATED in (jsonio.read_text(osp.join(repo, r)) or '')}
+    src = {r for r in src if not osp.isabs(r) and '..' not in r.split('/') and ':' not in r}   # import_repo stores repo-relative paths only
+    stale = sorted({r for r in old if r not in want and is_generated(on(r))}
                    | {r for r in src if r not in want and osp.isfile(osp.join(repo, r))})   # an imported hand-written file whose notes render elsewhere
-    diff = [r for r, txt in sorted(want.items()) if (jsonio.read_text(osp.join(repo, r)) or '').replace('\r\n', '\n') != txt]
+    diff = [r for r, txt in sorted(want.items()) if (on(r) or '').replace('\r\n', '\n') != txt]
+    foreign = [r for r in diff if on(r) is not None and r not in src and not is_generated(on(r))]
+    if not want and not stale:
+        return 0, f'note render {project}: no always / path / find notes for this repo, nothing to render'
+    if foreign and not check:
+        return 1, f"note render {project}: {', '.join(foreign)} is hand-written: import it first (kitbag.py note migrate repo), nothing written"
     if check:
-        rows = [f'DRIFT {r} ({"missing" if not osp.isfile(osp.join(repo, r)) else "differs"})' for r in diff] + [f'DRIFT {r} (stale: its notes render elsewhere)' for r in stale]
+        rows = ([f'DRIFT {r} ({"missing" if on(r) is None else "hand-written: import it first" if r in foreign else "differs"})' for r in diff]
+                + [f'DRIFT {r} (stale: its notes render elsewhere)' for r in stale])
         return (1, '\n'.join(rows + [f'note render {project}: {len(rows)} file(s) drift: kitbag.py note render {repo}'])) if rows else \
                (0, f'note render {project}: {len(want)} file(s) match the notes (CLAUDE.md {size} B)')
     for r in diff:
