@@ -164,6 +164,8 @@ def test_kit_template_links_writable_files_and_catches_an_in_place_write(tmp_pat
         fh.write('{"x": 1}')
     with pytest.raises(AssertionError, match='a.json: the kit template changed'):
         tpl.check()
+    tpl.check()   # put back: only the writer's test fails
+    assert (pr / 'a.json').read_text(encoding='utf-8') == '{}' and tpl.fresh(d1) and open(osp.join(d1, 'a.json')).read() == '{}'
 
 
 def test_store_link_writes_a_py_version_once(tmp_path):   # a run's templates wrote every kit .py + .pyc again (73 MB of a 98 MB run)

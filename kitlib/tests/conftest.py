@@ -9,7 +9,7 @@ Lint TEST-REAL refuses a test using run / cli / entry / git_kit / mysqld without
 (kit_template, shared by every xdist worker; every file hard-linked into each copy, its .py / .pyc read-only: never write a kit file in place), never from git per test. Every fake answer keeps its contract (kitlib/tests/contracts.py: the same check runs on the real
 adapter in runner/test_contracts.py).
 Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
-import functools, json, os, re, shutil, subprocess, sys
+import functools, hashlib, json, os, re, shutil, subprocess, sys
 import os.path as osp
 
 import pytest
@@ -151,7 +151,7 @@ class KitTemplate:
     copied, then reset to the pristine by a stat manifest (extra files and folders removed, changed ones put back); writable files are
     linked too (rule-minimal-disk: 0.8 MB of .json / .md per kit), their sha1 proves no test wrote one in place (check)."""
     def __init__(self, pristine, writable=True):
-        self.dir, self.files, self.dirs, self.sums = pristine, {}, set(), {}
+        self.dir, self.files, self.dirs, self.sums, self.data = pristine, {}, set(), {}, {}
         self.link = functools.partial(_link_or_copy, writable=writable)
         for root, ds, names in os.walk(pristine):
             rel = osp.relpath(root, pristine)
@@ -159,8 +159,10 @@ class KitTemplate:
             for n in names:
                 r, st = osp.normpath(osp.join(rel, n)), os.stat(osp.join(root, n))
                 self.files[r] = (st.st_size, st.st_mtime_ns)
-                if not n.endswith(('.py', '.pyc')):
-                    self.sums[r] = _sha1(osp.join(root, n))
+                if not n.endswith(('.py', '.pyc')):   # 0.8 MB kept: check puts a written one back
+                    with open(osp.join(root, n), 'rb') as fh:
+                        self.data[r] = fh.read()
+                    self.sums[r] = hashlib.sha1(self.data[r]).hexdigest()
 
     def touched(self, r):
         """True when pristine r kept its bytes (only its time moved: write_atomic's same-text touch); the manifest takes the new time."""
@@ -172,11 +174,22 @@ class KitTemplate:
         return True
 
     def check(self):
-        """After a test: a pristine file written through a link fails loudly (every kit copy shares it)."""
+        """After a test: a pristine file written through a link fails that test and is put back as a new file (later tests stay green;
+        fresh relinks the old links, their stat differs)."""
+        bad = []
         for r in self.sums:
-            st = os.stat(osp.join(self.dir, r))
+            p = osp.join(self.dir, r)
+            st = os.stat(p)
             if (st.st_size, st.st_mtime_ns) != self.files[r] and not self.touched(r):
-                raise AssertionError(f'{r}: the kit template changed through a hard link (an in-place write of a kit file): write it atomically (temp + replace)')
+                tmp = f'{p}.{os.getpid()}.tmp'
+                with open(tmp, 'wb') as fh:
+                    fh.write(self.data[r])
+                os.replace(tmp, p)
+                st = os.stat(p)
+                self.files[r] = (st.st_size, st.st_mtime_ns)
+                bad.append(r)
+        if bad:
+            raise AssertionError(f"{', '.join(bad)}: the kit template changed through a hard link (an in-place write of a kit file): write it atomically (temp + replace)")
 
     def protect(self):
         """Read-only again: a chmod through any link is the pristine's own (one file, many names)."""
