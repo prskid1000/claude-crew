@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23 helpers · L64 setup · L175 config · L468 recover · L614 release · L665 cost · L775 scan · L857 faults ·
-  L1113 popups · L1234 characters · L1269 tools · L1420 org layer
+  L1117 popups · L1238 characters · L1273 tools · L1424 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -906,13 +906,17 @@ FAULT_CLASSES = [
     ('py-exception', r'^Traceback|^[\w.]+(Error|Exception): ', None, '', ''),
     ('ps-quote', r'.', r"\bpwsh\b[^\n]*-Command\s+'[^']*[^']''[^']", FAULT_GUARD + "'' inside a single-quoted Bash word (PowerShell's escaped quote) vanishes in Bash: denied, the message names '\\'' or a .ps1", '2026-12-02'),   # last: any more specific class wins; ref-ok: classifies agents' past shell faults
 ]
-FAULT_KNOWN = re.compile('|'.join(c[1] for c in FAULT_CLASSES[2:6]) + '|(?m:^ModuleNotFoundError: )')   # error text that marks a fault even under exit 0 (a pipe hides it: python x.py | tail)
-FAULT_READ = re.compile(r'^\s*(cd\s+\S+\s*(&&|;)\s*)?(cat|grep|rg|sed|head|tail|less|git\s+(show|diff|log|grep)|Get-Content|Select-String)\b|.*\blearn\b[^|;&\n]*\s-(Show|Stats)\b(?!.*(;|&&))|.*\bnote\s+(inject|find|list|show|why)\b(?!.*(;|&&))')   # signals and notes quote fault text
+FAULT_KNOWN = re.compile('|'.join(c[1] for c in FAULT_CLASSES[2:6]))   # error text that marks a fault even under exit 0 (a pipe hides it)
+FAULT_PYMOD = re.compile(r'(?m)^ModuleNotFoundError: ')   # python x.py | tail: exit 0, counted for a python run with no || fallback
+FAULT_READ = re.compile(r'^\s*(cd\s+\S+\s*(&&|;)\s*)?(cat|grep|rg|sed|awk|head|tail|less|git\s+(-C\s+\S+\s+)?(show|diff|log|grep)|Get-Content|Select-String)\b|.*\blearn\b[^|;&\n]*\s-(Show|Stats)\b(?!.*(;|&&))|.*\bnote\s+(inject|find|list|show|why)\b(?!.*(;|&&))')   # signals and notes quote fault text
 FAULT_SECRET = re.compile(r'(?i)(-{1,2}(?:passw\w*|token|secret|api-?key|pwd)[\s=]+|\bmysql\w*\b[^|;&\n]*?\s-p(?=\S)|\s-u\s+[^\s:]+:|//[^/\s:@]+:)[^\s\'"]+')
 
 def fault_known(cmd, text):
     """Known fault text under exit 0: near the top of the output, never a read of a file that quotes it (a lesson, this code)."""
-    return bool(FAULT_KNOWN.search(str(text)[:400])) and not FAULT_READ.match(cmd or '')
+    t, c = str(text)[:400], cmd or ''
+    if FAULT_READ.match(c):
+        return False
+    return bool(FAULT_KNOWN.search(t) or (FAULT_PYMOD.search(t) and re.search(r'\bpy(thon[\d.]*)?(\.exe)?\s', c) and '||' not in c))
 
 def fault_mask(t, n=200):
     """mask() plus the spaced and short secret forms (-Password x, -u user:pw, mysql -px), then cut to n."""

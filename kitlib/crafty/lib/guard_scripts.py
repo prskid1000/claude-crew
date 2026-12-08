@@ -6,7 +6,7 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L26 helpers · L421 json walk · L962 edits · L998 commands · L1288 reads · L1340 base tools"""
+Sections: L26 helpers · L421 json walk · L965 edits · L1006 commands · L1296 reads · L1348 base tools"""
 import base64
 import json
 import os
@@ -771,11 +771,14 @@ def py_script_miss(path, code, raw='', cwd=None):
     """An agent's own work/ script whose kit import cannot load -> the deny text (faults 2026-12-07: QA scripts put <kit>/skills on sys.path
     for pokey.lib, which lives in <kit>/kitlib); sys.path[0] is its own folder, relative inserts follow cwd (None: unknown, no guess);
     a third-party module: no note (its runner may differ)."""
+    if not _PY_SYSPATH.search(code) or re.match(r'(test_.*|.*_test|conftest)\.py$', os.path.basename(path), re.I):
+        return None   # no literal sys.path of its own: the runner (PYTHONPATH, -m, pytest) sets it; no guess
     try:
         im = py_import_miss(code, os.path.dirname(os.path.abspath(path)).replace('\\', '/'), raw, what=os.path.basename(path), cwd=cwd)
     except Exception:   # a finder's own error: no guess (a guard crash blocks the call)
         return None
-    return (im or {}).get('deny')
+    deny = (im or {}).get('deny') or ''
+    return deny if 'script-fault py-import)' in deny else None   # the attr / importlib rules read prose in a whole file: python -c only
 
 
 def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
@@ -968,13 +971,18 @@ def script_edit(path, tool_input):
         return (f"kit guard: Write / Edit of a notebook breaks its JSON cells: use {base_tool('NotebookEdit')}, e.g. NotebookEdit notebook_path <file> "
                 'cell_id <id> new_source <code> (base-tool notebook; AGENTS.md "Base tools first")')
     path = str(path or '')
-    is_py = bool(re.search(r'\.py$', path, re.I) and re.search(r'/work/', path.replace('\\', '/'), re.I))
+    is_py = bool(re.search(r'\.py$', path, re.I) and re.search(r'/work/(agents|qa-runs)/', path.replace('\\', '/'), re.I))
     if not path or not (is_py or re.search(r'\.ps1$', path, re.I) and re.search(r'/work/agents/', path.replace('\\', '/'), re.I)):   # ref-ok: an agent's own PowerShell script
         return None
     old = ''
-    if os.path.isfile(path):
-        with open(path, encoding='utf-8-sig', errors='replace') as fh:
-            old = fh.read()
+    try:
+        if os.path.isfile(path) and not (is_py and os.path.getsize(path) >= 200000):
+            with open(path, encoding='utf-8-sig', errors='replace') as fh:
+                old = fh.read()
+        elif os.path.isfile(path):
+            return None   # a large generated file: no scan on each edit
+    except OSError:
+        return None
     new = str(ti['content']) if ti.get('content') is not None else old
     eds = [ti] if ti.get('old_string') is not None else list(ti.get('edits') or [])
     for ed in eds:
@@ -1215,7 +1223,7 @@ def check_script_faults(a, verb=None):
                 if py_abs and py_up and os.path.isdir(py_up) and not os.path.isfile(py_abs):
                     near = [x for x in _ls(py_up, False) if x.lower().endswith('.py')][:10]
                     return f"kit guard: python script {py_arg} does not exist ({py_up} holds: {', '.join(near)}): run the real script (script-fault path-missing)."
-                if py_abs and re.search(r'/work/', py_abs, re.I) and os.path.isfile(py_abs) and os.path.getsize(py_abs) < 200000:
+                if py_abs and re.search(r'/work/(agents|qa-runs)/', py_abs, re.I) and os.path.isfile(py_abs) and os.path.getsize(py_abs) < 200000:
                     with open(py_abs, encoding='utf-8-sig', errors='replace') as py_fh:
                         py_miss = py_script_miss(py_abs, py_fh.read(), raw, cwd or None)
                     if py_miss:
@@ -1459,6 +1467,7 @@ def format_base_call(cls, p, cwd, head):
         return f'Grep pattern "{pat or ""}" path "{where}" output_mode {mode}{" -n true" if mode == "content" else ""}{flags}{hl}{more}'
     if cls == 'glob':
         name = dir_ = None
+        av = [x for j, x in enumerate(av) if not re.match(r'^\d*[<>]', x) and not (re.match(r'^\d+$', x) and j + 1 < len(av) and re.match(r'^[<>]', av[j + 1]))]   # 2>&1: no folder 2
         deep = leaf in ('find', 'fd', 'fdfind', 'locate') or bool(re.search(r'\s(-Recurse|-r|-R|--recursive|/s)\b', text, re.I))
         i = 0
         while i < len(av):
@@ -1477,7 +1486,7 @@ def format_base_call(cls, p, cwd, head):
                 dir_ = x
             i += 1
         if name is not None and (nm := re.match(r'^(.*)[\\/]([^\\/]*)$', name)):
-            dir_ = f'{dir_}/{nm.group(1)}' if dir_ and not _rooted(nm.group(1)) else nm.group(1)   # a rooted pattern wins (ls -d C:/x/* 2>&1: not 2/C:/x)
+            dir_ = f'{dir_}/{nm.group(1)}' if dir_ else nm.group(1)
             name = nm.group(2)
         if not name:
             name = '*'

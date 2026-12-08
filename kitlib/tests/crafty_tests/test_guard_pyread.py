@@ -85,6 +85,7 @@ def test_fault_classes_name_the_guards():
     assert fc('cd s && python -X utf8 x/rt/work/qa-runs/r/T9/scripts/s1.py 2>&1 | tail', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'
     assert fc('python -X utf8 -c "import bcrypt;print(bcrypt.__version__)"', "ModuleNotFoundError: No module named 'bcrypt'")[0] == 'py-probe'
     assert kitbag.plugin('admin').fault_known('python s1.py 2>&1 | tail', "Traceback (most recent call last):\n  File \"s1.py\"\nModuleNotFoundError: No module named 'pokey.lib'")
+    assert not kitbag.plugin('admin').fault_known('python -c "import bcrypt" 2>&1 || pip install bcrypt', "ModuleNotFoundError: No module named 'bcrypt'")
     assert fc('python -c "import kitbag_admin as a"', "NameError: name 'KIT_DIR' is not defined")[0] == 'kit-plugin'
     assert fc('python -X utf8 own.py', "NameError: name 'tracked' is not defined")[0] == 'py-exception'   # an agent's own bug
     assert fc('python -X utf8 -c "import helpers"', "AttributeError: module 'helpers' has no attribute 'copy_kit'")[0] == 'py-attr'
@@ -111,7 +112,7 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     assert gs.py_file_read('import hmod_x3 as h\nh.extra = 2\nprint(h.extra)', d, '') is None   # set, then read
     assert gs.py_file_read('import os, importlib.util\nimportlib.util.find_spec("x")', d, '') is None   # a comma list
     (tmp_path / 'skills' / 'pokey').mkdir(parents=True)   # the old layout: a folder without __init__.py and no lib/ (faults 2026-12-07)
-    wk = tmp_path / 'work' / 'T1'
+    wk = tmp_path / 'work' / 'qa-runs' / 'T1'
     wk.mkdir(parents=True)
     code = f"import sys; sys.path.insert(0, '{(tmp_path / 'skills').as_posix()}')\nfrom pokey.lib import browser as b\n"
     assert 'kitlib' in gs.py_file_read(code, d, '')['deny']
@@ -120,9 +121,11 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     run_cmd = f'python -X utf8 {(wk / "s1.py").as_posix()}'
     assert 'kitlib' in gs.check_script_faults({'raw': run_cmd, 'rw': run_cmd, 'hook': {'tool_name': 'Bash', 'cwd': d}})
     assert gs.py_script_miss(str(wk / 's2.py'), "import sys; sys.path.insert(0, '.')\nfrom pokey.lib import browser") is None   # cwd unknown: no guess
-    ls_cmd = f'ls -d {tmp_path.as_posix()}/q/*Codebase* 2>&1'
-    hint = gs.check_base_tools({'raw': ls_cmd, 'rw': ls_cmd, 'hook': {'tool_name': 'Bash', 'cwd': (tmp_path / 'work').as_posix()}})
-    assert f'path "{tmp_path.as_posix()}/q"' in hint   # a rooted pattern, not <cwd>/2/<pattern dir>
+    assert gs.py_script_miss(str(wk / 'b.py'), 'from bossy.lib import kit_admin') is None   # no sys.path of its own: the runner sets it
+    assert gs.py_script_miss(str(wk / 'test_d.py'), code) is None   # pytest puts the rootdir on the path
+    ls_cmd = 'ls -d q/*Codebase* 2>&1'
+    hint = gs.check_base_tools({'raw': ls_cmd, 'rw': ls_cmd, 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}})
+    assert '/2/' not in hint and 'q"' in hint   # 2>&1 is no folder
     for c in (['init', '-q', '-b', 'rel/next-support'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x']):
         subprocess.run(['git', '-C', d, *c], check=True)
     assert gs.rev_miss(['rev-parse', '--short', 'rel/next-s'], d, False) == ('rel/next-s', d, ['rel/next-support'])
