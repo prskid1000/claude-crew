@@ -117,6 +117,30 @@ def test_lint_measures_each_mode_and_checks_when_tags(kit_conf):
     real = type('K', (), {'dir': osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'texts': {}})()
     bad = kb.plugin('note').mode_tag(real, ['steps.buildy.tests=red', 'no.such.key=on', 'steps.buildy.merge=mr-only|auto'])
     assert len(bad) == 2 and 'red' in bad[0] and 'no.such.key' in bad[1]
+    assert kb.plugin('note').mode_tag(real, ['steps.custom=on']) and not kb.plugin('note').mode_tag(real, ['steps.custom=*'])   # a map: set / unset only
+    k2 = type('K', (), {'dir': real.dir, 'files': ['skills/x/SKILL.md', 'skills/x/references/a.md', 'ROUTER.md'],
+                        'texts': {'skills/x/SKILL.md': '`steps.buildy.tests: test-first`\n`steps.buildy.tests: after`\nrun `steps.custom`',
+                                  'skills/x/references/a.md': '`steps.buildy.tests: bdd`', 'ROUTER.md': '`steps.buildy.merge: mr-only`'}})()
+    assert [w[1] for w in kb.plugin('note').warn_hook(k2)] == ['skills/x/SKILL.md:1', 'skills/x/SKILL.md:3']   # start docs only, non-default values, map keys
+
+
+def test_budget_modes_compare_and_exit(kit_conf, tmp_path, capsys, monkeypatch):
+    import importlib
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    kb = importlib.import_module('kitbag')
+    k = type('K', (), {'dir': str(kit_conf({})), 'texts': {}, 'files': []})()
+    monkeypatch.setattr(kb, 'mode_overlays', lambda k: {'tdd': {'steps.buildy.tests': 'test-first'}})
+    monkeypatch.setattr(kb, 'start_rows', lambda k, ov=None: [('devy', 100, 50 if ov else 40)])
+    monkeypatch.setattr(kb, 'phase_rows', lambda k, ov=None: [])
+    old = tmp_path / 'old.json'
+    old.write_text('{"tdd": {"devy": 140}}')
+    assert kb.budget_modes(k, {'--compare': str(old)}) == 0
+    out = capsys.readouterr().out
+    assert '(+10)' in out and '[mode-only +10]' in out
+    assert kb.budget_modes(k, {'--compare': str(tmp_path / 'none.json')}) == 2   # a missing saved run is no clean compare
+    monkeypatch.setattr(kb, 'instr_cap', lambda *a: 120)
+    assert kb.budget_modes(k, {}) == 1 and 'devy in tdd' in capsys.readouterr().out
 
 
 def test_rule_or_decision_needs_owner_words(kit_env):

@@ -28,8 +28,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L44 coverage · L62 paths · L75 state · L123 the one name normaliser (owner 2026-11-25) · L304 kitlog · L422 load ·
-  L1038 lint · L1450 lint command · L1762 audit · L1894 registry · L1956 runOn · L2015 tools · L2103 parity · L2802 arch lint ·
-  L3039 prose · L3146 code · L3338 sections · L3463 budget · L3505 migrate · L3769 plugins · L3913 state lint · L4106 main"""
+  L1040 lint · L1456 lint command · L1768 audit · L1900 registry · L1962 runOn · L2021 tools · L2109 parity · L2808 arch lint ·
+  L3045 prose · L3152 code · L3344 sections · L3469 budget · L3517 migrate · L3781 plugins · L3925 state lint · L4118 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -496,15 +496,17 @@ def note_tokens(k, roles, phase='', over=None):
     return (len(notes.inject_start(sorted(r for r in roles if r), phase, kit=k.dir, over=over).encode('utf-8')) + 3) // 4
 
 def mode_overlays(k):
-    """{mode: its setting values} for every work mode (built-in + the person's saved) when a live note has a `when`; else {} (no mode
-    changes a start: one measure is enough)."""
+    """{mode: its setting values} for each work mode (built-in + the person's saved) that sets a key some live note's `when` reads; the
+    others start as the default does (one measure is enough)."""
     from _kit import notes
-    if not any(n.get('when') for n in notes.live_notes(k.dir)):
+    keys = {p[0] for n in notes.live_notes(k.dir) for c in n.get('when') or [] if (p := notes.when_parse(c))}
+    if not keys:
         return {}
     try:
-        return {m: e.get('set') or {} for m, e in plugin('modes').all_modes().items() if isinstance(e, dict) and e.get('set')}
+        modes = plugin('modes').all_modes()
     except Exception:   # an unreadable personal layer: the built-ins still measure
-        return {m: e['set'] for m, e in plugin('modes').builtin_modes().items() if e.get('set')}
+        modes = plugin('modes').builtin_modes()
+    return {m: e['set'] for m, e in modes.items() if isinstance(e, dict) and isinstance(e.get('set'), dict) and keys & set(e['set'])}
 
 def start_rows(k, over=None):
     """[(role, always, own)]: tokens a role loads at start: always-loaded files (CLAUDE.md, AGENTS.md, rules, local rules too) + every
@@ -1252,8 +1254,12 @@ def lint(k, g=None, org_terms=None):
     # ---- token budgets: per role (and devy phase) at start, per file type
     loc_skills, loc_rules = start_local(k)   # this machine's local-only files: a WARN, the kit's own files: the cap (same on every clone)
     loc_std = start_standing(k)   # owner 2026-12-03: the start cap counts what really loads, local and standing rules too
+    base = {}
     for mode, over in [('', None)] + list(mode_overlays(k).items()):   # one cap for every role x mode (owner 2026-12-08)
         for role, always, own in start_rows(k, over) + phase_rows(k, over):
+            if mode and base.get(role) == always + own:
+                continue   # the same as the default: reported once
+            base.setdefault(role, always + own)
             if always + own > instr_cap(k.dir, 'start', START_CAP):
                 bad('START-BUDGET', f'agents/{role.split(":")[0]}.md', f'{role}{" in mode " + mode if mode else ""} loads {always + own} tokens at start (kit files '
                     f'{always + own - loc_skills - loc_rules - loc_std}, local skill descriptions {loc_skills}, rules/*.local.md + rules/org {loc_rules}, '
@@ -3464,7 +3470,10 @@ def cmd_sections(a):
 def budget_modes(k, flags):
     """kitbag.py budget --modes: start tokens per role x work mode, the mode-only share, the delta against a saved --json (--compare)."""
     rows = {m: {r: a + o for r, a, o in phase_rows(k, ov) + start_rows(k, ov)} for m, ov in [('default', None)] + list(mode_overlays(k).items())}
-    old = load_json(flags['--compare'])[0] or {} if isinstance(flags.get('--compare'), str) else {}
+    old, err = load_json(flags['--compare']) if isinstance(flags.get('--compare'), str) else ({}, None)
+    if err or not isinstance(old, dict):
+        print(f"kitbag budget: --compare {flags['--compare']}: {err or 'not a JSON object'}", file=sys.stderr)
+        return 2
     for m, per in rows.items():
         print(f'mode {m}: ' + ' · '.join(f'{r} {t}' + (f' ({t - old[m][r]:+d})' if isinstance((old.get(m) or {}).get(r), int) else '')
                                      + (f' [mode-only {t - rows["default"][r]:+d}]' if m != 'default' and t != rows['default'][r] else '') for r, t in per.items()))
@@ -3487,6 +3496,9 @@ def cmd_budget(a):
         print(cmd_budget.__doc__, file=sys.stderr)
         return 2
     k = load(KIT_DIR)
+    if ('--json' in flags or '--compare' in flags) and '--modes' not in flags:
+        print('kitbag budget: --json / --compare need --modes', file=sys.stderr)
+        return 2
     if '--modes' in flags:
         return budget_modes(k, flags)
     sizes = {f: size_tokens(KIT_DIR, f) for f in counted_files(KIT_DIR)}

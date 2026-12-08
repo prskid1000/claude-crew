@@ -145,6 +145,8 @@ def mode_tag(k, when):
         bad = [v for v in vals if modes and v != '*' and v not in modes]
         if bad:
             out.append(f"when {c}: {', '.join(bad)} is not a value of {key} ({' | '.join(modes)})")
+        if (e or {}).get('type') == 'map' and vals != ['*']:
+            out.append(f'when {c}: {key} is a map: only =* / !=* (set / unset)')
     return out
 
 
@@ -174,19 +176,22 @@ def lint_hook(k, problems, flags):
                              f'(kitbag.py note list --role {r} --load start --level kit, note retire <id> --why ...)'))
 
 
-START_DOC = ('AGENTS.md', 'ROUTER.md', 'agents/', 'skills/')   # skills/: SKILL.md only (start-loaded)
+START_DOC = ('AGENTS.md', 'agents/', 'skills/')   # skills/: SKILL.md only; ROUTER.md: read once per session, its mode blocks stay inline
 
 
 def warn_hook(k):
-    """MODE-UNTAGGED (WARN): a start-loaded line names a registry key with one of its non-default values: mode-only text belongs in a
-    `--when` note (ROUTER.md keeps the coordinator's routing until a live mode switch re-injects it)."""
+    """MODE-UNTAGGED (WARN): a start-loaded line names a registry key with one of its non-default values, or a map key (set = a mode):
+    mode-only text belongs in a `--when` note."""
     import re
     from _kit import notes
-    pairs = [(key, str(m)) for key, e in notes._defaults(k.dir)[0].items() if isinstance(e, dict) for m in e.get('modes') or [] if m != e.get('default')]
+    reg = notes._defaults(k.dir)[0]
+    pairs = [(key, str(m)) for key, e in reg.items() if isinstance(e, dict) for m in e.get('modes') or [] if m != e.get('default')]
+    maps = [key for key, e in reg.items() if isinstance(e, dict) and e.get('type') == 'map']
     out = []
     for f in sorted(x for x in k.files if x.startswith(START_DOC) and x.endswith('.md') and (not x.startswith('skills/') or x.endswith('/SKILL.md'))):
         for i, ln in enumerate((k.texts.get(f) or '').splitlines(), 1):
-            hit = next((f'{key}: {m}' for key, m in pairs if key in ln and re.search(rf'(?<![\w-]){re.escape(m)}(?![\w-])', ln)), '')
+            hit = next((f'{key}: {m}' for key, m in pairs if key in ln and re.search(rf'(?<![\w-]){re.escape(m)}(?![\w-])', ln)), '') or \
+                next((f'{key} (set)' for key in maps if f'`{key}`' in ln), '')
             if hit:
                 out.append(('MODE-UNTAGGED', f'{f}:{i}', f'names {hit} (not the default): mode-only text -> a note (kitbag.py note save --when)'))
     return out
