@@ -1775,12 +1775,9 @@ def health(*, flow=False, fetch=False, checks=False):
         from _kit import notes
         hk = hook if isinstance(hook, dict) else {}
         if not hk.get('agent_id') or hk.get('source') == 'compact':
-            main = not hk.get('agent_id')
-            got = notes.bound(notes.agent_roles(str(hk.get('agent_type') or '') if not main else ''))
+            got = notes.bound(notes.agent_roles(str(hk.get('agent_type') or '') if hk.get('agent_id') else ''))
             head = ('## Owner rules bound to your role (notes; they bind)\n' + '\n'.join(got)) if got else ''
-            router = '\n\n'.join(x for x in (head, router) if x)   # first: the hook context cap never cuts a binding rule
-            if main and got and len(head) < notes.HOOK_CTX_CAP:
-                notes.bound_stamp(got)   # bossy step 0 then points here instead of printing them again
+            router = '\n\n'.join(x for x in (head, router) if x)   # first: an over-cap context shows only its first 2 KB inline
     except Exception as e:
         print(f'health: bound notes: {e}', file=sys.stderr)
     text = (' | '.join(str(m) for m in msgs) + ' (bossy Events)') if msgs else ''

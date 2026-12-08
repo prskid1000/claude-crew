@@ -7,8 +7,8 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L368 hook · L543 write · L840 tidy · L974 migrate · L1278 render"""
-import hashlib, json, os, re, time
+Sections: L16 model · L161 select · L344 hook · L519 write · L816 tidy · L950 migrate · L1254 render"""
+import json, os, re, time
 import os.path as osp
 
 from _kit import config, jsonio, log, paths, proc
@@ -320,11 +320,9 @@ def bound(roles, phase='', projects=(), kit=None, ws=''):
                                         key=lambda n: rank(n, u, phase, projects))]
 
 
-def start_text(roles, phase='', projects=(), kit=None, cap=None, ws='', over=None, hooked=False):
-    """What `note inject --event start` prints ('' when the roles have no note): their bound always notes (hooked: one pointer line,
-    SessionStart printed them), then the capped start notes."""
+def start_text(roles, phase='', projects=(), kit=None, cap=None, ws='', over=None):
+    """What `note inject --event start` prints ('' when the roles have no note): their bound always notes, then the capped start notes."""
     al = bound(roles, phase, projects, kit, ws)
-    al = [f'({len(al)} owner rules bound to your role: in your SessionStart context, "Owner rules bound to your role")'] if hooked and al else al
     out, cut = start(roles, phase, projects, kit, cap, ws=ws, over=over)
     if not al and not out and not cut:
         return ''
@@ -334,30 +332,8 @@ def start_text(roles, phase='', projects=(), kit=None, cap=None, ws='', over=Non
 
 def inject_start(roles, phase='', projects=(), kit=None, ws='', over=None):
     """The whole step-0 text (`note inject --event start`): the roles' start notes, rules first; START-BUDGET counts it.
-    No roles: a session in folder <ws> outside the kit's workspace (its workspace notes and the person's and machine's).
-    The main session's roles: health printed their bound notes at SessionStart and prints them again after a compaction."""
-    hooked = bool(roles) and sorted(roles) == sorted(agent_roles('', kit)) and bound_shown(bound(roles, phase, projects, kit, ws), kit)
-    return start_text(roles, phase, projects, kit, ws=ws, over=over, hooked=hooked)
-
-
-HOOK_CTX_CAP, BOUND_FRESH = 10000, 3600   # chars of hook context the harness shows inline; seconds a health stamp counts
-
-
-def _bound_file(kit=None):
-    return osp.join(paths.kit_path('cache', kit=kit), 'bound-shown.json')
-
-
-def bound_stamp(lines, kit=None):
-    """health: the main session's bound lines went out whole in its SessionStart context (a hash + when)."""
-    os.makedirs(osp.dirname(_bound_file(kit)), exist_ok=True)
-    jsonio.write_atomic(_bound_file(kit), json.dumps({'hash': hashlib.sha1('\n'.join(lines).encode('utf-8')).hexdigest(), 'at': time.time()}))
-
-
-def bound_shown(lines, kit=None):
-    """True when health stamped these exact lines within BOUND_FRESH (else step 0 prints them: a failed or cut hook never hides a rule)."""
-    s = jsonio.read_json(_bound_file(kit))
-    return (isinstance(s, dict) and s.get('hash') == hashlib.sha1('\n'.join(lines).encode('utf-8')).hexdigest()
-            and time.time() - float(s.get('at') or 0) < BOUND_FRESH)
+    No roles: a session in folder <ws> outside the kit's workspace (its workspace notes and the person's and machine's)."""
+    return start_text(roles, phase, projects, kit, ws=ws, over=over)
 
 
 def protected_cut(roles, phase='', projects=(), kit=None, over=None):

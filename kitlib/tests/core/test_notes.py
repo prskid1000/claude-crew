@@ -560,7 +560,3 @@ def test_rule_items_migrate_bind_roles_and_replace_by_id(kit_env, tmp_path):
     _note('tip', 'alpha beta gamma delta')
     txt = notes.start_text(['devy'], cap=1)   # bound notes never meet the start cap
     assert '[merge]' in txt and '[sql]' in txt and '[tip]' not in txt and '(1 more' in txt, txt
-    assert '[review]' in notes.inject_start(['bossy'])   # no health stamp (hook failed or cut): step 0 prints them
-    notes.bound_stamp(notes.bound(['bossy']))   # health sent them whole: step 0 points there
-    main = notes.inject_start(['bossy'])
-    assert '[review]' not in main and '(3 owner rules bound to your role' in main, main
