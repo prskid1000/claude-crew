@@ -154,7 +154,7 @@ def test_repo_import_render_is_deterministic_and_check_finds_drift(kit_env, tmp_
     assert notes.render_repo(str(repo))[0] == 1 and (repo / 'CLAUDE.md').read_text(encoding='utf-8') == 'hand edit'   # over the cap: nothing written
 
 
-def test_repo_import_and_render_never_lose_or_clobber(kit_env, tmp_path):
+def test_repo_import_and_render_never_lose_or_clobber(kit_env, tmp_path, monkeypatch):
     from _kit import notes
     repo = tmp_path / 'shop-web'
     (repo / '.cursor' / 'rules').mkdir(parents=True)
@@ -181,6 +181,10 @@ def test_repo_import_and_render_never_lose_or_clobber(kit_env, tmp_path):
     _note('case', 'a fact from a case variant path', level='project', project='shop', load='always', roles=[], repos=['shop-web'],
           source='migrated:shop-web/claude.md', area='flow')
     assert notes.render_repo(str(repo))[0] == 0 and (repo / 'CLAUDE.md').is_file()   # claude.md is CLAUDE.md on every OS: never stale
+    (repo / 'README.md').write_text('# Shop\n\n## Setup\n- yarn\n\n## Licence\nMIT\n', encoding='utf-8')
+    assert notes.import_repo(dict(spec, files=[{'file': 'README.md', 'area': 'flow', 'sections': {'Licence': '-'}}]))[0] == 0
+    rc, msg = notes.render_repo(str(repo))
+    assert rc == 0 and 'KEPT README.md' in msg and 'MIT' in (repo / 'README.md').read_text(encoding='utf-8'), msg   # outside render's places: kept
     assert notes.import_repo(dict(spec, areas={'../x': {}}))[0] == 2   # an area name becomes a file name
     _note('evil', 'a hand-edited area', level='project', project='shop', load='find', roles=[], repos=['shop-web'], area='../../evil')
     assert notes.render_repo(str(repo))[0] == 0 and (repo / 'docs' / 'agents' / 'evil.md').is_file() and not (tmp_path / 'evil.md').exists()
@@ -188,3 +192,11 @@ def test_repo_import_and_render_never_lose_or_clobber(kit_env, tmp_path):
         notes.os.remove(n['path'])
     rc, msg = notes.render_repo(str(repo), check=True)
     assert rc == 1 and 'DRIFT .cursor/rules/flow.mdc (stale' in msg, msg   # no notes left: the generated files still show
+    twin = tmp_path / 'shop-app'
+    twin.mkdir()
+    (twin / 'claude.md').write_text('# App\n\n## Rules\n- typed props\n', encoding='utf-8')
+    assert notes.import_repo({'project': 'shop', 'repo': str(twin), 'files': [{'file': 'claude.md'}]})[0] == 0
+    (twin / 'CLAUDE.md').write_text('hand written, never imported', encoding='utf-8')
+    monkeypatch.setattr(notes.osp, 'samefile', lambda a, b: a == b)   # a case-sensitive file system: claude.md is another file
+    rc, msg = notes.render_repo(str(twin))
+    assert rc == 1 and 'CLAUDE.md is hand-written' in msg and (twin / 'CLAUDE.md').read_text(encoding='utf-8').startswith('hand'), msg
