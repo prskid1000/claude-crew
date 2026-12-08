@@ -1657,6 +1657,25 @@ def _health_kit_lines(kit):
     return [f"kit: {'; '.join(parts)}"] if parts else []
 
 
+STATUS_FIRST = ('paused/crashed', 'runs of other', 'heartbeat')   # lines the coordinator acts on at once (bossy E1, E3)
+
+
+def fit_status(msgs, room):
+    """health's status text within <room> chars: whole messages only (never a cut command or cron prompt), action lines first."""
+    msgs = [str(m) for m in msgs]
+    if not msgs:
+        return ''
+    text = ' | '.join(msgs) + ' (bossy Events)'
+    if len(text) <= room:
+        return text
+    keep, used = [], 60
+    for m in sorted(msgs, key=lambda m: not m.startswith(STATUS_FIRST)):
+        if used + len(m) + 3 <= room:
+            keep.append(m)
+            used += len(m) + 3
+    return ' | '.join(keep) + f' (bossy Events; {len(msgs) - len(keep)} more: bossy.py health)'
+
+
 def health(*, flow=False, fetch=False, checks=False):
     """Run SessionStart health checks and return hook JSON (-Checks runs background lint/tools; -Flow/-Fetch updates graph/origin)."""
     from bossy.lib import hooks
@@ -1766,18 +1785,17 @@ def health(*, flow=False, fetch=False, checks=False):
     msgs += hooks.run('health_lines')   # weekly audit nudge, mirrors, org, orphans, ...
     rf = osp.join(kit, 'ROUTER.md')
     router = (jsonio.read_text(rf) or '').strip() if osp.exists(rf) else ''
-    from _kit import notes
+    cap, floor = 10000, 600
     try:   # bound rules (the main session's; a subagent's after its compaction), then ROUTER.md with mode-only blocks rendered
+        from _kit import notes
+        cap, floor = notes.HOOK_CAP, notes.STATUS_ROOM
         hk = hook if isinstance(hook, dict) else {}
         main_or_compact = not hk.get('agent_id') or hk.get('source') == 'compact'
         roles = notes.agent_roles(str(hk.get('agent_type') or '') if hk.get('agent_id') else '') if main_or_compact else []
         router = notes.start_context(router, roles)
     except Exception as e:
         print(f'health: start context: {e}', file=sys.stderr)
-    text = (' | '.join(str(m) for m in msgs) + ' (bossy Events)') if msgs else ''
-    room = min(3000, max(notes.STATUS_ROOM, notes.START_TARGET - len(router) - 2))   # the whole context stays under the harness's hook cap
-    if len(text) > room:
-        text = text[:room - 32] + ' ... (bossy.py health for all)'
+    text = fit_status(msgs, min(3000, max(floor, cap - 400 - len(router))))   # the whole context stays under the harness's hook cap
     from _kit import status
     util.emit(status.session_start_text(text, hook, router))
     return 0

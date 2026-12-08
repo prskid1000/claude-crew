@@ -152,25 +152,58 @@ def test_budget_modes_compare_and_exit(kit_conf, tmp_path, capsys, monkeypatch):
     assert kb.budget_modes(k, {}) == 1 and 'devy in tdd' in capsys.readouterr().out
 
 
-def test_main_start_context_fits_and_step0_names_bound_once(kit_conf):
+ROUTER_CRLF = '# R\r\n<!-- when no.such.key=on -->\r\nmode text\r\n<!-- /when -->\r\n'
+
+
+def _main_lint(kit, router):
     import importlib
     from helpers import kit_import_path
-    from _kit import notes
     kit_import_path('bossy')
-    kb, found = importlib.import_module('kitbag'), []
+    found, k = [], type('K', (), {'dir': str(kit), 'texts': {'ROUTER.md': router}})()
+    return importlib.import_module('kitbag').main_start_lint(k, lambda *f: found.append(f)), found
+
+
+def test_start_context_rules_first_no_cr(kit_conf):
+    from _kit import notes
+    kit_conf({})
+    _note('own-rule', 'alpha beta gamma delta', kind='rule', load='always', protect=True, roles=['bossy'])
+    ctx = notes.start_context(ROUTER_CRLF, ['bossy'])
+    assert ctx.index('own-rule') < ctx.index('# R') and '\r' not in ctx and 'mode text' in ctx   # an unset key's block loads (fail-open)
+
+
+def test_main_start_lint_passes_at_target(kit_conf):
+    from _kit import notes
+    kit = kit_conf({})
+    room = notes.START_TARGET - notes.STATUS_ROOM - len(notes.start_context(ROUTER_CRLF, ['bossy']))
+    n, found = _main_lint(kit, ROUTER_CRLF + 'x' * room)
+    assert n + notes.STATUS_ROOM == notes.START_TARGET and not found
+
+
+def test_main_start_lint_fails_one_char_over(kit_conf):
+    from _kit import notes
+    kit = kit_conf({})
+    room = notes.START_TARGET - notes.STATUS_ROOM - len(notes.start_context(ROUTER_CRLF, ['bossy']))
+    assert [f[:2] for f in _main_lint(kit, ROUTER_CRLF + 'x' * (room + 1))[1]] == [('START-BUDGET', 'ROUTER.md')]
+
+
+def test_inject_start_main_names_bound_by_id_while_context_fits(kit_conf):
+    from _kit import notes
     kit = kit_conf({})
     _note('own-rule', 'alpha beta gamma delta', kind='rule', load='always', protect=True, roles=['bossy'])
-    router = '# R\r\n<!-- when no.such.key=on -->\r\nmode text\r\n<!-- /when -->\r\n'
-    ctx = notes.start_context(router, ['bossy'])
-    assert ctx.index('own-rule') < ctx.index('# R') and '\r' not in ctx   # rules first; an unset key's block loads (fail-open)
-    k = type('K', (), {'dir': str(kit), 'texts': {'ROUTER.md': router}})()
-    assert kb.main_start_lint(k, lambda *f: found.append(f)) == len(ctx) and not found
-    k.texts['ROUTER.md'] = router + 'x' * (notes.START_TARGET - notes.STATUS_ROOM - len(ctx) + 1)   # one char over
-    kb.main_start_lint(k, lambda *f: found.append(f))
-    assert [f[:2] for f in found] == [('START-BUDGET', 'ROUTER.md')]
-    main, agent = notes.inject_start(['bossy']), notes.inject_start(['devy'])
-    assert '(1 bound rules: in full in your SessionStart context' in main and 'alpha beta' not in main   # the main session: by id only
-    assert 'own-rule' not in agent
+    (kit / 'ROUTER.md').write_text(ROUTER_CRLF, encoding='utf-8')
+    main = notes.inject_start(['bossy'])
+    assert '(1 bound rules: in full in your SessionStart context' in main and 'alpha beta' not in main
+    assert 'own-rule' not in notes.inject_start(['devy'])
+    (kit / 'ROUTER.md').write_text('x' * notes.HOOK_CAP, encoding='utf-8')   # over the hook cap: step 0 prints them in full
+    assert 'alpha beta' in notes.inject_start(['bossy'])
+
+
+def test_fit_status_keeps_whole_lines_action_first():
+    from bossy.lib import kit_admin
+    beat, other = 'heartbeat: CronCreate ' + 'p' * 300, 'kit: ' + 'k' * 300
+    assert kit_admin.fit_status([other, beat], 2000) == f'{other} | {beat} (bossy Events)'
+    out = kit_admin.fit_status([other, beat], 500)
+    assert out == f'{beat} (bossy Events; 1 more: bossy.py health)'   # whole lines only, the heartbeat first
 
 
 def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch):

@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L360 hook · L535 write · L832 tidy · L966 migrate · L1270 render"""
+Sections: L16 model · L161 select · L374 hook · L549 write · L846 tidy · L980 migrate · L1284 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -325,10 +325,24 @@ HOOK_CAP, START_TARGET, STATUS_ROOM = 10000, 9000, 600   # chars: over HOOK_CAP 
 
 def start_context(router, roles, kit=None, over=None):
     """The main session's SessionStart context before health's status lines: the roles' bound rules (their only full print), then
-    ROUTER.md with its when blocks rendered; lint START-CONTEXT keeps it plus STATUS_ROOM within START_TARGET."""
+    ROUTER.md with its when blocks rendered (an error: the raw file); lint START-BUDGET keeps it plus STATUS_ROOM within START_TARGET."""
     got = bound(roles, kit=kit) if roles else []
     head = ('## Owner rules bound to your role (notes; they bind)\n' + '\n'.join(got)) if got else ''
-    return '\n\n'.join(x for x in (head, when_blocks(router.replace('\r', '').strip(), kit, over)) if x)
+    router = router.replace('\r', '').strip()
+    try:
+        router = when_blocks(router, kit, over)
+    except Exception as e:   # fail-open: the whole file
+        import sys
+        print(f'start context: when blocks: {e}', file=sys.stderr)
+    return '\n\n'.join(x for x in (head, router) if x)
+
+
+def start_held(roles, kit=None, over=None):
+    """True when <roles> are the main session's and health's start context shows its bound rules in full (under the hook cap)."""
+    if not roles or roles != agent_roles('', kit):
+        return False
+    router = jsonio.read_text(osp.join(kit or paths.KIT_DIR, 'ROUTER.md')) or ''
+    return len(start_context(router, roles, kit, over)) + STATUS_ROOM <= HOOK_CAP - 400
 
 
 def start_text(roles, phase='', projects=(), kit=None, cap=None, ws='', over=None, held=False):
@@ -348,8 +362,8 @@ def start_text(roles, phase='', projects=(), kit=None, cap=None, ws='', over=Non
 def inject_start(roles, phase='', projects=(), kit=None, ws='', over=None):
     """The whole step-0 text (`note inject --event start`): the roles' start notes, rules first; START-BUDGET counts it.
     No roles: a session in folder <ws> outside the kit's workspace (its workspace notes and the person's and machine's).
-    The main session's roles: bound rules by id (held in its start context)."""
-    return start_text(roles, phase, projects, kit, ws=ws, over=over, held=bool(roles) and roles == agent_roles('', kit))
+    The main session's roles: bound rules by id while its start context holds them in full (start_held)."""
+    return start_text(roles, phase, projects, kit, ws=ws, over=over, held=start_held(roles, kit, over))
 
 
 def protected_cut(roles, phase='', projects=(), kit=None, over=None):

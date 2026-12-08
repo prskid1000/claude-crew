@@ -29,7 +29,7 @@ Every script prints its usage with no arguments.
 | Fact | Kit store |
 |---|---|
 | rule / standing answer | `kitty` change / `bossy.py decide rules` |
-| lesson, fact | `kitbag.py note save` (org facts: `--level org` / `project`, org layer); a run's scratch: `crafty.py checkpoint -Notes` |
+| lesson, fact | `kitbag.py note save` (`--level machine`: this laptop; org facts: `--level org` / `project`, org layer); a run's scratch: `crafty.py checkpoint -Notes` |
 | signal | `bossy.py learn` (logs `learn` / `audit` / `decide` and artefacts `crafty.py dir` / `checkpoint`: machine level only) |
 | config | kit `kitlib/crafty/kit.example.json` < org `<kit>/org` `kit.org.json` < user `kit.personal.local.json` < machine `kit.local.json` |
 

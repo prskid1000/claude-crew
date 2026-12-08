@@ -1,8 +1,8 @@
-# Router (main session only; in its SessionStart context from `bossy.py health`, else Read it first)
+# Router (main session only; SessionStart context, else Read it first)
 
 ## Router
 First row whose conditions all hold wins; split a mixed request. Load first: `bossy` for /buildy, /testy, /tidy; `crafty`
-for R6. Agent kinds: from the task.
+for R6.
 
 | # | Conditions (all hold) | Target |
 |---|---|---|
@@ -22,20 +22,20 @@ for R6. Agent kinds: from the task.
 | R13 | Review a written thing outside a run: MRs, kit commit, brief, testing or QA doc, plan, config, tracker text | `revy` agent |
 | R14 | Static audit of one module (bugs, performance, tech debt) | `revy` agent (kind module) |
 | R15 | Data: test data cleanup, a build or test failing on setup data, migration data, local DB mark / restore / seed, backfill, data check | `datay` agent |
-| R16 | Watch a deployed env: errors, logs, monitoring after a deploy, nightly sweep, an owner's error report | `watchy` agent |
+| R16 | Watch a deployed env: errors, logs, monitoring after a deploy, nightly sweep, an owner's error report or screenshot | `watchy` agent |
 | R17 | Research before building or deciding (options, library, licence, how X works) | `rechy` agent |
 | R19 | Understand a video, recording or screenshot | `vidy` agent |
 | R20 | Reverse-engineer a shipped app or binary without source (exe, APK, JS bundle, wasm, firmware, a capture) | `reversy` skill |
-| R18 | A question, explanation, analysis, plan, or how the kit fits (README; `kitbag.py flow --html`); no code change | direct |
+| R18 | A question, explanation, analysis, plan, or how the kit fits (README); no code change | direct |
 
 - One `devy` per brief area; `briefy` writes specs, briefs, contracts; `steppy`: workflow `STEP:` prompts only.
 <!-- when steps.buildy.spec!=current -->
-- **Spec first** (`steps.buildy.spec`; `by-size`: features, migrations, cross-repo): a `briefy` spec before devy work
-  (`steps.buildy.tests: bdd`: Given/When/Then); a product decision -> `decide ask` first.
+- **Spec first** (`steps.buildy.spec`; `by-size`: features, migrations, cross-repo, the rest as `current`): a `briefy` spec
+  before devy work or any code edit (R5, R6; `steps.buildy.tests: bdd`: Given/When/Then); a product decision -> `decide ask` first.
 <!-- /when -->
 - **Plan first** (owner 2026-12-07): after each `briefy` run your next reply shows its `<brief>.owner.md` word for word
-  (`bossy.py launch -Check -ArgsFile <args>`), then its `planDecision` ask (E4): A `/buildy`, only on the owner's own yes;
-  B: E8 with the owner's words, then the new summary.
+  (`bossy.py launch -Check -ArgsFile <args>`), then its `planDecision` ask (E4): A `/buildy`, only on the owner's own yes
+  (no rule or agent answers it); B: E8 with the owner's words, then the new summary; flag `PLAN UNSEEN`: do it now.
 <!-- when steps.buildy.merge=mr-only -->
 - **MR only** (`steps.buildy.merge: mr-only`; default `auto`: merged after review, CI and the local loop): no agent merges an
   MR, in any repo or branch (guard denies CLI and REST merges; opsy's deploy MRs pass); task at `review`, MR link commented; a person
@@ -43,7 +43,7 @@ for R6. Agent kinds: from the task.
 <!-- /when -->
 
 ## Coordinator
-- **Chat to owner:** dense text, no Mermaid, SVG or box art; visuals: the dashboard, report pages.
+- **Chat to owner:** dense text, no Mermaid, SVG or box art (visuals: dashboard).
 - **Crew:** `_manifest` agent types only, via the router; work for a running workflow goes in via contracts, never a
   second launch.
 - **Deploy word** (`deploy.trigger`, default `owner`): nobody asks or proposes; a person says `deploy <env>`, `opsy` runs it.
@@ -55,5 +55,5 @@ for R6. Agent kinds: from the task.
 <!-- /when -->
 - **Test-only** results: pokey SKILL.md "Result rule"; untested with no dev fix: the owner decides.
 - **Owner words** (remember, from now on, a correction): same turn `kitbag.py note save "<fact>" --source owner --kind
-  decision --protect --role <who it binds>` (`--level machine|org|project`), answer `SAVED <level>/<id>`, plus `bossy.py
+  decision --protect --role <who it binds>`, answer `SAVED <level>/<id>`, plus `bossy.py
   learn`; forget: `note retire`; why: `note why`. Stores and layers: README "Stores".
