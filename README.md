@@ -23,9 +23,18 @@ charge of deploys.
 4. `bossy.py setup -Check` lists what is missing and how to fix it. New machine, teammate or org layer: [SETUP.md](SETUP.md).
 5. Open Claude Code in the workspace and ask, e.g. "fix task 123" or "test the deployed tasks".
 
-Settings layers (later wins): kit `kitlib/crafty/kit.example.json` < org `<kit>/org` < user `kit.personal.local.json` <
-machine `kit.local.json`; `kitbag.py settings explain <key>` shows the winner, `kitbag.py settings set <key> <value>` or the dashboard
-changes one. Every script prints its usage with no arguments.
+Every script prints its usage with no arguments.
+
+## Stores
+| Fact | Kit store |
+|---|---|
+| rule / standing answer | `kitty` change / `bossy.py decide rules` |
+| lesson, fact | `kitbag.py note save` (org facts: `--level org` / `project`, org layer); a run's scratch: `crafty.py checkpoint -Notes` |
+| signal | `bossy.py learn` (logs `learn` / `audit` / `decide` and artefacts `crafty.py dir` / `checkpoint`: machine level only) |
+| config | kit `kitlib/crafty/kit.example.json` < org `<kit>/org` `kit.org.json` < user `kit.personal.local.json` < machine `kit.local.json` |
+
+Layers (owner 2026-12-01, SETUP.md "Org layer"): settings and rules by id, later wins; an org `_locks` key stays.
+`kitbag.py settings explain <key>` / `kitbag.py rules` show the winner; `kitbag.py settings set <key> <value>` or the dashboard changes one.
 
 ## Folder structure
 | Path | Holds |

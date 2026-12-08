@@ -1766,23 +1766,18 @@ def health(*, flow=False, fetch=False, checks=False):
     msgs += hooks.run('health_lines')   # weekly audit nudge, mirrors, org, orphans, ...
     rf = osp.join(kit, 'ROUTER.md')
     router = (jsonio.read_text(rf) or '').strip() if osp.exists(rf) else ''
-    try:   # mode-only blocks: only while their settings hold (an error: the whole file)
-        from _kit import notes
-        router = notes.when_blocks(router)
-    except Exception as e:
-        print(f'health: when blocks: {e}', file=sys.stderr)
-    try:   # always notes bound to roles: the main session's (bossy); a subagent's after its compaction (its step 0 printed them first)
-        from _kit import notes
+    from _kit import notes
+    try:   # bound rules (the main session's; a subagent's after its compaction), then ROUTER.md with mode-only blocks rendered
         hk = hook if isinstance(hook, dict) else {}
-        if not hk.get('agent_id') or hk.get('source') == 'compact':
-            got = notes.bound(notes.agent_roles(str(hk.get('agent_type') or '') if hk.get('agent_id') else ''))
-            head = ('## Owner rules bound to your role (notes; they bind)\n' + '\n'.join(got)) if got else ''
-            router = '\n\n'.join(x for x in (head, router) if x)   # first: an over-cap context shows only its first 2 KB inline
+        main_or_compact = not hk.get('agent_id') or hk.get('source') == 'compact'
+        roles = notes.agent_roles(str(hk.get('agent_type') or '') if hk.get('agent_id') else '') if main_or_compact else []
+        router = notes.start_context(router, roles)
     except Exception as e:
-        print(f'health: bound notes: {e}', file=sys.stderr)
+        print(f'health: start context: {e}', file=sys.stderr)
     text = (' | '.join(str(m) for m in msgs) + ' (bossy Events)') if msgs else ''
-    if len(text) > 3000:
-        text = text[:3000] + ' ... (bossy.py health for all)'
+    room = min(3000, max(notes.STATUS_ROOM, notes.START_TARGET - len(router) - 2))   # the whole context stays under the harness's hook cap
+    if len(text) > room:
+        text = text[:room - 32] + ' ... (bossy.py health for all)'
     from _kit import status
     util.emit(status.session_start_text(text, hook, router))
     return 0

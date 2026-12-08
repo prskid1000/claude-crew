@@ -28,8 +28,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L44 coverage · L62 paths · L75 state · L123 the one name normaliser (owner 2026-11-25) · L304 kitlog · L422 load ·
-  L1085 lint · L1501 lint command · L1819 audit · L1951 registry · L2014 runOn · L2073 tools · L2161 parity · L2860 arch lint ·
-  L3097 prose · L3204 code · L3396 sections · L3544 budget · L3594 migrate · L3858 plugins · L4002 state lint · L4195 main"""
+  L1095 lint · L1513 lint command · L1831 audit · L1963 registry · L2026 runOn · L2085 tools · L2173 parity · L2872 arch lint ·
+  L3109 prose · L3216 code · L3408 sections · L3556 budget · L3608 migrate · L3872 plugins · L4016 state lint · L4209 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -491,6 +491,16 @@ def protected_start_lint(k, bad, over=None, mode=''):
                 bad('START-BUDGET', f'agents/{agent}.md', f"{agent}{':' + ph if ph else ''}{' in mode ' + mode if mode else ''}: {len(cut)} protected note(s) cut by the step-0 cap "
                     f"(notes.cap.start {notes.start_cap(k.dir)} tokens, notes.START_MAX {notes.START_MAX} notes): {', '.join(n['level'] + '/' + n['id'] for n in cut[:5])}: "
                     'narrow their roles / phases, merge them, or raise the cap')
+
+def main_start_lint(k, bad, over=None, mode=''):
+    """lint START-BUDGET: the main session's SessionStart context (bound rules + ROUTER.md, notes.start_context) plus the status
+    room over notes.START_TARGET chars (over the harness's HOOK_CAP only a 2 KB preview shows). Returns its chars."""
+    from _kit import notes
+    n = len(notes.start_context(k.texts.get('ROUTER.md', ''), notes.agent_roles('', k.dir), k.dir, over))
+    if n + notes.STATUS_ROOM > notes.START_TARGET:
+        bad('START-BUDGET', 'ROUTER.md', f"main session start context{' in mode ' + mode if mode else ''}: {n} chars + {notes.STATUS_ROOM} status "
+            f'> {notes.START_TARGET} (hook cap {notes.HOOK_CAP}): move rarely used ROUTER.md text behind a pointer, or narrow bound rules\' roles')
+    return n
 
 def note_tokens(k, roles, phase='', over=None):
     """Tokens of the roles' step 0: the real `note inject --event start` output for this kit (notes of every level; over: one mode's values)."""
@@ -1310,6 +1320,8 @@ def lint(k, g=None, org_terms=None):
                     f'{always + own - loc_skills - loc_rules - loc_std}, local skill descriptions {loc_skills}, rules/*.local.md + rules/org {loc_rules}, '
                     f'standing rules {loc_std}; cap {START_CAP}): move detail behind a pointer (a doc its skill names at the step that needs it), or trim the local rules')
         protected_start_lint(k, bad, over, mode)
+        if 'ROUTER.md' in k.texts:
+            main_start_lint(k, bad, over, mode)
     for ghost in phase_sync(k):
         bad('START-BUDGET', 'workflows/buildy.js', f'{ghost}: kitbag.py PHASES names a phase PH no longer prompts ("PHASE <name> "): update PHASES')
     sizes = {f: size_tokens(k.dir, f) for f in counted}
@@ -3545,7 +3557,10 @@ def cmd_sections(a):
 def budget_modes(k, flags):
     """kitbag.py budget --modes: start tokens per role x work mode, the mode-only share, the delta against a saved --json (--compare)."""
     from _kit import notes
-    rows = {m: {r: a + o for r, a, o in phase_rows(k, ov) + start_rows(k, ov)} for m, ov in [('default', None)] + list(mode_overlays(k).items())}
+    tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
+    rows = {m: {**{r: a + o for r, a, o in phase_rows(k, ov) + start_rows(k, ov)},
+                'main': tok(notes.start_context(k.texts.get('ROUTER.md', ''), notes.agent_roles('', k.dir), k.dir, ov))}   # health's context, no status
+            for m, ov in [('default', None)] + list(mode_overlays(k).items())}
     old, err = load_json(flags['--compare']) if isinstance(flags.get('--compare'), str) else ({}, None)
     if err or not isinstance(old, dict):
         print(f"kitbag budget: --compare {flags['--compare']}: {err or 'not a JSON object'}", file=sys.stderr)
@@ -3554,10 +3569,9 @@ def budget_modes(k, flags):
         print(f'mode {m}: ' + ' · '.join(f'{r} {t}' + (f' ({t - old[m][r]:+d})' if isinstance((old.get(m) or {}).get(r), int) else '')
                                      + (f' [mode-only {t - rows["default"][r]:+d}]' if m != 'default' and t != rows['default'][r] else '') for r, t in per.items()))
     over = sorted({f'{r} in {m}' for m, per in rows.items() for r, t in per.items() if t > instr_cap(k.dir, 'start', START_CAP)})
-    tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
     print(f'INFO not in a start row: the agent-type listing ~{sum(tok(frontmatter(k.texts.get(f, "")).get("description", "")) for f in k.files if re.match(r"agents/[^/]+[.]md$", f))} '
-          f'tokens (roles with the Agent tool) · the main session\'s health context: ROUTER.md {tok(notes.when_blocks(k.texts.get("ROUTER.md", ""), k.dir))} (when blocks rendered) '
-          f'+ bound notes {tok(chr(10).join(notes.bound(notes.agent_roles("", k.dir))))} + status')
+          f'tokens (roles with the Agent tool) · main = the main session\'s health context (bound rules + ROUTER.md; + status lines, '
+          f'all within {notes.START_TARGET} chars)')
     if isinstance(flags.get('--json'), str):
         from _kit import jsonio
         jsonio.write_atomic(flags['--json'], json.dumps(rows, indent=1) + '\n')

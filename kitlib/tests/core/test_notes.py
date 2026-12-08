@@ -152,6 +152,27 @@ def test_budget_modes_compare_and_exit(kit_conf, tmp_path, capsys, monkeypatch):
     assert kb.budget_modes(k, {}) == 1 and 'devy in tdd' in capsys.readouterr().out
 
 
+def test_main_start_context_fits_and_step0_names_bound_once(kit_conf):
+    import importlib
+    from helpers import kit_import_path
+    from _kit import notes
+    kit_import_path('bossy')
+    kb, found = importlib.import_module('kitbag'), []
+    kit = kit_conf({})
+    _note('own-rule', 'alpha beta gamma delta', kind='rule', load='always', protect=True, roles=['bossy'])
+    router = '# R\r\n<!-- when no.such.key=on -->\r\nmode text\r\n<!-- /when -->\r\n'
+    ctx = notes.start_context(router, ['bossy'])
+    assert ctx.index('own-rule') < ctx.index('# R') and '\r' not in ctx   # rules first; an unset key's block loads (fail-open)
+    k = type('K', (), {'dir': str(kit), 'texts': {'ROUTER.md': router}})()
+    assert kb.main_start_lint(k, lambda *f: found.append(f)) == len(ctx) and not found
+    k.texts['ROUTER.md'] = router + 'x' * (notes.START_TARGET - notes.STATUS_ROOM - len(ctx) + 1)   # one char over
+    kb.main_start_lint(k, lambda *f: found.append(f))
+    assert [f[:2] for f in found] == [('START-BUDGET', 'ROUTER.md')]
+    main, agent = notes.inject_start(['bossy']), notes.inject_start(['devy'])
+    assert '(1 bound rules: in full in your SessionStart context' in main and 'alpha beta' not in main   # the main session: by id only
+    assert 'own-rule' not in agent
+
+
 def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch):
     import importlib
     from helpers import kit_import_path

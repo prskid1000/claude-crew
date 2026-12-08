@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L344 hook · L519 write · L816 tidy · L950 migrate · L1254 render"""
+Sections: L16 model · L161 select · L360 hook · L535 write · L832 tidy · L966 migrate · L1270 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -320,9 +320,24 @@ def bound(roles, phase='', projects=(), kit=None, ws=''):
                                         key=lambda n: rank(n, u, phase, projects))]
 
 
-def start_text(roles, phase='', projects=(), kit=None, cap=None, ws='', over=None):
-    """What `note inject --event start` prints ('' when the roles have no note): their bound always notes, then the capped start notes."""
+HOOK_CAP, START_TARGET, STATUS_ROOM = 10000, 9000, 600   # chars: over HOOK_CAP the harness shows a 2 KB preview of a SessionStart context
+
+
+def start_context(router, roles, kit=None, over=None):
+    """The main session's SessionStart context before health's status lines: the roles' bound rules (their only full print), then
+    ROUTER.md with its when blocks rendered; lint START-CONTEXT keeps it plus STATUS_ROOM within START_TARGET."""
+    got = bound(roles, kit=kit) if roles else []
+    head = ('## Owner rules bound to your role (notes; they bind)\n' + '\n'.join(got)) if got else ''
+    return '\n\n'.join(x for x in (head, when_blocks(router.replace('\r', '').strip(), kit, over)) if x)
+
+
+def start_text(roles, phase='', projects=(), kit=None, cap=None, ws='', over=None, held=False):
+    """What `note inject --event start` prints ('' when the roles have no note): their bound always notes, then the capped start notes;
+    held: the bound ones by id only (the main session: health's start context holds them, a compaction re-injects them)."""
     al = bound(roles, phase, projects, kit, ws)
+    if held and al:
+        ids = [m.group(1) for m in (re.match(r'- \[([\w-]+)\]', x) for x in al) if m]
+        al = [f"({len(ids)} bound rules: in full in your SessionStart context, once; one: kitbag.py note show <id>) {', '.join(ids)}"]
     out, cut = start(roles, phase, projects, kit, cap, ws=ws, over=over)
     if not al and not out and not cut:
         return ''
@@ -332,8 +347,9 @@ def start_text(roles, phase='', projects=(), kit=None, cap=None, ws='', over=Non
 
 def inject_start(roles, phase='', projects=(), kit=None, ws='', over=None):
     """The whole step-0 text (`note inject --event start`): the roles' start notes, rules first; START-BUDGET counts it.
-    No roles: a session in folder <ws> outside the kit's workspace (its workspace notes and the person's and machine's)."""
-    return start_text(roles, phase, projects, kit, ws=ws, over=over)
+    No roles: a session in folder <ws> outside the kit's workspace (its workspace notes and the person's and machine's).
+    The main session's roles: bound rules by id (held in its start context)."""
+    return start_text(roles, phase, projects, kit, ws=ws, over=over, held=bool(roles) and roles == agent_roles('', kit))
 
 
 def protected_cut(roles, phase='', projects=(), kit=None, over=None):

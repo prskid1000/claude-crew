@@ -26,7 +26,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   LICENSE, .gitignore, .gitattributes, .githooks/*, .github/*, settings.json. Templates fold into a SKILL.md, an agent or
   crafty `templates.md`; tests mirror `kitlib` (conftest.py header) [NAME-TESTPREFIX].
 - **Token budgets** (bytes / 4): a role's start (always-loaded, agent file, skill or the parts Load first names + top 40
-  lines, real `note inject`; `budget [--modes]`) [START-BUDGET, 12000]; per file [BUDGET]; notes [NOTE-SCHEMA, NOTE-CAP,
+  lines, real `note inject`; `budget [--modes]`) [START-BUDGET, 12000; main: 9000 chars]; per file [BUDGET]; notes [NOTE-SCHEMA, NOTE-CAP,
   NOTE-CONFLICT]; mode text: `--when` notes, ROUTER `when` blocks [MODE-UNTAGGED, MODE-TAG].
   Over: `kitbag.py forget` first (least valuable items anywhere; never hard rules, owner decisions, guards; features only
   on the owner's yes), then trim (dense prose, dedupe, no golf) or move detail behind a pointer.
@@ -87,10 +87,10 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
    runs `bossy.py setup` (idempotent).
 2. **Missing config:** `$A config` (local files vs `kit.example.json`, the documented keys and the keys scripts read).
    `--fill` rewrites legacy calls (never copies defaults). Org values (hosts, ids, credentials, `orgTerms`) =
-   ASK lines `<file> <key>: why`; never guess them, never print or copy a value from a `*.local.*` file.
+   ASK lines `<file> <key>: why` (kitty Non-negotiables).
 3. **Recover:** `$A recover` (uncommitted changes, behind/ahead, kit worktrees, merged kit branches, tracked local files,
    launch records of dead runs, stale board entries, orphan worktrees, cleanup dry run, runtime size). `--fix` only when
-   step 0 found nothing running; unmerged work is listed with its exact command, never deleted.
+   nothing runs; unmerged work: listed with its exact command, never deleted.
 
 ## kitty steps 5-6 (audit; build / fix / docs: on what you change)
 5. **Generic & agnostic:** `kitbag.py lint --org-terms <kit>/skills/crafty/kit.local.json` = 0 ORG-TERM; no hard-coded
