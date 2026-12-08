@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note, <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L160 select · L256 hook · L411 write · L673 tidy · L714 migrate · L944 render"""
+Sections: L16 model · L161 select · L257 hook · L412 write · L676 tidy · L717 migrate · L952 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -136,9 +136,10 @@ def losers(top):
     return out
 
 
-def live_notes(kit=None):
-    """The notes that load: the winner per id, minus the losers of open contradictions."""
-    top = winners(load_all(kit))[0]
+def live_notes(kit=None, ws=''):
+    """The notes that load in folder <ws> (default: the kit's workspace): the winner per id among them, minus the losers of open contradictions."""
+    home = kit_ws(kit)
+    top = winners([n for n in load_all(kit) if ws_ok(n, ws_norm(ws) or home, home)])[0]   # another folder's note never hides this one's
     out = losers(top)
     return [n for n in top if n['id'] not in out]
 
@@ -218,9 +219,9 @@ def start_cap(kit=None):
 
 def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX, ws=''):
     """(lines step 0 prints, notes cut by the cap): start notes of the roles that load in folder <ws> (default: the kit's workspace), ranked."""
-    u, home = use(kit), kit_ws(kit)
-    top = live_notes(kit)
-    cand = sorted((n for n in top if n['load'] == 'start' and n['body'] and matches(n, roles, phase, projects) and ws_ok(n, ws_norm(ws) or home, home)),
+    u = use(kit)
+    top = live_notes(kit, ws)
+    cand = sorted((n for n in top if n['load'] == 'start' and n['body'] and matches(n, roles, phase, projects)),
                   key=lambda n: rank(n, u, phase, projects))
     cap = start_cap(kit) if cap is None else cap
     out, used = [], 0
@@ -292,9 +293,9 @@ def index(kit=None):
     old = jsonio.read_json(f)
     if isinstance(old, dict) and old.get('dirs') == ds and max(map(_mt, ds), default=0) < old.get('built', 0):
         return old
-    u, home = use(kit), kit_ws(kit)
+    u = use(kit)
     ent = lambda n: dict(id=n['id'], roles=n['roles'], line=line(n, u), tok=tok(line(n, u)), at=_mt(n['path']), day=n['created'])
-    top = sorted((n for n in live_notes(kit) if n['body'] and ws_ok(n, home, home)), key=lambda n: rank(n, u))   # the hooks run in the kit's workspace
+    top = sorted((n for n in live_notes(kit) if n['body']), key=lambda n: rank(n, u))   # the hooks run in the kit's workspace
     idx = {'dirs': ds, 'built': t0, 'path': [dict(ent(n), globs=globs(n)) for n in top if n['load'] == 'path' and n['kind'] != 'rule' and globs(n)],
            'live': [ent(n) for n in top if n['load'] in ('always', 'start') and not n['repos']]}   # a repo's always notes: its generated CLAUDE.md
     os.makedirs(osp.dirname(f), exist_ok=True)
@@ -393,9 +394,9 @@ def reset_seen(who, kit=None):
 def view(kit=None):
     """<kit>/rules/notes/<level>-<id>.md, the harness's copy of the winners that load always or are path rules (paths: front matter);
     a file is written only when its text changes, a stale one removed. The file names."""
-    d, want, home = osp.join(kit or paths.KIT_DIR, 'rules', 'notes'), {}, kit_ws(kit)
+    d, want = osp.join(kit or paths.KIT_DIR, 'rules', 'notes'), {}
     for n in live_notes(kit):
-        if n['body'] and n['status'] == 'ok' and ws_ok(n, home, home) and ((n['load'] == 'always' and not n['repos']) or (n['load'] == 'path' and n['kind'] == 'rule' and globs(n))):   # a repo's always notes: its CLAUDE.md
+        if n['body'] and n['status'] == 'ok' and ((n['load'] == 'always' and not n['repos']) or (n['load'] == 'path' and n['kind'] == 'rule' and globs(n))):   # a repo's always notes: its CLAUDE.md
             fm = ['---', 'paths:'] + [f'  - "{g}"' for g in globs(n)] + ['---'] if n['load'] == 'path' else []
             want[f"{n['level']}-{n['id']}.md"] = '\n'.join(fm + [f"<!-- generated from note {n['level']}/{n['id']}: kitbag.py note edit {n['id']} -->", n['body'], ''])
     for f, text in want.items():
@@ -562,13 +563,13 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
              project=project, source=source, status='ok' if source.split(':')[0] in OWNERS else 'new', protect=bool(protect), created=today(), updated=today(), hits=1, body=body,
              workspace=osp.abspath(workspace).replace('\\', '/') if workspace else '')
     _write(osp.join(d, nid + '.md'), n)
-    msg = f"SAVED {level}/{nid} ({load}; {scope_text(n)}) live"
+    low = [x for x in notes if x['id'] == nid and LEVELS.index(x['level']) < LEVELS.index(level)]
+    ok_low = [x for x in low if x['status'] == 'ok'] if n['status'] == 'new' else []
+    msg = f"SAVED {level}/{nid} ({load}; {scope_text(n)}) " + ('waiting (not loaded)' if ok_low else 'live')
     if opp:
         win = 'this note' if nid not in losers([n, opp]) else f"{opp['level']}/{opp['id']}"
         msg += f" · CONFLICT? {opp['level']}/{opp['id']} says the opposite: only {win} loads until /tidy or the owner retires one (note retire <id> --why)"
     msg += ' · pending: /tidy lands it in the kit repo' if pend else ' · commit it: kitbag.py note push' if level in ('org', 'project') and osp.isdir(config.org_dir(kit)) else ''
-    low = [x for x in notes if x['id'] == nid and LEVELS.index(x['level']) < LEVELS.index(level)]
-    ok_low = [x for x in low if x['status'] == 'ok'] if n['status'] == 'new' else []
     msg += (f" · waits behind {ok_low[-1]['level']}/{nid} (ok): a new note replaces it once /tidy or the owner reviews it" if ok_low
             else f" · replaces {low[-1]['level']}/{nid}" if low else '')
     if replaces:
@@ -649,10 +650,12 @@ def why(nid='', roles=(), phase='', projects=(), kit=None):
     n = next((x for x in top if x['id'] == nid), None)
     if not n:
         return [f'no note {nid}']
-    out = [row(n, u), f"  file {n['path']}" + (' (pending)' if n['pending'] else '')] + [f"  {'replaces' if LEVELS.index(x['level']) < LEVELS.index(n['level']) else 'waits (new, unreviewed)'} {x['level']}/{nid}" for x in low.get(nid, [])]
+    out = [row(n, u), f"  file {n['path']}" + (' (pending)' if n['pending'] else '')] + [f"  {'waits (new, unreviewed)' if x['status'] == 'new' and n['status'] == 'ok' and LEVELS.index(x['level']) > LEVELS.index(n['level']) else 'replaces'} {x['level']}/{nid}"
+                                                                                for x in low.get(nid, [])]
     if roles:
         no = ('load is ' + n['load'] if n['load'] != 'start' else 'empty body: it only switches a lower note off' if not n['body']
-              else 'scope does not match: ' + scope_text(n) if not matches(n, roles, phase, projects) else 'cut by the cap' if n in cut else '')
+              else 'scope does not match: ' + scope_text(n) if not matches(n, roles, phase, projects)
+              else 'workspace ' + n['workspace'] if not ws_ok(n, kit_ws(kit), kit_ws(kit)) else 'cut by the cap' if n in cut else '')
         out.append(f"  step 0 of {','.join(roles)}: " + (f'no ({no})' if no else 'yes'))
     return out
 
@@ -751,7 +754,7 @@ def lessons_to_notes(text, days, source, taken):
 MEMORY_KIND = {'feedback': 'decision', 'user': 'preference', 'project': 'fact', 'reference': 'fact'}   # harness memory type -> note kind
 
 
-def memory_note(text, folder_name, workspace, source):
+def memory_note(text, folder_name, workspace, source, home=''):
     """One harness memory file -> (note, refusal): '_global' reference -> machine, other '_global' -> user, a project folder -> user with its
     workspace; feedback = owner words: a protected decision (step 0 in its workspace, else note find); facts and preferences: note find."""
     m = re.match(r'^---\r?\n(.*?)\r?\n---[ \t]*\r?\n?(.*)$', text or '', re.S)
@@ -767,7 +770,8 @@ def memory_note(text, folder_name, workspace, source):
     kind = MEMORY_KIND.get(fm.get('type', ''), 'fact')
     day = (fm.get('updated') or today())[:10]
     nid = re.sub(r'[^a-z0-9-]+', '-', fm.get('name', '').lower()).strip('-')[:49]
-    own = folder_name != '_global'   # a global protected start note with no role would sit in every kit role's step-0 cap (START-BUDGET)
+    own = folder_name != '_global' and not (home + '/').startswith(ws_norm(workspace) + '/')   # a role-less protected start note loading in the
+    # kit's workspace would sit in every kit role's step-0 cap (START-BUDGET): there it is note find
     return dict(id=nid or new_id(body, set()), kind=kind, load='start' if kind == 'decision' and own else 'find', roles=[], phases=[], project='', source=source,
                 status='ok', protect=kind == 'decision', created=day, updated=day, hits=1, body=body,
                 level='machine' if folder_name == '_global' and fm.get('type') == 'reference' else 'user',
@@ -779,20 +783,24 @@ def migrate_memory(src, kit=None):
     if not osp.isfile(osp.join(src, 'MEMORY.md')):
         return 2, f'note migrate memory: no MEMORY.md in {src}'
     wss = dict(re.findall(r'<!--\s*notes in ([^/\s]+)/:\s*(.+?)\s*-->', jsonio.read_text(osp.join(src, 'MEMORY.md')) or ''))
-    have = {(n['level'], n['id']) for n in load_all(kit)}
+    old, home = {n['id']: n for n in load_all(kit)}, kit_ws(kit)
     out, tot = [], [0, 0, 0, 0]   # in, notes, already there, refused
     for fo in sorted(x for x in os.listdir(src) if osp.isdir(osp.join(src, x))):
         files = sorted(f for f in os.listdir(osp.join(src, fo)) if f.endswith('.md'))
         got, refused, by = 0, [], {}
         for f in files:
-            n, why = memory_note(jsonio.read_text(osp.join(src, fo, f)) or '', fo, wss.get(fo, ''), 'migrated:memory')
+            n, why = memory_note(jsonio.read_text(osp.join(src, fo, f)) or '', fo, wss.get(fo, ''), 'migrated:memory', home)
             if not n:
                 refused.append(f'{fo}/{f}: {why}')
                 continue
             by[n['level']] = by.get(n['level'], 0) + 1
-            if (n['level'], n['id']) in have:
+            o = old.get(n['id'])
+            if any(x['level'] == n['level'] and x['body'].strip() == n['body'].strip() for x in old.values()):   # migrated before (maybe renamed)
                 tot[2] += 1
                 continue
+            if o:   # another note holds the id: never overwrite or shadow it
+                n['id'] = new_id(n['body'], set(old))
+            old[n['id']] = dict(n)
             _write(osp.join(folder(n.pop('level'), '', kit)[0], n['id'] + '.md'), n)
             got += 1
         tot = [tot[0] + len(files), tot[1] + got, tot[2], tot[3] + len(refused)]

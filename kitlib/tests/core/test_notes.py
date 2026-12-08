@@ -122,24 +122,28 @@ def test_workspace_notes_load_only_in_their_folder(kit_env):
     ids = lambda ws: sorted(x.split(']')[0][3:] for x in notes.inject_start([], ws=ws).splitlines()[1:])
     assert ids(away) == ['away-rule', 'mine'] and ids(home) == ['here-tip', 'mine']
     assert notes.save('only in the other folder too', ['devy'], workspace=away, level='kit')[0] == 2
+    _note('here-tip', 'the same id for the other folder', level='user', roles=[], workspace=away)
+    assert ids(home) == ['here-tip', 'mine'] and 'a kit tip' in notes.inject_start(['devy'])   # another folder's note never hides this one's
+    assert not notes.ws_ok({'workspace': home, 'roles': []}, home + '2', home) and notes.ws_ok({'workspace': home, 'roles': []}, notes.ws_norm(home + '/x'), home)
 
 
 def test_memory_migrate_maps_levels_and_counts(kit_env, tmp_path):
     from _kit import notes
     fm = lambda name, typ, body: f'---\nname: {name}\ndescription: "{name} hook"\nmetadata:\n  type: {typ}\n  updated: 2026-11-01\n---\n{body}\n'
-    (tmp_path / 'MEMORY.md').write_text('## Project: app<!-- notes in app/: D:\\Work\\App -->\n', encoding='utf-8')
+    (tmp_path / 'MEMORY.md').write_text('<!-- notes in app/: D:\\Work\\App -->\n<!-- notes in web/: D:\\Work\\Web -->\n', encoding='utf-8')
     for fo, name, typ, body in (('_global', 'disk-tool', 'reference', 'the disk report script'), ('_global', 'soft-colours', 'feedback', 'muted colours'),
                                 ('app', 'no-bench', 'feedback', 'ask before a benchmark'), ('app', 'leak', 'project', 'password: hunter22secret'),
-                                ('lost', 'x', 'user', 'no folder in the index')):
+                                ('web', 'no-bench', 'feedback', 'never run the web load test'), ('lost', 'x', 'user', 'no folder in the index')):
         (tmp_path / fo).mkdir(exist_ok=True)
         (tmp_path / fo / f'{name}.md').write_text(fm(name, typ, body), encoding='utf-8')
     rc, msg = notes.migrate('memory', src=str(tmp_path))
-    assert rc == 0 and 'memory: 5 in, 3 notes, 0 already there, 2 refused, 0 dropped' in msg, msg
+    assert rc == 0 and 'memory: 6 in, 4 notes, 0 already there, 2 refused, 0 dropped' in msg, msg
     got = {n['id']: n for n in notes.load_all()}
+    assert len([n for n in got.values() if 'bench' in n['body'] or 'load test' in n['body']]) == 2   # one file name in two folders: two notes
     assert got['disk-tool']['level'] == 'machine' and got['disk-tool']['load'] == 'find'
     assert got['soft-colours']['protect'] and got['soft-colours']['kind'] == 'decision' and got['soft-colours']['load'] == 'find'   # never in every role's cap
     assert got['no-bench']['workspace'] == 'D:/Work/App' and got['no-bench']['load'] == 'start' and 'leak' not in got and 'x' not in got
-    assert 'memory: 5 in, 0 notes, 3 already there' in notes.migrate('memory', src=str(tmp_path))[1]   # a rerun writes nothing twice
+    assert 'memory: 6 in, 0 notes, 4 already there' in notes.migrate('memory', src=str(tmp_path))[1]   # a rerun writes nothing twice
 
 
 def test_pending_folds_into_worktree_notes(kit_env, monkeypatch):
