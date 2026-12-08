@@ -7,8 +7,8 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L348 hook · L523 write · L820 tidy · L954 migrate · L1258 render"""
-import json, os, re, time
+Sections: L16 model · L161 select · L368 hook · L543 write · L840 tidy · L974 migrate · L1278 render"""
+import hashlib, json, os, re, time
 import os.path as osp
 
 from _kit import config, jsonio, log, paths, proc
@@ -336,8 +336,28 @@ def inject_start(roles, phase='', projects=(), kit=None, ws='', over=None):
     """The whole step-0 text (`note inject --event start`): the roles' start notes, rules first; START-BUDGET counts it.
     No roles: a session in folder <ws> outside the kit's workspace (its workspace notes and the person's and machine's).
     The main session's roles: health printed their bound notes at SessionStart and prints them again after a compaction."""
-    hooked = bool(roles) and sorted(roles) == sorted(agent_roles('', kit))
+    hooked = bool(roles) and sorted(roles) == sorted(agent_roles('', kit)) and bound_shown(bound(roles, phase, projects, kit, ws), kit)
     return start_text(roles, phase, projects, kit, ws=ws, over=over, hooked=hooked)
+
+
+HOOK_CTX_CAP, BOUND_FRESH = 10000, 3600   # chars of hook context the harness shows inline; seconds a health stamp counts
+
+
+def _bound_file(kit=None):
+    return osp.join(paths.kit_path('cache', kit=kit), 'bound-shown.json')
+
+
+def bound_stamp(lines, kit=None):
+    """health: the main session's bound lines went out whole in its SessionStart context (a hash + when)."""
+    os.makedirs(osp.dirname(_bound_file(kit)), exist_ok=True)
+    jsonio.write_atomic(_bound_file(kit), json.dumps({'hash': hashlib.sha1('\n'.join(lines).encode('utf-8')).hexdigest(), 'at': time.time()}))
+
+
+def bound_shown(lines, kit=None):
+    """True when health stamped these exact lines within BOUND_FRESH (else step 0 prints them: a failed or cut hook never hides a rule)."""
+    s = jsonio.read_json(_bound_file(kit))
+    return (isinstance(s, dict) and s.get('hash') == hashlib.sha1('\n'.join(lines).encode('utf-8')).hexdigest()
+            and time.time() - float(s.get('at') or 0) < BOUND_FRESH)
 
 
 def protected_cut(roles, phase='', projects=(), kit=None, over=None):

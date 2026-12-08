@@ -1766,13 +1766,21 @@ def health(*, flow=False, fetch=False, checks=False):
     msgs += hooks.run('health_lines')   # weekly audit nudge, mirrors, org, orphans, ...
     rf = osp.join(kit, 'ROUTER.md')
     router = (jsonio.read_text(rf) or '').strip() if osp.exists(rf) else ''
+    try:   # mode-only blocks: only while their settings hold (an error: the whole file)
+        from _kit import notes
+        router = notes.when_blocks(router)
+    except Exception as e:
+        print(f'health: when blocks: {e}', file=sys.stderr)
     try:   # always notes bound to roles: the main session's (bossy); a subagent's after its compaction (its step 0 printed them first)
         from _kit import notes
-        router = notes.when_blocks(router)   # mode-only blocks: only while their settings hold
         hk = hook if isinstance(hook, dict) else {}
         if not hk.get('agent_id') or hk.get('source') == 'compact':
-            got = notes.bound(notes.agent_roles(str(hk.get('agent_type') or '') if hk.get('agent_id') else ''))
-            router += ('\n\n## Owner rules bound to your role (notes; they bind)\n' + '\n'.join(got)) if got else ''
+            main = not hk.get('agent_id')
+            got = notes.bound(notes.agent_roles(str(hk.get('agent_type') or '') if not main else ''))
+            head = ('## Owner rules bound to your role (notes; they bind)\n' + '\n'.join(got)) if got else ''
+            router = '\n\n'.join(x for x in (head, router) if x)   # first: the hook context cap never cuts a binding rule
+            if main and got and len(head) < notes.HOOK_CTX_CAP:
+                notes.bound_stamp(got)   # bossy step 0 then points here instead of printing them again
     except Exception as e:
         print(f'health: bound notes: {e}', file=sys.stderr)
     text = (' | '.join(str(m) for m in msgs) + ' (bossy Events)') if msgs else ''

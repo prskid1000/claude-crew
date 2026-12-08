@@ -28,8 +28,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L44 coverage · L62 paths · L75 state · L123 the one name normaliser (owner 2026-11-25) · L304 kitlog · L422 load ·
-  L1084 lint · L1500 lint command · L1818 audit · L1950 registry · L2013 runOn · L2072 tools · L2160 parity · L2859 arch lint ·
-  L3096 prose · L3203 code · L3395 sections · L3543 budget · L3592 migrate · L3856 plugins · L4000 state lint · L4193 main"""
+  L1085 lint · L1501 lint command · L1819 audit · L1951 registry · L2014 runOn · L2073 tools · L2161 parity · L2860 arch lint ·
+  L3097 prose · L3204 code · L3396 sections · L3544 budget · L3594 migrate · L3858 plugins · L4002 state lint · L4195 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -526,9 +526,10 @@ def skill_start_tokens(k, agent, skill):
         if name:
             i = next((j for j, x in enumerate(ls) if re.match(rf'(#+ |\*\*){re.escape(name)}\b', x)), None)
             lv = len(ls[i]) - len(ls[i].lstrip('#')) if i is not None else 0
-            stop = (lambda x: re.match(rf'#{{1,{lv}}} ', x)) if lv else (lambda x: not x.strip() or x.startswith('#'))
+            stop = (lambda x: re.match(rf'#{{1,{lv}}} ', x)) if lv else (lambda x: x.startswith(('#', '**')))
         elif a:
-            i = next((j for j, x in enumerate(ls) if x.startswith(f'{a}. ')), None)
+            s0 = next((j for j, x in enumerate(ls) if re.match(r'#+ .*\bSteps\b', x)), 0)   # the numbered list under the Steps heading
+            i = next((j for j in range(s0, len(ls)) if ls[j].startswith(f'{a}. ')), None)
             stop = lambda x, b=str(int(b or a) + 1): x.startswith((f'{b}. ', '#'))
         else:
             i = next((j for j, x in enumerate(ls) if x.startswith(f'| {row} |')), None)
@@ -3555,7 +3556,8 @@ def budget_modes(k, flags):
     over = sorted({f'{r} in {m}' for m, per in rows.items() for r, t in per.items() if t > instr_cap(k.dir, 'start', START_CAP)})
     tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
     print(f'INFO not in a start row: the agent-type listing ~{sum(tok(frontmatter(k.texts.get(f, "")).get("description", "")) for f in k.files if re.match(r"agents/[^/]+[.]md$", f))} '
-          f'tokens (roles with the Agent tool) · the main session\'s health context: ROUTER.md {tok(notes.when_blocks(k.texts.get("ROUTER.md", ""), k.dir))} (when blocks rendered) + status')
+          f'tokens (roles with the Agent tool) · the main session\'s health context: ROUTER.md {tok(notes.when_blocks(k.texts.get("ROUTER.md", ""), k.dir))} (when blocks rendered) '
+          f'+ bound notes {tok(chr(10).join(notes.bound(notes.agent_roles("", k.dir))))} + status')
     if isinstance(flags.get('--json'), str):
         from _kit import jsonio
         jsonio.write_atomic(flags['--json'], json.dumps(rows, indent=1) + '\n')

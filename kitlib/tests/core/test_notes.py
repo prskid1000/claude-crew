@@ -174,14 +174,14 @@ def test_skill_start_counts_the_named_parts(monkeypatch):
     from helpers import kit_import_path
     kit_import_path('bossy')
     kb = importlib.import_module('kitbag')
-    skill = '\n' * 40 + '## Steps\n1. a\n2. b\n3. c\n## Events\n| E5 | ee |\n| E6 | ff |\n**Rule** rr\nmore\n\n' + 'z' * 400
+    skill = '\n' * 39 + '1. early\n## Steps\n1. a\n2. b\n3. c\n## Events\n| E5 | ee |\n| E6 | ff |\n**Rule** rr\n\nmore\n**Next** ' + 'z' * 400
     monkeypatch.setattr(kb, 'read', lambda p: skill)
     k = lambda line: type('K', (), {'dir': 'kit', 'texts': {'agents/x.md': line}})()
     whole = (len(skill) + 3) // 4
     assert kb.skill_start_tokens(k('`<kit>/skills/s/SKILL.md`, follow it'), 'x', 's') == whole   # no part named: the whole file
     assert kb.skill_start_tokens(k('`<kit>/skills/s/SKILL.md` "Nope"'), 'x', 's') == whole   # a part that matches nothing: whole
     part = kb.skill_start_tokens(k('`<kit>/skills/s/SKILL.md` Steps 1-2, E5 and "Rule"'), 'x', 's')
-    assert part == (len('\n' * 39 + '\n1. a\n2. b\n| E5 | ee |\n**Rule** rr\nmore') + 3) // 4   # top 40 lines + each part
+    assert part == (len('\n' * 39 + '1. early\n1. a\n2. b\n| E5 | ee |\n**Rule** rr\n\nmore') + 3) // 4   # top 40 lines + each part (steps under ## Steps)
 
 
 def test_cost_run_sums_each_steps_own_always(monkeypatch, capsys):
@@ -560,5 +560,7 @@ def test_rule_items_migrate_bind_roles_and_replace_by_id(kit_env, tmp_path):
     _note('tip', 'alpha beta gamma delta')
     txt = notes.start_text(['devy'], cap=1)   # bound notes never meet the start cap
     assert '[merge]' in txt and '[sql]' in txt and '[tip]' not in txt and '(1 more' in txt, txt
-    main = notes.inject_start(['bossy'])   # the main session: SessionStart printed its bound notes, step 0 points there
+    assert '[review]' in notes.inject_start(['bossy'])   # no health stamp (hook failed or cut): step 0 prints them
+    notes.bound_stamp(notes.bound(['bossy']))   # health sent them whole: step 0 points there
+    main = notes.inject_start(['bossy'])
     assert '[review]' not in main and '(3 owner rules bound to your role' in main, main
