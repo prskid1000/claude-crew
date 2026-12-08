@@ -469,7 +469,7 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
         return 2
     raw = _read(args_file).rstrip('\r\n')
     got = paths.fnv(raw)
-    if fnv and got != fnv.strip().lower():
+    if fnv and got != fnv.strip().lower() and not canon:
         print(f'MISMATCH: the file hashes to {got}, not {fnv} ({len(raw)} chars): write the args again, byte for byte')
         return 1
     try:
@@ -477,11 +477,12 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
     except ValueError as e:
         print(f'MISMATCH: not valid JSON ({e})')
         return 1
-    if canon:
+    if canon:   # same values, other bytes (escapes, spacing): recorded under the workflow's -Fnv, the one its transcript names
         cg = args_canon(a)
         if cg != canon.strip().lower():
             print(f'MISMATCH: the args file differs from the args this workflow runs with (canon {cg}, workflow {canon}): it holds other args; rewrite it from the launch args')
             return 1
+        got = fnv.strip().lower() or got
     from _kit import proc
     leaf, ad = _leaf(script), a if isinstance(a, dict) else {}
     rec = {'script': osp.join(paths.KIT_DIR, 'workflows', leaf), 'run': run, 'args': a, 'argsRaw': raw, 'runDir': run_dir or ad.get('runDir'),

@@ -66,7 +66,7 @@ as your agent definition says (advocate models: ${DM.join(', ') || MODELS.debate
   say(a, `debate (${d.trigger}) on ${d.item}: ${id ? `decision ${id}` : 'failed, plain ask'}`)
   if (id) return id
  }
- return did(await runStep(`python -X utf8 ${ORCH} decide ask -Run ${RUN} -Agent ${a.id} -Context "${cl(d.why || `${d.trigger || 'a review'} left 2 valid paths`, 200)}" ${arg}${d.recommend ? ` -Recommend ${d.recommend}` : ''}`, `decide:${a.id}`, ph, DOK))
+ return did(await runStep(`python -X utf8 ${ORCH} decide ask -Run ${RUN} -Agent ${a.id} -Context "${cl(d.why || `${d.trigger || 'a review'} left 2 valid paths`, 200)}" ${arg} -Recommend ${/^[AB]$/.test(d.recommend) ? d.recommend : 'A'}`, `decide:${a.id}`, ph, DOK))
 }
 // producers open: consumers wait
 async function waitMerged(wait, label, tries = WAIT_SLICES) {
@@ -96,8 +96,9 @@ async function ship(a, x) {
  const open = toShip(x.report), cons = open.filter(isConsumer)
  const pairs = cons.flatMap((c) => open.filter(isProducer).map((p) => `${c.url}>${p.url}`))
  if (pairs.length) {
-  const reg = await runStep(`python -X utf8 ${ORCH} track add -Task <task id: the MR title after the tracker tag, else the branch> -Mrs '${(cons[0] || open[0]).url}' -MergeAfter '${pairs.join(',')}'`,
-   `order:${a.id}`, 'Fix', { ok: 'when its last line lists "merge-after:"' })
+  const tid = String(ls(a.tasks)[0] || AREA_TASK[a.id] || a.task || A.task || a.branch || '').replace(/['"`$\r\n]/g, '').trim()
+  const reg = tid ? await runStep(`python -X utf8 ${ORCH} track add -Task '${tid}' -Mrs '${(cons[0] || open[0]).url}' -MergeAfter '${pairs.join(',')}'`,
+   `order:${a.id}`, 'Fix', { ok: 'when its last line lists "merge-after:"' }) : { ok: false, output: `no task id for area ${a.id} (args agents[].tasks, task or branch)` }
   if (!reg || !reg.ok || !/merge-after:/.test(reg.output)) return { ...x, mergeOrderHeld: true, shipFindings: [BLOCK(open, `Merge order not registered (${reg ? reg.output : 'the step returned nothing'}): nothing merged.`, `bossy.py track add -Task <id> -MergeAfter '${pairs.join(',')}', then devtools.py merge`)] }
  }
  const go = async () => { const s = await agent(shipPrompt(a, x.report), { label: `ship:${a.id}`, phase: 'Fix', schema: REPORT, agentType: 'devy', ...pick('ship'), effort: 'low' })

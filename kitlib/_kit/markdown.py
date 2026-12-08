@@ -110,13 +110,16 @@ def overlap(a, b):
 def format_doc(kind=None, data=None, many=None):
     """Render documents via `kitbag.py doc batch` using assets/formats.json templates."""
     import contextlib, json, os, os.path as osp
-    from . import os_, paths, proc
+    import time
+    from . import os_, params, paths, proc
     jobs = many if many else [{'kind': kind, 'data': data}]
     tmp = os_.new_temp_file('.json')
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(jobs, f, separators=(',', ':'))
     try:
-        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'doc', 'batch', '--data', tmp], timeout=120)
+        t0 = time.monotonic()
+        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'doc', 'batch', '--data', tmp], timeout=params.param('reports.docTimeoutSec'))
+        params.add_obs('reports.docTimeoutSec', time.monotonic() - t0, '', 'timeout' if r.timed_out else 'ok', 120)
     finally:
         with contextlib.suppress(OSError):
             os.remove(tmp)

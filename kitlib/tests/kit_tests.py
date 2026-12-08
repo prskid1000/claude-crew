@@ -3,7 +3,7 @@ change since origin/main (the pre-push gate requires the same pick), or named ar
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker core[,crafty]] [--set essential|extended|all] [--full] [--slow] [--detail] [--detached]
  (none): the picked areas with their why and WARN lines, plus the `real` tests of each picked file's marker folder ("real smoke").
  An area = one kitlib/tests/<folder>/test_<name>.py (folder core, runner, compare or <pkg>_tests; area name: _ as -).
- rule-full-near (owner 2026-12-01, 2026-12-04): --full, --set, --marker and over kitTests.maxAreas areas left to run (a pick too) run only with
+ rule-full-near (owner 2026-12-01, 2026-12-04): --full, --set, --marker and over kitTests.maxAreas areas left to run (a pick: --area chunks of that many, in turn) run only with
  KIT_TESTS_WIDE=idle (the idle run) or KIT_TESTS_WIDE=1 outside an agent session (no CLAUDECODE); else exit 2. A pick or --area run reuses an area
  green on a tree whose differences it does not touch (the push gate's rule: kit_admin.reusable_areas); a pick stops at the first failure (-x).
  One run at a time: slots in <state>/kit-tests (run.lock.N), a wide run takes all; queued 60 min -> exit 3.
@@ -401,6 +401,19 @@ def drive_roots():
 
 
 # ---- main
+def run_chunks(areas, o, out, runner=None):
+    """An impact pick over kitTests.maxAreas: --area runs of at most that many areas, in turn (each counts for the push gate); -> the first non-zero exit, else 0."""
+    n, runner = max(1, int(param('kitTests.maxAreas', 10))), runner or run
+    flags = [f for f, on in (('--slow', o.slow), ('--detail', o.detail)) if on]
+    chunks = [areas[i:i + n] for i in range(0, len(areas), n)]
+    for i, chunk in enumerate(chunks, 1):
+        out(f'chunk {i} of {len(chunks)} (kitTests.maxAreas {n}): {",".join(chunk)}')
+        code = runner(['--area', ','.join(chunk), *flags], out)
+        if code:
+            return code
+    return 0
+
+
 def run(argv=None, out=print):
     """One run: returns the exit code (see the header)."""
     import argparse
@@ -472,6 +485,8 @@ def run(argv=None, out=print):
         out(f'reused: {len(reused)} area(s) green on a tree whose differences none of them touch (the push gate\'s rule): {",".join(reused)}')
     areas = [a for a in areas if a not in reused]
     msg = refuse_wide(False, '', len(areas), False) if narrow else ''
+    if msg and kind == 'pick':   # the refusal's own advice, done here (6x friction: agents split picks by hand)
+        return run_chunks(areas, o, out)
     if msg:
         out(msg)
         return 2
