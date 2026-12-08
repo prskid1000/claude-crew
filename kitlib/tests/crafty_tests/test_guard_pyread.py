@@ -120,9 +120,9 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     run_cmd = f'python -X utf8 {(wk / "s1.py").as_posix()}'
     assert 'kitlib' in gs.check_script_faults({'raw': run_cmd, 'rw': run_cmd, 'hook': {'tool_name': 'Bash', 'cwd': d}})
     assert gs.py_script_miss(str(wk / 's2.py'), "import sys; sys.path.insert(0, '.')\nfrom pokey.lib import browser") is None   # cwd unknown: no guess
-    ls_cmd = 'ls -d /u/p/*Codebase* 2>&1'
-    hint = gs.check_base_tools({'raw': ls_cmd, 'rw': ls_cmd, 'hook': {'tool_name': 'Bash', 'cwd': d}})
-    assert 'u/p"' in hint and '/2/' not in hint   # a rooted pattern, not <cwd>/2/u/p
+    ls_cmd = f'ls -d {tmp_path.as_posix()}/q/*Codebase* 2>&1'
+    hint = gs.check_base_tools({'raw': ls_cmd, 'rw': ls_cmd, 'hook': {'tool_name': 'Bash', 'cwd': (tmp_path / 'work').as_posix()}})
+    assert f'path "{tmp_path.as_posix()}/q"' in hint   # a rooted pattern, not <cwd>/2/<pattern dir>
     for c in (['init', '-q', '-b', 'rel/next-support'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x']):
         subprocess.run(['git', '-C', d, *c], check=True)
     assert gs.rev_miss(['rev-parse', '--short', 'rel/next-s'], d, False) == ('rel/next-s', d, ['rel/next-support'])
