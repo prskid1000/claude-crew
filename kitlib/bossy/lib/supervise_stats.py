@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers live in supervise_resources (`write_
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22 helpers · L142 gate · L253 waits · L341 cpu · L464 writes (owner 2026-11-18 · L1338 flags · L1394 shells ·
-  L1550 parity + faults · L1630 cards · L3520 page assets
+  L1550 parity + faults · L1634 cards · L3524 page assets
 """
 import datetime, html, json, os, re, sys, time
 import os.path as osp
@@ -1597,7 +1597,9 @@ def supervise_flags_faults(auto_fix=False, sw=None):
     cf = osp.join(paths.kit_path('cache', create=True), 'faults-next.json')
     c = jsonio.read_json(cf)
     nt = int((time.time() + 62135596800) * 1e7)   # .NET UTC ticks: the ps1 writer's cache stays readable
-    if isinstance(c, dict) and c.get('ticks') and (nt - int(c['ticks'])) / 6e8 < param('scriptFaults.scanMinutes'):
+    kit = config.conf().kit
+    head = proc.run_exe('git', ['-C', kit, 'rev-parse', 'HEAD'], 30).out.strip()
+    if isinstance(c, dict) and c.get('ticks') and c.get('head') == head and (nt - int(c['ticks'])) / 6e8 < param('scriptFaults.scanMinutes'):
         n, top = int(num(c.get('n'))), str(c.get('top') or '')
     else:
         out = str(_kitbag('faults', 'next', '--n', '1', timeout=240).out or '')
@@ -1605,9 +1607,11 @@ def supervise_flags_faults(auto_fix=False, sw=None):
         if not m:
             return []
         n, top = int(m.group(1)), re.sub(r' · .*$', '', re.split(r'\r?\n', out)[0])
-        jsonio.write_atomic(cf, json.dumps({'ticks': nt, 'n': n, 'top': top}, separators=(',', ':')))
-    if n and proc.run_exe('git', ['-C', config.conf().kit, 'rev-list', '--count', 'HEAD..origin/main', '--', 'kitlib/bossy/kitbag_admin.py'], 30).out.strip() not in ('', '0'):
-        return []   # the clone lags origin's fault table: its open items may be closed there (kitty-script-9: 6 of 6 were)
+        jsonio.write_atomic(cf, json.dumps({'ticks': nt, 'head': head, 'n': n, 'top': top}, separators=(',', ':')))
+    lag = proc.run_exe('git', ['-C', kit, 'rev-list', '--count', 'HEAD..origin/main', '--', 'kitlib/bossy/kitbag_admin.py'], 30).out.strip() if n else ''
+    if lag.isdigit() and int(lag):   # its open items may be closed there (kitty-script-9: 6 of 6 were); a git error: ACT as before
+        return [{'level': 'WATCH', 'what': f"SCRIPT-FAULTS held: the live clone lags origin/main by {lag} commit(s) on its fault table ({n} open may be closed there)",
+                 'action': 'Pull the live clone (git -C <kit> pull --ff-only) when nothing runs; the next tick rescans.'}]
     if n:
         return [{'level': 'ACT', 'what': f"SCRIPT-FAULTS: {n} open recurring failure(s) of agents' commands, no fault kitty live (top: {top})",
                  'action': 'Spawn ONE kitty (kind fix, subject script-faults, low priority): kitbag.py faults next --n 5; per class a guard (crafty lib/guard_scripts.py), helper, lint or doc line, its prevention + since in kitbag_admin.py FAULT_CLASSES, a test each, bossy.py learn; push (bossy K1).'}]
