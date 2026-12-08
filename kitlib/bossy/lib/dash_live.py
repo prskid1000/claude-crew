@@ -1,9 +1,9 @@
 """Dashboard files and live refresh (port of bossy/lib/dash_live.py; owner 2026-12-03, disk writes; kit-admin.md
 "Dashboard"): the cheap collectors both entry points share (dash_live), the local server's Runs refresh (update_dash_sections; bossy.py
 supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack; Runs' folded
-group bodies in runs-lz.js, loaded on first open: lazy_split, LZ_JS), the shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
+group bodies in runs-lz-<version>.js, one per group, loaded on first open: lazy_split, lz_shards, LZ_JS), the shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
-Sections: L15 collect · L97 json · L180 files · L412 rows · L469 live
+Sections: L15 collect · L97 json · L180 files · L448 rows · L505 live
 """
 import collections, json, os, re
 import os.path as osp
@@ -205,7 +205,7 @@ def sec_pack(html):
     return {'h': h, 't': tl}
 
 
-LAZY = ('runs',)   # sections whose folded groups load on first open (<name>-lz.js): Runs was 4.4 MB, mostly folded rows
+LAZY = ('runs',)   # sections whose folded groups load on first open (<name>-lz-<version>.js): Runs was 4.4 MB, mostly folded rows
 LAZY_MIN = 2000   # a smaller folded body stays inline
 
 
@@ -243,13 +243,29 @@ def lazy_split(html, min_len=LAZY_MIN):
 
 
 def lz_text(sk, bodies):
-    """A lazy file's text kcLz(name, {gid: packed body}, tooltips, version) and its version (a hash of the bodies)."""
+    """A lazy file's text kcLz(<sk>-lz-<version>, {gid: packed body}, tooltips, version) and its version (a hash of the bodies)."""
     gids = list(bodies)
     lz = sec_pack('\x00'.join(bodies[g] for g in gids))
     t = f"{_js(dict(zip(gids, lz['h'].split(chr(0)))))},{_js(lz['t'])}"
     v = paths.hash_text(t)[:10]
     t = t.replace(' data-lz=1 data-g=', f' data-lz={v} data-g=')   # nested groups carry it too
-    return f'kcLz({_js(sk)},{t},{_js(v)})', v
+    return f'kcLz({_js(f"{sk}-lz-{v}")},{t},{_js(v)})', v
+
+
+def lz_shards(sk, html, bodies):
+    """One lazy file per folded group body, named by its version (nested versions inside, so a change moves its parents' small shells
+    too): a live tick rewrites only the groups that changed (one runs-lz.js was 5 MB a tick) -> (html with versions, {file name: text})."""
+    files, ver = {}, {}
+
+    def mark(b):
+        return re.sub(r" data-lz=1 data-g='([^']+)'", lambda m: f" data-lz={version(m.group(1))} data-g='{m.group(1)}'" if m.group(1) in bodies else m.group(0), b)
+
+    def version(g):
+        if g not in ver:
+            txt, ver[g] = lz_text(sk, {g: mark(bodies[g])})
+            files[f'{sk}-lz-{ver[g]}.js'] = txt
+        return ver[g]
+    return mark(html), files
 
 
 def lazy_fill(html, bodies):
@@ -263,17 +279,22 @@ def lazy_fill(html, bodies):
 
 LZ_JS = r"""(function(){var d=document,Z={},W={};window.kcLz=function(n,m,t,v){Z[n]=[m,t,v];var p=W[n]||[];W[n]=0;p.forEach(function(f){f()})};
 function sn(g){var s=g.closest('details.sec');return s?s.id.slice(4):''}
-function need(n,f){if(Z[n])return f(0);if(W[n])return W[n].push(f);W[n]=[f];var s=d.createElement('script');s.src='/supervise-data/'+n+'-lz.js';s.onerror=function(){var p=W[n]||[];W[n]=0;p.forEach(function(c){if(c.e)c.e()})};d.head.appendChild(s)}
+function key(g){return sn(g)+'-lz-'+g.getAttribute('data-lz')}
+function need(n,f){if(Z[n])return f(0);if(W[n])return W[n].push(f);W[n]=[f];var s=d.createElement('script');s.src='/supervise-data/'+n+'.js';s.onerror=function(){var p=W[n]||[];W[n]=0;p.forEach(function(c){if(c.e)c.e()})};d.head.appendChild(s)}
+function every(s,f){var k={};s.querySelectorAll('.rgg[data-lz]').forEach(function(g){k[key(g)]=1});var a=Object.keys(k),c=a.length,got=0,bad=0;if(!c)return f(0);
+ a.forEach(function(n){var cb=function(x){if(x!==0)got=1;if(--c==0)(bad&&f.e?f.e:f)(got?undefined:0)};cb.e=function(){bad=1;cb()};need(n,cb)})}
 function rs(x){var v=null;try{v=localStorage.getItem('kc-'+x.dataset.g)}catch(e){}if(v===null)return;x.classList.toggle('cl',v=='1');var b=x.querySelector(':scope>.gk .rtg,:scope>.gk .rgb');if(b)b.setAttribute('aria-expanded',v!='1')}
-function put(g,all){var z=Z[sn(g)],h=z&&z[2]==g.getAttribute('data-lz')?z[0][g.dataset.g]:null;if(!g.hasAttribute('data-lz'))return;g.removeAttribute('data-lz');
+function put(g,all){var z=Z[key(g)],h=z&&z[2]==g.getAttribute('data-lz')?z[0][g.dataset.g]:null;if(!g.hasAttribute('data-lz'))return;g.removeAttribute('data-lz');
  g.insertAdjacentHTML('beforeend',h==null?"<p class='m kc-miss'>newer data: reload the page</p>":KC_EX([h,z[1]]));g.querySelectorAll('.rgg[data-g]').forEach(rs);
- g.querySelectorAll('.rgg[data-lz]').forEach(function(x){if(all||!x.classList.contains('cl'))put(x,all)});if(window.kcKb)kcKb()}
-function fill(g,all){need(sn(g),function(){put(g,all)})}
+ if(!all)g.querySelectorAll('.rgg[data-lz]:not(.cl)').forEach(function(x){fill(x)});if(window.kcKb)kcKb()}
+function fill(g,all){var c=function(){put(g,all)};c.e=c;need(key(g),c)}
+function deep(s,f,got,bad){var c=function(a){if(a!==0)got=1;[].slice.call(s.querySelectorAll('.rgg[data-lz]')).forEach(function(x){if(x.hasAttribute('data-lz'))put(x,1)});
+ if(s.querySelector('.rgg[data-lz]'))return deep(s,f,got,bad);(bad&&f.e?f.e:f)(got?undefined:0)};c.e=function(){bad=1;c()};every(s,c)}
 d.addEventListener('click',function(x){var b=x.target.closest('.rtg,.rgb'),g=b&&b.closest('.rgg');if(g&&g.hasAttribute('data-lz'))fill(g)},true);
-var q;function fq(){q=d.getElementById('q');if(!q||!q.value)return;var g=d.querySelector('.rgg[data-lz]'),n=g&&sn(g),s=d.getElementById('sec-'+n);if(g)need(n,function(a){var x;while(x=s.querySelector('.rgg[data-lz]'))put(x,1);if(a!==0)q.dispatchEvent(new Event('input'))})}
+var q;function fq(){q=d.getElementById('q');if(!q||!q.value)return;var g=d.querySelector('.rgg[data-lz]'),n=g&&sn(g),s=d.getElementById('sec-'+n);if(g)deep(s,function(a){if(a!==0)q.dispatchEvent(new Event('input'))})}
 window.uiOpen=function(n){n=String(n).replace(/^sec-/,'');var s=d.getElementById('sec-'+n);if(!s)return Promise.resolve('no section sec-'+n);s.open=true;if(!s.querySelector('.rgg[data-lz]'))return Promise.resolve('');
- return new Promise(function(ok){var t=setTimeout(function(){ok(n+'-lz.js did not load in 10 s')},10000),cb=function(){try{var x;while(x=s.querySelector('.rgg[data-lz]'))put(x,1);ok('')}catch(e){ok('lazy fill failed: '+e)}finally{clearTimeout(t)}};
- cb.e=function(){clearTimeout(t);ok(n+'-lz.js failed to load')};need(n,cb)})};
+ return new Promise(function(ok){var t=setTimeout(function(){ok(n+'-lz-*.js did not load in 10 s')},10000),cb=function(){clearTimeout(t);ok('')};
+ cb.e=function(){clearTimeout(t);ok(n+'-lz-*.js failed to load')};try{deep(s,cb)}catch(e){clearTimeout(t);ok('lazy fill failed: '+e)}})};
 d.addEventListener('input',function(x){if(x.target.id=='q')fq()},true);d.addEventListener('DOMContentLoaded',function(){d.querySelectorAll('.rgg[data-lz]:not(.cl)').forEach(function(g){fill(g)});fq()})})()"""
 
 
@@ -303,17 +324,25 @@ def write_dash_files(j, d, only=()):
         w['b'] += len(by)
     for sk, html in pt['secs'].items():
         html = lane(html)
+        shards = None
         if sk in LAZY:   # the bodies first: a page that loads the new section finds its groups
-            html, bodies = lazy_split(html)
-            txt, v = lz_text(sk, bodies)
-            put(osp.join(dd, f'{sk}-lz.js'), txt)
-            html = html.replace(' data-lz=1 data-g=', f' data-lz={v} data-g=')   # runs.js changes with its bodies: the swap fires, a mismatched pair is refused
+            html, shards = lz_shards(sk, *lazy_split(html))
+            for f, txt in shards.items():
+                if not osp.isfile(osp.join(dd, f)):   # named by its version: an unchanged group's file is never read or rewritten
+                    put(osp.join(dd, f), txt)
         tm = sec_pack(html)
         put(osp.join(dd, f'{sk}.js'), f"kcSec({_js(sk)},{_js(tm['h'])},{_js(tm['t'])})")
+        if shards is not None:   # after the section: a page still on the old one reloads a group it cannot fill
+            for f in os.listdir(dd):
+                if re.fullmatch(rf'{re.escape(sk)}-lz(-\w+)?\.js', f) and f not in shards:
+                    try:
+                        os.remove(osp.join(dd, f))
+                    except OSError:
+                        pass
     put(osp.join(dd, 'index.html'), lane(pt['shell']))   # every refresh: a kit update's CSS / JS reaches the page with its new sections
     if not only or _OUT:
         for f in os.listdir(dd):   # a section the shell no longer loads
-            if f.endswith('.js') and re.sub(r'-lz$', '', f[:-3]) not in pt['names']:
+            if f.endswith('.js') and re.sub(r'-lz(-\w+)?$', '', f[:-3]) not in pt['names']:
                 try:
                     os.remove(osp.join(dd, f))
                 except OSError:
@@ -367,8 +396,15 @@ def secs_with_lazy(get, names):
     for n in names:
         x = unpack_sec(get(f'{n}.js') or '')
         if x:
-            lz = unpack_lz(get(f'{n}-lz.js') or '') if n in LAZY else None
-            out[x[0]] = lazy_fill(x[1], lz[1]) if lz else x[1]
+            bodies, todo, seen = {}, [x[1]] if n in LAZY else [], set()
+            while todo:   # one file per group: its nested groups' versions sit in its body
+                for v in re.findall(r' data-lz=(\w+) data-g=', todo.pop()):
+                    lz = None if v in seen else unpack_lz(get(f'{n}-lz-{v}.js') or '')
+                    seen.add(v)
+                    if lz:
+                        bodies.update(lz[1])
+                        todo += lz[1].values()
+            out[x[0]] = lazy_fill(x[1], bodies)
     return out
 
 
@@ -376,7 +412,7 @@ def read_dash_secs(dd=None):
     """{section: its html} from the section files (lazy bodies back in place)."""
     dd = dd or osp.dirname(dash_shell())
     get = lambda f: jsonio.read_text(osp.join(dd, f)) if osp.isfile(osp.join(dd, f)) else None
-    return secs_with_lazy(get, [f[:-3] for f in os.listdir(dd) if f.endswith('.js') and not f.endswith('-lz.js')])
+    return secs_with_lazy(get, [f[:-3] for f in os.listdir(dd) if f.endswith('.js') and not re.search(r'-lz(-\w+)?$', f[:-3])])
 
 
 def sec_fields(html):

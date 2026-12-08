@@ -6,8 +6,8 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L21 helpers · L131 usage · L421 runs · L565 pass · L979 page · L1280 context · L1917 context flags · L2152 waste ·
-  L2305 split · L2464 budget · L2660 handoffs · L2766 limits · L2816 workflow config · L2931 dead runs · L2944 reset
+Sections: L21 helpers · L131 usage · L421 runs · L565 pass · L986 page · L1287 context · L1924 context flags · L2159 waste ·
+  L2312 split · L2471 budget · L2667 handoffs · L2773 limits · L2823 workflow config · L2938 dead runs · L2951 reset
 """
 import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -959,7 +959,9 @@ def get_usage(now=None, days=7, seconds=60.0):
         with contextlib.suppress(Exception):
             jsonio.write_atomic(cf, _dump({'files': hot, 'host': host_mrs}))
             jsonio.write_atomic(cf_cold, _dump({'files': cold}))
-            jsonio.write_atomic(re.sub(r'\.json$', '.result.json', cf), _dump(usage_out), volatile=r'^\{"at":"[^"]*","since":"[^"]*"')
+            rf = re.sub(r'\.json$', '.result.json', cf)   # runs apart: 4.7 of 5.9 MB, mostly the same between passes (0.87 GB a day, 2026-12-08)
+            jsonio.write_atomic(re.sub(r'\.json$', '.runs.json', rf), _dump({'runs': usage_out['runs']}))
+            jsonio.write_atomic(rf, _dump({k: v for k, v in usage_out.items() if k != 'runs'}), volatile=r'^\{"at":"[^"]*","since":"[^"]*"')
         return usage_out
     finally:
         os.close(lkh)
@@ -972,8 +974,13 @@ def get_usage(now=None, days=7, seconds=60.0):
 
 
 def read_usage_result():
-    """Read the last `budget -Usage` result JSON, or None if unavailable."""
-    return jsonio.read_json(re.sub(r'\.json$', '.result.json', paths.kit_path('usage-cache')))
+    """Read the last `budget -Usage` result JSON (its runs from usage.result.runs.json), or None if unavailable."""
+    rf = re.sub(r'\.json$', '.result.json', paths.kit_path('usage-cache'))
+    u = jsonio.read_json(rf)
+    if isinstance(u, dict) and 'runs' not in u:
+        r = jsonio.read_json(re.sub(r'\.json$', '.runs.json', rf))
+        u['runs'] = r.get('runs') or [] if isinstance(r, dict) else []
+    return u
 
 
 # ---- page: render Usage Trends tiles, day rows, spend heatmap, and run pages using page helper methods `h`

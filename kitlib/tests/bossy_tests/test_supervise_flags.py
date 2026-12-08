@@ -183,6 +183,15 @@ def test_write_budget_names_only_kit_writers(monkeypatch):
     assert cls == ['kit files · work / kit', 1]
 
 
+def test_runtime_metadata_writes_are_one_row():   # a pytest run's label took all python $Mft writes by its pipe I/O share
+    t = datetime.datetime(2026, 12, 8, 19)
+    procs = [{'n': 'python · test_a.py', 'c': 'python -m pytest test_a.py', 'g': 9.0, 'k': 1}, {'n': 'python · b.py', 'c': 'python b.py', 'g': 1.0, 'k': 1}]
+    rows = [{'t': t, 'p': 'python', 'f': 'D:\\$Mft', 'x': '', 'mb': 1024.0}, {'t': t, 'p': 'python', 'f': 'D:\\w', 'x': 'a', 'mb': 512.0}]
+    out = ss.tracer_share({'rows': rows}, t - datetime.timedelta(hours=1), t, procs)
+    assert out['NTFS metadata D: · python'] == 1.0 and out['@new']['NTFS metadata D: · python'] == 1
+    assert (out['python · test_a.py'], out['python · b.py']) == (0.45, 0.05)   # real file writes still split by I/O share
+
+
 def test_dep_source_list_is_paths(monkeypatch, tmp_path):   # kitlib/bossy/lib/localenv_supervise.py dep_source_flags
     from _kit import config
     from bossy.lib import localenv_supervise as ls, util

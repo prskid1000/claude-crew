@@ -150,6 +150,22 @@ def test_kit_template_links_stay_read_only_after_a_reset(tmp_path):   # a chmod 
     assert time.time() - t0 < 5   # waiters fail at once
 
 
+def test_kit_template_links_writable_files_and_catches_an_in_place_write(tmp_path):   # 0.8 MB of .json / .md copied per kit
+    from conftest import KitTemplate
+    pr = tmp_path / 'pr'
+    pr.mkdir()
+    (pr / 'a.json').write_text('{}', encoding='utf-8')
+    tpl = KitTemplate(str(pr))
+    d1 = tpl.fresh(str(tmp_path / 'd1'))
+    assert os.stat(osp.join(d1, 'a.json')).st_nlink == 2
+    os.utime(osp.join(d1, 'a.json'), (1, 1))   # write_atomic's same-text touch: no change
+    tpl.check()
+    with open(osp.join(d1, 'a.json'), 'w', encoding='utf-8') as fh:
+        fh.write('{"x": 1}')
+    with pytest.raises(AssertionError, match='a.json: the kit template changed'):
+        tpl.check()
+
+
 def test_store_link_writes_a_py_version_once(tmp_path):   # a run's templates wrote every kit .py + .pyc again (73 MB of a 98 MB run)
     import importlib.util
     from conftest import store_link, store_prune

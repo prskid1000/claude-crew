@@ -6,10 +6,10 @@ State: in-process tests write only under kit_env / kit (never the real .state); 
 Rule (owner 2026-12-04): logic tests are fake: in-process (kit_env, fake_exe, fake_tracker, fake_host, kit_conf), no child process, kit copy,
 git repo or mysqld; `real` tests (@pytest.mark.real) prove the wiring end to end (run / cli / entry, git_kit, mysqld), a few per area.
 Lint TEST-REAL refuses a test using run / cli / entry / git_kit / mysqld without the mark. Kit copies come from one template per run
-(kit_template, shared by every xdist worker; its .py / .pyc read-only, hard-linked into each copy: never write a kit .py in place), never from git per test. Every fake answer keeps its contract (kitlib/tests/contracts.py: the same check runs on the real
+(kit_template, shared by every xdist worker; every file hard-linked into each copy, its .py / .pyc read-only: never write a kit file in place), never from git per test. Every fake answer keeps its contract (kitlib/tests/contracts.py: the same check runs on the real
 adapter in runner/test_contracts.py).
 Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os, re, shutil, subprocess, sys
+import functools, json, os, re, shutil, subprocess, sys
 import os.path as osp
 
 import pytest
@@ -128,28 +128,55 @@ def copy_kit(dest, prefixes=None, src=SRC, store=None, used=None):
     return dest
 
 
-def _link_or_copy(src, dst):
-    """A read-only pristine file (.py) is hard-linked (no data written; an in-place write fails loudly), anything else copied with its mtime."""
-    if not os.access(src, os.W_OK):
+def _link_or_copy(src, dst, writable=True):
+    """A pristine file is hard-linked (no data written; .py read-only, the rest checked after each test: KitTemplate.check), else copied
+    with its mtime; writable=False links only read-only files (a legacy side whose scripts write kit files in place)."""
+    if writable or not os.access(src, os.W_OK):
         try:
             os.link(src, dst)
             return dst
-        except OSError:
+        except OSError:   # the link limit, another volume
             pass
     return shutil.copy2(src, dst)
 
 
+def _sha1(p):
+    import hashlib
+    with open(p, 'rb') as fh:
+        return hashlib.sha1(fh.read()).hexdigest()
+
+
 class KitTemplate:
     """One pristine kit copy (copy_kit once per run, its .py read-only); fresh(dest) = a working copy: linked the first time (.py) or
-    copied, then reset to the pristine by a stat manifest (extra files and folders removed, changed ones put back)."""
-    def __init__(self, pristine):
-        self.dir, self.files, self.dirs = pristine, {}, set()
+    copied, then reset to the pristine by a stat manifest (extra files and folders removed, changed ones put back); writable files are
+    linked too (rule-minimal-disk: 0.8 MB of .json / .md per kit), their sha1 proves no test wrote one in place (check)."""
+    def __init__(self, pristine, writable=True):
+        self.dir, self.files, self.dirs, self.sums = pristine, {}, set(), {}
+        self.link = functools.partial(_link_or_copy, writable=writable)
         for root, ds, names in os.walk(pristine):
             rel = osp.relpath(root, pristine)
             self.dirs.update(osp.normpath(osp.join(rel, d)) for d in ds)
             for n in names:
-                st = os.stat(osp.join(root, n))
-                self.files[osp.normpath(osp.join(rel, n))] = (st.st_size, st.st_mtime_ns)
+                r, st = osp.normpath(osp.join(rel, n)), os.stat(osp.join(root, n))
+                self.files[r] = (st.st_size, st.st_mtime_ns)
+                if not n.endswith(('.py', '.pyc')):
+                    self.sums[r] = _sha1(osp.join(root, n))
+
+    def touched(self, r):
+        """True when pristine r kept its bytes (only its time moved: write_atomic's same-text touch); the manifest takes the new time."""
+        p = osp.join(self.dir, r)
+        if r not in self.sums or _sha1(p) != self.sums[r]:
+            return False
+        st = os.stat(p)
+        self.files[r] = (st.st_size, st.st_mtime_ns)
+        return True
+
+    def check(self):
+        """After a test: a pristine file written through a link fails loudly (every kit copy shares it)."""
+        for r in self.sums:
+            st = os.stat(osp.join(self.dir, r))
+            if (st.st_size, st.st_mtime_ns) != self.files[r] and not self.touched(r):
+                raise AssertionError(f'{r}: the kit template changed through a hard link (an in-place write of a kit file): write it atomically (temp + replace)')
 
     def protect(self):
         """Read-only again: a chmod through any link is the pristine's own (one file, many names)."""
@@ -159,7 +186,7 @@ class KitTemplate:
 
     def fresh(self, dest):
         if not osp.isdir(dest):
-            shutil.copytree(self.dir, dest, copy_function=_link_or_copy)   # links and copy2 keep the manifest's mtimes
+            shutil.copytree(self.dir, dest, copy_function=self.link)   # links and copy2 keep the manifest's mtimes
             return dest
         seen, linked = set(), []
 
@@ -181,13 +208,16 @@ class KitTemplate:
                     drop(os.remove, p)
                 elif (st.st_size, st.st_mtime_ns) != self.files[r]:
                     if st.st_nlink > 1 and osp.samefile(p, osp.join(self.dir, r)):
+                        if self.touched(r):
+                            seen.add(r)
+                            continue
                         raise AssertionError(f'{r}: the kit template changed through a hard link (a write or utime of a kit file): fix the writer')
                     drop(os.remove, p)   # never copy2 onto a link: it would write the pristine
-                    _link_or_copy(osp.join(self.dir, r), p)
+                    self.link(osp.join(self.dir, r), p)
                 seen.add(r)
         for r in set(self.files) - seen:
             os.makedirs(osp.dirname(osp.join(dest, r)), exist_ok=True)
-            _link_or_copy(osp.join(self.dir, r), osp.join(dest, r))
+            self.link(osp.join(self.dir, r), osp.join(dest, r))
         if any(linked):
             self.protect()
         return dest
@@ -270,18 +300,22 @@ KIT_PREFIXES = ['skills/', 'kitlib/', 'ROUTER.md', 'AGENTS.md']
 @pytest.fixture
 def kit(tmp_path, tmp_path_factory):
     """A temp kit: skills/ + the kit's root files, its own .state / .runtime, no org layer, no local config (a copy of the worker's template)."""
-    k = kit_template(tmp_path_factory, KIT_PREFIXES).fresh(str(tmp_path / '.claude'))
+    tpl = kit_template(tmp_path_factory, KIT_PREFIXES)
+    k = tpl.fresh(str(tmp_path / '.claude'))
     os.makedirs(osp.join(tmp_path, 'home'), exist_ok=True)
-    return k
+    yield k
+    tpl.check()
 
 
 @pytest.fixture(scope='module')
 def module_kit(tmp_path_factory):
     """The kit fixture shared by one test module (its tests see each other's writes): <base>/.claude + <base>/home."""
     base = tmp_path_factory.mktemp('module-kit')
-    k = kit_template(tmp_path_factory, KIT_PREFIXES).fresh(str(base / '.claude'))
+    tpl = kit_template(tmp_path_factory, KIT_PREFIXES)
+    k = tpl.fresh(str(base / '.claude'))
     os.makedirs(base / 'home', exist_ok=True)
-    return k
+    yield k
+    tpl.check()
 
 
 @pytest.fixture

@@ -5,7 +5,7 @@ The legacy side is the outside tool (frozen at LEGACY_REF): its answer per case 
 replayed; pwsh runs live when no record exists, when the Python side differs from the record (a stale record is re-checked, never trusted
 for a failure) and in the wide runs (KIT_TESTS_WIDE=1), each refreshing the record.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area compare. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import hashlib, io, json, os, re, runpy, shutil, subprocess, sys, tarfile
+import functools, hashlib, io, json, os, re, runpy, shutil, subprocess, sys, tarfile
 import os.path as osp
 
 import pytest
@@ -30,7 +30,8 @@ def legacy_tree(dest, new):
     r = subprocess.run(['git', '-C', SRC, 'archive', '--format=tar', LEGACY_REF, 'skills'], capture_output=True)
     if r.returncode:
         return None
-    shutil.copytree(new, dest, copy_function=_link_or_copy)   # .py / .pyc: links of the template's, no bytes written
+    link = functools.partial(_link_or_copy, writable=False)   # the legacy scripts write kit files in place: only .py / .pyc linked
+    shutil.copytree(new, dest, copy_function=link)   # .py / .pyc: links of the template's, no bytes written
     lib = osp.join(dest, 'kitlib')   # the old layout: kitlib/<x>/ files also at skills/<x>/, where the legacy scripts read them
     for root, dirs, names in os.walk(lib):
         dirs[:] = [d for d in dirs if d != '__pycache__' and not (root == lib and d == 'tests')]
@@ -38,7 +39,7 @@ def legacy_tree(dest, new):
             to = osp.join(dest, 'skills', osp.relpath(osp.join(root, n), lib))
             if not osp.exists(to):   # a forwarder at the old path stays
                 os.makedirs(osp.dirname(to), exist_ok=True)
-                _link_or_copy(osp.join(root, n), to)
+                link(osp.join(root, n), to)
     with tarfile.open(fileobj=io.BytesIO(r.stdout)) as t:
         t.extractall(dest, members=[m for m in t.getmembers() if m.name.endswith(('.ps1', '.psm1', '.mjs'))])
     return dest
@@ -53,7 +54,7 @@ class LegacyKit:
         if self.tpl is None:
             if not legacy_tree(self.dest, self.new):
                 pytest.skip(f'{LEGACY_REF} not in this clone: nothing to compare against')
-            self.tpl = KitTemplate(self.dest)
+            self.tpl = KitTemplate(self.dest, writable=False)
         return self.tpl.fresh(kit)
 
 

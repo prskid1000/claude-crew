@@ -4,8 +4,8 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards / drawer / popover renderers live in supervise_resources (`write_supervise_html`).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L22 helpers · L142 gate · L253 waits · L341 cpu · L464 writes (owner 2026-11-18 · L1338 flags · L1394 shells ·
-  L1550 parity + faults · L1634 cards · L3524 page assets
+Sections: L22 helpers · L142 gate · L253 waits · L341 cpu · L464 writes (owner 2026-11-18 · L1344 flags · L1400 shells ·
+  L1556 parity + faults · L1640 cards · L3530 page assets
 """
 import datetime, html, json, os, re, sys, time
 import os.path as osp
@@ -643,10 +643,13 @@ def write_folder_in(folder, dirs):
     return False
 
 
+_META_RX = r'^[A-Za-z]:\\\$(Mft|MftMirr|LogFile|BitMap|Secure|Extend|UsnJrnl)'   # NTFS metadata files
+
+
 def write_class(w, dirs):
     """Classify an unmatched write path into [class_label, kit_owned]."""
     f = str(w.get('f') or '')
-    if re.match(r'^[A-Za-z]:\\\$(Mft|MftMirr|LogFile|BitMap|Secure|Extend|UsnJrnl)', f):
+    if re.match(_META_RX, f):
         return [f'NTFS metadata {f[:2].upper()}', 0]
     if re.search(r'(?i)\\(pagefile|swapfile|hiberfil)\.sys$', f):
         return ['pagefile', 0]
@@ -683,8 +686,11 @@ def tracer_share(tracer, s1, e1, rows, dirs=()):
             out[str(hit['n'])] += gb
             continue
         rs = by_exe.get(str(w['p']).lower())
-        if re.match(r'^(System|Idle|Registry)$', str(w['p'])) or not rs:
+        meta = rs and re.match(_META_RX, str(w.get('f') or ''))
+        if re.match(r'^(System|Idle|Registry)$', str(w['p'])) or not rs or meta:
             cl = write_class(w, dirs)
+            if meta:   # one row per runtime: a pipe-heavy script's I/O share took the whole runtime's file-churn bookkeeping (a pytest run, 1.3 GB an hour)
+                cl = [f"{cl[0]} · {w['p']}", int(any(int(num(r.get('k'))) for r in rs))]
             out[cl[0]] = out.get(cl[0], 0.0) + gb
             out['@new'][cl[0]] = cl[1]
             continue
