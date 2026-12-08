@@ -32,8 +32,8 @@ For kitty / the coordinator (`localEnv`, owner verbs); any agent puzzled by a NO
   (k-1) x portStep; in every string `{lane}` ('' / k), `{port:<svc>}` and `:<old port>` follow.
 - `envs.<lane id>` (or an older id) overrides that lane (own DB service: `db.port` follows); env files `<env>.env`,
   `<env><k>.env`.
-- `-Env <env>` (deploy, use, task) = the agent's lane, else the least busy warm lane (services up or a train; shared when
-  busy; a deploy skips one others lease for a free one with room).
+- `-Env <env>` (deploy, use, task) = the agent's lane, else (use, task) the named lane, else (deploy) the least busy warm
+  lane (services up or a train; shared when busy; a deploy skips one others lease for a free one with room).
 - A cold lane opens when warm queue wait reaches `localEnv.lanes.openAfterMinutes` (learned) and free RAM minus the
   keep-free floor holds its services; `-Env <lane id>` / `-Lane <k>` opens or pins one; owner verbs: the named lane.
 - An extra lane's services stop unheld past `idle.graceMinutes` (>= 3 start times). `status`: `lanes open N of M (why)`.

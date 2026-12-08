@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15 base · L47 value formatting · L95 lane names in shown text · L183 process / lease / pool helpers ·
-  L256 verb helpers · L536 the verb · L648 verb bodies · L1291 entry verbs"""
+  L256 verb helpers · L536 the verb · L649 verb bodies · L1296 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -589,9 +589,10 @@ def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, rep
             kitlib.warn(m)
         else:
             raise RuntimeError(m)
+    names_all = config.env_names()
+    named = env_name in names_all   # a lane id, not an old alias: use / task stay on it
     if env_name:
         env_name = config.resolve_env_alias(env_name)
-    names_all = config.env_names()
     if not env_name and action == 'release':   # release without -Env: the env (lane) the agent leases (retro 2026-11-23)
         held = [n for n in names_all if agent in state.read_state(n)['leases']]
         if len(held) == 1:
@@ -612,7 +613,7 @@ def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, rep
             raise RuntimeError(f"-Env needed: {', '.join(names_all)} (e.g. envy.py {action} -Env {names_all[0]}{' -Name <name>' + ex if action == 'mark' else ''})")
     if (env_name and lane) or (env_name and agent != 'main' and action in ('deploy', 'wait', 'use', 'release', 'promote', 'task', 'logs', 'events', 'status', 'migrations', 'sql', 'drop')
                                and not (action == 'drop' and (branch or stale)) and config.get_env_cfg(env_name).get('lane') == 1 and len(config.lane_names(env_name)) > 1):
-        env_name = shared_builds.select_lane(env_name, agent, lane, action, id_)
+        env_name = shared_builds.select_lane(env_name, agent, lane, action, id_, named=named)
     elif env_name and agent != 'main' and (action == 'deploy' or (action == 'wait' and id_)) and config._int(config.get_env_cfg(env_name).get('lane')) > 1:
         env_name = shared_builds.select_lane(env_name, agent, 0, action, id_, env_name)   # a named lane another agent leases: a free one
     e = env_name
@@ -653,7 +654,7 @@ def _v_envs(p):   # -Json: env, group, lane, ports (pokey.py lane targets)
         return
     for n in config.env_names():
         ln, c = config.lane_names(n), config.get_env_cfg(n)
-        lx = f" (lane {_s(c.get('lane'))} of {ln[0]}; -Env {ln[0]} picks one)" if len(ln) > 1 else ''
+        lx = f" (lane {_s(c.get('lane'))} of {ln[0]}; deploy -Env {ln[0]} picks one)" if len(ln) > 1 else ''
         _say(f"{n}{lx}{' - ' + _s(c['description']) if c.get('description') else ''}")
         for s in config.env_services(n):
             where = f"{_s(s.get('repo'))}/{_s(s.get('dir'))}" if s.get('repo') else 'external'
@@ -741,6 +742,10 @@ def _v_restore(p):   # owner / coordinator: DB (flashback + rollbacks) and code 
 
 
 def _v_seed(p):
+    down = db.db_port_down(p['e'])   # DB down: one fix line, not an ERROR 2003 per item (kitty-envfix-8 2026-12-08)
+    if down:
+        _say(f"{down}; agents: envy.py use -Env {p['e']} -Services <a service on it>; then seed again")
+        raise SystemExit(1)
     _say(db.run_seed(p['e'], check=p['check']))
     if getattr(db, 'SEED_BAD', False):
         raise SystemExit(1)

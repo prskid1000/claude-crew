@@ -1,7 +1,7 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L22 small helpers · L129 private _kit stand-ins · L254 shared builds · L539 java incremental · L676 lane pick ·
-  L769 start room · L887 thin artifacts · L993 lane priority · L1118 static server · L1158 restore plan"""
+  L771 start room · L889 thin artifacts · L995 lane priority · L1120 static server · L1160 restore plan"""
 import datetime, glob, hashlib, importlib, json, os, platform, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
@@ -688,8 +688,8 @@ def get_lane_load(n):
             'up': len([v for v in st['services'].values() if (v or {}).get('status') == 'up']), 'train': bool(st.get('train'))}
 
 
-def select_lane(e, agent, k, action, id_, pinned=''):
-    """Select-Lane: -Lane k; else the lane the agent uses; else (deploy / use / task) the least busy warm lane."""
+def select_lane(e, agent, k, action, id_, pinned='', named=False):
+    """Select-Lane: -Lane k; else the lane the agent uses; else use / task -Env <lane id> (named): that lane; else (deploy / use / task) the least busy warm lane."""
     names = config.lane_names(e)
     if k:
         if k > len(names):
@@ -704,8 +704,10 @@ def select_lane(e, agent, k, action, id_, pinned=''):
                 return n
     mine = next((l for l in loads if agent in l['agents'] and (not pinned or l['env'] == pinned)), None)
     if mine:   # a named lane: never another
+        if named and action in ('use', 'task') and mine['env'] != (pinned or e):
+            print(f"[{mine['env']}] lane {names.index(mine['env']) + 1} of {names[0]}: yours (lease, layer or deploy); -Lane {names.index(pinned or e) + 1} for {pinned or e}", file=sys.stderr)
         return mine['env']
-    if action not in ('deploy', 'use', 'task'):
+    if action not in ('deploy', 'use', 'task') or (named and action != 'deploy'):   # use -Env rm-falcon: that lane, never a pick (kitty-envfix-8 2026-12-08)
         return pinned or e
     # owner 2026-11-17: a warm lane (services up or a train) first, even shared; a cold one only past the queue wait
     room = _gate_avail_gb(_sys_mem()) - procs.keep_free_gb()

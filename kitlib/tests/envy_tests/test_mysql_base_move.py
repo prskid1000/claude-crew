@@ -1,5 +1,5 @@
 """mysql-base-move: envy/lib/mysql_base_move.py (lane ini, the kit.local.json edit, dry run and refusals, -Rename / -Rollback, -Ids nn),
-envy lane ids (laneIds bird / nn) and the lane standard rows, kitlib/tests/mysqld.py (the one test mysqld: lock takeover, holder exit, strays). Usage: python -X utf8 kitlib/tests/kit_tests.py --area mysql-base-move. Exit codes: pytest's (0 pass, 1 a test failed)."""
+envy lane ids (laneIds bird / nn), the lane pick and the lane standard rows, seed on a down DB, kitlib/tests/mysqld.py (the one test mysqld: lock takeover, holder exit, strays). Usage: python -X utf8 kitlib/tests/kit_tests.py --area mysql-base-move. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import glob, json, os, re, socket, subprocess, sys, time
 import os.path as osp
 
@@ -449,3 +449,34 @@ def test_mysqld_one_holder_and_strays(tmp_path, monkeypatch):
     monkeypatch.setattr(psutil, 'process_iter', lambda attrs=None: iter(fakes))
     st = mysqld.strays('10:5')
     assert second == 'refused' and len(st) == 1 and re.match(r'^20 .*mysqld-77$', st[0]), st
+
+
+def test_seed_refuses_when_db_down(monkeypatch, capsys):
+    """seed on a lane whose DB is down: one fix line, exit 1, no item run (was 0/19 ERROR 2003 lines)."""
+    from envy.lib import db, verbs
+    monkeypatch.setattr(db, 'db_port_down', lambda e: f'[{e}] nothing listens on the env DB port 3307 (db.port). Fix: envy.py up -Env {e} -Services mysql (owner)')
+    monkeypatch.setattr(db, 'run_seed', lambda *a, **k: pytest.fail('seed ran with the DB down'))
+    with pytest.raises(SystemExit) as ex:
+        verbs._v_seed({'e': 'shop-kestrel', 'check': False})
+    out = capsys.readouterr().out
+    assert ex.value.code == 1 and 'use -Env shop-kestrel -Services' in out and 'then seed again' in out, out
+
+
+def test_use_named_lane_wins_over_pick(monkeypatch):
+    """use -Env <lane 1 id>: that lane, not the least busy warm one; the agent's own lane still wins; deploy still picks."""
+    from envy.lib import config, shared_builds as sb, state
+    names = ['shop-falcon', 'shop-kestrel']
+    loads = {'shop-falcon': {'env': 'shop-falcon', 'agents': ['other'], 'leased': ['other'], 'up': 5, 'train': False},
+             'shop-kestrel': {'env': 'shop-kestrel', 'agents': [], 'leased': [], 'up': 3, 'train': False}}
+    monkeypatch.setattr(config, 'lane_names', lambda e: names)
+    monkeypatch.setattr(sb, 'get_lane_load', lambda n: loads[n])
+    monkeypatch.setattr(sb, '_high_agents', lambda: [])
+    monkeypatch.setattr(sb, '_sys_mem', lambda: {})
+    monkeypatch.setattr(sb, '_gate_avail_gb', lambda m: 64.0)
+    monkeypatch.setattr(sb.procs, 'keep_free_gb', lambda: 0.0)
+    monkeypatch.setattr(state, 'update_state', lambda *a, **k: None)
+    assert sb.select_lane('shop-falcon', 'kitty-1', 0, 'use', '', named=True) == 'shop-falcon'
+    assert sb.select_lane('shop-falcon', 'kitty-1', 0, 'use', '') == 'shop-kestrel'   # the group alias still picks
+    assert sb.select_lane('shop-falcon', 'kitty-1', 0, 'deploy', '', named=True) == 'shop-kestrel'
+    loads['shop-kestrel']['agents'] = ['kitty-1']
+    assert sb.select_lane('shop-falcon', 'kitty-1', 0, 'use', '', named=True) == 'shop-kestrel'

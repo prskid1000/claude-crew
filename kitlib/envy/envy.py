@@ -11,11 +11,11 @@ Verbs: envs · status · doctor [-Fix] · deploy · wait (-Id | -Until up [-Serv
        lanes -Migrate [-LanesOnly] [-DryRun] | -Sync [-DryRun] (lib/wt_pool.py lanes) ·
        priority high | normal -Run <run> | -Agent <id,..> (no op: the list; lib/shared_builds.py) · <verb> an adapter registers (kind envy-verb) ·
        _daemon -Env <env> [-Train <id> | -Start <svc> | -Aot <svc>] (controller, workers) · _exec (service wrapper)
-Lanes (envs.<env>.lanes.max > 1): -Env <env> = the agent's lane, else (deploy / use / task) the least busy warm one; a cold one past localEnv.lanes.openAfterMinutes of queue wait, with room;
+Lanes (envs.<env>.lanes.max > 1): -Env <env> = the agent's lane, else (use / task) that lane, else (deploy) the least busy warm one; a cold one past localEnv.lanes.openAfterMinutes of queue wait, with room;
   -Lane <k> pins one; -Env <env><k> names one; a deploy onto a lane another agent leases: a free lane with room, if any.
 In: kit.local.json localEnv (envs inherit localEnv.defaults, then envs.<env>.extends; lanes), .state/localenv/<env>.env (secrets).
 Out: text; status -Json, envs -Json.
-Exit codes: 0 ok · 1 refused / rejected / rolled back / failed / services not up / seed not green / db presets missing · 2 usage
+Exit codes: 0 ok · 1 refused / rejected / rolled back / failed / services not up / seed not green or its DB down / db presets missing · 2 usage
   (unknown env, no localEnv) · 3 still running (wait -Id; use / task got no lease within -Wait).
 DB parts (kitlib/crafty/parity.json): db.engine = lib/db_engines.py (kind db-engine); marks, slices, restore, the cascade guard
   (db.cascadeGuard) = lib/db_presets.py; tenants.model = lib/tenant_models.py + lib/tenant_schema.py (kind tenant-model);
