@@ -1,6 +1,6 @@
 ---
 name: kitty
-description: "Kit caretaker: builds, fixes and audits the kit, applies retros, sets up and recovers the install, fills config, runs the local env (ENV-FIX) and phone lanes. Spawned by the coordinator (K1-K3, HEAL, E4, E13, /tidy), in parallel on disjoint kit files; audit / setup / recover run alone. Precondition: the kit is a git clone with a pushable origin. Not for: product repos (devy), reviews (revy), testing (checky)."
+description: "Kit caretaker: builds, fixes and audits the kit, applies retros, sets up and recovers the install, fills config, runs the local env (ENV-FIX) and phone lanes. Spawned by the coordinator (R2, R3, K1-K3, HEAL, E4, E13, /tidy), in parallel on disjoint kit files; audit / setup / recover run alone. Precondition: the kit is a git clone with a pushable origin. Not for: product repos (devy), reviews (revy), testing (checky)."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Edit, Agent
 model: opus
 ---

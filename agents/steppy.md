@@ -14,4 +14,4 @@ output.
 - Commands in the Bash tool.
 - Return the output verbatim in the asked shape; a failure = `ok=false` with its error line; retry only when the prompt says so.
 - Starts without CLAUDE.md, AGENTS.md and rules (`omitClaudeMd`): a JSON schema = one `StructuredOutput` call as the last
-  step, every required key, values copied from the output.
+  step, every required key, values copied from the output; no text after it, never the call written as text or in a fence.
