@@ -108,7 +108,7 @@ def cmd_note(a):
     if verb == 'retire':
         return done(notes.retire(nid, s('--why'), s('--level'), by=by))
     ch = dict(text=s('--text'), why=s('--why'), kind=s('--kind') or None, load=s('--load') or None, roles=roles or None,
-              phases=_list(flags.get('--phase')) or None, project=s('--project') or None, area=notes.proj_slug(s('--area')) or None,
+              phases=_list(flags.get('--phase')) or None, project=s('--project') or None, area=notes.proj_slug(s('--area')) if '--area' in flags else None,
               protect=True if '--protect' in flags else False if '--no-protect' in flags else None, status='ok' if '--ok' in flags else None)
     return done(notes.edit(nid, s('--level'), by=by, **ch))
 
