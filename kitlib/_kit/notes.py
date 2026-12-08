@@ -739,12 +739,14 @@ def render_repo(repo, check=False, name='', kit=None):
            for x in sorted(os.listdir(osp.join(repo, d))) if x.endswith(ext)]
     src = {str(n.get('source')).split('/', 1)[1] for n in repo_notes(project, kit) if str(n.get('source')).startswith(f'migrated:{project}/')}
     src = {r for r in (in_repo(repo, x) for x in src) if r.endswith(('.md', '.mdc')) and not r.startswith('.git/')}   # only agent docs inside the repo
-    fold = lambda p: p.replace('\\', '/').lower()   # always folded: Windows and macOS file systems ignore case; on Linux a twin is kept, never lost
-    keep, mine = {fold(w) for w in want}, {fold(r) for r in src}
+    fold = lambda p: p.replace('\\', '/').lower()   # stale only: a fold match keeps a file (Windows and macOS ignore case)
+    keep, places = {fold(w) for w in want}, {fold(o) for o in old}   # places: render's own (CLAUDE.md, .cursor/rules/*.mdc, docs/agents/*.md)
     stale = sorted({r for r in old if fold(r) not in keep and is_generated(on(r))}
-                   | {r for r in src if fold(r) not in keep and osp.isfile(osp.join(repo, r))})   # an imported hand-written file whose notes render elsewhere
+                   | {r for r in src if fold(r) not in keep and fold(r) in places and osp.isfile(osp.join(repo, r))})   # imported, its notes render elsewhere
+    kept = sorted(r for r in src if fold(r) not in places and osp.isfile(osp.join(repo, r)))   # an imported README, AGENTS.md: never removed
     diff = [r for r, txt in sorted(want.items()) if (on(r) or '').replace('\r\n', '\n') != txt]
-    foreign = [r for r in diff if on(r) is not None and fold(r) not in mine and not is_generated(on(r))]
+    same = lambda a, b: osp.exists(osp.join(repo, b)) and osp.samefile(osp.join(repo, a), osp.join(repo, b))   # one file on disk, whatever its case
+    foreign = [r for r in diff if on(r) is not None and not any(same(r, s) for s in src) and not is_generated(on(r))]
     outside = [r for r in diff + stale if in_repo(repo, r) != r]   # a junctioned .cursor / docs folder pointing out of the repo
     if outside:
         return 1, f"note render {project}: {', '.join(outside)} resolves outside the repo, nothing written"
@@ -763,5 +765,5 @@ def render_repo(repo, check=False, name='', kit=None):
             fh.write(want[r])
     for r in stale:
         os.remove(osp.join(repo, r))
-    return 0, '\n'.join([f'WROTE {r}' for r in diff] + [f'REMOVED {r}' for r in stale] +
+    return 0, '\n'.join([f'WROTE {r}' for r in diff] + [f'REMOVED {r}' for r in stale] + [f'KEPT {r}: imported; delete it by hand once its notes render' for r in kept] +
                         [f'note render {project}: {len(diff)} written, {len(stale)} removed, {len(want) - len(diff)} unchanged (CLAUDE.md {size} B)'])
