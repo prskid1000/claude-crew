@@ -5,7 +5,7 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
 Sections: L20 helpers · L53 health · L72 mirrors · L145 org layer · L306 browser policy · L398 impact gate · L571 prepush ·
-  L658 land · L818 land train · L1409 weekly tests · L1521 state lint · L1553 precommit · L1609 health verb"""
+  L658 land · L818 land train · L1409 weekly tests · L1534 state lint · L1566 precommit · L1622 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -1430,7 +1430,19 @@ def last_green(s):
 
 def full_tests_state():
     sf = osp.join(paths.kit_path('cache', create=True), 'kit-tests-full.json')
-    return dict(file=sf, log=osp.join(paths.kit_path('logs', create=True), 'kit-tests-full.txt'), s=jsonio.read_json(sf) if osp.exists(sf) else None)
+    ask = osp.join(osp.dirname(sf), 'kit-tests-ask.txt')   # written only by kit_tests.py --ask-full: no shared read-modify-write
+    return dict(file=sf, log=osp.join(paths.kit_path('logs', create=True), 'kit-tests-full.txt'), s=jsonio.read_json(sf) if osp.exists(sf) else None,
+                ask=ask, asked=((jsonio.read_text(ask) or '').strip() if osp.exists(ask) else ''))
+
+
+def _answer_ask(fs, s):
+    """The run started for the current ask ended: drop the ask (an older or essential run never answers it)."""
+    if fs['asked'] and s.get('answers') == fs['asked']:
+        try:
+            os.remove(fs['ask'])
+        except OSError:
+            pass
+        fs['asked'] = ''
 
 
 def weekly_tests(idle):
@@ -1463,15 +1475,15 @@ def weekly_tests(idle):
             if not ess:
                 s['greenAt'] = s.get('start')
             s['essTree'] = str(s.get('tree') or '')
-            s.pop('asked', None)   # ran to an end: an ask is answered
+            _answer_ask(fs, s)
         else:
-            s.pop('asked', None)
+            _answer_ask(fs, s)
             out.append(f"kit tests ({kind}): {tail or 'no total (crashed)'}, {len([x for x in log if x.startswith('  [')])} failed check(s): {lf}")
         jsonio.write_atomic(sf, json.dumps(s, separators=(',', ':')))
     s = s if isinstance(s, dict) else {}
     if not idle or (s and proc.pid_alive(s.get('pid'), s.get('start'))):
         return out
-    asked = str(s.get('asked') or '')   # kit_tests.py --ask-full: an owner-asked full run at this idle beat
+    asked = fs['asked']   # kit_tests.py --ask-full: an owner-asked full run at this idle beat
     tree = _git1('rev-parse', 'HEAD^{tree}')   # an unchanged kit (its tree green-stamped) never reruns
     if tree and green_tree_date(tree) and not asked:
         return out
@@ -1489,7 +1501,7 @@ def weekly_tests(idle):
     cmd = [sys.executable, '-X', 'utf8', kt, *(['--full'] if kind == 'full' else ['--set', 'essential']), '--detached']
     env = dict(os.environ, KIT_PRIORITY='background', KIT_TESTS_WIDE='idle')   # 'idle': wide even when the heartbeat runs in an agent session
     st = dict(at=paths.kit_stamp() if kind == 'full' else str(s.get('at') or ''), read=False, greenAt=str(s.get('greenAt') or ''), set=kind, tree=tree,
-              essTree=str(s.get('essTree') or ''), essAt=paths.kit_stamp(), **({'asked': asked} if asked else {}))   # a full run's try counts for essential too; a cut asked run runs again
+              essTree=str(s.get('essTree') or ''), essAt=paths.kit_stamp(), answers=asked)   # a full run's try counts for essential too; a cut asked run runs again
     try:
         os.makedirs(osp.dirname(lf), exist_ok=True)
         with open(lf, 'w', encoding='utf-8') as log_fh:   # the child keeps its own handle
@@ -1500,7 +1512,8 @@ def weekly_tests(idle):
         st.update(pid=p.pid, start=proc.pid_start(p.pid))
     except OSError as e:   # stamped: no retry every beat
         st['read'] = True
-        out.append(f'kit tests (full): the run did not start ({e}); next try in 24 h')
+        _answer_ask(fs, st)   # no retry each beat; the owner asks again
+        out.append(f'kit tests (full): the run did not start ({e}); ' + ('ask again: kit_tests.py --ask-full' if asked else 'next try in 24 h'))
     jsonio.write_atomic(sf, json.dumps(st, separators=(',', ':')))
     return out
 

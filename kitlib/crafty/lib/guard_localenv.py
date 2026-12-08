@@ -229,6 +229,8 @@ def check_full_tests(a, verb=None):
     why = None
     if m := re.search(r'(?:\$env:|\b(?:set|export)\s+|^|[;&|(]\s*)(KIT_TESTS_(?:WIDE|FULL)|KIT_E2E_ALL)\s*=', ft, re.I):
         why = f"it sets {m.group(1)} (the idle runs' marker)"
+    elif re.search(r'kit_tests\.py', ft, re.I) and re.search(r'\s--ask-full\b', ft, re.I):
+        why = "kit_tests.py --ask-full is the owner's ask: the coordinator runs it"
     elif re.search(r'kit_tests\.py', ft, re.I) and (m := re.search(r'\s--?(Full|Set)\b', ft, re.I)):
         why = f'kit_tests.py --{m.group(1).lower()} runs most of the suite'
     elif re.search(r'kit_tests\.py', ft, re.I) and (has_all or len(areas) > _int('kitTests.maxAreas')):
@@ -239,7 +241,7 @@ def check_full_tests(a, verb=None):
         return (f'kit guard (rule-full-near): {why}; agents never run a full or near-full suite. Kit: python -X utf8 kitlib/tests/kit_tests.py (no '
                 '-Area: the areas kitbag.py flow --impact-diff picks for your change); product: crafty.py check -Dir <module> -Step test -Tests '
                 '<names> -Touched (e2e: -Step e2e, the diff\'s specs). The wide runs are the server sweep\'s idle runs or a person\'s; '
-                'an owner-asked full kit run: kit_tests.py --ask-full.')
+                'an owner-asked full kit run: the coordinator runs kit_tests.py --ask-full.')
     return None
 
 

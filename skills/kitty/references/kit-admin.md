@@ -2,7 +2,7 @@
 Sections: L7 Parts · L24 Hard rules · L46 Shapes · L69 Before every push · L77 Dashboard · L84 kitty steps 1-3 ·
   L95 kitty steps 5-6 · L104 Flows to trace · L112 Audit report
 
-Read by `kitty` (step 0) and `revy` (kind kit); `[CODE]` = the lint code that enforces a rule.
+Read by `kitty` (step 0), `revy` (kind kit); `[CODE]`: the lint code enforcing it.
 
 ## Parts
 Add, rename or remove a part with the scaffold (`kitbag.py new | rename | remove <kind> <name>`, `new adr <title>`: template,
@@ -19,7 +19,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 - **Formats** [SCHEMA, AGENT-TYPE]: SKILL.md and subagent front matter + the Character shape, JSON-Schema checked; every
   workflow `agent()` names a crew agentType.
 - **Versions**: SemVer from Conventional Commits (`kitbag.py release`).
-- Every addition also: front matter, reach edge, flow node, docs row (lint refuses half-added parts).
+- Every addition: front matter, reach edge, flow node, docs row (lint refuses half-added ones).
 
 ## Hard rules
 - **Doc and plumbing file caps** (`_manifest.caps`) [FILE-CAP, PLUMBING-CAP]: docs = tracked `.md` files; plumbing =
@@ -67,12 +67,12 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 - **Hook**: `python -X utf8` exec form, SessionStart < 2 s, slow work async.
 
 ## Before every push
-- `agents/kitty.md` step 8; wide test runs: idle sweeps only (`kitTests.fullEveryDays`; an owner's ask: `kit_tests.py --ask-full`).
+- `agents/kitty.md` step 8; wide test runs: idle sweeps only (`kitTests.fullEveryDays`; owner ask: coordinator `kit_tests.py --ask-full`).
 - pre-commit regenerates staged `Sections:` maps and Character / tools lines, blocks on lint (`flow: <reason>`:
   deliberate); pre-push: org terms, local files.
 - Impact gate (`kit/*`): each committed file in a `flow --impact[-diff]` receipt; push to main: its areas green on the tree.
-- `main` is protected: fast-forward only (guard denies force, delete, move; `bossy.py setup` sets host
-  protection). Landing queue (`bossy.py land`): one `kit/*` branch at a time; pre-push blocks an out-of-turn push.
+- `main` is protected: fast-forward only (guard denies force, delete, move; `bossy.py setup` sets host protection, `health`
+  flags it missing). Landing queue (`bossy.py land`): one `kit/*` branch at a time (pre-push enforces).
 
 ## Dashboard (`kitbag_serve.py`, `lib/dash_live.py`)
 - Served at `127.0.0.1:<dashboard.port>`, always up (owner 2026-12-03: only `tick.py` stops it); a changing POST is signed;
