@@ -2,7 +2,7 @@
 L1117-1869). The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L24 helpers · L176 shell parse · L228 ps parse · L434 guard state · L1873 entry"""
+Sections: L24 helpers · L176 shell parse · L228 ps parse · L434 guard state · L1874 entry"""
 import copy, json, os, re, sys, time
 import os.path as osp
 
@@ -1636,7 +1636,8 @@ class _Guard:
     def check_live_writes(self):
         """Block shell commands writing directly inside the live kit checkout outside runtime dirs."""
         cur = self.here
-        text = strip_data(re.sub(r'''"([^"\s;|&>]*)"|'([^'\s;|&>]*)\'''', lambda m: (m.group(1) or '') + (m.group(2) or ''), strip_docs(self.raw)))
+        raw_joined = self.raw.replace("'\\''", '')   # Bash 'it'\''s': one quoted word (2026-12-08: a results patch note read as shell words)
+        text = strip_data(re.sub(r'''"([^"\s;|&>]*)"|'([^'\s;|&>]*)\'''', lambda m: (m.group(1) or '') + (m.group(2) or ''), strip_docs(raw_joined)))
         rm_rx = r'^(Remove-Item|ri|rm|del|erase|rmdir|rd)$'
         for seg in re.split(r'\r?\n|;|&&|\|\||\|', text):
             tk = seg.split()

@@ -149,3 +149,24 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert run(f'python -X utf8 {(sub / "real.py").as_posix()}') is None
     r3 = run(f'pwsh -NoProfile -File {(sub / "none" / "probe.ps1").as_posix()}')   # ref-ok: the launcher the guard reads
     assert r3 and 'script-fault path-missing' in r3 and 'no script' in r3
+
+
+def test_live_writes_keep_bash_escaped_quotes_whole():
+    import pytest
+    gd = importlib.import_module('crafty.lib.guard')
+
+    def denied(cmd, cwd):
+        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': cwd})
+        g.raw = cmd
+        try:
+            g.check_live_writes()
+        except gd._Done:
+            return True
+        return False
+    live = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'x'}}).live
+    if not live:
+        pytest.skip('no live clone above this kit')
+    patch = ("python -X utf8 kitlib/pokey/pokey.py results patch -Code T6 -Patch "
+             "'{\"observed\":\"site 89'\\''s files; /about loads /media/<file>.jpg; shows '\\''not loaded'\\''\"}'")
+    assert not denied(patch, live)   # 2026-12-08: '\'' split the note into shell words (; ... /media/x.jpg)
+    assert denied('echo x > notes/zz-probe.md', live)
