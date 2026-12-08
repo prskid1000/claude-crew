@@ -104,6 +104,10 @@ def test_modes_use_previous_passes_the_same_gates(modes):
     modes.locks['steps.buildy.spec'] = 'org rule'   # the undo would remove a locked key: refused, nothing written
     rc, out = modes.use('previous', gates=True)
     assert rc == 1 and any('locked by the org' in x for x in out) and _read(modes)['workModes']['active'] == 'spec-driven', out
+    modes.locks.clear()
+    fl = ['code', 'review', 'local', 'merge']   # a hand-set flow (settings set has no flow check) comes back on undo
+    set_json(modes.files['personal'], {'steps': {'buildy': {'flow': fl}}})
+    assert modes.use('qa-gated', gates=True)[0] == 0 and modes.use('previous', gates=True)[0] == 0 and _read(modes)['steps']['buildy']['flow'] == fl
 
 
 def test_modes_flow_problems_name_unsupported_orders(modes):

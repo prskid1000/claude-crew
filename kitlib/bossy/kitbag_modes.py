@@ -13,7 +13,7 @@ use refuses (nothing written) an org-locked key, class c, a bad value or flow; d
 also --decision, as settings set); a machine-layer (kit.local.json) value of the same key still wins: printed. interview: the setup
 question rounds as JSON (the main session asks them with AskUserQuestion), --answers writes them as the user's mode and uses it.
 Exit codes: 0 ok · 1 refused · 2 usage.
-Sections: L25 modes · L193 interview
+Sections: L25 modes · L194 interview
 """
 import json, os, sys
 import os.path as osp
@@ -106,15 +106,16 @@ def plan(name, decision=''):
     return plan_values({**{k: st.REMOVE for k in resid}, **want}, decision)
 
 
-def plan_values(want, decision=''):
-    """plan for a {key: value | REMOVE} target (a mode, or use previous's saved values): the same refusals and gates."""
+def plan_values(want, decision='', restore=False):
+    """plan for a {key: value | REMOVE} target (a mode, or use previous's saved values): the same refusals and gates.
+    restore: no flow check (the person's own earlier flow passed settings set, which has none)."""
     st = _st()
     cat, mine, mach = st.catalog(), st.raw_layer('personal'), st.raw_layer('machine')
     out = {'changes': {}, 'rows': [], 'refused': []}
     for key in sorted(want):
         to, now = want[key], cfg_at(mine, key)
         if to is not st.REMOVE:
-            bad = st.check_value(key, to, decision, 'cli', 'personal') or ('; '.join(flow_problems(to)) if key == 'steps.buildy.flow' else '')
+            bad = st.check_value(key, to, decision, 'cli', 'personal') or ('; '.join(flow_problems(to)) if key == 'steps.buildy.flow' and not restore else '')
             if bad:
                 out['refused'].append(bad)
                 continue
@@ -155,7 +156,7 @@ def use(name, gates=False, decision=''):
     if name == 'previous' and not pv:
         return 1, ['mode use previous: no earlier mode recorded']
     # use previous: the saved values pass the same locks, value checks and gates as a mode
-    p = plan_values({k: (st.REMOVE if v is None else v) for k, v in (pv.get('values') or {}).items()}, decision) if name == 'previous' else plan(name, decision)
+    p = plan_values({k: (st.REMOVE if v is None else v) for k, v in (pv.get('values') or {}).items()}, decision, restore=True) if name == 'previous' else plan(name, decision)
     if p['refused']:
         return 1, [f'mode {name} refused, nothing written:'] + [f'  {x}' for x in p['refused']]
     gated = [r for r in p['rows'] if r[3]]
