@@ -146,6 +146,23 @@ def test_wait_backoff_takes_a_datetime_end(monkeypatch):
     assert len(slept) == 2 and all(1 <= s <= 6 for s in slept)
 
 
+def test_merge_waits_until_mergeable(kit_env, monkeypatch, capsys):
+    """A fresh deploy MR is merged only once the host has computed mergeability; merging first printed FAILED (2026-11-13)."""
+    from bossy.lib import deploy_merge as dm
+    from crafty.lib import process_gates as pg
+    reads, calls = iter(['checking', 'unchecked', 'mergeable']), []
+
+    def invoke(verb, a=None, no_memo=False):
+        calls.append(verb)
+        if verb == 'mr.merge':
+            return {'state': 'merged', 'merge_commit_sha': 'abcdef12'} if calls.count('mr.get') == 3 else {'state': 'opened'}
+        return {'state': 'opened', 'sha': 's', 'detailed_merge_status': next(reads)}
+    monkeypatch.setattr(dm.khost, 'invoke', invoke)
+    monkeypatch.setattr(pg, 'wait_backoff', lambda *a: None)
+    assert dm._merge_on_green(_ctx(wait_minutes=1), 7, 'u', {}, 0) == 0
+    assert calls == ['mr.get'] * 3 + ['mr.merge'] and 'merged deploy MR u' in capsys.readouterr().out
+
+
 def test_intest_skip_names_the_track_blocker():
     from bossy.lib.deploys import track_blocker
     trk = {'tasks': {'A': {'mrs': ['w!1'], 'holdPromotion': 'deferred G1'}, 'B': {'mrs': []}, 'C': {'mrs': ['w!2', 'j!3']},
