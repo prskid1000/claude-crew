@@ -154,7 +154,7 @@ def test_repo_import_render_is_deterministic_and_check_finds_drift(kit_env, tmp_
     assert notes.render_repo(str(repo))[0] == 1 and (repo / 'CLAUDE.md').read_text(encoding='utf-8') == 'hand edit'   # over the cap: nothing written
 
 
-def test_repo_import_and_render_never_lose_or_clobber(kit_env, tmp_path, monkeypatch):
+def test_repo_import_and_render_never_lose_or_clobber(kit_env, tmp_path):
     from _kit import notes
     repo = tmp_path / 'shop-web'
     (repo / '.cursor' / 'rules').mkdir(parents=True)
@@ -180,8 +180,10 @@ def test_repo_import_and_render_never_lose_or_clobber(kit_env, tmp_path, monkeyp
     assert notes.import_repo(dict(spec, files=[{'file': '/x.md'}]))[0] == 2
     _note('case', 'a fact from a case variant path', level='project', project='shop', load='always', roles=[], repos=['shop-web'],
           source='migrated:shop-web/claude.md', area='flow')
-    monkeypatch.setattr(notes.osp, 'normcase', lambda s: s.replace('\\', '/').lower())   # a case-insensitive file system
-    assert notes.render_repo(str(repo))[0] == 0 and (repo / 'CLAUDE.md').is_file()   # claude.md is CLAUDE.md: never stale
+    assert notes.render_repo(str(repo))[0] == 0 and (repo / 'CLAUDE.md').is_file()   # claude.md is CLAUDE.md on every OS: never stale
+    assert notes.import_repo(dict(spec, areas={'../x': {}}))[0] == 2   # an area name becomes a file name
+    _note('evil', 'a hand-edited area', level='project', project='shop', load='find', roles=[], repos=['shop-web'], area='../../evil')
+    assert notes.render_repo(str(repo))[0] == 0 and (repo / 'docs' / 'agents' / 'evil.md').is_file() and not (tmp_path / 'evil.md').exists()
     for n in notes.repo_notes('shop-web'):
         notes.os.remove(n['path'])
     rc, msg = notes.render_repo(str(repo), check=True)
