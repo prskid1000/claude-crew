@@ -602,8 +602,8 @@ def import_repo(spec, kit=None):
         return 2, 'note migrate repo: the spec needs project and an existing repo folder'
     dest, mine, files, texts = folder('project', project, k)[0], f'migrated:{name}/', [], {}
     for f in spec.get('files') or []:   # every check before the first delete: a refused rerun keeps the earlier import
-        rel = osp.normpath(str(f.get('file') or '')).replace('\\', '/')
-        if not f.get('file') or osp.isabs(rel) or rel.split('/')[0] == '..' or ':' in rel:
+        rel = in_repo(repo, f.get('file'))
+        if not rel:
             return 2, f"note migrate repo: file {f.get('file')!r} must be a path inside the repo"
         texts[rel] = jsonio.read_text(osp.join(repo, rel))
         if texts[rel] is None or is_generated(texts[rel]):
@@ -650,6 +650,18 @@ def import_repo(spec, kit=None):
 # ---- render: a product repo's agent files from its project notes (one-way, deterministic; devy commits them, kitty never touches a product repo)
 RENDER_CAP = 2048   # bytes of the generated CLAUDE.md (OC-7): repo-wide rules only, area facts in their own files
 GENERATED = 'GENERATED from kit notes'
+
+
+def in_repo(repo, rel):
+    """rel as a normalised repo-relative path when it names a file inside repo, else '' (rooted, drive, '..' and escapes refused)."""
+    rel = osp.normpath(str(rel or '')).replace('\\', '/')
+    if rel in ('', '.') or rel.startswith('/') or ':' in rel:
+        return ''
+    root, full = osp.realpath(repo), osp.realpath(osp.join(repo, rel))
+    try:
+        return rel if osp.normcase(osp.commonpath([root, full])) == osp.normcase(root) else ''
+    except ValueError:   # another drive
+        return ''
 
 
 def is_generated(text):
@@ -722,11 +734,12 @@ def render_repo(repo, check=False, name='', kit=None):
     old = ['CLAUDE.md'] + [f'{d}/{x}' for d, ext in (('.cursor/rules', '.mdc'), ('docs/agents', '.md')) if osp.isdir(osp.join(repo, d))
            for x in sorted(os.listdir(osp.join(repo, d))) if x.endswith(ext)]
     src = {str(n.get('source')).split('/', 1)[1] for n in repo_notes(project, kit) if str(n.get('source')).startswith(f'migrated:{project}/')}
-    src = {r for r in src if not osp.isabs(r) and '..' not in r.split('/') and ':' not in r}   # import_repo stores repo-relative paths only
-    stale = sorted({r for r in old if r not in want and is_generated(on(r))}
-                   | {r for r in src if r not in want and osp.isfile(osp.join(repo, r))})   # an imported hand-written file whose notes render elsewhere
+    src = {in_repo(repo, r) for r in src} - {''}   # never a file outside the repo
+    keep, mine = {osp.normcase(w) for w in want}, {osp.normcase(r) for r in src}   # case-folded where the file system is
+    stale = sorted({r for r in old if osp.normcase(r) not in keep and is_generated(on(r))}
+                   | {r for r in src if osp.normcase(r) not in keep and osp.isfile(osp.join(repo, r))})   # an imported hand-written file whose notes render elsewhere
     diff = [r for r, txt in sorted(want.items()) if (on(r) or '').replace('\r\n', '\n') != txt]
-    foreign = [r for r in diff if on(r) is not None and r not in src and not is_generated(on(r))]
+    foreign = [r for r in diff if on(r) is not None and osp.normcase(r) not in mine and not is_generated(on(r))]
     if not want and not stale:
         return 0, f'note render {project}: no always / path / find notes for this repo, nothing to render'
     if foreign and not check:

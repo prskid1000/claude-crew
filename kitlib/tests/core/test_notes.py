@@ -154,7 +154,7 @@ def test_repo_import_render_is_deterministic_and_check_finds_drift(kit_env, tmp_
     assert notes.render_repo(str(repo))[0] == 1 and (repo / 'CLAUDE.md').read_text(encoding='utf-8') == 'hand edit'   # over the cap: nothing written
 
 
-def test_repo_import_and_render_never_lose_or_clobber(kit_env, tmp_path):
+def test_repo_import_and_render_never_lose_or_clobber(kit_env, tmp_path, monkeypatch):
     from _kit import notes
     repo = tmp_path / 'shop-web'
     (repo / '.cursor' / 'rules').mkdir(parents=True)
@@ -176,6 +176,12 @@ def test_repo_import_and_render_never_lose_or_clobber(kit_env, tmp_path):
     assert 'a path fact saved by hand' in (repo / 'docs' / 'agents' / 'notes.md').read_text(encoding='utf-8')   # no area: still rendered
     assert 'alwaysApply: true' in (repo / '.cursor' / 'rules' / 'flow.mdc').read_text(encoding='utf-8')
     assert (repo / 'docs' / 'agents' / 'readme.md').is_file()   # a mention of the marker is no generated file
+    assert [notes.in_repo(str(repo), p) for p in ('/x.md', '\\x.md', 'a/../../x.md', 'D:/x.md', './CLAUDE.md')] == ['', '', '', '', 'CLAUDE.md']
+    assert notes.import_repo(dict(spec, files=[{'file': '/x.md'}]))[0] == 2
+    _note('case', 'a fact from a case variant path', level='project', project='shop', load='always', roles=[], repos=['shop-web'],
+          source='migrated:shop-web/claude.md', area='flow')
+    monkeypatch.setattr(notes.osp, 'normcase', lambda s: s.replace('\\', '/').lower())   # a case-insensitive file system
+    assert notes.render_repo(str(repo))[0] == 0 and (repo / 'CLAUDE.md').is_file()   # claude.md is CLAUDE.md: never stale
     for n in notes.repo_notes('shop-web'):
         notes.os.remove(n['path'])
     rc, msg = notes.render_repo(str(repo), check=True)
