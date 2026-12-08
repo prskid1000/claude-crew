@@ -1,7 +1,7 @@
 """pokey user + ui login: test logins created via admin API (kit.local.json qa.userRecipes); passwords stay in
 targets.local.json and are never printed. Usage: verbs `user`, `ui login` (pokey.py VERBS). Exit codes: 0 ok · 1 crash,
 LOGIN-FAIL · 2 usage, NO-USER, REFUSED.
-Sections: L15 steps · L56 user · L279 ui login"""
+Sections: L15 steps · L56 user · L285 ui login"""
 import datetime as dt, json, os, re
 from typing import Literal
 
@@ -268,10 +268,16 @@ def _reset(rc, t, target, name, as_, tenant, vars_, role):
     steps = _list(user_steps(rc, role, 'reset'))
     if not steps:
         raise RuntimeError(f"recipe {rc['name']} has no reset steps (qa.userRecipes.<r>.reset: set the user's password to {{password}})")
+    rr = (rc.get('roles') or {}).get(role)
+    for k, v in (rr.items() if isinstance(rr, dict) else ()):
+        if k not in USER_STEP_KEYS:
+            vars_.setdefault(k, v)
     vars_.update({'login': str(lp[0] or name), 'password': str(lp[1])})
+    vars_['email'] = expand(rc.get('email') or '{login}@example.invalid', vars_)
     for st in steps:
         user_step(st, vars_, target, as_, tenant)
-    api_mod.clear_login_hold(target, name)
+    ua = (t.get('userAuth') or {}).get(name)
+    api_mod.clear_login_hold(target, name, (tenant, t.get('defaultTenant'), (ua if isinstance(ua, dict) else {}).get('tenant')))
     print(f"RESET {name} on {target} tenant '{tenant}': server password = the stored one (not shown) · pokey.py api -Target {target} -As {name}")
     return 0
 

@@ -1,7 +1,7 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER.
-Sections: L14 auth · L92 call · L436 verb"""
+Sections: L15 auth · L93 call · L439 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import log, paths
@@ -9,7 +9,8 @@ from _kit.jsonio import read_text, write_atomic
 from _kit.net import split_command
 from _kit.proc import run_exe
 from pokey.lib.common import mem, test_mark
-from pokey.lib.targets import api_user, bird_name, env_pins, lane_target, login_pair, pokey_targets, resolve_target, targets_file
+from pokey.lib.targets import (api_user, bird_name, env_pins, lane_target, login_pair, pokey_targets, production_target, resolve_target,
+                               targets_file)
 
 # ---- auth: presets under the target's own auth fields; the token in a login answer
 PRESETS = {'oauth2': {'type': 'login', 'contentType': 'form', 'tokenField': 'access_token', 'refreshField': 'refresh_token'},
@@ -167,12 +168,13 @@ def _safe_name(s):
     return re.sub(r'[^\w.\-]', '_', s)
 
 
-def clear_login_hold(target, as_):
-    """Drop a login's refused marks (each tenant): its server password changed, not targets.local.json (pokey user reset)."""
+def clear_login_hold(target, as_, tenants):
+    """Drop a login's refused marks for exactly these tenants (names hold '-': never a prefix match); pokey user reset."""
     tok_dir = paths.kit_path('tokens', create=True)
-    for f in os.listdir(tok_dir):
-        if f.startswith(_safe_name(f'{target}-')) and f.endswith(_safe_name(f'-{as_}.txt.refused')):
-            os.remove(osp.join(tok_dir, f))
+    for tn in {str(x or '') for x in tenants}:
+        f = osp.join(tok_dir, _safe_name(f'{target}-{tn}-{as_}.txt') + '.refused')
+        if osp.isfile(f):
+            os.remove(f)
 
 
 def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=None, out_dir=None, headers=None,
@@ -293,7 +295,8 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
     cache = osp.join(tok_dir, _safe_name(f'{target}-{tenant}-{as_}.txt'))
     fail_mark = cache + '.refused'
     who = f"LOGIN-FAIL target={target} tenant='{tenant}' user={as_}"
-    reset_hint = f'; the store is right but the server differs (a local lane DB): ENV-FIX, the fixer runs pokey.py user reset -Target {target} -Name {as_}'
+    reset_hint = '' if production_target(target, t) else (f'; store right but the server differs (a local lane DB): ENV-FIX, the fixer runs '
+                                                         f'pokey.py user reset -Target {target} -Name {as_}')
     st = {'rt': None, 'sent': {}}
     mark = test_mark()
 

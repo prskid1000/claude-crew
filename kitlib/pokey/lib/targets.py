@@ -190,7 +190,7 @@ def user_recipe(target):
     for k, v in (setting('qa.userRecipes', None) or {}).items():
         if isinstance(v, dict) and v.get('targets') and re.search(str(v['targets']), target, re.I):
             return {**copy.deepcopy(v), 'name': k}
-    raise RuntimeError(f"no kit.local.json qa.userRecipes entry matches target '{target}' (each: targets regex, find, create, deactivate, "
+    raise RuntimeError(f"no kit.local.json qa.userRecipes entry matches target '{target}' (each: targets regex, find, create, deactivate, reset, "
                        'roles, app; skills/crafty/references/configuration.md)')
 
 
