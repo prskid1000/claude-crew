@@ -1,4 +1,5 @@
 # Local env reference (envy SKILL.md "Model" detail)
+Sections: L5 Train and leases · L30 Lanes · L56 Lane service standard · L69 Config · L100 Speed and disk · L128 Cleanup
 For kitty / the coordinator (`localEnv`, owner verbs); any agent puzzled by a NOTICE, wait or lane.
 
 ## Train and leases

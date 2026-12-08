@@ -1,5 +1,7 @@
 # Changing the kit
-Read by `kitty` at step 0 and by `revy` (kind kit); `[CODE]` = the lint code that enforces a rule.
+Sections: L6 Parts · L23 Hard rules · L45 Shapes · L68 Before every push · L76 Dashboard · L83 kitty steps 1-3 ·
+  L94 kitty steps 5-6 · L103 Flows to trace · L111 Audit report
+Read by `kitty` (step 0) and `revy` (kind kit); `[CODE]` = the lint code that enforces a rule.
 
 ## Parts
 Add, rename or remove a part with the scaffold (`kitbag.py new | rename | remove <kind> <name>`, `new adr <title>`: template,
@@ -15,20 +17,21 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   notes, local files) get the exact edit as a coordinator step in the report.
 - **Formats** [SCHEMA, AGENT-TYPE]: SKILL.md and subagent front matter + the Character shape, JSON-Schema checked; every
   workflow `agent()` names a crew agentType.
-- **Versions**: SemVer tags from Conventional Commits (`kitbag.py release`). **Decisions**: `kitbag.py new adr`.
-- Every addition: front matter, manifest entry, reachability edge, test, flow node, docs row; lint refuses a half-added part.
+- **Versions**: SemVer from Conventional Commits (`kitbag.py release`).
+- Every addition also: front matter, reach edge, flow node, docs row (lint refuses half-added parts).
 
 ## Hard rules
 - **Doc and plumbing file caps** (`_manifest.caps`) [FILE-CAP, PLUMBING-CAP]: docs = tracked `.md` files; plumbing =
   LICENSE, .gitignore, .gitattributes, .githooks/*, .github/*, settings.json. Templates fold into a SKILL.md, an agent or
-  `skills/crafty/references/templates.md`; tests mirror `kitlib` (conftest.py header) [NAME-TESTPREFIX].
+  crafty `templates.md`; tests mirror `kitlib` (conftest.py header) [NAME-TESTPREFIX].
 - **Token budgets** (UTF-8 bytes / 4): a role's start load (always-loaded + its agent file, skill and real
   `note inject` output; `budget [--modes]`) [START-BUDGET, 12000], each file by type [BUDGET]; notes
   [NOTE-SCHEMA, NOTE-CAP, NOTE-CONFLICT]; mode text: `--when` notes [MODE-UNTAGGED, MODE-TAG].
   Over (forget on cap): `kitbag.py forget` first (least valuable items anywhere; never hard rules, owner decisions, guards;
   features only on the owner's yes), then trim (dense prose, dedupe, no golf) or move detail behind a pointer.
-- **Progressive loading** [ORPHAN-DOC, SCRIPT-READ]: a doc outside the start set is named in the Files index of the skill
-  whose step reads it; scripts are run (header prints usage), never named as text to read.
+- **Progressive loading** [ORPHAN-DOC, SCRIPT-READ, SECTION-MAP]: a doc outside the start set is named in the Files index
+  of the skill whose step reads it; over ~2,000 tokens with 3+ headings, a `Sections:` line under its title maps them;
+  scripts are run (header: usage), never named to read.
 - **Reached from the root** [REACH-NONE, REACH-MENTION]: CLAUDE.md -> ROUTER.md -> skill / workflow / agent -> its Files
   row; mentions do not count; every edge has its reason.
 - **Generic** [ORG-TERM, RETIRED-WORD]: no org, product, tenant, host, id, person, local path or assumed stack; org values,

@@ -1560,7 +1560,7 @@ def precommit():
     if not proc.python_exe():
         print('pre-commit: BLOCKED - python is not installed (kitbag lint / flow cannot run)')
         return 1
-    sec = [f for f in _git('diff', '--cached', '--name-only', '--diff-filter=ACMR', '--', '*.py', '*.js')[1] if not _unstaged(root, f)]
+    sec = [f for f in _git('diff', '--cached', '--name-only', '--diff-filter=ACMR', '--', '*.py', '*.js', '*.md')[1] if not _unstaged(root, f)]
     if sec:
         _kitbag('sections', '--fix', *[osp.join(root, f) for f in sec])
         for f in sec:

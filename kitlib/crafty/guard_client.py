@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25 crash · L122 plain · L209 warm · L273 context · L538 idle
+Sections: L25 crash · L122 plain · L209 warm · L273 context · L547 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -449,13 +449,22 @@ def read_rule(ti, who=''):
     fit = int(min(max_l or 1e9, (min(max_t * 4 if max_t else 1e12, max_kb * 1024 if max_kb else 1e12)) // (nbytes / lines + 8))) if ranged and lines and nbytes else 0
     if (max_l and lines > max_l) or (max_kb and kb > max_kb) or (max_t and tok > max_t):
         rng = f' lines {frm}-{frm + lines - 1}' if ranged else ''
-        how = f'Read offset {frm} with limit {fit} or less' if fit else "read its section map (top 40 lines; a .md: Grep '^#' for its headings) then the range you need (offset / limit)"
+        how = f'Read offset {frm} with limit {fit} or less' if fit else "read its section map (top 40 lines; a .md without one: Grep '^#' for its headings) then the range you need (offset / limit)"
         deny(f"kit guard: {f}{rng} is {f'{lines} lines / ' if lines else ''}{kb} KB / ~{tok} tokens (cap {_js(max_l)} lines / {_js(max_kb)} KB / {_js(max_t)} tokens: "
              f'usage.context.bigResultTokens, AGENTS.md "File inspection"): {how}; note what you need from it once (crafty.py checkpoint -Notes; a lasting fact: kitbag.py note save)')
+    hint, top = None, b''   # a whole Read of a mapped file (owner 2026-12-08: lazy loading): one line, never a block
+    if not ranged and lines > 40:
+        try:
+            with open(f, 'rb') as h:
+                top = b''.join(h.readline() for _ in range(40))
+        except OSError:
+            pass
+    if re.search(rb'(?m)^(?:#|//)?\s*Sections: L\d+ ', top):
+        hint = f'kit guard: {f} has a Sections: map in its top lines: next time Read only the section you need (offset / limit)'
     # whole re-reads: a note one read before usage.context.rereadWatch, a deny from it (notes alone left 4 agents at 3+ re-reads, supervise 2026-12-06)
     rr_w = param('usage.context.rereadWatch')
     if ranged or not who or not rr_w:
-        return None
+        return hint
     rr_w = max(3, int(rr_w))   # learned value: a deny never before the 3rd whole read (the note needs the read before)
     prev = seen_lines(who, '.whole.txt', rf.lower())
     n, seen_n = len(prev) + 1, ([int(x.split('\t')[1]) for x in prev if re.match(r'^[^\t]*\t\d+$', x)] or [None])[-1]
@@ -467,7 +476,7 @@ def read_rule(ti, who=''):
     if n > 1 and n >= rr_w - 1:
         return (f'kit guard: whole Read {n} of {f} by you ({lines} lines now): a growing log or task output: next time Read offset {lines + 1} (only the new '
                 f'lines), or wait on it with Monitor; any other file: note its facts once (crafty.py checkpoint -Notes), then read ranges (offset / limit); whole Read {_js(rr_w)} is denied')
-    return None
+    return hint
 
 
 def path_notes(f, who, agent_type):
