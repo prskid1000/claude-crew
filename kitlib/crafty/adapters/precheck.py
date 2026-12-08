@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38 rules · L352 diff checks · L529 context · L699 verb · L764 selftest · L923 areas"""
+Sections: L38 rules · L352 diff checks · L531 context · L701 verb · L766 selftest · L925 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -414,8 +414,10 @@ def lint_facts(gdir, base, head, own=None):
         mine = [f for f in changed if not covered(own or {}, 'lint', f)]
         if mine:
             r = run([sys.executable, '-X', 'utf8', os.path.join(kit, 'kitlib', 'crafty', 'lint_changed.py'), '--dir', gdir, '--base', base, *mine], 900)
-            out += [ln[5:] for ln in r.stdout.splitlines() if ln.startswith('LINT ')][:10] if r.returncode == 1 else []
-            why += [r.stdout.strip()[-200:] or f'lint_changed.py exit {r.returncode}'] if r.returncode not in (0, 1) else []
+            out += [ln[5:] for ln in r.stdout.splitlines() if ln.startswith('LINT ') and not ln.startswith('LINT SKIPPED')][:10] if r.returncode == 1 else []
+            why += [r.stdout.strip()[-200:] or f'lint_changed.py exit {r.returncode}'] if r.returncode not in (0, 1, 4) else []
+            for ln in (x for x in r.stdout.splitlines() if x.startswith('LINT SKIPPED')):
+                print(f'[precheck] {ln}', file=sys.stderr)   # shown, not a finding: a repo with no linter would block every MR
         ts = [f for f in changed if re.search(r'\.(ts|tsx|mts|cts)$', f)]
         pk = []
         for f in ts:

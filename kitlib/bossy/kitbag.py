@@ -26,9 +26,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L43 coverage · L61 paths · L74 state · L122 the one name normaliser (owner 2026-11-25) · L292 kitlog · L410 load ·
-  L1014 lint · L1425 lint command · L1737 audit · L1869 registry · L1931 runOn · L1990 tools · L2078 parity · L2777 arch lint ·
-  L3014 prose · L3121 code · L3313 sections · L3438 budget · L3459 migrate · L3723 plugins · L3867 state lint · L4057 main"""
+Sections: L43 coverage · L61 paths · L74 state · L122 the one name normaliser (owner 2026-11-25) · L303 kitlog · L421 load ·
+  L1025 lint · L1436 lint command · L1748 audit · L1880 registry · L1942 runOn · L2001 tools · L2089 parity · L2788 arch lint ·
+  L3025 prose · L3132 code · L3324 sections · L3449 budget · L3470 migrate · L3734 plugins · L3878 state lint · L4068 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -255,6 +255,17 @@ def board_live(field):
         if not err and isinstance(row, dict) and row.get('status') != 'left' and row.get(field):
             out.add(str(row[field]))
     return out
+
+def owner_active(agent):
+    """A board row of agent not left, beat within idle.beatMinutes: a stopped subagent keeps a stale row (2026-12-08, cases --replace)."""
+    now, bm, d = datetime.datetime.now(datetime.timezone.utc), float(kit_param('idle.beatMinutes')), kit_path('board')
+    for f in (osp.join(d, n) for n in os.listdir(d) if n.endswith('.json')) if os.path.isdir(d) else []:
+        row = load_json(f)[0]
+        b = str(row.get('beat') or '') if isinstance(row, dict) else ''
+        if isinstance(row, dict) and str(row.get('agent')) == agent and row.get('status') != 'left' and (
+                not b or (now - datetime.datetime.fromisoformat(b.replace('Z', '+00:00'))).total_seconds() < bm * 60):
+            return True
+    return False
 
 def task_index(task, change, folder=None):
     """Change .state/tasks/<id>.json (docs.<kind>, comments.<kind>, envRuns, track) under its lock; folder: another tasks/ dir."""

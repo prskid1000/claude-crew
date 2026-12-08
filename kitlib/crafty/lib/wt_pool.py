@@ -2,7 +2,7 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L16 git · L30 slots · L82 worktrees · L125 lanes · L443 names · L637 helpers · L709 branches · L1100 sweep ·
-  L1133 pool · L1265 lease · L1595 release · L1720 sync · L1961 pool verb · L2077 sweep verb · L2302 progress
+  L1133 pool · L1265 lease · L1595 release · L1724 sync · L1965 pool verb · L2081 sweep verb · L2306 progress
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -1646,6 +1646,10 @@ def wt_release(o):
         print(f'{o.dir}: no lease' if o.dir else f'no slot held by {o.agent}')
         return
     me, keep = o.session or lease_session('', 'release'), []   # the caller only: a name match proves nothing here
+    repos = sorted({osp.basename(_full(str(x.get('repo') or ''))) for _, x in held})
+    if not (o.dir or me or o.force or o.reason) and len(held) > 1:   # a shared id without a session freed another agent's slot (2026-12-08); -Reason: the kit's own cleanup
+        raise WtError(f"{o.agent} holds {len(held)} slots ({', '.join(repos)}) and no session proves which are yours: release each with -Dir "
+                      f"{' | '.join(str(x.get('path')) for _, x in held[:4])} (-Session <yours>, or -Force for all)")
     for f, x in held:
         hr = live_lease_row(x)
         if hr and not o.force and (str(hr.get('session') or '') != me if me else str(hr.get('agent') or '') != o.agent):   # no caller session: only the holder by name

@@ -56,6 +56,35 @@ def test_reads_run_on_the_real_document(tmp_path):
         assert read(two) is None, two   # a second file: no walk against the first
 
 
+def test_walk_on_a_file_read_as_text_then_cut(tmp_path):
+    """t = open(x).read(); json.loads(t[t.find('{'):]): the walk runs on that document (faults 2026-12-08: KeyError 'results')."""
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    f = tmp_path / 'w.output'
+    f.write_text('agent noise\n{"result": "x", "n": 1}', encoding='utf-8')
+    head = f"import json\nt=open(r'{f.as_posix()}',encoding='utf8').read()\nd=json.loads(t[t.find('{{'):])\n"
+    hit = gs.py_file_read(head + "for r in d['results']:\n print(r)", str(tmp_path), '')
+    assert hit and "d['results']" in hit['deny']
+    assert 'deny' not in (gs.py_file_read(head + "print(d.get('results'))", str(tmp_path), '') or {})   # tested: a note at most
+    assert gs.py_file_read(head.replace("t[t.find('{'):]", 't[5:]') + "print(d['results'])", str(tmp_path), '') is None   # another cut: no guess
+
+
+def test_agent_id_spoof_is_denied(monkeypatch, tmp_path):
+    """A subagent that set CLAUDE_AGENT=devy-a, then CLAUDE_AGENT=devy-b (a board agent): denied (2026-12-08)."""
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    board = tmp_path / 'board'
+    board.mkdir()
+    for a in ('devy-a', 'devy-b'):
+        (board / f'{a}.json').write_text(json.dumps({'agent': a, 'status': 'paused'}), encoding='utf-8')
+    monkeypatch.setattr(gs.paths, 'kit_path', lambda n, *x, **k: str(board))
+    (tmp_path / 's1' / 'subagents').mkdir(parents=True)
+    use = {'type': 'tool_use', 'input': {'command': "export CLAUDE_AGENT='devy-a'; ls"}}
+    (tmp_path / 's1' / 'subagents' / 'agent-x1.jsonl').write_text(json.dumps({'message': {'content': [use]}}) + '\n', encoding='utf-8')
+    run = lambda cmd, sub='x1': gs.check_agent_id({'raw': cmd, 'hook': {'agent_id': sub, 'transcript_path': str(tmp_path / 's1.jsonl')}})
+    assert 'rule agent-id' in run('CLAUDE_AGENT=devy-b python -X utf8 devtools.py cases add T1 c.json --replace')
+    assert run('export CLAUDE_AGENT=devy-a; ls') is None and run('CLAUDE_AGENT=test:T1@r ls') is None   # its own id, no board agent
+    assert run('CLAUDE_AGENT=devy-b ls', sub='') is None   # the main session
+
+
 def test_import_misses(tmp_path):
     gs = importlib.import_module('crafty.lib.guard_scripts')
     (tmp_path / 'bossy').mkdir()
@@ -105,7 +134,9 @@ def test_fault_classes_name_the_guards():
     assert fc('python -X utf8 kitlib/crafty/crafty.py check', "KeyError: 'repo'")[0] == 'data-shape'   # a kit script's own crash stays open
     assert fc('python -X utf8 -c "import re"', "AttributeError: 'NoneType' object has no attribute 'group'")[0] == 'own-value'
     assert fc('pwsh -NoProfile -File x/probe.ps1', "The argument 'x/probe.ps1' is not recognized as the name of a script file.")[0] == 'path-missing'   # ref-ok: a past command
-
+    assert fc('cd D:/k/rt/work/qa-runs/t/T2/scripts && python -X utf8 web1.py 2>&1 | tail', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'
+    assert fc('cd s; python -X utf8 setup_roles.py', 'FileNotFoundError: [WinError 206] The filename or extension is too long')[0] == 'cmdline-long'   # faults 2026-12-08
+    assert fc("timeout 90 bash -c 'until grep -q EXIT= f; do sleep 2; done'", '(Bash returned no output. A program that `timeout` stops ...')[0] == 'wait-expired'
 
 def test_guessed_module_names_and_cut_refs(tmp_path):
     import subprocess

@@ -1,7 +1,7 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision · 2 usage.
-Sections: L23 helpers · L119 ask · L165 list · L188 answer · L259 wait · L278 record · L321 check · L433 verb"""
+Sections: L23 helpers · L119 ask · L165 list · L188 answer · L259 wait · L278 record · L380 check · L495 verb"""
 import os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -288,6 +288,55 @@ def _rule_fill(a):
     return ''
 
 
+NEG_RX = r"(?i)^\W*(no|nope|nah|stop|hold|held|cancel(l?ed)?|not now|withdrawn?)\b"   # not "don't ...": standing-rule waivers start so
+
+
+def _negative(rec):
+    """'' for a go; else the kind of a no: a deploy answer by deploy_word_kind (no, noAll, wait), a yes / no gate by NEG_RX."""
+    ans = str(rec.get('answer') or '')
+    if rec.get('gate') == 'deploy':
+        k = util.need('bossy.lib.deploys:deploy_word_kind')(ans)
+        return k if k in ('no', 'noAll', 'wait') else ''
+    go_gates = ('merge', 'premerge', 'close', 'rollback', 'secret', 'data')   # yes / no gates; a plan / scope / proof 'no, X' is a choice
+    return 'no' if rec.get('gate') in go_gates and rec.get('source') != 'rule' and re.match(NEG_RX, ans) else ''
+
+
+def _withdraw(d, a, crew):
+    """decide withdraw -Id <id> [-By <person>] [-Rationale <why>]: status withdrawn (logged); check never counts it again."""
+    if not a['id']:
+        print('usage: decide withdraw -Id <id> [-By <person>] [-Rationale <why>]')
+        return 2
+    if re.search(crew, str(a['by'] or '')) or (a['agent'] and a['agent'] != 'coordinator'):   # a take-back is a person's word too
+        print(f"refused: a withdraw is a person's word ({a['by']}): the coordinator runs it without -Agent, -By names the person")
+        return 2
+    f = osp.join(d, f"{a['id']}.json")
+    if not osp.isfile(f):
+        print(f"decide withdraw: no decision {a['id']}")
+        return 1
+    with jsonio.locked(f):
+        o = jsonio.read_json(f) or {}
+        was = o.get('status')
+        o.update(status='withdrawn', withdrawnAt=paths.kit_stamp(), withdrawnBy=a['by'], withdrawnWhy=a['rationale'], statusBefore=was)
+        jsonio.write_state(f, o, 2)
+    log.write_log('decisions-log', 'withdrawn', {'id': a['id'], 'gate': o.get('gate'), 'item': o.get('item'), 'by': a['by'], 'was': was})
+    print(f"WITHDRAWN {a['id']} ({o.get('gate')} {o.get('item')}), was {was}: decide check no longer counts it")
+    return 0
+
+
+def _deploy_item(item):
+    """A deploy word names its target(s): a repo name or a target's stem (svc for svc-staging) is refused with the
+    targets it could mean, production marked (its own named word); an env outside repos[].deploys (an env-option change) passes."""
+    ts = util.need('bossy.lib.deploys:deploy_targets')()
+    names = [t.lower() for t, _, _ in ts]
+    want = [x.strip() for x in str(item).split(',') if x.strip()]
+    near = [(t, p) for x in want if x.lower() not in names for t, r, p in ts if r.lower() == x.lower() or t.lower().startswith(x.lower() + '-')]
+    if not near:
+        return ''
+    say = ', '.join(f"{t}{' (production: its own named word)' if p else ''}" for t, p in dict.fromkeys(near))
+    return (f"refused: -Item {item} is no deploy target, it could mean {say}. Record the word per target the person named "
+            f"(-Item {near[0][0]}); a word for staging never counts for production. Deploy targets: {', '.join(dict.fromkeys(t for t, _, _ in ts))}")
+
+
 def _record(d, a, crew):
     if a['rule']:
         why = _rule_fill(a)
@@ -301,6 +350,13 @@ def _record(d, a, crew):
     if re.search(crew, by) or (a['agent'] and a['agent'] != 'coordinator'):
         print(f'refused: -By names the person who gave the word, never an agent or the coordinator ({by}): omit -By (default owner) or name the person; the coordinator runs it without -Agent')
         return 2
+    if g == 'deploy' and (why := _deploy_item(item)):
+        print(why)
+        return 2
+    neg = _negative({'gate': g, 'answer': ans})
+    if g == 'deploy' and neg and re.search(r'(?i)\bwithdr|\bdec-[\w-]+\d|\b(take|takes|took) back\b|\brevok', ans):
+        print(f'refused: "{ans}" takes back an earlier word: decide withdraw -Id <that id> (logged; check stops counting it). A no is never recorded as a word')
+        return 2
     rx = util.task_tag_rx()
     task = util.norm_task(a['task']) if a['task'] else (util.norm_task(item) if rx and re.search(rx, item) else '')
     now = paths.kit_stamp()
@@ -313,7 +369,10 @@ def _record(d, a, crew):
         _track_decision(task, o['id'])
     _note(a['contracts'], f"DECISION {o['id']} RECORDED ({g} {item}) by {by} via {src}: {ans}")
     print(f'RECORDED {o["id"]} ({g} {item}): "{ans}" by {by} via {src} at {now}. Pass the id to the agent (decide check -Id)')
-    print(f"CHECKED AS: decide check -Id {o['id']} -Gate {g} -Item {item}{CONSUMERS.get(g, '')}")
+    if neg:
+        print(f'HOLD {o["id"]}: answer {neg}: decide check counts it as no word and it outranks older words for {item}')
+    else:
+        print(f"CHECKED AS: decide check -Id {o['id']} -Gate {g} -Item {item}{CONSUMERS.get(g, '')}")
     _pub(task, bool(a['task']), a['no_publish'], a['link'])
     return 0
 
@@ -365,7 +424,12 @@ def _check(d, a, crew):
             item_ok = mr_ok = same_item(rec)
         return gate_ok and item_ok and mr_ok
 
+    held = False
     for dd in [r for r in answered if ok(r)]:
+        if neg := _negative(dd):   # a no / hold / wait is never a go (2026-12-08: "no stop (owner withdrew ...)" printed WORD)
+            why.append(f"{dd['id']} answered {neg} (\"{str(dd.get('answer'))[:60]}\"): a hold, never a word; it outranks older words and deploy.triggers auto")
+            held = True
+            break
         sens = _opt(f'{OUT}:rule_sensitive')
         # a rule's word: a proof record (the -Gate list is "any of"), or a scope record asked with proof / scope gates only
         rule_word = dd.get('source') == 'rule' and gates and (dd.get('gate') == 'proof' or (dd.get('gate') == 'scope' and not [g for g in gates if g not in ('proof', 'scope')])) and \
@@ -410,16 +474,14 @@ def _check(d, a, crew):
         return 0
     if 'deploy' in gates and want_mrs and not items:
         why += list(util.need(f'{PG}:env_word_hint')(answered, since) or [])
-    tgs = config.setting('deploy.triggers', None) if not i and 'deploy' in gates else None
-    if isinstance(tgs, dict) and tgs:   # deploy.triggers {<env | repo>: auto}: a key covers <key>-* and the repos deploying there
-        on = [k for k, v in tgs.items() if str(v).lower() == 'auto']
+    tgs = config.setting('deploy.triggers', None) if not i and not held and 'deploy' in gates else None
+    if isinstance(tgs, dict) and tgs:   # deploy.triggers {<env | repo>: auto}: the target's trigger as deploy plan reads it
+        trigger_for = config.deploy_trigger
 
-        def env_on(e):
-            return any(e == k or str(e).startswith(f'{k}-') for k in on)
-
-        def auto(k):
-            return env_on(k) or any(env_on(dp.get('target')) for r in (config.value('repos', []) or []) if r.get('name') == k
-                                    for dp in (r.get('deploys') or []) if dp.get('target'))
+        def auto(k):   # a repo: every target it deploys to (config.deploy_trigger folds the repo key in)
+            tg = [dp.get('target') for r in (config.value('repos', []) or []) if isinstance(r, dict) and r.get('name') == k
+                  for dp in (r.get('deploys') or []) if isinstance(dp, dict) and dp.get('target')]
+            return all(trigger_for(t) == 'auto' for t in tg) if tg else trigger_for(k) == 'auto'
         rps = list(dict.fromkeys(str(m).split('!')[0].split('/')[-1] for m in want_mrs))
         if (items or rps) and not [k for k in items + rps if not auto(k)]:
             print(f"WORD config (deploy {','.join(items + rps)}): auto, the owner's standing word in kit.local.json deploy.triggers")
@@ -433,7 +495,7 @@ def _check(d, a, crew):
 # ---- verb: bossy.py decide <action>
 @cli.aliases(mrs=['mr'])
 @cli.whole('options')
-def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', 'check', 'publish', 'rules'] = 'list', *, run='', agent='', item='',
+def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', 'check', 'publish', 'rules', 'withdraw'] = 'list', *, run='', agent='', item='',
            question='', options: list = None, recommend='', contracts='', id_='', answer='', by='owner', max_minutes: int = 4, pending=False,
            json_=False, fyi=False, ask=False, max_: int = 4, kind: Literal['decision', 'envfix'] = 'decision', task='', mrs: list = None, commit='',
            parent_id='', rationale='', gate='', source: Literal['', 'askuser', 'chat'] = '', max_hours: int = 12, use=False, supersedes: list = None,
@@ -470,4 +532,6 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
         return util.emit(util.need(f'{PG}:watch_decisions')(d, max_minutes))   # lib/process_gates.py
     if action == 'record':
         return _record(d, a, crew)
+    if action == 'withdraw':
+        return _withdraw(d, a, crew)
     return _check(d, a, crew)

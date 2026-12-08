@@ -274,8 +274,15 @@ if (!uniq.length) { say(`no spec files found under ${dir}`); process.exit(2) }
 const formsSpec = realAngular ? null : uniq.find((f) => /['"]@angular\/forms['"]/.test(readFileSync(f, 'utf8')))
 if (formsSpec) { realAngular = true; say(`real @angular/core (${relative(dir, formsSpec)} imports @angular/forms)`) }
 
-if (!tsconfig) tsconfig = ['tsconfig.spec.json', 'tsconfig.json'].map((f) => join(dir, f)).find(existsSync) ?? null
-else tsconfig = resolve(dir, tsconfig)
+// no --tsconfig: each spec takes the nearest one from its folder up to --dir (a sub-project's baseUrl / paths: site-app 'app/...')
+const TS_NAMES = ['tsconfig.spec.json', 'tsconfig.json']
+const tsFor = (spec) => {
+ for (let d = dirname(spec); ; d = dirname(d)) {
+  const hit = TS_NAMES.map((f) => join(d, f)).find(existsSync)
+  if (hit || !relative(dir, d) || relative(dir, d).startsWith('..') || dirname(d) === d) return hit ?? null
+ }
+}
+if (tsconfig) tsconfig = resolve(dir, tsconfig)
 
 const NG_STUB = `
 const deco = () => () => {}
@@ -323,7 +330,7 @@ const ngStub = {
 
 // bundles stay in memory under a virtual path here (__dirname, stack traces): written ones were 2.5 GB a day plus NTFS churn (tracer 2026-12-02)
 const outRoot = join(cacheDir, 'node-spec', createHash('md5').update(dir.toLowerCase()).digest('hex').slice(0, 12))
-say(`no unit-test target: running ${uniq.length} spec file(s) under node (esbuild ${esbuild.version}${tsconfig ? ', ' + relative(dir, tsconfig) : ''}${realAngular ? '' : ', @angular/core stubbed'})`)
+say(`no unit-test target: running ${uniq.length} spec file(s) under node (esbuild ${esbuild.version}${tsconfig ? ', ' + relative(dir, tsconfig) : ', nearest tsconfig per spec'}${realAngular ? '' : ', @angular/core stubbed'})`)
 install()
 const req = createRequire(join(dir, 'package.json'))
 // ---- jsdom: DOM specs
@@ -384,12 +391,12 @@ for (const spec of uniq) {
   say(`NOT RUN ${rel}: it uses the DOM and ${jsdomWhy} - test the pure logic, or ask for a test target`)
   continue
  }
- const out = join(outRoot, rel.replace(/[\\/:]/g, '__') + '.cjs')
+ const out = join(outRoot, rel.replace(/[\\/:]/g, '__') + '.cjs'), ts = tsconfig ?? tsFor(spec)
  let code
  try {
   const built = await esbuild.build({
    entryPoints: [spec], outfile: out, bundle: true, platform: 'node', format: 'cjs', target: `node${process.versions.node.split('.')[0]}`,
-   sourcemap: 'inline', logLevel: 'silent', absWorkingDir: dir, ...(tsconfig ? { tsconfig } : {}),
+   sourcemap: 'inline', logLevel: 'silent', absWorkingDir: dir, ...(ts ? { tsconfig: ts } : {}),
    plugins: realAngular ? [] : [ngStub], write: false,
   })
   code = built.outputFiles[0].text

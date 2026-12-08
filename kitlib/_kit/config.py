@@ -147,6 +147,20 @@ def value(name, default=None, kit=None):
     return default if v is None or (isinstance(v, str) and v == '') else v
 
 
+def deploy_trigger(target, kit=None):
+    """A target's deploy trigger: a deploy.triggers key naming it (exact, then the longest <key>-*), else one key shared by every repo deploying
+    there, beats the global deploy.trigger (owner 2026-12-08: the more specific key wins); deploy plan, supervise and decide check read it."""
+    tgs, t = setting('deploy.triggers', None, kit), str(target or '')
+    tgs = {str(k): str(v).lower() for k, v in tgs.items() if v} if isinstance(tgs, dict) else {}
+    hit = tgs.get(t) or next((tgs[k] for k in sorted(tgs, key=len, reverse=True) if t.startswith(f'{k}-')), None)
+    rps = [r.get('name') for r in value('repos', [], kit) or [] if isinstance(r, dict)
+           and t in [d.get('target') for d in r.get('deploys') or [] if isinstance(d, dict)]]
+    by_repo = {tgs.get(n) for n in rps}
+    if not hit and rps and len(by_repo) == 1 and None not in by_repo:
+        hit = by_repo.pop()
+    return hit or str(setting('deploy.trigger', 'owner', kit) or 'owner').lower()
+
+
 def as_list(name, default=None, kit=None):
     """Read top-level config key normalized as a list (returning default when None, '', or []; wrapping scalars)."""
     v = effective(kit).get(name)

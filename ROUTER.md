@@ -52,7 +52,7 @@ Rules only the main session applies (moved out of AGENTS.md so spawned agents do
 - **Coordinating agents:** load `bossy` and follow its Events table (heartbeat, decisions, `deploy <env>`, recovery after a
   restart, HEAL, LEARN, retro, kit commits). A request running in a workflow is never launched twice: add via contracts.
 - **Deploy word** (`deploy.trigger`): `owner` (default): nobody asks or proposes, the person says `deploy <env>`; `ask`: one
-  batched ask per env, its yes is the word; `triggers.<repo|env>: auto`: a standing word, no ask. Then `opsy` runs it end to end.
+  batched ask per env, its yes is the word; `triggers.<repo|env>: auto`: a standing word, no ask (beats `deploy.trigger` for its targets). Then `opsy` runs it end to end.
 - **Test-only** (deployed tasks on a test env, on request): agent QA per human testing doc -> all pass: closed · own check
   failed or untested (undeployed): failedTesting · untested, no dev fix: owner decides · a new defect: one [Bug] under the
   original ask.

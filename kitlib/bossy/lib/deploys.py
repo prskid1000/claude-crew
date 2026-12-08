@@ -5,7 +5,7 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest; the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) · 2 usage · 3 restart refused: the host stayed busy.
-Sections: L19 helpers · L300 intest · L649 deploy · L711 plan · L1062 run · L1122 restart · L1216 supervise"""
+Sections: L19 helpers · L307 intest · L656 deploy · L741 plan · L1096 run · L1156 restart · L1250 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -61,6 +61,13 @@ def no_test_rx(lanes=False):
             if prod or (lanes and d.get('laneApk')):
                 n.append(re.escape(t))
     return f"^({'|'.join(n)})$"
+
+
+def deploy_targets():
+    """[(target, repo, production)] of repos[].deploys (laneApk phones skipped): the names a deploy word is recorded against."""
+    prod = no_test_rx()
+    return [(d['target'], str(r.get('name') or ''), bool(re.search(prod, d['target'], re.I))) for r in _repos() for d in _ls(r.get('deploys'))
+            if isinstance(d, dict) and d.get('target') and not d.get('laneApk')]
 
 
 def _nt(t, lanes=False):
@@ -688,7 +695,30 @@ def deploy(action: str = 'plan', *, env: list = None, mrs: list = None, run='', 
         return deploy_run(to, repo_s, mrs_l, decision, agent)
     if action == 'intest':
         return mark_in_test(apply=apply, quiet=quiet, task=task or [], days=days, from_mrs=mrs_l, env=envs, timeout_sec=timeout_sec)
-    return plan(action, envs, mrs_l, run, note, by, json_, offline, days, quiet, timeout_sec)
+    return plan(action, envs, mrs_l, run, note, by, json_, offline, days, quiet, timeout_sec, decision)
+
+
+def _record_env_change(odd, envs, decision, by, note):
+    """deploy record of an env outside repos[].deploys: only with an answered deploy word naming that env and a -Note of the change."""
+    df = osp.join(paths.kit_path('decisions'), f'{util.id_alias(decision, paths.kit_path("decisions"))}.json')
+    with jsonio.locked(df):
+        w = jsonio.read_json(df) or {}
+        named = {x.strip().lower() for x in str(w.get('item') or '').split(',')}
+        bad = [e for e in odd if e.lower() not in named]
+        kind, spent = deploy_word_kind(w.get('answer')), w.get('usedBy') == 'deploy record'   # one word, one option change
+        if w.get('status') != 'answered' or w.get('gate') != 'deploy' or bad or kind in ('no', 'noAll', 'wait') or spent or len(odd) != len(envs) or not note:
+            why = ('-Note <the option change> missing' if not note else f"{decision} is no answered deploy word naming {', '.join(bad or odd)}"
+                   if w.get('status') != 'answered' or w.get('gate') != 'deploy' or bad else f'{decision} answered {kind}: no go'
+                   if kind in ('no', 'noAll', 'wait') else f"{decision} already recorded a change at {w.get('usedAt')}: a new change needs a new word"
+                   if spent else 'one env-option change per call (no repos[].deploys target with it)')
+            print(f'deploy record: {why}; nothing recorded')
+            return 2
+        w.update(usedAt=w.get('usedAt') or paths.kit_stamp(), usedBy='deploy record', usedFor=odd)
+        jsonio.write_state(df, w, 2)
+    for e in odd:
+        log.write_log('deploy-log', 'record', {'target': e, 'mrs': [], 'by': by, 'note': note, 'decision': w.get('id') or decision, 'kind': 'env-option'})
+    print(f"recorded env-option change on {', '.join(odd)} against {w.get('id') or decision} (used): {note}")
+    return 0
 
 
 def _pend_edit(pf, change):
@@ -709,7 +739,7 @@ def deploy_running(to):
 
 
 # ---- plan: request, record, plan
-def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_sec):
+def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_sec, decision=''):
     """Inspect or mutate persistent deploy plan items (`bossy.py plan`)."""
     dd = paths.kit_path('deploys', create=True)
     pf, lg = osp.join(dd, 'pending.json'), paths.kit_path('deploy-log', create=True)
@@ -733,14 +763,18 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
             print(f"requested a deploy for {', '.join(mrs)} ({run})")
         if quiet:
             if json_:
-                print(json.dumps([{'trigger': str(config.setting('deploy.trigger', 'owner') or 'owner').lower(), 'mrs': mrs}], separators=(',', ':')))
+                trigs = {config.deploy_trigger(d.get('target')) for m in mrs for r in _repos() if r.get('name') == _repo_of(m) for d in _ls(r.get('deploys'))}
+                trig = 'ask' if 'ask' in trigs else trigs.pop() if len(trigs) == 1 else str(config.setting('deploy.trigger', 'owner') or 'owner').lower()
+                print(json.dumps([{'trigger': trig, 'mrs': mrs}], separators=(',', ':')))
             return
     if action == 'record':
         known = _uniq([d.get('target') for r in _repos() for d in _ls(r.get('deploys')) if d.get('target')])
         odd = [e for e in envs if e not in known]
         if not envs:
-            print('usage: deploy record -Env <target>[,<target>..] [-Mrs ..] [-By ..] [-Note ..]')
+            print("usage: deploy record -Env <target>[,<target>..] [-Mrs ..] [-By ..] [-Note ..] · an env-option change: -Env <env> -Decision <its deploy word> -Note '<option=value>'")
             return 2
+        if odd and decision:   # an env-option change (no repos[].deploys row): recorded against its own deploy word, which it spends (2026-12-08: dec-set-website-6)
+            return _record_env_change(odd, envs, decision, by, note)
         if odd:
             print(f"deploy record: unknown target(s) {', '.join(odd)}: use the repos[].deploys names ({', '.join(known) if known else 'none configured'}); nothing recorded")
             return 2
@@ -835,7 +869,6 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         cand.pop(m, None)
     if dep_mrs and not json_:
         print(f"deploy plan: {len(dep_mrs)} deploy MR(s) left out (merged into a deploy branch, not work): {', '.join(dep_mrs)}", file=sys.stderr)
-    trigger = str(config.setting('deploy.trigger', 'owner') or 'owner').lower()
     win = util.param('deploy.minIntervalHours') if os.environ.get('KIT_PARAM_DEPLOY_MININTERVALHOURS') else config.setting('deploy.minIntervalHours', util.param('deploy.minIntervalHours'))
     win_scope = str(config.setting('deploy.minIntervalScope', 'repo') or 'repo').lower()
 
@@ -911,6 +944,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         mine = [m for m in cand if t in t_of.get(_repo_of(m), [])]
         unk = [f"{m}: {r.get('detail')}" for m in mine for r in rows_of(m) if r and r.get('target') == t and r.get('state') == 'UNKNOWN' and t in feeds_of(m)]
         why = '; '.join(unk) if unk else (fail_of.get(t) if fail_of.get(t) and mine and not any(r and r.get('target') == t for m in mine for r in rows_of(m)) else None)
+        trigger = config.deploy_trigger(t)
         status = ('UNKNOWN' if why and not batch else 'NOTHING' if not batch else 'DEPLOYING' if running else 'READY' if trigger != 'ask'
                   else 'WAIT' if nxt and util.now() < nxt else 'ASK')
         out_plan.append({'target': t, 'status': status, 'trigger': trigger, 'last': _hhmm_s(last), 'lastSource': src, 'windowHours': h, 'windowScope': win_scope,
@@ -1306,7 +1340,9 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
         return util.parse_at(d.get('answeredAt')) or now
     wd = util.fparam('deploy.wordsDays')
     words = {}
-    rows = [d for d in log.read_log(['decisions-log'], now - datetime.timedelta(days=wd)) if d.get('event') == 'answered' and d.get('gate') == 'deploy' and d.get('kind') != 'envfix' and str(d.get('answer') or '').strip()]
+    dl = log.read_log(['decisions-log'], now - datetime.timedelta(days=wd))
+    gone = {d.get('id') for d in dl if d.get('event') == 'withdrawn'}   # decide withdraw: the word is no word any more
+    rows = [d for d in dl if d.get('event') == 'answered' and d.get('gate') == 'deploy' and d.get('kind') != 'envfix' and str(d.get('answer') or '').strip() and d.get('id') not in gone]
     for d in sorted(rows, key=at_of):
         for t in config.split_list([str(d.get('item') or '')]):
             words.setdefault(t, []).append(d)
@@ -1551,8 +1587,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
         ask_age = int(util.minutes_since(cache.get('at'), now) or 0) if cache else 0
         ask_stale = f' (plan {ask_age} min old, refresh pending: plan again before asking)' if ask_age >= 60 else ''
         holds = deploy_holds(cache, pc, now, fold=auto_fix)
-        trig_ask = str(config.setting('deploy.trigger', 'owner') or 'owner').lower() == 'ask'
-        for a in [a for a in _ls((cache or {}).get('ask')) if str(a).strip() and trig_ask]:
+        for a in [a for a in _ls((cache or {}).get('ask')) if str(a).strip() and config.deploy_trigger(str(a).split(':', 1)[0].strip()) == 'ask']:
             h = holds.get(str(a).split(':', 1)[0].strip()) or {}
             stt = h.get('state')
             if stt in ('held', 'waiting', 'until', 'met', 'asked'):
