@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note, <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L316 hook · L471 write · L744 tidy · L785 migrate · L1020 render"""
+Sections: L16 model · L161 select · L321 hook · L476 write · L751 tidy · L792 migrate · L1027 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -171,13 +171,15 @@ def matches(n, roles=(), phase='', projects=()):
             and (not n['project'] or not projects or _in(n['project'], projects)))
 
 
-WHEN = re.compile(r'^([\w.-]+)\s*(!?=)\s*(\S.*)$')   # <key>=<v>[|<v>] or <key>!=<v>[|<v>]; * = any value set
+WHEN = re.compile(r'^([\w.-]+)\s*(!?=)\s*([^=\s].*)$')   # <key>=<v>[|<v>] or <key>!=<v>[|<v>]; * = any value set (alone)
+UNREAD = object()   # a layer raised: the note loads (fail-open)
 
 
 def when_parse(c):
-    """One `when` condition -> (key, negated, values), None when it does not parse."""
+    """One `when` condition -> (key, negated, values), None when it does not parse (no value, `==`, * among other values)."""
     m = WHEN.match(str(c).strip())
-    return (m.group(1), m.group(2) == '!=', [v.strip().lower() for v in m.group(3).split('|') if v.strip()]) if m else None
+    vals = [v.strip().lower() for v in m.group(3).split('|') if v.strip()] if m else []
+    return (m.group(1), m.group(2) == '!=', vals) if vals and ('*' not in vals or vals == ['*']) else None
 
 
 def _defaults(kit=None):
@@ -189,7 +191,8 @@ def _defaults(kit=None):
 
 
 def when_value(key, kit=None, over=None):
-    """A `when` key's value: the overlay (a mode, a run's snapshot), the config layers, the registry default, the kit.example.json sample; None = unreadable."""
+    """A `when` key's value: the overlay (a mode, a run's snapshot), the config layers, the registry default, the kit.example.json sample;
+    None = set nowhere, UNREAD = a layer raised."""
     if over and key in over:
         return over[key]
     try:
@@ -198,18 +201,20 @@ def when_value(key, kit=None, over=None):
             reg, ex = _defaults(kit)
             v = reg[key].get('default') if isinstance(reg.get(key), dict) else config.cfg_at(ex, key)
     except Exception:   # a broken layer never hides a note (fail-open)
-        return None
+        return UNREAD
     return v
 
 
 def when_check(n, kit=None, over=None):
-    """(loads?, keys it could not read): every condition holds (AND), one value is enough (OR); an unparsable condition or
-    an unreadable key loads the note (fail-open, owner 2026-12-08)."""
+    """(loads?, keys it could not read): every condition holds (AND), one value is enough (OR); an unparsable condition, a key set
+    nowhere (except `=*` / `!=*`: unset is no value) or a layer that raised loads the note (fail-open, owner 2026-12-08)."""
     miss = []
     for c in n.get('when') or []:
         p = when_parse(c)
-        v = when_value(p[0], kit, over) if p else None
-        if v is None:
+        v = when_value(p[0], kit, over) if p else UNREAD
+        if v is None and p and p[2] == ['*']:
+            v = ''
+        if v is None or v is UNREAD:
             miss.append(p[0] if p else str(c))
             continue
         low = lambda x: 'true' if x is True else 'false' if x is False else str(x).lower()
@@ -604,7 +609,7 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
             return 1, no
     opp = None
     if not new and not replaces:
-        near = sorted(((overlap(body, n['body']), n) for n in notes if n['body'] and n['id'] != nid and (not roles or not n['roles'] or any(_in(r, n['roles']) for r in roles))),
+        near = sorted(((overlap(body, n['body']), n) for n in notes if n['body'] and n['id'] != nid and sorted(n.get('when') or []) == sorted(when) and (not roles or not n['roles'] or any(_in(r, n['roles']) for r in roles))),
                       key=lambda x: (-x[0], x[1]['id']))
         if near and near[0][0] >= DUP and not polar(body, near[0][1]['body']):   # the same fact wins over a contradiction elsewhere
             n = near[0][1]
@@ -648,8 +653,10 @@ def edit(nid, level='', kit=None, by='agent', **ch):
     no = _locked_why(n, kit, by)
     if no:
         return 1, no
-    if (ch.get('protect') is not None and by != 'owner') or ((ch.get('kind') in ('rule', 'decision') or ch.get('load') == 'always') and by not in OWNERS):
-        return 1, 'REFUSED protect / rule / decision / load always: only the owner sets it (ask: bossy.py decide ask); keep it a lesson or fact'
+    owner_note = n['kind'] in ('rule', 'decision') or str(n.get('source')).startswith('owner')   # a `when` would switch it off outside one mode
+    if (ch.get('protect') is not None and by != 'owner') or ((ch.get('kind') in ('rule', 'decision') or ch.get('load') == 'always'
+                                                              or (ch.get('when') is not None and owner_note)) and by not in OWNERS):
+        return 1, 'REFUSED protect / rule / decision / load always / when on owner words: only the owner sets it (ask: bossy.py decide ask); keep it a lesson or fact'
     if ch.get('kind') not in (None, *KINDS) or ch.get('load') not in (None, *LOADS):
         return 2, f"note edit: --kind {' | '.join(KINDS)}; --load {' | '.join(LOADS)}"
     no_when = when_refused(n.get('when') if ch.get('when') is None else ch['when'], ch.get('load') or n['load'])

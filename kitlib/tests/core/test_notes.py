@@ -62,15 +62,28 @@ def test_when_loads_only_while_the_settings_hold(kit_conf):
     _note('red-first', 'write the failing test first', when=['steps.buildy.tests=test-first|bdd'])
     _note('person-review', 'a person reviews before merge', when=['steps.buildy.flow=review:person', 'steps.buildy.merge!=auto'])
     _note('odd-key', 'loads when its key is unknown', when=['no.such.key=on'])
+    _note('any-set', 'only while the key is set', when=['other.key=*'])
     ids = lambda over=None: sorted(x.split(']')[0][3:] for x in notes.start(['devy'], cap=10_000, over=over)[0])
     kit_conf({'steps': {'buildy': {'tests': 'after', 'flow': ['code', 'review'], 'merge': 'auto'}}})
-    assert ids() == ['odd-key']   # fail-open: an unreadable key loads
+    assert ids() == ['odd-key']   # fail-open: a key set nowhere loads; =* on an unset key does not
     assert 'when: unreadable no.such.key, loaded' in notes.inject_start(['devy'])
     kit_conf({'steps': {'buildy': {'tests': 'bdd', 'flow': ['code', 'review:person'], 'merge': 'mr-only'}}})
     assert ids() == ['odd-key', 'person-review', 'red-first']   # OR inside one value list, list membership, != (AND across)
-    assert ids({'steps.buildy.tests': 'after', 'no.such.key': 'off'}) == ['person-review']   # the overlay (one mode) wins
-    assert notes.save('x y z', ['devy'], when=['steps.buildy.tests'])[0] == 2 and notes.save('x y z', ['devy'], load='find', when=['a=b'])[0] == 2
+    assert ids({'steps.buildy.tests': 'after', 'no.such.key': 'off', 'other.key': 'x'}) == ['any-set', 'person-review']   # the overlay (one mode) wins
+    assert all(notes.save('x y z', ['devy'], when=[c])[0] == 2 for c in ('steps.buildy.tests', 'a==b', 'a=|', 'a=*|b'))
+    assert notes.save('x y z', ['devy'], load='find', when=['a=b'])[0] == 2
     assert [n['id'] for n in notes.find(when='steps.buildy.merge')] == ['person-review']
+
+
+def test_when_edit_validates_and_clears(kit_conf):
+    from _kit import notes
+    _note('mode-only', 'a person reviews before merge', level='user', when=['steps.buildy.merge!=auto'])   # a tracked kit note edits only in a worktree
+    kit_conf({'steps': {'buildy': {'merge': 'auto'}}})
+    assert 'when does not hold' in '\n'.join(notes.why('mode-only', ['devy']))
+    assert notes.edit('mode-only', load='find')[0] == 2 and notes.edit('mode-only', when=['steps.buildy.merge'])[0] == 2
+    assert notes.edit('mode-only', when=[])[0] == 0 and notes.get('mode-only')['when'] == []   # --no-when
+    _note('owner-rule', 'merge only after review', level='user', kind='rule')
+    assert notes.edit('owner-rule', when=['steps.buildy.merge=auto'])[0] == 1   # a when on owner words: the owner only
 
 
 def test_lint_names_the_agent_whose_skill_rule_is_cut(kit_conf):
