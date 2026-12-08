@@ -123,3 +123,32 @@ def test_org_term_refused_at_kit_and_default_levels(kit_env, monkeypatch):
     assert osp.isdir(osp.join(notes.folder('project', 'shop')[0]))
     assert notes.save('never rebase a shared branch', ['devy'], source='owner')[1].startswith('SAVED user/')
     assert notes.save('password: hunter22secret', ['devy'])[1].startswith('REFUSED secret')
+
+
+def test_repo_import_render_is_deterministic_and_check_finds_drift(kit_env, tmp_path):
+    from _kit import notes
+    repo = tmp_path / 'shop-api'
+    (repo / 'docs' / 'agents').mkdir(parents=True)
+    (repo / 'CLAUDE.md').write_text('# Shop API\n\n## Rules\n- typed DTOs only\n\n## Read on demand\n- `docs/agents/testing.md`\n\n'
+                                    '## Testing\nrun `mvn test`, see `docs/agents/testing.md`\n```\n## not a heading\n```\n', encoding='utf-8')
+    (repo / 'docs' / 'agents' / 'testing.md').write_text('# ref\nmoved\n\n## Containers\n- one heavy job at a time\n', encoding='utf-8')
+    spec = {'project': 'shop', 'repo': str(repo), 'areas': {'testing': {'paths': ['**/test/**']}},
+            'files': [{'file': 'CLAUDE.md', 'sections': {'Read on demand': '-', 'Testing': 'testing'}},
+                      {'file': 'docs/agents/testing.md', 'area': 'testing', 'sections': {'': '-'}}]}
+    assert notes.import_repo(spec)[0] == 0 and notes.import_repo(spec)[0] == 0   # a rerun replaces, never doubles
+    assert len(notes.repo_notes('shop-api')) == 4
+    rc, msg = notes.render_repo(str(repo))
+    assert rc == 0 and 'REMOVED docs/agents/testing.md' in msg, msg   # its notes render to the area file
+    mdc = (repo / '.cursor' / 'rules' / 'testing.mdc').read_text(encoding='utf-8')
+    assert '## not a heading' in mdc and '.cursor/rules/testing.mdc' in mdc and 'docs/agents/testing.md' not in mdc   # fence kept, link follows
+    first = {p: p.read_bytes() for p in repo.rglob('*') if p.is_file()}
+    assert notes.render_repo(str(repo))[1].endswith('0 written, 0 removed, 2 unchanged (CLAUDE.md %d B)' % len(first[repo / 'CLAUDE.md']))
+    assert {p: p.read_bytes() for p in repo.rglob('*') if p.is_file()} == first and notes.render_repo(str(repo), check=True)[0] == 0
+    (repo / 'CLAUDE.md').write_bytes(first[repo / 'CLAUDE.md'].replace(b'\n', b'\r\n'))   # a CRLF checkout is no drift
+    assert notes.render_repo(str(repo), check=True)[0] == 0
+    (repo / 'CLAUDE.md').write_text('hand edit', encoding='utf-8')
+    (repo / '.cursor' / 'rules' / 'old.mdc').write_text(notes.GENERATED, encoding='utf-8')
+    rc, msg = notes.render_repo(str(repo), check=True)
+    assert rc == 1 and 'DRIFT CLAUDE.md (differs)' in msg and 'DRIFT .cursor/rules/old.mdc (stale' in msg, msg
+    _note('big', 'x ' * 1100, level='project', project='shop', load='always', roles=[], repos=['shop-api'])
+    assert notes.render_repo(str(repo))[0] == 1 and (repo / 'CLAUDE.md').read_text(encoding='utf-8') == 'hand edit'   # over the cap: nothing written
