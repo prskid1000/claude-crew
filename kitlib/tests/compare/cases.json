@@ -90,7 +90,7 @@
     {"id": "bossy-usage-noflag", "skill": "bossy", "args": ["usage"]},
     {"id": "bossy-usage-context-json", "skill": "bossy", "args": ["usage", "-Context", "-Json"], "mask": ["\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z?"]},
     {"id": "crafty-gate-missing", "skill": "crafty", "args": ["gate"]},
-    {"id": "crafty-gate-echo", "skill": "crafty", "args": ["gate", "-Cmd", "echo hi", "-WaitMinutes", "1"], "mask": ["\\d+(\\.\\d+)?"]},
+    {"id": "crafty-gate-echo", "skill": "crafty", "args": ["gate", "-Cmd", "echo hi", "-WaitMinutes", "1"], "mask": ["(?<=free: echo hi)(\\n\\[gate\\] waiting:[^\\n]*)*","\\d+(\\.\\d+)?"]},
     {"id": "crafty-pipes-badurl", "skill": "crafty", "args": ["pipes", "-Mrs", "https://example.invalid/x", "-MaxMinutes", "0"]},
     {"id": "crafty-prior-usage", "skill": "crafty", "args": ["prior"]},
     {"id": "crafty-guard-stash", "skill": "crafty", "args": ["guard", "-Json", "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git stash\"},\"cwd\":\"{kit}\"}"]},
