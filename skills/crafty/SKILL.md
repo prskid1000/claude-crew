@@ -81,7 +81,9 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
   entry, no link: `bossy.py storage -Folders`); rename (no run live): `git worktree move` + the entry. Maven, Gradle, .NET:
   the tool's user cache.
 - **Gate:** `crafty.py check` (or `gate -Cmd "<cmd>"`); waits and kills are normal. Run it in the background (bounded, no
-  stdin read, killed before `leave`), then Read its output (600 s foreground wait denied). Still queued when you must stop:
+  stdin read, killed before `leave`), then Read its output (600 s foreground wait denied). Queued or running: do every step
+  that does not need its result (other items' code, testing docs, MR text, tracker, other MRs, review fixes), wait only when
+  none is left (owner 2026-12-08). Still queued when you must stop:
   push, Draft MR `Not run: <gate>`, report NOT_MERGED. No dev servers by hand; at most one headless browser; Docker / WSL /
   VMs: `crafty.py runtime use -Name <r>` first, `release` when done.
 - **Builds** (75-450 MB each; WATCH past `gate.buildsPerHour`): changed module and named tests only (`-Tests`, `-Touched`);

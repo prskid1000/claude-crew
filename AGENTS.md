@@ -78,8 +78,9 @@ The main session routes every request by `ROUTER.md` and follows its "Coordinato
   pipeline, producers before consumers.
 - **Waits** (the prompt cache lives 5 min): one call idles <= 270 s (`guard.warmSec`): Monitor `timeout_ms` <= 270000
   returns at once: end your turn for its notice, re-arm only on the expiry notice; kit waits (`decide wait`, `envy.py wait`,
-  `use`, `deploy`) return within it: rerun them. A workflow step's turn end is its result: never end it on a queued or running
-  command; wait in the foreground (a <= 90 s until-loop on its output, Read only its new lines (offset), repeat).
+  `use`, `deploy`) return within it: rerun them. Before any wait, do every step that does not need its result (owner
+  2026-12-08; crafty "Gate"). A workflow step's turn end is its result: never end it on a queued or running command;
+  then wait in the foreground (a <= 90 s until-loop on its output, Read only its new lines (offset), repeat).
 - Phones only through `kitlib/phoney/phoney.py acquire`. Every kit resource (env service, browser tab, phone, build) has a
   holder: lease only what your item declares, release when done; no live holder for `idle.graceMinutes` -> released.
 - **No large writes** (owner): no bulk synthetic data, shared-DB scratch schemas, full dumps or copied dependency / data trees;

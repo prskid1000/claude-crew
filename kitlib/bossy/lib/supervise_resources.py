@@ -9,8 +9,8 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L26 helpers · L175 land · L208 reap · L223 builds · L312 supervise · L1038 shells · L1475 page · L2497 release ·
-  L2618 lines · L2659 cleanup · L2793 launch · L2897 pause · L3164 origin · L3206 page assets
+Sections: L26 helpers · L175 land · L208 reap · L223 builds · L312 supervise · L1058 shells · L1495 page · L2517 release ·
+  L2638 lines · L2679 cleanup · L2813 launch · L2917 pause · L3184 origin · L3226 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -520,6 +520,30 @@ def _tree_gb(root, kids, seen):
     return g / 2 ** 30
 
 
+GATE_GO_ON_MIN = 10   # owner 2026-12-08: an agent whose check is queued this long overlaps, never idles
+
+
+def gate_queue_flags(queue, now):
+    """Gate queue -> (longest wait min, flags): the oldest past 30 min ACT (memory-bound); each owner queued 10+ min told to go on with independent steps."""
+    oldest = min(queue, key=lambda q: _dt(q.get('since')) or now) if queue else None
+    wait = int(_min(now, _dt(oldest.get('since')))) if oldest else 0
+    go_on = lambda o: f'SendMessage {o}: do every step that does not need this check while it waits (other items, docs, MR text, tracker, review fixes)'
+    out, told = [], set()
+    if wait >= 30:
+        told.add(oldest.get('owner'))
+        out.append(flag('ACT', f"gate: {oldest.get('owner')} {oldest.get('kind')} has waited {wait} min",
+                        f"Memory-bound: start no new agents, run bossy.py cleanup, ask the owner to close big apps; fewer agents per wave; {go_on(oldest.get('owner'))}."))
+    elif len(queue) >= 6:
+        out.append(flag('WATCH', f'gate: {len(queue)} builds queued', 'Do not launch more build-heavy agents until the queue drains.'))
+    for q in queue:
+        o, since = q.get('owner'), _dt(q.get('since'))
+        w = int(_min(now, since)) if since else 0
+        if w >= GATE_GO_ON_MIN and o not in told:
+            told.add(o)
+            out.append(flag('WATCH', f"gate: {o} {q.get('kind')} queued {w} min", f'{go_on(o)}.'))
+    return wait, out
+
+
 def supervise_guard_resources(auto_fix=False, sw=None):
     """Collect guard resource flags, sweep lines, report rows, and max RAM need."""
     out, rows, grace = [], [], {}
@@ -551,13 +575,9 @@ def supervise_guard_resources(auto_fix=False, sw=None):
             out.append(flag('INFO', f"auto-fixed: stopped build {t.get('kind')} of {t.get('owner')} (pid {t['pid']}): no live holder", 'Nothing to do.'))
         else:
             out.append(flag('ACT', f"build {t.get('kind')} of {t.get('owner')} (pid {t['pid']}) runs with no live holder", "The server's sweep stops it."))
-    oldest = min(queue, key=lambda q: _dt(q.get('since')) or now) if queue else None
-    wait = int(_min(now, _dt(oldest.get('since')))) if oldest else 0
+    wait, q_flags = gate_queue_flags(queue, now)
     out.append(f"gate: {len(builds)} running ({', '.join(str(b.get('kind') or '') for b in builds)}), {len(queue)} queued, longest wait {wait} min")
-    if wait >= 30:
-        out.append(flag('ACT', f"gate: {oldest.get('owner')} {oldest.get('kind')} has waited {wait} min", 'Memory-bound: start no new agents, run bossy.py cleanup, ask the owner to close big apps; fewer agents per wave.'))
-    elif len(queue) >= 6:
-        out.append(flag('WATCH', f'gate: {len(queue)} builds queued', 'Do not launch more build-heavy agents until the queue drains.'))
+    out.extend(q_flags)
     hist = jsonio.read_json(osp.join(led, 'history.json'), {}) or {}
     b_log = list(log.read_log(['builds'], now - datetime.timedelta(hours=_p('supervise.windowHours'))))
     bph = int(_p('gate.buildsPerHour'))

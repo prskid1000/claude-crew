@@ -5,7 +5,7 @@ per phase, MR opened, done. supervise: ACT past budget.taskMrMinutes with no MR 
 blocker phase; WATCH investigating past budget.investigateMinutes. The page: each Delivery task row (bossy.lib.outcomes).
 Usage: clock_phase(script, verb, named) (cli) · task_clock(now) · hooks 'supervise_flags' · format_cell / clock_line (page).
 Exit codes: none (library).
-Sections: L19 phase · L53 clock · L189 flags · L237 page"""
+Sections: L19 phase · L53 clock · L189 flags · L238 page"""
 import datetime, html, os, re, subprocess
 import os.path as osp
 
@@ -196,12 +196,13 @@ def clock_move(c, pending):
     n = c['now']
     if n in ('investigate', 'code'):
         return {'wait': 'agent', 'move': f'SendMessage {who}: time-box over: act on what you know (the smallest change that meets the goals), commit, the minimum proof the gates need'}
+    go_on = f'SendMessage {who}: do every step that does not need this result while it waits (other items, docs, MR text, tracker, review fixes)'
     if n == 'build':
-        return {'wait': 'build gate', 'move': 'Gate queue or a slow build (supervise RAM / gate lines): free the largest idle holder; never a rebuild loop (review fixes batched)'}
+        return {'wait': 'build gate', 'move': f'{go_on}; gate queue or a slow build (supervise RAM / gate lines): free the largest idle holder; never a rebuild loop (review fixes batched)'}
     if n == 'lane':
         return {'wait': 'lane deploy', 'move': f'envy.py status -Env <env> (a hung train: kitty kind env); {who} runs unit tests and precheck meanwhile (envy step 2)'}
     if n in ('local', 'precheck'):
-        return {'wait': 'local checks', 'move': f'SendMessage {who}: one proof per goal, no repeated runs; a flaky check reruns alone once'}
+        return {'wait': 'local checks', 'move': f'{go_on}; one proof per goal, no repeated runs; a flaky check reruns alone once'}
     if n in ('mr', 'review', 'ci'):
         return {'wait': 'review + CI', 'move': 'Review and CI run together (buildy Review): crafty.py pipes -Mrs <its MRs>; a dead review step: redo it (bossy.py report -Run <run>)'}
     if n == 'merge':

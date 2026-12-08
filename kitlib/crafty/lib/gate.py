@@ -422,6 +422,9 @@ def gate(*, cmd, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
                     if waits % 15 == 1:
                         msg += f". Biggest users: {top_users(s['snap'])}"
                     _say(msg)
+            if waits == 1:   # owner 2026-12-08: a queued check never idles its agent
+                _say(f"[gate] not started yet: go on with every step that does not need this result (other items, docs, MR text, tracker, review fixes); "
+                     f"come back to this output{f' or {log}' if log else ''} at a step boundary; wait only when nothing independent is left")
             time.sleep(params.num('gate.queuePollSec'))
     finally:
         with contextlib.suppress(OSError):

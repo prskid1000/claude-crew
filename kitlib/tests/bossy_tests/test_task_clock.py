@@ -132,6 +132,19 @@ def test_flags_budget(clock):
             and 'T4' not in fl and 'T5' not in fl), fl
 
 
+# ---- owner 2026-12-08: an agent waiting on a gated check is told to do its independent steps meanwhile
+def test_gate_wait_go_on(kit_env):
+    from bossy.lib.task_clock import clock_move
+    from bossy.lib.supervise_resources import gate_queue_flags
+    mv = [clock_move({'task': 'T1', 'agent': 'a1', 'now': n}, []) for n in ('build', 'local', 'code')]
+    assert ['SendMessage a1: do every step that does not need this result' in m['move'] for m in mv] == [True, True, False], mv
+    n = datetime.datetime.now()
+    q = lambda o, m: {'owner': o, 'kind': 'maven', 'since': (n - datetime.timedelta(minutes=m)).isoformat()}
+    wait, fl = gate_queue_flags([q('a1', 40), q('a2', 12), q('a2', 11), q('a3', 5)], n)
+    got = [(f['level'], f['what'], 'SendMessage ' in f['action']) for f in fl]
+    assert (wait, got) == (40, [('ACT', 'gate: a1 maven has waited 40 min', True), ('WATCH', 'gate: a2 maven queued 12 min', True)]), got
+
+
 # ---- wave-brief split check (owner 2026-11-25): shared files or same repo + task in sequence = refused, nothing written; disjoint = rendered
 def test_wave_brief_split(module_kit, tmp_path):
     def case(nm, ags, ov=''):
