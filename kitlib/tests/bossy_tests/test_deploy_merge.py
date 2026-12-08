@@ -48,6 +48,26 @@ def test_resume_opens_the_mr(kit_env, monkeypatch, capsys):
     assert 'resumed' in out and 'deploy MR: https://h/g/web/-/merge_requests/7045' in out
 
 
+def test_merge_reuses_its_clean_worktree(kit_env, monkeypatch, tmp_path):
+    """An earlier merge's clean worktree on the deploy branch is reset, never checked out anew (0.6 GB a deploy, 2026-12-08); dirty or own commits: not reused."""
+    from bossy.lib import deploy_merge as dm, util
+    seen, state = [], {'status': '', 'own': '0'}
+
+    def git(*a, cwd=None, **k):
+        seen.append(a)
+        out = {'worktree': f'worktree {tmp_path}\nbranch refs/heads/deploy/staging', 'status': state['status'], 'rev-list': state['own']}.get(a[0], '')
+        return ExeResult(0, out, '')
+    monkeypatch.setattr(util, 'git', git)
+    monkeypatch.setattr(util, 'kit_cmd', lambda *a, **k: seen.append(('kit_cmd',) + tuple(a[1])) or ExeResult(0, '', ''))
+    assert dm.deploy_reusable('/repo', 'deploy/staging', 'staging') == str(tmp_path)
+    assert dm._branch(_ctx(mr=False)) == 0   # ahead 0: nothing to merge, the worktree stays
+    assert not [x for x in seen if x[0] == 'kit_cmd'] and ('reset', '-q', '--hard', 'origin/staging') in seen
+    state['status'] = ' M a.py'
+    assert dm.deploy_reusable('/repo', 'deploy/staging', 'staging') == ''
+    state.update(status='', own='2')
+    assert dm.deploy_reusable('/repo', 'deploy/staging', 'staging') == ''
+
+
 def test_schedule_manual_target_gates_nothing(kit_env, kit_conf, capsys):
     """deploy schedule: a target only a person deploys (awsStack, no template) is left out on a MANUAL line and never gates its consumer."""
     import json

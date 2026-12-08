@@ -309,6 +309,20 @@ def test_observations_step_hours(module_kit, tmp_path):
     assert re.fullmatch(r'budget\.stepHours=3/ok,budget\.stepHours=3/timeout,guard\.bashParseMs=[\d.]+/timeout', obs) and not p8, obs
 
 
+def test_sweep_keeps_the_deploy_merge_worktree(tmp_path, monkeypatch):
+    """kit_sweep: a clean idle deploymerge-* stays for the next merge's reset (a new checkout rewrote 0.6 GB a deploy, 2026-12-08)."""
+    from crafty.lib import wt_pool as P
+    repo, root = tmp_path / 'repo', tmp_path / 'wt'
+    git(tmp_path, 'init', '-q', '-b', 'main', str(repo))
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'one')
+    git(repo, 'worktree', 'add', '-q', '-b', 'deploy/staging', str(root / 'deploymerge-staging-repo'), 'main')
+    monkeypatch.setattr(P, 'repo_dirs', lambda: [str(repo)])
+    monkeypatch.setattr(P, 'wt_held_test', lambda: lambda d: '')
+    monkeypatch.setattr(P, 'keep_branch_rx', lambda rp: '^main$')
+    r = P.kit_sweep([str(root)], idle_hours=0, dry_run=True)
+    assert not r['actions'] and any('deploymerge-staging-repo' in k and 'reused by the next merge' in k for k in r['kept']), r
+
+
 # ---- gate / check
 def test_gate_runs(module_kit, tmp_path):
     sd = tmp_path / 'stack-only'

@@ -1,8 +1,8 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L16 git · L30 slots · L82 worktrees · L125 lanes · L443 names · L637 helpers · L709 branches · L1100 sweep ·
-  L1133 pool · L1265 lease · L1595 release · L1724 sync · L1965 pool verb · L2081 sweep verb · L2306 progress
+Sections: L16 git · L30 slots · L82 worktrees · L124 lanes · L442 names · L636 helpers · L708 branches · L1099 sweep ·
+  L1132 pool · L1264 lease · L1594 release · L1723 sync · L1964 pool verb · L2080 sweep verb · L2303 progress
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -101,7 +101,6 @@ def wt_held_test():
     def held(p):
         lp = p.lower()
         return 'a board agent' if lp in claimed else 'a running process' if any(lp in c for c in cmds) else ''
-    setattr(held, 'claimed', claimed)   # PS $script:KitWtClaimed (kit_sweep's deploymerge check)
     return held
 
 
@@ -2161,7 +2160,6 @@ def kit_sweep(roots, idle_hours=2.0, dry_run=False):
     def cat(w):   # one action group per reason
         return re.sub(r'^merged into \S+', 'merged', re.sub(r' \(.*$', '', re.sub(r'^(upstream) \S+ (gone).*', r'\1 \2, tip on the host', w)))
     held_by = wt_held_test()
-    claimed = getattr(held_by, 'claimed', [])
     ctx, reg = {}, {}
 
     def add_repo(rp):
@@ -2233,17 +2231,16 @@ def kit_sweep(roots, idle_hours=2.0, dry_run=False):
                 if old:
                     notes.append(f'worktree {d} ({br}): uncommitted files, idle {int(idle_h / 24)} d: kept (never deleted; commit or remove it by hand)')
                 continue
-            # an idle unclaimed deploymerge-* blocks the next merge
-            dm = name.lower().startswith('deploymerge-') and d.lower() not in claimed and newest and (now - newest).total_seconds() / 60 >= max(60.0, float(params.num('idle.graceMinutes')))
-            if not dm and idle_h < idle_hours:
+            if name.lower().startswith('deploymerge-') and not old:   # the next merge resets it (deploy_merge.deploy_reusable): a new one rewrites 0.6 GB
+                keep(f'{d} ({br})', f'deploy merge worktree, reused by the next merge (idle {int(idle_h)} h of {wt_days:g} d)')
+                continue
+            if idle_h < idle_hours:
                 keep(f'{d} ({br})', f'active, changed {int(idle_h * 60)} min ago')
                 continue
             if not git_fetch(d):
                 keep(d, 'git fetch failed')
                 continue
-            if dm:
-                why = 'ownerless deploy merge'
-            elif br:
+            if br:
                 bv = branch_verdict(rp, br, ctx[rp], idle_hours=0, ignore_checkout=True)
                 if bv['delete'] and (idle_h >= 24 or not bv['why'].lower().startswith('local copy')):
                     why = bv['why']

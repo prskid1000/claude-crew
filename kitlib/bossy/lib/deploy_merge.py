@@ -4,7 +4,7 @@ deploy/<env> pushed, reused per env; MR per deploy.mergeMethod, merged on green)
 Fixes over the ps1: the MR title comes from the commit subject on every path (the resume path crashed on an unset template, 2026-12-04:
 shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -ProseOk passes through to wt commit.
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed · 2 usage or UNRESOLVED.
-Sections: L14 helpers · L72 merge · L321 mr · L417 resume"""
+Sections: L14 helpers · L72 merge · L323 mr · L419 resume"""
 import datetime, glob, os.path as osp, re, time
 
 from _kit import config, host as khost, jsonio, log, paths
@@ -255,12 +255,16 @@ def _branch(c):
         print(f'worktree: {wt} (resumed: its committed conflict resolution of {from_})')
         ahead = util.git('rev-list', '--count', f'origin/{to}..{src}', cwd=wt).out.strip()
     else:
-        util.git('branch', '-D', br, cwd=repo)   # a stale local copy: wt new starts from origin
-        out = util.kit_cmd('dev', ['wt', 'new', '-Repo', repo, '-Branch', br, '-Target', to, '-Name', name, '-Override', 'deploy merge: a dedicated worktree']).out
-        wt = next((m.group(1).strip() for m in re.finditer(r'(?m)^worktree:\s+(.+)$', out)), '')
-        if not wt:
-            raise RuntimeError(f'crafty.py wt new failed: {out}')
-        print(f'worktree: {wt}')
+        wt = deploy_reusable(repo, br, to)   # the reset below writes only the changed files (a new checkout: the whole tree, 0.6 GB)
+        if wt:
+            print(f'worktree: {wt} (reused: an earlier merge, nothing of its own)')
+        else:
+            util.git('branch', '-D', br, cwd=repo)   # a stale local copy: wt new starts from origin
+            out = util.kit_cmd('dev', ['wt', 'new', '-Repo', repo, '-Branch', br, '-Target', to, '-Name', name, '-Override', 'deploy merge: a dedicated worktree']).out
+            wt = next((m.group(1).strip() for m in re.finditer(r'(?m)^worktree:\s+(.+)$', out)), '')
+            if not wt:
+                raise RuntimeError(f'crafty.py wt new failed: {out}')
+            print(f'worktree: {wt}')
         if not _ok(util.git('fetch', '-q', 'origin', from_, to, cwd=wt)):
             print(f'fetch origin {from_} {to} FAILED (wrong -From/-To or offline); worktree kept: {wt}')
             return 1
@@ -271,9 +275,7 @@ def _branch(c):
             print(f"rev-list origin/{to}..{src} FAILED: '{ahead}'; worktree left at {wt}")
             return 1
         if int(ahead) == 0:
-            util.kit_cmd('dev', ['wt', 'remove', '-Dir', wt, '-Force'])
-            util.git('branch', '-D', br, cwd=repo)
-            print(f'nothing to merge: origin/{to} has all of {src} (worktree removed)')
+            print(f'nothing to merge: origin/{to} has all of {src} (worktree kept for the next merge)')
             return 0
         mo = util.git('merge', '--no-ff', '--no-commit', src, cwd=wt)
         util.emit(('\n'.join(x for x in (mo.out, mo.err) if x)).splitlines()[-3:])
@@ -415,8 +417,8 @@ def _merge_on_green(c, iid, url, made, ahead):
 
 
 # ---- resume: an UNRESOLVED merge's worktree, resolved and committed by a devy or a person, handed back (2026-12-02)
-def deploy_resolved(repo, br, src, to):
-    """Locate a clean local checkout holding origin/<to> and src, returning '' or REFUSED if own commits would be lost."""
+def _branch_wt(repo, br):
+    """The worktree that has br checked out, or ''."""
     p = cur = ''
     for line in util.git('worktree', 'list', '--porcelain', cwd=repo).out.splitlines():
         if line.startswith('worktree '):
@@ -424,7 +426,21 @@ def deploy_resolved(repo, br, src, to):
         elif line == f'branch refs/heads/{br}':
             p = cur
             break
-    if not p or not osp.exists(p):
+    return p if p and osp.exists(p) else ''
+
+
+def deploy_reusable(repo, br, to):
+    """An earlier merge's worktree on br, clean and with no commit outside origin/<to> (deploy_resolved fetched it), or ''."""
+    p = _branch_wt(repo, br)
+    if not p or util.git('status', '--porcelain', cwd=p).out.strip():
+        return ''
+    return p if util.git('rev-list', '--count', f'origin/{to}..HEAD', cwd=p).out.strip() == '0' else ''
+
+
+def deploy_resolved(repo, br, src, to):
+    """Locate a clean local checkout holding origin/<to> and src, returning '' or REFUSED if own commits would be lost."""
+    p = _branch_wt(repo, br)
+    if not p:
         return ''
     util.git('fetch', '-q', 'origin', to, cwd=p)
     own = util.git('rev-list', '--count', f'origin/{to}..HEAD', cwd=p).out.strip()
