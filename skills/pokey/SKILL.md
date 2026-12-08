@@ -99,7 +99,8 @@ request named: WATCH, no [Bug] · `knownBug` FAIL: not own, no task, named in th
   another agent's.
 - App setting (never env config) only when a check needs it, restored at once, in `setup_changes`.
 - Test logins: `api -As` / `session()` / `ui login` only; never read (`targets.local.json`), deactivated, deleted or
-  re-passworded; missing: `user create` (`SETUP_CHANGE` -> `setup_changes`); `seat acquire` SEAT_USER: yours for the item.
+  re-passworded (refused on a local lane: ENV-FIX, the fixer runs `user reset`); missing: `user create` (`SETUP_CHANGE`
+  -> `setup_changes`); `seat acquire` SEAT_USER: yours for the item.
 - One Chrome per target + tenant + user (`session()`: own tab, `relogin(s)` on 401, never log out), <= 2 tabs; app lanes:
   your serial, no `adb kill-server`.
 

@@ -1,7 +1,7 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER.
-Sections: L14 auth · L92 call · L423 verb"""
+Sections: L14 auth · L92 call · L436 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import log, paths
@@ -163,6 +163,18 @@ def _ext(rhead, ctype, b):
     return ext
 
 
+def _safe_name(s):
+    return re.sub(r'[^\w.\-]', '_', s)
+
+
+def clear_login_hold(target, as_):
+    """Drop a login's refused marks (each tenant): its server password changed, not targets.local.json (pokey user reset)."""
+    tok_dir = paths.kit_path('tokens', create=True)
+    for f in os.listdir(tok_dir):
+        if f.startswith(_safe_name(f'{target}-')) and f.endswith(_safe_name(f'-{as_}.txt.refused')):
+            os.remove(osp.join(tok_dir, f))
+
+
 def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=None, out_dir=None, headers=None,
          content_type='application/json', timeout_sec=180, anonymous=False, no_exit=False, tenant_given=False):
     """Execute an API call against target and return (lines, rc); when no_exit=True, NO-USER raises NoUser."""
@@ -278,9 +290,10 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
         return fs
 
     tok_dir = paths.kit_path('tokens', create=True)
-    cache = osp.join(tok_dir, re.sub(r'[^\w.\-]', '_', f'{target}-{tenant}-{as_}.txt'))
+    cache = osp.join(tok_dir, _safe_name(f'{target}-{tenant}-{as_}.txt'))
     fail_mark = cache + '.refused'
     who = f"LOGIN-FAIL target={target} tenant='{tenant}' user={as_}"
+    reset_hint = f'; the store is right but the server differs (a local lane DB): ENV-FIX, the fixer runs pokey.py user reset -Target {target} -Name {as_}'
     st = {'rt': None, 'sent': {}}
     mark = test_mark()
 
@@ -289,7 +302,7 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
         fm = osp.getmtime(fail_mark) if osp.isfile(fail_mark) else None
         if not refresh and fm and fm > osp.getmtime(cfg_file) and (time.time() - fm) / 60 < float(params.param('api.loginHoldMinutes') or 0):
             raise ApiError(f"{who}: not retried, refused at {dt.datetime.fromtimestamp(fm).strftime('%H:%M')} ({read_text(fail_mark)}); fix "
-                           f'targets.local.json targets.{target}.users.{as_}, then retry (api.loginHoldMinutes)')
+                           f'targets.local.json targets.{target}.users.{as_}, then retry (api.loginHoldMinutes){reset_hint}')
         b = {k: fill(v) if isinstance(v, str) else v for k, v in (a.get('body') or {}).items()}
         if refresh:
             cid = b.get('client_id')
@@ -312,7 +325,7 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
             if u[1]:
                 msg = msg.replace(str(u[1]), '[redacted]')
             raise ApiError(f'{who}: login refused (HTTP {code}): check targets.local.json targets.{target}.users.{as_} (password; the '
-                           f"user's tenant: -Tenant) and auth.path. {msg[:200]}")
+                           f"user's tenant: -Tenant) and auth.path{reset_hint}. {msg[:200]}")
         if kind == 'cookie':
             tok = '; '.join(f'{c.name}={c.value}' for c in jar)
         else:

@@ -1,7 +1,7 @@
 """pokey user + ui login: test logins created via admin API (kit.local.json qa.userRecipes); passwords stay in
 targets.local.json and are never printed. Usage: verbs `user`, `ui login` (pokey.py VERBS). Exit codes: 0 ok · 1 crash,
 LOGIN-FAIL · 2 usage, NO-USER, REFUSED.
-Sections: L15 steps · L56 user · L257 ui login"""
+Sections: L15 steps · L56 user · L279 ui login"""
 import datetime as dt, json, os, re
 from typing import Literal
 
@@ -53,10 +53,10 @@ def _utc():
     return dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
-# ---- user: create | list | deactivate | auth
-def user(action: Literal['create', 'list', 'deactivate', 'auth'], *, target, name='', role='', as_='', tenant='', run=None, kind='',
+# ---- user: create | list | deactivate | auth | reset
+def user(action: Literal['create', 'list', 'deactivate', 'auth', 'reset'], *, target, name='', role='', as_='', tenant='', run=None, kind='',
          seat: bool = False, path='', web_login=''):
-    """Create, list, deactivate, or validate test logins under target qa.userRecipes."""
+    """Create, list, deactivate, validate test logins, or reset one to its stored password, under target qa.userRecipes."""
     from _kit import cli
     try:
         return _user(action, target, name, role, as_, tenant, os.environ.get('KIT_RUN', '') if run is None else run, kind, seat, path, web_login)
@@ -100,6 +100,8 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
     for k, v in ((made.get(name) or {}).get('ids') or {}).items():
         vars_[k] = v
     vars_['email'] = expand(rc.get('email') or '{login}@example.invalid', vars_)
+    if action == 'reset':
+        return _reset(rc, t, target, name, as_, tenant, vars_, role or str((made.get(name) or {}).get('role') or ''))
 
     def save(change):   # one writer, under the file lock; never prints a value
         with locked(tf['file']):
@@ -251,6 +253,26 @@ def _auth(tf, t, target, name, path, web_login, tenant):
         keys = list(ua)
     set_ = ', '.join(x for x in ('path' if path else '', 'webLogin' if web_login else '', 'tenant' if tenant else '') if x)
     print(f"AUTH {target} userAuth.{name} set: {set_} (fields now: {', '.join(keys)})")
+    return 0
+
+
+def _reset(rc, t, target, name, as_, tenant, vars_, role):
+    """user reset: the recipe's reset steps set a stored login's server password to its stored one (a lane DB made apart from the store)."""
+    lp = login_pair(t, name)['u'] + [None, None]
+    if not lp[1]:
+        print(f"NO-USER '{name}' has no stored password in target {target} (user list -Target {target})")
+        return 2
+    if production_target(target, t):
+        print(f'REFUSED: {target} is a production target: stored passwords are never pushed there')
+        return 2
+    steps = _list(user_steps(rc, role, 'reset'))
+    if not steps:
+        raise RuntimeError(f"recipe {rc['name']} has no reset steps (qa.userRecipes.<r>.reset: set the user's password to {{password}})")
+    vars_.update({'login': str(lp[0] or name), 'password': str(lp[1])})
+    for st in steps:
+        user_step(st, vars_, target, as_, tenant)
+    api_mod.clear_login_hold(target, name)
+    print(f"RESET {name} on {target} tenant '{tenant}': server password = the stored one (not shown) · pokey.py api -Target {target} -As {name}")
     return 0
 
 

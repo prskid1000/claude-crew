@@ -182,7 +182,7 @@ def resolve_target(targets, name):
 
 
 # ---- recipes: kit.local.json qa.userRecipes, their steps and templates
-USER_STEP_KEYS = ('find', 'create', 'deactivate', 'kinds')
+USER_STEP_KEYS = ('find', 'create', 'deactivate', 'reset', 'kinds')
 
 
 def user_recipe(target):
