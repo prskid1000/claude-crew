@@ -5,7 +5,7 @@ layer: <state>/notes/org/, <state>/notes/project/<p>/), <state>/notes/user/, <st
 <state>/notes/pending/ (a kit note saved on the live clone, until /tidy folds it), <state>/notes/use.json (hits).
 Outputs: note files, use.json, one 'retired' signals row per retired note; render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L14 model · L136 select · L211 write · L447 tidy · L488 migrate · L650 render"""
+Sections: L14 model · L136 select · L211 write · L447 tidy · L488 migrate · L654 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -600,11 +600,15 @@ def import_repo(spec, kit=None):
     areas, name = spec.get('areas') or {}, repo_name(repo) if osp.isdir(repo) else ''
     if not project or not name:
         return 2, 'note migrate repo: the spec needs project and an existing repo folder'
+    if any(proj_slug(a) != a or a in ('core', '-') for a in areas):   # an area name becomes a file name
+        return 2, f"note migrate repo: area names are slugs (a-z 0-9 . -): {sorted(a for a in areas if proj_slug(a) != a or a in ('core', '-'))}"
     dest, mine, files, texts = folder('project', project, k)[0], f'migrated:{name}/', [], {}
     for f in spec.get('files') or []:   # every check before the first delete: a refused rerun keeps the earlier import
         rel = in_repo(repo, f.get('file'))
         if not rel:
             return 2, f"note migrate repo: file {f.get('file')!r} must be a path inside the repo"
+        if not rel.endswith(('.md', '.mdc')):
+            return 2, f'note migrate repo: {rel}: only agent docs (.md, .mdc) are imported'
         texts[rel] = jsonio.read_text(osp.join(repo, rel))
         if texts[rel] is None or is_generated(texts[rel]):
             return 2, f'note migrate repo: {rel} is missing or generated (import reads hand-written docs only)'
@@ -672,7 +676,7 @@ def is_generated(text):
 
 def area_of(n):
     """The area a repo note renders in: its own, else none for an always note (CLAUDE.md), else 'notes' (never dropped)."""
-    return n.get('area') or ('' if n['load'] == 'always' else 'notes')
+    return proj_slug(n.get('area')) or ('' if n['load'] == 'always' else 'notes')   # a hand-edited area never builds a path
 
 
 def repo_name(repo):
@@ -734,12 +738,16 @@ def render_repo(repo, check=False, name='', kit=None):
     old = ['CLAUDE.md'] + [f'{d}/{x}' for d, ext in (('.cursor/rules', '.mdc'), ('docs/agents', '.md')) if osp.isdir(osp.join(repo, d))
            for x in sorted(os.listdir(osp.join(repo, d))) if x.endswith(ext)]
     src = {str(n.get('source')).split('/', 1)[1] for n in repo_notes(project, kit) if str(n.get('source')).startswith(f'migrated:{project}/')}
-    src = {in_repo(repo, r) for r in src} - {''}   # never a file outside the repo
-    keep, mine = {osp.normcase(w) for w in want}, {osp.normcase(r) for r in src}   # case-folded where the file system is
-    stale = sorted({r for r in old if osp.normcase(r) not in keep and is_generated(on(r))}
-                   | {r for r in src if osp.normcase(r) not in keep and osp.isfile(osp.join(repo, r))})   # an imported hand-written file whose notes render elsewhere
+    src = {r for r in (in_repo(repo, x) for x in src) if r.endswith(('.md', '.mdc')) and not r.startswith('.git/')}   # only agent docs inside the repo
+    fold = lambda p: p.replace('\\', '/').lower()   # always folded: Windows and macOS file systems ignore case; on Linux a twin is kept, never lost
+    keep, mine = {fold(w) for w in want}, {fold(r) for r in src}
+    stale = sorted({r for r in old if fold(r) not in keep and is_generated(on(r))}
+                   | {r for r in src if fold(r) not in keep and osp.isfile(osp.join(repo, r))})   # an imported hand-written file whose notes render elsewhere
     diff = [r for r, txt in sorted(want.items()) if (on(r) or '').replace('\r\n', '\n') != txt]
-    foreign = [r for r in diff if on(r) is not None and osp.normcase(r) not in mine and not is_generated(on(r))]
+    foreign = [r for r in diff if on(r) is not None and fold(r) not in mine and not is_generated(on(r))]
+    outside = [r for r in diff + stale if in_repo(repo, r) != r]   # a junctioned .cursor / docs folder pointing out of the repo
+    if outside:
+        return 1, f"note render {project}: {', '.join(outside)} resolves outside the repo, nothing written"
     if not want and not stale:
         return 0, f'note render {project}: no always / path / find notes for this repo, nothing to render'
     if foreign and not check:
