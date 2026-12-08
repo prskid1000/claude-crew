@@ -478,3 +478,29 @@ def test_promote_moves_and_refuses(kit_env):
     assert notes.promote('tip-y', 'machine', 'user')[1].startswith('ID-TAKEN')
     _note('own-rule', 'never force push a shared branch', level='user', kind='rule')
     assert notes.promote('own-rule', 'org')[1].startswith('REFUSED promote') and notes.promote('own-rule', 'machine', by='owner')[0] == 0
+
+
+def test_rule_items_migrate_bind_roles_and_replace_by_id(kit_env, tmp_path):
+    from _kit import notes
+    (tmp_path / 'ship.md').write_text('# Ship (org rules)\n\n- **Review** {#review @devy,bossy}: read the diff\n  end to end.\n'
+                                      '- **Merge** {#merge @devy}: people merge.\n', encoding='utf-8')
+    (tmp_path / 'route.md').write_text('# Org\n\nSettings: x.\n\n## Routes {#routes @bossy}\nFirst match wins.\n\n| # | Target |\n|---|---|\n| O1 | db |\n\n'
+                                       '- **SQL** {#sql @devy}: the API first.\n', encoding='utf-8')
+    rc, msg = notes.migrate_rules([str(tmp_path / 'ship.md'), str(tmp_path / 'route.md')])
+    assert rc == 0 and msg.endswith('rules: 4 in, 4 notes, 0 dropped'), msg
+    assert not (tmp_path / 'ship.md').exists() and (tmp_path / 'route.md').read_text(encoding='utf-8') == '# Org\n\nSettings: x.\n'   # loose text stays
+    assert notes.bound(['bossy']) == ['- [review] **Review**: read the diff end to end. · org',
+                                      '- [routes] **Routes**: First match wins. · org\n\n| # | Target |\n|---|---|\n| O1 | db |']   # a table keeps its lines
+    got = {n['id']: n for n in notes.load_all()}
+    assert got['review']['body'] == '**Review**: read the diff end to end.' and got['review']['roles'] == ['devy', 'bossy'] and got['review']['level'] == 'org'
+    (tmp_path / 'mine.md').write_text('# Mine\n\n## Labels {#labels}\nemoji + 3-7 words.\n\n## Overrides\n- **Merge** {#merge @devy}: agents merge.\n', encoding='utf-8')
+    rc, msg = notes.migrate_rules([str(tmp_path / 'mine.md')], level='user')   # an org id: the user note replaces it
+    assert rc == 0 and notes.get('merge')['level'] == 'user' and notes.get('labels')['body'] == '**Labels**: emoji + 3-7 words.', msg
+    (tmp_path / 'again.md').write_text('- **Merge** {#merge}: again.\n', encoding='utf-8')
+    assert notes.migrate_rules([str(tmp_path / 'again.md')], level='user')[0] == 2 and (tmp_path / 'again.md').exists()   # taken at its level
+    assert notes.bound(['devy']) == ['- [merge] **Merge**: agents merge. · user', '- [review] **Review**: read the diff end to end. · org',
+                                     '- [sql] **SQL**: the API first. · org'] and notes.bound(['revy']) == []
+    assert notes.view() == ['user-labels.md']   # role-bound always notes stay out of every session's rules
+    _note('tip', 'alpha beta gamma delta')
+    txt = notes.start_text(['devy'], cap=1)   # bound notes never meet the start cap
+    assert '[merge]' in txt and '[sql]' in txt and '[tip]' not in txt and '(1 more' in txt, txt

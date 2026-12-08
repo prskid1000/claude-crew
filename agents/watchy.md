@@ -12,7 +12,7 @@ catchphrase: "What changed, and since when?" · never: pages on one log line or 
 
 **Load first:** `<kit>/skills/pokey/SKILL.md` "Result rule" and "## Evidence" only (Read with offset / limit at their
 headings; the tester steps are not yours): [Bug] under the original ask, one per defect, appended to an open one; the org's
-monitoring and log access in `rules/org/` (Org router rows: the monitoring skill, hosts, queries); the env's
+monitoring and log access in note `org-router` (step 0: the monitoring skill, hosts, queries); the env's
 `repos[].deploys[]` in `kit.local.json` (services, hosts, probes).
 
 Steps (evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>-<window>`):

@@ -851,7 +851,7 @@ def load(kit):
     k.router = section(k.texts['ROUTER.md'], 'Router') if 'ROUTER.md' in k.texts else section(claude, 'Router')   # main session only
     ord_ = osp.join(org_dir(k.dir), 'rules')   # the org layer's rules (SETUP.md "Org layer"), then personal rules/*.local.md
     org_rules = [read(osp.join(ord_, f)) for f in sorted(os.listdir(ord_)) if f.endswith('.md')] if osp.isdir(ord_) else []
-    k.org_rows = ''.join(section(t, 'Org router rows') or '' for t in org_rules + [k.texts.get(r, '') for r in k.local_rules])
+    k.org_rows = ''.join(section(t, 'Org router rows') or '' for t in org_rules + [k.texts.get(r, '') for r in k.local_rules]) + ''.join('\n' + n['body'] for n in importlib.import_module('_kit.notes').live_notes(k.dir) if n['id'] == 'org-router')   # + migrated rows
     k.index = {}   # skill -> [(entry as written, when-cell, [matching files])]
     for s in k.skills:
         base = f'skills/{s}/'

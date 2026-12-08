@@ -3,11 +3,11 @@ Usage: python -X utf8 kitlib/bossy/kitbag.py note save|find|show|list|edit|bump|
 Inputs: <kit>/notes/*.md (kit), <org>/notes/org/*.md (org) and <org>/notes/project/<p>/*.md (project) in the private org repo only (no org
 layer: <state>/notes/org/, <state>/notes/project/<p>/), <state>/notes/user/, <state>/notes/machine/ (never pushed),
 <state>/notes/pending/ (a kit note saved on the live clone, until /tidy folds it), <state>/notes/use.json (hits, last bump, last shown day).
-Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.py inject_live, bossy health view + reset_seen (compact).
+Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.py inject_live, bossy health view + reset_seen (compact) + bound (the main session's role-bound always notes).
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
-(seen once per agent), <kit>/rules/notes/ (the harness view: always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
+(seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L321 hook · L496 write · L793 tidy · L927 migrate · L1191 render"""
+Sections: L16 model · L161 select · L331 hook · L506 write · L803 tidy · L937 migrate · L1240 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -298,13 +298,23 @@ def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX, ws='
     return out, []
 
 
+def bound(roles, phase='', projects=(), kit=None, ws=''):
+    """Lines of the always notes that name roles (owner rules bound to some roles): every step 0 of those roles and the main session's
+    SessionStart (health), never cut; the harness view holds only the role-less ones."""
+    u, one = use(kit), lambda n: line(dict(n, body=n['body'].split('\n')[0]), u) + ('\n' + n['body'].split('\n', 1)[1] if '\n' in n['body'] else '')   # a table keeps its lines
+    return [one(n) for n in sorted((n for n in live_notes(kit, ws) if n['load'] == 'always' and n['roles'] and n['body'] and n['status'] == 'ok'
+                                         and not n['repos'] and any(_in(r, n['roles']) for r in roles) and matches(n, roles, phase, projects)),
+                                        key=lambda n: rank(n, u, phase, projects))]
+
+
 def start_text(roles, phase='', projects=(), kit=None, cap=None, ws='', over=None):
-    """What `note inject --event start` prints ('' when the roles have no note)."""
+    """What `note inject --event start` prints ('' when the roles have no note): their bound always notes, then the capped start notes."""
+    al = bound(roles, phase, projects, kit, ws)
     out, cut = start(roles, phase, projects, kit, cap, ws=ws, over=over)
-    if not out and not cut:
+    if not al and not out and not cut:
         return ''
     more = [f"({len(cut)} more, lower rank: kitbag.py note find " + (f"--role {','.join(roles)})" if roles else '<words>)')] if cut else []
-    return '\n'.join([f"## notes: {', '.join(roles) or ws}"] + out + more)
+    return '\n'.join([f"## notes: {', '.join(roles) or ws}"] + al + out + more)
 
 
 def inject_start(roles, phase='', projects=(), kit=None, ws='', over=None):
@@ -476,11 +486,11 @@ def reset_seen(who, kit=None):
 
 
 def view(kit=None):
-    """<kit>/rules/notes/<level>-<id>.md, the harness's copy of the winners that load always or are path rules (paths: front matter);
+    """<kit>/rules/notes/<level>-<id>.md, the harness's copy of the winners that load always with no roles (bound: those with roles) or are path rules (paths: front matter);
     a file is written only when its text changes, a stale one removed. The file names."""
     d, want = osp.join(kit or paths.KIT_DIR, 'rules', 'notes'), {}
     for n in live_notes(kit):
-        if n['body'] and n['status'] == 'ok' and ((n['load'] == 'always' and not n['repos']) or (n['load'] == 'path' and n['kind'] == 'rule' and globs(n))):   # a repo's always notes: its CLAUDE.md
+        if n['body'] and n['status'] == 'ok' and ((n['load'] == 'always' and not n['repos'] and not n['roles']) or (n['load'] == 'path' and n['kind'] == 'rule' and globs(n))):   # a repo's always notes: its CLAUDE.md
             fm = ['---', 'paths:'] + [f'  - "{g}"' for g in globs(n)] + ['---'] if n['load'] == 'path' else []
             want[f"{n['level']}-{n['id']}.md"] = '\n'.join(fm + [f"<!-- generated from note {n['level']}/{n['id']}: kitbag.py note edit {n['id']} -->", n['body'], ''])
     for f, text in want.items():
@@ -1021,33 +1031,72 @@ def migrate_memory(src, kit=None):
     return (1 if drop else 0), '\n'.join(out)
 
 
-def migrate_rules(files, project='', kit=None):
-    """(rc, message): harness rule files (org layer rules/<f>.md) -> one protected rule note each (id = file name, the body whole), path with
-    the paths: globs (all `**/*<repo>/**`: repos), else always; project level with <project>, else org; a migrated file is removed."""
-    k, taken, out, got = kit or paths.KIT_DIR, {n['id'] for n in load_all(kit)}, [], 0
+RULE_ITEM = re.compile(r'\s*\{#([a-z0-9][a-z0-9-]*)((?:\s+@[\w.-]+(?:,[\w.-]+)*)?)\}')   # {#id} or {#id @role,role}: one rule of a rule file
+
+
+def rule_items(text):
+    """([(id, roles, body)], the lines that stay): a list item or a `##` section whose first line holds {#id [@roles]} is one rule (its
+    continuation lines joined, the marker cut); headings, tables and loose text stay in the file."""
+    items, keep, cur = [], [], None
+    for ln in text.split('\n'):
+        m = RULE_ITEM.search(ln) if ln.startswith(('- ', '## ')) else None
+        if m:
+            head = RULE_ITEM.sub('', ln, count=1)
+            cur = [m.group(1), [r for r in m.group(2).replace('@', '').strip().split(',') if r], [head[2:] if ln.startswith('- ') else f'**{head[3:].strip()}**:'],
+                   ln.startswith('## ')]
+            items.append(cur)
+        elif cur and cur[3] and not ln.startswith('#'):   # a section's text, its lines kept (a table stays a table)
+            cur[2].append(ln.rstrip())
+        elif cur and ln.strip() and ln[:1] in (' ', '\t'):   # an item's indented lines
+            cur[2].append(ln.strip())
+        else:
+            cur = None
+            keep.append(ln)
+    return [(i, r, (b[0] + ' ' + '\n'.join(b[1:]).strip()) if sec else ' '.join(b)) for i, r, b, sec in items], keep
+
+
+def migrate_rules(files, project='', kit=None, level=''):
+    """(rc, message): harness rule files (org layer rules/<f>.md; a path: any rule file) -> protected rule notes: each {#id [@roles]} item one
+    note (the rest of the file stays; nothing left but headings: removed), a file without one: one note (id = file name, the body whole);
+    path with the paths: globs (all `**/*<repo>/**`: repos), else always (with roles: their step 0, bound); level: project with <project>,
+    else <level> (org, user); an id at that level or above is refused (a lower one is replaced by id)."""
+    k, out, got, n_in = kit or paths.KIT_DIR, [], 0, 0
+    lv = 'project' if project else level or 'org'
+    if lv not in ('org', 'project', 'user'):
+        return 2, 'note migrate rules: --level org | user (--project <p>: project)'
+    taken = {n['id'] for n in load_all(kit) if LEVELS.index(n['level']) >= LEVELS.index(lv)}
     src = [f if osp.isabs(f) else osp.join(config.org_dir(k), 'rules', f) for f in files]
-    ids, parsed = [osp.splitext(osp.basename(f))[0] for f in src], {}
+    parsed, ids = {}, []
     for f in src:   # every check before the first write: a refusal keeps every file
         text = (jsonio.read_text(f) or '').replace('\r', '') if f.endswith('.md') and osp.isfile(f) else None
         m = re.match(r'^---\n(.*?)\n---[ \t]*\n?(.*)$', text or '', re.S)
         gl = re.findall(r'(?m)^\s*-\s*["\']?([^"\'\n]+?)["\']?\s*$', m.group(1)) if m else []
         if text is not None and not (m and re.search(r'(?m)^paths:', m.group(1)) and not gl):   # paths: only as a block list (- "glob")
-            parsed[f] = (text, m, gl)
-    bad = [f for f, i in zip(src, ids) if f not in parsed or i in taken or ids.count(i) > 1]
+            items, keep = rule_items(m.group(2) if m else text)
+            parsed[f] = (text, m, gl, items, keep)
+            ids += [i for i, _, _ in items] or [osp.splitext(osp.basename(f))[0]]
+    bad = [f for f in src if f not in parsed or any(i in taken or ids.count(i) > 1 for i in [x for x, _, _ in parsed[f][3]] or [osp.splitext(osp.basename(f))[0]])]
     if not src or bad:
-        return 2, f"note migrate rules <file.md>... [--project <p>]: {', '.join(bad) or 'no file'} missing, not .md, paths: not a block list, or its id taken"
+        return 2, (f"note migrate rules <file.md>... [--project <p> | --level user]: {', '.join(bad) or 'no file'} missing, not .md, paths: not a block list, "
+                   f'or an id taken at {lv} or above')
     for f in src:
-        text, m, gl = parsed[f]
+        text, m, gl, items, keep = parsed[f]
         repos = [re.match(r'^\*\*/\*?([\w.-]+)/\*\*$', g) for g in gl]
-        day, nid = today(), osp.splitext(osp.basename(f))[0]
-        n = dict(id=nid, kind='rule', load='path' if gl else 'always', roles=[], phases=[], repos=[r.group(1) for r in repos] if gl and all(repos) else [],
-                 paths=[] if gl and all(repos) else gl, project=proj_slug(project), source=f'migrated:rules/{osp.basename(f)}', status='ok', protect=True,
-                 created=day, updated=day, hits=1, body=(m.group(2) if m else text).strip())
-        _write(osp.join(folder('project' if project else 'org', project, k)[0], nid + '.md'), n)
-        os.remove(f)
-        got += 1
-        out.append(f"rules/{osp.basename(f)} -> {'project' if project else 'org'}/{nid} ({n['load']}; repos {n['repos'] or '-'}; paths {n['paths'] or '-'})")
-    return 0, '\n'.join(out + [f'rules: {len(src)} in, {got} notes, {len(src) - got} dropped'])
+        day, base = today(), osp.basename(f)
+        n_in += len(RULE_ITEM.findall(m.group(2) if m else text)) if items else 1   # a marker outside an item or section counts as dropped
+        for nid, roles, body in items or [(osp.splitext(base)[0], [], (m.group(2) if m else text).strip())]:
+            n = dict(id=nid, kind='rule', load='path' if gl else 'always', roles=roles, phases=[], repos=[r.group(1) for r in repos] if gl and all(repos) else [],
+                     paths=[] if gl and all(repos) else gl, project=proj_slug(project), source=f'migrated:rules/{base}', status='ok', protect=True,
+                     created=day, updated=day, hits=1, body=body)
+            _write(osp.join(folder(lv, project, k)[0], nid + '.md'), n)
+            got += 1
+            out.append(f"rules/{base} -> {lv}/{nid} ({n['load']}; roles {','.join(roles) or '-'}; repos {n['repos'] or '-'}; paths {n['paths'] or '-'})")
+        if items and any(x.strip() and not x.startswith('#') for x in keep):
+            jsonio.write_atomic(f, (text[:m.start(2)] if m else '') + '\n'.join(keep).strip() + '\n')
+            out.append(f'rules/{base}: kept without its rules (text outside them)')
+        else:
+            os.remove(f)
+    return (1 if n_in > got else 0), '\n'.join(out + [f'rules: {n_in} in, {got} notes, {n_in - got} dropped'])
 
 
 def migrate(what, kit=None, src=''):
