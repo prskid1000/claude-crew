@@ -1,6 +1,6 @@
 """Network calls and child programs: async exe, transient retry, net timeouts and counts, HTTP,
 config commands. The blocking run is proc.run_exe. Failures set host.LAST_FAILED / LAST_ERROR and HTTP_CODE here.
-Sections: L16 exe · L51 net · L191 http
+Sections: L16 exe · L51 net · L193 http
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, json, logging, os, re, subprocess, sys, threading, time
 import os.path as osp
@@ -113,7 +113,8 @@ def net_count(retry=False, check=False):
     try:
         s = read_json(f, {}) or {}
         s = s if isinstance(s, dict) else {}
-        old = int((now - datetime.timedelta(minutes=10)).strftime('%Y%m%d%H%M'))
+        from .params import param
+        old = int((now - datetime.timedelta(minutes=param('net.retryWindowMinutes'))).strftime('%Y%m%d%H%M'))
         for k in list(s):
             if not k.isdigit() or int(k) < old:
                 s.pop(k)
@@ -181,7 +182,8 @@ def retry(call, tries=None, connect=False):
         if r.code == 0 or i >= tries or not ((r.timed_out and not connect) or transient(f'{r.err} {r.out}', connect)):
             return r
         if r.timed_out and not net_count(retry=True, check=True):
-            r.err = f'{r.err} (hang retry budget spent: 10% of the calls of the last 10 min)'.strip()
+            from .params import param
+            r.err = f'{r.err} (hang retry budget spent: 10% of the calls of the last {param("net.retryWindowMinutes"):g} min)'.strip()
             return r
         time.sleep(delay)
         delay *= 3
@@ -197,6 +199,7 @@ def _fail(msg):
 def http(method, uri, body=None, headers=None):
     """Send HTTP request with JSON body/response handling, GET retries, and 429 backoff; sets LAST_FAILED/HTTP_CODE on error."""
     import urllib.error, urllib.request
+    from .params import param
     global HTTP_CODE
     hd = dict(headers or {})
     data = None
@@ -224,7 +227,7 @@ def http(method, uri, body=None, headers=None):
                 continue
             if method.upper() == 'GET' and e.code >= 400 and tries < 2:
                 tries += 1
-                time.sleep(3)
+                time.sleep(param('net.getRetrySec'))
                 continue
             try:
                 det = e.read().decode('utf-8', errors='replace')
@@ -235,7 +238,7 @@ def http(method, uri, body=None, headers=None):
         except (urllib.error.URLError, OSError, ValueError) as e:
             if method.upper() == 'GET' and tries < 2 and not isinstance(e, ValueError):
                 tries += 1
-                time.sleep(3)
+                time.sleep(param('net.getRetrySec'))
                 continue
             msg = f'{getattr(e, "reason", None) or e}'
             err = f'http {method} {short}:{msg}'.strip()

@@ -53,6 +53,16 @@ def test_wide_runs_refused_without_kit_tests_wide(kt):
     assert kt.refuse_wide(True, '', 0, False, env={'KIT_TESTS_WIDE': 'idle', 'CLAUDECODE': '1'}) == ''   # the idle run's
 
 
+def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):   # tidy-19: 6x friction, agents split 11-15 area picks by hand
+    import types
+    monkeypatch.setenv('KIT_PARAM_KITTESTS_MAXAREAS', '2')
+    calls, o = [], types.SimpleNamespace(slow=False, detail=True)
+    assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or 0) == 0
+    assert calls == [['--area', 'a,b', '--detail'], ['--area', 'c,d', '--detail'], ['--area', 'e', '--detail']]
+    calls.clear()
+    assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or 1) == 1 and len(calls) == 1   # stops at the first red chunk
+
+
 def test_junit_tables_and_pending(kt, tmp_path):
     x = tmp_path / 'j.xml'
     x.write_text('<testsuites><testsuite>'

@@ -10,7 +10,7 @@ Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html t
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
 Sections: L26 helpers · L175 land · L208 reap · L223 builds · L312 supervise · L1060 shells · L1497 page · L2519 release ·
-  L2640 lines · L2681 cleanup · L2815 launch · L2919 pause · L3186 origin · L3228 page assets
+  L2640 lines · L2681 cleanup · L2815 launch · L2927 pause · L3194 origin · L3236 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -2855,6 +2855,14 @@ def stop_learn(s, by):
         return []
     wfs = list(status.workflow_dirs())
     rid = s.get('runId') or _bossy('resolve_run_id')(s, wfs)
+    # one run, several self records (record, retry, verify, resume): its signals once (tidy-19: recover, then launch -Done, 9x the same runs)
+    seen_f = osp.join(paths.kit_path('cache', create=True), 'stop-learned.txt')
+    seen = (jsonio.read_text(seen_f) or '').split() if rid else []
+    if rid and rid in seen:
+        _bossy('set_launch_field')(recs, 'learned', f'{_stamp()} ({by}; run {rid} already learned)')
+        return []
+    if rid:
+        jsonio.write_atomic(seen_f, '\n'.join([*seen[-499:], rid]) + '\n')
     wf = next((w for w in wfs if rid and osp.basename(str(w)) == rid), None)
     jl = []
     if wf and osp.isfile(osp.join(str(wf), 'journal.jsonl')):

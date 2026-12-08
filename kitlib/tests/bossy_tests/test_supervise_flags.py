@@ -158,6 +158,9 @@ def test_stop_learn_takes_string_findings(kit_env, monkeypatch, tmp_path):
     monkeypatch.setattr(sr, '_bossy', lambda fn: (lambda *a, **k: None))
     sr.stop_learn({'run': 'testy-x', 'runId': 'wf_x', 'file': str(rec), 'leaf': ''}, 'pause')
     assert any(g['kind'] == 'defect-missed' for g in got)
+    n, rec2 = len(got), tmp_path / 'rec2.json'   # tidy-19: a second self record of the same run (recover, then launch -Done) signalled again
+    rec2.write_text('{}', encoding='utf-8')
+    assert sr.stop_learn({'run': 'testy-x', 'runId': 'wf_x', 'file': str(rec2), 'leaf': ''}, 'launch -Done') == [] and len(got) == n
 
 
 def test_launch_never_releases_a_pause(monkeypatch, tmp_path):   # kitty-faults-10: a launch released the owner's product pause
