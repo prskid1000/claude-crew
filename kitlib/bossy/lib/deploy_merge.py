@@ -324,7 +324,7 @@ def _branch(c):
 def _open_mr(c, wt, br, old_head, ahead):
     to, from_, ha = c['to'], c['from_'], c['ha']
     if not c['mr']:
-        print(f'ready (nothing pushed): review {wt}; the deploy MR: crafty.py wt remove -Dir {wt}, then the same command with -Mr')
+        print(f'ready (nothing pushed): review {wt}; the deploy MR: the same command with -Mr (resumes this worktree)')
         return 0
     util.git('fetch', '-q', 'origin', to, cwd=wt)
     if not _ok(util.git('merge-base', '--is-ancestor', f'origin/{to}', 'HEAD', cwd=wt)):
@@ -434,7 +434,14 @@ def deploy_reusable(repo, br, to):
     p = _branch_wt(repo, br)
     if not p or util.git('status', '--porcelain', cwd=p).out.strip():
         return ''
-    return p if util.git('rev-list', '--count', f'origin/{to}..HEAD', cwd=p).out.strip() == '0' else ''
+    return p if util.git('rev-list', '--count', f'origin/{to}..HEAD', cwd=p).out.strip() == '0' or _pushed(p, br) else ''
+
+
+def _pushed(p, br):
+    """Every commit of HEAD is on origin/<br> (an earlier merge's push, e.g. squash-merged): a reset loses nothing."""
+    if not _ok(util.git('fetch', '-q', 'origin', br, cwd=p)):
+        return False
+    return util.git('rev-list', '--count', f'origin/{br}..HEAD', cwd=p).out.strip() == '0'
 
 
 def deploy_resolved(repo, br, src, to):
@@ -451,6 +458,8 @@ def deploy_resolved(repo, br, src, to):
     has_to = _ok(util.git('merge-base', '--is-ancestor', f'origin/{to}', 'HEAD', cwd=p))
     has_src = _ok(util.git('merge-base', '--is-ancestor', src, 'HEAD', cwd=p))
     if not has_to or not has_src:
+        if _pushed(p, br):   # an earlier pushed merge, not a person's resolution: deploy_reusable resets it
+            return ''
         why = f'origin/{to} (it moved: merge it in there)' if not has_to else f'{src} (the source moved: re-run with -Commit <the source commit it merged>)'
         return f'REFUSED deploy merge: {p} ({br}) holds {own} resolved commit(s) without {why}, or remove the worktree to start over; nothing merged'
     return p

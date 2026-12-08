@@ -68,6 +68,24 @@ def test_merge_reuses_its_clean_worktree(kit_env, monkeypatch, tmp_path):
     assert dm.deploy_reusable('/repo', 'deploy/staging', 'staging') == ''
 
 
+def test_pushed_merge_is_reused_not_refused(kit_env, monkeypatch, tmp_path):
+    """A squash-merged deploy (its commit on origin/<br>, not in origin/<to>) is reset, never REFUSED; an unpushed resolution still is (revy F1)."""
+    from bossy.lib import deploy_merge as dm, util
+    pushed = {'v': '0'}
+
+    def git(*a, cwd=None, **k):
+        if a[0] == 'merge-base':
+            return ExeResult(1, '', '')
+        out = {'worktree': f'worktree {tmp_path}\nbranch refs/heads/deploy/staging', 'rev-list': pushed['v'] if 'origin/deploy/staging..HEAD' in a else '1'}.get(a[0], '')
+        return ExeResult(0, out, '')
+    monkeypatch.setattr(util, 'git', git)
+    assert dm.deploy_resolved('/repo', 'deploy/staging', 'origin/main', 'staging') == ''
+    assert dm.deploy_reusable('/repo', 'deploy/staging', 'staging') == str(tmp_path)
+    pushed['v'] = '1'
+    assert dm.deploy_resolved('/repo', 'deploy/staging', 'origin/main', 'staging').startswith('REFUSED')
+    assert dm.deploy_reusable('/repo', 'deploy/staging', 'staging') == ''
+
+
 def test_schedule_manual_target_gates_nothing(kit_env, kit_conf, capsys):
     """deploy schedule: a target only a person deploys (awsStack, no template) is left out on a MANUAL line and never gates its consumer."""
     import json
