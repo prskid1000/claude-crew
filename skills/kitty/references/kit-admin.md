@@ -25,11 +25,11 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 - **Doc and plumbing file caps** (`_manifest.caps`) [FILE-CAP, PLUMBING-CAP]: docs = tracked `.md` files; plumbing =
   LICENSE, .gitignore, .gitattributes, .githooks/*, .github/*, settings.json. Templates fold into a SKILL.md, an agent or
   crafty `templates.md`; tests mirror `kitlib` (conftest.py header) [NAME-TESTPREFIX].
-- **Token budgets** (UTF-8 bytes / 4): a role's start load (always-loaded + its agent file, skill and real
-  `note inject` output; `budget [--modes]`) [START-BUDGET, 12000], each file by type [BUDGET]; notes
-  [NOTE-SCHEMA, NOTE-CAP, NOTE-CONFLICT]; mode text: `--when` notes [MODE-UNTAGGED, MODE-TAG].
-  Over (forget on cap): `kitbag.py forget` first (least valuable items anywhere; never hard rules, owner decisions, guards;
-  features only on the owner's yes), then trim (dense prose, dedupe, no golf) or move detail behind a pointer.
+- **Token budgets** (bytes / 4): a role's start (always-loaded, agent file, skill or the parts Load first names + top 40
+  lines, real `note inject`; `budget [--modes]`) [START-BUDGET, 12000]; per file [BUDGET]; notes [NOTE-SCHEMA, NOTE-CAP,
+  NOTE-CONFLICT]; mode text: `--when` notes, ROUTER `when` blocks [MODE-UNTAGGED, MODE-TAG].
+  Over: `kitbag.py forget` first (least valuable items anywhere; never hard rules, owner decisions, guards; features only
+  on the owner's yes), then trim (dense prose, dedupe, no golf) or move detail behind a pointer.
 - **Progressive loading** [ORPHAN-DOC, SCRIPT-READ, SECTION-MAP]: a doc outside the start set is named in the Files index
   of the skill whose step reads it; over ~2,000 tokens with 3+ headings, a `Sections:` line under its title maps them;
   scripts are run (header: usage), never named to read.

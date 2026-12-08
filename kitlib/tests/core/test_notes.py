@@ -74,6 +74,10 @@ def test_when_loads_only_while_the_settings_hold(kit_conf):
     assert all(notes.save('x y z', ['devy'], when=[c])[0] == 2 for c in ('steps.buildy.tests', 'a==b', 'a=|', 'a=*|b'))
     assert notes.save('x y z', ['devy'], load='find', when=['a=b'])[0] == 2
     assert [n['id'] for n in notes.find(when='steps.buildy.merge')] == ['person-review']
+    kit_conf({'repos': [{'name': 'a'}, {'name': 'b', 'localTest': 'none'}]})   # <list>[].<field>: any row's set value
+    assert notes.when_check({'when': ['repos[].localTest=optional|none']})[0] and not notes.when_check({'when': ['repos[].localTest=optional']})[0]
+    blocks = 'a\n<!-- when repos[].localTest=none -->\nb\n<!-- /when -->\n<!-- when repos[].localTest=optional -->\nc\n<!-- /when -->\nd'
+    assert notes.when_blocks(blocks) == 'a\nb\nd'   # ROUTER.md as health injects it
 
 
 def test_when_edit_validates_and_clears(kit_conf):
@@ -123,6 +127,10 @@ def test_lint_measures_each_mode_and_checks_when_tags(kit_conf):
                         'texts': {'skills/x/SKILL.md': '`steps.buildy.tests: test-first`\n`steps.buildy.tests: after`\nrun `steps.custom`',
                                   'skills/x/references/a.md': '`steps.buildy.tests: bdd`', 'ROUTER.md': '`steps.buildy.merge: mr-only`'}})()
     assert [w[1] for w in kb.plugin('note').warn_hook(k2)] == ['skills/x/SKILL.md:1', 'skills/x/SKILL.md:3']   # start docs only, non-default values, map keys
+    k3, probs = type('K', (), {'dir': real.dir, 'repo_files': [], 'files': ['ROUTER.md', 'x.md'], 'texts': {
+        'ROUTER.md': '<!-- when steps.buildy.merge=red -->\nx\n<!-- /when -->\n', 'x.md': '<!-- when steps.custom=* -->\n<!-- /when -->\n'}})(), []
+    kb.plugin('note').lint_hook(k3, probs, {})
+    assert [(p[0], p[1]) for p in probs] == [('MODE-TAG', 'ROUTER.md'), ('MODE-TAG', 'x.md')] and 'red' in probs[0][2]   # a bad value; a block outside ROUTER.md
 
 
 def test_budget_modes_compare_and_exit(kit_conf, tmp_path, capsys, monkeypatch):
@@ -159,6 +167,21 @@ def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch):
     monkeypatch.setattr(kb, 'start_standing', lambda k: 0)
     monkeypatch.setattr(kb, 'step0_roles', lambda *a: [])
     assert {r: a for r, a, _ in kb.start_rows(k)} == {'devy': 210, 'steppy': 10}   # skill descriptions 10 + CLAUDE.md + AGENTS.md
+
+
+def test_skill_start_counts_the_named_parts(monkeypatch):
+    import importlib
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    kb = importlib.import_module('kitbag')
+    skill = '\n' * 40 + '## Steps\n1. a\n2. b\n3. c\n## Events\n| E5 | ee |\n| E6 | ff |\n**Rule** rr\nmore\n\n' + 'z' * 400
+    monkeypatch.setattr(kb, 'read', lambda p: skill)
+    k = lambda line: type('K', (), {'dir': 'kit', 'texts': {'agents/x.md': line}})()
+    whole = (len(skill) + 3) // 4
+    assert kb.skill_start_tokens(k('`<kit>/skills/s/SKILL.md`, follow it'), 'x', 's') == whole   # no part named: the whole file
+    assert kb.skill_start_tokens(k('`<kit>/skills/s/SKILL.md` "Nope"'), 'x', 's') == whole   # a part that matches nothing: whole
+    part = kb.skill_start_tokens(k('`<kit>/skills/s/SKILL.md` Steps 1-2, E5 and "Rule"'), 'x', 's')
+    assert part == (len('\n' * 39 + '\n1. a\n2. b\n| E5 | ee |\n**Rule** rr\nmore') + 3) // 4   # top 40 lines + each part
 
 
 def test_cost_run_sums_each_steps_own_always(monkeypatch, capsys):
@@ -537,3 +560,5 @@ def test_rule_items_migrate_bind_roles_and_replace_by_id(kit_env, tmp_path):
     _note('tip', 'alpha beta gamma delta')
     txt = notes.start_text(['devy'], cap=1)   # bound notes never meet the start cap
     assert '[merge]' in txt and '[sql]' in txt and '[tip]' not in txt and '(1 more' in txt, txt
+    main = notes.inject_start(['bossy'])   # the main session: SessionStart printed its bound notes, step 0 points there
+    assert '[review]' not in main and '(3 owner rules bound to your role' in main, main

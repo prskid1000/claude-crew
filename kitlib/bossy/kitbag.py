@@ -28,8 +28,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L44 coverage · L62 paths · L75 state · L123 the one name normaliser (owner 2026-11-25) · L304 kitlog · L422 load ·
-  L1053 lint · L1469 lint command · L1787 audit · L1919 registry · L1982 runOn · L2041 tools · L2129 parity · L2828 arch lint ·
-  L3065 prose · L3172 code · L3364 sections · L3512 budget · L3560 migrate · L3824 plugins · L3968 state lint · L4161 main"""
+  L1084 lint · L1500 lint command · L1818 audit · L1950 registry · L2013 runOn · L2072 tools · L2160 parity · L2859 arch lint ·
+  L3096 prose · L3203 code · L3395 sections · L3543 budget · L3592 migrate · L3856 plugins · L4000 state lint · L4193 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -510,6 +510,37 @@ def mode_overlays(k):
         modes = plugin('modes').builtin_modes()
     return {m: e['set'] for m, e in modes.items() if isinstance(e, dict) and isinstance(e.get('set'), dict) and keys & set(e['set'])}
 
+READ_TOP = 40   # AGENTS.md "File inspection": a ranged Read takes the top 40 lines (the map) first
+
+def skill_start_tokens(k, agent, skill):
+    """Tokens of the agent's skill at start: the whole SKILL.md, or, when the agent file names parts right after it (`"<heading or
+    **bold** block>"`, `Steps a-b`, a table row id like E5), the top READ_TOP lines + those parts (what a ranged Read loads; a part
+    that matches nothing: whole)."""
+    text = (read(osp.join(k.dir, f'skills/{skill}/SKILL.md')) or '').replace('\r', '')
+    m = re.search(rf'skills/{skill}/SKILL\.md` ((?:"[^"\n]+"|[Ss]teps? \d+(?:-\d+)?|[A-Z]\d+)(?:(?: and |, | )(?:"[^"\n]+"|[A-Z]\d+))*)', k.texts.get(f'agents/{agent}.md', '') or '')
+    whole = (len(text.encode('utf-8')) + 3) // 4
+    if not m:
+        return whole
+    ls, keep = text.split('\n'), set(range(min(READ_TOP, len(text.split('\n')))))
+    for name, a, b, row in re.findall(r'"#*\s*([^"]+)"|[Ss]teps? (\d+)(?:-(\d+))?|\b([A-Z]\d+)\b', m.group(1)):
+        if name:
+            i = next((j for j, x in enumerate(ls) if re.match(rf'(#+ |\*\*){re.escape(name)}\b', x)), None)
+            lv = len(ls[i]) - len(ls[i].lstrip('#')) if i is not None else 0
+            stop = (lambda x: re.match(rf'#{{1,{lv}}} ', x)) if lv else (lambda x: not x.strip() or x.startswith('#'))
+        elif a:
+            i = next((j for j, x in enumerate(ls) if x.startswith(f'{a}. ')), None)
+            stop = lambda x, b=str(int(b or a) + 1): x.startswith((f'{b}. ', '#'))
+        else:
+            i = next((j for j, x in enumerate(ls) if x.startswith(f'| {row} |')), None)
+            stop = lambda x: True
+        if i is None:
+            return whole
+        j = i + 1
+        while j < len(ls) and not stop(ls[j]):
+            j += 1
+        keep |= set(range(i, j))
+    return (len('\n'.join(ls[j] for j in sorted(keep)).encode('utf-8')) + 3) // 4
+
 def start_rows(k, over=None):
     """[(role, always, own)]: tokens a role loads at start: always-loaded files (CLAUDE.md, AGENTS.md, rules, local rules too; omitClaudeMd: none) + every
     skill description, then its agent file, its skill and its step-0 notes (note_tokens; over: one mode's values). Everything else loads
@@ -522,7 +553,7 @@ def start_rows(k, over=None):
     rows = []
     for agent, m in (manifest(k.dir).get('agents') or {}).items():
         skill = m.get('skill') or ''
-        own = ftok(f'agents/{agent}.md') + (ftok(f'skills/{skill}/SKILL.md') if skill else 0) + note_tokens(k, step0_roles(k, agent, skill), over=over)
+        own = ftok(f'agents/{agent}.md') + (skill_start_tokens(k, agent, skill) if skill else 0) + note_tokens(k, step0_roles(k, agent, skill), over=over)
         omit = frontmatter(k.texts.get(f'agents/{agent}.md', '')).get('omitClaudeMd') == 'true'
         rows.append((agent, descs if omit else always, own))
     return rows
@@ -3512,6 +3543,7 @@ def cmd_sections(a):
 # ---- budget: start tokens per role vs START_CAP; repo and tests totals as INFO
 def budget_modes(k, flags):
     """kitbag.py budget --modes: start tokens per role x work mode, the mode-only share, the delta against a saved --json (--compare)."""
+    from _kit import notes
     rows = {m: {r: a + o for r, a, o in phase_rows(k, ov) + start_rows(k, ov)} for m, ov in [('default', None)] + list(mode_overlays(k).items())}
     old, err = load_json(flags['--compare']) if isinstance(flags.get('--compare'), str) else ({}, None)
     if err or not isinstance(old, dict):
@@ -3523,7 +3555,7 @@ def budget_modes(k, flags):
     over = sorted({f'{r} in {m}' for m, per in rows.items() for r, t in per.items() if t > instr_cap(k.dir, 'start', START_CAP)})
     tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
     print(f'INFO not in a start row: the agent-type listing ~{sum(tok(frontmatter(k.texts.get(f, "")).get("description", "")) for f in k.files if re.match(r"agents/[^/]+[.]md$", f))} '
-          f'tokens (roles with the Agent tool) · the main session\'s health context: ROUTER.md {tok(k.texts.get("ROUTER.md", ""))} + status')
+          f'tokens (roles with the Agent tool) · the main session\'s health context: ROUTER.md {tok(notes.when_blocks(k.texts.get("ROUTER.md", ""), k.dir))} (when blocks rendered) + status')
     if isinstance(flags.get('--json'), str):
         from _kit import jsonio
         jsonio.write_atomic(flags['--json'], json.dumps(rows, indent=1) + '\n')

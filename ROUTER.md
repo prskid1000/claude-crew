@@ -31,17 +31,21 @@ the **Target**. A mixed request is split and each part routed on its own.
 | R18 | A question, an explanation, an analysis, a plan, or how the kit fits together (README; `kitbag.py flow --html`); no code change | direct | — |
 
 - One `devy` per brief area; `briefy` writes specs, briefs and contracts.
+<!-- when steps.buildy.spec!=current -->
 - **Spec first** (`steps.buildy.spec: spec-first`; default `current`: AGENTS.md Dev flow): every coding task (R5 and R6) gets a
   `briefy` spec before any devy work or code edit (`by-size`: features, migrations and cross-repo changes only; the rest as
   `current`; `steps.buildy.tests: bdd`: the spec states each behaviour as Given/When/Then scenarios); devy writes the testing-goals doc and the human testing doc after the code. A
   product decision (user-visible behaviour the task does not state, or several valid ones) -> `bossy.py decide ask` first.
+<!-- /when -->
 - **Plan first** (owner 2026-12-07): after every `briefy` run (rule changes too) your next reply shows its `ownerSummary`
   (`<brief>.owner.md`: scope, split, decisions, briefy's own marked NEW; `bossy.py launch -Check -ArgsFile <args>` prints it)
   word for word, then asks its `planDecision` (bossy E4). A: launch `/buildy` (refused without the owner's own yes; no rule or
   agent answers it); B: bossy E8 with the owner's words, then the new summary and ask. Supervise flag `PLAN UNSEEN`: do it now.
+<!-- when steps.buildy.merge=mr-only -->
 - **MR only** (`steps.buildy.merge: mr-only`; default `auto`: merged after review, CI and the local loop): no agent merges an
   MR, in any repo or branch (guard denies CLI and REST merges; opsy's deploy MRs pass); task at `review`, MR link commented; a person
   merges, `bossy.py track run` sets `promoted`. Guard gap: REST merges by other HTTP clients than glab / gh / curl.
+<!-- /when -->
 - `steppy`: spawned only by /buildy, /testy and /tidy for one `STEP:` prompt (a kit command, a launch record); never routed.
 
 ## Coordinator
@@ -51,8 +55,14 @@ Rules only the main session applies (moved out of AGENTS.md so spawned agents do
 - **Crew:** the agent types in `kit.example.json` `_manifest` are the only ones, spawned only through the router targets above.
 - **Coordinating agents:** load `bossy` and follow its Events table (heartbeat, decisions, `deploy <env>`, recovery after a
   restart, HEAL, LEARN, retro, kit commits). A request running in a workflow is never launched twice: add via contracts.
-- **Deploy word** (`deploy.trigger`): `owner` (default): nobody asks or proposes, the person says `deploy <env>`; `ask`: one
-  batched ask per env, its yes is the word; `triggers.<repo|env>: auto`: a standing word, no ask (beats `deploy.trigger` for its targets). Then `opsy` runs it end to end.
+- **Deploy word** (`deploy.trigger`): `owner` (default): nobody asks or proposes, the person says `deploy <env>`. Then `opsy`
+  runs it end to end.
+<!-- when deploy.trigger=ask -->
+  `ask`: one batched ask per env, its yes is the word.
+<!-- /when -->
+<!-- when deploy.triggers=* -->
+  `triggers.<repo|env>` (beats `deploy.trigger` for its targets): `auto` = a standing word, no ask; `ask` = one batched ask per env.
+<!-- /when -->
 - **Test-only** (deployed tasks on a test env, on request): agent QA per human testing doc -> all pass: closed · own check
   failed or untested (undeployed): failedTesting · untested, no dev fix: owner decides · a new defect: one [Bug] under the
   original ask.

@@ -6,7 +6,7 @@
          [--phase <a,b>] [--project <p>] [--repos <a,b> --paths <repo-relative globs>] [--id <id>] [--source owner|retro|agent] [--new | --replaces <id>]
          [--protect (owner words)] [--workspace <dir> (a user or machine fact of one folder outside the kit's workspace)]
          [--when <key>=<v>[|<v>],<key>!=<v> (a start note that loads only while the settings hold; values compared as text,
-          booleans true|false; * = set; a key set nowhere or unreadable: loads)]
+          booleans true|false; * = set; <list>[].<field>: any row's value; a key set nowhere or unreadable: loads)]
   python -X utf8 kitlib/bossy/kitbag.py note find [<words>] | list [--count | --retired]   [--role --level --kind --load --new --all --when <key>]
   python -X utf8 kitlib/bossy/kitbag.py note show <id> [--level <l>] · bump <id> · retire <id> --why "<why>" [--source owner] · promote <id> --to <level> [--level <from>]
   python -X utf8 kitlib/bossy/kitbag.py note tidy [--apply] [--days <n>]   # /tidy: MERGE duplicates, list SIMILAR, EXPIRE notes unused <n> days (default 90,
@@ -157,8 +157,8 @@ def mode_tag(k, when):
     out = []
     for c in when or []:
         key, _, vals = notes.when_parse(c) or ('', False, [])
-        e = reg.get(key) if isinstance(reg.get(key), dict) else None
-        if key and not e and notes.config.cfg_at(ex, key) is None and f'`{key}`' not in doc:
+        e, base = (reg.get(key) if isinstance(reg.get(key), dict) else None), key.split('[].')[0]   # repos[].localTest: the list must exist
+        if key and not e and notes.config.cfg_at(ex, base) is None and f'`{base}`' not in doc:
             out.append(f'when {c}: {key} is no setting (steps.registry.json, kit.example.json, configuration.md)')
         modes = [str(m).lower() for m in (e or {}).get('modes') or (['true', 'false'] if (e or {}).get('type') == 'boolean' else [])]
         bad = [v for v in vals if modes and v != '*' and v not in modes]
@@ -189,13 +189,21 @@ def lint_hook(k, problems, flags):
         problems.extend(('PROSE', f, f'note: {p_}') for p_ in (check(n['body']) if check else []))
         for r in n['roles'] if n['load'] == 'start' else []:
             per[r] = per.get(r, 0) + 1
+    for f in sorted(x for x in k.files if x.endswith('.md')):   # `<!-- when -->` blocks: ROUTER.md only (health renders them)
+        tags, text = notes.re.findall(r'<!-- when ([^>]+?) -->', k.texts.get(f) or ''), k.texts.get(f) or ''
+        if tags and f != 'ROUTER.md':
+            problems.append(('MODE-TAG', f, 'a when block outside ROUTER.md (only health renders them): mode-only text -> kitbag.py note save --when'))
+        elif tags and len(tags) != text.count('<!-- /when -->'):
+            problems.append(('MODE-TAG', f, f"{len(tags)} when blocks, {text.count('<!-- /when -->')} closing markers"))
+        elif tags:
+            problems.extend(('MODE-TAG', f, w) for t in tags for w in mode_tag(k, [c.strip() for c in t.split(',')]))
     for r, c in sorted(per.items()):
         if c > notes.ROLE_CAP:
             problems.append(('NOTE-CAP', f'notes/ (role {r})', f'{c} start notes (cap {notes.ROLE_CAP}): retire the least-hit ones '
                              f'(kitbag.py note list --role {r} --load start --level kit, note retire <id> --why ...)'))
 
 
-START_DOC = ('AGENTS.md', 'agents/', 'skills/')   # skills/: SKILL.md only; ROUTER.md: read once per session, its mode blocks stay inline
+START_DOC = ('AGENTS.md', 'agents/', 'skills/')   # skills/: SKILL.md only; ROUTER.md: mode-only text in `when` blocks (MODE-TAG)
 
 
 def warn_hook(k):

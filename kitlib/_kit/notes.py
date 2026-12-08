@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L331 hook · L506 write · L803 tidy · L937 migrate · L1241 render"""
+Sections: L16 model · L161 select · L348 hook · L523 write · L820 tidy · L954 migrate · L1258 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -171,7 +171,7 @@ def matches(n, roles=(), phase='', projects=()):
             and (not n['project'] or not projects or _in(n['project'], projects)))
 
 
-WHEN = re.compile(r'^([\w.-]+)\s*(!?=)\s*([^=\s].*)$')   # <key>=<v>[|<v>] or <key>!=<v>[|<v>]; * = any value set (alone)
+WHEN = re.compile(r'^([\w.-]+(?:\[\]\.[\w.-]+)?)\s*(!?=)\s*([^=\s].*)$')   # <key>=<v>[|<v>] or <key>!=<v>[|<v>]; * = any value set (alone); <list>[].<field>: any row's
 UNREAD = object()   # a layer raised: the note loads (fail-open)
 
 
@@ -192,7 +192,11 @@ def _defaults(kit=None):
 
 def when_value(key, kit=None, over=None):
     """A `when` key's value: the overlay (a mode, a run's snapshot), the config layers, the registry default, the kit.example.json sample;
-    None = set nowhere, UNREAD = a layer raised."""
+    None = set nowhere, UNREAD = a layer raised; `<list>[].<field>`: the rows' set values (e.g. repos[].localTest)."""
+    if '[].' in key:
+        base, _, field = key.partition('[].')
+        rows = when_value(base, kit, over)
+        return rows if rows is None or rows is UNREAD else [r[field] for r in rows if isinstance(r, dict) and r.get(field) is not None] if isinstance(rows, list) else UNREAD
     if over and key in over:
         return over[key]
     try:
@@ -223,6 +227,15 @@ def when_check(n, kit=None, over=None):
         if hit == p[1]:
             return False, miss
     return True, miss
+
+
+WHEN_BLOCK = re.compile(r'<!-- when ([^>]+?) -->\r?\n(.*?)<!-- /when -->(?:\r?\n)?', re.S)
+
+
+def when_blocks(text, kit=None, over=None):
+    """The text with each `<!-- when <cond>[, <cond>] -->` ... `<!-- /when -->` block kept (markers dropped) while when_check holds
+    (fail-open), else dropped: ROUTER.md's mode-only text as health injects it."""
+    return WHEN_BLOCK.sub(lambda m: m.group(2) if when_check({'when': [c.strip() for c in m.group(1).split(',')]}, kit, over)[0] else '', text)
 
 
 def when_refused(when, load):
@@ -307,9 +320,11 @@ def bound(roles, phase='', projects=(), kit=None, ws=''):
                                         key=lambda n: rank(n, u, phase, projects))]
 
 
-def start_text(roles, phase='', projects=(), kit=None, cap=None, ws='', over=None):
-    """What `note inject --event start` prints ('' when the roles have no note): their bound always notes, then the capped start notes."""
+def start_text(roles, phase='', projects=(), kit=None, cap=None, ws='', over=None, hooked=False):
+    """What `note inject --event start` prints ('' when the roles have no note): their bound always notes (hooked: one pointer line,
+    SessionStart printed them), then the capped start notes."""
     al = bound(roles, phase, projects, kit, ws)
+    al = [f'({len(al)} owner rules bound to your role: in your SessionStart context, "Owner rules bound to your role")'] if hooked and al else al
     out, cut = start(roles, phase, projects, kit, cap, ws=ws, over=over)
     if not al and not out and not cut:
         return ''
@@ -319,8 +334,10 @@ def start_text(roles, phase='', projects=(), kit=None, cap=None, ws='', over=Non
 
 def inject_start(roles, phase='', projects=(), kit=None, ws='', over=None):
     """The whole step-0 text (`note inject --event start`): the roles' start notes, rules first; START-BUDGET counts it.
-    No roles: a session in folder <ws> outside the kit's workspace (its workspace notes and the person's and machine's)."""
-    return start_text(roles, phase, projects, kit, ws=ws, over=over)
+    No roles: a session in folder <ws> outside the kit's workspace (its workspace notes and the person's and machine's).
+    The main session's roles: health printed their bound notes at SessionStart and prints them again after a compaction."""
+    hooked = bool(roles) and sorted(roles) == sorted(agent_roles('', kit))
+    return start_text(roles, phase, projects, kit, ws=ws, over=over, hooked=hooked)
 
 
 def protected_cut(roles, phase='', projects=(), kit=None, over=None):

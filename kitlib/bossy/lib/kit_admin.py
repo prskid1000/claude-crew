@@ -1768,6 +1768,7 @@ def health(*, flow=False, fetch=False, checks=False):
     router = (jsonio.read_text(rf) or '').strip() if osp.exists(rf) else ''
     try:   # always notes bound to roles: the main session's (bossy); a subagent's after its compaction (its step 0 printed them first)
         from _kit import notes
+        router = notes.when_blocks(router)   # mode-only blocks: only while their settings hold
         hk = hook if isinstance(hook, dict) else {}
         if not hk.get('agent_id') or hk.get('source') == 'compact':
             got = notes.bound(notes.agent_roles(str(hk.get('agent_type') or '') if hk.get('agent_id') else ''))

@@ -63,9 +63,7 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
   (`blockedKind`, `blockedReason`).
 - D3. **Deferred** person's step, no code: `kind: people` (holds no promotion).
 - No `localEnv` for your repo: step 5 = automated tests only; "local env: none" in MR and report. `repos[].localTest`
-  `required` (default): merge waits for a person's word (`localTest.decisionId`); `optional` / `none`: `localFallback`
-  (`ci`: green MR pipeline; `unit`: `check -Step test`), `checkpoint -Step loop -Evidence "fallback <ci|unit> PASS"`,
-  report `localTest` NONE + `fallback`; merges on review + green CI.
+  `required` (default): merge waits for a person's word (`localTest.decisionId`); `optional` / `none`: your step-0 note.
 
 **Rules**
 - **Board:** `join` first (DUPLICATE -> stop, write nothing); `beat -Session <t> -Status "<doing>"` before builds and
