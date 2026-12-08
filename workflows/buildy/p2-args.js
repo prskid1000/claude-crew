@@ -163,6 +163,10 @@ function takeConfig(out) {
  const rl = [ov.relaunchTries, c.relaunchTries].find(Number.isFinite); if (rl !== undefined) RELAUNCH = Math.max(0, Math.min(5, Math.round(rl)))
  if (A.learn === undefined) LEARN = { on: true, off: false, auto: 'auto' }[stepOf('steps.buildy.learn', null, 'on')]
 }
+// a mode use mid-run (LIVE line) re-pins the run's steps: reloaded once, when the first area reaches Review
+let RELOAD = null
+const reloadSteps = () => (RELOAD = RELOAD || runStep(`python -X utf8 ${KIT}/kitlib/bossy/kitbag.py settings mode run '${RUN}'`, 'steps-reload', 'Review', { ok: 'when it prints a STEPS line' })
+ .then((r) => { const s = jl('STEPS', unwrap(r && r.output)); if (s && s._) CFG.steps = s }, () => {}))
 // ---- record-args: the launch record
 function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(16).padStart(8, '0') }
 const canon = (v, p = '', o = []) => (v && typeof v === 'object' ? Object.keys(v).forEach((k) => (p || k !== 'argsFile') && v[k] !== undefined && canon(v[k], `${p}.${k}`, o)) : o.push(`${p}\t${typeof v}:${typeof v === 'number' ? new BigUint64Array(new Float64Array([v + 0]).buffer)[0] : v}`), o)

@@ -96,6 +96,7 @@ const results = await pipeline(
    return cf({ blocked: `local test ${lt.status}${lt.status === 'FAIL' ? ' after the stronger fix round' : ''}: ${why}` })
   }
   if (!r.mrs.length) return cf()
+  await reloadSteps()
   // steps.pipeline.ci before-review: a CI fix round + local loop first, revy reviews green code
   if (stepOf('steps.pipeline.ci', a) === 'before-review' && stepOf('steps.buildy.fix.rounds', a, 2) && (c0 = await ciGate(a, r)).length) {
    if (!(await gate('Fix'))) return halt(cf())

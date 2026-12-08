@@ -24,7 +24,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   `skills/crafty/references/templates.md`; tests mirror `kitlib` (conftest.py header) [NAME-TESTPREFIX].
 - **Token budgets** (UTF-8 bytes / 4): a role's start load (always-loaded + its agent file, skill and real
   `note inject` output; `budget [--modes]`) [START-BUDGET, 12000], each file by type [BUDGET]; notes
-  [NOTE-SCHEMA, NOTE-CAP, NOTE-CONFLICT, MODE-TAG].
+  [NOTE-SCHEMA, NOTE-CAP, NOTE-CONFLICT]; mode text: `--when` notes [MODE-UNTAGGED, MODE-TAG].
   Over (forget on cap): `kitbag.py forget` first (least valuable items anywhere; never hard rules, owner decisions, guards;
   features only on the owner's yes), then trim (dense prose, dedupe, no golf) or move detail behind a pointer.
 - **Progressive loading** [ORPHAN-DOC, SCRIPT-READ]: a doc outside the start set is named in the Files index of the skill
@@ -63,8 +63,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 - **Hook**: `python -X utf8` exec form, SessionStart < 2 s, slow work async.
 
 ## Before every push
-- `agents/kitty.md` step 8; wide test runs: idle sweeps only (full every `kitTests.fullEveryDays`, else
-  essential per new tree).
+- `agents/kitty.md` step 8; wide test runs: idle sweeps only (`kitTests.fullEveryDays`).
 - pre-commit regenerates staged `Sections:` maps and Character / tools lines, blocks on lint (`flow: <reason>`:
   deliberate); pre-push: org terms, local files.
 - Impact gate (`kit/*`): each committed file in a `flow --impact[-diff]` receipt; push to main: its areas green on the tree.

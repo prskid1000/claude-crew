@@ -6,14 +6,16 @@ between those modes anytime", "test, manual review, code, test, manual review ..
   python -X utf8 kitlib/bossy/kitbag.py settings mode use <name> | previous [--gates] [--decision <id>]
   python -X utf8 kitlib/bossy/kitbag.py settings mode save <name> [--doc "<text>"] | delete <name>
   python -X utf8 kitlib/bossy/kitbag.py settings mode interview [--answers <json | file>] [--name <mode>]
+  python -X utf8 kitlib/bossy/kitbag.py settings mode run <run>   # STEPS <json>: the run's settings pinned at launch (buildy reload)
 
 Inputs: built-ins BUILT_IN {doc, set}; the user's own personal workModes.saved.<name>. Outputs: kit.personal.local.json
 (one locked write: the mode's keys, the active mode's other keys removed, workModes.active / previous), one params-changes line per key.
 use refuses (nothing written) an org-locked key, class c, a bad value or flow; deploy.* and class b keys need --gates (a class b off
 also --decision, as settings set); a machine-layer (kit.local.json) value of the same key still wins: printed. interview: the setup
 question rounds as JSON (the main session asks them with AskUserQuestion), --answers writes them as the user's mode and uses it.
-Exit codes: 0 ok · 1 refused · 2 usage.
-Sections: L25 modes · L194 interview
+use / previous with a live run (board): its pinned steps (launch -Self record) re-resolve, one LIVE line each.
+Exit codes: 0 ok · 1 refused (run: no pinned record) · 2 usage.
+Sections: L27 modes · L176 runs · L240 interview
 """
 import json, os, sys
 import os.path as osp
@@ -166,9 +168,53 @@ def use(name, gates=False, decision=''):
     prev = {'from': active_mode(), 'applied': wm.get('applied') or [], 'values': {k: cfg_at(mine, k) for k in p['changes']}}
     if name == 'previous':
         path = apply_changes(p['changes'], pv.get('from') or '', prev, f'mode use previous ({active_mode()} -> {pv.get("from") or "none"})', decision, pv.get('applied'))
-        return 0, [f'mode: back to {pv.get("from") or "the settings before any mode"} ({len(p["changes"])} key(s)) in {osp.basename(path)}']
+        return 0, [f'mode: back to {pv.get("from") or "the settings before any mode"} ({len(p["changes"])} key(s)) in {osp.basename(path)}'] + repin_live()
     path = apply_changes(p['changes'], name, prev, f'mode use {name}', decision, (all_modes()[name].get('set') or {}).keys())
-    return 0, [f'mode {name}: {len(p["changes"])} key(s) in {osp.basename(path)} (undo: settings mode use previous)'] + [f'  {_row_text(r)}' for r in p['rows']]
+    return 0, [f'mode {name}: {len(p["changes"])} key(s) in {osp.basename(path)} (undo: settings mode use previous)'] + [f'  {_row_text(r)}' for r in p['rows']] + repin_live()
+
+
+# ---- runs: a run's settings pinned at launch (launch -Self record `steps`: {_: run-wide, by: {area: own}})
+def run_record(run):
+    """-> (file, record) of the run's newest self launch record holding pinned steps; ('', {}) when none."""
+    d, recs = kit_path('launches'), []
+    for n in (os.listdir(d) if osp.isdir(d) else []):
+        f = osp.join(d, n)
+        r = load_json(f)[0] if n.startswith('self-') and n.endswith('.json') else None
+        if isinstance(r, dict) and r.get('run') == run and isinstance(r.get('steps'), dict):
+            recs.append((osp.getmtime(f), f, r))
+    return max(recs, key=lambda x: x[0])[1:] if recs else ('', {})
+
+
+def run_over(spec):
+    """'<run>[/<area>]' -> {key: value} the run pinned (the area's own values win); None without a record (live settings apply)."""
+    run, _, area = str(spec).partition('/')
+    st = run_record(run)[1].get('steps')
+    return None if not st else {**(st.get('_') or {}), **((st.get('by') or {}).get(area) or {})}
+
+
+def repin_live():
+    """After a mode use: each live run (board) re-resolves its pinned steps from the new layers -> LIVE lines (owner decision 2 = A:
+    agents spawned from now get them, a running agent keeps its own; buildy reloads at its Review stage)."""
+    from _kit import jsonio
+    from bossy.lib.usage import workflow_steps
+    out = []
+    for run in sorted(board_live('run')):
+        f, rec = run_record(run)
+        if not f:
+            continue
+        new = {k: v for k, v in workflow_steps(rec.get('args'), osp.basename(str(rec.get('script') or ''))).items() if k != 'refused'}
+        moved = sorted(k for k in set(new['_']) | set(rec['steps'].get('_') or {}) if new['_'].get(k) != (rec['steps'].get('_') or {}).get(k))
+        if moved or new.get('by') != rec['steps'].get('by'):
+            jsonio.write_state(f, {**rec, 'steps': new})
+            out.append(f'LIVE {run}: {", ".join(moved) or "area values"} change for agents it spawns from now (a running agent keeps its own)')
+    return out
+
+
+def cmd_run(spec):
+    """settings mode run <run>: the run's pinned steps as one STEPS line (buildy reloads CFG.steps from it)."""
+    st = run_record(str(spec).partition('/')[0])[1].get('steps')
+    print(f'STEPS {json.dumps(st or {}, ensure_ascii=True, separators=(",", ":"))}')
+    return 0 if st else 1
 
 
 def save(name, doc=''):
@@ -311,6 +357,8 @@ def cmd_mode(rest):
         else:
             print('\n'.join([_row_text(r) for r in p['rows']] + [f'REFUSED {x}' for x in p['refused']]) or f'mode {name}: no change')
         return 1 if p['refused'] else 0
+    if verb == 'run' and name:
+        return cmd_run(name)
     if verb == 'use' and name:
         rc, lines = use(name, '--gates' in rest, opt('--decision'))
     elif verb == 'save' and name:

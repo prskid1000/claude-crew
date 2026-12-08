@@ -23,7 +23,10 @@ def modes(tmp_path, monkeypatch):
     monkeypatch.setattr(st, 'org_config', lambda kit=None: {**org, **({'_locks': dict(locks)} if locks else {})})
     logged = []
     monkeypatch.setattr(md, 'kitlog', lambda stream, event='', fields=None, who=None: logged.append(fields))
-    md.files, md.locks, md.logged, md.org = files, locks, logged, org
+    live = set()   # board runs a use re-pins; launch records in tmp_path
+    monkeypatch.setattr(md, 'board_live', lambda field: set(live))
+    monkeypatch.setattr(md, 'kit_path', lambda name, create=False: str(tmp_path / name))
+    md.files, md.locks, md.logged, md.org, md.live = files, locks, logged, org, live
     return md
 
 
@@ -108,6 +111,23 @@ def test_modes_use_previous_passes_the_same_gates(modes):
     fl = ['code', 'review', 'local', 'merge']   # a hand-set flow (settings set has no flow check) comes back on undo
     set_json(modes.files['personal'], {'steps': {'buildy': {'flow': fl}}})
     assert modes.use('qa-gated', gates=True)[0] == 0 and modes.use('previous', gates=True)[0] == 0 and _read(modes)['steps']['buildy']['flow'] == fl
+
+
+def test_modes_use_repins_a_live_run_for_inject(modes, tmp_path, monkeypatch):
+    import bossy.lib.usage as usage
+    d = tmp_path / 'launches'
+    d.mkdir()
+    rec = {'run': 'r1', 'script': 'x/buildy.js', 'args': {}, 'steps': {'_': {'steps.buildy.tests': 'after'}, 'by': {'a1': {'steps.buildy.review': 'advisory'}}}}
+    set_json(str(d / 'self-buildy-r1-ab.json'), rec)
+    assert modes.run_over('r1/a1') == {'steps.buildy.tests': 'after', 'steps.buildy.review': 'advisory'} and modes.run_over('r9') is None
+    now = lambda: ((_read(modes).get('steps') or {}).get('buildy') or {}).get('tests', 'after')   # the layers as written
+    monkeypatch.setattr(usage, 'workflow_steps', lambda a, leaf: {'_': {'steps.buildy.tests': now()}, 'by': {}, 'refused': []})
+    assert not [x for x in modes.use('tdd')[1] if x.startswith('LIVE')]   # not on the board: the record stays
+    modes.live.add('r1')
+    modes.use('autonomous')
+    rc, out = modes.use('tdd')
+    assert rc == 0 and 'LIVE r1: steps.buildy.tests change for agents it spawns from now (a running agent keeps its own)' in out, out
+    assert modes.run_over('r1/a1') == {'steps.buildy.tests': 'test-first'} and 'refused' not in modes.run_record('r1')[1]['steps']
 
 
 def test_modes_flow_problems_name_unsupported_orders(modes):

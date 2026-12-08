@@ -1,6 +1,6 @@
 """kitbag_note.py (plugin): the notes CLI - one fact per file, levels kit < org < project < user < machine, loaded by scope (_kit/notes.py).
 
-  python -X utf8 kitlib/bossy/kitbag.py note inject [--event start] --role <a,b> [--phase code|local|ship] [--project <repos>]   # step 0
+  python -X utf8 kitlib/bossy/kitbag.py note inject [--event start] --role <a,b> [--phase code|local|ship] [--project <repos>] [--run <run>[/<area>]]   # step 0 (--run: `when` reads the run's pinned settings)
   python -X utf8 kitlib/bossy/kitbag.py note inject --event start [--workspace <dir>]   # a session outside the kit's workspace (default: the cwd)
   python -X utf8 kitlib/bossy/kitbag.py note save "<fact>" --role <a,b> [--why <reason>] [--level kit|org|project|user|machine] [--kind <k>] [--load <l>]
          [--phase <a,b>] [--project <p>] [--repos <a,b> --paths <repo-relative globs>] [--id <id>] [--source owner|retro|agent] [--new | --replaces <id>]
@@ -24,7 +24,7 @@ machine; --level kit refuses an org term. A kit note saved on the live clone wai
 /tidy folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
 term, secret, a rule or decision not from the owner: bossy.py decide ask); a SAVED text a retired note held adds REGRESSION <id> (kitty step 7).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L33 cli · L145 lint
+Sections: L33 cli · L148 lint
 """
 import os
 import os.path as osp
@@ -32,7 +32,7 @@ import sys
 
 # ---- cli: kitbag.py note <verb>
 VALUED = {'--event', '--role', '--phase', '--project', '--repos', '--paths', '--level', '--kind', '--load', '--id', '--source', '--replaces', '--why', '--text', '--repo', '--area',
-          '--workspace', '--when', '--to', '--days'}
+          '--workspace', '--when', '--to', '--days', '--run'}
 SWITCHES = {'--new', '--all', '--count', '--retired', '--protect', '--no-protect', '--ok', '--check', '--no-when', '--apply'}
 
 
@@ -68,7 +68,10 @@ def cmd_note(a):
         if (s('--event') or 'start') != 'start' or not (roles or outside):   # start is the default event
             print('note inject [--event start] --role <a,b> [--phase <p>] [--project <repos>] · outside the kit workspace: no --role', file=sys.stderr)
             return 2
-        txt = notes.inject_start(roles, phase, projects, ws=ws)
+        over = plugin('modes').run_over(s('--run')) if s('--run') else None   # a workflow agent: the run's pinned settings
+        if s('--run') and over is None:
+            print(f'note inject --run {s("--run")}: no launch record with pinned settings, live settings apply', file=sys.stderr)
+        txt = notes.inject_start(roles, phase, projects, ws=ws, over=over)
         notes.mark_shown(notes.re.findall(r'(?m)^- \[([a-z0-9-]+)\]', txt))   # expiry: a note step 0 shows is in use
         print(txt)
         return 0

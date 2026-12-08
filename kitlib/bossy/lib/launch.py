@@ -499,9 +499,10 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
     if verify and not osp.exists(sf):
         print(f'MISSING: no record {sf}')
         return 1
+    wcf = _need('bossy.lib.usage:workflow_config')(a, leaf) or {}
+    rec['steps'] = {k: v for k, v in (wcf.get('steps') or {}).items() if k != 'refused'}   # the run's pinned settings: note inject --run, settings mode use (LIVE)
     if not verify:
         jsonio.write_state(sf, rec)
-    wcf = _need('bossy.lib.usage:workflow_config')(a, leaf) or {}
     ln = ([f'BUDGET {_dumps(bud)}'] if bud else []) + [f'CONFIG {_dumps(wcf, ascii_=True)}']
     print(f'RECORDED {leaf} {run} (fnv {got})')
     util.emit(ln)
