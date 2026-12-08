@@ -1,7 +1,9 @@
 # Lead steps (pokey; checky lead, a test-only run; bossy T1-T4)
-Sections: L40 Lead notes file and human testing · L55 Coordinator · L63 Note audit · L78 testy.js args
+Sections: L42 Lead notes file and human testing · L57 Coordinator · L65 Note audit · L80 Verify verdicts · L91 Stronger retry ·
+  L100 testy.js args
 
-Read by `checky` lead, the coordinator and a person testing by hand (H0-H3); never by testers and verifiers.
+Read by `checky` lead, the coordinator and a person testing by hand (H0-H3); testers only the
+sections their prompt names.
 
 - L0. Machine setup once: `bossy.py setup -WriteLocal` (writes targets.local.json), `npm install` in this folder,
   `swarm.config.json` for app lanes, auth checks (tracker, `gws` when `reports.type` = gdocs, git host).
@@ -74,6 +76,26 @@ recover`).
   defects only in findings -> newDefects (screen, what_was_done, observed with the failing call, evidence names in the
   package's shots|evidence folders).
 - Read evidence and code, GET-only API calls; change nothing.
+
+## Verify verdicts (checky verify, testy.js)
+Skeptical of the first tester; per FAILED check one verdict, its attempts and basis:
+- confirmed: really differs from Expected.
+- refuted: not reproduced UNDER the first tester's conditions (same login / session type, same window, e.g. right after a
+  restart, deploy or idle; at least as many attempts; one clean run never refutes); saved first-run evidence keeps it a
+  FAIL, marked flaky.
+- inconclusive: those conditions not recreated; say which in observed (the FAIL stays).
+- basis: your `_verify` evidence, the log window read (UTC) or the code path (file:line); a refutation without one is
+  inconclusive. Read the CURRENT code of the failing path; intermittent server failures: the first tester's log window first.
+- Keep or correct the defect class (own / new / `knownBug: <task id>`: an open, untested task with the same text and signature).
+
+## Stronger retry (checky test, testy.js)
+Work around each blocker (else data, user, path, the API, the lead notes); NOT_TESTED again only when truly impossible:
+- `no-mail-sandbox` -> what the app sent, through its API or job log (the channel itself is out of scope).
+- `phone-only` -> a device lane (`phoney.py acquire`); no build on the target: `phoney.py build -Local` on a lane, a "local
+  run"; else a web screen showing the same result.
+- `undeployed` -> `pokey.py deployed` again; still not live: NOT_TESTED `undeployed`.
+- `env-data` -> the data through the API (`QA-<CODE>`) or a lead-notes question.
+- `tool-down` -> another tool (screen, read endpoints, logs); a doc check still needs its screenshot.
 
 ## testy.js args
 ```

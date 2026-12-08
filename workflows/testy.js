@@ -1,23 +1,23 @@
 export const meta = {
  name: 'testy',
- description: 'Any test run (selection, smoke, regression, retest; local or test env) by checky: test deployed tasks against their human testing docs, audit notes, verify failures, publish the report, apply the result rule (closed / failedTesting / one [Bug] per ask)',
+ description: 'Any test run (selection, smoke, regression, retest; local or test env) by checky: deployed tasks against their human testing docs, note audit, FAIL re-test, report, result rule',
  whenToUse: 'Deployed tasks on a test environment, each with a human testing doc, are to be tested by agents',
  phases: [
-  { title: 'Prepare', detail: 'args.select: pokey.py prepare writes run.json + lead-notes.md; tasks not live are left out' },
-  { title: 'Test', detail: 'one checky (role test) per guide; a parallel pool per qa.lanes lane, one guide per device' },
-  { title: 'Verify', detail: 'checky verify: note audit, stronger retry of NOT_TESTED, ENV-FIX cycles for local items, independent re-test of every FAIL' },
-  { title: 'Close', detail: 'checky lead: report + tracker comment + result rule' },
+  { title: 'Prepare', detail: 'args.select: pokey.py prepare writes run.json; tasks not live are left out' },
+  { title: 'Test', detail: 'one checky per guide; a pool per qa.lanes lane, one guide per device' },
+  { title: 'Verify', detail: 'note audit, stronger retry, ENV-FIX (local items), re-test of every FAIL' },
+  { title: 'Close', detail: 'report, tracker comment, result rule' },
   { title: 'Learn', detail: 'signals for /tidy, cleanup' },
  ],
 }
 
-// Sections: L16 args · L82 record-args · L103 prepare · L140 config · L165 prompts · L254 local · L282 app · L312 test-prompt ·
-//   L365 verify · L427 run-item · L606 pool · L628 budget · L679 run · L734 learn
+// Sections: L16 args · L82 record-args · L103 prepare · L140 config · L162 prompts · L236 local · L261 app · L290 test-prompt ·
+//   L340 verify · L390 run-item · L563 pool · L585 budget · L636 run · L691 learn
 // ---- args: the run's input
 // args: skills/checky/references/lead.md "testy.js args"
 // kit paths by name = kitlib/crafty/kit.example.json _paths (lint RUNTIME-MAP)
 const PY = 'python -X utf8'
-const KP = {"runtime": {"launches": "work/launches/", "qa-runs": "work/qa-runs/"}, "durable": {"tasks": "tasks/"}}
+const KP = {"runtime": {"launches": "work/launches/", "qa-runs": "work/qa-runs/"}}
 const say = (it, s) => log(`${it.code}: ${s}`)
 const _S = { type: 'string' }, _B = { type: 'boolean' }, _I = { type: 'integer' }, _SA = { type: 'array', items: _S }, dsc = (d, t = _S) => ({ ...t, description: d }), FINAL_SCHEMA = { type: 'object', properties: { ok: _B, output: _S }, required: ['ok', 'output'] }
 // relaunch: <label>~retry<n>; close/hold never
@@ -91,7 +91,7 @@ async function recordArgs(run, runDir, phaseName, plan0 = '') {
 ${json}
 ARGS>>>
 2. Run in Bash, as one call: ${PY} ${K0}/kitlib/bossy/bossy.py launch -Self -Script testy.js -Run '${run}' -ArgsFile '${file}' -Fnv ${fnv(json)}${runDir ? ` -RunDir '${runDir}'` : ''}${plan ? ` -Plan '${plan}'` : ''}
-Return ok=true when it prints RECORDED, else ok=false; output = every line it printed, RECORDED through SUM, whole (long BUDGET / CONFIG / PLAN JSON lines too: SUM checks them) (MISMATCH = the file differs: write it again once, re-run).`
+Return ok=true when it prints RECORDED, else ok=false; output = every line it printed, RECORDED through SUM, whole (SUM checks the long JSON lines) (MISMATCH: write the file again once, re-run).`
  for (const [label, model] of [['record-args', MODELS.step], ['record-args-retry', MODELS.stepRetry]]) {
   const r = await agent(prompt, { label, phase: phaseName, schema: FINAL_SCHEMA, agentType: 'steppy', model, effort: 'low' }), out = unwrap(r && r.output)
   if (r && r.ok && recOk(out, plan)) return out
@@ -139,7 +139,6 @@ if (R.runDir && !Array.isArray(R.items)) {
 }
 // ---- config: items, kit paths, lanes, env-fix limits
 if (R.only && R.only.length) R = { ...R, items: R.items.filter((it) => R.only.includes(it.code)) }
-// run-level skipClose holds every item
 if (R.skipClose) R = { ...R, items: R.items.map((it) => ({ ...it, skipClose: true })) }
 if (!R.mandate || !R.mandate.length) log('WARNING: no mandate (the task owner words) in args or run.json: testers may decline or drift')
 const KIT = K0     // workspace .claude, absolute (checked above)
@@ -148,8 +147,6 @@ const QA = `${KIT}/skills/pokey`                 // SKILL.md = QA rules, targets
 const Q = `${QA}/pokey.py`
 const SWARM = `${KIT}/skills/phoney`
 const ORCH = `${KIT}/kitlib/bossy/bossy.py`
-const RT = (R.runtimeDir || `${KIT}/.runtime`).replace(/[\\/]+$/, '')
-const rp = (n) => (n in KP.durable ? `${KIT}/.state/${KP.durable[n]}` : `${RT}/${KP.runtime[n]}`).replace(/\/$/, '')
 if (!R.runDir || !Array.isArray(R.items) || !R.items.length) throw new Error('args.runDir and items are required: args.items[], a <runDir>/run.json or args.select (header)')
 const outDir = (it) => `${R.runDir}/${it.code}`
 const LANES = R.lanes || []
@@ -164,48 +161,43 @@ let ENV_FIX_TRIES = Math.max(1, Math.ceil((Number.isFinite(R.envFixWaitMinutes) 
 const RUNNAME = String(R.runDir).split(/[\\/]/).filter(Boolean).pop() || 'qa-run'
 // ---- prompts: seats, models, schemas
 // pokey.py seat: parallel counts are caps; free memory sets concurrency
-// a run tag on every QA id (seat, lease, board): two runs testing T1 at once never share one
+// a run tag on every QA id (seat, lease, board): two runs on T1 never share one
 const RUNTAG = () => { const lf = (R.runDir || '').split(/[\\/]/).pop(); return (lf.match(/^\d{4}-\d\d-\d\d-(\d{4,6})/) || [])[1] || lf }
 function seatBlock(it, label0) {
  const kind = kindOf(it), label = `${label0}@${RUNTAG()}`, sT = tgt(it) ? ` -Target "${tgt(it)}"${it.role ? ` -Role ${it.role}` : ''}` : ''
  return `
-AGENT NAME: start every shell command with  export CLAUDE_AGENT='${label}' KIT_QA_TARGETS='${[tgt(it), ...[].concat(R.alsoTargets || [])].filter(Boolean).join(',')}'; - pokey.py api refuses other targets; the build/memory
-gate queues your work under this owner name (shell state does not persist between commands).
-SEAT (memory + item claim) - your FIRST command, before anything else:
- ${PY} ${Q} seat acquire -Agent "${label}" -Kind ${kind} -RunDir "${R.runDir}" -Code ${it.code} -Owner ${OWNER}${sT}
- exit 0 = go. exit 4 = still waiting for memory: run the SAME command again until it returns 0 (other agents are finishing).
- SEAT_USER <login>: your own login for this item (api -As, b.session(as_=...), ui login -As) unless the guide names another; SEAT_USER shared: the target's default login.
- exit 3 / "ALREADY" = another worker owns or finished this item: stop immediately and return { code: "${it.code}", skipped: true, checks: [] }.
- Your LAST command before returning (also on errors): ${PY} ${Q} seat release -Agent "${label}"`
+AGENT NAME: start every shell command with  export CLAUDE_AGENT='${label}' KIT_QA_TARGETS='${[tgt(it), ...[].concat(R.alsoTargets || [])].filter(Boolean).join(',')}';
+SEAT, your FIRST command (pokey step 1; SEAT_USER: "Shared environment"): ${PY} ${Q} seat acquire -Agent "${label}" -Kind ${kind} -RunDir "${R.runDir}" -Code ${it.code} -Owner ${OWNER}${sT}
+ exit 4: run it again until 0. exit 3 / "ALREADY": stop, return { code: "${it.code}", skipped: true, checks: [] }.
+ LAST command (also on errors): ${PY} ${Q} seat release -Agent "${label}"`
 }
 const pick = (stage) => (MODELS[stage] ? { model: MODELS[stage] } : {})
 const PM = (stage) => `@${stage}=${MODELS[stage] || ''}`   // plan token
-// it.model/effort win; else MODELS.test
 const modelFor = (it) => ({ model: it.model || MODELS.test, ...(it.effort ? { effort: it.effort } : {}) })
 
 const CHECKS_SCHEMA = {
  type: 'object',
  properties: {
   code: _S,
-  skipped: dsc('true ONLY when pokey.py seat answered ALREADY (another worker owns this item)', _B),
+  skipped: dsc('true ONLY when seat acquire answered ALREADY', _B),
   checks: {
    type: 'array',
    items: {
     type: 'object',
     properties: {
-     id: dsc('check number exactly as in the guide; X1, X2 ... for defects found off-script'),
-     case: dsc('variants of one guide row (ids V1, V2 ...): that row id, e.g. T1; fills its Result / Evidence in the human testing doc'),
+     id: dsc('check id as in the guide; X1, X2 ... for defects found off-script'),
+     case: dsc('variants of one guide row (V1, V2): that row id (pokey step 3)'),
      subtask_id: dsc('tracker id of the task this check belongs to'),
      screen: _S,
      result: { type: 'string', enum: ['PASS', 'PASS_WITH_NOTE', 'FAIL', 'NOT_TESTED', 'OUT_OF_SCOPE', 'PENDING'] },
      defect: { type: 'string', enum: ['own', 'new'], description: 'FAIL only (pokey tester step 5)' },
-     knownBug: dsc('FAIL only: tracker id of the open task that already tracks this defect (not a tested task); no new [Bug], not the task\'s own failure'),
+     knownBug: dsc('FAIL only: the open task already tracking this defect (pokey step 5)'),
      signature: dsc('new defect: file:line, exact error text or URL pattern (the open collector [Bug] dedupes on it)'),
      cause: { type: 'string', enum: ['no-mail-sandbox', 'phone-only', 'undeployed', 'env-data', 'tool-down'], description: 'NOT_TESTED only: why' },
      env_fix: dsc('NOT_TESTED: the exact blocker + what unblocks it, by whom'),
      what_was_done: _S,
      observed: dsc('what you saw; for FAIL the failing call (method, URL, status, body excerpt) or message'),
-     evidence: dsc('file names (not paths) that exist in shots/ or evidence/; a human testing doc check (PASS / note / FAIL): at least one screenshot; JSON only from the UI action (network / app log)', _SA),
+     evidence: dsc('file names (not paths) that exist in shots/ or evidence/ (pokey "Evidence" minimum)', _SA),
      attempts: dsc('runs of this check (LLM-driven / timing: 5+)', _I),
      window: dsc('conditions + UTC times, e.g. "first 5 min after a restart, 14:02-14:10 UTC"'),
     },
@@ -215,69 +207,56 @@ const CHECKS_SCHEMA = {
   findings: _SA,
   setup_changes: _SA,
   data_created: _SA,
-  handoff: dsc('only at a budget HANDOFF: the resume brief path (checks done, checks left)'),
+  handoff: dsc('budget HANDOFF only: the resume brief path'),
  },
  required: ['code', 'checks', 'findings', 'setup_changes', 'data_created'],
 }
-const VERIFY_SCHEMA = {
- type: 'object',
- properties: { verdicts: { type: 'array', items: { type: 'object', properties: { id: _S,
-  outcome: { type: 'string', enum: ['confirmed', 'refuted', 'inconclusive'], description: 'see the prompt' },
-  attempts: dsc('how many times you ran the check', _I),
-  observed: _S, evidence: _SA,
-  basis: dsc('_verify evidence files, the log window read (UTC), or the code path (file:line); none'),
-  knownBug: dsc('confirmed FAIL already tracked by an open task (not a tested task): its tracker id; empty = keep the class'),
-  defect: { type: 'string', enum: ['own', 'new', ''], description: 'confirmed FAIL: own = the task\'s own expected behaviour, new = another defect; empty = keep' } },
-  required: ['id', 'outcome', 'attempts', 'observed', 'evidence', 'basis'] } } },
- required: ['verdicts'],
-}
-const AUDIT_SCHEMA = {
- type: 'object',
- properties: {
-  reclassify: { type: 'array', items: { type: 'object', properties: { id: _S, defect: _B,
-   notExercised: dsc('part of Expected never exercised', _B),
-   unreachable: dsc('with notExercised: its screen/endpoint is missing (-> FAIL)', _B),
-   own: dsc('with defect: the task\'s own expected behaviour', _B),
-   part: dsc('with notExercised: the part of Expected that was not exercised'),
-   reason: _S }, required: ['id', 'defect', 'reason'] } },
-  newDefects: { type: 'array', items: { type: 'object', properties: { screen: _S, what_was_done: _S, observed: dsc('<= 40 words: <observed> vs <expected>; <evidence>'), detail: dsc('the rest, no cap'), evidence: _SA }, required: ['screen', 'what_was_done', 'observed', 'evidence'] } },
- },
- required: ['reclassify', 'newDefects'],
-}
+const VERIFY_SCHEMA = { type: 'object', properties: { verdicts: { type: 'array', items: { type: 'object', properties: { id: _S,
+ outcome: { type: 'string', enum: ['confirmed', 'refuted', 'inconclusive'], description: 'lead.md "Verify verdicts"' },
+ attempts: dsc('how many times you ran the check', _I), observed: _S, evidence: _SA,
+ basis: dsc('_verify evidence files, the log window read (UTC), or the code path (file:line); none'),
+ knownBug: dsc('confirmed FAIL an open, untested task tracks: its id; empty = keep the class'),
+ defect: { type: 'string', enum: ['own', 'new', ''], description: 'confirmed FAIL: own = the task\'s own expected behaviour, new = another defect; empty = keep' } },
+ required: ['id', 'outcome', 'attempts', 'observed', 'evidence', 'basis'] } } }, required: ['verdicts'] }
+const AUDIT_SCHEMA = { type: 'object', properties: {
+ reclassify: { type: 'array', items: { type: 'object', properties: { id: _S, defect: _B,
+  notExercised: dsc('part of Expected never exercised', _B),
+  unreachable: dsc('with notExercised: its screen/endpoint is missing (-> FAIL)', _B),
+  own: dsc('with defect: the task\'s own expected behaviour', _B),
+  part: dsc('with notExercised: that part of Expected'),
+  reason: _S }, required: ['id', 'defect', 'reason'] } },
+ newDefects: { type: 'array', items: { type: 'object', properties: { screen: _S, what_was_done: _S, observed: dsc('<= 40 words: <observed> vs <expected>; <evidence>'), detail: dsc('the rest, no cap'), evidence: _SA }, required: ['screen', 'what_was_done', 'observed', 'evidence'] } } },
+ required: ['reclassify', 'newDefects'] }
 const LEARN_SCHEMA = { type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }
-// one mechanical command run by a cheap agent: { ok, output }
-// output = its last output line unless whole (a multi-line JSON)
+// one mechanical command by a cheap agent: { ok, output: its last line, or all (whole: a multi-line JSON) }
 const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whole = false } = {}) =>
  agent(`STEP: run exactly this${slow ? ' (tool timeout 600000)' : ''} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else:${PATHS}\n${cmd}`,
   { label, phase: phaseName, schema: FINAL_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' })
 
 // ---- local: env and web / API blocks
-// an item may name its own env (it.target)
 const tgt = (it) => (it && it.target) || R.target || ''
 function localBlock(it) {
  const e = LOCALENV(it)
  if (!e) return ''
  return `
-LOCAL ENV "${e}": ours, so NOT_TESTED is not final: ${KIT}/skills/envy/SKILL.md "Unblock yourself". Services:
- ${PY} '${KIT}/kitlib/envy/envy.py' use -Env ${e} -Services ${[].concat(it.services || []).join(',') || '<what the checks call>'} -Session <board token>
- right before the checks that call them, release right after the last one (envy.py release -Env ${e} -Agent <your lease id>). A coordinator-only fix: NOT_TESTED with cause + env_fix = the exact fix; the workflow raises ENV-FIX and retests.`
+LOCAL ENV "${e}" (pokey step 5 "Local env item"; ${KIT}/skills/envy/SKILL.md "Unblock yourself"): right before the checks that call them
+ ${PY} '${KIT}/kitlib/envy/envy.py' use -Env ${e} -Services ${[].concat(it.services || []).join(',') || '<what the checks call>'} -Session <board token>, release right after the last one (envy.py release -Env ${e} -Agent <your lease id>).`
 }
 const COMMON = (it) => `${PATHS}
 WHY: ${R.mandate && R.mandate.length ? `the task owner asked, verbatim:\n${[].concat(R.mandate).map((m) => `  "${m}"`).join('\n')}\n` : ''}your assignment is the guide below: run its checks, report real results, never decline or return early.
-BOARD: ${PY} ${ORCH} board join -Type checky -Run ${RUNNAME} -Area <CODE>${(it && it.title) ? ` -Subject '${String(it.title).replace(/[^\w\s-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)}'` : ''} -Claims <phone serial (app lanes)>; CLAIM/DUPLICATE -> stop; leave when done.
-RULES: ${QA}/SKILL.md tester steps, "Shared environment" and "Evidence" (in <outDir>/shots|evidence); ~10 min per check, scripts < 2 min with progress.
-OUT_OF_SCOPE (not NOT_TESTED): steps that only exercise ${(R.outOfScope || []).length ? [].concat(R.outOfScope).join(', ') : `the channels in ${KIT}/skills/crafty/kit.local.json qa.outOfScope`}; name the channel, still test the in-app part. Never for an app / web part with no build on this target (deployed: NO-TARGET): test it on the local env (${PY} '${KIT}/kitlib/phoney/phoney.py' build -Local + a lane), report it as a "local run"; no lane can run it -> NOT_TESTED phone-only.
-TARGET "${tgt(it) || '(default)'}" (a targets.local.json entry: never read that file; api -As / seat / session() log in for you), ONLY this target${(R.alsoTargets || []).length ? ' (and ' + [].concat(R.alsoTargets).join(', ') + ')' : ''}.${(it.localParts || []).length ? `
-LOCAL PARTS ${[].concat(it.localParts).join(', ')}: no build on this target: a "local run" as in OUT_OF_SCOPE. Lease only what those checks call (${PY} '${KIT}/kitlib/envy/envy.py' use -Env <its local env> -Services api -Agent test:<CODE>@${RUNTAG()} -Session <board token>), release it right after them (envy.py release -Env <env> -Agent test:<CODE>@${RUNTAG()}): never the whole env, never for the target's checks.` : ''}
+BOARD: ${PY} ${ORCH} board join -Type checky -Run ${RUNNAME} -Area <CODE>${(it && it.title) ? ` -Subject '${String(it.title).replace(/[^\w\s-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)}'` : ''} -Claims <phone serial (app lanes)> (pokey step 1).
+RULES: ${QA}/SKILL.md tester steps, "Shared environment" and "Evidence"; ~10 min per check, scripts < 2 min with progress.
+OUT_OF_SCOPE (pokey step 5): ${(R.outOfScope || []).length ? [].concat(R.outOfScope).join(', ') : `the channels in ${KIT}/skills/crafty/kit.local.json qa.outOfScope`}.
+TARGET "${tgt(it) || '(default)'}" only${(R.alsoTargets || []).length ? ' (and ' + [].concat(R.alsoTargets).join(', ') + ')' : ''}: api -As / seat / session() log in for you.${(it.localParts || []).length ? `
+LOCAL PARTS ${[].concat(it.localParts).join(', ')}: no build on this target: a "local run" (pokey step 5); their checks only:${PY} '${KIT}/kitlib/envy/envy.py' use -Env <its local env> -Services api -Agent test:<CODE>@${RUNTAG()} -Session <board token>, release right after them (envy.py release -Env <env> -Agent test:<CODE>@${RUNTAG()}).` : ''}
 ${R.context || ''}
 ${(R.contextFiles || []).length ? `- Read these first: ${R.contextFiles.join(' , ')}` : ''}${localBlock(it)}
-LEAD NOTES: ${R.runDir}/lead-notes.md (ask: ${PY} ${Q} lead-notes add -RunDir '${R.runDir}' -Code ${it.code} -Text '<question>'; nobody messages you): before a check or NOT_TESTED: ${PY} ${Q} lead-notes show -RunDir '${R.runDir}' -Code ${it.code}; the coordinator adds answers and rule changes between beats, no live lead reads it: never wait for an answer: decide within your TARGET and guide, note it.
+LEAD NOTES ${R.runDir}/lead-notes.md: before a check or NOT_TESTED: ${PY} ${Q} lead-notes show -RunDir '${R.runDir}' -Code ${it.code}; ask: ${PY} ${Q} lead-notes add -RunDir '${R.runDir}' -Code ${it.code} -Text '<question>'; answers come between beats: never wait, decide within your TARGET and guide, note it.
 TOOLS: ${PY} '${Q}' api -Target ${tgt(it) || '<target>'} ...; tracker: ${PY} '${KIT}/kitlib/crafty/crafty.py' tracker view|comments <id>.`
 const WEB = (it) => `
-BROWSER (web): ${QA}/lib/browser.py (read its header), Python scripts in <outDir>/scripts, run with ${PY} <script>:
- import sys; sys.path.insert(0, '${KIT}/skills'); from pokey.lib import browser as b   (go, text, click_text, click_sel, hover_sel, set_input, shot, mark, save_net, settle, token)
- s = b.session(target='${tgt(it)}', tenant=..., as_=...): your own tab in the SHARED logged-in Chrome of that user; a 401
- mid-script: b.relogin(s), retry the step; end with s.done().`
+BROWSER (web): ${QA}/lib/browser.py (its header: the verbs); scripts in <outDir>/scripts, run with ${PY} <script>:
+ import sys; sys.path.insert(0, '${KIT}/skills'); from pokey.lib import browser as b
+ s = b.session(target='${tgt(it)}', tenant=..., as_=...) (your tab in the shared logged-in Chrome); 401: b.relogin(s), retry; end with s.done().`
 
 // ---- app: phone lanes
 // one lease id per worker: a shared lease let two workers drive one phone
@@ -288,14 +267,13 @@ const laneFor = (w) => LANES[(w + LANE_OFFSET) % LANES.length]
 function appBlock(L) {
  return `
 PHONE lane ${L.n} "${L.name}", serial ${L.serial}${L.user ? `, test login ${L.user} (a SEAT_USER login replaces it)` : ''}. ${L.notes || ''}
-- ${SWARM}/SKILL.md A1-A4 with lease id ${LEASE(L)}: acquire right before your first phone check (web / API checks and reading first),
-  release right after your last one (the workflow's release after the lane's last item is only the backstop):
+- ${SWARM}/SKILL.md A1-A4, lease id ${LEASE(L)}: acquire right before your first phone check, release right after your last:
   ${PY} '${SWARM}/phoney.py' acquire -Agent ${LEASE(L)} -Lane ${L.name}   ...   ${PY} '${SWARM}/phoney.py' release -Agent ${LEASE(L)}
   every command starts with export ANDROID_SERIAL='${L.serial}';
-- UI: ${PY} ${Q} ui <verb> (verbs: pokey.py -h). Data prefix "QA-L${L.n}-<CODE>"; environment-wide settings only via the API (PASS_WITH_NOTE).`
+- UI: ${PY} ${Q} ui <verb> (pokey step 3). Data prefix "QA-L${L.n}-<CODE>"; environment-wide settings only via the API (PASS_WITH_NOTE).`
 }
 const API = `
-API-ONLY LANE: pokey.py api only (exit 1 on HTTP >= 400: judge the status against Expected); save request/response evidence for every check. A human testing doc row with UI steps needs a web or app lane (its screenshot): NOT_TESTED tool-down naming it; a "No UI trigger" row: its log excerpt.`
+API-ONLY LANE: pokey.py api only (pokey step 3), request / response evidence per check; a doc row with UI steps: NOT_TESTED tool-down naming the lane it needs; "No UI trigger": its log excerpt.`
 
 // an item's lane (default: the first qa.lanes entry); a devices lane: one item per device
 const laneOf = (it) => (it && it.lane) || Object.keys(QL)[0]
@@ -303,50 +281,47 @@ const laneCfg = (it) => QL[laneOf(it)] || {}
 const kindOf = (it) => laneCfg(it).kind || laneOf(it)
 function laneBlock(it, L) {
  const k = kindOf(it)
- if (L) return appBlock(L) + (it.alsoWeb ? WEB(it) + '\nThis package also has web/API checks: test those with the browser helper too.' : '')
+ if (L) return appBlock(L) + (it.alsoWeb ? WEB(it) + '\nIts web / API checks too: the browser helper.' : '')
  if (k === 'api') return API
  if (k === 'web') return WEB(it)
  return `
-LANE "${laneOf(it)}" (kind ${k}): drive it with the tools ${QA}/SKILL.md names for this kind; save evidence for every check.`
+LANE "${laneOf(it)}" (kind ${k}): the tools ${QA}/SKILL.md names for it; evidence per check.`
 }
 // ---- test-prompt: test and audit prompts
 // finalize -Check publishes nothing: renames evidence, rewrites the results file
 const CHECK = (it, extra = '') => `${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -Check -FixNames${extra}`
 const BG_RUN = 'Both runs: run_in_background, then Read its output file until the last line is EXIT=<n> (a 600 s foreground wait is denied).'   // tidy-12: 116 denied waits
-const CHECK_FAILS ='It prints EXIT=1 (plus a FAILED line: it crashed, read the error) =evidence named in it is missing, a name it could not fix, duplicate check ids, a NOT_TESTED without env_fix, a human testing doc row no check covers (give a check its row id or case), or a doc check without a screenshot (run it from the UI and capture it)'
+const CHECK_FAILS ='EXIT=1 (+ a FAILED line: it crashed, read the error) = a problem it names (a doc row no check covers: give a check its row id or case; a doc check without a screenshot: capture it from the UI)'
 
 // the plan's pace and levers for one tester (bossy.py plan)
 let PLANJ = null
-const planBlock = (it) => { const t = PLANJ && (PLANJ.tasks || []).find((x) => x.code === it.code); return t ? `PLAN: about ${Math.round(t.p50)} min (p90 ${Math.round(t.p90)}) for ${t.checks} checks. Fastest safe path: ${(PLANJ.levers || []).slice(0, 2).join('; ')}. Past the p90 with checks left: record them NOT_TESTED with their cause rather than running on.` : '' }
+const planBlock = (it) => { const t = PLANJ && (PLANJ.tasks || []).find((x) => x.code === it.code); return t ? `PLAN: about ${Math.round(t.p50)} min (p90 ${Math.round(t.p90)}) for ${t.checks} checks. Fastest safe path: ${(PLANJ.levers || []).slice(0, 2).join('; ')}. Past the p90 with checks left: NOT_TESTED with their cause, not running on.` : '' }
 function testPrompt(it, L) {
  return `You are checky (role test, kind ${it.retest ? 'regression' : 'task'}). Test ONE tester guide on the test environment and return a verdict per check.
 
 GUIDE: ${it.title}
 Guide text (the task's human testing doc; read it fully first): ${it.guideFile}
-UI ONLY: run each guide check as a person would, from its UI steps (a backend change through the UI action that triggers it; the API only for setup data); a screenshot of the visible result per check; request / response JSON only as captured from that action (b.save_net, app log), never a hand-made call. A "No UI trigger" row: check the visible effect it names (screen or log).
+UI ONLY: each guide check from its UI steps, as a person would (pokey step 3 and "Evidence" minimum).
 Package code: ${it.code}. Output folder: ${outDir(it)} (create shots/, evidence/, scripts/). Reuse valid evidence already there.
-Tasks covered (tag each check with its task id):
+Tasks (tag each check with its id):
 ${(it.subtasks || []).map((s) => `  - ${s.id}: ${s.name}${s.mrs ? `  (MRs: ${s.mrs})` : ''}`).join('\n')}
 ${it.retest ? 'This is a RETEST of a fix: re-run the failed checks named in the task plus a short regression around them.' : ''}
 ${seatBlock(it, `test:${it.code}`)}
 ${COMMON(it)}
 ${laneBlock(it, L)}
-${(it.taskFiles || []).length ? 'Task details (fix description, how-to-test comments, earlier evidence): ' + it.taskFiles.join(' , ') + '\nEvidence links in them (videos, recordings, screenshots): pokey.py evidence index <link> first; frames marked unread: run vidy -> spawn vidy (R19) with the task, its testing doc and your question; use its report (read-chunk only to check one point).' : ''}
+${(it.taskFiles || []).length ? 'Task details (fix description, how-to-test comments, earlier evidence; evidence links: your agent file): ' + it.taskFiles.join(' , ') : ''}
 ${it.extra || ''}
 ${planBlock(it)}
 ${it.only ? `SCOPE: test ONLY these checks: ${it.only.join(', ')}. Return only those.` : 'Work through ALL checks in the guide. Return every check with the guide\'s own numbers.'}
-Return checks, findings, setup_changes and data_created.
-For a check you ran more than once (LLM-driven / timing: 5+), set attempts and window (conditions + UTC times): a verifier must
-recreate them before it may refute your FAIL.
-LAST STEP before returning: write that same result, only its schema keys (no title: run.json holds it), as ${outDir(it)}/${it.scoped ? 'results-retry.json' : 'results.json'} (Write tool) and run
- ${CHECK(it, it.scoped ? ' -Results results-retry.json' : '')} (publishes nothing). ${CHECK_FAILS}: save the file or drop
- the name, give each check its own id, re-run until exit 0. Return the checks as the file now has them (fixed names).${it.scoped ? `
+Return checks, findings, setup_changes and data_created; attempts and window per check (pokey step 5 "LLM-driven checks").
+LAST STEP (pokey step 6): that result, schema keys only, as ${outDir(it)}/${it.scoped ? 'results-retry.json' : 'results.json'} (Write tool), then
+ ${CHECK(it, it.scoped ? ' -Results results-retry.json' : '')} until exit 0 (publishes nothing; ${CHECK_FAILS}).
+ Return the checks as the file now has them (fixed names).${it.scoped ? `
  Never write ${outDir(it)}/results.json: it holds the other checks of this item.` : ''}
 
-PROGRESS: at the start of each check (phone checks too) ${PY} ${ORCH} board beat -Session <token> -Status 'check <id> (<n>/<total>)';
- waiting for a phone lane or the local env (phoney.py / envy.py status name the holder): -Status 'waiting for <resource> held by <holder>'.
- Supervise flags a package past its learned time (QA SLOW) with that status; never stop for time.
-NON-NEGOTIABLE: no time limit, nobody waits on you: "no time" / "not executed" are never NOT_TESTED reasons; an early return is re-run.`
+PROGRESS: each check:${PY} ${ORCH} board beat -Session <token> -Status 'check <id> (<n>/<total>)'; waiting on a lane or
+ the local env (phoney.py / envy.py status name the holder): -Status 'waiting for <resource> held by <holder>'.
+NON-NEGOTIABLE: no time limit: "no time" / "not executed" are never NOT_TESTED reasons; an early return is re-run.`
 }
 
 function auditPrompt(it, res) {
@@ -370,27 +345,17 @@ function attemptsNeeded(c) {
 }
 
 function verifyPrompt(it, fails, L) {
- return `You are checky (role verify). Verify these FAILED checks from scratch (your agent definition: be skeptical of the first tester, confirm a real difference from Expected).
+ return `You are checky (role verify). Verify these FAILED checks from scratch: ${KIT}/skills/checky/references/lead.md "Verify verdicts" (read it first).
 
 GUIDE: ${it.title}   Guide text: ${it.guideFile}
-Package ${it.code}. Output folder ${outDir(it)}; name new evidence <CODE>-<checkId>_verify_<desc>.jpeg/.json (re-run from the UI as the guide says: a screenshot each, JSON only from that action).
+Package ${it.code}. Output folder ${outDir(it)}; new evidence _verify (pokey "Evidence"), re-run from the UI as the guide says.
 Tasks and MRs: ${(it.subtasks || []).map((s) => `${s.id}${s.mrs ? ` (MRs: ${s.mrs})` : ''}`).join('; ')}
 
 FAILED CHECKS:
-${fails.map((c) => `- ${c.id} (${c.screen}) — first tester did: ${c.what_was_done}\n  saw: ${c.observed}\n  conditions of the first tester: ${c.attempts ? `${c.attempts} attempt(s)` : attemptsNeeded(c) > 1 ? `attempts not recorded on an intermittent-looking failure: run it ${attemptsNeeded(c)} times` : '1 attempt'}${c.window ? `, window: ${c.window}` : ', window: not recorded (read the evidence timestamps)'}`).join('\n')}
+${fails.map((c) => `- ${c.id} (${c.screen}) — first tester did: ${c.what_was_done}\n  saw: ${c.observed}\n  its conditions: ${c.attempts ? `${c.attempts} attempt(s)` : attemptsNeeded(c) > 1 ? `attempts not recorded on an intermittent-looking failure: run it ${attemptsNeeded(c)} times` : '1 attempt'}${c.window ? `, window: ${c.window}` : ', window: not recorded (read the evidence timestamps)'}`).join('\n')}
 ${seatBlock(it, `verify:${it.code}`)}
 ${COMMON(it)}
-${laneBlock(it, L)}
-Per check id one verdict with attempts and outcome:
-- confirmed: really differs from Expected.
-- refuted: not reproduced UNDER the first tester's conditions (same login/session type, same window, e.g. right after a restart,
- deploy or idle; at least as many attempts; one clean run never refutes); a FAIL with saved evidence then stays FAIL, marked
- flaky: save your _verify evidence too.
-- inconclusive: those conditions could not be recreated; say which in observed (the FAIL stays).
-basis = your _verify evidence, the log window read, or the code path (file:line); a refutation without _verify evidence or code
-basis counts as inconclusive. Read the CURRENT code of the failing path; intermittent server failures: read the server log for the
-first tester's UTC window first. Keep or correct each FAIL's defect class (own / new / knownBug: <task id> when an open task already
-tracks the same defect: check its text and signature; never a tested task).`
+${laneBlock(it, L)}`
 }
 
 // results.json = the last unscoped tester's; close and hold send only this run's changes
@@ -408,7 +373,7 @@ function resultsPatch(written, res) {
  }
  for (const k of ['findings', 'setup_changes', 'data_created']) if (!same(res[k] || [], (written && written[k]) || [])) top[k] = res[k] || []
  const p = { ...(Object.keys(set).length ? { set } : {}), ...(add.length ? { add } : {}), ...(Object.keys(top).length ? { top } : {}) }
- return Object.keys(p).length ? `${PY} '${Q}' results patch -RunDir '${R.runDir}' -Code ${res.code} -Patch '${JSON.stringify(p).replace(/'/g, "'\\''")}'` : ''
+ return Object.keys(p).length ? `${PY} '${Q}' results patch -RunDir '${R.runDir}' -Code ${res.code} -Patch '${q0(JSON.stringify(p))}'` : ''
 }
 function finalPrompt(it, res, written) {
  const patch = resultsPatch(written, res)
@@ -416,24 +381,16 @@ function finalPrompt(it, res, written) {
 1. ${patch ? `Run exactly as given (the workflow's changes to ${outDir(it)}/results.json; never rewrite the file):\n${patch}` : `${outDir(it)}/results.json is final: nothing to change.`}
 2. Run in Bash: ${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). ${CHECK_FAILS}, or a count
  other than sent: fix that data (step 3) and re-run it until exit 0.
- Then: ${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -ExpectChecks ${res.checks.length} (EXIT=0 = published):
- report, task comments, result rule (closed / failedTesting / one [Bug] per ask); refused while listed evidence is missing.
+ Then: ${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -ExpectChecks ${res.checks.length} (EXIT=0 = published: report, comments, result rule).
  ${BG_RUN}
-3. If it errors, fix only data problems in results.json (drop a missing evidence file name, suffix a duplicate check id; an off-standard
- file name: re-run -Check -FixNames) and run it once more. Don't edit pokey.py.
+3. If it errors, fix only data problems in results.json (drop a missing evidence name, suffix a duplicate id) and run it once more. Don't edit pokey.py.
 Return ok=true/false and the script's output.`
 }
 
 // ---- run-item: one guide end to end
 // NOT_TESTED: stronger retry, then ENV-FIX (local) or failedTesting (shared env)
-const CAUSE_NEXT = {
- 'no-mail-sandbox': 'check what the app sent through its API or job log (the delivery channel itself is out of scope)',
- 'phone-only': 'take a device lane (phoney.py acquire); no build on the target: the local-env APK (phoney.py build -Local) on a lane, a "local run"; else a web screen showing the same result',
- 'undeployed': 'run pokey.py deployed again; still not live -> NOT_TESTED undeployed (the task goes back to its developer)',
- 'env-data': 'create the data through the API (prefixed QA-<CODE>) or ask the lead in lead-notes.md',
- 'tool-down': 'use another tool (another screen, read endpoints, logs) instead of the one that is down; a doc check still needs its screenshot' }
-const causeHint = (c) => CAUSE_NEXT[c.cause] || 'find another way in (data, user, path, the API, the lead notes)'
 const retryable = (c) => c.result === 'NOT_TESTED'
+const mergeFindings = (r1, r2) => [...new Set([...(r1.findings || []), ...(r2.findings || [])])]
 const ntShare = (r) => (r && r.checks.length ? r.checks.filter(retryable).length / r.checks.length : 1)
 const retryIds = (r) => [...new Set(r.checks.filter(retryable).map((c) => c.guideId || c.id))]
 const tag = (L) => (L ? '@' + L.name : '')
@@ -452,20 +409,22 @@ function adoptRetry(res, retry, note) {
 async function runItem(it, idx, L) {
  const phase = 'Test'
  let retried = false
- let res = await agent(testPrompt(it, L), { label: `test:${it.code}${tag(L)}`, phase, schema: CHECKS_SCHEMA, agentType: 'checky', ...modelFor(it) })
+ const tester = (lb, ph = phase, m = modelFor(it)) => ({ label: `${lb}:${it.code}${tag(L)}`, phase: ph, schema: CHECKS_SCHEMA, ...m }), strong = () => ({ model: MODELS.retest || undefined, effort: MODELS.retestEffort || 'high' })
+ const closer = (lb, m, e = { effort: 'low' }) => ({ label: `${lb}:${it.code}`, phase: 'Close', schema: FINAL_SCHEMA, ...m, ...e })
+ let res = await agent(testPrompt(it, L), { ...tester('test'), agentType: 'checky' })
  if (res && res.skipped) { say(it, `skipped - another worker owns or finished it`); return { code: it.code, skipped: true } }
  let written = res && JSON.parse(JSON.stringify(res))   // what results.json holds (scoped testers write results-retry.json)
  for (let h = 0; res && res.handoff && h < 3; h++) {   // budget handoff -> a fresh tester
   say(it, `HANDOFF at its budget (${res.handoff}): a fresh tester continues`)
-  const more = await agent(testPrompt({ ...it, scoped: true }, L) + `\nHANDOFF: a previous tester reached its budget; read its resume brief ${res.handoff} first and test only the checks it lists as left.`, { label: `handoff:${it.code}${tag(L)}`, phase, schema: CHECKS_SCHEMA, agentType: 'checky', ...modelFor(it) })
-  res = more && !more.skipped ? { ...res, handoff: more.handoff || '', checks: [...res.checks.filter((c) => !more.checks.some((m) => m.id === c.id)), ...more.checks], findings: [...new Set([...(res.findings || []), ...(more.findings || [])])] } : { ...res, handoff: '' }
+  const more = await agent(testPrompt({ ...it, scoped: true }, L) + `\nHANDOFF: the last tester hit its budget; read its resume brief ${res.handoff} first, test only the checks it lists as left.`, { ...tester('handoff'), agentType: 'checky' })
+  res = more && !more.skipped ? { ...res, handoff: more.handoff || '', checks: [...res.checks.filter((c) => !more.checks.some((m) => m.id === c.id)), ...more.checks], findings: mergeFindings(res, more) } : { ...res, handoff: '' }
  }
- if ((!res || ntShare(res) > 0.25) && !(CAPMIN && await late(phase))) {
+ if ((!res || ntShare(res) > 0.25) && !(await late(phase))) {
   say(it, `${res ? Math.round(ntShare(res) * 100) + '% NOT_TESTED' : 'no result'} — re-running${res ? ' only those' : ''}`)
   // owner 2026-11-19: a retest re-runs only NOT_TESTED checks (a full rerun took 97 min)
   const open = res ? retryIds(res) : [], full = !open.length   // no result or no checks: the whole guide again
   const prior = full ? '' : `\nA previous attempt left these NOT_TESTED — they MUST now be executed: ${open.join(', ')}. Reuse its valid evidence.`
-  const again = await agent(testPrompt(full ? it : { ...it, only: open, scoped: true }, L) + prior, { label: `retest:${it.code}${tag(L)}`, phase, schema: CHECKS_SCHEMA, agentType: 'checky', ...modelFor(it) })
+  const again = await agent(testPrompt(full ? it : { ...it, only: open, scoped: true }, L) + prior, { ...tester('retest'), agentType: 'checky' })
   if (again && !again.skipped && full) { written = JSON.parse(JSON.stringify(again)); res = again }   // an unscoped tester wrote results.json anew
   else if (again && !again.skipped && res) {
    for (const c2 of again.checks || []) {
@@ -473,7 +432,7 @@ async function runItem(it, idx, L) {
     if (i < 0) res.checks.push(c2)
     else if (res.checks[i].result === 'NOT_TESTED' && c2.result !== 'NOT_TESTED') res.checks[i] = c2
    }
-   res.findings = [...new Set([...(res.findings || []), ...(again.findings || [])])]
+   res.findings = mergeFindings(res, again)
   }
   retried = true
  }
@@ -497,7 +456,6 @@ async function runItem(it, idx, L) {
     c.verify = vJoin(c.verify, `Note audit: the unexercised part moved to ${nid}`)
    }
   }
-  // new audit checks continue after the highest X id
   let n = Math.max(0, ...res.checks.map((c) => +((/^X(\d+)$/.exec(c.id) || [])[1] || 0)))
   for (const d of (a && a.newDefects) || []) {
    res.checks.push({ id: `X${++n}`, subtask_id: ((it.subtasks || [])[0] || {}).id || '', screen: d.screen, result: 'FAIL', defect: 'new', what_was_done: d.what_was_done, observed: d.observed, verify: vJoin('Note audit: raised this new defect', d.detail), evidence: d.evidence || [] })
@@ -507,21 +465,21 @@ async function runItem(it, idx, L) {
 
  // Stronger retry (owner rule): ONE scoped MODELS.retest attempt before the result rule
  const blocked = res.checks.filter(retryable)
- if (blocked.length && STRONG && !(CAPMIN && await late('Verify'))) {
+ if (blocked.length && STRONG && !(await late('Verify'))) {
   say(it, `${blocked.length} check(s) NOT_TESTED -> one retry on ${MODELS.retest || 'the session model'} (${blocked.map((c) => c.id).join(', ')})`)
-  const why = blocked.map((c) => `- ${c.id} (${c.screen}): blocked by ${c.cause || 'unknown'}: ${c.observed} -> ${causeHint(c)}`).join('\n')
-  const r2 = await agent(testPrompt({ ...it, only: [...new Set(blocked.map((c) => c.guideId || c.id))], scoped: true }, L) +
-   `\nSTRONGER RETRY: a first tester could not complete these checks. What blocked it:\n${why}\nWork around each blocker (other data, user, path, the API, the lead notes) and execute the check; NOT_TESTED again only when truly impossible, with cause and env_fix.`,
-   { label: `retest-strong:${it.code}${tag(L)}`, phase: 'Verify', schema: CHECKS_SCHEMA, agentType: 'checky', model: MODELS.retest || undefined, effort: MODELS.retestEffort || 'high' })
+  const why = blocked.map((c) => `- ${c.id} (${c.screen}): blocked by ${c.cause || 'unknown'}: ${c.observed}`).join('\n')
+  const r2 = await agent(testPrompt({ ...it, only: retryIds(res), scoped: true }, L) +
+   `\nSTRONGER RETRY: a first tester could not complete these checks. What blocked it:\n${why}\nWork around each blocker (${KIT}/skills/checky/references/lead.md "Stronger retry") and execute the check.`,
+   { ...tester('retest-strong', 'Verify', strong()), agentType: 'checky' })
   adoptRetry(res, r2, 'stronger retry')
   retried = true
  }
  // ENV-FIX (bossy E4): coordinator fixes the env, we retest; after ENV_FIX_CYCLES held, never failedTesting
  let envFix = null
- for (let cyc = 1; LOCALENV(it) && cyc <= ENV_FIX_CYCLES && !(CAPMIN && await late('Verify')); cyc++) {
+ for (let cyc = 1; LOCALENV(it) && cyc <= ENV_FIX_CYCLES && !(await late('Verify')); cyc++) {
   const open = res.checks.filter(retryable)
   if (!open.length) break
-  const need = open.map((c) => `${c.id}: ${c.env_fix || c.cause || 'unknown'}: ${c.observed}`).join(' | ').slice(0, 1200).replace(/'/g, "'\\''").replace(/[\r\n]+/g, ' ')
+  const need = q0(open.map((c) => `${c.id}: ${c.env_fix || c.cause || 'unknown'}: ${c.observed}`).join(' | ').slice(0, 1200)).replace(/[\r\n]+/g, ' ')
   const asked = await runStep(`${PY} ${ORCH} decide ask -Kind envfix -Run '${RUNNAME}' -Agent 'qa-${it.code}' -Item '${it.code}' -Contracts '${R.runDir}/lead-notes.md' -Question 'Local env ${LOCALENV(it)}, item ${it.code}: fix so these checks can run: ${need}'`,
    `envfix-ask:${it.code}`, 'Verify')
   const id = (/\b(envfix-[a-z0-9]+(?:-[a-z0-9]+)*|e-\d{14}-[\w-]+)/.exec((asked && asked.output) || '') || [])[1]
@@ -534,19 +492,19 @@ async function runItem(it, idx, L) {
   }
   envFix = { id, cycles: cyc, state: !ans ? (/PENDING /.test(w.output) ? 'no answer' : `wait failed: ${String(w.output).slice(-99)}`) : /:\s*cannot\b/i.test(ans) ? 'coordinator cannot' : 'fixed', answer: ans || '' }
   if (envFix.state !== 'fixed') break
-  const r3 = await agent(testPrompt({ ...it, only: [...new Set(open.map((c) => c.guideId || c.id))], scoped: true }, L) +
-   `\nENV FIX DONE: the coordinator fixed the local env for these checks (${id}): ${ans}\nExecute each check now; NOT_TESTED again only with cause and env_fix.`,
-   { label: `envfix-retest:${it.code}${tag(L)}`, phase: 'Verify', schema: CHECKS_SCHEMA, agentType: 'checky', model: MODELS.retest || undefined, effort: MODELS.retestEffort || 'high' })
+  const r3 = await agent(testPrompt({ ...it, only: retryIds(res), scoped: true }, L) +
+   `\nENV FIX DONE: the coordinator fixed the local env for these checks (${id}): ${ans}\nExecute each check now.`,
+   { ...tester('envfix-retest', 'Verify', strong()), agentType: 'checky' })
   adoptRetry(res, r3, `after ENV-FIX ${id}`)
   retried = true
  }
- if (CAPMIN && await late('Verify')) for (const c of res.checks.filter(retryable)) c.observed = `${c.observed} (run time cap: not retried)`
+ if (await late('Verify')) for (const c of res.checks.filter(retryable)) c.observed = `${c.observed} (run time cap: not retried)`
  const broken = ntShare(res) > 0.5 && !LOCALENV(it) ? `${Math.round(ntShare(res) * 100)}% NOT_TESTED after the stronger retry on a shared env: a broken run, not a verdict - results held, the coordinator decides (retest or close)` : ''
  if (broken) say(it, broken)   // held below
  const envFixOpen = !!LOCALENV(it) && res.checks.some(retryable)
  if (envFixOpen) say(it, `ENV-FIX UNRESOLVED (${envFix ? `${envFix.state}, ${envFix.cycles} cycle(s)` : 'no cycle'}): results held, not failedTesting - the coordinator decides (bossy E4)`)
  const fails = res.checks.filter((c) => c.result === 'FAIL')
- const capped = fails.length && VERIFY && CAPMIN && await late('Verify')
+ const capped = fails.length && VERIFY && await late('Verify')
  if (fails.length && (!VERIFY || capped)) for (const c of fails) c.verify = vJoin(`not re-tested (${capped ? 'run time cap' : 'verify: false'})`, c.verify)
  if (fails.length && VERIFY && !capped) {
   const v = await agent(verifyPrompt(it, fails, L), { label: `verify:${it.code}${tag(L)}`, phase: 'Verify', schema: VERIFY_SCHEMA, agentType: 'checky', ...pick('verify'), ...(it.effort ? { effort: it.effort } : {}) })
@@ -555,7 +513,7 @@ async function runItem(it, idx, L) {
    const x = byId[c.id]
    if (!x) { c.verify = vJoin('not re-tested', c.verify); continue }
    let outcome = x.outcome || 'inconclusive'
-   // fewer attempts than the first tester never refutes an intermittent FAIL (attemptsNeeded)
+   // fewer attempts than the first tester never refutes an intermittent FAIL
    const need = attemptsNeeded(c)
    if (outcome === 'refuted' && need > 1 && (x.attempts || 1) < need) {
     outcome = 'inconclusive'
@@ -582,25 +540,24 @@ async function runItem(it, idx, L) {
  }
  const n = (k) => res.checks.filter((c) => c.result === k).length
  const line =`${it.code}: pass ${n('PASS') + n('PASS_WITH_NOTE')}/${res.checks.length - n('OUT_OF_SCOPE')}, fail ${n('FAIL')}, not tested ${n('NOT_TESTED')}, out of scope ${n('OUT_OF_SCOPE')}, pending ${n('PENDING')}`
- const holdLocal = envFixOpen && !res.checks.some((c) => c.result === 'FAIL' && c.defect !== 'new' && !c.knownBug)
+ const pending = res.checks.filter((c) => c.result === 'PENDING').map((c) => c.id), holdLocal = envFixOpen &&!res.checks.some((c) => c.result === 'FAIL' && c.defect !== 'new' && !c.knownBug)
  if (it.skipClose || holdLocal || broken) {
   // verdicts stay on disk for the lead (finalize -Code); held.json tells supervise + workers
   const why = (broken || (holdLocal ? `local env: checks still NOT_TESTED after ENV-FIX (${envFix ? `${envFix.id || '-'} ${envFix.state}` : 'none raised'}): the coordinator fixes the env + pokey.py retest (never failedTesting)` : 'publish left to the lead (skipClose)')) +
    res.checks.filter(retryable).map((c) => `; ${c.id} ${c.screen}: ${c.env_fix || c.observed}`).join('').replace(/\s+/g, ' ').slice(0, 900)
-  const q = (s) => String(s).replace(/'/g, "'\\''"), patch = resultsPatch(written, res)
+  const patch = resultsPatch(written, res)
   await agent(`STEP (checky, role lead): run these in Bash, exactly as given, then return ok=true with their output.
-${patch ? `${patch}\n` : ''}${PY} '${Q}' results hold -RunDir '${R.runDir}' -Code ${it.code} -Why '${q(why)}' -Summary '${q(line)}'${envFix ? ` -EnvFix '${q(JSON.stringify(envFix))}'` : ''}
-${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). Exit 1: return ok=true anyway with that output (the lead fixes
- them before publishing).`,
-   { label: `hold:${it.code}`, phase: 'Close', schema: FINAL_SCHEMA, agentType: 'checky', ...pick('hold'), effort: 'low' })
+${patch ? `${patch}\n` : ''}${PY} '${Q}' results hold -RunDir '${R.runDir}' -Code ${it.code} -Why '${q0(why)}' -Summary '${q0(line)}'${envFix ? ` -EnvFix '${q0(JSON.stringify(envFix))}'` : ''}
+${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). Exit 1: still ok=true with that output (the lead fixes it).`,
+   { ...closer('hold', pick('hold')), agentType: 'checky' })
   log(`${line} (results saved; ${broken ? 'broken run: the coordinator decides' : holdLocal ? 'ENV-FIX unresolved: the coordinator decides' : 'publish left to the lead'})`)
-  return { code: it.code, summary: line, result: res, eventful: true, envFix, envFixOpen: holdLocal, pending: res.checks.filter((c) => c.result === 'PENDING').map((c) => c.id) }
+  return { code: it.code, summary: line, result: res, eventful: true, envFix, envFixOpen: holdLocal, pending }
  }
- let fin = await agent(finalPrompt(it, res, written), { label: `close:${it.code}`, phase: 'Close', schema: FINAL_SCHEMA, agentType: 'checky', ...pick('close'), effort: 'low' })
- if (!(fin && fin.ok)) fin = await agent(finalPrompt(it, res, written), { label: `close-retry:${it.code}`, phase: 'Close', schema: FINAL_SCHEMA, agentType: 'checky', model: MODELS.stepRetry })
+ let fin = await agent(finalPrompt(it, res, written), { ...closer('close', pick('close')), agentType: 'checky' })
+ if (!(fin && fin.ok)) fin = await agent(finalPrompt(it, res, written), { ...closer('close-retry', { model: MODELS.stepRetry }, {}), agentType: 'checky' })
  log(line + (fin && fin.ok ? '' : ' [NOT PUBLISHED - the coordinator runs pokey.py finalize for it (pokey L3)]'))
  const eventful = retried || n('FAIL') > 0 || n('NOT_TESTED') > 0 || res.checks.some((c) => /Note audit|not reproduce|inconclusive/.test(`${c.observed || ''} ${c.verify || ''}`)) || !(fin && fin.ok)
- return { code: it.code, summary: line, finalize: fin, eventful, envFix, unpublished: !(fin && fin.ok), result: fin && fin.ok ? undefined : res, pending: res.checks.filter((c) => c.result === 'PENDING').map((c) => c.id) }
+ return { code: it.code, summary: line, finalize: fin, eventful, envFix, unpublished: !(fin && fin.ok), result: fin && fin.ok ? undefined : res, pending }
 }
 
 // ---- pool: one worker per slot
@@ -667,7 +624,7 @@ async function late(ph) {
 }
 async function gate(phaseName) {   // before a new item; measures only near the stop line
  if (FREE > 0) { FREE--; return true }   // the first wave of a planned run starts at minute 0
- if (CAPMIN && await late(phaseName)) return false
+ if (await late(phaseName)) return false
  if (BUD.stop || !BUD.cap) return !BUD.stop
  BUD.guess += BUD.unit
  if (BUD.spent + BUD.guess < 0.6 * BUD.stopAt * BUD.cap) return true
@@ -711,11 +668,11 @@ const followUps = pend.filter((p) => fuLane(p.it) && !(QL[fuLane(p.it)].devices 
  if (R.items.some((x) => x.code === code)) return null
  return { ...it, code, title: `${it.title} — ${t} checks ${r.pending.join(', ')}`, lane: t, only: r.pending,
   taskFiles: [...(it.taskFiles || []), `${outDir(it)}/results.json`],
-  extra: `${it.extra || ''} The ${laneOf(it)} pass (${it.code}) left ${r.pending.join(', ')} PENDING for ${dev ? 'a device' : `the ${t} lane`}: test exactly those${dev ? ' on your phone' : ''}. Earlier results: ${outDir(it)}/results.json.` }
+  extra: `${it.extra || ''} The ${laneOf(it)} pass (${it.code}) left ${r.pending.join(', ')} PENDING for ${dev ? 'a device' : `the ${t} lane`}: test exactly those${dev ? ' on your phone' : ''}.` }
 }).filter(Boolean)
 if (followUps.length) {
- await agent(`STEP: append these items to the "items" array of ${R.runDir}/run.json without changing anything else, with this one Bash command:
-python -X utf8 -c "import json,sys;f,n=sys.argv[1:];j=json.load(open(f,encoding='utf-8'));o=j.get('items') or [];h={i.get('code') for i in o};j['items']=o+[x for x in json.loads(n) if x.get('code') not in h];open(f,'w',encoding='utf-8').write(json.dumps(j,indent=2,ensure_ascii=False))" '${R.runDir}/run.json' '${JSON.stringify(followUps).replace(/'/g, "'\\''")}'
+ await agent(`STEP: append these items to "items" of ${R.runDir}/run.json (nothing else changes), one Bash command:
+python -X utf8 -c "import json,sys;f,n=sys.argv[1:];j=json.load(open(f,encoding='utf-8'));o=j.get('items') or [];h={i.get('code') for i in o};j['items']=o+[x for x in json.loads(n) if x.get('code') not in h];open(f,'w',encoding='utf-8').write(json.dumps(j,indent=2,ensure_ascii=False))" '${R.runDir}/run.json' '${q0(JSON.stringify(followUps))}'
 Then return ok=true and the list of item codes now in the file.`, { label: 'add-followups', phase: 'Test', schema: FINAL_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' })
  log(`follow-ups for PENDING checks: ${followUps.map((f) => `${f.code} (${f.only.join(', ')})`).join('; ')}`)
  for (const [j, t] of [...new Set(followUps.map((f) => f.lane))].entries()) {
@@ -744,14 +701,8 @@ if (LEARN === false || (LEARN === 'auto' && !eventful)) {
  return retroDue(all)
 }
 // signals only: /tidy (run after every finished run) turns them into lessons
-const learned = await agent(`Kind retro (learn step): record this /testy run's signals.${PATHS}
+const learned = await agent(`Kind retro (learn step, your agent file) for this /testy run: -Skill pokey unless another skill's; notable here too: NOT_TESTED causes, audit splits, verify "not reproduced" / "inconclusive".${PATHS}
 Outcome (JSON):
-${JSON.stringify(all).slice(0, 60000)}
-
-1. One signal per notable event (failures, retries, budget stops / handoffs, NOT_TESTED causes, audit reclassifications / not-exercised splits, verify "not reproduced" or "inconclusive", anything that
- cost time or worked unusually well):
- ${PY} ${ORCH} learn -Skill <pokey|other skill> -Kind <friction|failure|defect-missed|false-positive|stale-env|flaky|idea|win> -Text "<what + fix>" -Ref <id> -Source workflow
-2. ${PY} ${ORCH} cleanup (only kit-created leftovers): mention what it freed.
-Return how many signals you recorded.`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' })
+${JSON.stringify(all).slice(0, 60000)}`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' })
 if (learned) log(`learn: ${learned.signals} signal(s)`)
 return retroDue(all)

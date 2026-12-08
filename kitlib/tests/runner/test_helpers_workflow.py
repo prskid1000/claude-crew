@@ -1,0 +1,101 @@
+"""Workflow scripts on canned step outputs (helpers.run_workflow): workflows/testy.js prepStep, the Prepare step's RUN line.
+Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py --area helpers-workflow. Exit codes: pytest's."""
+import json
+
+from helpers import run_workflow
+
+ARGS = {'select': {'statuses': ['inTest']}, 'target': 'env-a', 'kitDir': '/ws/.claude', 'mandate': ['test the deployed tasks']}
+RUN_DIR = '/ws/runs/testy-env-a'
+ITEM = {'code': 'F1', 'title': 'Guide one', 'guideFile': 'g.md', 'subtasks': [{'id': 'T-1', 'name': 'one'}]}
+
+
+def fnv(s):
+    """testy.js fnv(): FNV-1a 32 bit over UTF-16 code units (ASCII here)."""
+    h = 0x811c9dc5
+    for ch in s:
+        h = ((h ^ ord(ch)) * 0x01000193) & 0xffffffff
+    return f'{h:08x}'
+
+
+def recorded(config=None, budget=None):
+    """A launch -Self echo recOk() accepts: RECORDED, CONFIG (+ BUDGET), SUM over those lines."""
+    lines = ['CONFIG ' + json.dumps(config or {})] + ([f'BUDGET {budget}'] if budget else [])
+    return {'ok': True, 'output': '\n'.join(['RECORDED testy-env-a', *lines, f'SUM {fnv(chr(10).join(lines))}'])}
+
+
+def run_line(items, left=()):
+    return 'RUN ' + json.dumps({'runDir': RUN_DIR, 'items': items, 'left': list(left)})
+
+
+def test_prepstep_full_run_line_starts_the_run():
+    out = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': run_line([ITEM])}})
+    assert [c['label'] for c in out['calls']] == ['record-args', 'prepare', 'record-args'], out
+    assert out['stopped'] == 'record-args' and f"-RunDir '{RUN_DIR}'" in out['calls'][2]['prompt']
+    assert f'prepared {RUN_DIR}: 1 item(s), 0 left out' in out['logs'] and out['phases'] == ['Prepare']
+
+
+def test_prepstep_cut_run_line_reloads_run_json():
+    full = run_line([ITEM])
+    cut = full[:full.index('"items"') + 12]   # the echo lost the line's end: runDir survives, items do not
+    out = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': cut},
+                                          'load-run': {'ok': True, 'output': run_line([ITEM])}})
+    assert [c['label'] for c in out['calls']] == ['record-args', 'prepare', 'load-run', 'record-args'], out
+    assert f"pokey.py prepare -RunDir '{RUN_DIR}'" in out['calls'][2]['prompt']
+    assert f'prepared {RUN_DIR}: 1 item(s), 0 left out' in out['logs']
+
+
+def test_prepare_nothing_live_returns_left():
+    left = [{'id': 'T-9', 'reason': 'not deployed'}]
+    out = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': run_line([], left)}})
+    assert out['result'] == {'prepared': RUN_DIR, 'left': left, 'results': [], 'next': 'nothing live to test (see left)'}, out
+    assert 'left out T-9: not deployed' in out['logs']
+
+
+def test_args_not_json_named_error():
+    out = run_workflow('testy.js', '{"select": ', {})
+    assert out['error'].startswith('args not JSON (') and 'lead.md "testy.js args"' in out['error'] and out['calls'] == [], out
+
+
+# ---- a whole run (runItem, pool, the prompt builders testPrompt / seatBlock / localBlock / appBlock / laneBlock / planBlock /
+# auditPrompt / verifyPrompt / finalPrompt / recordArgs) on canned checks: the step order and verdicts it reaches
+def check(i, res, **k):
+    return {'id': i, 'subtask_id': 'T-1', 'screen': 's', 'result': res, 'what_was_done': 'w', 'observed': 'o', 'evidence': [], 'attempts': 1, **k}
+
+
+def checks(code, *rows):
+    return {'code': code, 'checks': list(rows), 'findings': [], 'setup_changes': [], 'data_created': []}
+
+
+STEP = {'ok': True, 'output': 'EXIT=0'}
+TAIL = {'budget': [{'ok': True, 'output': '{"spent": 1, "minutes": 1}'}] * 3, 'seat-logins': STEP, 'plan-record': STEP, 'learn': {'signals': 1}}
+LANES = {'app': {'kind': 'app', 'devices': True, 'followUp': 'web'}, 'web': {'kind': 'web'}}
+STILL = checks('L1', check('C1', 'NOT_TESTED', cause='env-data', env_fix='seed'))
+RUNS = [   # (args, replies, step labels, DONE line)
+    ({'items': [{'code': 'F1', 'title': 'One', 'guideFile': 'g.md', 'subtasks': [{'id': 'T-1', 'name': 'n'}]}]},
+     {**TAIL, 'record-args': recorded(budget='{}'),
+      'test:F1': {**checks('F1', check('C1', 'PASS'), check('C2', 'PASS_WITH_NOTE'), check('C3', 'FAIL', defect='own'),
+                           check('C4', 'NOT_TESTED', cause='tool-down')), 'findings': ['f']},
+      'audit:F1': {'reclassify': [{'id': 'C2', 'defect': False, 'notExercised': True, 'part': 'p', 'reason': 'r'}], 'newDefects': []},
+      'retest-strong:F1': checks('F1', check('C4', 'PASS'), check('C2n', 'PASS')),
+      'verify:F1': {'verdicts': [{'id': 'C3', 'outcome': 'refuted', 'attempts': 1, 'observed': 'fine', 'evidence': [], 'basis': 'a.js:3'}]},
+      'close:F1': STEP},
+     ['record-args', 'test:F1', 'audit:F1', 'retest-strong:F1', 'verify:F1', 'close:F1', 'budget', 'seat-logins', 'plan-record', 'learn'],
+     'DONE: F1: pass 5/5, fail 0, not tested 0, out of scope 0, pending 0'),
+    ({'localEnv': 'dev', 'lanes': [{'n': 1, 'name': 'p1', 'serial': 'emu-1'}],
+      'items': [{'code': 'L1', 'title': 'Two', 'guideFile': 'g2.md', 'lane': 'app', 'localParts': ['!3'], 'subtasks': [{'id': 'T-2', 'name': 'n'}]}]},
+     {**TAIL, 'record-args': recorded({'qaLanes': LANES}, '{}'),
+      'test:L1@p1': checks('L1', check('C1', 'NOT_TESTED', cause='env-data', env_fix='seed'), check('C2', 'PENDING')),
+      'retest:L1@p1': STILL, 'retest-strong:L1@p1': STILL, 'envfix-retest:L1@p1': [STILL] * 2,
+      'envfix-ask:L1': [{'ok': True, 'output': 'ASKED envfix-abc'}] * 2, 'envfix-wait:L1': [{'ok': True, 'output': 'ANSWERED seeded'}] * 2,
+      'hold:L1': STEP, 'release:p1': STEP, 'add-followups': STEP, 'release:lanes': STEP, 'test:L1W': checks('L1W', check('C2', 'PASS')), 'close:L1W': STEP},
+     ['record-args', 'test:L1@p1', 'retest:L1@p1', 'retest-strong:L1@p1'] + ['envfix-ask:L1', 'envfix-wait:L1', 'envfix-retest:L1@p1'] * 2 +
+     ['hold:L1', 'release:p1', 'add-followups', 'test:L1W', 'close:L1W', 'budget', 'release:lanes', 'seat-logins', 'plan-record', 'learn'],
+     'DONE: L1: pass 0/2, fail 0, not tested 1, out of scope 0, pending 1 | L1W: pass 1/1, fail 0, not tested 0, out of scope 0, pending 0'),
+]
+
+
+def test_runitem_canned_runs_reach_their_verdicts():
+    for args, replies, labels, done in RUNS:
+        out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, replies)
+        assert [c['label'] for c in out['calls']] == labels and done in out['logs'], out
+        assert out['result']['retroDue'] is True, out
