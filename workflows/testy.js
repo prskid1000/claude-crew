@@ -11,8 +11,8 @@ export const meta = {
  ],
 }
 
-// Sections: L16 args · L82 record-args · L103 prepare · L142 config · L167 prompts · L256 local · L284 app · L314 test-prompt ·
-//   L367 verify · L429 run-item · L608 pool · L630 budget · L681 run · L736 learn
+// Sections: L16 args · L82 record-args · L103 prepare · L140 config · L165 prompts · L254 local · L282 app · L312 test-prompt ·
+//   L365 verify · L427 run-item · L606 pool · L628 budget · L679 run · L734 learn
 // ---- args: the run's input
 // args: skills/checky/references/lead.md "testy.js args"
 // kit paths by name = kitlib/crafty/kit.example.json _paths (lint RUNTIME-MAP)
@@ -101,7 +101,7 @@ Return ok=true when it prints RECORDED, else ok=false; output = every line it pr
 }
 if (!Array.isArray(R.items)) await recordArgs(RUN0, R.runDir || '', R.runDir ? 'Test' : 'Prepare')   // recorded again with its plan
 // ---- prepare: pokey.py prepare builds (args.select) or prints (runDir) the run; last line RUN <json>
-const q0 = (s) => String(s).replace(/'/g, "'\\''")
+const q0 = (s) => String(s).replace(/'/g, "'\\''"), PREP = `${PY} ${K0}/kitlib/pokey/pokey.py prepare`
 const runOf = (s) => { const t = unwrap(s), i = t.search(/\bRUN \{/), j = t.lastIndexOf('}'); try { const f = JSON.parse(t.slice(t.indexOf('{', i), j + 1)); return f && Array.isArray(f.items) ? f : null } catch { return null } }
 const prepStep = async (cmd, label, pre = '') => {
  const ask = (p, lb, model) => agent(`STEP: ${p}run exactly this (foreground). Return ok=true when it exits 0 (else ok=false); output = its last line whole ("RUN {" JSON or "WAITING ..."), nothing else:\n${cmd}`,
@@ -111,7 +111,7 @@ const prepStep = async (cmd, label, pre = '') => {
   while (++w <= 30 && !runOf(g && g.output) && /\bWAITING\b/.test(g && g.output)) g = await ask('', `${lb}~wait${w}`, model)
   const f = runOf(g && g.output); if (f) return f
   const d = /"runDir"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(unwrap(g && g.output))   // a RUN line cut in the echo: its runDir loads run.json
-  if (d) try { return { runDir: JSON.parse(`"${d[1]}"`), cut: true } } catch { }
+  if (d && label === 'prepare') try { return { runDir: JSON.parse(`"${d[1]}"`), cut: true } } catch { }
  }
  return null
 }
@@ -124,19 +124,17 @@ if (R.select && !R.runDir && !Array.isArray(R.items)) {
  const job = { ...S, runFolder: `${RTD}/${KP.runtime['qa-runs']}<testy-id>`, name: String(N || `${T}-${statuses.join('-') || 'deployed'}`),
   statuses, target: T, kitDir: K0, runSettings: rest }
  const jobFile = `${RTD}/${KP.runtime.launches}job-testy-${RUN0.replace(/[^\w.-]/g, '_')}.json`
- const run = await prepStep(`${PY} ${K0}/kitlib/pokey/pokey.py prepare -Job '${q0(jobFile)}' -Wait 600`, 'prepare', `first Write the line between the markers to ${jobFile} (one line, no markers; <testy-id> stays as typed):\n<<<JOB\n${JSON.stringify(job)}\nJOB>>>\nthen `)
+ let run = await prepStep(`${PREP} -Job '${q0(jobFile)}' -Wait 600`, 'prepare', `first Write the line between the markers to ${jobFile} (one line, no markers; <testy-id> stays as typed):\n<<<JOB\n${JSON.stringify(job)}\nJOB>>>\nthen `)
+ if (run && run.cut) run = await prepStep(`${PREP} -RunDir '${q0(run.runDir)}'`, 'load-run')
  if (!run || !run.runDir) throw new Error(`pokey.py prepare gave no run: ${jobFile}.*.log`)
- if (run.cut) R = { ...rest, runDir: run.runDir }
- else {
  for (const l of run.left || []) log(l.fix ? `LEFT-OUT ${l.id}: ${l.reason} -> ${l.fix}` : `left out ${l.id}: ${l.reason}`)
  log(`prepared ${run.runDir}: ${run.items.length} item(s), ${(run.left || []).length} left out`)
  if (!run.items.length) return { prepared: run.runDir, left: run.left || [], results: [], next: 'nothing live to test (see left)' }
  R = { ...run, ...rest, runDir: run.runDir, items: run.items, lanes: rest.lanes || run.lanes }
- }
 }
 if (R.runDir && !Array.isArray(R.items)) {
- const file = await prepStep(`${PY} ${K0}/kitlib/pokey/pokey.py prepare -RunDir '${q0(R.runDir)}'`, 'load-run')
- if (!file || !Array.isArray(file.items) || !file.items.length) throw new Error(`could not read a valid ${R.runDir}/run.json (no items[] after retry): pass the run.json object as args`)
+ const file = await prepStep(`${PREP} -RunDir '${q0(R.runDir)}'`, 'load-run')
+ if (!file || !file.items.length) throw new Error(`could not read a valid ${R.runDir}/run.json (no items[] after retry): pass the run.json object as args`)
  R = { ...file, ...R, items: file.items, lanes: R.lanes || file.lanes }
 }
 // ---- config: items, kit paths, lanes, env-fix limits
