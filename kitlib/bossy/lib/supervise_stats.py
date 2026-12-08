@@ -3786,7 +3786,7 @@ POPOVER_JS_BODY = (
     "\r\n// a heat cell's number wider than the cell: hidden, never clipped (the popover holds it); again on resize and when a fold opens\r\nfunction fit(rt){var o=[];rt=rt||d;"
     "rt.querySelectorAll('.gs .tp-nf').forEach(function(s){s.classList.remove('tp-nf')});rt.querySelectorAll('.gs>i').forEach(function(c){var ss=c.children.length?c.children:[c];for(var k=0;k<ss.length;"
     "k++)if(ss[k].textContent&&ss[k].scrollWidth>ss[k].clientWidth+1)o.push(ss[k])});o.forEach(function(s){s.classList.add('tp-nf')})}\r\nvar fq=0;function fl(x){var t=x&&x.type=='toggle'?x.target:null;"
-    "if(t){if(t.open)requestAnimationFrame(function(){fit(t)});return}if(!fq)fq=requestAnimationFrame(function(){fq=0;fit()})}\r\nkb();fit();d.addEventListener('toggle',fl,true);\r\nvar pdt=0,pde=null;"
+    "if(t){if(t.open)requestAnimationFrame(function(){fit(t)});return}if(!fq)fq=requestAnimationFrame(function(){fq=0;fit()})}\r\nkb();window.kcKb=kb;fit();d.addEventListener('toggle',fl,true);\r\nvar pdt=0,pde=null;"
     "d.addEventListener('pointerdown',function(x){pt=x.pointerType||'mouse';pdt=Date.now();pde=x.target},true);\r\nd.addEventListener('mouseover',function(x){if(pin||tp.contains(x.target))return;"
     "var el=src(x.target);if(el)show(el);else hide()});\r\nd.addEventListener('focusin',function(x){var e=x.target;if(tp.contains(e))return;"
     "if(e.classList&&e.classList.contains('gs')){if(!(Date.now()-pdt<600&&pde&&e.contains(pde)))show(hc(e,''));return}var el=src(e);if(el)show(el);else if(!pin)hide()});"

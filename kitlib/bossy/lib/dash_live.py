@@ -3,7 +3,7 @@
 supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack; Runs' folded
 group bodies in runs-lz.js, loaded on first open: lazy_split, LZ_JS), the shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
-Sections: L15 collect · L97 json · L180 files · L399 rows · L456 live
+Sections: L15 collect · L97 json · L180 files · L409 rows · L466 live
 """
 import collections, json, os, re
 import os.path as osp
@@ -242,22 +242,32 @@ def lazy_split(html, min_len=LAZY_MIN):
     return ''.join(out[0]), bodies
 
 
+def lz_text(sk, bodies):
+    """A lazy file's text kcLz(name, {gid: packed body}, tooltips, version) and its version (a hash of the bodies)."""
+    gids = list(bodies)
+    lz = sec_pack('\x00'.join(bodies[g] for g in gids))
+    t = f"{_js(dict(zip(gids, lz['h'].split(chr(0)))))},{_js(lz['t'])}"
+    v = paths.hash_text(t)[:10]
+    t = t.replace(' data-lz=1 data-g=', f' data-lz={v} data-g=')   # nested groups carry it too
+    return f'kcLz({_js(sk)},{t},{_js(v)})', v
+
+
 def lazy_fill(html, bodies):
     """lazy_split undone: each <!--lz--> gets its group's body back (nested too)."""
     if not bodies:
         return html
-    rx = re.compile(r" data-lz=1 data-g='([^']*)'(.*?)<!--lz-->", re.S)
+    rx = re.compile(r" data-lz=\w+ data-g='([^']*)'(.*?)<!--lz-->", re.S)
     fill = lambda h: rx.sub(lambda m: f" data-g='{m.group(1)}'{m.group(2)}{fill(bodies.get(m.group(1), ''))}", h)
     return fill(html)
 
 
-LZ_JS = r"""(function(){var d=document,Z={},W={};window.kcLz=function(n,m,t){Z[n]=[m,t];var p=W[n]||[];W[n]=0;p.forEach(function(f){f()})};
+LZ_JS = r"""(function(){var d=document,Z={},W={};window.kcLz=function(n,m,t,v){Z[n]=[m,t,v];var p=W[n]||[];W[n]=0;p.forEach(function(f){f()})};
 function sn(g){var s=g.closest('details.sec');return s?s.id.slice(4):''}
 function need(n,f){if(Z[n])return f(0);if(W[n])return W[n].push(f);W[n]=[f];var s=d.createElement('script');s.src='/supervise-data/'+n+'-lz.js';s.onerror=function(){W[n]=0};d.head.appendChild(s)}
 function rs(x){var v=null;try{v=localStorage.getItem('kc-'+x.dataset.g)}catch(e){}if(v===null)return;x.classList.toggle('cl',v=='1');var b=x.querySelector(':scope>.gk .rtg,:scope>.gk .rgb');if(b)b.setAttribute('aria-expanded',v!='1')}
-function put(g,all){var z=Z[sn(g)],h=z&&z[0][g.dataset.g];if(!g.hasAttribute('data-lz'))return;g.removeAttribute('data-lz');
+function put(g,all){var z=Z[sn(g)],h=z&&z[2]==g.getAttribute('data-lz')?z[0][g.dataset.g]:null;if(!g.hasAttribute('data-lz'))return;g.removeAttribute('data-lz');
  g.insertAdjacentHTML('beforeend',h==null?"<p class='m kc-miss'>newer data: reload the page</p>":KC_EX([h,z[1]]));g.querySelectorAll('.rgg[data-g]').forEach(rs);
- g.querySelectorAll('.rgg[data-lz]').forEach(function(x){if(all||!x.classList.contains('cl'))put(x,all)})}
+ g.querySelectorAll('.rgg[data-lz]').forEach(function(x){if(all||!x.classList.contains('cl'))put(x,all)});if(window.kcKb)kcKb()}
 function fill(g,all){need(sn(g),function(){put(g,all)})}
 d.addEventListener('click',function(x){var b=x.target.closest('.rtg,.rgb'),g=b&&b.closest('.rgg');if(g&&g.hasAttribute('data-lz'))fill(g)},true);
 var q;function fq(){q=d.getElementById('q');if(!q||!q.value)return;var g=d.querySelector('.rgg[data-lz]'),n=g&&sn(g),s=d.getElementById('sec-'+n);if(g)need(n,function(a){var x;while(x=s.querySelector('.rgg[data-lz]'))put(x,1);if(a!==0)q.dispatchEvent(new Event('input'))})}
@@ -292,9 +302,9 @@ def write_dash_files(j, d, only=()):
         html = lane(html)
         if sk in LAZY:   # the bodies first: a page that loads the new section finds its groups
             html, bodies = lazy_split(html)
-            gids = list(bodies)
-            lz = sec_pack('\x00'.join(bodies[g] for g in gids))
-            put(osp.join(dd, f'{sk}-lz.js'), f"kcLz({_js(sk)},{_js(dict(zip(gids, lz['h'].split(chr(0)))))},{_js(lz['t'])})")
+            txt, v = lz_text(sk, bodies)
+            put(osp.join(dd, f'{sk}-lz.js'), txt)
+            html = html.replace(' data-lz=1 data-g=', f' data-lz={v} data-g=')   # runs.js changes with its bodies: the swap fires, a mismatched pair is refused
         tm = sec_pack(html)
         put(osp.join(dd, f'{sk}.js'), f"kcSec({_js(sk)},{_js(tm['h'])},{_js(tm['t'])})")
     put(osp.join(dd, 'index.html'), lane(pt['shell']))   # every refresh: a kit update's CSS / JS reaches the page with its new sections
