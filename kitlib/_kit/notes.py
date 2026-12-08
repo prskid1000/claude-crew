@@ -765,5 +765,5 @@ def render_repo(repo, check=False, name='', kit=None):
             fh.write(want[r])
     for r in stale:
         os.remove(osp.join(repo, r))
-    return 0, '\n'.join([f'WROTE {r}' for r in diff] + [f'REMOVED {r}' for r in stale] + [f'KEPT {r}: imported; delete it by hand once its notes render' for r in kept] +
+    return 0, '\n'.join([f'WROTE {r}' for r in diff] + [f'REMOVED {r}' for r in stale] + [f'KEPT {r}: imported, not a render file; remove only its imported sections by hand' for r in kept] +
                         [f'note render {project}: {len(diff)} written, {len(stale)} removed, {len(want) - len(diff)} unchanged (CLAUDE.md {size} B)'])
