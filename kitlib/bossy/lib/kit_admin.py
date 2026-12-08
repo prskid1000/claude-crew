@@ -5,7 +5,7 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
 Sections: L20 helpers · L53 health · L72 mirrors · L145 org layer · L306 browser policy · L398 impact gate · L571 prepush ·
-  L658 land · L818 land train · L1397 weekly tests · L1506 state lint · L1538 precommit · L1594 health verb"""
+  L658 land · L818 land train · L1400 weekly tests · L1509 state lint · L1541 precommit · L1597 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -1186,21 +1186,24 @@ def train_build(wt, entries):
     """Reset the train worktree to origin/main, cherry-pick each entry's commits in order; -> [(entry, why)] bounced (conflicts)."""
     _git('cherry-pick', '--abort', root=wt)
     _git('checkout', '-q', '-f', '-B', TRAIN_BRANCH, 'origin/main', root=wt)
-    out = []
+    out, on = [], []
     for e in entries:
         base = _git1('merge-base', e['head'], 'origin/main', root=wt)
-        if _git('rev-list', '--merges', f"{base}..{e['head']}", root=wt)[1]:
+        own = [f'^{base}'] + [f'^{h}' for h in on] + [e['head']]   # a branch stacked on an earlier train branch (-After): only its own commits
+        if _git('rev-list', '--merges', *own, root=wt)[1]:
             out.append((e, 'a merge commit in the branch: rebase it linear'))
             continue
         pre = _git1('rev-parse', 'HEAD', root=wt)
-        c, o = _git('cherry-pick', '--allow-empty', '--empty=drop', f"{base}..{e['head']}", root=wt, timeout=300)   # drop: an -After producer's commits already on
+        revs = _git('rev-list', '--reverse', *own, root=wt)[1]
+        c, o = _git('cherry-pick', '--allow-empty', '--empty=drop', *revs, root=wt, timeout=300) if revs else (0, [])   # drop: a producer's commit already on main
         if c:
             _git('cherry-pick', '--abort', root=wt)   # back to the train before this branch
             out.append((e, f"conflict cherry-picking onto origin/main + the train ({(o or [''])[-1][:160]}): rebase on origin/main, fix, land board again"))
             continue
+        on.append(e['head'])
         e['tip'] = _git1('rev-parse', 'HEAD', root=wt)
         e['commits'] = _git('rev-list', f"{pre}..{e['tip']}", root=wt)[1]   # its train shas: a pre-push line naming one blames this branch
-        e['files'] = _git('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', base, e['head'], root=wt)[1]
+        e['files'] = _git('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', pre, e['tip'], root=wt)[1]
     return out
 
 

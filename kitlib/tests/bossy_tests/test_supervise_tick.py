@@ -408,6 +408,13 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatc
     out = ka.train_build(str(w), ents)
     assert [e['branch'] for e, _ in out] == ['kit/b'] and 'conflict' in out[0][1]   # b conflicts with a: only b bounces
     assert ents[2]['files'] == ['c.txt'] and g(w, 'rev-parse', 'HEAD') == ents[2]['tip'] and g(w, 'show', 'HEAD~1:f.txt') == 'a'
+    for b, f, txt, frm in (('kit/p', 'p.txt', 'one\n', 'origin/main'), ('kit/q', 'q.txt', 'q\n', None), ('kit/p', 'p.txt', 'two\n', 'p')):
+        g(w, 'checkout', '-q', *(['-B', b, frm] if frm == 'origin/main' else ['-b', b] if not frm else [b]))
+        (w / f).write_text(txt)
+        g(w, 'add', '.'), g(w, 'commit', '-qm', f'{b} {txt.strip()}')
+        heads[b] = g(w, 'rev-parse', 'HEAD')
+    st = [{'branch': 'kit/p', 'head': heads['kit/p']}, {'branch': 'kit/q', 'head': heads['kit/q']}]   # q stacked on p's first commit (-After)
+    assert ka.train_build(str(w), st) == [] and st[1]['files'] == ['q.txt'] and len(st[1]['commits']) == 1   # p's first commit is not picked again
     ka.train_state(lambda s: s.update(boarded=[dict(ents[0], agent='k', session='s', dir=str(w), at='2026-12-04T10:00:00Z')],
                                       trains=[{'at': '2026-12-04T09:00:00Z', 'minutes': 3, 'branches': [{'branch': 'kit/z', 'result': 'BOUNCED', 'why': 'conflict'}]}]))
     lines = ka.train_lines()
@@ -475,6 +482,9 @@ def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, 
     monkeypatch.setattr(ka, '_git', lambda *a, **k: (0, ['skills/x/SKILL.md']))
     monkeypatch.setattr(ka, 'push_blobs', lambda base, head, root=None: dict(rs[0]['files']))
     assert ka.reusable_areas(wt, ['b'], 'T2', 'kit/b') == []   # the gate's per-blob map (the older receipt) still counts
+    seen = []   # newest matching run decides, older trees never diffed (500 records x every diff file hung land board and the push)
+    recs = [{'tree': 'T0', 'areas': {'a': 'fail'}}, {'tree': 'T1', 'areas': {'a': 'fail'}}, {'tree': 'T2', 'areas': {'a': 'pass'}}]
+    assert ka._red_areas(wt, ['a'], {}, 'T9', recs=recs, diff=lambda t1, t2: seen.append(t1) or (0, [])) == [] and seen == ['T2']
 
 
 def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkeypatch):
