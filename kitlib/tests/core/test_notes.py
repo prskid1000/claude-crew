@@ -259,7 +259,7 @@ def test_rules_migrate_keeps_globs_and_derives_repos(kit_env, tmp_path):
     assert got['by-file']['repos'] == [] and got['by-file']['paths'] == ['**/*.sql', '**/shop-api/**']   # one file-level glob: all kept as written
     assert got['plain']['load'] == 'always' and all(n['kind'] == 'rule' and n['protect'] and n['level'] == 'project' for n in got.values() if n['id'] in ('repo-wide', 'by-file', 'plain'))
     (tmp_path / 'by-file.md').write_text('- again\n', encoding='utf-8')
-    assert notes.migrate_rules([str(tmp_path / 'by-file.md')])[0] == 2   # a taken id: refused, the file stays
+    assert notes.migrate_rules([str(tmp_path / 'by-file.md')], 'shop')[0] == 2   # an id taken at its level: refused, the file stays
     (tmp_path / 'flow.md').write_text('---\npaths: ["**/*.sql"]\n---\n- four\n', encoding='utf-8')
     (tmp_path / 'twice.md').write_text('- five\n', encoding='utf-8')
     for args in ([str(tmp_path / 'flow.md')], [str(tmp_path / 'twice.md')] * 2):   # an unread paths: form, one id twice: refused, nothing written
@@ -527,6 +527,10 @@ def test_rule_items_migrate_bind_roles_and_replace_by_id(kit_env, tmp_path):
     assert rc == 0 and notes.get('merge')['level'] == 'user' and notes.get('labels')['body'] == '**Labels**: emoji + 3-7 words.', msg
     (tmp_path / 'again.md').write_text('- **Merge** {#merge}: again.\n', encoding='utf-8')
     assert notes.migrate_rules([str(tmp_path / 'again.md')], level='user')[0] == 2 and (tmp_path / 'again.md').exists()   # taken at its level
+    (tmp_path / 'stray.md').write_text('- **S** {#s}: see {#t}\n', encoding='utf-8')   # a marker outside an item: refused before any write
+    (tmp_path / 'grid.md').write_text('## G {#grid @bossy}\n| h |\n|---|\n### Sub\nsub text\n', encoding='utf-8')
+    assert notes.migrate_rules([str(tmp_path / 'stray.md')])[0] == 2 and notes.get('s') is None and (tmp_path / 'stray.md').exists()
+    assert notes.migrate_rules([str(tmp_path / 'grid.md')])[0] == 0 and notes.get('grid')['body'] == '**G**:\n| h |\n|---|\n### Sub\nsub text'
     assert notes.bound(['devy']) == ['- [merge] **Merge**: agents merge. · user', '- [review] **Review**: read the diff end to end. · org',
                                      '- [sql] **SQL**: the API first. · org'] and notes.bound(['revy']) == []
     assert notes.view() == ['user-labels.md']   # role-bound always notes stay out of every session's rules

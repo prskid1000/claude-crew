@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L331 hook · L506 write · L803 tidy · L937 migrate · L1240 render"""
+Sections: L16 model · L161 select · L331 hook · L506 write · L803 tidy · L937 migrate · L1241 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -1045,26 +1045,27 @@ def rule_items(text):
             cur = [m.group(1), [r for r in m.group(2).replace('@', '').strip().split(',') if r], [head[2:] if ln.startswith('- ') else f'**{head[3:].strip()}**:'],
                    ln.startswith('## ')]
             items.append(cur)
-        elif cur and cur[3] and not ln.startswith('#'):   # a section's text, its lines kept (a table stays a table)
+        elif cur and cur[3] and not re.match(r'#{1,2} ', ln):   # a section's text and ### parts, its lines kept (a table stays a table)
             cur[2].append(ln.rstrip())
         elif cur and ln.strip() and ln[:1] in (' ', '\t'):   # an item's indented lines
             cur[2].append(ln.strip())
         else:
             cur = None
             keep.append(ln)
-    return [(i, r, (b[0] + ' ' + '\n'.join(b[1:]).strip()) if sec else ' '.join(b)) for i, r, b, sec in items], keep
+    sep = lambda rest: '\n' if rest.startswith('|') else ' '   # a section that opens with a table: the table on its own lines
+    return [(i, r, (b[0] + sep('\n'.join(b[1:]).strip()) + '\n'.join(b[1:]).strip()) if sec else ' '.join(b)) for i, r, b, sec in items], keep
 
 
 def migrate_rules(files, project='', kit=None, level=''):
     """(rc, message): harness rule files (org layer rules/<f>.md; a path: any rule file) -> protected rule notes: each {#id [@roles]} item one
     note (the rest of the file stays; nothing left but headings: removed), a file without one: one note (id = file name, the body whole);
     path with the paths: globs (all `**/*<repo>/**`: repos), else always (with roles: their step 0, bound); level: project with <project>,
-    else <level> (org, user); an id at that level or above is refused (a lower one is replaced by id)."""
-    k, out, got, n_in = kit or paths.KIT_DIR, [], 0, 0
+    else <level> (org, user); an id taken at that level, or a {#id} outside an item or section, is refused before any write."""
+    k, out, got = kit or paths.KIT_DIR, [], 0
     lv = 'project' if project else level or 'org'
     if lv not in ('org', 'project', 'user'):
         return 2, 'note migrate rules: --level org | user (--project <p>: project)'
-    taken = {n['id'] for n in load_all(kit) if LEVELS.index(n['level']) >= LEVELS.index(lv)}
+    taken = {n['id'] for n in load_all(kit) if n['level'] == lv}   # a higher level's note only shadows the new one
     src = [f if osp.isabs(f) else osp.join(config.org_dir(k), 'rules', f) for f in files]
     parsed, ids = {}, []
     for f in src:   # every check before the first write: a refusal keeps every file
@@ -1075,15 +1076,15 @@ def migrate_rules(files, project='', kit=None, level=''):
             items, keep = rule_items(m.group(2) if m else text)
             parsed[f] = (text, m, gl, items, keep)
             ids += [i for i, _, _ in items] or [osp.splitext(osp.basename(f))[0]]
-    bad = [f for f in src if f not in parsed or any(i in taken or ids.count(i) > 1 for i in [x for x, _, _ in parsed[f][3]] or [osp.splitext(osp.basename(f))[0]])]
+    stray = lambda f: parsed[f][3] and len(RULE_ITEM.findall(parsed[f][1].group(2) if parsed[f][1] else parsed[f][0])) > len(parsed[f][3])
+    bad = [f for f in src if f not in parsed or stray(f) or any(i in taken or ids.count(i) > 1 for i in [x for x, _, _ in parsed[f][3]] or [osp.splitext(osp.basename(f))[0]])]
     if not src or bad:
         return 2, (f"note migrate rules <file.md>... [--project <p> | --level user]: {', '.join(bad) or 'no file'} missing, not .md, paths: not a block list, "
-                   f'or an id taken at {lv} or above')
+                   f'a {{#id}} outside a list item or ## section, or an id taken at {lv}')
     for f in src:
         text, m, gl, items, keep = parsed[f]
         repos = [re.match(r'^\*\*/\*?([\w.-]+)/\*\*$', g) for g in gl]
         day, base = today(), osp.basename(f)
-        n_in += len(RULE_ITEM.findall(m.group(2) if m else text)) if items else 1   # a marker outside an item or section counts as dropped
         for nid, roles, body in items or [(osp.splitext(base)[0], [], (m.group(2) if m else text).strip())]:
             n = dict(id=nid, kind='rule', load='path' if gl else 'always', roles=roles, phases=[], repos=[r.group(1) for r in repos] if gl and all(repos) else [],
                      paths=[] if gl and all(repos) else gl, project=proj_slug(project), source=f'migrated:rules/{base}', status='ok', protect=True,
@@ -1096,7 +1097,7 @@ def migrate_rules(files, project='', kit=None, level=''):
             out.append(f'rules/{base}: kept without its rules (text outside them)')
         else:
             os.remove(f)
-    return (1 if n_in > got else 0), '\n'.join(out + [f'rules: {n_in} in, {got} notes, {n_in - got} dropped'])
+    return 0, '\n'.join(out + [f'rules: {got} in, {got} notes, 0 dropped'])
 
 
 def migrate(what, kit=None, src=''):
