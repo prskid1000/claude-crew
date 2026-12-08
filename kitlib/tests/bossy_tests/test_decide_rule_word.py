@@ -191,6 +191,22 @@ def test_target_trigger_key_auto_and_its_holds(kit_env, kit_conf, capsys):
     assert decide('check', gate='deploy', item='solo') == 1 and 'WORD config' not in capsys.readouterr().out
 
 
+def test_pinned_word_never_shadows_auto(kit_env, kit_conf, capsys):
+    """2026-12-08: a word pinned to svc!1 printed WORD for a batch it did not cover, shadowing deploy.triggers auto; on an ask target it stays."""
+    from bossy.lib.decide import decide
+    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto'}},
+              'repos': [{'name': 'svc', 'deploys': [{'target': 'solo'}]}, {'name': 'web', 'deploys': [{'target': 'askenv'}]}]})
+    for env in ('solo', 'askenv'):
+        decide('record', gate='deploy', item=env, question=f'Deploy {env}?', answer='yes, only svc!1', source='chat', by='owner', no_publish=True)
+    capsys.readouterr()
+    assert decide('check', gate='deploy', item='solo') == 0 and 'WORD config' in capsys.readouterr().out
+    assert decide('check', gate='deploy', item='solo', mrs=['g/svc!1']) == 0 and capsys.readouterr().out.startswith('WORD dec-')
+    assert decide('check', gate='deploy', item='askenv') == 0 and 'pin: ' in capsys.readouterr().out
+    decide('record', gate='deploy', item='solo', question='Deploy solo?', answer='yes but not svc!2', source='chat', by='owner', no_publish=True)
+    capsys.readouterr()
+    assert decide('check', gate='deploy', item='solo') == 0 and '; not svc!2 only' in capsys.readouterr().out   # an exclusion stays the limit
+
+
 def test_deploy_word_on_a_target_stem_is_refused(kit_env, kit_conf, capsys):
     """decide record -Gate deploy -Item svc (repo / stem): refused naming svc-staging and svc-prod (production marked); an env outside
     repos[].deploys passes (env-option words). 2026-12-08: a repo-stem -Item never counted for its <stem>-staging."""

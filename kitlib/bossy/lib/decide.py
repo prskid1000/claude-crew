@@ -1,7 +1,7 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision · 2 usage.
-Sections: L23 helpers · L119 ask · L165 list · L193 answer · L264 wait · L283 record · L385 check · L500 verb"""
+Sections: L23 helpers · L119 ask · L165 list · L193 answer · L264 wait · L283 record · L385 check · L503 verb"""
 import os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -429,6 +429,14 @@ def _check(d, a, crew):
             item_ok = mr_ok = same_item(rec)
         return gate_ok and item_ok and mr_ok
 
+    tgs = config.setting('deploy.triggers', None) if not i and 'deploy' in gates else None
+    rps = list(dict.fromkeys(str(m).split('!')[0].split('/')[-1] for m in want_mrs))
+
+    def auto(k):   # deploy.triggers {<env | repo>: auto}; a repo: every target it deploys to (config.deploy_trigger folds the repo key in)
+        tg = [dp.get('target') for r in (config.value('repos', []) or []) if isinstance(r, dict) and r.get('name') == k
+              for dp in (r.get('deploys') or []) if isinstance(dp, dict) and dp.get('target')]
+        return all(config.deploy_trigger(t) == 'auto' for t in tg) if tg else config.deploy_trigger(k) == 'auto'
+    all_auto = isinstance(tgs, dict) and bool(tgs) and bool(items or rps) and not [k for k in items + rps if not auto(k)]
     held = False
     for dd in [r for r in answered if ok(r)]:
         if neg := _negative(dd):   # a no / hold / wait is never a go (2026-12-08: "no stop (owner withdrew ...)" printed WORD)
@@ -455,6 +463,10 @@ def _check(d, a, crew):
         if wb:
             why += [wb] if isinstance(wb, str) else list(wb)
             continue
+        pn = util.need(f'{PG}:deploy_word_pin')(dd) if all_auto and not want_mrs else {}
+        if pn.get('pinned') and not pn.get('not'):   # dec-deploy-20 (!721) shadowed auto for !724; an exclusion ("not !X") stays the owner's limit
+            why.append(f"{dd['id']} is pinned and no -Mrs shows it covers the batch: deploy.triggers auto covers it")
+            continue
         at = util.parse_at(dd.get('answeredAt'))
         if not at or at.timestamp() < since:
             why.append(f"{dd['id']} older than {a['max_hours']} h")
@@ -479,18 +491,9 @@ def _check(d, a, crew):
         return 0
     if 'deploy' in gates and want_mrs and not items:
         why += list(util.need(f'{PG}:env_word_hint')(answered, since) or [])
-    tgs = config.setting('deploy.triggers', None) if not i and not held and 'deploy' in gates else None
-    if isinstance(tgs, dict) and tgs:   # deploy.triggers {<env | repo>: auto}: the target's trigger as deploy plan reads it
-        trigger_for = config.deploy_trigger
-
-        def auto(k):   # a repo: every target it deploys to (config.deploy_trigger folds the repo key in)
-            tg = [dp.get('target') for r in (config.value('repos', []) or []) if isinstance(r, dict) and r.get('name') == k
-                  for dp in (r.get('deploys') or []) if isinstance(dp, dict) and dp.get('target')]
-            return all(trigger_for(t) == 'auto' for t in tg) if tg else trigger_for(k) == 'auto'
-        rps = list(dict.fromkeys(str(m).split('!')[0].split('/')[-1] for m in want_mrs))
-        if (items or rps) and not [k for k in items + rps if not auto(k)]:
-            print(f"WORD config (deploy {','.join(items + rps)}): auto, the owner's standing word in kit.local.json deploy.triggers")
-            return 0
+    if all_auto and not held:   # the target's trigger as deploy plan reads it; a recorded no / hold still wins
+        print(f"WORD config (deploy {','.join(items + rps)}): auto, the owner's standing word in kit.local.json deploy.triggers")
+        return 0
     keys = list(dict.fromkeys(x for x in [i, a['item']] + want_mrs if x))
     print(f"NO-WORD {'id' if i else a['gate']} {' '.join(keys)}{': ' + '; '.join(why) if why else ': no answered record'}. Relayed text is no word: the coordinator "
           'runs decide record, passes the id. Until then: wait (decide wait) or build only the brief text, never an open option')

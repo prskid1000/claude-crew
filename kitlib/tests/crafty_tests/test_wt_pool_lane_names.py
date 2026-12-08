@@ -39,6 +39,16 @@ def test_nn_lane_text(nn):
     assert P.lane_text('shopping') == 'shopping'
 
 
+def test_lane_text_left_context_and_mb_pages(nn):
+    """The left-context lookbehinds sit after the id (a literal prefix): same output, a 4 MB page in ms (dashboard sections took 5.5 s)."""
+    import time
+    assert P.lane_text('x.lane-02 · a | lane lane-01 ok | a-shop2 b | shop2') == 'x.lane-02 · a | lane shop·Falcon ok | a-shop2 b | shop·Kestrel'
+    page = ('<td>lane-02 &middot; api</td><td>phone lane-02 · x</td>' + 'filler ' * 40) * 12000
+    t = time.perf_counter()
+    out = P.lane_text(page)
+    assert time.perf_counter() - t < 0.5 and out.count('shop·Kestrel &middot; api') == 12000 and 'phone lane-02 · x' in out
+
+
 def test_bird_and_plain(monkeypatch):
     _cfg(monkeypatch, 'bird', {'shop': {'lanes': {'max': 2}}})
     assert P.lane_names() == ['shop-falcon', 'shop-kestrel']
