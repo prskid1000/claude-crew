@@ -231,6 +231,28 @@ def test_rules_migrate_keeps_globs_and_derives_repos(kit_env, tmp_path):
     assert got['plain']['load'] == 'always' and all(n['kind'] == 'rule' and n['protect'] and n['level'] == 'project' for n in got.values() if n['id'] in ('repo-wide', 'by-file', 'plain'))
     (tmp_path / 'by-file.md').write_text('- again\n', encoding='utf-8')
     assert notes.migrate_rules([str(tmp_path / 'by-file.md')])[0] == 2   # a taken id: refused, the file stays
+    (tmp_path / 'flow.md').write_text('---\npaths: ["**/*.sql"]\n---\n- four\n', encoding='utf-8')
+    (tmp_path / 'twice.md').write_text('- five\n', encoding='utf-8')
+    for args in ([str(tmp_path / 'flow.md')], [str(tmp_path / 'twice.md')] * 2):   # an unread paths: form, one id twice: refused, nothing written
+        assert notes.migrate_rules(args)[0] == 2
+    assert (tmp_path / 'flow.md').exists() and (tmp_path / 'twice.md').exists() and 'twice' not in {n['id'] for n in notes.load_all()}
+
+
+def test_push_takes_migrated_rule_deletions_only(kit_env, monkeypatch, tmp_path):
+    from _kit import notes
+    calls = []
+    (tmp_path / '.git').mkdir()
+    monkeypatch.setattr(notes.config, 'org_dir', lambda kit=None: str(tmp_path))
+    out = ' M rules/edited.md\n D rules/moved.md\n D "rules/a b.md"\n?? notes/project/p/moved.md\n'
+
+    def git(repo, *a):
+        calls.append(a)
+        return type('R', (), {'code': 0, 'out': out if 'status' in a else '', 'err': ''})()
+    monkeypatch.setattr(notes.proc, 'git', git)
+    assert notes.push() == (0, 'note push: 3 note file(s) pushed to the org repo')
+    assert calls[1] == ('add', '-A', '--', 'notes', 'rules/moved.md', 'rules/a b.md')   # the edited rule file stays out
+    out = ' M rules/edited.md\n'
+    assert notes.push() == (0, 'note push: nothing to commit')
 
 
 def test_pending_folds_into_worktree_notes(kit_env, monkeypatch):

@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L321 hook · L496 write · L793 tidy · L927 migrate · L1186 render"""
+Sections: L16 model · L161 select · L321 hook · L496 write · L793 tidy · L927 migrate · L1191 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -820,9 +820,9 @@ def push(kit=None):
     if not osp.exists(osp.join(org, '.git')):
         return 1, f'note push: {org} is no git checkout (no org layer: org notes stay in <state>/notes/org/)'
     old = ('LESSONS.md', 'LESSONS.md.lock')   # the migrated store: its deletion goes with the notes
-    st = proc.git(org, 'status', '--porcelain', '--', 'notes', *old, 'rules')
-    gone = re.findall(r'(?m)^ D (rules/\S+\.md)$', st.out)   # a rule file note migrate rules moved; an edited rule file stays out
-    rows = [x for x in st.out.strip().split('\n') if x.strip() and (not x[3:].startswith('rules/') or x[3:] in gone)]
+    st = proc.git(org, '-c', 'core.quotePath=false', 'status', '--porcelain', '--', 'notes', *old, 'rules')
+    gone = re.findall(r'(?m)^ D "?(rules/[^"\n]+\.md)"?$', st.out)   # a rule file note migrate rules moved; an edited rule file stays out
+    rows = [x for x in st.out.split('\n') if x.strip() and (not x[3:].strip('"').startswith('rules/') or x[3:].strip('"') in gone)]   # never strip: the XY columns
     if not rows:
         return 0, 'note push: nothing to commit'
     n, what = len(rows), ['notes'] + [f for f in old if re.search(rf'(?m) {re.escape(f)}$', st.out)] + gone
@@ -1026,13 +1026,18 @@ def migrate_rules(files, project='', kit=None):
     the paths: globs (all `**/*<repo>/**`: repos), else always; project level with <project>, else org; a migrated file is removed."""
     k, taken, out, got = kit or paths.KIT_DIR, {n['id'] for n in load_all(kit)}, [], 0
     src = [f if osp.isabs(f) else osp.join(config.org_dir(k), 'rules', f) for f in files]
-    bad = [f for f in src if not f.endswith('.md') or not osp.isfile(f)] + [f for f in src if osp.splitext(osp.basename(f))[0] in taken]
-    if not src or bad:
-        return 2, f"note migrate rules <file.md>... [--project <p>]: {', '.join(bad) or 'no file'} missing, not .md, or its id taken"
-    for f in src:
-        text = (jsonio.read_text(f) or '').replace('\r', '')
-        m = re.match(r'^---\n(.*?)\n---[ \t]*\n?(.*)$', text, re.S)
+    ids, parsed = [osp.splitext(osp.basename(f))[0] for f in src], {}
+    for f in src:   # every check before the first write: a refusal keeps every file
+        text = (jsonio.read_text(f) or '').replace('\r', '') if f.endswith('.md') and osp.isfile(f) else None
+        m = re.match(r'^---\n(.*?)\n---[ \t]*\n?(.*)$', text or '', re.S)
         gl = re.findall(r'(?m)^\s*-\s*["\']?([^"\'\n]+?)["\']?\s*$', m.group(1)) if m else []
+        if text is not None and not (m and re.search(r'(?m)^paths:', m.group(1)) and not gl):   # paths: only as a block list (- "glob")
+            parsed[f] = (text, m, gl)
+    bad = [f for f, i in zip(src, ids) if f not in parsed or i in taken or ids.count(i) > 1]
+    if not src or bad:
+        return 2, f"note migrate rules <file.md>... [--project <p>]: {', '.join(bad) or 'no file'} missing, not .md, paths: not a block list, or its id taken"
+    for f in src:
+        text, m, gl = parsed[f]
         repos = [re.match(r'^\*\*/\*?([\w.-]+)/\*\*$', g) for g in gl]
         day, nid = today(), osp.splitext(osp.basename(f))[0]
         n = dict(id=nid, kind='rule', load='path' if gl else 'always', roles=[], phases=[], repos=[r.group(1) for r in repos] if gl and all(repos) else [],
