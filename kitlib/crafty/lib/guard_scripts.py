@@ -1467,7 +1467,7 @@ def format_base_call(cls, p, cwd, head):
         return f'Grep pattern "{pat or ""}" path "{where}" output_mode {mode}{" -n true" if mode == "content" else ""}{flags}{hl}{more}'
     if cls == 'glob':
         name = dir_ = None
-        av = [x for j, x in enumerate(av) if not re.match(r'^\d*[<>]', x) and not (re.match(r'^\d+$', x) and j + 1 < len(av) and re.match(r'^[<>]', av[j + 1]))]   # 2>&1: no folder 2
+        av = [x for x in av if not re.match(r'^\d*[<>]', x) and not (re.match(r'^\d+$', x) and re.search(rf'(^|\s){x}[<>]|[<>]&{x}\b', text))]   # 2>&1 (args 2, 1): no folder 2
         deep = leaf in ('find', 'fd', 'fdfind', 'locate') or bool(re.search(r'\s(-Recurse|-r|-R|--recursive|/s)\b', text, re.I))
         i = 0
         while i < len(av):
