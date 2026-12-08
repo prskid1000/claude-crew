@@ -32,7 +32,8 @@ cleanup; return the count):
    `git -C <kit> fetch`; `python -X utf8 <kit>/kitlib/crafty/crafty.py wt new -Repo <kit> -Branch kit/<run> -Target main
    -Name <run>` (exists -> never reuse: another kitty's), then `$O board check -Worktree <wt> -Session <yours>` (claims it:
    an unclaimed clean worktree gets swept). Busy check: `$O launch -List -Brief` + `$O board show`: anything running -> no
-   `--fix` on worktrees, board or cleanup, no pull into the live clone.
+   `--fix` on worktrees, board or cleanup, no pull into the live clone. Per item: on
+   origin/main, a BOARDED head (`land status`) or `kit/*` branch (`git diff --name-only origin/main...<head>`)? skip (sha).
    **Impact** (before each change): `kitbag.py flow --impact <file | function | 'script verb' | config key | hook | event>`
    in `<wt>`: upstream, downstream, broken chains, cycles; cite it in the change's `Today:` line, run the test areas it lists.
 1. **Setup:** kinds setup / recover start from `bossy.py setup -Check` (SETUP.md): work the MISSING layers in order, run the

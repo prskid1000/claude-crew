@@ -7,7 +7,7 @@ Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker c
  KIT_TESTS_WIDE=idle (the idle run) or KIT_TESTS_WIDE=1 outside an agent session (no CLAUDECODE); else exit 2. A pick or --area run reuses an area
  green on a tree whose differences it does not touch (the push gate's rule: kit_admin.reusable_areas); a pick stops at the first failure (-x).
  One run at a time: slots in <state>/kit-tests (run.lock.N), a wide run takes all; queued 60 min -> exit 3.
-Outputs: the picked areas and why, per area "== <area> (<s> s): N passed[, M failed][, K pending]" (a failed area: its first 40 failure lines, all with --detail; the rest in kit-tests-last.txt), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total.
+Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WARN when your folder is another kit checkout), the picked areas and why, per area "== <area> (<s> s): N passed[, M failed][, K pending]" (a failed area: its first 40 failure lines, all with --detail; the rest in kit-tests-last.txt), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total.
  pytest's temp is <runtime>/tmp/kit-tests/<run> (--basetemp; removed on a pass, a failed run's kept FAIL_TEMP_HOURS); its kit copies link
  their .py / .pyc from <runtime>/tmp/kit-test-files (KIT_TESTS_STORE, one file per content, conftest.py store_link).
  Every run writes <runtime>/logs/kit-tests-last.txt, the area receipt <runtime>/logs/kit-tests-areas.jsonl (the pre-push gate reads it) and the
@@ -401,6 +401,15 @@ def drive_roots():
     return {r: set(os.listdir(r)) for r in roots if osp.isdir(r)}
 
 
+def root_line(kit=KIT, top=None):
+    """The kit root under test (its kitlib leads PYTHONPATH); a WARN when the caller's folder (top: its git top level) is another kit checkout
+    (a worktree running the live clone's kit_tests.py tests the live clone: its new tests never ran)."""
+    if top is None:
+        top = subprocess.run(['git', '-C', os.getcwd(), 'rev-parse', '--show-toplevel'], capture_output=True, text=True, encoding='utf-8').stdout.strip()
+    other = top and osp.normcase(osp.abspath(top)) != osp.normcase(osp.abspath(kit)) and osp.isfile(osp.join(top, 'kitlib', 'tests', 'kit_tests.py'))
+    return f'root: {kit}' + (f'; WARN your folder is the kit checkout {top}: to test it, run {osp.join(top, "kitlib", "tests", "kit_tests.py")}' if other else '')
+
+
 # ---- main
 def run_chunks(areas, o, out, runner=None):
     """An impact pick over kitTests.maxAreas: --area runs of at most that many areas, in turn (each counts for the push gate); -> the first non-zero exit, else 0."""
@@ -433,6 +442,8 @@ def run(argv=None, out=print):
         return 2 if e.code else 0
     if o.slow:
         os.environ['KIT_TESTS_SLOW'] = '1'
+    if not o.smoke:   # a chunk of a pick: printed once by the pick
+        out(root_line())
     have = area_files()
     full = o.full or 'all' in o.area or o.set_ == 'all' or (bool(os.environ.get('KIT_TESTS_FULL')) and not o.area and not o.set_ and not o.marker)
     named = [a for x in o.area for a in x.split(',') if a]
@@ -510,7 +521,7 @@ def run(argv=None, out=print):
     roots0, ram0 = drive_roots(), ram_used_pct()
     rt = run_temp()
     junit = osp.join(rt, 'junit.xml')
-    env = {**os.environ, 'KIT_TESTS_RUNNER': str(os.getpid()), 'KIT_TESTS_STORE': osp.join(osp.dirname(osp.dirname(rt)), 'kit-test-files'), 'GIT_CEILING_DIRECTORIES': os.pathsep.join(filter(None, [rt, os.environ.get('GIT_CEILING_DIRECTORIES')]))}   # a test's tmp dir never resolves to the kit's repo
+    env = {**os.environ, 'PYTHONPATH': os.pathsep.join(filter(None, [osp.join(KIT, 'kitlib'), PYTESTS, os.environ.get('PYTHONPATH')])), 'KIT_TESTS_RUNNER': str(os.getpid()), 'KIT_TESTS_STORE': osp.join(osp.dirname(osp.dirname(rt)), 'kit-test-files'), 'GIT_CEILING_DIRECTORIES': os.pathsep.join(filter(None, [rt, os.environ.get('GIT_CEILING_DIRECTORIES')]))}   # a test's tmp dir never resolves to the kit's repo
     try:
         proc = run_pytest(pytest_args(areas, files + [i for ids in smokes.values() for i in ids], markers, o.slow, o.detail, junit, first_fail=kind == 'pick', basetemp=osp.join(rt, 'tmp')), out, cwd=KIT, env=env)
     finally:

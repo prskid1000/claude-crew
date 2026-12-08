@@ -83,7 +83,7 @@ Only these dev paths need you (`workflows/buildy.js` handles the rest):
 | E11 | HEAL: guard block wrong, script crash, workaround, kit friction | spawn `kitty` (kind fix; K1-K3) |
 | E12 | LEARN: something cost time, failed or surprised you | `bossy.py learn -Skill <s> -Kind <kind> -Text "<what + fix>"`; 2x -> note (`kitbag.py note save "<when> -> <do>" --role <s> --why "<cost>"`); 3x -> script check / default |
 | E13 | SessionStart kit line (git state, gates, lint, stopped runs, retro/audit due) | stopped runs -> E3 + E1; uncommitted -> commit + push; behind -> `git pull --rebase` when idle; audit due -> spawn ONE `kitty` (kind audit); pulls live clone when idle, relays ASK list |
-| E14 | A new repo or stack joins | `crafty.py stack -Dir <module>`; wrong commands -> `.claude-stack.json`; conventions -> the org layer (crafty ship.md "Rule examples") |
+| E14 | A new repo or stack joins | `crafty.py stack -Dir <module>`; wrong commands -> `.claude-stack.json`; conventions -> the org layer (configuration.md "Rule examples") |
 | E15 | opsy reported `watch` (a deploy recorded), the nightly timer, or a watchy `ROLLBACK?` board msg | `watch`: one-shot timers (15 min, 2 h, 24 h), each spawning `watchy` kind window; nightly: one `watchy` kind sweep (model haiku); `ROLLBACK?` -> `decide ask` (roll back / fix forward / keep); the owner's answer -> `opsy` kind rollback |
 
 ## Change the kit (HEAL and extending)

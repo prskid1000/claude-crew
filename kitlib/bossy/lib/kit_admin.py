@@ -5,7 +5,7 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
 Sections: L20 helpers · L53 health · L72 mirrors · L145 org layer · L306 browser policy · L398 impact gate · L571 prepush ·
-  L658 land · L818 land train · L1403 weekly tests · L1512 state lint · L1544 precommit · L1600 health verb"""
+  L658 land · L818 land train · L1408 weekly tests · L1517 state lint · L1549 precommit · L1605 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -927,10 +927,15 @@ def train_lines():
     return out
 
 
-def lander_red(dir_, br):
-    """(red areas, files without a receipt) of the worktree's HEAD: what its own pre-push would ask before a solo push."""
+def lander_red(dir_, br, after=()):
+    """(red areas, files without a receipt) of the worktree's HEAD: what its own pre-push would ask before a solo push. -After producers:
+    only the files of the branch's own commits (a producer's commits are tested on its own branch)."""
     mb = _git1('merge-base', 'HEAD', 'origin/main', root=dir_)
-    pf = _git('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', mb, 'HEAD', root=dir_)[1] if mb else []
+    heads = [h for h in (_git1('rev-parse', '-q', '--verify', f'{b}^{{commit}}', root=dir_) for b in after if b) if h]
+    if mb and heads:
+        pf = sorted(set(_git('-c', 'core.quotepath=off', 'log', '--format=', '--name-only', '--no-renames', 'HEAD', f'^{mb}', *[f'^{h}' for h in heads], root=dir_)[1]))
+    else:
+        pf = _git('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', mb, 'HEAD', root=dir_)[1] if mb else []
     pb = {f: '' for f in pf}
     for ln in _git('-c', 'core.quotepath=off', 'ls-tree', '-r', 'HEAD', '--', *pf, root=dir_)[1] if pf else []:
         m = re.match(r'^\S+ blob (\w+)\t(.+)$', ln)
@@ -971,7 +976,7 @@ def land_board(agent, session, dir_, br, after, alone):
         print(f'LAND NOT READY {br}: {len(org)} org term(s) in its commits (the pre-push gate refuses them):', *org[:6], sep='\n  ')
         print('Remove them (reword or squash the commits), then land board again')
         return 1
-    red, miss = lander_red(dir_, br)
+    red, miss = lander_red(dir_, br, after)
     if miss or red:
         print(f"LAND NOT READY {br}: {f'no impact receipt for {len(miss)} file(s) ({chr(44).join(miss[:4])})' if miss else ''}"
               f"{'; ' if miss and red else ''}{f'area(s) {chr(44).join(red)} not green on HEAD' if red else ''}: "

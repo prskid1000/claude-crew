@@ -413,3 +413,16 @@ def test_ui_check_open_before_clicks(mods, monkeypatch, tmp_path):
     assert kt.cmd_ui_check([str(tmp_path / 'p.html'), '--widths', '900', '--open', 'runs,nosuch', '--click', '#b']) == 1
     assert calls[:9] == ['goto', 'goto', 'open runs', 'open nosuch'] + ['goto', 'goto', 'open runs', 'open nosuch', 'click #b'] and calls.count('open runs') == 4
     assert 'CLIP #nosuch: open failed: no section sec-nosuch' in out.getvalue() and 'CLIP #runs' not in out.getvalue()
+
+
+def test_lint_org_terms_absent_local_json_uses_the_prepush_list(mods, tmp_path, monkeypatch):   # tidy-21: a worktree has no kit.local.json
+    from _kit import notes
+    kt, _ = mods
+    absent = str(tmp_path / 'skills' / 'crafty' / 'kit.local.json')
+    monkeypatch.setenv('KIT_ORG_TERMS', 'acme,beta')
+    assert kt.org_terms_of(absent) == ['acme', 'beta']
+    monkeypatch.delenv('KIT_ORG_TERMS')
+    monkeypatch.setattr(notes, 'org_terms', lambda: [])
+    with pytest.raises(SystemExit) as e:
+        kt.org_terms_of(absent)
+    assert e.value.code == 2   # no list anywhere: a mistyped path never passes every file

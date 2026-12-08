@@ -2,7 +2,7 @@
 L1117-1869). The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L24 helpers · L176 shell parse · L229 ps parse · L435 guard state · L1894 entry"""
+Sections: L24 helpers · L176 shell parse · L229 ps parse · L435 guard state · L1903 entry"""
 import copy, json, os, re, sys, time
 import os.path as osp
 
@@ -441,6 +441,13 @@ class _Done(Exception):
 
 def _j(o):
     return json.dumps(o, ensure_ascii=False, separators=(',', ':'))
+
+
+def _is_kit_repo(repo, kit=None):
+    """True: -Repo names the kit (its path, or its folder name relative to wherever the command runs)."""
+    kit = kit or config.conf().kit
+    leaf = lambda p: re.split(r'[\\/]', str(p).rstrip('\\/'))[-1].lower()
+    return bool(kit) and leaf(repo) == leaf(kit)
 
 
 def _pool_size(repo):
@@ -1038,6 +1045,8 @@ class _Guard:
             m = re.search(r'''-Repo\s+(?P<r>"[^"]+"|'[^']+'|\S+)''', a, re.I)
             r = m.group('r').strip('\'"') if m else ''
             if not r or re.search(r'[$<{]', r):   # a variable or placeholder: unknown repo
+                continue
+            if _is_kit_repo(r):   # the kit has no pool (wt lease refuses it): `-Repo .claude` from the workspace is the kit
                 continue
             if _pool_size(r) > 0:
                 self.deny(f"kit guard: {r} has a worktree pool: {lease.replace('<repo>', r)}; a permanent tree on purpose: add -Override '<why>'")

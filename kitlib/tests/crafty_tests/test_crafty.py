@@ -67,6 +67,11 @@ def test_guard_main_checkout_edit(module_kit, tmp_path):   # lesson 2026-12-05: 
     assert got == ['True', 'False']
 
 
+def test_guard_wt_new_of_the_kit_skips_the_pool_rule():   # tidy-21: `wt new -Repo .claude` was denied (pool) though the kit has no pool
+    from crafty.lib import guard
+    assert guard._is_kit_repo('.claude', '/w/.claude') and guard._is_kit_repo('C:\\w\\.claude\\', '/w/.claude') and not guard._is_kit_repo('app', '/w/.claude')
+
+
 def test_guard_reviewer_impact_no_receipt(module_kit):   # lesson 2026-12-06: revy's flow --impact wrote the author's branch receipt
     c = 'python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/a.py 2>&1 && python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/b.py'
     hk = lambda at: json.dumps({'tool_name': 'Bash', 'cwd': module_kit, 'tool_input': {'command': c}, **at})

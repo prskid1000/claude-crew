@@ -75,11 +75,8 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
   repo and branch (all busy: queues); `wt release -Agent <id>` when done (uncommitted work -> WIP commit, or the patch file
   `wt lease -Branch` prints). Fix round, resume, handoff: lease the same branch again (never shared). `wt new` only for env,
   deploy merge, kit. Deps-differ warning -> `-LinkFrom <target checkout>`. `wt sync` before editing, every push, merging.
-- **Dependency stores:** one install per target, `<worktree root>/_deps-<repo>-<target>[-<product>]` (`/` as `-`), named in
-  `repos[].linkFromByTarget.<target>` (a path or list; older `linkFrom`); worktrees link, never copy or install. Make:
-  `git worktree add --detach <store> origin/<target>` + a frozen-lockfile install + the entry. Delete only an orphan (no
-  entry, no link: `bossy.py storage -Folders`); rename (no run live): `git worktree move` + the entry. Maven, Gradle, .NET:
-  the tool's user cache.
+- **Dependency stores:** worktrees link the `repos[].linkFromByTarget` stores, never copy or install (make, delete, rename:
+  `references/configuration.md` "Dependency stores").
 - **Gate:** `crafty.py check` (or `gate -Cmd "<cmd>"`); waits and kills are normal. Run it in the background (bounded, no
   stdin read, killed before `leave`), then Read its output (600 s foreground wait denied). Queued or running: do every step
   that does not need its result (other items' code, testing docs, MR text, tracker, other MRs, review fixes), wait only when

@@ -28,8 +28,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L44 coverage · L62 paths · L75 state · L123 the one name normaliser (owner 2026-11-25) · L304 kitlog · L422 load ·
-  L1040 lint · L1456 lint command · L1768 audit · L1900 registry · L1962 runOn · L2021 tools · L2109 parity · L2808 arch lint ·
-  L3045 prose · L3152 code · L3344 sections · L3469 budget · L3517 migrate · L3781 plugins · L3925 state lint · L4118 main"""
+  L1040 lint · L1456 lint command · L1774 audit · L1906 registry · L1968 runOn · L2027 tools · L2115 parity · L2814 arch lint ·
+  L3051 prose · L3158 code · L3350 sections · L3475 budget · L3523 migrate · L3787 plugins · L3931 state lint · L4124 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -1460,9 +1460,15 @@ def org_term_rx(terms):
                        0 if t.strip() != t.strip().lower() else re.I) for t in terms if isinstance(t, str) and t.strip() and not t.strip().startswith('<')]
 
 def org_terms_of(value):
-    """--org-terms: a kit.local.json (its orgTerms + every layer's of its kit, as pre-push) or a comma list."""
+    """--org-terms: a kit.local.json (its orgTerms + every layer's of its kit, as pre-push) or a comma list; an absent .json (a worktree has
+    no kit.local.json): the pre-push list (KIT_ORG_TERMS, else every settings layer's orgTerms)."""
     if value.lower().endswith('.json') and not osp.isfile(value):   # a mistyped path as a "term" passes every file
-        print(f'kitbag lint: --org-terms {value}: no such file', file=sys.stderr); sys.exit(2)
+        from _kit import notes
+        terms = [t for t in os.environ.get('KIT_ORG_TERMS', '').split(',') if t.strip()] or notes.org_terms()
+        if not terms:
+            print(f'kitbag lint: --org-terms {value}: no such file and no pre-push orgTerms', file=sys.stderr); sys.exit(2)
+        print(f'kitbag lint: --org-terms {value}: no such file; the pre-push list ({len(terms)} terms)', file=sys.stderr)
+        return list(terms)
     if not osp.isfile(value):
         return [x for x in value.split(',') if x.strip()]
     data, err = load_json(value)

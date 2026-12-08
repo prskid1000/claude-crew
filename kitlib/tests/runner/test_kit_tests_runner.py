@@ -65,6 +65,15 @@ def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):   # tidy-19: 6x fri
     assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or 1) == 1 and len(calls) == 1   # stops at the first red chunk
 
 
+def test_root_line_warns_when_run_from_another_kit_checkout(kt, tmp_path):   # tidy-21: a worktree ran the live clone's tests, new ones never ran
+    live, wt = tmp_path / 'live', tmp_path / 'wt'
+    for d in (live, wt):
+        (d / 'kitlib' / 'tests').mkdir(parents=True)
+        (d / 'kitlib' / 'tests' / 'kit_tests.py').write_text('')
+    assert kt.root_line(str(live), str(live)) == f'root: {live}' and kt.root_line(str(live), '') == f'root: {live}'
+    assert 'WARN your folder is the kit checkout' in kt.root_line(str(live), str(wt)) and kt.root_line(str(live), str(tmp_path)) == f'root: {live}'   # a product repo: no warn
+
+
 def test_junit_tables_and_pending(kt, tmp_path):
     x = tmp_path / 'j.xml'
     x.write_text('<testsuites><testsuite>'
