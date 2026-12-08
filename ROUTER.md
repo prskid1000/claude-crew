@@ -33,7 +33,7 @@ the **Target**. A mixed request is split and each part routed on its own.
 - One `devy` per brief area; `briefy` writes specs, briefs and contracts.
 - **Spec first** (`steps.buildy.spec: spec-first`; default `current`: AGENTS.md Dev flow): every coding task (R5 and R6) gets a
   `briefy` spec before any devy work or code edit (`by-size`: features, migrations and cross-repo changes only; the rest as
-  `current`); devy writes the testing-goals doc and the human testing doc after the code. A
+  `current`; `steps.buildy.tests: bdd`: the spec states each behaviour as Given/When/Then scenarios); devy writes the testing-goals doc and the human testing doc after the code. A
   product decision (user-visible behaviour the task does not state, or several valid ones) -> `bossy.py decide ask` first.
 - **Plan first** (owner 2026-12-07): after every `briefy` run (rule changes too) your next reply shows its `ownerSummary`
   (`<brief>.owner.md`: scope, split, decisions, briefy's own marked NEW; `bossy.py launch -Check -ArgsFile <args>` prints it)

@@ -16,7 +16,8 @@ const FLOW = `THE DEV FLOW = crafty SKILL.md steps 0-9 and your agent rules with
 // work mode (kitbag.py settings mode): steps.buildy.tests, steps.custom, steps.buildy.flow; today's defaults add nothing
 const CUSTOM = (p, w) => ls(((stepOf('steps.custom', null, {}) || {})[p] || {})[w])
 const FLOWOF = (a) => ls(stepOf('steps.buildy.flow', a, ['code', 'local', 'review', 'merge']))
-const modeNote = (a) => (stepOf('steps.buildy.tests', a, 'after') === 'test-first' ? `\nTEST-FIRST (steps.buildy.tests): ${K}/SKILL.md step 3 "Test-first": the failing tests and goals cases before product code, each run red and its FAIL recorded (devtools.py cases result <task> <case> FAIL <log>), then code to green.` : '') +
+const TST = (a) => stepOf('steps.buildy.tests', a, 'after')
+const modeNote = (a) => (['test-first', 'bdd'].includes(TST(a)) ? `\nTEST-FIRST (steps.buildy.tests ${TST(a)}): ${K}/SKILL.md step 3 "Test-first": ${TST(a) === 'bdd' ? "the cases and failing tests from the spec's Given/When/Then scenarios" : 'the failing tests and goals cases'} before product code, each run red and its FAIL recorded (devtools.py cases result <task> <case> FAIL <log>), then code to green, then refactor.` : '') +
  (['code', 'local', 'review'].some((p) => CUSTOM(p, 'pre').length || CUSTOM(p, 'post').length) ? `\nCUSTOM STEPS (steps.custom): at the code, local and review boundaries run python -X utf8 ${DEV} phase run -Phase <phase> -When <pre|post> -Dir <wt> -Task <task>; a DO line is yours to do; a blocking FAIL: fix it before the next phase.` : '')
 // args.phases: a devy goes on under 80% budget
 const GO = ' Under 80% of your budget (beat) go on yourself; at 80%: checkpoint, HANDOFF.'

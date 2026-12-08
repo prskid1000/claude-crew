@@ -25,7 +25,7 @@ def on():
 
 
 def test_first():
-    return DT.step('steps.buildy.tests', DT.CFG) == 'test-first'
+    return DT.step('steps.buildy.tests', DT.CFG) in ('test-first', 'bdd')
 
 
 def viewports():

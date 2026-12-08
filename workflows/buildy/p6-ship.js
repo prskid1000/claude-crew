@@ -34,6 +34,8 @@ async function askBlocking(a, r, open, decided) {
  return id
 }
 // a person's phase (steps.buildy.flow <phase>:person): ask, wait; changes -> a fix round with the person's words, asked again
+// approval = the bare option (A / approved, then ':' '-' or the line end); "A lot is broken" is a change request
+const PERSON_OK = (w) => /ANSWERED \S+:\s*(A|approved?)\s*(?:[:-]|$)/im.test(w)
 async function personGate(a, r, ph) {
  const what = ph === 'local' ? 'test the branch by hand (testing-goals doc)' : 'review the MRs'
  for (let round = 0; ; round++) {
@@ -43,7 +45,7 @@ async function personGate(a, r, ph) {
   decisions.push({ agent: a.id, item: mrs, decisionId: id, question: `${ph}:person` })
   say(a, `${ph}:person: waits for ${id}`)
   const w = (await waitAnswer(id, `person-${ph}:${a.id}`, WAIT_SLICES)) || ''
-  if (/ANSWERED \S+:\s*(A|approved?)\b/i.test(w)) return { rep: r }
+  if (PERSON_OK(w)) return { rep: r }
   if (!/ANSWERED \S+:\s*\S/i.test(w)) return { held: `${ph}:person ${id}: ${WAIT_STOP.get(id) || 'no answer within the wait'}` }
   if (round >= stepOf('steps.buildy.fix.rounds', a, 2) || !(await gate('Fix'))) return { held: `${ph}:person ${id}: changes asked after ${round} fix round(s): a person finishes it` }
   const said = w.replace(/^[\s\S]*?ANSWERED \S+:\s*/i, '').trim()
@@ -57,7 +59,7 @@ async function personGate(a, r, ph) {
 // steps.custom.merge.pre|post (crafty.py phase run): none set -> no step
 async function customSteps(a, r, w) {
  if (!CUSTOM('merge', w).length) return ''
- const s = await runStep(`python -X utf8 ${DEV} phase run -Phase merge -When ${w} -Dir '${ls(r.worktrees)[0] || '.'}'`, `custom-merge-${w}:${a.id}`, 'Fix', { ok: 'when it exits 0', whole: true })
+ const s = await runStep(`python -X utf8 ${DEV} phase run -Phase merge -When ${w} -Task '${AREA_TASK[a.id] || a.task || A.task || ''}' -Dir '${ls(r.worktrees)[0] || '.'}'`, `custom-merge-${w}:${a.id}`, 'Fix', { ok: 'when it exits 0', whole: true })
  say(a, `custom merge.${w}: ${s && s.ok ? 'ok' : 'FAIL'}`)
  return s && s.ok ? '' : `custom step merge.${w} failed: ${String((s && s.output) || 'no answer').slice(0, 300)}`
 }

@@ -19,10 +19,11 @@ def modes(tmp_path, monkeypatch):
         set_json(f, {})
     locks = {}
     monkeypatch.setattr(st, 'layer_file', lambda layer, kit=None: files[layer])
-    monkeypatch.setattr(st, 'org_config', lambda kit=None: {'_locks': dict(locks)} if locks else {})
+    org = {}
+    monkeypatch.setattr(st, 'org_config', lambda kit=None: {**org, **({'_locks': dict(locks)} if locks else {})})
     logged = []
     monkeypatch.setattr(md, 'kitlog', lambda stream, event='', fields=None, who=None: logged.append(fields))
-    md.files, md.locks, md.logged = files, locks, logged
+    md.files, md.locks, md.logged, md.org = files, locks, logged, org
     return md
 
 
@@ -33,28 +34,58 @@ def _read(md, n='personal'):
 
 def test_modes_use_writes_once_and_previous_undoes(modes):
     set_json(modes.files['personal'], {'steps': {'buildy': {'spec': 'by-size'}}, 'gitHost': 'x'})
-    rc, out = modes.use('careful')
+    rc, out = modes.use('bdd')
     p = _read(modes)
-    assert rc == 0 and p['steps']['buildy']['spec'] == 'spec-first' and p['steps']['pipeline']['ci'] == 'before-review', out
-    assert p['workModes']['active'] == 'careful' and p['workModes']['previous']['values']['steps.buildy.spec'] == 'by-size' and p['gitHost'] == 'x'
-    assert len(modes.logged) == 5 and all(e['via'] == 'mode' for e in modes.logged)
-    rc, out = modes.use('test-first')   # careful's keys go back to default: no residue
+    assert rc == 0 and p['steps']['buildy'] == {'spec': 'spec-first', 'tests': 'bdd'}, out
+    assert p['workModes']['active'] == 'bdd' and p['workModes']['previous']['values']['steps.buildy.spec'] == 'by-size' and p['gitHost'] == 'x'
+    assert len(modes.logged) == 2 and all(e['via'] == 'mode' for e in modes.logged)
+    rc, out = modes.use('tdd')   # bdd's spec key goes back to default: no residue
     p = _read(modes)
-    assert rc == 0 and p['steps']['buildy'] == {'tests': 'test-first'} and 'pipeline' not in p['steps'], out
+    assert rc == 0 and p['steps']['buildy'] == {'tests': 'test-first'}, out
     modes.use('previous')
     p = _read(modes)
-    assert p['workModes']['active'] == 'careful' and p['steps']['buildy']['spec'] == 'spec-first' and 'tests' not in p['steps']['buildy']
+    assert p['workModes']['active'] == 'bdd' and p['steps']['buildy'] == {'spec': 'spec-first', 'tests': 'bdd'}
+    modes.use('autonomous')   # today's flow: every mode key back to default
+    assert 'steps' not in _read(modes) or not _read(modes)['steps'].get('buildy')
+
+
+def test_modes_builtins_are_the_standard_practices(modes):
+    assert list(modes.builtin_modes()) == ['autonomous', 'tdd', 'bdd', 'spec-driven', 'code-review', 'qa-gated']
+    assert modes.builtin_modes()['autonomous']['set'] == {} and all(m['doc'] for m in modes.builtin_modes().values())
+    assert all(not modes.plan(n)['refused'] for n in modes.builtin_modes())   # every built-in passes the registry and flow checks
+
+
+def test_modes_keep_own_keys_and_gate_on_the_applied_value(modes):
+    # personal merge auto over org mr-only: a mode that does not set merge leaves it; resetting code-review's merge to the org's needs no gate
+    modes.org.update({'steps': {'buildy': {'merge': 'mr-only'}}})
+    set_json(modes.files['personal'], {'steps': {'buildy': {'merge': 'auto'}}})
+    rc, out = modes.use('tdd')
+    assert rc == 0 and _read(modes)['steps']['buildy'] == {'merge': 'auto', 'tests': 'test-first'}, out
+    rc, out = modes.interview(json.dumps({'merge': 'Agents (today)'}), 'mine')   # a kit-default answer is kept against the org value
+    assert rc == 0 and _read(modes)['steps']['buildy']['merge'] == 'auto', out
+    assert modes.interview('{}', 'previous')[0] == 1 and modes.interview('{}', 'a.b')[0] == 1
+
+
+def test_buildy_person_gate_approval_is_the_bare_option():
+    import re, subprocess
+    src = open(osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js'), encoding='utf-8').read()
+    line = re.search(r'^const PERSON_OK = .*$', src, re.M).group(0)
+    said = ['A: approved - go on', 'A', 'approved', 'B: changes', 'a few things: the total is wrong', 'A lot is broken', 'approve? no - the PDF']
+    js = f"{line}\nconsole.log(JSON.stringify({json.dumps(said)}.map((s) => PERSON_OK('ANSWERED d-1: ' + s))))"
+    out = subprocess.run(['node', '-'], input=js, capture_output=True, text=True, timeout=60)
+    assert json.loads(out.stdout) == [True, True, True, False, False, False, False], out.stderr
 
 
 def test_modes_use_refuses_lock_and_needs_gates(modes):
-    modes.locks['steps.buildy.debate'] = 'org rule'
-    rc, out = modes.use('careful')
-    assert rc == 1 and any('locked by the org' in x for x in out) and 'workModes' not in _read(modes)
+    modes.locks['steps.buildy.spec'] = 'org rule'
+    rc, out = modes.use('spec-driven')
+    assert rc == 1 and any('lock' in x for x in out) and 'workModes' not in _read(modes), out
     modes.locks.clear()
-    rc, out = modes.use('mr-only')
+    rc, out = modes.use('code-review')
     assert rc == 1 and any('--gates' in x for x in out) and any('GATE steps.buildy.merge' in x for x in out) and 'workModes' not in _read(modes)
-    rc, _ = modes.use('mr-only', gates=True)
-    assert rc == 0 and _read(modes)['steps']['buildy']['merge'] == 'mr-only'
+    rc, _ = modes.use('code-review', gates=True)
+    b = _read(modes)['steps']['buildy']
+    assert rc == 0 and b['merge'] == 'mr-only' and 'review:person' in b['flow']
 
 
 def test_modes_flow_problems_name_unsupported_orders(modes):
@@ -66,11 +97,12 @@ def test_modes_flow_problems_name_unsupported_orders(modes):
 
 
 def test_modes_interview_answers_set_keys_and_flow(modes):
-    sets, nxt, bad = modes.answers_to_set({'tests': 'Test-first', 'person': ['Review MRs', 'Test branch'], 'deploy': 'Batched ask', 'schedules': ['OS task']})
+    assert modes.answers_to_set({'plan': 'Never (today)', 'tests': 'BDD'})[0] == {'steps.buildy.spec': 'spec-first', 'steps.buildy.tests': 'bdd'}
+    sets, nxt, bad = modes.answers_to_set({'tests': 'TDD', 'person': ['Review MRs', 'Test branch'], 'deploy': 'Batched ask', 'schedules': ['OS task']})
     assert not bad and sets['steps.buildy.tests'] == 'test-first' and sets['deploy.trigger'] == 'ask'
     assert sets['steps.buildy.flow'] == ['code', 'local', 'local:person', 'review', 'review:person', 'merge'] and 'heartbeat install' in nxt[0]
     assert modes.answers_to_set({'merge': 'Maybe'})[2]
-    rc, out = modes.interview(json.dumps({'tests': 'Test-first', 'deploy': 'Batched ask'}))
+    rc, out = modes.interview(json.dumps({'tests': 'TDD','deploy': 'Batched ask'}))
     p = _read(modes)
     assert rc == 0 and p['workModes']['active'] == 'mine' and p['deploy']['trigger'] == 'ask' and p['steps']['buildy']['tests'] == 'test-first', out
 

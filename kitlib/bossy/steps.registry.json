@@ -35,8 +35,8 @@
  },
  "steps": {
   "steps.buildy.spec": { "class": "a", "default": "current", "modes": ["spec-first", "by-size", "current"], "reads": ["ROUTER.md"], "group": "Steps / buildy",
-   "doc": "spec-first: briefy writes a spec before every coding task; by-size: before features, migrations and cross-repo changes, after the code for the rest (ROUTER \"Spec first\")" },
-  "steps.buildy.tests": { "class": "a", "default": "after", "modes": ["test-first", "after"], "reads": ["kitlib/crafty/adapters/proof.py"], "group": "Steps / buildy" },
+   "doc": "spec-first: briefy writes a spec before every coding task; by-size: before features, migrations, cross-repo changes (ROUTER \"Spec first\")" },
+  "steps.buildy.tests": { "class": "a", "default": "after", "modes": ["test-first", "bdd", "after"], "reads": ["kitlib/crafty/adapters/proof.py"], "group": "Steps / buildy" },
   "steps.buildy.flow": { "class": "a", "default": ["code", "local", "review", "merge"], "type": "list", "reads": ["workflows/buildy.js"], "group": "Steps / buildy" },
   "steps.custom": { "class": "a", "default": {}, "type": "map", "reads": ["workflows/buildy.js"], "group": "Steps / buildy" },
   "testing.missingValueCase": { "class": "a", "default": "off", "modes": ["on", "off"], "reads": ["kitlib/crafty/adapters/proof.py"], "group": "Testing", "doc": "on: proof needs a run case with missing: true (an optional value left out, its fallback proven), or the goals doc's missingValue \"n/a: <why>\"" },

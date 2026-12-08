@@ -8,12 +8,12 @@ between those modes anytime", "test, manual review, code, test, manual review ..
   python -X utf8 kitlib/bossy/kitbag.py settings mode interview [--answers <json | file>] [--name <mode>]
 
 Inputs: built-ins BUILT_IN {doc, set}; the user's own personal workModes.saved.<name>. Outputs: kit.personal.local.json
-(one locked write: the mode's keys, keys other modes set back to default, workModes.active / previous), one params-changes line per key.
+(one locked write: the mode's keys, the active mode's other keys removed, workModes.active / previous), one params-changes line per key.
 use refuses (nothing written) an org-locked key, class c, a bad value or flow; deploy.* and class b keys need --gates (a class b off
 also --decision, as settings set); a machine-layer (kit.local.json) value of the same key still wins: printed. interview: the setup
 question rounds as JSON (the main session asks them with AskUserQuestion), --answers writes them as the user's mode and uses it.
 Exit codes: 0 ok · 1 refused · 2 usage.
-Sections: L25 modes · L187 interview
+Sections: L25 modes · L188 interview
 """
 import json, os, sys
 import os.path as osp
@@ -25,19 +25,18 @@ if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here
 # ---- modes: built-ins, plan, use, save
 PHASES = ('code', 'local', 'review', 'merge')   # agent phases, in the order buildy runs them today
 PERSON = ('local', 'review')   # phases a person can take (a hand-off before merge)
-# the built-in flow versions; default = every mode key back to its registry default (today's flow)
+# the built-in modes, one standard practice each (owner 2026-12-08: "standard modes + custom"); autonomous = the active
+# mode's keys removed (today's flow; the person's own keys stay)
 BUILT_IN = {
-    'default': {'doc': "today's flow: code, local loop, agent review with CI, agents merge", 'set': {}},
-    'careful': {'doc': 'spec first, CI green before review, more local and fix rounds, a debate on every split ask',
-                'set': {'steps.buildy.spec': 'spec-first', 'steps.pipeline.ci': 'before-review', 'steps.buildy.local.rounds': 2, 'steps.buildy.fix.rounds': 3, 'steps.buildy.debate': 'always'}},
-    'fast': {'doc': 'no spec, one local and one fix round, review findings advisory, no debate',
-             'set': {'steps.buildy.spec': 'current', 'steps.buildy.local.rounds': 1, 'steps.buildy.fix.rounds': 1, 'steps.buildy.review': 'advisory', 'steps.buildy.debate': 'off'}},
-    'test-first': {'doc': 'failing tests and goals cases first (red), then code to green', 'set': {'steps.buildy.tests': 'test-first'}},
-    'review-heavy': {'doc': 'agent review blocking, then a person reviews the MRs before merge',
-                     'set': {'steps.buildy.review': 'blocking', 'steps.buildy.flow': ['code', 'local', 'review', 'review:person', 'merge']}},
-    'manual-test-first': {'doc': 'a person tests the branch after the local loop, before the agent review and merge',
-                          'set': {'steps.buildy.flow': ['code', 'local', 'local:person', 'review', 'merge']}},
-    'mr-only': {'doc': 'agents raise MRs, a person merges every one', 'set': {'steps.buildy.merge': 'mr-only'}},
+    'autonomous': {'doc': "autonomous (today's default): agents code, test, review and merge", 'set': {}},
+    'tdd': {'doc': 'test-driven development: failing tests first (red), then code to green, then refactor', 'set': {'steps.buildy.tests': 'test-first'}},
+    'bdd': {'doc': 'behaviour-driven development: a spec of Given/When/Then scenarios first, tests from them (red), then code',
+            'set': {'steps.buildy.spec': 'spec-first', 'steps.buildy.tests': 'bdd'}},
+    'spec-driven': {'doc': 'spec-driven development: a spec and design before code, tests after the code', 'set': {'steps.buildy.spec': 'spec-first'}},
+    'code-review': {'doc': 'pull-request flow: a person reviews the MRs before merge; agents never merge',
+                    'set': {'steps.buildy.flow': ['code', 'local', 'review', 'review:person', 'merge'], 'steps.buildy.merge': 'mr-only'}},
+    'qa-gated': {'doc': 'QA-gated: a person tests the branch by hand before review, then review and merge',
+                 'set': {'steps.buildy.flow': ['code', 'local', 'local:person', 'review', 'merge']}},
 }
 
 
@@ -69,7 +68,7 @@ def active_mode():
 
 
 def mode_keys(modes=None):
-    """Every key any mode sets: a switch resets the ones the new mode leaves out (no residue of the old one)."""
+    """Every key any mode sets (mode save keeps the personal values of these)."""
     return sorted({k for m in (modes or all_modes()).values() for k in (m.get('set') or {})})
 
 
@@ -104,7 +103,8 @@ def plan(name, decision=''):
     cat, mine, mach = st.catalog(), st.raw_layer('personal'), st.raw_layer('machine')
     want = m.get('set') or {}
     out = {'changes': {}, 'rows': [], 'refused': []}
-    for key in sorted(set(mode_keys(modes)) | set(want)):
+    resid = set((modes.get(active_mode()) or {}).get('set') or {})   # only the mode in use is reset: the person's own keys stay
+    for key in sorted(resid | set(want)):
         to, now = want.get(key, st.REMOVE), cfg_at(mine, key)
         if to is not st.REMOVE:
             bad = st.check_value(key, to, decision, 'cli', 'personal') or ('; '.join(flow_problems(to)) if key == 'steps.buildy.flow' else '')
@@ -117,8 +117,9 @@ def plan(name, decision=''):
         if (now if to is st.REMOVE else to) == now and not (to is st.REMOVE and now is not None):
             continue
         out['changes'][key] = to
-        dflt = (cat.get(key) or {}).get('default')
-        moves = (dflt if to is st.REMOVE else to) != (dflt if now is None else now)   # a gate only when its value moves
+        base = cfg_at(st.org_config(), key)   # without a personal value the org value applies, else the registry default
+        base = (cat.get(key) or {}).get('default') if base is None else base
+        moves = (base if to is st.REMOVE else to) != (base if now is None else now)   # a gate only when the applied value moves
         out['rows'].append((key, now, None if to is st.REMOVE else to, _gate(key, cat) and moves, cfg_at(mach, key) is not None))
     return out
 
@@ -194,17 +195,18 @@ QUESTIONS = [
     [('plan', 'Spec', 'When should a spec be written before code?', [
         ('Never (today)', 'code from the brief; briefy only on request', {'steps.buildy.spec': 'current'}),
         ('Big changes', 'features, migrations, cross-repo work', {'steps.buildy.spec': 'by-size'}),
-        ('Always', 'a spec before every coding task', {'steps.buildy.spec': 'spec-first'})], False),
+        ('Always', 'spec-driven: a spec and design before every coding task', {'steps.buildy.spec': 'spec-first'})], False),
      ('tests', 'Tests', 'Tests first or after the code?', [
          ('After (today)', 'tests with or after the code', {'steps.buildy.tests': 'after'}),
-         ('Test-first', 'failing tests first, shown red, then code to green', {'steps.buildy.tests': 'test-first'})], False),
+         ('TDD', 'failing tests first, shown red, then code to green, then refactor', {'steps.buildy.tests': 'test-first'}),
+         ('BDD', 'Given/When/Then scenarios in a spec first, tests from them, then code', {'steps.buildy.tests': 'bdd', 'steps.buildy.spec': 'spec-first'})], False),
      ('review', 'Review', 'How do agent review findings act?', [
          ('Blocking (today)', 'blocking findings get fix rounds before merge', {'steps.buildy.review': 'blocking'}),
          ('Advisory', 'findings go to the MR Follow-ups, no fix round', {'steps.buildy.review': 'advisory'})], False),
      ('person', 'You step in', 'Where do you step in before merge?', [
-         ('Nowhere (today)', 'agents run every phase', {}),
-         ('Review MRs', 'you review after the agent review; changes -> a fix round', {'flow': 'review:person'}),
-         ('Test branch', 'you test the branch after the local loop', {'flow': 'local:person'})], True)],
+         ('Nowhere (today)', 'autonomous: agents run every phase', {}),
+         ('Review MRs', 'code-review: you review after the agent review; changes -> a fix round', {'flow': 'review:person'}),
+         ('Test branch', 'qa-gated: you test the branch after the local loop', {'flow': 'local:person'})], True)],
     [('ci', 'CI', 'CI and review order?', [
         ('Together (today)', 'pipelines run while the agent reviews', {'steps.pipeline.ci': 'with-review'}),
         ('CI first', 'a green pipeline before review', {'steps.pipeline.ci': 'before-review'})], False),
@@ -267,11 +269,9 @@ def interview(raw, name='mine'):
     sets, nxt, bad = answers_to_set(ans if isinstance(ans, dict) else {})
     if bad:
         return 1, ['interview refused, nothing written:'] + [f'  {b}' for b in bad]
-    st = _st()
-    dflt = {k: (steps_registry().get(k) or {}).get('default') for k in sets}
-    sets = {k: v for k, v in sets.items() if v != dflt.get(k) or k.startswith('deploy.')}
-    if name in builtin_modes():
-        return 1, [f'interview --name {name}: a built-in mode']
+    st = _st()   # every answer is kept, a kit-default one too: an org value must not override the person's choice
+    if name in builtin_modes() or name == 'previous' or not name.replace('-', '').isalnum():
+        return 1, [f'interview --name {name}: a built-in or bad name (letters, digits, -)']
     st.write_keys(st.layer_file('personal'), {f'workModes.saved.{name}': {'doc': 'from the setup interview', 'set': sets}})
     rc, lines = use(name, gates=True)
     return rc, lines + [f'next: {n}' for n in nxt]

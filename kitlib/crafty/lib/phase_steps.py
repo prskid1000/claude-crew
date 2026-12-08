@@ -11,7 +11,7 @@ from typing import Literal
 from _kit.config import setting
 from _kit.log import write_log
 
-PHASES = ('code', 'local', 'review', 'merge', 'deploy', 'test')
+PHASES = ('code', 'local', 'review', 'merge')   # the phases buildy calls; deploy (opsy) and test (testy): next
 TIMEOUT_SEC = 600
 
 
