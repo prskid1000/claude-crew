@@ -509,7 +509,7 @@ def mode_overlays(k):
     return {m: e['set'] for m, e in modes.items() if isinstance(e, dict) and isinstance(e.get('set'), dict) and keys & set(e['set'])}
 
 def start_rows(k, over=None):
-    """[(role, always, own)]: tokens a role loads at start: always-loaded files (CLAUDE.md, AGENTS.md, rules, local rules too) + every
+    """[(role, always, own)]: tokens a role loads at start: always-loaded files (CLAUDE.md, AGENTS.md, rules, local rules too; omitClaudeMd: none) + every
     skill description, then its agent file, its skill and its step-0 notes (note_tokens; over: one mode's values). Everything else loads
     later, through a pointer."""
     tok = lambda s: (len(s.encode('utf-8')) + 3) // 4

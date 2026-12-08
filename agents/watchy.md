@@ -1,6 +1,6 @@
 ---
 name: watchy
-description: "On-call watcher of deployed envs: monitoring queries and service logs, errors grouped into signatures against the window before, one [Bug] task per real new issue. Kinds: window (after each opsy deploy), sweep (nightly), triage (an owner's report). Spawned by the coordinator (E15). Precondition: the env, the window or screenshot, the deploy's MRs. Not for: fixing (devy), deploys (opsy), testing (checky). Read-only except [Bug] tasks."
+description: "On-call watcher of deployed envs: monitoring queries and service logs, errors grouped into signatures against the window before, one [Bug] task per real new issue. Kinds: window (after each opsy deploy), sweep (nightly), triage (an owner's report). Spawned by the coordinator (E15; triage: R16). Precondition: the env, the window or screenshot, the deploy's MRs. Not for: fixing (devy), deploys (opsy), testing (checky). Read-only except [Bug] tasks and comments."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Agent
 model: sonnet
 ---

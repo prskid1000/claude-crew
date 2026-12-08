@@ -159,16 +159,18 @@ def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch):
     monkeypatch.setattr(kb, 'start_standing', lambda k: 0)
     monkeypatch.setattr(kb, 'step0_roles', lambda *a: [])
     assert {r: a for r, a, _ in kb.start_rows(k)} == {'devy': 210, 'steppy': 10}   # skill descriptions 10 + CLAUDE.md + AGENTS.md
-    import json
-    ad = kb.plugin('admin')   # cost: each workflow step counts its own agent's always-loaded part
+
+
+def test_cost_run_sums_each_steps_own_always(monkeypatch, capsys):
+    import importlib, json
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    ad = importlib.import_module('kitbag').plugin('admin')
     monkeypatch.setattr(ad, 'start_rows', lambda k: [('devy', 210, 1), ('steppy', 10, 1)])
     monkeypatch.setattr(ad, 'load', lambda kit: None)
     monkeypatch.setattr(ad, 'workflow_calls', lambda kit: [{'wf': 'buildy', 'agentType': t, 'tokens': 5} for t in ('devy', 'steppy', 'steppy')])
-    import io, contextlib
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        assert ad.cmd_cost(['--json']) == 0
-    assert json.loads(buf.getvalue())[-1] == {'agent': 'run: buildy (3 steps)', 'always': 230, 'files': 15, 'total': 245}
+    assert ad.cmd_cost(['--json']) == 0
+    assert json.loads(capsys.readouterr().out)[-1] == {'agent': 'run: buildy (3 steps)', 'always': 230, 'files': 15, 'total': 245}
 
 
 def test_rule_or_decision_needs_owner_words(kit_env):
