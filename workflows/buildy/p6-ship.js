@@ -34,8 +34,10 @@ async function askBlocking(a, r, open, decided) {
  return id
 }
 // a person's phase (steps.buildy.flow <phase>:person): ask, wait; changes -> a fix round with the person's words, asked again
-// approval = the answer is one line: A / approved, alone or then : - . ! ( (decide wait's [Rationale] tags dropped); "A lot is broken" asks changes
-const PERSON_OK = (w) => /^(A|approved?)[ \t]*(?:[:\-.!(][^\n]*)?$/i.test(String(w).replace(/^[\s\S]*?ANSWERED \S+:[ \t]*/, '').trim().replace(/( \[(Rationale|scope word):[^\]]*\])+$/, ''))
+// an option is picked when the answer is one line: the option word alone or then : - . ! ( (decide wait's [Rationale] tags dropped);
+// "A lot is broken" or a second line is free text
+const PICKED = (w, words) => new RegExp(`^(${words})[ \\t]*(?:[:\\-.!(][^\\n]*)?$`, 'i').test(String(w).replace(/^[\s\S]*?ANSWERED \S+:[ \t]*/, '').trim().replace(/( \[(Rationale|scope word):[^\]]*\])+$/, ''))
+const PERSON_OK = (w) => PICKED(w, 'A|approved?')
 async function personGate(a, r, ph) {
  const what = ph === 'local' ? 'test the branch by hand (testing-goals doc)' : 'review the MRs'
  for (let round = 0; ; round++) {
@@ -78,7 +80,7 @@ ${ds.map((d) => `- ${d.finding}: ${of(d).problem} | devy: ${d.evidence}`).join('
   if (id) { decisions.push({ agent: a.id, item: d.finding, decisionId: id, question: q }); decided.set(d.finding, id) }
  }
  await Promise.all([...decided].filter(([k, v]) => ds.some((d) => d.finding === k) && !['A', 'B'].includes(v)).map(async ([k, id]) => {
-  const w = (await waitAnswer(id, `dispute-wait:${a.id}`, WAIT_SLICES)) || '', ch = (/ANSWERED \S+:\s*(A|devy)\b/i.test(w) && 'A') || (/ANSWERED \S+:\s*(B|revy)\b/i.test(w) && 'B')
+  const w = (await waitAnswer(id, `dispute-wait:${a.id}`, WAIT_SLICES)) || '', ch = (PICKED(w, 'A|devy') && 'A') || (PICKED(w, 'B|revy') && 'B')
   if (ch) decided.set(k, ch)
   else if (/ANSWERED \S+:\s*\S/i.test(w)) { decided.set(k, 'B'); said.set(k, w.replace(/^[\s\S]*?ANSWERED \S+:\s*/i, '').trim()) }
  }))
