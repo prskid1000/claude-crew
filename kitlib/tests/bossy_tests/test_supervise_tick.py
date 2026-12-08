@@ -428,7 +428,11 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatc
     assert [ka.on_main(e, str(w)) for e in ents] == [True, False, True]
     assert not ka.on_main(dict(ents[0], head='0' * 40), str(w)) and not ka.on_main(dict(ents[0], head=''), str(w))   # unknown head: kept
     assert ka.land_unboard() == 0 and [e['branch'] for e in ka.train_state()['boarded']] == ['kit/b'] and ka.train_state()['stopped']
-    assert ka.land_unboard('b') == 0 and not ka.train_state()['boarded'] and 'stopped' not in ka.train_state()   # empty: the stop goes
+    told = []
+    monkeypatch.setattr(ka, '_notify', lambda e, t: told.append((e.get('agent'), t)))
+    assert ka.land_unboard('b', 'org term') == 0 and not ka.train_state()['boarded'] and 'stopped' not in ka.train_state()   # empty: the stop goes
+    row = ka.train_state()['trains'][-1]['branches'][-1]   # never silent: a BOUNCED line with the why, the owner told
+    assert (row['branch'], row['result']) == ('kit/b', 'BOUNCED') and 'org term' in row['why'] and told[0][0] == 'b' and told[0][1].startswith('BOUNCED kit/b')
     g(w, 'checkout', '-q', '-B', 'redo', 'origin/main')
     (w / 'f.txt').write_text('b, redone\n')
     g(w, 'commit', '-qam', 'kit/b'), g(w, 'push', '-q', 'origin', 'redo:main'), g(w, 'fetch', '-q')
@@ -500,6 +504,17 @@ def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkey
     push['code'], sent[:] = 1, []
     ka.train_state(lambda s: s.update(boarded=[dict(ents[1])]))
     assert ka.run_train([dict(ents[1])]) is False and 'push refused' in ka.train_state()['stopped']['why'] and ka.train_state()['boarded']   # a gate refusal: stop, keep boarded
+    org = 'pre-push: BLOCKED - 2 problem(s):\n  ORG TERM    x.py: contains org term "acme"\n  ORG TERM    commit hbhbhbhb adds "acme": +x'
+    assert ka.gate_culprits(org, [dict(ents[0], files=['x.py']), dict(ents[1], files=['y.py'], commits=['hbhbhbhbff'])]) == \
+        {'kit/a': [org.splitlines()[1].strip()], 'kit/b': [org.splitlines()[2].strip()]}
+    assert ka.gate_culprits('  ORG TERM    z.py: contains org term "acme"', [dict(ents[0], files=['x.py'])]) == {}   # main's own file: nobody
+    calls = iter([1, 0])   # a's org term refuses the push: a bounces with the gate line, b lands on the rebuilt train
+    monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=next(calls), out=org.split('\n  ')[0] + '\n  ' + org.splitlines()[1], err=''))
+    monkeypatch.setattr(ka, 'train_test', lambda wt, areas: set())
+    sent[:] = []
+    ka.train_state(lambda s: s.update(boarded=[dict(e) for e in ents], stopped=None))
+    assert ka.run_train([dict(e) for e in ents]) is True and sent == ['BOUNCED kit/a', 'LANDED kit/b hbhbhbhbhbhb']
+    assert 'ORG TERM    x.py' in ka.train_state()['trains'][-1]['branches'][0]['why']
 
 
 def test_tick_pid_alive_checks_start():

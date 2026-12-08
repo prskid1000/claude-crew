@@ -4,8 +4,8 @@ Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | land board|t
 Land: `board` puts a ready branch on the train (a detached `land conduct` lands boarded branches together: one build, one test pass, bisect,
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
-Sections: L20 helpers · L53 health · L72 mirrors · L145 org layer · L306 browser policy · L398 impact gate · L562 prepush ·
-  L643 land · L800 land train · L1309 weekly tests · L1418 state lint · L1450 precommit · L1506 health verb"""
+Sections: L20 helpers · L53 health · L72 mirrors · L145 org layer · L306 browser policy · L398 impact gate · L571 prepush ·
+  L658 land · L818 land train · L1397 weekly tests · L1506 state lint · L1538 precommit · L1594 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -525,7 +525,14 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
             a_rel[a] = osp.relpath(hit[0], root).replace('\\', '/') if hit else ''
         return a_rel[a]
 
+    named_seen, tree_seen = {}, {}
+
     def named(a, f):
+        if (a, f) not in named_seen:
+            named_seen[a, f] = named_in(a, f)
+        return named_seen[a, f]
+
+    def named_in(a, f):
         if a not in a_txt:
             a_txt[a] = (jsonio.read_text(osp.join(root, rel(a))) or '') if rel(a) else ''
         if re.search(r'(?<![\w.-])' + re.escape(f.split('/')[-1]) + r'(?![\w-])', a_txt[a]):
@@ -546,15 +553,17 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
         t = str(r.get('tree') or '')
         if t == tree:
             return True
-        if t not in diffs:
-            c, o = diff(t, tree)
-            diffs[t] = ['?'] if c else o
-        return not [f for f in diffs[t] if f == '?' or f in (rel(a), 'kitlib/tests/conftest.py', 'kitlib/tests/kit_tests.py') or a in f_area.get(f, []) or named(a, f)
-                    or (strict and f.startswith('kitlib/') and f not in f_area and unmapped_hit(a, f))]   # strict: a kit file the pick never mapped
+        if (t, a) not in tree_seen:
+            if t not in diffs:
+                c, o = diff(t, tree)
+                diffs[t] = ['?'] if c else o
+            tree_seen[t, a] = not any(f == '?' or f in (rel(a), 'kitlib/tests/conftest.py', 'kitlib/tests/kit_tests.py') or a in f_area.get(f, []) or named(a, f)
+                                      or (strict and f.startswith('kitlib/') and f not in f_area and unmapped_hit(a, f)) for f in diffs[t])   # strict: a kit file the pick never mapped
+        return tree_seen[t, a]
     red = []
-    for a in need:
-        ok = [r for r in recs if isinstance(r.get('areas'), dict) and a in r['areas'] and a not in (r.get('reused') or []) and on_tree(r, a)]   # only a real run counts
-        if not ok or ok[-1]['areas'][a] != 'pass':
+    for a in need:   # the newest real run on a matching tree decides (newest first: 500 records x every diff file hung land board)
+        last = next((r for r in reversed(recs) if isinstance(r.get('areas'), dict) and a in r['areas'] and a not in (r.get('reused') or []) and on_tree(r, a)), None)
+        if not last or last['areas'][a] != 'pass':
             red.append(a)
     return red
 
@@ -620,17 +629,7 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
         other = [p for p in probs if p.get('code') != 'ORG-TERM']
         if other:
             print(f'pre-push: warning: kit-lint reports {len(other)} other problem(s) (python kitlib/bossy/kitbag.py lint)')
-        rx = []
-        for t in (t.strip() for t in terms):
-            stem = t.rstrip('*')
-            rx.append((t, re.compile(r'(?<![\w-])' + re.escape(stem) + ('' if t.endswith('*') else r'(?![\w-])'), 0 if stem != stem.lower() else re.I)))
-        for r0 in revs:
-            for line in _git('show', '--format=', '--unified=0', '--no-color', r0)[1]:
-                if not line.startswith('+') or line.startswith('+++'):
-                    continue
-                hit = next((t for t, x in rx if x.search(line)), None)
-                if hit:
-                    hits.append(f'ORG TERM    commit {r0[:8]} adds "{hit}": {line[:120]}')
+        hits += commit_org_terms(revs, terms)
     if hits:
         print(f'pre-push: BLOCKED - {len(hits)} problem(s):')
         for h in dict.fromkeys(hits):
@@ -638,6 +637,22 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
         print('Fix them (the kit is public and generic: org values belong in *.local.* files or localOnly paths), then push again.')
         return 1
     return 0
+
+
+def commit_org_terms(revs, terms, root=None):
+    """The pre-push 'ORG TERM commit <sha> adds' lines: an org term on an added line of any commit (prepush; land board refuses early)."""
+    rx, hits = [], []
+    for t in (t.strip() for t in terms if t.strip()):
+        stem = t.rstrip('*')
+        rx.append((t, re.compile(r'(?<![\w-])' + re.escape(stem) + ('' if t.endswith('*') else r'(?![\w-])'), 0 if stem != stem.lower() else re.I)))
+    for r0 in revs if rx else []:
+        for line in _git('show', '--format=', '--unified=0', '--no-color', r0, root=root)[1]:
+            if not line.startswith('+') or line.startswith('+++'):
+                continue
+            hit = next((t for t, x in rx if x.search(line)), None)
+            if hit:
+                hits.append(f'ORG TERM    commit {r0[:8]} adds "{hit}": {line[:120]}')
+    return hits
 
 
 # ---- land: one kit/* branch at a time rebases, tests and pushes main; FIFO lock entry with a board session (_kit.gate locks)
@@ -758,13 +773,16 @@ def land_gate(branch):
     return None
 
 
-def land(action: Literal['board', 'take', 'release', 'status', 'conduct', 'unboard'], *, agent='', session='', dir_='', after: list = None, alone: bool = False):
+def land(action: Literal['board', 'take', 'release', 'status', 'conduct', 'unboard'], *, agent='', session='', dir_='', after: list = None, alone: bool = False,
+         text=''):
     """Coordinate `bossy.py land` lock and train queue actions."""
     if action in ('take', 'board') and not (agent and session and dir_):
         cli.stop('usage: bossy.py land board|take -Agent <RUN-ID> -Session <board session> -Dir <kit worktree> [-After <branch,..>] [-Alone]'
-                 ' | release -Agent <RUN-ID> [-Session <s>] | status | conduct | unboard [-Agent <RUN-ID>]')
+                 " | release -Agent <RUN-ID> [-Session <s>] | status | conduct | unboard [-Agent <RUN-ID> -Text '<why>']")
     if action == 'unboard':
-        return land_unboard(agent)
+        return land_unboard(agent, text)
+    if action == 'conduct' and not os.environ.get(CONDUCTOR_ENV):   # by hand: detached, never in the caller's shell
+        return conduct_detached()
     if action == 'release' and not agent:
         cli.stop('usage: bossy.py land release -Agent <RUN-ID> [-Session <board session>]')
     br = _git1('rev-parse', '--abbrev-ref', 'HEAD', root=dir_) if dir_ else ''
@@ -929,10 +947,29 @@ def lander_red(dir_, br):
     return red, miss
 
 
+def land_wait_line(br):
+    """The line land board prints before its checks: who holds kit-land and what the train does (a call never sits silent)."""
+    from _kit import gate, locks
+    hd = (_with_main(lambda: land_line(gate.lock_state())) or [None])[0]
+    r = train_state().get('run') or {}
+    who = f"kit-land held by {hd.get('holder')} ({hd.get('branch')}) since {util.hhmm(hd.get('at'))}" if hd else 'kit-land free'
+    run = f"; train {r.get('phase')}" if proc.pid_alive(r.get('pid'), r.get('start')) else ''
+    busy = '; land-train.json locked by another process' if locks.lock_held(train_file()) else ''
+    return f'LAND WAITING {br}: checking impact receipts and green areas; {who}{run}{busy}'
+
+
 def land_board(agent, session, dir_, br, after, alone):
     """Board a clean, green-tested kit/* branch onto the land train and start conductor if idle."""
     if _git('status', '--porcelain', '-uno', root=dir_)[1]:
         print(f'LAND NOT READY {br}: uncommitted changes: crafty.py wt commit first')
+        return 1
+    print(land_wait_line(br), flush=True)
+    mb = _git1('merge-base', 'HEAD', 'origin/main', root=dir_)
+    terms = [t for t in os.environ.get('KIT_ORG_TERMS', '').split(',') if t.strip()] or list(util.need('_kit.notes:org_terms')())
+    org = commit_org_terms(_git('rev-list', f'{mb}..HEAD', root=dir_)[1] if mb else [], terms, root=dir_)
+    if org:   # the train's push would refuse it (pre-push ORG TERM): refused here, before it boards
+        print(f'LAND NOT READY {br}: {len(org)} org term(s) in its commits (the pre-push gate refuses them):', *org[:6], sep='\n  ')
+        print('Remove them (reword or squash the commits), then land board again')
         return 1
     red, miss = lander_red(dir_, br)
     if miss or red:
@@ -1000,8 +1037,9 @@ def drop_landed():
     return gone
 
 
-def land_unboard(agent=''):
-    """land unboard: -Agent drops that agent's entries; none drops entries already on origin/main. An empty train loses its stop."""
+def land_unboard(agent='', why=''):
+    """land unboard: -Agent drops that agent's entries (each a BOUNCED line with the why, its owner messaged); none drops entries
+    already on origin/main. An empty train loses its stop."""
     gone = drop_landed()
     if agent:
         r = train_state().get('run') or {}
@@ -1011,7 +1049,12 @@ def land_unboard(agent=''):
             out = [x for x in s.get('boarded') or [] if x.get('agent') == agent and x.get('branch') not in live]
             s['boarded'] = [x for x in s.get('boarded') or [] if x not in out]
             return out
-        gone += train_state(take)
+        took, tid = train_state(take), paths.kit_stamp()
+        for e in took:   # never silent: land status and the owner see who dropped it and why
+            msg = f"unboarded by land unboard -Agent {agent} ({why or 'no -Text given'}): fix, rebase on origin/main, land board again"
+            train_record(tid, util.now(), e, result='BOUNCED', why=msg)
+            _notify(e, f"BOUNCED {e.get('branch')}: {msg}")
+        gone += took
         for x in [x for x in train_state().get('boarded') or [] if x.get('agent') == agent]:
             print(f"LAND BUSY {x.get('branch')}: in the running train ({r.get('phase')}); unboard after it ends")
     cleared = train_state(lambda s: bool(s.pop('stopped', None)) if not s.get('boarded') else False)
@@ -1036,11 +1079,28 @@ def ensure_conductor():
         for brk in ([subprocess.CREATE_BREAKAWAY_FROM_JOB] if os.name == 'nt' else []) + [0]:   # out of the caller's job: outlives its shell
             try:
                 proc.spawn_hidden(cmd, group=os.name != 'nt', extra=brk, cwd=main_root(), stdin=subprocess.DEVNULL, stdout=log_fh,
-                                  stderr=subprocess.STDOUT)
+                                  stderr=subprocess.STDOUT, env=dict(os.environ, **{CONDUCTOR_ENV: '1'}))
                 break
             except OSError:   # a job that forbids breakaway
                 continue
     return ' (conductor started)'
+
+
+CONDUCTOR_ENV = 'KIT_LAND_CONDUCTOR'   # set on the detached conductor only: a hand-run `land conduct` starts one instead
+
+
+def conduct_detached():
+    """bossy.py land conduct by hand ('fix, then land conduct'): clear the stop, start the detached conductor (its output goes to
+    land-train.log, it outlives the caller's capped shell); a live one is left alone."""
+    r = train_state().get('run') or {}
+    if proc.pid_alive(r.get('pid'), r.get('start')):
+        print(f"LAND CONDUCTOR running (pid {r.get('pid')}, {r.get('phase')}): land status shows it")
+        return 0
+    stp = train_state(lambda s: s.pop('stopped', None)) or {}
+    started = ensure_conductor()
+    cleared = f" (cleared stop: {stp.get('why')})" if stp else ''
+    print(f"LAND CONDUCTOR{started or ': nothing boarded'}{cleared}; log {osp.join(main_path('logs'), 'land-train.log')}")
+    return 0
 
 
 def _say(*a):
@@ -1132,12 +1192,14 @@ def train_build(wt, entries):
         if _git('rev-list', '--merges', f"{base}..{e['head']}", root=wt)[1]:
             out.append((e, 'a merge commit in the branch: rebase it linear'))
             continue
+        pre = _git1('rev-parse', 'HEAD', root=wt)
         c, o = _git('cherry-pick', '--allow-empty', '--empty=drop', f"{base}..{e['head']}", root=wt, timeout=300)   # drop: an -After producer's commits already on
         if c:
             _git('cherry-pick', '--abort', root=wt)   # back to the train before this branch
             out.append((e, f"conflict cherry-picking onto origin/main + the train ({(o or [''])[-1][:160]}): rebase on origin/main, fix, land board again"))
             continue
         e['tip'] = _git1('rev-parse', 'HEAD', root=wt)
+        e['commits'] = _git('rev-list', f"{pre}..{e['tip']}", root=wt)[1]   # its train shas: a pre-push line naming one blames this branch
         e['files'] = _git('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', base, e['head'], root=wt)[1]
     return out
 
@@ -1198,6 +1260,21 @@ def gate_areas(text):
     return [a.strip() for a in m.group(1).split(',') if a.strip()] if m else []
 
 
+def gate_culprits(text, kept):
+    """{branch: [pre-push lines]} for a refusal whose ORG TERM / ORG PATH / LOCAL FILE lines name a file a kept entry changes or
+    a train commit it brought; a line no entry owns (main itself) blames nobody."""
+    out = {}
+    for ln in (x.strip() for x in (text or '').splitlines()):
+        m = re.match(r'^(?:ORG TERM|ORG PATH|LOCAL FILE)\s+(?:commit ([0-9a-f]{7,40}) adds|([^:\s]+)(?::| is ))', ln)
+        if not m:
+            continue
+        for e in kept:
+            if (m.group(1) and any(c.startswith(m.group(1)) for c in e.get('commits') or [])) or (m.group(2) and m.group(2) in (e.get('files') or [])):
+                out.setdefault(e['branch'], []).append(ln)
+                break
+    return out
+
+
 def train_push(wt):
     """git push origin HEAD:main; a network error (TRANSIENT_PUSH) retries after each PUSH_BACKOFF_SEC wait; -> the last result."""
     for wait in (*PUSH_BACKOFF_SEC, None):
@@ -1209,6 +1286,21 @@ def train_push(wt):
     return r
 
 
+def train_record(tid, t0, e, **row):
+    """The entry leaves the boarded list and joins train tid's record in one write (its wait ends here; land status shows it)."""
+    row = dict(branch=e['branch'], agent=e.get('agent'), session=e.get('session'), at=paths.kit_stamp(), **row)
+
+    def put(s):
+        s['boarded'] = [x for x in s.get('boarded') or [] if not (x.get('branch') == e['branch'] and x.get('head') == e.get('head'))]   # a re-board stays
+        ts = list(s.get('trains') or [])
+        if not ts or ts[-1].get('id') != tid:
+            ts.append(dict(id=tid, at=tid, branches=[]))
+        ts[-1]['branches'].append(row)
+        ts[-1]['minutes'] = round((util.now() - t0).total_seconds() / 60)
+        s['trains'] = ts[-20:]
+    train_state(put)
+
+
 def run_train(train):
     """One train: build, test the red areas, retry once, bisect, bounce, push ff; False = stopped (main red, no test result, push refused)."""
     t0, wt, tid = util.now(), _train_wt(), paths.kit_stamp()
@@ -1217,18 +1309,7 @@ def run_train(train):
     _git('fetch', '-q', 'origin', root=main_root(), timeout=180)
 
     def record(e, **row):
-        """The entry leaves the boarded list and joins this train's record in one write (its wait ends here)."""
-        row = dict(branch=e['branch'], agent=e.get('agent'), session=e.get('session'), at=paths.kit_stamp(), **row)
-
-        def put(s):
-            s['boarded'] = [x for x in s.get('boarded') or [] if not (x.get('branch') == e['branch'] and x.get('head') == e['head'])]   # a re-board stays
-            ts = list(s.get('trains') or [])
-            if not ts or ts[-1].get('id') != tid:
-                ts.append(dict(id=tid, at=tid, branches=[]))
-            ts[-1]['branches'].append(row)
-            ts[-1]['minutes'] = round((util.now() - t0).total_seconds() / 60)
-            s['trains'] = ts[-20:]
-        train_state(put)
+        train_record(tid, t0, e, **row)
 
     def bounce(e, why):
         kept.remove(e)
@@ -1249,6 +1330,7 @@ def run_train(train):
             bounce(e, why)
         if not kept:
             break
+        _phase('pick areas')
         red, f_area = train_areas(wt)
         if red is None:
             return stop('kitbag.py flow --impact-diff failed on the train tree')
@@ -1292,6 +1374,12 @@ def run_train(train):
                 if c:
                     bounce(c, f"area(s) {','.join(sorted(failed))} fail with this branch (pre-push gate): python -X utf8 kitlib/tests/kit_tests.py --area {','.join(sorted(failed))} after a rebase, then land board again")
                 continue   # green now: the same tree pushes with its fresh records
+            owned = gate_culprits((r.out or '') + (r.err or ''), kept)
+            if owned:   # org term / org path / local file: its branch bounces with the gate's lines, the rest rebuild and push
+                for e in [x for x in list(kept) if x['branch'] in owned]:
+                    bounce(e, f"push refused by the pre-push gate: {'; '.join(owned[e['branch']])[:400]}: fix, rebase on origin/main, land board again")
+                pushes -= 1
+                continue
             _git('fetch', '-q', 'origin', root=main_root(), timeout=180)
             if pushes > 2 or _git1('rev-parse', 'origin/main', root=wt) == om:   # main did not move: a gate refused it
                 return stop(f"push refused: {((r.out or '') + (r.err or '')).strip()[-300:]}")
