@@ -1,5 +1,6 @@
 # Lead steps (pokey; checky lead, a test-only run; bossy T1-T4)
-Sections: L39 Lead notes file and human testing · L54 Coordinator · L62 Note audit · L77 testy.js args
+Sections: L40 Lead notes file and human testing · L55 Coordinator · L63 Note audit · L78 testy.js args
+
 Read by `checky` lead, the coordinator and a person testing by hand (H0-H3); never by testers and verifiers.
 
 - L0. Machine setup once: `bossy.py setup -WriteLocal` (writes targets.local.json), `npm install` in this folder,
