@@ -14,7 +14,7 @@
   python -X utf8 kitlib/bossy/kitbag.py note edit <id> [--text --why --kind --load --role --phase --project --repos --paths --area --when | --no-when
          --protect | --no-protect --ok] [--source owner]
   python -X utf8 kitlib/bossy/kitbag.py note why [<id>] [--role <a,b> --phase <p> --project <p>]   # what loads at step 0, what the cap cut
-  python -X utf8 kitlib/bossy/kitbag.py note fold (a kit worktree, /tidy) · push (the org repo's notes/) · migrate kit|org | memory [<dir>] | repo <spec.json> (one-shot)
+  python -X utf8 kitlib/bossy/kitbag.py note fold (a kit worktree, /tidy) · push (the org repo's notes/) · migrate kit|org | memory [<dir>] | repo <spec.json> | rules <file.md>... [--project <p>] (one-shot)
   python -X utf8 kitlib/bossy/kitbag.py note render <repo folder> [--check] [--repo <name>]   # CLAUDE.md (<= 2 KB) + area files from its notes
 
 Kinds: rule, decision, lesson (default), fact, preference. Load: start (default: step 0 of its roles), find (only `note find`), always
@@ -24,7 +24,7 @@ machine; --level kit refuses an org term. A kit note saved on the live clone wai
 /tidy folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
 term, secret, a rule or decision not from the owner: bossy.py decide ask); a SAVED text a retired note held adds REGRESSION <id> (kitty step 7).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L33 cli · L148 lint
+Sections: L33 cli · L150 lint
 """
 import os
 import os.path as osp
@@ -111,6 +111,8 @@ def cmd_note(a):
         return done(notes.tidy(int(days or 0), '--apply' in flags))
     if verb == 'migrate' and args[:1] == ['repo']:
         return done(notes.import_repo(args[1] if len(args) > 1 else '', KIT_DIR))
+    if verb == 'migrate' and args[:1] == ['rules']:
+        return done(notes.migrate_rules(args[1:], s('--project'), KIT_DIR))
     if verb == 'migrate':
         return done(notes.migrate(args[0] if args else '', src=args[1] if len(args) > 1 else ''))
     if verb == 'render':

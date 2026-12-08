@@ -218,6 +218,21 @@ def test_memory_migrate_maps_levels_and_counts(kit_env, tmp_path):
     assert 'memory: 6 in, 0 notes, 4 already there' in notes.migrate('memory', src=str(tmp_path))[1]   # a rerun writes nothing twice
 
 
+def test_rules_migrate_keeps_globs_and_derives_repos(kit_env, tmp_path):
+    from _kit import notes
+    (tmp_path / 'repo-wide.md').write_text('---\npaths:\n  - "**/*shop-api/**"\n  - "**/blog-web/**"\n---\n\n# Repo rules\n\n- one\n', encoding='utf-8')
+    (tmp_path / 'by-file.md').write_text('---\npaths:\n  - "**/*.sql"\n  - "**/shop-api/**"\n---\n- two\n', encoding='utf-8')
+    (tmp_path / 'plain.md').write_text('- three\n', encoding='utf-8')
+    rc, msg = notes.migrate_rules([str(tmp_path / f) for f in ('repo-wide.md', 'by-file.md', 'plain.md')], 'shop')
+    assert rc == 0 and msg.endswith('rules: 3 in, 3 notes, 0 dropped') and not list(tmp_path.glob('*.md')), msg
+    got = {n['id']: n for n in notes.load_all()}
+    assert got['repo-wide']['repos'] == ['shop-api', 'blog-web'] and got['repo-wide']['paths'] == [] and got['repo-wide']['body'].startswith('# Repo rules')
+    assert got['by-file']['repos'] == [] and got['by-file']['paths'] == ['**/*.sql', '**/shop-api/**']   # one file-level glob: all kept as written
+    assert got['plain']['load'] == 'always' and all(n['kind'] == 'rule' and n['protect'] and n['level'] == 'project' for n in got.values() if n['id'] in ('repo-wide', 'by-file', 'plain'))
+    (tmp_path / 'by-file.md').write_text('- again\n', encoding='utf-8')
+    assert notes.migrate_rules([str(tmp_path / 'by-file.md')])[0] == 2   # a taken id: refused, the file stays
+
+
 def test_pending_folds_into_worktree_notes(kit_env, monkeypatch):
     from _kit import notes
     rc, msg = notes.save('alpha beta gamma delta epsilon', ['devy'])

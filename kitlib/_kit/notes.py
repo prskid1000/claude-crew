@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L321 hook · L496 write · L793 tidy · L925 migrate · L1160 render"""
+Sections: L16 model · L161 select · L321 hook · L496 write · L793 tidy · L927 migrate · L1186 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -815,15 +815,17 @@ def fold(kit=None):
 
 
 def push(kit=None):
-    """(rc, message): commit and push the org layer's notes/ (org and project facts live only in the private org repo)."""
+    """(rc, message): commit and push the org layer's notes/ and the rule files migrated out of rules/ (org and project facts: the private org repo only)."""
     org = config.org_dir(kit)
     if not osp.exists(osp.join(org, '.git')):
         return 1, f'note push: {org} is no git checkout (no org layer: org notes stay in <state>/notes/org/)'
     old = ('LESSONS.md', 'LESSONS.md.lock')   # the migrated store: its deletion goes with the notes
-    st = proc.git(org, 'status', '--porcelain', '--', 'notes', *old)
-    if not st.out.strip():
+    st = proc.git(org, 'status', '--porcelain', '--', 'notes', *old, 'rules')
+    gone = re.findall(r'(?m)^ D (rules/\S+\.md)$', st.out)   # a rule file note migrate rules moved; an edited rule file stays out
+    rows = [x for x in st.out.strip().split('\n') if x.strip() and (not x[3:].startswith('rules/') or x[3:] in gone)]
+    if not rows:
         return 0, 'note push: nothing to commit'
-    n, what = len(st.out.strip().split('\n')), ['notes'] + [f for f in old if re.search(rf'(?m) {re.escape(f)}$', st.out)]
+    n, what = len(rows), ['notes'] + [f for f in old if re.search(rf'(?m) {re.escape(f)}$', st.out)] + gone
     for step in (('add', '-A', '--', *what), ('commit', '-m', f'docs(notes): {n} note file(s) changed', '--', *what), ('pull', '--rebase'), ('push',)):
         r = proc.git(org, *step)
         if r.code:
@@ -1017,6 +1019,30 @@ def migrate_memory(src, kit=None):
     drop = tot[0] - tot[1] - tot[2] - tot[3]
     out.append(f'memory: {tot[0]} in, {tot[1]} notes, {tot[2]} already there, {tot[3]} refused, {drop} dropped')
     return (1 if drop else 0), '\n'.join(out)
+
+
+def migrate_rules(files, project='', kit=None):
+    """(rc, message): harness rule files (org layer rules/<f>.md) -> one protected rule note each (id = file name, the body whole), path with
+    the paths: globs (all `**/*<repo>/**`: repos), else always; project level with <project>, else org; a migrated file is removed."""
+    k, taken, out, got = kit or paths.KIT_DIR, {n['id'] for n in load_all(kit)}, [], 0
+    src = [f if osp.isabs(f) else osp.join(config.org_dir(k), 'rules', f) for f in files]
+    bad = [f for f in src if not f.endswith('.md') or not osp.isfile(f)] + [f for f in src if osp.splitext(osp.basename(f))[0] in taken]
+    if not src or bad:
+        return 2, f"note migrate rules <file.md>... [--project <p>]: {', '.join(bad) or 'no file'} missing, not .md, or its id taken"
+    for f in src:
+        text = (jsonio.read_text(f) or '').replace('\r', '')
+        m = re.match(r'^---\n(.*?)\n---[ \t]*\n?(.*)$', text, re.S)
+        gl = re.findall(r'(?m)^\s*-\s*["\']?([^"\'\n]+?)["\']?\s*$', m.group(1)) if m else []
+        repos = [re.match(r'^\*\*/\*?([\w.-]+)/\*\*$', g) for g in gl]
+        day, nid = today(), osp.splitext(osp.basename(f))[0]
+        n = dict(id=nid, kind='rule', load='path' if gl else 'always', roles=[], phases=[], repos=[r.group(1) for r in repos] if gl and all(repos) else [],
+                 paths=[] if gl and all(repos) else gl, project=proj_slug(project), source=f'migrated:rules/{osp.basename(f)}', status='ok', protect=True,
+                 created=day, updated=day, hits=1, body=(m.group(2) if m else text).strip())
+        _write(osp.join(folder('project' if project else 'org', project, k)[0], nid + '.md'), n)
+        os.remove(f)
+        got += 1
+        out.append(f"rules/{osp.basename(f)} -> {'project' if project else 'org'}/{nid} ({n['load']}; repos {n['repos'] or '-'}; paths {n['paths'] or '-'})")
+    return 0, '\n'.join(out + [f'rules: {len(src)} in, {got} notes, {len(src) - got} dropped'])
 
 
 def migrate(what, kit=None, src=''):
