@@ -73,24 +73,27 @@ const fallbackOk = (lt, r) => (lt.fallback !== 'unit' || unitRan(lt.unitRun)) &&
 // BLOCKED, a FAIL beyond env gaps; with a: a code area's NONE, no decide id or fallback
 const noneGated = (lt, a, r) => !!a && !!lt && lt.status === 'NONE' && !['doc', 'spike', 'repro'].includes(a.kind) && !fallbackOk(lt, r)
 const RULE_WAIVED = {}
-// NONE's decide ids, in turn: the devy's own, the area's / run's args.localWaiver, the record made from steps.buildy.localWaiverRule
+// NONE's decide ids, in turn: the devy's own, the area's / run's args.localWaiver, ruleWaiver's find or record
 const noneIds = (lt, a) => [lt.decisionId, a.localWaiver, A.localWaiver, RULE_WAIVED[a.id]].filter((x, i, l) => DEC_ID.test(x) && l.indexOf(x) === i)
 const holdsMerge = (lt, a, r) => !!lt && (lt.status === 'BLOCKED' || (lt.status === 'FAIL' && !lt.envGap) || (noneGated(lt, a, r) && !noneIds(lt, a).length))
-// no id passes: the configured standing rule is the owner's word, recorded once per area
+// no id passes: a proof word recorded on the area or run (a waiver the devy never copied, 2026-12-08), else the configured
+// standing rule as the owner's word, recorded; once per area
 async function ruleWaiver(lt, a, r) {
  const rule = String(CFG.localWaiverRule || '').replace(/[^\w-]/g, '')
- if (!rule || !noneGated(lt, a, r) || a.id in RULE_WAIVED) return
- RULE_WAIVED[a.id] = ''
+ if (!noneGated(lt, a, r) || a.id in RULE_WAIVED) return
+ RULE_WAIVED[a.id] = await noneWordOk(a, r, '')
+ if (RULE_WAIVED[a.id]) return say(a, `localTest NONE without a decisionId: recorded proof word ${RULE_WAIVED[a.id]}`)
+ if (!rule) return
  const out = String(((await runStep(`python -X utf8 ${ORCH} decide record -Rule '${rule}' -Item '${String(a.id).replace(/['"`$\r\n]/g, '')}' -Run ${RUN} -NoPublish`, `rule-waiver:${a.id}`, 'Review', { ok: 'when it prints RECORDED' })) || {}).output || '').trim()
  const id = (/^RECORDED (\S+)/.exec(out) || [])[1]
  if (id) { RULE_WAIVED[a.id] = id; say(a, `localTest NONE without a decisionId: standing rule ${rule} recorded as ${id}`) } else say(a, `localTest NONE, standing rule ${rule} not recorded (${out.slice(0, 200)})`)
 }
-// NONE: a person's word on this area
+// NONE: a person's word on this area or run (no id: any proof word on them) -> its id, '' when none
 async function noneWordOk(a, r, id) {
- const its = [a.id, a.task, AREA_TASK[a.id], a.branch, ...ls(a.branches), ...String(a.items).split(','), ...r.mrs.flatMap((x) => repoNames(x).map((n) => `${n}!${(/(\d+)\/?$/.exec(nu(x.url)) || [])[1]}`))]
- const out = String(((await runStep(`python -X utf8 ${ORCH} decide check -Id ${id} -Gate 'merge,scope,other,proof' -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD' })) || {}).output || '').trim()
- if (!/^WORD /.test(out)) say(a, `localTest NONE, decisionId ${id} refused (${out.slice(0, 200)})`)
- return /^WORD /.test(out)
+ const its = [a.id, a.task, AREA_TASK[a.id], a.branch, ...ls(a.branches), ...String(a.items).split(','), RUN, ...r.mrs.flatMap((x) => repoNames(x).map((n) => `${n}!${(/(\d+)\/?$/.exec(nu(x.url)) || [])[1]}`))]
+ const out = String(((await runStep(`python -X utf8 ${ORCH} decide check ${id ? `-Id ${id} -Gate 'merge,scope,other,proof'` : '-Gate proof'} -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD' })) || {}).output || '').trim()
+ if (!/^WORD /.test(out)) say(a, `localTest NONE, ${id ? `decisionId ${id} refused` : 'no recorded proof word'} (${out.slice(0, 200)})`)
+ return (/^WORD (\S+)/.exec(out) || [])[1] || ''
 }
 async function mergeHeld(lt, a, r) {
  if (!noneGated(lt, a, r)) return holdsMerge(lt, a, r)

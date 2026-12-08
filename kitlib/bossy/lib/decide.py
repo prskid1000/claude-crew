@@ -1,7 +1,7 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision · 2 usage.
-Sections: L18 helpers · L86 ask · L132 list · L155 answer · L214 wait · L233 record · L275 check · L379 verb"""
+Sections: L23 helpers · L115 ask · L161 list · L184 answer · L253 wait · L272 record · L315 check · L428 verb"""
 import os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -13,6 +13,11 @@ GATES = ('deploy', 'merge', 'premerge', 'close', 'rollback', 'secret', 'data', '
 OUT = 'bossy.lib.outcomes'          # area supervise: lib/outcomes.py
 PG = 'crafty.lib.process_gates'     # area crafty: lib/process_gates.py
 TI = 'crafty.lib.task_items'        # area crafty: lib/task_items.py
+# who checks a recorded word, printed by record: one owner yes was recorded 3 times under secret / deploy (dec-set-website-4..6)
+CONSUMERS = {'deploy': " (opsy step 1; env config: the deployed-env guard, KIT_DECISION=<id> on a command naming the item)",
+             'secret': " (opsy: a secret store move only; env vars or env options are gate deploy, the guard refuses this word)",
+             'scope': " (wt commit -ScopeOk <id>, devtools.py mr --scope-ok <id>: the item's task id, branch or MR)",
+             'proof': " (devtools.py finish / precheck PROOF; buildy local-test waiver: the area's task, branch, MR or run)"}
 
 
 # ---- helpers: records, notes, publish
@@ -74,6 +79,30 @@ def option_parts(options):
     shell) splits only before '<key>:'."""
     vals = [str(o) for o in options or [] if str(o).strip()]
     return [p.strip() for o in vals for p in (re.split(r',(?=\s*[A-Za-z0-9]+\s*:)', o) if len(vals) == 1 else [o]) if p.strip()]
+
+
+def item_keys(xs, tasks=None):
+    """An item's task id, branch and MR refs (lowercase): a scope word on one counts for all (a branch names its task tag,
+    tracking maps a task to its MRs); tasks: read_tracking()['tasks'], read here when None."""
+    rx, keys = util.task_tag_rx(), set()
+    for x in (str(v or '').strip() for v in xs or []):
+        if not x:
+            continue
+        keys.add(x.lower())
+        if re.search(r'!\d+$|/(merge_requests|pulls?|pull-requests)/\d+', x):
+            keys.add(str(util.mr_ref(x)).lower())
+        m = re.search(rx, x) if rx else None
+        if m:
+            keys.add(str(m.groupdict().get('id') or m.group(0)).lower())
+    for t, tr in (jsonio.read_tracking()['tasks'] if tasks is None else tasks).items():
+        mrs = {str(m).lower() for m in ((tr or {}).get('mrs') or [])}
+        if str(t).lower() in keys or mrs & keys:
+            keys |= mrs | {str(t).lower()}
+    return keys
+
+
+def _rec_keys(rec, tasks):
+    return item_keys([rec.get('item'), rec.get('task'), *(rec.get('mrs') or []), *(rec.get('branches') or [])], tasks)
 
 
 def _track_decision(task, did):
@@ -189,7 +218,17 @@ def _answer(d, a, crew):
         deny = r"(?i)\b(split|hold|revert|separate|no|not|don'?t|deny|reject|refuse|never|keep|drop|skip|remove|exclude|decline|undo|without|narrow)\b"
         as_is = bool(pick) and bool(re.search(r'\bmerge\b.{0,30}\bas is\b', str(pick.get('description') or ''), re.I))
         yes = re.search(r'(?i)\b(record|approve|allow|widen|yes|ok|add|update|include|accept|change|extend)\b', said) or as_is
-        if not re.search(deny, said) and ((yes and (pick or not re.search(deny, ans))) or (re.search(r'(?i)\bscope[- ]?ok\b', ans) and not re.search(deny, ans))):
+        tasks = jsonio.read_tracking()['tasks']
+        want = item_keys([sc_item, o.get('task'), *(o.get('mrs') or []), *sc_br], tasks)
+        named = {x.lower() for x in re.findall(r'\b(?:dec(?:-[a-z0-9]+)+|d-\d{8,}-[\w-]+)\b', ans, re.I)} - {i.lower()}
+        had = next((r for r in reversed(_all(d)) if r.get('gate') == 'scope' and r.get('status') == 'answered' and not re.search(crew, str(r.get('by') or ''))
+                    and (str(r.get('id') or '').lower() in named or want & _rec_keys(r, tasks))), None)
+        free_yes = re.search(r'(?i)\bscope[- ]?(ok|allowed|approved)\b', ans) and not re.search(deny, ans)
+        if had and not re.search(deny, ans):   # the owner's scope word already exists on its task, branch or MR (dec-still-14: a quoted "No merge." in the label refused it)
+            o['scopeId'] = had['id']
+            _save(d, o)
+            print(f"SCOPE WORD {had['id']} (scope {had.get('item')}) already covers {sc_item}: pass it to the agent (wt commit -ScopeOk {had['id']})")
+        elif not re.search(deny, said) and ((yes and (pick or not re.search(deny, ans))) or free_yes):
             now = paths.kit_stamp()
             sc = {'id': util.need(f'{TI}:new_name')('dec', f'scope {sc_item}', d, cap=16), 'kind': 'decision', 'run': o.get('run'), 'agent': 'coordinator',
                   'item': sc_item, 'gate': 'scope', 'question': o.get('question'), 'options': [], 'blocking': False, 'status': 'answered', 'at': now,
@@ -268,6 +307,7 @@ def _record(d, a, crew):
         _track_decision(task, o['id'])
     _note(a['contracts'], f"DECISION {o['id']} RECORDED ({g} {item}) by {by} via {src}: {ans}")
     print(f'RECORDED {o["id"]} ({g} {item}): "{ans}" by {by} via {src} at {now}. Pass the id to the agent (decide check -Id)')
+    print(f"CHECKED AS: decide check -Id {o['id']} -Gate {g} -Item {item}{CONSUMERS.get(g, '')}")
     _pub(task, bool(a['task']), a['no_publish'], a['link'])
     return 0
 
@@ -288,6 +328,13 @@ def _check(d, a, crew):
     answered = [o for o in reversed(_all(d)) if o.get('status') == 'answered' and o.get('kind') != 'envfix']
     rec_list = util.need(f'{PG}:rec_list')
     kit_ask = len([g for g in gates if g in GATES])   # the split list, never the raw -Gate string ('deploy,')
+    alias = {}   # scope: a word on the item's task id, branch or MR counts for all three (dec-still-14, dec-guest-prices)
+
+    def same_item(rec):
+        if 'want' not in alias:
+            alias['tasks'] = jsonio.read_tracking()['tasks']
+            alias['want'] = item_keys(items + want_mrs, alias['tasks'])
+        return bool(alias['want'] & _rec_keys(rec, alias['tasks']))
 
     def ok(rec):
         rl = rec_list(rec) or {}
@@ -309,6 +356,8 @@ def _check(d, a, crew):
                 (util.has(rec.get('gate'), gates) if len(gates) > 1 else (not rec.get('gate') or not kit_ask or str(rec.get('gate')).lower() == gates[0].lower()))
         else:
             gate_ok = util.has(rec.get('gate'), gates)
+        if gate_ok and rec.get('gate') == 'scope' and not (item_ok and mr_ok) and (items or want_mrs):
+            item_ok = mr_ok = same_item(rec)
         return gate_ok and item_ok and mr_ok
 
     for dd in [r for r in answered if ok(r)]:
