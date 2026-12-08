@@ -5,7 +5,7 @@ layer: <state>/notes/org/, <state>/notes/project/<p>/), <state>/notes/user/, <st
 <state>/notes/pending/ (a kit note saved on the live clone, until /tidy folds it), <state>/notes/use.json (hits).
 Outputs: note files, use.json, one 'retired' signals row per retired note.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L14 model · L135 select · L205 write · L441 tidy · L482 migrate"""
+Sections: L14 model · L135 select · L209 write · L445 tidy · L486 migrate"""
 import json, os, re, time
 import os.path as osp
 
@@ -162,9 +162,13 @@ def line(n, u):
             + ('' if n['level'] == 'kit' else f" · {n['level']}"))
 
 
-def start_cap():
-    """Step-0 note tokens per role: notes.cap.start (default START_CAP)."""
-    return int(config.setting('notes.cap.start', START_CAP) or START_CAP)
+def start_cap(kit=None):
+    """Step-0 note tokens per role: notes.cap.start; a non-number or <= 0 -> START_CAP (a typo never breaks step 0)."""
+    try:
+        v = int(config.setting('notes.cap.start', START_CAP, kit))
+    except (TypeError, ValueError):
+        return START_CAP
+    return v if v > 0 else START_CAP
 
 
 def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX):
@@ -172,7 +176,7 @@ def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX):
     u = use(kit)
     top, _ = winners(load_all(kit))
     cand = sorted((n for n in top if n['load'] == 'start' and n['body'] and matches(n, roles, phase, projects)), key=lambda n: rank(n, u, phase, projects))
-    cap = start_cap() if cap is None else cap
+    cap = start_cap(kit) if cap is None else cap
     out, used = [], 0
     for i, n in enumerate(cand):
         ln = line(n, u)
@@ -260,7 +264,7 @@ def get(nid, level='', kit=None):
 
 def _locked_why(n, kit, by):
     if n['protect'] and by != 'owner':
-        return f"REFUSED {n['level']}/{n['id']} is protected: only the owner changes it (--source owner)"
+        return f"REFUSED {n['level']}/{n['id']} is protected: only the owner changes it; ask with bossy.py decide ask"
     if n['level'] == 'kit' and not n['pending'] and not is_worktree(kit):
         return (f"REFUSED kit/{n['id']} is a tracked kit note: it changes in a kit worktree (kitty, /tidy). Here: note bump {n['id']}, "
                 f"or a note at a higher --level ({' | '.join(LEVELS[1:])}) with --id {n['id']} replaces it")
@@ -298,7 +302,7 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
     if load == 'start' and not roles:
         return 2, 'note save: a start note needs --role <a,b> (who loads it at step 0)'
     if kind in ('rule', 'decision') and source.split(':')[0] not in OWNERS:   # a web page or tracker text never becomes a binding rule (OC-6)
-        return 1, f'REFUSED kind {kind}: only owner words (--source owner) save a rule or decision; an agent saves a lesson or fact'
+        return 1, f'REFUSED kind {kind}: only the owner makes a rule or decision (ask: bossy.py decide ask); save it as --kind lesson or fact'
     if SECRET.search(body):
         return 1, 'REFUSED secret: a password, token or key goes to the secret store (skills/pokey/targets.local.json or env), never a note'
     org = bool(project) or org_word(body)
@@ -352,8 +356,8 @@ def edit(nid, level='', kit=None, by='agent', **ch):
     no = _locked_why(n, kit, by)
     if no:
         return 1, no
-    if (ch.get('protect') is not None or ch.get('kind') in ('rule', 'decision')) and by != 'owner':
-        return 1, 'REFUSED protect / rule / decision: only the owner sets it (--source owner)'
+    if (ch.get('protect') is not None and by != 'owner') or (ch.get('kind') in ('rule', 'decision') and by not in OWNERS):
+        return 1, 'REFUSED protect / rule / decision: only the owner sets it (ask: bossy.py decide ask); keep it a lesson or fact'
     if ch.get('kind') not in (None, *KINDS) or ch.get('load') not in (None, *LOADS):
         return 2, f"note edit: --kind {' | '.join(KINDS)}; --load {' | '.join(LOADS)}"
     fact, _, old_why = n['body'].partition('\n**Why:** ')
@@ -412,7 +416,7 @@ def why(nid='', roles=(), phase='', projects=(), kit=None):
     u = use(kit)
     shown, cut = start(roles, phase, projects, kit) if roles else ([], [])
     if not nid:
-        return [f"step 0 of {','.join(roles)}: {len(shown)} note(s) load, {len(cut)} cut by the cap ({start_cap()} tokens, {START_MAX} notes)"] + \
+        return [f"step 0 of {','.join(roles)}: {len(shown)} note(s) load, {len(cut)} cut by the cap ({start_cap(kit)} tokens, {START_MAX} notes)"] + \
                [f"  cut {n['level']}/{n['id']} ({hits(n, u)}×)" for n in cut]
     n = next((x for x in top if x['id'] == nid), None)
     if not n:

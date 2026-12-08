@@ -43,15 +43,18 @@ def test_rank_then_cap_cut(kit_env):
     assert len(lines) == 2 and [n['id'] for n in cut] == ['many-hits', 'low-hits']
 
 
-def test_protected_rule_cut_is_reported(kit_env, monkeypatch):
+def test_protected_rule_cut_is_reported(kit_conf):
     from _kit import notes
     _note('bind-a', 'alpha beta gamma delta', kind='rule', protect=True)
     _note('bind-b', 'epsilon zeta eta theta', kind='rule', protect=True)
     _note('tip', 'iota kappa lambda mu')
     assert notes.protected_cut(['devy']) == []   # the default cap holds all three
-    monkeypatch.setattr(notes, 'start_cap', lambda: 12)   # room for one line: the second rule and the lesson are cut
+    kit_conf({'notes': {'cap': {'start': 12}}})   # room for one line: the second rule and the lesson are cut
     assert [n['id'] for n in notes.protected_cut(['devy'])] == ['bind-b']   # lint START-BUDGET fails on it; the lesson cut is fine
     assert notes.protected_cut(['revy']) == []   # another role's rules never count
+    for typo in ('12k', 0):   # a non-number or <= 0 falls back to the default, step 0 never crashes
+        kit_conf({'notes': {'cap': {'start': typo}}})
+        assert notes.start_cap() == notes.START_CAP and notes.protected_cut(['devy']) == []
 
 
 def test_rule_or_decision_needs_owner_words(kit_env):
@@ -60,6 +63,8 @@ def test_rule_or_decision_needs_owner_words(kit_env):
     assert rc == 1 and msg.startswith('REFUSED kind rule'), msg
     assert notes.save('never rebase a shared branch', ['devy'], kind='rule', source='owner')[1].startswith('SAVED user/')
     assert notes.edit(notes.find('rebase')[0]['id'], kind='decision')[0] == 1   # an agent cannot raise a note to a decision either
+    assert notes.edit(notes.find('rebase')[0]['id'], kind='decision', by='owner')[0] == 0
+    assert notes.save('merge producers before consumers', ['devy'], kind='decision', source='retro')[0] == 0   # a retro carries owner words
 
 
 def test_duplicate_bumps_similar_asks(kit_env):

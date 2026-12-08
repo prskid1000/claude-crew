@@ -573,7 +573,7 @@
   "naming.areas.*": "{entry} = area code -> readable name in <PRODUCT>-<AREA>-<nnn> keys",
   "naming.branchFormat": "Branch template ({type} {key} {task} {slug}); unset = kit form; no {key} = no kit key needed",
   "notes.cap.start": "Step-0 note tokens per role (note inject); higher = more lessons at start, a larger start load; a cut protected rule fails lint START-BUDGET (tokens)",
-  "org.repo":"Private org layer git URL; none = no layer; unset = first remote's <url>-org that answers",
+  "org.repo": "Private org layer git URL; none = no layer; unset = first remote's <url>-org that answers",
   "pool.names": "Pool member names by slot (worktree, env lane, phone lane share one); past the end: Bird<n>",
   "pool.wipRestore": "Paths a test run rewrites that a slot release restores instead of WIP-committing",
   "process.bugFixRx": "Regex marking a branch, MR title or task as a bug fix; unset = built from tracker.bugBranchRx",
