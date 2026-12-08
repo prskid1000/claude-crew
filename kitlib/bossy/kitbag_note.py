@@ -17,7 +17,7 @@ machine; --level kit refuses an org term. A kit note saved on the live clone wai
 /tidy folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
 term, secret, a rule or decision not from the owner: bossy.py decide ask).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L24 cli · L116 lint
+Sections: L25 cli · L120 lint
 """
 import os.path as osp
 import sys
