@@ -243,12 +243,21 @@ def test_migrate_retires_port_copies(tmp_path, mods):
 def test_doc_section_map_written_under_title(mods):
     kt, _ = mods
     pad = 'x' * kt.SEC_MIN
-    doc = '\r\n'.join(['# Title', pad, '## Alpha (detail)', '```md', '## fenced', '```', '## Beta: more', '# Gamma', ''])
+    doc = '\r\n'.join(['# Title', pad, '## Alpha (detail)', '```md', '## fenced', '```', '~~~', '# tilde', '~~~', '## Beta: more', '# Gamma', ''])
     probs, fixed = kt.sec_check('skills/s/references/r.md', doc)
-    assert [c for c, _, _ in probs] == ['SECTION-MAP'] and fixed.split('\r\n')[1] == 'Sections: L4 Alpha · L8 Beta · L9 Gamma'
+    assert [c for c, _, _ in probs] == ['SECTION-MAP'] and fixed.split('\r\n')[1:3] == ['Sections: L5 Alpha · L12 Beta · L13 Gamma', '']
     assert kt.sec_check('skills/s/references/r.md', fixed) == ([], None)
     assert kt.sec_files(['skills/s/SKILL.md', 'AGENTS.md', 'skills/s/references/r.md']) == ['skills/s/references/r.md']
     assert kt.sec_check('r.md', '# T\n' + pad + '\n## A\n## B\n') == ([], None)   # under SEC_MD_MIN headings: no map
+    assert 'repeats' in kt.sec_check('r.md', '# T\n' + pad + '\n## E: a\n## E: b\n## C\n')[0][0][2]   # the real cause, not "--fix"
+    assert kt.sec_check('r.md', '---\nname: x\n---\n' + pad + '\n## A\n## B\n## C\n') == ([], None)   # front matter stays first
+
+
+def test_size_tokens_drops_only_a_doc_map(tmp_path, mods):
+    kt, _ = mods
+    (tmp_path / 'r.md').write_text('# T\nSections: L5 A · L6 B ·\n  L7 C\n\n## A\n## B\n## C\n', encoding='utf-8')
+    (tmp_path / 's.md').write_text('# T\n## A\n## B\n## C\n', encoding='utf-8')   # the map and the blank line it brought
+    assert kt.size_tokens(str(tmp_path), 'r.md') == kt.size_tokens(str(tmp_path), 's.md')
 
 
 def _kitbag(kit, *args):

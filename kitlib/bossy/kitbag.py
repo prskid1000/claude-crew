@@ -29,7 +29,7 @@ a non-kit dir).
 
 Sections: L44 coverage · L62 paths · L75 state · L123 the one name normaliser (owner 2026-11-25) · L304 kitlog · L422 load ·
   L1043 lint · L1459 lint command · L1777 audit · L1909 registry · L1972 runOn · L2031 tools · L2119 parity · L2818 arch lint ·
-  L3055 prose · L3162 code · L3354 sections · L3497 budget · L3545 migrate · L3809 plugins · L3953 state lint · L4146 main"""
+  L3055 prose · L3162 code · L3354 sections · L3502 budget · L3550 migrate · L3814 plugins · L3958 state lint · L4151 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -437,8 +437,8 @@ def size_tokens(kdir, f):   # git blob size (LF: a CRLF checkout must not count 
     t = read(os.path.join(kdir, f))
     if f == CONF_DOC:   # the Configuration table is reference, read by lint and people, never loaded at start
         t = re.sub(r'(?ms)^## Configuration\n.*?(?=^## |\Z)', '', t)
-    if f.endswith('.md'):   # a doc's Sections: map is navigation (a ranged read skips the body), not content
-        t = re.sub(r'(?m)^Sections: L\d+ .*\n(?:  L\d+ .*\n)*', '', t, count=1)
+    if f.endswith('.md'):   # deliberate: a doc's Sections: map (<= ~60 tokens) is navigation, outside its content cap and the read sum
+        t = re.sub(r'(?m)^Sections: L\d+ .*\n(?:  L\d+ .*\n)*\n?', '', t, count=1)
     return len(t.encode('utf-8')) // 4
 
 def cap_tokens(kdir, f, n):
@@ -3369,11 +3369,13 @@ def sec_marks(lines, ext):
     """[(line, name)]: a script's `<comment> ---- <name>:` lines; a doc's `#` / `##` headings below its title, outside code fences (name up to ` (` or `:`)."""
     if ext != '.md':
         return [(i + 1, m.group(1).strip()) for i, l in enumerate(lines) if (m := re.match(re.escape(SEC_CM[ext]) + r' ---- ([^:·]+):', l))]
-    out, fence = [], False
+    out, fence = [], ''
     for i, l in enumerate(lines):
-        fence ^= l.startswith('```')
+        if (fm := re.match(r'\s{0,3}(`{3,}|~{3,})', l)) and (not fence or fm.group(1).startswith(fence)):   # ``` / ~~~, closed by its own kind
+            fence = '' if fence else fm.group(1)
+            continue
         if i and not fence and (m := re.match(r'#{1,2} (.+)', l)):
-            out.append((i + 1, re.split(r' \(|:', m.group(1).replace('·', ','))[0].strip()))
+            out.append((i + 1, re.split(r' \(|:', m.group(1).replace(' · ', ', ').replace('·', ','))[0].strip()))
     return out
 
 def sec_parse(lines):
@@ -3429,9 +3431,12 @@ def sec_check(f, text):
     if not marks:
         return [('SECTION-MAP', f, '"Sections:" line but no `#` / `##` headings: drop the line' if doc else
                  f'no section markers: a `{cm} ---- <name>: <what>` line opens each part (kit-admin.md "Shapes")')], None
-    if not mp and doc:   # the fixer writes it under the title
+    if not mp and doc:   # the fixer writes it under the title, a blank line before the text (one paragraph when rendered)
+        if lines[0] == '---':   # front matter: a map line would break it
+            return [], None
         at = 1 if lines[0].startswith('# ') else 0
-        return [('SECTION-MAP', f, 'no "Sections:" line under the title -> kitbag.py sections --fix')], sec_check(f, nl.join(lines[:at] + ['Sections:'] + lines[at:]))[1]
+        inner, fixed = sec_check(f, nl.join(lines[:at] + ['Sections:'] + ([''] if lines[at:at + 1] != [''] else []) + lines[at:]))
+        return ([('SECTION-MAP', f, 'no "Sections:" line under the title -> kitbag.py sections --fix')] if fixed else inner), fixed
     if not mp:
         return [('SECTION-MAP', f, 'no "Sections:" line in the first 40 lines: add one to the header, then kitbag.py sections --fix')], None
     i, j, pre, have, tail = mp

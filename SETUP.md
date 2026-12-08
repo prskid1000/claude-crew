@@ -1,5 +1,6 @@
 # Setup: from cloned repos to a working kit
-Sections: L7 New teammate · L18 Layers · L51 Presets · L71 Services inventory · L85 Org layer · L99 Backup and restore of layer 0
+Sections: L8 New teammate · L19 Layers · L52 Presets · L72 Services inventory · L86 Org layer · L100 Backup and restore of layer 0
+
 Run `bossy.py setup -Check` first: it audits this machine per layer from `kit.local.json` (PASS / MISSING / WARN / MANUAL, the fix beside
 each), exits with the MISSING count and never installs or logs in. `kitty` (kinds setup, recover) starts from it, works the missing
 layers in order and asks the owner only for the manual steps (logins, UAC clicks, passphrases). Every check id below is tested against the script.

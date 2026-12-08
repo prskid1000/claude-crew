@@ -1,6 +1,7 @@
 # Changing the kit
-Sections: L6 Parts · L23 Hard rules · L45 Shapes · L68 Before every push · L76 Dashboard · L83 kitty steps 1-3 ·
-  L94 kitty steps 5-6 · L103 Flows to trace · L111 Audit report
+Sections: L7 Parts · L24 Hard rules · L46 Shapes · L69 Before every push · L77 Dashboard · L84 kitty steps 1-3 ·
+  L95 kitty steps 5-6 · L104 Flows to trace · L112 Audit report
+
 Read by `kitty` (step 0) and `revy` (kind kit); `[CODE]` = the lint code that enforces a rule.
 
 ## Parts

@@ -1,5 +1,6 @@
 # Tests (crafty Rules > Tests)
-Sections: L23 Test policy · L31 Impact map · L47 Preflight · L66 Proof · L90 Test cases
+Sections: L24 Test policy · L32 Impact map · L48 Preflight · L67 Proof · L91 Test cases
+
 Read by devy at steps 2 and 4-5 and revy (kinds mr, kit, config). Any stack; CI may skip tests, the dev loop guards.
 
 - **Ship:** unit tests for new/changed code-level logic; a regression test per fixed logic bug (red before, green after);
