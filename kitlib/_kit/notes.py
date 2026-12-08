@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L321 hook · L495 write · L789 tidy · L915 migrate · L1150 render"""
+Sections: L16 model · L161 select · L321 hook · L496 write · L793 tidy · L925 migrate · L1160 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -400,7 +400,8 @@ def _show(who, rows, kit=None):
 def mark_shown(ids, kit=None):
     """use.json `shown` = today for notes an agent was shown (expiry reads it); at most one write a day per note, never a failure."""
     d = today()
-    if not ids or all((use(kit).get(i) or {}).get('shown') == d for i in ids):
+    u0 = use(kit) if ids else {}
+    if not ids or all((u0.get(i) or {}).get('shown') == d for i in ids):
         return
     f = use_file(kit)
     try:
@@ -723,7 +724,10 @@ def _signal(row, kit=None):
 def regression(body, kit=None):
     """The newest retired row whose text this one repeats (word overlap >= DUP), else None: the fix that retired it did not hold."""
     first = str(body).split('\n')[0]
-    return next((r for r in reversed(retired_rows(kit)) if overlap(first, r.get('text')) >= DUP), None)
+    return next((r for r in reversed(retired_rows(kit)) if not str(r.get('ref') or '').startswith(UPKEEP) and overlap(first, r.get('text')) >= DUP), None)
+
+
+UPKEEP = ('merged into', 'expired')   # retire reasons that were no fix: their text coming back is no regression
 
 
 def row(n, u):
@@ -844,12 +848,14 @@ def used_since(n, u, day):
 def tidy(days=0, apply=False, kit=None):
     """(rc, lines), /tidy's note upkeep: MERGE a same-scope duplicate (word overlap >= DUP) into the higher-ranked one (hits added, the
     other retired); SIMILAR pairs (>= SIMILAR, or a duplicate in another scope) listed for a reader; EXPIRE a note unused for <days>
-    (EXPIRY_DAYS), only once shown-tracking covers the whole window. Owner-bound notes (protected, rule, decision), pending ones,
+    (EXPIRY_DAYS), only once shown-tracking covers the whole window (never an always, org or project note). Owner words are kept in a
+    merge. Owner-bound notes (protected, rule, decision), pending ones,
     repo-rendered ones and opposite pairs (lint NOTE-CONFLICT) are never touched. Without apply: the plan only."""
     u, days = use(kit), days or EXPIRY_DAYS
     since = time.strftime('%Y-%m-%d', time.localtime(time.time() - days * 86400))
     t0 = str(u.get('_shown_since') or '')   # before it, an unshown note may still have been in use
-    top = sorted((n for n in winners(load_all(kit))[0] if n['body'] and not n['pending'] and not n['repos'] and not owner_bound(n)), key=lambda n: rank(n, u))
+    top = sorted((n for n in winners(load_all(kit))[0] if n['body'] and not n['pending'] and not n['repos'] and not owner_bound(n)),
+                 key=lambda n: (str(n.get('source')).split(':')[0] != 'owner', rank(n, u)))   # owner words are the kept text
     key = lambda n: (n['level'], n['project'], n['workspace'], n['load'], sorted(n['when']))
     scope = lambda n: (sorted(n['roles']), sorted(n['phases']), sorted(n['paths']))
     out, gone, plan = [], set(), {'merge': 0, 'similar': 0, 'expire': 0}
@@ -876,7 +882,9 @@ def tidy(days=0, apply=False, kit=None):
     if not t0 or t0 > since:
         out.append(f"EXPIRY waits: shown-tracking began {t0 or 'today'}, the {days}-day window needs all of it")
     for n in top if t0 and t0 <= since else []:
-        if n['id'] not in gone and not used_since(n, u, since):
+        if n['id'] in gone or n['load'] == 'always' or n['level'] in ('org', 'project'):   # the harness loads always notes unmarked; one
+            continue   # machine's use.json cannot say a team note is unused
+        if not used_since(n, u, since):
             plan['expire'] += 1
             out.append(f"EXPIRE {n['level']}/{n['id']} (hits {hits(n, u)}, not shown since {since})")
             out += [f"  {act(n, f'expired: unused {days} days')}"] if apply else []
@@ -893,6 +901,8 @@ def promote(nid, to, level='', kit=None, by='agent'):
     if to not in LEVELS or to == n['level']:
         return 2, f"note promote {nid} --to {' | '.join(x for x in LEVELS if x != n['level'])}"
     no = _locked_why(n, kit, by)
+    if not no and (n['kind'] in ('rule', 'decision') or n['load'] == 'always') and by not in OWNERS:   # OC-6, OC-9
+        no = 'REFUSED promote of a rule, decision or always note: only the owner widens it (bossy.py decide ask)'
     if no:
         return 1, no
     if SECRET.search(n['body']):
