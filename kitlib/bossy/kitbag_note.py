@@ -14,11 +14,11 @@
   python -X utf8 kitlib/bossy/kitbag.py note edit <id> [--text --why --kind --load --role --phase --project --repos --paths --area --when | --no-when
          --protect | --no-protect --ok] [--source owner]
   python -X utf8 kitlib/bossy/kitbag.py note why [<id>] [--role <a,b> --phase <p> --project <p>]   # what loads at step 0, what the cap cut
-  python -X utf8 kitlib/bossy/kitbag.py note fold (a kit worktree, /tidy) · push (the org repo's notes/) · migrate kit|org | memory [<dir>] | repo <spec.json> | rules <file.md>... [--project <p>] (one-shot)
+  python -X utf8 kitlib/bossy/kitbag.py note fold (a kit worktree, /tidy) · push (the org repo's notes/) · migrate kit|org | memory [<dir>] | repo <spec.json> | rules <file.md>... [--project <p> | --level user] (one-shot; {#id @role,role} items: one note each)
   python -X utf8 kitlib/bossy/kitbag.py note render <repo folder> [--check] [--repo <name>]   # CLAUDE.md (<= 2 KB) + area files from its notes
 
 Kinds: rule, decision, lesson (default), fact, preference. Load: start (default: step 0 of its roles), find (only `note find`), always
-(every session: rules/notes/), path (a Read or Edit of a matching file, once per agent; a rule: rules/notes/ with paths:). Level without --level: owner words (--source owner) -> user, --project -> project, an org term or vendor
+(every session: rules/notes/; with roles: their step 0 and the main session's start, never cut), path (a Read or Edit of a matching file, once per agent; a rule: rules/notes/ with paths:). Level without --level: owner words (--source owner) -> user, --project -> project, an org term or vendor
 word -> org, --workspace -> user, else kit. Org and project notes live only in the private org repo (`note push`); user and machine notes stay on this
 machine; --level kit refuses an org term. A kit note saved on the live clone waits in <state>/notes/pending/ (loaded as [new]) until
 /tidy folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
@@ -112,7 +112,7 @@ def cmd_note(a):
     if verb == 'migrate' and args[:1] == ['repo']:
         return done(notes.import_repo(args[1] if len(args) > 1 else '', KIT_DIR))
     if verb == 'migrate' and args[:1] == ['rules']:
-        return done(notes.migrate_rules(args[1:], s('--project'), KIT_DIR))
+        return done(notes.migrate_rules(args[1:], s('--project'), KIT_DIR, s('--level')))
     if verb == 'migrate':
         return done(notes.migrate(args[0] if args else '', src=args[1] if len(args) > 1 else ''))
     if verb == 'render':

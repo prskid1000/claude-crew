@@ -8,7 +8,7 @@ the **Target**. A mixed request is split and each part routed on its own.
 
 | # | Conditions (all must hold) | Target | Load first |
 |---|---|---|---|
-| R0 | The request matches a row of "Org router rows" in `rules/org/` (the org layer) or `rules/*.local.md` (org-only skills and needs) | that org row's target | — |
+| R0 | The request matches a row of the org layer's router rows (note `org-router`, at session start) or `rules/*.local.md` (org-only skills and needs) | that org row's target | — |
 | R1 | A coordinator event: a workflow notification, a supervise flag, stopped or restarted agents or workflows, a decision request, a person's `deploy <env>` or a finished deploy, QA results (failedTesting or new [Bug] tasks), the owner changing a rule mid-run, a SessionStart kit line | `bossy` → its Events table | — |
 | R2 | Kit friction or a kit change: a kit script, hook, rule or workflow failed, blocked wrongly or needed a workaround, or a kit part or config key is added or changed | `kitty` agent (kind fix / build / docs) | — |
 | R3 | The owner asks to audit, review, recover or repair the whole kit, set it up or fix missing config, or the local env or the phone lanes need admin (start, stop, refresh, wiring, create or reset lanes) or an ENV-FIX | `kitty` agent (audit / recover / setup: alone; others in parallel on disjoint areas, landing serial; kind audit / recover / setup / env) | — |
@@ -57,7 +57,7 @@ Rules only the main session applies (moved out of AGENTS.md so spawned agents do
   failed or untested (undeployed): failedTesting · untested, no dev fix: owner decides · a new defect: one [Bug] under the
   original ask.
 - **Memory:** no harness auto-memory (Claude Code: `settings.json` `autoMemoryEnabled: false`); one store, `kitbag.py note`.
-  **Owner words** ("remember this", "note that", "from now on", or any correction, rule `#same-mistake`): in the same turn
+  **Owner words** ("remember this", "note that", "from now on", or any correction, note `same-mistake`): in the same turn
   `note save "<fact>" --source owner --kind decision --protect --role <who it binds>` (user level; `--level machine`: this
   laptop; `org` / `project`: the team; `--workspace <dir>`: one other folder), answer `SAVED <level>/<id>`; "forget that": `note retire`; "why
   did it do X": `note why`. The signal stays a `bossy.py learn` line.

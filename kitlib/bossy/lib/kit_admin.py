@@ -1750,6 +1750,14 @@ def health(*, flow=False, fetch=False, checks=False):
     msgs += hooks.run('health_lines')   # weekly audit nudge, mirrors, org, orphans, ...
     rf = osp.join(kit, 'ROUTER.md')
     router = (jsonio.read_text(rf) or '').strip() if osp.exists(rf) else ''
+    try:   # always notes bound to roles: the main session's (bossy); a subagent's after its compaction (its step 0 printed them first)
+        from _kit import notes
+        hk = hook if isinstance(hook, dict) else {}
+        if not hk.get('agent_id') or hk.get('source') == 'compact':
+            got = notes.bound(notes.agent_roles(str(hk.get('agent_type') or '') if hk.get('agent_id') else ''))
+            router += ('\n\n## Owner rules bound to your role (notes; they bind)\n' + '\n'.join(got)) if got else ''
+    except Exception as e:
+        print(f'health: bound notes: {e}', file=sys.stderr)
     text = (' | '.join(str(m) for m in msgs) + ' (bossy Events)') if msgs else ''
     if len(text) > 3000:
         text = text[:3000] + ' ... (bossy.py health for all)'
