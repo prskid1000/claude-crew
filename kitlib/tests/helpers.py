@@ -91,6 +91,42 @@ def file_lock_held(path):
     return jsonio.lock_held(str(path))
 
 
+# ---- workflow harness: workflows/*.js under node on canned step outputs
+WORKFLOW_JS = r'''
+const fs = require('fs'), [file, envelope] = process.argv.slice(2), { args, replies } = JSON.parse(envelope)
+const src = fs.readFileSync(file, 'utf8').replace(/^export const meta/m, 'const meta')
+const calls = [], logs = [], phases = [], used = {}
+class NoReply extends Error {}
+const agent = async (prompt, o = {}) => {
+  calls.push({ ...o, prompt })
+  const r = replies[o.label], k = used[o.label] = (used[o.label] || 0) + 1
+  const got = Array.isArray(r) ? r[k - 1] : k === 1 ? r : undefined
+  if (got === undefined) throw new NoReply(`NO-REPLY ${o.label}`)
+  return got
+}
+const parallel = (fns) => Promise.all(fns.map((f) => (typeof f === 'function' ? f() : f)))
+const pipeline = async (input, ...stages) => { let v = input; for (const s of stages) v = await s(v); return v }
+const phase = (name) => { phases.push(name) }, log = (s) => { logs.push(String(s)) }
+const fn = new (Object.getPrototypeOf(async function () {}).constructor)('args', 'agent', 'parallel', 'pipeline', 'phase', 'log', src)
+const out = (o) => console.log(JSON.stringify({ ...o, calls, logs, phases }))
+fn(args, agent, parallel, pipeline, phase, log).then((result) => out({ result }), (e) => {
+  const m = String((e && e.message) || e), s = /NO-REPLY (.*)$/.exec(m)
+  out(s ? { stopped: s[1] } : { error: m })
+})
+'''
+
+
+def run_workflow(script, args, replies, timeout=60):
+    """workflows/<script> (or an absolute path) under node with stubbed agent / parallel / phase / pipeline / log (WORKFLOW_JS). args: the
+    workflow's args (a str stays a string); replies: {label: reply | [reply, ...]} (a list answers that label's calls in turn). A call with no
+    reply left ends the run. -> {'result' | 'error' | 'stopped': <label>, 'calls': [{<agent options>, prompt}], 'logs': [...], 'phases': [...]}."""
+    from conftest import SRC
+    r = subprocess.run(['node', '-', osp.join(SRC, 'workflows', script), json.dumps({'args': args, 'replies': replies})],
+                       input=WORKFLOW_JS, capture_output=True, text=True, encoding='utf-8', timeout=timeout)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
 # ---- py/conftest.py: GitLab-path mocks behind host verbs
 def gitlab_path(verb, a):
     """The GitLab API path a host verb maps to (the keys canned answers use); None for an unmapped verb."""

@@ -132,15 +132,10 @@ def test_buildy_fix_round_keeps_review_verdict():
 
 
 def test_buildy_refuses_a_bad_waiver_id():
-    import json
-    import subprocess
-    js = ("const fs = require('fs'), src = fs.readFileSync(process.argv[2], 'utf8').replace(/^export const meta/m, 'const meta')\n"
-          "const fn = new (Object.getPrototypeOf(async function () {}).constructor)('args', 'agent', 'log', src)\n"
-          "fn(JSON.parse(process.argv[3]), async () => ({}), () => {}).then(() => console.log('NOERR'), (e) => console.log(String(e.message).slice(0, 300)))\n")
-    f = osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js')
-    bad = subprocess.run(['node', '-', f, json.dumps({'brief': 'b.md', 'mandate': ['m'], 'localWaiver': 'x', 'agents': [{'id': 'a', 'items': 'T-1', 'localWaiver': 'nope'}]})],
-                         input=js, capture_output=True, text=True, timeout=60).stdout
-    assert 'localWaiver (a decide id' in bad and 'agents.a.localWaiver (a decide id' in bad
+    from helpers import run_workflow
+    out = run_workflow('buildy.js', {'brief': 'b.md', 'mandate': ['m'], 'localWaiver': 'x', 'agents': [{'id': 'a', 'items': 'T-1', 'localWaiver': 'nope'}]}, {})
+    bad = out.get('error', '')
+    assert 'localWaiver (a decide id' in bad and 'agents.a.localWaiver (a decide id' in bad and not out['calls'], out
 
 
 def test_deploy_word_serves_one_deploy_session(kit_env, kit_conf, capsys):

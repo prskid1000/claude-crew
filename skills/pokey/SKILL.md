@@ -44,7 +44,8 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
      `ui_checks.open_nav(page)`) + `layout_issues(page)`; stated qualities measured (`contrast()`, timings).
    - App: `pokey.py ui dump|tap|tapid|type|swipe|shot|shotmark|wait|log` (`ANDROID_SERIAL=<serial>` on the command).
      E2e: `check -Step e2e`.
-   - A human doc row: from the UI only, as its steps say (`api` for setup data only). Check id = guide row id; variants
+   - A human doc row: from the UI only, as its steps say (a backend change: the UI action that triggers it; `api` for
+     setup data only). Check id = guide row id; variants
      (V1, V2): `case: <row id>`; rows covered earlier need no NOT_TESTED filler.
 4. **Evidence** (below): name each file when you save it; mark every FAIL screenshot (`ui shotmark`, `mark()`, `pokey.py
    annotate`). Each verdict: `crafty.py checkpoint -Agent <CODE> -Run <run> -Step <check id> -Next <its next id> -Evidence
@@ -77,16 +78,18 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
      rate (crafty testing.md "Proof") carry the variance; a tester never reruns it N times; a verifier recreates it to refute.
    - **Flaky**: a FAIL no re-test reproduces stays FAIL, `flaky: true` (own -> failedTesting, new -> [Bug] tagged flaky);
      no PASS_WITH_NOTE.
-   - **OUT_OF_SCOPE**: only a `qa.outOfScope` channel (run.json `outOfScope` wins), its in-app part tested. Part with no
-     build on the target (NO-TARGET): local env (`phoney.py build -Local` + a lane), a "local run"; no lane: NOT_TESTED.
+   - **OUT_OF_SCOPE**: only a `qa.outOfScope` channel (run.json `outOfScope` wins), named, its in-app part tested. Part with
+     no build on the target (NO-TARGET): local env (`phoney.py build -Local` + a lane), a "local run"; no lane: NOT_TESTED
+     `phone-only`.
    - **PENDING**: tested later in another lane (the workflow adds `<code>A`). **findings**: context only.
 6. **Leave:** write `results.json` (each `observed`: `<observed> vs <expected>; <evidence>`; retest/audit text: `verify`;
    limits: 40 words per observed or finding, 25 per sentence, 900 per report; same for run.json `envLines`). Run `pokey.py
    finalize -RunDir <run> -Code <CODE> -Check -FixNames` (scoped retry: `-Results results-retry.json`) until exit 0
-   (`-Check` and publish: `run_in_background`, then Read its output file for the last line `EXIT=<n>`; 600 s foreground
-   wait denied; it fits an over-cap `observed` / `what_was_done`: first words kept, full text an evidence file the row
-   cites). Kill your background shells, `board leave`, release seat / phone, close your tab (`s.done()`, never
-   `kill_session`); return the results.
+   (missing evidence: save the file or drop the name; duplicate ids: one each; `-Check` and publish: `run_in_background`,
+   then Read its output file for the last line `EXIT=<n>`; 600 s foreground wait denied; it fits an over-cap `observed` /
+   `what_was_done`: first words kept, full text an evidence file the row cites). Kill your
+   background shells, `board leave`, release seat / phone, close your tab (`s.done()`, never `kill_session`); return the
+   results.
 
 **Result rule** (finalize applies it per task; same for agents and people):
 all pass -> **closed** · own check FAILED or not all tested -> **failedTesting** (fallback `inProgress` + comment), one QA
@@ -100,7 +103,8 @@ request named: WATCH, no [Bug] · `knownBug` FAIL: not own, no task, named in th
 - App setting (never env config) only when a check needs it, restored at once, in `setup_changes`.
 - Test logins: `api -As` / `session()` / `ui login` only; never read (`targets.local.json`), deactivated, deleted or
   re-passworded (refused on a local lane: ENV-FIX, the fixer runs `user reset`); missing: `user create` (`SETUP_CHANGE`
-  -> `setup_changes`); `seat acquire` SEAT_USER: yours for the item.
+  -> `setup_changes`); `seat acquire` SEAT_USER `<login>`: yours for the item (`api -As`, `session(as_=)`, `ui login
+  -As`) unless the guide names another; SEAT_USER `shared`: the target's default login.
 - One Chrome per target + tenant + user (`session()`: own tab, `relogin(s)` on 401, never log out), <= 2 tabs; app lanes:
   your serial, no `adb kill-server`.
 

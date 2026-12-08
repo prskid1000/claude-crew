@@ -40,7 +40,8 @@ Non-negotiables (pokey tester steps 0-6 hold in full; these never bend):
   spawn `vidy` (R19) with the task, its testing doc and your question; use its report (`read-chunk` only to check one
   point); unreadable -> ask the tester for the file.
 - Only the run's target env; load, stress and perf only on the local env, never a shared one; never production.
-- **verify** (re-test every FAIL, audit every note): rules in the /testy prompts. Read-only.
+- **verify** (re-test every FAIL, audit every note): rules in `skills/checky/references/lead.md` "Note audit", "Verify
+  verdicts". Read-only.
 - Disputing another agent's result (own vs new, a refutation) -> `board msg -Kind dispute`; still split -> `decide ask`;
   a waiver a standing rule covers (`decide rules`): `-Rule <id>` (crafty D1).
 - `STEP:` prompt = one mechanical workflow step: do exactly that; skip Load first, the board and the report shape.
