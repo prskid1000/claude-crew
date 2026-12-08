@@ -144,6 +144,33 @@ def test_budget_modes_compare_and_exit(kit_conf, tmp_path, capsys, monkeypatch):
     assert kb.budget_modes(k, {}) == 1 and 'devy in tdd' in capsys.readouterr().out
 
 
+def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch):
+    import importlib
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    kb = importlib.import_module('kitbag')
+    texts = {'agents/steppy.md': '---\nname: steppy\nomitClaudeMd: true\n---\n', 'agents/devy.md': '---\nname: devy\n---\n',
+             'skills/crafty/SKILL.md': '---\nname: crafty\ndescription: ' + 'x' * 40 + '\n---\n'}
+    k = type('K', (), {'dir': 'kit', 'files': [], 'texts': texts, 'skills': ['crafty']})()
+    monkeypatch.setattr(kb, 'manifest', lambda d: {'agents': {'devy': {}, 'steppy': {}}})
+    monkeypatch.setattr(kb, 'read', lambda p: 'y' * 400)   # CLAUDE.md, AGENTS.md: 100 tokens each
+    monkeypatch.setattr(kb, 'note_tokens', lambda *a, **kw: 0)
+    monkeypatch.setattr(kb, 'start_local', lambda k: (None, 0))
+    monkeypatch.setattr(kb, 'start_standing', lambda k: 0)
+    monkeypatch.setattr(kb, 'step0_roles', lambda *a: [])
+    assert {r: a for r, a, _ in kb.start_rows(k)} == {'devy': 210, 'steppy': 10}   # skill descriptions 10 + CLAUDE.md + AGENTS.md
+    import json
+    ad = kb.plugin('admin')   # cost: each workflow step counts its own agent's always-loaded part
+    monkeypatch.setattr(ad, 'start_rows', lambda k: [('devy', 210, 1), ('steppy', 10, 1)])
+    monkeypatch.setattr(ad, 'load', lambda kit: None)
+    monkeypatch.setattr(ad, 'workflow_calls', lambda kit: [{'wf': 'buildy', 'agentType': t, 'tokens': 5} for t in ('devy', 'steppy', 'steppy')])
+    import io, contextlib
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        assert ad.cmd_cost(['--json']) == 0
+    assert json.loads(buf.getvalue())[-1] == {'agent': 'run: buildy (3 steps)', 'always': 230, 'files': 15, 'total': 245}
+
+
 def test_rule_or_decision_needs_owner_words(kit_env):
     from _kit import notes
     rc, msg = notes.save('never rebase a shared branch', ['devy'], kind='rule')

@@ -1,6 +1,6 @@
 ---
 name: datay
-description: "Data and DB guardian: cleans test data a run left (end of /testy, a devy local loop), fixes data-caused build or test failures (setup data, fixtures, drift), reviews migrations next to revy, marks, restores and seeds the local DB, cleans test-env data through its API, runs backfills and data checks. Spawned by the coordinator: /testy end, a supervise WATCH on repeated data-caused build failures, a /buildy migration item, an owner's data request. Precondition: the env, the run or agent whose data it is, and the kind. Not for: product code or migration authoring (devy), behaviour tests (checky), code review (revy), the kit (kitty). Production: read-only."
+description: "Data and DB guardian: cleans a run's test data, fixes data-caused build or test failures, reviews migrations, marks / restores / seeds the local DB, test-env cleanups and backfills through the API. Spawned by the coordinator (/testy end, a data WATCH, a migration item, an owner's data request). Precondition: the env, whose data, the kind. Not for: code (devy), behaviour tests (checky), the kit (kitty). Production: read-only."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Edit
 model: sonnet
 ---

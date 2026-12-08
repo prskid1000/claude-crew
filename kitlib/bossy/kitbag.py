@@ -28,8 +28,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L44 coverage · L62 paths · L75 state · L123 the one name normaliser (owner 2026-11-25) · L304 kitlog · L422 load ·
-  L1040 lint · L1456 lint command · L1774 audit · L1906 registry · L1968 runOn · L2027 tools · L2115 parity · L2814 arch lint ·
-  L3051 prose · L3158 code · L3350 sections · L3475 budget · L3523 migrate · L3787 plugins · L3931 state lint · L4124 main"""
+  L1041 lint · L1457 lint command · L1775 audit · L1907 registry · L1970 runOn · L2029 tools · L2117 parity · L2816 arch lint ·
+  L3053 prose · L3160 code · L3352 sections · L3477 budget · L3525 migrate · L3789 plugins · L3933 state lint · L4126 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -515,13 +515,14 @@ def start_rows(k, over=None):
     tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
     ftok = lambda rel: tok(read(osp.join(k.dir, rel)) or '')   # the file as stored (k.texts inlines CLAUDE.md's @AGENTS.md)
     rules = [f for f in k.files if re.match(r'rules/[^/]+\.md$', f) and not f.endswith('.local.md') and 'paths' not in frontmatter(k.texts.get(f, ''))]
-    always = ftok('CLAUDE.md') + ftok('AGENTS.md') + sum(ftok(r) for r in rules) + start_local(k)[1] + start_standing(k)
-    always += sum(tok(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills)
+    descs = sum(tok(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills)
+    always = descs + ftok('CLAUDE.md') + ftok('AGENTS.md') + sum(ftok(r) for r in rules) + start_local(k)[1] + start_standing(k)
     rows = []
     for agent, m in (manifest(k.dir).get('agents') or {}).items():
         skill = m.get('skill') or ''
         own = ftok(f'agents/{agent}.md') + (ftok(f'skills/{skill}/SKILL.md') if skill else 0) + note_tokens(k, step0_roles(k, agent, skill), over=over)
-        rows.append((agent, always, own))
+        omit = frontmatter(k.texts.get(f'agents/{agent}.md', '')).get('omitClaudeMd') == 'true'
+        rows.append((agent, descs if omit else always, own))
     return rows
 
 # buildy.js PH: a fresh devy per phase (crafty steps); its notes: the unphased ones + its phase's (note inject --phase; local reads code)
@@ -1912,8 +1913,9 @@ SCHEMAS = {
        'argument-hint': {'type': 'string'}}},
  'agent': {'type': 'object', 'required': ['name', 'description'], 'additionalProperties': False,
    'properties': {'name': {'type': 'string', 'pattern': r'^[a-z][a-z0-9-]*$'},
-       'description': {'type': 'string', 'pattern': r'Spawned by .+Not for'},
+       'description': {'type': 'string', 'pattern': r'Spawned by .+Precondition: .+Not for', 'maxLength': 480},   # the Agent tool lists each in every role that has it
        'tools': {'type': 'string', 'minLength': 3}, 'disallowedTools': {'type': 'string', 'minLength': 3}, 'model': {'type': 'string', 'enum': ['fable', 'sonnet', 'opus', 'haiku', 'inherit']},
+       'omitClaudeMd': {'type': 'string', 'enum': ['true']},   # starts without CLAUDE.md, AGENTS.md and rules (start_rows counts none)
        'experimental': {'type': 'string', 'pattern': r'^cacheTtl: (5m|1h)$'}}},   # Claude Code per-agent prompt cache TTL
  'character': {'type': 'object', 'required': ['traits', 'bias', 'catchphrase', 'never'], 'additionalProperties': False,
     'properties': {x: {'type': 'string', 'minLength': 3} for x in ('traits', 'bias', 'catchphrase', 'never')}},

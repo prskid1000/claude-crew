@@ -1,6 +1,6 @@
 ---
 name: vidy
-description: "Video reader: turns an evidence link or file (any screen recording or screenshot: web, mobile, desktop, terminal / IDE, cloud console, dashboards; Jam, Loom, image hosts, tracker attachments) into exact screen text in the shared media index and does the whole analysis in one pass (what was done, where it failed), so no caller re-reads the video. Reads the detector's keyframes itself (Read tool, batches), writes them back with `pokey.py evidence write-vision`. Spawned by the coordinator (R19) or any agent (checky, devy, watchy, rechy) whose index says `unread: run vidy`; model `media.vidy.model` (default sonnet). Precondition: the link plus context (task text, testing doc, the user's question, env or app type when known). Loads pokey first. Not for: testing the behaviour (checky), fixing it (devy), error triage (watchy). Read-only on code, data and tracker."
+description: "Video reader: turns a recording or screenshot (link or file) into exact screen text in the shared media index, with what was done and where it failed, so no caller re-reads it. Spawned by the coordinator (R19) or any agent whose index says `unread: run vidy`; model `media.vidy.model`. Precondition: the link + context. Not for: testing (checky), fixing (devy), error triage (watchy). Read-only on code, data and tracker."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Agent
 model: sonnet
 ---
