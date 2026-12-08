@@ -874,8 +874,16 @@
       "missing": {
        "doc": "an optional value left out, its fallback proven (testing.missingValueCase)",
        "type": "bool"
+      },
+      "red": {
+       "doc": "its first FAIL run before the code, kept (steps.buildy.tests test-first)",
+       "type": "string"
       }
      }
+    },
+    "redFirst": {
+     "doc": "\"n/a: <why>\" when no goal can run red before the code (steps.buildy.tests test-first)",
+     "type": "text"
     },
     "missingValue": {
      "doc": "\"n/a: <why>\" when the change reads no optional value (testing.missingValueCase)",

@@ -10,9 +10,9 @@ layers in order and asks the owner only for the manual steps (logins, UAC clicks
    = `setup -WriteLocal`, then `-FromTemplate -Apply` (org config kept, paths and counts for this machine, owner-only items dropped
    and listed, secrets blanked, login stub with names only), then `setup -Check`.
 4. Do what stays: log in (`glab auth login` ...), fill `skills/pokey/targets.local.json`, `npm ci --prefix kitlib/pokey`, clone the repos, a UAC
-   click only when the container engine's service is stopped ("Container engine"), `setup -Services -Apply`, tenant restore (~1 GB per lane, once), the heartbeat cron.
-5. `setup -Check` again until MISSING is 0; the first idle sweep runs the essential kit tests (log
-   `kit-tests-full.txt`).
+   click if the container engine is stopped, `setup -Services -Apply`, tenant restore (~1 GB per lane, once), the heartbeat cron.
+5. `setup -Check` until MISSING is 0, then `setup -Interview` (configuration.md `workModes`); the first idle sweep runs
+   essential kit tests (`kit-tests-full.txt`).
 
 ## Layers (checks)
 | Layer | Id | What | Why / fix |

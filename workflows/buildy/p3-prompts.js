@@ -13,6 +13,11 @@ const isFnd = (a) => /^(foundation|dev-env)$/.test((a || {}).kind), DV = (x) => 
 const areaNote = (a) => (globs(a) ? `AREA PATHS: wt lease -Scope '${globs(a)}'.\n` : '') + (AREA_TASK[a.id] ? `TRACKER TASK: ${AREA_TASK[a.id]} (subtask of ${a.task || A.task}) = <task> in every tracker step; never the parent's status.\n` : '')
 const SW = `${K}/ship.md "In a /buildy wave"`
 const FLOW = `THE DEV FLOW = crafty SKILL.md steps 0-9 and your agent rules with your agent definition's "In a /buildy wave" commands: run ${RUN}, mode ${MODE}, <O> = ${ORCH}. Do NOT merge (the workflow does): merged=false, mergeState OPEN.`
+// work mode (kitbag.py settings mode): steps.buildy.tests, steps.custom, steps.buildy.flow; today's defaults add nothing
+const CUSTOM = (p, w) => ls(((stepOf('steps.custom', null, {}) || {})[p] || {})[w])
+const FLOWOF = (a) => ls(stepOf('steps.buildy.flow', a, ['code', 'local', 'review', 'merge']))
+const modeNote = (a) => (stepOf('steps.buildy.tests', a, 'after') === 'test-first' ? `\nTEST-FIRST (steps.buildy.tests): ${K}/SKILL.md step 3 "Test-first": the failing tests and goals cases before product code, each run red and its FAIL recorded (devtools.py cases result <task> <case> FAIL <log>), then code to green.` : '') +
+ (['code', 'local', 'review'].some((p) => CUSTOM(p, 'pre').length || CUSTOM(p, 'post').length) ? `\nCUSTOM STEPS (steps.custom): at the code, local and review boundaries run python -X utf8 ${DEV} phase run -Phase <phase> -When <pre|post> -Dir <wt> -Task <task>; a DO line is yours to do; a blocking FAIL: fix it before the next phase.` : '')
 // args.phases: a devy goes on under 80% budget
 const GO = ' Under 80% of your budget (beat) go on yourself; at 80%: checkpoint, HANDOFF.'
 const PH = {
@@ -33,7 +38,7 @@ ${MODE === 'resume' ? `RESUMING: done steps at recovery: ${ls(rs.skip).join(', '
 ${BOARD(a)} -Contracts <brief>.contracts.md if any; DUPLICATE -> stop.
 Worktrees: pool slots leased as ${RID(a)} (crafty Rules "Worktrees").
 ${a.note || ''}
-${depNote(a)}${areaNote(a)}${FLOW}${HOLD_NOTE}`
+${depNote(a)}${areaNote(a)}${FLOW}${modeNote(a)}${HOLD_NOTE}`
 }
 function synth(a) {
  const s = RES[a.id], stage = allDone(a) ? 'done' : skips(a, 'merge') ? 'merged' : 'open'
@@ -53,7 +58,7 @@ ${BOARD(a)}
 Follow ${K}/SKILL.md and ${A.brief}. Lease again (python -X utf8 ${DEV} wt lease -Repo <repo> -Branch <branch> -Agent ${RID(a)}; last in ${(r.worktrees || []).join(', ') || 'see the board'}). Testing-goals doc: ${ltOf(r).goalsDoc || '(yours)'}.
 ${why}
 Before any edit: crafty step 2 (investigate, impact map).
-${areaNote(a)}${FLOW}${HOLD_NOTE}
+${areaNote(a)}${FLOW}${modeNote(a)}${HOLD_NOTE}
 Return the full report.`
 }
 function reviewPrompt(a, r) {

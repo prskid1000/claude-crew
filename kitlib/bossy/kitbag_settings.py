@@ -7,6 +7,7 @@ settings one", facets and a control per type).
   python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED, SET-DEFAULT, SET-UNIT, NAME-LEGACY, NAME-DUP-HELPER (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
   python -X utf8 kitlib/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--layer personal|machine|org] [--decision <id>] [--why "<text>"]
   python -X utf8 kitlib/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--layer personal|machine|org] [--why "<text>"]
+  python -X utf8 kitlib/bossy/kitbag.py settings mode list|show|diff|use|save|delete|interview ...   # work modes (kitbag_modes.py)
   python -X utf8 kitlib/bossy/kitbag.py settings dash --json     # the dashboard's Settings data: rows, facets, controls, the page's edit token, edit statuses
   python -X utf8 kitlib/bossy/kitbag.py settings open           # prints where to edit (the dashboard's URL)
 
@@ -25,9 +26,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L44 catalog · L342 audit · L451 naming · L520 noread ·
-  L677 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L731 rows · L871 check · L931 write ·
-  L1070 edits
+Sections: L45 catalog · L343 audit · L452 naming · L521 noread ·
+  L678 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L732 rows · L872 check · L932 write ·
+  L1086 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -934,26 +935,41 @@ def _indent(text):
     return len(m.group(1)) if m else 1
 
 
+REMOVE = object()   # write_keys: drop this key
+
+
 def write_key(path, dotted, value, remove=False, backup=True):
     """Set (or remove) one dotted key in a JSON file, other keys and their order untouched; -> the old value."""
+    return write_keys(path, {dotted: REMOVE if remove else value}, backup)[dotted]
+
+
+def write_keys(path, changes, backup=True):
+    """Set (value) or remove (REMOVE) dotted keys in one locked write: one .bak, one atomic replace (a work mode); -> {key: old value}."""
     with locked(path):
         text = open(path, encoding='utf-8-sig').read() if osp.isfile(path) else '{}\n'   # a BOM (an old Windows editor) reads like load_json
-        data = json.loads(text or '{}')
-        parts, cur = dotted.split('.'), data
-        for p in parts[:-1]:
-            if not isinstance(cur.get(p), dict):
-                if remove:
-                    return None
-                cur[p] = {}
-            cur = cur[p]
-        old = cur.get(parts[-1])
-        if remove:
-            cur.pop(parts[-1], None)
-            for i in range(len(parts) - 1, 0, -1):   # no empty parent left behind: it would read as "set"
-                if _at(data, parts[:i]) == {}:
-                    _at(data, parts[:i - 1]).pop(parts[i - 1]) if i > 1 else data.pop(parts[0])
-        else:
-            cur[parts[-1]] = value
+        data, olds, touched = json.loads(text or '{}'), {}, False
+        for dotted, value in changes.items():
+            parts, cur, remove = dotted.split('.'), data, value is REMOVE
+            for p in parts[:-1]:
+                if not isinstance(cur.get(p), dict):
+                    if remove:
+                        cur = None
+                        break
+                    cur[p] = {}
+                cur = cur[p]
+            olds[dotted] = cur.get(parts[-1]) if cur is not None else None
+            if cur is None:   # a removal under a missing parent: nothing to write
+                continue
+            touched = True
+            if remove:
+                cur.pop(parts[-1], None)
+                for i in range(len(parts) - 1, 0, -1):   # no empty parent left behind: it would read as "set"
+                    if _at(data, parts[:i]) == {}:
+                        _at(data, parts[:i - 1]).pop(parts[i - 1]) if i > 1 else data.pop(parts[0])
+            else:
+                cur[parts[-1]] = value
+        if not touched:
+            return olds
         if osp.isfile(path) and backup:
             with open(bak_name(path), 'w', encoding='utf-8', newline='') as fh:
                 fh.write(text)
@@ -963,7 +979,7 @@ def write_key(path, dotted, value, remove=False, backup=True):
         with open(tmp, 'w', encoding='utf-8', newline='') as fh:
             fh.write(json.dumps(data, indent=_indent(text), ensure_ascii=False).replace('\n', nl) + nl)
         os.replace(tmp, path)
-        return old
+        return olds
 
 
 def _repo_id(u):
@@ -1194,7 +1210,7 @@ def dash_payload(now=None):
             row['n'] = len(ents)
             rs += ents
     return {'build': build, 'exp': exp, 'tok': edit_token(build, exp), 'org': org_ready(),
-            'edits': _edits_state().get('keys') or {}, 'rows': rs}
+            'edits': _edits_state().get('keys') or {}, 'rows': rs, 'mode': plugin('modes').active_mode()}
 
 
 def map_rows(row, ly, last=None, desc_entry=''):
@@ -1349,6 +1365,8 @@ def cmd_settings(argv):
                                  opt('--decision', ''), opt('--why', ''), 'cli', verb == 'reset')   # ui = the panel's own click only
         print(msg, file=sys.stderr if rc else sys.stdout)
         return rc
+    if verb == 'mode':   # work modes: kitbag_modes.py
+        return plugin('modes').cmd_mode(rest)
     if verb == 'dash':
         print(json.dumps(dash_payload(), ensure_ascii=False, default=str))
         return 0

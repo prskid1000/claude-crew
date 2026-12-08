@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16 gaps · L194 wraps · L291 matrix scope · L389 preflight · L618 verb"""
+Sections: L16 gaps · L202 wraps · L301 matrix scope · L399 preflight · L628 verb"""
 import json, os, re, sys
 
 DT = None
@@ -22,6 +22,10 @@ VIEW = re.compile(r'^(viewport|hit|runs|repos)=(\S+)$')
 
 def on():
     return DT.gate_how('finish') == 'builtin:testingDocs'
+
+
+def test_first():
+    return DT.step('steps.buildy.tests', DT.CFG) == 'test-first'
 
 
 def viewports():
@@ -95,9 +99,13 @@ def proof_gaps(c, tid='', me=''):
         out.append('happy path only: run negative / edge cases (invalid input, role denial, empty data, the failure path a tester tries)')
     if DT.step('testing.missingValueCase', DT.CFG) == 'on' and not re.match(r'(?i)n/a:\s*\S', str(c.get('missingValue') or '')) and not any(x.get('missing') is True and _ran(x) for x in cases):
         out.append('no missing-value case: run one case with "missing": true (an optional value left out, its fallback proven), or set the goals doc\'s missingValue "n/a: <why>"')
+    red_na = re.match(r'(?i)n/a:\s*\S', str(c.get('redFirst') or ''))
     for g in [g for g in c['checks'] if not (me and g.get('by') and g['by'] != me)]:
         gid, ch = g.get('id'), str(g.get('channel') or '').lower()
         ok = [x for x in cases if x.get('check') == gid and _passed(x)]
+        if test_first() and not red_na and not g.get('waiver') and not any(x.get('red') for x in ok):
+            out.append(f'check {gid}: test-first (steps.buildy.tests): no case run red before the code (cases result <task> <case> FAIL <log> first),'
+                       ' or the goals doc\'s redFirst "n/a: <why>"')
         if ch not in CHANNELS:
             out.append(f'check {gid}: channel {ch or "unset"!r} (ui | api | job | ai: how a tester sees it)')
         elif ch == 'ui' and (g.get('preverify') or g.get('waiver')):
@@ -251,6 +259,8 @@ def wrap_cases(orig):
                     if str(k.get('id')) == a[2]:
                         k.pop('viewport', None), k.pop('hit', None), k.pop('runs', None), k.pop('repos', None)
                         k.update(kv)   # a new result never keeps an old run's screen
+                        if test_first() and str(a[3]).upper().startswith('FAIL') and not k.get('red'):   # the red run before the code: kept
+                            k['red'] = ' '.join(x for x in a[4:] if not VIEW.match(x)) or 'FAIL'
             DT.task_index(a[1], put)
         c = (DT.state_read(DT.task_file(a[1])) or {}).get('cases') or {} if rc == 0 and a[:1] == ['add'] and on() else None
         if c is not None and (g := impact_gaps(c) + [f'check {x.get("id")}: channel unset (ui | api | job | ai)' for x in c.get('checks') or []
@@ -638,9 +648,9 @@ def proof_cmd(argv):
 
 
 def selftest():
-    """The fixed cases run with testing.missingValueCase off, whatever this machine's layers say (its own case turns it on)."""
+    """The fixed cases run with testing.missingValueCase off and steps.buildy.tests after, whatever this machine's layers say (own cases turn them on)."""
     st = DT.step
-    DT.step = lambda key, *a, **k: 'off' if key == 'testing.missingValueCase' else st(key, *a, **k)
+    DT.step = lambda key, *a, **k: {'testing.missingValueCase': 'off', 'steps.buildy.tests': 'after'}.get(key) or st(key, *a, **k)
     try:
         return _selftest()
     finally:
@@ -729,6 +739,20 @@ def _selftest():
         DT.step = lambda key, *a, **k: 'on' if key == 'testing.missingValueCase' else st0(key, *a, **k)
         ex('testing.missingValueCase: off no gap; on: a gap until a run missing case or missingValue n/a', not off and mv() and not mv(missingValue='n/a: no optional field') and mv(missingValue='n/a')
            and not mv(cases=[good['cases'][0], {**good['cases'][1], 'missing': True}]) and mv(cases=[good['cases'][0], {**good['cases'][1], 'missing': True, 'result': ''}]))
+        rd = lambda **k: [g for g in proof_gaps({**good, 'checks': good['checks'][:2], **k}) if 'test-first' in g]
+        DT.step = lambda key, *a, **k: 'test-first' if key == 'steps.buildy.tests' else 'off' if key == 'testing.missingValueCase' else st0(key, *a, **k)
+        red = [{**x, 'red': 'out.log'} for x in good['cases']]
+        ex('steps.buildy.tests test-first: a goal with no red case is a gap; a red case that passes now, or redFirst n/a, clears it',
+           len(rd()) == 2 and not rd(cases=red) and len(rd(cases=red[:1] + good['cases'][1:])) == 1 and not rd(redFirst='n/a: config only'))
+        st = {'cases': {'cases': [{'id': 'A1'}]}}
+        keep2 = (DT.state_read, DT.task_index)
+        DT.state_read, DT.task_index = (lambda f: None), (lambda t, fn: fn(st))
+        try:
+            for res in (['FAIL', 'red.log'], ['FAIL', 'again.log'], ['PASS', 'x.png=https://h/x']):
+                wrap_cases(lambda a: 0)(['T1', 'result', 'A1'] + res)
+        finally:
+            DT.state_read, DT.task_index = keep2
+        ex('test-first: the first FAIL result keeps red (its log), a later FAIL or PASS never replaces it', st['cases']['cases'][0].get('red') == 'red.log')
     finally:
         DT.step = st0
     ex('a shared task: another agent\'s open check is its own', not proof_gaps({**good, 'checks': good['checks'] + [{'id': 'B1', 'by': 'devy-b'}]}, '', 'devy-a'))

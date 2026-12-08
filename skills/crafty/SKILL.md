@@ -36,7 +36,9 @@ python -X utf8 $D wt lease -Repo <repo> -Task <task> -Agent <id> [-Target <t>] [
 #      across repos, screens / record types / states, the tester's path; a bug: REPRODUCE locally (envy "Debug locally";
 #      cases `repro`; fixed on the deployed branch -> stop, report); `cases add` the map (wt commit refuses code without it);
 #      each file read once: its facts into notes, then ranges; a polled output from its last line (AGENTS.md "File inspection")
-#   3. code (Rules > Scope; a choice the task did not make -> D1)
+#   3. code (Rules > Scope; a choice the task did not make -> D1). Test-first (`steps.buildy.tests: test-first`): step 4's
+#      cases and failing tests BEFORE code, run red, `cases result <task> <case> FAIL <log>` (kept as red), then code to green
+#      Custom steps (`steps.custom`): `$D phase run -Phase <code|local|review> -When <pre|post> -Dir <wt> -Task <task>` at each boundary
 #   4. FIRST: cases spec (doc schema cases-goals), human checks from the request (never the code), UI-driven:
 #      devtools.py cases add <task> cases.json; automated tests (`testing.md`); each loop round: cases result / round, then
 #      devtools.py doc "<title>" cases --key <task>:testing-ai --label "round <n>"

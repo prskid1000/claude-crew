@@ -33,6 +33,34 @@ async function askBlocking(a, r, open, decided) {
  if (id) decisions.push({ agent: a.id, item: mrs, decisionId: id, question: `still blocking: ${q}` })
  return id
 }
+// a person's phase (steps.buildy.flow <phase>:person): ask, wait; changes -> a fix round with the person's words, asked again
+async function personGate(a, r, ph) {
+ const what = ph === 'local' ? 'test the branch by hand (testing-goals doc)' : 'review the MRs'
+ for (let round = 0; ; round++) {
+  const mrs = urls(r.mrs, ' '), id = await debateOrAsk(a, { item: mrs, question: `${ph}:person (steps.buildy.flow): ${what}: ${mrs}`, why: `flow hand-off ${ph}:person, round ${round + 1}`, recommend: 'A',
+   options: ['A: approved - go on', 'B: changes - say what in the answer'] }, ph === 'local' ? 'Review' : 'Fix', true)
+  if (!id) return { held: `${ph}:person: the ask failed` }
+  decisions.push({ agent: a.id, item: mrs, decisionId: id, question: `${ph}:person` })
+  say(a, `${ph}:person: waits for ${id}`)
+  const w = (await waitAnswer(id, `person-${ph}:${a.id}`, WAIT_SLICES)) || ''
+  if (/ANSWERED \S+:\s*(A|approved?)\b/i.test(w)) return { rep: r }
+  if (!/ANSWERED \S+:\s*\S/i.test(w)) return { held: `${ph}:person ${id}: ${WAIT_STOP.get(id) || 'no answer within the wait'}` }
+  if (round >= stepOf('steps.buildy.fix.rounds', a, 2) || !(await gate('Fix'))) return { held: `${ph}:person ${id}: changes asked after ${round} fix round(s): a person finishes it` }
+  const said = w.replace(/^[\s\S]*?ANSWERED \S+:\s*/i, '').trim()
+  const r2 = await agent(fixPrompt(a, r, [{ mr: urls(r.mrs), file: '-', severity: 'blocking', problem: `${ph}:person asked for changes: ${cl(said, 600)}`, fix: 'as the person says' }]), dvo(a, 'fix', 'Fix'))
+  if (!r2) return { held: `${ph}:person: the fix agent returned nothing` }
+  const f = await fixLoop(a, r, r2, `Person ${ph} round`)
+  if (f.held) return { held: f.held }
+  r = f.rep
+ }
+}
+// steps.custom.merge.pre|post (crafty.py phase run): none set -> no step
+async function customSteps(a, r, w) {
+ if (!CUSTOM('merge', w).length) return ''
+ const s = await runStep(`python -X utf8 ${DEV} phase run -Phase merge -When ${w} -Dir '${ls(r.worktrees)[0] || '.'}'`, `custom-merge-${w}:${a.id}`, 'Fix', { ok: 'when it exits 0', whole: true })
+ say(a, `custom merge.${w}: ${s && s.ok ? 'ok' : 'FAIL'}`)
+ return s && s.ok ? '' : `custom step merge.${w} failed: ${String((s && s.output) || 'no answer').slice(0, 300)}`
+}
 // ---- debate: one revy answer per dispute; still split -> a debate or an A/B ask
 async function settleDisputes(a, rep, open, decided) {
  const of = (d) => open.find((f) => fkey(f) === d.finding), ds = ((rep && rep.disputes) || []).filter((d) => d && d.evidence && of(d) && !decided.has(d.finding))
@@ -93,6 +121,8 @@ async function ship(a, x) {
  if (!toShip(x.report).length) return x
  const late = await producersOpen(a)
  if (late.length) return { ...x, shipFindings: [BLOCK(x.report.mrs, `Producer(s) ${late.join(', ')} not merged: nor these (merge order).`, 'Merge the producer, then these.')], mergeOrderHeld: true }
+ const cpre = await customSteps(a, x.report, 'pre')
+ if (cpre) return { ...x, blocked: cpre, shipFindings: [BLOCK(x.report.mrs, cpre, 'Fix what the step names, then merge (crafty.py phase run -Phase merge -When pre).')] }
  const open = toShip(x.report), cons = open.filter(isConsumer)
  const pairs = cons.flatMap((c) => open.filter(isProducer).map((p) => `${c.url}>${p.url}`))
  if (pairs.length) {
@@ -115,6 +145,8 @@ async function ship(a, x) {
  for (const m of mrs.filter((m) => !isHeld(m) && m.mergeState in NEXT)) {
   conflicts.push({ mr: m.url, file: '-', severity: 'blocking', problem: `Not merged (${m.mergeState}): ${r3.summary}`.slice(0, 1500), fix: NEXT[m.mergeState] })
  }
+ const cpost = mrs.some((m) => m.merged) ? await customSteps(a, x.report, 'post') : ''
+ if (cpost) conflicts.push({ mr: urls(mrs), file: '-', severity: 'should-fix', problem: cpost, fix: 'crafty.py phase run -Phase merge -When post, by hand' })
  return { ...x, shipFindings: conflicts, report: { ...x.report, mrs, summary: `MR state (authoritative): ${mrs.map((m) => `${m.url} ${m.mergeState}`).join(', ')}\n\n${x.report.summary}` } }
 }
 

@@ -44,7 +44,9 @@ def edit_parts(setx, e=html.escape, prm=()):
     for r in [r for r in rows.values() if not r.get('p')]:   # a chip counts keys: a map's entry rows are not keys
         for tk in [t for t in facets(r).split(' ') if t and not t.endswith(':')]:
             cnt[tk] = cnt.get(tk, 0) + 1
-    out_rows = []
+    md = str((setx or {}).get('mode') or '')   # the work mode last used (kitbag.py settings mode)
+    out_rows = [f"<div class=sfr data-g=mode><b class=sfl>Work mode</b><span class=sfv><span class=chip title='kitbag.py settings mode list | use &lt;name&gt; | use previous'>"
+                f"{e(md) if md else 'none: keys set one by one'}</span></span></div>"] if rows else []
     for fk, label in FACETS.items():   # owner 2026-12-02: one row per facet, chips in the facet's own order, the count a muted badge
         def key(t, fk=fk):
             v = t[len(fk) + 1:]

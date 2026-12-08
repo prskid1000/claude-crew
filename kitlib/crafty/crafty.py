@@ -8,7 +8,7 @@ sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # sk
 from _kit import cli
 
 VERBS = {v: 'pending:crafty' for v in ('wt', 'scope', 'stack', 'check', 'gate', 'tracker', 'prior', 'pipes', 'host', 'guard', 'dir', 'checkpoint',
-                                       'runtime', 'local')}
+                                       'runtime', 'local', 'phase')}
 VERBS['dir'] = 'crafty.lib.dirs:dir_'   # the first ported verb: the pattern every porter follows
 VERBS['checkpoint'] = 'crafty.lib.checkpoint:checkpoint'
 VERBS['host'] = 'crafty.lib.host:host'
@@ -23,6 +23,7 @@ VERBS['wt'] = 'crafty.lib.wt:wt'
 VERBS['check'] = 'crafty.lib.check:check'
 VERBS['guard'] = 'crafty.lib.guard:guard'
 VERBS['tracker'] = 'crafty.lib.tracker_verb:tracker_'
+VERBS['phase'] = 'crafty.lib.phase_steps:phase'
 
 if __name__ == '__main__':
     sys.exit(cli.dispatch('crafty.py', VERBS, sys.argv[1:], __doc__))

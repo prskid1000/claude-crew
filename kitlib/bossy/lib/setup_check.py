@@ -1,10 +1,10 @@
 """setup_check: what a fresh machine needs to reach this kit's state, from config (port of lib/setup_check.py).
 Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Quick] [-Json] · setup -Size [-Apply] [-Preset machineNN] [-Machine <json>] · setup -Services [-Apply] [-Detect <json>] [-Json]
-  setup -FromTemplate <kit.local.json | backup> [-Root <dir>] [-Apply] · setup -Onboard -Template <file> · backup-local -Out <file> [-Full] [-Force]
+  setup -FromTemplate <kit.local.json | backup> [-Root <dir>] [-Apply] · setup -Onboard -Template <file> · setup -Interview [-Answers <json | file>] [-Name <mode>] · backup-local -Out <file> [-Full] [-Force]
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L15 machine+presets · L276 check · L503 services · L768 template · L961 backup"""
+Sections: L15 machine+presets · L276 check · L503 services · L768 template · L964 backup"""
 import datetime, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -940,8 +940,11 @@ def setup_onboard(template='', root='', preset='', machine=''):
 
 def setup(*rest, check=False, layer='', quick=False, json_=False, size=False, apply=False, preset='', machine='', from_template='', template='',
           root='', onboard=False, services=False, detect='', exclude=False, quiet=False, write_local=False, allow=False, browser_policy=False,
-          undo=False, clean=False):
-    """Dispatch `setup` machine modes (-Check, -Size, -Services, -FromTemplate, -Onboard) or fallback plain setup."""
+          undo=False, clean=False, interview=False, answers='', name=''):
+    """Dispatch `setup` machine modes (-Check, -Size, -Services, -FromTemplate, -Onboard, -Interview) or fallback plain setup."""
+    if interview:   # the way of working: kitbag.py settings mode interview (question rounds; -Answers writes the user's mode)
+        cmd = [sys.executable, '-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'settings', 'mode', 'interview']
+        return subprocess.run(cmd + (['--answers', answers] if answers else []) + (['--name', name] if name else []), timeout=120).returncode
     if check:
         return setup_check(layer, quick, json_)
     if onboard:

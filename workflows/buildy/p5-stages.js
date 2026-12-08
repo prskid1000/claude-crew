@@ -103,6 +103,8 @@ const results = await pipeline(
    if (!rc) return cf({ stopped: true })
    const f = await fixLoop(a, r, rc, 'Pipeline fix round'); r = f.rep; if (f.held) return cf({ blocked: f.held })
   }
+  // steps.buildy.flow local:person: a person tests the branch before the agent review
+  if (FLOWOF(a).includes('local:person')) { const pg = await personGate(a, r, 'local'); if (pg.held) return cf({ blocked: pg.held }); r = pg.rep }
   // review and CI together (owner 2026-11-25): one fix round takes both
   const E = EARLY[a.id], ev = E && (await E.p), same = ev ? r.mrs.filter((m) => E.h.includes(nu(m.url) + m.head)) : [], rest = { ...r, mrs: r.mrs.filter((m) => !same.includes(m)) }
   if (ev) E.pin = E.h
@@ -148,6 +150,8 @@ const results = await pipeline(
    const failures = await ciGate(a, x.report)
    if (failures.length) { say(a, `pipelines still failing after the fix round - left open`); return { ...x, fixed: false, findings: [...x.findings, ...failures] } }
   } else if (sf.length) x = { ...x, followUps: await followUps(a, r, sf) }
+  // steps.buildy.flow review:person: a person reviews the MRs after the agent review, before merge
+  if (FLOWOF(a).includes('review:person')) { const pg = await personGate(a, x.report, 'review'); if (pg.held) return { ...x, fixed: false, blocked: pg.held }; x = { ...x, report: pg.rep } }
   return ship(a, x)
  }).then((y) => { SETTLED[a.id].done(y); return y }),
  // Track

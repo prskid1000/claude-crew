@@ -2585,7 +2585,7 @@ def step_resolve(key, reg, conf, ctx=None):
     cls, val, src, refused = e.get('class') or 'a', e.get('default'), 'default', False
     num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
     ok = lambda v: (v in e['modes'] and not isinstance(v, bool)) if e.get('modes') else (num(v) and e.get('min', v) <= v <= e.get('max', v)) if e.get('type') == 'number' \
-        else isinstance(v, bool) if e.get('type') == 'boolean' else v is not None
+        else isinstance(v, bool) if e.get('type') == 'boolean' else isinstance(v, {'list': list, 'map': dict}.get(e.get('type'), object)) and v is not None
     lock = ((ctx.get('org') or {}).get('_locks') or {}).get(key)   # an org lock: later layers cannot override it
     layers = [(n, c) for n, c in (('org', ctx.get('org')), ('personal', ctx.get('personal')), ('machine', conf)) if c and not (lock and n != 'org')]
     trace = []
@@ -2652,8 +2652,8 @@ def steps_lint(k, bad):
     steps = reg.get('steps') or {}
     for key, e in steps.items():
         num = e.get('type') == 'number'
-        if e.get('class') not in ('a', 'b', 'c') or not (e.get('modes') or e.get('type') in ('number', 'boolean')) or not e.get('reads') or not e.get('group'):
-            bad('STEP-REG', STEPS_JSON, f'{key}: needs class a|b|c, modes or type number|boolean, reads, group')
+        if e.get('class') not in ('a', 'b', 'c') or not (e.get('modes') or e.get('type') in ('number', 'boolean', 'list', 'map')) or not e.get('reads') or not e.get('group'):
+            bad('STEP-REG', STEPS_JSON, f'{key}: needs class a|b|c, modes or type number|boolean|list|map, reads, group')
         elif step_resolve(key, steps, {})['value'] != e.get('default') or (num and isinstance(e.get('default'), bool)):
             bad('STEP-REG', STEPS_JSON, f'{key}: default {e.get("default")!r} is not one of its modes / in its range')
         elif e.get('class') == 'b' and 'off' in (e.get('modes') or []) and not (e.get('off') or {}).get('say'):
