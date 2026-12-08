@@ -58,7 +58,7 @@ def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):   # tidy-19: 6x fri
     monkeypatch.setenv('KIT_PARAM_KITTESTS_MAXAREAS', '2')
     calls, o = [], types.SimpleNamespace(slow=False, detail=True)
     assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or 0) == 0
-    assert calls == [['--area', 'a,b', '--detail'], ['--area', 'c,d', '--detail'], ['--area', 'e', '--detail']]
+    assert calls == [['--area', 'a,b', '--smoke', '--detail'], ['--area', 'c,d', '--smoke', '--detail'], ['--area', 'e', '--smoke', '--detail']]   # --smoke: the pick's real smokes
     calls.clear()
     assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or 1) == 1 and len(calls) == 1   # stops at the first red chunk
 

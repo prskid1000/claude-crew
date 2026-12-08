@@ -66,7 +66,7 @@ as your agent definition says (advocate models: ${DM.join(', ') || MODELS.debate
   say(a, `debate (${d.trigger}) on ${d.item}: ${id ? `decision ${id}` : 'failed, plain ask'}`)
   if (id) return id
  }
- return did(await runStep(`python -X utf8 ${ORCH} decide ask -Run ${RUN} -Agent ${a.id} -Context "${cl(d.why || `${d.trigger || 'a review'} left 2 valid paths`, 200)}" ${arg} -Recommend ${/^[AB]$/.test(d.recommend) ? d.recommend : 'A'}`, `decide:${a.id}`, ph, DOK))
+ return did(await runStep(`python -X utf8 ${ORCH} decide ask -Run ${RUN} -Agent ${a.id} -Context "${cl(d.why || `${d.trigger || 'a review'} left 2 valid paths`, 200)}" ${arg} -Recommend ${/^[AB]$/i.test(d.recommend) ? d.recommend.toUpperCase() : 'B'}`, `decide:${a.id}`, ph, DOK))
 }
 // producers open: consumers wait
 async function waitMerged(wait, label, tries = WAIT_SLICES) {

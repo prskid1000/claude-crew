@@ -10,7 +10,7 @@ Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html t
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
 Sections: L26 helpers · L175 land · L208 reap · L223 builds · L312 supervise · L1060 shells · L1497 page · L2519 release ·
-  L2640 lines · L2681 cleanup · L2815 launch · L2927 pause · L3194 origin · L3236 page assets
+  L2640 lines · L2681 cleanup · L2815 launch · L2944 pause · L3211 origin · L3253 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -2856,13 +2856,30 @@ def stop_learn(s, by):
     wfs = list(status.workflow_dirs())
     rid = s.get('runId') or _bossy('resolve_run_id')(s, wfs)
     # one run, several self records (record, retry, verify, resume): its signals once (tidy-19: recover, then launch -Done, 9x the same runs)
-    seen_f = osp.join(paths.kit_path('cache', create=True), 'stop-learned.txt')
-    seen = (jsonio.read_text(seen_f) or '').split() if rid else []
-    if rid and rid in seen:
+    if rid and not _stop_claim(rid):
         _bossy('set_launch_field')(recs, 'learned', f'{_stamp()} ({by}; run {rid} already learned)')
         return []
-    if rid:
-        jsonio.write_atomic(seen_f, '\n'.join([*seen[-499:], rid]) + '\n')
+    try:
+        return _stop_signals(s, by, recs, wfs, rid)
+    except Exception:
+        if rid:
+            _stop_claim(rid, drop=True)   # nothing recorded: the next stop tries again
+        raise
+
+
+def _stop_claim(rid, drop=False):
+    """Claim (or drop) a workflow run id in cache/stop-learned.txt under its lock; -> False when another stop claimed it first."""
+    f = osp.join(paths.kit_path('cache', create=True), 'stop-learned.txt')
+    with jsonio.locked(f):
+        seen = (jsonio.read_text(f) or '').split()
+        if not drop and rid in seen:
+            return False
+        jsonio.write_atomic(f, ''.join(f'{x}\n' for x in ([x for x in seen if x != rid] if drop else [*seen[-499:], rid])))
+    return True
+
+
+def _stop_signals(s, by, recs, wfs, rid):
+    """stop_learn's signals of one claimed run: its journal's failures, handoffs, findings, guard blocks, open ENV-FIXes."""
     wf = next((w for w in wfs if rid and osp.basename(str(w)) == rid), None)
     jl = []
     if wf and osp.isfile(osp.join(str(wf), 'journal.jsonl')):

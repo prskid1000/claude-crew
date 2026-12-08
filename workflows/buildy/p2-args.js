@@ -39,7 +39,8 @@ const DEC_ID = /^(?:dec-[a-z0-9]+(?:-[a-z0-9]+)*|d-\d{14}-[\w-]+)$/
 const badId = (v, k) => v !== undefined && !DEC_ID.test(v) ? [`${k} (a decide id: dec-... or d-...)`] : []
 const badArgs = [...unk(A0, 'brief agents openQuestions mandate mode resume complex phases holdMerge learn batch kitDir runtimeDir run label debateModels task config argsFile steps stepsDecision localWaiver'), ...badId(A0.localWaiver, 'localWaiver'), ...A.agents.flatMap((a) => [...unk(a, 'id items area paths note kind complex model effort dependsOn migrations branch branches debate task tasks shipAlone localWaiver', `agents.${a.id}.`),
  ...badId(a.localWaiver, `agents.${a.id}.localWaiver`),
- ...(a.debate && ls(a.debate.options).length !== 2 ? [`agents.${a.id}.debate.options (2)`] : [])])]
+ ...(a.debate && ls(a.debate.options).length !== 2 ? [`agents.${a.id}.debate.options (2)`] : []),
+ ...(a.debate && a.debate.recommend !== undefined && !/^[AB]$/i.test(a.debate.recommend) ? [`agents.${a.id}.debate.recommend (A|B)`] : [])])]
 if (badArgs.length) throw new Error(`buildy.js args refused: unknown ${badArgs.join(', ')}; free text: agents[].note or the brief; devtools.py render writes valid args (migrationRange -> migrations, startAfter -> dependsOn / note)`)
 if (!A.mandate || !A.mandate.length) log('WARNING: no args.mandate (owner words): agents may drop items for the latest chat message.')
 const RUN = A.run || 'buildy-' + (A.brief.split(/[\\/]/).pop().toLowerCase().replace(/\.md$/, '').match(/[a-z0-9]+/g) || ['wave']).slice(0, 3).join('-')
@@ -68,7 +69,7 @@ const REPORT = {
   done: dsc('item ids done: local pass, MR open', SA),
   deferred: arr(obj({ id: S, reason: S, ownerDecided: B, kind: { enum: ['code', 'people'], description: 'people: no code' } }, ['id', 'reason'])),
   needsDecision: arr(obj({ item: S, decisionId: dsc('decide ask id'), question: S }), 'items waiting on the owner'),
-  debate: arr(obj({ item: S, question: S, options: SA, recommend: { ...S, enum: ['A', 'B'], description: 'the default when the owner is not sure' } }), '2 paths no test settles: "A: <label> — <effect>"'),
+  debate: arr(obj({ item: S, question: S, options: SA, recommend: { ...S, enum: ['A', 'B'], description: 'the default when the owner is not sure' } }, ['item', 'question', 'options', 'recommend']), '2 paths no test settles: "A: <label> — <effect>"'),
   disputes: arr(obj({ finding: S, evidence: S }), 'contested findings; evidence: file:line, test or measurement'),
   needsEnvFix: arr(obj({ item: S, envFixId: dsc('decide ask -Kind envfix id'), need: S }), 'items waiting on a coordinator env fix'),
   localTest: { type: 'object', properties: {

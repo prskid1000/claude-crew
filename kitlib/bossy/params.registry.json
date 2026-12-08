@@ -27,7 +27,7 @@
   "net.pollMs": "ewma k=1 tier=timing src=gap default=100 unit=ms",
   "net.probePort": "config tier=behaviour default=443",
   "net.retryWindowMinutes": "config tier=behaviour default=10 unit=min",
-  "net.getRetrySec": "ewma k=1 tier=timing src=gap default=3 unit=s",
+  "net.getRetrySec": "config tier=behaviour default=3 unit=s",
   "gate.waitMinutes": "quantile q=.95 k=2 tier=timing src=elapsed default=90 unit=min",
   "gate.needGB": "peak k=1.15 up=.5 tier=structural src=peak unit=GB",
   "gate.kindGB.emulator": "peak k=1.15 tier=structural src=peak default=4.5 unit=GB",

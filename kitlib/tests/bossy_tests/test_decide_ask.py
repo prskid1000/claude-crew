@@ -12,6 +12,25 @@ from _kit import cli, decisions
 from bossy.lib import decide, launch, outcomes
 
 
+# workflows/buildy.js (tidy-19): an unfilled <...> id never reaches Bash (9 failed order / track steps); the order step's -Task
+STEP_JS = r'''
+const src = require('fs').readFileSync(process.argv[2], 'utf8'), seg = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)))
+const run = new Function('agent', 'PATHS', 'SO', `${seg('const UNFILLED', '\nconst WHY')}\nreturn runStep`)(async () => ({ ok: true, output: 'RAN' }), '', () => ({}))
+const tid = new Function('a', 'A', 'AREA_TASK', 'ls', `${seg('const tid = ', '\n')}\nreturn tid`), ls = (x) => [].concat(x || [])
+;(async () => console.log(JSON.stringify([(await run("bossy.py track add -Task '<task id: x>' -Mrs u", 'order:a')).output, (await run("bossy.py track add -Task 'T-1' -Mrs u", 'order:a')).output,
+  tid({ id: 'a', tasks: ['T-1'] }, {}, { a: 'S-2' }, ls), tid({ id: 'a' }, {}, { a: 'S-2' }, ls), tid({ id: 'a', branch: "fix/x'" }, {}, {}, ls), tid({ id: 'a' }, {}, {}, ls)])))()
+'''
+
+
+def test_buildy_refuses_unfilled_ids_and_fills_the_order_task():
+    import os.path as osp
+    import subprocess
+    out = subprocess.run(['node', '-', osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js')], input=STEP_JS, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    refused, ran, *tids = json.loads(out.stdout)
+    assert refused.startswith('REFUSED order:a') and ran == 'RAN' and tids == ['T-1', 'S-2', 'fix/x', '']
+
+
 def test_option_label_keeps_its_comma():
     named = cli.parse(decide.decide, ['ask', '-Options', 'A: waive, merge on CI: yes — x', 'B: keep — y'], 'decide')[1]
     assert decide.option_parts(named['options']) == ['A: waive, merge on CI: yes — x', 'B: keep — y']

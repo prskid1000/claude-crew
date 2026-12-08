@@ -118,8 +118,8 @@ def format_doc(kind=None, data=None, many=None):
         json.dump(jobs, f, separators=(',', ':'))
     try:
         t0 = time.monotonic()
-        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'doc', 'batch', '--data', tmp], timeout=params.param('reports.docTimeoutSec'))
-        params.add_obs('reports.docTimeoutSec', time.monotonic() - t0, '', 'timeout' if r.timed_out else 'ok', 120)
+        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'doc', 'batch', '--data', tmp], timeout=params.num('reports.docTimeoutSec') or 120)
+        params.add_obs('reports.docTimeoutSec', time.monotonic() - t0, '', 'timeout' if r.timed_out else 'ok')
     finally:
         with contextlib.suppress(OSError):
             os.remove(tmp)

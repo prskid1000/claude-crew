@@ -404,7 +404,7 @@ def drive_roots():
 def run_chunks(areas, o, out, runner=None):
     """An impact pick over kitTests.maxAreas: --area runs of at most that many areas, in turn (each counts for the push gate); -> the first non-zero exit, else 0."""
     n, runner = max(1, int(param('kitTests.maxAreas', 10))), runner or run
-    flags = [f for f, on in (('--slow', o.slow), ('--detail', o.detail)) if on]
+    flags = ['--smoke', *(f for f, on in (('--slow', o.slow), ('--detail', o.detail)) if on)]   # --smoke: each chunk keeps the pick's real smokes
     chunks = [areas[i:i + n] for i in range(0, len(areas), n)]
     for i, chunk in enumerate(chunks, 1):
         out(f'chunk {i} of {len(chunks)} (kitTests.maxAreas {n}): {",".join(chunk)}')
@@ -425,6 +425,7 @@ def run(argv=None, out=print):
     ap.add_argument('--slow', action='store_true')
     ap.add_argument('--detail', action='store_true')
     ap.add_argument('--detached', action='store_true')
+    ap.add_argument('--smoke', action='store_true', help=argparse.SUPPRESS)   # run_chunks: an --area chunk of a pick
     try:
         o = ap.parse_args(argv)
     except SystemExit as e:
@@ -497,7 +498,7 @@ def run(argv=None, out=print):
         out(f'0 failure(s) in 0 area(s), {len(reused)} reused')
         return 0
     files = sorted({f for a in areas for f in have[a]})
-    smokes = real_smokes(files) if kind == 'pick' else {}
+    smokes = real_smokes(files) if kind == 'pick' or o.smoke else {}
     for a, ids in smokes.items():
         out(f'  real smoke {a}: {len(ids)} test(s) of a picked marker folder (never counted as an area pass)')
     main = __import__('_kit.paths', fromlist=['x']).main_clone(KIT)
