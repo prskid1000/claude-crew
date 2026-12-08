@@ -13,7 +13,7 @@ Kinds: rule, decision, lesson (default), fact, preference. Load: start (default:
 path (later phases). Level without --level: owner words (--source owner) -> user, --project -> project, an org term or vendor
 word -> org, else kit. Org and project notes live only in the private org repo (`note push`); user and machine notes stay on this
 machine; --level kit refuses an org term. A kit note saved on the live clone waits in <state>/notes/pending/ (loaded as [new]) until
-/tidy folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN or REFUSED (org term, secret, a rule or decision without --source owner).
+/tidy folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN or REFUSED (org term, secret, a rule or decision not from the owner: bossy.py decide ask).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
 Sections: L23 cli · L108 lint
 """

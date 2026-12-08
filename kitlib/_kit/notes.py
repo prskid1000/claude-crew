@@ -5,7 +5,7 @@ layer: <state>/notes/org/, <state>/notes/project/<p>/), <state>/notes/user/, <st
 <state>/notes/pending/ (a kit note saved on the live clone, until /tidy folds it), <state>/notes/use.json (hits).
 Outputs: note files, use.json, one 'retired' signals row per retired note.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L14 model · L135 select · L209 write · L445 tidy · L486 migrate"""
+Sections: L14 model · L135 select · L210 write · L446 tidy · L487 migrate"""
 import json, os, re, time
 import os.path as osp
 
@@ -164,8 +164,9 @@ def line(n, u):
 
 def start_cap(kit=None):
     """Step-0 note tokens per role: notes.cap.start; a non-number or <= 0 -> START_CAP (a typo never breaks step 0)."""
+    raw = config.setting('notes.cap.start', START_CAP, kit)
     try:
-        v = int(config.setting('notes.cap.start', START_CAP, kit))
+        v = 0 if isinstance(raw, bool) else int(raw)   # int(True) is 1: a 1-token cap
     except (TypeError, ValueError):
         return START_CAP
     return v if v > 0 else START_CAP

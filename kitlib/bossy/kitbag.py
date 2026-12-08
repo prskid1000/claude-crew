@@ -27,8 +27,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L43 coverage · L61 paths · L74 state · L122 the one name normaliser (owner 2026-11-25) · L292 kitlog · L410 load ·
-  L1002 lint · L1421 lint command · L1733 audit · L1865 registry · L1927 runOn · L1986 tools · L2074 parity · L2773 arch lint ·
-  L3010 prose · L3117 code · L3309 sections · L3434 budget · L3455 migrate · L3719 plugins · L3863 state lint · L4053 main"""
+  L1014 lint · L1425 lint command · L1737 audit · L1869 registry · L1931 runOn · L1990 tools · L2078 parity · L2777 arch lint ·
+  L3014 prose · L3121 code · L3313 sections · L3438 budget · L3459 migrate · L3723 plugins · L3867 state lint · L4057 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -466,6 +466,18 @@ def step0_roles(k, agent, skill):
         if got:
             return {r for g in got for r in g.split(',') if r}
     return {agent, skill}
+
+def protected_start_lint(k, bad):
+    """lint START-BUDGET: a protected note the step-0 cap cuts, per manifest agent and devy phase (never cut silently)."""
+    from _kit import notes
+    for agent, m in (manifest(k.dir).get('agents') or {}).items():
+        roles = sorted(r for r in step0_roles(k, agent, m.get('skill') or '') if r)
+        for ph in [''] + list(PHASES.get(agent, {})):
+            cut = notes.protected_cut(roles, ph, kit=k.dir)
+            if cut:
+                bad('START-BUDGET', f'agents/{agent}.md', f"{agent}{':' + ph if ph else ''}: {len(cut)} protected note(s) cut by the step-0 cap "
+                    f"(notes.cap.start {notes.start_cap(k.dir)} tokens, notes.START_MAX {notes.START_MAX} notes): {', '.join(n['level'] + '/' + n['id'] for n in cut[:5])}: "
+                    'narrow their roles / phases, merge them, or raise the cap')
 
 def note_tokens(k, roles, phase=''):
     """Tokens of the roles' step 0: the real `note inject --event start` output for this kit (notes of every level)."""
@@ -1221,15 +1233,7 @@ def lint(k, g=None, org_terms=None):
             bad('START-BUDGET', f'agents/{role.split(":")[0]}.md', f'{role} loads {always + own} tokens at start (kit files {always + own - loc_skills - loc_rules - loc_std}, '
                 f'local skill descriptions {loc_skills}, rules/*.local.md + rules/org {loc_rules}, standing rules {loc_std}; cap {START_CAP}): '
                 'move detail behind a pointer (a doc its skill names at the step that needs it), or trim the local rules')
-    from _kit import notes
-    for agent, m in (manifest(k.dir).get('agents') or {}).items():   # a protected rule never falls under the step-0 cap silently
-        roles = sorted(r for r in step0_roles(k, agent, m.get('skill') or '') if r)
-        for ph in [''] + list(PHASES.get(agent, {})):
-            cut = notes.protected_cut(roles, ph, kit=k.dir)
-            if cut:
-                bad('START-BUDGET', f'agents/{agent}.md', f"{agent}{':' + ph if ph else ''}: {len(cut)} protected note(s) cut by the step-0 cap "
-                    f"(notes.cap.start {notes.start_cap(k.dir)} tokens, notes.START_MAX {notes.START_MAX} notes): {', '.join(n['level'] + '/' + n['id'] for n in cut[:5])}: "
-                    'narrow their roles / phases, merge them, or raise the cap')
+    protected_start_lint(k, bad)
     for ghost in phase_sync(k):
         bad('START-BUDGET', 'workflows/buildy.js', f'{ghost}: kitbag.py PHASES names a phase PH no longer prompts ("PHASE <name> "): update PHASES')
     sizes = {f: size_tokens(k.dir, f) for f in counted}

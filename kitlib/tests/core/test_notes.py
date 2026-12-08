@@ -52,9 +52,24 @@ def test_protected_rule_cut_is_reported(kit_conf):
     kit_conf({'notes': {'cap': {'start': 12}}})   # room for one line: the second rule and the lesson are cut
     assert [n['id'] for n in notes.protected_cut(['devy'])] == ['bind-b']   # lint START-BUDGET fails on it; the lesson cut is fine
     assert notes.protected_cut(['revy']) == []   # another role's rules never count
-    for typo in ('12k', 0):   # a non-number or <= 0 falls back to the default, step 0 never crashes
+    for typo in ('12k', 0, True):   # a non-number or <= 0 falls back to the default, step 0 never crashes
         kit_conf({'notes': {'cap': {'start': typo}}})
         assert notes.start_cap() == notes.START_CAP and notes.protected_cut(['devy']) == []
+
+
+def test_lint_names_the_agent_whose_skill_rule_is_cut(kit_conf):
+    import importlib
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    kb, found = importlib.import_module('kitbag'), []
+    kit = kit_conf({'notes': {'cap': {'start': 12}}})
+    k = type('K', (), {'dir': str(kit), 'texts': {}})()   # no agent file text: step 0 roles = agent + skill
+    _note('bind-a', 'alpha beta gamma delta', kind='rule', protect=True, roles=['crafty'])   # devy's skill, not the agent id
+    _note('bind-b', 'epsilon zeta eta theta', kind='rule', protect=True, roles=['crafty'])
+    _note('lone', 'iota kappa lambda mu', kind='rule', protect=True, roles=['nobody'])   # no agent loads it: never a finding
+    kb.protected_start_lint(k, lambda code, where, msg: found.append((code, where, msg)))
+    devy = [f for f in found if f[1] == 'agents/devy.md']
+    assert devy and all(f[0] == 'START-BUDGET' and 'bind-b' in f[2] for f in devy) and not any('lone' in f[2] for f in found)
 
 
 def test_rule_or_decision_needs_owner_words(kit_env):
