@@ -2,7 +2,7 @@
 L1117-1869). The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L24 helpers · L176 shell parse · L228 ps parse · L434 guard state · L1874 entry"""
+Sections: L24 helpers · L176 shell parse · L229 ps parse · L435 guard state · L1876 entry"""
 import copy, json, os, re, sys, time
 import os.path as osp
 
@@ -182,9 +182,10 @@ def strip_docs(t):
     return re.sub(r'''(?s)@'\r?\n.*?\r?\n'@|@"\r?\n.*?\r?\n"@''', '""', t)
 
 
-def strip_data(t):
-    """strip_docs, then every quoted string emptied."""
-    return re.sub(r'''"(?:[^"\\]|\\.)*"|'[^']*\'''', '""', strip_docs(t))
+def strip_data(t, bash=False):
+    """strip_docs, then every quoted string emptied; bash: an escaped char outside quotes ('\\'' idiom, \\\\) stays a literal (2026-12-08)."""
+    esc = r'''\\[\\"']|''' if bash else ''
+    return re.sub(esc + r'''"(?:[^"\\]|\\.)*"|'[^']*\'''', lambda m: m.group(0) if m.group(0)[0] == '\\' else '""', strip_docs(t))
 
 
 def split_command_segments(text, tool):
@@ -1392,7 +1393,7 @@ class _Guard:
             if inner:
                 return inner
         # command position only; ${v}, a=(...), X=path, > path are data
-        t = re.sub(r'\$\{[^}\s]*\}', '$v', strip_data(text))
+        t = re.sub(r'\$\{[^}\s]*\}', '$v', strip_data(text, tool == 'Bash'))
         t = re.sub(r'(?m)\bcode(-insiders)?(\.exe)?(?=\s+(--version|-v|--list-extensions|--help|-h|--status)(\s|$))', 'codeinfo', t)
         sep = r'(?m)(^|[;|{\r\n]|(?<!=)\(|&&)\s*((do|then|else|elif)\s+)?(\w+=(?:\$\([^)]*\)|\([^)]*\)|[^\s(])*\s+)*'
         fe = r'(\s|;|\||\)|$)'
@@ -1473,7 +1474,8 @@ class _Guard:
         cd_rx = r'^(cd|pushd|Set-Location|Push-Location|sl|chdir)$'
         parsed = _ps_parse(text) if tool != 'Bash' else None
         if parsed is None:
-            for seg in split_command_segments(re.sub(r'\\\r?\n', ' ', strip_docs(text)), tool):   # a \-continued line is one command
+            calls = re.sub(r'''\b(\w+)\(\s*(['"])[^'"\r\n;&|]*\2''', r'\1(_', re.sub(r'\\\r?\n', ' ', strip_docs(text)))   # open('x.json') in nested code: an argument (2026-12-08)
+            for seg in split_command_segments(calls, tool):   # a \-continued line is one command
                 m = re.match(SEG_RX, seg, re.I)
                 if not m:
                     continue

@@ -6,7 +6,7 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L26 helpers · L421 json walk · L965 edits · L1006 commands · L1296 reads · L1348 base tools"""
+Sections: L26 helpers · L421 json walk · L966 edits · L1007 commands · L1307 reads · L1359 base tools"""
 import base64
 import json
 import os
@@ -908,8 +908,9 @@ def py_file_read(code, dir_, raw):
         return {'deny': f'kit guard: the python code opens {f}, which does not exist ({has}): open the real file (Glob finds it); a file made first: check os.path.exists (script-fault path-missing).'}
     # keys: one json.load of one literal file this command does not write (a note: Counter, regex groups, second sources stay possible)
     jl = _PY_JL.search(code)
-    if (not jl or len(re.findall(r'\bjson\.loads?\(', code)) != 1
-            or re.search(r'\bsys\.(argv|stdin)|\bopen\(\s*[A-Za-z_]|\bcsv\.|environ\[|urlopen|requests\.|subprocess', code, re.I)):
+    if (not jl or len(re.findall(r'\bjson\.load\(', code)) != 1   # a json.loads too: no other source below, so it parses the document's own text (faults 2026-12-08)
+            or len(re.findall(r'\bopen\(', code)) != 1   # a second file: its keys are not the first one's
+            or re.search(r'\bsys\.(argv|stdin)|\bopen\(\s*[A-Za-z_]|\.read_(text|bytes)\(|\bcsv\.|environ\[|urlopen|requests\.|subprocess', code, re.I)):
         return None
     f = jl.group('f')
     p = resolve(f)
@@ -1197,11 +1198,15 @@ def check_script_faults(a, verb=None):
             return ('kit guard: sed -i with escaped backslashes on a .py file loses a level of escaping (SyntaxError: unexpected character after line '
                     'continuation character): change it with the Edit tool (script-fault py-shell-source).')
         # cd / git -C to a guessed absolute folder (faults 2026-12-02); a probe (2>/dev/null, ||, test -d) or a command making it: allowed
-        pm_at = wi + 1 if leaf == 'cd' else wi + 2 if leaf == 'git' and wi + 1 < len(words) and words[wi + 1] == '-C' else -1
+        pw, pm_leaf = words, leaf   # G="git -C <dir>"; $G fetch: the literal value stands in (faults 2026-12-08)
+        if (vm := re.match(r'^\$\{?(\w+)\}?$', words[wi])) and (va := re.search(rf'(?:^|[;&\s]){vm.group(1)}=(?:"([^"$`]*)"|\'([^\']*)\')', body)):
+            pw = words[:wi] + bash_words(va.group(1) if va.group(1) is not None else va.group(2)) + words[wi + 1:]
+            pm_leaf = re.sub(r'\.exe$', '', re.sub(r'^.*[\\/]', '', pw[wi]).lower()) if wi < len(pw) else ''
+        pm_at = wi + 1 if pm_leaf == 'cd' else wi + 2 if pm_leaf == 'git' and wi + 1 < len(pw) and pw[wi + 1] == '-C' else -1
         pm_probe = (re.search(r'^[^;&|\n]*?(\|\||2>\s*/dev/null)', rw[s_at:], re.I) if s_at >= 0 else re.search(r'\|\||2>\s*/dev/null', raw))
-        if (is_bash and 0 < pm_at < len(words) and not pm_probe
-                and not re.search(r'(^|[\s;&|(!])(test|\[\[?)\s+-[de]\s|\b(mkdir|clone|worktree|wt\s+new|init|cp|mv|ln|tar|unzip|rsync|venv|create)\b', raw, re.I)):
-            pm_dir = words[pm_at].replace('\\', '/')
+        if (is_bash and 0 < pm_at < len(pw) and not pm_probe
+                and not re.search(r'(^|[\s;&|(!])(test|\[\[?)\s+-[de]\s|\b(mkdir|clone|worktree\s+add|wt\s+(new|lease)|init|cp|mv|ln|tar|unzip|rsync|venv|create)\b', raw, re.I)):
+            pm_dir = pw[pm_at].replace('\\', '/')
             if win:
                 pm_dir = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', pm_dir)
             pm_abs = pm_dir if re.match(r'^([A-Za-z]:)?/', pm_dir) else (_join_path(cwd, pm_dir) if cwd and not _rooted(pm_dir) else '')
@@ -1211,7 +1216,7 @@ def check_script_faults(a, verb=None):
                     pm_up = _split_path(pm_up)
                 if pm_up and _split_path(pm_up):   # a guess inside a real folder (a root: a made-up path, left to the shell)
                     pm_has = ', '.join(_ls(pm_up, True)[:15])
-                    return (f'kit guard: {pm_dir} does not exist ({pm_up} holds: {pm_has}): {leaf} to the real folder (repo folders: the repos setting, '
+                    return (f'kit guard: {pm_dir} does not exist ({pm_up} holds: {pm_has}): {pm_leaf} to the real folder (repo folders: the repos setting, '
                             'kitbag.py settings explain repos) (script-fault path-missing).')
         if is_bash and re.match(r'^(python[\d.]*|py)$', leaf) and not pm_probe and not py_code(words):
             py_arg = next((w for w in words[wi + 1:] if not w.startswith('-') and not re.match(r'^utf8$', w, re.I)), '')
@@ -1258,6 +1263,12 @@ def check_script_faults(a, verb=None):
                 return (f'kit guard: Git Bash rewrites the argument {bad[0]} for {leaf} (a Windows program) into C:/Program Files/Git{ms_part} (MSYS path '
                         'conversion). Prefix the command with MSYS_NO_PATHCONV=1 (or export MSYS_NO_PATHCONV=1 first) '
                         '(rule msys-path).')
+    # stderr merged into JSON a python reads from the pipe (faults 2026-12-08: JSONDecodeError on a warning or an 'HTTP 200' line)
+    if is_bash and (jp := re.search(r'2>&1\s*\|\s*(?:\S*[\\/])?(?:python[\d.]*|py)(?:\.exe)?\s[^|]*', body, re.I)) \
+            and re.search(r'\bsys\.stdin', jp.group(0)) and re.search(r'\bjson\.(load|loads|JSONDecoder)\b', jp.group(0)) and 'except' not in jp.group(0):
+        return ('kit guard: 2>&1 sends warnings and errors into the JSON this python reads from the pipe (JSONDecodeError): use 2>/dev/null, '
+                "or save it to a file and run kitbag.py shape <file> first; pokey.py api prints 'HTTP <status>' before the body: -Save <name> "
+                'writes it as {response: {body}} (script-fault json-stderr).')
     # killed waits, Git Bash /tmp (faults: decide wait under timeout, /tmp read by a Windows python)
     if (is_bash and re.search(r'\bdecide\s+wait\b', raw, re.I) and re.search(r'(^|[;&|(]\s*)timeout\s+\S+\s', raw, re.I)
             and not re.search('-MaxMinutes', raw, re.I)):

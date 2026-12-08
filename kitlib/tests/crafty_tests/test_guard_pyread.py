@@ -49,6 +49,11 @@ def test_reads_run_on_the_real_document(tmp_path):
                "import types\nd = json.loads(json.dumps(d), object_hook=lambda o: types.SimpleNamespace(**o))\nprint(d.pages)"):
         assert read(ok) is None, ok   # tested, stopped early or decided elsewhere: no guess
     assert 'deny' not in read("show(d)\nprint(d['made-by-show'])")   # a call may have changed the data: the old note only
+    hit = read("b = d['body'] if 'body' in d else d\nif isinstance(b, str): b = json.loads(b)\nfor s in b: print(s['id'])")   # faults 2026-12-08
+    assert hit and "`s['id']`" in hit['deny']
+    (tmp_path / 'b.json').write_text('{"onlyInB": 1}', encoding='utf-8')
+    for two in ("b = json.loads(open('b.json').read())\nprint(b['onlyInB'])", "import pathlib\nb = json.loads(pathlib.Path('b.json').read_text())\nprint(b['onlyInB'])"):
+        assert read(two) is None, two   # a second file: no walk against the first
 
 
 def test_import_misses(tmp_path):
@@ -93,6 +98,10 @@ def test_fault_classes_name_the_guards():
     assert fc("python -c \"import json;d=json.load(open('a.json'))\"", "TypeError: string indices must be integers, not 'str'")[0] == 'data-shape'
     assert fc('python pokey.py api -Path /x | python -X utf8 -c "import sys,json"', "KeyError: 'items'")[0] == 'data-live'   # no shape before the run
     assert fc('cd scripts; python -X utf8 mk.py probe', "AttributeError: 'int' object has no attribute 'items'")[0] == 'data-live'
+    jde = 'json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)'
+    assert fc('x --json 2>&1 | python -X utf8 -c "import sys,json"', jde)[0] == 'json-stderr'
+    assert fc('glab mr view 1 -F json 2>/dev/null | python -X utf8 -c "import sys,json"', jde)[0] == 'data-live'   # an empty live answer
+    assert fc("python -c \"import json;json.load(open('a.json'))\"", jde)[0] == 'data-shape'
     assert fc('python -X utf8 kitlib/crafty/crafty.py check', "KeyError: 'repo'")[0] == 'data-shape'   # a kit script's own crash stays open
     assert fc('python -X utf8 -c "import re"', "AttributeError: 'NoneType' object has no attribute 'group'")[0] == 'own-value'
     assert fc('pwsh -NoProfile -File x/probe.ps1', "The argument 'x/probe.ps1' is not recognized as the name of a script file.")[0] == 'path-missing'   # ref-ok: a past command
@@ -149,6 +158,30 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert run(f'python -X utf8 {(sub / "real.py").as_posix()}') is None
     r3 = run(f'pwsh -NoProfile -File {(sub / "none" / "probe.ps1").as_posix()}')   # ref-ok: the launcher the guard reads
     assert r3 and 'script-fault path-missing' in r3 and 'no script' in r3
+    gone = (tmp_path / 'gone-wt').as_posix()   # faults 2026-12-08: a listing in the same call, a git -C held in a variable
+    assert 'path-missing' in run(f'git worktree list; git -C {gone} status')
+    assert 'path-missing' in run(f'G="git -C {gone}"; $G log -1')
+    assert run(f'git worktree add {gone} x; git -C {gone} status') is None   # made in the same call
+    pipe = 'python -X utf8 kitbag.py flow --json 2>&1 | python -X utf8 -c "import sys,json;d=json.load(sys.stdin);print(d)"'
+    assert 'script-fault json-stderr' in run(pipe) and '2>/dev/null' in run(pipe)
+    assert run(pipe.replace('2>&1', '2>/dev/null')) is None
+
+
+def test_open_file_skips_quoted_data_in_a_python_call():
+    """rule open-file: a kit script's -Patch JSON ('\\'' quotes, a.ts names) and open('x.json') inside "$(...)" are data (2026-12-08 QA publish)."""
+    gd = importlib.import_module('crafty.lib.guard')
+    g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'x'}, 'cwd': '.'})
+    k = "python -X utf8 'D:/k/kitlib/pokey/pokey.py' results patch -RunDir 'D:/k/qa' -Code T6 -Patch "
+    p1 = k + """'{"observed":"page'\\''s POST answered; code: block.ts submit() reloads; documents-list.ts loads on sign-in"}' 2>&1 | tail -20"""
+    p2 = k + '''"$(python -X utf8 -c "import sys;sys.stdout.write(open('D:/k/qa/T9/patch-T9.json',encoding='utf8').read())")" 2>&1 | tail -20'''
+    p3 = p2.replace(",encoding='utf8'", '')
+    for c in (p1, p2, p3):
+        assert g.open_doc(c, 'Bash') is None and g.find_runs_file(c, 'Bash', '.') is None, c
+    for c in ('grep -n "open(" a.py ; notes/a.md "x"', 'grep "f(" a && notes/a.md "x"'):   # an argument never spans a command separator
+        assert g.find_runs_file(c, 'Bash', '.') == 'notes/a.md', c
+    assert g.open_doc('x; documents-list.ts', 'Bash') == 'script' and g.find_runs_file('notes/a.md', 'Bash', '.') == 'notes/a.md'   # still caught
+    assert 'git push --force' in gd.strip_data("echo a\\\\'b c' ; git push --force origin 'x'", True)   # \\ is one literal backslash
+    assert 'Remove-Item' in gd.strip_data("Set-Location C:\\'Program Files' ; Remove-Item 'z'")   # ref-ok: a PowerShell command text; no backslash escape there
 
 
 def test_live_writes_keep_bash_escaped_quotes_whole():

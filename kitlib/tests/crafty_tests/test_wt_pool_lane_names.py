@@ -66,6 +66,18 @@ def test_new_branch_clash_reads_a_real_repo(tmp_path):
     assert P.new_branch_clash(r, 'fix') == 'fix/14z-x' and P.new_branch_clash(r, 'fix/other') == ''
 
 
+def test_wt_list_takes_a_repo_name(monkeypatch, tmp_path, capsys):
+    """wt list -Repo repo-a: the name resolves under reposRoot as wt new does (was git -C 'repo-a' from the cwd: a fault)."""
+    import subprocess
+    from types import SimpleNamespace
+    from crafty.lib import wt as W
+    subprocess.run(['git', 'init', '-q', '-b', 'main', str(tmp_path / 'repo-a')], check=True, capture_output=True)
+    monkeypatch.setattr(P, '_conf', lambda: SimpleNamespace(repos_root=str(tmp_path)))
+    monkeypatch.setattr(P.host, 'repo_conf', lambda *a, **k: None)
+    W.wt('list', repo='repo-a')
+    assert 'repo-a' in capsys.readouterr().out
+
+
 def test_build_owner_skips_a_list_file_in_wt_slots(monkeypatch, tmp_path):
     """build_owner: a slot lease's agent owns its build; a JSON list there (legacy wt-slots/lanes.json) is skipped, never a crash."""
     (tmp_path / 'lanes.json').write_text('[{"lane": "rm", "repo": "x"}]', encoding='utf-8')

@@ -356,7 +356,7 @@ def _status(o):
 
 
 def _list(o):
-    r = _git(o.repo or os.getcwd(), 'worktree', 'list')
+    r = _git(P.resolve_wt_repo(o.repo) if o.repo else os.getcwd(), 'worktree', 'list')   # -Repo <name>: a name, as wt new takes it (5 cd faults)
     for x in (r.out or '').splitlines():
         print(x)
     if r.code and getattr(r, 'err', ''):
