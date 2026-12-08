@@ -3,7 +3,7 @@
 supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack; Runs' folded
 group bodies in runs-lz.js, loaded on first open: lazy_split, LZ_JS), the shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
-Sections: L15 collect · L97 json · L180 files · L411 rows · L468 live
+Sections: L15 collect · L97 json · L180 files · L412 rows · L469 live
 """
 import collections, json, os, re
 import os.path as osp
@@ -263,7 +263,7 @@ def lazy_fill(html, bodies):
 
 LZ_JS = r"""(function(){var d=document,Z={},W={};window.kcLz=function(n,m,t,v){Z[n]=[m,t,v];var p=W[n]||[];W[n]=0;p.forEach(function(f){f()})};
 function sn(g){var s=g.closest('details.sec');return s?s.id.slice(4):''}
-function need(n,f){if(Z[n])return f(0);if(W[n])return W[n].push(f);W[n]=[f];var s=d.createElement('script');s.src='/supervise-data/'+n+'-lz.js';s.onerror=function(){W[n]=0};d.head.appendChild(s)}
+function need(n,f){if(Z[n])return f(0);if(W[n])return W[n].push(f);W[n]=[f];var s=d.createElement('script');s.src='/supervise-data/'+n+'-lz.js';s.onerror=function(){var p=W[n]||[];W[n]=0;p.forEach(function(c){if(c.e)c.e()})};d.head.appendChild(s)}
 function rs(x){var v=null;try{v=localStorage.getItem('kc-'+x.dataset.g)}catch(e){}if(v===null)return;x.classList.toggle('cl',v=='1');var b=x.querySelector(':scope>.gk .rtg,:scope>.gk .rgb');if(b)b.setAttribute('aria-expanded',v!='1')}
 function put(g,all){var z=Z[sn(g)],h=z&&z[2]==g.getAttribute('data-lz')?z[0][g.dataset.g]:null;if(!g.hasAttribute('data-lz'))return;g.removeAttribute('data-lz');
  g.insertAdjacentHTML('beforeend',h==null?"<p class='m kc-miss'>newer data: reload the page</p>":KC_EX([h,z[1]]));g.querySelectorAll('.rgg[data-g]').forEach(rs);
@@ -272,7 +272,8 @@ function fill(g,all){need(sn(g),function(){put(g,all)})}
 d.addEventListener('click',function(x){var b=x.target.closest('.rtg,.rgb'),g=b&&b.closest('.rgg');if(g&&g.hasAttribute('data-lz'))fill(g)},true);
 var q;function fq(){q=d.getElementById('q');if(!q||!q.value)return;var g=d.querySelector('.rgg[data-lz]'),n=g&&sn(g),s=d.getElementById('sec-'+n);if(g)need(n,function(a){var x;while(x=s.querySelector('.rgg[data-lz]'))put(x,1);if(a!==0)q.dispatchEvent(new Event('input'))})}
 window.uiOpen=function(n){n=String(n).replace(/^sec-/,'');var s=d.getElementById('sec-'+n);if(!s)return Promise.resolve('no section sec-'+n);s.open=true;if(!s.querySelector('.rgg[data-lz]'))return Promise.resolve('');
- return new Promise(function(ok){var t=setTimeout(function(){ok(n+'-lz.js did not load in 10 s')},10000);need(n,function(){clearTimeout(t);var x;while(x=s.querySelector('.rgg[data-lz]'))put(x,1);ok('')})})};
+ return new Promise(function(ok){var t=setTimeout(function(){ok(n+'-lz.js did not load in 10 s')},10000),cb=function(){try{var x;while(x=s.querySelector('.rgg[data-lz]'))put(x,1);ok('')}catch(e){ok('lazy fill failed: '+e)}finally{clearTimeout(t)}};
+ cb.e=function(){clearTimeout(t);ok(n+'-lz.js failed to load')};need(n,cb)})};
 d.addEventListener('input',function(x){if(x.target.id=='q')fq()},true);d.addEventListener('DOMContentLoaded',function(){d.querySelectorAll('.rgg[data-lz]:not(.cl)').forEach(function(g){fill(g)});fq()})})()"""
 
 

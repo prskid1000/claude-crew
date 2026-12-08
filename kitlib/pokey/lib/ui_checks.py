@@ -371,7 +371,10 @@ def page_check(fns, href, widths, states, out, stem, opens=()):
                     page.evaluate('() => { try { localStorage.clear(); sessionStorage.clear() } catch (e) { } }')   # fresh storage: a first visit
                     page.goto(href, wait_until='load')
                     for oid in opens:
-                        why = page.evaluate(OPEN_JS, oid)
+                        try:
+                            why = page.evaluate(OPEN_JS, oid)
+                        except Exception as e:
+                            why = str(e).splitlines()[0]
                         if why:
                             clipped.append({'el': f'#{oid}', 'why': f'open failed: {why}', 'text': ''})
                     for sel in clicks:
@@ -404,9 +407,9 @@ def page_check(fns, href, widths, states, out, stem, opens=()):
     return res
 
 
-if __name__ == '__main__':   # page-check: stdin {fns, href, widths, states, out, stem} -> one JSON line (kitbag.py ui-check)
+if __name__ == '__main__':   # page-check: stdin {fns, href, widths, states, out, stem[, opens]} -> one JSON line (kitbag.py ui-check)
     import json, sys
     if sys.argv[1:] != ['page-check']:
-        print('usage: (cwd <kit>/kitlib) python -X utf8 -m pokey.lib.ui_checks page-check < {"fns", "href", "widths", "states", "out", "stem"}', file=sys.stderr)
+        print('usage: (cwd <kit>/kitlib) python -X utf8 -m pokey.lib.ui_checks page-check < {"fns", "href", "widths", "states", "out", "stem"[, "opens"]}', file=sys.stderr)
         sys.exit(2)
     print(json.dumps(page_check(**json.load(sys.stdin))))
