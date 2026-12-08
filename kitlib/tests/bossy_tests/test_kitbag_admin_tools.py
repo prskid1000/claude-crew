@@ -381,3 +381,35 @@ def test_hidden_window_hits(mods):
     from _kit import proc
     fl = proc.hidden_flags(extra=0x40)
     assert fl == (0x08000000 | 0x200 | 0x40 if os.name == 'nt' else 0) and not fl & 0x08   # never DETACHED_PROCESS; hidden-ok
+
+
+def test_ui_check_open_before_clicks(mods, monkeypatch, tmp_path):
+    """ui-check --open a,b: page_check opens each id after every load, before the clicks; a failed open is a finding (exit 1)."""
+    kt, calls = mods[0], []
+    kit_import_path('pokey')
+    from _kit import paths
+    from pokey.lib import browser, ui_checks as uc
+
+    class Page:
+        set_viewport_size = emulate_media = screenshot = lambda self, *a, **k: None
+        goto = lambda self, *a, **k: calls.append('goto')
+        click = lambda self, sel, timeout=0: calls.append(f'click {sel}')
+
+        def evaluate(self, js, arg=None):
+            if js == uc.OPEN_JS:
+                calls.append(f'open {arg}')
+                return '' if arg == 'runs' else f'no section sec-{arg}'
+            return False if 'settle' in js else 900 if 'scrollHeight' in js else 0 if 'scrollWidth' in js else []
+    ctx = type('Ctx', (), {'pages': [Page()], 'add_init_script': lambda self, s: None, 'close': lambda self: None})()
+    monkeypatch.setattr(uc.ep, 'playwright', lambda: type('P', (), {'chromium': type('C', (), {'launch_persistent_context': lambda self, *a, **k: ctx})()})())
+    monkeypatch.setattr(uc.ep, 'quiet_profile', lambda d: d)
+    monkeypatch.setattr(browser, 'CHROME', 'chrome')
+    monkeypatch.setattr(paths, 'kit_path', lambda *a, **k: str(tmp_path))
+    monkeypatch.setattr(kt, 'kit_path', lambda *a, **k: str(tmp_path))
+    monkeypatch.setattr(kt, 'run', lambda argv, **k: (0, json.dumps(uc.page_check(**json.loads(k['stdin']))), ''))
+    (tmp_path / 'p.html').write_text('<p>x</p>', encoding='utf-8')
+    out = io.StringIO()
+    monkeypatch.setattr(sys, 'stdout', out)
+    assert kt.cmd_ui_check([str(tmp_path / 'p.html'), '--widths', '900', '--open', 'runs,nosuch', '--click', '#b']) == 1
+    assert calls[:9] == ['goto', 'goto', 'open runs', 'open nosuch'] + ['goto', 'goto', 'open runs', 'open nosuch', 'click #b'] and calls.count('open runs') == 4
+    assert 'CLIP #nosuch: open failed: no section sec-nosuch' in out.getvalue() and 'CLIP #runs' not in out.getvalue()

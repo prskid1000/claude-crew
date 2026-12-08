@@ -19,7 +19,7 @@
   python -X utf8 kitbag.py migrate         # one-time: retired install records out (.githooks/post-merge runs it)
   python -X utf8 kitbag.py state lint [--since <min>] [--json] | state writers | state todo add|done|lint <file> ...   # state files vs STATE.md Inventory; run files vs its Artefacts (drift guard)
   python -X utf8 kitbag.py tests record|stats|audit ...   # kit test history: per-check results, stable / flaky / failing, the stable tier (kitbag_tests.py)
-  python -X utf8 kitbag.py ui-check <page.html> [--widths 1920,1366,900,390] [--click 'sel,sel;sel']   # headless shots (<shots>/ui-check) + clipped text; the served dashboard: each fact in one section
+  python -X utf8 kitbag.py ui-check <page.html> [--widths 1920,1366,900,390] [--open id,id] [--click 'sel,sel;sel']   # headless shots (<shots>/ui-check) + clipped text; the served dashboard: each fact in one section
 
 lint problem codes: each message says what is wrong and the fix; skills/kitty/references/kit-admin.md lists them.
 audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK | WARN | INFO.
@@ -1683,15 +1683,15 @@ def served_dupes(url):
 
 
 def cmd_ui_check(a):
-    """ui-check <page.html> [--widths 1920,1366,900,390] [--click 'sel,sel;sel']: PAGE_JS (light + dark; each --click state after
-    the page as loaded); exit 1 on clipped text, a failed click, a layout box (window.uiBoxes) off-screen or overlapping, an svg over a sibling tile or a [data-fit]
+    """ui-check <page.html> [--widths 1920,1366,900,390] [--open id,id] [--click 'sel,sel;sel']: PAGE_JS (light + dark; each --click state after
+    the page as loaded; --open runs before every state: the page's window.uiOpen(id), the dashboard: a section with its lazy groups); exit 1 on clipped text, a failed click, a layout box (window.uiBoxes) off-screen or overlapping, an svg over a sibling tile or a [data-fit]
     card with 24+ px blank below its content, a card row 24+ px short of its box at 1280+ px or a link that navigates away (kit
     pages: the drawer, data-dw; web URLs: target=_blank), 0 = pass + stamp."""
-    flags, rest = parse_opts(a, {'--widths', '--click'})
+    flags, rest = parse_opts(a, {'--widths', '--click', '--open'})
     widths = str(flags.get('--widths') or '1920,1366,900,390')
     url = bool(rest) and bool(re.match(r'http://127\.0\.0\.1:\d+/', rest[0]))   # the served dashboard (kitbag_serve.py)
     if len(rest) != 1 or not (url or osp.isfile(rest[0])) or not re.fullmatch(r'\d+(,\d+)*', widths):
-        print('usage: kitbag.py ui-check <page.html> [--widths 1920,1366,900,390] [--click "<selector>,<selector>;<selector>"]', file=sys.stderr)
+        print('usage: kitbag.py ui-check <page.html> [--widths 1920,1366,900,390] [--open <id>,<id>] [--click "<selector>,<selector>;<selector>"]', file=sys.stderr)
         return 2
     if flags.get('--click') and stdout_is_file():   # an unquoted 'a > b' made the shell write stdout to a file named b (a stray 'summary')
         print('kitbag ui-check: stdout goes to a file: an unquoted ">" in --click redirects it; quote the selector '
@@ -1702,7 +1702,7 @@ def cmd_ui_check(a):
     os.makedirs(shots, exist_ok=True)
     stem = 'served' if url else re.sub(r'\.html?$', '', osp.basename(rest[0]), flags=re.I)
     job = {'fns': PAGE_JS, 'href': rest[0] if url else Path(osp.abspath(rest[0])).as_uri(), 'widths': [int(w) for w in widths.split(',')],
-           'states': states, 'out': shots.replace('\\', '/'), 'stem': stem}
+           'states': states, 'out': shots.replace('\\', '/'), 'stem': stem, 'opens': [x.strip() for x in str(flags.get('--open') or '').split(',') if x.strip()]}
     code, out, err = run([sys.executable, '-X', 'utf8', '-m', 'pokey.lib.ui_checks', 'page-check'], cwd=osp.join(KIT_DIR, 'kitlib'),
                          timeout=kit_param('uiCheck.timeoutSec'), param='uiCheck.timeoutSec', stdin=json.dumps(job))
     try:
@@ -4059,7 +4059,7 @@ def collections_counter(items):
 ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse', '--all'}, {'--org-terms', '--json'}, True),
   'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds', '--code-only'}, {'--kind', '--fit', '--code', '--target'}, False),
   'budget': (set(), set(), False), 'migrate': (set(), set(), False), 'sections': ({'--fix'}, set(), False),
-  'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click'}, False), 'parity': ({'--json'}, {'--n'}, False)}
+  'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click', '--open'}, False), 'parity': ({'--json'}, {'--n'}, False)}
 NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'shape', 'settings', 'doc', 'rules', 'serve', 'tests', 'note')   # positionals: files, verbs or names, never a kit dir
 COMMANDS = {'lint': cmd_lint, 'flow': cmd_flow, 'audit': audit_main, 'prose': cmd_prose, 'budget': cmd_budget, 'migrate': cmd_migrate, 'sections': cmd_sections, 'state': cmd_state, 'ui-check': cmd_ui_check, 'parity': cmd_parity}
 

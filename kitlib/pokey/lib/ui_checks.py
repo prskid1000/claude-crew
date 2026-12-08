@@ -336,9 +336,15 @@ def view_copy(page, file, scale=0.75):
 
 
 # ---- page check: kitbag.py ui-check's headless render (its in-page checks: kitbag.py PAGE_JS, set as window.__uic)
-def page_check(fns, href, widths, states, out, stem):
+OPEN_JS = """async (id) => { if (typeof window.uiOpen === 'function') return (await window.uiOpen(id)) || ''
+  const e = document.getElementById(id); if (!e) return 'no element #' + id; if ('open' in e) e.open = true; return '' }"""
+
+
+def page_check(fns, href, widths, states, out, stem, opens=()):
     """Per width x theme x state: shots as loaded and with every <details> open, plus the window.__uic findings -> [{width, theme,
-    state, shot, height, clipped}]. One tab, storage cleared before each load; a phone width (< 600) gets a touch context and taps."""
+    state, shot, height, clipped}]. One tab, storage cleared before each load; a phone width (< 600) gets a touch context and taps.
+    opens: ids opened after each load, before the clicks: the page's window.uiOpen(id) (a promise of '' or the error; the dashboard
+    loads a section's lazy groups), else the <details id> itself."""
     import shutil, tempfile
     from _kit import paths
     from pokey.lib import browser as b
@@ -364,6 +370,10 @@ def page_check(fns, href, widths, states, out, stem):
                     page.goto(href, wait_until='load')
                     page.evaluate('() => { try { localStorage.clear(); sessionStorage.clear() } catch (e) { } }')   # fresh storage: a first visit
                     page.goto(href, wait_until='load')
+                    for oid in opens:
+                        why = page.evaluate(OPEN_JS, oid)
+                        if why:
+                            clipped.append({'el': f'#{oid}', 'why': f'open failed: {why}', 'text': ''})
                     for sel in clicks:
                         try:
                             (page.tap if touch else page.click)(sel, timeout=5000)

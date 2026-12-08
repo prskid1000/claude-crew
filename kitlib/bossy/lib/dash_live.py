@@ -3,7 +3,7 @@
 supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack; Runs' folded
 group bodies in runs-lz.js, loaded on first open: lazy_split, LZ_JS), the shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
-Sections: L15 collect · L97 json · L180 files · L409 rows · L466 live
+Sections: L15 collect · L97 json · L180 files · L411 rows · L468 live
 """
 import collections, json, os, re
 import os.path as osp
@@ -271,6 +271,8 @@ function put(g,all){var z=Z[sn(g)],h=z&&z[2]==g.getAttribute('data-lz')?z[0][g.d
 function fill(g,all){need(sn(g),function(){put(g,all)})}
 d.addEventListener('click',function(x){var b=x.target.closest('.rtg,.rgb'),g=b&&b.closest('.rgg');if(g&&g.hasAttribute('data-lz'))fill(g)},true);
 var q;function fq(){q=d.getElementById('q');if(!q||!q.value)return;var g=d.querySelector('.rgg[data-lz]'),n=g&&sn(g),s=d.getElementById('sec-'+n);if(g)need(n,function(a){var x;while(x=s.querySelector('.rgg[data-lz]'))put(x,1);if(a!==0)q.dispatchEvent(new Event('input'))})}
+window.uiOpen=function(n){n=String(n).replace(/^sec-/,'');var s=d.getElementById('sec-'+n);if(!s)return Promise.resolve('no section sec-'+n);s.open=true;if(!s.querySelector('.rgg[data-lz]'))return Promise.resolve('');
+ return new Promise(function(ok){var t=setTimeout(function(){ok(n+'-lz.js did not load in 10 s')},10000);need(n,function(){clearTimeout(t);var x;while(x=s.querySelector('.rgg[data-lz]'))put(x,1);ok('')})})};
 d.addEventListener('input',function(x){if(x.target.id=='q')fq()},true);d.addEventListener('DOMContentLoaded',function(){d.querySelectorAll('.rgg[data-lz]:not(.cl)').forEach(function(g){fill(g)});fq()})})()"""
 
 
