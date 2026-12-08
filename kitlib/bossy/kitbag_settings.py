@@ -27,9 +27,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L46 catalog · L345 audit · L465 naming · L534 noread ·
-  L691 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L745 rows · L890 check · L950 write ·
-  L1108 edits
+Sections: L46 catalog · L346 audit · L466 naming · L535 noread ·
+  L692 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L746 rows · L891 check · L951 write ·
+  L1111 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -52,7 +52,8 @@ CONTROLS = {'boolean': {'toggle'}, 'modes': {'toggle', 'segmented', 'dropdown'},
             'list': {'chips', 'order', 'range', 'json'}, 'map': {'map', 'json'}, 'string': {'text', 'template', 'path', 'url'}, 'any': {'json'}}
 FACETS = ('audience', 'kind', 'layer', 'class', 'state')
 WRITE_LEVELS = ('user', 'machine', 'org', 'project', 'kit')   # notes' level words (notes-design.md section 1); project = org byRepo
-SHARED_LEVELS = ('org', 'project', 'kit')   # committed files: no person-keyed key; an org lock does not bind them
+SHARED_LEVELS = ('org', 'project', 'kit')   # committed files: no person-keyed key
+UNLOCKED_LEVELS = ('org', 'kit')   # an org lock binds the rest (step_resolve drops byRepo values under a lock)
 
 
 def facet_rules(kit=None):
@@ -894,7 +895,7 @@ def check_value(key, value, decision='', via='cli', layer='machine'):
     c, me = cat.get(key), map_entry(key, cat)
     if me:   # one entry of a map: the map's checks, then the entry's own type (its default's, else a sibling's)
         bad = check_value(me[0], None, decision, via, layer)
-        if not bad and layer not in SHARED_LEVELS and (lock := (org_config().get('_locks') or {}).get(key)) is not None:
+        if not bad and layer not in UNLOCKED_LEVELS and (lock := (org_config().get('_locks') or {}).get(key)) is not None:
             bad = f'{key}: locked by the org ({lock}; org/kit.org.json _locks)'
         if bad or value is None or SECRET.search(key):
             return bad or (f'{key}: a secret: never written here' if SECRET.search(key) else '')
@@ -915,7 +916,7 @@ def check_value(key, value, decision='', via='cli', layer='machine'):
         return f'{key}: a secret: never written here'
     if layer in SHARED_LEVELS and any(key == p or key.startswith(p + '.') for p in ORG_PERSONAL):
         return f'{key}: person-keyed: never from the {layer} level (user or machine)'
-    if layer not in SHARED_LEVELS and (lock := (org_config().get('_locks') or {}).get(key)) is not None:
+    if layer not in UNLOCKED_LEVELS and (lock := (org_config().get('_locks') or {}).get(key)) is not None:
         return f'{key}: locked by the org ({lock}; org/kit.org.json _locks)'
     if value is None:
         return ''
@@ -1059,8 +1060,10 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
     layer = layer or default_layer(key)
     if layer not in WRITE_LEVELS:
         return 2, f'--level {layer}: {" | ".join(WRITE_LEVELS)}', None
-    if layer == 'project' and not repo:
-        return 2, '--level project: needs --repo <repo> (the org file\'s steps.byRepo.<repo>)', None
+    if layer == 'project' and (not repo or kind):
+        return 2, '--level project: needs --repo <repo> and no --kind (the org file\'s steps.byRepo.<repo>)', None
+    if layer == 'kit' and (kind or repo or (catalog().get(key) or {}).get('origin') in ('step', 'param')):
+        return 2, f'--level kit: {key} takes no byKind / byRepo and a step or param default lives in {STEPS_JSON} / {PARAMS_JSON}: edit the registry', None
     if layer == 'kit' and osp.normcase(osp.abspath(main_clone(KIT_DIR))) == osp.normcase(osp.abspath(KIT_DIR)):
         return 1, '--level kit: the live clone is read-only: set it in a kit worktree (kitlib/crafty/kit.example.json), then land it', None
     bad = check_value(key, None if reset else value, decision, via, layer) or (org_ready() if layer in ('org', 'project') else '')
@@ -1159,6 +1162,8 @@ def _edit_bad(e):
     for f in ('kind', 'repo', 'level'):
         if e.get(f) is not None and not (isinstance(e[f], str) and re.match(r'^[\w-]*$', e[f])):
             return f'{e["key"]}: {f} {json.dumps(e[f])[:40]} is not a plain name'
+    if 'layer' in e:   # a page built before the level rename: never saved to the default file unasked
+        return f'{e["key"]}: layer is now level: reload the dashboard page'
     return ''
 
 

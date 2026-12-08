@@ -73,16 +73,40 @@ def test_modes_keep_own_keys_and_gate_on_the_applied_value(modes):
     assert modes.use('autonomous', gates=True)[0] == 0 and not _read(modes).get('steps', {}).get('buildy')   # review is class b: --gates
 
 
-def test_settings_levels_project_kit_and_old_ctx(modes, monkeypatch, tmp_path):
-    st = modes.st   # notes phase 7: --level project needs --repo, kit never on the live clone, old personal rows read as user
+@pytest.fixture
+def levels(modes, monkeypatch):   # notes phase 7: settings --level; no org repo, no log
     for n, f in (('org_ready', lambda: ''), ('git', lambda *a, **k: (0, '', '')), ('org_push', lambda key: ''), ('kitlog', lambda *a, **k: None)):
-        monkeypatch.setattr(st, n, f)
+        monkeypatch.setattr(modes.st, n, f)
+    return modes
+
+
+def test_settings_level_project_needs_repo(levels):
+    st = levels.st
     assert st.set_setting('steps.buildy.merge', 'auto', layer='project')[0] == 2
+    assert st.set_setting('steps.buildy.merge', 'auto', kind='bug', repo='r', layer='project')[0] == 2
     rc, msg, _ = st.set_setting('steps.buildy.merge', 'auto', repo='r', layer='project')
-    assert rc == 0 and _read(modes, 'org')['steps']['byRepo']['r'] == {'steps.buildy.merge': 'auto'}, msg
+    assert rc == 0 and _read(levels, 'org')['steps']['byRepo']['r'] == {'steps.buildy.merge': 'auto'}, msg
+
+
+def test_settings_level_kit_refused(levels, monkeypatch):
+    st = levels.st   # a step default lives in its registry; any kit write on the live clone is refused
+    assert st.set_setting('steps.buildy.merge', 'auto', layer='kit')[0] == 2
     monkeypatch.setattr(st, 'main_clone', lambda d: d)
-    rc, msg, _ = st.set_setting('steps.buildy.merge', 'auto', layer='kit')
+    rc, msg, _ = st.set_setting('gitHost', 'x', layer='kit')
     assert rc == 1 and 'live clone' in msg
+
+
+def test_machine_level_refuses_other_levels():
+    from _kit import cli
+    cli.machine_level('', 'log')
+    cli.machine_level('Machine', 'artefact')
+    with pytest.raises(cli.Stop) as x:
+        cli.machine_level('org', 'log')
+    assert x.value.code == 2 and 'machine only' in x.value.msg
+
+
+def test_settings_old_personal_ctx_reads_as_user(modes, monkeypatch, tmp_path):
+    st = modes.st
     log = tmp_path / 'pc.jsonl'
     log.write_text(json.dumps({'key': 'k.x', 'ctx': 'personal', 'at': 'a'}) + '\n', encoding='utf-8')
     monkeypatch.setattr(st, 'log_file', lambda name: str(log))
