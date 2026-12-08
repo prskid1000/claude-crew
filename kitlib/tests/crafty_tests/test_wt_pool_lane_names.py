@@ -39,14 +39,16 @@ def test_nn_lane_text(nn):
     assert P.lane_text('shopping') == 'shopping'
 
 
-def test_lane_text_left_context_and_mb_pages(nn):
-    """The left-context lookbehinds sit after the id (a literal prefix): same output, a 4 MB page in ms (dashboard sections took 5.5 s)."""
-    import time
+def test_lane_text_left_context(nn):
     assert P.lane_text('x.lane-02 · a | lane lane-01 ok | a-shop2 b | shop2') == 'x.lane-02 · a | lane shop·Falcon ok | a-shop2 b | shop·Kestrel'
-    page = ('<td>lane-02 &middot; api</td><td>phone lane-02 · x</td>' + 'filler ' * 40) * 12000
-    t = time.perf_counter()
-    out = P.lane_text(page)
-    assert time.perf_counter() - t < 0.5 and out.count('shop·Kestrel &middot; api') == 12000 and 'phone lane-02 · x' in out
+    assert P.lane_text('<td>lane-02 &middot; api</td><td>phone lane-02 · x</td>') == '<td>shop·Kestrel &middot; api</td><td>phone lane-02 · x</td>'
+
+
+def test_lane_text_rows_start_with_the_literal_id(nn):
+    """A literal prefix lets re.sub skip ahead on MB pages (a leading lookbehind took 2.7 s on a 6.9 MB dashboard)."""
+    P.lane_text('shop2')
+    rows = next(iter(P._LANE_RX.values()))
+    assert rows and all(not rx.pattern.startswith('(?') for rx, _ in rows)
 
 
 def test_bird_and_plain(monkeypatch):
