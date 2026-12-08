@@ -101,6 +101,24 @@ def test_lint_names_the_agent_whose_skill_rule_is_cut(kit_conf):
     assert devy and all(f[0] == 'START-BUDGET' and 'bind-b' in f[2] for f in devy) and not any('lone' in f[2] for f in found)
 
 
+def test_lint_measures_each_mode_and_checks_when_tags(kit_conf):
+    import importlib
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    kb, found = importlib.import_module('kitbag'), []
+    kit = kit_conf({'notes': {'cap': {'start': 12}}, 'steps': {'buildy': {'tests': 'after'}}})
+    k = type('K', (), {'dir': str(kit), 'texts': {}})()
+    _note('bind-a', 'alpha beta gamma delta', kind='rule', protect=True, roles=['crafty'])
+    _note('red-first', 'epsilon zeta eta theta', kind='rule', protect=True, roles=['crafty'], when=['steps.buildy.tests=test-first'])
+    kb.protected_start_lint(k, lambda *f: found.append(f))
+    assert not found   # default mode: the tdd rule does not load, nothing is cut
+    kb.protected_start_lint(k, lambda *f: found.append(f), {'steps.buildy.tests': 'test-first'}, 'tdd')
+    assert found and all('in mode tdd' in f[2] for f in found)
+    real = type('K', (), {'dir': osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'texts': {}})()
+    bad = kb.plugin('note').mode_tag(real, ['steps.buildy.tests=red', 'no.such.key=on', 'steps.buildy.merge=mr-only|auto'])
+    assert len(bad) == 2 and 'red' in bad[0] and 'no.such.key' in bad[1]
+
+
 def test_rule_or_decision_needs_owner_words(kit_env):
     from _kit import notes
     rc, msg = notes.save('never rebase a shared branch', ['devy'], kind='rule')

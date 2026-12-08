@@ -128,7 +128,27 @@ def cmd_note(a):
     return done(notes.edit(nid, s('--level'), by=by, **ch))
 
 
-# ---- lint: NOTE-SCHEMA, NOTE-CAP, NOTE-CONFLICT, the note prose cap (NOTE-ORG: kitbag.py arch lint, with the org terms)
+# ---- lint: NOTE-SCHEMA, NOTE-CAP, NOTE-CONFLICT, MODE-TAG, the note prose cap (NOTE-ORG: kitbag.py arch lint, with the org terms)
+def mode_tag(k, when):
+    """MODE-TAG problems of a note's `when`: a key no registry entry, kit.example.json sample or configuration.md row names, or a value
+    outside the registry key's modes (a typo would load the note never or always)."""
+    from _kit import notes
+    reg, ex = notes._defaults(k.dir)
+    doc = k.texts.get('skills/crafty/references/configuration.md') or ''
+    out = []
+    for c in when or []:
+        key, _, vals = notes.when_parse(c) or ('', False, [])
+        e = reg.get(key) if isinstance(reg.get(key), dict) else None
+        if key and not e and notes.config.cfg_at(ex, key) is None and f'`{key}`' not in doc:
+            out.append(f'when {c}: {key} is no setting (steps.registry.json, kit.example.json, configuration.md)')
+        modes = [str(m).lower() for m in (e or {}).get('modes') or (['true', 'false'] if (e or {}).get('type') == 'boolean' else [])]
+        bad = [v for v in vals if modes and v != '*' and v not in modes]
+        if bad:
+            out.append(f"when {c}: {', '.join(bad)} is not a value of {key} ({' | '.join(modes)})")
+    return out
+
+
+
 def lint_hook(k, problems, flags):
     """Lint hook: every tracked kit note has the note shape, fits the prose cap, and no role matches more start notes than the cap."""
     from _kit import notes
@@ -142,6 +162,7 @@ def lint_hook(k, problems, flags):
         if bad:
             problems.append(('NOTE-SCHEMA', f, f'{bad}: kitbag.py note save / edit write the shape'))
             continue
+        problems.extend(('MODE-TAG', f, w) for w in mode_tag(k, n['when']))
         if n['conflicts']:
             problems.append(('NOTE-CONFLICT', f, f"says the opposite of {', '.join(n['conflicts'])}: retire the wrong one (note retire <id> --why ...; owner words win)"))
         problems.extend(('PROSE', f, f'note: {p_}') for p_ in (check(n['body']) if check else []))
@@ -151,6 +172,24 @@ def lint_hook(k, problems, flags):
         if c > notes.ROLE_CAP:
             problems.append(('NOTE-CAP', f'notes/ (role {r})', f'{c} start notes (cap {notes.ROLE_CAP}): retire the least-hit ones '
                              f'(kitbag.py note list --role {r} --load start --level kit, note retire <id> --why ...)'))
+
+
+START_DOC = ('AGENTS.md', 'ROUTER.md', 'agents/', 'skills/')   # skills/: SKILL.md only (start-loaded)
+
+
+def warn_hook(k):
+    """MODE-UNTAGGED (WARN): a start-loaded line names a registry key with one of its non-default values: mode-only text belongs in a
+    `--when` note (ROUTER.md keeps the coordinator's routing until a live mode switch re-injects it)."""
+    import re
+    from _kit import notes
+    pairs = [(key, str(m)) for key, e in notes._defaults(k.dir)[0].items() if isinstance(e, dict) for m in e.get('modes') or [] if m != e.get('default')]
+    out = []
+    for f in sorted(x for x in k.files if x.startswith(START_DOC) and x.endswith('.md') and (not x.startswith('skills/') or x.endswith('/SKILL.md'))):
+        for i, ln in enumerate((k.texts.get(f) or '').splitlines(), 1):
+            hit = next((f'{key}: {m}' for key, m in pairs if key in ln and re.search(rf'(?<![\w-]){re.escape(m)}(?![\w-])', ln)), '')
+            if hit:
+                out.append(('MODE-UNTAGGED', f'{f}:{i}', f'names {hit} (not the default): mode-only text -> a note (kitbag.py note save --when)'))
+    return out
 
 
 COMMANDS = {'note': cmd_note}
