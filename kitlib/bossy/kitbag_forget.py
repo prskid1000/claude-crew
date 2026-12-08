@@ -1,28 +1,27 @@
 """kitbag_forget.py (plugin): forget on cap - an over-cap artefact first loses its least valuable items, anywhere in it.
 
-  python -X utf8 kitlib/bossy/kitbag.py forget --target <file|memory|over-cap> [--section <s>] [--to <cap>] [--kind <prose kind>] [--unused-days 60] [--dry-run | --apply] [--json]
+  python -X utf8 kitlib/bossy/kitbag.py forget --target <file|memory|over-cap> [--to <cap>] [--kind <prose kind>] [--unused-days 60] [--dry-run | --apply] [--json]
   python -X utf8 kitlib/bossy/kitbag.py forget --confirm <batch> --decision <id>   # features, after the owner's yes (decide ask)
   python -X utf8 kitlib/bossy/kitbag.py forget --restore <id> · --list · --purge [--dry-run] [--now <iso>]
 
-Items and score (lowest goes first): a LESSONS-style file = lines (hits "(n×)", then last change; notes: `note retire`); docs = ##/### sections (references
+Items and score (lowest goes first; notes are no target: `note tidy` expires them, `note retire`); docs = ##/### sections (references
 `"<heading>"` elsewhere, then git age); code = functions (call sites); config = JSON keys (references); memory index = lines
 (note `updated:`); prose (--kind) = lines (duplicate, generated, then written). Never forgotten: hard rules, owner decisions,
 safety guards (protected headings / lines, `## Decisions`, feedback / user notes), referenced sections, called code.
---apply cuts content only: lessons, and sections unreferenced and unchanged for --unused-days. Features (functions, verbs,
+--apply cuts content only: sections unreferenced and unchanged for --unused-days. Features (functions, verbs,
 config keys) are only proposed: --apply writes one batch and prints its decide ask; --confirm applies it after a yes. Memory
 indexes and produced texts are only proposed. Each cut goes to <state>/forgotten/<kind>/<date>.md (`--restore <id>` puts it
 back); a kind's archive lives 7 days, doubled per restore up to 90, halved after a window with none; --purge deletes the rest.
 Exit codes: 0 fits / done · 1 still over cap, or a confirm refused · 2 usage error.
-Sections: L29 model · L74 items · L213 plan · L265 archive · L473 hooks
+Sections: L28 model · L69 items · L194 plan · L238 archive · L446 hooks
 """
 import ast, contextlib, datetime, json, os, re, sys, time
 import os.path as osp
 
-MIN_DAYS, MAX_DAYS, UNUSED_DAYS, LESSON_CAP, MEMORY_CAP = 7, 90, 60, 40, 200   # memory: Claude Code loads 200 index lines
+MIN_DAYS, MAX_DAYS, UNUSED_DAYS, MEMORY_CAP = 7, 90, 60, 200   # memory: Claude Code loads 200 index lines
 PROTECT = re.compile(r'(?i)\b(?:rules?|non-negotiables?|decisions?|safety|guards?|secrets?|security|never|writing|load when|not when|hands off to|files)\b')
 OWNER = re.compile(r'(?i)\(owner\b|\bowner,? \d{4}-\d\d-\d\d|\bowner decid')
 GEN = re.compile(r'(?i)^\s*(?:<!--|generated (?:by|with)\b|co-authored-by:|\W{0,3}\s*generated with\b)')
-HIT = re.compile(r'\((\d+)\s*[x×](?:\)|[:;,])')   # "(5×)" and "(5x: what happened)"; the last one counts
 FENCE = '~~~~~~ forget'
 CODE_EXT = ('.py', '.js')
 
@@ -34,8 +33,6 @@ def _kind(path, flags):
     b = osp.basename(path)
     if flags.get('--kind'):
         return 'prose'
-    if b.startswith('LESSONS') and b.endswith('.md'):
-        return 'lessons'
     if b == 'MEMORY.md':
         return 'memory'
     return 'doc' if b.endswith('.md') else 'code' if b.endswith(CODE_EXT) else 'config' if b.endswith('.json') else None
@@ -54,14 +51,12 @@ def _rel(path):
     return None if r.startswith('..') else r
 
 def _cost(kind, line):
-    return words(line) if kind == 'prose' else 1 if kind in ('lessons', 'memory') else len(line.encode('utf-8')) // 4
+    return words(line) if kind == 'prose' else 1 if kind == 'memory' else len(line.encode('utf-8')) // 4
 
 def _cap(kind, rel, flags, text=''):
     """(cap, unit) or (None, why)."""
     if flags.get('--to'):
-        return int(flags['--to']), {'prose': 'w', 'lessons': 'l', 'memory': 'l'}.get(kind, 't')
-    if kind == 'lessons':
-        return LESSON_CAP, 'l'
+        return int(flags['--to']), {'prose': 'w', 'memory': 'l'}.get(kind, 't')
     if kind == 'memory':
         return MEMORY_CAP, 'l'
     if kind == 'prose':
@@ -89,20 +84,6 @@ def _blame(path, n, now):
         elif l.startswith('\t'):
             t.append(cur)
     return t if len(t) == n else [now] * n   # unknown age = new: never auto-forgotten
-
-def _lessons(L, times, flags):
-    out, cur, proj = [], None, False
-    for i, l in enumerate(L):
-        if l.startswith('## '):
-            cur, proj = l[3:].strip(), False
-        elif l.startswith('### '):
-            proj = True   # "### Project:" lessons go after the generic ones (the old -Trim order)
-        elif cur and l.startswith('- ') and flags.get('--section') in (None, cur):
-            m = HIT.findall(l)
-            hits = 0 if l.startswith('- (fixed in kit)') else int(m[-1]) if m else 1
-            out.append(dict(start=i, end=i + 1, label=l[2:70], cls='content', group=cur, auto=True, key=(proj, hits, times[i]),
-                            protected=cur in ('Decisions', 'History') or bool(OWNER.search(l)), why=f'{hits} hit(s)'))
-    return out
 
 def _sections(L, times, now, unused):
     heads, fence = [], False
@@ -212,21 +193,21 @@ def _prose(L):
 
 # ---- plan: what to cut so the target fits
 def plan(path, flags, now=None):
-    """{'path','rel','kind','unit','cap','size','items','cut'} or {'error'}; groups (lesson sections) are planned one by one."""
+    """{'path','rel','kind','unit','cap','size','items','cut'} or {'error'}."""
     now = now or _now(flags)
     kind = _kind(path, flags)
     if not kind or not osp.isfile(path):
-        return {'error': f'{path}: not a file this command can score (lessons, md, code, json, MEMORY.md, or --kind <prose kind>)'}
+        return {'error': f'{path}: not a file this command can score (md, code, json, MEMORY.md, or --kind <prose kind>; notes: kitbag.py note tidy)'}
     rel = _rel(path)
     cap, unit = _cap(kind, rel, flags)
     if cap is None:
         return {'error': unit}
     raw = open(path, encoding='utf-8', newline='').read()
     L = raw.replace('\r\n', '\n').split('\n')
-    times = _blame(path, len(L) - (L[-1] == ''), now) + [now] if kind in ('lessons', 'doc', 'code') else [now] * len(L)
+    times = _blame(path, len(L) - (L[-1] == ''), now) + [now] if kind in ('doc', 'code') else [now] * len(L)
     unused = int(flags.get('--unused-days') or UNUSED_DAYS)
     try:
-        items = (_lessons(L, times, flags) if kind == 'lessons' else _sections(L, times, now, unused) if kind == 'doc'
+        items = (_sections(L, times, now, unused) if kind == 'doc'
                  else _code(L, rel or path, times) if kind == 'code' else _config(raw, L, rel) if kind == 'config'
                  else _memory(L, path) if kind == 'memory' else _prose(L))
     except (ValueError, SyntaxError, IndexError) as e:   # invalid JSON / code: nothing to score
@@ -234,14 +215,6 @@ def plan(path, flags, now=None):
     for x in items:
         x['cost'] = sum(_cost(kind, l + '\n') for l in L[x['start']:x['end']])
         x['text'] = '\n'.join(L[x['start']:x['end']])
-    if kind == 'lessons':
-        groups = {}
-        for x in items:
-            groups.setdefault(x['group'], []).append(x)
-        size, cut = {g: len(v) for g, v in groups.items()}, []
-        for g, v in groups.items():
-            cut += _choose(v, size[g] - cap)
-        return dict(path=path, rel=rel, kind=kind, unit=unit, cap=cap, size=max(size.values(), default=0), items=items, cut=cut, lines=L, raw=raw)
     size = (words('\n'.join(L)) if unit == 'w' else len(L) - (L[-1] == '') if unit == 'l'
             else size_tokens(KIT_DIR, rel) if rel else len('\n'.join(L).encode('utf-8')) // 4)   # README: Configuration table out, as lint
     return dict(path=path, rel=rel, kind=kind, unit=unit, cap=cap, size=size, items=items, cut=_choose(items, size - cap), lines=L, raw=raw)
@@ -418,7 +391,7 @@ def confirm(b, did, now):
 
 def cmd_forget(a):
     """CLI handler for `kitbag.py forget` (propose, confirm, restore, list)."""
-    flags, rest = parse_opts(a, {'--target', '--section', '--to', '--kind', '--restore', '--confirm', '--decision', '--now', '--unused-days'})
+    flags, rest = parse_opts(a, {'--target', '--to', '--kind', '--restore', '--confirm', '--decision', '--now', '--unused-days'})
     now = _now(flags)
     if flags.get('--restore'):
         return restore(flags['--restore'], now)
@@ -442,7 +415,7 @@ def cmd_forget(a):
             print(f'forget: {p["error"]}', file=sys.stderr)
             return 2
         _show(p, out)
-        left = p['size'] - sum(x['cost'] for x in p['cut']) if p['kind'] != 'lessons' else p['size'] - len(p['cut'])
+        left = p['size'] - sum(x['cost'] for x in p['cut'])
         if apply:
             done = [x for x in p['cut'] if _applyable(p, x)]
             ids = _cut(p, done, now) if done else []
@@ -497,4 +470,4 @@ def cmd_prose_forget(a):
     return rc
 
 COMMANDS = {'forget': cmd_forget, 'prose': cmd_prose_forget}
-ARGS = {'forget': ({'--apply', '--dry-run', '--json', '--list', '--purge'}, {'--target', '--section', '--to', '--kind', '--restore', '--confirm', '--decision', '--now', '--unused-days'}, False)}
+ARGS = {'forget': ({'--apply', '--dry-run', '--json', '--list', '--purge'}, {'--target', '--to', '--kind', '--restore', '--confirm', '--decision', '--now', '--unused-days'}, False)}
