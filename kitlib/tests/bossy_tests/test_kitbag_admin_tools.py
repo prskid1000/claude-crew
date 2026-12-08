@@ -240,6 +240,17 @@ def test_migrate_retires_port_copies(tmp_path, mods):
     assert any('K.md: kept' in x for x in said) and again == [] and kt.retire_ports(str(tmp_path / 'tw' / 'x-claude')) == []
 
 
+def test_doc_section_map_written_under_title(mods):
+    kt, _ = mods
+    pad = 'x' * kt.SEC_MIN
+    doc = '\r\n'.join(['# Title', pad, '## Alpha (detail)', '```md', '## fenced', '```', '## Beta: more', '# Gamma', ''])
+    probs, fixed = kt.sec_check('skills/s/references/r.md', doc)
+    assert [c for c, _, _ in probs] == ['SECTION-MAP'] and fixed.split('\r\n')[1] == 'Sections: L4 Alpha · L8 Beta · L9 Gamma'
+    assert kt.sec_check('skills/s/references/r.md', fixed) == ([], None)
+    assert kt.sec_files(['skills/s/SKILL.md', 'AGENTS.md', 'skills/s/references/r.md']) == ['skills/s/references/r.md']
+    assert kt.sec_check('r.md', '# T\n' + pad + '\n## A\n## B\n') == ([], None)   # under SEC_MD_MIN headings: no map
+
+
 def _kitbag(kit, *args):
     return subprocess.run([sys.executable, '-X', 'utf8', osp.join(kit, 'kitlib', 'bossy', 'kitbag.py'), *args], capture_output=True, text=True, encoding='utf-8', cwd=kit)
 

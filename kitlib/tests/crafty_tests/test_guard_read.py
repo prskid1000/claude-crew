@@ -1,5 +1,5 @@
 """kitlib/crafty/guard_client.py read_rule: whole re-reads of one file are noted one read before usage.context.rereadWatch and denied
-from it (the offset after the last seen line); ranged Reads pass.
+from it (the offset after the last seen line); ranged Reads pass; a whole Read of a file with a Sections: map gets a one-line hint.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-read. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import pytest
 
@@ -30,3 +30,13 @@ def test_whole_reread_noted_then_denied_ranged_passes(tmp_path, monkeypatch):
     assert guard_client.read_rule({'file_path': str(f)}, 'w2') is None   # another agent's count is its own
     monkeypatch.setattr(guard_client, 'param', lambda k: 1.2 if k == 'usage.context.rereadWatch' else 0)
     assert 'whole Read 2' in guard_client.read_rule({'file_path': str(f)}, 'w2')   # a low learned value: still a note, never a deny before the 3rd
+
+
+def test_whole_read_of_a_mapped_doc_hints_ranges(tmp_path, monkeypatch):
+    monkeypatch.setattr(guard_client, 'param', lambda k: 0)
+    doc = tmp_path / 'ref.md'
+    doc.write_text('# T\nSections: L3 A · L40 B\n' + 'x\n' * 50, encoding='utf-8')
+    assert 'Sections: map' in guard_client.read_rule({'file_path': str(doc)}, 'w1')
+    assert guard_client.read_rule({'file_path': str(doc), 'limit': 40}, 'w1') is None   # the map read itself
+    doc.write_text('# T\n' + 'x\n' * 50, encoding='utf-8')
+    assert guard_client.read_rule({'file_path': str(doc)}, 'w1') is None   # no map: no hint

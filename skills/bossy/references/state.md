@@ -1,4 +1,5 @@
 # Kit state (`.state/` durable, `.runtime/` disposable)
+Sections: L6 Rules · L18 Indexes · L28 Inventory · L88 Artefacts
 Read by kitty, revy (kind kit), task-linked agents (Indexes).
 Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lint`; BAD = supervise WATCH).
 

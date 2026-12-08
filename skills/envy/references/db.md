@@ -1,4 +1,5 @@
 # Local env DB (envy SKILL.md "Model" detail)
+Sections: L9 Migration tool · L19 DB marks, restore, seed · L61 DB temp · L67 DB buffer pool · L74 Tenants
 Readers: datay, coordinator (`mark`, `restore`, `seed`, `tenant`, `teardown`, `dbtemp`), kitty (`db`), devy (migrations).
 - `db.engine` = a `lib/db_engines.py` adapter (kind db-engine; missing verb refuses). Cascade guard and schema tenants need
   mysql / mariadb (`supportsMarks`); never a whole dump. Snapshot marks (sqlserver, sqlite, oracle, search engines) revert
