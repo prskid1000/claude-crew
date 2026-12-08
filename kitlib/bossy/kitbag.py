@@ -499,7 +499,7 @@ def main_start_lint(k, bad, over=None, mode=''):
     n = len(notes.start_context(k.texts.get('ROUTER.md', ''), notes.agent_roles('', k.dir), k.dir, over))
     if n + notes.STATUS_ROOM > notes.START_TARGET:
         bad('START-BUDGET', 'ROUTER.md', f"main session start context{' in mode ' + mode if mode else ''}: {n} chars + {notes.STATUS_ROOM} status "
-            f'> {notes.START_TARGET} (hook cap {notes.HOOK_CAP}): move rarely used ROUTER.md text behind a pointer, or narrow bound rules\' roles')
+            f'> {notes.START_TARGET} (hook cap {notes.HOOK_CAP}): move rarely used ROUTER.md text into its `<!-- at start: <pointer> -->` block, or narrow bound rules\' roles')
     return n
 
 def note_tokens(k, roles, phase='', over=None):
@@ -730,11 +730,11 @@ def norm(s):
     return re.sub(r'\s+', ' ', re.sub(r'[`*_]', '', s)).strip().lower()
 
 def table_rows(text):
-    """Data rows of the first Markdown table in text, as lists of cells."""
+    """Data rows of the Markdown tables in text, as lists of cells (each table's header row and separator skipped)."""
     rows = [l for l in (text or '').splitlines() if l.startswith('|')]
-    out = []
-    for l in rows[1:]:
-        if re.match(r'^\|[\s:|-]+\|?$', l):
+    out, sep = [], lambda l: re.match(r'^\|[\s:|-]+\|?$', l)
+    for i, l in enumerate(rows[1:], 1):
+        if sep(l) or (i + 1 < len(rows) and sep(rows[i + 1])):
             continue
         out.append([c.strip() for c in l.strip().strip('|').split('|')])
     return out
