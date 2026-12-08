@@ -188,7 +188,8 @@ def test_main_start_lint_fails_one_char_over(kit_conf):
 
 def test_inject_start_main_names_bound_by_id_while_context_fits(kit_conf):
     from _kit import notes
-    kit = kit_conf({})
+    import pathlib
+    kit = pathlib.Path(kit_conf({}))
     _note('own-rule', 'alpha beta gamma delta', kind='rule', load='always', protect=True, roles=['bossy'])
     (kit / 'ROUTER.md').write_text(ROUTER_CRLF, encoding='utf-8')
     main = notes.inject_start(['bossy'])
