@@ -107,7 +107,7 @@ def real_smokes(files, py_root=PYTESTS):
     """The `real` tests (@pytest.mark.real, a module pytestmark) of each marker folder a picked file sits in, outside the picked files:
     a change to an area's code runs its wiring smoke too (owner 2026-12-04) -> {area: [node id]}."""
     import ast
-    out = {}
+    out, slow = {}, bool(os.environ.get('KIT_TESTS_SLOW'))
     for m in sorted({f.split('/')[2] for f in files if f.count('/') >= 3}):
         d = osp.join(py_root, m)
         for f in sorted(os.listdir(d)) if osp.isdir(d) else []:
@@ -119,7 +119,8 @@ def real_smokes(files, py_root=PYTESTS):
             whole = any(isinstance(n, ast.Assign) and any(getattr(t, 'id', '') == 'pytestmark' for t in n.targets) and 'mark.real' in ast.unparse(n.value)
                         for n in tree.body)
             ids = [rel] if whole else [f'{rel}::{n.name}' for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')
-                                       and any('mark.real' in ast.unparse(dec) for dec in n.decorator_list)]
+                                       and any('mark.real' in ast.unparse(dec) for dec in n.decorator_list)
+                                       and (slow or not any('mark.slow' in ast.unparse(dec) for dec in n.decorator_list))]   # a deselected slow smoke has no result: it read as red
             if ids:
                 out.setdefault(f[5:-3].replace('_', '-'), []).extend(ids)
     return out
