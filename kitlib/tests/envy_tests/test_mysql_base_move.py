@@ -455,11 +455,22 @@ def test_seed_refuses_when_db_down(monkeypatch, capsys):
     """seed on a lane whose DB is down: one fix line, exit 1, no item run (was 0/19 ERROR 2003 lines)."""
     from envy.lib import db, verbs
     monkeypatch.setattr(db, 'db_port_down', lambda e: f'[{e}] nothing listens on the env DB port 3307 (db.port). Fix: envy.py up -Env {e} -Services mysql (owner)')
+    monkeypatch.setattr(db, 'db_svc', lambda e: {'name': 'mysql'})
     monkeypatch.setattr(db, 'run_seed', lambda *a, **k: pytest.fail('seed ran with the DB down'))
     with pytest.raises(SystemExit) as ex:
         verbs._v_seed({'e': 'shop-kestrel', 'check': False})
     out = capsys.readouterr().out
-    assert ex.value.code == 1 and 'use -Env shop-kestrel -Services' in out and 'then seed again' in out, out
+    assert ex.value.code == 1 and 'use -Env shop-kestrel -Services mysql, then seed again' in out, out
+
+
+def test_named_lane_is_a_lane_id_not_the_group(monkeypatch):
+    """-Env as typed: a lane id names a lane; the group name (laneIds unset: lane 1 id) or an old alias picks."""
+    from envy.lib import config, verbs
+    groups = {'shop-falcon': 'shop', 'shop-kestrel': 'shop', 'docs': 'docs'}
+    monkeypatch.setattr(config, 'get_env_cfg', lambda e: {'group': groups[e]})
+    names = list(groups)
+    assert verbs._named_lane('shop-falcon', names) and verbs._named_lane('shop-kestrel', names)
+    assert not verbs._named_lane('shop', names) and not verbs._named_lane('docs', names) and not verbs._named_lane('', names)
 
 
 def test_use_named_lane_wins_over_pick(monkeypatch):

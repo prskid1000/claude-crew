@@ -705,7 +705,7 @@ def select_lane(e, agent, k, action, id_, pinned='', named=False):
     mine = next((l for l in loads if agent in l['agents'] and (not pinned or l['env'] == pinned)), None)
     if mine:   # a named lane: never another
         if named and action in ('use', 'task') and mine['env'] != (pinned or e):
-            print(f"[{mine['env']}] lane {names.index(mine['env']) + 1} of {names[0]}: yours (lease, layer or deploy); -Lane {names.index(pinned or e) + 1} for {pinned or e}", file=sys.stderr)
+            print(f"[{mine['env']}] lane {names.index(mine['env']) + 1} of {names[0]}: stays on your lease, layer or deploy (not {pinned or e})", file=sys.stderr)
         return mine['env']
     if action not in ('deploy', 'use', 'task') or (named and action != 'deploy'):   # use -Env rm-falcon: that lane, never a pick (kitty-envfix-8 2026-12-08)
         return pinned or e

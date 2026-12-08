@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15 base · L47 value formatting · L95 lane names in shown text · L183 process / lease / pool helpers ·
-  L256 verb helpers · L536 the verb · L649 verb bodies · L1296 entry verbs"""
+  L256 verb helpers · L536 the verb · L654 verb bodies · L1302 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -590,7 +590,7 @@ def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, rep
         else:
             raise RuntimeError(m)
     names_all = config.env_names()
-    named = env_name in names_all   # a lane id, not an old alias: use / task stay on it
+    named = _named_lane(env_name, names_all)
     if env_name:
         env_name = config.resolve_env_alias(env_name)
     if not env_name and action == 'release':   # release without -Env: the env (lane) the agent leases (retro 2026-11-23)
@@ -630,6 +630,11 @@ def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, rep
     if fn:
         return fn(p)
     return _adapter_verb(action, p)
+
+
+def _named_lane(raw, names_all):
+    """-Env as typed is a lane id, not an old alias or the group name (laneIds unset: lane 1 id == group): use / task stay on it."""
+    return raw in names_all and raw != config.get_env_cfg(raw).get('group')
 
 
 def _adapter_verb(action, p):
@@ -744,7 +749,8 @@ def _v_restore(p):   # owner / coordinator: DB (flashback + rollbacks) and code 
 def _v_seed(p):
     down = db.db_port_down(p['e'])   # DB down: one fix line, not an ERROR 2003 per item (kitty-envfix-8 2026-12-08)
     if down:
-        _say(f"{down}; agents: envy.py use -Env {p['e']} -Services <a service on it>; then seed again")
+        ds = (db.db_svc(p['e']) or {}).get('name') or '<db service>'
+        _say(f"{down}; agents: envy.py use -Env {p['e']} -Services {ds}, then seed again")
         raise SystemExit(1)
     _say(db.run_seed(p['e'], check=p['check']))
     if getattr(db, 'SEED_BAD', False):
