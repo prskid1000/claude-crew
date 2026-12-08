@@ -238,7 +238,8 @@ def check_full_tests(a, verb=None):
     if why:
         return (f'kit guard (rule-full-near): {why}; agents never run a full or near-full suite. Kit: python -X utf8 kitlib/tests/kit_tests.py (no '
                 '-Area: the areas kitbag.py flow --impact-diff picks for your change); product: crafty.py check -Dir <module> -Step test -Tests '
-                '<names> -Touched (e2e: -Step e2e, the diff\'s specs). The wide runs are the server sweep\'s idle runs or a person\'s.')
+                '<names> -Touched (e2e: -Step e2e, the diff\'s specs). The wide runs are the server sweep\'s idle runs or a person\'s; '
+                'an owner-asked full kit run: kit_tests.py --ask-full.')
     return None
 
 

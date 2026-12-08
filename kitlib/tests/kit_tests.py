@@ -1,10 +1,11 @@
 """kit_tests.py: the kit's offline tests on pytest (the port of kitlib/tests/kit_tests.py): the areas `kitbag.py flow --impact-diff` picks for the
 change since origin/main (the pre-push gate requires the same pick), or named areas / markers; pytest -n auto --dist loadfile in one process.
-Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker core[,crafty]] [--set essential|extended|all] [--full] [--slow] [--detail] [--detached]
+Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker core[,crafty]] [--set essential|extended|all] [--full] [--slow] [--detail] [--detached] | --ask-full
  (none): the picked areas with their why and WARN lines, plus the `real` tests of each picked file's marker folder ("real smoke").
  An area = one kitlib/tests/<folder>/test_<name>.py (folder core, runner, compare or <pkg>_tests; area name: _ as -).
  rule-full-near (owner 2026-12-01, 2026-12-04): --full, --set, --marker and over kitTests.maxAreas areas left to run (a pick: --area chunks of that many, in turn) run only with
- KIT_TESTS_WIDE=idle (the idle run) or KIT_TESTS_WIDE=1 outside an agent session (no CLAUDECODE); else exit 2. A pick or --area run reuses an area
+ KIT_TESTS_WIDE=idle (the idle run) or KIT_TESTS_WIDE=1 outside an agent session (no CLAUDECODE); else exit 2. --ask-full (only on the owner's ask
+ for a full run): the idle run runs the full suite at its next beat. A pick or --area run reuses an area
  green on a tree whose differences it does not touch (the push gate's rule: kit_admin.reusable_areas); a pick stops at the first failure (-x).
  One run at a time: slots in <state>/kit-tests (run.lock.N), a wide run takes all; queued 60 min -> exit 3.
 Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WARN when your folder is another kit checkout), the picked areas and why, per area "== <area> (<s> s): N passed[, M failed][, K pending]" (a failed area: its first 40 failure lines, all with --detail; the rest in kit-tests-last.txt), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total.
@@ -84,7 +85,7 @@ def refuse_wide(full, set_, n_areas, marker_run, env=None):
     if (full or set_ or marker_run or n_areas > max_areas) and not wide_ok(env):
         return (f'kit_tests.py: refused (rule-full-near): {n_areas} area(s) to run; --full, --set, --marker and runs over {max_areas} areas (kitTests.maxAreas) are the '
                 'idle run\'s or a person\'s in a terminal. Run them in chunks: kit_tests.py --area <a,b,..> (at most that many each; each counts for the push gate), '
-                'or split the change')
+                'or split the change; an owner-asked full run: kit_tests.py --ask-full (never every area by hand)')
     return ''
 
 
@@ -281,6 +282,18 @@ def logs_dir(kit=KIT):
     return paths.kit_path('logs', create=True, kit=paths.main_clone(kit))
 
 
+def ask_full(kit=KIT):
+    """--ask-full: mark the kit's full run asked (<cache>/kit-tests-full.json 'asked', read by kit_admin.weekly_tests) -> the printed line."""
+    from _kit import jsonio, paths
+    main = paths.main_clone(kit)
+    sf = osp.join(paths.kit_path('cache', create=True, kit=main), 'kit-tests-full.json')
+    s = (jsonio.read_json(sf) if osp.exists(sf) else None) or {}
+    s['asked'] = datetime.datetime.now().astimezone().isoformat(timespec='seconds')
+    jsonio.write_atomic(sf, json.dumps(s, separators=(',', ':')))
+    return (f'asked: the kit\'s full run starts at the next idle supervise beat (a live one answers); result: '
+            f'{osp.join(paths.kit_path("logs", kit=main), "kit-tests-full.txt")} total line, failures as an ACT flag')
+
+
 def run_temp(kit=KIT):
     """A new <main runtime>/tmp/kit-tests/<yyyyMMdd-HHmmss>-<pid>-<x>: the run's pytest --basetemp (tmp/) and junit xml; a passed run removes it,
     a failed run's stays for debugging; kept ones older than FAIL_TEMP_HOURS go here."""
@@ -435,11 +448,15 @@ def run(argv=None, out=print):
     ap.add_argument('--slow', action='store_true')
     ap.add_argument('--detail', action='store_true')
     ap.add_argument('--detached', action='store_true')
+    ap.add_argument('--ask-full', action='store_true')
     ap.add_argument('--smoke', action='store_true', help=argparse.SUPPRESS)   # run_chunks: an --area chunk of a pick
     try:
         o = ap.parse_args(argv)
     except SystemExit as e:
         return 2 if e.code else 0
+    if o.ask_full:
+        out(ask_full())
+        return 0
     if o.slow:
         os.environ['KIT_TESTS_SLOW'] = '1'
     if not o.smoke:   # a chunk of a pick: printed once by the pick

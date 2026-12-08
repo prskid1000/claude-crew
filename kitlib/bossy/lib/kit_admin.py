@@ -5,7 +5,7 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
 Sections: L20 helpers · L53 health · L72 mirrors · L145 org layer · L306 browser policy · L398 impact gate · L571 prepush ·
-  L658 land · L818 land train · L1409 weekly tests · L1518 state lint · L1550 precommit · L1606 health verb"""
+  L658 land · L818 land train · L1409 weekly tests · L1521 state lint · L1553 precommit · L1609 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -1463,21 +1463,24 @@ def weekly_tests(idle):
             if not ess:
                 s['greenAt'] = s.get('start')
             s['essTree'] = str(s.get('tree') or '')
+            s.pop('asked', None)   # ran to an end: an ask is answered
         else:
+            s.pop('asked', None)
             out.append(f"kit tests ({kind}): {tail or 'no total (crashed)'}, {len([x for x in log if x.startswith('  [')])} failed check(s): {lf}")
         jsonio.write_atomic(sf, json.dumps(s, separators=(',', ':')))
     s = s if isinstance(s, dict) else {}
     if not idle or (s and proc.pid_alive(s.get('pid'), s.get('start'))):
         return out
+    asked = str(s.get('asked') or '')   # kit_tests.py --ask-full: an owner-asked full run at this idle beat
     tree = _git1('rev-parse', 'HEAD^{tree}')   # an unchanged kit (its tree green-stamped) never reruns
-    if tree and green_tree_date(tree):
+    if tree and green_tree_date(tree) and not asked:
         return out
     retry, days = util.fparam('kitTests.retryHours', 24), util.fparam('kitTests.fullEveryDays', 7)
 
     def within(k, hours):
         t = util.parse_at(s.get(k))
         return bool(t) and (util.now() - t).total_seconds() / 3600 < hours
-    if days > 0 and not within('greenAt', days * 24) and not within('at', retry):
+    if asked or (days > 0 and not within('greenAt', days * 24) and not within('at', retry)):
         kind = 'full'
     elif tree and tree != str(s.get('essTree') or '') and not (tree == str(s.get('tree') or '') and within('essAt', retry)):
         kind = 'essential'   # owner 2026-12-01: once per kit change, never by each agent
@@ -1486,7 +1489,7 @@ def weekly_tests(idle):
     cmd = [sys.executable, '-X', 'utf8', kt, *(['--full'] if kind == 'full' else ['--set', 'essential']), '--detached']
     env = dict(os.environ, KIT_PRIORITY='background', KIT_TESTS_WIDE='idle')   # 'idle': wide even when the heartbeat runs in an agent session
     st = dict(at=paths.kit_stamp() if kind == 'full' else str(s.get('at') or ''), read=False, greenAt=str(s.get('greenAt') or ''), set=kind, tree=tree,
-              essTree=str(s.get('essTree') or ''), essAt=paths.kit_stamp())   # a full run's try counts for essential too
+              essTree=str(s.get('essTree') or ''), essAt=paths.kit_stamp(), **({'asked': asked} if asked else {}))   # a full run's try counts for essential too; a cut asked run runs again
     try:
         os.makedirs(osp.dirname(lf), exist_ok=True)
         with open(lf, 'w', encoding='utf-8') as log_fh:   # the child keeps its own handle

@@ -67,12 +67,12 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 - **Hook**: `python -X utf8` exec form, SessionStart < 2 s, slow work async.
 
 ## Before every push
-- `agents/kitty.md` step 8; wide test runs: idle sweeps only (`kitTests.fullEveryDays`).
+- `agents/kitty.md` step 8; wide test runs: idle sweeps only (`kitTests.fullEveryDays`; an owner's ask: `kit_tests.py --ask-full`).
 - pre-commit regenerates staged `Sections:` maps and Character / tools lines, blocks on lint (`flow: <reason>`:
   deliberate); pre-push: org terms, local files.
 - Impact gate (`kit/*`): each committed file in a `flow --impact[-diff]` receipt; push to main: its areas green on the tree.
-- `main` is protected: fast-forward only (guard denies force, delete, move; `bossy.py setup` sets host protection, `health`
-  flags it missing). Landing queue (`bossy.py land`): one `kit/*` branch at a time; pre-push blocks an out-of-turn push.
+- `main` is protected: fast-forward only (guard denies force, delete, move; `bossy.py setup` sets host
+  protection). Landing queue (`bossy.py land`): one `kit/*` branch at a time; pre-push blocks an out-of-turn push.
 
 ## Dashboard (`kitbag_serve.py`, `lib/dash_live.py`)
 - Served at `127.0.0.1:<dashboard.port>`, always up (owner 2026-12-03: only `tick.py` stops it); a changing POST is signed;

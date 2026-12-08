@@ -642,6 +642,31 @@ def test_sweep_calls_process_scanner_once(kit_env, monkeypatch):
     assert len(scans) == 4   # never cached across sweeps
 
 
+def test_weekly_tests_ask_full_runs_on_a_green_tree(kit_env, monkeypatch):
+    """kit_tests.py --ask-full: the next idle beat starts the full run on a green-stamped tree; a run to its end answers the ask."""
+    from bossy.lib import kit_admin as ka
+    kt = osp.join(ka._root(), 'kitlib', 'tests', 'kit_tests.py')
+    os.makedirs(osp.dirname(kt))
+    open(kt, 'w').close()
+    monkeypatch.delenv('KIT_TESTS_SNAPSHOT', raising=False)
+    monkeypatch.setattr(ka, '_git1', lambda *a, **k: 'tree1')
+    monkeypatch.setattr(ka, 'green_tree_date', lambda t: '2026-12-09')
+    cmds = []
+    monkeypatch.setattr(ka.proc, 'spawn_hidden', lambda cmd, **k: cmds.append(cmd) or type('P', (), {'pid': 1})())
+    monkeypatch.setattr(ka.proc, 'pid_start', lambda pid: 's')
+    monkeypatch.setattr(ka.proc, 'pid_alive', lambda *a: False)
+    monkeypatch.setattr(ka.os, 'setpriority', lambda *a: None, raising=False)
+    assert ka.weekly_tests(True) == [] and cmds == []   # green tree, no ask: no run
+    fs = ka.full_tests_state()
+    ka.jsonio.write_atomic(fs['file'], json.dumps({'asked': 'x', 'read': True}))
+    ka.weekly_tests(True)
+    assert '--full' in cmds[-1] and ka.jsonio.read_json(fs['file'])['asked'] == 'x'
+    with open(fs['log'], 'w', encoding='utf-8') as fh:
+        fh.write('0 failure(s) in 56 areas\n')
+    ka.weekly_tests(False)
+    assert 'asked' not in ka.jsonio.read_json(fs['file'])
+
+
 @pytest.mark.real
 def test_supervise_verb_runs(run):
     r = run('bossy', 'supervise', '-Collect', '-Json')

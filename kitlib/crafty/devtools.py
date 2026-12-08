@@ -26,7 +26,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L43 config · L82 run · L170 tracker · L360 process · L589 git host · L662 scope · L768 MR · L996 merge · L1331 docs ·
-  L1572 publish · L2157 render · L2817 spec · L3374 plugins · L3389 selftest · L4138 CLI
+  L1572 publish · L2157 render · L2817 spec · L3376 plugins · L3391 selftest · L4140 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -3176,6 +3176,8 @@ def spec_write(key, path, by='', subject=False):
     new, pk = load_spec(path), f'{key}:spec'
     what, rec = str(new.pop('change', '') or ''), _pub_read(pk)
     subject = bool(subject or rec.get('subject'))
+    if subject:   # no tracker task to view
+        _KEYS.update({key: '', f'name:{key}': ''})
     old = spec_migrate(rec.get('data') or {})
     kd = new.get('kind') or old.get('kind')
     new = {k: v for k, v in spec_migrate({**new, 'kind': kd}).items() if k != 'kind' or 'kind' in new}
@@ -3256,14 +3258,14 @@ def spec_trace_gaps(tid):
 def spec_cmd(a):
     """spec write <task|subject> <spec.json> [--subject] [--by <who>] · questions <key> · link <task> <subject> [--ids S1,S2]
     · trace <task> · show <task|subject> · retire <task|subject> --reason <why> · template [feature|bug|subject] · setup
-      spec write T1 spec-t1.json --by briefy-w2      (a task's spec: linked on T1 as its Spec line)
-      spec questions T1 [--kind bug]   (open sections, parts and rule gaps: the interview, one per line; exit 1 when any)
-      spec template bug     (the kind's sections: purpose + questions; no kind: all three)
-      spec setup            (once per machine: pinned mmdc into <runtime>/tools for diagram images)
-      spec write orders-list spec.json --subject     (a standing spec for a module or flow)
-      spec link T1 orders-list --ids S1,S3           (a task builds against a standing spec)
-      spec trace T1         (S-ids no test case cites: exit 1; finish refuses them)
-      spec retire T1 --reason 'superseded by T7'   (doc marked SUPERSEDED, Spec line and links removed)"""
+      spec write T1 spec-t1.json --by briefy-w2  (a task's spec: linked on T1 as its Spec line)
+      spec questions T1 [--kind bug]  (open sections, parts, rule gaps: the interview; exit 1 when any)
+      spec template bug  (the kind's sections; no kind: all three)
+      spec setup  (once per machine: pinned mmdc into <runtime>/tools for diagram images)
+      spec write orders-list spec.json --subject  (a standing spec for a module or flow)
+      spec link T1 orders-list --ids S1,S3  (a task builds against a standing spec)
+      spec trace T1  (S-ids no test case cites: exit 1; finish refuses them)
+      spec retire T1 --reason 'superseded by T7'  (doc marked SUPERSEDED, Spec line and links removed)"""
     verbs = ('write', 'questions', 'link', 'trace', 'show', 'retire', 'template', 'setup')
     if a and a[0] == 'setup':
         print(mmdc_setup())
