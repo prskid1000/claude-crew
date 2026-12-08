@@ -5,7 +5,8 @@
   python -X utf8 kitlib/bossy/kitbag.py note save "<fact>" --role <a,b> [--why <reason>] [--level kit|org|project|user|machine] [--kind <k>] [--load <l>]
          [--phase <a,b>] [--project <p>] [--repos <a,b> --paths <repo-relative globs>] [--id <id>] [--source owner|retro|agent] [--new | --replaces <id>]
          [--protect (owner words)] [--workspace <dir> (a user or machine fact of one folder outside the kit's workspace)]
-         [--when <key>=<v>[|<v>],<key>!=<v> (a start note that loads only while the settings hold; unreadable: loads)]
+         [--when <key>=<v>[|<v>],<key>!=<v> (a start note that loads only while the settings hold; values compared as text,
+          booleans true|false; * = set; a key set nowhere or unreadable: loads)]
   python -X utf8 kitlib/bossy/kitbag.py note find [<words>] | list [--count | --retired]   [--role --level --kind --load --new --all --when <key>]
   python -X utf8 kitlib/bossy/kitbag.py note show <id> [--level <l>] · bump <id> · retire <id> --why "<why>" [--source owner]
   python -X utf8 kitlib/bossy/kitbag.py note edit <id> [--text --why --kind --load --role --phase --project --repos --paths --area --when | --no-when
@@ -21,7 +22,7 @@ machine; --level kit refuses an org term. A kit note saved on the live clone wai
 /tidy folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
 term, secret, a rule or decision not from the owner: bossy.py decide ask).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L30 cli · L130 lint
+Sections: L31 cli · L131 lint
 """
 import os
 import os.path as osp
