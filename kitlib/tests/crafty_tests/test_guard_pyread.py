@@ -170,3 +170,4 @@ def test_live_writes_keep_bash_escaped_quotes_whole():
              "'{\"observed\":\"site 89'\\''s files; /about loads /media/<file>.jpg; shows '\\''not loaded'\\''\"}'")
     assert not denied(patch, live)   # 2026-12-08: '\'' split the note into shell words (; ... /media/x.jpg)
     assert denied('echo x > notes/zz-probe.md', live)
+    assert denied("printf %s $'\\'\\'' > notes/zz-probe.md; echo 'done ok'", live)   # an ANSI-C $'..' quote ends there: the write is real

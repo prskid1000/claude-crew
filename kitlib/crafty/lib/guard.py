@@ -1636,7 +1636,7 @@ class _Guard:
     def check_live_writes(self):
         """Block shell commands writing directly inside the live kit checkout outside runtime dirs."""
         cur = self.here
-        raw_joined = self.raw.replace("'\\''", '')   # Bash 'it'\''s': one quoted word (2026-12-08: a results patch note read as shell words)
+        raw_joined = re.sub(r"(?<!\\)'\\''", '', self.raw)   # Bash 'it'\''s': one quoted word (2026-12-08: a results patch note read as shell words); $'a\'\'' stays
         text = strip_data(re.sub(r'''"([^"\s;|&>]*)"|'([^'\s;|&>]*)\'''', lambda m: (m.group(1) or '') + (m.group(2) or ''), strip_docs(raw_joined)))
         rm_rx = r'^(Remove-Item|ri|rm|del|erase|rmdir|rd)$'
         for seg in re.split(r'\r?\n|;|&&|\|\||\|', text):
