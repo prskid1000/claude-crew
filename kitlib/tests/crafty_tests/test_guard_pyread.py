@@ -137,6 +137,26 @@ def test_fault_classes_name_the_guards():
     assert fc('cd D:/k/rt/work/qa-runs/t/T2/scripts && python -X utf8 web1.py 2>&1 | tail', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'
     assert fc('cd s; python -X utf8 setup_roles.py', 'FileNotFoundError: [WinError 206] The filename or extension is too long')[0] == 'cmdline-long'   # faults 2026-12-08
     assert fc("timeout 90 bash -c 'until grep -q EXIT= f; do sleep 2; done'", '(Bash returned no output. A program that `timeout` stops ...')[0] == 'wait-expired'
+    assert fc('timeout 100 python -X utf8 a.py', '(Bash returned no output. A program that `timeout` stops ...')[0] == 'timeout-silent'
+    assert fc('timeout 60 node b.js', '(Bash returned no output. A program that `timeout` stops ...')[0] != 'timeout-silent'   # python only
+    assert fc('python -c "import importlib.util as u; u.spec_from_file_location(\'dt\', \'devtools.py\')"', "KeyError: 'dt'")[0] == 'spec-load'
+
+
+def test_devtools_loads_under_a_free_name():
+    """faults 2026-12-08: spec_from_file_location('dt', devtools.py) raised KeyError 'dt' in load_plugins."""
+    import importlib.util, os, sys
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    path = os.path.join(os.path.dirname(os.path.dirname(gs.__file__)), 'devtools.py')
+    spec = importlib.util.spec_from_file_location('dt_free_name', path)
+    mod = importlib.util.module_from_spec(spec)
+    argv, sys.argv = sys.argv, ['x']
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.argv = argv
+    assert 'dt_free_name' not in sys.modules and callable(mod.load_plugins)
+    assert mod.auto_merge.__qualname__.startswith('wrap_merge')   # plugins patched the module, not a copy
+
 
 def test_guessed_module_names_and_cut_refs(tmp_path):
     import subprocess
@@ -187,12 +207,24 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     r2 = run(f'python -X utf8 {(sub / "missing.py").as_posix()}')
     assert r2 and 'script-fault path-missing' in r2
     assert run(f'python -X utf8 {(sub / "real.py").as_posix()}') is None
+    assert f'it is at {tmp_path.as_posix()}/sub/real.py' in run(f'python -X utf8 {tmp_path.as_posix()}/real.py')   # retro tidy-20: kitlib/kitbag.py
     r3 = run(f'pwsh -NoProfile -File {(sub / "none" / "probe.ps1").as_posix()}')   # ref-ok: the launcher the guard reads
     assert r3 and 'script-fault path-missing' in r3 and 'no script' in r3
     gone = (tmp_path / 'gone-wt').as_posix()   # faults 2026-12-08: a listing in the same call, a git -C held in a variable
     assert 'path-missing' in run(f'git worktree list; git -C {gone} status')
     assert 'path-missing' in run(f'G="git -C {gone}"; $G log -1')
     assert run(f'git worktree add {gone} x; git -C {gone} status') is None   # made in the same call
+    (tmp_path / 'mono' / 'shop-ui').mkdir(parents=True)   # faults 2026-12-08: repos one level down
+    assert f'it is at {tmp_path.as_posix()}/mono/shop-ui' in run(f'git -C {tmp_path.as_posix()}/shop-ui status')
+    out = tmp_path / 'task.output'   # text, then JSON read through open().read() + json.loads(t[t.find('{'):])
+    out.write_text('started\n{"summary": "x", "result": []}', encoding='utf-8')
+    rd = f"python -X utf8 -c \"import json\nt=open(r'{out.as_posix()}',encoding='utf8').read()\nd=json.loads(t[t.find('{{'):])\nfor r in d['results']: print(r)\""
+    assert "no key 'results'" in run(rd)
+    assert run(rd.replace("['results']", "['result']")) is None
+    assert run(rd.replace(".read()", ".read().replace('summary','results')")) is None   # text changed before the parse: not walked
+    assert run('time timeout 5 python a.py') is None   # VAR=1 time ...: exit 127
+    rw = run('timeout 100 python -X utf8 a.py')
+    assert rw['rewrite'] == 'PYTHONUNBUFFERED=1 timeout 100 python -X utf8 a.py' and run('timeout 9 python -u a.py') is None
     pipe = 'python -X utf8 kitbag.py flow --json 2>&1 | python -X utf8 -c "import sys,json;d=json.load(sys.stdin);print(d)"'
     assert 'script-fault json-stderr' in run(pipe) and '2>/dev/null' in run(pipe)
     assert run(pipe.replace('2>&1', '2>/dev/null')) is None

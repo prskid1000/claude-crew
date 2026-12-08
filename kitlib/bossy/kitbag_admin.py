@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23 helpers · L64 setup · L175 config · L468 recover · L614 release · L665 cost · L775 scan · L857 faults ·
-  L1120 popups · L1241 characters · L1276 tools · L1427 org layer
+  L1122 popups · L1243 characters · L1278 tools · L1429 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -880,9 +880,11 @@ FAULT_CLASSES = [
     ('decide-wait-timeout', r'^Terminated\b', r'\bdecide\s+wait\b', FAULT_GUARD + 'a shell timeout around decide wait; its default -MaxMinutes 4 stays inside the 5 min prompt cache', '2026-11-25'),
     ('shell-timeout', r'^Terminated\b', r'(^|[;&|(]\s*)timeout\s', 'accepted: the caller\'s own shell timeout ended its own script (the limit it chose; crafty SKILL.md: the tool timeout or run_in_background)', ''),
     ('wait-expired', r'^\(Bash returned no output', r'^\s*timeout\s+\d+\s+(ba)?sh\s+-c\s+.\s*until\b', 'accepted: the caller\'s own bounded until-loop ran out before its file showed the mark (AGENTS.md "Waits": rerun it); exit 124, nothing failed', ''),
+    ('timeout-silent', r'^\(Bash returned no output', r'(^|[;&|(]\s*)timeout\s+(-\S+\s+)*\S+\s+(\S*[\\/])?py(thon[\d.]*)?(\.exe)?\s', FAULT_GUARD + 'timeout <n> python runs with PYTHONUNBUFFERED=1 (rewritten): what it printed before the kill stays', '2026-12-08T13:30'),
     ('replace-miss', r'^Exception:( miss)?\s*$', r'ReadAllText', 'accepted: the caller\'s scripted replace stopped on its own miss check, nothing written (the Edit tool reports a miss itself)', ''),
     ('json-stderr', r'^json\.decoder\.JSONDecodeError: ', r'2>&1\s*\|\s*(\S*[\\/])?py(thon[\d.]*)?(\.exe)?\s', FAULT_GUARD + "2>&1 piped into a python that json-reads sys.stdin is denied with 2>/dev/null, kitbag.py shape and pokey.py api -Save", '2026-12-08T07:31'),
     ('data-live', FAULT_DATA, FAULT_LIVE, 'accepted: data piped from a live call (an API, a kit verb -Json) or read by the caller\'s own script: no shape exists before the run; AGENTS.md "Multi-agent work": kitbag.py shape - first, then .get', ''),
+    ('spec-load', r'^KeyError: ', r'spec_from_file_location', 'script: devtools.py load_plugins runs when spec_from_file_location loads it under a name sys.modules lacks', '2026-12-08T13:30'),
     ('data-shape', r"^(KeyError: |TypeError: Cannot read properties of (undefined|null)|json\.decoder\.JSONDecodeError: Expecting value|AttributeError: '(str|list|NoneType|int|float|bool)' object has no attribute '(get|keys|items|values)')", None, FAULT_SHAPE, '2026-12-08T10:00'),
     ('data-shape', FAULT_DATA, r'\bjson\.loads?\(', FAULT_SHAPE, '2026-12-08T10:00'),
     ('own-value', FAULT_DATA, r'\s-c\s', 'accepted: the caller\'s own inline code met a value it did not test (a regex miss, an empty list, None): Python names the line; no guard knows a run-time value', ''),

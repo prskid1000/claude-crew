@@ -25,18 +25,17 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L44 config · L83 run · L171 tracker · L361 process · L590 git host · L663 scope · L769 MR · L997 merge · L1332 docs ·
-  L1573 publish · L2158 render · L2818 spec · L3375 plugins · L3389 selftest · L4138 CLI
+Sections: L43 config · L82 run · L170 tracker · L360 process · L589 git host · L662 scope · L768 MR · L996 merge · L1331 docs ·
+  L1572 publish · L2157 render · L2817 spec · L3374 plugins · L3389 selftest · L4138 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
-CLIs: shutil.which.
 """
 import contextlib, difflib, fnmatch, glob, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, zlib
 from datetime import datetime, timezone
 
-KIT = os.path.dirname(os.path.abspath(__file__))  # crafty skill folder
+KIT = os.path.dirname(os.path.abspath(__file__))
 KIT_DIR = os.path.dirname(os.path.dirname(KIT))   # the kit (.claude)
-os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # git probes never rewrite a repo's index (_kit, kitbag.py too)
+os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # probes never rewrite the index
 sys.path.insert(0, os.path.join(KIT_DIR, 'kitlib', 'bossy'))
 from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, owner_active, step, plugin, resolve_config, config_layers, run as kit_run, param_obs   # shared
 
@@ -3374,8 +3373,9 @@ def render_cmd(a):
 
 # ---- plugins: adapters/*.py
 def load_plugins(folder=os.path.join(KIT, 'adapters')):
-    """adapters/*.py with register(dt) get this module, add adapters or verbs; others are scripts."""
-    this = sys.modules[__name__]
+    """adapters/*.py: register(dt) gets this module; others are scripts."""
+    if (this := sys.modules.get(__name__)) is None:  # spec-loaded
+        this = type('M', (), {})(); this.__dict__ = globals()
     for path in sorted(glob.glob(os.path.join(folder, '*.py'))):
         spec = importlib.util.spec_from_file_location('kit_plugin_' + os.path.splitext(os.path.basename(path))[0], path)
         plugin = importlib.util.module_from_spec(spec)

@@ -961,8 +961,11 @@ def _ps_json(rows):
     return json.dumps(rows[0] if len(rows) == 1 else rows, indent=2, ensure_ascii=False, default=str)
 
 
-def deployed(*, mrs: list, target='', json_=False, detail=False, exclude='', lines=False, timeout_sec: int = None):
+def deployed(*, mrs: list = None, target='', json_=False, detail=False, exclude='', lines=False, timeout_sec: int = None):
     """pokey deployed: is a merged MR live on a test env (summary · -Detail rows · -Json · -Lines one JSON row per line as known)."""
+    if not mrs:   # retro tidy-20: the usage, not a bare 'missing -Mrs'
+        from _kit import cli
+        cli.stop('usage: pokey.py deployed -Mrs <repo>!<iid>[,...] [-Target <env>] [-Detail | -Json | -Lines] [-Exclude <env>] [-TimeoutSec <s>]')
     on_row = (lambda rw: print(json.dumps(rw, ensure_ascii=False, separators=(',', ':'), default=str), flush=True)) if lines else None
     out = deployed_rows(mrs, target, exclude, timeout_sec, on_row)
     miss = [x for x in out if x['state'] not in ('DEPLOYED', 'N/A')]   # N/A: the MR has nothing for that target
@@ -985,4 +988,4 @@ def deployed(*, mrs: list, target='', json_=False, detail=False, exclude='', lin
     return 1 if miss else 0
 
 
-deployed.__kit_aliases__ = {'mrs': ['mr'], 'timeout_sec': ['timeoutseconds']}
+deployed.__kit_aliases__ = {'mrs': ['mr'], 'target': ['env'], 'timeout_sec': ['timeoutseconds']}

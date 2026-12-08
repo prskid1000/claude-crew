@@ -160,8 +160,13 @@ def emit(x):
     """Print a ported function's output: a str, lines, or nothing (None)."""
     if x is None:
         return
-    for line in ([x] if isinstance(x, str) else x):
-        print(line)
+    try:
+        for line in ([x] if isinstance(x, str) else x):
+            print(line)
+    except BrokenPipeError:   # the reader stopped (| head): done, exit 0 (retro tidy-20: decide list | head)
+        import sys
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())   # the exit flush writes nowhere
+        sys.exit(0)
 
 
 def git(*args, cwd=None, timeout=300):

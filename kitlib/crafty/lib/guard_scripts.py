@@ -6,7 +6,7 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L26 helpers · L421 json walk · L972 edits · L1013 commands · L1313 agent id · L1357 reads · L1409 base tools"""
+Sections: L26 helpers · L421 json walk · L973 edits · L1014 commands · L1324 agent id · L1368 reads · L1420 base tools"""
 import base64
 import json
 import os
@@ -715,7 +715,7 @@ def py_json_walk(code, doc, cap=400, budget=60000):
 # python -c code that opens a literal file (faults 2026-12-03, path-missing / data-shape: agents guess file names and keys)
 _PY_OPEN = re.compile(r'\bopen\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1(?P<rest>[^)]*)\)')
 _PY_JL = re.compile(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1')
-_PY_JT = re.compile(r'\b(?P<v>\w+)\s*=\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\2[^)]*\)\.read\(\)')   # a file read as text, json.loads'd below
+_PY_JT = re.compile(r'\b(?P<v>\w+)\s*=\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\2[^)]*\)\.read\(\)(?:\.strip\(\))?(?=\s*(?:[;\n]|$))')   # a file read as text and kept whole, json.loads'd below
 _PY_WANT = re.compile(r'(?<=[\w)\]])\[\s*(?P<q1>[\'"])(?P<k1>[^\'"\r\n]{1,80})(?P=q1)\s*\]|\.get\(\s*(?P<q2>[\'"])(?P<k2>[^\'"\r\n]{1,80})(?P=q2)')
 _PY_IMP = re.compile(r'(?:^|;)\s*(?:from\s+(?P<f>[\w.]+)\s+import\b|import\s+(?P<i>[\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*))', re.M)
 _PY_SYSPATH = re.compile(r'sys\.path\.(?P<op>insert)\(\s*0\s*,\s*r?(?P<q>[\'"])(?P<p>[^\'"\r\n]*)(?P=q)\s*\)|sys\.path\.(?P<op2>append)\(\s*r?(?P<q2>[\'"])(?P<p2>[^\'"\r\n]*)(?P=q2)\s*\)'
@@ -917,10 +917,11 @@ def py_file_read(code, dir_, raw):
             or len(re.findall(r'\bopen\(', code)) != 1   # a second file: its keys are not the first one's
             or re.search(r'\bsys\.(argv|stdin)|\bopen\(\s*(?![rR][\'"])[A-Za-z_]|\.read_(text|bytes)\(|\bcsv\.|environ\[|urlopen|requests\.|subprocess', code, re.I)):
         return None
-    f = jl.group('f')
+    f = (jl or jt).group('f')
     p = resolve(f)
     if not p or raw.count(_leaf_name(p)) > 1 or not os.path.isfile(p) or os.path.getsize(p) > 256 * 1024:
         return None
+    dv_rx = r'\b(\w+)\s*=\s*' + (r'json\.load\(\s*open\(' if jl else rf"json\.loads\(\s*{jt.group('v')}\b")
 
     def own(k):   # a key the code makes itself
         q = re.escape(k)
@@ -934,7 +935,7 @@ def py_file_read(code, dir_, raw):
         return {'note': f'kit guard: {f} is not one JSON document ({str(e).splitlines()[0]}): a .jsonl is one json.loads per non-empty line; kitbag.py shape {f} shows what it holds (script-fault data-shape).'}
     except OSError:
         return None
-    dv = re.search(r'\b(\w+)\s*=\s*json\.load\(\s*open\(', code)
+    dv = re.search(dv_rx, code)
     for lm in re.finditer(rf'\bfor\s+(\w+)\s+in\s+{re.escape(dv.group(1)) if dv else "@"}(?:\[\s*([\'"])([^\'"\r\n]+)\2\s*\]|\.get\(\s*([\'"])([^\'"\r\n]+)\4\s*\))\s*:', code):
         k, lv = lm.group(3) or lm.group(5), lm.group(1)   # for x in d['k']: x.get(...) over an object walks its keys (faults 2026-12-04: 'str' has no 'get')
         if isinstance(doc, dict) and isinstance(doc.get(k), dict) and re.search(rf'\b{lv}(\.get\(|\[\s*[\'"])', code) and '.items()' not in code:
@@ -948,8 +949,8 @@ def py_file_read(code, dir_, raw):
                     '(.get, in, isinstance) (script-fault data-shape).'} if hit else None
     miss = json_keys(doc, want) if want else []
     if not miss:   # a key found deeper only: indexed straight off the loaded document, the top level must hold it (faults 2026-12-04: KeyError 'checks')
-        v = re.search(r'\b(\w+)\s*=\s*json\.load\(\s*open\(', code)
-        head = rf'\b{re.escape(v.group(1))}' if v else r'json\.load\(\s*open\([^)]*\)\s*\)'
+        v = dv
+        head = rf'\b{re.escape(v.group(1))}' if v else r'json\.load\(\s*open\([^)]*\)\s*\)' if jl else r'(?!)'
         again = v and len(re.findall(rf'\b{re.escape(v.group(1))}\s*=(?!=)', code)) > 1   # a reassigned name is no longer the document
         top = [] if again else [m.group(2) for m in re.finditer(head + r'\[\s*([\'"])([^\'"\r\n]{1,80})\1\s*\]', code) if not own(m.group(2))]
         miss = [k for k in dict.fromkeys(top) if not isinstance(doc, dict) or k not in doc]
@@ -1149,6 +1150,11 @@ def check_script_faults(a, verb=None):
             if s_at < 0 or not re.match(r'^python3?$', words[wi], re.I) or not (cw := cmd_word_at(seg, wi, s_at, st)):
                 return shim_deny
             jv_ed.append((cw[0], cw[1], f'"{py_r}"', f'python here is a .bat shim that breaks python -c code: "{py_r}" runs it (script-fault py-shim-quote)'))
+        # timeout <n> python: a killed python loses its buffered output (faults 2026-12-08: 'Bash returned no output')
+        if (is_bash and s_at >= 0 and re.match(r'^(python[\d.]*|py)$', leaf) and 'timeout' in [w.lower() for w in words[:wi]]
+                and 'time' not in [w.lower() for w in words[:wi]]   # VAR=1 time ...: bash no longer reads time as its keyword
+                and '-u' not in words[wi + 1:] and not re.search(r'PYTHONUNBUFFERED', raw)):
+            jv_ed.append((s_at, 0, 'PYTHONUNBUFFERED=1 ', 'a python that timeout stops loses what it printed but not yet wrote out: PYTHONUNBUFFERED=1 keeps it (script-fault timeout-silent)'))
         if re.match(r'^(pwsh|powershell)$', leaf):   # ref-ok: a typed shell launcher; the payload it gets after Bash removed the quotes
             ci = next((k for k, w in enumerate(words) if re.match(r'^-(c|command)$', w, re.I)), -1)
             src = bash_words(seg, True)
@@ -1222,8 +1228,10 @@ def check_script_faults(a, verb=None):
                     pm_up = _split_path(pm_up)
                 if pm_up and _split_path(pm_up):   # a guess inside a real folder (a root: a made-up path, left to the shell)
                     pm_has = ', '.join(_ls(pm_up, True)[:15])
-                    return (f'kit guard: {pm_dir} does not exist ({pm_up} holds: {pm_has}): {pm_leaf} to the real folder (repo folders: the repos setting, '
-                            'kitbag.py settings explain repos) (script-fault path-missing).')
+                    pm_rest = pm_abs.replace('\\', '/')[len(pm_up.replace('\\', '/')):].strip('/')   # one level deeper: repos under <ws>/<group>/ (faults 2026-12-08)
+                    pm_real = [f"{pm_up.replace(chr(92), '/').rstrip('/')}/{c}/{pm_rest}" for c in _ls(pm_up, True) if os.path.isdir(os.path.join(pm_up, c, pm_rest))][:3]
+                    return (f"kit guard: {pm_dir} does not exist ({'it is at ' + ' or '.join(pm_real) if pm_real else pm_up + ' holds: ' + pm_has}): "
+                            f'{pm_leaf} to the real folder (repo folders: the repos setting, kitbag.py settings explain repos) (script-fault path-missing).')
         if is_bash and re.match(r'^(python[\d.]*|py)$', leaf) and not pm_probe and not py_code(words):
             py_arg = next((w for w in words[wi + 1:] if not w.startswith('-') and not re.match(r'^utf8$', w, re.I)), '')
             py_f = re.sub(r'^/([A-Za-z])(?=/)', r'\1:', py_arg.replace('\\', '/'))
@@ -1233,7 +1241,10 @@ def check_script_faults(a, verb=None):
                 py_up = _split_path(py_abs) if py_abs else ''
                 if py_abs and py_up and os.path.isdir(py_up) and not os.path.isfile(py_abs):
                     near = [x for x in _ls(py_up, False) if x.lower().endswith('.py')][:10]
-                    return f"kit guard: python script {py_arg} does not exist ({py_up} holds: {', '.join(near)}): run the real script (script-fault path-missing)."
+                    py_leaf = _leaf_name(py_f)   # one folder down: kitlib/kitbag.py -> kitlib/bossy/kitbag.py (retro tidy-20: 88 repeated denials)
+                    deeper = [f"{py_f[:len(py_f) - len(py_leaf)]}{c}/{py_leaf}" for c in _ls(py_up, True) if os.path.isfile(os.path.join(py_up, c, py_leaf))][:3]
+                    where = f"it is at {' or '.join(deeper)}" if deeper else f"{py_up} holds: {', '.join(near)}"
+                    return f"kit guard: python script {py_arg} does not exist ({where}): run the real script (script-fault path-missing)."
                 if py_abs and re.search(r'/work/(agents|qa-runs)/', py_abs, re.I) and os.path.isfile(py_abs) and os.path.getsize(py_abs) < 200000:
                     with open(py_abs, encoding='utf-8-sig', errors='replace') as py_fh:
                         py_miss = py_script_miss(py_abs, py_fh.read(), raw, cwd or None)

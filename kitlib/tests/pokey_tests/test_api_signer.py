@@ -34,6 +34,23 @@ def test_http_module_not_shadowed_by_the_sender():
     assert api.http is http
 
 
+def test_body_at_file_reads_the_body(tmp_path, monkeypatch):
+    from pokey.lib import api   # faults 2026-12-08: a body on the command line over 32k chars (WinError 206)
+    seen = {}
+    monkeypatch.setattr(api, 'call', lambda path, method, body, *a, **k: (seen.update(body=body), (['HTTP 200'], 0))[1])
+    (tmp_path / 'b.json').write_text('{"k": 1}', encoding='utf-8')
+    assert api.api('/x', method='POST', body='@' + (tmp_path / 'b.json').as_posix()) == 0 and seen['body'] == '{"k": 1}'
+
+
+def test_deployed_takes_env_and_names_mrs_in_its_usage(capsys):
+    from _kit import cli
+    from pokey.lib.deployed import deployed   # retro tidy-20: -Env refused, 'missing -Mrs' without the usage
+    assert cli.parse(deployed, ['-Env', 'staging', '-Mrs', 'a!1'], 'deployed')[1]['target'] == 'staging'
+    with pytest.raises(cli.Stop) as e:
+        deployed()
+    assert '-Mrs <repo>!<iid>' in e.value.msg and e.value.code == 2
+
+
 def test_send_http_gives_code_0_when_nothing_answers():
     import urllib.request
     from pokey.lib import api
