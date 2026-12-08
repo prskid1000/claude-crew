@@ -600,7 +600,7 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
                     xb.append(ln.strip().lstrip('/'))
             hits += [f'LOCAL FILE  {f} is git-ignored or local-only (.gitignore / .git/info/exclude) but a pushed commit carries it: git rm --cached it and amend' for f in ign if f not in xb]
             hits += [f'ORG PATH    {f} is org-layer content: it belongs in the org repo (git -C <kit>/org), never in the kit'
-                     for f in files if re.match(r'^(org|rules/org)/', f) or re.search(r'(^|/)kit\.(org|personal\.local)\.json$', f)]
+                     for f in files if re.match(r'^(org|rules/org|rules/notes)/', f) or re.search(r'(^|/)kit\.(org|personal\.local)\.json$', f)]
     for u in [u for u in ups if u['rref'] == 'refs/heads/main'][-1:]:
         pbase = u['rsha'] if u['rsha'] != zero else _git1('merge-base', u['lsha'], 'origin/main')
         hits += impact_gate('push', push_blobs(pbase, u['lsha']), _git1('rev-parse', f"{u['lsha']}^{{tree}}"), u['lsha'])
@@ -1575,6 +1575,13 @@ def health(*, flow=False, fetch=False, checks=False):
         except ValueError:
             hook = None
     hooks.run('register_session', hook=hook)
+    try:   # notes: the harness view (rules/notes/); a compaction drops the shown notes: they inject again
+        from _kit import notes
+        notes.view(kit)
+        if isinstance(hook, dict) and hook.get('source') == 'compact' and hook.get('session_id'):
+            notes.reset_seen(f"{hook['session_id']}-{hook.get('agent_id') or 'main'}")
+    except Exception as e:
+        print(f'health: notes: {e}', file=sys.stderr)
     stopped = []
     if not isinstance(hook, dict) or hook.get('source') != 'compact':
         from bossy.lib import board

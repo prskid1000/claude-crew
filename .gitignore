@@ -19,6 +19,7 @@ rules/*.local.md
 # the org layer: a private org repo cloned here (bossy.py setup; SETUP.md "Org layer") and the rules generated from it
 /org/
 /rules/org/
+/rules/notes/
 
 # harness state Claude Code writes into .claude (old auto memory folder; settings.json now turns auto memory off)
 /memory/

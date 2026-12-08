@@ -2,8 +2,8 @@
 coordinator (owner 2026-11-23; port of ctx_hook.py). At budget.reviewAt x budget.window tokens, then every budget.reviewEvery, it adds
 one CONTEXT-CHECK line to the agent's context; the agent decides continue or a fresh agent and records it (bossy.py board check
 -Decision). Matches `_kit.usage` context check format. Also drives the event queue: a joined agent's unread board msgs
-(inbox_lines) and, while a pause covers it, the KIT PAUSE line (pause_line). Runs after every tool call: stdlib imports only, the
-settings layers only once a check is due.
+(inbox_lines) and, while a pause covers it, the KIT PAUSE line (pause_line), and notes saved since the agent started (notes.inject_live).
+Runs after every tool call: stdlib imports only, the settings layers only once a check is due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input. Exit codes: 0 always (a check never blocks a call).
 Sections: L17 context · L67 events · L180 main
 """
@@ -201,6 +201,12 @@ def check(j, out):
             pl = pause_line(row, osp.join(KIT, pm['stateDir'], pm['durable']['pauses']))
             if pl:
                 out.append(pl)
+    except Exception:
+        pass
+    try:   # notes saved after this agent started (_kit.notes.inject_live)
+        if j.get('session_id'):
+            from _kit import notes
+            out += [x for x in [notes.inject_live(f"{j['session_id']}-{j.get('agent_id') or 'main'}", str(j.get('agent_type') or ''), KIT)] if x]
     except Exception:
         pass
     ctx = context_of(tf)

@@ -1,5 +1,5 @@
 """_kit.notes: scope match (AND across selectors, OR inside one), id replace by level, rank + cap cut, duplicate / similar thresholds,
-the org-term refusal and the default level of a save.
+the org-term refusal and the default level of a save; path notes once per agent, the session cap, live notes once, contradictions.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area notes. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os.path as osp
 
@@ -200,3 +200,52 @@ def test_repo_import_and_render_never_lose_or_clobber(kit_env, tmp_path, monkeyp
     monkeypatch.setattr(notes.osp, 'samefile', lambda a, b: a == b)   # a case-sensitive file system: claude.md is another file
     rc, msg = notes.render_repo(str(twin))
     assert rc == 1 and 'CLAUDE.md is hand-written' in msg and (twin / 'CLAUDE.md').read_text(encoding='utf-8').startswith('hand'), msg
+
+
+def _path_notes():
+    _note('liq-range', 'use only the changelog range the brief assigns', level='org', load='path', roles=[], paths=['**/liquibase/**'])
+    _note('liq-tag', 'the first changeset tags the database', level='org', load='path', paths=['**/liquibase/**'])
+    _note('liq-review', 'reviewers check each rollback', level='org', load='path', roles=['revy'], paths=['**/liquibase/**'])
+    return 'D:/r/app/src/liquibase/x.xml'
+
+
+def test_path_note_once_per_agent(kit_env):
+    from _kit import notes
+    f = _path_notes()
+    a = notes.inject_path(f, 's1-a', 'devy')
+    assert '[liq-range]' in a and '[liq-tag]' in a and 'liq-review' not in a, a   # another role's note stays out
+    assert notes.inject_path(f, 's1-a', 'devy') == ''   # seen once per agent
+    assert '[liq-tag]' in notes.inject_path(f, 's1-b', 'devy') and notes.inject_path('D:/r/app/src/A.java', 's1-c', 'devy') == ''
+    notes.reset_seen('s1-a')   # a compaction: they inject again
+    assert '[liq-tag]' in notes.inject_path(f, 's1-a', 'devy')
+
+
+def test_path_notes_stop_at_the_session_cap(kit_env):
+    from _kit import notes
+    f = _path_notes()
+    room = notes.index()['path'][0]['tok']   # room for the first note only
+    assert notes.inject_path(f, 's2-a', 'devy', session_cap=room).count('\n- [') == 1
+    assert notes.inject_path(f, 's2-a', 'devy', session_cap=room) == ''   # the session is full, the unseen note waits
+
+
+def test_live_note_once_after_start(kit_env):
+    import os, time
+    from _kit import notes
+    assert notes.inject_live('s3-a', 'devy') == ''   # the first tool call marks the start
+    os.utime(notes._seen_file('s3-a', ext='.notes-start'), (time.time() - 60,) * 2)
+    _note('old-news', 'alpha beta gamma delta', created='2026-01-01')   # an old note (a pull, an edit): no news
+    assert notes.save('never force push a shared branch', ['devy'], kind='decision', load='always', source='owner')[0] == 0
+    out = notes.inject_live('s3-a', 'devy')
+    assert 'force push' in out and 'old-news' not in out, out
+    assert notes.inject_live('s3-a', 'devy') == ''
+
+
+def test_contradiction_candidates(kit_env):
+    from _kit import notes
+    _note('rebase-shared', 'rebase the shared branch before every push', kind='rule', protect=True, source='owner')
+    rc, msg = notes.save('never rebase the shared branch before a push', ['devy'])
+    assert rc == 1 and msg.startswith('CONFLICT? kit/rebase-shared'), msg   # owner words: refused, decide ask
+    _note('wt-sync', 'run wt sync before every push to main')
+    rc, msg = notes.save('never run wt sync before a push to main', ['devy'])
+    assert rc == 0 and 'CONFLICT? kit/wt-sync' in msg and 'only kit/wt-sync loads' in msg, msg
+    assert not [x for x in notes.start(['devy'])[0] if 'never run' in x]   # the loser stays out until resolved

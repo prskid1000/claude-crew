@@ -1,12 +1,12 @@
 """guard_client.py: the PreToolUse hook (settings.json): hands the hook input to the warm guard server over a
 named pipe (~0.1 s, no interpreter start); no server, busy, a reload or any error -> this call runs the plain guard (crafty.py guard;
-same answer), and a server is started for the next call. Read, SQL (mcp__*) and idle-wait rules are
+same answer), and a server is started for the next call. Read (+ its path notes), SQL (mcp__*) and idle-wait rules are
 answered here. Usage: python -X utf8 <kit>/kitlib/crafty/guard_client.py < hook input.
 Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other exit, non-JSON stdout) = 2, fail-closed (K67),
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25 crash · L122 plain · L209 warm · L273 context · L525 idle
+Sections: L25 crash · L122 plain · L209 warm · L273 context · L538 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -470,6 +470,19 @@ def read_rule(ti, who=''):
     return None
 
 
+def path_notes(f, who, agent_type):
+    """The path notes of a Read (_kit.notes.inject_path); the notes index lists none (or no index yet): no import, ~1 ms; never blocks a Read."""
+    try:
+        with open(osp.join(cache_dir() or '?', 'notes-index.json'), encoding='utf-8') as h:
+            if not f or not who or not json.load(h).get('path'):
+                return ''
+        sys.path.insert(0, osp.dirname(HERE))
+        from _kit import notes
+        return notes.inject_path(f, who, str(agent_type or ''), KIT)
+    except Exception:
+        return ''
+
+
 SQL_STAR_ROWS = 10
 
 
@@ -597,7 +610,8 @@ def main():
     j = HOOK if isinstance(HOOK, dict) else {}
     tn = str(j.get('tool_name') or '')
     if tn == 'Read':
-        note = read_rule(j.get('tool_input') or {}, f"{j['session_id']}-{j.get('agent_id') or 'main'}" if j.get('session_id') else '')
+        who = f"{j['session_id']}-{j.get('agent_id') or 'main'}" if j.get('session_id') else ''
+        note = '\n'.join(x for x in (read_rule(j.get('tool_input') or {}, who), path_notes((j.get('tool_input') or {}).get('file_path'), who, j.get('agent_type'))) if x)
         _exit(0, json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'additionalContext': note}}, ensure_ascii=False, separators=(',', ':')) + '\n' if note else '')
     warm_rule(tn, j.get('tool_input') or {}, j.get('agent_id'))
     if tn == 'Monitor':

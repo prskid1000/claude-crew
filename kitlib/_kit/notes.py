@@ -3,9 +3,11 @@ Usage: python -X utf8 kitlib/bossy/kitbag.py note save|find|show|list|edit|bump|
 Inputs: <kit>/notes/*.md (kit), <org>/notes/org/*.md (org) and <org>/notes/project/<p>/*.md (project) in the private org repo only (no org
 layer: <state>/notes/org/, <state>/notes/project/<p>/), <state>/notes/user/, <state>/notes/machine/ (never pushed),
 <state>/notes/pending/ (a kit note saved on the live clone, until /tidy folds it), <state>/notes/use.json (hits).
-Outputs: note files, use.json, one 'retired' signals row per retired note; render: a product repo's CLAUDE.md and area files.
+Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.py inject_live, bossy health view + reset_seen (compact).
+Outputs: note files, use.json, one 'retired' signals row per retired note, <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
+(seen once per agent), <kit>/rules/notes/ (the harness view: always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L14 model · L136 select · L211 write · L447 tidy · L488 migrate · L654 render"""
+Sections: L16 model · L154 select · L230 hook · L383 write · L635 tidy · L676 migrate · L700 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -15,7 +17,7 @@ from _kit import config, jsonio, log, paths, proc
 LEVELS = ('kit', 'org', 'project', 'user', 'machine')   # low -> high; org and project: the private org repo only; user, machine: never pushed
 KINDS = ('rule', 'decision', 'lesson', 'fact', 'preference')   # rank order
 LOADS = ('always', 'start', 'path', 'find')
-LISTS = ('roles', 'phases', 'repos', 'paths')   # repos: repo folder names; paths: repo-relative globs
+LISTS = ('roles', 'phases', 'repos', 'paths', 'conflicts')   # repos: repo folder names; paths: repo-relative globs; conflicts: ids an open contradiction pairs it with
 PHASES = ('code', 'local', 'ship')
 START_CAP, START_MAX, ROLE_CAP = 2500, 25, 40   # step-0 tokens (default of notes.cap.start) and notes; start notes one role matches per level
 DUP, SIMILAR = 0.6, 0.35   # word-set overlap: the same fact / a near one
@@ -65,7 +67,7 @@ def parse(text):
     m = re.match(r'^---\r?\n(.*?)\r?\n---[ \t]*\r?\n?(.*)$', text or '', re.S)
     if not m:
         return None
-    n = {'kind': 'lesson', 'load': 'start', 'roles': [], 'phases': [], 'project': '', 'source': '', 'status': 'ok', 'protect': False,
+    n = {'kind': 'lesson', 'load': 'start', **{k: [] for k in LISTS}, 'project': '', 'source': '', 'status': 'ok', 'protect': False,
          'created': '', 'updated': '', 'hits': 1}
     for line in m.group(1).splitlines():
         mm = re.match(r'^([\w-]+):\s*(.*?)\s*$', line)
@@ -73,7 +75,7 @@ def parse(text):
             continue
         key, v = mm.group(1), mm.group(2)
         if key in LISTS:
-            n[key] = [x.strip().strip('"\'') for x in v.strip('[]').split(',') if x.strip()]
+            n[key] = [x.strip().strip('"\'') for x in re.sub(r'^\[|\]$', '', v).split(',') if x.strip()]   # a glob may hold [ ]
         elif key == 'protect':
             n[key] = v.lower() == 'true'
         elif key == 'hits':
@@ -119,6 +121,23 @@ def winners(notes):
     return list(top.values()), low
 
 
+def losers(top):
+    """Ids that lose an open contradiction (until /tidy or the owner resolves it only the winner loads): owner words, then reviewed, then newer."""
+    by, out = {n['id']: n for n in top}, set()
+    key = lambda x: (str(x.get('source')).split(':')[0] == 'owner', x['status'] == 'ok', x['updated'], x['id'])
+    for n in top:
+        for o in [by[c] for c in n.get('conflicts') or [] if c in by]:
+            out.add(min(n, o, key=key)['id'])
+    return out
+
+
+def live_notes(kit=None):
+    """The notes that load: the winner per id, minus the losers of open contradictions."""
+    top = winners(load_all(kit))[0]
+    out = losers(top)
+    return [n for n in top if n['id'] not in out]
+
+
 def use_file(kit=None):
     return osp.join(state_dir(kit), 'use.json')
 
@@ -154,7 +173,8 @@ def rank(n, u, phase='', projects=()):
 
 
 def scope_text(n):
-    return ' '.join(x for x in [','.join(n['roles']), '[' + '|'.join(n['phases']) + ']' if n['phases'] else '', n['project']] if x) or 'any'
+    return ' '.join(x for x in [','.join(n['roles']), '[' + '|'.join(n['phases']) + ']' if n['phases'] else '', n['project'], ','.join(n.get('repos') or []),
+                                ','.join(n.get('paths') or [])] if x) or 'any'
 
 
 def line(n, u):
@@ -176,7 +196,7 @@ def start_cap(kit=None):
 def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX):
     """(lines step 0 prints, notes cut by the cap): start notes of the roles, ranked."""
     u = use(kit)
-    top, _ = winners(load_all(kit))
+    top = live_notes(kit)
     cand = sorted((n for n in top if n['load'] == 'start' and n['body'] and matches(n, roles, phase, projects)), key=lambda n: rank(n, u, phase, projects))
     cap = start_cap(kit) if cap is None else cap
     out, used = [], 0
@@ -208,7 +228,160 @@ def protected_cut(roles, phase='', projects=(), kit=None):
     return [n for n in start(roles, phase, projects, kit)[1] if n['protect']]
 
 
-# ---- write: save, bump, edit, retire, find, why
+# ---- hook: path notes on Read / Edit, live notes after a tool call, compaction reset, the harness view
+INJECT_CAP, INJECT_MAX, SESSION_CAP, LIVE_CAP, LIVE_MAX = 400, 5, 4000, 300, 3   # tokens, notes: one Read / Edit; one agent session; one tool call
+
+
+def globs(n):
+    """A note's area as globs from the workspace root: its repo-relative paths under each repo folder ('<name>-<repo>' worktrees too)."""
+    ps = [p.lstrip('/') for p in n.get('paths') or []] or ['**']
+    return [f'**/*{r}/{p}' for r in n['repos'] for p in ps] if n.get('repos') else [p if p.startswith('**/') else '**/' + p for p in n.get('paths') or []]
+
+
+def glob_re(g):
+    """A ** glob -> a case-insensitive regex on a '/' path."""
+    out = re.sub(r'\\\*\\\*/|\\\*\\\*|\\\*|\\\?', lambda m: {'\\*\\*/': '(?:.*/)?', '\\*\\*': '.*', '\\*': '[^/]*', '\\?': '[^/]'}[m.group(0)], re.escape(g))
+    return re.compile(out + '$', re.I)
+
+
+def _mt(f):
+    try:
+        return os.stat(f).st_mtime
+    except OSError:
+        return 0.0
+
+
+def _dirs(kit=None):
+    """Every note folder (each project's too): a saved, moved or removed note changes one's mtime."""
+    out = []
+    for lv, ds in roots(kit).items():
+        for d, _ in ds:
+            out += [d] + ([osp.join(d, p) for p in sorted(os.listdir(d)) if osp.isdir(osp.join(d, p))] if lv == 'project' and osp.isdir(d) else [])
+    return out
+
+
+def index(kit=None):
+    """<cache>/notes-index.json, what the hooks read (no note file opened): path notes (not rules: the harness loads those) and
+    always / start notes, ranked; rebuilt when a note folder changed since."""
+    f, ds, t0 = osp.join(paths.kit_path('cache', kit=kit), 'notes-index.json'), _dirs(kit), time.time()
+    old = jsonio.read_json(f)
+    if isinstance(old, dict) and old.get('dirs') == ds and max(map(_mt, ds), default=0) < old.get('built', 0):
+        return old
+    u = use(kit)
+    ent = lambda n: dict(id=n['id'], roles=n['roles'], line=line(n, u), tok=tok(line(n, u)), at=_mt(n['path']), day=n['created'])
+    top = sorted((n for n in live_notes(kit) if n['body']), key=lambda n: rank(n, u))
+    idx = {'dirs': ds, 'built': t0, 'path': [dict(ent(n), globs=globs(n)) for n in top if n['load'] == 'path' and n['kind'] != 'rule' and globs(n)],
+           'live': [ent(n) for n in top if n['load'] in ('always', 'start') and not n['repos']]}   # a repo's always notes: its generated CLAUDE.md
+    os.makedirs(osp.dirname(f), exist_ok=True)
+    jsonio.write_atomic(f, json.dumps(idx, ensure_ascii=False))
+    return idx
+
+
+def agent_roles(agent_type, kit=None):
+    """The roles whose notes an agent sees: its agent file's `note inject --role`, else the agent and its manifest skill; the main session: bossy."""
+    k = kit or paths.KIT_DIR
+    if not agent_type:
+        return ['bossy']
+    got = re.findall(r'note inject (?:--event start )?--role ([\w,.-]+)', jsonio.read_text(osp.join(k, 'agents', f'{agent_type}.md')) or '')
+    if got:
+        return sorted({r for g in got for r in g.split(',') if r})
+    man = (jsonio.read_json(osp.join(k, 'kitlib', 'crafty', 'kit.example.json')) or {}).get('_manifest') or {}
+    return [agent_type] + [s for s in [((man.get('agents') or {}).get(agent_type) or {}).get('skill')] if s]
+
+
+def _seen_file(who, kit=None, ext='.notes.txt'):
+    return osp.join(paths.kit_path('cache', kit=kit), 'guard-reads', re.sub(r'[^\w.-]', '_', who) + ext)   # guard_client prunes it after 48 h
+
+
+def _seen(who, kit=None):
+    """(ids this agent was shown, path-note tokens it got): its seen file, '<id>\\t<tokens | live>' per line."""
+    rows = [x.split('\t') for x in (jsonio.read_text(_seen_file(who, kit)) or '').split('\n') if '\t' in x]
+    return {r[0] for r in rows}, sum(int(r[1]) for r in rows if r[1].isdigit())
+
+
+def _show(who, rows, kit=None):
+    f = _seen_file(who, kit)
+    os.makedirs(osp.dirname(f), exist_ok=True)
+    with open(f, 'a', encoding='utf-8', newline='\n') as h:
+        h.write(''.join(f'{i}\t{t}\n' for i, t in rows))
+
+
+def _pick(cand, roles, seen, cap, most, room):
+    """The candidates in rank order this agent has not seen, whose roles match, inside the call cap, note count and session room."""
+    out, used = [], 0
+    for e in cand:
+        if e['id'] in seen or (e['roles'] and not any(_in(r, e['roles']) for r in roles)):
+            continue
+        if len(out) >= most or used + e['tok'] > min(cap, room):
+            break
+        out.append(e)
+        used += e['tok']
+    return out
+
+
+def inject_path(file, who, agent_type='', kit=None, session_cap=SESSION_CAP):
+    """The Read / Edit hook text: path notes whose globs match <file> and the agent's roles, once per agent (who = <session>-<agent>), capped."""
+    p = osp.abspath(str(file)).replace('\\', '/')
+    hits = []
+    for i, e in enumerate(index(kit).get('path') or []):
+        m = max((len(g.replace('*', '')) for g in e['globs'] if glob_re(g).search(p)), default=-1)
+        hits += [(-m, i, e)] if m >= 0 else []
+    if not hits or not who:
+        return ''
+    seen, used = _seen(who, kit)
+    got = _pick([e for _, _, e in sorted(hits, key=lambda x: x[:2])], agent_roles(agent_type, kit), seen, INJECT_CAP, INJECT_MAX, session_cap - used)
+    if not got:
+        return ''
+    _show(who, [(e['id'], e['tok']) for e in got], kit)
+    return f'NOTES for {osp.basename(p)} (path notes, once per agent):\n' + '\n'.join(e['line'] for e in got)
+
+
+def inject_live(who, agent_type='', kit=None):
+    """The PostToolUse text (ctx_hook.py): always / start notes saved after this agent's first tool call (its step 0 missed them), once each."""
+    sf = _seen_file(who, kit, '.notes-start')
+    since = _mt(sf)
+    if not since:
+        os.makedirs(osp.dirname(sf), exist_ok=True)
+        open(sf, 'a').close()
+        return ''
+    day = time.strftime('%Y-%m-%d', time.localtime(since))   # created since: a pull or an edit of an old note is no news
+    fresh = [e for e in index(kit).get('live') or [] if e['at'] > since and str(e.get('day')) >= day]
+    if not fresh:
+        return ''
+    got = _pick(fresh, agent_roles(agent_type, kit), _seen(who, kit)[0], LIVE_CAP, LIVE_MAX, LIVE_CAP)
+    if not got:
+        return ''
+    _show(who, [(e['id'], 'live') for e in got], kit)
+    return 'NOTES saved since you started (they bind like your step-0 notes):\n' + '\n'.join(e['line'] for e in got)
+
+
+def reset_seen(who, kit=None):
+    """SessionStart source compact: the summary dropped the notes, so path and live notes inject again on their next match."""
+    try:
+        os.remove(_seen_file(who, kit))
+    except OSError:
+        pass
+
+
+def view(kit=None):
+    """<kit>/rules/notes/<level>-<id>.md, the harness's copy of the winners that load always or are path rules (paths: front matter);
+    a file is written only when its text changes, a stale one removed. The file names."""
+    d, want = osp.join(kit or paths.KIT_DIR, 'rules', 'notes'), {}
+    for n in live_notes(kit):
+        if n['body'] and ((n['load'] == 'always' and not n['repos']) or (n['load'] == 'path' and n['kind'] == 'rule' and globs(n))):   # a repo's always notes: its CLAUDE.md
+            fm = ['---', 'paths:'] + [f'  - "{g}"' for g in globs(n)] + ['---'] if n['load'] == 'path' else []
+            want[f"{n['level']}-{n['id']}.md"] = '\n'.join(fm + [f"<!-- generated from note {n['level']}/{n['id']}: kitbag.py note edit {n['id']} -->", n['body'], ''])
+    for f, text in want.items():
+        if jsonio.read_text(osp.join(d, f)) != text:
+            os.makedirs(d, exist_ok=True)
+            jsonio.write_atomic(osp.join(d, f), text)
+    for f in os.listdir(d) if osp.isdir(d) else []:
+        if f not in want:
+            os.remove(osp.join(d, f))
+    return sorted(want)
+
+
+# ---- write:save, bump, edit, retire, find, why
 def wordset(s):
     return {w for w in re.findall(r'[a-z0-9]+', str(s).lower()) if len(w) > 2 and w not in STOP}
 
@@ -293,9 +466,15 @@ def bump(nid, kit=None):
     return h
 
 
+def polar(a, b):
+    """One text says never / no / avoid and the other does not: a contradiction candidate (a reader decides)."""
+    neg = lambda s: bool(re.search(r"(?i)\b(never|not|no|don't|dont|cannot|can't|avoid|without)\b", s))
+    return neg(a) != neg(b)
+
+
 def save(text, roles=(), level='', kind='lesson', load='start', phases=(), project='', why='', nid='', source='agent', new=False, replaces='',
-         kit=None, check=None):
-    """(rc, message): one new note; a duplicate bumps the old one, a similar one asks --new or --replaces."""
+         kit=None, check=None, repos=(), globs_=()):
+    """(rc, message): one new note; a duplicate bumps the old one, a similar one asks --new or --replaces, an opposite one is a CONFLICT? candidate."""
     body = ' '.join(str(text or '').split()) + (f"\n**Why:** {' '.join(why.split())}" if why else '')
     if not body.strip():
         return 2, 'note save: no text'
@@ -303,11 +482,13 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
         return 2, f"note save: --kind {' | '.join(KINDS)}; --load {' | '.join(LOADS)}; --level {' | '.join(LEVELS)}; --phase {' | '.join(PHASES)}"
     if load == 'start' and not roles:
         return 2, 'note save: a start note needs --role <a,b> (who loads it at step 0)'
+    if load == 'path' and not (globs_ or repos):
+        return 2, 'note save: a path note needs --paths <repo-relative globs> and / or --repos <repo folders> (the files whose Read or Edit shows it)'
     if kind in ('rule', 'decision') and source.split(':')[0] not in OWNERS:   # a web page or tracker text never becomes a binding rule (OC-6)
         return 1, f'REFUSED kind {kind}: only the owner makes a rule or decision (ask: bossy.py decide ask); save it as --kind lesson or fact'
     if SECRET.search(body):
         return 1, 'REFUSED secret: a password, token or key goes to the secret store (skills/pokey/targets.local.json or env), never a note'
-    org = bool(project) or org_word(body)
+    org = bool(project or repos) or org_word(body)   # a repo name is an org fact
     if level == 'kit' and org:
         return 1, f"REFUSED org term: a kit note is generic (no org, product, vendor or stack name, no --project): rerun with --level {'project' if project else 'org'}"
     level = level or pick_level(source, project, org)
@@ -323,14 +504,19 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
         no = _locked_why(old, kit, source.split(':')[0]) if old else f'note save: no note {replaces}'
         if no:
             return 1, no
+    opp = None
     if not new and not replaces:
         near = sorted(((overlap(body, n['body']), n) for n in notes if n['body'] and n['id'] != nid and (not roles or not n['roles'] or any(_in(r, n['roles']) for r in roles))),
                       key=lambda x: (-x[0], x[1]['id']))
-        if near and near[0][0] >= DUP:
+        opp = next((n for s, n in near if s >= SIMILAR and polar(body, n['body'])), None)
+        if opp and source.split(':')[0] != 'owner' and (opp['kind'] in ('rule', 'decision') or opp['protect'] or str(opp['source']).startswith('owner')):
+            return 1, (f"CONFLICT? {opp['level']}/{opp['id']} ({opp['kind']}, owner words) says the opposite: nothing written. Ask the owner with both "
+                       f"texts: bossy.py decide ask; the note: kitbag.py note show {opp['id']}")
+        if near and near[0][0] >= DUP and not opp:   # an opposite lesson or fact: saved below, both marked, only the winner loads (losers)
             n = near[0][1]
             return 0, f"DUPLICATE {n['level']}/{n['id']} hits {bump(n['id'], kit)} (nothing written; a different fact: --new)"
         sim = [f"{n['level']}/{n['id']}" for s, n in near if s >= SIMILAR][:3]
-        if sim:
+        if sim and not opp:
             return 1, f"SIMILAR {', '.join(sim)}: nothing written. The same fact: note bump <id>; it replaces one: --replaces <id>; a different fact: --new"
     if nid and any(n['id'] == nid and n['level'] == level for n in notes):
         return 1, f'ID-TAKEN {level}/{nid}: note edit {nid}'
@@ -338,10 +524,13 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
     if not re.fullmatch(r'[a-z0-9][a-z0-9-]{1,48}', nid):
         return 2, f'note save: --id is lowercase-kebab, 2 to 49 characters (not {nid!r})'
     d, pend = folder(level, project, kit)
-    n = dict(id=nid, kind=kind, load=load, roles=list(roles), phases=list(phases), project=project, source=source,
-             status='ok' if source.split(':')[0] in OWNERS else 'new', protect=False, created=today(), updated=today(), hits=1, body=body)
+    n = dict(id=nid, kind=kind, load=load, roles=list(roles), phases=list(phases), repos=list(repos), paths=list(globs_), conflicts=[opp['id']] if opp else [],
+             project=project, source=source, status='ok' if source.split(':')[0] in OWNERS else 'new', protect=False, created=today(), updated=today(), hits=1, body=body)
     _write(osp.join(d, nid + '.md'), n)
     msg = f"SAVED {level}/{nid} ({load}; {scope_text(n)}) live"
+    if opp:
+        win = 'this note' if nid not in losers([n, opp]) else f"{opp['level']}/{opp['id']}"
+        msg += f" · CONFLICT? {opp['level']}/{opp['id']} says the opposite: only {win} loads until /tidy or the owner retires one (note retire <id> --why)"
     msg += ' · pending: /tidy lands it in the kit repo' if pend else ' · commit it: kitbag.py note push' if level in ('org', 'project') and osp.isdir(config.org_dir(kit)) else ''
     low = [x for x in notes if x['id'] == nid and LEVELS.index(x['level']) < LEVELS.index(level)]
     msg += f" · replaces {low[-1]['level']}/{nid}" if low else ''
@@ -370,7 +559,7 @@ def edit(nid, level='', kit=None, by='agent', **ch):
         return 1, 'REFUSED secret: a password, token or key goes to the secret store, never a note'
     if n['level'] == 'kit' and (ch.get('project') or org_word(body)):
         return 1, 'REFUSED org term: a kit note is generic; save it at --level org'
-    n.update({k: v for k, v in ch.items() if k in ('kind', 'load', 'roles', 'phases', 'project', 'protect', 'status', 'area') and v is not None}, body=body, updated=today())
+    n.update({k: v for k, v in ch.items() if k in ('kind', 'load', 'roles', 'phases', 'repos', 'paths', 'project', 'protect', 'status', 'area') and v is not None}, body=body, updated=today())
     _write(n['path'], n)
     return 0, f"EDITED {n['level']}/{nid}"
 

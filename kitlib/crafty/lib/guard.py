@@ -2,7 +2,7 @@
 L1117-1869). The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L24 helpers · L176 shell parse · L229 ps parse · L435 guard state · L1876 entry"""
+Sections: L24 helpers · L176 shell parse · L229 ps parse · L435 guard state · L1888 entry"""
 import copy, json, os, re, sys, time
 import os.path as osp
 
@@ -810,6 +810,17 @@ class _Guard:
         if self.in_.get('session_id'):
             write_log('guard', 'warn', {'session': _s(self.in_.get('session_id')), 'tool': self.tool, 'why': lw})
         self.layout_note = lw
+
+    def path_notes(self):
+        """The edited file's path notes (_kit.notes.inject_path; a Read: guard_client.path_notes); never blocks an edit."""
+        f, sid = _s(self.ti.get('file_path') or self.ti.get('notebook_path')), _s(self.in_.get('session_id'))
+        if not f or not sid:
+            return ''
+        try:
+            from _kit import notes
+            return notes.inject_path(f, f"{sid}-{_s(self.in_.get('agent_id')) or 'main'}", _s(self.in_.get('agent_type')))
+        except Exception:
+            return ''
 
     def guard_path(self, word, base):
         """Normalize word as a file path inside base for guard rule checks."""
@@ -1777,8 +1788,9 @@ class _Guard:
         self.check_edits()
         if not self.cmd:
             self.layout_check()
-            if self.layout_note:
-                raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'additionalContext': self.layout_note}}))
+            ctx = '\n'.join(x for x in (self.layout_note, self.path_notes()) if x)
+            if ctx:
+                raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'additionalContext': ctx}}))
             return None
         # quoted text and heredocs are data
         self.raw = self.cmd

@@ -446,12 +446,11 @@ def split_total(sizes):
 STANDING_MD = 'rules/standing-rules.local.md'   # never cut (owner 2026-12-01); in each role's start (owner 2026-12-03)
 
 def start_local(k):
-    """(local-only skill descriptions, rules/*.local.md + the org layer's rules/org/*.md) tokens: this machine's files that load at
-    session start too (in start_rows), with start_standing."""
+    """(local-only skill descriptions, rules/*.local.md + the org layer's rules/org/*.md + the notes view rules/notes/*.md) tokens: this
+    machine's files that load at session start too (in start_rows), with start_standing."""
     tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
     skills = sum(tok(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills if is_overlay(k, f'skills/{s}/SKILL.md'))
-    od = osp.join(k.dir, 'rules', 'org')
-    org = [osp.join(od, f) for f in sorted(os.listdir(od)) if f.endswith('.md')] if osp.isdir(od) else []
+    org = [osp.join(od, f) for od in (osp.join(k.dir, 'rules', 'org'), osp.join(k.dir, 'rules', 'notes')) for f in (sorted(os.listdir(od)) if osp.isdir(od) else []) if f.endswith('.md')]
     rules = sum(tok(t) for t in [read(osp.join(k.dir, r)) or '' for r in k.local_rules if r != STANDING_MD] + [read(p) or '' for p in org] if 'paths' not in frontmatter(t))
     return skills, rules
 
@@ -540,14 +539,15 @@ def instr_target(kdir):
         return int(instr_cap(kdir) * 0.6)
 
 def read_rows(k, sizes):
-    """[(role, start + required reads, largest reads)]: the worst case of one run: its start, every doc of its skill folder
-    and templates.md (lint READ-BUDGET)."""
+    """[(role, start + required reads, largest reads)]: the worst case of one run: its start, every doc of its skill folder,
+    templates.md and the path notes its Reads and Edits may add (notes.SESSION_CAP) (lint READ-BUDGET)."""
+    from _kit import notes
     rows = []
     for role, always, own in start_rows(k):
         skill = (manifest(k.dir).get('agents') or {}).get(role, {}).get('skill') or ''
         docs = {f: n for f, n in sizes.items() if skill and f.startswith(f'skills/{skill}/') and f.endswith('.md') and not f.endswith('SKILL.md')}
         docs['skills/crafty/references/templates.md'] = sizes.get('skills/crafty/references/templates.md', 0)
-        rows.append((role, always + own + sum(docs.values()), [f for f, _ in sorted(docs.items(), key=lambda x: -x[1])]))
+        rows.append((role, always + own + sum(docs.values()) + notes.SESSION_CAP, [f for f, _ in sorted(docs.items(), key=lambda x: -x[1])]))
     return rows
 # token budgets (UTF-8 bytes / 4), kit-admin.md "Hard rules"; skill = its always-part (budget.instructions.skillAlways): the rest in references
 BUDGETS = {'always': 3500, 'skill': 3000, 'agent': 2400, 'rule': 900, 'template': 2600, 'templates': 4000, 'doc': 7000,

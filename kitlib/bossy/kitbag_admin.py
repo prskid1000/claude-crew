@@ -6,7 +6,7 @@ scan, token cost and releases.
   python -X utf8 kitlib/bossy/kitbag.py release [--tag] [--publish]        # next SemVer + notes from Conventional Commits
   python -X utf8 kitlib/bossy/kitbag.py faults [next] [--n 3] [--days 7] [--json]   # agents' failed commands -> recurring script-fault items
   python -X utf8 kitlib/bossy/kitbag.py shape <file|-> [--depth 3]   # a JSON file's type tree before code indexes it (data-shape faults)
-  python -X utf8 kitlib/bossy/kitbag.py rules [--json] | --write   # the effective rule set (kit < org < personal by rule id); --write: rules/org
+  python -X utf8 kitlib/bossy/kitbag.py rules [--json] | --write   # the effective rule set (kit < org < personal by rule id); --write: rules/org, rules/notes
   python -X utf8 kitlib/bossy/kitbag.py popups [--minutes 30]   # Windows: the program behind each console window that pops up
   python -X utf8 kitlib/bossy/kitbag.py tools [--days 14] [--json] | --write | --deploy   # crew allowlists vs tool use; --write: Character
     blocks + tools lines from the manifest (pre-commit, scaffold); --deploy: the grants filter, MCP lines (post-merge, health)
@@ -1495,8 +1495,10 @@ def rules_write(kit):
 def cmd_rules(a):
     """rules [--json] | rules --write: the effective rule set (kit < org < personal by rule id); --write: rules/org from the org layer."""
     if '--write' in a:
+        from _kit import notes
         out = rules_write(OWN)
         print(f'rules/org: {len(out)} file(s) from the org layer' if out else 'rules/org: no org layer rules (org/rules)')
+        print(f'rules/notes: {len(notes.view(OWN))} file(s) from notes (always notes, path rules)')
         return 0
     ids, loose = rules_effective(OWN)
     rows = {i: v for i, v in ids.items() if len(v) > 1}
