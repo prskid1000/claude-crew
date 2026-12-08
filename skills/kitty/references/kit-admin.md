@@ -57,7 +57,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   plan + budget gate (config `budget`); ends with Learn + cleanup; check with `node --check` and `cost --steps`. Models
   (`MODELS`, owner 2026-11-26; `agents[].model` / `items[].model` win): build, fix, docs, test, debate, complex sonnet;
   review, verify, audit, spike, a stronger retry opus; steps haiku.
-- **Rule**: always-loaded only for short hard rules; else `paths:` front matter (crafty configuration.md "Rule examples").
+- **Rule**: always-loaded only for short hard rules; else `paths:` front matter (configuration.md "Rule examples").
 - **Text** [PROSE]: a row in templates.md "Writing standards" per artefact type.
 - **Config key** [CONFIG-UNDOC]: optional, a `skills/crafty/references/configuration.md` row, a `kit.example.json` sample.
 - **Hook**: `python -X utf8` exec form, SessionStart < 2 s, slow work async.
