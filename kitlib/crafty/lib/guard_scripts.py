@@ -1460,6 +1460,11 @@ def in_workflow(hook):
     return False
 
 
+def _dir_call():
+    """The exact call that prints an agent's file path (the inline-code deny named '<crafty.py dir file>': 76 repeats, tidy-19)."""
+    return f"python -X utf8 {paths.KIT_DIR.replace(chr(92), '/')}/kitlib/crafty/crafty.py dir -Agent <your RUN-ID> -Name <name>.py (prints the path)"
+
+
 def format_base_call(cls, p, cwd, head):
     """Format-KitBaseCall: the exact base-tool call for a denied command: its own pattern, paths and limits (retro tidy-13)."""
     av = list(p.get('args') or [])
@@ -1729,7 +1734,7 @@ def check_base_tools(a, verb=None):
                     'Write file_path <file> content <the text>')
         elif _STDIN_PROG.search(opn) and n[0] > code_max:
             say('inline', f'a {n[0]}-line program on stdin (cap {code_max}: guard.inlineMaxLines)', 'Write, then run the file',
-                'Write <crafty.py dir file>.py, then python -X utf8 <file>')
+                f'{_dir_call()}, Write the program there, then python -X utf8 <that path>')
     for hs in re.finditer(r'(?s)@([\'"])\r?\n(.*?)\r?\n\1@', raw):
         n = _size(hs.group(2))
         if _WRITE_RX.search(raw):
@@ -1889,7 +1894,7 @@ def check_base_tools(a, verb=None):
                 code_arg = next((av[j + 1] for j in range(len(av) - 1) if re.match(r'^(-c|-e|--eval|-p|--print|-Command|-command|-r)$', av[j])), None)
             if code_arg and (n := _size(code_arg))[0] > code_max:
                 say('inline', f'{lf} runs {n[0]} lines of inline code (cap {code_max}: guard.inlineMaxLines)', 'Write, then run the file',
-                    f'Write <crafty.py dir file>, then {lf} <file>')
+                    f'{_dir_call()}, Write the program there, then {lf} <that path>')
             if p is not head:
                 continue   # only a pipeline's own first command reads, finds or searches for you
             lsp_hit = (re.match(r'^(grep|egrep|rg|ag|ack|select-string|sls)$', lf)
@@ -1900,7 +1905,14 @@ def check_base_tools(a, verb=None):
             lsp_eg = 'LSP operation goToDefinition filePath <file> line <n> character <n>'
             if re.match(r'^(find|get-childitem|gci|dir|ls)$', lf) and re.search(
                     r'-exec(dir)?\s+(e|f)?grep\b|\|\s*(xargs\s+(-\S+\s+)*)?(e|f)?grep\b|\|\s*(Select-String|sls)\b', st_data, re.I):
-                say('grep', f'{lf} + grep searches file contents', 'Grep', 'Grep pattern <regex> path <dir> glob "*.java" output_mode content')
+                # the exact call, its own pattern and folder (tidy-19: 122 repeats of a <regex> <dir> example); a bare | grep filters names
+                gp = next((g for g in parsed[1:] if re.match(r'^((e|f)?grep|select-string|sls)$', g['leaf'])), None)
+                pat = next((x for x in (gp or {}).get('args', []) if not x.startswith('-')), '') or '<regex>'
+                where = format_base_call('glob', p, cwd_b, 0).split(' path ')[-1]   # "<the folder ls / find names>"
+                if re.search(r'-exec(dir)?\s|xargs', st_data, re.I):
+                    say('grep', f'{lf} + grep searches file contents', 'Grep', f'Grep pattern "{pat}" path {where} output_mode content')
+                else:
+                    say('glob', f'{lf} | grep filters file names', 'Glob', f'Glob pattern "**/*{pat.strip("^$")}*" path {where}')
                 continue
             if to_file or fed:
                 if lsp_hit:
@@ -1937,7 +1949,7 @@ def check_base_tools(a, verb=None):
     seg_max, c_max = _int('guard.chainMaxSegments'), _int('guard.cmdMaxChars')
     if seg_max and seg_n > seg_max:
         say('chain', f'{seg_n} commands that change something in one call (cap {seg_max}: guard.chainMaxSegments; ls, cd, echo, git log / status / show / diff, '
-            'grep / sort / uniq / wc / cut on output are free)', 'separate tool calls', 'one call per step')
+            'grep / sort / uniq / wc / cut on output are free)', 'separate tool calls', 'one Bash call per changing step (split at && and ;), the free ones may stay')
     if c_max and _ulen(raw) > c_max and not any_kit:
         say('chain', f'a {_ulen(raw)}-char command (cap {c_max}: guard.cmdMaxChars)', 'separate tool calls, file content via Write',
             'one call per step; code over 8 lines: Write a file, run it')

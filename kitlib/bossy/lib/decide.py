@@ -1,7 +1,7 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision · 2 usage.
-Sections: L23 helpers · L119 ask · L165 list · L188 answer · L259 wait · L278 record · L380 check · L495 verb"""
+Sections: L23 helpers · L119 ask · L165 list · L190 answer · L261 wait · L280 record · L382 check · L497 verb"""
 import os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -165,6 +165,8 @@ def _ask(d, a):
 # ---- list: all, -Pending, -Ask (the AskUserQuestion payload), -Fyi
 def _list(d, a):
     al = [o for o in _all(d) if not (a['pending'] or a['ask'] or a['fyi']) or o.get('status') == 'pending']
+    if a['id']:   # list / show -Id <id>: that decision only
+        al = [o for o in al if o.get('id') == a['id']]
     if a['ask'] or a['fyi']:
         al = [o for o in al if o.get('kind') != 'envfix' and (o.get('blocking') is False) == bool(a['fyi'])]
     if a['ask']:
@@ -495,7 +497,7 @@ def _check(d, a, crew):
 # ---- verb: bossy.py decide <action>
 @cli.aliases(mrs=['mr'])
 @cli.whole('options')
-def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', 'check', 'publish', 'rules', 'withdraw'] = 'list', *, run='', agent='', item='',
+def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', 'check', 'publish', 'rules', 'withdraw', 'show'] = 'list', *, run='', agent='', item='',
            question='', options: list = None, recommend='', contracts='', id_='', answer='', by='owner', max_minutes: int = 4, pending=False,
            json_=False, fyi=False, ask=False, max_: int = 4, kind: Literal['decision', 'envfix'] = 'decision', task='', mrs: list = None, commit='',
            parent_id='', rationale='', gate='', source: Literal['', 'askuser', 'chat'] = '', max_hours: int = 12, use=False, supersedes: list = None,
@@ -511,7 +513,7 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
     crew = _crew_rx()   # a gate word is a person's: an agent or the coordinator as -By is none
     if action == 'ask':
         return _ask(d, a)
-    if action == 'list':
+    if action in ('list', 'show'):   # show: 33 agent calls were refused (tidy-19)
         return _list(d, a)
     if action == 'answer':
         return _answer(d, a, crew)

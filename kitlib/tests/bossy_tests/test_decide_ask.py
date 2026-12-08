@@ -31,6 +31,12 @@ def test_buildy_refuses_unfilled_ids_and_fills_the_order_task():
     assert refused.startswith('REFUSED order:a') and ran == 'RAN' and tids == ['T-1', 'S-2', 'fix/x', '']
 
 
+def test_show_lists_one_decision(kit_env, monkeypatch, capsys):   # tidy-19: 33 'decide show' calls refused as an invalid action
+    monkeypatch.setattr(decide, '_all', lambda d: [{'id': 'dec-a', 'status': 'pending'}, {'id': 'dec-b', 'status': 'pending'}])
+    assert decide.decide('show', id_='dec-b', json_=True) == 0
+    assert [o['id'] for o in json.loads(capsys.readouterr().out)] == ['dec-b']
+
+
 def test_option_label_keeps_its_comma():
     named = cli.parse(decide.decide, ['ask', '-Options', 'A: waive, merge on CI: yes — x', 'B: keep — y'], 'decide')[1]
     assert decide.option_parts(named['options']) == ['A: waive, merge on CI: yes — x', 'B: keep — y']
