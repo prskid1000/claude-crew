@@ -425,3 +425,19 @@ def test_retired_text_seen_again_flags(kit_env):
     assert rc == 0 and 'REGRESSION port-hang' in msg and 'fixed in kit abc123' in msg, msg
     rc, msg = notes.save('a different fact about browser tabs', ['devy'], level='user')
     assert rc == 0 and 'REGRESSION' not in msg, msg
+    nid = msg.split()[1].split('/')[1]
+    rc, msg = notes.save('a different fact about browser tabs and windows', ['devy'], level='user', replaces=nid)
+    rc, msg = notes.save('a different fact about browser tabs, windows', ['devy'], level='user', replaces=msg.split()[1].split('/')[1])
+    assert rc == 0 and 'REGRESSION' not in msg, msg   # a merge retired it: no fix failed
+
+
+def test_promote_moves_and_refuses(kit_env):
+    from _kit import notes
+    _note('tip-x', 'rebase with wt sync before a push', level='user')
+    assert notes.promote('tip-x', 'machine')[0] == 0 and notes.get('tip-x')['level'] == 'machine'
+    assert notes.promote('tip-x', 'project')[0] == 2   # no project
+    _note('tip-y', 'rebase with wt sync before a push', level='user')
+    _note('tip-y', 'other text here', level='machine')
+    assert notes.promote('tip-y', 'machine', 'user')[1].startswith('ID-TAKEN')
+    _note('own-rule', 'never force push a shared branch', level='user', kind='rule')
+    assert notes.promote('own-rule', 'org')[1].startswith('REFUSED promote') and notes.promote('own-rule', 'machine', by='owner')[0] == 0
