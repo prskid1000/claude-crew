@@ -5,7 +5,7 @@
          [--phase <a,b>] [--project <p>] [--id <id>] [--source owner|retro|agent] [--new | --replaces <id>]
   python -X utf8 kitlib/bossy/kitbag.py note find [<words>] | list [--count | --retired]   [--role --level --kind --load --new --all]
   python -X utf8 kitlib/bossy/kitbag.py note show <id> [--level <l>] · bump <id> · retire <id> --why "<why>" [--source owner]
-  python -X utf8 kitlib/bossy/kitbag.py note edit <id> [--text --why --kind --load --role --phase --project --protect | --no-protect --ok] [--source owner]
+  python -X utf8 kitlib/bossy/kitbag.py note edit <id> [--text --why --kind --load --role --phase --project --area --protect | --no-protect --ok] [--source owner]
   python -X utf8 kitlib/bossy/kitbag.py note why [<id>] [--role <a,b> --phase <p> --project <p>]   # what loads at step 0, what the cap cut
   python -X utf8 kitlib/bossy/kitbag.py note fold (a kit worktree, /tidy) · push (the org repo's notes/) · migrate kit|org | repo <spec.json> (one-shot)
   python -X utf8 kitlib/bossy/kitbag.py note render <repo folder> [--check] [--repo <name>]   # CLAUDE.md (<= 2 KB) + area files from its notes
@@ -22,7 +22,7 @@ import os.path as osp
 import sys
 
 # ---- cli: kitbag.py note <verb>
-VALUED = {'--event', '--role', '--phase', '--project', '--level', '--kind', '--load', '--id', '--source', '--replaces', '--why', '--text', '--repo'}
+VALUED = {'--event', '--role', '--phase', '--project', '--level', '--kind', '--load', '--id', '--source', '--replaces', '--why', '--text', '--repo', '--area'}
 SWITCHES = {'--new', '--all', '--count', '--retired', '--protect', '--no-protect', '--ok', '--check'}
 
 
@@ -108,7 +108,7 @@ def cmd_note(a):
     if verb == 'retire':
         return done(notes.retire(nid, s('--why'), s('--level'), by=by))
     ch = dict(text=s('--text'), why=s('--why'), kind=s('--kind') or None, load=s('--load') or None, roles=roles or None,
-              phases=_list(flags.get('--phase')) or None, project=s('--project') or None,
+              phases=_list(flags.get('--phase')) or None, project=s('--project') or None, area=notes.proj_slug(s('--area')) or None,
               protect=True if '--protect' in flags else False if '--no-protect' in flags else None, status='ok' if '--ok' in flags else None)
     return done(notes.edit(nid, s('--level'), by=by, **ch))
 

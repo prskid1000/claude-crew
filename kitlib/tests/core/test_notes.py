@@ -147,8 +147,36 @@ def test_repo_import_render_is_deterministic_and_check_finds_drift(kit_env, tmp_
     (repo / 'CLAUDE.md').write_bytes(first[repo / 'CLAUDE.md'].replace(b'\n', b'\r\n'))   # a CRLF checkout is no drift
     assert notes.render_repo(str(repo), check=True)[0] == 0
     (repo / 'CLAUDE.md').write_text('hand edit', encoding='utf-8')
-    (repo / '.cursor' / 'rules' / 'old.mdc').write_text(notes.GENERATED, encoding='utf-8')
+    (repo / '.cursor' / 'rules' / 'old.mdc').write_text(f'<!-- {notes.GENERATED} -->\n', encoding='utf-8')
     rc, msg = notes.render_repo(str(repo), check=True)
     assert rc == 1 and 'DRIFT CLAUDE.md (differs)' in msg and 'DRIFT .cursor/rules/old.mdc (stale' in msg, msg
     _note('big', 'x ' * 1100, level='project', project='shop', load='always', roles=[], repos=['shop-api'])
     assert notes.render_repo(str(repo))[0] == 1 and (repo / 'CLAUDE.md').read_text(encoding='utf-8') == 'hand edit'   # over the cap: nothing written
+
+
+def test_repo_import_and_render_never_lose_or_clobber(kit_env, tmp_path):
+    from _kit import notes
+    repo = tmp_path / 'shop-web'
+    (repo / '.cursor' / 'rules').mkdir(parents=True)
+    (repo / 'CLAUDE.md').write_text('# Shop web\n\n## Rules\n- absolute imports\n', encoding='utf-8')
+    (repo / '.cursor' / 'rules' / 'flow.mdc').write_text('---\nglobs: ["cli/**"]\nalwaysApply: true\n---\n## Flow\n- run, verify\n', encoding='utf-8')
+    spec = {'project': 'shop', 'repo': str(repo), 'areas': {'flow': {'paths': ['cli/**']}},
+            'files': [{'file': './CLAUDE.md'}, {'file': '.cursor/rules/flow.mdc', 'area': 'flow'}]}
+    assert notes.import_repo(spec)[0] == 0 and len(notes.repo_notes('shop-web')) == 3
+    for bad in ({'file': 'CLAUDE.md', 'area': 'typo'}, {'file': '../x.md'}):   # refused before any delete: the earlier import stays
+        assert notes.import_repo(dict(spec, files=[bad]))[0] == 2 and len(notes.repo_notes('shop-web')) == 3
+    _note('loose', 'a path fact saved by hand', level='project', project='shop', load='path', roles=[], repos=['shop-web'])
+    (repo / 'docs' / 'agents').mkdir(parents=True)
+    (repo / 'docs' / 'agents' / 'readme.md').write_text(f'files marked {notes.GENERATED} are rendered\n', encoding='utf-8')
+    (repo / 'docs' / 'agents' / 'notes.md').write_text('hand-written\n', encoding='utf-8')
+    rc, msg = notes.render_repo(str(repo))
+    assert rc == 1 and 'docs/agents/notes.md is hand-written' in msg, msg   # never overwritten
+    (repo / 'docs' / 'agents' / 'notes.md').unlink()
+    assert notes.render_repo(str(repo))[0] == 0 and (repo / 'CLAUDE.md').is_file()   # './CLAUDE.md' is CLAUDE.md, never stale
+    assert 'a path fact saved by hand' in (repo / 'docs' / 'agents' / 'notes.md').read_text(encoding='utf-8')   # no area: still rendered
+    assert 'alwaysApply: true' in (repo / '.cursor' / 'rules' / 'flow.mdc').read_text(encoding='utf-8')
+    assert (repo / 'docs' / 'agents' / 'readme.md').is_file()   # a mention of the marker is no generated file
+    for n in notes.repo_notes('shop-web'):
+        notes.os.remove(n['path'])
+    rc, msg = notes.render_repo(str(repo), check=True)
+    assert rc == 1 and 'DRIFT .cursor/rules/flow.mdc (stale' in msg, msg   # no notes left: the generated files still show
