@@ -7,7 +7,8 @@
   python -X utf8 kitlib/bossy/kitbag.py note show <id> [--level <l>] · bump <id> · retire <id> --why "<why>" [--source owner]
   python -X utf8 kitlib/bossy/kitbag.py note edit <id> [--text --why --kind --load --role --phase --project --protect | --no-protect --ok] [--source owner]
   python -X utf8 kitlib/bossy/kitbag.py note why [<id>] [--role <a,b> --phase <p> --project <p>]   # what loads at step 0, what the cap cut
-  python -X utf8 kitlib/bossy/kitbag.py note fold (a kit worktree, /tidy) · push (the org repo's notes/) · migrate kit|org (one-shot)
+  python -X utf8 kitlib/bossy/kitbag.py note fold (a kit worktree, /tidy) · push (the org repo's notes/) · migrate kit|org | repo <spec.json> (one-shot)
+  python -X utf8 kitlib/bossy/kitbag.py note render <repo folder> [--check] [--repo <name>]   # CLAUDE.md (<= 2 KB) + area files from its notes
 
 Kinds: rule, decision, lesson (default), fact, preference. Load: start (default: step 0 of its roles), find (only `note find`), always and
 path (later phases). Level without --level: owner words (--source owner) -> user, --project -> project, an org term or vendor
@@ -15,14 +16,14 @@ word -> org, else kit. Org and project notes live only in the private org repo (
 machine; --level kit refuses an org term. A kit note saved on the live clone waits in <state>/notes/pending/ (loaded as [new]) until
 /tidy folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN or REFUSED (org term, secret, a rule or decision not from the owner: bossy.py decide ask).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L23 cli · L108 lint
+Sections: L24 cli · L116 lint
 """
 import os.path as osp
 import sys
 
 # ---- cli: kitbag.py note <verb>
-VALUED = {'--event', '--role', '--phase', '--project', '--level', '--kind', '--load', '--id', '--source', '--replaces', '--why', '--text'}
-SWITCHES = {'--new', '--all', '--count', '--retired', '--protect', '--no-protect', '--ok'}
+VALUED = {'--event', '--role', '--phase', '--project', '--level', '--kind', '--load', '--id', '--source', '--replaces', '--why', '--text', '--repo'}
+SWITCHES = {'--new', '--all', '--count', '--retired', '--protect', '--no-protect', '--ok', '--check'}
 
 
 def _list(v):
@@ -80,8 +81,15 @@ def cmd_note(a):
         return 0
     if verb in ('fold', 'push'):
         return done(getattr(notes, verb)())
+    if verb == 'migrate' and args[:1] == ['repo']:
+        return done(notes.import_repo(args[1] if len(args) > 1 else '', KIT_DIR))
     if verb == 'migrate':
         return done(notes.migrate(args[0] if args else ''))
+    if verb == 'render':
+        if not args:
+            print('note render <repo folder> [--check] [--repo <name>]', file=sys.stderr)
+            return 2
+        return done(notes.render_repo(args[0], '--check' in flags, s('--repo'), KIT_DIR))
     if verb not in ('show', 'edit', 'bump', 'retire') or not args:
         print(__doc__, file=sys.stderr)
         return 2
