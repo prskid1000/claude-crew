@@ -1,6 +1,6 @@
 """pokey report: the QA report as Markdown (formats/qa-report.json, tracker comments, report.md) and styled HTML for Google Docs import.
 Usage: import from pokey.lib.finalize (no CLI). Exit codes: none (library).
-Sections: L10 names · L116 markdown · L308 html"""
+Sections: L10 names · L126 markdown · L318 html"""
 import html as _html, json, os.path as osp, re
 from urllib.parse import urlparse
 
@@ -78,6 +78,16 @@ def verify_file(code, c):
     if len([w for w in re.split(r'\s+', ps(c.get('verify'))) if w]) > 20:
         return f"{code}-{re.sub(r'[^A-Za-z0-9-]', '', ps(c.get('id')))}_verify_retest.txt"
     return None
+
+
+def note_bullets(cs, text_of):
+    """Notes bullets: checks with the same re-test / note-audit text (their own split id aside: K1 -> K1n) share one bullet."""
+    groups = {}
+    for c in cs:
+        cid, t = ps(c.get('id')), text_of(c)
+        groups.setdefault(re.sub(rf'(?<![\w-]){re.escape(cid)}(?=n\d*(?![\w-]))', '\x00', t) if cid else t, []).append(cid)
+    return [f"**{_md_esc(', '.join(ids))}** re-test / note audit: " + re.sub('\x00(n\\d*)', lambda m: ', '.join(i + m.group(1) for i in ids), k)
+            for k, ids in groups.items()]
 
 
 NT_MIN_WORDS = 6   # a NOT_TESTED env_fix shorter than this names no exact blocker (owner 2026-12-07)
@@ -295,7 +305,7 @@ def report_data(title, code, item, res, map_, run, tester, date, guide_url, cell
     return {'title': ps(title), 'code': ps(code), 'date': ps(date), 'verdict': verdict, 'pass': n['PASS'] + n['PASS_WITH_NOTE'], 'note': n['PASS_WITH_NOTE'],
             'fail': n['FAIL'], 'nt': n['NOT_TESTED'], 'pend': n['PENDING'], 'oos': n['OUT_OF_SCOPE'], 'total': len(checks), 'info': info, 'tasks': tasks,
             'results': results, 'fails': fd,
-            'notes': [f"**{_md_esc(c.get('id'))}** re-test / note audit: {verify_md(c)}" for c in v_notes] + [_md_esc(x) for x in items(res.get('findings'))],
+            'notes': note_bullets(v_notes, verify_md) + [_md_esc(x) for x in items(res.get('findings'))],
             'setup': [_md_esc(x) for x in setup], 'evidence': ev}
 
 

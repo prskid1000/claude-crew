@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L17 helpers · L94 evidence · L144 guards · L260 check · L439 entry · L534 publish"""
+Sections: L17 helpers · L94 evidence · L144 guards · L286 check · L465 entry · L560 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -157,7 +157,33 @@ def _prose(x, files, v_text):
     for tn in [re.sub(r'\r?\n', ' ', s(st.get('name')).replace('|', '\\|')).strip() for st in L(x['item'].get('subtasks'))]:
         if tn:
             mp = mp.replace(f'| {tn} |', '| |')
-    return list(_quiet(prose_check, 'result-note', path=osp.join(x['d'], x['results']))) + list(_quiet(prose_check, 'qa-report', text=mp))
+    qa = list(_quiet(prose_check, 'qa-report', text=mp))
+    return list(_quiet(prose_check, 'result-note', path=osp.join(x['d'], x['results']))) + qa + _prose_where(mp, qa)
+
+
+PROSE_FIELD = {'Steps': 'what_was_done', 'Saw': 'observed', 'Independent re-test': 'verify'}
+
+
+def _prose_where(mp, found, top=5):
+    """A report over a words / bullets cap names its largest parts (check, results.json field, words): the lead cuts those, not a guess."""
+    if not any(re.search(r': \d+ (words|bullets) \(max', f) for f in found):
+        return []
+    parts, notes, fi = [], [], 0
+    for sec in mp.split('\n## ')[1:]:
+        title, _, body = sec.partition('\n')
+        if title.strip() == 'Failures in detail':
+            for blk in body.split('\n### ')[1:]:
+                head, _, rest = blk.partition('\n')
+                fw = [(len(v.split()), PROSE_FIELD[f]) for f, v in re.findall(r'\*\*(Steps|Saw|Independent re-test):\*\* (.*)', rest)]
+                parts.append((sum(n for n, _ in fw), f"{head.split(' — ')[0].strip()} " + ' + '.join(f'{k} {n}' for n, k in fw if n)))
+        elif title.strip() == 'Notes':
+            for ln in re.findall(r'(?m)^[-*] (.*)$', body):
+                m = re.match(r'\*\*([^*]+)\*\* re-test / note audit: ', ln)
+                notes.append(f'{m.group(1)} verify' if m else f'findings[{fi}]')
+                fi += 0 if m else 1
+                parts.append((len(ln.split()), f'Notes {notes[-1]}'))
+    out = [f"largest: {'; '.join(f'{t} ({n} words)' for n, t in sorted(parts, key=lambda p: -p[0])[:top])}"] if parts else []
+    return out + ([f"Notes bullets ({len(notes)}): {', '.join(notes)}"] if any(f.startswith('Notes:') for f in found) else [])
 
 
 def _prose_run(run_dir):

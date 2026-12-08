@@ -1,18 +1,18 @@
 export const meta = {
  name: 'testy',
- description: 'Any test run (tracker selection, smoke after a deploy, regression sweep, retest; local or a test env) by checky lead / test / verify: test deployed tasks against their human testing docs (a pool per test lane, device lanes), audit notes, verify failures, publish the report, apply the result rule (closed / failedTesting / one [Bug] per ask)',
+ description: 'Any test run (selection, smoke, regression, retest; local or test env) by checky: test deployed tasks against their human testing docs, audit notes, verify failures, publish the report, apply the result rule (closed / failedTesting / one [Bug] per ask)',
  whenToUse: 'Deployed tasks on a test environment, each with a human testing doc, are to be tested by agents',
  phases: [
-  { title: 'Prepare', detail: 'args.select only: pokey.py prepare (L1 selection) writes run.json + lead-notes.md; tasks not live are left out' },
-  { title: 'Test', detail: 'one checky (role test) per guide: a pool per qa.lanes lane in parallel, device lanes one guide per device' },
+  { title: 'Prepare', detail: 'args.select: pokey.py prepare writes run.json + lead-notes.md; tasks not live are left out' },
+  { title: 'Test', detail: 'one checky (role test) per guide; a parallel pool per qa.lanes lane, one guide per device' },
   { title: 'Verify', detail: 'checky verify: note audit, stronger retry of NOT_TESTED, ENV-FIX cycles for local items, independent re-test of every FAIL' },
-  { title: 'Close', detail: 'checky lead: report (Google Doc or Markdown) + tracker comment + result rule: closed / failedTesting / [Bug] per ask' },
-  { title: 'Learn', detail: 'signals from this run, cleanup (/tidy turns them into lessons)' },
+  { title: 'Close', detail: 'checky lead: report + tracker comment + result rule' },
+  { title: 'Learn', detail: 'signals for /tidy, cleanup' },
  ],
 }
 
-// Sections: L16 args · L83 record-args · L104 prepare · L138 config · L163 prompts · L252 local · L280 app · L310 test-prompt ·
-//   L363 verify · L425 run-item · L604 pool · L626 budget · L677 run · L732 learn
+// Sections: L16 args · L82 record-args · L103 prepare · L142 config · L167 prompts · L256 local · L284 app · L314 test-prompt ·
+//   L367 verify · L429 run-item · L608 pool · L630 budget · L681 run · L736 learn
 // ---- args: the run's input
 // args: skills/checky/references/lead.md "testy.js args"
 // kit paths by name = kitlib/crafty/kit.example.json _paths (lint RUNTIME-MAP)
@@ -22,7 +22,7 @@ const say = (it, s) => log(`${it.code}: ${s}`)
 const _S = { type: 'string' }, _B = { type: 'boolean' }, _I = { type: 'integer' }, _SA = { type: 'array', items: _S }, dsc = (d, t = _S) => ({ ...t, description: d }), FINAL_SCHEMA = { type: 'object', properties: { ok: _B, output: _S }, required: ['ok', 'output'] }
 // relaunch: <label>~retry<n>; close/hold never
 const agent1 = agent, TRY2 = /^([\w-]*test|retest-strong|handoff|verify|audit):/
-// models.runOn: a runOn unit runs as one local STEP; refused: cloud; failed midway: checks what is done
+// models.runOn: a unit runs as one local STEP; refused: cloud; failed midway: checks what is done
 let RUNON = { units: [] }
 const onLocal = async (p, o) => { const u = `${o.agentType}:${String(o.label).split(/[:@~]/)[0].replace(/-retry$/, '')}`; if (!RUNON.units.some((x) => x === u || x === '*')) return
  const j = JSON.stringify({ unit: u, agentType: o.agentType, schema: o.schema, prompt: p })
@@ -36,16 +36,15 @@ let RELAUNCH = 2   // dead: no result, a throw, no checks (owner 2026-12-03)
 const dead = (r, o) => r == null || (/^([\w-]*test|handoff):/.test(o.label) && !r.skipped && !r.handoff && !(r.checks || []).length)
 try { agent = async (p, o = {}) => { let r = null; const t = TRY2.test(o.label) ? RELAUNCH : 0; for (let n = 0; n <= t && dead(r, o); n++) { if (n) log(`RETRY ${o.label} (${n}/${t})`)
  r = await agentUp(n ? `RELAUNCH ${n} of ${t}: the last try died or had no checks: ${PY} ${K0}/kitlib/crafty/crafty.py checkpoint -Agent <your RUN-ID> -Read first; wait in the foreground.\n${p}` : p, n ? { ...o, label: `${o.label}~retry${n}` } : o).catch((e) => { if (n === t || LIMIT.test(String(e.message || e))) throw e; return null }) } return dead(r, o) ? null : r } } catch { log('WARNING: no retry') }
-const ARGS0 = (typeof args === 'string' ? JSON.parse(args) : args) || {}   // recorded as given: a resume needs them byte-exact
+const ARGS0 = (() => { if (typeof args !== 'string') return args || {}; try { return JSON.parse(args) || {} } catch (e) { throw new Error(`args not JSON (${e.message}): pass the object (lead.md "testy.js args")`) } })()   // recorded as given: a resume needs them byte-exact
 let R = ARGS0
-// an unknown arg is refused, never dropped: forms 1-3 + run.json keys (STATE.md qa-runs:run)
+// unknown args refused, never dropped: forms 1-3 + run.json keys (STATE.md qa-runs:run)
 const ARG_KEYS = 'maxMinutes select name label started only instance batch runtimeDir envFixWaitMinutes title runDir items kitDir tracker target mandate steps stepsDecision left lanes tester envLines localEnv envFixCycles webParallel apiParallel verify learn context contextFiles alsoTargets outOfScope runSettings devices skipClose driveParent config'.split(' ')
 const badArgs = Object.keys(ARGS0).filter((k) => !ARG_KEYS.includes(k))
 if (badArgs.length) throw new Error(`testy.js args refused: unknown ${badArgs.join(', ')}; free text for testers goes in args.context`)
 const K0 = (R.kitDir || '.claude').replace(/[\\/]+$/, '')
-// a relative runDir is from the workspace root, never the kit folder (2026-11-23)
+// a relative kitDir breaks every step path; a relative runDir is from the workspace root
 const ABS0 = /^([A-Za-z]:|[\\/])/
-// a relative kitDir broke every step path (2026-11-23)
 if (!ABS0.test(K0)) throw new Error(`testy.js args.kitDir '${K0}': the absolute <workspace>/.claude path (bossy SKILL "Launch")`)
 if (R.runDir && !ABS0.test(R.runDir) && ABS0.test(K0)) R = { ...R, runDir: `${K0.replace(/[\\/][^\\/]+$/, '')}/${String(R.runDir).replace(/^\.[\\/]/, '')}` }
 // tier -> model (never the session one); CONFIG tiers + models.<phase> win
@@ -57,7 +56,7 @@ setStr(TIERS, (ARGS0.config || {}).tiers); tierModels()
 // test lanes: qa.lanes { <lane>: { kind, parallel, followUp, devices } }; unset = one web lane
 let QL = { web: { kind: 'web' } }   // parallel unset: the plan, else free RAM, else 5
 const jl = (k, s) => { try { return JSON.parse(new RegExp(`^${k} (\\{.*\\})`, 'm').exec(s)[1]) } catch { } }
-// unwrap: echo minus fences, indents; packPlan: counts summed per role/model
+// unwrap: echo minus fences, indents; packPlan: sums per role/model
 const unwrap = (s) => String(s || '').replace(/\r/g, '').replace(/^[ \t]*```\w*[ \t]*$/gm, '').replace(/^[ \t>]+/gm, '')
 const packPlan = (p) => { const m = new Map(); for (const t of String(p || '').split(',')) { const x = /^\s*([^:]+):(\d+)$/.exec(t); if (x) m.set(x[1], (m.get(x[1]) || 0) + +x[2]) } return [...m].map(([k, n]) => `${k}:${n}`).join(',') }
 // SUM = launch -Self's fnv of its BUDGET / CONFIG lines
@@ -81,7 +80,7 @@ function takeSteps(c) {
  AUDIT = sv('steps.testy.noteAudit', 'on') !== 'off'; STRONG = MT.retest !== '' && sv('steps.testy.strongRetry', 'on') !== 'off'   // models.retest '' = off; inherit = the session model
 }
 // ---- record-args: the launch record (a resume needs it byte-exact)
-// launch record first (bossy.py launch -Self, FNV-1a); runDir rides along once known
+// bossy.py launch -Self (FNV-1a) first; runDir rides along once known
 const fnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(16).padStart(8, '0') }
 const RTD = (R.runtimeDir || `${K0}/.runtime`).replace(/[\\/]+$/, ''), RUN0 = (R.runDir ? String(R.runDir).split(/[\\/]/).filter(Boolean).pop() : String(R.name || R.target || 'run').replace(/^(?!testy-)/, 'testy-')) + (R.instance ? `-${R.instance}` : '')
 async function recordArgs(run, runDir, phaseName, plan0 = '') {
@@ -101,7 +100,7 @@ Return ok=true when it prints RECORDED, else ok=false; output = every line it pr
  throw new Error('launch -Self output re-worded twice: not started')
 }
 if (!Array.isArray(R.items)) await recordArgs(RUN0, R.runDir || '', R.runDir ? 'Test' : 'Prepare')   // recorded again with its plan
-// ---- prepare: pokey.py prepare builds the run (args.select, pokey L1) or prints one (runDir); last line RUN <json>
+// ---- prepare: pokey.py prepare builds (args.select) or prints (runDir) the run; last line RUN <json>
 const q0 = (s) => String(s).replace(/'/g, "'\\''")
 const runOf = (s) => { const t = unwrap(s), i = t.search(/\bRUN \{/), j = t.lastIndexOf('}'); try { const f = JSON.parse(t.slice(t.indexOf('{', i), j + 1)); return f && Array.isArray(f.items) ? f : null } catch { return null } }
 const prepStep = async (cmd, label, pre = '') => {
@@ -111,6 +110,8 @@ const prepStep = async (cmd, label, pre = '') => {
   let g = await ask(pre, lb, model), w = 0
   while (++w <= 30 && !runOf(g && g.output) && /\bWAITING\b/.test(g && g.output)) g = await ask('', `${lb}~wait${w}`, model)
   const f = runOf(g && g.output); if (f) return f
+  const d = /"runDir"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(unwrap(g && g.output))   // a RUN line cut in the echo: its runDir loads run.json
+  if (d) try { return { runDir: JSON.parse(`"${d[1]}"`), cut: true } } catch { }
  }
  return null
 }
@@ -125,14 +126,17 @@ if (R.select && !R.runDir && !Array.isArray(R.items)) {
  const jobFile = `${RTD}/${KP.runtime.launches}job-testy-${RUN0.replace(/[^\w.-]/g, '_')}.json`
  const run = await prepStep(`${PY} ${K0}/kitlib/pokey/pokey.py prepare -Job '${q0(jobFile)}' -Wait 600`, 'prepare', `first Write the line between the markers to ${jobFile} (one line, no markers; <testy-id> stays as typed):\n<<<JOB\n${JSON.stringify(job)}\nJOB>>>\nthen `)
  if (!run || !run.runDir) throw new Error(`pokey.py prepare gave no run: ${jobFile}.*.log`)
+ if (run.cut) R = { ...rest, runDir: run.runDir }
+ else {
  for (const l of run.left || []) log(l.fix ? `LEFT-OUT ${l.id}: ${l.reason} -> ${l.fix}` : `left out ${l.id}: ${l.reason}`)
  log(`prepared ${run.runDir}: ${run.items.length} item(s), ${(run.left || []).length} left out`)
  if (!run.items.length) return { prepared: run.runDir, left: run.left || [], results: [], next: 'nothing live to test (see left)' }
  R = { ...run, ...rest, runDir: run.runDir, items: run.items, lanes: rest.lanes || run.lanes }
+ }
 }
 if (R.runDir && !Array.isArray(R.items)) {
  const file = await prepStep(`${PY} ${K0}/kitlib/pokey/pokey.py prepare -RunDir '${q0(R.runDir)}'`, 'load-run')
- if (!file || !file.items.length) throw new Error(`could not read a valid ${R.runDir}/run.json (items[] missing after retry) - pass the full run.json object as args instead`)
+ if (!file || !Array.isArray(file.items) || !file.items.length) throw new Error(`could not read a valid ${R.runDir}/run.json (no items[] after retry): pass the run.json object as args`)
  R = { ...file, ...R, items: file.items, lanes: R.lanes || file.lanes }
 }
 // ---- config: items, kit paths, lanes, env-fix limits
@@ -266,7 +270,7 @@ BOARD: ${PY} ${ORCH} board join -Type checky -Run ${RUNNAME} -Area <CODE>${(it &
 RULES: ${QA}/SKILL.md tester steps, "Shared environment" and "Evidence" (in <outDir>/shots|evidence); ~10 min per check, scripts < 2 min with progress.
 OUT_OF_SCOPE (not NOT_TESTED): steps that only exercise ${(R.outOfScope || []).length ? [].concat(R.outOfScope).join(', ') : `the channels in ${KIT}/skills/crafty/kit.local.json qa.outOfScope`}; name the channel, still test the in-app part. Never for an app / web part with no build on this target (deployed: NO-TARGET): test it on the local env (${PY} '${KIT}/kitlib/phoney/phoney.py' build -Local + a lane), report it as a "local run"; no lane can run it -> NOT_TESTED phone-only.
 TARGET "${tgt(it) || '(default)'}" (a targets.local.json entry: never read that file; api -As / seat / session() log in for you), ONLY this target${(R.alsoTargets || []).length ? ' (and ' + [].concat(R.alsoTargets).join(', ') + ')' : ''}.${(it.localParts || []).length ? `
-LOCAL PARTS ${[].concat(it.localParts).join(', ')}: no build on this target: test their checks on the local env (phoney.py build -Local + a lane), a "local run"; no lane can -> NOT_TESTED phone-only. Lease only what those checks call (${PY} '${KIT}/kitlib/envy/envy.py' use -Env <its local env> -Services api -Agent test:<CODE>@${RUNTAG()} -Session <board token>), release it right after them (envy.py release -Env <env> -Agent test:<CODE>@${RUNTAG()}): never the whole env, never for the target's checks.` : ''}
+LOCAL PARTS ${[].concat(it.localParts).join(', ')}: no build on this target: a "local run" as in OUT_OF_SCOPE. Lease only what those checks call (${PY} '${KIT}/kitlib/envy/envy.py' use -Env <its local env> -Services api -Agent test:<CODE>@${RUNTAG()} -Session <board token>), release it right after them (envy.py release -Env <env> -Agent test:<CODE>@${RUNTAG()}): never the whole env, never for the target's checks.` : ''}
 ${R.context || ''}
 ${(R.contextFiles || []).length ? `- Read these first: ${R.contextFiles.join(' , ')}` : ''}${localBlock(it)}
 LEAD NOTES: ${R.runDir}/lead-notes.md (ask: ${PY} ${Q} lead-notes add -RunDir '${R.runDir}' -Code ${it.code} -Text '<question>'; nobody messages you): before a check or NOT_TESTED: ${PY} ${Q} lead-notes show -RunDir '${R.runDir}' -Code ${it.code}; the coordinator adds answers and rule changes between beats, no live lead reads it: never wait for an answer: decide within your TARGET and guide, note it.
@@ -654,7 +658,7 @@ async function measure(phaseName) {
  const r = await runStep(`${PY} ${ORCH} budget -Run '${RUN0}' -Json`, 'budget', phaseName).catch(() => null)
  try { const j = JSON.parse(r.output); BUD.spent = j.spent; BUD.min = j.minutes; BUD.guess = 0 } catch (e) {}
 }
-// wall-clock budget (2026-11-25: 90 min ran 4.5 h): args.maxMinutes, else plan p90 + margin, else budget.runMinutes
+// wall-clock budget: args.maxMinutes, else plan p90 + margin, else budget.runMinutes
 const CAPMIN = +R.maxMinutes || (PLANJ && +PLANJ.budgetMin) || +BUD.runMinutes || 0
 let FREE = 0
 async function late(ph) {

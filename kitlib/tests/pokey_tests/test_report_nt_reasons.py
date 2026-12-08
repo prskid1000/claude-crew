@@ -1,4 +1,4 @@
-"""pokey not-tested reasons: each NOT_TESTED check's exact blocker reaches the owner ask, keptOpen and the task comment; a vague one fails finalize -Check. Usage: python -X utf8 kitlib/tests/kit_tests.py --area report-nt-reasons. Exit codes: pytest's (0 pass, 1 a test failed)."""
+"""pokey not-tested reasons: each NOT_TESTED check's exact blocker reaches the owner ask, keptOpen and the task comment; a vague one fails finalize -Check; Notes merge same-text note audits and an over-cap report names its largest parts. Usage: python -X utf8 kitlib/tests/kit_tests.py --area report-nt-reasons. Exit codes: pytest's (0 pass, 1 a test failed)."""
 from pokey.lib.report import nt_question, nt_reason, nt_reasons, nt_vague, report_data, report_html
 
 J1 = {'id': 'J1', 'screen': 'holds / purge job', 'result': 'NOT_TESTED', 'cause': 'env-data',
@@ -37,3 +37,21 @@ def test_vague_blocker_fails_the_check():
     assert finalize.nt_vague is nt_vague and finalize.NT_MIN_WORDS == 6   # _check refuses with the same rule
     assert nt_vague([J1, J2, {'id': 'J3', 'result': 'not_tested', 'env_fix': 'env issue'}, {'id': 'P1', 'result': 'PASS'}]) == ['J2', 'J3']   # any case
     assert nt_reasons([{'id': 'J3', 'screen': 's', 'result': 'not_tested', 'env_fix': 'env issue'}]) == ['J3 s: env issue']
+
+
+def test_same_note_audits_share_one_bullet():
+    moved = [{'id': f'K{i}', 'result': 'PASS_WITH_NOTE', 'verify': f'Note audit: the unexercised part moved to K{i}n'} for i in (1, 2, 12)]
+    odd = {'id': 'K3', 'result': 'PASS', 'verify': 'Note audit: the unexercised part moved to K3n2'}
+    rd = report_data('T', 'T10', {'title': 'T'}, {'checks': moved + [odd], 'findings': ['f1']}, {'files': {}}, {}, 'qa', '2026-12-09', '')
+    assert rd['notes'] == ['**K1, K2, K12** re-test / note audit: Note audit: the unexercised part moved to K1n, K2n, K12n',
+                           '**K3** re-test / note audit: Note audit: the unexercised part moved to K3n2', 'f1']
+
+
+def test_over_cap_report_names_its_largest_parts():
+    from pokey.lib.finalize import _prose_where
+    mp = ('\n## Failures in detail\n\n### H4 — width\n**Steps:** a b c\n**Saw:** a b c d e f\n**Independent re-test:** confirmed\n\n'
+          '### H5 — hero\n**Steps:** a\n**Saw:** a b\n\n## Notes\n\n- **K1, K2** re-test / note audit: x y\n- one finding here\n')
+    assert _prose_where(mp, ['(all): a sentence of 30 words (max 25): x']) == []
+    out = _prose_where(mp, ['(prose): 1051 words (max 900)', 'Notes: 19 bullets (max 15)'], top=2)
+    assert out == ['largest: H4 what_was_done 3 + observed 6 + verify 1 (10 words); Notes K1, K2 verify (8 words)',
+                   'Notes bullets (2): K1, K2 verify, findings[0]']
