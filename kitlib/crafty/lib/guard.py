@@ -2,7 +2,7 @@
 L1117-1869). The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L24 helpers · L176 shell parse · L229 ps parse · L435 guard state · L1893 entry"""
+Sections: L24 helpers · L176 shell parse · L229 ps parse · L435 guard state · L1894 entry"""
 import copy, json, os, re, sys, time
 import os.path as osp
 
@@ -531,15 +531,16 @@ class _Guard:
                 mf = mine.split(' ') if mine else []
                 rn = 1 + int(mf[2]) if mf and mf[1] == rh else 1
                 # the same rule back to back with reworded calls (tidy-19: 2446 denials in one session): STOP at the 3rd too
-                rule = paths.hash_text(re.sub(r'\d+', 'N', (re.search(r'\(base-tool \w+', why) or re.match(r'.{0,60}', why)).group(0)), 'MD5')[:8]
-                rr = 1 + int(mf[4]) if len(mf) > 4 and mf[3] == rule else 1
-                keep = [x for x in old if not x.startswith(f'{rk} ')][-200:] + [f'{rk} {rh} {rn} {rule} {rr}']
+                tag = re.search(r'\((base-tool|script-fault|rule) [\w-]+', why)
+                rule, now = paths.hash_text(tag.group(0) if tag else re.sub(r'\d+', 'N', why[:60]), 'MD5')[:8], int(time.time())
+                rr = 1 + int(mf[4]) if len(mf) > 5 and mf[3] == rule and now - int(mf[5]) < 300 else 1   # in a row, within 5 min
+                keep = [x for x in old if not x.startswith(f'{rk} ')][-200:] + [f'{rk} {rh} {rn} {rule} {rr} {now}']
                 with open(rf, 'w', encoding='utf-8', newline='') as fh:
                     fh.write(''.join(x + os.linesep for x in keep))
                 if rn >= 3 or rr >= 3:
                     m = re.search(r'\buse (.+?), e\.g\.', why, re.I)
                     use = m.group(1) if m else 'another tool or command (the reason below)'
-                    seen = f'this exact call was denied {rn} times' if rn >= 3 else f'this rule denied your last {rr} calls, reworded or not'
+                    seen = f'this exact call was denied {rn} times' if rn >= 3 else f'this rule denied {rr} of your calls in a row within 5 min, reworded or not'
                     why = f'kit guard STOP: {seen} and never passes: do not send another like it; use {use}. {why}'
             except Exception:
                 pass

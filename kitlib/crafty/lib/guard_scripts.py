@@ -1907,12 +1907,14 @@ def check_base_tools(a, verb=None):
                     r'-exec(dir)?\s+(e|f)?grep\b|\|\s*(xargs\s+(-\S+\s+)*)?(e|f)?grep\b|\|\s*(Select-String|sls)\b', st_data, re.I):
                 # the exact call, its own pattern and folder (tidy-19: 122 repeats of a <regex> <dir> example); a bare | grep filters names
                 gp = next((g for g in parsed[1:] if re.match(r'^((e|f)?grep|select-string|sls)$', g['leaf'])), None)
-                pat = next((x for x in (gp or {}).get('args', []) if not x.startswith('-')), '') or '<regex>'
                 where = format_base_call('glob', p, cwd_b, 0).split(' path ')[-1]   # "<the folder ls / find names>"
-                if re.search(r'-exec(dir)?\s|xargs', st_data, re.I):
-                    say('grep', f'{lf} + grep searches file contents', 'Grep', f'Grep pattern "{pat}" path {where} output_mode content')
+                if re.search(r'-exec(dir)?\s+(e|f)?grep\b|\|\s*xargs\s+(-\S+\s+)*(e|f)?grep\b', st_data, re.I):
+                    say('grep', f'{lf} + grep searches file contents', 'Grep',
+                        format_base_call('grep', gp, cwd_b, 0) if gp else f'Grep pattern "<regex>" path {where} output_mode content')
                 else:
-                    say('glob', f'{lf} | grep filters file names', 'Glob', f'Glob pattern "**/*{pat.strip("^$")}*" path {where}')
+                    pat = next((x for x in (gp or {}).get('args', []) if not x.startswith('-')), '').strip('^$')
+                    lit = gp and not {'-v', '--invert-match', '-A', '-B', '-C', '-e', '-f'} & set(gp['args']) and re.fullmatch(r'[\w.-]+', pat)
+                    say('glob', f'{lf} | grep filters file names', 'Glob', f'Glob pattern "**/*{pat if lit else "<name part>"}*" path {where}')
                 continue
             if to_file or fed:
                 if lsp_hit:

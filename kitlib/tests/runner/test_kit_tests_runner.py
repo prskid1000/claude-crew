@@ -38,6 +38,8 @@ def test_real_smokes_of_the_picked_marker_folders_only(kt, tmp_path):
         (tmp_path / d / f).write_text(src)
     assert kt.real_smokes(['kitlib/tests/core/test_a.py'], str(tmp_path)) == {'b': ['kitlib/tests/core/test_b.py::test_w'], 'c': ['kitlib/tests/core/test_c.py']}
     assert kt.real_smokes(['kitlib/tests/core/test_b.py'], str(tmp_path)) == {'c': ['kitlib/tests/core/test_c.py']}
+    (tmp_path / 'core' / 'test_s.py').write_text('import pytest\n@pytest.mark.slow\n@pytest.mark.real\ndef test_z():\n    pass\n')
+    assert 's' not in kt.real_smokes(['kitlib/tests/core/test_a.py'], str(tmp_path))   # deselected without --slow: no result read as red (tidy-19 batch B)
     have = {'a': ['kitlib/tests/core/test_a.py'], 'd': ['kitlib/tests/refs/test_d.py']}
     assert kt.smoke_areas(['kitlib/tests/core/test_b.py::test_w'], ['a', 'd'], have) == ['a']   # a red core smoke fails core's picked areas only
 

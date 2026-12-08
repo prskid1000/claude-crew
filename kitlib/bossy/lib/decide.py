@@ -1,7 +1,7 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision · 2 usage.
-Sections: L23 helpers · L119 ask · L165 list · L190 answer · L261 wait · L280 record · L382 check · L497 verb"""
+Sections: L23 helpers · L119 ask · L165 list · L193 answer · L264 wait · L283 record · L385 check · L500 verb"""
 import os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -167,6 +167,9 @@ def _list(d, a):
     al = [o for o in _all(d) if not (a['pending'] or a['ask'] or a['fyi']) or o.get('status') == 'pending']
     if a['id']:   # list / show -Id <id>: that decision only
         al = [o for o in al if o.get('id') == a['id']]
+        if not al:
+            print(f"no decision {a['id']}")
+            return 1
     if a['ask'] or a['fyi']:
         al = [o for o in al if o.get('kind') != 'envfix' and (o.get('blocking') is False) == bool(a['fyi'])]
     if a['ask']:

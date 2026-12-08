@@ -189,7 +189,9 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     hook = {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}   # tidy-19: the exact call, never '<regex> <dir>' (122 repeats)
     names = gs.check_base_tools({'raw': 'ls q | grep -E fault', 'rw': '', 'hook': hook})
     body = gs.check_base_tools({'raw': 'find q -name "*.py" | xargs grep -l fault', 'rw': '', 'hook': hook})
-    assert 'use Glob' in names and '*fault*' in names and 'q"' in names and 'Grep pattern "fault"' in body and 'q"' in body
+    assert 'use Glob' in names and '*fault*' in names and 'q"' in names and 'Grep pattern "fault"' in body
+    inv = gs.check_base_tools({'raw': 'ls q | grep -v test | xargs rm', 'rw': '', 'hook': hook})   # -v: no literal glob; xargs rm is no content search
+    assert 'use Glob' in inv and '<name part>' in inv
     for c in (['init', '-q', '-b', 'rel/next-support'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x']):
         subprocess.run(['git', '-C', d, *c], check=True)
     assert gs.rev_miss(['rev-parse', '--short', 'rel/next-s'], d, False) == ('rel/next-s', d, ['rel/next-support'])
@@ -261,7 +263,7 @@ def test_reworded_calls_of_one_rule_stop_at_the_third(kit_env):   # tidy-19: 244
             g.deny(f'kit guard: ls | grep filters file names: use Glob, e.g. Glob pattern "**/*x*" path "d{i}" (base-tool glob; AGENTS.md)')
         except gd._Done as e:
             got.append(str(e.out))
-    assert 'STOP' not in got[1] and 'this rule denied your last 3 calls' in got[2] and 'use Glob' in got[2]
+    assert 'STOP' not in got[1] and 'this rule denied 3 of your calls in a row' in got[2] and 'use Glob' in got[2]
 
 
 def test_live_writes_keep_bash_escaped_quotes_whole():

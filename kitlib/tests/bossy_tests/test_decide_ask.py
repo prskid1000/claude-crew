@@ -35,6 +35,7 @@ def test_show_lists_one_decision(kit_env, monkeypatch, capsys):   # tidy-19: 33 
     monkeypatch.setattr(decide, '_all', lambda d: [{'id': 'dec-a', 'status': 'pending'}, {'id': 'dec-b', 'status': 'pending'}])
     assert decide.decide('show', id_='dec-b', json_=True) == 0
     assert [o['id'] for o in json.loads(capsys.readouterr().out)] == ['dec-b']
+    assert decide.decide('show', id_='dec-zz') == 1 and 'no decision dec-zz' in capsys.readouterr().out
 
 
 def test_option_label_keeps_its_comma():
