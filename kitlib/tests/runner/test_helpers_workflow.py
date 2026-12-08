@@ -2,6 +2,7 @@
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py --area helpers-workflow. Exit codes: pytest's."""
 import json
 
+import pytest
 from helpers import run_workflow
 
 ARGS = {'select': {'statuses': ['inTest']}, 'target': 'env-a', 'kitDir': '/ws/.claude', 'mandate': ['test the deployed tasks']}
@@ -94,8 +95,8 @@ RUNS = [   # (args, replies, step labels, DONE line)
 ]
 
 
-def test_runitem_canned_runs_reach_their_verdicts():
-    for args, replies, labels, done in RUNS:
-        out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, replies)
-        assert [c['label'] for c in out['calls']] == labels and done in out['logs'], out
-        assert out['result']['retroDue'] is True, out
+@pytest.mark.parametrize('args,replies,labels,done', RUNS, ids=['web-verify-refutes', 'local-envfix-app-followup'])
+def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
+    out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, replies)
+    assert [c['label'] for c in out['calls']] == labels and done in out['logs'] and 'missing' not in out, out
+    assert out['result']['retroDue'] is True, out

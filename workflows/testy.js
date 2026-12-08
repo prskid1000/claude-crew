@@ -701,7 +701,7 @@ if (LEARN === false || (LEARN === 'auto' && !eventful)) {
  return retroDue(all)
 }
 // signals only: /tidy (run after every finished run) turns them into lessons
-const learned = await agent(`Kind retro (learn step, your agent file) for this /testy run: -Skill pokey unless another skill's; notable here too: NOT_TESTED causes, audit splits, verify "not reproduced" / "inconclusive".${PATHS}
+const learned = await agent(`Kind retro (learn step, your agent file) for this /testy run: -Skill pokey unless another skill's; notable here too: NOT_TESTED causes, audit splits, verify "not reproduced" / "inconclusive"; then ${PY} ${ORCH} cleanup (kit leftovers only): say what it freed.${PATHS}
 Outcome (JSON):
 ${JSON.stringify(all).slice(0, 60000)}`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' })
 if (learned) log(`learn: ${learned.signals} signal(s)`)
