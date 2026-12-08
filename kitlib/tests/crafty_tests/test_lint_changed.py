@@ -1,5 +1,5 @@
 """crafty lint_changed.py flat_cfg_dir: eslint runs where the nearest eslint.config.* sits; none up to the root (a legacy
-.eslintrc) -> the package's own cwd; lib/py_names.py reports pyflakes' undefined names only.
+.eslintrc) -> the package's own cwd with ESLINT_USE_FLAT_CONFIG=false; 40 files a tool call; code no linter covers is named; lib/py_names.py reports pyflakes' undefined names only.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area lint-changed. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os.path as osp
 
@@ -27,3 +27,28 @@ def test_flat_cfg_dir_nearest_config_else_legacy_cwd(tmp_path):
     root = str(tmp_path)
     assert osp.normpath(L.flat_cfg_dir(root, 'packages/app/src/a.ts', root)) == str(app)
     assert L.flat_cfg_dir(root, 'packages/lib/src/b.ts', 'CWD') == 'CWD'   # legacy config only: the package cwd
+
+
+def test_eslint_chunks_calls_and_legacy_config_env(tmp_path, monkeypatch):
+    (tmp_path / 'old').mkdir()
+    (tmp_path / 'new').mkdir()
+    (tmp_path / 'new' / 'eslint.config.js').write_text('module.exports = []', encoding='utf-8')
+    calls = []
+    monkeypatch.setattr(L, 'by_package', lambda root, rels, pkg: [{'bin': 'eslint.js', 'cwd': str(tmp_path), 'files': rels}])
+    monkeypatch.setattr(L, 'run', lambda args, cwd, ms, env=None: calls.append((len(args) - 4, (env or {}).get('ESLINT_USE_FLAT_CONFIG'))) or (0, '[]', '', None))
+    rels = [f'old/f{i}.ts' for i in range(85)] + ['new/a.ts']
+    assert L.eslint(str(tmp_path), rels, 1000) == []
+    assert sorted(calls) == [(1, None), (5, 'false'), (40, 'false'), (40, 'false')], calls   # 40 per call; .eslintrc-only folders run legacy
+
+
+def test_custom_chunks_and_unlinted_names_code_without_a_linter(tmp_path, monkeypatch):
+    runs = []
+
+    class R:
+        stdout, stderr = b'', b''
+    monkeypatch.setattr(L.subprocess, 'run', lambda cmd, **kw: runs.append(cmd.count('"') // 2) or R())
+    row = {'lint': [{'glob': '**/*.java', 'run': 'pmd {files}'}]}
+    rels = [f'src/A{i}.java' for i in range(45)] + ['tool.py', 'README.md', 'web/a.ts']
+    assert L.custom(str(tmp_path), rels, row, 1000) == [] and runs == [40, 5]
+    assert L.unlinted(str(tmp_path), rels, row) == ['tool.py', 'web/a.ts']   # docs never count; no eslint above web/a.ts
+    assert L.unlinted(str(tmp_path), rels, None)[:1] == ['src/A0.java']

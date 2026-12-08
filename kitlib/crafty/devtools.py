@@ -26,7 +26,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L44 config · L83 run · L171 tracker · L361 process · L590 git host · L663 scope · L769 MR · L997 merge · L1332 docs ·
-  L1573 publish · L2158 render · L2816 spec · L3373 plugins · L3387 selftest · L4136 CLI
+  L1573 publish · L2158 render · L2818 spec · L3375 plugins · L3389 selftest · L4138 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 CLIs: shutil.which.
@@ -38,7 +38,7 @@ KIT = os.path.dirname(os.path.abspath(__file__))  # crafty skill folder
 KIT_DIR = os.path.dirname(os.path.dirname(KIT))   # the kit (.claude)
 os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # git probes never rewrite a repo's index (_kit, kitbag.py too)
 sys.path.insert(0, os.path.join(KIT_DIR, 'kitlib', 'bossy'))
-from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, step, plugin, resolve_config, config_layers, run as kit_run, param_obs   # shared
+from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, owner_active, step, plugin, resolve_config, config_layers, run as kit_run, param_obs   # shared
 
 
 # ---- config: the settings layers (a kit worktree reads the main clone's), report adapters, plugin verbs
@@ -2343,12 +2343,14 @@ def own_spec(old, new, replace=False):
     for k in ('cases', 'checks', 'qualities', 'unchanged') if me else ():
         es = [e for e in new.get(k) or [] if isinstance(e, dict)]
         theirs = {str(e.get('id')): e['by'] for e in old.get(k) or [] if isinstance(e, dict) and e.get('by') not in (None, me)}
-        gone = {i: a for i, a in theirs.items() if a not in board_live('agent') and i in {str(e.get('id')) for e in es}} if replace else {}
-        theirs = {i: a for i, a in theirs.items() if i not in gone}   # a finished agent's rows: the fixer replaces them (retro tidy-3)
+        gone = {i: a for i, a in theirs.items() if not owner_active(a) and i in {str(e.get('id')) for e in es}} if replace else {}
+        theirs = {i: a for i, a in theirs.items() if i not in gone}   # a gone agent's rows: the fixer's (retro tidy-3)
         if clash := [f'{e["id"]} ({theirs[str(e["id"])]})' for e in es if str(e.get('id')) in theirs]:
-            raise SystemExit(f'cases add: {k} id(s) {", ".join(clash)} belong to another agent: use your own ids ({me}-<id>) (its owner left the board: --replace). Nothing was written.')
+            raise SystemExit(f'cases add: {k} id(s) {", ".join(clash)} belong to another agent: use your own ids ({me}-<id>) (owner gone: '
+                             f'--replace, logged). Nothing was written.')
         if gone:
-            print(f'cases add: {k} {", ".join(f"{i} ({a})" for i, a in gone.items())}: owner left the board, taken over by {me} (--replace)', file=sys.stderr)
+            print(f'cases add: {k} {sorted(gone)} taken over by {me}', file=sys.stderr)
+            kitlog('calls', 'cases-takeover', {'by': me, 'rows': gone})
         for e in es:
             e.setdefault('by', me)
     if me and not by:
@@ -3479,8 +3481,8 @@ def selftest():
     finally:
         os.environ.update({n: v for n, v in agent_env.items() if v})
     expect('cases add: no CLAUDE_AGENT on a spec holding agents\' rows is refused', 'holds rows of AA, BB: set CLAUDE_AGENT' in anon)
-    bl_real, agent_env = globals()['board_live'], {n: os.environ.get(n) for n in ('CLAUDE_AGENT', 'KIT_AGENT')}
-    globals()['board_live'], os.environ['CLAUDE_AGENT'] = (lambda field: {'BB'}), 'CC'
+    oa_real, agent_env = globals()['owner_active'], {n: os.environ.get(n) for n in ('CLAUDE_AGENT', 'KIT_AGENT')}
+    globals()['owner_active'], os.environ['CLAUDE_AGENT'] = (lambda a: a == 'BB'), 'CC'
     own_old = {'by': 'AA', 'checks': [{'id': 'S2', 'by': 'BB'}, {'id': 'S4', 'by': 'DD'}]}
     def own_try(new, rep):
         try:
@@ -3492,7 +3494,7 @@ def selftest():
     try:
         own_gone, own_plain, own_live = own_try({'checks': [{'id': 'S4'}]}, True), own_try({'checks': [{'id': 'S4'}]}, False), own_try({'checks': [{'id': 'S2'}]}, True)
     finally:
-        globals()['board_live'] = bl_real
+        globals()['owner_active'] = oa_real
         for n, v in agent_env.items():
             os.environ.pop(n, None) if v is None else os.environ.__setitem__(n, v)
     expect('cases add --replace: a row of an agent that left the board is taken over (by = caller); without --replace, or a live owner\'s row, refused',

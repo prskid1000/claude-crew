@@ -536,7 +536,7 @@
   "deploy.ssh.key": "Personal private key file for SSH deploys when a target sets none; ~ = home",
   "deploy.ssh.manager": "Remote service manager when a target sets none: systemd, docker, pm2, custom",
   "deploy.ssh.sudo": "Run remote deploy commands via sudo -n when a target's ssh.sudo is unset",
-  "deploy.triggers": "Standing deploy word: an env or repo set to auto needs no person's ask; covers <key>-* envs",
+  "deploy.triggers": "Standing deploy word: an env or repo set to auto needs no person's ask; covers <key>-* envs; beats deploy.trigger for its targets",
   "deploy.triggers.*": "{entry} = env or repo name -> auto (the owner's standing word)",
   "devices.avd": "Lane emulator properties over swarm.config.json avd; extra = config.ini lines",
   "devices.avd.*": "{entry} = emulator property (abi, api, device, tag, gpu) or the extra map",

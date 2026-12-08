@@ -1245,6 +1245,23 @@ def _rule(spec):
 
 
 # ---- explain
+def deploy_trigger_clash(key):
+    """deploy.trigger beside deploy.triggers keys: the winner per target (owner 2026-12-08: the more specific key wins; config.deploy_trigger)."""
+    if key not in ('deploy.trigger', 'deploy.triggers'):
+        return []
+    t, ts = settings_explain('deploy.trigger', KIT_DIR), settings_explain('deploy.triggers', KIT_DIR)
+    if not isinstance(ts['value'], dict) or not ts['value']:
+        return []
+    from _kit import config
+    each, repos = {}, [r for r in config.value('repos', [], KIT_DIR) or [] if isinstance(r, dict)]
+    for tg in dict.fromkeys(d.get('target') for r in repos for d in (r.get('deploys') or []) if isinstance(d, dict) and d.get('target')):
+        each.setdefault(config.deploy_trigger(tg, KIT_DIR), []).append(tg)
+    glob = str(t['value'] or 'owner').lower()
+    return [f"  winner per target (deploy plan, supervise, decide check): {k} {', '.join(v)}"
+            f" ({'deploy.trigger, ' + t['winner'] if k == glob else 'deploy.triggers, ' + ts['winner'] + ': the target key beats deploy.trigger'})"
+            for k, v in sorted(each.items())]
+
+
 def explain_text(key, kind=None, repos=()):
     """Render human-readable explanation block for a config or parameter key."""
     if ((catalog().get(key) or {}).get('entry') or {}).get('secret') or SECRET.search(key):
@@ -1253,7 +1270,8 @@ def explain_text(key, kind=None, repos=()):
         r = settings_explain(key, KIT_DIR)
         return '\n'.join([f"{key}: {json.dumps(r['value'])} from {r['winner']}" + (f" (org lock: {r['locked']})" if r['locked'] else '')] +
                          [f"  {x['layer']}: {'-' if x['value'] is None else json.dumps(x['value'])}" for x in r['layers']] +
-                         ([f"  example (kit.example.json, not a default): {json.dumps(r['example'])}"] if r.get('example') is not None else []))
+                         ([f"  example (kit.example.json, not a default): {json.dumps(r['example'])}"] if r.get('example') is not None else []) +
+                         deploy_trigger_clash(key))
     r = resolve(key, kind, repos)
     return '\n'.join([f'{key} (class {r["class"]}): {json.dumps(r["value"])} from {r["source"]}', f'  default: {json.dumps(steps_registry()[key].get("default"))}'] +
                      [f'  {n}: {json.dumps(v)}' for n, v in r['trace']] + ([f'  off means: {r["replacement"]}'] if r['replacement'] else []))

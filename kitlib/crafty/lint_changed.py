@@ -2,11 +2,12 @@
 Port of lint_changed.py.
 Usage: python -X utf8 <kit>/kitlib/crafty/lint_changed.py < PostToolUse hook input (settings.json, Edit|Write|MultiEdit: the edited file vs HEAD)
        python -X utf8 <kit>/kitlib/crafty/lint_changed.py --dir <worktree> --base <ref> [file ...]   (precheck LINT: the branch since its merge-base)
-Tools: eslint from the repo's node_modules (JSON, warnings count); hook only: prettier parse errors (exit 2; unformatted is the commit
+Tools: eslint from the repo's node_modules (JSON, warnings count; no eslint.config.*: ESLINT_USE_FLAT_CONFIG=false; 40 files a call); hook only: prettier parse errors (exit 2; unformatted is the commit
 hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo paths; output lines <path>:<line>[:col] <message>).
 Skipped: the kit, a main checkout (linked worktrees only), steps.policy.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
-Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed).
-Sections: L18 context · L120 changed · L146 tools · L257 main
+Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed)
+· 4 no findings, but changed code files had no linter (LINT SKIPPED line).
+Sections: L19 context · L127 changed · L154 tools · L275 main
 """
 import json, os, re, subprocess, sys, time
 import os.path as osp
@@ -21,6 +22,12 @@ CFG = kit_config.kit_config(KIT)
 WIN = os.name == 'nt'
 JS = re.compile(r'(?i)\.(js|jsx|ts|tsx|mjs|cjs|mts|cts|vue)$')
 PRETTY = re.compile(r'(?i)\.(js|jsx|ts|tsx|mjs|cjs|vue|html|css|scss|less|json|ya?ml)$')
+CODE = re.compile(r'(?i)\.(js|jsx|ts|tsx|mjs|cjs|mts|cts|vue|java|kt|kts|groovy|scala|py|go|rb|php|cs|swift|dart|rs|c|cc|cpp|h|hpp)$')
+CHUNK = 40   # files per tool call: a longer command line fails on Windows (WinError 206)
+
+
+def chunks(xs):
+    return [xs[i:i + CHUNK] for i in range(0, len(xs), CHUNK)]
 
 
 def _read_json(f):
@@ -121,7 +128,8 @@ def glob_rx(g):
 def changed_lines(root, base, rels):
     """Return per-file set of changed line numbers vs base (or 'all' for untracked files)."""
     out, cur = {}, None
-    for ln in git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', base, '--', *rels]).split('\n'):
+    diff = ''.join(git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', base, '--', *c]) for c in chunks(rels))
+    for ln in diff.split('\n'):
         if ln.startswith('+++ '):
             cur = key(ln[6:]) if ln.startswith('+++ b/') else None
             if cur:
@@ -131,7 +139,7 @@ def changed_lines(root, base, rels):
         if h and cur:
             a = int(h.group(1))
             out[cur].update(range(a, a + (1 if h.group(2) is None else int(h.group(2)))))
-    tracked = {key(x) for x in git(root, ['ls-files', '--', *rels]).split('\n') if x}
+    tracked = {key(x) for c in chunks(rels) for x in git(root, ['ls-files', '--', *c]).split('\n') if x}
     for f in rels:
         if key(f) not in tracked:
             out[key(f)] = 'all'
@@ -157,10 +165,10 @@ def pkg_bin(frm, root, pkg, name=None):
         d = osp.dirname(d)
 
 
-def run(args, cwd, ms):
-    """-> (status | None, stdout, stderr, error)."""
+def run(args, cwd, ms, env=None):
+    """-> (status | None, stdout, stderr, error); env: extra variables over os.environ."""
     try:
-        r = subprocess.run(args, cwd=cwd, capture_output=True, timeout=ms / 1000)
+        r = subprocess.run(args, cwd=cwd, capture_output=True, timeout=ms / 1000, env={**os.environ, **env} if env else None)
         return r.returncode, r.stdout.decode('utf-8', 'replace'), r.stderr.decode('utf-8', 'replace'), None
     except (OSError, subprocess.TimeoutExpired) as e:
         return None, '', '', e
@@ -194,13 +202,14 @@ def eslint(root, rels, ms):
         cwds = {}
         for f in pg['files']:
             cwds.setdefault(flat_cfg_dir(root, f, pg['cwd']), []).append(f)
-        for cwd, files in cwds.items():
-            st, so, se, err = run([node, pg['bin'], '-f', 'json', *[osp.join(root, f) for f in files]], cwd, ms)
+        for cwd, files, part in ((c, fs, p) for c, fs in cwds.items() for p in chunks(fs)):
+            legacy = {'ESLINT_USE_FLAT_CONFIG': 'false'} if flat_cfg_dir(root, files[0], None) is None else None   # .eslintrc under eslint 9
+            st, so, se, err = run([node, pg['bin'], '-f', 'json', *[osp.join(root, f) for f in part]], cwd, ms, legacy)
             try:
                 rep = json.loads(so)
             except ValueError:
                 first = str(se or err or '').strip().split('\n')[0]
-                out.append({'file': files[0], 'line': 0, 'msg': f'eslint did not run (exit {st}): {first}', 'always': True, 'crash': True})
+                out.append({'file': part[0], 'line': 0, 'msg': f'eslint did not run (exit {st}): {first}', 'always': True, 'crash': True})
                 continue
             for f in rep:
                 for m in f.get('messages') or []:
@@ -226,13 +235,16 @@ def prettier(root, rels, ms):
 LINE = re.compile(r'^\s*(?:\[\w+\]\s*)?((?:[A-Za-z]:)?[^:\s()][^:()]*?)(?::|\()(\d+)(?:[:,]\d+)?\)?:?\s*(.*)$')
 
 
+def custom_files(rels, row):
+    """[(lint row, its files)]: the repos[].lint rows with a run and the changed files their glob matches."""
+    pairs = [(lt, [f for f in rels if glob_rx(lt.get('glob') or '**').match(f.replace('\\', '/'))]) for lt in (row or {}).get('lint') or [] if lt.get('run')]
+    return [(lt, fs) for lt, fs in pairs if fs]
+
+
 def custom(root, rels, row, ms):
     """repos[].lint: any linter whose output names <path>:<line>."""
     out = []
-    for lt in (row or {}).get('lint') or []:
-        files = [f for f in rels if glob_rx(lt.get('glob') or '**').match(f.replace('\\', '/'))]
-        if not files or not lt.get('run'):
-            continue
+    for lt, files in ((lt, part) for lt, fs in custom_files(rels, row) for part in chunks(fs)):
         try:
             r = subprocess.run(str(lt['run']).replace('{files}', ' '.join(f'"{f}"' for f in files)), cwd=root, shell=True, capture_output=True,
                                timeout=ms / 1000)
@@ -244,6 +256,12 @@ def custom(root, rels, row, ms):
             if m and not re.fullmatch(r'(?i)https?', m.group(1)):
                 out.append({'file': osp.relpath(osp.normpath(osp.join(root, m.group(1).strip())), root), 'line': int(m.group(2)), 'msg': m.group(3).strip()})
     return out
+
+
+def unlinted(root, rels, row):
+    """Changed code files no linter covers: no eslint above a JS file, no repos[].lint glob."""
+    mine = {f for _lt, fs in custom_files(rels, row) for f in fs}
+    return [f for f in rels if CODE.search(f) and f not in mine and not (JS.search(f) and pkg_bin(osp.dirname(osp.join(root, f)), root, 'eslint'))]
 
 
 def lint(root, rels, base, hook):
@@ -280,7 +298,11 @@ def main(argv):
         found = lint(top['root'], rels, mb, False) if rels else []
         for f in found:
             print(f"LINT {f['file']}:{f['line']} {f['msg']}")
-        return 3 if found and all(f.get('crash') for f in found) else 1 if found else 0
+        bare = unlinted(top['root'], rels, repo_row(top['root']))
+        if bare:   # a silent pass hid a repo with no linter
+            print(f"LINT SKIPPED {len(bare)} changed code file(s), no linter (eslint in node_modules, or repos[].lint: PMD, Semgrep, ...): "
+                  + ', '.join(bare[:5]) + (' ...' if len(bare) > 5 else ''))
+        return 3 if found and all(f.get('crash') for f in found) else 1 if found else 4 if bare else 0
     try:
         j = json.loads(sys.stdin.buffer.read().decode('utf-8') or '{}')
     except ValueError:

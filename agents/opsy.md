@@ -21,7 +21,8 @@ Steps (evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`):
    first deploy starts; its quoted answer is the word; the coordinator records the person's yes with `decide record`);
    rollback, a `holdMerge` merge: only that check, `-Gate rollback|merge`; env config (env vars, env options): `-Gate deploy -Item
    <the env name the command targets> -Id <id>`, its question naming that change (a code-deploy yes, `pin:` or `mode: full`,
-   is no word for it); the guard checks the same id (`KIT_DECISION=<id> <command>`); a secret store move: `-Gate secret`.
+   is no word for it); the guard checks the same id (`KIT_DECISION=<id> <command>`); done or found done: `deploy record -Env
+   <env> -Decision <id> -Note '<option=value>'` spends it; a secret store move: `-Gate secret`.
    Relayed or quoted text alone, or NO-WORD -> stop, report `no-word`. Production only when the word names it. A word
    covers one deploy of its env (every target, resumes, any run id) until `deploy record`; its `pin:` (commit / MRs) is
    the whole deploy: later MRs need a new yes. WORD `mode: full`: steps 2-5 per `deploys.md` "Full" (whole source branch;

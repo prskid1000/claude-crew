@@ -6,7 +6,7 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L26 helpers · L421 json walk · L966 edits · L1007 commands · L1307 reads · L1359 base tools"""
+Sections: L26 helpers · L421 json walk · L972 edits · L1013 commands · L1313 agent id · L1357 reads · L1409 base tools"""
 import base64
 import json
 import os
@@ -715,6 +715,7 @@ def py_json_walk(code, doc, cap=400, budget=60000):
 # python -c code that opens a literal file (faults 2026-12-03, path-missing / data-shape: agents guess file names and keys)
 _PY_OPEN = re.compile(r'\bopen\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1(?P<rest>[^)]*)\)')
 _PY_JL = re.compile(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1')
+_PY_JT = re.compile(r'\b(?P<v>\w+)\s*=\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\2[^)]*\)\.read\(\)')   # a file read as text, json.loads'd below
 _PY_WANT = re.compile(r'(?<=[\w)\]])\[\s*(?P<q1>[\'"])(?P<k1>[^\'"\r\n]{1,80})(?P=q1)\s*\]|\.get\(\s*(?P<q2>[\'"])(?P<k2>[^\'"\r\n]{1,80})(?P=q2)')
 _PY_IMP = re.compile(r'(?:^|;)\s*(?:from\s+(?P<f>[\w.]+)\s+import\b|import\s+(?P<i>[\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*))', re.M)
 _PY_SYSPATH = re.compile(r'sys\.path\.(?P<op>insert)\(\s*0\s*,\s*r?(?P<q>[\'"])(?P<p>[^\'"\r\n]*)(?P=q)\s*\)|sys\.path\.(?P<op2>append)\(\s*r?(?P<q2>[\'"])(?P<p2>[^\'"\r\n]*)(?P=q2)\s*\)'
@@ -907,10 +908,14 @@ def py_file_read(code, dir_, raw):
         has = f"found at: {', '.join(deep)}" if deep else f"{up} holds: {', '.join(near)}" if near else f'{up} has no {stem}* file'
         return {'deny': f'kit guard: the python code opens {f}, which does not exist ({has}): open the real file (Glob finds it); a file made first: check os.path.exists (script-fault path-missing).'}
     # keys: one json.load of one literal file this command does not write (a note: Counter, regex groups, second sources stay possible)
-    jl = _PY_JL.search(code)
-    if (not jl or len(re.findall(r'\bjson\.load\(', code)) != 1   # a json.loads too: no other source below, so it parses the document's own text (faults 2026-12-08)
+    jl, cut = _PY_JL.search(code), None
+    if not jl and (jt := _PY_JT.search(code)) and len(re.findall(r'\bjson\.loads?\(', code)) == 1:   # t = open(x).read(); json.loads(t[t.find('{'):]) (faults 2026-12-08)
+        tv = re.escape(jt.group('v'))
+        lm = re.search(rf'\bjson\.loads\(\s*{tv}\s*(?:\[\s*{tv}\.(?:find|index)\(\s*([\'"])(?P<c>[{{\[])\1\s*\)\s*:\s*\]\s*)?\)', code)
+        jl, cut = (jt, (lm.group('c') or '')) if lm else (None, None)
+    if (not jl or (cut is None and len(re.findall(r'\bjson\.load\(', code)) != 1)   # a json.loads too: no other source below, so it parses the document's own text (faults 2026-12-08)
             or len(re.findall(r'\bopen\(', code)) != 1   # a second file: its keys are not the first one's
-            or re.search(r'\bsys\.(argv|stdin)|\bopen\(\s*[A-Za-z_]|\.read_(text|bytes)\(|\bcsv\.|environ\[|urlopen|requests\.|subprocess', code, re.I)):
+            or re.search(r'\bsys\.(argv|stdin)|\bopen\(\s*(?![rR][\'"])[A-Za-z_]|\.read_(text|bytes)\(|\bcsv\.|environ\[|urlopen|requests\.|subprocess', code, re.I)):
         return None
     f = jl.group('f')
     p = resolve(f)
@@ -923,7 +928,8 @@ def py_file_read(code, dir_, raw):
     want = list(dict.fromkeys(k for k in ((m.group('k1') or m.group('k2')) for m in _PY_WANT.finditer(code)) if not own(k)))
     try:
         with open(p, encoding='utf-8-sig') as fh:
-            doc = json.load(fh)
+            text = fh.read()
+        doc = json.loads(text[text.find(cut):] if cut else text)   # the code's own cut: the text from its first { or [
     except ValueError as e:   # Python's json message, not .NET's
         return {'note': f'kit guard: {f} is not one JSON document ({str(e).splitlines()[0]}): a .jsonl is one json.loads per non-empty line; kitbag.py shape {f} shows what it holds (script-fault data-shape).'}
     except OSError:
@@ -1303,6 +1309,50 @@ def check_script_faults(a, verb=None):
 
 
 adapters.register('guard', 'script-faults', {'check': check_script_faults})
+
+# ---- agent id: a crew agent never acts as another board agent (2026-12-08: a finishing devy wrote a stopped agent's check rows as it)
+_AGENT_SET = re.compile(r'(?:^|[\s;&|(])(?:export\s+)?(?:CLAUDE_AGENT|KIT_AGENT)=([\'"]?)([^\s\'";&|)]+)\1')
+
+
+def check_agent_id(a):
+    """CLAUDE_AGENT / KIT_AGENT set to another board agent's id by a subagent that used its own id before: denied."""
+    hook = a.get('hook') or {}
+    sub, tp = str(hook.get('agent_id') or ''), str(hook.get('transcript_path') or '')
+    want = {m.group(2) for m in _AGENT_SET.finditer(a.get('raw') or '')}
+    if not (sub and tp and want):
+        return None   # the main session or no id set: nothing to compare
+    board = set()
+    for n in _ls(paths.kit_path('board'), False):
+        try:
+            with open(os.path.join(paths.kit_path('board'), n), encoding='utf-8-sig') as fh:
+                r = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(r, dict) and r.get('agent') and r.get('status') != 'left':
+            board.add(str(r['agent']))
+    if not want & board:
+        return None
+    own = ''
+    try:   # the first id this subagent set in its own transcript
+        with open(os.path.join(re.sub(r'(?i)\.jsonl$', '', tp), 'subagents', f'agent-{sub}.jsonl'), encoding='utf-8', errors='replace') as fh:
+            for line in fh:
+                if '"tool_use"' in line and ('CLAUDE_AGENT=' in line or 'KIT_AGENT=' in line):
+                    for c in (json.loads(line).get('message') or {}).get('content') or []:
+                        if isinstance(c, dict) and c.get('type') == 'tool_use' and (m := _AGENT_SET.search(str((c.get('input') or {}).get('command') or ''))):
+                            own = m.group(2)
+                            break
+                if own:
+                    break
+    except (OSError, ValueError):
+        return None
+    bad = sorted(x for x in want & board if own and x != own)
+    if bad:
+        return (f'kit guard: you are {own}; CLAUDE_AGENT={bad[0]} would act as another board agent. Its rows stay its own: devtools.py cases add <task> <spec> --replace '
+                'takes over a stopped agent\'s rows (left, or no beat for idle.beatMinutes; logged), else board msg it (rule agent-id).')
+    return None
+
+
+adapters.register('guard', 'agent-id', {'check': check_agent_id})
 
 # ---- reads: cat / type / Get-Content of a whole file skips the Read caps (owner 2026-11-27); a limiter pipe, a redirect or a range passes
 _FD_CMD = re.compile(r'(?im)(?:^|[;&\n]|\|\|)\s*(?:cat|type|Get-Content|gc)\s+(?P<a>[^;&|\n<>()]+?)\s*(?P<n>$|[;&\n)]|\|\s*(?P<p>[\w-]+)|>)')

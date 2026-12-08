@@ -85,3 +85,17 @@ def test_build_owner_skips_a_list_file_in_wt_slots(monkeypatch, tmp_path):
     monkeypatch.setattr(P.paths, 'kit_path', lambda name, **kw: str(tmp_path))
     assert P.build_owner('falcon-app', 'app', 'D:\\wt\\falcon-app\\') == 'devy-3'
     assert P.build_owner('kitty-lint-2-app', 'app', 'D:/wt/other') == 'kitty-lint-2'
+
+
+def test_release_by_shared_name_without_a_session_is_refused(monkeypatch, tmp_path):
+    """wt release -Agent <id> with 2+ slots (one repo too, -Repo alike) and no session frees nothing (2026-12-08: another devy's slot was freed)."""
+    import json
+    from types import SimpleNamespace
+    for n, repo in (('falcon-py.json', 'D:/r/svc-api'), ('heron-py.json', 'D:/r/svc-api')):
+        (tmp_path / n).write_text(json.dumps({'slot': n[:-5], 'agent': 'devy-x', 'repo': repo, 'path': str(tmp_path / 'gone')}), encoding='utf-8')
+    monkeypatch.setattr(P.paths, 'kit_path', lambda name, **kw: str(tmp_path))
+    monkeypatch.setattr(P, 'lease_session', lambda *a: '')
+    for rp in ('', 'D:/r/svc-api'):
+        with pytest.raises(P.WtError, match='-Dir'):
+            P.wt_release(SimpleNamespace(agent='devy-x', dir='', repo=rp, session='', force=False, reason=''))
+    assert len(list(tmp_path.glob('*.json'))) == 2

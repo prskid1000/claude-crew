@@ -156,6 +156,70 @@ def test_deploy_word_serves_one_deploy_session(kit_env, kit_conf, capsys):
     assert use('opsy-3') == 1 and 'already used' in capsys.readouterr().out
 
 
+def test_withdrawn_or_negative_deploy_word_is_no_word(kit_env, kit_conf, capsys):
+    """2026-12-08 dec-deploy-23: a 'no stop' record printed WORD. A no outranks the older yes, withdraw ends a yes, a take-back text is refused."""
+    from bossy.lib.decide import decide
+    kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'env-a'}]}]})
+    rec = lambda ans: decide('record', gate='deploy', item='env-a', question='Deploy env-a?', answer=ans, source='chat', by='owner', no_publish=True)
+    check = lambda **k: decide('check', gate='deploy', item='env-a', **k)
+    assert rec('yes') == 0
+    yes = re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
+    assert check() == 0
+    assert rec('no stop (owner withdrew dec-deploy-21)') == 2 and 'decide withdraw' in capsys.readouterr().out
+    assert rec('hold') == 0 and 'HOLD' in capsys.readouterr().out
+    assert check() == 1 and 'a hold, never a word' in capsys.readouterr().out
+    assert check(id_=yes) == 0   # the yes itself, named: still answered
+    capsys.readouterr()
+    assert decide('withdraw', id_=yes, agent='devy-3') == 2 and check(id_=yes) == 0   # a take-back is a person's word
+    capsys.readouterr()
+    assert decide('withdraw', id_=yes) == 0 and 'WITHDRAWN' in capsys.readouterr().out
+    assert check(id_=yes) == 1
+    decide('record', gate='plan', item='CU-1', question='Split?', answer='no, keep one MR', source='chat', by='owner', no_publish=True)
+    plan = re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
+    assert decide('check', id_=plan) == 0 and 'WORD' in capsys.readouterr().out   # a plan 'no, X' is a choice
+
+
+def test_target_trigger_key_auto_and_its_holds(kit_env, kit_conf, capsys):
+    """Owner 2026-12-08: deploy.triggers auto beats deploy.trigger ask for its targets; a shared target stays ask; a recorded hold beats auto."""
+    from bossy.lib.decide import decide
+    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto'}},
+              'repos': [{'name': 'svc', 'deploys': [{'target': 'solo'}, {'target': 'shared'}]}, {'name': 'web', 'deploys': [{'target': 'shared'}]}]})
+    assert decide('check', gate='deploy', item='solo') == 0 and 'WORD config' in capsys.readouterr().out
+    assert decide('check', gate='deploy', mrs=['g/svc!5']) == 1   # svc also deploys to the ask target shared
+    decide('record', gate='deploy', item='solo', question='Deploy solo?', answer='hold', source='chat', by='owner', no_publish=True)
+    capsys.readouterr()
+    assert decide('check', gate='deploy', item='solo') == 1 and 'WORD config' not in capsys.readouterr().out
+
+
+def test_deploy_word_on_a_target_stem_is_refused(kit_env, kit_conf, capsys):
+    """decide record -Gate deploy -Item svc (repo / stem): refused naming svc-staging and svc-prod (production marked); an env outside
+    repos[].deploys passes (env-option words). 2026-12-08: a repo-stem -Item never counted for its <stem>-staging."""
+    from bossy.lib.decide import decide
+    kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'svc-staging'}, {'target': 'svc-prod', 'production': True}]}]})
+    rec = lambda item: decide('record', gate='deploy', item=item, question='Deploy?', answer='yes', source='chat', by='owner', no_publish=True)
+    assert rec('svc') == 2
+    out = capsys.readouterr().out
+    assert 'svc-staging' in out and 'svc-prod (production: its own named word)' in out
+    assert rec('svc-staging') == 0 and rec('eb-env-a') == 0
+
+
+def test_env_option_change_records_against_its_word(kit_env, kit_conf, capsys):
+    """deploy record -Env <env outside repos[].deploys> -Decision <its word> -Note: recorded and the word spent; another word or no note: refused."""
+    from bossy.lib.decide import decide
+    from bossy.lib.deploys import deploy
+    kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'svc-staging'}]}]})
+    decide('record', gate='deploy', item='eb-env-a', question='Set AI_ENGINE=genie on eb-env-a?', answer='yes', source='chat', by='owner', no_publish=True)
+    did = re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
+    assert deploy('record', env=['eb-env-a'], decision=did) == 2 and '-Note' in capsys.readouterr().out
+    assert deploy('record', env=['eb-env-b'], decision=did, note='X=1') == 2
+    assert deploy('record', env=['eb-env-a'], decision=did, note='AI_ENGINE=genie') == 0
+    assert decide('check', id_=did, gate='deploy', item='eb-env-a', use=True, agent='opsy-9') == 1 and 'already used' in capsys.readouterr().out
+    assert deploy('record', env=['eb-env-a'], decision=did, note='Y=2') == 2 and 'a new word' in capsys.readouterr().out
+    decide('record', gate='deploy', item='eb-env-a', question='Set Z=3 on eb-env-a?', answer='no', source='chat', by='owner', no_publish=True)
+    no = re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
+    assert deploy('record', env=['eb-env-a'], decision=no, note='Z=3') == 2 and 'no go' in capsys.readouterr().out
+
+
 @pytest.mark.real
 def test_failed_deploy_run_leaves_the_word_unused(cli, kit):
     """deploy run of a target that fails before deploying (an awsStack row with no template) does not spend the word."""

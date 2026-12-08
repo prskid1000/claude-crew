@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note, <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L155 select · L231 hook · L386 write · L640 tidy · L681 migrate · L847 render"""
+Sections: L16 model · L155 select · L231 hook · L386 write · L640 tidy · L681 migrate · L853 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -784,7 +784,7 @@ def _spec_area(title, sections, default):
 
 def import_repo(spec, kit=None):
     """(rc, message): a product repo's agent docs (CLAUDE.md, docs/agents/*.md, .cursor/rules/*.mdc) -> project notes, one per section.
-    spec: {project, repo (folder), areas: {<area>: {paths: [globs]}}, files: [{file, area, sections: {<title>: <area> | '-'}}]}; area 'core'
+    spec: {project, repo (folder), ref (a git repo's docs come from it after a fetch; default origin/HEAD), areas: {<area>: {paths: [globs]}}, files: [{file, area, sections: {<title>: <area> | '-'}}]}; area 'core'
     loads always (the generated CLAUDE.md), an area with paths loads by path (.cursor/rules/<area>.mdc), else find (docs/agents/<area>.md)."""
     spec = jsonio.read_json(spec) if isinstance(spec, str) else spec
     if not isinstance(spec, dict):
@@ -796,13 +796,19 @@ def import_repo(spec, kit=None):
     if any(proj_slug(a) != a or a in ('core', '-') for a in areas):   # an area name becomes a file name
         return 2, f"note migrate repo: area names are slugs (a-z 0-9 . -): {sorted(a for a in areas if proj_slug(a) != a or a in ('core', '-'))}"
     dest, mine, files, texts = folder('project', project, k)[0], f'migrated:{name}/', [], {}
+    ref, read = spec.get('ref') or 'origin/HEAD', lambda rel: jsonio.read_text(osp.join(repo, rel))
+    if osp.exists(osp.join(repo, '.git')):   # the main line's docs, never a feature branch's checkout
+        proc.git(repo, 'fetch', '--quiet', timeout=60)
+        if proc.git(repo, 'rev-parse', '--verify', '--quiet', ref + '^{commit}').code != 0:
+            return 2, f"note migrate repo: {ref} does not resolve in {repo} (set spec.ref, or git remote set-head origin -a)"
+        read = lambda rel: (lambda r: r.out if r.code == 0 else None)(proc.git(repo, 'show', f'{ref}:{rel}'))
     for f in spec.get('files') or []:   # every check before the first delete: a refused rerun keeps the earlier import
         rel = in_repo(repo, f.get('file'))
         if not rel:
             return 2, f"note migrate repo: file {f.get('file')!r} must be a path inside the repo"
         if not rel.endswith(('.md', '.mdc')):
             return 2, f'note migrate repo: {rel}: only agent docs (.md, .mdc) are imported'
-        texts[rel] = jsonio.read_text(osp.join(repo, rel))
+        texts[rel] = read(rel)
         if texts[rel] is None or is_generated(texts[rel]):
             return 2, f'note migrate repo: {rel} is missing or generated (import reads hand-written docs only)'
         bad = [a for a in [f.get('area') or 'core', *(f.get('sections') or {}).values()] if a not in ('core', '-') and a not in areas]

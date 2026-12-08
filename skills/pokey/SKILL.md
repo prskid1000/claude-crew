@@ -34,7 +34,7 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
    deployed yet" (all N/A: another product, not undeployed); MANUAL -> lead notes say if live; unresolved -> NOT_TESTED,
    never FAIL.
 3. **Test each check:**
-   - API: `pokey.py api -Target <t> -As <user> -Method <M> -Path '/...' [-Body '<json>'] [-Save <name> -OutDir <abs dir>]`
+   - API: `pokey.py api -Target <t> -As <user> -Method <M> -Path '/...' [-Body '<json>'|@<file>] [-Save <name> -OutDir <abs dir>]`
      (exit 1 on HTTP 0 / >= 400, body still printed).
    - Web: `lib/browser.py` (`session(path=...)`: its screen first; `ui_checks.wait_for(page, text | {selector, gone, url})`,
      never a fixed sleep; `mark`, `shot`, `sheet` (many shots, one Read); `save_net`, `hover_sel`; independent checks: parallel

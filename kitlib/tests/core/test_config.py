@@ -45,6 +45,16 @@ def test_map_setting_merges_over_kit_default(kit_env):
         usage._PRICES[0] = old
 
 
+def test_deploy_trigger_target_key_beats_global(kit_env):
+    with open(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:
+        fh.write(json.dumps({'deploy': {'trigger': 'ask', 'triggers': {'py': 'auto', 'mc-prod': 'auto', 'svc': 'auto'}},
+                             'repos': [{'name': 'svc', 'deploys': [{'target': 'solo'}, {'target': 'shared'}]},
+                                       {'name': 'web', 'deploys': [{'target': 'rm-staging'}, {'target': 'shared'}]}]}))
+    config.reload()
+    got = {t: config.deploy_trigger(t) for t in ('py-staging', 'mc-prod', 'solo', 'shared', 'rm-staging', 'mc-staging')}
+    assert got == {'py-staging': 'auto', 'mc-prod': 'auto', 'solo': 'auto', 'shared': 'ask', 'rm-staging': 'ask', 'mc-staging': 'ask'}, got
+
+
 def test_as_list_gitlab_group_and_none_safe_reads(kit_env, monkeypatch):
     from _kit import leases, params, tracker
     with open(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:

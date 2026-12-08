@@ -445,6 +445,10 @@ def api(path: str, path_after_method: str = '', *, method='GET', body='', target
         method, path = path, path_after_method
     elif path_after_method:
         cli.fail('Api', f"a second positional '{path_after_method}': use -Method <M> -Path '/...'")
+    if body.startswith('@'):   # -Body @<file>: a large body never rides the command line (over 32,767 chars: WinError 206, faults 2026-12-08)
+        if not osp.isfile(body[1:]):
+            cli.fail('Api', f'-Body {body}: no such file')
+        body = read_text(body[1:])
     try:
         lines, rc = call(path, method, body or None, target or None, as_, tenant or None, save or None, out_dir or None, None, content_type,
                          timeout_sec, anonymous, tenant_given=bool(tenant))

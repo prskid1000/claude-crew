@@ -203,6 +203,23 @@ def test_repo_import_and_render_never_lose_or_clobber(kit_env, tmp_path, monkeyp
     assert rc == 1 and 'CLAUDE.md is hand-written' in msg and (twin / 'CLAUDE.md').read_text(encoding='utf-8').startswith('hand'), msg
 
 
+def test_repo_import_reads_the_main_line_not_the_checkout(kit_env, tmp_path):
+    from _kit import notes, proc
+    src, repo = tmp_path / 'origin', tmp_path / 'shop-docs'
+    src.mkdir()
+    (src / 'CLAUDE.md').write_text('# Docs\n\n## Rules\n- merged rule\n', encoding='utf-8')
+    for args in (('init', '-q', '-b', 'main'), ('add', '.'), ('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'docs')):
+        assert proc.git(str(src), *args).code == 0
+    assert proc.git('', 'clone', '-q', str(src), str(repo)).code == 0
+    (repo / 'CLAUDE.md').write_text('# Docs\n\n## Rules\n- feature branch draft\n', encoding='utf-8')
+    spec = {'project': 'shop', 'repo': str(repo), 'files': [{'file': 'CLAUDE.md'}]}
+    assert notes.import_repo(spec)[0] == 0
+    bodies = ' '.join(n['body'] for n in notes.repo_notes(notes.repo_name(str(repo))))
+    assert 'merged rule' in bodies and 'draft' not in bodies, bodies
+    rc, msg = notes.import_repo(dict(spec, ref='origin/nope'))
+    assert rc == 2 and 'origin/nope does not resolve' in msg, msg
+
+
 def _path_notes():
     _note('liq-range', 'use only the changelog range the brief assigns', level='org', load='path', roles=[], paths=['**/liquibase/**'])
     _note('liq-tag', 'the first changeset tags the database', level='org', load='path', paths=['**/liquibase/**'])
