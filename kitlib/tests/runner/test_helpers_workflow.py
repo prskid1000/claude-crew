@@ -92,10 +92,18 @@ RUNS = [   # (args, replies, step labels, DONE line)
      ['record-args', 'test:L1@p1', 'retest:L1@p1', 'retest-strong:L1@p1'] + ['envfix-ask:L1', 'envfix-wait:L1', 'envfix-retest:L1@p1'] * 2 +
      ['hold:L1', 'release:p1', 'add-followups', 'test:L1W', 'close:L1W', 'budget', 'release:lanes', 'seat-logins', 'plan-record', 'learn'],
      'DONE: L1: pass 0/2, fail 0, not tested 1, out of scope 0, pending 1 | L1W: pass 1/1, fail 0, not tested 0, out of scope 0, pending 0'),
+    ({'items': [{'code': 'F1', 'title': 'One', 'guideFile': 'g.md', 'subtasks': [{'id': 'T-1', 'name': 'n'}]}]},   # testy-intest T3: retry-only FAILs were dropped
+     {**TAIL, 'record-args': recorded(budget='{}'),
+      'test:F1': checks('F1', check('C1', 'PASS'), check('C2', 'PASS'), check('C3', 'PASS'), check('C4', 'NOT_TESTED', cause='env-data', env_fix='seed')),
+      'retest-strong:F1': checks('F1', check('C4', 'PASS'), check('C1', 'FAIL', defect='own'), check('X1', 'FAIL', defect='new')),
+      'verify:F1': {'verdicts': [{'id': i, 'outcome': 'confirmed', 'attempts': 1, 'observed': 'again', 'evidence': [], 'basis': 'a.js:3'} for i in ('X1', 'X2')]},
+      'close:F1': STEP},
+     ['record-args', 'test:F1', 'retest-strong:F1', 'verify:F1', 'close:F1', 'budget', 'seat-logins', 'plan-record', 'learn'],
+     'DONE: F1: pass 4/6, fail 2, not tested 0, out of scope 0, pending 0'),
 ]
 
 
-@pytest.mark.parametrize('args,replies,labels,done', RUNS, ids=['web-verify-refutes', 'local-envfix-app-followup'])
+@pytest.mark.parametrize('args,replies,labels,done', RUNS, ids=['web-verify-refutes', 'local-envfix-app-followup', 'retry-keeps-its-fails'])
 def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, replies)
     assert [c['label'] for c in out['calls']] == labels and done in out['logs'] and 'missing' not in out, out

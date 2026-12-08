@@ -403,7 +403,7 @@ function adoptRetry(res, retry, note) {
   const i = res.checks.findIndex((c) => (c.id === c2.id || c.guideId === c2.id) && c.result === 'NOT_TESTED')
   if (i >= 0 && c2.result === 'NOT_TESTED' && c2.env_fix) res.checks[i].env_fix = c2.env_fix
   const taken = res.checks.some((c) => c.id === c2.id || c.guideId === c2.id)   // a retry's own new defect stays (T3 X1/X2 lost 2026-12-09)
-  if (i < 0 && c2.result === 'FAIL' && (!taken || /^X\d+$/.test(c2.id))) { res.checks.push({ ...c2, id: taken ? `X${maxX(res.checks) + 1}` : c2.id, observed: `${c2.observed} (${note})` }); continue }
+  if (i < 0 && c2.result === 'FAIL') { res.checks.push({ ...c2, id: taken ? `X${maxX(res.checks) + 1}` : c2.id, observed: `${c2.observed} (${note}${taken && !/^X\d+$/.test(c2.id) ? `; contradicts ${c2.id}` : ''})` }); continue }
   if (i < 0 || c2.result === 'NOT_TESTED') continue
   res.checks[i] = { ...c2, id: res.checks[i].id, observed: `${c2.observed} (${note})`, firstAttempt: res.checks[i].observed }
  }

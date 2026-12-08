@@ -34,7 +34,9 @@ def test_finalize_counts_what_patch_wrote(tmp_path):   # testy-intest 2026-12-09
     checks = json.loads((tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8'))['checks']
     got = result_counts(checks)
     assert 'FAIL 1 (X3)' in got and 'NOT_TESTED 1 (A1n)' in got and 'unproven X3' in got
-    assert results_hash(checks) != before   # a re-finalize publishes the correction without -Force
+    assert results_hash(checks) != before   # -Check names the correction
+    proved = [{**c, 'verify': 'confirmed | seen again'} if c['id'] == 'X3' else c for c in checks]
+    assert results_hash(proved) != results_hash(checks) and 'unproven' not in result_counts(proved)
 
 
 def test_bug_title_names_the_tested_task():   # T3's [Bug] read the run title's other task 'Fix OCR for demo'

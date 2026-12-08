@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L17 helpers · L122 evidence · L172 guards · L314 check · L498 entry · L593 publish"""
+Sections: L17 helpers · L123 evidence · L173 guards · L315 check · L501 entry · L596 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -45,12 +45,12 @@ def is_unproven(c):
         r'\b(?:GET|POST|PUT|PATCH|DELETE)\s+(?:https?:|/)|https?://\S|(?:^|[\s(`\'"])/[\w.{}:-]+/', f"{s(c.get('what_was_done'))} {s(c.get('observed'))}")
 
 
-def result_counts(checks):
+def result_counts(checks, is_new=lambda c: eq(c.get('defect'), 'new') and not s(c.get('knownBug')).strip()):
     """'PASS 7 · FAIL 1 (X1) · unproven X1': what a publish counts; ids for every result but a pass."""
     by = {}
     for c in L(checks):
         by.setdefault(s(c.get('result')).upper() or '?', []).append(s(c.get('id')))
-    unp = [s(c.get('id')) for c in L(checks) if eq(c.get('result'), 'FAIL') and eq(c.get('defect'), 'new') and not s(c.get('knownBug')).strip() and is_unproven(c)]
+    unp = [s(c.get('id')) for c in L(checks) if eq(c.get('result'), 'FAIL') and is_new(c) and is_unproven(c)]
     return ' · '.join([f"{k} {len(v)}" + ('' if k.startswith('PASS') else f" ({', '.join(v)})") for k, v in by.items()]
                       + ([f"unproven {', '.join(unp)} (holds the close)"] if unp else []))
 
@@ -63,8 +63,9 @@ def bug_product(task_names, ask_name='', title=''):
 
 
 def results_hash(checks):
-    """What decides a publish (id, result, class, known bug): a changed hash on a re-run is a correction, published again."""
-    return paths.hash_text(json.dumps([[s(c.get(k)) for k in ('id', 'result', 'defect', 'knownBug', 'subtask_id')] for c in L(checks)]))[:16]
+    """What decides a publish (result, class, known bug, cause, unproven): changed since the publish = a correction -Force publishes."""
+    return paths.hash_text(json.dumps([[*(s(c.get(k)) for k in ('id', 'result', 'defect', 'knownBug', 'subtask_id', 'cause')), is_unproven(c)]
+                                       for c in L(checks)]))[:16]
 
 
 def say(*lines):
@@ -398,11 +399,13 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
             k = s(c['id']).lower()
             seen.setdefault(k, [s(c['id']), 0])[1] += 1
     dups = [f'{n} (x{k})' for n, k in seen.values() if k > 1]
-    say(f'{code} results ({results}, what a publish counts): {result_counts(checks)}')
-    pf = read_json(f'{d}/finalize.json') if osp.exists(f'{d}/finalize.json') else None
-    ph = s(pf.get('resultsHash')) if isinstance(pf, dict) else ''
-    if ph and ph != results_hash(checks):
-        say(f'{code}: changed since the last publish: finalize (no -Force) publishes the correction (report, task records)')
+    nd_rx = s(setting('qa.newDefectIdRx', ''))   # publish's new_defect rule
+    say(f'{code} results ({results}, what a publish counts): ' + result_counts(checks, lambda c: not s(c.get('knownBug')).strip() and (
+        eq(c.get('defect'), 'new') if s(c.get('defect')).lower() in ('new', 'own') else bool(nd_rx) and bool(re.search(nd_rx, s(c.get('id')), re.I)))))
+    fj = f'{d}/finalize.json'
+    pf = read_json(fj) if osp.exists(fj) else None
+    if isinstance(pf, dict) and (s(pf.get('resultsHash')) != results_hash(checks) if pf.get('resultsHash') else osp.getmtime(osp.join(d, results)) > osp.getmtime(fj)):
+        say(f'{code}: changed since the last publish (a correction): finalize -Force publishes the report and task records again')
     fail = False
     if lost_list:
         fail = True
@@ -604,10 +607,6 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
     fin = f'{d}/finalize.json'
     prev = read_json(fin) if osp.exists(fin) and not force else None
     prev = prev if isinstance(prev, dict) else {}
-    rh = results_hash(res.get('checks'))
-    corrected = bool(prev.get('resultsHash')) and prev['resultsHash'] != rh   # a lead's correction: report and records again, no -Force
-    if corrected:
-        say(f'{code}: results.json changed since the last publish: a correction, the report and task records are published again')
     tester = s(run.get('tester')) or getpass.getuser()
     target = s(item.get('target') or run.get('target'))
 
@@ -664,7 +663,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
     with open(f'{d}/report.md', 'w', encoding='utf-8', newline='') as h:
         h.write(md + '\n')
     pd = s(prev.get('doc'))
-    if re.match(r'^https?://', pd, re.I) and '/d//' not in pd and s(prev.get('report')) in ('', rtype) and not corrected:
+    if re.match(r'^https?://', pd, re.I) and '/d//' not in pd and s(prev.get('report')) in ('', rtype):
         doc_url = pd   # a re-run keeps the posted report
     else:   # human testing doc: per-row results + '<env> run'; else the report by key
         if x['h_doc']:
@@ -687,7 +686,8 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             raise RuntimeError(f'report publish ({rtype}) failed and there is no previous report (nothing was posted to the tracker): {ot}')
     report_file = None if re.match(r'^https?://', doc_url, re.I) else doc_url   # a kept file is attached to the task
     # 3. tracker per subtask
-    out = {'report': rtype, 'folderId': map_['folderId'], 'folderLink': map_['folderLink'], 'files': map_['files'], 'doc': doc_url, 'subtasks': [], 'watch': [], 'resultsHash': rh}
+    out = {'report': rtype, 'folderId': map_['folderId'], 'folderLink': map_['folderLink'], 'files': map_['files'], 'doc': doc_url, 'subtasks': [], 'watch': [],
+           'resultsHash': prev.get('resultsHash') if no_tracker else results_hash(res.get('checks'))}   # -Check names a later correction
     close_status = tr.get('closeStatus') or 'closed'
     is_local = s(item.get('localEnv') or run.get('localEnv'))
     bug_list = s(tr.get('list')) or s(setting('tracker.list', ''))
@@ -710,7 +710,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
                 f"**Independent re-test:** {s(c.get('verify')) if c.get('verify') else 'not re-tested'}\n\n**Evidence:** {ev or 'none'}\n")
 
     def sibling_hold(tid):   # last item on a shared task decides; a retest supersedes the FAILs its only list names (K68r)
-        h = {'fail': 0, 'notTested': 0, 'notTestedHold': 0, 'bugError': None, 'pending': 0, 'ntWhy': []}
+        h = {'fail': 0, 'notTested': 0, 'notTestedHold': 0, 'bugError': None, 'pending': 0, 'ntWhy': [], 'unproven': []}
         only = [s(v) for v in L(item.get('only')) if v]
         for c in [s(i.get('code')) for i in L(run.get('items')) if s(i.get('code')) != code]:
             fr = read_json(f'{run_dir}/{c}/finalize.json')
@@ -725,6 +725,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
                 h[k] += int(r.get(k) or 0)
             old = [f"{r.get('notTested')} check(s), blocker not recorded: finalize -Code {c} again"] if int(r.get('notTested') or 0) else []   # a finalize.json from before ntWhy
             h['ntWhy'] += [f'{c}/{s(w)}' for w in L(r.get('ntWhy')) or old]
+            h['unproven'] += [f'{c}/{s(u)}' for u in L(r.get('unproven'))]
             if r.get('bugError'):
                 h['bugError'] = f"{c}: {r['bugError']}"
         return h
@@ -930,8 +931,9 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
                 '-Options', 'A: close it — testers see it done; the untested checks stay unproven', 'B: keep it open for a retest — it stays in test until the blockers above are fixed and a run covers those checks',
                 '-Recommend', 'B', '-Context', f"the agent run could not test every check of {st['id']}; the rest passed")[1]), f"ask the owner about {st['id']}")
             return
-        if rec.get('unproven'):   # a standing FAIL is no pass: closing hid T4 X1 (testy-intest 2026-12-09)
-            rec['keptOpen'] = f"unproven FAIL {', '.join(map(s, rec['unproven']))} (verify inconclusive): watchy triage, then finalize again"
+        unp = [s(u) for u in L(rec.get('unproven'))] + sib['unproven']
+        if unp:   # a standing FAIL is no pass: closing hid T4 X1 (testy-intest 2026-12-09)
+            rec['keptOpen'] = f"unproven FAIL {', '.join(unp)} (verify inconclusive): watchy triage, then finalize -Force"
             return
         if orphans:   # never dropped
             rec['keptOpen'] = f"{len(orphans)} check(s) name no subtask of this item ({', '.join(dict.fromkeys(s(c.get('subtask_id')) for c in orphans))}): fix their subtask_id, finalize again"
@@ -988,7 +990,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
                 rec['noTracker'] = True
                 out['subtasks'].append(rec)
                 continue
-            if prev_rec and (prev_rec.get('noTracker') or prev_rec.get('commentFailed') or corrected):   # failed comment or a correction: post again
+            if prev_rec and (prev_rec.get('noTracker') or prev_rec.get('commentFailed')):   # failed comment: post again
                 prev_rec = None
             if prev_rec and (prev_rec.get('closed') or prev_rec.get('failedTesting')):   # keep the first run's record
                 out['subtasks'].append(prev_rec)
