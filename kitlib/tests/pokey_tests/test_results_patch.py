@@ -25,6 +25,33 @@ def test_patch_refuses_cut_text_and_dropped_evidence(tmp_path):
     assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'evidence': []}}, 'force': True}))
 
 
+def test_finalize_counts_what_patch_wrote(tmp_path):   # testy-intest 2026-12-09: a patched FAIL was published as failed 0, closed
+    from pokey.lib.finalize import result_counts, results_hash
+    rd = _run(tmp_path)
+    before = results_hash(json.loads((tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8'))['checks'])
+    results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'result': 'FAIL', 'defect': 'new', 'verify': 'inconclusive | Re-test inconclusive'}},
+                                                             'add': [{'id': 'A1n', 'result': 'NOT_TESTED'}]}))
+    checks = json.loads((tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8'))['checks']
+    got = result_counts(checks)
+    assert 'FAIL 1 (X3)' in got and 'NOT_TESTED 1 (A1n)' in got and 'unproven X3' in got
+    assert results_hash(checks) != before   # a re-finalize publishes the correction without -Force
+
+
+def test_bug_title_names_the_tested_task():   # T3's [Bug] read the run title's other task 'Fix OCR for demo'
+    from pokey.lib.finalize import bug_product
+    title = 'hm-staging: [Bug] rm-staging: Fix OCR for demo — New sale order'
+    assert bug_product(['[Bug] Run Planner: associated-runs 500'], '', title) == 'Run Planner: associated-runs 500'
+    assert bug_product([None], '', title) == 'rm-staging: Fix OCR for demo'
+
+
+def test_prepare_refuses_unknown_target_group(tmp_path):   # testy-17: group 'test' marked every MR NO-TARGET
+    from pokey.lib.prepare import _prepare
+    job = json.dumps({'runFolder': str(tmp_path / 'testy-x'), 'target': 'no-such-group-zz', 'tasks': ['t1']})
+    with pytest.raises(RuntimeError, match='no qa.targets.no-such-group-zz group'):
+        list(_prepare(job, False, ''))
+    assert not (tmp_path / 'testy-x').exists()
+
+
 def test_finalize_bug_area_from_tested_task():   # lessons 2026-12-02/05: a new [Bug] got no naming key
     from pokey.lib.finalize import key_area
     keys = {'t1': '', 't2': 'WEB-ORD-12', 't3': 'APP-KYC-4'}

@@ -12,7 +12,7 @@ export const meta = {
 }
 
 // Sections: L16 args · L82 record-args · L103 prepare · L140 config · L162 prompts · L236 local · L261 app · L290 test-prompt ·
-//   L340 verify · L390 run-item · L563 pool · L585 budget · L636 run · L691 learn
+//   L340 verify · L390 run-item · L566 pool · L588 budget · L639 run · L694 learn
 // ---- args: the run's input
 // args: skills/checky/references/lead.md "testy.js args"
 // kit paths by name = kitlib/crafty/kit.example.json _paths (lint RUNTIME-MAP)
@@ -225,7 +225,7 @@ const AUDIT_SCHEMA = { type: 'object', properties: {
   own: dsc('with defect: the task\'s own expected behaviour', _B),
   part: dsc('with notExercised: that part of Expected'),
   reason: _S }, required: ['id', 'defect', 'reason'] } },
- newDefects: { type: 'array', items: { type: 'object', properties: { screen: _S, what_was_done: _S, observed: dsc('<= 40 words: <observed> vs <expected>; <evidence>'), detail: dsc('the rest, no cap'), evidence: _SA }, required: ['screen', 'what_was_done', 'observed', 'evidence'] } } },
+ newDefects: { type: 'array', items: { type: 'object', properties: { own: dsc('on the task\'s own changed screen/endpoint', _B), screen: _S, what_was_done: _S, observed: dsc('<= 40 words: <observed> vs <expected>; <evidence>'), detail: dsc('the rest, no cap'), evidence: _SA }, required: ['screen', 'what_was_done', 'observed', 'evidence'] } } },
  required: ['reclassify', 'newDefects'] }
 const LEARN_SCHEMA = { type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }
 // one mechanical command by a cheap agent: { ok, output: its last line, or all (whole: a multi-line JSON) }
@@ -397,10 +397,13 @@ const tag = (L) => (L ? '@' + L.name : '')
 // a retry's results replace the NOT_TESTED checks it ran (still blocked: its env_fix)
 // verify: '<status> | <re-test> | <note audit>' (pokey.py VerifyStatus reads the status)
 const vJoin = (...parts) => parts.filter(Boolean).join(' | ')
+const maxX = (cs) => Math.max(0, ...cs.map((c) => +((/^X(\d+)$/.exec(c.id) || [])[1] || 0)))
 function adoptRetry(res, retry, note) {
  for (const c2 of (retry && !retry.skipped && retry.checks) || []) {
   const i = res.checks.findIndex((c) => (c.id === c2.id || c.guideId === c2.id) && c.result === 'NOT_TESTED')
   if (i >= 0 && c2.result === 'NOT_TESTED' && c2.env_fix) res.checks[i].env_fix = c2.env_fix
+  const taken = res.checks.some((c) => c.id === c2.id || c.guideId === c2.id)   // a retry's own new defect stays (T3 X1/X2 lost 2026-12-09)
+  if (i < 0 && c2.result === 'FAIL' && (!taken || /^X\d+$/.test(c2.id))) { res.checks.push({ ...c2, id: taken ? `X${maxX(res.checks) + 1}` : c2.id, observed: `${c2.observed} (${note})` }); continue }
   if (i < 0 || c2.result === 'NOT_TESTED') continue
   res.checks[i] = { ...c2, id: res.checks[i].id, observed: `${c2.observed} (${note})`, firstAttempt: res.checks[i].observed }
  }
@@ -456,9 +459,9 @@ async function runItem(it, idx, L) {
     c.verify = vJoin(c.verify, `Note audit: the unexercised part moved to ${nid}`)
    }
   }
-  let n = Math.max(0, ...res.checks.map((c) => +((/^X(\d+)$/.exec(c.id) || [])[1] || 0)))
+  let n = maxX(res.checks)
   for (const d of (a && a.newDefects) || []) {
-   res.checks.push({ id: `X${++n}`, subtask_id: ((it.subtasks || [])[0] || {}).id || '', screen: d.screen, result: 'FAIL', defect: 'new', what_was_done: d.what_was_done, observed: d.observed, verify: vJoin('Note audit: raised this new defect', d.detail), evidence: d.evidence || [] })
+   res.checks.push({ id: `X${++n}`, subtask_id: ((it.subtasks || [])[0] || {}).id || '', screen: d.screen, result: 'FAIL', defect: d.own ? 'own' : 'new', what_was_done: d.what_was_done, observed: d.observed, verify: vJoin('Note audit: raised this new defect', d.detail), evidence: d.evidence || [] })
   }
   if (a) say(it, `audit -> ${(a.reclassify || []).filter((d) => d.defect).length} note(s) reclassified, ${(a.reclassify || []).filter((d) => !d.defect && d.notExercised).length} not exercised, ${(a.newDefects || []).length} new defect(s)`)
  }

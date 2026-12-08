@@ -1,7 +1,7 @@
 """pokey prepare: create a test-only run directory from a job (run.json, lead-notes.md skeleton, Left out); -RunDir: print it;
 -Wait: detached once per job text. Usage: verb `prepare` (pokey.py VERBS). Last line RUN <run JSON>.
 Exit codes: 0 ok (WAITING too) · 1 crash · 2 usage.
-Sections: L14 guide doc · L115 deploy rows · L395 wait"""
+Sections: L14 guide doc · L115 deploy rows · L397 wait"""
 import json, os, os.path as osp, re, shutil, subprocess, sys, time
 
 from _kit import paths
@@ -194,7 +194,7 @@ def _prepare(job, job_file, job_base):
     from _kit.clock import now, parse as parse_time
     from _kit.markdown import format_doc
     from pokey.lib.common import kit_cmd, naming_next, remove_name_key, task_key
-    from pokey.lib.targets import qa_lanes, target_local_env
+    from pokey.lib.targets import qa_lanes, resolve_target, target_local_env, targets_file
     from _kit.host import host_project, invoke
     jb = json.loads(read_text(job) if job_file else job)
     if not isinstance(jb, dict) or not (jb.get('runFolder') and jb.get('target')):
@@ -202,6 +202,8 @@ def _prepare(job, job_file, job_base):
     nz = lambda v: [x for x in (v if isinstance(v, list) else [v]) if x]
     new_run_id = lambda kind: naming_next(kind, str(jb.get('name') or ''))
     target = str(jb['target'])
+    if not setting(f'qa.targets.{target}', None) and not resolve_target((read_json(targets_file(), {}) or {}).get('targets'), target):   # testy-17: group 'test' made every MR NO-TARGET
+        raise RuntimeError(f"prepare: target '{target}' is no targets.local.json entry and no qa.targets.{target} group: name an env, or add the group (kit.local.json); nothing created")
     # <testy-id> -> testy-<name words>; a date placeholder or a leading '-': the testy run name, never a date
     if m := re.search(r'<(?P<k>[a-z]+)-id>', str(jb['runFolder']), re.I):
         jb['runFolder'] = re.sub(r'<[a-z]+-id>', new_run_id(m.group('k')).replace('\\', '\\\\'), str(jb['runFolder']), flags=re.I)
