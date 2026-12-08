@@ -58,6 +58,7 @@ def lint(module_kit):
     reg = osp.join(module_kit, 'kitlib', 'bossy', 'steps.registry.json')   # the test kit holds few readers
     with open(reg, encoding='utf-8') as fh:
         t = fh.read()
+    os.remove(reg)   # a hard link of the shared template: a new file, never an in-place write
     with open(reg, 'w', encoding='utf-8', newline='') as fh:
         fh.write(re.sub(r'"undeclared":\s*\d+', '"undeclared": 0', t))
     save_git_repo(module_kit, 'init')

@@ -172,6 +172,8 @@ def side(kit, home, pristine, case, new):
     os.makedirs(home)
     for rel, text in (case.get('seed') or {}).items():
         os.makedirs(osp.dirname(osp.join(kit, rel)), exist_ok=True)
+        if osp.isfile(osp.join(kit, rel)):   # a hard link of the template: a new file, never an in-place write
+            os.remove(osp.join(kit, rel))
         with open(osp.join(kit, rel), 'w', encoding='utf-8', newline='') as fh:
             fh.write(text)
     if case.get('git'):   # a folder the verb reads with git (ls-files, diff): a repo with the seed committed
