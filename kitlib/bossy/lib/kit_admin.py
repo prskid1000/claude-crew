@@ -5,7 +5,7 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
 Sections: L20 helpers · L53 health · L72 mirrors · L145 org layer · L306 browser policy · L398 impact gate · L571 prepush ·
-  L658 land · L818 land train · L1400 weekly tests · L1509 state lint · L1541 precommit · L1597 health verb"""
+  L658 land · L818 land train · L1403 weekly tests · L1512 state lint · L1544 precommit · L1600 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -1083,6 +1083,8 @@ def ensure_conductor():
                 break
             except OSError:   # a job that forbids breakaway
                 continue
+        else:
+            return f' (conductor NOT started: spawn failed, see {lf})'
     return ' (conductor started)'
 
 
@@ -1139,6 +1141,7 @@ def conduct():
     if not train_state(claim):
         print('land conduct: another conductor runs')
         return 0
+    os.environ.pop(CONDUCTOR_ENV, None)   # its children (kit_tests, git push) are not the conductor
     sess = f'{TRAIN_AGENT}-{me["pid"]}'
     try:
         while True:
@@ -1264,11 +1267,11 @@ def gate_areas(text):
 
 
 def gate_culprits(text, kept):
-    """{branch: [pre-push lines]} for a refusal whose ORG TERM / ORG PATH / LOCAL FILE lines name a file a kept entry changes or
-    a train commit it brought; a line no entry owns (main itself) blames nobody."""
+    """{branch: [pre-push lines]} for a refusal whose 'ORG TERM commit <sha> adds' line names a train commit a kept entry brought,
+    or whose ORG PATH / LOCAL FILE line names a file it changes; a tree-wide ORG TERM <path> line or one no entry owns blames nobody."""
     out = {}
     for ln in (x.strip() for x in (text or '').splitlines()):
-        m = re.match(r'^(?:ORG TERM|ORG PATH|LOCAL FILE)\s+(?:commit ([0-9a-f]{7,40}) adds|([^:\s]+)(?::| is ))', ln)
+        m = re.match(r'^(?:ORG TERM\s+commit ([0-9a-f]{7,40}) adds|(?:ORG PATH|LOCAL FILE)\s+(\S+) is )', ln)
         if not m:
             continue
         for e in kept:
@@ -1328,7 +1331,7 @@ def run_train(train):
     def retest(entries, areas):
         return set(areas) if train_build(wt, entries) else train_test(wt, areas)
     pushes, retried = 0, set()
-    while kept:
+    while kept:   # flow: every pass bounces an entry, pushes, or counts a refusal (pushes > 2 stops)
         for e, why in train_build(wt, kept):
             bounce(e, why)
         if not kept:
@@ -1365,6 +1368,12 @@ def run_train(train):
         if r.code:
             pushes += 1
             _say('push refused:', (r.out or '') + (r.err or ''))
+            owned = gate_culprits((r.out or '') + (r.err or ''), kept)
+            if owned:   # org term / org path / local file: certain from this refusal, before any area retest
+                for e in [x for x in list(kept) if x['branch'] in owned]:
+                    bounce(e, f"push refused by the pre-push gate: {'; '.join(owned[e['branch']])[:400]}: fix, rebase on origin/main, land board again")
+                pushes -= 1   # each pass bounces at least one kept entry: the loop ends
+                continue
             gated = gate_areas((r.out or '') + (r.err or ''))
             if gated and pushes <= 2:   # the pre-push gate named areas: test them on this tree; red -> bisect every branch, bounce the culprit only
                 try:
@@ -1377,12 +1386,6 @@ def run_train(train):
                 if c:
                     bounce(c, f"area(s) {','.join(sorted(failed))} fail with this branch (pre-push gate): python -X utf8 kitlib/tests/kit_tests.py --area {','.join(sorted(failed))} after a rebase, then land board again")
                 continue   # green now: the same tree pushes with its fresh records
-            owned = gate_culprits((r.out or '') + (r.err or ''), kept)
-            if owned:   # org term / org path / local file: its branch bounces with the gate's lines, the rest rebuild and push
-                for e in [x for x in list(kept) if x['branch'] in owned]:
-                    bounce(e, f"push refused by the pre-push gate: {'; '.join(owned[e['branch']])[:400]}: fix, rebase on origin/main, land board again")
-                pushes -= 1
-                continue
             _git('fetch', '-q', 'origin', root=main_root(), timeout=180)
             if pushes > 2 or _git1('rev-parse', 'origin/main', root=wt) == om:   # main did not move: a gate refused it
                 return stop(f"push refused: {((r.out or '') + (r.err or '')).strip()[-300:]}")

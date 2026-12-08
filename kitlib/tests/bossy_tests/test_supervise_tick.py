@@ -388,7 +388,7 @@ def test_push_gate_areas_bisect_to_the_culprit(kit_env):
     assert ka.train_bisect([a, b, c], gated, lambda e: set(gated), lambda es, ar: set(ar)) is None   # main red
 
 
-def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatch):
+def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatch, capsys):
     from bossy.lib import kit_admin as ka
     env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t')
     g = lambda d, *a: subprocess.run(['git', '-C', str(d), *a], env=env, capture_output=True, text=True, check=True).stdout.strip()
@@ -429,6 +429,18 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatc
     g(w, 'checkout', '-q', '-f', 'kit/c')
     assert ka.lander_red(str(w), 'kit/c') == ([], ['c.txt'])   # no receipt: not ready
     assert ka.land_board('k', 's', str(w), 'kit/c', [], False) == 1 and 'kit/c' not in {e['branch'] for e in ka.train_state()['boarded']}
+    monkeypatch.setenv('KIT_ORG_TERMS', 'acme')
+    g(w, 'checkout', '-q', '-B', 'kit/o', 'origin/main')
+    (w / 'o.txt').write_text('acme\n')
+    g(w, 'add', '.'), g(w, 'commit', '-qm', 'o')
+    capsys.readouterr()
+    assert ka.land_board('k', 's', str(w), 'kit/o', [], False) == 1 and 'org term' in capsys.readouterr().out   # refused before it boards
+    assert 'kit/o' not in {e['branch'] for e in ka.train_state()['boarded']}
+    spawned = []   # land conduct by hand: the stop clears, the detached conductor starts (never in the caller's shell)
+    monkeypatch.delenv(ka.CONDUCTOR_ENV, raising=False)
+    monkeypatch.setattr(ka, 'ensure_conductor', lambda: spawned.append(1) or ' (conductor started)')
+    ka.train_state(lambda s: s.update(stopped={'why': 'x'}, run={}))
+    assert ka.land('conduct') == 0 and spawned and 'stopped' not in ka.train_state()
     g(w, 'push', '-q', 'origin', f"{ents[2]['tip']}:main")   # a and c land as cherry-picks (new shas): their boarded entries are stale
     monkeypatch.setattr(ka, 'main_root', lambda: str(w))
     ka.train_state(lambda s: s.update(boarded=[dict(e, agent=e['branch'][-1]) for e in ents], stopped={'why': 'x'}))
@@ -485,6 +497,9 @@ def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, 
     seen = []   # newest matching run decides, older trees never diffed (500 records x every diff file hung land board and the push)
     recs = [{'tree': 'T0', 'areas': {'a': 'fail'}}, {'tree': 'T1', 'areas': {'a': 'fail'}}, {'tree': 'T2', 'areas': {'a': 'pass'}}]
     assert ka._red_areas(wt, ['a'], {}, 'T9', recs=recs, diff=lambda t1, t2: seen.append(t1) or (0, [])) == [] and seen == ['T2']
+    two = [{'tree': 'T0', 'areas': {'a': 'pass'}}, {'tree': 'T1', 'areas': {'a': 'fail'}}]
+    assert ka._red_areas(wt, ['a'], {}, 'T9', recs=two, diff=lambda t1, t2: (0, [])) == ['a']   # the newest matching run fails: red
+    assert ka._red_areas(wt, ['a'], {'x.py': ['a']}, 'T9', recs=two, diff=lambda t1, t2: (0, ['x.py'] if t1 == 'T1' else [])) == []   # T1 touches a: T0's pass
 
 
 def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkeypatch):
@@ -514,17 +529,17 @@ def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkey
     push['code'], sent[:] = 1, []
     ka.train_state(lambda s: s.update(boarded=[dict(ents[1])]))
     assert ka.run_train([dict(ents[1])]) is False and 'push refused' in ka.train_state()['stopped']['why'] and ka.train_state()['boarded']   # a gate refusal: stop, keep boarded
-    org = 'pre-push: BLOCKED - 2 problem(s):\n  ORG TERM    x.py: contains org term "acme"\n  ORG TERM    commit hbhbhbhb adds "acme": +x'
-    assert ka.gate_culprits(org, [dict(ents[0], files=['x.py']), dict(ents[1], files=['y.py'], commits=['hbhbhbhbff'])]) == \
-        {'kit/a': [org.splitlines()[1].strip()], 'kit/b': [org.splitlines()[2].strip()]}
-    assert ka.gate_culprits('  ORG TERM    z.py: contains org term "acme"', [dict(ents[0], files=['x.py'])]) == {}   # main's own file: nobody
-    calls = iter([1, 0])   # a's org term refuses the push: a bounces with the gate line, b lands on the rebuilt train
-    monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=next(calls), out=org.split('\n  ')[0] + '\n  ' + org.splitlines()[1], err=''))
+    org = 'pre-push: BLOCKED - 3 problem(s):\n  ORG TERM    x.py: contains org term "acme"\n  ORG TERM    commit abcdef12 adds "acme": +x\n  LOCAL FILE  x.py is git-ignored'
+    ln = [x.strip() for x in org.splitlines()]
+    assert ka.gate_culprits(org, [dict(ents[0], files=['x.py']), dict(ents[1], files=['y.py'], commits=['abcdef12ff'])]) == \
+        {'kit/b': [ln[2]], 'kit/a': [ln[3]]}   # the tree-wide ORG TERM <path> line blames nobody
+    calls = iter([1, 0])   # a's local file refuses the push: a bounces with the gate line, b lands on the rebuilt train
+    monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=next(calls), out=org, err=''))
     monkeypatch.setattr(ka, 'train_test', lambda wt, areas: set())
     sent[:] = []
     ka.train_state(lambda s: s.update(boarded=[dict(e) for e in ents], stopped=None))
     assert ka.run_train([dict(e) for e in ents]) is True and sent == ['BOUNCED kit/a', 'LANDED kit/b hbhbhbhbhbhb']
-    assert 'ORG TERM    x.py' in ka.train_state()['trains'][-1]['branches'][0]['why']
+    assert 'LOCAL FILE  x.py' in ka.train_state()['trains'][-1]['branches'][0]['why']
 
 
 def test_tick_pid_alive_checks_start():
