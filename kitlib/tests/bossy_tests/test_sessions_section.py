@@ -188,6 +188,24 @@ def test_section_dupes():
     assert dl.section_dupes({'a': tile, 'b': "<span class=gn>Other</span>"}) == []
 
 
+def test_lazy_split_and_pack_round_trip(tmp_path):
+    from bossy.lib import dash_live as dl
+    row = "<div class='gk rr'><span class=gn>r</span></div>"
+    inner = f"<div class='rgg cl' data-g='b'>{row}{'<div class=x>y</div>' * 3}</div>"
+    h = f"<div class='rgg rdg' data-g='d'>{row}<div class='rgg cl' data-g='a' data-oc='k'>{row}{inner}<div class=x>z</div></div><div class='rgg cl' data-g='s'>{row}x</div></div>"
+    m, b = dl.lazy_split(h, min_len=20)
+    assert set(b) == {'a', 'b'} and "data-lz=1 data-g='a'" in m and 'data-g=\'b\'' not in m   # folded bodies out, small 's' kept, open 'd' kept
+    assert dl.lazy_fill(m, b) == h and dl.lazy_split('<div>unclosed', 1)[0] == '<div>unclosed'
+    t = "<tr><td class=tds>a long shared description text</td></tr>" * 2 + "<td class=tds>one single long description text</td>"
+    p = dl.sec_pack(t)
+    assert p['h'].count('data-tx=0') == 2 and 'one single' in p['h']   # repeats only
+    assert dl.unpack_sec(f"kcSec(\"t\",{dl._js(p['h'])},{dl._js(p['t'])})")[1] == t
+    lz = dl.sec_pack(chr(0).join(b[g] for g in b))
+    (tmp_path / 'runs-lz.js').write_text(f"kcLz(\"runs\",{dl._js(dict(zip(b, lz['h'].split(chr(0)))))},{dl._js(lz['t'])})", encoding='utf-8')
+    (tmp_path / 'runs.js').write_text(f"kcSec(\"runs\",{dl._js(m)},[])", encoding='utf-8')
+    assert dl.read_dash_secs(str(tmp_path)) == {'runs': h}   # the page and checks see every row
+
+
 def test_coord_day_row():
     from bossy.lib import supervise_resources as sr
     hx = {'sessions': [{'kind': 'coordinator', 'active': 999999, 'days': {'2026-11-01': [600, 1, 1], '2026-12-03': [90, 1, 1], '2026-12-04': [30, 1, 1]}},

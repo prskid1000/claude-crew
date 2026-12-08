@@ -1,11 +1,11 @@
 """Dashboard files and live refresh (port of bossy/lib/dash_live.py; owner 2026-12-03, disk writes; kit-admin.md
 "Dashboard"): the cheap collectors both entry points share (dash_live), the local server's Runs refresh (update_dash_sections; bossy.py
-supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack), the
-shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
+supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack; Runs' folded
+group bodies in runs-lz.js, loaded on first open: lazy_split, LZ_JS), the shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
-Sections: L15 collect · L97 json · L180 files · L300 rows · L357 live
+Sections: L15 collect · L97 json · L180 files · L399 rows · L456 live
 """
-import json, os, re
+import collections, json, os, re
 import os.path as osp
 
 from _kit import config, jsonio, paths
@@ -182,24 +182,86 @@ def boot_js(layout):
     """Render dashboard boot JS wiring sections, tooltips, and page title."""
     lj = _js(layout).replace('<', '\\u003c')
     return ("(function(){var L=" + lj + ",S=window.KC_SEC;function ex(s){var t=s[1];return s[0].replace(/ data-ti=(\\d+)/g,function(m,i){return \" title='\"+t[+i]+\"'\"})"
+            ".replace(/<td class=tds data-tx=(\\d+)><\\/td>/g,function(m,i){return '<td class=tds>'+t[+i]+'</td>'})"
             ".replace(/\\uE000(\\d+)\\uE001/g,function(m,n){return new Array(+n+1).join('<i></i>')})}"
             "document.write(L.replace(/<!--kc:(\\w+)-->/g,function(m,n){return S[n]?ex(S[n]):\"<p class='m kc-miss'>\"+n+\": no data yet (the next sweep writes it)</p>\"}));"
-            "var k=document.getElementById('kc-title');if(k)document.title=k.textContent})()")
+            "var k=document.getElementById('kc-title');if(k)document.title=k.textContent;window.KC_EX=ex})();" + LZ_JS)
 
 
 def sec_pack(html):
-    """ConvertTo-KitSecPack: tooltips into one map (title='x' -> data-ti=<n>), idle heat cell runs -> U+E000 n U+E001."""
+    """ConvertTo-KitSecPack: tooltips into one map (title='x' -> data-ti=<n>), a repeated table text cell into the same map
+    (<td class=tds>x</td> -> data-tx=<n>: Tuning's per-scope rows), idle heat cell runs -> U+E000 n U+E001."""
     ix, tl = {}, []
 
-    def ti(m):
-        v = m.group(1)
+    def at(v):
         if v not in ix:
             ix[v] = len(tl)
             tl.append(v)
-        return f' data-ti={ix[v]}'
-    h = re.sub(r" title='([^']{24,})'", ti, html)
+        return ix[v]
+    h = re.sub(r" title='([^']{24,})'", lambda m: f' data-ti={at(m.group(1))}', html)
+    rep = collections.Counter(re.findall(r'<td class=tds>([^<]{24,})</td>', h))
+    h = re.sub(r'<td class=tds>([^<]{24,})</td>', lambda m: f'<td class=tds data-tx={at(m.group(1))}></td>' if rep[m.group(1)] > 1 else m.group(0), h)
     h = re.sub(r'(?:<i></i>){2,}', lambda m: f'{len(m.group(0)) // 7}', h)
     return {'h': h, 't': tl}
+
+
+LAZY = ('runs',)   # sections whose folded groups load on first open (<name>-lz.js): Runs was 4.4 MB, mostly folded rows
+LAZY_MIN = 2000   # a smaller folded body stays inline
+
+
+def lazy_split(html, min_len=LAZY_MIN):
+    """Each folded row group's body (div class 'rgg ... cl' with data-g, after its first row) -> (html with the body left
+    out: data-lz=1 on the group, <!--lz--> where the body was, {gid: body}); nested folded groups split the same way."""
+    out, st, bodies, pos = [[]], [], {}, 0
+    for m in re.finditer(r'<div\b[^>]*>|</div>', html):
+        out[-1].append(html[pos:m.start()])
+        pos, t = m.end(), m.group(0)
+        if t != '</div>':
+            g = re.match(r"<div class='rgg\b[^']*\bcl'[^>]* data-g='([^']+)'", t)
+            if st and st[-1][0] == 'lz':   # a folded group's first child: its row, kept inline
+                st[-1][0] = 'row'
+            st.append(['lz', g.group(1), len(out[-1])] if g else ['div'])
+            out[-1].append(t)
+            continue
+        fr = st.pop() if st else ['div']
+        if fr[0] == 'lzb':
+            body = ''.join(out.pop())
+            if len(body) >= min_len:
+                out[-1][fr[2]] = out[-1][fr[2]].replace(' data-g=', ' data-lz=1 data-g=', 1)
+                bodies[fr[1]] = body
+                body = '<!--lz-->'
+            out[-1].append(body)
+        out[-1].append(t)
+        if fr[0] == 'div' and st and st[-1][0] == 'row':   # the row closed: the rest is the body
+            st[-1][0] = 'lzb'
+            out.append([])
+    out[-1].append(html[pos:])
+    while len(out) > 1:   # unbalanced html: keep every byte
+        tail = ''.join(out.pop())
+        out[-1].append(tail)
+    return ''.join(out[0]), bodies
+
+
+def lazy_fill(html, bodies):
+    """lazy_split undone: each <!--lz--> gets its group's body back (nested too)."""
+    if not bodies:
+        return html
+    rx = re.compile(r" data-lz=1 data-g='([^']*)'(.*?)<!--lz-->", re.S)
+    fill = lambda h: rx.sub(lambda m: f" data-g='{m.group(1)}'{m.group(2)}{fill(bodies.get(m.group(1), ''))}", h)
+    return fill(html)
+
+
+LZ_JS = r"""(function(){var d=document,Z={},W={};window.kcLz=function(n,m,t){Z[n]=[m,t];var p=W[n]||[];W[n]=0;p.forEach(function(f){f()})};
+function sn(g){var s=g.closest('details.sec');return s?s.id.slice(4):''}
+function need(n,f){if(Z[n])return f(0);if(W[n])return W[n].push(f);W[n]=[f];var s=d.createElement('script');s.src='/supervise-data/'+n+'-lz.js';s.onerror=function(){W[n]=0};d.head.appendChild(s)}
+function rs(x){var v=null;try{v=localStorage.getItem('kc-'+x.dataset.g)}catch(e){}if(v===null)return;x.classList.toggle('cl',v=='1');var b=x.querySelector(':scope>.gk .rtg,:scope>.gk .rgb');if(b)b.setAttribute('aria-expanded',v!='1')}
+function put(g,all){var z=Z[sn(g)],h=z&&z[0][g.dataset.g];if(!g.hasAttribute('data-lz'))return;g.removeAttribute('data-lz');
+ g.insertAdjacentHTML('beforeend',h==null?"<p class='m kc-miss'>newer data: reload the page</p>":KC_EX([h,z[1]]));g.querySelectorAll('.rgg[data-g]').forEach(rs);
+ g.querySelectorAll('.rgg[data-lz]').forEach(function(x){if(all||!x.classList.contains('cl'))put(x,all)})}
+function fill(g,all){need(sn(g),function(){put(g,all)})}
+d.addEventListener('click',function(x){var b=x.target.closest('.rtg,.rgb'),g=b&&b.closest('.rgg');if(g&&g.hasAttribute('data-lz'))fill(g)},true);
+var q;function fq(){q=d.getElementById('q');if(!q||!q.value)return;var g=d.querySelector('.rgg[data-lz]'),n=g&&sn(g),s=d.getElementById('sec-'+n);if(g)need(n,function(a){var x;while(x=s.querySelector('.rgg[data-lz]'))put(x,1);if(a!==0)q.dispatchEvent(new Event('input'))})}
+d.addEventListener('input',function(x){if(x.target.id=='q')fq()},true);d.addEventListener('DOMContentLoaded',function(){d.querySelectorAll('.rgg[data-lz]:not(.cl)').forEach(function(g){fill(g)});fq()})})()"""
 
 
 def dash_shell():
@@ -227,12 +289,18 @@ def write_dash_files(j, d, only=()):
         w['n'] += 1
         w['b'] += len(by)
     for sk, html in pt['secs'].items():
-        tm = sec_pack(lane(html))
+        html = lane(html)
+        if sk in LAZY:   # the bodies first: a page that loads the new section finds its groups
+            html, bodies = lazy_split(html)
+            gids = list(bodies)
+            lz = sec_pack('\x00'.join(bodies[g] for g in gids))
+            put(osp.join(dd, f'{sk}-lz.js'), f"kcLz({_js(sk)},{_js(dict(zip(gids, lz['h'].split(chr(0)))))},{_js(lz['t'])})")
+        tm = sec_pack(html)
         put(osp.join(dd, f'{sk}.js'), f"kcSec({_js(sk)},{_js(tm['h'])},{_js(tm['t'])})")
     put(osp.join(dd, 'index.html'), lane(pt['shell']))   # every refresh: a kit update's CSS / JS reaches the page with its new sections
     if not only or _OUT:
         for f in os.listdir(dd):   # a section the shell no longer loads
-            if f.endswith('.js') and f[:-3] not in pt['names']:
+            if f.endswith('.js') and re.sub(r'-lz$', '', f[:-3]) not in pt['names']:
                 try:
                     os.remove(osp.join(dd, f))
                 except OSError:
@@ -258,13 +326,44 @@ def unpack_sec(text):
         return None
     t = json.loads(m.group(3))
     h = re.sub(r' data-ti=(\d+)', lambda x: f" title='{t[int(x.group(1))]}'", json.loads(m.group(2)))
+    h = re.sub(r'<td class=tds data-tx=(\d+)></td>', lambda x: f'<td class=tds>{t[int(x.group(1))]}</td>', h)
     return json.loads(m.group(1)), re.sub('(\\d+)', lambda x: '<i></i>' * int(x.group(1)), h)
 
 
+def unpack_lz(text):
+    """A lazy file's text (kcLz(name, {gid: body}, tooltips)) -> (name, {gid: body with tooltips and idle cells back}) or None."""
+    if not (text or '').startswith('kcLz(') or not text.endswith(')'):
+        return None
+    try:
+        dec, i, parts = json.JSONDecoder(), 5, []
+        for _ in range(3):
+            o, i = dec.raw_decode(text, i)
+            parts.append(o)
+            i += 1
+    except ValueError:
+        return None
+    n, bodies, t = parts
+    gids = list(bodies)   # one unpack for all: the bodies share one tooltip map
+    hs = unpack_sec(f"kcSec({_js(n)},{_js(chr(0).join(bodies[g] for g in gids))},{_js(t)})")[1].split(chr(0))
+    return n, dict(zip(gids, hs))
+
+
+def secs_with_lazy(get, names):
+    """{section: html with its lazy bodies back} via get(<file name>) -> text or None (a folder or the served page)."""
+    out = {}
+    for n in names:
+        x = unpack_sec(get(f'{n}.js') or '')
+        if x:
+            lz = unpack_lz(get(f'{n}-lz.js') or '') if n in LAZY else None
+            out[x[0]] = lazy_fill(x[1], lz[1]) if lz else x[1]
+    return out
+
+
 def read_dash_secs(dd=None):
-    """{section: its html} from the section files."""
+    """{section: its html} from the section files (lazy bodies back in place)."""
     dd = dd or osp.dirname(dash_shell())
-    return dict(x for x in (unpack_sec(jsonio.read_text(osp.join(dd, f))) for f in os.listdir(dd) if f.endswith('.js')) if x)
+    get = lambda f: jsonio.read_text(osp.join(dd, f)) if osp.isfile(osp.join(dd, f)) else None
+    return secs_with_lazy(get, [f[:-3] for f in os.listdir(dd) if f.endswith('.js') and not f.endswith('-lz.js')])
 
 
 def sec_fields(html):
@@ -294,7 +393,7 @@ def read_dash_page(html=None):
     mm = re.search(r'var L=("(?:[^"\\]|\\.)*")', sh)
     lay = json.loads(mm.group(1)) if mm else ''
     body = re.sub(r'<!--kc:(\w+)-->', lambda x: sec.get(x.group(1), ''), lay)
-    return re.sub(r"(?s)<noscript>This page.*?var k=document.getElementById\('kc-title'\);if\(k\)document.title=k.textContent\}\)\(\)</script>", lambda _m: body, sh)
+    return re.sub(r"(?s)<noscript>This page.*?var k=document.getElementById\('kc-title'\);if\(k\)document.title=k.textContent(?:;window\.KC_EX=ex)?\}\)\(\).*?</script>", lambda _m: body, sh)
 
 
 # ---- rows: ended runs' rendered rows and step tables, kept between renders (<cache>/runs-rows.jsonl, one {k, h} line per block)
@@ -389,7 +488,13 @@ def served_dupes(url):
     import urllib.request
     base = re.match(r'http://127\.0\.0\.1:\d+/', url).group(0)
     get = lambda p: urllib.request.urlopen(base + p, timeout=30).read().decode('utf-8')
-    return section_dupes(dict(x for x in (unpack_sec(get(f'supervise-data/{n}.js')) for n in re.findall(r'/supervise-data/(\w+)\.js', get(''))) if x))
+
+    def get_f(f):
+        try:
+            return get(f'supervise-data/{f}')
+        except OSError:   # no lazy file: nothing folded was big enough
+            return None
+    return section_dupes(secs_with_lazy(get_f, re.findall(r'/supervise-data/(\w+)\.js', get(''))))
 
 
 if __name__ == '__main__':   # kitbag.py ui-check: python -X utf8 -m bossy.lib.dash_live dupes <served url> -> one JSON line [[field, [sections]]]
