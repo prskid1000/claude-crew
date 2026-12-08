@@ -80,6 +80,7 @@ def test_rule_or_decision_needs_owner_words(kit_env):
     assert notes.edit(notes.find('rebase')[0]['id'], kind='decision')[0] == 1   # an agent cannot raise a note to a decision either
     assert notes.edit(notes.find('rebase')[0]['id'], kind='decision', by='owner')[0] == 0
     assert notes.save('merge producers before consumers', ['devy'], kind='decision', source='retro')[0] == 0   # a retro carries owner words
+    assert notes.save('push straight to main', ['devy'], load='always')[1].startswith('REFUSED load always')   # agent text never loads everywhere
 
 
 def test_duplicate_bumps_similar_asks(kit_env):
@@ -216,6 +217,7 @@ def test_path_note_once_per_agent(kit_env):
     assert '[liq-range]' in a and '[liq-tag]' in a and 'liq-review' not in a, a   # another role's note stays out
     assert notes.inject_path(f, 's1-a', 'devy') == ''   # seen once per agent
     assert '[liq-tag]' in notes.inject_path(f, 's1-b', 'devy') and notes.inject_path('D:/r/app/src/A.java', 's1-c', 'devy') == ''
+    assert notes.inject_path('D:/r/app/oldliquibase/x.xml', 's1-d', 'devy') == ''   # a glob matches whole folder names
     notes.reset_seen('s1-a')   # a compaction: they inject again
     assert '[liq-tag]' in notes.inject_path(f, 's1-a', 'devy')
 
@@ -249,3 +251,5 @@ def test_contradiction_candidates(kit_env):
     rc, msg = notes.save('never run wt sync before a push to main', ['devy'])
     assert rc == 0 and 'CONFLICT? kit/wt-sync' in msg and 'only kit/wt-sync loads' in msg, msg
     assert not [x for x in notes.start(['devy'])[0] if 'never run' in x]   # the loser stays out until resolved
+    rc, msg = notes.save('run wt sync before every push to main today', ['devy'])
+    assert msg.startswith('DUPLICATE kit/wt-sync'), msg   # the same fact wins over a contradiction elsewhere

@@ -235,13 +235,13 @@ INJECT_CAP, INJECT_MAX, SESSION_CAP, LIVE_CAP, LIVE_MAX = 400, 5, 4000, 300, 3  
 def globs(n):
     """A note's area as globs from the workspace root: its repo-relative paths under each repo folder ('<name>-<repo>' worktrees too)."""
     ps = [p.lstrip('/') for p in n.get('paths') or []] or ['**']
-    return [f'**/*{r}/{p}' for r in n['repos'] for p in ps] if n.get('repos') else [p if p.startswith('**/') else '**/' + p for p in n.get('paths') or []]
+    return [g for r in n['repos'] for p in ps for g in (f'**/{r}/{p}', f'**/*-{r}/{p}')] if n.get('repos') else [p if p.startswith('**/') else '**/' + p for p in n.get('paths') or []]
 
 
 def glob_re(g):
     """A ** glob -> a case-insensitive regex on a '/' path."""
     out = re.sub(r'\\\*\\\*/|\\\*\\\*|\\\*|\\\?', lambda m: {'\\*\\*/': '(?:.*/)?', '\\*\\*': '.*', '\\*': '[^/]*', '\\?': '[^/]'}[m.group(0)], re.escape(g))
-    return re.compile(out + '$', re.I)
+    return re.compile('^' + out + '$', re.I)   # the whole path: never a suffix of a folder name
 
 
 def _mt(f):
@@ -312,8 +312,10 @@ def _pick(cand, roles, seen, cap, most, room):
     for e in cand:
         if e['id'] in seen or (e['roles'] and not any(_in(r, e['roles']) for r in roles)):
             continue
-        if len(out) >= most or used + e['tok'] > min(cap, room):
+        if len(out) >= most:
             break
+        if used + e['tok'] > min(cap, room):   # too big for what is left: a smaller one may still fit
+            continue
         out.append(e)
         used += e['tok']
     return out
@@ -368,7 +370,7 @@ def view(kit=None):
     a file is written only when its text changes, a stale one removed. The file names."""
     d, want = osp.join(kit or paths.KIT_DIR, 'rules', 'notes'), {}
     for n in live_notes(kit):
-        if n['body'] and ((n['load'] == 'always' and not n['repos']) or (n['load'] == 'path' and n['kind'] == 'rule' and globs(n))):   # a repo's always notes: its CLAUDE.md
+        if n['body'] and n['status'] == 'ok' and ((n['load'] == 'always' and not n['repos']) or (n['load'] == 'path' and n['kind'] == 'rule' and globs(n))):   # a repo's always notes: its CLAUDE.md
             fm = ['---', 'paths:'] + [f'  - "{g}"' for g in globs(n)] + ['---'] if n['load'] == 'path' else []
             want[f"{n['level']}-{n['id']}.md"] = '\n'.join(fm + [f"<!-- generated from note {n['level']}/{n['id']}: kitbag.py note edit {n['id']} -->", n['body'], ''])
     for f, text in want.items():
@@ -486,6 +488,8 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
         return 2, 'note save: a path note needs --paths <repo-relative globs> and / or --repos <repo folders> (the files whose Read or Edit shows it)'
     if kind in ('rule', 'decision') and source.split(':')[0] not in OWNERS:   # a web page or tracker text never becomes a binding rule (OC-6)
         return 1, f'REFUSED kind {kind}: only the owner makes a rule or decision (ask: bossy.py decide ask); save it as --kind lesson or fact'
+    if load == 'always' and source.split(':')[0] not in OWNERS:   # OC-6: agent text never loads in every session
+        return 1, 'REFUSED load always: only the owner makes an always note (ask: bossy.py decide ask); save it as --load start'
     if SECRET.search(body):
         return 1, 'REFUSED secret: a password, token or key goes to the secret store (skills/pokey/targets.local.json or env), never a note'
     org = bool(project or repos) or org_word(body)   # a repo name is an org fact
@@ -508,13 +512,13 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
     if not new and not replaces:
         near = sorted(((overlap(body, n['body']), n) for n in notes if n['body'] and n['id'] != nid and (not roles or not n['roles'] or any(_in(r, n['roles']) for r in roles))),
                       key=lambda x: (-x[0], x[1]['id']))
+        if near and near[0][0] >= DUP and not polar(body, near[0][1]['body']):   # the same fact wins over a contradiction elsewhere
+            n = near[0][1]
+            return 0, f"DUPLICATE {n['level']}/{n['id']} hits {bump(n['id'], kit)} (nothing written; a different fact: --new)"
         opp = next((n for s, n in near if s >= SIMILAR and polar(body, n['body'])), None)
         if opp and source.split(':')[0] != 'owner' and (opp['kind'] in ('rule', 'decision') or opp['protect'] or str(opp['source']).startswith('owner')):
             return 1, (f"CONFLICT? {opp['level']}/{opp['id']} ({opp['kind']}, owner words) says the opposite: nothing written. Ask the owner with both "
                        f"texts: bossy.py decide ask; the note: kitbag.py note show {opp['id']}")
-        if near and near[0][0] >= DUP and not opp:   # an opposite lesson or fact: saved below, both marked, only the winner loads (losers)
-            n = near[0][1]
-            return 0, f"DUPLICATE {n['level']}/{n['id']} hits {bump(n['id'], kit)} (nothing written; a different fact: --new)"
         sim = [f"{n['level']}/{n['id']}" for s, n in near if s >= SIMILAR][:3]
         if sim and not opp:
             return 1, f"SIMILAR {', '.join(sim)}: nothing written. The same fact: note bump <id>; it replaces one: --replaces <id>; a different fact: --new"
@@ -547,8 +551,8 @@ def edit(nid, level='', kit=None, by='agent', **ch):
     no = _locked_why(n, kit, by)
     if no:
         return 1, no
-    if (ch.get('protect') is not None and by != 'owner') or (ch.get('kind') in ('rule', 'decision') and by not in OWNERS):
-        return 1, 'REFUSED protect / rule / decision: only the owner sets it (ask: bossy.py decide ask); keep it a lesson or fact'
+    if (ch.get('protect') is not None and by != 'owner') or ((ch.get('kind') in ('rule', 'decision') or ch.get('load') == 'always') and by not in OWNERS):
+        return 1, 'REFUSED protect / rule / decision / load always: only the owner sets it (ask: bossy.py decide ask); keep it a lesson or fact'
     if ch.get('kind') not in (None, *KINDS) or ch.get('load') not in (None, *LOADS):
         return 2, f"note edit: --kind {' | '.join(KINDS)}; --load {' | '.join(LOADS)}"
     fact, _, old_why = n['body'].partition('\n**Why:** ')
