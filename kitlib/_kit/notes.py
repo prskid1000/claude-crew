@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note, <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L257 hook · L412 write · L676 tidy · L717 migrate · L952 render"""
+Sections: L16 model · L161 select · L316 hook · L471 write · L744 tidy · L785 migrate · L1020 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -17,7 +17,7 @@ from _kit import config, jsonio, log, paths, proc
 LEVELS = ('kit', 'org', 'project', 'user', 'machine')   # low -> high; org and project: the private org repo only; user, machine: never pushed
 KINDS = ('rule', 'decision', 'lesson', 'fact', 'preference')   # rank order
 LOADS = ('always', 'start', 'path', 'find')
-LISTS = ('roles', 'phases', 'repos', 'paths', 'conflicts')   # repos: repo folder names; paths: repo-relative globs; conflicts: ids an open contradiction pairs it with
+LISTS = ('roles', 'phases', 'repos', 'paths', 'conflicts', 'when')   # repos: repo folder names; paths: repo-relative globs; conflicts: ids an open contradiction pairs it with; when: setting conditions (AND)
 PHASES = ('code', 'local', 'ship')
 START_CAP, START_MAX, ROLE_CAP = 2500, 25, 40   # step-0 tokens (default of notes.cap.start) and notes; start notes one role matches per level
 DUP, SIMILAR = 0.6, 0.35   # word-set overlap: the same fact / a near one
@@ -171,6 +171,62 @@ def matches(n, roles=(), phase='', projects=()):
             and (not n['project'] or not projects or _in(n['project'], projects)))
 
 
+WHEN = re.compile(r'^([\w.-]+)\s*(!?=)\s*(\S.*)$')   # <key>=<v>[|<v>] or <key>!=<v>[|<v>]; * = any value set
+
+
+def when_parse(c):
+    """One `when` condition -> (key, negated, values), None when it does not parse."""
+    m = WHEN.match(str(c).strip())
+    return (m.group(1), m.group(2) == '!=', [v.strip().lower() for v in m.group(3).split('|') if v.strip()]) if m else None
+
+
+def _defaults(kit=None):
+    """(registry steps, kit.example.json): where a `when` key's default comes from when no layer sets it."""
+    k = kit or paths.KIT_DIR
+    reg, ex = (jsonio.read_json(osp.join(k, 'kitlib', *p), {}) for p in (('bossy', 'steps.registry.json'), ('crafty', 'kit.example.json')))
+    reg = reg.get('steps') if isinstance(reg, dict) else None
+    return (reg if isinstance(reg, dict) else {}), (ex if isinstance(ex, dict) else {})
+
+
+def when_value(key, kit=None, over=None):
+    """A `when` key's value: the overlay (a mode, a run's snapshot), the config layers, the registry default, the kit.example.json sample; None = unreadable."""
+    if over and key in over:
+        return over[key]
+    try:
+        v = config.setting(key, None, kit)
+        if v is None:
+            reg, ex = _defaults(kit)
+            v = reg[key].get('default') if isinstance(reg.get(key), dict) else config.cfg_at(ex, key)
+    except Exception:   # a broken layer never hides a note (fail-open)
+        return None
+    return v
+
+
+def when_check(n, kit=None, over=None):
+    """(loads?, keys it could not read): every condition holds (AND), one value is enough (OR); an unparsable condition or
+    an unreadable key loads the note (fail-open, owner 2026-12-08)."""
+    miss = []
+    for c in n.get('when') or []:
+        p = when_parse(c)
+        v = when_value(p[0], kit, over) if p else None
+        if v is None:
+            miss.append(p[0] if p else str(c))
+            continue
+        low = lambda x: 'true' if x is True else 'false' if x is False else str(x).lower()
+        have = [k.lower() for k, x in v.items() if x] if isinstance(v, dict) else [low(x) for x in v] if isinstance(v, list) else [low(v)]
+        hit = any(h not in ('', 'none', 'false') for h in have) if p[2] == ['*'] else any(w in have for w in p[2])
+        if hit == p[1]:
+            return False, miss
+    return True, miss
+
+
+def when_refused(when, load):
+    """Why a `when` list is refused ('' = fine): each condition parses; only a start note has one (step 0 checks it)."""
+    bad = [c for c in when or [] if not when_parse(c)]
+    return (f"--when {', '.join(bad)}: <key>=<value>[|<value>] or <key>!=<value>[|<value>], several comma-separated (AND)" if bad
+            else '--when needs --load start (step 0 checks it)' if when and load != 'start' else '')
+
+
 def kit_ws(kit=None):
     """The workspace the kit serves: the folder holding its main clone."""
     return ws_norm(osp.dirname(paths.main_clone(kit or paths.KIT_DIR)))
@@ -198,7 +254,7 @@ def rank(n, u, phase='', projects=()):
 
 def scope_text(n):
     return ' '.join(x for x in [','.join(n['roles']), '[' + '|'.join(n['phases']) + ']' if n['phases'] else '', n['project'], ','.join(n.get('repos') or []),
-                                ','.join(n.get('paths') or []), n.get('workspace') or ''] if x) or 'any'
+                                ','.join(n.get('paths') or []), n.get('workspace') or '', ' & '.join(n.get('when') or [])] if x) or 'any'
 
 
 def line(n, u):
@@ -217,16 +273,19 @@ def start_cap(kit=None):
     return v if v > 0 else START_CAP
 
 
-def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX, ws=''):
-    """(lines step 0 prints, notes cut by the cap): start notes of the roles that load in folder <ws> (default: the kit's workspace), ranked."""
+def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX, ws='', over=None):
+    """(lines step 0 prints, notes cut by the cap): start notes of the roles that load in folder <ws> (default: the kit's workspace) and whose
+    `when` holds (over: setting values that win, e.g. one mode's), ranked."""
     u = use(kit)
     top = live_notes(kit, ws)
-    cand = sorted((n for n in top if n['load'] == 'start' and n['body'] and matches(n, roles, phase, projects)),
+    chk = {n['id']: when_check(n, kit, over) for n in top if n.get('when')}
+    cand = sorted((n for n in top if n['load'] == 'start' and n['body'] and matches(n, roles, phase, projects) and chk.get(n['id'], (True,))[0]),
                   key=lambda n: rank(n, u, phase, projects))
     cap = start_cap(kit) if cap is None else cap
     out, used = [], 0
     for i, n in enumerate(cand):
-        ln = line(n, u)
+        miss = chk.get(n['id'], (True, []))[1]
+        ln = line(n, u) + (f" · when: unreadable {', '.join(miss)}, loaded" if miss else '')
         if len(out) >= max_ or used + tok(ln) > cap:
             return out, cand[i:]
         out.append(ln)
@@ -234,24 +293,24 @@ def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX, ws='
     return out, []
 
 
-def start_text(roles, phase='', projects=(), kit=None, cap=None, ws=''):
+def start_text(roles, phase='', projects=(), kit=None, cap=None, ws='', over=None):
     """What `note inject --event start` prints ('' when the roles have no note)."""
-    out, cut = start(roles, phase, projects, kit, cap, ws=ws)
+    out, cut = start(roles, phase, projects, kit, cap, ws=ws, over=over)
     if not out and not cut:
         return ''
     more = [f"({len(cut)} more, lower rank: kitbag.py note find " + (f"--role {','.join(roles)})" if roles else '<words>)')] if cut else []
     return '\n'.join([f"## notes: {', '.join(roles) or ws}"] + out + more)
 
 
-def inject_start(roles, phase='', projects=(), kit=None, ws=''):
+def inject_start(roles, phase='', projects=(), kit=None, ws='', over=None):
     """The whole step-0 text (`note inject --event start`): the roles' start notes, rules first; START-BUDGET counts it.
     No roles: a session in folder <ws> outside the kit's workspace (its workspace notes and the person's and machine's)."""
-    return start_text(roles, phase, projects, kit, ws=ws)
+    return start_text(roles, phase, projects, kit, ws=ws, over=over)
 
 
-def protected_cut(roles, phase='', projects=(), kit=None):
+def protected_cut(roles, phase='', projects=(), kit=None, over=None):
     """Protected notes the start cap cuts for these roles (lint START-BUDGET: a protected rule is never cut silently)."""
-    return [n for n in start(roles, phase, projects, kit)[1] if n['protect']]
+    return [n for n in start(roles, phase, projects, kit, over=over)[1] if n['protect']]
 
 
 # ---- hook: path notes on Read / Edit, live notes after a tool call, compaction reset, the harness view
@@ -501,12 +560,16 @@ def polar(a, b):
 
 
 def save(text, roles=(), level='', kind='lesson', load='start', phases=(), project='', why='', nid='', source='agent', new=False, replaces='',
-         kit=None, check=None, repos=(), globs_=(), protect=False, workspace=''):
+         kit=None, check=None, repos=(), globs_=(), protect=False, workspace='', when=()):
     """(rc, message): one new note; a duplicate bumps the old one, a similar one asks --new or --replaces, an opposite one is a CONFLICT? candidate.
-    workspace: a user or machine fact of one folder outside the kit's workspace; protect: owner words only (never expire, only the owner edits)."""
+    workspace: a user or machine fact of one folder outside the kit's workspace; protect: owner words only (never expire, only the owner edits);
+    when: setting conditions a start note loads under (a mode-only rule)."""
     body = ' '.join(str(text or '').split()) + (f"\n**Why:** {' '.join(why.split())}" if why else '')
     if not body.strip():
         return 2, 'note save: no text'
+    no_when = when_refused(when, load)
+    if no_when:
+        return 2, f'note save: {no_when}'
     if kind not in KINDS or load not in LOADS or (level and level not in LEVELS) or any(p not in PHASES for p in phases):
         return 2, f"note save: --kind {' | '.join(KINDS)}; --load {' | '.join(LOADS)}; --level {' | '.join(LEVELS)}; --phase {' | '.join(PHASES)}"
     if load == 'start' and not roles:
@@ -559,7 +622,7 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
     if not re.fullmatch(r'[a-z0-9][a-z0-9-]{1,48}', nid):
         return 2, f'note save: --id is lowercase-kebab, 2 to 49 characters (not {nid!r})'
     d, pend = folder(level, project, kit)
-    n = dict(id=nid, kind=kind, load=load, roles=list(roles), phases=list(phases), repos=list(repos), paths=list(globs_), conflicts=[opp['id']] if opp else [],
+    n = dict(id=nid, kind=kind, load=load, roles=list(roles), phases=list(phases), repos=list(repos), paths=list(globs_), conflicts=[opp['id']] if opp else [], when=list(when),
              project=project, source=source, status='ok' if source.split(':')[0] in OWNERS else 'new', protect=bool(protect), created=today(), updated=today(), hits=1, body=body,
              workspace=osp.abspath(workspace).replace('\\', '/') if workspace else '')
     _write(osp.join(d, nid + '.md'), n)
@@ -589,6 +652,9 @@ def edit(nid, level='', kit=None, by='agent', **ch):
         return 1, 'REFUSED protect / rule / decision / load always: only the owner sets it (ask: bossy.py decide ask); keep it a lesson or fact'
     if ch.get('kind') not in (None, *KINDS) or ch.get('load') not in (None, *LOADS):
         return 2, f"note edit: --kind {' | '.join(KINDS)}; --load {' | '.join(LOADS)}"
+    no_when = when_refused(n.get('when') if ch.get('when') is None else ch['when'], ch.get('load') or n['load'])
+    if no_when:
+        return 2, f'note edit: {no_when}'
     fact, _, old_why = n['body'].partition('\n**Why:** ')
     fact = ' '.join(ch['text'].split()) if ch.get('text') else fact
     old_why = ' '.join(ch['why'].split()) if ch.get('why') else old_why
@@ -597,7 +663,7 @@ def edit(nid, level='', kit=None, by='agent', **ch):
         return 1, 'REFUSED secret: a password, token or key goes to the secret store, never a note'
     if n['level'] == 'kit' and (ch.get('project') or org_word(body)):
         return 1, 'REFUSED org term: a kit note is generic; save it at --level org'
-    n.update({k: v for k, v in ch.items() if k in ('kind', 'load', 'roles', 'phases', 'repos', 'paths', 'project', 'protect', 'status', 'area') and v is not None}, body=body, updated=today())
+    n.update({k: v for k, v in ch.items() if k in ('kind', 'load', 'roles', 'phases', 'repos', 'paths', 'project', 'protect', 'status', 'area', 'when') and v is not None}, body=body, updated=today())
     _write(n['path'], n)
     return 0, f"EDITED {n['level']}/{nid}"
 
@@ -624,8 +690,8 @@ def row(n, u):
     return f"{n['level']}/{n['id']} · {n['kind']} · {n['load']} · {scope_text(n)} · {hits(n, u)}× · " + ' '.join(n['body'].split()[:12])
 
 
-def find(words='', roles=(), level='', kind='', load='', status='', all_=False, kit=None):
-    """Notes that hold the words (most first), filtered by scope; all_ adds the lower notes a higher one replaces."""
+def find(words='', roles=(), level='', kind='', load='', status='', all_=False, kit=None, when=''):
+    """Notes that hold the words (most first), filtered by scope (when: a setting key their `when` names); all_ adds the lower notes a higher one replaces."""
     notes = load_all(kit)
     u, q = use(kit), [w.lower() for w in str(words).split()]
 
@@ -634,7 +700,8 @@ def find(words='', roles=(), level='', kind='', load='', status='', all_=False, 
         return sum(w in hay for w in q)
     pool = [n for n in (notes if all_ else winners(notes)[0])
             if (not roles or matches(n, roles)) and (not level or n['level'] == level) and (not kind or n['kind'] == kind)
-            and (not load or n['load'] == load) and (not status or n['status'] == status) and (not q or score(n))]
+            and (not load or n['load'] == load) and (not status or n['status'] == status) and (not q or score(n))
+            and (not when or any((when_parse(c) or ('',))[0] == when for c in n.get('when') or []))]
     return sorted(pool, key=lambda n: (-score(n), rank(n, u)))
 
 
@@ -655,6 +722,7 @@ def why(nid='', roles=(), phase='', projects=(), kit=None):
     if roles:
         no = ('load is ' + n['load'] if n['load'] != 'start' else 'empty body: it only switches a lower note off' if not n['body']
               else 'scope does not match: ' + scope_text(n) if not matches(n, roles, phase, projects)
+              else 'when does not hold: ' + ' & '.join(n['when']) if not when_check(n, kit)[0]
               else 'workspace ' + n['workspace'] if not ws_ok(n, kit_ws(kit), kit_ws(kit)) else 'cut by the cap' if n in cut else '')
         out.append(f"  step 0 of {','.join(roles)}: " + (f'no ({no})' if no else 'yes'))
     return out

@@ -5,9 +5,11 @@
   python -X utf8 kitlib/bossy/kitbag.py note save "<fact>" --role <a,b> [--why <reason>] [--level kit|org|project|user|machine] [--kind <k>] [--load <l>]
          [--phase <a,b>] [--project <p>] [--repos <a,b> --paths <repo-relative globs>] [--id <id>] [--source owner|retro|agent] [--new | --replaces <id>]
          [--protect (owner words)] [--workspace <dir> (a user or machine fact of one folder outside the kit's workspace)]
-  python -X utf8 kitlib/bossy/kitbag.py note find [<words>] | list [--count | --retired]   [--role --level --kind --load --new --all]
+         [--when <key>=<v>[|<v>],<key>!=<v> (a start note that loads only while the settings hold; unreadable: loads)]
+  python -X utf8 kitlib/bossy/kitbag.py note find [<words>] | list [--count | --retired]   [--role --level --kind --load --new --all --when <key>]
   python -X utf8 kitlib/bossy/kitbag.py note show <id> [--level <l>] · bump <id> · retire <id> --why "<why>" [--source owner]
-  python -X utf8 kitlib/bossy/kitbag.py note edit <id> [--text --why --kind --load --role --phase --project --repos --paths --area --protect | --no-protect --ok] [--source owner]
+  python -X utf8 kitlib/bossy/kitbag.py note edit <id> [--text --why --kind --load --role --phase --project --repos --paths --area --when | --no-when
+         --protect | --no-protect --ok] [--source owner]
   python -X utf8 kitlib/bossy/kitbag.py note why [<id>] [--role <a,b> --phase <p> --project <p>]   # what loads at step 0, what the cap cut
   python -X utf8 kitlib/bossy/kitbag.py note fold (a kit worktree, /tidy) · push (the org repo's notes/) · migrate kit|org | memory [<dir>] | repo <spec.json> (one-shot)
   python -X utf8 kitlib/bossy/kitbag.py note render <repo folder> [--check] [--repo <name>]   # CLAUDE.md (<= 2 KB) + area files from its notes
@@ -19,7 +21,7 @@ machine; --level kit refuses an org term. A kit note saved on the live clone wai
 /tidy folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
 term, secret, a rule or decision not from the owner: bossy.py decide ask).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L28 cli · L127 lint
+Sections: L30 cli · L130 lint
 """
 import os
 import os.path as osp
@@ -27,8 +29,8 @@ import sys
 
 # ---- cli: kitbag.py note <verb>
 VALUED = {'--event', '--role', '--phase', '--project', '--repos', '--paths', '--level', '--kind', '--load', '--id', '--source', '--replaces', '--why', '--text', '--repo', '--area',
-          '--workspace'}
-SWITCHES = {'--new', '--all', '--count', '--retired', '--protect', '--no-protect', '--ok', '--check'}
+          '--workspace', '--when'}
+SWITCHES = {'--new', '--all', '--count', '--retired', '--protect', '--no-protect', '--ok', '--check', '--no-when'}
 
 
 def _list(v):
@@ -69,12 +71,12 @@ def cmd_note(a):
         return done(notes.save(' '.join(args), roles, s('--level'), s('--kind') or 'lesson', s('--load') or 'start', _list(flags.get('--phase')),
                                s('--project'), s('--why'), s('--id'), s('--source') or 'agent', '--new' in flags, s('--replaces'),
                                check=_note_check(KIT_DIR), repos=_list(flags.get('--repos')), globs_=_list(flags.get('--paths')),
-                               protect='--protect' in flags, workspace=s('--workspace')))
+                               protect='--protect' in flags, workspace=s('--workspace'), when=_list(flags.get('--when'))))
     if verb in ('find', 'list'):
         if '--retired' in flags:
             print('\n'.join(x for x in notes.retired()[-50:] if all(w.lower() in x.lower() for w in args)) or 'no retired notes')
             return 0
-        found = notes.find(' '.join(args), roles, s('--level'), s('--kind'), s('--load'), 'new' if '--new' in flags else '', '--all' in flags)
+        found = notes.find(' '.join(args), roles, s('--level'), s('--kind'), s('--load'), 'new' if '--new' in flags else '', '--all' in flags, when=s('--when'))
         if '--count' in flags:
             for lv in notes.LEVELS:
                 per = [n for n in found if n['level'] == lv]
@@ -120,6 +122,7 @@ def cmd_note(a):
     ch = dict(text=s('--text'), why=s('--why'), kind=s('--kind') or None, load=s('--load') or None, roles=roles or None,
               phases=_list(flags.get('--phase')) or None, project=s('--project') or None, area=notes.proj_slug(s('--area')) if '--area' in flags else None,
               repos=_list(flags.get('--repos')) or None, paths=_list(flags.get('--paths')) or None,
+              when=[] if '--no-when' in flags else _list(flags.get('--when')) or None,
               protect=True if '--protect' in flags else False if '--no-protect' in flags else None, status='ok' if '--ok' in flags else None)
     return done(notes.edit(nid, s('--level'), by=by, **ch))
 
@@ -134,7 +137,7 @@ def lint_hook(k, problems, flags):
         bad = ('no front matter with an id' if not n else f"id {n['id']} is not the file name" if f != f"notes/{n['id']}.md"
                else f"kind {n['kind']}" if n['kind'] not in notes.KINDS else f"load {n['load']}" if n['load'] not in notes.LOADS
                else 'a start note without roles' if n['load'] == 'start' and not n['roles'] else 'a path note without paths' if n['load'] == 'path' and not n['paths']
-               else 'a kit note with a project or repos' if n['project'] or n['repos'] else '')
+               else 'a kit note with a project or repos' if n['project'] or n['repos'] else notes.when_refused(n['when'], n['load']))
         if bad:
             problems.append(('NOTE-SCHEMA', f, f'{bad}: kitbag.py note save / edit write the shape'))
             continue
