@@ -103,7 +103,7 @@ def scope_rec(kit_conf, capsys):
     from _kit import jsonio
     import re
     kit_conf({'tracker': {'branchRx': r'(?i)(?P<id>T-\d+)'}})
-    jsonio.update_tracking(lambda t: t['tasks'].update({'T-7': {'task': 'T-7', 'mrs': ['svc!12']}, 'T-8': {'task': 'T-8', 'mrs': ['svc!13']}}))
+    jsonio.update_tracking(lambda t: t['tasks'].update({'T-7': {'task': 'T-7', 'mrs': ['svc!12', 'svc!20']}, 'T-8': {'task': 'T-8', 'mrs': ['svc!13', 'svc!20']}}))
 
     def rec(item):
         decide.decide('record', gate='scope', item=item, question='Allow X.java?', answer='yes', source='chat', no_publish=True)
@@ -112,21 +112,26 @@ def scope_rec(kit_conf, capsys):
 
 
 def test_scope_word_counts_for_task_branch_and_mr(scope_rec):
-    """dec-still-14 / dec-guest-prices: a scope word on a task id, its branch or its MR counts for the other two, never another task's."""
+    """dec-still-14 / dec-guest-prices: a scope word on a task id, its branch or its MR counts for the other two, never another task's
+    (svc!20 sits under both tasks: no hop through it)."""
     chk = lambda did, **k: decide.decide('check', id_=did, gate='scope', max_hours=720, **k)
     a, b = scope_rec('T-7'), scope_rec('https://h/g/svc/-/merge_requests/13')
     assert [chk(a, item='f/T-7-fix-x'), chk(a, mrs=['svc!12']), chk(a, item='https://h/g/svc/-/merge_requests/12')] == [0, 0, 0]
-    assert [chk(a, item='f/T-8-other'), chk(a, mrs=['svc!13'])] == [1, 1]
+    assert [chk(a, item='f/T-8-other'), chk(a, mrs=['svc!13']), chk(a, item='T-8')] == [1, 1, 1]
     assert [chk(b, item='T-8'), chk(b, item='f/T-8-other'), chk(b, item='T-7')] == [0, 0, 1]
 
 
-def test_scope_answer_links_the_existing_word(scope_rec, capsys):
-    """A scope ask answered with an option whose quoted text says "No merge." links the owner's word already on the MR."""
+@pytest.mark.parametrize('answer,linked', [('A: {did} (owner scope word)', True), ('A', True), ('B', False)])
+def test_scope_answer_links_the_existing_word(scope_rec, capsys, answer, linked):
+    """A scope ask links the owner's word already on the MR: named (even when the label quotes "No merge."), or unnamed on a
+    non-deny pick; a split pick links none."""
     from _kit import jsonio, paths
     import os.path as osp
     did = scope_rec('https://h/g/svc/-/merge_requests/12')
     ask = {'id': 'dec-ask-1', 'kind': 'decision', 'status': 'pending', 'item': 'f/T-7-fix-x', 'agent': 'nobody', 'run': 'r',
-           'question': 'Files outside the area paths: record the scope word?', 'options': [{'key': 'A', 'label': 'merge by hand (devy: No merge.)'}]}
+           'question': 'Files outside the area paths: record the scope word?', 'options': [{'key': 'A', 'label': 'merge by hand (devy: No merge.)'
+           if '{did}' in answer else 'record the scope word'}, {'key': 'B', 'label': 'split it into its own MR'}]}
     jsonio.write_state(osp.join(paths.kit_path('decisions'), 'dec-ask-1.json'), ask, 2)
-    assert decide.decide('answer', id_='dec-ask-1', answer=f'A: {did} (owner scope word)', no_publish=True) == 0
-    assert f'SCOPE WORD {did} ' in capsys.readouterr().out and jsonio.read_json(osp.join(paths.kit_path('decisions'), 'dec-ask-1.json'))['scopeId'] == did
+    assert decide.decide('answer', id_='dec-ask-1', answer=answer.format(did=did), no_publish=True) == 0
+    out, rec = capsys.readouterr().out, jsonio.read_json(osp.join(paths.kit_path('decisions'), 'dec-ask-1.json'))
+    assert (f'SCOPE WORD {did} ' in out, rec.get('scopeId') == did) == (linked, linked)

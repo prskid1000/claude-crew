@@ -65,7 +65,7 @@ const cases = JSON.parse(process.argv[3]), res = []
 const run = async (c) => {
   const steps = []
   const body = `${d}\nconst A = ${JSON.stringify(c.A || {})}, CFG = ${JSON.stringify(c.CFG || {})}, RUN = 'run-1', ORCH = 'bossy.py', say = () => {}, ls = (x) => [].concat(x || []), nu = (u) => u, repoNames = () => ['svc'], AREA_TASK = {}, fallbackOk = () => false
-const runStep = async (cmd) => { steps.push(cmd); const m = /decide (record|check)/.exec(cmd), id = /-Id (\\S+)/.exec(cmd); return { output: m[1] === 'record' ? (WORDS.record || 'REFUSED') : !id ? (WORDS.found ? 'WORD ' + WORDS.found + ' (proof run-1)' : 'NO-WORD') : (WORDS.ok.includes(id[1]) ? 'WORD ' + id[1] : 'NO-WORD') } }
+const runStep = async (cmd) => { steps.push(cmd); const m = /decide (record|check)/.exec(cmd), id = /-Id (\\S+)/.exec(cmd); return { output: m[1] === 'record' ? (WORDS.record || 'REFUSED') : !id ? (WORDS.found ? 'WORD ' + WORDS.found + ' (proof run-1) | question: ' + WORDS.q : 'NO-WORD') : (WORDS.ok.includes(id[1]) ? 'WORD ' + id[1] : 'NO-WORD') } }
 ${src.slice(a, b)}
 return mergeHeld(LT, AG, { mrs: [] })`
   const fn = new (Object.getPrototypeOf(async function () {}).constructor)('steps', 'WORDS', 'LT', 'AG', body)
@@ -85,7 +85,10 @@ CASES = [   # (case, held, the decide calls in order)
      ['decide check -Id dec-wrong', 'decide check -Gate proof', 'decide record -Rule rule-x', 'decide check -Id dec-made-1']),
     ({'lt': NONE, 'words': {'ok': []}}, True, ['decide check -Gate proof']),
     # a waiver recorded on the area's task or run (dec-review-only-92) that the devy never copied: found, no rule needed
-    ({'lt': NONE, 'words': {'ok': ['dec-found-1'], 'found': 'dec-found-1'}}, False, ['decide check -Gate proof', 'decide check -Id dec-found-1']),
+    ({'lt': NONE, 'words': {'ok': ['dec-found-1'], 'found': 'dec-found-1', 'q': 'Review-only finish: waive the local lane proof?'}}, False,
+     ['decide check -Gate proof', 'decide check -Id dec-found-1']),
+    # another proof-gate word on the task (dec-merged-bug: a repro gate override) is no local-test waiver
+    ({'lt': NONE, 'words': {'ok': ['dec-found-1'], 'found': 'dec-found-1', 'q': 'merged with the bug-repro gate overridden'}}, True, ['decide check -Gate proof']),
     ({'lt': NONE, 'CFG': {'localWaiverRule': 'rule-x'}, 'words': {'ok': []}}, True, ['decide check -Gate proof', 'decide record -Rule rule-x']),
     ({'lt': NONE, 'ag': {'kind': 'doc'}, 'words': {'ok': []}}, False, []),
 ]

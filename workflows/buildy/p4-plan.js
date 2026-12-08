@@ -92,8 +92,10 @@ async function ruleWaiver(lt, a, r) {
 async function noneWordOk(a, r, id) {
  const its = [a.id, a.task, AREA_TASK[a.id], a.branch, ...ls(a.branches), ...String(a.items).split(','), RUN, ...r.mrs.flatMap((x) => repoNames(x).map((n) => `${n}!${(/(\d+)\/?$/.exec(nu(x.url)) || [])[1]}`))]
  const out = String(((await runStep(`python -X utf8 ${ORCH} decide check ${id ? `-Id ${id} -Gate 'merge,scope,other,proof'` : '-Gate proof'} -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD' })) || {}).output || '').trim()
- if (!/^WORD /.test(out)) say(a, `localTest NONE, ${id ? `decisionId ${id} refused` : 'no recorded proof word'} (${out.slice(0, 200)})`)
- return (/^WORD (\S+)/.exec(out) || [])[1] || ''
+ // no id: only a word whose question waives the local proof (review-only, a -Rule record), never another proof-gate word
+ const okw = /^WORD /.test(out) && (id || /\| question: .*(\bwaive\b.*\blocal\b|\blocal\b.*\bwaive\b|review-only)/i.test(out))
+ if (!okw) say(a, `localTest NONE, ${id ? `decisionId ${id} refused` : 'no recorded local-test waiver'} (${out.slice(0, 200)})`)
+ return okw ? (/^WORD (\S+)/.exec(out) || [])[1] || '' : ''
 }
 async function mergeHeld(lt, a, r) {
  if (!noneGated(lt, a, r)) return holdsMerge(lt, a, r)
