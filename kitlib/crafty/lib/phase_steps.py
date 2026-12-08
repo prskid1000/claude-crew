@@ -1,11 +1,11 @@
 """crafty phase: the user's own steps at a phase boundary (steps.custom.<phase>.pre|post, owner 2026-12-08) and the flow version in use.
   python -X utf8 <kit>/kitlib/crafty/crafty.py phase run -Phase <code|local|review|merge> -When <pre|post> [-Dir <wt>] [-Task <id>]
   python -X utf8 <kit>/kitlib/crafty/crafty.py phase show   # steps.buildy.flow, steps.buildy.tests and every custom step
-Inputs: steps.custom (a list of {name, run: a command (bounded, in -Dir; {task} {dir} filled) | skill: a step the agent does, blocking}).
+Inputs: steps.custom (a list of {name, run: a command (bounded, in -Dir; env KIT_TASK, KIT_DIR; {task} {dir} filled when plain) | skill: a step the agent does, blocking}).
 Outputs: one line per step `PHASE-STEP <phase>.<when> <name> PASS|FAIL|DO <text>`, one calls-log line (event custom-step) each.
 Exit codes: 0 ok (none set too) · 1 a blocking step failed · 2 usage.
 """
-import os.path as osp, subprocess
+import os, os.path as osp, re, subprocess
 from typing import Literal
 
 from _kit.config import setting
@@ -13,6 +13,7 @@ from _kit.log import write_log
 
 PHASES = ('code', 'local', 'review', 'merge')   # the phases buildy calls; deploy (opsy) and test (testy): next
 TIMEOUT_SEC = 600
+PLAIN = re.compile(r'[\w.:/\\-]*')   # a {task} / {dir} value safe as command text in sh and cmd.exe
 
 
 def steps_for(phase, when, custom=None):
@@ -34,9 +35,15 @@ def run_step(s, wd, task, runner=None):
         return 'FAIL', s['bad']
     if s.get('skill'):
         return 'DO', str(s['skill']).replace('{task}', task)
-    cmd = str(s['run']).replace('{task}', task).replace('{dir}', wd)
+    # env vars carry any value; {task} {dir} take only plain ones (cmd.exe expands %VAR% before it parses & | >, so no quoting is safe)
+    cmd = str(s['run'])
+    for ph, val in (('{task}', task), ('{dir}', wd)):
+        if ph in cmd and not PLAIN.fullmatch(val):
+            return 'FAIL', f'{ph} {val!r} holds shell characters: use the env var {"KIT_TASK" if ph == "{task}" else "KIT_DIR"}'
+        cmd = cmd.replace(ph, val)
+    env = {**os.environ, 'KIT_TASK': task, 'KIT_DIR': wd}
     try:
-        r = (runner or subprocess.run)(cmd, shell=True, cwd=wd or None, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=TIMEOUT_SEC)
+        r = (runner or subprocess.run)(cmd, shell=True, cwd=wd or None, env=env, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=TIMEOUT_SEC)
     except subprocess.TimeoutExpired:
         return 'FAIL', f'timed out after {TIMEOUT_SEC} s'
     last = ((r.stdout or '') + (r.stderr or '')).strip().splitlines()[-1:] or ['']

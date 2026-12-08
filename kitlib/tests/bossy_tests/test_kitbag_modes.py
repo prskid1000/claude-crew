@@ -95,6 +95,17 @@ def test_modes_use_refuses_lock_and_needs_gates(modes):
     assert rc == 0 and b['merge'] == 'mr-only' and 'review:person' in b['flow']
 
 
+def test_modes_use_previous_passes_the_same_gates(modes):
+    assert modes.use('code-review', gates=True)[0] == 0 and modes.use('autonomous', gates=True)[0] == 0
+    rc, out = modes.use('previous')   # back to code-review: merge mr-only is a gate key again
+    assert rc == 1 and any('GATE steps.buildy.merge' in x for x in out) and _read(modes)['workModes']['active'] == 'autonomous', out
+    assert modes.use('previous', gates=True)[0] == 0 and _read(modes)['workModes']['active'] == 'code-review'
+    modes.use('spec-driven', gates=True)
+    modes.locks['steps.buildy.spec'] = 'org rule'   # the undo would remove a locked key: refused, nothing written
+    rc, out = modes.use('previous', gates=True)
+    assert rc == 1 and any('locked by the org' in x for x in out) and _read(modes)['workModes']['active'] == 'spec-driven', out
+
+
 def test_modes_flow_problems_name_unsupported_orders(modes):
     assert modes.flow_problems(['code', 'local', 'review', 'merge']) == []
     assert modes.flow_problems(['code', 'local', 'local:person', 'review', 'review:person', 'merge']) == []

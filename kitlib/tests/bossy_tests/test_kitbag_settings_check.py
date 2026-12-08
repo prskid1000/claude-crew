@@ -82,6 +82,16 @@ def test_set_undeclared(lint):
     assert len([p for p in j['problems'] if p['code'] == 'SET-UNDECLARED' and f"baseline {j['baseline']}" in p['problem']]) == 1
 
 
+def test_set_needs_bdd_without_spec_first():
+    kit_import_path('bossy')
+    import kitbag
+    need = kitbag.plugin('settings').needs_problems
+    got = need({'steps': {'buildy': {'tests': 'bdd', 'spec': 'by-size'}}})
+    assert [w for _, w, _ in got] == ['steps.buildy.tests bdd'] and 'settings set steps.buildy.spec spec-first' in got[0][2], got
+    assert need({'steps': {'buildy': {'tests': 'bdd'}}}) and 'the default' in need({'steps': {'buildy': {'tests': 'bdd'}}})[0][2]
+    assert need({'steps': {'buildy': {'tests': 'bdd', 'spec': 'spec-first'}}}) == [] and need({'steps': {'buildy': {'tests': 'test-first'}}}) == []
+
+
 @pytest.mark.real
 def test_settings_explain(module_kit):
     bad, ok = (entry(module_kit, 'bossy', 'settings', 'explain', key, script='kitbag.py') for key in ('pool.sizee', 'pool.size'))

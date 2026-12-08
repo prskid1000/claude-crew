@@ -4,7 +4,7 @@ settings one", facets and a control per type).
   python -X utf8 kitlib/bossy/kitbag.py settings list [--where <facet>=<v>,<v>]... [--q "<words>"] [--group <g>] [--changed] [--kind <k>] [--repo <r>] [--json]
   python -X utf8 kitlib/bossy/kitbag.py settings facets [--json]   # counts per facet; dead (unread params) and duplicate (two registries) candidates
   python -X utf8 kitlib/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json]   # each layer's value and the winner (any config key)
-  python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED, SET-DEFAULT, SET-UNIT, NAME-LEGACY, NAME-DUP-HELPER (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
+  python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED, SET-NEEDS, SET-DEFAULT, SET-UNIT, NAME-LEGACY, NAME-DUP-HELPER (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
   python -X utf8 kitlib/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--layer personal|machine|org] [--decision <id>] [--why "<text>"]
   python -X utf8 kitlib/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--layer personal|machine|org] [--why "<text>"]
   python -X utf8 kitlib/bossy/kitbag.py settings mode list|show|diff|use|save|delete|interview ...   # work modes (kitbag_modes.py)
@@ -26,9 +26,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L45 catalog · L343 audit · L452 naming · L521 noread ·
-  L678 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L732 rows · L872 check · L932 write ·
-  L1086 edits
+Sections: L45 catalog · L343 audit · L463 naming · L532 noread ·
+  L689 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L743 rows · L883 check · L943 write ·
+  L1097 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -413,7 +413,7 @@ def settings_check(kit=None, files=None):
     """[(code, where, what)]: SET-LAYER a file besides the three resolvers opens kit.local.json to read settings (org / personal values
     are lost there; a writer or a path print says `layer-ok: <why>` on the line); SET-MISSPELT a layer file's key within 2 edits of a
     known one; SET-UNDECLARED code reads a key no catalog, sample or `_doc` row names (counted against _facets.undeclared); SET-RENAMED
-    a layer sets a merged key's old name; SET-NOREAD a catalog key no code reads (key_readers; a desc line with `judgement: <why>` is exempt)."""
+    a layer sets a merged key's old name; SET-NEEDS a value without its partner (NEEDS); SET-NOREAD a catalog key no code reads (key_readers; a desc line with `judgement: <why>` is exempt)."""
     kit = kit or KIT_DIR
     cat, names = known_keys(kit)
     out = []
@@ -443,10 +443,21 @@ def settings_check(kit=None, files=None):
     for key, where in key_readers(kit, [k for k in cat if 'judgement:' not in (desc.get(k) or '')], files).items():
         if not where:
             out.append(('SET-NOREAD', key, 'no code reads it (prose alone leaves it to an agent): read it in a script, drop it, or say "judgement: <why>" in its settings.desc.json line'))
+    out += needs_problems(resolve_config(config_layers(kit)))
     fr = facet_rules(kit)
     out += default_drift(kit, cat, files) + unit_spellings(cat, base=fr.get('unitSpellings'))
     out += legacy_names(kit, files, fr.get('legacyNames')) + dup_helpers(kit, files, fr.get('dupHelpers'))
     return out, und
+
+
+NEEDS = {('steps.buildy.tests', 'bdd'): ('steps.buildy.spec', 'spec-first')}   # bdd tests come from the spec's Given/When/Then
+
+
+def needs_problems(cfg):
+    """SET-NEEDS: a merged value whose partner key (NEEDS) holds another value."""
+    return [('SET-NEEDS', f'{key} {val}', f'needs {k2} {v2}, the layers give {json.dumps(cfg_at(cfg, k2)) if cfg_at(cfg, k2) is not None else "the default"}'
+             f' -> kitbag.py settings set {k2} {v2} (or settings mode use bdd)')
+            for (key, val), (k2, v2) in NEEDS.items() if cfg_at(cfg, key) == val and cfg_at(cfg, k2) != v2]
 
 
 # ---- naming: SET-DEFAULT, SET-UNIT, NAME-LEGACY, NAME-DUP-HELPER (naming audit 2026-12-04, owner: "audit all settings + variable names ... to make sure corrections")
