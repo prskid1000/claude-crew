@@ -163,6 +163,18 @@ def test_merge_waits_until_mergeable(kit_env, monkeypatch, capsys):
     assert calls == ['mr.get'] * 3 + ['mr.merge'] and 'merged deploy MR u' in capsys.readouterr().out
 
 
+def test_manual_pipeline_stops_without_a_mergeability_wait(kit_env, monkeypatch, capsys):
+    from bossy.lib import deploy_merge as dm
+    calls = []
+
+    def invoke(verb, a=None, no_memo=False):
+        calls.append(verb)
+        return {'state': 'opened', 'sha': 's', 'detailed_merge_status': 'checking', 'head_pipeline': {'status': 'manual'}}
+    monkeypatch.setattr(dm.khost, 'invoke', invoke)
+    assert dm._merge_on_green(_ctx(wait_minutes=1, rc={'name': 'web', 'ci': {}}), 7, 'u', {}, 0) == 1
+    assert calls == ['mr.get'] and 'pipeline manual: not merged' in capsys.readouterr().out
+
+
 def test_intest_skip_names_the_track_blocker():
     from bossy.lib.deploys import track_blocker
     trk = {'tasks': {'A': {'mrs': ['w!1'], 'holdPromotion': 'deferred G1'}, 'B': {'mrs': []}, 'C': {'mrs': ['w!2', 'j!3']},

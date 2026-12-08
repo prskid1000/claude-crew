@@ -4,7 +4,7 @@ deploy/<env> pushed, reused per env; MR per deploy.mergeMethod, merged on green)
 Fixes over the ps1: the MR title comes from the commit subject on every path (the resume path crashed on an unset template, 2026-12-04:
 shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -ProseOk passes through to wt commit.
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed · 2 usage or UNRESOLVED.
-Sections: L17 helpers · L75 merge · L326 mr · L425 resume"""
+Sections: L17 helpers · L75 merge · L326 mr · L426 resume"""
 import datetime, glob, os.path as osp, re, time
 
 from _kit import config, host as khost, jsonio, log, paths
@@ -369,8 +369,9 @@ def _merge_on_green(c, iid, url, made, ahead):
         st = str((hp or {}).get('status') or '')
         cs = khost.ci_state(st) if hp else 'none'
         ms = str((cur or {}).get('detailed_merge_status') or '').lower()
-        green = no_ci or cs == 'success' or khost.ci_word(st) in ('skipped', 'manual')
-        if (cur and cur.get('state') != 'opened') or cs in ('failed', 'canceled') or (green and ms not in COMPUTING) or time.time() > end:
+        green = no_ci or cs == 'success'
+        stop = not no_ci and khost.ci_word(st) in ('skipped', 'manual')   # never merged below: no mergeability wait
+        if (cur and cur.get('state') != 'opened') or cs in ('failed', 'canceled') or stop or (green and ms not in COMPUTING) or time.time() > end:
             break
         # a fresh MR is not mergeable until the host computes it: merging then fails (2026-11-13, again in retro digest-17)
         util.need('crafty.lib.process_gates:wait_backoff')(bk, f'{st} {ms}', float(util.param('deploy.mergeSettleSec' if green else 'deploy.mergePollSec')), end)

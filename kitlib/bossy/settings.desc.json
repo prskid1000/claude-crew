@@ -60,7 +60,7 @@
   "deploy.inTestRetryMinutes": "Shortest gap between in-test sweeps while tasks are still due; higher = fewer tracker calls (min)",
   "deploy.inTestSweepMinutes": "Interval of supervise's regular in-test sweep when no task is due; higher = fewer tracker calls (min)",
   "deploy.mergePollSec": "Wait between polls while a deploy merge waits for its MR to become mergeable; higher = fewer host calls (s)",
-  "deploy.mergeSettleSec": "Pause between reads while a just-accepted deploy merge settles into merged (up to 30 reads); higher = fewer calls (s)",
+  "deploy.mergeSettleSec": "Pause between reads while a green deploy MR turns mergeable or a merge settles (30 reads max); higher = fewer calls (s)",
   "deploy.minIntervalHours": "Least time between deploys to an env when deploys are asked for; one number, or per target with a default (map)",
   "deploy.minIntervalHours.*": "Least hours between asked deploys to {entry} (default: any target not named); higher = fewer, bigger batches, lower = deploys sooner (h)",
   "deploy.opsyBeatMinutes": "An opsy agent with a board beat this recent counts as live, so supervise skips its in-test sweep; higher = skipped for longer (min)",
