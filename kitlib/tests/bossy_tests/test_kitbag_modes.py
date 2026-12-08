@@ -64,16 +64,20 @@ def test_modes_keep_own_keys_and_gate_on_the_applied_value(modes):
     rc, out = modes.interview(json.dumps({'merge': 'Agents (today)'}), 'mine')   # a kit-default answer is kept against the org value
     assert rc == 0 and _read(modes)['steps']['buildy']['merge'] == 'auto', out
     assert modes.interview('{}', 'previous')[0] == 1 and modes.interview('{}', 'a.b')[0] == 1
+    modes.interview(json.dumps({'review': 'Advisory'}), 'mine')   # what a deleted mode wrote is still reset (workModes.applied)
+    modes.delete('mine')
+    assert modes.use('autonomous', gates=True)[0] == 0 and not _read(modes).get('steps', {}).get('buildy')   # review is class b: --gates
 
 
 def test_buildy_person_gate_approval_is_the_bare_option():
     import re, subprocess
     src = open(osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js'), encoding='utf-8').read()
     line = re.search(r'^const PERSON_OK = .*$', src, re.M).group(0)
-    said = ['A: approved - go on', 'A', 'approved', 'B: changes', 'a few things: the total is wrong', 'A lot is broken', 'approve? no - the PDF']
-    js = f"{line}\nconsole.log(JSON.stringify({json.dumps(said)}.map((s) => PERSON_OK('ANSWERED d-1: ' + s))))"
+    said = {'A: approved - go on': True, 'A': True, 'Approved.': True, 'A [Rationale: looks fine]': True, 'B: changes': False,
+            'a few things: the total is wrong': False, 'A lot is broken': False, 'approve? no - the PDF': False, 'a\nfix the header': False}
+    js = f"{line}\nconsole.log(JSON.stringify({json.dumps(list(said))}.map((s) => PERSON_OK('waiting\\nANSWERED d-1: ' + s))))"
     out = subprocess.run(['node', '-'], input=js, capture_output=True, text=True, timeout=60)
-    assert json.loads(out.stdout) == [True, True, True, False, False, False, False], out.stderr
+    assert json.loads(out.stdout) == list(said.values()), out.stderr
 
 
 def test_modes_use_refuses_lock_and_needs_gates(modes):

@@ -34,8 +34,8 @@ async function askBlocking(a, r, open, decided) {
  return id
 }
 // a person's phase (steps.buildy.flow <phase>:person): ask, wait; changes -> a fix round with the person's words, asked again
-// approval = the bare option (A / approved, then ':' '-' or the line end); "A lot is broken" is a change request
-const PERSON_OK = (w) => /ANSWERED \S+:\s*(A|approved?)\s*(?:[:-]|$)/im.test(w)
+// approval = the answer is one line: A / approved, alone or then : - . ! ( (decide wait's [Rationale] tags dropped); "A lot is broken" asks changes
+const PERSON_OK = (w) => /^(A|approved?)[ \t]*(?:[:\-.!(][^\n]*)?$/i.test(String(w).replace(/^[\s\S]*?ANSWERED \S+:[ \t]*/, '').trim().replace(/( \[(Rationale|scope word):[^\]]*\])+$/, ''))
 async function personGate(a, r, ph) {
  const what = ph === 'local' ? 'test the branch by hand (testing-goals doc)' : 'review the MRs'
  for (let round = 0; ; round++) {

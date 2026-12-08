@@ -1,5 +1,5 @@
 """crafty phase: the user's own steps at a phase boundary (steps.custom.<phase>.pre|post, owner 2026-12-08) and the flow version in use.
-  python -X utf8 <kit>/kitlib/crafty/crafty.py phase run -Phase <code|local|review|merge|deploy|test> -When <pre|post> [-Dir <wt>] [-Task <id>]
+  python -X utf8 <kit>/kitlib/crafty/crafty.py phase run -Phase <code|local|review|merge> -When <pre|post> [-Dir <wt>] [-Task <id>]
   python -X utf8 <kit>/kitlib/crafty/crafty.py phase show   # steps.buildy.flow, steps.buildy.tests and every custom step
 Inputs: steps.custom (a list of {name, run: a command (bounded, in -Dir; {task} {dir} filled) | skill: a step the agent does, blocking}).
 Outputs: one line per step `PHASE-STEP <phase>.<when> <name> PASS|FAIL|DO <text>`, one calls-log line (event custom-step) each.

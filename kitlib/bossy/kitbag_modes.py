@@ -13,7 +13,7 @@ use refuses (nothing written) an org-locked key, class c, a bad value or flow; d
 also --decision, as settings set); a machine-layer (kit.local.json) value of the same key still wins: printed. interview: the setup
 question rounds as JSON (the main session asks them with AskUserQuestion), --answers writes them as the user's mode and uses it.
 Exit codes: 0 ok · 1 refused · 2 usage.
-Sections: L25 modes · L188 interview
+Sections: L25 modes · L189 interview
 """
 import json, os, sys
 import os.path as osp
@@ -103,7 +103,8 @@ def plan(name, decision=''):
     cat, mine, mach = st.catalog(), st.raw_layer('personal'), st.raw_layer('machine')
     want = m.get('set') or {}
     out = {'changes': {}, 'rows': [], 'refused': []}
-    resid = set((modes.get(active_mode()) or {}).get('set') or {})   # only the mode in use is reset: the person's own keys stay
+    # only what the mode in use wrote is reset (the person's own keys stay); applied survives a delete or a redefined mode
+    resid = set(_wm().get('applied') or []) | set((modes.get(active_mode()) or {}).get('set') or {})
     for key in sorted(resid | set(want)):
         to, now = want.get(key, st.REMOVE), cfg_at(mine, key)
         if to is not st.REMOVE:
@@ -130,11 +131,11 @@ def _row_text(r):
             + (' (kit.local.json sets it and wins: settings reset ' + key + ' --layer machine)' if shadow else ''))
 
 
-def apply_changes(changes, active, previous, why, decision=''):
-    """One locked write of the personal layer: the keys + workModes.active / previous; a params-changes line per key."""
+def apply_changes(changes, active, previous, why, decision='', applied=()):
+    """One locked write of the personal layer: the keys + workModes.active / previous / applied; a params-changes line per key."""
     st = _st()
     path = st.layer_file('personal')
-    olds = st.write_keys(path, {**changes, 'workModes.active': active, 'workModes.previous': previous})
+    olds = st.write_keys(path, {**changes, 'workModes.active': active, 'workModes.previous': previous, 'workModes.applied': sorted(applied or [])})
     for key, to in changes.items():
         kitlog('params-changes', 'change', {'key': key, 'ctx': 'personal', 'from': olds.get(key), 'to': None if to is st.REMOVE else to,
                                             'why': why + (f' decision {decision}' if decision else ''), 'who': os.environ.get('KIT_AGENT') or 'cli', 'via': 'mode'})
@@ -150,8 +151,8 @@ def use(name, gates=False, decision=''):
             return 1, ['mode use previous: no earlier mode recorded']
         back = {k: (st.REMOVE if v is None else v) for k, v in (pv.get('values') or {}).items()}
         mine = st.raw_layer('personal')
-        undo = {'from': active_mode(), 'values': {k: cfg_at(mine, k) for k in back}}
-        path = apply_changes(back, pv.get('from') or '', undo, f'mode use previous ({active_mode()} -> {pv.get("from") or "none"})')
+        undo = {'from': active_mode(), 'applied': wm.get('applied') or [], 'values': {k: cfg_at(mine, k) for k in back}}
+        path = apply_changes(back, pv.get('from') or '', undo, f'mode use previous ({active_mode()} -> {pv.get("from") or "none"})', applied=pv.get('applied'))
         return 0, [f'mode: back to {pv.get("from") or "the settings before any mode"} ({len(back)} key(s)) in {osp.basename(path)}']
     p = plan(name, decision)
     if p['refused']:
@@ -160,8 +161,8 @@ def use(name, gates=False, decision=''):
     if gated and not gates:
         return 1, [f'mode {name} changes gate keys: run again with --gates (deploy.* / class b), nothing written:'] + [f'  {_row_text(r)}' for r in gated]
     mine = st.raw_layer('personal')
-    prev = {'from': active_mode(), 'values': {k: cfg_at(mine, k) for k in p['changes']}}
-    path = apply_changes(p['changes'], name, prev, f'mode use {name}', decision)
+    prev = {'from': active_mode(), 'applied': wm.get('applied') or [], 'values': {k: cfg_at(mine, k) for k in p['changes']}}
+    path = apply_changes(p['changes'], name, prev, f'mode use {name}', decision, (all_modes()[name].get('set') or {}).keys())
     return 0, [f'mode {name}: {len(p["changes"])} key(s) in {osp.basename(path)} (undo: settings mode use previous)'] + [f'  {_row_text(r)}' for r in p['rows']]
 
 
