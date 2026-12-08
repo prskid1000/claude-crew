@@ -23,7 +23,8 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   LICENSE, .gitignore, .gitattributes, .githooks/*, .github/*, settings.json. Templates fold into a SKILL.md, an agent or
   `skills/crafty/references/templates.md`; tests mirror `kitlib` (conftest.py header) [NAME-TESTPREFIX].
 - **Token budgets** (UTF-8 bytes / 4): a role's start load (always-loaded + its agent file, skill and real
-  `note inject` output) [START-BUDGET, 12000], each file by type [BUDGET] (`kitbag.py budget`); notes [NOTE-SCHEMA, NOTE-CAP, NOTE-CONFLICT].
+  `note inject` output; `budget [--modes]`) [START-BUDGET, 12000], each file by type [BUDGET]; notes
+  [NOTE-SCHEMA, NOTE-CAP, NOTE-CONFLICT, MODE-TAG].
   Over (forget on cap): `kitbag.py forget` first (least valuable items anywhere; never hard rules, owner decisions, guards;
   features only on the owner's yes), then trim (dense prose, dedupe, no golf) or move detail behind a pointer.
 - **Progressive loading** [ORPHAN-DOC, SCRIPT-READ]: a doc outside the start set is named in the Files index of the skill
