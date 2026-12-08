@@ -2995,7 +2995,7 @@ def arch_lint(k):
     for n, c in enumerate((k.texts.get(sv) or read(osp.join(k.dir, sv)) or '').splitlines() if sv in code else [], 1):
         if m := SERVE_SOURCES.search(c):
             probs.append(('SERVE-SECTION', f'{sv}:{n}', f'"{m.group(0)}": a section source read by the server: gather it in the sweep\'s collectors (bossy.py supervise -Collect)'))
-    # ARCH-DEAD-KEY: a key kit.example.json documents (sample or _doc) that no script reads
+    # ARCH-DEAD-KEY: a key kit.example.json samples or a configuration.md row names that no script reads
     probs += dead_keys(k)
     return probs
 

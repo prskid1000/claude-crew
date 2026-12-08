@@ -104,6 +104,24 @@ def test_conf_rows_one_doc(tmp_path):
     assert kitbag.conf_rows(str(tmp_path)) == {'a, b.c': '`x|y` on <n>', 'd': ''}
 
 
+def test_cfg_bound_by_section_config_call(tmp_path):
+    """CFG = media_config() reading .get('media') binds CFG reads to media.*; an x_config() not reading .get('x') stays top level."""
+    kit_import_path('bossy')
+    import kitbag
+    (tmp_path / 'v.py').write_text("def media_config():\n    return conf.get('media') or {}\nCFG = media_config()\nx = CFG.get('fps')\n", encoding='utf-8')
+    (tmp_path / 'w.py').write_text("CFG = kit_config()\nx = CFG.get('fps')\n", encoding='utf-8')
+    assert set(kitbag.plugin('admin').script_config_keys(str(tmp_path), ['v.py', 'w.py'])) == {'media.fps', 'fps'}
+
+
+def test_config_doc_empty_row_falls_back_to_readme():
+    """A configuration.md row with an empty Meaning gives no doc: the nearest _readme wins."""
+    kit_import_path('bossy')
+    import kitbag
+    st = kitbag.plugin('settings')
+    assert st.config_doc('a.b', {'a': ''}, 'the readme') == st.config_doc('a.b', {}, 'the readme')
+    assert st.config_doc('a', {'a': 'row text'}, 'the readme') == 'row text'
+
+
 @pytest.mark.real
 def test_settings_explain(module_kit):
     bad, ok = (entry(module_kit, 'bossy', 'settings', 'explain', key, script='kitbag.py') for key in ('pool.sizee', 'pool.size'))

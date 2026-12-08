@@ -39,7 +39,7 @@ cleanup; return the count):
 1. **Setup:** kinds setup / recover start from `bossy.py setup -Check` (SETUP.md): work the MISSING layers in order, run the
    safe ones (`-Size -Apply`, `-Services -Apply`, `-FromTemplate`), ask the owner only for MANUAL rows (logins, UAC,
    passphrase); then `$A setup [--fix]` (steps 1-3 detail: `kit-admin.md` "kitty steps 1-3").
-2. **Missing config:** `$A config [--fill]` (org values = ASK lines, never guessed).
+2. **Missing config:** `$A config` (org values = ASK lines, never guessed; `--fill` only rewrites legacy calls).
 3. **Recover:** `$A recover [--fix]` (`--fix` only when nothing runs; unmerged work is listed, never deleted).
 4. **Deep audit:** read EVERY tracked file (`git -C <wt> ls-files`); trace each flow end to end (`kit-admin.md` "Flows to
    trace"); `$A scan` and `python -X utf8 <wt>/kitlib/bossy/kitbag.py lint --warn` add candidates. Keep only proven
