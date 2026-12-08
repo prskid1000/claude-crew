@@ -429,7 +429,11 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatc
     g(w, 'checkout', '-q', '-f', 'kit/c')
     assert ka.lander_red(str(w), 'kit/c') == ([], ['c.txt'])   # no receipt: not ready
     g(w, 'checkout', '-q', '-f', 'kit/q')
-    assert sorted(ka.lander_red(str(w), 'kit/q')[1]) == ['p.txt', 'q.txt'] and ka.lander_red(str(w), 'kit/q', ['kit/p'])[1] == ['q.txt']   # -After: its own files
+    assert sorted(ka.lander_red(str(w), 'kit/q', ['kit/p', ''])[1]) == ['p.txt', 'q.txt']   # p not boarded: the full diff
+    keep = ka.train_state().get('boarded')
+    ka.train_state(lambda s: s.update(boarded=[{'branch': 'kit/p', 'head': heads['kit/p']}]))
+    assert ka.lander_red(str(w), 'kit/q', ['kit/p'])[1] == ['q.txt']   # -After a boarded producer: its own files
+    ka.train_state(lambda s: s.update(boarded=keep))
     g(w, 'checkout', '-q', '-f', 'kit/c')
     assert ka.land_board('k', 's', str(w), 'kit/c', [], False) == 1 and 'kit/c' not in {e['branch'] for e in ka.train_state()['boarded']}
     monkeypatch.setenv('KIT_ORG_TERMS', 'acme')

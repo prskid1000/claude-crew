@@ -388,10 +388,10 @@ def config_rules(kit, c):
             for d in (ds if isinstance(ds, list) else [ds]):   # a path or a list of dep stores
                 if d and not osp.isdir(osp.expanduser(str(d))):
                     out('ACT', 'CONFIG-VALUE', f'{w}.linkFromByTarget.{t}', 'folder does not exist (crafty.py wt new fails)')
-                std = f"_deps-{r.get('name')}-{str(t).replace('/', '-')}"   # one name per store (crafty SKILL.md "Dependency stores")
+                std = f"_deps-{r.get('name')}-{str(t).replace('/', '-')}"   # one name per store (crafty configuration.md "Dependency stores")
                 leaf = osp.basename(str(d or '').replace('\\', '/').rstrip('/'))
                 if d and leaf != std and not leaf.startswith(std + '-'):
-                    out('INFO', 'CONFIG-DEPNAME', f'{w}.linkFromByTarget.{t}', f'store {leaf} is not named {std}[-<product>]: rename it when no run is live (crafty SKILL.md "Dependency stores")')
+                    out('INFO', 'CONFIG-DEPNAME', f'{w}.linkFromByTarget.{t}', f'store {leaf} is not named {std}[-<product>]: rename it when no run is live (crafty configuration.md "Dependency stores")')
         for j, d in enumerate(r.get('deploys') or []):
             dw = f'{w}.deploys[{j}]'
             if not isinstance(d, dict) or not d.get('target'):

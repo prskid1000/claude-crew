@@ -806,7 +806,7 @@ def get_doctor(e, fix=False):
     for x in get_lane_standard_rows(e) + get_lane_worktree_rows(e, fix=fix):
         add(x['level'], x['what'])
     for ds in _dep_stores_unnamed():
-        add('WARN', f"dependency store {_format_dep_store(ds)} (crafty SKILL.md 'Dependency stores')")
+        add('WARN', f"dependency store {_format_dep_store(ds)} (crafty configuration.md 'Dependency stores')")
     if c.get('sandbox'):
         add('WARN', f'envs.{e}.sandbox: migration sandboxes are retired: remove the key')
     cdb = c.get('db') if isinstance(c.get('db'), dict) else {}

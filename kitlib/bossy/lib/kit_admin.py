@@ -5,7 +5,7 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
 Sections: L20 helpers · L53 health · L72 mirrors · L145 org layer · L306 browser policy · L398 impact gate · L571 prepush ·
-  L658 land · L818 land train · L1408 weekly tests · L1517 state lint · L1549 precommit · L1605 health verb"""
+  L658 land · L818 land train · L1409 weekly tests · L1518 state lint · L1550 precommit · L1606 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -929,9 +929,10 @@ def train_lines():
 
 def lander_red(dir_, br, after=()):
     """(red areas, files without a receipt) of the worktree's HEAD: what its own pre-push would ask before a solo push. -After producers:
-    only the files of the branch's own commits (a producer's commits are tested on its own branch)."""
+    only the files of the branch's own commits (a boarded producer's commits passed its own land board)."""
     mb = _git1('merge-base', 'HEAD', 'origin/main', root=dir_)
-    heads = [h for h in (_git1('rev-parse', '-q', '--verify', f'{b}^{{commit}}', root=dir_) for b in after if b) if h]
+    boarded = {x.get('branch'): x.get('head') for x in train_state().get('boarded') or []}
+    heads = [boarded[b] for b in after if b and boarded.get(b)]   # a boarded producer's head (train_build drops the same commits); else the full diff
     if mb and heads:
         pf = sorted(set(_git('-c', 'core.quotepath=off', 'log', '--format=', '--name-only', '--no-renames', 'HEAD', f'^{mb}', *[f'^{h}' for h in heads], root=dir_)[1]))
     else:

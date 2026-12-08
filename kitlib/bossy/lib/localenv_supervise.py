@@ -388,7 +388,7 @@ def dep_source_flags():
     except NotImplementedError:
         return out
     for o in un():
-        out.append(_watch(f'DEP STORE UNNAMED: {fmt(o)}', 'Name it in kit.local.json repos[].linkFromByTarget (crafty SKILL.md "Dependency stores"): worktrees link into it, never delete it.'
+        out.append(_watch(f'DEP STORE UNNAMED: {fmt(o)}', 'Name it in kit.local.json repos[].linkFromByTarget (crafty configuration.md "Dependency stores"): worktrees link into it, never delete it.'
                           if o.get('links') else 'Nothing names or links it: name it in kit.local.json, or delete it by hand when no run is live.'))
     return out
 
