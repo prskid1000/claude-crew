@@ -28,8 +28,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L44 coverage · L62 paths · L75 state · L123 the one name normaliser (owner 2026-11-25) · L304 kitlog · L422 load ·
-  L1043 lint · L1459 lint command · L1777 audit · L1909 registry · L1972 runOn · L2031 tools · L2119 parity · L2818 arch lint ·
-  L3055 prose · L3162 code · L3354 sections · L3502 budget · L3550 migrate · L3814 plugins · L3958 state lint · L4151 main"""
+  L1053 lint · L1469 lint command · L1787 audit · L1919 registry · L1982 runOn · L2041 tools · L2129 parity · L2828 arch lint ·
+  L3065 prose · L3172 code · L3364 sections · L3512 budget · L3560 migrate · L3824 plugins · L3968 state lint · L4161 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -673,6 +673,16 @@ def frontmatter(text):
 def section(text, heading):
     m = re.search(r'^##\s+' + re.escape(heading) + r'.*?$(.*?)(?=^##\s|\Z)', text, re.S | re.M)
     return m.group(1) if m else None
+
+def conf_rows(kdir):
+    """{'a, b': meaning}: the CONF_DOC Configuration table, the one config key doc (kit.example.json `_readme` covers the rest)."""
+    out = {}
+    for line in (section(read(osp.join(kdir, CONF_DOC)) or '', 'Configuration') or '').splitlines():
+        cells = line.split(' | ', 2)   # names | example | meaning (a pipe inside backticks stays in its cell)
+        if line.startswith('| `') and len(cells) == 3:
+            names = ', '.join(re.findall(r'`([^`]+)`', cells[0]))
+            out[names] = html.unescape(cells[2].rstrip().rstrip('|').rstrip())
+    return out
 
 def norm(s):
     return re.sub(r'\s+', ' ', re.sub(r'[`*_]', '', s)).strip().lower()
@@ -3022,13 +3032,13 @@ def arch_guarded(f, ls, i, grd):
     return False
 
 def dead_keys(k):
-    """ARCH-DEAD-KEY: dotted keys of the kit.example.json sample and _doc names; read = the full key or its last part quoted or as
-    a member (.x) in a code file or .githooks/ (tests and the example itself are no readers)."""
+    """ARCH-DEAD-KEY: dotted keys of the kit.example.json sample and the CONF_DOC row names; read = the full key or its last part
+    quoted or as a member (.x) in a code file or .githooks/ (tests and the example itself are no readers)."""
     ex, err = load_json(osp.join(k.dir, PATHS_JSON))
     if err or not isinstance(ex, dict):
         return []
     keys = dict.fromkeys(key_paths(ex))
-    for d in (ex.get('_doc') or {}):
+    for d in conf_rows(k.dir):
         for x in re.split(r'[,\s]+', d):
             if re.match(r'^[A-Za-z][\w.]*$', x):
                 keys.setdefault(x)

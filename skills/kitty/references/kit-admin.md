@@ -86,7 +86,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
    git hooks, `localOnly` excludes, runtime + state folders, clean fast hooks, CLIs and auth: check only). `$A setup --fix`
    runs `bossy.py setup` (idempotent).
 2. **Missing config:** `$A config` (local files vs `kit.example.json`, the documented keys and the keys scripts read).
-   `--fill` writes only documented defaults (backup next to the file). Org values (hosts, ids, credentials, `orgTerms`) =
+   `--fill` rewrites legacy calls (never copies defaults). Org values (hosts, ids, credentials, `orgTerms`) =
    ASK lines `<file> <key>: why`; never guess them, never print or copy a value from a `*.local.*` file.
 3. **Recover:** `$A recover` (uncommitted changes, behind/ahead, kit worktrees, merged kit branches, tracked local files,
    launch records of dead runs, stale board entries, orphan worktrees, cleanup dry run, runtime size). `--fix` only when

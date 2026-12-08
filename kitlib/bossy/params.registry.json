@@ -8,7 +8,7 @@
   "dashboard.sectionSeconds": "dashboard.sectionSec", "deploy.sshTimeoutSeconds": "deploy.sshTimeoutSec", "guard.warmSeconds": "guard.warmSec",
   "plan.marginFloorMin": "plan.marginFloorMinutes", "plan.setupMin": "plan.setupMinutes", "storage.sampleSeconds": "storage.sampleSec",
   "storage.scanCooldownMin": "storage.scanCooldownMinutes", "usage.passSeconds": "usage.passSec",
-  "decide.patternMin": "decide.minMatches" },
+  "decide.patternMin": "decide.minMatches", "gitlabGroup": "gitHostGroup" },
  "params": {
   "idle.graceMinutes": "quantile q=.95 k=1.5 tier=timing src=gap default=10 unit=min",
   "localEnv.needGB.jvm": "peak k=1.15 tier=structural src=peak default=3 unit=GB",

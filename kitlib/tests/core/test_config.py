@@ -55,15 +55,15 @@ def test_deploy_trigger_target_key_beats_global(kit_env):
     assert got == {'py-staging': 'auto', 'mc-prod': 'auto', 'solo': 'auto', 'shared': 'ask', 'rm-staging': 'ask', 'mc-staging': 'ask'}, got
 
 
-def test_as_list_gitlab_group_and_none_safe_reads(kit_env, monkeypatch):
+def test_as_list_host_group_and_none_safe_reads(kit_env, monkeypatch):
     from _kit import leases, params, tracker
     with open(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:
-        fh.write(json.dumps({'trackerRepos': 'one-repo', 'protectedBranches': [], 'worktreeRoots': ['W1'], 'gitlabGroup': 'grp'}))
+        fh.write(json.dumps({'trackerRepos': 'one-repo', 'protectedBranches': [], 'worktreeRoots': ['W1'], 'gitHostGroup': 'grp'}))
     config.reload()
     assert config.as_list('trackerRepos') == ['one-repo'] and config.as_list('protectedBranches', ['d']) == ['d'] and config.as_list('nope') == []
     c = config.conf()   # @(Get-KitValue ...): a str stays one item, [] gives the default
     assert c.tracker_repos == ['one-repo'] and c.protected_branches == [] and 'W1' in c.worktree_roots
-    assert c.git_host_group == c.gitlab_group == 'grp'
+    assert c.git_host_group == 'grp' and not hasattr(c, 'gitlab_group')
     with open(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:
         fh.write('[1, 2]')   # a config that is not an object reads as {}
     config.reload()

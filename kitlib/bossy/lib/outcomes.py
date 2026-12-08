@@ -2766,7 +2766,7 @@ def _proj_path(repo):
     """Return `'group/repo'` for a host API call, or None without a configured group."""
     if '/' in repo:
         return repo
-    g = getattr(config.conf(), 'gitlab_group', '') or ''
+    g = getattr(config.conf(), 'git_host_group', '') or ''
     return f'{g}/{repo}' if g else None
 
 

@@ -93,6 +93,17 @@ def test_set_needs_bdd_without_spec_first():
     assert need({'steps': {'buildy': {'tests': 'bdd', 'spec': 'spec-first'}}}) == [] and need({'steps': {'buildy': {'tests': 'test-first'}}}) == []
 
 
+def test_conf_rows_one_doc(tmp_path):
+    """configuration.md is the one config doc: names cell, a pipe inside backticks stays in the meaning, &lt; unescaped."""
+    kit_import_path('bossy')
+    import kitbag
+    p = tmp_path / 'skills' / 'crafty' / 'references'
+    p.mkdir(parents=True)
+    (p / 'configuration.md').write_text('## Configuration\n| Key | Example | Meaning |\n|---|---|---|\n| `a`, `b.c` | 1 | `x|y` on &lt;n&gt; |\n'
+                                        '| `d` | {} |  |\n## Other\n| `e` | 2 | no |\n', encoding='utf-8')
+    assert kitbag.conf_rows(str(tmp_path)) == {'a, b.c': '`x|y` on <n>', 'd': ''}
+
+
 @pytest.mark.real
 def test_settings_explain(module_kit):
     bad, ok = (entry(module_kit, 'bossy', 'settings', 'explain', key, script='kitbag.py') for key in ('pool.sizee', 'pool.size'))

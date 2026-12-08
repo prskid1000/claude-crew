@@ -594,8 +594,8 @@ if CFG.get('gitHost') and not os.environ.get('GITLAB_HOST'):   # else glab api o
 
 
 def host_group():
-    """gitHostGroup (gitlabGroup: its older name, still read): the group / owner of short refs <repo>!<iid>."""
-    return CFG.get('gitHostGroup') or CFG.get('gitlabGroup') or ''
+    """gitHostGroup: the group / owner of short refs <repo>!<iid> (an old gitlabGroup: kitbag.py migrate renames it)."""
+    return CFG.get('gitHostGroup') or ''
 
 
 def mr_word(host=None):
@@ -818,7 +818,7 @@ def with_doc_lines(body, tid):
 
 
 def _ref_path(host, repo):
-    """A tracked ref's repo -> its host path: as is with a '/', gitlabGroup/<repo>, else the origin of repos[] <repo>'s checkout."""
+    """A tracked ref's repo -> its host path: as is with a '/', gitHostGroup/<repo>, else the origin of repos[] <repo>'s checkout."""
     if '/' in repo:
         return repo
     if host == 'gitlab' and host_group():

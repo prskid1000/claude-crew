@@ -17,7 +17,7 @@ def proj_path(repo):
     """Normalize a repo reference to `'group/repo'`, prepending the configured git host group if bare."""
     if '/' in str(repo or ''):
         return repo
-    g = config.conf().gitlab_group
+    g = config.conf().git_host_group
     return f'{g}/{repo}' if g else None
 
 
@@ -70,7 +70,7 @@ def norm_ref(r):
     u = host.mr_url_parts(r)
     if u:
         r = f"{u['repo']}!{u['n']}"
-    g = config.conf().gitlab_group
+    g = config.conf().git_host_group
     if g:
         r = re.sub(rf'(?i)^{re.escape(g)}/(?=[\w./-]+!\d+$)', '', r)
     m = re.fullmatch(r'([\w.-]+)!(\d+)', r)

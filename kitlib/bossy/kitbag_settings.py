@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING
 from _kit.jsonio import loads_or_text
 if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here for pyright only
     from kitbag import (KIT_DIR, ORG_PERSONAL, PARAMS_JSON, PARAM_FIXED, PARAM_WINDOWS, PERSONAL_JSON, STEPS_JSON, USER_MAPS, bak_name, cfg_at,
-                        code_line, config_layers, git, key_paths, kit_path, kit_stamp, kitlog, load_json, local_config_path, locked, log_file,
+                        code_line, conf_rows, config_layers, git, key_paths, kit_path, kit_stamp, kitlog, load_json, local_config_path, locked, log_file,
                         main_clone, org_config, org_dir, param_spec, param_unmeasured, plugin, read, resolve_config, settings_explain, step_resolve,
                         steps_registry, tracked)
 
@@ -89,13 +89,13 @@ def _base(v):
 
 
 def config_doc(key, docs, readme):
-    """A config key's doc: the skills/crafty/references/configuration.md row (_doc) naming it or its parent, else the nearest _readme; a long shared text
+    """A config key's doc: the skills/crafty/references/configuration.md row (conf_rows) naming it or its parent, else the nearest _readme; a long shared text
     is cut to the clauses naming the key's last word."""
     best = ''
     for names, text in docs.items():
         for n in re.split(r',\s*', names):
             n = n.strip('` ')
-            if n and (key == n or key.startswith(n + '.')) and len(n) > len(best.split('\0')[0]):
+            if n and text and (key == n or key.startswith(n + '.')) and len(n) > len(best.split('\0')[0]):
                 best = n + '\0' + text
     if best.split('\0')[0] == key:
         return best.split('\0', 1)[1]
@@ -136,7 +136,7 @@ def catalog(kit=None):
                             f'window {_num(sp.get("win")) or PARAM_WINDOWS.get(sp.get("tier"), 90)} d ({sp.get("tier", "-")}); clamp {clamp}; a value here pins it') + (f', {unit}' if unit else ''),
                     'group': key.split('.')[0], 'class': 'a', 'entry': {}, 'learned': how != 'config', 'needs': [], 'reads': [], 'desc': pdesc.get(key, ''), 'spec': sp}
     ex = load_json(osp.join(kit, EXAMPLE_JSON))[0] or {}
-    docs, maps, skip = ex.get('_doc') or {}, set(fr.get('maps') or []), set(fr.get('skip') or [])
+    docs, maps, skip = conf_rows(kit), set(fr.get('maps') or []), set(fr.get('skip') or [])
 
     def walk(o, path, readme):
         for k, v in o.items():
@@ -353,11 +353,11 @@ ENVY_OPT = re.compile(r'''(?<![\w])(?:config\.)?opt\(\s*['"]([A-Za-z]\w*(?:\.\w+
 
 
 def known_keys(kit=None):
-    """(catalog, names): names = catalog keys, kit.example.json sample paths and the `_doc` row names (a parent or a child of one is known too)."""
+    """(catalog, names): names = catalog keys, kit.example.json sample paths and the configuration.md row names (a parent or a child of one is known too)."""
     kit = kit or KIT_DIR
     cat, ex = catalog(kit), load_json(osp.join(kit, EXAMPLE_JSON))[0] or {}
     names = set(cat) | {p for p in key_paths({k: v for k, v in ex.items() if not k.startswith('_')}) if '._' not in p}
-    names |= {n.strip('` ') for row in (ex.get('_doc') or {}) for n in re.split(r',\s*', row) if n.strip('` ') and not n.startswith('_')}
+    names |= {n for row in conf_rows(kit) for n in re.split(r',\s*', row) if n and not n.startswith('_')}
     return cat, names
 
 

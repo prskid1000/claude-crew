@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23 helpers · L64 setup · L175 config · L468 recover · L614 release · L665 cost · L776 scan · L858 faults ·
-  L1123 popups · L1244 characters · L1279 tools · L1430 org layer
+Sections: L23 helpers · L61 setup · L172 config · L449 recover · L595 release · L646 cost · L757 scan · L841 faults ·
+  L1106 popups · L1227 characters · L1262 tools · L1413 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -40,9 +40,6 @@ def example_of(ex_rel):
     if not ex_rel.startswith('localFiles:'):
         return {k: v for k, v in (ex or {}).items() if k != 'localFiles'}, err
     return ((ex or {}).get('localFiles') or {}).get(ex_rel[len('localFiles:'):]), err
-# example value IS the default: --fill may write it
-SAFE_DEFAULTS = {'cleanup.maxBrowserProfiles', 'supervise.ramActPct', 'supervise.minDiskFreeGB',
-    'build.mavenOffline', 'gate.heapMinGB'}
 PLACEHOLDER = re.compile(r'<[^>]+>|/path/to|example\.(com|app)|your[- ]', re.I)
 def kit_run(script, *a, timeout=120, stdin='', param=''):
     """A kit entry (.py) in a child python."""
@@ -194,21 +191,12 @@ def cmd_config(kit, fill, ack=False):
             elif loc_rel.endswith('targets.local.json'): targets_rules(loc)
             else: out('ACT', 'CONFIG-FILE', loc_rel, 'no example to compare with')
             continue
-        changed = False
         regs = {key for f, sec in ((PARAMS_JSON, 'params'), (STEPS_JSON, 'steps')) for key in ((load_json(osp.join(OWN, f))[0] or {}).get(sec) or {})}   # their defaults live there, not in the example
         for p in key_paths(ex):
             if any(p.startswith(m + '.') for m in USER_MAPS):
                 continue
             ev, lv = get(ex, p), get(loc, p)
-            if lv is None:
-                if loc_rel.endswith('kit.local.json') and p in SAFE_DEFAULTS and fill:
-                    parent = loc
-                    for part in p.split('.')[:-1]:
-                        parent = parent.setdefault(part, {})
-                    if isinstance(parent, dict):
-                        parent[p.split('.')[-1]] = ev
-                        changed = True
-                        out('FIX', 'CONFIG-DEFAULT', f'{loc_rel} {p}', 'filled with the documented default')
+            if lv is None:   # unset = the code's default; a copy here would hide a later kit default change
                 continue
             if ev is not None and not PLACEHOLDER.search(json.dumps(ev)) and type(ev) is not type(lv) and not (
               isinstance(ev, (int, float)) and isinstance(lv, (int, float)) and not isinstance(lv, bool)):
@@ -225,13 +213,6 @@ def cmd_config(kit, fill, ack=False):
         for tk in ((tc.get('deploy') or {}).get('triggers') or {}) if isinstance(tc.get('deploy'), dict) else ():
             if tk not in {str(r.get('name')) for r in rps} and not any(e == tk or e.startswith(tk + '-') for e in envs):
                 out('WARN', 'CONFIG-TRIGGER', f'{loc_rel} deploy.triggers.{tk}', 'matches no repos[].name nor repos[].deploys target (exact or <key>-*): never a standing word')
-        if changed:
-            bak = bak_name(osp.join(kit_path('cache', create=True, kit=kit), osp.basename(loc_rel)))
-            shutil.copyfile(osp.join(kit, loc_rel), bak)
-            with open(osp.join(kit, loc_rel), 'w', encoding='utf-8') as f:
-                json.dump(loc, f, indent=2, ensure_ascii=False)
-                f.write('\n')
-            out('INFO', 'CONFIG-DEFAULT', loc_rel, f'written (backup {bak}: disposable runtime cache)')
         if loc_rel.endswith('kit.local.json'):   # what scripts resolve: org < personal < machine (an org-only tracker is no CAPS-LOST)
             eff = local_config(kit, 'kit.local.json')
             eff['orgTerms'] = [t for _, v in config_layers(kit) for t in (v.get('orgTerms') or [])]   # every layer's list: pre-push scans them all
@@ -798,8 +779,10 @@ def script_config_keys(kit, files):
         if not f.endswith('.py') or f.endswith('kitbag.py') or f.startswith('kitlib/tests/'):   # tests read made-up keys
             continue
         text = read(osp.join(kit, f))
-        # CFG bound to one section (CFG = ....get('media')): its reads are that section's sub-keys
+        # CFG bound to one section (CFG = ....get('media') or CFG = media_config()): its reads are that section's sub-keys
         root = re.search(r"""^CFG\s*=.*\.get\(\s*['"](\w+)['"]\s*\)""", text, re.M)
+        sec = None if root else re.search(r'^CFG\s*=\s*([a-z]\w*?)_config\(', text, re.M)
+        root = sec if sec and re.search(r"""\.get\(\s*['"]""" + sec.group(1) + r"""['"]""", text) else root   # x_config() reading .get('x')
         for ln, line in enumerate(text.split('\n'), 1):
             for rx in pats:
                 for m in rx.finditer(line):

@@ -210,8 +210,7 @@ class KitConf(types.SimpleNamespace):
                  tracker_repos=None, repo_aliases=None, protected_branches=None, tracker_type='none', tracker_tag='', report_type='markdown',
                  max_browser_profiles=4, claude_project_dir=''):
         super().__init__(kit=kit, workspace=workspace, runtime=runtime, config_file=config_file, org_dir=org_dir, repos_root=repos_root,
-                         worktree_roots=worktree_roots or [], git_host=git_host, git_host_group=git_host_group,
-                         gitlab_group=git_host_group, tracker_repos=tracker_repos or [],   # gitlab_group: $KitConf.GitlabGroup alias
+                         worktree_roots=worktree_roots or [], git_host=git_host, git_host_group=git_host_group, tracker_repos=tracker_repos or [],
                          repo_aliases=repo_aliases, protected_branches=protected_branches or [], tracker_type=tracker_type, tracker_tag=tracker_tag,
                          report_type=report_type, max_browser_profiles=max_browser_profiles, claude_project_dir=claude_project_dir)
 
@@ -226,7 +225,7 @@ def conf(kit=None):
     repos = value('reposRoot', ws, kit)
     wk = paths.wt_kit_root(k)
     roots = [os.environ.get('CLAUDE_WT_ROOT')] + as_list('worktreeRoots', [f'{repos}-wt'], kit) + ([wk] if osp.isdir(wk) else [])
-    grp = str(value('gitHostGroup', value('gitlabGroup', '', kit), kit))
+    grp = str(value('gitHostGroup', '', kit))
     return KitConf(kit=k, workspace=ws, runtime=paths.runtime_dir(k), config_file=config_file(k), org_dir=org_dir(k), repos_root=repos,
                    worktree_roots=list(dict.fromkeys(r for r in roots if r)), git_host=str(value('gitHost', '', kit)), git_host_group=grp,
                    tracker_repos=as_list('trackerRepos', [], kit), repo_aliases=value('repoAliases', None, kit),

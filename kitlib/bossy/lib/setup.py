@@ -190,7 +190,7 @@ def run_setup(exclude=False, quiet=False, write_local=False, allow=False, browse
         paths.kit_path(n, create=True)
     say(f"runtime: {paths.kit_path('runtime')} (work/ cache/ logs/; disposable)")
     ex = json.loads(jsonio.read_text(osp.join(kit, 'kitlib', 'crafty', 'kit.example.json')) or '{}')
-    want = {'skills/crafty/kit.local.json': {k: v for k, v in ex.items() if k not in ('localFiles', '_paths', '_manifest', '_doc')}}
+    want = {'skills/crafty/kit.local.json': {k: v for k, v in ex.items() if k not in ('localFiles', '_paths', '_manifest')}}
     params.remove_learned_keys(want['skills/crafty/kit.local.json'])
     want.update(ex.get('localFiles') or {})
     for k, v in want.items():
