@@ -2,7 +2,7 @@
 targets.local.json: web, webLogin, users, browser: one Chrome per target+tenant+user (a CDP port, shared with every caller), a tab
 each; logins: one locked session file, never log out. webLogin types: lib/web_login.py; browser.engine chrome | chromium | firefox |
 webkit (lib/engine_playwright.py).
-  import sys; sys.path.insert(0, '<kit>/skills'); from pokey.lib import browser as b
+  import sys; sys.path.insert(0, '<kit>/kitlib'); from pokey.lib import browser as b
   s = b.session(target=..., as_=..., path='/x'); b.wait_for(s.page, 'Saved'); b.shot(s.page, f); b.sheet(s, [f, g], out)
   b.save_net(s, f) (s.net['failed']); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
 CLI (supervise, bossy release): python -X utf8 <kit>/kitlib/pokey/lib/browser.py sweep [<agent>] -> the count of tabs closed ·

@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23 helpers · L64 setup · L175 config · L468 recover · L614 release · L665 cost · L775 scan · L857 faults ·
-  L1112 popups · L1233 characters · L1268 tools · L1419 org layer
+  L1113 popups · L1234 characters · L1269 tools · L1420 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -884,7 +884,8 @@ FAULT_CLASSES = [
     ('data-shape', r"^(KeyError: |TypeError: Cannot read properties of (undefined|null)|json\.decoder\.JSONDecodeError: Expecting value|AttributeError: '(str|list|NoneType|int|float|bool)' object has no attribute '(get|keys|items|values)')", None, FAULT_SHAPE, '2026-12-07'),
     ('data-shape', FAULT_DATA, r'\bjson\.loads?\(', FAULT_SHAPE, '2026-12-07'),
     ('own-value', FAULT_DATA, r'\s-c\s', 'accepted: the caller\'s own inline code met a value it did not test (a regex miss, an empty list, None): Python names the line; no guard knows a run-time value', ''),
-    ('py-import', r'^ModuleNotFoundError: No module named', r'\bpy(thon[\d.]*)?(\.exe)?\s+(\S+\s+){0,4}?-c\s',FAULT_GUARD + 'python -c importing a module its sys.path (cwd + literal inserts) and this python lack, or a module that shadows its package (bossy.py for bossy.lib), is denied with where it lives (kitlib folder); a third-party one: a note naming the repo venv', '2026-12-06'),
+    ('py-probe', r'^ModuleNotFoundError: No module named', r'-c\s+["\']\s*import\s+\w+\s*;\s*print\(\s*\w+\.__version__', 'accepted: an install probe (python -c "import x; print(x.__version__)"): the error is its answer', ''),
+    ('py-import', r'^ModuleNotFoundError: No module named', r'\bpy(thon[\d.]*)?(\.exe)?\s+((\S+\s+){0,4}?-c\s|(-X\s+\S+\s+)?\S*[\\/]work[\\/]\S+\.py\b)', FAULT_GUARD + 'python -c or an agent\'s work/ script (run, Write, Edit) importing a module its sys.path (cwd + literal inserts) and this python lack, a folder that lacks the part (<kit>/skills/pokey for pokey.lib), or a module that shadows its package (bossy.py for bossy.lib), is denied with where it lives (kitlib folder); a third-party one: a note naming the repo venv', '2026-12-08'),
     ('py-attr', r"^AttributeError: module '[\w.]+' has no attribute|^ImportError: cannot import name", r'\bpy(thon[\d.]*)?(\.exe)?\s+(\S+\s+){0,4}?-c\s', FAULT_GUARD + 'python -c using importlib.util after a bare import importlib, or a name (from m import x, m.x) its local module file does not define, is denied with the near names', '2026-12-06'),
     ('kit-plugin', r"^NameError: name '\w+' is not defined", r'\bkitbag_\w+\b(?!\.py)', FAULT_GUARD + "python -c importing a kitbag_<x> plugin straight (it lacks kitbag's names) is denied with kitbag.plugin('<x>')", '2026-12-06'),
     ('ref-missing', r'fatal: Needed a single revision', r'\bgit\b', FAULT_GUARD + 'git rev-parse of a ref the repo lacks that starts longer ones (a cut branch name) is denied with those refs', '2026-12-06'),
@@ -905,7 +906,7 @@ FAULT_CLASSES = [
     ('py-exception', r'^Traceback|^[\w.]+(Error|Exception): ', None, '', ''),
     ('ps-quote', r'.', r"\bpwsh\b[^\n]*-Command\s+'[^']*[^']''[^']", FAULT_GUARD + "'' inside a single-quoted Bash word (PowerShell's escaped quote) vanishes in Bash: denied, the message names '\\'' or a .ps1", '2026-12-02'),   # last: any more specific class wins; ref-ok: classifies agents' past shell faults
 ]
-FAULT_KNOWN = re.compile('|'.join(c[1] for c in FAULT_CLASSES[2:6]))   # error text that marks a fault even under exit 0 (a pipe hides it)
+FAULT_KNOWN = re.compile('|'.join(c[1] for c in FAULT_CLASSES[2:6]) + '|(?m:^ModuleNotFoundError: )')   # error text that marks a fault even under exit 0 (a pipe hides it: python x.py | tail)
 FAULT_READ = re.compile(r'^\s*(cd\s+\S+\s*(&&|;)\s*)?(cat|grep|rg|sed|head|tail|less|git\s+(show|diff|log|grep)|Get-Content|Select-String)\b|.*\blearn\b[^|;&\n]*\s-(Show|Stats)\b(?!.*(;|&&))|.*\bnote\s+(inject|find|list|show|why)\b(?!.*(;|&&))')   # signals and notes quote fault text
 FAULT_SECRET = re.compile(r'(?i)(-{1,2}(?:passw\w*|token|secret|api-?key|pwd)[\s=]+|\bmysql\w*\b[^|;&\n]*?\s-p(?=\S)|\s-u\s+[^\s:]+:|//[^/\s:@]+:)[^\s\'"]+')
 

@@ -6,7 +6,7 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L26 helpers · L421 json walk · L944 edits · L977 commands · L1262 reads · L1314 base tools"""
+Sections: L26 helpers · L421 json walk · L962 edits · L998 commands · L1288 reads · L1340 base tools"""
 import base64
 import json
 import os
@@ -767,7 +767,18 @@ def py_attr_miss(code, n, origin):
     return ''
 
 
-def py_import_miss(code, dir_, raw):
+def py_script_miss(path, code, raw='', cwd=None):
+    """An agent's own work/ script whose kit import cannot load -> the deny text (faults 2026-12-07: QA scripts put <kit>/skills on sys.path
+    for pokey.lib, which lives in <kit>/kitlib); sys.path[0] is its own folder, relative inserts follow cwd (None: unknown, no guess);
+    a third-party module: no note (its runner may differ)."""
+    try:
+        im = py_import_miss(code, os.path.dirname(os.path.abspath(path)).replace('\\', '/'), raw, what=os.path.basename(path), cwd=cwd)
+    except Exception:   # a finder's own error: no guess (a guard crash blocks the call)
+        return None
+    return (im or {}).get('deny')
+
+
+def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
     """A python -c import that cannot load -> {'deny'} naming where the module lives (faults 2026-12-05: No module named, 'bossy' is not
     a package, NameError from a kitbag_<x> plugin imported straight); a guess (non-literal sys.path, try / except, cwd unknown) -> None."""
     import importlib.machinery
@@ -776,13 +787,14 @@ def py_import_miss(code, dir_, raw):
     for m in _PY_IMP.finditer(code):
         names += [m.group('f')] if m.group('f') else [re.split(r'\s+as\s+', x.strip())[0] for x in m.group('i').split(',')]
     names = [n for n in dict.fromkeys(names) if n and not n.startswith('.')]
-    if re.search(r'(?<!from )\bimportlib\.util\.', code) and not re.search(r'\bimport\s+importlib\.util\b|\bfrom\s+importlib(\.util)?\s+import\b', code):
+    if (re.search(r'(?<!from )\bimportlib\.util\.', code) and re.search(r'\bimport\s+([\w.]+\s*,\s*)*importlib\b(?!\.)', code)
+            and not re.search(r'\bimport\s+([\w.]+(\s+as\s+\w+)?\s*,\s*)*importlib\.util\b|\bfrom\s+importlib(\.util)?\s+import\b', code)):
         return {'deny': 'kit guard: import importlib does not load importlib.util (AttributeError): import importlib.util (script-fault py-attr).'}
     plug = next((n for n in names if re.match(r'kitbag_\w+$', n)), None)
     if plug:
         return {'deny': f"kit guard: {plug} is a kitbag plugin: it gets kitbag's names (KIT_DIR, load_json, read) only through kitbag: "
                         f"import kitbag; m = kitbag.plugin('{plug[7:]}') (script-fault kit-plugin)."}
-    if (not dir_ or not names or re.search(r'\bexcept\b|importlib|__import__|runpy|os\.chdir|\bsite\.|\bfrom\s+sys\s+import\b|\bimport\s+sys\s+as\b', code)
+    if (not dir_ or not names or re.search(r'\bexcept\s*(:|[^:\n]*\b(Import|ModuleNotFound|Base)?(Error|Exception)\b)|importlib|__import__|runpy|os\.chdir|\bsite\.|\bfrom\s+sys\s+import\b|\bimport\s+sys\s+as\b', code)
             or re.search(r'PYTHONPATH', raw)
             or code.count('sys.path') != len(_PY_SYSPATH.findall(code))):
         return None   # a path or import the code builds itself
@@ -794,8 +806,11 @@ def py_import_miss(code, dir_, raw):
             back.append(m.group('p2'))
         else:
             front = re.findall(r'[\'"]([^\'"\r\n]*)[\'"]', m.group('l')) + front
-    here = [p if _rooted(p) else _join_path(dir_, p) for p in front + ['.']]
-    back = [p if _rooted(p) else _join_path(dir_, p) for p in back]
+    rel = dir_ if cwd == '' else cwd   # a script: relative inserts follow the shell's cwd, its own folder comes first
+    if not rel and any(not _rooted(p) for p in front + back):
+        return None
+    here = [p if _rooted(p) else _join_path(rel, p) for p in front] + [dir_]
+    back = [p if _rooted(p) else _join_path(rel, p) for p in back]
     for p in here + back:   # the warm guard server would keep a then-missing folder cached as None
         sys.path_importer_cache.pop(p, None)
     kit_lib = os.path.dirname(os.path.dirname(os.path.abspath(paths.__file__)))
@@ -806,6 +821,8 @@ def py_import_miss(code, dir_, raw):
         if top in sys.builtin_module_names or top in getattr(sys, 'stdlib_module_names', ()) or f'{top}.py' in raw:
             continue
         spec = pf.find_spec(top, here)
+        if spec and spec.origin in (None, 'namespace') and '.' in n and not pf.find_spec(n.split('.')[1], list(spec.submodule_search_locations or [])):
+            spec = None   # a folder without __init__.py that lacks the part (<kit>/skills/pokey: pokey.lib lives in <kit>/kitlib)
         if spec:
             if '.' in n and spec.submodule_search_locations is None:
                 up = os.path.dirname(os.path.dirname(spec.origin))
@@ -822,7 +839,8 @@ def py_import_miss(code, dir_, raw):
         lib = lib.replace('\\', '/')
         at = ([f'sys.path.insert(0, {lib!r})'] if os.path.isdir(os.path.join(lib, top)) else
               [f'sys.path.insert(0, {lib!r}); from {d} import {top}' if os.path.isfile(os.path.join(lib, d, '__init__.py')) else f'sys.path.insert(0, {lib + "/" + d!r})'
-               for d in _ls(lib, True) if os.path.isfile(os.path.join(lib, d, top + '.py'))])
+               for d in _ls(lib, True) if os.path.isfile(os.path.join(lib, d, top + '.py'))
+               and (what == 'python -c' or not os.path.isfile(os.path.join(lib, d, '__init__.py')))])   # a script's bare name (markdown): third-party, not _kit.markdown
         if not at:   # a third-party module: the command's python (venv, uv / poetry run, py -3.x) may differ from the guard's
             if re.search(r'activate|VIRTUAL_ENV|\b(uv|poetry|pipenv|pdm|hatch|conda)\s+run\b|\bpy\s+-\d|python\d', raw):
                 return None
@@ -831,8 +849,8 @@ def py_import_miss(code, dir_, raw):
                 venv = venv or next((os.path.join(up, v) for v in ('.venv', 'venv') if up and os.path.isdir(os.path.join(up, v))), '')
                 up = _split_path(up) if up else ''
             how = f'the repo venv ({venv}) python, or crafty.py check' if venv else f'pip list; Glob {top}.py'
-            return {'note': f'kit guard: python -c imports {n}, which this python lacks ({how}) (script-fault py-import).'}
-        return {'deny': f'kit guard: python -c imports {n}, which its sys.path (cwd {dir_} + its inserts) does not hold: a kit module: {at[0]} (script-fault py-import).'}
+            return {'note': f'kit guard: {what} imports {n}, which this python lacks ({how}) (script-fault py-import).'}
+        return {'deny': f'kit guard: {what} imports {n}, which its sys.path ({dir_} + its inserts) does not hold: a kit module: {at[0]} (script-fault py-import).'}
     return None
 
 
@@ -950,7 +968,8 @@ def script_edit(path, tool_input):
         return (f"kit guard: Write / Edit of a notebook breaks its JSON cells: use {base_tool('NotebookEdit')}, e.g. NotebookEdit notebook_path <file> "
                 'cell_id <id> new_source <code> (base-tool notebook; AGENTS.md "Base tools first")')
     path = str(path or '')
-    if not path or not re.search(r'\.ps1$', path, re.I) or not re.search(r'/work/agents/', path.replace('\\', '/'), re.I):   # ref-ok: an agent's own PowerShell script
+    is_py = bool(re.search(r'\.py$', path, re.I) and re.search(r'/work/', path.replace('\\', '/'), re.I))
+    if not path or not (is_py or re.search(r'\.ps1$', path, re.I) and re.search(r'/work/agents/', path.replace('\\', '/'), re.I)):   # ref-ok: an agent's own PowerShell script
         return None
     old = ''
     if os.path.isfile(path):
@@ -966,6 +985,8 @@ def script_edit(path, tool_input):
         if at < 0:
             return None   # the tool itself refuses a missing old_string
         new = new.replace(o, nw) if ed.get('replace_all') else new[:at] + nw + new[at + len(o):]
+    if is_py:
+        return py_script_miss(path, new)
     was, now = ps_case_clash(old, new)
     hit = [x for x in now if x.lower() not in {w.lower() for w in was}]
     if hit:
@@ -1194,6 +1215,11 @@ def check_script_faults(a, verb=None):
                 if py_abs and py_up and os.path.isdir(py_up) and not os.path.isfile(py_abs):
                     near = [x for x in _ls(py_up, False) if x.lower().endswith('.py')][:10]
                     return f"kit guard: python script {py_arg} does not exist ({py_up} holds: {', '.join(near)}): run the real script (script-fault path-missing)."
+                if py_abs and re.search(r'/work/', py_abs, re.I) and os.path.isfile(py_abs) and os.path.getsize(py_abs) < 200000:
+                    with open(py_abs, encoding='utf-8-sig', errors='replace') as py_fh:
+                        py_miss = py_script_miss(py_abs, py_fh.read(), raw, cwd or None)
+                    if py_miss:
+                        return py_miss
         # git rev-parse of a cut or mistyped ref (fatal: Needed a single revision, faults 2026-12-06): the refs it starts
         if is_bash and leaf == 'git' and not pm_probe and (rv := rev_miss(words[wi + 1:], cwd, win)):
             return (f"kit guard: ref {rv[0]} is not in {rv[1]}; refs it starts: {', '.join(rv[2])}: name the whole ref "
@@ -1451,7 +1477,7 @@ def format_base_call(cls, p, cwd, head):
                 dir_ = x
             i += 1
         if name is not None and (nm := re.match(r'^(.*)[\\/]([^\\/]*)$', name)):
-            dir_ = f'{dir_}/{nm.group(1)}' if dir_ else nm.group(1)
+            dir_ = f'{dir_}/{nm.group(1)}' if dir_ and not _rooted(nm.group(1)) else nm.group(1)   # a rooted pattern wins (ls -d C:/x/* 2>&1: not 2/C:/x)
             name = nm.group(2)
         if not name:
             name = '*'

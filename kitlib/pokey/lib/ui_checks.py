@@ -1,6 +1,6 @@
 """ui_checks.py: layout faults, contrast, hit tests for any web UI, selector-free, and the qa.matrix loop (port of
 lib/ui_checks.py); browser.py re-exports them. Usage: from pokey.lib import browser as b; b.layout_issues(s.page);
-b.contrast(s.page, '.icon'); a case at every variant: python -X utf8 <kit>/kitlib/pokey/lib/matrix.py; kitbag.py ui-check's render: (cwd <kit>/skills) python -X utf8 -m pokey.lib.ui_checks
+b.contrast(s.page, '.icon'); a case at every variant: python -X utf8 <kit>/kitlib/pokey/lib/matrix.py; kitbag.py ui-check's render: (cwd <kit>/kitlib) python -X utf8 -m pokey.lib.ui_checks
 page-check < <json>. Exit codes: none (a module) · page-check: 0 one JSON line · 1 the render failed · 2 usage.
 Sections: L11 checks · L92 matrix · L247 waits · L338 page check"""
 import base64, hashlib, html, os, os.path as osp, re, threading, time
@@ -397,6 +397,6 @@ def page_check(fns, href, widths, states, out, stem):
 if __name__ == '__main__':   # page-check: stdin {fns, href, widths, states, out, stem} -> one JSON line (kitbag.py ui-check)
     import json, sys
     if sys.argv[1:] != ['page-check']:
-        print('usage: (cwd <kit>/skills) python -X utf8 -m pokey.lib.ui_checks page-check < {"fns", "href", "widths", "states", "out", "stem"}', file=sys.stderr)
+        print('usage: (cwd <kit>/kitlib) python -X utf8 -m pokey.lib.ui_checks page-check < {"fns", "href", "widths", "states", "out", "stem"}', file=sys.stderr)
         sys.exit(2)
     print(json.dumps(page_check(**json.load(sys.stdin))))
