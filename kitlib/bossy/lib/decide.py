@@ -507,8 +507,9 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
            question='', options: list = None, recommend='', contracts='', id_='', answer='', by='owner', max_minutes: int = 4, pending=False,
            json_=False, fyi=False, ask=False, max_: int = 4, kind: Literal['decision', 'envfix'] = 'decision', task='', mrs: list = None, commit='',
            parent_id='', rationale='', gate='', source: Literal['', 'askuser', 'chat'] = '', max_hours: int = 12, use=False, supersedes: list = None,
-           link='', no_publish=False, propose=False, approve='', revoke='', context='', diagnostic='', rule='', pick_rx='', text=''):
+           link='', no_publish=False, propose=False, approve='', revoke='', context='', diagnostic='', rule='', pick_rx='', text='', level=''):
     """Execute a `bossy decide` action (ask, list, answer, wait, watch, record, check, publish, rules)."""
+    cli.machine_level(level, 'log')
     d = paths.kit_path('decisions', create=True)
     alias = util.id_alias
     sup_ids = [alias(s, d) for s in config.split_list(supersedes or [])]

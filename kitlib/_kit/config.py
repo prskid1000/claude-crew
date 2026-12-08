@@ -1,4 +1,4 @@
-"""Settings layers (SETUP.md "Org layer"): caller default < org < personal < machine; org _locks win.
+"""Settings layers (SETUP.md "Org layer"): caller default < org < user < machine; org _locks win.
 Sections: L13 layers · L116 read
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import functools, os, re, types
@@ -10,7 +10,7 @@ from .jsonio import read_json
 ORG_PERSONAL = ('tracker.owner', 'memory', 'guard.writeRoots', 'setup.ownerOnly', 'deploy.ssh.key')   # never from the org layer
 
 
-# ---- layers: merge, dotted keys, org / personal / machine files
+# ---- layers: merge, dotted keys, org / user / machine files
 def merge_config(base, over):
     """Merge-KitConfig: objects per key, lists of named objects per name, anything else: over wins."""
     if base is None:
@@ -96,9 +96,9 @@ def read_org_config(d=None):
     return oc
 
 
-def resolve_config(org, personal, machine):
+def resolve_config(org, user, machine):
     """Resolve-KitConfig: merged layers, then each org _locks key set back to the org value."""
-    eff = merge_config(merge_config(org, personal), machine)
+    eff = merge_config(merge_config(org, user), machine)
     if isinstance(eff, dict) and isinstance(org, dict):
         for key in (org.get('_locks') or {}):
             set_cfg_at(eff, key, cfg_at(org, key))
@@ -106,10 +106,10 @@ def resolve_config(org, personal, machine):
 
 
 def layers(kit=None):
-    """[(name, values)] org < personal < machine; each a dict ({} when absent or invalid)."""
+    """[(name, values)] org < user (kit.personal.local.json) < machine; each a dict ({} when absent or invalid)."""
     cf = config_file(kit)
     d = lambda v: v if isinstance(v, dict) else {}
-    return [('org', d(read_org_config(org_dir(kit)))), ('personal', d(read_json(osp.join(osp.dirname(cf), 'kit.personal.local.json')))),
+    return [('org', d(read_org_config(org_dir(kit)))), ('user', d(read_json(osp.join(osp.dirname(cf), 'kit.personal.local.json')))),
             ('machine', d(read_json(cf)))]
 
 
@@ -118,7 +118,7 @@ def layers(kit=None):
 def effective(kit=None):
     """The merged config of a kit (cached per process; reload() after a write)."""
     ls = dict(layers(kit))
-    eff = resolve_config(ls['org'] or None, ls['personal'] or None, ls['machine'] or None)
+    eff = resolve_config(ls['org'] or None, ls['user'] or None, ls['machine'] or None)
     return eff if isinstance(eff, dict) else {}
 
 

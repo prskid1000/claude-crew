@@ -202,8 +202,9 @@ def _ms(ms):
 
 
 @cli.aliases(task=['Item'])
-def audit(*, run='', agent='', task='', since='', last: int = 0, all_=False, json_=False):
+def audit(*, run='', agent='', task='', since='', last: int = 0, all_=False, json_=False, level=''):
     """Query structured audit JSONL logs filtered by run, agent, task, or time range (`bossy.py audit`)."""
+    cli.machine_level(level, 'log')
     import datetime
     now = util.now()
     m = re.fullmatch(r'(\d+)([mhd]?)', since or '')

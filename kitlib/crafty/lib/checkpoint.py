@@ -1,11 +1,12 @@
 """crafty checkpoint: atomic per-step resume-<run>.json + .md checkpoints and WIP snapshot pruning; -Brief writes
 the resume brief (preserving hand-written briefs and writing generated sections to <name>.generated.md).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok · 1 refused (-Brief with uncommitted work) · 2 usage.
-Sections: L19 wip · L41 verb"""
+Sections: L20 wip · L42 verb"""
 import contextlib, os, re
 import os.path as osp
 
 from _kit import clock, host, leases, markdown, params, status
+from _kit.cli import machine_level
 from _kit.config import split_list
 from _kit.jsonio import read_json, read_text, write_atomic, write_state
 from _kit.paths import checkpoint_file, kit_path, kit_stamp, slug
@@ -58,7 +59,8 @@ def _row_at(v):
     return s[:16].replace('T', ' ')
 
 
-def checkpoint(*, agent='', run='', step='', evidence='', item='', next='', dir='', leases: list = None, read: bool = False, notes='', brief=''):
+def checkpoint(*, agent='', run='', step='', evidence='', item='', next='', dir='', leases: list = None, read: bool = False, notes='', brief='', level=''):
+    machine_level(level, 'artefact')
     if not agent or not (step or read):
         print(f"usage: crafty.py checkpoint -Agent <id> [-Run <run>] -Step <{'|'.join(STEPS)}|<check id>> [-Evidence <sha|iid|url|result>] [-Item <task>] [-Next <step>] [-Dir <wt>] [-Leases <a,b>] [-Notes '<one line>'] [-Brief <handoff path>] | -Agent <id> -Read")
         return 2

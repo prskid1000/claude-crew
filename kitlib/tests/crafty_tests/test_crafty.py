@@ -182,13 +182,13 @@ def test_precommit_strict(module_kit, outer, monkeypatch):
 @pytest.mark.real
 def test_settings_precommit_strict(module_kit):
     kb = lambda *a: entry(module_kit, 'bossy', 'settings', *a, script='kitbag.py')
-    a = kb('set', 'commit.precommitStrict', '{"on": false}', '--layer', 'personal')
+    a = kb('set', 'commit.precommitStrict', '{"on": false}', '--level', 'user')
     e = kb('explain', 'commit.precommitStrict')
-    b = kb('set', 'commit.precommitStrict', '7', '--layer', 'personal')
+    b = kb('set', 'commit.precommitStrict', '7', '--level', 'user')
     r = kb('reset', 'commit.precommitStrict')
     with open(osp.join(module_kit, 'kitlib', 'crafty', 'kit.example.json'), encoding='utf-8') as fh:
         keys = ','.join(json.load(fh)['commit']['precommitStrict'])
-    assert a.returncode == 0 and '{"on": false} from personal' in ' '.join(e.out.split()) and b.returncode != 0 and r.returncode == 0 and keys == 'env', (a.out, e.out, b.out, r.out)
+    assert a.returncode == 0 and '{"on": false} from user' in ' '.join(e.out.split()) and b.returncode != 0 and r.returncode == 0 and keys == 'env', (a.out, e.out, b.out, r.out)
 
 
 @pytest.fixture(scope='module')

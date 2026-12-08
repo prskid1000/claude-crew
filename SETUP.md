@@ -87,7 +87,7 @@ and writes `rules/org/`; health says when it is missing, behind or unpushed. It 
 `notes/org/`, `notes/project/<p>/` (role rules too: `note inject`; only here; `note push`; repo docs: `note render`), `projects/<p>.md` (module audits),
 `skills/<name>/` (setup links each to `skills/<name>`: a junction on Windows, a symlink elsewhere, git-excluded; a folder already
 there wins; its router rows: the org note `org-router`).
-- **Settings**, last wins: kit default < org < personal (`kit.personal.local.json`) < machine (`kit.local.json`) < byKind < byRepo
+- **Settings**, last wins: kit default < org < user (`kit.personal.local.json`) < machine (`kit.local.json`) < byKind < byRepo
   < run args < class c clamp; objects (kit's too) merge per key, named lists per `name`; the org's `_locks: {key: reason}` holds; `tracker.owner`,
   `memory`, `guard.writeRoots`, `setup.ownerOnly`, `deploy.ssh.key` never come from it. `kitbag.py settings explain <key>`.
 - **Rule text**, same order, by `{#<id>}` (router row: its first cell; `kitbag.py rules`); rule notes too

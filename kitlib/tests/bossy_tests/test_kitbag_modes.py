@@ -1,5 +1,5 @@
 """kitbag-modes: work modes (kitbag.py settings mode): one write per switch with undo, refusals, gates, the flow check, interview answers.
-In-process: the personal layer is a temp file (settings layer_file patched), no org layer, the params-changes log captured.
+In-process: the user layer is a temp file (settings layer_file patched), no org layer, the params-changes log captured.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-modes. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib, json
 import os.path as osp
@@ -14,9 +14,10 @@ def modes(tmp_path, monkeypatch):
     kit_import_path('bossy')
     kb = importlib.import_module('kitbag')
     st, md = kb.plugin('settings'), kb.plugin('modes')
-    files = {n: str(tmp_path / f'{n}.json') for n in ('personal', 'machine', 'org')}
+    files = {n: str(tmp_path / f'{n}.json') for n in ('user', 'machine', 'org')}
     for f in files.values():
         set_json(f, {})
+    files['project'] = files['org']
     locks = {}
     monkeypatch.setattr(st, 'layer_file', lambda layer, kit=None: files[layer])
     org = {}
@@ -26,17 +27,17 @@ def modes(tmp_path, monkeypatch):
     live = set()   # board runs a use re-pins; launch records in tmp_path
     monkeypatch.setattr(md, 'board_live', lambda field: set(live))
     monkeypatch.setattr(md, 'kit_path', lambda name, create=False: str(tmp_path / name))
-    md.files, md.locks, md.logged, md.org, md.live = files, locks, logged, org, live
+    md.files, md.locks, md.logged, md.org, md.live, md.st = files, locks, logged, org, live, st
     return md
 
 
-def _read(md, n='personal'):
+def _read(md, n='user'):
     with open(md.files[n], encoding='utf-8') as fh:
         return json.load(fh)
 
 
 def test_modes_use_writes_once_and_previous_undoes(modes):
-    set_json(modes.files['personal'], {'steps': {'buildy': {'spec': 'by-size'}}, 'gitHost': 'x'})
+    set_json(modes.files['user'], {'steps': {'buildy': {'spec': 'by-size'}}, 'gitHost': 'x'})
     rc, out = modes.use('bdd')
     p = _read(modes)
     assert rc == 0 and p['steps']['buildy'] == {'spec': 'spec-first', 'tests': 'bdd'}, out
@@ -59,9 +60,9 @@ def test_modes_builtins_are_the_standard_practices(modes):
 
 
 def test_modes_keep_own_keys_and_gate_on_the_applied_value(modes):
-    # personal merge auto over org mr-only: a mode that does not set merge leaves it; resetting code-review's merge to the org's needs no gate
+    # user merge auto over org mr-only: a mode that does not set merge leaves it; resetting code-review's merge to the org's needs no gate
     modes.org.update({'steps': {'buildy': {'merge': 'mr-only'}}})
-    set_json(modes.files['personal'], {'steps': {'buildy': {'merge': 'auto'}}})
+    set_json(modes.files['user'], {'steps': {'buildy': {'merge': 'auto'}}})
     rc, out = modes.use('tdd')
     assert rc == 0 and _read(modes)['steps']['buildy'] == {'merge': 'auto', 'tests': 'test-first'}, out
     rc, out = modes.interview(json.dumps({'merge': 'Agents (today)'}), 'mine')   # a kit-default answer is kept against the org value
@@ -70,6 +71,22 @@ def test_modes_keep_own_keys_and_gate_on_the_applied_value(modes):
     modes.interview(json.dumps({'review': 'Advisory'}), 'mine')   # what a deleted mode wrote is still reset (workModes.applied)
     modes.delete('mine')
     assert modes.use('autonomous', gates=True)[0] == 0 and not _read(modes).get('steps', {}).get('buildy')   # review is class b: --gates
+
+
+def test_settings_levels_project_kit_and_old_ctx(modes, monkeypatch, tmp_path):
+    st = modes.st   # notes phase 7: --level project needs --repo, kit never on the live clone, old personal rows read as user
+    for n, f in (('org_ready', lambda: ''), ('git', lambda *a, **k: (0, '', '')), ('org_push', lambda key: ''), ('kitlog', lambda *a, **k: None)):
+        monkeypatch.setattr(st, n, f)
+    assert st.set_setting('steps.buildy.merge', 'auto', layer='project')[0] == 2
+    rc, msg, _ = st.set_setting('steps.buildy.merge', 'auto', repo='r', layer='project')
+    assert rc == 0 and _read(modes, 'org')['steps']['byRepo']['r'] == {'steps.buildy.merge': 'auto'}, msg
+    monkeypatch.setattr(st, 'main_clone', lambda d: d)
+    rc, msg, _ = st.set_setting('steps.buildy.merge', 'auto', layer='kit')
+    assert rc == 1 and 'live clone' in msg
+    log = tmp_path / 'pc.jsonl'
+    log.write_text(json.dumps({'key': 'k.x', 'ctx': 'personal', 'at': 'a'}) + '\n', encoding='utf-8')
+    monkeypatch.setattr(st, 'log_file', lambda name: str(log))
+    assert st.last_changes()['k.x']['ctx'] == 'user'
 
 
 def test_buildy_person_gate_approval_is_the_bare_option():
@@ -109,7 +126,7 @@ def test_modes_use_previous_passes_the_same_gates(modes):
     assert rc == 1 and any('locked by the org' in x for x in out) and _read(modes)['workModes']['active'] == 'spec-driven', out
     modes.locks.clear()
     fl = ['code', 'review', 'local', 'merge']   # a hand-set flow (settings set has no flow check) comes back on undo
-    set_json(modes.files['personal'], {'steps': {'buildy': {'flow': fl}}})
+    set_json(modes.files['user'], {'steps': {'buildy': {'flow': fl}}})
     assert modes.use('qa-gated', gates=True)[0] == 0 and modes.use('previous', gates=True)[0] == 0 and _read(modes)['steps']['buildy']['flow'] == fl
 
 

@@ -8,7 +8,7 @@ async function file(edits){var body=JSON.stringify(edits),id=Date.now().toString
 async function save(edits){var f=await file(edits),r;try{r=await w.fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:f.text})}catch(e){throw new Error('the dashboard server is down: the kit starts it again on its next tick; reload then')}
  var o=await r.json().catch(function(){return {}});if(!r.ok)throw new Error(o.error||('server answered '+r.status));return {results:o.results||[]}}
 return {sign:sign,file:file,save:save}}
-(function(){if(typeof document==='undefined')return;var d=document,el=d.getElementById('setx');if(!el)return;var X=Object.assign(JSON.parse(el.textContent),JSON.parse((d.getElementById('setxk')||{}).textContent||'{}')),R={},J=JSON.stringify,DUR={ms:.001,s:1,min:60,h:3600,d:86400},LY=['personal','machine','org'];
+(function(){if(typeof document==='undefined')return;var d=document,el=d.getElementById('setx');if(!el)return;var X=Object.assign(JSON.parse(el.textContent),JSON.parse((d.getElementById('setxk')||{}).textContent||'{}')),R={},J=JSON.stringify,DUR={ms:.001,s:1,min:60,h:3600,d:86400},LY=['user','machine','org'];
 X.rows.forEach(function(r){R[r.k]=r});
 var core=kcSetCore({win:window,data:X});
 function E(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -45,16 +45,16 @@ function close(tr){var n=tr.nextElementSibling;if(n&&n.classList.contains('sedr'
 function open(tr){if(tr.classList.contains('ed'))return;var r=R[tr.dataset.k];if(!r)return;tr.classList.add('ed');
  var lay=LY.map(function(l){return '<option'+(l===r.t?' selected':'')+(l==='org'&&X.org?' disabled':'')+'>'+l+'</option>'}).join('');
  tr.insertAdjacentHTML('afterend','<tr class="sedr'+(tr.classList.contains('c7')?' c7':'')+'"><td colspan='+tr.cells.length+'><div class=sed><span class=sc>'+ctl(r,cur(r))+'</span><span class=sbt><button type=button class="tgk spr" data-sa=save>Save</button><button type=button class=tgk data-sa=cancel>Cancel</button>'+
-  (LY.indexOf(r.ly)>=0?'<button type=button class=tgk data-sa=reset title="remove it from '+E(r.ly)+'">Reset to default</button>':'')+'<label class=su>save to <select class=sf data-sa=layer aria-label="layer"'+(X.org?' title="org: '+E(X.org)+'"':'')+'>'+lay+'</select></label></span><span class=serr role=alert></span>'+
+  (LY.indexOf(r.ly)>=0?'<button type=button class=tgk data-sa=reset title="remove it from '+E(r.ly)+'">Reset to default</button>':'')+'<label class=su>save to <select class=sf data-sa=level aria-label="level"'+(X.org?' title="org: '+E(X.org)+'"':'')+'>'+lay+'</select></label></span><span class=serr role=alert></span>'+
   '<span class=su>default '+E(fv(r.d))+(r.rule?' · '+E(r.rule):'')+(tr.dataset.ln?' · '+E(tr.dataset.ln):'')+'</span></div></td></tr>');
  var f=tr.nextElementSibling.querySelector('input,select,textarea,button');if(f)f.focus()}
 async function send(tr,edits){var x=tr.nextElementSibling,er=x.querySelector('.serr'),res;er.textContent='';x.querySelectorAll('button').forEach(function(b){b.disabled=true});
  try{res=await core.save(edits)}catch(e){er.textContent='not saved: '+((e&&e.message)||e);x.querySelectorAll('button').forEach(function(b){b.disabled=false});return}
  res.results.forEach(function(s){var e=edits.filter(function(z){return z.key===s.key})[0]||{};s.nv=e.reset?'default':fv(e.value);X.edits[s.key]=s});close(tr);mark(tr)}
-function act(tr,a){var r=R[tr.dataset.k],x=tr.nextElementSibling,c=x&&x.querySelector('.sc'),ly=x&&x.querySelector('[data-sa=layer]');
+function act(tr,a){var r=R[tr.dataset.k],x=tr.nextElementSibling,c=x&&x.querySelector('.sc'),ly=x&&x.querySelector('[data-sa=level]');
  if(a==='cancel'){close(tr);tr.querySelector('td.tv').focus();return}
- if(a==='reset')return send(tr,[{key:r.k,reset:true,layer:r.ly}]);
- if(a==='save'){var v,e='';try{v=read(r,c);e=check(r,v)}catch(z){e='not valid JSON: '+z.message}if(e){x.querySelector('.serr').textContent=e;return}return send(tr,[{key:r.k,value:v,layer:ly.value}])}}
+ if(a==='reset')return send(tr,[{key:r.k,reset:true,level:r.ly}]);
+ if(a==='save'){var v,e='';try{v=read(r,c);e=check(r,v)}catch(z){e='not valid JSON: '+z.message}if(e){x.querySelector('.serr').textContent=e;return}return send(tr,[{key:r.k,value:v,level:ly.value}])}}
 d.querySelectorAll('.tkt tr[data-k]').forEach(mark);
 d.addEventListener('click',function(e){if(e.target.closest('.tks'))d.querySelectorAll('tr.ed').forEach(close)},true);
 d.addEventListener('click',function(e){var t=e.target,b=t.closest('[data-sa]'),tr;
@@ -62,7 +62,7 @@ d.addEventListener('click',function(e){var t=e.target,b=t.closest('[data-sa]'),t
   if(a==='tg'){var on=b.getAttribute('aria-checked')!=='true';b.setAttribute('aria-checked',on);b.lastElementChild.textContent=on?'on':'off';return}
   if(a==='seg'){b.parentElement.querySelectorAll('button').forEach(function(z){z.setAttribute('aria-checked',z===b)});return}
   if(a==='rm'){b.closest('[data-v]').remove();return}
-  if(a!=='layer')act(own,a);return}
+  if(a!=='level')act(own,a);return}
  var td=t.closest('td.tve');if(td)open(td.parentElement)});
 d.addEventListener('keydown',function(e){var t=e.target;
  if(e.key==='Enter'&&t.matches&&t.matches('td.tve')){e.preventDefault();open(t.parentElement);return}

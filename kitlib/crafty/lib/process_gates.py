@@ -35,7 +35,7 @@ def get_step(key, kind='', repos=(), run=None, info=False):
     from _kit.config import effective, layers
     ly = dict(layers())
     r = _kitbag().step_resolve(key, step_registry(), effective(), {'kind': kind, 'repos': list(repos or []), 'run': run,
-                                                                   'org': ly.get('org') or None, 'personal': ly.get('personal') or None})
+                                                                   'org': ly.get('org') or None, 'user': ly.get('user') or None})
     return r if info else (r or {}).get('value')
 
 

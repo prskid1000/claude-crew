@@ -66,8 +66,8 @@ Rules only the main session applies (moved out of AGENTS.md so spawned agents do
 |---|---|
 | rule / standing answer | `kitty` change / `decide rules` |
 | lesson, fact | `kitbag.py note save` (org facts: `--level org` / `project`, org layer); a run's scratch: `crafty.py checkpoint -Notes` |
-| signal | `bossy.py learn` |
-| config | org `kit.org.json` < personal `kit.personal.local.json` < machine `kit.local.json` |
+| signal | `bossy.py learn` (logs `learn` / `audit` / `decide` and artefacts `crafty.py dir` / `checkpoint`: machine level only; `-Level` other: exit 2) |
+| config | org `kit.org.json` < user `kit.personal.local.json` < machine `kit.local.json` (`settings set --level`) |
 
-- **Layers** (owner 2026-12-01, SETUP.md "Org layer"): settings and rules by id: kit < org < personal; an org `_locks` key
+- **Layers** (owner 2026-12-01, SETUP.md "Org layer"): settings and rules by id: kit < org < user; an org `_locks` key
   stays; `kitbag.py settings explain <key>` / `kitbag.py rules` show the winner.

@@ -6,7 +6,7 @@ aliases (@aliases), a unique prefix; `-X:v` inline; bool = switch (`-X:$false`, 
 a scalar given several words joins them with ' '; `-Run '-hm-1121'` (inner dash or digit, no such flag) is a value; `--` ends flags.
 Exit codes: 0 ok · 1 crash ('<verb> FAILED: ...') · 2 usage (unknown / ambiguous / missing flag, bad set value, stop()) · a verb's int.
 Each call logs calls start / end {pid, args | rc, ms, error} (quiet verbs: none).
-Sections: L18 verbs · L57 parse · L196 run · L262 dispatch"""
+Sections: L18 verbs · L67 parse · L206 run · L272 dispatch"""
 import contextlib, importlib, inspect, os, re, sys, time, types, typing
 
 from . import log
@@ -25,6 +25,16 @@ class Stop(Exception):
 def stop(msg, code=2):
     """Raise Stop to refuse/exit cleanly with stderr message, calls log entry, and exit code."""
     raise Stop(msg, code)
+
+
+MACHINE_ONLY = {'artefact': 'a run belongs to a machine; the shared record is the tracker / MR',
+                'log': 'logs stay on this machine; an org roll-up is an owner-asked later step'}
+
+
+def machine_level(level, what):
+    """-Level on an artefact or log verb (notes-design.md section 1 matrix): validation only; any level but machine -> exit 2."""
+    if level and str(level).lower() != 'machine':
+        raise Stop(f'-Level {level}: machine only ({MACHINE_ONLY[what]})', 2, usage=True)
 
 
 def fail(fn, msg):

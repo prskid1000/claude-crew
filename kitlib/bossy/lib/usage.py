@@ -2869,7 +2869,7 @@ def workflow_steps(run_args, leaf):
     import kitbag
     reg = kitbag.steps_registry()
     ly = dict(kitbag.config_layers(kitbag.KIT_DIR))
-    info = lambda k, run: kitbag.step_resolve(k, reg, ly['machine'], {'kind': None, 'repos': [], 'run': run, 'org': ly['org'], 'personal': ly['personal']})   # Get-KitStep -Info
+    info = lambda k, run: kitbag.step_resolve(k, reg, ly['machine'], {'kind': None, 'repos': [], 'run': run, 'org': ly['org'], 'user': ly['user']})   # Get-KitStep -Info
     wf = re.sub(r'\.js$', '', leaf)
     keys = [k for k, v in reg.items() if not k.startswith('_') and (k.startswith(f'steps.{wf}.') or k.startswith('ask.') or k.startswith('testing.') or (leaf and f'workflows/{leaf}' in _l((v or {}).get('reads') if isinstance(v, dict) else None)))]
     ra = run_args or {}

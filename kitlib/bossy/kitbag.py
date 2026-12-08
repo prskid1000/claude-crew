@@ -2615,7 +2615,7 @@ def step_resolve(key, reg, conf, ctx=None):
     ok = lambda v: (v in e['modes'] and not isinstance(v, bool)) if e.get('modes') else (num(v) and e.get('min', v) <= v <= e.get('max', v)) if e.get('type') == 'number' \
         else isinstance(v, bool) if e.get('type') == 'boolean' else isinstance(v, {'list': list, 'map': dict}.get(e.get('type'), object)) and v is not None
     lock = ((ctx.get('org') or {}).get('_locks') or {}).get(key)   # an org lock: later layers cannot override it
-    layers = [(n, c) for n, c in (('org', ctx.get('org')), ('personal', ctx.get('personal')), ('machine', conf)) if c and not (lock and n != 'org')]
+    layers = [(n, c) for n, c in (('org', ctx.get('org')), ('user', ctx.get('user')), ('machine', conf)) if c and not (lock and n != 'org')]
     trace = []
     for n, c in layers:
         if e.get('alias') and (av := _dot(c, e['alias'])) is not None:
@@ -2661,10 +2661,10 @@ def steps_registry():
 
 
 def step(key, conf=None, kind=None, repos=(), run=None):
-    """A setting's value: org < personal < conf (machine: kit.local.json by default) through the registry; never throws."""
+    """A setting's value: org < user < conf (machine: kit.local.json by default) through the registry; never throws."""
     ly = dict(config_layers(KIT_DIR))   # raw layers: the registry applies the order and the org _locks itself
     return step_resolve(key, steps_registry(), ly['machine'] if conf is None else conf,
-                        {'kind': kind, 'repos': list(repos or []), 'run': run, 'org': ly['org'], 'personal': ly['personal']})['value']
+                        {'kind': kind, 'repos': list(repos or []), 'run': run, 'org': ly['org'], 'user': ly['user']})['value']
 
 
 STEP_SITE = re.compile(r"(?:Get-KitStep|\bstep|\bstepOf)\(?\s*'((?:steps|ask|policy|tracker|tags|flags|formats|docs|testing|tasks)\.[\w.-]+)'")
@@ -3831,12 +3831,12 @@ def org_config(kit=KIT_DIR):
     return oc
 
 def config_layers(kit):
-    """[(layer, values)], last wins (_kit.config.resolve_config): org < personal (kit.personal.local.json) < machine (kit.local.json)."""
+    """[(layer, values)], last wins (_kit.config.resolve_config): org < user (kit.personal.local.json) < machine (kit.local.json)."""
     def raw(fname):
         p = local_config_path(kit, fname)
         v = (load_json(p)[0] or {}) if p else {}
         return v if isinstance(v, dict) else {}
-    return [('org', org_config(kit)), ('personal', raw(PERSONAL_JSON)), ('machine', raw('kit.local.json'))]
+    return [('org', org_config(kit)), ('user', raw(PERSONAL_JSON)), ('machine', raw('kit.local.json'))]
 
 def resolve_config(layers):
     """The merged config; a key in the org's "_locks" {key: reason} keeps the org value."""

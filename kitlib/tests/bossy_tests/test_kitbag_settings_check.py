@@ -12,20 +12,20 @@ from helpers import entry, kit_import_path, kitfn, save_git_repo, set_json
 
 
 def layer(k, name):
-    return osp.join(k, 'skills', 'crafty', {'machine': 'kit.local.json', 'personal': 'kit.personal.local.json'}[name])
+    return osp.join(k, 'skills', 'crafty', {'machine': 'kit.local.json', 'user': 'kit.personal.local.json'}[name])
 
 
 def _env(k):
     return clean_env(osp.join(osp.dirname(k), 'home'), {'KIT_ORG_DIR': '', 'KIT_MEDIA_CONFIG': ''})
 
 
-# ---- S1: a value only in the personal layer reaches video.py (media) and ctx_hook (budget.window)
+# ---- S1: a value only in the user layer reaches video.py (media) and ctx_hook (budget.window)
 @pytest.fixture(scope='module')
 def s1(module_kit):
     set_json(layer(module_kit, 'machine'), {'gitHost': 'git.test'})
-    set_json(layer(module_kit, 'personal'), {'media': {'stt': {'model': 'p-model'}}, 'budget': {'window': 10000}})
+    set_json(layer(module_kit, 'user'), {'media': {'stt': {'model': 'p-model'}}, 'budget': {'window': 10000}})
     yield module_kit
-    os.remove(layer(module_kit, 'personal'))
+    os.remove(layer(module_kit, 'user'))
 
 
 def test_s1_video(s1):

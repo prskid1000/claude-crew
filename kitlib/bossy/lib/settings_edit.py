@@ -16,8 +16,8 @@ def edit_js():
 
 
 # ---- rows: the Settings section's data
-FACETS = {'ly': 'layer', 'a': 'audience', 'kd': 'kind', 'c': 'class', 's': 'state'}
-ORDER = {'ly': ['default', 'org', 'personal', 'machine'], 'c': ['a', 'b', 'c']}
+FACETS = {'ly': 'level', 'a': 'audience', 'kd': 'kind', 'c': 'class', 's': 'state'}
+ORDER = {'ly': ['default', 'org', 'user', 'machine'], 'c': ['a', 'b', 'c']}
 NAMES = {'c:a': ('free', 'class a: may be turned off freely'), 'c:b': ('needs a word', 'class b: off only with its replacement, on an owner word (a decision id)'),
          'c:c': ('fixed', 'class c: fixed, read-only here')}
 
@@ -30,7 +30,7 @@ def facets(p):
 
 
 def layer(p):
-    return str(p.get('ly')) if p and str(p.get('ly')) in ('personal', 'machine', 'org') else None
+    return str(p.get('ly')) if p and str(p.get('ly')) in ('user', 'machine', 'org') else None
 
 
 def edit_parts(setx, e=html.escape, prm=()):

@@ -23,7 +23,7 @@ charge of deploys.
 4. `bossy.py setup -Check` lists what is missing and how to fix it. New machine, teammate or org layer: [SETUP.md](SETUP.md).
 5. Open Claude Code in the workspace and ask, e.g. "fix task 123" or "test the deployed tasks".
 
-Settings layers (later wins): kit `kitlib/crafty/kit.example.json` < org `<kit>/org` < personal `kit.personal.local.json` <
+Settings layers (later wins): kit `kitlib/crafty/kit.example.json` < org `<kit>/org` < user `kit.personal.local.json` <
 machine `kit.local.json`; `kitbag.py settings explain <key>` shows the winner, `kitbag.py settings set <key> <value>` or the dashboard
 changes one. Every script prints its usage with no arguments.
 

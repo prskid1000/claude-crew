@@ -1305,7 +1305,7 @@ def param_days(now, days=7, top=16):
     rs = [r for r in read_jsonl(paths.kit_path('params-changes'))[-5000:] if r.get('key') and dt(r.get('at')) and frm <= dt(r['at']) <= now]
     groups = {}
     for r in rs:
-        groups.setdefault(f"{r['key']}|{r.get('ctx') if str(r.get('ctx')) != '_' else ''}", []).append(r)
+        groups.setdefault(f"{r['key']}|{ {'_': '', 'personal': 'user'}.get(str(r.get('ctx')), r.get('ctx'))}", []).append(r)   # personal: rows before the level rename
     out = []
     for k, g in groups.items():
         g.sort(key=lambda r: dt(r['at']))

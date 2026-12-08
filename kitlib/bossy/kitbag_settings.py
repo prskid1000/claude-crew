@@ -5,8 +5,8 @@ settings one", facets and a control per type).
   python -X utf8 kitlib/bossy/kitbag.py settings facets [--json]   # counts per facet; dead (unread params) and duplicate (two registries) candidates
   python -X utf8 kitlib/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json]   # each layer's value and the winner (any config key)
   python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED, SET-NEEDS, SET-DEFAULT, SET-UNIT, NAME-LEGACY, NAME-DUP-HELPER (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
-  python -X utf8 kitlib/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--layer personal|machine|org] [--decision <id>] [--why "<text>"]
-  python -X utf8 kitlib/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--layer personal|machine|org] [--why "<text>"]
+  python -X utf8 kitlib/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--level user|machine|org|project|kit] [--decision <id>] [--why "<text>"]
+  python -X utf8 kitlib/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--level user|machine|org|project|kit] [--why "<text>"]
   python -X utf8 kitlib/bossy/kitbag.py settings mode list|show|diff|use|save|delete|interview ...   # work modes (kitbag_modes.py)
   python -X utf8 kitlib/bossy/kitbag.py settings dash --json     # the dashboard's Settings data: rows, facets, controls, the page's edit token, edit statuses
   python -X utf8 kitlib/bossy/kitbag.py settings open           # prints where to edit (the dashboard's URL)
@@ -16,9 +16,10 @@ skip). Facets: audience and kind (_facets rules, lint STEP-META), layer (each la
 week, locked, unused, duplicate, secret, learned, collecting: no measurement yet or under 5 observations; a learned key's doc: rule,
 source, window, clamp); a control per type (control_of; an entry's own `control` must fit its type).
 set / reset validate (modes, type, range, port, URL, a machine-layer path exists) and refuse class c, an org-locked key and a
-secret; a class b key off needs --decision <id> (the owner's own dashboard edit is the owner's word, who owner-ui). Layers: personal
+secret; a class b key off needs --decision <id> (the owner's own dashboard edit is the owner's word, who owner-ui). Levels: user
 (kit.personal.local.json; the default) | machine (kit.local.json; the default for machine keys and where a key already lives) |
-org (org/kit.org.json, committed and pushed to the org repo's origin on gitHost, never a kit remote; person-keyed keys refused).
+org (org/kit.org.json, committed and pushed to the org repo's origin on gitHost, never a kit remote; person-keyed keys refused) |
+project (the org file's steps.byRepo.<repo>; needs --repo) | kit (kit.example.json; a kit worktree only, never the live clone).
 Each write: a lock, a .bak copy (bak_name; org: git is the backup), the key set in place (order, _readme, indent kept), an atomic
 replace, one params-changes line (at, key, ctx, from, to, why, who, via). Learned tunables also: bossy.py param pin|unpin|reset.
 Dashboard edits (owner 2026-12-01; server 2026-12-02, dec-dashboard-2/-3): each page build embeds tok = HMAC(.state machine key,
@@ -26,9 +27,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L45 catalog · L343 audit · L463 naming · L532 noread ·
-  L689 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L743 rows · L883 check · L943 write ·
-  L1097 edits
+Sections: L46 catalog · L345 audit · L465 naming · L534 noread ·
+  L691 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L745 rows · L890 check · L950 write ·
+  L1108 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -50,7 +51,8 @@ DURATION = {'ms': 0.001, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}
 CONTROLS = {'boolean': {'toggle'}, 'modes': {'toggle', 'segmented', 'dropdown'}, 'number': {'slider', 'number', 'duration', 'port'},
             'list': {'chips', 'order', 'range', 'json'}, 'map': {'map', 'json'}, 'string': {'text', 'template', 'path', 'url'}, 'any': {'json'}}
 FACETS = ('audience', 'kind', 'layer', 'class', 'state')
-WRITE_LAYERS = ('personal', 'machine', 'org')
+WRITE_LEVELS = ('user', 'machine', 'org', 'project', 'kit')   # notes' level words (notes-design.md section 1); project = org byRepo
+SHARED_LEVELS = ('org', 'project', 'kit')   # committed files: no person-keyed key; an org lock does not bind them
 
 
 def facet_rules(kit=None):
@@ -238,7 +240,7 @@ def desc_problems(c):
 LEARN_SRC = {'elapsed': 'measured run times (a timeout counts as too short)', 'gap': 'measured time between the events it paces',
              'age': 'the age of the oldest record a read needed', 'peak': 'measured peak sizes', 'count': 'counted amounts',
              'share': 'measured shares', 'spend': 'tokens actually spent'}
-LAYER_WORDS = {'default': 'the kit default', 'personal': 'your personal layer', 'machine': 'this machine\'s layer', 'org': 'the org layer'}
+LAYER_WORDS = {'default': 'the kit default', 'user': 'your user layer', 'machine': 'this machine\'s layer', 'org': 'the org layer'}
 
 
 def learn_text(c, layer='default'):
@@ -410,7 +412,7 @@ def code_reads(kit, files=None):
 
 
 def settings_check(kit=None, files=None):
-    """[(code, where, what)]: SET-LAYER a file besides the three resolvers opens kit.local.json to read settings (org / personal values
+    """[(code, where, what)]: SET-LAYER a file besides the three resolvers opens kit.local.json to read settings (org / user values
     are lost there; a writer or a path print says `layer-ok: <why>` on the line); SET-MISSPELT a layer file's key within 2 edits of a
     known one; SET-UNDECLARED code reads a key no catalog, sample or `_doc` row names (counted against _facets.undeclared); SET-RENAMED
     a layer sets a merged key's old name; SET-NEEDS a value without its partner (NEEDS); SET-NOREAD a catalog key no code reads (key_readers; a desc line with `judgement: <why>` is exempt)."""
@@ -422,14 +424,14 @@ def settings_check(kit=None, files=None):
             continue
         for ln, line in enumerate(read(osp.join(kit, f)).split('\n'), 1):
             if LAYER_OPEN.search(line) and 'layer-ok:' not in line:
-                out.append(('SET-LAYER', f'{f}:{ln}', 'reads kit.local.json itself: org and personal layer values are ignored here -> the merged config '
+                out.append(('SET-LAYER', f'{f}:{ln}', 'reads kit.local.json itself: org and user layer values are ignored here -> the merged config '
                             '(_kit.config.setting, kit_config.py kitConfig, kitbag.py resolve_config(config_layers(kit))); a writer: `layer-ok: <why>` on the line'))
     code = '\n'.join(read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.py', '.js')) and not f.startswith('kitlib/tests/'))
     ren = renamed_keys(kit)
     for layer, vals in config_layers(kit):
         for p in key_paths({k: v for k, v in vals.items() if not k.startswith('_')}):
             if p in ren:
-                out.append(('SET-RENAMED', f'{layer} layer {p}', f'renamed to {ren[p]}: kitbag.py migrate moves a machine / personal value (org: edit org/kit.org.json)'))
+                out.append(('SET-RENAMED', f'{layer} layer {p}', f'renamed to {ren[p]}: kitbag.py migrate moves a machine / user value (org: edit org/kit.org.json)'))
             near = None if '._' in p or p in ren else unknown_key(p, kit, names, code)
             if near:
                 out.append(('SET-MISSPELT', f'{layer} layer {p}', f'not a setting, nearest: {near} -> rename it (kitbag.py settings explain {near})'))
@@ -742,9 +744,12 @@ def lifecycle(kit=None, now=None):
 
 # ---- rows: each key's value through the layers, its facets, state, control and save layer (dashboard + settings list)
 def layer_file(layer, kit=None):
-    """The file a layer writes: machine = kit.local.json, personal = kit.personal.local.json (main clone's), org = org/kit.org.json."""
-    if layer == 'org':
+    """The file a level writes: machine = kit.local.json, user = kit.personal.local.json (main clone's), org / project = org/kit.org.json,
+    kit = kit.example.json."""
+    if layer in ('org', 'project'):
         return osp.join(org_dir(kit or KIT_DIR), 'kit.org.json')
+    if layer == 'kit':
+        return osp.join(kit or KIT_DIR, EXAMPLE_JSON)
     name = 'kit.local.json' if layer == 'machine' else PERSONAL_JSON
     return local_config_path(kit or KIT_DIR, name) or osp.join(main_clone(kit or KIT_DIR), 'skills', 'crafty', name)   # local files stay under skills/
 
@@ -755,7 +760,7 @@ def raw_layer(layer):
 
 
 def resolve(key, kind=None, repos=()):
-    return step_resolve(key, steps_registry(), raw_layer('machine'), {'kind': kind, 'repos': list(repos), 'org': org_config(), 'personal': raw_layer('personal')})
+    return step_resolve(key, steps_registry(), raw_layer('machine'), {'kind': kind, 'repos': list(repos), 'org': org_config(), 'user': raw_layer('user')})
 
 
 def last_changes():
@@ -769,6 +774,8 @@ def last_changes():
                 continue
             if e.get('key'):
                 out[e['key']] = {x: e.get(x) for x in ('at', 'who', 'from', 'to', 'ctx')}
+                if out[e['key']]['ctx'] == 'personal':   # rows before the level rename (2026-12-08): read, never rewritten
+                    out[e['key']]['ctx'] = 'user'
     return out
 
 
@@ -826,7 +833,7 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
             continue
         lock = locks.get(key)
         if c['origin'] == 'step':
-            r = step_resolve(key, reg, lyd['machine'], {'kind': kind, 'repos': list(repos), 'org': lyd['org'], 'personal': lyd['personal']})
+            r = step_resolve(key, reg, lyd['machine'], {'kind': kind, 'repos': list(repos), 'org': lyd['org'], 'user': lyd['user']})
             value, src, cls = r['value'], r['source'], r['class']
         else:
             sets = [n for n, v in ly if cfg_at(v, key) is not None]
@@ -850,7 +857,7 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
                     'origin': c['origin'], 'base': c['base'], 'modes': c['modes'], 'min': c['min'], 'max': c['max'], 'unit': c['unit'],
                     'audience': aud, 'kind': knd, 'state': state, 'control': ctl, 'doc': c['doc'], 'desc': c['desc'], 'desc_entry': c.get('desc_entry', ''), 'learn': learn_text(c, layer), 'off': (c['entry'].get('off') or {}).get('say', ''),
                     'locked': lock or ('class c (fixed)' if cls == 'c' else 'a secret: never shown or written here' if secret else ''), 'secret': secret,
-                    'target': layer if layer in ('personal', 'machine') else 'machine' if aud == 'machine' else 'personal',
+                    'target': layer if layer in ('user', 'machine') else 'machine' if aud == 'machine' else 'user',
                     'last': last.get(key), 'needs': c['needs'], 'reads': c['reads'], 'dup': dup.get(key)})
     return out
 
@@ -887,7 +894,7 @@ def check_value(key, value, decision='', via='cli', layer='machine'):
     c, me = cat.get(key), map_entry(key, cat)
     if me:   # one entry of a map: the map's checks, then the entry's own type (its default's, else a sibling's)
         bad = check_value(me[0], None, decision, via, layer)
-        if not bad and layer != 'org' and (lock := (org_config().get('_locks') or {}).get(key)) is not None:
+        if not bad and layer not in SHARED_LEVELS and (lock := (org_config().get('_locks') or {}).get(key)) is not None:
             bad = f'{key}: locked by the org ({lock}; org/kit.org.json _locks)'
         if bad or value is None or SECRET.search(key):
             return bad or (f'{key}: a secret: never written here' if SECRET.search(key) else '')
@@ -906,9 +913,9 @@ def check_value(key, value, decision='', via='cli', layer='machine'):
         return f'{key}: class c (fixed): {c["doc"]}'
     if e.get('secret') or SECRET.search(key):
         return f'{key}: a secret: never written here'
-    if layer == 'org' and any(key == p or key.startswith(p + '.') for p in ORG_PERSONAL):
-        return f'{key}: person-keyed: never from the org layer (personal or machine)'
-    if layer != 'org' and (lock := (org_config().get('_locks') or {}).get(key)) is not None:
+    if layer in SHARED_LEVELS and any(key == p or key.startswith(p + '.') for p in ORG_PERSONAL):
+        return f'{key}: person-keyed: never from the {layer} level (user or machine)'
+    if layer not in SHARED_LEVELS and (lock := (org_config().get('_locks') or {}).get(key)) is not None:
         return f'{key}: locked by the org ({lock}; org/kit.org.json _locks)'
     if value is None:
         return ''
@@ -1038,22 +1045,26 @@ def org_push(key):
 
 
 def default_layer(key):
-    """Where a save goes without --layer: the layer already holding the key (machine, personal), else machine for a machine key, else personal."""
-    for n in ('machine', 'personal'):
+    """Where a save goes without --level: the layer already holding the key (machine, user), else machine for a machine key, else user."""
+    for n in ('machine', 'user'):
         if cfg_at(raw_layer(n), key) is not None:
             return n
     cat = catalog()
     c = cat.get(key) or cat.get((map_entry(key, cat) or ('',))[0])   # a map entry: its map's audience
-    return 'machine' if c and facets_of(c, facet_rules())[0] == 'machine' else 'personal'
+    return 'machine' if c and facets_of(c, facet_rules())[0] == 'machine' else 'user'
 
 
 def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='', via='cli', reset=False):
-    """The one writer: validate, write the layer file at the key (or steps.byKind / byRepo), log. -> (0, msg, old) | (1, why, None)."""
+    """The one writer: validate, write the level's file at the key (or steps.byKind / byRepo), log. -> (0, msg, old) | (1|2, why, None)."""
     layer = layer or default_layer(key)
-    if layer not in WRITE_LAYERS:
-        return 1, f'--layer {layer}: {" | ".join(WRITE_LAYERS)}', None
-    bad = check_value(key, None if reset else value, decision, via, layer) or (org_ready() if layer == 'org' else '')
-    if not bad and layer == 'org' and git(org_dir(KIT_DIR), 'pull', '-q', '--ff-only', timeout=90)[0]:
+    if layer not in WRITE_LEVELS:
+        return 2, f'--level {layer}: {" | ".join(WRITE_LEVELS)}', None
+    if layer == 'project' and not repo:
+        return 2, '--level project: needs --repo <repo> (the org file\'s steps.byRepo.<repo>)', None
+    if layer == 'kit' and osp.normcase(osp.abspath(main_clone(KIT_DIR))) == osp.normcase(osp.abspath(KIT_DIR)):
+        return 1, '--level kit: the live clone is read-only: set it in a kit worktree (kitlib/crafty/kit.example.json), then land it', None
+    bad = check_value(key, None if reset else value, decision, via, layer) or (org_ready() if layer in ('org', 'project') else '')
+    if not bad and layer in ('org', 'project') and git(org_dir(KIT_DIR), 'pull', '-q', '--ff-only', timeout=90)[0]:
         bad = 'org layer: git pull --ff-only failed in the org repo (behind or diverged): sync it first'
     if bad:
         return 1, bad, None
@@ -1064,7 +1075,7 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
         m = (((data.get('steps') or {}).get('byKind' if kind else 'byRepo') or {}).get(kind or repo) or {})
         old = m.get(key)
         m = {k: v for k, v in m.items() if k != key} if reset else {**m, key: value}
-        write_key(path, f'steps.{"byKind" if kind else "byRepo"}.{kind or repo}', m, backup=layer != 'org')
+        write_key(path, f'steps.{"byKind" if kind else "byRepo"}.{kind or repo}', m, backup=layer not in SHARED_LEVELS)
     elif (me := map_entry(key)) and isinstance(dm := catalog()[me[0]]['default'], dict) and dm:
         # readers take the whole map from the layers (no kit default merged): a layer never holds a partial map
         others = [c for n, c in config_layers(KIT_DIR) if n != layer and cfg_at(c, me[0]) is not None]
@@ -1079,17 +1090,17 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
             node.pop(path_e[-1], None)
         else:
             node[path_e[-1]] = de if reset else value
-        write_key(path, me[0], full, remove=(full == dm and not others) or full == {}, backup=layer != 'org')
+        write_key(path, me[0], full, remove=(full == dm and not others) or full == {}, backup=layer not in SHARED_LEVELS)
     else:
-        old = write_key(path, key, value, remove=reset, backup=layer != 'org')
+        old = write_key(path, key, value, remove=reset, backup=layer not in SHARED_LEVELS)
     who = 'owner-ui' if via == 'ui' else (os.environ.get('KIT_AGENT') or 'cli')
     kitlog('params-changes', 'change', {'key': key, 'ctx': (f'kind {kind}' if kind else f'repo {repo}' if repo else layer), 'from': old, 'to': None if reset else value,
                                         'why': why or (f'decision {decision}' if decision else ''), 'who': who, 'via': via})
-    note = org_push(key) if layer == 'org' else ''
+    note = org_push(key) if layer in ('org', 'project') else ''
     if note.startswith('org commit failed'):
         return 1, note, None
-    order = ('org', 'personal', 'machine')   # last wins
-    shadow = next((n for n in reversed(order[order.index(layer) + 1:]) if cfg_at(raw_layer(n), key) is not None), '')
+    order = ('kit', 'org', 'user', 'machine')   # last wins; project always has a repo: no shadow
+    shadow = '' if kind or repo else next((n for n in reversed(order[order.index(layer) + 1:]) if cfg_at(raw_layer(n), key) is not None), '')
     msg = f'{key}{f" ({at})" if at != key else ""}: {json.dumps(old)} -> {"default" if reset else json.dumps(value)} in {osp.basename(path)}'
     return 0, msg + (f'; {shadow} ({osp.basename(layer_file(shadow))}) still sets it and wins' if shadow and not (kind or repo) else '') + (f'; {note}' if note else ''), old
 
@@ -1145,7 +1156,7 @@ def _edit_bad(e):
         return 'not {key, value | reset: true}'
     if not e.get('reset') and e.get('value') is None:
         return f'{e["key"]}: no value (a reset says reset: true)'
-    for f in ('kind', 'repo', 'layer'):
+    for f in ('kind', 'repo', 'level'):
         if e.get(f) is not None and not (isinstance(e[f], str) and re.match(r'^[\w-]*$', e[f])):
             return f'{e["key"]}: {f} {json.dumps(e[f])[:40]} is not a plain name'
     return ''
@@ -1180,7 +1191,7 @@ def apply_doc_edits(doc, edits, keys, seen):
     out = []
     for e in edits:
         try:
-            rc, msg, _ = set_setting(e['key'], e.get('value'), e.get('kind') or None, e.get('repo') or None, e.get('layer') or None, '',
+            rc, msg, _ = set_setting(e['key'], e.get('value'), e.get('kind') or None, e.get('repo') or None, e.get('level') or None, '',
                                      str(e.get('why') or 'dashboard edit'), 'ui', e.get('reset') is True)
         except Exception as x:   # one broken layer file never blocks the rest
             rc, msg = 1, f'{e["key"]}: {type(x).__name__}: {x}'[:300]
@@ -1372,7 +1383,7 @@ def cmd_settings(argv):
         print(explain_text(pos[0], opt('--kind'), repos))
         return 0
     if verb in ('set', 'reset') and pos and (verb == 'reset' or len(pos) > 1):
-        rc, msg, _ = set_setting(pos[0], None if verb == 'reset' else loads_or_text(pos[1]), opt('--kind'), repos[0] if repos else None, opt('--layer'),
+        rc, msg, _ = set_setting(pos[0], None if verb == 'reset' else loads_or_text(pos[1]), opt('--kind'), repos[0] if repos else None, opt('--level'),
                                  opt('--decision', ''), opt('--why', ''), 'cli', verb == 'reset')   # ui = the panel's own click only
         print(msg, file=sys.stderr if rc else sys.stdout)
         return rc
@@ -1391,4 +1402,4 @@ def cmd_settings(argv):
 
 
 COMMANDS = {'settings': cmd_settings}
-ARGS = {'settings': ({'--changed', '--json'},{'--group', '--kind', '--repo', '--layer', '--decision', '--why', '--where', '--q'}, False)}
+ARGS = {'settings': ({'--changed', '--json'},{'--group', '--kind', '--repo', '--level', '--decision', '--why', '--where', '--q'}, False)}

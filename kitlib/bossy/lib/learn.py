@@ -6,7 +6,7 @@ Sections: L13 record · L34 admin · L73 verb"""
 import json
 import os.path as osp
 
-from _kit import jsonio, log, paths
+from _kit import cli, jsonio, log, paths
 from bossy.lib import util
 
 
@@ -71,8 +71,9 @@ def fix_signals(f, skill, words, ref):
 
 
 # ---- verb: bossy.py learn
-def learn(*, skill='', kind='', text='', ref='', source='agent', show=False, last: int = 30, stats=False, fixed=''):
+def learn(*, skill='', kind='', text='', ref='', source='agent', show=False, last: int = 30, stats=False, fixed='', level=''):
     """Record or query signals (`bossy.py learn`); lessons live in the notes store (`kitbag.py note`)."""
+    cli.machine_level(level, 'log')
     f = paths.kit_path('signals', create=True)
     if fixed:
         if not ref:

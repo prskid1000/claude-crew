@@ -8,7 +8,7 @@ between those modes anytime", "test, manual review, code, test, manual review ..
   python -X utf8 kitlib/bossy/kitbag.py settings mode interview [--answers <json | file>] [--name <mode>]
   python -X utf8 kitlib/bossy/kitbag.py settings mode run <run>   # STEPS <json>: the run's settings pinned at launch (buildy reload)
 
-Inputs: built-ins BUILT_IN {doc, set}; the user's own personal workModes.saved.<name>. Outputs: kit.personal.local.json
+Inputs: built-ins BUILT_IN {doc, set}; the user level's workModes.saved.<name>. Outputs: kit.personal.local.json
 (one locked write: the mode's keys, the active mode's other keys removed, workModes.active / previous), one params-changes line per key.
 use refuses (nothing written) an org-locked key, class c, a bad value or flow; deploy.* and class b keys need --gates (a class b off
 also --decision, as settings set); a machine-layer (kit.local.json) value of the same key still wins: printed. interview: the setup
@@ -51,7 +51,7 @@ def builtin_modes():
 
 
 def _wm():
-    v = _st().raw_layer('personal').get('workModes')
+    v = _st().raw_layer('user').get('workModes')
     return v if isinstance(v, dict) else {}
 
 
@@ -65,12 +65,12 @@ def all_modes():
 
 
 def active_mode():
-    """The mode last used (personal workModes.active), '' when none."""
+    """The mode last used (user workModes.active), '' when none."""
     return str(_wm().get('active') or '')
 
 
 def mode_keys(modes=None):
-    """Every key any mode sets (mode save keeps the personal values of these)."""
+    """Every key any mode sets (mode save keeps the user values of these)."""
     return sorted({k for m in (modes or all_modes()).values() for k in (m.get('set') or {})})
 
 
@@ -112,12 +112,12 @@ def plan_values(want, decision='', restore=False):
     """plan for a {key: value | REMOVE} target (a mode, or use previous's saved values): the same refusals and gates.
     restore: no flow check (the person's own earlier flow passed settings set, which has none)."""
     st = _st()
-    cat, mine, mach = st.catalog(), st.raw_layer('personal'), st.raw_layer('machine')
+    cat, mine, mach = st.catalog(), st.raw_layer('user'), st.raw_layer('machine')
     out = {'changes': {}, 'rows': [], 'refused': []}
     for key in sorted(want):
         to, now = want[key], cfg_at(mine, key)
         if to is not st.REMOVE:
-            bad = st.check_value(key, to, decision, 'cli', 'personal') or ('; '.join(flow_problems(to)) if key == 'steps.buildy.flow' and not restore else '')
+            bad = st.check_value(key, to, decision, 'cli', 'user') or ('; '.join(flow_problems(to)) if key == 'steps.buildy.flow' and not restore else '')
             if bad:
                 out['refused'].append(bad)
                 continue
@@ -127,7 +127,7 @@ def plan_values(want, decision='', restore=False):
         if (now if to is st.REMOVE else to) == now and not (to is st.REMOVE and now is not None):
             continue
         out['changes'][key] = to
-        base = cfg_at(st.org_config(), key)   # without a personal value the org value applies, else the registry default
+        base = cfg_at(st.org_config(), key)   # without a user value the org value applies, else the registry default
         base = (cat.get(key) or {}).get('default') if base is None else base
         moves = (base if to is st.REMOVE else to) != (base if now is None else now)   # a gate only when the applied value moves
         out['rows'].append((key, now, None if to is st.REMOVE else to, _gate(key, cat) and moves, cfg_at(mach, key) is not None))
@@ -137,16 +137,16 @@ def plan_values(want, decision='', restore=False):
 def _row_text(r):
     key, now, to, gate, shadow = r
     return (f'{"GATE " if gate else ""}{key}: {json.dumps(now) if now is not None else "default"} -> {json.dumps(to) if to is not None else "default"}'
-            + (' (kit.local.json sets it and wins: settings reset ' + key + ' --layer machine)' if shadow else ''))
+            + (' (kit.local.json sets it and wins: settings reset ' + key + ' --level machine)' if shadow else ''))
 
 
 def apply_changes(changes, active, previous, why, decision='', applied=()):
-    """One locked write of the personal layer: the keys + workModes.active / previous / applied; a params-changes line per key."""
+    """One locked write of the user layer: the keys + workModes.active / previous / applied; a params-changes line per key."""
     st = _st()
-    path = st.layer_file('personal')
+    path = st.layer_file('user')
     olds = st.write_keys(path, {**changes, 'workModes.active': active, 'workModes.previous': previous, 'workModes.applied': sorted(applied or [])})
     for key, to in changes.items():
-        kitlog('params-changes', 'change', {'key': key, 'ctx': 'personal', 'from': olds.get(key), 'to': None if to is st.REMOVE else to,
+        kitlog('params-changes', 'change', {'key': key, 'ctx': 'user', 'from': olds.get(key), 'to': None if to is st.REMOVE else to,
                                             'why': why + (f' decision {decision}' if decision else ''), 'who': os.environ.get('KIT_AGENT') or 'cli', 'via': 'mode'})
     return path
 
@@ -164,7 +164,7 @@ def use(name, gates=False, decision=''):
     gated = [r for r in p['rows'] if r[3]]
     if gated and not gates:
         return 1, [f'mode {name} changes gate keys: run again with --gates (deploy.* / class b), nothing written:'] + [f'  {_row_text(r)}' for r in gated]
-    mine = st.raw_layer('personal')
+    mine = st.raw_layer('user')
     prev = {'from': active_mode(), 'applied': wm.get('applied') or [], 'values': {k: cfg_at(mine, k) for k in p['changes']}}
     if name == 'previous':
         path = apply_changes(p['changes'], pv.get('from') or '', prev, f'mode use previous ({active_mode()} -> {pv.get("from") or "none"})', decision, pv.get('applied'))
@@ -230,14 +230,14 @@ def cmd_run(spec):
 
 
 def save(name, doc=''):
-    """The personal layer's current values of every mode key and step switch -> workModes.saved.<name>."""
+    """The user layer's current values of every mode key and step switch -> workModes.saved.<name>."""
     st = _st()
     if name in builtin_modes() or name == 'previous' or not name.replace('-', '').isalnum():
         return 1, [f'mode save {name}: a built-in or bad name (letters, digits, -)']
-    mine = st.raw_layer('personal')
+    mine = st.raw_layer('user')
     keys = set(mode_keys()) | {k for k in steps_registry() if cfg_at(mine, k) is not None}
     sets = {k: cfg_at(mine, k) for k in sorted(keys) if cfg_at(mine, k) is not None}
-    st.write_keys(st.layer_file('personal'), {f'workModes.saved.{name}': {'doc': doc or f'saved {name}', 'set': sets}})
+    st.write_keys(st.layer_file('user'), {f'workModes.saved.{name}': {'doc': doc or f'saved {name}', 'set': sets}})
     return 0, [f'mode {name} saved: {len(sets)} key(s) (settings mode use {name})']
 
 
@@ -245,7 +245,7 @@ def delete(name):
     st = _st()
     if name not in saved_modes():
         return 1, [f'mode delete {name}: not a saved mode ({", ".join(sorted(saved_modes())) or "none"})']
-    st.write_keys(st.layer_file('personal'), {f'workModes.saved.{name}': st.REMOVE})
+    st.write_keys(st.layer_file('user'), {f'workModes.saved.{name}': st.REMOVE})
     return 0, [f'mode {name} deleted' + (' (it stays the active one\'s name until the next use)' if active_mode() == name else '')]
 
 
@@ -336,7 +336,7 @@ def interview(raw, name='mine'):
     st = _st()   # every answer is kept, a kit-default one too: an org value must not override the person's choice
     if name in builtin_modes() or name == 'previous' or not name.replace('-', '').isalnum():
         return 1, [f'interview --name {name}: a built-in or bad name (letters, digits, -)']
-    st.write_keys(st.layer_file('personal'), {f'workModes.saved.{name}': {'doc': 'from the setup interview', 'set': sets}})
+    st.write_keys(st.layer_file('user'), {f'workModes.saved.{name}': {'doc': 'from the setup interview', 'set': sets}})
     rc, lines = use(name, gates=True)
     return rc, lines + [f'next: {n}' for n in nxt]
 
