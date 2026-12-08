@@ -686,8 +686,9 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             raise RuntimeError(f'report publish ({rtype}) failed and there is no previous report (nothing was posted to the tracker): {ot}')
     report_file = None if re.match(r'^https?://', doc_url, re.I) else doc_url   # a kept file is attached to the task
     # 3. tracker per subtask
+    rh = results_hash(res.get('checks'))
     out = {'report': rtype, 'folderId': map_['folderId'], 'folderLink': map_['folderLink'], 'files': map_['files'], 'doc': doc_url, 'subtasks': [], 'watch': [],
-           'resultsHash': prev.get('resultsHash') if no_tracker else results_hash(res.get('checks'))}   # -Check names a later correction
+           'resultsHash': rh if not no_tracker and (force or not prev or prev.get('resultsHash') == rh) else prev.get('resultsHash')}   # a kept record keeps its hash: -Check names the correction
     close_status = tr.get('closeStatus') or 'closed'
     is_local = s(item.get('localEnv') or run.get('localEnv'))
     bug_list = s(tr.get('list')) or s(setting('tracker.list', ''))
