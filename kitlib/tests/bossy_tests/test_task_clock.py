@@ -140,7 +140,7 @@ def test_gate_wait_go_on(kit_env):
     assert ['SendMessage a1: do every step that does not need this result' in m['move'] for m in mv] == [True, True, False], mv
     n = datetime.datetime.now()
     q = lambda o, m: {'owner': o, 'kind': 'maven', 'since': (n - datetime.timedelta(minutes=m)).isoformat()}
-    wait, fl = gate_queue_flags([q('a1', 40), q('a2', 12), q('a2', 11), q('a3', 5)], n)
+    wait, fl = gate_queue_flags([q('a1', 40), q('a2', 11), q('lane rm-1', 20), q('a2', 12), q('a3', 5)], n)
     got = [(f['level'], f['what'], 'SendMessage ' in f['action']) for f in fl]
     assert (wait, got) == (40, [('ACT', 'gate: a1 maven has waited 40 min', True), ('WATCH', 'gate: a2 maven queued 12 min', True)]), got
 

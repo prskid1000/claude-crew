@@ -2,7 +2,7 @@
 Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|build|format|migrations] [-Tests t] [-Files f] [-AllTests]
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
-Sections: L19 lock · L66 repo · L145 python env · L205 e2e lanes · L307 e2e · L506 migrations · L537 steps
+Sections: L19 lock · L69 repo · L148 python env · L208 e2e lanes · L310 e2e · L509 migrations · L540 steps
 """
 import datetime as dt, json, os, os.path as osp, re, time
 from typing import Literal
@@ -53,6 +53,9 @@ def use_lock(name, holder, d='', wait_minutes=-1.0, pid=None):
         if n % 20 == 0:
             t = clock.parse(by.get('at'), naive=True)
             print(f"[lock] waiting for lock {name} {'behind' if by.get('queued') else 'held by'} {by.get('holder')} since {t.strftime('%H:%M') if t else '?'} (wait cap {wait_minutes:g} min)")
+        if n == 0:   # owner 2026-12-08: a queued check never idles its agent
+            print('[lock] not started yet: go on with every step that does not need this result (other items, docs, MR text, tracker, review fixes); '
+                  'come back to this output at a step boundary', flush=True)
         n += 1
         if time.time() >= end:
             G.remove_lock(name, pid)

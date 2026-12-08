@@ -9,8 +9,8 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L26 helpers · L175 land · L208 reap · L223 builds · L312 supervise · L1058 shells · L1495 page · L2517 release ·
-  L2638 lines · L2679 cleanup · L2813 launch · L2917 pause · L3184 origin · L3226 page assets
+Sections: L26 helpers · L175 land · L208 reap · L223 builds · L312 supervise · L1060 shells · L1497 page · L2519 release ·
+  L2640 lines · L2681 cleanup · L2815 launch · L2919 pause · L3186 origin · L3228 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -527,18 +527,20 @@ def gate_queue_flags(queue, now):
     """Gate queue -> (longest wait min, flags): the oldest past 30 min ACT (memory-bound); each owner queued 10+ min told to go on with independent steps."""
     oldest = min(queue, key=lambda q: _dt(q.get('since')) or now) if queue else None
     wait = int(_min(now, _dt(oldest.get('since')))) if oldest else 0
+    is_agent = lambda o: bool(o) and not str(o).startswith('lane ')   # a lane train (no CLAUDE_AGENT) has no agent to message
     go_on = lambda o: f'SendMessage {o}: do every step that does not need this check while it waits (other items, docs, MR text, tracker, review fixes)'
     out, told = [], set()
     if wait >= 30:
         told.add(oldest.get('owner'))
+        tell = f"; {go_on(oldest.get('owner'))}" if is_agent(oldest.get('owner')) else ''
         out.append(flag('ACT', f"gate: {oldest.get('owner')} {oldest.get('kind')} has waited {wait} min",
-                        f"Memory-bound: start no new agents, run bossy.py cleanup, ask the owner to close big apps; fewer agents per wave; {go_on(oldest.get('owner'))}."))
+                        f"Memory-bound: start no new agents, run bossy.py cleanup, ask the owner to close big apps; fewer agents per wave{tell}."))
     elif len(queue) >= 6:
         out.append(flag('WATCH', f'gate: {len(queue)} builds queued', 'Do not launch more build-heavy agents until the queue drains.'))
-    for q in queue:
+    for q in sorted(queue, key=lambda q: _dt(q.get('since')) or now):   # oldest first: each owner's longest wait
         o, since = q.get('owner'), _dt(q.get('since'))
         w = int(_min(now, since)) if since else 0
-        if w >= GATE_GO_ON_MIN and o not in told:
+        if w >= GATE_GO_ON_MIN and o not in told and is_agent(o):
             told.add(o)
             out.append(flag('WATCH', f"gate: {o} {q.get('kind')} queued {w} min", f'{go_on(o)}.'))
     return wait, out
