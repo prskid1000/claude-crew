@@ -1,6 +1,7 @@
 """decide ask (bossy/lib/decide.py option_parts, _kit/cli.py @whole, bossy/lib/outcomes.py ask_gap, rule_sensitive,
 standing_rule_answer): an option label keeps its commas, the refusal names the bad option, a 'local' never word stays askable
-by a rule, a matching rule that cannot pick passes to the next one, and the plan gate (plan_gate) takes only the owner's yes.
+by a rule, a matching rule that cannot pick passes to the next one, the plan gate (plan_gate) takes only the owner's yes, and a
+scope word (item_keys) counts for its task id, branch and MR.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-ask. Exit codes: pytest's (0 pass, 1 a test failed)."""
 
 import json
@@ -94,3 +95,38 @@ def test_launch_refuses_without_the_yes_and_check_asks_again(plan, tmp_path, cap
     assert '\nOWNER SUMMARY ' in out and '\nPLAN pending: ' in out and outcomes.plan_gate(plan)['id'] != g['id']   # the same summary after B: asked again
     monkeypatch.setattr(outcomes, 'plan_gate', lambda *a, **k: 1 / 0)
     assert 'TASKS REFUSED plan: gate check failed' in outcomes.launch_task_steps({**plan, 'mode': 'resume'}, 'wave-x', '')[0]   # fails closed
+
+
+@pytest.fixture
+def scope_rec(kit_conf, capsys):
+    """Tasks T-7 (svc!12) and T-8 (svc!13) tracked, branches tagged T-<n>; rec(item) records a scope word and returns its id."""
+    from _kit import jsonio
+    import re
+    kit_conf({'tracker': {'branchRx': r'(?i)(?P<id>T-\d+)'}})
+    jsonio.update_tracking(lambda t: t['tasks'].update({'T-7': {'task': 'T-7', 'mrs': ['svc!12']}, 'T-8': {'task': 'T-8', 'mrs': ['svc!13']}}))
+
+    def rec(item):
+        decide.decide('record', gate='scope', item=item, question='Allow X.java?', answer='yes', source='chat', no_publish=True)
+        return re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
+    return rec
+
+
+def test_scope_word_counts_for_task_branch_and_mr(scope_rec):
+    """dec-still-14 / dec-guest-prices: a scope word on a task id, its branch or its MR counts for the other two, never another task's."""
+    chk = lambda did, **k: decide.decide('check', id_=did, gate='scope', max_hours=720, **k)
+    a, b = scope_rec('T-7'), scope_rec('https://h/g/svc/-/merge_requests/13')
+    assert [chk(a, item='f/T-7-fix-x'), chk(a, mrs=['svc!12']), chk(a, item='https://h/g/svc/-/merge_requests/12')] == [0, 0, 0]
+    assert [chk(a, item='f/T-8-other'), chk(a, mrs=['svc!13'])] == [1, 1]
+    assert [chk(b, item='T-8'), chk(b, item='f/T-8-other'), chk(b, item='T-7')] == [0, 0, 1]
+
+
+def test_scope_answer_links_the_existing_word(scope_rec, capsys):
+    """A scope ask answered with an option whose quoted text says "No merge." links the owner's word already on the MR."""
+    from _kit import jsonio, paths
+    import os.path as osp
+    did = scope_rec('https://h/g/svc/-/merge_requests/12')
+    ask = {'id': 'dec-ask-1', 'kind': 'decision', 'status': 'pending', 'item': 'f/T-7-fix-x', 'agent': 'nobody', 'run': 'r',
+           'question': 'Files outside the area paths: record the scope word?', 'options': [{'key': 'A', 'label': 'merge by hand (devy: No merge.)'}]}
+    jsonio.write_state(osp.join(paths.kit_path('decisions'), 'dec-ask-1.json'), ask, 2)
+    assert decide.decide('answer', id_='dec-ask-1', answer=f'A: {did} (owner scope word)', no_publish=True) == 0
+    assert f'SCOPE WORD {did} ' in capsys.readouterr().out and jsonio.read_json(osp.join(paths.kit_path('decisions'), 'dec-ask-1.json'))['scopeId'] == did

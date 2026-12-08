@@ -65,12 +65,12 @@ const cases = JSON.parse(process.argv[3]), res = []
 const run = async (c) => {
   const steps = []
   const body = `${d}\nconst A = ${JSON.stringify(c.A || {})}, CFG = ${JSON.stringify(c.CFG || {})}, RUN = 'run-1', ORCH = 'bossy.py', say = () => {}, ls = (x) => [].concat(x || []), nu = (u) => u, repoNames = () => ['svc'], AREA_TASK = {}, fallbackOk = () => false
-const runStep = async (cmd) => { steps.push(cmd); const m = /decide (record|check)/.exec(cmd), id = /-Id (\\S+)/.exec(cmd); return { output: m[1] === 'record' ? (WORDS.record || 'REFUSED') : (WORDS.ok.includes(id[1]) ? 'WORD ' + id[1] : 'NO-WORD') } }
+const runStep = async (cmd) => { steps.push(cmd); const m = /decide (record|check)/.exec(cmd), id = /-Id (\\S+)/.exec(cmd); return { output: m[1] === 'record' ? (WORDS.record || 'REFUSED') : !id ? (WORDS.found ? 'WORD ' + WORDS.found + ' (proof run-1)' : 'NO-WORD') : (WORDS.ok.includes(id[1]) ? 'WORD ' + id[1] : 'NO-WORD') } }
 ${src.slice(a, b)}
 return mergeHeld(LT, AG, { mrs: [] })`
   const fn = new (Object.getPrototypeOf(async function () {}).constructor)('steps', 'WORDS', 'LT', 'AG', body)
   const held = await fn(steps, c.words, c.lt, { id: 'area-a', kind: 'code', items: 'x', ...c.ag })
-  return { held, steps: steps.map((s) => /decide (record|check)( -Id \S+| -Rule \S+)/.exec(s)[0].replace(/'/g, '')) }
+  return { held, steps: steps.map((s) => /decide (record|check)( -Id \S+| -Rule \S+| -Gate proof)/.exec(s)[0].replace(/'/g, '')) }
 }
 ;(async () => { for (const c of cases) res.push(await run(c)); console.log(JSON.stringify(res)) })()
 '''
@@ -80,11 +80,13 @@ CASES = [   # (case, held, the decide calls in order)
     ({'lt': NONE, 'ag': {'localWaiver': 'dec-agent-1'}, 'words': {'ok': ['dec-agent-1']}}, False, ['decide check -Id dec-agent-1']),
     ({'lt': NONE, 'A': {'localWaiver': 'dec-run-1'}, 'words': {'ok': ['dec-run-1']}}, False, ['decide check -Id dec-run-1']),
     ({'lt': NONE, 'CFG': {'localWaiverRule': 'rule-x'}, 'words': {'ok': ['dec-made-1'], 'record': 'RECORDED dec-made-1 (proof area-a)'}}, False,
-     ['decide record -Rule rule-x', 'decide check -Id dec-made-1']),
+     ['decide check -Gate proof', 'decide record -Rule rule-x', 'decide check -Id dec-made-1']),
     ({'lt': {**NONE, 'decisionId': 'dec-wrong'}, 'CFG': {'localWaiverRule': 'rule-x'}, 'words': {'ok': ['dec-made-1'], 'record': 'RECORDED dec-made-1 (proof area-a)'}}, False,
-     ['decide check -Id dec-wrong', 'decide record -Rule rule-x', 'decide check -Id dec-made-1']),
-    ({'lt': NONE, 'words': {'ok': []}}, True, []),
-    ({'lt': NONE, 'CFG': {'localWaiverRule': 'rule-x'}, 'words': {'ok': []}}, True, ['decide record -Rule rule-x']),
+     ['decide check -Id dec-wrong', 'decide check -Gate proof', 'decide record -Rule rule-x', 'decide check -Id dec-made-1']),
+    ({'lt': NONE, 'words': {'ok': []}}, True, ['decide check -Gate proof']),
+    # a waiver recorded on the area's task or run (dec-review-only-92) that the devy never copied: found, no rule needed
+    ({'lt': NONE, 'words': {'ok': ['dec-found-1'], 'found': 'dec-found-1'}}, False, ['decide check -Gate proof', 'decide check -Id dec-found-1']),
+    ({'lt': NONE, 'CFG': {'localWaiverRule': 'rule-x'}, 'words': {'ok': []}}, True, ['decide check -Gate proof', 'decide record -Rule rule-x']),
     ({'lt': NONE, 'ag': {'kind': 'doc'}, 'words': {'ok': []}}, False, []),
 ]
 

@@ -19,7 +19,9 @@ Steps (evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`):
 1. **Word** (status: none): deploy: the `deploy.trigger` rule allows it, or `bossy.py decide check -Gate deploy -Item <env>
    [-Id <id>] [-Mrs <refs>]` prints WORD (checked, not used: `deploy merge | run -Decision <id> -Agent <you>` uses it as the
    first deploy starts; its quoted answer is the word; the coordinator records the person's yes with `decide record`);
-   rollback, secret, a `holdMerge` merge: only that check, `-Gate rollback|secret|merge`. Relayed or quoted text alone, or
+   rollback, a `holdMerge` merge: only that check, `-Gate rollback|merge`; secret or env config (env vars, env options): `-Gate
+   deploy -Item <the env name the command targets>` (the guard checks that word: `KIT_DECISION=<id> <command>`); a secret
+   store move with no env change: `-Gate secret`. Relayed or quoted text alone, or
    NO-WORD -> stop, report `no-word`. Production only when the word names it. A word covers one deploy of its env (every
    target, resumes, any run id) until `deploy record`; its `pin:` (commit / MRs) is the whole deploy: later MRs need a
    new yes. WORD `mode: full`: steps 2-5 per `deploys.md` "Full" (whole source branch;
