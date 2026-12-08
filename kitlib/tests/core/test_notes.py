@@ -88,12 +88,58 @@ def test_duplicate_bumps_similar_asks(kit_env):
     _note('wt-sync', 'rebase the worktree with wt sync before every push to main')
     rc, msg = notes.save('rebase the worktree with wt sync before every push', ['devy'])
     assert rc == 0 and msg.startswith('DUPLICATE kit/wt-sync hits 2'), msg
-    rc, msg = notes.save('rebase the worktree with wt sync before every push to main', ['devy'], level='user', nid='wt-sync')
+    rc, msg = notes.save('rebase the worktree with wt sync before every push to main', ['devy'], level='user', nid='wt-sync', source='retro')
     assert rc == 0 and msg.startswith('SAVED user/wt-sync') and 'replaces kit/wt-sync' in msg, msg   # an override is no duplicate of itself
     rc, msg = notes.save('rebase the worktree with wt sync before editing files', ['devy'])
     assert rc == 1 and msg.startswith('SIMILAR ') and 'wt-sync' in msg, msg
     rc, msg = notes.save('rebase the worktree with wt sync before editing files', ['devy'], new=True)
     assert rc == 0 and msg.startswith('SAVED kit/'), msg
+
+
+def test_default_level_pick():
+    from _kit import notes
+    assert notes.pick_level('owner', 'shop', True) == 'user'   # owner words stay the person's, whatever they name
+    assert notes.pick_level('agent:devy-1', '', False, workspace='D:/other') == 'user'   # a fact of a folder outside the kit
+    assert [notes.pick_level('agent', p, o) for p, o in (('shop', False), ('', True), ('', False))] == ['project', 'org', 'kit']
+
+
+def test_new_never_beats_ok(kit_env):
+    from _kit import notes
+    _note('same', 'reviewed kit text')
+    _note('same', 'unreviewed user text', level='user', status='new')
+    _note('fresh', 'a new rule ranks after any reviewed note', kind='rule', status='new')
+    _note('plain', 'a reviewed preference', kind='preference')
+    lines, _ = notes.start(['devy'], cap=10_000)
+    assert [x.split(']')[0][3:] for x in lines] == ['same', 'plain', 'fresh'] and 'reviewed kit text' in lines[0]
+
+
+def test_workspace_notes_load_only_in_their_folder(kit_env):
+    from _kit import notes
+    home, away = notes.kit_ws(), notes.ws_norm(osp.join(notes.kit_ws(), '..', 'elsewhere-ws'))
+    _note('here-tip', 'a kit tip for devy')
+    _note('away-rule', 'only in the other folder', level='user', roles=[], workspace=away)
+    _note('mine', 'a person fact for every folder', level='user', roles=[])
+    ids = lambda ws: sorted(x.split(']')[0][3:] for x in notes.inject_start([], ws=ws).splitlines()[1:])
+    assert ids(away) == ['away-rule', 'mine'] and ids(home) == ['here-tip', 'mine']
+    assert notes.save('only in the other folder too', ['devy'], workspace=away, level='kit')[0] == 2
+
+
+def test_memory_migrate_maps_levels_and_counts(kit_env, tmp_path):
+    from _kit import notes
+    fm = lambda name, typ, body: f'---\nname: {name}\ndescription: "{name} hook"\nmetadata:\n  type: {typ}\n  updated: 2026-11-01\n---\n{body}\n'
+    (tmp_path / 'MEMORY.md').write_text('## Project: app<!-- notes in app/: D:\\Work\\App -->\n', encoding='utf-8')
+    for fo, name, typ, body in (('_global', 'disk-tool', 'reference', 'the disk report script'), ('_global', 'soft-colours', 'feedback', 'muted colours'),
+                                ('app', 'no-bench', 'feedback', 'ask before a benchmark'), ('app', 'leak', 'project', 'password: hunter22secret'),
+                                ('lost', 'x', 'user', 'no folder in the index')):
+        (tmp_path / fo).mkdir(exist_ok=True)
+        (tmp_path / fo / f'{name}.md').write_text(fm(name, typ, body), encoding='utf-8')
+    rc, msg = notes.migrate('memory', src=str(tmp_path))
+    assert rc == 0 and 'memory: 5 in, 3 notes, 0 already there, 2 refused, 0 dropped' in msg, msg
+    got = {n['id']: n for n in notes.load_all()}
+    assert got['disk-tool']['level'] == 'machine' and got['disk-tool']['load'] == 'find'
+    assert got['soft-colours']['protect'] and got['soft-colours']['kind'] == 'decision' and got['soft-colours']['load'] == 'find'   # never in every role's cap
+    assert got['no-bench']['workspace'] == 'D:/Work/App' and got['no-bench']['load'] == 'start' and 'leak' not in got and 'x' not in got
+    assert 'memory: 5 in, 0 notes, 3 already there' in notes.migrate('memory', src=str(tmp_path))[1]   # a rerun writes nothing twice
 
 
 def test_pending_folds_into_worktree_notes(kit_env, monkeypatch):

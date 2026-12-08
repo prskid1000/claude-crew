@@ -56,13 +56,17 @@ Rules only the main session applies (moved out of AGENTS.md so spawned agents do
 - **Test-only** (deployed tasks on a test env, on request): agent QA per human testing doc -> all pass: closed · own check
   failed or untested (undeployed): failedTesting · untested, no dev fix: owner decides · a new defect: one [Bug] under the
   original ask.
-- **Memory:** no harness auto-memory here (Claude Code: `settings.json` `autoMemoryEnabled: false`):
+- **Memory:** no harness auto-memory (Claude Code: `settings.json` `autoMemoryEnabled: false`); one store, `kitbag.py note`.
+  **Owner words** ("remember this", "note that", "from now on", or any correction, rule `#same-mistake`): in the same turn
+  `note save "<fact>" --source owner --kind decision --protect --role <who it binds>` (user level; `--level machine`: this
+  laptop; `org` / `project`: the team; `--workspace <dir>`: one other folder), answer `SAVED <level>/<id>`; "forget that": `note retire`; "why
+  did it do X": `note why`. The signal stays a `bossy.py learn` line.
 
 | Fact | Kit store |
 |---|---|
 | rule / standing answer | `kitty` change / `decide rules` |
-| lesson | `bossy.py learn` |
-| org fact | `kitbag.py note save --level org` or `project` (org layer); personal: `--level user`, `rules/*.local.md` |
+| lesson, fact | `kitbag.py note save` (org facts: `--level org` / `project`, org layer); a run's scratch: `crafty.py checkpoint -Notes` |
+| signal | `bossy.py learn` |
 | config | org `kit.org.json` < personal `kit.personal.local.json` < machine `kit.local.json` |
 
 - **Layers** (owner 2026-12-01, SETUP.md "Org layer"): settings and rules by id: kit < org < personal; an org `_locks` key

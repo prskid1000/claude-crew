@@ -451,7 +451,7 @@ def read_rule(ti, who=''):
         rng = f' lines {frm}-{frm + lines - 1}' if ranged else ''
         how = f'Read offset {frm} with limit {fit} or less' if fit else "read its section map (top 40 lines; a .md: Grep '^#' for its headings) then the range you need (offset / limit)"
         deny(f"kit guard: {f}{rng} is {f'{lines} lines / ' if lines else ''}{kb} KB / ~{tok} tokens (cap {_js(max_l)} lines / {_js(max_kb)} KB / {_js(max_t)} tokens: "
-             f'usage.context.bigResultTokens, AGENTS.md "File inspection"): {how}; note what you need from it once (your crafty.py dir notes)')
+             f'usage.context.bigResultTokens, AGENTS.md "File inspection"): {how}; note what you need from it once (crafty.py checkpoint -Notes; a lasting fact: kitbag.py note save)')
     # whole re-reads: a note one read before usage.context.rereadWatch, a deny from it (notes alone left 4 agents at 3+ re-reads, supervise 2026-12-06)
     rr_w = param('usage.context.rereadWatch')
     if ranged or not who or not rr_w:
@@ -462,11 +462,11 @@ def read_rule(ti, who=''):
     if n >= rr_w:
         at = f'Read offset {seen_n + 1} (the lines after your last read; {lines} now)' if seen_n is not None else f'Read only its new lines (offset / limit; {lines} now)'
         deny(f'kit guard: whole Read {n} of {f} by you (ranged Reads are not counted): a growing log or task output: {at}, or wait on it with Monitor; '
-             'any other file: use the facts you noted (crafty.py dir notes) or Read the range you need (offset / limit)')
+             'any other file: use the facts you noted (crafty.py checkpoint -Notes) or Read the range you need (offset / limit)')
     seen_lines(who, '.whole.txt', rf.lower(), f'{rf.lower()}\t{lines}')
     if n > 1 and n >= rr_w - 1:
         return (f'kit guard: whole Read {n} of {f} by you ({lines} lines now): a growing log or task output: next time Read offset {lines + 1} (only the new '
-                f'lines), or wait on it with Monitor; any other file: note its facts once (crafty.py dir notes), then read ranges (offset / limit); whole Read {_js(rr_w)} is denied')
+                f'lines), or wait on it with Monitor; any other file: note its facts once (crafty.py checkpoint -Notes), then read ranges (offset / limit); whole Read {_js(rr_w)} is denied')
     return None
 
 

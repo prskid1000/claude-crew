@@ -1,29 +1,33 @@
 """kitbag_note.py (plugin): the notes CLI - one fact per file, levels kit < org < project < user < machine, loaded by scope (_kit/notes.py).
 
   python -X utf8 kitlib/bossy/kitbag.py note inject [--event start] --role <a,b> [--phase code|local|ship] [--project <repos>]   # step 0
+  python -X utf8 kitlib/bossy/kitbag.py note inject --event start [--workspace <dir>]   # a session outside the kit's workspace (default: the cwd)
   python -X utf8 kitlib/bossy/kitbag.py note save "<fact>" --role <a,b> [--why <reason>] [--level kit|org|project|user|machine] [--kind <k>] [--load <l>]
          [--phase <a,b>] [--project <p>] [--repos <a,b> --paths <repo-relative globs>] [--id <id>] [--source owner|retro|agent] [--new | --replaces <id>]
+         [--protect (owner words)] [--workspace <dir> (a user or machine fact of one folder outside the kit's workspace)]
   python -X utf8 kitlib/bossy/kitbag.py note find [<words>] | list [--count | --retired]   [--role --level --kind --load --new --all]
   python -X utf8 kitlib/bossy/kitbag.py note show <id> [--level <l>] · bump <id> · retire <id> --why "<why>" [--source owner]
   python -X utf8 kitlib/bossy/kitbag.py note edit <id> [--text --why --kind --load --role --phase --project --repos --paths --area --protect | --no-protect --ok] [--source owner]
   python -X utf8 kitlib/bossy/kitbag.py note why [<id>] [--role <a,b> --phase <p> --project <p>]   # what loads at step 0, what the cap cut
-  python -X utf8 kitlib/bossy/kitbag.py note fold (a kit worktree, /tidy) · push (the org repo's notes/) · migrate kit|org | repo <spec.json> (one-shot)
+  python -X utf8 kitlib/bossy/kitbag.py note fold (a kit worktree, /tidy) · push (the org repo's notes/) · migrate kit|org | memory [<dir>] | repo <spec.json> (one-shot)
   python -X utf8 kitlib/bossy/kitbag.py note render <repo folder> [--check] [--repo <name>]   # CLAUDE.md (<= 2 KB) + area files from its notes
 
 Kinds: rule, decision, lesson (default), fact, preference. Load: start (default: step 0 of its roles), find (only `note find`), always
 (every session: rules/notes/), path (a Read or Edit of a matching file, once per agent; a rule: rules/notes/ with paths:). Level without --level: owner words (--source owner) -> user, --project -> project, an org term or vendor
-word -> org, else kit. Org and project notes live only in the private org repo (`note push`); user and machine notes stay on this
+word -> org, --workspace -> user, else kit. Org and project notes live only in the private org repo (`note push`); user and machine notes stay on this
 machine; --level kit refuses an org term. A kit note saved on the live clone waits in <state>/notes/pending/ (loaded as [new]) until
 /tidy folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
 term, secret, a rule or decision not from the owner: bossy.py decide ask).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L25 cli · L120 lint
+Sections: L28 cli · L127 lint
 """
+import os
 import os.path as osp
 import sys
 
 # ---- cli: kitbag.py note <verb>
-VALUED = {'--event', '--role', '--phase', '--project', '--repos', '--paths', '--level', '--kind', '--load', '--id', '--source', '--replaces', '--why', '--text', '--repo', '--area'}
+VALUED = {'--event', '--role', '--phase', '--project', '--repos', '--paths', '--level', '--kind', '--load', '--id', '--source', '--replaces', '--why', '--text', '--repo', '--area',
+          '--workspace'}
 SWITCHES = {'--new', '--all', '--count', '--retired', '--protect', '--no-protect', '--ok', '--check'}
 
 
@@ -54,15 +58,18 @@ def cmd_note(a):
             notes.view()   # an always note or a path rule reaches new sessions through rules/notes/
         return res[0]
     if verb == 'inject':
-        if (s('--event') or 'start') != 'start' or not roles:   # start is the default event (read / new: later phases)
-            print('note inject [--event start] --role <a,b> [--phase <p>] [--project <repos>]', file=sys.stderr)
+        ws = '' if roles else s('--workspace') or os.getcwd()   # an agent: the kit's workspace; no role: a session in another folder
+        outside = bool(ws) and not (notes.ws_norm(ws) + '/').startswith(notes.kit_ws() + '/')
+        if (s('--event') or 'start') != 'start' or not (roles or outside):   # start is the default event
+            print('note inject [--event start] --role <a,b> [--phase <p>] [--project <repos>] · outside the kit workspace: no --role', file=sys.stderr)
             return 2
-        print(notes.inject_start(roles, phase, projects))
+        print(notes.inject_start(roles, phase, projects, ws=ws))
         return 0
     if verb == 'save':
         return done(notes.save(' '.join(args), roles, s('--level'), s('--kind') or 'lesson', s('--load') or 'start', _list(flags.get('--phase')),
                                s('--project'), s('--why'), s('--id'), s('--source') or 'agent', '--new' in flags, s('--replaces'),
-                               check=_note_check(KIT_DIR), repos=_list(flags.get('--repos')), globs_=_list(flags.get('--paths'))))
+                               check=_note_check(KIT_DIR), repos=_list(flags.get('--repos')), globs_=_list(flags.get('--paths')),
+                               protect='--protect' in flags, workspace=s('--workspace')))
     if verb in ('find', 'list'):
         if '--retired' in flags:
             print('\n'.join(x for x in notes.retired()[-50:] if all(w.lower() in x.lower() for w in args)) or 'no retired notes')
@@ -87,7 +94,7 @@ def cmd_note(a):
     if verb == 'migrate' and args[:1] == ['repo']:
         return done(notes.import_repo(args[1] if len(args) > 1 else '', KIT_DIR))
     if verb == 'migrate':
-        return done(notes.migrate(args[0] if args else ''))
+        return done(notes.migrate(args[0] if args else '', src=args[1] if len(args) > 1 else ''))
     if verb == 'render':
         if not args:
             print('note render <repo folder> [--check] [--repo <name>]', file=sys.stderr)

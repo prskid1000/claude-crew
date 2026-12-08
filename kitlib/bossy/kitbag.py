@@ -28,7 +28,7 @@ a non-kit dir).
 
 Sections: L43 coverage · L61 paths · L74 state · L122 the one name normaliser (owner 2026-11-25) · L303 kitlog · L421 load ·
   L1025 lint · L1436 lint command · L1748 audit · L1880 registry · L1942 runOn · L2001 tools · L2089 parity · L2788 arch lint ·
-  L3025 prose · L3132 code · L3324 sections · L3449 budget · L3470 migrate · L3734 plugins · L3878 state lint · L4068 main"""
+  L3025 prose · L3132 code · L3324 sections · L3449 budget · L3470 migrate · L3734 plugins · L3878 state lint · L4071 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -3977,7 +3977,7 @@ def artefact_files(since_min=0):
     pats = ('work/*', 'work/docs/*', 'work/briefs/*', 'work/waves/*', 'work/qa-runs/*/*', 'work/agents/*/*')
     for pat in pats:
         for f in Path(rt).glob(pat):
-            if not f.is_file() or (since_min and now - f.stat().st_mtime > since_min * 60):
+            if not f.is_file() or (since_min and now - f.stat().st_mtime > since_min * 60) or (pat == 'work/agents/*/*' and f.name == 'notes.md'):
                 continue
             rel = f.relative_to(rt).as_posix()
             if pat == 'work/*':
@@ -3990,6 +3990,9 @@ def artefact_files(since_min=0):
             # work/docs: kept copies (publish gates them) -> WARN
             out.append(('WARN' if pat in ('work/agents/*/*', 'work/docs/*') else 'BAD', 'artefacts', rel,
                         'unlisted shape: no STATE.md "Artefacts" row names its writer (render it from a spec, or add the row with its renderer)'))
+    for f in Path(rt).glob('work/agents/**/notes.md'):   # a retired kind, at any depth
+        if not since_min or now - f.stat().st_mtime <= since_min * 60:
+            out.append(('WARN', 'artefacts', f.relative_to(rt).as_posix(), 'notes.md is retired: a durable fact -> kitbag.py note save; scratch -> crafty.py checkpoint -Notes'))
     return out
 
 def state_lint(since_min=0):
