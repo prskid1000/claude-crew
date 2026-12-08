@@ -15,7 +15,7 @@ also --decision, as settings set); a machine-layer (kit.local.json) value of the
 question rounds as JSON (the main session asks them with AskUserQuestion), --answers writes them as the user's mode and uses it.
 use / previous with a live run (board): its pinned steps (launch -Self record) re-resolve, one LIVE line each.
 Exit codes: 0 ok · 1 refused (run: no pinned record) · 2 usage.
-Sections: L27 modes · L176 runs · L240 interview
+Sections: L27 modes · L176 runs · L252 interview
 """
 import json, os, sys
 import os.path as osp
@@ -174,14 +174,14 @@ def use(name, gates=False, decision=''):
 
 
 # ---- runs: a run's settings pinned at launch (launch -Self record `steps`: {_: run-wide, by: {area: own}})
-def run_record(run):
-    """-> (file, record) of the run's newest self launch record holding pinned steps; ('', {}) when none."""
+def run_record(run, wf=''):
+    """-> (file, record) of the run's newest open self launch record holding pinned steps (wf: that workflow's); ('', {}) when none."""
     d, recs = kit_path('launches'), []
     for n in (os.listdir(d) if osp.isdir(d) else []):
         f = osp.join(d, n)
-        r = load_json(f)[0] if n.startswith('self-') and n.endswith('.json') else None
-        if isinstance(r, dict) and r.get('run') == run and isinstance(r.get('steps'), dict):
-            recs.append((osp.getmtime(f), f, r))
+        r = load_json(f)[0] if n.startswith(f'self-{wf}') and n.endswith('.json') else None
+        if isinstance(r, dict) and r.get('run') == run and isinstance(r.get('steps'), dict) and not r.get('completed'):
+            recs.append((str(r.get('at') or ''), f, r))   # launch time: launch -Done and a re-pin rewrite files (mtime lies)
     return max(recs, key=lambda x: x[0])[1:] if recs else ('', {})
 
 
@@ -194,26 +194,38 @@ def run_over(spec):
 
 def repin_live():
     """After a mode use: each live run (board) re-resolves its pinned steps from the new layers -> LIVE lines (owner decision 2 = A:
-    agents spawned from now get them, a running agent keeps its own; buildy reloads at its Review stage)."""
+    agents spawned from now get them, a running agent keeps its own; buildy's gates reload once, at its first Review)."""
     from _kit import jsonio
     from bossy.lib.usage import workflow_steps
     out = []
     for run in sorted(board_live('run')):
-        f, rec = run_record(run)
-        if not f:
+        try:
+            f, rec = run_record(run)
+            if not f:
+                continue
+            new = {k: v for k, v in workflow_steps(rec.get('args'), osp.basename(str(rec.get('script') or ''))).items() if k != 'refused'}
+            old = rec['steps']
+            moved = sorted(k for k in set(new['_']) | set(old.get('_') or {}) if new['_'].get(k) != (old.get('_') or {}).get(k))
+            if not moved and new.get('by') == old.get('by'):
+                continue
+            with jsonio.locked(f):   # launch -Done stamps completed under the same lock
+                cur = jsonio.read_json(f) or {}
+                if cur.get('completed'):
+                    continue
+                jsonio.write_state(f, {**cur, 'steps': new})
+        except Exception as e:   # the mode is written: one run's re-pin failing must not hide that
+            out.append(f'LIVE {run}: re-pin failed ({type(e).__name__}: {e}); it keeps its launch values')
             continue
-        new = {k: v for k, v in workflow_steps(rec.get('args'), osp.basename(str(rec.get('script') or ''))).items() if k != 'refused'}
-        moved = sorted(k for k in set(new['_']) | set(rec['steps'].get('_') or {}) if new['_'].get(k) != (rec['steps'].get('_') or {}).get(k))
-        if moved or new.get('by') != rec['steps'].get('by'):
-            jsonio.write_state(f, {**rec, 'steps': new})
-            out.append(f'LIVE {run}: {", ".join(moved) or "area values"} change for agents it spawns from now (a running agent keeps its own)')
+        out.append(f'LIVE {run}: {", ".join(moved) or "area values"} change for agents it spawns from now; its gates only before its first Review')
     return out
 
 
 def cmd_run(spec):
-    """settings mode run <run>: the run's pinned steps as one STEPS line (buildy reloads CFG.steps from it)."""
-    st = run_record(str(spec).partition('/')[0])[1].get('steps')
-    print(f'STEPS {json.dumps(st or {}, ensure_ascii=True, separators=(",", ":"))}')
+    """settings mode run <run>: buildy's pinned steps as a STEPS line + SUM <fnv> (buildy checks the relayed line, as record-args)."""
+    from _kit import paths
+    st = run_record(str(spec).partition('/')[0], 'buildy-')[1].get('steps')
+    s = json.dumps(st or {}, ensure_ascii=True, separators=(',', ':'))
+    print(f'STEPS {s}\nSUM {paths.fnv(s)}')
     return 0 if st else 1
 
 

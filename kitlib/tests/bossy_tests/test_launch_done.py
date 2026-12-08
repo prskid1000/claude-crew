@@ -36,15 +36,17 @@ def test_done_run_id_given_a_run_name(kit_env, tmp_path, monkeypatch, capsys):  
     assert 'no record' not in capsys.readouterr().out and got and str(rec) in got[0][1]
 
 
-def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys):   # tidy-19: 9 MISMATCH, the step re-escaped the JSON
-    from bossy.lib import launch
+def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, monkeypatch):   # tidy-19: 9 MISMATCH, the step re-escaped the JSON
+    from bossy.lib import launch, usage
     from _kit import paths
+    monkeypatch.setattr(usage, 'workflow_config', lambda a, leaf='': {'steps': {'_': {'k': 1}, 'by': {}, 'refused': ['x']}})
     sent = '{"brief":"a—b","n":1}'
     f = tmp_path / 'args.json'
     f.write_text('{"brief": "a\\u2014b", "n": 1}', encoding='utf-8')   # same values, other bytes
     want, canon = paths.fnv(sent), launch.args_canon(json.loads(sent))
     assert launch._launch_self('tidy.js', 'r1', str(f), want, canon, '', '', False, True) == 0
     assert f'RECORDED tidy.js r1 (fnv {want})' in capsys.readouterr().out
+    assert json.load(open(launch.self_launch_file('tidy.js', 'r1', want), encoding='utf-8'))['steps'] == {'_': {'k': 1}, 'by': {}}   # the run's pinned settings
     assert launch._launch_self('tidy.js', 'r1', str(f), want, '', '', '', False, True) == 1   # -Fnv alone: byte for byte
     f.write_text('{"brief":"other","n":1}', encoding='utf-8')
     assert launch._launch_self('tidy.js', 'r1', str(f), want, canon, '', '', False, True) == 1   # other values: refused

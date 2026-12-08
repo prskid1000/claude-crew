@@ -117,8 +117,10 @@ def test_modes_use_repins_a_live_run_for_inject(modes, tmp_path, monkeypatch):
     import bossy.lib.usage as usage
     d = tmp_path / 'launches'
     d.mkdir()
-    rec = {'run': 'r1', 'script': 'x/buildy.js', 'args': {}, 'steps': {'_': {'steps.buildy.tests': 'after'}, 'by': {'a1': {'steps.buildy.review': 'advisory'}}}}
-    set_json(str(d / 'self-buildy-r1-ab.json'), rec)
+    rec = {'run': 'r1', 'at': '2026-12-08T10:00', 'script': 'x/buildy.js', 'args': {}, 'steps': {'_': {'steps.buildy.tests': 'after'}, 'by': {'a1': {'steps.buildy.review': 'advisory'}}}}
+    set_json(str(d / 'self-buildy-r1-ab.json'), rec)   # an older attempt written last, and a finished one: never picked
+    set_json(str(d / 'self-buildy-r1-00.json'), {**rec, 'at': '2026-12-08T09:00', 'steps': {'_': {'steps.buildy.tests': 'bdd'}}})
+    set_json(str(d / 'self-buildy-r1-cd.json'), {**rec, 'at': '2026-12-08T11:00', 'completed': '2026-12-08T11:30'})
     assert modes.run_over('r1/a1') == {'steps.buildy.tests': 'after', 'steps.buildy.review': 'advisory'} and modes.run_over('r9') is None
     now = lambda: ((_read(modes).get('steps') or {}).get('buildy') or {}).get('tests', 'after')   # the layers as written
     monkeypatch.setattr(usage, 'workflow_steps', lambda a, leaf: {'_': {'steps.buildy.tests': now()}, 'by': {}, 'refused': []})
@@ -126,8 +128,10 @@ def test_modes_use_repins_a_live_run_for_inject(modes, tmp_path, monkeypatch):
     modes.live.add('r1')
     modes.use('autonomous')
     rc, out = modes.use('tdd')
-    assert rc == 0 and 'LIVE r1: steps.buildy.tests change for agents it spawns from now (a running agent keeps its own)' in out, out
+    assert rc == 0 and 'LIVE r1: steps.buildy.tests change for agents it spawns from now; its gates only before its first Review' in out, out
     assert modes.run_over('r1/a1') == {'steps.buildy.tests': 'test-first'} and 'refused' not in modes.run_record('r1')[1]['steps']
+    monkeypatch.setattr(usage, 'workflow_steps', lambda a, leaf: 1 / 0)   # the mode is written; the re-pin failure is a line
+    assert any('re-pin failed' in x for x in modes.use('autonomous')[1])
 
 
 def test_modes_flow_problems_name_unsupported_orders(modes):
