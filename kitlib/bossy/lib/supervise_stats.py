@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers live in supervise_resources (`write_
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22 helpers · L142 gate · L253 waits · L341 cpu · L464 writes (owner 2026-11-18 · L1338 flags · L1394 shells ·
-  L1550 parity + faults · L1628 cards · L3518 page assets
+  L1550 parity + faults · L1630 cards · L3520 page assets
 """
 import datetime, html, json, os, re, sys, time
 import os.path as osp
@@ -1606,6 +1606,8 @@ def supervise_flags_faults(auto_fix=False, sw=None):
             return []
         n, top = int(m.group(1)), re.sub(r' · .*$', '', re.split(r'\r?\n', out)[0])
         jsonio.write_atomic(cf, json.dumps({'ticks': nt, 'n': n, 'top': top}, separators=(',', ':')))
+    if n and proc.run_exe('git', ['-C', config.conf().kit, 'rev-list', '--count', 'HEAD..origin/main', '--', 'kitlib/bossy/kitbag_admin.py'], 30).out.strip() not in ('', '0'):
+        return []   # the clone lags origin's fault table: its open items may be closed there (kitty-script-9: 6 of 6 were)
     if n:
         return [{'level': 'ACT', 'what': f"SCRIPT-FAULTS: {n} open recurring failure(s) of agents' commands, no fault kitty live (top: {top})",
                  'action': 'Spawn ONE kitty (kind fix, subject script-faults, low priority): kitbag.py faults next --n 5; per class a guard (crafty lib/guard_scripts.py), helper, lint or doc line, its prevention + since in kitbag_admin.py FAULT_CLASSES, a test each, bossy.py learn; push (bossy K1).'}]

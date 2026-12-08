@@ -298,3 +298,14 @@ def test_af_park_stuck_rows_of_a_paused_run(kit_env, monkeypatch):
     sv.park_paused(sw, rows, leave=lambda a: got.append((a['run'], a['agent'], a['status'])) or 0)
     assert got == [('web-1', 'devy-1', 'parked'), ('web-1', 'devy-2', 'parked')]
     assert [r['state'] for r in rows] == ['WAITING', 'WAITING', 'STUCK'] and not list(sr.stuck_flags(rows[:2], datetime.datetime.now(), 30))
+
+
+def test_faults_act_waits_while_the_clone_lags_the_fault_table(kit_env, monkeypatch):
+    from types import SimpleNamespace as NS
+    lag = ['3']
+    monkeypatch.setattr(ss, 'kitty_on', lambda *a: False)
+    monkeypatch.setattr(ss, '_kitbag', lambda *a, **k: NS(out='data-shape KeyError · 3 hit(s)\nfaults next: 2 open script-fault(s)'))
+    monkeypatch.setattr(ss.proc, 'run_exe', lambda exe, args, t=0: NS(out=lag[0] + '\n'))
+    assert ss.supervise_flags_faults(sw=object()) == []   # origin/main changed kitbag_admin.py: its rows may close them
+    lag[0] = '0'
+    assert ss.supervise_flags_faults(sw=object())[0]['level'] == 'ACT'   # cached n, clone level with origin
