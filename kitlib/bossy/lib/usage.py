@@ -6,9 +6,9 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L22-129 helpers · L132-419 usage · L422-618 runs · L621-1053 pass · L1056-1356 page · L1359-1996 context ·
-  L1999-2225 context flags · L2228-2378 waste · L2381-2537 split · L2540-2731 budget · L2734-2837 handoffs · L2840-2883 limits ·
-  L2886-2999 workflow config · L3002-3012 dead runs · L3015-3140 reset
+Sections: L22-129 helpers · L132-419 usage · L422-618 runs · L621-1053 pass · L1056-1356 page · L1359-1997 context ·
+  L2000-2226 context flags · L2229-2379 waste · L2382-2538 split · L2541-2732 budget · L2735-2838 handoffs · L2841-2884 limits ·
+  L2887-3000 workflow config · L3003-3013 dead runs · L3016-3141 reset
 """
 import contextlib, datetime, glob, hashlib, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -1370,7 +1370,7 @@ def context_param(key):
 
 
 def new_context_rec():
-    return {'v': 2, 'off': 0, 'n': 0, 's0': 0, 'pk': 0, 'sum': 0, 'last': 0, 'cmp': 0, 'ho': 0, 'cut': 0, 'kpk': 0, 'lastId': '', 'lastOut': 0, 'add': [0] * 8, 'car': [0] * 8,
+    return {'v': 3, 'off': 0, 'n': 0, 's0': 0, 'pk': 0, 'sum': 0, 'last': 0, 'cmp': 0, 'ho': 0, 'cut': 0, 'kpk': 0, 'lastId': '', 'lastOut': 0, 'add': [0] * 8, 'car': [0] * 8,
             'live': [0.0] * 8, 'pend': {}, 'q': [], 'rd': {}, 'rmax': [0, ''], 'w': [0] * 6, 'top': [], 'days': {}}
 
 
@@ -1611,9 +1611,7 @@ def context_segments(ln, id_key):
         s0 = m.start()
         e = ms[i + 1].start() if i + 1 < len(ms) else stop
         im = [x for x in img if s0 < x.start() < e]
-        ce = ln.find('"uuid":', m.end(), e)   # the result's body without the line's uuid / timestamp: same body = same content
-        out.append({'id': m.group(1), 'tok': max(0.0, (e - s0 - 60 - sum(len(x.group(0)) for x in im)) / 4.0) + len(im) * context_param('imageTokens'),
-                    'sig': hashlib.sha1(ln[m.end():e if ce < 0 else ce].encode('utf-8', 'replace')).hexdigest()[:12], 'err': ln.rfind('"is_error":true', max(0, s0 - 20), s0) >= 0})
+        out.append({'id': m.group(1), 'tok': max(0.0, (e - s0 - 60 - sum(len(x.group(0)) for x in im)) / 4.0) + len(im) * context_param('imageTokens')})
     return out
 
 
@@ -1655,9 +1653,12 @@ def step_context_line(cx, ln):
                 cx['pend'][str(b.get('id'))] = context_pend(str(b.get('name') or ''), b.get('input'))
         return
     if '"type":"user"' in ln and '"tool_use_id"' in ln:
+        o = parse() if any(re.search(r'\|(Notebook)?Read\|', str(cx['pend'].get(i))) for i in re.findall(r'"tool_use_id":"([^"]+)"', ln)) else None   # a Read's result only
+        bl = {str(b.get('tool_use_id')): b for b in _l(((o or {}).get('message') or {}).get('content')) if isinstance(b, dict)} if isinstance(o, dict) and isinstance(o.get('message'), dict) else {}
         for sg in context_segments(ln, 'tool_use_id'):
             pd = cx['pend'].pop(sg['id'], None)
-            add_context_result(cx, str(pd or ''), sg['tok'], day, sg['sig'], sg['err'])
+            b = bl.get(sg['id']) or {}   # the parsed block: same body = same content, whatever its neighbours or key order
+            add_context_result(cx, str(pd or ''), sg['tok'], day, hashlib.sha1(json.dumps(b.get('content'), sort_keys=True).encode('utf-8', 'replace')).hexdigest()[:12] if b else '', b.get('is_error') is True)
         return
     if '"type":"user"' in ln:
         o = parse()
@@ -1705,9 +1706,9 @@ def update_context_file(path, rec, left):
     """Update per-call context tracking for a usage record up to the token pass offset."""
     if not rec or rec.get('off') is None:
         return rec
-    if rec.get('cx') and _i(rec['cx'].get('v')) != 2 and left[0] <= 0:
+    if rec.get('cx') and _i(rec['cx'].get('v')) != 3 and left[0] <= 0:
         return rec
-    if rec.get('cx') is None or _i(rec['cx'].get('v')) != 2 or _i(rec['cx'].get('off')) > _i(rec['off']):
+    if rec.get('cx') is None or _i(rec['cx'].get('v')) != 3 or _i(rec['cx'].get('off')) > _i(rec['off']):
         rec['cx'] = new_context_rec()
     cx = rec['cx']
     cx['live'] = [_f(x) for x in cx.get('live') or [0.0] * 8]
@@ -1734,7 +1735,7 @@ def instr_live(file, cache=''):
     if not file or not osp.exists(file):
         return 0
     rec = jsonio.read_json(cache) if cache and osp.exists(cache) else None
-    if not isinstance(rec, dict) or str(rec.get('file')) != file or _i((rec.get('cx') or {}).get('v')) != 2:
+    if not isinstance(rec, dict) or str(rec.get('file')) != file or _i((rec.get('cx') or {}).get('v')) != 3:   # v3: re-read keys carry the result's hash (path|sig)
         rec = {'file': file, 'cx': new_context_rec()}
     rec['off'] = osp.getsize(file)
     left = [rec['off']]

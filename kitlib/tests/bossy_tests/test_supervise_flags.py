@@ -331,6 +331,12 @@ def test_reread_meter_counts_unchanged_results_only(kit_env):
     for n in (6, 7):
         read(n, 'shot v3')
     assert cx['rmax'][0] == 3 and cx['rmax'][1] == 'D:/q/shot.png'
+    # a parallel batch: the same body before a normal and before a failed Bash result is still a re-read
+    for n, nxt in ((8, {'tool_use_id': 'b8', 'type': 'tool_result', 'content': 'ok'}), (9, {'type': 'tool_result', 'content': 'boom', 'is_error': True, 'tool_use_id': 'b9'})):
+        usage.step_context_line(cx, json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'id': f't{n}', 'name': 'Read', 'input': {'file_path': 'D:/q/shot.png', 'limit': 1}},
+                                                                                           {'type': 'tool_use', 'id': f'b{n}', 'name': 'Bash', 'input': {'command': 'ls'}}]}}, separators=(',', ':')))
+        usage.step_context_line(cx, json.dumps({'type': 'user', 'message': {'content': [{'tool_use_id': f't{n}', 'type': 'tool_result', 'content': 'shot v3'}, nxt]}}, separators=(',', ':')))
+    assert cx['rmax'][0] == 5
 
 
 def test_faults_act_waits_while_the_clone_lags_the_fault_table(kit_env, monkeypatch):
