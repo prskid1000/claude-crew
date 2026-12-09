@@ -5,7 +5,7 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest; the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L19 helpers · L300 intest · L650 deploy · L735 plan · L1140 run · L1202 restart · L1298 supervise"""
+Sections: L19 helpers · L300 intest · L658 deploy · L743 plan · L1148 run · L1210 restart · L1306 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -298,13 +298,14 @@ def _cursor_hash(s):
 
 
 # ---- intest: promoted tasks live on a test env -> inTest
-def track_blocker(task_id, trk=None):
+def track_blocker(task_id, trk=None, status=''):
     """Why a tracked task is not promoted yet, as ' (<why>; track ...)' from its track record; '' when untracked."""
     o = ((trk if trk is not None else jsonio.read_tracking()) or {}).get('tasks', {}).get(task_id)
     if not isinstance(o, dict):
         return ' (not tracked: bossy.py track add -Task ' + task_id + ')'
     mrs = [m for m in _ls(o.get('mrs')) if m]
     why = (f"promotion held: {o['holdPromotion']}" if o.get('holdPromotion') else 'no MRs tracked (fix MRs: track add)' if not mrs
+           else f'failed testing, no fix MR marked (track add -Task {task_id} -Mrs <fix MR>)' if tracker.status_is(status, 'failedTesting') and not any(_ls(o.get('routedMrs')))
            else str(o.get('lagLine') or '') or ('all MRs merged, promotion pending' if o.get('mergedSeenAt') else f"open MR(s): {', '.join(mrs)}"))
     rts = [str(x.get('to')) for x in _ls(o.get('routes')) if isinstance(x, dict) and x.get('to')]
     route = f"; routed to {', '.join(rts)}, no fix MR yet" if rts and not any(_ls(o.get('routedMrs'))) else ''
@@ -368,7 +369,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
     for id_ in ([k for k in track] if (not scoped or task) else []):
         o = track[id_] or {}
         done_at = util.parse_at(o.get('doneAt'))
-        if task or (o.get('done') and done_at and (util.now() - done_at).days <= days):
+        if task or (o.get('done') and done_at and (util.now() - done_at).days <= days) or (not o.get('done') and any(_ls(o.get('routedMrs')))):   # a failed task's fix MRs
             cand[id_] = {'mrs': _ls(o.get('mrs')), 'name': ''}
     n_kit, n_list = len(cand), 0
     try:
@@ -443,6 +444,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         n_it += 1
         if budget_sec and id_ not in first and n_it > len(first) + 1 and time.time() - t0 > 0.6 * budget_sec:
             add('not checked (time budget)', id_)
+            out(f'SKIP  {id_}  not checked: time budget (the next run starts with it)')
             continue
         prog(f'task {n_it}/{len(cand)} {id_}')
         chk.append(id_)
@@ -459,18 +461,17 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             continue
         if not info:
             add('unreadable', f'{id_}: the tracker returned nothing')
-            if task:
-                out(f'SKIP  {id_}  the tracker returned nothing')
+            out(f'SKIP  {id_}  the tracker returned nothing')
             continue
         st = str(info.get('status') or '')
-        if not tracker.status_is(st, src_role):
+        fix = [m for m in _ls((track.get(id_) or {}).get('routedMrs')) if m] if tracker.status_is(st, 'failedTesting') else []   # failed testing: its fix MRs decide
+        if not fix and not tracker.status_is(st, src_role):
             add('already closed' if tracker.status_is(st, 'closed') else 'already in test' if tracker.status_is(st, 'inTest') else f"now '{st}'", id_)
-            if task:
-                out(f"SKIP  {id_}  status '{st}', not {src_role}{track_blocker(id_) if not tracker.status_is(st, ['closed', 'inTest']) else ''}")
+            out(f"SKIP  {id_}  status '{st}', not {src_role}{track_blocker(id_, {'tasks': track}, st) if not tracker.status_is(st, ['closed', 'inTest']) else ''}")
             continue
         name = info.get('name') or cand[id_]['name'] or ''
         short = name[:70]
-        mrs = [m for m in cand[id_]['mrs'] if m]
+        mrs = fix or [m for m in cand[id_]['mrs'] if m]
         conf = config.conf()
         if not mrs and conf.tracker_repos:
             tag = f'{conf.tracker_tag}{id_}'
@@ -483,7 +484,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             add('no MRs found', id_)
             out(f'SKIP  {id_}  no MRs found | {short}')
             continue
-        ready.append({'id': id_, 'short': short, 'mrs': mrs})
+        ready.append({'id': id_, 'short': short, 'mrs': mrs, 'fix': bool(fix)})
     # ONE deployed probe for every task's MRs; rounds re-probe what its -TimeoutSec left (K31)
     rows_of, why_of, rnd = {}, {}, 0
     probe_end = time.time() + intest_probe_sec(budget_sec, timeout_sec, t0)
@@ -587,9 +588,12 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             add('not deployed yet', id_)
             out(f'WAIT  {id_}  {why} | {short}')
             continue
+        stale = f"STALE {id_}  failed testing, fix MRs deployed ({'; '.join(live)}): " if rd.get('fix') else ''
         if not apply:
             add('would move to in test (no -Apply)', id_)
             out(f"MARK  {id_}  would set in test ({'; '.join(live)}) | {short}")
+            if stale:
+                out(stale + 'not moved (no -Apply)')
             continue
         try:
             r = str(tracker.set_status(id_, 'inTest', '', 'deploy-intest') or '')
@@ -597,12 +601,16 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             if mm:
                 add('kept (its scope has no inTest status)' if 'has no inTest status' in mm.group(1) else 'kept (follows its subtasks)', id_)
                 out(f'KEPT  {id_}  {mm.group(1)} | {short}')
+                if stale:
+                    out(stale + mm.group(1))
                 continue
             add('moved to in test', id_)
             out(f"MARKED  {id_}  in test ({'; '.join(live)}) | {short}")
         except Exception as e:
             add('blocked', f'{id_}: {e}')
             out(f'ERROR {id_}  could not set status: {e}')
+            if stale:
+                out(stale + str(e))
     sw = None
     if cur_f:
         cur['done'] = _uniq(list(cur_done) + [k for k in chk if k not in unpr])
@@ -1597,7 +1605,11 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
                 continue
             m = re.match(r'^MARKED\s+(?P<t>\S+)\s+in test \((?P<l>[^|]*?)\)\s*(\||$)', l2)
             if m:
-                flag('INFO', f"auto-fixed: FIXED {m['t']}: promoted -> in test, every MR live ({m['l']})", 'Tracker set to inTest; nothing to do.')
+                flag('INFO', f"auto-fixed: FIXED {m['t']}: -> in test, every MR live ({m['l']})", 'Tracker set to inTest; nothing to do.')
+                continue
+            m = re.match(r'^STALE (?P<t>\S+)\s+(?P<w>.*)', l2)
+            if m:
+                flag('ACT', f"FIX DEPLOYED, STATUS STALE {m['t']}: {m['w']}", f"python -X utf8 bossy.py deploy intest -Apply -Task {m['t']}; still kept: python -X utf8 crafty.py tracker status {m['t']} inTest")
                 continue
             m = re.match(r'^ERROR (?P<t>\S+)\s+(?P<w>.*)', l2)
             if m:

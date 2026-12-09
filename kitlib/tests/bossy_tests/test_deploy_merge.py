@@ -230,3 +230,101 @@ def test_merge_commit_prose_passes():
     body = run(['doc', 'render', 'merge-commit', '--set', 'from=master', '--set', 'to=rm-staging-mobile-support-example-org-2', '--set', 'conflicts=true'], None)
     r = run(['prose', '--kind', 'commit', '-'], body.stdout)
     assert body.returncode == 0 and r.returncode == 0, r.stdout + r.stderr
+
+
+@pytest.fixture
+def failed_task(kit_env, monkeypatch):
+    """F1 failed testing with merged w!1; tracker writes recorded; MR states from the dict returned."""
+    from _kit import jsonio, tracker
+    from crafty.lib import process_gates
+    from bossy.lib import track
+    st, mrs, sets = {'F1': 'failed testing'}, {'w!1': 'merged'}, []
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': st.get(i, 'promoted')})
+    monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='', dep='': sets.append((i, s, back)) or st.__setitem__(i, s) or 'ok')
+    monkeypatch.setattr(track._Track, '_mr_state', staticmethod(lambda r: mrs.get(r, 'opened')))
+    monkeypatch.setattr(track._Track, 'set_items', lambda self, i: None)
+    monkeypatch.setattr(track, 'task_of_mr', lambda r: '')
+    monkeypatch.setattr(process_gates, 'process_gate', lambda *a, **k: {'ok': True})
+    monkeypatch.setattr(process_gates, 'task_doc_link', lambda t: True)
+    jsonio.update_tracking(lambda t: t['tasks'].update({'F1': {'task': 'F1', 'mrs': ['w!1'], 'onMerged': ['promoted'], 'done': False}}))
+    return st, mrs, sets
+
+
+def test_failed_task_follows_its_fix_mrs(failed_task):
+    """2026-12-09: failed-testing tasks sat in 'failed testing' after their fix MRs merged; old merged MRs alone never promote it."""
+    from _kit import jsonio
+    from bossy.lib import track
+    st, mrs, sets = failed_task
+    t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
+    t.promote(t.load('F1'), [])
+    assert 'no fix MR marked' in t.out[-1] and not sets
+    out = track.run_track('add', task='F1', mrs=['w!2'])
+    assert jsonio.read_tracking()['tasks']['F1']['routedMrs'] == ['w!2'] and any('fix MRs: w!2' in x for x in out)
+    track.run_track('run', task='F1', detail=True)   # its fix MR open: review
+    assert sets[-1][:2] == ('F1', 'review') and 'fix MR open' in sets[-1][2]
+    mrs['w!2'], st['F1'] = 'merged', 'failed testing'
+    jsonio.update_tracking(lambda x: x['tasks']['F1'].update(lagAt='2000-01-01T00:00:00Z'))
+    track.run_track('run', task='F1', detail=True)   # all merged: promoted
+    assert sets[-1][:2] == ('F1', 'promoted') and 'fixed by w!2' in sets[-1][2]
+
+
+def test_area_items_reach_every_task(kit_env, monkeypatch):
+    """An area's short item refs ('6d9r') name tracked tasks; the launch moves a failed one to inProgress."""
+    from _kit import jsonio, tracker
+    from bossy.lib import outcomes, util
+    jsonio.update_tracking(lambda t: t['tasks'].update({'xyzw6d9r': {}, 'xyzw6d4x': {}, 'ab16d9r': {}}))
+    known = list(jsonio.read_tracking()['tasks'])
+    assert util.short_task_refs('6d4x, C6, X1, 6d9r, B25, (T4', known) == ['xyzw6d4x']   # 6d9r ends two ids: none
+    assert outcomes.agent_tasks({'task': 'T-1', 'tasks': ['xyzw6d9r'], 'items': '6d4x, K14'}, known) == ['T-1', 'xyzw6d9r', 'xyzw6d4x']
+    sets = []
+    monkeypatch.setattr(tracker, 'get_task', lambda i: {'status': 'failed testing' if i == 'xyzw6d4x' else 'in progress'})
+    monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='': sets.append((i, s)) or 'ok')
+    out = outcomes.start_failed_tasks({'agents': [{'id': 'a', 'task': 'T-1', 'items': '6d4x'}]}, 'run-1')
+    assert sets == [('xyzw6d4x', 'inProgress')] and out == ['FIX ROUND xyzw6d4x: failed testing -> in progress']
+
+
+def test_area_mr_tracks_under_every_item_task(failed_task):
+    """2026-12-09: an area MR on the parent's branch carried a subtask's item; the MR now tracks under each task its area carries."""
+    import json, os.path as osp
+    from _kit import jsonio, paths
+    from bossy.lib import track
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(task='zz9f1a'))   # keyed F1: a short ref needs a long id
+    jsonio.update_tracking(lambda t: t['tasks'].update({'zz9f1a': t['tasks'].pop('F1')}))
+    failed_task[0]['zz9f1a'] = 'failed testing'
+    for d, n, body in (('launches', 'self-buildy-r1-1.json', {'run': 'r1', 'wfDir': 'C:/wf/wf_1', 'args': {'run': 'r1', 'agents': [{'id': 'web', 'task': 'P-1', 'items': '9f1a, K14'}]}}),
+                       ('waves', 'wf_1.json', {'run': 'wf_1', 'agents': {'web': {'mrs': ['https://git.example/g/w/-/merge_requests/2']}}})):
+        with open(osp.join(paths.kit_path(d, create=True), n), 'w', encoding='utf-8') as fh:
+            json.dump(body, fh)
+    out = track._Track(dict(track._FLAGS), {}, []).share_area_mrs()
+    fix = jsonio.read_tracking()['tasks']['zz9f1a']['routedMrs']
+    assert out[0].startswith(f'SHARED {fix[0]} -> zz9f1a') and len(fix) == 1 and fix[0].endswith('w!2')
+    assert not track._Track(dict(track._FLAGS), {}, []).share_area_mrs()   # once
+
+
+def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, capsys):
+    """deploy intest: a failed task whose fix MRs are live moves to inTest; every skipped task is printed with its reason."""
+    import json
+    from _kit import jsonio, tracker
+    from bossy.lib import deploys
+    st, mrs, sets = failed_task
+    jsonio.update_tracking(lambda t: t['tasks'].update({'F2': {'task': 'F2', 'mrs': ['w!3'], 'done': False}}))
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(routedMrs=['w!2']))
+    st['F2'] = 'failed testing'
+
+    class _Child:
+        def __init__(self, skill, args):
+            self.out, self.err = [json.dumps({'mr': m, 'state': 'DEPLOYED', 'target': 'stage'}) for m in args[2].split(',')], []
+
+        def wait(self, cap):
+            return True
+    monkeypatch.setattr(deploys, 'Child', _Child)
+    monkeypatch.setattr(deploys.host, 'invoke', lambda *a, **k: {})
+    monkeypatch.setattr(tracker, 'me', lambda: None)
+    deploys.mark_in_test(apply=True, task=['F1', 'F2'])
+    o = capsys.readouterr().out
+    assert ('F1', 'inTest', '') in sets and 'MARKED  F1' in o and 'w!2 on stage' in o
+    assert "SKIP  F2  status 'failed testing'" in o and 'no fix MR marked' in o
+    st['F1'] = 'failed testing'
+    monkeypatch.setattr(tracker, 'set_status', lambda *a, **k: 'SKIPPED: F1 kept: no inTest here')
+    deploys.mark_in_test(apply=True, task=['F1'])
+    assert 'STALE F1  failed testing, fix MRs deployed' in capsys.readouterr().out

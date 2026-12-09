@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L21 helpers · L109 outcomes · L403 summary · L928 patterns · L1043 rules · L1353 retro due · L1382 tidy ·
-  L1776 collisions · L1809 decisions · L1895 run end · L2070 decision loops · L2515 params · L2624 ci tasks · L2729 planned ·
-  L2796 qa
+  L1776 collisions · L1809 decisions · L1902 run end · L2077 decision loops · L2537 params · L2646 ci tasks · L2751 planned ·
+  L2818 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1807,15 +1807,22 @@ def track_add_per_task(refs, bound):
 
 
 # ---- decisions: the Decisions checklist, scope-word branches
+def agent_tasks(ag, known):
+    """Every task a brief area carries: its task(s), full item ids and short item refs of known (tracked) ids."""
+    ts = ag['tasks'] if isinstance(ag.get('tasks'), list) else [ag.get('tasks')]
+    return _uniq([x for x in [util.norm_task(_s(ag.get('task')))] + util.item_tasks(' '.join(_s(t) for t in ts)) + util.item_tasks(_s(ag.get('items')))
+                   + util.short_task_refs(_s(ag.get('items')), known) if x])
+
+
 def item_task_map():
     """Map between run item and task ids across launched agent briefs and task item records."""
-    rows = []
+    rows, known = [], list(jsonio.read_tracking()['tasks'])
     for f in _json_files('launches'):
         ba = f.get('args') if f.get('args') else f
         for ag in _list(ba.get('agents') if isinstance(ba, dict) else None):
             if not _s(ag.get('id')):
                 continue
-            ts = _uniq([x for x in [util.norm_task(_s(ag.get('task')))] + util.item_tasks(_s(ag.get('items'))) if x])
+            ts = agent_tasks(ag, known)
             if ts:
                 rows.append({'run': _s(ba.get('run')), 'agent': _s(ag.get('id')), 'items': [x for x in re.split(r'[\s,;]+', _s(ag.get('items'))) if x], 'tasks': ts})
     own = {}
@@ -2272,7 +2279,22 @@ def launch_task_steps(a, run_name, rec_file):
             tk += new_area_tasks(a, run_name, rec_file)
         except Exception as ex:
             tk.append(f'AREA TASKS UNKNOWN: {ex}')
+        tk += start_failed_tasks(a, run_name)
     return tk
+
+
+def start_failed_tasks(a, run_name):
+    """A launch starts the fix round of every failedTesting task its areas carry: -> inProgress (owner 2026-12-09)."""
+    from _kit import tracker
+    known, out = list(jsonio.read_tracking()['tasks']), []
+    for t in _uniq([t for g in _list(a.get('agents')) for t in agent_tasks(g, known)]):
+        try:
+            if tracker.status_is(_s((tracker.get_task(t) or {}).get('status')), 'failedTesting'):
+                r = _s(tracker.set_status(t, 'inProgress', f'failed testing, fix round {run_name}'))
+                out.append(f'FIX ROUND {t}: ' + (r[9:] if r.startswith('SKIPPED') else 'failed testing -> in progress'))
+        except Exception as ex:
+            out.append(f"FIX ROUND {t}: status not set: {(str(ex).splitlines() or [''])[0]}")
+    return out
 
 
 def _set_area_task(t, mapping):

@@ -155,3 +155,13 @@ def item_tasks(text):
         if n and re.fullmatch(r'(?i)(?=.*\d)(?=.*[a-z])[\w-]{5,}', n) and n not in out:
             out.append(n)
     return out
+
+
+def short_task_refs(text, known):
+    """Short task refs in an items string ('6d9r' of abc6d9r): a token that ends exactly one known id."""
+    out = []
+    for x in re.split(r'[\s,;()]+', str(text or '')):
+        hit = [k for k in known if len(k) > len(x) and k.lower().endswith(x.lower())] if re.fullmatch(r'(?i)(?=.*\d)[a-z\d]{4,}', x) else []
+        if len(hit) == 1 and hit[0] not in out:
+            out.append(hit[0])
+    return out

@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L15 helpers · L55 refs · L129 track · L973 rebuild · L1020 verb"""
+Sections: L15 helpers · L55 refs · L129 track · L1008 rebuild · L1055 verb"""
 import contextlib, datetime, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -355,7 +355,7 @@ class _Track:
             lv = str((tracker.get_task(o['task'], fresh=True) or {}).get('status') or '')
         except Exception:
             lv = ''
-        if not lv or tracker.status_is(lv, ['inProgress', 'open', 'review']):
+        if not lv or tracker.status_is(lv, ['inProgress', 'open', 'review']) or (any(o.get('routedMrs') or []) and tracker.status_is(lv, 'failedTesting')):
             return True
         o.pop('lagLine', None)
         self.save(o, run=True)
@@ -480,6 +480,9 @@ class _Track:
             refs = _uniq(refs + find_task_mrs(task))
             o['discoveredAt'] = _stamp()
         o['mrs'] = _uniq(list(o['mrs']) + refs)
+        given = [r for r in self.readd if r]
+        if given and (any(o.get('routes') or []) or tracker.status_is(self.task_status(task), 'failedTesting')):
+            o['routedMrs'] = _uniq(list(o.get('routedMrs') or []) + given)   # its fix MRs: they promote it, deploy intest moves it
         if 'OnMerged' in b:
             o['onMerged'] = on_merged
         if f['discover']:
@@ -514,7 +517,7 @@ class _Track:
         self.save(o)
         s = self.load(task) or o
         self.set_items(task)
-        self.say(f"tracking {task} : {', '.join(s.get('mrs') or [])}" + (' | merge-after: ' + ', '.join(s['mergeAfter']) if s.get('mergeAfter') else '')
+        self.say(f"tracking {task} : {', '.join(s.get('mrs') or [])}" + (f" | fix MRs: {', '.join(s['routedMrs'])}" if any(s.get('routedMrs') or []) else '') + (' | merge-after: ' + ', '.join(s['mergeAfter']) if s.get('mergeAfter') else '')
                  + f" -> on all merged: {' -> '.join(s.get('onMerged') or [])}" + (f" (promotion HELD: {s['holdPromotion']})" if s.get('holdPromotion') else '')
                  + (' (no MR found yet: every run looks again)' if f['discover'] and not s.get('mrs') else ''))
         if s.get('mrs') and all(self.mr_state(r) == 'merged' for r in s['mrs']):
@@ -604,6 +607,9 @@ class _Track:
         ig = [norm_ref(x) for x in ((jsonio.read_state(paths.kit_path('mr-ignore')) or {}).get('mrs') or {})]
         if not f['task']:
             self.rearm()
+            sl = self.share_area_mrs()
+            if not quiet:
+                self.say(*sl)
             for sh in [t for t in jsonio.read_tracking()['tasks'].values() if t.get('done') and t.get('holdPromotion')]:
                 rl = self.clear_stale_hold(sh)
                 if rl and not quiet:
@@ -623,6 +629,28 @@ class _Track:
             self.say(*_lines(hooks.run('track_rollup', quiet=quiet)))
         except Exception as e:
             self.say(f"ROLLUP hook failed: {str(e).splitlines()[0] if str(e) else e}")
+
+    def share_area_mrs(self, hours=48):
+        """An area MR carrying items of several tasks: every tracked task its launch row names tracks it, not only its branch's task."""
+        from bossy.lib import outcomes
+        runs = {osp.basename(str(x['wfDir']).rstrip('\\/')): str(x['run']) for x in util.read_json_files(paths.kit_path('launches'), 'self-*.json') if x.get('wfDir') and x.get('run')}
+        rows, al, out = outcomes.item_task_map(), jsonio.read_tracking()['tasks'], []
+        for fp in self.wave_files(hours):
+            w = jsonio.read_json(fp) or {}
+            run = runs.get(str(w.get('run') or ''), '')
+            for aid, ag in ((w.get('agents') or {}).items() if run else ()):
+                refs = [r for r in _uniq(norm_ref(x.get('url') if isinstance(x, dict) and x.get('url') else str(x)) for x in (ag or {}).get('mrs') or []) if MR_REF.fullmatch(r)]
+                for t in _uniq(t for r in rows if r['run'] == run and r['agent'] == aid for t in r['tasks']):
+                    rec = al.get(t)
+                    off = [str(x.get('mr')) for x in (rec or {}).get('removed') or [] if isinstance(x, dict)]
+                    new = [r for r in refs if rec and r not in [norm_ref(m) for m in rec.get('mrs') or []] and r not in off]
+                    if not new or rec.get('done') and not tracker.status_is(self.task_status(t), 'failedTesting'):   # a done task reopens only for a fix
+                        continue
+                    try:
+                        out += [f"SHARED {', '.join(new)} -> {t}: its area ({run} {aid}) carries {t}'s items"] + _lines(run_track('add', task=t, mrs=new, quiet=True))
+                    except cli.Stop as e:
+                        out.append(f'WARNING SHARED {t}: {e}')
+        return out
 
     def rearm(self):
         """A later push cancels merge-when-green: re-armed unless held, conflicting, red or waiting for its producer."""
@@ -705,15 +733,16 @@ class _Track:
             self.save(o, run=True)
             ms = [self.mr_state(r) for r in o['mrs'] if not (self.mr_state(r) == 'closed' and r in ig)]
             ls = self.task_status(tk)
-            if ls and any(str(x).startswith('opened') for x in ms) and tracker.status_is(ls, 'open'):
+            fx = [r for r in o.get('routedMrs') or [] if r] if tracker.status_is(ls, 'failedTesting') else []   # a failed task follows its fix MRs only
+            if fx and any(str(self.mr_state(r)).startswith('opened') for r in fx) or ls and any(str(x).startswith('opened') for x in ms) and tracker.status_is(ls, 'open'):
                 try:
-                    rv = str(tracker.set_status(tk, 'review') or '')
+                    rv = str(tracker.set_status(tk, 'review', f"failed testing, fix MR open: {', '.join(fx)}" if fx else '') or '')
                     lr = f'KEPT {tk}: {rv[9:]}' if rv.startswith('SKIPPED') else f"DONE {tk}: status '{ls}' -> review (its MR is open)"
                 except Exception as e:
                     lr = f"ATTENTION {tk}: could not set status 'review' (status '{ls}' lags its open MR): {e}"
                 if not quiet:
                     self.say(lr)
-            elif ls and all(x == 'merged' for x in ms) and tracker.status_is(ls, ['inProgress', 'open', 'review']):
+            elif ls and all(x == 'merged' for x in ms) and (fx or tracker.status_is(ls, ['inProgress', 'open', 'review'])):
                 if not o.get('mergedSeenAt'):
                     o['mergedSeenAt'] = _stamp()
                     self.save(o, run=True)
@@ -782,7 +811,10 @@ class _Track:
             if not config.conf().tracker_repos and not o['mrs'] and not quiet:
                 self.say(f'CONFIG {tk}: -Discover needs "trackerRepos" in kit.local.json (or register MRs: bossy.py track add -Task {tk} -Mrs <repo>!<iid>)')
             if not o['mrs'] or not o.get('discoveredAt') or _mins(o['discoveredAt']) >= 30:
-                o['mrs'] = _uniq(o['mrs'] + find_task_mrs(tk))
+                found = [r for r in find_task_mrs(tk) if r not in o['mrs']]
+                if found and tracker.status_is(self.task_status(tk), 'failedTesting'):
+                    o['routedMrs'] = _uniq(list(o.get('routedMrs') or []) + found)
+                o['mrs'] = _uniq(o['mrs'] + found)
                 o['discoveredAt'] = _stamp()
                 self.save(o, run=True)
             if not o['mrs']:
@@ -870,6 +902,9 @@ class _Track:
             self.save(o, run=True)
             if not quiet:
                 self.say(f"DONE {tk}: all MRs merged; status '{now}' kept (already past promoted)")
+            return
+        if tracker.status_is(now, 'failedTesting') and not any(o.get('routedMrs') or []):
+            self.hold(f'HOLD {tk}: failed testing, no fix MR marked (its merged MRs predate the failure): bossy.py track add -Task {tk} -Mrs <fix MR>')
             return
         todo = list(o.get('onMerged') or [])
         for q in range(len(todo) - 1, -1, -1):
