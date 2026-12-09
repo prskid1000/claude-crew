@@ -5,7 +5,7 @@ Readers: datay, coordinator (`mark`, `restore`, `seed`, `tenant`, `teardown`, `d
 - `db.engine` = a `lib/db_engines.py` adapter (kind db-engine; missing verb refuses). Cascade guard and schema tenants need
   mysql / mariadb (`supportsMarks`); never a whole dump. Snapshot marks (sqlserver, sqlite, oracle, search engines) revert
   the scopes whole.
-- Scopes (`Get-DataScopes`): `db.schemas` + `db.schemasQuery`, else `db.name`; a mark records them, a restore uses the mark's.
+- Scopes (`get_data_scopes`): `db.schemas` + `db.schemasQuery`, else `db.name`; a mark records them, a restore uses the mark's.
 
 ## Migration tool (kind migration)
 - `db.migrations.tool` (else top-level `migrations.tool`; default none: no tool verbs, touched tables from changed files).

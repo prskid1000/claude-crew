@@ -58,7 +58,7 @@ let QL = { web: { kind: 'web' } }   // parallel unset: the plan, else free RAM, 
 const jl = (k, s) => { try { return JSON.parse(new RegExp(`^${k} (\\{.*\\})`, 'm').exec(s)[1]) } catch { } }
 // unwrap: echo minus fences, indents; packPlan: sums per role/model
 const unwrap = (s) => String(s || '').replace(/\r/g, '').replace(/^[ \t]*```\w*[ \t]*$/gm, '').replace(/^[ \t>]+/gm, '')
-const packPlan = (p) => { const m = new Map(); for (const t of String(p || '').split(',')) { const x = /^\s*([^:]+):(\d+)$/.exec(t); if (x) m.set(x[1], (m.get(x[1]) || 0) + +x[2]) } return [...m].map(([k, n]) => `${k}:${n}`).join(',') }
+const packPlan = (p) => { const m = new Map(); for (const t of String(p || '').split(',')) { const x = /^\s*([^:]+):(\d+)\s*$/.exec(t); if (x) m.set(x[1], (m.get(x[1]) || 0) + +x[2]) } return [...m].map(([k, n]) => `${k}:${n}`).join(',') }
 // SUM = launch -Self's fnv of its BUDGET / CONFIG lines
 const recOk = (s, plan) => /\bRECORDED\b/.test(s) && jl('CONFIG', s) && (!plan || jl('BUDGET', s)) && (/^SUM (\w+)/m.exec(s) || [])[1] === fnv((s.match(/^(BUDGET|CONFIG) \{.*\}/gm) || []).join('\n'))
 function takeConfig(out) {

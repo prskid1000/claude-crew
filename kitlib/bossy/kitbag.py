@@ -27,9 +27,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L44 coverage · L62 paths · L75 state · L123 the one name normaliser (owner 2026-11-25) · L304 kitlog · L422 load ·
-  L1095 lint · L1513 lint command · L1831 audit · L1963 registry · L2026 runOn · L2085 tools · L2173 parity · L2872 arch lint ·
-  L3109 prose · L3216 code · L3408 sections · L3556 budget · L3608 migrate · L3872 plugins · L4016 state lint · L4209 main"""
+Sections: L44 coverage · L62 paths · L76 state · L124 the one name normaliser (owner 2026-11-25) · L305 kitlog · L423 load ·
+  L1096 lint · L1514 lint command · L1833 audit · L1965 registry · L2028 runOn · L2087 tools · L2175 parity · L2874 arch lint ·
+  L3098 prose · L3205 code · L3397 sections · L3545 budget · L3597 migrate · L3861 plugins · L4005 state lint · L4198 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -65,6 +65,7 @@ if osp.join(KIT_DIR, 'kitlib') not in sys.path:
 from _kit.locks import _lock_byte, locked   # noqa: E402,F401  (devtools.py imports locked from here)
 from _kit.paths import MAP, kit_path, kit_stamp, runtime_dir   # noqa: E402,F401
 from _kit.config import ORG_PERSONAL, cfg_at, merge_config, org_dir   # noqa: E402,F401  (one layer reader; kitbag_*.py use them)
+from _kit import jsonio   # noqa: E402
 from _kit.jsonio import bak_name   # noqa: E402,F401
 from _kit.log import log_file   # noqa: E402,F401
 from _kit.paths import task_file   # noqa: E402,F401
@@ -1584,7 +1585,8 @@ def cmd_lint(a):
     for hook in LINT_HOOKS:   # plugins (kitbag_flow.py: FLOW-* issues)
         hook(k, problems, flags)
     if not problems:
-        save_json_atomic(stamp, {'key': key, 'at': time.time()})
+        with contextlib.suppress(OSError):   # concurrent lints share the cache; a failure leaves the old file
+            jsonio.write_atomic(stamp, json.dumps({'key': key, 'at': time.time()}))
     if '--json' in flags:
         with open(flags['--json'], 'w', encoding='utf-8') as fh:
             json.dump([{'code': c, 'where': w, 'problem': m} for c, w, m in problems], fh, indent=1)
@@ -3042,19 +3044,6 @@ def arch_lint(k):
     # ARCH-DEAD-KEY: a key kit.example.json samples or a configuration.md row names that no script reads
     probs += dead_keys(k)
     return probs
-
-def save_json_atomic(path, obj):
-    """Write via a pid-named temp file + replace (concurrent lints share the cache); a failure leaves the old file."""
-    tmp = f'{path}.{os.getpid()}.tmp'
-    try:
-        with open(tmp, 'w', encoding='utf-8') as fh:
-            json.dump(obj, fh)
-        os.replace(tmp, path)
-    except OSError:
-        pass
-    finally:
-        with contextlib.suppress(OSError):
-            os.remove(tmp)
 
 def arch_guarded(f, ls, i, grd):
     """A platform check on an enclosing block header (braces; py: indentation) or an early exit before line i, within its function."""

@@ -512,14 +512,6 @@ def link_files(src, to, release=False, move=False):
             json.dump(mp, fh, indent=2, ensure_ascii=False)
 
 
-def lan_ipv4():
-    """_kit/os_.py ipv4: IPv4 addresses of the up, non-loopback interfaces in interface order (tunnels carry no IPv4 here)."""
-    import psutil, socket
-    up = psutil.net_if_stats()
-    return [a.address for n, al in psutil.net_if_addrs().items() if getattr(up.get(n), 'isup', False)
-            for a in al if a.family == socket.AF_INET and not a.address.startswith('127.')]
-
-
 def _seal_key(salt):
     pw = os.environ.get('KIT_BACKUP_PASSPHRASE', '')
     if not pw:

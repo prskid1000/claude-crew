@@ -7,9 +7,9 @@ set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L21 helpers · L124 outcomes · L424 summary · L1015 patterns · L1140 rules · L1449 retro due · L1478 tidy ·
-  L1879 collisions · L1911 decisions · L1998 run end · L2177 decision loops · L2619 params · L2728 ci tasks · L2842 planned ·
-  L2909 qa
+Sections: L21 helpers · L124 outcomes · L424 summary · L949 patterns · L1074 rules · L1383 retro due · L1412 tidy ·
+  L1813 collisions · L1845 decisions · L1932 run end · L2111 decision loops · L2553 params · L2662 ci tasks · L2776 planned ·
+  L2843 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -613,72 +613,6 @@ def perf_day_rows(tasks, dk, now=None):
                 r.pop('grp')
                 by_grp['kit'].append(r)
     return by_grp
-
-
-def format_agent_perf_html(p, h, runs_href='#sec-runs'):
-    """Agent performance: one unified dashboard heatmap (.gks.w1.dyh / .hm.dy), rows = metrics & roles + all agents, 14 day cells
-    + 7 d vs previous 7 d arrow; '—' = not recorded, n < 5 faded, today outlined, cell tooltip gives n & value and links to runs."""
-    e = h.e
-
-    def fv(v):   # tokens as k / M, whole numbers without a decimal
-        if v is None:
-            return '—'
-        v = float(v)
-        return f'{v / 1e6:.1f}M' if v >= 1e6 else f'{v / 1e3:.0f}k' if v >= 1e4 else str(int(v)) if v == int(v) else str(v)
-
-    def pct(v, mx, kind):
-        if v is None or float(v) <= 0:
-            return 0
-        s = float(v) / 100.0 if kind == 'pct' else (float(v) / mx if mx > 0 else 0.0)
-        return min(85, max(12, round(15 + 70 * max(0.0, min(1.0, s)))))
-
-    def sort_roles(rs):
-        return (['all agents'] if 'all agents' in rs else []) + [r for r in rs if r != 'all agents']
-
-    ref_days = next((p['rollup'][(r, met)]['cells'] for met, _, _, _, _ in PERF_METRICS for r in p['roles'] if (r, met) in p['rollup']), None)
-    if not ref_days:
-        return "<p class=m>— not recorded yet</p>"
-    nd = len(ref_days)
-    last_i = nd - 1
-    heads = ''.join(f"<b{' class=nw' if i == last_i else ''}>{'Today' if i == last_i else e(c['day'][8:])}</b>" for i, c in enumerate(ref_days))
-    grid_head = f"<div class='gk gh'><span class=gn>metric · role</span><span class='gs0 hrs dy' style='--n:{nd}' aria-hidden=true>{heads}</span><span class=gc title='7 d vs previous 7 d'><small>7 d</small></span></div>"
-    empty_cells = f"<span class='gs hm dy' style='--n:{nd}' aria-hidden=true>{'<i></i>' * nd}</span>"
-    rows_html = []
-    for met, label, kind, unit, better in PERF_METRICS:
-        roles = sort_roles([r for r in p['roles'] if (r, met) in p['rollup']])
-        if not roles:
-            rows_html.append(f"<div class='gk gl0 pf-nr'><span class=gn>{e(label)}<small>not recorded yet</small></span>{empty_cells}<span class='gc z'>—</span></div>")
-            continue
-        vals = [float(c['v']) for r in roles for c in p['rollup'][(r, met)]['cells'] if c['v'] is not None]
-        mx = max(vals) if vals else 0.0
-        tone = 'g' if better > 0 else 'b'
-        multi = len(roles) > 1
-        for ri, r in enumerate(roles):
-            x = p['rollup'][(r, met)]
-            cells = []
-            for i, c in enumerate(x['cells']):
-                a = pct(c['v'], mx, kind)
-                cls = ' '.join(k for k in (tone if a else '', 'fd' if c['v'] is not None and c['n'] < 5 else '',
-                                            'nw' if i == last_i else '', 'hi' if a >= 55 else '') if k)
-                st = f" style='--a:{a}%'" if a else ''
-                tip = f"{e(label)} · {e(r)} · {c['day']} · n {c['n']} · {e(fv(c['v']) + (unit if c['v'] is not None else ''))}"
-                cells.append(f"<i{' class=' + repr(cls) if ' ' in cls else (' class=' + cls if cls else '')}{st}><a href='{runs_href}' title='{tip}'>{e(fv(c['v']))}</a></i>")
-            good = x['arrow'] and x['arrow'] != 'flat' and ((x['arrow'] == 'up') == (better > 0))
-            arr = {'up': '▲', 'down': '▼', 'flat': '▶'}.get(x['arrow'], '—')
-            tip = f"7 d {fv(x['now'])}{unit if x['now'] is not None else ''} vs previous 7 d {fv(x['prev'])}{unit if x['prev'] is not None else ''} · n {x['n']}"
-            gn = f"{e(label)}<small>{e(r)}</small>" if ri == 0 else e(r)
-            rc = 'gk gl0' if ri == 0 else ('gk fk' if multi else 'gk')
-            rows_html.append(f"<div class='{rc}'><span class=gn>{gn}</span>"
-                             f"<span class='gs hm dy' style='--n:{nd}' role=img aria-label='{e(label)} {e(r)}'>{''.join(cells)}</span>"
-                             f"<span class='gc pa{' ok' if good else ' bad' if x['arrow'] not in ('', 'flat') else ''}' title='{e(tip)}'>{arr}</span></div>")
-    css = ("<style>.pf .hm.dy{height:22px}.pf .hm.dy i{line-height:22px;font-size:11px;font-weight:600;--a:0%;background:var(--sf2);border-radius:3px}"
-           ".pf .hm.dy i.g{background:color-mix(in srgb,var(--sage2) var(--a),var(--sf2))}.pf .hm.dy i.b{background:color-mix(in srgb,var(--act) var(--a),var(--sf2))}"
-           ".pf .hm.dy i.hi{color:var(--hmt,var(--fg))}.pf .hm.dy i.fd{opacity:.48}.pf .hm.dy i.nw{box-shadow:inset 0 0 0 1.5px var(--sage2)}"
-           ".pf .hm.dy i:hover{box-shadow:inset 0 0 0 1.5px var(--fg)}.pf .hm.dy i a{display:block;color:inherit;text-decoration:none}"
-           ".pf .gc.pa{text-align:center}.pf .gc.pa.ok{color:var(--sage2)}.pf .gc.pa.bad{color:var(--act)}.pf .hrs.dy b.nw{color:var(--sage2)}"
-           ".pf .pf-nr .gn{color:var(--mt)}.pf .lgk.b{background:var(--act)}</style>")
-    lg = "<div class=hk><span><i class='lgk r'></i>higher is better · <i class='lgk b'></i>lower is better · outlined = today · faded = n &lt; 5 · 7 d arrow = vs prior 7 d</span></div>"
-    return f"{css}<div class='tw mhw pf'><div class='gks w1 dyh fhm' data-mk=agent-perf style='--n:{nd}'>{grid_head}{''.join(rows_html)}</div>{lg}</div>"
 
 
 def outcome_stats(days=None, stats_from=None):

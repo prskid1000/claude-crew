@@ -44,15 +44,6 @@ def test_naive_stats_cutoff_is_aware():
     assert v.tzinfo is not None and v > outcomes.MIN
 
 
-def test_format_agent_perf_heatmap():
-    import types
-    ro = outcomes.perf_rollup({('all agents', 'first'): [(D, True), (D - datetime.timedelta(days=1), False)],
-                               ('kitty', 'owner'): [(D, 1), (D, 1)]}, D)
-    h = types.SimpleNamespace(e=lambda x: str(x or ''))
-    out = outcomes.format_agent_perf_html({'roles': ['kitty', 'all agents'], 'rollup': ro, 'days': 14}, h)
-    assert "data-mk=agent-perf" in out and "style='--a:" in out and '.hm.dy i.g{' in out and '.hm.dy i.b{' in out and 'nw' in out
-
-
 def test_perf_day_rows_merged_into_per_day():
     import pathlib
     at = '2026-12-05T06:00:00Z'

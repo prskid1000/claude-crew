@@ -1,7 +1,7 @@
 """phoney shared helpers: local stand-ins for _kit functions used across phoney (processes, memory, leases, GPU, gate, scripts).
 Modules referenced for full implementations: crafty/lib/android_sdk.py and _kit.config.bird_name.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21 base · L129 processes · L162 memory · L175 kit scripts · L196 leases · L286 files · L340 GPU · L430 mutex"""
+Sections: L21 base · L129 processes · L162 memory · L175 kit scripts · L196 leases · L276 files · L330 GPU · L420 mutex"""
 import datetime, hashlib, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
 
@@ -206,16 +206,6 @@ def new_lease(agent, session='', owner_minutes=0, process_id=0):
     if process_id:
         l['pid'], l['pidStart'] = process_id, pid_start(process_id)
     return l
-
-
-def _json_files(d):
-    out = []
-    for n in (os.listdir(d) if osp.isdir(d) else []):
-        if n.endswith('.json'):
-            o = read_json(osp.join(d, n))
-            if isinstance(o, dict):
-                out.append((osp.join(d, n), o))
-    return out
 
 
 def lease_live(l):

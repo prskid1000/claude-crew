@@ -94,7 +94,7 @@ Time box: ${P.minutes || 3} min. Read ${P.digest} (nothing else unless a line ne
 Return the lists and the report path.`
 // dead = no result, a throw or a hollow one (nothing listed, no report path, or pending words; owner 2026-12-03): relaunched up to
 // RELAUNCH times (CONFIG relaunchTries = params workflows.relaunchTries), each checking what is done first: never a second worktree, edit or push
-const PENDING = /\b(not (yet )?(finished|done|complete)|still (queued|running|waiting|held)|end(ed|ing)? (this|my|the) turn|wait(ing)? (on|for) (a |the )?(monitor|gate|land|queue|pipeline))/i
+const PENDING = /\b(not (yet )?(finished|done|complete)|still (queued|running|waiting|held)|end(ed|ing)? (this|my|the) turn|wait(ing)? (on|for) (a |the )?(monitor|gate|land|queue|lease|pipeline))/i
 const hollow = (r) => !!r && ['applied', 'proposedForApproval', 'rejected'].every((k) => !(r[k] || []).length) && (!/\.md$/.test(String(r.report || '').trim()) || PENDING.test(JSON.stringify(r)))
 let res = null
 for (let n = 0; n <= RELAUNCH; n++) {

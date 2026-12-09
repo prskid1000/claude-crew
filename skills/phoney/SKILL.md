@@ -16,8 +16,8 @@ description: "Load when: an Android phone lane is needed: devy's local test with
 | `adapters/*` | dot-sourced by `phoney.py`: `app.kind` presets, `arrange` |
 | `lib/ios.py` | `devices.type: ios`: `phoney.py` forwards its verbs there |
 
-- Lanes and the app: `swarm.config.json` (git-ignored; example: "Config" below; keys and defaults: `Get-SwarmConfig` in
-  `phoney.py`). `kit.local.json` `devices.type`: android (default) · none (verbs refuse; app checks NOT_TESTED).
+- Lanes and the app: `swarm.config.json` (git-ignored; example: "Config" below; keys and defaults: `swarm_config` in
+  `lib/config.py`). `kit.local.json` `devices.type`: none (default: verbs refuse; app checks NOT_TESTED) · android · ios.
 - Also here: `app.kind` presets (flutter, maui, capacitor, Expo), `phoney.py arrange` (visible windows in a row).
 - Output (APKs, logs, `swarm.json`): `<runtime>/cache/android-swarm/` (`outDir` overrides).
 - **lane APK** `apk/app.apk` (+ `app.json` stamp): the merged branch, installed on every lane at acquire (test-only runs).

@@ -59,7 +59,7 @@ cleanup; return the count):
    a change an open kit branch also makes (diff it first)
    or an owner decision -> proposed with the exact edit. Once all code is written (`testing.cadence: end`), in `<wt>`:
    lint 0 (0 counted flow issues), `tools --write`, `py_compile` .py, `node --check` workflows, commit (step 9),
-   `kit_tests.py` once on the committed HEAD, no `-Area` (runs `flow --impact-diff`'s pick; never `-Full` / `-Set`),
+   `kit_tests.py` once on the committed HEAD, no `--area` (runs `flow --impact-diff`'s pick; never `--full` / `--set`),
    `cost --steps` after a workflow change; a page generator changed (dashboard, reports, flow graph): `kitbag.py ui-check <page>`
    0 clipped, then read its shots (overlap, gaps, contrast; graphs before vs after: never a graph traded for text, every bar
    and sparkline labelled); spawn one `revy` (kind kit; its prompt names `<run>`: a product pause spares it) on the branch

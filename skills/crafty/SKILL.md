@@ -26,7 +26,7 @@ description: "Load when: you write, fix, test or ship code in a repo of this wor
 
 ## Steps (every devy; your brief wins where it differs)
 ```bash
-D=<kit>/kitlib/crafty/crafty.py; O=<kit>/kitlib/bossy/bossy.py; L=<kit>/kitlib/envy/envy.py; P=<kit>/kitlib/crafty/devtools.py
+D=<kit>/kitlib/crafty/crafty.py; O=<kit>/kitlib/bossy/bossy.py; P=<kit>/kitlib/crafty/devtools.py
 python -X utf8 <kit>/kitlib/bossy/kitbag.py note inject --role crafty --phase <code|local|ship: your PHASE> --project <repos>   # 0. notes (no PHASE: no --phase)
 python -X utf8 $D prior -Task <id> -Repo <repo>   # 0. FOUND: stop, tell the coordinator
 python -X utf8 $O board join -Type <role> -Run <run> -Area "<area>" -Items "<ids>" -Claims <worktrees> -Contracts <brief>.contracts.md
@@ -76,10 +76,10 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
 - **Dependency stores:** worktrees link the `repos[].linkFromByTarget` stores, never copy or install (make, delete, rename:
   `references/configuration.md` "Dependency stores").
 - **Gate:** `crafty.py check` (or `gate -Cmd "<cmd>"`); waits and kills are normal. Run it in the background (bounded, no
-  stdin read, killed before `leave`), then Read its output (600 s foreground wait denied). Queued or running: do every step
-  that does not need its result (other items' code, testing docs, MR text, tracker, other MRs, review fixes), wait only when
-  none is left (owner 2026-12-08). Still queued when you must stop:
-  push, Draft MR `Not run: <gate>`, report NOT_MERGED. No dev servers by hand; at most one headless browser; Docker / WSL /
+  stdin read, killed before `leave`), then Read its output (a foreground wait over `guard.fgTimeoutMaxSec`: denied).
+  Queued or running: do every step that does not need its result (other items' code, testing docs, MR text, tracker,
+  other MRs, review fixes), wait only when none is left (owner 2026-12-08). Still queued when you must stop: push,
+  Draft MR `Not run: <gate>`, report NOT_MERGED. No dev servers by hand; at most one headless browser; Docker / WSL /
   VMs: `crafty.py runtime use -Name <r>` first, `release` when done.
 - **Builds** (75-450 MB each; WATCH past `gate.buildsPerHour`): changed module and named tests only (`-Tests`, `-Touched`);
   no `-Step build` (the env builds its own); review fixes in one rebuild; a flaky test rerun alone; docs and MR text need

@@ -30,7 +30,6 @@ def test_gate_pure_and_tickets(monkeypatch):
     tk = [{'id': 'a', 'prio': 1, 'owner': 'x', 'sec': 10, 'since': now.isoformat()}, {'id': 'b', 'prio': 1, 'owner': 'boss', 'sec': 99, 'since': now.isoformat()},
           {'id': 'c', 'prio': 2, 'owner': 'y', 'sec': 5, 'since': old}, {'id': 'd', 'prio': 2, 'owner': 'z', 'sec': 5, 'since': now.isoformat()}]
     assert [x['id'] for x in gate.gate_order(tk, {'x': 0}, now)] == ['b', 'a', 'c', 'd']
-    assert gate.is_high('boss') is False or gate.high_agents() == ['boss']
     m = gate.sys_mem()
     assert {'TotalGB', 'AvailGB', 'FreeGB'} <= set(m) and m['TotalGB'] > 0 and gate.gate_avail_gb(m) > 0 and gate.free_gb() > 0
 
@@ -263,5 +262,3 @@ def test_os_flagged_verbs(kit_env, tmp_path, monkeypatch):
     with pytest.raises(ValueError, match='KCB1'):
         os_.unseal(str(z), str(back))
     assert os_.unsafe_flag('Claude') == '--dangerously-skip-permissions' and os_.unsafe_flag('x') == ''
-    ips = os_.lan_ipv4()
-    assert isinstance(ips, list) and not any(i.startswith('127.') for i in ips)

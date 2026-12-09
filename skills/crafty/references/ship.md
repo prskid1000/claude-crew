@@ -2,12 +2,12 @@
 
 ```bash
 git -C <wt> diff origin/<target>...HEAD   # read your whole diff end to end first; push only a clean one (revy reviews after)
-python -X utf8 $D wt sync -Dir <wt>; python -X utf8 $D check -Dir <wt>/<module>; python $P mr <wt> --spec mr.json --check; git -C <wt> push -u origin <branch>
-python $P mr <wt> --spec mr.json   # 6. MR (doc schema mr-body); after finish: again
-python $P finish <task> cases review --ai cases   # human doc, links block, status
-python $P precheck <task> --dir <wt>   # before review (report done, a fix round): 0 problems (SECRET, LINT: finish refuses them too)
+python -X utf8 $D wt sync -Dir <wt>; python -X utf8 $D check -Dir <wt>/<module>; python -X utf8 $P mr <wt> --spec mr.json --check; git -C <wt> push -u origin <branch>
+python -X utf8 $P mr <wt> --spec mr.json   # 6. MR (doc schema mr-body); after finish: again
+python -X utf8 $P finish <task> cases review --ai cases   # human doc, links block, status
+python -X utf8 $P precheck <task> --dir <wt>   # before review (report done, a fix round): 0 problems (SECRET, LINT: finish refuses them too)
 #   7. merge (`steps.buildy.merge: mr-only`: never, a person merges; /buildy: the workflow, never you); one small change:
-python $P merge <wt> <iid>   #    producers first; last line MERGED|SCHEDULED|WAIT|...
+python -X utf8 $P merge <wt> <iid>   #    producers first; last line MERGED|SCHEDULED|WAIT|...
 python -X utf8 $O track add -Task <task> -Mrs <repo>!<iid>,...   #    promoted once all merge; no task: python -X utf8 $D tracker create -Spec <json> (2+ related: parent first)
 python -X utf8 $O deploy request -Mrs <repo>!<iid>,... -Run <run>   # 8. deploy batch, silently (never deploy, never ask)
 python -X utf8 $O board leave -Session <token> -Status done   # 9. final report (templates.md "Final reports")
@@ -43,7 +43,7 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
   MR from a new branch off the target.
 - SHIP step (prompt-authorized; never ask): before each merge and on a merge CONFLICT: `$D wt sync -Dir <wt> -Mrs <iid>`
   ("regenerated ...": it pushed repos[].regenerate files -> merge again; "rebase skipped": no push, merge on its CI run).
-  Conflict ONLY in append-only files (changelog includes, route/nav lists, i18n keys, barrel/DI lists): `python $P keepboth
+  Conflict ONLY in append-only files (changelog includes, route/nav lists, i18n keys, barrel/DI lists): `python -X utf8 $P keepboth
   <file>`, no marker left, git add, `git -c core.editor=true rebase --continue`, `$D check -Dir <module>`, `git push
   --force-with-lease`, merge again. In real code: `git rebase --abort`, report mergeState CONFLICT, files.
   `repos[].appendOnly`: one area at a time, the next after the first merged.

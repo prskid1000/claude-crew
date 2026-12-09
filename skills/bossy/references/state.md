@@ -9,7 +9,7 @@ Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lin
 - **Writes:** `Write-KitState` / `state_write`: temp + move, `schemaVersion`, `updated`, `holder`; read-modify-write inside
   `Invoke-KitLocked` / `locked()`. Log lines: kitlog only.
 - **Reads:** `Read-KitState` / `state_read`: `None` when missing or broken; unknown fields kept.
-- **Times:** `Get-KitStamp` / `kit_stamp` (UTC ISO ms), never in a name; readers accept older forms.
+- **Times:** `kit_stamp` (UTC ISO ms), never in a name; readers accept older forms.
 - **Ids:** stable, file-safe; task = tracker id; names: `kitbag.py naming next name <kind> <topic>` (<= 12 chars, tie -2).
 - **Format:** JSON for scripts, markdown for people.
 - **Change a schema:** bump `v<n>` in its row and the writer; readers accept `n-1`. New file: a `_paths` name + a row.

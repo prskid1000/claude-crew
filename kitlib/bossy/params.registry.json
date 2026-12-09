@@ -225,7 +225,6 @@
   "qa.parentsKeepDays": "ewma k=1 tier=timing src=age default=30 unit=d",
   "qa.bugsRecentDays": "ewma k=1 tier=timing src=age default=7 unit=d",
   "qa.bugsOlderHours": "ewma k=1 tier=timing src=age default=6 unit=h",
-  "log.sinceSlackMinutes": "quantile q=.95 k=1.5 tier=timing src=elapsed default=30 unit=min",
   "migrations.changedSinceDays": "ewma k=1 tier=timing src=age default=14 unit=d",
   "supervise.statsDays": "ewma k=1 tier=timing src=age default=7 unit=d",
   "board.rowHours": "ewma k=1 tier=timing src=age default=24 unit=h",

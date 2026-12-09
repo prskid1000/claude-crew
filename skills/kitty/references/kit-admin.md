@@ -40,7 +40,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 - **Neutral** [ARCH-*, `lint-vocab.json`]: defaults off / none; vendor calls in `adapters/`; Windows calls checked. A changed
   default = a `kitbag.py migrate` LEGACY_DEFAULTS row.
 - **Tests** (owner 2026-12-01, rule-tests-only): one behaviour, one case; code-level logic only (a page: `ui-check`);
-  `-Set essential` = safety gates + core flows; policy: crafty testing.md "Test policy". A prose rule gets a check (owner
+  `--set essential` = safety gates + core flows; policy: crafty testing.md "Test policy". A prose rule gets a check (owner
   2026-12-03; crafty ship.md "Checks").
 
 ## Shapes

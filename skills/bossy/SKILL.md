@@ -14,7 +14,7 @@ description: "Load when: you are the main session routed here: launching or supe
 |---|---|
 | `bossy.py`, `tick.py`, `ctx_hook.py` | every event row; hooks: SessionStart `health`, SendMessage `guard-sendmessage`, PostToolUse `ctx_hook.py`, `.githooks` `prepush` / `precommit` |
 | `references/state.md` | a state file changes, task links |
-| `*.registry.json`, `settings.desc.json`, `py-port-map.json` | a tunable (`param show`), step or its description changes |
+| `*.registry.json`, `settings.desc.json` | a tunable (`param show`), step or its description changes |
 | `lib/*` | bossy's code |
 | `<kit>/.githooks/pre-commit`, `<kit>/.githooks/pre-push`, `<kit>/.githooks/post-merge`, `<kit>/.githooks/post-rewrite` | K3: run by git (`bossy.py setup` sets core.hooksPath) |
 | `kitbag.py` (+ its `kitbag_*.py`, `lint-vocab.json`, `py-port-map.json`), `<kit>/skills/bossy/assets/formats.json`, `tests/formats.json`, `<kit>/README.md`, `<kit>/kitlib/tests/kit_tests.py` | K1-K3 |

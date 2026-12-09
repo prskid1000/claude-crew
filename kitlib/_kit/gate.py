@@ -1,6 +1,6 @@
 """Memory gate, GPU and named locks: crafty check / gate, local-model, supervise.
 sys_mem keys: TotalGB, AvailGB, FreeGB, CacheGB, CommitGB. Each def names its old function.
-Sections: L21 memory · L166 gpu · L333 locks
+Sections: L21 memory · L161 gpu · L328 locks
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, math, os, re, sys, time
 import os.path as osp
@@ -132,11 +132,6 @@ def high_agents():
     if runs:
         out += [str(e.get('agent')) for e in read_json_files(paths.kit_path('board')) or [] if str(e.get('run')) in runs and str(e.get('status')) != 'left']
     return list(dict.fromkeys(out))
-
-
-def is_high(agent):
-    """Return True if named agent currently holds lane priority."""
-    return bool(agent and agent in high_agents())
 
 
 def gate_order(tickets, recent, now):

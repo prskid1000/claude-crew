@@ -12,12 +12,7 @@ from _kit import config as _config, paths as _paths
 from _kit.jsonio import read_json
 
 
-merge_cfg = _config.merge_config
 cfg_at = _config.cfg_at
-
-
-def org_config(kit):
-    return _config.read_org_config(_config.org_dir(kit)) or {}
 
 
 def kit_config(kit):
