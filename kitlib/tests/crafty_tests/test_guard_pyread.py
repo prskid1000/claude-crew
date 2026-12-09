@@ -105,6 +105,9 @@ def test_import_misses(tmp_path):
     assert gs.py_file_read("import sys; sys.path.insert(0,'.'); sys.path.insert(0,'bossy')\nfrom bossy.lib import orphans", d, 'cat > bossy/bossy.py <<EOF') is None   # the call writes it
     (tmp_path / 'test_feat.py').write_text('def test_a(): pass\n', encoding='utf-8')
     assert 'pytest' in gs.py_file_read("import sys; sys.path.insert(0,'.')\nimport test_feat as t; t.test_a()", d, '')['deny']   # no runner setup
+    (tmp_path / 'pk').mkdir()
+    (tmp_path / 'pk' / 'test_b.py').write_text('x = 1\n', encoding='utf-8')
+    assert 'pytest' in gs.py_file_read("import sys; sys.path.insert(0,'.')\nfrom pk import test_b", d, '')['deny']
     assert gs.py_file_read("import sys; sys.path.insert(0,'.')\nfrom bossy import bossy", d, '') is None   # a namespace package: loads
     miss = gs.py_file_read('import json, no_such_mod_x1\nprint(1)', d, '')
     assert miss and 'no_such_mod_x1' in miss['note']   # a third-party module: the command's python may differ: a note
@@ -148,6 +151,7 @@ def test_fault_classes_name_the_guards():
     assert fc('cd r/app && ../mcp/.venv/Scripts/python.exe -X utf8 -m pytest t.py; cd D:/k/rt/work/agents/a && ls', "ModuleNotFoundError: No module named 'google.adk'")[0] == 'repo-venv'   # faults 2026-12-09
     assert fc('r/.venv/Scripts/python.exe -X utf8 -c "import pokey.lib"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # python -c: the guard's
     assert fc('cd r/app && ../mcp/.venv/Scripts/python.exe -X utf8 -c "from services import sd"', "ModuleNotFoundError: No module named 'google.adk'")[0] == 'repo-venv'   # third-party
+    assert fc('r/.venv/Scripts/python.exe -c "from lib import guard"', "ModuleNotFoundError: No module named 'lib'")[0] == 'py-import'   # a kit name
     assert kitbag.plugin('admin').fault_known('python s1.py 2>&1 | tail', "Traceback (most recent call last):\n  File \"s1.py\"\nModuleNotFoundError: No module named 'pokey.lib'")
     assert not kitbag.plugin('admin').fault_known('python -c "import bcrypt" 2>&1 || pip install bcrypt', "ModuleNotFoundError: No module named 'bcrypt'")
     assert fc('python -c "import kitbag_admin as a"', "NameError: name 'KIT_DIR' is not defined")[0] == 'kit-plugin'
