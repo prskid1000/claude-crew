@@ -6,8 +6,8 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
 Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-304 org layer · L307-396 browser policy · L399-574 impact gate ·
-  L577-666 prepush · L669-827 land · L830-1433 land train · L1436-1554 weekly tests · L1557-1583 state lint ·
-  L1586-1639 precommit · L1642-1819 health verb"""
+  L577-670 prepush · L673-831 land · L834-1437 land train · L1440-1558 weekly tests · L1561-1587 state lint ·
+  L1590-1643 precommit · L1646-1823 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -587,11 +587,15 @@ def push_blobs(base, head, root=None):
 
 
 def push_revs(ups, remote, root=None):
-    """The commits a push publishes: each pushed sha over <remote>/main, never `--not --remotes` (2026-12-09: stale remote-tracking refs of
-    a rewritten history hid org-term commits from the scan); no <remote>/main -> over every remote ref."""
-    main = f'refs/remotes/{remote}/main'
-    base = ['--not', main] if _git1('rev-parse', '-q', '--verify', main, root=root) else ['--not', '--remotes']
-    return list(dict.fromkeys(r for u in ups for r in _git('rev-list', u['lsha'], *base, root=root)[1]))
+    """The commits a push publishes: each pushed sha over <remote>/main (else origin/main) and its old remote sha, never `--not --remotes`
+    (2026-12-09: stale remote-tracking refs of a rewritten history hid org-term commits from the scan)."""
+    main = next((m for m in (f'refs/remotes/{remote}/main', 'refs/remotes/origin/main') if _git1('rev-parse', '-q', '--verify', m, root=root)), '')
+    out = []
+    for u in ups:
+        rs = u.get('rsha') or ''
+        old = [rs] if rs.strip('0') and _git1('cat-file', '-t', rs, root=root) == 'commit' else []   # git's rsha is the live remote value
+        out += _git('rev-list', u['lsha'], '--not', *([main] if main else ['--remotes']), *old, root=root)[1]
+    return list(dict.fromkeys(out))
 
 
 def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin

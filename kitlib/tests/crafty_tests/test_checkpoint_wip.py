@@ -108,6 +108,9 @@ def test_prepush_scans_commits_a_stale_remote_ref_holds(kit_env, tmp_path):
     assert not git(d, 'rev-list', head, '--not', '--remotes').stdout.strip()   # the old scan saw nothing
     revs = push_revs([{'lsha': head}], 'origin', root=str(d))
     assert revs == [head] and commit_org_terms(revs, ['acmecorp'], root=str(d))
+    assert push_revs([{'lsha': head}], 'https://h/x', root=str(d)) == [head]   # a URL remote: origin/main
+    new = _commit(d, 'feat: more', **{'e.txt': 'e'})
+    assert push_revs([{'lsha': new, 'rsha': head}], 'origin', root=str(d)) == [new]   # an update: only past the remote's sha
 
 
 def test_handoff_checkpoint_refuses_uncommitted_work(kit_env, tmp_path, capsys):
