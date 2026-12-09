@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L21 helpers · L109 outcomes · L403 summary · L928 patterns · L1043 rules · L1353 retro due · L1382 tidy ·
-  L1776 collisions · L1809 decisions · L1902 run end · L2077 decision loops · L2542 params · L2651 ci tasks · L2756 planned ·
-  L2823 qa
+  L1779 collisions · L1812 decisions · L1905 run end · L2080 decision loops · L2544 params · L2653 ci tasks · L2758 planned ·
+  L2825 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1398,7 +1398,8 @@ def _mr_repo(m):
 
 def _step_sig(admin, err, res):
     """One failed step's type: its error line folded (kitbag faults); a kit status line (PENDING <id> ..., NO-WORD id <id> ...) = its word."""
-    ln = admin.fault_line(err) or next((x.strip() for x in err.splitlines() if x.strip() and not admin.FAULT_HEAD.match(x.strip())), '')
+    wl = next((x.strip() for x in err.splitlines() if res == 'wait' and re.match(r'\s*WAITING\b', x)), '')   # a wait slice after a preamble line
+    ln = wl or admin.fault_line(err) or next((x.strip() for x in err.splitlines() if x.strip() and not admin.FAULT_HEAD.match(x.strip())), '')
     if not ln:
         return 'no result: the run ended or stopped first' if res == 'stopped' else 'no output'
     s = re.sub(r'^(&:\s*)+', '', re.sub(r'\[(\d+|<n>)(;(\d+|<n>))*m', '', admin.fault_norm(ln)))   # a shell's '&:' prefix and colour codes
@@ -1441,7 +1442,9 @@ def step_failure_groups(runs, since=MIN, admin=None):
         cls, prev, gsince = ('', '', '') if agent else admin.fault_class('', err)[:3]   # a raw tool error, not an agent's summary of one
         role = max(g['roles'], key=g['roles'].get)
         wf = {'test': 'workflows/testy.js', 'build': 'workflows/buildy.js', 'kit': 'workflows/tidy.js'}.get(_s(r.get('kind')), 'its workflow')
-        if g['result'] == 'wait':
+        if g['result'] == 'wait' and g['sig'].startswith('WAITING'):   # a kit wait slice (usage.py STEP_NOT_FAILED): the step runs it again
+            act = 'none: a wait slice, run again'
+        elif g['result'] == 'wait':
             act = 'lesson: waits on an owner answer; the same ask 3+ times -> a standing rule (bossy.py decide rules)'
         elif prev.startswith(admin.FAULT_GUARD) and gsince and _s(s.get('at'))[:10] >= gsince:   # a hit after the guard shipped
             act = f'guard rule: {cls} has one, so this is a leak: tighten it (kitbag_admin.py FAULT_CLASSES)'
@@ -2526,10 +2529,9 @@ def launch_tasks_verb(run='', args_file='', d=''):
     if not (run and args_file):
         print('usage: launch -Tasks -Run <run> -ArgsFile <buildy args .json>')
         return 2
-    with open(osp.abspath(args_file), encoding='utf-8') as fh:
-        raw = fh.read().lstrip('﻿').rstrip('\r\n')
-    a = json.loads(raw)
     from bossy.lib import launch
+    raw = launch.read_args(osp.abspath(args_file))   # -Self's reader: a CRLF file hashed to another record name (2026-12-09)
+    a = json.loads(raw)
     sf = launch.self_launch_file('buildy.js', run, paths.fnv(raw))
     if not osp.exists(sf):
         print(f'MISSING: no record {sf} (launch -Self first)')

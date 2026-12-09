@@ -76,6 +76,18 @@ def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, mo
     assert 'MISMATCH' in capsys.readouterr().out
 
 
+def test_tasks_finds_the_self_record_of_a_crlf_args_file(kit_env, tmp_path, capsys, monkeypatch):   # buildy 2026-12-09: -Tasks MISSING, killed the run
+    from bossy.lib import launch, outcomes, usage
+    monkeypatch.setattr(usage, 'workflow_config', lambda a, leaf='': {})
+    monkeypatch.setattr(outcomes, 'launch_task_steps', lambda a, run, sf: [])
+    f = tmp_path / 'args.json'
+    f.write_bytes(b'\xef\xbb\xbf{\r\n "brief": "b",\r\n "n": 1\r\n}\r\n')
+    canon = launch.args_canon(json.loads(launch.read_args(str(f))))   # buildy's record-args always passes -Canon
+    assert launch._launch_self('buildy.js', 'r2', str(f), '', canon, '', '', False, True) == 0
+    assert outcomes.launch_tasks_verb('r2', str(f)) == 0 and 'MISSING' not in capsys.readouterr().out
+    assert launch.launch_args_json({'argsFile': str(f)}) == launch.read_args(str(f))
+
+
 def test_tidy_digest_name_takes_the_folder(kit_env, tmp_path):   # new_name(kind, topic, dir): a `d=` keyword crashed tidy prep
     import datetime
     first = outcomes.digest_file(str(tmp_path), datetime.datetime(2026, 12, 5))

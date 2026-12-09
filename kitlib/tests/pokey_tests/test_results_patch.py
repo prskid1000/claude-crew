@@ -1,4 +1,4 @@
-"""pokey results patch: a patch that drops evidence items or cuts a text field is refused unless it says force; finalize's [Bug] naming area. Usage: python -X utf8 kitlib/tests/kit_tests.py --area results-patch. Exit codes: pytest's (0 pass, 1 a test failed)."""
+"""pokey results patch: a patch that cuts a text field is refused and one that drops evidence items keeps them, unless it says force; finalize's [Bug] naming area. Usage: python -X utf8 kitlib/tests/kit_tests.py --area results-patch. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json
 import os
 
@@ -16,9 +16,14 @@ def _run(tmp_path):
 
 def test_patch_refuses_cut_text_and_dropped_evidence(tmp_path):
     rd = _run(tmp_path)
-    for row in ({'observed': 'list sorted'}, {'evidence': ['a.png']}):
-        with pytest.raises(RuntimeError, match='drop evidence or cut text'):
-            results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': row}}))
+    with pytest.raises(RuntimeError, match='drop evidence or cut text'):
+        results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'observed': 'list sorted'}}}))
+    # testy 2026-12-09: a workflow copy without the files finalize -FixNames added was refused (close steps failed): files on disk are kept, missing ones drop
+    os.makedirs(tmp_path / 'T1' / 'evidence')
+    (tmp_path / 'T1' / 'evidence' / 'a.png').write_bytes(b'x')
+    out = results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'evidence': ['c.png']}}}))
+    assert 'KEPT X3.evidence a.png' in out and 'b.log' not in out
+    assert json.loads((tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8'))['checks'][0]['evidence'] == ['c.png', 'a.png']
     assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'evidence': ['a.png', 'b.log', 'c.png'], 'result': 'PASS_WITH_NOTE'}}}))
     assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'result': 'PASS'}}}))   # an enum, not cut text
     assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'evidence': ['r.png'], 'firstAttempt': 'NOT_TESTED'}}}))   # an adopted retry

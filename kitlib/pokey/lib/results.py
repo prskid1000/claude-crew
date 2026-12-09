@@ -68,8 +68,15 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='
     miss = [i for i in set_ids if i not in seen]
     if miss:
         raise RuntimeError(f"results patch refused: no check {', '.join(miss)} in {f}; nothing written")
+    kept, merged = [], set()   # evidence on disk the patch leaves out is kept (finalize -FixNames adds files the workflow's copy lacks); a missing file drops
+    for i, row in [(i, st[i]) for i in set_ids] + [(c['id'], c) for c in add if c['id'] in seen]:
+        if not p.get('force') and 'firstAttempt' not in row and isinstance(row.get('evidence'), list) and isinstance(o := seen[i].get('evidence'), list):
+            ex = [x for x in o if str(x) not in set(map(str, row['evidence'])) and any(osp.isfile(osp.join(d, s, str(x))) for s in ('shots', 'evidence'))]
+            row['evidence'] = row['evidence'] + ex
+            kept += [f'KEPT {i}.evidence {x} (on disk; {{"force": true}} drops it)' for x in ex]
+            merged.add(i)
     cut = [f'{i}.{k}' for i, row in [(i, st[i]) for i in set_ids] + [(c['id'], c) for c in add if c['id'] in seen] if 'firstAttempt' not in row   # an adopted retry replaces its row
-           for k, v in row.items() if (isinstance(o := seen[i].get(k), list) and isinstance(v, list) and set(map(str, o)) - set(map(str, v)))
+           for k, v in row.items() if (isinstance(o := seen[i].get(k), list) and isinstance(v, list) and set(map(str, o)) - set(map(str, v)) and not (k == 'evidence' and i in merged))
            or (k in ('observed', 'what_was_done', 'cause', 'defect') and isinstance(o, str) and isinstance(v, str) and len(v) < len(o) and o.startswith(v.rstrip('. ')))]   # a re-run cut the [basis] and Note
     if cut and not p.get('force'):
         raise RuntimeError(f"results patch refused: {', '.join(cut)} would drop evidence or cut text: keep the given items and text ({{\"force\": true}} for a deliberate removal); nothing written")
@@ -88,5 +95,5 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='
         pr = prose_now(run_dir, code, osp.basename(results))
     except Exception as e:   # a report that cannot render here: finalize -Check still runs it
         pr = [f'not checked ({type(e).__name__}: {e})']
-    return '\n'.join([f"patched {code}: {len(set_ids)} changed, {len(add)} added, {len(r.get('checks') or [])} checks"]
+    return '\n'.join([f"patched {code}: {len(set_ids)} changed, {len(add)} added, {len(r.get('checks') or [])} checks"] + kept
                      + [f'PROSE {x} (finalize refuses it: fix it now)' for x in pr])

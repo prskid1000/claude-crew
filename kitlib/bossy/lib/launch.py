@@ -3,7 +3,7 @@ the run budget, the stopped-run scan health / recover / resume read.
 Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Script <wf> ...; bossy.py budget [-Plan ..] [-Run <run>].
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / not recorded / REFUSED · 2 usage.
-Sections: L14 helpers · L38 budget · L101 names · L225 stopped · L359 run id · L402 launch"""
+Sections: L14 helpers · L38 budget · L101 names · L224 stopped · L358 run id · L401 launch"""
 import datetime, glob, json, os, re, struct
 import os.path as osp
 
@@ -128,8 +128,7 @@ def launch_args_json(r):
     if r.get('argsRaw'):
         return str(r['argsRaw'])
     if r.get('argsFile') and osp.exists(r['argsFile']):
-        with open(r['argsFile'], encoding='utf-8-sig') as fh:
-            return fh.read().strip()
+        return read_args(r['argsFile']).strip()
     return _dumps(r.get('args'))
 
 
@@ -462,11 +461,16 @@ def _read(f):
         return fh.read()
 
 
+def read_args(f):
+    """An args file's text as hashed (-Self, -Tasks, resume): BOM dropped, bytes kept (CRLF too), trailing line ends cut."""
+    return _read(f).rstrip('\r\n')
+
+
 def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_tasks):
     if not (script and run and args_file):
         print("usage: launch -Self -Script <wf>.js -Run <run> -ArgsFile <file> -Fnv <hash> [-RunDir <dir>] [-Plan 'role/model:n,..']")
         return 2
-    raw = _read(args_file).rstrip('\r\n')
+    raw = read_args(args_file)
     got = paths.fnv(raw)
     if fnv and got != fnv.strip().lower() and not canon:
         print(f'MISMATCH: the file hashes to {got}, not {fnv} ({len(raw)} chars): write the args again, byte for byte')

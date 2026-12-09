@@ -397,7 +397,7 @@ function finalPrompt(it, res, written) {
  other than sent: fix that data (step 3) and re-run it until exit 0.
  Then: ${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -ExpectChecks ${res.checks.length} (EXIT=0 = published: report, comments, result rule).
  ${BG_RUN}
-3. If it errors, fix only data problems in results.json (drop a missing evidence name, suffix a duplicate id) and run it once more. Don't edit pokey.py.
+3. If it errors, fix only data problems in results.json (drop a missing evidence name, suffix a duplicate id, shorten the field a PROSE or prose-check line names: same facts, fewer words) and run it once more. Don't edit pokey.py.
 Return ok=true/false and the script's output.`
 }
 

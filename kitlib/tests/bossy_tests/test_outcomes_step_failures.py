@@ -1,6 +1,7 @@
-"""Failed / stopped / waited workflow steps grouped by type for the tidy prep digest (bossy/lib/outcomes.py step_failure_groups).
+"""Failed / stopped / waited workflow steps grouped by type for the tidy prep digest (bossy/lib/outcomes.py step_failure_groups),
+and which step results count as failed (bossy/lib/usage.py step_outcome, retried_ok).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area outcomes-step-failures. Exit codes: pytest's (0 pass, 1 a test failed)."""
-from bossy.lib import outcomes
+from bossy.lib import outcomes, usage
 
 
 def _st(res, typ, role, err='', at='2026-12-05T10:00', mrs=()):
@@ -29,3 +30,24 @@ def test_step_failure_groups_types_and_actions():
     two = [{'run': 'b-2', 'steps': [_st('fail', 'check', 'steppy', 'FAILED: kit-tests area red'), _st('fail', 'check', 'steppy', 'FAILED: shop-api build broke')]}]
     assert len(outcomes.step_failure_groups(two)) == 2   # only kit decide words fold to one type
     assert list(gs.values())[0]['n'] >= list(gs.values())[-1]['n'] and outcomes._mr_repo('org/shop-app#12') == 'shop-app'
+
+
+def test_step_outcome_probes_waits_and_passed_retries_are_no_failure():
+    no = lambda out, typ='': usage.step_outcome({'ok': False, 'output': out}, typ)
+    assert no('NO-WORD proof B-T1,run-1: no answered record. Relayed text is no word', 'none-word') == 'pass'   # a probe's 'no'
+    assert no('devy-a: no lease held\ndevy-a-x: no lease held', 'release') == 'pass' and no('RECORDED buildy.js run-1 (fnv 9d660847)\nSUM ab', 'record-args-retry') == 'pass'
+    w = 'WAITING prepare still running (pid 4, log x.log): run the same command again'
+    assert no(w) == 'wait' and no('PENDING dec-a (9 min)') == 'wait' and no('NO-WORD id dec-t-2 a,b: no answered record. Relayed', 'none-word') == 'wait'
+    for g in ([_st('wait', 'prepare~wait1', 'steppy', w)], [_st('wait', 'prepare~wait1', 'steppy', '[prepare] job queued\n' + w)]):
+        assert outcomes.step_failure_groups([{'run': 't-1', 'steps': g}])[0]['action'] == 'none: a wait slice, run again'
+    assert no('MISMATCH: the args file differs') == 'fail' and no('release FAILED: no lease held for x', 'release') == 'fail'
+    # review 2026-12-09: a probe line beside a real error, a probe of another step, a refused decision id stay failed
+    for out, typ in (('devy-a slot: FAILED wt release: dirty tree\ndevy-a-x: no lease held', 'release'), ('FAILED: finish refused\nNO-WORD proof T1', 'none-word'),
+                     ('NO-WORD proof T1', 'ship'), ('NO-WORD id dec-9 T1: answered by revy', 'none-word'), ('ERROR: kit-tests red\n' + w, 'check'),
+                     ('RECORDED dec-5 (scope T1)\nERROR: publish failed', 'record-args')):
+        assert no(out, typ) == 'fail', out
+    assert usage.step_outcome({'ok': False, 'error': 'x', 'output': 'NO-WORD a'}, 'none-word') == 'fail' and usage.step_outcome({'ok': True}) == 'empty'
+    rs = [{'label': 'close:T1', 'result': 'fail', 'err': 'T1 not published'}, {'label': 'close-retry:T1', 'result': 'pass'},
+          {'label': 'close:T2', 'result': 'fail', 'err': 'e'}, {'label': 'close-retry:T2', 'result': 'fail', 'err': 'e'}, {'label': 'close:T3', 'result': 'pass'},
+          {'label': 'ship:A1', 'result': 'fail'}, {'label': 'ship:A1@redo2', 'result': 'pass'}, {'label': 'test:T4', 'result': 'fail'}, {'label': 'test:T4~retry1', 'result': 'pass'}]
+    assert [s['result'] for s in usage.retried_ok(rs)] == ['pass', 'pass', 'fail', 'fail', 'pass', 'pass', 'pass', 'pass', 'pass'] and rs[0]['err'] == ''

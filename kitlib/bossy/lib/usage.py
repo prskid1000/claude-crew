@@ -6,8 +6,8 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L21 helpers · L131 usage · L421 runs · L565 pass · L998 page · L1301 context · L1938 context flags · L2167 waste ·
-  L2320 split · L2479 budget · L2673 handoffs · L2779 limits · L2825 workflow config · L2940 dead runs · L2953 reset
+Sections: L21 helpers · L131 usage · L421 runs · L594 pass · L1027 page · L1330 context · L1967 context flags · L2196 waste ·
+  L2349 split · L2508 budget · L2702 handoffs · L2808 limits · L2854 workflow config · L2969 dead runs · L2982 reset
 """
 import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -562,6 +562,35 @@ def step_empty(r):
     return not [k for k, v in r.items() if k != 'ok' and v is not None and (not isinstance(v, str) or v.strip())]
 
 
+# ok=false, no error and no error line is no failed step (owner 2026-12-09): a wait slice (decide PENDING, a new ask, envy / pokey
+# WAITING), or, on its own step type, a probe's 'no' (decide check NO-WORD; release: every line 'no lease held') or a success (RECORDED)
+STEP_FAIL_LINE = r'(?m)\b(FAILED|ERROR|REFUSED|MISMATCH|MISSING|Traceback)\b|^\s*error\b'
+STEP_NOT_FAILED = (('wait', None, r'(?m)^\s*(PENDING \S+|DECISION \S+ pending\b|WAITING\b)'),
+                   ('wait', ('none-word',), r'(?m)^\s*NO-WORD id \S+ .*: no answered record'),   # the cited decision is still open
+                   ('pass', ('none-word',), r'(?m)^\s*NO-WORD (?!id\b)'),   # NO-WORD id <id> answered otherwise: refused, a real failure
+                   ('pass', ('release',), r'\A(\s*[\w.-]+: no lease held\b[^\n]*(\n|\Z))+\s*\Z'),
+                   ('pass', ('record-args', 'rule-waiver'), r'(?m)^\s*RECORDED \S+'))
+
+
+def step_outcome(r, typ=''):
+    """Return a workflow step's result from its structured output: wait | pass | fail | empty. typ: the step type (label head)."""
+    out, typ = str(r.get('output') or ''), re.sub(r'-(retry|verify)$', '', str(typ))
+    if r.get('ok') is False and not r.get('error') and not re.search(STEP_FAIL_LINE, out):
+        hit = next((k for k, types, rx in STEP_NOT_FAILED if (not types or typ in types) and re.search(rx, out)), '')
+        if hit:
+            return hit
+    return 'fail' if r.get('error') or r.get('ok') is False else 'empty' if step_empty(r) else 'pass'
+
+
+def retried_ok(rs):
+    """A failed try whose retry or later round of the same step passed is no failed step (owner 2026-12-09): result pass."""
+    base = lambda s: re.sub(r'-retry(?=$|[:@~])|~(retry|wait)\d*|@(redo\d*|up)\b', '', str(s.get('label') or ''))
+    for i, s in enumerate(rs):
+        if s.get('result') == 'fail' and any(x.get('result') == 'pass' and base(x) == base(s) for x in rs[i + 1:]):
+            s['result'], s['err'] = 'pass', ''
+    return rs
+
+
 # ---- pass: aggregate runs, steps, background agents, and coordinator sessions of the last `days` days
 def _add(a, b, n):
     a, b = _l(a), _l(b)
@@ -780,10 +809,9 @@ def get_usage(now=None, days=7, seconds=60.0):
                     labels[lb] = labels.get(lb, 0) + 1
                     r = res.get(s.get('agentId'))
                     age = (now - _mtime(f)).total_seconds() / 60
-                    if r:   # a decide / envfix wait slice that printed PENDING (or a new ask: DECISION <id> pending) waited, it never failed
+                    if r:
                         r = r if isinstance(r, dict) else {'output': r}
-                        out = ('wait' if r.get('ok') is False and not r.get('error') and re.search(r'(?m)^\s*(PENDING \S+|DECISION \S+ pending\b)', str(r.get('output') or '')) else
-                               'fail' if r.get('error') or r.get('ok') is False else 'empty' if step_empty(r) else 'pass')
+                        out = step_outcome(r, re.sub(r'-[A-Z][\w-]*$', '', lb.split(':')[0]))
                     elif str(s.get('agentId')) in failed:
                         out = 'fail'
                     elif live:
@@ -804,6 +832,7 @@ def get_usage(now=None, days=7, seconds=60.0):
                         steps.append(st)
                 if not rs:
                     continue
+                retried_ok(rs)
                 w_end = sorted([t.astimezone() for t in (parse_at(x.get('at')) for x in rs) if t] + [_mtime(j)])[-1]
                 items = len({t.strip() for r in rec for a in _l((r.get('args') or {}).get('agents')) if isinstance(a, dict) for t in str(a.get('items') or '').split(',') if t.strip()})
                 a0 = next((r['args'] for r in rec if r.get('args')), None)
