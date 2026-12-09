@@ -352,6 +352,8 @@ def worker_slot():
 def _slot_path(tmp_path_factory, name):
     """The worker's reused kit copy: <its test slot>/<name> (kept across runs), else one in this run's temp root."""
     slot = worker_slot()
+    if slot:
+        os.makedirs(slot, exist_ok=True)   # slot_kit moves the copy back into it after each test
     return osp.join(slot, name) if slot else \
         osp.join(str(_run_root(tmp_path_factory)), f"kit-slot-{os.environ.get('PYTEST_XDIST_WORKER', 'main')}-{name}")
 
