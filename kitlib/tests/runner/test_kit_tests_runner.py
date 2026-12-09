@@ -216,6 +216,27 @@ def test_slot_kit_reuses_one_copy_and_resets_only_what_a_test_changed(tmp_path):
     assert osp.isdir(slot)
 
 
+def test_claim_slot_pools_slots_across_runs_and_takes_over_a_dead_claim(tmp_path):   # a run's slots were linked anew, then deleted
+    import shutil
+    from conftest import KitTemplate, claim_slot
+    pool = str(tmp_path / 'pool')
+    a, b = claim_slot(pool, 'kit'), claim_slot(pool, 'kit')
+    assert a != b and a.endswith('0-kit') and b.endswith('1-kit')
+    os.makedirs(osp.join(pool, '2-kit.claim'))
+    open(osp.join(pool, '2-kit.claim', str(2 ** 22 + 7)), 'w').close()   # a dead worker's claim
+    assert claim_slot(pool, 'kit').endswith('2-kit')
+    src = tmp_path / 'src'
+    src.mkdir()
+    (src / 'a.json').write_text('{}', encoding='utf-8')
+    for run in ('r1', 'r2'):   # each run builds its template as copy_kit does: the source's time kept
+        os.makedirs(tmp_path / run)
+        shutil.copy2(src / 'a.json', tmp_path / run / 'a.json')
+    KitTemplate(str(tmp_path / 'r1')).fresh(a)
+    ino = os.stat(osp.join(a, 'a.json')).st_ino
+    KitTemplate(str(tmp_path / 'r2')).fresh(a)
+    assert os.stat(osp.join(a, 'a.json')).st_ino == ino   # the next run's template matches: nothing relinked
+
+
 def test_store_link_writes_a_py_version_once(tmp_path):   # a run's templates wrote every kit .py + .pyc again (73 MB of a 98 MB run)
     import importlib.util
     from conftest import store_link, store_prune

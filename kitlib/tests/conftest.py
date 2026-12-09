@@ -123,8 +123,9 @@ def copy_kit(dest, prefixes=None, src=SRC, store=None, used=None):
         if re.match(r'^agents/[^/]+\.md$', f):   # Copy-TestSourceFile: a live kit's rendered grants (kittools smudge) never reach a test copy
             with open(osp.join(src, f), 'rb') as fh, open(to, 'wb') as out:
                 out.write(clean_agent_text(fh.read().decode('utf-8')).encode('utf-8'))
+            shutil.copystat(osp.join(src, f), to)
         elif not (store and f.endswith('.py') and store_link(osp.join(src, f), to, store, used)):
-            shutil.copyfile(osp.join(src, f), to)
+            shutil.copy2(osp.join(src, f), to)   # the source's time: a pooled slot's unchanged file matches the next run's template
     return dest
 
 
@@ -334,8 +335,41 @@ def slot_kit(tpl, slot, dest):
                     pass
 
 
+_SLOTS = {}
+
+
+def claim_slot(pool, name, tries=64):
+    """A kit slot kept across runs under pool (<runtime>/tmp/kit-test-slots): the first free or dead-claimed `<i>-<name>`, claimed by
+    an atomic `<i>-<name>.claim` dir holding this pid, freed at exit (a run's slots were ~600 links per worker, deleted on a pass)."""
+    import atexit, time
+    from _kit.proc import pid_alive
+    os.makedirs(pool, exist_ok=True)
+    for i in range(tries):
+        claim = osp.join(pool, f'{i}-{name}.claim')
+        try:
+            os.mkdir(claim)
+        except FileExistsError:
+            pids = [int(p) for p in os.listdir(claim) if p.isdigit()] if osp.isdir(claim) else []
+            if any(pid_alive(p) for p in pids) or not pids and time.time() - os.stat(claim).st_mtime < 60:
+                continue   # live, or being claimed right now
+            shutil.rmtree(claim, ignore_errors=True)   # its worker died: take the slot over
+            try:
+                os.mkdir(claim)
+            except FileExistsError:
+                continue
+        open(osp.join(claim, str(os.getpid())), 'w').close()
+        atexit.register(shutil.rmtree, claim, True)
+        return osp.join(pool, f'{i}-{name}')
+    return None
+
+
 def _slot_path(tmp_path_factory, name):
-    return osp.join(str(_run_root(tmp_path_factory)), f"kit-slot-{os.environ.get('PYTEST_XDIST_WORKER', 'main')}-{name}")
+    """The worker's slot: pooled across runs under kit_tests.py (KIT_TESTS_STORE's sibling), else one in this run's temp root."""
+    if name not in _SLOTS:
+        store = os.environ.get('KIT_TESTS_STORE')
+        _SLOTS[name] = (store and claim_slot(osp.join(osp.dirname(store), 'kit-test-slots'), name)) or \
+            osp.join(str(_run_root(tmp_path_factory)), f"kit-slot-{os.environ.get('PYTEST_XDIST_WORKER', 'main')}-{name}")
+    return _SLOTS[name]
 
 
 @pytest.fixture
