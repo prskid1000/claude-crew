@@ -392,7 +392,7 @@ def test_kittools_filter_in_a_repo(tmp_path):
     out = line((tg / 'agents' / 'devy.md').read_text(encoding='utf-8'))
     status += git(tg, 'status', '--porcelain').stdout.strip()
     cmd = git(tg, 'config', '--local', 'filter.kittools.smudge').stdout
-    assert (tg / 'kitlib' / 'bossy').as_posix() in cmd
+    assert (tg / 'kitlib' / 'bossy').as_posix() in cmd and cmd.startswith('k=kitlib/bossy/kitbag.py;')   # the checkout's own code first
     old = tmp_path / 'old-.claude'   # a linked worktree on a commit without kitlib/: the shared filter must still pass its files through
     git(tg, 'worktree', 'add', '-q', '--orphan', '-b', 'old', str(old))
     (old / 'agents').mkdir()

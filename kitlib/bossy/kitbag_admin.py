@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-592 recover · L595-644 release · L646-755 cost · L757-842 scan ·
-  L844-1118 faults · L1120-1239 popups · L1241-1274 characters · L1276-1425 tools · L1427-1522 org layer
+  L844-1118 faults · L1120-1239 popups · L1241-1274 characters · L1276-1426 tools · L1428-1523 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -1328,7 +1328,8 @@ def tools_deploy():
         return
     py = Path(sys.executable).as_posix()
     for verb in ('clean', 'smudge'):
-        want = f'"{py}" -X utf8 "{Path(__file__).resolve().parent.as_posix()}/kitbag.py" tools --filter {verb} --file %f'   # absolute: a linked worktree on an older commit has no kitlib/ in its cwd
+        want = (f'k=kitlib/bossy/kitbag.py; [ -f "$k" ] || k="{Path(__file__).resolve().parent.as_posix()}/kitbag.py"; '   # the checkout's own code (the live clone's lags a train tree's manifest); none: the absolute one
+                f'"{py}" -X utf8 "$k" tools --filter {verb} --file %f')
         if git_quiet('config', '--local', f'filter.{FILTER}.{verb}').stdout.strip() != want:
             git_quiet('config', '--local', f'filter.{FILTER}.{verb}', want)
     for p in write_tools(KIT_DIR):   # a re-add refreshes the stat cache (update-index --refresh keeps the file M); same blob only
