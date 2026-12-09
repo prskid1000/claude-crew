@@ -7,9 +7,9 @@ set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L21 helpers · L109 outcomes · L403 summary · L928 patterns · L1043 rules · L1367 retro due · L1396 tidy ·
-  L1793 collisions · L1826 decisions · L1919 run end · L2094 decision loops · L2558 params · L2667 ci tasks · L2772 planned ·
-  L2839 qa
+Sections: L21 helpers · L109 outcomes · L403 summary · L928 patterns · L1043 rules · L1369 retro due · L1398 tidy ·
+  L1795 collisions · L1828 decisions · L1921 run end · L2096 decision loops · L2560 params · L2669 ci tasks · L2774 planned ·
+  L2841 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1070,7 +1070,9 @@ def local_waiver_rules():
         return named
     me = person_id()
     return [_s(r.get('id')) for r in read_standing_rules() if r.get('status') == 'approved' and r.get('auto') and (not r.get('person') or _s(r['person']) == me)
-            and re.search(LOCAL_WAIVER_RX, f"{_s(r.get('question'))} {_s(r.get('answer'))}") and not rule_sensitive(_s(r.get('gate')), _s(r.get('question')))]
+            and _s(r.get('gate')) in ('', 'proof', 'other') and any(re.search(LOCAL_WAIVER_RX, _s(r.get(k))) for k in ('question', 'answer'))
+            and not re.match(r"(?i)^\W*(B:|(no|nope|nah|never|stop|hold|cancel(l?ed)?|not now)\b)", _s(r.get('answer')))   # an owner 'no' (decide.NEG_RX; "don't test" waives)
+            and not rule_sensitive(_s(r.get('gate')), _s(r.get('question'))) and not rule_never_word(_s(r.get('answer')))]
 
 
 def standing_rules_data(ok):
