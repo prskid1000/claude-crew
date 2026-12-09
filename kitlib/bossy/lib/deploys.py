@@ -6,7 +6,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest; th
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
 Sections: L20-298 helpers · L301-657 intest · L660-742 deploy · L745-1147 plan · L1150-1209 run · L1212-1305 restart ·
-  L1308-1691 supervise"""
+  L1308-1698 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -1306,6 +1306,13 @@ def deploy_restart_ssh(t, d, service='', wait_minutes=20, recheck_seconds=120, u
 
 
 # ---- supervise: inTest moves, the cached plan, deploy words
+def proceed_word(answer):
+    """True for a 'no ...' that means go: no need / problem / worries / issue / wait, don't wait ("no need to <verb>" other than wait stays a no)."""
+    a = str(answer or '').strip()
+    return bool(re.match(r"(?i)^\W*(no (need|problems?|worries|issues?|objections?|wait)\b(?!\s+to\s+(?!wait\b))|(do not|d[o]?n['’]?t) wait\b)", a)
+                and not re.search(r'(?i)\b(but|except|however|hold|held|keep|until|tomorrow|later)\b', a))
+
+
 def deploy_word_kind(answer):
     """Classify deploy decision response word -> wait | no | noAll | yes | unclear."""
     a = str(answer or '').strip()
@@ -1314,7 +1321,7 @@ def deploy_word_kind(answer):
         rx = '|'.join(re.escape(str(x)) for x in _ls(_mem(aw, k)))
         if rx and re.match(f'(?i)^({rx})(?=\\W|$)', a):
             return k
-    if re.match(r"(?i)^(no (problem|worries|issues?|objections?)|(do not|d[o]?n['’]?t|no need to) wait)\b", a) and not re.search(r'(?i)\b(but|except|however|hold|held|keep|until|tomorrow|later)\b', a):
+    if proceed_word(a):
         return 'yes'
     if re.match(r'(?i)^(wait|later|retry|not yet)\b', a) or (not re.match(r'(?i)^(no|nope|nah)\b', a) and re.search(r'(?i)\b(tomorrow|tonight|later today)\b', a)):
         return 'wait'

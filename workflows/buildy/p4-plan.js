@@ -89,12 +89,12 @@ async function ruleWaiver(lt, a, r) {
  if (id) { RULE_WAIVED[a.id] = id; say(a, `localTest NONE without a decisionId: standing rule ${rule} recorded as ${id}`) } else say(a, `localTest NONE, standing rule ${rule} not recorded (${out.slice(0, 200)})`)
 }
 // NONE: a person's word on this area or run (no id: any proof word on them) -> its id, '' when none
-async function noneWordOk(a, r, id) {
+async function noneWordOk(a, r, id, waiver) {
  const its = [a.id, a.task, AREA_TASK[a.id], a.branch, ...ls(a.branches), ...String(a.items).split(','), RUN, ...r.mrs.flatMap((x) => repoNames(x).map((n) => `${n}!${(/(\d+)\/?$/.exec(nu(x.url)) || [])[1]}`))]
  const out = String(((await runStep(`python -X utf8 ${ORCH} decide check ${id ? `-Id ${id} -Gate 'merge,scope,other,proof'` : '-Gate proof'} -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD' })) || {}).output || '').trim()
- // no id: only a word whose question waives the local proof (review-only, a -Rule record), never another proof-gate word
- const okw = /^WORD /.test(out) && (id || /\| question: .*(\bwaive\b.*\blocal\b|\blocal\b.*\bwaive\b|review-only)/i.test(out))
- if (!okw) say(a, `localTest NONE, ${id ? `decisionId ${id} refused` : 'no recorded local-test waiver'} (${out.slice(0, 200)})`)
+ // no id: only a word whose question waives the local proof (review-only, a -Rule record), never another proof-gate word; waiver: an id's word must waive it too
+ const okw = /^WORD /.test(out) && (id ? !waiver || /\bwaiv.*\blocal\b|\blocal\b.*\bwaiv|review-only/i.test(out) : /\| question: .*(\bwaive\b.*\blocal\b|\blocal\b.*\bwaive\b|review-only)/i.test(out))
+ if (!okw) say(a, `localTest ${(r.localTest || {}).status || 'NONE'}, ${id ? `decisionId ${id} refused` : 'no recorded local-test waiver'} (${out.slice(0, 200)})`)
  return okw ? (/^WORD (\S+)/.exec(out) || [])[1] || '' : ''
 }
 async function mergeHeld(lt, a, r) {
@@ -105,6 +105,13 @@ async function mergeHeld(lt, a, r) {
   if (!pass) await ruleWaiver(lt, a, r)
  }
  return true
+}
+// BLOCKED on a decision whose answer is a waiver word (decide check passes) = NONE + that id (dec-waive-local-99 held a merge, 2026-12-09)
+async function waivedBlock(a, r) {
+ const lt = ltOf(r || {}), id = lt.status === 'BLOCKED' && lt.blockedKind === 'decision' && [lt.decisionId, (/\b(?:dec-[a-z0-9]+(?:-[a-z0-9]+)*|d-\d{14}-[\w-]+)/.exec(String(lt.blockedReason || '')) || [])[0]].find((x) => DEC_ID.test(x || ''))
+ if (!id || !(await noneWordOk(a, r, id, true))) return r
+ say(a, `localTest BLOCKED on answered waiver ${id}: NONE + decisionId`)
+ return { ...r, localTest: { ...lt, status: 'NONE', decisionId: id, blockedKind: '', blockedReason: '' } }
 }
 // a fix round's local loop; held: why the merge waits
 // a fix round with no loop keeps the NONE waiver it merged on; after a PASS one local round proves the new head (its NONE held 3 runs' MRs open)
@@ -120,9 +127,9 @@ async function localLoop(a, r, retries, stage) {
   r = mergeReports({ ...r, handoff: '' }, r2, 'Handoff')
  }
  if (r && r.handoff) return spent(a, r)
- r = normLocal(r)
+ r = await waivedBlock(a, normLocal(r))
  if (cnt(r.needsEnvFix)) return r
- const go = async (s, why, l, note, more) => { say(a, s); const r2 = await agent(continuePrompt(a, r, why), { ...dvo(a, l, stage), ...more }); if (r2 && Array.isArray(r2.mrs)) r = normLocal(mergeReports(r, r2, note)) }
+ const go = async (s, why, l, note, more) => { say(a, s); const r2 = await agent(continuePrompt(a, r, why), { ...dvo(a, l, stage), ...more }); if (r2 && Array.isArray(r2.mrs)) r = await waivedBlock(a, normLocal(mergeReports(r, r2, note))) }
  const failing = () => ltOf(r).status === 'FAIL' && holdsMerge(r.localTest)
  if (retries && cnt(r.mrs) && (r.localTest || { status: 'NONE' }).status === 'NONE' && await mergeHeld({ status: 'NONE', ...r.localTest }, a, r)) {
   if (!(await gate(stage))) return halt(r)

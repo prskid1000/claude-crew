@@ -60,7 +60,7 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
 - D2. **ENV-FIX** (coordinator-only local-env fix: `up`/`down`/`refresh`/`drop`, shared DB repair):
   `python -X utf8 $O decide ask -Kind envfix -Run <run> -Agent <id> -Item <item> -Question "<the fix>"`; stop THAT item
   (`needsEnvFix`), continue the others. `localTest` BLOCKED only for an owner decision or a remote-only dependency
-  (`blockedKind`, `blockedReason`).
+  (`blockedKind`, `blockedReason`); a waived local loop (answered waiver word) is NONE + `decisionId`, never BLOCKED.
 - D3. **Deferred** person's step, no code: `kind: people` (holds no promotion).
 - No `localEnv` for your repo: step 5 = automated tests only; "local env: none" in MR and report. `repos[].localTest`
   `required` (default): merge waits for a person's word (`localTest.decisionId`); `optional` / `none`: your step-0 note.

@@ -304,7 +304,7 @@ def _negative(rec):
         k = deploys.deploy_word_kind(ans)
         return k if k in ('no', 'noAll', 'wait') else ''
     go_gates = ('merge', 'premerge', 'close', 'rollback', 'secret', 'data')   # yes / no gates; a plan / scope / proof 'no, X' is a choice
-    return 'no' if rec.get('gate') in go_gates and rec.get('source') != 'rule' and re.match(NEG_RX, ans) else ''
+    return 'no' if rec.get('gate') in go_gates and rec.get('source') != 'rule' and re.match(NEG_RX, ans) and not deploys.proceed_word(ans) else ''
 
 
 def _withdraw(d, a, crew):

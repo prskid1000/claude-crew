@@ -1068,10 +1068,11 @@ def local_waiver_rules():
     named = [x.strip() for x in re.split(r'[,\s]+', _s(config.setting('steps.buildy.localWaiverRule', '') or '')) if x.strip()]
     if named:
         return named
+    from bossy.lib import deploys
     me = person_id()
     return [_s(r.get('id')) for r in read_standing_rules() if r.get('status') == 'approved' and r.get('auto') and (not r.get('person') or _s(r['person']) == me)
             and _s(r.get('gate')) in ('', 'proof', 'other') and any(re.search(LOCAL_WAIVER_RX, _s(r.get(k))) for k in ('question', 'answer'))
-            and not re.match(r"(?i)^\W*(B:|(no|nope|nah|never|stop|hold|cancel(l?ed)?|not now)\b)", _s(r.get('answer')))   # an owner 'no' (decide.NEG_RX; "don't test" waives)
+            and not (re.match(r"(?i)^\W*(B:|(no|nope|nah|never|stop|hold|cancel(l?ed)?|not now)\b)", _s(r.get('answer'))) and not deploys.proceed_word(_s(r.get('answer'))))   # an owner 'no' (decide.NEG_RX; "don't test", "no need" waive)
             and not rule_sensitive(_s(r.get('gate')), _s(r.get('question'))) and not rule_never_word(_s(r.get('answer')))]
 
 

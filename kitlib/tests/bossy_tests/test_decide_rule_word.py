@@ -153,6 +153,30 @@ def test_buildy_fix_round_keeps_review_verdict():
     assert [g['held'] for g in json.loads(out.stdout)] == [h for _, _, _, h in FIX_CASES]
 
 
+# waivedBlock: BLOCKED on an answered waiver word = NONE + its id, merge not held (dec-waive-local-99 held a merge, 2026-12-09)
+WAIVED_HARNESS = HARNESS.replace("return mergeHeld(LT, AG, { mrs: [] })`",
+                                 "const lt = (await waivedBlock(AG, { mrs: [], localTest: LT })).localTest\\nreturn [lt.status, lt.decisionId || '', await mergeHeld(lt, AG, { mrs: [] })]`").replace(
+    "fallbackOk = () => false", "fallbackOk = () => false, ltOf = (r) => r.localTest || {}")
+BLOCKED = {'status': 'BLOCKED', 'blockedKind': 'decision'}
+WAIVED_CASES = [   # (localTest, answered ids, [status, decisionId, held])
+    ({**BLOCKED, 'decisionId': 'dec-waive-local-99', 'blockedReason': 'dec-waive-local-99 answered: waived by rule-local-env'}, ['dec-waive-local-99'], ['NONE', 'dec-waive-local-99', False]),
+    ({**BLOCKED, 'blockedReason': 'dec-waive-local-100 answered: waived by rule-local-env'}, ['dec-waive-local-100'], ['NONE', 'dec-waive-local-100', False]),
+    ({**BLOCKED, 'decisionId': 'dec-open-1', 'blockedReason': 'waits for the owner'}, [], ['BLOCKED', 'dec-open-1', True]),
+    ({**BLOCKED, 'decisionId': 'dec-scope-yes-1'}, ['dec-scope-yes-1'], ['BLOCKED', 'dec-scope-yes-1', True]),   # a yes that waives nothing: loop still owed
+    ({'status': 'BLOCKED', 'blockedKind': 'remote', 'decisionId': 'dec-x-1'}, ['dec-x-1'], ['BLOCKED', 'dec-x-1', True]),
+]
+
+
+def test_buildy_waived_block_is_none():
+    import json
+    import subprocess
+    cases = [{'lt': lt, 'words': {'ok': ok}} for lt, ok, _ in WAIVED_CASES]
+    out = subprocess.run(['node', '-', osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js'), json.dumps(cases)],
+                         input=WAIVED_HARNESS, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert [g['held'] for g in json.loads(out.stdout)] == [w for _, _, w in WAIVED_CASES]
+
+
 def test_buildy_refuses_a_bad_waiver_id():
     from helpers import run_workflow
     out = run_workflow('buildy.js', {'brief': 'b.md', 'mandate': ['m'], 'localWaiver': 'x', 'agents': [{'id': 'a', 'items': 'T-1', 'localWaiver': 'nope'}]}, {})
@@ -204,6 +228,15 @@ def test_withdrawn_or_negative_deploy_word_is_no_word(kit_env, kit_conf, capsys)
     decide('record', gate='plan', item='CU-1', question='Split?', answer='no, keep one MR', source='chat', by='owner', no_publish=True)
     plan = re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
     assert decide('check', id_=plan) == 0 and 'WORD' in capsys.readouterr().out   # a plan 'no, X' is a choice
+
+
+@pytest.mark.parametrize('ans, gate, neg', [   # 2026-12-09 dec-staging-wait: "no need (owner ...): record now" was stored as a no
+    ('no need (owner 2026-12-09): record now, move the DEPLOYED tasks to inTest', 'deploy', ''), ('no problem, go', 'merge', ''),
+    ('no worries', 'deploy', ''), ('no issue with it', 'merge', ''), ('no wait, deploy now', 'deploy', ''), ('no need to wait', 'deploy', ''),
+    ('no', 'deploy', 'no'), ('no, hold it', 'merge', 'no'), ('no need to deploy', 'deploy', 'no'), ('no problem, but hold the web part', 'deploy', 'no')])
+def test_no_need_phrases_are_a_go(kit_env, ans, gate, neg):
+    from bossy.lib import decide
+    assert decide._negative({'gate': gate, 'answer': ans}) == neg
 
 
 def test_target_trigger_key_auto_and_its_holds(kit_env, kit_conf, capsys):
