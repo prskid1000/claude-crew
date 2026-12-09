@@ -1,20 +1,77 @@
 # Setup: from cloned repos to a working kit
-Sections: L8 New teammate · L19 Layers · L52 Presets · L72 Services inventory · L86 Org layer · L100 Backup and restore of layer 0
+Sections: L8 Basics · L24 Steps · L37 Interview · L58 Summary · L76 Layers · L109 Presets · L129 Services inventory ·
+  L143 Org layer · L157 Backup and restore of layer 0
 
-Run `bossy.py setup -Check` first: it audits this machine per layer from `kit.local.json` (PASS / MISSING / WARN / MANUAL, the fix beside
-each), exits with the MISSING count and never installs or logs in. `kitty` (kinds setup, recover) starts from it, works the missing
-layers in order and asks the owner only for the manual steps (logins, UAC clicks, passphrases). Every check id below is tested against the script.
+Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, the fix beside each, never installs or
+logs in) and the way of working (the interview: who, role, mode, then FEATURES.md switches). Every check id below is tested.
 
-## New teammate (one command, then the manual list)
+## Basics
+- **Data:** `.runtime/` = disposable output (logs, evidence, scratch), `.state/` = durable local state (leases, decisions,
+  lessons, outcomes); both git-ignored, never pushed. Your files: `crafty.py dir`.
+- **Notes:** one fact per file, levels kit < org < project < user < machine (README "Memory and notes"); org and project
+  notes live only in the private org repo.
+- **Secrets:** only in `*.local.*` files (test logins: `skills/pokey/targets.local.json`); git-ignored, pre-push refuses
+  them, `org/` and `orgTerms` on every remote ("Org layer").
+- **Config layers** (later wins): kit default (`kit.example.json`, registries) < org (the org repo's `kit.org.json`) <
+  personal (`kit.personal.local.json`, yours) < machine (`kit.local.json`, this computer) < byKind < byRepo < run args; an
+  org `_locks` key holds against every later layer. `kitbag.py settings explain <key>` shows each layer and the winner.
+- **Flows:** AGENTS.md "The two flows" (dev: code -> local loop -> review -> merge -> a person's deploy word -> test; QA:
+  `/testy`). You talk to the coordinator (main session); it routes by `ROUTER.md` to the crew (README "Crew and skills").
+- **Decisions:** a choice the owner must make waits in `bossy.py decide ask`; standing rules answer repeats. Deploys start
+  only from a person's word (`deploy.trigger`).
+- **Switches:** every on/off and mode choice is a FEATURES.md row; the interview reads that file at run time.
+
+## Steps
 1. Install git, Python 3.8+, Claude Code (layer 1); clone the kit: `git clone <kit repo> <workspace>/.claude`.
-2. Get the owner's `kit.local.json` or an encrypted backup (`backup-local`); never a login file.
-3. `python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Onboard -Template <file> [-Preset machine16|24|32|64] [-Root <repos dir>]`
-   = `setup -WriteLocal`, then `-FromTemplate -Apply` (org config kept, paths and counts for this machine, owner-only items dropped
-   and listed, secrets blanked, login stub with names only), then `setup -Check`.
-4. Do what stays: log in (`glab auth login` ...), fill `skills/pokey/targets.local.json`, `npm ci --prefix kitlib/pokey`, clone the repos, a UAC
-   click if the container engine is stopped, `setup -Services -Apply`, tenant restore (~1 GB per lane, once), the heartbeat cron.
-5. `setup -Check` until MISSING is 0, then `setup -Interview` (configuration.md `workModes`); the first idle sweep runs
-   essential kit tests (`kit-tests-full.txt`).
+2. First install of an org: `bossy.py setup -WriteLocal`, fill `kit.local.json` (repos, git host, tracker), create the org
+   repo ("Org layer"). Joining one: get the owner's `kit.local.json` or an encrypted backup (`backup-local`; never a login
+   file), then `python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Onboard -Template <file> [-Preset machine16|24|32|64]
+   [-Root <repos dir>]` (= `-WriteLocal`, `-FromTemplate -Apply`: org config kept, paths and counts for this machine,
+   owner-only items dropped and listed, secrets blanked, login stub with names only, then `-Check`).
+3. Do what stays: log in (`<host CLI> auth login`), fill `skills/pokey/targets.local.json`, `npm ci --prefix kitlib/pokey`, clone
+   the repos, a UAC click if the container engine is stopped, `setup -Services -Apply`, tenant restore (~1 GB per lane, once).
+4. `setup -Check` until MISSING is 0 (`kitty`, kinds setup / recover, works the missing layers and asks only for MANUAL rows).
+5. Open Claude Code and say "set me up": the coordinator runs the interview below. The first idle sweep runs essential kit
+   tests (`kit-tests-full.txt`).
+
+## Interview
+The coordinator (ROUTER R21) asks in chat with AskUserQuestion; `kitbag.py settings mode interview` backs it. A later change
+("switch me to semi-auto", "I'm testing only today", "turn off <switch>") skips the questions: the coordinator maps it to
+`mode`, `roles` or the FEATURES.md row's key, writes only that answer (plus `who`), then steps 6-7. `--change` re-asks all.
+1. `interview [--answers <file>] [--change]` prints `{who, roles, mode, pending, questions}`: ask the `questions` (<= 4) as
+   given, add the answers to the file (`{"<id>": "<label>" | [labels]}`), rerun until `pending` is 0.
+2. Order: **who** (detected: the org layer has settings -> `teammate`, else `owner`; an agent passes `recover`), **roles**
+   (FEATURES.md "Roles", several allowed), **mode** ("Modes"); then per FEATURES.md area one Keep / Review
+   question (an area with one switch: that switch); then each switch of a reviewed area, a row's Needs parent first, a
+   false parent skips it.
+3. Asked only: rows for your roles, at your layers (owner: org, personal, machine; teammate: personal, machine; recover:
+   detected machine values, no questions), not org-locked, not set yet (`--change`: set ones too, current value shown).
+   An answer outside your layers is saved at personal. Roles land in `workModes.roles`, the mode in `workModes.active`
+   (personal); both show in the session-start `you:` line.
+4. Options: the recommended first (your mode's value, else the current one), each tagged `your mode` / `now` / `kit default`.
+5. Detected, not asked: the git host type (`gitHost`), phone lanes (`adb`, `xcrun`), the CLIs on PATH.
+6. `interview --answers <file> --plan`: show the summary below word for word, then one ask: Apply / Change.
+7. Apply: `interview --answers <file> --apply` (the mode by `settings mode use`, each answer by `settings set` at its layer;
+   all checked first, nothing written on a refusal; your own answer is your word, as a dashboard edit). Relay its
+   `applied <layer>` lines. Change: drop the answers to redo from the file, back to step 1.
+
+## Summary
+`--plan` prints it; `--apply` prints it again plus one `applied <layer>: <n> key(s) in <file>` line per layer. A later change
+shows only its diff. Format (one line each, areas in FEATURES.md order):
+```text
+SETUP PLAN · who <owner|teammate|recover> · roles <r1, r2> [(was <old>)] · mode <mode> [(was <old>)]
+<area>
+  ON  <key>  <old> -> <new> · <effect> · <org|personal|machine> [(mode|detected)]
+  OFF <key>  <old> -> <new> · <effect> · <layer>
+  SET <key>  <old> -> <new> · <effect> · <layer>
+  LOCKED <key> <value> · org lock: <why>
+  REFUSED <why>
+Detected: <key> <value> [(already set)] · CLIs <names>
+Needs a person: <setup -Check MISSING / MANUAL rows: logins, secrets in *.local files, org-layer push> | nothing
+Next: <steps>
+Confirm: Apply / Change
+```
+`ON` = off, none, false or empty -> a value; `OFF` = the reverse; `SET` = any other change.
 
 ## Layers (checks)
 | Layer | Id | What | Why / fix |

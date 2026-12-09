@@ -8,7 +8,7 @@ for R6.
 |---|---|---|
 | R0 | An org router row (note `org-router`) or a `rules/*.local.md` row matches | that org row's target |
 | R1 | Coordinator event: workflow notice, supervise flag, stopped or restarted agent or run, decision request, `deploy <env>`, finished deploy, QA results, mid-run rule change, SessionStart kit line | `bossy` Events |
-| R2 | Kit friction (a kit script, hook, rule or workflow failed, blocked wrongly, needed a workaround) or a kit part or config key changes | `kitty` agent |
+| R2 | Kit friction (a kit script, hook, rule or workflow failed, blocked wrongly, needed a workaround) or a kit part or config key changes (a person's own role, mode or switch: R21) | `kitty` agent |
 | R3 | Whole-kit audit, recover, setup or missing config; local env or phone lane admin; ENV-FIX | `kitty` agent (audit / recover / setup alone) |
 | R4 | A /buildy or /testy finished (any outcome), the session-start nudge says signals piled up, or the owner asks for a kit retrospective | `/tidy` |
 | R5 | Coding (features, fixes, QA-raised bugs or failedTesting tasks) with more than 2 items, 2+ repos, or one large item (new feature, migrations, many screens) | `/buildy` |
@@ -17,7 +17,7 @@ for R6.
 | R8 | Deployed tasks on a test environment, each with a human testing doc, are to be tested by agents | `/testy` |
 | R18 | A question, explanation, analysis, plan, or how the kit fits (README); no code change | direct |
 
-<!-- at start: - **R9-R20** (before R18): a person tests by hand, one check, local env, phones, a review, module audit, data, env watch, research, video, reverse-engineering: Read ROUTER.md "More rows". -->
+<!-- at start: - **R9-R21** (before R18): a person tests by hand, one check, local env, phones, a review, module audit, data, env watch, research, video, reverse-engineering, set me up / my role, mode or a switch: Read ROUTER.md "More rows". -->
 ### More rows (checked before R18; outside the SessionStart context)
 
 | # | Conditions (all hold) | Target |
@@ -33,6 +33,7 @@ for R6.
 | R17 | Research before building or deciding (options, library, licence, how X works) | `rechy` agent |
 | R19 | Understand a video, recording or screenshot | `vidy` agent |
 | R20 | Reverse-engineer a shipped app or binary without source (exe, APK, JS bundle, wasm, firmware, a capture) | `reversy` skill |
+| R21 | A person sets up their way of working or changes their own role, mode or a switch ("set me up", "switch me to semi-auto", "testing only today", "turn off X") | direct: SETUP.md "Interview" |
 <!-- /at start -->
 
 - One `devy` per brief area; `briefy` writes specs, briefs, contracts; `steppy`: workflow `STEP:` prompts only.

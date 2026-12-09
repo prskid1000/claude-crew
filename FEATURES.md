@@ -1,7 +1,7 @@
 # Features and switches
 Sections: L13 How to set a switch · L25 Map · L66 Coordination · L78 Build · L93 Test · L104 Deploy · L115 Guard ·
   L128 Memory and notes · L137 Resources and gate · L141 Dashboard · L149 Mirrors · L154 Tracker and host adapters · L167 Phones ·
-  L172 Local env · L178 Switches · L276 Switches outside the settings catalog
+  L172 Local env · L178 Roles · L188 Modes · L197 Switches · L299 Switches outside the settings catalog
 
 Every kit feature you can turn on or off, every behaviour choice and every adapter choice, by area.
 - **In scope:** on/off and modes keys, adapter and mode choices (`*.type`, `*.mode`, `*.trigger`, `*.store`, `*.tool`).
@@ -20,7 +20,7 @@ Every kit feature you can turn on or off, every behaviour choice and every adapt
 - **Layer column** below: `org` = a team choice (pushed to the org repo); `user` = yours; `machine` = this computer.
 - **Class:** a = free; b = turning it off needs `--decision <id>` (an owner word, `bossy.py decide ask`); c = fixed.
 - **Work modes** set several switches at once: `kitbag.py settings mode use <mode>`; built-ins `autonomous` (default),
-  `tdd`, `bdd`, `spec-driven`, `code-review`, `qa-gated`; `settings mode list` shows each mode's keys.
+  `tdd`, `bdd`, `spec-driven`, `code-review`, `qa-gated` + "Modes"; one active; `settings mode list` shows each.
 
 ## Map
 ```mermaid
@@ -175,103 +175,126 @@ Each adapter runs only when config selects it.
   `repos[].localTest` (required, optional, none) and `localFallback` (ci, unit) decide the proof. After failed rounds:
   MRs stay Draft (`hold`) or the owner is asked (`ask`); `strong` adds one round on a stronger model.
 
+## Roles
+Setup (SETUP.md "Interview") reads these tables and "Switches" at run time: edit a row, the questions follow.
+
+| Role | Uses |
+|---|---|
+| `dev` | dev flow: /buildy, devy, local env, worktrees, MRs |
+| `test` | QA flow: /testy, pokey, phones, test envs |
+| `ops` | deploys: opsy, deploy words, watchy windows |
+| `lead` | every flow: routing, deploy words, decisions, kit upkeep |
+
+## Modes
+How much a person approves (personal level, `settings mode use`); never an org-locked key; deploys always wait for a word.
+
+| Mode | Means |
+|---|---|
+| `manual` | the agent proposes, you approve each step: branch tests and MR review by you, merges, tracker moves, decisions |
+| `semi-auto` | agents code, test and raise MRs; you approve merges, promotions, closes and decisions |
+| `autonomous` | the layers' values (default): everything runs without pauses except deploys and decision pauses |
+
 ## Switches
 Sorted by area. Values: the default first.
+- **Roles:** the roles asked about it (`all` = every role). **Needs:** asked only while each holds: `key=value`, `key!=value`,
+  or `key` (set, not off / none / false / empty). **Modes:** `<mode>: <value>` per preset; a mode not named keeps the layers' value.
 
-| Key | Area | Values | Layer | Effect |
-|---|---|---|---|---|
-| `models.mode` | coordination | cloud / local / mixed | machine | where agents run |
-| `models.local.overflow` | coordination | cloud / wait | machine | mixed mode, local seats full: the cloud, or wait and exit QUEUED |
-| `testing.cadence` | coordination | end / step | org | kitty tests kit changes once at the end or after each change |
-| `tests.policy.kit.on` | coordination | true / false | org | kit test policy: coverage, gap check; off = name picks only |
-| `lint.refLegacy` | coordination | true / false | org | lint REF-LEGACY on legacy script names |
-| `steps.buildy.spec` | build | current / by-size / spec-first | org | when briefy writes a spec |
-| `steps.buildy.tests` | build | after / test-first / bdd | org | test order; bdd needs spec-first |
-| `buildy.grouping` | build | area / task | org | one agent and MR per area or per task |
-| `steps.buildy.review` | build | blocking / advisory | org | revy blocking findings get fix rounds or become Follow-ups (class b) |
-| `steps.pipeline.ci` | build | with-review / before-review | org | MR pipeline during review or its own fix round first |
-| `steps.buildy.debate` | build | once / always / off | org | rechy debate before a split owner ask |
-| `steps.buildy.followUps` | build | on / off | org | should-fix findings into the MR Follow-ups |
-| `steps.buildy.merge` | build | auto / mr-only | org | agents merge, or only raise MRs (class b) |
-| `holdMerge` | build | [] / [repos] / true | org | repos whose MRs a person merges |
-| `steps.policy.promote` | build | block / warn / off | org | testing-doc gate before promoted (class b) |
-| `steps.policy.merge` | build | block / warn / off | org | testing docs and local loop gate before merge (class b) |
-| `steps.policy.finish` | build | block / warn / off | org | proof-gap gate at finish (class b) |
-| `steps.policy.bugFix` | build | block / warn / off | org | a bug fix needs a reproduction row (class b) |
-| `steps.policy.mrBody` | build | block / warn / off | org | MR body required sections (class b) |
-| `steps.policy.precheck.TITLE` | build | block / warn / off | org | MR title format |
-| `steps.policy.precheck.SECTIONS` | build | block / warn / off | org | MR body sections filled |
-| `steps.policy.precheck.PROSE` | build | block / warn / off | org | MR title and body writing limits |
-| `steps.policy.precheck.HOW-TESTED` | build | block / warn / off | org | How tested table with a Not run line (class b) |
-| `steps.policy.precheck.UI` | build | block / warn / off | org | changed UI files need a UI: line |
-| `steps.policy.precheck.DOCS` | build | block / warn / off | org | a link line per testing doc (class b) |
-| `steps.policy.precheck.TRACKER` | build | block / warn / off | org | the body links the tracker task |
-| `steps.policy.precheck.LINKS` | build | block / warn / off | org | sibling MRs named with their URL |
-| `steps.policy.precheck.COMMITS` | build | block | kit | WIP commits, message rules, commit marker (class c, fixed) |
-| `steps.policy.precheck.EOL` | build | block / warn / off | org | line-ending-only changes |
-| `steps.policy.precheck.SCOPE` | build | block / warn / off | org | files outside the task's area paths (class b) |
-| `steps.policy.precheck.LOOP` | build | block / warn / off | org | a passing local loop on the current code (class b) |
-| `steps.policy.precheck.BEHIND` | build | off / warn / block | org | branch behind or conflicting with its target |
-| `steps.policy.precheck.ID-COMMENT` | build | block / warn / off | org | task ids in added comments and logs |
-| `steps.policy.precheck.SECRET` | build | block / warn / off | org | added lines that look like a secret |
-| `steps.policy.precheck.LINT` | build | block / warn / off | org | lint and typecheck on changed lines |
-| `steps.policy.precheck.BODY-LINES` | build | block / warn / off | org | a body line per `mr.requiredLines` regex |
-| `steps.policy.precheck.PROOF` | build | block / warn / off | org | passing proof per testing goal (class b) |
-| `steps.policy.precheck.DEFAULTS` | build | block / warn / off | org | a changed or dropped default value (class b) |
-| `steps.buildy.learn` | build | on / auto / off | org | run-end lesson signals |
-| `build.mavenOffline` | build | false / true | machine | Maven `-o` when `~/.m2` exists |
-| `testing.strategy.bug` | test | regression / full / scenario / smoke | org | test plan for bugs |
-| `testing.strategy.feature` | test | scenario / full / regression / smoke | org | test plan for features |
-| `testing.strategy.default` | test | full / scenario / regression / smoke | org | test plan for other kinds |
-| `testing.riskFloor` | test | on / off | org | own checks for risky items (class b) |
-| `testing.missingValueCase` | test | off / on | org | a case with an optional value left out |
-| `steps.testy.verify` | test | on / off | org | independent re-test of each FAIL (class b) |
-| `steps.testy.noteAudit` | test | on / off | org | audit of pass-with-note checks |
-| `steps.testy.strongRetry` | test | on / off | org | one stronger retry of untested checks |
-| `steps.testy.learn` | test | on / auto / off | org | run-end lesson signals |
-| `process.humanDocUiOnly` | test | true / false | org | human testing docs: screen clicks only |
-| `testTraffic.mark` | test | true / false | org | kit requests name their sender |
-| `process.qaResult.fail` | test | role / reopen / none | org | status after failed QA: failedTesting, inProgress or unchanged |
-| `process.qaResult.newDefect` | test | collector / per-defect / none | org | new defects: one collector [Bug], one each, or none |
-| `deploy.trigger` | deploy | owner / ask | org | who starts a deploy |
-| `deploy.triggers` | deploy | {} / {env or repo: auto} | org | a standing deploy word |
-| `deploy.hold` | deploy | unset / [envs] | org | envs never asked or deployed |
-| `steps.buildy.deployBatch` | deploy | on / off | org | merged MRs recorded as pending deploys (class b) |
-| `deploy.schedule.mode` | deploy | auto / parallel / serial | org | pipeline order |
-| `deploy.ssh.sudo` | deploy | false / true | org | remote commands through `sudo -n` |
-| `guard.layout` | guard | warn / block | org | writes outside the named runtime and state places |
-| `memory.keepDefault` | memory and notes | false / true | user | Claude Code auto memory |
-| `params.learning` | memory and notes | on / shadow / off | org | learned tunables used, shown or off |
-| `steps.flags.watch` | dashboard | on / info / off | user | supervise WATCH flags |
-| `steps.flags.parity` | dashboard | off / on | org | an ACT for adapter parity gaps |
-| `supervise.osTimer` | dashboard | unset / true / false | machine | the OS heartbeat timer |
-| `kitMirrors` | mirrors | unset / [remotes] | machine | remotes pushed fast-forward from origin/main |
-| `gitHostType` | adapters | unset / github / gitlab / bitbucket / azure / gitea / command | org | git host adapter |
-| `ci.type` | adapters | host / jenkins / command | org | CI adapter |
-| `tracker.type` | adapters | none / command / a vendor | org | tracker adapter |
-| `tracker.mineOnly` | adapters | true / false | user | sweeps keep only your tasks |
-| `steps.tracker.inProgress` | adapters | on / off | org | agents set in progress |
-| `steps.tracker.review` | adapters | on / off | org | agents set in review |
-| `steps.tracker.failedReview` | adapters | on / off | org | agents set failed review |
-| `steps.tracker.promoted` | adapters | on / off | org | agents set promoted (class b) |
-| `steps.tracker.inTest` | adapters | on | kit | agents set in test after a recorded deploy (class c, fixed) |
-| `steps.tracker.failedTesting` | adapters | on / off | org | agents set failed testing |
-| `steps.tracker.closed` | adapters | on / off | org | agents set closed (class b) |
-| `steps.tags.kind` | adapters | off / on | org | kind tags on tasks |
-| `steps.tags.area` | adapters | off / on | org | area tags on tasks |
-| `steps.tags.product` | adapters | off / on | org | product tags on tasks |
-| `steps.tags.repo` | adapters | off / on | org | repo tags on tasks |
-| `steps.tags.flow` | adapters | off / on | org | the flow=dev-env tag (class b) |
-| `reports.type` | adapters | markdown / html / command / gdocs / pdf / confluence / notion | org | where reports go |
-| `docs.<kind>.code` | adapters | none (tracker texts) / ref (MR, chat, owner) / block (briefs, specs, runbooks) | org | code allowed in that text kind |
-| `docs.diagram` | adapters | image / source | org | diagrams rendered or raw |
-| `docs.codeSink` | adapters | attach / drive / none | org | where `tracker attach` puts code files |
-| `secrets.store` | adapters | file / env / keychain / command | machine | test login and secret backend |
-| `migrations.tool` | adapters | none / an adapter | org | migration adapter |
-| `devices.type` | phones | none / android / ios | machine | phone lanes for app checks |
-| `devices.snapshotSave` | phones | false / true | machine | emulator rewrites its snapshot on close |
-| `steps.buildy.local.onFail` | local env | hold / ask | org | after failed local rounds: Draft MRs or an owner ask |
-| `steps.buildy.local.strong` | local env | on / off | org | one more round on a stronger model |
+| Key | Area | Values | Layer | Effect | Roles | Needs | Modes |
+|---|---|---|---|---|---|---|---|
+| `models.mode` | coordination | cloud / local / mixed | machine | where agents run | all | | |
+| `models.local.overflow` | coordination | cloud / wait | machine | mixed mode, local seats full: the cloud, or wait and exit QUEUED | all | `models.mode!=cloud` | |
+| `testing.cadence` | coordination | end / step | org | kitty tests kit changes once at the end or after each change | lead | | |
+| `decide.neverAuto` | coordination | [] / [regex words] | org | questions that never get or use a standing rule (`.` = every one) | lead | | manual: `[.]` · semi-auto: `[.]` |
+| `tests.policy.kit.on` | coordination | true / false | org | kit test policy: coverage, gap check; off = name picks only | lead | | |
+| `lint.refLegacy` | coordination | true / false | org | lint REF-LEGACY on legacy script names | lead | | |
+| `steps.buildy.spec` | build | current / by-size / spec-first | org | when briefy writes a spec | dev, lead | | |
+| `steps.buildy.tests` | build | after / test-first / bdd | org | test order; bdd needs spec-first | dev, lead | | |
+| `buildy.grouping` | build | area / task | org | one agent and MR per area or per task | dev, lead | | |
+| `steps.buildy.flow` | build | [code, local, review, merge] / with local:person, review:person | user | the phases; `<phase>:person` = a person steps in | dev, lead | | manual: `[code, local, local:person, review, review:person, merge]` |
+| `steps.buildy.review` | build | blocking / advisory | org | revy blocking findings get fix rounds or become Follow-ups (class b) | dev, lead | | |
+| `steps.pipeline.ci` | build | with-review / before-review | org | MR pipeline during review or its own fix round first | dev, lead | | |
+| `steps.buildy.debate` | build | once / always / off | org | rechy debate before a split owner ask | dev, lead | | |
+| `steps.buildy.followUps` | build | on / off | org | should-fix findings into the MR Follow-ups | dev, lead | | |
+| `steps.buildy.merge` | build | auto / mr-only | org | agents merge, or only raise MRs (class b) | dev, lead | | manual: mr-only · semi-auto: mr-only |
+| `holdMerge` | build | [] / [repos] / true | org | repos whose MRs a person merges | dev, lead | `steps.buildy.merge=auto` | |
+| `steps.policy.promote` | build | block / warn / off | org | testing-doc gate before promoted (class b) | dev, lead | | |
+| `steps.policy.merge` | build | block / warn / off | org | testing docs and local loop gate before merge (class b) | dev, lead | | |
+| `steps.policy.finish` | build | block / warn / off | org | proof-gap gate at finish (class b) | dev, lead | | |
+| `steps.policy.bugFix` | build | block / warn / off | org | a bug fix needs a reproduction row (class b) | dev, lead | | |
+| `steps.policy.mrBody` | build | block / warn / off | org | MR body required sections (class b) | dev, lead | | |
+| `steps.policy.precheck.TITLE` | build | block / warn / off | org | MR title format | dev, lead | | |
+| `steps.policy.precheck.SECTIONS` | build | block / warn / off | org | MR body sections filled | dev, lead | | |
+| `steps.policy.precheck.PROSE` | build | block / warn / off | org | MR title and body writing limits | dev, lead | | |
+| `steps.policy.precheck.HOW-TESTED` | build | block / warn / off | org | How tested table with a Not run line (class b) | dev, lead | | |
+| `steps.policy.precheck.UI` | build | block / warn / off | org | changed UI files need a UI: line | dev, lead | | |
+| `steps.policy.precheck.DOCS` | build | block / warn / off | org | a link line per testing doc (class b) | dev, lead | | |
+| `steps.policy.precheck.TRACKER` | build | block / warn / off | org | the body links the tracker task | dev, lead | `tracker.type!=none` | |
+| `steps.policy.precheck.LINKS` | build | block / warn / off | org | sibling MRs named with their URL | dev, lead | | |
+| `steps.policy.precheck.COMMITS` | build | block | kit | WIP commits, message rules, commit marker (class c, fixed) | dev, lead | | |
+| `steps.policy.precheck.EOL` | build | block / warn / off | org | line-ending-only changes | dev, lead | | |
+| `steps.policy.precheck.SCOPE` | build | block / warn / off | org | files outside the task's area paths (class b) | dev, lead | | |
+| `steps.policy.precheck.LOOP` | build | block / warn / off | org | a passing local loop on the current code (class b) | dev, lead | | |
+| `steps.policy.precheck.BEHIND` | build | off / warn / block | org | branch behind or conflicting with its target | dev, lead | | |
+| `steps.policy.precheck.ID-COMMENT` | build | block / warn / off | org | task ids in added comments and logs | dev, lead | | |
+| `steps.policy.precheck.SECRET` | build | block / warn / off | org | added lines that look like a secret | dev, lead | | |
+| `steps.policy.precheck.LINT` | build | block / warn / off | org | lint and typecheck on changed lines | dev, lead | | |
+| `steps.policy.precheck.BODY-LINES` | build | block / warn / off | org | a body line per `mr.requiredLines` regex | dev, lead | | |
+| `steps.policy.precheck.PROOF` | build | block / warn / off | org | passing proof per testing goal (class b) | dev, lead | | |
+| `steps.policy.precheck.DEFAULTS` | build | block / warn / off | org | a changed or dropped default value (class b) | dev, lead | | |
+| `steps.buildy.learn` | build | on / auto / off | org | run-end lesson signals | dev, lead | | |
+| `build.mavenOffline` | build | false / true | machine | Maven `-o` when `~/.m2` exists | dev, lead | | |
+| `testing.strategy.bug` | test | regression / full / scenario / smoke | org | test plan for bugs | test, lead | | |
+| `testing.strategy.feature` | test | scenario / full / regression / smoke | org | test plan for features | test, lead | | |
+| `testing.strategy.default` | test | full / scenario / regression / smoke | org | test plan for other kinds | test, lead | | |
+| `testing.riskFloor` | test | on / off | org | own checks for risky items (class b) | test, lead | | |
+| `testing.missingValueCase` | test | off / on | org | a case with an optional value left out | test, lead | | |
+| `steps.testy.verify` | test | on / off | org | independent re-test of each FAIL (class b) | test, lead | | |
+| `steps.testy.noteAudit` | test | on / off | org | audit of pass-with-note checks | test, lead | | |
+| `steps.testy.strongRetry` | test | on / off | org | one stronger retry of untested checks | test, lead | | |
+| `steps.testy.learn` | test | on / auto / off | org | run-end lesson signals | test, lead | | |
+| `process.humanDocUiOnly` | test | true / false | org | human testing docs: screen clicks only | test, lead | | |
+| `testTraffic.mark` | test | true / false | org | kit requests name their sender | test, lead | | |
+| `process.qaResult.fail` | test | role / reopen / none | org | status after failed QA: failedTesting, inProgress or unchanged | test, lead | | |
+| `process.qaResult.newDefect` | test | collector / per-defect / none | org | new defects: one collector [Bug], one each, or none | test, lead | | |
+| `deploy.trigger` | deploy | owner / ask | org | who starts a deploy | ops, lead | | |
+| `deploy.triggers` | deploy | {} / {env or repo: auto} | org | a standing deploy word | ops, lead | | |
+| `deploy.hold` | deploy | unset / [envs] | org | envs never asked or deployed | ops, lead | | |
+| `steps.buildy.deployBatch` | deploy | on / off | org | merged MRs recorded as pending deploys (class b) | ops, lead | | |
+| `deploy.schedule.mode` | deploy | auto / parallel / serial | org | pipeline order | ops, lead | | |
+| `deploy.ssh.sudo` | deploy | false / true | org | remote commands through `sudo -n` | ops, lead | | |
+| `guard.layout` | guard | warn / block | org | writes outside the named runtime and state places | lead | | |
+| `memory.keepDefault` | memory and notes | false / true | user | Claude Code auto memory | all | | |
+| `params.learning` | memory and notes | on / shadow / off | org | learned tunables used, shown or off | lead | | |
+| `steps.flags.watch` | dashboard | on / info / off | user | supervise WATCH flags | lead | | |
+| `steps.flags.parity` | dashboard | off / on | org | an ACT for adapter parity gaps | lead | | |
+| `supervise.osTimer` | dashboard | unset / true / false | machine | the OS heartbeat timer | all | | |
+| `kitMirrors` | mirrors | unset / [remotes] | machine | remotes pushed fast-forward from origin/main | lead | | |
+| `gitHostType` | adapters | unset / github / gitlab / bitbucket / azure / gitea / command | org | git host adapter | dev, ops, lead | | |
+| `ci.type` | adapters | host / jenkins / command | org | CI adapter | dev, ops, lead | | |
+| `tracker.type` | adapters | none / command / clickup / jira / linear / youtrack / azure / github / gitlab | org | tracker adapter | all | | |
+| `tracker.mineOnly` | adapters | true / false | user | sweeps keep only your tasks | all | `tracker.type!=none` | |
+| `steps.tracker.inProgress` | adapters | on / off | org | agents set in progress | dev, lead | `tracker.type!=none` | manual: off |
+| `steps.tracker.review` | adapters | on / off | org | agents set in review | dev, lead | `tracker.type!=none` | manual: off |
+| `steps.tracker.failedReview` | adapters | on / off | org | agents set failed review | dev, lead | `tracker.type!=none` | manual: off |
+| `steps.tracker.promoted` | adapters | on / off | org | agents set promoted (class b) | dev, lead | `tracker.type!=none` | manual: off · semi-auto: off |
+| `steps.tracker.inTest` | adapters | on | kit | agents set in test after a recorded deploy (class c, fixed) | lead | `tracker.type!=none` | |
+| `steps.tracker.failedTesting` | adapters | on / off | org | agents set failed testing | test, lead | `tracker.type!=none` | manual: off |
+| `steps.tracker.closed` | adapters | on / off | org | agents set closed (class b) | test, lead | `tracker.type!=none` | manual: off · semi-auto: off |
+| `steps.tags.kind` | adapters | off / on | org | kind tags on tasks | lead | `tracker.type!=none` | |
+| `steps.tags.area` | adapters | off / on | org | area tags on tasks | lead | `tracker.type!=none` | |
+| `steps.tags.product` | adapters | off / on | org | product tags on tasks | lead | `tracker.type!=none` | |
+| `steps.tags.repo` | adapters | off / on | org | repo tags on tasks | lead | `tracker.type!=none` | |
+| `steps.tags.flow` | adapters | off / on | org | the flow=dev-env tag (class b) | lead | `tracker.type!=none` | |
+| `reports.type` | adapters | markdown / html / command / gdocs / pdf / confluence / notion | org | where reports go | all | | |
+| `docs.<kind>.code` | adapters | none (tracker texts) / ref (MR, chat, owner) / block (briefs, specs, runbooks) | org | code allowed in that text kind | lead | | |
+| `docs.diagram` | adapters | image / source | org | diagrams rendered or raw | lead | | |
+| `docs.codeSink` | adapters | attach / drive / none | org | where `tracker attach` puts code files | lead | | |
+| `secrets.store` | adapters | file / env / keychain / command | machine | test login and secret backend | all | | |
+| `migrations.tool` | adapters | none / an adapter | org | migration adapter | dev, lead | | |
+| `devices.type` | phones | none / android / ios | machine | phone lanes for app checks | test, lead | | |
+| `devices.snapshotSave` | phones | false / true | machine | emulator rewrites its snapshot on close | test, lead | `devices.type!=none` | |
+| `steps.buildy.local.onFail` | local env | hold / ask | org | after failed local rounds: Draft MRs or an owner ask | dev, lead | `localEnv.envs` | manual: ask · semi-auto: ask |
+| `steps.buildy.local.strong` | local env | on / off | org | one more round on a stronger model | dev, lead | `localEnv.envs` | |
 
 ## Switches outside the settings catalog
 | Switch | Values | Where | Effect |

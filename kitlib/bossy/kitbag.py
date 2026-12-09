@@ -430,7 +430,7 @@ PLUMBING = ('LICENSE', '.gitignore', '.gitattributes', '.githooks/', '.github/',
 START_CAP = 12000   # what one role loads at start (always-loaded + its agent file + its skill + its step-0 notes; lint START-BUDGET)
 
 CONF_DOC = 'skills/crafty/references/configuration.md'   # every config key's row (lint CONFIG-UNDOC, scaffold, audit scan)
-DOCS = ('README.md', 'FEATURES.md', 'docs/')   # people's docs: README, FEATURES ('docs/' reserved) (budget 'doc', no Files-index pointer)
+DOCS = ('README.md', 'FEATURES.md', 'SETUP.md', 'docs/')   # people's docs: README, FEATURES, SETUP ('docs/' reserved) (budget 'doc', no Files-index pointer)
 REGISTRIES = ('skills/bossy/assets/formats.json', 'skills/bossy/tests/formats.json')   # kind -> entry; a reader loads one entry
 
 def size_tokens(kdir, f):   # git blob size (LF: a CRLF checkout must not count more)

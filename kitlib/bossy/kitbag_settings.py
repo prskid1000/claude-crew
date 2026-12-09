@@ -27,9 +27,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L46 catalog · L346 audit · L457 features · L494 naming · L563 noread ·
-  L720 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L774 rows · L919 check · L979 write ·
-  L1139 edits
+Sections: L46 catalog · L346 audit · L457 features · L541 naming · L610 noread ·
+  L767 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L821 rows · L966 check · L1026 write ·
+  L1186 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -466,19 +466,66 @@ def is_feature(c):
         c['base'] in ('string', 'any') and bool(FEATURE_WORD.search(c['key']) or MODE_DESC.search(c.get('desc') or ''))))
 
 
+def md_table(text, section):
+    """[{lower header: cell}] of the first table under `## <section>` (setup reads FEATURES.md this way at run time)."""
+    part = next((s for s in re.split(r'(?m)^## ', text or '') if s.startswith(section + '\n')), '')
+    lines = [x for x in part.split('\n') if x.startswith('|')]
+    cells = lambda x: [c.strip() for c in re.split(r'(?<!\\)\|', x.strip())[1:-1]]
+    head = [h.lower() for h in cells(lines[0])] if lines else []
+    return [dict(zip(head, cells(x))) for x in lines[2:]]
+
+
+FEATURE_LITERAL = re.compile(r'^(?:[\w.:-]+|\[\]|\{\})$')   # a Values token setup can offer (not "a vendor", "[repos]")
+
+
+def feature_value(tok):
+    """A FEATURES.md value token -> its JSON value: true / false, [] / [a, b], {}, unset = None, else the word."""
+    t = str(tok).strip().strip('`').strip()
+    if t.startswith('[') and t.endswith(']'):
+        return [feature_value(x) for x in t[1:-1].split(',')] if t[1:-1].strip() else []
+    return {} if t == '{}' else (t == 'true') if t in ('true', 'false') else None if t == 'unset' else t
+
+
+def feature_rows(kit=None):
+    """FEATURES.md "Switches" rows -> [{keys, key, area, options, default, layer, effect, roles, needs [(key, op, value)], modes {mode: value}}]."""
+    out = []
+    for r in md_table(read(osp.join(kit or KIT_DIR, FEATURES_MD)), 'Switches'):
+        keys = re.findall(r'`([^`]+)`', r.get('key', ''))
+        if not keys:
+            continue
+        toks = [t.strip().strip('`') for t in r.get('values', '').split(' / ')]
+        needs = [(m.group(1), m.group(2) or '', feature_value(m.group(3) or '')) for x in r.get('needs', '').split(',')
+                 if (m := re.fullmatch(r'\s*`?([\w.]+?)(?:(!=|=)([^`]*))?`?\s*', x)) and x.strip()]
+        modes = {m.group(1): feature_value(m.group(2)) for x in r.get('modes', '').split(' · ') if (m := re.fullmatch(r'\s*([\w-]+):\s*`?(.+?)`?\s*', x))}
+        out.append({'keys': keys, 'key': keys[0], 'area': r.get('area', ''), 'layer': r.get('layer', ''), 'effect': r.get('effect', ''),
+                    'options': [feature_value(t) for t in toks if FEATURE_LITERAL.match(t)], 'default': feature_value(toks[0]) if toks and FEATURE_LITERAL.match(toks[0]) else None,
+                    'roles': [x.strip() for x in r.get('roles', '').split(',') if x.strip()], 'needs': needs, 'modes': modes})
+    return out
+
+
+def feature_meta(kit=None):
+    """FEATURES.md "Setup": {roles {name: uses}, modes {name: means}} (the role and mode questions' options)."""
+    text = read(osp.join(kit or KIT_DIR, FEATURES_MD))
+    return {t: {x.get(t[:-1], '').strip('`'): x.get('means', x.get('uses', '')) for x in md_table(text, t.title())} for t in ('roles', 'modes')}
+
+
 def feature_problems(kit, cat):
-    """SET-FEATURE: a feature switch with no FEATURES.md "Switches" row, or a row naming no setting (`<x>` in a row = any word)."""
-    text = read(osp.join(kit, FEATURES_MD))
-    if not text:   # a kit without the doc (test kits); README links it
+    """SET-FEATURE: a feature switch with no FEATURES.md "Switches" row, a row naming no setting (`<x>` in a row = any word), or a
+    row whose Needs key, role or mode the doc does not define."""
+    if not read(osp.join(kit, FEATURES_MD)):   # a kit without the doc (test kits); README links it
         return []
-    part = re.split(r'(?m)^## ', text)
-    table = next((s for s in part if s.startswith('Switches\n')), '')
-    pats = [re.sub(r'<[^>]+>', '*', k) for line in table.split('\n') if line.startswith('| `')
-            for k in re.findall(r'`([^`]+)`', line.split('|')[1])]
+    rows, meta = feature_rows(kit), feature_meta(kit)
+    pats = [re.sub(r'<[^>]+>', '*', k) for r in rows for k in r['keys']]
     out = [('SET-FEATURE', k, f'a feature switch with no row in {FEATURES_MD} "Switches" -> add one (key, default, values, layer, effect)')
            for k, c in sorted(cat.items()) if is_feature(c) and not any(fnmatchcase(k, p) for p in pats)]
-    return out + [('SET-FEATURE', f'{FEATURES_MD} {p}', 'names no setting (renamed or removed) -> fix or drop the row')
-                  for p in pats if not any(fnmatchcase(k, p) for k in cat)]
+    out += [('SET-FEATURE', f'{FEATURES_MD} {p}', 'names no setting (renamed or removed) -> fix or drop the row')
+            for p in pats if not any(fnmatchcase(k, p) for k in cat)]
+    for r in rows:
+        bad = [f'needs {k} (no setting)' for k, _, _ in r['needs'] if k not in cat and not any(c.startswith(k.split('.')[0] + '.') for c in cat)]   # a free map (localEnv.envs): its top
+        bad += [f'role {x} (not in "Roles")' for x in r['roles'] if meta['roles'] and x != 'all' and x not in meta['roles']]
+        bad += [f'mode {x} (not in "Modes")' for x in r['modes'] if x not in meta['modes']]
+        out += [('SET-FEATURE', f'{FEATURES_MD} {r["key"]}', f'{b} -> fix the row') for b in bad]
+    return out
 
 
 NEEDS = {('steps.buildy.tests', 'bdd'): ('steps.buildy.spec', 'spec-first')}   # bdd tests come from the spec's Given/When/Then

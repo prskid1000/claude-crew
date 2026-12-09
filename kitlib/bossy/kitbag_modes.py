@@ -5,19 +5,21 @@ between those modes anytime", "test, manual review, code, test, manual review ..
   python -X utf8 kitlib/bossy/kitbag.py settings mode show <name> | diff <name> [--json]
   python -X utf8 kitlib/bossy/kitbag.py settings mode use <name> | previous [--gates] [--decision <id>]
   python -X utf8 kitlib/bossy/kitbag.py settings mode save <name> [--doc "<text>"] | delete <name>
-  python -X utf8 kitlib/bossy/kitbag.py settings mode interview [--answers <json | file>] [--name <mode>]
+  python -X utf8 kitlib/bossy/kitbag.py settings mode interview [--answers <json | file>] [--change] [--plan [--json] | --apply] [--decision <id>]
   python -X utf8 kitlib/bossy/kitbag.py settings mode run <run>   # STEPS <json>: the run's settings pinned at launch (buildy reload)
 
-Inputs: built-ins BUILT_IN {doc, set}; the user level's workModes.saved.<name>. Outputs: kit.personal.local.json
-(one locked write: the mode's keys, the active mode's other keys removed, workModes.active / previous), one params-changes line per key.
+Inputs: built-ins BUILT_IN {doc, set} + FEATURES.md "Modes" presets; the user level's workModes.saved.<name>. Outputs:
+kit.personal.local.json (one locked write: the mode's keys, the active mode's other keys removed, workModes.active / previous /
+roles), one params-changes line per key.
 use refuses (nothing written) an org-locked key, class c, a bad value or flow; deploy.* and class b keys need --gates (a class b off
-also --decision, as settings set); a machine-layer (kit.local.json) value of the same key still wins: printed. interview: the setup
-question rounds as JSON (the main session asks them with AskUserQuestion), --answers writes them as the user's mode and uses it.
+also --decision, as settings set); a machine-layer (kit.local.json) value of the same key still wins: printed. interview (SETUP.md
+"Interview"): who / roles / mode, then FEATURES.md areas and rows as AskUserQuestion rounds (JSON, <= 4); --plan prints the summary
+(SETUP.md "Summary"), --apply writes it per layer (org, personal, machine); --change asks set keys too.
 use / previous with a live run (board): its pinned steps (launch -Self record) re-resolve, one LIVE line each.
-Exit codes: 0 ok · 1 refused (run: no pinned record) · 2 usage.
-Sections: L27 modes · L176 runs · L252 interview
+Exit codes: 0 ok · 1 refused (run: no pinned record; apply: open questions or a refusal) · 2 usage.
+Sections: L29 modes · L188 runs · L264 setup
 """
-import json, os, sys
+import json, os, re, sys
 import os.path as osp
 from typing import TYPE_CHECKING
 
@@ -47,7 +49,17 @@ def _st():
 
 
 def builtin_modes():
-    return BUILT_IN
+    """BUILT_IN + the FEATURES.md "Modes" presets (each row's Modes value); an org-locked key is left out: a mode never loosens a lock."""
+    st = _st()
+    try:
+        rows, meta, locks = st.feature_rows(), st.feature_meta(), st.org_config().get('_locks') or {}
+    except Exception:   # an unreadable doc or org layer: the standard practices still work
+        return BUILT_IN
+    out = dict(BUILT_IN)
+    for name, means in meta['modes'].items():
+        old = BUILT_IN.get(name) or {'doc': f'{name}: {means}', 'set': {}}
+        out[name] = {**old, 'set': {**old['set'], **{r['key']: r['modes'][name] for r in rows if name in r['modes'] and r['key'] not in locks}}}
+    return out
 
 
 def _wm():
@@ -96,7 +108,7 @@ def _gate(key, cat):
     return key.startswith('deploy.') or (cat.get(key) or {}).get('class') == 'b'
 
 
-def plan(name, decision=''):
+def plan(name, decision='', via='cli'):
     """-> {changes {key: value | REMOVE}, rows [(key, now, to, gate, shadow)], refused [why]} for using mode name."""
     st, modes = _st(), all_modes()
     m = modes.get(name)
@@ -105,19 +117,19 @@ def plan(name, decision=''):
     want = m.get('set') or {}
     # only what the mode in use wrote is reset (the person's own keys stay); applied survives a delete or a redefined mode
     resid = set(_wm().get('applied') or []) | set((modes.get(active_mode()) or {}).get('set') or {})
-    return plan_values({**{k: st.REMOVE for k in resid}, **want}, decision)
+    return plan_values({**{k: st.REMOVE for k in resid}, **want}, decision, via=via)
 
 
-def plan_values(want, decision='', restore=False):
+def plan_values(want, decision='', restore=False, via='cli'):
     """plan for a {key: value | REMOVE} target (a mode, or use previous's saved values): the same refusals and gates.
-    restore: no flow check (the person's own earlier flow passed settings set, which has none)."""
+    restore: no flow check (the person's own earlier flow passed settings set, which has none). via ui: the person's own word."""
     st = _st()
     cat, mine, mach = st.catalog(), st.raw_layer('user'), st.raw_layer('machine')
     out = {'changes': {}, 'rows': [], 'refused': []}
     for key in sorted(want):
         to, now = want[key], cfg_at(mine, key)
         if to is not st.REMOVE:
-            bad = st.check_value(key, to, decision, 'cli', 'user') or ('; '.join(flow_problems(to)) if key == 'steps.buildy.flow' and not restore else '')
+            bad = st.check_value(key, to, decision, via, 'user') or ('; '.join(flow_problems(to)) if key == 'steps.buildy.flow' and not restore else '')
             if bad:
                 out['refused'].append(bad)
                 continue
@@ -151,14 +163,14 @@ def apply_changes(changes, active, previous, why, decision='', applied=()):
     return path
 
 
-def use(name, gates=False, decision=''):
+def use(name, gates=False, decision='', via='cli'):
     """-> (rc, lines). previous = the mode before the last use (one undo, then it toggles)."""
     st, wm = _st(), _wm()
     pv = wm.get('previous') if isinstance(wm.get('previous'), dict) else None
     if name == 'previous' and not pv:
         return 1, ['mode use previous: no earlier mode recorded']
     # use previous: the saved values pass the same locks, value checks and gates as a mode
-    p = plan_values({k: (st.REMOVE if v is None else v) for k, v in (pv.get('values') or {}).items()}, decision, restore=True) if name == 'previous' else plan(name, decision)
+    p = plan_values({k: (st.REMOVE if v is None else v) for k, v in (pv.get('values') or {}).items()}, decision, restore=True, via=via) if name == 'previous' else plan(name, decision, via)
     if p['refused']:
         return 1, [f'mode {name} refused, nothing written:'] + [f'  {x}' for x in p['refused']]
     gated = [r for r in p['rows'] if r[3]]
@@ -249,96 +261,258 @@ def delete(name):
     return 0, [f'mode {name} deleted' + (' (it stays the active one\'s name until the next use)' if active_mode() == name else '')]
 
 
-# ---- interview: the setup questions (AskUserQuestion: <= 4 per round, 2-4 options, header <= 12 chars) and what each answer sets
+# ---- setup: the interview, its plan and apply, read from FEATURES.md at run time (owner 2026-12-09: "if we change feature md it
+# should automatically follow"); the coordinator asks the questions (AskUserQuestion: <= 4 a round, 2-4 options), SETUP.md "Interview"
+WHO = {'owner': ('first install of a new org: org, personal and machine settings', ('org', 'user', 'machine')),
+       'teammate': ('joining an org whose layer exists: personal and machine settings', ('user', 'machine')),
+       'recover': ('an agent repairing an install: detected machine values, no questions', ('machine',))}
+LAYER_NAME = {'org': 'org', 'user': 'personal', 'machine': 'machine'}
+OFFISH = (None, False, 'off', 'none', 'false', [], {})
+CLIS = ('git', 'glab', 'gh', 'docker', 'podman', 'adb', 'node', 'java', 'mvn', 'jq', 'ffmpeg')
+ROUND = 4
+
+
+def _fmt(v):
+    return 'unset' if v is None else json.dumps(v) if isinstance(v, bool) else '[' + ', '.join(map(str, v)) + ']' if isinstance(v, list) else json.dumps(v) if isinstance(v, dict) else str(v)
+
+
+def _label(x):
+    return re.sub(r'\s*\([^)]*\)\s*$', '', str(x)).strip()   # "semi-auto (Recommended)" -> semi-auto
+
+
 def _q(qid, header, question, options, multi=False):
-    return {'id': qid, 'header': header, 'question': question, 'multiSelect': multi,
-            'options': [{'label': lb, 'description': d} for lb, d, _ in options]}
+    return {'id': qid, 'header': header[:12], 'question': question, 'multiSelect': multi,
+            'options': [{'label': lb, 'description': d} for lb, d in options[:ROUND]]}
 
 
-QUESTIONS = [
-    [('plan', 'Spec', 'When should a spec be written before code?', [
-        ('Never (today)', 'code from the brief; briefy only on request', {'steps.buildy.spec': 'current'}),
-        ('Big changes', 'features, migrations, cross-repo work', {'steps.buildy.spec': 'by-size'}),
-        ('Always', 'spec-driven: a spec and design before every coding task', {'steps.buildy.spec': 'spec-first'})], False),
-     ('tests', 'Tests', 'Tests first or after the code?', [
-         ('After (today)', 'tests with or after the code', {'steps.buildy.tests': 'after'}),
-         ('TDD', 'failing tests first, shown red, then code to green, then refactor', {'steps.buildy.tests': 'test-first'}),
-         ('BDD', 'Given/When/Then scenarios in a spec first, tests from them, then code', {'steps.buildy.tests': 'bdd', 'steps.buildy.spec': 'spec-first'})], False),
-     ('review', 'Review', 'How do agent review findings act?', [
-         ('Blocking (today)', 'blocking findings get fix rounds before merge', {'steps.buildy.review': 'blocking'}),
-         ('Advisory', 'findings go to the MR Follow-ups, no fix round', {'steps.buildy.review': 'advisory'})], False),
-     ('person', 'You step in', 'Where do you step in before merge?', [
-         ('Nowhere (today)', 'autonomous: agents run every phase', {}),
-         ('Review MRs', 'code-review: you review after the agent review; changes -> a fix round', {'flow': 'review:person'}),
-         ('Test branch', 'qa-gated: you test the branch after the local loop', {'flow': 'local:person'})], True)],
-    [('ci', 'CI', 'CI and review order?', [
-        ('Together (today)', 'pipelines run while the agent reviews', {'steps.pipeline.ci': 'with-review'}),
-        ('CI first', 'a green pipeline before review', {'steps.pipeline.ci': 'before-review'})], False),
-     ('merge', 'Merge', 'Who merges?', [
-         ('Agents (today)', 'after review, CI and the local loop', {'steps.buildy.merge': 'auto'}),
-         ('A person', 'agents raise MRs only', {'steps.buildy.merge': 'mr-only'})], False),
-     ('deploy', 'Deploy', 'What starts a deploy?', [
-         ('Your word (today)', 'a person says deploy <env>; nobody asks', {'deploy.trigger': 'owner'}),
-         ('Batched ask', 'one ask per env when merged work waits', {'deploy.trigger': 'ask'})], False),
-     ('tracker', 'Tracker', 'Which tracker statuses do agents set?', [
-         ('All (today)', 'in progress, review, promoted, failed, closed', {'steps.tracker.inProgress': 'on', 'steps.tracker.review': 'on', 'steps.tracker.failedReview': 'on'}),
-         ('Milestones', 'promoted, failed testing, closed only', {'steps.tracker.inProgress': 'off', 'steps.tracker.review': 'off', 'steps.tracker.failedReview': 'off'})], False)],
-    [('schedules', 'Schedules', 'Which schedules should run?', [
-        ('OS task', 'keeps the dashboard and sweeps alive (bossy.py heartbeat install)', {'next': 'python -X utf8 <kit>/kitlib/bossy/bossy.py heartbeat install'}),
-        ('Heartbeat cron', 'this session checks on live runs (bossy.py health prints the CronCreate call)', {'next': 'python -X utf8 <kit>/kitlib/bossy/bossy.py health (then its CronCreate call)'}),
-        ('Nightly watch', 'a nightly error sweep of deployed envs (ROUTER R16)', {'next': 'coordinator: start the nightly watchy sweep timer (ROUTER R16)'})], True),
-     ('custom', 'Own steps', 'Add your own steps before or after a phase?', [
-         ('No (today)', 'the kit\'s steps only', {}),
-         ('Yes', 'name them next: settings set steps.custom.<phase>.pre|post', {'next': "python -X utf8 <kit>/kitlib/bossy/kitbag.py settings set steps.custom.<phase>.<pre|post> '[{\"name\": \"<n>\", \"run\": \"<command>\", \"blocking\": true}]'"})], False)],
-]
+def _cur(key):
+    """(the value the layers give, the layer that sets it: machine / user / org, else 'default')."""
+    st = _st()
+    for layer, data in (('machine', st.raw_layer('machine')), ('user', st.raw_layer('user')), ('org', st.org_config())):
+        if cfg_at(data, key) is not None:
+            return cfg_at(data, key), layer
+    return (st.catalog().get(key) or {}).get('default'), 'default'
 
 
-def questions():
-    return {'rounds': [[_q(i, h, q, o, mu) for i, h, q, o, mu in rnd] for rnd in QUESTIONS],
-            'answers': '{"<id>": "<label>" | ["<label>", ...]} -> bossy.py setup -Interview -Answers <json | file>'}
+def detect_who():
+    """teammate when the org layer holds settings, else owner (a new org)."""
+    return 'teammate' if {k for k in _st().org_config() if k != '_locks'} else 'owner'
 
 
-def answers_to_set(ans):
-    """-> (set {key: value}, next [step], unknown [why]); flow person phases join the default flow in their place."""
-    sets, nxt, bad, person = {}, [], [], []
-    for rnd in QUESTIONS:
-        for qid, _, _, opts, _ in rnd:
-            if qid not in ans:
-                continue
-            for lb in ans[qid] if isinstance(ans[qid], list) else [ans[qid]]:
-                o = next((o for o in opts if o[0] == lb), None)
-                if o is None:
-                    bad.append(f'{qid}: {lb!r} is no option ({", ".join(x[0] for x in opts)})')
-                    continue
-                for k, v in o[2].items():
-                    person += [v] if k == 'flow' else []
-                    nxt += [v] if k == 'next' else []
-                    if k not in ('flow', 'next'):
-                        sets[k] = v
-    if person:
-        f = list(PHASES)
-        for p in ('local:person', 'review:person'):
-            if p in person:
-                f.insert(f.index(p.split(':')[0]) + 1, p)
-        sets['steps.buildy.flow'] = f
-    return sets, nxt, bad
+def detect():
+    """-> ({key: value} seen on this machine instead of asked, [CLIs on PATH])."""
+    import shutil
+    clis = [c for c in CLIS if shutil.which(c)]
+    from _kit.host import host_kind
+    kind = host_kind(cfg_at(_st().resolve_config(_st().config_layers(_st().KIT_DIR)), 'gitHost'))
+    out = {'gitHostType': kind} if kind else {}
+    if 'adb' in clis or os.environ.get('ANDROID_HOME'):
+        out['devices.type'] = 'android'
+    elif sys.platform == 'darwin' and shutil.which('xcrun'):
+        out['devices.type'] = 'ios'
+    return out, clis
 
 
-def interview(raw, name='mine'):
-    """Answers JSON (text or a file) -> the user's mode <name>, used at once (the person's own answers: gate keys pass)."""
+def person_items():
+    """setup -Check's quick MISSING / MANUAL rows (logins, local files, wiring): what still needs a person."""
     try:
-        ans = json.loads(open(raw, encoding='utf-8').read() if osp.isfile(raw) else raw)
+        try:
+            from bossy.lib.setup_check import setup_items
+        except ImportError:   # run as kitbag.py: `bossy` is bossy.py, lib/ sits beside it
+            from lib.setup_check import setup_items
+        return [f'{i.get("id", "")}: {i["what"]}' + (f' ({i["fix"]})' if i.get('fix') else '') for i in setup_items([0, 1, 3, 4], quick=True)
+                if i.get('status') in ('MISSING', 'MANUAL')]
+    except Exception as e:   # the plan still shows; the person runs setup -Check
+        return [f'bossy.py setup -Check (its quick read failed: {type(e).__name__})']
+
+
+def _basics(ans, change):
+    """-> (who, roles, mode, [open basic questions]): who first, then roles and mode (kept from the personal layer unless change)."""
+    meta, wm = _st().feature_meta(), _wm()
+    who, qs = _label(ans.get('who') or ''), []
+    if who not in WHO:
+        dw = detect_who()
+        qs.append(_q('who', 'Who', 'Who is setting up the kit?', [(f'{w} (Recommended)' if w == dw else w, d) for w, (d, _) in
+                                                                   sorted(WHO.items(), key=lambda x: x[0] != dw)]))
+    roles = [_label(x) for x in (ans['roles'] if isinstance(ans.get('roles'), list) else [ans['roles']])] if ans.get('roles') else []
+    roles = roles or ([] if change else [x for x in wm.get('roles') or [] if x in meta['roles']])
+    if not roles and who != 'recover':
+        qs.append(_q('roles', 'Role', 'What will you use the kit for? (pick all that fit)', list(meta['roles'].items()), True))
+    mode = _label(ans.get('mode') or '') or ('' if change else active_mode() if active_mode() in meta['modes'] else '')
+    if not mode and who != 'recover':
+        now = active_mode() if active_mode() in meta['modes'] else 'autonomous'
+        qs.append(_q('mode', 'Mode', 'How much do you approve yourself?', [(f'{m} (Recommended)' if m == now else m, d) for m, d in
+                                                                         sorted(meta['modes'].items(), key=lambda x: x[0] != now)]))
+    return who, roles, mode, qs
+
+
+def _askable(who, roles, change):
+    """FEATURES.md rows this person may set: their layers, their roles, a choice of literal values, not org-locked, unset unless change."""
+    locks = _st().org_config().get('_locks') or {}
+    return [r for r in _st().feature_rows() if len(r['keys']) == 1 and '<' not in r['key'] and r['layer'] in WHO[who][1]
+            and len(r['options']) >= 2 and ('all' in r['roles'] or set(r['roles']) & set(roles)) and r['key'] not in locks
+            and (change or _cur(r['key'])[1] == 'default')]
+
+
+def _holds(need, value):
+    k, op, v = need
+    return value not in OFFISH if not op else (value == v) == (op == '=')
+
+
+def _row_value(r, label):
+    lb = _label(label)
+    return next((o for o in r['options'] if _fmt(o) == lb), _st().feature_value(lb))
+
+
+def setup_questions(ans, change=False):
+    """-> (who, roles, mode, [open questions in order]): basics; then per area Keep / Review; then each row of a reviewed area once
+    its Needs hold (a parent row of that area answered first, a false parent skips the row)."""
+    who, roles, mode, qs = _basics(ans, change)
+    if qs or who == 'recover' or (_wm().get('roles') and not change):   # set up before: only the answers given (a later change)
+        return who, roles, mode, qs
+    rows, preset = _askable(who, roles, change), (builtin_modes().get(mode) or {}).get('set') or {}
+    size = {a: [r['key'] for r in rows if r['area'] == a] for a in dict.fromkeys(r['area'] for r in rows)}
+    for a, n in size.items():
+        if f'area:{a}' not in ans and len(n) > 1:   # one switch: asked as itself
+            qs.append(_q(f'area:{a}', a.split(' ')[0], f'{a}: keep the defaults and your mode\'s values ({len(n)} switch(es)), or go through each?',
+                         [('Keep (Recommended)', 'change one later: tell the coordinator'), ('Review', ', '.join(n[:5]) + (' ...' if len(n) > 5 else ''))]))
+    ask = {r['key'] for r in rows if _label(ans.get(f'area:{r["area"]}', '')) == 'Review' or len(size[r['area']]) == 1}
+    got = {r['key']: _row_value(r, ans[r['key']]) for r in rows if r['key'] in ans and r['key'] in ask}
+    for r in rows:
+        if r['key'] not in ask or r['key'] in ans:
+            continue
+        if any(k in ask and k not in got for k, _, _ in r['needs']):   # its parent is still open
+            continue
+        if not all(_holds(n, got[n[0]] if n[0] in got else preset.get(n[0], _cur(n[0])[0])) for n in r['needs']):
+            continue
+        now, dflt, rec = _cur(r['key'])[0], r['default'], preset.get(r['key'], _cur(r['key'])[0])
+        order = sorted(r['options'], key=lambda o: (o != rec, o != now, o != dflt))
+        tag = lambda o: ', '.join(t for t, on in (('your mode', r['key'] in preset and o == preset[r['key']]), ('now', o == now), ('kit default', o == dflt)) if on)
+        qs.append(_q(r['key'], r['key'].split('.')[-1], f'{r["effect"]} ({r["key"]})?',
+                     [(_fmt(o) + (' (Recommended)' if i == 0 else ''), tag(o)) for i, o in enumerate(order)]))
+    return who, roles, mode, qs
+
+
+def setup_plan(ans, change=False):
+    """-> {who, roles, mode, was, rows [{key, area, old, new, effect, layer, how}], locked, detected, clis, person, next, writes {layer: {key: value}}}."""
+    st = _st()
+    who, roles, mode, open_qs = setup_questions(ans, change)
+    who = who if who in WHO else detect_who()
+    rows = {r['key']: r for r in st.feature_rows()}
+    want = {}   # key -> (new, layer, how)
+    was, via = active_mode(), 'cli' if who == 'recover' else 'ui'
+    mp = plan(mode, '', via) if mode and (mode != was or change) else {'rows': [], 'refused': []}
+    for key, _, to, _, _ in mp['rows']:   # a removed key falls back to machine, org, then the default
+        below = next((v for v in (cfg_at(st.raw_layer('machine'), key), cfg_at(st.org_config(), key)) if v is not None), (st.catalog().get(key) or {}).get('default'))
+        want[key] = (to if to is not None else below, 'user', 'mode')
+    found, clis = detect()
+    for key, v in found.items():
+        r = rows.get(key)
+        if r and _cur(key)[1] == 'default' and r['layer'] in WHO[who][1] and v != _cur(key)[0]:
+            want[key] = (v, r['layer'], 'detected')
+    locks = st.org_config().get('_locks') or {}
+    for key, r in rows.items():   # an answer to a set key too ("turn off X"); a row outside your layers: personal; a locked one: LOCKED
+        if key in ans and '<' not in key and r['layer'] != 'kit' and key not in locks:
+            want[key] = (_row_value(r, ans[key]), r['layer'] if r['layer'] in WHO[who][1] else 'user', 'answer')
+    out, writes = [], {}
+    for key, (new, layer, how) in want.items():
+        old = _cur(key)[0]
+        if new == old:
+            continue
+        r = rows.get(key) or {'area': 'other', 'effect': ''}
+        out.append({'key': key, 'area': r['area'], 'old': old, 'new': new, 'effect': r['effect'], 'layer': layer, 'how': how})
+        if how != 'mode':
+            writes.setdefault(layer, {})[key] = new
+    pos = {k: i for i, k in enumerate(rows)}
+    out.sort(key=lambda x: pos.get(x['key'], len(pos)))   # FEATURES.md order: areas and rows as the doc lists them
+    if roles and roles != (_wm().get('roles') or []):
+        writes.setdefault('user', {})['workModes.roles'] = roles
+    locked = [{'key': k, 'value': _cur(k)[0], 'why': locks[k]} for k, r in rows.items() if k in locks
+              and ('all' in r['roles'] or set(r['roles']) & set(roles) or mode in r['modes'])]
+    person = person_items()
+    if writes.get('org') and (bad := st.org_ready()):
+        person.append(f'org layer: {bad} (SETUP.md "Org layer"), then apply again')
+    return {'who': who, 'roles': roles, 'roles_was': _wm().get('roles') or [], 'mode': mode, 'was': was, 'rows': out, 'locked': locked, 'detected': found, 'clis': clis,
+            'person': person, 'pending': len(open_qs), 'writes': writes, 'refused': mp['refused'],
+            'next': ['bossy.py setup -Check until MISSING is 0', 'bossy.py health (the heartbeat CronCreate call)',
+                     'later changes: tell the coordinator ("switch me to semi-auto", "testing only today", "turn off <switch>")']}
+
+
+def _state(old, new):
+    return 'ON' if old in OFFISH and new not in OFFISH else 'OFF' if new in OFFISH and old not in OFFISH else 'SET'
+
+
+def plan_text(p):
+    """The SETUP.md "Summary" format: who / roles / mode, changes per FEATURES.md area, locked, detected, needs a person, next, confirm."""
+    mode = f'{p["mode"]}' + (f' (was {p["was"] or "none"})' if p['mode'] and p['mode'] != p['was'] else '') if p['mode'] else p['was'] or 'none'
+    roles = ', '.join(p['roles']) or 'none'
+    roles += f' (was {", ".join(p["roles_was"]) or "none"})' if p['roles'] and p['roles'] != p['roles_was'] else ''
+    lines = [f'SETUP PLAN · who {p["who"]} · roles {roles} · mode {mode}']
+    for area in dict.fromkeys(r['area'] for r in p['rows']):
+        lines.append(area)
+        lines += [f'  {_state(r["old"], r["new"]):3} {r["key"]}  {_fmt(r["old"])} -> {_fmt(r["new"])} · {r["effect"]} · {LAYER_NAME[r["layer"]]}'
+                  + (f' ({r["how"]})' if r['how'] != 'answer' else '') for r in p['rows'] if r['area'] == area]
+    if not p['rows']:
+        lines.append('no switch changes')
+    lines += [f'  LOCKED {x["key"]} {_fmt(x["value"])} · org lock: {x["why"]}' for x in p['locked']]
+    lines += [f'  REFUSED {x}' for x in p['refused']]
+    det = {r['key'] for r in p['rows'] if r['how'] == 'detected'}
+    lines.append('Detected: ' + ' · '.join([f'{k} {_fmt(v)}' + ('' if k in det else ' (already set)') for k, v in p['detected'].items()]
+                                           + [f'CLIs {", ".join(p["clis"]) or "none"}']))
+    lines.append('Needs a person: ' + ('; '.join(p['person']) or 'nothing'))
+    lines.append('Next: ' + '; '.join(p['next']))
+    return lines + ['Confirm: Apply / Change']
+
+
+def setup_apply(ans, change=False, decision=''):
+    """Write the plan: roles, the mode (settings mode use), then each answer at its layer (settings set); all checked first, nothing
+    written on a refusal. A person's answer in their session is their word (via ui); recover writes as cli. -> (rc, lines)."""
+    st, p = _st(), setup_plan(ans, change)
+    if p['pending']:
+        return 1, [f'setup apply: {p["pending"]} question(s) still open, nothing written (interview --answers <file>)']
+    via = 'cli' if p['who'] == 'recover' else 'ui'   # the person's own answer, as a dashboard edit
+    mp = plan(p['mode'], decision, via) if p['mode'] and (p['mode'] != p['was'] or change) else {'refused': []}
+    bad = mp['refused'] + [b for layer, kv in p['writes'].items() for k, v in kv.items() if not k.startswith('workModes.')
+                           and (b := st.check_value(k, v, decision, via, layer))]
+    bad += [x for x in p['person'] if x.startswith('org layer:')]
+    if bad:
+        return 1, ['setup apply refused, nothing written:'] + [f'  {b}' for b in bad]
+    out, n = plan_text(p)[:-1], {}
+    if 'workModes.roles' in p['writes'].get('user', {}):
+        st.write_keys(st.layer_file('user'), {'workModes.roles': p['writes']['user']['workModes.roles']})
+    if mp.get('changes') is not None:
+        rc, lines = use(p['mode'], True, decision, via)
+        if rc:
+            return rc, lines
+        n['user'] = len(mp['changes'])
+    for layer, kv in p['writes'].items():
+        for k, v in kv.items():
+            if k.startswith('workModes.'):
+                continue
+            rc, msg, _ = st.set_setting(k, v, layer=layer, decision=decision, why='setup interview', via=via)
+            if rc:
+                return rc, out + [f'setup apply stopped at {k}: {msg}']
+            n[layer] = n.get(layer, 0) + 1
+    return 0, out + [f'applied {LAYER_NAME[ly]}: {c} key(s) in {osp.basename(st.layer_file(ly))}' for ly, c in n.items()] + (
+        [] if n else ['applied: nothing changed'])
+
+
+def interview(raw='', change=False, mode='questions', decision='', js=False):
+    """questions: the next round as JSON (<= 4, in order); plan: the summary lines; apply: write. raw = answers JSON text or file."""
+    try:
+        ans = json.loads(open(raw, encoding='utf-8').read() if raw and osp.isfile(raw) else raw or '{}')
     except (OSError, ValueError) as e:
         return 2, [f'interview --answers: not JSON ({e})']
-    sets, nxt, bad = answers_to_set(ans if isinstance(ans, dict) else {})
-    if bad:
-        return 1, ['interview refused, nothing written:'] + [f'  {b}' for b in bad]
-    st = _st()   # every answer is kept, a kit-default one too: an org value must not override the person's choice
-    if name in builtin_modes() or name == 'previous' or not name.replace('-', '').isalnum():
-        return 1, [f'interview --name {name}: a built-in or bad name (letters, digits, -)']
-    st.write_keys(st.layer_file('user'), {f'workModes.saved.{name}': {'doc': 'from the setup interview', 'set': sets}})
-    rc, lines = use(name, gates=True)
-    return rc, lines + [f'next: {n}' for n in nxt]
+    ans = ans if isinstance(ans, dict) else {}
+    if mode == 'apply':
+        return setup_apply(ans, change, decision)
+    if mode == 'plan':
+        p = setup_plan(ans, change)
+        return 0, [json.dumps(p, ensure_ascii=False, default=str)] if js else plan_text(p)
+    who, roles, md, qs = setup_questions(ans, change)
+    return 0, [json.dumps({'who': who, 'roles': roles, 'mode': md, 'pending': len(qs), 'questions': qs[:ROUND],
+                           'then': 'add the answers {"<id>": "<label>" | [labels]} and rerun; pending 0: --plan, the person confirms, --apply'},
+                          indent=1, ensure_ascii=False)]
 
 
 def cmd_mode(rest):
@@ -378,10 +552,8 @@ def cmd_mode(rest):
     elif verb == 'delete' and name:
         rc, lines = delete(name)
     elif verb == 'interview':
-        if '--answers' not in rest:
-            print(json.dumps(questions(), indent=1, ensure_ascii=False))
-            return 0
-        rc, lines = interview(opt('--answers'), opt('--name', 'mine'))
+        rc, lines = interview(opt('--answers'), '--change' in rest, 'apply' if '--apply' in rest else 'plan' if '--plan' in rest else 'questions',
+                              opt('--decision'), js)
     else:
         print(__doc__.split('\n\n')[1], file=sys.stderr)
         return 2
@@ -389,4 +561,4 @@ def cmd_mode(rest):
     return rc
 
 
-ARGS = {'settings': ({'--gates'}, {'--answers', '--doc', '--name'}, False)}
+ARGS = {'settings': ({'--gates', '--change', '--plan', '--apply'}, {'--answers', '--doc', '--name'}, False)}

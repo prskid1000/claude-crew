@@ -1,10 +1,10 @@
 """setup_check: what a fresh machine needs to reach this kit's state, from config (port of lib/setup_check.py).
 Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Quick] [-Json] · setup -Size [-Apply] [-Preset machineNN] [-Machine <json>] · setup -Services [-Apply] [-Detect <json>] [-Json]
-  setup -FromTemplate <kit.local.json | backup> [-Root <dir>] [-Apply] · setup -Onboard -Template <file> · setup -Interview [-Answers <json | file>] [-Name <mode>] · backup-local -Out <file> [-Full] [-Force]
+  setup -FromTemplate <kit.local.json | backup> [-Root <dir>] [-Apply] · setup -Onboard -Template <file> · setup -Interview [-Answers <json | file>] · backup-local -Out <file> [-Full] [-Force]
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L15 machine+presets · L276 check · L503 services · L768 template · L964 backup"""
+Sections: L15 machine+presets · L276 check · L507 services · L772 template · L968 backup"""
 import datetime, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -493,11 +493,15 @@ def setup_check(layer='', quick=False, json_=False):
 
 def health_lines_setup():
     """Return one-line cached setup status summary for SessionStart health without network/probes."""
+    wm = config.setting('workModes') or {}
+    wm = wm if isinstance(wm, dict) else {}
+    you = [f"you: mode {wm.get('active') or 'none'} · roles {', '.join(wm.get('roles') or []) or 'not chosen'}"
+           + ('' if wm.get('roles') else ' (say "set me up": SETUP.md "Interview")')]   # owner 2026-12-09: mode and role at session start
     try:
         m = [i for i in setup_items([0, 1, 3, 4], quick=True) if i['status'] == 'MISSING']
     except Exception:
-        return []
-    return [f"setup: {len(m)} missing ({', '.join(i['what'].split(' ')[0] for i in m[:5])}): bossy.py setup -Check"] if m else []
+        return you
+    return you + ([f"setup: {len(m)} missing ({', '.join(i['what'].split(' ')[0] for i in m[:5])}): bossy.py setup -Check"] if m else [])
 
 
 # ---- services: what the lanes expect (localEnv services) vs what this machine already runs; reuse / docker / conflict, never touching a user's service
@@ -942,9 +946,9 @@ def setup(*rest, check=False, layer='', quick=False, json_=False, size=False, ap
           root='', onboard=False, services=False, detect='', exclude=False, quiet=False, write_local=False, allow=False, browser_policy=False,
           undo=False, clean=False, interview=False, answers='', name=''):
     """Dispatch `setup` machine modes (-Check, -Size, -Services, -FromTemplate, -Onboard, -Interview) or fallback plain setup."""
-    if interview:   # the way of working: kitbag.py settings mode interview (question rounds; -Answers writes the user's mode)
+    if interview:   # SETUP.md "Interview": kitbag.py settings mode interview (the next question round; --plan / --apply there)
         cmd = [sys.executable, '-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'settings', 'mode', 'interview']
-        return subprocess.run(cmd + (['--answers', answers] if answers else []) + (['--name', name] if name else []), timeout=120).returncode
+        return subprocess.run(cmd + (['--answers', answers] if answers else []), timeout=120).returncode
     if check:
         return setup_check(layer, quick, json_)
     if onboard:

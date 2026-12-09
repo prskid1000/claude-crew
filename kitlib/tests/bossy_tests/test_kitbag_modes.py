@@ -54,9 +54,11 @@ def test_modes_use_writes_once_and_previous_undoes(modes):
 
 
 def test_modes_builtins_are_the_standard_practices(modes):
-    assert list(modes.builtin_modes()) == ['autonomous', 'tdd', 'bdd', 'spec-driven', 'code-review', 'qa-gated']
+    assert list(modes.builtin_modes()) == ['autonomous', 'tdd', 'bdd', 'spec-driven', 'code-review', 'qa-gated', 'manual', 'semi-auto']
     assert modes.builtin_modes()['autonomous']['set'] == {} and all(m['doc'] for m in modes.builtin_modes().values())
-    assert all(not modes.plan(n)['refused'] for n in modes.builtin_modes())   # every built-in passes the registry and flow checks
+    # every built-in passes the registry and flow checks (a FEATURES.md preset's class b off: the person's own word, via ui)
+    assert all(not modes.plan(n, via='ui')['refused'] for n in modes.builtin_modes())
+    assert modes.plan('manual')['refused'] and all('class b' in x for x in modes.plan('manual')['refused'])   # an agent (cli) needs --decision
 
 
 def test_modes_keep_own_keys_and_gate_on_the_applied_value(modes):
@@ -65,12 +67,10 @@ def test_modes_keep_own_keys_and_gate_on_the_applied_value(modes):
     set_json(modes.files['user'], {'steps': {'buildy': {'merge': 'auto'}}})
     rc, out = modes.use('tdd')
     assert rc == 0 and _read(modes)['steps']['buildy'] == {'merge': 'auto', 'tests': 'test-first'}, out
-    rc, out = modes.interview(json.dumps({'merge': 'Agents (today)'}), 'mine')   # a kit-default answer is kept against the org value
-    assert rc == 0 and _read(modes)['steps']['buildy']['merge'] == 'auto', out
-    assert modes.interview('{}', 'previous')[0] == 1 and modes.interview('{}', 'a.b')[0] == 1
-    modes.interview(json.dumps({'review': 'Advisory'}), 'mine')   # what a deleted mode wrote is still reset (workModes.applied)
-    modes.delete('mine')
-    assert modes.use('autonomous', gates=True)[0] == 0 and not _read(modes).get('steps', {}).get('buildy')   # review is class b: --gates
+    modes.save('mine')
+    modes.use('mine')
+    modes.delete('mine')   # what a deleted mode wrote is still reset (workModes.applied)
+    assert modes.use('autonomous', gates=True)[0] == 0 and not _read(modes).get('steps', {}).get('buildy')
 
 
 @pytest.fixture
@@ -183,15 +183,139 @@ def test_modes_flow_problems_name_unsupported_orders(modes):
     assert modes.flow_problems(['code', 'local', 'review', 'merge', 'review:person'])   # after merge
 
 
-def test_modes_interview_answers_set_keys_and_flow(modes):
-    assert modes.answers_to_set({'plan': 'Never (today)', 'tests': 'BDD'})[0] == {'steps.buildy.spec': 'spec-first', 'steps.buildy.tests': 'bdd'}
-    sets, nxt, bad = modes.answers_to_set({'tests': 'TDD', 'person': ['Review MRs', 'Test branch'], 'deploy': 'Batched ask', 'schedules': ['OS task']})
-    assert not bad and sets['steps.buildy.tests'] == 'test-first' and sets['deploy.trigger'] == 'ask'
-    assert sets['steps.buildy.flow'] == ['code', 'local', 'local:person', 'review', 'review:person', 'merge'] and 'heartbeat install' in nxt[0]
-    assert modes.answers_to_set({'merge': 'Maybe'})[2]
-    rc, out = modes.interview(json.dumps({'tests': 'TDD','deploy': 'Batched ask'}))
-    p = _read(modes)
-    assert rc == 0 and p['workModes']['active'] == 'mine' and p['deploy']['trigger'] == 'ask' and p['steps']['buildy']['tests'] == 'test-first', out
+@pytest.fixture
+def setup_md(modes, monkeypatch):
+    """The interview on the real FEATURES.md: nothing detected, nothing missing (tests never probe the machine)."""
+    monkeypatch.setattr(modes, 'detect', lambda: ({}, []))
+    monkeypatch.setattr(modes, 'person_items', lambda: [])
+    monkeypatch.setattr(modes.st, 'kitlog', lambda stream, event='', fields=None, who=None: modes.logged.append(fields))   # settings set's log
+    modes.rows = {r['key']: r for r in modes.st.feature_rows()}
+    return modes
+
+
+def modes_cfg(data, key):
+    for part in key.split('.'):
+        data = data.get(part) if isinstance(data, dict) else None
+    return data
+
+
+def _walk(md, ans, area='Review'):
+    """Answer every open question with its first (recommended) option, every area with `area` -> (asked keys, final answers)."""
+    asked = []
+    for _ in range(60):
+        qs = md.setup_questions(ans)[3]
+        if not qs:
+            return asked, ans
+        for q in qs[:md.ROUND]:
+            first = q['options'][0]['label']
+            ans[q['id']] = area if q['id'].startswith('area:') else [first] if q['multiSelect'] else first
+            asked += [] if q['id'].startswith('area:') or q['id'] in ('who', 'roles', 'mode') else [q['id']]
+    raise AssertionError('the interview never closed')
+
+
+@pytest.mark.parametrize('role', ['dev', 'test', 'ops', 'lead'])
+def test_setup_asks_only_the_role_rows_a_parent_before_its_children(setup_md, role):
+    asked, _ = _walk(setup_md, {'who': 'owner', 'roles': [role], 'mode': 'autonomous'})
+    rows = setup_md.rows
+    assert asked and all('all' in rows[k]['roles'] or role in rows[k]['roles'] for k in asked), asked
+    want = {k for k, r in rows.items() if ('all' in r['roles'] or role in r['roles']) and r['layer'] in ('org', 'user', 'machine')
+            and len(r['options']) >= 2 and '<' not in k and not r['needs']}
+    assert want <= set(asked), want - set(asked)   # no Needs: always asked once reviewed
+    if role == 'test':
+        assert not [k for k in asked if rows[k]['area'] in ('local env', 'build')]   # a tester: no local-env or build questions
+    if role == 'dev':
+        assert not [k for k in asked if rows[k]['area'] in ('phones', 'test')]
+    # tracker.type answered none first (its recommended): its children are skipped; devices.type none: no snapshot question
+    assert 'steps.tracker.closed' not in asked and 'devices.snapshotSave' not in asked
+
+
+def test_setup_a_parent_on_asks_its_children_after_it(setup_md):
+    ans = {'who': 'owner', 'roles': ['lead'], 'mode': 'autonomous', 'area:adapters': 'Review'}
+    qs = setup_md.setup_questions(ans)[3]
+    assert 'tracker.type' in [q['id'] for q in qs] or any(q['id'].startswith('area:') for q in qs)
+    ans.update({q['id']: 'Keep' for q in qs if q['id'].startswith('area:') and q['id'] != 'area:adapters'})
+    ids = [q['id'] for q in setup_md.setup_questions(ans)[3]]
+    assert 'tracker.type' in ids and not [i for i in ids if i.startswith('steps.tracker.')]   # the child waits for its parent
+    ans['tracker.type'] = 'jira'
+    _, done = _walk(setup_md, ans)
+    assert 'steps.tracker.review' in done and 'steps.tags.kind' in done
+
+
+@pytest.mark.parametrize('mode', ['manual', 'semi-auto', 'autonomous'])
+@pytest.mark.parametrize('role', ['dev', 'test', 'ops', 'lead'])
+def test_setup_mode_presets_per_role_follow_features_md(setup_md, mode, role):
+    ans = _walk(setup_md, {'who': 'teammate', 'roles': [role], 'mode': mode}, 'Keep')[1]   # every area kept: the preset alone
+    p = setup_md.setup_plan(ans)
+    preset = {k: r['modes'][mode] for k, r in setup_md.rows.items() if mode in r['modes']}
+    got = {r['key']: r['new'] for r in p['rows'] if r['how'] == 'mode'}
+    assert got == {k: v for k, v in preset.items() if v != setup_md.rows[k]['default'] or k == 'steps.buildy.flow'} or (mode == 'autonomous' and not got), got
+    assert not [k for k in got if k.startswith('deploy.')]   # deploys always wait for a person's word
+    assert p['roles'] == [role] and not p['refused'] and not p['pending'] and not [r for r in p['rows'] if r['how'] == 'answer']
+    rc, out = setup_md.setup_apply(ans)
+    u = _read(setup_md)
+    assert rc == 0 and u['workModes']['roles'] == [role] and u['workModes']['active'] == mode, out
+    assert all(modes_cfg(u, k) == v for k, v in got.items()), u   # what the summary showed is what was written
+
+
+def test_setup_mode_never_loosens_an_org_lock(setup_md):
+    setup_md.locks['steps.buildy.merge'] = 'a person merges here'
+    setup_md.org.update({'steps': {'buildy': {'merge': 'mr-only'}}})
+    assert 'steps.buildy.merge' not in setup_md.builtin_modes()['manual']['set']
+    lines = setup_md.plan_text(setup_md.setup_plan({'who': 'teammate', 'roles': ['dev'], 'mode': 'manual', 'steps.buildy.merge': 'auto'}))
+    assert any(x.startswith('  LOCKED steps.buildy.merge "mr-only"') or x.startswith('  LOCKED steps.buildy.merge mr-only') for x in lines), lines
+    assert not any(' steps.buildy.merge ' in x and '->' in x for x in lines)   # an answer to a locked key is dropped
+
+
+def test_setup_summary_format(setup_md):
+    p = setup_md.setup_plan({'who': 'teammate', 'roles': ['dev', 'test'], 'mode': 'semi-auto', 'steps.testy.verify': 'off'})
+    lines = setup_md.plan_text(p)
+    assert lines[0] == 'SETUP PLAN · who teammate · roles dev, test (was none) · mode semi-auto (was none)', lines[0]
+    rows = [x for x in lines if x.startswith('  ') and ' -> ' in x]
+    assert rows and all(__import__('re').fullmatch(r'  (ON |OFF|SET) \S+  .+ -> .+ · .* · (org|personal|machine)( \((mode|detected)\))?', x) for x in rows), rows
+    assert '  OFF steps.tracker.promoted  on -> off · agents set promoted (class b) · personal (mode)' in lines
+    assert '  OFF steps.testy.verify  on -> off · independent re-test of each FAIL (class b) · personal' in lines   # an org row: personal for a teammate
+    areas = [x for x in lines[1:] if x and not x.startswith(' ') and ':' not in x]
+    assert areas == [a for a in dict.fromkeys(r['area'] for r in setup_md.rows.values()) if a in areas]   # FEATURES.md order
+    assert [x.split(':')[0] for x in lines[-4:]] == ['Detected', 'Needs a person', 'Next', 'Confirm']
+
+
+def test_setup_apply_writes_each_layer_or_nothing(setup_md):
+    assert setup_md.setup_apply({'who': 'owner'})[0] == 1 and not _read(setup_md)   # open questions: nothing written
+    ans = _walk(setup_md, {'who': 'teammate', 'roles': ['test'], 'mode': 'autonomous'}, 'Keep')[1]
+    rc, out = setup_md.setup_apply({**ans, 'devices.type': 'android', 'steps.testy.verify': 'off'})
+    assert rc == 0 and _read(setup_md, 'machine')['devices']['type'] == 'android' and _read(setup_md)['steps']['testy']['verify'] == 'off', out
+    assert 'applied machine: 1 key(s) in machine.json' in out and 'applied personal: 1 key(s) in user.json' in out, out
+    before = _read(setup_md)
+    rc, out = setup_md.setup_apply({'who': 'recover', 'steps.testy.noteAudit': 'off', 'steps.testy.verify': 'on'})
+    assert rc == 0 and _read(setup_md)['steps']['testy']['verify'] == 'on', out   # recover: personal answers still pass (on is no class b off)
+    rc, out = setup_md.setup_apply({'who': 'recover', 'steps.testy.verify': 'off'})
+    assert rc == 1 and 'class b' in '\n'.join(out) and _read(setup_md)['steps']['testy']['verify'] == 'on'   # an agent: no class b off
+    assert before['workModes']['roles'] == ['test']
+
+
+def test_setup_cli_and_the_session_start_line(setup_md, capsys, monkeypatch):
+    assert setup_md.cmd_mode(['interview', '--answers', json.dumps({'who': 'teammate'})]) == 0
+    assert [q['id'] for q in json.loads(capsys.readouterr().out)['questions']] == ['roles', 'mode']
+    assert setup_md.cmd_mode(['interview', '--answers', '{"who": "teammate", "roles": ["ops"], "mode": "semi-auto"}', '--plan']) == 0
+    assert capsys.readouterr().out.startswith('SETUP PLAN · who teammate · roles ops')
+    assert setup_md.cmd_mode(['interview', '--answers', 'not json', '--apply']) == 2
+    try:
+        sc = importlib.import_module('bossy.lib.setup_check')
+    except ImportError:   # kitlib/bossy first on the path: `bossy` is bossy.py
+        sc = importlib.import_module('lib.setup_check')
+    monkeypatch.setattr(sc, 'setup_items', lambda *a, **k: [])
+    monkeypatch.setattr(sc.config, 'setting', lambda key, default=None, kit=None: {'active': 'manual', 'roles': ['dev', 'test']} if key == 'workModes' else default)
+    assert sc.health_lines_setup() == ['you: mode manual · roles dev, test']
+    monkeypatch.setattr(sc.config, 'setting', lambda key, default=None, kit=None: default)
+    assert sc.health_lines_setup()[0].startswith('you: mode none · roles not chosen (say "set me up"')
+
+
+def test_router_routes_a_persons_own_setup_change(setup_md):
+    text = open(osp.join(setup_md.st.KIT_DIR, 'ROUTER.md'), encoding='utf-8').read()
+    r21 = next(x for x in text.splitlines() if x.startswith('| R21 |'))
+    assert 'switch me to semi-auto' in r21 and 'SETUP.md "Interview"' in r21
+    assert 'R21' in next(x for x in text.splitlines() if x.startswith('| R2 |'))   # kit config changes skip a person's own switch
+    assert 'R9-R21' in text and 'Interview' in open(osp.join(setup_md.st.KIT_DIR, 'SETUP.md'), encoding='utf-8').read()
 
 
 def test_write_keys_missing_parent_removal_writes_nothing(modes):
