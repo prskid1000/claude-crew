@@ -271,6 +271,17 @@ def test_root_stray_warns_outside_the_layers(tmp_path, mods):
     assert sorted(w for _, w, _ in kt.root_stray_warns(str(tmp_path))) == ['.gitignore', 'LESSONS.md.lock', 'shots/', 'skills/']
 
 
+def test_org_repo_names_are_org_terms(mods):
+    """owner 2026-12-09: an org repo name inside a branch name (rm-staging-<repo>) reached the public kit; lint --org-terms missed it."""
+    kt, _ = mods
+    from _kit import notes
+    terms = notes.repo_terms({'repos': [{'name': 'shop-app'}, {'name': 'api'}, {'name': 'warehouse'}, 'x']})
+    assert terms == ['shop-app', 'warehouse']   # a short one-word name is too common a word
+    hit = lambda s: any(r.search(s) for r in kt.org_term_rx(terms))
+    assert hit('to=falcon-staging-shop-app') and hit('repo shop-app') and hit('warehouse')
+    assert not hit('shop-apps') and not hit('myshop-app2') and not hit('warehouses')
+
+
 def _kitbag(kit, *args):
     return subprocess.run([sys.executable, '-X', 'utf8', osp.join(kit, 'kitlib', 'bossy', 'kitbag.py'), *args], capture_output=True, text=True, encoding='utf-8', cwd=kit)
 

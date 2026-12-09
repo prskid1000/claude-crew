@@ -227,7 +227,7 @@ def test_merge_commit_prose_passes():
     kb = [sys.executable, '-X', 'utf8', osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'kitlib', 'bossy', 'kitbag.py')]
     run = lambda a, s: subprocess.run(kb + a, input=s, capture_output=True, text=True, encoding='utf-8', timeout=60)
     assert run(['prose', '--kind', 'merge-commit', '-'], "Merge branch 'feature/long-branch-name-for-testing' into deploy/staging-longer-name").returncode == 0
-    body = run(['doc', 'render', 'merge-commit', '--set', 'from=master', '--set', 'to=rm-staging-mobile-support-example-org-2', '--set', 'conflicts=true'], None)
+    body = run(['doc', 'render', 'merge-commit', '--set', 'from=master', '--set', 'to=falcon-staging-mobile-support-shop-app', '--set', 'conflicts=true'], None)
     r = run(['prose', '--kind', 'commit', '-'], body.stdout)
     assert body.returncode == 0 and r.returncode == 0, r.stdout + r.stderr
 

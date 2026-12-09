@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L377 hook · L552 write · L851 tidy · L985 migrate · L1289 render"""
+Sections: L16 model · L161 select · L377 hook · L552 write · L858 tidy · L992 migrate · L1296 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -570,11 +570,18 @@ def new_id(text, taken):
     return nid
 
 
+def repo_terms(layer):
+    """A settings layer's repo names as org terms (owner 2026-12-09: an org repo name reached the public kit); a short one-word name
+    (api) is too common a word to refuse."""
+    names = [str(r.get('name') or '') for r in ((layer or {}).get('repos') or []) if isinstance(r, dict)]
+    return [n for n in names if re.search(r'[-_]', n) or len(n) >= 8]
+
+
 def org_terms():
-    """orgTerms of every settings layer (a merge keeps only the last list)."""
+    """orgTerms of every settings layer (a merge keeps only the last list), plus its repo names (repo_terms)."""
     out = []
     for _, v in config.layers():
-        for t in ((v or {}).get('orgTerms') or []):
+        for t in ((v or {}).get('orgTerms') or []) + repo_terms(v):
             if t and not str(t).startswith('<') and t not in out:
                 out.append(t)
     return out

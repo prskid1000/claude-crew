@@ -28,8 +28,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L44 coverage · L62 paths · L76 state · L124 the one name normaliser (owner 2026-11-25) · L305 kitlog · L423 load ·
-  L1100 lint · L1533 lint command · L1863 audit · L1995 registry · L2058 runOn · L2117 tools · L2205 parity · L2904 arch lint ·
-  L3149 prose · L3256 code · L3448 sections · L3596 budget · L3648 migrate · L3912 plugins · L4056 state lint · L4249 main"""
+  L1100 lint · L1533 lint command · L1867 audit · L1999 registry · L2062 runOn · L2121 tools · L2209 parity · L2908 arch lint ·
+  L3153 prose · L3260 code · L3452 sections · L3600 budget · L3652 migrate · L3916 plugins · L4060 state lint · L4253 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -1532,8 +1532,10 @@ def cmd_flow(a):
 
 # ---- lint command: print, --json, exit code
 def org_term_rx(terms):
-    """One regex per org term: whole words; capitalised = case-sensitive; trailing * = prefix; <placeholders> skipped."""
-    return [re.compile(r'(?<![\w-])' + re.escape(t.strip().rstrip('*')) + ('' if t.strip().endswith('*') else r'(?![\w-])'),
+    """One regex per org term: whole words; capitalised = case-sensitive; trailing * = prefix; <placeholders> skipped; a hyphenated term
+    also inside a longer hyphenated name (rm-staging-<repo>)."""
+    return [re.compile(('(?<!\\w)' if '-' in t else r'(?<![\w-])') + re.escape(t.strip().rstrip('*'))
+                       + ('' if t.strip().endswith('*') else '(?!\\w)' if '-' in t else r'(?![\w-])'),
                        0 if t.strip() != t.strip().lower() else re.I) for t in terms if isinstance(t, str) and t.strip() and not t.strip().startswith('<')]
 
 def org_terms_of(value):
@@ -1552,7 +1554,9 @@ def org_terms_of(value):
     if err:
         sys.exit(f'kitbag lint: {value}: {err}')
     kit = osp.dirname(osp.dirname(osp.dirname(osp.abspath(value))))
-    return list(dict.fromkeys((data.get('orgTerms') or []) + [t for _, v in config_layers(kit) for t in (v.get('orgTerms') or [])]))
+    from _kit import notes
+    return list(dict.fromkeys((data.get('orgTerms') or []) + notes.repo_terms(data)
+                              + [t for _, v in config_layers(kit) for t in (v.get('orgTerms') or []) + notes.repo_terms(v)]))
 
 LINT_REUSE_MIN = 30   # pre-commit right after the agent's own clean lint: one full lint, not two (33 s a kit commit)
 
