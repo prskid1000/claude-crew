@@ -119,7 +119,7 @@ if (!Array.isArray(R.items)) await recordArgs(RUN, R.runDir || '', R.runDir ? 'T
 const q0 = (s) => String(s).replace(/'/g, "'\\''"), PREP = `${PY} ${K0}/kitlib/pokey/pokey.py prepare`
 const runOf = (s) => { const t = unwrap(s), i = t.search(/\bRUN \{/), j = t.lastIndexOf('}'); try { const f = JSON.parse(t.slice(t.indexOf('{', i), j + 1)); return f && Array.isArray(f.items) ? f : null } catch { return null } }
 const prepStep = async (cmd, label, pre = '') => {
- const ask = (p, lb, model) => agent(`STEP: ${p}run exactly this (foreground). Return ok=true when it exits 0 (else ok=false); output, nothing else: a last line "WAITING ...": that line; "RUN {...}": "RUN " + the text of <runDir>/run.json whole (Read tool; runDir: from that line; never copy the echoed line):\n${cmd}`,
+ const ask = (p, lb, model) => agent(`STEP: ${p}run exactly this (foreground). Return ok=true when it exits 0 (else ok=false); output, nothing else: a last line "WAITING ...": that line; "RUN {...}": "RUN " + the text of <runDir>/run.json whole (Read tool; runDir: from that line; drop Read's line numbers; never copy the echoed line):\n${cmd}`,
   { label: lb, phase: 'Prepare', schema: OK_SCHEMA, agentType: 'steppy', model, effort: 'low' })
  for (const [lb, model] of [[label, MODELS.step], [`${label}-retry`, MODELS.stepRetry]]) {
   let g = await ask(pre, lb, model), w = 0

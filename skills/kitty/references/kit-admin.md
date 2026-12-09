@@ -1,6 +1,6 @@
 # Changing the kit
-Sections: L7 Parts · L24 Hard rules · L46 Shapes · L69 Before every push · L76 Dashboard · L83 kitty steps 1-3 ·
-  L94 kitty steps 5-6 · L103 Flows to trace · L111 Audit report
+Sections: L7 Parts · L24 Hard rules · L46 Shapes · L69 Before every push · L77 Dashboard · L84 kitty steps 1-3 ·
+  L95 kitty steps 5-6 · L104 Flows to trace · L112 Audit report
 
 Read by `kitty` (step 0), `revy` (kind kit); `[CODE]`: the lint code enforcing it.
 
@@ -71,7 +71,8 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 - pre-commit regenerates staged `Sections:` maps and Character / tools lines, blocks on lint (`flow: <reason>`:
   deliberate); pre-push: org terms, local files.
 - Impact gate (`kit/*`): each committed file in a `flow --impact[-diff]` receipt; push to main: its areas green on the tree.
-- `main`: fast-forward only (guard: no force, delete, move; host protection: `bossy.py setup`, `health` flags it missing). Landing queue (`bossy.py land`): one `kit/*` branch at a time (pre-push enforces).
+- `main`: fast-forward only (guard: no force, delete, move; host protection: `bossy.py setup`, `health` flags it missing).
+  Landing queue (`bossy.py land`): one `kit/*` branch at a time (pre-push enforces).
 
 ## Dashboard (`kitbag_serve.py`, `lib/dash_live.py`)
 - Served at `127.0.0.1:<dashboard.port>`, always up (owner 2026-12-03: only `tick.py` stops it); a changing POST is signed;

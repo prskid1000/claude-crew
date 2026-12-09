@@ -1,7 +1,7 @@
 """bossy.py: the coordinator + kit commands (bossy SKILL.md). python -X utf8 <kit>/kitlib/bossy/bossy.py <verb> [args]
 A verb maps to 'bossy.lib.<module>:<function>'. Flags, stdout lines and exit codes match the former bossy entry (kitlib/tests/compare).
 Exit codes: 0 ok · 1 problem / not answered / blocked / REFUSED <verb> · 2 usage · 3 not run, nothing
-changed: board beat unknown session (join first), land take QUEUED, land board on a stopped train, supervise -Collect skipped,
+changed: board beat unknown session (join first), land take QUEUED, land board on a stopped train (boarded, waits), supervise -Collect skipped,
 deploy restart host busy.
 """
 import os, sys
