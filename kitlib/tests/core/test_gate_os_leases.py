@@ -279,3 +279,21 @@ def test_os_flagged_verbs(kit_env, tmp_path, monkeypatch):
     with pytest.raises(ValueError, match='KCB1'):
         os_.unseal(str(z), str(back))
     assert os_.unsafe_flag('Claude') == '--dangerously-skip-permissions' and os_.unsafe_flag('x') == ''
+
+
+def test_wait_change_wakes_on_a_rename_and_ends_at_its_time(tmp_path, monkeypatch):
+    import threading
+    import time
+    monkeypatch.delenv('KIT_POLL_MS', raising=False)
+    f = tmp_path / 'rec.json'
+
+    def write():
+        time.sleep(0.5)
+        (tmp_path / 'rec.tmp').write_text('{}')
+        os.replace(tmp_path / 'rec.tmp', f)
+    threading.Thread(target=write).start()
+    t0 = time.time()
+    poll = 20 if os.name == 'nt' else 0.2   # other OS: no event source, the poll
+    assert os_.wait_change(lambda: f.exists() and 'seen', [str(tmp_path)], 20, poll) == 'seen' and time.time() - t0 < 5   # Windows: the event, not the poll
+    calls = []
+    assert os_.wait_change(lambda: calls.append(1), [str(tmp_path)], 0.3, 0.1) is None and len(calls) >= 2   # checked again at its end

@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L20 helpers · L108 ask · L155 list · L183 answer · L254 wait · L273 record · L379 check · L497 verb"""
-import os, re, sys, time
+Sections: L20 helpers · L108 ask · L155 list · L183 answer · L254 wait · L271 record · L377 check · L495 verb"""
+import os, re, sys
 import os.path as osp
 from typing import Literal
 
@@ -251,23 +251,21 @@ def _answer(d, a, crew):
     return 0
 
 
-# ---- wait: poll the record (3 s) up to -MaxMinutes
+# ---- wait: the record's folder changes (an answer is a write there) up to -MaxMinutes
 def _wait(d, a):
-    until = time.time() + a['max_minutes'] * 60
-    while True:
-        o = _get(d, a['id'])
-        if not o:
-            print(f"no decision {a['id']}")
-            return 1
-        if o.get('status') == 'answered':
-            rn, sid = o.get('rationale'), o.get('scopeId')
-            print(f"ANSWERED {a['id']}: {o.get('answer')}{f' [Rationale: {rn}]' if rn else ''}{f' [scope word: wt commit -ScopeOk {sid}]' if sid else ''}")
-            return 0
-        if time.time() >= until:
-            print(f"PENDING {a['id']} (no answer within {a['max_minutes']} min; wait again)")
-            return 1
-        ms = os.environ.get('KIT_POLL_MS')   # the tests' fake clock
-        time.sleep(int(ms) / 1000 if ms else 3)
+    from _kit.os_ import wait_change
+
+    def done():   # ('gone' | 'answered', record) ends the wait
+        x = _get(d, a['id'])   # read at the write's moment: a file mid-replace reads as None, gone only when it is not there
+        return (('gone', x) if not osp.exists(osp.join(d, f"{a['id']}.json")) else None) if not x else ('answered', x) if x.get('status') == 'answered' else None
+    got = wait_change(done, [d], a['max_minutes'] * 60, 3)
+    if not got or got[0] == 'gone':
+        print(f"no decision {a['id']}" if got else f"PENDING {a['id']} (no answer within {a['max_minutes']} min; wait again)")
+        return 1
+    o = got[1]
+    rn, sid = o.get('rationale'), o.get('scopeId')
+    print(f"ANSWERED {a['id']}: {o.get('answer')}{f' [Rationale: {rn}]' if rn else ''}{f' [scope word: wt commit -ScopeOk {sid}]' if sid else ''}")
+    return 0
 
 
 # ---- record: the coordinator records a person's word (gate, item, verbatim answer, source)

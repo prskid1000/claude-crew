@@ -529,8 +529,10 @@ def deploy_word_pin(d):
 
 def watch_decisions(d, max_minutes):
     """Watch-KitDecisions -> lines: an ACT per new blocking ask / ENV-FIX (from 30 min back) until min(max, 29) min."""
-    until, seen, frm, out = time.time() + min(max_minutes, 29) * 60, set(), time.time() - 1800, []
-    while True:
+    from _kit.os_ import wait_change
+    seen, frm, out = set(), time.time() - 1800, []
+
+    def scan():   # each new or changed record file in d wakes it
         for f in sorted(glob.glob(osp.join(d, '*.json'))):
             n = osp.basename(f)
             if n in seen or osp.getmtime(f) <= frm:
@@ -544,9 +546,9 @@ def watch_decisions(d, max_minutes):
             who = f"({x.get('run')}/{x.get('agent')}, item {x.get('item')}): {x.get('question')}"
             out.append(f"ACT ENV-FIX {x.get('id')} {who} -> fix it, then decide answer -Id {x.get('id')} -By coordinator -Answer 'done: <what>'" if x.get('kind') == 'envfix'
                        else f"ACT DECISION {x.get('id')} {who} -> ONE AskUserQuestion from decide list -Ask -Json, then decide answer per pick")
-        if out or time.time() >= until:
-            return out
-        time.sleep(5)
+        return out
+    wait_change(scan, [d], min(max_minutes, 29) * 60, 5)
+    return out
 
 
 def rec_list(d):

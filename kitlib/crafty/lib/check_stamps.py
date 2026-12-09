@@ -2,7 +2,7 @@
 Per-run state lives in the check context `ck` (crafty.lib.container_tests): ck['state'] = {src_key, main_skip, java_inc}, ck['cmd'] =
 the command the step runs, ck['step'] = the step name ($s); the check's shared variables.
 Usage: import from crafty.lib.check / gate (no CLI). Exit codes: none (library); exit_ci_runs raises SystemExit(0).
-Sections: L14 check builds · L47 check stamps · L132 main skip · L211 java incremental · L296 ci runs · L315 run digest
+Sections: L14 check builds · L47 check stamps · L132 main skip · L211 java incremental · L301 ci runs · L320 run digest
 """
 import contextlib, json, os, os.path as osp, re
 
@@ -209,7 +209,12 @@ def main_slot(slot, ck=None):
 
 
 # ---- java incremental: repos[].javaIncremental: a Maven step whose main sources changed compiles them and their dependants only
-def java_inc_conf(d):
+def java_inc_conf(d, ck=None):
+    """repos[].javaIncremental of d's repo: check_repo's entry (a pool slot's folder is no repo name: every slot compiled the whole module), else by folder."""
+    rf = (ck or {}).get('repo')
+    conf = ((rf() if callable(rf) else None) or {}).get('conf') or {}
+    if conf.get('javaIncremental') is not None:
+        return conf['javaIncremental']
     top = _top(d)
     return host.repo_conf(osp.basename(top.rstrip('\\/')), 'javaIncremental', None) if top else None
 
@@ -240,7 +245,7 @@ def java_inc_check(d, cmd, force=False, ck=None):
     if (not re.search(r'(^|\s)(compile|test-compile|test|package|integration-test|verify|install|deploy)(\s|$)', cmd)
             or re.search(r'(^|\s)(-pl|--projects|-f|--file|clean)(\s|=|$)|maven\.(main\.skip|compiler\.useIncremental)', cmd)):
         return cmd
-    jc = java_inc_conf(d)
+    jc = java_inc_conf(d, ck)
     if not jc:
         return cmd
     sn = str(ck.get('step') or '')

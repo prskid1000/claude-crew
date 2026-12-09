@@ -443,9 +443,10 @@ def wait_prepare(job, base, seconds):
             p = spawn_hidden([python_exe(), '-X', 'utf8', POKEY_PY, 'prepare', '-Job', job], stdin=subprocess.DEVNULL, stdout=lo, stderr=le,
                              close_fds=True)
         write_atomic(pid_f, json.dumps({'pid': p.pid, 'start': pid_start(p.pid)}))
-    until = time.time() + min(seconds, float(param('guard.fgTimeoutMaxSec') or 120) - 30)   # returns under the cap: the step reruns it
-    while not osp.exists(out_f) and holder() and time.time() < until:
-        time.sleep(int(os.environ['KIT_POLL_MS']) / 1000 if os.environ.get('KIT_POLL_MS') else 2)   # poll-ok: a local file, bounded under the cap
+    from _kit.os_ import wait_change
+    held = holder()   # the RUN file's folder changes or the holder exits; returns under the cap: the step reruns it
+    wait_change(lambda: osp.exists(out_f) or not holder(), [osp.dirname(osp.abspath(out_f))], min(seconds, float(param('guard.fgTimeoutMaxSec') or 120) - 30), 2,
+                pids=[held['pid']] if held else ())
     if osp.exists(out_f):
         return (read_text(out_f) or '').rstrip()
     if lh := holder():

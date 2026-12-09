@@ -19,7 +19,7 @@ collector), the collector (a thread, one run at a time: the kit's sweep, bossy.p
 page open or not; the Runs section while a page is open). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started, key}
 (key: stop only) and its lock file (once).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L27 core · L105 routes · L241 events · L460 lifecycle
+Sections: L27 core · L105 routes · L241 events · L421 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -244,46 +244,6 @@ _EV = {'seq': 0, 'ver': None, 'clients': 0}
 _WAKE = threading.Event()      # a Runs source changed or a page opened: the collector's wake
 
 
-class DirWatch:
-    """Change waits on folders (Windows FindFirstChangeNotificationW: a name, size or write change; subtree off). wait(cap) -> the
-    indexes that changed, [] at the cap. Elsewhere, or a folder that cannot be watched: every index at the cap (callers re-read)."""
-
-    def __init__(self, dirs):
-        self.n, self.h = len(dirs), []
-        if os.name != 'nt': return   # noqa: E701 (lint ARCH-PLATFORM reads one line); other OS: timed checks (wait)
-        import ctypes
-        self.k = ctypes.WinDLL('kernel32', use_last_error=True)
-        self.k.FindFirstChangeNotificationW.restype = ctypes.c_void_p
-        self.k.FindNextChangeNotification.argtypes = self.k.FindCloseChangeNotification.argtypes = [ctypes.c_void_p]
-        for d in dirs:
-            os.makedirs(d, exist_ok=True)
-            h = self.k.FindFirstChangeNotificationW(ctypes.c_wchar_p(d), False, 0x1 | 0x8 | 0x10)
-            if not h or h == ctypes.c_void_p(-1).value:
-                self.close()
-                return
-            self.h.append(h)
-        self.arr = (ctypes.c_void_p * self.n)(*self.h)
-
-    def wait(self, cap):
-        """Block until directory change event triggers or cap seconds elapse."""
-        if not self.h:
-            time.sleep(cap)
-            return list(range(self.n))
-        r = self.k.WaitForMultipleObjects(self.n, self.arr, False, int(cap * 1000))
-        if 0 <= r < self.n:
-            self.k.FindNextChangeNotification(self.arr[r])
-            return [r]
-        if r != 0x102:   # WAIT_FAILED: timed waits from now on
-            self.close()
-            return list(range(self.n))
-        return []
-
-    def close(self):
-        for h in self.h:
-            self.k.FindCloseChangeNotification(h)
-        self.h = []
-
-
 def publish():
     """A new live version (section files, the report's stamp) -> its seq up, every stream wakes; True when it changed."""
     try:
@@ -419,6 +379,7 @@ def collector(srv):   # flow: runs for the server's life (owner 2026-12-03: alwa
 def watcher(srv, cap=60.0):   # flow: runs for the server's life (owner 2026-12-03: always up); srv.done or a restart ends it
     """The server's file events: the section files -> publish (the pages' live event); the code folder -> stale (restart); the Runs
     sources (lib/dash_live.py runs_sources) -> the collector. Each check also runs at the cap (dashboard.port lives outside them)."""
+    from _kit.os_ import DirWatch
     code = osp.join(KIT_DIR, 'kitlib', 'bossy')
     try:
         from bossy.lib.dash_live import runs_sources

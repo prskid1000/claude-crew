@@ -572,3 +572,10 @@ def test_flat_cfg_dir_legacy_fallback(tmp_path):
     (root / 'old' / '.eslintrc.json').write_text('{}')
     assert lint_changed.flat_cfg_dir(str(root), 'web/src/a.ts', 'DFLT') == str(root / 'web')
     assert lint_changed.flat_cfg_dir(str(root), 'old/src/a.ts', 'DFLT') == 'DFLT'
+
+
+def test_java_inc_conf_reads_the_repo_entry_not_the_slot_folder(tmp_path):
+    """A pool slot's folder (falcon-app) is no repos[] name: javaIncremental comes from check_repo's entry, else the folder lookup."""
+    from crafty.lib import check_stamps as cs
+    assert cs.java_inc_conf(str(tmp_path), {'repo': lambda: {'conf': {'javaIncremental': {'fullEvery': 5}}}}) == {'fullEvery': 5}
+    assert cs.java_inc_conf(str(tmp_path), {'repo': lambda: {'conf': None}}) is None   # not a git folder: no fallback hit

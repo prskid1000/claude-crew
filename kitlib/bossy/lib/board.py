@@ -3,8 +3,8 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17 helpers · L340 check · L551 verbs"""
-import json, os, re, sys, time, uuid
+Sections: L17 helpers · L340 check · L548 verbs"""
+import json, os, re, sys, uuid
 import os.path as osp
 from typing import Literal
 
@@ -489,12 +489,9 @@ def _leave(a, d, stale):
             pass
         if not twin:
             wt_pool.remove_pool_waits(la)
-    if paused:   # poll-ok: local pause record, bounded by -Wait minutes
-        until = time.time() + a['wait'] * 60
-        pz = util.active_pause(lr)
-        while pz and time.time() < until:
-            time.sleep(10)
-            pz = util.active_pause(lr)
+    if paused:   # the pauses folder changes on a resume; bounded by -Wait minutes
+        from _kit.os_ import wait_change
+        pz = not wait_change(lambda: not util.active_pause(lr), [paths.kit_path('pauses')], a['wait'] * 60, 10)
         if pz:
             # still paused: a pause, never a stop (kitty-faults-10: the STOP wording made paused agents drop their run)
             print(f'paused ({s}): the pause still holds; end your turn with status paused, your checkpoint is kept; the coordinator\'s '

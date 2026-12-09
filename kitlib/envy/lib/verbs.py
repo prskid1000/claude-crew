@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15 base · L45 value formatting · L93 lane names in shown text · L111 process / lease / pool helpers ·
-  L156 verb helpers · L436 the verb · L554 verb bodies · L785 service verb bodies · L1203 entry verbs"""
+  L156 verb helpers · L443 the verb · L561 verb bodies · L792 service verb bodies · L1210 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -198,38 +198,35 @@ def exit_request(r):
 
 def wait_until(e, st_want, names, sec):
     """Poll status until all named services reach st_want, raising SystemExit(1) on failure or timeout."""
-    global STATUS_SNAP
-    end = time.time() + sec
+    from _kit.os_ import wait_change
     want = list(names) if names else [s['name'] for s in config.env_services(e) if config.managed(s)]
-    while True:
+    why = ['']
+
+    def step():   # a service's start / stop writes the state file: its folder's change wakes it; port and process states: the backstop
+        global STATUS_SNAP
         STATUS_SNAP = _proc_snap()
         bad = [x for x in show_status(e, True)['services'] if x['service'] in want and not _s(x['state']).lower().startswith(st_want.lower())]
-        if not bad:
-            _say(f"[{e}] {', '.join(want)}: {st_want}")
-            return
-        why = ', '.join(f"{x['service']} {_s(x['state'])}" for x in bad)
-        if [x for x in bad if x['state'] == 'failed'] and st_want != 'failed':
-            _say(f'[{e}] failed: {why}')
-            raise SystemExit(1)
-        if time.time() >= end:
-            _say(f'[{e}] not {st_want} after {sec} s: {why} (rerun: none failed)')
-            raise SystemExit(1)
-        _poll(5)
+        why[0] = ', '.join(f"{x['service']} {_s(x['state'])}" for x in bad)
+        return 'ok' if not bad else 'failed' if [x for x in bad if x['state'] == 'failed'] and st_want != 'failed' else None
+    got = wait_change(step, [osp.dirname(state.state_file(e))], sec, 5, backstop=15)
+    if got == 'ok':
+        _say(f"[{e}] {', '.join(want)}: {st_want}")
+        return
+    _say(f'[{e}] failed: {why[0]}' if got else f'[{e}] not {st_want} after {sec} s: {why[0]} (rerun: none failed)')
+    raise SystemExit(1)
 
 
 def wait_request(e, rid):
     """Stream progress lines until request rid completes or -Wait minutes elapse, returning the request dict."""
-    until, said = _now_add(WAIT), None
-    while True:
+    from _kit.os_ import wait_change
+    said, last = [None], {}
+
+    def step():   # the state file's folder changes on each train phase; a done request ends the wait
         st = state.read_state(e)
-        r = next((q for q in st['requests'] if q.get('id') == rid), None)
+        r = last['r'] = next((q for q in st['requests'] if q.get('id') == rid), None)
         if not r:
             raise RuntimeError(f'[{e}] no request {rid}')
         if r.get('status') == 'done':
-            res = r.get('result') or {}
-            rel = ' in release ' + _s(res['release']) if res.get('release') else ''
-            msg = ': ' + _s(res['message']) if res.get('message') else ''
-            print(f"[{e}] {r.get('kind')} {_s(r.get('branch'))} -> {_s(res.get('outcome')).upper()}{rel}{msg}")
             return r
         t = st.get('train') or {}
         if r.get('status') == 'queued':
@@ -237,14 +234,21 @@ def wait_request(e, rid):
         else:
             wf = [x for x in (t.get('waitingFor') or []) if x is not None]
             msg = f"in train {_s(t.get('id'))}: {_s(t.get('phase'))}" + (f" - waiting for {', '.join(map(_s, wf))}" if wf else '')
-        if msg != said:
+        if msg != said[0]:
             print(f"[{e}] {r.get('kind')} {_s(r.get('branch'))}: {msg}")
-            said = msg
-        if _past(until):
-            print(f"[{e}] still {r.get('status')} after {_s(float(WAIT))} min - it keeps going; continue with: envy.py wait -Env {e} -Id {rid}")
-            return r
+            said[0] = msg
         ensure_loop(e)
-        time.sleep(3)
+        return None
+    r = wait_change(step, [osp.dirname(state.state_file(e))], float(WAIT) * 60, 3)
+    if r:
+        res = r.get('result') or {}
+        rel = ' in release ' + _s(res['release']) if res.get('release') else ''
+        msg = ': ' + _s(res['message']) if res.get('message') else ''
+        print(f"[{e}] {r.get('kind')} {_s(r.get('branch'))} -> {_s(res.get('outcome')).upper()}{rel}{msg}")
+        return r
+    r = last['r']
+    print(f"[{e}] still {r.get('status')} after {_s(float(WAIT))} min - it keeps going; continue with: envy.py wait -Env {e} -Id {rid}")
+    return r
 
 
 def all_managed(e):
@@ -253,26 +257,29 @@ def all_managed(e):
 
 def wait_up(e, names, wait=None):
     """Wait until all named managed services become healthy (True), or 3 failures in 30 min / timeout (False)."""
-    until, said = _now_add(WAIT if wait is None else wait), None
-    while True:
+    from _kit.os_ import wait_change
+    said = [None]
+
+    def step():   # a start writes status up / failed to the state file once healthy (procs start_svc): its folder's change wakes it
         st = state.read_state(e)
         down = [n for n in names if config.managed(config.svc(e, n)) and not procs.healthy(e, config.svc(e, n))]
         if not down:
-            return True
+            return 'up'
         sv = lambda n: st['services'].get(n) or {}
         msg = 'waiting for ' + ', '.join(f"{n} ({_s(sv(n).get('status'))})" for n in down) + (f"; train: {_s(st['train'].get('phase'))}" if st.get('train') else '')
-        if msg != said:
+        if msg != said[0]:
             print(f'[{e}] {msg}')
-            said = msg
+            said[0] = msg
         failed = [n for n in down if sv(n).get('status') == 'failed' and len([t for t in (sv(n).get('restarts') or []) if t and (clock.minutes_since(t) or 0) < 30]) >= 3]
         if failed:
             print(f"[{e}] {', '.join(failed)} failed 3 times: see envy.py logs -Env {e} -Service {failed[0]}")
-            return False
-        if _past(until):
-            print(f'[{e}] not up yet after {_s(float(WAIT))} min (it keeps starting): call the same command again to keep waiting')
-            return False
+            return 'failed'
         ensure_loop(e)
-        time.sleep(3)
+        return None
+    got = wait_change(step, [osp.dirname(state.state_file(e))], float(WAIT if wait is None else wait) * 60, 3, backstop=15)
+    if not got:
+        print(f'[{e}] not up yet after {_s(float(WAIT))} min (it keeps starting): call the same command again to keep waiting')
+    return got == 'up'
 
 
 def show_status(env1, json_=None):

@@ -1411,7 +1411,7 @@ def lint(k, g=None, org_terms=None):
             if m and int(m.group(1) or m.group(2)) <= 60:
                 win = '\n'.join(ls[max(0, i - 8):i + 1])
                 if re.search(r'\b(while|for)\b', win) and re.search(rx_call, win) and not re.search(r'poll\.maxSec|backoff|poll-ok|\*\s*2\b|\*\*', win, re.I):
-                    bad('POLL-BACKOFF', f'{f}:{i + 1}', 'a fixed short sleep in a loop that calls the host, ssh or re-reads a file: a local file wakes on its change (kitbag_serve DirWatch), '
+                    bad('POLL-BACKOFF', f'{f}:{i + 1}', 'a fixed short sleep in a loop that calls the host, ssh or re-reads a file: a local file wakes on its change (_kit/os_.py wait_change), '
                         'a remote one backs off (double up to poll.maxSec, reset on a change), or mark the loop "# poll-ok: <why>"')
             if f.startswith('kitlib/bossy/') and re.search(r'\bos\.walk\(', line) and not re.search(r'walk-ok|dn\[:\]', '\n'.join(ls[i:i + 4])) \
                     and re.search(r'qa-runs|\bwork\b|\bcache\b|\blanes\b|\baudit\b|kit_path\(|\brt\b', line):

@@ -10,7 +10,7 @@ Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html t
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
 Sections: L26 helpers · L161 land · L194 reap · L209 builds · L298 supervise · L1046 shells · L1478 page · L2498 release ·
-  L2604 lines · L2645 cleanup · L2776 launch · L2901 pause · L3172 origin · L3214 page assets
+  L2604 lines · L2645 cleanup · L2776 launch · L2901 pause · L3176 origin · L3218 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -3099,13 +3099,17 @@ def complete_pause(pf, wait):
     """Wait for agents to stop safely, run stop-learn, stop local env, and transition pause state to paused unless resumed."""
     from bossy.lib import hooks
     rec = jsonio.read_json(pf) or {}
-    until = time.time() + 60 * float(wait)
     resumed = lambda: (jsonio.read_json(pf) or {}).get('state') == 'resumed'
-    while True:   # poll-ok: local pause file, bounded by wait minutes
-        opn = pause_open(rec)
-        if not [a for a in opn if not pause_safe(a, rec.get('at'))] or time.time() >= until or resumed():
-            break
-        time.sleep(15)
+    from _kit.os_ import wait_change
+    seen = {}
+
+    def settled():   # every agent left or safe, or a resume: the pause file or a checkpoint changing wakes it
+        seen['opn'] = pause_open(rec)
+        return not [a for a in seen['opn'] if not pause_safe(a, rec.get('at'))] or resumed()
+    dirs = {osp.dirname(pf)} | {osp.dirname(paths.checkpoint_file(str(a.get('agent') or ''), str(a.get('run') or ''))) for a in rec.get('agents') or []}
+    # poll-ok: the 15 s backstop: the shared board folder wakes on every beat; a build ending or a worktree turning clean has no event
+    wait_change(settled, sorted(x for x in dirs if osp.isdir(x)), 60 * float(wait), 15, backstop=15)
+    opn = seen.get('opn') or []
     if resumed():
         return [f'pause {pf} was resumed meanwhile: nothing stopped']
     out = []

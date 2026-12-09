@@ -5,7 +5,7 @@ the due lines to <cache>/supervise-wake.json; tick.py --wait prints them.
 Usage: imported by bossy.lib.supervise and tick.py (no CLI). Exit codes: none (library).
 Sections: L18 keys · L32 acts · L75 wake file · L97 waiter
 """
-import datetime, json, os, re, time
+import datetime, json, os, re
 import os.path as osp
 
 from _kit import jsonio, paths, proc
@@ -110,16 +110,14 @@ def wait(poll=2.0, max_seconds=12 * 3600, since=None, out=print):
     me = {'pid': os.getpid(), 'start': proc.pid_start(os.getpid()), 'at': paths.kit_stamp()}
     jsonio.write_atomic(wf, json.dumps(me))
     try:
+        from _kit.os_ import wait_change
         seq0 = read_wake()[0] if since is None else int(since)
-        t_end = time.time() + max_seconds
-        while time.time() < t_end:
-            seq, lines = read_wake()
-            if seq > seq0 and lines:
-                for x in lines:
-                    out(x)
-                out(f'WAKE seq {seq}: re-arm with python -X utf8 <kit>/kitlib/bossy/tick.py --wait --since {seq}')
-                return 0
-            time.sleep(poll)
+        got = wait_change(lambda: (lambda w: w if w[0] > seq0 and w[1] else None)(read_wake()), [osp.dirname(wake_file())], max_seconds, poll)
+        if got:   # the wake file's folder changes when the tick writes it
+            for x in got[1]:
+                out(x)
+            out(f'WAKE seq {got[0]}: re-arm with python -X utf8 <kit>/kitlib/bossy/tick.py --wait --since {got[0]}')
+            return 0
         out(f'WAITER expired after {int(max_seconds)} s: re-arm (tick.py --wait)')
         return 0
     finally:
