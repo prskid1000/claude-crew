@@ -10,8 +10,8 @@ Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html t
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
 Sections: L27-159 helpers · L162-192 land · L195-207 reap · L210-296 builds · L299-1044 supervise · L1047-1476 shells ·
-  L1479-2496 page · L2499-2602 release · L2605-2643 lines · L2646-2774 cleanup · L2777-2899 launch · L2902-3174 pause ·
-  L3177-3216 origin · L3219-3516 page assets
+  L1479-2496 page · L2499-2602 release · L2605-2644 lines · L2647-2777 cleanup · L2780-2902 launch · L2905-3177 pause ·
+  L3180-3219 origin · L3222-3519 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -2604,8 +2604,9 @@ def release_agent(agents, reason='agent finished', session=''):
 
 # ---- lines: board show and recover
 def board_lines_resources():
-    """Format active QA seats and local-env leases for board show."""
-    out = []
+    """Format active QA seats, kit test slots and local-env leases for board show."""
+    from _kit import test_slots
+    out = test_slots.lines()
     for o in _json_files(osp.join(paths.kit_path('qa-seats'), 'seats')):
         out.append(f"  seat: {o.get('agent')} {o.get('kind')} {o.get('need')} GB since {o.get('since')}{' (holder gone)' if util.holder_alive(o) is False else ''}")
     for ev in local_env_status():
@@ -2649,7 +2650,9 @@ def _cn(ctx):
 
 
 def cleanup_resources(ctx):
-    """Clean up holderless test browsers, idle/surplus browser profiles, and idle daemons."""
+    """Clean up holderless test browsers, idle/surplus browser profiles, idle daemons and broken kit test slots."""
+    from _kit import test_slots
+    test_slots.prune(ctx.gone)
     now = _cn(ctx)
     profiles = paths.kit_path('chrome-profiles')
     rx = re.compile(r'(?i)^(chrome|msedge|chromium(-browser)?|chrome-headless-shell|headless_shell|google chrome|microsoft edge|firefox|MiniBrowser|WebKitWebProcess)(\.exe)?$')

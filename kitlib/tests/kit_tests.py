@@ -8,11 +8,11 @@ Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker c
  full-run ask): the idle run runs the full suite at its next beat. A pick or --area run reuses an area
  green on a tree whose differences it does not touch (the push gate's rule: kit_admin.reusable_areas), a --set run one whose newest run on this exact
  tree passed ("cached PASS <tree>"); a pick stops at the first failure (-x); a chunked pick runs its real smokes once, in chunk 1.
- One run at a time: slots in <state>/kit-tests (run.lock.N), a wide run takes all; queued 60 min -> exit 3.
+ Test slots (_kit/test_slots.py, kitTests.slots machine-wide): one per xdist worker, the land train first; queued 60 min -> exit 3.
 Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WARN when your folder is another kit checkout), the picked areas and why, per area "== <area> (<s> s): N passed[, M failed][, K pending]" (a failed area: its first 40 failure lines, all with --detail; the rest in kit-tests-last.txt), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total.
  pytest's temp is <runtime>/tmp/kit-tests/<run> (--basetemp; removed on a pass, a failed run's kept FAIL_TEMP_HOURS); its kit copies link
- their .py / .pyc from <runtime>/tmp/kit-test-files (KIT_TESTS_STORE, one file per content, conftest.py store_link); git kit templates
- are pooled per tree in <runtime>/tmp/kit-test-git (KIT_TESTS_TREE, conftest.py git_pool_template: refreshed by changed files; idle ones pruned to 2 per push value, live runs' kept).
+ their .py / .pyc from <runtime>/tmp/kit-test-files (KIT_TESTS_STORE, one file per content, conftest.py store_link); each worker's
+ kit copies and git kit live in its test slot (KIT_TESTS_SLOTS; git_kit: a checkout reset to KIT_TESTS_TREE, conftest.py slot_git).
  Every run writes <runtime>/logs/kit-tests-last.txt, the area receipt <runtime>/logs/kit-tests-areas.jsonl (the pre-push gate reads it) and the
  history (kitbag.py tests record); a failed area keeps <runtime>/logs/kit-tests-fail/<area>-<yyyyMMdd-HHmmss>-<pid>.txt (newest 20): header, slot
  holders, per-check seconds / result / name, output. Not ported from kit_tests.py: TEST-WRITE (kit copies hard-link read-only .py / git objects; KitTemplate.check guards writes), coverage (KIT_COV_DIR).
@@ -135,11 +135,11 @@ def smoke_areas(ids, areas, have):
     return [p for p in areas if any(f.split('/')[2] in folders for f in have.get(p, []))]
 
 
-def pytest_args(areas, files, markers, slow, detail, junit, first_fail=False, basetemp=''):
+def pytest_args(areas, files, markers, slow, detail, junit, first_fail=False, basetemp='', workers=0):
     """The pytest command line: the area files (or -m markers), xdist by file, junit xml for the result tables; first_fail: -x;
-    basetemp: the run's own temp folder (run_temp), never the OS temp's pytest-of-<user>."""
+    basetemp: the run's own temp folder (run_temp), never the OS temp's pytest-of-<user>; workers: one per test slot held."""
     args = [sys.executable, '-X', 'utf8', '-m', 'pytest', '-q', '-rfE', '-p', 'no:randomly', f'--junitxml={junit}', '--tb=short', '--dist', 'loadfile',
-            '-n', os.environ.get('KIT_TESTS_WORKERS', 'auto')] + (['-x'] if first_fail else []) + ([f'--basetemp={basetemp}'] if basetemp else [])
+            '-n', str(workers) if workers else os.environ.get('KIT_TESTS_WORKERS', 'auto')] + (['-x'] if first_fail else []) + ([f'--basetemp={basetemp}'] if basetemp else [])
     if not slow:
         args += ['-m', 'not slow' if not markers else f'({" or ".join(markers)}) and not slow']
     elif markers:
@@ -181,64 +181,42 @@ def run_pytest(args, out, beat=30, **kw):
 
 # ---- slots
 class Slots:
-    """run.lock.N files in the state dir (the old script names): a normal run holds one of kitTests.parallel, a wide run all 4, in order; queued
-    over KIT_TESTS_QUEUE_MINUTES (60) -> QUEUED-SKIP exit 3."""
-    TOP = 4
+    """The run's test slots (_kit/test_slots.py: kitTests.slots machine-wide, one xdist worker each): the land train (branch kit/train) first,
+    an agent run up to KIT_TESTS_WORKERS (default: all it may take), one at RAM >= supervise.ramCleanupPct, a wide run alone; queued over
+    KIT_TESTS_QUEUE_MINUTES (60) -> QUEUED-SKIP exit 3."""
 
-    def __init__(self, directory, wide):
-        self.dir, self.wide, self.held, self.slot, self.par = directory, wide, [], 0, 1
+    def __init__(self, tree, wide):
+        self.tree, self.wide, self.held, self.dirs, self.slot, self.par = tree, wide, [], [], 0, 1
 
     def take(self, say=print):
-        from mysqld import _FileLock
-        os.makedirs(self.dir, exist_ok=True)
+        from _kit import test_slots
+        branch = subprocess.run(['git', '-C', KIT, 'rev-parse', '--abbrev-ref', 'HEAD'], capture_output=True, text=True).stdout.strip()
+        kind = 'train' if branch == 'kit/train' else 'wide' if self.wide else 'agent'
+        self.par = test_slots.count()
+        w = os.environ.get('KIT_TESTS_WORKERS', '')
+        want = 1 if w == '0' else int(w) if w.isdigit() else self.par   # 0: no xdist, one slot
         ram = ram_used_pct()
-        self.par = max(1, min(self.TOP, int(param('kitTests.parallel', 3))))
         if ram is not None and ram >= param('supervise.ramCleanupPct', 85):
-            self.par = 1
+            want = 1
             say(f'kit-tests: RAM {int(ram)}% used (supervise.ramCleanupPct): 1 slot')
-        qmax = float(os.environ.get('KIT_TESTS_QUEUE_MINUTES') or 60)
-        since, told = time.time(), False
-        while True:
-            if self.wide:   # slots in order (two wide runs never deadlock); held ones stay held
-                for i in range(len(self.held) + 1, self.TOP + 1):
-                    lk = _FileLock(osp.join(self.dir, f'run.lock.{i}'))
-                    if not lk.try_take():
-                        break
-                    self.held.append(lk)
-                if len(self.held) == self.TOP:
-                    break
-            else:
-                for i in range(1, self.par + 1):
-                    lk = _FileLock(osp.join(self.dir, f'run.lock.{i}'))
-                    if lk.try_take():
-                        self.held, self.slot = [lk], i
-                        break
-                if self.slot:
-                    break
-            if not told:
-                told = True
-                say(f'kit-tests: queued: {"a wide run waits for all %d slots" % self.TOP if self.wide else "all %d slots busy" % self.par}')
-            if (time.time() - since) / 60 > qmax:
-                say(f'kit-tests: QUEUED-SKIP other runs held the slots {qmax:g} min: nothing ran, rerun later')
-                raise SystemExit(3)
-            time.sleep(2)
-        for i in (range(1, self.TOP + 1) if self.wide else [self.slot]):
-            with open(osp.join(self.dir, f'run.lock.{i}.holder'), 'w', encoding='utf-8') as fh:
-                fh.write(f'pid {os.getpid()}, {KIT}, since {datetime.datetime.now():%H:%M:%S}')
-        say(f'kit-tests: {"all %d slots (wide run, alone)" % self.TOP if self.wide else "slot %d of %d" % (self.slot, self.par)}, queue wait {int(time.time() - since)} s')
+        since, qmax = time.time(), float(os.environ.get('KIT_TESTS_QUEUE_MINUTES') or 60)
+        got = test_slots.acquire(kind, want, self.tree, KIT, qmax, say)
+        if got is None:
+            say(f'kit-tests: QUEUED-SKIP other runs held the test slots {qmax:g} min: nothing ran, rerun later')
+            raise SystemExit(3)
+        self.held, self.slot = got, got[0]
+        self.dirs = [test_slots.slot_dir(s) for s in got]
+        say(f"kit-tests: {kind} run, test slot(s) {','.join(map(str, got))} of {self.par}, queue wait {int(time.time() - since)} s")
 
     def release(self):
-        for lk in self.held:
-            lk.release()
+        if self.held:
+            from _kit import test_slots
+            test_slots.release(self.held)
         self.held = []
 
     def holders(self):
-        out = []
-        for i in range(1, self.TOP + 1):
-            with contextlib.suppress(OSError):
-                with open(osp.join(self.dir, f'run.lock.{i}.holder'), encoding='utf-8') as fh:
-                    out.append(f'run.lock.{i}.holder: {fh.read().strip()}')
-        return out
+        from _kit import test_slots
+        return test_slots.lines()
 
 
 def ram_used_pct():
@@ -566,17 +544,16 @@ def run(argv=None, out=print):
         smokes = real_smokes(files, skip={f for a in reused for f in have[a]}) if kind == 'pick' else {}
     for a, ids in smokes.items():
         out(f'  real smoke {a}: {len(ids)} test(s) of a picked marker folder (never counted as an area pass)')
-    main = __import__('_kit.paths', fromlist=['x']).main_clone(KIT)
     slots = None
     if not os.environ.get('KIT_TESTS_RUNNER_OUTER'):
-        slots = Slots(osp.join(main, '.state', 'kit-tests'), wide=wide_ok())
+        slots = Slots(tree, wide=wide_ok())
         slots.take(out)
     roots0, ram0 = drive_roots(), ram_used_pct()
     rt = run_temp()
     junit = osp.join(rt, 'junit.xml')
-    env = {**os.environ, 'PYTHONPATH': os.pathsep.join(filter(None, [osp.join(KIT, 'kitlib'), PYTESTS, os.environ.get('PYTHONPATH')])), 'KIT_TESTS_RUNNER': str(os.getpid()), 'KIT_TESTS_STORE': osp.join(osp.dirname(osp.dirname(rt)), 'kit-test-files'), 'KIT_TESTS_TREE': tree or '', 'GIT_CEILING_DIRECTORIES': os.pathsep.join(filter(None, [rt, os.environ.get('GIT_CEILING_DIRECTORIES')]))}   # a test's tmp dir never resolves to the kit's repo
+    env = {**os.environ, 'PYTHONPATH': os.pathsep.join(filter(None, [osp.join(KIT, 'kitlib'), PYTESTS, os.environ.get('PYTHONPATH')])), 'KIT_TESTS_RUNNER': str(os.getpid()), 'KIT_TESTS_STORE': osp.join(osp.dirname(osp.dirname(rt)), 'kit-test-files'), 'KIT_TESTS_TREE': tree or '', 'KIT_TESTS_SLOTS': os.pathsep.join(slots.dirs) if slots else '','GIT_CEILING_DIRECTORIES': os.pathsep.join(filter(None, [rt, os.environ.get('GIT_CEILING_DIRECTORIES')]))}   # a test's tmp dir never resolves to the kit's repo
     try:
-        proc = run_pytest(pytest_args(areas, files + [i for ids in smokes.values() for i in ids], markers, o.slow, o.detail, junit, first_fail=kind == 'pick', basetemp=osp.join(rt, 'tmp')), out, cwd=KIT, env=env)
+        proc = run_pytest(pytest_args(areas, files + [i for ids in smokes.values() for i in ids], markers, o.slow, o.detail, junit, first_fail=kind == 'pick', basetemp=osp.join(rt, 'tmp'), workers=len(slots.dirs) if slots and os.environ.get('KIT_TESTS_WORKERS') != '0' else 0), out, cwd=KIT, env=env)
     finally:
         if slots:
             slots.release()

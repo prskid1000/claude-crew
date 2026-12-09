@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers live in supervise_resources (`write_
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22-139 helpers · L142-250 gate · L253-338 waits · L341-461 cpu · L464-1341 writes (owner 2026-11-18 ·
-  L1344-1397 flags · L1400-1553 shells · L1556-1637 parity + faults · L1640-3548 cards · L3551-3833 page assets
+  L1344-1397 flags · L1400-1553 shells · L1556-1637 parity + faults · L1640-3555 cards · L3558-3840 page assets
 """
 import datetime, html, json, os, re, sys, time
 import os.path as osp
@@ -2052,7 +2052,8 @@ def machine_top(h, gs, nw, mem_pct, mem_free, total_gb, floor):
         except Exception:   # no models config: no tile
             return None
     from crafty.lib import local_model
-    lms, roc = opt(local_model.local_model_seats), opt(local_model.run_on_counts)
+    from _kit import test_slots
+    lms, roc, tsl = opt(local_model.local_model_seats), opt(local_model.run_on_counts), opt(test_slots.status)
     mp = num(mem_pct) if mem_pct is not None else None
     ts = [{'v': fm(mem_pct), 'u': '%', 'l': 'RAM used', 't': 'act' if mp is not None and mp >= 90 else ('watch' if mp is not None and mp >= 75 else None)},
           {'v': round(num(gs.get('running'))) if gs else fm(nw.get('gr')), 'l': 'builds running'}, {'v': gq, 'l': 'builds queued', 't': 'watch' if gq >= 6 else None},
@@ -2062,6 +2063,12 @@ def machine_top(h, gs, nw, mem_pct, mem_free, total_gb, floor):
         hl = lms.get('holders') or []
         ts.append({'v': f"{ps(lms.get('used'))} / {ps(lms.get('max'))}", 'l': f"local model seats · {ps(lms.get('mode'))}", 't': 'watch' if num(lms.get('used')) >= num(lms.get('max')) else None,
                    'tip': f"local model seats: clients on the local model server now (crafty.py local, lease local-model) of models.local.maxConcurrent {ps(lms.get('max'))}; mode {ps(lms.get('mode'))} (models.mode; KIT_MODEL_MODE in a session crafty.py local started){': ' + ', '.join(hl) if hl else ''}"})
+    if tsl:
+        rows = [f"slot {r['slot']} {r['kind']} {ps(r['branch'] or r['holder'])} tree {ps(r['tree'])} {ps(r['ageMin'])} min" + (f" (runner gone, freed in {r['graceLeft']} min)" if r['graceLeft'] is not None else '')
+                for r in tsl['rows']]
+        q = tsl['queued']
+        ts.append({'v': f"{tsl['used']} / {tsl['max']}", 'l': 'kit test slots' + (f' · {q} queued' if q else ''), 't': 'watch' if q else None,
+                   'tip': f"kit test slots (kitTests.slots; _kit/test_slots.py): one kit_tests.py worker each, the land train first{': ' + '; '.join(rows) if rows else ''}"})
     if roc:
         fb = roc.get('fallbacks')
         ts.append({'v': f"{ps(roc.get('local'))} / {ps(roc.get('cloud'))}", 'l': f"runOn local / cloud{f' · {ps(fb)} fallbacks 24 h' if fb else ''}", 't': 'watch' if fb else None,

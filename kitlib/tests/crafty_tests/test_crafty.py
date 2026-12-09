@@ -463,13 +463,12 @@ def test_guard_adapter_note(tmp_path):
 
 # ---- lib
 @pytest.mark.real   # the area's smoke: a real git kit and its linked worktree
-def test_lib_linked_worktree(git_kit, monkeypatch, tmp_path):
+def test_lib_linked_worktree(git_kit, monkeypatch):
     import _kit.config, _kit.paths
     fetch = kitfn('_kit.host', 'git_fetch', 'core')
     main = git_kit()
     set_json(osp.join(main, 'skills', 'crafty', 'kit.local.json'), {'tracker': {'type': 'jira'}, 'zz': [{'p': 'q'}]})
-    lw = tmp_path / 'main kit wt' / '.claude'
-    git(main, 'worktree', 'add', '-q', '-b', 'lw', str(lw))
+    lw = git_kit.linked(main)   # the slot's one linked worktree, reset (a fresh `worktree add` wrote 10.7 MB per run)
     git(main, 'remote', 'remove', 'origin')   # git_kit adds a reachable bare origin; this check needs none
     monkeypatch.setattr(_kit.paths, 'KIT_DIR', str(lw))
     _kit.config.reload()
