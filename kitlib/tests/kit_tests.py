@@ -6,7 +6,8 @@ Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker c
  rule-full-near (owner 2026-12-01, 2026-12-04): --full, --set, --marker and over kitTests.maxAreas areas left to run (a pick: --area chunks of that many, in turn) run only with
  KIT_TESTS_WIDE=idle (the idle run) or KIT_TESTS_WIDE=1 outside an agent session (no CLAUDECODE); else exit 2. --ask-full (the coordinator, on the owner's
  full-run ask): the idle run runs the full suite at its next beat. A pick or --area run reuses an area
- green on a tree whose differences it does not touch (the push gate's rule: kit_admin.reusable_areas); a pick stops at the first failure (-x).
+ green on a tree whose differences it does not touch (the push gate's rule: kit_admin.reusable_areas), a --set run one whose newest run on this exact
+ tree passed ("cached PASS <tree>"); a pick stops at the first failure (-x); a chunked pick runs its real smokes once, in chunk 1.
  One run at a time: slots in <state>/kit-tests (run.lock.N), a wide run takes all; queued 60 min -> exit 3.
 Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WARN when your folder is another kit checkout), the picked areas and why, per area "== <area> (<s> s): N passed[, M failed][, K pending]" (a failed area: its first 40 failure lines, all with --detail; the rest in kit-tests-last.txt), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total.
  pytest's temp is <runtime>/tmp/kit-tests/<run> (--basetemp; removed on a pass, a failed run's kept FAIL_TEMP_HOURS); its kit copies link
@@ -104,16 +105,16 @@ def pick(kit=KIT):
     return list(data.get('areas') or []), list(data.get('why') or []), data.get('changed'), data.get('base')
 
 
-def real_smokes(files, py_root=PYTESTS):
-    """The `real` tests (@pytest.mark.real, a module pytestmark) of each marker folder a picked file sits in, outside the picked files:
-    a change to an area's code runs its wiring smoke too (owner 2026-12-04) -> {area: [node id]}."""
+def real_smokes(files, py_root=PYTESTS, skip=()):
+    """The `real` tests (@pytest.mark.real, a module pytestmark) of each marker folder a picked file sits in, outside the picked files and skip
+    (a reused area's: green on this tree): a change to an area's code runs its wiring smoke too (owner 2026-12-04) -> {area: [node id]}."""
     import ast
     out, slow = {}, bool(os.environ.get('KIT_TESTS_SLOW'))
     for m in sorted({f.split('/')[2] for f in files if f.count('/') >= 3}):
         d = osp.join(py_root, m)
         for f in sorted(os.listdir(d)) if osp.isdir(d) else []:
             rel = f'kitlib/tests/{m}/{f}'
-            if not (f.startswith('test_') and f.endswith('.py')) or rel in files:
+            if not (f.startswith('test_') and f.endswith('.py')) or rel in files or rel in skip:
                 continue
             with open(osp.join(d, f), encoding='utf-8') as fh:
                 tree = ast.parse(fh.read())
@@ -386,15 +387,35 @@ def reusable(tree, areas, kit=KIT):
         return []
 
 
+def same_tree_passes(tree, areas, logs=None):
+    """The idle essential run's cache: areas whose newest real run (not a reuse) on exactly this tree passed; [] when unknown."""
+    if not tree:
+        return []
+    last = {}
+    with contextlib.suppress(OSError, ValueError):
+        with open(osp.join(logs or logs_dir(), 'kit-tests-areas.jsonl'), encoding='utf-8') as fh:
+            for line in fh:
+                r = json.loads(line) if line.strip() else {}
+                if r.get('tree') == tree and isinstance(r.get('areas'), dict):
+                    last.update({a: v for a, v in r['areas'].items() if a not in (r.get('reused') or [])})
+    return [a for a in areas if last.get(a) == 'pass']
+
+
 def write_receipt(logs, tree, clean, branch, state, keep=500, reused=()):
-    """One row {at, tree, clean, branch, areas, reused}: reused areas are copied passes the push gate never counts as a run."""
+    """One row {at, tree, clean, branch, areas, reused}: reused areas are copied passes the push gate never counts as a run.
+    Appended; cut to the newest keep rows once over keep + 10 % (a whole rewrite per run wrote 150 KB each)."""
     f = osp.join(logs, 'kit-tests-areas.jsonl')
     rec = json.dumps({'at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'tree': tree, 'clean': clean, 'branch': branch, 'areas': state,
                       **({'reused': sorted(reused)} if reused else {})}, separators=(',', ':'))
-    old = []
+    text = ''
     with contextlib.suppress(OSError):
         with open(f, encoding='utf-8') as fh:
-            old = fh.read().splitlines()
+            text = fh.read()
+    old = text.splitlines()
+    if len(old) < keep + max(1, keep // 10):
+        with open(f, 'a', encoding='utf-8', newline='\n') as fh:
+            fh.write(('\n' if text and not text.endswith('\n') else '') + rec + '\n')   # a torn last line stays its own line
+        return
     with open(f, 'w', encoding='utf-8', newline='\n') as fh:
         fh.write('\n'.join((old + [rec])[-keep:]) + '\n')
 
@@ -426,13 +447,14 @@ def run_chunks(areas, o, out, runner=None):
     """An impact pick over kitTests.maxAreas: --area runs of at most that many areas, in turn (each counts for the push gate); -> the first non-zero exit, else 0.
     A red area stops the pick; a run-level failure only (TEST-MYSQLD, TEST-ROOT: every area green) runs the later chunks too."""
     n, runner = max(1, int(param('kitTests.maxAreas', 10))), runner or run
-    flags = ['--smoke', *(f for f, on in (('--slow', o.slow), ('--detail', o.detail)) if on)]   # --smoke: each chunk keeps the pick's real smokes
+    flags = [f for f, on in (('--slow', o.slow), ('--detail', o.detail)) if on]
     chunks = [areas[i:i + n] for i in range(0, len(areas), n)]
     first = 0
     for i, chunk in enumerate(chunks, 1):
         out(f'chunk {i} of {len(chunks)} (kitTests.maxAreas {n}): {",".join(chunk)}')
         seen = []
-        code = runner(['--area', ','.join(chunk), *flags], lambda s, seen=seen: (seen.append(str(s)), out(s))[1])
+        smoke = ','.join(areas) if i == 1 else ''   # the pick's real smokes once, in chunk 1 (each chunk ran them: 54-69 s kit copies twice)
+        code = runner(['--area', ','.join(chunk), '--smoke', smoke, *flags], lambda s, seen=seen: (seen.append(str(s)), out(s))[1])
         run_level = code == 1 and any(re.match(r'TEST-(MYSQLD|ROOT) ', x) for x in seen) and not any(
             re.match(r'== .*(failed|no test result|stopped)', x) for x in seen)
         if code and not run_level:
@@ -453,7 +475,7 @@ def run(argv=None, out=print):
     ap.add_argument('--detail', action='store_true')
     ap.add_argument('--detached', action='store_true')
     ap.add_argument('--ask-full', action='store_true')
-    ap.add_argument('--smoke', action='store_true', help=argparse.SUPPRESS)   # run_chunks: an --area chunk of a pick
+    ap.add_argument('--smoke', default=None, help=argparse.SUPPRESS)   # run_chunks: an --area chunk of a pick; the areas whose real smokes it runs ('': none)
     try:
         o = ap.parse_args(argv)
     except SystemExit as e:
@@ -463,7 +485,7 @@ def run(argv=None, out=print):
         return 0
     if o.slow:
         os.environ['KIT_TESTS_SLOW'] = '1'
-    if not o.smoke:   # a chunk of a pick: printed once by the pick
+    if o.smoke is None:   # a chunk of a pick: printed once by the pick
         out(root_line())
     have = area_files()
     full = o.full or 'all' in o.area or o.set_ == 'all' or (bool(os.environ.get('KIT_TESTS_FULL')) and not o.area and not o.set_ and not o.marker)
@@ -513,10 +535,12 @@ def run(argv=None, out=print):
         return 0
     started = time.time()
     tree, clean = work_tree()
-    narrow = kind in ('pick', 'area')   # the idle run's wide runs run every area to its end
-    reused = reusable(tree, areas) if narrow else []
-    if reused:
+    narrow = kind in ('pick', 'area')   # the idle run's wide runs run every area to its end; its essential set skips exact repeats only
+    reused = reusable(tree, areas) if narrow else same_tree_passes(tree, areas) if kind == 'set' else []
+    if reused and narrow:
         out(f'reused: {len(reused)} area(s) green on a tree whose differences none of them touch (the push gate\'s rule): {",".join(reused)}')
+    elif reused:
+        out(f'reused: {len(reused)} area(s): cached PASS {tree[:8]} (their newest run on this exact tree passed): {",".join(reused)}')
     areas = [a for a in areas if a not in reused]
     msg = refuse_wide(False, '', len(areas), False) if narrow else ''
     if msg and kind == 'pick':   # the refusal's own advice, done here (6x friction: agents split picks by hand)
@@ -531,7 +555,10 @@ def run(argv=None, out=print):
         out(f'0 failure(s) in 0 area(s), {len(reused)} reused')
         return 0
     files = sorted({f for a in areas for f in have[a]})
-    smokes = real_smokes(files) if kind == 'pick' or o.smoke else {}
+    if o.smoke is not None:
+        smokes = real_smokes(sorted({f for a in o.smoke.split(',') if a in have for f in have[a]}))
+    else:
+        smokes = real_smokes(files, skip={f for a in reused for f in have[a]}) if kind == 'pick' else {}
     for a, ids in smokes.items():
         out(f'  real smoke {a}: {len(ids)} test(s) of a picked marker folder (never counted as an area pass)')
     main = __import__('_kit.paths', fromlist=['x']).main_clone(KIT)

@@ -38,6 +38,7 @@ def test_real_smokes_of_the_picked_marker_folders_only(kt, tmp_path):
         (tmp_path / d / f).write_text(src)
     assert kt.real_smokes(['kitlib/tests/core/test_a.py'], str(tmp_path)) == {'b': ['kitlib/tests/core/test_b.py::test_w'], 'c': ['kitlib/tests/core/test_c.py']}
     assert kt.real_smokes(['kitlib/tests/core/test_b.py'], str(tmp_path)) == {'c': ['kitlib/tests/core/test_c.py']}
+    assert kt.real_smokes(['kitlib/tests/core/test_a.py'], str(tmp_path), skip={'kitlib/tests/core/test_c.py'}) == {'b': ['kitlib/tests/core/test_b.py::test_w']}   # a reused area's
     (tmp_path / 'core' / 'test_s.py').write_text('import pytest\n@pytest.mark.slow\n@pytest.mark.real\ndef test_z():\n    pass\n')
     assert 's' not in kt.real_smokes(['kitlib/tests/core/test_a.py'], str(tmp_path))   # deselected without --slow: no result read as red (tidy-19 batch B)
     have = {'a': ['kitlib/tests/core/test_a.py'], 'd': ['kitlib/tests/refs/test_d.py']}
@@ -60,7 +61,7 @@ def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):   # tidy-19: 6x fri
     monkeypatch.setenv('KIT_PARAM_KITTESTS_MAXAREAS', '2')
     calls, o = [], types.SimpleNamespace(slow=False, detail=True)
     assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or 0) == 0
-    assert calls == [['--area', 'a,b', '--smoke', '--detail'], ['--area', 'c,d', '--smoke', '--detail'], ['--area', 'e', '--smoke', '--detail']]   # --smoke: the pick's real smokes
+    assert calls == [['--area', 'a,b', '--smoke', 'a,b,c,d,e', '--detail'], ['--area', 'c,d', '--smoke', '', '--detail'], ['--area', 'e', '--smoke', '', '--detail']]   # the pick's real smokes once
     calls.clear()
     assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or 1) == 1 and len(calls) == 1   # stops at the first red chunk
 
@@ -132,11 +133,14 @@ def test_failed_area_log_write_error_is_a_line_never_a_failure(kt, tmp_path):
     assert msg.startswith('failed area log not written: ')
 
 
-def test_receipt_keeps_the_newest_500_rows(kt, tmp_path):
-    for i in range(3):
-        kt.write_receipt(str(tmp_path), 'tree' + str(i), True, 'main', {'a': 'pass'}, keep=2)
-    rows = [json.loads(x) for x in (tmp_path / 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()]
-    assert [r['tree'] for r in rows] == ['tree1', 'tree2'] and rows[0]['areas'] == {'a': 'pass'}
+def test_receipt_appends_then_keeps_the_newest_rows(kt, tmp_path):   # a whole rewrite per run: 150 KB each
+    rows = lambda: [json.loads(x)['tree'] for x in (tmp_path / 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()]
+    for i in range(11):
+        kt.write_receipt(str(tmp_path), f't{i}', True, 'main', {'a': 'pass' if i else 'fail', 'b': 'pass'}, keep=10, reused=['b'] if i == 2 else ())
+    assert rows() == [f't{i}' for i in range(11)]   # under keep + 10 %: appended
+    assert kt.same_tree_passes('t2', ['a', 'b', 'c'], str(tmp_path)) == ['a'] and kt.same_tree_passes('t0', ['a'], str(tmp_path)) == []   # a reuse is no run
+    kt.write_receipt(str(tmp_path), 't11', True, 'main', {'a': 'pass'}, keep=10)
+    assert rows() == [f't{i}' for i in range(2, 12)]
 
 
 def test_run_temp_is_kit_owned_and_old_kept_ones_pruned(kt, tmp_path, monkeypatch):
