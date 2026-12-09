@@ -74,6 +74,12 @@ def _jira(method, uri, body):
     return {}
 
 
+def test_failed_checks_keep_two_defects_under_one_id():   # tidy-22: bugbrief listed X1 once for two packages
+    new = '## Failed\n### X1 — Packages T4\n**Saw:** a\n### X1 — Packages T2\n**Saw:** b\n'
+    old = '## Failed\n### X1 — Packages T4 (FAIL)\n**Saw:** older\n'
+    assert [(c['screen'], c['saw']) for c in T.failed_checks([new, old])] == [('Packages T4', 'a'), ('Packages T2', 'b')]
+
+
 def test_tracker_jira_requests(tr, monkeypatch):
     monkeypatch.setenv('JIRA_BASE_URL', 'https://j.example/')
     monkeypatch.setenv('JIRA_EMAIL', 'e@x')

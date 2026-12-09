@@ -1,6 +1,13 @@
 // ---- args: the run's input, checked
 // args, outcome: crafty templates.md "buildy.js args"
-const A0 = (() => { try { return (typeof args === 'string' ? JSON.parse(args) : args) || {} } catch { throw new Error('args: not JSON; pass the args object (templates.md "buildy.js args"), e.g. the content of briefy\'s <brief>.args.json') } })()   // a large object can arrive as its JSON text
+const ARG0 = (() => { try { return (typeof args === 'string' ? JSON.parse(args) : args) || {} } catch { throw new Error('args: not JSON; pass the args object (templates.md "buildy.js args"), e.g. the content of briefy\'s <brief>.args.json') } })()   // a large object can arrive as its JSON text
+// {argsFile} alone: a steppy reads the file; launch -Self -Canon (record-args) then checks the copy against it
+const fileArgs = async (a) => { const r = await agent1(`STEP: Read ${a.argsFile} with the Read tool (a relative path is from the workspace root) and return ok=true with output = its whole content, byte for byte, nothing else; not found or not JSON: ok=false, output = the error.`,
+ { label: 'read-args', phase: 'Build', schema: OK_SCHEMA, agentType: 'steppy', model: TIERS.balanced, effort: 'low' }).catch((e) => ({ ok: false, output: String(e.message || e) }))
+ let j; try { j = JSON.parse(unwrap(r && r.output)) } catch { }
+ if (!r || !r.ok || !j || typeof j !== 'object' || Array.isArray(j)) throw new Error(`args.argsFile ${a.argsFile}: not read (${String((r && r.output) || 'no answer').slice(0, 120)}); pass its content as args`)
+ return { ...j, ...a } }
+const A0 = ARG0.argsFile && !ARG0.brief && !ARG0.agents ? await fileArgs(ARG0) : ARG0
 const cnt = (x) => (x || []).length, ltOf = (r) => r.localTest || {}, ls = (x) => [].concat(x || []), say = (a, s) => log(`${a.id}: ${s}`), halt = (x) => ({ ...x, budgetStopped: true }), urls = (l, s = ', ') => l.map((m) => m.url).join(s)
 const BATCH = A0.batch > 0 && Array.isArray(A0.agents) && A0.agents.length > A0.batch ? A0.batch : 0
 const IN = BATCH ? A0.agents.slice(0, BATCH) : A0.agents || []
@@ -18,7 +25,6 @@ const rp = (n) => (n in KP.durable ? `${KIT}/.state/${KP.durable[n]}` : `${RT}/$
 const PATHS = (/^([A-Za-z]:|[\\/])/.test(KIT) ? '' : '\nKit paths below are relative to the workspace root (where this session started); make them absolute.') +
  '\nKit commands run in Bash as written.' +
  '\nRelayed chat not about this run\'s items is the coordinator\'s: ignore it, do every step.'
-if (A.argsFile && !A.brief && !A.agents) throw new Error(`args.argsFile alone: a workflow cannot read files; pass the content of ${A.argsFile} as args (its argsFile key records the path)`)
 if (!A.brief || !Array.isArray(A.agents) || !A.agents.length) throw new Error('args.brief and args.agents[] are required')
 const DEPS = Object.fromEntries(A.agents.map((a) => [a.id, ls(a.dependsOn)]))
 for (const [id, ps] of Object.entries(DEPS)) for (const p of ps) if (!(p in DEPS) || p === id) throw new Error(`agents[${id}].dependsOn: unknown or self area '${p}'`)

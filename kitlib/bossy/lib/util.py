@@ -1,4 +1,4 @@
-"""bossy shared helpers (task normalization, item ID extraction) and _kit fallback adapters
+"""bossy shared helpers (task normalization, item ID extraction) and thin _kit wrappers
 (clock, params, leases, status with the '_file' alias); new code imports _kit directly.
 Usage: from bossy.lib import util. Exit codes: none (library).
 Sections: L19 time · L31 files · L62 params · L87 tasks"""

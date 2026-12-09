@@ -28,8 +28,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L44 coverage · L62 paths · L76 state · L124 the one name normaliser (owner 2026-11-25) · L305 kitlog · L423 load ·
-  L1096 lint · L1514 lint command · L1833 audit · L1965 registry · L2028 runOn · L2087 tools · L2175 parity · L2874 arch lint ·
-  L3098 prose · L3205 code · L3397 sections · L3545 budget · L3597 migrate · L3861 plugins · L4005 state lint · L4198 main"""
+  L1100 lint · L1518 lint command · L1837 audit · L1969 registry · L2032 runOn · L2091 tools · L2179 parity · L2878 arch lint ·
+  L3102 prose · L3209 code · L3401 sections · L3549 budget · L3601 migrate · L3865 plugins · L4009 state lint · L4202 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -462,16 +462,20 @@ STANDING_MD = 'rules/standing-rules.local.md'   # never cut (owner 2026-12-01); 
 
 def start_local(k):
     """(local-only skill descriptions, rules/*.local.md + the org layer's rules/org/*.md + the notes view rules/notes/*.md) tokens: this
-    machine's files that load at session start too (in start_rows), with start_standing."""
+    machine's files that load at session start too (in start_rows), with start_standing. A linked worktree has none (git-ignored):
+    the main clone's count."""
     tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
     skills = sum(tok(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills if is_overlay(k, f'skills/{s}/SKILL.md'))
-    org = [osp.join(od, f) for od in (osp.join(k.dir, 'rules', 'org'), osp.join(k.dir, 'rules', 'notes')) for f in (sorted(os.listdir(od)) if osp.isdir(od) else []) if f.endswith('.md')]
-    rules = sum(tok(t) for t in [read(osp.join(k.dir, r)) or '' for r in k.local_rules if r != STANDING_MD] + [read(p) or '' for p in org] if 'paths' not in frontmatter(t))
+    base = main_clone(k.dir)
+    rd = osp.join(base, 'rules')
+    loc = [f'rules/{f}' for f in (sorted(os.listdir(rd)) if osp.isdir(rd) else []) if f.endswith('.local.md')]
+    org = [osp.join(od, f) for od in (osp.join(rd, 'org'), osp.join(rd, 'notes')) for f in (sorted(os.listdir(od)) if osp.isdir(od) else []) if f.endswith('.md')]
+    rules = sum(tok(t) for t in [read(osp.join(base, r)) or '' for r in loc if r != STANDING_MD] + [read(p) or '' for p in org] if 'paths' not in frontmatter(t))
     return skills, rules
 
 def start_standing(k):
-    """Tokens of the approved standing rules (decide rules writes them; every session loads them; never cut)."""
-    return (len((read(osp.join(k.dir, STANDING_MD)) or '').encode('utf-8')) + 3) // 4
+    """Tokens of the approved standing rules (decide rules writes them; every session loads them; never cut; a worktree: the main clone's)."""
+    return (len((read(osp.join(main_clone(k.dir), STANDING_MD)) or '').encode('utf-8')) + 3) // 4
 
 def step0_roles(k, agent, skill):
     """The --role values of the `note inject --event start` the agent file runs (else its skill's step 0; else agent + skill)."""

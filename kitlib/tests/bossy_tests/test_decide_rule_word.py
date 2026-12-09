@@ -138,6 +138,16 @@ def test_buildy_refuses_a_bad_waiver_id():
     assert 'localWaiver (a decide id' in bad and 'agents.a.localWaiver (a decide id' in bad and not out['calls'], out
 
 
+def test_buildy_reads_args_file_alone():   # tidy-22: {argsFile} alone was refused
+    from helpers import run_workflow
+    body = {'brief': 'b.md', 'mandate': ['m'], 'agents': [{'id': 'a', 'items': 'T-1', 'localWaiver': 'nope'}]}
+    out = run_workflow('buildy.js', {'argsFile': 'w/a.json'}, {'read-args': {'ok': True, 'output': '```json\n' + json.dumps(body, indent=1) + '\n```'}})
+    assert 'agents.a.localWaiver (a decide id' in out.get('error', '') and [c['label'] for c in out['calls']] == ['read-args'], out
+    assert 'w/a.json' in out['calls'][0]['prompt']
+    out = run_workflow('buildy.js', {'argsFile': 'w/a.json'}, {'read-args': {'ok': False, 'output': 'no such file'}})
+    assert 'args.argsFile w/a.json: not read (no such file)' in out.get('error', ''), out
+
+
 def test_deploy_word_serves_one_deploy_session(kit_env, kit_conf, capsys):
     """One deploy word covers its env's targets and resumes under new run ids until deploy record; after it, a separate deploy is refused."""
     from bossy.lib.decide import decide

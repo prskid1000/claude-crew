@@ -37,6 +37,26 @@ def test_done_run_id_given_a_run_name(kit_env, tmp_path, monkeypatch, capsys):  
     assert 'no record' not in capsys.readouterr().out and got and str(rec) in got[0][1]
 
 
+def test_done_refused_while_a_live_run_has_no_learn_result(kit_env, tmp_path):   # tidy-22: testy-run-ends-via-launch, 6 hits
+    import os, time
+    from bossy.lib import launch
+    from _kit import paths
+    os.makedirs(osp.join(paths.KIT_DIR, 'workflows'), exist_ok=True)
+    open(osp.join(paths.KIT_DIR, 'workflows', 'testy.js'), 'w', encoding='utf-8').write("phase('Learn')\n")
+    wf, h = tmp_path / 'wf_t', {'run': 'testy-a', 'runId': 'wf_t', 'leaf': 'testy.js'}
+    wf.mkdir()
+    jl = wf / 'journal.jsonl'
+    jl.write_text('{"type":"started","agentId":"a1","label":"probe:x"}\n{"type":"result","agentId":"a1"}\nnot json\n', encoding='utf-8')
+    assert launch.learn_pending([h], [str(wf)])[0].startswith('REFUSED: run testy-a (wf_t) is live')
+    jl.write_text(jl.read_text() + '{"type":"started","agentId":"a2","label":"learn"}\n', encoding='utf-8')
+    assert launch.learn_pending([h], [str(wf)])   # Learn started, not returned
+    jl.write_text(jl.read_text() + '{"type":"result","agentId":"a2"}\n', encoding='utf-8')
+    assert launch.learn_pending([h], [str(wf)]) == []
+    jl.write_text('{"type":"started","agentId":"a1","label":"probe:x"}\n', encoding='utf-8')
+    assert launch.learn_pending([h], [str(wf)], now=time.time() + 86400) == []   # quiet: stopped for good, stop_learn signals it
+    assert launch.learn_pending([{**h, 'leaf': 'tidy.js'}], [str(wf)]) == []   # no Learn phase in the workflow
+
+
 def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, monkeypatch):   # tidy-19: 9 MISMATCH, the step re-escaped the JSON
     from bossy.lib import launch, usage
     from _kit import paths

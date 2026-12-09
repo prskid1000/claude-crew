@@ -226,6 +226,22 @@ def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch):
     assert {r: a for r, a, _ in kb.start_rows(k)} == {'devy': 210, 'steppy': 10}   # skill descriptions 10 + CLAUDE.md + AGENTS.md
 
 
+def test_start_local_counts_the_main_clones_rules_in_a_worktree(tmp_path, monkeypatch):   # tidy-22: a worktree counted 0 local tokens
+    import importlib
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    kb = importlib.import_module('kitbag')
+    live, wt = tmp_path / 'live', tmp_path / 'wt'
+    (live / 'rules' / 'notes').mkdir(parents=True)
+    wt.mkdir()
+    (live / 'rules' / 'org.local.md').write_text('r' * 400, encoding='utf-8')   # 100 tokens
+    (live / 'rules' / 'notes' / 'n.md').write_text('n' * 40, encoding='utf-8')   # 10
+    (live / kb.STANDING_MD).write_text('s' * 80, encoding='utf-8')   # 20, counted apart
+    monkeypatch.setattr(kb, 'main_clone', lambda d: str(live))
+    k = type('K', (), {'dir': str(wt), 'texts': {}, 'skills': [], 'local_rules': []})()
+    assert kb.start_local(k) == (0, 110) and kb.start_standing(k) == 20
+
+
 def test_skill_start_counts_the_named_parts(monkeypatch):
     import importlib
     from helpers import kit_import_path

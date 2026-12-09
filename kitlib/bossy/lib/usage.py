@@ -1,13 +1,13 @@
 """Usage: tokens, cost and time per run, step, role and model for the supervise page (Statistics
 "Usage") and bossy.py budget -Usage; context per model call; waste; split cells; budgets; handoffs; usage limits; workflow config;
 dead runs; stats reset. Verbs: usage (-Context), stats; hooks: supervise_flags_context / model_override / usage_limit.
-Cross-area calls (crafty task_items shown names, supervise_stats heat cells, outcomes, dash_live) resolve via util.need / _ext;
+Cross-area calls (crafty task_items shown names, supervise_stats heat cells, outcomes, dash_live) are direct imports;
 dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `mr_a`, `row_c`) are supplied in `h`.
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
 Sections: L21 helpers · L131 usage · L421 runs · L565 pass · L979 page · L1282 context · L1919 context flags · L2148 waste ·
-  L2301 split · L2460 budget · L2654 handoffs · L2760 limits · L2810 workflow config · L2925 dead runs · L2938 reset
+  L2301 split · L2460 budget · L2654 handoffs · L2760 limits · L2806 workflow config · L2921 dead runs · L2934 reset
 """
 import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -2762,11 +2762,7 @@ def usage_limits(hours=3, tail_bytes=65536):
     """Scan recent agent transcript tails within `hours` for usage-limit notices."""
     cut = clock.now() - datetime.timedelta(hours=hours)
     got = {}
-    try:
-        wds = _l(status.recent_workflow_dirs(hours=hours))
-    except NotImplementedError:   # core's Get-KitRecentWorkflowDirs not filled yet: <root>/*/subagents/workflows/* written in `hours`
-        wds = [d for d in glob.glob(osp.join(glob.escape(transcript_root()), '*', 'subagents', 'workflows', '*')) if osp.isdir(d) and _mtime(d) > cut]
-    for wd in wds:
+    for wd in _l(status.recent_workflow_dirs(hours=hours)):
         wdp = wd if isinstance(wd, str) else getattr(wd, 'path', None) or str(wd)
         for f in sorted(glob.glob(osp.join(glob.escape(wdp), 'agent-*.jsonl'))):
             mt = _mtime(f)

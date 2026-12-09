@@ -55,6 +55,16 @@ def test_dash_files_take_a_datetime_as_iso(tmp_path):
         _js({'x': object()})
 
 
+def test_page_lib_import_failure_is_a_watch(kit_env, monkeypatch):   # kitty-bossy-2 revy: the import sat outside the try
+    _kb()
+    import bossy.lib
+    from bossy.lib import supervise_resources as sr
+    monkeypatch.delattr(bossy.lib, 'testplan', raising=False)
+    monkeypatch.setitem(sys.modules, 'bossy.lib.testplan', None)
+    d = {'at': None, 'flags': []}
+    assert sr.write_supervise_html(d, [], '') == '' and d['flags'][-1]['what'].startswith('supervise page failed: ')
+
+
 def test_events_stream_sends_live_on_section_write(sv, monkeypatch):
     import http.client, threading, time
     (sv.rd / 'supervise-data').mkdir()

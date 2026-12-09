@@ -1271,15 +1271,17 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
 
 
 def failed_checks(texts):
-    """Extract failed check rows [{id, screen, saw}] from QA summary markdown text."""
+    """Extract failed check rows [{id, screen, saw}] from QA summary markdown text; one row per id + title (two defects
+    under one id on other screens both stay; an older re-test of the same one does not)."""
     seen, out = set(), []
+    key = lambda c: (c['id'], re.sub(r'\s*\([^()]*\)$', '', c['screen']).strip().lower())
     for tx in texts or []:
         cur, sect = None, ''
         for line in re.split(r'\r?\n', str(tx or '')) + ['## end']:
             if re.match(r'^##\s+[^#]|^###\s+\S+\s+[—-]\s+', line):
-                if cur and cur['id'] not in seen and not (re.match(r'(?i)^##\s+Untested', sect) and cur.get('nt')) and \
+                if cur and key(cur) not in seen and not (re.match(r'(?i)^##\s+Untested', sect) and cur.get('nt')) and \
                         not re.search(r'(?i)\((PASS|NOT TESTED|PENDING|OUT OF SCOPE)\b.*\)$', cur['screen']):
-                    seen.add(cur['id'])
+                    seen.add(key(cur))
                     cur.pop('nt', None)
                     out.append(cur)
                 cur = None
