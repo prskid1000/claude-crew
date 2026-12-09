@@ -4,7 +4,7 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L21 helpers · L66 storage · L661 verb · L720 orphans · L853 starts · L909 logs
+Sections: L21 helpers · L66 storage · L665 verb · L724 orphans · L857 starts · L913 logs
 """
 import ctypes, datetime, json, os, re, subprocess, threading, time
 import os.path as osp
@@ -441,6 +441,9 @@ def _reparse(e):
         return True
 
 
+_PSEUDO_FS = () if os.name == 'nt' else ('/dev', '/proc', '/sys')   # device / kernel trees: /proc/kcore alone reports terabytes (macOS: /dev access errors)
+
+
 def measure_folders(root, tracked):
     """Measure-KitFolders: one pass, rolled up to tracked folders and their children (reparse points skipped)."""
     dirs, stack = {}, [root]
@@ -455,7 +458,8 @@ def measure_folders(root, tracked):
                 if _reparse(e):
                     continue
                 if e.is_dir(follow_symlinks=False):
-                    stack.append(e.path)
+                    if e.path not in _PSEUDO_FS:
+                        stack.append(e.path)
                 elif e.is_file(follow_symlinks=False):
                     dirs[d] = dirs.get(d, 0.0) + e.stat(follow_symlinks=False).st_size
             except OSError:

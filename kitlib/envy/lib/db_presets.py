@@ -1,6 +1,6 @@
 """envy db presets: db.engine presets, engine dispatch, marks, flashback, snapshot marks, temp watchdog, buffer pool, doctor rows.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19 value helpers · L77 presets · L108 engine dispatch · L189 marks · L299 snapshot marks · L398 temp · L515 pool"""
+Sections: L19 value helpers · L77 presets · L110 engine dispatch · L191 marks · L301 snapshot marks · L400 temp · L517 pool"""
 import ctypes, datetime, json, math, os, re, time, urllib.request, uuid
 import os.path as osp
 
@@ -97,6 +97,8 @@ def _fill_env_presets():
         for pk in ('query', 'exec', 'jdbc', 'passwordEnv'):
             if p.get(pk) and not dbc.get(pk):
                 t = str(p[pk])
+                if not v['U']:   # no db.user: drop the flag, not just its value
+                    t = re.sub(r'\s-[uU]\s\{U\}', '', t)
                 for x in v:
                     t = t.replace('{' + x + '}', _s(v[x]))
                 dbc[pk] = t
@@ -491,12 +493,12 @@ def get_db_temp_doctor(e):
     if not _ieq(w.get('slow_query_log'), 'ON') and not slow_off:
         bad.append(f"slow_query_log {_s(w.get('slow_query_log'))}: no record of the query that filled the disk (SET PERSIST slow_query_log = ON)")
 
-    def nz(p):   # batch output escapes backslashes; a folder ends in one
-        return _s(p).replace('\\\\', '\\').replace('/', '\\').rstrip('\\') + '\\'
+    def nz(p):   # batch output escapes backslashes; a folder ends in the OS separator (macOS / Linux: never \Users\...)
+        return _s(p).replace('\\\\', '\\').replace('\\', os.sep).replace('/', os.sep).rstrip(os.sep) + os.sep
     dd = nz(w.get('datadir')) if _s(w.get('datadir')).strip() else None
     wt = [nz(x) for x in (kc.setting('storage.watch', []) or []) if _s(x).strip()]
     if dd and not [x for x in wt if dd.lower().startswith(x.lower())]:
-        bad.append(f"storage.watch lacks the db datadir {dd.rstrip(chr(92))} (kit.local.json storage.watch): the disk guard does not size it")
+        bad.append(f"storage.watch lacks the db datadir {dd.rstrip(os.sep)} (kit.local.json storage.watch): the disk guard does not size it")
     try:
         r = list(db_sql(e, "SELECT COUNT(*) FROM information_schema.USER_PRIVILEGES WHERE PRIVILEGE_TYPE IN ('PROCESS', 'SUPER')") or [])
         pv = _s(r[0]) if r else ''

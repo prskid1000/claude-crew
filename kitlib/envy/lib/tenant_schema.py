@@ -703,7 +703,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
     try:
         _sql(e, f'CREATE DATABASE {_id(as_)} CHARACTER SET {_q(cs[0][0])} COLLATE {_q(cs[0][1])}')
         with config.with_env(config.env_vars(e, {})):
-            ld = proc.run_exe(_g(dbc, 'mysql'), ['-h', _g(dbc, 'host'), '-P', _g(dbc, 'port'), '-u', _g(dbc, 'user'), '--default-character-set=utf8mb4', as_,
+            ld = proc.run_exe(_g(dbc, 'mysql'), ['-h', _g(dbc, 'host'), '-P', _g(dbc, 'port'), *(_g(dbc, 'userArgs') or []), '--default-character-set=utf8mb4', as_,
                                                  '-e', f"source {f.replace(chr(92), '/')}"], 7200)   # TODO-PARAM (fixed default)
         if ld.code:
             raise RuntimeError(f"load failed: {([x for x in str(ld.err or '').split(chr(10)) if x] or [''])[-1]}")

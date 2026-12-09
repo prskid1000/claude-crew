@@ -3,8 +3,8 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Props per engine: defaultPort, passwordEnv, supportsMarks, supportsTemp, query / exec / jdbc (command presets), schemaSizes, tempSql;
 verbs fn(a, verb): sql {e, sql, sec[, db]} -> rows, pos, binlogs, snap, unsnap, revert, sizes, kill.
-Sections: L18 private stand-ins · L51 mysql / mariadb · L94 other clients (postgres, sqlserver, sqlite, oracle, mongodb) ·
-  L120 engines"""
+Sections: L18 private stand-ins · L51 mysql / mariadb · L95 other clients (postgres, sqlserver, sqlite, oracle, mongodb) ·
+  L121 engines"""
 import glob, json, os, re, ssl, time, urllib.error, urllib.request
 import os.path as osp
 
@@ -64,6 +64,7 @@ def db_conn(e):
     eng = db_presets.get_db_engine(e) or {}
     port = d.get('port') or eng.get('defaultPort') or 3306
     return {'host': _ps_str(d['host']) if d.get('host') else '127.0.0.1', 'port': _ps_str(port), 'user': _ps_str(d.get('user')),
+            'userArgs': ['-u', _ps_str(d['user'])] if d.get('user') else [],   # no db.user: no -u (the client's own default login)
             'name': _ps_str(d.get('name')),
             'mysql': osp.join(b, 'mysql') if b else 'mysql', 'mysqlbinlog': osp.join(b, 'mysqlbinlog') if b else 'mysqlbinlog',
             'mysqldump': osp.join(b, 'mysqldump') if b else 'mysqldump'}
@@ -78,7 +79,7 @@ def mysql_statement(e, sql, sec=120):
     t = 1
     while True:
         with config.with_env(config.env_vars(e, {})):   # stdin, never -e: a long statement overflows the command line
-            r = proc.run_exe(c['mysql'], ['-h', c['host'], '-P', c['port'], '-u', c['user'], '-N', '-B', '--unbuffered'], sec,
+            r = proc.run_exe(c['mysql'], ['-h', c['host'], '-P', c['port'], *c['userArgs'], '-N', '-B', '--unbuffered'], sec,
                              stdin=f"{sql.rstrip().rstrip(';')};\nSELECT '{end_mark}';\n")
         if r.code:
             raise RuntimeError(f"mysql: {r.err if r.err else r.out}")

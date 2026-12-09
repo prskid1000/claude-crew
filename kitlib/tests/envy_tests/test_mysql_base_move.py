@@ -491,3 +491,16 @@ def test_use_named_lane_wins_over_pick(monkeypatch):
     assert sb.select_lane('shop-falcon', 'kitty-1', 0, 'deploy', '', named=True) == 'shop-kestrel'
     loads['shop-kestrel']['agents'] = ['kitty-1']
     assert sb.select_lane('shop-falcon', 'kitty-1', 0, 'use', '', named=True) == 'shop-kestrel'
+
+
+def test_no_db_user_drops_the_u_flag(monkeypatch):
+    """db.user unset: presets and the mysql client calls drop `-u` (was `-u ''`: the client's own default login refused)."""
+    from envy.lib import config, db_engines, db_presets
+    envs = {'anon': {'db': {'engine': 'mysql', 'name': 'shop'}}, 'named': {'db': {'engine': 'mysql', 'name': 'shop', 'user': 'app'}},
+            'pg': {'db': {'engine': 'postgres', 'name': 'shop'}}}
+    monkeypatch.setattr(config, 'le', lambda: {'envs': envs})
+    monkeypatch.setattr(config, 'get_env_cfg', lambda e: envs[e])
+    db_presets._fill_env_presets()
+    assert ' -u ' not in envs['anon']['db']['query'] and ' -u app ' in envs['named']['db']['query']
+    assert ' -U ' not in envs['pg']['db']['query']
+    assert db_engines.db_conn('anon')['userArgs'] == [] and db_engines.db_conn('named')['userArgs'] == ['-u', 'app']
