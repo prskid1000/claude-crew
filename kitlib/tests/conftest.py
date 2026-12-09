@@ -513,6 +513,9 @@ def _slot_git_build(base, objects):
     _git(kc, 'remote', 'add', 'origin', og)
     for gd in (osp.join(kc, '.git'), og):   # the pristine files a reset puts back (_slot_git_state)
         for f in SLOT_PRISTINE:
+            if not osp.isfile(osp.join(gd, f)):   # a git without the default template
+                os.makedirs(osp.dirname(osp.join(gd, f)), exist_ok=True)
+                open(osp.join(gd, f), 'w').close()
             shutil.copyfile(osp.join(gd, f), osp.join(gd, f + '.slot'))
 
 
@@ -539,7 +542,7 @@ def slot_git(slot, tree, push=False, src=SRC):
     kc, og = osp.join(base, '.claude'), osp.join(base, 'origin.git')
     lw = osp.join(base, 'main kit wt', '.claude')
     common = _git(src, 'rev-parse', '--path-format=absolute', '--git-common-dir')
-    if not osp.isfile(osp.join(kc, '.git', 'config.slot')):
+    if not all(osp.isfile(osp.join(gd, f + '.slot')) for gd in (osp.join(kc, '.git'), og) for f in SLOT_PRISTINE):   # not built, or by older code
         _slot_git_build(base, osp.join(common, 'objects'))
     for gd in (osp.join(kc, '.git'), og):
         _slot_git_state(gd)
