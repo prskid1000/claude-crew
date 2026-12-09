@@ -1,7 +1,7 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L20 helpers · L108 ask · L155 list · L183 answer · L254 wait · L271 record · L377 check · L495 verb"""
+Sections: L20 helpers · L108 ask · L155 list · L183 answer · L254 wait · L280 record · L386 check · L504 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -255,12 +255,21 @@ def _answer(d, a, crew):
 def _wait(d, a):
     from _kit.os_ import wait_change
 
-    def done():   # ('gone' | 'answered', record) ends the wait
+    import time
+    f = osp.join(d, f"{a['id']}.json")
+
+    def done():   # ('gone' | 'unreadable' | 'answered', record) ends the wait
         x = _get(d, a['id'])   # read at the write's moment: a file mid-replace reads as None, gone only when it is not there
-        return (('gone', x) if not osp.exists(osp.join(d, f"{a['id']}.json")) else None) if not x else ('answered', x) if x.get('status') == 'answered' else None
+        if not x:   # unreadable over 5 s: corrupt, not mid-replace
+            try:
+                return ('unreadable', x) if time.time() - osp.getmtime(f) > 5 else None
+            except OSError:
+                return ('gone', x)
+        return ('answered', x) if x.get('status') == 'answered' else None
     got = wait_change(done, [d], a['max_minutes'] * 60, 3)
-    if not got or got[0] == 'gone':
-        print(f"no decision {a['id']}" if got else f"PENDING {a['id']} (no answer within {a['max_minutes']} min; wait again)")
+    if not got or got[0] != 'answered':
+        print({'gone': f"no decision {a['id']}", 'unreadable': f"no decision {a['id']}: {f} does not parse"}.get(got[0]) if got
+              else f"PENDING {a['id']} (no answer within {a['max_minutes']} min; wait again)")
         return 1
     o = got[1]
     rn, sid = o.get('rationale'), o.get('scopeId')

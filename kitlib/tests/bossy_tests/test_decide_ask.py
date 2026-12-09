@@ -166,3 +166,12 @@ def test_scope_answer_links_the_existing_word(scope_rec, capsys, answer, linked)
     assert decide.decide('answer', id_='dec-ask-1', answer=answer.format(did=did), no_publish=True) == 0
     out, rec = capsys.readouterr().out, jsonio.read_json(osp.join(paths.kit_path('decisions'), 'dec-ask-1.json'))
     assert (f'SCOPE WORD {did} ' in out, rec.get('scopeId') == did) == (linked, linked)
+
+
+def test_wait_unreadable_record_pending_then_fails_fast(tmp_path, capsys):   # revy kitty-build-3: a corrupt record waited out -MaxMinutes
+    import os
+    f = tmp_path / 'dec-x.json'
+    f.write_text('{')
+    assert decide._wait(str(tmp_path), {'id': 'dec-x', 'max_minutes': 0}) == 1 and capsys.readouterr().out.startswith('PENDING dec-x')
+    os.utime(f, (1, 1))   # unreadable over 5 s: corrupt, not mid-replace
+    assert decide._wait(str(tmp_path), {'id': 'dec-x', 'max_minutes': 0}) == 1 and 'dec-x.json does not parse' in capsys.readouterr().out
