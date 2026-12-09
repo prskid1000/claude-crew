@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-592 recover · L595-644 release · L646-755 cost · L757-842 scan ·
-  L844-1110 faults · L1112-1231 popups · L1233-1266 characters · L1268-1417 tools · L1419-1514 org layer
+  L844-1118 faults · L1120-1239 popups · L1241-1274 characters · L1276-1425 tools · L1427-1522 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -853,6 +853,14 @@ FAULT_SHAPE = FAULT_GUARD + ('python -c json.load(open(<one literal file, the on
                              'a file an earlier step of the same call writes: doc pokey SKILL.md step 3 (the -Save layout)')
 FAULT_PATH = FAULT_GUARD + ('cd / git -C to a missing folder (typed or a $var the same call sets), absolute or relative to the tracked cwd (unless its own 2>/dev/null or ||) names the nearest parent\'s folders; '
                             'python <missing x.py>, pwsh -File <missing script> and python -c opening a missing literal file (open(\'x\'), for f in [\'x\']) name the near files')   # ref-ok: classifies agents' past shell faults
+def _kit_mods():
+    """Kit module names (kitlib folders, their .py files and lib/ files): a missing one is the guard's, never a repo venv's."""
+    lib, out = osp.join(KIT_DIR, 'kitlib'), {'kitlib', 'lib'}
+    for d in (x for x in (os.listdir(lib) if osp.isdir(lib) else []) if osp.isdir(osp.join(lib, x))):
+        out.add(d)
+        for sub in (osp.join(lib, d), osp.join(lib, d, 'lib')):
+            out.update(n[:-3] for n in (os.listdir(sub) if osp.isdir(sub) else []) if re.fullmatch(r'\w+\.py', n))
+    return '|'.join(sorted(out, key=len, reverse=True))
 FAULT_CLASSES = [
     ('ps-case-clash', None, None, FAULT_GUARD + 'a work/agents .ps1 with $a and $A in one scope is denied at Write / Edit and before it runs', '2026-11-25'),   # ref-ok: classifies agents' past shell faults (history text)
     ('tool-missing', r'No such tool available: \w+', None, 'accepted: this agent type has no PowerShell tool and no hook sees a missing tool; AGENTS.md "Multi-agent work" names the fallback (python -X utf8 <x.ps1> from Bash)', ''),   # ref-ok: classifies agents' past shell faults (history text)
@@ -876,7 +884,7 @@ FAULT_CLASSES = [
     ('data-shape', r"^(KeyError: |TypeError: Cannot read properties of (undefined|null)|json\.decoder\.JSONDecodeError: Expecting value|AttributeError: '(str|list|NoneType|int|float|bool)' object has no attribute '(get|keys|items|values)')", None, FAULT_SHAPE, '2026-12-09T04:34'),
     ('data-shape', FAULT_DATA, r'\bjson\.loads?\(', FAULT_SHAPE, '2026-12-09T04:34'),
     ('own-value', FAULT_DATA, r'\s-c\s', 'accepted: the caller\'s own inline code met a value it did not test (a regex miss, an empty list, None): Python names the line; no guard knows a run-time value', ''),
-    ('repo-venv', r"^ModuleNotFoundError: No module named '(?!(_kit|bossy|crafty|pokey|envy|phoney|reversy|devtools|kitbag\w*)\b)", r'[\\/]\.?venv[\\/](Scripts|bin)[\\/]python(\.exe)?\s','accepted: a product repo\'s venv python (its tests, its code, a -c probe) lacks a third-party package: the repo\'s dependency, no kit script ran; crafty.py check -Dir <module> uses the repo\'s own env', ''),   # faults 2026-12-09: pytest and -c under a sibling repo's venv
+    ('repo-venv', rf"^ModuleNotFoundError: No module named '(?!({_kit_mods()})\b)", r'[\\/]\.?venv[\\/](Scripts|bin)[\\/]python(\.exe)?\s','accepted: a product repo\'s venv python (its tests, its code, a -c probe) lacks a third-party package: the repo\'s dependency, no kit script ran; crafty.py check -Dir <module> uses the repo\'s own env', ''),   # faults 2026-12-09: pytest and -c under a sibling repo's venv
     ('py-probe', r'^ModuleNotFoundError: No module named', r'-c\s+["\']\s*import\s+\w+\s*;\s*print\(\s*\w+\.__version__', 'accepted: an install probe (python -c "import x; print(x.__version__)"): the error is its answer', ''),
     ('py-import', r'^ModuleNotFoundError: No module named', r'\bpy(thon[\d.]*)?(\.exe)?\s+((\S+\s+){0,4}?-c\s|(-X\s+\S+\s+)?\S*[\\/]work[\\/]\S+\.py\b)|\bcd\s+\S*[\\/]work[\\/]\S*\s*(&&|;)',FAULT_GUARD + 'python -c or an agent\'s work/ script (run, Write, Edit) importing a module its sys.path (cwd + literal inserts) and this python lack, a folder that lacks the part (<kit>/skills/pokey for pokey.lib), or a module that shadows its package (bossy.py for bossy.lib), is denied with where it lives (kitlib folder), importlib.import_module(<literal>) too, and a kit module it loads whose own kit imports that sys.path lacks (_kit), also when the call names <module>.py in an argument (only a write of it skips); python -c importing a test_*.py / conftest module is denied with pytest <file>::<test>; a third-party one: a note naming the repo venv', '2026-12-09T15:30'),
     ('py-attr', r"^AttributeError: module '[\w.]+' has no attribute|^ImportError: cannot import name", r'\bpy(thon[\d.]*)?(\.exe)?\s+(\S+\s+){0,4}?-c\s', FAULT_GUARD + 'python -c using importlib.util after a bare import importlib, a name (from m import x, m.x, alias.x) its local module file does not define, or from <package> import x naming no module, folder or __init__ name (and x.y its module lacks) is denied with the near names', '2026-12-09T07:30'),
