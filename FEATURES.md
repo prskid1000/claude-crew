@@ -2,20 +2,20 @@
 Sections: L14-24 How to set a switch · L26-65 Map · L67-77 Coordination · L79-92 Build · L94-103 Test · L105-114 Deploy ·
   L116-127 Guard · L129-136 Memory and notes · L138-140 Resources and gate · L142-148 Dashboard · L150-153 Mirrors ·
   L155-166 Tracker and host adapters · L168-171 Phones · L173-177 Local env · L179-187 Roles · L189-196 Modes ·
-  L198-298 Switches · L300-318 Switches outside the settings catalog
+  L198-300 Switches · L302-320 Switches outside the settings catalog
 
-Every kit feature you can turn on or off, every behaviour choice and every adapter choice, by area.
+Every kit switch, behaviour and adapter choice, by area.
 - **In scope:** on/off and modes keys, adapter and mode choices (`*.type`, `*.mode`, `*.trigger`, `*.store`, `*.tool`).
-- **Out of scope, by category:** numbers (timeouts, intervals, caps, budgets, sizes, retries, thresholds) and every
+- **Out of scope, by category:** numbers (timeouts, caps, sizes, thresholds) and every
   `params.registry.json` key: the kit tunes those itself (`bossy.py param show`).
-- **Check:** lint `SET-FEATURE` fails when a switch has no row in "Switches" or a row names no setting.
-- Each key's full text: `kitbag.py settings explain <key>`; config details: `skills/crafty/references/configuration.md`.
+- **Check:** lint `SET-FEATURE`: each switch has a "Switches" row, each row a setting.
+- Config details: `skills/crafty/references/configuration.md`.
 
 ## How to set a switch
 `kitbag.py` = `python -X utf8 <kit>/kitlib/bossy/kitbag.py`.
 - **View:** `kitbag.py settings explain <key>` (each layer's value, the winner); `kitbag.py settings list --q "<words>"`.
 - **Set:** `kitbag.py settings set <key> <value> [--level user|machine|org|project] [--repo <r>] [--decision <id>]`;
-  `kitbag.py settings reset <key>`; the dashboard Settings page does the same.
+  `kitbag.py settings reset <key>`; or the dashboard Settings page.
 - **Layers** (later wins): kit default < org (`kit.org.json`, SETUP.md "Org layer") < user (`kit.personal.local.json`) < machine
   (`kit.local.json`) < `steps.byKind.<kind>` < `steps.byRepo.<repo>` < run args. An org `_locks` key holds.
 - **Layer column** below: `org` = a team choice (pushed to the org repo); `user` = yours; `machine` = this computer.
@@ -289,8 +289,8 @@ Sorted by area. Values: the default first.
 | `reports.type` | adapters | markdown / html / command / gdocs / pdf / confluence / notion | org | where reports go | all | | |
 | `docs.<kind>.code` | adapters | none (tracker texts) / ref (MR, chat, owner) / block (briefs, specs, runbooks) | org | code allowed in that text kind | lead | | |
 | `docs.diagram` | adapters | image / source | org | diagrams rendered or raw | lead | | |
-| `media.vidy.docTarget` | adapters | report / file | org | vidy's analysis doc: published through `reports.type`, or the Markdown path | all | | |
-| `media.vidy.attach` | adapters | item / none | org | the analysis doc linked on the task and MR given, or returned only | all | | |
+| `media.vidy.docTarget` | adapters | report / file | org | vidy doc: `reports.type` or a Markdown file | all | | |
+| `media.vidy.attach` | adapters | item / none | org | doc linked on task and MR, or only returned | all | | |
 | `docs.codeSink` | adapters | attach / drive / none | org | where `tracker attach` puts code files | lead | | |
 | `secrets.store` | adapters | file / env / keychain / command | machine | test login and secret backend | all | | |
 | `migrations.tool` | adapters | none / an adapter | org | migration adapter | dev, lead | | |

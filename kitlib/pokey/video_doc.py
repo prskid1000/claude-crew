@@ -2,7 +2,7 @@
 # published through reports.type and linked on the item (tracker task, MR / PR) per media.vidy.docTarget / media.vidy.attach.
 # Usage: video.py runs it in its own namespace (_part('doc')): video's names are its names; never imported or run alone.
 # Its verb stays in video.py: doc. Exit codes: none (video.py's).
-# Sections: L8 doc
+# Sections: L8-179 doc
 from pathlib import Path
 import kitbag   # already loaded by video.py's CFG
 # ---- doc: render (any recording: bug report, demo, walkthrough, test run, how-to, meeting), screenshots, publish, link

@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L33-171 config · L173-440 fetchers · L442-460 probe · L462-468 parts · L470-594 transcribe · L596-699 vision ·
-  L701-824 index · L826-904 read · L906-1055 verbs · L1057-1207 cli
+Sections: L35-174 config · L176-445 fetchers · L447-465 probe · L467-473 parts · L475-599 transcribe · L601-704 vision ·
+  L706-832 index · L834-913 read · L915-1064 verbs · L1066-1218 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp

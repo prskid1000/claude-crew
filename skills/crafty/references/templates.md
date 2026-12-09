@@ -1,7 +1,6 @@
 # Templates (crafty)
-Sections: L8-56 Writing standards · L57-84 Wave brief · L86-92 buildy.js args · L94-99 Spec · L101-111 Bug-fix brief ·
-  L113-117 Resume brief · L119-126 Test cases · L128-133 MR spec · L135-137 Comment refs · L139-141 Decision request ·
-  L143-157 Final reports
+Sections: L7-57 Writing standards · L58-85 Wave brief · L87-93 buildy.js args · L95-100 Spec · L102-112 Bug-fix brief ·
+  L114-118 Resume brief · L120-127 Test cases · L129-134 MR spec · L136-138 Decision request · L140-154 Final reports
 
 Copy a section, fill `<...>`; which step fills which: the skill's Files index.
 
