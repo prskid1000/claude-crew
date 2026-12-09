@@ -271,13 +271,20 @@ def test_script_map_generated_per_type(mods):
     assert kt.sec_check('kitlib/x/k.py', marked)[0] == [] and kt.sec_check('kitlib/x/k.py', marked)[1].split('\n')[1] == 'Sections: L4-5 one · L6-86 two"""'
     assert kt.sec_check('kitlib/x/k.py', marked.replace('L6 two', 'L7 two'))[0][0][0] == 'SECTION-MAP'   # a wrong start: drift
     assert kt.sec_check('kitlib/x/d.json', py) == ([], None) and not set(kt.SEC_GEN) & set(kt.SEC_SKIP)
+    assert kt.sec_check('kitlib/x/m.py', chr(0xFEFF) + py)[1] == chr(0xFEFF) + fixed   # a BOM stays first
+    many = '\n'.join(['"""m."""', *[f'def f{i}():\n    pass' for i in range(kt.SEC_DEFS_MAX + 1)], *pad, ''])
+    assert kt.sec_check('kitlib/x/m.py', many)[1] is None and f'(> {kt.SEC_DEFS_MAX})' in kt.sec_check('kitlib/x/m.py', many)[0][0][2]
 
 
-def test_size_tokens_drops_only_a_doc_map(tmp_path, mods):
+def test_size_tokens_drops_a_map_of_every_type(tmp_path, mods):
     kt, _ = mods
-    (tmp_path / 'r.md').write_text('# T\nSections: L5 A · L6 B ·\n  L7 C\n\n## A\n## B\n## C\n', encoding='utf-8')
-    (tmp_path / 's.md').write_text('# T\n## A\n## B\n## C\n', encoding='utf-8')   # the map and the blank line it brought
-    assert kt.size_tokens(str(tmp_path), 'r.md') == kt.size_tokens(str(tmp_path), 's.md')
+    q = '"""'
+    for name, text in {'r.md': '# T\nSections: L5 A · L6 B ·\n  L7 C\n\n## A\n## B\n## C\n', 's.md': '# T\n## A\n## B\n## C\n',   # the map and its blank line
+                       'a.py': q + 'm.\nSections: L4-5 a · L6-9 b' + q + '\nx = 1\n', 'b.py': q + 'm.\n' + q + '\nx = 1\n',
+                       'c.js': '// j\n// Sections: L3-4 f\nfunction f() {}\n', 'd.js': '// j\nfunction f() {}\n'}.items():
+        (tmp_path / name).write_text(text, encoding='utf-8')
+    size = lambda n: kt.size_tokens(str(tmp_path), n)
+    assert size('r.md') == size('s.md') and size('a.py') == size('b.py') and size('c.js') == size('d.js')
 
 
 def test_root_stray_warns_outside_the_layers(tmp_path, mods):

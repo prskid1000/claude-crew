@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
   L424-1100 load · L1102-1535 lint · L1537-1869 lint command · L1871-2001 audit · L2003-2064 registry · L2066-2123 runOn ·
-  L2125-2211 tools · L2213-2910 parity · L2912-3155 arch lint · L3157-3262 prose · L3264-3454 code · L3456-3680 sections ·
-  L3682-3732 budget · L3734-3996 migrate · L3998-4140 plugins · L4142-4333 state lint · L4335-4402 main"""
+  L2125-2211 tools · L2213-2910 parity · L2912-3155 arch lint · L3157-3262 prose · L3264-3454 code · L3456-3681 sections ·
+  L3683-3733 budget · L3735-3997 migrate · L3999-4141 plugins · L4143-4334 state lint · L4336-4403 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -3560,10 +3560,8 @@ def sec_insert(f, ext, lines):
             body = ast.parse('\n'.join(lines)).body
             if body and isinstance(body[0], ast.Expr) and isinstance(getattr(body[0], 'value', None), ast.Constant) and isinstance(body[0].value.value, str):
                 doc = body[0].end_lineno - 1
-    if doc is not None:
-        q, close = lines[doc].rstrip()[-3:], lines[doc].rstrip()[:-3]
-        if doc > 37 or q not in ('"""', "'''"):
-            return None
+    q, close = (lines[doc].rstrip()[-3:], lines[doc].rstrip()[:-3]) if doc is not None else ('', '')
+    if doc is not None and doc <= 37 and q in ('"""', "'''"):   # else: a comment map above the code
         if close.strip():   # text before the closer stays on its line
             return lines[:doc] + [close, '', 'Sections:' + q] + lines[doc + 1:]
         return lines[:doc] + ([''] if lines[doc - 1].strip() else []) + ['Sections:' + q] + lines[doc + 1:]
@@ -3596,6 +3594,9 @@ def sec_verbs(ext, lines):
 def sec_check(f, text):
     """([(code, where, problem)], text with a current map or None) of one script or doc: lint SECTION-MAP, SECTION-UNMAPPED."""
     ext = osp.splitext(f)[1].lower()
+    if text.startswith(BOM := chr(0xFEFF)):   # BOM: maps and ast work on the text after it; the fix keeps it first
+        probs, fixed = sec_check(f, text[1:])
+        return probs, fixed and BOM + fixed
     nl, doc = '\r\n' if '\r\n' in text else '\n', ext == '.md'
     if ext not in SEC_GEN:
         return [], None

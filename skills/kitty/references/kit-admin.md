@@ -31,8 +31,8 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   Over: `kitbag.py forget` first (least valuable items anywhere; never hard rules, owner decisions, guards; features only
   on the owner's yes), then trim (dense prose, dedupe, no golf) or move detail behind a pointer.
 - **Progressive loading** [ORPHAN-DOC, SCRIPT-READ, SECTION-MAP, HEADER-TYPE]: a doc outside the start set is named in the
-  Files index of the skill whose step reads it; scripts are run (header: usage), never named to read. 80+ lines: a
-  generated `Sections: L<start>-<end>` map up top (`SEC_GEN`, else a `SEC_SKIP` reason).
+  Files index of the skill whose step reads it; scripts are run, never named to read. 80+ lines: a
+  generated `Sections: L<start>-<end>` map up top (`SEC_GEN`, else a `SEC_SKIP` reason; `sec_files`).
 - **Reached from the root** [REACH-NONE, REACH-MENTION]: CLAUDE.md -> ROUTER.md -> skill / workflow / agent -> its Files
   row; mentions do not count; every edge has its reason.
 - **Generic** [ORG-TERM, RETIRED-WORD]: no org, product, tenant, host, id, person, local path or assumed stack; org values,
@@ -45,7 +45,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 
 ## Shapes
 - **Script** [SCRIPT-HEADER, PS-VERSION, RUNTIME-RAW, RUNTIME-MAP, DESKTOP-OPEN, SECTION-MAP, SECTION-UNMAPPED, REFUSED-SHAPE]: one entry
-  file per area with verbs; each part opens with `# ---- <name>: <what>` (JS: `// ----`; none: its top-level
+  file per area with verbs; each part opens with `# ---- <name>: <what>` (JS: `// ----`; none: <= 16 top-level
   functions), mapped in `Sections:` (over 600 lines: SECTION-BIG); docstring header: `<file>: <purpose>`,
   usage line, `Verbs:`, `Inputs:` / `Outputs:`, `Sections:`, `Exit codes:` (0 ok · 1 problem, crash, `REFUSED <verb>:
   <why>; <fix>` · 2 usage (compare pins it) · 3 not run: queued, busy · 4+ as listed);
