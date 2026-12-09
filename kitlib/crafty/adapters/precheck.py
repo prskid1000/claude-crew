@@ -4,7 +4,7 @@ before it asks for review (crafty ship.md) so revy reads logic. Each problem pri
 MRs: --mr refs, else the task's tracked MRs, else the open MR of --dir's branch (or --spec rendered: before the MR opens).
 Git (diff, commits, line endings, scope, loop head): --dir, else the repos[] checkout of each MR's repo (origin fetched).
 Rules: TITLE (mrTitleFormat / keyed form, task id) · SECTIONS (the MR spec sections, empty, order) · PROSE (mr-title, mr-body; footer,
-doc lines, Tags, Follow-ups uncounted) · HOW-TESTED (table, Not run / Pure logic line, a mark against its verdict) · UI (UI files
+doc lines, Tags, Follow-ups uncounted) · HOW-TESTED (table, Not run / Pure logic line, a mark against its verdict, a failed head pipeline) · UI (UI files
 changed: a UI line, never "not a UI change") · DOCS (each required process doc linked by URL) · TRACKER (task link) · LINKS (every
 Links bullet naming an MR / PR has its URL or ref) · COMMITS (commit prose: commitStyle subject, a repo's repos[].commitStyle instead, caps; no wip subject; the head
 carries repos[].commitMarker) · EOL (a file
@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-349 rules · L352-528 diff checks · L531-710 context · L713-775 verb · L778-935 selftest · L938-1054 areas"""
+Sections: L38-359 rules · L362-547 diff checks · L550-729 context · L732-795 verb · L798-955 selftest · L958-1074 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -57,7 +57,7 @@ def r_title(c):
     """Check MR title compliance against configured conventional commit / task-key format."""
     fmt = c.get('titleFormat') or '{type}({scope}): {change} ({task})'
     key = (c.get('key') or '') if not c.get('titleFormat') or '{key}' in fmt else ''   # a set mrTitleFormat wins over the naming form (devtools_render.py render_title)
-    if title_rx(fmt, c.get('task') or '', c.get('tag') or '', key, ['repo'] if c.get('repo') else []).match((c.get('title') or '').strip()):
+    if title_rx(fmt, c.get('task') or '', c.get('tag') or '', key, ['repo'] if c.get('repo') else []).match(re.sub(r'(?i)^(draft|wip)\s*:\s*', '', (c.get('title') or '').strip())):   # a Draft MR (mr spec draft)
         return []
     want = f"<type>(<scope>): <change> [{key}]" if key and '{key}' not in fmt else fmt
     return [('TITLE', f'title "{c.get("title")}" does not follow {want}', 'devtools.py render mr-title mr.json, then devtools.py mr --spec mr.json')]
@@ -169,19 +169,29 @@ def r_eol(c):
 
 
 def brief_scope(branch, root, task=''):
-    """The newest wave brief's agents[].paths for `branch` or `task` (<agents dir>/**/*.args.json; branch(es) / task(s)); [] = none.
-    The last SCOPE fallback: no --scope, lease or scope log left SCOPE silent (lessons 2026-12-05/06)."""
+    """The newest wave brief's agents[].paths (<agents dir>/**/*.args.json) for `branch` (branch(es)), else an area sub-task's row (its
+    spec code = the row id, its parent a row task), else the task or the branch's task id (task(s)); [] = none. The last SCOPE
+    fallback: no --scope, lease or scope log left SCOPE silent (lessons 2026-12-05/06; tidy-24: sub-task branches found no row)."""
     import glob
+    tids = list(dict.fromkeys(t for t in ((DT.task_of_branch(branch) if DT and branch else ''), task) if t))
+    areas = []
+    for t in tids if DT else []:
+        with contextlib.suppress(Exception):
+            sp = (DT.state_read(DT.task_file(t)) or {}).get('spec') or {}
+            areas += [(str(sp['code']), str(sp.get('parent') or ''))] if isinstance(sp, dict) and sp.get('code') else []
     try:
-        files = sorted(glob.glob(os.path.join(root, '**', '*.args.json'), recursive=True), key=os.path.getmtime, reverse=True) if branch or task else []
+        files = sorted(glob.glob(os.path.join(root, '**', '*.args.json'), recursive=True), key=os.path.getmtime, reverse=True) if branch or tids else []
     except OSError:
         return []
+    ids = lambda a: [a.get('task'), *(a.get('tasks') or [])]
     for f in files:
         with contextlib.suppress(OSError, ValueError, AttributeError, TypeError), open(f, encoding='utf-8') as fh:
-            for a in json.load(fh).get('agents') or []:
-                if isinstance(a, dict) and a.get('paths') and ((branch and branch in [a.get('branch'), *(a.get('branches') or [])])
-                                                               or (task and task in [a.get('task'), *(a.get('tasks') or [])])):
-                    return [str(g) for g in a['paths'] if str(g).strip()]
+            rows = [a for a in json.load(fh).get('agents') or [] if isinstance(a, dict) and a.get('paths')]
+            hit = next((a for a in rows if branch and branch in [a.get('branch'), *(a.get('branches') or [])]), None) \
+                or next((a for a in rows for code, par in areas if a.get('id') == code and (not par or par in ids(a))), None) \
+                or next((a for a in rows if any(t in ids(a) for t in tids)), None)
+            if hit:
+                return [str(g) for g in hit['paths'] if str(g).strip()]
     return []
 
 
@@ -519,7 +529,16 @@ def r_body_lines(c):
     return out
 
 
-RULES = (r_title, r_sections, r_prose, r_how_tested, r_ui, r_docs, r_tracker, r_links, r_commits, r_eol, r_scope, r_loop, r_proof, r_defaults,
+def r_pipeline(c):
+    """HOW-TESTED: the MR's head pipeline failed or was canceled (precheck passed web !7131 red, tidy-24); running or none: no finding."""
+    p = c.get('pipeline') if isinstance(c.get('pipeline'), dict) else {}
+    from _kit.host import ci_state
+    st = ci_state(str(p.get('status') or '')) if p else 'none'
+    return [('HOW-TESTED', f'head pipeline {p.get("id") or ""} {st}' + (f' on {str(p["sha"])[:8]}' if p.get('sha') else ''),
+             f'crafty.py pipes -Mrs {c.get("ref") or "<repo>!<iid>"} -Findings names the job; fix, push, precheck again')] if st in ('failed', 'canceled') else []
+
+
+RULES = (r_title, r_sections, r_prose, r_how_tested, r_pipeline, r_ui, r_docs, r_tracker, r_links, r_commits, r_eol, r_scope, r_loop, r_proof, r_defaults,
          r_behind, r_id_comment, r_body_lines, r_secret, r_lint)
 KIND_OFF = {'dev-env': {'DOCS', 'PROOF'}}   # a kind's rules that do not apply (no testing docs, no cases)
 
@@ -681,13 +700,13 @@ def finish_lint_gap(tid):
 
 
 def mr_targets(tid, refs, wt, spec):
-    """[(ref, title, body, gdir, base, head, branch)] for each MR to check."""
+    """[(ref, title, body, gdir, base, head, branch, head pipeline)] for each MR to check."""
     host = DT.host_kind(DT.GITLAB_HOST)
     if spec:   # before the MR opens: the rendered texts, the worktree's head
         s = json.load(open(spec, encoding='utf-8'))
         tgt = DT.target_of(wt) or 'main'
-        return [(f'spec {os.path.basename(spec)}', DT.render_title(s), DT.render_mr_body(s), wt, f'origin/{tgt}', 'HEAD',
-                 git(wt, 'rev-parse', '--abbrev-ref', 'HEAD').strip())]
+        return [(f'spec {os.path.basename(spec)}', DT.mr_spec_title(s), DT.render_mr_body(s), wt, f'origin/{tgt}', 'HEAD',
+                 git(wt, 'rev-parse', '--abbrev-ref', 'HEAD').strip(), None)]
     if not refs and wt:
         host, proj = DT.remote(wt)
         src = DT._run(['git', '-C', wt, 'rev-parse', '--abbrev-ref', 'HEAD']).strip()
@@ -706,7 +725,7 @@ def mr_targets(tid, refs, wt, spec):
         gdir = co if co and os.path.isdir(co) else ''
         if gdir:
             DT._run(['git', '-C', gdir, 'fetch', '-q', 'origin', m.get('target_branch') or 'main', m.get('source_branch') or ''])
-        out.append((f'{r[0]}!{r[1]}', m['title'], str(m.get('description') or m.get('body') or ''), gdir, f'origin/{m.get("target_branch") or "main"}', m.get('sha') or '', m.get('source_branch') or ''))
+        out.append((f'{r[0]}!{r[1]}', m['title'], str(m.get('description') or m.get('body') or ''), gdir, f'origin/{m.get("target_branch") or "main"}', m.get('sha') or '', m.get('source_branch') or '', m.get('head_pipeline')))
     return out
 
 
@@ -752,8 +771,9 @@ def precheck_cmd(argv):
     if not todo:
         print(f'precheck {tid}: no MR (pass --mr, --dir with an open MR, or --spec mr.json)', file=sys.stderr)
         return 2
-    for ref, title, body, gdir, base, head, branch in todo:
+    for ref, title, body, gdir, base, head, branch, pipe in todo:
         c = context(tid, title, body.replace('\r\n', '\n'), gdir, base, head, ref, branch)
+        c.update(pipeline=pipe, ref=ref)
         if kind:
             c.update(kind=kind, diff=diff_u0(gdir, f'{base}...{head}') if gdir and base and head else '')
         if gdir and base and head and not c.get('globs') and '--json' not in argv:   # a silent SCOPE read as in-area (lessons 2026-12-05/06)

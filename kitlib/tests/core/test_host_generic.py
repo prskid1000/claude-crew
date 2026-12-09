@@ -222,7 +222,7 @@ def test_devtools_scope_word(kit, tmp_path):
 
 
 def test_precheck_brief_scope_reads_paths_by_branch_or_task(kit, tmp_path):
-    """brief_scope takes paths from wave briefs by branch, branches[] or task id; no match gives []."""
+    """brief_scope takes paths from wave briefs by branch, branches[], an area sub-task's row (spec code + parent) or the task / branch task id; no match gives []."""
     import importlib.util
     (tmp_path / 'b1').mkdir()
     (tmp_path / 'b1' / 'w.args.json').write_text(json.dumps({'agents': [{'branch': 'f/x', 'paths': ['a/**']}, {'branches': ['f/y'], 'paths': ['b/**']}]}), encoding='utf-8')
@@ -232,6 +232,11 @@ def test_precheck_brief_scope_reads_paths_by_branch_or_task(kit, tmp_path):
     (tmp_path / 'b1' / 'v.args.json').write_text(json.dumps({'agents': [{'tasks': ['T7'], 'paths': ['c/**']}]}), encoding='utf-8')
     bs = lambda *a: pc.brief_scope(a[0], str(tmp_path), *a[1:])
     assert bs('f/y') == ['b/**'] and bs('f/z') == [] and bs('') == [] and bs('f/z', 'T7') == ['c/**']
+    (tmp_path / 'b1' / 'u.args.json').write_text(json.dumps({'agents': [{'id': 'a1', 'task': 'P1', 'paths': ['p1/**']}, {'id': 'a2', 'task': 'P1', 'paths': ['p2/**']}]}), encoding='utf-8')
+    from types import SimpleNamespace as NS
+    pc.DT = NS(task_of_branch=lambda b: (re.match(r'f/CU-(\w+)-', b) or [0, ''])[1], task_file=lambda t: t,
+               state_read=lambda t: {'S2': {'spec': {'code': 'a2', 'parent': 'P1'}}}.get(t))
+    assert bs('f/CU-S2-x', 'P1') == ['p2/**'] and bs('f/CU-T7-x') == ['c/**'] and bs('f/CU-S3-x', 'P1') == ['p1/**']
 
 
 def test_devtools_rows_by_owner(kit, tmp_path):
@@ -279,6 +284,26 @@ pc, pf = plug('precheck'), plug('proof')
 cfg0 = d.cfg
 d.cfg = lambda k, df=None: [r'^Customer-visible change: (Yes|No)\b'] if k == 'mr.requiredLines' else cfg0(k, df)
 d._mr_task = lambda *a: ''
+pipe = [bool(pc.r_pipeline({'pipeline': {'id': 9, 'status': s, 'sha': 'abc'}})) for s in ('failed', 'canceled', 'running', 'success')] + [bool(pc.r_pipeline({}))]
+draft = pc.r_title({'task': 'T1', 'title': 'Draft: fix: x (T1)'}) == [] and pc.r_title({'task': 'T1', 'title': 'Draft: x'}) != []
+spec = (d.mr_spec_title({'title': 'feat: x [K-1]', 'draft': True}) == 'Draft: feat: x [K-1]' and d.mr_spec_title({'title': 'Draft: y', 'draft': True}) == 'Draft: y'
+        and [d.customer_visible(s) for s in ({'type': 'feat'}, {'type': 'chore'}, {'type': 'fix', 'customerVisible': False}, {'type': 'test', 'customerVisible': 'yes'})] == ['Yes', 'No', 'No', 'Yes']
+        and d.check_ok('52 passed') and d.check_ok('PASS') and not d.check_ok('52 passed, 1 failed') and not d.check_ok('FAIL'))
+open_mrs = [[{'web_url': 'https://h/g/r/5', 'iid': 5, 'target_branch': 'main'}]]
+d.remote, d._host, d.scope_of, d.scope_note, d.SCOPE_OK = (lambda w: ('gitlab', 'g/r')), (lambda v, **k: open_mrs[0]), (lambda *a: []), (lambda *a: None), 'dec-1'
+run0, d._run = d._run, (lambda cmd, **k: 'f/x')
+sok = d.mr_scope_ok(TMP)
+open_mrs[0] = []
+try:
+    d.mr_scope_ok(TMP); none = ''
+except SystemExit as e:
+    none = str(e)
+d._run = run0
+import contextlib, io
+with contextlib.redirect_stdout(io.StringIO()) as ho:
+    hrc = d.cases_cmd(['add', '--help'])
+print('MR', pipe == [True, True, False, False, False] and draft and spec and sok.startswith('https://h/g/r/5: scope ok (dec-1') and 'no open MR from f/x' in none
+      and hrc == 0 and 'cases add T1 cases-t1.json' in ho.getvalue())
 bl = pc.merge_loop_gap({'description': 'Summary'}, 'g/r', '7', '')
 ok = pc.merge_loop_gap({'description': 'Summary\nCustomer-visible change: No'}, 'g/r', '7', '')
 lp = lambda t: (True, '')
@@ -313,12 +338,13 @@ print('RND', 'no case result in round 1' in rnd)
 
 
 def test_devtools_merge_finish_and_case_gates(kit, tmp_path):
-    """Merge needs the required body lines; finish needs a readable lint pass; new checks need a channel; a round needs case results."""
+    """MR spec title / draft / visible line, a red head pipeline, mr --scope-ok alone, cases --help; merge needs the required body lines;
+    finish needs a readable lint pass; new checks need a channel; a round needs case results."""
     code = f'KIT, TMP = {str(kit)!r}, {tmp_path.as_posix()!r}\n' + DEVTOOLS_GATES
     r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
                        env=clean_env(str(tmp_path / 'home')), timeout=60)
-    got = [x for x in r.stdout.splitlines() if x.split(' ')[0] in ('REP', 'BL', 'FIN', 'CH', 'RND')]
-    assert got == ['REP True', 'BL True', 'FIN True', 'CH True', 'RND True'], r.stdout[-600:] + r.stderr[-600:]
+    got = [x for x in r.stdout.splitlines() if x.split(' ')[0] in ('MR', 'REP', 'BL', 'FIN', 'CH', 'RND')]
+    assert got == ['MR True', 'REP True', 'BL True', 'FIN True', 'CH True', 'RND True'], r.stdout[-600:] + r.stderr[-600:]
 
 
 # ---- tracker outbox on any tracker adapter

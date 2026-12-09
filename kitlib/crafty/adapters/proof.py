@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16-199 gaps · L202-312 wraps · L315-410 matrix scope · L413-639 preflight · L642-939 verb"""
+Sections: L16-199 gaps · L202-314 wraps · L317-412 matrix scope · L415-641 preflight · L644-941 verb"""
 import json, os, re, sys
 
 DT = None
@@ -258,6 +258,8 @@ def wrap_cases(orig):
     """Wrap devtools `cases` generation with proof-token and run validation."""
     def run(a):
         a = list(a)
+        if a[:1] == ['help'] or '--help' in a or '-h' in a:   # the usage only: '--help' is no task (tidy-24)
+            return orig(a)
         if len(a) >= 2 and a[1] in ('add', 'result') and a[0] not in ('add', 'result', 'round', 'render', 'show'):
             a = [a[1], a[0]] + a[2:]   # cases <task> <verb>: as devtools.py swaps it
         kv = dict(VIEW.match(x).groups() for x in a[4:] if VIEW.match(x)) if a[:1] == ['result'] and len(a) > 3 else {}

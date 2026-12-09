@@ -5,7 +5,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
   (process.gates.finish builtin:testingDocs) by key after the local loop PASS, links block, status; `cases`: from the cases spec
  cases add|result|round|render|show <task> ...   the task's test cases (one spec): goals file, AI doc, human doc
  mr <worktree> --spec <mr.json> [target] [--prose-ok "<why>"] [--check]   an MR from the current branch, title (mrTitleFormat) and
-  body (templates.md "MR spec") from the spec; --check: gates only; target: wt record, else repos[].targets (two: refused)
+  body (templates.md "MR spec") from the spec (its `title` wins; `draft: true`: a Draft MR); --check: gates only; target: wt
+  record, else repos[].targets (two: refused)
  spec write|link|gaps|show <task|subject> ...   the task's or a subject's spec doc (versioned; finish refuses S-ids no case cites); spec --help: the JSON fields
  render <kind> <spec.json> [<out file>]   an artefact from its spec (mr-title mr-body commit final-report retro wave-brief owner-summary)
   mr: over its prose limits refused (exit 1); --prose-ok keeps a brief's format; code over docs.<kind>.code: --code-ok "<owner's words>"
@@ -13,7 +14,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  followups <findings.json> <mr url> ...   non-blocking review findings -> each MR's "## Follow-ups"
  note <mr url> "<line>"   one line (a doc link) on an MR / PR: git-host mr.note (a comment), else a body line
  mr / merge [--scope "<glob>,.."] [--scope-ok <decision id>]: a diff outside the area (--scope, else the wt lease / -Scope record;
-  merge: both) is refused naming the files; --scope-ok = a person's decide record -Gate scope -Item <branch>, logged
+  merge: both) is refused naming the files; --scope-ok = a person's decide record -Gate scope -Item <branch>, logged;
+  mr <worktree> --scope-ok <id> alone: the open MR's area checked again, its title and body kept
  merge <worktree> <iid> [--override "<why>"] [--no-docs "<why>"]   merge now (repos[].mergeMethod; green / no CI) or arm
   merge-when-green, waits <= 90 s; last line: a merge_word (NOT_MERGED also: a bug fix with no local repro in its AI doc;
   --override passes); --no-docs: no human-facing change, logged
@@ -26,9 +28,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L45-88 config · L90-175 run · L178-365 tracker · L368-594 process · L597-667 git host · L670-773 scope · L776-1023 MR ·
-  L1026-1371 merge · L1375-1613 docs · L1616-2198 publish · L2201-2440 artefact verbs · L2443-2455 plugins · L2458-2743 selftest ·
-  L2746-2876 CLI
+Sections: L47-90 config · L92-177 run · L180-367 tracker · L370-596 process · L599-669 git host · L672-791 scope · L794-1041 MR ·
+  L1044-1389 merge · L1393-1631 docs · L1634-2216 publish · L2219-2458 artefact verbs · L2461-2473 plugins · L2476-2761 selftest ·
+  L2764-2897 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -732,6 +734,22 @@ def scope_note(url, globs, branch):
     m = re.search(r'([^/]+)/(?:-/)?(?:merge_requests|pulls?|pull-requests|pullrequest)/(\d+)', url or '')
     if globs and m:
         kitlog('scope-log', 'area', {'mr': f'{m.group(1)}!{m.group(2)}', 'url': url, 'branch': branch, 'globs': globs})
+
+
+def mr_scope_ok(worktree):
+    """mr <wt> --scope-ok <id>: the branch's open MR checked against its area again with a person's scope word; title and body stay."""
+    host, proj = remote(worktree)
+    src = _run(['git', '-C', worktree, 'rev-parse', '--abbrev-ref', 'HEAD']).strip()
+    ex = _host('mr.list', type=host, repo=proj, state='opened', source_branch=src)
+    old = next((x for x in ex if isinstance(x, dict) and x.get('web_url')), None) if isinstance(ex, list) else None
+    if not old:
+        raise SystemExit(f'mr --scope-ok: no open MR from {src}: devtools.py mr {worktree} --spec <mr.json> --scope-ok {SCOPE_OK}')
+    tgt = old.get('target_branch') or target_of(worktree) or 'main'
+    globs = scope_of(worktree, SCOPE, f'{proj.rsplit("/", 1)[-1]}!{old.get("iid") or old.get("number") or ""}')
+    if globs and (no := scope_refusal(_run(['git', '-C', worktree, '-c', 'core.quotepath=false', 'diff', '--name-only', f'origin/{tgt}...HEAD']).splitlines(), globs, src)):
+        raise SystemExit(no)
+    scope_note(old['web_url'], globs, src)
+    return f'{old["web_url"]}: scope ok ({SCOPE_OK}; area {", ".join(globs) or "none recorded"})'
 
 
 def resolve_target(r, paths):
@@ -2252,7 +2270,7 @@ def cases_data(c, kind, tid=''):
 
 
 def cases_cmd(a):
-    """cases add <task> <spec.json|JSON> [--replace] · result <task> <id> <PASS|FAIL|...> [<evidence> ...] · round <task> [--fix <sha>] [--bugs <t>]
+    """cases add <task> <spec.json> [--replace] · result <task> <id> <PASS|FAIL|...> [<evidence> ...] · round <task> [--fix <sha>] [--bugs <t>]
     [--retest <t>] · render <task> goals|ai|human -> the rendered file's path · show <task>: cases, results, rounds, gaps
     · clear <task> <case id|-> --field <f> [--undo]: drop a stale field (a waiver) from a case or (-) the task state. Examples (one per verb):
       cases show T1
@@ -2262,7 +2280,7 @@ def cases_cmd(a):
       cases round T1 --fix 1a2b3c4 --bugs none
       cases render T1 ai"""
     verbs = ('add', 'result', 'round', 'render', 'show', 'clear')
-    if a and a[0] in ('--help', '-h', 'help'):   # most usage errors were help asks: usage, exit 0
+    if a and (a[0] == 'help' or any(x in ('--help', '-h') for x in a)):   # most usage errors were help asks (cases add --help became a task id): usage, exit 0
         print(cases_cmd.__doc__)
         return 0
     if len(a) >= 2 and a[0] not in verbs and a[1] in verbs:   # cases <task> <verb>: swapped
@@ -2757,7 +2775,8 @@ def _cli():
     if cmd == 'spec':
         sys.exit(spec_cmd(a[1:]))
     # --help never becomes an id; unknown flags and missing args are usage errors
-    use = [ln for ln in __doc__.splitlines() if re.match(rf'\s+python -X utf8 devtools\.py {re.escape(cmd)}\b', ln)] if cmd else []
+    use_rx = rf'\s+(python -X utf8 devtools\.py )?{re.escape(cmd)}\b'   # the header's ' <verb> ...' lines (evidence --help printed none, tidy-24)
+    use = [ln for ln in __doc__.splitlines() if re.match(use_rx, ln)] if cmd else []
     if cmd == 'mr':   # the caps: guessed ones cost refusals (tidy-6)
         use += [f'  {lim}' for lim in (prose_limits('mr-title'), prose_limits('mr-body')) if lim]
         use += [f'  body line required (mr.requiredLines, precheck BODY-LINES): {rx}' for rx in (cfg('mr.requiredLines', None) or [])]
@@ -2770,9 +2789,9 @@ def _cli():
         if f in a[1:-1]:
             i = a.index(f, 1); opt[f] = a[i + 1]; del a[i:i + 2]
         elif len(a) > 1 and a[-1] == f:   # an empty variable left the flag bare: name it, not "unknown option"
-            print(f'devtools.py {cmd}: {f} needs a value (an empty variable?)\n' + '\n'.join(ln for ln in __doc__.splitlines() if re.match(rf'\s+python -X utf8 devtools\.py {re.escape(cmd)}\b', ln)), file=sys.stderr)
+            print(f'devtools.py {cmd}: {f} needs a value (an empty variable?)\n' + '\n'.join(use), file=sys.stderr)
             sys.exit(2)
-    ARITY['mr'] = 1 if opt.get('--spec') else 3
+    ARITY['mr'] = 1 if opt.get('--spec') or (opt.get('--scope-ok') and len(a) == 2) else 3   # mr <wt> --scope-ok <id> was 'missing arguments' (tidy-24)
     REPORT_TYPE = (opt.get('--type') or REPORT_TYPE).lower()
     PROSE_OK, CODE_OK, QUALITY_OK = opt.get('--prose-ok') or '', opt.get('--code-ok') or '', opt.get('--quality-ok') or ''
     OVERRIDE = opt.get('--override') or ''
@@ -2810,9 +2829,11 @@ def _cli():
         if len(a) > 3:
             raise SystemExit('mr --spec <mr.json>: no title or body arguments (both are rendered); only <worktree> [target]')
         s = load_spec(opt['--spec'])
-        if gaps := spec_gaps(s, 'mr-body'):
+        if gaps := [x for x in spec_gaps(s, 'mr-body') if not (s.get('title') and x in ('type', 'change'))]:   # a given title needs no type / change
             raise SystemExit(f'mr spec refused: missing {", ".join(gaps)}')
-        print(mr_create(a[1], render_title(s), render_mr_body(s), *(a[2:3] or [None]), check=CHECK))
+        print(mr_create(a[1], mr_spec_title(s), render_mr_body(s), *(a[2:3] or [None]), check=CHECK))
+    elif cmd == 'mr' and len(a) == 2:   # mr <wt> --scope-ok <id>: the open MR's area again with that word
+        print(mr_scope_ok(a[1]))
     elif cmd == 'mr':
         print('WARN devtools.py mr: a hand-written title / body; render them: mr <wt> --spec <mr.json> (templates.md "MR spec")', file=sys.stderr)
         print(mr_create(a[1], a[2], _body(a[3]), *(a[4:5] or [None]), check=CHECK))
