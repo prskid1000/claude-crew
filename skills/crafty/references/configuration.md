@@ -1,5 +1,5 @@
 # Configuration
-Sections: L6 Configuration · L74 Dependency stores · L81 Rule examples
+Sections: L6-72 Configuration · L74-79 Dependency stores · L81-94 Rule examples
 
 Every config key; lint CONFIG-UNDOC, `kitbag.py settings explain` and the scaffold read this table.
 

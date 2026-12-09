@@ -1,5 +1,5 @@
 # Local env DB (envy SKILL.md "Model" detail)
-Sections: L10 Migration tool · L20 DB marks, restore, seed · L62 DB temp · L68 DB buffer pool · L75 Tenants
+Sections: L10-18 Migration tool · L20-60 DB marks, restore, seed · L62-66 DB temp · L68-73 DB buffer pool · L75-113 Tenants
 
 Readers: datay, coordinator (`mark`, `restore`, `seed`, `tenant`, `teardown`, `dbtemp`), kitty (`db`), devy (migrations).
 - `db.engine` = a `lib/db_engines.py` adapter (kind db-engine; missing verb refuses). Cascade guard and schema tenants need

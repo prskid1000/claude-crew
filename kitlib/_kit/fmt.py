@@ -1,6 +1,8 @@
 """Values as the legacy shell kit printed them: "$x" of a number or value, ConvertTo-Json (the legacy layout).
 Flavours stay per caller until a golden run shows what the legacy script printed (0.1+0.2: digits=15 -> 0.3, repr -> 0.30000000000000004).
-Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
+
+Sections: L9-20 ps_num · L23-25 num_text · L28-43 ps_str · L49-64 fmt_dt · L67-82 json_str · L85-98 json_date · L101-125 json_text"""
 import datetime, re
 
 

@@ -1,7 +1,7 @@
 """cleanup verb (bossy.py section cleanup): kit-created leftovers only, never repos or in-use; worktrees + branches through crafty wt sweep.
 Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeRoot <dirs>] [-WorktreeIdleHours 2] [-Detail]
 Exit codes: 0 always (a failed removal is listed as 'FAILED <why>').
-Sections: L13 context"""
+Sections: L13-209 context"""
 import json, os, re, shutil, tempfile, types
 import os.path as osp
 from typing import Optional

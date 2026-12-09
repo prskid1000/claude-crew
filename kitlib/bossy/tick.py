@@ -10,7 +10,7 @@ Inputs: idle.beatMinutes, board.rowHours, dashboard.collectSec; KIT_TICK_CLAUDE=
 Outputs: the server line (UP / STARTED / RESTARTED / idle) and <state>/programs/os-timer.json lastTick + result; --wait: the ACT
 lines + 'WAKE seq <n>: ...'.
 Exit codes: 0 ok · 1 the server check failed · 2 usage error.
-Sections: L27 state · L46 live · L125 tick
+Sections: L27-43 state · L46-122 live · L125-183 tick
 """
 import json, os, subprocess, sys, time
 import os.path as osp

@@ -1,6 +1,6 @@
 """tracker-azure (_kit/vendors/tracker_azure.py): Azure Boards work items (tracker.type azure; REST 7.1; tracker.org +
 tracker.project, AZURE_DEVOPS_EXT_PAT); list = area path; texts are HTML (Markdown converted both ways).
-Sections: L15 rest · L46 html · L110 tracker
+Sections: L15-43 rest · L46-107 html · L110-343 tracker
 Usage: imported by _kit.tracker.init when tracker.type is azure (registers itself). Exit codes: none (library)."""
 import html as H
 import os, re

@@ -3,7 +3,8 @@ records, the UNTRUSTED fence, capped output, safe unzip, a PE parser.
 Usage: imported by reversy.py and its verb modules (python -X utf8 <kit>/skills/reversy/scripts/reversy.py <verb> ...).
 Inputs: REVERSY_TOOLS (tools folder, default ~/.rea-tools), REVERSY_OFFLINE=1 (never download), GHIDRA_INSTALL_DIR, JAVA_HOME.
 Exit codes: none here (reversy.py exits 0 ok · 1 problem · 2 usage).
-Sections: L8 imports · L25 output · L99 cache · L168 evidence · L189 runs · L215 tools · L392 unzip · L451 pe
+Sections: L9-24 imports · L26-98 output · L100-167 cache · L169-188 evidence · L190-214 runs · L216-391 tools · L393-450 unzip ·
+  L452-488 pe
 """
 # ---- imports: kit paths through kitbag (tempfile lands in <runtime>/tmp)
 import hashlib

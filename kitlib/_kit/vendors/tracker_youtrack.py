@@ -1,6 +1,6 @@
 """tracker-youtrack (_kit/vendors/tracker_youtrack.py): YouTrack REST /api (tracker.type youtrack; YOUTRACK_URL +
 YOUTRACK_TOKEN); fields State / Assignee; changes by commands; list = project short name.
-Sections: L17 rest · L54 tracker
+Sections: L17-51 rest · L54-235 tracker
 Usage: imported by _kit.tracker.init when tracker.type is youtrack (registers itself). Exit codes: none (library)."""
 import os, re, time
 from urllib.parse import quote

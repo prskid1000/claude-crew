@@ -34,7 +34,8 @@ derived from the answer the cloud run returned (cloud.json). Nothing runs tools:
 writes a tool call as text scores tool-call-text. Store: <state>/local-bench/<set>/tasks/<id>/ (set) and
 <state>/local-bench/<set>/<model>/ (runs/<id>.json, results.json, score.json); re-running ids overwrites only those ids.
 Transcripts: Claude Code subagent transcripts (the transcript adapter's root, */subagents/**). Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage.
-Sections: L53 store · L108 runon · L248 reply parsing · L296 outcome · L451 build · L608 contract · L682 curate · L903 run
+Sections: L54-106 store · L109-246 runon · L249-294 reply parsing · L297-449 outcome · L452-606 build · L609-680 contract ·
+  L683-901 curate · L904-1198 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, time
 import os.path as osp

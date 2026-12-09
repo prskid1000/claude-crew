@@ -2,7 +2,7 @@
 No -Mrs: a wt worktree's open MRs of its branch, else the open MRs of tracked tasks (-Run: its wave); -Branch: a deploy branch's newest run.
 Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] [-Run <run>] [-Repo <r> -Branch <b> [-Sha <sha>]] [-Findings]
 Exit codes: 0 printed · 2 usage (no MR found).
-Sections: L16 state · L56 pipes
+Sections: L16-53 state · L56-130 pipes
 """
 import json, os, os.path as osp, re, sys, time
 

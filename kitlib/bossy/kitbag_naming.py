@@ -26,7 +26,7 @@ DUP-WORDS: a name never repeats what its key or tags say (product, a leading are
 rename strip them. TAGS (owner 2026-11-24): the facts a title no longer says, one vocabulary (TAG_GROUPS, naming.tags);
 one kind, one broad area (naming.tags.areaMap) and one product tag first (scan, WATCH TAGS; fix: tracker retag); no wave or kit state tag (env, decision, origin).
 Exit codes: 0 ok · 1 names off the standard · 2 usage error.
-Sections: L34 model · L128 no repeats · L239 tags
+Sections: L34-125 model · L128-236 no repeats · L239-622 tags
 """
 import json, os, re, sys, time
 import os.path as osp

@@ -3,7 +3,7 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command reads
 the secret store; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L18 helpers · L30 deployed-env · L75 large-writes · L150 secrets · L220 full-tests"""
+Sections: L18-27 helpers · L30-73 deployed-env · L75-148 large-writes · L150-217 secrets · L220-248 full-tests"""
 import os
 import re
 import sys

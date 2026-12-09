@@ -2,7 +2,7 @@
 clickup; tracker.list = the list id of new tasks; tracker.statuses = the list's status names; tracker.workspace = the workspace
 id for a list move, else the CLI's config). REST v2/v3 for what the CLI lacks, with the CLI's stored token (never printed).
 HTTP 429: net.retry (CLI) and net.http (REST) wait it out.
-Sections: L18 helpers · L140 tracker
+Sections: L18-137 helpers · L140-429 tracker
 Usage: imported by _kit.tracker.init when tracker.type is clickup (registers itself). Exit codes: none (library)."""
 import os, re, sys
 import os.path as osp

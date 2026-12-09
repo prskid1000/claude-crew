@@ -1,6 +1,8 @@
 """pokey annotate: red boxes (and labels) on a PNG / JPEG, image px (web: CSS px x DPR) (lib/annotate.py; Pillow replaces System.Drawing).
 Usage: verb `annotate -In <image> -Rect 'x,y,w,h[,label]' ['x,y,w,h' ...] [-Out <file> | -Copy]` (pokey.py VERBS: annotate_verb);
-annotate(in_, out, rect, copy) in-process. Exit codes: 0 ok · 1 bad -Rect / image / no Pillow · 2 usage."""
+annotate(in_, out, rect, copy) in-process. Exit codes: 0 ok · 1 bad -Rect / image / no Pillow · 2 usage.
+
+Sections: L13-19 available · L22-29 _font · L32-70 annotate · L73-93 annotate_verb"""
 import os.path as osp
 import re
 

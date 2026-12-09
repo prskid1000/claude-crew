@@ -4,8 +4,8 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards / drawer / popover renderers live in supervise_resources (`write_supervise_html`).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L22 helpers · L142 gate · L253 waits · L341 cpu · L464 writes (owner 2026-11-18 · L1344 flags · L1400 shells ·
-  L1556 parity + faults · L1640 cards · L3527 page assets
+Sections: L22-139 helpers · L142-250 gate · L253-338 waits · L341-461 cpu · L464-1341 writes (owner 2026-11-18 ·
+  L1344-1397 flags · L1400-1553 shells · L1556-1637 parity + faults · L1640-3524 cards · L3527-3809 page assets
 """
 import datetime, html, json, os, re, sys, time
 import os.path as osp

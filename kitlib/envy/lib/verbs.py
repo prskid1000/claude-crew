@@ -2,8 +2,8 @@
 migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, refresh, teardown, restore, lanes, _exec)
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L15 base · L45 value formatting · L93 lane names in shown text · L111 process / lease / pool helpers ·
-  L156 verb helpers · L443 the verb · L561 verb bodies · L792 service verb bodies · L1210 entry verbs"""
+Sections: L15-42 base · L45-90 value formatting · L93-108 lane names in shown text · L111-153 process / lease / pool helpers ·
+  L156-440 verb helpers · L443-558 the verb · L561-789 verb bodies · L792-1207 service verb bodies · L1210-1230 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 

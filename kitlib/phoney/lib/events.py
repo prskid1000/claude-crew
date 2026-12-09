@@ -1,6 +1,6 @@
 """phoney events: capture lane input taps and UI accessibility events for recording sidecars (swarm.config.json events: true).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16 convert · L61 events"""
+Sections: L16-58 convert · L61-97 events"""
 import math, os, re, time
 import os.path as osp
 from typing import Literal

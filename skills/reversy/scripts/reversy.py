@@ -13,7 +13,7 @@ Verbs: binary <exe|dll|so|elf|raw> [--quick] [--timeout s]   PE/ELF facts, Go / 
 Inputs: lib.py header (REVERSY_TOOLS, REVERSY_OFFLINE). Outputs: a summary <= 2k tokens; full text + evidence.jsonl in
   <runtime>/work/agents/<agent>/reversy/<sha16>/; the index and engine caches in <runtime>/cache/reversy/<sha16>/.
 Exit codes: 0 ok · 1 problem (target unreadable, engine failed) · 2 usage error.
-Sections: L18 imports · L33 find · L77 show · L118 tools · L133 main
+Sections: L18-31 imports · L33-75 find · L77-116 show · L118-131 tools · L133-193 main
 """
 # ---- imports: one module per verb
 import argparse

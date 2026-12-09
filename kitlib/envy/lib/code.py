@@ -1,6 +1,6 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L11 base · L28 helpers · L125 code · L161 migrations · L166 migration tool · L495 shared builds"""
+Sections: L11-25 base · L28-122 helpers · L125-158 code · L161-163 migrations · L166-492 migration tool · L495-763 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 

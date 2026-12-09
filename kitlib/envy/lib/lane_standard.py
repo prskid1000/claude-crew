@@ -1,6 +1,6 @@
 """envy lane standard: lane standard checks, port clashes, lane worktrees, dep links, sparse shared files, doctor, baseline.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L15 small helpers · L367 lane standard · L446 lane worktrees · L794 doctor · L934 baseline"""
+Sections: L15-364 small helpers · L367-443 lane standard · L446-791 lane worktrees · L794-931 doctor · L934-1068 baseline"""
 import contextlib, datetime, fnmatch, glob, io, json, os, re, shutil, stat, subprocess
 import os.path as osp
 

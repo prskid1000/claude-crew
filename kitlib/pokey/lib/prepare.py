@@ -1,7 +1,7 @@
 """pokey prepare: create a test-only run directory from a job (run.json, lead-notes.md skeleton, Left out); -RunDir: print it;
 -Wait: detached once per job text. Usage: verb `prepare` (pokey.py VERBS). Last line RUN <run JSON>.
 Exit codes: 0 ok (WAITING too) · 1 crash · 2 usage.
-Sections: L14 guide doc · L115 deploy rows · L420 wait"""
+Sections: L14-112 guide doc · L115-417 deploy rows · L420-457 wait"""
 import json, os, os.path as osp, re, shutil, subprocess, sys, time
 
 from _kit import paths

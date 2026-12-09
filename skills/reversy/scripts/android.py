@@ -2,7 +2,7 @@
 Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py android <apk> [--quick]  (then find / show <class>)
   reversy.py android device packages [regex] | pull <package> | logcat [lines] | screencap | props   (ANDROID_SERIAL = your phoney lease)
 Safe unzip: budget max(256 MiB, 500 x compressed), path rules, O_EXCL (lib.py). Exit codes: as reversy.py.
-Sections: L15 args · L22 flutter · L53 run · L171 device · L225 show
+Sections: L15-20 args · L22-51 flutter · L53-169 run · L171-223 device · L225-232 show
 """
 import os
 import os.path as osp

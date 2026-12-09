@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17 helpers · L340 check · L548 verbs"""
+Sections: L17-337 helpers · L340-545 check · L548-590 verbs"""
 import json, os, re, sys, uuid
 import os.path as osp
 from typing import Literal

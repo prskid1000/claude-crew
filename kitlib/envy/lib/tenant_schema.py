@@ -1,7 +1,7 @@
 """envy schema tenant model: schema-per-tenant lifecycle and registry management (mysql / mariadb), plus tenant import.
 Line-producing verbs (tenant_drop, clear_tenant_orphans, tenant_import) are generators yielding lines as they execute.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17 small helpers · L83 tenants · L394 tenant import"""
+Sections: L17-80 small helpers · L83-391 tenants · L394-765 tenant import"""
 import collections, copy, datetime, hashlib, json, os, re, subprocess, time
 import os.path as osp
 

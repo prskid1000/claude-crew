@@ -1,7 +1,7 @@
 """pokey evidence: the video flow passthrough to kitlib/pokey/video.py plus the local STT server lease (port of crafty/lib/video.py).
 Usage: pokey evidence <verb> [args] -> python video.py <verb> [args] · evidence stt <key> [-WaitMinutes 30] [-Agent a] [-Refresh] (JSON)
 Exit codes: 0 ok · 1 problem (video.py's) · 2 usage.
-Sections: L17 lease · L145 stt · L181 verb
+Sections: L17-142 lease · L145-178 stt · L181-201 verb
 """
 import contextlib, json, math, os, os.path as osp, subprocess, sys, time
 

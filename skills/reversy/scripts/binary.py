@@ -2,7 +2,7 @@
 Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py binary <file> [--quick] [--timeout s] (then find / show).
 Engines: Ghidra analyzeHeadless + the ReversyExport post-script below (one pass: functions.jsonl, strings.jsonl; show
   decompiles one function on the kept project); fallback rizin (aflj) with lib caps. Exit codes: as reversy.py.
-Sections: L16 args · L24 elf · L74 build-facts · L127 pe-tables · L222 run · L290 ghidra · L471 show
+Sections: L16-22 args · L24-72 elf · L74-125 build-facts · L127-220 pe-tables · L222-288 run · L290-469 ghidra · L471-509 show
 """
 import json
 import os

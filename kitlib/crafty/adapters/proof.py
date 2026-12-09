@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16 gaps · L202 wraps · L315 matrix scope · L413 preflight · L642 verb"""
+Sections: L16-199 gaps · L202-312 wraps · L315-410 matrix scope · L413-639 preflight · L642-939 verb"""
 import json, os, re, sys
 
 DT = None

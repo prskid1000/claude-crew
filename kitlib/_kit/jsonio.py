@@ -1,5 +1,5 @@
 """JSON + state io (locked state read/write, atomic writes, and task index updates).
-Sections: L9 io · L96 state · L143 tracking
+Sections: L9-93 io · L96-140 state · L143-229 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, sys, time
 import os.path as osp

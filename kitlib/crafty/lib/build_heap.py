@@ -2,7 +2,7 @@
 peak x 1.25 (no history: gate.startHeapGB.<maven|gradle|node>), at least gate.heapMinGB; an inherited -Xmx / --max-old-space-size
 is replaced. Built-in GB defaults are sized for 64 GB of RAM: a smaller machine scales them down (RAM rounded up to 8 GB).
 Usage: import from crafty.lib.gate (no CLI). Exit codes: none (library).
-Sections: L13 scale · L33 heap · L57 env
+Sections: L13-30 scale · L33-54 heap · L57-80 env
 """
 import math, os, os.path as osp, re
 

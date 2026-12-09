@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L17 helpers · L123 evidence · L173 guards · L329 check · L515 entry · L610 publish"""
+Sections: L17-120 helpers · L123-170 evidence · L173-326 guards · L329-512 check · L515-607 entry · L610-1082 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths

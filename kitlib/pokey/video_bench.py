@@ -1,7 +1,7 @@
 # video_bench.py: video.py's detector gate (synthetic clips with exact ground truth, the regression corpus) and vidy's verify phase.
 # Usage: video.py runs it in its own namespace (_part('bench')): video's names are its names; never imported or run alone.
 # Its verbs stay in video.py: bench, label, verify, tune, feedback. Exit codes: none (video.py's).
-# Sections: L6 bench · L404 bench run
+# Sections: L6-402 bench · L404-698 bench run
 import kitbag   # already loaded by video.py's CFG: its _kit hidden-window default covers this part's ffmpeg spawns
 # ---- bench: synthetic clips with exact ground truth, the regression corpus, feedback (vidy's verify phase)
 SYNTH = 3   # bump when a synthetic clip changes: cached clips are rebuilt

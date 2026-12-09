@@ -1,7 +1,7 @@
 """Decision texts and payloads: bossy decide, ask payloads, task decision rows. Texts render through the
 document engine (kitlib/bossy/kitbag_docs.py render, in process; _kit.decisions._doc ran `kitbag.py doc batch`).
 Each def names its old function.
-Sections: L11 texts · L80 rows
+Sections: L11-77 texts · L80-188 rows
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, re
 

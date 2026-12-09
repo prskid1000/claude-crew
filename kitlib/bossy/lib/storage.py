@@ -4,7 +4,7 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L21 helpers · L66 storage · L665 verb · L724 orphans · L857 starts · L913 logs
+Sections: L21-63 helpers · L66-662 storage · L665-721 verb · L724-854 orphans · L857-910 starts · L913-1091 logs
 """
 import ctypes, datetime, json, os, re, subprocess, threading, time
 import os.path as osp

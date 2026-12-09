@@ -1,7 +1,7 @@
 """envy state: per-env JSON state under file lock, process ownership, layer drops, leases, and idle services.
 Module globals hold runtime state (ENV_LEASE_WHY, PREEMPTED, LEASE_WAIT0).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22 base · L27 state · L144 layer drops · L294 leases"""
+Sections: L22-24 base · L27-141 state · L144-291 layer drops · L294-508 leases"""
 import datetime, json, os, re, subprocess, time, uuid
 import os.path as osp
 

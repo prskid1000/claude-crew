@@ -7,7 +7,7 @@ hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo pat
 Skipped: the kit, a main checkout (linked worktrees only), steps.policy.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
 Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed)
 · 4 no findings, but changed code files had no linter (LINT SKIPPED line).
-Sections: L19 context · L127 changed · L154 tools · L275 main
+Sections: L19-124 context · L127-151 changed · L154-272 tools · L275-335 main
 """
 import json, os, re, subprocess, sys, time
 import os.path as osp

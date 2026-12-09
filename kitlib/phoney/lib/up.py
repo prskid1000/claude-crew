@@ -1,6 +1,6 @@
 """phoney up: boot lanes, run slim once, apply settings, install the APK, and update swarm.json (run by acquire).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19 helpers · L38 up"""
+Sections: L19-35 helpers · L38-156 up"""
 import datetime, json, os, re
 import os.path as osp
 from typing import Literal

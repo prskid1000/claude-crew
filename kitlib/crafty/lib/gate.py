@@ -2,7 +2,7 @@
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate -Cmd "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite) · 3 no start in time or a PAUSE.
-Sections: L17 kinds · L89 helpers · L214 run
+Sections: L17-86 kinds · L89-211 helpers · L214-488 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
 

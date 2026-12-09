@@ -3,7 +3,7 @@ devtools.py process_gate is the python twin of process_gate. process.gates.<gate
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: crafty gate (keep_free_gb), bossy decide (rec_list, word_block,
 format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16 steps · L64 gate · L254 process docs · L402 waits · L425 api budget · L477 deploy words
+Sections: L16-61 steps · L64-251 gate · L254-399 process docs · L402-422 waits · L425-474 api budget · L477-627 deploy words
 """
 import contextlib, datetime as dt, glob, importlib.util, json, os, os.path as osp, re, subprocess, time
 

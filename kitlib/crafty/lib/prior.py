@@ -2,7 +2,7 @@
 Similar tasks, MRs, branches and commits tagged with the task, code hits of -Symbol, own docs and QA runs; the result is kept on the task.
 Usage: crafty.py prior -Task <id> [-Repo <r>] [-Query <words>] [-Symbol <s>] [-Json]
 Exit codes: 0 nothing that stops · 1 FOUND prior work · 2 usage.
-Sections: L13 prior
+Sections: L13-107 prior
 """
 import datetime as dt, json, os.path as osp, re
 

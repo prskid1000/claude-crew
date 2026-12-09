@@ -2,7 +2,7 @@
 Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py firmware <image> [--wsl]  (then find <regex>)
 Limits: 128 MiB read, 256 MiB written, 10k files. --wsl: also runs binwalk (inspect) through WSL when it is installed there.
 Exit codes: as reversy.py.
-Sections: L13 args · L18 scan · L45 run
+Sections: L13-16 args · L18-43 scan · L45-123 run
 """
 import os
 import os.path as osp

@@ -9,7 +9,7 @@
   python -X utf8 kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] · prose --kinds   # vs templates.md "Writing standards" + docs.<kind>.code
   python -X utf8 kitbag.py release [--tag] [--publish]   # next SemVer + notes from Conventional Commits (kitbag_admin.py)
   python -X utf8 kitbag.py faults [next] [--n 3] [--days 7] [--json] · shape <file|-> [--depth 3]   # agents' failed commands -> recurring script-fault items; a JSON file's type tree (kitbag_admin.py)
-  python -X utf8 kitbag.py sections [--fix] [<file> ...]   # section maps vs `---- <name>:` markers or a doc's headings (lint SECTION-*)
+  python -X utf8 kitbag.py sections [--fix] [<file> ...]   # `Sections: L<start>-<end>` maps by each type's generator (SEC_GEN; lint SECTION-*, HEADER-TYPE)
   python -X utf8 kitbag.py bundle [--check]   # workflows/<name>.js from its sources workflows/<name>/*.js (lint BUNDLE-STALE; kitbag_scaffold.py)
   python -X utf8 kitbag.py budget [show]   # start tokens per role vs START_CAP (lint START-BUDGET: local and standing rules count too); repo and tests totals (INFO)
   python -X utf8 kitbag.py budget --modes [--json <out>] [--compare <saved>]   # per role x work mode (notes' `when`), the delta against a saved run
@@ -27,9 +27,10 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L44 coverage · L62 paths · L76 state · L124 the one name normaliser (owner 2026-11-25) · L305 kitlog · L423 load ·
-  L1100 lint · L1533 lint command · L1867 audit · L1999 registry · L2062 runOn · L2121 tools · L2209 parity · L2908 arch lint ·
-  L3153 prose · L3260 code · L3452 sections · L3600 budget · L3652 migrate · L3916 plugins · L4060 state lint · L4253 main"""
+Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
+  L424-1100 load · L1102-1535 lint · L1537-1869 lint command · L1871-2001 audit · L2003-2064 registry · L2066-2123 runOn ·
+  L2125-2211 tools · L2213-2910 parity · L2912-3155 arch lint · L3157-3262 prose · L3264-3454 code · L3456-3680 sections ·
+  L3682-3732 budget · L3734-3996 migrate · L3998-4140 plugins · L4142-4333 state lint · L4335-4402 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -438,8 +439,9 @@ def size_tokens(kdir, f):   # git blob size (LF: a CRLF checkout must not count 
     t = read(os.path.join(kdir, f))
     if f == CONF_DOC:   # the Configuration table is reference, read by lint and people, never loaded at start
         t = re.sub(r'(?ms)^## Configuration\n.*?(?=^## |\Z)', '', t)
-    if f.endswith('.md'):   # deliberate: a doc's Sections: map (<= ~60 tokens) is navigation, outside its content cap and the read sum
-        t = re.sub(r'(?m)^Sections: L\d+ .*\n(?:  L\d+ .*\n)*\n?', '', t, count=1)
+    if osp.splitext(f)[1] in SEC_GEN and (mp := sec_parse(lines := t.split('\n'))):   # deliberate: a Sections: map is navigation, outside the content cap and the read sum
+        i, j, tail = mp[0], mp[1], mp[4]
+        t = '\n'.join(lines[:i] + ([tail.strip()] if tail else []) + lines[j + 1 + (f.endswith('.md') and lines[j + 1:j + 2] == ['']):])
     return len(t.encode('utf-8')) // 4
 
 def cap_tokens(kdir, f, n):
@@ -1374,6 +1376,8 @@ def lint(k, g=None, org_terms=None):
     for f in sec_files(list(counted)):
         for c, w, m in sec_check(f, read(osp.join(k.dir, f)))[0]:
             bad(c, w, m)
+    for ext in sorted({osp.splitext(f)[1].lower() for f in counted} - set(SEC_GEN) - set(SEC_SKIP)):
+        bad('HEADER-TYPE', next(f for f in counted if osp.splitext(f)[1].lower() == ext), f'"{ext}" files have no header rule: a generator (SEC_GEN) or a skip reason (SEC_SKIP) in kitbag.py sections')
     # ---- nothing opens on the desktop without --open / -Open
     rx_open = {'.py': r'os\.startfile\(|webbrowser\.open|\[\s*[\'"](?:xdg-open|open)[\'"]',
        '.js': r'\bexec(?:Sync)?\(\s*[\'"`](?:start|open|xdg-open)\s'}
@@ -3450,8 +3454,7 @@ def cmd_prose(a):
     return 1 if found else 0
 
 # ---- sections: the "Sections:" map in a file's first 40 lines vs its markers (`<comment> ---- <name>: <what>`; a doc: its headings)
-SEC_MIN, SEC_BIG, SEC_WIDTH = 8000, 600, 130   # bytes (~2,000 tokens) that need a map; lines of a big section (audit WARN); map width
-SEC_CM = {'.py': '#', '.js': '//', '.md': ''}
+SEC_LINES, SEC_BIG, SEC_WIDTH, SEC_DEFS_MAX = 80, 600, 130, 16   # lines that need a map; lines of a big section (audit WARN); map width; defs a marker-less script maps
 SEC_MD_MIN = 3   # a doc's headings below this: its top lines are map enough
 # a doc loaded whole at start (always-loaded, agent prompt, skill) or a person's: a map there only adds start tokens
 SEC_MD_SKIP = re.compile(r'^(?:CLAUDE|AGENTS|ROUTER|README|LESSONS)\.md$|^(?:agents|rules|notes|assets|docs)/|/SKILL\.md$|\.local\.md$')
@@ -3460,13 +3463,53 @@ SEC_FN = {'.py': r'(?:async\s+)?(?:def|class)\s+(\w+)',
 SEC_INDIRECT = re.compile(r'Assert-Kit\w+|Get-Command|Invoke-KitVerb')   # a handler looked up by name (an adapter's function)
 
 def sec_files(files):
-    return [f for f in files if osp.splitext(f)[1] in SEC_CM and not f.startswith('kitlib/tests/') and not BUNDLE_SRC.match(f)   # a source: its bundle holds the map
+    """The files a Sections: map is generated for: a SEC_TYPES generator, minus path skips (tests: flat lists found by test name;
+    a bundle source: its bundle holds the map; SEC_MD_SKIP docs)."""
+    return [f for f in files if osp.splitext(f)[1].lower() in SEC_GEN and not f.startswith('kitlib/tests/') and not BUNDLE_SRC.match(f)
             and not (f.endswith('.md') and SEC_MD_SKIP.search(f))]
 
-def sec_marks(lines, ext):
-    """[(line, name)]: a script's `<comment> ---- <name>:` lines; a doc's `#` / `##` headings below its title, outside code fences (name up to ` (` or `:`)."""
-    if ext != '.md':
-        return [(i + 1, m.group(1).strip()) for i, l in enumerate(lines) if (m := re.match(re.escape(SEC_CM[ext]) + r' ---- ([^:·]+):', l))]
+def sec_marker_rx(ext):
+    return re.escape(SEC_GEN[ext][0]) + r' ---- ([^:·]+):'
+
+def sec_ends(lines, starts):
+    """End line of each start: the line before the next start (or the file's last), trailing blank lines trimmed."""
+    out = []
+    for n, s in enumerate(starts):
+        e = starts[n + 1] - 1 if n + 1 < len(starts) else len(lines)
+        while e > s and not lines[e - 1].strip():
+            e -= 1
+        out.append(e)
+    return out
+
+def sec_defs_py(lines):
+    """[(start, end, name)] of a script's top-level def / class (ast: from its first decorator to its last line)."""
+    try:
+        tree = ast.parse('\n'.join(lines))
+    except (SyntaxError, ValueError):
+        return []
+    return [(min([d.lineno for d in x.decorator_list] + [x.lineno]), x.end_lineno, x.name) for x in tree.body
+            if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+
+def sec_spans(lines, found):
+    """[(start, end, name)] of [(start, name)]."""
+    return [(s, e, nm) for (s, nm), e in zip(found, sec_ends(lines, [s for s, _ in found]))]
+
+def sec_own(lines, ext):
+    """A script's `<comment> ---- <name>:` markers: [(line, name)]."""
+    return [(i + 1, m.group(1).strip()) for i, l in enumerate(lines) if (m := re.match(sec_marker_rx(ext), l))]
+
+def sec_parts_py(lines):
+    """A .py file's parts: its markers, else its top-level def / class (ast)."""
+    own = sec_own(lines, '.py')
+    return sec_spans(lines, own) if own else sec_defs_py(lines)
+
+def sec_parts_js(lines):
+    """A JS module's parts: its markers, else its column-0 `function` / arrow const lines."""
+    own = sec_own(lines, '.js') or [(i + 1, next(g for g in m.groups() if g)) for i, l in enumerate(lines) if (m := re.match(SEC_FN['.js'], l))]
+    return sec_spans(lines, own)
+
+def sec_parts_md(lines):
+    """A doc's parts: its `#` / `##` headings below the title, outside code fences (name up to ` (` or `:`)."""
     out, fence = [], ''
     for i, l in enumerate(lines):
         if (fm := re.match(r'\s{0,3}(`{3,}|~{3,})', l)) and (not fence or fm.group(1).startswith(fence)):   # ``` / ~~~, closed by its own kind
@@ -3474,10 +3517,20 @@ def sec_marks(lines, ext):
             continue
         if i and not fence and (m := re.match(r'#{1,2} (.+)', l)):
             out.append((i + 1, re.split(r' \(|:', m.group(1).replace(' · ', ', ').replace('·', ','))[0].strip()))
-    return out
+    return sec_spans(lines, out)
+
+# the header registry: type -> (comment prefix, parts parser); sec_render draws the map, sec_check detects drift. A tracked type in
+# neither dict: lint HEADER-TYPE. Skips say why a map does not help there.
+SEC_GEN = {'.py': ('#', sec_parts_py), '.js': ('//', sec_parts_js), '.mjs': ('//', sec_parts_js), '.md': ('', sec_parts_md)}   # ref-ok: spec module is tracked
+SEC_SKIP = {'.json': 'data, no comments: Grep the key (a registry reader loads one entry)', '.yml': 'CI config under SEC_LINES',
+            '.ini': 'test config under SEC_LINES', '': 'plumbing (LICENSE, dotfiles, .githooks/*): PLUMBING-CAP keeps it short'}
+
+def sec_marks(lines, ext):
+    """[(start, end, name)] of a file's parts by its type's parser."""
+    return SEC_GEN[ext][1](lines)
 
 def sec_parse(lines):
-    """(first, last index, prefix, [(line, name)]) of the map; a continuation line ends the previous with ' ·' or starts with L<n>."""
+    """(first, last index, prefix, [(start, name)], tail) of the map; a continuation line ends the previous with ' ·' or starts with L<n>."""
     for i, l in enumerate(lines[:40]):
         m = re.match(r'((?:#|//)?\s*)Sections:(.*)$', l)
         if not m:
@@ -3485,19 +3538,44 @@ def sec_parse(lines):
         pre, body, j = m.group(1), m.group(2), i
         def strip(s):
             return s[len(pre):] if s.startswith(pre) else s
-        while j + 1 < len(lines) and (body.rstrip().endswith('·') or re.match(r'\s*L\d+ \S', strip(lines[j + 1]))):
+        while j + 1 < len(lines) and (body.rstrip().endswith('·') or re.match(r'\s*L\d+(?:-\d+)? \S', strip(lines[j + 1]))):
             j += 1
             body += ' ' + strip(lines[j]).strip()
         tail = (q.group(0) if (q := re.search(r'\s*("""|\'\'\'|#>)\s*$', body)) else '')   # a docstring / comment closer on the map line stays (retro tidy-3)
-        ents = [x.strip() for x in re.split(r'·|\s(?=L\d+ )', body[:len(body) - len(tail)]) if x.strip()]
-        return i, j, pre, [(int(e.group(1)), e.group(2)) if (e := re.match(r'L(\d+) (.+)$', x)) else (0, x) for x in ents], tail
+        ents = [x.strip() for x in re.split(r'·|\s(?=L\d+(?:-\d+)? )', body[:len(body) - len(tail)]) if x.strip()]
+        return i, j, pre, [(int(e.group(1)), e.group(2)) if (e := re.match(r'L(\d+)(?:-\d+)? (.+)$', x)) else (0, x) for x in ents], tail
     return None
 
+def sec_insert(f, ext, lines):
+    """lines with an empty `Sections:` placeholder where the fixer writes a new map, or None: a doc under its title (front matter:
+    none); a script in its module docstring before the closer, else after its leading comment lines."""
+    if ext == '.md':
+        if lines[0] == '---':   # front matter: a map line would break it
+            return None
+        at = 1 if lines[0].startswith('# ') else 0
+        return lines[:at] + ['Sections:'] + ([''] if lines[at:at + 1] != [''] else []) + lines[at:]
+    doc = None
+    if ext == '.py':
+        with contextlib.suppress(SyntaxError, ValueError):
+            body = ast.parse('\n'.join(lines)).body
+            if body and isinstance(body[0], ast.Expr) and isinstance(getattr(body[0], 'value', None), ast.Constant) and isinstance(body[0].value.value, str):
+                doc = body[0].end_lineno - 1
+    if doc is not None:
+        q, close = lines[doc].rstrip()[-3:], lines[doc].rstrip()[:-3]
+        if doc > 37 or q not in ('"""', "'''"):
+            return None
+        if close.strip():   # text before the closer stays on its line
+            return lines[:doc] + [close, '', 'Sections:' + q] + lines[doc + 1:]
+        return lines[:doc] + ([''] if lines[doc - 1].strip() else []) + ['Sections:' + q] + lines[doc + 1:]
+    cm = SEC_GEN[ext][0]
+    at = next((n for n, l in enumerate(lines) if not (l.startswith(cm) or l.startswith('#!'))), len(lines))
+    return None if at > 38 else lines[:at] + [cm + ' Sections:'] + lines[at:]
+
 def sec_render(pre, ents, tail=''):
-    """Render standardized Sections: banner comment block from scanned section entries."""
+    """The Sections: block of [(start, end, name)]: `L<start>-<end> <name>` (a one-line part: `L<start>`), wrapped at SEC_WIDTH."""
     out = [pre + 'Sections:']
-    for n, (ln, name) in enumerate(ents):
-        item = f'L{ln} {name}' + (' ·' if n + 1 < len(ents) else '')
+    for n, (ln, end, name) in enumerate(ents):
+        item = (f'L{ln}-{end} {name}' if end and end > ln else f'L{ln} {name}') + (' ·' if n + 1 < len(ents) else '')
         if len(out[-1]) + 1 + len(item) > SEC_WIDTH and out[-1] != out[0][:len(pre) + 9]:
             out.append(pre + '  ' + item)
         else:
@@ -3517,45 +3595,50 @@ def sec_verbs(ext, lines):
 
 def sec_check(f, text):
     """([(code, where, problem)], text with a current map or None) of one script or doc: lint SECTION-MAP, SECTION-UNMAPPED."""
-    ext = osp.splitext(f)[1]
-    cm, nl, doc = SEC_CM.get(ext), '\r\n' if '\r\n' in text else '\n', ext == '.md'
+    ext = osp.splitext(f)[1].lower()
+    nl, doc = '\r\n' if '\r\n' in text else '\n', ext == '.md'
+    if ext not in SEC_GEN:
+        return [], None
     lines = [x.rstrip('\r') for x in text.split('\n')]   # mixed endings: read like lint, written with the main one
-    mp = sec_parse(lines) if cm is not None else None
-    if cm is None or (not mp and len(text.encode('utf-8')) < SEC_MIN):
+    mp = sec_parse(lines)
+    if not mp and len(lines) - (lines[-1] == '') < SEC_LINES:
         return [], None
     marks = sec_marks(lines, ext)
     if doc and not mp and len(marks) < SEC_MD_MIN:
         return [], None
     if not marks:
         return [('SECTION-MAP', f, '"Sections:" line but no `#` / `##` headings: drop the line' if doc else
-                 f'no section markers: a `{cm} ---- <name>: <what>` line opens each part (kit-admin.md "Shapes")')], None
-    if not mp and doc:   # the fixer writes it under the title, a blank line before the text (one paragraph when rendered)
-        if lines[0] == '---':   # front matter: a map line would break it
-            return [], None
-        at = 1 if lines[0].startswith('# ') else 0
-        inner, fixed = sec_check(f, nl.join(lines[:at] + ['Sections:'] + ([''] if lines[at:at + 1] != [''] else []) + lines[at:]))
-        return ([('SECTION-MAP', f, 'no "Sections:" line under the title -> kitbag.py sections --fix')] if fixed else inner), fixed
-    if not mp:
-        return [('SECTION-MAP', f, 'no "Sections:" line in the first 40 lines: add one to the header, then kitbag.py sections --fix')], None
+                 f'no section markers or top-level functions: a `{SEC_GEN[ext][0]} ---- <name>: <what>` line opens each part (kit-admin.md "Shapes")')], None
+    if not doc and len(marks) > SEC_DEFS_MAX and not sec_own(lines, ext):
+        return [('SECTION-MAP', f, f'{len(marks)} top-level functions (> {SEC_DEFS_MAX}): group them with `{SEC_GEN[ext][0]} ---- <name>: <what>` markers (kit-admin.md "Shapes")')], None
+    if not mp:   # the fixer writes it (a doc: under the title, a blank line before the text; a script: in its header)
+        placed = sec_insert(f, ext, lines)
+        if placed is None:
+            return ([] if doc else [('SECTION-MAP', f, 'no "Sections:" line in the first 40 lines and no header to hold one: add a docstring / top comment')]), None
+        inner, fixed = sec_check(f, nl.join(placed))
+        return ([('SECTION-MAP', f, 'no "Sections:" line -> kitbag.py sections --fix')] if fixed else inner), fixed
     i, j, pre, have, tail = mp
-    dup = [(ln, nm) for n, (ln, nm) in enumerate(marks) if nm in [x for _, x in marks[:n]]]
+    dup = [(ln, nm) for n, (ln, _, nm) in enumerate(marks) if nm in [x for _, _, x in marks[:n]]]
     if dup:
         return [('SECTION-MAP', f'{f}:{ln}', f'section name "{nm}" repeats: rename one marker') for ln, nm in dup], None
-    at, named = {nm: ln for ln, nm in have}, {nm for _, nm in marks}
+    at, named = {nm: ln for ln, nm in have}, {nm for _, _, nm in marks}
     probs = [('SECTION-UNMAPPED', f'{f}:{ln}', f'section "{nm}" is missing from the Sections: map -> kitbag.py sections --fix')
-             for ln, nm in marks if nm not in at]
-    probs += [('SECTION-MAP', f, f'L{at[nm]} {nm} is off: its marker is at L{ln} -> kitbag.py sections --fix')
-              for ln, nm in marks if nm in at and at[nm] != ln]
-    probs += [('SECTION-MAP', f, f'map entry "{(f"L{ln} " if ln else "") + nm}" has no marker -> kitbag.py sections --fix')
+             for ln, _, nm in marks if nm not in at]
+    probs += [('SECTION-MAP', f, f'L{at[nm]} {nm} is off: it starts at L{ln} -> kitbag.py sections --fix')
+              for ln, _, nm in marks if nm in at and at[nm] != ln]
+    probs += [('SECTION-MAP', f, f'map entry "{(f"L{ln} " if ln else "") + nm}" has no part -> kitbag.py sections --fix')
               for ln, nm in have if nm not in named]
     rows = n = j - i + 1
+    def moved(x):
+        return x + rows - n if x > j + 1 else x
     for _ in range(4):   # the map's own length shifts every line below it
-        want = sec_render(pre, [(ln + rows - n if ln > j + 1 else ln, nm) for ln, nm in marks], tail)
+        want = sec_render(pre, [(moved(s), moved(e), nm) for s, e, nm in marks], tail)
         if len(want) == rows:
             break
         rows = len(want)
-    if want != lines[i:j + 1] and not probs:
-        probs.append(('SECTION-MAP', f, 'the map differs from its markers (order, wrapping) -> kitbag.py sections --fix'))
+    legacy = sec_render(pre, [(s, 0, nm) for s, _, nm in marks], tail)   # a start-only map (before end lines): valid; --fix and pre-commit upgrade it
+    if want != lines[i:j + 1] and legacy != lines[i:j + 1] and not probs:
+        probs.append(('SECTION-MAP', f, 'the map differs from its parts (end lines, order, wrapping) -> kitbag.py sections --fix'))
     fns = {}
     for ln, l in enumerate([] if doc else lines, 1):
         if m := re.match(SEC_FN.get(ext, SEC_FN['.js']), l):
@@ -3569,12 +3652,11 @@ def sec_check(f, text):
 
 def sec_sizes(f, text):
     """[(line, name, lines)] of each section over SEC_BIG lines (audit WARN SECTION-BIG)."""
-    lines = text.split('\n')
-    marks = sec_marks(lines, osp.splitext(f)[1]) + [(len(lines) + 1, '')]
-    return [(ln, nm, nxt - ln) for (ln, nm), (nxt, _) in zip(marks, marks[1:]) if nxt - ln > SEC_BIG]
+    ext = osp.splitext(f)[1].lower()
+    return [(s, nm, e - s + 1) for s, e, nm in (sec_marks(text.split('\n'), ext) if ext in SEC_GEN else []) if e - s + 1 > SEC_BIG]
 
 def cmd_sections(a):
-    """kitbag.py sections [--fix] [<file> ...]: the Sections: map of each file (default: every counted script and large doc); --fix rewrites it."""
+    """kitbag.py sections [--fix] [<file> ...]: the Sections: map of each file (default: every counted file with a SEC_GEN generator); --fix rewrites it."""
     flags, rest = parse_opts(a)
     left = 0
     for p in [osp.abspath(x) for x in rest] or [osp.join(KIT_DIR, f) for f in sec_files(counted_files(KIT_DIR))]:

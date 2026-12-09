@@ -1,6 +1,6 @@
 """pokey retest: create a RETEST QA item for a live fix (same -Code replaces it).
 Usage: verb `retest` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L12 retest"""
+Sections: L12-68 retest"""
 import json, os, os.path as osp, re, shutil
 
 from _kit.cli import aliases

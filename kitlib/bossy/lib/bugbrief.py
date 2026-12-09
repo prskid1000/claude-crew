@@ -3,7 +3,7 @@ debate on a trigger; agents/rechy.md kind debate). Port of lib/bugbrief.py.
   bugbrief -Task <id> [-Agent B-<task>] [-Repos <repo>[@<branch>],..] [-Hints] [-Range] [-Mandate] [-Only <ids>] [-Skip '<id>=<why>; ..'] [-Complex]
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | ask -File
 Exit codes: 0 ok · 1 REFUSED (a second debate in a run) / failed · 2 usage.
-Sections: L15 bugbrief · L150 debate"""
+Sections: L15-147 bugbrief · L150-240 debate"""
 import json, os, re, sys
 import os.path as osp
 from typing import Literal

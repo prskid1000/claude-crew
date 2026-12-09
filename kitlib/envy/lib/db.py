@@ -3,7 +3,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L25 base · L108 hooks · L232 marks · L491 seed"""
+Sections: L25-105 base · L108-229 hooks · L232-488 marks · L491-626 seed"""
 import copy, datetime, json, os, re, subprocess, time
 import os.path as osp
 

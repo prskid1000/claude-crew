@@ -16,8 +16,8 @@ templates); dir `<Lanes>/mysql-shop-falcon`, ini `<Lanes>/mysql-shop-falcon.ini`
 Never stops, starts or reconfigures the service: the last steps print for the coordinator. -Apply refuses while a client runs a
 statement on the donor (-Force: ignore).
 Exit codes: 0 ok · 1 refused or failed.
-Sections: L35 small helpers standing in for former-shell built-ins · L160 names · L165 ini and config edit · L277 rename helpers ·
-  L495 sql"""
+Sections: L35-157 small helpers standing in for former-shell built-ins · L160-162 names · L165-274 ini and config edit ·
+  L277-492 rename helpers · L495-811 sql"""
 import datetime, glob, json, os, re, shutil, socket, subprocess, sys, time
 from typing import Literal
 

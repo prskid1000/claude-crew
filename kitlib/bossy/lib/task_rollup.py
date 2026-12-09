@@ -11,7 +11,8 @@ the parent description between <!-- kit:delivery --> / <!-- kit:triage --> marke
 checklist (crafty task_items), one comment per milestone. No read while nothing local changed and track.rollupMinutes has not passed.
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 no item table in -From · 2 usage (cli.stop).
-Sections: L25 helpers · L69 triage · L147 render · L274 rollup · L533 items · L662 mrlinks · L719 markers · L760 close
+Sections: L26-67 helpers · L70-145 triage · L148-272 render · L275-531 rollup · L534-660 items · L663-717 mrlinks ·
+  L720-758 markers · L761-927 close
 """
 import datetime, json, os, re
 import os.path as osp

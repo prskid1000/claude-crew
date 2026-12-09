@@ -1,7 +1,9 @@
 """pokey ui: drive the app on your leased device per devices.type (android: ui_android, ios: ui_ios, none: NOT_TESTED); `ui login` = users.ui_login.
 Usage: verb `ui <action> [arg] [arg2] [arg3] [arg4]` | `ui login -Target t -As a [-Serial s] [-Tenant x]` (pokey.py VERBS); ui_call(action, *args)
 -> lines for in-process callers (an action exit exits the process). Exit codes: 0 ok · 1 NOT FOUND / TIMEOUT / failed ·
-2 usage. Sections: L13 shared · L48 verb"""
+2 usage.
+
+Sections: L13-57 shared · L60-89 verb"""
 import sys
 
 from _kit import adapters, cli

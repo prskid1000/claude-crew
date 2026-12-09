@@ -1,7 +1,7 @@
 """program + param verbs (bossy.py sections program, param): coordinator state per program; learned parameters.
 Usage: bossy.py program set|get|list -Program <name> [-Key <k>] [-Value <text | JSON>] [-Json] · param show|history|learn|... [<key>] [<value>]
 Exit codes: 0 ok · 1 no such key · 2 usage / param ERROR.
-Sections: L12 program · L53 param"""
+Sections: L12-50 program · L53-67 param"""
 import glob, json
 import os.path as osp
 from typing import Literal

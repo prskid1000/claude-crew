@@ -2,7 +2,7 @@
 presets (Android Gradle, .NET SDK / legacy MSBuild, Go, Rust, CMake, Make; stack.presets names which run). detect(a): a = {dir, commands
 (filled in place), deps} -> the stack name or None. A local module registers more with adapters.register('stack', <name>, {'detect': fn}).
 Usage: import from crafty.lib.stack (no CLI). Exit codes: none (library).
-Sections: L19 helpers · L135 core · L261 presets"""
+Sections: L19-132 helpers · L135-258 core · L261-337 presets"""
 import fnmatch, json, os, re, shutil, subprocess, sys
 import os.path as osp
 

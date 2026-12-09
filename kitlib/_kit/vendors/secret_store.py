@@ -3,7 +3,7 @@
 (default: skills/pokey/targets.local.json, names targets/<t>/<user>/login|password), env (KIT_SECRET_<NAME>; read-only), keychain
 (the OS store), command (secrets.command.<verb> CLI lines). caps: write, list, rotate. A config value `secret:<name>` resolves
 through the store (resolve_ref). Guard: secret_paths(). Registers secret-store/file|env|keychain|command at import.
-Sections: L16 store · L74 file · L138 env · L148 keychain · L247 command
+Sections: L16-71 store · L74-135 file · L138-145 env · L148-244 keychain · L247-277 command
 Usage: from _kit.vendors import secret_store (no CLI). Exit codes: none (a missing secret raises)."""
 import json, os, re, shutil
 import os.path as osp

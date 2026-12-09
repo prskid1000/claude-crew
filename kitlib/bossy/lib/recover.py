@@ -2,7 +2,7 @@
 resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py recover [-RunId <id>] [-Run a,b] [-Hours 24] [-MaxSeconds 150] [-Takeover] | pause ... | resume -Run <run> | -All.
 Exit codes: 0 ok · 1 OFFLINE · 2 usage.
-Sections: L18 area · L178 recover · L381 pause · L403 resume"""
+Sections: L18-175 area · L178-378 recover · L381-400 pause · L403-546 resume"""
 import datetime, glob, json, os, re, select, socket
 import os.path as osp
 

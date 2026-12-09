@@ -1,6 +1,6 @@
 """phoney install + launch: APK installation, ABI fallback rebuilds, permission grants, and app launching.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17 install · L74 launch"""
+Sections: L17-71 install · L74-91 launch"""
 import os.path as osp
 import re
 

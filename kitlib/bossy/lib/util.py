@@ -1,7 +1,7 @@
 """bossy shared helpers (task normalization, item ID extraction) and thin _kit wrappers
 (clock, params, leases, status with the '_file' alias); new code imports _kit directly.
 Usage: from bossy.lib import util. Exit codes: none (library).
-Sections: L19 time · L31 files · L62 params · L87 tasks"""
+Sections: L19-28 time · L31-59 files · L62-84 params · L87-167 tasks"""
 import datetime, json, os, re
 import os.path as osp
 

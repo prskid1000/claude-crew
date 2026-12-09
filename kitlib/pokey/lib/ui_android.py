@@ -1,6 +1,6 @@
 """pokey ui on a leased Android phone (uiautomator + adb; ANDROID_SERIAL) (lib/ui_android.py; the laneApk deploy kind: lib/deployed.py).
 Usage: pokey.lib.ui calls run(action, [arg, arg2, arg3, arg4], emit). Exit codes: run's return (0 ok · 1 NOT FOUND / TIMEOUT / failed · 2 usage).
-Sections: L15 device · L165 mic"""
+Sections: L15-162 device · L165-245 mic"""
 import glob, os, re, sys, tempfile, time
 import os.path as osp
 import xml.etree.ElementTree as ET

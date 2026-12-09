@@ -4,7 +4,7 @@ deploy/<env> pushed, reused per env; MR per deploy.mergeMethod, merged on green)
 Fixes over the ps1: the MR title comes from the commit subject on every path (the resume path crashed on an unset template, 2026-12-04:
 shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -ProseOk passes through to wt commit.
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
-Sections: L17 helpers · L76 merge · L328 mr · L429 resume"""
+Sections: L17-73 helpers · L76-325 merge · L328-426 mr · L429-475 resume"""
 import datetime, glob, os.path as osp, re, time
 
 from _kit import config, host as khost, jsonio, log, markdown, paths

@@ -1,6 +1,6 @@
 """envy lane names (wt_pool adapters) and small output helpers; params, leases and JSON files come from _kit.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L10 lanes · L30 output"""
+Sections: L10-27 lanes · L30-39 output"""
 import json
 import os.path as osp
 

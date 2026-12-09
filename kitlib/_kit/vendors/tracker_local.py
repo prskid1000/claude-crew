@@ -1,6 +1,9 @@
 """tracker-local (_kit/vendors/tracker_local.py): the built-in trackers 'command' (tracker.commands CLI lines) and 'none'
 (a local store .state/tracker-none + log); always loaded by tracker.init. Mine-only selection: _kit/tracker.py (me, select_mine).
-Usage: imported by _kit.tracker (registers itself). Exit codes: none (library)."""
+Usage: imported by _kit.tracker (registers itself). Exit codes: none (library).
+
+Sections: L19-21 _commands · L24-26 _cmd_caps · L29-37 _cmd · L43-44 _url · L47-52 _view · L55-57 _set · L60-71 _create ·
+  L74-77 _edit_comment · L80-82 _labels · L85-91 _move · L94-96 _list"""
 import json, os, re
 import os.path as osp
 

@@ -1,7 +1,7 @@
 # Usage: loaded by devtools.py from adapters/. Exit codes: none here (its verbs exit through devtools.py).
 """Liquibase plugin: `devtools.py lbcheck <master.xml> [since]`, the Liquibase sanity check `crafty.py check -Step migrations` runs
 for a repo without its own `repos[].migrations.check`. Loaded by devtools.py from kitlib/crafty/adapters/.
-Sections: L8 lbcheck · L105 keepboth"""
+Sections: L8-103 lbcheck · L105-132 keepboth"""
 import os, re, sys
 import xml.etree.ElementTree as ET
 

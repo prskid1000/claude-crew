@@ -9,8 +9,9 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L26 helpers · L161 land · L194 reap · L209 builds · L298 supervise · L1046 shells · L1478 page · L2498 release ·
-  L2604 lines · L2645 cleanup · L2776 launch · L2901 pause · L3176 origin · L3218 page assets
+Sections: L27-159 helpers · L162-192 land · L195-207 reap · L210-296 builds · L299-1044 supervise · L1047-1476 shells ·
+  L1479-2496 page · L2499-2602 release · L2605-2643 lines · L2646-2774 cleanup · L2777-2899 launch · L2902-3174 pause ·
+  L3177-3216 origin · L3219-3516 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp

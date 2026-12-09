@@ -10,7 +10,8 @@
 // project's jsdom (no layout: sizes 0); no jsdom -> NOT RUN.
 // <spec>: paths (relative to --dir, default cwd; space/comma-separated) or a path part ("price-calc"); none = all (slow).
 // Exit codes: 0 all passed · 1 a failure / bundle error / NOT RUN spec · 2 no esbuild, no spec found or usage error.
-// Sections: L22 kit paths · L28 spec shim · L164 registry · L226 runner · L273 angular · L330 jsdom · L372 main
+// Sections: L22-26 kit paths · L28-162 spec shim · L164-224 registry · L226-272 runner · L273-336 angular · L337-378 jsdom ·
+//   L379-436 main
 import Module, { createRequire } from 'node:module'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve, relative } from 'node:path'

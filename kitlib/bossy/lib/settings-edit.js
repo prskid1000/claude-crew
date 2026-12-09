@@ -1,5 +1,5 @@
 // settings-edit.js: the dashboard Settings edit page JS (settings_edit.edit_js strips these comment lines).
-// Sections: L3 page
+// Sections: L3-73 page
 // ---- page: the Settings edit core (kcSetCore) and its controls
 function kcSetCore(env){var w=env.win,X=env.data,te=new TextEncoder();
 function hex(b){return Array.prototype.map.call(new Uint8Array(b),function(x){return ('0'+x.toString(16)).slice(-2)}).join('')}

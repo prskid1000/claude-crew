@@ -1,6 +1,6 @@
 """pokey shared helpers: _kit / crafty adapter wrappers (member access, memory gates, test traffic marks, leases, secrets, tracker hooks).
 Each delegates to _kit once implemented or falls back to a local stand-in. Usage: import from pokey.lib modules (no CLI). Exit codes: none (library).
-Sections: L10 values · L38 machine · L72 leases · L90 secrets · L118 kit commands · L126 crafty hooks"""
+Sections: L10-35 values · L38-69 machine · L72-87 leases · L90-115 secrets · L118-123 kit commands · L126-258 crafty hooks"""
 import contextlib, importlib, os, os.path as osp, platform, re, sys
 
 from _kit import paths

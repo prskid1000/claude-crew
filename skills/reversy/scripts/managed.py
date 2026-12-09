@@ -2,7 +2,7 @@
 Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py managed <dll|exe> (then find; show <Namespace.Type> = ilspycmd C#).
 Reads: assembly + refs, types and methods (ECMA-335 II.22 row layouts), P/Invoke (ImplMap), ldstr user strings per method.
 Exit codes: as reversy.py.
-Sections: L13 args · L17 tables · L54 parse · L154 run · L211 show
+Sections: L13-15 args · L17-52 tables · L54-152 parse · L154-209 run · L211-231 show
 """
 import os.path as osp
 import re

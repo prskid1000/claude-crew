@@ -242,15 +242,35 @@ def test_migrate_retires_port_copies(tmp_path, mods):
 
 def test_doc_section_map_written_under_title(mods):
     kt, _ = mods
-    pad = 'x' * kt.SEC_MIN
-    doc = '\r\n'.join(['# Title', pad, '## Alpha (detail)', '```md', '## fenced', '```', '~~~', '# tilde', '~~~', '## Beta: more', '# Gamma', ''])
+    pad = '\n'.join(['x'] * kt.SEC_LINES)
+    doc = '\r\n'.join(['# Title', 'x', '## Alpha (detail)', '```md', '## fenced', '```', '~~~', '# tilde', '~~~', '## Beta: more', '# Gamma', *['x'] * kt.SEC_LINES, ''])
     probs, fixed = kt.sec_check('skills/s/references/r.md', doc)
-    assert [c for c, _, _ in probs] == ['SECTION-MAP'] and fixed.split('\r\n')[1:3] == ['Sections: L5 Alpha · L12 Beta · L13 Gamma', '']
-    assert kt.sec_check('skills/s/references/r.md', fixed) == ([], None)
+    assert [c for c, _, _ in probs] == ['SECTION-MAP'] and fixed.split('\r\n')[1:3] == ['Sections: L5-11 Alpha · L12 Beta · L13-93 Gamma', '']
+    assert kt.sec_check('skills/s/references/r.md', fixed) == ([], None) and '\n' not in fixed.replace('\r\n', '')   # CRLF kept, idempotent
     assert kt.sec_files(['skills/s/SKILL.md', 'AGENTS.md', 'skills/s/references/r.md']) == ['skills/s/references/r.md']
     assert kt.sec_check('r.md', '# T\n' + pad + '\n## A\n## B\n') == ([], None)   # under SEC_MD_MIN headings: no map
     assert 'repeats' in kt.sec_check('r.md', '# T\n' + pad + '\n## E: a\n## E: b\n## C\n')[0][0][2]   # the real cause, not "--fix"
     assert kt.sec_check('r.md', '---\nname: x\n---\n' + pad + '\n## A\n## B\n## C\n') == ([], None)   # front matter stays first
+
+
+def test_script_map_generated_per_type(mods):
+    """py: ast top-level defs (decorators, nested, async, class) into the docstring; js: column-0 functions after the top comments;
+    a start-only map stays valid; --fix twice: no change; a type with no generator: no map."""
+    kt, _ = mods
+    pad = ['# pad'] * kt.SEC_LINES
+    py = '\n'.join(['"""m: purpose.', 'Exit codes: 0."""', 'import os', '', '@dec', '@dec2(1)', 'def a():', '    def inner():',
+                    '        pass', '    return 1', '', 'async def b():', '    return 2', '', 'class C:', '    def m(self):', '        pass', *pad, ''])
+    fixed = kt.sec_check('kitlib/x/m.py', py)[1]
+    assert fixed.split('\n')[1:4] == ['Exit codes: 0.', '', 'Sections: L7-12 a · L14-15 b · L17-19 C"""']
+    assert kt.sec_check('kitlib/x/m.py', fixed) == ([], None)
+    one = kt.sec_check('kitlib/x/m.py', py.replace('"""m: purpose.\nExit codes: 0."""', '"""m: one line."""\n'))[1].split('\n')
+    assert one[:4] == ['"""m: one line.', '', 'Sections: L7-12 a · L14-15 b · L17-19 C"""', '']
+    js = '\n'.join(['#!/usr/bin/env node', '// j: purpose', 'function f() {', '}', 'const g = async (x) => x', *['//'] * kt.SEC_LINES, ''])
+    assert kt.sec_check('kitlib/x/j.js', js)[1].split('\n')[2] == '// Sections: L4-5 f · L6-86 g'
+    marked = '\n'.join(['"""m.', 'Sections: L4 one · L6 two"""', '', '# ---- one: a', 'x = 1', '# ---- two: b', *pad, ''])
+    assert kt.sec_check('kitlib/x/k.py', marked)[0] == [] and kt.sec_check('kitlib/x/k.py', marked)[1].split('\n')[1] == 'Sections: L4-5 one · L6-86 two"""'
+    assert kt.sec_check('kitlib/x/k.py', marked.replace('L6 two', 'L7 two'))[0][0][0] == 'SECTION-MAP'   # a wrong start: drift
+    assert kt.sec_check('kitlib/x/d.json', py) == ([], None) and not set(kt.SEC_GEN) & set(kt.SEC_SKIP)
 
 
 def test_size_tokens_drops_only_a_doc_map(tmp_path, mods):

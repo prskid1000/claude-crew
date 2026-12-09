@@ -1,7 +1,7 @@
 """azure: Azure DevOps Repos git host + Azure Pipelines CI (port of kitlib/_kit/vendors/host_azure.py; gitHostType / ci
 azure): REST 7.1, repo = org/project/repo, env AZURE_DEVOPS_EXT_PAT (basic); auto-complete = merge-when-green.
 Registers git-host/azure, ci/azure at import.
-Sections: L14 git-host · L181 ci
+Sections: L14-178 git-host · L181-249 ci
 Usage: import _kit.vendors.host_azure (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import json, re

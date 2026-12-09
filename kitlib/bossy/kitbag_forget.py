@@ -13,7 +13,7 @@ config keys) are only proposed: --apply writes one batch and prints its decide a
 indexes and produced texts are only proposed. Each cut goes to <state>/forgotten/<kind>/<date>.md (`--restore <id>` puts it
 back); a kind's archive lives 7 days, doubled per restore up to 90, halved after a window with none; --purge deletes the rest.
 Exit codes: 0 fits / done · 1 still over cap, or a confirm refused · 2 usage error.
-Sections: L28 model · L69 items · L194 plan · L238 archive · L446 hooks
+Sections: L28-67 model · L69-192 items · L194-236 plan · L238-444 archive · L446-473 hooks
 """
 import ast, contextlib, datetime, json, os, re, sys, time
 import os.path as osp

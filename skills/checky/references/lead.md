@@ -1,6 +1,6 @@
 # Lead steps (pokey; checky lead, a test-only run; bossy T1-T4)
-Sections: L42 Lead notes file and human testing · L57 Coordinator · L65 Note audit · L80 Verify verdicts · L91 Stronger retry ·
-  L100 testy.js args
+Sections: L42-55 Lead notes file and human testing · L57-63 Coordinator · L65-78 Note audit · L80-89 Verify verdicts ·
+  L91-98 Stronger retry · L100-117 testy.js args
 
 Read by `checky` lead, the coordinator and a person testing by hand (H0-H3); testers only the
 sections their prompt names.

@@ -1,5 +1,7 @@
 """kitlog (mask, log_file, who, write_log, read_log): write/read masked structured JSON lines without raising.
-Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
+
+Sections: L15-27 mask · L30-39 log_file · L42-73 who · L76-98 write_log · L101-125 read_log"""
 import datetime, json, os, re, time
 import os.path as osp
 

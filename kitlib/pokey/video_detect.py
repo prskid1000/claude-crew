@@ -1,7 +1,7 @@
 # video_detect.py: video.py's detect stage (keyframes from pixels, coverage choice, delta pictures, sidecar actions, grabs).
 # Usage: video.py runs it in its own namespace (_part('detect')): video's names are its names; never imported or run alone.
 # The verb: python -X utf8 video.py detect <key> (pokey.py evidence detect). Exit codes: none (video.py's).
-# Sections: L6 detect · L68 keyframes · L717 choose · L1106 detect stage
+# Sections: L6-66 detect · L68-715 keyframes · L717-1104 choose · L1106-1272 detect stage
 import kitbag   # already loaded by video.py's CFG: its _kit hidden-window default covers this part's ffmpeg spawns
 # ---- detect: keyframes from pixels (block change map vs a reference frame -> episodes -> greedy coverage), sidecar actions first
 KP = dict(B=16, settle=0.3, tau0=12, tau_min=5, tau_max=30, mu_min=1.5, mu_max=6, blk_px=2, cur_px=24, thin=3, anim_win=4.0, anim_hits=4,

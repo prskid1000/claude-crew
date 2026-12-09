@@ -1,6 +1,6 @@
 """tracker-jira (_kit/vendors/tracker_jira.py): Jira Cloud (tracker.type jira: REST v3, ADF texts, JIRA_BASE_URL + JIRA_EMAIL +
 JIRA_API_TOKEN) and Jira Server / Data Center (jira-server: REST v2, wiki texts, JIRA_TOKEN bearer or email + token).
-Sections: L14 texts · L118 rest · L141 tracker
+Sections: L14-115 texts · L118-138 rest · L141-311 tracker
 Usage: imported by _kit.tracker.init when tracker.type is jira | jira-server (registers both). Exit codes: none (library)."""
 import base64, os, re
 from urllib.parse import quote, urlparse

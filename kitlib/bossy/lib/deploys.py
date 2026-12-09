@@ -5,7 +5,8 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest; the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L19 helpers · L300 intest · L659 deploy · L744 plan · L1149 run · L1211 restart · L1307 supervise"""
+Sections: L20-298 helpers · L301-657 intest · L660-742 deploy · L745-1147 plan · L1150-1209 run · L1212-1305 restart ·
+  L1308-1691 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 

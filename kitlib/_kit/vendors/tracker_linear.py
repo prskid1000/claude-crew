@@ -1,6 +1,6 @@
 """tracker-linear (_kit/vendors/tracker_linear.py): Linear through GraphQL (tracker.type linear; LINEAR_API_KEY); ids =
 identifiers (ENG-12), list = team key, status = workflow state name; texts are Markdown as is.
-Sections: L13 graphql · L72 tracker
+Sections: L13-69 graphql · L72-250 tracker
 Usage: imported by _kit.tracker.init when tracker.type is linear (registers itself). Exit codes: none (library)."""
 import os, re
 

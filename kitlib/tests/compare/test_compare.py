@@ -123,7 +123,7 @@ def norm(text, kit):
     t = re.sub(r'\bkitlib/(?=[\w-]+/(?![\w./-]*(?:\.local\.json|swarm\.config\.json)))', 'skills/', t)   # machine files keep skills/
     t = re.sub(r'\b(?:docs/reference|skills/[\w-]+/references)/(?=[\w-]+\.md\b)', '<ref>/', t)
     t = re.sub(r'(?m)^(\s*)(& |python -X utf8 )(<kit>/)', r'\1\3', t)   # a usage line's run form
-    t = re.sub(r'(?m)^Sections: L\d+ .*(\n  L\d+ .*)*', '', t)   # the header's own line map (one per file)
+    t = re.sub(r'(?m)^Sections: L\d+(?:-\d+)? .*(\n  L\d+(?:-\d+)? .*)*', '', t)   # the header's own line map (one per file)
     t = re.sub(r'\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?', '<t>', t)
     t = re.sub(r'(?im)^(.*?\bfree\b.*?)\b\d+(\.\d+)? ?(KB|MB|GB)\b', r'\1<size>', t)   # free RAM / disk at run time, never a cap
     return re.sub(r'\b\d+(\.\d+)? ?(ms|s|min)\b', '<d>', t).strip()

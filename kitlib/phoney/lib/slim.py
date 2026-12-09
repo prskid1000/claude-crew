@@ -1,6 +1,6 @@
 """phoney slim: disable heavy Google packages once per device and apply automation settings (run by up).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17 slim"""
+Sections: L17-39 slim"""
 import re
 
 from .common import exe_all, say, throws

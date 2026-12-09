@@ -1,6 +1,6 @@
 """pokey targets: QA lanes, targets.local.json, local-env lane targets, user recipes and templates, and login pairs.
 Usage: import from pokey.lib modules (no CLI). Exit codes: none (library).
-Sections: L12 lanes · L33 targets file · L64 lane targets · L184 recipes · L238 login pairs (parity.json login)"""
+Sections: L12-30 lanes · L33-61 targets file · L64-181 lane targets · L184-235 recipes · L238-262 login pairs (parity.json login)"""
 import copy, json, os, os.path as osp, re, secrets
 
 from _kit import paths

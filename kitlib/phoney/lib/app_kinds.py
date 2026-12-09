@@ -1,7 +1,7 @@
 """phoney lib/app_kinds.py: build presets for app.kind flutter, maui, capacitor, ios, the Expo prebuild and the lanes' ABIs.
 app.buildCmd + app.artifact override a preset.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19 base"""
+Sections: L19-57 base"""
 import os, re
 import os.path as osp
 

@@ -1,7 +1,7 @@
 # devtools_render.py: devtools.py's renderers (MR title and body, commit, reports, wave briefs, test cases) and its spec docs.
 # Usage: devtools.py runs it in its own namespace (_part('render')): devtools' names are its names; never imported or run alone.
 # Its verbs stay in devtools.py: cases, render, spec. Exit codes: none (devtools.py's).
-# Sections: L6 render · L518 spec
+# Sections: L6-515 render · L518-987 spec
 
 # ---- render: agent-written artefacts from small specs (one renderer per kind; agents never write the Markdown)
 # lists merged by key on update; any other key replaces

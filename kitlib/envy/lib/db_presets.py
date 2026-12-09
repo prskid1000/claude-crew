@@ -1,6 +1,7 @@
 """envy db presets: db.engine presets, engine dispatch, marks, flashback, snapshot marks, temp watchdog, buffer pool, doctor rows.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19 value helpers · L77 presets · L110 engine dispatch · L191 marks · L301 snapshot marks · L400 temp · L517 pool"""
+Sections: L20-75 value helpers · L78-108 presets · L111-189 engine dispatch · L192-299 marks · L302-398 snapshot marks ·
+  L401-515 temp · L518-632 pool"""
 import ctypes, datetime, json, math, os, re, time, urllib.request, uuid
 import os.path as osp
 

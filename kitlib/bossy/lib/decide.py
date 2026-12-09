@@ -1,7 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L20 helpers · L108 ask · L155 list · L183 answer · L254 wait · L280 record · L387 check · L505 verb"""
+Sections: L21-106 helpers · L109-153 ask · L156-181 list · L184-252 answer · L255-278 wait · L281-385 record · L388-503 check ·
+  L506-551 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal

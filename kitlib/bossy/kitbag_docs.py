@@ -24,7 +24,8 @@ a data shape (docs.shapes: small compact, medium detailed, large full), plus the
 a gate block always shows (empty: its why). Existing text (--into): origin kit = replaced; origin person = untouched, the kit's
 region (<!-- kit:<kind> --> ... <!-- /kit:<kind> -->) updated in place or appended (formats.origin.body: append-blocks | comment-only | off).
 Exit codes: 0 ok · 1 invalid data / definition, a golden differs · 2 usage error.
-Sections: L34 model · L106 conditions · L171 detail · L224 render · L332 existing · L367 tests · L436 commands
+Sections: L35-104 model · L107-169 conditions · L172-222 detail · L225-330 render · L333-365 existing · L368-434 tests ·
+  L437-722 commands
 """
 import json, math, os, re, shutil, subprocess, sys
 import os.path as osp

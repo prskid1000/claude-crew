@@ -1,6 +1,8 @@
 """crafty scope: evaluate brief area globs (agents[].paths) against changed diffs;
 -Mrs: each MR's files and OUT-OF-AREA; none: one WATCH line for MRs merged outside their logged area.
-Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0."""
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0.
+
+Sections: L18-33 glob_rx · L36-41 scope_outside · L44-48 _mr_call · L51-57 _files_of · L60-133 scope"""
 import datetime as dt, glob, json, re, time
 import os.path as osp
 

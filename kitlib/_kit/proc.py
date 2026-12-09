@@ -1,6 +1,6 @@
 """Processes (run_exe, which, python_exe, holder, pid_start, pid_alive, kill_tree, spawn_hidden).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L9 tools · L35 windows · L81 run · L136 pids"""
+Sections: L9-32 tools · L35-78 windows · L81-133 run · L136-191 pids"""
 import datetime, os, re, shutil, subprocess, sys
 
 SHELLS = re.compile(r'^(pwsh|powershell|bash|sh|zsh|dash|fish|cmd|conhost|env|timeout|sudo|python\d*(\.\d+)?|py)$', re.I)   # KitShells  # ref-ok: shell names a process tree may hold

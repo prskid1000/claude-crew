@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25 crash · L122 plain · L209 warm · L273 context · L551 idle
+Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-548 context · L551-647 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -461,7 +461,7 @@ def read_rule(ti, who=''):
                 top = b''.join(h.readline() for _ in range(40))
         except OSError:
             pass
-    if re.search(rb'(?m)^(?:#|//)?\s*Sections: L\d+ ', top):
+    if re.search(rb'(?m)^(?:#|//)?\s*Sections: L\d+(?:-\d+)? ', top):
         hint = f'kit guard: {f} has a Sections: map in its top lines: next time Read only the section you need (offset / limit)'
     # whole re-reads: a note one read before usage.context.rereadWatch, a deny from it (notes alone left 4 agents at 3+ re-reads, supervise 2026-12-06);
     # an open-ended Read (no limit) counts per offset: offset 1 is whole (checky polled task .output files with offset 1, supervise 2026-12-09)

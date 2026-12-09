@@ -1,6 +1,6 @@
 """phoney down: stop running lanes, remove adb port reverses, and kill headless test browsers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17 down"""
+Sections: L17-51 down"""
 import re
 
 from _kit import cli

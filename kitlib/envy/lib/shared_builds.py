@@ -1,7 +1,8 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22 small helpers · L129 private _kit stand-ins · L196 shared builds · L481 java incremental · L618 lane pick ·
-  L713 start room · L831 thin artifacts · L937 lane priority · L1062 static server · L1102 restore plan"""
+Sections: L23-127 small helpers · L130-194 private _kit stand-ins · L197-479 shared builds · L482-616 java incremental ·
+  L619-711 lane pick · L714-829 start room · L832-935 thin artifacts · L938-1060 lane priority · L1063-1100 static server ·
+  L1103-1198 restore plan"""
 import datetime, glob, hashlib, importlib, json, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET

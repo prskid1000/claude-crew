@@ -1,6 +1,8 @@
 """Transcript adapter 'claude' (Claude Code agent transcripts): root, last, agent-meta; registers itself
 when adapters.load('transcript', 'claude') imports it. The tail reader is _kit/status.py transcript_tail.
-Usage: imported by _kit.adapters.load (no CLI). Exit codes: none (library)."""
+Usage: imported by _kit.adapters.load (no CLI). Exit codes: none (library).
+
+Sections: L14-41 _tool_what · L44-46 _root · L49-95 _last · L98-101 _meta"""
 import glob, os, re
 import os.path as osp
 

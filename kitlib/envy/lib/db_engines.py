@@ -3,8 +3,8 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Props per engine: defaultPort, passwordEnv, supportsMarks, supportsTemp, query / exec / jdbc (command presets), schemaSizes, tempSql;
 verbs fn(a, verb): sql {e, sql, sec[, db]} -> rows, pos, binlogs, snap, unsnap, revert, sizes, kill.
-Sections: L18 private stand-ins · L51 mysql / mariadb · L95 other clients (postgres, sqlserver, sqlite, oracle, mongodb) ·
-  L121 engines"""
+Sections: L18-48 private stand-ins · L51-92 mysql / mariadb ·
+  L95-118 other clients (postgres, sqlserver, sqlite, oracle, mongodb) · L121-422 engines"""
 import glob, json, os, re, ssl, time, urllib.error, urllib.request
 import os.path as osp
 

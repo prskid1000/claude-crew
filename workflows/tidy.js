@@ -8,7 +8,7 @@ export const meta = {
  ],
 }
 
-// Sections: L12 shared · L46 args · L62 prep · L90 judge
+// Sections: L12-45 shared · L46-61 args · L62-88 prep · L90-134 judge
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent

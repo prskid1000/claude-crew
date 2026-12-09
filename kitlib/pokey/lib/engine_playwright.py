@@ -5,8 +5,8 @@ browser server per login reused across calls: `playwright launch-server`, exits 
 touching <used>, within 5 s once <used> is gone). quiet_profile: the Local State every kit Chrome profile starts with; no caching
 service worker unless browser.diskCache; spawn_hidden: a background process with no console window. Headless always.
 Exit codes: none (a module) · serve: 0 idle end · 1 the port is taken or the browser did not start (<used>.err names the fix).
-Sections: L20 profile · L41 engine · L115 server ·
-  L229 registry (parity.json browser-engine; browser.py session() picks by browser.engine; context"""
+Sections: L20-38 profile · L41-112 engine · L115-226 server ·
+  L229-251 registry (parity.json browser-engine; browser.py session() picks by browser.engine; context"""
 import json, os, os.path as osp, secrets, socket, subprocess, sys, time
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))

@@ -1,7 +1,7 @@
 """bitbucket: Bitbucket Cloud git host + Bitbucket Pipelines CI (port of kitlib/_kit/vendors/host_bitbucket.py): REST 2.0, env
 BITBUCKET_TOKEN ('user:app-password' = basic, else bearer); no native merge-when-green (the kit's automerge list).
 Registers git-host/bitbucket, ci/bitbucket at import.
-Sections: L14 git-host · L137 ci
+Sections: L14-134 git-host · L137-205 ci
 Usage: import _kit.vendors.host_bitbucket (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import re

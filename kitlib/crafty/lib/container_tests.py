@@ -3,7 +3,7 @@ Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
 state: {main_skip, java_inc}}.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN).
-Sections: L15 poms · L157 reactor · L217 engine · L319 java incremental
+Sections: L15-154 poms · L157-214 reactor · L217-316 engine · L319-595 java incremental
 """
 import contextlib, datetime as dt, fnmatch, hashlib, importlib, os, re
 import os.path as osp

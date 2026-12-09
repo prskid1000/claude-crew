@@ -1,6 +1,6 @@
 # Changing the kit
-Sections: L7 Parts · L24 Hard rules · L46 Shapes · L69 Before every push · L77 Dashboard · L84 kitty steps 1-3 ·
-  L95 kitty steps 5-6 · L104 Flows to trace · L112 Audit report
+Sections: L7-22 Parts · L24-44 Hard rules · L46-67 Shapes · L69-75 Before every push · L77-82 Dashboard · L84-93 kitty steps 1-3 ·
+  L95-102 kitty steps 5-6 · L104-110 Flows to trace · L112-124 Audit report
 
 Read by `kitty` (step 0), `revy` (kind kit); `[CODE]`: its lint code.
 
@@ -30,9 +30,9 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   NOTE-CONFLICT]; mode text: `--when` notes, ROUTER `when` blocks [MODE-UNTAGGED, MODE-TAG].
   Over: `kitbag.py forget` first (least valuable items anywhere; never hard rules, owner decisions, guards; features only
   on the owner's yes), then trim (dense prose, dedupe, no golf) or move detail behind a pointer.
-- **Progressive loading** [ORPHAN-DOC, SCRIPT-READ, SECTION-MAP]: a doc outside the start set is named in the Files index
-  of the skill whose step reads it; over ~2,000 tokens with 3+ headings, a `Sections:` line under its title maps them;
-  scripts are run (header: usage), never named to read.
+- **Progressive loading** [ORPHAN-DOC, SCRIPT-READ, SECTION-MAP, HEADER-TYPE]: a doc outside the start set is named in the
+  Files index of the skill whose step reads it; scripts are run (header: usage), never named to read. 80+ lines: a
+  generated `Sections: L<start>-<end>` map up top (`SEC_GEN`, else a `SEC_SKIP` reason).
 - **Reached from the root** [REACH-NONE, REACH-MENTION]: CLAUDE.md -> ROUTER.md -> skill / workflow / agent -> its Files
   row; mentions do not count; every edge has its reason.
 - **Generic** [ORG-TERM, RETIRED-WORD]: no org, product, tenant, host, id, person, local path or assumed stack; org values,
@@ -45,8 +45,8 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 
 ## Shapes
 - **Script** [SCRIPT-HEADER, PS-VERSION, RUNTIME-RAW, RUNTIME-MAP, DESKTOP-OPEN, SECTION-MAP, SECTION-UNMAPPED, REFUSED-SHAPE]: one entry
-  file per area with verbs; over ~2,000 tokens each part opens with `# ---- <name>: <what>` (`// ----` in JS), mapped in the
-  `Sections:` line (`kitbag.py sections --fix`; over 600 lines: SECTION-BIG); docstring header: `<file>: <purpose>`,
+  file per area with verbs; each part opens with `# ---- <name>: <what>` (JS: `// ----`; none: its top-level
+  functions), mapped in `Sections:` (over 600 lines: SECTION-BIG); docstring header: `<file>: <purpose>`,
   usage line, `Verbs:`, `Inputs:` / `Outputs:`, `Sections:`, `Exit codes:` (0 ok · 1 problem, crash, `REFUSED <verb>:
   <why>; <fix>` · 2 usage (compare pins it) · 3 not run: queued, busy · 4+ as listed);
   shared params `-Env -Run -Item -Repo -Dir -Agent -Mr -Text -DryRun -Json -Quiet`; a failed

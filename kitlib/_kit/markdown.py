@@ -1,6 +1,9 @@
 """Markdown and text helpers: links, plain text, tables, word overlap.
 Each def names its old function.
-Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
+
+Sections: L12-18 s_ · L21-23 md_link · L26-29 md_to_plain · L32-53 from_markdown · L56-74 md_inline · L77-82 md_table ·
+  L85-87 md_cell · L90-92 letters · L95-97 head_text · L100-102 word_set · L105-110 overlap · L113-133 format_doc"""
 import re
 
 TIDY_COMMON = set('that this with from then when what they have were been into only also than after which there does fixed'.split(' '))   # $KitTidyCommon

@@ -1,6 +1,8 @@
 # Usage: loaded by devtools.py from adapters/. Exit codes: none here (its verbs exit through devtools.py).
 """Report adapter pdf: reports.type pdf = the HTML printed by a headless Chrome / Chromium / Edge (or reports.pdfCommand with
-{in} {out}), kept like markdown. Loaded by devtools.py from kitlib/crafty/adapters/."""
+{in} {out}), kept like markdown. Loaded by devtools.py from kitlib/crafty/adapters/.
+
+Sections: L13-19 find_browser · L22-24 _browser · L27-46 publish · L49-77 keywords · L80-120 selftest · L123-128 register"""
 import os, shutil, sys
 from pathlib import Path
 from kitbag import kit_param, run   # devtools.py put the kitbag folder on sys.path

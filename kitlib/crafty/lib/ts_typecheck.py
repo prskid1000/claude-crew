@@ -1,7 +1,7 @@
 """crafty check -Step typecheck for tsc: TS5103 (TypeScript newer than the tsconfig) -> one
 retry with a temp tsconfig (ignoreDeprecations); errors count only in changed files (+ config ones); > 200 baseline errors = UNRUN.
 Usage: import from crafty.lib.check (no CLI). Exit codes: none (library); typecheck returns an exit code or 'unrun'.
-Sections: L16 typecheck · L110 split errors · L153 gate sample
+Sections: L16-107 typecheck · L110-150 split errors · L153-181 gate sample
 """
 import datetime as dt, glob, json, os, os.path as osp, re, time
 

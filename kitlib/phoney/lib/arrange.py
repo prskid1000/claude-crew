@@ -1,6 +1,6 @@
 """phoney arrange: tile visible emulator windows in a row on the main monitor (Windows).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L10 windows · L31 arrange"""
+Sections: L10-28 windows · L31-75 arrange"""
 import os, re
 
 from .common import say, warn

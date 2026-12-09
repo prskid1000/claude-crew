@@ -2,7 +2,7 @@
 -Show; kitty's tools -Stats and -Fixed <words> -Ref <sha>: the open signals holding <words> are fixed in kit (a retired row each).
 Usage: bossy.py learn -Skill <s> -Kind <k> -Text <t> [-Ref <id>] | -Show [-Last] | -Stats | -Skill <s> -Fixed <words> -Ref <sha>.
 Exit codes: 0 ok · 1 -Fixed matched no open signal or too many · 2 usage.
-Sections: L13 record · L34 admin · L73 verb"""
+Sections: L13-31 record · L34-70 admin · L73-98 verb"""
 import json
 import os.path as osp
 

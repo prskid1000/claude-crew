@@ -2,7 +2,7 @@
 env vars, logs, and events. Module constants are in UPPER_SNAKE and computed on first use; siblings import
 module objects (e.g. `from envy.lib import state`) to allow mutual calls at runtime.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21 merge + lanes · L197 lookups"""
+Sections: L21-194 merge + lanes · L197-468 lookups"""
 import copy, importlib, json, os, re, socket
 import os.path as osp
 

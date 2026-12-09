@@ -1,7 +1,7 @@
 """settings_edit (core): the dashboard Settings section's edit in place (lib/settings_edit.py; owner 2026-12-01, local server 2026-12-02):
 edit_js (the page JS in settings-edit.js: a control per type under the row; a Save is a signed POST to kitbag_serve.py) and the section's rows.
 Usage: from bossy.lib import settings_edit (the dashboard renderer). Exit codes: none (functions only).
-Sections: L11 page js · L18 rows"""
+Sections: L11-15 page js · L18-111 rows"""
 import html, json, os.path as osp, re
 
 from _kit import config, jsonio, paths

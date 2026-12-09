@@ -6,7 +6,7 @@ sweep late: restarted). The server runs the kit's sweep (sections, auto-fixes, f
 Inputs: supervise.osTimer (unset: health offers it · true: health keeps it installed · false: off · or a scheduler name).
 Outputs: <state>/programs/os-timer.json (installed adapter name minutes at lastTick result); one OS task per kit folder.
 Exit codes: 0 ok · 1 install / uninstall / tick failed, status missing or stale · 2 usage.
-Sections: L18 adapters · L137 state · L184 verb"""
+Sections: L18-134 adapters · L137-181 state · L184-241 verb"""
 import datetime, hashlib, os, os.path as osp, re, sys
 from typing import Literal
 from xml.sax.saxutils import escape, unescape

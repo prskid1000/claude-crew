@@ -1,5 +1,9 @@
 """Paths (kitbag.py kit_path): every runtime / durable path by name from kit.example.json _paths.
-Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
+
+Sections: L24-32 kit_stamp · L35-46 runtime_dir · L49-64 kit_path · L67-69 slug · L72-77 fnv · L80-83 hash_text ·
+  L86-88 task_id_ok · L91-93 task_file · L96-106 checkpoint_file · L109-123 common_dir · L126-130 main_clone ·
+  L133-135 wt_kit_root"""
 import datetime, json, os, re
 import os.path as osp
 

@@ -25,8 +25,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L43 config · L88 run · L176 tracker · L366 process · L595 git host · L668 scope · L774 MR · L1002 merge · L1337 docs ·
-  L1578 publish · L2163 artefact verbs · L2404 plugins · L2419 selftest · L2705 CLI
+Sections: L44-87 config · L89-174 run · L177-364 tracker · L367-593 process · L596-666 git host · L669-772 scope · L775-1000 MR ·
+  L1003-1334 merge · L1338-1576 docs · L1579-2161 publish · L2164-2402 artefact verbs · L2405-2417 plugins · L2420-2703 selftest ·
+  L2706-2833 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """

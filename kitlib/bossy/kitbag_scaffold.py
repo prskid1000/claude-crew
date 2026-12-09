@@ -9,7 +9,8 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L25 helpers · L81 new · L252 shared · L273 rename · L394 remove · L454 bundle · L518 refs · L703 port lint (audit S6)
+Sections: L26-80 helpers · L82-251 new · L253-272 shared · L274-393 rename · L395-452 remove · L455-518 bundle · L520-702 refs ·
+  L705-835 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
@@ -485,7 +486,8 @@ def bundle_text(kit, rel, srcs):
         parts[0] = re.sub(r'\A(?:export )?const meta\b', 'export const meta', parts[0])   # p1 holds `const meta`: no source registers as a workflow
         text = ''.join(p if p.endswith('\n') else p + '\n' for p in parts[:1]) + BUNDLE_NOTE.format(rel[:-3]) + '\n// Sections:\n' + shared + \
             ''.join(p if p.endswith('\n') else p + '\n' for p in parts[1:])
-    out = sec_check(rel, text)[1] or text
+    probs, fixed = sec_check(rel, text)
+    out = fixed if fixed and (srcs or probs) else text   # a one-file workflow's valid start-only map stays (pre-commit upgrades it)
     return out.replace('\n', '\r\n') if '\r\n' in raw[0] else out
 
 def bundle_stale(kit, files=None):

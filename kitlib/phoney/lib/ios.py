@@ -1,6 +1,7 @@
 """phoney iOS-Simulator variant: device lanes + the app under test when devices.type is ios (macOS hosts).
 Usage: phoney.py forwards here when devices.type is ios (main(argv)). Exit codes: 0 ok · 1 problem · 2 usage error.
-Sections: L81 build · L242 install · L280 launch · L308 avd · L410 up · L531 down · L572 slim · L599 arrange · L669 main"""
+Sections: L82-240 build · L243-278 install · L281-306 launch · L309-408 avd · L411-529 up · L532-570 down · L573-597 slim ·
+  L600-667 arrange · L670-686 main"""
 import datetime, glob, json, os, re, shutil, time
 import os.path as osp
 from typing import Literal

@@ -3,7 +3,7 @@ ACT wake: a new ACT wakes the session once; a coordinator ACT still open next sw
 owner ACT (decision, deploy ask) wakes again every supervise.ownerRecheckHours; gone -> dropped; WATCH never wakes. The sweep writes
 the due lines to <cache>/supervise-wake.json; tick.py --wait prints them.
 Usage: imported by bossy.lib.supervise and tick.py (no CLI). Exit codes: none (library).
-Sections: L18 keys · L32 acts · L75 wake file · L97 waiter
+Sections: L18-29 keys · L32-72 acts · L75-94 wake file · L97-129 waiter
 """
 import datetime, json, os, re
 import os.path as osp

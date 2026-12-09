@@ -1,8 +1,9 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L16 git · L30 slots · L82 worktrees · L124 lanes · L442 names · L649 helpers · L721 branches · L1112 sweep ·
-  L1145 pool · L1277 lease · L1607 release · L1736 sync · L1977 pool verb · L2093 sweep verb · L2316 progress
+Sections: L17-28 git · L31-80 slots · L83-122 worktrees · L125-440 lanes · L443-647 names · L650-719 helpers ·
+  L722-1110 branches · L1113-1143 sweep · L1146-1275 pool · L1278-1605 lease · L1608-1734 release · L1737-1975 sync ·
+  L1978-2091 pool verb · L2094-2314 sweep verb · L2317-2370 progress
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp

@@ -2,7 +2,7 @@
 Usage: bossy.py report -Run <id> [-Detail] [-Stopped] [-Json] [-Session] · audit [-Run <run | wf id>] [-Agent] [-Task] [-Since 2h|3d|<time>] [-Last N] [-All] [-Json]
 Library: wave_report(run, session='', stopped=False) -> the wave dict (written to waves/<run>.json) or None (track reads it).
 Exit codes: 0 ok · 1 workflow not found.
-Sections: L13 report · L192 audit"""
+Sections: L13-189 report · L192-305 audit"""
 import json, re
 import os.path as osp
 

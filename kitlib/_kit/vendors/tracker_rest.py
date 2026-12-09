@@ -1,5 +1,7 @@
 """Shared helpers of the REST tracker vendors (tracker_jira, tracker_azure, tracker_linear, tracker_youtrack). Not an adapter: registers nothing.
-Usage: imported by the tracker vendors. Exit codes: none (library)."""
+Usage: imported by the tracker vendors. Exit codes: none (library).
+
+Sections: L11-14 base · L17-20 prio_name · L23-36 http · L39-62 _raw · L65-96 tag_prune_rows · L99-104 image_file"""
 import json, mimetypes, os, uuid
 import os.path as osp
 

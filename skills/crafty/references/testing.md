@@ -1,5 +1,5 @@
 # Tests (crafty Rules > Tests)
-Sections: L24 Test policy · L32 Impact map · L48 Preflight · L67 Proof · L91 Test cases
+Sections: L24-30 Test policy · L32-46 Impact map · L48-65 Preflight · L67-89 Proof · L91-104 Test cases
 
 Read by devy at steps 2 and 4-5 and revy (kinds mr, kit, config). Any stack; CI may skip tests, the dev loop guards.
 

@@ -2,7 +2,7 @@
 phone lane wait past supervise.stuckMinutes, with its holder), QA SLOW (a QA package past qa.packageMinutes, learned per lane), DEPLOY IDLE,
 STALLED (a turn ended on a wait nothing wakes). The build gate, env starts and trains flag on their own.
 Usage: hook point supervise-flags (bossy.lib.hooks) calls supervise_flags_waits. Exit codes: none (functions only).
-Sections: L12 waits · L131 flags"""
+Sections: L12-128 waits · L131-153 flags"""
 import glob, json, os, os.path as osp, re
 
 from _kit import gate, host as khost, jsonio, log, paths

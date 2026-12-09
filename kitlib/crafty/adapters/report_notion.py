@@ -2,7 +2,7 @@
 """Report adapter notion: reports.type notion = a child page of reports.parent via REST (env NOTION_TOKEN; a database parent: a
 row, tags as its Tags multi-select; HTTP 429 retried once): heading, paragraph,
 bulleted, table and code blocks, 100 per call; evidence = files uploaded to one child page. Readers = the parent page's sharing.
-Sections: L12 rest · L31 blocks · L120 evidence
+Sections: L12-28 rest · L31-117 blocks · L120-243 evidence
 """
 import html, json, mimetypes, os, re, sys, time
 

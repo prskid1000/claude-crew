@@ -19,7 +19,7 @@ collector), the collector (a thread, one run at a time: the kit's sweep, bossy.p
 page open or not; the Runs section while a page is open). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started, key}
 (key: stop only) and its lock file (once).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L27 core · L105 routes · L241 events · L421 lifecycle
+Sections: L27-102 core · L105-238 routes · L241-418 events · L421-670 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp

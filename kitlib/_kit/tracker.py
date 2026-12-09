@@ -7,7 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L32 hooks · L84 setup · L168 helpers · L424 reads · L591 writes · L1041 prior · L1157 ask bugs
+Sections: L33-82 hooks · L85-166 setup · L169-422 helpers · L425-589 reads · L592-1039 writes · L1042-1155 prior ·
+  L1158-1300 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import importlib, json, os, re, sys, time, uuid
 import os.path as osp

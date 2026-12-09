@@ -1,6 +1,6 @@
 """pokey report: the QA report as Markdown (formats/qa-report.json, tracker comments, report.md) and styled HTML for Google Docs import.
 Usage: import from pokey.lib.finalize (no CLI). Exit codes: none (library).
-Sections: L10 names · L126 markdown · L318 html"""
+Sections: L10-123 names · L126-315 markdown · L318-473 html"""
 import html as _html, json, os.path as osp, re
 from urllib.parse import urlparse
 

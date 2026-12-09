@@ -5,8 +5,9 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
-Sections: L21 helpers · L54 health · L73 mirrors · L146 org layer · L306 browser policy · L398 impact gate · L576 prepush ·
-  L663 land · L824 land train · L1430 weekly tests · L1551 state lint · L1580 precommit · L1636 health verb"""
+Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-304 org layer · L307-396 browser policy · L399-574 impact gate ·
+  L577-661 prepush · L664-822 land · L825-1428 land train · L1431-1549 weekly tests · L1552-1578 state lint ·
+  L1581-1634 precommit · L1637-1814 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -1590,7 +1591,7 @@ def precommit():
     if not proc.python_exe():
         print('pre-commit: BLOCKED - python is not installed (kitbag lint / flow cannot run)')
         return 1
-    sec = [f for f in _git('diff', '--cached', '--name-only', '--diff-filter=ACMR', '--', '*.py', '*.js', '*.md')[1] if not _unstaged(root, f)]
+    sec = [f for f in _git('diff', '--cached', '--name-only', '--diff-filter=ACMR', '--', '*.py', '*.js', '*.mjs', '*.md')[1] if not _unstaged(root, f)]   # ref-ok: SEC_GEN types
     if sec:
         _kitbag('sections', '--fix', *[osp.join(root, f) for f in sec])
         for f in sec:

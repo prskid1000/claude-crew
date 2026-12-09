@@ -1,7 +1,7 @@
 """github: GitHub / GitHub Enterprise (port of kitlib/_kit/vendors/host_github.py) as git host (gh), CI (Actions, check runs,
 commit statuses) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label, closed = a closed issue).
 Registers git-host/github, ci/github, tracker/github at import (host.vendor, tracker.init load it).
-Sections: L16 gh · L64 tracker · L279 git-host · L385 ci
+Sections: L16-61 gh · L64-276 tracker · L279-382 git-host · L385-457 ci
 Usage: import _kit.vendors.host_github (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import html, os, re

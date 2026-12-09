@@ -4,7 +4,7 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage.
-Sections: L21 spec · L107 publish · L234 scope · L265 the verb
+Sections: L21-104 spec · L107-231 publish · L234-262 scope · L265-595 the verb
 """
 import copy, glob, json, os, re, sys, time
 import os.path as osp

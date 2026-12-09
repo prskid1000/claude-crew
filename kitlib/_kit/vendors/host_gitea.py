@@ -1,6 +1,6 @@
 """gitea: Gitea / Forgejo git host + Gitea Actions CI (port of kitlib/_kit/vendors/host_gitea.py; gitHostType / ci gitea): REST v1
 (gitHostApi.url, default https://<gitHost>/api/v1; env GITEA_TOKEN). Registers git-host/gitea, ci/gitea at import.
-Sections: L12 git-host · L118 ci
+Sections: L12-115 git-host · L118-163 ci
 Usage: import _kit.vendors.host_gitea (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import re

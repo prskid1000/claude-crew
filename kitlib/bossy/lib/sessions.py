@@ -1,7 +1,7 @@
 """Multi-session coordination registry: heartbeat ownership, run locks, task claims, and handoffs.
 Usage: from bossy.lib import sessions; health runs hooks 'register_session' and 'sessions_line'.
 Exit codes: none (library).
-Sections: L12 heartbeat · L86 sessions · L231 claude processes · L413 handoffs"""
+Sections: L12-83 heartbeat · L86-228 sessions · L231-410 claude processes · L413-454 handoffs"""
 import os, re, sys
 import os.path as osp
 

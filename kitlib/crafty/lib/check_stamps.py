@@ -2,7 +2,8 @@
 Per-run state lives in the check context `ck` (crafty.lib.container_tests): ck['state'] = {src_key, main_skip, java_inc}, ck['cmd'] =
 the command the step runs, ck['step'] = the step name ($s); the check's shared variables.
 Usage: import from crafty.lib.check / gate (no CLI). Exit codes: none (library); exit_ci_runs raises SystemExit(0).
-Sections: L14 check builds · L47 check stamps · L132 main skip · L211 java incremental · L301 ci runs · L320 run digest
+Sections: L15-45 check builds · L48-130 check stamps · L133-209 main skip · L212-299 java incremental · L302-318 ci runs ·
+  L321-370 run digest
 """
 import contextlib, json, os, os.path as osp, re
 

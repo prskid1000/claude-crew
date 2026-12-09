@@ -3,7 +3,7 @@
   plan -Record -RunDir <dir>    actual against predicted per task into .state/qa-times.jsonl (the next plan learns from it)
 Also: launch_plan_lines (launch -Self for testy.js), supervise_flags_plan (TEST OVER P90), plan_days / plan_day_rows (dashboard).
 Exit codes: 0 ok · 1 problem · 2 usage.
-Sections: L17 plan · L268 record · L357 watch"""
+Sections: L17-265 plan · L268-354 record · L357-423 watch"""
 import datetime, glob, json, os, re
 import os.path as osp
 from typing import Literal

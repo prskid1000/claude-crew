@@ -1,6 +1,6 @@
 """phoney avd: list, create, and reset Android emulator AVDs from the lane template.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17 helpers · L70 avd"""
+Sections: L17-67 helpers · L70-145 avd"""
 import os, re, shutil
 import os.path as osp
 from typing import Literal

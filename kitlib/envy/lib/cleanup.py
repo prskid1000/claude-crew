@@ -1,6 +1,6 @@
 """envy cleanup: remove unused worktrees, logs, runs, old releases, and dataRoots orphans (test_readonly_sql also lives here).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L15 base"""
+Sections: L15-202 base"""
 import glob, json, os, re, shutil, time
 import os.path as osp
 

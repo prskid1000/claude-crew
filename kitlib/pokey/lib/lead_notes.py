@@ -1,6 +1,6 @@
 """pokey lead-notes: tester Q&A log stored in lead-notes.md. Usage: verb `lead-notes add|show` (pokey.py VERBS).
 Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L11 lead-notes"""
+Sections: L11-51 lead-notes"""
 import datetime as dt, os.path as osp, re
 from typing import Literal
 

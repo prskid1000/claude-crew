@@ -1,7 +1,7 @@
 """pokey ui on iOS Simulators (devices.type ios; KIT_DEVICE = udid, else the booted one) (lib/ui_ios.py): shot, openurl, log through
 xcrun simctl; dump, tap, tapid, tapxy, type, clear, key, swipe, shotmark, wait through idb (fb-idb + idb_companion). photo / mic refuse.
 Usage: pokey.lib.ui calls run(action, [arg, arg2, arg3, arg4], emit). Exit codes: run's return (0 ok · 2 usage); a failed idb raises.
-Sections: L16 device"""
+Sections: L16-152 device"""
 import json, os, re, time
 import os.path as osp
 

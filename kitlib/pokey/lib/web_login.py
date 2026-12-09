@@ -2,7 +2,9 @@
 web-login-types: webLogin.type form (path, fields, submit, rememberMeLabel) | sso-steps (steps: goto, fill {sel: val}, click, wait
 sel|ms, waitUrl) | script (a .py whose main(page=, user=, pass_=, tenant=, target=, totp=) logs in) | storageState (file: cookies,
 origins); {user} {pass} {tenant} {totp} fill the values; {totp} from users[as][2]. Targets resolve as pokey.py Resolve-PokeyTarget
-(pokey/lib/targets.py). h = browser.py's helpers {nav, step, apply_state, on_login, fill, here}."""
+(pokey/lib/targets.py). h = browser.py's helpers {nav, step, apply_state, on_login, fill, here}.
+
+Sections: L14-20 totp · L23-31 resolve_secret · L34-77 login · L80-82 resolve_target · L85-89 web_login_of"""
 import base64, hashlib, hmac, importlib.util, json, os.path as osp, re, struct, time
 
 from pokey.lib import targets as _targets

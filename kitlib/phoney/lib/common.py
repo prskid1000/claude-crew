@@ -1,7 +1,7 @@
 """phoney shared helpers: processes, gate, scripts, files, the phone-lease mutex; leases, GPU and memory come from _kit.
 Modules referenced for full implementations: crafty/lib/android_sdk.py and _kit.config.bird_name.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21 base · L129 processes · L162 kit scripts · L183 files · L237 mutex"""
+Sections: L21-126 base · L129-159 processes · L162-180 kit scripts · L183-234 files · L237-240 mutex"""
 import datetime, hashlib, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
 

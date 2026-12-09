@@ -1,5 +1,7 @@
 """Locks (_kit.locks.locked, lock_held, machine_lock): machine-wide named mutexes and lock files.
-Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
+
+Sections: L9-17 _lock_byte · L20-64 locked · L67-83 lock_held · L86-96 try_lock · L99-112 try_hold · L115-141 machine_lock"""
 import contextlib, os, re, sys, time
 import os.path as osp
 

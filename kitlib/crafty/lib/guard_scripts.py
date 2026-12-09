@@ -6,7 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L27 helpers · L434 json walk · L1170 edits · L1211 commands · L1541 agent id · L1585 reads · L1637 base tools"""
+Sections: L28-432 helpers · L435-1168 json walk · L1171-1209 edits · L1212-1540 commands · L1542-1584 agent id ·
+  L1586-1636 reads · L1638-2204 base tools"""
 import base64
 import glob
 import json

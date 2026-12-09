@@ -21,7 +21,7 @@ DB parts (kitlib/crafty/parity.json): db.engine = lib/db_engines.py (kind db-eng
   (db.cascadeGuard) = lib/db_presets.py; tenants.model = lib/tenant_models.py + lib/tenant_schema.py (kind tenant-model);
   db.migrations.tool / migrations.tool = crafty/lib/<tool>.py (kind migration); db.rollback = any tool command, or the tool's
   name for its tag / rollback (only with db.restoreVia tool-then-kit or restore -UseToolRollback).
-Sections: L37 base
+Sections: L37-52 base
 """
 import os, sys
 

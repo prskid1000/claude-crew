@@ -1,7 +1,7 @@
 """phoney phone leases: acquire, ensure, release, and status for device lanes (booting via `up` when needed).
 Lease files <phones>/<lane>.json, waiters <phones>/wait/<agent slug>.json; offline lanes keep their lease.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22 helpers · L173 status · L202 acquire · L373 ensure / release · L452 verbs"""
+Sections: L22-170 helpers · L173-199 status · L202-370 acquire · L373-449 ensure / release · L452-466 verbs"""
 import datetime, os, re, sys, time
 import os.path as osp
 

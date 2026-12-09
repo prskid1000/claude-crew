@@ -6,7 +6,9 @@ any kit code change, guard.serverIdleMinutes (default 30) idle or a failed reque
 Wire: multiprocessing.connection (send_bytes / recv_bytes), one UTF-8 JSON message each way:
   {"env":{...},"input":"<hook stdin>"} -> {"code":0,"out":"..."} | {"reload":true}; {"stop":true} -> {"reload":true}, ends.
 address(name): the client's address for a pipe name (import this module, or the same rule).
-Exit codes: 0 ended (idle, kit changed, failed request, stop) · 1 the pipe is taken (another server runs) or the guard did not load."""
+Exit codes: 0 ended (idle, kit changed, failed request, stop) · 1 the pipe is taken (another server runs) or the guard did not load.
+
+Sections: L19-24 address · L27-33 _stamp · L36-43 _guard · L46-52 _noload_mark · L55-77 _call · L80-142 main"""
 import contextlib, io, json, os, sys, threading, time
 import os.path as osp
 

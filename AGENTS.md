@@ -70,8 +70,9 @@ The main session routes every request by `ROUTER.md` and follows its "Coordinato
   (`holdMerge`) need a yes too; merges into the main line after review, CI and the local loop need none.
 
 ## Multi-agent work, builds and testing (every repo; `<kit>` = the workspace's `.claude` folder)
-- File inspection (Read): never a bare file path as a command; the top 40 lines (its map), then the range you need; facts noted
-  once; a growing log from the last line seen; an image once; a kit script is run, never read whole.
+- File inspection: never a bare file path as a command; deep work in a file (edit, debug): Read its top 40 lines (the
+  `Sections: L<start>-<end>` map), then only the ranges you need; a lookup or overview: Grep / LSP; facts noted once; a
+  growing log from the last line seen; an image once; a kit script is run, never read whole.
 - Builds and tests through `<kit>/kitlib/crafty/crafty.py check` (a machine-wide memory gate queues them); parallel work in
   worktrees (`crafty.py wt`), commits with `crafty.py wt commit`; never install into linked `node_modules` / `.venv`; no `git
   stash`, `--no-verify` or ungated builds (guard). Rebase (`wt sync`) before editing, pushing and merging; merge only on a green

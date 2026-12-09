@@ -1,6 +1,6 @@
 """phoney config: swarm.config.json loading with defaults, lane resolution helpers, and the lane AVD template.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L60 base"""
+Sections: L60-192 base"""
 import os, platform, re
 import os.path as osp
 

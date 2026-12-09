@@ -7,8 +7,8 @@ webkit (lib/engine_playwright.py).
   b.save_net(s, f) (s.net['failed']); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
 CLI (supervise, bossy release): python -X utf8 <kit>/kitlib/pokey/lib/browser.py sweep [<agent>] -> the count of tabs closed ·
 kill <port> -> a login's browser closed. Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L23 config · L85 login · L252 browsers · L333 tabs · L524 session · L658 actions · L791 ui checks · L808 evidence ·
-  L928 cli"""
+Sections: L23-82 config · L85-249 login · L252-330 browsers · L333-521 tabs · L524-655 session · L658-788 actions ·
+  L791-805 ui checks · L808-925 evidence · L928-945 cli"""
 import atexit, base64, datetime as dt, json, os, os.path as osp, re, shutil, subprocess, sys, threading, time, weakref
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))

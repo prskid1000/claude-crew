@@ -1,6 +1,9 @@
 """ci_jenkins: Jenkins CI (port of kitlib/_kit/vendors/ci_jenkins.py; ci jenkins): REST (ci.url, ci.job = the multibranch job
 path, default "job/{repo}"; env ci.tokenEnv = JENKINS_TOKEN "user:api-token"); run id = <branch>#<build>. Registers ci/jenkins.
-Usage: import _kit.vendors.ci_jenkins (no CLI). Exit codes: none (library)."""
+Usage: import _kit.vendors.ci_jenkins (no CLI). Exit codes: none (library).
+
+Sections: L16-21 jk · L24-26 _iso · L29-30 _list · L33-37 jk_run · L40-43 _runs · L46-48 _split · L51-54 _jobs · L57-73 _failure ·
+  L76-81 _parse_url · L84-88 _status"""
 import datetime as dt
 import re
 import urllib.parse

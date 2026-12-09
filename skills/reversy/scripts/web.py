@@ -3,7 +3,8 @@ Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py web <file|folder> 
 Engines: @babel/parser with error recovery (node, installed into the tools folder on first need; regex fallback), our asar
   reader, wasm-objdump when present. --source: score local source files against the source map (digest 100 · path 70 ·
   exact name 60 · suffix 40 · basename 20; under 20 dropped). Exit codes: as reversy.py.
-Sections: L19 args · L26 ast · L113 collect · L175 sourcemaps · L246 electron · L272 wasm-har · L349 run · L414 show
+Sections: L20-25 args · L27-112 ast · L114-174 collect · L176-245 sourcemaps · L247-271 electron · L273-348 wasm-har ·
+  L350-413 run · L415-434 show
 """
 import base64
 import hashlib

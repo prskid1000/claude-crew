@@ -8,8 +8,8 @@
   python -X utf8 kitlib/bossy/kitbag.py lint ...   # adds FLOW-* problems (never draws the page)
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path).
-Sections: L22 rules · L94 parts · L180 control · L354 parse · L671 link · L917 cycles · L996 pack · L1136 page · L1607 command ·
-  L1608 impact · L1718 receipt
+Sections: L22-92 rules · L94-178 parts · L180-352 control · L354-669 parse · L671-915 link · L917-994 cycles · L996-1134 pack ·
+  L1136-1606 page · L1607 command · L1608-1716 impact · L1718-2169 receipt
 Exit codes: 0 ok · 2 usage error.
 """
 import hashlib, json, os, re, subprocess, sys, time

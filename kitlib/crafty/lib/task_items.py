@@ -1,9 +1,9 @@
 """Task items (port of crafty/lib/task_items.py): naming, the kit table, kind prefixes, task branches, tags; the _kit.tracker
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
-Sections: L19 helpers · L66 kinds · L137 the kit table (dec-60) · L225 naming (owner 2026-11-24) · L421 branches ·
-  L477 tags (kitbag.py naming tags) · L762 items · L950 move · L1049 status roles · L1411 task text · L1479 track lines ·
-  L1498 task ids · L1562 order · L1662 files
+Sections: L19-63 helpers · L66-134 kinds · L137-222 the kit table (dec-60) · L225-418 naming (owner 2026-11-24) ·
+  L421-474 branches · L477-759 tags (kitbag.py naming tags) · L762-947 items · L950-1046 move · L1049-1408 status roles ·
+  L1411-1476 task text · L1479-1495 track lines · L1498-1559 task ids · L1562-1659 order · L1662-1793 files
 """
 import contextlib, io, os, os.path as osp, re, sys
 

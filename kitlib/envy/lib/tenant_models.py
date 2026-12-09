@@ -1,7 +1,7 @@
 """envy tenant models: tenant-model adapter registrations (none / schema / database / column / instance) and `tenant` helpers.
 Line-producing verbs (drop, orphans, import) are generators yielding lines sequentially so prior output survives errors.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L13 base · L32 models · L84 column · L210 instance · L228 envy.py tenant"""
+Sections: L13-29 base · L32-81 models · L84-207 column · L210-225 instance · L228-328 envy.py tenant"""
 import os.path as osp
 import re
 

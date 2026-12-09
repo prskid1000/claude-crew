@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L377 hook · L552 write · L858 tidy · L992 migrate · L1296 render"""
+Sections: L16-158 model · L161-374 select · L377-549 hook · L552-855 write · L858-989 tidy · L992-1293 migrate · L1296-1411 render"""
 import json, os, re, time
 import os.path as osp
 

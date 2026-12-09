@@ -2,7 +2,7 @@
 L1117-1869). The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L24 helpers · L176 shell parse · L229 ps parse · L435 guard state · L941 entry"""
+Sections: L24-173 helpers · L176-226 shell parse · L229-432 ps parse · L435-938 guard state · L941-960 entry"""
 import copy, json, os, re, sys, time
 import os.path as osp
 

@@ -1,6 +1,8 @@
 """crafty stack: detect project build / test / run commands up to the git root;
 .claude-stack.json overrides (stack, commands, deps). Presets: crafty.lib.stack_presets (core first, then stack.presets).
-Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok, a FAILED stop = 1."""
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok, a FAILED stop = 1.
+
+Sections: L19-46 get_stack · L49-68 find_stack · L71-86 stack"""
 import json, os
 import os.path as osp
 

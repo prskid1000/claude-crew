@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38 rules · L352 diff checks · L531 context · L713 verb · L778 selftest · L938 areas"""
+Sections: L38-349 rules · L352-528 diff checks · L531-710 context · L713-775 verb · L778-935 selftest · L938-1054 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -321,7 +321,7 @@ LOG_CALL = re.compile(r'\b(?:log|logger|LOG|LOGGER|Log|console|Timber)\s*\.\s*(?
 CHANGELOG = re.compile(r'(?i)(^|/)(changelog|liquibase|migrations?|flyway)(/|[._-])')
 
 
-SECTION_MAP = re.compile(r'\W*(?:Sections:|L\d+ [^·\n]+? ·)')   # a map line has · separators; a plain comment naming a line id still counts
+SECTION_MAP = re.compile(r'\W*(?:Sections:|L\d+(?:-\d+)? [^·\n]+? ·)')   # a map line has · separators; a plain comment naming a line id still counts
 
 
 def id_comments(diff, rx):
@@ -333,7 +333,7 @@ def id_comments(diff, rx):
             f = ln[6:] if ln.startswith('+++ b/') else ''
         elif ln.startswith('+') and f and not DOC_ONLY.search(f):
             code = ln[1:]
-            if (CHANGELOG.search(f) or LOG_CALL.search(code)) and (h := rx.search(code)):
+            if (CHANGELOG.search(f) or LOG_CALL.search(code)) and not SECTION_MAP.match(code) and (h := rx.search(code)):
                 out.append((f, h.group(0)))
             elif (m := CMT.search(QUOTED.sub(lambda q: ' ' * len(q.group(0)), code))) and not SECTION_MAP.match(code[m.start(1):]) \
                     and (h := rx.search(code[m.start(1):])):   # a generated Sections: map names lines, no ids
