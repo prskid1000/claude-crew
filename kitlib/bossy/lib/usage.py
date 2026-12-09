@@ -6,9 +6,9 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L22-129 helpers · L132-419 usage · L422-610 runs · L613-1045 pass · L1048-1348 page · L1351-1985 context ·
-  L1988-2214 context flags · L2217-2367 waste · L2370-2526 split · L2529-2720 budget · L2723-2826 handoffs · L2829-2872 limits ·
-  L2875-2988 workflow config · L2991-3001 dead runs · L3004-3129 reset
+Sections: L22-129 helpers · L132-419 usage · L422-613 runs · L616-1048 pass · L1051-1351 page · L1354-1988 context ·
+  L1991-2217 context flags · L2220-2370 waste · L2373-2529 split · L2532-2723 budget · L2726-2829 handoffs · L2832-2875 limits ·
+  L2878-2991 workflow config · L2994-3004 dead runs · L3007-3132 reset
 """
 import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -568,7 +568,7 @@ def step_empty(r):
 STEP_FAIL_LINE = r'(?m)\b(FAILED|ERROR|REFUSED|MISMATCH|MISSING|Traceback)\b|^\s*error\b'
 STEP_NOT_FAILED = (('wait', None, r'(?m)^\s*(PENDING \S+|DECISION \S+ pending\b|WAITING\b)'),
                    ('wait', ('none-word',), r'(?m)^\s*NO-WORD id \S+ .*: no answered record'),   # the cited decision is still open
-                   ('wait', ('spike',), r'\bdec-[\w-]+'),   # buildy spike: open questions wait on the owner's decide ids
+                   ('wait', ('spike',), r'(?i)\A(?:[^\n]*(?:(?<!not )\banswered\b|\b(?:owner|decide|decision)\b[^\n]*\bdec-[\w-]+)[^\n]*(?:\n|\Z))+\s*\Z'),   # buildy spike: every open one waits on a decide id
                    ('pass', ('none-word',), r'(?m)^\s*NO-WORD (?!id\b)'),   # NO-WORD id <id> answered otherwise: refused, a real failure
                    ('pass', ('release',), r'\A(\s*[\w.-]+: no lease held\b[^\n]*(\n|\Z))+\s*\Z'),
                    ('pass', ('record-args', 'rule-waiver'), r'(?m)^\s*RECORDED \S+'))
@@ -593,8 +593,11 @@ def failed_end(f, tail=65536):
     except OSError:
         return ''
     for ln in reversed(lines):
-        with contextlib.suppress(ValueError, AttributeError):
-            c = (json.loads(ln).get('message') or {}).get('content')
+        with contextlib.suppress(ValueError, AttributeError, TypeError):
+            d = json.loads(ln)
+            if d.get('type') not in ('assistant', 'user'):   # api-request-blob rows hold the system prompt
+                continue
+            c = (d.get('message') or {}).get('content')
             t = c if isinstance(c, str) else ' '.join(str(x.get('text') or '') for x in c or [] if isinstance(x, dict) and x.get('type') == 'text')
             if t.strip():
                 return re.sub(r'\s+', ' ', t).strip()

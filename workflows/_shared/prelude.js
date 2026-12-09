@@ -10,8 +10,9 @@ const unwrap = (s) => String(s || '').replace(/\r/g, '').replace(/^[ \t]*```\w*[
 const packPlan = (p) => { const m = new Map(); for (const t of String(p || '').split(',')) { const x = /^\s*([^:]+):(\d+)\s*$/.exec(t); if (x) m.set(x[1], (m.get(x[1]) || 0) + Number(x[2])) } return [...m].map(([k, n]) => `${k}:${n}`).join(',') }
 const OK_SCHEMA = { type: 'object', properties: { ok: { type: 'boolean' }, output: { type: 'string' } }, required: ['ok', 'output'] }
 // runStep's wait: the guard denies a foreground call over 120 s, and a call Bash moved to the background was returned as 'exit unknown' (4 steps, 2026-12-03/05)
-const STEP_BG = (slow) => `${slow ? ' with run_in_background, the command followed by ; echo EXIT=$?,' : ''} (moved to the background: wait with Bash until-loops of at most 90 s on its output file until its exit shows, then judge it)`
-const LEARN_SCHEMA ={ type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }
+const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?`, then wait with Bash until-loops of at most 90 s on its output file until EXIT= shows (only the exit marker: leave that line out of the output you return)'
+const STEP_BG = (slow) => (slow ? ` ${BG_WAIT},` : ` (if Bash moves it to the background, run it again ${BG_WAIT})`)
+const LEARN_SCHEMA = { type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }
 // tier -> model (never the session one); CONFIG tiers + models.<stage> win
 const TIERS = { fast: 'haiku', balanced: 'sonnet', strong: 'opus', inherit: '' }, [TF, TB, TS] = ['fast', 'balanced', 'strong']
 const MODELS = {}, setStr = (o, src) => { for (const [k, v] of Object.entries(src || {})) if (typeof v === 'string') o[k] = v }

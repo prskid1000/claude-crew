@@ -11,9 +11,9 @@ export const meta = {
  ],
 }
 
-// Sections: L17-52 shared · L53-100 args · L101-120 record-args · L121-157 prepare · L158-179 config · L180-249 prompts ·
-//   L251-274 local · L276-304 app · L305-353 test-prompt · L355-405 verify · L407-581 run-item · L583-603 pool ·
-//   L605-655 budget · L656-709 run · L711-728 learn
+// Sections: L17-53 shared · L54-101 args · L102-121 record-args · L122-158 prepare · L159-180 config · L181-250 prompts ·
+//   L252-275 local · L277-305 app · L306-354 test-prompt · L356-406 verify · L408-582 run-item · L584-604 pool ·
+//   L606-656 budget · L657-710 run · L712-729 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -26,8 +26,9 @@ const unwrap = (s) => String(s || '').replace(/\r/g, '').replace(/^[ \t]*```\w*[
 const packPlan = (p) => { const m = new Map(); for (const t of String(p || '').split(',')) { const x = /^\s*([^:]+):(\d+)\s*$/.exec(t); if (x) m.set(x[1], (m.get(x[1]) || 0) + Number(x[2])) } return [...m].map(([k, n]) => `${k}:${n}`).join(',') }
 const OK_SCHEMA = { type: 'object', properties: { ok: { type: 'boolean' }, output: { type: 'string' } }, required: ['ok', 'output'] }
 // runStep's wait: the guard denies a foreground call over 120 s, and a call Bash moved to the background was returned as 'exit unknown' (4 steps, 2026-12-03/05)
-const STEP_BG = (slow) => `${slow ? ' with run_in_background, the command followed by ; echo EXIT=$?,' : ''} (moved to the background: wait with Bash until-loops of at most 90 s on its output file until its exit shows, then judge it)`
-const LEARN_SCHEMA ={ type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }
+const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?`, then wait with Bash until-loops of at most 90 s on its output file until EXIT= shows (only the exit marker: leave that line out of the output you return)'
+const STEP_BG = (slow) => (slow ? ` ${BG_WAIT},` : ` (if Bash moves it to the background, run it again ${BG_WAIT})`)
+const LEARN_SCHEMA = { type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }
 // tier -> model (never the session one); CONFIG tiers + models.<stage> win
 const TIERS = { fast: 'haiku', balanced: 'sonnet', strong: 'opus', inherit: '' }, [TF, TB, TS] = ['fast', 'balanced', 'strong']
 const MODELS = {}, setStr = (o, src) => { for (const [k, v] of Object.entries(src || {})) if (typeof v === 'string') o[k] = v }

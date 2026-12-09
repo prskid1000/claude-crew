@@ -35,10 +35,11 @@ def test_step_failure_groups_types_and_actions():
 def test_failed_agent_names_its_last_words(tmp_path):   # 2026-12-03/06: 5 'no output' failures were a login lapse and two stops
     import json
     f = tmp_path / 'agent-a1.jsonl'
-    rows = [{'message': {'content': [{'type': 'text', 'text': 'working'}]}}, {'message': {'content': 'Not logged in · Please run /login'}}, {'type': 'x'}]
+    rows = [{'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': 'working'}]}}, {'type': 'assistant', 'message': {'content': 'Not logged in · Please run /login'}},
+            {'type': 'api-request-blob', 'message': {'role': 'system', 'content': [{'type': 'text', 'text': 'sys'}]}}, {'type': 'user', 'message': {'content': 7}}]
     f.write_text('\n'.join(json.dumps(r) for r in rows) + '\n', encoding='utf-8')
     assert usage.failed_end(str(f)) == 'Not logged in · Please run /login' and usage.failed_end(str(tmp_path / 'none.jsonl')) == ''
-    f.write_text(json.dumps({'message': {'content': [{'type': 'text', 'text': '[Request interrupted by user]'}]}}) + '\n', encoding='utf-8')
+    f.write_text(json.dumps({'type': 'user', 'message': {'content': [{'type': 'text', 'text': '[Request interrupted by user]'}]}}) + '\n', encoding='utf-8')
     assert usage.failed_end(str(f)).startswith('[Request interrupted by user')
 
 
@@ -57,6 +58,8 @@ def test_step_outcome_probes_waits_and_passed_retries_are_no_failure():
                      ('RECORDED dec-5 (scope T1)\nERROR: publish failed', 'record-args')):
         assert no(out, typ) == 'fail', out
     assert no('OQ1 is still open. It needs the owner answer on dec-run-planner.', 'spike') == 'wait' and no('OQ1 open, no decision', 'spike') == 'fail'
+    assert no('1. answered (A)\n2. open: the owner decides on dec-scope-2', 'spike') == 'wait'   # every line answered or waiting on a decision
+    assert no('1. not answered: Read denied on the brief path (brief cites dec-scope-1)', 'spike') == 'fail'
     assert usage.step_outcome({'ok': False, 'error': 'x', 'output': 'NO-WORD a'}, 'none-word') == 'fail' and usage.step_outcome({'ok': True}) == 'empty'
     rs = [{'label': 'close:T1', 'result': 'fail', 'err': 'T1 not published'}, {'label': 'close-retry:T1', 'result': 'pass'},
           {'label': 'close:T2', 'result': 'fail', 'err': 'e'}, {'label': 'close-retry:T2', 'result': 'fail', 'err': 'e'}, {'label': 'close:T3', 'result': 'pass'},

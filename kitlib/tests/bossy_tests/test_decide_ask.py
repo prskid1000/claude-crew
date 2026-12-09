@@ -16,7 +16,7 @@ from bossy.lib import decide, launch, outcomes
 # workflows/buildy.js (tidy-19): an unfilled <...> id never reaches Bash (9 failed order / track steps); the order step's -Task
 STEP_JS = r'''
 const src = require('fs').readFileSync(process.argv[2], 'utf8'), seg = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)))
-const run = new Function('agent', 'PATHS', 'SO', `${seg('const UNFILLED', '\n')}\n${seg('const runStep', '\nconst WHY')}\nreturn runStep`)(async () => ({ ok: true, output: 'RAN' }), '', () => ({}))
+const run = new Function('agent', 'PATHS', 'SO', `${seg('const BG_WAIT', '\n')}\n${seg('const STEP_BG', '\n')}\n${seg('const UNFILLED', '\n')}\n${seg('const runStep', '\nconst WHY')}\nreturn runStep`)(async () => ({ ok: true, output: 'RAN' }), '', () => ({}))
 const tid = new Function('a', 'A', 'AREA_TASK', 'ls', `${seg('const tid = ', '\n')}\nreturn tid`), ls = (x) => [].concat(x || [])
 ;(async () => console.log(JSON.stringify([(await run("bossy.py track add -Task '<task id: x>' -Mrs u", 'order:a')).output, (await run("bossy.py track add -Task 'T-1' -Mrs u", 'order:a')).output,
   tid({ id: 'a', tasks: ['T-1'] }, {}, { a: 'S-2' }, ls), tid({ id: 'a' }, {}, { a: 'S-2' }, ls), tid({ id: 'a', branch: "fix/x'" }, {}, {}, ls), tid({ id: 'a' }, {}, {}, ls)])))()
