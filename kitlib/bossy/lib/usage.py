@@ -6,9 +6,9 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L22-129 helpers · L132-419 usage · L422-618 runs · L621-1053 pass · L1056-1356 page · L1359-1997 context ·
-  L2000-2226 context flags · L2229-2379 waste · L2382-2538 split · L2541-2732 budget · L2735-2838 handoffs · L2841-2884 limits ·
-  L2887-3000 workflow config · L3003-3013 dead runs · L3016-3141 reset
+Sections: L22-129 helpers · L132-419 usage · L422-618 runs · L621-1053 pass · L1056-1356 page · L1359-2000 context ·
+  L2003-2229 context flags · L2232-2382 waste · L2385-2541 split · L2544-2735 budget · L2738-2841 handoffs · L2844-2887 limits ·
+  L2890-3003 workflow config · L3006-3016 dead runs · L3019-3144 reset
 """
 import contextlib, datetime, glob, hashlib, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -1405,6 +1405,7 @@ def context_path_cat(p, else_):
 
 _TOOL_RX = (r'^(?:(?:pwsh|powershell)\S*(?:\s+-\w+)*\s+-c\w*\s+["\']?(?:&\s+)?|timeout\s+\S+\s+|cmd(?:\.exe)?\s+//?c\s+["\']?|(?:ba|z)?sh\s+-l?c\s+["\']?|env\s+(?:\w+=\S*\s+)*|sudo\s+|xvfb-run\s+(?:-\S+\s+)*|time\s+)*'   # ref-ok: product build wrappers in any shell
             r'(?:(?:npx(?:\s+-\S+)*|yarn(?:\s+workspace\s+\S+)?|pnpm(?:\s+exec)?|npm\s+exec|py(?:thon\S*)?(?:\s+-X\s+\S+)?\s+-m|node)\s+)?["\']?(?:\S*[\\/])?(?:mvnw?|mvnd|gradlew?|cypress|pytest|jest|vitest|tsc|py_compile)(?:\.cmd|\.bat|\.js)?["\']?(?:\s|$)')
+_BOUNDED = re.compile(r'(?i)\|\s*(tail|head|grep|wc|sort|uniq|cut|awk|sed|findstr|Select-Object|Select-String)\b|(?<![\d&>])>>?\s*(?!&)\S|\bpy_compile\b|\bnode\s+--check\b')   # a build part that cannot paste its full log
 
 
 def context_cmd_cat(c):
@@ -1423,6 +1424,8 @@ def context_cmd_cat(c):
         s = re.sub(r'^\s*["\'(]*\s*', '', s)
         s = re.sub(r'(?i)^(?:(?:do|then|else|if|while|until|!)\s+)+', '', s)
         s = re.sub(r'(?i)^(?:(?:\w+=(?:"[^"]*"|\'[^\']*\'|\S*)|export\s+\S+)\s+)+', '', s)
+        if _BOUNDED.search(s):
+            continue   # its output is cut or filed: a big result came from another part of the call (supervise 2026-12-09: 5 of 5 were)
         if not re.search(r'(?i)^(cd|cat|head|tail|sed|awk|grep|rg|wc|nl|less|ls|echo|printf|find|git|glab|gh|Get-Content|Select-String)\b|^$|^\w+=\S*\s*$', s):
             segs.append(s)
     run = ' ; '.join(segs)

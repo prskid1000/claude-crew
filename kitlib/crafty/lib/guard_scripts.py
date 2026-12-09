@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1168 json walk · L1171-1209 edits · L1212-1556 commands · L1558-1600 agent id ·
-  L1602-1652 reads · L1654-2220 base tools"""
+Sections: L28-432 helpers · L435-1171 json walk · L1174-1212 edits · L1215-1559 commands · L1561-1603 agent id ·
+  L1605-1655 reads · L1657-2223 base tools"""
 import base64
 import glob
 import json
@@ -945,14 +945,17 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
     pf, found = importlib.machinery.PathFinder, []
     for n in names:
         top = n.split('.')[0]
-        if top in sys.builtin_module_names or top in getattr(sys, 'stdlib_module_names', ()) or f'{top}.py' in raw:
-            continue
+        if top in sys.builtin_module_names or top in getattr(sys, 'stdlib_module_names', ()) or re.search(rf'(>\s*|\btee\s+(-a\s+)?|\b(cp|mv)\s+\S+\s+)\S*\b{top}\.py\b', raw):
+            continue   # the call writes it first (faults 2026-12-09: a bossy.py path in an argument skipped the check)
         spec = pf.find_spec(top, here)
         if spec and spec.origin in (None, 'namespace') and '.' in n and not pf.find_spec(n.split('.')[1], list(spec.submodule_search_locations or [])):
             spec = None   # a folder without __init__.py that lacks the part (<kit>/skills/pokey: pokey.lib lives in <kit>/kitlib)
         if spec:
+            if what == 'python -c' and re.match(r'(test_\w*|\w+_test|conftest)\.py$', os.path.basename(spec.origin or '')):
+                return {'deny': f'kit guard: python -c imports the test module {spec.origin}: its tests need the runner\'s setup (conftest, fixtures, '
+                                f'sys.path): python -m pytest {spec.origin}::<test> (kit tests: kit_tests.py) (script-fault py-import).'}
             if '.' in n and spec.submodule_search_locations is None:
-                up = os.path.dirname(os.path.dirname(spec.origin))
+                up = os.path.dirname(os.path.dirname(os.path.normpath(spec.origin)))
                 return {'deny': f'kit guard: {n}: {spec.origin} is a module, not the package {top}/ (its folder is on sys.path before {up}): put only '
                                 f'{up} on sys.path, or with {os.path.dirname(spec.origin)} on it import the part straight (script-fault py-import).'}
             if (miss := py_attr_miss(code, n, spec)):
