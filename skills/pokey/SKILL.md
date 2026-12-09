@@ -17,7 +17,7 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
 | `<kit>/kitlib/crafty/crafty.py` | step 3 (`check -Step e2e`); L1 Selection (`tracker list/view/owner`; a local env: `envy.py status -Env`) |
 | `lib/browser.py` | step 3 (web: read its header first; one logged-in headless Chrome per port) |
 | `lib/matrix.py` | step 3 (a UI case at every variant at once; run it, its header prints the usage) |
-| `adapters/*`, `lib/*` (port), `video.py` | used by the `pokey.py` / `lib/browser.py` verb that needs them |
+| `adapters/*`, `lib/*` (port), `video.py` (parts `video_detect.py`, `video_bench.py`) | used by the `pokey.py` / `lib/browser.py` verb that needs them |
 | `<kit>/skills/vidy/references/media.md` | task videos (`pokey.py evidence`) |
 | `<kit>/skills/checky/references/lead.md` | L0-L3, H0-H3: `checky` lead, the coordinator (a test-only run, Selection) |
 | `package.json` | L0: `npm install` in this folder (puppeteer-core) |
