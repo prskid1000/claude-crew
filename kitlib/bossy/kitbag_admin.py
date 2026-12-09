@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23 helpers · L61 setup · L172 config · L449 recover · L595 release · L646 cost · L757 scan · L844 faults ·
-  L1109 popups · L1230 characters · L1265 tools · L1416 org layer
+  L1110 popups · L1231 characters · L1266 tools · L1417 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -847,9 +847,10 @@ FAULT_GUARD = 'guard (crafty lib/guard_scripts.py): '
 FAULT_KIT = r'\b(crafty|bossy|pokey|envy|phoney|reversy|devtools|kitbag\w*|browser|video)\.(ps1|py|mjs)\b'   # a kit verb in the command
 FAULT_DATA = r"^(KeyError: |json\.decoder\.JSONDecodeError: Expecting value|IndexError: list index out of range|TypeError: ('\w+' object is not subscriptable|(string|list) indices must be integers)|AttributeError: '(str|list|dict|NoneType|int|float|bool)' object has no attribute )"   # a value of another shape than the code assumed
 FAULT_LIVE = r'sys\.stdin|\bfrom\s+(?!(' + '|'.join(sorted(sys.stdlib_module_names)) + r'|kitbag\w*)\s)\w+\s+import\s+\*|\|\s*py(thon[\d.]*)?(\.exe)?\s|\bpy(thon[\d.]*)?(\.exe)?\s+(-X\s+\S+\s+)?(?!-)(?!\S*\b(crafty|bossy|pokey|envy|phoney|reversy|devtools|kitbag\w*|browser|video|kit_tests)\.py)\S+\.py\b'   # piped JSON, or the caller's own script file
-FAULT_SHAPE = FAULT_GUARD + ('python -c json.load(open(<one literal file, or the one file a literal glob finds>)): its reads run on the real file first ([k], [n], .get, .items, for loops, comprehensions, the if tests '
+FAULT_SHAPE = FAULT_GUARD + ('python -c json.load(open(<one literal file, the one file a literal glob finds, or sorted(glob)[-1]>)): its reads run on the real file first ([k], [n], .get, .items, for loops, comprehensions, the if tests '
                              'the data decides); the first one Python would refuse (a key one item lacks, .get on a string, a loop over null) is denied with the line and '
-                             'the value\'s shape; a key the file lacks at any depth or not one JSON document: noted; helper kitbag.py shape <file|->')
+                             'the value\'s shape; a key the file lacks at any depth or not one JSON document: noted; helper kitbag.py shape <file|->; '
+                             'a file an earlier step of the same call writes: doc pokey SKILL.md step 3 (the -Save layout)')
 FAULT_PATH = FAULT_GUARD + ('cd / git -C to a missing folder, absolute or relative to the tracked cwd (unless its own 2>/dev/null or ||) names the nearest parent\'s folders; '
                             'python <missing x.py>, pwsh -File <missing script> and python -c opening a missing literal file (open(\'x\'), for f in [\'x\']) name the near files')   # ref-ok: classifies agents' past shell faults
 FAULT_CLASSES = [
@@ -872,11 +873,11 @@ FAULT_CLASSES = [
     ('json-stderr', r'^json\.decoder\.JSONDecodeError: ', r'2>&1\s*\|\s*(\S*[\\/])?py(thon[\d.]*)?(\.exe)?\s', FAULT_GUARD + "2>&1 piped into a python that json-reads sys.stdin is denied with 2>/dev/null, kitbag.py shape and pokey.py api -Save", '2026-12-08T07:31'),
     ('data-live', FAULT_DATA, FAULT_LIVE, 'accepted: data piped from a live call (an API, a kit verb -Json) or read by the caller\'s own script: no shape exists before the run; AGENTS.md "Multi-agent work": kitbag.py shape - first, then .get', ''),
     ('spec-load', r'^KeyError: ', r'spec_from_file_location', 'script: devtools.py load_plugins runs when spec_from_file_location loads it under a name sys.modules lacks', '2026-12-08T13:30'),
-    ('data-shape', r"^(KeyError: |TypeError: Cannot read properties of (undefined|null)|json\.decoder\.JSONDecodeError: Expecting value|AttributeError: '(str|list|NoneType|int|float|bool)' object has no attribute '(get|keys|items|values)')", None, FAULT_SHAPE, '2026-12-09T00:30'),
-    ('data-shape', FAULT_DATA, r'\bjson\.loads?\(', FAULT_SHAPE, '2026-12-09T00:30'),
+    ('data-shape', r"^(KeyError: |TypeError: Cannot read properties of (undefined|null)|json\.decoder\.JSONDecodeError: Expecting value|AttributeError: '(str|list|NoneType|int|float|bool)' object has no attribute '(get|keys|items|values)')", None, FAULT_SHAPE, '2026-12-09T04:34'),
+    ('data-shape', FAULT_DATA, r'\bjson\.loads?\(', FAULT_SHAPE, '2026-12-09T04:34'),
     ('own-value', FAULT_DATA, r'\s-c\s', 'accepted: the caller\'s own inline code met a value it did not test (a regex miss, an empty list, None): Python names the line; no guard knows a run-time value', ''),
     ('py-probe', r'^ModuleNotFoundError: No module named', r'-c\s+["\']\s*import\s+\w+\s*;\s*print\(\s*\w+\.__version__', 'accepted: an install probe (python -c "import x; print(x.__version__)"): the error is its answer', ''),
-    ('py-import', r'^ModuleNotFoundError: No module named', r'\bpy(thon[\d.]*)?(\.exe)?\s+((\S+\s+){0,4}?-c\s|(-X\s+\S+\s+)?\S*[\\/]work[\\/]\S+\.py\b)|\bcd\s+\S*[\\/]work[\\/]\S*\s*(&&|;)',FAULT_GUARD + 'python -c or an agent\'s work/ script (run, Write, Edit) importing a module its sys.path (cwd + literal inserts) and this python lack, a folder that lacks the part (<kit>/skills/pokey for pokey.lib), or a module that shadows its package (bossy.py for bossy.lib), is denied with where it lives (kitlib folder); a third-party one: a note naming the repo venv', '2026-12-08'),
+    ('py-import', r'^ModuleNotFoundError: No module named', r'\bpy(thon[\d.]*)?(\.exe)?\s+((\S+\s+){0,4}?-c\s|(-X\s+\S+\s+)?\S*[\\/]work[\\/]\S+\.py\b)|\bcd\s+\S*[\\/]work[\\/]\S*\s*(&&|;)',FAULT_GUARD + 'python -c or an agent\'s work/ script (run, Write, Edit) importing a module its sys.path (cwd + literal inserts) and this python lack, a folder that lacks the part (<kit>/skills/pokey for pokey.lib), or a module that shadows its package (bossy.py for bossy.lib), is denied with where it lives (kitlib folder), importlib.import_module(<literal>) too, and a kit module it loads whose own kit imports that sys.path lacks (_kit); a third-party one: a note naming the repo venv', '2026-12-09T04:34'),
     ('py-attr', r"^AttributeError: module '[\w.]+' has no attribute|^ImportError: cannot import name", r'\bpy(thon[\d.]*)?(\.exe)?\s+(\S+\s+){0,4}?-c\s', FAULT_GUARD + 'python -c using importlib.util after a bare import importlib, or a name (from m import x, m.x) its local module file does not define, is denied with the near names', '2026-12-06'),
     ('kit-plugin', r"^NameError: name '\w+' is not defined", r'\bkitbag_\w+\b(?!\.py)', FAULT_GUARD + "python -c importing a kitbag_<x> plugin straight (it lacks kitbag's names) is denied with kitbag.plugin('<x>')", '2026-12-06'),
     ('ref-missing', r'fatal: Needed a single revision', r'\bgit\b', FAULT_GUARD + 'git rev-parse of a ref the repo lacks that starts longer ones (a cut branch name) is denied with those refs', '2026-12-06'),

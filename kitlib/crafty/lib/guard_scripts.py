@@ -6,7 +6,7 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L27 helpers · L422 json walk · L1006 edits · L1047 commands · L1372 agent id · L1416 reads · L1468 base tools"""
+Sections: L27 helpers · L422 json walk · L1059 edits · L1100 commands · L1425 agent id · L1469 reads · L1521 base tools"""
 import base64
 import glob
 import json
@@ -722,9 +722,13 @@ _PY_JL = re.compile(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+
 _PY_JT = re.compile(r'\b(?P<v>\w+)\s*=\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\2[^)]*\)\.read\(\)(?:\.strip\(\))?(?=\s*(?:[;\n]|$))')   # a file read as text and kept whole, json.loads'd below
 _PY_WANT = re.compile(r'(?<=[\w)\]])\[\s*(?P<q1>[\'"])(?P<k1>[^\'"\r\n]{1,80})(?P=q1)\s*\]|\.get\(\s*(?P<q2>[\'"])(?P<k2>[^\'"\r\n]{1,80})(?P=q2)')
 _PY_IMP = re.compile(r'(?:^|;)\s*(?:from\s+(?P<f>[\w.]+)\s+import\b|import\s+(?P<i>[\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*))', re.M)
+_PY_IMPMOD = re.compile(r'\bimportlib\.import_module\(\s*r?[\'"]([\w.]+)[\'"]\s*\)')
+_PY_TOPIMP = re.compile(r'(?m)^(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))')   # a module's own top-level imports (column 0)
+_PY_SETPATH = re.compile(r'(?m)^[ \t]*sys\.path(?:\.insert|\.append|\[[^\]]*\]\s*=)')
 _PY_SYSPATH = re.compile(r'sys\.path\.(?P<op>insert)\(\s*0\s*,\s*r?(?P<q>[\'"])(?P<p>[^\'"\r\n]*)(?P=q)\s*\)|sys\.path\.(?P<op2>append)\(\s*r?(?P<q2>[\'"])(?P<p2>[^\'"\r\n]*)(?P=q2)\s*\)'
                          r'|sys\.path\[\s*:\s*0\s*\]\s*=\s*\[(?P<l>(?:\s*r?[\'"][^\'"\r\n]*[\'"]\s*,?)*)\]')
 _PY_GLOB = re.compile(r'(?:^|[;\n])\s*(?P<v>\w+)\s*=\s*(?P<e>[^;\n]*?\bglob\.glob\(\s*r?(?P<q>[\'"])(?P<p>[^\'"\r\n]+)(?P=q)\s*\)[^;\n]*)')
+_PY_GLOB_PICK = re.compile(r'(?P<s>sorted\(\s*)?glob\.glob\([^)]*\)(?(s)\s*\))\s*\[\s*(?P<i>0|-1)\s*\]')
 _PY_GLOB_ONLY = re.compile(r'(sorted\(\s*)?glob\.glob\([^)]*\)(?(1)\s*\))|\[\s*(\w+)\s+for\s+\2\s+in\s+glob\.glob\([^)]*\)\s*\]')   # v = glob(p) / sorted(...) / [x for x in ...]
 
 
@@ -796,6 +800,7 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
     names = []
     for m in _PY_IMP.finditer(code):
         names += [m.group('f')] if m.group('f') else [re.split(r'\s+as\s+', x.strip())[0] for x in m.group('i').split(',')]
+    names += _PY_IMPMOD.findall(code)   # importlib.import_module('<literal>') loads like an import (faults 2026-12-09)
     names = [n for n in dict.fromkeys(names) if n and not n.startswith('.')]
     if (re.search(r'(?<!from )\bimportlib\.util\.', code) and re.search(r'\bimport\s+([\w.]+\s*,\s*)*importlib\b(?!\.)', code)
             and not re.search(r'\bimport\s+([\w.]+(\s+as\s+\w+)?\s*,\s*)*importlib\.util\b|\bfrom\s+importlib(\.util)?\s+import\b', code)):
@@ -804,7 +809,7 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
     if plug:
         return {'deny': f"kit guard: {plug} is a kitbag plugin: it gets kitbag's names (KIT_DIR, load_json, read) only through kitbag: "
                         f"import kitbag; m = kitbag.plugin('{plug[7:]}') (script-fault kit-plugin)."}
-    if (not dir_ or not names or re.search(r'\bexcept\s*(:|[^:\n]*\b(Import|ModuleNotFound|Base)?(Error|Exception)\b)|importlib|__import__|runpy|os\.chdir|\bsite\.|\bfrom\s+sys\s+import\b|\bimport\s+sys\s+as\b', code)
+    if (not dir_ or not names or re.search(r'\bexcept\s*(:|[^:\n]*\b(Import|ModuleNotFound|Base)?(Error|Exception)\b)|importlib\.|import_module|__import__|runpy|os\.chdir|\bsite\.|\bfrom\s+sys\s+import\b|\bimport\s+sys\s+as\b', _PY_IMPMOD.sub('', code))
             or re.search(r'PYTHONPATH', raw)
             or code.count('sys.path') != len(_PY_SYSPATH.findall(code))):
         return None   # a path or import the code builds itself
@@ -825,7 +830,7 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
         sys.path_importer_cache.pop(p, None)
     kit_lib = os.path.dirname(os.path.dirname(os.path.abspath(paths.__file__)))
     env = [p for p in sys.path if p and not os.path.abspath(p).lower().startswith(kit_lib.lower())]
-    pf = importlib.machinery.PathFinder
+    pf, found = importlib.machinery.PathFinder, []
     for n in names:
         top = n.split('.')[0]
         if top in sys.builtin_module_names or top in getattr(sys, 'stdlib_module_names', ()) or f'{top}.py' in raw:
@@ -840,6 +845,7 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
                                 f'{up} on sys.path, or with {os.path.dirname(spec.origin)} on it import the part straight (script-fault py-import).'}
             if (miss := py_attr_miss(code, n, spec.origin)):
                 return {'deny': miss}
+            found.append((n, spec))
             continue
         if (any(f.find_spec(top, None) for f in sys.meta_path if f is not pf and hasattr(f, 'find_spec'))
                 or pf.find_spec(top, env) or pf.find_spec(top, back)):
@@ -861,6 +867,45 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
             how = f'the repo venv ({venv}) python, or crafty.py check' if venv else f'pip list; Glob {top}.py'
             return {'note': f'kit guard: {what} imports {n}, which this python lacks ({how}) (script-fault py-import).'}
         return {'deny': f'kit guard: {what} imports {n}, which its sys.path ({dir_} + its inserts) does not hold: a kit module: {at[0]} (script-fault py-import).'}
+    return _py_kit_dep_miss(code, found, here + back)
+
+
+def _py_kit_dep_miss(code, found, path):
+    """A kit module the code loads whose own top-level kit import that sys.path lacks -> {'deny'} (faults 2026-12-09: from lib import
+    guard_scripts with only kitlib/crafty on sys.path: No module named '_kit'); a loaded module that edits sys.path itself -> None."""
+    import importlib.machinery
+    import sys
+    pf, files = importlib.machinery.PathFinder, []
+    for n, spec in found:
+        if spec.origin and spec.origin.endswith('.py'):
+            files.append((n, spec.origin))
+        for m in re.finditer(rf'\bfrom\s+{re.escape(n)}\s+import[ \t]+([\w \t,]+)', code):   # from pkg import submodule
+            for w in re.findall(r'(\w+)(?:\s+as\s+\w+)?', m.group(1)):
+                files += [(f'{n}.{w}', os.path.join(d, w + '.py')) for d in spec.submodule_search_locations or [] if os.path.isfile(os.path.join(d, w + '.py'))]
+    srcs = []
+    for n, f in files:
+        try:
+            with open(f, encoding='utf-8', errors='replace') as fh:
+                srcs.append((n, f, fh.read()))
+        except OSError:
+            continue
+    if any(_PY_SETPATH.search(s) for _, _, s in srcs):
+        return None   # it puts its own folders on sys.path
+    for n, f, src in srcs:
+        lib = re.match(r'(?i)^(.*?[\\/]kitlib)(?=[\\/])', f)
+        if not lib:
+            continue
+        for a, b in _PY_TOPIMP.findall(src):
+            dep = a or b
+            top = dep.split('.')[0]
+            if top in sys.builtin_module_names or top in getattr(sys, 'stdlib_module_names', ()) or not pf.find_spec(top, [lib.group(1)]):
+                continue   # not a kit module
+            s = pf.find_spec(top, path)
+            if s and not ('.' in dep and s.submodule_search_locations is None):
+                continue
+            kl = lib.group(1).replace('\\', '/')
+            return {'deny': f'kit guard: {n} ({f}) imports {dep}, which its sys.path does not hold as a package: put {kl} first: '
+                            f'sys.path.insert(0, {kl!r}), then import it by its full name (script-fault py-import).'}
     return None
 
 
@@ -869,13 +914,21 @@ def py_glob_one(code, dir_, raw=''):
     (faults 2026-12-08: KeyError 'events' read from the one pokey -Save file a glob found). Only cd / export / VAR= run before it
     (another step may write the file the glob finds); wildcards in the last path part only (no tree walk inside the hook)."""
     m = _PY_GLOB.search(code) if dir_ and len(re.findall(r'\bglob\(', code)) == 1 else None
-    if not m or not _PY_GLOB_ONLY.fullmatch(m.group('e').strip()) or re.search(r'[*?\[]', re.sub(r'[^\\/]*$', '', m.group('p'))):
+    pick = _PY_GLOB_PICK.fullmatch(m.group('e').strip()) if m else None   # v = sorted(glob(p))[-1]: v is the path itself (faults 2026-12-09)
+    if not m or not (pick or _PY_GLOB_ONLY.fullmatch(m.group('e').strip())) or re.search(r'[*?\[]', re.sub(r'[^\\/]*$', '', m.group('p'))):
         return code
     at = raw.find(code.strip()[:40]) if raw else 0
     if at < 0 or any(not re.match(r'\s*(cd\s|export\s|\w+=\S*\s*$|$)', s) for s in re.split(r'&&|\|\||[;|]', raw[:at])[:-1]):
         return code
     v, p = re.escape(m.group('v')), m.group('p')
     hits = glob.glob(p if _rooted(p) or re.match(r'^[A-Za-z]:', p) else _join_path(dir_, p))
+    if pick:
+        hits = [sorted(hits)[int(pick.group('i'))]] if hits and (pick.group('s') or len(hits) == 1) else []
+        if not hits or not os.path.isfile(hits[0]) or not re.search(rf'\bopen\(\s*{v}\s*[,)]', code):
+            return code
+        lit = repr(hits[0].replace('\\', '/'))
+        out = code[:m.start('e')] + lit + code[m.end('e'):]
+        return re.sub(rf'\bopen\(\s*{v}(?=\s*[,)])', lambda _m: 'open(' + lit, out)
     if len(hits) != 1 or not os.path.isfile(hits[0]) or not re.search(rf'\bopen\(\s*{v}\[\s*(0|-1)\s*\]', code):
         return code
     lit = repr(hits[0].replace('\\', '/'))

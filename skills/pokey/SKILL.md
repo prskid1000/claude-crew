@@ -23,10 +23,11 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
 | `package.json` | L0: `npm install` in this folder (puppeteer-core) |
 
 ## Tester / verifier steps (test environment only, never production)
-0. `kitbag.py note inject --role pokey`; [Bug] / task: `crafty.py prior` (FOUND: tracker scope); read the guide, the run's
-   `context` / `contextFiles` once each: facts into notes, then ranges; a polled output from its last line. Check
-   SQL/MCP tools once; a tool down is never NOT_TESTED (read APIs). Only the run's target (run.json `target`,
-   `alsoTargets`; `api` refuses others); no load, stress or request floods on a shared env, even when a guide asks.
+0. `kitbag.py note inject --role pokey`; [Bug] / task: `crafty.py prior` (FOUND: tracker scope); read each file (the guide,
+   the run's `context` / `contextFiles`, source, a saved result) once: facts into notes, then ranges, never whole again;
+   a polled output from its last line. Check SQL/MCP tools once; a tool down is never NOT_TESTED (read APIs).
+   Only the run's target (run.json `target`, `alsoTargets`; `api` refuses others); no load, stress or request floods on
+   a shared env, even when a guide asks.
 1. **Seat + board:** `pokey.py seat acquire` (exit 4 = still waiting: rerun); `bossy.py board join -Type checky -Run <run>
    -Area <CODE> -Claims <phone serial>`; CLAIM/DUPLICATE -> stop, report. Phones: `phoney.py acquire|release` (kept over
    waits < 30 min). Local env "pause": stop its checks; "deploy done": re-run.
@@ -35,7 +36,8 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
    never FAIL.
 3. **Test each check:**
    - API: `pokey.py api -Target <t> -As <user> -Method <M> -Path '/...' [-Body '<json>'|@<file>] [-Save <name> -OutDir <abs dir>]`
-     (exit 1 on HTTP 0 / >= 400, body still printed).
+     (exit 1 on HTTP 0 / >= 400, body still printed). The `-Save` file is `{meta, request, response: {status, headers, body}}`;
+     a body over 200 KB is `{_truncated, text}`: read `response.body`, `kitbag.py shape <file>` first.
    - Web: `lib/browser.py` (`session(path=...)`: its screen first; `ui_checks.wait_for(page, text | {selector, gone, url})`,
      never a fixed sleep; `mark`, `shot`, `sheet` (many shots, one Read); `save_net`, `hover_sel`; independent checks: parallel
      runs). UI checks at each variant the change needs, all at once in one browser: `devtools.py matrix-scope <task> --dir

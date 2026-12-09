@@ -116,6 +116,30 @@ def test_import_misses(tmp_path):
     assert plug and "kitbag.plugin('settings')" in plug['deny']
 
 
+def test_kit_deps_import_module_and_glob_pick(tmp_path):   # faults 2026-12-09: three leaks of py-import / data-shape
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    lib = tmp_path / 'kitlib'
+    for d in ('_kit', 'crafty/lib'):
+        (lib / d).mkdir(parents=True)
+    (lib / '_kit' / '__init__.py').write_text('', encoding='utf-8')
+    (lib / 'crafty' / 'crafty.py').write_text('x = 1\n', encoding='utf-8')
+    (lib / 'crafty' / 'lib' / 'gsx.py').write_text('import os\nfrom _kit import paths\n', encoding='utf-8')
+    (lib / 'crafty' / 'lib' / 'gsy.py').write_text('import sys\nsys.path.insert(0, "..")\nfrom _kit import paths\n', encoding='utf-8')
+    k = lib.as_posix()
+    dep = gs.py_file_read("import sys; sys.path.insert(0,'.'); from lib import gsx", k + '/crafty', '')
+    assert dep and 'imports _kit' in dep['deny']   # a kit module's own import that sys.path lacks
+    assert gs.py_file_read("import sys; sys.path.insert(0,'.'); from crafty.lib import gsx", k, '') is None
+    assert gs.py_file_read("import sys; sys.path.insert(0,'.'); from lib import gsy", k + '/crafty', '') is None   # it sets its own path
+    assert gs._py_kit_dep_miss('', [], []) is None   # nothing loaded: nothing to check
+    mod = gs.py_file_read("import sys,importlib; sys.path[:0]=['.','crafty']; m=importlib.import_module('crafty.lib.gsx')", k, '')
+    assert mod and 'not the package crafty' in mod['deny']
+    (tmp_path / 'ev-1.json').write_text(json.dumps({'response': {'body': {'_truncated': True, 'text': '[]'}}}), encoding='utf-8')
+    (tmp_path / 'ev-2.json').write_text(json.dumps({'response': {'body': {'_truncated': True, 'text': '[]'}}}), encoding='utf-8')
+    code = "import json,glob;f=sorted(glob.glob('ev-*'))[-1];d=json.load(open(f));b=d['response']['body']\nprint([x['id'] for x in b])"
+    pick = gs.py_file_read(code, tmp_path.as_posix(), f'python -c "{code}"')
+    assert pick and 'ev-2.json' in pick['deny'] and 'data-shape' in pick['deny']
+
+
 def test_fault_classes_name_the_guards():
     from helpers import kit_import_path
     kit_import_path('bossy')

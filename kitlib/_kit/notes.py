@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L376 hook · L551 write · L848 tidy · L982 migrate · L1286 render"""
+Sections: L16 model · L161 select · L376 hook · L551 write · L850 tidy · L984 migrate · L1288 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -255,11 +255,11 @@ def ws_norm(p):
 
 
 def ws_ok(n, ws, home):
-    """Loads in folder <ws>: a workspace note inside its folder; else inside the kit's workspace <home>, or a person's or this machine's
-    note with no role anywhere (the facts the user CLAUDE.md carried for every project)."""
+    """Loads in folder <ws>: a workspace note inside its folder (with roles: also those roles in the kit's workspace <home>); else inside
+    <home>, or a person's or this machine's note with no role anywhere (the facts the user CLAUDE.md carried for every project)."""
     under = lambda p, root: p == root or p.startswith(root + '/')
     if n.get('workspace'):
-        return under(ws, ws_norm(n['workspace']))
+        return under(ws, ws_norm(n['workspace'])) or (bool(n['roles']) and under(ws, home))
     return under(ws, home) or (n.get('level') in ('user', 'machine') and not n['roles'])
 
 
@@ -749,7 +749,9 @@ def edit(nid, level='', kit=None, by='agent', **ch):
         return 1, 'REFUSED secret: a password, token or key goes to the secret store, never a note'
     if n['level'] == 'kit' and (ch.get('project') or org_word(body)):
         return 1, 'REFUSED org term: a kit note is generic; save it at --level org'
-    n.update({k: v for k, v in ch.items() if k in ('kind', 'load', 'roles', 'phases', 'repos', 'paths', 'project', 'protect', 'status', 'area', 'when') and v is not None}, body=body, updated=today())
+    if ch.get('workspace') and n['level'] not in ('user', 'machine'):
+        return 2, 'note edit: --workspace is a user or machine fact'
+    n.update({k: v for k, v in ch.items() if k in ('kind', 'load', 'roles', 'phases', 'repos', 'paths', 'project', 'protect', 'status', 'area', 'when', 'workspace') and v is not None}, body=body, updated=today())
     _write(n['path'], n)
     return 0, f"EDITED {n['level']}/{nid}"
 

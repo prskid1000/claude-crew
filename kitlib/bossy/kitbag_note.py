@@ -12,7 +12,7 @@
   python -X utf8 kitlib/bossy/kitbag.py note tidy [--apply] [--days <n>]   # /tidy: MERGE duplicates, list SIMILAR, EXPIRE notes unused <n> days (default 90,
          once shown-tracking covers them); never a protected, rule or decision note
   python -X utf8 kitlib/bossy/kitbag.py note edit <id> [--text --why --kind --load --role --phase --project --repos --paths --area --when | --no-when
-         --protect | --no-protect --ok] [--source owner]
+         --protect | --no-protect --ok --workspace (with --role: those roles in the kit too)] [--source owner]
   python -X utf8 kitlib/bossy/kitbag.py note why [<id>] [--role <a,b> --phase <p> --project <p>]   # what loads at step 0, what the cap cut
   python -X utf8 kitlib/bossy/kitbag.py note fold (a kit worktree, /tidy) · push (the org repo's notes/) · migrate kit|org | memory [<dir>] | repo <spec.json> | rules <file.md>... [--project <p> | --level user] (one-shot; {#id @role,role} items: one note each)
   python -X utf8 kitlib/bossy/kitbag.py note render <repo folder> [--check] [--repo <name>]   # CLAUDE.md (<= 2 KB) + area files from its notes
@@ -24,7 +24,7 @@ machine; --level kit refuses an org term. A kit note saved on the live clone wai
 /tidy folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
 term, secret, a rule or decision not from the owner: bossy.py decide ask); a SAVED text a retired note held adds REGRESSION <id> (kitty step 7).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L33 cli · L150 lint
+Sections: L33 cli · L151 lint
 """
 import os
 import os.path as osp
@@ -142,6 +142,7 @@ def cmd_note(a):
     ch = dict(text=s('--text'), why=s('--why'), kind=s('--kind') or None, load=s('--load') or None, roles=roles or None,
               phases=_list(flags.get('--phase')) or None, project=s('--project') or None, area=notes.proj_slug(s('--area')) if '--area' in flags else None,
               repos=_list(flags.get('--repos')) or None, paths=_list(flags.get('--paths')) or None,
+              workspace=osp.abspath(s('--workspace')).replace('\\', '/') if s('--workspace') else None,
               when=[] if '--no-when' in flags else _list(flags.get('--when')) or None,
               protect=True if '--protect' in flags else False if '--no-protect' in flags else None, status='ok' if '--ok' in flags else None)
     return done(notes.edit(nid, s('--level'), by=by, **ch))

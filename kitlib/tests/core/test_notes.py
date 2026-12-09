@@ -322,6 +322,12 @@ def test_workspace_notes_load_only_in_their_folder(kit_env):
     _note('here-tip', 'the same id for the other folder', level='user', roles=[], workspace=away)
     assert ids(home) == ['here-tip', 'mine'] and 'a kit tip' in notes.inject_start(['devy'])   # another folder's note never hides this one's
     assert not notes.ws_ok({'workspace': home, 'roles': []}, home + '2', home) and notes.ws_ok({'workspace': home, 'roles': []}, notes.ws_norm(home + '/x'), home)
+    import importlib
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    cmd_note = importlib.import_module('kitbag').plugin('note').cmd_note
+    assert cmd_note(['edit', 'mine', '--level', 'user', '--role', 'kitty', '--workspace', away]) == 0   # dec-agents-see: its folder, plus kitty in the kit
+    assert 'mine' in ids(away) and 'a person fact' in notes.inject_start(['kitty']) and 'a person fact' not in notes.inject_start(['devy'])
 
 
 def test_memory_migrate_maps_levels_and_counts(kit_env, tmp_path):
