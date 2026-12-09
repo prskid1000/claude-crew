@@ -157,6 +157,7 @@ const results = await pipeline(
  }).then((y) => { SETTLED[a.id].done(y); return y }),
  // Track
  async (x, a) => {
+  if (x && x.report && !x.report.mrs.length && cnt(x.report.noMr)) say(a, `track: no MR yet (${x.report.noMr.join(', ')} is no MR link): tracker task not registered`)
   if (!x || x.error || !x.report || !x.report.mrs.length || (x.resumed && skips(a, 'tracker'))) return x
   const deferred = (x.report.deferred || []).filter((d) => !d.ownerDecided && d.kind !== 'people')
   const why = x.blocked || (x.budgetStopped ? 'run budget reached: continues in the next run' : '') || (deferred.length ? `deferred items: ${deferred.map((d) => d.id).join(', ')}` : x.stopped ? 'agent stopped' : '')

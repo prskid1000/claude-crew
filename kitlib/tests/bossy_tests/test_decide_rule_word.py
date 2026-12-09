@@ -186,6 +186,25 @@ def test_buildy_waived_block_is_none():
     assert [g['held'] for g in json.loads(out.stdout)] == [w for _, _, _, w in WAIVED_CASES]
 
 
+MR_HARNESS = r'''
+const src = require('fs').readFileSync(process.argv[2], 'utf8'), logs = [], log = (s) => logs.push(s), ls = (x) => [].concat(x || [])
+const nu = eval(/^const nu = (.*)$/m.exec(src)[1]), MR_LINK = eval(/^const MR_LINK = (.*)$/m.exec(src)[1])
+const mrRefs = eval(src.slice(src.indexOf('const mrRefs = ') + 15, src.indexOf('\n', src.indexOf('return { ...r, mrs: r.mrs.filter((m) => !bad'))))
+const r = mrRefs({ mrs: [{ url: 'https://github.com/origin/f/CU-1-x' }, { url: 'https://gitlab.x/g/web/-/merge_requests/7/' }, { url: 'api!9' }] }, 'build:a')
+console.log(JSON.stringify({ mrs: r.mrs.map((m) => m.url), noMr: r.noMr, logs, same: mrRefs({ mrs: [] }, 'x').noMr === undefined }))
+'''
+
+
+def test_buildy_drops_a_built_branch_url_as_no_mr():   # faults 2026-12-09: github.com/origin/<branch> reached track add
+    import json
+    import subprocess
+    out = subprocess.run(['node', '-', osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js')], input=MR_HARNESS, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    got = json.loads(out.stdout)
+    assert got['mrs'] == ['https://gitlab.x/g/web/-/merge_requests/7/', 'api!9'] and got['noMr'] == ['https://github.com/origin/f/CU-1-x'] and got['same']
+    assert 'no MR yet' in got['logs'][0]
+
+
 def test_buildy_refuses_a_bad_waiver_id():
     from helpers import run_workflow
     out = run_workflow('buildy.js', {'brief': 'b.md', 'mandate': ['m'], 'localWaiver': 'x', 'agents': [{'id': 'a', 'items': 'T-1', 'localWaiver': 'nope'}]}, {})

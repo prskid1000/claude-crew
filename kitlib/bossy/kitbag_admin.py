@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-592 recover · L595-644 release · L646-755 cost · L757-842 scan ·
-  L844-1109 faults · L1111-1230 popups · L1232-1265 characters · L1267-1416 tools · L1418-1513 org layer
+  L844-1110 faults · L1112-1231 popups · L1233-1266 characters · L1268-1417 tools · L1419-1514 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -851,7 +851,7 @@ FAULT_SHAPE = FAULT_GUARD + ('python -c json.load(open(<one literal file, the on
                              'the data decides); the first one Python would refuse (a key one item lacks, .get on a string, a loop over null) is denied with the line and '
                              'the value\'s shape; a key the file lacks at any depth or not one JSON document: noted; helper kitbag.py shape <file|->; '
                              'a file an earlier step of the same call writes: doc pokey SKILL.md step 3 (the -Save layout)')
-FAULT_PATH = FAULT_GUARD + ('cd / git -C to a missing folder, absolute or relative to the tracked cwd (unless its own 2>/dev/null or ||) names the nearest parent\'s folders; '
+FAULT_PATH = FAULT_GUARD + ('cd / git -C to a missing folder (typed or a $var the same call sets), absolute or relative to the tracked cwd (unless its own 2>/dev/null or ||) names the nearest parent\'s folders; '
                             'python <missing x.py>, pwsh -File <missing script> and python -c opening a missing literal file (open(\'x\'), for f in [\'x\']) name the near files')   # ref-ok: classifies agents' past shell faults
 FAULT_CLASSES = [
     ('ps-case-clash', None, None, FAULT_GUARD + 'a work/agents .ps1 with $a and $A in one scope is denied at Write / Edit and before it runs', '2026-11-25'),   # ref-ok: classifies agents' past shell faults (history text)
@@ -876,6 +876,7 @@ FAULT_CLASSES = [
     ('data-shape', r"^(KeyError: |TypeError: Cannot read properties of (undefined|null)|json\.decoder\.JSONDecodeError: Expecting value|AttributeError: '(str|list|NoneType|int|float|bool)' object has no attribute '(get|keys|items|values)')", None, FAULT_SHAPE, '2026-12-09T04:34'),
     ('data-shape', FAULT_DATA, r'\bjson\.loads?\(', FAULT_SHAPE, '2026-12-09T04:34'),
     ('own-value', FAULT_DATA, r'\s-c\s', 'accepted: the caller\'s own inline code met a value it did not test (a regex miss, an empty list, None): Python names the line; no guard knows a run-time value', ''),
+    ('repo-venv', r'^ModuleNotFoundError: No module named', r'[\\/]\.?venv[\\/](Scripts|bin)[\\/]python(\.exe)?\s', 'accepted: a product repo\'s venv python (its tests, its code) lacks a package: the repo\'s dependency, no kit script ran; crafty.py check -Dir <module> uses the repo\'s own env', ''),   # faults 2026-12-09: pytest under a sibling repo's venv
     ('py-probe', r'^ModuleNotFoundError: No module named', r'-c\s+["\']\s*import\s+\w+\s*;\s*print\(\s*\w+\.__version__', 'accepted: an install probe (python -c "import x; print(x.__version__)"): the error is its answer', ''),
     ('py-import', r'^ModuleNotFoundError: No module named', r'\bpy(thon[\d.]*)?(\.exe)?\s+((\S+\s+){0,4}?-c\s|(-X\s+\S+\s+)?\S*[\\/]work[\\/]\S+\.py\b)|\bcd\s+\S*[\\/]work[\\/]\S*\s*(&&|;)',FAULT_GUARD + 'python -c or an agent\'s work/ script (run, Write, Edit) importing a module its sys.path (cwd + literal inserts) and this python lack, a folder that lacks the part (<kit>/skills/pokey for pokey.lib), or a module that shadows its package (bossy.py for bossy.lib), is denied with where it lives (kitlib folder), importlib.import_module(<literal>) too, and a kit module it loads whose own kit imports that sys.path lacks (_kit); a third-party one: a note naming the repo venv', '2026-12-09T04:34'),
     ('py-attr', r"^AttributeError: module '[\w.]+' has no attribute|^ImportError: cannot import name", r'\bpy(thon[\d.]*)?(\.exe)?\s+(\S+\s+){0,4}?-c\s', FAULT_GUARD + 'python -c using importlib.util after a bare import importlib, a name (from m import x, m.x, alias.x) its local module file does not define, or from <package> import x naming no module, folder or __init__ name (and x.y its module lacks) is denied with the near names', '2026-12-09T07:30'),
@@ -892,11 +893,11 @@ FAULT_CLASSES = [
     ('json-input', r'JSONDecodeError|is not valid JSON|Unexpected token .* in JSON', None, 'doc: AGENTS.md "Multi-agent work" (JSON read by code: exit code, first 200 chars); lesson crafty: a CLI can print warnings or two JSON documents: raw_decode the first, or read the file it writes', '2026-12-01'),
     ('jdk-path', r'\b(javac|java|jshell|jar): command not found', None, FAULT_GUARD + 'a bare java / javac / jshell / jar in Git Bash runs as "$JAVA_HOME/bin/<tool>" (PATH can hold the JDK in Windows form)', '2026-12-01'),
     ('git-ref', r"fatal: (Needed a single revision|ambiguous argument '[^']*': unknown revision|bad revision)", r'\bgit\b', 'accepted: a guessed branch or ref git names as missing; no guard: 3 of 4 hits fetched it in the same call (git branch -r --list \'<remote>/<glob>*\' lists the real ones)', ''),
-    ('path-missing', r'is not recognized as the name of a script file', None, FAULT_PATH, '2026-12-08T07:31'),
+    ('path-missing', r'is not recognized as the name of a script file', None, FAULT_PATH, '2026-12-09T12:30'),
     ('cmdline-long', r'WinError 206', None, 'helper: pokey.py api -Body @<file> (pokey SKILL.md): a body never rides the command line; the caller\'s own subprocess argv over 32,767 chars: Windows refuses it, no guard sees it', '2026-12-08T10:00'),
     ('not-found', r'command not found|is not recognized as (the name of )?a|No module named', None, '', ''),
     ('probe', r'^(ls|cat|grep|head|tail|wc|find|stat|cd|du|file|diff|cmp|sed|rg):', None, 'accepted: a look at a path that is not there (no fix)', ''),
-    ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, FAULT_PATH, '2026-12-08T07:31'),
+    ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, FAULT_PATH, '2026-12-09T12:30'),
     ('py-exception', r'^Traceback|^[\w.]+(Error|Exception): ', None, '', ''),
     ('ps-quote', r'.', r"\bpwsh\b[^\n]*-Command\s+'[^']*[^']''[^']", FAULT_GUARD + "'' inside a single-quoted Bash word (PowerShell's escaped quote) vanishes in Bash: denied, the message names '\\'' or a .ps1", '2026-12-02'),   # last: any more specific class wins; ref-ok: classifies agents' past shell faults
 ]

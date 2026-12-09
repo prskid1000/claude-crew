@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1168 json walk · L1171-1209 edits · L1212-1540 commands · L1542-1584 agent id ·
-  L1586-1636 reads · L1638-2204 base tools"""
+Sections: L28-432 helpers · L435-1168 json walk · L1171-1209 edits · L1212-1550 commands · L1552-1594 agent id ·
+  L1596-1646 reads · L1648-2214 base tools"""
 import base64
 import glob
 import json
@@ -1236,6 +1236,14 @@ def _py_risky(code):
     return bool(re.search(r'[\r\n"]', code) or (not re.search(r'\s', code) and re.search(r'[&|<>^()%]', code)))
 
 
+def shell_var(word, body):
+    """A $X / ${X} / "$X" word's one literal value set in the same call (X=v, X="v", X='v'); None: not a variable, unset, set twice or not literal."""
+    vm = re.match(r'^"?\$\{?(\w+)\}?"?$', word or '')
+    vs = {next((g for g in m.groups() if g is not None), '') for m in
+          re.finditer(rf'(?:^|[;&\s(]){vm.group(1)}=(?:"([^"$`]*)"|\'([^\']*)\'|([^\s"\'$`;&|()<>]+))(?=[\s;&|)]|$)', body)} if vm else set()
+    return vs.pop() if len(vs) == 1 else None
+
+
 def check_script_faults(a, verb=None):
     """Register-KitAdapter guard script-faults: deny (or rewrite) commands that fail the same way again and again; each names its fix."""
     raw, rw = str(a.get('raw') or ''), str(a.get('rw') or '')
@@ -1424,10 +1432,12 @@ def check_script_faults(a, verb=None):
                     'continuation character): change it with the Edit tool (script-fault py-shell-source).')
         # cd / git -C to a guessed absolute folder (faults 2026-12-02); a probe (2>/dev/null, ||, test -d) or a command making it: allowed
         pw, pm_leaf = words, leaf   # G="git -C <dir>"; $G fetch: the literal value stands in (faults 2026-12-08)
-        if (vm := re.match(r'^\$\{?(\w+)\}?$', words[wi])) and (va := re.search(rf'(?:^|[;&\s]){vm.group(1)}=(?:"([^"$`]*)"|\'([^\']*)\')', body)):
-            pw = words[:wi] + bash_words(va.group(1) if va.group(1) is not None else va.group(2)) + words[wi + 1:]
+        if (va := shell_var(words[wi], body)) is not None:
+            pw = words[:wi] + bash_words(va) + words[wi + 1:]
             pm_leaf = re.sub(r'\.exe$', '', re.sub(r'^.*[\\/]', '', pw[wi]).lower()) if wi < len(pw) else ''
         pm_at = wi + 1 if pm_leaf == 'cd' else wi + 2 if pm_leaf == 'git' and wi + 1 < len(pw) and pw[wi + 1] == '-C' else -1
+        if 0 < pm_at < len(pw) and (va := shell_var(pw[pm_at], body)) is not None:   # C=<dir>; git -C $C (faults 2026-12-09)
+            pw = pw[:pm_at] + [va] + pw[pm_at + 1:]
         pm_probe = (re.search(r'^[^;&|\n]*?(\|\||2>\s*/dev/null)', rw[s_at:], re.I) if s_at >= 0 else re.search(r'\|\||2>\s*/dev/null', raw))
         if (is_bash and 0 < pm_at < len(pw) and not pm_probe
                 and not re.search(r'(^|[\s;&|(!])(test|\[\[?)\s+-[de]\s|\b(mkdir|clone|worktree\s+add|wt\s+(new|lease)|init|cp|mv|ln|tar|unzip|rsync|venv|create)\b', raw, re.I)):

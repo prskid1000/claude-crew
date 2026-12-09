@@ -1,7 +1,7 @@
 # devtools_render.py: devtools.py's renderers (MR title and body, commit, reports, wave briefs, test cases) and its spec docs.
 # Usage: devtools.py runs it in its own namespace (_part('render')): devtools' names are its names; never imported or run alone.
 # Its verbs stay in devtools.py: cases, render, spec. Exit codes: none (devtools.py's).
-# Sections: L6-515 render · L518-987 spec
+# Sections: L6-524 render · L527-996 spec
 
 # ---- render: agent-written artefacts from small specs (one renderer per kind; agents never write the Markdown)
 # lists merged by key on update; any other key replaces
@@ -419,13 +419,22 @@ def run_label(s):
 
 def wave_order(s):
     """Areas in waves (owner 2026-11-23): an area waits on its dependsOn and its consumed contracts' producers; wave n = areas
-    whose waits sit in earlier waves; a cycle is the last row. -> [(wave, [ids])], {id: [waits]}."""
-    ids, ws = [a['id'] for a in s['agents']], lambda v: re.findall(r'[^,;\s]+', ' '.join(v) if isinstance(v, list) else str(v or ''))
+    whose waits sit in earlier waves; a cycle is the last row. -> [(wave, [ids])], {id: [waits]}.
+    A contract entry names its area first ("<area> <class> label"); a contract wait that closes a cycle against dependsOn is
+    skipped with a warning (briefy-52 2026-12-09: a shared tool name drew a false cycle)."""
+    ids = [a['id'] for a in s['agents']]
+    ws = lambda v: [e.split()[0] for e in (v if isinstance(v, list) else re.split(r'[,;]', str(v or ''))) if str(e).split()]   # first token per entry
     waits = {a['id']: set(a.get('dependsOn') or []) for a in s['agents']}
+
+    def reaches(a, b, seen=()):   # a waits on b, directly or through others
+        return a == b or any(reaches(x, b, (*seen, a)) for x in waits.get(a, ()) if x not in seen)
     for c in s.get('contracts') or []:
-        for con in ws(c.get('consumers')):
-            if con in waits:
-                waits[con] |= set(ws(c.get('producer'))) - {con}
+        for con in (x for x in ws(c.get('consumers')) if x in waits):
+            for prod in (x for x in ws(c.get('producer')) if x != con):
+                if reaches(prod, con):
+                    print(f'WARN [waves] contract {c.get("name") or "?"}: {con} after {prod} closes a cycle against dependsOn: skipped', file=sys.stderr)
+                else:
+                    waits[con].add(prod)
     waits, left, waves = {k: sorted(v & set(ids)) for k, v in waits.items()}, list(ids), []
     for _ in range(len(ids)):   # each round places one area at least, or ends on a cycle
         if not left:

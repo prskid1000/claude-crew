@@ -161,6 +161,20 @@ def test_wave_brief_split(module_kit, tmp_path):
     assert ' '.join(got) == 'True/False True/False False/True False/True True/False True/False'
 
 
+def test_wave_order_contract_never_closes_a_cycle(capsys):   # briefy-52 2026-12-09: a shared tool name drew a false cycle
+    import ast, re, sys
+    src = open(osp.join(osp.dirname(__file__), '..', '..', 'crafty', 'devtools_render.py'), encoding='utf-8').read()
+    ns = {'re': re, 'sys': sys}
+    exec(compile(ast.Module([n for n in ast.parse(src).body if getattr(n, 'name', '') == 'wave_order'], []), 'wo', 'exec'), ns)
+    ag = lambda i, d=(): {'id': i, 'dependsOn': list(d)}
+    s = {'agents': [ag('api'), ag('trk'), ag('tools', ['trk', 'api']), ag('web', ['api'])],
+         'contracts': [{'name': 'c1', 'producer': 'tools', 'consumers': ['trk Activity label', 'svc NOTE web']},
+                       {'name': 'c2', 'producer': 'api', 'consumers': ['web bug confirmation']}]}
+    waves, waits = ns['wave_order'](s)
+    assert waves == [(1, ['api', 'trk']), (2, ['tools', 'web'])] and waits['trk'] == [] and waits['web'] == ['api'], (waves, waits)
+    assert 'contract c1: trk after tools closes a cycle' in capsys.readouterr().err
+
+
 # ---- track HOLD on a dead workflow (owner 2026-11-26); the bossy track verb is not ported yet
 def test_track_dead_hold(kit_env):
     finished = kitfn('bossy.lib.track', 'finished_runs', 'bossy')

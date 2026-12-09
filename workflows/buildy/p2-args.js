@@ -60,6 +60,11 @@ const hold = (h) => { HOLD = [...HOLD, ...(h === true ? ['*'] : [].concat(h || [
 const has = (f, u) => new RegExp(u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?!\\d)').test(String(f.mr || ''))
 const nu = (u) => String(u || '').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase()
 const uniqMr = (l) => l.filter((m, i) => l.findIndex((n) => nu(n.url) === nu(m.url)) === i).map((m) => ({ ...m, merged: l.every((n) => nu(n.url) !== nu(m.url) || n.merged) }))
+// a report's mrs: MR links or <repo>!<iid> only; a URL an agent built from remote + branch (github.com/origin/<branch>, faults 2026-12-09) = no MR yet
+const MR_LINK = /(\/(-\/)?(merge_requests|pulls?|pull-requests|pullrequest)\/\d+|^[\w./-]+!\d+)$/i
+const mrRefs = (r, label) => { if (!r || !Array.isArray(r.mrs)) return r; const bad = r.mrs.filter((m) => !MR_LINK.test(nu(m && m.url))); if (!bad.length) return r
+ log(`${label}: no MR yet: ${bad.map((m) => (m && m.url) || '(no url)').join(', ')} is no MR link (<host>/.../merge_requests/<iid> or <repo>!<iid>): left out`)
+ return { ...r, mrs: r.mrs.filter((m) => !bad.includes(m)), noMr: [...ls(r.noMr), ...bad.map((m) => String((m && m.url) || ''))] } }
 const ENV = (name) => PATHS + AGENT_ENV(name), AGENT_ENV = (name) => `
 AGENT NAME: start every shell command with  export CLAUDE_AGENT='${name}';  - the build gate's
 owner name for your builds (shell state does not persist).`
@@ -69,7 +74,7 @@ const GUIDE_RX = '^(https?://|[A-Za-z]:[\\\\/]|/|n/a: \\S)'   // a doc link, a k
 const REPORT = {
  type: 'object',
  properties: {
-  mrs: arr(obj({ url: S, repo: S,
+  mrs: arr(obj({ url: dsc('the MR link the host printed (.../merge_requests/<iid>, .../pull/<n>); no MR yet: no entry'), repo: S,
    merged: dsc('only on a confirmed merge (MERGED printed, or the host)', B),
    mergeState: { ...S, enum: ['MERGED', 'SCHEDULED', 'WAIT', 'CONFLICT', 'PIPELINE_FAILED', 'NOT_MERGED', 'OPEN'] }, items: dsc('item ids it carries', SA), head: dsc('head commit sha') }, ['url', 'repo', 'merged'])),
   worktrees: SA,
@@ -117,7 +122,7 @@ try { agent = async (p, o = {}) => { const ed = EDIT.test(o.label), tries = ed |
   if (n) { log(`${o.label}: relaunch ${n}/${tries} (${err ? String(err.message || err).slice(0, 80) : r ? 'hollow report' : 'no report'})`); if (typeof setTimeout === 'function') await new Promise((ok) => setTimeout(ok, 20000)) }
   const o2 = n ? { agentType: 'devy', ...o, label: `${o.label}@redo${n > 1 ? n : ''}` } : o
   try { err = null; r = await agentUp(n ? p.replace(/^(STEP: )?/, `$1${relaunchNote(n, ed)}`) : p, o2) } catch (e) { if (!tries || LIMIT.test(String(e.message || e))) throw e; err = e; r = null }
-  noteRid(o2, r); if (r && !hollow(r, WORK_KEYS, ed)) return r }
+  noteRid(o2, r); if (r && !hollow(r, WORK_KEYS, ed)) return mrRefs(r, o2.label) }
  if (err) throw err; return null } } catch { log('WARNING: no step retry') }
 const SO = (label, phase, model = MODELS.step) => ({ label, phase, schema: OK_SCHEMA, model, effort: 'low' })
 const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whole = false } = {}) => unfilled(cmd, label) ||
