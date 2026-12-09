@@ -95,7 +95,7 @@ async function noneWordOk(a, r, id, waiver) {
  // no id: only a word whose question waives the local proof (review-only, a -Rule record), never another proof-gate word;
  // waiver (-Gate proof also takes a gateless ask, dec-waive-local-99): its question or answer waives the loop, the answer no 'B' / 'no'
  const [, ans = '', q = ''] = /^WORD \S+ \([^)]*\): "([\s\S]*)" by [\s\S]*?\| question: ([\s\S]*)$/.exec(out) || [], waives = (s) => /\bwaiv\w*\b.*\blocal\b|\blocal\b.*\bwaiv|review-only/i.test(s)
- const refused = /^\W*(B:|no|nope|nah|never|keep|run|hold|stop|not)\b/i.test(ans) && !/^\W*no (problems?|worries|objections?|need to (test|run|wait))\b/i.test(ans)
+ const refused = /^\W*(?:B(?=\W|$)|(?:no|nope|nah|never|keep|run|hold|stop|not)\b)/i.test(ans) && !/^\W*no (problems?|worries|objections?|need to (test|run|wait))\b/i.test(ans)
  const okw = /^WORD /.test(out) && (id ? !waiver || (!refused && (waives(q) || waives(ans))) : /\| question: .*(\bwaive\b.*\blocal\b|\blocal\b.*\bwaive\b|review-only)/i.test(out))
  if (!okw) say(a, `localTest ${(r.localTest || {}).status || 'NONE'}, ${id ? `decisionId ${id} refused` : 'no recorded local-test waiver'} (${out.slice(0, 200)})`)
  return okw ? (/^WORD (\S+)/.exec(out) || [])[1] || '' : ''
