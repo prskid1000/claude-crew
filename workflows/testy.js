@@ -105,7 +105,7 @@ async function recordArgs(run, runDir, phaseName, plan0 = '') {
 <<<ARGS
 ${json}
 ARGS>>>
-2. Run in Bash, as one call: ${PY} ${K0}/kitlib/bossy/bossy.py launch -Self -Script testy.js -Run '${run}' -ArgsFile '${file}' -Fnv ${fnv(json)}${runDir ? ` -RunDir '${runDir}'` : ''}${plan ? ` -Plan '${plan}'` : ''}
+2. Run in Bash, as one call: ${PY} ${K0}/kitlib/bossy/bossy.py launch -Self -Script testy.js -Run '${run}' -ArgsFile '${file}' -Fnv ${fnv(json)} -Canon ${fnv(canon(ARGS0).sort().join('\n'))}${runDir ? ` -RunDir '${runDir}'` : ''}${plan ? ` -Plan '${plan}'` : ''}
 Return ok=true when it prints RECORDED, else ok=false; output = every line it printed, RECORDED through SUM, whole (SUM checks the long JSON lines) (MISMATCH: write the file again once, re-run).`
  for (const [label, model] of [['record-args', MODELS.step], ['record-args-retry', MODELS.stepRetry]]) {
   const r = await agent(prompt, { label, phase: phaseName, schema: OK_SCHEMA, agentType: 'steppy', model, effort: 'low' }), out = unwrap(r && r.output)
@@ -241,7 +241,7 @@ const AUDIT_SCHEMA = { type: 'object', properties: {
  newDefects: { type: 'array', items: { type: 'object', properties: { own: dsc('on the task\'s own changed screen/endpoint', _B), screen: _S, what_was_done: _S, observed: dsc('<= 40 words: <observed> vs <expected>; <evidence>'), detail: dsc('the rest, no cap'), evidence: _SA }, required: ['screen', 'what_was_done', 'observed', 'evidence'] } } },
  required: ['reclassify', 'newDefects'] }
 // one mechanical command by a cheap agent: { ok, output: its last line, or all (whole: a multi-line JSON) }
-const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whole = false } = {}) =>
+const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whole = false } = {}) => unfilled(cmd, label) ||
  agent(`STEP: run exactly this${slow ? ' (tool timeout 600000)' : ''} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else:${PATHS}\n${cmd}`,
   { label, phase: phaseName, schema: OK_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' })
 
