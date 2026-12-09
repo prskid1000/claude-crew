@@ -68,6 +68,9 @@ def test_walk_on_a_file_read_as_text_then_cut(tmp_path):
     assert gs.py_file_read(head.replace("t[t.find('{'):]", 't[5:]') + "print(d['results'])", str(tmp_path), '') is None   # another cut: no guess
     g = "import json,glob;f=[x for x in glob.glob('w.out*')];t=open(f[0],encoding='utf8').read();d=json.loads(t[t.index('{'):]) if not t.startswith('{') else json.loads(t)\n"
     assert "d['events']" in gs.py_file_read(g + "print(d['events'])", str(tmp_path), '')['deny']   # one glob match, either parse (faults 2026-12-08: KeyError 'events')
+    assert gs.py_file_read(g + "print(d['events'])", str(tmp_path), f'pokey.py api -Save w.out2 && python -c "{g}"') is None   # an earlier step may write the match
+    flip = f"import json\nt=open(r'{f.as_posix()}').read()\nd=json.loads(t) if t.startswith('{{') else json.loads(t[t.index('{{'):])\nprint(d['n'])"
+    assert gs.py_file_read(flip, str(tmp_path), '') is None   # the cut that parses, not the first one written
     (tmp_path / 'w.output2').write_text('{}', encoding='utf-8')
     assert gs.py_file_read(g + "print(d['events'])", str(tmp_path), '') is None   # two matches: no guess
 
@@ -132,7 +135,8 @@ def test_fault_classes_name_the_guards():
     assert fc('python pokey.py api -Path /x | python -X utf8 -c "import sys,json"', "KeyError: 'items'")[0] == 'data-live'   # no shape before the run
     assert fc('cd scripts; python -X utf8 mk.py probe', "AttributeError: 'int' object has no attribute 'items'")[0] == 'data-live'
     assert fc('cd T8/scripts; python -X utf8 -c " from h import * j=jbody(api(u))"', "AttributeError: 'str' object has no attribute 'get'")[0] == 'data-live'   # its own API helper
-    assert fc('python -X utf8 -c "from json import *"', "KeyError: 'items'")[0] == 'data-shape'   # a stdlib star import: no live call
+    for std in ('json', 'pprint'):
+        assert fc(f'python -X utf8 -c "from {std} import *"', "KeyError: 'items'")[0] == 'data-shape'   # a stdlib star import: no live call
     jde = 'json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)'
     assert fc('x --json 2>&1 | python -X utf8 -c "import sys,json"', jde)[0] == 'json-stderr'
     assert fc('glab mr view 1 -F json 2>/dev/null | python -X utf8 -c "import sys,json"', jde)[0] == 'data-live'   # an empty live answer

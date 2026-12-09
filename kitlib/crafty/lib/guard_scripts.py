@@ -6,7 +6,7 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L27 helpers · L422 json walk · L996 edits · L1037 commands · L1347 agent id · L1391 reads · L1443 base tools"""
+Sections: L27 helpers · L422 json walk · L1006 edits · L1047 commands · L1357 agent id · L1401 reads · L1453 base tools"""
 import base64
 import glob
 import json
@@ -864,11 +864,15 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
     return None
 
 
-def py_glob_one(code, dir_):
+def py_glob_one(code, dir_, raw=''):
     """v = glob.glob('<literal>') matching one file, opened as v[0] / v[-1] -> the code with that file literal; else the code unchanged
-    (faults 2026-12-08: KeyError 'events' read from the one pokey -Save file a glob found)."""
+    (faults 2026-12-08: KeyError 'events' read from the one pokey -Save file a glob found). Only cd / export / VAR= run before it
+    (another step may write the file the glob finds); wildcards in the last path part only (no tree walk inside the hook)."""
     m = _PY_GLOB.search(code) if dir_ and len(re.findall(r'\bglob\(', code)) == 1 else None
-    if not m or not _PY_GLOB_ONLY.fullmatch(m.group('e').strip()):
+    if not m or not _PY_GLOB_ONLY.fullmatch(m.group('e').strip()) or re.search(r'[*?\[]', re.sub(r'[^\\/]*$', '', m.group('p'))):
+        return code
+    at = raw.find(code.strip()[:40]) if raw else 0
+    if at < 0 or any(not re.match(r'\s*(cd\s|export\s|\w+=\S*\s*$|$)', s) for s in re.split(r'&&|\|\||[;|]', raw[:at])[:-1]):
         return code
     v, p = re.escape(m.group('v')), m.group('p')
     hits = glob.glob(p if _rooted(p) or re.match(r'^[A-Za-z]:', p) else _join_path(dir_, p))
@@ -887,7 +891,7 @@ def py_file_read(code, dir_, raw):
         im = None
     if im:
         return im
-    code = py_glob_one(code, dir_)
+    code = py_glob_one(code, dir_, raw)
     if re.search(r'\b(exists|isfile|is_file|glob)\(|\bexcept\b|\bwalk\(|listdir\(', code, re.I):
         return None   # the code checks or lists itself
     opens = [m.group('f') for m in _PY_OPEN.finditer(code)
@@ -934,8 +938,8 @@ def py_file_read(code, dir_, raw):
     if (not jl and (jt := _PY_JT.search(code))   # t = open(x).read(); json.loads(t[t.find('{'):]), each json.loads on t (... if ... else json.loads(t)) (faults 2026-12-08)
             and len(re.findall(r'\bjson\.loads?\(', code)) == len(re.findall(rf"\bjson\.loads\(\s*{re.escape(jt.group('v'))}\b", code))):
         tv = re.escape(jt.group('v'))
-        lm = re.search(rf'\bjson\.loads\(\s*{tv}\s*(?:\[\s*{tv}\.(?:find|index)\(\s*([\'"])(?P<c>[{{\[])\1\s*\)\s*:\s*\]\s*)?\)', code)
-        jl, cut = (jt, (lm.group('c') or '')) if lm else (None, None)
+        cuts = [m.group('c') or '' for m in re.finditer(rf'\bjson\.loads\(\s*{tv}\s*(?:\[\s*{tv}\.(?:find|index)\(\s*([\'"])(?P<c>[{{\[])\1\s*\)\s*:\s*\]\s*)?\)', code)]
+        jl, cut = (jt, list(dict.fromkeys(cuts))) if cuts and len(cuts) == len(re.findall(r'\bjson\.loads\(', code)) else (None, None)   # another cut (t[5:]): no guess
     if (not jl or (cut is None and len(re.findall(r'\bjson\.load\(', code)) != 1)   # a json.loads too: no other source below, so it parses the document's own text (faults 2026-12-08)
             or len(re.findall(r'\bopen\(', code)) != 1   # a second file: its keys are not the first one's
             or re.search(r'\bsys\.(argv|stdin)|\bopen\(\s*(?![rR][\'"])[A-Za-z_]|\.read_(text|bytes)\(|\bcsv\.|environ\[|urlopen|requests\.|subprocess', code, re.I)):
@@ -953,7 +957,13 @@ def py_file_read(code, dir_, raw):
     try:
         with open(p, encoding='utf-8-sig') as fh:
             text = fh.read()
-        doc = json.loads(text[text.find(cut):] if cut else text)   # the code's own cut: the text from its first { or [
+        for i, c in enumerate(cut or ['']):   # the code's own cuts (the text from its first { or [): the first that parses
+            try:
+                doc = json.loads(text[text.find(c):] if c else text)
+                break
+            except ValueError:
+                if i == len(cut or ['']) - 1:
+                    raise
     except ValueError as e:   # Python's json message, not .NET's
         return {'note': f'kit guard: {f} is not one JSON document ({str(e).splitlines()[0]}): a .jsonl is one json.loads per non-empty line; kitbag.py shape {f} shows what it holds (script-fault data-shape).'}
     except OSError:
