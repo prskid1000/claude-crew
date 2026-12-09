@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1168 json walk · L1171-1209 edits · L1212-1550 commands · L1552-1594 agent id ·
-  L1596-1646 reads · L1648-2214 base tools"""
+Sections: L28-432 helpers · L435-1168 json walk · L1171-1209 edits · L1212-1556 commands · L1558-1600 agent id ·
+  L1602-1652 reads · L1654-2220 base tools"""
 import base64
 import glob
 import json
@@ -1237,11 +1237,17 @@ def _py_risky(code):
 
 
 def shell_var(word, body):
-    """A $X / ${X} / "$X" word's one literal value set in the same call (X=v, X="v", X='v'); None: not a variable, unset, set twice or not literal."""
-    vm = re.match(r'^"?\$\{?(\w+)\}?"?$', word or '')
-    vs = {next((g for g in m.groups() if g is not None), '') for m in
-          re.finditer(rf'(?:^|[;&\s(]){vm.group(1)}=(?:"([^"$`]*)"|\'([^\']*)\'|([^\s"\'$`;&|()<>]+))(?=[\s;&|)]|$)', body)} if vm else set()
-    return vs.pop() if len(vs) == 1 else None
+    """A $X / ${X} / "$X" word's value when the call sets X once, as a statement, to a literal (X=v, X="v", X='v', export X=v) before its
+    first use; None: not a variable, set twice or computed (any later X=, X+=), a one-command prefix (X=v cmd), or set after the use."""
+    vm = re.match(r'^("?)\$(?:(\w+)|\{(\w+)\})\1$', word or '')
+    if not vm:
+        return None
+    name = vm.group(2) or vm.group(3)
+    sets = list(re.finditer(rf'(?:^|[;&|\n(])\s*(?:(?:export|local|declare|readonly)\s+)?{name}\+?=([^;&|\n]*)', body))
+    use = re.search(rf'\$(?:{name}\b|\{{{name}\}})', body)
+    lit = (len(sets) == 1 and use and sets[0].end() <= use.start()
+           and re.match(r'^(?:"([^"$`]*)"|\'([^\']*)\'|([^\s"\'$`;&|()<>]+))\s*$', sets[0].group(1)))   # a trailing word: X=v cmd
+    return next((g for g in lit.groups() if g is not None), '') if lit else None
 
 
 def check_script_faults(a, verb=None):

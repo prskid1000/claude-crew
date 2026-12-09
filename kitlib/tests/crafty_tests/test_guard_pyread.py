@@ -150,6 +150,7 @@ def test_fault_classes_name_the_guards():
     assert fc('cd s && python -X utf8 x/rt/work/qa-runs/r/T9/scripts/s1.py 2>&1 | tail', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'
     assert fc('python -X utf8 -c "import bcrypt;print(bcrypt.__version__)"', "ModuleNotFoundError: No module named 'bcrypt'")[0] == 'py-probe'
     assert fc('cd r/app && ../mcp/.venv/Scripts/python.exe -X utf8 -m pytest t.py; cd D:/k/rt/work/agents/a && ls', "ModuleNotFoundError: No module named 'google.adk'")[0] == 'repo-venv'   # faults 2026-12-09
+    assert fc('r/.venv/Scripts/python.exe -X utf8 -c "import pokey.lib"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # python -c: the guard's
     assert kitbag.plugin('admin').fault_known('python s1.py 2>&1 | tail', "Traceback (most recent call last):\n  File \"s1.py\"\nModuleNotFoundError: No module named 'pokey.lib'")
     assert not kitbag.plugin('admin').fault_known('python -c "import bcrypt" 2>&1 || pip install bcrypt', "ModuleNotFoundError: No module named 'bcrypt'")
     assert fc('python -c "import kitbag_admin as a"', "NameError: name 'KIT_DIR' is not defined")[0] == 'kit-plugin'
@@ -289,6 +290,9 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert 'path-missing' in run(f'export D="{gone}"; cd "$D" && ls')
     assert run(f'C={gone}; C={tmp_path.as_posix()}; git -C $C status') is None   # set twice: no single value
     assert gs.shell_var('$C', 'C=$(pwd); git -C $C status') is None   # a computed value
+    for ok in (f'C={gone}; C=$(git rev-parse --show-toplevel); git -C $C status', f'C={gone}; C+=/x; git -C $C status',   # review 2026-12-09
+               f'git -C $C status; C={gone}', f'echo "use C={gone} later"; git -C $C status', f'C={gone} true; git -C $C status'):
+        assert run(ok) is None, ok
     assert run(f'git worktree add {gone} x; git -C {gone} status') is None   # made in the same call
     (tmp_path / 'mono' / 'shop-ui').mkdir(parents=True)   # faults 2026-12-08: repos one level down
     assert f'it is at {tmp_path.as_posix()}/mono/shop-ui' in run(f'git -C {tmp_path.as_posix()}/shop-ui status')
