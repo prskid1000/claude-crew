@@ -86,15 +86,26 @@ ${ds.map((d) => `- ${d.finding}: ${of(d).problem} | devy: ${d.evidence}`).join('
  }))
  return open.filter((f) => decided.get(fkey(f)) !== 'A').map((f) => (said.has(fkey(f)) ? { ...f, fix: `${f.fix || ''} (owner: ${cl(said.get(fkey(f)), 300)})` } : f))
 }
+// the workflow runs every debate turn itself: a workflow agent cannot start agents (10 failed moderator steps to 2026-12-08)
+const VERDICT = obj({ recommend: { ...S, enum: ['A', 'B'] }, why: S, settleBy: S }, ['recommend', 'why'])
+async function debateRun(a, f, ph) {
+ const turn = (sd, rd) => agent(`Kind debate-turn (${sd === 'revy' ? 'the summariser' : `advocate of option ${sd}`}, round ${rd}): run python -X utf8 ${ORCH} debate brief -File '${f}' -Side ${sd} -Round ${rd}, follow it, record your JSON with the debate put line it prints, then return ${sd === 'revy' ? 'that JSON' : 'ok=true (false: the put failed), output = the DEBATE PUT line'}.${PATHS}`,
+  sd === 'revy' ? { label: `debate:${a.id}~revy${rd}`, phase: ph, schema: VERDICT, agentType: 'revy', ...pick('review') }
+   : { label: `debate:${a.id}~${sd}${rd}`, phase: ph, schema: OK_SCHEMA, agentType: 'rechy', ...(DM.length ? { model: DM[sd === 'A' ? 0 : DM.length - 1] } : pick('debate')) })
+ for (const rd of [0, 1]) if (!(await Promise.all(['A', 'B'].map((sd) => turn(sd, rd)))).every((r) => r && r.ok)) return false
+ const v = await turn('revy', 1)
+ if (v && String(v.settleBy || '').trim()) await turn('revy', 2)
+ return !!(v && v.recommend)
+}
 // one debate per run, else an A/B ask
 async function debateOrAsk(a, d, ph, plain) {
  const arg = `-Item '${cl(d.item, 200)}' -Question "${cl(d.question, 400)}" -Options ${[].concat(d.options).slice(0, 2).map((o) => `"${cl(o, 300)}"`).join(' ')}`
  const did = (s) => (((s && s.output) || '').match(/DECISION (\S+)/) || [])[1] || '', DOK = { ok: 'when it prints DECISION <id>' }
  const dm = stepOf('steps.buildy.debate', a, 'once')
  if (!plain && (d.owner || dm === 'always' || (dm === 'once' && !DEB.used++)) && await gate(ph)) {
-  const mod = await agent(`Kind debate: python -X utf8 ${ORCH} debate start -Run ${RUN} -Agent ${a.id} ${arg} -Why '${d.trigger}'${d.owner ? ' -Owner' : ''}, then moderate the file it prints
-as your agent definition says (advocate models: ${DM.join(', ') || MODELS.debate}); output = that file.${PATHS}`, { label: `debate:${a.id}`, phase: ph, schema: OK_SCHEMA, agentType: 'rechy', ...pick('debate') })
-  const id = did(mod && mod.ok && await runStep(`python -X utf8 ${ORCH} debate ask -File '${mod.output}'`, `debate-ask:${a.id}`, ph, DOK))
+  const st = await runStep(`python -X utf8 ${ORCH} debate start -Run ${RUN} -Agent ${a.id} ${arg} -Why '${d.trigger}'${d.owner ? ' -Owner' : ''}`, `debate-start:${a.id}`, ph, { ok: 'when it prints DEBATE <file>' })
+  const f = (((st && st.output) || '').match(/DEBATE (\S.*\.json)/) || [])[1] || ''
+  const id = did(f && await debateRun(a, f, ph) && await runStep(`python -X utf8 ${ORCH} debate ask -File '${f}'`, `debate-ask:${a.id}`, ph, DOK))
   say(a, `debate (${d.trigger}) on ${d.item}: ${id ? `decision ${id}` : 'failed, plain ask'}`)
   if (id) return id
  }

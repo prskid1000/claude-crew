@@ -1,7 +1,8 @@
 """decide ask (bossy/lib/decide.py option_parts, _kit/cli.py @whole, bossy/lib/outcomes.py ask_gap, rule_sensitive,
 standing_rule_answer): an option label keeps its commas, the refusal names the bad option, a 'local' never word stays askable
 by a rule, a matching rule that cannot pick passes to the next one, the plan gate (plan_gate) takes only the owner's yes, and a
-scope word (item_keys) counts for its task id, branch and MR.
+scope word (item_keys) counts for its task id, branch and MR; buildy.js runs each debate turn itself and debate put
+(bossy/lib/bugbrief.py) builds the rows and verdict.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-ask. Exit codes: pytest's (0 pass, 1 a test failed)."""
 
 import json
@@ -29,6 +30,48 @@ def test_buildy_refuses_unfilled_ids_and_fills_the_order_task():
     assert out.returncode == 0, out.stderr
     refused, ran, *tids = json.loads(out.stdout)
     assert refused.startswith('REFUSED order:a') and ran == 'RAN' and tids == ['T-1', 'S-2', 'fix/x', '']
+
+
+# kitty-debate: a devy's `debate` request -> debateOrAsk / debateRun run start, each turn and ask (10 moderator steps failed: no Agent tool in a workflow)
+DEBATE_JS = r'''
+const src = require('fs').readFileSync(process.argv[2], 'utf8'), seg = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)))
+const calls = [], S = { type: 'string' }, obj = (p, req) => ({ type: 'object', properties: p, required: req })
+const agent = async (p, o) => { calls.push([o.agentType, o.label, p]); return o.agentType === 'revy' ? { recommend: 'A', why: 'w', settleBy: 'run t' } : { ok: true, output: 'DEBATE PUT' } }
+const runStep = async (c, l) => { calls.push(['step', l, c]); return { ok: true, output: /debate start/.test(c) ? 'DEBATE D:/k/debates/debate-x.json' : 'DECISION dec-9' } }
+const f = new Function('agent', 'runStep', 'obj', 'S', 'cl', 'stepOf', 'gate', 'say', 'pick', 'DEB', 'DM', 'MODELS', 'OK_SCHEMA', 'ORCH', 'RUN', 'PATHS',
+  `${seg('const VERDICT', '\n// producers open')}\nreturn debateOrAsk`)(agent, runStep, obj, S, (s) => String(s), () => 'once', async () => true, () => {}, () => ({}), { used: 0 }, [], {}, {}, 'bossy.py', 'r1', '')
+;(async () => console.log(JSON.stringify({ id: await f({ id: 'a' }, { item: 'I-1', question: 'q?', options: ['A: x', 'B: y'], trigger: 'low confidence' }, 'Decide'), calls })))()
+'''
+
+
+def test_buildy_runs_each_debate_turn_itself():
+    import os.path as osp
+    import re
+    import subprocess
+    wf = osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows')
+    out = subprocess.run(['node', '-', osp.join(wf, 'buildy.js')], input=DEBATE_JS, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    r = json.loads(out.stdout)
+    assert r['id'] == 'dec-9' and [c[1] for c in r['calls']] == ['debate-start:a', *[f'debate:a~{t}' for t in ['A0', 'B0', 'A1', 'B1', 'revy1', 'revy2']], 'debate-ask:a']
+    assert all("debate brief -File 'D:/k/debates/debate-x.json'" in c[2] for c in r['calls'][1:-1])
+    for name in ['buildy/p6-ship.js', 'buildy/p3-prompts.js', 'testy.js', 'tidy.js']:   # no workflow prompt asks an agent to start agents
+        assert not re.search(r'(?i)Agent tool|moderate|spawn', open(osp.join(wf, name), encoding='utf-8').read()), name
+
+
+def test_debate_turns_record_rows_and_verdict(kit_env, tmp_path, capsys):
+    from bossy.lib import bugbrief
+    f = str(tmp_path / 'debate-x.json')
+    open(f, 'w', encoding='utf-8').write(json.dumps({'id': 'debate-x', 'question': 'q?', 'options': ['A: x', 'B: y']}))
+    row = {'label': 'x', 'change': 'c', 'cost': '1', 'risk': 'r', 'effort': 'e', 'evidence': ['a.py:1']}
+    for side, rnd, v in [('A', 0, row), ('B', 0, {**row, 'label': 'y'}), ('A', 1, {'against': 'B breaks z'}), ('B', 1, {'against': 'A slow'}), ('revy', 1, {'recommend': 'A', 'why': 'w'})]:
+        assert bugbrief.debate('put', file=f, side=side, round_=rnd, json_=json.dumps(v)) == 0
+    d = json.load(open(f, encoding='utf-8'))
+    assert [(x['option'], x['label'], x['against']) for x in d['rows']] == [('A', 'x', 'A slow'), ('B', 'y', 'B breaks z')] and d['verdict']['recommend'] == 'A'
+    capsys.readouterr()
+    assert bugbrief.debate('brief', file=f, side='B', round_=1) == 0
+    seen = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith('SEEN ')]
+    assert len(seen) == 1 and json.loads(seen[0][5:]) == {**row, 'option': 'A'}   # only the other side's round-0 case
+    assert bugbrief.debate('put', file=f, side='A', round_=2, json_='{}') == 2 and bugbrief.debate('put', file=f, json_='no') == 2
 
 
 def test_show_lists_one_decision(kit_env, monkeypatch, capsys):   # tidy-19: 33 'decide show' calls refused as an invalid action

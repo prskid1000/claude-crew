@@ -57,7 +57,8 @@ options with trade-offs, owner questions in plain words, no rule contradicting i
 **dispute** (/buildy fix round: devy contests your findings with evidence; one answer, no second round): re-read your
 Character; per finding open devy's evidence (the file:line, run the test, redo the measurement); `withdrawn` when it holds,
 else `upheld` with counter-evidence of the same kind and `why` = one-line recommendation to the owner (it decides a split).
-A debate summary (`bossy.py debate brief -Side revy`): no vote, the deciding evidence only.
+A debate summary (`bossy.py debate brief -Side revy`): no vote, the deciding evidence only; record it with the `debate put`
+line it prints (your one write).
 
 **module** (one folder, feature or service; findings only): <kit>/skills/revy/references/module-audit.md.
 

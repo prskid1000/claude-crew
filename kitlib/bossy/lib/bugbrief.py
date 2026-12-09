@@ -1,7 +1,7 @@
 """bugbrief: bossy verbs bugbrief (a bug-fix brief + /buildy args for QA-raised [Bug] or failedTesting tasks) and debate (a written
 debate on a trigger; agents/rechy.md kind debate). Port of lib/bugbrief.py.
   bugbrief -Task <id> [-Agent B-<task>] [-Repos <repo>[@<branch>],..] [-Hints] [-Range] [-Mandate] [-Only <ids>] [-Skip '<id>=<why>; ..'] [-Complex]
-  debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | ask -File
+  debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | put -File -Side -Round -Json '{..}' | ask -File
 Exit codes: 0 ok · 1 REFUSED (a second debate in a run) / failed · 2 usage.
 Sections: L15-147 bugbrief · L150-240 debate"""
 import json, os, re, sys
@@ -147,7 +147,7 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
     return 0
 
 
-# ---- debate: a written debate on a trigger (agents/rechy.md kind debate moderates); the owner decides from its table
+# ---- debate: a written debate on a trigger (buildy.js debateRun or agents/rechy.md kind debate runs each turn); the owner decides from its table
 def _cell(s):
     return re.sub(r'[|\r\n]+', ' / ', ' · '.join(str(x) for x in (s if isinstance(s, list) else [s]) if x is not None)).strip()
 
@@ -157,8 +157,8 @@ def _ps(v):
 
 
 @cli.whole('options')
-def debate(action: Literal['start', 'brief', 'ask'] = None, *, file='', run='', agent='coordinator', item='', question='', options: list = None,
-           why='owner', owner=False, side: Literal['A', 'B', 'revy'] = 'A', round_: int = 0):
+def debate(action: Literal['start', 'brief', 'put', 'ask'] = None, *, file='', run='', agent='coordinator', item='', question='', options: list = None,
+           why='owner', owner=False, side: Literal['A', 'B', 'revy'] = 'A', round_: int = 0, json_=''):
     """Orchestrate structured debate review across options and return summary lines."""
     d_dir = osp.join(paths.kit_path('decisions', create=True), 'debates')
     os.makedirs(d_dir, exist_ok=True)
@@ -196,7 +196,7 @@ def debate(action: Literal['start', 'brief', 'ask'] = None, *, file='', run='', 
                  'revy2': 'ROUND 2 (only to settle it): run the settleBy check once. Return {recommend, why, test: "<command> -> <result line>"}. Hard stop.'}
         k = f'{side}{round_}'
         part = (f'ROUND 0 (blind: you have not seen the other case): argue option {side} only. Return {{label, change (what a user sees), cost, risk, effort, evidence: []}}.'
-                if re.fullmatch(r'[AB]0', k) else "ROUND 1, the last: the other option's round-0 JSON is in your prompt. Return {against}: the strongest point against it, evidence only (no rhetoric, no repeat of your case)."
+                if re.fullmatch(r'[AB]0', k) else "ROUND 1, the last: the other option's round-0 JSON is the SEEN line below. Return {against}: the strongest point against it, evidence only (no rhetoric, no repeat of your case)."
                 if re.fullmatch(r'[AB]1', k) else parts.get(k))
         print(f"DEBATE {d.get('id')} ({d.get('trigger')}), item {d.get('item')}: {d.get('question')}")
         for o in d.get('options') or []:
@@ -208,6 +208,39 @@ def debate(action: Literal['start', 'brief', 'ask'] = None, *, file='', run='', 
             print(f'debate brief: no part for -Side {side} -Round {round_} (A|B 0-1, revy 1-2)')
             return 2
         print(part)
+        # the earlier rounds come from the file (debate put), so every turn is a plain agent the caller starts
+        rows = {r.get('option'): r for r in d.get('rows') or [] if isinstance(r, dict)}
+        other = 'B' if side == 'A' else 'A'
+        seen = ([rows.get(other)] if k in ('A1', 'B1') else list(rows.values()) + ([d.get('verdict')] if round_ == 2 else []) if side == 'revy' else [])
+        for x in [x for x in seen if x]:
+            print(f"SEEN {json.dumps({y: z for y, z in x.items() if y != 'against' or side == 'revy'}, ensure_ascii=False)}")
+        print(f"Then record it: python -X utf8 {osp.join(config.conf().kit, 'kitlib', 'bossy', 'bossy.py')} debate put -File '{file}' -Side {side} -Round {round_} -Json '<your JSON>'")
+        return 0
+    if action == 'put':
+        try:
+            v = json.loads(json_)
+        except ValueError as e:
+            print(f'debate put: -Json is not JSON ({e})')
+            return 2
+        if not isinstance(v, dict) or f'{side}{round_}' not in ('A0', 'B0', 'A1', 'B1', 'revy1', 'revy2'):
+            print('usage: debate put -File <f> -Side A|B -Round 0|1 (revy: 1|2) -Json \'{...}\' (the JSON its debate brief asked for)')
+            return 2
+        from _kit import locks
+        with locks.locked(file):
+            d = read()
+            if d is None:
+                return 2
+            rows = {r.get('option'): r for r in d.get('rows') or [] if isinstance(r, dict)}
+            if side == 'revy':
+                d['verdict'] = v
+            elif round_ == 0:
+                rows[side] = {**rows.get(side, {}), **{y: v.get(y) for y in ('label', 'change', 'cost', 'risk', 'effort', 'evidence')}, 'option': side}
+            else:   # a rebuttal is the strongest point against the OTHER option
+                o = 'B' if side == 'A' else 'A'
+                rows[o] = {**rows.get(o, {'option': o}), 'against': v.get('against')}
+            d['rows'] = [rows[o] for o in ('A', 'B') if o in rows]
+            jsonio.write_state(file, d)
+        print(f'DEBATE PUT {side}{round_}')
         return 0
     if action == 'ask':
         d = read()
@@ -215,7 +248,7 @@ def debate(action: Literal['start', 'brief', 'ask'] = None, *, file='', run='', 
             return 2
         rows, v = [r for r in d.get('rows') or [] if isinstance(r, dict)], d.get('verdict') or {}
         if len(rows) != 2 or not re.fullmatch(r'(?i)[AB]', str(v.get('recommend') or '')):
-            print(f'debate ask: {file} needs rows (A, B) and verdict.recommend A|B (agents/rechy.md kind debate step 4)')
+            print(f'debate ask: {file} needs rows (A, B) and verdict.recommend A|B (each turn records with debate put)')
             return 2
         t = [f"## Debate {d.get('id')} ({d.get('trigger')}): {d.get('question')}", '| Option | User-visible change | Cost | Risk | Effort | Evidence | Strongest point against |',
              '|---|---|---|---|---|---|---|']
