@@ -360,7 +360,7 @@ def test_check_kit_stack_found_without_stack_file(tmp_path):
     assert hit['stack'] == 'kit' and hit['dir'] == str(tmp_path) and '-m pytest' in hit['commands']['test']
 
 
-def test_gate_runs(module_kit, tmp_path):
+def test_gate_runs(module_kit, tmp_path, monkeypatch):
     sd = tmp_path / 'stack-only'
     sd.mkdir()
     (sd / '.claude-stack.json').write_text('{ "stack": "custom", "commands": { "compile": "echo ok" } }')
@@ -379,6 +379,12 @@ def test_gate_runs(module_kit, tmp_path):
     digest = kitfn('crafty.lib.check_stamps', 'run_digest', 'crafty')(str(fail_log), 1)
     assert len(digest) <= 35 and sum('at frame' in x for x in digest) <= 10 and str(fail_log) in digest[-1], digest
     assert any('<<< FAILURE' in x for x in digest[:3]) and '[gate] first error:' in digest and 'line 101' in digest[-1], digest
+    noisy = tmp_path / 'noisy.log'   # no compiler or test line: the tool's failure, never an early WARN
+    noisy.write_text('\n'.join(['npm WARN deprecated error-ex@1'] + [f'> Task :t{i}' for i in range(60)] + ['e: Foo.kt: (12, 5): Unresolved reference: bar', 'FAILURE: Build failed'] + [f'* Try {i}' for i in range(30)]))
+    assert any('Unresolved reference' in x for x in kitfn('crafty.lib.check_stamps', 'run_digest', 'crafty')(str(noisy), 1))
+    monkeypatch.setenv('KIT_PARAM_CHECK_PRINTLINES', '20')   # a small cap keeps the error line itself
+    small = kitfn('crafty.lib.check_stamps', 'run_digest', 'crafty')(str(fail_log), 1)
+    assert len(small) <= 20 and any('<<< FAILURE' in x for x in small[small.index('[gate] first error:'):]), small
 
 
 def test_check_lane_port_files_glob(module_kit, tmp_path):

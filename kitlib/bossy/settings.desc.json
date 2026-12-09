@@ -41,7 +41,7 @@
   "build.mavenOffline": "Maven builds run offline (-o) when a local ~/.m2 repository exists: on = no repo lock fights between parallel builds; off = online (on/off)",
   "buildy.grouping": "How build tasks map to agents and MRs: area = tasks on the same repo and paths share one agent and one MR per repo; task = one each (mode)",
   "check.importProbeSec": "Time limit for the import probe that finds stale modules after a failed Python test; higher = slow imports finish (s)",
-  "check.printLines": "Most log lines a gated build or test digest prints (failure lines + the last 10); higher = more output (lines)",
+  "check.printLines": "Most log lines a gated build or test digest prints (failing tests, first error + context, the last 10); higher = more output (lines)",
   "check.wholeLines": "A gated build or test log up to this many lines prints whole; longer ones print the digest and the log path; higher = more output (lines)",
   "ci.type": "CI vendor for repos whose CI is external: host = the git host's own pipelines; a vendor name (jenkins) = that CI adapter (text)",
   "cleanup.agentDirMaxMB": "Size cap for each agent's work folder; above it the oldest entries idle 24 h+ are deleted; higher = more kept (MB)",

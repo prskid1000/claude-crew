@@ -3,7 +3,7 @@ Per-run state lives in the check context `ck` (crafty.lib.container_tests): ck['
 the command the step runs, ck['step'] = the step name ($s); the check's shared variables.
 Usage: import from crafty.lib.check / gate (no CLI). Exit codes: none (library); exit_ci_runs raises SystemExit(0).
 Sections: L15-45 check builds · L48-130 check stamps · L133-209 main skip · L212-299 java incremental · L302-318 ci runs ·
-  L321-365 run digest
+  L321-366 run digest
 """
 import contextlib, json, os, os.path as osp, re
 
@@ -320,7 +320,7 @@ def exit_ci_runs(ck, step, touched=False):
 
 # ---- run digest: what a gated run prints (crafty gate -Log, check)
 DIGEST_NOISE = r'(?i)\b(Failures|failed): 0\b.*\bErrors?: 0\b|^\s*\[WARN(ING)?\]'
-FAIL_CMP = r'(?i)(\.(java|kt|scala|cs|ts|tsx|py|go|rs)[:(\[]\s*\d+.*\b(error|cannot find symbol|does not exist|incompatible)\b|\berror (TS|CS)\d+\b|COMPILATION ERROR|\bSyntaxError\b|\bcannot find symbol\b)'
+FAIL_CMP = r'(?i)(\.(java|kt|scala|cs|ts|tsx|py|go|rs)[:(\[]\s*\d+.*\b(error|cannot find symbol|does not exist|incompatible)\b|^e: \S+\.kts?\b|\berror (TS|CS)\d+\b|COMPILATION ERROR|\bSyntaxError\b|\bcannot find symbol\b)'
 FAIL_TEST = r'(?i)(Tests run:.*(Failures: [1-9]|Errors: [1-9])|<<< (FAIL|ERROR)|^\s*(FAIL|FAILED|not ok)\b|^\s*●|AssertionError|\bexpected\b.*\b(but|to (be|equal))\b|(?-i:^E\s))'
 FAIL_ANY = r'(?i)\b(error|errors|fail(ed|ure|ures|ing)?|exception|assert\w*|traceback|panic|fatal|expected|not ok)\b|^\s*[✗×✖]|(?-i:^E\s)'
 
@@ -331,7 +331,7 @@ def _cut(x):
 
 
 def run_digest(path, code):
-    """Write-KitRunDigest -> lines: a short log whole; else (failed) the failing tests / errors and the first error with context, the last 10, the path; at most check.printLines."""
+    """Write-KitRunDigest -> lines: a short log whole; else (failed) the failing tests / errors and the first error with context, the last 10, the path; the error block fits check.printLines (none when no room)."""
     ls = (read_text(path) or '').splitlines()
     cap = int(params.num('check.printLines'))
     if len(ls) <= min(cap, int(params.num('check.wholeLines'))):
@@ -340,12 +340,13 @@ def run_digest(path, code):
     if code:   # supervise 2026-12-09: agents pasted whole failure digests; the first error explains the rest
         body = ls[:len(ls) - tail]
         hit = [i for i, l in enumerate(body) if (re.search(FAIL_CMP, l) or re.search(FAIL_TEST, l)) and not re.search(DIGEST_NOISE, l)]
-        hit = hit or [i for i, l in enumerate(body) if re.search(FAIL_ANY, l) and not re.search(DIGEST_NOISE, l)]
-        if hit:
+        hit = hit or [i for i, l in enumerate(body) if re.search(FAIL_ANY, l) and not re.search(DIGEST_NOISE + r'|\bWARN(ING)?\b', l)]
+        room = cap - tail - len(out) - 3
+        if hit and room > 0:   # the error line first: lines before it only when there is room
             first = hit[0]
-            room = max(0, cap - tail - len(out) - 3)
-            blk = list(range(max(0, first - 2), min(len(body), first + 9)))[:room]
-            out += ['[gate] first error:'] + [f'  {_cut(ls[i])}' for i in blk] + (['  ...'] if blk and blk[-1] < len(body) - 1 else [])
+            lo = max(0, first - min(2, room // 4))
+            blk = list(range(lo, min(len(body), lo + room, first + 9)))
+            out += ['[gate] first error:'] + [f'  {_cut(ls[i])}' for i in blk] + (['  ...'] if blk[-1] < len(body) - 1 else [])
     out += [_cut(l) for l in ls[-tail:]]
     fl = f'the first error at line {first + 1}, ' if first >= 0 else ''
     out.append(f'[gate] {len(ls)} lines, {fl}the last {tail} shown; the full log: {path} (read a range: never the whole file)')
