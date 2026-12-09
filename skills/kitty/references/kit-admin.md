@@ -57,8 +57,8 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   when, Not when, Hands off to, Files (each file with its step), steps, Rules, Learn.
 - **Agent** [AGENT-SPAWN, AGENT-SKILL, TOOLS-SCOPE]: description with "Spawned by", "Precondition", "Not for"; `tools` =
   `_manifest` allowlist; body: Character, Kind, Load first, non-negotiables (+ Budget), `STEP:` rule, report, self-improvement.
-- **Workflow** [WF-WHEN, WF-CLOCK, WF-CRLF]: `whenToUse` = its router row; every arg in the header; no clock calls; LF;
-  plan + budget gate (config `budget`); ends with Learn + cleanup; checks: `node --check`, `cost --steps`. Models
+- **Workflow** [WF-WHEN, WF-CLOCK, WF-CRLF, WF-TDZ]: `whenToUse` = its router row; every arg in the header; no clock calls; LF;
+  plan + config `budget` gate; ends with Learn + cleanup; checks: `node --check`, `cost --steps`. Models
   (`MODELS`, owner 2026-11-26; `agents[].model`, `items[].model` win): build, fix, docs, test, debate, complex sonnet;
   review, verify, audit, spike, a stronger retry opus; steps haiku.
 - **Rule**: always-loaded only if a short hard rule; else `paths:` front matter (configuration.md "Rule examples").

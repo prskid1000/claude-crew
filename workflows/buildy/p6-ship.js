@@ -34,10 +34,6 @@ async function askBlocking(a, r, open, decided) {
  return id
 }
 // a person's phase (steps.buildy.flow <phase>:person): ask, wait; changes -> a fix round with the person's words, asked again
-// an option is picked when the answer is one line: the option word alone or then : - . ! ( (decide wait's [Rationale] tags dropped);
-// "A lot is broken" or a second line is free text
-const PICKED = (w, words) => new RegExp(`^(${words})[ \\t]*(?:[:\\-.!(][^\\n]*)?$`, 'i').test(String(w).replace(/^[\s\S]*?ANSWERED \S+:[ \t]*/, '').trim().replace(/( \[(Rationale|scope word):[^\]]*\])+$/, ''))
-const PERSON_OK = (w) => PICKED(w, 'A|approved?')
 async function personGate(a, r, ph) {
  const what = ph === 'local' ? 'test the branch by hand (testing-goals doc)' : 'review the MRs'
  for (let round = 0; ; round++) {
@@ -87,7 +83,6 @@ ${ds.map((d) => `- ${d.finding}: ${of(d).problem} | devy: ${d.evidence}`).join('
  return open.filter((f) => decided.get(fkey(f)) !== 'A').map((f) => (said.has(fkey(f)) ? { ...f, fix: `${f.fix || ''} (owner: ${cl(said.get(fkey(f)), 300)})` } : f))
 }
 // the workflow runs every debate turn itself: a workflow agent cannot start agents (10 failed moderator steps to 2026-12-08)
-const VERDICT = obj({ recommend: { ...S, enum: ['A', 'B'] }, why: S, settleBy: S }, ['recommend', 'why'])
 async function debateRun(a, f, ph) {
  const turn = (sd, rd) => agent(`Kind debate-turn (${sd === 'revy' ? 'the summariser' : `advocate of option ${sd}`}, round ${rd}): run python -X utf8 ${ORCH} debate brief -File '${f}' -Side ${sd} -Round ${rd}, follow it, record your JSON with the debate put line it prints, then return ${sd === 'revy' ? 'that JSON' : 'ok=true (false: the put failed), output = the DEBATE PUT line'}.${PATHS}`,
   sd === 'revy' ? { label: `debate:${a.id}~revy${rd}`, phase: ph, schema: VERDICT, agentType: 'revy', ...pick('review') }
