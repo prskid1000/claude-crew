@@ -1475,7 +1475,11 @@ def base_mode(cls):
     if os.environ.get('KIT_GUARD_BASETOOLS'):
         return os.environ['KIT_GUARD_BASETOOLS']
     m = str(setting(f'guard.baseTools.{cls}', '') or '').lower()
-    return m if m in ('on', 'warn', 'off') else 'warn' if cls == 'lsp' else 'on'
+    if m in ('on', 'warn', 'off'):
+        return m
+    if cls in ('grep', 'glob') and os.environ.get('CLAUDE_CODE_ENTRYPOINT') == 'claude-desktop':
+        return 'off'   # the desktop Code tab has no Grep / Glob tool: the shell is the only way (set the class 'on' to force)
+    return 'warn' if cls == 'lsp' else 'on'
 
 
 def base_tool(tool):

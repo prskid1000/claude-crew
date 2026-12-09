@@ -313,3 +313,16 @@ def test_inline_cap_names_a_tool_the_role_has():   # tidy-22: revy (no Write) wa
     raw = "python -X utf8 - <<'EOF'\n" + 'print(1)\n' * 30 + 'EOF'
     msg = {t: gs.check_base_tools({'raw': raw, 'hook': {'tool_name': 'Bash', 'agent_type': t, 'tool_input': {'command': raw}}}) or '' for t in ('revy', 'kitty')}
     assert gs.agent_writes(None) and 'crafty.py gate' in msg['revy'] and 'Write, then run' not in msg['revy'] and 'Write, then run' in msg['kitty']
+
+
+def test_desktop_client_without_grep_glob_tools(monkeypatch):   # the desktop Code tab has no Grep / Glob: grep and find stay allowed
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    monkeypatch.delenv('KIT_GUARD_BASETOOLS', raising=False)
+    cfg = {}
+    monkeypatch.setattr(gs, 'setting', lambda k, d=None: cfg.get(k, d))
+    monkeypatch.setenv('CLAUDE_CODE_ENTRYPOINT', 'claude-desktop')
+    assert (gs.base_mode('grep'), gs.base_mode('glob'), gs.base_mode('read')) == ('off', 'off', 'on')
+    cfg['guard.baseTools.grep'] = 'on'
+    assert gs.base_mode('grep') == 'on'
+    monkeypatch.setenv('CLAUDE_CODE_ENTRYPOINT', 'cli')
+    assert gs.base_mode('glob') == 'on'
