@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L15-52 helpers · L55-126 refs · L129-1021 track · L1024-1068 rebuild · L1071-1085 verb"""
+Sections: L15-52 helpers · L55-126 refs · L129-1025 track · L1028-1072 rebuild · L1075-1089 verb"""
 import contextlib, datetime, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -928,7 +928,11 @@ class _Track:
             pg = process_gates.process_gate('promote', {'task': tk}) or {}
             if not pg.get('ok') and pg.get('how') == 'builtin:testingDocs' and process_gates.task_doc_link(tk) is False:
                 from bossy.lib import task_rollup
-                if (dl := task_rollup.parent_doc_links(tk)):   # a parent whose MRs all sit on subtasks with docs
+                try:   # a parent whose MRs all sit on subtasks with docs
+                    dl = task_rollup.parent_doc_links(tk)
+                except Exception as e:   # an unreadable subtask: this task only, the pass goes on
+                    dl = f"DOCLINKS {tk}: FAILED {str(e).splitlines()[0] if str(e) else type(e).__name__}"
+                if dl:
                     self.say(dl)
                     pg = process_gates.process_gate('promote', {'task': tk}) or {}
             if not pg.get('ok'):

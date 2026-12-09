@@ -270,12 +270,15 @@ def test_failed_task_follows_its_fix_mrs(failed_task):
 
 def test_parent_promotes_on_its_subtasks_docs(kit_env, monkeypatch):
     """A parent without testing-doc links: promoted with its subtasks' links once every MR sits on a subtask that has them."""
-    from _kit import jsonio, tracker
+    from _kit import config, jsonio, tracker
     from crafty.lib import process_gates as pg
     from bossy.lib import track
+    kc = config.KitConf(**{**vars(config.conf()), 'tracker_type': 'clickup'})   # the promote gate runs only with a tracker
+    monkeypatch.setattr(config, 'conf', lambda kit=None: kc)
     lb = [d['label'] for d in pg.process_docs() if d['required']]
     line = lambda n: ''.join(f'**{x}:** [open](https://docs/{n}{i})\n\n' for i, x in enumerate(lb))
-    desc, sets = {'P1': 'Body', 'S1': line('a'), 'S2': line('b'), 'S3': ''}, []
+    own = f'**{lb[0]}:** own\n\nBody' if len(lb) > 1 else 'Body'   # its own doc line stays
+    desc, sets = {'P1': own, 'S1': line('a'), 'S2': line('b'), 'S3': ''}, []
     monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': 'review', 'description': desc[i],
                                                                      'subtasks': [{'id': s} for s in ('S1', 'S2', 'S3')] if i == 'P1' else []})
     monkeypatch.setattr(tracker, 'set_description', lambda i, d, resolved=False: desc.__setitem__(i, d))
@@ -286,10 +289,11 @@ def test_parent_promotes_on_its_subtasks_docs(kit_env, monkeypatch):
                                                         'S1': {'task': 'S1', 'mrs': ['w!1', 'w!3']}, 'S3': {'task': 'S3', 'mrs': ['w!2']}}))
     t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
     t.promote(t.load('P1'), [])
-    assert not sets and 'no testing-doc link' in t.out[-1] and desc['P1'] == 'Body'   # w!2 only on S3, which has no docs
+    assert not sets and 'no testing-doc link' in t.out[-1] and desc['P1'] == own   # w!2 only on S3, which has no docs
     jsonio.update_tracking(lambda t: t['tasks'].update({'S2': {'task': 'S2', 'mrs': ['w!2']}}))
     t.promote(t.load('P1'), [])
-    assert sets == [('P1', 'promoted')] and desc['P1'].endswith('Body') and '[S1](https://docs/a0) · [S2](https://docs/b0)' in desc['P1']
+    i = len(lb) - 1
+    assert sets == [('P1', 'promoted')] and desc['P1'].endswith(own) and f'[S1](https://docs/a{i}) · [S2](https://docs/b{i})' in desc['P1']
 
 
 def test_area_items_reach_every_task(kit_env, monkeypatch):

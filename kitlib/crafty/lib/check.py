@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L20-68 lock · L71-156 repo · L159-216 python env · L219-318 e2e lanes · L321-517 e2e · L520-548 migrations ·
-  L551-773 steps
+  L551-774 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -615,8 +615,8 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 print(f"[check] {st['stack']} has no '{s}' step")
                 return 2
             continue
-        if s == 'build' and (more := path_builds(ck)):
-            cmd = ' && '.join([cmd] + more)
+        more = path_builds(ck) if s == 'build' else []
+        if more:
             print(f"[check] build: + {', '.join(more)} (repos[].builds)")
         if s == 'test' and 'spec.py' in cmd and not show and real_angular:
             cmd += ' --real-angular'
@@ -707,6 +707,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 cmd += f' --incremental --tsBuildInfoFile "{osp.join(paths.kit_path("tsbuild", create=True), cs.hash12(d.lower()) + ".tsbuildinfo")}"'
             if 'gradlew' in cmd and 'build-cache' not in cmd:
                 cmd += ' --build-cache'
+            cmd = ' && '.join([cmd] + more)   # after the stack command's own flags
             if show:
                 print(f'{s} : {cmd}')
                 continue

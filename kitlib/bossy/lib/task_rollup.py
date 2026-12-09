@@ -11,8 +11,8 @@ the parent description between <!-- kit:delivery --> / <!-- kit:triage --> marke
 checklist (crafty task_items), one comment per milestone. No read while nothing local changed and track.rollupMinutes has not passed.
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 no item table in -From · 2 usage (cli.stop).
-Sections: L26-67 helpers · L70-145 triage · L148-272 render · L275-531 rollup · L534-660 items · L663-755 mrlinks ·
-  L758-796 markers · L799-965 close
+Sections: L26-67 helpers · L70-145 triage · L148-272 render · L275-531 rollup · L534-660 items · L663-756 mrlinks ·
+  L759-797 markers · L800-966 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -718,8 +718,8 @@ def task_mr_links(task='', since='7d', apply=False):
 
 
 def parent_doc_links(task):
-    """A parent without its own process.docs links whose every tracked MR is tracked on a subtask that has them: one line per
-    required doc with those subtasks' links, on top of its description (was never promoted: no testing-doc link) -> a line or ''."""
+    """A parent lacking process.docs links whose every tracked MR is tracked on a subtask that has them all: one line per
+    missing required doc with those subtasks' links, on top of its description (was never promoted: no testing-doc link) -> a line or ''."""
     from crafty.lib import process_gates as pg
     trk = jsonio.read_tracking()['tasks']
     need = set(track_refs((trk.get(task) or {}).get('mrs')))
@@ -741,12 +741,13 @@ def parent_doc_links(task):
         for lb, v in zip(docs, vals):
             u = re.search(r'https?://[^\s)\]]+', v.group(1))
             links.setdefault(lb, []).append(f'[{s}]({u.group(0)})' if u else f'{s}: {v.group(1).strip()}')
-    if need - covered:
-        return ''
     d = str(t.get('description') or '').replace('\r\n', '\n')
-    for lb in docs:   # a partial old line goes
-        d = re.sub(rf"(?im)^\W{{0,3}}{re.escape(lb)}\W{{0,3}}:[^\n]*\n?(?:[ \t]*\n)*", '', d)
-    nd = ''.join(f"**{lb}:** {' · '.join(links[lb])}\n\n" for lb in docs) + d.lstrip()
+    lack = [lb for lb in docs if not re.search(rf"(?im)^\W{{0,3}}{re.escape(lb)}\W{{0,3}}:[ \t*_]*[^\s*_]", d)]   # its own links stay
+    if need - covered or not lack:
+        return ''
+    for lb in lack:   # an empty old line goes
+        d = re.sub(rf"(?im)^[^\S\n]*[^\w\s]{{0,3}}{re.escape(lb)}\W{{0,3}}:[^\n]*(?:\n|$)", '', d)
+    nd = ''.join(f"**{lb}:** {' · '.join(links[lb])}\n\n" for lb in lack) + d.lstrip()
     try:
         tracker.set_description(task, nd, resolved=True)
     except Exception as e:

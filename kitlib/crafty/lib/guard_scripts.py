@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1188 json walk · L1191-1229 edits · L1232-1576 commands · L1578-1620 agent id ·
-  L1622-1672 reads · L1674-2240 base tools"""
+Sections: L28-432 helpers · L435-1190 json walk · L1193-1231 edits · L1234-1578 commands · L1580-1622 agent id ·
+  L1624-1674 reads · L1676-2242 base tools"""
 import base64
 import glob
 import json
@@ -737,7 +737,7 @@ _PY_WANT = re.compile(r'(?<=[\w)\]])\[\s*(?P<q1>[\'"])(?P<k1>[^\'"\r\n]{1,80})(?
 _PY_IMP = re.compile(r'(?:^|;)\s*(?:from\s+(?P<f>[\w.]+)\s+import\b|import\s+(?P<i>[\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*))', re.M)
 _PY_IMPMOD = re.compile(r'\bimportlib\.import_module\(\s*r?[\'"]([\w.]+)[\'"]\s*\)')
 _PY_SPECFILE = re.compile(r'\bspec_from_file_location\(\s*r?[\'"][\w.]+[\'"]\s*,\s*r?([\'"])(?P<f>[^\'"\r\n]+\.py)\1\s*\)')   # a module loaded by file path
-_PY_SPECLOAD = re.compile(r'\bimport\s+importlib\.util(?:\s+as\s+\w+)?|\bfrom\s+importlib(?:\.util)?\s+import\s+[\w ,]+|(?:\b[\w.]+\.)?\b(?:spec_from_file_location|module_from_spec)\(|\.loader\.exec_module\(')
+_PY_SPECLOAD = re.compile(r'\bimportlib\.util\b(?:\s+as\s+\w+)?|\bfrom\s+importlib(?:\.util)?\s+import\s+[\w ,]+|(?:\b[\w.]+\.)?\b(?:spec_from_file_location|module_from_spec)\(|\.loader\.exec_module\(')
 _PY_TOPIMP = re.compile(r'(?m)^(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))')   # a module's own top-level imports (column 0)
 _PY_SETPATH = re.compile(r'(?m)^[ \t]*sys\.path(?:\.insert|\.append|\[[^\]]*\]\s*=)')
 _PY_SYSPATH = re.compile(r'sys\.path\.(?P<op>insert)\(\s*0\s*,\s*r?(?P<q>[\'"])(?P<p>[^\'"\r\n]*)(?P=q)\s*\)|sys\.path\.(?P<op2>append)\(\s*r?(?P<q2>[\'"])(?P<p2>[^\'"\r\n]*)(?P=q2)\s*\)'
@@ -1032,7 +1032,9 @@ def _py_kit_dep_miss(code, found, path, loads=(), kit_lib=''):
             top = dep.split('.')[0]
             if top in sys.builtin_module_names or top in getattr(sys, 'stdlib_module_names', ()) or not pf.find_spec(top, [lib]):
                 continue   # not a kit module
-            s = pf.find_spec(top, path)
+            fd = os.path.dirname(f)   # a loaded file also finds its own folder and its literal inserts
+            s = pf.find_spec(top, path + [fd] + [p if _rooted(p) else _join_path(fd, p) for m in _PY_SYSPATH.finditer(src) for p in [m.group('p') or m.group('p2')] if p]
+                             if f in loads else path)
             if s and not ('.' in dep and s.submodule_search_locations is None):
                 continue
             kl = lib.replace('\\', '/')

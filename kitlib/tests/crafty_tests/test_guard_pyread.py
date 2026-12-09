@@ -140,6 +140,8 @@ def test_import_misses(tmp_path):
     copy = gs.py_file_read('import sys, importlib.util as u\n' + load, d, '')
     assert copy and 'imports _kit' in copy['deny']   # a kit module copied out of kitlib: its own path setup finds no kit
     assert gs.py_file_read(f"import sys; sys.path.insert(0, {k!r}); import importlib.util as u\n" + load, d, '') is None
+    (tmp_path / 'copy.py').write_text(f'import sys\nsys.path.insert(0, {k!r})\nfrom _kit import paths\n', encoding='utf-8')
+    assert gs.py_file_read('import sys, importlib.util as u\n' + load, d, '') is None   # its own literal insert holds the kit
     mod = gs.py_file_read("import sys,importlib; sys.path[:0]=['.','crafty']; m=importlib.import_module('crafty.lib.gsx')", k, '')
     assert mod and 'not the package crafty' in mod['deny']
 
