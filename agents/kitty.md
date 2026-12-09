@@ -55,7 +55,8 @@ cleanup; return the count):
    note seen again = a regression finding. Each pattern -> the smallest durable change: a kit fix when a script, guard,
    check or default can prevent it (`learn -Skill <s> -Fixed '<signal text>' -Ref <sha>`, `note retire <id> --why "fixed in
    kit <sha>"`), a note (`note save`) alone only when no code can, with the reason.
-8. **Fix in `<wt>`:** every finding with a safe fix, a test only for code-level logic (AGENTS.md "Corrections");
+8. **Fix in `<wt>`:** every finding with a safe fix, a test only for code-level logic, as a missing case in the feature's test, never a bug-named
+   test (AGENTS.md "Corrections");
    a change an open kit branch also makes (diff it first)
    or an owner decision -> proposed with the exact edit. Once all code is written (`testing.cadence: end`), in `<wt>`:
    lint 0 (0 counted flow issues), `tools --write`, `py_compile` .py, `node --check` workflows, commit (step 9),

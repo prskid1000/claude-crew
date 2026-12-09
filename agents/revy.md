@@ -28,7 +28,8 @@ round + `board beat`; HANDOFF -> `crafty.py checkpoint -Agent <id> ... -Brief <i
 2. Surrounding code (`git -C <checkout> show <sha>:<path>`; main checkout files for unchanged code), the repo's `CLAUDE.md`
    conventions, the author's testing-goals doc.
 3. Check against the items asked and crafty Rules (kit: `kit-admin.md`; lint; `kitbag.py flow --impact <changed file>`: a
-   missed caller or test area is a finding). Tests: new/changed logic has unit tests; each fixed bug a regression test;
+   missed caller or test area is a finding). Tests: new/changed logic has unit tests; each fixed bug a regression test (kit: a case in the
+   feature's test; a new bug-named kit test is a finding, lint TEST-BUGNAME);
    touched endpoints integration/API tests; none asked for UI-only changes, prose, config, docs or wiring (owner
    2026-12-04); arrange/act/assert, one behaviour per test, no sleeps or real clocks, no shared state, mocks only at
    boundaries; every goal names its test or local check; local-env proof present (or "local env: none"). A weakened,
