@@ -307,6 +307,10 @@ def test_slot_git_resets_a_dirty_checkout_to_the_next_tree(tmp_path):   # a 12 M
     (Path(kc) / '.git' / 'hooks' / 'pre-commit').write_text('exit 1', encoding='utf-8')
     git(kc, 'branch', 'extra')
     git(kc, 'remote', 'remove', 'origin')
+    exclude = (Path(kc) / '.git' / 'info' / 'exclude').read_text(encoding='utf-8')
+    (Path(kc) / '.git' / 'info' / 'exclude').write_text('new.txt\n', encoding='utf-8')
+    (Path(kc) / '.git' / 'rebase-merge').mkdir()   # a rebase a test left half done
+    git(kc, 'worktree', 'add', '-q', '-b', 'wt2', str(tmp_path / 'wt2'))
     (src / 'a.md').write_text('a2', encoding='utf-8')
     (src / 'gone.md').unlink()
     git(src, 'add', '-A')
@@ -316,6 +320,8 @@ def test_slot_git_resets_a_dirty_checkout_to_the_next_tree(tmp_path):   # a 12 M
     assert os.stat(osp.join(kc, 'kitlib', 'b.json')).st_mtime_ns == keep   # an unchanged file is never written again
     assert git(kc, 'for-each-ref', '--format=%(refname)') == 'refs/heads/main' and not git(og, 'for-each-ref')   # push=False: origin empty
     assert not (Path(kc) / '.git' / 'hooks' / 'pre-commit').exists() and git(kc, 'remote') == 'origin' and not git(kc, 'status', '--porcelain')
+    assert (Path(kc) / '.git' / 'info' / 'exclude').read_text(encoding='utf-8') == exclude and not (Path(kc) / '.git' / 'rebase-merge').exists()
+    assert len(git(kc, 'worktree', 'list').splitlines()) == 1
     head = git(kc, 'rev-parse', 'HEAD')
     assert slot_git(slot, t2, src=str(src)) == kc and git(kc, 'rev-parse', 'HEAD') == head and git(kc, 'rev-list', '--count', 'HEAD') == '1'
 
@@ -325,7 +331,10 @@ import json, sys, time
 from _kit import test_slots
 kind, want, hold, out, rt = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), sys.argv[4], sys.argv[5]
 got = test_slots.acquire(kind, want, wait_minutes=1, say=lambda s: None, rt=rt, poll=0.05)
-rec = {'kind': kind, 'got': got, 'gotAt': time.time()}
+import os
+from _kit import paths
+led = paths.kit_path('build-gate')
+rec = {'kind': kind, 'got': got, 'gotAt': time.time(), 'ledger': json.load(open(os.path.join(led, f'{os.getpid()}.json')))['need']}
 open(out, 'w').write(json.dumps(rec))
 time.sleep(hold)
 test_slots.release(got, rt=rt)
@@ -357,12 +366,18 @@ def test_test_slots_serve_the_train_first_and_leave_nothing(tmp_path):   # owner
     b = _record(tmp_path, 'blocker', 'gotAt')
     assert b['got'] == [1, 2]   # agent runs share all but one slot (3 slots)
     agent = _contender(tmp_path, rt, 'agent', 'agent', 2, 0.2)
-    time.sleep(0.5)
+    qf = osp.join(rt, 'queue', f'{agent.pid}.json')
+    for _ in range(1200):   # the agent run queues first
+        if osp.isfile(qf):
+            break
+        time.sleep(0.05)
+    assert osp.isfile(qf), 'the agent run never queued'
     train = _contender(tmp_path, rt, 'train', 'train', 3, 3)
     t = _record(tmp_path, 'train', 'gotAt')
     for p in (blocker, agent, train):
         assert p.wait(60) == 0
     b, a, t = (_record(tmp_path, n, 'freedAt') for n in ('blocker', 'agent', 'train'))
+    assert (b['ledger'], t['ledger'], a['ledger']) == (1.0, 0.5, 1.0)   # the gate counts each run's slots (SLOT_GB each)
     assert t['got'] == [3] and t['gotAt'] < b['freedAt']   # the kept slot: the train never waits behind agent runs
     assert a['gotAt'] > t['freedAt'] and len(a['got']) == 2   # the earlier queued agent run waits while the train runs
     ledger = osp.join(tmp_path, 'runtime', 'work', 'build-gate')   # the children's runtime
@@ -383,6 +398,19 @@ def test_test_slot_of_a_dead_runner_is_freed_after_the_grace(tmp_path, monkeypat
     assert test_slots.held(rt) == {} and not (tmp_path / 'slots' / '1.json').exists()
 
 
+@pytest.mark.parametrize('me,live,waiting,want', [
+    ({'kind': 'agent', 'pid': 1, 'want': 3}, {}, [{'kind': 'hold', 'pid': 9}, {'kind': 'agent', 'pid': 1}], []),   # a train's turn queues agent runs
+    ({'kind': 'agent', 'pid': 1, 'want': 3}, {1: {'kind': 'train'}}, [{'kind': 'agent', 'pid': 1}], []),   # a running train too
+    ({'kind': 'wide', 'pid': 1, 'want': 3}, {1: {'kind': 'agent'}}, [{'kind': 'wide', 'pid': 1}], []),   # a wide run waits for agent runs
+    ({'kind': 'agent', 'pid': 2, 'want': 1}, {}, [{'kind': 'agent', 'pid': 1}, {'kind': 'agent', 'pid': 2}], []),   # oldest first
+    ({'kind': 'agent', 'pid': 1, 'want': 5}, {}, [{'kind': 'agent', 'pid': 1}], [1, 2]),   # agent runs keep one slot free
+    ({'kind': 'train', 'pid': 1, 'want': 3}, {1: {'kind': 'agent'}, 2: {'kind': 'agent'}}, [{'kind': 'hold', 'pid': 9}, {'kind': 'train', 'pid': 1}], [3]),
+])
+def test_test_slot_grant_order(me, live, waiting, want):
+    from _kit import test_slots
+    assert test_slots._grant(me, live, waiting, 3) == want
+
+
 def test_test_slot_prune_drops_broken_extra_and_old_slots_never_a_leased_one(tmp_path):   # /tidy: a broken slot is rebuilt on its next lease
     from _kit import paths, proc, test_slots
     rt = tmp_path / 'slots'
@@ -393,7 +421,7 @@ def test_test_slot_prune_drops_broken_extra_and_old_slots_never_a_leased_one(tmp
     (rt / '2.json').write_text(json.dumps({'slot': 2, 'kind': 'agent', 'pid': os.getpid(), 'pidStart': proc.pid_start(os.getpid()), 'at': paths.kit_stamp()}), encoding='utf-8')
     gone = []
     test_slots.prune(lambda p, why: gone.append((osp.basename(p), why)), rt=str(rt))
-    assert sorted(n for n, _ in gone) == ['0-kit', '1', '7'] and 'alternate object store' in dict(gone)['1'] and 'past kitTests.slots' in dict(gone)['7']
+    assert sorted(n for n, _ in gone) == ['0-kit', '1.dead', '7.dead'] and 'alternate object store' in dict(gone)['1.dead'] and 'past kitTests.slots' in dict(gone)['7.dead']
     assert test_slots.lines(str(rt))[0].startswith('  test slot 2: agent')
 
 

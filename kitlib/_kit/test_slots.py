@@ -8,7 +8,7 @@ Order (one pool.lock holder decides): 1. the train (kind train; a land conductor
 free for the train, so it never waits behind them; a train waits only for its own earlier run). A wide run (idle) also waits for no
 other agent lease. Queued past wait_minutes -> None (kit_tests.py QUEUED-SKIP).
 Usage: import from kit_tests.py, bossy supervise / dashboard / cleanup (no CLI). Exit codes: none (library).
-Sections: L23-50 pool · L53-177 lease · L180-237 show and prune"""
+Sections: L23-50 pool · L53-179 lease · L182-245 show and prune"""
 import contextlib, json, os, re, time
 import os.path as osp
 
@@ -23,7 +23,7 @@ KINDS = ('train', 'agent', 'wide')
 # ---- pool: count, root, slot dirs, the ledger entry
 def count():
     from .params import param
-    return max(1, int(float(param('kitTests.slots', 5) or 5)))
+    return max(2, int(float(param('kitTests.slots', 5) or 5)))   # one slot always kept for the train
 
 
 def root(kit=None):
@@ -59,8 +59,9 @@ def _live(o):
     return ok
 
 
-def held(rt=None):
-    """{slot: lease} of the live leases; a dead one past its grace is removed (logged), a dying one keeps its grace count."""
+def held(rt=None, write=True):
+    """{slot: lease} of the live leases; a dead one past its grace is removed (logged), a dying one keeps its grace count.
+    write=False (a reader without pool.lock: dashboard, board show): nothing removed or rewritten."""
     rt, out = rt or root(), {}
     for n in range(1, 100):
         f = osp.join(rt, f'{n}.json')
@@ -72,8 +73,10 @@ def held(rt=None):
         g0 = o.get('graceLeft')
         if _live(o):
             out[n] = o
-            if o.get('graceLeft') != g0:
+            if write and o.get('graceLeft') != g0:
                 write_atomic(f, json.dumps(o, indent=2))
+            continue
+        if not write:
             continue
         with contextlib.suppress(OSError):
             os.remove(f)
@@ -109,7 +112,7 @@ def _grant(me, live, waiting, n):
     agents = sum(1 for o in live.values() if o.get('kind') != 'train')
     if me['kind'] == 'wide' and agents:
         return []
-    room = max(0, (n - 1 if n > 1 else n) - agents)
+    room = max(0, n - 1 - agents)
     return free[:min(me['want'], room)]
 
 
@@ -120,17 +123,16 @@ def acquire(kind, want, tree='', kit='', wait_minutes=60.0, say=print, rt=None, 
     qf = osp.join(rt, 'queue', f'{me["pid"]}.json')
     os.makedirs(osp.dirname(qf), exist_ok=True)
     write_atomic(qf, json.dumps(me))
-    since, told, n = time.time(), False, count()
+    since, told, n, branch = time.time(), False, count(), ''
+    with contextlib.suppress(Exception):   # before pool.lock: no child process while it is held
+        from .proc import git
+        branch = (git(kit, 'rev-parse', '--abbrev-ref', 'HEAD').out or '').strip() if kit else ''
     try:
         while True:   # write-ok: a waiting tick writes only a dying lease's grace change; a grant writes once and returns
             with locked(osp.join(rt, 'pool')):
                 live = held(rt)
                 take = _grant(me, live, _queue(rt), n)
                 if take:
-                    branch = ''
-                    with contextlib.suppress(Exception):
-                        from .proc import git
-                        branch = (git(kit, 'rev-parse', '--abbrev-ref', 'HEAD').out or '').strip() if kit else ''
                     for s in take:
                         o = {**leases.new_lease(agent or os.environ.get('KIT_AGENT', '') or branch or 'kit-tests', pid=me['pid']),
                              'slot': s, 'kind': kind, 'tree': tree, 'kit': kit, 'branch': branch}
@@ -183,7 +185,7 @@ def status(rt=None):
     rt = rt or root()
     if not osp.isdir(rt):
         return {'max': count(), 'used': 0, 'queued': 0, 'rows': []}
-    live, now = held(rt), time.time()
+    live, now = held(rt, write=False), time.time()   # a reader never removes or rewrites a lease: only pool.lock holders do
     rows = []
     for s, o in sorted(live.items()):
         at = leases._dt(o.get('at'))
@@ -215,23 +217,29 @@ def broken(d):
 LEGACY_IDLE_H = 6   # the old per-worker pools (<i>-kit claims, kit-test-git) of a run still on older code stay this long
 
 
-def prune(gone, rt=None):
+def prune(gone, rt=None, dry_run=False):
     """/tidy (supervise cleanup): an unleased slot whose checkout is broken goes (its next lease rebuilds it), so do slots past
-    kitTests.slots and idle leftovers of the old per-worker pools. gone(path, why) is cleanup's remover (it honours a dry run)."""
+    kitTests.slots and idle leftovers of the old per-worker pools. gone(path, why) is cleanup's remover (it honours dry_run);
+    pool.lock is held only to move a condemned slot aside (<n>.dead), never during git or a delete."""
     rt = rt or root()
     if not osp.isdir(rt):
         return
     idle = lambda p: time.time() - osp.getmtime(p) > LEGACY_IDLE_H * 3600
-    with locked(osp.join(rt, 'pool')):
-        live, n = held(rt), count()
-        for nm in sorted(os.listdir(rt)):
-            p = osp.join(rt, nm)
-            if re.fullmatch(r'\d+', nm):
-                why = '' if int(nm) in live else 'test slot past kitTests.slots' if int(nm) > n else broken(p)
-            else:
-                why = 'old per-worker kit test slot' if re.fullmatch(r'\d+-\w+(\.claim)?|.*\.(new|dead)', nm) and idle(p) else ''
+    live, n = held(rt, write=False), count()
+    for nm in sorted(os.listdir(rt)):
+        p = osp.join(rt, nm)
+        if re.fullmatch(r'\d+', nm):
+            why = '' if int(nm) in live else 'test slot past kitTests.slots' if int(nm) > n else broken(p)
+            if why and not dry_run:
+                with locked(osp.join(rt, 'pool')):
+                    if int(nm) in held(rt):
+                        continue   # leased meanwhile: its runner resets it
+                    os.rename(p, p + '.dead')
+                p = p + '.dead'
             if why:
-                gone(p, f'{why} (rebuilt on its next lease)' if nm.isdigit() else why)
+                gone(p, f'{why} (rebuilt on its next lease)')
+        elif re.fullmatch(r'\d+-\w+(\.claim)?|.*\.(new|dead)', nm) and (idle(p) or nm.endswith('.dead') and nm.split('.')[0].isdigit()):
+            gone(p, 'old per-worker kit test slot' if '-' in nm else 'condemned test slot')
     old = osp.join(osp.dirname(rt), 'kit-test-git')
     if osp.isdir(old) and idle(old):
         gone(old, 'old kit test git template pool (test slots replace it)')
