@@ -153,6 +153,37 @@ def test_session_rollup(kit_env):
     assert cnt('rr-wf_1-ag') == ['2'] and cnt('rr-sess-aaaaaaaa') == ['4'] and 'agent-min' not in row('rr-wf_1-a0')
 
 
+def test_caller_sessions():
+    from bossy.lib.sessions import caller_sessions
+    u = '5bdd82c4-35e0-4200-94e1-78b72fe9bd3b'
+    row = lambda s, j, **k: dict({'session': s, 'joined': f'2026-12-08T09:{j}:00Z', 'holderPid': 1, 'holderStart': 't'}, **k)
+    got = caller_sessions([row('a', 10, callerSession='S1'), row('b', 20, transcript=f'C:/p/D--x/{u}/subagents/agent-1.jsonl'),
+                           row('c', 21), row('d', 22, holderPid=2), row('e', 11, holderStart='t2')])
+    assert got == {'a': 'S1', 'b': u, 'c': u}   # stamped; its transcript folder; a cut join line: the nearest-joined row of its holder; no peer: none
+
+
+def test_board_run_session_and_heartbeat(kit_env, tmp_path):
+    import json
+    from _kit import paths
+    from bossy.lib import session_history as sh, supervise_resources as sr
+    f = tmp_path / 'x.jsonl'
+    f.write_text('{"type":"user","isMeta":true,"turnOrigin":"scheduled"}\n', encoding='utf-8')
+    assert sh.scheduled(str(f)) and not sh.scheduled(str(tmp_path / 'none.jsonl'))
+    b = {'agent': 'devy-x', 'type': 'devy', 'session': 'devy-x-1', 'run': 'r9', 'joined': '2026-12-04T09:00:00', 'beat': '2026-12-04T09:10:00', 'callerSession': 'a' * 8}
+    with open(paths.kit_path('board', create=True) + '/devy-x-1.json', 'w', encoding='utf-8') as fh:
+        json.dump(b, fh)
+    h9 = '2026-12-04 09'
+    ses = lambda i, k, f0, l0, **x: dict({'id': i * 8, 'kind': k, 'title': 'T' + i, 'first': f'2026-12-04T{f0}', 'last': f'2026-12-04T{l0}', 'hours': {h9: 1}, 'hourTok': {h9: [1, 2, 0, 0]}}, **x)
+    hx = {'sessions': [ses('a', 'coordinator', '08:00:00', '09:29:00', segs=[['2026-12-04T08:00:00', '2026-12-04T08:30:00', 1800], ['2026-12-04T09:03:00', '2026-12-04T09:29:00', 1560]]),
+                       ses('h', 'heartbeat', '09:02:00', '09:02:30')],
+          'agents': [{'id': 'g1', 'parent': 'a' * 8, 'wf': '', 'tf': 'D:/p/aaaaaaaa/subagents/agent-g1.jsonl', 'role': 'devy', 'desc': 'fix', 'done': True,
+                      'first': '2026-12-04T08:59:30', 'last': '2026-12-04T09:10:00', 'hours': {h9: 10}, 'hourTok': {h9: [5, 6, 0, 0]}}]}
+    j = {'at': '2026-12-04T09:30:00', 'next': '', 'flags': [], 'agents': [], 'sessions': [], 'shells': [], 'stats': {}, 'sessionHistory': hx, 'boardLive': [b]}
+    s = sr.format_supervise_html(j, parts=True, only=('runs',))['secs']['runs']
+    assert "-none'" not in s and '>No usage record<' not in s   # the board run joins the session that spawned it, its agent's transcript by role + join time
+    assert 'rr-sess-hhhhhhhh' not in s and 'aaaaaaaa · Ta' in s   # the heartbeat folds into the session /resume opened next; an ended session: id + first prompt
+
+
 def test_no_record_reason(kit_env):
     from bossy.lib.supervise_stats import no_record
     row = lambda **k: no_record(dict({'n': 'kitty-x', 'bs': 'kitty-x-1a2b'}, **k), '2026-12-04T09:30:00')

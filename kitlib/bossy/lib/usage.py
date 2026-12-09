@@ -6,9 +6,9 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L22-129 helpers · L132-419 usage · L422-613 runs · L616-1048 pass · L1051-1351 page · L1354-1988 context ·
-  L1991-2217 context flags · L2220-2370 waste · L2373-2529 split · L2532-2723 budget · L2726-2829 handoffs · L2832-2875 limits ·
-  L2878-2991 workflow config · L2994-3004 dead runs · L3007-3132 reset
+Sections: L22-129 helpers · L132-419 usage · L422-618 runs · L621-1053 pass · L1056-1356 page · L1359-1993 context ·
+  L1996-2222 context flags · L2225-2375 waste · L2378-2534 split · L2537-2728 budget · L2731-2834 handoffs · L2837-2880 limits ·
+  L2883-2996 workflow config · L2999-3009 dead runs · L3012-3137 reset
 """
 import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -542,6 +542,11 @@ def board_run_agents(board_runs_, agents, live=()):
             if b and f"{b.get('run')}|{b.get('agent')}" not in have:
                 out.append({'name': f"{b.get('agent')} ({b.get('type')})", 'area': str(b.get('area') or ''), 'run': str(b.get('run') or ''), 'tx': str(b.get('transcript') or ''), 'tool': str(b.get('tool') or ''), 'bs': str(b.get('session') or ''),
                             'started': b.get('joined'), 'ended': b.get('beat'), 'last': b.get('beat'), 'since': b.get('beat'), 'state': 'FINISHED'})
+    from bossy.lib import sessions
+    cs = sessions.caller_sessions(read_json_files(paths.kit_path('board')))
+    for a in out:   # the tool session that started it: the Runs map's session group
+        if a and not a.get('ps') and cs.get(str(a.get('bs') or a.get('session') or '')):
+            a['ps'] = cs[str(a.get('bs') or a.get('session'))]
     return out
 
 

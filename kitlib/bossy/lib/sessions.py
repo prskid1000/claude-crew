@@ -1,7 +1,7 @@
 """Multi-session coordination registry: heartbeat ownership, run locks, task claims, and handoffs.
 Usage: from bossy.lib import sessions; health runs hooks 'register_session' and 'sessions_line'.
 Exit codes: none (library).
-Sections: L12-83 heartbeat · L86-228 sessions · L231-410 claude processes · L413-454 handoffs"""
+Sections: L12-83 heartbeat · L86-248 sessions · L251-430 claude processes · L433-474 handoffs"""
 import os, re, sys
 import os.path as osp
 
@@ -226,6 +226,26 @@ def session_rows():
                 by.setdefault(str(r.get('holderPid')), []).append(r)
         _ROWS = [sorted(g, key=lambda r: util.parse_at(r.get('seen')) or util.now())[-1] for g in by.values()]
     return _ROWS
+
+
+_TX_SID = re.compile(r'[\\/]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[\\/]subagents[\\/]|\.jsonl$)', re.I)
+
+
+def caller_sessions(rows):
+    """{board session: the tool session that started it}: its join's callerSession, its transcript's folder, else (a join line cut by a pipe:
+    no transcript) the session of the nearest-joined row of the same holder process that has one."""
+    out, by_h = {}, {}
+    for b in [b for b in rows or [] if b and b.get('session')]:
+        m = _TX_SID.search(str(b.get('transcript') or ''))
+        sid = str(b.get('callerSession') or '') or (m.group(1) if m else '')
+        if sid:
+            out[str(b['session'])] = sid
+            by_h.setdefault((str(b.get('holderPid')), str(b.get('holderStart'))), []).append((util.parse_at(b.get('joined')), sid))
+    for b in [b for b in rows or [] if b and b.get('session') and str(b['session']) not in out and b.get('holderPid')]:
+        j, known = util.parse_at(b.get('joined')), [x for x in by_h.get((str(b['holderPid']), str(b.get('holderStart'))), []) if x[0]]
+        if j and known:
+            out[str(b['session'])] = min(known, key=lambda x: abs((x[0] - j).total_seconds()))[1]
+    return out
 
 
 # ---- claude processes: Sessions = the running Claude Code processes of this kit (owner 2026-12-04)

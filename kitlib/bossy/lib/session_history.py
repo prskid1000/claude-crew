@@ -397,6 +397,15 @@ def _shells(rec):
             for k, v in (rec.get('sh') or {}).items()}
 
 
+def scheduled(f, head=262144):
+    """True when the session's first prompt came from a scheduled task (a durable heartbeat cron firing as Claude Code starts, before a /resume)."""
+    try:
+        with open(f, encoding='utf-8', errors='replace') as fh:
+            return '"turnOrigin":"scheduled"' in fh.read(head)
+    except OSError:
+        return False
+
+
 def agent_row(f, rec):
     """One Agent-tool or workflow agent of a session (its transcript <session>/subagents[/workflows/<run>]/agent-*.jsonl): the 24 h map's
     hours, tokens and shell calls; role and task from its .meta.json."""
@@ -447,6 +456,8 @@ def history(now=None, dirs=None, starts=None, cache_file=None, days=14, budget=S
         if rec['lt'] >= cut:   # under 2 min with no tokens: kept, marked hidden (the page folds them behind its idle-rows toggle)
             sid = osp.splitext(osp.basename(f))[0]
             out.append(summary(sid, rec, osp.basename(osp.dirname(f)), (starts or {}).get(sid)))
+            if out[-1]['kind'] == 'interactive' and not out[-1]['turns'] and scheduled(f):
+                out[-1].update(kind='heartbeat', title='heartbeat (a scheduled task fired in a new session)')
         agents += [agent_row(a, keep[a]) for a in subs.get(f, ()) if a in keep and keep[a]['lt'] >= a_cut]
     if keep != cache:   # an unchanged cache is not rewritten (disk writes)
         jsonio.write_atomic(cf, json.dumps(keep, separators=(',', ':')))

@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers live in supervise_resources (`write_
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22-139 helpers · L142-250 gate · L253-338 waits · L341-461 cpu · L464-1341 writes (owner 2026-11-18 ·
-  L1344-1397 flags · L1400-1553 shells · L1556-1637 parity + faults · L1640-3524 cards · L3527-3809 page assets
+  L1344-1397 flags · L1400-1553 shells · L1556-1637 parity + faults · L1640-3544 cards · L3547-3829 page assets
 """
 import datetime, html, json, os, re, sys, time
 import os.path as osp
@@ -2973,7 +2973,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             e1 = s1
         m = re.search(r'\(([\w-]+)\)', ps(a.get('name')))
         tip = f"{ps(a.get('name'))}: {ps(a.get('state'))}" + ''.join(f' · {pre}{ps(a.get(k))}' for k, pre in (('doing', ''), ('next', 'next: '), ('budget', '')) if ps(a.get(k)).strip())
-        return {'tf': ps(a.get('tx')), 'tool': ps(a.get('tool')), 'bs': ps(a.get('bs') or a.get('session')), 'n': code(a.get('name')), 'sub': m.group(1) if m else None, 'ar': ps(a.get('area')),
+        return {'tf': ps(a.get('tx')), 'tool': ps(a.get('tool')), 'bs': ps(a.get('bs') or a.get('session')), 'ps': ps(a.get('ps')), 'n': code(a.get('name')), 'sub': m.group(1) if m else None, 'ar': ps(a.get('area')),
                 'st': 'STUCK' if dead else 'finished' if fin else re.sub(r'\s.*', '', ps(a.get('state'))), 'live': not fin, 'since': None if fin else a.get('since'),
                 'spans': [[s1, e1]] if s1 and e1 else [], 'tip': tip, 'tok': None, 'sp': None}
     items, seen = [], set()
@@ -3111,7 +3111,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             tp0 = ps(us.run_shown_row(rn, us.board_run_topic(by_run[rn]) or '')[2]).strip() if rn else ''
             u_sub = _uniq([x['sub'] for x in subs if x['sub'] is not None])
             items.append({'id': f'board-{rn}' if rn else f'board-other-{o_key}', 'run': rn, 'label': (tp0 or rn) if rn else 'Other', 'grp': None if rn else 'agents',
-                          'kind': ps(subs[0]['sub']) if len(u_sub) == 1 else 'agents', 'live': lv,
+                          'kind': ps(subs[0]['sub']) if len(u_sub) == 1 else 'agents', 'live': lv, 'act': merge_sp([p for x in subs for p in x['spans']]),   # its agents' hours, not first join -> last beat
                           'state': 'limit' if not lv and any(_in(wf_dir(x['tf']), lim_ids) for x in subs if wf_dir(x['tf'])) else None,
                           's': s0, 'e': e0, 'tok': (rsp or {}).get('tok'), 'cost': (rsp or {}).get('cost'), 'wall': rnd((e0 - s0).total_seconds() / 60), 'sp': rsp, 'oc': '', 'subs': subs,
                           'why': '' if rsp else '\n'.join(_uniq([x['why'] for x in subs if x.get('why')])), 'names': [x['n'] for x in subs]})
@@ -3159,6 +3159,19 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             tf_sess.setdefault(tx_key(a['tf']), ps(a['parent']))
             tf_sess.setdefault(tx_key(a['tf']).rsplit('/', 1)[-1], ps(a['parent']))
     sess_tf = lambda t: tf_sess.get(tx_key(t)) or tf_sess.get(tx_key(t).rsplit('/', 1)[-1]) or ''
+    known_tf = {tx_key(sb.get('tf')) for it in items for sb in it['subs'] if sb.get('tf')}
+    for it in [x for x in items if not x.get('wfs')]:   # a board agent with no transcript (its join's SESSION line cut): its session's one agent of that role alive at its join
+        for sb in [x for x in it['subs'] if not x.get('tf') and x.get('ps') and x['spans']]:
+            j0 = sb['spans'][0][0]
+            hit = [a for a in hx_ag if ps(a.get('parent')) == sb['ps'] and ps(a.get('role')) == ps(sb.get('sub')) and not a.get('wf') and tx_key(a.get('tf')) not in known_tf
+                   and t_of(a.get('first')) and t_of(a.get('last')) and t_of(a['first']) - _TD(minutes=2) <= j0 <= t_of(a['last'])]
+            if len(hit) == 1:
+                ar, _ = rec_of(hit, hit[0].get('model') or '')
+                sb.update(tf=ps(hit[0]['tf']), sp=ar, tok=ar['tok'], why='')
+                known_tf.add(tx_key(hit[0]['tf']))
+        if not it.get('sp') and any(sb.get('sp') for sb in it['subs']):
+            it['sp'] = sp_sum([sb['sp'] for sb in it['subs'] if sb.get('sp')])
+            it['tok'], it['cost'], it['why'] = it['sp']['tok'], it['sp']['cost'], ''
     wf_item, tx_item, nm_item = {}, {}, {}
     for it in items:
         wfs = it.pop('wfs', None) or []
@@ -3171,7 +3184,8 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             tx_item.setdefault(tx_key(t).rsplit('/', 1)[-1], it)
         for n in it.pop('names', None) or []:
             nm_item.setdefault(ps(n).lower(), it)
-        it['sess'] = next((wf_sess[w] for w in wfs if wf_sess.get(w)), '') or next((sess_tf(t) for t in tfs if sess_tf(t)), '')
+        it['sess'] = (next((wf_sess[w] for w in wfs if wf_sess.get(w)), '') or next((sess_tf(t) for t in tfs if sess_tf(t)), '')
+                      or next((sb['ps'] for sb in it['subs'] if sb.get('ps')), ''))   # a board agent's session: usage.board_run_agents 'ps'
     loose = {}
     for a in hx_ag:   # an agent's shell calls on its own row: a workflow step group (by its step label), a board agent (by transcript)
         k = tx_key(a.get('tf'))
@@ -3195,7 +3209,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             it['subs'].append(sb)
         sb.setdefault('sh', []).append(a.get('shells') or {})
     lv_by = {ps(s.get('session')): s for s in sessions or [] if s and s.get('session')}
-    ss_all = [s for s in hx.get('sessions') or [] if s and not s.get('hidden') and s.get('kind', 'interactive') in ('coordinator', 'interactive')]
+    ss_all = [s for s in hx.get('sessions') or [] if s and not s.get('hidden') and s.get('kind', 'interactive') in ('coordinator', 'interactive', 'heartbeat')]
     part_of = {}
     for s in ss_all:   # the launch transcript a resume replaced within minutes of the live process start: the same session, one row
         f0, l0 = t_of(s.get('first')), t_of(s.get('last'))
@@ -3203,6 +3217,9 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             continue
         near = [(abs((f0 - st0).total_seconds()), sid) for sid, lv in lv_by.items() for st0 in [t_of(lv.get('started'))]
                 if st0 and abs((f0 - st0).total_seconds()) <= 600 and (l0 - st0).total_seconds() <= 300]
+        if not near and s.get('kind') == 'heartbeat':   # a heartbeat fired as Claude Code started: the session /resume opened in that process next
+            near = [(abs((st0 - f0).total_seconds()), o['id']) for o in ss_all if o.get('kind') != 'heartbeat' for g in o.get('segs') or []
+                    for st0 in [t_of(_ix(g, 0))] if st0 and -60 <= (st0 - f0).total_seconds() <= 600]
         if near:
             part_of[s['id']] = min(near)[1]   # the nearest start only
     sgrp = {}
@@ -3213,12 +3230,15 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
     me_it = None
     for sid, parts in sgrp.items():
         lv = lv_by.get(sid) or {}
-        name = ps(lv.get('name')) or sid[:8]
+        head = next((p for p in parts if p['id'] == sid), parts[0])
+        hd_t = ps(head.get('title')).strip()
+        name = ps(lv.get('name')) or (f'{sid[:8]} · {hd_t[:40]}' if hd_t and hd_t != sid[:8] else sid[:8])   # an ended session: its id + first prompt (owner 2026-12-09)
         ids = _uniq([sid] + [p['id'] for p in parts])
         model = next((p.get('model') for p in parts if p.get('model')), '')
-        ttl = f"{' · '.join(_uniq([ps(p.get('title')) for p in parts if p.get('title')]))}\nsession {', '.join(ids)}"
+        ttl = (f"{' · '.join(_uniq([ps(p.get('title')) for p in parts if p.get('title')]))}\nsession {', '.join(ids)}"
+               + (f"\nproject folder {ps(head.get('dir'))}" if head.get('dir') else ''))
         for i in ids:
-            s_meta[i] = {'sid': sid, 'name': name, 'kind': next((ps(p.get('kind')) for p in parts if p.get('kind')), 'interactive'), 'ttl': ttl}
+            s_meta[i] = {'sid': sid, 'name': name, 'kind': ps(head.get('kind')) or 'interactive', 'ttl': ttl}
         own, mins = rec_of(parts, model)
         own['cx'] = next((cx_by[i] for i in ids if cx_by.get(i)), None)
         subs = []
@@ -3232,7 +3252,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
                          'sh': [a.get('shells') or {}]})
         act = hour_spans(mins, at if lv else None)
         sh = [p.get('shells') or {} for p in parts]
-        if act or lv or subs or any(sh_x for sh_x in sh):
+        if act or lv or subs or any(k in ax_keys for sh_x in sh for k in sh_x):   # shell calls of older days only: their day rows (an empty row on the axis start)
             s0 = t_of(lv.get('started')) if lv else None
             s0 = max(s0, h_ax) if s0 else (act[0][0] if act else h_ax)
             e0 = at if lv else max(([act[-1][1]] if act else [s0]) + [p[1] for x in subs for p in x['spans']])
@@ -3261,7 +3281,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
                 full = dr['tok'] >= 0.99 * t_d > 0   # every token of the day has its hour: its cost and type split too
                 items.append({'id': f"sess-{p['id'][:8]}-{d}", 'run': name, 'label': name, 'mandate': ttl, 'kind': 'session', 'grp': 'sessions', 'live': False, 'state': None,
                               'lastAt': None, 'act': hour_spans(dm, keys=kd), 's': d0, 'e': e1, 'tok': t_d, 'cost': dr['cost'] if full else None, 'wall': round(m_d, 1), 'oc': '',
-                              'subs': [], 'sid': sid, 'sess': sid,
+                              'subs': [], 'sid': sid, 'sess': sid, 'olb': 'Heartbeat turns' if p.get('kind') == 'heartbeat' else '',
                               'sp': dict({k: dr[k] for k in ('in', 'out', 'cr', 'cw', 'cs', 'cost')} if full else {}, tok=t_d, min=round(m_d, 1), tm=tm_d, tmN=1 if tm_d else 0,
                                          tmAll=1, wall=round(m_d, 1), hrs=dr['hrs'])})
     for c in [x for x in shells or [] if x]:   # a live shell: a chip on its command's row, under its agent or its session's own turns
@@ -3432,7 +3452,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         ag = [dict(agent_node(sb, h0, f"rr-{x['id']}-a{i}", '' if x.get('grp') == 'sessions' else ps(x['label']), None, full),
                    oc=f"k-{'agents' if x.get('grp') == 'sessions' else kind_key(x['kind'])}")   # a board run's agent keeps its run's kind
               for x in its if x.get('grp') == 'sessions' or (not x['wf'] and sid) for i, sb in enumerate(y for y in x['subs'] if y)]
-        own_n = [{'gid': f"rr-{x['id']}-own", 'lb': 'Own turns', 'txt': 'Own turns', 'tip': f"{sm['name']}: its own turns (main model)\n{x['mandate']}", 'live': x['live'],
+        own_n = [{'gid': f"rr-{x['id']}-own", 'lb': x.get('olb') or 'Own turns', 'txt': x.get('olb') or 'Own turns', 'tip': f"{sm['name']}: its own turns (main model)\n{x['mandate']}", 'live': x['live'],
                   'm': mins_of([p for p in x.get('act') or [] if p], h0), 'sp': x.get('sp'), 'wall': x.get('wall'), 'shells': x if full and (x.get('sh') or x.get('chips')) else None}
                  for x in own]
         kids = list(own_n)
