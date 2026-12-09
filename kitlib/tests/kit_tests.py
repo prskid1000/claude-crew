@@ -12,10 +12,10 @@ Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker c
 Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WARN when your folder is another kit checkout), the picked areas and why, per area "== <area> (<s> s): N passed[, M failed][, K pending]" (a failed area: its first 40 failure lines, all with --detail; the rest in kit-tests-last.txt), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total.
  pytest's temp is <runtime>/tmp/kit-tests/<run> (--basetemp; removed on a pass, a failed run's kept FAIL_TEMP_HOURS); its kit copies link
  their .py / .pyc from <runtime>/tmp/kit-test-files (KIT_TESTS_STORE, one file per content, conftest.py store_link); git kit templates
- are pooled per tree in <runtime>/tmp/kit-test-git (KIT_TESTS_TREE, conftest.py git_pool_template: refreshed by changed files, 2 kept).
+ are pooled per tree in <runtime>/tmp/kit-test-git (KIT_TESTS_TREE, conftest.py git_pool_template: refreshed by changed files; idle ones pruned to 2 per push value, live runs' kept).
  Every run writes <runtime>/logs/kit-tests-last.txt, the area receipt <runtime>/logs/kit-tests-areas.jsonl (the pre-push gate reads it) and the
  history (kitbag.py tests record); a failed area keeps <runtime>/logs/kit-tests-fail/<area>-<yyyyMMdd-HHmmss>-<pid>.txt (newest 20): header, slot
- holders, per-check seconds / result / name, output. Not ported from kit_tests.py: TEST-WRITE (a test kit is a copy, never a hard link), coverage (KIT_COV_DIR).
+ holders, per-check seconds / result / name, output. Not ported from kit_tests.py: TEST-WRITE (kit copies hard-link read-only .py / git objects; KitTemplate.check guards writes), coverage (KIT_COV_DIR).
 Exit codes: 0 pass · 1 a check failed · 2 usage error, a wide run refused, no pick · 3 queued 60 min behind another run (QUEUED-SKIP).
 Sections: L35 areas and pick · L112 slots · L160 run and junit · L238 logs and receipts · L300 main
 """

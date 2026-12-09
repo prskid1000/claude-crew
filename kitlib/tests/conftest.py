@@ -6,7 +6,7 @@ State: in-process tests write only under kit_env / kit (never the real .state); 
 Rule (owner 2026-12-04): logic tests are fake: in-process (kit_env, fake_exe, fake_tracker, fake_host, kit_conf), no child process, kit copy,
 git repo or mysqld; `real` tests (@pytest.mark.real) prove the wiring end to end (run / cli / entry, git_kit, mysqld), a few per area.
 Lint TEST-REAL refuses a test using run / cli / entry / git_kit / mysqld without the mark. Kit copies come from one template per run
-(kit_template, shared by every xdist worker; every file hard-linked into each copy, its .py / .pyc read-only: never write a kit file in place), never from git per test. Every fake answer keeps its contract (kitlib/tests/contracts.py: the same check runs on the real
+(kit_template, shared by every xdist worker; every file hard-linked into each copy, its .py / .pyc read-only: never write a kit file in place), never from git per test; git_kit copies from a pool across runs (git_pool_template). Every fake answer keeps its contract (kitlib/tests/contracts.py: the same check runs on the real
 adapter in runner/test_contracts.py).
 Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
 import functools, hashlib, importlib.util, json, os, re, shutil, subprocess, sys
@@ -550,6 +550,7 @@ def _git_build(base, push, store=None, refresh=False, src=SRC):
         if subprocess.run(['git', '-C', kc, 'diff', '--cached', '--quiet'], capture_output=True).returncode:
             _git(kc, *ident, 'commit', '-q', '--amend', '-m', 'feat: base')
             if push:
+                _git(kc, 'remote', 'set-url', 'origin', osp.join(base, 'origin.git'))   # built under another name (<name>.new)
                 _git(kc, 'push', '-q', '-f', 'origin', 'main')
                 _git(kc, 'fetch', '-q', 'origin')
         return
@@ -564,7 +565,10 @@ def _git_build(base, push, store=None, refresh=False, src=SRC):
 
 
 def _rm_tree(p):
-    shutil.rmtree(p, onexc=lambda fn, x, _e: (os.chmod(x, 0o666), fn(x)))
+    try:
+        shutil.rmtree(p, onexc=lambda fn, x, _e: (os.chmod(x, 0o666), fn(x)))
+    except OSError:
+        pass   # a file still held (antivirus, a child): the next pool call removes it
 
 
 def _loose_objects(base):
@@ -573,7 +577,7 @@ def _loose_objects(base):
 
 
 def git_pool_template(pool, push, tree, runner, store=None, src=SRC):
-    """<pool>/<push>-<tree>: the git template of this tree, shared by the run's workers and later runs (rule-minimal-disk: a 12 MB full copy
+    """<pool>/<0|1 push>-<tree[:12]>: the git template of this tree, shared by the run's workers and later runs (rule-minimal-disk: a 12 MB full copy
     per worker per run). Missing: an idle one is refreshed (only the changed files; a run's use marker <dir>.use.<runner pid> keeps its
     template from refresh and prune), else built; at most GIT_POOL_KEEP per push value stay. One pool.lock holder at a time."""
     import time
@@ -606,22 +610,35 @@ def git_pool_template(pool, push, tree, runner, store=None, src=SRC):
                 _rm_tree(osp.join(pool, n))
         idle = sorted((n for n in os.listdir(pool) if n.startswith(f'{int(bool(push))}-') and '.' not in n and n != name and n not in live),
                       key=lambda n: os.stat(osp.join(pool, n)).st_mtime, reverse=True)
+        removed = False
         if not osp.isdir(final):
             built = False
             if idle and _loose_objects(osp.join(pool, idle[0])) <= GIT_POOL_LOOSE:
-                os.rename(osp.join(pool, idle.pop(0)), final + '.new')
                 try:
+                    os.rename(osp.join(pool, idle.pop(0)), final + '.new')
+                    removed = True
                     _git_build(final + '.new', push, store, refresh=True, src=src)
                     built = True
-                except (OSError, subprocess.CalledProcessError):
+                except (OSError, subprocess.CalledProcessError) as e:
+                    print(f'WARN git_pool_template: refresh of {name} failed, built anew: {e}', file=sys.stderr)
                     _rm_tree(final + '.new')
             if not built:
                 _git_build(final + '.new', push, store, src=src)
-            os.rename(final + '.new', final)
+            for i in range(5):   # a transient hold (antivirus) on a fresh file
+                try:
+                    os.rename(final + '.new', final)
+                    break
+                except OSError:
+                    if i == 4:
+                        raise
+                    time.sleep(0.2)
         os.utime(final)
         busy = sum(n.startswith(f'{int(bool(push))}-') and n != name for n in live)   # other live runs' templates count against the cap
         for n in idle[max(0, GIT_POOL_KEEP - 1 - busy):]:
             _rm_tree(osp.join(pool, n))
+            removed = True
+        if removed and store:
+            _protect_read_only(store)   # a removed link's chmod 0o666 was the shared store file's own
         return final
     finally:
         lock.release()
@@ -653,7 +670,8 @@ def _protect_read_only(root):
 @pytest.fixture
 def git_kit(tmp_path, tmp_path_factory):
     """New-GitKitCopy: factory git_kit(push=False) -> a kit copy as a git repo (one commit on main) with the bare origin.git next to it
-    (a copy of the template, origin re-pointed: no copy_kit, add or commit per test; read-only files (.py, git objects) hard-linked)."""
+    (a copy of the template, origin re-pointed: no copy_kit, add or commit per test; read-only files (.py, git objects) hard-linked:
+    never write a kit .py in place, use temp + replace)."""
     def make(push=False):
         base = tmp_path / 'gk'
         tpl = _git_template(tmp_path_factory, push)

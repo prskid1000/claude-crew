@@ -290,16 +290,23 @@ def test_store_link_writes_a_py_version_once(tmp_path):   # a run's templates wr
     assert not osp.exists(osp.join(store, key))
 
 
-def test_git_pool_template_reuses_a_tree_and_refreshes_only_changed_files(tmp_path):   # a 12 MB git kit copy per worker per run
+def _pool_src(tmp_path):
+    """A tiny kit source repo for git_pool_template, and a git runner."""
     import subprocess
-    from conftest import git_pool_template
-    src, pool, me, dead = tmp_path / 'src', str(tmp_path / 'pool'), str(os.getpid()), '999999999'
+    src = tmp_path / 'src'
     (src / 'kitlib').mkdir(parents=True)
     for f, t in (('a.md', 'a'), ('gone.md', 'x'), ('kitlib/b.json', '{}')):
         (src / f).write_text(t, encoding='utf-8')
     git = lambda d, *a: subprocess.run(['git', '-C', str(d), *a], check=True, capture_output=True, text=True).stdout
     git(src, 'init', '-q')
     git(src, 'add', '-A')
+    return src, git
+
+
+@pytest.mark.real   # real git
+def test_git_pool_template_reuses_a_tree_and_spares_a_live_one(tmp_path):   # a 12 MB git kit copy per worker per run
+    from conftest import git_pool_template
+    (src, git), pool, me, dead = _pool_src(tmp_path), str(tmp_path / 'pool'), str(os.getpid()), '999999999'
     t1 = git_pool_template(pool, False, 'tree1', dead, src=str(src))
     ino = os.stat(osp.join(t1, '.claude', 'a.md')).st_ino
     assert git_pool_template(pool, False, 'tree1', me, src=str(src)) == t1 and os.stat(osp.join(t1, '.claude', 'a.md')).st_ino == ino   # reused as is
@@ -308,14 +315,24 @@ def test_git_pool_template_reuses_a_tree_and_refreshes_only_changed_files(tmp_pa
     assert osp.isdir(t1) and osp.isdir(t2)   # t1 in use by a live run: never refreshed, a new one built
     os.makedirs(osp.join(pool, '0-old'))
     os.utime(osp.join(pool, '0-old'), (1, 1))
-    keep = os.stat(osp.join(t2, '.claude', 'kitlib', 'b.json')).st_ino
+    git_pool_template(pool, False, 'tree2', dead, src=str(src))
+    assert not osp.exists(osp.join(pool, '0-old')) and osp.isdir(t1) and osp.isdir(t2)   # idle past the cap pruned, the live one kept
+
+
+@pytest.mark.real   # real git
+def test_git_pool_template_refreshes_only_changed_files_and_moves_origin(tmp_path):
+    from conftest import git_pool_template
+    (src, git), pool = _pool_src(tmp_path), str(tmp_path / 'pool')
+    t1 = git_pool_template(pool, True, 'tree1', '999999999', src=str(src))
+    keep = os.stat(osp.join(t1, '.claude', 'kitlib', 'b.json')).st_ino
+    (src / 'a.md').write_text('a2', encoding='utf-8')
     (src / 'gone.md').unlink()
     git(src, 'add', '-A')
-    t3 = git_pool_template(pool, False, 'tree3', me, src=str(src))
-    k3 = osp.join(t3, '.claude')
-    assert not osp.exists(t2) and not osp.exists(osp.join(pool, '0-old')) and osp.isdir(t1)   # t2 refreshed into t3, the older idle one pruned
-    assert os.stat(osp.join(k3, 'kitlib', 'b.json')).st_ino == keep and not osp.exists(osp.join(k3, 'gone.md'))   # unchanged: not rewritten
-    assert git(k3, 'show', 'HEAD:a.md') == 'a2' and git(k3, 'rev-list', '--count', 'HEAD').strip() == '1' and not git(k3, 'status', '--porcelain')
+    k2 = osp.join(git_pool_template(pool, True, 'tree2', str(os.getpid()), src=str(src)), '.claude')
+    assert not osp.exists(t1) and os.stat(osp.join(k2, 'kitlib', 'b.json')).st_ino == keep and not osp.exists(osp.join(k2, 'gone.md'))   # refreshed, not rebuilt
+    head = git(k2, 'rev-parse', 'HEAD')
+    assert git(k2, 'show', 'HEAD:a.md') == 'a2' and git(k2, 'rev-list', '--count', 'HEAD').strip() == '1' and not git(k2, 'status', '--porcelain')
+    assert git(k2, 'rev-parse', 'origin/main') == head == git(osp.join(osp.dirname(k2), 'origin.git'), 'rev-parse', 'main')
 
 
 def test_run_temp_prunes_read_only_and_spares_a_live_run(kt, tmp_path, monkeypatch):   # read-only git objects kept 1.5 GB of run temps
