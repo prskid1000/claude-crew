@@ -547,6 +547,7 @@ def test_tracker_flags_golden(kit_env, capsys):
     assert capsys.readouterr().out.startswith('tracker: unknown option -Bogus (options: -Spec -Area -Product ')
     assert tracker_verb._parse(['view', '-Type', 'jira', '86x', '-DryRun']) == (['view', '86x'], {'Type': 'jira', 'DryRun': True}, '')
     assert tracker_verb._parse(['view', '-Text'])[2] == '-Text'   # a valued flag without a value is refused
+    assert tracker_verb._tracker(['bug', '-Key', 'qa-x', '-Name', 'n', '-Text', 't']) == 2   # owner 2026-12-09: no -Parent, no top-level [Bug]
 
 
 def test_video_stt_flags_golden(kit_env, monkeypatch):

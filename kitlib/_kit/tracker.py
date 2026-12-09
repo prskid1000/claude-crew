@@ -8,7 +8,7 @@ Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; alway
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
 Sections: L33-82 hooks · L85-166 setup · L169-422 helpers · L425-589 reads · L592-1039 writes · L1042-1155 prior ·
-  L1158-1300 ask bugs
+  L1158-1302 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -1196,6 +1196,8 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
     """Merge source defects into ask's open collector [Bug] under `[kit:bug:<key>]` (or create one) -> {id, url, action, duplicates};
     area: the naming key's <P>-<A> for a new bug (the tested task's)."""
     from .os_ import temp_dir
+    if not str(ask or '').strip('- '):   # owner 2026-12-09: a collector sits under the task it came from, never top-level
+        raise ValueError('add_ask_bug: ask (the parent task) is required')
     name = hook('bug_name')(name)
     key = re.sub(r'[^\w.-]+', '_', str(key or '')).strip('_')
     if not key:

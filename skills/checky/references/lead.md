@@ -106,7 +106,7 @@ args, one of:
 3. Full run.json (+ runDir; also written to <runDir>/run.json for pokey.py finalize):
 { runDir: '<runtime>/work/qa-runs/<run>', kitDir: '<abs .claude>', title: '<doc names, bug titles>', target: '<targets name>',
  tester: 'Full Name', mandate: ['<the request, verbatim>'], context: '<builds, accounts, data, screens>', contextFiles: ['<read first>'],
- envLines: ['Web: ...'], tracker: { list, parent: '<ask of parentless tasks>', owner, closeStatus: 'closed' },
+ envLines: ['Web: ...'], tracker: { list, parent: '<the run's ask: QA parents index; a [Bug] goes under its tested task's parent, else that task>', owner, closeStatus: 'closed' },
  outOfScope: ['<channel>'] (default qa.outOfScope), <lane>Parallel (webParallel, apiParallel): a lane's parallel cap, verify: true (false: no FAIL re-test),
  learn: true | 'auto', lanes: [{ n, name, serial, user, notes }] (phoney), devices: 'android' | 'none',
  localEnv: '<local env of the run>' (envy), envFixCycles: 2, envFixWaitMinutes: 300 (unset: ask.envFixCycles, ask.waitMinutes), steps / stepsDecision (ship.md),

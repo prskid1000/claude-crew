@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L17-120 helpers · L123-170 evidence · L173-326 guards · L329-512 check · L515-607 entry · L610-1082 publish"""
+Sections: L17-137 helpers · L140-187 evidence · L190-343 guards · L346-529 check · L532-624 entry · L627-1090 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -37,6 +37,23 @@ def key_area(tasks, key_of=None):
         if t and (m := re.match(r'^([A-Z]{2,6}-[A-Z]{2,6})-\d', s((key_of or task_key)(s(t))))):
             return m.group(1)
     return ''
+
+
+def ask_of(task_id, get_task):
+    """A [Bug] collector's ask -> {id, name}: the tested task's parent, else the tested task itself (owner 2026-12-09: never top-level,
+    never shared by unrelated features); a subtask ask -> its top-level parent (ClickUp nests one level). get_task(id) -> {parent, name}."""
+    def view(i):
+        try:
+            return get_task(i) or {}
+        except Exception:
+            return {}
+    aid = s(view(task_id).get('parent')) or s(task_id)
+    at, seen = view(aid), {aid}
+    while s(at.get('parent')) and s(at['parent']) not in seen and len(seen) < 6:
+        aid = s(at['parent'])
+        seen.add(aid)
+        at = view(aid)
+    return {'id': aid, 'name': s(at.get('name'))}
 
 
 def is_unproven(c):
@@ -746,18 +763,9 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
         return h
     ask_cache = {}
 
-    def get_ask(st):   # ask = tracker parent, else run.json, else top level
+    def get_ask(st):   # ask_of: never top-level, one subtask level
         if st['id'] not in ask_cache:
-            try:
-                pid_ = s((tracker.get_task(st['id']) or {}).get('parent'))
-            except Exception:
-                pid_ = ''
-            pid_ = pid_ or s(tr.get('parent'))
-            try:
-                pname = s((tracker.get_task(pid_) or {}).get('name')) if pid_ else ''
-            except Exception:
-                pname = ''
-            ask_cache[st['id']] = {'id': pid_, 'name': pname}
+            ask_cache[st['id']] = ask_of(st['id'], tracker.get_task)
         return ask_cache[st['id']]
 
     def add_new_defects(st, defects):   # one [Bug] per ask and run (bugs.json, mutex); edits only its own
@@ -765,7 +773,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
         if mode == 'none':
             return {'id': None, 'none': True}
         ask = get_ask(st)
-        key = ask['id'] or '-'
+        key = ask['id']
         if mode == 'per-defect':
             return add_each(st, defects, ask)
         rel = take_lock('kit-bugs-' + paths.hash_text(run_dir.lower())[:16], 'qa.bugsLockSec')
