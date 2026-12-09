@@ -839,6 +839,10 @@ def moved_as_is(kit, mb, changed, f, fn, new_src, cache):
     body = def_source(new_src, fn) if f.endswith('.py') and fn != '(main)' else ''
     fl = plugin('flow')
     for o in [x for x in changed if x.endswith('.py')] if body else []:
+        if o != f:
+            with contextlib.suppress(OSError), open(osp.join(kit, o), encoding='utf-8-sig', errors='replace') as fh:
+                if def_source(fh.read(), fn):
+                    continue   # still defined there: a copy, never a move
         if o not in cache:
             cache[o] = fl.git(kit, 'show', f'{mb}:{fl.renamed_from(kit, mb, o) or o}')[1]
         if def_source(cache[o], fn) == body:
@@ -876,8 +880,10 @@ def diff_gap(kit, data, texts, changed, mb):
             new_src = fh.read()
             old_src = fl.git(kit, 'show', f'{mb}:{old or f}')[1] if mb and f.endswith('.py') else ''
             doc = doc_skip(new_src, old_src, diff) if f.endswith('.py') else set()   # docstring / comment lines: no code to cover
-        hunks = [(int(m[1]), int(m[2] or 1)) for m in re.finditer(r'^@@ -\S+ \+(\d+)(?:,(\d+))? @@', diff or '', re.M)]
-        cut = {s for s, n in hunks if not n} - {ln for s, n in hunks if n for ln in range(s, s + n)}   # a pure deletion adds no code line
+        hunks = [(int(h[1]), int(h[2] or 1)) for h in re.finditer(r'^@@ -\S+ \+(\d+)(?:,(\d+))? @@', diff or '', re.M)]
+        gone = {s for s, n in hunks if not n} - {ln for s, n in hunks if n for ln in range(s, s + n)}
+        # a pure deletion of whole defs adds no code line; one inside a surviving body removes logic: still counted
+        cut = {s for s in gone if not any(nd[3] <= s < nd[6] for nd in nodes if nd[2] == fi and nd[1] == 'fn' and nd[6])}
         for u, n in changed_units(kit, data, f, mb, rl | doc | cut).items():
             fn = u.split('#', 1)[1]
             out['lines'] += n

@@ -97,8 +97,8 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='
         pr = prose_now(run_dir, code, osp.basename(results))
     except Exception as e:   # a report that cannot render here: finalize -Check still runs it
         pr = [f'not checked ({type(e).__name__}: {e})']
-    ids = set(set_ids) | {str(c['id']) for c in add}
-    own = [x for x in pr if any(f'checks[{i}].' in x for i in ids)]   # '<file> checks[<id>].<field> "...": <n> words (max <m>)'
+    keys = {i: set(st[i]) for i in set_ids} | {str(c['id']): set(c) for c in add}   # only the fields this patch writes
+    own = [x for x in pr if any(f'checks[{i}].{k} ' in x for i, ks in keys.items() for k in ks)]   # '<file> checks[<id>].<field> "...": <n> words (max <m>)'
     if own and not p.get('force'):   # 5x the finalize refused what the patch had let in (tidy-23): the patched fields refuse here
         write_atomic(f, before)
         raise RuntimeError(f"results patch refused: over the prose limits (templates.md \"Writing standards\"): {'; '.join(own)}; nothing written")

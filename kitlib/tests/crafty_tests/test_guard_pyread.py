@@ -359,12 +359,14 @@ def test_truncating_write_one_liner_denied():
     assert 'py-truncate' not in sf(f'python -X utf8 kitlib/crafty/crafty.py wt commit -Message "guard: denies {bad[0]}"')   # a message quoting it is data
 
 
-def test_inline_cap_names_a_tool_the_role_has():
+def test_inline_cap_names_a_tool_the_role_has(monkeypatch):
     """The inline-script cap hint offers Write only to roles that have Write; others get crafty.py gate."""
     gs = importlib.import_module('crafty.lib.guard_scripts')
+    assert gs.agent_writes(None) and gs.agent_writes('revy')   # revy writes repro scripts in its own dir
+    monkeypatch.setattr(gs, 'agent_writes', lambda t: t != 'reader')
     raw = "python -X utf8 - <<'EOF'\n" + 'print(1)\n' * 30 + 'EOF'
-    msg = {t: gs.check_base_tools({'raw': raw, 'hook': {'tool_name': 'Bash', 'agent_type': t, 'tool_input': {'command': raw}}}) or '' for t in ('revy', 'kitty')}
-    assert gs.agent_writes(None) and 'crafty.py gate' in msg['revy'] and 'Write, then run' not in msg['revy'] and 'Write, then run' in msg['kitty']
+    msg = {t: gs.check_base_tools({'raw': raw, 'hook': {'tool_name': 'Bash', 'agent_type': t, 'tool_input': {'command': raw}}}) or '' for t in ('reader', 'kitty')}
+    assert 'crafty.py gate' in msg['reader'] and 'Write, then run' not in msg['reader'] and 'Write, then run' in msg['kitty']
 
 
 def test_desktop_client_without_grep_glob_tools(monkeypatch):   # the desktop Code tab has no Grep / Glob: grep and find stay allowed

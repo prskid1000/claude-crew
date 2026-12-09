@@ -299,11 +299,12 @@ try:
 except SystemExit as e:
     rnd = str(e)
 d._pub_read = lambda key: {'rounds': [{'body': '| A1 | regression | s | ok | PASS | |'}]}
-words = {'T1': 'NO-WORD gate proof T1', 'T2': 'WORD dec-1 (proof T2): "waive local tests" by standing rule r | question: q', 'T3': 'WORD dec-2 (proof T3): "yes" by owner | question: Allow the scope?'}
+words = {'T1': 'NO-WORD gate proof T1', 'T2': 'WORD dec-1 (proof T2): "waive local tests" by standing rule r | question: q', 'T3': 'WORD dec-2 (proof T3): "yes" by owner | question: Allow the scope?',
+         'T4': 'WORD dec-3 (proof T4): "No, run it locally" by owner | question: Waive the local loop?'}
 d._run = lambda cmd, **k: words[cmd[cmd.index('-Item') + 1]]
 from devtools import _repro_row
-rep = [_repro_row({'task': t})[0] for t in ('T1', 'T2', 'T3')]
-print('REP', rep == [False, True, False])
+rep = [_repro_row({'task': t})[0] for t in ('T1', 'T2', 'T3', 'T4')]
+print('REP', rep == [False, True, False, False])
 print('BL', 'precheck BODY-LINES' in bl and bl.endswith('NOT_MERGED') and ok == '')
 print('FIN', 'not readable' in closed and passed == '' and gone == '')
 print('CH', miss == ['C2'])

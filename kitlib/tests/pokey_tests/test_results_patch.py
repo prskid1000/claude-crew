@@ -38,6 +38,8 @@ def test_patch_guards_text_and_evidence(tmp_path):
     assert (tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8') == was
     pf.write_text(json.dumps({'set': {'X3': {'observed': json.loads(pf.read_text(encoding='utf-8'))['set']['X3']['observed']}}, 'force': True}), encoding='utf-8')
     assert results('patch', run_dir=rd, code='T1', file=str(pf)).startswith('patched T1: 1 changed')   # force: written, PROSE lines printed
+    out = results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'result': 'PASS'}}}))   # a field the patch did not write: no refusal
+    assert out.startswith('patched T1: 1 changed') and 'PROSE ' in out
     with pytest.raises(RuntimeError, match='not both'):
         results('patch', run_dir=rd, code='T1', file=str(pf), patch='{}')
 

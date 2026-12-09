@@ -3761,9 +3761,11 @@ def sec_main_as_is(kit):
     or without origin/main."""
     if not osp.isfile(osp.join(kit, '.git')):
         return set()
-    rc, out, _ = run(['git', '-C', kit, '-c', 'core.quotepath=false', 'diff', '--name-only', 'origin/main'])
-    rc2, tracked, _ = run(['git', '-C', kit, '-c', 'core.quotepath=false', 'ls-files']) if not rc else (1, '', '')
-    return set() if rc or rc2 else set(tracked.splitlines()) - set(out.splitlines())
+    g = ['git', '-C', kit, '-c', 'core.quotepath=false']
+    rc, out, _ = run(g + ['diff', '--name-only', 'origin/main...HEAD'])   # the branch's commits, never what only main changed
+    rc2, wd, _ = run(g + ['diff', '--name-only', 'HEAD']) if not rc else (1, '', '')
+    rc3, tracked, _ = run(g + ['ls-files']) if not (rc or rc2) else (1, '', '')
+    return set() if rc or rc2 or rc3 else set(tracked.splitlines()) - set(out.splitlines()) - set(wd.splitlines())
 
 
 def cmd_sections(a):

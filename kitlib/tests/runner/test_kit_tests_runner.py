@@ -587,3 +587,4 @@ def test_gap_counts_a_function_moved_unchanged_as_covered(monkeypatch, tmp_path)
     assert kt.moved_as_is('k', 'mb', ['a.py', 'b.py'], 'b.py', 'f', '# b\ndef f(x):\n    return x + 1\n', {})
     assert not kt.moved_as_is('k', 'mb', ['a.py', 'b.py'], 'b.py', 'f', 'def f(x):\n    return x + 2\n', {})
     assert not kt.moved_as_is('k', 'mb', ['b.py'], 'b.py', 'f', old, {})   # a.py not in the diff
+    assert not kt.moved_as_is(str(tmp_path), 'mb', ['a.py', 'b.py'], 'b.py', 'f', old, {})   # still defined in a.py: a copy

@@ -342,7 +342,7 @@ def _commit(o):
     r = git(d, *c, 'commit', '-m', msg, *(['--allow-empty'] if o.allow_empty else []), timeout=600)   # a deploy MR on a branch equal to its target
     _echo(r)
     if stage and not r.code:   # tidy-23: a named new file stayed out unnoticed
-        out = P._lines(_git(d, '-c', 'core.quotepath=false', 'status', '--porcelain', '--ignored', '--', *stage))
+        out = P._lines(_git(d, '-c', 'core.quotepath=false', 'status', '--porcelain', '--ignored', '--', *stage, *skip))
         named = {x.replace('\\', '/').strip('/') for x in stage}
         out = [x for x in out if not x.startswith('!!') or x[3:].strip('/') in named]   # ignored files inside a named folder: not asked for
         if out:

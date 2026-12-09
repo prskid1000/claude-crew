@@ -27,8 +27,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L45-88 config · L90-175 run · L178-365 tracker · L368-594 process · L597-667 git host · L670-773 scope · L776-1023 MR ·
-  L1026-1368 merge · L1372-1610 docs · L1613-2195 publish · L2198-2437 artefact verbs · L2440-2452 plugins · L2455-2740 selftest ·
-  L2743-2873 CLI
+  L1026-1371 merge · L1375-1613 docs · L1616-2198 publish · L2201-2440 artefact verbs · L2443-2455 plugins · L2458-2743 selftest ·
+  L2746-2876 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -1222,7 +1222,10 @@ WAIVES_LOCAL = re.compile(r'(?i)\bwaiv\w*\b.*\blocal\b|\blocal\b.*\bwaiv|review-
 def _loop_waived(tid):
     """A proof word on the task (a standing-rule record too) whose question or answer waives the local loop: no repro row is due (tidy-23)."""
     w = _run([*PY, os.path.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py'), 'decide', 'check', '-Gate', 'proof', '-Item', tid, '-MaxHours', '720'], write=False)
-    return w.startswith('WORD ') and bool(WAIVES_LOCAL.search(w))
+    m = re.match(r'^WORD \S+ \([^)]*\): "(.*)" by .*?\| question: (.*)$', w, re.S)
+    refused = m and re.match(r'(?i)^\W*(?:B(?=\W|$)|(?:no|nope|nah|never|keep|run|hold|stop|not)\b)', m[1]) and \
+        not re.match(r'(?i)^\W*no (problems?|worries|objections?|need to (test|run|wait))\b', m[1])   # buildy.js noneWordOk's refused
+    return bool(m) and not refused and bool(WAIVES_LOCAL.search(m[1]) or WAIVES_LOCAL.search(m[2]))
 
 
 def _repro_gap(m, proj, iid):
