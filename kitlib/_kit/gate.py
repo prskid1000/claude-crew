@@ -1,6 +1,6 @@
 """Memory gate, GPU and named locks: crafty check / gate, local-model, supervise.
 sys_mem keys: TotalGB, AvailGB, FreeGB, CacheGB, CommitGB. Each def names its old function.
-Sections: L21 memory · L161 gpu · L328 locks
+Sections: L21 memory · L162 gpu · L329 locks
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, math, os, re, sys, time
 import os.path as osp
@@ -121,11 +121,12 @@ def gate_ahead(queue, pos):
     return math.ceil(sum(float((q or {}).get('sec') or 0) for q in list(queue)[:pos]) / 60)
 
 
-def high_agents():
-    """Collect active lane-priority agent names from params.json priority map and live priorityRuns board entries."""
-    from .params import state
+def high_agents(fresh=False):
+    """Collect active lane-priority agent names from params.json priority map and live priorityRuns board entries.
+    fresh: the stat-checked hot file, not the 60 s memo (a long-lived envy daemon sees a new priority at once)."""
+    from .params import hot, state
     from .status import read_json_files
-    s, now = state() or {}, _now()
+    s, now = (hot() if fresh else state()) or {}, _now()
     p, r = s.get('priority'), s.get('priorityRuns')
     runs = [k for k, v in r.items() if (_dt(v) or now) > now] if isinstance(r, dict) else []
     out = [k for k, v in p.items() if (_dt((v or {}).get('until')) or now) > now] if isinstance(p, dict) else []

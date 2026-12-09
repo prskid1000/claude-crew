@@ -23,6 +23,17 @@ def test_phone_lease_of_a_running_step_is_live(kit_env, monkeypatch):
     assert phone.update_lease is leases.update_lease and phone.update_lease(dict(lease)) is True
 
 
+def test_phone_lease_grace_is_the_learned_param(kit_env, monkeypatch):
+    """phone update_lease: the grace is param idle.graceMinutes (was the raw setting) and a release is recorded for lease_back."""
+    from _kit import params
+    from phoney.lib import phone
+    _running_step(monkeypatch, 'step:other@L2')
+    monkeypatch.setenv('KIT_PARAM_IDLE_GRACEMINUTES', '2')
+    l = {'agent': 'ph', 'lane': 'L9', 'session': '', 'holderPid': 0, 'seen': '2026-01-01T00:00:00Z'}
+    assert phone.update_lease(l) is False and l['graceMin'] == 2.0 and l['released'] is True
+    assert 'ph' in (params.read_params().get('released') or {})
+
+
 def test_env_lease_of_a_running_step_survives_prune(kit_env, monkeypatch):
     """envy/lib/state.py prune: a quiet env lease past its grace stays while its agent's workflow step runs."""
     from envy.lib import state
@@ -83,12 +94,10 @@ def test_env_lease_touch_and_busy(kit_env):
 
 def test_lane_priority_reaches_the_lease(kit_env, monkeypatch):
     """shared_builds set_lane_priority writes params priority; test_lane_high reads it through _kit.gate.high_agents."""
-    from _kit import params
     from envy.lib import daemon, shared_builds, state
     state.update_state('shop', lambda x: x['leases'].update({'hi-ag': {'agent': 'hi-ag', 'at': paths.kit_stamp()}}))
     assert shared_builds.test_lane_high('shop') is False
-    shared_builds.set_lane_priority('high', ['hi-ag'], '')
-    monkeypatch.setattr(params, '_MEMO', {})
+    shared_builds.set_lane_priority('high', ['hi-ag'], '')   # no memo reset: envy reads the priority fresh
     assert shared_builds.test_lane_high('shop') is True and shared_builds.test_lane_high('shop', train=True) is False
     assert daemon._ago(None) == float('inf') and 0 <= daemon._ago(paths.kit_stamp()) < 1
     assert all({'Name', 'WorkingSet'} <= set(p) for p in shared_builds._sys_procs()[:5])

@@ -638,7 +638,7 @@ def select_lane(e, agent, k, action, id_, pinned='', named=False):
             raise RuntimeError(f'-Lane {k}: {names[0]} has {len(names)} lane(s) (localEnv.envs.{names[0]}.lanes.max)')
         return names[k - 1]
     loads = [get_lane_load(n) for n in names]
-    high = gate.high_agents()
+    high = gate.high_agents(fresh=True)
     hi = agent in high   # lane priority: others keep off a high agent's lane, a cold one opens for it at once
     if id_:   # wait -Id: the lane holding that request
         for n in names:
@@ -977,7 +977,7 @@ def test_lane_high(e, train=False):
     """Return True if a high-priority agent holds an open request or (non-train) lease on lane."""
     st = state.read_state(e)
     who = [r.get('agent') for r in st['requests'] if r.get('status') in ('queued', 'in-train')] + ([] if train else _lease_agents(st))
-    high = gate.high_agents()
+    high = gate.high_agents(fresh=True)
     return any(_s(w) in high for w in who)
 
 
@@ -1043,7 +1043,7 @@ def _priority_verb(a, verb):
         return
     pr = params.read_params().get('priority')
     pr = pr if isinstance(pr, dict) else {}
-    rows = sorted(gate.high_agents(), key=str.lower)
+    rows = sorted(gate.high_agents(fresh=True), key=str.lower)
     if not rows:
         print('priority: no high agent (envy.py priority high -Run <run>)')
         return
