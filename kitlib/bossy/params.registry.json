@@ -274,7 +274,7 @@
   "data.maxRows": "config tier=behaviour fixed=safety default=10000 unit=rows",
   "data.maxMB": "config tier=behaviour fixed=safety default=50 unit=MB",
   "kitTests.fullEveryDays": "config tier=behaviour default=7 unit=d",
-  "kitTests.parallel": "aimd min=5 safe=down tier=structural src=count default=3 floor=1 ceil=4 unit=runs",
+  "kitTests.slots": "config tier=behaviour default=5 unit=count",
   "kitTests.maxAreas": "quantile q=.9 k=1.2 tier=counter src=count default=10 cap=10 unit=count",
   "writes.softGBPerHour": "quantile q=.9 k=1.2 tier=counter src=count default=1 cap=1 unit=GB",
   "writes.hardGBPerHour": "quantile q=.9 k=1.2 tier=counter src=count default=2 cap=2 unit=GB",

@@ -6,10 +6,10 @@ State: in-process tests write only under kit_env / kit (never the real .state); 
 Rule (owner 2026-12-04): logic tests are fake: in-process (kit_env, fake_exe, fake_tracker, fake_host, kit_conf), no child process, kit copy,
 git repo or mysqld; `real` tests (@pytest.mark.real) prove the wiring end to end (run / cli / entry, git_kit, mysqld), a few per area.
 Lint TEST-REAL refuses a test using run / cli / entry / git_kit / mysqld without the mark. Kit copies come from one template per run
-(kit_template, shared by every xdist worker; every file hard-linked into each copy, its .py / .pyc read-only: never write a kit file in place), never from git per test; git_kit copies from a pool across runs (git_pool_template). Every fake answer keeps its contract (kitlib/tests/contracts.py: the same check runs on the real
+(kit_template, shared by every xdist worker; every file hard-linked into each copy, its .py / .pyc read-only: never write a kit file in place), never from git per test; kit_tests.py leases each xdist worker a test slot (_kit/test_slots.py): its kit copies and git_kit checkout live there across runs (slot_git). Every fake answer keeps its contract (kitlib/tests/contracts.py: the same check runs on the real
 adapter in runner/test_contracts.py).
 Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
-import functools, hashlib, importlib.util, json, os, re, shutil, subprocess, sys
+import contextlib, functools, hashlib, json, os, re, shutil, subprocess, sys
 import os.path as osp
 
 import pytest
@@ -114,45 +114,24 @@ def _force_remove(p):
     os.remove(p)
 
 
-def copy_kit(dest, prefixes=None, src=SRC, store=None, used=None, refresh=False):
+def copy_kit(dest, prefixes=None, src=SRC, store=None, used=None):
     """Tracked files (under prefixes, default all) into dest; the new kitlib/_kit and entry .py even when not yet committed.
-    store: a .py is linked from it with its .pyc (store_link), never copied. refresh: dest holds an older copy: only a file whose bytes
-    differ is written (the old one removed first: its other links keep their version), files gone from the kit removed (.git kept)."""
+    store: a .py is linked from it with its .pyc (store_link), never copied."""
     files = set(tracked(src))
     for root, _, names in os.walk(osp.join(src, 'kitlib')):
         files |= {osp.relpath(osp.join(root, n), src).replace('\\', '/') for n in names if n.endswith('.py') and '__pycache__' not in root}
-    want = set()
     for f in sorted(files):
         if prefixes and not f.startswith(tuple(prefixes)):
             continue
         to = osp.join(dest, f)
-        want.add(osp.normcase(osp.normpath(to)))
         os.makedirs(osp.dirname(to), exist_ok=True)
         agent = re.match(r'^agents/[^/]+\.md$', f)
-        if refresh and osp.isfile(to):
-            with open(osp.join(src, f), 'rb') as a, open(to, 'rb') as b:
-                data = a.read()
-                if (clean_agent_text(data.decode('utf-8')).encode('utf-8') if agent else data) == b.read():
-                    continue
-            _force_remove(to)
-            pyc = importlib.util.cache_from_source(to)
-            if osp.isfile(pyc):
-                _force_remove(pyc)
         if agent:   # Copy-TestSourceFile: a live kit's rendered grants (kittools smudge) never reach a test copy
             with open(osp.join(src, f), 'rb') as fh, open(to, 'wb') as out:
                 out.write(clean_agent_text(fh.read().decode('utf-8')).encode('utf-8'))
             shutil.copystat(osp.join(src, f), to)
         elif not (store and f.endswith('.py') and store_link(osp.join(src, f), to, store, used)):
             shutil.copy2(osp.join(src, f), to)   # the source's time: a pooled slot's unchanged file matches the next run's template
-    for root, ds, names in os.walk(dest, topdown=False) if refresh else ():
-        if '.git' in osp.relpath(root, dest).replace('\\', '/').split('/'):
-            continue
-        for n in names:
-            p = osp.join(root, n)
-            if osp.normcase(osp.normpath(p)) not in want and '__pycache__' not in p:
-                _force_remove(p)
-        if root != dest and not os.listdir(root):
-            os.rmdir(root)
     return dest
 
 
@@ -362,64 +341,19 @@ def slot_kit(tpl, slot, dest):
                     pass
 
 
-_SLOTS = {}
-
-
-def claim_slot(pool, name, tries=64):
-    """A kit slot kept across runs under pool (<runtime>/tmp/kit-test-slots): the first free or dead-claimed `<i>-<name>`. A claim
-    `<i>-<name>.claim` is published with its owner (pid + start) in one rename; a dead one is renamed away by one taker only; freed at
-    exit (a run's slots were ~600 links per worker, deleted on a pass). Unclaimed slots idle STORE_DAYS go (they pin store versions)."""
-    import atexit, tempfile, time
-    from _kit.proc import pid_alive, pid_start
-    os.makedirs(pool, exist_ok=True)
-
-    def live(claim):
-        try:
-            with open(osp.join(claim, 'owner'), encoding='utf-8') as fh:
-                pid, start = fh.read().split()
-            return pid_alive(pid, start)
-        except (OSError, ValueError):
-            return False   # no owner file: never published by this code, or torn
-    for n in os.listdir(pool):   # prune: idle slots and a killed claimer's leftovers
-        p = osp.join(pool, n)
-        try:
-            idle = time.time() - os.stat(p).st_mtime
-        except OSError:
-            continue   # another worker's claim in the making, renamed meanwhile
-        if n.endswith(('.new', '.dead')) and idle > 3600 or not n.endswith('.claim') and '.' not in n \
-                and not osp.isdir(p + '.claim') and idle > STORE_DAYS * 86400:
-            shutil.rmtree(p, onexc=lambda fn, x, _e: (os.chmod(x, 0o666), fn(x)))
-    for i in range(tries):
-        claim, new = osp.join(pool, f'{i}-{name}.claim'), tempfile.mkdtemp(prefix=f'{i}-{name}.', suffix='.new', dir=pool)
-        with open(osp.join(new, 'owner'), 'w', encoding='utf-8') as fh:
-            fh.write(f'{os.getpid()} {pid_start(os.getpid())}')
-        for _ in range(2):
-            try:
-                os.rename(new, claim)   # atomic: a claim never exists without its owner
-                atexit.register(shutil.rmtree, claim, True)
-                slot = osp.join(pool, f'{i}-{name}')
-                if osp.isdir(slot):
-                    os.utime(slot)   # used this run: the prune keeps it
-                return slot
-            except OSError:
-                if not osp.isdir(claim) or live(claim):
-                    break
-                try:
-                    os.rename(claim, new + '.dead')   # its worker died: one taker wins the rename
-                except OSError:
-                    break
-                shutil.rmtree(new + '.dead', True)
-        shutil.rmtree(new, True)
-    return None
+def worker_slot():
+    """This xdist worker's test slot folder (kit_tests.py leases them: KIT_TESTS_SLOTS, one per worker gw<i>; _kit/test_slots.py), else None."""
+    dirs = [d for d in os.environ.get('KIT_TESTS_SLOTS', '').split(os.pathsep) if d]
+    m = re.fullmatch(r'gw(\d+)', os.environ.get('PYTEST_XDIST_WORKER', 'gw0'))
+    i = int(m.group(1)) if m else 0
+    return dirs[i] if i < len(dirs) else None
 
 
 def _slot_path(tmp_path_factory, name):
-    """The worker's slot: pooled across runs under kit_tests.py (KIT_TESTS_STORE's sibling), else one in this run's temp root."""
-    if name not in _SLOTS:
-        store = os.environ.get('KIT_TESTS_STORE')
-        _SLOTS[name] = (store and claim_slot(osp.join(osp.dirname(store), 'kit-test-slots'), name)) or \
-            osp.join(str(_run_root(tmp_path_factory)), f"kit-slot-{os.environ.get('PYTEST_XDIST_WORKER', 'main')}-{name}")
-    return _SLOTS[name]
+    """The worker's reused kit copy: <its test slot>/<name> (kept across runs), else one in this run's temp root."""
+    slot = worker_slot()
+    return osp.join(slot, name) if slot else \
+        osp.join(str(_run_root(tmp_path_factory)), f"kit-slot-{os.environ.get('PYTEST_XDIST_WORKER', 'main')}-{name}")
 
 
 @pytest.fixture
@@ -532,29 +466,19 @@ def fake_host(kit_env, monkeypatch):
 
 # ---- the tests area (py/conftest.py helpers in Python): git kit copy, GitLab-path host, the one test mysqld, linked kit, local test API
 _GIT_TEMPLATES = {}
-GIT_POOL_KEEP = 2   # pooled git templates kept per push value, idle ones pruned to it (a live run's always stay)
-GIT_POOL_LOOSE = 500   # a refreshed template past this many loose objects is built anew (each refresh adds a few)
+SLOT_COMMIT_ENV = {'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@t', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@t',
+                   'GIT_AUTHOR_DATE': '2026-01-01T00:00:00+0000', 'GIT_COMMITTER_DATE': '2026-01-01T00:00:00+0000'}   # one sha per tree: no new object per reset
+SLOT_KEEP_REFS = ('refs/heads/main', 'refs/heads/lw')   # lw: the slot's one linked worktree (git_kit.linked)
 
 
-def _git(kc, *a):
-    subprocess.run(['git', '-C', kc, *a], check=True, capture_output=True)
+def _git(kc, *a, env=None):
+    return subprocess.run(['git', '-C', kc, *a], check=True, capture_output=True, text=True, encoding='utf-8', env=env).stdout.strip()
 
 
-def _git_build(base, push, store=None, refresh=False, src=SRC):
-    """base/.claude (one commit on main) + the bare base/origin.git (pushed when push); refresh: base holds an older tree: only the changed
-    files written, the commit amended (git add rehashes only those) and force-pushed."""
-    kc = copy_kit(osp.join(base, '.claude'), src=src, store=store, refresh=refresh)
-    ident = ['-c', 'user.name=t', '-c', 'user.email=t@t']
-    if refresh:
-        _git(kc, 'add', '-A')
-        if subprocess.run(['git', '-C', kc, 'diff', '--cached', '--quiet'], capture_output=True).returncode:
-            _git(kc, *ident, 'commit', '-q', '--amend', '-m', 'feat: base')
-            if push:
-                _git(kc, 'remote', 'set-url', 'origin', osp.join(base, 'origin.git'))   # built under another name (<name>.new)
-                _git(kc, 'push', '-q', '-f', 'origin', 'main')
-                _git(kc, 'fetch', '-q', 'origin')
-        return
-    for a in (['init', '-q', '-b', 'main'], ['add', '-A'], [*ident, 'commit', '-q', '-m', 'feat: base'],
+def _git_build(base, push, src=SRC):
+    """base/.claude (one commit on main) + the bare base/origin.git (pushed when push): a run's own template outside kit_tests.py."""
+    kc = copy_kit(osp.join(base, '.claude'), src=src)
+    for a in (['init', '-q', '-b', 'main'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'feat: base'],
               ['repack', '-adq']):   # one pack, not ~560 loose objects in every git_kit copy
         _git(kc, *a)
     subprocess.run(['git', 'init', '-q', '--bare', osp.join(base, 'origin.git')], check=True, capture_output=True)
@@ -568,93 +492,63 @@ def _rm_tree(p):
     try:
         shutil.rmtree(p, onexc=lambda fn, x, _e: (os.chmod(x, 0o666), fn(x)))
     except OSError:
-        pass   # a file still held (antivirus, a child): the next pool call removes it
+        pass   # a file still held (antivirus, a child): the next build removes it
 
 
-def _loose_objects(base):
-    r = subprocess.run(['git', '-C', osp.join(base, '.claude'), 'count-objects'], capture_output=True, text=True)
-    return int(r.stdout.split()[0]) if r.returncode == 0 and r.stdout.split() else GIT_POOL_LOOSE + 1
+def _slot_git_build(base, objects):
+    """<slot>/git: .claude (git init, src's object store as its alternate: no object copied) + the bare origin.git (alternates: both
+    stores, a push copies nothing); the pristine config kept as .git/config.slot (written last: its presence = built)."""
+    _rm_tree(base)
+    kc, og = osp.join(base, '.claude'), osp.join(base, 'origin.git')
+    subprocess.run(['git', 'init', '-q', '-b', 'main', kc], check=True, capture_output=True)
+    subprocess.run(['git', 'init', '-q', '--bare', og], check=True, capture_output=True)
+    with open(osp.join(kc, '.git', 'objects', 'info', 'alternates'), 'w', encoding='utf-8', newline='\n') as fh:   # a CR ends the path
+        fh.write(objects.replace('\\', '/') + '\n')
+    with open(osp.join(og, 'objects', 'info', 'alternates'), 'w', encoding='utf-8', newline='\n') as fh:
+        fh.write(objects.replace('\\', '/') + '\n' + osp.join(kc, '.git', 'objects').replace('\\', '/') + '\n')
+    _git(kc, 'remote', 'add', 'origin', og)
+    shutil.copyfile(osp.join(kc, '.git', 'config'), osp.join(kc, '.git', 'config.slot'))
 
 
-def git_pool_template(pool, push, tree, runner, store=None, src=SRC):
-    """<pool>/<0|1 push>-<tree[:12]>: the git template of this tree, shared by the run's workers and later runs (rule-minimal-disk: a 12 MB full copy
-    per worker per run). Missing: an idle one is refreshed (only the changed files; a run's use marker <dir>.use.<runner pid> keeps its
-    template from refresh and prune), else built; at most GIT_POOL_KEEP per push value stay. One pool.lock holder at a time."""
-    import time
-    from mysqld import _FileLock
-    from _kit.proc import pid_alive, pid_start
-    os.makedirs(pool, exist_ok=True)
-    name = f'{int(bool(push))}-{tree[:12]}'
-    final, lock = osp.join(pool, name), _FileLock(osp.join(pool, 'pool.lock'))
-    for _ in range(3000):
-        if lock.try_take():
-            break
-        time.sleep(0.1)
-    else:
-        raise TimeoutError(f'{pool}: pool.lock held 300 s')
+def slot_git(slot, tree, push=False, src=SRC):
+    """The slot's git kit reset to tree (rule-minimal-disk: a 12 MB copy per test): config, refs, hooks back; main = one commit of tree
+    (checkout -f writes only files that differ, clean -ffdx drops the rest); origin.git emptied (push: main pushed and fetched). -> .claude"""
+    base = osp.join(slot, 'git')
+    kc, og = osp.join(base, '.claude'), osp.join(base, 'origin.git')
+    common = _git(src, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+    if not osp.isfile(osp.join(kc, '.git', 'config.slot')):
+        _slot_git_build(base, osp.join(common, 'objects'))
+    gd = osp.join(kc, '.git')
+    with contextlib.suppress(OSError):
+        os.remove(osp.join(gd, 'index.lock'))   # a killed test's
+    shutil.copyfile(osp.join(gd, 'config.slot'), osp.join(gd, 'config'))
+    for h in os.listdir(osp.join(gd, 'hooks')):
+        if not h.endswith('.sample'):
+            _force_remove(osp.join(gd, 'hooks', h))
     try:
-        mark = osp.join(pool, f'{name}.use.{runner}')
-        if not osp.isfile(mark):
-            with open(mark, 'w', encoding='utf-8') as fh:
-                fh.write(pid_start(runner))
-        live = set()
-        for n in os.listdir(pool):
-            if '.use.' in n:
-                with open(osp.join(pool, n), encoding='utf-8') as fh:
-                    start = fh.read().strip()
-                if pid_alive(n.rsplit('.', 1)[1], start):
-                    live.add(n.split('.use.')[0])
-                else:
-                    os.remove(osp.join(pool, n))
-            elif n.endswith('.new'):   # a build the lock holder never finished
-                _rm_tree(osp.join(pool, n))
-        idle = sorted((n for n in os.listdir(pool) if n.startswith(f'{int(bool(push))}-') and '.' not in n and n != name and n not in live),
-                      key=lambda n: os.stat(osp.join(pool, n)).st_mtime, reverse=True)
-        removed = False
-        if not osp.isdir(final):
-            built = False
-            if idle and _loose_objects(osp.join(pool, idle[0])) <= GIT_POOL_LOOSE:
-                try:
-                    os.rename(osp.join(pool, idle.pop(0)), final + '.new')
-                    removed = True
-                    _git_build(final + '.new', push, store, refresh=True, src=src)
-                    built = True
-                except (OSError, subprocess.CalledProcessError) as e:
-                    print(f'WARN git_pool_template: refresh of {name} failed, built anew: {e}', file=sys.stderr)
-                    _rm_tree(final + '.new')
-            if not built:
-                _git_build(final + '.new', push, store, src=src)
-            for i in range(5):   # a transient hold (antivirus) on a fresh file
-                try:
-                    os.rename(final + '.new', final)
-                    break
-                except OSError:
-                    if i == 4:
-                        raise
-                    time.sleep(0.2)
-        os.utime(final)
-        busy = sum(n.startswith(f'{int(bool(push))}-') and n != name for n in live)   # other live runs' templates count against the cap
-        for n in idle[max(0, GIT_POOL_KEEP - 1 - busy):]:
-            _rm_tree(osp.join(pool, n))
-            removed = True
-        if removed and store:
-            _protect_read_only(store)   # a removed link's chmod 0o666 was the shared store file's own
-        return final
-    finally:
-        lock.release()
+        sha = _git(kc, 'commit-tree', tree, '-m', 'feat: base', env={**os.environ, **SLOT_COMMIT_ENV})
+    except subprocess.CalledProcessError:   # a broken slot (its alternate moved, a torn build): built again once
+        _slot_git_build(base, osp.join(common, 'objects'))
+        sha = _git(kc, 'commit-tree', tree, '-m', 'feat: base', env={**os.environ, **SLOT_COMMIT_ENV})
+    _git(kc, 'checkout', '-q', '-f', '-B', 'main', sha)
+    for repo, keep in ((kc, SLOT_KEEP_REFS), (og, ())):
+        drop = [r for r in _git(repo, 'for-each-ref', '--format=%(refname)').splitlines() if r and r not in keep]
+        if drop:
+            subprocess.run(['git', '-C', repo, 'update-ref', '--stdin'], input=''.join(f'delete {r}\n' for r in drop).encode(), check=True, capture_output=True)   # bytes: text mode writes CRLF
+    _git(kc, 'clean', '-ffdxq')
+    _git(kc, 'worktree', 'prune')
+    if push:
+        _git(kc, 'push', '-q', 'origin', 'main')
+        _git(kc, 'fetch', '-q', 'origin')
+    return kc
 
 
 def _git_template(tmp_path_factory, push):
-    """The git kit template (one per push value): pooled across runs under kit_tests.py (KIT_TESTS_TREE + KIT_TESTS_RUNNER), else
-    built in the worker's temp: <base>/.claude (one commit on main) + the bare <base>/origin.git."""
+    """A run's own git kit template outside kit_tests.py (no test slot): <base>/.claude (one commit on main) + the bare <base>/origin.git."""
     if push not in _GIT_TEMPLATES:
-        store, tree, runner = (os.environ.get(k, '') for k in ('KIT_TESTS_STORE', 'KIT_TESTS_TREE', 'KIT_TESTS_RUNNER'))
-        if store and tree and runner.isdigit():
-            _GIT_TEMPLATES[push] = git_pool_template(osp.join(osp.dirname(store), 'kit-test-git'), push, tree, runner, store)
-        else:
-            base = str(tmp_path_factory.mktemp('git-kit-template'))
-            _git_build(base, push)
-            _GIT_TEMPLATES[push] = base
+        base = str(tmp_path_factory.mktemp('git-kit-template'))
+        _git_build(base, push)
+        _GIT_TEMPLATES[push] = base
     return _GIT_TEMPLATES[push]
 
 
@@ -669,17 +563,37 @@ def _protect_read_only(root):
 
 @pytest.fixture
 def git_kit(tmp_path, tmp_path_factory):
-    """New-GitKitCopy: factory git_kit(push=False) -> a kit copy as a git repo (one commit on main) with the bare origin.git next to it
-    (a copy of the template, origin re-pointed: no copy_kit, add or commit per test; read-only files (.py, git objects) hard-linked:
-    never write a kit .py in place, use temp + replace)."""
+    """New-GitKitCopy: factory git_kit(push=False) -> a kit as a git repo (one commit on main) with the bare origin.git next to it.
+    Under kit_tests.py: the worker's test slot checkout reset to the tree under test (slot_git), else a copy of the run's template.
+    One per test (the slot holds one). git_kit.linked(main) -> main's linked worktree '<..>/main kit wt/.claude' on branch lw at main's
+    HEAD (a slot keeps it across tests: reset, never added again). Never write a kit .py in place (template links): temp + replace."""
+    made, slot, tree = [], worker_slot(), os.environ.get('KIT_TESTS_TREE', '')
+
     def make(push=False):
-        base = tmp_path / 'gk'
-        tpl = _git_template(tmp_path_factory, push)
-        _protect_read_only(tpl)
-        shutil.copytree(tpl, base, copy_function=functools.partial(_link_or_copy, writable=False))
-        kc = str(base / '.claude')
-        subprocess.run(['git', '-C', kc, 'remote', 'set-url', 'origin', str(base / 'origin.git')], check=True, capture_output=True)
+        assert not made, 'git_kit: one git kit per test'
+        if slot and tree:
+            kc = slot_git(slot, tree, push)
+        else:
+            base = tmp_path / 'gk'
+            tpl = _git_template(tmp_path_factory, push)
+            _protect_read_only(tpl)
+            shutil.copytree(tpl, base, copy_function=functools.partial(_link_or_copy, writable=False))
+            kc = str(base / '.claude')
+            _git(kc, 'remote', 'set-url', 'origin', str(base / 'origin.git'))
+        made.append(kc)
         return kc
+
+    def linked(main):
+        lw = osp.join(osp.dirname(main), 'main kit wt', '.claude')
+        head = _git(main, 'rev-parse', 'HEAD')
+        if osp.isfile(osp.join(lw, '.git')):
+            _git(lw, 'checkout', '-q', '-f', '-B', 'lw', head)
+            _git(lw, 'clean', '-ffdxq')
+        else:
+            _rm_tree(osp.dirname(lw))
+            _git(main, 'worktree', 'add', '-q', '-B', 'lw', lw, head)
+        return lw
+    make.linked = linked
     return make
 
 

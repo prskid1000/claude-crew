@@ -227,19 +227,10 @@ def test_slot_kit_reuses_one_copy_and_resets_only_what_a_test_changed(tmp_path):
     assert osp.isdir(slot)
 
 
-def test_claim_slot_pools_slots_across_runs_and_takes_over_a_dead_claim(tmp_path):   # a run's slots were linked anew, then deleted
+def test_slot_kit_copy_matches_the_next_runs_template(tmp_path):   # a run's slots were linked anew, then deleted
     import shutil
-    from conftest import KitTemplate, claim_slot
-    pool = str(tmp_path / 'pool')
-    a, b = claim_slot(pool, 'kit'), claim_slot(pool, 'kit')
-    assert a != b and a.endswith('0-kit') and b.endswith('1-kit')
-    os.makedirs(osp.join(pool, '2-kit.claim'))
-    open(osp.join(pool, '2-kit.claim', str(2 ** 22 + 7)), 'w').close()   # a dead worker's claim
-    assert claim_slot(pool, 'kit').endswith('2-kit')
-    os.makedirs(osp.join(pool, '7-kit'))
-    os.utime(osp.join(pool, '7-kit'), (1, 1))   # unclaimed, idle for years: pruned by the next claim
-    claim_slot(pool, 'module')
-    assert not osp.exists(osp.join(pool, '7-kit')) and osp.isdir(osp.join(pool, '2-kit.claim'))
+    from conftest import KitTemplate
+    a = str(tmp_path / 'slot' / 'kit')
     src = tmp_path / 'src'
     src.mkdir()
     (src / 'a.json').write_text('{}', encoding='utf-8')
@@ -290,49 +281,120 @@ def test_store_link_writes_a_py_version_once(tmp_path):   # a run's templates wr
     assert not osp.exists(osp.join(store, key))
 
 
-def _pool_src(tmp_path):
-    """A tiny kit source repo for git_pool_template, and a git runner."""
+def _git_src(tmp_path):
+    """A tiny kit source repo (files staged, nothing committed) and a git runner -> (src, git, tree)."""
     import subprocess
     src = tmp_path / 'src'
     (src / 'kitlib').mkdir(parents=True)
     for f, t in (('a.md', 'a'), ('gone.md', 'x'), ('kitlib/b.json', '{}')):
         (src / f).write_text(t, encoding='utf-8')
-    git = lambda d, *a: subprocess.run(['git', '-C', str(d), *a], check=True, capture_output=True, text=True).stdout
+    git = lambda d, *a: subprocess.run(['git', '-C', str(d), *a], check=True, capture_output=True, text=True).stdout.strip()
     git(src, 'init', '-q')
     git(src, 'add', '-A')
-    return src, git
+    return src, git, git(src, 'write-tree')
 
 
 @pytest.mark.real   # real git
-def test_git_pool_template_reuses_a_tree_and_spares_a_live_one(tmp_path):   # a 12 MB git kit copy per worker per run
-    from conftest import git_pool_template
-    (src, git), pool, me, dead = _pool_src(tmp_path), str(tmp_path / 'pool'), str(os.getpid()), '999999999'
-    t1 = git_pool_template(pool, False, 'tree1', dead, src=str(src))
-    ino = os.stat(osp.join(t1, '.claude', 'a.md')).st_ino
-    assert git_pool_template(pool, False, 'tree1', me, src=str(src)) == t1 and os.stat(osp.join(t1, '.claude', 'a.md')).st_ino == ino   # reused as is
-    (src / 'a.md').write_text('a2', encoding='utf-8')
-    t2 = git_pool_template(pool, False, 'tree2', dead, src=str(src))
-    assert osp.isdir(t1) and osp.isdir(t2)   # t1 in use by a live run: never refreshed, a new one built
-    os.makedirs(osp.join(pool, '0-old'))
-    os.utime(osp.join(pool, '0-old'), (1, 1))
-    git_pool_template(pool, False, 'tree2', dead, src=str(src))
-    assert not osp.exists(osp.join(pool, '0-old')) and osp.isdir(t1) and osp.isdir(t2)   # idle past the cap pruned, the live one kept
-
-
-@pytest.mark.real   # real git
-def test_git_pool_template_refreshes_only_changed_files_and_moves_origin(tmp_path):
-    from conftest import git_pool_template
-    (src, git), pool = _pool_src(tmp_path), str(tmp_path / 'pool')
-    t1 = git_pool_template(pool, True, 'tree1', '999999999', src=str(src))
-    keep = os.stat(osp.join(t1, '.claude', 'kitlib', 'b.json')).st_ino
+def test_slot_git_resets_a_dirty_checkout_to_the_next_tree(tmp_path):   # a 12 MB git kit copy per test, 10.7 MB per worktree add
+    from conftest import slot_git
+    (src, git, t1), slot = _git_src(tmp_path), str(tmp_path / 'slot')
+    kc = slot_git(slot, t1, push=True, src=str(src))
+    og = osp.join(slot, 'git', 'origin.git')
+    assert git(kc, 'rev-parse', 'HEAD') == git(og, 'rev-parse', 'main') == git(kc, 'rev-parse', 'origin/main')
+    keep = os.stat(osp.join(kc, 'kitlib', 'b.json')).st_mtime_ns
+    (Path(kc) / 'a.md').write_text('dirty', encoding='utf-8')
+    (Path(kc) / 'new.txt').write_text('x', encoding='utf-8')
+    (Path(kc) / '.git' / 'hooks' / 'pre-commit').write_text('exit 1', encoding='utf-8')
+    git(kc, 'branch', 'extra')
+    git(kc, 'remote', 'remove', 'origin')
     (src / 'a.md').write_text('a2', encoding='utf-8')
     (src / 'gone.md').unlink()
     git(src, 'add', '-A')
-    k2 = osp.join(git_pool_template(pool, True, 'tree2', str(os.getpid()), src=str(src)), '.claude')
-    assert not osp.exists(t1) and os.stat(osp.join(k2, 'kitlib', 'b.json')).st_ino == keep and not osp.exists(osp.join(k2, 'gone.md'))   # refreshed, not rebuilt
-    head = git(k2, 'rev-parse', 'HEAD')
-    assert git(k2, 'show', 'HEAD:a.md') == 'a2' and git(k2, 'rev-list', '--count', 'HEAD').strip() == '1' and not git(k2, 'status', '--porcelain')
-    assert git(k2, 'rev-parse', 'origin/main') == head == git(osp.join(osp.dirname(k2), 'origin.git'), 'rev-parse', 'main')
+    t2 = git(src, 'write-tree')
+    assert slot_git(slot, t2, src=str(src)) == kc
+    assert (Path(kc) / 'a.md').read_text(encoding='utf-8') == 'a2' and not (Path(kc) / 'gone.md').exists() and not (Path(kc) / 'new.txt').exists()
+    assert os.stat(osp.join(kc, 'kitlib', 'b.json')).st_mtime_ns == keep   # an unchanged file is never written again
+    assert git(kc, 'for-each-ref', '--format=%(refname)') == 'refs/heads/main' and not git(og, 'for-each-ref')   # push=False: origin empty
+    assert not (Path(kc) / '.git' / 'hooks' / 'pre-commit').exists() and git(kc, 'remote') == 'origin' and not git(kc, 'status', '--porcelain')
+    head = git(kc, 'rev-parse', 'HEAD')
+    assert slot_git(slot, t2, src=str(src)) == kc and git(kc, 'rev-parse', 'HEAD') == head and git(kc, 'rev-list', '--count', 'HEAD') == '1'
+
+
+CONTEND = r'''
+import json, sys, time
+from _kit import test_slots
+kind, want, hold, out, rt = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), sys.argv[4], sys.argv[5]
+got = test_slots.acquire(kind, want, wait_minutes=1, say=lambda s: None, rt=rt, poll=0.05)
+rec = {'kind': kind, 'got': got, 'gotAt': time.time()}
+open(out, 'w').write(json.dumps(rec))
+time.sleep(hold)
+test_slots.release(got, rt=rt)
+open(out, 'w').write(json.dumps({**rec, 'freedAt': time.time()}))
+'''
+
+
+def _contender(tmp_path, rt, name, kind, want, hold):
+    import subprocess
+    env = {**os.environ, 'PYTHONPATH': osp.join(SRC, 'kitlib'), 'CLAUDE_RUNTIME': str(tmp_path / 'runtime'), 'KIT_PARAM_KITTESTS_SLOTS': '3'}
+    return subprocess.Popen([sys.executable, '-X', 'utf8', '-c', CONTEND, kind, str(want), str(hold), str(tmp_path / f'{name}.json'), rt], env=env)
+
+
+def _record(tmp_path, name, key, timeout=60):
+    end = time.time() + timeout
+    while time.time() < end:
+        with __import__('contextlib').suppress(OSError, ValueError):
+            r = json.loads((tmp_path / f'{name}.json').read_text())
+            if key in r:
+                return r
+        time.sleep(0.05)
+    raise AssertionError(f'{name}: no {key} in {timeout} s')
+
+
+@pytest.mark.real   # real processes contend for one pool
+def test_test_slots_serve_the_train_first_and_leave_nothing(tmp_path):   # owner 2026-12-09: the train never waits behind agent runs
+    rt = str(tmp_path / 'slots')
+    blocker = _contender(tmp_path, rt, 'blocker', 'agent', 3, 3)
+    b = _record(tmp_path, 'blocker', 'gotAt')
+    assert b['got'] == [1, 2]   # agent runs share all but one slot (3 slots)
+    agent = _contender(tmp_path, rt, 'agent', 'agent', 2, 0.2)
+    time.sleep(0.5)
+    train = _contender(tmp_path, rt, 'train', 'train', 3, 3)
+    t = _record(tmp_path, 'train', 'gotAt')
+    for p in (blocker, agent, train):
+        assert p.wait(60) == 0
+    b, a, t = (_record(tmp_path, n, 'freedAt') for n in ('blocker', 'agent', 'train'))
+    assert t['got'] == [3] and t['gotAt'] < b['freedAt']   # the kept slot: the train never waits behind agent runs
+    assert a['gotAt'] > t['freedAt'] and len(a['got']) == 2   # the earlier queued agent run waits while the train runs
+    ledger = osp.join(tmp_path, 'runtime', 'work', 'build-gate')   # the children's runtime
+    assert not [n for n in os.listdir(rt) if n.endswith('.json')] and not os.listdir(osp.join(rt, 'queue'))   # no lease or queue entry left
+    assert not osp.isdir(ledger) or not [f for f in os.listdir(ledger) if f.endswith('.json')]
+
+
+def test_test_slot_of_a_dead_runner_is_freed_after_the_grace(tmp_path, monkeypatch):
+    from _kit import test_slots
+    rt = str(tmp_path / 'slots')
+    os.makedirs(rt)
+    dead = {'slot': 1, 'kind': 'agent', 'pid': 2 ** 22 + 7, 'pidStart': '2020-01-01T00:00:00.0000000Z', 'at': '2020-01-01T00:00:00Z'}
+    (tmp_path / 'slots' / '1.json').write_text(json.dumps(dead), encoding='utf-8')
+    monkeypatch.setenv('KIT_PARAM_IDLE_GRACEMINUTES', '10')
+    assert 1 in test_slots.held(rt) and json.loads((tmp_path / 'slots' / '1.json').read_text())['graceLeft'] == 10   # its grace runs
+    o = json.loads((tmp_path / 'slots' / '1.json').read_text())
+    (tmp_path / 'slots' / '1.json').write_text(json.dumps({**o, 'seen': '2020-01-01T00:00:00.000Z'}), encoding='utf-8')   # first seen dead long ago
+    assert test_slots.held(rt) == {} and not (tmp_path / 'slots' / '1.json').exists()
+
+
+def test_test_slot_prune_drops_broken_extra_and_old_slots_never_a_leased_one(tmp_path):   # /tidy: a broken slot is rebuilt on its next lease
+    from _kit import paths, proc, test_slots
+    rt = tmp_path / 'slots'
+    for n in ('1', '2', '7', '0-kit'):
+        (rt / n / 'git' / '.claude' / '.git' / 'objects' / 'info').mkdir(parents=True)
+        (rt / n / 'git' / '.claude' / '.git' / 'objects' / 'info' / 'alternates').write_text(str(tmp_path / 'gone') + '\n', encoding='utf-8')
+    os.utime(rt / '0-kit', (1, 1))
+    (rt / '2.json').write_text(json.dumps({'slot': 2, 'kind': 'agent', 'pid': os.getpid(), 'pidStart': proc.pid_start(os.getpid()), 'at': paths.kit_stamp()}), encoding='utf-8')
+    gone = []
+    test_slots.prune(lambda p, why: gone.append((osp.basename(p), why)), rt=str(rt))
+    assert sorted(n for n, _ in gone) == ['0-kit', '1', '7'] and 'alternate object store' in dict(gone)['1'] and 'past kitTests.slots' in dict(gone)['7']
+    assert test_slots.lines(str(rt))[0].startswith('  test slot 2: agent')
 
 
 def test_run_temp_prunes_read_only_and_spares_a_live_run(kt, tmp_path, monkeypatch):   # read-only git objects kept 1.5 GB of run temps

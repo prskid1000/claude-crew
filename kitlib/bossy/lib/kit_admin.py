@@ -6,8 +6,8 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
 Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-304 org layer · L307-396 browser policy · L399-574 impact gate ·
-  L577-670 prepush · L673-831 land · L834-1437 land train · L1440-1558 weekly tests · L1561-1587 state lint ·
-  L1590-1643 precommit · L1646-1823 health verb"""
+  L577-670 prepush · L673-831 land · L834-1444 land train · L1447-1565 weekly tests · L1568-1594 state lint ·
+  L1597-1650 precommit · L1653-1830 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -1261,7 +1261,14 @@ class TrainStop(Exception):
 
 
 def train_test(wt, areas):
-    """Run the areas in chunks of kitTests.maxAreas (rule-full-near) through kit_tests.py's run slots; -> the failed ones (TrainStop: no result)."""
+    """Run the areas in chunks of kitTests.maxAreas (rule-full-near) through kit_tests.py; -> the failed ones (TrainStop: no result).
+    The train's turn holds the test slot queue (_kit/test_slots.py train_hold): agent runs wait between its chunks too."""
+    from _kit import test_slots
+    with test_slots.train_hold(test_slots.root(wt)):
+        return _train_chunks(wt, areas)
+
+
+def _train_chunks(wt, areas):
     areas, failed = list(areas), set()
     n = max(1, int(util.fparam('kitTests.maxAreas', 10)))
     for i in range(0, len(areas), n):
