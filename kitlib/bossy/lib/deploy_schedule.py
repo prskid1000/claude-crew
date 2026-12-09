@@ -339,8 +339,8 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
     lo_lines = [f"{'MANUAL, owner' if x['manual'] else 'UP-TO-DATE'} {x['name']} -> {x['target']}: {x['why']}"
                 f"{'; a person deploys it, then deploy record; it gates no agent target' if x['manual'] else '; left out'}" for x in left_out]
     if not items:
-        print('\n'.join(lo_lines + [f"deploy schedule: nothing for an agent to deploy to {', '.join(envs)}{' for ' + ', '.join(want) if want else ''} (repos[].deploys targets)"]))
-        return 2
+        print('\n'.join(lo_lines + [f"REFUSED deploy schedule: nothing for an agent to deploy to {', '.join(envs)}{' for ' + ', '.join(want) if want else ''}; check repos[].deploys targets"]))
+        return 1
     for i in items:
         for j in [j for j in items if j is not i and j['target'] == i['target']]:
             k = edges.get(f"{i['repo']}|{j['repo']}")

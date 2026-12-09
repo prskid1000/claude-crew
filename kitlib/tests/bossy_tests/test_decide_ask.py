@@ -38,6 +38,11 @@ def test_show_lists_one_decision(kit_env, monkeypatch, capsys):   # tidy-19: 33 
     assert decide.decide('show', id_='dec-zz') == 1 and 'no decision dec-zz' in capsys.readouterr().out
 
 
+def test_answer_refusal_exits_1(kit_env, monkeypatch, capsys):   # kitty-fix-15: a state refusal is REFUSED + exit 1, never usage 2
+    monkeypatch.setattr(decide, '_get', lambda d, i: {'id': i, 'kind': 'envfix', 'status': 'pending'})
+    assert decide.decide('answer', id_='dec-e', answer='A') == 1 and capsys.readouterr().out.startswith('REFUSED decide answer: dec-e is an ENV-FIX')
+
+
 def test_option_label_keeps_its_comma():
     named = cli.parse(decide.decide, ['ask', '-Options', 'A: waive, merge on CI: yes — x', 'B: keep — y'], 'decide')[1]
     assert decide.option_parts(named['options']) == ['A: waive, merge on CI: yes — x', 'B: keep — y']

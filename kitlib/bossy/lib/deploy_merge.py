@@ -95,8 +95,8 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         return 2
     dep = deps[0] if deps else {}
     if dep.get('target') == to and not dep.get('branch') and not dep.get('tag'):
-        print(f'deploy merge: deploys[] target {to} has no branch (kit.local.json repos[].deploys[].branch = the branch its CI deploys from): add it or pass -To <branch>; nothing merged')
-        return 2
+        print(f'REFUSED deploy merge: deploys[] target {to} has no branch (kit.local.json repos[].deploys[].branch = the branch its CI deploys from); add it or pass -To <branch>; nothing merged')
+        return 1
     if not from_:
         f0 = dep.get('from')
         from_ = (f0[0] if isinstance(f0, list) and f0 else f0) or ''   # deploys[].from: one repo, two products on different main lines
@@ -106,8 +106,8 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
             if len(ml) > 1 and tb in ml:
                 from_ = tb
             elif len(ml) > 1:
-                print(f"deploy merge: {rc.get('name')} has {len(ml)} main lines ({', '.join(ml)}): set repos[].deploys[].from for -To {to} or pass -From <branch>; nothing merged")
-                return 2
+                print(f"REFUSED deploy merge: {rc.get('name')} has {len(ml)} main lines ({', '.join(ml)}); set repos[].deploys[].from for -To {to} or pass -From <branch>; nothing merged")
+                return 1
             from_ = from_ or str(rc.get('target') or '')
         if not from_:
             h = util.git('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD', cwd=repo).out.strip()

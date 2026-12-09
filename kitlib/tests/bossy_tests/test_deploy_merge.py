@@ -98,6 +98,26 @@ def test_schedule_manual_target_gates_nothing(kit_env, kit_conf, capsys):
     assert ds.manual_why({'target': 'env-a', 'awsStack': 'stack-a', 'template': 'stack.yml'}) == ''
 
 
+def test_plan_lists_riding_mrs_tracked_or_not(kit_env, monkeypatch):
+    """deploy plan riding (opsy 2026-12-09): every MR of the first-parent log between the deploy branch and the pin, tracked or not."""
+    from bossy.lib import deploys, util
+    seen = []
+    log = ('\x1eMerge branch \'feat-a\' into \'main\'\n\nSee merge request grp/svc!12\n'
+           '\x1eFix the totals (#34)\n\n\x1eMerge pull request #56 from x/y\n\x1ePlain commit\n')
+    monkeypatch.setattr(util, 'git', lambda *a, cwd=None, **k: seen.append(a) or ExeResult(0, log, ''))
+    got = deploys.riding_mrs('svc', '/co', 'stage', 'abc123', {'svc!12'})
+    assert [(x['mr'], x['tracked']) for x in got] == [('svc!12', True), ('svc!34', False), ('svc!56', False)]
+    assert seen[0][:2] == ('log', '--first-parent') and seen[0][-1] == 'origin/stage..abc123'
+
+
+def test_config_refusals_exit_1(kit_env, kit_conf, capsys, tmp_path):
+    """A config or state refusal prints REFUSED <verb> and exits 1 (2 = usage only): deploy merge without a deploys[].branch, a schedule with nothing to deploy."""
+    from bossy.lib import deploy_merge as dm, deploy_schedule as ds
+    kit_conf({'repos': [{'name': 'svc', 'checkout': str(tmp_path), 'deploys': [{'target': 'env-a', 'awsStack': 'stack-a'}]}]})
+    assert dm.deploy_merge(repo=str(tmp_path), to='env-a') == 1 and capsys.readouterr().out.startswith('REFUSED deploy merge: deploys[] target env-a has no branch')
+    assert ds.schedule(['env-a'], [], [], [], [], '', '') == 1 and 'REFUSED deploy schedule: nothing for an agent' in capsys.readouterr().out
+
+
 def test_watch_skip_lifts_the_gate(kit_env, capsys):
     """deploy watch -Finished <name>=skipped -Note <why>: its consumer starts; recorded as skipped, never success."""
     import json, os.path as osp

@@ -48,7 +48,7 @@ Steps (evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`):
    run: `deploy run` marks it; else `-Finished <name>=success|failed`; nothing to deploy: `=skipped -Note <why>`);
    FAILED -> step 6 for that target only (its dependents HELD); never a
    self-written log or until loop. Restart by hand only via `bossy.py deploy restart -Env <target>` (re-checks busy right
-   before; REFUSED -> `decide ask`), never a bare one. `UNRESOLVED` (deploy merge conflict): stop that target, report its
+   before; NOT RUN -> `decide ask`), never a bare one. `UNRESOLVED` (deploy merge conflict): stop that target, report its
    worktree and files (the coordinator sends a devy: resolve + commit there, no push); handed back: the same `deploy merge`
    resumes it.
 5. **Verify** (every deploy): test env: `pokey.py deployed -Mrs <refs> -Detail` = DEPLOYED or N/A (MANUAL resolved);

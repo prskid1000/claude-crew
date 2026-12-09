@@ -5,7 +5,7 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest; the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L19 helpers · L300 intest · L650 deploy · L735 plan · L1091 run · L1153 restart · L1249 supervise"""
+Sections: L19 helpers · L300 intest · L650 deploy · L735 plan · L1133 run · L1195 restart · L1291 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -733,6 +733,43 @@ def deploy_running(to):
 
 
 # ---- plan: request, record, plan
+MR_OF_MERGE = re.compile(r'See merge request \S*?!(\d+)|^Merge pull request #(\d+)|\(#(\d+)\)$', re.M)
+
+
+def riding_mrs(repo, checkout, branch, pin, tracked):
+    """[{mr, tracked, subject}] of every MR a deploy of <branch> up to <pin> carries (first-parent log origin/<branch>..<pin>), tracked or not
+    (opsy 2026-12-09: untracked MRs riding in a pinned merge were found only by git log); None: the log failed."""
+    r = util.git('log', '--first-parent', '--format=%x1e%s%n%b', f'origin/{branch}..{pin}', cwd=checkout, timeout=60)
+    if r.code:
+        return None
+    out = []
+    for c in (r.out or '').split('\x1e'):
+        m = MR_OF_MERGE.search(c.strip())
+        ref = f"{repo}!{next(g for g in m.groups() if g)}" if m else ''
+        if ref and ref not in [x['mr'] for x in out]:
+            out.append({'mr': ref, 'tracked': ref in tracked, 'subject': c.strip().split('\n')[0][:100]})
+    return out
+
+
+def plan_riding(out_plan, repos, decision=''):
+    """Each plan target's riding MRs (riding_mrs per repos[].deploys row with a branch and a checkout); the pin: the word's commit, else origin/<from>."""
+    from bossy.lib.deploy_merge import decision_pin
+    try:
+        pin_c = (decision_pin(decision) or {}).get('commit') if decision else ''
+    except ValueError:
+        pin_c = ''
+    tracked = {_c(m) for t in jsonio.read_tracking()['tasks'].values() for m in _ls((t or {}).get('mrs'))}
+    for p in out_plan:
+        rides = []
+        for r in repos:
+            for d in [d for d in _ls(r.get('deploys')) if d.get('target') == p['target'] and d.get('branch') and r.get('checkout')]:
+                src = (_ls(d.get('from')) or [r.get('target') or ''])[0]
+                got = riding_mrs(str(r['name']), r['checkout'], d['branch'], pin_c or f'origin/{src}', tracked) if pin_c or src else None
+                rides += [x for x in got or [] if x['mr'] not in [y['mr'] for y in rides]]
+        if rides:
+            p['riding'] = rides
+
+
 def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_sec, decision=''):
     """Inspect or mutate persistent deploy plan items (`bossy.py plan`)."""
     dd = paths.kit_path('deploys', create=True)
@@ -944,6 +981,8 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
                   else 'WAIT' if nxt and util.now() < nxt else 'ASK')
         out_plan.append({'target': t, 'status': status, 'trigger': trigger, 'last': _hhmm_s(last), 'lastSource': src, 'windowHours': h, 'windowScope': win_scope,
                          'nextAllowed': _hhmm_s(nxt), 'mrs': batch, 'why': why, 'pending': [f"{q.get('run')} {q.get('at')}" for q in pend]})
+    if not fx:
+        plan_riding(out_plan, repos, decision)
     bm = _uniq([b['mr'] for p in out_plan for b in p['mrs'] if b.get('mr')])
     if bm and (fx or osp.exists(paths.kit_path('scope-log'))):
         if fx:
@@ -980,6 +1019,9 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         print(json.dumps(out_plan, indent=2, ensure_ascii=False))
         return
     print(markdown.format_doc('deploy-plan', plan_data(out_plan, host_err)))
+    for p in out_plan:
+        for x in p.get('riding') or []:
+            print(f"RIDING {p['target']} {x['mr']} {'tracked' if x['tracked'] else 'UNTRACKED'}: {x['subject']}")
 
 
 def _json_part(s):
@@ -1236,14 +1278,14 @@ def deploy_restart_ssh(t, d, service='', wait_minutes=20, recheck_seconds=120, u
         live = ' | '.join(l[5:] for l in got if l.startswith('LIVE='))
         if time.time() + recheck_seconds > end_at:
             nd = ', '.join(v for v in svcs if v not in done)
-            end(f"REFUSED deploy restart {t}: live work on {s.get('host')} after {wait_minutes} min ({live}); {f'restarted: {chr(44).join(done)}, not: ' if done else 'not restarted: '}{nd} (bossy.py decide ask)", 3)
+            end(f"NOT RUN deploy restart {t}: live work on {s.get('host')} after {wait_minutes} min ({live}); {f'restarted: {chr(44).join(done)}, not: ' if done else 'not restarted: '}{nd} (bossy.py decide ask)", 3)
         if live != busy_said:
             msg = f"BUSY {t}: live work on {s.get('host')} ({live}): re-check every {recheck_seconds} s (until {time.strftime('%H:%M', time.localtime(end_at))})"
             lines.append(msg)
             print(msg, file=sys.stderr)
         busy_said = live
         time.sleep(recheck_seconds)
-    end(f"REFUSED deploy restart {t}: live work on {s.get('host')} after {wait_minutes} min; not restarted: {', '.join(v for v in svcs if v not in done)} (bossy.py decide ask)", 3)
+    end(f"NOT RUN deploy restart {t}: live work on {s.get('host')} after {wait_minutes} min; not restarted: {', '.join(v for v in svcs if v not in done)} (bossy.py decide ask)", 3)
 
 
 # ---- supervise: inTest moves, the cached plan, deploy words

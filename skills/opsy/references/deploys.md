@@ -11,7 +11,8 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
 - The coordinator records the yes (`bossy.py decide record -Gate deploy -Item <env> -Source chat|askuser`) and spawns `opsy`
   with its id (router R7), which runs these steps at once, end to end, no question back:
 
-1. `bossy.py deploy plan -Env <env>`: every session's merged-not-deployed MRs for that env.
+1. `bossy.py deploy plan -Env <env> [-Decision <word>]`: every session's merged-not-deployed MRs for that env; `riding`
+   (text: `RIDING` lines): every MR between the deploy branch and the pin (first-parent log), tracked or UNTRACKED: report the untracked.
 2. Deploy per the org's deploy rules. A deploy branch changes only through a deploy MR:
    - `deploy merge -Repo <checkout> -To <env> -Mr -Mrs <refs> -Decision <id>` pushes `<deploy.branchPrefix, deploy/><env>`
      (one per env, reused; a repo with two rows in one env, e.g. two UIs: `-To <row branch>`, pushes
@@ -22,7 +23,7 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
    - `-Commit <sha>` deploys one commit of the source branch (never a hand-pushed pin branch). Never a push to the deploy
      branch (`-Push` there refused, the guard denies it) or a release-job trigger.
    - A service restart by hand only through `deploy restart -Env <target>` (busy check re-run on the host right before it;
-     REFUSED -> `decide ask`), never a bare service restart. ssh rows: `ssh.manager` systemd | docker | pm2 | custom
+     NOT RUN: host busy -> `decide ask`), never a bare service restart. ssh rows: `ssh.manager` systemd | docker | pm2 | custom
      restartCmd, `ssh.sudo`, `ssh.key` (else `deploy.ssh.key`: a personal path, kit.personal.local.json); awsStack:
      `ecsService` (`ecsCluster`): a new ECS deployment; laneApk: the app stopped on phones free or leased by -Agent, never
      another holder's; a row's `command.restart` wins over its kind.
