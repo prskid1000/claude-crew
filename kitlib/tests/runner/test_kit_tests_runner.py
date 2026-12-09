@@ -56,8 +56,15 @@ def test_wide_runs_refused_without_kit_tests_wide(kt, monkeypatch):
     agent = {'KIT_TESTS_WIDE': '1', 'CLAUDECODE': '1', 'KIT_DECISION': 'dec-full'}
     for rec, ok in (({'by': 'owner', 'answer': 'yes'}, True), ({'by': 'owner', 'answer': 'no'}, False), ({'by': 'kitty-1', 'answer': 'yes'}, False),
                     ({'by': 'owner', 'answer': 'yes', 'item': 'other'}, False), ({'by': 'owner', 'answer': 'yes', 'answeredAt': '2020-01-01T00:00:00Z'}, False)):
-        monkeypatch.setattr(decide, '_get', lambda d, i, r=rec: {'item': 'full-suite', 'status': 'answered', 'answeredAt': paths.kit_stamp(), **r} if i == 'dec-full' else None)
+        monkeypatch.setattr(decide, '_get', lambda d, i, r=rec: {'item': 'full-suite', 'gate': 'other', 'status': 'answered', 'answeredAt': paths.kit_stamp(), **r} if i == 'dec-full' else None)
         assert (kt.refuse_wide(True, '', 0, False, env=agent) == '') is ok, rec
+    from crafty.lib import guard_localenv as gl   # the guard: only a kit run passes on the yes; an agent never records it
+    hook = {'hook': {'agent_id': 'a-1'}}
+    monkeypatch.setattr(decide, '_get', lambda d, i: {'item': 'full-suite', 'gate': 'other', 'status': 'answered', 'answeredAt': paths.kit_stamp(), 'by': 'owner', 'answer': 'yes'} if i == 'dec-full' else None)
+    assert gl.check_full_tests({**hook, 'cmd': 'KIT_DECISION="dec-full" KIT_TESTS_WIDE=1 python kitlib/tests/kit_tests.py --full'}) is None
+    for cmd in ('KIT_DECISION=dec-full python crafty.py check -AllTests', 'KIT_DECISION=dec-nope KIT_TESTS_WIDE=1 python kitlib/tests/kit_tests.py --full',
+                'python kitlib/bossy/bossy.py decide record -Gate other -Item full-suite -Question q -Answer yes -Source chat'):
+        assert 'rule-full-near' in gl.check_full_tests({**hook, 'cmd': cmd}), cmd
     assert kt.refuse_wide(True, '', 0, False, env={'KIT_TESTS_WIDE': '1'}) == '' and kt.refuse_wide(False, '', 2, False, env={}) == ''
     assert 'refused' in kt.refuse_wide(False, '', 99, False, env={'KIT_TESTS_WIDE': '1', 'CLAUDECODE': '1'})   # never an agent session's
     assert kt.refuse_wide(True, '', 0, False, env={'KIT_TESTS_WIDE': 'idle', 'CLAUDECODE': '1'}) == ''   # the idle run's

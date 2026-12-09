@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L21-106 helpers · L109-153 ask · L156-181 list · L184-252 answer · L255-278 wait · L281-417 record · L420-540 check ·
-  L543-588 verb"""
+Sections: L21-106 helpers · L109-153 ask · L156-181 list · L184-252 answer · L255-278 wait · L281-418 record · L421-541 check ·
+  L544-589 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -311,8 +311,9 @@ def full_suite_word(did):
     """rule-full-near: did names a person's yes to a full suite (decide record -Gate other -Item full-suite) in the last 12 h (tidy-24: an owner-approved run was refused)."""
     o = _get(paths.kit_path('decisions'), did) if re.fullmatch(r'[\w.-]+', str(did or '')) else None
     at = util.parse_at((o or {}).get('answeredAt'))
-    return bool(o and o.get('item') == 'full-suite' and o.get('status') == 'answered' and not re.search(_crew_rx(), str(o.get('by') or ''))
-                and not re.match(NEG_RX, str(o.get('answer') or '')) and at and util.now().timestamp() - at.timestamp() < 12 * 3600)
+    age = util.now().timestamp() - at.timestamp() if at else -1
+    return bool(o and o.get('item') == 'full-suite' and o.get('gate') == 'other' and o.get('status') == 'answered' and o.get('source') != 'rule'
+                and not re.search(_crew_rx(), str(o.get('by') or '')) and not re.match(NEG_RX, str(o.get('answer') or '')) and 0 <= age < 12 * 3600)
 
 
 def _withdraw(d, a, crew):

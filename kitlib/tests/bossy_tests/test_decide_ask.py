@@ -55,8 +55,9 @@ def test_buildy_runs_each_debate_turn_itself():
     r = json.loads(out.stdout)
     assert r['id'] == 'dec-9' and [c[1] for c in r['calls']] == ['debate-start:a', *[f'debate:a~{t}' for t in ['A0', 'B0', 'A1', 'B1', 'revy1', 'revy2']], 'debate-ask:a']
     assert all("debate brief -File 'D:/k/debates/debate-x.json'" in c[2] for c in r['calls'][1:-1])
-    out = subprocess.run(['node', '-', osp.join(wf, 'buildy.js'), 'always'], input=DEBATE_JS, capture_output=True, text=True, timeout=60)   # mode always: a -Run suffix per later debate
-    assert [re.search(r'-Run (\S+)', c[2]).group(1) for c in json.loads(out.stdout)['calls'] if c[1] == 'debate-start:a'] == ['r1', 'r1-2'], out.stderr
+    out = subprocess.run(['node', '-', osp.join(wf, 'buildy.js'), 'always'], input=DEBATE_JS, capture_output=True, text=True, timeout=60)   # mode always: every debate starts -Always, on the run
+    assert [re.search(r'-Run (r1 -Always)', c[2]) is not None for c in json.loads(out.stdout)['calls'] if c[1] == 'debate-start:a'] == [True, True], out.stderr
+    assert '-Always' not in r['calls'][0][2]
     for name in ['buildy/p6-ship.js', 'buildy/p3-prompts.js', 'testy.js', 'tidy.js']:   # no workflow prompt asks an agent to start agents
         assert not re.search(r'(?i)Agent tool|moderate|spawn', open(osp.join(wf, name), encoding='utf-8').read()), name
 
@@ -79,6 +80,8 @@ def test_debate_turns_record_rows_and_verdict(kit_env, tmp_path, capsys):
     assert bugbrief.debate('put', file=f, side='revy', round_=1, json_=json.dumps({'recommend': 'A', 'why': "user's w", 'settleBy': 't'})) == 0
     assert len(r2 := sees('revy', 2)) == 3 and r2[-1]['settleBy'] == 't'
     assert bugbrief.debate('put', file=f, side='revy', round_=2, json_=json.dumps({'recommend': 'B', 'why': 'w', 'test': 't -> ok'})) == 0
+    st = dict(run='r-deb', item='I-1', question='q?', options=['A: x', 'B: y'], why='low confidence')   # 1 debate per run, unless -Owner or -Always
+    assert [bugbrief.debate('start', **st), bugbrief.debate('start', **st), bugbrief.debate('start', always=True, **st)] == [0, 1, 0]
     assert json.load(open(f, encoding='utf-8'))['verdict'] == {'recommend': 'B', 'why': 'w', 'test': 't -> ok'}
     assert bugbrief.debate('put', file=f, side='A', round_=2, json_='{}') == 2 and bugbrief.debate('put', file=f, json_='no') == 2
     # the printed put line runs in bash as printed: forward-slash path

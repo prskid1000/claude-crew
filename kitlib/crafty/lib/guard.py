@@ -548,7 +548,7 @@ class _Guard(_FileRules, _CommandRules):
                 with open(rf, 'w', encoding='utf-8', newline='') as fh:
                     fh.write(''.join(x + os.linesep for x in keep))
                 # a repeat leads with the exact rewrite (tidy-24: 981 repeats in one session)
-                eg = re.search(r'\be\.g\.\s+(.+?)(?=\s+\((?:base-tool|script-fault|rule)\b|$)', why)
+                eg = re.search(r'\be\.g\.\s+(.+?)(?=\s+\((?:base-tool|script-fault|rule) [\w-]+)', why)
                 instead = f'send exactly this instead: {eg.group(1)}' if eg else ''
                 if rn >= 3 or rr >= 3:
                     m = re.search(r'\buse (.+?), e\.g\.', why, re.I)
@@ -557,7 +557,7 @@ class _Guard(_FileRules, _CommandRules):
                     why = f'kit guard STOP: {seen} and never passes: do not send another like it; {instead or f"use {use}"}. {why}'
                 elif instead and (rn >= 2 or rr >= 2):
                     why = f'kit guard: denied again; {instead}. {why}'
-                if rr == 5:   # once per streak: the coordinator steps in
+                if rr == 5 and _s(h.get('agent_id')):   # once per streak: the coordinator steps in (the main session is the coordinator)
                     from crafty.lib import supervise_report
                     supervise_report.send_board_msg('guard', 'coordinator', f"guard: agent {_s(h.get('agent_id')) or 'main'} (session {_s(h.get('session_id'))}) "
                                                     f"sent 5 calls in a row that {tag.group(0)[1:] if tag else 'one rule'} denies; stop it or give it the rewrite: {why[:600]}", 'rule', f'guard-{rule}')

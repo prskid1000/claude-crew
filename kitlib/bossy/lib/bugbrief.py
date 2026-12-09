@@ -158,7 +158,7 @@ def _ps(v):
 
 @cli.whole('options')
 def debate(action: Literal['start', 'brief', 'put', 'ask'] = None, *, file='', run='', agent='coordinator', item='', question='', options: list = None,
-           why='owner', owner=False, side: Literal['A', 'B', 'revy'] = 'A', round_: int = 0, json_=''):
+           why='owner', owner=False, always=False, side: Literal['A', 'B', 'revy'] = 'A', round_: int = 0, json_=''):
     """Orchestrate structured debate review across options and return summary lines."""
     d_dir = osp.join(paths.kit_path('decisions', create=True), 'debates')
     os.makedirs(d_dir, exist_ok=True)
@@ -172,12 +172,12 @@ def debate(action: Literal['start', 'brief', 'put', 'ask'] = None, *, file='', r
     if action == 'start':
         opts = [o.strip() for x in options or [] for o in re.split(r',(?=\s*[AB]\s*:)', str(x)) if o.strip()]
         if not (item and question and len(opts) == 2 and re.match(r'(?i)^A\s*:', opts[0]) and re.match(r'(?i)^B\s*:', opts[1])):
-            print('usage: debate start -Item <item> -Question "<q>" -Options "A: <label>","B: <label>" [-Run <run>] [-Agent <id>] [-Why <trigger>] [-Owner]')
+            print('usage: debate start -Item <item> -Question "<q>" -Options "A: <label>","B: <label>" [-Run <run>] [-Agent <id>] [-Why <trigger>] [-Owner] [-Always]')
             return 2
         own = owner or why == 'owner'
         had = [x for x in util.read_json_files(d_dir) if run and x.get('run') == run and not x.get('owner')]
-        if had and not own:
-            print(f"REFUSED debate start: run {run} had its debate ({had[0].get('id')}); 1 per run unless the owner asks (-Owner): ask A/B with decide ask")
+        if had and not own and not always:   # -Always: steps.buildy.debate always (tidy-24: REFUSED on a later round)
+            print(f"REFUSED debate start: run {run} had its debate ({had[0].get('id')}); 1 per run unless the owner asks (-Owner) or steps.buildy.debate is always (-Always): ask A/B with decide ask")
             return 1
         id_ = task_items.new_name('debate', question, d_dir, 16)
         f = osp.join(d_dir, f'{id_}.json')

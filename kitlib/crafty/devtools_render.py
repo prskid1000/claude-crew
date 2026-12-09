@@ -501,7 +501,7 @@ def wave_mode(m):
 def keep_appended(path, new):
     """A re-render keeps what the wave appended to the contracts file: rule changes and decide ask blocks (tidy-24: a re-render dropped them)."""
     old, rc = '', r'(?m)^#+ Rule changes during the wave.*\n'
-    with contextlib.suppress(OSError), open(path, encoding='utf-8') as fh:
+    with contextlib.suppress(OSError, UnicodeDecodeError), open(path, encoding='utf-8') as fh:
         old = fh.read()
     if (m := re.search(rc, old)) and (n := re.search(rc, new)):
         return new[:n.end()] + old[m.end():]
