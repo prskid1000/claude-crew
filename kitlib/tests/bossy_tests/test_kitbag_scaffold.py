@@ -115,6 +115,10 @@ def test_bundle_check_flags_and_rebuilds_stale(kc):
     kb(kc, 'bundle')
     one = text(kc, 'workflows/testy.js')
     assert kb(kc, 'bundle', '--check').returncode == 0 and one.index('// shared test marker') < one.index('// ---- args:')
+    with open(Path(kc, 'workflows', '_shared', 'prelude.js'), 'a', encoding='utf-8') as fh:   # a second marker would grow every refill: refused
+        fh.write('// ---- more: x\n')
+    kb(kc, 'bundle')
+    assert text(kc, 'workflows/testy.js') == one and 'STALE workflows/_shared/prelude.js: holds 2' in kb(kc, 'bundle', '--check').stdout
 
 
 def test_port_target_names_a_missing_function(tmp_path):
