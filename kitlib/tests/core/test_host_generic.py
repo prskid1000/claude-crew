@@ -250,6 +250,53 @@ def test_devtools_spec_merges(kit, tmp_path):   # retro 2026-12-05: a new D2 ove
     assert ([x for x in r.stdout.splitlines() if x in ('True', 'False')] or [r.stderr[-300:]])[-1] == 'True'
 
 
+
+DEVTOOLS_GATES = r'''
+import importlib.util, json, os, sys
+sys.path[:0] = [KIT + '/kitlib', KIT + '/kitlib/crafty']
+import devtools as d
+def plug(n):
+    sp = importlib.util.spec_from_file_location('t_' + n, f'{KIT}/kitlib/crafty/adapters/{n}.py')
+    m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m); m.DT = d
+    return m
+pc, pf = plug('precheck'), plug('proof')
+cfg0 = d.cfg
+d.cfg = lambda k, df=None: [r'^Customer-visible change: (Yes|No)\b'] if k == 'mr.requiredLines' else cfg0(k, df)
+d._mr_task = lambda *a: ''
+bl = pc.merge_loop_gap({'description': 'Summary'}, 'g/r', '7', '')
+ok = pc.merge_loop_gap({'description': 'Summary\nCustomer-visible change: No'}, 'g/r', '7', '')
+lp = lambda t: (True, '')
+lp.last = {'dir': TMP + '/gone', 'head': 'abc1234'}
+d.local_pass, d.OVERRIDE, d.kitlog = lp, '', (lambda *a: None)
+gone = pc.finish_lint_gap('T1')
+lp.last = {'dir': TMP, 'head': 'abc1234'}
+closed = pc.finish_lint_gap('T1')
+d.OVERRIDE = 'owner word'
+passed = pc.finish_lint_gap('T1')
+d.state_read = lambda f: {'cases': {'checks': [{'id': 'C1', 'channel': 'ui'}]}}
+spec = TMP + '/s.json'
+json.dump({'checks': [{'id': 'C1'}, {'id': 'C2'}, {'id': 'C3', 'channel': 'api'}, {'id': 'C4', '_del': True}]}, open(spec, 'w'))
+miss = pf.new_checks_without_channel('T1', spec)
+d.task_index = lambda tid, fn: fn({})
+try:
+    d.cases_cmd(['round', 'T1']); rnd = ''
+except SystemExit as e:
+    rnd = str(e)
+print('BL', 'precheck BODY-LINES' in bl and bl.endswith('NOT_MERGED') and ok == '')
+print('FIN', 'not readable' in closed and passed == '' and gone == '')
+print('CH', miss == ['C2'])
+print('RND', 'no case result in round 1' in rnd)
+'''
+
+
+def test_devtools_merge_finish_cases_gates(kit, tmp_path):   # retro tidy-22: !7113 merged without its body line; finish skipped SECRET/LINT; empty rounds; unset channels
+    code = f'KIT, TMP = {str(kit)!r}, {tmp_path.as_posix()!r}\n' + DEVTOOLS_GATES
+    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
+                       env=clean_env(str(tmp_path / 'home')), timeout=60)
+    got = [x for x in r.stdout.splitlines() if x.split(' ')[0] in ('BL', 'FIN', 'CH', 'RND')]
+    assert got == ['BL True', 'FIN True', 'CH True', 'RND True'], r.stdout[-600:] + r.stderr[-600:]
+
+
 # ---- tracker outbox on any tracker adapter
 def _outbox(kit_env, monkeypatch):
     from _kit import adapters

@@ -5,7 +5,7 @@ import json, os.path as osp, shutil, sys
 from typing import Literal
 
 from _kit.cli import aliases
-from _kit.jsonio import read_json, write_atomic
+from _kit.jsonio import read_json, read_text, write_atomic
 from _kit.paths import kit_stamp
 
 # ---- rows: a row's keys: testy.js CHECKS_SCHEMA + the keys the workflow adds (kitbag lint RESULT-KEYS keeps them in step)
@@ -24,14 +24,19 @@ def use_retry_results(d):
 
 # ---- results: patch | hold
 @aliases(code=['Item'])
-def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', why='', summary='', env_fix='', results='results.json'):
-    """Record a held.json marker or apply a delta patch ({set, add, top}) to results.json under <run_dir>/<code>."""
+def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='', why='', summary='', env_fix='', results='results.json'):
+    """Record a held.json marker or apply a delta patch ({set, add, top}; -Patch '<json>' or -File <json file>: a long patch passes the
+    7000-char command cap) to results.json under <run_dir>/<code>; then the prose limits finalize refuses on print as PROSE lines."""
     d = osp.join(run_dir, code)
     if action == 'hold':   # supervise + workers read it; the time is the script's
         write_atomic(osp.join(d, 'held.json'), json.dumps({'code': code, 'held': why, 'envFix': json.loads(env_fix) if env_fix else None, 'summary': summary,
                                                            'at': kit_stamp()}, indent=2, ensure_ascii=False))
         return f'held {code}: {why}'
-    p = json.loads(patch or '{}') or {}
+    if file and patch:
+        raise RuntimeError('results patch: -Patch or -File, not both; nothing written')
+    if file and not osp.isfile(file):
+        raise RuntimeError(f'results patch: no -File {file}; nothing written')
+    p = json.loads((read_text(file) if file else patch) or '{}') or {}
     if not isinstance(p, dict):
         raise RuntimeError('results patch refused: -Patch is a JSON object { set, add, top, force }; nothing written')
     f = osp.join(d, osp.basename(results))
@@ -78,4 +83,10 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', why=''
             seen[c['id']] = c
     r.update(p.get('top') or {})
     write_atomic(f, json.dumps(r, indent=2, ensure_ascii=False))
-    return f"patched {code}: {len(set_ids)} changed, {len(add)} added, {len(r.get('checks') or [])} checks"
+    from pokey.lib.finalize import prose_now
+    try:
+        pr = prose_now(run_dir, code, osp.basename(results))
+    except Exception as e:   # a report that cannot render here: finalize -Check still runs it
+        pr = [f'not checked ({type(e).__name__}: {e})']
+    return '\n'.join([f"patched {code}: {len(set_ids)} changed, {len(add)} added, {len(r.get('checks') or [])} checks"]
+                     + [f'PROSE {x} (finalize refuses it: fix it now)' for x in pr])

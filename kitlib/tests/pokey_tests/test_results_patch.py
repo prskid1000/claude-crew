@@ -25,6 +25,17 @@ def test_patch_refuses_cut_text_and_dropped_evidence(tmp_path):
     assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'evidence': []}}, 'force': True}))
 
 
+def test_patch_file_and_prose_at_patch_time(tmp_path):   # tidy-22: long inline patches were refused (7000 chars); prose failed only at finalize
+    rd = _run(tmp_path)
+    (tmp_path / 'run.json').write_text(json.dumps({'title': 'r', 'items': [{'code': 'T1', 'subtasks': []}]}), encoding='utf-8')
+    pf = tmp_path / 'p.json'
+    pf.write_text(json.dumps({'set': {'X3': {'observed': 'list sorted [basis] Note: audit row kept ' + 'and the row moved down one place ' * 20}}}), encoding='utf-8')
+    out = results('patch', run_dir=rd, code='T1', file=str(pf))
+    assert out.startswith('patched T1: 1 changed') and 'PROSE ' in out and 'observed' in out
+    with pytest.raises(RuntimeError, match='not both'):
+        results('patch', run_dir=rd, code='T1', file=str(pf), patch='{}')
+
+
 def test_finalize_counts_what_patch_wrote(tmp_path):   # testy-intest 2026-12-09: a patched FAIL was published as failed 0, closed
     from pokey.lib.finalize import result_counts, results_hash
     rd = _run(tmp_path)
@@ -52,6 +63,14 @@ def test_prepare_refuses_unknown_target_group(tmp_path):   # testy-17: group 'te
     with pytest.raises(RuntimeError, match='no qa.targets.no-such-group-zz group'):
         list(_prepare(job, False, ''))
     assert not (tmp_path / 'testy-x').exists()
+
+
+def test_prepare_group_resolves_by_deployment():   # testy-17: group 'test' (no rules) marked MRs live on hm-staging NO-TARGET
+    from pokey.lib.prepare import deploy_group, live_target
+    rows = {'rm-st': [{'mr': 'a!1', 'state': 'N/A', 'detail': 'n/a for rm-st'}], 'hm-st': [{'mr': 'a!1', 'state': 'DEPLOYED'}], 'x': [{'mr': 'a!1', 'state': 'NOT-DEPLOYED'}]}
+    dep = lambda mrs, t: rows[t]
+    assert live_target(['a!1'], ['rm-st', 'x', 'hm-st'], dep) == 'hm-st' and live_target(['a!1'], ['rm-st', 'x'], dep) == ''
+    assert deploy_group('test') and not deploy_group('local') and not deploy_group('no-such-group-zz')
 
 
 def test_finalize_bug_area_from_tested_task():   # lessons 2026-12-02/05: a new [Bug] got no naming key

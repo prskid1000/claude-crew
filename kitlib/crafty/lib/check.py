@@ -1,10 +1,10 @@
-"""crafty check: gated stack steps (step runners, Use-Lock coordination, and E2E lane helpers).
+"""crafty check: gated stack steps (step runners, Use-Lock coordination, and E2E lane helpers); a kit checkout: -Step test runs pytest on -Tests.
 Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|build|format|migrations] [-Tests t] [-Files f] [-AllTests]
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L19 lock · L69 repo · L148 python env · L208 e2e lanes · L310 e2e · L509 migrations · L540 steps
 """
-import datetime as dt, json, os, os.path as osp, re, time
+import datetime as dt, json, os, os.path as osp, re, sys, time
 from typing import Literal
 
 from _kit import cli, paths
@@ -542,6 +542,17 @@ TC_RX = r'^\s*(def test_|class \w+\(.*TestCase\)|import (unittest|pytest)|from (
 FREE_RC = (3, 4, 5, 124, 130, 137, 143)   # gate / unrun / kill: no stamp
 
 
+def kit_stack(d):
+    """A kit checkout (kitlib/tests/pytest.ini up from d) has no .claude-stack.json: -Step test runs its pytest files through the gate."""
+    x = osp.abspath(d)
+    while not osp.isfile(osp.join(x, 'kitlib', 'tests', 'pytest.ini')):
+        if osp.dirname(x) == x:
+            return None
+        x = osp.dirname(x)
+    ini = osp.join(x, 'kitlib', 'tests', 'pytest.ini')   # never the kit copies under .runtime
+    return {'stack': 'kit', 'dir': x, 'deps': [], 'commands': {'test': f'"{sys.executable}" -X utf8 -m pytest -q -p no:randomly -c "{ini}" --rootdir "{osp.dirname(ini)}" {{tests}}'}}
+
+
 def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'test', 'e2e', 'build', 'format', 'migrations'] = 'quick', tests='',
           files='', all_tests: bool = False, since='', show: bool = False, touched: bool = False, real_angular: bool = False, force: bool = False,
           lane=''):
@@ -555,6 +566,9 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
         st, dd = find_stack(dd)
     except (LookupError, FileNotFoundError) as e:
         cli.fail('Check', str(e))
+    st = st or (kit_stack(dd) if step == 'test' else None)   # other kit steps: refused, never an empty pass
+    if st and st['stack'] == 'kit' and (all_tests or not tests):
+        cli.fail('Check', 'a kit checkout: -Step test needs -Tests <files>; the whole suite runs only through kitlib/tests/kit_tests.py (rule-full-near)')
     if not st:
         cli.fail('Check', f'No known stack under {dd} (up to the git root): add a .claude-stack.json')
         raise SystemExit(1)   # fail exits; keeps st non-None below

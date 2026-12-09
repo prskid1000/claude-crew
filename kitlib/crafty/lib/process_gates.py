@@ -3,7 +3,7 @@ devtools.py process_gate is the python twin of process_gate. process.gates.<gate
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: crafty gate (keep_free_gb), bossy decide (rec_list, word_block,
 format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16 steps · L64 gate · L241 process docs · L389 waits · L412 api budget · L464 deploy words
+Sections: L16 steps · L64 gate · L254 process docs · L402 waits · L425 api budget · L477 deploy words
 """
 import contextlib, datetime as dt, glob, importlib.util, json, os, os.path as osp, re, subprocess, time
 
@@ -105,6 +105,19 @@ def commit_style(repo, message):
         return '' if re.search(cs, sj) else f"subject '{sj}' misses repos[].commitStyle '{cs}' (-ProseOk does not pass it)"
     except re.error:
         return f"repos[].commitStyle '{cs}' is no valid regex: fix kit.local.json"
+
+
+def commitlint_why(d, message):
+    """The repo's own commitlint (a config + node_modules/.bin/commitlint in d) on the message: '' or its type-enum finding (no tool: '')."""
+    from _kit.proc import run_exe
+    if re.match(r'^(wip|chore\(wip\))[:(]', str(message)) or not (glob.glob(osp.join(d, 'commitlint.config.*')) + glob.glob(osp.join(d, '.commitlintrc*'))):
+        return ''
+    exe = osp.join(d, 'node_modules', '.bin', 'commitlint.cmd' if os.name == 'nt' else 'commitlint')
+    r = run_exe(exe, [], timeout=60, cwd=d, stdin=str(message)) if osp.isfile(exe) else None
+    if not r or r.code <= 0 or r.code == 127:   # missing tool or a timeout: the repo's commit-msg hook stays the gate
+        return ''
+    why = [' '.join(x.split()) for x in f'{r.out}\n{r.err}'.splitlines() if re.match(r'^\s*✖.*\[type-enum\]', x)]   # the module prefix only
+    return f"the repo's commitlint rejects the subject's type ({why[0]}): use a type its type-enum lists" if why else ''   # a crashed tool (bad config): no finding
 
 
 def commit_marker(repo, d, code):

@@ -296,3 +296,20 @@ def test_live_writes_keep_bash_escaped_quotes_whole():
     assert not denied(patch, live)   # 2026-12-08: '\'' split the note into shell words (; ... /media/x.jpg)
     assert denied('echo x > notes/zz-probe.md', live)
     assert denied("printf %s $'\\'\\'' > notes/zz-probe.md; echo 'done ok'", live)   # an ANSI-C $'..' quote ends there: the write is real
+
+
+def test_truncating_write():   # 2026-12-09: open(p,'wb').write(<expr>) emptied envy verbs.py when <expr> raised
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    bad = ["open(p,'wb').write(t.replace(a, b))", "open(os.path.join(d, 'v.py'), 'wb').write(x)", "open(p, mode='w+b').write(x)"]
+    ok = ["t = open(p).read()", "with open(p, 'wb') as fh: fh.write(new)", "open(p, 'ab').write(x)", "open(p, 'rb').read()"]
+    assert all('py-truncate' in (gs.py_truncating_write(c) or '') for c in bad) and not any(gs.py_truncating_write(c) for c in ok)
+    sf = lambda raw: gs.check_script_faults({'raw': raw, 'hook': {'tool_name': 'Bash'}}) or ''
+    assert 'py-truncate' in sf(f'python -X utf8 -c "{bad[0]}"') and 'py-truncate' in sf(f"python -X utf8 - <<'EOF'\n{bad[0]}\nEOF")
+    assert 'py-truncate' not in sf(f'python -X utf8 kitlib/crafty/crafty.py wt commit -Message "guard: denies {bad[0]}"')   # a message quoting it is data
+
+
+def test_inline_cap_names_a_tool_the_role_has():   # tidy-22: revy (no Write) was told "Write, then run the file"
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    raw = "python -X utf8 - <<'EOF'\n" + 'print(1)\n' * 30 + 'EOF'
+    msg = {t: gs.check_base_tools({'raw': raw, 'hook': {'tool_name': 'Bash', 'agent_type': t, 'tool_input': {'command': raw}}}) or '' for t in ('revy', 'kitty')}
+    assert gs.agent_writes(None) and 'crafty.py gate' in msg['revy'] and 'Write, then run' not in msg['revy'] and 'Write, then run' in msg['kitty']

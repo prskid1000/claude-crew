@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L17 helpers · L123 evidence · L173 guards · L315 check · L501 entry · L596 publish"""
+Sections: L17 helpers · L123 evidence · L173 guards · L329 check · L515 entry · L610 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -218,6 +218,20 @@ def _prose_where(mp, found, top=5):
 def _prose_run(run_dir):
     from _kit.os_ import prose_check
     return [f for pf in (f'{run_dir}/run.json', f'{run_dir}/bugs.json') if osp.exists(pf) for f in _quiet(prose_check, 'result-note', path=pf)]
+
+
+def prose_now(run_dir, code, results='results.json'):
+    """results patch: the prose limits finalize refuses on (result-note fields, the report's words / bullets), early; no run.json or item: []."""
+    run, d = read_json(f'{run_dir}/run.json'), osp.join(run_dir, code)
+    item = next((i for i in L((run or {}).get('items') if isinstance(run, dict) else None) if isinstance(i, dict) and s(i.get('code')) == code), None)
+    res = read_json(osp.join(d, results))
+    if not item or not isinstance(res, dict):
+        return []
+    ev = osp.join(d, 'evidence')
+    files = [{'name': n} for n in sorted(os.listdir(ev))] if osp.isdir(ev) else []
+    x = {'d': d, 'code': code, 'item': item, 'res': res, 'run': run, 'results': results, 'date': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%d'),
+         'title': s(run.get('title')) or osp.basename(run_dir)}
+    return _prose(x, files, {})
 
 
 def _known_bad(item, checks):

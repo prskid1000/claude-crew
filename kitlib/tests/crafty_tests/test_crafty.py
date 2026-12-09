@@ -154,6 +154,22 @@ def test_wt_commit_secret_and_env(module_kit, outer):
     assert (outer / 'strict.txt').read_text().strip() == '1'
 
 
+def test_commitlint_module_prefix(tmp_path):   # retro tidy-22: a hook with `|| true` let a subject without the module prefix in
+    why = kitfn('crafty.lib.process_gates', 'commitlint_why', 'crafty')
+    (tmp_path / 'commitlint.config.js').write_text('module.exports = {};\n')
+    b = tmp_path / 'node_modules' / '.bin'
+    b.mkdir(parents=True)
+    (b / 'fake.py').write_text("import sys\nm = sys.stdin.read()\nprint('x' if m.startswith('a/b: ') else '✖   type must be one of [a/b] [type-enum]')\n"
+                               "sys.exit(0 if m.startswith('a/b: ') else 1)\n", encoding='utf-8')
+    if os.name == 'nt':
+        (b / 'commitlint.cmd').write_text(f'@"{sys.executable}" -X utf8 "%~dp0fake.py"\r\n')
+    else:
+        (b / 'commitlint').write_text(f'#!/bin/sh\nexec "{sys.executable}" -X utf8 "$(dirname "$0")/fake.py"\n')
+        os.chmod(b / 'commitlint', 0o755)
+    got = [why(str(tmp_path), m) for m in ('mod: website tools', 'a/b: website tools', 'wip: mod tools')]
+    assert "rejects the subject's type (✖ type must be one of [a/b] [type-enum])" in got[0] and got[1:] == ['', '']
+
+
 def test_precommit_strict(module_kit, outer, monkeypatch):
     line = kitfn('crafty.lib.process_gates', 'precommit_strict_line', 'crafty')
     flag = kitfn('crafty.lib.process_gates', 'supervise_flags_precommit_strict', 'crafty')
@@ -329,6 +345,14 @@ def test_sweep_keeps_the_deploy_merge_worktree(tmp_path, monkeypatch):
 
 
 # ---- gate / check
+def test_check_kit_stack(tmp_path):   # retro tidy-22: check refused a kit worktree (no .claude-stack.json)
+    ks = kitfn('crafty.lib.check', 'kit_stack', 'crafty')
+    (tmp_path / 'kitlib' / 'tests').mkdir(parents=True)
+    (tmp_path / 'kitlib' / 'tests' / 'pytest.ini').write_text('[pytest]\n')
+    hit = ks(str(tmp_path / 'kitlib'))
+    assert hit['stack'] == 'kit' and hit['dir'] == str(tmp_path) and '-m pytest' in hit['commands']['test']
+
+
 def test_gate_runs(module_kit, tmp_path):
     sd = tmp_path / 'stack-only'
     sd.mkdir()

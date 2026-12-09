@@ -1,7 +1,7 @@
 """pokey prepare: create a test-only run directory from a job (run.json, lead-notes.md skeleton, Left out); -RunDir: print it;
 -Wait: detached once per job text. Usage: verb `prepare` (pokey.py VERBS). Last line RUN <run JSON>.
 Exit codes: 0 ok (WAITING too) · 1 crash · 2 usage.
-Sections: L14 guide doc · L115 deploy rows · L397 wait"""
+Sections: L14 guide doc · L115 deploy rows · L420 wait"""
 import json, os, os.path as osp, re, shutil, subprocess, sys, time
 
 from _kit import paths
@@ -151,6 +151,21 @@ def waits_on_not_live(tid, tk, target, dep_fn=deployed_rows):
     return out
 
 
+def deploy_group(name):
+    """A qa.targets group the settings document for deployed envs (qa.targets.<name>, not local): its items may resolve by deployment."""
+    desc = read_json(osp.join(paths.KITLIB, 'bossy', 'settings.desc.json'), {}) or {}
+    return name != 'local' and f'qa.targets.{name}' in (desc.get('desc') or {})
+
+
+def live_target(mrs, targets, dep_fn=None):
+    """The first target where every MR is live (DEPLOYED / N/A / MANUAL, one DEPLOYED, not all N/A for another target); none: ''."""
+    for t in targets:
+        dep = (dep_fn or deployed_rows)(mrs, t)
+        if not other_target(dep) and not split_live_parts(dep)['notLive'] and any(re.match(r'^DEPLOYED', str(r.get('state') or ''), re.I) for r in dep):
+            return t
+    return ''
+
+
 def other_target(dep):
     """Return True when all deploy rows are N/A and at least one explicitly cites another target ('n/a for <t>')."""
     rows = [r for r in dep or [] if r]
@@ -202,8 +217,11 @@ def _prepare(job, job_file, job_base):
     nz = lambda v: [x for x in (v if isinstance(v, list) else [v]) if x]
     new_run_id = lambda kind: naming_next(kind, str(jb.get('name') or ''))
     target = str(jb['target'])
-    if not setting(f'qa.targets.{target}', None) and not resolve_target((read_json(targets_file(), {}) or {}).get('targets'), target):   # testy-17: group 'test' made every MR NO-TARGET
-        raise RuntimeError(f"prepare: target '{target}' is no targets.local.json entry and no qa.targets.{target} group: name an env, or add the group (kit.local.json); nothing created")
+    tlist, by_deploy = (read_json(targets_file(), {}) or {}).get('targets') or {}, []
+    if not setting(f'qa.targets.{target}', None) and not resolve_target(tlist, target):   # testy-17: group 'test' made every MR NO-TARGET
+        by_deploy = [t for t in tlist if deploy_group(target) and resolve_target(tlist, t) and not target_local_env(t)]
+        if not by_deploy:
+            raise RuntimeError(f"prepare: target '{target}' is no targets.local.json entry and no qa.targets.{target} group: name an env, or add the group (kit.local.json); nothing created")
     # <testy-id> -> testy-<name words>; a date placeholder or a leading '-': the testy run name, never a date
     if m := re.search(r'<(?P<k>[a-z]+)-id>', str(jb['runFolder']), re.I):
         jb['runFolder'] = re.sub(r'<[a-z]+-id>', new_run_id(m.group('k')).replace('\\', '\\\\'), str(jb['runFolder']), flags=re.I)
@@ -320,6 +338,11 @@ def _prepare(job, job_file, job_base):
             it['target'] = str(hit.get('target') or '')
             if hit.get('localEnv'):
                 it['localEnv'] = str(hit['localEnv'])
+        elif by_deploy:   # a documented group with no rules: the first deployed target holding every MR
+            it['target'] = live_target(mrs, by_deploy)
+            if not it['target']:
+                out(f"not live on any of {', '.join(by_deploy)} (qa.targets.{target} has no rules: the deployed targets were tried)")
+                continue
         else:
             it['target'] = target
             if job_local is None:

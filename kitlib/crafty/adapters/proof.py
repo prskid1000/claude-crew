@@ -1,14 +1,14 @@
 # Usage: loaded by devtools.py from adapters/ (a plugin); its verb: python -X utf8 devtools.py proof <task> [--impact | --preflight [<results.json>] [--json]] | --branch <b> --impact | selftest · matrix-scope [<task>] --dir <wt> [--json]. Exit codes: 0 ok · 1 gaps · 2 usage.
 """Proof plugin (testing.md "Proof"): each goal (cases spec check) proven on its own channel, and the impact map before code.
 Wraps devtools.py: finish's builtin:testingDocs gate, auto_merge (`merge <wt> <iid> --head <sha>`: the reviewed head), mr_create (a non-Draft MR), render_cases (goals: proof + impact sections),
-cases_cmd (`cases result ... viewport=<WxH> hit=PASS|FAIL`; `cases add` warns), cases_fill_checks (a filled check gets a channel).
+cases_cmd (`cases result ... viewport=<WxH> hit=PASS|FAIL`; `cases add` refuses a new check without a channel, warns on other gaps), cases_fill_checks (a filled check gets a channel).
 crafty.py wt commit runs `proof --branch <b> --impact` (refuses a non-WIP commit on a task branch without the map).
 Gates on only when process.gates.finish = builtin:testingDocs. Config: qa.testerViewport {web, mobile} (1366x768, 390x844);
 qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs no localEnv services[].aiStack);
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16 gaps · L202 wraps · L301 matrix scope · L399 preflight · L628 verb"""
+Sections: L16 gaps · L202 wraps · L315 matrix scope · L413 preflight · L642 verb"""
 import json, os, re, sys
 
 DT = None
@@ -242,6 +242,18 @@ def wrap_render(orig):
     return run
 
 
+def new_checks_without_channel(tid, spec_file):
+    """cases add: ids of the spec's checks with no channel of their own or on the stored check (a delete needs none); unreadable spec: []."""
+    try:
+        with open(spec_file, encoding='utf-8-sig') as fh:
+            spec = json.load(fh)
+    except (OSError, ValueError):
+        return []   # cases add names the bad file itself
+    old = {str(g.get('id')): g for g in ((DT.state_read(DT.task_file(tid)) or {}).get('cases') or {}).get('checks') or [] if isinstance(g, dict)}
+    return [str(g.get('id')) for g in (spec.get('checks') or [] if isinstance(spec, dict) else []) if isinstance(g, dict) and not g.get('_del')
+            and str(g.get('channel') or (old.get(str(g.get('id'))) or {}).get('channel') or '').lower() not in CHANNELS]
+
+
 def wrap_cases(orig):
     """Wrap devtools `cases` generation with proof-token and run validation."""
     def run(a):
@@ -250,6 +262,8 @@ def wrap_cases(orig):
             a = [a[1], a[0]] + a[2:]   # cases <task> <verb>: as devtools.py swaps it
         kv = dict(VIEW.match(x).groups() for x in a[4:] if VIEW.match(x)) if a[:1] == ['result'] and len(a) > 3 else {}
         was = ((DT.state_read(DT.task_file(a[1])) or {}).get('cases') or {}).get('preflight') if a[:1] == ['add'] and len(a) > 1 and '--replace' not in a else None
+        if a[:1] == ['add'] and len(a) > 2 and on() and (miss := new_checks_without_channel(a[1], a[2])):   # site-java: 23 checks added unset, PROOF blocked later
+            raise SystemExit(f'cases add {a[1]}: check(s) {", ".join(miss)} need "channel": ui | api | job | ai (how a tester sees it). Nothing was written.')
         rc = orig([x for x in a if not (kv and VIEW.match(x))])
         if rc == 0 and isinstance(was, dict):
             DT.task_index(a[1], lambda x: pf_union(was, x.get('cases') or {}))

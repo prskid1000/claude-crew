@@ -26,7 +26,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L43 config · L82 run · L170 tracker · L360 process · L589 git host · L662 scope · L768 MR · L996 merge · L1331 docs ·
-  L1572 publish · L2157 render · L2817 spec · L3376 plugins · L3391 selftest · L4140 CLI
+  L1572 publish · L2157 render · L2819 spec · L3378 plugins · L3393 selftest · L4142 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -2418,14 +2418,14 @@ def cases_cmd(a):
       cases round T1 --fix 1a2b3c4 --bugs none
       cases render T1 ai"""
     verbs = ('add', 'result', 'round', 'render', 'show', 'clear')
-    if a and a[0] in ('--help', '-h', 'help'):   # 47 of 61 usage errors (2026-11-18..21) were help asks: usage, exit 0
+    if a and a[0] in ('--help', '-h', 'help'):   # most usage errors were help asks: usage, exit 0
         print(cases_cmd.__doc__)
         return 0
-    if len(a) >= 2 and a[0] not in verbs and a[1] in verbs:   # cases <task> <verb> ...: the common swapped form
+    if len(a) >= 2 and a[0] not in verbs and a[1] in verbs:   # cases <task> <verb>: swapped
         a = [a[1], a[0]] + list(a[2:])
     if len(a) < 2 or a[0] not in verbs:
         print(cases_cmd.__doc__, file=sys.stderr)
-        near = difflib.get_close_matches(a[0].lower(), verbs, 1, 0.5) if a and a[0] not in verbs else []   # retro 2205: 30 usage errors
+        near = difflib.get_close_matches(a[0].lower(), verbs, 1, 0.5) if a and a[0] not in verbs else []
         print(f'did you mean: cases {near[0]} (see its example above)' if near else f'cases {a[0]} needs <task> first (example above)' if a and a[0] in verbs else 'cases <verb> <task> ...: verbs ' + ', '.join(verbs), file=sys.stderr)
         return 2
     verb, tid, rest = a[0], a[1], a[2:]
@@ -2475,6 +2475,8 @@ def cases_cmd(a):
             new['cases'][0]['ran'] = n
         if verb == 'round':
             ran = [k for k in c.get('cases') or [] if k.get('result') and k.get('ran', n) == n]   # only cases run this round
+            if not ran:   # no empty round
+                raise SystemExit(f'cases round {tid}: no case result in round {n} (cases result first). Nothing was written.')
             cnt = {}
             for k in ran:
                 w = str(k['result']).split()[0].upper()
@@ -2482,19 +2484,19 @@ def cases_cmd(a):
             c = merge_spec(c, {'rounds': [{'round': n, 'date': time.strftime('%Y-%m-%d'), 'cases': ', '.join(k['id'] for k in ran),
                                            'result': ', '.join(f'{v} {w}' for w, v in cnt.items()), 'bugs': opt.get('bugs') or 'none',
                                            'fix': opt.get('fix') or '', 'retest': opt.get('retest') or '',
-                                           # retro tidy-20261124-03: a 7-round loop showed no cause per round
+                                           # a cause per round (retro tidy-20261124-03)
                                            'failed': '; '.join(f"{k['id']}: {k['result']}" for k in ran if str(k['result']).upper().startswith('FAIL'))}]})
         else:
-            if verb == 'add':   # a shared task: one wave agent never rewrites another's title or ids
+            if verb == 'add':   # a shared task: never another agent's title or ids
                 old_of = lambda k, i: next((x for x in c.get(k) or [] if isinstance(x, dict) and str(x.get('id')) == str(i)), None)
                 dup = [f'{k} {e.get("id")}' for k in ('cases', 'checks', 'qualities', 'unchanged') for e in new.get(k) or [] if isinstance(e, dict) and not e.get('_del')   # a delete is no rewrite
                        and (o := old_of(k, e.get('id'))) and any(o.get(f) != v for f, v in e.items() if f != 'by')]
-                if dup and '--replace' not in rest:   # retro: an existing id was overwritten silently
+                if dup and '--replace' not in rest:   # never a silent overwrite
                     raise SystemExit(f'cases add: {", ".join(dup)} exist(s) with other values: a new id for a new case, or --replace to change it. Nothing was written.')
                 own_spec(c, new, '--replace' in rest)
             c = merge_spec(c, new)
         gaps = cases_gaps(c)
-        if not gaps and verb in ('add', 'result'):   # the qa.matrix gap now, not first at finish (4 late refusals, retro 2026-11-22)
+        if not gaps and verb in ('add', 'result'):   # the qa.matrix gap now, not at finish
             mgap = next((g for g in case_gaps(render_cases(c, 'ai', tid)) if g.startswith('UI cases miss qa.matrix')), '')
         x['cases'] = c
     task_index(tid, change)

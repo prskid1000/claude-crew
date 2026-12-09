@@ -249,7 +249,7 @@ def _py(*a, timeout=300):
 def _commit(o):
     from _kit.config import setting, split_list
     from _kit.os_ import prose_check
-    from crafty.lib.process_gates import commit_marker, commit_style, set_commit_env
+    from crafty.lib.process_gates import commit_marker, commit_style, commitlint_why, set_commit_env
     from crafty.lib.scope import scope_outside
     from crafty.lib.stack_presets import test_runners
     d = resolve_wt(o.dir)
@@ -326,7 +326,7 @@ def _commit(o):
     if pf and not o.prose_ok and not wip:
         _err(f"commit refused: {len(pf)} prose finding(s): rewrite the message (same facts), or -ProseOk '<why>' for a format the brief fixes: {'; '.join(map(str, pf))}")
     if not is_merge:
-        csw = commit_style(co, msg)
+        csw = commit_style(co, msg) or commitlint_why(d, msg)   # a hook that ignores commitlint (|| true) let a wrong prefix in
         if csw:
             _err(f'commit refused: {csw}')
         sc = _py(DEVTOOLS, 'precheck', '--staged', '--dir', d)   # secrets and task ids never enter a commit

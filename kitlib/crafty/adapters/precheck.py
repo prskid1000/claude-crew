@@ -13,7 +13,7 @@ docs changed since) · PROOF (devtools.py proof <task> gaps) · BEHIND (target c
 ID-COMMENT (added comments, log messages, changelog lines matching mr.commentIds; unset: none) · BODY-LINES (each mr.requiredLines regex
 has a body line; unset: none) · SECRET (gitleaks, else key patterns) · LINT (lint_changed.py on changed lines + typecheck); a check in
 repos[].ownChecks (the repo's own commit hook) is skipped. --staged: SECRET + ID-COMMENT on the staged diff (wt commit). devtools.py
-finish runs SECRET, ID-COMMENT, LINT on its loop checkpoint's worktree.
+finish runs SECRET, ID-COMMENT, LINT on its loop checkpoint's worktree (its loop head when the worktree moved on); devtools.py merge refuses BODY-LINES.
 --kind dev-env (crafty ship.md "Dev-env change"; also read from the task's track record, onMerged closed): DOCS and PROOF off, DEFAULTS
 on (a removed line of a code / config file with a string, number, flag or name its hunk's added code no longer holds = a changed
 default: no dev-env change; a heuristic that fails closed: a rename or a refactor is flagged too).
@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38 rules · L352 diff checks · L531 context · L701 verb · L766 selftest · L925 areas"""
+Sections: L38 rules · L352 diff checks · L531 context · L713 verb · L778 selftest · L938 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -633,7 +633,11 @@ def loop_gap(tid, gdir, base, head):
 
 
 def merge_loop_gap(m, proj, iid, worktree):
-    """devtools.py merge: NOT_MERGED text when the LOOP rule refuses the MR head; '' when no task, it passes or --override (logged)."""
+    """devtools.py merge: NOT_MERGED text when BODY-LINES (every MR) or the LOOP rule refuses it; LOOP: '' when no task, it passes or --override (logged)."""
+    body = str(m.get('description') or m.get('body') or '').replace('\r\n', '\n')   # an MR merged without its required line; its body was fixed nowhere after (2026-12-09)
+    bl = r_body_lines({'body': body, 'requiredLines': [str(x) for x in DT.cfg('mr.requiredLines', None) or [] if str(x).strip()]})
+    if bl and DT.step('steps.policy.precheck.BODY-LINES', DT.CFG) == 'block':
+        return f'!{iid}: precheck BODY-LINES: {bl[0][1]} -> {bl[0][2]} (devtools.py mr), merge again; a merged MR body is not fixed later\nNOT_MERGED'
     if str(DT.NO_DOCS).lower().startswith('dev-env'):   # the claim that passed the docs gate is checked here, never taken on word (no override)
         tgt, ok = f'origin/{m.get("target_branch") or "main"}', bool(worktree and os.path.isdir(worktree))
         if bad := r_defaults({'kind': 'dev-env', 'diff': diff_u0(worktree, f'{tgt}...{m.get("sha") or "HEAD"}') if ok else ''}):
@@ -653,17 +657,25 @@ def merge_loop_gap(m, proj, iid, worktree):
 
 def finish_lint_gap(tid):
     """devtools.py finish: SECRET, ID-COMMENT and LINT of the worktree the task's loop checkpoint names (-Dir) as one refusal line;
-    '' when they pass, are off by policy or no worktree is recorded (a warning)."""
+    '' when they pass, are off by policy or no worktree is recorded or left (a warning: a finish after the merge). A worktree that
+    moved on: the loop head itself is checked; unreadable there: refused (site-look 2026-12-09 skipped them), --override '<why>' logged."""
     ok, ev = DT.local_pass(tid)
     last = getattr(DT.local_pass, 'last', None) or {}
     wt, hd = str(last.get('dir') or ''), str(last.get('head') or '')
     if not (wt and os.path.isdir(wt)):
-        print(f'[finish] {tid}: no worktree on its loop checkpoint (-Dir): precheck SECRET / LINT not run here', file=sys.stderr)
+        print(f'[finish] {tid}: no worktree on its loop checkpoint (-Dir) or it is gone: precheck SECRET / LINT not run here', file=sys.stderr)
         return ''
+    head = 'HEAD'
     if hd and subprocess.run(['git', '-C', wt, 'merge-base', '--is-ancestor', hd, 'HEAD'], capture_output=True).returncode:
-        print(f'[finish] {tid}: {wt} holds another branch now (loop head {hd[:8]} not in HEAD): precheck SECRET / LINT not run here', file=sys.stderr)
-        return ''
-    c = diff_facts(wt, f'origin/{DT.target_of(wt) or "main"}', 'HEAD')
+        if not subprocess.run(['git', '-C', wt, 'cat-file', '-e', f'{hd}^{{commit}}'], capture_output=True).returncode:
+            head = hd   # the worktree holds another branch now: the loop head's own diff
+        elif DT.OVERRIDE:
+            DT.kitlog('calls', 'finish-lint-override', {'task': tid, 'dir': wt, 'head': hd, 'reason': DT.OVERRIDE})
+            return ''
+        else:
+            return (f'precheck SECRET / LINT not run: loop head {hd[:8]} is not readable in {wt} (another branch now) -> '
+                    'record the loop checkpoint again with -Dir <the branch worktree>, or --override "<why>" (logged)')
+    c = diff_facts(wt, f'origin/{DT.target_of(wt) or "main"}', head)
     bad = [x for x in r_secret(c) + r_id_comment(c) + r_lint(c) if DT.step(f'steps.policy.precheck.{x[0]}', DT.CFG) == 'block']
     return '; '.join(f'precheck {code}: {p} -> {fix}' for code, p, fix in bad)
 
@@ -881,8 +893,9 @@ def selftest():
     hid = [default_changes('diff --git k.py k.py\n--- k.py\n+++ k.py\n@@ -1 +1 @@\n-TIMEOUT = 30\n+TIMEOUT = 60\n'), default_changes('diff --git a/k.jks b/k.jks\nBinary files a/k.jks and b/k.jks differ\n')]
     ex('DEFAULTS: a diff whose header names no file (diff.noprefix) and a replaced binary fail closed', all(len(x) == 1 for x in hid) and hid[1][0][0] == 'k.jks')
     # devtools.py merge runs the LOOP rule too (2026-11-26: a merge passed while precheck refused LOOP); an owner word passes
-    mt, lf, gt, g = DT._mr_task, loop_facts, git, globals()
+    mt, lf, gt, g, cf = DT._mr_task, loop_facts, git, globals(), DT.cfg
     try:
+        DT.cfg = lambda k, df=None: None if k == 'mr.requiredLines' else cf(k, df)   # an org's required lines: no BODY-LINES on these bodiless MRs
         DT._mr_task, g['loop_facts'] = (lambda *a: 'T1'), (lambda t: (None, '', ''))
         none = merge_loop_gap({'sha': 'abc'}, 'g/r', '7', '')
         g['loop_facts'] = lambda t: (True, 'PASS owner word: ship', 'old1234')
@@ -901,7 +914,7 @@ def selftest():
         fnd, DT.NO_DOCS = merge_loop_gap({'sha': 'abc'}, 'g/r', '7', os.getcwd()), nd
         ex("merge --no-docs 'dev-env ...': a changed default or an unread diff -> NOT_MERGED naming DEFAULTS, kept defaults merge; a foundation reason runs no DEFAULTS", 'precheck DEFAULTS' in chg and chg.endswith('NOT_MERGED') and kept == '' and 'DEFAULTS' in unread and fnd == '')
     finally:
-        DT._mr_task, g['loop_facts'], g['git'] = mt, lf, gt
+        DT._mr_task, g['loop_facts'], g['git'], DT.cfg = mt, lf, gt, cf
     flg, g['finish_lint_gap'] = finish_lint_gap, (lambda t: 'precheck SECRET: 1 added line(s) look like a secret: a.ts:3 AWS key -> move it')
     try:
         DT.finish('T1', '-')

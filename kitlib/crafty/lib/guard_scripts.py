@@ -2,11 +2,11 @@
 script-faults (owner 2026-11-25): agents' commands that fail the same way again and again (python -c through a .bat shim, bash -n
 failures, shell -Command payloads that do not parse, Git Bash /x arguments, bare java tools, case-clashing agent scripts, decide wait
 under timeout, /tmp in python / node code, sed -i on .py, cd to a missing folder, python -c opening a missing file or key or importing a
-module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref).
+module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref, open(p, 'wb').write(<expr>) emptying p first).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L27 helpers · L422 json walk · L1006 edits · L1047 commands · L1357 agent id · L1401 reads · L1453 base tools"""
+Sections: L27 helpers · L422 json walk · L1006 edits · L1047 commands · L1372 agent id · L1416 reads · L1468 base tools"""
 import base64
 import glob
 import json
@@ -1035,7 +1035,7 @@ def script_edit(path, tool_input):
             return None   # the tool itself refuses a missing old_string
         new = new.replace(o, nw) if ed.get('replace_all') else new[:at] + nw + new[at + len(o):]
     if is_py:
-        return py_script_miss(path, new)
+        return (None if py_truncating_write(old) else py_truncating_write(new)) or py_script_miss(path, new)   # only new problems count
     was, now = ps_case_clash(old, new)
     hit = [x for x in now if x.lower() not in {w.lower() for w in was}]
     if hit:
@@ -1052,6 +1052,18 @@ _HD_ANY = re.compile(r'(?ms)<<-?\s*([\'"]?)(\w+)\1[^\n]*\n(.*?)^\s*\2\s*$')
 _AGENT_PS1 = re.compile(r'(?:-File\s+|(?:^|[;|&(\n]\s*)(?:[&.]\s+)?)[\'"]?(?P<p>[^\s\'"`;|&(){}]+[\\/]work[\\/]agents[\\/][^\s\'"`;|&(){}]+\.ps1)\b')   # ref-ok: an agent's own PowerShell script
 _MS_LEAF = re.compile(r'^(node|python[\d.]*|py|pwsh|powershell|java|javac|mvnw?|mvnd|gradlew?|npx|npm|yarn|pnpm|adb|dotnet|glab|gh|aws|docker|kubectl|curl|ffmpeg|git)$', re.I)   # ref-ok: Windows programs a typed command may start
 _MS_AT = r'(^|^[^=]*=|")/'
+
+
+_PY_TRUNC = re.compile(r'''\bopen\(\s*(?:[^,()]|\([^()]*\))+,\s*(?:mode\s*=\s*)?['"]w\+?b\+?['"][^()]*\)\s*\.write\(''')   # binary: a byte-exact scripted edit (testy.js still writes 'w' run.json)
+_PY_DOC = re.compile(r'''(?ms)^[^\n]*\bpython[^\n]*?<<-?\s*(['"]?)(\w+)\1[^\n]*\n(.*?)^\s*\2\s*$''')   # python - <<EOF: its body
+
+
+def py_truncating_write(code):
+    """open(p, 'wb').write(<expr>): the file is emptied before <expr> runs; <expr> raising leaves 0 bytes (kitty 2026-12-09: envy verbs.py)."""
+    if not _PY_TRUNC.search(code or ''):
+        return None
+    return ("kit guard: open(<file>, 'wb').write(<expr>) empties the file before <expr> runs: an error in <expr> leaves it 0 bytes. "
+            "Build the bytes first (new = ...), then write them (with open(p, 'wb') as fh: fh.write(new)), or use the Edit tool (script-fault py-truncate).")
 
 
 def _py_risky(code):
@@ -1071,6 +1083,9 @@ def check_script_faults(a, verb=None):
     fix = f"python -X utf8 {_g('kit_cmd')('dev')} dir -Agent <id> -Name"
     body = _DOC_BODY.sub(r'<<doc\3', raw)   # heredoc bodies are data
     segs = _g('split_command_segments')(body, 'Bash') if is_bash or not tool else []
+    py_src = [c for s in segs if (c := py_code(bash_words(s)))] + [m.group(3) for m in _PY_DOC.finditer(raw)]   # code only: a message quoting it is data
+    if tw := next((t for c in py_src if (t := py_truncating_write(c))), None):
+        return tw
     ps_memo = {}
 
     def ps_cmds():
@@ -1729,6 +1744,21 @@ def _size(t):
     return t.count('\n') + 1, _ulen(t)
 
 
+_NO_WRITE = ('a kit command (your role has no Write tool)', "crafty.py check -Dir <dir> -Step test -Tests <files>, crafty.py gate -Dir <dir> -Cmd '<cmd>' -Log <file>, "
+             'or split the code into calls within the cap')
+
+
+def agent_writes(agent_type):
+    """False when agents/<type>.md lists tools without Write (a crew agent); the main session or an unknown type: True."""
+    af = os.path.join(paths.KIT_DIR, 'agents', f'{agent_type}.md') if agent_type and re.match(r'^[\w-]+$', str(agent_type)) else ''
+    try:
+        with open(af, encoding='utf-8-sig') as fh:
+            m = re.search(r'(?m)^tools:\s*(.+)$', fh.read(4000))
+    except OSError:
+        return True
+    return not m or bool(re.search(r'\bWrite\b', m.group(1)))
+
+
 def check_base_tools(a, verb=None):
     """Register-KitAdapter guard base-tools: a Bash / PowerShell command doing a base tool's job is denied (or noted) with that tool."""
     hook = a.get('hook') or {}
@@ -1747,6 +1777,8 @@ def check_base_tools(a, verb=None):
         mode = base_mode(cls).lower()
         if mode == 'off':
             return
+        if cls == 'inline' and not agent_writes(hook.get('agent_type')):   # revy: "Write, then run the file" named a tool it lacks (tidy-22)
+            use, eg = _NO_WRITE
         if cls == 'monitor' and in_workflow(hook):
             fg = max(10, _int('guard.fgTimeoutMaxSec') - 30)
             use = 'a bounded foreground wait (you run as a workflow step: your turn end is your result, a Monitor notice never reaches you)'
