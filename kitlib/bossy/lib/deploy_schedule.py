@@ -115,8 +115,8 @@ def shape(items, mode='auto', max_parallel=0, margin=2.0):
     for i in order:
         i['gates'], s, unk = [], 0.0, False
         deps = [{'on': x, 'k': 'left'} for x in i['after']] + [{'on': x, 'k': 'strict'} for x in i['strict']]
-        if mode == 'serial' and prev:
-            deps = [{'on': prev['name'], 'k': 'live'}]
+        if mode == 'serial' and prev:   # serial order; a strict producer stays a gate (a skipped middle item never lifts it)
+            deps = [{'on': prev['name'], 'k': 'strict' if prev['name'] in i['strict'] else 'live'}] + [{'on': x, 'k': 'strict'} for x in i['strict'] if x != prev['name']]
         for e in deps:
             d = by[e['on']]
             lead = round(i['p50'] - margin, 1) if e['k'] == 'left' and i['p50'] is not None else None

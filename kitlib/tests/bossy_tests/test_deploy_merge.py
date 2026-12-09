@@ -130,6 +130,8 @@ def test_watch_skip_lifts_the_gate(kit_env, capsys):
     t = {'p50': 20.0, 'p90': 28.0, 'min': 15.0, 'lock': '', 'after': [], 'strict': []}
     sh = ds.shape([{**t, 'name': 'api'}, {**t, 'name': 'web', 'strict': ['api'], 'p50': 10.0}, {**t, 'name': 'app', 'after': ['api'], 'p50': 10.0}])
     assert [(i['name'], i['start'], [g['kind'] for g in i['gates']]) for i in sh['items']] == [('api', 0.0, []), ('web', 20.0, ['strict']), ('app', 12.0, ['left'])]
+    sv = ds.shape([{**t, 'name': 'api'}, {**t, 'name': 'svc'}, {**t, 'name': 'web', 'strict': ['api']}], 'serial')['items'][2]['gates']
+    assert [(g['on'], g['kind']) for g in sv] == [('svc', 'live'), ('api', 'strict')]   # serial keeps the strict producer gated
     now = datetime.datetime.now(datetime.timezone.utc)
     api = {'name': 'api', 'status': 'running', 'p50': 20.0, 'p90': 28.0, 'startedAt': (now - datetime.timedelta(minutes=19)).isoformat()}
     assert not ds.gate_ok({'on': 'api', 'kind': 'strict', 'lead': None}, api, now)['ok'] and not ds.gate_ok({'on': 'api', 'kind': 'left90', 'lead': 13}, api, now)['ok']
