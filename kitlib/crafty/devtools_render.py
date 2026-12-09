@@ -1,7 +1,7 @@
 # devtools_render.py: devtools.py's renderers (MR title and body, commit, reports, wave briefs, test cases) and its spec docs.
 # Usage: devtools.py runs it in its own namespace (_part('render')): devtools' names are its names; never imported or run alone.
 # Its verbs stay in devtools.py: cases, render, spec. Exit codes: none (devtools.py's).
-# Sections: L6-543 render · L546-1015 spec
+# Sections: L6-547 render · L550-1019 spec
 
 # ---- render: agent-written artefacts from small specs (one renderer per kind; agents never write the Markdown)
 # lists merged by key on update; any other key replaces
@@ -272,9 +272,13 @@ def mr_spec_title(s):
 
 
 def customer_visible(s):
-    """The body's 'Customer-visible change: Yes|No' (precheck BODY-LINES blocked 7+ MRs without it): spec customerVisible, else Yes for feat / fix / perf / revert."""
+    """The body's 'Customer-visible change: Yes|No' (precheck BODY-LINES blocked 7+ MRs without it): spec customerVisible, else Yes for
+    feat / fix / perf / revert (type, else the title's); '' when the summary already holds the line (one line, never two)."""
+    if re.search(r'(?im)^Customer-visible change:\s*(Yes|No)\b', str(s.get('summary') or s.get('change') or '')):
+        return ''
     v = s.get('customerVisible')
-    v = str(s.get('type') or '').rstrip('!') in ('feat', 'fix', 'perf', 'revert') if v is None or v == '' else v
+    ty = str(s.get('type') or (re.match(r'(?i)^(?:draft:\s*)?(\w+)', str(s.get('title') or '')) or [0, ''])[1]).lower().rstrip('!')
+    v = ty in ('feat', 'fix', 'perf', 'revert') if v is None or v == '' else v
     return 'Yes' if (v if isinstance(v, bool) else str(v).strip().lower() in ('yes', 'true', '1', 'y')) else 'No'
 
 
