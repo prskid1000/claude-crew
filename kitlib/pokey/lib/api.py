@@ -1,7 +1,7 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
-Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER.
-Sections: L15-90 auth · L93-436 call · L439-464 verb"""
+Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
+Sections: L15-90 auth · L93-436 call · L439-467 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import log, paths
@@ -437,10 +437,13 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
 
 
 # ---- verb: api -Target <t> -As <user> -Method <M> -Path '/...' (or api <M> '/...')
-def api(path: str, path_after_method: str = '', *, method='GET', body='', target='', as_='', tenant='', save='', out_dir='',
+def api(path: str = '', path_after_method: str = '', *, method='GET', body='', target='', as_='', tenant='', save='', out_dir='',
         content_type='application/json', timeout_sec: int = 180, anonymous: bool = False):
     """Run `api` CLI verb: print 'HTTP <status>' and response body; exit 1 on HTTP >= 400 or error, 2 on NO-USER."""
     from _kit import cli, params
+    if not path:   # the usage with a -Path example, not a bare 'missing -Path' (retro digests: 92 hits)
+        cli.stop("usage: pokey.py api -Target <t> -As <user> -Method <M> -Path '/...' (or api <M> '/...') [-Body <json | @file>] "
+                 "[-ContentType <type>] [-Tenant <t>] [-Save <name | full path> -OutDir <abs dir>] [-TimeoutSec <s>] [-Anonymous]")
     if path_after_method and re.fullmatch(r'GET|POST|PUT|PATCH|DELETE|HEAD', path):
         method, path = path, path_after_method
     elif path_after_method:

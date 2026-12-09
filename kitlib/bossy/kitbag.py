@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
-  L424-1100 load · L1102-1634 lint · L1636-1968 lint command · L1970-2100 audit · L2102-2163 registry · L2165-2222 runOn ·
-  L2224-2310 tools · L2312-3009 parity · L3011-3254 arch lint · L3256-3361 prose · L3363-3554 code · L3556-3796 sections ·
-  L3798-3848 budget · L3850-4112 migrate · L4114-4256 plugins · L4258-4449 state lint · L4451-4518 main"""
+  L424-1100 load · L1102-1674 lint · L1676-2008 lint command · L2010-2140 audit · L2142-2203 registry · L2205-2262 runOn ·
+  L2264-2350 tools · L2352-3049 parity · L3051-3294 arch lint · L3296-3401 prose · L3403-3594 code · L3596-3836 sections ·
+  L3838-3888 budget · L3890-4152 migrate · L4154-4296 plugins · L4298-4489 state lint · L4491-4558 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -1120,8 +1120,8 @@ def js_code(src):
         i += 1
     return ''.join(out)
 
-def js_names(src):
-    """Workflow source with comments and literal text blanked, template ${} code and line breaks kept."""
+def js_names(src, tmpl=None):
+    """Workflow source with comments and literal text blanked, template ${} code and line breaks kept (tmpl: gets the line breaks inside template text)."""
     out, i, n, stack = [], 0, len(src), []   # stack: 'T' template text, '$' a ${ } in it, '{' a code brace
     while i < n:
         c, c2 = src[i], src[i:i + 2]
@@ -1132,6 +1132,8 @@ def js_names(src):
                 stack.pop()
             elif c2 == '${':
                 stack.append('$'); out.append('  '); i += 2; continue
+            if c == '\n' and tmpl is not None:
+                tmpl.add(i)   # the output keeps every offset: i is its offset there too
             out.append('\n' if c == '\n' else ' '); i += 1; continue
         if c2 in ('//', '/*'):
             j = src.find('\n' if c2 == '//' else '*/', i + 2); j = n if j < 0 else j + (0 if c2 == '//' else 2)
@@ -1160,15 +1162,43 @@ def js_names(src):
     return ''.join(out)
 
 def js_tdz(src):
-    """(line, name, used at): a top-level const / let that code running at an earlier top-level line reaches,
-    directly or through the functions it calls (the temporal dead zone: 'Cannot access X before initialization')."""
-    code, depth, starts = js_names(src), 0, []
-    for no, ln in enumerate(code.split('\n'), 1):
-        if depth == 0 and ln.strip() and not ln[0].isspace() and ln.strip()[0] not in ')]}.':
-            starts.append((no, []))
-        if starts:
-            starts[-1][1].append(ln)
-        depth += sum(ln.count(o) for o in '([{') - sum(ln.count(o) for o in ')]}')
+    """(line, name, used at): a const / let that code running earlier in the same body reaches, directly or through the functions
+    it calls (the temporal dead zone: 'Cannot access X before initialization'). The file, each function / method body and each
+    block is its own body; class bodies and object literals only hold bodies (their methods run when called)."""
+    tmpl = set()
+    code = js_names(src, tmpl)
+    n, depth, pair, kids, stack = len(code), [0] * (len(code) + 1), {}, {}, []   # depth before each offset; { -> its }; { -> the { inside it
+    for i, ch in enumerate(code):
+        depth[i + 1] = depth[i] + (ch in '([{') - (ch in ')]}' and bool(stack))
+        if ch in '([{':
+            if ch == '{':
+                kids.setdefault(next((o for o in reversed(stack) if code[o] == '{'), -1), []).append(i)
+            stack.append(i)
+        elif ch in ')]}' and stack:
+            pair[stack.pop()] = i
+    line = lambda pos: code.count('\n', 0, pos) + 1
+
+    def kind(o):   # what the { at o opens: 'run' (function, method, block: its statements run in order) or 'members' (class, object)
+        pre = code[max(0, o - 300):o].rstrip()
+        if pre.endswith((')', '=>')) or re.search(r'(?:^|[^\w$.])(?:else|try|finally|do)$', pre):
+            return 'run'   # if / for / catch (...) {, name(...) {, => { and else / try { alike
+        if re.search(r'\bclass\b(?:\s+[\w$]+)?(?:\s+extends\b[^{};]*)?$', pre) or re.search(r'(?:[=(,:\[?&|]|\breturn)$', pre):
+            return 'members'
+        return 'run'   # a bare block
+
+    def statements(a, b):   # (offset, text) per statement of the body a..b: a new line at its base indent, or after a ;
+        first = {}   # line start -> its first non-blank offset (a line inside template text starts nothing)
+        for p in (p + 1 for p in range(a, b) if code[p] == '\n' and p not in tmpl):
+            first[p] = re.compile(r'[ \t]*').match(code, p).end()
+        ls = list(first)
+        heads = [p for p in ls if first[p] < b and code[first[p]] != '\n' and depth[first[p]] == depth[a]]
+        base = min((first[p] - p for p in heads), default=0)
+        cuts = sorted({a} | {p for p in heads if first[p] - p == base and code[first[p]] not in ')]}.'}
+                      | {p + 1 for p in range(a, b) if code[p] == ';' and depth[p] == depth[a]})
+        for s, e in zip(cuts, cuts[1:] + [b]):
+            t = code[s:e]
+            if t.strip():
+                yield s + len(t) - len(t.lstrip()), t.strip()
     names = lambda t: set(re.findall(r'(?<![\w$.])[A-Za-z_$][\w$]*', re.sub(r'([{,]\s*)[A-Za-z_$][\w$]*\s*:(?!:)', r'\1', t)))   # object keys dropped
 
     def words(t):   # the names t reads, minus its own locals and parameters (they shadow top-level ones)
@@ -1178,44 +1208,54 @@ def js_tdz(src):
         for grp in re.findall(r'\(([^()]*)\)\s*=>|function\*?\s*[\w$]*\s*\(([^()]*)\)|catch\s*\(([^()]*)\)', t):
             own |= {nm for g in grp for p in g.split(',') for nm in names(p.split('=')[0])}
         return names(t) - own
-    body, born, runs, since = {}, {}, [], {}   # function -> names it reads; const -> its line; (line, names read at once); wrapper -> its line
-    for no, ls_ in starts:
-        st = '\n'.join(ls_)
-        m = re.match(r'(?:export\s+)?(?:async\s+)?function\*?\s+([\w$]+)', st)
-        if m:
-            body[m.group(1)] = words(st); continue
-        m = re.match(r'(?:export\s+)?(?:const|let)\s+', st)
-        wrap = re.match(r'(?:try\s*\{\s*)?([\w$]+)\s*=\s*(?:async\s+)?(?:\([^)]*\)|[\w$]+)\s*=>', st)   # a wrapper: runs when called
-        if wrap:
-            body[wrap.group(1)], since[wrap.group(1)] = words(st) - {wrap.group(1)}, no; continue
-        if not m:
-            runs.append((no, words(st))); continue
-        part, d, rest = [], 0, st[m.end():] + ','
-        for ch in rest:   # the declarators: split at depth-0 commas
-            d += (ch in '([{') - (ch in ')]}')
-            if ch == ',' and d == 0:
-                lhs, _, rhs = ''.join(part).partition('=')
-                for nm in words(lhs):
-                    born[nm] = no
-                fn = re.match(r'\s*(?:async\s+)?(?:\([^)]*\)|[\w$]+)\s*=>|\s*(?:async\s+)?function\b|\s*[\w$]+\s*$', rhs)   # a function or an alias
-                if fn and re.fullmatch(r'\s*([\w$]+)\s*', lhs):
-                    body[lhs.strip()] = words(rhs)
-                elif rhs.strip():
-                    runs.append((no, words(rhs)))
-                part = []
-            else:
-                part.append(ch)
-    out = {}   # name -> (its line, the first line that reaches it)
-    for no, seen in runs:
-        todo, done = list(seen), set()
-        while todo:
-            nm = todo.pop()
-            if nm not in done:
-                done.add(nm); todo.extend(body.get(nm, ()) if since.get(nm, 0) <= no else ())
-        for nm in done:
-            if born.get(nm, 0) > no:
-                out.setdefault(nm, (born[nm], no))
-    return sorted((line, nm, used) for nm, (line, used) in out.items())
+    out = {}   # (name, its offset) -> the first offset that reaches it
+
+    def scope(a, b):   # one body: its const / let vs its statements that run before them
+        body, born, runs, since = {}, {}, [], {}   # function -> names it reads; const -> its offset; (offset, names read at once); wrapper -> its offset
+        for no, st in statements(a, b):
+            m = re.match(r'(?:export\s+)?(?:default\s+)?(?:async\s+)?function\*?\s+([\w$]+)', st)
+            if m:
+                body[m.group(1)] = words(st); continue
+            if re.match(r'(?:export\s+)?(?:default\s+)?class\b', st):
+                continue   # its methods: their own bodies
+            m = re.match(r'(?:export\s+)?(?:const|let)\s+', st)
+            wrap = re.match(r'(?:try\s*\{\s*)?([\w$]+)\s*=\s*(?:async\s+)?(?:\([^)]*\)|[\w$]+)\s*=>', st)   # a wrapper: runs when called
+            if wrap:
+                body[wrap.group(1)], since[wrap.group(1)] = words(st) - {wrap.group(1)}, no; continue
+            if not m:
+                runs.append((no, words(st))); continue
+            part, d, rest = [], 0, st[m.end():] + ','
+            for ch in rest:   # the declarators: split at depth-0 commas
+                d += (ch in '([{') - (ch in ')]}')
+                if ch == ',' and d == 0:
+                    lhs, _, rhs = ''.join(part).partition('=')
+                    for nm in words(lhs):
+                        born[nm] = no
+                    fn = re.match(r'\s*(?:async\s+)?(?:\([^)]*\)|[\w$]+)\s*=>|\s*(?:async\s+)?function\b|\s*[\w$]+\s*$', rhs)   # a function or an alias
+                    if fn and re.fullmatch(r'\s*([\w$]+)\s*', lhs):
+                        body[lhs.strip()] = words(rhs)
+                    elif rhs.strip():
+                        runs.append((no, words(rhs)))
+                    part = []
+                else:
+                    part.append(ch)
+        for no, seen in runs:
+            todo, done = list(seen), set()
+            while todo:
+                nm = todo.pop()
+                if nm not in done:
+                    done.add(nm); todo.extend(body.get(nm, ()) if since.get(nm, 0) <= no else ())
+            for nm in done:
+                if born.get(nm, -1) > no:
+                    out.setdefault((nm, born[nm]), no)
+
+    def walk(o, runs_here):
+        if runs_here:
+            scope(o + 1, pair.get(o, n) if o >= 0 else n)
+        for k in kids.get(o, ()):
+            walk(k, kind(k) == 'run')
+    walk(-1, True)
+    return sorted({(line(at), nm, line(used)) for (nm, at), used in out.items()})
 
 HIDDEN_JS = [(r'\bdetached:\s*true', r"platform\s*!==\s*'win32'", 'a detached child on Windows (no console: each console child opens a window)'),
              (r'(?:\bchild_process\.|\bcp\.|(?<![.\w$]))(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)\(', r'windowsHide:\s*true',
