@@ -10,8 +10,8 @@ Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html t
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
 Sections: L27-159 helpers · L162-192 land · L195-207 reap · L210-296 builds · L299-1044 supervise · L1047-1476 shells ·
-  L1479-2496 page · L2499-2602 release · L2605-2644 lines · L2647-2783 cleanup · L2786-2908 launch · L2911-3183 pause ·
-  L3186-3225 origin · L3228-3525 page assets
+  L1479-2496 page · L2499-2602 release · L2605-2644 lines · L2647-2790 cleanup · L2793-2915 launch · L2918-3190 pause ·
+  L3193-3232 origin · L3235-3532 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -2712,7 +2712,14 @@ def cleanup_locks(ctx):
     """Delete unheld orphaned lock files older than 24 h (up to 4 levels deep); file-locks/ (locks.lock_paths): unheld ones > 7 d."""
     fl = paths.kit_path('file-locks', kit=paths.main_clone())
     for lk in [osp.join(fl, f) for f in os.listdir(fl)] if osp.isdir(fl) else []:
-        if ctx.old(lk, 168) and not locks.held_file(lk):
+        if not ctx.old(lk, 168) or (fd := locks.try_hold(lk)) is None:
+            continue
+        try:
+            if os.name != 'nt':   # unlink under the hold: a waiter's inode recheck sees it
+                ctx.gone(lk, 'unheld file lock > 7 d')
+        finally:
+            os.close(fd)
+        if os.name == 'nt':   # Windows cannot delete an open file
             ctx.gone(lk, 'unheld file lock > 7 d')
     for rt in (paths.kit_path('work'), paths.kit_path('cache')):
         base = rt.rstrip('\\/').count(os.sep)
