@@ -21,8 +21,11 @@ def test_lint_test_bugname_flags_tests_named_or_described_for_one_bug():
     src = ('def test_regression_lane():\n    pass\ndef test_issue_412_seed():\n    pass\ndef test_fix_round_keeps_verdict():\n    pass\n'
            'def test_bug_report_marks_frame():\n    pass\ndef test_a_b():\n    """2026-12-08: x printed y."""\n'
            'def test_c_d():\n    """faults 2026-12-08: KeyError."""\ndef test_e_f():\n    """kitty-fix-15: refused."""\n'
-           'def test_g_h():\n    """owner 2026-12-04: logic tests fake."""\n')
-    assert t.bug_named_tests(src) == {'test_regression_lane': 1, 'test_issue_412_seed': 3, 'test_a_b': 9, 'test_c_d': 11, 'test_e_f': 13}
+           'def test_g_h():\n    """owner 2026-12-04: logic tests fake."""\ndef test_http_404_maps_to_none():\n    pass\n'
+           'def test_tracker_issue_create():\n    pass\ndef test_i_j():\n    """utf-8: decoded."""\ndef test_k_l():\n    """S-1: rule."""\n'
+           'def test_m_n():\n    """Regression: x."""\n')
+    assert t.bug_named_tests(src) == {'test_regression_lane': 1, 'test_issue_412_seed': 3, 'test_a_b': 9, 'test_c_d': 11, 'test_e_f': 13,
+                                      'test_m_n': 25}
     assert t.bug_named_tests('def (') == {}
 
 

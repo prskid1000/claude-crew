@@ -16,8 +16,8 @@ protected (guard areas, a test comment citing an owner or hard rule), names a co
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
 Sections: L26-128 store · L130-329 stability · L331-421 record · L423-586 audit · L588-984 policy ·
-  L986-1000 lint TEST-REAL (owner 2026-12-04) · L1002-1020 lint TEST-BUGNAME (owner 2026-12-09) ·
-  L1022-1118 lint NAME-TESTPREFIX (owner 2026-12-04)
+  L986-1000 lint TEST-REAL (owner 2026-12-04) · L1002-1021 lint TEST-BUGNAME (owner 2026-12-09) ·
+  L1023-1119 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, contextlib, datetime, hashlib, io, json, os, re, statistics, sys, tokenize
 import os.path as osp
@@ -1000,8 +1000,9 @@ def unmarked_real_tests(src):
             and ({a.arg for a in n.args.args} & REAL_FIXTURES or any(isinstance(c, ast.Call) and getattr(c.func, 'id', '') == 'entry' for c in ast.walk(n)))}
 
 # ---- lint TEST-BUGNAME (owner 2026-12-09): kit tests cover features and their cases, never one test per bug (AGENTS.md "Corrections")
-BUG_NAME = re.compile(r'(?:^|_)(?:regression|regress|hotfix|bugfix|incident|ticket|issue|bug_?\d+|fix_?\d+|20\d\d|\d{3,})(?:_|$)')
-BUG_DOC = re.compile(r'^(?:(?:faults|supervise|retro|incident)\s+)?20\d\d-\d\d-\d\d\b|^[\w-]+-\d+(?:\s+[A-Z]\d+)?\s*[:(]')   # an incident date or run id leads it
+BUG_NAME = re.compile(r'(?:^|_)(?:regression|regress|hotfix|bugfix|incident|(?:bug|fix|issue|ticket)_?\d+|20\d\d)(?:_|$)')
+BUG_DOC = re.compile(r'^(?:(?:faults|supervise|retro|incident)\s+)?20\d\d-\d\d-\d\d\b'   # an incident date, run id or bug word leads it
+                     r'|^(?!(?:utf|sha|iso|rfc|md)-)[a-z]+(?:-[a-z]+)*-\d+(?:\s+[A-Z]\d+)?\s*[:(]|^(?i:regression|bug|hotfix)\b\s*[:(]')
 
 def bug_named_tests(src):
     """{test name: line}: module-level tests named for one bug (regression / issue / ticket words, ids, dates) or whose docstring

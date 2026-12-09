@@ -97,6 +97,8 @@ def test_debate_turns_record_rows_and_verdict(kit_env, tmp_path, capsys):
         r = subprocess.run([bash, '-c', cmd], capture_output=True, text=True, timeout=60)
         assert 'DEBATE PUT A0' in r.stdout, r.stdout + r.stderr
         assert json.load(open(f, encoding='utf-8'))['rows'][0]['label'] == "it's x"
+    else:
+        pytest.skip('no bash: the printed put line was not run (forward-slash path checked)')
 
 
 def test_show_lists_one_decision(kit_env, monkeypatch, capsys):

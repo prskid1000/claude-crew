@@ -57,6 +57,8 @@ def test_reads_run_on_the_real_document(tmp_path):
     w = tmp_path / 'w.output'   # text, then JSON cut from it: the walk runs on that document
     w.write_text('agent noise\n{"result": "x", "n": 1}', encoding='utf-8')
     whead = f"import json\nt=open(r'{w.as_posix()}',encoding='utf8').read()\nd=json.loads(t[t.find('{{'):])\n"
+    hit = gs.py_file_read(whead + "for r in d['results']:\n print(r)", str(tmp_path), '')
+    assert hit and "d['results']" in hit['deny']
     assert 'deny' not in (gs.py_file_read(whead + "print(d.get('results'))", str(tmp_path), '') or {})   # tested: a note at most
     assert gs.py_file_read(whead.replace("t[t.find('{'):]", 't[5:]') + "print(d['results'])", str(tmp_path), '') is None   # another cut: no guess
     g = "import json,glob;f=[x for x in glob.glob('w.out*')];t=open(f[0],encoding='utf8').read();d=json.loads(t[t.index('{'):]) if not t.startswith('{') else json.loads(t)\n"
