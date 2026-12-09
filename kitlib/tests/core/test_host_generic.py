@@ -2,7 +2,7 @@
 no host at all), GitLab natives, crafty scope, devtools scope word, tracker outbox, supervise CI-only MRs, pipes, host failures.
 Offline: HTTP, ssh, glab and gh faked (fake_exe, _kit.net.http patched).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area host-generic. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import base64, datetime as dt, json, os, re, subprocess, sys
+import base64, datetime as dt, json, os, re, subprocess, sys, time
 import os.path as osp
 
 import pytest
@@ -237,6 +237,9 @@ def test_precheck_brief_scope_reads_paths_by_branch_or_task(kit, tmp_path):
     pc.DT = NS(task_of_branch=lambda b: (re.match(r'f/CU-(\w+)-', b) or [0, ''])[1], task_file=lambda t: t,
                state_read=lambda t: {'S2': {'spec': {'code': 'a2', 'parent': 'P1'}}}.get(t))
     assert bs('f/CU-S2-x', 'P1') == ['p2/**'] and bs('f/CU-T7-x') == ['c/**'] and bs('f/CU-S3-x', 'P1') == ['p1/**']
+    (tmp_path / 'b1' / 't.args.json').write_text(json.dumps({'agents': [{'id': 'a3', 'task': 'P1', 'paths': ['p3/**']}]}), encoding='utf-8')
+    os.utime(tmp_path / 'b1' / 't.args.json', (time.time() + 60, time.time() + 60))   # the newest brief
+    assert bs('f/CU-S2-x', 'P1') == ['p2/**'] and bs('f/CU-S3-x', 'P1') == ['p3/**']   # an older brief's area row beats a newer parent row
 
 
 def test_devtools_rows_by_owner(kit, tmp_path):
@@ -287,7 +290,8 @@ d._mr_task = lambda *a: ''
 pipe = [bool(pc.r_pipeline({'pipeline': {'id': 9, 'status': s, 'sha': 'abc'}})) for s in ('failed', 'canceled', 'running', 'success')] + [bool(pc.r_pipeline({}))]
 draft = pc.r_title({'task': 'T1', 'title': 'Draft: fix: x (T1)'}) == [] and pc.r_title({'task': 'T1', 'title': 'Draft: x'}) != []
 spec = (d.mr_spec_title({'title': 'feat: x [K-1]', 'draft': True}) == 'Draft: feat: x [K-1]' and d.mr_spec_title({'title': 'Draft: y', 'draft': True}) == 'Draft: y'
-        and [d.customer_visible(s) for s in ({'type': 'feat'}, {'type': 'chore'}, {'type': 'fix', 'customerVisible': False}, {'type': 'test', 'customerVisible': 'yes'})] == ['Yes', 'No', 'No', 'Yes']
+        and [d.customer_visible(s) for s in ({'type': 'feat'}, {'type': 'chore'}, {'type': 'fix', 'customerVisible': False}, {'type': 'test', 'customerVisible': 'yes'}, {'title': 'feat(x): y'})] == ['Yes', 'No', 'No', 'Yes', 'Yes']
+        and d.render_mr_body({'type': 'fix', 'change': 'c', 'summary': 'Inner.\nCustomer-visible change: No', 'changes': [{'text': 'x'}]}).count('Customer-visible change:') == 1
         and d.check_ok('52 passed') and d.check_ok('PASS') and not d.check_ok('52 passed, 1 failed') and not d.check_ok('FAIL'))
 open_mrs = [[{'web_url': 'https://h/g/r/5', 'iid': 5, 'target_branch': 'main'}]]
 d.remote, d._host, d.scope_of, d.scope_note, d.SCOPE_OK = (lambda w: ('gitlab', 'g/r')), (lambda v, **k: open_mrs[0]), (lambda *a: []), (lambda *a: None), 'dec-1'

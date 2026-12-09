@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-359 rules · L362-547 diff checks · L550-729 context · L732-795 verb · L798-955 selftest · L958-1074 areas"""
+Sections: L38-361 rules · L364-549 diff checks · L552-731 context · L734-797 verb · L800-957 selftest · L960-1076 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -184,14 +184,16 @@ def brief_scope(branch, root, task=''):
     except OSError:
         return []
     ids = lambda a: [a.get('task'), *(a.get('tasks') or [])]
+    rows = []   # newest brief first; each tier over every brief before the next tier (a newer brief's parent row never beats an area match)
     for f in files:
         with contextlib.suppress(OSError, ValueError, AttributeError, TypeError), open(f, encoding='utf-8') as fh:
-            rows = [a for a in json.load(fh).get('agents') or [] if isinstance(a, dict) and a.get('paths')]
-            hit = next((a for a in rows if branch and branch in [a.get('branch'), *(a.get('branches') or [])]), None) \
-                or next((a for a in rows for code, par in areas if a.get('id') == code and (not par or par in ids(a))), None) \
-                or next((a for a in rows if any(t in ids(a) for t in tids)), None)
-            if hit:
-                return [str(g) for g in hit['paths'] if str(g).strip()]
+            rows += [a for a in json.load(fh).get('agents') or [] if isinstance(a, dict) and a.get('paths')]
+    tiers = (lambda a: branch and branch in [a.get('branch'), *(a.get('branches') or [])],
+             lambda a: any(a.get('id') == code and (not par or par in ids(a)) for code, par in areas),
+             lambda a: any(t in ids(a) for t in tids))
+    for ok in tiers:
+        if hit := next((a for a in rows if ok(a)), None):
+            return [str(g) for g in hit['paths'] if str(g).strip()]
     return []
 
 
