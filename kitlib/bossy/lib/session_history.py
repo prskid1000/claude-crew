@@ -5,7 +5,7 @@ Heavy tier only (write_supervise_html); incremental: a per-transcript cache keye
 No message bodies kept: titles (the transcript's ai-title, else the first owner prompt) cut to 80 chars.
 Usage: from bossy.lib import session_history as sh; sh.history(now[, dirs, starts]) -> {at, days, sessions, totals}
 Exit codes: none (library).
-Sections: L15-350 parse · L353-460 rows"""
+Sections: L15-350 parse · L353-471 rows"""
 import datetime, glob, json, os, re, shlex
 import os.path as osp
 
