@@ -54,6 +54,23 @@ def test_gate_locks_and_gpu_state(kit_env):
     assert len(jsonio.read_json(f)['leases']) == 1 and gate.gpu_holders(s) == []   # gpu.exclusive unset: none
 
 
+def test_use_lock_waiter_keeps_its_queue_slot(kit_env, monkeypatch):   # re-appended each tick, the queue file was rewritten each tick
+    from crafty.lib import check
+    held = {'lock': 'db', 'holder': 'h', 'pid': os.getpid(), 'at': paths.kit_stamp()}
+    jsonio.write_atomic(gate.lock_file(), json.dumps({'held': {'db': held}, 'waiting': []}))
+    seen, save = [], gate.save_lock_state
+
+    def spy(st):
+        save(st)
+        seen.append([w['holder'] for w in st['waiting']])
+        if len(seen) == 1:   # a later waiter queues behind
+            jsonio.write_atomic(gate.lock_file(), json.dumps(dict(st, waiting=st['waiting'] + [dict(held, holder='y', at='9999')])))
+    monkeypatch.setattr(gate, 'save_lock_state', spy)
+    monkeypatch.setattr(check.time, 'sleep', lambda s: None)
+    assert check.use_lock('db', 'w', wait_minutes=0.005, pid=os.getppid()) is False
+    assert seen[0] == ['w'] and len(seen) > 2 and all(s == ['w', 'y'] for s in seen[1:])
+
+
 def test_os_files_links_memo_procs(kit_env, tmp_path):
     assert os_.exe_name('git') == ('git.exe' if os.name == 'nt' else 'git')
     t = os_.new_temp_file('.md')

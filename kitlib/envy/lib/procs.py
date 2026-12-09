@@ -808,7 +808,7 @@ def start_svc_once(e, s, release, artifact, latest=False):
         ready = str(s['readyPattern']) if s.get('readyPattern') else config.READY_PATTERN
         fail_pos, ready_pos, seen = {lg: log_from}, {lg: log_from}, False
         i = 0
-        while True:   # 1 s poll: fail / ready lines each second, health each 5 s until ready, then each second
+        while True:   # 1 s poll: fail / ready lines, health each 5 s until ready (write-ok: state written once, on a failed start)
             if not seen and ready and find_new_log_line(lg, ready, ready_pos):
                 seen = True
             if (seen or i % 5 == 0) and healthy(e, s):

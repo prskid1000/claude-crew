@@ -123,6 +123,26 @@ def test_state_roundtrip_and_lock(kit_env):
         jsonio.update_task_index('-Task', lambda x: None)
 
 
+def test_write_state_skips_a_write_that_only_moves_the_stamp(kit_env):   # beats, checks and joins rewrote unchanged state
+    f = osp.join(kit_env, '.state', 's.json')
+    first = jsonio.write_state(f, {'k': 1})
+    os.utime(f, (1, 1))
+    assert jsonio.write_state(f, dict(jsonio.read_state(f), updated='later'))['updated'] == first['updated'] and os.stat(f).st_mtime == 1
+    assert jsonio.write_state(f, {'k': 2})['k'] == 2 and jsonio.read_state(f)['k'] == 2 and os.stat(f).st_mtime > 1
+
+
+def test_usage_runs_keep_old_runs_in_a_cold_file_written_on_change(kit_env):   # usage.result.runs.json: 4.4 MB each pass
+    import datetime
+    from bossy.lib import usage
+    f, day = osp.join(kit_env, 'r.runs.json'), datetime.datetime(2026, 12, 9, tzinfo=datetime.timezone.utc)
+    runs = [{'id': 'new', 'lastAt': '2026-12-09T08:00:00Z'}, {'id': 'old', 'lastAt': '2026-12-01T08:00:00Z'}, {'id': 'live'}]
+    usage.write_runs(f, runs, day)
+    cold = osp.join(kit_env, 'r.runs.cold.json')
+    os.utime(cold, (1, 1))
+    usage.write_runs(f, [{'id': 'newer', 'lastAt': '2026-12-09T09:00:00Z'}] + runs, day)
+    assert [x['id'] for x in usage.read_runs(f)] == ['newer', 'new', 'old', 'live'] and os.stat(cold).st_mtime == 1
+
+
 def test_write_log_masks_and_carries_verb(kit_env, monkeypatch):
     monkeypatch.setitem(log.CALL, 'script', 'crafty.py')
     monkeypatch.setitem(log.CALL, 'verb', 'dir')

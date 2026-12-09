@@ -28,8 +28,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L44 coverage · L62 paths · L76 state · L124 the one name normaliser (owner 2026-11-25) · L305 kitlog · L423 load ·
-  L1100 lint · L1529 lint command · L1848 audit · L1980 registry · L2043 runOn · L2102 tools · L2190 parity · L2889 arch lint ·
-  L3113 prose · L3220 code · L3412 sections · L3560 budget · L3612 migrate · L3876 plugins · L4020 state lint · L4213 main"""
+  L1100 lint · L1533 lint command · L1852 audit · L1984 registry · L2047 runOn · L2106 tools · L2194 parity · L2893 arch lint ·
+  L3138 prose · L3245 code · L3437 sections · L3585 budget · L3637 migrate · L3901 plugins · L4045 state lint · L4238 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -1411,10 +1411,14 @@ def lint(k, g=None, org_terms=None):
             if m and int(m.group(1) or m.group(2)) <= 60:
                 win = '\n'.join(ls[max(0, i - 8):i + 1])
                 if re.search(r'\b(while|for)\b', win) and re.search(rx_call, win) and not re.search(r'poll\.maxSec|backoff|poll-ok|\*\s*2\b|\*\*', win, re.I):
-                    bad('POLL-BACKOFF', f'{f}:{i + 1}', 'a fixed short sleep in a loop that calls the host, ssh or re-reads a file: back off (double up to poll.maxSec, reset on a change) or mark the loop "# poll-ok: <why>"')
+                    bad('POLL-BACKOFF', f'{f}:{i + 1}', 'a fixed short sleep in a loop that calls the host, ssh or re-reads a file: a local file wakes on its change (kitbag_serve DirWatch), '
+                        'a remote one backs off (double up to poll.maxSec, reset on a change), or mark the loop "# poll-ok: <why>"')
             if f.startswith('kitlib/bossy/') and re.search(r'\bos\.walk\(', line) and not re.search(r'walk-ok|dn\[:\]', '\n'.join(ls[i:i + 4])) \
                     and re.search(r'qa-runs|\bwork\b|\bcache\b|\blanes\b|\baudit\b|kit_path\(|\brt\b', line):
                 bad('DEEP-WALK', f'{f}:{i + 1}', 'an os.walk over the runtime trees with no depth bound: bound it (the qa-runs file helper) or mark the line "# walk-ok: <why>"')
+        for ln, what in poll_write_hits(k.texts.get(f, '')):
+            bad('POLL-WRITE', f'{f}:{ln}', f'a sleep loop writes state ({what}) each tick: write only on a change, wake on the event, or mark '
+                'the loop line "# write-ok: <why a tick writes nothing new>" (owner 2026-12-09)')
     # ---- every lease or hold is written with its holder
     for f in counted:
         if f.endswith('.py') and not f.startswith('kitlib/tests/'):
@@ -2908,6 +2912,27 @@ def code_line(line, cm):
         elif line.startswith(cm, i) and (cm != '#' or i == 0 or line[i - 1] in ' \t;{(') and not line.startswith('#requires', i):
             return line[:i]
     return line
+
+STATE_WRITES = frozenset({'write_atomic', 'write_state', 'update_entry', 'update_state', 'save_lock_state', 'save_gpu_state', 'write_text', 'dump'})
+
+
+def poll_write_hits(text):
+    """[(line, 'call/call')] of timer loops (while, for-range) that sleep and call a whole-file state write, minus `write-ok: <why>` loops."""
+    import ast
+    try:
+        tree, ls = ast.parse(text), text.splitlines()
+    except (SyntaxError, ValueError):
+        return []
+    out = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.While) or isinstance(node, ast.For) and isinstance(node.iter, ast.Call) and getattr(node.iter.func, 'id', '') == 'range'):
+            continue
+        calls = [c for c in ast.walk(node) if isinstance(c, ast.Call)]
+        hit = sorted({getattr(c.func, 'attr', getattr(c.func, 'id', '')) for c in calls} & STATE_WRITES)
+        if hit and any(getattr(c.func, 'attr', '') == 'sleep' for c in calls) and not re.search(r'write-ok:\s*\S', ls[node.lineno - 1]):
+            out.append((node.lineno, '/'.join(hit)))
+    return out
+
 
 def arch_lines(f, text):
     """[(line no, code without comment, raw line)] minus lines with `arch-ok: <why>` and lines inside legacy-defaults:start / :end."""

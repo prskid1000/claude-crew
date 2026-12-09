@@ -839,7 +839,7 @@ def _v_use(p):
     mn = min(p['minutes'] or config.LEASE_MIN, config.MAX_LEASE_MIN)
     state.wake_deferred(e, until_done=True)   # drops due since the env went idle: the lease starts on the refreshed code
     until, said, o = _now_add(WAIT), None, {}
-    while True:
+    while True:   # write-ok: update_state skips an unchanged state; lease seen moves once a minute
         o['ok'] = False
 
         def ch(x):
@@ -1013,7 +1013,7 @@ def _v_task(p):
     rn, key = config.repo_of(e, t), f'{ag}/task'
     state.wake_deferred(e, until_done=True)
     until, o = _now_add(WAIT), {}
-    while True:
+    while True:   # write-ok: update_state skips an unchanged state; lease seen moves once a minute
         def ch(x):
             state.prune(x, e)
             if rn not in ((x.get('train') or {}).get('blockRepos') or []):

@@ -910,7 +910,7 @@ def _loop(e):
     beat_at, ram_at = 0.0, 0.0
     chore_at = {'temp': datetime.datetime.min, 'pool': datetime.datetime.min, 'marks': datetime.datetime.min}
     try:
-        while True:
+        while True:   # write-ok: update_state skips an unchanged state; loop.beat once a minute; a state-file change wakes it
             tick += 1
             busy, pressure = False, ''
             try:   # a failing tick is logged and retried with backoff; the controller keeps running

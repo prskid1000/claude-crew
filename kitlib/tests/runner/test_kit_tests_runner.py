@@ -192,6 +192,30 @@ def test_kit_template_links_writable_files_and_catches_an_in_place_write(tmp_pat
     assert (pr / 'a.json').read_text(encoding='utf-8') == '{}' and tpl.fresh(d1) and open(osp.join(d1, 'a.json')).read() == '{}'
 
 
+def test_slot_kit_reuses_one_copy_and_resets_only_what_a_test_changed(tmp_path):   # ~600 links per test were a run's NTFS churn
+    from conftest import KitTemplate, slot_kit
+    pr = tmp_path / 'pr'
+    (pr / 'sub').mkdir(parents=True)
+    (pr / 'a.json').write_text('{}', encoding='utf-8')
+    (pr / 'sub' / 'b.md').write_text('b', encoding='utf-8')
+    tpl, slot = KitTemplate(str(pr)), str(tmp_path / 'slot')
+    run1 = slot_kit(tpl, slot, str(tmp_path / 't1' / '.claude'))
+    os.makedirs(tmp_path / 't1')
+    k1 = next(run1)
+    os.makedirs(osp.join(k1, '.state'))
+    os.remove(osp.join(k1, 'sub', 'b.md'))
+    next(run1, None)
+    assert osp.isdir(osp.join(slot, '.state')) and not osp.exists(k1)   # moved back as left
+    keep = os.stat(osp.join(slot, 'a.json')).st_ino
+    os.makedirs(tmp_path / 't2')
+    run2 = slot_kit(tpl, slot, str(tmp_path / 't2' / '.claude'))
+    k2 = next(run2)
+    assert not osp.exists(osp.join(k2, '.state')) and open(osp.join(k2, 'sub', 'b.md')).read() == 'b'
+    assert os.stat(osp.join(k2, 'a.json')).st_ino == keep and not osp.exists(slot)   # the untouched link kept: no new entry
+    next(run2, None)
+    assert osp.isdir(slot)
+
+
 def test_store_link_writes_a_py_version_once(tmp_path):   # a run's templates wrote every kit .py + .pyc again (73 MB of a 98 MB run)
     import importlib.util
     from conftest import store_link, store_prune

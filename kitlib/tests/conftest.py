@@ -310,25 +310,42 @@ def clean_env(home, extra=None):
 KIT_PREFIXES = ['skills/', 'kitlib/', 'ROUTER.md', 'AGENTS.md']
 
 
+def slot_kit(tpl, slot, dest):
+    """Generator: the worker's kit copy `slot` moved to dest (one rename), reset to the template (only changed files), moved back after
+    the test (rule-minimal-disk: ~600 links per test were most of a run's NTFS metadata writes); a held slot is copied anew."""
+    if osp.isdir(slot):
+        try:
+            os.rename(slot, dest)
+        except OSError:
+            pass   # a file still held: fresh copies it
+    k = tpl.fresh(dest)
+    try:
+        yield k
+        tpl.check()
+    finally:
+        try:
+            os.rename(dest, slot)
+        except OSError:
+            pass   # a child still holds a file: the next test copies anew
+
+
+def _slot_path(tmp_path_factory, name):
+    return osp.join(str(_run_root(tmp_path_factory)), f"kit-slot-{os.environ.get('PYTEST_XDIST_WORKER', 'main')}-{name}")
+
+
 @pytest.fixture
 def kit(tmp_path, tmp_path_factory):
-    """A temp kit: skills/ + the kit's root files, its own .state / .runtime, no org layer, no local config (a copy of the worker's template)."""
-    tpl = kit_template(tmp_path_factory, KIT_PREFIXES)
-    k = tpl.fresh(str(tmp_path / '.claude'))
+    """A temp kit: skills/ + the kit's root files, its own .state / .runtime, no org layer, no local config (the worker's reused copy)."""
     os.makedirs(osp.join(tmp_path, 'home'), exist_ok=True)
-    yield k
-    tpl.check()
+    yield from slot_kit(kit_template(tmp_path_factory, KIT_PREFIXES), _slot_path(tmp_path_factory, 'kit'), str(tmp_path / '.claude'))
 
 
 @pytest.fixture(scope='module')
 def module_kit(tmp_path_factory):
     """The kit fixture shared by one test module (its tests see each other's writes): <base>/.claude + <base>/home."""
     base = tmp_path_factory.mktemp('module-kit')
-    tpl = kit_template(tmp_path_factory, KIT_PREFIXES)
-    k = tpl.fresh(str(base / '.claude'))
     os.makedirs(base / 'home', exist_ok=True)
-    yield k
-    tpl.check()
+    yield from slot_kit(kit_template(tmp_path_factory, KIT_PREFIXES), _slot_path(tmp_path_factory, 'module'), str(base / '.claude'))
 
 
 @pytest.fixture
@@ -433,7 +450,8 @@ def _git_template(tmp_path_factory, push):
     if push not in _GIT_TEMPLATES:
         base = tmp_path_factory.mktemp('git-kit-template')
         kc = copy_kit(str(base / '.claude'))
-        for a in (['init', '-q', '-b', 'main'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'feat: base']):
+        for a in (['init', '-q', '-b', 'main'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'feat: base'],
+                  ['repack', '-adq']):   # one pack, not ~560 loose objects in every git_kit copy
             subprocess.run(['git', '-C', kc, *a], check=True, capture_output=True)
         subprocess.run(['git', 'init', '-q', '--bare', str(base / 'origin.git')], check=True, capture_output=True)
         subprocess.run(['git', '-C', kc, 'remote', 'add', 'origin', str(base / 'origin.git')], check=True, capture_output=True)

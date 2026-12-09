@@ -2,7 +2,7 @@
 Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|build|format|migrations] [-Tests t] [-Files f] [-AllTests]
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
-Sections: L19 lock · L69 repo · L148 python env · L208 e2e lanes · L310 e2e · L509 migrations · L540 steps
+Sections: L19 lock · L70 repo · L149 python env · L209 e2e lanes · L311 e2e · L510 migrations · L541 steps
 """
 import datetime as dt, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -33,15 +33,16 @@ def use_lock(name, holder, d='', wait_minutes=-1.0, pid=None):
     me = {'lock': name, 'holder': holder, 'pid': pid, 'pidStart': pid_start(pid), 'at': paths.kit_stamp(), 'dir': d}
     end, n = time.time() + wait_minutes * 60, 0
     REFUSED.clear()
-    while True:
+    while True:   # write-ok: a waiter keeps its queue slot, so an unchanged queue is no write (jsonio.write_atomic)
         with locked(G.lock_file()):
             st = G.lock_state()
             h = st['held'].get(name)
             ahead = sorted([w for w in st['waiting'] if w.get('lock') == name and w.get('pid') != pid and str(w.get('at')) < me['at']], key=lambda w: str(w.get('at')))
-            st['waiting'] = [w for w in st['waiting'] if w.get('pid') != pid]
             by = h if h and h.get('pid') != pid else ({**ahead[0], 'queued': True} if ahead else None)
+            st['waiting'] = [w for w in st['waiting'] if w.get('pid') != pid or (by and w == me)]
             if by:
-                st['waiting'].append(me)
+                if me not in st['waiting']:
+                    st['waiting'].append(me)
             else:
                 st['held'][name] = {**me, 'at': paths.kit_stamp()}   # held since = taken, not queued
             G.save_lock_state(st)

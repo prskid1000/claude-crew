@@ -409,7 +409,7 @@ def wait_leases(e, services, repos, skip_agents, say=print):
     def log_wait():
         if held:
             config.event(e, 'lease-wait', {'services': list(services or []), 'holders': held, 'min': round((time.time() - w0) / 60, 1)})
-    while True:
+    while True:   # write-ok: update_state skips an unchanged state
         who = []
 
         def ch(x):

@@ -743,7 +743,7 @@ def wait_room(e, s):
     o = {'marked': False, 'room': False, 'cpu0': None, 'tk': None, 'by': 'room'}
     pid = os.getpid()
     try:
-        while True:
+        while True:   # write-ok: ticket and admit once; the service mark only when the reason changes
             m = _sys_mem()
             cpu = 0 if small else procs.get_sys_cpu()   # a small start (localEnv.cpuSmallStartSec) never waits for CPU
             avail = gate.gate_avail_gb(m)

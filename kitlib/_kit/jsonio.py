@@ -1,5 +1,5 @@
 """JSON + state io (locked state read/write, atomic writes, and task index updates).
-Sections: L9 io · L96 state · L139 tracking
+Sections: L9 io · L96 state · L143 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, sys, time
 import os.path as osp
@@ -110,10 +110,14 @@ def read_state(path):
 
 def write_state(path, data, version=1):
     """Write-KitState: schemaVersion, updated, holder {agent (the running verb's who), session, pid, pidStart, holderPid,
-    holderStart}; atomic."""
+    holderStart}; atomic. Only the stamp and holder would change: no write (a beat, check or join that changed nothing; owner 2026-12-09)."""
     from .log import CALL
     from .proc import holder, pid_start
     data = dict(data)
+    old = read_state(path) if path and osp.isfile(path) else None
+    same = lambda o: {k: v for k, v in o.items() if k not in ('updated', 'holder')}   # noqa: E731
+    if old is not None and same(old) == same({**data, 'schemaVersion': version}):
+        return old
     data.update(schemaVersion=version, updated=kit_stamp(), holder={'agent': str((CALL.get('who') or {}).get('agent') or ''), 'session': os.environ.get('KIT_SESSION', ''),
                                                                    'pid': os.getpid(), 'pidStart': pid_start(os.getpid()), **holder()})
     write_atomic(path, dumps(data))

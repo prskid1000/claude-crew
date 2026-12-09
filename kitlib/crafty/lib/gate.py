@@ -339,7 +339,7 @@ def gate(*, cmd, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
     since = clock.parse(gtk.get('since'), naive=True) or clock.now(naive=True)
     write_ticket()
     try:
-        while time.time() < deadline:
+        while time.time() < deadline:   # write-ok: the ticket is rewritten only when the heap changes
             pz = pause_for(owner, d)
             if pz:
                 _say(f"[gate] PAUSE ({pz.get('reason')}): not started; this step is not done: checkpoint -Next 'redo: <this step>' and leave (board beat says how)")

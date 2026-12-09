@@ -209,6 +209,16 @@ def test_lint_cap_keeps_eight_per_code():
     assert kitbag.lint_cap(rows, every=True) == rows
 
 
+def test_lint_poll_write_flags_a_sleep_loop_that_writes_state():   # owner 2026-12-09: writes only on a real change
+    kit_import_path('bossy')
+    import kitbag
+    src = ('while True:\n    write_state(f, x)\n    time.sleep(3)\n'
+           'for _ in range(9):   # write-ok: update_state skips unchanged\n    update_state(e, ch)\n    time.sleep(1)\n'
+           'while True:\n    time.sleep(1)\n'
+           'for x in rows:\n    jsonio.write_atomic(p, x)\n    time.sleep(1)\n')
+    assert kitbag.poll_write_hits(src) == [(1, 'write_state')]
+
+
 def test_tests_audit_expects_duplicates_dead_refs(tmp_path):
     """tests audit: expects keeps asserts inside test functions only; duplicates pairs one long condition under like names (digits
     ignored, a repeat in one test counts once); dead_refs lists SRC paths and kitfn functions the kit no longer has."""

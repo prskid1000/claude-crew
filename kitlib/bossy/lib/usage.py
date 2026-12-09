@@ -6,8 +6,8 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L21 helpers · L131 usage · L421 runs · L565 pass · L979 page · L1282 context · L1919 context flags · L2148 waste ·
-  L2301 split · L2460 budget · L2654 handoffs · L2760 limits · L2806 workflow config · L2921 dead runs · L2934 reset
+Sections: L21 helpers · L131 usage · L421 runs · L565 pass · L998 page · L1301 context · L1938 context flags · L2167 waste ·
+  L2320 split · L2479 budget · L2673 handoffs · L2779 limits · L2825 workflow config · L2940 dead runs · L2953 reset
 """
 import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -953,7 +953,7 @@ def get_usage(now=None, days=7, seconds=60.0):
             jsonio.write_atomic(cf, _dump({'files': hot, 'host': host_mrs}))
             jsonio.write_atomic(cf_cold, _dump({'files': cold}))
             rf = re.sub(r'\.json$', '.result.json', cf)   # runs apart: 4.7 of 5.9 MB, mostly the same between passes (0.87 GB a day, 2026-12-08)
-            jsonio.write_atomic(re.sub(r'\.json$', '.runs.json', rf), _dump({'runs': usage_out['runs']}))
+            write_runs(re.sub(r'\.json$', '.runs.json', rf), usage_out['runs'], today0)
             jsonio.write_atomic(rf, _dump({k: v for k, v in usage_out.items() if k != 'runs'}), volatile=r'^\{"at":"[^"]*","since":"[^"]*"')
         return usage_out
     finally:
@@ -966,13 +966,32 @@ def get_usage(now=None, days=7, seconds=60.0):
             params.add_obs('usage.lockStaleMinutes', (time.time() - t_pass) / 60)
 
 
+def write_runs(f, runs, today0):
+    """Runs last active before today0 -> <f>.cold (rewritten only when they change), the rest + their slots -> f (0.41 GB a day, 2026-12-09)."""
+    cold_at = [i for i, x in enumerate(runs) if (parse_at(x.get('lastAt')) or today0) < today0]
+    jsonio.write_atomic(re.sub(r'\.json$', '.cold.json', f), _dump({'runs': [runs[i] for i in cold_at]}))
+    skip = frozenset(cold_at)
+    jsonio.write_atomic(f, _dump({'runs': [x for i, x in enumerate(runs) if i not in skip], 'coldAt': cold_at}))
+
+
+def read_runs(f):
+    """write_runs' runs in their order ([] when unreadable)."""
+    h, c = jsonio.read_json(f), jsonio.read_json(re.sub(r'\.json$', '.cold.json', f))
+    hot, cold = list((h or {}).get('runs') or []) if isinstance(h, dict) else [], list((c or {}).get('runs') or []) if isinstance(c, dict) else []
+    at = (h or {}).get('coldAt') or [] if isinstance(h, dict) else []
+    if len(at) != len(cold):
+        return hot   # a torn pair: the live runs only
+    for i, x in zip(at, cold):
+        hot.insert(i, x)
+    return hot
+
+
 def read_usage_result():
-    """Read the last `budget -Usage` result JSON (its runs from usage.result.runs.json), or None if unavailable."""
+    """Read the last `budget -Usage` result JSON (its runs from usage.result.runs[.cold].json), or None if unavailable."""
     rf = re.sub(r'\.json$', '.result.json', paths.kit_path('usage-cache'))
     u = jsonio.read_json(rf)
     if isinstance(u, dict) and 'runs' not in u:
-        r = jsonio.read_json(re.sub(r'\.json$', '.runs.json', rf))
-        u['runs'] = r.get('runs') or [] if isinstance(r, dict) else []
+        u['runs'] = read_runs(re.sub(r'\.json$', '.runs.json', rf))
     return u
 
 
