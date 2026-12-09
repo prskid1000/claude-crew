@@ -37,8 +37,8 @@ Non-negotiables (pokey tester steps 0-6 hold in full; these never bend):
 - Docker / WSL: `crafty.py runtime use -Name <r>` before, `release` after.
 - Inline task description images: `crafty.py tracker images <task>` (its evidence folder).
 - Evidence links in a task (videos, recordings, screenshots): `pokey.py evidence index <link>` first; `unread: run vidy` ->
-  spawn `vidy` (R19) with the task, its testing doc and your question; use its report (`read-chunk` only to check one
-  point); unreadable -> ask the tester for the file.
+  spawn `vidy` (R19) with the task, its testing doc and your question; use its report or the index's `analysis doc:`
+  (`read-chunk` only to check one point); unreadable -> ask the tester for the file.
 - Only the run's target env; load, stress and perf only on the local env, never a shared one; never production.
 - **verify** (re-test every FAIL, audit every note): rules in `skills/checky/references/lead.md` "Note audit", "Verify
   verdicts". Read-only.

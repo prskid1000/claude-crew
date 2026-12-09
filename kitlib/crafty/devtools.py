@@ -11,6 +11,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
   mr: over its prose limits refused (exit 1); --prose-ok keeps a brief's format; code over docs.<kind>.code: --code-ok "<owner's words>"
  finish / mr / doc --key <task>:testing-*: the prior-work gate (crafty.py prior -Task <id> first); --override "<why>" passes, logged
  followups <findings.json> <mr url> ...   non-blocking review findings -> each MR's "## Follow-ups"
+ note <mr url> "<line>"   one line (a doc link) on an MR / PR: git-host mr.note (a comment), else a body line
  mr / merge [--scope "<glob>,.."] [--scope-ok <decision id>]: a diff outside the area (--scope, else the wt lease / -Scope record;
   merge: both) is refused naming the files; --scope-ok = a person's decide record -Gate scope -Item <branch>, logged
  merge <worktree> <iid> [--override "<why>"] [--no-docs "<why>"]   merge now (repos[].mergeMethod; green / no CI) or arm
@@ -640,7 +641,7 @@ def _host(verb, **a):
     with os.fdopen(fd, 'w', encoding='utf-8') as fh:
         json.dump(a, fh)
     try:
-        out = _run([*PY, DEV, 'host', verb, '@' + p], write=verb in ('mr.create', 'mr.update', 'mr.merge', 'mr.unauto', 'mr.labels'))
+        out = _run([*PY, DEV, 'host', verb, '@' + p], write=verb in ('mr.create', 'mr.update', 'mr.merge', 'mr.unauto', 'mr.labels', 'mr.note'))
     finally:
         os.remove(p)
     if verb == 'ci.log':
@@ -967,17 +968,7 @@ def of_mr(items, url, urls):
 def followups(findings, url):
     """Non-blocking review findings -> a bullet each under the MR body's "## Follow-ups" (above the footer), a repeat once -> the
     bullets added"""
-    m, r = re.match(r'^\w+://([^/]+)/(.+?)/(?:-/merge_requests|pulls?|pull-requests|pullrequest)/(\d+)', str(url)), _norm_ref(url)
-    if m:   # a URL without its group (host/<repo>/-/merge_requests/<n>: a 404) takes the configured path as <repo>!<n> does
-        host, proj, iid = host_kind(m.group(1)), m.group(2).replace('/_git/', '/'), m.group(3)
-        proj = _ref_path(host, proj)
-    elif r:   # <repo>!<iid> or <group>/<repo>!<iid>: the configured host
-        host = host_kind(GITLAB_HOST); proj, iid = _ref_path(host, r[0]), r[1]
-    else:
-        raise SystemExit(f'followups: {url!r} is no MR / PR URL, <repo>!<iid> or <group>/<repo>!<iid>')
-    mr = _host('mr.get', type=host, repo=proj, n=iid)
-    if not isinstance(mr, dict) or not mr.get('title'):
-        raise SystemExit(f'followups: {url} not readable: {str(mr)[:200]}')
+    host, proj, iid, mr = _mr_read(url, 'followups')
     body, key = str(mr.get('description') or mr.get('body') or '').replace('\r\n', '\n'), lambda s: re.sub(r'\W+', ' ', s.split(': ', 1)[-1]).strip().lower()
     sec = re.search(r'(?ms)^## Follow-ups[ \t]*\n(.*?)(?=^## |' + (f'^{re.escape(FOOTER)}|' if FOOTER else '') + r'\Z)', body)
     seen, new = {key(b) for b in re.findall(r'(?m)^- (.+)$', sec.group(1) if sec else '')}, []
@@ -999,6 +990,37 @@ def followups(findings, url):
     if not (isinstance(up, dict) and up.get('web_url')):
         raise SystemExit(f'followups: {url} not updated ({str(up)[:200]}): add these by hand under "## Follow-ups":\n{add}')
     return new
+
+
+def _mr_read(url, verb):
+    """An MR / PR URL, <repo>!<iid> or <group>/<repo>!<iid> -> (host, project, iid, the MR via mr.get); unreadable -> exit."""
+    m, r = re.match(r'^\w+://([^/]+)/(.+?)/(?:-/merge_requests|pulls?|pull-requests|pullrequest)/(\d+)', str(url)), _norm_ref(url)
+    if m:   # a URL without its group (host/<repo>/-/merge_requests/<n>: a 404) takes the configured path as <repo>!<n> does
+        host, proj, iid = host_kind(m.group(1)), m.group(2).replace('/_git/', '/'), m.group(3)
+        proj = _ref_path(host, proj)
+    elif r:   # <repo>!<iid> or <group>/<repo>!<iid>: the configured host
+        host = host_kind(GITLAB_HOST); proj, iid = _ref_path(host, r[0]), r[1]
+    else:
+        raise SystemExit(f'{verb}: {url!r} is no MR / PR URL, <repo>!<iid> or <group>/<repo>!<iid>')
+    mr = _host('mr.get', type=host, repo=proj, n=iid)
+    if not isinstance(mr, dict) or not mr.get('title'):
+        raise SystemExit(f'{verb}: {url} not readable: {str(mr)[:200]}')
+    return host, proj, iid, mr
+
+
+def mr_note(url, text):
+    """One line on an MR / PR (a doc link, never code): git-host mr.note (a comment), else a body line above the footer (parity fallback)."""
+    host, proj, iid, mr = _mr_read(url, 'note')
+    r = _host('mr.note', type=host, repo=proj, n=iid, body=text)
+    if isinstance(r, dict) and r.get('note'):
+        return f'note {url}: comment {r["note"]}'
+    b = str(mr.get('description') or mr.get('body') or '').replace('\r\n', '\n').rstrip()
+    if text in b:
+        return f'note {url}: already in the body'
+    up = _host('mr.update', type=host, repo=proj, n=iid, title=mr['title'], body=b.replace(FOOTER, f'{text}\n\n{FOOTER}') if FOOTER and FOOTER in b else f'{b}\n\n{text}\n')
+    if not (isinstance(up, dict) and up.get('web_url')):
+        raise SystemExit(f'note: {url} not updated ({str(up)[:200]}): add this line by hand: {text}')
+    return f'note {url}: body line (no mr.note on {host})'
 
 
 # ---- merge: merge now or arm merge-when-green; producers first
@@ -2027,7 +2049,7 @@ def publish(key, title, path, parent=None, mode=None, label='', run=None, run_id
 
 
 DOC_KIND_NAMES = {'testing-goals': 'Testing goals', 'testing-doc': 'Testing doc', 'testing-ai': 'Testing doc (AI)', 'qa-report': 'QA report',
-                  'spec': 'Spec', 'brief': 'Brief', 'retro': 'Retro', 'runbook': 'Runbook'}
+                  'spec': 'Spec', 'brief': 'Brief', 'retro': 'Retro', 'runbook': 'Runbook', 'video-analysis': 'Video analysis'}
 
 
 def doc_title(scope, kind, title, ver):
@@ -2721,7 +2743,7 @@ def _cli():
     use = [ln for ln in __doc__.splitlines() if re.match(rf'\s+python -X utf8 devtools\.py {re.escape(cmd)}\b', ln)] if cmd else []
     if cmd == 'mr':   # the caps: guessed ones cost refusals (tidy-6)
         use += [f'  {lim}' for lim in (prose_limits('mr-title'), prose_limits('mr-body')) if lim]
-    ARITY = {'finish': 2, 'mr': 3, 'followups': 2, 'merge': 2, 'doc': 2, 'docgaps': 0, 'relayout': 1, 'evidence': 1, 'selftest': 0}
+    ARITY = {'finish': 2, 'mr': 3, 'followups': 2, 'merge': 2, 'doc': 2, 'note': 2, 'docgaps': 0, 'relayout': 1, 'evidence': 1, 'selftest': 0}
     FLAGS, opt = {}, {}
     CHECK = cmd == 'mr' and '--check' in a   # the body gates before the push (retro 2026-11-22: 9 mr-body refusals after it)
     DRY = cmd in ('doc', 'evidence') and '--dry-run' in a   # pokey finalize -Check (tidy-6)
@@ -2814,6 +2836,8 @@ def _cli():
         print(publish(opt['--key'], title, path, *(a[3:4] or [None]), mode=opt.get('--mode'), label=opt.get('--label') or '',
                       run=json.load(open(opt['--run'], encoding='utf-8-sig')) if opt.get('--run') else None, run_id=opt.get('--run-id') or '') if opt.get('--key')
               else make_doc(title, path, *(a[3:4] or [])))
+    elif cmd == 'note':
+        print(mr_note(a[1], a[2]))
     elif cmd == 'docgaps':
         if not (opt.get('--key') and opt.get('--run')):
             print('devtools.py docgaps --key <task>:testing-doc --run <cells.json> [--run-id <id>]', file=sys.stderr)

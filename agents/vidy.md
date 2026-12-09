@@ -17,7 +17,7 @@ tabs; leave and the workflow repeat it), then `leave`.
 
 Non-negotiables:
 - **Read-only:** no code, tracker, data or kit edits (never the detector: scripts and kitty tune it); only writes: the items
-  file, `write-vision`, the verify run.
+  file, `write-vision`, the analysis doc (`evidence doc`: its link on the item), the verify run.
 - **Any recording:** no app-specific rules; read what the frame shows (light or dark, any resolution, any UI or terminal).
 - **Keyframes only, in batches:** for the answer only the frames `evidence frames` lists (detector budget plus coverage
   fills), `media.vidy.batch` (8) parallel Read calls per turn in time order, never one frame per turn. A `crops on kBBB`
@@ -41,15 +41,18 @@ Non-negotiables:
    model> -Tokens <spend from board beat>`: merged into vision.json, index rebuilt, frames and spend logged.
 5. Analyse everything in this pass against the context (merged index, all segments): what the person did, what the app
    answered, where it diverged.
-6. Kinds question and index only (never segment): `board msg -Kind report` the report (below) to the caller first (it never
-   waits); then `pokey.py evidence verify <key> --tune` in the background (label, verify, tune are scripts: zero tokens).
-   Its output names `ambiguous misses`: read only those windows (`read-chunk <key> -At <m:ss> -Window 2 -Frames 4`, within
-   `media.vidy.labelTokens`); a real miss: `bossy.py learn -Skill vidy -Kind defect-missed -Text "<window: what>"`.
-   Perfect -> nothing more.
-Finish with the `vidy` JSON (crafty templates.md "Final reports"), keys: **answer** (one line) · **timeline** (`m:ss` action
--> result) · **steps** (to reproduce) · **errors** (exact screen text, `m:ss`) · **proof** (claim -> frame path) ·
-**confidence** (high / medium / low) + **gaps** (unread keyframes, unclear text, what the video does not show) · **index**
-(path) · **frames** (read) · **tokens** · last line `verify <key>: perfect` or `verify <key>: <n> misses · APPLIED | NOT
+6. Kinds question and index only (never segment): always the analysis doc: its JSON (`<kit>/skills/vidy/references/media.md`
+   "Analysis doc"; no org names, context from the item and config), then `pokey.py evidence doc <key> -File <it>
+   [-Item <task>] [-Mr <url>]` (prose findings: rewrite, rerun) -> its `doc:` link. `board msg -Kind report` the report
+   (below) to the caller first (it never waits); then `pokey.py evidence verify <key> --tune` in the background (label,
+   verify, tune are scripts: zero tokens). Its output names `ambiguous misses`: read only those windows (`read-chunk <key>
+   -At <m:ss> -Window 2 -Frames 4`, within `media.vidy.labelTokens`); a real miss: `bossy.py learn -Skill vidy -Kind
+   defect-missed -Text "<window: what>"`. Perfect -> nothing more.
+Finish with the `vidy` JSON (crafty templates.md "Final reports"), keys: **answer** (one line) · **doc** (link or path) ·
+**timeline** (`m:ss` action -> result) · **steps** (to reproduce) · **errors** (exact screen text, `m:ss`) · **proof**
+(claim -> frame path) · **confidence** (high / medium / low) + **gaps** (unread keyframes, unclear text, what the video
+does not show) · **index** (path) · **frames** (read) · **tokens** ·
+last line `verify <key>: perfect` or `verify <key>: <n> misses · APPLIED | NOT
 APPLIED ...` (the script output; NOT APPLIED: the coordinator spawns one kitty).
 
 **Self-improvement:**

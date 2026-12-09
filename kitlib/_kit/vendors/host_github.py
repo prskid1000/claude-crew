@@ -369,6 +369,7 @@ adapters.register('git-host', 'github', {
     'mr.create': lambda a, v: host.gh_mr(gh_api(f"repos/{a.get('repo')}/pulls", 'POST', {'head': a.get('source'), 'base': a.get('target'), 'title': a.get('title'), 'body': a.get('body')}, json_=True)),
     'mr.update': lambda a, v: host.gh_mr(gh_api(f"repos/{a.get('repo')}/pulls/{a.get('n')}", 'PATCH', {'title': a.get('title'), 'body': a.get('body')}, json_=True)),
     'mr.labels': lambda a, v: (gh_api(f"repos/{a.get('repo')}/issues/{a.get('n')}/labels", 'POST', {'labels': _list(a.get('labels'))}, json_=True), {'labels': _list(a.get('labels'))})[1],
+    'mr.note': lambda a, v: {'note': (gh_api(f"repos/{a.get('repo')}/issues/{a.get('n')}/comments", 'POST', {'body': a.get('body')}, json_=True) or {}).get('id')},
     'mr.merge': _mr_merge,
     'mr.unauto': lambda a, v: (gh(['pr', 'merge', _s(a.get('n')), '-R', a.get('repo'), '--disable-auto']), gh_pr(a))[1],
     'mr.url': lambda a, v: f"https://{gh_host()}/{a.get('repo')}/pull/{a.get('n')}",

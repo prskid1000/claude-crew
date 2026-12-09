@@ -1,0 +1,132 @@
+"""pokey evidence doc (video_doc.py): vidy's analysis doc rendered from a fixture index (any video: optional sections left out, prose
+lint clean), the failure frame marked, each doc target and attach target through stubbed kit commands; devtools.py note's
+mr.note / body-line fallback. Usage: python -X utf8 kitlib/tests/kit_tests.py --area video-doc. Exit codes: pytest's."""
+import json, subprocess, sys
+
+import pytest
+
+from conftest import clean_env
+
+pytest.importorskip('cv2')
+
+# one subprocess per test: video.py reads its config and cache root at import (the temp kit's)
+SETUP = r'''
+import json, os, sys, types
+sys.path[:0] = [KIT + '/kitlib', KIT + '/kitlib/pokey', KIT + '/kitlib/bossy']
+import numpy as np, cv2
+import video as v
+key, root = 'abcdef0123456789', os.path.join(TMP, 'media')
+v.cache_root = lambda: root
+kd = os.path.join(root, key); os.makedirs(kd)
+v.save_json(os.path.join(kd, 'fetch.json'), {'link': 'https://media.example/v/1', 'kind': 'video', 'file': os.path.join(kd, 'none.mp4'), 'sha': 'f' * 40,
+            'fetcher': 'http', 'meta': {'date': '2026-12-01'}})
+ix = v.ix_dir(key); os.makedirs(os.path.join(ix, 'keyframes'))
+kf = []
+for n, t in enumerate((0.0, 12.5, 40.0)):
+    p = os.path.join(ix, 'keyframes', f'frame-{n}.jpg')
+    cv2.imwrite(p, np.full((90, 160, 3), 60 * n, np.uint8)); kf.append({'ref': f'k{n:03d}', 't': t, 'file': p})
+v.save_json(os.path.join(ix, 'detect.json'), {'keyframes': kf, 'events': [], 'duration': 61})
+v.save_json(os.path.join(ix, 'vision.json'), {'items': [{'ref': x['ref'], 't': x['t'], 'text': 'Step ' + x['ref'], 'ui': 'kitchen', 'frames': [x['file']]} for x in kf], 'pending': []})
+v.save_json(os.path.join(ix, 'index.json'), {'duration': 61, 'chunks': []})
+calls = []
+def stub(cmd, timeout=600, **kw):
+    calls.append([os.path.basename(cmd[3])] + cmd[4:])
+    out = {'evidence': json.dumps({'files': {os.path.basename(f): {'src': 'https://docs.example/img/' + os.path.basename(f)} for f in cmd[8:]}}),
+           'doc': 'https://docs.example/d/42'}.get(cmd[4], 'ok')
+    return types.SimpleNamespace(returncode=0, stdout=out + '\n', stderr='')
+v.CALL = stub
+how_to = {'answer': 'A cook slices an onion and fries it in three steps.', 'context': {'kind': 'how-to', 'recorded': 'host, 2026-12-01'},
+          'timeline': [{'t': '0:00', 'ref': 'k000', 'action': 'Shows the board', 'outcome': 'Onion in view'},
+                       {'t': '0:12', 'ref': 'k001', 'action': 'Slices', 'screen': 'Step 2: slice thin', 'outcome': 'Rings on the board'}],
+          'findings': ['Three steps, no failure shown.'], 'confidence': 'high', 'why': 'every keyframe read'}
+bug = dict(how_to, answer='Save fails with an error toast at 0:40.', context={'kind': 'bug report', 'product': 'Sample app', 'item': 'T-1'},
+           failures=[{'t': '0:40', 'ref': 'k002', 'what': 'Save refused', 'box': [0.5, 0.0, 1.0, 0.25],
+                      'errors': [{'source': 'ui', 'text': 'Could not save: code 500'}]}],
+           mismatches=[{'task': 'Save works offline', 'video': 'Saved online'}], steps=['Open the form', 'Press Save'], questions=['Which account?'])
+def render(spec):
+    return v.render_doc(key, spec, v.doc_dir(key))
+def lint(text):
+    kinds, banned = v.kitbag.writing_standards(KIT)
+    return v.kitbag.prose_check('video-analysis', text, kinds['video-analysis'], banned)
+'''
+
+
+def _run(kit, tmp_path, body, media=None):
+    cfg = tmp_path / 'media.json'
+    cfg.write_text(json.dumps(media or {}), encoding='utf-8')
+    code = f'KIT, TMP = {str(kit)!r}, {str(tmp_path)!r}\n' + SETUP + body
+    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
+                       env=clean_env(str(tmp_path / 'home'), {'KIT_MEDIA_CONFIG': str(cfg)}), timeout=120)
+    lines = [x for x in r.stdout.splitlines() if x.startswith('{')]
+    assert lines, r.stderr[-1500:]
+    return json.loads(lines[-1])
+
+
+def test_video_doc_non_software_video_leaves_optional_sections_out(kit, tmp_path):
+    o = _run(kit, tmp_path, "t, im = render(how_to)\nprint(json.dumps({'t': t, 'im': im, 'lint': lint(t)}))")
+    t = o['t']
+    assert o['lint'] == [], o['lint']
+    assert [s for s in ('## Context', '## Timeline', '## Key points', '## Confidence') if s not in t] == []
+    assert not any(s in t for s in ('## Failure points', '## Task vs video', '## Reproduction', '## Open questions', 'Product / app'))
+    assert t.startswith('# Video analysis: ') and '**Result:** A cook slices' in t and '**Video kind:** how-to' in t
+    assert '| 0:12 | ![k001](' in t and 'Step 2: slice thin' in t and len(o['im']) == 2
+
+
+def test_video_doc_bug_report_marks_the_failure_frame(kit, tmp_path):
+    o = _run(kit, tmp_path, "import os\nt, im = render(bug)\nprint(json.dumps({'t': t, 'im': [os.path.basename(x) for x in im], 'ok': all(os.path.isfile(x) for x in im), 'lint': lint(t)}))")
+    t = o['t']
+    assert o['lint'] == [] and o['ok']
+    assert t.index('## Timeline') < t.index('## Failure points') < t.index('## Key points') < t.index('## Task vs video') < t.index('## Reproduction')
+    assert '**UI:**\n> Could not save: code 500' in t and '**Product / app:** Sample app' in t
+    assert any(x.endswith('-marked.jpg') for x in o['im']) and any(x.endswith('-crop.jpg') for x in o['im'])
+
+
+def test_video_doc_lint_flags_a_missing_required_section(kit, tmp_path):
+    o = _run(kit, tmp_path, "t, im = render(how_to)\nprint(json.dumps({'lint': lint(t.replace('## Key points', '## Notes'))}))")
+    assert any('missing sections: ## Key points' in x for x in o['lint'])
+
+
+@pytest.mark.parametrize('media,item,mr,want', [
+    ({}, 'T-1', 'https://git.example/g/r/-/merge_requests/7', ['evidence', 'doc', 'tracker comment', 'note']),
+    ({'vidy': {'docTarget': 'file'}}, 'T-1', 'https://git.example/g/r/-/merge_requests/7', ['tracker attach']),
+    ({'vidy': {'attach': 'none'}}, 'T-1', 'https://git.example/g/r/-/merge_requests/7', ['evidence', 'doc']),
+    ({}, '', '', ['evidence', 'doc']),
+])
+def test_video_doc_publish_targets(kit, tmp_path, media, item, mr, want):
+    body = ("t, im = render(how_to)\nmd = os.path.join(v.doc_dir(key), 'analysis.md'); open(md, 'w', encoding='utf-8').write(t)\n"
+            f"res = v.publish_doc(key, md, im, 'Video analysis: x', {item!r}, {mr!r})\n"
+            "print(json.dumps({'res': res, 'calls': calls, 'md': open(md, encoding='utf-8').read()}))")
+    o = _run(kit, tmp_path, body, media)
+    got = [' '.join(c[1:3]) if c[0] == 'crafty.py' else c[1] for c in o['calls']]
+    assert got == want, o
+    if 'doc' in want:
+        assert o['res']['doc'] == 'https://docs.example/d/42' and 'https://docs.example/img/' in o['md']
+    if 'tracker comment' in want:
+        c = o['calls'][2]
+        assert c[3:6] == ['T-1', '-Kind', 'video-analysis'] and 'https://docs.example/d/42' in c[6] and o['res']['mr'].endswith(': linked')
+    if media.get('vidy', {}).get('docTarget') == 'file':
+        assert o['calls'][0][4].endswith('analysis.md') and o['res']['doc'].endswith('analysis.md') and 'not linked' in o['res']['mr']
+    if not item and not mr:
+        assert set(o['res']) == {'doc'}
+
+
+NOTE = r'''
+import json, sys
+sys.path[:0] = [KIT + '/kitlib', KIT + '/kitlib/crafty']
+import devtools as d
+calls = []
+def host(verb, **a):
+    calls.append(verb)
+    return {'mr.get': {'title': 'T', 'description': 'Body'}, 'mr.note': NOTE_ANSWER, 'mr.update': {'web_url': 'u'}}[verb]
+d._host = host
+print(json.dumps({'out': d.mr_note('https://git.example/g/r/-/merge_requests/7', 'Video analysis: https://docs.example/d/42'), 'calls': calls}))
+'''
+
+
+@pytest.mark.parametrize('answer,want', [({'note': 11}, ['mr.get', 'mr.note']), ({'raw': 'UNSUPPORTED'}, ['mr.get', 'mr.note', 'mr.update'])])
+def test_devtools_note_comment_or_body_line(kit, tmp_path, answer, want):
+    code = f'KIT, NOTE_ANSWER = {str(kit)!r}, {answer!r}\n' + NOTE
+    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
+                       env=clean_env(str(tmp_path / 'home')), timeout=60)
+    o = json.loads([x for x in r.stdout.splitlines() if x.startswith('{')][-1]) if '{' in r.stdout else pytest.fail(r.stderr[-1500:])
+    assert o['calls'] == want and ('comment 11' in o['out'] if 'note' in answer else 'body line' in o['out'])

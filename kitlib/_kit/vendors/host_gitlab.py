@@ -100,6 +100,7 @@ adapters.register('git-host', 'gitlab', {
                                                                 'squash': a.get('method') == 'squash'}, json_=True),
     'mr.update': lambda a, v: gp(a, f"/merge_requests/{a.get('n')}", 'PUT', {'title': a.get('title'), 'description': a.get('body')}, json_=True),
     'mr.labels': _labels,
+    'mr.note': lambda a, v: {'note': (gp(a, f"/merge_requests/{a.get('n')}/notes", 'POST', {'body': a.get('body')}, json_=True) or {}).get('id')},
     'mr.merge': _mr_merge,
     'mr.unauto': lambda a, v: gp(a, f"/merge_requests/{a.get('n')}/cancel_merge_when_pipeline_succeeds", 'POST'),
     'mr.url': lambda a, v: f"https://{host.git_host()}/{a.get('repo')}/-/merge_requests/{a.get('n')}",

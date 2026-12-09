@@ -3341,16 +3341,17 @@ NA_BARE = re.compile(r'(?i)^\s*(?:[-*]\s*)?(?:none|n/?a|-|—|tbd|todo|nothing)\
 
 def section_gaps(spec, secs):
     """A doc's `##` sections vs its kind's format (templates.md "Writing standards"): every one present, in order, never empty or a
-    bare 'none' (A3: `n/a — <why>` when it does not apply)."""
-    want, out = re.findall(r'##\s+([^,#]+?)\s*(?:,|$)', spec['format']), []
-    if not want:
+    bare 'none' (A3: `n/a — <why>` when it does not apply); a name ending in `?` is optional: left out when empty, in order when there."""
+    raw, out = re.findall(r'##\s+([^,#]+?)\s*(?:,|$)', spec['format']), []
+    if not raw:
         return out
+    want, opt = [w.rstrip('?').strip() for w in raw], {w.rstrip('?').strip() for w in raw if w.endswith('?')}
     have = list(secs)
-    missing = [w for w in want if w not in have]
+    missing = [w for w in want if w not in have and w not in opt]
     if missing:
         out.append(f'missing sections: {", ".join("## " + w for w in missing)} (format: {spec["format"]})')
     order = [w for w in have if w in want]
-    if not missing and order != want:
+    if not missing and order != [w for w in want if w in have]:
         out.append(f'sections out of order: {" > ".join(order)} (format: {" > ".join(want)})')
     for w in [w for w in want if w in secs]:
         body = [l for l in secs[w] if l.strip()]

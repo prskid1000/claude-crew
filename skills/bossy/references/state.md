@@ -88,11 +88,9 @@ line; the last checked), text; v0 = no schemaVersion yet.
 
 ## Artefacts (drift guard)
 Each agent-written kind (templates.md "Writing standards", run files): writer (renderer or `free: <who> (<plan>)`), place,
-shape (`md <first-line regex>`, `todo <regex>` + `- [ ] <code> · <desc> · <ref>` items, `json <keys>`, `any`; longest
-matching place decides).
-- `kitbag.py lint` [ARTEFACT]: a kind without a row fails.
-- `state lint`: an unlisted `.md` / `.json` in `work/briefs|waves` or a QA run's folder = BAD; in `work/docs`, agent scratch
-  (`work/agents/<id>/`) or loose in `work/` = WARN.
+shape (`md <first-line regex>`, `todo <regex>` + `- [ ] <code> · <desc> · <ref>` items, `json <keys>`, `any`; longest place
+wins). Lint [ARTEFACT]: a kind with no row fails. `state lint`: an unlisted `.md` / `.json` in
+`work/briefs|waves` or a QA run's folder = BAD; in `work/docs`, `work/agents/<id>/` or loose in `work/` = WARN.
 
 | Kind | Writer | Where (runtime) | Shape |
 |---|---|---|---|
@@ -113,6 +111,7 @@ matching place decides).
 | `qa-report` | `pokey.py finalize` | `work/qa-runs/*/report.md` | `any` |
 | `qa-run` | `testy.js`, `pokey.py results` (written once, deltas by id) | `work/qa-runs/*/*.json` | `any` |
 | `lead-notes` | `pokey.py prepare`, `lead-notes add` | `work/qa-runs/*/lead-notes.md` | `md ^# Lead notes:` |
+| `video-analysis` | `pokey.py evidence doc` | — | — |
 | `result-note` | `pokey.py finalize` (results.json cells) | — | — |
 | `mr-title` | `devtools.py render` | — | — |
 | `mr-body` | `devtools.py render` | `work/agents/*/*.md` | `md ^## Summary` |

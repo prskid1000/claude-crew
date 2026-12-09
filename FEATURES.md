@@ -289,6 +289,8 @@ Sorted by area. Values: the default first.
 | `reports.type` | adapters | markdown / html / command / gdocs / pdf / confluence / notion | org | where reports go | all | | |
 | `docs.<kind>.code` | adapters | none (tracker texts) / ref (MR, chat, owner) / block (briefs, specs, runbooks) | org | code allowed in that text kind | lead | | |
 | `docs.diagram` | adapters | image / source | org | diagrams rendered or raw | lead | | |
+| `media.vidy.docTarget` | adapters | report / file | org | vidy's analysis doc: published through `reports.type`, or the Markdown path | all | | |
+| `media.vidy.attach` | adapters | item / none | org | the analysis doc linked on the task and MR given, or returned only | all | | |
 | `docs.codeSink` | adapters | attach / drive / none | org | where `tracker attach` puts code files | lead | | |
 | `secrets.store` | adapters | file / env / keychain / command | machine | test login and secret backend | all | | |
 | `migrations.tool` | adapters | none / an adapter | org | migration adapter | dev, lead | | |

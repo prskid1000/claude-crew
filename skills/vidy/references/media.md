@@ -50,6 +50,12 @@
     the index; segment vidys' writes merge; `-Refresh` keeps vidy's reading.
   - build: `index.md`, 20-60 s chunks split at page changes / modals / idle, error flags; over `twoLevelOverSec` a section
     index + `index-sNN.md`.
+- Analysis doc (`video_doc.py`; `evidence doc <key> -File <json> [-Item <task>] [-Mr <url>]`; kind `video-analysis`), any
+  video; JSON (empty = left out): `answer` · `title` · `context` {`kind` `product` `environment` `location` `recorded` `item`:
+  from the item and config} · `timeline` [{`t` `ref` `action` `screen` `outcome`}] · `failures` [{`t` `ref` `what` `box`
+  (fractions) `errors` [{`source` `text`}]}] · `findings` · `mismatches` [{`task` `video`}] · `steps` · `questions` ·
+  `confidence` `why`. Published per `media.vidy.docTarget`, linked per `.attach`; the index's `analysis doc:` line: later
+  agents read it, never the video.
 - Verify loop, by script (zero tokens; seconds and tokens per stage in kitlog `media-verify` / `media-tune`): after vidy's
   answer, `verify <key> -Tune` in the background:
   - `label` (oracle: every frame up to 30 fps at full resolution; a state = a screen held >= 0.3 s, judged once per hold;
@@ -81,7 +87,7 @@ Selected by: `media` set in kit.local.json.
   fillCoverage 0.99, deltaShare 0.5: 0 = full frames only, deltaMarginPx 16, montageSec 30), `corpus` (keep 10, pin []),
   `chunk` (minSec 20, maxSec 60, sectionSec 300, twoLevelOverSec 3600), `stt` (baseUrl, model whisper-1, path
   /v1/audio/transcriptions, pieceSec 30, ramGB, maxConcurrent 1), `vidy` (model sonnet: the agent's model; batch 8 frames
-  per turn; segmentSec 300; labelTokens 80000: verify phase's cap per video). Env `KIT_MEDIA_CONFIG`: a JSON file with a
+  per turn; segmentSec 300; labelTokens 80000: verify phase's cap per video; docTarget report | file; attach item | none). Env `KIT_MEDIA_CONFIG`: a JSON file with a
   media object on top (tests).
 - Needs: yt-dlp, ffmpeg + ffprobe, Python OpenCV + numpy, Playwright (`python -m pip install playwright`) and Chrome /
   Edge for headless grabs; optional `gws`.

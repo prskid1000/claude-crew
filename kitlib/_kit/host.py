@@ -17,7 +17,7 @@ MEMO = {}             # $global:KitHostMemo: 90 s per verb + args
 FETCHED = {}          # $global:KitFetched: git fetch memo (10 min)
 _ST = {'ctx': None, 'warned': False, 'names': None}
 MR_SEG_RX = r'(?:-/merge_requests|pulls?|pull-requests|pullrequest)'
-_WRITES = ('mr.create', 'mr.update', 'mr.merge', 'mr.unauto')
+_WRITES = ('mr.create', 'mr.update', 'mr.merge', 'mr.unauto', 'mr.note')
 _HOST_CLI = {
     'gitlab': {'exe': 'glab', 'noun': 'mr', 'allow': ['mr *', 'api *', 'auth status*'], 'source': ['-s', '--source-branch'], 'target': ['-b', '--target-branch'],
                'title': ['-t', '--title'], 'valued': ['-R', '--repo', '-m', '--message', '--squash-message', '--sha']},

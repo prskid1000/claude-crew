@@ -33,11 +33,12 @@
       "config": "gitHostType",
       "file": "kitlib/_kit/host.py",
       "verbs": "mr.get mr.list mr.changes mr.create mr.update mr.merge mr.unauto mr.url mr.parseRef whoami repo.base repo.commit repo.compare branch.protect",
-      "caps": "mr.labels",
+      "caps": "mr.labels mr.note",
       "names": "command",
       "vendors": "github gitlab bitbucket azure gitea",
       "fallback": {
-        "mr.labels": "a Tags: line in the MR body (devtools.py mr_labels)"
+        "mr.labels": "a Tags: line in the MR body (devtools.py mr_labels)",
+        "mr.note": "a line in the MR body above the footer (devtools.py mr_note)"
       },
       "gaps": {
         "bitbucket/mr.labels": "n/a: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/ Bitbucket Cloud pull requests have no labels; the Tags: body line (fallback) stands"

@@ -8,6 +8,8 @@
                                                   that window's text + JPEG frames for the Read tool
   frames <key> [--segment n]                      the detector's keyframes vidy has not read: batches, segments
   write-vision <key> --file <items.json> [--model m] [--tokens n]    vidy's screen text -> vision.json, index rebuilt, logged
+  doc <key> --file <analysis.json> [--item <task>] [--mr <url>] [--prose-ok "<why>"]   vidy's analysis doc (video_doc.py): rendered with
+                                                  keyframe screenshots, published (media.vidy.docTarget), linked (media.vidy.attach)
   status [<key or link>]                          the local-stt lease, a video's folders
   feedback <key> --file <verify.json>             vidy's verify phase: labels, feedback rows, the corpus (perfect -> passed)
   label <key> · verify <key> [--tokens n] [--tune] · tune [--max-evals 12] [--space <json | file>]   the oracle, script feedback, a parameter search
@@ -44,7 +46,8 @@ DEFAULTS = {
     'chunk': {'minSec': 20, 'maxSec': 60, 'sectionSec': 300, 'twoLevelOverSec': 3600},
     'stt': {'baseUrl': '', 'model': 'whisper-1', 'path': '/v1/audio/transcriptions', 'pieceSec': 30, 'timeoutSec': 300},
     'corpus': {'keep': 10, 'pin': []},   # media kept for the newest <keep> corpus clips; pin: keys or links never evicted
-    'vidy': {'model': 'sonnet', 'batch': 8, 'segmentSec': 300, 'labelTokens': 80000},   # one vidy per segment; labelTokens: the verify phase's cap per video
+    'vidy': {'model': 'sonnet', 'batch': 8, 'segmentSec': 300, 'labelTokens': 80000,   # one vidy per segment; labelTokens: the verify phase's cap per video
+             'docTarget': 'report', 'attach': 'item'},   # the analysis doc: reports.type | file; linked on the item given | none
 }
 
 def merge(a, b):
@@ -303,11 +306,13 @@ def f_jam(link, d):
         return {**unreadable(f'jam type {meta["type"]}: no video (an Instant Replay is a DOM replay); ask the tester for a screen recording'), 'sidecars': side, 'meta': meta}
     g = node_grab(link, 'video', str(CFG['jam'].get('videoWaitMs', 30000)))
     media = [u for u in g.get('media') or [] if re.search(r'(?i)\.(m3u8|mpd|mp4|webm)', u)]
+    attach = ('ask the tester or owner to attach the video file itself (downloaded from the jam: .mp4 or .webm) to the item, or a direct file '
+              'link, then run evidence index on it')   # a private jam needs Jam access under the owner's login (not built)
     if not media:
-        return {**unreadable(f'jam video stream not found ({g.get("error", "no media request")})'), 'sidecars': side, 'meta': meta}
+        return {**unreadable(f'jam video stream not found ({g.get("error", "no media request")}): {attach}'), 'sidecars': side, 'meta': meta}
     f, err = ytdlp(media[0], d)
     if not f:
-        return {**unreadable(f'jam video download failed: {err}'), 'sidecars': side, 'meta': meta}
+        return {**unreadable(f'jam video download failed ({clip(str(err), 200)}): {attach}'), 'sidecars': side, 'meta': meta}
     return {'kind': 'video', 'file': f, 'sidecars': side, 'meta': meta}
 
 def f_sharepoint(link, d):
@@ -459,7 +464,7 @@ def probe(path):
             info['silent'] = True
     return info
 
-# ---- parts: detect (video_detect.py) and bench (video_bench.py) run in this module's namespace
+# ---- parts: detect (video_detect.py), bench (video_bench.py) and doc (video_doc.py) run in this module's namespace
 def _part(name):
     """Run video_<name>.py (sections moved out of this file) here: same globals (need_cv's cv2 / np too), cached bytecode."""
     path = osp.join(HERE, f'video_{name}.py')
@@ -781,6 +786,9 @@ def build(key):
             (f" (vidy {vi.get('model')})" if vi.get('by') == 'vidy' else '') + (f" · {len(pend)} keyframes unread: run vidy (pokey.py evidence frames {key}; paths under {ix})" if pend else
             (f" ({vi['reason']})" if vi.get('reason') and not vi.get('items') else '')),
             f"read: pokey.py evidence read-chunk {key} <start> <end> | -At <m:ss> -Window <s> | -AroundError", '']
+    pub = load_json(osp.join(ix, 'doc', 'published.json')) or {}
+    if pub.get('doc'):   # vidy's analysis doc: read it, never the video again
+        head.insert(-2, f"analysis doc: {pub['doc']} ({pub.get('at', '')})")
     def row(c):
         r = [f"## {c['id']} {mmss(c['start'])}-{mmss(c['end'])}{' [error: ' + ', '.join(c['flags']) + ']' if c['flags'] else ''}"]
         if c['say']:
@@ -902,6 +910,7 @@ def read(key, start=None, end=None, at=None, win=None, around_error=False, frame
     return lines
 
 _part('bench')   # the bench section: video_bench.py
+_part('doc')   # vidy's analysis doc: video_doc.py
 
 # ---- verbs: fetch, index, status under one lock per video and the local-stt lease (OS locks: a dead holder frees them)
 def os_lock(path, wait_sec, say=''):
@@ -1111,7 +1120,7 @@ def arg(name, default=None):
     a = sys.argv
     return a[a.index(name) + 1] if name in a and a.index(name) + 1 < len(a) else default
 
-VALUED = ('--key', '--names', '--max-evals', '--space', '--at', '--window', '--frames', '--size', '--out', '--duration', '--model', '--tokens', '--segment', '--file', '--item', '--agent',
+VALUED = ('--key', '--names', '--max-evals', '--space', '--at', '--window', '--frames', '--size', '--out', '--duration', '--model', '--tokens', '--segment', '--file', '--item', '--agent', '--mr', '--prose-ok',
           '--wait-minutes', '--lock-minutes')
 
 def norm_argv(argv):
@@ -1145,6 +1154,8 @@ def main():
             print('\n'.join(frames(key(rest[0]), arg('--segment'))))
         elif cmd == 'write-vision' and rest:
             return v_write_vision(key(rest[0]))
+        elif cmd == 'doc' and rest:
+            return v_doc(key(rest[0]))
         elif cmd == 'status':
             return v_status(rest[0] if rest else None)
         elif cmd == 'feedback' and rest:
