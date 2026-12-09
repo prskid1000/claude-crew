@@ -10,6 +10,8 @@ reviews, tests or deploys. Any stack, repo layout, database tool, test env, depl
 adapter you switch on in settings. Your team's details live in private settings files, never in this repo. A person stays in
 charge of deploys.
 
+What can be turned on or off: [FEATURES.md](FEATURES.md).
+
 <p align="center"><img src="assets/dashboard-dark.png"
   alt="The live dashboard: runs per day, machine and resources (writes per hour)" width="900"></p>
 
@@ -72,6 +74,7 @@ One store: `kitbag.py note` (no harness auto-memory). One fact per file; the sam
 | `settings.json`, `.githooks/` | Claude Code hooks; git hooks |
 | `tests/` | the kit's own tests (`kitlib/tests/kit_tests.py`) |
 | `notes/`, `SETUP.md` | kit notes, one fact per file (`kitbag.py note`); machine and org setup |
+| `FEATURES.md` | every on/off switch and behaviour choice, by area (lint SET-FEATURE) |
 | `.runtime/`, `.state/` | disposable output; durable local state (both git-ignored) |
 
 ## Crew and skills

@@ -4,7 +4,7 @@ settings one", facets and a control per type).
   python -X utf8 kitlib/bossy/kitbag.py settings list [--where <facet>=<v>,<v>]... [--q "<words>"] [--group <g>] [--changed] [--kind <k>] [--repo <r>] [--json]
   python -X utf8 kitlib/bossy/kitbag.py settings facets [--json]   # counts per facet; dead (unread params) and duplicate (two registries) candidates
   python -X utf8 kitlib/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json]   # each layer's value and the winner (any config key)
-  python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED, SET-NEEDS, SET-DEFAULT, SET-UNIT, NAME-LEGACY, NAME-DUP-HELPER (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
+  python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED, SET-NEEDS, SET-FEATURE, SET-DEFAULT, SET-UNIT, NAME-LEGACY, NAME-DUP-HELPER (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
   python -X utf8 kitlib/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--level user|machine|org|project|kit] [--decision <id>] [--why "<text>"]
   python -X utf8 kitlib/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--level user|machine|org|project|kit] [--why "<text>"]
   python -X utf8 kitlib/bossy/kitbag.py settings mode list|show|diff|use|save|delete|interview ...   # work modes (kitbag_modes.py)
@@ -27,9 +27,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L46 catalog · L346 audit · L466 naming · L535 noread ·
-  L692 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L746 rows · L891 check · L951 write ·
-  L1111 edits
+Sections: L46 catalog · L346 audit · L457 features · L493 naming · L562 noread ·
+  L719 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L773 rows · L918 check · L978 write ·
+  L1138 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -416,7 +416,7 @@ def settings_check(kit=None, files=None):
     """[(code, where, what)]: SET-LAYER a file besides the three resolvers opens kit.local.json to read settings (org / user values
     are lost there; a writer or a path print says `layer-ok: <why>` on the line); SET-MISSPELT a layer file's key within 2 edits of a
     known one; SET-UNDECLARED code reads a key no catalog, sample or configuration.md row names (counted against _facets.undeclared); SET-RENAMED
-    a layer sets a merged key's old name; SET-NEEDS a value without its partner (NEEDS); SET-NOREAD a catalog key no code reads (key_readers; a desc line with `judgement: <why>` is exempt)."""
+    a layer sets a merged key's old name; SET-NEEDS a value without its partner (NEEDS); SET-FEATURE FEATURES.md vs the switches; SET-NOREAD a catalog key no code reads (key_readers; a desc line with `judgement: <why>` is exempt)."""
     kit = kit or KIT_DIR
     cat, names = known_keys(kit)
     out = []
@@ -450,7 +450,34 @@ def settings_check(kit=None, files=None):
     fr = facet_rules(kit)
     out += default_drift(kit, cat, files) + unit_spellings(cat, base=fr.get('unitSpellings'))
     out += legacy_names(kit, files, fr.get('legacyNames')) + dup_helpers(kit, files, fr.get('dupHelpers'))
+    out += feature_problems(kit, cat)
     return out, und
+
+
+# ---- features: FEATURES.md "Switches" holds a row per feature or behaviour switch (owner 2026-12-09: no timings, no learned keys)
+FEATURES_MD = 'FEATURES.md'
+FEATURE_WORD = re.compile(r'(?:^|\.)(?:type|mode|trigger|store|tool|learning|layout)$|^[a-z]\w*Type$')   # an adapter or mode choice
+
+
+def is_feature(c):
+    """An on/off or modes key, or an adapter / mode choice; never a learned tunable or a number, timing, cap or name."""
+    return c['origin'] != 'param' and not c.get('learned') and 'spec' not in c and (
+        c['base'] in ('boolean', 'modes') or (c['base'] in ('string', 'any') and bool(FEATURE_WORD.search(c['key']))))
+
+
+def feature_problems(kit, cat):
+    """SET-FEATURE: a feature switch with no FEATURES.md "Switches" row, or a row naming no setting (`<x>` in a row = any word)."""
+    text = read(osp.join(kit, FEATURES_MD))
+    if not text:   # a kit without the doc (test kits); README links it
+        return []
+    part = re.split(r'(?m)^## ', text)
+    table = next((s for s in part if s.startswith('Switches\n')), '')
+    pats = [re.sub(r'<[^>]+>', '*', k) for line in table.split('\n') if line.startswith('| `')
+            for k in re.findall(r'`([^`]+)`', line.split('|')[1])]
+    out = [('SET-FEATURE', k, f'a feature switch with no row in {FEATURES_MD} "Switches" -> add one (key, default, values, layer, effect)')
+           for k, c in sorted(cat.items()) if is_feature(c) and not any(fnmatchcase(k, p) for p in pats)]
+    return out + [('SET-FEATURE', f'{FEATURES_MD} {p}', 'names no setting (renamed or removed) -> fix or drop the row')
+                  for p in pats if not any(fnmatchcase(k, p) for k in cat)]
 
 
 NEEDS = {('steps.buildy.tests', 'bdd'): ('steps.buildy.spec', 'spec-first')}   # bdd tests come from the spec's Given/When/Then
