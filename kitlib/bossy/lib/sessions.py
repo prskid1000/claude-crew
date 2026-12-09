@@ -1,7 +1,7 @@
 """Multi-session coordination registry: heartbeat ownership, run locks, task claims, and handoffs.
 Usage: from bossy.lib import sessions; health runs hooks 'register_session' and 'sessions_line'.
 Exit codes: none (library).
-Sections: L12-83 heartbeat · L86-248 sessions · L251-430 claude processes · L433-474 handoffs"""
+Sections: L12-83 heartbeat · L86-256 sessions · L259-438 claude processes · L441-482 handoffs"""
 import os, re, sys
 import os.path as osp
 
@@ -232,19 +232,27 @@ _TX_SID = re.compile(r'[\\/]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 
 
 def caller_sessions(rows):
-    """{board session: the tool session that started it}: its join's callerSession, its transcript's folder, else (a join line cut by a pipe:
-    no transcript) the session of the nearest-joined row of the same holder process that has one."""
+    """{board session: the tool session that started it}: its transcript's folder, its join's callerSession, else (a join line cut by a pipe:
+    no transcript) the session of the same holder process's rows joined just before and after it when both agree, or the one within 30 min
+    (a /resume or /clear switches sessions inside one process)."""
     out, by_h = {}, {}
     for b in [b for b in rows or [] if b and b.get('session')]:
         m = _TX_SID.search(str(b.get('transcript') or ''))
-        sid = str(b.get('callerSession') or '') or (m.group(1) if m else '')
+        sid = (m.group(1) if m else '') or str(b.get('callerSession') or '')
         if sid:
             out[str(b['session'])] = sid
             by_h.setdefault((str(b.get('holderPid')), str(b.get('holderStart'))), []).append((util.parse_at(b.get('joined')), sid))
     for b in [b for b in rows or [] if b and b.get('session') and str(b['session']) not in out and b.get('holderPid')]:
         j, known = util.parse_at(b.get('joined')), [x for x in by_h.get((str(b['holderPid']), str(b.get('holderStart'))), []) if x[0]]
-        if j and known:
-            out[str(b['session'])] = min(known, key=lambda x: abs((x[0] - j).total_seconds()))[1]
+        if not j:
+            continue
+        pre = max((x for x in known if x[0] <= j), key=lambda x: x[0], default=None)
+        nxt = min((x for x in known if x[0] > j), key=lambda x: x[0], default=None)
+        one = [x for x in (pre, nxt) if x and abs((x[0] - j).total_seconds()) <= 1800]
+        if pre and nxt and pre[1] == nxt[1]:
+            out[str(b['session'])] = pre[1]
+        elif not (pre and nxt) and one:
+            out[str(b['session'])] = one[0][1]
     return out
 
 

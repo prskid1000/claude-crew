@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers live in supervise_resources (`write_
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22-139 helpers · L142-250 gate · L253-338 waits · L341-461 cpu · L464-1341 writes (owner 2026-11-18 ·
-  L1344-1397 flags · L1400-1553 shells · L1556-1637 parity + faults · L1640-3544 cards · L3547-3829 page assets
+  L1344-1397 flags · L1400-1553 shells · L1556-1637 parity + faults · L1640-3548 cards · L3551-3833 page assets
 """
 import datetime, html, json, os, re, sys, time
 import os.path as osp
@@ -3171,7 +3171,9 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
                 known_tf.add(tx_key(hit[0]['tf']))
         if not it.get('sp') and any(sb.get('sp') for sb in it['subs']):
             it['sp'] = sp_sum([sb['sp'] for sb in it['subs'] if sb.get('sp')])
-            it['tok'], it['cost'], it['why'] = it['sp']['tok'], it['sp']['cost'], ''
+            it['tok'], it['cost'] = it['sp']['tok'], it['sp']['cost']
+            if all(sb.get('sp') for sb in it['subs']):   # a partial total keeps the reason for the rest
+                it['why'] = ''
     wf_item, tx_item, nm_item = {}, {}, {}
     for it in items:
         wfs = it.pop('wfs', None) or []
@@ -3218,13 +3220,15 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         near = [(abs((f0 - st0).total_seconds()), sid) for sid, lv in lv_by.items() for st0 in [t_of(lv.get('started'))]
                 if st0 and abs((f0 - st0).total_seconds()) <= 600 and (l0 - st0).total_seconds() <= 300]
         if not near and s.get('kind') == 'heartbeat':   # a heartbeat fired as Claude Code started: the session /resume opened in that process next
-            near = [(abs((st0 - f0).total_seconds()), o['id']) for o in ss_all if o.get('kind') != 'heartbeat' for g in o.get('segs') or []
-                    for st0 in [t_of(_ix(g, 0))] if st0 and -60 <= (st0 - f0).total_seconds() <= 600]
+            near = [(abs((st0 - f0).total_seconds()), o['id']) for o in ss_all if o.get('kind') != 'heartbeat' and o.get('dir') == s.get('dir')
+                    for g in o.get('segs') or [] for st0 in [t_of(_ix(g, 0))] if st0 and -60 <= (st0 - f0).total_seconds() <= 600]
+            near = near if len({x[1] for x in near}) == 1 else []   # two candidates: unknown, its own row
         if near:
             part_of[s['id']] = min(near)[1]   # the nearest start only
     sgrp = {}
     for s in ss_all:
-        sgrp.setdefault(part_of.get(s['id'], s['id']), []).append(s)
+        root = part_of.get(s['id'], s['id'])
+        sgrp.setdefault(part_of.get(root, root), []).append(s)   # a heartbeat folded into a launch transcript: that one's group
     cx_by = {ps(c.get('session')): c.get('cx') for c in coord or [] if c and c.get('session')}
     s_meta = {}   # session id (any part) -> its group id, name, kind, title
     me_it = None
