@@ -1,6 +1,6 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
-Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision · 2 usage.
+Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
 Sections: L20 helpers · L108 ask · L155 list · L183 answer · L254 wait · L273 record · L379 check · L497 verb"""
 import os, re, sys, time
 import os.path as osp
@@ -116,7 +116,7 @@ def _ask(d, a):
     gap = outcomes.ask_gap(a['kind'], a['context'], a['question'], opts, a['recommend'], ' '.join(a['options']), a['diagnostic'], d)
     if gap:
         util.emit(gap)
-        return 2
+        return 1
     q = a['question'] + (f" (checked: {a['diagnostic']})" if a['diagnostic'] else '')
     ctx = re.sub(r'^today\s*:\s*', '', a['context'].strip(), flags=re.I).rstrip('.') if a['context'] else ''
     shown = (f'Today: {ctx}. ' if a['context'] else '') + q.strip() + (f" Not sure? The default is {a['recommend']}." if a['kind'] == 'decision' and a['recommend'] and not a['fyi'] else '')
@@ -192,8 +192,8 @@ def _answer(d, a, crew):
         print('usage: decide answer -Id <id> -Answer "<words>" [-Supersedes <ids>] [-Link <plan url>] [-NoPublish]')
         return 2
     if o.get('kind') == 'envfix' and re.match(r'^\s*\w\s*[:.)]?\s*$', ans):
-        print(f"refused: {i} is an ENV-FIX (no options): -By <fixer> -Answer 'done: <what>'")
-        return 2
+        print(f"REFUSED decide answer: {i} is an ENV-FIX (no options); -By <fixer> -Answer 'done: <what>'")
+        return 1
     o.update(status='answered', answer=ans, by=by, answeredAt=paths.kit_stamp())
     if a['rationale']:
         o['rationale'] = a['rationale']
@@ -279,7 +279,7 @@ def _rule_fill(a):
     r = next((x for x in outcomes.read_standing_rules() if x.get('id') == rid and x.get('status') == 'approved' and (not x.get('person') or str(x['person']) == me)), None)
     q = a['question'] or f'Waive the local test proof of this area (standing rule {rid})?'
     if not r or g != 'proof' or not a['item'] or rid != str(config.setting('steps.buildy.localWaiverRule', '') or '') or outcomes.rule_sensitive(g, q):
-        return f'refused: -Rule {rid} needs -Item, gate proof, an approved rule of yours (decide rules) that steps.buildy.localWaiverRule names, and a question with no deploy / prod / data / customer word'
+        return f'REFUSED decide record: -Rule {rid} needs -Item, gate proof, an approved rule of yours (decide rules) that steps.buildy.localWaiverRule names, and a question with no deploy / prod / data / customer word'
     a.update(gate=g, question=q, answer=str(r.get('text') or r.get('answer') or r.get('question')), source='rule', by=f'standing rule {rid}')
     return ''
 
@@ -304,8 +304,8 @@ def _withdraw(d, a, crew):
         print('usage: decide withdraw -Id <id> [-By <person>] [-Rationale <why>]')
         return 2
     if re.search(crew, str(a['by'] or '')) or (a['agent'] and a['agent'] != 'coordinator'):   # a take-back is a person's word too
-        print(f"refused: a withdraw is a person's word ({a['by']}): the coordinator runs it without -Agent, -By names the person")
-        return 2
+        print(f"REFUSED decide withdraw: a withdraw is a person's word ({a['by']}); the coordinator runs it without -Agent, -By names the person")
+        return 1
     f = osp.join(d, f"{a['id']}.json")
     if not osp.isfile(f):
         print(f"decide withdraw: no decision {a['id']}")
@@ -331,7 +331,7 @@ def _deploy_item(item):
     if not near:
         return ''
     say = ', '.join(f"{t}{' (production: its own named word)' if p else ''}" for t, p in dict.fromkeys(near))
-    return (f"refused: -Item {item} is no deploy target, it could mean {say}. Record the word per target the person named "
+    return (f"REFUSED decide record: -Item {item} is no deploy target, it could mean {say}. Record the word per target the person named "
             f"(-Item {near[0][0]}); a word for staging never counts for production. Deploy targets: {', '.join(dict.fromkeys(t for t, _, _ in ts))}")
 
 
@@ -340,21 +340,21 @@ def _record(d, a, crew):
         why = _rule_fill(a)
         if why:
             print(why)
-            return 2
+            return 1
     g, item, q, ans, src, by = a['gate'], a['item'], a['question'], a['answer'], a['source'], a['by']
     if not (g in GATES and item and q and ans and src):
         print(f"usage: decide record -Gate {'|'.join(GATES)} -Item <env|task|MR> -Question <q> -Answer <pick, verbatim> -Source askuser|chat [-By <person>] [-Mrs | -Commit] [-Task] [-Supersedes <ids>] [-NoPublish]")
         return 2
     if re.search(crew, by) or (a['agent'] and a['agent'] != 'coordinator'):
-        print(f'refused: -By names the person who gave the word, never an agent or the coordinator ({by}): omit -By (default owner) or name the person; the coordinator runs it without -Agent')
-        return 2
+        print(f'REFUSED decide record: -By names the person who gave the word, never an agent or the coordinator ({by}); omit -By (default owner) or name the person; the coordinator runs it without -Agent')
+        return 1
     if g == 'deploy' and (why := _deploy_item(item)):
         print(why)
-        return 2
+        return 1
     neg = _negative({'gate': g, 'answer': ans})
     if g == 'deploy' and neg and re.search(r'(?i)\bwithdr|\bdec-[\w-]+\d|\b(take|takes|took) back\b|\brevok', ans):
-        print(f'refused: "{ans}" takes back an earlier word: decide withdraw -Id <that id> (logged; check stops counting it). A no is never recorded as a word')
-        return 2
+        print(f'REFUSED decide record: "{ans}" takes back an earlier word; decide withdraw -Id <that id> (logged; check stops counting it). A no is never recorded as a word')
+        return 1
     rx = util.task_tag_rx()
     task = util.norm_task(a['task']) if a['task'] else (util.norm_task(item) if rx and re.search(rx, item) else '')
     now = paths.kit_stamp()

@@ -47,7 +47,7 @@ def test_done_refused_while_a_live_run_has_no_learn_result(kit_env, tmp_path):  
     wf.mkdir()
     jl = wf / 'journal.jsonl'
     jl.write_text('{"type":"started","agentId":"a1","label":"probe:x"}\n{"type":"result","agentId":"a1"}\nnot json\n', encoding='utf-8')
-    assert launch.learn_pending([h], [str(wf)])[0].startswith('REFUSED: run testy-a (wf_t) is live')
+    assert launch.learn_pending([h], [str(wf)])[0].startswith('REFUSED launch -Done: run testy-a (wf_t) is live')
     jl.write_text(jl.read_text() + '{"type":"started","agentId":"a2","label":"learn"}\n', encoding='utf-8')
     assert launch.learn_pending([h], [str(wf)])   # Learn started, not returned
     jl.write_text(jl.read_text() + '{"type":"result","agentId":"a2"}\n', encoding='utf-8')

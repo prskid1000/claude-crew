@@ -3,9 +3,10 @@ and setup lines (weekly audit, mirrors, org layer, browser policy), the weekly k
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | land board|take -Agent -Session -Dir [-After b,..] [-Alone] | release -Agent [-Session] | status | conduct | unboard [-Agent].
 Land: `board` puts a ready branch on the train (a detached `land conduct` lands boarded branches together: one build, one test pass, bisect,
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
-Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
-Sections: L20 helpers · L53 health · L72 mirrors · L145 org layer · L305 browser policy · L397 impact gate · L570 prepush ·
-  L657 land · L818 land train · L1410 weekly tests · L1531 state lint · L1560 precommit · L1616 health verb"""
+Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
+stopped train.
+Sections: L21 helpers · L54 health · L73 mirrors · L146 org layer · L306 browser policy · L398 impact gate · L571 prepush ·
+  L658 land · L819 land train · L1411 weekly tests · L1532 state lint · L1561 precommit · L1617 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal

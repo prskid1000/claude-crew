@@ -1,7 +1,7 @@
 """deploy_schedule: bossy.py deploy schedule / watch (lib/deploys.py "schedule"). The deploy's shape (single | parallel | serial |
 staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
-Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running · 2 usage.
+Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
 Sections: L13 timing · L96 shape · L193 migrations · L250 schedule · L399 watch"""
 import datetime, glob, json, os.path as osp, re, sys, time
 
@@ -305,8 +305,8 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
     covers = process_gates.deploy_pin_covers if sp else None
     sp_out = [m for m in mrs if m and sp and not covers(sp, str(m))]
     if sp_out or (sp.get('pinned') and not sp.get('commit') and not mrs):
-        print(f"deploy schedule: word {decision} is pinned{', does not cover ' + ', '.join(sp_out) if sp_out else ': pass -Mrs <the refs it covers>'}; nothing scheduled")
-        return 2
+        print(f"REFUSED deploy schedule: word {decision} is pinned{', does not cover ' + ', '.join(sp_out) if sp_out else '; pass -Mrs <the refs it covers>'}; nothing scheduled")
+        return 1
     mr_of = {}
     for m in mrs:
         c = _c(m)

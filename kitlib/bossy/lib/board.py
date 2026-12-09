@@ -1,8 +1,9 @@
 """board + release: live agent heartbeat tracking and single-writer worktree locking.
 Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, leave, msg, inbox, help.
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] (bossy SKILL.md).
-Exit codes: 0 ok · 1 problem (warnings on beat, other writer, refused leave, failed release) · 2 usage · 3 beat: unknown session.
-Sections: L16 helpers · L339 check · L550 verbs"""
+Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
+unknown session.
+Sections: L17 helpers · L340 check · L551 verbs"""
 import json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -174,8 +175,8 @@ def _join(a, d, stale):
              and typ != 'coordinator' and e.get('agent') == agent and str(e.get('run')) != run and e.get('status') != 'left'
              and util.holder_alive(e) and _age(e, now) < stale]   # one id in two live runs shares leases (retro)
     if other:
-        print(f"REFUSED: agent id {agent} is live in run {other[0]['run']}: give this agent another id")
-        return 2
+        print(f"REFUSED board join: agent id {agent} is live in run {other[0]['run']}; give this agent another id")
+        return 1
     if peer:
         b = agent
         if auto:
@@ -411,7 +412,7 @@ def _leave_row(a, every):
     why, at = a['reason'] or f"{'parked' if park else 'stopped'} by the coordinator", paths.kit_stamp()
     mine = [e for e in every if e.get('status') != 'left' and e.get('run') == run and e.get('agent') == name]
     if not a['force'] and any(_age(e) < util.fparam('idle.beatMinutes') for e in mine):
-        print(f'refused: {name} ({run}) still beats; -Force for a row you stopped')
+        print(f'REFUSED board leave: {name} ({run}) still beats; -Force for a row you stopped')
         return 1
     for e in mine:
         _set(e['_file'], status='left', closedBy=why, **({'paused': at, 'beat': at} if park else {'stopped': at}))

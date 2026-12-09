@@ -24,14 +24,15 @@ def recorded(config=None, budget=None):
     return {'ok': True, 'output': '\n'.join(['RECORDED testy-env-a', *lines, f'SUM {fnv(chr(10).join(lines))}'])}
 
 
-def run_line(items, left=()):
-    return 'RUN ' + json.dumps({'runDir': RUN_DIR, 'items': items, 'left': list(left)})
+def run_line(items, left=(), indent=None):
+    return 'RUN ' + json.dumps({'runDir': RUN_DIR, 'items': items, 'left': list(left)}, indent=indent)
 
 
-def test_prepstep_full_run_line_starts_the_run():
-    out = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': run_line([ITEM])}})
+def test_prepstep_full_run_line_starts_the_run():   # the step returns run.json's text: indented, many lines
+    out = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': run_line([ITEM], indent=2)}})
     assert [c['label'] for c in out['calls']] == ['record-args', 'prepare', 'record-args'], out
     assert out['stopped'] == 'record-args' and f"-RunDir '{RUN_DIR}'" in out['calls'][2]['prompt']
+    assert 'the text of <runDir>/run.json whole' in out['calls'][1]['prompt']   # the file, never the echoed RUN line
     assert f'prepared {RUN_DIR}: 1 item(s), 0 left out' in out['logs'] and out['phases'] == ['Prepare']
 
 
@@ -108,3 +109,7 @@ def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, replies)
     assert [c['label'] for c in out['calls']] == labels and done in out['logs'] and 'missing' not in out, out
     assert out['result']['retroDue'] is True, out
+    prompts = {c['label']: c['prompt'] for c in out['calls']}
+    patched = [p for k, p in prompts.items() if k.split(':')[0] in ('close', 'hold') and '<<<PATCH' in p]
+    assert (patched or done.startswith('DONE: L1:')) and all("-File '/ws/runs/testy-env-a/" in p and '-Patch' not in p for p in patched), patched   # a long patch never inline
+    assert 'add-followups' not in prompts or "os.replace(f+'.tmp',f)" in prompts['add-followups']   # run.json: built, then swapped in whole

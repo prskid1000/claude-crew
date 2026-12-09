@@ -3,7 +3,7 @@ deploy/<env> pushed, reused per env; MR per deploy.mergeMethod, merged on green)
 -Push pushes the tag). A deploy branch itself is never pushed to. Owner 2026-11-24: no date or counter in a ref.
 Fixes over the ps1: the MR title comes from the commit subject on every path (the resume path crashed on an unset template, 2026-12-04:
 shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -ProseOk passes through to wt commit.
-Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed · 2 usage or UNRESOLVED.
+Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 Sections: L17 helpers · L76 merge · L328 mr · L429 resume"""
 import datetime, glob, os.path as osp, re, time
 
@@ -138,18 +138,18 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         wc = _rev(repo, wp['commit'])
         bad = not wc or not pin or not _ok(util.git('merge-base', '--is-ancestor', pin, wc, cwd=repo))
         if bad:
-            print(f"deploy merge: word {decision} is pinned at {wp['commit']}{', not a commit of ' + repo if not wc else ': pass -Commit <it or an older commit>'}; nothing merged")
-            return 2
+            print(f"REFUSED deploy merge: word {decision} is pinned at {wp['commit']}{', not a commit of ' + repo if not wc else '; pass -Commit <it or an older commit>'}; nothing merged")
+            return 1
     from crafty.lib import process_gates
     covers = process_gates.deploy_pin_covers if wp else None
     wo = [m for m in mrs if wp and not covers(wp, m)]
     if wp.get('pinned') and not wp.get('commit') and (not pin or not mrs):
-        print(f"deploy merge: word {decision} is pinned to MRs ({', '.join(wp.get('mrs') or [])}): pass -Mrs and -Commit (the newest commit they need); nothing merged")
-        return 2
+        print(f"REFUSED deploy merge: word {decision} is pinned to MRs ({', '.join(wp.get('mrs') or [])}); pass -Mrs and -Commit (the newest commit they need); nothing merged")
+        return 1
     if wo:
         pinned = list(wp.get('mrs') or []) + [f'not {x}' for x in wp.get('not') or []]
-        print(f"deploy merge: word {decision} does not cover {', '.join(wo)} (its pin: {', '.join(pinned)}); nothing merged")
-        return 2
+        print(f"REFUSED deploy merge: word {decision} does not cover {', '.join(wo)} (its pin: {', '.join(pinned)}); nothing merged")
+        return 1
     # the word is used here, at the first merge, never at opsy's pre-check; its env's later targets and resumes (any run id) pass until deploy record
     if decision:
         w_env = str(dep.get('target') or to)
@@ -172,8 +172,8 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
     two = len([d for d in rc.get('deploys') or [] if d.get('target') == env_name]) > 1
     env_slug = re.sub(r'[^\w]+', '-', env_name + (f'-{to}' if two else ''))
     if push:
-        print(f'REFUSED: deploy merge -Push would push straight to {to} (a deploy branch). It changes only through a deploy MR: re-run with -Mr (pushes {bp}{env_slug}, opens the MR ({dmm_text}), merges on a green pipeline).')
-        return 2
+        print(f'REFUSED deploy merge: -Push would push straight to {to} (a deploy branch). It changes only through a deploy MR; re-run with -Mr (pushes {bp}{env_slug}, opens the MR ({dmm_text}), merges on a green pipeline).')
+        return 1
     ha, open_ = {}, None
     if mr:   # host project + adapter from the origin URL (else repos[].name and gitHostType)
         host_repo, host_type = khost.host_project(str(rc.get('name') or ''), raw=True), khost.host_type()
@@ -309,7 +309,7 @@ def _branch(c):
             print('UNRESOLVED (deploy branch has its own changes): ')
             util.emit([f'  {f}' for f in left])
             print(f'Resolve in {wt} (a devy or a person: git add, crafty.py wt commit -Dir {wt} -NoStage; no push), then hand it back: the same deploy merge command again resumes this worktree, pushes {br} and opens the deploy MR; never push to {to}.')
-            return 2
+            return 1
         msg = commit_message(c['dep'], from_, to, c['env_name'], conf)
         r = util.kit_cmd('dev', commit_args(wt, msg, c['prose_ok']))
         util.emit(r.out.splitlines())

@@ -1,6 +1,6 @@
 # Changing the kit
-Sections: L7 Parts · L24 Hard rules · L46 Shapes · L69 Before every push · L77 Dashboard · L84 kitty steps 1-3 ·
-  L95 kitty steps 5-6 · L104 Flows to trace · L112 Audit report
+Sections: L7 Parts · L24 Hard rules · L46 Shapes · L69 Before every push · L76 Dashboard · L83 kitty steps 1-3 ·
+  L94 kitty steps 5-6 · L103 Flows to trace · L111 Audit report
 
 Read by `kitty` (step 0), `revy` (kind kit); `[CODE]`: the lint code enforcing it.
 
@@ -46,33 +46,32 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 ## Shapes
 - **Script** [SCRIPT-HEADER, PS-VERSION, RUNTIME-RAW, RUNTIME-MAP, DESKTOP-OPEN, SECTION-MAP, SECTION-UNMAPPED]: one entry
   file per area with verbs; over ~2,000 tokens each part opens with `# ---- <name>: <what>` (`// ----` in JS), mapped in the
-  `Sections:` line (`kitbag.py sections --fix`; a section over 600 lines: SECTION-BIG); docstring header: `<file>: <purpose>`,
-  usage line, `Verbs:`, `Inputs:` / `Outputs:`, `Sections:` and `Exit codes:`
-  (0 ok · 1 problem · 2 usage); shared params `-Env -Run -Item -Repo -Dir -Agent -Mr -Text -DryRun -Json -Quiet`; a failed
+  `Sections:` line (`kitbag.py sections --fix`; over 600 lines: SECTION-BIG); docstring header: `<file>: <purpose>`,
+  usage line, `Verbs:`, `Inputs:` / `Outputs:`, `Sections:`, `Exit codes:` (0 ok · 1 problem, crash, `REFUSED <verb>:
+  <why>; <fix>` · 2 usage (compare pins it) · 3 not run: queued, busy · 4+ as listed);
+  shared params `-Env -Run -Item -Repo -Dir -Agent -Mr -Text -DryRun -Json -Quiet`; a failed
   call is UNKNOWN; paths via `kit_path` / `rp()`; `encoding='utf-8'`, `shutil.which` for shims, bounded calls; no desktop
-  opens without `--open`. State writes atomic (temp + rename) or append-only; a lease, gate slot or board row keeps pid +
+  opens without `--open`. State writes: temp + rename, or append-only; a lease, gate slot or board row keeps pid +
   its start time (a reused pid holds nothing).
 - **Skill** [SKILL-DESC, SKILL-BLOCK, FILES-*]: `description: "Load when: ... Not when: ... -> <sibling>."`; blocks Load
   when, Not when, Hands off to, Files (each file with its step), steps, Rules, Learn.
-- **Agent** [AGENT-SPAWN, AGENT-SKILL, TOOLS-SCOPE]: description with "Spawned by", "Precondition", "Not for"; `tools`: the
-  `_manifest` allowlist; body: Character, Kind, Load first, non-negotiables (+ Budget), `STEP:` rule, report,
-  self-improvement.
+- **Agent** [AGENT-SPAWN, AGENT-SKILL, TOOLS-SCOPE]: description with "Spawned by", "Precondition", "Not for"; `tools` =
+  `_manifest` allowlist; body: Character, Kind, Load first, non-negotiables (+ Budget), `STEP:` rule, report, self-improvement.
 - **Workflow** [WF-WHEN, WF-CLOCK, WF-CRLF]: `whenToUse` = its router row; every arg in the header; no clock calls; LF;
-  plan + budget gate (config `budget`); ends with Learn + cleanup; check with `node --check` and `cost --steps`. Models
-  (`MODELS`, owner 2026-11-26; `agents[].model` / `items[].model` win): build, fix, docs, test, debate, complex sonnet;
+  plan + budget gate (config `budget`); ends with Learn + cleanup; checks: `node --check`, `cost --steps`. Models
+  (`MODELS`, owner 2026-11-26; `agents[].model`, `items[].model` win): build, fix, docs, test, debate, complex sonnet;
   review, verify, audit, spike, a stronger retry opus; steps haiku.
-- **Rule**: always-loaded only for short hard rules; else `paths:` front matter (configuration.md "Rule examples").
+- **Rule**: always-loaded only if a short hard rule; else `paths:` front matter (configuration.md "Rule examples").
 - **Text** [PROSE]: a row in templates.md "Writing standards" per artefact type.
-- **Config key** [CONFIG-UNDOC]: optional, a `skills/crafty/references/configuration.md` row, a `kit.example.json` sample.
+- **Config key** [CONFIG-UNDOC]: optional, a crafty `configuration.md` row, a `kit.example.json` sample.
 - **Hook**: `python -X utf8` exec form, SessionStart < 2 s, slow work async.
 
 ## Before every push
-- `agents/kitty.md` step 8; wide test runs: idle sweeps only (`kitTests.fullEveryDays`; owner ask: coordinator `kit_tests.py --ask-full`).
+- `agents/kitty.md` step 8; wide runs: idle sweeps only (`kitTests.fullEveryDays`; owner ask: coordinator `kit_tests.py --ask-full`).
 - pre-commit regenerates staged `Sections:` maps and Character / tools lines, blocks on lint (`flow: <reason>`:
   deliberate); pre-push: org terms, local files.
 - Impact gate (`kit/*`): each committed file in a `flow --impact[-diff]` receipt; push to main: its areas green on the tree.
-- `main` is protected: fast-forward only (guard denies force, delete, move; `bossy.py setup` sets host protection, `health`
-  flags it missing). Landing queue (`bossy.py land`): one `kit/*` branch at a time (pre-push enforces).
+- `main`: fast-forward only (guard: no force, delete, move; host protection: `bossy.py setup`, `health` flags it missing). Landing queue (`bossy.py land`): one `kit/*` branch at a time (pre-push enforces).
 
 ## Dashboard (`kitbag_serve.py`, `lib/dash_live.py`)
 - Served at `127.0.0.1:<dashboard.port>`, always up (owner 2026-12-03: only `tick.py` stops it); a changing POST is signed;

@@ -2,7 +2,7 @@
 debate on a trigger; agents/rechy.md kind debate). Port of lib/bugbrief.py.
   bugbrief -Task <id> [-Agent B-<task>] [-Repos <repo>[@<branch>],..] [-Hints] [-Range] [-Mandate] [-Only <ids>] [-Skip '<id>=<why>; ..'] [-Complex]
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | ask -File
-Exit codes: 0 ok · 1 refused (a second debate in a run) / failed · 2 usage.
+Exit codes: 0 ok · 1 REFUSED (a second debate in a run) / failed · 2 usage.
 Sections: L15 bugbrief · L150 debate"""
 import json, os, re, sys
 import os.path as osp
@@ -177,7 +177,7 @@ def debate(action: Literal['start', 'brief', 'ask'] = None, *, file='', run='', 
         own = owner or why == 'owner'
         had = [x for x in util.read_json_files(d_dir) if run and x.get('run') == run and not x.get('owner')]
         if had and not own:
-            print(f"REFUSED: run {run} had its debate ({had[0].get('id')}); 1 per run unless the owner asks (-Owner): ask A/B with decide ask")
+            print(f"REFUSED debate start: run {run} had its debate ({had[0].get('id')}); 1 per run unless the owner asks (-Owner): ask A/B with decide ask")
             return 1
         id_ = task_items.new_name('debate', question, d_dir, 16)
         f = osp.join(d_dir, f'{id_}.json')

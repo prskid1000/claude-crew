@@ -7,7 +7,7 @@ work, the heartbeat only the agent and owner actions, the OS timer only keeps th
 pause covers product or kit runs), the report, page and ACT wake lines (supervise_tick.update_acts). Section helpers are direct imports (lazy).
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
-Exit codes: 0 ok · 1 -Ack refused · 2 usage, an old -AutoFix call · 3 -Collect skipped (another sweep runs; -Sections: skipped).
+Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L23 helpers · L56 context · L175 workflows · L304 board · L420 status · L519 tracker · L639 QA · L756 decisions ·
   L799 retro · L855 anomalies · L882 sweep · L1036 server · L1076 heartbeat
 """

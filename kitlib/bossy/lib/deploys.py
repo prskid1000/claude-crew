@@ -4,7 +4,7 @@
   [-Decision -Agent] · schedule / watch (deploy_schedule.py) · restart -Env <t,..> [-Service] [-WaitMinutes 20] [-RecheckSeconds 120] [-Ungated] [-Agent].
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest; the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
-Exit codes: 0 ok · 1 failed / unknown (restart) · 2 usage · 3 restart refused: the host stayed busy.
+Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
 Sections: L19 helpers · L300 intest · L650 deploy · L735 plan · L1091 run · L1153 restart · L1249 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
@@ -705,8 +705,8 @@ def _record_env_change(odd, envs, decision, by, note):
                    if w.get('status') != 'answered' or w.get('gate') != 'deploy' or bad else f'{decision} answered {kind}: no go'
                    if kind in ('no', 'noAll', 'wait') else f"{decision} already recorded a change at {w.get('usedAt')}: a new change needs a new word"
                    if spent else 'one env-option change per call (no repos[].deploys target with it)')
-            print(f'deploy record: {why}; nothing recorded')
-            return 2
+            print(f'REFUSED deploy record: {why}; nothing recorded')
+            return 1
         w.update(usedAt=w.get('usedAt') or paths.kit_stamp(), usedBy='deploy record', usedFor=odd)
         jsonio.write_state(df, w, 2)
     for e in odd:
@@ -1186,7 +1186,7 @@ def deploy_restart(targets, service='', wait_minutes=20, recheck_seconds=120, un
 
 
 def deploy_restart_ssh(t, d, service='', wait_minutes=20, recheck_seconds=120, ungated=False):
-    """Restart target service over SSH returning serialized output lines (handling BUSY state and exit codes 1/2/3)."""
+    """Restart target service over SSH returning serialized output lines (exit 1 refused / failed, 2 usage, 3 host busy)."""
     s = d.get('ssh') or {}
     lines = []
 
@@ -1199,9 +1199,9 @@ def deploy_restart_ssh(t, d, service='', wait_minutes=20, recheck_seconds=120, u
     from pokey.lib import deployed
     cmd = deployed.ssh_service_cmd
     if not cmd(s, 'restart', 'x'):
-        end(f'REFUSED deploy restart {t}: deploys[].ssh has no manager (systemd | docker | pm2) or restartCmd: set one; nothing restarted', 2)
+        end(f'REFUSED deploy restart {t}: deploys[].ssh has no manager (systemd | docker | pm2) or restartCmd: set one; nothing restarted', 1)
     if not s.get('busy') and not ungated:
-        end(f"REFUSED deploy restart {t}: no deploys[].ssh.busy (a shell command that prints live work on the host, e.g. running agent turns): set it, or -Ungated when nothing on {s.get('host')} can be cut; nothing restarted", 2)
+        end(f"REFUSED deploy restart {t}: no deploys[].ssh.busy (a shell command that prints live work on the host, e.g. running agent turns): set it, or -Ungated when nothing on {s.get('host')} can be cut; nothing restarted", 1)
     end_at = time.time() + wait_minutes * 60
     done, busy_said = [], None
     sec, key = int(util.fparam('deploy.sshTimeoutSec') or 30), deployed.ssh_key(s)

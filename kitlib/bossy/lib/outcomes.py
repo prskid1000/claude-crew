@@ -1123,7 +1123,7 @@ def env_blame_gap(text, diagnostic, d):
     fix_ids = [x.lower() for x in re.findall(r'(?i)\benvfix-[a-z0-9-]+', _s(diagnostic)) if osp.exists(osp.join(d, f'{x.lower()}.json'))]
     if len(_s(diagnostic).split()) >= 6 and fix_ids:
         return ''
-    return (f'decide ask refused: it blames the env ("{blame}"). An env failure is an ENV-FIX first, never a waiver: 1. check it (phoney.py status: caps and play on / off, '
+    return (f'REFUSED decide ask: it blames the env ("{blame}"). An env failure is an ENV-FIX first, never a waiver: 1. check it (phoney.py status: caps and play on / off, '
             'the package state, the config, the device log); 2. bossy.py decide ask -Kind envfix -Question "<what fails + what you checked>" (kitty fixes it); 3. still a limit: '
             'ask again with -Diagnostic "<what was checked and found>; <that ENV-FIX id>". Not about the env: reword the question. Nothing was asked.')
 
@@ -1145,7 +1145,7 @@ def ask_gap(kind, context, question, opts, recommend, option_text, diagnostic, d
     if not recommend:
         miss.append('-Recommend <key> (the default when the owner is not sure)')
     if miss:
-        return f"decide ask refused: missing {'; '.join(miss)}. Plain words; a technical term gets a one-line explanation. Nothing was asked."
+        return f"REFUSED decide ask: missing {'; '.join(miss)}. Plain words; a technical term gets a one-line explanation. Nothing was asked."
     return env_blame_gap(f'{context} {question} {option_text}', diagnostic, d)
 
 
@@ -1256,7 +1256,7 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
     show = lambda r: f'"{r["text"]}" (owner words)' if r.get('text') else f'asked "{_s(r.get("question"))}" -> "{_s(r.get("answer"))}"'
     if text:   # owner 2026-11-30: a free-text rule (owner words): approved, guidance only (never auto-answers)
         if re.match(_CREW_BY, by):
-            print("REFUSED: a standing rule is the owner's words: use -By owner (the coordinator relays them)")
+            print("REFUSED decide rules: a standing rule is the owner's words; use -By owner (the coordinator relays them)")
             return 1
         with jsonio.locked(f):
             rules = read_standing_rules()
@@ -1268,7 +1268,7 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
         return 0
     if rule and pick:   # the regex an option label must match for this rule's choice
         if re.match(_CREW_BY, by):
-            print("REFUSED: a pick is the owner's (or the coordinator relaying one): use -By owner")
+            print("REFUSED decide rules: a pick is the owner's (or the coordinator relaying one); use -By owner")
             return 1
         try:
             re.compile(pick)
@@ -1997,7 +1997,7 @@ def leave_check(row_file):
                 ck.append(g)
     if ck:
         each = '; '.join(f"{_s(g.get('kind'))} pid {g['pid']}" + (f" in {g['dir']}" if g.get('dir') else '') for g in ck)
-        return (f'refused: your check still runs ({each}): '
+        return (f'REFUSED board leave: your check still runs ({each}); '
                 'leaving now loses its Monitor and its result. Wait for it (keep the Monitor), then leave or hand off; -Force leaves anyway')
     return None
 

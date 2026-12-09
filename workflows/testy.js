@@ -12,7 +12,7 @@ export const meta = {
 }
 
 // Sections: L16 shared · L50 args · L98 record-args · L118 prepare · L155 config · L177 prompts · L248 local · L273 app ·
-//   L302 test-prompt · L352 verify · L402 run-item · L578 pool · L600 budget · L651 run · L706 learn
+//   L302 test-prompt · L352 verify · L404 run-item · L580 pool · L602 budget · L653 run · L708 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -119,7 +119,7 @@ if (!Array.isArray(R.items)) await recordArgs(RUN, R.runDir || '', R.runDir ? 'T
 const q0 = (s) => String(s).replace(/'/g, "'\\''"), PREP = `${PY} ${K0}/kitlib/pokey/pokey.py prepare`
 const runOf = (s) => { const t = unwrap(s), i = t.search(/\bRUN \{/), j = t.lastIndexOf('}'); try { const f = JSON.parse(t.slice(t.indexOf('{', i), j + 1)); return f && Array.isArray(f.items) ? f : null } catch { return null } }
 const prepStep = async (cmd, label, pre = '') => {
- const ask = (p, lb, model) => agent(`STEP: ${p}run exactly this (foreground). Return ok=true when it exits 0 (else ok=false); output = its last line whole ("RUN {" JSON or "WAITING ..."), nothing else:\n${cmd}`,
+ const ask = (p, lb, model) => agent(`STEP: ${p}run exactly this (foreground). Return ok=true when it exits 0 (else ok=false); output, nothing else: a last line "WAITING ...": that line; "RUN {...}": "RUN " + the text of <runDir>/run.json whole (Read tool; runDir: from that line; never copy the echoed line):\n${cmd}`,
   { label: lb, phase: 'Prepare', schema: OK_SCHEMA, agentType: 'steppy', model, effort: 'low' })
  for (const [lb, model] of [[label, MODELS.step], [`${label}-retry`, MODELS.stepRetry]]) {
   let g = await ask(pre, lb, model), w = 0
@@ -385,12 +385,14 @@ function resultsPatch(written, res) {
  }
  for (const k of ['findings', 'setup_changes', 'data_created']) if (!same(res[k] || [], (written && written[k]) || [])) top[k] = res[k] || []
  const p = { ...(Object.keys(set).length ? { set } : {}), ...(add.length ? { add } : {}), ...(Object.keys(top).length ? { top } : {}) }
- return Object.keys(p).length ? `${PY} '${Q}' results patch -RunDir '${R.runDir}' -Code ${res.code} -Patch '${q0(JSON.stringify(p))}'` : ''
+ // the patch rides in a file: inline it passes the command cap (pokey results patch -File)
+ const pf = `${R.runDir}/${res.code}/results-patch.json`
+ return Object.keys(p).length ? `Write the line between the markers to ${pf} with the Write tool, byte for byte (one line, no markers):\n<<<PATCH\n${JSON.stringify(p)}\nPATCH>>>\nthen run exactly: ${PY} '${Q}' results patch -RunDir '${R.runDir}' -Code ${res.code} -File '${pf}'` : ''
 }
 function finalPrompt(it, res, written) {
  const patch = resultsPatch(written, res)
  return `STEP (checky, role lead): publish the test results of package ${it.code}.${PATHS}
-1. ${patch ? `Run exactly as given (the workflow's changes to ${outDir(it)}/results.json; never rewrite the file):\n${patch}` : `${outDir(it)}/results.json is final: nothing to change.`}
+1. ${patch ? `The workflow's changes to ${outDir(it)}/results.json (never rewrite that file): ${patch}` : `${outDir(it)}/results.json is final: nothing to change.`}
 2. Run in Bash: ${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). ${CHECK_FAILS}, or a count
  other than sent: fix that data (step 3) and re-run it until exit 0.
  Then: ${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -ExpectChecks ${res.checks.length} (EXIT=0 = published: report, comments, result rule).
@@ -561,8 +563,8 @@ async function runItem(it, idx, L) {
   const why = (broken || (holdLocal ? `local env: checks still NOT_TESTED after ENV-FIX (${envFix ? `${envFix.id || '-'} ${envFix.state}` : 'none raised'}): the coordinator fixes the env + pokey.py retest (never failedTesting)` : 'publish left to the lead (skipClose)')) +
    res.checks.filter(retryable).map((c) => `; ${c.id} ${c.screen}: ${c.env_fix || c.observed}`).join('').replace(/\s+/g, ' ').slice(0, 900)
   const patch = resultsPatch(written, res)
-  await agent(`STEP (checky, role lead): run these in Bash, exactly as given, then return ok=true with their output.
-${patch ? `${patch}\n` : ''}${PY} '${Q}' results hold -RunDir '${R.runDir}' -Code ${it.code} -Why '${q0(why)}' -Summary '${q0(line)}'${envFix ? ` -EnvFix '${q0(JSON.stringify(envFix))}'` : ''}
+  await agent(`STEP (checky, role lead): ${patch ? `first ${patch}\nThen ` : ''}run these in Bash, exactly as given, then return ok=true with their output.
+${PY} '${Q}' results hold -RunDir '${R.runDir}' -Code ${it.code} -Why '${q0(why)}' -Summary '${q0(line)}'${envFix ? ` -EnvFix '${q0(JSON.stringify(envFix))}'` : ''}
 ${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). Exit 1: still ok=true with that output (the lead fixes it).`,
    { ...closer('hold', pick('hold')), agentType: 'checky' })
   log(`${line} (results saved; ${broken ? 'broken run: the coordinator decides' : holdLocal ? 'ENV-FIX unresolved: the coordinator decides' : 'publish left to the lead'})`)
@@ -687,7 +689,7 @@ const followUps = pend.filter((p) => fuLane(p.it) && !(QL[fuLane(p.it)].devices 
 }).filter(Boolean)
 if (followUps.length) {
  await agent(`STEP: append these items to "items" of ${R.runDir}/run.json (nothing else changes), one Bash command:
-python -X utf8 -c "import json,sys;f,n=sys.argv[1:];j=json.load(open(f,encoding='utf-8'));o=j.get('items') or [];h={i.get('code') for i in o};j['items']=o+[x for x in json.loads(n) if x.get('code') not in h];open(f,'w',encoding='utf-8').write(json.dumps(j,indent=2,ensure_ascii=False))" '${R.runDir}/run.json' '${q0(JSON.stringify(followUps))}'
+python -X utf8 -c "import json,os,sys;f,n=sys.argv[1:];j=json.load(open(f,encoding='utf-8'));o=j.get('items') or [];h={i.get('code') for i in o};j['items']=o+[x for x in json.loads(n) if x.get('code') not in h];s=json.dumps(j,indent=2,ensure_ascii=False);w=open(f+'.tmp','w',encoding='utf-8');w.write(s);w.close();os.replace(f+'.tmp',f)" '${R.runDir}/run.json' '${q0(JSON.stringify(followUps))}'
 Then return ok=true and the list of item codes now in the file.`, { label: 'add-followups', phase: 'Test', schema: OK_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' })
  log(`follow-ups for PENDING checks: ${followUps.map((f) => `${f.code} (${f.only.join(', ')})`).join('; ')}`)
  for (const [j, t] of [...new Set(followUps.map((f) => f.lane))].entries()) {

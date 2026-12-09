@@ -49,7 +49,7 @@ def test_rule_word_only_for_proof_and_its_item(waiver, check):
 def test_rule_record_refuses(waiver, args):
     rid, call = waiver
     r = call('record', *(args if '-Rule' in args else ('-Rule', rid, *args)), '-NoPublish')
-    assert r.returncode == 2 and 'RECORDED' not in _text(r)
+    assert r.returncode == 1 and _text(r).startswith('REFUSED decide record: -Rule'), _text(r)
 
 
 def test_workflow_config_names_the_rule(kit_env, kit_conf):
@@ -171,12 +171,12 @@ def test_withdrawn_or_negative_deploy_word_is_no_word(kit_env, kit_conf, capsys)
     assert rec('yes') == 0
     yes = re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
     assert check() == 0
-    assert rec('no stop (owner withdrew dec-deploy-21)') == 2 and 'decide withdraw' in capsys.readouterr().out
+    assert rec('no stop (owner withdrew dec-deploy-21)') == 1 and 'decide withdraw' in capsys.readouterr().out
     assert rec('hold') == 0 and 'HOLD' in capsys.readouterr().out
     assert check() == 1 and 'a hold, never a word' in capsys.readouterr().out
     assert check(id_=yes) == 0   # the yes itself, named: still answered
     capsys.readouterr()
-    assert decide('withdraw', id_=yes, agent='devy-3') == 2 and check(id_=yes) == 0   # a take-back is a person's word
+    assert decide('withdraw', id_=yes, agent='devy-3') == 1 and check(id_=yes) == 0   # a take-back is a person's word
     capsys.readouterr()
     assert decide('withdraw', id_=yes) == 0 and 'WITHDRAWN' in capsys.readouterr().out
     assert check(id_=yes) == 1
@@ -219,7 +219,7 @@ def test_deploy_word_on_a_target_stem_is_refused(kit_env, kit_conf, capsys):
     from bossy.lib.decide import decide
     kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'svc-staging'}, {'target': 'svc-prod', 'production': True}]}]})
     rec = lambda item: decide('record', gate='deploy', item=item, question='Deploy?', answer='yes', source='chat', by='owner', no_publish=True)
-    assert rec('svc') == 2
+    assert rec('svc') == 1
     out = capsys.readouterr().out
     assert 'svc-staging' in out and 'svc-prod (production: its own named word)' in out
     assert rec('svc-staging') == 0 and rec('eb-env-a') == 0
@@ -232,14 +232,14 @@ def test_env_option_change_records_against_its_word(kit_env, kit_conf, capsys):
     kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'svc-staging'}]}]})
     decide('record', gate='deploy', item='eb-env-a', question='Set AI_ENGINE=genie on eb-env-a?', answer='yes', source='chat', by='owner', no_publish=True)
     did = re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
-    assert deploy('record', env=['eb-env-a'], decision=did) == 2 and '-Note' in capsys.readouterr().out
-    assert deploy('record', env=['eb-env-b'], decision=did, note='X=1') == 2
+    assert deploy('record', env=['eb-env-a'], decision=did) == 1 and '-Note' in capsys.readouterr().out
+    assert deploy('record', env=['eb-env-b'], decision=did, note='X=1') == 1
     assert deploy('record', env=['eb-env-a'], decision=did, note='AI_ENGINE=genie') == 0
     assert decide('check', id_=did, gate='deploy', item='eb-env-a', use=True, agent='opsy-9') == 1 and 'already used' in capsys.readouterr().out
-    assert deploy('record', env=['eb-env-a'], decision=did, note='Y=2') == 2 and 'a new word' in capsys.readouterr().out
+    assert deploy('record', env=['eb-env-a'], decision=did, note='Y=2') == 1 and 'a new word' in capsys.readouterr().out
     decide('record', gate='deploy', item='eb-env-a', question='Set Z=3 on eb-env-a?', answer='no', source='chat', by='owner', no_publish=True)
     no = re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
-    assert deploy('record', env=['eb-env-a'], decision=no, note='Z=3') == 2 and 'no go' in capsys.readouterr().out
+    assert deploy('record', env=['eb-env-a'], decision=no, note='Z=3') == 1 and 'no go' in capsys.readouterr().out
 
 
 @pytest.mark.real
@@ -261,4 +261,4 @@ def test_unconfigured_rule_is_refused(cli, kit):
     call = lambda *a: cli('bossy', 'decide', *a, env=ENV)
     rid = re.search(r'APPROVED (\S+):', _text(call('rules', '-Text', 'another rule: waive the local screen proof'))).group(1)
     r = call('record', '-Rule', rid, '-Item', 'area-a', '-NoPublish')
-    assert r.returncode == 2 and 'RECORDED' not in _text(r)
+    assert r.returncode == 1 and 'RECORDED' not in _text(r)

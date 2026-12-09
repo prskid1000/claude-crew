@@ -2,7 +2,7 @@
 the run budget, the stopped-run scan health / recover / resume read.
 Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Script <wf> ...; bossy.py budget [-Plan ..] [-Run <run>].
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage.
-Exit codes: 0 ok · 1 MISMATCH / MISSING / not recorded · 2 usage.
+Exit codes: 0 ok · 1 MISMATCH / MISSING / not recorded / REFUSED · 2 usage.
 Sections: L14 helpers · L38 budget · L101 names · L225 stopped · L359 run id · L402 launch"""
 import datetime, glob, json, os, re, struct
 import os.path as osp
@@ -540,7 +540,7 @@ def learn_pending(hits, wf_dirs, now=None):
         learn = {e.get('agentId') for e in ev if e.get('type') == 'started' and e.get('label') == 'learn'}
         if any(e.get('type') in ('finished', 'completed', 'done') or (e.get('type') == 'result' and e.get('agentId') in learn) for e in ev):
             continue
-        out.append(f"REFUSED: run {h.get('run')} ({rid}) is live and its Learn phase has not returned: let it finish (Learn records the agents' "
+        out.append(f"REFUSED launch -Done: run {h.get('run')} ({rid}) is live and its Learn phase has not returned; let it finish (Learn records the agents' "
                    f"lessons), then launch -Done; a stopped run: after {sm} min without a write (supervise.stuckMinutes)")
     return out
 
