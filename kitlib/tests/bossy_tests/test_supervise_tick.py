@@ -453,6 +453,10 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatc
     assert ka.receipt_cover('kit/a', {'x.py': 'b1', 'y.py': 'b2'})[1:] == (['sessions'], {'x.py': ['sessions']}, ['y.py'])
     g(w, 'checkout', '-q', '-f', 'kit/c')
     assert ka.lander_red(str(w), 'kit/c') == ([], ['c.txt'])   # no receipt: not ready
+    with monkeypatch.context() as mp:   # impact_gate: a file back at its base blob, or added then deleted, has no net diff (impact-diff skips it)
+        mp.setattr(ka, '_root', lambda: str(w))
+        assert ka.impact_gate('commit', {'f.txt': g(w, 'rev-parse', 'origin/main:f.txt'), 'gone.py': ''}) == []
+        assert any(x.startswith('IMPACT') for x in ka.impact_gate('commit', {'f.txt': g(w, 'rev-parse', 'kit/a:f.txt')}))
     g(w, 'checkout', '-q', '-f', 'kit/q')
     assert sorted(ka.lander_red(str(w), 'kit/q', ['kit/p', ''])[1]) == ['p.txt', 'q.txt']   # p not boarded: the full diff
     keep = ka.train_state().get('boarded')

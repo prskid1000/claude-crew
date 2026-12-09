@@ -2,7 +2,7 @@
 
 ```bash
 git -C <wt> diff origin/<target>...HEAD   # read your whole diff end to end first; push only a clean one (revy reviews after)
-python -X utf8 $D wt sync -Dir <wt>; python -X utf8 $D check -Dir <wt>/<module>; python -X utf8 $P mr <wt> --spec mr.json --check; git -C <wt> push -u origin <branch>
+python -X utf8 $D wt sync -Dir <wt>; python -X utf8 $D check -Dir <wt>/<module>; python -X utf8 $P mr <wt> --spec mr.json --check; python -X utf8 $D wt push -Dir <wt>   # BEHIND n: wt sync first
 python -X utf8 $P mr <wt> --spec mr.json   # 6. MR (doc schema mr-body); after finish: again
 python -X utf8 $P finish <task> cases review --ai cases   # human doc, links block, status
 python -X utf8 $P precheck <task> --dir <wt>   # before review (report done, a fix round): 0 problems (SECRET, LINT: finish refuses them too)
@@ -44,8 +44,8 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
 - SHIP step (prompt-authorized; never ask): before each merge and on a merge CONFLICT: `$D wt sync -Dir <wt> -Mrs <iid>`
   ("regenerated ...": it pushed repos[].regenerate files -> merge again; "rebase skipped": no push, merge on its CI run).
   Conflict ONLY in append-only files (changelog includes, route/nav lists, i18n keys, barrel/DI lists): `python -X utf8 $P keepboth
-  <file>`, no marker left, git add, `git -c core.editor=true rebase --continue`, `$D check -Dir <module>`, `git push
-  --force-with-lease`, merge again. In real code: `git rebase --abort`, report mergeState CONFLICT, files.
+  <file>`, no marker left, git add, `git -c core.editor=true rebase --continue`, `$D check -Dir <module>`, `$D wt push
+  -Dir <wt>`, merge again. In real code: `git rebase --abort`, report mergeState CONFLICT, files.
   `repos[].appendOnly`: one area at a time, the next after the first merged.
 - Merge results: the LAST line of `merge` (MERGED / SCHEDULED / WAIT / CONFLICT / PIPELINE_FAILED / NOT_MERGED) is the
   mergeState; merged=true ONLY for MERGED. WAIT: rerun ~2 min later (max 3); "waiting for producer <ref>": report WAIT, no

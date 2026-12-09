@@ -1,7 +1,9 @@
-"""crafty checkpoint: the wip snapshot of porters' local wip/py-port-* branches (_kit/host.py wip_snapshot), its refusals (rewritten history, kit org terms), the pre-push commit scan past stale remote refs, a handoff refused on a dirty
+"""crafty checkpoint: the wip snapshot of wip/* branches too (_kit/host.py wip_snapshot), wt release keeping a branch only it holds, its refusals (rewritten history, kit org terms), the pre-push commit scan past stale remote refs, a handoff refused on a dirty
 worktree, on a temp repo + bare origin.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area checkpoint-wip. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import subprocess
+
+import pytest
 
 from _kit import host
 from helpers import git
@@ -22,15 +24,33 @@ def _repo(tmp_path, branch):
     return d, o
 
 
-def test_wip_snapshot_takes_porter_branches(kit_env, tmp_path):
-    d, o = _repo(tmp_path, 'wip/py-port-crafty-x')
+@pytest.mark.parametrize('branch', ['wip/py-port-crafty-x', 'wip/b/feat-x'])
+def test_wip_snapshot_takes_wip_branches(kit_env, tmp_path, branch):
+    d, o = _repo(tmp_path, branch)
     assert host.wip_snapshot(str(d), 'checkpoint worktree') != 'wip: not a work branch'
-    assert git(o, 'for-each-ref', '--format=%(refname)', 'refs/heads/wip/').stdout.strip() == 'refs/heads/wip/wip/py-port-crafty-x'
+    assert git(o, 'for-each-ref', '--format=%(refname)', 'refs/heads/wip/').stdout.strip() == f'refs/heads/wip/{branch}'
 
 
-def test_wip_snapshot_skips_other_wip_branches(kit_env, tmp_path):
-    d, _ = _repo(tmp_path, 'wip/feat-x')
+def test_wip_snapshot_skips_the_main_line(kit_env, tmp_path):
+    d, _ = _repo(tmp_path, 'f/x')
+    git(d, 'switch', '-q', 'main')
+    git(d, 'remote', 'set-head', 'origin', 'main')
     assert host.wip_snapshot(str(d)) == 'wip: not a work branch'
+
+
+def test_release_keeps_a_branch_only_its_wip_snapshot_holds(kit_env, tmp_path, monkeypatch):
+    """wt release's branch_verdict: origin/wip/<branch> is no push of the work; a branch pushed as itself is."""
+    from crafty.lib import wt_pool as P
+    monkeypatch.setattr(host, 'merged_mrs', lambda *a, **k: [])
+    d, o = _repo(tmp_path, 'f/x')
+    _commit(d, 'feat: work', **{'c.txt': 'c'})
+    assert host.wip_snapshot(str(d)).startswith('wip: pushed origin/wip/f/x')
+    git(d, 'fetch', '-q', 'origin')
+    v = P.branch_verdict(str(d), 'f/x', {}, idle_hours=0, ignore_checkout=True)
+    assert not v['delete'] and v['why'].startswith('1 commit(s) on no remote branch')
+    git(d, 'push', '-q', 'origin', 'f/x')
+    git(d, 'fetch', '-q', 'origin')
+    assert not P.branch_verdict(str(d), 'f/x', {}, idle_hours=0, ignore_checkout=True)['delete']   # open: origin/f/x not merged
 
 
 def _commit(d, msg, **files):

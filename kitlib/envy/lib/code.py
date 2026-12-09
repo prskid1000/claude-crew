@@ -1,6 +1,6 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L11-25 base · L28-122 helpers · L125-158 code · L161-163 migrations · L166-492 migration tool · L495-763 shared builds"""
+Sections: L11-25 base · L28-121 helpers · L124-157 code · L160-162 migrations · L165-491 migration tool · L494-762 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
@@ -77,11 +77,10 @@ def _set_commit_env():
     vs = {str(k): str(v) for k, v in (kc.setting('commit.env', None) or {}).items()}
     ps = kc.setting('commit.precommitStrict', None)
     ps = ps if isinstance(ps, dict) else {}
-    if ps.get('on') is not False:
-        miss = [n for n in (ps.get('needs') or []) if n and n.get('tool')
-                and proc.run_exe(n['tool'], [str(a).replace('{kit}', kc.conf().kit) for a in (n.get('args') or ['--version'])], 60).code]
-        if not miss:
-            vs[str(ps.get('env') or 'PRECOMMIT_STRICT')] = '1'
+    miss = [n for n in (ps.get('needs') or []) if n and n.get('tool')
+            and proc.run_exe(n['tool'], [str(a).replace('{kit}', kc.conf().kit) for a in (n.get('args') or ['--version'])], 60).code]
+    if ps.get('on') is not False or miss:   # a missing tool: 0, the repo hook skips it (crafty process_gates.set_commit_env)
+        vs[str(ps.get('env') or 'PRECOMMIT_STRICT')] = '0' if miss else '1'
     prev = {}
     for k, v in vs.items():
         prev[k] = os.environ.get(k)

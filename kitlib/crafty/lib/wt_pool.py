@@ -2,8 +2,8 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L17-28 git · L31-80 slots · L83-122 worktrees · L125-440 lanes · L443-647 names · L650-719 helpers ·
-  L722-1110 branches · L1113-1143 sweep · L1146-1275 pool · L1278-1605 lease · L1608-1734 release · L1737-1975 sync ·
-  L1978-2091 pool verb · L2094-2326 sweep verb · L2329-2382 progress
+  L722-1111 branches · L1114-1144 sweep · L1147-1276 pool · L1279-1611 lease · L1614-1740 release · L1743-1981 sync ·
+  L1984-2097 pool verb · L2100-2332 sweep verb · L2335-2388 progress
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -830,7 +830,8 @@ def branch_verdict(repo, branch, ctx, idle_hours=2.0, ignore_checkout=False):
     for b in ctx['bases']:
         if f'refs/heads/{branch}' in ctx['merged'][b]:
             return v(True, f'merged into {b}')
-    on = _git(repo, 'for-each-ref', '--contains', tip, '--count=1', '--format=%(refname:short)', 'refs/remotes/origin').out.strip()
+    # a wip snapshot (origin/wip/*) holds unmerged work, never a push: release deleted a handoff's only copy (tidy-24)
+    on = next((x for x in _lines(_git(repo, 'for-each-ref', '--contains', tip, '--format=%(refname:short)', 'refs/remotes/origin')) if not x.startswith('origin/wip/')), '')
     if not on:   # MR / PR refs keep pushed work after its branch is deleted
         if ctx.get('mrRefs') is None:
             ctx['mrRefs'] = {}
@@ -858,7 +859,7 @@ def branch_verdict(repo, branch, ctx, idle_hours=2.0, ignore_checkout=False):
                 ok = _git(repo, 'merge-base', '--is-ancestor', tip, sha).code == 0 or test_kit_rebased_copy(repo, tip, sha)
             if ok:
                 return v(True, f"MR merged, tip in its head ({f'!{iid}' if iid else sha[:8]})")
-        n = _git(repo, 'rev-list', '--count', tip, '--not', '--remotes=origin').out.strip()
+        n = _git(repo, 'rev-list', '--count', tip, '--not', '--exclude=origin/wip/*', '--remotes=origin').out.strip()
         return v(False, f'{n} commit(s) on no remote branch or MR' + (f' (upstream {up} gone)' if track == '[gone]' else ''))
     if track == '[gone]':
         return v(True, f'upstream {up} gone, tip on the host ({on})')
@@ -1396,6 +1397,11 @@ def wt_lease(o):
         clash = new_branch_clash(repo, o.branch)
         if clash:
             raise WtError(f"wt lease: branch '{o.branch}' clashes with the existing branch '{clash}' (git cannot hold both: a branch name is a path): pass the full branch name (-Branch <kind>/<task>-<slug>) or -Task")
+        ti = _task_items()   # tidy-24: -Branch last made a throwaway branch
+        bad = ti._kb().plugin('naming').name_problem('branch', o.branch) if ti.naming_on() and not o.override else ''
+        if bad:
+            raise WtError(f"wt lease: new branch '{o.branch}' is off the naming standard ({bad}): -Task <id> names it, no -Branch re-leases your last one; "
+                          "a branch outside it on purpose: -Override '<why>'")
         try:
             _prior_gate(o, repo, 'wt lease')
         except RuntimeError as e:

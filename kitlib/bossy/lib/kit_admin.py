@@ -5,9 +5,9 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
-Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-304 org layer · L307-396 browser policy · L399-574 impact gate ·
-  L577-670 prepush · L673-843 land · L846-1467 land train · L1470-1588 weekly tests · L1591-1617 state lint ·
-  L1620-1673 precommit · L1676-1853 health verb"""
+Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-304 org layer · L307-396 browser policy · L399-580 impact gate ·
+  L583-676 prepush · L679-849 land · L852-1473 land train · L1476-1594 weekly tests · L1597-1623 state lint ·
+  L1626-1679 precommit · L1682-1859 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -413,6 +413,12 @@ def impact_gate(stage, blobs, tree='', sha=''):
         br = (_git('for-each-ref', '--points-at', sha, '--format=%(refname:short)', 'refs/heads/kit/*')[1] or [''])[0].strip()
     if not br.startswith('kit/') or not blobs:
         return []
+    mb = _git1('merge-base', sha or 'HEAD', 'refs/remotes/origin/main')
+    if mb:   # a file back at its base blob has no net diff: impact-diff never lists it (tidy-24: IMPACT then COVER-GAP)
+        at = {m.group(2): m.group(1) for ln in _git('-c', 'core.quotepath=off', 'ls-tree', '-r', mb, '--', *blobs)[1] if (m := re.match(r'^\S+ blob (\w+)\t(.+)$', ln))}
+        blobs = {f: b for f, b in blobs.items() if at.get(f, '') != b}
+        if not blobs:
+            return []
     hits = []
     if stage == 'push':   # the landing queue: another branch first in line blocks (KIT_IMPACT_OK skips tests, not the line)
         g = land_gate(br)

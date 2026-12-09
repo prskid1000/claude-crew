@@ -1,7 +1,7 @@
-"""crafty wt verb: a worktree per agent (new, sync, commit, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
+"""crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
-Exit codes: 0 ok · 1 problem (a refusal on stderr, or 'Wt FAILED: <why>') · 2 usage (wt push).
-Sections: L24-72 helpers · L75-115 deps · L118-387 verb · L390-502 remove
+Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
+Sections: L24-72 helpers · L75-115 deps · L118-406 verb · L409-521 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -14,7 +14,7 @@ from crafty.lib import wt_pool as P
 from crafty.lib.wt_pool import WtError, g, git_dir, meta, set_meta
 
 WT_HELP = [   # crafty.py header lines 3-5: wt help prints them
-    " wt lease|release|pool|new|sync|commit|remove|status|list ...  worktrees (lease -Repo -Branch -Agent: a pool slot, release: back, pool [-Sync] [-Migrate]; deps linked, hooks run; commit -Spec <json> (devtools.py render commit) | -Message [-ProseOk '<why>'] [-AllowEmpty] [-Paths <p,..> (stages only them)]: over prose limits = refused; sync [-Mrs <iid>]: repos[].regenerate;",
+    " wt lease|release|pool|new|sync|commit|push|remove|status|list ...  worktrees (push: BEHIND n refused until wt sync; lease -Repo -Branch -Agent: a pool slot, release: back, pool [-Sync] [-Migrate]; deps linked, hooks run; commit -Spec <json> (devtools.py render commit) | -Message [-ProseOk '<why>'] [-AllowEmpty] [-Paths <p,..> (stages only them)]: over prose limits = refused; sync [-Mrs <iid>]: repos[].regenerate;",
     "   new -Scope '<glob>,..' (brief agents[].paths): commit refuses files outside, -ScopeOk <decision id> = the owner's scope word;",
     "   new / lease -Task <id> without -Branch: a keyed task's branch, kitbag.py naming make branch)",
 ]
@@ -126,13 +126,11 @@ def wt(action: Literal['new', 'sync', 'commit', 'status', 'remove', 'list', 'swe
                         message_file=message_file, spec=spec, force=force, no_stage=no_stage, paths=list(paths or []), allow_empty=allow_empty,
                         prose_ok=prose_ok, mrs=mrs, task=task, override=override, scope=scope, scope_ok=scope_ok, idle_hours=float(idle_hours),
                         dry_run=dry_run, json=json, agent=agent, session=session, wait_minutes=int(wait_minutes), reason=reason, migrate=migrate, sync=sync)
-    if action == 'push':   # no push verb: git pushes (tidy-12: wt push tried 4x); the hint names the steps
-        _err('wt push: no such verb: crafty.py wt sync -Dir <wt>, then git -C <wt> push -u origin <branch> (ship.md; a kit worktree: commit, kit-tests, bossy.py land board: the land train pushes it)', 2)
     if action == 'help':
         return WT_HELP
     try:
         return {'new': _new, 'sync': _sync, 'commit': _commit, 'status': _status, 'remove': _remove, 'list': _list, 'sweep': _sweep,
-                'lease': P.wt_lease, 'release': P.wt_release, 'pool': P.wt_pool}[action](o)
+                'lease': P.wt_lease, 'release': P.wt_release, 'pool': P.wt_pool, 'push': _push}[action](o)
     except (WtError, RuntimeError, NotImplementedError) as e:
         cli.fail('Wt', str(e))
 
@@ -240,6 +238,27 @@ def _sync(o):
         print(f'REBASE CONFLICT. {hlp}')
         return 1
     print(f'rebased onto origin/{t}')
+
+
+def _push(o):
+    """wt push: refuses BEHIND before git push (tidy-24: precheck BEHIND repeated across fix rounds); a kit worktree: the land train pushes."""
+    d = resolve_wt(o.dir)
+    P.assert_slot_own(d, o.agent, 'wt push')
+    if osp.exists(osp.join(d, 'kitlib', 'bossy', 'kitbag.py')):
+        _err(f'wt push refused: {d} is a kit worktree: commit, kit-tests, bossy.py land board (the land train pushes it)', 2)
+    t, br = ''.join(meta(d, 'target')).strip(), _out(_git(d, 'branch', '--show-current'))
+    if not (t and br):
+        raise WtError(f'wt push: {d} has no target or is on a detached HEAD: wt lease / new records the target')
+    g(d, 'fetch', '-q', 'origin', t)
+    n = _out(_git(d, 'rev-list', '--count', f'HEAD..origin/{t}'))
+    if n not in ('', '0'):
+        _err(f'BEHIND {n}: origin/{t} has {n} commit(s) the branch lacks: crafty.py wt sync -Dir {d}, re-run the checks, then wt push again')
+    _git(d, 'fetch', '-q', 'origin', br)   # a new branch: no ref, a plain push
+    up = _out(_git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}'))
+    lease = [f'--force-with-lease={br}:{up}'] if up and _git(d, 'merge-base', '--is-ancestor', up, 'HEAD').code else []   # rebased by wt sync
+    r = _git(d, 'push', '-u', *lease, 'origin', br, timeout=300)
+    _echo(r)
+    return r.code
 
 
 def _py(*a, timeout=300):

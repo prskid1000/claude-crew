@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L29-55 basics · L58-166 kinds · L169-369 helpers · L372-500 verbs · L503-586 refs · L589-796 repos
+Sections: L29-55 basics · L58-166 kinds · L169-369 helpers · L372-500 verbs · L503-586 refs · L589-795 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -665,9 +665,8 @@ def wip_snapshot(d, why='checkpoint'):
 
     def g(*args, env=None):   # quick steps under the same limit; only add -A and push feed its learning
         return run_exe('git', ['-C', d, *args], timeout=params.param('flow.gitTreeSec'), env=env).out.strip()
-    br = g('branch', '--show-current')
-    wip = br.startswith('wip/') and not br.startswith('wip/py-port-')   # porters' local wip/py-port-* branches are work branches
-    if not br or wip or f'origin/{br}' == g('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'):
+    br = g('branch', '--show-current')   # a wip/* branch is a work branch too (a resumed handoff, porters' wip/py-port-*): tidy-24
+    if not br or f'origin/{br}' == g('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'):
         return 'wip: not a work branch'
     idx = g('rev-parse', '--path-format=absolute', '--git-path', 'index')
     ti, tree = f'{idx}.wip-{os.getpid()}', ''

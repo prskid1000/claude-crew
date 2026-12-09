@@ -9,7 +9,7 @@
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path).
 Sections: L22-92 rules · L94-178 parts · L180-352 control · L354-669 parse · L671-915 link · L917-994 cycles · L996-1134 pack ·
-  L1136-1606 page · L1607 command · L1608-1716 impact · L1718-2169 receipt
+  L1136-1606 page · L1607 command · L1608-1716 impact · L1718-2174 receipt
 Exit codes: 0 ok · 2 usage error.
 """
 import hashlib, json, os, re, subprocess, sys, time
@@ -2053,11 +2053,16 @@ def pick_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
         if not hold:
             top.append(ln)
             continue
+        # a nested helper (js_tdz's kind / scope / walk) is its outer function's part: its bare name pulled 9 areas (tidy-24)
+        hold = [n for n in hold if not any(m != n and nodes[m][3] <= nodes[n][3] and nodes[n][6] <= nodes[m][6] for m in hold)] or hold
         inner = min(hold, key=lambda n: nodes[n][6] - nodes[n][3])
         parts |= set(hold) | {u for u in inn[inner] if nodes[u][1] in ('fn', 'cmd')}
     parts |= {u for p in list(parts) for u in inn[p] if nodes[u][1] == 'cmd' and nodes[u][2] == fi}   # the verbs a changed handler serves
     why, names = [], {}
-    for p in parts:
+    short = {p for p in parts if nodes[p][1] == 'fn' and len(str(nodes[p][0]).removesuffix('()')) < 5}   # walk( / run( match unrelated code: only when nothing else names a part
+    for p in sorted(parts - short) + sorted(short):
+        if p in short and any(names.values()):
+            break
         hit = sorted((len(t), a) for a, t in area_texts(texts).items() if part_hit(nodes[p], t))
         if hit:   # a part every area uses (New-TestKit): its cap smallest areas, the idle essential run covers the rest
             names[str(nodes[p][0]) + (f' (smallest {cap} of {len(hit)})' if len(hit) > cap else '')] = {a for _, a in hit[:cap]}

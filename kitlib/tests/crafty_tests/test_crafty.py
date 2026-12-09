@@ -198,7 +198,7 @@ def test_precommit_strict(module_kit, outer, monkeypatch):
         os.remove(hk)
     pss = (outer / 'ps.txt').read_text().splitlines()
     assert re.search('PRECOMMIT-STRICT off: kit-no-such-tool-9 does not run.*install: get it', psl[0]) and psl[0].endswith('ACT')
-    assert psl[1].strip() == '' and pss[:2] == ['[]', '[1]']
+    assert psl[1].strip() == '' and pss[:2] == ['[0]', '[1]']   # a missing tool: 0, the hook skips it
 
 
 @pytest.mark.real
@@ -555,9 +555,31 @@ def test_tree_gb_cycle():
     assert (tree(100, sn), tree(0, sn)) == (3, 4)
 
 
-def test_wt_push_hint(module_kit):
-    p = crafty(module_kit, 'wt', 'push')
-    assert p.returncode == 2 and 'wt sync -Dir <wt>, then git -C <wt> push' in p.out
+def test_wt_push_refuses_behind(module_kit, tmp_path):
+    """wt push (kitlib/crafty/lib/wt.py _push): BEHIND n until wt sync; a branch rebased after its first push goes with --force-with-lease."""
+    g, bare = tmp_path / 'p', tmp_path / 'p.git'
+    git(tmp_path, 'init', '-q', '--bare', str(bare))
+    git(tmp_path, 'clone', '-q', str(bare), str(g), check=False)
+    (g / 'a.txt').write_text('a\n')
+    save_git_repo(g, 'base')
+    git(g, 'push', '-q', 'origin', 'HEAD:main')
+    git(g, 'checkout', '-q', '-b', 'f')
+    (g / 'f.txt').write_text('f\n')
+    save_git_repo(g, 'mine')
+    (g / '.git' / 'claude-target').write_text('main\n')
+    out = []
+    for n in range(2):
+        git(g, 'checkout', '-q', '-B', 'tmp', 'origin/main')
+        (g / f'm{n}.txt').write_text('m\n')
+        save_git_repo(g, f'theirs {n}')
+        git(g, 'push', '-q', 'origin', 'HEAD:main')
+        git(g, 'checkout', '-q', 'f')
+        p = crafty(module_kit, 'wt', 'push', '-Dir', g)
+        out.append(f'{p.returncode} {p.out}')
+        crafty(module_kit, 'wt', 'sync', '-Dir', g)
+        out.append(str(crafty(module_kit, 'wt', 'push', '-Dir', g).returncode))
+    assert re.search('^1 .*BEHIND 1: .*wt sync -Dir', out[0], re.S) and out[1] == out[3] == '0' and out[2].startswith('1 ')
+    assert git(g, 'rev-parse', 'origin/f').stdout == git(g, 'rev-parse', 'f').stdout
 
 
 def test_tracker_flags_golden(kit_env, capsys):

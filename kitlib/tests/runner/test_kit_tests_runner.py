@@ -520,6 +520,22 @@ def test_prelude_picks_the_areas_of_every_workflow_carrying_it(monkeypatch):
     assert areas == ['buildy', 'shared', 'tidy'] and why[0] == f'{sc.SHARED}: shared by 2 workflow(s)'
 
 
+def test_hub_pick_skips_nested_helpers_and_short_names_unless_alone(monkeypatch):
+    """pick_areas over kitTests.maxAreas: a changed line names its outermost function, never a nested helper; a name under 5
+    characters counts only when no other changed part names an area."""
+    kit_import_path('bossy')
+    import kitbag
+    fl, f = kitbag.plugin('flow'), 'kitlib/x/js_tdz.py'
+    monkeypatch.setattr(fl, 'kit_param', lambda k: 2)
+    monkeypatch.setattr(fl, 'pointer_edit', lambda *a: None)
+    monkeypatch.setattr(fl, 'hunk_lines', lambda *a: [3, 21])
+    nodes = [['check_tdz()', 'fn', 0, 1, 0, '', 10], ['walk()', 'fn', 0, 2, 0, '', 5], ['run()', 'fn', 0, 20, 0, '', 25]]
+    t = lambda *src: {f: '', **{f'kitlib/tests/core/test_{n}.py': s for n, s in zip(('alpha', 'beta', 'gamma'), src)}}
+    pick = lambda texts: fl.pick_areas(SRC, {'nodes': nodes, 'files': [{'id': f}], 'edges': []}, texts, f, 'HEAD', {'areas': ['alpha', 'beta', 'gamma']}, cover=False)[0]
+    assert pick(t('walk(x)\n', 'run(y)\n', 'check_tdz(z)\n')) == ['gamma']
+    assert pick(t('walk(x)\n', 'run(y)\n', '')) == ['beta']
+
+
 def test_gap_counts_a_pure_function_rename_as_renamed(tmp_path):
     """kitbag_flow diff_renames / rename_lines: a def renamed with the same signature and its call sites are rename lines (no new
     test asked); a line that also changes logic, or a def whose signature changed, is not."""
