@@ -17,8 +17,8 @@ description: "Load when: you are the main session routed here: launching or supe
 | `*.registry.json`, `settings.desc.json` | a tunable (`param show`), step or its description changes |
 | `lib/*` | bossy's code |
 | `<kit>/.githooks/pre-commit`, `<kit>/.githooks/pre-push`, `<kit>/.githooks/post-merge`, `<kit>/.githooks/post-rewrite` | K3: run by git (`bossy.py setup` sets core.hooksPath) |
-| `kitbag.py` (+ its `kitbag_*.py`, `lint-vocab.json`, `py-port-map.json`), `<kit>/skills/bossy/assets/formats.json`, `tests/formats.json`, `<kit>/README.md`, `<kit>/kitlib/tests/kit_tests.py` | K1-K3 |
-| `<kit>/skills/kitty/references/kit-admin.md`, `<kit>/SETUP.md` | K1-K3: `kitty` step 0, `revy` kind kit; SETUP.md: setup |
+| `kitbag.py` (+ its `kitbag_*.py`, `lint-vocab.json`, `py-port-map.json`), `<kit>/skills/bossy/assets/formats.json`, `tests/formats.json`, `<kit>/README.md`, `<kit>/kitlib/tests/kit_tests.py`, `<kit>/workflows/_shared/prelude.js` | K1-K3 |
+| `<kit>/skills/kitty/references/kit-admin.md`, `<kit>/SETUP.md` | K1-K3: `kitty` step 0, `revy` kind kit, setup |
 | `<kit>/skills/opsy/references/deploys.md` | E5: `opsy` deploy steps |
 
 ## One orchestration model (both flows)
@@ -26,9 +26,8 @@ State every run shares (references/state.md): launch record (`bossy.py launch`),
 decisions (`decide`), contracts (`<brief>.contracts.md` or `<runDir>/lead-notes.md`), the run report (`report -Run <id>`), agent
 checkpoints (`crafty.py checkpoint`), your own program state (`bossy.py program set|get`). Both
 workflows return `{ agents|results, deployBatch?, decisions?, retroDue }`.
-Who called what, when: `bossy.py audit -Run <run|wf id> | -Agent <id> | -Task <id> [-Since 2h]` (never
-read journals). Tunables learn live
-(the sweep). /testy: `plan` first, relay its PLAN line;
+Who called what: `bossy.py audit -Run <run|wf id> | -Agent <id> | -Task <id> [-Since 2h]` (never
+read journals). Tunables learn live (sweep). /testy: `plan` first, relay its PLAN line;
 never a fixed cap or `maxMinutes`. Launch by path:
 `Workflow({ scriptPath: "<kit>/workflows/<wf>.js", args })` with `kitDir` (absolute); buildy / testy: `mandate` (owner's words).
 

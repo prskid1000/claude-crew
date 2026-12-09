@@ -97,23 +97,10 @@ const REPORT = {
 const REVIEW_SCHEMA = obj({ findings: arr(obj({ mr: S, file: S, line: N, severity: { ...S, enum: ['blocking', 'should-fix', 'nit'] }, problem: S, fix: S }, ['mr', 'file', 'severity', 'problem', 'fix'])) })
 const mustFix = (f) => f.severity === 'blocking'   // should-fix -> MR Follow-ups (owner 2026-11-26)
 const CI_SCHEMA = obj({ done: B, findings: REVIEW_SCHEMA.properties.findings })
-const OK_SCHEMA = obj({ ok: B, output: S }), LEARN_SCHEMA = obj({ signals: N })
-// runOn unit = one local STEP; refused: cloud step; started, failed: check state first
-let RUNON = { units: [] }
-const onLocal = async (p, o) => { const u = `${o.agentType}:${String(o.label).split(/[:@~]/)[0].replace(/-retry$/, '')}`; if (!RUNON.units.some((x) => x === u || x === '*')) return
- const j = JSON.stringify({ unit: u, agentType: o.agentType, schema: o.schema, prompt: p })
- const r = await agent1(RUNON.step.replace(/\{name\}/g, `${RUN}-${o.label}`.replace(/[^\w.-]/g, '_')).replace('{fnv}', fnv(j)).replace('{job}', () => j), { label: `${o.label}@local`, phase: o.phase, schema: OK_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' }).catch(() => null)
- try { if (r && r.ok) return JSON.parse(r.output) } catch { }
- log(`${o.label}: ${u} on the cloud (local: ${String((r && r.output) || 'no answer').slice(0, 160)})`); return !/^FALLBACK cloud: /.test(r && r.output) && RUNON.redo }
-const agent1 = agent, REDO = /^(review|migration-review|dispute|none-word|budget|producer-wait|merge-wait|ci|followups)(?=:|$)/, EDIT = /^(build|ship|track|handoff|local|local-strong|fix|resume|envfix-resume|postmerge|loop|docs):/
-const LIMIT = /\b(weekly|usage|session|daily) limit\b|usage_limit_reached/i, agentUp = async (p, o) => { const lr = await onLocal(p, o); if (lr && typeof lr === 'object') return lr; if (lr) p = p.replace(/^(STEP: )?/, `$1${lr}\n`); const t = [TIERS.fast, TIERS.balanced, TIERS.strong], up = t.slice(t.indexOf(o.model) + 1 || 3).find((m) => m && m !== o.model)
- try { return await agent1(p, o) } catch (e) { const em = String(e.message || e); if (o.agentType === 'steppy' && /steppy/.test(em)) return agent1(p, { ...o, agentType: 'kitty' }); if (!up || !LIMIT.test(em)) throw e; log(`${o.label}: ${o.model} usage limit: once on ${up}`); return agent1(p, { ...o, model: up, label: `${o.label}@up` }) } }
+const REDO =/^(review|migration-review|dispute|none-word|budget|producer-wait|merge-wait|ci|followups)(?=:|$)/, EDIT = /^(build|ship|track|handoff|local|local-strong|fix|resume|envfix-resume|postmerge|loop|docs):/
 // a devy that joined under another RUN-ID holds its leases there: releaseAll frees it too
 const OTHER_RID = {}, noteRid = (o, r) => { const ar = String(o.label || '').split(':')[1], ri = r && typeof r.runId === 'string' ? r.runId.trim() : ''; if (o.agentType === 'devy' && ar && /^devy-[\w.-]+$/.test(ri)) (OTHER_RID[ar.split('@')[0]] = OTHER_RID[ar.split('@')[0]] || new Set()).add(ri) }
-// dead = no result, a throw or a hollow report (owner 2026-12-03: an agent ended its turn while a wait ran): relaunched from
-// its checkpoint up to RELAUNCH times (CONFIG relaunchTries = params workflows.relaunchTries, learned at launch -Done)
-let RELAUNCH = 2
-const PENDING = /\b(not (yet )?(finished|done|complete)|still (queued|running|waiting|held)|end(ed|ing)? (this|my|the) turn|wait(ing)? (on|for) (a |the )?(monitor|gate|land|queue|lease|pipeline))/i
+// hollow: an agent ended its turn while a wait ran; relaunched from its checkpoint (RELAUNCH: the shared section)
 const hollow = (r, keys, work) => { if (!r || typeof r !== 'object' || r.skipped || r.handoff || !Array.isArray(r[keys[0]]) || keys.some((k) => ls(r[k]).length)) return false
   const st = ltOf(r).status; if (st === 'FAIL' || st === 'BLOCKED') return false   // a real verdict, never dead
   return PENDING.test(JSON.stringify(r)) || (work && (!st || st === 'NONE') && !ls(r.worktrees).length) }
@@ -127,28 +114,15 @@ try { agent = async (p, o = {}) => { const ed = EDIT.test(o.label), tries = ed |
   noteRid(o2, r); if (r && !hollow(r, WORK_KEYS, ed)) return r }
  if (err) throw err; return null } } catch { log('WARNING: no step retry') }
 const SO = (label, phase, model = MODELS.step) => ({ label, phase, schema: OK_SCHEMA, model, effort: 'low' })
-// an unfilled <...> id never reaches Bash: it reads < > as redirections (9 failed order / track steps, tidy-19)
-const UNFILLED = /\s-(Task|Run|Agent|Item|Id|Mrs)\s+'?<[^>\s]/
-const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whole = false } = {}) => UNFILLED.test(cmd)
- ? Promise.resolve({ ok: false, output: `REFUSED ${label}: an unfilled <...> placeholder: ${(UNFILLED.exec(cmd) || [''])[0].trim()}` }) :
+const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whole = false } = {}) => unfilled(cmd, label) ||
  agent(`STEP: run exactly this in Bash${slow ? ' (tool timeout 600000)' : ''} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else:${PATHS}\n${cmd}`, { ...SO(label, phaseName), agentType: 'steppy' })
 
 const WHY = `WHY: ${A.mandate && A.mandate.length ? `the owner asked for this, verbatim:\n${[].concat(A.mandate).map((m) => `  "${m}"`).join('\n')}\n` : ''}Your items below ARE that request.
 `
-// tier -> model; CONFIG tiers, models win
-const TIERS = { fast: 'haiku', balanced: 'sonnet', strong: 'opus', inherit: '' }, [TF, TB, TS] = ['fast', 'balanced', 'strong']
+// stage -> tier (TIERS, MODELS: the shared section)
 const MT = { spike: TS, debate: TB, build: TB, review: TS, ci: TF, ship: TF, docs: TB, learn: TF, complex: TB, retest: TS, retestEffort: 'high', step: TF, stepRetry: TB }
-const MODELS = {}, setStr = (o, src) => { for (const [k, v] of Object.entries(src || {})) if (typeof v === 'string') o[k] = v }
-const tierModels = () => { for (const [k, v] of Object.entries(MT)) MODELS[k] = v in TIERS ? TIERS[v] : v }
 setStr(TIERS, (A0.config || {}).tiers); tierModels()
-const jl = (k, s) => { try { return JSON.parse(new RegExp(`^${k} (\\{.*\\})`, 'm').exec(s)[1]) } catch { } }
-// a step's echo without fences, indents, CRs
-const unwrap = (s) => String(s || '').replace(/\r/g, '').replace(/^[ \t]*```\w*[ \t]*$/gm, '').replace(/^[ \t>]+/gm, '')
-// counts summed per role/model (cap, estimate are sums): a short -Plan
-const packPlan = (p) => { const m = new Map(); for (const t of String(p || '').split(',')) { const x = /^\s*([^:]+):(\d+)\s*$/.exec(t); if (x) m.set(x[1], (m.get(x[1]) || 0) + Number(x[2])) } return [...m].map(([k, n]) => `${k}:${n}`).join(',') }
 const recOk = (s) => /\bRECORDED\b/.test(s) && jl('CONFIG', s) && jl('BUDGET', s) && (/^SUM (\w+)/m.exec(s) || [])[1] === fnv((s.match(/^(BUDGET|CONFIG|TASKS|AREA TASK).*/gm) || []).join('\n'))
-const pick = (stage) => (MODELS[stage] ? { model: MODELS[stage] } : {})
-const PM = (stage) => `@${stage}=${MODELS[stage] || ''}`
 // repos[].role (name / alias): merge order
 const CFG = { roles: {}, local: {}, serial: [], steps: {} }
 // a setting at launch: the area's, else the run's, else d
@@ -169,8 +143,6 @@ let RELOAD = null
 const reloadSteps = () => (RELOAD = RELOAD || runStep(`python -X utf8 ${KIT}/kitlib/bossy/kitbag.py settings mode run '${RUN}'`, 'steps-reload', 'Review', { ok: 'when it prints a STEPS line', whole: true })
  .then((r) => { const o = unwrap(r && r.output), m = /^STEPS (\{.*\})$/m.exec(o), s = jl('STEPS', o); if (s && s._ && m && (/^SUM (\w+)/m.exec(o) || [])[1] === fnv(m[1])) CFG.steps = s }, () => {}))
 // ---- record-args: the launch record
-function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(16).padStart(8, '0') }
-const canon = (v, p = '', o = []) => (v && typeof v === 'object' ? Object.keys(v).forEach((k) => (p || k !== 'argsFile') && v[k] !== undefined && canon(v[k], `${p}.${k}`, o)) : o.push(`${p}\t${typeof v}:${typeof v === 'number' ? new BigUint64Array(new Float64Array([v + 0]).buffer)[0] : v}`), o)
 async function recordArgs(wf, run, a, phaseName, plan0) {
  const plan = packPlan(plan0), json = JSON.stringify(a), w = !!a.argsFile, file = a.argsFile || `${rp('launches')}/args-${wf}-${run.replace(/[^\w.-]/g, '_')}.json`
  const mk = (vf) => `STEP: record this workflow's launch args (crash recovery):${PATHS}
