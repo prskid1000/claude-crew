@@ -523,6 +523,7 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
 def learn_pending(hits, wf_dirs, now=None):
     """REFUSED lines for runs still live (a folder .jsonl written within supervise.stuckMinutes) whose workflow has a Learn phase
     that has not returned and whose journal has not ended: -Done would drop the agents' lessons (lesson testy-run-ends-via-launch)."""
+    from bossy.lib import supervise_resources
     sm = util.fparam('supervise.stuckMinutes', None)
     q, out = (now or datetime.datetime.now().timestamp()) - 60 * float(sm), []
     for h in hits:
@@ -533,6 +534,8 @@ def learn_pending(hits, wf_dirs, now=None):
             continue
         if not any(osp.getmtime(f) > q for f in glob.glob(osp.join(glob.escape(d), '*.jsonl'))):
             continue   # quiet: stopped for good, stop_learn records its signals
+        if supervise_resources.journal_finished(d, h.get('leaf'), 0):
+            continue   # ended at its last phase (learn skipped: only cleanup ran), as supervise sees it
         ev = [e for e in map(_json_line, (jsonio.read_text(osp.join(d, 'journal.jsonl')) or '').splitlines()) if isinstance(e, dict)]
         learn = {e.get('agentId') for e in ev if e.get('type') == 'started' and e.get('label') == 'learn'}
         if any(e.get('type') in ('finished', 'completed', 'done') or (e.get('type') == 'result' and e.get('agentId') in learn) for e in ev):

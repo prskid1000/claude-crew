@@ -52,6 +52,8 @@ def test_done_refused_while_a_live_run_has_no_learn_result(kit_env, tmp_path):  
     assert launch.learn_pending([h], [str(wf)])   # Learn started, not returned
     jl.write_text(jl.read_text() + '{"type":"result","agentId":"a2"}\n', encoding='utf-8')
     assert launch.learn_pending([h], [str(wf)]) == []
+    jl.write_text('{"type":"started","agentId":"c1","label":"cleanup","phase":"Learn"}\n{"type":"result","agentId":"c1"}\n', encoding='utf-8')
+    assert launch.learn_pending([h], [str(wf)]) == []   # learn skipped (auto, clean run): finished at its last phase
     jl.write_text('{"type":"started","agentId":"a1","label":"probe:x"}\n', encoding='utf-8')
     assert launch.learn_pending([h], [str(wf)], now=time.time() + 86400) == []   # quiet: stopped for good, stop_learn signals it
     assert launch.learn_pending([{**h, 'leaf': 'tidy.js'}], [str(wf)]) == []   # no Learn phase in the workflow

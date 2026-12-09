@@ -1,5 +1,6 @@
 """decide record -Rule (bossy/lib/decide.py): the standing rule named in steps.buildy.localWaiverRule is the owner's word of a proof gate,
 so /buildy can waive a devy's missing local proof. Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-rule-word. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import json
 import os.path as osp
 import re
 
