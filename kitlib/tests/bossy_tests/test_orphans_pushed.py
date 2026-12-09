@@ -57,6 +57,31 @@ def test_the_land_train_branch_is_no_orphan(kit_env, tmp_path):
     assert [r for r in orphans.orphan_records(str(kc)) if r['branch'] == 'kit/train'] == []
 
 
+def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path):
+    """bossy.py orphan done: a branch checked and kept out of main (pre-rewrite history) leaves the ORPHAN flags; a new commit reopens it."""
+    org, kc = tmp_path / 'origin.git', tmp_path / 'kit'
+    subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(org)], check=True)
+    subprocess.run(['git', 'clone', '-q', str(org), str(kc)], check=True, capture_output=True)
+    for k, v in (('user.name', 't'), ('user.email', 't@t')):
+        git(kc, 'config', k, v)
+    git(kc, 'commit', '-q', '--allow-empty', '-m', 'init')
+    git(kc, 'push', '-q', 'origin', 'main')
+    git(kc, 'remote', 'set-head', 'origin', 'main')
+    ow = tmp_path / 'old-.claude'
+    git(kc, 'worktree', 'add', '-q', '-b', 'kit/old', str(ow), 'origin/main')
+    git(ow, 'commit', '-q', '--allow-empty', '-m', 'old history')
+    git(ow, 'push', '-q', 'origin', 'HEAD:refs/heads/kit/old')
+    git(kc, 'fetch', '-q', 'origin')
+    orphans.save({'name': 'old-.claude', 'kind': 'kit worktree', 'path': str(ow), 'branch': 'kit/old', 'files': [], 'idleMin': 200,
+                  'done': '1 unpushed commit(s)', 'rescued': False, 'patch': '', 'relaunch': ''})
+    assert [r['name'] for r in orphans.orphan_records(str(kc))] == ['old-.claude']
+    assert orphans.orphan('done', name='kit/nope', why='x', kit=str(kc)) == 1 and orphans.orphan('done', name='kit/old', kit=str(kc)) == 2
+    assert orphans.orphan('done', name='kit/old', why='pre-rewrite history', kit=str(kc)) == 0
+    assert orphans.orphan_records(str(kc)) == []
+    git(ow, 'commit', '-q', '--allow-empty', '-m', 'new work')
+    assert [r['name'] for r in orphans.orphan_records(str(kc))] == ['old-.claude']   # the tip moved: open again
+
+
 def test_closed_run_rows_release_their_agents(kit_env, tmp_path, monkeypatch):
     """launch -Done: a closed run's board rows are left, then release_agent(agents, reason) frees their leases (it took agent=: a crash)."""
     from bossy.lib import outcomes, supervise_resources
