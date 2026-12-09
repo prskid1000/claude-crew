@@ -110,6 +110,11 @@ const REPORT = {
 const REVIEW_SCHEMA = obj({ findings: arr(obj({ mr: S, file: S, line: N, severity: { ...S, enum: ['blocking', 'should-fix', 'nit'] }, problem: S, fix: S }, ['mr', 'file', 'severity', 'problem', 'fix'])) })
 const mustFix = (f) => f.severity === 'blocking'   // should-fix -> MR Follow-ups (owner 2026-11-26)
 const CI_SCHEMA = obj({ done: B, findings: REVIEW_SCHEMA.properties.findings })
+const VERDICT = obj({ recommend: { ...S, enum: ['A', 'B'] }, why: S, settleBy: S }, ['recommend', 'why'])   // the debate summariser's answer
+// an option is picked when the answer is one line: the option word alone or then : - . ! ( (decide wait's [Rationale] tags dropped);
+// "A lot is broken" or a second line is free text
+const PICKED = (w, words) => new RegExp(`^(${words})[ \\t]*(?:[:\\-.!(][^\\n]*)?$`, 'i').test(String(w).replace(/^[\s\S]*?ANSWERED \S+:[ \t]*/, '').trim().replace(/( \[(Rationale|scope word):[^\]]*\])+$/, ''))
+const PERSON_OK = (w) => PICKED(w, 'A|approved?')
 const REDO =/^(review|migration-review|dispute|none-word|budget|producer-wait|merge-wait|ci|followups)(?=:|$)/, EDIT = /^(build|ship|track|handoff|local|local-strong|fix|resume|envfix-resume|postmerge|loop|docs):/
 // a devy that joined under another RUN-ID holds its leases there: releaseAll frees it too
 const OTHER_RID = {}, noteRid = (o, r) => { const ar = String(o.label || '').split(':')[1], ri = r && typeof r.runId === 'string' ? r.runId.trim() : ''; if (o.agentType === 'devy' && ar && /^devy-[\w.-]+$/.test(ri)) (OTHER_RID[ar.split('@')[0]] = OTHER_RID[ar.split('@')[0]] || new Set()).add(ri) }
