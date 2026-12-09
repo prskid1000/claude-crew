@@ -505,7 +505,7 @@ def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, 
     wt = str(tmp_path)
     assert ka._red_areas(wt, ['a'], rc['fileAreas'], 'T2') == []   # the bare pick reused a ...
     assert ka._red_areas(wt, *ka.receipt_cover(ka.TRAIN_BRANCH, rc['files'])[1:3], 'T2') == ['a']   # ... the gate does not
-    assert ka.train_areas(wt) == (['a'], rc['fileAreas'])   # the train runs it on the merged tree
+    assert ka.train_areas(wt, local=True) == (['a'], rc['fileAreas'])   # the train runs it on the merged tree
     assert ka.reusable_areas(wt, ['a'], 'T2', ka.TRAIN_BRANCH) == []   # and kit_tests --area runs it, never copies the pass
     rs = [{'files': {'skills/x/SKILL.md': 's1', 'kitlib/y.py': 'y1'}, 'fileAreas': {'skills/x/SKILL.md': [], 'kitlib/y.py': ['a']}, 'areas': ['a', 'b']},
           {'files': {'kitlib/y.py': 'y1'}, 'fileAreas': {'kitlib/y.py': ['a']}, 'areas': ['a']}]   # a newer one-file receipt drops SKILL.md
@@ -521,6 +521,16 @@ def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, 
     two = [{'tree': 'T0', 'areas': {'a': 'pass'}}, {'tree': 'T1', 'areas': {'a': 'fail'}}]
     assert ka._red_areas(wt, ['a'], {}, 'T9', recs=two, diff=lambda t1, t2: (0, [])) == ['a']   # the newest matching run fails: red
     assert ka._red_areas(wt, ['a'], {'x.py': ['a']}, 'T9', recs=two, diff=lambda t1, t2: (0, ['x.py'] if t1 == 'T1' else [])) == []   # T1 touches a: T0's pass
+
+
+def test_train_areas_runs_the_train_trees_gate_code(kit_env, tmp_path):
+    from bossy.lib import kit_admin as ka
+    lib = tmp_path / 'kitlib' / 'bossy' / 'lib'
+    lib.mkdir(parents=True)
+    (lib / 'kit_admin.py').write_text('def train_areas(wt, local=False):\n    return (["from-train", wt, local], {"x.py": ["b"]})\n', encoding='utf-8')
+    assert ka.train_areas(str(tmp_path)) == (['from-train', str(tmp_path), True], {'x.py': ['b']})   # the boarded copy decides, not the live clone's
+    (lib / 'kit_admin.py').write_text('raise SystemExit(3)\n', encoding='utf-8')
+    assert ka.train_areas(str(tmp_path)) == (None, {})   # no result: the train stops
 
 
 def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkeypatch):

@@ -6,8 +6,8 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
 Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-304 org layer · L307-396 browser policy · L399-574 impact gate ·
-  L577-670 prepush · L673-831 land · L834-1444 land train · L1447-1565 weekly tests · L1568-1594 state lint ·
-  L1597-1650 precommit · L1653-1830 health verb"""
+  L577-670 prepush · L673-831 land · L834-1455 land train · L1458-1576 weekly tests · L1579-1605 state lint ·
+  L1608-1661 precommit · L1664-1841 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -1238,9 +1238,20 @@ def train_build(wt, entries):
     return out
 
 
-def train_areas(wt):
+def train_areas(wt, local=False):
     """(red areas, {file: areas}) of the train tree: the impact pick (receipt for kit/train) minus areas green on a tree no change touches,
-    plus every area the pre-push gate will call red for this tree (receipt_cover's per-blob need: a pass one branch ran alone does not count)."""
+    plus every area the pre-push gate will call red for this tree (receipt_cover's per-blob need: a pass one branch ran alone does not count).
+    Runs the train tree's own copy (a subprocess; local: this one), as its pre-push hook does: a boarded edit of the gate counts."""
+    if not local:
+        code = ('import json, sys; sys.path[:0] = [sys.argv[1]]; from bossy.lib import kit_admin as k; '
+                'print(json.dumps(k.train_areas(sys.argv[2], local=True)))')
+        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', '-c', code, osp.join(wt, 'kitlib'), wt], cwd=wt, timeout=1200)
+        try:
+            red, f_area = json.loads((r.out or '').strip().splitlines()[-1])
+            return red, f_area or {}
+        except (ValueError, TypeError, IndexError):
+            _say('train-tree area pick failed:', (r.err or r.out or '')[-300:])
+            return None, {}
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(wt, 'kitlib', 'bossy', 'kitbag.py'), 'flow', wt, '--impact-diff', '--json'], timeout=900)
     try:
         need = json.loads(r.out or '{}').get('areas') or []
@@ -1382,7 +1393,7 @@ def run_train(train):
         _phase('pick areas')
         red, f_area = train_areas(wt)
         if red is None:
-            return stop('kitbag.py flow --impact-diff failed on the train tree')
+            return stop('the area pick (kitbag.py flow --impact-diff + the gate red set) failed on the train tree')
         ok, red = train_impact_ok(kept, red, f_area)
         try:
             failed = train_test(wt, red) if red else set()
