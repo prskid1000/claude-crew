@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L17-137 helpers · L140-187 evidence · L190-343 guards · L346-529 check · L532-624 entry · L627-1097 publish"""
+Sections: L17-137 helpers · L140-187 evidence · L190-343 guards · L346-529 check · L532-628 entry · L631-1101 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -572,8 +572,9 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
         raise RuntimeError(m)
     v_text, v_changed, lost, renamed, remap, files = _gather(d, run_dir, code, res, check, results)
     bad_names = [f['name'] for f in files if not re.match(EVIDENCE_NAME, f['name'], re.I) and f['name'] not in v_text]
-    if bad_names and not check:
-        warn(f"evidence names not following the standard (published anyway): {', '.join(bad_names)}")
+    if bad_names and not check:   # tidy-23: published anyway, then the names broke the doc links
+        raise RuntimeError(f"{code}: evidence names not following the standard (SKILL.md \"Evidence\"): {', '.join(bad_names)} - nothing was published. "
+                           f"finalize -FixNames renames them, then publishes")
     bad_types = list(dict.fromkeys(f"{s(c.get('id'))}: {s(e)}" for c in L(res.get('checks')) for e in L(c.get('evidence'))
                                    if e and not re.match(EVIDENCE_EXT, osp.splitext(s(e))[1], re.I)))
     if bad_types and not check:
@@ -614,6 +615,9 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
     finally:
         os.chdir(here)
     say(f"{code} report ({rtype}): {out['doc']}")
+    got = [s(r.get('id')) for r in out['subtasks']]
+    if sorted(got) != sorted(st_ids):   # a task link mismatch closed only the published task (tidy-23)
+        say(f"{code} task ids: requested {', '.join(st_ids) or 'none'}, published {', '.join(got) or 'none'}")
     for r in out['subtasks']:
         fb = f" (set {r['statusFallback']})" if r.get('statusFallback') else ''
         state = ('closed' if r.get('closed') else f'failed testing{fb}' if r.get('failedTesting')

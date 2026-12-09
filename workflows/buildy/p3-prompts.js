@@ -83,7 +83,9 @@ const DEB = { used: 0 }, DM = ls(A.debateModels)
 const debated = (o, item, id, question) => id ? { ...o, needsDecision: [...(o.needsDecision || []), { item, decisionId: id, question }] } : { ...o, deferred: [...(o.deferred || []), { id: item, reason: 'debate and ask failed: the coordinator decides' }] }
 const defer = (o, l) => ({ ...o, deferred: byId([...(o.deferred || []), ...l]) })
 function fixPrompt(a, r, findings) {
- return continuePrompt(a, r, `Review or CI found these blocking problems in your MRs: fix each, or CONTEST one you can
+ // precheck BEHIND after fix rounds (3 MRs, tidy-23): the round starts on the rebased branch
+ return continuePrompt(a, r, `First, in each worktree: python -X utf8 ${DEV} wt sync -Dir <wt> (a conflict: resolve it before any fix).
+Review or CI found these blocking problems in your MRs: fix each, or CONTEST one you can
 disprove in disputes[] (evidence: file:line, a test, a measurement; revy answers once, then the owner); never skip one silently:
 ${findings.map((f) => `- ${f.mr} ${fkey(f)}: ${f.problem} -> ${f.fix}`).join('\n')}
 Then ${SW} FIX round; devtools.py precheck <task> --dir <wt> = 0 problems before you report.`)

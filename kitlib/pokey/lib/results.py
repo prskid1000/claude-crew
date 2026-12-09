@@ -1,6 +1,6 @@
 """pokey results: manage tester results.json, workflow delta patches by check id, and held.json markers.
 Usage: verb `results patch|hold` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
-Sections: L11-22 rows · L25-99 results"""
+Sections: L11-22 rows · L25-106 results"""
 import json, os.path as osp, shutil, sys
 from typing import Literal
 
@@ -26,7 +26,8 @@ def use_retry_results(d):
 @aliases(code=['Item'])
 def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='', why='', summary='', env_fix='', results='results.json'):
     """Record a held.json marker or apply a delta patch ({set, add, top}; -Patch '<json>' or -File <json file>: a long patch passes the
-    7000-char command cap) to results.json under <run_dir>/<code>; then the prose limits finalize refuses on print as PROSE lines."""
+    7000-char command cap) to results.json under <run_dir>/<code>; a patched field over its prose limit refuses the patch (field, words);
+    other findings finalize refuses on print as PROSE lines."""
     d = osp.join(run_dir, code)
     if action == 'hold':   # supervise + workers read it; the time is the script's
         write_atomic(osp.join(d, 'held.json'), json.dumps({'code': code, 'held': why, 'envFix': json.loads(env_fix) if env_fix else None, 'summary': summary,
@@ -89,11 +90,17 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='
             r.setdefault('checks', []).append(c)
             seen[c['id']] = c
     r.update(p.get('top') or {})
+    before = read_text(f)
     write_atomic(f, json.dumps(r, indent=2, ensure_ascii=False))
     from pokey.lib.finalize import prose_now
     try:
         pr = prose_now(run_dir, code, osp.basename(results))
     except Exception as e:   # a report that cannot render here: finalize -Check still runs it
         pr = [f'not checked ({type(e).__name__}: {e})']
+    ids = set(set_ids) | {str(c['id']) for c in add}
+    own = [x for x in pr if any(f'checks[{i}].' in x for i in ids)]   # '<file> checks[<id>].<field> "...": <n> words (max <m>)'
+    if own and not p.get('force'):   # 5x the finalize refused what the patch had let in (tidy-23): the patched fields refuse here
+        write_atomic(f, before)
+        raise RuntimeError(f"results patch refused: over the prose limits (templates.md \"Writing standards\"): {'; '.join(own)}; nothing written")
     return '\n'.join([f"patched {code}: {len(set_ids)} changed, {len(add)} added, {len(r.get('checks') or [])} checks"] + kept
                      + [f'PROSE {x} (finalize refuses it: fix it now)' for x in pr])

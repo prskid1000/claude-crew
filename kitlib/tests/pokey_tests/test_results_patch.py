@@ -32,8 +32,12 @@ def test_patch_guards_text_and_evidence(tmp_path):
     (tmp_path / 'run.json').write_text(json.dumps({'title': 'r', 'items': [{'code': 'T1', 'subtasks': []}]}), encoding='utf-8')
     pf = tmp_path / 'p.json'
     pf.write_text(json.dumps({'set': {'X3': {'observed': 'list sorted [basis] Note: audit row kept ' + 'and the row moved down one place ' * 20}}}), encoding='utf-8')
-    out = results('patch', run_dir=rd, code='T1', file=str(pf))
-    assert out.startswith('patched T1: 1 changed') and 'PROSE ' in out and 'observed' in out
+    was = (tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8')
+    with pytest.raises(RuntimeError, match=r'over the prose limits.*checks\[X3\]\.observed.*words \(max'):   # a patched field: refused, nothing written
+        results('patch', run_dir=rd, code='T1', file=str(pf))
+    assert (tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8') == was
+    pf.write_text(json.dumps({'set': {'X3': {'observed': json.loads(pf.read_text(encoding='utf-8'))['set']['X3']['observed']}}, 'force': True}), encoding='utf-8')
+    assert results('patch', run_dir=rd, code='T1', file=str(pf)).startswith('patched T1: 1 changed')   # force: written, PROSE lines printed
     with pytest.raises(RuntimeError, match='not both'):
         results('patch', run_dir=rd, code='T1', file=str(pf), patch='{}')
 

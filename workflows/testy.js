@@ -11,9 +11,9 @@ export const meta = {
  ],
 }
 
-// Sections: L17-53 shared · L54-101 args · L102-121 record-args · L122-158 prepare · L159-180 config · L181-250 prompts ·
-//   L252-275 local · L277-305 app · L306-354 test-prompt · L356-406 verify · L408-582 run-item · L584-604 pool ·
-//   L606-656 budget · L657-710 run · L712-729 learn
+// Sections: L17-54 shared · L55-102 args · L103-122 record-args · L123-159 prepare · L160-181 config · L182-251 prompts ·
+//   L253-276 local · L278-306 app · L307-355 test-prompt · L357-407 verify · L409-583 run-item · L585-605 pool ·
+//   L607-657 budget · L658-711 run · L713-730 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -26,8 +26,9 @@ const unwrap = (s) => String(s || '').replace(/\r/g, '').replace(/^[ \t]*```\w*[
 const packPlan = (p) => { const m = new Map(); for (const t of String(p || '').split(',')) { const x = /^\s*([^:]+):(\d+)\s*$/.exec(t); if (x) m.set(x[1], (m.get(x[1]) || 0) + Number(x[2])) } return [...m].map(([k, n]) => `${k}:${n}`).join(',') }
 const OK_SCHEMA = { type: 'object', properties: { ok: { type: 'boolean' }, output: { type: 'string' } }, required: ['ok', 'output'] }
 // runStep's wait: the guard denies a foreground call over 120 s, and a call Bash moved to the background was returned as 'exit unknown' (4 steps, 2026-12-03/05)
-const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?`, then wait with Bash until-loops of at most 90 s on its output file until EXIT= shows (only the exit marker: leave that line out of the output you return)'
-const STEP_BG = (slow) => (slow ? ` ${BG_WAIT},` : ` (if Bash moves it to the background, run it again ${BG_WAIT})`)
+const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?` (pokey finalize prints its own EXIT= line: no echo), then wait with Bash until-loops of at most 90 s on its output file until EXIT= shows (only the exit marker: leave that line out of the output you return)'
+// a foreground timeout over 120000 ms is denied (34x + 24x, tidy-23)
+const STEP_BG = (slow) => (slow ? ` ${BG_WAIT},` : ` with a Bash timeout of at most 120000 ms (if Bash moves it to the background, run it again ${BG_WAIT})`)
 const LEARN_SCHEMA = { type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }
 // tier -> model (never the session one); CONFIG tiers + models.<stage> win
 const TIERS = { fast: 'haiku', balanced: 'sonnet', strong: 'opus', inherit: '' }, [TF, TB, TS] = ['fast', 'balanced', 'strong']
