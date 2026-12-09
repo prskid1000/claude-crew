@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L21-106 helpers · L109-153 ask · L156-181 list · L184-252 answer · L255-278 wait · L281-385 record · L388-503 check ·
-  L506-551 verb"""
+Sections: L21-106 helpers · L109-153 ask · L156-181 list · L184-252 answer · L255-278 wait · L281-409 record · L412-532 check ·
+  L535-580 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -385,8 +385,37 @@ def _record(d, a, crew):
     return 0
 
 
+def _rule_id_word(d, a):
+    """-Id <standing rule id> (no decision file; tidy-23: rule-local-env refused by precheck PROOF, finish, buildy): a local-waiver rule
+    is a proof word for -Item: reuse its record for the item, else record it (decide record -Rule) -> (decision id, ''); else ('', why)."""
+    rid, items, gates = a['id'], config.split_list([a['item']]), config.split_list([a['gate']])
+    from bossy.lib import outcomes
+    if osp.isfile(osp.join(d, f'{rid}.json')) or not any(r.get('id') == rid for r in outcomes.read_standing_rules()):
+        return '', ''
+    if 'proof' not in gates or not items or rid not in outcomes.local_waiver_rules():
+        return '', (f'standing rule {rid} is a word only for gate proof with -Item, and only an approved local-waiver rule '
+                    f'(steps.buildy.localWaiverRule; unset: {",".join(outcomes.local_waiver_rules()) or "none"})')
+    by = f'standing rule {rid}'
+    since = util.now().timestamp() - a['max_hours'] * 3600
+    old = [o for o in reversed(_all(d)) if o.get('status') == 'answered' and o.get('by') == by and o.get('gate') == 'proof' and util.has(o.get('item'), items)
+           and (at := util.parse_at(o.get('answeredAt'))) and at.timestamp() >= since]
+    if old:
+        return old[0]['id'], ''
+    import contextlib, io
+    sub = {**a, 'rule': rid, 'gate': 'proof', 'item': items[0], 'question': '', 'agent': '', 'no_publish': True, 'mrs': [], 'commit': '', 'task': ''}
+    with contextlib.redirect_stdout(io.StringIO()) as out:   # check prints one WORD / NO-WORD line: callers read the first
+        rc = _record(d, sub, _crew_rx())
+    m = re.match(r'RECORDED (\S+)', out.getvalue())
+    return (m[1], '') if rc == 0 and m else ('', f'standing rule {rid} not recorded: {out.getvalue().strip()[:160]}')
+
+
 # ---- check: a person's word for a gate (-Id, or -Gate + -Item / -Mrs); -Use spends it once
 def _check(d, a, crew):
+    if a['id'] and (got := _rule_id_word(d, a)) != ('', ''):
+        if not got[0]:
+            print(f"NO-WORD id {a['id']}: {got[1]}")
+            return 1
+        a = {**a, 'id': got[0]}
     i, mrs_in, commit, agent = a['id'], a['mrs'], a['commit'], a['agent']
     if not (i or (a['gate'] and (a['item'] or mrs_in))):
         print('usage: decide check (-Id <id> [-Item <env|task|mr>,..] [-Gate <g>,..] | -Gate <gate> (-Item <env|task> | -Mrs <refs>)) [-Commit] [-MaxHours 12] [-Use -Agent <id>]   (with -Id a non-gate -Gate such as ask is ignored)')

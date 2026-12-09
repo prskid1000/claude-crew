@@ -53,6 +53,17 @@ def test_rule_record_refuses(waiver, args):
     assert r.returncode == 1 and _text(r).startswith('REFUSED decide record: -Rule'), _text(r)
 
 
+def test_rule_id_is_a_proof_word_for_its_item(waiver):   # _rule_id_word: a waiver id in a goals doc / buildy localWaiver may name the rule itself
+    rid, call = waiver
+    one = call('check', '-Id', rid, '-Gate', 'proof', '-Item', 'area-a')
+    two = call('check', '-Id', rid, '-Gate', GATES, '-Item', 'area-a')
+    ids = {re.match(r'WORD (\S+)', _text(r)).group(1) for r in (one, two) if _text(r).startswith('WORD ')}
+    assert one.returncode == 0 and two.returncode == 0 and len(ids) == 1 and f'standing rule {rid}' in _text(one)   # recorded once, then reused
+    for bad in (('-Gate', 'merge', '-Item', 'area-a'), ('-Gate', 'proof')):
+        r = call('check', '-Id', rid, *bad)
+        assert r.returncode == 1 and _text(r).startswith(f'NO-WORD id {rid}: standing rule'), _text(r)
+
+
 def test_workflow_config_names_the_rule(kit_env, kit_conf, monkeypatch):
     from bossy.lib import decide, outcomes, usage
     kit_conf({'steps': {'buildy': {'localWaiverRule': 'rule-x'}}})
@@ -209,6 +220,8 @@ def test_buildy_refuses_a_bad_waiver_id():
     out = run_workflow('buildy.js', {'brief': 'b.md', 'mandate': ['m'], 'localWaiver': 'x', 'agents': [{'id': 'a', 'items': 'T-1', 'localWaiver': 'nope'}]}, {})
     bad = out.get('error', '')
     assert 'localWaiver (a decide id' in bad and 'agents.a.localWaiver (a decide id' in bad and not out['calls'], out
+    ok = run_workflow('buildy.js', {'brief': 'b.md', 'mandate': ['m'], 'localWaiver': 'rule-local-env', 'agents': [{'id': 'a', 'items': 'T-1'}]}, {})
+    assert 'localWaiver (a decide id' not in ok.get('error', ''), ok   # badId: a standing rule id is a waiver id
 
 
 def test_buildy_reads_its_args_from_an_args_file():

@@ -27,8 +27,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L45-88 config · L90-175 run · L178-365 tracker · L368-594 process · L597-667 git host · L670-773 scope · L776-1023 MR ·
-  L1026-1357 merge · L1361-1599 docs · L1602-2184 publish · L2187-2425 artefact verbs · L2428-2440 plugins · L2443-2726 selftest ·
-  L2729-2858 CLI
+  L1026-1368 merge · L1372-1610 docs · L1613-2195 publish · L2198-2436 artefact verbs · L2439-2451 plugins · L2454-2739 selftest ·
+  L2742-2871 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -1211,7 +1211,18 @@ def _repro_row(p):
     """builtin:reproRow for bugFix: the AI testing doc of a bug fix's task has a repro row (no task / no stored rounds: unknown, passes)."""
     tid = p.get('task')
     rounds = [str(r.get('body') or '') for r in (_pub_read(f'{tid}:testing-ai').get('rounds') or [])] if tid else []
-    return (True, '') if not rounds or any(REPRO.search(b) for b in rounds) else (False, f'bug fix of task {tid} with no local reproduction in its AI testing doc')
+    if not rounds or any(REPRO.search(b) for b in rounds):
+        return True, ''
+    return (True, '') if _loop_waived(tid) else (False, f'bug fix of task {tid} with no local reproduction in its AI testing doc')
+
+
+WAIVES_LOCAL = re.compile(r'(?i)\bwaiv\w*\b.*\blocal\b|\blocal\b.*\bwaiv|review-only')   # buildy.js noneWordOk's waives()
+
+
+def _loop_waived(tid):
+    """A proof word on the task (a standing-rule record too) whose question or answer waives the local loop: no repro row is due (tidy-23)."""
+    w = _run([*PY, os.path.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py'), 'decide', 'check', '-Gate', 'proof', '-Item', tid, '-MaxHours', '720'], write=False)
+    return w.startswith('WORD ') and bool(WAIVES_LOCAL.search(w))
 
 
 def _repro_gap(m, proj, iid):
@@ -2636,10 +2647,12 @@ def selftest():
         wl, miss = with_doc_lines(lb, 'T7'); wm = with_doc_lines(lb.replace('- Testing doc: pending', '- Testing doc: https://d/T8-doc\n- Testing doc: pending'), 'T7')[0]; g.pop('_nodoc')
         g['_pub_read'] = lambda key: {'rounds': [{'body': g['_aib']}]} if key == 'T7:testing-ai' else {}
         fb = lambda: (lambda f: lambda v, **a: dict(f(v, **a), source_branch='fix/CU-T7-x') if v == 'mr.get' else f(v, **a))(nd('x'))
+        lw0, g['_loop_waived'] = g['_loop_waived'], lambda tid: False   # hermetic: no decide check child
         g['_aib'] = '| A1 | regression | s | ok | PASS | [j](https://j) |'; calls.clear(); g['_host'] = fb(); rb = auto_merge('.', '7'); bnm = not merged()
         g['_aib'] += '\n| A0 | repro | the bug, then the fix | 500, then 200 | PASS | [j](https://j) |'; calls.clear(); g['_host'] = fb()
         expect('merge: a bug fix (branch fix/) whose AI doc has no repro row: NOT_MERGED, no merge call; with one: MERGED',
                merge_word(rb) == 'NOT_MERGED' and 'no local reproduction' in rb and bnm and merge_word(auto_merge('.', '7')) == 'MERGED')
+        g['_loop_waived'] = lw0
         g['_pub_read'], g['TAG'], g['TRACKER_TYPE'] = pr0, tag0, tt0
         expect(f'merge: a task MR without doc lines (or "none") gets them from the published docs and merges; finish writes them into tracked open MRs; a doc not published: NOT_MERGED naming it ({rf}, {miss})',
                rf == 'MERGED' and rfin and up and '## Links\n- Testing doc: https://d/testing-doc\n- Testing doc (AI): https://d/testing-ai\n' in up[0] and 'pending' not in up[0]

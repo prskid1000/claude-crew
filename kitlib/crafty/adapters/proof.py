@@ -115,7 +115,7 @@ def proof_gaps(c, tid='', me=''):
             at = [x for x in shown if str(x.get('viewport')) == want or g.get('mobile') and str(x.get('viewport', '')).startswith('device')]
             if not shown:
                 out.append(f'check {gid} (ui): no PASS case with UI evidence (screenshot, video, trace) of the testing doc steps; API or stub'
-                           ' proof and NOT_TESTED_LOCAL prove no ui goal (staging: "preverify": "<link>"; owner: "waiver": "<decision id>")')
+                           ' proof and NOT_TESTED_LOCAL prove no ui goal (staging: "preverify": "<link>"; owner: "waiver": "<decision id | local-waiver standing rule id>")')
             elif not at:
                 out.append(f'check {gid} (ui): not run at the testers\' screen {want} (lib/browser.py tester_screen(); cases result ... viewport={want})')
             elif not any(str(x.get('hit') or '').upper() == 'PASS' for x in at):

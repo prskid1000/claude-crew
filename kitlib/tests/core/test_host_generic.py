@@ -298,6 +298,12 @@ try:
     d.cases_cmd(['round', 'T1']); rnd = ''
 except SystemExit as e:
     rnd = str(e)
+d._pub_read = lambda key: {'rounds': [{'body': '| A1 | regression | s | ok | PASS | |'}]}
+words = {'T1': 'NO-WORD gate proof T1', 'T2': 'WORD dec-1 (proof T2): "waive local tests" by standing rule r | question: q', 'T3': 'WORD dec-2 (proof T3): "yes" by owner | question: Allow the scope?'}
+d._run = lambda cmd, **k: words[cmd[cmd.index('-Item') + 1]]
+from devtools import _repro_row
+rep = [_repro_row({'task': t})[0] for t in ('T1', 'T2', 'T3')]
+print('REP', rep == [False, True, False])
 print('BL', 'precheck BODY-LINES' in bl and bl.endswith('NOT_MERGED') and ok == '')
 print('FIN', 'not readable' in closed and passed == '' and gone == '')
 print('CH', miss == ['C2'])
@@ -310,8 +316,8 @@ def test_devtools_merge_finish_and_case_gates(kit, tmp_path):
     code = f'KIT, TMP = {str(kit)!r}, {tmp_path.as_posix()!r}\n' + DEVTOOLS_GATES
     r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
                        env=clean_env(str(tmp_path / 'home')), timeout=60)
-    got = [x for x in r.stdout.splitlines() if x.split(' ')[0] in ('BL', 'FIN', 'CH', 'RND')]
-    assert got == ['BL True', 'FIN True', 'CH True', 'RND True'], r.stdout[-600:] + r.stderr[-600:]
+    got = [x for x in r.stdout.splitlines() if x.split(' ')[0] in ('REP', 'BL', 'FIN', 'CH', 'RND')]
+    assert got == ['REP True', 'BL True', 'FIN True', 'CH True', 'RND True'], r.stdout[-600:] + r.stderr[-600:]
 
 
 # ---- tracker outbox on any tracker adapter
