@@ -78,6 +78,12 @@ def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path):
     assert orphans.orphan('done', name='kit/nope', why='x', kit=str(kc)) == 1 and orphans.orphan('done', name='kit/old', kit=str(kc)) == 2
     assert orphans.orphan('done', name='kit/old', why='pre-rewrite history', kit=str(kc)) == 0
     assert orphans.orphan_records(str(kc)) == []
+    orphans.save({'name': 'old-.claude', 'kind': 'kit worktree', 'path': str(ow), 'branch': 'kit/old', 'files': [], 'idleMin': 300,
+                  'done': 'x', 'rescued': False, 'patch': '', 'relaunch': ''})   # a supervise sweep re-saves it: still retired
+    assert orphans.orphan_records(str(kc)) == []
+    (ow / 'wip.txt').write_text('x', encoding='utf-8')
+    assert orphans.orphan('done', name='kit/old', why='again', kit=str(kc)) == 1   # work on disk: refused, never hidden
+    (ow / 'wip.txt').unlink()
     git(ow, 'commit', '-q', '--allow-empty', '-m', 'new work')
     assert [r['name'] for r in orphans.orphan_records(str(kc))] == ['old-.claude']   # the tip moved: open again
 

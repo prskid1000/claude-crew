@@ -15,7 +15,7 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L27 helpers · L99 work · L209 slot · L231 records · L274 flags · L299 status agents · L334 verb"""
+Sections: L27 helpers · L101 work · L211 slot · L233 records · L276 flags · L301 status agents · L336 verb"""
 import datetime, json, os, re
 import os.path as osp
 from typing import Literal
@@ -92,6 +92,8 @@ def save(rec):
     f = osp.join(paths.kit_path('orphans', create=True), re.sub(r'[^\w.-]', '_', rec['name']) + '.json')
     old = jsonio.read_json(f) if osp.exists(f) else None
     rec['since'] = str((old or {}).get('since') or '') or paths.kit_stamp()
+    if isinstance((old or {}).get('retired'), dict) and 'retired' not in rec:
+        rec['retired'] = old['retired']   # orphan done survives a sweep; orphan_records reopens it on a moved tip
     jsonio.write_atomic(f, json.dumps(rec, ensure_ascii=False, indent=2))
     return f
 
@@ -346,6 +348,9 @@ def orphan(action: Literal['list', 'done'] = 'list', *, name='', why='', kit=Non
         print(f"orphan done: no open record {name} (open: {', '.join(str(o.get('name')) for o in recs) or 'none'})")
         return 1
     for o in hit:
+        if (o.get('path') and osp.exists(str(o['path'])) and _g(str(o['path']), 'status', '--porcelain')[1]) or (o.get('patch') and osp.exists(str(o['patch']))):
+            print(f"orphan done: {o.get('name')} still has work on disk (dirty worktree or patch {o.get('patch') or ''}): commit, apply or delete it first")
+            return 1
         f, b = o.pop('file'), str(o.get('branch') or '')
         o['retired'] = {'at': paths.kit_stamp(), 'why': why.strip(), 'head': _tip(str(o.get('repo') or '') or kit or paths.KIT_DIR, b)}
         jsonio.write_atomic(f, json.dumps(o, ensure_ascii=False, indent=2))
