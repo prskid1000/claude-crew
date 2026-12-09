@@ -55,7 +55,7 @@
  "lint": { "_readme": "refLegacy: lint REF-LEGACY fails on a .ps1 / .mjs / pwsh / PowerShell mention outside the py-port-map.json allow list (the Python port's switch commit turned it on).", "refLegacy": true },
  "commit": { "ignore": null, "env": {}, "precommitStrict": { "env": "PRECOMMIT_STRICT" } },
  "build": { "_readme": "mavenOffline: Maven -o when ~/.m2/repository exists (default false).", "mavenOffline": false },
- "kitTests": { "_readme": "slotRoot: the kit test slots (_kit/test_slots.py; their count: kitTests.slots); default <runtime>/tmp/kit-test-slots; relative: from the kit.", "slotRoot": "" },
+ "kitTests": { "_readme": "slotRoot: the kit test slots (_kit/test_slots.py; their count: kitTests.slots); default <main runtime>/tmp/kit-test-slots; relative: from the main clone; keep it on the runtime's drive (kit copies move by rename).", "slotRoot": "" },
  "reverse": { "_readme": "toolsDir: reversy engines (pins.json); default <runtime>/tools, never pruned; relative: from the kit. pins: <tool> {version, asset, sha256} overrides its pins.json entry (no pin = no download).", "toolsDir": "" },
  "gate": { "labels": {}, "keepFreeGB": null, "cacheFlush": null, "_readme": "startHeapGB, heapMinGB: lib/build_heap.py; GB defaults (heaps, params gate.kindGB.<kind>) fit 64 GB RAM and scale down with it (a quarter at 16 GB); cacheFlush: the server's sweep runs it at most every 30 min." },
  "supervise": { "output": null, "osTimer": null, "ramActPct": 90, "minDiskFreeGB": 30 },

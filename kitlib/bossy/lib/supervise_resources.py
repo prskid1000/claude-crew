@@ -2652,7 +2652,7 @@ def _cn(ctx):
 def cleanup_resources(ctx):
     """Clean up holderless test browsers, idle/surplus browser profiles, idle daemons and broken kit test slots."""
     from _kit import test_slots
-    test_slots.prune(ctx.gone)
+    test_slots.prune(ctx.gone, dry_run=ctx.dry_run)
     now = _cn(ctx)
     profiles = paths.kit_path('chrome-profiles')
     rx = re.compile(r'(?i)^(chrome|msedge|chromium(-browser)?|chrome-headless-shell|headless_shell|google chrome|microsoft edge|firefox|MiniBrowser|WebKitWebProcess)(\.exe)?$')

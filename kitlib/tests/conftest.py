@@ -470,7 +470,9 @@ def fake_host(kit_env, monkeypatch):
 _GIT_TEMPLATES = {}
 SLOT_COMMIT_ENV = {'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@t', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@t',
                    'GIT_AUTHOR_DATE': '2026-01-01T00:00:00+0000', 'GIT_COMMITTER_DATE': '2026-01-01T00:00:00+0000'}   # one sha per tree: no new object per reset
-SLOT_KEEP_REFS = ('refs/heads/main', 'refs/heads/lw')   # lw: the slot's one linked worktree (git_kit.linked)
+SLOT_PRISTINE = ('config', 'info/exclude')   # saved as <name>.slot at build, copied back per reset
+SLOT_TRANSIENT = ('index.lock', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_LOG', 'BISECT_START', 'BISECT_TERMS', 'MERGE_HEAD',
+                  'MERGE_MSG', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'info/attributes', 'info/sparse-checkout', 'shallow')   # a test's leftovers
 
 
 def _git(kc, *a, env=None):
@@ -509,36 +511,57 @@ def _slot_git_build(base, objects):
     with open(osp.join(og, 'objects', 'info', 'alternates'), 'w', encoding='utf-8', newline='\n') as fh:
         fh.write(objects.replace('\\', '/') + '\n' + osp.join(kc, '.git', 'objects').replace('\\', '/') + '\n')
     _git(kc, 'remote', 'add', 'origin', og)
-    shutil.copyfile(osp.join(kc, '.git', 'config'), osp.join(kc, '.git', 'config.slot'))
+    for gd in (osp.join(kc, '.git'), og):   # the pristine files a reset puts back (_slot_git_state)
+        for f in SLOT_PRISTINE:
+            shutil.copyfile(osp.join(gd, f), osp.join(gd, f + '.slot'))
+
+
+def _slot_git_state(gd):
+    """A slot repo's git dir back to its build: config and info/exclude copied back, hooks and the state a test may leave
+    (rebase, merge, bisect, sequencer, a killed index.lock) removed, HEAD on main."""
+    for f in SLOT_PRISTINE:
+        shutil.copyfile(osp.join(gd, f + '.slot'), osp.join(gd, f))
+    for f in SLOT_TRANSIENT + tuple(osp.join('hooks', h) for h in os.listdir(osp.join(gd, 'hooks')) if not h.endswith('.sample')):
+        p = osp.join(gd, f)
+        if osp.isdir(p):
+            _rm_tree(p)
+        elif osp.lexists(p):
+            _force_remove(p)
+    with open(osp.join(gd, 'HEAD'), 'w', encoding='utf-8', newline='\n') as fh:
+        fh.write('ref: refs/heads/main\n')
 
 
 def slot_git(slot, tree, push=False, src=SRC):
-    """The slot's git kit reset to tree (rule-minimal-disk: a 12 MB copy per test): config, refs, hooks back; main = one commit of tree
-    (checkout -f writes only files that differ, clean -ffdx drops the rest); origin.git emptied (push: main pushed and fetched). -> .claude"""
+    """The slot's git kit reset to tree (rule-minimal-disk: a 12 MB copy per test): git dirs back (_slot_git_state), main = one commit
+    of tree (checkout -f writes only files that differ, clean -ffdx drops the rest), other refs and worktrees dropped (the slot's lw
+    worktree is kept, detached), origin.git emptied (push: main pushed and fetched), loose objects packed past 200. -> .claude"""
     base = osp.join(slot, 'git')
     kc, og = osp.join(base, '.claude'), osp.join(base, 'origin.git')
+    lw = osp.join(base, 'main kit wt', '.claude')
     common = _git(src, 'rev-parse', '--path-format=absolute', '--git-common-dir')
     if not osp.isfile(osp.join(kc, '.git', 'config.slot')):
         _slot_git_build(base, osp.join(common, 'objects'))
-    gd = osp.join(kc, '.git')
-    with contextlib.suppress(OSError):
-        os.remove(osp.join(gd, 'index.lock'))   # a killed test's
-    shutil.copyfile(osp.join(gd, 'config.slot'), osp.join(gd, 'config'))
-    for h in os.listdir(osp.join(gd, 'hooks')):
-        if not h.endswith('.sample'):
-            _force_remove(osp.join(gd, 'hooks', h))
+    for gd in (osp.join(kc, '.git'), og):
+        _slot_git_state(gd)
     try:
         sha = _git(kc, 'commit-tree', tree, '-m', 'feat: base', env={**os.environ, **SLOT_COMMIT_ENV})
     except subprocess.CalledProcessError:   # a broken slot (its alternate moved, a torn build): built again once
         _slot_git_build(base, osp.join(common, 'objects'))
         sha = _git(kc, 'commit-tree', tree, '-m', 'feat: base', env={**os.environ, **SLOT_COMMIT_ENV})
     _git(kc, 'checkout', '-q', '-f', '-B', 'main', sha)
-    for repo, keep in ((kc, SLOT_KEEP_REFS), (og, ())):
-        drop = [r for r in _git(repo, 'for-each-ref', '--format=%(refname)').splitlines() if r and r not in keep]
+    for w in _git(kc, 'worktree', 'list', '--porcelain').split('\n\n')[1:]:
+        p = w.splitlines()[0][len('worktree '):] if w.strip() else ''
+        if p and osp.normcase(osp.normpath(p)) == osp.normcase(osp.normpath(lw)):
+            subprocess.run(['git', '-C', lw, 'checkout', '-q', '-f', '--detach'], capture_output=True)   # git_kit.linked puts lw back
+        elif p:
+            subprocess.run(['git', '-C', kc, 'worktree', 'remove', '-f', '-f', p], capture_output=True)
+    for repo in (kc, og):
+        drop = [r for r in _git(repo, 'for-each-ref', '--format=%(refname)').splitlines() if r and r != 'refs/heads/main' or repo == og and r]
         if drop:
             subprocess.run(['git', '-C', repo, 'update-ref', '--stdin'], input=''.join(f'delete {r}\n' for r in drop).encode(), check=True, capture_output=True)   # bytes: text mode writes CRLF
     _git(kc, 'clean', '-ffdxq')
     _git(kc, 'worktree', 'prune')
+    _git(kc, '-c', 'gc.auto=200', 'gc', '--auto', '--quiet')   # test commits stay loose in a long-lived slot
     if push:
         _git(kc, 'push', '-q', 'origin', 'main')
         _git(kc, 'fetch', '-q', 'origin')
@@ -568,7 +591,7 @@ def git_kit(tmp_path, tmp_path_factory):
     """New-GitKitCopy: factory git_kit(push=False) -> a kit as a git repo (one commit on main) with the bare origin.git next to it.
     Under kit_tests.py: the worker's test slot checkout reset to the tree under test (slot_git), else a copy of the run's template.
     One per test (the slot holds one). git_kit.linked(main) -> main's linked worktree '<..>/main kit wt/.claude' on branch lw at main's
-    HEAD (a slot keeps it across tests: reset, never added again). Never write a kit .py in place (template links): temp + replace."""
+    HEAD (a slot keeps it across tests, detached and branchless while unused: `worktree list` may show it). Never write a kit .py in place (template links): temp + replace."""
     made, slot, tree = [], worker_slot(), os.environ.get('KIT_TESTS_TREE', '')
 
     def make(push=False):
