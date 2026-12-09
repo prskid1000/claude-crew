@@ -1,7 +1,7 @@
 # Features and switches
 Sections: L13 How to set a switch · L25 Map · L66 Coordination · L78 Build · L93 Test · L104 Deploy · L115 Guard ·
-  L127 Memory and notes · L136 Resources and gate · L140 Dashboard · L148 Mirrors · L153 Tracker and host adapters · L166 Phones ·
-  L171 Local env · L177 Switches · L272 Switches outside the settings catalog
+  L128 Memory and notes · L137 Resources and gate · L141 Dashboard · L149 Mirrors · L154 Tracker and host adapters · L167 Phones ·
+  L172 Local env · L178 Switches · L276 Switches outside the settings catalog
 
 Every kit feature you can turn on or off, every behaviour choice and every adapter choice, by area.
 - **In scope:** on/off and modes keys, adapter and mode choices (`*.type`, `*.mode`, `*.trigger`, `*.store`, `*.tool`).
@@ -35,7 +35,7 @@ flowchart LR
   BU --> BU2[review and CI] --> BU2k["steps.buildy.review · .debate · .followUps · steps.pipeline.ci"]
   BU --> BU3[merge] --> BU3k["steps.buildy.merge · holdMerge"]
   BU --> BU4[gates] --> BU4k["steps.policy.GATE (5)"]
-  BU --> BU5[precheck] --> BU5k["steps.policy.precheck.CHECK (18)"]
+  BU --> BU5[precheck] --> BU5k["steps.policy.precheck.CHECK (19)"]
   BU --> BU6[lessons] --> BU6k["steps.buildy.learn"]
   BU --> BU7[maven] --> BU7k["build.mavenOffline"]
   TE --> TE1[test plans] --> TE1k["testing.strategy.KIND · .riskFloor · .missingValueCase"]
@@ -119,7 +119,8 @@ The PreToolUse hook `guard_client.py` checks every Bash, PowerShell, Edit, Write
   pushes, stray writes, ungated builds, context handoffs). Change them only in a kit worktree.
 - **Base tools** (`guard.baseTools.<class>`): a shell command doing a base tool's job is denied (`on`), noted (`warn`) or
   passed (`off`). Classes: read, write, edit, inline, grep, glob, lsp, monitor, kill, agent, sql, websearch,
-  webfetch, notebook, timeout, chain. Default `on` (lsp `warn`).
+  webfetch, notebook, timeout, chain. Default `on` (lsp `warn`; grep and glob `off` in the desktop Code tab, which
+  has no Grep / Glob tool).
 - **Write places** (`guard.layout`): an agent's own write into `.runtime` / `.state` outside its named place is noted
   (`warn`) or refused (`block`). `guard.writeRoots` adds folders agents may create files in.
 - **Env flags:** "Switches outside the settings catalog" below.
@@ -180,6 +181,7 @@ Sorted by area. Values: the default first.
 | Key | Area | Values | Layer | Effect |
 |---|---|---|---|---|
 | `models.mode` | coordination | cloud / local / mixed | machine | where agents run |
+| `models.local.overflow` | coordination | cloud / wait | machine | mixed mode, local seats full: the cloud, or wait and exit QUEUED |
 | `testing.cadence` | coordination | end / step | org | kitty tests kit changes once at the end or after each change |
 | `tests.policy.kit.on` | coordination | true / false | org | kit test policy: coverage, gap check; off = name picks only |
 | `lint.refLegacy` | coordination | true / false | org | lint REF-LEGACY on legacy script names |
@@ -229,6 +231,8 @@ Sorted by area. Values: the default first.
 | `steps.testy.learn` | test | on / auto / off | org | run-end lesson signals |
 | `process.humanDocUiOnly` | test | true / false | org | human testing docs: screen clicks only |
 | `testTraffic.mark` | test | true / false | org | kit requests name their sender |
+| `process.qaResult.fail` | test | role / reopen / none | org | status after failed QA: failedTesting, inProgress or unchanged |
+| `process.qaResult.newDefect` | test | collector / per-defect / none | org | new defects: one collector [Bug], one each, or none |
 | `deploy.trigger` | deploy | owner / ask | org | who starts a deploy |
 | `deploy.triggers` | deploy | {} / {env or repo: auto} | org | a standing deploy word |
 | `deploy.hold` | deploy | unset / [envs] | org | envs never asked or deployed |
@@ -259,7 +263,7 @@ Sorted by area. Values: the default first.
 | `steps.tags.repo` | adapters | off / on | org | repo tags on tasks |
 | `steps.tags.flow` | adapters | off / on | org | the flow=dev-env tag (class b) |
 | `reports.type` | adapters | markdown / html / command / gdocs / pdf / confluence / notion | org | where reports go |
-| `docs.<kind>.code` | adapters | none / ref / block (per kind) | org | code allowed in that text kind |
+| `docs.<kind>.code` | adapters | none (tracker texts) / ref (MR, chat, owner) / block (briefs, specs, runbooks) | org | code allowed in that text kind |
 | `docs.diagram` | adapters | image / source | org | diagrams rendered or raw |
 | `docs.codeSink` | adapters | attach / drive / none | org | where `tracker attach` puts code files |
 | `secrets.store` | adapters | file / env / keychain / command | machine | test login and secret backend |
@@ -284,3 +288,7 @@ Sorted by area. Values: the default first.
 | `KIT_TRACKER_DRYRUN=1`, `KIT_NO_OUTBOX=1` | env | shell | tracker writes printed only; no retry queue for lost writes |
 | `KIT_BROWSER_ENGINE` | env | shell | browser engine for `lib/browser.py` |
 | `KIT_SERVE=0` | env | shell | no dashboard server start |
+| `KIT_GUARD_BASETOOLS=on\|warn\|off` | env | shell | one mode for every base-tools class (tests) |
+| `KIT_DOC_GATE=1` | env | shell | tracker doc gates run even with `tracker.type` none (tests) |
+| `KIT_ALLOW_RUNTIME_DELETE=1` | env | one command | the guard allows a delete under `.runtime` |
+| `KIT_OFFLINE`, `KIT_KEEP_DAEMONS` | env | shell | recovery skips network calls; cleanup keeps scratch DB daemons |

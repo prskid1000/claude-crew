@@ -27,9 +27,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L46 catalog · L346 audit · L457 features · L493 naming · L562 noread ·
-  L719 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L773 rows · L918 check · L978 write ·
-  L1138 edits
+Sections: L46 catalog · L346 audit · L457 features · L494 naming · L563 noread ·
+  L720 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L774 rows · L919 check · L979 write ·
+  L1139 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -457,12 +457,13 @@ def settings_check(kit=None, files=None):
 # ---- features: FEATURES.md "Switches" holds a row per feature or behaviour switch (owner 2026-12-09: no timings, no learned keys)
 FEATURES_MD = 'FEATURES.md'
 FEATURE_WORD = re.compile(r'(?:^|\.)(?:type|mode|trigger|store|tool|learning|layout)$|^[a-z]\w*Type$')   # an adapter or mode choice
+MODE_DESC = re.compile(r'\((?:mode|on ?/ ?off)\)\s*$')   # a settings.desc.json line tagged as a choice
 
 
 def is_feature(c):
     """An on/off or modes key, or an adapter / mode choice; never a learned tunable or a number, timing, cap or name."""
-    return c['origin'] != 'param' and not c.get('learned') and 'spec' not in c and (
-        c['base'] in ('boolean', 'modes') or (c['base'] in ('string', 'any') and bool(FEATURE_WORD.search(c['key']))))
+    return c['origin'] != 'param' and not c.get('learned') and 'spec' not in c and (c['base'] in ('boolean', 'modes') or (
+        c['base'] in ('string', 'any') and bool(FEATURE_WORD.search(c['key']) or MODE_DESC.search(c.get('desc') or ''))))
 
 
 def feature_problems(kit, cat):

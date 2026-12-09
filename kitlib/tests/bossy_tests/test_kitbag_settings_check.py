@@ -91,11 +91,11 @@ def test_set_feature_rows(tmp_path):
     c = lambda k, base, origin='config', **x: (k, {'key': k, 'base': base, 'origin': origin, **x})
     cat = dict([c('a.on', 'boolean'), c('steps.x', 'modes', 'step'), c('docs.mr.code', 'modes', 'step'), c('tracker.type', 'string'),
                 c('gitHostType', 'string'), c('tracker.issueType', 'any'), c('a.timeoutSec', 'number'), c('p.k', 'number', 'param', learned=True),
-                c('q.mode', 'string', spec={})])
+                c('q.mode', 'string', spec={}), c('x.overflow', 'any', desc='cloud or wait (mode)'), c('x.name', 'any', desc='a name')])
     (tmp_path / 'FEATURES.md').write_text('# F\n## Switches\n| Key | x |\n|---|---|\n| `a.on`, `docs.<kind>.code` | x |\n| `gone.key` | x |\n'
                                           '## Other\n| `steps.x` | x |\n', encoding='utf-8')
     got = {w for _, w, _ in s.feature_problems(str(tmp_path), cat)}
-    assert got == {'steps.x', 'tracker.type', 'gitHostType', 'FEATURES.md gone.key'}, got
+    assert got == {'steps.x', 'tracker.type', 'gitHostType', 'x.overflow', 'FEATURES.md gone.key'}, got
     assert s.feature_problems(str(tmp_path / 'none'), cat) == []
 
 
