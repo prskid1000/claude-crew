@@ -408,7 +408,7 @@ def setup_plan(ans, change=False):
     want = {}   # key -> (new, layer, how)
     was, via = active_mode(), _via(who)
     mp = plan(mode, '', via) if mode and (mode != was or change) else {'rows': [], 'refused': []}
-    mode_keys = {k for k, *_ in mp['rows']} | set((builtin_modes().get(mode) or {}).get('set') or {})
+    set_by_mode = {k for k, *_ in mp['rows']} | set((all_modes().get(mode) or {}).get('set') or {})
     for key, _, to, _, _ in mp['rows']:   # a removed key falls back to machine, org, then the default
         below = next((v for v in (cfg_at(st.raw_layer('machine'), key), cfg_at(st.org_config(), key)) if v is not None), (st.catalog().get(key) or {}).get('default'))
         want[key] = (to if to is not None else below, 'user', 'mode')
@@ -423,7 +423,7 @@ def setup_plan(ans, change=False):
     mode_val = {k: v for k, (v, _, how) in want.items() if how == 'mode'}
     for key, r in rows.items():
         if key in ans and '<' not in key and r['layer'] != 'kit' and key not in locks:
-            mine = key in mode_keys or r['layer'] not in WHO[who][1]
+            mine = key in set_by_mode or r['layer'] not in WHO[who][1]
             want[key] = (_row_value(r, ans[key]), 'user' if mine else r['layer'], 'answer')
     out, writes = [], {}
     for key, (new, layer, how) in want.items():

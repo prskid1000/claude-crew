@@ -307,8 +307,12 @@ def test_setup_an_agent_needs_a_decision_and_an_answer_beats_the_mode(setup_md, 
     u = _read(setup_md)
     assert rc == 0 and u['workModes']['active'] == 'manual' and u['steps']['buildy']['merge'] == 'auto', out
     assert setup_md.setup_plan({'who': 'teammate', 'steps.testy.verify': 'off'})['pending'] == 0   # set up before: one answer is enough
-    setup_md.use('tdd')
+    assert setup_md.use('tdd', gates=True)[0] == 0   # manual's class b keys move back: --gates
     assert setup_md.setup_plan({'who': 'teammate', 'steps.testy.verify': 'off'})['pending'] == 0   # a non-FEATURES mode is kept too
+    setup_md.save('mine')
+    assert setup_md.use('mine', gates=True)[0] == 0   # a saved mode that sets an org row: the owner's answer to it goes to personal, where the mode wrote
+    p = setup_md.setup_plan({'who': 'owner', 'steps.buildy.tests': 'after'})
+    assert [r['layer'] for r in p['rows'] if r['key'] == 'steps.buildy.tests'] == ['user'], p['rows']
 
 
 def test_setup_cli_and_the_session_start_line(setup_md, capsys, monkeypatch):
