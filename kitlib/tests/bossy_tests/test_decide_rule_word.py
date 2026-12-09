@@ -1,4 +1,5 @@
-"""decide record -Rule (bossy/lib/decide.py): the standing rule named in steps.buildy.localWaiverRule is the owner's word of a proof gate,
+"""decide record -Rule (bossy/lib/decide.py): the standing rule named in steps.buildy.localWaiverRule (unset: an approved auto rule that
+waives the local proof) is the owner's word of a proof gate,
 so /buildy can waive a devy's missing local proof. Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-rule-word. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json
 import os.path as osp
@@ -56,6 +57,22 @@ def test_workflow_config_names_the_rule(kit_env, kit_conf):
     from bossy.lib import usage
     kit_conf({'steps': {'buildy': {'localWaiverRule': 'rule-x'}}})
     assert usage.workflow_config({}, 'buildy.js').get('localWaiverRule') == 'rule-x' and 'localWaiverRule' not in usage.workflow_config({}, 'testy.js')
+
+
+def test_unset_key_takes_approved_local_waiver_rules(kit_env, kit_conf, monkeypatch):   # 2026-12-09: key unset, website items held on NO-WORD
+    from bossy.lib import decide, outcomes, usage
+    rules = [{'id': 'rule-env', 'status': 'approved', 'auto': True, 'question': 'Local env / screen tests today?', 'answer': 'waive local tests, merge on unit tests + review'},
+             {'id': 'rule-guide', 'status': 'approved', 'auto': False, 'question': 'waive local loop', 'answer': 'yes'},
+             {'id': 'rule-deploy', 'status': 'approved', 'auto': True, 'question': 'Waive the local check and deploy to prod?', 'answer': 'yes'},
+             {'id': 'rule-css', 'status': 'approved', 'auto': True, 'question': 'Custom CSS size?', 'answer': '1,500 characters'}]
+    monkeypatch.setattr(outcomes, 'read_standing_rules', lambda: rules)
+    monkeypatch.setattr(outcomes, 'person_id', lambda: 'owner')
+    kit_conf({})
+    assert outcomes.local_waiver_rules() == ['rule-env'] and usage.workflow_config({}, 'buildy.js').get('localWaiverRule') == 'rule-env'
+    rec = lambda rid: decide._rule_fill({'rule': rid, 'gate': '', 'item': 'B-T1', 'question': ''})
+    assert rec('rule-env') == '' and rec('rule-css').startswith('REFUSED') and rec('rule-deploy').startswith('REFUSED')
+    kit_conf({'steps': {'buildy': {'localWaiverRule': 'rule-css, rule-guide'}}})   # a named list wins
+    assert outcomes.local_waiver_rules() == ['rule-css', 'rule-guide'] and rec('rule-env').startswith('REFUSED') and rec('rule-guide') == ''
 
 
 # ---- workflows/buildy.js: noneIds / holdsMerge / ruleWaiver / mergeHeld run on stubs (the lines between two markers of the bundle)

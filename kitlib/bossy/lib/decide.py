@@ -1,7 +1,7 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L20 helpers · L108 ask · L155 list · L183 answer · L254 wait · L280 record · L386 check · L504 verb"""
+Sections: L20 helpers · L108 ask · L155 list · L183 answer · L254 wait · L280 record · L387 check · L505 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -279,14 +279,15 @@ def _wait(d, a):
 
 # ---- record: the coordinator records a person's word (gate, item, verbatim answer, source)
 def _rule_fill(a):
-    """-Rule <id>: the approved standing rule named in steps.buildy.localWaiverRule is the word of a proof gate (never scope, merge, deploy or data): fills the args; '' or the refusal."""
+    """-Rule <id>: an approved local-waiver standing rule (outcomes.local_waiver_rules) is the word of a proof gate (never scope, merge, deploy or data): fills the args; '' or the refusal."""
     rid, g = a['rule'], a['gate'] or 'proof'
     from bossy.lib import outcomes
     me = outcomes.person_id()
     r = next((x for x in outcomes.read_standing_rules() if x.get('id') == rid and x.get('status') == 'approved' and (not x.get('person') or str(x['person']) == me)), None)
     q = a['question'] or f'Waive the local test proof of this area (standing rule {rid})?'
-    if not r or g != 'proof' or not a['item'] or rid != str(config.setting('steps.buildy.localWaiverRule', '') or '') or outcomes.rule_sensitive(g, q):
-        return f'REFUSED decide record: -Rule {rid} needs -Item, gate proof, an approved rule of yours (decide rules) that steps.buildy.localWaiverRule names, and a question with no deploy / prod / data / customer word'
+    if not r or g != 'proof' or not a['item'] or rid not in outcomes.local_waiver_rules() or outcomes.rule_sensitive(g, q):
+        return (f'REFUSED decide record: -Rule {rid} needs -Item, gate proof, an approved rule of yours (decide rules) that steps.buildy.localWaiverRule names '
+                '(unset: an auto rule that waives the local proof), and a question with no deploy / prod / data / customer word')
     a.update(gate=g, question=q, answer=str(r.get('text') or r.get('answer') or r.get('question')), source='rule', by=f'standing rule {rid}')
     return ''
 

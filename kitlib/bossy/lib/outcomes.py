@@ -7,9 +7,9 @@ set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L21 helpers · L109 outcomes · L403 summary · L928 patterns · L1043 rules · L1353 retro due · L1382 tidy ·
-  L1779 collisions · L1812 decisions · L1905 run end · L2080 decision loops · L2544 params · L2653 ci tasks · L2758 planned ·
-  L2825 qa
+Sections: L21 helpers · L109 outcomes · L403 summary · L928 patterns · L1043 rules · L1367 retro due · L1396 tidy ·
+  L1793 collisions · L1826 decisions · L1919 run end · L2094 decision loops · L2558 params · L2667 ci tasks · L2772 planned ·
+  L2839 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1057,6 +1057,20 @@ def person_id():
     if not p:
         p = getpass.getuser()
     return p.lower()
+
+
+LOCAL_WAIVER_RX = r'(?i)\bwaive\b.*\blocal\b|\blocal\b.*\bwaive\b|review-only'   # buildy.js noneWordOk's waiver question
+
+
+def local_waiver_rules():
+    """Standing rule ids that waive a local proof: steps.buildy.localWaiverRule (an id or comma list), else your approved auto rules whose
+    question or answer waives the local proof, with no deploy / prod / data / customer word (2026-12-09: the key was unset, website items held)."""
+    named = [x.strip() for x in re.split(r'[,\s]+', _s(config.setting('steps.buildy.localWaiverRule', '') or '')) if x.strip()]
+    if named:
+        return named
+    me = person_id()
+    return [_s(r.get('id')) for r in read_standing_rules() if r.get('status') == 'approved' and r.get('auto') and (not r.get('person') or _s(r['person']) == me)
+            and re.search(LOCAL_WAIVER_RX, f"{_s(r.get('question'))} {_s(r.get('answer'))}") and not rule_sensitive(_s(r.get('gate')), _s(r.get('question')))]
 
 
 def standing_rules_data(ok):

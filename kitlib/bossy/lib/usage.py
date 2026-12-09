@@ -7,7 +7,7 @@ Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usag
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
 Sections: L21 helpers · L131 usage · L421 runs · L594 pass · L1027 page · L1330 context · L1967 context flags · L2196 waste ·
-  L2349 split · L2508 budget · L2702 handoffs · L2808 limits · L2854 workflow config · L2969 dead runs · L2982 reset
+  L2349 split · L2508 budget · L2702 handoffs · L2808 limits · L2854 workflow config · L2970 dead runs · L2983 reset
 """
 import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -2957,8 +2957,9 @@ def workflow_config(run_args, leaf=''):
         wc['runOn'] = ro
     if leaf:
         wc['steps'] = workflow_steps(run_args, leaf)
-        if leaf == 'buildy.js' and config.setting('steps.buildy.localWaiverRule', ''):
-            wc['localWaiverRule'] = str(config.setting('steps.buildy.localWaiverRule'))   # a standing rule id (a free string: no steps.registry mode)
+        lw = _ext('bossy.lib.outcomes:local_waiver_rules')() if leaf == 'buildy.js' else []
+        if lw:
+            wc['localWaiverRule'] = lw[0]   # a standing rule id (the key, else the owner's approved auto local-waiver rule; no steps.registry mode)
     mo = _ext('crafty.lib.process_gates:mr_only')
     hm = True if (mo and mo()) else config.setting('holdMerge', None)
     if hm:

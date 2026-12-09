@@ -332,7 +332,7 @@
   "steps.buildy.local.strong": "Local tests still FAIL after the rounds: on = one more round on the stronger retest model; off = no extra round (mode)",
   "steps.buildy.merge": "Who merges: auto = agents merge after review, CI and the local loop; mr-only = agents only raise MRs, every agent merge is denied (mode)",
   "steps.buildy.review": "Review findings: blocking = revy's blocking findings get fix rounds; advisory = they become Follow-ups, no fix round; failed CI still blocks (mode)",
-  "steps.buildy.localWaiverRule": "The approved standing rule id that /buildy records as the owner's word for a local-proof waiver (proof gates only); empty = none (text)",
+  "steps.buildy.localWaiverRule": "The approved standing rule id (or comma list) that /buildy records as the owner's word for a local-proof waiver (proof gates only); empty = your approved auto rules that waive the local proof (text)",
   "steps.buildy.tests": "after = with the code; test-first = tests run red, code, refactor; bdd = same, from the spec's Given/When/Then",
   "steps.buildy.flow": "Flow phases in order; <phase>:person = a person's hand-off before merge (local, review) (list)",
   "steps.custom": "Your own steps per phase boundary (crafty.py phase run) (map)",
