@@ -4,13 +4,13 @@ Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | land board|t
 Land: `board` puts a ready branch on the train (a detached `land conduct` lands boarded branches together: one build, one test pass, bisect,
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
-Sections: L20 helpers · L53 health · L72 mirrors · L145 org layer · L306 browser policy · L398 impact gate · L571 prepush ·
-  L658 land · L818 land train · L1409 weekly tests · L1534 state lint · L1566 precommit · L1622 health verb"""
+Sections: L20 helpers · L53 health · L72 mirrors · L145 org layer · L305 browser policy · L397 impact gate · L570 prepush ·
+  L657 land · L818 land train · L1410 weekly tests · L1531 state lint · L1560 precommit · L1616 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, config, jsonio, paths, proc
+from _kit import cli, config, jsonio, net, notes, paths, proc
 from bossy.lib import util
 
 CREW_RX = r'^(coordinator|kitty|devy|revy|checky|briefy|datay|opsy|rechy|vidy|watchy|steppy)\b'
@@ -148,8 +148,7 @@ def _no_cred(u):
 
 
 def _net(args, bucket=''):
-    fn = util._core('net', 'net_exe')
-    return fn('git', args, bucket) if fn else proc.run_exe('git', args, timeout=120)
+    return net.net_exe('git', args, bucket)
 
 
 def resolve_org_repo():
@@ -613,7 +612,7 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
     for u in [u for u in ups if u['rref'] == 'refs/heads/main'][-1:]:
         pbase = u['rsha'] if u['rsha'] != zero else _git1('merge-base', u['lsha'], 'origin/main')
         hits += impact_gate('push', push_blobs(pbase, u['lsha']), _git1('rev-parse', f"{u['lsha']}^{{tree}}"), u['lsha'])
-    terms = [t for t in os.environ.get('KIT_ORG_TERMS', '').split(',') if t.strip()] or list(util.need('_kit.notes:org_terms')())
+    terms = [t for t in os.environ.get('KIT_ORG_TERMS', '').split(',') if t.strip()] or list(notes.org_terms())
     if not terms:
         print('pre-push: no orgTerms (org layer kit.org.json or kit.local.json) - org-term scan skipped')
     else:
@@ -741,9 +740,10 @@ def update_land(action, agent='', session='', branch='', dir_='', pid=0, at=''):
             gate.save_lock_state(st)
             return dict(line=land_line(st), next=nxt, out=out, gone=gone, back=back)
     r = _with_main(body)
+    from crafty.lib import supervise_report
     if r['back'] and not mine(r['back']):
         try:
-            util.need('crafty.lib.supervise_report:send_board_msg')(agent or 'supervise', r['back'].get('holder'),
+            supervise_report.send_board_msg(agent or 'supervise', r['back'].get('holder'),
                                                                     f"LAND REQUEUED ({r['back'].get('branch')}): held over kitTests.landHoldMinutes with others waiting; you are last in line: no push, wait for LAND HELD", 'note', 'kit-land')
         except Exception as e:
             print(f"land: {r['back'].get('holder')} not messaged ({e})", file=sys.stderr)
@@ -755,7 +755,7 @@ def update_land(action, agent='', session='', branch='', dir_='', pid=0, at=''):
         leases.write_lease_log('acquire', 'land', LAND, dict(agent=n.get('holder'), session=n.get('session'), branch=n.get('branch'), at=n.get('at')))
         if not mine(n) and n.get('holder') != TRAIN_AGENT:   # wake the next in line: it waits for this message (the conductor polls)
             try:
-                util.need('crafty.lib.supervise_report:send_board_msg')(agent or 'supervise', n.get('holder'),
+                supervise_report.send_board_msg(agent or 'supervise', n.get('holder'),
                                                                         f"LAND HELD: your turn ({n.get('branch')}): rebase on origin/main, kit-tests once, push, then bossy.py land release -Agent {n.get('holder')}", 'note', 'kit-land')
             except Exception as e:
                 print(f"land: {n.get('holder')} not messaged ({e}): it sees HELD on its next land take", file=sys.stderr)
@@ -971,7 +971,7 @@ def land_board(agent, session, dir_, br, after, alone):
         return 1
     print(land_wait_line(br), flush=True)
     mb = _git1('merge-base', 'HEAD', 'origin/main', root=dir_)
-    terms = [t for t in os.environ.get('KIT_ORG_TERMS', '').split(',') if t.strip()] or list(util.need('_kit.notes:org_terms')())
+    terms = [t for t in os.environ.get('KIT_ORG_TERMS', '').split(',') if t.strip()] or list(notes.org_terms())
     org = commit_org_terms(_git('rev-list', f'{mb}..HEAD', root=dir_)[1] if mb else [], terms, root=dir_)
     if org:   # the train's push would refuse it (pre-push ORG TERM): refused here, before it boards
         print(f'LAND NOT READY {br}: {len(org)} org term(s) in its commits (the pre-push gate refuses them):', *org[:6], sep='\n  ')
@@ -1125,7 +1125,8 @@ def _phase(p, branches=None):
 
 
 def _notify(e, text):
-    send = util.need('crafty.lib.supervise_report:send_board_msg')
+    from crafty.lib import supervise_report
+    send = supervise_report.send_board_msg
     for to in dict.fromkeys([e.get('agent'), 'coordinator']):
         try:
             send(TRAIN_AGENT, to, text, 'note', 'kit-land')
@@ -1459,12 +1460,8 @@ def weekly_tests(idle):
         tail, ess = (tails[-1] if tails else ''), s.get('set') == 'essential'
         kind = 'essential' if ess else 'full'
         queued = not tail and any(x.startswith('kit-tests: QUEUED-SKIP') for x in log)
-        boot = None
-        try:
-            from _kit import leases
-            boot = leases.boot_time()
-        except NotImplementedError:
-            pass
+        from _kit import leases
+        boot = leases.boot_time()
         st0 = util.parse_at(s.get('start'))
         if not tail and st0 and (queued or (boot and util.parse_at(boot) > st0)):   # cut by a restart or a full queue: due again at the next idle beat
             s['essAt' if ess else 'at'] = paths.kit_stamp('stored', st0 - datetime.timedelta(days=1))
@@ -1538,10 +1535,7 @@ _STATE_LINT = {}
 def supervise_prefetch_state_lint():
     """Prefetch state/lint check outcome for supervise sweep."""
     from _kit import leases, net
-    try:
-        since = str(3 * int(leases.beat_minutes()))
-    except NotImplementedError:
-        since = '30'
+    since = str(3 * int(leases.beat_minutes()))
     try:
         _STATE_LINT['run'] = net.start_exe(proc.python_exe(), ['-X', 'utf8', osp.join(_root(), 'kitlib', 'bossy', 'kitbag.py'), 'state', 'lint', '--json', '--since', since])
     except Exception:
@@ -1718,24 +1712,20 @@ def health(*, flow=False, fetch=False, checks=False):
     except Exception as e:
         print(f'health: notes: {e}', file=sys.stderr)
     stopped = []
+    from bossy.lib import launch, outcomes
     if not isinstance(hook, dict) or hook.get('source') != 'compact':
         from bossy.lib import board
         crashed = board.set_crashed()   # crash or power loss: a gone process -> crashed
         closed = hooks.run('close_finished_runs')   # finished, never closed: off the list
         if closed:
             msgs.append(f'closed {len(closed)} finished run record(s) nobody closed')
-        try:
-            stopped_runs, list_lines = util.need('bossy.lib.launch:stopped_runs'), util.need('bossy.lib.launch:list_lines')
-        except NotImplementedError as e:   # launch not ported yet: no run lines
-            print(f'health: {e}', file=sys.stderr)
-            stopped_runs, list_lines = (lambda **k: []), (lambda **k: [])
-        for s in [s for s in stopped_runs(hours=24) if not s.get('paused')]:
+        for s in [s for s in launch.stopped_runs(hours=24) if not s.get('paused')]:
             for x in [f for f in (s.get('file'), s.get('selfFile')) if f]:
                 try:
                     util.update_entry(x, lambda j: None if j.get('crashed') else {**j, 'crashed': paths.kit_stamp()})
                 except Exception:
                     pass
-        listed = list_lines(hours=24, brief=True)   # resume -All's window
+        listed = launch.list_lines(hours=24, brief=True)   # resume -All's window
         owned = [x for x in listed if x.startswith('owned by ')]
         stopped = [x for x in listed if not x.startswith('owned by ')]
         if owned:
@@ -1745,9 +1735,10 @@ def health(*, flow=False, fetch=False, checks=False):
             cr = f'; {len(crashed)} board agent(s) marked crashed' if crashed else ''
             msgs.append(f"paused/crashed runs: {len(stopped)} ({'; '.join(stopped)}){cr}. Do: python -X utf8 '{orch}' resume -All (bossy E3); "
                         'finished ones: bossy.py launch -Done -RunId <id>.')
+    from crafty.lib import local_model, supervise_report
     if with_py:
         try:
-            msgs += list(util.need('crafty.lib.supervise_report:background_call')('health checks', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), ['health', '-Checks']) or [])
+            msgs += list(supervise_report.background_call('health checks', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), ['health', '-Checks']) or [])
         except Exception as e:
             print(f'health: background checks: {e}', file=sys.stderr)
     from bossy.lib import sessions
@@ -1758,7 +1749,7 @@ def health(*, flow=False, fetch=False, checks=False):
         msgs.append(al if str(al).startswith('heartbeat held') else f'heartbeat: {al}')
     msgs += hooks.run('os_beat_health') + hooks.run('sessions_line')
     try:   # runOn spawn rule
-        roc = util.need('crafty.lib.local_model:run_on_counts')()
+        roc = local_model.run_on_counts()
     except Exception:
         roc = None
     if roc and (roc.get('local') or roc.get('mode') == 'local'):
@@ -1777,7 +1768,7 @@ def health(*, flow=False, fetch=False, checks=False):
         msgs.append(f"repos ({at.astimezone().strftime('%m-%d %H:%M') if at else ''} sweep): {'; '.join(one(r) for r in rs.get('repos') or [])} "
                     '(kept = unpushed, open or dirty: bossy.py cleanup -DryRun -Detail)')
     try:
-        due = util.need('bossy.lib.outcomes:retro_due')()
+        due = outcomes.retro_due()
     except Exception:
         due = None
     if due:

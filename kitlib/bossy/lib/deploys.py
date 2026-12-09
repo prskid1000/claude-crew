@@ -5,11 +5,11 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest; the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) · 2 usage · 3 restart refused: the host stayed busy.
-Sections: L19 helpers · L307 intest · L656 deploy · L741 plan · L1096 run · L1156 restart · L1250 supervise"""
+Sections: L19 helpers · L300 intest · L650 deploy · L735 plan · L1091 run · L1153 restart · L1249 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
-from _kit import adapters, cli, config, host, jsonio, log, params, paths, proc, tracker
+from _kit import adapters, cli, config, host, jsonio, log, markdown, params, paths, proc, tracker
 from _kit.config import uniq as _uniq
 from bossy.lib import util
 
@@ -17,15 +17,6 @@ UTC = datetime.timezone.utc
 
 
 # ---- helpers: fixtures, MR refs, deploy targets, child probes
-def _dk(name):
-    """pokey's deploy-kind registry (deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_*): one copy."""
-    return util.need(f'pokey.lib.deployed:{name}')
-
-
-def _pg(name):
-    return util.need(f'crafty.lib.process_gates:{name}')
-
-
 def _mem(o, k):
     """Case-insensitive dict attribute lookup, returning None when absent."""
     if not isinstance(o, dict) or k is None:
@@ -142,7 +133,8 @@ def mr_deploy_targets(mr, repos, fx=None, until=None, no_paths=False):
     rn = c.split('!')[0].split('/')[-1]
     rp = next((r for r in repos if r.get('name') == rn), {})
     deps = [d for d in _ls(rp.get('deploys')) if isinstance(d, dict) and d.get('target')]
-    filt = len([d for d in deps if d.get('from') or _dk('deploy_paths')(d)])
+    from pokey.lib import deployed
+    filt = len([d for d in deps if d.get('from') or deployed.deploy_paths(d)])
     if (not filt and len([d for d in deps if d.get('branch')]) < 2) or (until and util.now() > until):
         return _uniq([d['target'] for d in deps])
     fm = (_mem(fx.get('mrs'), mr) or _mem(fx.get('mrs'), c) or {}) if fx else None
@@ -154,7 +146,7 @@ def mr_deploy_targets(mr, repos, fx=None, until=None, no_paths=False):
         return _uniq([d['target'] for d in deps])
     deps = [d for d in deps if not d.get('from') or not tb or tb in _ls(d.get('from'))]
     files, cut = [], False
-    if not no_paths and any(_dk('deploy_paths')(d) for d in deps):
+    if not no_paths and any(deployed.deploy_paths(d) for d in deps):
         if fx:
             ch = {'changes': [{'new_path': p} for p in _ls(fm.get('paths'))], 'overflow': fm.get('overflow')}
         else:
@@ -165,7 +157,7 @@ def mr_deploy_targets(mr, repos, fx=None, until=None, no_paths=False):
         chs = _ls(ch.get('changes')) if isinstance(ch, dict) else []
         files = _uniq([p for x in chs for p in (x.get('new_path'), x.get('old_path')) if p])
         cut = bool(ch.get('overflow') if isinstance(ch, dict) else False) or len(chs) >= 100
-    return _uniq([d['target'] for d in deps if cut or not files or _dk('deploy_touched')(d, files)])
+    return _uniq([d['target'] for d in deps if cut or not files or deployed.deploy_touched(d, files)])
 
 
 def deployed_by_ancestry(mrs, repos, targets, days=14, until=None):
@@ -173,11 +165,12 @@ def deployed_by_ancestry(mrs, repos, targets, days=14, until=None):
     until = until or util.now() + datetime.timedelta(seconds=util.fparam('deploy.planTimeoutSec') / 3)
     hit = {}
     os.environ['GIT_TERMINAL_PROMPT'] = '0'
+    from pokey.lib import deployed
     for rp in repos:
         if util.now() > until:
             break
         d_ = str(rp.get('checkout') or '')
-        deps = [d for d in _ls(rp.get('deploys')) if d.get('target') in targets and d.get('branch') and d.get('job') and _dk('deploy_kind')(d) == 'ci-job']
+        deps = [d for d in _ls(rp.get('deploys')) if d.get('target') in targets and d.get('branch') and d.get('job') and deployed.deploy_kind(d) == 'ci-job']
         want = {}
         for m in mrs:
             mm = re.match(f"^{re.escape(str(rp.get('name')))}!(\\d+)$", _c(m) or '')
@@ -536,6 +529,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         out(f"PROBE {len(rows_of)} MR(s) checked in {rnd} round(s){f', {len(why_of)} left: ' + ', '.join(why_of) if why_of else ''}")
     ig_mr = [_c(k) for k in ((jsonio.read_state(paths.kit_path('mr-ignore')) or {}).get('mrs') or {})]
     lanes_rx = no_test_rx(True)
+    from pokey.lib import deployed
     for rd in ready:
         id_, short, mrs = rd['id'], rd['short'], rd['mrs']
         live, why, unprobed = [], None, False
@@ -553,7 +547,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             rn = mk.split('!')[0].split('/')[-1]
             rp = next((r for r in repos if r.get('name') == rn), {})
             deps = [d for d in _ls(rp.get('deploys')) if d.get('target') and not re.search(lanes_rx, d['target'], re.I)]
-            pathy = [d for d in deps if d.get('from') or _dk('deploy_paths')(d)]
+            pathy = [d for d in deps if d.get('from') or deployed.deploy_paths(d)]
             tb = mr_target_branch(mr, None) if (len([d for d in deps if d.get('branch')]) >= 2 or pathy) else None
             dm = bool(tb and any(d.get('branch') == tb for d in deps))
             fed = [t for t in mr_deploy_targets(mr, repos) if t in [d['target'] for d in deps]] if (dm or pathy) else []
@@ -887,6 +881,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
             feeds[m] = mr_deploy_targets(m, repos, fx, None, no_paths=not fx)
         return feeds[m]
     out_plan = []
+    from pokey.lib import deployed
     for t in targets:
         batch = []
         for m in list(cand):
@@ -916,12 +911,12 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
                     last, src = ci, 'CI'
         else:
             for r in repos:
-                for d in [d for d in _ls(r.get('deploys')) if d.get('target') == t and (_dk('deploy_kind')(d) != 'ci-job' or (d.get('branch') and d.get('job')))]:
+                for d in [d for d in _ls(r.get('deploys')) if d.get('target') == t and (deployed.deploy_kind(d) != 'ci-job' or (d.get('branch') and d.get('job')))]:
                     ka = {'repo': host.host_project(r['name'], raw=True), 'name': str(r['name'])}
                     try:
-                        if _dk('run_deploy_kind')(d, 'isRunning', ka):
+                        if deployed.run_deploy_kind(d, 'isRunning', ka):
                             running = True
-                        ld = _dk('run_deploy_kind')(d, 'lastDeploy', ka) or {}
+                        ld = deployed.run_deploy_kind(d, 'lastDeploy', ka) or {}
                         la = util.parse_at(ld.get('at')) if isinstance(ld, dict) else None
                         if la and (not last or la > last):
                             last, src = la, str(ld.get('source') or '')
@@ -984,7 +979,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
     if json_:
         print(json.dumps(out_plan, indent=2, ensure_ascii=False))
         return
-    print(util.need('_kit.markdown:format_doc')('deploy-plan', plan_data(out_plan, host_err)))
+    print(markdown.format_doc('deploy-plan', plan_data(out_plan, host_err)))
 
 
 def _json_part(s):
@@ -1113,28 +1108,30 @@ def deploy_run(to, repo, mrs, decision, agent):
     except ValueError as e:
         print(f'REFUSED deploy run -To {to}: {e}')
         return 1
-    covers = _pg('deploy_pin_covers')
+    from crafty.lib import process_gates
+    covers = process_gates.deploy_pin_covers
     out_ = [m for m in mrs if m and not covers(pin, str(m))]
     if pin.get('commit') or out_ or (pin.get('pinned') and not mrs):
         why = f"at {pin['commit']}: deploy merge -Commit" if pin.get('commit') else f"not {', '.join(out_)}" if out_ else 'pass -Mrs <the refs it covers>'
         print(f'REFUSED deploy run -To {to}: word {decision} is pinned ({why})')
         return 1
+    from pokey.lib import deployed
     for r, d in rows:
-        kd = _dk('deploy_kind')(d)
+        kd = deployed.deploy_kind(d)
         cmd_deploy = bool((d.get('command') or {}).get('deploy')) and kd != 'command'
         has = adapters.has_cap('deploy-kind', kd, 'deploy')
         if not has and not cmd_deploy:
-            print(f"UNSUPPORTED deploy-kind/{kd}/deploy {r.get('name')} -> {to}: a person deploys ({_dk('run_deploy_kind')(d, 'plan')}), then deploy record -Env {to}")
+            print(f"UNSUPPORTED deploy-kind/{kd}/deploy {r.get('name')} -> {to}: a person deploys ({deployed.run_deploy_kind(d, 'plan')}), then deploy record -Env {to}")
             continue
         rf = osp.join(paths.kit_path('deploys', create=True), f'running-{paths.slug(to)}.json')
         t0 = util.now().astimezone().isoformat()
         jsonio.write_atomic(rf, json.dumps({'pid': os.getpid(), 'start': paths.kit_stamp(), 'kind': kd, 'repo': str(r.get('name'))}))
         try:
             if not has:
-                co = str(_dk('_cmd')(d, 'deploy', {'sha': _dk('_head')(r, d), 'repo': str(r.get('name')), 'mr': ','.join(mrs)}) or '').strip()
+                co = str(deployed._cmd(d, 'deploy', {'sha': deployed._head(r, d), 'repo': str(r.get('name')), 'mr': ','.join(mrs)}) or '').strip()
                 o = {'id': co or 'command.deploy'}
             else:
-                o = _dk('run_deploy_kind')(d, 'deploy', {'repo': r, 'env': to, 'mrs': mrs, 'decision': decision}) or {}
+                o = deployed.run_deploy_kind(d, 'deploy', {'repo': r, 'env': to, 'mrs': mrs, 'decision': decision}) or {}
         except Exception as e:
             o = {'note': str(e)}
         finally:
@@ -1156,13 +1153,14 @@ def deploy_run(to, repo, mrs, decision, agent):
 # ---- restart: an ssh deploy's services, gated by its busy check right before each restart
 def deploy_restart(targets, service='', wait_minutes=20, recheck_seconds=120, ungated=False, agent=''):
     """Restart deployed target service via command.restart, deploy-kind restart, or ssh config (raising if unconfigured)."""
+    from pokey.lib import deployed
     for t in targets:
         d = next((d for r in _repos() for d in _ls(r.get('deploys')) if d.get('target') == t), None)
-        kd = _dk('deploy_kind')(d) if d else None
+        kd = deployed.deploy_kind(d) if d else None
         cmd_r = (d or {}).get('command', {}) or {}
         if d and kd != 'ssh' and (kd == 'command' or not cmd_r.get('restart')) and adapters.has_cap('deploy-kind', kd, 'restart'):
             try:
-                o = _dk('run_deploy_kind')(d, 'restart', {'service': service, 'agent': agent})
+                o = deployed.run_deploy_kind(d, 'restart', {'service': service, 'agent': agent})
             except Exception as e:
                 o, err = None, str(e)
             if not (isinstance(o, dict) and o.get('skip')):
@@ -1174,7 +1172,7 @@ def deploy_restart(targets, service='', wait_minutes=20, recheck_seconds=120, un
                 continue
         if d and kd != 'ssh' and cmd_r.get('restart'):
             try:
-                o = _dk('_cmd')(d, 'restart', {'service': service})
+                o = deployed._cmd(d, 'restart', {'service': service})
             except Exception:
                 print(f'FAILED deploy restart {t}: command.restart failed')
                 return 1
@@ -1198,18 +1196,19 @@ def deploy_restart_ssh(t, d, service='', wait_minutes=20, recheck_seconds=120, u
     svcs = config.split_list([service or s.get('service') or ''])
     if not svcs:
         end(f'deploy restart: no -Service and no deploys[].ssh.service for {t}', 2)
-    cmd = _dk('ssh_service_cmd')
+    from pokey.lib import deployed
+    cmd = deployed.ssh_service_cmd
     if not cmd(s, 'restart', 'x'):
         end(f'REFUSED deploy restart {t}: deploys[].ssh has no manager (systemd | docker | pm2) or restartCmd: set one; nothing restarted', 2)
     if not s.get('busy') and not ungated:
         end(f"REFUSED deploy restart {t}: no deploys[].ssh.busy (a shell command that prints live work on the host, e.g. running agent turns): set it, or -Ungated when nothing on {s.get('host')} can be cut; nothing restarted", 2)
     end_at = time.time() + wait_minutes * 60
     done, busy_said = [], None
-    sec, key = int(util.fparam('deploy.sshTimeoutSec') or 30), _dk('ssh_key')(s)
-    sq = _dk('sq')
+    sec, key = int(util.fparam('deploy.sshTimeoutSec') or 30), deployed.ssh_key(s)
+    sq = deployed.sq
     for _try in range(int(wait_minutes * 60 / max(1, recheck_seconds)) + 2):   # the REFUSED check below ends it first
         left = [v for v in svcs if v not in done]
-        su = "'sudo -n'" if _dk('ssh_sudo')(s) else ''
+        su = "'sudo -n'" if deployed.ssh_sudo(s) else ''
         sh = [f'SU={su}']
         for v in left:
             if s.get('busy'):
@@ -1219,7 +1218,7 @@ def deploy_restart_ssh(t, d, service='', wait_minutes=20, recheck_seconds=120, u
         sh.append('echo END=1')
         b64 = base64.b64encode('\n'.join(sh).encode('utf-8')).decode()
         args = (['-i', key] if key else []) + ['-o', 'BatchMode=yes', '-o', f'ConnectTimeout={min(15, sec)}', '-o', 'StrictHostKeyChecking=accept-new', s.get('host'), f'echo {b64} | base64 -d | bash']
-        got = _dk('bounded_ssh')(args, sec + 120)
+        got = deployed.bounded_ssh(args, sec + 120)
         got = got if isinstance(got, list) else str(got or '').splitlines()
         for x in [l for l in got if l.startswith('DONE=')]:
             nm, _, rc = x[5:].partition(' ')
@@ -1361,6 +1360,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
         return {'target': t, 'state': 'waiting' if now < retry else 'due', 'sid': _sid(d), 'why': why, 'retry': retry, 'text': f'{t} waiting: {why}, retry {util.hhmm(retry)} ({_sid(d)})'}
     dirty, used = False, None
     covers = None
+    from crafty.lib import process_gates
     for t in tgs:
         if t in cfg_hold:
             hold[t] = {'target': t, 'state': 'held', 'sid': 'deploy.hold', 'new': [], 'text': f'{t} held by config: deploy.hold'}
@@ -1384,15 +1384,15 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
             hold[t] = wait_of(t, d)
         elif kind == 'yes':
             if used is None:
-                used = _pg('used_words')(now - datetime.timedelta(days=wd))
+                used = process_gates.used_words(now - datetime.timedelta(days=wd))
             if str(d.get('id')) in used:
                 ub = used[str(d.get('id'))]
                 if ub and any(str(b.get('agent')) == ub and b.get('status') != 'left' for b in util.read_json_files(paths.kit_path('board'))):
                     hold[t] = {'target': t, 'state': 'held', 'sid': sid, 'new': [], 'text': f'{t} deploying: word {sid} used by {ub}'}
                 continue
             w = [x for x in ws if deploy_word_kind(x.get('answer')) == 'wait' and (now - at_of(x)).total_seconds() / 3600 < util.fparam('deploy.waitWordHours')]
-            pin = _pg('deploy_word_pin')(d) or {}
-            covers = covers or _pg('deploy_pin_covers')
+            pin = process_gates.deploy_word_pin(d) or {}
+            covers = covers or process_gates.deploy_pin_covers
             mrs = _ls(_mem(cache.get('mrsOf'), t))
             cov = [m for m in mrs if covers(pin, str(m))]
             out_ = [m for m in mrs if str(m) not in cov]
@@ -1461,6 +1461,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
 
     def flag(level, what, action):
         res.append({'level': level, 'what': what, 'action': action})
+    from crafty.lib import process_gates
     if auto_fix:
         for o in list(jsonio.read_tracking()['tasks'].values()):
             o = o or {}
@@ -1482,7 +1483,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
                 continue
             if qa_by_task is None:
                 qa_by_task = {}
-                for rf in _pg('qa_run_files')('run.json'):
+                for rf in process_gates.qa_run_files('run.json'):
                     rf = str(rf)
                     j = jsonio.read_json(rf) or {}
                     ids = [str(s.get('id')) for it in _ls(j.get('items')) if isinstance(it, dict) for s in _ls(it.get('subtasks')) if isinstance(s, dict)] + [str((j.get('tracker') or {}).get('parent') or '')]

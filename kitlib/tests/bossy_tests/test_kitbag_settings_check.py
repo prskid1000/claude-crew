@@ -199,6 +199,16 @@ def test_prose_two_sentences(tmp_path):
     assert len(re.findall('a sentence of 31 words', r.stdout + r.stderr)) == 2
 
 
+def test_prose_forget_hint_skips_value_flags(monkeypatch):   # kitty-simplify F8: `prose --target t f.md` planned `t`
+    kit_import_path('bossy')
+    import kitbag
+    fg, seen = kitbag.plugin('forget'), []
+    monkeypatch.setattr(fg, 'cmd_prose', lambda a: 1)
+    monkeypatch.setattr(fg, 'plan', lambda f, o: seen.append(f) or {'error': 'x'})
+    fg.cmd_prose_forget(['--kind', 'testing-ai', '--target', 't', '--fit', '9', 'f.md'])
+    assert seen == ['f.md']
+
+
 # ---- settings lifecycle (plan 5c): delete unread, merge near-duplicates, inline only over a full log window
 def test_lifecycle_pick():
     import datetime as dt

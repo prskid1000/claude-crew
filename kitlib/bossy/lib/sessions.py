@@ -1,7 +1,7 @@
 """Multi-session coordination registry: heartbeat ownership, run locks, task claims, and handoffs.
 Usage: from bossy.lib import sessions; health runs hooks 'register_session' and 'sessions_line'.
 Exit codes: none (library).
-Sections: L12 heartbeat · L86 sessions · L231 claude processes · L412 handoffs"""
+Sections: L12 heartbeat · L86 sessions · L231 claude processes · L413 handoffs"""
 import os, re, sys
 import os.path as osp
 
@@ -353,7 +353,8 @@ def sessions_now(rows=False, cps=None):
           if b.get('status') not in ('left', 'crashed') and str(b.get('type') or '') != 'coordinator' and b.get('holderPid') and _mins(b.get('beat'), at) < bm]
     ln = [x for x in (util.read_json_files(paths.kit_path('launches')) if rows else [])
           if x.get('script') and not x.get('completed') and x.get('holderPid') and x.get('at') and (x.get('paused') or _mins(x['at'], at) / 60 < rh)]
-    run_name = (lambda a: util.need('bossy.lib.launch:launch_run_name')(a))   # Get-LaunchRunName (bossy.py launch: to port)
+    from bossy.lib import launch
+    run_name = (lambda a: launch.launch_run_name(a))   # Get-LaunchRunName (bossy.py launch: to port)
     mine = str(me().get('holderPid') or '')
     out, by = [], {str(c['pid']): c for c in cps or []}
     srcs = list(session_rows()) if cps is None else [c['row'] for c in cps if c.get('row')] + [
@@ -424,7 +425,8 @@ def step_age_handoff(m, session):
     h = util.fparam('budget.stepHours')
     if h <= 0 or not m.get('joined') or m.get('type') == 'coordinator':
         return None
-    lw = util.need('bossy.lib.kit_admin:land_waiting')(m.get('agent'), session)
+    from bossy.lib import kit_admin
+    lw = kit_admin.land_waiting(m.get('agent'), session)
     if lw is True:   # queued or boarded to land: waiting is no step time
         return None
     ck = util.checkpoint(m.get('agent'), str(m.get('run') or ''))
@@ -438,10 +440,11 @@ def step_age_handoff(m, session):
 
 def instr_handoff(m, session, transcript, cache):
     """Emit HANDOFF/WATCH alert when kit instructions in context exceed configured caps."""
-    budget = float(m['budget']) if m.get('budget') else float(util.need('bossy.lib.usage:budget')()['budget'])
-    ic = util.need('bossy.lib.usage:instr_cap')(budget)
+    from bossy.lib import usage
+    budget = float(m['budget']) if m.get('budget') else float(usage.budget()['budget'])
+    ic = usage.instr_cap(budget)
     try:
-        ki = util.need('bossy.lib.usage:instr_live')(transcript, cache)
+        ki = usage.instr_live(transcript, cache)
     except Exception:
         ki = 0   # a parse error never breaks a beat
     if ki > ic['cap']:

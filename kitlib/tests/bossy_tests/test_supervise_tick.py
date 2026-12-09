@@ -340,7 +340,8 @@ def test_land_turn_over_hold_cap_goes_to_line_end(kit_env, monkeypatch, guard):
     with open(gate.lock_file(), 'w', encoding='utf-8') as fh:
         json.dump({'held': {'kit-land': held}, 'waiting': waiting}, fh)
     monkeypatch.setattr(gate, 'lock_holder_ok', lambda *a, **kw: True, raising=False)
-    monkeypatch.setattr(util, 'need', lambda name: lambda *a: sent.append(a))
+    from crafty.lib import supervise_report
+    monkeypatch.setattr(supervise_report, 'send_board_msg', lambda *a: sent.append(a))
     monkeypatch.setattr(ka, 'dir_tests_running', lambda *a, **kw: guard == 'tests')
     if guard == 'nocap':
         fp = util.fparam

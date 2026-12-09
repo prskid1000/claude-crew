@@ -12,7 +12,7 @@ only on disk is rescued by the script, no model needed.
   (a rescue) on the kit branch or another origin branch, or both gone (a remote-only record asks origin: ls-remote).
 Usage: from bossy.lib import orphans; hooks supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents.
 Exit codes: none (library).
-Sections: L23 helpers · L94 work · L202 slot · L224 records · L260 flags · L284 status agents"""
+Sections: L23 helpers · L95 work · L205 slot · L227 records · L263 flags · L287 status agents"""
 import datetime, json, os, re
 import os.path as osp
 
@@ -47,7 +47,8 @@ def _full(x):
 
 
 def _train():
-    return util.need('bossy.lib.kit_admin:TRAIN_BRANCH')
+    from bossy.lib import kit_admin
+    return kit_admin.TRAIN_BRANCH
 
 
 def orphan_base(kit):
@@ -107,8 +108,9 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
     base, main_p = orphan_base(kit), _full(kit)
     all_ = list(board) if board is not None else util.read_json_files(paths.kit_path('board'))
     rows = _live_rows(all_, now, grace)
+    from bossy.lib import kit_admin
     try:   # boarded on the land train: the conductor owns them, the lander may have left
-        t_dirs, t_brs = util.need('bossy.lib.kit_admin:land_busy')()
+        t_dirs, t_brs = kit_admin.land_busy()
     except Exception:
         t_dirs, t_brs = set(), set()
     wts, seen = [], set()
@@ -117,6 +119,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
             wts.append({'path': ln[9:], 'branch': ''})
         elif ln.startswith('branch refs/heads/') and wts:
             wts[-1]['branch'] = ln[18:]
+    from crafty.lib import process_gates
     for w in wts:
         p, b = w['path'], w['branch']
         if b:
@@ -149,7 +152,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
                 _g(p, 'add', '-A', '--', *add)
                 env = None
                 try:
-                    env = util.need('crafty.lib.process_gates:set_commit_env')()
+                    env = process_gates.set_commit_env()
                 except Exception:
                     env = None
                 r = proc.run_exe('git', ['-C', p, 'commit', '-q', '-m', f'wip(orphan): {b} rescued by supervise ({len(add)} file(s), idle {mins} min)'],

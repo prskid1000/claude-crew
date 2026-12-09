@@ -59,14 +59,16 @@ def test_the_land_train_branch_is_no_orphan(kit_env, tmp_path):
 
 def test_closed_run_rows_release_their_agents(kit_env, tmp_path, monkeypatch):
     """launch -Done: a closed run's board rows are left, then release_agent(agents, reason) frees their leases (it took agent=: a crash)."""
-    from bossy.lib import outcomes
+    from bossy.lib import outcomes, supervise_resources
+    from crafty.lib import wt_pool
     lf = tmp_path / 'launch.json'
     lf.write_text('{"run": "r1"}', encoding='utf-8')
     row = {'_file': str(tmp_path / 'row.json'), 'agent': 'devy-1', 'run': 'r1', 'type': 'devy', 'status': 'working', 'beat': '2026-01-01T00:00:00Z'}
     monkeypatch.setattr(outcomes, '_json_files', lambda kind: [row] if kind == 'board' else [])
-    monkeypatch.setattr(outcomes, '_opt', lambda ref: None)
+    monkeypatch.setattr(supervise_resources, 'stop_left_shells', lambda e: [])
+    monkeypatch.setattr(wt_pool, 'remove_pool_waits', lambda ag: None)
     monkeypatch.setattr(outcomes.util, 'update_entry', lambda f, fn: fn(dict(row)))
     got = []
-    monkeypatch.setattr(outcomes.util, 'need', lambda ref: lambda agents, reason='', session='': got.append((ref, agents, reason)) or ['released'])
+    monkeypatch.setattr(supervise_resources, 'release_agent', lambda agents, reason='', session='': got.append((agents, reason)) or ['released'])
     out = outcomes.close_run_rows([str(lf)])
-    assert got == [('bossy.lib.supervise_resources:release_agent', ['devy-1'], 'run closed (launch -Done)')] and out[-1] == 'released'
+    assert got == [(['devy-1'], 'run closed (launch -Done)')] and out[-1] == 'released'

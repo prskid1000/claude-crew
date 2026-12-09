@@ -172,13 +172,11 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
         notes += list(sw.get('notes') or [])
     except Exception as e:
         notes.append(f'worktree sweep failed: {e}')
+    from bossy.lib import storage
     if not worktrees_only:
-        try:
-            ln, fr = util.need('bossy.lib.storage:log_caps')(actions, dry_run, gone, _size)   # size and age caps of logs, history and audit
-            notes += list(ln or [])
-            ctx.freed += int(fr or 0)
-        except NotImplementedError as e:
-            notes.append(f'log caps skipped: {e}')
+        ln, fr = storage.log_caps(actions, dry_run, gone, _size)   # size and age caps of logs, history and audit
+        notes += list(ln or [])
+        ctx.freed += int(fr or 0)
         gone(paths.kit_path('tracking') + '.migrated', 'tracking.json.migrated: its tasks live in tasks/')
         r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'forget', '--purge'] + (['--dry-run'] if dry_run else []), timeout=300)
         for pl in (x for x in (r.out or '').splitlines() if re.match(r'(would delete|deleted) ', x)):   # forgotten items past their kind's retention

@@ -10,7 +10,8 @@ from bossy.lib import outcomes
 def test_relaunch_obs_once_per_run(kit_env, tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(outcomes, 'add_relaunch_obs', seen.append)
-    monkeypatch.setattr(outcomes, '_opt', lambda ref: None)   # no stop-learn
+    from bossy.lib import supervise_resources
+    monkeypatch.setattr(supervise_resources, 'stop_learn', lambda h, by: [])   # no stop-learn
     monkeypatch.setattr(outcomes, 'close_run_rows', lambda files: [])
     files = []
     for i in range(3):

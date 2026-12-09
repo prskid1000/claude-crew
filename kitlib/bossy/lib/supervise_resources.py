@@ -9,13 +9,13 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L26 helpers · L175 land · L208 reap · L223 builds · L312 supervise · L1060 shells · L1497 page · L2519 release ·
-  L2640 lines · L2681 cleanup · L2815 launch · L2944 pause · L3211 origin · L3253 page assets
+Sections: L26 helpers · L161 land · L194 reap · L209 builds · L298 supervise · L1046 shells · L1478 page · L2498 release ·
+  L2604 lines · L2645 cleanup · L2776 launch · L2901 pause · L3172 origin · L3214 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
 
-from _kit import config, jsonio, log, paths, proc
+from _kit import config, gate, jsonio, leases, log, params, paths, proc
 from bossy.lib import util
 
 LAND_LOCK = 'kit-land'   # lib/kit_admin.py $KitLandLock
@@ -52,10 +52,6 @@ def _p(key, default=None):
 def _hm(v, fmt='%H:%M'):
     t = _dt(v)
     return t.astimezone().strftime(fmt) if t else ''
-
-
-def _need(target):
-    return util.need(target)
 
 
 def _within(sw, name):
@@ -132,13 +128,11 @@ def _read(f):
 
 def gate_ledger():
     """Return the build-gate ledger folder path via _kit.gate."""
-    fn = util._core('gate', 'gate_ledger')
-    return fn() if fn else paths.kit_path('build-gate')
+    return gate.gate_ledger()
 
 
 def lock_state():
-    fn = util._core('gate', 'lock_state')
-    return fn() if fn else (jsonio.read_json(paths.kit_path('locks'), {}) or {})
+    return gate.lock_state()
 
 
 def _ledger_entries(queue=False):
@@ -156,20 +150,12 @@ def _ledger_entries(queue=False):
 
 def _live(o):
     """Return whether a lease row's holder is alive via _kit.leases."""
-    fn = util._core('leases', 'live')
-    if fn:
-        return fn(o)
-    h = util.holder_alive(o) if o.get('holderPid') else None
-    if h is not None:
-        return h
-    a = str(o.get('agent') or '')
-    return any(e.get('agent') == a and e.get('status') != 'left' and util.holder_alive(e) is not False
-               for e in _json_files(paths.kit_path('board'))) if a else False
+    return leases.live(o)
 
 
 def _update_lease(o):
     """Return True while a lease holder lives or its grace window remains active."""
-    return _need('_kit.leases:update_lease')(o)
+    return leases.update_lease(o)
 
 
 # ---- land: who holds or waits in the land queue (<state>/runtimes/locks.json {held: {lock: entry}, waiting: [entry]})
@@ -244,10 +230,10 @@ def build_failures(hist, now, log_rows=(), minutes=60):
 
 def send_builds_rule(owner, n, mx, now):
     """Send-KitBuildsRule: over gate.buildsPerHour: the batching rule to that owner's inbox, once per gate.ruleEveryMinutes."""
-    sr = 'crafty.lib.supervise_report'
-    if not _need(f'{sr}:board_agent')(owner):
+    from crafty.lib import supervise_report
+    if not supervise_report.board_agent(owner):
         return None
-    f = _need(f'{sr}:inbox_file')(owner)
+    f = supervise_report.inbox_file(owner)
     last = None
     if osp.isfile(f):
         for line in open(f, encoding='utf-8', errors='replace'):
@@ -259,7 +245,7 @@ def send_builds_rule(owner, n, mx, now):
                 last = o
     if last and _min(now, _dt(last.get('at'))) < _p('gate.ruleEveryMinutes'):
         return f"sent {_hm(last.get('at'))}"
-    _need(f'{sr}:send_board_msg')('supervise', owner, f'{n} gated builds in the last hour (gate.buildsPerHour {mx}): batch your fixes into one rebuild; only the changed module and named tests (-Tests); a flaky test rerun alone; no build per small edit (crafty SKILL.md Rules, Builds)', 'rule', 'gate.buildsPerHour')
+    supervise_report.send_board_msg('supervise', owner, f'{n} gated builds in the last hour (gate.buildsPerHour {mx}): batch your fixes into one rebuild; only the changed module and named tests (-Tests); a flaky test rerun alone; no build per small edit (crafty SKILL.md Rules, Builds)', 'rule', 'gate.buildsPerHour')
     return f"sent {now.astimezone().strftime('%H:%M')}"
 
 
@@ -403,11 +389,13 @@ def qa_left_out_flags(now=None, cleared=None, room=None, link=None):
     room() / supervise.apiCallsPerBeat), and flag IN TEST UNTESTED past qa.untestedHours. link (the server's sweep: left_out_link)
     links a 'no MRs' task's MRs instead of flagging it."""
     now = _dt(now) or util.now()
-    cleared = cleared or _need('pokey.lib.prepare:left_out_cleared')
-    room = room or _need('crafty.lib.process_gates:api_room')
+    from pokey.lib import prepare
+    cleared = cleared or prepare.left_out_cleared
+    from crafty.lib import process_gates
+    room = room or process_gates.api_room
     last = {}
     runs = []
-    for rf in _need('crafty.lib.process_gates:qa_run_files')('run.json', 3):
+    for rf in process_gates.qa_run_files('run.json', 3):
         r = jsonio.read_json(rf)
         if isinstance(r, dict) and r.get('started'):
             r['kitRunName'] = osp.basename(osp.dirname(rf))
@@ -457,7 +445,8 @@ def qa_left_out_flags(now=None, cleared=None, room=None, link=None):
 
 def set_flag_age(flags, state, now):
     """Track how long each ACT / WATCH flag text has been active (restarts if absent > flagGapMinutes)."""
-    key = _need('crafty.lib.supervise_report:flag_key')
+    from crafty.lib import supervise_report
+    key = supervise_report.flag_key
     seen = state.get('flagSeen') if isinstance(state.get('flagSeen'), dict) else {}
     keep = {}
     gap, keep_h = _p('supervise.flagGapMinutes'), _p('supervise.flagKeepHours')
@@ -583,14 +572,15 @@ def supervise_guard_resources(auto_fix=False, sw=None):
     hist = jsonio.read_json(osp.join(led, 'history.json'), {}) or {}
     b_log = list(log.read_log(['builds'], now - datetime.timedelta(hours=_p('supervise.windowHours'))))
     bph = int(_p('gate.buildsPerHour'))
-    by_owner = _need('bossy.lib.supervise_stats:builds_by_owner')
+    from bossy.lib import kit_admin, orphans, supervise_stats
+    by_owner = supervise_stats.builds_by_owner
     ends = lambda a, b: [e for e in b_log if e.get('event') == 'end' and e.get('at') and a <= _dt(e['at']) < b]
     h_end = now.astimezone().replace(minute=0, second=0, microsecond=0)
     h_key = h_end.strftime('%Y%m%d%H')   # one sample per builder per finished clock hour
     if state.get('buildsObsHour') != h_key:
         state['buildsObsHour'] = h_key
         for bo in by_owner(ends(h_end - datetime.timedelta(hours=1), h_end)):
-            _need('_kit.params:add_obs')('gate.buildsPerHour', bo['n'])
+            params.add_obs('gate.buildsPerHour', bo['n'])
     for bo in (b for b in by_owner(ends(now - datetime.timedelta(hours=1), now + datetime.timedelta(days=1))) if bph > 0 and b['n'] > bph):
         sent = None
         if auto_fix:
@@ -656,7 +646,7 @@ def supervise_guard_resources(auto_fix=False, sw=None):
                 grace[f"slot {ls['slot']}"] = ls['graceLeft']
             continue
         if auto_fix:
-            out.append(flag('INFO', f"auto-fixed: released slot {ls['slot']} of {ls.get('agent')} (no live holder): {_need('bossy.lib.orphans:orphan_slot')(ls)}", 'Nothing to do.'))
+            out.append(flag('INFO', f"auto-fixed: released slot {ls['slot']} of {ls.get('agent')} (no live holder): {orphans.orphan_slot(ls)}", 'Nothing to do.'))
         else:
             out.append(flag('ACT', f"slot {ls['slot']} held by {ls.get('agent')}: no live holder", f"python -X utf8 {kit_cmd_text('dev')} wt release -Dir {ls.get('path')}"))
     # env leases: envy status prunes (and logs) holderless ones past the grace, unless the local-env guard ran it
@@ -741,7 +731,8 @@ def supervise_guard_resources(auto_fix=False, sw=None):
         rows.append({'name': f"phone {held['lane'] if held else (w.get('lane') or 'next lane')}", 'by': f"{w.get('agent')} {'(waiting for RAM)' if held else '(waiting for a lane)'}", 'gb': 0})
     for sl in (s for s in _json_files(paths.kit_path('wt-slots')) if isinstance(s, dict) and s.get('slot')):
         rows.append({'name': f"slot {sl['slot']}", 'by': f"parked: {sl.get('branch')}" if sl.get('parked') else f"{sl.get('agent')} ({sl.get('branch')})", 'gb': 0})
-    label = _need('crafty.lib.wt_pool:pool_label')
+    from crafty.lib import wt_pool
+    label = wt_pool.pool_label
     for ev in (e for e in env_status or [] if e.get('env')):
         hs = [x['agent'] for x in ev.get('leases') or [] if x.get('agent')]
         if hs:
@@ -750,18 +741,12 @@ def supervise_guard_resources(auto_fix=False, sw=None):
         p = by_id.get(int(t['pid']))
         rows.append({'name': f"build {osp.basename(str(t.get('dir') or ''))} {t.get('kind')}", 'by': t.get('owner'), 'gb': max(_tree_gb(p, kids, seen), 0.1) if p else float(t.get('need') or 0), 'pid': int(t['pid'])})
     lks = lock_state()
-    if auto_fix:
-        try:   # a train stopped on the network resumes (kit_admin.ensure_conductor: boarded, transient stop > 10 min)
-            tr = _need('bossy.lib.kit_admin:train_state')().get('stopped') or {}
-            if _need('bossy.lib.kit_admin:ensure_conductor')():
-                out.append(flag('INFO', 'auto-fixed: the land train resumed ' + ('after a network stop' if tr.get('transient') else '(no live conductor, branches boarded)'), 'Nothing to do.'))
-        except NotImplementedError:
-            pass
+    if auto_fix:   # a train stopped on the network resumes (kit_admin.ensure_conductor: boarded, transient stop > 10 min)
+        tr = kit_admin.train_state().get('stopped') or {}
+        if kit_admin.ensure_conductor():
+            out.append(flag('INFO', 'auto-fixed: the land train resumed ' + ('after a network stop' if tr.get('transient') else '(no live conductor, branches boarded)'), 'Nothing to do.'))
     if land_line(lks):
-        try:
-            _need('bossy.lib.kit_admin:update_land')('sweep')   # saves the grace clock, passes a dead holder's turn on
-        except NotImplementedError:
-            pass
+        kit_admin.update_land('sweep')   # saves the grace clock, passes a dead holder's turn on
         lks = lock_state()
     for k, h in (lks.get('held') or {}).items():
         wn = [w for w in lks.get('waiting') or [] if w.get('lock') == k]
@@ -835,7 +820,7 @@ def supervise_flags_kit_todo(auto_fix=False, sw=None, board=None):
 def supervise_flags_prior(auto_fix=False):
     """Raise one WATCH per prior-gate override this beat whose hits hold other work."""
     briefs, out = None, []
-    beat = _need('_kit.leases:beat_minutes')()
+    beat = leases.beat_minutes()
     for e in log.read_log(['calls'], util.now() - datetime.timedelta(minutes=float(beat))):
         if e.get('event') != 'prior-override':
             continue
@@ -937,8 +922,9 @@ def resource_rows(since=None):
     for p in _json_files(paths.kit_path('phones')):
         if p.get('lane') and p.get('agent') != '__stopping__':
             held[f"lane|{p['lane']}"] = {str(p.get('agent')): {'agent': p.get('agent'), 'session': p.get('session'), 'holder': p.get('holder'), 'at': p.get('since'), 'seen': p.get('seen')}}
-    label = _need('crafty.lib.wt_pool:pool_label')
-    fmt_last = _need('_kit.leases:format_lease_last')
+    from crafty.lib import wt_pool
+    label = wt_pool.pool_label
+    fmt_last = leases.format_lease_last
     for r, hm in held.items():
         if r.startswith('build|'):
             continue
@@ -976,7 +962,7 @@ def untracked_mr_flag(state, now, within=lambda: True):
         um = {'user': str(um.get('user') or ''), 'repos': {}}
     if not isinstance(um.get('ci'), dict):
         um['ci'] = {}
-    ttl = max(_p('supervise.claimTtlMinutes'), 2 * float(_need('_kit.leases:beat_minutes')()))
+    ttl = max(_p('supervise.claimTtlMinutes'), 2 * float(leases.beat_minutes()))
     since = (now.astimezone(UTC) - datetime.timedelta(hours=_p('supervise.windowHours'))).isoformat()
     conf = config.conf()
     names = list(getattr(conf, 'tracker_repos', None) or []) or [r.get('name') for r in config.value('repos', []) or [] if isinstance(r, dict)]
@@ -1159,10 +1145,6 @@ def _transcript_root(kind):
         return {'dir': d, 'filter': '*.jsonl'} if kind == 'claude' else {}
 
 
-def _stats(fn):
-    return _need(f'bossy.lib.supervise_stats:{fn}')
-
-
 def find_shell_transcripts(want):
     """Find-KitShellTranscripts: per new shell (key -> {cmd, created}) the transcript whose tool call ran it, nearest its start."""
     out, frags, seen = {}, {}, {}
@@ -1173,8 +1155,9 @@ def find_shell_transcripts(want):
     if not frags:
         return out
     frm = min(want[k]['created'] for k in frags) - datetime.timedelta(minutes=1)
-    tail = _stats('read_file_tail')
-    out_path = _stats('find_shell_output_path')
+    from bossy.lib import supervise_stats
+    tail = supervise_stats.read_file_tail
+    out_path = supervise_stats.find_shell_output_path
     for kind, sc in SHELL_CALL.items():
         r = _transcript_root(kind)
         if not r.get('dir') or not osp.isdir(r['dir']):
@@ -1271,7 +1254,8 @@ def _kill_shell(pid, tree):
 def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_seconds=2.0, read_only=False, sample_all=False, kill=None):
     """Audit agent background shells for ORPHAN and STALLED states; -AutoFix reaps safe shells not held in the land queue."""
     procs = sweep_procs() if procs is None else procs
-    sampler = sampler or _stats('proc_sample')
+    from bossy.lib import supervise_stats
+    sampler = sampler or supervise_stats.proc_sample
     kill = kill or _kill_shell
     grace, stuck_min = _p('idle.graceMinutes'), _p('supervise.shellStuckMinutes')
     old = state.get('shells') if isinstance(state.get('shells'), dict) else {}
@@ -1306,7 +1290,7 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
         if not (isinstance(old.get(k0), dict) and 'tx' in old[k0]):
             want[k0] = {'cmd': shell_command(p['cmd']), 'created': made0(p)}
     found = find_shell_transcripts(want) if want else {}   # once per shell: the tool_use line is written before the shell starts
-    tail, out_path, out_of = _stats('read_file_tail'), _stats('find_shell_output_path'), _stats('shell_output')
+    tail, out_path, out_of = supervise_stats.read_file_tail, supervise_stats.find_shell_output_path, supervise_stats.shell_output
     seen, trees = [], {}
     for p in shells:
         made = made0(p)
@@ -1347,7 +1331,7 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
         seen.append({'p': p, 's': s, 'key': key, 'made': made, 'age': age, 'cmd': cmd, 'tree': tree, 'cpu': cpu, 'busy': busy, 'moved': moved or out_moved, 'ot': ot})
         if sample_all or not (moved or out_moved):
             trees[key] = list(tree)   # the sample pair (and its wait) only for a shell that looks quiet
-    delta = _stats('tree_delta')(trees, sampler, gap_seconds)
+    delta = supervise_stats.tree_delta(trees, sampler, gap_seconds)
     hb = _p('supervise.heartbeatMinutes')
     land = land_agents()
     keep = held_dirs(board)
@@ -1422,10 +1406,7 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
                 new[k] = g
             continue
         if not g.get('killed') and not read_only:
-            try:
-                _need('_kit.params:add_obs')('supervise.shellStuckMinutes', float(g.get('age') or 0), default=30)   # it ended on its own
-            except NotImplementedError:
-                pass
+            params.add_obs('supervise.shellStuckMinutes', float(g.get('age') or 0), default=30)   # it ended on its own
         ot = out_of(g.get('out'))
         if ot:
             g['last'], g['outBytes'] = ot.get('last'), ot['bytes']
@@ -1500,7 +1481,7 @@ def dash_url():
     dp = int(_p('dashboard.port'))
     if dp < 1:
         try:
-            dp = int(_need('_kit.params:spec')('dashboard.port').get('default'))
+            dp = int(params.spec('dashboard.port').get('default'))
         except Exception:
             dp = 8765
     return f'http://127.0.0.1:{dp}/'
@@ -1611,6 +1592,7 @@ def supervise_series(lines, prev):
         step = len(vals) / n
         return [vals[int(i * step)] for i in range(n)]
     seen, disks = set(), []
+    from bossy.lib import storage
     for l in lines or []:
         m = re.match(r'^\s*disk (\S+): ([\d.]+) GB free, (?:filling )?([+-]?[\d.]+) GB/h', str(l))
         if not m or m[1] in seen:
@@ -1621,10 +1603,7 @@ def supervise_series(lines, prev):
             tot = round(shutil.disk_usage(dv if dv.endswith(('\\', '/')) else dv + os.sep).total / 2 ** 30, 1)
         except OSError:
             tot = None
-        try:
-            sm = list(_need('bossy.lib.storage:storage_samples')(dv, 480))
-        except NotImplementedError:
-            sm = []
+        sm = list(storage.storage_samples(dv, 480))
         h1 = None
         if sm:
             ago = [s for s in sm if sm[-1]['t'] - 5400 <= s['t'] <= sm[-1]['t'] - 3600]
@@ -1687,16 +1666,18 @@ def claude_sessions(procs):
     """bossy sessions.process_sessions on this sweep's process snapshot (sweep_procs rows as os_.sys_procs rows)."""
     rows = [{'Id': p['pid'], 'ParentId': p['ppid'], 'Name': p['name'], 'CommandLine': p['cmd'], 'Path': '', 'WorkingSet': p.get('ws') or 0,
              'Created': p.get('created')} for p in procs]
-    return _need('bossy.lib.sessions:process_sessions')(rows)
+    from bossy.lib import sessions
+    return sessions.process_sessions(rows)
 
 
 def signals_per_day(dates):
     """Lesson signals recorded per day (bossy.py learn; retired ones not counted): Kit health's second total per day."""
+    from bossy.lib import supervise_stats
     try:
         from bossy.lib import learn
         n = {}
         for s in learn._signals(paths.kit_path('signals')):
-            t = _stats('dt')(s.get('at')) if s.get('kind') != 'retired' else None
+            t = supervise_stats.dt(s.get('at')) if s.get('kind') != 'retired' else None
             if t:
                 n[t.strftime('%Y-%m-%d')] = n.get(t.strftime('%Y-%m-%d'), 0) + 1
         return [float(n.get(d, 0)) for d in dates]
@@ -1734,13 +1715,14 @@ def _try(errs, name, fn, default=None):
 
 def write_supervise_html(d, sweep_lines, nxt, flags=None):
     """Render and write `supervise-report.json` and changed section files on the heavy tier; return page path or '' with WATCH on error."""
-    dl_mod = 'bossy.lib.dash_live'
+    from bossy.lib import dash_live, os_timer, outcomes, session_history, settings_edit, supervise_stats, testplan, usage as usage_mod
+    from crafty.lib import wt_pool
     try:
         rk = {'ACT': 0, 'WATCH': 1, 'INFO': 2}
         at = d['at']
         pj = re.sub(r'\.[^.\\/]*$', '', paths.kit_path('supervise-report', create=True)) + '.json'
-        page = _need(f'{dl_mod}:dash_shell')()
-        prior = _need(f'{dl_mod}:read_dash_json')(pj) or {}
+        page = dash_live.dash_shell()
+        prior = dash_live.read_dash_json(pj) or {}
         fl = sorted(list(d.get('flags') or []) + [flag('INFO', x, '') for x in d.get('info') or [] if x], key=lambda f: rk.get(str(f.get('level')), 3))
         fixed_n = sum(1 for f in fl if f.get('level') == 'INFO' and str(f.get('what')).startswith('auto-fixed:'))
         hist = ([{'at': _stamp(at), 'flags': [{'level': f['level'], 'what': f['what']} for f in d.get('flags') or [] if f.get('level') != 'INFO'],
@@ -1763,18 +1745,18 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
                             'rp': {str(r['repo']): [int(r.get('branches') or 0), int(r.get('worktrees') or 0)] for r in rsw if r.get('repo')} if rsw else None,
                             'disks': {x['drive']: x['free'] for x in now_t['disks']}, 'res': rs})
         serr = []
-        stats_from = _try(serr, 'cutoff', lambda: _need('bossy.lib.usage:stats_cutoff')())
-        at_n = _stats('dt')(at)   # supervise_stats compares naive local times (its dt()); no reset (datetime.min): None
-        sf_n = _stats('dt')(stats_from) if stats_from and stats_from.year > 1970 else None
-        dlive = _try(serr, 'live', lambda: _need(f'{dl_mod}:dash_live')(), {}) or {}
+        stats_from = _try(serr, 'cutoff', lambda: usage_mod.stats_cutoff())
+        at_n = supervise_stats.dt(at)   # supervise_stats compares naive local times (its dt()); no reset (datetime.min): None
+        sf_n = supervise_stats.dt(stats_from) if stats_from and stats_from.year > 1970 else None
+        dlive = _try(serr, 'live', lambda: dash_live.dash_live(), {}) or {}
         usage = dlive.get('usage')
         st = {'keepFree': d.get('keepFree'), 'usage': usage, 'repos': _try(None, 'repos', lambda: host.repo_sweep()),
-              'sync': _try(serr, 'repo sync', lambda: list(_need('crafty.lib.wt_pool:repo_sync_state')()), []),
+              'sync': _try(serr, 'repo sync', lambda: list(wt_pool.repo_sync_state()), []),
               'days': _try(serr, 'days', lambda: supervise_days(pst.get('days'), at, stats_from=stats_from), []),
               'disks': series['disks'], 'now': now_t, 'live': samples,
-              'paramDays': _try(serr, 'param days', lambda: list(_stats('param_days')(at_n)), []),
+              'paramDays': _try(serr, 'param days', lambda: list(supervise_stats.param_days(at_n)), []),
               'params': _try(serr, 'params', lambda: _params_rows(), [])}
-        st['settings'] = _try(serr, 'settings', lambda: _need('bossy.lib.settings_edit:supervise_settings')(st['params']))
+        st['settings'] = _try(serr, 'settings', lambda: settings_edit.supervise_settings(st['params']))
         kb = osp.join(paths.KITLIB, 'bossy', 'kitbag.py')
 
         def kitbag_json(args, ok_max, name):
@@ -1785,12 +1767,12 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
         st['setx'] = _try(serr, 'settings', lambda: kitbag_json(['settings', 'dash', '--json'], 0, 'settings dash'))   # page only
         st['tests'] = _try(serr, 'kit tests', lambda: kitbag_json(['tests', 'stats', '--json'], 1, 'tests stats'))
         keep = ('tag', 'why', 'role', 'who', 'run', 'kind', 'tokens', 'what', 'runs')
-        st['waste'] = _try(serr, 'waste', lambda: [{k: w.get(k) for k in keep} for w in _need('bossy.lib.usage:waste_items')(list(_need('bossy.lib.usage:context_steps')(usage)))], [])
-        st['gate'] = _try(serr, 'gate', lambda: _stats('gate_stats')(at_n, list(d.get('resources') or []), stats_from=sf_n))
-        st['waits'] = _try(None, 'waits', lambda: _stats('lease_waits')(at_n, stats_from=sf_n))
-        st['qa'] = _try(None, 'qa', lambda: _need('bossy.lib.outcomes:qa_days')(at, stats_from=stats_from))
-        st['plan'] = _try(None, 'plan', lambda: _need('bossy.lib.testplan:plan_days')(at))
-        st['cpu'] = _try(serr, 'cpu', lambda: _stats('update_cpu_stats')(pst.get('cpu'), at, list(d.get('shells') or []), list(d.get('resources') or [])), pst.get('cpu'))
+        st['waste'] = _try(serr, 'waste', lambda: [{k: w.get(k) for k in keep} for w in usage_mod.waste_items(list(usage_mod.context_steps(usage)))], [])
+        st['gate'] = _try(serr, 'gate', lambda: supervise_stats.gate_stats(at_n, list(d.get('resources') or []), stats_from=sf_n))
+        st['waits'] = _try(None, 'waits', lambda: supervise_stats.lease_waits(at_n, stats_from=sf_n))
+        st['qa'] = _try(None, 'qa', lambda: outcomes.qa_days(at, stats_from=stats_from))
+        st['plan'] = _try(None, 'plan', lambda: testplan.plan_days(at))
+        st['cpu'] = _try(serr, 'cpu', lambda: supervise_stats.update_cpu_stats(pst.get('cpu'), at, list(d.get('shells') or []), list(d.get('resources') or [])), pst.get('cpu'))
 
         def writes():
             wc = jsonio.read_json(osp.join(paths.kit_path('cache'), 'supervise-writes.json')) or {}
@@ -1804,9 +1786,10 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
                         hist_rows.append(json.loads(line))
                     except ValueError:
                         pass
-            return _stats('write_view')(list(wc.get('samples') or []), hist_rows, at_n)
+            from bossy.lib import supervise_stats
+            return supervise_stats.write_view(list(wc.get('samples') or []), hist_rows, at_n)
         st['writes'] = _try(None, 'writes', writes)
-        st['flagHours'] = _try(serr, 'flag hours', lambda: _stats('update_flag_hours')(pst.get('flagHours'), at, fl), list(pst.get('flagHours') or []))
+        st['flagHours'] = _try(serr, 'flag hours', lambda: supervise_stats.update_flag_hours(pst.get('flagHours'), at, fl), list(pst.get('flagHours') or []))
         # a failed source keeps its last data or none: the sweep says which, never a silent stale section
         if serr:
             st['errs'] = serr
@@ -1815,13 +1798,13 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
             d['flags'] = list(d.get('flags') or []) + [w2]
             if isinstance(flags, list):
                 flags.append(w2)
-        os_next = _try(None, 'os next', lambda: _stamp(_need('bossy.lib.os_timer:next_sweep')(at)))
+        os_next = _try(None, 'os next', lambda: _stamp(os_timer.next_sweep(at)))
         sx = _try(None, 'sessions', lambda: claude_sessions(sweep_procs()), {}) or {}   # the sweep's one snapshot: the live sessions (Runs map rows, the supervising line)
         j = {'at': _stamp(at), 'next': nxt, 'osNext': os_next, 'flags': fl, 'agents': list(d.get('rows') or []), 'boardLive': dlive.get('boardLive'), 'mem': d.get('mem'),
              'resources': list(d.get('resources') or []), 'sessions': list(sx.get('sessions') or []), 'shells': list(d.get('shells') or []), 'claude_other': list(sx.get('other') or []),
-             'sessionHistory': _try(None, 'session history', lambda: _need('bossy.lib.session_history:history')(at)), 'history': hist, 'stats': st}
-        _need(f'{dl_mod}:write_dash_json')(pj, j)
-        _need(f'{dl_mod}:write_dash_files')(j, osp.dirname(pj))   # changed files only
+             'sessionHistory': _try(None, 'session history', lambda: session_history.history(at)), 'history': hist, 'stats': st}
+        dash_live.write_dash_json(pj, j)
+        dash_live.write_dash_files(j, osp.dirname(pj))   # changed files only
         return page
     except Exception as e:
         import traceback
@@ -1833,7 +1816,7 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
             flags.append(w)
         try:   # a failed build never leaves the last good page passing for this sweep
             import html
-            ep = _need(f'{dl_mod}:dash_shell')()
+            ep = dash_live.dash_shell()
             os.makedirs(osp.dirname(ep), exist_ok=True)
             jsonio.write_atomic(ep, f"<!doctype html><meta charset=utf-8><title>Supervisor</title><body style='font:14px system-ui;padding:20px'><h1>Supervisor page failed</h1><p>{html.escape(datetime.datetime.now().strftime('%Y-%m-%d %H:%M') + ': ' + str(e))}</p><p>The sweep's flags and report still ran; the next sweep rebuilds this page.</p>")
         except Exception:
@@ -1989,13 +1972,6 @@ def _member(o, k):
     return next((v for kk, v in o.items() if str(kk).lower() == lk), None)
 
 
-def _try_need(target, *a, default=None, **kw):
-    try:
-        return util.need(target)(*a, **kw)
-    except NotImplementedError:
-        return default
-
-
 def _sx_call(fn, x):
     try:
         return fn(x)
@@ -2114,6 +2090,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     h['row_c'] = row_c
     up = us.format_usage_html(st.get('usage'), h, runs_only=not want('trends')) if want('runs') or want('trends') else {'pages': None, 'dayRows': []}
     machine_html, day_more = None, []
+    from bossy.lib import settings_edit, testplan
     if want('machine') or want('trends'):
         days = _l(st.get('days'))
         fmt = lambda v: '—' if v is None else n1(v)
@@ -2225,7 +2202,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
             dr['d'] = d7   # Trends aligns the rows by date
         fd_w = sorted([{'d': d7[i], 'n': ii} for i in range(7) for ii in [rnd(num(fd[i]))] if ii], key=lambda x: -x['n'])[:1]
         kh_ex = f"{s7(fd)} agents failed, most on {fd_w[0]['d']} ({fd_w[0]['n']})" if fd_w else 'all green: no agent failed'
-        day_more = (list(ss.qa_day_rows(h, st.get('qa')) or []) + list(_try_need('bossy.lib.testplan:plan_day_rows', st.get('plan'), default=[]) or []) + list(up.get('dayRows') or []) + coord_day_row(j.get('sessionHistory'), d7)
+        day_more = (list(ss.qa_day_rows(h, st.get('qa')) or []) + list(testplan.plan_day_rows(st.get('plan')) or []) + list(up.get('dayRows') or []) + coord_day_row(j.get('sessionHistory'), d7)
                     + [{'hd': 'Kit health', 'g': 'kit', 'ex': e(kh_ex), 'pick': [{'l': 'agents failed', 'mk': ['agents-failed-day']}, {'l': 'new signals', 'd': d7, 'v': signals_per_day(d7)}]}] + h_rows + list(ss.disk_day_rows(h, st.get('writes'), disk_w, d_days) or [])
                     + list(ss.repo_day_rows(h, st.get('repos'), st.get('sync'), lv, d7, r_tot) or []))
 
@@ -2321,7 +2298,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
                         + '<p id=nm class=empty hidden>No match.</p></main>')
     top = (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{'Supervisor' if parts else e(title)}</title>{fav}<style>{css}</style>"
            "<script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body>")
-    edit_js = _try_need('bossy.lib.settings_edit:edit_js', default='')
+    edit_js = settings_edit.edit_js()
     tail = f'<script>{PAGE_JS}</script><script>{ss.STATS_JS}</script><script>{pop_js}</script><script>{dl.live_js()}</script><script>{ps(edit_js)}</script></body></html>'
     if not parts:
         return top + re.sub(r'<!--kc:(\w+)-->', lambda m: ps(secs.get(m.group(1))), lay) + tail
@@ -2355,7 +2332,8 @@ def _tuning_html(h, st):
         if re.match('^default', s, re.I):
             return 'default'
         return s + (f' ({note})' if note else '')
-    sx_p = util.need('bossy.lib.settings_edit:edit_parts')(st.get('setx'), e, prm)
+    from bossy.lib import settings_edit
+    sx_p = settings_edit.edit_parts(st.get('setx'), e, prm)
     sx_r, sx_f, sx_ly, prm_k = sx_p.get('rows') or {}, sx_p.get('f'), sx_p.get('ly'), sx_p.get('prmK') or {}
     prm_e = {}
     tun = []
@@ -2382,7 +2360,7 @@ def _tuning_html(h, st):
                     'ed': bool((top and p1 and not p1.get('lk')) or (pe and not pe.get('lk'))), 'lk': ps(src.get('lk')), 'ly': _sx_call(sx_ly, pe or p1), 'ds': ps(src.get('ds')), 'lr': ps(src.get('lr')),
                     'ln': 'learning: collecting' if top and p1 and p1.get('rule') and re.match('^default', ps(p.get('source')), re.I) else None})
     if sx_r:
-        tun += list(util.need('bossy.lib.settings_edit:key_rows')(sx_p, prm_e, tv, hm) or [])
+        tun += list(settings_edit.key_rows(sx_p, prm_e, tv, hm) or [])
     else:
         for sk, sv in set_rows:
             if prm_k.get(sk):
@@ -2502,8 +2480,9 @@ def _params_rows():
     """The Tuning rows: param show -Json, source = approved | state (· config source)."""
     from _kit import params
     apv = (params.read_params() or {}).get('approved') or {}
-    rows = json.loads(_need('bossy.lib.outcomes:param_verb')('show', json_=True) or '[]')
-    iso = _need('bossy.lib.outcomes:outcome_iso')
+    from bossy.lib import outcomes
+    rows = json.loads(outcomes.param_verb('show', json_=True) or '[]')
+    iso = outcomes.outcome_iso
     out = []
     for r in rows:
         ctx = '' if r.get('ctx') == '_' else str(r.get('ctx') or '')
@@ -2548,7 +2527,6 @@ def release_agent(agents, reason='agent finished', session=''):
     if not agents:
         from _kit import cli
         cli.stop('usage: bossy.py release -Agent <id>[,<id>] [-Reason <why>]')
-    from _kit import leases
 
     def sub(name, a):
         r = run_cmd(name, a, 180)
@@ -2557,13 +2535,9 @@ def release_agent(agents, reason='agent finished', session=''):
             RELEASE_FAILED['v'] = True
             return f'FAILED {last}'
         return last
-    try:
-        ctx = leases.lease_reason(reason)
-    except NotImplementedError:
-        import contextlib
-        ctx = contextlib.nullcontext()
     out = []
-    with ctx:
+    from bossy.lib import kit_admin
+    with leases.lease_reason(reason):
         envs = []
         lfs = glob.glob(osp.join(glob.escape(paths.kit_path('localenv')), '*.json'))
         if any(any(f'"{a}"' in (jsonio.read_text(f) or '') for a in agents) for f in lfs):
@@ -2590,15 +2564,11 @@ def release_agent(agents, reason='agent finished', session=''):
                 if any(l and l.get('agent') == a for r in ev.get('repos') or [] for l in r.get('layers') or []):
                     out.append(f"{a} env: {sub('local', ['drop', '-Env', ev['env'], '-Agent', a, '-Note', reason])}")
                     n += 1
-            try:
-                from _kit import gate
-                g0 = sum(1 for l in (gate.gpu_state() or {}).get('leases') or [] if l.get('holder') == a)
-                if g0:
-                    gate.remove_gpu(holder=a)
-                    out.append(f'{a} gpu: {g0} lease(s) released')
-                    n += 1
-            except NotImplementedError:
-                pass
+            g0 = sum(1 for l in (gate.gpu_state() or {}).get('leases') or [] if l.get('holder') == a)
+            if g0:
+                gate.remove_gpu(holder=a)
+                out.append(f'{a} gpu: {g0} lease(s) released')
+                n += 1
             # a QA seat ('test:T1@<run>'): pokey releases it
             if any(s.get('agent') == a for s in _json_files(osp.join(paths.kit_path('qa-seats'), 'seats'))):
                 out.append(f"{a} seat: {sub('qa', ['seat', 'release', '-Agent', a])}")
@@ -2607,12 +2577,9 @@ def release_agent(agents, reason='agent finished', session=''):
                 out.append(x)
                 n += 1
             if any(e.get('agent') == a and (not session or e.get('session') == session) for e in land_line(lock_state())):
-                try:
-                    _need('bossy.lib.kit_admin:update_land')('release', a, session)
-                    out.append(f'{a} land: left the kit landing queue')
-                    n += 1
-                except NotImplementedError:
-                    pass
+                kit_admin.update_land('release', a, session)
+                out.append(f'{a} land: left the kit landing queue')
+                n += 1
             mine_tabs = [t for t in tabs if t.get('agent') == a]
             swept = False
             if mine_tabs and has_pw:
@@ -2626,10 +2593,7 @@ def release_agent(agents, reason='agent finished', session=''):
             lo = [x for x in resource_rows(util.now() - datetime.timedelta(hours=_p('supervise.windowHours'))) if x['key'].split('|')[0] in kinds and a in x['agents']]
             for x in lo:
                 xk, xn = x['key'].split('|', 1)
-                try:
-                    leases.write_lease_log('release', xk, xn, {'agent': a}, f'{reason} (no store held it: log row closed)')
-                except NotImplementedError:
-                    log.write_log('leases', 'release', {'kind': xk, 'name': xn, 'agent': a, 'reason': f'{reason} (no store held it: log row closed)'})
+                leases.write_lease_log('release', xk, xn, {'agent': a}, f'{reason} (no store held it: log row closed)')
             if lo:
                 out.append(f"{a}: {len(lo)} stale log hold(s) closed: {', '.join(x['resource'] for x in lo)}")
             elif not n:
@@ -2792,10 +2756,7 @@ def cleanup_agent_dirs(ctx):
         if not ctx.dry_run and total > cap:
             ctx.actions.append({'mb': 0, 'why': f'OVER CAP agent folder {int(total / 2 ** 20)} MB > {int(cap / 2 ** 20)} MB, all of it written in the last 24 h', 'path': ad})
     if not ctx.dry_run and peak:
-        try:
-            _need('_kit.params:add_obs')('cleanup.agentDirMaxMB', peak / 2 ** 20)
-        except NotImplementedError:
-            pass
+        params.add_obs('cleanup.agentDirMaxMB', peak / 2 ** 20)
 
 
 def cleanup_task_files(ctx):
@@ -2807,19 +2768,12 @@ def cleanup_task_files(ctx):
 
 def supervise_flags_scratch(auto_fix=False):
     """Supervise hook: flag scratch and suspended orphans."""
-    st = 'bossy.lib.storage'
-    ls = list(_need(f'{st}:stop_scratch_orphans')(dry_run=not auto_fix)) + list(_need(f'{st}:stop_suspended_orphans')(dry_run=not auto_fix))
+    from bossy.lib import storage
+    ls = list(storage.stop_scratch_orphans(dry_run=not auto_fix)) + list(storage.stop_suspended_orphans(dry_run=not auto_fix))
     return [flag('INFO' if auto_fix else 'WATCH', f'auto-fixed: {l}' if auto_fix else l, 'Nothing to do.' if auto_fix else "The server's sweep or bossy.py cleanup stops it.") for l in ls]
 
 
 # ---- launch: pauses a launch releases; a buildy launch's item tasks (launch -Self, launch -Check)
-_RUNS = {'stopped_runs': 'launch', 'resolve_run_id': 'launch', 'set_launch_field': 'recover', 'wt_state': 'recover'}   # no bossy.lib.runs
-
-
-def _bossy(fn):
-    return _need(f'bossy.lib.{_RUNS[fn]}:{fn}')
-
-
 def update_self_holder(d, run_id, script):
     """Re-bind the self launch record to this session when resuming inside an existing run folder."""
     from _kit import status
@@ -2832,7 +2786,8 @@ def update_self_holder(d, run_id, script):
             return False
         if 'wd' not in c:
             c['wd'] = [w for w in status.workflow_dirs() if osp.basename(str(w)) == run_id]
-        return bool(c['wd']) and _bossy('resolve_run_id')({'selfFile': s['_file'], 'leaf': leaf, 'run': s.get('run')}, c['wd'], fnv_only=True) == run_id
+        from bossy.lib import launch
+        return bool(c['wd']) and launch.resolve_run_id({'selfFile': s['_file'], 'leaf': leaf, 'run': s.get('run')}, c['wd'], fnv_only=True) == run_id
     for so in _json_files(d, 'self-*.json'):
         if so.get('completed') or not mine(so):
             continue
@@ -2854,10 +2809,11 @@ def stop_learn(s, by):
     if not recs or any((jsonio.read_json(f) or {}).get('learned') for f in recs):
         return []
     wfs = list(status.workflow_dirs())
-    rid = s.get('runId') or _bossy('resolve_run_id')(s, wfs)
+    from bossy.lib import launch, recover
+    rid = s.get('runId') or launch.resolve_run_id(s, wfs)
     # one run, several self records (record, retry, verify, resume): its signals once (tidy-19: recover, then launch -Done, 9x the same runs)
     if rid and not _stop_claim(rid):
-        _bossy('set_launch_field')(recs, 'learned', f'{_stamp()} ({by}; run {rid} already learned)')
+        recover.set_launch_field(recs, 'learned', f'{_stamp()} ({by}; run {rid} already learned)')
         return []
     try:
         return _stop_signals(s, by, recs, wfs, rid)
@@ -2929,7 +2885,8 @@ def _stop_signals(s, by, recs, wfs, rid):
             n += 1
         if rid:   # waves/<id>.json; bounded: pause must stay quick
             run_cmd('orch', ['report', '-Run', rid, '-Stopped'], 30)
-    _bossy('set_launch_field')(recs, 'learned', f'{_stamp()} ({by})')
+    from bossy.lib import recover
+    recover.set_launch_field(recs, 'learned', f'{_stamp()} ({by})')
     return [f"learn: run {s.get('run')} stopped by {by} - {f'{n} signal(s) recorded' if n else 'nothing to record (finished, its own Learn phase ran or a clean pause)'}"]
 
 
@@ -2958,20 +2915,21 @@ def start_pause(run='', all_=False, reason='owner pause', wait=10.0, status=Fals
     if not (run or all_):
         return ['usage: bossy.py pause -Run <run> | -All [-Kind all|product|kit] [-Reason "<why>"] [-Wait <min>: block until agents leave] [-Everyone] | -Status'], 2
     from bossy.lib import sessions
-    sr = 'crafty.lib.supervise_report'
     board0 = [e for e in _json_files(paths.kit_path('board')) if e.get('status') != 'left' and util.holder_alive(e) is not False]
-    stopped = _bossy('stopped_runs')
+    from bossy.lib import launch, recover
+    stopped = launch.stopped_runs
     foreign = {} if everyone else sessions.foreign_runs(list(stopped(hours=24, all_=True)) + board0)
     if run and foreign.get(run):
         return [f'OWNED: run {run} belongs to {foreign[run]}: pause it in that session, or add -Everyone'], 1
     pd = paths.kit_path('pauses', create=True)
-    pf = osp.join(pd, f"{_need('crafty.lib.task_items:new_name')('pause', (kind or 'all') if all_ else run, pd)}.json")
+    from crafty.lib import supervise_report, task_items
+    pf = osp.join(pd, f"{task_items.new_name('pause', (kind or 'all') if all_ else run, pd)}.json")
     rec = {'at': _stamp(), 'reason': reason, 'line': pause_line(reason, '{session}'), 'run': '*' if all_ else run, 'kind': kind, 'state': 'pausing', 'wait': wait,
            'finisher': os.getpid() if wait_given else None, 'agents': [], 'runs': [], 'released': list(foreign), **sessions.me()}
     jsonio.write_state(pf, rec)   # from now every board beat prints PAUSE
     mine = lambda x: (all_ or x.get('run') == run) and not foreign.get(str(x.get('run'))) and util.pause_covers(rec, str(x.get('run') or ''))
     live = [b for b in board0 if mine(b) and (everyone or b.get('run') or not sessions.run_owner(b))]
-    send = _need(f'{sr}:send_board_msg')
+    send = supervise_report.send_board_msg
     for b in live:
         send('coordinator', b['agent'], pause_line(reason, b.get('session')), 'pause')
     why = f'PAUSE ({reason}): redo this step after resume'
@@ -2982,7 +2940,7 @@ def start_pause(run='', all_=False, reason='owner pause', wait=10.0, status=Fals
     closed = close_finished_runs(24)   # after PAUSE went out: agents stop at once
     runs = [s for s in stopped(hours=24, all_=True) if mine(s)]
     for s in runs:
-        _bossy('set_launch_field')([s.get('file'), s.get('selfFile')], 'paused', pf)
+        recover.set_launch_field([s.get('file'), s.get('selfFile')], 'paused', pf)
         rec['runs'].append({'run': s.get('run'), 'leaf': s.get('leaf'), 'runId': s.get('runId'), 'file': s.get('file'), 'selfFile': s.get('selfFile'), 'at': _stamp(_dt(s.get('at'))) if s.get('at') else None,
                             'launch': jsonio.read_json(s['file']) if s.get('file') else None, 'self': jsonio.read_json(s['selfFile']) if s.get('selfFile') else None})
     rec['agents'] = [{'agent': b.get('agent'), 'run': b.get('run'), 'session': b.get('session'), 'board': b['_file'], 'confirmed': False} for b in live]
@@ -2995,7 +2953,7 @@ def start_pause(run='', all_=False, reason='owner pause', wait=10.0, status=Fals
     if wait_given:
         out.append(f'waiting up to {wait} min for each to leave at a checkpoint')
         return out + complete_pause(pf, wait), 0
-    _need(f'{sr}:background_call')(f'pause-finish {osp.splitext(osp.basename(pf))[0]}', kit_cmd_text('orch'), ['pause', '-Finish', pf, '-Wait', f'{wait:g}'])
+    supervise_report.background_call(f'pause-finish {osp.splitext(osp.basename(pf))[0]}', kit_cmd_text('orch'), ['pause', '-Finish', pf, '-Wait', f'{wait:g}'])
     out.append(f'PAUSING: agents stop at their next step boundary (up to {wait:g} min; builds and tests were stopped, a git or MR call finishes first); local env stops after that')
     out.append(f'check: bossy.py pause -Status (says when it is safe to power off); record: {pf}')
     return out, 0
@@ -3030,7 +2988,8 @@ def close_finished_runs(hours=168):
     wfs = list(status.workflow_dirs())
     now = _stamp()
     out = []
-    for s in _bossy('stopped_runs')(hours=hours, raw=True):
+    from bossy.lib import launch, recover
+    for s in launch.stopped_runs(hours=hours, raw=True):
         sj = jsonio.read_json(s['selfFile']) if not s.get('runId') and s.get('selfFile') else None
         sj = sj or {}
         rx = re.compile(re.escape(f"launch -Self -Script {s.get('leaf')} -Run '{s.get('run')}' ") + f".*-Fnv {re.escape(str(sj.get('fnv') or ''))}")
@@ -3046,10 +3005,10 @@ def close_finished_runs(hours=168):
         if not wf or not journal_finished(str(wf), s.get('leaf'), 10 if hl else 2):
             continue
         fs = [f for f in (s.get('file'), s.get('selfFile')) if f]
-        _bossy('set_launch_field')(fs, 'completed', now)
+        recover.set_launch_field(fs, 'completed', now)
         for f in fs:   # its own Learn phase ran
             if not (jsonio.read_json(f) or {}).get('learned'):
-                _bossy('set_launch_field')([f], 'learned', f'{now} (finished: journal)')
+                recover.set_launch_field([f], 'learned', f'{now} (finished: journal)')
         out.append(f"closed finished run {s.get('run')} ({osp.basename(str(wf))}): its journal ended at the last phase")
     return out
 
@@ -3126,7 +3085,8 @@ def pause_safe(a, at):
         return False
     if any(f'"{a.get("agent")}"' in (jsonio.read_text(f) or '') for f in glob.glob(osp.join(glob.escape(paths.kit_path('localenv')), '*.json'))):
         return False
-    wt_state = _bossy('wt_state')
+    from bossy.lib import recover
+    wt_state = recover.wt_state
     for d in wts:
         r = proc.run_exe('git', ['-C', d, 'rev-parse', '--absolute-git-dir'], 30)
         gd = r.out.strip() if not r.code else ''
@@ -3153,7 +3113,8 @@ def complete_pause(pf, wait):
         out += stop_learn({k: s.get(k) for k in ('run', 'leaf', 'runId', 'file', 'selfFile', 'at')}, 'pause')
     count, stopped = pause_count(rec, opn), pause_stopped(rec)
     sts = {a.get('session') for a in stopped}
-    wt_state = _bossy('wt_state')
+    from bossy.lib import recover
+    wt_state = recover.wt_state
     for a in rec.get('agents') or []:
         b = _board(a) or {}
         ck = util.checkpoint(a.get('agent'), str(a.get('run') or '')) or {}

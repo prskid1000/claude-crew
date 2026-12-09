@@ -3,12 +3,12 @@ debate on a trigger; agents/rechy.md kind debate). Port of lib/bugbrief.py.
   bugbrief -Task <id> [-Agent B-<task>] [-Repos <repo>[@<branch>],..] [-Hints] [-Range] [-Mandate] [-Only <ids>] [-Skip '<id>=<why>; ..'] [-Complex]
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | ask -File
 Exit codes: 0 ok · 1 refused (a second debate in a run) / failed · 2 usage.
-Sections: L15 bugbrief · L148 debate"""
+Sections: L15 bugbrief · L150 debate"""
 import json, os, re, sys
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, config, jsonio, os_, paths, tracker
+from _kit import cli, config, jsonio, markdown, os_, paths, tracker
 from bossy.lib import util
 
 
@@ -27,7 +27,8 @@ def _skips(skip):
 
 def _run_item(task):
     """The QA run item whose finalize.json raised this [Bug] (its folder) or None."""
-    for fin in util.need('crafty.lib.process_gates:qa_run_files')('finalize.json'):
+    from crafty.lib import process_gates
+    for fin in process_gates.qa_run_files('finalize.json'):
         o = jsonio.read_json(fin) or {}
         if any(isinstance(s, dict) and s.get('bug') == task for s in o.get('subtasks') or []):
             return osp.dirname(fin)
@@ -117,7 +118,7 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
     lanes = config.setting('qa.lanes', None) or {}
     app = any(not k.startswith('_') and str((v or {}).get('kind')) == 'app' for k, v in lanes.items()) if isinstance(lanes, dict) else False
     run_name = f'bugfix-{task}'
-    md = util.need('_kit.markdown:format_doc')('bug-brief', {   # formats/bug-brief.json
+    md = markdown.format_doc('bug-brief', {   # formats/bug-brief.json
         'name': str(j['name']), 'kit': c.kit, 'url': str(j.get('url') or ''), 'task': task, 'ids': ids, 'origMrs': orig_mrs, 'hints': [str(h) for h in hints or []],
         'runDir': run_item or '', 'guide': f'{osp.dirname(run_item)}/guides/{osp.basename(run_item)}.txt' if run_item else '',
         'checks': [{'id': str(x.get('id')), 'screen': str(x.get('screen') or ''), 'saw': str(x.get('saw') or '')} for x in checks],
@@ -128,7 +129,8 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
     with open(out, 'w', encoding='utf-8', newline='') as fh:
         fh.write(f'{md}\n')
     os_.prose_check('bug-brief', path=out)
-    wf = util.need('crafty.lib.process_gates:bug_wf_args')(out, run_name, agent, f'{task} {ids}', '; '.join(str(x.get('screen') or '') for x in checks),
+    from crafty.lib import process_gates
+    wf = process_gates.bug_wf_args(out, run_name, agent, f'{task} {ids}', '; '.join(str(x.get('screen') or '') for x in checks),
                                                              mandate or [], complex_, c.kit)
     print(f"brief: {out} ({len(checks)} checks: {ids}; model: {'models.complex tier (-Complex)' if complex_ else 'models.build tier'})")
     print(f'Workflow args (scriptPath {c.kit}/workflows/buildy.js):')
@@ -166,6 +168,7 @@ def debate(action: Literal['start', 'brief', 'ask'] = None, *, file='', run='', 
             print(f"debate {action}: no file '{file}' (debate start prints it)")
             return None
         return jsonio.read_json(file) or {}
+    from crafty.lib import task_items
     if action == 'start':
         opts = [o.strip() for x in options or [] for o in re.split(r',(?=\s*[AB]\s*:)', str(x)) if o.strip()]
         if not (item and question and len(opts) == 2 and re.match(r'(?i)^A\s*:', opts[0]) and re.match(r'(?i)^B\s*:', opts[1])):
@@ -176,7 +179,7 @@ def debate(action: Literal['start', 'brief', 'ask'] = None, *, file='', run='', 
         if had and not own:
             print(f"REFUSED: run {run} had its debate ({had[0].get('id')}); 1 per run unless the owner asks (-Owner): ask A/B with decide ask")
             return 1
-        id_ = util.need('crafty.lib.task_items:new_name')('debate', question, d_dir, 16)
+        id_ = task_items.new_name('debate', question, d_dir, 16)
         f = osp.join(d_dir, f'{id_}.json')
         jsonio.write_state(f, {'id': id_, 'run': run, 'agent': agent, 'item': item, 'question': question, 'options': opts, 'trigger': why, 'owner': bool(own)})
         print(f'DEBATE {f}')

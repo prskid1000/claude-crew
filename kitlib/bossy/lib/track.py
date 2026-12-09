@@ -3,12 +3,12 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L15 helpers · L55 refs · L129 track · L963 rebuild · L1010 verb"""
+Sections: L15 helpers · L55 refs · L129 track · L973 rebuild · L1020 verb"""
 import contextlib, datetime, io, os, re
 import os.path as osp
 from typing import Literal, Optional
 
-from _kit import cli, config, host, jsonio, log, os_, paths, proc, tracker
+from _kit import cli, config, host, jsonio, log, markdown, os_, paths, proc, tracker
 from bossy.lib import util
 
 
@@ -262,16 +262,13 @@ class _Track:
 
     def set_items(self, i):
         """Update the task Items checklist and MR links block via task_rollup."""
+        from bossy.lib import task_rollup
         try:
-            fn = util.need('bossy.lib.task_rollup:update_task_items')
-        except NotImplementedError:
-            return
-        try:
-            fn(i, tracker.get_task(i), force=True)
+            task_rollup.update_task_items(i, tracker.get_task(i), force=True)
         except Exception as e:
             log.write_log('calls', 'warn', {'what': f'Items of {i} not updated: {e}'})
         with contextlib.suppress(Exception):
-            util.need('bossy.lib.task_rollup:update_task_mr_links')(i)
+            task_rollup.update_task_mr_links(i)
 
     # waves: runs still reviewing or fixing an MR
     def wave(self, run, refresh=False):
@@ -285,7 +282,8 @@ class _Track:
 
     @staticmethod
     def wave_dead(w):
-        return util.need('bossy.lib.usage:wave_dead')(w)
+        from bossy.lib import usage
+        return usage.wave_dead(w)
 
     def wave_files(self, hours):
         cut = util.now().timestamp() - hours * 3600
@@ -431,16 +429,20 @@ class _Track:
 
     def do_rollup(self):
         f = self.f
-        self.say(*_lines(util.need('bossy.lib.task_rollup:task_rollup')(f['task'], f['from'], f['quiet'], f['status'], f['all'], f['apply'])))
+        from bossy.lib import task_rollup
+        self.say(*_lines(task_rollup.task_rollup(f['task'], f['from'], f['quiet'], f['status'], f['all'], f['apply'])))
 
     def do_forget_item(self):
-        self.say(*_lines(util.need('bossy.lib.task_rollup:forget_items')(self.f['task'], self.f['item'])))
+        from bossy.lib import task_rollup
+        self.say(*_lines(task_rollup.forget_items(self.f['task'], self.f['item'])))
 
     def do_links(self):
-        self.say(*_lines(util.need('bossy.lib.task_rollup:task_mr_links')(util.norm_task(self.f['task']), self.f['since'] or '7d', self.f['apply'])))
+        from bossy.lib import task_rollup
+        self.say(*_lines(task_rollup.task_mr_links(util.norm_task(self.f['task']), self.f['since'] or '7d', self.f['apply'])))
 
     def do_markers(self):
-        self.say(*_lines(util.need('bossy.lib.task_rollup:task_markers')(util.norm_task(self.f['task']), self.f['apply'])))
+        from bossy.lib import task_rollup
+        self.say(*_lines(task_rollup.task_markers(util.norm_task(self.f['task']), self.f['apply'])))
 
     def do_add(self):
         """Register or update tracked MRs, merge dependencies, and holds for a task."""
@@ -451,6 +453,7 @@ class _Track:
             raise _Fail(f"track add: {', '.join(r for r in refs if r and not MR_REF.fullmatch(r))} is no MR ref: give <repo>!<iid> (an MR URL with the project path works too)")
         refs = [r for r in refs if r]
         titled = _uniq(task_of_mr(r) for r in refs)
+        from bossy.lib import outcomes
         if task:
             if titled and task not in titled:
                 self.say(f"NOTE: the MR title names {', '.join(titled)}; registering under -Task {task}")
@@ -458,12 +461,13 @@ class _Track:
             task = titled[0]
             self.say(f'NOTE: registering under {task} (MR title)')
         elif titled:
-            self.say(*_lines(util.need('bossy.lib.outcomes:track_add_per_task')(refs, b)))
+            self.say(*_lines(outcomes.track_add_per_task(refs, b)))
             return
         if not task:
             raise _Fail(f"add needs a real -Task id (got '{given}'; the tracker id without its tag, as in the MR title)")
+        from crafty.lib import task_items
         try:
-            task = util.need('crafty.lib.task_items:resolve_tracker_id')(task)
+            task = task_items.resolve_tracker_id(task)
         except NotImplementedError:
             raise
         except Exception as e:
@@ -517,7 +521,7 @@ class _Track:
             self.out.extend(run_track('run', task=task, detail=f['detail'], quiet=f['quiet']))
         if refs:
             with contextlib.suppress(NotImplementedError):
-                self.say(*_lines(util.need('bossy.lib.outcomes:add_area_subtask_track')(task, f['area'], refs, b)))
+                self.say(*_lines(outcomes.add_area_subtask_track(task, f['area'], refs, b)))
 
     def do_remove(self):
         """Remove tracked MR refs from a task or drop its tracking entry."""
@@ -526,8 +530,9 @@ class _Track:
         refs = _uniq(norm_ref(x) for x in config.split_list(f['mrs']))
         if not refs and ''.join(f['mrs'] or []).strip():
             raise _Fail(f"remove: no MR ref in -Mrs '{','.join(f['mrs'])}' (<repo>!<iid>)")
+        from bossy.lib import task_rollup
         if not task or not refs:
-            self.say(*_lines(util.need('bossy.lib.task_rollup:track_drop')(task, self.load(task) if task else None, f['reason'], f['force'])))
+            self.say(*_lines(task_rollup.track_drop(task, self.load(task) if task else None, f['reason'], f['force'])))
             return
         o = self.load(task)
         if not o:
@@ -625,6 +630,7 @@ class _Track:
         if not am:
             return
         keep = {}
+        from crafty.lib import process_gates
         for ref in list(am):
             m = re.fullmatch(r'(?P<proj>.+)!(?P<iid>\d+)', ref)
             if not m:
@@ -636,7 +642,7 @@ class _Track:
             if h.get('state') != 'opened':
                 continue
             keep[ref] = am[ref]
-            if util.need('crafty.lib.process_gates:merge_held')(m['proj']):
+            if process_gates.merge_held(m['proj']):
                 continue
             hp = host.ci_state(str((h.get('head_pipeline') or {}).get('status') or '')) if h.get('head_pipeline') else ''
             if h.get('merge_when_pipeline_succeeds') or h.get('draft') or h.get('has_conflicts') or h.get('detailed_merge_status') == 'conflict' \
@@ -659,7 +665,8 @@ class _Track:
 
     def planned(self, o):
         """Return planned areas still awaiting delivery for a task."""
-        return list(util.need('bossy.lib.outcomes:planned_areas')(o['task'], o.get('planReleased'), merged=True) or [])
+        from bossy.lib import outcomes
+        return list(outcomes.planned_areas(o['task'], o.get('planReleased'), merged=True) or [])
 
     def run_one(self, i, ig):
         """Evaluate MR states, holds, and routes for a single tracked task."""
@@ -813,13 +820,14 @@ class _Track:
         if any(v != 'merged' for v in states.values()):
             return
         planned = self.planned(o)
+        from bossy.lib import outcomes
         if planned:
             hp = self.held_past(o)
             if hp:
                 if not quiet:
                     self.say(hp)
                 return
-            ps = util.need('bossy.lib.outcomes:plan_stale')() or {}
+            ps = outcomes.plan_stale() or {}
             st = [a for a in planned if ps.get(a)]
             why = f'stale: {", ".join(st)} never joined, run {ps[st[0]]} ended' if st else 'a later batch or wave'
             self.hold(f"HOLD {tk}: MRs merged, planned area(s) {', '.join(planned)} not delivered yet ({why}); dropped for good: "
@@ -868,9 +876,11 @@ class _Track:
             if tracker.status_is(now, todo[q]):
                 todo = todo[q + 1:]
                 break
-        ci = util.need('bossy.lib.outcomes:ci_task')(tk)
+        from bossy.lib import outcomes
+        ci = outcomes.ci_task(tk)
+        from crafty.lib import process_gates
         if 'promoted' in todo and not ci and config.conf().tracker_type != 'none':
-            pg = util.need('crafty.lib.process_gates:process_gate')('promote', {'task': tk}) or {}
+            pg = process_gates.process_gate('promote', {'task': tk}) or {}
             if not pg.get('ok'):
                 if not quiet:
                     how, why = str(pg.get('how') or ''), str(pg.get('why') or '')
@@ -897,7 +907,7 @@ class _Track:
             return
         if ci:
             self.set_items(tk)
-            cj = util.need('bossy.lib.outcomes:close_ci_task')(tk, ci, list(o['mrs'])) or {}
+            cj = outcomes.close_ci_task(tk, ci, list(o['mrs'])) or {}
             if cj.get('state') == 'wait':
                 self.hold(f"HOLD {tk}: {cj.get('why')}")
             elif cj.get('state') != 'closed':
@@ -909,7 +919,7 @@ class _Track:
                 self.say(f"DONE {tk}: {cj.get('why')}")
                 self.merged = True
             return
-        if 'promoted' in (o.get('onMerged') or []) and util.need('crafty.lib.process_gates:task_doc_link')(tk) is not True:
+        if 'promoted' in (o.get('onMerged') or []) and process_gates.task_doc_link(tk) is not True:
             try:
                 cmts = [str(c.get('text') or '') for c in tracker.get_comments(tk) or []]
             except Exception:
@@ -919,7 +929,7 @@ class _Track:
                 steps = self.live_steps(o)
                 if steps:
                     with contextlib.suppress(Exception):
-                        tracker.add_comment(tk, util.need('_kit.markdown:format_doc')('howto-comment', {'steps': steps}))
+                        tracker.add_comment(tk, markdown.format_doc('howto-comment', {'steps': steps}))
                     self.say(f"COMMENTED {tk}: posted {len(steps)} how-to-test step(s) from the agent's report (its own testing comment was missing)")
                 else:
                     self.say(f'ATTENTION {tk}: merged, but no testing-doc link and no how-to-test steps from its agent - add the testing doc '

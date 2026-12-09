@@ -4,10 +4,10 @@ deploy/<env> pushed, reused per env; MR per deploy.mergeMethod, merged on green)
 Fixes over the ps1: the MR title comes from the commit subject on every path (the resume path crashed on an unset template, 2026-12-04:
 shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -ProseOk passes through to wt commit.
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed · 2 usage or UNRESOLVED.
-Sections: L17 helpers · L75 merge · L326 mr · L426 resume"""
+Sections: L17 helpers · L76 merge · L328 mr · L429 resume"""
 import datetime, glob, os.path as osp, re, time
 
-from _kit import config, host as khost, jsonio, log, paths
+from _kit import config, host as khost, jsonio, log, markdown, paths
 from bossy.lib import util
 
 # detailed_merge_status while the host still computes mergeability (GitLab, GitHub 'unknown', Azure 'queued' / 'notSet')
@@ -27,7 +27,8 @@ def decision_pin(id_):
         d = rows[-1] if rows else None
     if not d:
         raise ValueError(f'decision {id_} not found: its pin cannot be checked')
-    return util.need('crafty.lib.process_gates:deploy_word_pin')(d)
+    from crafty.lib import process_gates
+    return process_gates.deploy_word_pin(d)
 
 
 def subject(dep, from_, to, env):
@@ -43,7 +44,7 @@ def commit_message(dep, from_, to, env, conflicts):
     s, ct = subject(dep, from_, to, env)
     if ct:   # <= 100 chars a line (prose commit)
         return s + ('\n\nAdd/add conflicts (old squash merge): took the source\'s version over each older deploy copy.' if conflicts else '')
-    return util.need('_kit.markdown:format_doc')('merge-commit', {'from': from_, 'to': to, 'env': env, 'conflicts': bool(conflicts)})
+    return markdown.format_doc('merge-commit', {'from': from_, 'to': to, 'env': env, 'conflicts': bool(conflicts)})
 
 
 def mr_title(dep, from_, to, env):
@@ -139,7 +140,8 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         if bad:
             print(f"deploy merge: word {decision} is pinned at {wp['commit']}{', not a commit of ' + repo if not wc else ': pass -Commit <it or an older commit>'}; nothing merged")
             return 2
-    covers = util.need('crafty.lib.process_gates:deploy_pin_covers') if wp else None
+    from crafty.lib import process_gates
+    covers = process_gates.deploy_pin_covers if wp else None
     wo = [m for m in mrs if wp and not covers(wp, m)]
     if wp.get('pinned') and not wp.get('commit') and (not pin or not mrs):
         print(f"deploy merge: word {decision} is pinned to MRs ({', '.join(wp.get('mrs') or [])}): pass -Mrs and -Commit (the newest commit they need); nothing merged")
@@ -363,6 +365,7 @@ def _merge_on_green(c, iid, url, made, ahead):
     no_ci = ((rc.get('ci') or {}).get('mrPipelines')) is False
     end = time.time() + c['wait_minutes'] * 60
     bk, cur, st, cs = {}, None, '', 'none'
+    from crafty.lib import process_gates
     while True:   # wait for its pipeline, then its mergeability: success merges, any other end state stops; an unchanged status backs off
         cur = khost.invoke('mr.get', {**ha, 'n': iid}, no_memo=True)
         hp = (cur or {}).get('head_pipeline')
@@ -374,7 +377,7 @@ def _merge_on_green(c, iid, url, made, ahead):
         if (cur and cur.get('state') != 'opened') or cs in ('failed', 'canceled') or stop or (green and ms not in COMPUTING) or time.time() > end:
             break
         # a fresh MR is not mergeable until the host computes it: merging then fails (2026-11-13, again in retro digest-17)
-        util.need('crafty.lib.process_gates:wait_backoff')(bk, f'{st} {ms}', float(util.param('deploy.mergeSettleSec' if green else 'deploy.mergePollSec')), end)
+        process_gates.wait_backoff(bk, f'{st} {ms}', float(util.param('deploy.mergeSettleSec' if green else 'deploy.mergePollSec')), end)
     state = (cur or {}).get('state')
     if state == 'merged':
         print(f'deploy MR {url} already merged')

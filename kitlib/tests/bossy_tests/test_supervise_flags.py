@@ -155,7 +155,9 @@ def test_stop_learn_takes_string_findings(kit_env, monkeypatch, tmp_path):
     monkeypatch.setattr(status, 'workflow_dirs', lambda: [str(wf)])
     monkeypatch.setattr(log, 'write_log', lambda *a, **k: got.append(a[2]))
     monkeypatch.setattr(sr, 'run_cmd', lambda *a, **k: '')
-    monkeypatch.setattr(sr, '_bossy', lambda fn: (lambda *a, **k: None))
+    from bossy.lib import launch, recover
+    for mod, fn in ((launch, 'stopped_runs'), (launch, 'resolve_run_id'), (recover, 'set_launch_field'), (recover, 'wt_state')):
+        monkeypatch.setattr(mod, fn, lambda *a, **k: None)
     sr.stop_learn({'run': 'testy-x', 'runId': 'wf_x', 'file': str(rec), 'leaf': ''}, 'pause')
     assert any(g['kind'] == 'defect-missed' for g in got)
     n, rec2 = len(got), tmp_path / 'rec2.json'   # tidy-19: a second self record of the same run (recover, then launch -Done) signalled again
@@ -194,10 +196,11 @@ def test_runtime_metadata_writes_are_one_row():   # a pytest run's label took al
 
 def test_dep_source_list_is_paths(monkeypatch, tmp_path):   # kitlib/bossy/lib/localenv_supervise.py dep_source_flags
     from _kit import config
-    from bossy.lib import localenv_supervise as ls, util
+    from bossy.lib import localenv_supervise as ls
+    from crafty.lib import wt_pool
     have, gone = str(tmp_path), str(tmp_path / 'gone')
     monkeypatch.setattr(config, 'value', lambda k, d=None: [{'name': 'web', 'linkFromByTarget': {'main': [have, gone], 'rel': have}}] if k == 'repos' else d)
-    monkeypatch.setattr(util, 'need', lambda n: (_ for _ in ()).throw(NotImplementedError(n)))
+    monkeypatch.setattr(wt_pool, 'dep_stores_unnamed', lambda: [])
     assert [f['what'].split(' (')[0] for f in ls.dep_source_flags()] == [f'DEP SOURCE MISSING: web {gone}']   # a list names paths, not its repr
 
 

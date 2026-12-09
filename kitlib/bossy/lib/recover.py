@@ -2,7 +2,7 @@
 resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py recover [-RunId <id>] [-Run a,b] [-Hours 24] [-MaxSeconds 150] [-Takeover] | pause ... | resume -Run <run> | -All.
 Exit codes: 0 ok · 1 OFFLINE · 2 usage.
-Sections: L18 area · L177 recover · L378 pause · L399 resume"""
+Sections: L18 area · L178 recover · L381 pause · L403 resume"""
 import datetime, glob, json, os, re, select, socket
 import os.path as osp
 
@@ -80,6 +80,7 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
             add(mp, m.group(2), 'mention')
     kb = {}   # repo -> area branches
     up = _once('online', online)
+    from bossy.lib import track
     if up:
         for w in [w for w in wts if w.get('branch')]:
             m = re.match(r'^(?:\w+://)?(?:[^@/]+@)?[^/:]+[:/](?P<p>.+?)(?:\.git)?/?$', util.git('remote', 'get-url', 'origin', cwd=w['dir']).out or '')
@@ -91,7 +92,7 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
                 add(p, x.get('iid'), 'branch')
             fail = fail or bool(host.LAST_FAILED)
         for t in tasks:
-            for r in _once(f'{t}#mrs', lambda: list(util.need('bossy.lib.track:find_task_mrs')(t) or [])):
+            for r in _once(f'{t}#mrs', lambda: list(track.find_task_mrs(t) or [])):
                 fail = fail or bool(host.LAST_FAILED)
                 m = re.match(r'^(?P<r>.+)!(?P<n>\d+)$', str(r))
                 if m:
@@ -217,8 +218,9 @@ def _recover_run(s, everyone, wf_dirs):
     if not a.get('runDir') and lr.get('runDir'):
         a['runDir'] = lr['runDir']
     out(f"== {s['leaf']} run {s.get('runId') or '<id unknown>'} ({s['run']}), launched {_local(s['at'], '%Y-%m-%d %H:%M')}")
+    from bossy.lib import supervise_resources, usage
     if not s.get('paused') and util.holder_alive(s.get('record') or lr) is not True:
-        for x in util.need('bossy.lib.supervise_resources:stop_learn')(s, 'recover') or []:
+        for x in supervise_resources.stop_learn(s, 'recover') or []:
             out(f'  {x}')
     out(f"  args: {s['selfFile'] + ' (.args, written by the workflow: exact)' if s.get('selfFile') else s['file'] + ' (.args, typed by the coordinator: a missing field breaks resumeFromRunId)'}")
     lin = lch.lineage(s, wf_dirs)
@@ -294,7 +296,7 @@ def _recover_run(s, everyone, wf_dirs):
                'ci, merge, testing-doc, tracker; done: skipped, missing: run; unknown = a call failed: check it first.', '', '## State at recovery', ''] + brief
         jsonio.write_atomic(rf, '\n'.join(txt) + '\n')
         out(f'  resume brief: {rf}')
-    aj = util.need('bossy.lib.usage:add_resume_config')(aj, s['leaf'])   # today's tiers / models; the recorded args stay a byte-exact prefix
+    aj = usage.add_resume_config(aj, s['leaf'])   # today's tiers / models; the recorded args stay a byte-exact prefix
     sp = str(s.get('script') or '').replace('\\', '/')
     if s.get('runId'):
         ref = ' (refused: its session ended, use RELAUNCH)' if util.holder_alive(s.get('record') or lr) is False else ''
@@ -366,7 +368,8 @@ def recover(*, run_id='', run: list = None, hours: int = 24, max_seconds: int = 
         for c in q.get('codes') or []:
             print(f"  python -X utf8 {pokey} finalize -RunDir '{q['dir']}' -Code {c}")
     util.emit(hooks.run('recover_lines'))   # env and phone leases with no live holder
-    for b in util.need('bossy.lib.usage:handoffs')(hours) or []:
+    from bossy.lib import usage
+    for b in usage.handoffs(hours) or []:
         print(f"== HANDOFF {b.get('agent')} ({b.get('run')}): a fresh {b.get('type') or 'agent'} with -Agent {b.get('agent')} -Run {b.get('run')} "
               f"continues from {b.get('handoffBrief')} (a workflow agent: its workflow starts it)")
     for ln in tracker.flush_outbox(dry_run=True) or []:
@@ -393,7 +396,8 @@ def set_launch_field(files, name, value):
 @cli.aliases(everyone=['Takeover'])
 def pause(*, run='', all_=False, reason='owner pause', wait: float = 10, status=False, finish='', everyone=False, kind='all'):
     """Pause active kit/product runs (`bossy.py pause`) or report/stop active pause windows."""
-    return util.need('bossy.lib.supervise_resources:start_pause')(run=run, all_=all_, reason=reason, wait=wait, status=status, finish=finish, everyone=everyone, kind=kind)
+    from bossy.lib import supervise_resources
+    return supervise_resources.start_pause(run=run, all_=all_, reason=reason, wait=wait, status=status, finish=finish, everyone=everyone, kind=kind)
 
 
 # ---- resume: paused and crashed runs; done steps verified (sha, MR), never redone

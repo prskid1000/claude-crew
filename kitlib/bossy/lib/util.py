@@ -1,7 +1,7 @@
 """bossy shared helpers (task normalization, item ID extraction) and _kit fallback adapters
 (clock, params, leases, status with the '_file' alias); new code imports _kit directly.
 Usage: from bossy.lib import util. Exit codes: none (library).
-Sections: L19 core · L29 time · L56 files · L87 params · L112 tasks"""
+Sections: L19 time · L31 files · L62 params · L87 tasks"""
 import datetime, json, os, re
 import os.path as osp
 
@@ -16,16 +16,6 @@ parse_at = clock.parse   # a stored or ps1-written time -> aware datetime; None 
 minutes_since = clock.minutes_since
 
 
-# ---- core: a _kit function by name (older callers)
-def _core(mod, name):
-    """The _kit.<mod> function, or None when missing (its caller's fallback runs); callers move to direct imports."""
-    import importlib
-    try:
-        return getattr(importlib.import_module(f'_kit.{mod}'), name, None)
-    except ImportError:
-        return None
-
-
 # ---- time: stored stamps (UTC ISO 'Z') <-> aware datetimes
 def now():
     """Return current time from KIT_NOW (test override) or UTC-aware local clock."""
@@ -36,21 +26,6 @@ def hhmm(v):
     """([datetime]$x).ToString('HH:mm'): local time."""
     t = parse_at(v)
     return t.astimezone().strftime('%H:%M') if t else ''
-
-
-def need(target):
-    """A function of another area's module, 'pkg.module:function' (naming: the ps1 name minus 'Kit', snake_case);
-    not ported yet -> NotImplementedError naming it (the verb fails with that line, as a pending verb)."""
-    import importlib
-    mod, _, name = target.partition(':')
-    try:
-        m = importlib.import_module(mod)
-        fn = getattr(m, name, None) or getattr(m, re.sub(r'^(get|test|invoke)_', '', name), None)   # ported defs drop the ps1 verb
-    except ImportError:
-        fn = None
-    if fn is None:
-        raise NotImplementedError(f'{target} not ported yet')
-    return fn
 
 
 # ---- files: folders of JSON state
@@ -135,19 +110,9 @@ def mr_ref(m):
 
 
 def id_alias(i, d):
-    """Resolve-KitIdAlias (crafty task-items): dec-12 <-> dec-0012, whichever <id>[.json|.md] exists in d; else i. Local until crafty ports it."""
-    try:
-        return need('crafty.lib.task_items:resolve_id_alias')(i, d)
-    except NotImplementedError:
-        pass
-    def found(c):
-        return any(osp.exists(osp.join(d, c + x)) for x in ('', '.json', '.md'))
-    m = re.fullmatch(r'(?P<k>[a-z]+(?:-[a-z]+)*)-0*(?P<n>\d+)', i or '', re.I)
-    if not i or not d or found(i) or not m:
-        return i
-    n = int(m.group('n'))
-    padded = m.group('k') + '-' + str(n).zfill(4)   # an old padded id still resolves
-    return next((c for c in (f"{m.group('k')}-{n}", padded) if c != i and found(c)), i)
+    """Resolve-KitIdAlias (crafty task-items): dec-12 <-> dec-0012, whichever <id>[.json|.md] exists in d; else i."""
+    from crafty.lib import task_items
+    return task_items.resolve_id_alias(i, d)
 
 
 def has(x, xs):

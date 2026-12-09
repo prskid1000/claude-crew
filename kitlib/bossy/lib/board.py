@@ -2,27 +2,18 @@
 Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, leave, msg, inbox, help.
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, refused leave, failed release) · 2 usage · 3 beat: unknown session.
-Sections: L21 helpers · L343 check · L552 verbs"""
+Sections: L16 helpers · L338 check · L549 verbs"""
 import json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, config, jsonio, paths, proc
+from _kit import cli, config, jsonio, leases, paths, proc
 from bossy.lib import hooks, sessions, util
 
-US = 'bossy.lib.usage'                    # area supervise: lib/usage.py
-OUT = 'bossy.lib.outcomes'                # area supervise: lib/outcomes.py
-SR = 'bossy.lib.supervise_resources'      # area supervise
-REP = 'crafty.lib.supervise_report'       # area crafty: inbox, msg, transcripts, caller session
-TI = 'crafty.lib.task_items'              # area crafty: naming, agent ids
 MSG_KINDS = ('note', 'hold', 'dispute', 'rule', 'rollback', 'report', 'pause')   # $script:KitMsgKinds (lib/supervise_resources.py)
 
 
 # ---- helpers: rows, claims, warnings
-def _n(t):
-    return util.need(t)
-
-
 def _age(e, at=None):
     """Minutes since the row's beat (no beat: very old)."""
     m = util.minutes_since((e or {}).get('beat'), at)
@@ -98,7 +89,8 @@ def warnings(me, act):
 
 
 def _print(act):
-    util.emit(_n(f'{US}:show_board_rows')(act))
+    from bossy.lib import usage
+    util.emit(usage.show_board_rows(act))
 
 
 def _set(path, **kv):
@@ -119,9 +111,8 @@ def set_crashed():
 
 
 def _live(row):
-    """Check board row liveness via _kit.leases.live (or holder PID heuristic)."""
-    fn = util._core('leases', 'live')
-    return fn({'session': row.get('session')}) if fn else util.holder_alive(row) is not False
+    """Check board row liveness via _kit.leases.live."""
+    return leases.live({'session': row.get('session')})
 
 
 # ---- join
@@ -148,21 +139,23 @@ def _join(a, d, stale):
     if typ == 'kitty' and area:
         notes += area_overlap(typ, run, area, [e for e in every if e.get('type') == 'kitty' and e.get('status') != 'left' and _age(e, util.now()) < stale and util.holder_alive(e) is not False])
     auto = bool(typ) and typ != 'coordinator' and agent in ('', typ)   # one coordinator per session: its role is its name
+    from crafty.lib import supervise_report, task_items
     if auto:   # a legacy row (area id or <type>-<run>) keeps its id
         old = sorted([e for e in every if run and area and e.get('type') == typ and e.get('run') == run and e.get('area') == area
                       and (str(e.get('agent', '')).lower().startswith(typ.lower() + '-') or e.get('agent') in (area, f'{typ}-{run}'))],
                      key=lambda e: util.parse_at(e.get('joined')) or util.now())
-        agent = old[-1]['agent'] if old else _n(f'{TI}:new_agent_id')(typ, f'{typ}-{run}' if run else '', area, a['items'], a['subject'])
+        agent = old[-1]['agent'] if old else task_items.new_agent_id(typ, f'{typ}-{run}' if run else '', area, a['items'], a['subject'])
         notes.append(f'RUN-ID: you are {agent} (checkpoint, inbox: -Agent {agent})')
     if auto and run:
         try:
-            _n(f'{TI}:naming')(['check', 'run', run])
+            task_items.naming(['check', 'run', run])
         except Exception as e:
             notes.append(re.sub(r'^kitbag\.py naming check run \S+: ', '', str(e)))
     agent = agent or typ
-    mn = _n(f'{US}:model_note')()
+    from bossy.lib import usage
+    mn = usage.model_note()
     notes += [mn] if isinstance(mn, str) and mn else list(mn or [])
-    pushed = osp.splitext(_n(f'{REP}:inbox_file')(agent))[0] + '.pushed'
+    pushed = osp.splitext(supervise_report.inbox_file(agent))[0] + '.pushed'
     if osp.exists(pushed):
         os.remove(pushed)
     now = util.now()
@@ -186,7 +179,7 @@ def _join(a, d, stale):
     if peer:
         b = agent
         if auto:
-            agent = _n(f'{TI}:new_agent_id')(typ)
+            agent = task_items.new_agent_id(typ)
         else:
             n, ids = 2, {e.get('agent') for e in active(stale)}
             while f'{b}-{n}' in ids:
@@ -219,13 +212,13 @@ def _join(a, d, stale):
     me = dict(agent=agent, type=typ or os.environ.get('CLAUDE_AGENT_TYPE', ''), session=tok, run=run, subject=a['subject'], area=area,
               items=','.join(a['items']), worktrees=config.split_list(a['worktrees']), contracts=a['contracts'], status='working',
               joined=joined, beat=paths.kit_stamp('stored', now), pid=os.getpid(), pidStart=proc.pid_start(os.getpid()), **(proc.holder() or {}))
-    bg = _n(f'{US}:budget')(tool=a['tool'], model=a['model'], role=me['type']) or {}
+    bg = usage.budget(tool=a['tool'], model=a['model'], role=me['type']) or {}
     me.update(tool=bg.get('tool'), model=bg.get('model'), budget=bg.get('budget'), handoff=bg.get('handoff'), capBy=bg.get('capBy'), spend=None)
     mf = osp.join(d, f'{tok}.json')
     with jsonio.locked(mf):
         jsonio.write_state(mf, me)
-    lin, heir = _n(f'{US}:run_lineage'), _n(f'{US}:area_heir')
-    hos = [h for h in (_n(f'{US}:handoffs')(1e6, tok) or [])
+    lin, heir = usage.run_lineage, usage.area_heir
+    hos = [h for h in (usage.handoffs(1e6, tok) or [])
            if (h.get('agent') == agent and str(h.get('run') or '') == run) or (str(h.get('run') or '') != run and lin(h, me)) or heir(h, me)]
     if hos:
         ho = max(hos, key=lambda h: util.parse_at(h.get('beat')) or now)
@@ -268,7 +261,8 @@ def _join(a, d, stale):
 
 # ---- beat
 def _beat(a, d, stale):
-    s = a['session'] or _n(f'{REP}:find_caller_session')('board beat')
+    from crafty.lib import supervise_report
+    s = a['session'] or supervise_report.find_caller_session('board beat')
     f = osp.join(d, f'{s}.json')
     if not s or not osp.exists(f):
         print(f"board beat: unknown session '{s or ''}': board join first, then beat with the SESSION it prints")
@@ -299,12 +293,13 @@ def _beat(a, d, stale):
     tf = me.get('transcript')
     if not tf and rt and not (me.get('txTry') and util.minutes_since(me['txTry']) < util.fparam('supervise.transcriptRetryMinutes', None)):
         _set(f, txTry=paths.kit_stamp())
-        tf = _n(f'{REP}:find_transcript')(f'(pass -Session {s} to beat', rt.get('filter'), rt.get('dir'))
+        tf = supervise_report.find_transcript(f'(pass -Session {s} to beat', rt.get('filter'), rt.get('dir'))
     sp = os_.spend(tf) if tf else None
     if tf and not sp and not me.get('transcript'):
         _set(f, transcript=tf)
+    from bossy.lib import storage, supervise_resources, usage
     if sp:
-        budget = _n(f'{US}:budget')
+        budget = usage.budget
         bg = budget(model=sp['model'], role=me.get('type')) if sp.get('model') and sp['model'] != me.get('model') else \
             {k: me.get(k) for k in ('budget', 'handoff', 'model', 'capBy')}
         _set(f, transcript=tf, spend=sp.get('spend'), model=bg.get('model'), budget=bg.get('budget'), handoff=bg.get('handoff'), capBy=bg.get('capBy'))
@@ -312,7 +307,7 @@ def _beat(a, d, stale):
         if bg.get('handoff') and sp.get('spend', 0) >= bg['handoff']:
             ho = sessions.handoff_line(me, s, f"spend {sp.get('spend')} >= {bg['handoff']}")
         else:   # Claude Code: its hook asked first (one record)
-            util.emit(_n(f'{US}:ctx_check_line')(tf, sp.get('spend'), (budget(model=bg.get('model'), role=me.get('type')) or {}).get('design')))
+            util.emit(usage.ctx_check_line(tf, sp.get('spend'), (budget(model=bg.get('model'), role=me.get('type')) or {}).get('design')))
     if not ho and tf:
         ih = sessions.instr_handoff(me, s, tf, f'{f}.cx')
         if str(ih or '').startswith('HANDOFF'):
@@ -323,14 +318,14 @@ def _beat(a, d, stale):
         ho = sessions.step_age_handoff(me, s)
     util.emit(ho)
     try:
-        _n('bossy.lib.storage:storage_tick')()
+        storage.storage_tick()
     except Exception:
         pass
-    for m in _n(f'{REP}:read_inbox_new')(me.get('agent')) or []:
+    for m in supervise_report.read_inbox_new(me.get('agent')) or []:
         print(f'MESSAGE (follow it; a rule holds for the rest of your run): {m}')
     pz = util.active_pause(me.get('run') or '')
     if pz:
-        util.emit(_n(f'{SR}:pause_line')(pz.get('reason'), s))
+        util.emit(supervise_resources.pause_line(pz.get('reason'), s))
     w = warnings(me, active(stale))
     if w:
         print('WARNINGS:')
@@ -342,11 +337,12 @@ def _beat(a, d, stale):
 
 # ---- check: a worktree's one writer, or a CONTEXT-CHECK answer
 def _check(a, d, stale):
+    from bossy.lib import usage
     if a['decision']:
         if not a['ctx'] or not a['reason']:
             print('usage: board check -Decision continue|handoff -Reason <why> -Ctx <key> [-Session <token>]')
             return 2
-        cr = _n(f'{US}:set_ctx_check')(a['ctx'], a['decision'], a['reason'], osp.join(d, f"{a['session']}.json") if a['session'] else '')
+        cr = usage.set_ctx_check(a['ctx'], a['decision'], a['reason'], osp.join(d, f"{a['session']}.json") if a['session'] else '')
         util.emit(cr)
         return 1 if str(cr or '').startswith('board check: no ') else 0
     if not a['worktree']:
@@ -432,6 +428,7 @@ def _leave(a, d, stale):
         return _leave_stopped(a, every)
     s, agent, run = a['session'], a['agent'], a['run']
     mine = [e for e in every if e.get('agent') == agent and e.get('status') != 'left' and (not run or e.get('run') == run)] if not s and agent else []
+    from crafty.lib import supervise_report, wt_pool
     if mine and not a['force']:   # token lost: the agent's newest live row
         s = sorted(mine, key=lambda e: (util.holder_alive(e) is not False, str(e.get('beat') or '')), reverse=True)[0]['session']
     elif a['force'] and not s:   # else a gone / quiet one
@@ -439,15 +436,16 @@ def _leave(a, d, stale):
         g = [e for e in mine if util.holder_alive(e) is False or e.get('session') not in act]
         s = g[0]['session'] if g else ''
     elif not s and not agent:
-        s = _n(f'{REP}:find_caller_session')()
+        s = supervise_report.find_caller_session()
     f = osp.join(d, f'{s}.json')
+    from bossy.lib import outcomes, supervise_resources
     if not s or not osp.exists(f):
-        lm = _n(f'{OUT}:leave_miss')(s, agent, run, a['force'], every, stale)
+        lm = outcomes.leave_miss(s, agent, run, a['force'], every, stale)
         util.emit(lm.get('text'))
         return int(lm.get('code') or 0)
     paused, handoff = a['status'] == 'paused', a['handoff']
     if not a['force'] and not paused:
-        ck = _n(f'{OUT}:leave_check')(f)
+        ck = outcomes.leave_check(f)
         if ck:
             util.emit(ck)
             return 1
@@ -465,11 +463,8 @@ def _leave(a, d, stale):
     la, lr = left.get('agent', ''), str(left.get('run') or '')
     cf = paths.checkpoint_file(la, lr)
     if not paused:   # a handoff: the estimate was too low
-        try:
-            from _kit import params
-            params.add_spend_obs(left, 'short' if handoff else 'ok')
-        except NotImplementedError:
-            pass
+        from _kit import params
+        params.add_spend_obs(left, 'short' if handoff else 'ok')
     if not paused and not handoff and osp.exists(cf):   # next join starts fresh
         try:
             with jsonio.locked(cf):
@@ -484,14 +479,14 @@ def _leave(a, d, stale):
                         if p.get('agent') and p['agent'] != la and str(p.get('holder') or '') == la and p.get('holderPid')
                         and str(p['holderPid']) == str(left.get('holderPid') or '')})
     if not paused and not handoff and not twin:   # paused / handed off: successor keeps them
-        util.emit(_n(f'{SR}:release_agent')([la] + by_holder, f'left the board ({s})', s))
+        util.emit(supervise_resources.release_agent([la] + by_holder, f'left the board ({s})', s))
     if not paused:   # shells, queued wt leases die with it
         try:
-            _n(f'{SR}:stop_left_shells')(left)
+            supervise_resources.stop_left_shells(left)
         except Exception:
             pass
         if not twin:
-            _n('crafty.lib.wt_pool:remove_pool_waits')(la)
+            wt_pool.remove_pool_waits(la)
     if paused:   # poll-ok: local pause record, bounded by -Wait minutes
         until = time.time() + a['wait'] * 60
         pz = util.active_pause(lr)
@@ -518,7 +513,8 @@ def _msg(a, d, stale):
     if not (agent and to and text):
         print(f"usage: board msg -Agent <me> | -Session <token> -To <id> -Text '<message>' [-Kind {'|'.join(MSG_KINDS)}] [-Ref <id>]")
         return 2
-    to = _n(f'{TI}:resolve_agent_alias')(to)
+    from crafty.lib import supervise_report, task_items
+    to = task_items.resolve_agent_alias(to)
     if kind not in MSG_KINDS:
         print(f"board msg: -Kind '{kind}' unknown ({', '.join(MSG_KINDS)})")
         return 2
@@ -530,7 +526,7 @@ def _msg(a, d, stale):
     if ids and to not in ids:
         print(f"board msg: {to} is a type: to {', '.join(ids)}")
         return 2
-    r = _n(f'{REP}:send_board_msg')(agent, to, text, kind, a['ref'])
+    r = supervise_report.send_board_msg(agent, to, text, kind, a['ref'])
     to = r if isinstance(r, str) and r else to   # $script:KitMsgTo: the resolved target
     held = any(e.get('agent') == to for e in act)
     print(f"sent to {to}{'' if held else ' (not on the board now: it reads it when it joins)'}")
@@ -541,10 +537,11 @@ def _inbox(a):
     if not a['agent']:
         print('usage: board inbox -Agent <me> [-All]')
         return 2
-    if not osp.exists(_n(f'{REP}:inbox_file')(a['agent'])):
+    from crafty.lib import supervise_report
+    if not osp.exists(supervise_report.inbox_file(a['agent'])):
         print('inbox: empty')
         return 0
-    show = list(_n(f'{REP}:read_inbox_new')(a['agent'], all_=a['all']) or [])
+    show = list(supervise_report.read_inbox_new(a['agent'], all_=a['all']) or [])
     util.emit(show or 'inbox: nothing unread')
     return 0
 
@@ -588,6 +585,7 @@ def release(agent: list = None, reason='agent finished'):
     ids = config.split_list(agent or [])
     if not ids:
         cli.stop('usage: bossy.py release -Agent <id>[,<id>] [-Reason <why>]')
-    out = list(_n(f'{SR}:release_agent')(ids, reason) or [])
+    from bossy.lib import supervise_resources
+    out = list(supervise_resources.release_agent(ids, reason) or [])
     util.emit(out)
     return 1 if any(re.search(r': FAILED ', str(x)) for x in out) else 0

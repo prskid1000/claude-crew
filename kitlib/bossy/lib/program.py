@@ -59,8 +59,8 @@ def param(action: Literal['show', 'history', 'learn', 'pin', 'unpin', 'freeze', 
         for f in params.learn() or []:
             print(f"[{f.get('level')}] {f.get('what')} -> {f.get('action')}")
         return 0
-    from bossy.lib import util
-    o = util.need('bossy.lib.outcomes:param_verb')(action, key, value, context, json_) or []
+    from bossy.lib import outcomes
+    o = outcomes.param_verb(action, key, value, context, json_) or []
     o = [o] if isinstance(o, str) else list(o)   # -Json: one JSON text, never its characters
     for line in o:
         print(line)

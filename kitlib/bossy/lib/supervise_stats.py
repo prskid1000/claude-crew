@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers live in supervise_resources (`write_
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22 helpers · L142 gate · L253 waits · L341 cpu · L464 writes (owner 2026-11-18 · L1344 flags · L1400 shells ·
-  L1556 parity + faults · L1640 cards · L3533 page assets
+  L1556 parity + faults · L1640 cards · L3527 page assets
 """
 import datetime, html, json, os, re, sys, time
 import os.path as osp
@@ -2034,7 +2034,6 @@ def stack_bar(parts, mx, aria, unit='GB'):
 
 def machine_top(h, gs, nw, mem_pct, mem_free, total_gb, floor):
     """Render Machine section summary tiles and RAM breakdown stacked bar."""
-    from bossy.lib import util
     gs, nw, j, st = gs or {}, nw or {}, h.j or {}, h.st or {}
     fr0 = min(num(total_gb), num(mem_free))
     fa = max(0.0, fr0 - floor)
@@ -2046,12 +2045,14 @@ def machine_top(h, gs, nw, mem_pct, mem_free, total_gb, floor):
     gq = round(num(gs.get('queued'))) if gs else round(num(nw.get('gq')))
     gw = num(gs.get('waitMax')) if gs else num(nw.get('gw'))
 
-    def opt(name):
+
+    def opt(fn):
         try:
-            return util.need(name)()
-        except Exception:   # not ported or no models config: no tile
+            return fn()
+        except Exception:   # no models config: no tile
             return None
-    lms, roc = opt('crafty.lib.local_model:local_model_seats'), opt('crafty.lib.local_model:run_on_counts')
+    from crafty.lib import local_model
+    lms, roc = opt(local_model.local_model_seats), opt(local_model.run_on_counts)
     mp = num(mem_pct) if mem_pct is not None else None
     ts = [{'v': fm(mem_pct), 'u': '%', 'l': 'RAM used', 't': 'act' if mp is not None and mp >= 90 else ('watch' if mp is not None and mp >= 75 else None)},
           {'v': round(num(gs.get('running'))) if gs else fm(nw.get('gr')), 'l': 'builds running'}, {'v': gq, 'l': 'builds queued', 't': 'watch' if gq >= 6 else None},
@@ -2117,12 +2118,9 @@ def _max0(vs):
 
 
 def lane_id(name):
-    """ConvertTo-KitLaneId (crafty wt-pool): an old lane id -> today's; not ported yet -> the name."""
-    from bossy.lib import util
-    try:
-        return util.need('crafty.lib.wt_pool:lane_id')(name)
-    except NotImplementedError:
-        return name
+    """ConvertTo-KitLaneId (crafty wt-pool): an old lane id -> today's."""
+    from crafty.lib import wt_pool
+    return wt_pool.lane_id(name)
 
 
 def shown_name(kind, name, topic='', role=''):
@@ -2137,12 +2135,8 @@ def shown_name(kind, name, topic='', role=''):
 
 
 def _flag_cells(f, fill=False):
-    from bossy.lib import util
-    try:
-        return util.need('crafty.lib.supervise_report:flag_cells')(f, fill)
-    except NotImplementedError:   # crafty not merged yet: kind only
-        return {'kind': flag_kind(str(f.get('what') or ''), f.get('kind') or ''), 'who': f.get('who') or ('coordinator' if fill and f.get('level') in ('ACT', 'WATCH') else None),
-                'age': f.get('age'), 'problem': f.get('problem') or f.get('what'), 'action': f.get('next') or f.get('action')}
+    from crafty.lib import supervise_report
+    return supervise_report.flag_cells(f, fill)
 
 
 _ICONS = {'run': "<path fill=currentColor stroke=none d='M5 3.2v9.6L12.8 8z'/>",

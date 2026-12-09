@@ -2,12 +2,12 @@
 staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running · 2 usage.
-Sections: L13 timing · L95 shape · L192 migrations · L249 schedule · L394 watch"""
+Sections: L13 timing · L96 shape · L193 migrations · L250 schedule · L399 watch"""
 import datetime, glob, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
 from bossy.lib import util
-from bossy.lib.deploys import _dk, _pg, _c, _ls, _repos
+from bossy.lib.deploys import _c, _ls, _repos
 
 
 # ---- timing: past runs of a deploy row
@@ -43,7 +43,8 @@ def history(repo, row, runs=None):
     """Fetch green deploy-branch CI runs from host (cached) merged with local timing records, newest first."""
     runs = runs or int(util.fparam('deploy.schedule.historyRuns'))
     out, seen = [], set()
-    if row.get('branch') and _dk('deploy_kind')(row) in ('ci-job', 'branch-mr'):
+    from pokey.lib import deployed
+    if row.get('branch') and deployed.deploy_kind(row) in ('ci-job', 'branch-mr'):
         cf = osp.join(paths.kit_path('cache', create=True), 'deploy-timings.json')
         cache = jsonio.read_json(cf) if osp.exists(cf) else None
         cache = cache if isinstance(cache, dict) else {}
@@ -67,7 +68,7 @@ def history(repo, row, runs=None):
             except OSError:
                 pass
     since = util.now() - datetime.timedelta(days=util.fparam('deploy.schedule.historyDays'))
-    ci = _dk('deploy_kind')(row) in ('ci-job', 'branch-mr')
+    ci = deployed.deploy_kind(row) in ('ci-job', 'branch-mr')
     for t in log.read_log(['deploy-log'], since):   # a hand-marked finish times the person, not the deploy; no CI: only deploy run's own clock
         if t.get('measured') is False or (not ci and not t.get('measured')):
             continue
@@ -254,7 +255,8 @@ def _f(v):
 
 def manual_why(d):
     """Why only a person deploys this deploys[] row ('' = an agent can): its kind has no deploy verb, or it would only wait for a person."""
-    kd = _dk('deploy_kind')(d)
+    from pokey.lib import deployed
+    kd = deployed.deploy_kind(d)
     if kd in ('ci-job', 'branch-mr', 'tag') or ((d.get('command') or {}).get('deploy') and kd != 'command'):
         return ''
     if kd == 'manual' or (kd == 'awsStack' and not d.get('template')):
@@ -269,7 +271,8 @@ def up_to_date(rp, d):
     co, src, br = str(rp.get('checkout') or ''), str((_ls(d.get('from')) or [rp.get('target') or ''])[0]), str(d.get('branch') or '')
     if not co or not src or not osp.isdir(co):
         return ''
-    if br and _dk('deploy_kind')(d) in ('ci-job', 'branch-mr'):
+    from pokey.lib import deployed
+    if br and deployed.deploy_kind(d) in ('ci-job', 'branch-mr'):
         r = util.git('rev-list', '--count', f'origin/{br}..origin/{src}', cwd=co)
         return f'origin/{br} already holds origin/{src}' if not r.code and r.out.strip() == '0' else ''
     r = util.git('log', '-1', '--format=%cI', f'origin/{src}', cwd=co)
@@ -278,7 +281,7 @@ def up_to_date(rp, d):
         (l.get('event') == 'timing' and l.get('repo') == rp.get('name') and l.get('status') == 'success')
         or (l.get('event') == 'record' and any(_c(m).split('!')[0].split('/')[-1] == rp.get('name') for m in _ls(l.get('mrs')))))]
     try:
-        ld = _dk('run_deploy_kind')(d, 'lastDeploy', {'repo': host.host_project(rp['name'], raw=True), 'name': str(rp['name'])}) or {}
+        ld = deployed.run_deploy_kind(d, 'lastDeploy', {'repo': host.host_project(rp['name'], raw=True), 'name': str(rp['name'])}) or {}
         last.append(offset(ld.get('at')) if isinstance(ld, dict) else None)
     except Exception:
         pass
@@ -298,7 +301,8 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
     except ValueError as e:
         print(f'deploy schedule: {e}; nothing scheduled')
         return 2
-    covers = _pg('deploy_pin_covers') if sp else None
+    from crafty.lib import process_gates
+    covers = process_gates.deploy_pin_covers if sp else None
     sp_out = [m for m in mrs if m and sp and not covers(sp, str(m))]
     if sp_out or (sp.get('pinned') and not sp.get('commit') and not mrs):
         print(f"deploy schedule: word {decision} is pinned{', does not cover ' + ', '.join(sp_out) if sp_out else ': pass -Mrs <the refs it covers>'}; nothing scheduled")
@@ -316,6 +320,7 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
             return 2
         edges[f'{host.repo_name(c)}|{host.repo_name(p)}'] = k
     items, left_out = [], []   # left out: manual (a person deploys it, it gates nothing) or up to date (nothing to deploy)
+    from pokey.lib import deployed
     for rp in _repos():
         if want and str(rp.get('name')) not in want:
             continue
@@ -328,7 +333,7 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
             t = timing(str(rp['name']), d)
             items.append({'name': nm, 'repo': str(rp['name']), 'target': str(d['target']),
                           'branch': str(d.get('branch') or ''), 'from': str((_ls(d.get('from')) or [rp.get('target') or ''])[0]), 'checkout': str(rp.get('checkout') or ''),
-                          'kind': _dk('deploy_kind')(d), 'role': str(rp.get('role') or ''), 'rowAfter': _ls(d.get('after')), 'lock': str(d.get('lock') or ''),
+                          'kind': deployed.deploy_kind(d), 'role': str(rp.get('role') or ''), 'rowAfter': _ls(d.get('after')), 'lock': str(d.get('lock') or ''),
                           'mrs': mr_of.get(str(rp['name']), []), 'n': t['n'], 'p50': t['p50'], 'p90': t['p90'], 'min': t['min'], 'build': t['build'], 'deploy': t['deploy'],
                           'basis': t['basis'], 'job': str(d.get('job') or ''), 'after': [], 'strict': [], 'why': {}, 'status': 'pending'})
     lo_lines = [f"{'MANUAL, owner' if x['manual'] else 'UP-TO-DATE'} {x['name']} -> {x['target']}: {x['why']}"
@@ -449,6 +454,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
                 out.append(f"HELD {x['name']}: its producer {bad} failed (never started past it)")
                 held(x['name'])
     go, polls = [], 0
+    from crafty.lib import process_gates
     while polls == 0 or time.time() <= end:   # do-while: one poll even at -WaitMinutes 0
         polls += 1
         for i in [i for i in doc['items'] if i.get('status') == 'running' and i.get('branch') and i.get('kind') in ci]:
@@ -498,7 +504,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
         live = [x for x in run_l if x.get('branch') and x.get('kind') in ci]
         if go or not live or out or time.time() > end:
             break
-        _pg('wait_backoff')(bk, pq, 30, end)   # epoch seconds (a datetime crashed it: datetime minus float)
+        process_gates.wait_backoff(bk, pq, 30, end)   # epoch seconds (a datetime crashed it: datetime minus float)
     for i in go:
         how = (f"merge -Repo {i['checkout']} -To {i['target']} -Mr{' -Commit ' + doc['pin'] if doc.get('pin') else ''}" if i.get('kind') in ci else f"run -To {i['target']} -Repo {i['repo']}")
         out.append(f"START {i['name']} -> {i['target']} now ({i.get('wait') or 'no gate'}): bossy.py deploy {how}{' -Mrs ' + ','.join(i['mrs']) if i.get('mrs') else ''}"

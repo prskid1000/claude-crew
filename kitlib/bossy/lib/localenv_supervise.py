@@ -4,9 +4,9 @@ status -Json (never the env's state files) except the controller beat (status wa
 Hooks (bossy.lib.hooks): supervise_prefetch_local_env, supervise_guard_local_env, supervise_flags_local_env (sw = the Sweep: now,
 state, within, deadline), pause_local_env (bossy.py pause), cpu_groups_local_env, status_wait_local_env (status rows).
 Usage: imported by the hooks, no CLI. Exit codes: none (library).
-Sections: L19 helpers · L61 logs · L140 rows · L196 pause · L213 spike · L279 status · L597 waits · L619 cpu
+Sections: L19 helpers · L61 logs · L140 rows · L196 pause · L213 spike · L279 status · L590 waits · L612 cpu
 """
-import datetime, json, os, re, socket, subprocess, sys, time
+import datetime, json, os, re, socket, subprocess, time
 import os.path as osp
 
 from _kit import config, jsonio, log, paths, proc
@@ -383,24 +383,17 @@ def dep_source_flags():
         for src in (s for s in srcs if not osp.exists(s)):
             out.append(_watch(f"DEP SOURCE MISSING: {rc.get('name')} {src} (kit.local.json repos[].linkFrom / linkFromByTarget): wt new of that target fails",
                               'create it (git worktree add --detach <path> origin/<target> + frozen-lockfile install) or fix kit.local.json; envy.py doctor names the lanes it blocks'))
-    try:
-        un, fmt = util.need('crafty.lib.wt_pool:dep_stores_unnamed'), util.need('crafty.lib.wt_pool:format_dep_store')
-    except NotImplementedError:
-        return out
-    for o in un():
-        out.append(_watch(f'DEP STORE UNNAMED: {fmt(o)}', 'Name it in kit.local.json repos[].linkFromByTarget (crafty configuration.md "Dependency stores"): worktrees link into it, never delete it.'
+    from crafty.lib import wt_pool
+    for o in wt_pool.dep_stores_unnamed():
+        out.append(_watch(f'DEP STORE UNNAMED: {wt_pool.format_dep_store(o)}', 'Name it in kit.local.json repos[].linkFromByTarget (crafty configuration.md "Dependency stores"): worktrees link into it, never delete it.'
                           if o.get('links') else 'Nothing names or links it: name it in kit.local.json, or delete it by hand when no run is live.'))
     return out
 
 
 def _background(name, skill, a):
     """Invoke-KitBackground (crafty supervise-report): the last finished run's lines, a fresh run behind; [] until it is ported."""
-    try:
-        bg = util.need('crafty.lib.supervise_report:background_call')
-    except NotImplementedError as e:
-        print(f'localenv_supervise: {e}', file=sys.stderr)
-        return []
-    return [str(x) for x in (bg(name, kit_cmd(skill), a) or [])]
+    from crafty.lib import supervise_report
+    return [str(x) for x in (supervise_report.background_call(name, kit_cmd(skill), a) or [])]
 
 
 def _known(sw):

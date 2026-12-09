@@ -2,7 +2,7 @@
 Usage: bossy.py report -Run <id> [-Detail] [-Stopped] [-Json] [-Session] · audit [-Run <run | wf id>] [-Agent] [-Task] [-Since 2h|3d|<time>] [-Last N] [-All] [-Json]
 Library: wave_report(run, session='', stopped=False) -> the wave dict (written to waves/<run>.json) or None (track reads it).
 Exit codes: 0 ok · 1 workflow not found.
-Sections: L13 report · L190 audit"""
+Sections: L13 report · L192 audit"""
 import json, re
 import os.path as osp
 
@@ -44,7 +44,8 @@ def wave_report(run, session='', stopped=False):
     label = {e.get('agentId'): e.get('label') for e in ev if e.get('type') == 'started'}
     started = [e for e in ev if e.get('type') == 'started']
     done_ids = [e.get('agentId') for e in ev if e.get('type') == 'result']
-    running = [] if run in (util.need('bossy.lib.supervise:finished_runs')() or []) else [s.get('label') for s in status.journal_running(started, done_ids)]
+    from bossy.lib import supervise
+    running = [] if run in (supervise.finished_runs() or []) else [s.get('label') for s in status.journal_running(started, done_ids)]
     cut0 = running if stopped else []
     if stopped:
         running = []
@@ -180,8 +181,9 @@ def report(*, run, session='', json_=False, detail=False, stopped=False):
         lr = lr if isinstance(lr, dict) else {}
         print(f"--- learn: {lr.get('signals')} signal(s); lessons: {len(lr.get('lessonsChanged') or [])}")
     print(f"saved: {osp.join(paths.kit_path('waves'), run + '.json')}" if detail else f'(full: -Detail or waves\\{run}.json)')
+    from bossy.lib import outcomes
     if not running:
-        due = util.need('bossy.lib.outcomes:retro_due')(run_finished=True)
+        due = outcomes.retro_due(run_finished=True)
         if due:
             print(f'ACT  retro due ({due}): /tidy (E10)')
     return 0

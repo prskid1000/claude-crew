@@ -7,14 +7,14 @@ set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L21 helpers · L124 outcomes · L424 summary · L949 patterns · L1074 rules · L1383 retro due · L1412 tidy ·
-  L1813 collisions · L1845 decisions · L1932 run end · L2111 decision loops · L2553 params · L2662 ci tasks · L2776 planned ·
-  L2843 qa
+Sections: L21 helpers · L109 outcomes · L403 summary · L928 patterns · L1043 rules · L1353 retro due · L1382 tidy ·
+  L1776 collisions · L1809 decisions · L1895 run end · L2070 decision loops · L2515 params · L2624 ci tasks · L2729 planned ·
+  L2796 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
 
-from _kit import cli, config, jsonio, log, paths, proc
+from _kit import cli, config, host, jsonio, log, markdown, notes, os_, params, paths, proc
 from _kit.config import uniq as _uniq
 from bossy.lib import util
 
@@ -32,14 +32,6 @@ def _aware(v):
     if not isinstance(v, datetime.datetime) or v.replace(tzinfo=None) <= MIN.replace(tzinfo=None):
         return None
     return v if v.tzinfo else v.astimezone()
-
-
-def _opt(target, call=None):
-    """$opt / Get-Command: a function of another area's module, or None when it is not ported yet."""
-    try:
-        return util.need(target)
-    except NotImplementedError:
-        return None
 
 
 def _warn(msg):
@@ -93,20 +85,13 @@ def _lower_median(v):
     return s[(len(s) - 1) // 2] if s else None
 
 
-def _core(mod, name):
-    return util._core(mod, name)
-
-
 def _repo_name(n):
     """Map a repo alias or path to its configured repos[] name."""
-    fn = _core('host', 'repo_name')
-    return fn(n) if fn else n
+    return host.repo_name(n)
 
 
 def _add_obs(key, value, context='', result='ok'):
-    fn = _core('params', 'add_obs')
-    if fn:
-        fn(key, value, context, result)
+    params.add_obs(key, value, context, result)
 
 
 def _stamp(t=None):
@@ -140,13 +125,8 @@ def outcome_hours(frm, to):
 
 def bug_name(name):
     """Return the configured bug kind prefix (default '[Bug]')."""
-    fn = _opt('crafty.lib.task_items:bug_name')
-    if fn:
-        return fn(name)
-    kp = config.setting('tracker.kindPrefixes') or {}
-    p = next((str(v) for k, v in (kp.items() if isinstance(kp, dict) else []) if k.lower() == 'bug'), '') or str(config.setting('tracker.bugPrefix', '[Bug]') or '[Bug]')
-    n = re.sub(r'^[A-Z]{2,6}-[A-Z]{2,6}-\d{2,}(?:\.\d+)?\s+', '', str(name or '').lstrip())
-    return bool(p and n.lower().startswith(p.lower())) or bool(re.match(r'^\W*Bug\]', n))
+    from crafty.lib import task_items
+    return task_items.bug_name(name)
 
 
 def owner_answers():
@@ -168,13 +148,12 @@ def _args_raw(l):
 
 def workflow_run_names(u=None):
     """Collect every name workflow board agents join under (launch run, transcript folder, QA runDir, and usage ids)."""
+    from bossy.lib import usage
     if not u:
-        fn = _opt('bossy.lib.usage:read_usage_result')
-        if fn:
-            try:
-                u = fn()
-            except Exception:
-                u = None
+        try:
+            u = usage.read_usage_result()
+        except Exception:
+            u = None
     leaf = lambda p: osp.basename(str(p).rstrip('\\/')) if p else ''
     wf = {}
     for l in _json_files('launches', 'self-*.json'):
@@ -948,7 +927,6 @@ def outcome_lines(days=None):
 
 # ---- patterns: one topic, the same owner choice 3+ times, no contrary answer -> a standing rule proposal
 RULE_NEVER_GATES = ['deploy', 'rollback', 'secret', 'data', 'close', 'merge', 'premerge', 'plan']
-TIDY_COMMON = 'that this with from then when what they have were been into only also than after which there does fixed'.split(' ')
 _NEVER_RX = None
 
 
@@ -971,21 +949,12 @@ def rule_never_rx():
 
 def word_set(text):
     """Tokenize text into a normalized word set."""
-    fn = _core('markdown', 'word_set')
-    if fn:
-        return set(fn(text))
-    return {m for m in re.findall(r'[a-z][a-z0-9_-]{3,}', _s(text).lower()) if m not in TIDY_COMMON}
+    return set(markdown.word_set(text))
 
 
 def overlap(a, b):
     """Return the Jaccard similarity between two word sets."""
-    fn = _core('markdown', 'overlap')
-    if fn:
-        return fn(a, b)
-    if not a or not b:
-        return 0
-    i = len([w for w in a if w in b])
-    return i / (len(a) + len(b) - i)
+    return markdown.overlap(a, b)
 
 
 def topic_words(question):
@@ -1271,7 +1240,8 @@ _CREW_BY = r'^(coordinator|devy|checky|revy|kitty|briefy|rechy|datay|opsy|watchy
 
 def _new_name(kind, text, cap=20):
     """Generate a unique name for a task or log entry (crafty task_items)."""
-    return util.need('crafty.lib.task_items:new_name')(kind, text, cap=cap)
+    from crafty.lib import task_items
+    return task_items.new_name(kind, text, cap=cap)
 
 
 def _decide_ask(args):
@@ -1416,8 +1386,8 @@ def _cut(s, n=140):
 
 
 def digest_file(folder, t0):
-    nn = _opt('crafty.lib.task_items:new_name')
-    return osp.join(folder, f"{nn('digest', '', folder) if nn else 'digest-' + t0.strftime('%Y%m%d%H%M%S')}.md")   # digest, a tie digest-2
+    from crafty.lib import task_items
+    return osp.join(folder, f"{task_items.new_name('digest', '', folder)}.md")   # digest, a tie digest-2
 
 
 def _mr_repo(m):
@@ -1568,13 +1538,8 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
             raise RuntimeError(f"kitbag {' '.join(a[:2])} rc {r.code}: {o[-1] if o else ''}")
         return o
 
-    def opt(target, call):
-        fn = _opt(target)
-        return call(fn) if fn else [f"skip: {target.split(':')[-1]} not in this kit yet"]   # function from another kit change
-
     def learn():
-        fn = _core('params', 'learn')
-        return ['skip: dry run'] if dry_run else (_list(fn()) if fn else ['skip: Invoke-ParamLearn not in this kit yet'])
+        return ['skip: dry run'] if dry_run else _list(params.learn())
 
     def prune():
         r = proc.run_exe('git', ['-C', paths.KIT_DIR, 'worktree', 'prune', '-v'] + (['-n'] if dry_run else []), timeout=120)
@@ -1587,7 +1552,8 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
         l = ((r.out or '') + (r.err or '')).splitlines()
         return [x for x in l if x.startswith('kitbag lint:')] + [x for x in l if not x.startswith('kitbag lint:')][:10]   # count first
     run('param learn', learn)
-    run('cleanup', lambda: opt('bossy.lib.cleanup:cleanup', lambda fn: _list(fn(dry_run=dry_run))[:6]))
+    from bossy.lib import cleanup, kit_admin, supervise_resources, usage
+    run('cleanup', lambda: _list(cleanup.cleanup(dry_run=dry_run))[:6])
     run('worktree prune', prune)
     run('outcomes', lambda: ['skip: dry run'] if dry_run else [f'{update_outcomes()} new row(s)'])
     run('standing rules', lambda: ['skip: dry run'] if dry_run else _capture(lambda: standing_rules(propose=True)))
@@ -1607,7 +1573,7 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
         except ValueError:
             pass
     new = [x for x in sig if x.get('kind') != 'retired' and (_at(x.get('at')) or MIN) > since]
-    notes_all = (_opt('_kit.notes:load_all') or list)()   # a matched note: `note bump <id>`
+    notes_all = notes.load_all()   # a matched note: `note bump <id>`
     lessons = [{'skill': r, 'text': f"[{n['id']}] {n['body']}"} for n in notes_all if n['kind'] == 'lesson' for r in n['roles']]
     groups = sorted(signal_groups(new, lessons), key=lambda g: -g['n'])
     back = regressions(new, sig)
@@ -1618,8 +1584,7 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
     bld = by('builds', '^end$')
     env_f = by('env', 'fail')
     runs = sorted([r for r in _json_files('launches', 'self-*.json') if r.get('at') and (_at(r['at']) or MIN) > since], key=lambda r: _at(r['at']))
-    br_fn = _opt('bossy.lib.usage:board_runs')
-    b_runs = sorted([r for r in (_list(br_fn(since, all_=True, no_label=True)) if br_fn else []) if (_at(r.get('started')) or MIN) > since], key=lambda r: _at(r.get('started')))   # runs outside a workflow
+    b_runs = sorted([r for r in _list(usage.board_runs(since, all_=True, no_label=True)) if (_at(r.get('started')) or MIN) > since], key=lambda r: _at(r.get('started')))   # runs outside a workflow
     qd = paths.kit_path('qa-runs')
     qa = [osp.join(qd, x) for x in sorted(os.listdir(qd)) if osp.isdir(osp.join(qd, x)) and osp.getmtime(osp.join(qd, x)) > since.timestamp()] if osp.isdir(qd) else []
     lint_out = ' '.join(next((s['out'] for s in steps if s['step'] == 'lint'), []))
@@ -1633,7 +1598,7 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
     failed = [s for s in steps if s['state'] == 'failed']
     pend = [n for n in notes_all if n['pending']]
     try:   # workflow steps that failed, stopped or waited, by type (owner 2026-12-05)
-        fg = step_failure_groups(((_opt('bossy.lib.usage:read_usage_result') or dict)() or {}).get('runs'), since)
+        fg = step_failure_groups((usage.read_usage_result() or {}).get('runs'), since)
     except Exception as ex:
         fg = [{'result': 'fail', 'sig': f'step grouping failed: {_cut(ex, 100)}', 'n': 0, 'kinds': '', 'roles': '', 'repos': '', 'example': '', 'action': 'kit fix item: outcomes.py step_failure_groups'}]
     work = len(new) + len(deny) + len(errs) + len(back) + lp + len(failed) + len([x for x in oc if x.startswith('cause ')]) + len(srs) + len(pend) + len([g for g in fg if g['result'] != 'wait' and g['n']])   # owner waits are no work
@@ -1669,8 +1634,7 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
     part('Parity open cells (every gap without n/a, every fallback not accepted; a parity kitty closes them: supervise PARITY)', pn)
     part('Settings lifecycle (delete: kitty applies in the retro; merge / inline: one batched decide ask to the owner)', sl)
     part('Guard blocks', top(deny, lambda x: _cut(x.get('why'), 110)))
-    wt = _opt('bossy.lib.supervise_resources:wasted_trips')
-    part('Wasted round trips per agent (guard denies)', _list(wt(deny, [], 10)) if deny and wt else [])
+    part('Wasted round trips per agent (guard denies)', _list(supervise_resources.wasted_trips(deny, [], 10)) if deny else [])
     err_tx = lambda x: _cut(x.get('error'), 90) if x.get('error') else f"exit {_s(x.get('rc'))}, message on stderr only (not a crash)"
     part('Script errors (crash or usage)', top(errs, lambda x: f"{_s(x.get('script'))} {_s(x.get('verb'))}: {err_tx(x)}"))
     part('Failed / stopped / waited workflow steps by type (count · signature · step kinds · roles · repos · newest · one action)',
@@ -1687,12 +1651,11 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
         bl.append(f"{kname}: {len(g)}, {len([x for x in g if _s(x.get('code')) != '0'])} failed, p50 {_s(q[(len(q) - 1) // 2])} s, max {_s(q[-1])} s, wait max {_s(max(ws)) if ws else ''} s, peak max {_s(max(pk)) if pk else ''} GB")
     part('Builds per kind (gate)', bl)
     part('Local env failures', top(env_f, lambda x: f"{_s(x.get('event'))} {_s(x.get('env'))} {_s(x.get('service'))}".strip(), 8))
-    gap = _opt('crafty.lib.process_gates:qa_run_gap')
+    from crafty.lib import process_gates
     part('Runs since', [f"{r.get('run')} ({osp.basename(_s(r.get('script')))}) spent {_int(r.get('spent'))} of {_int(r.get('cap'))}" for r in runs[-15:]]
          + [f"{r.get('run')} ({r.get('kind')}, {_s(r.get('agents'))} agent(s), no workflow) spent {_s(r.get('spend'))}" for r in b_runs[-15:]]
-         + [f"QA {osp.basename(x)}{_s(gap(x)) if gap else ''}" for x in qa[-10:]])
-    ha = _opt('bossy.lib.kit_admin:health_lines_audit')   # Get-KitHealthLinesAudit only (area bossy)
-    audit = _list(ha()) if ha else []
+         + [f"QA {osp.basename(x)}{_s(process_gates.qa_run_gap(x))}" for x in qa[-10:]])
+    audit = _list(kit_admin.health_lines_audit())   # Get-KitHealthLinesAudit only (area bossy)
     part('Upkeep (no LLM)', [f"{s['step']}: {s['state']} ({_s(s['sec'])} s){': ' + _cut(' | '.join(s['out']), 400) if s['out'] else ''}" for s in steps] + audit)
     file = digest_file(paths.kit_path('retros', create=True), t0)
     with open(file, 'w', encoding='utf-8', newline='') as fh:
@@ -1829,8 +1792,9 @@ def select_open_collisions(collisions, delivered_at):
 
 def track_add_per_task(refs, bound):
     """Register MRs grouped by task id when track add omits -Task; emit NOTE for untagged MRs."""
-    task_of_mr = util.need('bossy.lib.track:task_of_mr')
-    run_track = util.need('bossy.lib.track:run_track')
+    from bossy.lib import track
+    task_of_mr = track.task_of_mr
+    run_track = track.run_track
     by = {r: task_of_mr(r) for r in refs}
     out = []
     un = [r for r in refs if not by[r]]
@@ -1883,10 +1847,9 @@ def publish_decisions(task, link=''):
     if not link:
         link = _s(((jsonio.read_state(paths.task_file(task)) or {}).get('decisions') or {}).get('link'))
     items = _list(decisions.decision_items(rows, link, task))
-    pc = _core('os_', 'prose_check')
-    if pc:   # warnings only: the records are the facts
-        pc('decisions', text='\n'.join(_s(i.get('text')) for i in items))
-    r = util.need('crafty.lib.task_items:set_task_checklist')(task, 'Decisions', items)
+    os_.prose_check('decisions', text='\n'.join(_s(i.get('text')) for i in items))   # warnings only: the records are the facts
+    from crafty.lib import task_items
+    r = task_items.set_task_checklist(task, 'Decisions', items)
     jsonio.update_task_index(task, lambda x: x.update(decisions={'rows': rows, 'link': link, 'publishedAt': _stamp()}))
     ok = len([i for i in items if i.get('done') and not re.search(r' → superseded by |^plan · ', _s(i.get('text')))])
     return f"PUBLISHED decisions of {task} ({ok} in force, {len([i for i in items if not i.get('done')])} open): {_s(r) if _s(r) else 'checklist updated'}"
@@ -1931,8 +1894,8 @@ def agent_branches(agent, run=''):
 
 # ---- run end: a closed run's board rows and leases, launch -Done, the launch -Self SUM
 def _launch_run_name(a):
-    fn = _opt('bossy.lib.launch:launch_run_name')
-    return _s(fn(a)) if fn else ''
+    from bossy.lib import launch
+    return _s(launch.launch_run_name(a))
 
 
 def close_run_rows(files, rows=False, by='launch -Done'):
@@ -1953,12 +1916,12 @@ def close_run_rows(files, rows=False, by='launch -Done'):
         return []
     wfs = _list(status.workflow_dirs())
     dir_of = lambda r: _s(r.get('wfDir')) if r.get('wfDir') else (next((w for w in wfs if osp.basename(_s(w)) == _s(r.get('runId'))), '') if r.get('runId') else '')
-    run_live = _opt('bossy.lib.supervise_resources:run_live')
     busy = []
+    from bossy.lib import supervise_resources
     for l in _json_files('launches'):
         if l.get('script') and not l.get('completed') and l.get('_file') not in [r['file'] for r in recs]:
             d = dir_of(l)
-            if (run_live(d, []) if run_live else False) if d else util.holder_alive(l) is True:
+            if supervise_resources.run_live(d, []) if d else util.holder_alive(l) is True:
                 busy += names_of(l)
     ends = [status.workflow_last_write(d) for d in [dir_of(r) for r in recs] if d and osp.exists(d)]
     end = _at(max(ends)) + datetime.timedelta(minutes=2) if ends else None
@@ -1983,20 +1946,16 @@ def close_run_rows(files, rows=False, by='launch -Done'):
         return out
     gs = [e.get('session') for e in gone]
     ids = [ag for ag in _uniq([e.get('agent') for e in gone]) if not any(x.get('agent') == ag and x.get('status') != 'left' and x.get('session') not in gs for x in allb)]
-    stop_left = _opt('bossy.lib.supervise_resources:stop_left_shells')
     for e in gone:
         try:
-            if stop_left:
-                stop_left(e)
+            supervise_resources.stop_left_shells(e)
         except Exception:
             pass
+    from crafty.lib import wt_pool
     if ids:
-        rpw = _opt('crafty.lib.wt_pool:remove_pool_waits')
         for ag in ids:
-            if rpw:
-                rpw(ag)
-        rel = util.need('bossy.lib.supervise_resources:release_agent')
-        out += _list(rel(ids, reason=f'run closed ({by})'))
+            wt_pool.remove_pool_waits(ag)
+        out += _list(supervise_resources.release_agent(ids, reason=f'run closed ({by})'))
     return out
 
 
@@ -2046,9 +2005,9 @@ def leave_check(row_file):
 def complete_launch_done(hit, files):
     """Finalize `launch -Done`: run stop-learn, mark launch records completed, and close run board rows (logs to stderr)."""
     say = lambda s: print(f'[launch] {s}', file=sys.stderr)
-    sl = _opt('bossy.lib.supervise_resources:stop_learn')
+    from bossy.lib import supervise_resources
     for h in hit:
-        for x in (_list(sl(h, 'launch -Done')) if sl else []):
+        for x in _list(supervise_resources.stop_learn(h, 'launch -Done')):
             say(x)
     for rid in _uniq([_s(h.get('runId')) for h in hit if not h.get('completed') and h.get('runId')]):   # once per run
         add_relaunch_obs(rid)
@@ -2152,10 +2111,6 @@ def decision_loops(events, d):
 
 
 # ---- launch tasks (launch -Self / -Tasks / -Check)
-def _ti(name):
-    return util.need(f'crafty.lib.task_items:{name}')
-
-
 PLAN_OPTS = ['A: Start — /buildy launches this plan as summarised', 'B: Change — say what; briefy reworks the plan and asks again']
 
 
@@ -2179,13 +2134,14 @@ def plan_gate(a, ask=False):
     pick = lambda x, k, w: bool(re.match(rf'(?i)\s*(?:{k}\s*(?:[:.)(—-]|$)|{w}\b)', _s(x.get('answer'))))
     yes = lambda x: x.get('status') == 'answered' and x.get('source') != 'rule' and not re.match(_CREW_BY, _s(x.get('by')), re.I) and pick(x, 'A', 'start')
     o, said = find(), ''
+    from bossy.lib import decide
     if ask and (not o or (o.get('status') == 'answered' and not yes(o))):
         import contextlib, io
         head = re.search(r'^\*\*Result:\*\* (.*?)\n\n', txt, re.M | re.S)
         with contextlib.redirect_stdout(io.StringIO()) as buf:
             for old in [x for x in _json_files('decisions') if x.get('gate') == 'plan' and x.get('status') == 'pending' and _s(x.get('item')).startswith(f'{run} plan ')]:
-                util.need('bossy.lib.decide:decide')('answer', id_=old['id'], answer='superseded: the plan summary changed', by='briefy')   # one open ask per run
-            util.need('bossy.lib.decide:decide')('ask', run=run, agent='briefy', item=item, gate='plan', recommend='A', options=list(PLAN_OPTS), question='Start this plan?',
+                decide.decide('answer', id_=old['id'], answer='superseded: the plan summary changed', by='briefy')   # one open ask per run
+            decide.decide('ask', run=run, agent='briefy', item=item, gate='plan', recommend='A', options=list(PLAN_OPTS), question='Start this plan?',
                                                  context=f"today: briefy planned {' '.join(head.group(1).split()) if head else 'the wave'}; summary {f}")
         o, said = find(), buf.getvalue().strip()
     g = {'file': f, 'id': (o or {}).get('id'), 'answer': _s((o or {}).get('answer')), 'by': _s((o or {}).get('by')), 'why': said}
@@ -2238,8 +2194,9 @@ def test_launch_tasks(a, file='', run_name=''):
     mode_bad = [f"TASKS REFUSED args: mode '{a['mode']}': buildy.js takes feature, bugfix or resume (re-render: devtools.py render wave-brief)"] if a.get('mode') and _s(a['mode']) not in ('feature', 'bugfix', 'resume') else []
     ids = _uniq([x for x in [util.norm_task(t) for g in _list(a.get('agents')) for t in [_s(g.get('task'))] + util.item_tasks(_s(g.get('items')))] if x])[:20]
     bd = osp.dirname(_s(a.get('brief'))) if a.get('brief') else ''
-    roll, items_fn, tri_fn = _opt('bossy.lib.task_rollup:task_rollup'), _opt('bossy.lib.task_rollup:update_task_items'), _opt('bossy.lib.task_rollup:read_triage')
     par, read, out = {}, 0, []
+    from bossy.lib import task_rollup
+    from crafty.lib import task_items
     for i in ids:
         try:
             t = tracker.get_task(i)
@@ -2249,21 +2206,21 @@ def test_launch_tasks(a, file='', run_name=''):
             continue
         read += 1
         p = _s(t.get('parent'))
-        il = _ti('items_label')()
-        gap = [g for g in _list(_ti('task_text_gaps')(t['name'], t.get('description'), subtask=True, bug=_ti('bug_task')(t))) if p or g in ('a description', il)]   # the owner's own task: Items only
+        il = task_items.items_label()
+        gap = [g for g in _list(task_items.task_text_gaps(t['name'], t.get('description'), subtask=True, bug=task_items.bug_task(t))) if p or g in ('a description', il)]   # the owner's own task: Items only
         if (jsonio.read_state(paths.task_file(i)) or {}).get('itemsSig'):   # a kit checklist
             gap = [g for g in gap if g != il]
         if gap:
-            lg = _ti('resolve_legacy_gap')(i, t, gap, file)
+            lg = task_items.resolve_legacy_gap(i, t, gap, file)
             if lg.get('line'):
                 out.append(lg['line'])
             gap, t = _list(lg.get('gap')), lg.get('t') or t
         if gap:
             out.append(f"TASKS REFUSED {i}: its description lacks {', '.join(gap)} (templates.md task-description): "
                        + (f"crafty.py tracker update {i} -Spec <json> (crafty.py 'task spec')" if p else f"crafty.py tracker scope -Task {i} -Add '**{il}:** <ids>' (the owner's text stays)"))
-        elif items_fn and not file:
+        elif not file:
             try:
-                out += _list(items_fn(i, t))
+                out += _list(task_rollup.update_task_items(i, t))
             except Exception as ex:
                 out.append(f'ITEMS {i} failed: {str(ex).splitlines()[0] if str(ex) else ""}')
         if not p or p in par:
@@ -2275,8 +2232,8 @@ def test_launch_tasks(a, file='', run_name=''):
         par[p] = 1
         if not (pt or {}).get('name') or '<!-- kit:delivery -->' in _s(pt.get('description')):
             continue
-        if roll and tri_fn and not file and bd and _list((tri_fn(bd) or {}).get('rows')):
-            roll(task=p, frm=bd, quiet=True)
+        if not file and bd and _list((task_rollup.read_triage(bd) or {}).get('rows')):
+            task_rollup.task_rollup(task=p, frm=bd, quiet=True)
             tracker.clear_memo(p)
             if '<!-- kit:delivery -->' in _s((tracker.get_task(p) or {}).get('description')):
                 continue
@@ -2335,17 +2292,18 @@ def new_area_tasks(a, run_name, rec_file):
         if t:
             by.setdefault(t, []).append(g)
     bd = osp.dirname(_s(a.get('brief'))) if a.get('brief') else ''
-    tri = _opt('bossy.lib.task_rollup:read_triage')
-    rows = _list((tri(bd) or {}).get('rows')) if bd and tri else []
+    from bossy.lib import task_rollup
+    rows = _list((task_rollup.read_triage(bd) or {}).get('rows')) if bd else []
     rc = {}
     brief = _s(a.get('brief'))
     if brief and osp.exists(brief):
-        tables = util.need('bossy.lib.task_rollup:md_tables')(jsonio.read_text(brief) or '')
+        tables = task_rollup.md_tables(jsonio.read_text(brief) or '')
         for tb in tables:
             if 'agent' in tb.get('head', []) and 'repos' in tb.get('head', []):
                 for r in tb.get('rows', []):
                     rc[_s(r.get('agent'))] = ', '.join(x.split('@')[0] for x in re.split(r'[,\s]+', _s(r.get('repos'))) if x.split('@')[0])
     mp, out = {}, []
+    from crafty.lib import task_items
     for t, gs in by.items():
         if len(gs) < 2:
             continue
@@ -2354,9 +2312,9 @@ def new_area_tasks(a, run_name, rec_file):
             out.append(f'AREA TASKS UNKNOWN {t}: not read from the tracker')
             continue
         known = (jsonio.read_state(paths.task_file(t)) or {}).get('areaTasks') or {}
-        nk = _ti('name_kind')(_s(pt.get('name')))
+        nk = task_items.name_kind(_s(pt.get('name')))
         nm = nk.get('rest', '')
-        kind = 'Bug' if _ti('bug_task')(pt) else nk.get('kind')
+        kind = 'Bug' if task_items.bug_task(pt) else nk.get('kind')
         h1 = ''
         if brief and osp.exists(brief):   # "# Wave brief: <name> <id>, <date>"
             head = next((l for l in (jsonio.read_text(brief) or '').splitlines()[:3] if re.match(r'^#\s', l)), '')
@@ -2449,14 +2407,16 @@ def add_area_subtask_track(task, area, refs, bound):
     for pk in ('OnMerged', 'HoldPromotion'):
         if pk in bound:
             ax[pk[0].lower() + pk[1:]] = bound[pk]
+    from crafty.lib import task_items
     try:
-        _ti('resolve_tracker_id')(sub)
+        task_items.resolve_tracker_id(sub)
         err = ''
     except Exception as ex:
         err = str(ex)
     if err:
         return [f'WARNING area subtask {sub} not tracked (the item is): {err}']
-    return _list(util.need('bossy.lib.track:run_track')('add', **ax))
+    from bossy.lib import track
+    return _list(track.run_track('add', **ax))
 
 
 def supervise_flags_area_tasks(auto_fix=False):
@@ -2518,7 +2478,8 @@ def find_area_task(pt, id_, title):
         if _s((x.get('spec') or {}).get('code')) == id_ and _s((x.get('spec') or {}).get('parent')) == _s(pt.get('id')) and live(osp.splitext(osp.basename(f))[0]):
             return osp.splitext(osp.basename(f))[0]
     mark = f'— {id_} '
-    nk = _ti('name_kind')
+    from crafty.lib import task_items
+    nk = task_items.name_kind
     for p in par:
         tracker.clear_memo(p)   # a sibling area made in this launch is not in an older read
         subs = [s for s in _list((tracker.get_task(p) or {}).get('subtasks')) if s.get('id') and _s(s['id']) != _s(pt.get('id'))]
@@ -2541,7 +2502,8 @@ def launch_tasks_verb(run='', args_file='', d=''):
     with open(osp.abspath(args_file), encoding='utf-8') as fh:
         raw = fh.read().lstrip('﻿').rstrip('\r\n')
     a = json.loads(raw)
-    sf = util.need('bossy.lib.launch:self_launch_file')('buildy.js', run, paths.fnv(raw))
+    from bossy.lib import launch
+    sf = launch.self_launch_file('buildy.js', run, paths.fnv(raw))
     if not osp.exists(sf):
         print(f'MISSING: no record {sf} (launch -Self first)')
         return 1
@@ -2662,16 +2624,7 @@ def param_verb(action, key='', value='', context='', json_=False):
 # ---- ci tasks: test-only tasks a CI job raised, closed by bossy.py track run once that job passes again
 def ci_word(w):
     """__CiWord: a vendor's job / run status -> success | skipped | canceled | failed | manual | scheduled | pending | running."""
-    fn = _core('host', 'ci_state')
-    if fn:
-        return fn(w)
-    w = _s(w).lower()
-    for rx, v in ((r'^(success|successful|succeeded|neutral|passed)$', 'success'), (r'^(skipped|not_built|not_executed)$', 'skipped'), (r'^(cancel+ed|aborted|stopped)$', 'canceled'),
-                  (r'^(fail|failure|failed|error|errored|broken|infrastructure_fail|timed_out|action_required|startup_failure|unstable|partiallysucceeded)$', 'failed'),
-                  (r'^(manual|paused|blocked|waiting)$', 'manual'), (r'^scheduled$', 'scheduled'), (r'^(pending|queued|created|notstarted|postponed)$', 'pending')):
-        if re.match(rx, w):
-            return v
-    return 'running'
+    return host.ci_state(w)
 
 
 def ci_task(task):
@@ -2778,8 +2731,8 @@ _PLAN = {'recs': None, 'done': {}, 'stale': {}}
 
 
 def _norm_ref(r):
-    fn = _opt('bossy.lib.track:norm_ref')
-    return fn(r) if fn else _s(r).strip().strip('\'"')
+    from bossy.lib import track
+    return track.norm_ref(r)
 
 
 def planned_areas(task_id, since=None, merged=False):

@@ -4,12 +4,12 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L21 helpers · L68 storage · L663 verb · L725 orphans · L874 starts · L930 logs
+Sections: L21 helpers · L66 storage · L661 verb · L720 orphans · L853 starts · L909 logs
 """
-import ctypes, datetime, json, os, re, subprocess, sys, threading, time
+import ctypes, datetime, json, os, re, subprocess, threading, time
 import os.path as osp
 
-from _kit import config, jsonio, locks, log, paths, proc
+from _kit import config, jsonio, locks, log, os_, params, paths, proc
 from _kit.leases import beat_minutes
 from bossy.lib import util
 
@@ -38,13 +38,11 @@ def fparam(key, default=0.0, context=''):
 
 
 def obs(key, value, context=''):
-    """Emit param observation (no-op when `_kit.params` is unavailable)."""
-    fn = util._core('params', 'add_obs')
-    if fn:
-        try:
-            fn(key, value, context)
-        except Exception:
-            pass
+    """Emit param observation (a failed write is ignored)."""
+    try:
+        params.add_obs(key, value, context)
+    except Exception:
+        pass
 
 
 def stamp(t=None):
@@ -712,29 +710,17 @@ def storage(*, drive='', since='24h', folders: bool = False, scan: bool = False)
             if e.get('drive') == d or e.get('event') == 'db-kill':
                 at = util.parse_at(e.get('at'))
                 print(f"  {at.astimezone().strftime('%m-%d %H:%M') if at else ''} {e.get('event')}: {'; '.join(e['lines']) if e.get('lines') else e.get('query')}")
+    from crafty.lib import wt_pool
     if folders:   # a disk audit reads who uses a store before it calls one an orphan
-        try:
-            ds, fmt = util.need('crafty.lib.wt_pool:dep_stores'), util.need('crafty.lib.wt_pool:format_dep_store')
-            for s in ds(links=True):
-                print(f'DEP STORE {fmt(s)}')
-        except NotImplementedError as e:
-            print(f'DEP STORE: {e}', file=sys.stderr)
+        for s in wt_pool.dep_stores(links=True):
+            print(f'DEP STORE {wt_pool.format_dep_store(s)}')
     return 0
 
 
 # ---- orphans: scratch DB servers and suspended git children whose launcher is gone (bossy.py cleanup)
 def sys_procs():
     """Get-SysProcs (full): [{id, ppid, name, cmd, created (aware datetime | None)}]."""
-    fn = util._core('os_', 'sys_procs')
-    if fn:
-        return [{'id': p.get('pid'), 'ppid': p.get('ppid'), 'name': p.get('name'), 'cmd': p.get('cmd') or '', 'created': util.parse_at(p.get('created'))} for p in fn()]
-    import psutil
-    out = []
-    for p in psutil.process_iter(['pid', 'ppid', 'name', 'cmdline', 'create_time']):
-        i = p.info
-        out.append({'id': i['pid'], 'ppid': i['ppid'], 'name': i['name'] or '', 'cmd': ' '.join(i['cmdline'] or []) if i.get('cmdline') else '',
-                    'created': datetime.datetime.fromtimestamp(i['create_time'], datetime.timezone.utc) if i.get('create_time') else None})
-    return out
+    return [{'id': p.get('pid'), 'ppid': p.get('ppid'), 'name': p.get('name'), 'cmd': p.get('cmd') or '', 'created': util.parse_at(p.get('created'))} for p in os_.sys_procs()]
 
 
 def _older(par, d):
@@ -760,14 +746,7 @@ def scratch_orphans(procs=None, at=None):
 
 def stop_process(pid):
     """Terminate process tree or process by PID cleanly."""
-    fn = util._core('os_', 'stop_process')
-    if fn:
-        return fn(pid)
-    import psutil
-    try:
-        psutil.Process(pid).kill()
-    except psutil.Error:
-        pass
+    return os_.stop_process(pid)
 
 
 def stop_scratch_orphans(dry_run=False):

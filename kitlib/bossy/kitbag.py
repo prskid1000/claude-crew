@@ -3363,7 +3363,7 @@ def cmd_prose(a):
     """kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] | --kinds; result-note <results.json> --fit <evidence dir> --code <CODE>: notes_fit first.
     --target (tracker, mr, ...): the code rule of an unlisted kind; --code-only: docs.<kind>.code findings alone (the code-rule assert)."""
     kinds, banned = writing_standards(KIT_DIR)
-    flags, files = parse_opts(a, {'--kind', '--fit', '--code', '--target'})
+    flags, files = parse_opts(a, ARGS['prose'][1])
     if '--kinds' in flags:
         for name, spec in kinds.items():
             print(f'{name:17} {spec["limits"]:32} {spec["purpose"]}')

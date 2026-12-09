@@ -3,7 +3,7 @@ the run budget, the stopped-run scan health / recover / resume read.
 Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Script <wf> ...; bossy.py budget [-Plan ..] [-Run <run>].
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / not recorded · 2 usage.
-Sections: L14 helpers · L42 budget · L102 names · L226 stopped · L361 run id · L404 launch"""
+Sections: L14 helpers · L38 budget · L101 names · L225 stopped · L359 run id · L402 launch"""
 import datetime, glob, json, os, re, struct
 import os.path as osp
 
@@ -31,10 +31,6 @@ def _dumps(o, ascii_=False):
     return json.dumps(o, ensure_ascii=ascii_, separators=(',', ':'))
 
 
-def _need(name):
-    return util.need(name)
-
-
 def _launches(create=True):
     return paths.kit_path('launches', create=create)
 
@@ -45,6 +41,7 @@ def plan_cap(plan, tool=''):
     ex = (jsonio.read_json(osp.join(paths.KIT_DIR, 'kitlib', 'crafty', 'kit.example.json')) or {}).get('budget') or {}
     cap, est, memo = 0, 0.0, {}
     rx = r'^\s*([\w-]+)(?:/([^:]*))?:(\d+)\s*$'
+    from bossy.lib import usage
     for p in [x for x in str(plan or '').split(',') if re.match(rx, x)]:
         m = re.match(rx, p)
         role, mod, n, has_m = m.group(1), m.group(2) or '', int(m.group(3)), '/' in p
@@ -52,9 +49,9 @@ def plan_cap(plan, tool=''):
         if ph:
             mod = str(config.setting(f'models.{ph.group(1)}', ph.group(2)))
         if has_m:
-            mod = _need('bossy.lib.usage:resolve_plan_model')(mod, tool)
+            mod = usage.resolve_plan_model(mod, tool)
             if mod not in memo:
-                memo[mod] = _need('bossy.lib.usage:budget')(tool=tool, model=mod).get('budget') or 0
+                memo[mod] = usage.budget(tool=tool, model=mod).get('budget') or 0
             cap += n * memo[mod]
         est += n * float(util.param('budget.estimate', float(_member(ex.get('estimate'), role) or 0), role) or 0)
     return {'cap': int(round(cap)), 'estimate': int(round(est)), 'perModel': memo}
@@ -63,20 +60,22 @@ def plan_cap(plan, tool=''):
 @cli.aliases(json_=['Json'])
 def budget(*, tool='', model='', window: int = 0, plan='', run='', json_=False, usage=False):
     """Compute and print multi-agent token/spend budget plan for a run wave."""
+    from bossy.lib import usage as usage_mod
     if usage:   # detached: a week's backlog (~150 s) once, then new lines only
-        _need('bossy.lib.usage:show_usage')(180, json_)
+        usage_mod.show_usage(180, json_)
         return 0
+    from crafty.lib import supervise_report
     if run:
         sfs = sorted([o for o in util.read_json_files(_launches(), 'self-*.json') if o.get('run') == run], key=lambda o: _at(o) or util.now(), reverse=True)
         if not sfs:   # outside a workflow (lib/usage.py)
-            r = list(_need('bossy.lib.usage:write_board_run_budget')(run, json_) or [])
+            r = list(usage_mod.write_board_run_budget(run, json_) or [])
             if r:
                 print(r[0])
             return r[-1] if r and isinstance(r[-1], int) else 0
         sf = sfs[0]
         wf = sf.get('wfDir') if sf.get('wfDir') and osp.exists(sf['wfDir']) else None
         if not wf:
-            t = _need('crafty.lib.supervise_report:find_transcript')(f"-Run '{run}' ", 'agent-*.jsonl')
+            t = supervise_report.find_transcript(f"-Run '{run}' ", 'agent-*.jsonl')
             wf = osp.dirname(t) if t else None
         from _kit import os_
         sp = [(os_.spend(f) or {}).get('spend') or 0 for f in sorted(glob.glob(osp.join(glob.escape(wf), 'agent-*.jsonl')))] if wf else []
@@ -85,7 +84,7 @@ def budget(*, tool='', model='', window: int = 0, plan='', run='', json_=False, 
         util.update_entry(sf['_file'], lambda j: {**j, 'wfDir': wf, 'spent': o['spent']})
         print(_dumps(o) if json_ else f"run {run}: spent {o['spent']} of the cap {o['cap']} ({o['agents']} agents; stop at {round(o['stopAt'] * 100)}%)")
         return 0
-    b = dict(_need('bossy.lib.usage:budget')(tool=tool, model=model, window=window))
+    b = dict(usage_mod.budget(tool=tool, model=model, window=window))
     if plan:
         c = plan_cap(plan, tool)
         b.update(cap=c['cap'], estimate=c['estimate'])
@@ -283,9 +282,10 @@ def stopped_runs_of(records, selfs, since, all_):
     alive = util.holder_alive
     for r in [r for r in records if r.get('runId') and not r.get('completed') and alive(r) is True]:   # a resumed run: live by its new record or folder
         live_ids[r['runId']] = True
+    from bossy.lib import supervise_resources
     for s in [s for s in selfs if s.get('wfDir') and not s.get('completed')]:
         sid = _leaf(str(s['wfDir']).rstrip('\\/'))
-        if not live_ids.get(sid) and _need('bossy.lib.supervise_resources:run_live')(str(s['wfDir']), []):
+        if not live_ids.get(sid) and supervise_resources.run_live(str(s['wfDir']), []):
             live_ids[sid] = True
     wf_of = lambda x: _leaf(str(x.get('wfDir') or '').rstrip('\\/'))
     for r in [r for r in records if not r.get('completed')]:
@@ -331,7 +331,8 @@ def stopped_runs_of(records, selfs, since, all_):
 
 def list_lines(hours=24, brief=False):
     """launch -List lines: stopped runs, then unpublished QA runs; the tail line unless brief."""
-    run_owner = _need('bossy.lib.sessions:run_owner')
+    from bossy.lib import sessions
+    run_owner = sessions.run_owner
     out = []
     for s in stopped_runs(hours=hours):
         ow = run_owner(s)
@@ -351,11 +352,8 @@ def list_lines(hours=24, brief=False):
 
 def orphan_qa(hours):
     """Get-OrphanQaItems (outcomes, area bossy part b): none while it is not ported (health's run lines stay)."""
-    try:
-        fn = _need('bossy.lib.outcomes:orphan_qa_items')
-    except NotImplementedError:
-        return []
-    return list(fn(hours=hours) or [])
+    from bossy.lib import outcomes
+    return list(outcomes.orphan_qa_items(hours=hours) or [])
 
 
 # ---- run id: from the launch -Self transcript, args hash first
@@ -417,17 +415,18 @@ def launch(*, run_id='', script='', args_json='', args_file='', run_dir='', sess
             return 1
     if self_:
         return _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_tasks)
+    from bossy.lib import outcomes, supervise_resources, usage
     if tasks:
-        _need('bossy.lib.outcomes:launch_tasks_verb')(run, args_file, d)
+        outcomes.launch_tasks_verb(run, args_file, d)
         return 0
     if check:   # the coordinator, before a /buildy launch
         if not args_file:
             print('usage: launch -Check -ArgsFile <args .json> [-Script testy.js]')
             return 2
-        util.emit(_need('bossy.lib.usage:add_launch_override')(args_file, _leaf(script) if script else ''))   # MODEL OVERRIDE: the file changed
+        util.emit(usage.add_launch_override(args_file, _leaf(script) if script else ''))   # MODEL OVERRIDE: the file changed
         if script and not _leaf(script).lower().startswith('buildy'):
             return 0
-        tl, rc = _need('bossy.lib.outcomes:test_launch_tasks')(None, file=args_file)   # was (file=..): a TypeError on every -Check
+        tl, rc = outcomes.test_launch_tasks(None, file=args_file)   # was (file=..): a TypeError on every -Check
         util.emit(tl)
         return rc
     if done:
@@ -448,11 +447,11 @@ def launch(*, run_id='', script='', args_json='', args_file='', run_dir='', sess
         f = osp.join(d, f'{safe(run_id)}.json')
         jsonio.write_state(f, rec)
         print(f'[launch] recorded {run_id} ({_leaf(script)}) -> {f}')
-        for x in _need('bossy.lib.supervise_resources:update_self_holder')(d, run_id, script) or []:
+        for x in supervise_resources.update_self_holder(d, run_id, script) or []:
             print(f'[launch] {x}')
         ln = launch_run_name(a)
         if ln:
-            util.emit(_need('bossy.lib.supervise_resources:pause_holds_for')(ln))
+            util.emit(supervise_resources.pause_holds_for(ln))
         return 0
     util.emit(list_lines(hours=hours, brief=brief))
     return 0
@@ -487,11 +486,12 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
     leaf, ad = _leaf(script), a if isinstance(a, dict) else {}
     rec = {'script': osp.join(paths.KIT_DIR, 'workflows', leaf), 'run': run, 'args': a, 'argsRaw': raw, 'runDir': run_dir or ad.get('runDir'),
            'fnv': got, 'at': paths.kit_stamp(), **(proc.holder() or {})}
+    from bossy.lib import outcomes, supervise_resources, testplan, usage
     if leaf.lower().startswith('buildy'):   # the owner's yes on briefy's plan summary (outcomes.plan_gate); supervise flags a run without
-        rec['planDecision'] = _need('bossy.lib.outcomes:plan_gate')(ad).get('id')
+        rec['planDecision'] = outcomes.plan_gate(ad).get('id')
     bud = None
     if plan:
-        c, b0 = plan_cap(plan), _need('bossy.lib.usage:budget')()
+        c, b0 = plan_cap(plan), usage.budget()
         bud = {'cap': c['cap'], 'estimate': c['estimate'], 'stopAt': b0.get('runStopAt'), 'handoffAt': b0.get('handoffAt'), 'plan': plan,
                'runMinutes': int(config.setting('budget.runMinutes', 0) or 0)}
         rec.update(cap=c['cap'], estimate=c['estimate'], stopAt=b0.get('runStopAt'), plan=plan)
@@ -499,7 +499,7 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
     if verify and not osp.exists(sf):
         print(f'MISSING: no record {sf}')
         return 1
-    wcf = _need('bossy.lib.usage:workflow_config')(a, leaf) or {}
+    wcf = usage.workflow_config(a, leaf) or {}
     rec['steps'] = {k: v for k, v in (wcf.get('steps') or {}).items() if k != 'refused'}   # the run's pinned settings: note inject --run, settings mode use (LIVE)
     if not verify:
         jsonio.write_state(sf, rec)
@@ -509,14 +509,14 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
     for sr in ((wcf.get('steps') or {}).get('refused') or []):   # the workflow stops before any agent
         print(f'STEPS REFUSED {sr}')
     if not verify:
-        util.emit(_need('bossy.lib.supervise_resources:pause_holds_for')(run))
+        util.emit(supervise_resources.pause_holds_for(run))
     if leaf.lower().startswith('buildy') and not no_tasks:   # TASKS REFUSED: buildy.js refuses; AREA TASK lines
-        tl = list(_need('bossy.lib.outcomes:format_launch_lines')(_need('bossy.lib.outcomes:launch_task_steps')(a, run, sf)) or [])
+        tl = list(outcomes.format_launch_lines(outcomes.launch_task_steps(a, run, sf)) or [])
         ln += tl
         util.emit(tl)
     if leaf.lower().startswith('testy'):
-        util.emit(_need('bossy.lib.testplan:launch_plan_lines')(a, rec['runDir']))
-    util.emit(_need('bossy.lib.outcomes:launch_sum')(ln))   # last: a relay cut short or re-worded (task lines too) is refused
+        util.emit(testplan.launch_plan_lines(a, rec['runDir']))
+    util.emit(outcomes.launch_sum(ln))   # last: a relay cut short or re-worded (task lines too) is refused
     return 0
 
 
@@ -566,5 +566,6 @@ def _launch_done(run_id, run, d, safe):
     if not files:
         print(f'[launch] no record for {run_id}{run} (nothing to mark)')
         return 0
-    _need('bossy.lib.outcomes:complete_launch_done')(hit, files)   # + the run's board rows left, their leases released
+    from bossy.lib import outcomes
+    outcomes.complete_launch_done(hit, files)   # + the run's board rows left, their leases released
     return 0

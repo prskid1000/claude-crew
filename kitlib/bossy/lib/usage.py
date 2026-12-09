@@ -6,14 +6,14 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L21 helpers · L131 usage · L421 runs · L565 pass · L986 page · L1287 context · L1924 context flags · L2159 waste ·
-  L2312 split · L2471 budget · L2667 handoffs · L2773 limits · L2823 workflow config · L2938 dead runs · L2951 reset
+Sections: L21 helpers · L131 usage · L421 runs · L565 pass · L979 page · L1282 context · L1919 context flags · L2148 waste ·
+  L2301 split · L2460 budget · L2654 handoffs · L2760 limits · L2810 workflow config · L2925 dead runs · L2938 reset
 """
 import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
 import os.path as osp
 from typing import Literal
 
-from _kit import adapters, cli, clock, config, fmt, jsonio, leases, locks, log, paths, proc
+from _kit import adapters, cli, clock, config, fmt, jsonio, leases, locks, log, os_, params, paths, proc, status
 from bossy.lib import util
 from bossy.lib.util import fparam, param, parse_at, read_json_files
 
@@ -563,13 +563,6 @@ def step_empty(r):
 
 
 # ---- pass: aggregate runs, steps, background agents, and coordinator sessions of the last `days` days
-def _status(name):
-    fn = util._core('status', name)
-    if not fn:
-        raise NotImplementedError(f'_kit.status.{name} (area core)')
-    return fn
-
-
 def _add(a, b, n):
     a, b = _l(a), _l(b)
     return [(_f(a[i]) if i < len(a) else 0.0) + (_f(b[i]) if i < len(b) else 0.0) for i in range(n)]
@@ -770,13 +763,13 @@ def get_usage(now=None, days=7, seconds=60.0):
                 ev = [x for x in ev if isinstance(x, dict)]
                 res = {x.get('agentId'): x.get('result') for x in ev if x.get('type') == 'result'}
                 failed = {str(x.get('agentId')) for x in ev if x.get('type') == 'failed'}
-                rec = _l(_status('workflow_records')(w.path, ev, launch))
+                rec = _l(status.workflow_records(w.path, ev, launch))
                 name = next((r.get('run') for r in rec if r.get('run')), None) or w.name
                 cap = next((r.get('cap') for r in rec if r.get('cap')), None)
                 spent = next((r.get('spent') for r in rec if r.get('spent')), None)
-                rst = _status('run_state')(w.path, rec, ev, now)
+                rst = status.run_state(w.path, rec, ev, now)
                 live = rst in ('running', 'stuck')
-                last_w = _status('workflow_last_write')(w.path)
+                last_w = status.workflow_last_write(w.path)
                 labels, no_res, rs = {}, {}, []
                 for s in (x for x in ev if x.get('type') == 'started'):
                     f = osp.join(w.path, f"agent-{s.get('agentId')}.jsonl")
@@ -1067,8 +1060,9 @@ def format_usage_html(u, h, runs_only=False):
     r_all = sum(_f(r.get('sum')) for r in roles)
     top = roles[0] if roles else None
     spend = None
+    from bossy.lib import supervise_stats
     if not runs_only:
-        heat = util.need('bossy.lib.supervise_stats:format_metric_heat')
+        heat = supervise_stats.format_metric_heat
         mdl = sorted((m for m in u.get('byModel') or [] if m), key=lambda m: -_f(m.get('sum')))[:3]
         w_by = waste_role_cells(waste_items(context_steps(u)))
         sp_rows = []
@@ -1190,7 +1184,8 @@ def format_usage_html(u, h, runs_only=False):
             return re.sub(r'<button type=button class=sa[^>]*>[^<]*</button>', '', t.replace("<tr class='f more'>", '<tr class=f>'))
         if not row_c or r.get('status') == 'running':
             return mk()
-        get_row, add_row = util.need('bossy.lib.dash_live:dash_row'), util.need('bossy.lib.dash_live:add_dash_row')
+        from bossy.lib import dash_live
+        get_row, add_row = dash_live.dash_row, dash_live.add_dash_row
         sk = f"steps|usage.py:{STEP_TABLE_VERSION}|{_dump(r.get('steps') or [])}"
         sh = get_row(row_c, sk)
         return add_row(row_c, sk, mk()) if sh is None else sh
@@ -1934,12 +1929,8 @@ def supervise_flags_context(auto_fix: bool = False, sw=None):
 
 def _resolve_learned(p, role):
     """Resolve-KitParam p for a role: the value only when learned or pinned (never the default)."""
-    fn = util._core('params', 'resolve')
-    if not fn:
-        return None
     try:
-        st = util._core('params', 'state')
-        rv = fn(p, None, role, st() if st else None)
+        rv = params.resolve(p, None, role, params.state())
     except Exception:
         return None
     rv = _l(rv)
@@ -2083,10 +2074,8 @@ def context_flags(steps, now, observe=False):
 
 
 def _obs(key, v, ctx=''):
-    fn = util._core('params', 'add_obs')
-    if fn:
-        with contextlib.suppress(Exception):
-            fn(key, v, ctx)
+    with contextlib.suppress(Exception):
+        params.add_obs(key, v, ctx)
 
 
 def add_context_norm_obs(ended):
@@ -2483,9 +2472,8 @@ def update_board_spend(active, board):
         tf1 = str(e.get('transcript') or '') or str((jsonio.read_json(osp.join(board, f"{e['session']}.json")) or {}).get('transcript') or '')
         sp1 = None
         if tf1:
-            fn = util._core('os_', 'spend')
             with contextlib.suppress(Exception):
-                sp1 = fn(tf1) if fn else None
+                sp1 = os_.spend(tf1)
         if not sp1 or (e.get('spend') is not None and abs(_f(sp1.get('spend')) - _f(e['spend'])) < 5000):
             continue
         e['spend'] = sp1.get('spend')
@@ -2547,8 +2535,7 @@ def model_override():
     if not m or not u or not re.match(r'^\d{4}-\d\d-\d\d', str(u)):
         return None
     end = parse_at(u)
-    pn = util._core('params', 'now')
-    n = parse_at(pn()) if pn else util.now()
+    n = parse_at(params.now())
     return {'model': m, 'until': end} if end and n < end else None
 
 
@@ -2766,7 +2753,7 @@ def handoff_by_workflow(hh):
     if not bt or (util.now() - bt).total_seconds() / 60 >= sm:
         return False
     own = [x for x in read_json_files(paths.kit_path('launches'), 'self-*.json') if re.match(r'^self-(buildy|testy)-', osp.basename(x.get('_file', ''))) and str(x.get('run')) == str(hh.get('run')) and not x.get('completed')]
-    lw = _status('workflow_last_write')(wd)
+    lw = status.workflow_last_write(wd)
     return bool(own) and (util.now() - parse_at(lw)).total_seconds() / 60 < sm
 
 
@@ -2776,7 +2763,7 @@ def usage_limits(hours=3, tail_bytes=65536):
     cut = clock.now() - datetime.timedelta(hours=hours)
     got = {}
     try:
-        wds = _l(_status('recent_workflow_dirs')(hours=hours))
+        wds = _l(status.recent_workflow_dirs(hours=hours))
     except NotImplementedError:   # core's Get-KitRecentWorkflowDirs not filled yet: <root>/*/subagents/workflows/* written in `hours`
         wds = [d for d in glob.glob(osp.join(glob.escape(transcript_root()), '*', 'subagents', 'workflows', '*')) if osp.isdir(d) and _mtime(d) > cut]
     for wd in wds:
@@ -2941,10 +2928,10 @@ def wave_dead(w):
     fr = _ext('bossy.lib.supervise:finished_runs')
     if fr and str(w.get('run')) in (fr() or []):
         return True
-    wd = next((d for d in _l(_status('workflow_dirs')()) if osp.basename(d if isinstance(d, str) else str(getattr(d, 'path', d))) == str(w.get('run'))), None)
+    wd = next((d for d in _l(status.workflow_dirs()) if osp.basename(d if isinstance(d, str) else str(getattr(d, 'path', d))) == str(w.get('run'))), None)
     if not wd:
         return False
-    lw = parse_at(_status('workflow_last_write')(wd))
+    lw = parse_at(status.workflow_last_write(wd))
     return bool(lw) and (util.now() - lw).total_seconds() / 60 >= 3 * fparam('supervise.stuckMinutes')
 
 

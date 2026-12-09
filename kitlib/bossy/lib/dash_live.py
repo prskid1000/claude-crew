@@ -3,12 +3,12 @@
 supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack; Runs' folded
 group bodies in runs-lz-<version>.js, one per group, loaded on first open: lazy_split, lz_shards, LZ_JS), the shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
-Sections: L15 collect · L97 json · L180 files · L448 rows · L505 live
+Sections: L15 collect · L89 json · L172 files · L442 rows · L499 live
 """
 import collections, json, os, re
 import os.path as osp
 
-from _kit import config, jsonio, paths
+from _kit import config, gate, jsonio, paths
 from bossy.lib import util
 
 
@@ -26,10 +26,9 @@ def _iso(v):
 
 def dash_live():
     """Assemble live board status rows and usage runs snapshot for the dashboard."""
-    board = util.need('bossy.lib.usage:board_live')
-    sel, res, cut = (util.need(f'bossy.lib.usage:{x}') for x in ('usage_since', 'read_usage_result', 'stats_cutoff'))
     keys = ('agent', 'type', 'run', 'area', 'transcript', 'joined', 'beat', 'spend', 'tool', 'session')
-    return {'boardLive': [{k: b.get(k) for k in keys} for b in board()], 'usage': sel(res(), cut())}
+    from bossy.lib import usage
+    return {'boardLive': [{k: b.get(k) for k in keys} for b in usage.board_live()], 'usage': usage.usage_since(usage.read_usage_result(), usage.stats_cutoff())}
 
 
 def runs_sources():
@@ -38,12 +37,7 @@ def runs_sources():
 
 
 def _avail_gb():
-    mem = util._core('gate', 'sys_mem')
-    avail = util._core('gate', 'gate_avail_gb')
-    if mem and avail:
-        return float(avail(mem()))
-    import psutil
-    return psutil.virtual_memory().available / 1024 ** 3
+    return float(gate.gate_avail_gb(gate.sys_mem()))
 
 
 def collect(sections='', out=''):
@@ -53,11 +47,9 @@ def collect(sections='', out=''):
         print(us)
         return 3 if str(us).startswith('SKIP') else 0
     pressure = os.environ.get('KIT_COLLECT_PRESSURE') == '1'
+    from crafty.lib import process_gates
     if not pressure:
-        try:
-            pressure = _avail_gb() < float(util.need('crafty.lib.process_gates:keep_free_gb')())
-        except NotImplementedError:
-            pressure = False   # the gate floor not ported yet: only the env switch counts
+        pressure = _avail_gb() < float(process_gates.keep_free_gb())
     if pressure:
         print('SKIP: memory pressure (under the gate floor)')
         return 3
@@ -305,8 +297,10 @@ def dash_shell():
 
 def write_dash_files(j, d, only=()):
     """Write a dashboard section file and shell HTML only when bytes changed -> `{files, bytes, dir}` (`only` filters sections)."""
-    fmt = util.need('bossy.lib.supervise_resources:format_supervise_html')
-    lane = util.need('crafty.lib.wt_pool:lane_text')
+    from bossy.lib import supervise_resources
+    fmt = supervise_resources.format_supervise_html
+    from crafty.lib import wt_pool
+    lane = wt_pool.lane_text
     pages = {}
     pt = fmt(j, pages, parts=True, only=list(only))
     dd = osp.join(d, 'supervise-data')

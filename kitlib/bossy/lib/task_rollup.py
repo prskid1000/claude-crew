@@ -11,24 +11,18 @@ the parent description between <!-- kit:delivery --> / <!-- kit:triage --> marke
 checklist (crafty task_items), one comment per milestone. No read while nothing local changed and track.rollupMinutes has not passed.
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 no item table in -From · 2 usage (cli.stop).
-Sections: L25 helpers · L78 triage · L156 render · L283 rollup · L542 items · L669 mrlinks · L726 markers · L767 close
+Sections: L25 helpers · L69 triage · L147 render · L274 rollup · L533 items · L662 mrlinks · L719 markers · L760 close
 """
 import datetime, json, os, re
 import os.path as osp
 
-from _kit import adapters, cli, config, host, jsonio, paths, tracker
+from _kit import adapters, cli, config, host, jsonio, markdown, paths, tracker
 from bossy.lib import util
 
 ITEMS_SIG_V = 'prune1'   # crafty task-items $KitItemsSigV: in every Items signature
 
 
 # ---- helpers: other areas' functions, refs, hashes
-def _ti(name):
-    """crafty task-items (crafty.lib.task_items) functions: set_task_checklist, item_holds, set_item_holds, held_note,
-    update_parent_items, sync_tracker_parent, items_label."""
-    return util.need(f'crafty.lib.task_items:{name}')
-
-
 def _first_line(e):
     return str(e).split('\n')[0]
 
@@ -43,11 +37,8 @@ def proj_path(repo):
 
 def track_refs(mrs):
     """Extract canonical MR ref strings tracked on a task."""
-    try:
-        nr = util.need('bossy.lib.track:norm_ref')
-    except NotImplementedError:
-        nr = str
-    return list(dict.fromkeys(nr(m) for m in (mrs or []) if m))
+    from bossy.lib import track
+    return list(dict.fromkeys(track.norm_ref(m) for m in (mrs or []) if m))
 
 
 def rollup_hash(text):
@@ -277,7 +268,7 @@ def delivery_data(rows, note, own=False):
 
 
 def format_doc(kind=None, data=None, many=None):
-    return util.need('_kit.markdown:format_doc')(kind, data, many)
+    return markdown.format_doc(kind, data, many)
 
 
 # ---- rollup: read (throttled), build, write on a diff
@@ -300,14 +291,11 @@ def deploy_index():
 def rollup_local_sig(ro, subs, tracking):
     """Compute cache signature over parent subtasks' local state to skip unchanged tracker reads."""
     lf = paths.kit_path('deploy-log')
-    try:
-        pa = util.need('bossy.lib.outcomes:planned_areas')   # holds and undelivered areas untick items
-    except NotImplementedError:
-        pa = None
     parts = []
+    from bossy.lib import outcomes
     for s in sorted(subs):
         tr = tracking.get(s) or {}
-        pl = ','.join(pa(s, tr.get('planReleased')) or []) if pa and tr else ''
+        pl = ','.join(outcomes.planned_areas(s, tr.get('planReleased')) or []) if tr else ''   # holds and undelivered areas untick items
         parts.append(f"{s}={','.join(tr.get('mrs') or [])}/{_ps(tr.get('done'))}/{_ps(tr.get('holdPromotion'))}/{pl}")
     parts.append(str(osp.getsize(lf)) if osp.exists(lf) else '')
     parts.append(json.dumps(ro.get('triage'), separators=(',', ':')) if ro.get('triage') is not None else '')
@@ -321,7 +309,8 @@ def _ps(v):
 
 def items_checklist(task, items):
     """Update Items checklist state on tracker task."""
-    return _ti('set_task_checklist')(task, _ti('items_label')(), items, prune=True)
+    from crafty.lib import task_items
+    return task_items.set_task_checklist(task, task_items.items_label(), items, prune=True)
 
 
 def _rollup(x):
@@ -349,7 +338,8 @@ def update_parent_rollup(parent, force=False):
     if not (pt or {}).get('name'):
         stamp_read()
         return f'ROLLUP {parent}: tracker read failed, nothing written'
-    if _ti('sync_tracker_parent')(parent_id=parent, reopen=bool(ro.get('closedByRollup'))):   # status follows the open subtasks
+    from crafty.lib import task_items
+    if task_items.sync_tracker_parent(parent_id=parent, reopen=bool(ro.get('closedByRollup'))):   # status follows the open subtasks
         tracker.clear_memo(parent)
         pt = tracker.get_task(parent)
     if ro.get('parentClosed') and tracker.status_is(pt.get('status'), 'closed'):
@@ -357,7 +347,7 @@ def update_parent_rollup(parent, force=False):
             stamp_read()
             co = {a['task']: a['area'] for a in (to_triage(ro.get('triage')) or {'agents': []})['agents'] if a.get('task')}
             try:
-                pio = _ti('update_parent_items')(parent, pt, co)
+                pio = task_items.update_parent_items(parent, pt, co)
             except Exception as e:
                 pio = f'parent items FAILED: {_first_line(e)}'
             return f'ROLLUP {parent}: {pio}' if pio else None
@@ -376,13 +366,14 @@ def update_parent_rollup(parent, force=False):
     mc = dict(ro['mrs']) if isinstance(ro.get('mrs'), dict) else {}
     dep, all_ids, did = deploy_index(), [r['id'] for r in tri['rows']], []
     rows = []
+    from bossy.lib import track
     for sb in subs:
         ag = area_of.get(sb['id']) or {}
         sx = jsonio.read_state(paths.task_file(sb['id']))
         refs = track_refs((trk.get(sb['id']) or {}).get('mrs'))
         if not refs and ag.get('repo'):
             try:
-                refs = list(util.need('bossy.lib.track:find_task_mrs')(sb['id'], [ag['repo']]))
+                refs = list(track.find_task_mrs(sb['id'], [ag['repo']]))
             except NotImplementedError:
                 pass
         mrs = []
@@ -437,15 +428,15 @@ def update_parent_rollup(parent, force=False):
                 items.append({'id': di, 'sev': '', 'text': tracker.item_text(di, item_desc(str((sx.get('itemDesc') or {}).get(di) or ''), tri['rows']), urls), 'fix': False,
                               'done': merged or (bool(nm) and all(x['state'] == 'merged' for x in nm))})
             items = [i for i in items if i['id'] not in (sx.get('itemsDropped') or [])]   # track forget-item: stays removed
-            hd = _ti('item_holds')(sb['id'], [{'id': i['id'], 'area': i.get('area'), 'desc': i['text']} for i in items], trk)
+            hd = task_items.item_holds(sb['id'], [{'id': i['id'], 'area': i.get('area'), 'desc': i['text']} for i in items], trk)
             for it in items:
                 nm = [x for x in mrs if it['id'] in x['ids']]
                 if any(x['state'] != 'merged' for x in nm):   # a fix-round MR re-opens it until merged
                     it['done'] = False
                     if any(x['state'] == 'merged' for x in nm) and it['id'] not in hd:
                         hd[it['id']] = f'fix round {len(nm)}'
-            items = list(_ti('set_item_holds')(items, hd))
-            hn = _ti('held_note')(hd)
+            items = list(task_items.set_item_holds(items, hd))
+            hn = task_items.held_note(hd)
             isig = rollup_hash('\n'.join([ITEMS_SIG_V] + [f"{i['text']}|{i['done']}" for i in items]))
             if isig != str(sx.get('itemsSig') or ''):
                 try:
@@ -512,7 +503,7 @@ def update_parent_rollup(parent, force=False):
         return f"ROLLUP {parent}: {' · '.join(did) if did else 'no change'} (no subtasks: its own MRs and Items)"
     code_of = {k: str(a.get('area')) for k, a in area_of.items()}   # the parent's Items, one per subtask, after the description write
     try:
-        pio = _ti('update_parent_items')(parent, pt, code_of)
+        pio = task_items.update_parent_items(parent, pt, code_of)
     except Exception as e:
         pio = f'parent items FAILED: {_first_line(e)}'
     if pio:
@@ -550,8 +541,9 @@ ID_RX = r'^(?P<id>[A-Za-z]+-?\d[\w-]*)(?![\w-])'
 def desc_items(text):
     """Parse markdown Items checklist lines into [{id, text}] entries."""
     ls = re.split(r'\r?\n', str(text or ''))
+    from crafty.lib import task_items
     try:
-        labels = list(_ti('items_label')(all_=True))
+        labels = list(task_items.items_label(all_=True))
     except NotImplementedError:
         labels = []
     lb = '|'.join(re.escape(x) for x in dict.fromkeys(labels + ['Items', 'Bugs']))   # + the defaults: older descriptions
@@ -645,7 +637,8 @@ def update_task_items(task, t=None, force=False):
     all_in = one and bool(refs) and all(r in mc for r in refs)   # the one MRs item: resolved once every MR merged
     items = [{'id': i, 'desc': str(dsc.get(i) or ''), 'text': tracker.item_text(i, dsc.get(i), named[i] if named.get(i) else all_urls if tr.get('done') or all_in else None),
               'done': bool(tr.get('done') or all_in or (not one and i in named))} for i in ids]
-    hd = {} if one else _ti('item_holds')(task, items, trk)
+    from crafty.lib import task_items
+    hd = {} if one else task_items.item_holds(task, items, trk)
     for it in items:
         no = sum(1 for k in om if it['id'] in (om[k] or []))
         if no:
@@ -653,8 +646,8 @@ def update_task_items(task, t=None, force=False):
             nmg = sum(1 for k in mc if it['id'] in (mc[k] or []))
             if nmg and it['id'] not in hd:
                 hd[it['id']] = f'fix round {nmg + no}'
-    items = list(_ti('set_item_holds')(items, hd))
-    hn = _ti('held_note')(hd)
+    items = list(task_items.set_item_holds(items, hd))
+    hn = task_items.held_note(hd)
     sig = rollup_hash('\n'.join([ITEMS_SIG_V] + [f"{i['text']}|{i['done']}" for i in items]))
     if look or force:
         jsonio.update_task_index(task, lambda y: y.update(itemsReadAt=paths.kit_stamp(), itemsMrs=mc, itemsOpenMrs=om))
@@ -842,8 +835,9 @@ def status_sweep(task='', all_=False, apply=False):
             if p:
                 parents[p] = 1
     out, cnt = [], 0
+    from crafty.lib import task_items
     for p in list(parents):
-        o = _ti('sync_tracker_parent')(parent_id=p, reopen=True, dry_run=not apply)
+        o = task_items.sync_tracker_parent(parent_id=p, reopen=True, dry_run=not apply)
         if o:
             cnt += 1
             out.append(f"{'SET' if apply else 'WOULD SET'} {o}")
