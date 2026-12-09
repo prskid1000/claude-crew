@@ -2,6 +2,8 @@
 state over the map; a session row's total = its own turns + its runs + its agents, each once (map_rollup); command labels; each fact
 once (dash_live.section_dupes); the coordinator's hours ride Trends.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area sessions-section. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import pytest
+
 SESS = [{'session': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'name': 'codebase-s1', 'holderPid': 100, 'coordinating': True, 'me': True,
          'started': '2026-12-04T09:00:00Z', 'beat': '2026-12-04T09:20:00Z', 'ram': 1.5},
         {'session': '', 'name': 'unregistered', 'holderPid': 200, 'coordinating': False, 'me': False, 'cwd': 'D:/w', 'ram': 0.5}]
@@ -47,7 +49,7 @@ def test_perf_per_day_and_tuning_split(kit_env):
          ], 'settings': {'misc.flag': {'value': True, 'default': False, 'source': 'local'}}}}
     pt = sr.format_supervise_html(j, parts=True)
     assert pt['names'] == ['head', 'flags', 'runs', 'machine', 'trends', 'tuning']
-    assert 'perf' not in pt['secs'] and 'id=sec-trends' in pt['secs']['trends'] and 'Per day' in pt['secs']['trends']
+    assert 'perf' not in pt['secs'] and 'id=sec-trends' in pt['secs']['trends'] and 'Performance' in pt['secs']['trends']
     tun = pt['secs']['tuning']
     assert 'id=sec-tuning' in tun and 'id=sec-param-day' in tun and 'Settings' in tun and 'supervise.heartbeatMinutes' in tun and '[1,2]' in tun
     assert dl.section_dupes(pt['secs']) == []
@@ -175,6 +177,23 @@ def test_cmd_label():
              '(cd D:/x && make)': 'make', '$env:X=1; python a.py run': 'a.py run', 'if git diff --quiet; then echo; fi': 'git diff', 'Set-Location D:/x; Get-Content a': 'other',
              'FOO=1 npm test': 'npm test', 'py -m pytest -q': 'python -m pytest', 'timeout 115 python -X utf8 k.py ui-check': 'k.py ui-check', '': 'shell'}
     assert {c: cmd_label(c) for c in cases} == cases
+
+
+OC_KEYS = ('empty', 'fail', 'stopped', 'running', 'stuck', 'wait')
+
+
+@pytest.mark.parametrize('card', OC_KEYS)
+def test_step_card_list_only_its_status(kit_env, card):
+    from bossy.lib import supervise_resources as sr
+    steps = [{'label': f'{k}-step:T{i}', 'type': f'{k}-step', 'role': 'devy', 'result': k, 'at': '2026-12-06T10:0{i}:00', 'min': 1, 'err': 'boom' if k == 'fail' else ''}
+             for i, k in enumerate(OC_KEYS + ('pass',))]
+    u = {'at': '2026-12-06T16:00:00', 'days': [{'day': '2026-12-06', 'tok': 10}], 'rates': {'n': 7, **{k: 1 for k in OC_KEYS}},
+         'runs': [{'run': 'r1', 'id': 'wf1', 'label': 'x', 'kind': 'build', 'started': '2026-12-06T10:00:00', 'status': 'ended', 'at': '2026-12-06T10:20:00', 'steps': steps}]}
+    j = {'at': '2026-12-06T16:00:00', 'next': 'NEXT 5 min', 'flags': [], 'agents': [], 'sessions': [], 'shells': [], 'stats': {'usage': u}}
+    s = sr.format_supervise_html(j, parts=True, only=('trends',))['secs']['trends']
+    assert f"class='tl ocb' data-oc={card} " in s   # the card is in the row
+    lst = s.split(f'<div class=ocl data-ocl={card}>', 1)[1].split('<div class=ocl ', 1)[0]
+    assert f'{card}-step:T' in lst and not [k for k in OC_KEYS + ('pass',) if k != card and f'>{k}-step:T' in lst]   # its rows only
 
 
 def test_section_dupes():

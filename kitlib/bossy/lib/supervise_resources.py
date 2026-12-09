@@ -2235,7 +2235,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     head_sec = (f"<div class=meta><span id=age class=chip title='Last sweep {at.strftime('%Y-%m-%d %H:%M')} (times: UTC{io[-6:]})' data-at='{io}' data-next='{e(next_min)}'></span>"
                 f"<span id=nx title='{e(j.get('next'))}' data-due='{due_at}' data-dn='{e(due_min)}' data-tail='{e(nx_tail)}'>next {due_at}</span>"
                 f"<span id=lvs class=chip data-rs='{rnd(num(ss.param('dashboard.keepAliveSec')))}' hidden></span></div>"
-                f"<nav class=jl aria-label='Sections'>{''.join(f'<a href={chr(39)}#sec-{a}{chr(39)}>{b}</a>' for a, b in (('flags', 'Flags'), ('runs', 'Runs'), ('machine', 'Machine'), ('trends', 'Per day'), ('tuning', 'Tuning')))}"
+                f"<nav class=jl aria-label='Sections'>{''.join(f'<a href={chr(39)}#sec-{a}{chr(39)}>{b}</a>' for a, b in (('flags', 'Flags'), ('runs', 'Runs'), ('machine', 'Machine'), ('trends', 'Performance'), ('tuning', 'Tuning')))}"
                 f"<span class='chip lv ACT'>{n_act} ACT</span><span class='chip lv WATCH'>{n_watch} WATCH</span></nav><span id=kc-title hidden>{e(title)}</span>{ps(sx_p.get('keys'))}")
     tbar = ("<div class=sp></div>"
             "<div class=tb><input id=q type=search placeholder='Filter  ( / )' aria-label='Filter the page'><button id=ar class=ib type=button aria-pressed=true aria-label='Auto-refresh on each new sweep' title='Auto-refresh on each new sweep'>"
@@ -2290,7 +2290,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     if want('machine'):
         secs['machine'] = section('machine', 'Machine and resources', '', ps(machine_html), extra=as_of)
     if want('trends'):
-        secs['trends'] = section('trends', 'Per day', '', ps(trends), extra=as_of)
+        secs['trends'] = section('trends', 'Performance', '', ps(trends), extra=as_of)
     if want('tuning'):
         secs['tuning'] = section('tuning', 'Tuning', '', ps(tun_body), extra=tun_copy + as_of)
     secs = {k: ss.label_case(v) for k, v in secs.items()}
@@ -3336,6 +3336,9 @@ PAGE_CSS = (
     '[data-ocf=pass] #sec-runs [data-oc]:not([data-oc~=pass]),[data-ocf=empty] #sec-runs [data-oc]:not([data-oc~=empty]),[data-ocf=fail] #sec-runs [data-oc]:not([data-oc~=fail]),[data-ocf=stopped] #sec-runs [data-oc]:not([data-oc~=stopped]),[data-ocf=running] #sec-runs [data-oc]:not([data-oc~=running]),[data-ocf=stuck] #sec-runs [data-oc]:not([data-oc~=stuck]),[data-ocf=wait] #sec-runs [data-oc]:not([data-oc~=wait]){display:none}'
     '.ocl{display:none;margin:2px 0 8px}'
     '[data-ocf=empty] .ocl[data-ocl=empty],[data-ocf=fail] .ocl[data-ocl=fail],[data-ocf=stopped] .ocl[data-ocl=stopped],[data-ocf=running] .ocl[data-ocl=running],[data-ocf=stuck] .ocl[data-ocl=stuck],[data-ocf=wait] .ocl[data-ocl=wait]{display:block}'
+    # a pressed step card shows only its list: the section's other panels hide (owner 2026-12-09)
+    '[data-ocf=empty] #sec-trends>.bd>:not(.tls):not(.ocl),[data-ocf=fail] #sec-trends>.bd>:not(.tls):not(.ocl),[data-ocf=stopped] #sec-trends>.bd>:not(.tls):not(.ocl),'
+    '[data-ocf=running] #sec-trends>.bd>:not(.tls):not(.ocl),[data-ocf=stuck] #sec-trends>.bd>:not(.tls):not(.ocl),[data-ocf=wait] #sec-trends>.bd>:not(.tls):not(.ocl){display:none}'
     '.ug{display:grid;gap:8px;margin-top:8px;align-items:start;grid-template-columns:minmax(0,1fr)}.uc{padding:6px 10px;min-width:0}.ru>summary .bar{background:var(--sf)}'
     '@media(min-width:1100px){.ug{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}.ur{grid-column:1/-1}}.lch{margin:4px 0 0}.lcp{position:relative}.lcp svg{position:absolute;inset:0;width:100%;'
     'height:100%;overflow:visible}.lcp ol{list-style:none;margin:0;padding:0;position:absolute;inset:0}svg .ar{stroke:none;fill:var(--c);opacity:.16}svg .ln{fill:none;stroke:var(--c);stroke-width:2;'
