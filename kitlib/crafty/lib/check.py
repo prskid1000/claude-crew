@@ -171,7 +171,7 @@ def py_stale_modules(d, py, run_text, test_files):
         mode = 'files'
         items = [p for p in (osp.join(d, str(t).split('::')[0]) for t in test_files or []) if p.endswith('.py') and osp.exists(p)]
     py = re.split(r'\s+-', re.sub(r'^\s*"([^"]+)".*', r'\1', py))[0].strip('" ')   # "python -X utf8", a quoted path
-    exe = osp.join(d, py) if osp.exists(osp.join(d, py)) else resolve_tool(py)
+    exe = osp.join(d, py) if osp.exists(osp.join(d, py)) else resolve_tool(py, *(['python3'] if py == 'python' else []))   # macOS: python3 only
     if not items or not exe:
         return []
     t0 = time.monotonic()
