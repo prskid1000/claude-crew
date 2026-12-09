@@ -275,6 +275,9 @@ def test_area_items_reach_every_task(kit_env, monkeypatch):
     jsonio.update_tracking(lambda t: t['tasks'].update({'xyzw6d9r': {}, 'xyzw6d4x': {}, 'ab16d9r': {}}))
     known = list(jsonio.read_tracking()['tasks'])
     assert util.short_task_refs('6d4x, C6, X1, 6d9r, B25, (T4', known) == ['xyzw6d4x']   # 6d9r ends two ids: none
+    assert util.short_task_refs('4521 rows', ['abc4521']) == []   # a number is no task ref
+    jsonio.update_tracking(lambda t: t['tasks'].update({'w!12a4': {}}))
+    assert 'w!12a4' not in outcomes.tracked_ids()
     assert outcomes.agent_tasks({'task': 'T-1', 'tasks': ['xyzw6d9r'], 'items': '6d4x, K14'}, known) == ['T-1', 'xyzw6d9r', 'xyzw6d4x']
     sets = []
     monkeypatch.setattr(tracker, 'get_task', lambda i: {'status': 'failed testing' if i == 'xyzw6d4x' else 'in progress'})
@@ -289,8 +292,8 @@ def test_area_mr_tracks_under_every_item_task(failed_task):
     from _kit import jsonio, paths
     from bossy.lib import track
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(task='zz9f1a'))   # keyed F1: a short ref needs a long id
-    jsonio.update_tracking(lambda t: t['tasks'].update({'zz9f1a': t['tasks'].pop('F1')}))
-    failed_task[0]['zz9f1a'] = 'failed testing'
+    jsonio.update_tracking(lambda t: t['tasks'].update({'zz9f1a': {**t['tasks'].pop('F1'), 'done': True}}))
+    failed_task[0]['zz9f1a'] = 'in progress'   # the launch started its fix round
     for d, n, body in (('launches', 'self-buildy-r1-1.json', {'run': 'r1', 'wfDir': 'C:/wf/wf_1', 'args': {'run': 'r1', 'agents': [{'id': 'web', 'task': 'P-1', 'items': '9f1a, K14'}]}}),
                        ('waves', 'wf_1.json', {'run': 'wf_1', 'agents': {'web': {'mrs': ['https://git.example/g/w/-/merge_requests/2']}}})):
         with open(osp.join(paths.kit_path(d, create=True), n), 'w', encoding='utf-8') as fh:
@@ -324,7 +327,10 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     o = capsys.readouterr().out
     assert ('F1', 'inTest', '') in sets and 'MARKED  F1' in o and 'w!2 on stage' in o
     assert "SKIP  F2  status 'failed testing'" in o and 'no fix MR marked' in o
-    st['F1'] = 'failed testing'
+    st['F1'] = 'failed testing'   # fails again: its old fix MR is retired, never moves it twice
+    deploys.mark_in_test(apply=True, task=['F1'])
+    assert 'MARKED' not in capsys.readouterr().out and jsonio.read_tracking()['tasks']['F1']['fixedMrs'] == ['w!2']
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(routedMrs=['w!4']))
     monkeypatch.setattr(tracker, 'set_status', lambda *a, **k: 'SKIPPED: F1 kept: no inTest here')
     deploys.mark_in_test(apply=True, task=['F1'])
     assert 'STALE F1  failed testing, fix MRs deployed' in capsys.readouterr().out

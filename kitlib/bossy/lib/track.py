@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L15 helpers · L55 refs · L129 track · L1008 rebuild · L1055 verb"""
+Sections: L15 helpers · L55 refs · L129 track · L1019 rebuild · L1066 verb"""
 import contextlib, datetime, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -131,6 +131,15 @@ DONE_FIELDS = ('doneAt', 'liveOn', 'liveCheckedAt', 'qaCovered')
 _FLAGS = {'since': '', 'reason': '', 'from': '', 'to': '', 'item': [], 'rebuild': False, 'force': False, 'task': '', 'mrs': [], 'onmerged': 'promoted',
           'quiet': False, 'discover': False, 'mergeafter': [], 'wave': '', 'detail': False, 'holdpromotion': None, 'status': False, 'all': False,
           'apply': False, 'area': ''}
+
+
+def retire_fix(task):
+    """Fix MRs that moved a failed task on retire to fixedMrs: a second failure needs new ones."""
+    def change(al):
+        c = al['tasks'].get(task)
+        if c and any(c.get('routedMrs') or []):
+            c['fixedMrs'], c['routedMrs'] = _uniq(list(c.get('fixedMrs') or []) + c['routedMrs']), []
+    jsonio.update_tracking(change)
 
 
 def run_track(action='show', **kw):
@@ -479,9 +488,10 @@ class _Track:
         if f['discover'] and config.conf().tracker_repos:
             refs = _uniq(refs + find_task_mrs(task))
             o['discoveredAt'] = _stamp()
+        prior = list(o['mrs'])
         o['mrs'] = _uniq(list(o['mrs']) + refs)
-        given = [r for r in self.readd if r]
-        if given and (any(o.get('routes') or []) or tracker.status_is(self.task_status(task), 'failedTesting')):
+        given = [r for r in self.readd if r and r not in prior]   # a re-added MR (the one that failed) is no fix
+        if given and (any(o.get('routes') or []) or tracker.status_is(self.task_status(task), ['failedTesting'] + (['inProgress'] if o.get('done') else []))):   # done + in progress: a launched fix round
             o['routedMrs'] = _uniq(list(o.get('routedMrs') or []) + given)   # its fix MRs: they promote it, deploy intest moves it
         if 'OnMerged' in b:
             o['onMerged'] = on_merged
@@ -644,7 +654,7 @@ class _Track:
                     rec = al.get(t)
                     off = [str(x.get('mr')) for x in (rec or {}).get('removed') or [] if isinstance(x, dict)]
                     new = [r for r in refs if rec and r not in [norm_ref(m) for m in rec.get('mrs') or []] and r not in off]
-                    if not new or rec.get('done') and not tracker.status_is(self.task_status(t), 'failedTesting'):   # a done task reopens only for a fix
+                    if not new or rec.get('done') and not tracker.status_is(self.task_status(t), ['failedTesting', 'inProgress', 'open', 'review']):   # a done task reopens only for a fix round
                         continue
                     try:
                         out += [f"SHARED {', '.join(new)} -> {t}: its area ({run} {aid}) carries {t}'s items"] + _lines(run_track('add', task=t, mrs=new, quiet=True))
@@ -733,7 +743,7 @@ class _Track:
             self.save(o, run=True)
             ms = [self.mr_state(r) for r in o['mrs'] if not (self.mr_state(r) == 'closed' and r in ig)]
             ls = self.task_status(tk)
-            fx = [r for r in o.get('routedMrs') or [] if r] if tracker.status_is(ls, 'failedTesting') else []   # a failed task follows its fix MRs only
+            fx = [r for r in o.get('routedMrs') or [] if r] if tracker.status_is(ls, ['failedTesting', 'inProgress']) else []   # a fix round follows its fix MRs only
             if fx and any(str(self.mr_state(r)).startswith('opened') for r in fx) or ls and any(str(x).startswith('opened') for x in ms) and tracker.status_is(ls, 'open'):
                 try:
                     rv = str(tracker.set_status(tk, 'review', f"failed testing, fix MR open: {', '.join(fx)}" if fx else '') or '')
@@ -971,6 +981,7 @@ class _Track:
                              '(devtools.py finish <id> <testing doc> --ai <ai doc>)')
         o['done'], o['doneAt'] = True, _stamp()
         self.save(o, run=True)
+        retire_fix(tk)
         self.set_items(tk)
         self.say(f"DONE {tk}: all {len(o['mrs'])} MRs merged -> status {' -> '.join(o.get('onMerged') or [])}")
         self.merged = True

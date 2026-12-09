@@ -511,7 +511,7 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
     if not verify:
         util.emit(supervise_resources.pause_holds_for(run))
     if leaf.lower().startswith('buildy') and not no_tasks:   # TASKS REFUSED: buildy.js refuses; AREA TASK lines
-        tl = list(outcomes.format_launch_lines(outcomes.launch_task_steps(a, run, sf)) or [])
+        tl = list(outcomes.format_launch_lines(outcomes.launch_task_steps(a, run, sf, verify)) or [])
         ln += tl
         util.emit(tl)
     if leaf.lower().startswith('testy'):

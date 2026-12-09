@@ -5,7 +5,7 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest; the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L19 helpers · L300 intest · L658 deploy · L743 plan · L1148 run · L1210 restart · L1306 supervise"""
+Sections: L19 helpers · L300 intest · L659 deploy · L744 plan · L1149 run · L1211 restart · L1307 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -606,11 +606,12 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
                 continue
             add('moved to in test', id_)
             out(f"MARKED  {id_}  in test ({'; '.join(live)}) | {short}")
+            if stale:
+                from bossy.lib import track as trk
+                trk.retire_fix(id_)
         except Exception as e:
             add('blocked', f'{id_}: {e}')
-            out(f'ERROR {id_}  could not set status: {e}')
-            if stale:
-                out(stale + str(e))
+            out(stale + str(e) if stale else f'ERROR {id_}  could not set status: {e}')
     sw = None
     if cur_f:
         cur['done'] = _uniq(list(cur_done) + [k for k in chk if k not in unpr])

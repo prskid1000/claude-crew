@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L21 helpers · L109 outcomes · L403 summary · L928 patterns · L1043 rules · L1353 retro due · L1382 tidy ·
-  L1776 collisions · L1809 decisions · L1902 run end · L2077 decision loops · L2537 params · L2646 ci tasks · L2751 planned ·
-  L2818 qa
+  L1776 collisions · L1809 decisions · L1902 run end · L2077 decision loops · L2542 params · L2651 ci tasks · L2756 planned ·
+  L2823 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1816,7 +1816,7 @@ def agent_tasks(ag, known):
 
 def item_task_map():
     """Map between run item and task ids across launched agent briefs and task item records."""
-    rows, known = [], list(jsonio.read_tracking()['tasks'])
+    rows, known = [], tracked_ids()
     for f in _json_files('launches'):
         ba = f.get('args') if f.get('args') else f
         for ag in _list(ba.get('agents') if isinstance(ba, dict) else None):
@@ -2261,8 +2261,8 @@ def test_launch_tasks(a, file='', run_name=''):
     return out + [f"TASKS ok: {len(_list(a.get('agents')))} area(s)"], 0
 
 
-def launch_task_steps(a, run_name, rec_file):
-    """Execute the launch task check (except on resume) and create area subtasks when nothing is refused."""
+def launch_task_steps(a, run_name, rec_file, verify=False):
+    """Execute the launch task check (except on resume) and create area subtasks when nothing is refused; verify: no status write."""
     tk = []
     if _s(a.get('mode')) != 'resume':
         try:
@@ -2279,14 +2279,19 @@ def launch_task_steps(a, run_name, rec_file):
             tk += new_area_tasks(a, run_name, rec_file)
         except Exception as ex:
             tk.append(f'AREA TASKS UNKNOWN: {ex}')
-        tk += start_failed_tasks(a, run_name)
+        tk += [] if verify else start_failed_tasks(a, run_name)
     return tk
+
+
+def tracked_ids():
+    """Tracked task ids (no MR-ref keys): the ids a short item ref may name."""
+    return [k for k in jsonio.read_tracking()['tasks'] if util.norm_task(k) == k and not re.search(r'!|\s', k)]
 
 
 def start_failed_tasks(a, run_name):
     """A launch starts the fix round of every failedTesting task its areas carry: -> inProgress (owner 2026-12-09)."""
     from _kit import tracker
-    known, out = list(jsonio.read_tracking()['tasks']), []
+    known, out = tracked_ids(), []
     for t in _uniq([t for g in _list(a.get('agents')) for t in agent_tasks(g, known)]):
         try:
             if tracker.status_is(_s((tracker.get_task(t) or {}).get('status')), 'failedTesting'):
