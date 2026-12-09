@@ -63,6 +63,20 @@ def test_bird_and_plain(monkeypatch):
     assert P.lane_branch('shop2') == 'lane/shop-kestrel'
 
 
+def test_lane_alias_cache_follows_env_order(monkeypatch):
+    """lane_alias is built once per config; env order sets the lane-<nn> ids, so a reorder is a new config."""
+    _cfg(monkeypatch, 'nn', {'shop': {'lanes': {'max': 2}}, 'crm': {}})
+    assert P.lane_alias()['crm'] == 'lane-11'
+    _cfg(monkeypatch, 'nn', {'crm': {}, 'shop': {'lanes': {'max': 2}}})
+    assert P.lane_alias()['crm'] == 'lane-01' and P.lane_alias()['shop2'] == 'lane-12'
+
+
+def test_bird_names_follow_envy_lane_rule(monkeypatch):
+    """As envy le(): lanes.max 3.0 counts 3 lanes; <base><k> beyond its base's max stays its own env."""
+    _cfg(monkeypatch, 'bird', {'shop': {'lanes': {'max': '3.0'}}, 'desk': {}, 'desk2': {}})
+    assert P.lane_names() == ['shop-falcon', 'shop-kestrel', 'shop-osprey', 'desk-falcon', 'desk2-falcon']
+
+
 def test_ref_name_clash_parent_and_child():
     refs = ['refs/heads/fix/14z-x', 'refs/remotes/origin/f/a', 'refs/heads/main']
     assert P.ref_name_clash('fix', refs) == 'fix/14z-x'   # `fix` cannot sit beside `fix/...`

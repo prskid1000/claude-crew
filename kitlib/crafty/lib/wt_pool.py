@@ -478,8 +478,8 @@ def _birds_lower():
 
 def _lanes_max(v):
     try:
-        return int(str(((v or {}).get('lanes') or {}).get('max') or 0) or 0) if isinstance(v, dict) else 0
-    except ValueError:
+        return int(float(str(((v or {}).get('lanes') or {}).get('max') or 0))) if isinstance(v, dict) else 0   # 3.0 / '3.0' as envy's le() reads it
+    except (TypeError, ValueError):
         return 0
 
 
@@ -544,8 +544,8 @@ def lane_names():
         bn = _birds_lower()
         for n, v in envs.items():
             m = re.match(r'^(?P<b>.+?)\d+$', n)
-            if m and m.group('b') in envs:
-                continue
+            if m and m.group('b') in envs and int(n[len(m.group('b')):]) <= max(1, _lanes_max(envs.get(m.group('b')))):
+                continue   # <base><k> is a lane only within its base's lanes.max (envy le())
             m2 = re.match(r'^.+-(?P<b>[a-z]+)$', n)
             out += [n] if m2 and m2.group('b') in bn else [f'{n}-{bn[i - 1]}' for i in range(1, max(1, _lanes_max(v)) + 1)]
     else:
@@ -560,7 +560,7 @@ _LANE_AL = {}
 def lane_alias():
     """Normalize legacy lane aliases (<env>, <env><k>, <env>-<bird>) to the current lane naming scheme."""
     from _kit.config import setting
-    key = json.dumps([_lane_scheme(), _envs(), setting('pool.names', None)], sort_keys=True, default=str)
+    key = json.dumps([_lane_scheme(), _envs(), setting('pool.names', None)], default=str)   # unsorted: env order sets lane-<nn> ids
     if key not in _LANE_AL:   # one build per config: a dashboard render calls lane_id ~3,600 times (was ~1 s)
         _LANE_AL.clear()
         _LANE_AL[key] = lane_alias_build()
@@ -601,7 +601,7 @@ def lane_text(text):
     if not text:
         return text
     al = lane_alias()
-    key = json.dumps([_lane_scheme(), _envs(), al], sort_keys=True, default=str)
+    key = json.dumps([_lane_scheme(), _envs(), al], default=str)
     if key not in _LANE_RX:
         dot = r'(?:·|&#0*183;|&middot;|(?i:&#x0*b7;))'
         rows = []
