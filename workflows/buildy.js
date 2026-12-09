@@ -450,9 +450,9 @@ async function ruleWaiver(lt, a, r) {
 // NONE: a person's word on this area or run (no id: any proof word on them) -> its id, '' when none
 async function noneWordOk(a, r, id, waiver) {
  const its = [a.id, a.task, AREA_TASK[a.id], a.branch, ...ls(a.branches), ...String(a.items).split(','), RUN, ...r.mrs.flatMap((x) => repoNames(x).map((n) => `${n}!${(/(\d+)\/?$/.exec(nu(x.url)) || [])[1]}`))]
- const out = String(((await runStep(`python -X utf8 ${ORCH} decide check ${id ? `-Id ${id} -Gate 'merge,scope,other,proof'` : '-Gate proof'} -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD' })) || {}).output || '').trim()
+ const out = String(((await runStep(`python -X utf8 ${ORCH} decide check ${id ? `-Id ${id} -Gate ${waiver ? 'proof' : "'merge,scope,other,proof'"}` : '-Gate proof'} -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD' })) || {}).output || '').trim()
  // no id: only a word whose question waives the local proof (review-only, a -Rule record), never another proof-gate word;
- // waiver: an id's question or answer waives it and the answer is no 'B' / 'no' (a proof-gate 'no, X' still prints WORD)
+ // waiver (-Gate proof also takes a gateless ask, dec-waive-local-99): its question or answer waives the loop, the answer no 'B' / 'no'
  const [, ans = '', q = ''] = /^WORD \S+ \([^)]*\): "([\s\S]*)" by [\s\S]*?\| question: ([\s\S]*)$/.exec(out) || [], waives = (s) => /\bwaiv\w*\b.*\blocal\b|\blocal\b.*\bwaiv|review-only/i.test(s)
  const refused = /^\W*(B:|no|nope|nah|never|keep|run|hold|stop|not)\b/i.test(ans) && !/^\W*no (problems?|worries|objections?|need to (test|run|wait))\b/i.test(ans)
  const okw = /^WORD /.test(out) && (id ? !waiver || (!refused && (waives(q) || waives(ans))) : /\| question: .*(\bwaive\b.*\blocal\b|\blocal\b.*\bwaive\b|review-only)/i.test(out))
@@ -463,7 +463,7 @@ async function mergeHeld(lt, a, r) {
  if (!noneGated(lt, a, r)) return holdsMerge(lt, a, r)
  const tried = []
  for (let pass = 0; pass < 2; pass++) {
-  for (const id of noneIds(lt, a)) if (!tried.includes(id)) { tried.push(id); if (await noneWordOk(a, r, id)) return false }
+  for (const id of noneIds(lt, a)) if (!tried.includes(id)) { tried.push(id); if (await noneWordOk(a, r, id) || await noneWordOk(a, r, id, true)) return false }
   if (!pass) await ruleWaiver(lt, a, r)
  }
  return true

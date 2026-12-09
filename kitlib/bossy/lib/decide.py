@@ -427,7 +427,7 @@ def _check(d, a, crew):
         mr_ok = not want_mrs or not [m for m in want_mrs if not util.has(m, rm + rec_refs)] or (rec.get('gate') == 'deploy' and not rm and ri and util.has(ri, items))
         if i:
             gate_ok = str(rec.get('id') or '').lower() == i.lower() and bool(rec.get('gate') or a['item'] or want_mrs or ((ri or rt) and not kit_ask)) and \
-                ((not rec.get('gate') or util.has(rec.get('gate'), gates)) if len(gates) > 1 else (not rec.get('gate') or not kit_ask or str(rec.get('gate')).lower() == gates[0].lower()))
+                (util.has(rec.get('gate'), gates) if len(gates) > 1 else (not rec.get('gate') or not kit_ask or str(rec.get('gate')).lower() == gates[0].lower()))
         else:
             gate_ok = util.has(rec.get('gate'), gates)
         if gate_ok and rec.get('gate') == 'scope' and not (item_ok and mr_ok) and (items or want_mrs):

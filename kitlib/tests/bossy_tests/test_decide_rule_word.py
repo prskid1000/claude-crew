@@ -87,7 +87,7 @@ const cases = JSON.parse(process.argv[3]), res = []
 const run = async (c) => {
   const steps = []
   const body = `${d}\nconst A = ${JSON.stringify(c.A || {})}, CFG = ${JSON.stringify(c.CFG || {})}, RUN = 'run-1', ORCH = 'bossy.py', say = () => {}, ls = (x) => [].concat(x || []), nu = (u) => u, repoNames = () => ['svc'], AREA_TASK = {}, fallbackOk = () => false
-const runStep = async (cmd) => { steps.push(cmd); const m = /decide (record|check)/.exec(cmd), id = /-Id (\\S+)/.exec(cmd); return { output: m[1] === 'record' ? (WORDS.record || 'REFUSED') : !id ? (WORDS.found ? 'WORD ' + WORDS.found + ' (proof run-1) | question: ' + WORDS.q : 'NO-WORD') : (WORDS.ok.includes(id[1]) ? 'WORD ' + id[1] + ' (ask a1): "' + (WORDS.idAns || 'A: yes') + '" by owner at t | question: ' + (WORDS.idQ || 'Allow it?') : 'NO-WORD') } }
+const runStep = async (cmd) => { steps.push(cmd); const m = /decide (record|check)/.exec(cmd), id = /-Id (\\S+)/.exec(cmd); return { output: m[1] === 'record' ? (WORDS.record || 'REFUSED') : !id ? (WORDS.found ? 'WORD ' + WORDS.found + ' (proof run-1) | question: ' + WORDS.q : 'NO-WORD') : (WORDS.ok.includes(id[1]) && (!(WORDS.ask || []).includes(id[1]) || / -Gate proof /.test(cmd)) ? 'WORD ' + id[1] + ' (ask a1): "' + (WORDS.idAns || 'A: yes') + '" by owner at t | question: ' + (WORDS.idQ || 'Allow it?') : 'NO-WORD') } }
 ${src.slice(a, b)}
 return mergeHeld(LT, AG, { mrs: [] })`
   const fn = new (Object.getPrototypeOf(async function () {}).constructor)('steps', 'WORDS', 'LT', 'AG', body)
@@ -104,7 +104,14 @@ CASES = [   # (case, held, the decide calls in order)
     ({'lt': NONE, 'CFG': {'localWaiverRule': 'rule-x'}, 'words': {'ok': ['dec-made-1'], 'record': 'RECORDED dec-made-1 (proof area-a)'}}, False,
      ['decide check -Gate proof', 'decide record -Rule rule-x', 'decide check -Id dec-made-1']),
     ({'lt': {**NONE, 'decisionId': 'dec-wrong'}, 'CFG': {'localWaiverRule': 'rule-x'}, 'words': {'ok': ['dec-made-1'], 'record': 'RECORDED dec-made-1 (proof area-a)'}}, False,
-     ['decide check -Id dec-wrong', 'decide check -Gate proof', 'decide record -Rule rule-x', 'decide check -Id dec-made-1']),
+     ['decide check -Id dec-wrong', 'decide check -Id dec-wrong', 'decide check -Gate proof', 'decide record -Rule rule-x', 'decide check -Id dec-made-1']),
+    # a gateless ask (dec-waive-local-99) passes only as a waiver: its question waives the loop, its answer is no 'B'
+    ({'lt': {**NONE, 'decisionId': 'dec-ask-1'}, 'words': {'ok': ['dec-ask-1'], 'ask': ['dec-ask-1'], 'idQ': 'Waive the local screen check?', 'idAns': 'A: yes, waive'}}, False,
+     ['decide check -Id dec-ask-1', 'decide check -Id dec-ask-1']),
+    ({'lt': {**NONE, 'decisionId': 'dec-ask-1'}, 'words': {'ok': ['dec-ask-1'], 'ask': ['dec-ask-1'], 'idQ': 'Which UI?', 'idAns': 'A: new UI'}}, True,
+     ['decide check -Id dec-ask-1', 'decide check -Id dec-ask-1', 'decide check -Gate proof']),
+    ({'lt': {**NONE, 'decisionId': 'dec-ask-1'}, 'words': {'ok': ['dec-ask-1'], 'ask': ['dec-ask-1'], 'idQ': 'Waive the local screen check?', 'idAns': 'B: run it locally'}}, True,
+     ['decide check -Id dec-ask-1', 'decide check -Id dec-ask-1', 'decide check -Gate proof']),
     ({'lt': NONE, 'words': {'ok': []}}, True, ['decide check -Gate proof']),
     # a waiver recorded on the area's task or run (dec-review-only-92) that the devy never copied: found, no rule needed
     ({'lt': NONE, 'words': {'ok': ['dec-found-1'], 'found': 'dec-found-1', 'q': 'Review-only finish: waive the local lane proof?'}}, False,
@@ -160,7 +167,7 @@ WAIVED_HARNESS = HARNESS.replace("return mergeHeld(LT, AG, { mrs: [] })`",
 BLOCKED = {'status': 'BLOCKED', 'blockedKind': 'decision'}
 WQ = {'idQ': 'Waive the local screen check of the hero focus ring, merging on CI and review?', 'idAns': 'A: yes, waive (standing rule rule-local-env)'}
 WAIVED_CASES = [   # (localTest, answered ids, answer + question, [status, decisionId, held])
-    ({**BLOCKED, 'decisionId': 'dec-waive-local-99', 'blockedReason': 'dec-waive-local-99 answered: waived by rule-local-env'}, ['dec-waive-local-99'], WQ, ['NONE', 'dec-waive-local-99', False]),
+    ({**BLOCKED, 'decisionId': 'dec-waive-local-99', 'blockedReason': 'dec-waive-local-99 answered: waived by rule-local-env'}, ['dec-waive-local-99'], {**WQ, 'ask': ['dec-waive-local-99']}, ['NONE', 'dec-waive-local-99', False]),
     ({**BLOCKED, 'blockedReason': 'dec-waive-local-100 answered: waived by rule-local-env'}, ['dec-waive-local-100'], WQ, ['NONE', 'dec-waive-local-100', False]),
     ({**BLOCKED, 'decisionId': 'dec-open-1', 'blockedReason': 'waits for the owner'}, [], WQ, ['BLOCKED', 'dec-open-1', True]),
     ({**BLOCKED, 'decisionId': 'dec-waive-local-5'}, ['dec-waive-local-5'], {}, ['BLOCKED', 'dec-waive-local-5', True]),   # a yes that waives nothing: loop still owed
@@ -238,20 +245,11 @@ WAIT_Q = 'wait for the web e2e job before recording and moving tasks to inTest?'
     ('no worries', 'deploy', '', ''), ('no issue with it', 'merge', '', ''), ('no wait, record now', 'deploy', WAIT_Q, ''), ('no need to wait', 'deploy', '', ''),
     ('no', 'deploy', '', 'no'), ('no, hold it', 'merge', '', 'no'), ('no need to deploy', 'deploy', WAIT_Q, 'no'), ('no problem, but hold the web part', 'deploy', '', 'no'),
     ('no need', 'rollback', 'Roll back svc-staging?', 'no'), ('no need, already there', 'deploy', 'Deploy web to staging?', 'no'),
-    ('no wait, not that one', 'deploy', WAIT_Q, 'no'), ('no problem with the code, do not merge', 'merge', '', 'no'), ('No need - leave it', 'close', WAIT_Q, 'no')])
+    ('no wait, not that one', 'deploy', WAIT_Q, 'no'), ('no problem with the code, do not merge', 'merge', '', 'no'), ('No need - leave it', 'close', WAIT_Q, 'no'),
+    ('no need', 'merge', 'Merge it before the release freeze?', 'no')])
 def test_no_need_phrases_are_a_go(kit_env, ans, gate, q, neg):
     from bossy.lib import decide
     assert decide._negative({'gate': gate, 'answer': ans, 'question': q}) == neg
-
-
-def test_gateless_ask_word_counts_for_a_gate_list(kit_env, capsys):   # dec-waive-local-99: an ask word, -Gate merge,scope,other,proof read NO-WORD
-    import os.path as osp
-    from _kit import jsonio, paths
-    from bossy.lib.decide import decide
-    rec = {'id': 'dec-waive-local-9', 'kind': 'decision', 'status': 'answered', 'item': 'T-9', 'agent': 'devy-a', 'run': 'r', 'question': 'Waive the local check?',
-           'answer': 'A: yes, waive', 'by': 'owner', 'answeredAt': '2026-12-09T09:00:00Z', 'at': '2026-12-09T08:00:00Z'}
-    jsonio.write_state(osp.join(paths.kit_path('decisions'), 'dec-waive-local-9.json'), rec, 2)
-    assert decide('check', id_='dec-waive-local-9', gate=GATES, item='T-9', max_hours=100000) == 0 and 'WORD dec-waive-local-9' in capsys.readouterr().out
 
 
 def test_target_trigger_key_auto_and_its_holds(kit_env, kit_conf, capsys):

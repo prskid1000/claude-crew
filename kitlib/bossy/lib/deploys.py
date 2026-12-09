@@ -709,7 +709,7 @@ def _record_env_change(odd, envs, decision, by, note):
         w = jsonio.read_json(df) or {}
         named = {x.strip().lower() for x in str(w.get('item') or '').split(',')}
         bad = [e for e in odd if e.lower() not in named]
-        kind, spent = deploy_word_kind(w.get('answer')), w.get('usedBy') == 'deploy record'   # one word, one option change
+        kind, spent = deploy_word_kind(w.get('answer'), w.get('question')), w.get('usedBy') == 'deploy record'   # one word, one option change
         if w.get('status') != 'answered' or w.get('gate') != 'deploy' or bad or kind in ('no', 'noAll', 'wait') or spent or len(odd) != len(envs) or not note:
             why = ('-Note <the option change> missing' if not note else f"{decision} is no answered deploy word naming {', '.join(bad or odd)}"
                    if w.get('status') != 'answered' or w.get('gate') != 'deploy' or bad else f'{decision} answered {kind}: no go'
@@ -1311,9 +1311,9 @@ def proceed_word(answer, question=''):
     the question asks to wait or hold (dec-staging-wait); a negation after the phrase keeps it a no."""
     a = str(answer or '').strip()
     m = re.match(r"(?i)^\W*(?:no (?:problems?|worries|issues?|objections?)\b|(?:no need to|do not|d[o]?n['’]?t) wait\b|(no need|no wait)\b(?!\s+(?:to|for)\b))", a)
-    if not m or (m.group(1) and not re.search(r'(?i)\b(wait|hold|first|before)\b', str(question or ''))):
+    if not m or (m.group(1) and not re.search(r'(?i)\b(wait|hold)\b', str(question or ''))):
         return False
-    return not re.search(r"(?i)\b(but|except|however|hold|held|keep|until|tomorrow|later|not|do not|d[o]?n['’]?t|never|stop|leave|cancel|skip)\b", a[m.end():])
+    return not re.search(r"(?i)\b(but|except|however|hold|held|keep|until|tomorrow|later|not|do not|d[o]?n['’]?t|never|stop|leave|cancel)\b", a[m.end():])
 
 
 def deploy_word_kind(answer, question=''):
@@ -1438,7 +1438,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
         if not ws:
             continue
         d = ws[-1]
-        sid, kind = _sid(d), deploy_word_kind(d.get('answer'))
+        sid, kind = _sid(d), deploy_word_kind(d.get('answer'), d.get('question'))
         cond = deploy_condition(d.get('answer')) if kind in ('wait', 'no', 'noAll') else None
         if cond:
             asked_id = str(_mem(cache.get('condAsked'), t) or '')
@@ -1459,7 +1459,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
                 if ub and any(str(b.get('agent')) == ub and b.get('status') != 'left' for b in util.read_json_files(paths.kit_path('board'))):
                     hold[t] = {'target': t, 'state': 'held', 'sid': sid, 'new': [], 'text': f'{t} deploying: word {sid} used by {ub}'}
                 continue
-            w = [x for x in ws if deploy_word_kind(x.get('answer')) == 'wait' and (now - at_of(x)).total_seconds() / 3600 < util.fparam('deploy.waitWordHours')]
+            w = [x for x in ws if deploy_word_kind(x.get('answer'), x.get('question')) == 'wait' and (now - at_of(x)).total_seconds() / 3600 < util.fparam('deploy.waitWordHours')]
             pin = process_gates.deploy_word_pin(d) or {}
             covers = covers or process_gates.deploy_pin_covers
             mrs = _ls(_mem(cache.get('mrsOf'), t))
