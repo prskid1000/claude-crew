@@ -1,17 +1,119 @@
-"""phoney: a phone lease's liveness is the full _kit.leases.live (parity fix: the reduced copy missed a running workflow step).
+"""phone and env leases use the full _kit.leases (parity fix: the reduced copies missed a running workflow step); envy/lib/db_engines.py
+search timeouts learn; envy and phoney keep no copy of the _kit params / leases / gate helpers.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area phone-lease-live. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os
 import os.path as osp
 
+import pytest
+
 from _kit import leases, paths
 
 
-def test_phone_lease_of_a_running_step_is_live(kit_env, monkeypatch):
-    from phoney.lib import common
+def _running_step(monkeypatch, label):
     monkeypatch.setattr(leases, 'LIVE_CACHE', {})
     os.makedirs(osp.dirname(paths.kit_path('live-steps')), exist_ok=True)
     with open(paths.kit_path('live-steps'), 'w', encoding='utf-8') as fh:
-        json.dump({'labels': ['step:ph-agent@L1'], 'running': ['step:ph-agent@L1']}, fh)
+        json.dump({'labels': [label], 'running': [label]}, fh)
+
+
+def test_phone_lease_of_a_running_step_is_live(kit_env, monkeypatch):
+    from phoney.lib import phone
+    _running_step(monkeypatch, 'step:ph-agent@L1')
     lease = {'agent': 'ph-agent', 'lane': 'L1', 'session': '', 'holderPid': 0}
-    assert common.lease_live(lease) is True
-    assert common.update_lease(dict(lease)) is True
+    assert phone.update_lease is leases.update_lease and phone.update_lease(dict(lease)) is True
+
+
+def test_env_lease_of_a_running_step_survives_prune(kit_env, monkeypatch):
+    """envy/lib/state.py prune: a quiet env lease past its grace stays while its agent's workflow step runs."""
+    from envy.lib import state
+    _running_step(monkeypatch, 'step:env-agent@L1')
+    old = {'agent': 'env-agent', 'lane': 'L1', 'session': '', 'holderPid': 0, 'seen': '2026-01-01T00:00:00Z', 'graceMin': 1}
+    st = {'leases': {'env-agent': dict(old)}, 'holds': {'env-agent': dict(old)}, 'notices': {}, 'requests': []}
+    state.prune(st, 'shop')
+    assert 'env-agent' in st['leases'] and 'env-agent' in st['holds']
+    _running_step(monkeypatch, 'step:other@L2')
+    st = {'leases': {'env-agent': dict(old)}, 'holds': {'env-agent': dict(old)}, 'notices': {}, 'requests': []}
+    state.prune(st, 'shop')
+    assert st['leases'] == {} and st['holds'] == {}
+
+
+@pytest.mark.parametrize('key, fn', [('localEnv.db.httpReadSec', '_search_sizes'), ('localEnv.db.httpDeleteSec', '_search_revert')])
+def test_db_search_timeouts_learn(kit_env, monkeypatch, key, fn):
+    """envy/lib/db_engines.py: _search_sizes / _search_revert record their elapsed time (the stub dropped it), a failure too."""
+    from envy.lib import db_engines, db_presets
+    seen = []
+    monkeypatch.setattr(db_engines.params, 'add_elapsed', lambda k, sec, failed=False, context='': seen.append((k, failed)))
+    monkeypatch.setattr(db_engines, '_search_base', lambda e: 'http://127.0.0.1:1')
+    monkeypatch.setattr(db_presets, 'db_snap_rest', lambda *a, **k: {'snapshots': [{'indices': []}]})
+
+    def http(method, url, *a, **k):
+        if method == 'DELETE' and fail:
+            raise OSError('refused')
+        return 200, [{'index': 'orders'}]
+    monkeypatch.setattr(db_engines, '_http', http)
+    a = {'e': 'shop', 'pos': 'm1:1', 'scopes': ['orders']}
+    for fail in (False, True):
+        if fn == '_search_revert' and fail:
+            with pytest.raises(OSError):
+                db_engines._search_revert(a)
+        else:
+            getattr(db_engines, fn)(a)
+    assert (key, False) in seen and (fn == '_search_sizes' or (key, True) in seen)
+
+
+def test_envy_reads_shared_params(kit_env, monkeypatch):
+    """procs start_min / get_keep_free_from resolve through _kit.params (KIT_PARAM_<KEY> first)."""
+    from envy.lib import procs
+    monkeypatch.setenv('KIT_PARAM_LOCALENV_STARTMINUTES', '7')
+    monkeypatch.setenv('KIT_PARAM_LOCALENV_KEEPFREEFLOORGB', '20')
+    assert procs.start_min({}) == 7.0 and procs.start_min({'startMinutes': 2}) == 2.0
+    assert procs.get_keep_free_from([], 100.0)['gb'] == 20.0
+
+
+def test_env_lease_touch_and_busy(kit_env):
+    """state touch_lease stamps lastUse once per 30 s; shared_builds test_lease_busy reads the lease's at / lastTraffic."""
+    from envy.lib import shared_builds, state
+    state.update_state('shop', lambda x: x['leases'].update({'ag/1': {'agent': 'ag', 'at': '2026-01-01T00:00:00Z'}}))
+    assert shared_builds.test_lease_busy('shop', 'ag/1') is False
+    state.touch_lease('shop', 'ag/1')
+    assert state.read_state('shop')['leases']['ag/1'].get('lastUse')
+    state.update_state('shop', lambda x: x['leases']['ag/1'].update({'lastTraffic': paths.kit_stamp()}))
+    assert shared_builds.test_lease_busy('shop', 'ag/1') is True
+
+
+def test_lane_priority_reaches_the_lease(kit_env, monkeypatch):
+    """shared_builds set_lane_priority writes params priority; test_lane_high reads it through _kit.gate.high_agents."""
+    from _kit import params
+    from envy.lib import daemon, shared_builds, state
+    state.update_state('shop', lambda x: x['leases'].update({'hi-ag': {'agent': 'hi-ag', 'at': paths.kit_stamp()}}))
+    assert shared_builds.test_lane_high('shop') is False
+    shared_builds.set_lane_priority('high', ['hi-ag'], '')
+    monkeypatch.setattr(params, '_MEMO', {})
+    assert shared_builds.test_lane_high('shop') is True and shared_builds.test_lane_high('shop', train=True) is False
+    assert daemon._ago(None) == float('inf') and 0 <= daemon._ago(paths.kit_stamp()) < 1
+    assert all({'Name', 'WorkingSet'} <= set(p) for p in shared_builds._sys_procs()[:5])
+
+
+def test_add_tool_flags():
+    """code _add_tool_flags: flags go after each mvn / gradle at a command start, never inside another word."""
+    from envy.lib import code
+    assert code._add_tool_flags('cd x && mvn package', '-o') == 'cd x && mvn -o package'
+    assert code._add_tool_flags('"C:/m/bin/mvn.cmd" -q install; gradlew build', '-o') == '"C:/m/bin/mvn.cmd" -o -q install; gradlew -o build'
+    assert code._add_tool_flags('echo mvnx', '-o') == 'echo mvnx'
+
+
+def test_no_private_copies_of_kit_helpers(kit_env, monkeypatch):
+    """lib/code.py, lib/procs.py, lib/daemon.py, lib/shared_builds.py, lib/state.py, lib/verbs.py, envy/lib/kitlib.py, phoney/lib/common.py;
+    envy/lib/config.py, db_presets.py, tenant_models.py import the shared modules; db_presets _temp_max reads its param."""
+    from envy.lib import code, config, daemon, db_presets, kitlib, procs, shared_builds, tenant_models, verbs
+    from phoney.lib import common
+    from _kit import params
+    assert config.params is db_presets.params is params and tenant_models.leases is leases
+    monkeypatch.setattr(db_presets, '_db', lambda e: {})
+    monkeypatch.setenv('KIT_PARAM_LOCALENV_DB_TEMPMAXGB', '3')
+    assert db_presets._temp_max('shop') == 3.0
+    gone = {code: ['_param_elapsed'], daemon: ['_param_obs', '_gate_avail_gb'], procs: ['_param_obs', '_param_elapsed', '_gate_avail_gb'],
+            shared_builds: ['_add_param_obs', '_gate_avail_gb', '_read_params', '_param_state', '_high_agents'], verbs: ['_lease_last', '_lease_last_text'],
+            kitlib: ['param', 'param_spec', 'new_lease', 'kit_live', 'update_kit_lease', 'lease_log', 'agent_busy', 'read_json_files', 'ago_min'],
+            common: ['new_lease', 'update_lease', 'lease_log', 'lease_last', 'use_gpu', 'sys_mem', 'free_gb', 'PhoneMutex']}
+    assert {m.__name__: [n for n in ns if hasattr(m, n)] for m, ns in gone.items()} == {m.__name__: [] for m in gone}

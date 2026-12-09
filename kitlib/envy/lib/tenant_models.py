@@ -5,7 +5,7 @@ Sections: L13 base · L32 models · L84 column · L210 instance · L228 envy.py 
 import os.path as osp
 import re
 
-from _kit import adapters, config as kc
+from _kit import adapters, config as kc, leases
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, db_presets, lane_standard, \
     tenant_models, tenant_schema, kitlib
 
@@ -288,7 +288,7 @@ def _tenant_import(a, e, dry):
         def hold(x):
             for s in rs:
                 state.clear_start_backoff((x.get('services') or {}).get(s), 'tenant import')
-            x['holds'][ag] = {'services': names, **kitlib.new_lease(ag, a.get('session') or '')}
+            x['holds'][ag] = {'services': names, **leases.new_lease(ag, a.get('session') or '')}
             x['suppress'] = None
         state.update_state(e, hold)
         verbs.ensure_loop(e)

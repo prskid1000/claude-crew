@@ -1,10 +1,10 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L11 base · L28 helpers · L142 code · L178 migrations · L183 migration tool · L512 shared builds"""
+Sections: L11 base · L28 helpers · L125 code · L161 migrations · L166 migration tool · L495 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
-from _kit import adapters, config as kc, host, log, paths, proc
+from _kit import adapters, config as kc, host, params, paths, proc
 from envy.lib import config, kitlib, state
 
 
@@ -70,23 +70,6 @@ def _add_tool_flags(cmd, flags):
     rx = (r'((?:^|&&|\|\||;|\||\()\s*(?:call\s+)?(?:cmd(?:\.exe)?\s+/[cs]\s+)?(?:"[^"]*[\\/]|"|[^\s"&|;()]*[\\/])?)'
           r'(mvnw|mvnd|mvn|gradlew|gradle)(\.cmd|\.bat)?"?(?=[\s)]|$)')
     return re.sub(rx, lambda m: f'{m.group(0)} {flags}', cmd)
-
-
-def _param_elapsed(key, t0, failed=False, context=''):
-    """Log elapsed timing for param key unless it failed before reaching timeout; never raises."""
-    try:
-        u = {'ms': 1000, 's': 1, 'min': 1 / 60, 'h': 1 / 3600}.get(str((kitlib.param_spec(key) or {}).get('unit')))
-        if not u:
-            return
-        v = (time.monotonic() - t0) * u
-        to = v >= 0.9 * float(kitlib.param(key, None, context) or 0)
-        sp = kitlib.param_spec(key) or {}
-        if (failed and not to) or sp.get('how') == 'config' or str(kc.setting('params.learning', 'on')) == 'off':
-            return
-        log.write_log('params', 'obs', {'at': paths.kit_stamp(), 'key': key, 'ctx': context, 'v': round(v, 3), 'r': 'timeout' if to else 'ok',
-                                        'd': float(sp.get('default') or 0), 'w': 1, 'host': os.environ.get('COMPUTERNAME', '')})
-    except Exception:
-        pass
 
 
 def _set_commit_env():
@@ -493,8 +476,8 @@ def sync_repo(e, r, layers, no_fetch=False, base=None, keep_running=False):
         cd = f'cd /d "{sd}"' if os.name == 'nt' else f'cd "{sd}"'
         t0 = time.monotonic()
         c = db.run_shell(f"{cd} && {config.expand_placeholders(str(s['prepare']), e, s, sd, '')}", config.log_file(e, f"{s['name']}-build"),
-                            config.env_vars(e, s), int(float(kitlib.param('localEnv.prepareTimeoutSec') or 0)))
-        _param_elapsed('localEnv.prepareTimeoutSec', t0, failed=bool(c))
+                            config.env_vars(e, s), int(float(params.param('localEnv.prepareTimeoutSec') or 0)))
+        params.add_elapsed('localEnv.prepareTimeoutSec', time.monotonic() - t0, failed=bool(c))
         if c:
             pf.append(str(s['name']))
             kitlib.warn(f"[{e}] {s['name']} prepare failed ({db.get_shell_why(c)}): {_shell_tail(2)}")
@@ -719,8 +702,8 @@ def expand_artifact(e, s, file, to):
     shutil.rmtree(tmp, ignore_errors=True)
     t0 = time.monotonic()
     c = db.run_shell(config.expand_placeholders(str(s['unpack']), e, s, config.svc_dir(e, s), file).replace('{out}', tmp),
-                        config.log_file(e, f"{s['name']}-build"), config.env_vars(e, s), int(float(kitlib.param('localEnv.buildTimeoutSec') or 0)))
-    _param_elapsed('localEnv.buildTimeoutSec', t0, failed=bool(c))
+                        config.log_file(e, f"{s['name']}-build"), config.env_vars(e, s), int(float(params.param('localEnv.buildTimeoutSec') or 0)))
+    params.add_elapsed('localEnv.buildTimeoutSec', time.monotonic() - t0, failed=bool(c))
     if c:
         raise RuntimeError(f"[{e}] {s['name']}: unpack failed ({db.get_shell_why(c)}): {_shell_tail(3)}")
     add_release_files(tmp, to, move=True)

@@ -3,12 +3,12 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Props per engine: defaultPort, passwordEnv, supportsMarks, supportsTemp, query / exec / jdbc (command presets), schemaSizes, tempSql;
 verbs fn(a, verb): sql {e, sql, sec[, db]} -> rows, pos, binlogs, snap, unsnap, revert, sizes, kill.
-Sections: L18 private stand-ins · L56 mysql / mariadb · L99 other clients (postgres, sqlserver, sqlite, oracle, mongodb) ·
-  L125 engines"""
+Sections: L18 private stand-ins · L51 mysql / mariadb · L94 other clients (postgres, sqlserver, sqlite, oracle, mongodb) ·
+  L120 engines"""
 import glob, json, os, re, ssl, time, urllib.error, urllib.request
 import os.path as osp
 
-from _kit import adapters, proc
+from _kit import adapters, proc, params
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_presets, lane_standard, \
     tenant_models, tenant_schema, kitlib   # noqa: F401 (siblings called at run time)
 
@@ -46,11 +46,6 @@ def _http(method, url, body=None, timeout=30, headers=None, raise_errors=True):
         return status, json.loads(text) if text.strip() else None
     except ValueError:
         return status, text
-
-
-def _param_elapsed(key, t0, failed=False):
-    """No-op timing hook placeholder kept for adapter call compatibility."""
-    return None
 
 
 # ---- mysql / mariadb: the mysql client; its quoting (tenant schema model, liquibase checksum resets: mysql-family paths only)
@@ -176,7 +171,7 @@ def _sqlite_snap(a):
     """Marks = VACUUM INTO copies under data.maxMB (no large copies)."""
     f = db_presets.get_db_snap_file(a['e'], a['pos'], '.db')
     mb = osp.getsize(db_conn(a['e'])['name']) / 1048576
-    mx = float(kitlib.param('data.maxMB'))
+    mx = float(params.param('data.maxMB'))
     if mb > mx:
         raise RuntimeError(f"sqlite mark: the db is {round(mb)} MB > data.maxMB {_ps_str(mx)} (no large copies): restore by seed")
     db_presets.db_sql(a['e'], "VACUUM INTO '" + f.replace("'", "''") + "'")
@@ -270,11 +265,11 @@ def _search_base(e):
 def _search_sizes(a):
     t0 = time.monotonic()
     try:
-        _, ixs = _http('GET', _search_base(a['e']) + '/_cat/indices?format=json&bytes=mb', timeout=float(kitlib.param('localEnv.db.httpReadSec')))
+        _, ixs = _http('GET', _search_base(a['e']) + '/_cat/indices?format=json&bytes=mb', timeout=float(params.param('localEnv.db.httpReadSec')))
     except Exception:
-        _param_elapsed('localEnv.db.httpReadSec', t0, failed=True)
+        params.add_elapsed('localEnv.db.httpReadSec', time.monotonic() - t0, failed=True)
         raise
-    _param_elapsed('localEnv.db.httpReadSec', t0)
+    params.add_elapsed('localEnv.db.httpReadSec', time.monotonic() - t0)
     return [f"{_ps_str(ix.get('index'))}\t{_ps_str(ix.get('docs.count'))}\t{_ps_str(ix.get('store.size'))}"
             for ix in (ixs or []) if not _ps_str(ix.get('index')).startswith('.')]
 
@@ -313,16 +308,16 @@ def _search_revert(a):
     base, t, sc = _search_base(e), str(a['pos']).split(':')[0], list(a.get('scopes') or [])
     snaps = (db_presets.db_snap_rest(e, 'Get', t) or {}).get('snapshots') or [{}]
     back = [x for x in (snaps[0].get('indices') or []) if not _ps_str(x).startswith('.')]
-    _, rows = _http('GET', base + '/_cat/indices?format=json&h=index', timeout=float(kitlib.param('localEnv.db.httpReadSec')))
+    _, rows = _http('GET', base + '/_cat/indices?format=json&h=index', timeout=float(params.param('localEnv.db.httpReadSec')))
     now = [n for n in (_ps_str(x.get('index')) for x in (rows or [])) if not n.startswith('.') and (not sc or n in sc or n in back)]
     if now:
         t0 = time.monotonic()
         try:
-            _http('DELETE', base + '/' + ','.join(now), timeout=float(kitlib.param('localEnv.db.httpDeleteSec')))
+            _http('DELETE', base + '/' + ','.join(now), timeout=float(params.param('localEnv.db.httpDeleteSec')))
         except Exception:
-            _param_elapsed('localEnv.db.httpDeleteSec', t0, failed=True)
+            params.add_elapsed('localEnv.db.httpDeleteSec', time.monotonic() - t0, failed=True)
             raise
-        _param_elapsed('localEnv.db.httpDeleteSec', t0)
+        params.add_elapsed('localEnv.db.httpDeleteSec', time.monotonic() - t0)
     if back:
         db_presets.db_snap_rest(e, 'Post', f'{t}/_restore?wait_for_completion=true', {'indices': ','.join(back), 'include_global_state': False})
     return {}

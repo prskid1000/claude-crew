@@ -481,9 +481,9 @@ def test_use_named_lane_wins_over_pick(monkeypatch):
              'shop-kestrel': {'env': 'shop-kestrel', 'agents': [], 'leased': [], 'up': 3, 'train': False}}
     monkeypatch.setattr(config, 'lane_names', lambda e: names)
     monkeypatch.setattr(sb, 'get_lane_load', lambda n: loads[n])
-    monkeypatch.setattr(sb, '_high_agents', lambda: [])
+    monkeypatch.setattr(sb.gate, 'high_agents', lambda: [])
     monkeypatch.setattr(sb, '_sys_mem', lambda: {})
-    monkeypatch.setattr(sb, '_gate_avail_gb', lambda m: 64.0)
+    monkeypatch.setattr(sb.gate, 'gate_avail_gb', lambda m: 64.0)
     monkeypatch.setattr(sb.procs, 'keep_free_gb', lambda: 0.0)
     monkeypatch.setattr(state, 'update_state', lambda *a, **k: None)
     assert sb.select_lane('shop-falcon', 'kitty-1', 0, 'use', '', named=True) == 'shop-falcon'

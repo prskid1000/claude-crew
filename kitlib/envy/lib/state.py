@@ -1,11 +1,11 @@
 """envy state: per-env JSON state under file lock, process ownership, layer drops, leases, and idle services.
 Module globals hold runtime state (ENV_LEASE_WHY, PREEMPTED, LEASE_WAIT0).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22 base · L27 state · L148 layer drops · L298 leases"""
+Sections: L22 base · L27 state · L137 layer drops · L287 leases"""
 import datetime, json, os, re, subprocess, time, uuid
 import os.path as osp
 
-from _kit import jsonio, log, paths, proc
+from _kit import jsonio, log, paths, proc, clock, leases, params, status
 from envy.lib import config, kitlib
 
 ENV_LEASE_WHY = {}   # Prune's reason per 'leases|<key>' / 'holds|<key>' (leases.jsonl)
@@ -78,30 +78,19 @@ def update_state(e, change):
         change(st)
         if json.dumps(st, sort_keys=True, default=str) == was and osp.exists(f):
             return   # nothing changed: no write (the loop calls this every tick)
-        text = json.dumps(st, indent=2, ensure_ascii=False, default=str)
-        tmp = f + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as fh:
-            fh.write(text)
-        for i in range(101):
-            try:
-                os.replace(tmp, f)
-                break
-            except PermissionError:   # an open reader (Windows) blocks the rename; a real wait
-                if i >= 100:
-                    raise
-                time.sleep(0.05)
+        jsonio.write_atomic(f, json.dumps(st, indent=2, ensure_ascii=False, default=str))
         try:   # leases.jsonl: each lease / hold that came or went; never fails a write
             for k in ('leases', 'holds'):
                 for n in [n for n in st[k] if f'{k}|{n}' not in had]:
                     l = dict(st[k][n] or {})
                     if not l.get('agent'):
                         l['agent'] = n
-                    kitlib.lease_log('acquire', 'env', e, l)
+                    leases.write_lease_log('acquire', 'env', e, l)
                 for hk in [h for h in had if h.startswith(k + '|') and h[len(k) + 1:] not in st[k]]:
                     l = dict(had[hk] or {})
                     if not l.get('agent'):
                         l['agent'] = hk[len(k) + 1:]
-                    kitlib.lease_log('release', 'env', e, l, ENV_LEASE_WHY.get(hk, ''))
+                    leases.write_lease_log('release', 'env', e, l, ENV_LEASE_WHY.get(hk, ''))
         except Exception:
             pass
 
@@ -148,14 +137,14 @@ def layers(st, rn):
 # ---- layer drops: layer drops
 def test_parked(a):
     """Return True if env is paused/handed off on the board or covered by an active PAUSE."""
-    rows = sorted([b for b in kitlib.read_json_files(paths.kit_path('board')) if b.get('agent') == a], key=lambda b: str(b.get('beat') or ''))
+    rows = sorted([b for b in status.read_json_files(paths.kit_path('board')) if b.get('agent') == a], key=lambda b: str(b.get('beat') or ''))
     if not rows:
         return False
     b = rows[-1]
     if b.get('paused') or b.get('handoffBrief'):
         return True
     return b.get('status') != 'left' and any(p.get('state') != 'resumed' and (p.get('run') == str(b.get('run') or '') or (p.get('run') == '*' and str(b.get('run') or '') not in (p.get('released') or [])))
-                                             for p in kitlib.read_json_files(paths.kit_path('pauses')))
+                                             for p in status.read_json_files(paths.kit_path('pauses')))
 
 
 def prune_requests_pending(x):
@@ -190,14 +179,14 @@ def write_layer_log(e, rn, was, kept, reqs, drop_why):
     kept_b = [l.get('branch') for l in kept or []]
     was_b = [l.get('branch') for l in was or []]
     for l in [l for l in kept or [] if l.get('branch') not in was_b]:
-        kitlib.lease_log('acquire', 'env-layer', f'{e}/{rn}', {'agent': l.get('agent'), 'since': l.get('at')}, f"layer: {l.get('branch')}")
+        leases.write_lease_log('acquire', 'env-layer', f'{e}/{rn}', {'agent': l.get('agent'), 'since': l.get('at')}, f"layer: {l.get('branch')}")
     for l in [l for l in was or [] if l.get('branch') not in kept_b]:
         q = next((q for q in reqs or [] if q.get('kind') == 'drop' and q.get('branch') == l.get('branch')), None)
         sw = str((drop_why or {}).get(f"{rn}|{l.get('branch')}") or '')
         b = l.get('branch')
         why = (q.get('why') if q and q.get('why') else f'merged: {b} {sw}' if sw.startswith('merged') else f'orphan: {b} {sw}' if sw == 'branch and commit gone'
                else f'conflict: {b} {sw}' if sw else f"drop: {b} by {q.get('agent')}" if q else f'left: {b}')
-        kitlib.lease_log('release', 'env-layer', f'{e}/{rn}', {'agent': l.get('agent'), 'since': l.get('at')}, why)
+        leases.write_lease_log('release', 'env-layer', f'{e}/{rn}', {'agent': l.get('agent'), 'since': l.get('at')}, why)
 
 
 def get_layer_drops(e):
@@ -275,13 +264,13 @@ def get_stale_layers(e, dry_run=False):
                     continue
                 if dry_run:
                     h = dict(l['holder']) if l.get('holder') else {'agent': l['agent']}
-                    gm = float(h.get('graceMin') or kitlib.param('idle.graceMinutes', 10))
-                    if not kitlib.kit_live(h) and h.get('seen') and (kitlib.ago_min(h['seen']) or 0) >= gm:
+                    gm = float(h.get('graceMin') or params.param('idle.graceMinutes', 10))
+                    if not leases.live(h) and h.get('seen') and (clock.minutes_since(h['seen']) or 0) >= gm:
                         why[k] = f"orphan: {l['branch']} has no live holder ({l['agent']}) for {gm:g} min"
                     continue
                 if not l.get('holder'):
                     l['holder'] = {'agent': l['agent']}
-                if not kitlib.update_kit_lease(l['holder']):
+                if not leases.update_lease(l['holder']):
                     why[k] = f"orphan: {l['branch']} has no live holder ({l['agent']}) for {l['holder'].get('graceMin')} min"
     if dry_run:
         judge(st)
@@ -300,12 +289,12 @@ def prune(st, e=''):
     """Prune: leases / holds past their holder, unused leases, old notices and requests, a dead or stalled train."""
     for a in list(st['leases']):
         l = st['leases'][a]
-        if not kitlib.update_kit_lease(l):
+        if not leases.update_lease(l):
             st['leases'].pop(a)
             ENV_LEASE_WHY[f'leases|{a}'] = f"reclaim: no live holder for {l.get('graceMin')} min" if l.get('graceMin') else 'owner lease ended'
             continue
-        if not l.get('owner') and l.get('lastUse') and (kitlib.ago_min(l['lastUse']) or 0) >= config.LEASE_IDLE_MIN:
-            if kitlib.agent_busy(str(l.get('agent') or a.split('/')[0])):
+        if not l.get('owner') and l.get('lastUse') and (clock.minutes_since(l['lastUse']) or 0) >= config.LEASE_IDLE_MIN:
+            if leases.agent_busy(str(l.get('agent') or a.split('/')[0])):
                 l['lastUse'] = config.now()
                 continue
             st['leases'].pop(a)
@@ -313,18 +302,18 @@ def prune(st, e=''):
             set_notice(st, l.get('agent') or a, f"lease on {','.join(l.get('services') or [])} released: unused for {config.LEASE_IDLE_MIN:g} min (use again to re-lease)")
     for a in list(st['holds']):
         h = st['holds'][a]
-        if not kitlib.update_kit_lease(h):
+        if not leases.update_lease(h):
             ENV_LEASE_WHY[f'holds|{a}'] = f"reclaim: no live holder for {h.get('graceMin')} min" if h.get('graceMin') else 'owner hold ended'
             st['holds'].pop(a)
     if not isinstance(st.get('notices'), dict):
         st['notices'] = {}
     for a in list(st['notices']):
-        if (kitlib.ago_min(st['notices'][a].get('at')) or 0) >= 120:
+        if (clock.minutes_since(st['notices'][a].get('at')) or 0) >= 120:
             st['notices'].pop(a)
-    st['requests'] = [r for r in st['requests'] if r.get('status') != 'done' or (kitlib.ago_min(r.get('at')) or 0) < 1440][-60:]
+    st['requests'] = [r for r in st['requests'] if r.get('status') != 'done' or (clock.minutes_since(r.get('at')) or 0) < 1440][-60:]
     t = st.get('train')
     stall = train_stall(st, e) if t else None
-    if t and (stall or (not owned(t, f"-Train {t.get('id')}") and (t.get('pid') or (kitlib.ago_min(t.get('at')) or 0) * 60 > 60))):
+    if t and (stall or (not owned(t, f"-Train {t.get('id')}") and (t.get('pid') or (clock.minutes_since(t.get('at')) or 0) * 60 > 60))):
         if stall and owned(t, f"-Train {t.get('id')}"):
             proc.kill_tree(int(t['pid']))
         why, failed = stall or 'worker gone (or its pid reused)', []
@@ -362,7 +351,7 @@ def train_stall(st, e):
     """Return stall diagnostic string if a running train exceeded localEnv.trainStallMinutes without progress."""
     t = st.get('train') or {}
     beat = (st.get('loop') or {}).get('beat')
-    if str(t.get('phase') or '').startswith('waiting for leases') or not beat or (kitlib.ago_min(beat) or 0) >= 3:
+    if str(t.get('phase') or '').startswith('waiting for leases') or not beat or (clock.minutes_since(beat) or 0) >= 3:
         return None
     q = train_quiet_min(t, e)
     if q >= config.TRAIN_STALL_MIN:
@@ -379,7 +368,7 @@ def set_notice(st, a, text):
 def touch_lease(e, a):
     """Refresh lastUse timestamp on agent a's lease (throttled to at most once every 30 s)."""
     l = read_state(e)['leases'].get(a)
-    if not l or l.get('owner') or (l.get('lastUse') and (kitlib.ago_min(l['lastUse']) or 0) * 60 < 30):
+    if not l or l.get('owner') or (l.get('lastUse') and (clock.minutes_since(l['lastUse']) or 0) * 60 < 30):
         return
 
     def ch(x):
@@ -492,7 +481,7 @@ def get_idle_services(e, st, need, block, pressure):
         since = x.get('lastNeed') or x.get('upAt') or config.now()
         dep = [d for d in config.dependents(e, [n]) if (st['services'].get(d) or {}).get('status') in ('up', 'starting') or
                ((st['services'].get(d) or {}).get('status') == 'waiting' and proc.pid_alive((st['services'][d]).get('waitPid'), (st['services'][d]).get('waitStart'))) or d in (block or [])]
-        if not dep and (pressure or (config.IDLE_ON and (kitlib.ago_min(since) or 0) >= procs.grace_min(e, s))):
+        if not dep and (pressure or (config.IDLE_ON and (clock.minutes_since(since) or 0) >= procs.grace_min(e, s))):
             out.append(s)
     return sorted(out, key=lambda s: -float((st['services'].get(s['name']) or {}).get('gb') or 0))
 

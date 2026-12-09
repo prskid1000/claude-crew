@@ -1,14 +1,14 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21 base · L261 processes"""
+Sections: L21 base · L220 processes"""
 import datetime, glob, json, math, os, re, socket, ssl, subprocess, sys, time
 import os.path as osp
 import urllib.error, urllib.request
 
-from _kit import config as kc, jsonio, log, paths, proc
+from _kit import config as kc, gate, jsonio, params, paths, proc
 from _kit.gate import gate_start_ok as _gate_start
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, db_presets, lane_standard, \
-    tenant_models, tenant_schema, kitlib
+    tenant_models, tenant_schema
 
 IS_WIN = os.name == 'nt'
 GB = 1024 ** 3
@@ -152,47 +152,6 @@ def _sys_mem():
         commit = m.get('Committed_AS', 0) / MB
     return {'TotalGB': round(vm.total / GB, 1), 'AvailGB': round(vm.available / GB, 1), 'FreeGB': round((vm.available if IS_WIN else vm.free) / GB, 1),
             'CacheGB': round(cache, 1), 'CommitGB': round(commit, 1)}
-
-
-def _gate_avail_gb(m):
-    """Compute available GB for memory gating (avail + half file cache minus excess commit over gate.commitRatio * RAM)."""
-    return round(float(m['AvailGB']) + 0.5 * float(m['CacheGB']) - max(0.0, float(m['CommitGB']) - float(kitlib.param('gate.commitRatio') or 0) * float(m['TotalGB'])), 1)
-
-
-def _param_obs(key, value, ctx='', result='ok', default=0.0):
-    """Record a single params observation line (no load/wake tags); never raises."""
-    try:
-        sp = kitlib.param_spec(key)
-        if not sp or sp.get('how') == 'config' or str(kc.setting('params.learning', 'on')) == 'off':
-            return
-        if default <= 0 and sp.get('default'):
-            default = float(sp['default'])
-        w = 1
-        if result == 'ok' and float(sp.get('sample') or 0) > 1:
-            if int(time.time() * 1000) % int(sp['sample']):
-                return
-            w = int(sp['sample'])
-        import psutil
-        boot = datetime.datetime.fromtimestamp(psutil.boot_time()).astimezone().strftime('%Y-%m-%dT%H:%M%z')
-        log.write_log('params', 'obs', {'at': paths.kit_stamp(), 'key': key, 'ctx': ctx, 'v': round(float(value), 3), 'r': result, 'd': default, 'w': w,
-                                        'boot': boot[:-2] + ':' + boot[-2:], 'host': socket.gethostname(), 'lb': ''})
-    except Exception:
-        pass
-
-
-def _param_elapsed(key, sec, failed=False, ctx=''):
-    """Record elapsed duration for key in the param unit, flagging >=90% timeouts; never raises."""
-    try:
-        u = {'ms': 1000, 's': 1, 'min': 1 / 60, 'h': 1 / 3600}.get(str((kitlib.param_spec(key) or {}).get('unit')))
-        if not u:
-            return
-        v = sec * u
-        to = v >= 0.9 * float(kitlib.param(key, None, ctx) or 0)
-        if failed and not to:
-            return
-        _param_obs(key, v, ctx, 'timeout' if to else 'ok')
-    except Exception:
-        pass
 
 
 def _new_kit_name(kind, topic=''):
@@ -418,7 +377,7 @@ def read_log_tail(f, tail, grep='', since_min=0.0):
 
 
 def start_min(s):
-    return float(s.get('startMinutes') or kitlib.param('localEnv.startMinutes'))
+    return float(s.get('startMinutes') or params.param('localEnv.startMinutes'))
 
 
 def healthy(e, s):
@@ -465,7 +424,7 @@ def stop_svc(e, s, why='stopped'):
     if x and x.get('peakGB'):   # learned need: its peak while running, not its start size (service and stack family)
         save_local_env_history(f"{e}/{s['name']}", float(x['peakGB']))
         try:
-            _param_obs(f'localEnv.needGB.{stack_fam(e, s)}', float(x['peakGB']))
+            params.add_obs(f'localEnv.needGB.{stack_fam(e, s)}', float(x['peakGB']))
         except Exception:
             pass
 
@@ -511,7 +470,7 @@ def need_gb(e, s):
     if xs:
         return round(max(xs) * 1.15, 1)
     # a first start's guess per stack family (params.registry.json localEnv.needGB.<family>), until a start is measured
-    return float(kitlib.param(f'localEnv.needGB.{stack_fam(e, s)}') or 0)
+    return float(params.param(f'localEnv.needGB.{stack_fam(e, s)}') or 0)
 
 
 def stack_fam(e, s):
@@ -528,7 +487,7 @@ def grace_min(e, s):
     xs = [x for x in (get_local_env_history().get(f"{e}/{s['name']}/startSec") or []) if x]
     start = max(xs) if xs else 120
     if int(config.get_env_cfg(e).get('lane') or 0) > 1:   # an extra lane closes after the idle grace (3 starts at least)
-        return max(float(kitlib.param('idle.graceMinutes') or 0), round(3 * start / 60, 1))
+        return max(float(params.param('idle.graceMinutes') or 0), round(3 * start / 60, 1))
     return min(config.IDLE_MAX_M, max(config.IDLE_MIN_M, round(3 * start / 60, 1)))
 
 
@@ -548,7 +507,7 @@ def add_ram_sample(gb):
 def get_keep_free_from(xs, total):
     """Compute RAM keep-free floor from 24 h samples: base minimum + 90th-pct 10-min drop + dips below floor."""
     mn = max(3.0, round(total * 0.05, 1))   # TODO-PARAM (fixed default)
-    floor = float(kitlib.param('localEnv.keepFreeFloorGB') or 0)
+    floor = float(params.param('localEnv.keepFreeFloorGB') or 0)
     if len(xs) < 60:
         return {'gb': max(floor, round(total * 0.15, 1)), 'why': f'learning ({len(xs)}/60 free-RAM samples): max({_num(floor)} GB, 15% of RAM)'}
     drops = sorted(max(0.0, xs[i - 10] - xs[i]) for i in range(10, len(xs)))
@@ -579,7 +538,7 @@ def keep_free_gb():
 
 def pressure():
     """Pressure: why other envs' idle services should make room (None: no pressure)."""
-    if _gate_avail_gb(_sys_mem()) < keep_free_gb():
+    if gate.gate_avail_gb(_sys_mem()) < keep_free_gb():
         return 'RAM below the keep-free floor'
     w = 0
     for f in glob.glob(osp.join(paths.kit_path('build-gate'), 'queue', '*.json')):
@@ -606,7 +565,7 @@ def pressure():
 
 def test_room(e, s, waited_min):
     m = _sys_mem()
-    return _gate_start(_gate_avail_gb(m) - need_gb(e, s), keep_free_gb(), waited_min, float(m['TotalGB']))
+    return _gate_start(gate.gate_avail_gb(m) - need_gb(e, s), keep_free_gb(), waited_min, float(m['TotalGB']))
 
 
 # acquire RAM room and CPU queue slot via shared_builds.wait_room
@@ -794,11 +753,11 @@ def start_svc_once(e, s, release, artifact, latest=False):
         rnd = 1
         while True:
             shared_builds.wait_room(e, s)
-            lock_min = float(kitlib.param('localEnv.startLockMinutes') or 0)
+            lock_min = float(params.param('localEnv.startLockMinutes') or 0)
             t_l = time.time()
             got = mx.acquire(60 * lock_min)
             if not got or time.time() - t_l >= 1:   # uncontended: no data
-                _param_elapsed('localEnv.startLockMinutes', time.time() - t_l, failed=not got)
+                params.add_elapsed('localEnv.startLockMinutes', time.time() - t_l, failed=not got)
             if not got:
                 raise RuntimeError(f'[{e}] {name}: another service start held the machine-wide start lock for {_num(lock_min)} min (localEnv.startLockMinutes) - not started (envy.py events)')
             if test_room(e, s, (time.time() - tw) / 60):
@@ -857,7 +816,7 @@ def start_svc_once(e, s, release, artifact, latest=False):
                    else f'not healthy within {_num(start_min(s))} min' if time.time() > limit else None)
             if why:
                 if not hit and not s.get('startMinutes') and time.time() > limit:
-                    _param_obs('localEnv.startMinutes', (time.time() - t0) / 60, '', 'timeout')
+                    params.add_obs('localEnv.startMinutes', (time.time() - t0) / 60, '', 'timeout')
                 stop_svc(e, s, why)
 
                 def fl(x):
@@ -873,7 +832,7 @@ def start_svc_once(e, s, release, artifact, latest=False):
         save_local_env_history(f'{e}/{name}', gb)
         save_local_env_history(f'{e}/{name}/startSec', sec)
         if not s.get('startMinutes'):   # launch to healthy
-            _param_obs('localEnv.startMinutes', sec / 60)
+            params.add_obs('localEnv.startMinutes', sec / 60)
 
         def up(x):
             x['services'][name].update(status='up', gb=gb, upAt=config.now())

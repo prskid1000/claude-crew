@@ -3,11 +3,11 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15 base · L45 value formatting · L93 lane names in shown text · L111 process / lease / pool helpers ·
-  L184 verb helpers · L464 the verb · L582 verb bodies · L1230 entry verbs"""
+  L156 verb helpers · L436 the verb · L554 verb bodies · L1202 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
-from _kit import adapters, cli, config as kc, log, paths, proc
+from _kit import adapters, cli, config as kc, log, paths, proc, clock, leases
 from _kit.fmt import fmt_dt, json_text
 from envy.lib import config, kitlib, state
 
@@ -72,7 +72,7 @@ def _hm(v, fmt='%H:%M'):
 
 def _min_since(v):
     """Whole minutes elapsed since timestamp v (banker's rounding)."""
-    m = kitlib.ago_min(v)
+    m = clock.minutes_since(v)
     return None if m is None else round(m)
 
 
@@ -119,34 +119,6 @@ def _proc_snap():
         snap['names'][i['pid']] = i.get('name')
         snap['kids'].setdefault(i.get('ppid'), []).append(i['pid'])
     return snap
-
-
-def _lease_last():
-    """Map '<kind>|<name>' to its newest release/reclaim event from leases.jsonl."""
-    m = {}
-    t = None
-    try:
-        with open(log.log_file('leases'), encoding='utf-8-sig', errors='replace') as fh:
-            t = fh.read()
-    except OSError:
-        pass
-    for x in (t or '').splitlines():
-        try:
-            o = json.loads(x)
-        except ValueError:
-            continue
-        if isinstance(o, dict) and o.get('event') in ('release', 'reclaim'):
-            m[f"{o.get('kind')}|{o.get('name')}"] = o
-    return m
-
-
-def _lease_last_text(o):
-    """Format a lease_last entry as '<mm-dd HH:MM> by <agent> (<why>)', else 'never'."""
-    if not o:
-        return 'never'
-    r, ev = _s(o.get('reason')), _s(o.get('event'))
-    why = r if r.lower().startswith(ev.lower()) else ev + (f': {r}' if r else '')
-    return f"{_hm(o.get('at'), '%m-%d %H:%M')} by {o.get('agent') or '?'} ({why})"
 
 
 def _slot_foreign(d, agent):
@@ -292,7 +264,7 @@ def wait_up(e, names, wait=None):
         if msg != said:
             print(f'[{e}] {msg}')
             said = msg
-        failed = [n for n in down if sv(n).get('status') == 'failed' and len([t for t in (sv(n).get('restarts') or []) if t and (kitlib.ago_min(t) or 0) < 30]) >= 3]
+        failed = [n for n in down if sv(n).get('status') == 'failed' and len([t for t in (sv(n).get('restarts') or []) if t and (clock.minutes_since(t) or 0) < 30]) >= 3]
         if failed:
             print(f"[{e}] {', '.join(failed)} failed 3 times: see envy.py logs -Env {e} -Service {failed[0]}")
             return False
@@ -340,7 +312,7 @@ def show_status(env1, json_=None):
             'graceMin': procs.grace_min(env1, s) if config.managed(s) else None, 'listens': listens,
             'why': None if waiting else x.get('why'), 'hot': bool(s.get('hot')),
             'waitMin': _min_since(x['waitSince']) if waiting and x.get('waitSince') else None,
-            'restarts30': len([t for t in (x.get('restarts') or []) if t and (kitlib.ago_min(t) or 0) < 30])})
+            'restarts30': len([t for t in (x.get('restarts') or []) if t and (clock.minutes_since(t) or 0) < 30])})
     sha9 = lambda v: _s(v)[:9]
     t, kf = st.get('train'), procs.get_keep_free()
     ms = [m for m in (st.get('marks') or []) if m]
@@ -348,14 +320,14 @@ def show_status(env1, json_=None):
     seed = st.get('seed')
     ln = lambda l: (_hm(l['until']) if l.get('owner') else None)
     o = {
-        'env': env1, 'release': st['release'].get('n'), 'releasedAt': st['release'].get('at'), 'lastUsed': _lease_last_text(_lease_last().get(f'env|{env1}')),
+        'env': env1, 'release': st['release'].get('n'), 'releasedAt': st['release'].get('at'), 'lastUsed': leases.format_lease_last(leases.lease_last().get(f'env|{env1}')),
         'repos': [{'repo': rn, 'target': rr.get('target'), 'targetSha': sha9(rr.get('targetSha')),
                    'layers': [{'branch': l.get('branch'), 'agent': l.get('agent'), 'sha': sha9(l.get('sha')), 'migrations': bool(l.get('migrations')),
                                'promoted': f"release {_s(l['promoted'].get('release'))}" if l.get('promoted') else None} for l in (rr.get('layers') or []) if l]}
                   for rn, rr in st['release']['repos'].items()],
         'train': {'id': t.get('id'), 'phase': t.get('phase'), 'waitingFor': list(t.get('waitingFor') or []), 'waitSince': t.get('waitSince'),
                   'requests': len(t.get('requests') or []), 'quietMin': state.train_quiet_min(t, env1), 'stallMin': config.TRAIN_STALL_MIN} if t else None,
-        'trainDead': dict(st['trainDead']) if st.get('trainDead') and (kitlib.ago_min(st['trainDead'].get('at')) or 0) < 120 else None,
+        'trainDead': dict(st['trainDead']) if st.get('trainDead') and (clock.minutes_since(st['trainDead'].get('at')) or 0) < 120 else None,
         'halfRestored': dict(st['halfRestored']) if st.get('halfRestored') else None,
         'queue': [f"{q.get('agent')}: {q.get('kind')} {_s(q.get('branch'))}" for q in st['requests'] if q.get('status') == 'queued'],
         'services': svcs,
@@ -371,7 +343,7 @@ def show_status(env1, json_=None):
                    for q in [q for q in st['requests'] if q.get('status') == 'done'][-5:]] + list(state.get_layer_drops(env1)),
         'keepFree': f"{_s(kf.get('gb'))} GB: {_s(kf.get('why'))}", 'keepFreeGB': float(kf.get('gb') or 0),
         'marks': {'count': len(ms), 'newest': ms[-1].get('name') if ms else None, 'baseline': b.get('name') if b else None,
-                  'baselineAgeDays': round((kitlib.ago_min(b.get('at')) or 0) / 1440, 1) if b else None,
+                  'baselineAgeDays': round((clock.minutes_since(b.get('at')) or 0) / 1440, 1) if b else None,
                   'expired': [m for m in (st.get('expiredMarks') or []) if m], 'binlogDays': (st.get('binlog') or {}).get('days'),
                   'dbDown': db.db_svc_down(env1)} if ms or st.get('binlog') else None,
         'schemaSizes': bool((lambda g: g.get('schemaSizes') or g.get('sizes'))(db_presets.get_db_engine(env1) or {})) if _has('db_presets') else False,
@@ -880,7 +852,7 @@ def _v_use(p):
                 x['leases'][ag] = {'services': list(dict.fromkeys(s for s in list((old or {}).get('services') or []) + names if s)),
                                    'repos': [r for r in ((old or {}).get('repos') or []) if r], 'release': config._int(x['release'].get('n')),
                                    'note': p['note'] or _s((old or {}).get('note')), 'lastUse': config.now(),
-                                   **kitlib.new_lease(ag, p['session'], mn if p['owner'] else 0)}   # no live holder: Prune frees it
+                                   **leases.new_lease(ag, p['session'], mn if p['owner'] else 0)}   # no live holder: Prune frees it
                 o.update(ok=True, rel=x['release'].get('n'))
             else:
                 o['why'] = f"train {_s(x['train'].get('id'))} is switching {', '.join(blocked)} ({_s(x['train'].get('phase'))})"
@@ -930,7 +902,7 @@ def _v_up(p):   # -Owner: the owner's hold for -Minutes (120); else a hold that 
     state.wake_deferred(e, until_done=True)
 
     def ch(x):
-        x['holds'][ag] = {'services': names, **kitlib.new_lease(ag, p['session'], mn if p['owner'] else 0)}
+        x['holds'][ag] = {'services': names, **leases.new_lease(ag, p['session'], mn if p['owner'] else 0)}
         x['suppress'] = None
     state.update_state(e, ch)
     _say(f"[{e}] holding {', '.join(names)} for {ag} {f'(owner) for {mn} min: unhold when done' if p['owner'] else 'while it is live (board beat / step / pid): unhold when done'}")
@@ -1045,7 +1017,7 @@ def _v_task(p):
             state.prune(x, e)
             if rn not in ((x.get('train') or {}).get('blockRepos') or []):
                 x['leases'][key] = {'services': [], 'repos': [rn], 'release': config._int(x['release'].get('n')), 'note': f'task {tk}',
-                                    **kitlib.new_lease(ag, p['session'], process_id=os.getpid())}
+                                    **leases.new_lease(ag, p['session'], pid=os.getpid())}
                 o['ok'] = True
         state.update_state(e, ch)
         if o.get('ok'):

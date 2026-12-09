@@ -1,12 +1,12 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22 small helpers · L129 private _kit stand-ins · L254 shared builds · L539 java incremental · L676 lane pick ·
-  L771 start room · L889 thin artifacts · L995 lane priority · L1120 static server · L1160 restore plan"""
-import datetime, glob, hashlib, importlib, json, os, platform, re, shutil, sys, time
+Sections: L22 small helpers · L129 private _kit stand-ins · L196 shared builds · L481 java incremental · L618 lane pick ·
+  L713 start room · L831 thin artifacts · L937 lane priority · L1062 static server · L1102 restore plan"""
+import datetime, glob, hashlib, importlib, json, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
 
-from _kit import adapters, jsonio, log, paths, proc
+from _kit import adapters, jsonio, log, paths, proc, leases, params, status, gate
 from _kit.gate import gate_start_ok as _gate_start_ok
 from _kit.config import uniq as _uniq
 from _kit import config as kc
@@ -183,11 +183,6 @@ def _sys_mem():
     return {'TotalGB': round(total, 1), 'AvailGB': round(avail, 1), 'FreeGB': round(free, 1), 'CacheGB': round(cache, 1), 'CommitGB': round(commit, 1)}
 
 
-def _gate_avail_gb(m):
-    """Compute available GB for memory gating (avail + half file cache minus excess commit over gate.commitRatio * RAM)."""
-    return round(float(m['AvailGB']) + 0.5 * float(m['CacheGB']) - max(0.0, float(m['CommitGB']) - float(kitlib.param('gate.commitRatio') or 0) * float(m['TotalGB'])), 1)
-
-
 def _sys_procs():
     """Return running process summary dicts [{Name, WorkingSet}] without parsing full command lines."""
     import psutil
@@ -196,59 +191,6 @@ def _sys_procs():
         mi = p.info.get('memory_info')
         out.append({'Name': p.info.get('name') or '', 'WorkingSet': float(mi.rss) if mi else 0.0})
     return out
-
-
-def _read_params(strict=False):
-    """Load params.json strictly (raising on malformed JSON)."""
-    f = paths.kit_path('param-state')
-    if strict and not osp.exists(f):
-        return {}
-    try:
-        s = json.loads(jsonio.read_text(f) or 'null')
-        return s if isinstance(s, dict) else {}
-    except (OSError, ValueError) as ex:
-        if strict:
-            raise RuntimeError(f'param state {f} unreadable: {ex}')
-        return {}
-
-
-def _param_state():
-    """Return params-hot.json while its src stamp matches params.json, else fall back to params.json."""
-    f = paths.kit_path('param-state')
-    try:
-        st = os.stat(f)
-    except OSError:
-        return {}
-    src = f'{st.st_mtime_ns // 100 + 621355968000000000}|{st.st_size}'
-    hot = jsonio.read_json(osp.join(paths.kit_path('cache'), 'params-hot.json'), None)
-    if isinstance(hot, dict) and hot.get('src') == src:
-        return hot
-    return _read_params()
-
-
-def _high_agents():
-    """Return active high-priority agent IDs from params priority map and priorityRuns live board entries."""
-    s, now = _param_state(), _now()
-    p, r = s.get('priority'), s.get('priorityRuns')
-    runs = [k for k in (r if isinstance(r, dict) else {}) if (_dt(r[k]) or now) > now]
-    out = [k for k in (p if isinstance(p, dict) else {}) if (_dt((p[k] or {}).get('until')) or now) > now]
-    if runs:
-        out += [_s(b.get('agent')) for b in kitlib.read_json_files(paths.kit_path('board')) if _s(b.get('run')) in runs and _s(b.get('status')) != 'left']
-    return _uniq(out)
-
-
-def _add_param_obs(key, value, context='', result='ok', default=0.0):
-    """Record a single params observation line (no sampling, load, or wake tags); never raises."""
-    try:
-        sp = kitlib.param_spec(key)
-        if not sp or sp.get('how') == 'config' or _s(kc.setting('params.learning', 'on')) == 'off':
-            return
-        if default <= 0 and sp.get('default'):
-            default = float(sp['default'])
-        log.write_log('params', 'obs', {'at': paths.kit_stamp(), 'key': key, 'ctx': context, 'v': round(float(value), 3), 'r': result, 'd': default, 'w': 1,
-                                        'host': os.environ.get('COMPUTERNAME') or platform.node()})
-    except Exception:
-        pass
 
 
 # ---- shared builds: shared builds
@@ -696,7 +638,7 @@ def select_lane(e, agent, k, action, id_, pinned='', named=False):
             raise RuntimeError(f'-Lane {k}: {names[0]} has {len(names)} lane(s) (localEnv.envs.{names[0]}.lanes.max)')
         return names[k - 1]
     loads = [get_lane_load(n) for n in names]
-    high = _high_agents()
+    high = gate.high_agents()
     hi = agent in high   # lane priority: others keep off a high agent's lane, a cold one opens for it at once
     if id_:   # wait -Id: the lane holding that request
         for n in names:
@@ -710,7 +652,7 @@ def select_lane(e, agent, k, action, id_, pinned='', named=False):
     if action not in ('deploy', 'use', 'task') or (named and action != 'deploy'):   # use -Env rm-falcon: that lane, never a pick (kitty-envfix-8 2026-12-08)
         return pinned or e
     # owner 2026-11-17: a warm lane (services up or a train) first, even shared; a cold one only past the queue wait
-    room = _gate_avail_gb(_sys_mem()) - procs.keep_free_gb()
+    room = gate.gate_avail_gb(_sys_mem()) - procs.keep_free_gb()
 
     def fits(n):
         return sum(float(procs.need_gb(n, s) or 0) for s in config.env_services(n) if config.managed(s)) <= room
@@ -732,7 +674,7 @@ def select_lane(e, agent, k, action, id_, pinned='', named=False):
         pass
     elif len(best['agents']) + int(best['train']):
         wait = _round(min(get_lane_wait_min(l['env']) for l in warm))
-        after = 0.0 if hi else float(kitlib.param('localEnv.lanes.openAfterMinutes') or 0)
+        after = 0.0 if hi else float(params.param('localEnv.lanes.openAfterMinutes') or 0)
         warm_envs = [l['env'] for l in warm]
         cold = next((l for l in loads if l['env'] not in warm_envs and fits(l['env'])), None)
         if wait < after:
@@ -784,7 +726,7 @@ def start_queue_dir():
 def get_start_queue_head():
     """Pick next queued start request: priority lane first, then shortest aged predicted duration, then FIFO."""
     now = _now()
-    ts = [t for t in kitlib.read_json_files(start_queue_dir()) if proc.pid_alive(t.get('pid'), t.get('pstart'))]
+    ts = [t for t in status.read_json_files(start_queue_dir()) if proc.pid_alive(t.get('pid'), t.get('pstart'))]
     old = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
     ts.sort(key=lambda t: (-int(bool(t.get('high'))), float(t.get('cost') or 0) - (now - (_dt(t.get('since')) or now)).total_seconds(), _dt(t.get('since')) or old))
     return ts[0] if ts else None
@@ -794,7 +736,7 @@ def wait_room(e, s):
     """Wait for RAM keep-free room and machine-wide CPU queue below cpuMaxPct (raising after roomWaitMinutes)."""
     name = s['name']
     need, keep, cost = procs.need_gb(e, s), procs.keep_free_gb(), start_cost_sec(e, s)
-    small = cost <= float(kitlib.param('localEnv.cpuSmallStartSec') or 0)
+    small = cost <= float(params.param('localEnv.cpuSmallStartSec') or 0)
     room_min, cpu_max, cpu_wait = config.ROOM_WAIT_MIN, config.CPU_MAX, config.CPU_WAIT_MIN
     t0 = _now()
     until, said = t0 + datetime.timedelta(minutes=room_min), t0 - datetime.timedelta(minutes=5)
@@ -804,12 +746,12 @@ def wait_room(e, s):
         while True:
             m = _sys_mem()
             cpu = 0 if small else procs.get_sys_cpu()   # a small start (localEnv.cpuSmallStartSec) never waits for CPU
-            avail = _gate_avail_gb(m)
+            avail = gate.gate_avail_gb(m)
             ram_ok = _gate_start_ok(avail - need, keep, (_now() - t0).total_seconds() / 60, m['TotalGB'])
             cpu_ok = cpu is None or cpu < cpu_max
             if ram_ok and cpu_ok:
                 if o['cpu0']:   # a busy CPU that calmed down: how long it stayed busy
-                    _add_param_obs('localEnv.cpuWaitMinutes', (_now() - o['cpu0']).total_seconds() / 60)
+                    params.add_obs('localEnv.cpuWaitMinutes', (_now() - o['cpu0']).total_seconds() / 60)
                 o['room'] = True
                 return
             fr = 'CPU' if ram_ok else 'RAM'
@@ -831,7 +773,7 @@ def wait_room(e, s):
             spaced = not isinstance(last, dict) or (_now() - (_dt(last.get('at')) or t0)).total_seconds() >= min(60.0, float(last.get('cost') or 0))   # busy CPU: one big start at a time
             if o['cpu0'] and mine and spaced and (_now() - o['cpu0']).total_seconds() / 60 >= cpu_wait:
                 jsonio.write_atomic(last_f, _compress({'at': paths.kit_stamp(), 'cost': cost}))
-                _add_param_obs('localEnv.cpuWaitMinutes', (_now() - o['cpu0']).total_seconds() / 60, '', 'timeout')
+                params.add_obs('localEnv.cpuWaitMinutes', (_now() - o['cpu0']).total_seconds() / 60, '', 'timeout')
                 print(f"{_now().strftime('%H:%M:%S')} [{e}] CPU {_num(cpu)}% for {_num(cpu_wait)} min (localEnv.cpuWaitMinutes), first in the CPU queue "
                       f"(start ~{_round(cost)} s): starting {name} anyway")
                 o['room'], o['by'] = True, 'cpu-queue'
@@ -995,9 +937,9 @@ def set_killed_build(why, kept, is_new, reqs, cur, rn, results):
 # ---- lane priority: lane priority
 def get_priority_agents(run):
     """Return agent/area ids associated with run from launch record and live board entries."""
-    ids = [_s(a.get('id')) for r in kitlib.read_json_files(paths.kit_path('launches'), 'self-*.json') if _s(r.get('run')) == run
+    ids = [_s(a.get('id')) for r in status.read_json_files(paths.kit_path('launches'), 'self-*.json') if _s(r.get('run')) == run
            for a in _list((r.get('args') or {}).get('agents')) if isinstance(a, dict) and a.get('id')]
-    ids += [_s(b.get('agent')) for b in kitlib.read_json_files(paths.kit_path('board')) if _s(b.get('run')) == run and _s(b.get('status')) != 'left']
+    ids += [_s(b.get('agent')) for b in status.read_json_files(paths.kit_path('board')) if _s(b.get('run')) == run and _s(b.get('status')) != 'left']
     return _uniq([i for i in ids if i])
 
 
@@ -1006,7 +948,7 @@ def set_lane_priority(level, agents, run):
     f = paths.kit_path('param-state', create=True)
     now = _now()
     with jsonio.locked(f):
-        s = _read_params(strict=True)
+        s = params.read_params(strict=True)
         if not isinstance(s.get('priority'), dict):
             s['priority'] = {}
         for pk in list(s['priority']):   # ended ones go
@@ -1035,7 +977,7 @@ def test_lane_high(e, train=False):
     """Return True if a high-priority agent holds an open request or (non-train) lease on lane."""
     st = state.read_state(e)
     who = [r.get('agent') for r in st['requests'] if r.get('status') in ('queued', 'in-train')] + ([] if train else _lease_agents(st))
-    high = _high_agents()
+    high = gate.high_agents()
     return any(_s(w) in high for w in who)
 
 
@@ -1048,11 +990,11 @@ def get_lease_wait_min(e):
 
 def test_lease_busy(e, key):
     """Return True if lease has a running check, is new, or saw traffic within localEnv.leaseBusyMinutes."""
-    if kitlib.agent_busy(key.split('/')[0]):
+    if leases.agent_busy(key.split('/')[0]):
         return True
     l = state.read_state(e)['leases'].get(key) or {}
     used = [t for t in (_dt(x) for x in (l.get('lastTraffic'), l.get('at')) if x) if t]
-    return bool(used) and (_now() - max(used)).total_seconds() / 60 < float(kitlib.param('localEnv.leaseBusyMinutes') or 0)
+    return bool(used) and (_now() - max(used)).total_seconds() / 60 < float(params.param('localEnv.leaseBusyMinutes') or 0)
 
 
 def _late(x):
@@ -1099,9 +1041,9 @@ def _priority_verb(a, verb):
         print(f"priority {op}: {', '.join(pa)}" + (' for 72 h: first in the build gate and the start queue; their train tells holders at once (a running check: '
                                                    'leaseMinutes); a cold lane opens without the queue wait' if op == 'high' else ''))
         return
-    pr = _read_params().get('priority')
+    pr = params.read_params().get('priority')
     pr = pr if isinstance(pr, dict) else {}
-    rows = sorted(_high_agents(), key=str.lower)
+    rows = sorted(gate.high_agents(), key=str.lower)
     if not rows:
         print('priority: no high agent (envy.py priority high -Run <run>)')
         return

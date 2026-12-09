@@ -6,7 +6,7 @@ Sections: L21 merge + lanes · L197 lookups"""
 import copy, importlib, json, os, re, socket
 import os.path as osp
 
-from _kit import config as kc, log, paths
+from _kit import config as kc, log, paths, params
 from envy.lib import kitlib
 
 ADAPTER_MODULES = ('db_engines', 'db_presets', 'lane_standard', 'shared_builds', 'tenant_models', 'tenant_schema')   # the old adapters' name order
@@ -152,12 +152,12 @@ def opt(k, default):
 
 
 _CONST = {
-    'LEASE_MIN': lambda: _int(kitlib.param('localEnv.leaseMinutes')),
+    'LEASE_MIN': lambda: _int(params.param('localEnv.leaseMinutes')),
     'MAX_LEASE_MIN': lambda: _int(opt('maxLeaseMinutes', 120)),
-    'TRAIN_STALL_MIN': lambda: float(kitlib.param('localEnv.trainStallMinutes') or 0),
-    'LEASE_IDLE_MIN': lambda: float(opt('leaseIdleMinutes', kitlib.param('idle.graceMinutes', 10))),
+    'TRAIN_STALL_MIN': lambda: float(params.param('localEnv.trainStallMinutes') or 0),
+    'LEASE_IDLE_MIN': lambda: float(opt('leaseIdleMinutes', params.param('idle.graceMinutes', 10))),
     'CPU_MAX': lambda: _int(opt('cpuMaxPct', 90)),
-    'CPU_WAIT_MIN': lambda: float(kitlib.param('localEnv.cpuWaitMinutes') or 0),
+    'CPU_WAIT_MIN': lambda: float(params.param('localEnv.cpuWaitMinutes') or 0),
     'ROOM_WAIT_MIN': lambda: _int(opt('roomWaitMinutes', 30)),
     'IDLE_ON': lambda: str(opt('idle.enabled', True)) != 'False',
     'IDLE_MIN_M': lambda: float(opt('idle.minMinutes', 15)),

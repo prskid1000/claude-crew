@@ -5,14 +5,14 @@ import datetime, json, os, re
 import os.path as osp
 from typing import Literal
 
-from _kit import cli
+from _kit import cli, gate as kit_gate
 from _kit.config import split_list
 from _kit.jsonio import dumps, locked, read_text, write_atomic
 from _kit.paths import kit_path
 from _kit.proc import pid_start
 
 from . import arrange as arrange_mod
-from .common import GPU_REFUSED, Throw, as_list, exe, free_gb, gate, num, say, show_output as _show, start_detached, stop_proc, swarm, throws, use_gpu, wait_poll, warn
+from .common import Throw, as_list, exe, gate, num, say, show_output as _show, start_detached, stop_proc, swarm, throws, wait_poll, warn
 from .config import PHONE_GB, avd_elsewhere, emu_procs, lane_avd, lane_cap, lane_up, resolve_lane, snapshot_flag, swarm_config
 
 
@@ -74,8 +74,9 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
                 continue
             # the GPU (gpu.exclusive): no boot while another GPU kind holds it, nor under minFreeMB free; the caller's queue retries
             gw = float(os.environ['KIT_SWARM_TURN_MIN']) if os.environ.get('KIT_SWARM_TURN_MIN') is not None else 30.0
-            if on_gpu and not use_gpu('emulator', name, wait_minutes=gw, min_free_mb=2048):
-                warn(f"lane {name}: {GPU_REFUSED.get('holder')}; not started: no memory turn" if GPU_REFUSED.get('vram') else f'{name} not started: no memory turn (waiting for GPU)')
+            if on_gpu and not kit_gate.use_gpu('emulator', name, wait_minutes=gw, min_free_mb=2048):
+                refused = kit_gate.GPU_REFUSED or {}
+                warn(f"lane {name}: {refused.get('holder')}; not started: no memory turn" if refused.get('vram') else f'{name} not started: no memory turn (waiting for GPU)')
                 continue
             if not _turn(c, 'emulator', name, PHONE_GB):
                 continue
@@ -105,7 +106,7 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
             wait_poll(3)
             qs = sorted(emu_procs(port), key=lambda p: p.Created, reverse=True)
             if qs and on_gpu:   # the running emulator holds the GPU until it exits
-                use_gpu('emulator', name, process_id=qs[0].Id, wait_minutes=0)
+                kit_gate.use_gpu('emulator', name, pid=qs[0].Id, wait_minutes=0)
             if qs:
                 q = qs[0].Id
                 write_atomic(osp.join(ledger, f'{q}.json'), dumps({'pid': q, 'start': pid_start(q), 'need': PHONE_GB, 'kind': 'emulator', 'cmd': f'emulator {name}',
@@ -152,4 +153,4 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
         arrange_mod.arrange()
     if mode != 'None' and out:
         _show(swarm('install', '-Serials', ','.join(o['serial'] for o in out)))
-    say(f'swarm.json written; free RAM now {num(free_gb())} GB')
+    say(f'swarm.json written; free RAM now {num(kit_gate.free_gb())} GB')

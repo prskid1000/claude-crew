@@ -1,12 +1,14 @@
 """phoney down: stop running lanes, remove adb port reverses, and kill headless test browsers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L15 down"""
+Sections: L17 down"""
 import re
 
 from _kit import cli
 from _kit.config import split_list
+from _kit.gate import free_gb
+from _kit.leases import write_lease_log
 
-from .common import as_list, exe, free_gb, lease_log, num, say, stop_proc, sys_procs, throws, wait_poll
+from .common import as_list, exe, num, say, stop_proc, sys_procs, throws, wait_poll
 from .config import emu_procs, lane_serial, resolve_lane, swarm_config
 
 _BROWSERS = r'(?i)^(chrome|msedge|chromium(-browser)?|chrome-headless-shell|headless_shell|google chrome|microsoft edge|firefox|MiniBrowser|WebKitWebProcess)(\.exe)?$'
@@ -38,7 +40,7 @@ def down(*, lanes: list = None, keep_browsers: bool = False):
                 say(f"{name} ({serial}) did not stop on request: process killed{' - STILL LISTED, check by hand' if listed() else ''}")
             else:
                 say(f'{name} ({serial}) stopped')
-            lease_log('down', 'lane', name)
+            write_lease_log('down', 'lane', name)
         else:
             say(f'{name} not running')
     if not keep_browsers:

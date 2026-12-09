@@ -1,15 +1,15 @@
-"""phoney shared helpers: local stand-ins for _kit functions used across phoney (processes, memory, leases, GPU, gate, scripts).
+"""phoney shared helpers: processes, gate, scripts, files, the phone-lease mutex; leases, GPU and memory come from _kit.
 Modules referenced for full implementations: crafty/lib/android_sdk.py and _kit.config.bird_name.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21 base · L129 processes · L162 memory · L175 kit scripts · L196 leases · L276 files · L330 GPU · L420 mutex"""
+Sections: L21 base · L129 processes · L162 kit scripts · L183 files · L237 mutex"""
 import datetime, hashlib, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
 
-from _kit import cli, log
+from _kit import cli
 from _kit.config import setting
-from _kit.jsonio import dumps, locked, read_json, read_text, write_atomic
-from _kit.paths import KIT_DIR, kit_path, kit_stamp
-from _kit.proc import holder, kit_cmd, pid_alive, pid_start, run_exe
+from _kit.locks import machine_lock
+from _kit.paths import KIT_DIR, kit_path
+from _kit.proc import kit_cmd, run_exe
 
 IS_WIN, IS_MAC = os.name == 'nt', sys.platform == 'darwin'
 CRAFTY_PY = osp.join(KIT_DIR, 'kitlib', 'crafty', 'crafty.py')
@@ -159,19 +159,6 @@ def stop_proc(pid):
         pass
 
 
-# ---- memory: host physical/free RAM via psutil
-def sys_mem():
-    import psutil
-    v = psutil.virtual_memory()
-    g = 1024 ** 3
-    return {'TotalGB': round(v.total / g, 1), 'AvailGB': round(v.available / g, 1), 'FreeGB': round(getattr(v, 'free', v.available) / g, 1)}
-
-
-def free_gb():
-    m = sys_mem()
-    return m['FreeGB'] if IS_WIN else m['AvailGB']
-
-
 # ---- kit scripts: the phoney verbs (this entry), the crafty gate
 def swarm(*args, timeout=LONG):
     """Run a child phoney.py command -> ExeResult (out + err kept separate)."""
@@ -191,86 +178,6 @@ def show_output(r):
 def gate(*args, timeout=LONG):
     """Run crafty.py gate (memory gate) -> ExeResult."""
     return run_exe(sys.executable, ['-X', 'utf8', CRAFTY_PY, 'gate', *[str(a) for a in args]], timeout=timeout)
-
-
-# ---- leases: phone lease creation, liveness, logging, and expiry
-def new_lease(agent, session='', owner_minutes=0, process_id=0):
-    """Build a lease dict with agent, session, stamp, host holder, and optional owner deadline/pid."""
-    l = {'agent': agent, 'session': session, 'at': kit_stamp(), **holder()}
-    rn = (log.CALL.get('who') or {}).get('run') or os.environ.get('KIT_RUN', '')
-    if rn:
-        l['run'] = rn
-    if owner_minutes:
-        l['owner'] = True
-        l['until'] = kit_stamp('stored', datetime.datetime.now().astimezone() + datetime.timedelta(minutes=owner_minutes))
-    if process_id:
-        l['pid'], l['pidStart'] = process_id, pid_start(process_id)
-    return l
-
-
-def lease_live(l):
-    """Return True while the lease's holder, agent step, or heartbeat is still live (_kit.leases.live)."""
-    from _kit.leases import live
-    return live(l)
-
-
-def update_lease(l):
-    """Refresh seen once a minute while live (True); advance idle.graceMinutes once dead and return whether grace remains."""
-    now = datetime.datetime.now()
-    if lease_live(l):
-        s = to_dt(l.get('seen'))
-        if not s or (now - s).total_seconds() >= 60:
-            l['seen'] = kit_stamp()
-        if l.get('graceLeft') is not None:
-            l['graceLeft'] = l['graceMin'] = l['released'] = None
-        return True
-    if l.get('owner') or (l.get('until') and not l.get('agent') and not l.get('holderPid')):
-        return False
-    if not l.get('seen'):
-        l['seen'] = kit_stamp()
-    if l.get('graceMin') is None:
-        l['graceMin'] = float(setting('idle.graceMinutes', 10))
-    left = float(l['graceMin']) - (now - (to_dt(l['seen']) or now)).total_seconds() / 60
-    l['graceLeft'] = max(0, int(-(-left // 1)))
-    if left <= 0 and l.get('agent') and not l.get('released'):
-        l['released'] = True
-    return left > 0
-
-
-def lease_log(event, kind, name, lease=None, reason=''):
-    """Append one leases.jsonl event row, omitting empty fields."""
-    lease = lease or {}
-    reason = reason or os.environ.get('KIT_LEASE_REASON', '')
-    if event == 'release' and reason.startswith('reclaim'):
-        event = 'reclaim'
-    f = {'kind': kind, 'name': name, 'branch': str(lease.get('branch') or ''), 'agent': str(lease.get('agent') or ''), 'session': str(lease.get('session') or ''),
-         'holder': str(lease.get('holder') or ''), 'run': str(lease.get('run') or ''), 'since': str(lease.get('at') or lease.get('since') or ''),
-         'seen': str(lease.get('seen') or ''), 'reason': reason, 'by': (log.CALL.get('who') or {}).get('agent') or os.environ.get('KIT_AGENT', '')}
-    log.write_log('leases', event, {k: v for k, v in f.items() if v})
-
-
-def lease_last():
-    """Map '<kind>|<name>' to its latest release or reclaim row from leases.jsonl."""
-    m = {}
-    t = read_text(log.log_file('leases'))
-    for x in (t or '').splitlines():
-        try:
-            o = json.loads(x)
-        except ValueError:
-            continue
-        if isinstance(o, dict) and o.get('event') in ('release', 'reclaim'):
-            m[f"{o.get('kind')}|{o.get('name')}"] = o
-    return m
-
-
-def lease_last_text(o):
-    """Format a lease_last record as '<mm-dd HH:MM> by <agent> (<reason>)', or 'never'."""
-    if not o:
-        return 'never'
-    at = to_dt(o.get('at'))
-    r, e = str(o.get('reason') or ''), str(o.get('event') or '')
-    why = r if r.startswith(e) else e + (f': {r}' if r else '')
-    return f"{at.strftime('%m-%d %H:%M') if at else ''} by {o.get('agent') or '?'} ({why})"
 
 
 # ---- files: hashing, file copies, command splitting, and detached launch
@@ -327,118 +234,7 @@ def start_detached(path, args, cwd, log_file=None, stdout=None):
     return p.pid
 
 
-# ---- GPU: exclusive GPU lease and nvidia-smi probe; gpu.exclusive
-GPU_REFUSED = {}
-
-
-def _gpu_probe():
-    if os.environ.get('KIT_GPU_PROBE'):
-        return read_json(os.environ['KIT_GPU_PROBE'])
-    r = run_exe('nvidia-smi', [], 20)
-    if r.code:
-        return None
-    m = re.search(r'(\d+)MiB\s*/\s*\d+MiB', r.out)
-    q = run_exe('nvidia-smi', ['--query-gpu=memory.free', '--format=csv,noheader,nounits'], 20)
-    fm = re.search(r'(\d+)', q.out or '') if not q.code else None
-    procs = [{'pid': int(x.group(1)), 'name': x.group(2), 'mb': int(re.match(r'\d+', x.group(3)).group()) if x.group(3)[0].isdigit() else None}
-             for x in re.finditer(r'(?m)^\|\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(?:C|G|C\+G)\s+(\S+)\s+(\d+MiB|N/A)', r.out)]
-    return {'usedMB': int(m.group(1)) if m else 0, 'freeMB': int(fm.group(1)) if fm else None, 'procs': procs}
-
-
-def _gpu_busy(kind, min_free):
-    rx = str(setting(f'gpu.exclusive.{kind}.idleExcept', ''))
-    if not rx and min_free <= 0:
-        return None
-    p = _gpu_probe()
-    if not p:
-        return {'kind': 'gpu', 'holder': 'state unknown (nvidia-smi does not answer)'} if rx else None
-    mb = lambda x: f"{x.get('name')} pid {x.get('pid')} {str(x['mb']) + ' MB' if x.get('mb') is not None else 'using the GPU'}"
-    if min_free > 0 and p.get('freeMB') is not None and int(p['freeMB']) < min_free:
-        held = ', '.join(mb(x) for x in p.get('procs') or []) or 'no listed process'
-        return {'kind': 'gpu', 'vram': True, 'holder': f"needs {min_free} MB free GPU memory, {p['freeMB']} MB free (held by {held})"}
-    if not rx:
-        return None
-    f = next((x for x in p.get('procs') or [] if not re.search(rx, str(x.get('name')))), None)
-    if f:
-        return {'kind': 'gpu', 'holder': f"{f['name']} pid {f['pid']} using {str(f['mb']) + ' MB' if f.get('mb') is not None else 'the GPU'}"}
-    mx = int(setting(f'gpu.exclusive.{kind}.idleMaxMB', 512))
-    if not any(re.search(rx, str(x.get('name'))) for x in p.get('procs') or []) and int(p.get('usedMB') or 0) > mx:
-        return {'kind': 'gpu', 'holder': f"{p['usedMB']} MB used (> idleMaxMB {mx})"}
-    return None
-
-
-def use_gpu(kind, holder_name, process_id=None, wait_minutes=30.0, min_free_mb=0):
-    """Use-KitGpu: True when this kind may use the GPU now (a lease in runtimes/gpu.json), False after wait_minutes."""
-    GPU_REFUSED.clear()
-    pid = process_id or os.getpid()
-    ex = setting('gpu.exclusive', None)
-    listed = isinstance(ex, dict) and kind in ex
-    mn = int(setting(f'gpu.exclusive.{kind}.minFreeMB', min_free_mb)) if min_free_mb > 0 else 0
-    if not listed and mn <= 0:
-        return True
-    me = {'kind': kind, 'holder': holder_name, 'pid': pid, 'pidStart': pid_start(pid), 'at': kit_stamp()}
-    end, said, f = time.time() + wait_minutes * 60, False, osp.join(kit_path('runtimes', create=True), 'gpu.json')
-    while True:
-        busy = _gpu_busy(kind, mn)
-        with locked(f):
-            st = read_json(f) if isinstance(read_json(f), dict) else {}
-            ls = [x for x in st.get('leases') or [] if x and pid_alive(x.get('pid'), x.get('pidStart'))]
-            st['waiting'] = [x for x in st.get('waiting') or [] if x and pid_alive(x.get('pid'), x.get('pidStart')) and x.get('pid') != pid]
-            held = [x for x in ls if x.get('kind') != kind] if listed else []
-            if listed:
-                for k, v in ex.items():
-                    if isinstance(v, dict) and v.get('processes'):
-                        held += [{'kind': k, 'holder': f'{p.Name} pid {p.Id}', 'pid': p.Id} for p in sys_procs(str(v['processes'])) if k != kind]
-            other = (held + ([busy] if busy else []))[:1]
-            new = False
-            if other:
-                st['waiting'].append({**me, 'heldBy': f"{other[0]['kind']} {other[0]['holder']}"})
-            elif listed:
-                old = [x for x in ls if x.get('kind') != kind or (x.get('pid') != pid and x.get('holder') != holder_name)]
-                new = len(old) == len(ls)
-                ls = old + [me]
-            st['leases'] = ls
-            write_atomic(f, dumps(st))
-        if not other:
-            if new:
-                lease_log('acquire', 'gpu', kind, {'agent': holder_name, 'at': me['at']})
-            return True
-        if not said:
-            say(f"waiting for GPU: held by {other[0]['kind']} {other[0]['holder']}")
-            said = True
-        if time.time() >= end:
-            with locked(f):
-                st = read_json(f) if isinstance(read_json(f), dict) else {}
-                st['leases'] = [x for x in st.get('leases') or [] if x.get('pid') != pid]
-                st['waiting'] = [x for x in st.get('waiting') or [] if x.get('pid') != pid]
-                write_atomic(f, dumps(st))
-            GPU_REFUSED.update(other[0])
-            return False
-        wait_poll(30)
-
-
 # ---- mutex: the phone-lease mutex, the same named one phoney.py takes
-class PhoneMutex:
-    """Cross-process mutex serializing phone lease state mutations (Win32 named mutex or file lock)."""
-
-    def __enter__(self):
-        self.h = None
-        if os.name == 'nt':
-            import ctypes
-            k = ctypes.WinDLL('kernel32', use_last_error=True)
-            k.CreateMutexW.restype = ctypes.c_void_p
-            self.k, self.h = k, k.CreateMutexW(None, False, 'Global\\claude-phone-leases')
-            if self.h:
-                k.WaitForSingleObject(ctypes.c_void_p(self.h), 0xFFFFFFFF)   # WAIT_ABANDONED (a killed holder) also owns it
-                return self
-        self.cm = locked(osp.join(kit_path('phones', create=True), '.mutex'))
-        self.cm.__enter__()
-        return self
-
-    def __exit__(self, *a):
-        if self.h:
-            import ctypes
-            self.k.ReleaseMutex(ctypes.c_void_p(self.h))
-            self.k.CloseHandle(ctypes.c_void_p(self.h))
-        else:
-            self.cm.__exit__(*a)
+def phone_mutex():
+    """Cross-process mutex serializing phone lease state mutations (Win32 named mutex, else a file lock)."""
+    return machine_lock('Global\\claude-phone-leases', path=osp.join(kit_path('phones', create=True), '.mutex'))

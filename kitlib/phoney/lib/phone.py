@@ -1,17 +1,18 @@
 """phoney phone leases: acquire, ensure, release, and status for device lanes (booting via `up` when needed).
 Lease files <phones>/<lane>.json, waiters <phones>/wait/<agent slug>.json; offline lanes keep their lease.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21 helpers · L172 status · L201 acquire · L372 ensure / release · L451 verbs"""
+Sections: L22 helpers · L173 status · L202 acquire · L373 ensure / release · L452 verbs"""
 import datetime, os, re, sys, time
 import os.path as osp
 
 from _kit.config import setting, split_list
+from _kit.gate import sys_mem
 from _kit.jsonio import dumps, locked, read_json, read_text, write_atomic
+from _kit.leases import format_lease_last, lease_last, new_lease, update_lease, write_lease_log
 from _kit.paths import kit_path, slug
 from _kit.proc import git, holder as kit_holder
 
-from .common import (PhoneMutex, Throw, as_list, exe, json_c, lease_last, lease_last_text, lease_log, new_lease, now_s, num, say, swarm,
-                     swarm_lines, sys_mem, throws, to_dt, update_lease, wait_poll, warn)
+from .common import (Throw, as_list, exe, json_c, now_s, num, phone_mutex, say, swarm, swarm_lines, throws, to_dt, wait_poll, warn)
 from .config import PHONE_GB, lane_cap, lane_limits, lane_serial, lane_up, lane_waiter, resolve_lane, simctl, swarm_config
 
 _ISO = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?$')
@@ -187,7 +188,7 @@ def _status(c, d, wait_dir):
         caps = [str(x) for x in as_list(l.get('caps')) if x]
         cp = f"caps {', '.join(caps)} · " if caps else ''
         play = re.sub(':.*', '', lane_limits(l)['play'])
-        last = lease_last_text(lu.get(f'lane|{name}'))
+        last = format_lease_last(lu.get(f'lane|{name}'))
         say(f'{name:<8} {lane_serial(l):<14} {mid} · last used {last} · {cp}play: {play}')
     lim = lane_limits(None)
     say(f"every lane: camera {lim['camera']} · push {lim['push']} · not supported: {lim['unsupported']} (checks: SKILL.md \"Lane capabilities\")")
@@ -229,7 +230,7 @@ def _take(c, d, wait_dir, wf, lanes, agent, holder, since, wait_rec, state):
             continue
         _rm(f)
         ls[n] = None
-        lease_log('reclaim', 'lane', n, o, f"reclaim: no live holder for {num(o.get('graceMin'))} min")
+        write_lease_log('reclaim', 'lane', n, o, f"reclaim: no live holder for {num(o.get('graceMin'))} min")
         say(f"reclaimed {n} from {o.get('agent')}: no live holder for {num(setting('idle.graceMinutes', 10))} min")
     free = [l for l in lanes if not ls.get(str(l.get('name')))]
     if not free:
@@ -249,7 +250,7 @@ def _take(c, d, wait_dir, wf, lanes, agent, holder, since, wait_rec, state):
     new = {'lane': pick.get('name'), 'serial': lane_serial(pick), 'since': now_s(), 'holder': holder,
            **new_lease(agent, '', 240 if agent == 'manual' else 0)}   # no live holder for idle.graceMinutes: reclaimed
     _save(new, _lf(d, pick.get('name')))
-    lease_log('acquire', 'lane', pick.get('name'), {**new, 'at': since})   # logged since = when it began to wait
+    write_lease_log('acquire', 'lane', pick.get('name'), {**new, 'at': since})   # logged since = when it began to wait
     return pick
 
 
@@ -275,7 +276,7 @@ def _acquire(c, d, wait_dir, agent, lane, wait_minutes, no_install, holder, apk,
     deadline = datetime.datetime.now() + datetime.timedelta(minutes=wait_minutes)
     got, told, state = None, False, {'had': False}
     while not got:
-        with PhoneMutex():
+        with phone_mutex():
             got = _take(c, d, wait_dir, wf, lanes, agent, holder, since, wait_rec, state)
         if not got:
             if datetime.datetime.now() > deadline:
@@ -298,15 +299,15 @@ def _acquire(c, d, wait_dir, agent, lane, wait_minutes, no_install, holder, apk,
                     if osp.isfile(wf):
                         _touch(wf)
                     sw = None
-                    with PhoneMutex():
+                    with phone_mutex():
                         f = next((l for l in lanes if l.get('name') != got.get('name') and not _lease(d, l.get('name')) and lane_up(l)), None)
                         if f:
                             o0 = _lease(d, got.get('name'))
                             _rm(_lf(d, got.get('name')))
-                            lease_log('release', 'lane', got.get('name'), o0, f"boot dropped: {f.get('name')} is free")
+                            write_lease_log('release', 'lane', got.get('name'), o0, f"boot dropped: {f.get('name')} is free")
                             n1 = {'lane': f.get('name'), 'serial': lane_serial(f), 'since': now_s(), 'holder': holder, **new_lease(agent, '')}
                             _save(n1, _lf(d, f.get('name')))
-                            lease_log('acquire', 'lane', f.get('name'), n1)
+                            write_lease_log('acquire', 'lane', f.get('name'), n1)
                             sw = f
                     if sw:
                         say(f"{got.get('name')}: boot dropped, {sw.get('name')} is free and running")
@@ -322,17 +323,17 @@ def _acquire(c, d, wait_dir, agent, lane, wait_minutes, no_install, holder, apk,
             mem_queued = _boot(got, cold=True, until=deadline)
     except Exception as e:   # a throwing boot must not leave a fresh lease
         if not had:
-            with PhoneMutex():
+            with phone_mutex():
                 _rm(_lf(d, got.get('name')))
-            lease_log('release', 'lane', got.get('name'), {'agent': agent}, f'boot failed: {e}')
+            write_lease_log('release', 'lane', got.get('name'), {'agent': agent}, f'boot failed: {e}')
         raise
     if not lane_up(got):
         if had:   # held lane offline: keep the lease
             raise Throw(f"{got.get('name')} is offline and did not boot{' (no memory turn within -WaitMinutes)' if mem_queued else ''}; "
                         f'lease kept: run phoney.py ensure -Agent {agent} again, or release it')
-        with PhoneMutex():
+        with phone_mutex():
             _rm(_lf(d, got.get('name')))
-        lease_log('release', 'lane', got.get('name'), {'agent': agent}, 'did not boot')
+        write_lease_log('release', 'lane', got.get('name'), {'agent': agent}, 'did not boot')
         if mem_queued:
             raise Throw(f"{got.get('name')}: no memory turn within -WaitMinutes; lease released (acquire later)")
         raise Throw(f"{got.get('name')} did not boot (emulator problem); lease released")
@@ -350,7 +351,7 @@ def _acquire(c, d, wait_dir, agent, lane, wait_minutes, no_install, holder, apk,
     rev = [] if ios else list(reverse) if reverse is not None else (as_list(c['app'].get('localReverse')) if apk == 'local' else [])
     _reverse(c, serial, rev)
     if rev:
-        with PhoneMutex():
+        with phone_mutex():
             f = _lf(d, got.get('name'))
             o = read_json(f) or {}
             o['reverse'] = list(rev)
@@ -397,7 +398,7 @@ def _release(c, d, wait_dir, agent, keep):
         return
     for l in mine:
         name, serial = str(l.get('name')), lane_serial(l)
-        lease_log('release', 'lane', name, _lease(d, name))
+        write_lease_log('release', 'lane', name, _lease(d, name))
         pkg = str(c['app'].get('package') or '')
         if not lane_up(l):
             pass
@@ -407,7 +408,7 @@ def _release(c, d, wait_dir, agent, keep):
             say(*exe(c['adb'], ['-s', serial, 'shell', 'am', 'force-stop', pkg]))
             say(*exe(c['adb'], ['-s', serial, 'reverse', '--remove-all']))
         lf = _lf(d, name)
-        with PhoneMutex():
+        with phone_mutex():
             n = len([w for w in _waiters(wait_dir) if lane_waiter(w, [name])])
             if keep or n or not lane_up(l):
                 _rm(lf)
@@ -420,7 +421,7 @@ def _release(c, d, wait_dir, agent, keep):
                 swarm('down', '-Lanes', name, '-KeepBrowsers')
                 say(f'{name} released and shut down')
             finally:
-                with PhoneMutex():
+                with phone_mutex():
                     if (_lease(d, name) or {}).get('agent') == '__stopping__':
                         _rm(lf)
         else:

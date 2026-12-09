@@ -1,19 +1,20 @@
 """phoney iOS-Simulator variant: device lanes + the app under test when devices.type is ios (macOS hosts).
 Usage: phoney.py forwards here when devices.type is ios (main(argv)). Exit codes: 0 ok · 1 problem · 2 usage error.
-Sections: L80 build · L241 install · L279 launch · L307 avd · L409 up · L530 down · L571 slim · L598 arrange · L668 main"""
+Sections: L81 build · L242 install · L280 launch · L308 avd · L410 up · L531 down · L572 slim · L599 arrange · L669 main"""
 import datetime, glob, json, os, re, shutil, time
 import os.path as osp
 from typing import Literal
 
 from _kit import cli
 from _kit.config import setting, split_list
+from _kit.gate import free_gb
 from _kit.jsonio import dumps, locked, read_json, read_text, write_atomic
 from _kit.paths import kit_path
 from _kit.proc import run_exe
 
 from .app_kinds import app_prebuild
 from .build import _gate_run, _git, _java_major, _out, _update
-from .common import (IS_MAC, IS_WIN, Throw, as_list, copy_file, exe, exe_all, exe_name, free_gb, gate, now_s, num, props, say, start_detached,
+from .common import (IS_MAC, IS_WIN, Throw, as_list, copy_file, exe, exe_all, exe_name, gate, now_s, num, props, say, start_detached,
                      stop_proc, swarm, swarm_lines, sys_procs, throws, warn)
 from .config import PHONE_GB, emu_procs, lane_names as _names, lane_serial, lane_up, simctl as _simctl, snapshot_flag, swarm_config
 from .phone import _child, _rm, acquire, ensure, release, status   # the one lease engine (kind ios inside)

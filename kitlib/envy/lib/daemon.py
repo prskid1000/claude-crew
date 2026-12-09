@@ -1,11 +1,11 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L17 small helpers · L59 _kit stand-ins"""
-import datetime, json, math, os, socket, sys, time, traceback, uuid
+import datetime, json, math, os, sys, time, traceback, uuid
 import os.path as osp
 
-from _kit import config as kc, jsonio, log, proc
-from envy.lib import config, state, code, db, procs, shared_builds, db_presets, lane_standard, kitlib
+from _kit import clock, config as kc, gate, jsonio, params, proc
+from envy.lib import config, state, code, db, procs, shared_builds, db_presets, lane_standard
 
 ENVY_DIR = osp.dirname(osp.dirname(osp.abspath(__file__)))   # $PSScriptRoot: workers start here
 E = ''
@@ -24,7 +24,7 @@ def _hms():
 
 
 def _ago(at):
-    v = kitlib.ago_min(at)
+    v = clock.minutes_since(at)
     return math.inf if v is None else v
 
 
@@ -77,23 +77,6 @@ def _sys_mem():
     cache = float(getattr(vm, 'cached', 0) or 0) / g
     return {'TotalGB': vm.total / g, 'AvailGB': vm.available / g, 'CacheGB': cache, 'CommitGB': (vm.used + sw.used) / g}
 
-
-def _gate_avail_gb(m):
-    """Compute available GB for memory gating from avail RAM, half of cache, and excess commit ratio."""
-    ratio = float(kitlib.param('gate.commitRatio') or 0)
-    return round(float(m['AvailGB']) + 0.5 * float(m['CacheGB']) - max(0.0, float(m['CommitGB']) - ratio * float(m['TotalGB'])), 1)
-
-
-def _param_obs(key, value, context='', result='ok'):
-    """Record one parameter observation row in params log when learning is enabled; never fails caller."""
-    try:
-        sp = kitlib.param_spec(key)
-        if not sp or sp.get('how') == 'config' or str(kc.setting('params.learning', 'on')) == 'off':
-            return
-        log.write_log('params', 'obs', {'key': key, 'ctx': context, 'v': round(float(value), 3), 'r': result, 'd': float(sp.get('default') or 0), 'w': 1,
-                                        'host': socket.gethostname()})
-    except Exception:
-        pass
 
 
 def _wait_file_change(f, seconds):
@@ -942,7 +925,7 @@ def _loop(e):
                 if beat:
                     beat_at = time.time()
                 if time.time() - ram_at >= 60:
-                    procs.add_ram_sample(_gate_avail_gb(_sys_mem()))
+                    procs.add_ram_sample(gate.gate_avail_gb(_sys_mem()))
                     ram_at = time.time()
                 st = state.read_state(e)
                 # ---- config or env scripts edited: between trains a fresh loop takes over (all else stays)
@@ -977,7 +960,7 @@ def _loop(e):
                     what = '; '.join(f"{q.get('kind')} {q.get('branch') or ''}" for q in queued)
                     say(f'train {tid} started for {len(ids)} request(s): {what}')
                     for q in [q for q in queued if q.get('kind') == 'deploy' and q.get('at')]:   # queue waits teach Select-Lane's cold-lane threshold
-                        _param_obs('localEnv.lanes.openAfterMinutes', _ago(q['at']))
+                        params.add_obs('localEnv.lanes.openAfterMinutes', _ago(q['at']))
                     st = state.read_state(e)
 
                 # ---- demand; every 5th tick: client traffic, lease use, peak RAM, out-of-memory lines

@@ -4,7 +4,7 @@ Sections: L19 value helpers · L77 presets · L108 engine dispatch · L189 marks
 import ctypes, datetime, json, math, os, re, time, urllib.request, uuid
 import os.path as osp
 
-from _kit import adapters, config as kc, log, paths, proc
+from _kit import adapters, config as kc, log, paths, proc, params
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, lane_standard, \
     tenant_models, tenant_schema, kitlib
 
@@ -425,7 +425,7 @@ def stop_db_conn(e, id_):
 
 def _temp_max(e):
     t = _db(e).get('tempMaxGB')
-    return _d(t if t else kitlib.param('localEnv.db.tempMaxGB'))
+    return _d(t if t else params.param('localEnv.db.tempMaxGB'))
 
 
 def db_temp_watch(e):
@@ -543,7 +543,7 @@ def run_db_pool(e, now=False):
         DB_POOL_IDLE_SINCE = None
     elif not DB_POOL_IDLE_SINCE:
         DB_POOL_IDLE_SINCE = datetime.datetime.now()
-    if not busy and not now and (datetime.datetime.now() - DB_POOL_IDLE_SINCE).total_seconds() / 60 < _d(kitlib.param('idle.graceMinutes', 10)):
+    if not busy and not now and (datetime.datetime.now() - DB_POOL_IDLE_SINCE).total_seconds() / 60 < _d(params.param('idle.graceMinutes', 10)):
         return None
     mb = _d((b.get('busyMB') or 2048) if busy else (b.get('idleMB') or 256))
     v = get_db_pool_vars(e)
