@@ -220,7 +220,7 @@ class KitTemplate:
                 st = os.stat(p)
                 if r not in self.files:
                     drop(os.remove, p)
-                elif (st.st_size, st.st_mtime_ns) != self.files[r]:
+                elif (st.st_size, st.st_mtime_ns) != self.files[r] or r in self.sums and not osp.samefile(p, osp.join(self.dir, r)):   # an older run's writable link: check() guards only this run's pristine
                     if st.st_nlink > 1 and osp.samefile(p, osp.join(self.dir, r)):
                         if self.touched(r):
                             seen.add(r)
@@ -339,27 +339,47 @@ _SLOTS = {}
 
 
 def claim_slot(pool, name, tries=64):
-    """A kit slot kept across runs under pool (<runtime>/tmp/kit-test-slots): the first free or dead-claimed `<i>-<name>`, claimed by
-    an atomic `<i>-<name>.claim` dir holding this pid, freed at exit (a run's slots were ~600 links per worker, deleted on a pass)."""
-    import atexit, time
-    from _kit.proc import pid_alive
+    """A kit slot kept across runs under pool (<runtime>/tmp/kit-test-slots): the first free or dead-claimed `<i>-<name>`. A claim
+    `<i>-<name>.claim` is published with its owner (pid + start) in one rename; a dead one is renamed away by one taker only; freed at
+    exit (a run's slots were ~600 links per worker, deleted on a pass). Unclaimed slots idle STORE_DAYS go (they pin store versions)."""
+    import atexit, tempfile, time
+    from _kit.proc import pid_alive, pid_start
     os.makedirs(pool, exist_ok=True)
-    for i in range(tries):
-        claim = osp.join(pool, f'{i}-{name}.claim')
+
+    def live(claim):
         try:
-            os.mkdir(claim)
-        except FileExistsError:
-            pids = [int(p) for p in os.listdir(claim) if p.isdigit()] if osp.isdir(claim) else []
-            if any(pid_alive(p) for p in pids) or not pids and time.time() - os.stat(claim).st_mtime < 60:
-                continue   # live, or being claimed right now
-            shutil.rmtree(claim, ignore_errors=True)   # its worker died: take the slot over
+            with open(osp.join(claim, 'owner'), encoding='utf-8') as fh:
+                pid, start = fh.read().split()
+            return pid_alive(pid, start)
+        except (OSError, ValueError):
+            return False   # no owner file: never published by this code, or torn
+    for n in os.listdir(pool):   # prune: idle slots and a killed claimer's leftovers
+        p = osp.join(pool, n)
+        idle = time.time() - os.stat(p).st_mtime
+        if n.endswith(('.new', '.dead')) and idle > 3600 or not n.endswith('.claim') and '.' not in n \
+                and not osp.isdir(p + '.claim') and idle > STORE_DAYS * 86400:
+            shutil.rmtree(p, onexc=lambda fn, x, _e: (os.chmod(x, 0o666), fn(x)))
+    for i in range(tries):
+        claim, new = osp.join(pool, f'{i}-{name}.claim'), tempfile.mkdtemp(prefix=f'{i}-{name}.', suffix='.new', dir=pool)
+        with open(osp.join(new, 'owner'), 'w', encoding='utf-8') as fh:
+            fh.write(f'{os.getpid()} {pid_start(os.getpid())}')
+        for _ in range(2):
             try:
-                os.mkdir(claim)
-            except FileExistsError:
-                continue
-        open(osp.join(claim, str(os.getpid())), 'w').close()
-        atexit.register(shutil.rmtree, claim, True)
-        return osp.join(pool, f'{i}-{name}')
+                os.rename(new, claim)   # atomic: a claim never exists without its owner
+                atexit.register(shutil.rmtree, claim, True)
+                slot = osp.join(pool, f'{i}-{name}')
+                if osp.isdir(slot):
+                    os.utime(slot)   # used this run: the prune keeps it
+                return slot
+            except OSError:
+                if not osp.isdir(claim) or live(claim):
+                    break
+                try:
+                    os.rename(claim, new + '.dead')   # its worker died: one taker wins the rename
+                except OSError:
+                    break
+                shutil.rmtree(new + '.dead', True)
+        shutil.rmtree(new, True)
     return None
 
 

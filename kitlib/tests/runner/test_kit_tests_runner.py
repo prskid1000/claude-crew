@@ -225,16 +225,28 @@ def test_claim_slot_pools_slots_across_runs_and_takes_over_a_dead_claim(tmp_path
     os.makedirs(osp.join(pool, '2-kit.claim'))
     open(osp.join(pool, '2-kit.claim', str(2 ** 22 + 7)), 'w').close()   # a dead worker's claim
     assert claim_slot(pool, 'kit').endswith('2-kit')
+    os.makedirs(osp.join(pool, '7-kit'))
+    os.utime(osp.join(pool, '7-kit'), (1, 1))   # unclaimed, idle for years: pruned by the next claim
+    claim_slot(pool, 'module')
+    assert not osp.exists(osp.join(pool, '7-kit')) and osp.isdir(osp.join(pool, '2-kit.claim'))
     src = tmp_path / 'src'
     src.mkdir()
     (src / 'a.json').write_text('{}', encoding='utf-8')
+    (src / 'a.py').write_text('x = 1', encoding='utf-8')
     for run in ('r1', 'r2'):   # each run builds its template as copy_kit does: the source's time kept
         os.makedirs(tmp_path / run)
         shutil.copy2(src / 'a.json', tmp_path / run / 'a.json')
+        os.link(src / 'a.py', tmp_path / run / 'a.py')   # .py: one store file per content
     KitTemplate(str(tmp_path / 'r1')).fresh(a)
-    ino = os.stat(osp.join(a, 'a.json')).st_ino
-    KitTemplate(str(tmp_path / 'r2')).fresh(a)
-    assert os.stat(osp.join(a, 'a.json')).st_ino == ino   # the next run's template matches: nothing relinked
+    t2 = KitTemplate(str(tmp_path / 'r2'))
+    ino = os.stat(osp.join(a, 'a.py')).st_ino
+    t2.fresh(a)
+    assert os.stat(osp.join(a, 'a.py')).st_ino == ino   # the next run's template matches: not relinked
+    assert osp.samefile(osp.join(a, 'a.json'), tmp_path / 'r2' / 'a.json')   # writable: this run's pristine, check() guards it
+    with open(osp.join(a, 'a.json'), 'w', encoding='utf-8') as fh:
+        fh.write('{"x": 1}')
+    with pytest.raises(AssertionError):
+        t2.check()
 
 
 def test_store_link_writes_a_py_version_once(tmp_path):   # a run's templates wrote every kit .py + .pyc again (73 MB of a 98 MB run)
