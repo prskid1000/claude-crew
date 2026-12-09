@@ -39,8 +39,8 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
      (`deploy.schedule` maxParallel, `deploys[].lock`); a consumer finishes at or just after its producer goes live; no
      history: it waits for live.
    - A producer's migrations in the batch set the edge (owner 2026-11-25): breaking (drop, rename, type change, not null,
-     delete; `deploy.schedule.breakingMigrationRx`) = strict, additive (add column / table / index) = the p50 edge, both
-     run in parallel.
+     delete; `deploy.schedule.breakingMigrationRx`) = strict (starts only once the producer's deploy succeeded, never on
+     the predicted clock), additive (add column / table / index) = the p50 edge (runs in parallel).
    - `deploy watch -Env <env> -Started <name>=<sha>`: one bounded loop; a gate re-planned on elapsed time (past p90: wait for
      live).
 3. `bossy.py deploy record -Env <target>[,<target>..] -Mrs <refs> -By <who>`: each a `repos[].deploys` target name (one

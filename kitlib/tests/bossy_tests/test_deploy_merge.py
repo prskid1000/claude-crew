@@ -122,10 +122,18 @@ def test_config_refusals_exit_1(kit_env, kit_conf, capsys, tmp_path):
 
 
 def test_watch_skip_lifts_the_gate(kit_env, capsys):
-    """deploy watch -Finished <name>=skipped -Note <why>: its consumer starts; recorded as skipped, never success."""
-    import json, os.path as osp
+    """deploy watch -Finished <name>=skipped -Note <why>: its consumer starts; recorded as skipped, never success.
+    A strict gate (breaking migration) waits for the producer's success, never its predicted clock; a p50 edge starts on it."""
+    import datetime, json, os.path as osp
     from _kit import jsonio, paths
     from bossy.lib import deploy_schedule as ds
+    t = {'p50': 20.0, 'p90': 28.0, 'min': 15.0, 'lock': '', 'after': [], 'strict': []}
+    sh = ds.shape([{**t, 'name': 'api'}, {**t, 'name': 'web', 'strict': ['api'], 'p50': 10.0}, {**t, 'name': 'app', 'after': ['api'], 'p50': 10.0}])
+    assert [(i['name'], i['start'], [g['kind'] for g in i['gates']]) for i in sh['items']] == [('api', 0.0, []), ('web', 20.0, ['strict']), ('app', 12.0, ['left'])]
+    now = datetime.datetime.now(datetime.timezone.utc)
+    api = {'name': 'api', 'status': 'running', 'p50': 20.0, 'p90': 28.0, 'startedAt': (now - datetime.timedelta(minutes=19)).isoformat()}
+    assert not ds.gate_ok({'on': 'api', 'kind': 'strict', 'lead': None}, api, now)['ok'] and not ds.gate_ok({'on': 'api', 'kind': 'left90', 'lead': 13}, api, now)['ok']
+    assert ds.gate_ok({'on': 'api', 'kind': 'left', 'lead': 8}, api, now)['ok'] and ds.gate_ok({'on': 'api', 'kind': 'strict'}, dict(api, status='success'), now)['ok']
     f = osp.join(paths.kit_path('deploys', create=True), 'schedule-env-a.json')
     item = {'target': 'env-a', 'kind': 'ci-job', 'branch': 'stage', 'checkout': '', 'mrs': [], 'status': 'pending', 'gates': []}
     jsonio.write_atomic(f, json.dumps({'envs': ['env-a'], 'decision': '', 'pin': '', 'maxParallel': 0, 'items': [

@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L13-93 timing · L96-190 shape · L193-247 migrations · L250-396 schedule · L399-533 watch"""
+Sections: L13-93 timing · L96-189 shape · L192-246 migrations · L249-395 schedule · L398-532 watch"""
 import datetime, glob, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
@@ -114,21 +114,20 @@ def shape(items, mode='auto', max_parallel=0, margin=2.0):
     prev = None
     for i in order:
         i['gates'], s, unk = [], 0.0, False
-        deps = [{'on': x, 'k': 'left'} for x in i['after']] + [{'on': x, 'k': 'left90'} for x in i['strict']]
+        deps = [{'on': x, 'k': 'left'} for x in i['after']] + [{'on': x, 'k': 'strict'} for x in i['strict']]
         if mode == 'serial' and prev:
             deps = [{'on': prev['name'], 'k': 'live'}]
         for e in deps:
             d = by[e['on']]
-            lead = i['p50'] if e['k'] == 'left' else i['min'] if e['k'] == 'left90' else None
-            lead = round(lead - margin, 1) if lead is not None else None
-            span = d['p90'] if e['k'] == 'left90' else d['p50']
-            if e['k'] != 'live' and (lead is None or lead <= 0 or span is None):
+            lead = round(i['p50'] - margin, 1) if e['k'] == 'left' and i['p50'] is not None else None
+            span = d['p50']
+            if e['k'] == 'left' and (lead is None or lead <= 0 or span is None):
                 e['k'] = 'live'
-            i['gates'].append({'on': e['on'], 'kind': e['k'], 'lead': lead if e['k'] != 'live' else None})
+            i['gates'].append({'on': e['on'], 'kind': e['k'], 'lead': lead if e['k'] == 'left' else None})
             if d.get('start') is None or d.get('finish') is None:
                 unk = True
-            else:
-                s = max(s, d['finish'] if e['k'] == 'live' else max(d['start'], d['start'] + span - lead))
+            else:   # strict waits for the producer's success, never its predicted clock
+                s = max(s, max(d['start'], d['start'] + span - lead) if e['k'] == 'left' else d['finish'])
             reason = (i.get('why') or {}).get(e['on'])
             rs = f"{i['name']} after {e['on']}{f' ({reason})' if reason else ''}: "
             if e['k'] == 'live':
@@ -136,7 +135,7 @@ def shape(items, mode='auto', max_parallel=0, margin=2.0):
             elif e['k'] == 'left':
                 txt = f"starts when {e['on']} has <= {_f(lead)} min left (p50 {_f(d['p50'])} / {_f(i['p50'])}, margin {_f(margin)}): finishes at or just after it"
             else:
-                txt = f"strict: starts when {e['on']} has <= {_f(lead)} min left on its p90 ({_f(d['p90'])}): never live before it"
+                txt = f"strict: starts only when {e['on']}'s deploy succeeded (its p50 {_f(d['p50'])} / p90 {_f(d['p90'])} only predicts): never live before it"
             why.append(rs + txt)
         for _ in range(len(items)):
             if unk:
@@ -178,10 +177,10 @@ def gate_ok(gate, dep, now):
     """Check whether dependency deploy is live or finishes before predicted lead time (waiting past p90)."""
     if dep.get('status') in ('success', 'skipped'):
         return {'ok': True, 'text': f"{dep['name']} is {'live' if dep['status'] == 'success' else 'skipped'}"}
-    if dep.get('status') != 'running' or gate['kind'] == 'live':
-        return {'ok': False, 'text': f"waits for {dep['name']} live ({dep.get('status')})"}
+    if dep.get('status') != 'running' or gate['kind'] != 'left':   # strict (or an older plan's left90): its deploy job succeeded
+        return {'ok': False, 'text': f"waits for {dep['name']} live ({dep.get('status')}){' (strict)' if gate['kind'] not in ('live', 'left') else ''}"}
     el = minutes(dep.get('startedAt'), now)
-    span = dep.get('p90') if gate['kind'] == 'left90' else dep.get('p50')
+    span = dep.get('p50')
     if el is not None and span is not None and el > span:
         span = dep.get('p90')
     if el is None or span is None or el > span:
@@ -384,7 +383,7 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
     sv = f" (serial +{_f(sh['serial'])}, saves {_f(round(sh['serial'] - sh['finish'], 1))})" if sh['serial'] is not None and sh['finish'] is not None and sh['serial'] > sh['finish'] else ''
     print(f"SHAPE {sh['shape']} (mode {mode}): {', then '.join(' + '.join(s) for s in sh['stages'])} · predicted finish {fin}{sv}")
     for i in sh['items']:
-        g = [f"{x['on']} live" if x['kind'] == 'live' else f"{x['on']} has <= {_f(x['lead'])} min left{' (p90)' if x['kind'] == 'left90' else ''}" for x in i['gates']]
+        g = [f"{x['on']} has <= {_f(x['lead'])} min left" if x['kind'] == 'left' else f"{x['on']} live{'' if x['kind'] == 'live' else ' (strict)'}" for x in i['gates']]
         st = 'now' if i['start'] == 0 and not g else f"+{_f(i['start'])}" if i['start'] is not None else 'on its gate'
         bd = f" (build {_f(i['build'])}, deploy {_f(i['deploy'])})" if i['build'] is not None else ''
         print(f"  {i['name']} -> {i['target']}: start {st} · finish {'+' + _f(i['finish']) if i['finish'] is not None else '?'} · p50 {_f(i['p50'])} / p90 {_f(i['p90'])} min{bd} · basis {i['basis']}"
