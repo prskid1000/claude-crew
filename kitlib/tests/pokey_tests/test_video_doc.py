@@ -98,7 +98,9 @@ def test_video_doc_lint_flags_a_missing_required_section(kit, tmp_path):
 def test_video_doc_publish_targets(kit, tmp_path, media, item, mr, want):
     body = ("t, im = render(how_to)\nmd = os.path.join(v.doc_dir(key), 'analysis.md'); open(md, 'w', encoding='utf-8').write(t)\n"
             f"res = v.publish_doc(key, md, im, 'Video analysis: x', {item!r}, {mr!r})\n"
-            "print(json.dumps({'res': res, 'calls': calls, 'md': open(md, encoding='utf-8').read()}))")
+            "ks, bn = v.kitbag.writing_standards(KIT)\n"
+            "lc = [v.kitbag.prose_check('comment-video', c[6], ks['comment-video'], bn) for c in calls if c[1:3] == ['tracker', 'comment']]\n"
+            "print(json.dumps({'res': res, 'calls': calls, 'md': open(md, encoding='utf-8').read(), 'lint_comment': lc[0] if lc else None}))")
     o = _run(kit, tmp_path, body, media)
     got = [' '.join(c[1:3]) if c[0] == 'crafty.py' else c[1] for c in o['calls']]
     assert got == want, o
@@ -106,11 +108,20 @@ def test_video_doc_publish_targets(kit, tmp_path, media, item, mr, want):
         assert o['res']['doc'] == 'https://docs.example/d/42' and 'https://docs.example/img/' in o['md']
     if 'tracker comment' in want:
         c = o['calls'][2]
-        assert c[3:6] == ['T-1', '-Kind', 'video-analysis-abcdef01'] and o['calls'][1][-2:] == ['--key', 'T-1:video-analysis-abcdef01'] and 'https://docs.example/d/42' in c[6] and o['res']['mr'].endswith(': linked')
+        assert c[3:6] == ['T-1', '-Kind', 'comment-video'] and o['lint_comment'] == [] and o['calls'][1][-2:] == ['--key', 'T-1:video-analysis-abcdef01'] and 'https://docs.example/d/42' in c[6] and o['res']['mr'].endswith(': linked')
     if media.get('vidy', {}).get('docTarget') == 'file':
         assert o['calls'][0][4].endswith('analysis.md') and o['res']['doc'].endswith('analysis.md') and 'not linked' in o['res']['mr']
     if not item and not mr:
         assert set(o['res']) == {'doc'}
+
+
+def test_devtools_doc_title_drops_the_video_suffix(kit, tmp_path):
+    code = (f"import sys, types; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\n"
+            "d.task_key = lambda s: 'K-1'\nd.naming = lambda: types.SimpleNamespace(make=lambda what, f: f['kind'])\n"
+            "print(d.doc_title('T-1', 'video-analysis-abcdef01', 'x', 1) + '|' + d.doc_title('T-1', 'testing-doc', 'x', 1))")
+    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
+                       env=clean_env(str(tmp_path / 'home')), timeout=60)
+    assert (r.stdout.strip().splitlines() or [r.stderr[-800:]])[-1] == 'Video analysis|Testing doc'
 
 
 NOTE = r'''

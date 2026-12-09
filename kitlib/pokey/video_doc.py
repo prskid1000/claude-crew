@@ -120,7 +120,7 @@ def publish_doc(key, md, imgs, title, item='', mr=''):
     """The doc per media.vidy.docTarget (report: reports.type through devtools.py evidence + doc; file: the Markdown path), then linked
     per media.vidy.attach (item: the tracker task and / or MR given; none: the link only) -> {doc, tracker, mr} lines."""
     target, attach = str(CFG['vidy'].get('docTarget') or 'report'), str(CFG['vidy'].get('attach') or 'item')
-    kind = f'{DOC_KIND}-{key[:8]}'   # one doc and one comment per video: a task's second video never replaces the first
+    kind = f'{DOC_KIND}-{key[:8]}'   # one doc per video: a task's second video never replaces the first
     res, scope = {'doc': md}, f"{item or key}:{kind}"
     last = lambda o: (o.strip().splitlines() or [''])[-1].strip()
     if target == 'report':
@@ -144,9 +144,9 @@ def publish_doc(key, md, imgs, title, item='', mr=''):
     if attach == 'none':
         return res
     url = re.match(r'https?://', res['doc']) is not None
-    line = f"Video analysis: {res['doc'] if url else osp.basename(md)} ({clip(title, 80)})"
+    line = f"Video analysis: {res['doc'] if url else osp.basename(md)}"   # templates.md comment-video; the doc's title names the video
     if item:
-        rc, o, e = _kit_cmd('crafty.py', 'tracker', 'comment', item, '-Kind', kind, line) if url else \
+        rc, o, e = _kit_cmd('crafty.py', 'tracker', 'comment', item, '-Kind', 'comment-video', line) if url else \
             _kit_cmd('crafty.py', 'tracker', 'attach', item, res['doc'], '-Text', 'Video analysis')   # attach: the tracker's file, else Drive, then a link
         res['tracker'] = f"{item}: {'linked' if url else 'attached'}" if rc == 0 else f'{item}: not linked (exit {rc}): {clip(e or o, 200)}'
     if mr:   # a note on the MR / PR (git-host mr.note, else a body line); a local file is no link its readers can open

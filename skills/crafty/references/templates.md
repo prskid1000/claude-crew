@@ -8,12 +8,12 @@ Copy a section, fill `<...>`; which step fills which: the skill's Files index.
 ## Writing standards (every artefact the kit reads or writes)
 Rules: AGENTS.md "Writing"; every limit is a ceiling. `kitbag.py prose --kind <kind> <file>` measures a text (exit 1 =
 findings); the generators (`devtools.py mr/comment/finish`, `crafty.py wt commit`, `bossy.py bugbrief/decide`,
-`pokey.py finalize`) run it, print findings, never truncate; fix by rewriting. Listed `##` sections: always,
-in order, never empty or bare "none": `n/a — <why>` (`doc` / `finish` refuse a doc without); `## X?`: optional.
+`pokey.py finalize`) run it, print findings, never truncate; fix by rewriting. Listed `##` sections (`## X?`: optional):
+in order, never empty or bare "none": `n/a — <why>` (`doc`, `finish` refuse it).
 Limits: `Nw` words · `Nl` lines · `Nch` line width · `Nsw` words per sentence · `Nb` bullets · `each:` per `##` section ·
 `<Section>:` that section (`_` for a space) · `prose:` without table rows (cells: their own kind) and image lines. Required facts: `link` URL / MR / PR ref · `id` task or check id · `path` file or `file:line` ·
 `cmd` a command in backticks · `evidence` a screenshot / JSON / log path or link · `expected` an `Expected:` line ·
-`options` A/B lines · `recommended` · `verdict` PASS / FAIL / BLOCKED · `today` a `Today:` line (what exists now) · `conv` subject per `commitStyle` (default Conventional Commits).
+`options` A/B lines · `recommended` · `verdict` PASS / FAIL / BLOCKED · `today` a `Today:` line · `conv` subject per `commitStyle` (default Conventional Commits).
 Banned everywhere: greetings, thanks · "I hope" · "please note" · "it is worth noting" · "as mentioned" · "in summary" ·
 "in conclusion" · "basically" · "simply" · "actually" · "really" · "very" · "successfully" · "feel free" · "let me know" ·
 "happy to" · "great job" · "as an AI" · task recap · restating template words.
@@ -37,7 +37,8 @@ block; code goes to the repo or `crafty.py tracker attach`, linked; a diagram: `
 | testing-doc | the human testing doc (positive UI cases; a screenshot each; `cases render human`) | ## What changed, ## Before you start / Feature switches, ## Checks, ## Out of scope, ## Result (testers) | 1500w What_changed:80w 25sw | expected |
 | testing-ai | the AI testing doc (the local loop record; `cases render ai`) | setup line, case table, Rounds table | 2500w 25sw | expected |
 | qa-report | the QA run report (an "<env> run" section of the human doc) | header table, ## Tasks, ## Results, ## Failures in detail, ## Notes, ## Setup changes and test data, ## Evidence index | prose:900w each:15b 25sw | id verdict evidence |
-| video-analysis | vidy's doc of a video (media.md) | `# Video analysis:`, `**Result:**`, ## Context, ## Timeline, ## Failure points?, ## Key points, ## Task vs video?, ## Reproduction?, ## Open questions?, ## Confidence | prose:900w each:15b | evidence |
+| video-analysis | vidy's video doc | `**Result:**`, ## Context, ## Timeline, ## Failure points?, ## Key points, ## Task vs video?, ## Reproduction?, ## Open questions?, ## Confidence | prose:900w each:15b | evidence |
+| comment-video | its comment | `Video analysis: <link>` | 40w 1l | link |
 | result-note | a results.json `observed` / `what_was_done` | `<observed> vs <expected>; <evidence>` | 40w 1l | — |
 | mr-title | MR / PR title ("MR spec") | `mrTitleFormat` when set; else a keyed task: `<type>(<scope>): <change> [<KEY>]`; default `<type>(<scope>): <change> (<task id>)` | 1l 90ch | conv |
 | mr-body | MR / PR description | ## Summary, ## Changes, ## How tested, ## Risks, ## Links | 260w each:3b Links:9b Summary:40w | link |

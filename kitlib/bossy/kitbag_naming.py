@@ -34,7 +34,7 @@ import os.path as osp
 # ---- model: registries, patterns, counters
 TYPES = ('feat', 'fix', 'refactor', 'chore', 'docs', 'test', 'perf', 'spike')
 TITLE_TYPES = ('Feature', 'Bug', 'Chore', 'Spike')
-DOC_KINDS = ('Spec', 'Brief', 'Testing goals', 'Testing doc', 'Testing doc (AI)', 'QA report', 'Retro', 'Runbook')
+DOC_KINDS = ('Spec', 'Brief', 'Testing goals', 'Testing doc', 'Testing doc (AI)', 'QA report', 'Retro', 'Runbook', 'Video analysis')
 
 
 def naming_cfg(kit=None):

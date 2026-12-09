@@ -2062,7 +2062,7 @@ def doc_title(scope, kind, title, ver):
         return title
     nm = re.sub(r'\s*\(was [^)]*\)\s*$', '', _KEYS.get(f'name:{scope}', ''))
     out = (nm[km.end():] if (km := re.match(KEY_RX, nm)) else nm).strip() or re.sub(rf'^\S+ v\d+ — ', '', str(title))   # make's clean drops an old [Type] Area: head
-    return naming().make('doc', {'key': k, 'kind': DOC_KIND_NAMES.get(kind, kind.replace('-', ' ').capitalize()), 'ver': ver, 'title': out})
+    return naming().make('doc', {'key': k, 'kind': DOC_KIND_NAMES.get(re.sub(r'-[0-9a-f]{8}$', '', kind), kind.replace('-', ' ').capitalize()), 'ver': ver, 'title': out})
 
 
 def _render(key, rec, title, rounds, runs, parent=None):

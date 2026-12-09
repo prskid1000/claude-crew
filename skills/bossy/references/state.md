@@ -1,14 +1,14 @@
 # Kit state (`.state/` durable, `.runtime/` disposable)
 Sections: L7-17 Rules · L19-27 Indexes · L29-87 Inventory · L89-135 Artefacts
 
-Read by kitty, revy (kind kit), task-linked agents (Indexes).
+Readers: kitty, revy (kit), task agents (Indexes).
 Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lint`; BAD = supervise WATCH).
 
 ## Rules
 - **One file per key** (task, session, decision, run, publish key); a shared map: one owning writer.
-- **Writes:** `Write-KitState` / `state_write`: temp + move, `schemaVersion`, `updated`, `holder`; read-modify-write inside
-  `Invoke-KitLocked` / `locked()`. Log lines: kitlog only.
-- **Reads:** `Read-KitState` / `state_read`: `None` when missing or broken; unknown fields kept.
+- **Writes:** `state_write`: temp + move, `schemaVersion`, `updated`, `holder`; read-modify-write inside `locked()`. Log
+  lines: kitlog only.
+- **Reads:** `state_read`: `None` when missing or broken; unknown fields kept.
 - **Times:** `kit_stamp` (UTC ISO ms), never in a name; readers accept older forms.
 - **Ids:** stable, file-safe; task = tracker id; names: `kitbag.py naming next name <kind> <topic>` (<= 12 chars, tie -2).
 - **Format:** JSON for scripts, markdown for people.
@@ -112,6 +112,7 @@ wins). Lint [ARTEFACT]: a kind with no row fails. `state lint`: an unlisted `.md
 | `qa-run` | `testy.js`, `pokey.py results` (written once, deltas by id) | `work/qa-runs/*/*.json` | `any` |
 | `lead-notes` | `pokey.py prepare`, `lead-notes add` | `work/qa-runs/*/lead-notes.md` | `md ^# Lead notes:` |
 | `video-analysis` | `pokey.py evidence doc` | — | — |
+| `comment-video` | `pokey.py evidence doc` | — | — |
 | `result-note` | `pokey.py finalize` (results.json cells) | — | — |
 | `mr-title` | `devtools.py render` | — | — |
 | `mr-body` | `devtools.py render` | `work/agents/*/*.md` | `md ^## Summary` |
