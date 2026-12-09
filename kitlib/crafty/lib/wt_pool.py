@@ -1,8 +1,8 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L16 git · L30 slots · L82 worktrees · L124 lanes · L442 names · L636 helpers · L708 branches · L1099 sweep ·
-  L1132 pool · L1264 lease · L1594 release · L1723 sync · L1964 pool verb · L2080 sweep verb · L2303 progress
+Sections: L16 git · L30 slots · L82 worktrees · L124 lanes · L442 names · L649 helpers · L721 branches · L1112 sweep ·
+  L1145 pool · L1277 lease · L1607 release · L1736 sync · L1977 pool verb · L2093 sweep verb · L2316 progress
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -554,8 +554,21 @@ def lane_names():
     return list(dict.fromkeys(out))
 
 
+_LANE_AL = {}
+
+
 def lane_alias():
     """Normalize legacy lane aliases (<env>, <env><k>, <env>-<bird>) to the current lane naming scheme."""
+    from _kit.config import setting
+    key = json.dumps([_lane_scheme(), _envs(), setting('pool.names', None)], sort_keys=True, default=str)
+    if key not in _LANE_AL:   # one build per config: a dashboard render calls lane_id ~3,600 times (was ~1 s)
+        _LANE_AL.clear()
+        _LANE_AL[key] = lane_alias_build()
+    return dict(_LANE_AL[key])
+
+
+def lane_alias_build():
+    """lane_alias uncached: the alias map from the current config."""
     al = {}
     for r in lane_map():
         al[r['old']], al[r['bird']] = r['id'], r['id']

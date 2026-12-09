@@ -2,8 +2,8 @@
 migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, refresh, teardown, restore, lanes, _exec)
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L15 base · L47 value formatting · L95 lane names in shown text · L183 process / lease / pool helpers ·
-  L256 verb helpers · L536 the verb · L654 verb bodies · L1302 entry verbs"""
+Sections: L15 base · L45 value formatting · L93 lane names in shown text · L111 process / lease / pool helpers ·
+  L184 verb helpers · L464 the verb · L582 verb bodies · L1230 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -32,8 +32,6 @@ WAIT = 4.5          # $Wait of the running verb (minutes)
 JSON = False        # $Json of the running verb
 LANE_OUT = True     # ConvertTo-KitLaneOut: shown lane names in text output
 STATUS_SNAP = None  # $script:StatusSnap
-_LANE_RX = None
-_DOT = r'(?:·|&#0*183;|&middot;|(?i:&#x0*b7;))'
 
 
 def _has(m):
@@ -93,77 +91,7 @@ def _one(xs):
 
 
 # ---- lane names in shown text: pool label rewriting for user-facing output
-def _lane_names():
-    envs = kc.setting('localEnv.envs', None)
-    if not envs:
-        return []
-    lm = kitlib.lane_map()
-    if lm:
-        return [r['id'] for r in lm]
-    mx = lambda v: config._int(((v or {}).get('lanes') or {}).get('max'))
-    out = []
-    if kitlib.lane_ids() == 'bird':
-        bn = [kitlib.bird_name(i).lower() for i in range(1, 41)]
-        for n, v in envs.items():
-            m = re.match(r'^(?P<b>.+?)\d+$', n)
-            if m and envs.get(m.group('b')):
-                continue
-            m2 = re.match(r'^.+-(?P<b>[a-z]+)$', n)
-            out += [n] if m2 and m2.group('b') in bn else [f'{n}-{bn[i - 1]}' for i in range(1, max(1, mx(v)) + 1)]
-    else:
-        for n, v in envs.items():
-            out += [n] + [f'{n}{i}' for i in range(2, mx(v) + 1)]
-    return list(dict.fromkeys(out))
-
-
-def _lane_alias():
-    al = {}
-    for r in kitlib.lane_map():
-        al[r['old']] = r['id']
-        al[r['bird']] = r['id']
-    if kitlib.lane_ids() != 'bird':
-        return al
-    for l in _lane_names():
-        m = re.match(r'^(?P<p>.+)-(?P<b>[a-z]+)$', l)
-        if m:
-            for i in range(1, 41):
-                if kitlib.bird_name(i).lower() == m.group('b').lower():
-                    al[m.group('p') + (str(i) if i > 1 else '')] = l
-                    break
-    return al
-
-
-def _lane_text(text):
-    """Rewrite <env><k> and base env references in text to display pool lane labels."""
-    global _LANE_RX
-    if not text:
-        return text
-    if _LANE_RX is None:
-        al, _LANE_RX = _lane_alias(), []
-        for l in sorted(_lane_names() + list(al), key=len, reverse=True):
-            lb = kitlib.pool_label('env', al.get(l, l))
-            if lb == l:
-                continue
-            q = re.escape(l)
-            if re.search(r'\d$', l) and not re.match(r'^lane-\d', l):
-                rx = rf'(?<![\w·./\-]){q}(?![\w·./\-])'
-            else:   # lane-<nn> only in an env lane context: a phone lane may share the name
-                rx = (rf'(?<![\w·./\-]){"(?<!phone )" if re.match(r"^lane-\d", l) else ""}{q}(?= {_DOT} )'
-                      rf'|(?:(?<=\benv )|(?<=\blane )){q}(?![\w·./\-]|{_DOT})')
-            _LANE_RX.append((re.compile(rx), lb))
-    for rx, lb in _LANE_RX:
-        text = rx.sub(lambda _m, lb=lb: lb, text)
-    return text
-
-
-def _from_lane_label(name):
-    for l in _lane_names():
-        if name.lower() in (kitlib.pool_label('env', l).lower(), kitlib.lane_slug(l).lower()):
-            return l
-    for r in kitlib.lane_map():
-        if name.lower() in (r['old'].lower(), r['bird'].lower()):
-            return r['id']
-    return name
+from crafty.lib.wt_pool import from_lane_label as _from_lane_label, lane_names as _lane_names, lane_text as _lane_text  # noqa: E402  (one copy)
 
 
 def _say(x):

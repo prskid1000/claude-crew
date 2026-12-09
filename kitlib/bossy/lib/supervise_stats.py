@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers live in supervise_resources (`write_
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22 helpers · L142 gate · L253 waits · L341 cpu · L464 writes (owner 2026-11-18 · L1344 flags · L1400 shells ·
-  L1556 parity + faults · L1640 cards · L3530 page assets
+  L1556 parity + faults · L1640 cards · L3533 page assets
 """
 import datetime, html, json, os, re, sys, time
 import os.path as osp
@@ -1648,7 +1648,10 @@ ps = fmt.ps_str   # "$v" as the legacy kit printed it
 
 def enc(x):
     """[Net.WebUtility]::HtmlEncode("$x"): & < > " ' and chars 160-255 / beyond the BMP as &#n;."""
-    return ''.join(_ENC.get(c) or (f'&#{ord(c)};' if 160 <= ord(c) < 256 or ord(c) > 0xFFFF else c) for c in ps(x))
+    return _ENC_RX.sub(lambda m: _ENC.get(m.group()) or f'&#{ord(m.group())};', ps(x))   # one regex pass, not a per-char join (~1.4 s a render)
+
+
+_ENC_RX = re.compile('[&<>"\'\u00a0-\u00ff\U00010000-\U0010ffff]')
 
 
 def fnum(x, fmt='0.#'):
