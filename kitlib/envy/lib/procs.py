@@ -1,6 +1,6 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21 base · L220 processes"""
+Sections: L21 base · L220 processes · L440 history and RAM · L572 starts"""
 import datetime, glob, json, math, os, re, socket, ssl, subprocess, sys, time
 import os.path as osp
 import urllib.error, urllib.request
@@ -437,6 +437,7 @@ def stop_svc(e, s, why='stopped'):
         config.event(e, 'stop', {'service': s['name'], 'why': why})
 
 
+# ---- history and RAM: start history, RAM samples, keep-free memory, pressure
 def get_local_env_history():
     """Load localenv-history JSON store (returns {} if missing or corrupt)."""
     try:
@@ -568,6 +569,7 @@ def test_room(e, s, waited_min):
     return _gate_start(gate.gate_avail_gb(m) - need_gb(e, s), keep_free_gb(), waited_min, float(m['TotalGB']))
 
 
+# ---- starts: RAM room, service starts, dependencies, DB chores
 # acquire RAM room and CPU queue slot via shared_builds.wait_room
 def start_pwsh(a, d, match='', lg=''):
     """Detached start: a detached `python -X utf8 <kit>/kitlib/envy/envy.py <a>` in d (POSIX: output to lg; Windows: hidden) -> its pid."""

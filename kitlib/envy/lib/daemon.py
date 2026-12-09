@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17 small helpers · L59 _kit stand-ins"""
+Sections: L17 small helpers · L59 _kit stand-ins · L180 train worker · L611 restore and record · L801 entry"""
 import datetime, json, math, os, sys, time, traceback, uuid
 import os.path as osp
 
@@ -177,7 +177,7 @@ class _SaySink:
             self.buf = ''
 
 
-# ==== train worker
+# ---- train worker: phases, keys, run_train
 def phase(p, block_services=(), block_repos=()):
     """Update the active train phase and blocked services/repos in env state."""
     def ch(x):
@@ -608,6 +608,7 @@ def run_train():
     record_train(t)
 
 
+# ---- restore and record: run_restore, record_train, say
 def run_restore(st, req, reqs=None):
     """A restore train (its request alone): holders told to pause, the mark's code built, writers stopped, the DB restored, started."""
     e = E
@@ -797,7 +798,7 @@ def say(m):
             time.sleep(0.05)
 
 
-# ==== entry
+# ---- entry: run_daemon, start workers, the loop
 def run_daemon(env, train='', start='', aot='', release=0, artifact=''):
     """Run train, service-start, AOT worker, or the main env loop daemon (logs under <logs>/<env>-loop.log / -train.log)."""
     global E, TRAIN, PHASES, SAY_LOG

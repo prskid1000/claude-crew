@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15 base · L45 value formatting · L93 lane names in shown text · L111 process / lease / pool helpers ·
-  L156 verb helpers · L436 the verb · L554 verb bodies · L1202 entry verbs"""
+  L156 verb helpers · L436 the verb · L554 verb bodies · L785 service verb bodies · L1203 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -782,6 +782,7 @@ def _v_refresh(p):
     exit_request(wait_request(p['e'], rid))
 
 
+# ---- service verb bodies: wait, use, release, up, down, promote, task, migrations, sql, logs, exec
 def _v_wait(p):
     if p['until']:
         wait_until(p['e'], p['until'], p['services'], p['timeout'])
