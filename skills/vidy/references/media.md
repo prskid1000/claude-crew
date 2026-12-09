@@ -51,7 +51,7 @@
   - build: `index.md`, 20-60 s chunks split at page changes / modals / idle, error flags; over `twoLevelOverSec` a section
     index + `index-sNN.md`.
 - Analysis doc (`video_doc.py`; `evidence doc <key> -File <json> [-Item <task>] [-Mr <url>]`; kind `video-analysis`), any
-  video; JSON (empty = left out): `answer` · `title` · `context` {`kind` `product` `environment` `location` `recorded` `item`:
+  video; JSON (`answer`, `findings` required; the rest empty = left out): `answer` · `title` · `context` {`kind` `product` `environment` `location` `recorded` `item`:
   from the item and config} · `timeline` [{`t` `ref` `action` `screen` `outcome`}] · `failures` [{`t` `ref` `what` `box`
   (fractions) `errors` [{`source` `text`}]}] · `findings` · `mismatches` [{`task` `video`}] · `steps` · `questions` ·
   `confidence` `why`. Published per `media.vidy.docTarget`, linked per `.attach`; the index's `analysis doc:` line: later

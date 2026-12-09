@@ -33,11 +33,12 @@ def stub(cmd, timeout=600, **kw):
     calls.append([os.path.basename(cmd[3])] + cmd[4:])
     out = {'evidence': json.dumps({'files': {os.path.basename(f): {'src': 'https://docs.example/img/' + os.path.basename(f)} for f in cmd[8:]}}),
            'doc': 'https://docs.example/d/42'}.get(cmd[4], 'ok')
-    return types.SimpleNamespace(returncode=0, stdout=out + '\n', stderr='')
+    return types.SimpleNamespace(returncode=0, stdout=out + '\n', stderr='[publish] a warning, never a link\n')
 v.CALL = stub
 how_to = {'answer': 'A cook slices an onion and fries it in three steps.', 'context': {'kind': 'how-to', 'recorded': 'host, 2026-12-01'},
           'timeline': [{'t': '0:00', 'ref': 'k000', 'action': 'Shows the board', 'outcome': 'Onion in view'},
-                       {'t': '0:12', 'ref': 'k001', 'action': 'Slices', 'screen': 'Step 2: slice thin', 'outcome': 'Rings on the board'}],
+                       {'t': '0:12', 'ref': 'k001', 'action': 'Slices', 'screen': 'Step 2: slice thin', 'outcome': 'Rings on the board'},
+                       {'t': '0:13', 'ref': 'k001', 'action': 'Stirs', 'outcome': 'Pan heats'}],
           'findings': ['Three steps, no failure shown.'], 'confidence': 'high', 'why': 'every keyframe read'}
 bug = dict(how_to, answer='Save fails with an error toast at 0:40.', context={'kind': 'bug report', 'product': 'Sample app', 'item': 'T-1'},
            failures=[{'t': '0:40', 'ref': 'k002', 'what': 'Save refused', 'box': [0.5, 0.0, 1.0, 0.25],
@@ -82,8 +83,10 @@ def test_video_doc_bug_report_marks_the_failure_frame(kit, tmp_path):
 
 
 def test_video_doc_lint_flags_a_missing_required_section(kit, tmp_path):
-    o = _run(kit, tmp_path, "t, im = render(how_to)\nprint(json.dumps({'lint': lint(t.replace('## Key points', '## Notes'))}))")
-    assert any('missing sections: ## Key points' in x for x in o['lint'])
+    body = ("t, im = render(how_to)\ntry:\n    render(dict(how_to, findings=[])); no_findings = 'rendered'\n"
+            "except ValueError as e:\n    no_findings = str(e)\nprint(json.dumps({'lint': lint(t.replace('## Key points', '## Notes')), 'nf': no_findings}))")
+    o = _run(kit, tmp_path, body)
+    assert any('missing sections: ## Key points' in x for x in o['lint']) and '"findings"' in o['nf']
 
 
 @pytest.mark.parametrize('media,item,mr,want', [
@@ -103,7 +106,7 @@ def test_video_doc_publish_targets(kit, tmp_path, media, item, mr, want):
         assert o['res']['doc'] == 'https://docs.example/d/42' and 'https://docs.example/img/' in o['md']
     if 'tracker comment' in want:
         c = o['calls'][2]
-        assert c[3:6] == ['T-1', '-Kind', 'video-analysis'] and 'https://docs.example/d/42' in c[6] and o['res']['mr'].endswith(': linked')
+        assert c[3:6] == ['T-1', '-Kind', 'video-analysis-abcdef01'] and o['calls'][1][-2:] == ['--key', 'T-1:video-analysis-abcdef01'] and 'https://docs.example/d/42' in c[6] and o['res']['mr'].endswith(': linked')
     if media.get('vidy', {}).get('docTarget') == 'file':
         assert o['calls'][0][4].endswith('analysis.md') and o['res']['doc'].endswith('analysis.md') and 'not linked' in o['res']['mr']
     if not item and not mr:

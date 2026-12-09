@@ -2,6 +2,7 @@
 # published through reports.type and linked on the item (tracker task, MR / PR) per media.vidy.docTarget / media.vidy.attach.
 # Usage: video.py runs it in its own namespace (_part('doc')): video's names are its names; never imported or run alone.
 # Its verb stays in video.py: doc. Exit codes: none (video.py's).
+# Sections: L8 doc
 from pathlib import Path
 import kitbag   # already loaded by video.py's CFG
 # ---- doc: render (any recording: bug report, demo, walkthrough, test run, how-to, meeting), screenshots, publish, link
@@ -69,6 +70,8 @@ def render_doc(key, spec, out):
     ans = ' '.join(str(spec.get('answer') or '').split())
     if not ans:
         raise ValueError('analysis spec: "answer" (what the video shows, one or two lines) is required')
+    if not spec.get('findings'):
+        raise ValueError('analysis spec: "findings" (one or more key points) is required')
     title = str(spec.get('title') or '').strip() or clip(ans, 80)
     ctx.setdefault('recorded', ' · '.join(str(meta[k]) for k in ('date', 'capturedOn', 'browser', 'os', 'screen') if meta.get(k)))
     md = [f'# Video analysis: {title}', '', f'**Result:** {ans}', '', '## Context', f"- **Source:** {fj.get('link') or ctx.get('source') or key}"]
@@ -105,48 +108,50 @@ def render_doc(key, spec, out):
     unread = len(vi.get('pending') or [])
     md += ['', '## Confidence', f"**{spec.get('confidence') or 'low'}**" + (f": {_cell(spec['why'])}" if spec.get('why') else '')
            + (f' · {unread} keyframes unread' if unread else '')]
-    return '\n'.join(md) + '\n', imgs
+    return '\n'.join(md) + '\n', list(dict.fromkeys(imgs))   # a frame used twice is hosted once
 
 def _kit_cmd(script, *args):
-    """A kit command's (exit code, stdout): the tracker, host and report adapters run behind it (tests stub CALL)."""
+    """A kit command's (exit code, stdout, stderr): the tracker, host and report adapters run behind it (tests stub CALL); results
+    come from stdout only (a stderr warning is never a link)."""
     r = CALL([sys.executable, '-X', 'utf8', osp.join(KIT, 'kitlib', 'crafty', script), *[str(a) for a in args]], timeout=600)
-    return r.returncode, (r.stdout or '') + (r.stderr or '')
+    return r.returncode, (r.stdout or ''), (r.stderr or '')
 
 def publish_doc(key, md, imgs, title, item='', mr=''):
     """The doc per media.vidy.docTarget (report: reports.type through devtools.py evidence + doc; file: the Markdown path), then linked
     per media.vidy.attach (item: the tracker task and / or MR given; none: the link only) -> {doc, tracker, mr} lines."""
     target, attach = str(CFG['vidy'].get('docTarget') or 'report'), str(CFG['vidy'].get('attach') or 'item')
-    res, scope = {'doc': md}, f"{item or key}:{DOC_KIND}"
+    kind = f'{DOC_KIND}-{key[:8]}'   # one doc and one comment per video: a task's second video never replaces the first
+    res, scope = {'doc': md}, f"{item or key}:{kind}"
+    last = lambda o: (o.strip().splitlines() or [''])[-1].strip()
     if target == 'report':
         text = open(md, encoding='utf-8').read()
         if imgs:   # images hosted where the report adapter keeps evidence; the doc then shows them inline
-            rc, o = _kit_cmd('devtools.py', 'evidence', f'{title} frames', '--key', scope, *imgs)
+            rc, o, _ = _kit_cmd('devtools.py', 'evidence', f'{title} frames', '--key', scope, *imgs)
             try:
-                files = json.loads(o.strip().splitlines()[-1]).get('files') or {} if rc == 0 else {}
-            except (ValueError, IndexError, AttributeError):
+                files = json.loads(last(o)).get('files') or {} if rc == 0 else {}
+            except (ValueError, AttributeError):
                 files = {}
             for p in imgs:
                 src = (files.get(osp.basename(p)) or {}).get('src') or (files.get(osp.basename(p)) or {}).get('link')
                 text = text.replace(f'({Path(p).as_posix()})', f'({src})') if src else text
             with open(md, 'w', encoding='utf-8') as fh:
                 fh.write(text)
-        rc, o = _kit_cmd('devtools.py', 'doc', title, md, '--key', scope)
-        link = (o.strip().splitlines() or [''])[-1].strip()
-        if rc or not link:
-            res['error'] = f'doc not published (exit {rc}): {clip(o, 300)}; the Markdown stays at {md}'
+        rc, o, e = _kit_cmd('devtools.py', 'doc', title, md, '--key', scope)
+        if rc or not last(o):
+            res['error'] = f'doc not published (exit {rc}): {clip(e or o, 300)}; the Markdown stays at {md}'
         else:
-            res['doc'] = link
+            res['doc'] = last(o)
     if attach == 'none':
         return res
     url = re.match(r'https?://', res['doc']) is not None
     line = f"Video analysis: {res['doc'] if url else osp.basename(md)} ({clip(title, 80)})"
     if item:
-        rc, o = _kit_cmd('crafty.py', 'tracker', 'comment', item, '-Kind', DOC_KIND, line) if url else \
+        rc, o, e = _kit_cmd('crafty.py', 'tracker', 'comment', item, '-Kind', kind, line) if url else \
             _kit_cmd('crafty.py', 'tracker', 'attach', item, res['doc'], '-Text', 'Video analysis')   # attach: the tracker's file, else Drive, then a link
-        res['tracker'] = f"{item}: {'linked' if url else 'attached'}" if rc == 0 else f'{item}: not linked (exit {rc}): {clip(o, 200)}'
+        res['tracker'] = f"{item}: {'linked' if url else 'attached'}" if rc == 0 else f'{item}: not linked (exit {rc}): {clip(e or o, 200)}'
     if mr:   # a note on the MR / PR (git-host mr.note, else a body line); a local file is no link its readers can open
-        rc, o = _kit_cmd('devtools.py', 'note', mr, line) if url else (1, 'the doc is a local file (media.vidy.docTarget file)')
-        res['mr'] = f'{mr}: linked' if rc == 0 else f'{mr}: not linked: {clip(o, 200)}'
+        rc, o, e = _kit_cmd('devtools.py', 'note', mr, line) if url else (1, '', 'the doc is a local file (media.vidy.docTarget file)')
+        res['mr'] = f'{mr}: linked' if rc == 0 else f'{mr}: not linked: {clip(e or o, 200)}'
     return res
 
 def v_doc(key):
