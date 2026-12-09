@@ -1,12 +1,12 @@
 ---
 id: buildy-order-track-step-unfilled
 kind: lesson
-load: start
+load: find
 roles: [buildy]
 source: agent
 status: new
 created: 2026-12-08
-updated: 2026-12-08
+updated: 2026-12-09
 hits: 1
 ---
 A buildy order/track step with an unfilled <task id> placeholder runs nothing -> fill -Task with the MR-title tracker id before the call.

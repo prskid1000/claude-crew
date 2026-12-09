@@ -6,7 +6,7 @@ roles: [crafty]
 phases: [code]
 source: migrated:LESSONS.md
 created: 2026-11-24
-updated: 2026-11-24
+updated: 2026-12-09
 hits: 4
 ---
 A task may span repos and target branches -> run `git log --grep <task>` on each target before worktrees; the brief's repo table lists them all (a second branch's work was missed).
