@@ -76,6 +76,17 @@ def test_wip_snapshot_refuses_rewritten_history(kit_env, tmp_path):
     assert want in host.wip_snapshot(str(d)) and not _wip_refs(o)   # no reflog: the same-tree twin
 
 
+def test_wip_snapshot_kit_revert_not_refused(kit_env, tmp_path):
+    d, _ = _repo(tmp_path, 'kit/x')
+    (d / 'kitlib' / 'bossy').mkdir(parents=True)
+    _commit(d, 'feat: a', **{'kitlib/bossy/kitbag.py': ''})
+    git(d, 'push', '-q', 'origin', 'kit/x:main')
+    git(d, 'fetch', '-q', 'origin')
+    _commit(d, 'feat: b', **{'c.txt': 'c'})
+    git(d, '-c', 'user.name=t', '-c', 'user.email=t@t', 'revert', '--no-edit', 'HEAD')   # back to main's tree: no twin
+    assert host.wip_snapshot(str(d)).startswith('wip: pushed origin/wip/kit/x')
+
+
 def test_wip_snapshot_kit_org_terms(kit_env, tmp_path, monkeypatch):
     from _kit import notes
     monkeypatch.setattr(notes, 'org_terms', lambda: ['acmecorp'])

@@ -700,7 +700,7 @@ def wip_snapshot(d, why='checkpoint'):
         return f'wip: origin/wip/{br} already at {at[:8]}'
     sha = head if same else g('commit-tree', tree, '-p', head, '-m', f'wip({why}): {br}')
     main = g('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD') or ('origin/main' if g('rev-parse', '-q', '--verify', 'refs/remotes/origin/main') else '')
-    bad = wip_refusal(d, sha, br, main) if main else ''
+    bad = wip_refusal(d, sha, br, main, head) if main else ''
     if bad:
         return f'wip: push refused: {bad}'
     skip = ['-o', 'ci.skip'] if host_kind(g('remote', 'get-url', 'origin')) == 'gitlab' else []
@@ -712,7 +712,7 @@ def wip_snapshot(d, why='checkpoint'):
     return f'wip: pushed origin/wip/{br} {sha[:8]}'
 
 
-def wip_refusal(d, sha, br, main):
+def wip_refusal(d, sha, br, main, head):
     """Why a wip push of sha must not go, or '': main rewritten 2026-12-09, checkpoints re-pushed wip/kit/* on the old history and
     re-published org terms (the pre-push scan skips commits a stale remote-tracking ref still holds)."""
     from . import params
@@ -725,9 +725,9 @@ def wip_refusal(d, sha, br, main):
     fp = g('merge-base', '--fork-point', main, sha).out.strip()   # the reflog keeps main's pre-rewrite tips
     old = fp if fp and g('merge-base', '--is-ancestor', fp, main).code else ''
     kit = osp.exists(osp.join(d, 'kitlib', 'bossy', 'kitbag.py'))   # the kit: one fast-forward line, and public
-    if kit and not old:   # no reflog: the old tip twins a main commit's tree
-        trees = set(g('log', '--format=%T', '-n', '3000', main).out.split())
-        old = next((p[0] for p in (ln.split() for ln in g('log', '--format=%H %T', '-n', '3000', f'{main}..{sha}').out.splitlines()) if len(p) == 2 and p[1] in trees), '')
+    if kit and not old:   # no usable fork point: a branch commit twins a tree main gained after the shared base
+        trees = set(g('log', '--format=%T', '-n', '3000', main, '--not', g('merge-base', sha, main).out.strip()).out.split())
+        old = next((p[0] for p in (ln.split() for ln in g('log', '--format=%H %T', '-n', '3000', f'{main}..{head}').out.splitlines()) if len(p) == 2 and p[1] in trees), '')
     if old:
         return f'{br} sits on {old[:8]}, a commit {main} no longer has (rewritten history): git rebase --onto {main} {old[:8]} {br}'
     if not kit:
