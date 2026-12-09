@@ -3363,7 +3363,7 @@ def cmd_prose(a):
     """kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] | --kinds; result-note <results.json> --fit <evidence dir> --code <CODE>: notes_fit first.
     --target (tracker, mr, ...): the code rule of an unlisted kind; --code-only: docs.<kind>.code findings alone (the code-rule assert)."""
     kinds, banned = writing_standards(KIT_DIR)
-    flags, files = parse_opts(a, ARGS['prose'][1])
+    flags, files = parse_opts(a, PROSE_VALUED)
     if '--kinds' in flags:
         for name, spec in kinds.items():
             print(f'{name:17} {spec["limits"]:32} {spec["purpose"]}')
@@ -4197,8 +4197,9 @@ def collections_counter(items):
 
 # ---- main: argument checks, command dispatch
 # per command: switches, value flags, kit dir positional? (`lint --help` once became a kit dir)
+PROSE_VALUED = {'--kind', '--fit', '--code', '--target'}   # prose's value flags: also its forget hint (kitbag_forget.py)
 ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse', '--all'}, {'--org-terms', '--json'}, True),
-  'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds', '--code-only'}, {'--kind', '--fit', '--code', '--target'}, False),
+  'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds', '--code-only'}, PROSE_VALUED, False),
   'budget': ({'--modes'}, {'--json', '--compare'}, False), 'migrate': (set(), set(), False), 'sections': ({'--fix'}, set(), False),
   'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click', '--open'}, False), 'parity': ({'--json'}, {'--n'}, False)}
 NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'shape', 'settings', 'doc', 'rules', 'serve', 'tests', 'note')   # positionals: files, verbs or names, never a kit dir

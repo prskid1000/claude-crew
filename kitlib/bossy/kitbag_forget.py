@@ -460,7 +460,7 @@ def lint_hook(k, problems, flags):
 def cmd_prose_forget(a):
     """CLI handler checking prose docs for entries eligible to forget."""
     rc = cmd_prose(a)
-    flags, files = parse_opts(a, ARGS['prose'][1])   # prose's value flags
+    flags, files = parse_opts(a, PROSE_VALUED)
     if rc == 1 and '--json' not in flags and files and files[0] != '-' and isinstance(flags.get('--kind'), str):
         p = plan(files[0], {'--kind': flags['--kind']})
         if 'error' not in p and p['size'] > p['cap']:
