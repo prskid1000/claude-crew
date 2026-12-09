@@ -373,6 +373,12 @@ def test_gate_runs(module_kit, tmp_path):
         local_cfg(module_kit, None)
     assert re.search(r'(?m)^gradlew "-Dorg\.gradle\.jvmargs=-Xmx\d+g .*" build', out), out
     assert max(map(len, long_out.splitlines())) < 400 and 'spec ' * 399 in (tmp_path / 'long.log').read_text(), long_out   # the echo is cut, the log is whole
+    fail_log = tmp_path / 'fail.log'   # a failed run prints the failing test, the first error with context, the tail and the path: never the whole log
+    fail_log.write_text('\n'.join([f'[INFO] build {i}' for i in range(100)] + ['[ERROR] testFoo(com.x.FooTest)  <<< FAILURE!', 'java.lang.AssertionError: expected 1 but was 2']
+                                  + [f'[ERROR] at frame {i} error' for i in range(200)] + [f'[INFO] end {i}' for i in range(10)]))
+    digest = kitfn('crafty.lib.check_stamps', 'run_digest', 'crafty')(str(fail_log), 1)
+    assert len(digest) <= 35 and sum('at frame' in x for x in digest) <= 10 and str(fail_log) in digest[-1], digest
+    assert any('<<< FAILURE' in x for x in digest[:3]) and '[gate] first error:' in digest and 'line 101' in digest[-1], digest
 
 
 def test_check_lane_port_files_glob(module_kit, tmp_path):

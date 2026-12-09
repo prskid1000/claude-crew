@@ -3,7 +3,7 @@ Per-run state lives in the check context `ck` (crafty.lib.container_tests): ck['
 the command the step runs, ck['step'] = the step name ($s); the check's shared variables.
 Usage: import from crafty.lib.check / gate (no CLI). Exit codes: none (library); exit_ci_runs raises SystemExit(0).
 Sections: L15-45 check builds · L48-130 check stamps · L133-209 main skip · L212-299 java incremental · L302-318 ci runs ·
-  L321-370 run digest
+  L321-365 run digest
 """
 import contextlib, json, os, os.path as osp, re
 
@@ -320,6 +320,9 @@ def exit_ci_runs(ck, step, touched=False):
 
 # ---- run digest: what a gated run prints (crafty gate -Log, check)
 DIGEST_NOISE = r'(?i)\b(Failures|failed): 0\b.*\bErrors?: 0\b|^\s*\[WARN(ING)?\]'
+FAIL_CMP = r'(?i)(\.(java|kt|scala|cs|ts|tsx|py|go|rs)[:(\[]\s*\d+.*\b(error|cannot find symbol|does not exist|incompatible)\b|\berror (TS|CS)\d+\b|COMPILATION ERROR|\bSyntaxError\b|\bcannot find symbol\b)'
+FAIL_TEST = r'(?i)(Tests run:.*(Failures: [1-9]|Errors: [1-9])|<<< (FAIL|ERROR)|^\s*(FAIL|FAILED|not ok)\b|^\s*●|AssertionError|\bexpected\b.*\b(but|to (be|equal))\b|(?-i:^E\s))'
+FAIL_ANY = r'(?i)\b(error|errors|fail(ed|ure|ures|ing)?|exception|assert\w*|traceback|panic|fatal|expected|not ok)\b|^\s*[✗×✖]|(?-i:^E\s)'
 
 
 def _cut(x):
@@ -328,31 +331,25 @@ def _cut(x):
 
 
 def run_digest(path, code):
-    """Write-KitRunDigest -> lines: a short log whole; else failure lines (+2 each) up to check.printLines, the last 10, the path."""
+    """Write-KitRunDigest -> lines: a short log whole; else (failed) the failing tests / errors and the first error with context, the last 10, the path; at most check.printLines."""
     ls = (read_text(path) or '').splitlines()
-    cap, out = int(params.num('check.printLines')), []
+    cap = int(params.num('check.printLines'))
     if len(ls) <= min(cap, int(params.num('check.wholeLines'))):
         return [_cut(l) for l in ls] + (run_failures(ls) if code else [])
-    tail, keep = 10, set()
-    if code:
-        rx = r'(?i)\b(error|errors|fail(ed|ure|ures|ing)?|exception|assert\w*|traceback|panic|fatal|expected|not ok)\b|^\s*[✗×✖]|(?-i:^E\s)'
-        i = 0
-        while i < len(ls) - tail and len(keep) < cap - tail:
-            if re.search(rx, ls[i]) and not re.search(DIGEST_NOISE, ls[i]):
-                keep.update(range(i, min(i + 2, len(ls) - tail - 1) + 1))
-            i += 1
-    prev = -1
-    for i in sorted(keep):
-        if prev >= 0 and i > prev + 1:
-            out.append('  ...')
-        out.append(_cut(ls[i]))
-        prev = i
-    if keep:
-        out.append('  ...')
+    tail, out, first = 10, (run_failures(ls) if code else []), -1
+    if code:   # supervise 2026-12-09: agents pasted whole failure digests; the first error explains the rest
+        body = ls[:len(ls) - tail]
+        hit = [i for i, l in enumerate(body) if (re.search(FAIL_CMP, l) or re.search(FAIL_TEST, l)) and not re.search(DIGEST_NOISE, l)]
+        hit = hit or [i for i, l in enumerate(body) if re.search(FAIL_ANY, l) and not re.search(DIGEST_NOISE, l)]
+        if hit:
+            first = hit[0]
+            room = max(0, cap - tail - len(out) - 3)
+            blk = list(range(max(0, first - 2), min(len(body), first + 9)))[:room]
+            out += ['[gate] first error:'] + [f'  {_cut(ls[i])}' for i in blk] + (['  ...'] if blk and blk[-1] < len(body) - 1 else [])
     out += [_cut(l) for l in ls[-tail:]]
-    fl = f'{len(keep)} failure line(s) and ' if code else ''
+    fl = f'the first error at line {first + 1}, ' if first >= 0 else ''
     out.append(f'[gate] {len(ls)} lines, {fl}the last {tail} shown; the full log: {path} (read a range: never the whole file)')
-    return out + (run_failures(ls) if code else [])
+    return out
 
 
 def write_run_digest(path, code):
@@ -363,8 +360,6 @@ def write_run_digest(path, code):
 
 def run_failures(lines):
     """Extract '[gate] first failures:' header and up to 8 compile/test failure lines from step output."""
-    cmp_ = r'(?i)(\.(java|kt|scala|cs|ts|tsx|py|go|rs)[:(\[]\s*\d+.*\b(error|cannot find symbol|does not exist|incompatible)\b|\berror (TS|CS)\d+\b|COMPILATION ERROR|\bSyntaxError\b|\bcannot find symbol\b)'
-    tst = r'(?i)(Tests run:.*(Failures: [1-9]|Errors: [1-9])|<<< (FAIL|ERROR)|^\s*(FAIL|FAILED|not ok)\b|^\s*●|AssertionError|\bexpected\b.*\b(but|to (be|equal))\b|(?-i:^E\s))'
-    got = [l for l in lines if re.search(cmp_, l)] + [l for l in lines if re.search(tst, l) and not re.search(cmp_, l) and not re.search(DIGEST_NOISE, l)]
+    got = [l for l in lines if re.search(FAIL_CMP, l)] + [l for l in lines if re.search(FAIL_TEST, l) and not re.search(FAIL_CMP, l) and not re.search(DIGEST_NOISE, l)]
     got = list(dict.fromkeys(_cut(l.strip()) for l in got))[:8]
     return ['[gate] first failures:'] + [f'  {g}' for g in got] if got else []
