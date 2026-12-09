@@ -641,11 +641,12 @@ def _git_template(tmp_path_factory, push):
     return _GIT_TEMPLATES[push]
 
 
-def _protect_py(root):
-    """A writable .py / .pyc in the template (another run's cleanup chmods shared store links) is read-only again before it is linked."""
+def _protect_read_only(root):
+    """A writable .py / .pyc / git object in the template (another run's cleanup chmods shared links) is read-only again before it is linked."""
     for d, _, names in os.walk(root):
+        obj = 'objects' in d.replace('\\', '/').split('/')
         for n in names:
-            if n.endswith(('.py', '.pyc')) and os.access(osp.join(d, n), os.W_OK):
+            if (obj or n.endswith(('.py', '.pyc'))) and os.access(osp.join(d, n), os.W_OK):
                 os.chmod(osp.join(d, n), 0o444)
 
 
@@ -656,7 +657,7 @@ def git_kit(tmp_path, tmp_path_factory):
     def make(push=False):
         base = tmp_path / 'gk'
         tpl = _git_template(tmp_path_factory, push)
-        _protect_py(tpl)
+        _protect_read_only(tpl)
         shutil.copytree(tpl, base, copy_function=functools.partial(_link_or_copy, writable=False))
         kc = str(base / '.claude')
         subprocess.run(['git', '-C', kc, 'remote', 'set-url', 'origin', str(base / 'origin.git')], check=True, capture_output=True)
