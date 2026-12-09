@@ -87,13 +87,15 @@ def test_finalize_bug_area_from_tested_task():   # lessons 2026-12-02/05: a new 
 def test_finalize_bug_ask_never_top_level():   # testy-website-7: parentless tasks shared one top-level [Bug] (owner 2026-12-09)
     from _kit import tracker
     from pokey.lib.finalize import ask_of
-    tasks = {'a': {'name': 'A'}, 'b': {'parent': 'a', 'name': 'B'}, 'c': {'parent': 'b', 'name': 'C'}, 'd': {'parent': 'e'}}
+    tasks = {'a': {'name': 'A'}, 'b': {'parent': 'a', 'name': 'B'}, 'c': {'parent': 'b', 'name': 'C'}, 'd': {'parent': 'e'}, 'p': {'parent': 'q'}, 'q': {'parent': 'p'}}
     def get(i):
         if i == 'e':
             raise RuntimeError('tracker down')
         return tasks.get(i)
     assert ask_of('a', get) == {'id': 'a', 'name': 'A'} and ask_of('b', get) == {'id': 'a', 'name': 'A'}
-    assert ask_of('c', get)['id'] == 'a' and ask_of('d', get) == {'id': 'e', 'name': ''} and ask_of('x', get)['id'] == 'x'
+    assert ask_of('c', get)['id'] == 'a' and ask_of('x', get)['id'] == 'x' and ask_of('p', get)['id'] in ('p', 'q')
+    with pytest.raises(RuntimeError, match='tracker read of e failed'):
+        ask_of('d', get)
     for no_ask in ('', '-'):
         with pytest.raises(ValueError, match='ask'):
             tracker.add_ask_bug(no_ask, 'qa-x', 'n', '', [])

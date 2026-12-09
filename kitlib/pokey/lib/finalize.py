@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L17-137 helpers · L140-187 evidence · L190-343 guards · L346-529 check · L532-624 entry · L627-1090 publish"""
+Sections: L17-137 helpers · L140-187 evidence · L190-343 guards · L346-529 check · L532-624 entry · L627-1097 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -41,12 +41,12 @@ def key_area(tasks, key_of=None):
 
 def ask_of(task_id, get_task):
     """A [Bug] collector's ask -> {id, name}: the tested task's parent, else the tested task itself (owner 2026-12-09: never top-level,
-    never shared by unrelated features); a subtask ask -> its top-level parent (ClickUp nests one level). get_task(id) -> {parent, name}."""
+    never shared by unrelated features); a subtask ask -> its top-level parent (ClickUp nests one level). A failed read raises (a guess files twice)."""
     def view(i):
         try:
             return get_task(i) or {}
-        except Exception:
-            return {}
+        except Exception as e:
+            raise RuntimeError(f'[Bug] ask of {task_id}: tracker read of {i} failed ({e}): re-run finalize') from None
     aid = s(view(task_id).get('parent')) or s(task_id)
     at, seen = view(aid), {aid}
     while s(at.get('parent')) and s(at['parent']) not in seen and len(seen) < 6:
@@ -763,9 +763,14 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
         return h
     ask_cache = {}
 
-    def get_ask(st):   # ask_of: never top-level, one subtask level
+    def get_ask(st):   # ask_of: never top-level, one subtask level; supervise watches the ask's [Bug] subtasks
         if st['id'] not in ask_cache:
             ask_cache[st['id']] = ask_of(st['id'], tracker.get_task)
+            from pokey.lib.common import add_qa_parent
+            try:
+                add_qa_parent(ask_cache[st['id']]['id'])
+            except Exception as e:
+                warn(f'QA parents index: {e}')
         return ask_cache[st['id']]
 
     def add_new_defects(st, defects):   # one [Bug] per ask and run (bugs.json, mutex); edits only its own
@@ -783,6 +788,8 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
         try:
             f = f'{run_dir}/bugs.json'
             groups = dict((read_json(f) or {}).get('groups') or {}) if osp.exists(f) else {}
+            if any(s(e.get('task')) == s(st['id']) for e in L((groups.get('-') or {}).get('entries')) if e):   # bugs.json before 2026-12-09
+                warn(f"{st['id']}: its defects move from the old top-level [Bug] {s(groups['-'].get('id'))} to one under {key}: close or move the old one")
             sg = groups.get(key) or {'id': None, 'url': None, 'entries': []}
             entries = [e for e in L(sg.get('entries')) if e and not (s(e.get('code')) == code and s(e.get('task')) == s(st['id']))]
             tl = task_link(st['id'])

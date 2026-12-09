@@ -29,9 +29,9 @@ Steps (evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>-<window
    tracker task holds it: `crafty.py tracker list <list> open`) · `noise` (below both bars, or the org's ignore list). A
    triage screenshot maps to its signature or to `unmatched` (its evidence, no task).
 5. **Act** (`crafty.py tracker create` / `comment`): `new` / `rising` with a suspect MR (the deploy's MRs touch its frame or
-   endpoint) -> an entry in the ONE `[Bug] <product> — <first defect> (+n more)` under that MR's task's ask (no parent: the task):
-   `crafty.py tracker bug -Parent <ask> -Key watch-<env>-<signature> -Name '<that title>' -File <entry.md> -Signature
-   '<file:line>|<error text>|<URL>'` (the open collector under the ask, any agent's, gets the entry, never a hand-made
+   endpoint) -> an entry in the ONE `[Bug] <product> — <first defect> (+n more)` under the MR task's top-level parent
+   (none: the task): `crafty.py tracker bug -Parent <ask> -Key watch-<env>-<signature> -Name '<that title>' -File <entry.md>
+   -Signature '<file:line>|<error text>|<URL>'` (the open collector under the ask, any agent's, gets the entry, never a hand-made
    [Bug]; a known signature = a duplicate line, never a second task); no suspect MR -> one `[Bug] <env> — <signature>`
    (`tracker create -Key watch-<env>-<signature>` reuses an open one); `known` -> a comment with the new counts on its task.
    Evidence per entry: the query (a link: query text is code, never tracker text), counts now vs baseline, the sample, the

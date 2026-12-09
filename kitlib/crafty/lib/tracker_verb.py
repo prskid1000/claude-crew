@@ -442,7 +442,7 @@ def _tracker(argv):
     elif v == 'create':
         return _create(sp, opt)
     elif v == 'bug':   # ONE open QA collector [Bug] per ask
-        if not (g('Parent') and g('Key') and g('Name') and g('Text')):   # -Parent required: a collector is never top-level
+        if not (_s(g('Parent')).strip('- ') and g('Key') and g('Name') and g('Text')):   # -Parent required: a collector is never top-level
             print("usage: tracker bug -Parent <ask> -Key <qa-<run> | watch-<env>-<signature>> -Name '<title: the kit adds tracker.kindPrefixes.bug>' -File <md> "
                   "[-Signature 'a|b'] [-List] [-Assignee] [-Priority]")
             return 2
