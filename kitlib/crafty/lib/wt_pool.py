@@ -2,8 +2,8 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L17-28 git · L31-80 slots · L83-122 worktrees · L125-440 lanes · L443-647 names · L650-719 helpers ·
-  L722-1111 branches · L1114-1144 sweep · L1147-1276 pool · L1279-1611 lease · L1614-1740 release · L1743-1981 sync ·
-  L1984-2097 pool verb · L2100-2332 sweep verb · L2335-2388 progress
+  L722-1111 branches · L1114-1144 sweep · L1147-1276 pool · L1279-1612 lease · L1615-1741 release · L1744-1982 sync ·
+  L1985-2098 pool verb · L2101-2333 sweep verb · L2336-2389 progress
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -1398,7 +1398,8 @@ def wt_lease(o):
         if clash:
             raise WtError(f"wt lease: branch '{o.branch}' clashes with the existing branch '{clash}' (git cannot hold both: a branch name is a path): pass the full branch name (-Branch <kind>/<task>-<slug>) or -Task")
         ti = _task_items()   # tidy-24: -Branch last made a throwaway branch
-        bad = ti._kb().plugin('naming').name_problem('branch', o.branch) if ti.naming_on() and not o.override else ''
+        taskless = re.fullmatch(r'[a-z]+/[a-z0-9]+(?:-[a-z0-9]+)+', o.branch)   # <type>/<kebab words>: a branch with no task
+        bad = ti._kb().plugin('naming').name_problem('branch', o.branch) if ti.naming_on() and not (o.override or taskless) else ''
         if bad:
             raise WtError(f"wt lease: new branch '{o.branch}' is off the naming standard ({bad}): -Task <id> names it, no -Branch re-leases your last one; "
                           "a branch outside it on purpose: -Override '<why>'")

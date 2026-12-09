@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L24-72 helpers · L75-115 deps · L118-406 verb · L409-521 remove
+Sections: L24-72 helpers · L75-115 deps · L118-405 verb · L408-520 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -253,8 +253,7 @@ def _push(o):
     n = _out(_git(d, 'rev-list', '--count', f'HEAD..origin/{t}'))
     if n not in ('', '0'):
         _err(f'BEHIND {n}: origin/{t} has {n} commit(s) the branch lacks: crafty.py wt sync -Dir {d}, re-run the checks, then wt push again')
-    _git(d, 'fetch', '-q', 'origin', br)   # a new branch: no ref, a plain push
-    up = _out(_git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}'))
+    up = _out(_git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}')) if _git(d, 'fetch', '-q', 'origin', br).code == 0 else ''   # no remote branch (new or deleted): a plain push
     lease = [f'--force-with-lease={br}:{up}'] if up and _git(d, 'merge-base', '--is-ancestor', up, 'HEAD').code else []   # rebased by wt sync
     r = _git(d, 'push', '-u', *lease, 'origin', br, timeout=300)
     _echo(r)

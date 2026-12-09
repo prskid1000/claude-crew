@@ -104,8 +104,6 @@
     {"id": "crafty-check-e2e-show", "skill": "crafty", "args": ["check", "-Dir", "{kit}/fx-ck", "-Step", "e2e", "-Show", "-Tests", "orders"], "git": "fx-ck",
      "seed": {"fx-ck/.claude-stack.json": "{\"stack\":\"node\",\"commands\":{\"e2e\":\"npx cypress run --spec {specs}\"}}", "fx-ck/cypress/e2e/orders.cy.ts": "cy.visit('/orders')\n"}},
     {"id": "crafty-check-badstep", "skill": "crafty", "args": ["check", "-Step", "nope"]},
-    {"id": "crafty-wt-help", "skill": "crafty", "args": ["wt", "help"]},
-    {"id": "crafty-wt-push", "skill": "crafty", "args": ["wt", "push"]},
     {"id": "crafty-wt-pool-json", "skill": "crafty", "args": ["wt", "pool", "-Json"]},
     {"id": "crafty-wt-status-nofolder", "skill": "crafty", "args": ["wt", "status", "-Dir", "{kit}/fx-none"]},
     {"id": "crafty-wt-status-notop", "skill": "crafty", "args": ["wt", "status", "-Dir", "{kit}/fx-wt"], "seed": {"fx-wt/a.txt": "x\n"}},

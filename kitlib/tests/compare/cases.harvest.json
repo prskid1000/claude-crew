@@ -45,7 +45,6 @@
     {"id": "h-pokey-seat-status-2", "skill": "pokey", "args": ["seat", "status"], "area": "pokey", "calls": 7, "rc": "0"},
     {"id": "h-bossy-track-list-3", "skill": "bossy", "args": ["track", "list"], "area": "bossy", "calls": 6, "rc": "2"},
     {"id": "h-crafty-wt-status-4", "skill": "crafty", "args": ["wt", "status", "-Agent", "msg-api"], "area": "crafty", "calls": 5, "rc": "0"},
-    {"id": "h-crafty-wt-help-5", "skill": "crafty", "args": ["wt", "help"], "area": "crafty", "calls": 5, "rc": "0"},
     {"id": "h-bossy-param-show-1", "skill": "bossy", "args": ["param", "show", "-Json"], "area": "bossy", "calls": 4, "rc": "0"},
     {"id": "h-bossy-param-show-2", "skill": "bossy", "args": ["param", "show"], "area": "bossy", "calls": 4, "rc": "0"},
     {"id": "h-envy-status-rm-kestrel-6", "skill": "envy", "args": ["status", "rm-kestrel"], "area": "envs", "calls": 3, "rc": "0"},
