@@ -520,6 +520,35 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
     return 0
 
 
+def learn_pending(hits, wf_dirs, now=None):
+    """REFUSED lines for runs still live (a folder .jsonl written within supervise.stuckMinutes) whose workflow has a Learn phase
+    that has not returned and whose journal has not ended: -Done would drop the agents' lessons (lesson testy-run-ends-via-launch)."""
+    sm = util.fparam('supervise.stuckMinutes', None)
+    q, out = (now or datetime.datetime.now().timestamp()) - 60 * float(sm), []
+    for h in hits:
+        wf = osp.join(paths.KIT_DIR, 'workflows', str(h.get('leaf') or ''))
+        rid = h.get('runId') or resolve_run_id(h, wf_dirs)
+        d = next((str(w) for w in wf_dirs if rid and _leaf(w) == rid), '')
+        if not d or not osp.isfile(wf) or "phase('Learn')" not in (jsonio.read_text(wf) or ''):
+            continue
+        if not any(osp.getmtime(f) > q for f in glob.glob(osp.join(glob.escape(d), '*.jsonl'))):
+            continue   # quiet: stopped for good, stop_learn records its signals
+        ev = [e for e in map(_json_line, (jsonio.read_text(osp.join(d, 'journal.jsonl')) or '').splitlines()) if isinstance(e, dict)]
+        learn = {e.get('agentId') for e in ev if e.get('type') == 'started' and e.get('label') == 'learn'}
+        if any(e.get('type') in ('finished', 'completed', 'done') or (e.get('type') == 'result' and e.get('agentId') in learn) for e in ev):
+            continue
+        out.append(f"REFUSED: run {h.get('run')} ({rid}) is live and its Learn phase has not returned: let it finish (Learn records the agents' "
+                   f"lessons), then launch -Done; a stopped run: after {sm} min without a write (supervise.stuckMinutes)")
+    return out
+
+
+def _json_line(s):
+    try:
+        return json.loads(s)
+    except ValueError:
+        return None
+
+
 def _launch_done(run_id, run, d, safe):
     if not run_id and not run:
         print('usage: launch -Done -RunId <id> | -Run <run> (a self record: the workflow wrote it)')
@@ -533,6 +562,10 @@ def _launch_done(run_id, run, d, safe):
     hit = [x for x in raw if (run and x['run'] == run) or (run_id and (x['runId'] == run_id or (not x['runId'] and resolve_run_id(x, wf_dirs) == run_id)))]
     for h in hit if run_id else []:
         h['runId'] = h['runId'] or run_id
+    early = learn_pending(hit, list(wf_dirs or status.workflow_dirs()))
+    if early:
+        util.emit(early)
+        return 1
     live = lambda o: [x for x in [o.get('record'), jsonio.read_json(o['selfFile']) if o.get('selfFile') else None] if x and util.holder_alive(x) is True]   # a relaunch with a live session is never closed
     keys = {}
 

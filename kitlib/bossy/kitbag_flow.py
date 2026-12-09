@@ -2001,6 +2001,14 @@ def pick_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
     cap = int(kit_param('kitTests.maxAreas'))
     if (m := BUNDLE_SRC.match(path)):   # a workflow source: the areas of its bundle (rebuilt in the same change: lint BUNDLE-STALE)
         return pick_areas(kit, data, texts, f'workflows/{m.group(1)}.js', mb, stable=stable)
+    sc = plugin('scaffold')
+    if path == sc.SHARED:   # the shared prelude: the areas of every workflow that carries it (kitbag.py bundle refills them)
+        areas, wfs, why = set(), sorted(sc.bundle_sources(kit)), []
+        for wf in wfs:
+            a, w = pick_areas(kit, data, texts, wf, mb, stable=stable)
+            areas |= set(a)
+            why += w
+        return sorted(areas), [f'{path}: shared by {len(wfs)} workflow(s)'] + why
     if osp.basename(path) == 'kit.example.json':
         return key_areas(kit, texts, path, mb, cap)
     if not is_doc(path) and (ptr := pointer_edit(kit, mb, path)) is not None:   # a pointer rewrite runs no code: the areas naming the file, else those quoting a pointer

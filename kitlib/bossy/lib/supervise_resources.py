@@ -1715,10 +1715,10 @@ def _try(errs, name, fn, default=None):
 
 def write_supervise_html(d, sweep_lines, nxt, flags=None):
     """Render and write `supervise-report.json` and changed section files on the heavy tier; return page path or '' with WATCH on error."""
-    from bossy.lib import dash_live, os_timer, outcomes, session_history, settings_edit, supervise_stats, testplan, usage as usage_mod
-    from crafty.lib import wt_pool
     try:
-        rk = {'ACT': 0, 'WATCH': 1, 'INFO': 2}
+        from bossy.lib import dash_live, os_timer, outcomes, session_history, settings_edit, supervise_stats, testplan, usage as usage_mod
+        from crafty.lib import wt_pool
+        rk ={'ACT': 0, 'WATCH': 1, 'INFO': 2}
         at = d['at']
         pj = re.sub(r'\.[^.\\/]*$', '', paths.kit_path('supervise-report', create=True)) + '.json'
         page = dash_live.dash_shell()

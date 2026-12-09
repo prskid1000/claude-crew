@@ -1712,9 +1712,8 @@ def health(*, flow=False, fetch=False, checks=False):
     except Exception as e:
         print(f'health: notes: {e}', file=sys.stderr)
     stopped = []
-    from bossy.lib import launch, outcomes
     if not isinstance(hook, dict) or hook.get('source') != 'compact':
-        from bossy.lib import board
+        from bossy.lib import board, launch
         crashed = board.set_crashed()   # crash or power loss: a gone process -> crashed
         closed = hooks.run('close_finished_runs')   # finished, never closed: off the list
         if closed:
@@ -1735,9 +1734,9 @@ def health(*, flow=False, fetch=False, checks=False):
             cr = f'; {len(crashed)} board agent(s) marked crashed' if crashed else ''
             msgs.append(f"paused/crashed runs: {len(stopped)} ({'; '.join(stopped)}){cr}. Do: python -X utf8 '{orch}' resume -All (bossy E3); "
                         'finished ones: bossy.py launch -Done -RunId <id>.')
-    from crafty.lib import local_model, supervise_report
     if with_py:
         try:
+            from crafty.lib import supervise_report
             msgs += list(supervise_report.background_call('health checks', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), ['health', '-Checks']) or [])
         except Exception as e:
             print(f'health: background checks: {e}', file=sys.stderr)
@@ -1749,7 +1748,8 @@ def health(*, flow=False, fetch=False, checks=False):
         msgs.append(al if str(al).startswith('heartbeat held') else f'heartbeat: {al}')
     msgs += hooks.run('os_beat_health') + hooks.run('sessions_line')
     try:   # runOn spawn rule
-        roc = local_model.run_on_counts()
+        from crafty.lib import local_model
+        roc =local_model.run_on_counts()
     except Exception:
         roc = None
     if roc and (roc.get('local') or roc.get('mode') == 'local'):
@@ -1768,6 +1768,7 @@ def health(*, flow=False, fetch=False, checks=False):
         msgs.append(f"repos ({at.astimezone().strftime('%m-%d %H:%M') if at else ''} sweep): {'; '.join(one(r) for r in rs.get('repos') or [])} "
                     '(kept = unpushed, open or dirty: bossy.py cleanup -DryRun -Detail)')
     try:
+        from bossy.lib import outcomes
         due = outcomes.retro_due()
     except Exception:
         due = None

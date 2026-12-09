@@ -2,7 +2,7 @@
 Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, leave, msg, inbox, help.
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, refused leave, failed release) · 2 usage · 3 beat: unknown session.
-Sections: L16 helpers · L338 check · L549 verbs"""
+Sections: L16 helpers · L339 check · L550 verbs"""
 import json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -297,7 +297,7 @@ def _beat(a, d, stale):
     sp = os_.spend(tf) if tf else None
     if tf and not sp and not me.get('transcript'):
         _set(f, transcript=tf)
-    from bossy.lib import storage, supervise_resources, usage
+    from bossy.lib import supervise_resources, usage
     if sp:
         budget = usage.budget
         bg = budget(model=sp['model'], role=me.get('type')) if sp.get('model') and sp['model'] != me.get('model') else \
@@ -318,6 +318,7 @@ def _beat(a, d, stale):
         ho = sessions.step_age_handoff(me, s)
     util.emit(ho)
     try:
+        from bossy.lib import storage
         storage.storage_tick()
     except Exception:
         pass

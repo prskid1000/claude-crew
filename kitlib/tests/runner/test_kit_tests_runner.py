@@ -293,6 +293,18 @@ def test_impact_pick_counts_only_edited_lines_of_a_moved_file(tmp_path):
     assert fl.renamed_from(r, mb, 'lib/b.py') == 'b.py' and fl.hunk_lines(r, mb, 'lib/b.py') == [8]
 
 
+def test_prelude_picks_the_areas_of_every_workflow_carrying_it(monkeypatch):   # kitty-workflow P3: 0 upstream, no area picked
+    kit_import_path('bossy')
+    import kitbag
+    fl, sc = kitbag.plugin('flow'), kitbag.plugin('scaffold')
+    monkeypatch.setattr(sc, 'bundle_sources', lambda kit, files=None: {'workflows/b.js': ['workflows/b/p1-m.js'], 'workflows/t.js': []})
+    orig, by = fl.pick_areas, {'workflows/b.js': ['buildy', 'shared'], 'workflows/t.js': ['tidy']}
+    monkeypatch.setattr(fl, 'pick_areas', lambda kit, data, texts, path, mb, r=None, stable=None, cover=True:
+                        orig(kit, data, texts, path, mb, r, stable, cover) if path == sc.SHARED else (by[path], [f'{path}: x']))
+    areas, why = fl.pick_areas(SRC, {}, {}, sc.SHARED, 'HEAD')
+    assert areas == ['buildy', 'shared', 'tidy'] and why[0] == f'{sc.SHARED}: shared by 2 workflow(s)'
+
+
 def test_gap_counts_a_pure_function_rename_as_renamed(tmp_path):
     """kitbag_flow diff_renames / rename_lines: a def renamed with the same signature and its call sites are rename lines (no new
     test asked); a line that also changes logic, or a def whose signature changed, is not."""
