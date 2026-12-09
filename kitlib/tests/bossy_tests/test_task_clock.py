@@ -162,7 +162,9 @@ def test_wave_brief_split(module_kit, tmp_path):
     assert ' '.join(got) == 'True/False True/False False/True False/True True/False True/False'
     con = tmp_path / 'xrepo.contracts.md'   # a re-render keeps the wave's appended rule changes and decide ask blocks
     con.write_text(con.read_text(encoding='utf-8') + '- C1 rule change\n\n## DECISION NEEDED dec-1 (a, item A1)\n', encoding='utf-8')
-    assert case('xrepo', xrepo) == 'False/True'
+    brief = tmp_path / 'xrepo.md'
+    brief.write_text(brief.read_text(encoding='utf-8') + '- R1 owner rule change\n', encoding='utf-8')
+    assert case('xrepo', xrepo) == 'False/True' and brief.read_text(encoding='utf-8').endswith('- R1 owner rule change\n')
     kept = con.read_text(encoding='utf-8')
     assert kept.count('Rule changes during the wave') == 1 and kept.endswith('- C1 rule change\n\n## DECISION NEEDED dec-1 (a, item A1)\n'), kept
 

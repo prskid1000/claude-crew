@@ -172,7 +172,7 @@ def debate(action: Literal['start', 'brief', 'put', 'ask'] = None, *, file='', r
     if action == 'start':
         opts = [o.strip() for x in options or [] for o in re.split(r',(?=\s*[AB]\s*:)', str(x)) if o.strip()]
         if not (item and question and len(opts) == 2 and re.match(r'(?i)^A\s*:', opts[0]) and re.match(r'(?i)^B\s*:', opts[1])):
-            print('usage: debate start -Item <item> -Question "<q>" -Options "A: <label>","B: <label>" [-Run <run>] [-Agent <id>] [-Why <trigger>] [-Owner] [-Always]')
+            print('usage: debate start -Item <item> -Question "<q>" -Options "A: <label>","B: <label>" [-Run <run>] [-Agent <id>] [-Why <trigger>] [-Owner]')   # the legacy text (compare case); -Always: the REFUSED line
             return 2
         own = owner or why == 'owner'
         had = [x for x in util.read_json_files(d_dir) if run and x.get('run') == run and not x.get('owner')]

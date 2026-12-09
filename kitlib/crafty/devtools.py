@@ -2430,7 +2430,7 @@ def render_cmd(a):
             extra = wave_files(load_spec(a[1]), a[2]) if a[0] == 'wave-brief' else {}
         except ValueError as e:   # wave_mode: a mode buildy.js refuses
             raise SystemExit(f'wave-brief refused: {e}. Nothing was written.') from None
-        for path, body in {a[2]: txt, **extra}.items():
+        for path, body in {a[2]: keep_appended(a[2], txt) if a[0] == 'wave-brief' else txt, **extra}.items():
             with open(path, 'w', encoding='utf-8', newline='\n') as fh:
                 fh.write(body)
             print(path)
