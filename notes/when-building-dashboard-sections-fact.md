@@ -3,7 +3,7 @@ id: when-building-dashboard-sections-fact
 kind: lesson
 load: path
 roles: [kitty]
-paths: [kitlib/bossy/lib/dash_live.py, kitlib/bossy/lib/supervise_*.py]
+paths: [kitlib/bossy/lib/dash_live.py, kitlib/bossy/lib/supervise_*.py, kitlib/bossy/lib/outcomes.py, kitlib/bossy/lib/session_history.py]
 source: migrated:LESSONS.md
 created: 2026-12-05
 updated: 2026-12-09

@@ -3,7 +3,7 @@ id: scripted-replace-dash-live-supervise
 kind: lesson
 load: path
 roles: [kitty]
-paths: [kitlib/bossy/lib/dash_live.py, kitlib/bossy/lib/supervise_*.py]
+paths: [kitlib/bossy/lib/dash_live.py]
 source: migrated:LESSONS.md
 created: 2026-12-05
 updated: 2026-12-09

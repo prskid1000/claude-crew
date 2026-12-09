@@ -19,6 +19,8 @@ def test_match_and_across_or_inside(kit_env):
     n = dict(roles=['devy', 'revy'], phases=['code'], project='')
     assert notes.matches(n, ['revy'], 'code') and notes.matches(n, ['revy'], 'local')   # local also sees code
     assert not notes.matches(n, ['checky'], 'code') and not notes.matches(n, ['devy'], 'ship')
+    s = dict(n, phases=['ship'])   # a code / local agent goes on through ship: it sees ship notes
+    assert notes.matches(s, ['devy'], 'code') and notes.matches(s, ['devy'], 'local') and notes.matches(s, ['devy'], 'ship')
     assert notes.matches(dict(n, project='shop'), ['devy'], 'code', ['shop']) and not notes.matches(dict(n, project='shop'), ['devy'], 'code', ['blog'])
 
 

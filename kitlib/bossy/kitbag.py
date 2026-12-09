@@ -574,7 +574,7 @@ def start_rows(k, over=None):
         rows.append((agent, descs if omit else always, own))
     return rows
 
-# buildy.js PH: a fresh devy per phase (crafty steps); its notes: the unphased ones + its phase's (note inject --phase; local reads code)
+# buildy.js PH: a fresh devy per phase (crafty steps); its notes: the unphased ones + its phase's (note inject --phase; code and local read every phase, ship only its own)
 PHASES = {'devy': {'code': 0, 'local': 5, 'ship': 6}}
 def phase_rows(k, over=None):
     """[(role:phase, always, own)]: a phased role's start per phase: agent file, skill, its lessons for that phase and the entry

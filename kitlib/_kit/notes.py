@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16 model · L161 select · L376 hook · L551 write · L850 tidy · L984 migrate · L1288 render"""
+Sections: L16 model · L161 select · L377 hook · L552 write · L851 tidy · L985 migrate · L1289 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -164,8 +164,9 @@ def _in(x, xs):
 
 
 def matches(n, roles=(), phase='', projects=()):
-    """Every set selector matches (AND), one value inside it is enough (OR); an empty selector = any; phase local also sees code."""
-    see = [phase] + (['code'] if phase == 'local' else [])
+    """Every set selector matches (AND), one value inside it is enough (OR); an empty selector = any; phase code and local see
+    every phase (their agent goes on through ship.md 6-9 under one inject: buildy.js PH), ship sees only ship."""
+    see = ['code', 'local', 'ship'] if phase in ('code', 'local') else [phase]
     return ((not n['roles'] or not roles or any(_in(r, n['roles']) for r in roles))
             and (not n['phases'] or not phase or any(_in(p, see) for p in n['phases']))
             and (not n['project'] or not projects or _in(n['project'], projects)))

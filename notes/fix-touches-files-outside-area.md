@@ -2,7 +2,7 @@
 id: fix-touches-files-outside-area
 kind: lesson
 load: start
-roles: [briefy]
+roles: [briefy, crafty]
 source: migrated:LESSONS.md
 created: 2026-12-02
 updated: 2026-12-09
