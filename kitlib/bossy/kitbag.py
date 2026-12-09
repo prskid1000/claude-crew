@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
-  L424-1100 load · L1102-1631 lint · L1633-1965 lint command · L1967-2097 audit · L2099-2160 registry · L2162-2219 runOn ·
-  L2221-2307 tools · L2309-3006 parity · L3008-3251 arch lint · L3253-3358 prose · L3360-3551 code · L3553-3778 sections ·
-  L3780-3830 budget · L3832-4094 migrate · L4096-4238 plugins · L4240-4431 state lint · L4433-4500 main"""
+  L424-1100 load · L1102-1634 lint · L1636-1968 lint command · L1970-2100 audit · L2102-2163 registry · L2165-2222 runOn ·
+  L2224-2310 tools · L2312-3009 parity · L3011-3254 arch lint · L3256-3361 prose · L3363-3554 code · L3556-3781 sections ·
+  L3783-3833 budget · L3835-4097 migrate · L4099-4241 plugins · L4243-4434 state lint · L4436-4503 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -1140,13 +1140,16 @@ def js_names(src):
             j = i + 1
             while j < n and src[j] != c and src[j] != '\n':
                 j += 2 if src[j] == '\\' else 1
-            out.append(' ' * (j + 1 - i)); i = j + 1; continue
+            out.append('0' + ' ' * (j - i)); i = j + 1; continue   # a value stand-in: a later / divides
         if c == '/' and re.search(r'(?:^|[(,=:\[!&|?{};+\-*%<>~^]|\breturn|\btypeof)\s*$', ''.join(out[-40:])):   # a regex literal
             j, cls = i + 1, False
             while j < n and src[j] != '\n' and (cls or src[j] != '/'):
                 cls = (cls or src[j] == '[') and src[j] != ']'
                 j += 2 if src[j] == '\\' else 1
-            out.append(' ' * (j + 1 - i)); i = j + 1; continue
+            j += 1
+            while j < n and (src[j].isalnum() or src[j] in '_$'):   # its flags
+                j += 1
+            out.append('0' + ' ' * (j - i - 1)); i = j; continue
         if c == '`':
             stack.append('T')
         elif c == '{':

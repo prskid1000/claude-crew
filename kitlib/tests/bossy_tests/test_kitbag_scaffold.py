@@ -195,8 +195,9 @@ def test_wf_tdz_hit_and_miss():
     import kitbag
     src = ("const agent1 = agent\nconst plain = (x) => `${x} LATE`\nfunction use(a) { const LOCAL = 1; return { LATE: 1, v: VERDICT, a, LOCAL } }\n"
            "try { agent = async (p) => WRAP } catch { }\nconst A = plain(1)\nconst r = await use(1)\n"
-           "const VERDICT = { type: 'object' }, WRAP = 1\nconst after = use(2) + agent('y')\n")
-    assert kitbag.js_tdz(src) == [(7, 'VERDICT', 6)], kitbag.js_tdz(src)
+           "const q = String(r).replace(/[/'\"(]/gi, \"\") /* VERDICT */ // WRAP\nconst VERDICT = { type: 'object' }, WRAP = 1, gi = 2\n"
+           "const after = use(2) + agent('y')\nconst d = '4' / 2 + late()\nfunction late() { return LATE }\nconst LATE = 1\n")
+    assert kitbag.js_tdz(src) == [(8, 'VERDICT', 6), (12, 'LATE', 10)], kitbag.js_tdz(src)
 
 
 def test_amp_lint_hit_and_miss(tmp_path):

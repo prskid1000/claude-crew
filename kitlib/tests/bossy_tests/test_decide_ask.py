@@ -38,8 +38,8 @@ const src = require('fs').readFileSync(process.argv[2], 'utf8'), seg = (a, b) =>
 const calls = [], S = { type: 'string' }, obj = (p, req) => ({ type: 'object', properties: p, required: req })
 const agent = async (p, o) => { calls.push([o.agentType, o.label, p]); return o.agentType === 'revy' ? { recommend: 'A', why: 'w', settleBy: 'run t' } : { ok: true, output: 'DEBATE PUT' } }
 const runStep = async (c, l) => { calls.push(['step', l, c]); return { ok: true, output: /debate start/.test(c) ? 'DEBATE D:/k/debates/debate-x.json' : 'DECISION dec-9' } }
-const f = new Function('agent', 'runStep', 'obj', 'S', 'cl', 'stepOf', 'gate', 'say', 'pick', 'DEB', 'DM', 'MODELS', 'OK_SCHEMA', 'ORCH', 'RUN', 'PATHS',
-  `${seg('const VERDICT', '\n// producers open')}\nreturn debateOrAsk`)(agent, runStep, obj, S, (s) => String(s), () => 'once', async () => true, () => {}, () => ({}), { used: 0 }, [], {}, {}, 'bossy.py', 'r1', '')
+const f = new Function('agent', 'runStep', 'obj', 'S', 'cl', 'stepOf', 'gate', 'say', 'pick', 'DEB', 'DM', 'MODELS', 'OK_SCHEMA', 'ORCH', 'RUN', 'PATHS', 'VERDICT',
+  `${seg('async function debateRun', '\n// producers open')}\nreturn debateOrAsk`)(agent, runStep, obj, S, (s) => String(s), () => 'once', async () => true, () => {}, () => ({}), { used: 0 }, [], {}, {}, 'bossy.py', 'r1', '', {})
 ;(async () => console.log(JSON.stringify({ id: await f({ id: 'a' }, { item: 'I-1', question: 'q?', options: ['A: x', 'B: y'], trigger: 'low confidence' }, 'Decide'), calls })))()
 '''
 
