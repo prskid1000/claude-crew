@@ -1,12 +1,12 @@
 """cleanup verb (bossy.py section cleanup): kit-created leftovers only, never repos or in-use; worktrees + branches through crafty wt sweep.
 Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeRoot <dirs>] [-WorktreeIdleHours 2] [-Detail]
 Exit codes: 0 always (a failed removal is listed as 'FAILED <why>').
-Sections: L13-209 context"""
+Sections: L13-212 context"""
 import json, os, re, shutil, tempfile, types
 import os.path as osp
 from typing import Optional
 
-from _kit import config, gate, jsonio, log, paths, proc
+from _kit import config, gate, jsonio, locks, log, paths, proc
 from bossy.lib import hooks, util
 
 
@@ -143,6 +143,9 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
             for p in _ls(osp.join(rt, top)):
                 if not osp.basename(p).endswith('.lock') and f'{top}/{osp.basename(p)}' not in known and old(p, h):
                     gone(p, f'not in the layout ({top}/)')
+        for p in _ls(paths.kit_path('file-locks')):   # one file per locked path: unheld ones a week old go
+            if old(p, 168) and not locks.held_file(p):
+                gone(p, 'unheld file lock > 7 d')
         dk = {str(v).rstrip('/').split('/')[0] for v in (pm.get('durable') or {}).values()}
         odd = [osp.basename(p) for p in _ls(osp.dirname(paths.kit_path('tracking')))
                if osp.basename(p) not in dk and not re.search(r'\.(lock|bad-.*)$', osp.basename(p))]

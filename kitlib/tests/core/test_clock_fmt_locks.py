@@ -3,6 +3,10 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area clock-fmt-locks. Exit cod
 import datetime as dt
 import os
 import os.path as osp
+import subprocess
+import sys
+
+import pytest
 
 from _kit import clock, fmt, leases, locks, proc
 
@@ -70,8 +74,21 @@ def test_locks_try_and_hold(tmp_path):
     fd = locks.try_lock(p, stale=10)   # an old lock file is taken over
     assert fd is not None
     os.close(fd)
-    with locks.locked(str(tmp_path / 'y')):
-        assert osp.exists(str(tmp_path / 'y.lock'))
+    y = str(tmp_path / 'y')
+    with locks.locked(y):
+        assert all(osp.exists(x) for x in locks.lock_paths(y)) and locks.lock_paths(y)[1] == y + '.lock'
+    for held in locks.lock_paths(y):   # either path held by another process (a pre-move holder: only the old one) blocks
+        kid = subprocess.Popen([sys.executable, '-c', 'import sys; sys.path[:0] = [sys.argv[2]]; from _kit import locks; locks.try_hold(sys.argv[1]); print(1, flush=True); sys.stdin.read()',
+                                held, osp.dirname(osp.dirname(locks.__file__))], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            assert kid.stdout.readline().strip() == '1' and locks.lock_held(y)
+            if sys.platform != 'darwin':   # macOS takes a stale file over
+                with pytest.raises(TimeoutError), locks.locked(y, stale=-9):
+                    pass
+        finally:
+            kid.stdin.close()
+            kid.wait(10)
+    assert not locks.lock_held(y)
     with locks.machine_lock('Global\\kit-test-' + str(os.getpid()), timeout=5, path=str(tmp_path / 'm')):
         pass
 

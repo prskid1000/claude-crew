@@ -492,6 +492,7 @@ def test_train_test_runs_kitlib_runner_and_stops_with_stderr(kit_env, tmp_path, 
 def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, monkeypatch):
     from types import SimpleNamespace as NS
     from bossy.lib import kit_admin as ka
+    real_run = ka.proc.run_exe
     lf = osp.join(ka.main_path('logs'), 'kit-tests-areas.jsonl')
     os.makedirs(osp.dirname(lf), exist_ok=True)
     with open(lf, 'w', encoding='utf-8') as fh:
@@ -521,16 +522,13 @@ def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, 
     two = [{'tree': 'T0', 'areas': {'a': 'pass'}}, {'tree': 'T1', 'areas': {'a': 'fail'}}]
     assert ka._red_areas(wt, ['a'], {}, 'T9', recs=two, diff=lambda t1, t2: (0, [])) == ['a']   # the newest matching run fails: red
     assert ka._red_areas(wt, ['a'], {'x.py': ['a']}, 'T9', recs=two, diff=lambda t1, t2: (0, ['x.py'] if t1 == 'T1' else [])) == []   # T1 touches a: T0's pass
-
-
-def test_train_areas_runs_the_train_trees_gate_code(kit_env, tmp_path):
-    from bossy.lib import kit_admin as ka
+    monkeypatch.setattr(ka.proc, 'run_exe', real_run)   # the train tree's own gate code decides (a real child), not the live clone's
     lib = tmp_path / 'kitlib' / 'bossy' / 'lib'
     lib.mkdir(parents=True)
     (lib / 'kit_admin.py').write_text('def train_areas(wt, local=False):\n    return (["from-train", wt, local], {"x.py": ["b"]})\n', encoding='utf-8')
-    assert ka.train_areas(str(tmp_path)) == (['from-train', str(tmp_path), True], {'x.py': ['b']})   # the boarded copy decides, not the live clone's
+    assert ka.train_areas(wt) == (['from-train', wt, True], {'x.py': ['b']})
     (lib / 'kit_admin.py').write_text('raise SystemExit(3)\n', encoding='utf-8')
-    assert ka.train_areas(str(tmp_path)) == (None, {})   # no result: the train stops
+    assert ka.train_areas(wt) == (None, {})   # no result: the train stops
 
 
 def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkeypatch):
