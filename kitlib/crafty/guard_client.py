@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25 crash · L122 plain · L209 warm · L273 context · L550 idle
+Sections: L25 crash · L122 plain · L209 warm · L273 context · L551 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -422,7 +422,8 @@ def read_rule(ti, who=''):
         frm, upto = 1, 2001
     rf = osp.abspath(f)
     # a kit script is run, not read (owner 2026-11-26): the live kit's only (a kit worktree's copy is kitty's and revy's work)
-    if not ranged and rf.lower().startswith(KIT.lower() + os.sep) and re.match(r'(?i)^(skills|kitlib|workflows|scripts)[\\/](?!.*node_modules[\\/]).*\.(ps1|py|m?js)$', rf[len(KIT) + 1:]):
+    whole = ti.get('limit') is None and frm <= 1   # offset 1 with no limit reads it all
+    if whole and rf.lower().startswith(KIT.lower() + os.sep) and re.match(r'(?i)^(skills|kitlib|workflows|scripts)[\\/](?!.*node_modules[\\/]).*\.(ps1|py|m?js)$', rf[len(KIT) + 1:]):
         cap = param('guard.kitScriptLines')
         try:
             with open(f, 'rb') as h:
@@ -454,7 +455,7 @@ def read_rule(ti, who=''):
         deny(f"kit guard: {f}{rng} is {f'{lines} lines / ' if lines else ''}{kb} KB / ~{tok} tokens (cap {_js(max_l)} lines / {_js(max_kb)} KB / {_js(max_t)} tokens: "
              f'usage.context.bigResultTokens, AGENTS.md "File inspection"): {how}; note what you need from it once (crafty.py checkpoint -Notes; a lasting fact: kitbag.py note save)')
     hint, top = None, b''   # a whole Read of a mapped file (owner 2026-12-08: lazy loading): one line, never a block
-    if not ranged and lines > 40:
+    if whole and lines > 40:
         try:
             with open(f, 'rb') as h:
                 top = b''.join(h.readline() for _ in range(40))

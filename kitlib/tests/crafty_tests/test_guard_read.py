@@ -71,6 +71,7 @@ def test_whole_read_of_a_mapped_doc_hints_ranges(tmp_path, monkeypatch):
     doc = tmp_path / 'ref.md'
     doc.write_text('# T\nSections: L3 A · L40 B\n' + 'x\n' * 50, encoding='utf-8')
     assert 'Sections: map' in guard_client.read_rule({'file_path': str(doc)}, 'w1')
+    assert 'Sections: map' in guard_client.read_rule({'file_path': str(doc), 'offset': 1}, 'w1')   # offset 1, no limit: whole
     assert guard_client.read_rule({'file_path': str(doc), 'limit': 40}, 'w1') is None   # the map read itself
     doc.write_text('# T\n' + 'x\n' * 50, encoding='utf-8')
     assert guard_client.read_rule({'file_path': str(doc)}, 'w1') is None   # no map: no hint

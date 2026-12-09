@@ -6,7 +6,7 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L27 helpers · L433 json walk · L1144 edits · L1185 commands · L1515 agent id · L1559 reads · L1611 base tools"""
+Sections: L27 helpers · L434 json walk · L1170 edits · L1211 commands · L1541 agent id · L1585 reads · L1637 base tools"""
 import base64
 import glob
 import json
@@ -106,6 +106,7 @@ def _rev_refs(gw, cwd, win):
         d = d if _rooted(d) or not cwd else _join_path(cwd, d)
     if gw[:1] != ['rev-parse'] or {'-q', '--quiet', '--'} & set(gw):
         return None
+    gw = gw[:next((i for i, w in enumerate(gw) if re.match(r'^\d*[<>]', w)), len(gw))]   # > /dev/null, >> f: no ref
     opt_arg = {'--git-path', '--resolve-git-dir', '--prefix', '--default', '--show-object-format', '--since', '--until', '--after', '--before'}
     return d, gw, [w for k, w in enumerate(gw[1:], 1) if not w.startswith('-') and gw[k - 1] not in opt_arg and re.match(r'^[\w./-]+$', w)]
 
@@ -767,6 +768,8 @@ def _py_defs(f):
     """Top-level names module file f defines; None: names it makes at run time (globals() writes, setattr, sys.modules, __getattr__,
     import *) or unreadable."""
     import ast
+    if not f:
+        return None   # a .pyd / .so / sourceless module: no source to read
     try:
         with open(f, encoding='utf-8') as fh:
             src = fh.read()
@@ -792,8 +795,21 @@ def _py_defs(f):
 
 def _py_uses(code, al):
     """(names read as al.x, names set as al.x = ...: the caller makes those) in code."""
+    import io
+    import tokenize
     if not al:
         return [], set()
+    try:   # strings and comments blanked: 'write dirs.yaml' reads no attribute
+        ls = code.splitlines(True)
+        at = [0]
+        for x in ls:
+            at.append(at[-1] + len(x))
+        cut = [(at[t.start[0] - 1] + t.start[1], at[t.end[0] - 1] + t.end[1]) for t in tokenize.generate_tokens(io.StringIO(code).readline)
+               if t.type in (tokenize.STRING, tokenize.COMMENT, getattr(tokenize, 'FSTRING_MIDDLE', -1))]
+        for a, b in reversed(cut):
+            code = code[:a] + ' ' * (b - a) + code[b:]
+    except (tokenize.TokenError, SyntaxError, IndexError):
+        pass
     return re.findall(rf'(?<![\w.]){re.escape(al)}\.(\w+)\b', code), set(re.findall(rf'(?<![\w.]){re.escape(al)}\.(\w+)\s*=(?!=)', code))
 
 
@@ -808,14 +824,14 @@ def py_attr_miss(code, n, spec):
     folder or __init__ name, or x's alias.y its module lacks -> deny text (faults 2026-12-04 / 12-09: a guessed helper or module name);
     names made at run time or an unreadable file -> ''."""
     f, dirs = _py_find(spec, n)
-    if f is None and dirs is None:
-        return ''
+    if not f and not dirs:
+        return ''   # missing, or a .pyd / .so / sourceless module
     imps = [(w, a or w) for m in re.finditer(rf'\bfrom\s+{re.escape(n)}\s+import[ \t]+([\w \t,]+)', code) for w, a in re.findall(r'(\w+)(?:\s+as\s+(\w+))?', m.group(1))]
     if dirs:   # a package: each imported part is a module, a folder or an __init__ name
         init = _py_defs(f) if f else set()
         for w, al in imps:
             sub = next((os.path.join(d, w + '.py') for d in dirs if os.path.isfile(os.path.join(d, w + '.py'))), None)
-            if sub:
+            if sub and not (init and w in init):   # __init__ may bind the name to another object (from .api import api)
                 have, (used, sets) = _py_defs(sub), _py_uses(code, al)
                 miss = next((x for x in dict.fromkeys(used) if have is not None and x not in have | sets and not x.startswith('__')), None)
                 if miss:
@@ -838,24 +854,34 @@ def py_attr_miss(code, n, spec):
 def py_name_miss(code):
     """python -c code reading a global name no line sets, imports or defines (not a builtin) -> deny text (faults 2026-12-04..09:
     NameError load_json, KIT_DIR); exec / eval / globals() / import * / del (names made or dropped at run time): ''."""
+    import ast
     import builtins
-    import symtable
     if re.search(r'\b(exec|eval|globals|locals|vars|__import__)\s*\(|\bimport\s+\*|__builtins__|\bdel\s', code):
         return ''
     try:
-        top = symtable.symtable(code, '<string>', 'exec')
+        tree = ast.parse(code)
     except (SyntaxError, ValueError, TypeError):
         return ''
-    have, read, todo = set(dir(builtins)) | {'__name__', '__doc__', '__spec__', '__loader__', '__package__', '__annotations__'}, [], [top]
-    while todo:
-        t = todo.pop()
-        todo += t.get_children()
-        for s in t.get_symbols():
-            if (t is top or s.is_declared_global()) and (s.is_assigned() or s.is_imported() or s.is_namespace()):
-                have.add(s.get_name())
-            if s.is_referenced() and (t is top or s.is_global()):
-                read.append(s.get_name())
-    miss = next((x for x in read if x not in have), None)
+    # a name bound in any scope counts (no scope rules: never a false deny); annotations are lazy (PEP 649): not read
+    lazy = {id(x) for n in ast.walk(tree) for a in (getattr(n, 'annotation', None), getattr(n, 'returns', None)) if a is not None for x in ast.walk(a)}
+    have = set(dir(builtins))
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
+            have.add(n.id)
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            have.add(n.name)
+        elif isinstance(n, (ast.Import, ast.ImportFrom)):
+            have |= {(a.asname or a.name).split('.')[0] for a in n.names}
+        elif isinstance(n, ast.arg):
+            have.add(n.arg)
+        elif isinstance(n, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and n.name:
+            have.add(n.name)
+        elif isinstance(n, ast.MatchMapping) and n.rest:
+            have.add(n.rest)
+        elif isinstance(n, (ast.Global, ast.Nonlocal)):
+            have |= set(n.names)
+    read = [n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and id(n) not in lazy]
+    miss = next((x for x in read if x not in have and not x.startswith('__')), None)
     if not miss:
         return ''
     ln = next((k for k, x in enumerate(code.splitlines(), 1) if re.search(rf'(?<![\w.]){re.escape(miss)}\b', x)), 0)

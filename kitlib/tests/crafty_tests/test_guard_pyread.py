@@ -235,6 +235,7 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     assert gs.rev_miss(['-C', d, 'rev-parse', 'rel/next-support'], '', False) is None and gs.rev_miss(['rev-parse', 'zz/none'], d, False) is None
     assert gs.rev_many(['rev-parse', '--short', 'origin/a', 'origin/b'], d, False) == ['origin/a', 'origin/b']   # faults 2026-12-09: --short takes one
     assert gs.rev_many(['rev-parse', 'origin/a', 'origin/b'], d, False) == [] and gs.rev_many(['rev-parse', '--short', 'HEAD'], d, False) == []
+    assert gs.rev_many(['rev-parse', '--verify', 'HEAD', '>', '/dev/null'], d, False) == [] == gs.rev_many(['rev-parse', '--short', 'HEAD', '>>', 'o/s.txt'], d, False)
 
 
 def test_package_parts_aliases_and_unset_names(tmp_path):
@@ -250,9 +251,17 @@ def test_package_parts_aliases_and_unset_names(tmp_path):
     assert 'has no inspect' in read('from pk.lib import wt as w, inspect\nw.set_meta(1)')
     assert read('from pk.lib import wt as w\nw.set_meta(1)') == '' and read('from pk.lib import wt\nwt.extra = 1\nprint(wt.extra)') == ''
     assert 'has no tokens' in read('import kb as k\nk.tokens(1)') and read('import kb as k\nk.size_tokens(1)') == ''
+    assert read("from pk.lib import wt\nprint('write wt.yaml')  # wt.json") == ''   # strings and comments read no attribute
+    (tmp_path / 'rpk').mkdir()
+    (tmp_path / 'rpk' / '__init__.py').write_text('from .api import api\n', encoding='utf-8')
+    (tmp_path / 'rpk' / 'api.py').write_text('class A:\n    def get(self):\n        return 1\napi = A()\n', encoding='utf-8')
+    assert read('from rpk import api\nprint(api.get())') == ''   # __init__ binds the name to an object
+    from importlib.machinery import ModuleSpec
+    assert gs.py_attr_miss('import m\nm.f()', 'm', ModuleSpec('m', None, origin='x/m.pyd')) == ''   # no source: no check, no crash
     assert 'load_json (line 2)' in gs.py_name_miss('import os\nprint(load_json(os.sep))')
     for ok in ('import json\nd=[x for x in range(3)]\ndef f(a):\n  global g\n  g = a\n  return [b*a for b in d]\nf(1); print(g)',
-               'exec("k=1"); print(k)', 'try:\n  import yaml\nexcept ImportError:\n  yaml = None\nprint(yaml, __name__)'):
+               'exec("k=1"); print(k)', 'try:\n  import yaml\nexcept ImportError:\n  yaml = None\nprint(yaml, __name__)',
+               'data=[1,2]\nr=[(y:=v) for v in data]\nprint(y)', 'x: int = 1\nprint(x)', 'def f(a: Foo): return a\nprint(f(1))'):
         assert gs.py_name_miss(ok) == ''
 
 
