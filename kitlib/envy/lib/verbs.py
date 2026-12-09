@@ -208,7 +208,7 @@ def wait_until(e, st_want, names, sec):
         bad = [x for x in show_status(e, True)['services'] if x['service'] in want and not _s(x['state']).lower().startswith(st_want.lower())]
         why[0] = ', '.join(f"{x['service']} {_s(x['state'])}" for x in bad)
         return 'ok' if not bad else 'failed' if [x for x in bad if x['state'] == 'failed'] and st_want != 'failed' else None
-    got = wait_change(step, [osp.dirname(state.state_file(e))], sec, 5, backstop=15)
+    got = wait_change(step, [osp.dirname(state.state_file(e))], sec, 5, backstop=15, min_gap=2)   # localenv holds every env's state
     if got == 'ok':
         _say(f"[{e}] {', '.join(want)}: {st_want}")
         return
@@ -276,7 +276,7 @@ def wait_up(e, names, wait=None):
             return 'failed'
         ensure_loop(e)
         return None
-    got = wait_change(step, [osp.dirname(state.state_file(e))], float(WAIT if wait is None else wait) * 60, 3, backstop=15)
+    got = wait_change(step, [osp.dirname(state.state_file(e))], float(WAIT if wait is None else wait) * 60, 3, backstop=15, min_gap=2)
     if not got:
         print(f'[{e}] not up yet after {_s(float(WAIT))} min (it keeps starting): call the same command again to keep waiting')
     return got == 'up'

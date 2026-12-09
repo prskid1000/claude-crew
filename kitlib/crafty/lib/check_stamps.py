@@ -212,7 +212,7 @@ def main_slot(slot, ck=None):
 def java_inc_conf(d, ck=None):
     """repos[].javaIncremental of d's repo: check_repo's entry (a pool slot's folder is no repo name: every slot compiled the whole module), else by folder."""
     rf = (ck or {}).get('repo')
-    conf = ((rf() if callable(rf) else None) or {}).get('conf') or {}
+    conf = ((rf() if callable(rf) else rf) or {}).get('conf') or {}
     if conf.get('javaIncremental') is not None:
         return conf['javaIncremental']
     top = _top(d)

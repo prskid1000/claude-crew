@@ -3108,7 +3108,7 @@ def complete_pause(pf, wait):
         return not [a for a in seen['opn'] if not pause_safe(a, rec.get('at'))] or resumed()
     dirs = {osp.dirname(pf)} | {osp.dirname(paths.checkpoint_file(str(a.get('agent') or ''), str(a.get('run') or ''))) for a in rec.get('agents') or []}
     # poll-ok: the 15 s backstop: the shared board folder wakes on every beat; a build ending or a worktree turning clean has no event
-    wait_change(settled, sorted(x for x in dirs if osp.isdir(x)), 60 * float(wait), 15, backstop=15)
+    wait_change(settled, sorted(x for x in dirs if osp.isdir(x)), 60 * float(wait), 15, backstop=15, min_gap=2)
     opn = seen.get('opn') or []
     if resumed():
         return [f'pause {pf} was resumed meanwhile: nothing stopped']

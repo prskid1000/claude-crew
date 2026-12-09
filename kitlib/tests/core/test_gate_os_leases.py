@@ -297,3 +297,9 @@ def test_wait_change_wakes_on_a_rename_and_ends_at_its_time(tmp_path, monkeypatc
     assert os_.wait_change(lambda: f.exists() and 'seen', [str(tmp_path)], 20, poll) == 'seen' and time.time() - t0 < 5   # Windows: the event, not the poll
     calls = []
     assert os_.wait_change(lambda: calls.append(1), [str(tmp_path)], 0.3, 0.1) is None and len(calls) >= 2   # checked again at its end
+    import subprocess
+    p = subprocess.Popen([sys.executable, '-c', 'pass'])
+    p.wait()
+    calls.clear()
+    os_.wait_change(lambda: calls.append(1), [str(tmp_path)], 1, 1, pids=[p.pid])
+    assert len(calls) <= 3   # an ended pid fires once, never a 10 Hz spin

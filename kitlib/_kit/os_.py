@@ -2,7 +2,7 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L19 files · L71 watch · L144 processes · L254 spend · L314 links · L464 tools · L520 env · L559 flagged
+Sections: L19 files · L71 watch · L153 processes · L263 spend · L323 links · L473 tools · L529 env · L568 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import base64, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
@@ -81,20 +81,24 @@ class DirWatch:
         self.k = ctypes.WinDLL('kernel32', use_last_error=True)
         self.k.FindFirstChangeNotificationW.restype = self.k.OpenProcess.restype = ctypes.c_void_p
         self.k.FindNextChangeNotification.argtypes = self.k.FindCloseChangeNotification.argtypes = self.k.CloseHandle.argtypes = [ctypes.c_void_p]
-        for d in dirs:
-            os.makedirs(d, exist_ok=True)
-            h = self.k.FindFirstChangeNotificationW(ctypes.c_wchar_p(d), False, 0x1 if names else 0x1 | 0x8 | 0x10)
-            if not h or h == ctypes.c_void_p(-1).value:
-                self.close()
-                return
-            self.h.append(h)
-            self.nd += 1
-        for p in pids:
-            h = self.k.OpenProcess(0x100000, False, int(p))   # SYNCHRONIZE: signalled when the process ends
-            if not h:
-                self.close()
-                return
-            self.h.append(h)
+        try:   # a raise mid-way closes the handles already open
+            for d in dirs:
+                os.makedirs(d, exist_ok=True)
+                h = self.k.FindFirstChangeNotificationW(ctypes.c_wchar_p(d), False, 0x1 if names else 0x1 | 0x8 | 0x10)
+                if not h or h == ctypes.c_void_p(-1).value:
+                    self.close()
+                    return
+                self.h.append(h)
+                self.nd += 1
+            for p in pids:
+                h = self.k.OpenProcess(0x100000, False, int(p))   # SYNCHRONIZE: signalled when the process ends
+                if h:
+                    self.h.append(h)
+                else:   # ended or not ours: the caller's ready() sees it; the folders stay watched
+                    self.n -= 1
+        except BaseException:
+            self.close()
+            raise
         self.arr = (ctypes.c_void_p * self.n)(*self.h)
 
     def wait(self, cap):
@@ -106,6 +110,11 @@ class DirWatch:
         if 0 <= r < self.n:
             if r < self.nd:
                 self.k.FindNextChangeNotification(self.arr[r])
+            else:   # an ended process stays signalled: reported once, then no longer waited on
+                import ctypes
+                self.k.CloseHandle(self.h.pop(r))
+                self.n -= 1
+                self.arr = (ctypes.c_void_p * self.n)(*self.h)
             return [r]
         if r != 0x102:   # WAIT_FAILED: timed waits from now on
             self.close()
@@ -124,21 +133,21 @@ class DirWatch:
         self.close()
 
 
-def wait_change(ready, dirs, seconds, poll, pids=(), backstop=30.0, names=True):
+def wait_change(ready, dirs, seconds, poll, pids=(), backstop=30.0, names=True, min_gap=0.0):
     """Wait-KitChange: ready() on each change of dirs, an exit of pids, every backstop s (a missed event) and at the end -> its last value.
     No event source (another OS, a folder that cannot be watched): ready() every poll s. KIT_POLL_MS (the tests' fake clock) caps both.
-    names (default): name changes only, as kit state writes are temp + rename (kit-admin.md "Shapes"). An ended pid stays signalled:
-    ready() must be truthy once it ends."""
+    names (default): name changes only, as kit state writes are temp + rename (kit-admin.md "Shapes"). min_gap: s between two checks
+    (a costly ready() on a busy shared folder)."""
     until = time.time() + seconds
     ms = os.environ.get('KIT_POLL_MS')
     with DirWatch(dirs, pids, names) as w:   # armed before the first check: a change between check and wait still wakes it
         while True:
-            got = ready()
-            left = until - time.time()
+            got, last = ready(), time.time()
+            left = until - last
             if got or left <= 0:
                 return got
             if w.wait(min(left, int(ms) / 1000 if ms else backstop if w.h else poll)) and w.h:
-                time.sleep(0.1)   # debounce: a temp write + rename is one change, read once it settled
+                time.sleep(min(max(0.1, min_gap - (time.time() - last)), max(0.0, until - time.time())))   # debounce: one temp write + rename
 
 
 # ---- processes: CPU, snapshots, rows, TCP, stop

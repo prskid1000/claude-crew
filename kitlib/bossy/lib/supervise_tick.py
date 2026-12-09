@@ -112,7 +112,7 @@ def wait(poll=2.0, max_seconds=12 * 3600, since=None, out=print):
     try:
         from _kit.os_ import wait_change
         seq0 = read_wake()[0] if since is None else int(since)
-        got = wait_change(lambda: (lambda w: w if w[0] > seq0 and w[1] else None)(read_wake()), [osp.dirname(wake_file())], max_seconds, poll)
+        got = wait_change(lambda: (lambda w: w if w[0] > seq0 and w[1] else None)(read_wake()), [osp.dirname(wake_file())], max_seconds, poll, min_gap=poll)
         if got:   # the wake file's folder changes when the tick writes it
             for x in got[1]:
                 out(x)
