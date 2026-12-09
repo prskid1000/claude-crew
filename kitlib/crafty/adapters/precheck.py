@@ -37,9 +37,9 @@ OWNER_WORD = re.compile(r'(?i)\bowner word\b')
 
 # ---- rules: each (ctx) -> [(code, problem, fix)]; ctx holds the texts and git facts, no I/O here
 def title_rx(fmt, task, tag, key='', known=()):
-    """mrTitleFormat as a regex: {type} a word, {task} the task id, {tag} tracker.branchTag; as devtools.py fmt_line drops an empty
+    """mrTitleFormat as a regex: {type} a word, {task} the task id, {tag} tracker.branchTag; as devtools_render.py fmt_line drops an empty
     placeholder with its ' -' or '()', every one but type / change / task / key is optional."""
-    if key and '{key}' not in fmt:   # devtools.py render_title: a keyed task's naming form
+    if key and '{key}' not in fmt:   # devtools_render.py render_title: a keyed task's naming form
         return re.compile(r'^[a-z]+(\([^)]*\))?!?:\s*\S.*\[' + re.escape(key) + r'\]$')
     val = {'type': r'[a-z]+!?', 'task': re.escape(task) if task else r'\S+', 'tag': re.escape(tag), 'key': re.escape(key) if key else r'\S+'}
     need, lit = {'type', 'change', 'task', 'key', *known}, lambda s: re.sub(r'\\ ', r'\\s*', re.escape(s))
@@ -56,7 +56,7 @@ def title_rx(fmt, task, tag, key='', known=()):
 def r_title(c):
     """Check MR title compliance against configured conventional commit / task-key format."""
     fmt = c.get('titleFormat') or '{type}({scope}): {change} ({task})'
-    key = (c.get('key') or '') if not c.get('titleFormat') or '{key}' in fmt else ''   # a set mrTitleFormat wins over the naming form (devtools.py render_title)
+    key = (c.get('key') or '') if not c.get('titleFormat') or '{key}' in fmt else ''   # a set mrTitleFormat wins over the naming form (devtools_render.py render_title)
     if title_rx(fmt, c.get('task') or '', c.get('tag') or '', key, ['repo'] if c.get('repo') else []).match((c.get('title') or '').strip()):
         return []
     want = f"<type>(<scope>): <change> [{key}]" if key and '{key}' not in fmt else fmt

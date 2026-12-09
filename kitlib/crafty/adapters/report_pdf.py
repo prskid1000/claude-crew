@@ -9,7 +9,7 @@ dt = None
 
 
 def find_browser():
-    """The kit's one Python list of a local Chrome / Edge / Chromium (devtools.py mmdc_setup too; JS: pokey/lib/browser.py CHROME); '' = none."""
+    """The kit's one Python list of a local Chrome / Edge / Chromium (devtools_render.py mmdc_setup too; JS: pokey/lib/browser.py CHROME); '' = none."""
     pf = [os.environ.get(v) for v in ('ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA') if os.environ.get(v)]
     win = [os.path.join(x, *y) for x in pf for y in (('Google', 'Chrome', 'Application', 'chrome.exe'), ('Microsoft', 'Edge', 'Application', 'msedge.exe'))]
     names = [shutil.which(n) for n in ('chrome', 'google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'msedge')]

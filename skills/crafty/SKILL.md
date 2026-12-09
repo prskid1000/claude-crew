@@ -16,7 +16,7 @@ description: "Load when: you write, fix, test or ship code in a repo of this wor
 | `crafty.py` (`lib/*.py`) | steps 1-5, CI wait (`pipes`), the PreToolUse hook (`guard`) |
 | `guard_client.py`, `guard_server.py`, `kit_config.py`, `../_kit/*.py`, `adapters/*` | loaded by kit scripts (warm guard: SETUP.md "Wiring"); never by hand |
 | `lint_changed.py` | PostToolUse hook: lint on the lines you just changed comes back at once; precheck LINT; never by hand |
-| `devtools.py` | steps 6-7, rebase conflicts (`keepboth`) |
+| `devtools.py` (parts `devtools_render.py`, `devtools_selftest.py`) | steps 6-7, rebase conflicts (`keepboth`) |
 | `spec.py` | step 4: `check -Step test` runs it for a web project with no unit-test target |
 | `spec.mjs` | step 4: spec.py runs it under node (ref-ok: stays JS, owner 2026-12-04) |
 | `<kit>/skills/revy/references/module-audit.md` | `revy` kind module (`devtools.py findings`) |
