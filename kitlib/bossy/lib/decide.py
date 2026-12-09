@@ -298,13 +298,13 @@ NEG_RX = r"(?i)^\W*(no|nope|nah|stop|hold|held|cancel(l?ed)?|not now|withdrawn?)
 
 def _negative(rec):
     """'' for a go; else the kind of a no: a deploy answer by deploy_word_kind (no, noAll, wait), a yes / no gate by NEG_RX."""
-    ans = str(rec.get('answer') or '')
+    ans, q = str(rec.get('answer') or ''), str(rec.get('question') or '')
     from bossy.lib import deploys
     if rec.get('gate') == 'deploy':
-        k = deploys.deploy_word_kind(ans)
+        k = deploys.deploy_word_kind(ans, q)
         return k if k in ('no', 'noAll', 'wait') else ''
     go_gates = ('merge', 'premerge', 'close', 'rollback', 'secret', 'data')   # yes / no gates; a plan / scope / proof 'no, X' is a choice
-    return 'no' if rec.get('gate') in go_gates and rec.get('source') != 'rule' and re.match(NEG_RX, ans) and not deploys.proceed_word(ans) else ''
+    return 'no' if rec.get('gate') in go_gates and rec.get('source') != 'rule' and re.match(NEG_RX, ans) and not deploys.proceed_word(ans, q) else ''
 
 
 def _withdraw(d, a, crew):
@@ -360,7 +360,7 @@ def _record(d, a, crew):
     if g == 'deploy' and (why := _deploy_item(item)):
         print(why)
         return 1
-    neg = _negative({'gate': g, 'answer': ans})
+    neg = _negative({'gate': g, 'answer': ans, 'question': q})
     if g == 'deploy' and neg and re.search(r'(?i)\bwithdr|\bdec-[\w-]+\d|\b(take|takes|took) back\b|\brevok', ans):
         print(f'REFUSED decide record: "{ans}" takes back an earlier word; decide withdraw -Id <that id> (logged; check stops counting it). A no is never recorded as a word')
         return 1
@@ -427,7 +427,7 @@ def _check(d, a, crew):
         mr_ok = not want_mrs or not [m for m in want_mrs if not util.has(m, rm + rec_refs)] or (rec.get('gate') == 'deploy' and not rm and ri and util.has(ri, items))
         if i:
             gate_ok = str(rec.get('id') or '').lower() == i.lower() and bool(rec.get('gate') or a['item'] or want_mrs or ((ri or rt) and not kit_ask)) and \
-                (util.has(rec.get('gate'), gates) if len(gates) > 1 else (not rec.get('gate') or not kit_ask or str(rec.get('gate')).lower() == gates[0].lower()))
+                ((not rec.get('gate') or util.has(rec.get('gate'), gates)) if len(gates) > 1 else (not rec.get('gate') or not kit_ask or str(rec.get('gate')).lower() == gates[0].lower()))
         else:
             gate_ok = util.has(rec.get('gate'), gates)
         if gate_ok and rec.get('gate') == 'scope' and not (item_ok and mr_ok) and (items or want_mrs):

@@ -92,8 +92,11 @@ async function ruleWaiver(lt, a, r) {
 async function noneWordOk(a, r, id, waiver) {
  const its = [a.id, a.task, AREA_TASK[a.id], a.branch, ...ls(a.branches), ...String(a.items).split(','), RUN, ...r.mrs.flatMap((x) => repoNames(x).map((n) => `${n}!${(/(\d+)\/?$/.exec(nu(x.url)) || [])[1]}`))]
  const out = String(((await runStep(`python -X utf8 ${ORCH} decide check ${id ? `-Id ${id} -Gate 'merge,scope,other,proof'` : '-Gate proof'} -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD' })) || {}).output || '').trim()
- // no id: only a word whose question waives the local proof (review-only, a -Rule record), never another proof-gate word; waiver: an id's word must waive it too
- const okw = /^WORD /.test(out) && (id ? !waiver || /\bwaiv.*\blocal\b|\blocal\b.*\bwaiv|review-only/i.test(out) : /\| question: .*(\bwaive\b.*\blocal\b|\blocal\b.*\bwaive\b|review-only)/i.test(out))
+ // no id: only a word whose question waives the local proof (review-only, a -Rule record), never another proof-gate word;
+ // waiver: an id's question or answer waives it and the answer is no 'B' / 'no' (a proof-gate 'no, X' still prints WORD)
+ const [, ans = '', q = ''] = /^WORD \S+ \([^)]*\): "([\s\S]*)" by [\s\S]*?\| question: ([\s\S]*)$/.exec(out) || [], waives = (s) => /\bwaiv\w*\b.*\blocal\b|\blocal\b.*\bwaiv|review-only/i.test(s)
+ const refused = /^\W*(B:|no|nope|nah|never|keep|run|hold|stop|not)\b/i.test(ans) && !/^\W*no (problems?|worries|objections?|need to (test|run|wait))\b/i.test(ans)
+ const okw = /^WORD /.test(out) && (id ? !waiver || (!refused && (waives(q) || waives(ans))) : /\| question: .*(\bwaive\b.*\blocal\b|\blocal\b.*\bwaive\b|review-only)/i.test(out))
  if (!okw) say(a, `localTest ${(r.localTest || {}).status || 'NONE'}, ${id ? `decisionId ${id} refused` : 'no recorded local-test waiver'} (${out.slice(0, 200)})`)
  return okw ? (/^WORD (\S+)/.exec(out) || [])[1] || '' : ''
 }

@@ -87,7 +87,7 @@ const cases = JSON.parse(process.argv[3]), res = []
 const run = async (c) => {
   const steps = []
   const body = `${d}\nconst A = ${JSON.stringify(c.A || {})}, CFG = ${JSON.stringify(c.CFG || {})}, RUN = 'run-1', ORCH = 'bossy.py', say = () => {}, ls = (x) => [].concat(x || []), nu = (u) => u, repoNames = () => ['svc'], AREA_TASK = {}, fallbackOk = () => false
-const runStep = async (cmd) => { steps.push(cmd); const m = /decide (record|check)/.exec(cmd), id = /-Id (\\S+)/.exec(cmd); return { output: m[1] === 'record' ? (WORDS.record || 'REFUSED') : !id ? (WORDS.found ? 'WORD ' + WORDS.found + ' (proof run-1) | question: ' + WORDS.q : 'NO-WORD') : (WORDS.ok.includes(id[1]) ? 'WORD ' + id[1] : 'NO-WORD') } }
+const runStep = async (cmd) => { steps.push(cmd); const m = /decide (record|check)/.exec(cmd), id = /-Id (\\S+)/.exec(cmd); return { output: m[1] === 'record' ? (WORDS.record || 'REFUSED') : !id ? (WORDS.found ? 'WORD ' + WORDS.found + ' (proof run-1) | question: ' + WORDS.q : 'NO-WORD') : (WORDS.ok.includes(id[1]) ? 'WORD ' + id[1] + ' (ask a1): "' + (WORDS.idAns || 'A: yes') + '" by owner at t | question: ' + (WORDS.idQ || 'Allow it?') : 'NO-WORD') } }
 ${src.slice(a, b)}
 return mergeHeld(LT, AG, { mrs: [] })`
   const fn = new (Object.getPrototypeOf(async function () {}).constructor)('steps', 'WORDS', 'LT', 'AG', body)
@@ -158,23 +158,25 @@ WAIVED_HARNESS = HARNESS.replace("return mergeHeld(LT, AG, { mrs: [] })`",
                                  "const lt = (await waivedBlock(AG, { mrs: [], localTest: LT })).localTest\\nreturn [lt.status, lt.decisionId || '', await mergeHeld(lt, AG, { mrs: [] })]`").replace(
     "fallbackOk = () => false", "fallbackOk = () => false, ltOf = (r) => r.localTest || {}")
 BLOCKED = {'status': 'BLOCKED', 'blockedKind': 'decision'}
-WAIVED_CASES = [   # (localTest, answered ids, [status, decisionId, held])
-    ({**BLOCKED, 'decisionId': 'dec-waive-local-99', 'blockedReason': 'dec-waive-local-99 answered: waived by rule-local-env'}, ['dec-waive-local-99'], ['NONE', 'dec-waive-local-99', False]),
-    ({**BLOCKED, 'blockedReason': 'dec-waive-local-100 answered: waived by rule-local-env'}, ['dec-waive-local-100'], ['NONE', 'dec-waive-local-100', False]),
-    ({**BLOCKED, 'decisionId': 'dec-open-1', 'blockedReason': 'waits for the owner'}, [], ['BLOCKED', 'dec-open-1', True]),
-    ({**BLOCKED, 'decisionId': 'dec-scope-yes-1'}, ['dec-scope-yes-1'], ['BLOCKED', 'dec-scope-yes-1', True]),   # a yes that waives nothing: loop still owed
-    ({'status': 'BLOCKED', 'blockedKind': 'remote', 'decisionId': 'dec-x-1'}, ['dec-x-1'], ['BLOCKED', 'dec-x-1', True]),
+WQ = {'idQ': 'Waive the local screen check of the hero focus ring, merging on CI and review?', 'idAns': 'A: yes, waive (standing rule rule-local-env)'}
+WAIVED_CASES = [   # (localTest, answered ids, answer + question, [status, decisionId, held])
+    ({**BLOCKED, 'decisionId': 'dec-waive-local-99', 'blockedReason': 'dec-waive-local-99 answered: waived by rule-local-env'}, ['dec-waive-local-99'], WQ, ['NONE', 'dec-waive-local-99', False]),
+    ({**BLOCKED, 'blockedReason': 'dec-waive-local-100 answered: waived by rule-local-env'}, ['dec-waive-local-100'], WQ, ['NONE', 'dec-waive-local-100', False]),
+    ({**BLOCKED, 'decisionId': 'dec-open-1', 'blockedReason': 'waits for the owner'}, [], WQ, ['BLOCKED', 'dec-open-1', True]),
+    ({**BLOCKED, 'decisionId': 'dec-waive-local-5'}, ['dec-waive-local-5'], {}, ['BLOCKED', 'dec-waive-local-5', True]),   # a yes that waives nothing: loop still owed
+    ({**BLOCKED, 'decisionId': 'dec-waive-local-6'}, ['dec-waive-local-6'], {**WQ, 'idAns': 'B: run the local loop first'}, ['BLOCKED', 'dec-waive-local-6', True]),
+    ({'status': 'BLOCKED', 'blockedKind': 'remote', 'decisionId': 'dec-x-1'}, ['dec-x-1'], WQ, ['BLOCKED', 'dec-x-1', True]),
 ]
 
 
 def test_buildy_waived_block_is_none():
     import json
     import subprocess
-    cases = [{'lt': lt, 'words': {'ok': ok}} for lt, ok, _ in WAIVED_CASES]
+    cases = [{'lt': lt, 'words': {'ok': ok, **w}} for lt, ok, w, _ in WAIVED_CASES]
     out = subprocess.run(['node', '-', osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js'), json.dumps(cases)],
                          input=WAIVED_HARNESS, capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
-    assert [g['held'] for g in json.loads(out.stdout)] == [w for _, _, w in WAIVED_CASES]
+    assert [g['held'] for g in json.loads(out.stdout)] == [w for _, _, _, w in WAIVED_CASES]
 
 
 def test_buildy_refuses_a_bad_waiver_id():
@@ -230,13 +232,26 @@ def test_withdrawn_or_negative_deploy_word_is_no_word(kit_env, kit_conf, capsys)
     assert decide('check', id_=plan) == 0 and 'WORD' in capsys.readouterr().out   # a plan 'no, X' is a choice
 
 
-@pytest.mark.parametrize('ans, gate, neg', [   # 2026-12-09 dec-staging-wait: "no need (owner ...): record now" was stored as a no
-    ('no need (owner 2026-12-09): record now, move the DEPLOYED tasks to inTest', 'deploy', ''), ('no problem, go', 'merge', ''),
-    ('no worries', 'deploy', ''), ('no issue with it', 'merge', ''), ('no wait, deploy now', 'deploy', ''), ('no need to wait', 'deploy', ''),
-    ('no', 'deploy', 'no'), ('no, hold it', 'merge', 'no'), ('no need to deploy', 'deploy', 'no'), ('no problem, but hold the web part', 'deploy', 'no')])
-def test_no_need_phrases_are_a_go(kit_env, ans, gate, neg):
+WAIT_Q = 'wait for the web e2e job before recording and moving tasks to inTest?'
+@pytest.mark.parametrize('ans, gate, q, neg', [   # 2026-12-09 dec-staging-wait: "no need (owner ...): record now" was stored as a no
+    ('no need (owner 2026-12-09): record now, move the DEPLOYED tasks to inTest', 'deploy', WAIT_Q, ''), ('no problem, go', 'merge', '', ''),
+    ('no worries', 'deploy', '', ''), ('no issue with it', 'merge', '', ''), ('no wait, record now', 'deploy', WAIT_Q, ''), ('no need to wait', 'deploy', '', ''),
+    ('no', 'deploy', '', 'no'), ('no, hold it', 'merge', '', 'no'), ('no need to deploy', 'deploy', WAIT_Q, 'no'), ('no problem, but hold the web part', 'deploy', '', 'no'),
+    ('no need', 'rollback', 'Roll back svc-staging?', 'no'), ('no need, already there', 'deploy', 'Deploy web to staging?', 'no'),
+    ('no wait, not that one', 'deploy', WAIT_Q, 'no'), ('no problem with the code, do not merge', 'merge', '', 'no'), ('No need - leave it', 'close', WAIT_Q, 'no')])
+def test_no_need_phrases_are_a_go(kit_env, ans, gate, q, neg):
     from bossy.lib import decide
-    assert decide._negative({'gate': gate, 'answer': ans}) == neg
+    assert decide._negative({'gate': gate, 'answer': ans, 'question': q}) == neg
+
+
+def test_gateless_ask_word_counts_for_a_gate_list(kit_env, capsys):   # dec-waive-local-99: an ask word, -Gate merge,scope,other,proof read NO-WORD
+    import os.path as osp
+    from _kit import jsonio, paths
+    from bossy.lib.decide import decide
+    rec = {'id': 'dec-waive-local-9', 'kind': 'decision', 'status': 'answered', 'item': 'T-9', 'agent': 'devy-a', 'run': 'r', 'question': 'Waive the local check?',
+           'answer': 'A: yes, waive', 'by': 'owner', 'answeredAt': '2026-12-09T09:00:00Z', 'at': '2026-12-09T08:00:00Z'}
+    jsonio.write_state(osp.join(paths.kit_path('decisions'), 'dec-waive-local-9.json'), rec, 2)
+    assert decide('check', id_='dec-waive-local-9', gate=GATES, item='T-9', max_hours=100000) == 0 and 'WORD dec-waive-local-9' in capsys.readouterr().out
 
 
 def test_target_trigger_key_auto_and_its_holds(kit_env, kit_conf, capsys):
