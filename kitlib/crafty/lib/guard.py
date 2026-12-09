@@ -2,7 +2,7 @@
 L1117-1869). The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L24-173 helpers · L176-226 shell parse · L229-432 ps parse · L435-938 guard state · L941-960 entry"""
+Sections: L24-173 helpers · L176-226 shell parse · L229-432 ps parse · L435-947 guard state · L950-969 entry"""
 import copy, json, os, re, sys, time
 import os.path as osp
 
@@ -547,11 +547,20 @@ class _Guard(_FileRules, _CommandRules):
                 keep = [x for x in old if not x.startswith(f'{rk} ')][-200:] + [f'{rk} {rh} {rn} {rule} {rr} {now}']
                 with open(rf, 'w', encoding='utf-8', newline='') as fh:
                     fh.write(''.join(x + os.linesep for x in keep))
+                # a repeat leads with the exact rewrite (tidy-24: 981 repeats in one session)
+                eg = re.search(r'\be\.g\.\s+(.+?)(?=\s+\((?:base-tool|script-fault|rule)\b|$)', why)
+                instead = f'send exactly this instead: {eg.group(1)}' if eg else ''
                 if rn >= 3 or rr >= 3:
                     m = re.search(r'\buse (.+?), e\.g\.', why, re.I)
                     use = m.group(1) if m else 'another tool or command (the reason below)'
                     seen = f'this exact call was denied {rn} times' if rn >= 3 else f'this rule denied {rr} of your calls in a row within 5 min, reworded or not'
-                    why = f'kit guard STOP: {seen} and never passes: do not send another like it; use {use}. {why}'
+                    why = f'kit guard STOP: {seen} and never passes: do not send another like it; {instead or f"use {use}"}. {why}'
+                elif instead and (rn >= 2 or rr >= 2):
+                    why = f'kit guard: denied again; {instead}. {why}'
+                if rr == 5:   # once per streak: the coordinator steps in
+                    from crafty.lib import supervise_report
+                    supervise_report.send_board_msg('guard', 'coordinator', f"guard: agent {_s(h.get('agent_id')) or 'main'} (session {_s(h.get('session_id'))}) "
+                                                    f"sent 5 calls in a row that {tag.group(0)[1:] if tag else 'one rule'} denies; stop it or give it the rewrite: {why[:600]}", 'rule', f'guard-{rule}')
             except Exception:
                 pass
         raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny', 'permissionDecisionReason': why}}))

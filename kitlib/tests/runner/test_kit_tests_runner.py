@@ -45,12 +45,19 @@ def test_real_smokes_of_the_picked_marker_folders_only(kt, tmp_path):
     assert kt.smoke_areas(['kitlib/tests/core/test_b.py::test_w'], ['a', 'd'], have) == ['a']   # a red core smoke fails core's picked areas only
 
 
-def test_wide_runs_refused_without_kit_tests_wide(kt):
-    """rule-full-near (owner 2026-12-01): --full, --set, a marker run and an area list over kitTests.maxAreas need KIT_TESTS_WIDE=1."""
+def test_wide_runs_refused_without_kit_tests_wide(kt, monkeypatch):
+    """rule-full-near (owner 2026-12-01): --full, --set, a marker run and an area list over kitTests.maxAreas need KIT_TESTS_WIDE=1 (an agent: and KIT_DECISION)."""
+    from _kit import paths
     assert 'refused (rule-full-near)' in kt.refuse_wide(True, '', 0, False, env={})
     assert 'refused (rule-full-near)' in kt.refuse_wide(False, 'essential', 0, False, env={})
     assert 'refused (rule-full-near)' in kt.refuse_wide(False, '', 0, True, env={})
     assert 'refused (rule-full-near)' in kt.refuse_wide(False, '', 99, False, env={})
+    from bossy.lib import decide   # an agent's wide run passes only on a person's fresh full-suite yes
+    agent = {'KIT_TESTS_WIDE': '1', 'CLAUDECODE': '1', 'KIT_DECISION': 'dec-full'}
+    for rec, ok in (({'by': 'owner', 'answer': 'yes'}, True), ({'by': 'owner', 'answer': 'no'}, False), ({'by': 'kitty-1', 'answer': 'yes'}, False),
+                    ({'by': 'owner', 'answer': 'yes', 'item': 'other'}, False), ({'by': 'owner', 'answer': 'yes', 'answeredAt': '2020-01-01T00:00:00Z'}, False)):
+        monkeypatch.setattr(decide, '_get', lambda d, i, r=rec: {'item': 'full-suite', 'status': 'answered', 'answeredAt': paths.kit_stamp(), **r} if i == 'dec-full' else None)
+        assert (kt.refuse_wide(True, '', 0, False, env=agent) == '') is ok, rec
     assert kt.refuse_wide(True, '', 0, False, env={'KIT_TESTS_WIDE': '1'}) == '' and kt.refuse_wide(False, '', 2, False, env={}) == ''
     assert 'refused' in kt.refuse_wide(False, '', 99, False, env={'KIT_TESTS_WIDE': '1', 'CLAUDECODE': '1'})   # never an agent session's
     assert kt.refuse_wide(True, '', 0, False, env={'KIT_TESTS_WIDE': 'idle', 'CLAUDECODE': '1'}) == ''   # the idle run's

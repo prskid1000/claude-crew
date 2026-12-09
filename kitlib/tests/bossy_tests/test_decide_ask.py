@@ -39,8 +39,9 @@ const calls = [], S = { type: 'string' }, obj = (p, req) => ({ type: 'object', p
 const agent = async (p, o) => { calls.push([o.agentType, o.label, p]); return o.agentType === 'revy' ? { recommend: 'A', why: 'w', settleBy: 'run t' } : { ok: true, output: 'DEBATE PUT' } }
 const runStep = async (c, l) => { calls.push(['step', l, c]); return { ok: true, output: /debate start/.test(c) ? 'DEBATE D:/k/debates/debate-x.json' : 'DECISION dec-9' } }
 const f = new Function('agent', 'runStep', 'obj', 'S', 'cl', 'stepOf', 'gate', 'say', 'pick', 'DEB', 'DM', 'MODELS', 'OK_SCHEMA', 'ORCH', 'RUN', 'PATHS', 'VERDICT',
-  `${seg('async function debateRun', '\n// producers open')}\nreturn debateOrAsk`)(agent, runStep, obj, S, (s) => String(s), () => 'once', async () => true, () => {}, () => ({}), { used: 0 }, [], {}, {}, 'bossy.py', 'r1', '', {})
-;(async () => console.log(JSON.stringify({ id: await f({ id: 'a' }, { item: 'I-1', question: 'q?', options: ['A: x', 'B: y'], trigger: 'low confidence' }, 'Decide'), calls })))()
+  `${seg('async function debateRun', '\n// producers open')}\nreturn debateOrAsk`)(agent, runStep, obj, S, (s) => String(s), () => process.argv[3] || 'once', async () => true, () => {}, () => ({}), { used: 0 }, [], {}, {}, 'bossy.py', 'r1', '', {})
+const d = { item: 'I-1', question: 'q?', options: ['A: x', 'B: y'], trigger: 'low confidence' }
+;(async () => console.log(JSON.stringify({ id: await f({ id: 'a' }, d, 'Decide'), id2: process.argv[3] ? await f({ id: 'a' }, d, 'Decide') : '', calls })))()
 '''
 
 
@@ -54,6 +55,8 @@ def test_buildy_runs_each_debate_turn_itself():
     r = json.loads(out.stdout)
     assert r['id'] == 'dec-9' and [c[1] for c in r['calls']] == ['debate-start:a', *[f'debate:a~{t}' for t in ['A0', 'B0', 'A1', 'B1', 'revy1', 'revy2']], 'debate-ask:a']
     assert all("debate brief -File 'D:/k/debates/debate-x.json'" in c[2] for c in r['calls'][1:-1])
+    out = subprocess.run(['node', '-', osp.join(wf, 'buildy.js'), 'always'], input=DEBATE_JS, capture_output=True, text=True, timeout=60)   # mode always: a -Run suffix per later debate
+    assert [re.search(r'-Run (\S+)', c[2]).group(1) for c in json.loads(out.stdout)['calls'] if c[1] == 'debate-start:a'] == ['r1', 'r1-2'], out.stderr
     for name in ['buildy/p6-ship.js', 'buildy/p3-prompts.js', 'testy.js', 'tidy.js']:   # no workflow prompt asks an agent to start agents
         assert not re.search(r'(?i)Agent tool|moderate|spawn', open(osp.join(wf, name), encoding='utf-8').read()), name
 

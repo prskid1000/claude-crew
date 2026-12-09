@@ -1,7 +1,7 @@
 # devtools_render.py: devtools.py's renderers (MR title and body, commit, reports, wave briefs, test cases) and its spec docs.
 # Usage: devtools.py runs it in its own namespace (_part('render')): devtools' names are its names; never imported or run alone.
 # Its verbs stay in devtools.py: cases, render, spec. Exit codes: none (devtools.py's).
-# Sections: L6-524 render · L527-996 spec
+# Sections: L6-535 render · L538-1007 spec
 
 # ---- render: agent-written artefacts from small specs (one renderer per kind; agents never write the Markdown)
 # lists merged by key on update; any other key replaces
@@ -498,10 +498,21 @@ def wave_mode(m):
     return m
 
 
+def keep_appended(path, new):
+    """A re-render keeps what the wave appended to the contracts file: rule changes and decide ask blocks (tidy-24: a re-render dropped them)."""
+    old, rc = '', r'(?m)^#+ Rule changes during the wave.*\n'
+    with contextlib.suppress(OSError), open(path, encoding='utf-8') as fh:
+        old = fh.read()
+    if (m := re.search(rc, old)) and (n := re.search(rc, new)):
+        return new[:n.end()] + old[m.end():]
+    m = re.search(r'(?m)^#+ (?:DECISION NEEDED|Owner decisions)', old)
+    return new.rstrip('\n') + '\n\n' + old[m.start():] if m else new
+
+
 def wave_files(s, brief_path):
-    """{path: text} beside the brief: <name>.contracts.md and <name>.args.json (/buildy launch args); same spec, no retyping."""
+    """{path: text} beside the brief: <name>.contracts.md (appended rule changes and decisions kept) and <name>.args.json (/buildy launch args); same spec, no retyping."""
     stem, s = os.path.splitext(brief_path)[0], wave_ids(s)
-    con = plugin('docs').render('contracts', contracts_data(s))
+    con = keep_appended(f'{stem}.contracts.md', plugin('docs').render('contracts', contracts_data(s)))
     keep = ('id', 'items', 'area', 'paths', 'note', 'kind', 'complex', 'model', 'effort', 'dependsOn', 'migrations', 'branch', 'branches', 'debate', 'task', 'tasks', 'shipAlone', 'localWaiver')   # buildy's agent keys
     if not s.get('run') and naming_on() and (n := naming()):   # buildy-<brief words>, once per brief (owner 2026-11-24)
         old = ''

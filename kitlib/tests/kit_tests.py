@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker c
  (none): the picked areas with their why and WARN lines, plus the `real` tests of each picked file's marker folder ("real smoke").
  An area = one kitlib/tests/<folder>/test_<name>.py (folder core, runner, compare or <pkg>_tests; area name: _ as -).
  rule-full-near (owner 2026-12-01, 2026-12-04): --full, --set, --marker and over kitTests.maxAreas areas left to run (a pick: --area chunks of that many, in turn) run only with
- KIT_TESTS_WIDE=idle (the idle run) or KIT_TESTS_WIDE=1 outside an agent session (no CLAUDECODE); else exit 2. --ask-full (the coordinator, on the owner's
+ KIT_TESTS_WIDE=idle (the idle run) or KIT_TESTS_WIDE=1 outside an agent session (no CLAUDECODE) or with KIT_DECISION=<the owner's full-suite yes>; else exit 2. --ask-full (the coordinator, on the owner's
  full-run ask): the idle run runs the full suite at its next beat. A pick or --area run reuses an area
  green on a tree whose differences it does not touch (the push gate's rule: kit_admin.reusable_areas), a --set run one whose newest run on this exact
  tree passed ("cached PASS <tree>"); a pick stops at the first failure (-x); a chunked pick runs its real smokes once, in chunk 1.
@@ -76,8 +76,11 @@ def param(key, fallback, kit=KIT):
 
 
 def wide_ok(env=None):
-    """rule-full-near: a wide run is the idle run's (KIT_TESTS_WIDE=idle) or a person's in a terminal (KIT_TESTS_WIDE=1, no CLAUDECODE)."""
+    """rule-full-near: a wide run is the idle run's (KIT_TESTS_WIDE=idle), a person's in a terminal (KIT_TESTS_WIDE=1, no CLAUDECODE) or the owner's recorded yes (KIT_DECISION)."""
     env = os.environ if env is None else env
+    if env.get('KIT_TESTS_WIDE') == '1' and env.get('CLAUDECODE') and env.get('KIT_DECISION'):
+        from bossy.lib import decide
+        return decide.full_suite_word(env['KIT_DECISION'])
     return env.get('KIT_TESTS_WIDE') == 'idle' or (env.get('KIT_TESTS_WIDE') == '1' and not env.get('CLAUDECODE'))
 
 

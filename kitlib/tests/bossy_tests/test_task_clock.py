@@ -152,13 +152,19 @@ def test_wave_brief_split(module_kit, tmp_path):
         r = _py(module_kit, 'kitlib/crafty/devtools.py', 'render', 'wave-brief', j, str(md))
         return f"{'wave-brief refused' in r.stdout + r.stderr}/{md.exists()}"
     A = lambda i, it, ar, rp, ps, **kw: dict(id=i, items=it, area=ar, paths=ps, **({'repos': rp} if rp else {}), **kw)
+    xrepo = [A('api-a', 'A1', 'a', 'api', ['src/**']), A('web-b', 'A2', 'b', 'web', ['src/**'], dependsOn=['api-a'])]
     got = [case('share', [A('web-a', 'A1', 'a', 'web', ['src/app/**']), A('web-b', 'A2', 'b', 'web', ['src/app/x.ts'])]),
            case('seq', [A('api-a', 'A1', 'a', 'api', ['m1/**']), A('api-b', 'A2', 'b', 'api', ['m2/**'], dependsOn=['api-a'])]),
            case('hook', [A('web-a', 'A1', 'a', 'web', ['src/a/**', 'src/routes.ts']), A('web-b', 'A2', 'b', 'web', ['src/b/**', 'src/routes.ts'])], 'src/routes.ts one-line hook'),
-           case('xrepo', [A('api-a', 'A1', 'a', 'api', ['src/**']), A('web-b', 'A2', 'b', 'web', ['src/**'], dependsOn=['api-a'])]),
+           case('xrepo', xrepo),
            case('num', [A('area-ACC-2', 'A1', 'a', '', ['a/**'])]),
            case('wild', [A('web-a', 'A1', 'a', '', ['**/*.ts']), A('web-b', 'A2', 'b', '', ['src/x.ts'])], 'src one-line hook')]
     assert ' '.join(got) == 'True/False True/False False/True False/True True/False True/False'
+    con = tmp_path / 'xrepo.contracts.md'   # a re-render keeps the wave's appended rule changes and decide ask blocks
+    con.write_text(con.read_text(encoding='utf-8') + '- C1 rule change\n\n## DECISION NEEDED dec-1 (a, item A1)\n', encoding='utf-8')
+    assert case('xrepo', xrepo) == 'False/True'
+    kept = con.read_text(encoding='utf-8')
+    assert kept.count('Rule changes during the wave') == 1 and kept.endswith('- C1 rule change\n\n## DECISION NEEDED dec-1 (a, item A1)\n'), kept
 
 
 def test_wave_order_contract_never_closes_a_cycle(capsys):

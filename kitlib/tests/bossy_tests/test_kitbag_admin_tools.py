@@ -288,6 +288,11 @@ def test_size_tokens_drops_a_map_of_every_type(tmp_path, mods):
         (tmp_path / name).write_text(text, encoding='utf-8')
     size = lambda n: kt.size_tokens(str(tmp_path), n)
     assert size('r.md') == size('s.md') and size('a.py') == size('b.py') and size('c.js') == size('d.js')
+    d, cap = tmp_path / 'kitlib' / 'bossy' / 'settings.desc.json', kt.BUDGETS['desc']   # WARN from 98% of the cap; over it BUDGET says it
+    d.parent.mkdir(parents=True)
+    for chars, codes in ((cap * 4 * 0.99, ['SETTINGS-DESC-NEAR']), (cap * 4 * 0.9, []), (cap * 4 + 8, [])):
+        d.write_text('x' * int(chars), encoding='utf-8')
+        assert [c for c, _, _ in kt.desc_near_warns(str(tmp_path))] == codes
 
 
 def test_root_stray_warns_outside_the_layers(tmp_path, mods):

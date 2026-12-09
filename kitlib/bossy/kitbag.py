@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
-  L424-1100 load · L1102-1676 lint · L1678-2010 lint command · L2012-2142 audit · L2144-2205 registry · L2207-2264 runOn ·
-  L2266-2352 tools · L2354-3051 parity · L3053-3296 arch lint · L3298-3403 prose · L3405-3596 code · L3598-3838 sections ·
-  L3840-3890 budget · L3892-4154 migrate · L4156-4298 plugins · L4300-4491 state lint · L4493-4560 main"""
+  L424-1100 load · L1102-1676 lint · L1678-2017 lint command · L2019-2149 audit · L2151-2212 registry · L2214-2271 runOn ·
+  L2273-2359 tools · L2361-3058 parity · L3060-3303 arch lint · L3305-3410 prose · L3412-3603 code · L3605-3845 sections ·
+  L3847-3897 budget · L3899-4161 migrate · L4163-4305 plugins · L4307-4498 state lint · L4500-4567 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -1746,7 +1746,7 @@ def cmd_lint(a):
             with open(flags['--json'], 'w', encoding='utf-8') as fh:
                 fh.write('[]')
         print(f'kitbag lint: 0 problem(s) in {kit}: the same {len(k.files)} files passed a lint in the last {LINT_REUSE_MIN} min (--reuse)')
-        for c, w, m in ui_check_warns(kit):
+        for c, w, m in ui_check_warns(kit) + desc_near_warns(kit):
             print(f'WARN {c:10} {w}: {m}', file=sys.stderr)
         return 0
     problems = lint(k, graph(k), org_terms_of(flags['--org-terms']) if '--org-terms' in flags else None)
@@ -1776,7 +1776,7 @@ def cmd_lint(a):
             print(f'kitbag lint: rebase / merge in progress: {len(unmerged)} unmerged file(s), each counted once; resolve, then lint again')
         print(f'kitbag lint: {len(problems)} problem(s) in {kit} ({len(k.files)} files, {len(k.skills)} skills, '
          f'{len(k.workflows)} workflows, {len(k.agents)} agents)')
-    for c, w, m in ui_check_warns(kit):   # stderr: the pre-commit hook drops lint's stdout
+    for c, w, m in ui_check_warns(kit) + desc_near_warns(kit):   # stderr: the pre-commit hook drops lint's stdout
         print(f'WARN {c:10} {w}: {m}', file=sys.stderr)
     return 1 if problems and '--warn' not in flags else 0
 
@@ -1794,6 +1794,13 @@ def root_stray_warns(kit):
     rows = [ln[3:].strip('"') for ln in ([] if code else out.splitlines()) if ln[:2] in ('??', '!!')]
     return [('ROOT-STRAY', p, 'not a kit layer file: generated output goes under .runtime/ (crafty.py dir); a layer file: add it to kitbag.py ROOT_OK')
             for p in rows if '/' not in p.rstrip('/') and not ROOT_OK.match(p)]
+
+
+def desc_near_warns(kit):
+    """WARN SETTINGS-DESC-NEAR: settings.desc.json at >= 98% of its cap, so the next edit trims first (BUDGET is the error at 100%; tidy-24: 15 tokens of room)."""
+    f = 'kitlib/bossy/settings.desc.json'
+    n, cap = size_tokens(kit, f), BUDGETS['desc']
+    return [('SETTINGS-DESC-NEAR', f, f'{n} tokens, {n * 100 // cap}% of the cap {cap}: trim a line before you add one')] if cap * 0.98 <= n <= cap else []
 
 
 def ui_check_warns(kit):

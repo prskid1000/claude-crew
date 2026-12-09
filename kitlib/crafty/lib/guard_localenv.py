@@ -3,7 +3,7 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command reads
 the secret store; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L18-27 helpers · L30-73 deployed-env · L75-148 large-writes · L150-217 secrets · L220-248 full-tests"""
+Sections: L18-27 helpers · L30-73 deployed-env · L75-148 large-writes · L150-217 secrets · L220-252 full-tests"""
 import os
 import re
 import sys
@@ -237,11 +237,15 @@ def check_full_tests(a, verb=None):
         why = f"kit_tests.py --area with {'all' if has_all else f'{len(areas)} areas (over kitTests.maxAreas)'}"
     elif re.search(r'crafty\.py["\']?\s+check\b', ft, re.I) and re.search(r'\s-AllTests\b', ft, re.I):
         why = 'crafty.py check -AllTests runs the whole product suite'
+    if why and (m := re.search(r'\bKIT_DECISION\s*=\s*([\w.-]+)', ft)):
+        from bossy.lib import decide
+        why = None if decide.full_suite_word(m.group(1)) else why   # the owner said yes to this full run
     if why:
         return (f'kit guard (rule-full-near): {why}; agents never run a full or near-full suite. Kit: python -X utf8 kitlib/tests/kit_tests.py (no '
                 '-Area: the areas kitbag.py flow --impact-diff picks for your change); product: crafty.py check -Dir <module> -Step test -Tests '
                 '<names> -Touched (e2e: -Step e2e, the diff\'s specs). The wide runs are the server sweep\'s idle runs or a person\'s; '
-                'an owner-asked full kit run: the coordinator runs kit_tests.py --ask-full.')
+                'an owner-asked full kit run: the coordinator runs kit_tests.py --ask-full, or with the owner\'s yes recorded (bossy.py decide record '
+                '-Gate other -Item full-suite, 12 h) the run names it: KIT_DECISION=<id> KIT_TESTS_WIDE=1 python -X utf8 kitlib/tests/kit_tests.py --full.')
     return None
 
 

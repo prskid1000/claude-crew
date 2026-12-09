@@ -321,18 +321,23 @@ def test_open_file_skips_quoted_data_in_a_python_call():
     assert 'Remove-Item' in gd.strip_data("Set-Location C:\\'Program Files' ; Remove-Item 'z'")   # ref-ok: a PowerShell command text; no backslash escape there
 
 
-def test_reworded_calls_of_one_rule_stop_at_the_third(kit_env):
-    """A third consecutive denial by one rule says so, even when each call is reworded."""
+def test_reworded_calls_of_one_rule_stop_at_the_third(kit_env, monkeypatch):
+    """A repeat leads with the exact rewrite, a third consecutive denial by one rule says STOP (reworded or not), a fifth messages the coordinator."""
     gd = importlib.import_module('crafty.lib.guard')
+    from crafty.lib import supervise_report
+    sent = []
+    monkeypatch.setattr(supervise_report, 'send_board_msg', lambda *a: sent.append(a))
     got = []
-    for i in range(3):
+    for i in range(6):
         g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': f'ls d{i} | grep x'}, 'cwd': '.', 'session_id': 's-1', 'agent_id': 'a-1'})
         g.raw = f'ls d{i} | grep x'
         try:
             g.deny(f'kit guard: ls | grep filters file names: use Glob, e.g. Glob pattern "**/*x*" path "d{i}" (base-tool glob; AGENTS.md)')
         except gd._Done as e:
             got.append(str(e.out))
-    assert 'STOP' not in got[1] and 'this rule denied 3 of your calls in a row' in got[2] and 'use Glob' in got[2]
+    assert 'STOP' not in got[1] and 'denied again; send exactly this instead: Glob pattern \\"**/*x*\\" path \\"d1\\".' in got[1]
+    assert 'this rule denied 3 of your calls in a row' in got[2] and 'send exactly this instead: Glob pattern' in got[2]
+    assert [(s[1], s[3]) for s in sent] == [('coordinator', 'rule')] and 'base-tool glob' in sent[0][2]   # once per streak
 
 
 def test_live_writes_keep_bash_escaped_quotes_whole():
