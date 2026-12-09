@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
-  L424-1100 load · L1102-1535 lint · L1537-1869 lint command · L1871-2001 audit · L2003-2064 registry · L2066-2123 runOn ·
-  L2125-2211 tools · L2213-2910 parity · L2912-3155 arch lint · L3157-3262 prose · L3264-3455 code · L3457-3682 sections ·
-  L3684-3734 budget · L3736-3998 migrate · L4000-4142 plugins · L4144-4335 state lint · L4337-4404 main"""
+  L424-1100 load · L1102-1631 lint · L1633-1965 lint command · L1967-2097 audit · L2099-2160 registry · L2162-2219 runOn ·
+  L2221-2307 tools · L2309-3006 parity · L3008-3251 arch lint · L3253-3358 prose · L3360-3551 code · L3553-3778 sections ·
+  L3780-3830 budget · L3832-4094 migrate · L4096-4238 plugins · L4240-4431 state lint · L4433-4500 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -1120,6 +1120,100 @@ def js_code(src):
         i += 1
     return ''.join(out)
 
+def js_names(src):
+    """Workflow source with comments and literal text blanked, template ${} code and line breaks kept."""
+    out, i, n, stack = [], 0, len(src), []   # stack: 'T' template text, '$' a ${ } in it, '{' a code brace
+    while i < n:
+        c, c2 = src[i], src[i:i + 2]
+        if stack and stack[-1] == 'T':
+            if c == '\\':
+                out.append('  '); i += 2; continue
+            if c == '`':
+                stack.pop()
+            elif c2 == '${':
+                stack.append('$'); out.append('  '); i += 2; continue
+            out.append('\n' if c == '\n' else ' '); i += 1; continue
+        if c2 in ('//', '/*'):
+            j = src.find('\n' if c2 == '//' else '*/', i + 2); j = n if j < 0 else j + (0 if c2 == '//' else 2)
+            out.append(re.sub(r'[^\n]', ' ', src[i:j])); i = j; continue
+        if c in '\'"':
+            j = i + 1
+            while j < n and src[j] != c and src[j] != '\n':
+                j += 2 if src[j] == '\\' else 1
+            out.append(' ' * (j + 1 - i)); i = j + 1; continue
+        if c == '/' and re.search(r'(?:^|[(,=:\[!&|?{};+\-*%<>~^]|\breturn|\btypeof)\s*$', ''.join(out[-40:])):   # a regex literal
+            j, cls = i + 1, False
+            while j < n and src[j] != '\n' and (cls or src[j] != '/'):
+                cls = (cls or src[j] == '[') and src[j] != ']'
+                j += 2 if src[j] == '\\' else 1
+            out.append(' ' * (j + 1 - i)); i = j + 1; continue
+        if c == '`':
+            stack.append('T')
+        elif c == '{':
+            stack.append('{')
+        elif c == '}' and stack:
+            c = ' ' if stack.pop() == '$' else c
+        out.append(c); i += 1
+    return ''.join(out)
+
+def js_tdz(src):
+    """(line, name, used at): a top-level const / let that code running at an earlier top-level line reaches,
+    directly or through the functions it calls (the temporal dead zone: 'Cannot access X before initialization')."""
+    code, depth, starts = js_names(src), 0, []
+    for no, ln in enumerate(code.split('\n'), 1):
+        if depth == 0 and ln.strip() and not ln[0].isspace() and ln.strip()[0] not in ')]}.':
+            starts.append((no, []))
+        if starts:
+            starts[-1][1].append(ln)
+        depth += sum(ln.count(o) for o in '([{') - sum(ln.count(o) for o in ')]}')
+    names = lambda t: set(re.findall(r'(?<![\w$.])[A-Za-z_$][\w$]*', re.sub(r'([{,]\s*)[A-Za-z_$][\w$]*\s*:(?!:)', r'\1', t)))   # object keys dropped
+
+    def words(t):   # the names t reads, minus its own locals and parameters (they shadow top-level ones)
+        own = set(re.findall(r'(?:\b(?:const|let|var)\s+|,\s*)([\w$]+)\s*=(?![=>])', t)) | set(re.findall(r'\b(?:const|let|var)\s+([\w$]+)', t)) | set(re.findall(r'([\w$]+)\s*=>', t))
+        for grp in re.findall(r'\b(?:const|let|var)\s+[\[{]([^\]}=]*)[\]}]', t):
+            own |= names(grp)
+        for grp in re.findall(r'\(([^()]*)\)\s*=>|function\*?\s*[\w$]*\s*\(([^()]*)\)|catch\s*\(([^()]*)\)', t):
+            own |= {nm for g in grp for p in g.split(',') for nm in names(p.split('=')[0])}
+        return names(t) - own
+    body, born, runs, since = {}, {}, [], {}   # function -> names it reads; const -> its line; (line, names read at once); wrapper -> its line
+    for no, ls_ in starts:
+        st = '\n'.join(ls_)
+        m = re.match(r'(?:export\s+)?(?:async\s+)?function\*?\s+([\w$]+)', st)
+        if m:
+            body[m.group(1)] = words(st); continue
+        m = re.match(r'(?:export\s+)?(?:const|let)\s+', st)
+        wrap = re.match(r'(?:try\s*\{\s*)?([\w$]+)\s*=\s*(?:async\s+)?(?:\([^)]*\)|[\w$]+)\s*=>', st)   # a wrapper: runs when called
+        if wrap:
+            body[wrap.group(1)], since[wrap.group(1)] = words(st) - {wrap.group(1)}, no; continue
+        if not m:
+            runs.append((no, words(st))); continue
+        part, d, rest = [], 0, st[m.end():] + ','
+        for ch in rest:   # the declarators: split at depth-0 commas
+            d += (ch in '([{') - (ch in ')]}')
+            if ch == ',' and d == 0:
+                lhs, _, rhs = ''.join(part).partition('=')
+                for nm in words(lhs):
+                    born[nm] = no
+                fn = re.match(r'\s*(?:async\s+)?(?:\([^)]*\)|[\w$]+)\s*=>|\s*(?:async\s+)?function\b|\s*[\w$]+\s*$', rhs)   # a function or an alias
+                if fn and re.fullmatch(r'\s*([\w$]+)\s*', lhs):
+                    body[lhs.strip()] = words(rhs)
+                elif rhs.strip():
+                    runs.append((no, words(rhs)))
+                part = []
+            else:
+                part.append(ch)
+    out = {}   # name -> (its line, the first line that reaches it)
+    for no, seen in runs:
+        todo, done = list(seen), set()
+        while todo:
+            nm = todo.pop()
+            if nm not in done:
+                done.add(nm); todo.extend(body.get(nm, ()) if since.get(nm, 0) <= no else ())
+        for nm in done:
+            if born.get(nm, 0) > no:
+                out.setdefault(nm, (born[nm], no))
+    return sorted((line, nm, used) for nm, (line, used) in out.items())
+
 HIDDEN_JS = [(r'\bdetached:\s*true', r"platform\s*!==\s*'win32'", 'a detached child on Windows (no console: each console child opens a window)'),
              (r'(?:\bchild_process\.|\bcp\.|(?<![.\w$]))(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)\(', r'windowsHide:\s*true',
               'a child_process start without windowsHide: true')]
@@ -1229,6 +1323,8 @@ def lint(k, g=None, org_terms=None):
             bad('WF-WHEN', p, 'meta.whenToUse is not word for word the conditions of a router row')
         if re.search(r'\bDate\.now\s*\(|\bnew\s+Date\s*\(', js_code(src)):
             bad('WF-CLOCK', p, 'workflow code reads the clock (Date.now / new Date): it breaks resume')
+        for line, name, used in js_tdz(src):
+            bad('WF-TDZ', p, f'L{line} {name} is reached from L{used} before it is declared ("Cannot access before initialization"): declare it above L{used}')
         if '\r' in read(osp.join(k.dir, p), raw=True):
             bad('WF-CRLF', p, 'CR line endings (workflow scripts must be LF)')
     # ---- agents
