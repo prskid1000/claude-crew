@@ -544,6 +544,17 @@ TC_RX = r'^\s*(def test_|class \w+\(.*TestCase\)|import (unittest|pytest)|from (
 FREE_RC = (3, 4, 5, 124, 130, 137, 143)   # gate / unrun / kill: no stamp
 
 
+def fill_batches(cmd, key, items, sep):
+    """Fill `key` ({files} / {tests}) with as many items per command as fit under cmd.exe's 8,191 chars (7,000: the gate wraps it)."""
+    out, cur, room = [], [], (7000 - len(cmd)) // max(1, cmd.count(key))   # each slot gets the list
+    for x in items:
+        if cur and len(sep.join(cur + [x])) > room:
+            out.append(cmd.replace(key, sep.join(cur)))
+            cur = []
+        cur.append(x)
+    return out + [cmd.replace(key, sep.join(cur))]
+
+
 def kit_stack(d):
     """A kit checkout (kitlib/tests/pytest.ini up from d) has no .claude-stack.json: -Step test runs its pytest files through the gate."""
     x = osp.abspath(d)
@@ -585,7 +596,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
     cs.exit_ci_runs(ck, step, touched)   # tests.ciRuns
     any_unrun, ran, py_run, tl = False, 0, None, []
     for s in (['compile', 'typecheck', 'lint'] if step == 'quick' else [step]):
-        cmd = (st['commands'] or {}).get(s)
+        cmd, fill = (st['commands'] or {}).get(s), None
         if not cmd and s == 'test' and osp.exists(osp.join(d, 'package.json')):
             cmd = f'python -X utf8 "{osp.join(paths.KIT_DIR, "kitlib", "crafty", "spec.py")}" {{tests}}'
         if not cmd:
@@ -648,21 +659,13 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 tl = out
             scripts = [t for t in tl if t.endswith('.py') and osp.isfile(osp.join(d, t)) and not re.search(TC_RX, read_text(osp.join(d, t)) or '', re.I | re.M)] if py_run else []
             if scripts and len(scripts) == len(tl):   # unittest / pytest exit 5 on files without test cases
-                cmd = ' && '.join(f'{py_run} "{x}"' for x in scripts)
+                cmd, fill = '{tests}', ('{tests}', [f'{py_run} "{x}"' for x in scripts], ' && ')
                 print(f"[check] {len(scripts)} file(s) without test cases: running each with python (exit = the script's)")
+            elif tl:   # filled per batch below, after the reactor flags
+                fill = ('{tests}', tl, ',' if '-Dtest={tests}' in cmd else ' --tests ' if '--tests {tests}' in cmd
+                        else ' --include ' if '--include {tests}' in cmd else '|' if re.search(r'(-run|-R) "\{tests\}"', cmd) else ' ')
             else:
-                if '-Dtest={tests}' in cmd:
-                    joined = ','.join(tl)
-                elif '--tests {tests}' in cmd:
-                    joined = ' --tests '.join(tl)
-                elif '--include {tests}' in cmd:
-                    joined = ' --include '.join(tl)
-                elif re.search(r'(-run|-R) "\{tests\}"', cmd):
-                    joined = '|'.join(tl)
-                else:
-                    joined = ' '.join(tl)
-                cmd = cmd.replace('{tests}', joined)
-            if all_tests and not tests:
+                cmd = cmd.replace('{tests}', '')
                 for a, b in ((r' --tests\s*(?=\s|$)', ''), (r' -Dtest=\s', ' '), (r' --include\s*(?=\s|$)', ''), (r' -run ""', ''), (r' --filter ""', '')):
                     cmd = re.sub(a, b, cmd)
         if s == 'test' and re.search(r'maven|gradle|java|kotlin', st['stack'], re.I):
@@ -679,16 +682,9 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 print(f'[check] {s}: no changed files')
                 continue
             files = ' '.join(f'"{x}"' for x in rel)
-        batches = [cmd]
         if '{files}' in cmd:
-            batches, cur, room = [], [], (7000 - len(cmd)) // max(1, cmd.count('{files}'))   # each slot gets the list
-            for f in (re.findall(r'"[^"]*"|[^\s,]+', files) if files else ['.']):
-                if cur and len(' '.join(cur)) + len(f) + 1 > room:
-                    batches.append(cmd.replace('{files}', ' '.join(cur)))
-                    cur = []
-                cur.append(f)
-            if cur:
-                batches.append(cmd.replace('{files}', ' '.join(cur)))
+            fill = ('{files}', re.findall(r'"[^"]*"|[^\s,]+', files) if files else ['.'], ' ')
+        batches = fill_batches(cmd, *fill) if fill else [cmd]
         unrun = False
         for bi, cmd in enumerate(batches):
             if len(batches) > 1:
@@ -722,6 +718,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                     print(f"[check] test not started: lock {lk.get('lock')} still held by {(REFUSED.get('by') or {}).get('holder')} (repos[].exclusiveTests); retry when it ends")
                     return 3
                 run_log = cs.check_log(d, s)   # every step: the gate prints its digest (failure lines + summary), the log keeps the rest
+                prior = (read_text(run_log) or '') if bi else ''   # batches share one log, appended in order
                 print(f'[check] {s} output goes to {run_log}; its digest prints when the run ends')
                 if py_run:
                     os.environ['PYTHONUTF8'] = '1'
@@ -732,6 +729,9 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                     if lk:
                         from _kit.gate import remove_lock
                         remove_lock(str(lk.get('lock')))
+                    if prior:
+                        with open(run_log, 'w', encoding='utf-8', newline='') as h:
+                            h.write(prior + (read_text(run_log) or ''))
                     if py_run and s == 'test':
                         run_text = read_text(run_log)
             ran += 1

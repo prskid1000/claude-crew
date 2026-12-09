@@ -353,6 +353,10 @@ def test_check_kit_stack(tmp_path):   # retro tidy-22: check refused a kit workt
     (tmp_path / 'kitlib' / 'tests' / 'pytest.ini').write_text('[pytest]\n')
     hit = ks(str(tmp_path / 'kitlib'))
     assert hit['stack'] == 'kit' and hit['dir'] == str(tmp_path) and '-m pytest' in hit['commands']['test']
+    fb, names = kitfn('crafty.lib.check', 'fill_batches', 'crafty'), [f'kitlib/tests/area_{n:03}/test_case_{n:03}.py' for n in range(300)]
+    got = fb(hit['commands']['test'], '{tests}', names, ' ')   # 300 paths: one command overflowed cmd.exe's 8,191 chars
+    assert len(got) > 1 and max(map(len, got)) <= 7000
+    assert [n for c in got for n in c.split() if n in names] == names and fb('x -Dtest={tests}', '{tests}', ['A', 'B'], ',') == ['x -Dtest=A,B']
 
 
 def test_gate_runs(module_kit, tmp_path):
