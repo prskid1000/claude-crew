@@ -278,6 +278,8 @@ def test_check_tests_folder_cases(module_kit, py_val):
     import re
     out = _check_show(module_kit, py_val, 'cases')
     assert re.search(r'test\s*:.*\bcases\b', out) and 'test_c.py' not in out, out
+    out = _check_show(module_kit, py_val, ','.join(f'cases/sub/t_{n:03}_{"x" * 30}.py' for n in range(300)))   # over cmd.exe's 8,191 chars: batched
+    assert 'test batch 1/2' in out and all(len(ln) <= 7100 for ln in out.splitlines() if ln.startswith('test :')), out[-800:]
 
 
 def test_check_tests_folder_scripts(module_kit, py_val):
