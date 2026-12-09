@@ -6,8 +6,8 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
 Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-304 org layer · L307-396 browser policy · L399-574 impact gate ·
-  L577-661 prepush · L664-822 land · L825-1428 land train · L1431-1549 weekly tests · L1552-1578 state lint ·
-  L1581-1634 precommit · L1637-1814 health verb"""
+  L577-666 prepush · L669-827 land · L830-1433 land train · L1436-1554 weekly tests · L1557-1583 state lint ·
+  L1586-1639 precommit · L1642-1819 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -586,15 +586,20 @@ def push_blobs(base, head, root=None):
     return pb
 
 
+def push_revs(ups, remote, root=None):
+    """The commits a push publishes: each pushed sha over <remote>/main, never `--not --remotes` (2026-12-09: stale remote-tracking refs of
+    a rewritten history hid org-term commits from the scan); no <remote>/main -> over every remote ref."""
+    main = f'refs/remotes/{remote}/main'
+    base = ['--not', main] if _git1('rev-parse', '-q', '--verify', main, root=root) else ['--not', '--remotes']
+    return list(dict.fromkeys(r for u in ups for r in _git('rev-list', u['lsha'], *base, root=root)[1]))
+
+
 def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
     """Git pre-push hook verifying branch protection, lint, and impact-gate test receipts."""
     root, zero, hits = _root(), '0' * 40, []
     raw = '' if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
     ups = [dict(lsha=p[1], rref=p[2], rsha=p[3]) for p in (ln.split() for ln in raw.splitlines() if ln.strip()) if len(p) >= 4 and p[1] != zero]
-    revs = []
-    for u in ups:
-        rl = _git('rev-list', u['lsha'], '--not', '--remotes')[1] if u['rsha'] == zero else _git('rev-list', f"{u['rsha']}..{u['lsha']}")[1]
-        revs += [r for r in rl if r not in revs]
+    revs = push_revs(ups, _git_args[0] if _git_args else 'origin')
     if revs:
         files = []
         for r in revs:

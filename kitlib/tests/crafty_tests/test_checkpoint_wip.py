@@ -1,4 +1,4 @@
-"""crafty checkpoint: the wip snapshot of porters' local wip/py-port-* branches (_kit/host.py wip_snapshot), its refusals (rewritten history, kit org terms), a handoff refused on a dirty
+"""crafty checkpoint: the wip snapshot of porters' local wip/py-port-* branches (_kit/host.py wip_snapshot), its refusals (rewritten history, kit org terms), the pre-push commit scan past stale remote refs, a handoff refused on a dirty
 worktree, on a temp repo + bare origin.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area checkpoint-wip. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import subprocess
@@ -97,6 +97,17 @@ def test_wip_snapshot_kit_org_terms(kit_env, tmp_path, monkeypatch):
     _commit(d, 'feat: org', **{'c.txt': 'for AcmeCorp only'})
     out = host.wip_snapshot(str(d))
     assert out.startswith('wip: push refused: 1 org-term hit(s)') and 'acmecorp' not in out.lower()
+
+
+def test_prepush_scans_commits_a_stale_remote_ref_holds(kit_env, tmp_path):
+    from bossy.lib.kit_admin import commit_org_terms, push_revs
+    d, o = _repo(tmp_path, 'kit/x')
+    head = _commit(d, 'feat: org', **{'c.txt': 'for AcmeCorp only'})
+    git(d, 'push', '-q', 'origin', 'kit/x')
+    git(o, 'branch', '-q', '-D', 'kit/x')   # gone upstream; the local origin/kit/x still holds it
+    assert not git(d, 'rev-list', head, '--not', '--remotes').stdout.strip()   # the old scan saw nothing
+    revs = push_revs([{'lsha': head}], 'origin', root=str(d))
+    assert revs == [head] and commit_org_terms(revs, ['acmecorp'], root=str(d))
 
 
 def test_handoff_checkpoint_refuses_uncommitted_work(kit_env, tmp_path, capsys):
