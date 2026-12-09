@@ -77,6 +77,7 @@ def test_locks_try_and_hold(tmp_path):
     from types import SimpleNamespace as NS
     from bossy.lib import supervise_resources as sr
     y, gone = str(tmp_path / 'y'), []
+    open(y, 'w').close()   # a live data file: Windows keeps its lock files on release
     ctx = NS(old=lambda p, h: True, gone=lambda p, why: gone.append(p) if p == locks.lock_paths(y)[0] else None)
     with locks.locked(y):
         assert all(osp.exists(x) for x in locks.lock_paths(y)) and locks.lock_paths(y)[1] == y + '.lock'
