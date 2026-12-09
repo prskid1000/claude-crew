@@ -7,9 +7,9 @@ set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L21-106 helpers · L109-400 outcomes · L403-925 summary · L928-1040 patterns · L1043-1366 rules · L1369-1395 retro due ·
-  L1398-1792 tidy · L1795-1825 collisions · L1828-1918 decisions · L1921-2093 run end · L2096-2557 decision loops ·
-  L2560-2666 params · L2669-2771 ci tasks · L2774-2838 planned · L2841-2886 qa
+Sections: L21-106 helpers · L109-400 outcomes · L403-925 summary · L928-1040 patterns · L1043-1367 rules · L1370-1396 retro due ·
+  L1399-1793 tidy · L1796-1826 collisions · L1829-1919 decisions · L1922-2094 run end · L2097-2558 decision loops ·
+  L2561-2667 params · L2670-2772 ci tasks · L2775-2839 planned · L2842-2887 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
