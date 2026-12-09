@@ -11,8 +11,8 @@ the parent description between <!-- kit:delivery --> / <!-- kit:triage --> marke
 checklist (crafty task_items), one comment per milestone. No read while nothing local changed and track.rollupMinutes has not passed.
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 no item table in -From · 2 usage (cli.stop).
-Sections: L26-67 helpers · L70-145 triage · L148-272 render · L275-531 rollup · L534-660 items · L663-717 mrlinks ·
-  L720-758 markers · L761-927 close
+Sections: L26-67 helpers · L70-145 triage · L148-272 render · L275-531 rollup · L534-660 items · L663-755 mrlinks ·
+  L758-796 markers · L799-965 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -715,6 +715,44 @@ def task_mr_links(task='', since='7d', apply=False):
             cnt += 1
     out.append(f"track links: {cnt} task(s) {'linked' if apply else 'to link (dry run; -Apply writes)'} since {since}")
     return out
+
+
+def parent_doc_links(task):
+    """A parent without its own process.docs links whose every tracked MR is tracked on a subtask that has them: one line per
+    required doc with those subtasks' links, on top of its description (was never promoted: no testing-doc link) -> a line or ''."""
+    from crafty.lib import process_gates as pg
+    trk = jsonio.read_tracking()['tasks']
+    need = set(track_refs((trk.get(task) or {}).get('mrs')))
+    t = tracker.get_task(task, fresh=True) or {}
+    st = jsonio.read_state(paths.task_file(task)) or {}
+    subs = [s for s in (st.get('rollup') or {}).get('subtasks') or [] if s] or [str(s['id']) for s in t.get('subtasks') or [] if s.get('id')]
+    docs = [d['label'] for d in pg.process_docs() if d['required']]
+    if not (need and subs and docs and t.get('name')) or st.get('spec'):   # a spec-rendered task: devtools.py finish writes its links
+        return ''
+    links, covered, used = {}, set(), []
+    for s in subs:
+        refs = set(track_refs((trk.get(s) or {}).get('mrs'))) & need
+        sd = str((tracker.get_task(s) or {}).get('description') or '') if refs else ''
+        vals = [re.search(rf"(?im)^\W{{0,3}}{re.escape(lb)}\W{{0,3}}:[ \t*_]*([^\s*_].*)$", sd) for lb in docs]
+        if not refs or not all(vals):
+            continue
+        covered |= refs
+        used.append(s)
+        for lb, v in zip(docs, vals):
+            u = re.search(r'https?://[^\s)\]]+', v.group(1))
+            links.setdefault(lb, []).append(f'[{s}]({u.group(0)})' if u else f'{s}: {v.group(1).strip()}')
+    if need - covered:
+        return ''
+    d = str(t.get('description') or '').replace('\r\n', '\n')
+    for lb in docs:   # a partial old line goes
+        d = re.sub(rf"(?im)^\W{{0,3}}{re.escape(lb)}\W{{0,3}}:[^\n]*\n?(?:[ \t]*\n)*", '', d)
+    nd = ''.join(f"**{lb}:** {' · '.join(links[lb])}\n\n" for lb in docs) + d.lstrip()
+    try:
+        tracker.set_description(task, nd, resolved=True)
+    except Exception as e:
+        return f'DOCLINKS {task}: FAILED {_first_line(e)}'
+    tracker.clear_memo(task)
+    return f"DOCLINKS {task}: its MRs are on subtasks with testing docs: linked {', '.join(used)}"
 
 
 # ---- markers: old kit markers a tracker shows as text (\<!-- kit:x -->) -> its own form

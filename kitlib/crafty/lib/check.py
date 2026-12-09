@@ -2,10 +2,10 @@
 Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|build|format|migrations] [-Tests t] [-Files f] [-AllTests]
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
-Sections: L20-68 lock · L71-147 repo · L150-207 python env · L210-309 e2e lanes · L312-508 e2e · L511-539 migrations ·
-  L542-761 steps
+Sections: L20-68 lock · L71-156 repo · L159-216 python env · L219-318 e2e lanes · L321-517 e2e · L520-548 migrations ·
+  L551-773 steps
 """
-import datetime as dt, json, os, os.path as osp, re, sys, time
+import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
 
 from _kit import cli, paths
@@ -117,6 +117,15 @@ def check_repo(d):
     roots = [x for x in (_full(main), _full(top)) if x]
     conf = next((r for r in value('repos', []) or [] if isinstance(r, dict) and r.get('checkout') and _full(r['checkout']) in roots), None)
     return {'top': top, 'conf': conf}
+
+
+def path_builds(ck):
+    """repos[].builds [{glob, run}]: the runs whose glob (a repo path) matches a changed file; check -Step build adds them (a second
+    app the stack build skips, with its own size budget: a CI job failed after a green local build)."""
+    r = ck['repo']()
+    rows = [x for x in (r.get('conf') or {}).get('builds') or [] if isinstance(x, dict) and x.get('run')]
+    rels = [osp.relpath(f, r['top']).replace('\\', '/') for f in ck['changed']()] if rows else []
+    return [str(x['run']) for x in rows if any(fnmatch.fnmatch(f, str(x.get('glob') or '*')) for f in rels)]
 
 
 def test_lock(d, names):
@@ -606,6 +615,9 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 print(f"[check] {st['stack']} has no '{s}' step")
                 return 2
             continue
+        if s == 'build' and (more := path_builds(ck)):
+            cmd = ' && '.join([cmd] + more)
+            print(f"[check] build: + {', '.join(more)} (repos[].builds)")
         if s == 'test' and 'spec.py' in cmd and not show and real_angular:
             cmd += ' --real-angular'
         if touched and s == 'test':   # CI may skip tests

@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1173 json walk · L1176-1214 edits · L1217-1561 commands · L1563-1605 agent id ·
-  L1607-1657 reads · L1659-2225 base tools"""
+Sections: L28-432 helpers · L435-1188 json walk · L1191-1229 edits · L1232-1576 commands · L1578-1620 agent id ·
+  L1622-1672 reads · L1674-2240 base tools"""
 import base64
 import glob
 import json
@@ -736,6 +736,8 @@ _PY_JT = re.compile(r'\b(?P<v>\w+)\s*=\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%
 _PY_WANT = re.compile(r'(?<=[\w)\]])\[\s*(?P<q1>[\'"])(?P<k1>[^\'"\r\n]{1,80})(?P=q1)\s*\]|\.get\(\s*(?P<q2>[\'"])(?P<k2>[^\'"\r\n]{1,80})(?P=q2)')
 _PY_IMP = re.compile(r'(?:^|;)\s*(?:from\s+(?P<f>[\w.]+)\s+import\b|import\s+(?P<i>[\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*))', re.M)
 _PY_IMPMOD = re.compile(r'\bimportlib\.import_module\(\s*r?[\'"]([\w.]+)[\'"]\s*\)')
+_PY_SPECFILE = re.compile(r'\bspec_from_file_location\(\s*r?[\'"][\w.]+[\'"]\s*,\s*r?([\'"])(?P<f>[^\'"\r\n]+\.py)\1\s*\)')   # a module loaded by file path
+_PY_SPECLOAD = re.compile(r'\bimport\s+importlib\.util(?:\s+as\s+\w+)?|\bfrom\s+importlib(?:\.util)?\s+import\s+[\w ,]+|(?:\b[\w.]+\.)?\b(?:spec_from_file_location|module_from_spec)\(|\.loader\.exec_module\(')
 _PY_TOPIMP = re.compile(r'(?m)^(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))')   # a module's own top-level imports (column 0)
 _PY_SETPATH = re.compile(r'(?m)^[ \t]*sys\.path(?:\.insert|\.append|\[[^\]]*\]\s*=)')
 _PY_SYSPATH = re.compile(r'sys\.path\.(?P<op>insert)\(\s*0\s*,\s*r?(?P<q>[\'"])(?P<p>[^\'"\r\n]*)(?P=q)\s*\)|sys\.path\.(?P<op2>append)\(\s*r?(?P<q2>[\'"])(?P<p2>[^\'"\r\n]*)(?P=q2)\s*\)'
@@ -921,7 +923,9 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
     if plug:
         return {'deny': f"kit guard: {plug} is a kitbag plugin: it gets kitbag's names (KIT_DIR, load_json, read) only through kitbag: "
                         f"import kitbag; m = kitbag.plugin('{plug[7:]}') (script-fault kit-plugin)."}
-    if (not dir_ or not names or re.search(r'\bexcept\s*(:|[^:\n]*\b(Import|ModuleNotFound|Base)?(Error|Exception)\b)|importlib\.|import_module|__import__|runpy|os\.chdir|\bsite\.|\bfrom\s+sys\s+import\b|\bimport\s+sys\s+as\b', _PY_IMPMOD.sub('', code))
+    specs = [m.group('f') for m in _PY_SPECFILE.finditer(code)] if 'exec_module(' in code else []
+    scan = _PY_IMPMOD.sub('', code)
+    if (not dir_ or not names or re.search(r'\bexcept\s*(:|[^:\n]*\b(Import|ModuleNotFound|Base)?(Error|Exception)\b)|importlib\.|import_module|__import__|runpy|os\.chdir|\bsite\.|\bfrom\s+sys\s+import\b|\bimport\s+sys\s+as\b', _PY_SPECLOAD.sub('', scan) if specs else scan)
             or re.search(r'PYTHONPATH', raw)
             or code.count('sys.path') != len(_PY_SYSPATH.findall(code))):
         return None   # a path or import the code builds itself
@@ -984,12 +988,16 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
             how = f'the repo venv ({venv}) python, or crafty.py check' if venv else f'pip list; Glob {top}.py'
             return {'note': f'kit guard: {what} imports {n}, which this python lacks ({how}) (script-fault py-import).'}
         return {'deny': f'kit guard: {what} imports {n}, which its sys.path ({dir_} + its inserts) does not hold: a kit module: {at[0]} (script-fault py-import).'}
-    return _py_kit_dep_miss(code, found, here + back)
+    loads = [f for f in (p if _rooted(p) else _join_path(rel, p) for p in specs if rel or _rooted(p))
+             if os.path.isfile(f) and not re.search(r'(?i)[\\/]kitlib[\\/]', f)]   # outside kitlib: its own sys.path setup finds no kit
+    return _py_kit_dep_miss(code, found, here + back, loads, kit_lib)
 
 
-def _py_kit_dep_miss(code, found, path):
+def _py_kit_dep_miss(code, found, path, loads=(), kit_lib=''):
     """A kit module the code loads whose own top-level kit import that sys.path lacks -> {'deny'} (faults 2026-12-09: from lib import
-    guard_scripts with only kitlib/crafty on sys.path: No module named '_kit'); a loaded module that edits sys.path itself -> None."""
+    guard_scripts with only kitlib/crafty on sys.path: No module named '_kit'); a loaded module that edits sys.path itself -> None.
+    loads: files run by spec_from_file_location outside a kitlib folder, checked against kit_lib even when they edit sys.path
+    (a kit module copied to a work folder: its own setup finds no kit, faults 2026-12-09)."""
     import importlib.machinery
     import sys
     pf, files = importlib.machinery.PathFinder, []
@@ -1007,20 +1015,27 @@ def _py_kit_dep_miss(code, found, path):
         except OSError:
             continue
     if any(_PY_SETPATH.search(s) for _, _, s in srcs):
-        return None   # it puts its own folders on sys.path
+        srcs = []   # it puts its own folders on sys.path
+    for f in loads:
+        try:
+            with open(f, encoding='utf-8', errors='replace') as fh:
+                srcs.append((os.path.basename(f), f, fh.read()))
+        except OSError:
+            continue
     for n, f, src in srcs:
-        lib = re.match(r'(?i)^(.*?[\\/]kitlib)(?=[\\/])', f)
+        m = re.match(r'(?i)^(.*?[\\/]kitlib)(?=[\\/])', f)
+        lib = m.group(1) if m else kit_lib if f in loads else ''
         if not lib:
             continue
         for a, b in _PY_TOPIMP.findall(src):
             dep = a or b
             top = dep.split('.')[0]
-            if top in sys.builtin_module_names or top in getattr(sys, 'stdlib_module_names', ()) or not pf.find_spec(top, [lib.group(1)]):
+            if top in sys.builtin_module_names or top in getattr(sys, 'stdlib_module_names', ()) or not pf.find_spec(top, [lib]):
                 continue   # not a kit module
             s = pf.find_spec(top, path)
             if s and not ('.' in dep and s.submodule_search_locations is None):
                 continue
-            kl = lib.group(1).replace('\\', '/')
+            kl = lib.replace('\\', '/')
             return {'deny': f'kit guard: {n} ({f}) imports {dep}, which its sys.path does not hold as a package: put {kl} first: '
                             f'sys.path.insert(0, {kl!r}), then import it by its full name (script-fault py-import).'}
     return None

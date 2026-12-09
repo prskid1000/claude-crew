@@ -268,6 +268,30 @@ def test_failed_task_follows_its_fix_mrs(failed_task):
     assert sets[-1][:2] == ('F1', 'promoted') and 'fixed by w!2' in sets[-1][2]
 
 
+def test_parent_promotes_on_its_subtasks_docs(kit_env, monkeypatch):
+    """A parent without testing-doc links: promoted with its subtasks' links once every MR sits on a subtask that has them."""
+    from _kit import jsonio, tracker
+    from crafty.lib import process_gates as pg
+    from bossy.lib import track
+    lb = [d['label'] for d in pg.process_docs() if d['required']]
+    line = lambda n: ''.join(f'**{x}:** [open](https://docs/{n}{i})\n\n' for i, x in enumerate(lb))
+    desc, sets = {'P1': 'Body', 'S1': line('a'), 'S2': line('b'), 'S3': ''}, []
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': 'review', 'description': desc[i],
+                                                                     'subtasks': [{'id': s} for s in ('S1', 'S2', 'S3')] if i == 'P1' else []})
+    monkeypatch.setattr(tracker, 'set_description', lambda i, d, resolved=False: desc.__setitem__(i, d))
+    monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='', dep='': sets.append((i, s)) or 'ok')
+    monkeypatch.setattr(pg, 'process_gate', lambda g, p: {'ok': pg.task_doc_link(p['task']) is True, 'how': 'builtin:testingDocs'})
+    monkeypatch.setattr(track._Track, 'set_items', lambda self, i: None)
+    jsonio.update_tracking(lambda t: t['tasks'].update({'P1': {'task': 'P1', 'mrs': ['w!1', 'w!2'], 'onMerged': ['promoted'], 'done': False},
+                                                        'S1': {'task': 'S1', 'mrs': ['w!1', 'w!3']}, 'S3': {'task': 'S3', 'mrs': ['w!2']}}))
+    t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
+    t.promote(t.load('P1'), [])
+    assert not sets and 'no testing-doc link' in t.out[-1] and desc['P1'] == 'Body'   # w!2 only on S3, which has no docs
+    jsonio.update_tracking(lambda t: t['tasks'].update({'S2': {'task': 'S2', 'mrs': ['w!2']}}))
+    t.promote(t.load('P1'), [])
+    assert sets == [('P1', 'promoted')] and desc['P1'].endswith('Body') and '[S1](https://docs/a0) · [S2](https://docs/b0)' in desc['P1']
+
+
 def test_area_items_reach_every_task(kit_env, monkeypatch):
     """An area's short item refs ('6d9r') name tracked tasks; the launch moves a failed one to inProgress."""
     from _kit import jsonio, tracker

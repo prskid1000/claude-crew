@@ -358,6 +358,10 @@ def test_check_kit_stack_found_without_stack_file(tmp_path):
     (tmp_path / 'kitlib' / 'tests' / 'pytest.ini').write_text('[pytest]\n')
     hit = ks(str(tmp_path / 'kitlib'))
     assert hit['stack'] == 'kit' and hit['dir'] == str(tmp_path) and '-m pytest' in hit['commands']['test']
+    pb = kitfn('crafty.lib.check', 'path_builds', 'crafty')   # repos[].builds: a run joins -Step build when its glob matches a change
+    conf = {'builds': [{'glob': 'ui/projects/site-*/**', 'run': 'yarn build-site'}, {'glob': 'api/**', 'run': 'mvn x'}]}
+    ck = lambda *fs: {'repo': lambda: {'top': str(tmp_path), 'conf': conf}, 'changed': lambda: [str(tmp_path / f) for f in fs]}
+    assert pb(ck('ui/projects/site-renderer/a/site-render.css')) == ['yarn build-site'] and pb(ck('ui/src/app.ts')) == []
 
 
 def test_gate_runs(module_kit, tmp_path, monkeypatch):
