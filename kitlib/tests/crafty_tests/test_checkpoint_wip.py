@@ -100,12 +100,13 @@ def test_wip_snapshot_kit_org_terms(kit_env, tmp_path, monkeypatch):
 
 
 def test_prepush_scans_commits_a_stale_remote_ref_holds(kit_env, tmp_path):
+    """push_revs lists commits a stale remote-tracking ref still holds; an update lists only commits past the remote sha."""
     from bossy.lib.kit_admin import commit_org_terms, push_revs
     d, o = _repo(tmp_path, 'kit/x')
     head = _commit(d, 'feat: org', **{'c.txt': 'for AcmeCorp only'})
     git(d, 'push', '-q', 'origin', 'kit/x')
     git(o, 'branch', '-q', '-D', 'kit/x')   # gone upstream; the local origin/kit/x still holds it
-    assert not git(d, 'rev-list', head, '--not', '--remotes').stdout.strip()   # the old scan saw nothing
+    assert not git(d, 'rev-list', head, '--not', '--remotes').stdout.strip()
     revs = push_revs([{'lsha': head}], 'origin', root=str(d))
     assert revs == [head] and commit_org_terms(revs, ['acmecorp'], root=str(d))
     assert push_revs([{'lsha': head}], 'https://h/x', root=str(d)) == [head]   # a URL remote: origin/main

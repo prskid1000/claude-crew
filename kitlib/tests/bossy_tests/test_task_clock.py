@@ -161,7 +161,8 @@ def test_wave_brief_split(module_kit, tmp_path):
     assert ' '.join(got) == 'True/False True/False False/True False/True True/False True/False'
 
 
-def test_wave_order_contract_never_closes_a_cycle(capsys):   # briefy-52 2026-12-09: a shared tool name drew a false cycle
+def test_wave_order_contract_never_closes_a_cycle(capsys):
+    """A contract consumer that would close a cycle is skipped with a warning; waves follow dependsOn."""
     import ast, re, sys
     src = open(osp.join(osp.dirname(__file__), '..', '..', 'crafty', 'devtools_render.py'), encoding='utf-8').read()
     ns = {'re': re, 'sys': sys}
@@ -182,7 +183,8 @@ def test_track_dead_hold(kit_env):
     assert finished() is not None and track_add is not None   # the journal set-up comes with the bossy track port (the old script 'dead-hold' block)
 
 
-def test_track_pending_ask_holds_rearm():   # lesson 2026-12-05: an MR auto-merged while a scope ask on it was pending
+def test_pending_ask_finds_an_open_ask_by_task_or_mr():
+    """An MR's pending ask matches by its task or its MR; answered asks are skipped."""
     from bossy.lib.track import _Track
     pa = _Track.pending_ask
     tr = {'tasks': {'T1': {'task': 'T1', 'mrs': ['grp/web!7']}}}

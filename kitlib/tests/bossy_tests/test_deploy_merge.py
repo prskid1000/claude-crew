@@ -1,5 +1,4 @@
-"""deploy merge (bossy/lib/deploy_merge.py): the MR title on every path; a resumed, resolved worktree opens its deploy MR (2026-12-04:
-lib/deploy_merge.py crashed on the unset template there and the MR was opened by hand). Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploy-merge. Exit codes: pytest's (0 pass, 1 a test failed).
+"""deploy merge (bossy/lib/deploy_merge.py): the MR title on every path; a resumed, resolved worktree opens its deploy MR. Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploy-merge. Exit codes: pytest's (0 pass, 1 a test failed).
 Folder bossy_tests: a kitlib/tests/bossy folder shadows the skills/bossy package under --import-mode=importlib."""
 import pytest
 
@@ -32,6 +31,7 @@ def test_prose_ok_is_its_own_flag(kit_env):
 
 
 def test_resume_opens_the_mr(kit_env, monkeypatch, capsys):
+    """A resumed, resolved deploy worktree opens its deploy MR under the default title."""
     from bossy.lib import deploy_merge as dm, util
     calls = []
 
@@ -49,7 +49,7 @@ def test_resume_opens_the_mr(kit_env, monkeypatch, capsys):
 
 
 def test_merge_reuses_its_clean_worktree(kit_env, monkeypatch, tmp_path):
-    """An earlier merge's clean worktree on the deploy branch is reset, never checked out anew (0.6 GB a deploy, 2026-12-08); dirty or own commits: not reused."""
+    """An earlier merge's clean worktree on the deploy branch is reset, never checked out anew; dirty or own commits: not reused."""
     from bossy.lib import deploy_merge as dm, util
     seen, state = [], {'status': '', 'own': '0'}
 
@@ -69,7 +69,7 @@ def test_merge_reuses_its_clean_worktree(kit_env, monkeypatch, tmp_path):
 
 
 def test_pushed_merge_is_reused_not_refused(kit_env, monkeypatch, tmp_path):
-    """A squash-merged deploy (its commit on origin/<br>, not in origin/<to>) is reset, never REFUSED; an unpushed resolution still is (revy F1)."""
+    """A squash-merged deploy (its commit on origin/<br>, not in origin/<to>) is reset, never REFUSED; an unpushed resolution still is."""
     from bossy.lib import deploy_merge as dm, util
     pushed = {'v': '0'}
 
@@ -99,7 +99,7 @@ def test_schedule_manual_target_gates_nothing(kit_env, kit_conf, capsys):
 
 
 def test_plan_lists_riding_mrs_tracked_or_not(kit_env, monkeypatch):
-    """deploy plan riding (opsy 2026-12-09): every MR of the first-parent log between the deploy branch and the pin, tracked or not."""
+    """deploy plan riding: every MR of the first-parent log between the deploy branch and the pin, tracked or not."""
     from bossy.lib import deploys, util
     seen = []
     log = ('\x1eMerge branch \'fix-totals\' into \'main\'\n\nfix: totals (#34)\n\nCloses #34\n\nSee merge request grp/svc!12\n'
@@ -157,7 +157,7 @@ def test_ssh_deploy_run_times_itself(kit_env, monkeypatch):
 
 
 def test_wait_backoff_takes_a_datetime_end(monkeypatch):
-    """deploy watch passed a datetime end: 'datetime minus float' (process_gates.wait_backoff); both forms sleep bounded."""
+    """wait_backoff takes the end as a datetime or an epoch float; each sleep stays bounded."""
     import datetime, time
     from crafty.lib import process_gates as pg
     slept = []
@@ -170,7 +170,7 @@ def test_wait_backoff_takes_a_datetime_end(monkeypatch):
 
 
 def test_merge_waits_until_mergeable(kit_env, monkeypatch, capsys):
-    """A fresh deploy MR is merged only once the host has computed mergeability; merging first printed FAILED (2026-11-13)."""
+    """A fresh deploy MR is merged only once the host has computed mergeability."""
     from bossy.lib import deploy_merge as dm
     from crafty.lib import process_gates as pg
     reads, calls = iter(['checking', 'unchecked', 'mergeable']), []
@@ -251,7 +251,7 @@ def failed_task(kit_env, monkeypatch):
 
 
 def test_failed_task_follows_its_fix_mrs(failed_task):
-    """2026-12-09: failed-testing tasks sat in 'failed testing' after their fix MRs merged; old merged MRs alone never promote it."""
+    """A failed-testing task follows its fix MRs: none marked: stays; one open: review; all merged: promoted; old merged MRs alone never promote it."""
     from _kit import jsonio
     from bossy.lib import track
     st, mrs, sets = failed_task
@@ -287,7 +287,7 @@ def test_area_items_reach_every_task(kit_env, monkeypatch):
 
 
 def test_area_mr_tracks_under_every_item_task(failed_task):
-    """2026-12-09: an area MR on the parent's branch carried a subtask's item; the MR now tracks under each task its area carries."""
+    """An area MR tracks under every task its area's items name, once."""
     import json, os.path as osp
     from _kit import jsonio, paths
     from bossy.lib import track

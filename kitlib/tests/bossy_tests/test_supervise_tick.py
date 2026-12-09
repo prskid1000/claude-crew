@@ -377,7 +377,8 @@ def test_train_push_retries_a_network_error_only(kit_env, monkeypatch, err, call
     assert len(seen) == calls and r.code == code and waits == list(ka.PUSH_BACKOFF_SEC[:calls - 1])
 
 
-def test_train_carries_a_boarded_impact_ok(kit_env, monkeypatch):   # kitty-split-6: KIT_IMPACT_OK stayed in the boarding shell
+def test_train_carries_a_boarded_impact_ok(kit_env, monkeypatch):
+    """A boarded impactOk rides its own train and reaches the push as KIT_IMPACT_OK."""
     from types import SimpleNamespace as NS
     from bossy.lib import kit_admin as ka
     kept = [{'branch': 'kit/a', 'files': ['a.py']}, {'branch': 'kit/b', 'files': ['b.py'], 'impactOk': 'dec-1'}]

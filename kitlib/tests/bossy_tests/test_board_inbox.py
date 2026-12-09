@@ -62,7 +62,8 @@ def test_paused_wait_renders_paused():   # _kit/status.py status_cells: the row 
     assert [c['state'] for c in status.status_cells(rows)] == ['STUCK (no progress seen)', 'PAUSED: emulators off', 'PAUSED: owner pause']
 
 
-def test_emit_into_a_closed_pipe_exits_0(monkeypatch):   # retro tidy-20: decide list | head raised BrokenPipeError
+def test_emit_into_a_closed_pipe_exits_0(monkeypatch):
+    """emit into a reader that closed the pipe exits 0 without a traceback."""
     import builtins
     from bossy.lib import util
     monkeypatch.setattr(builtins, 'print', lambda *a, **k: (_ for _ in ()).throw(BrokenPipeError()))

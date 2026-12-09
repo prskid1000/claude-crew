@@ -6,7 +6,7 @@ import os.path as osp
 import pytest
 
 from conftest import copy_kit
-from helpers import entry, get_json, git, kit_import_path, kitfn, save_git_repo, set_json
+from helpers import entry, get_json, git, kitfn, save_git_repo, set_json
 
 
 def local_cfg(kit, obj):
@@ -54,7 +54,8 @@ def test_guard_runtime_root_files(module_kit):
     assert ' '.join(got) == 'True True True False False False True True True False True True'
 
 
-def test_guard_main_checkout_edit(module_kit, tmp_path):   # lesson 2026-12-05: a crew agent edited a main checkout before its lease
+def test_guard_denies_agent_edit_in_main_checkout(module_kit, tmp_path):
+    """A crew agent's Edit in a repo's main checkout is denied until it leases a worktree; the main session passes."""
     mc = tmp_path / 'app'
     git(tmp_path, 'init', '-q', '-b', 'main', str(mc))
     (mc / 'a.ts').write_text('x\n')
@@ -67,12 +68,14 @@ def test_guard_main_checkout_edit(module_kit, tmp_path):   # lesson 2026-12-05: 
     assert got == ['True', 'False']
 
 
-def test_guard_wt_new_of_the_kit_skips_the_pool_rule():   # tidy-21: `wt new -Repo .claude` was denied (pool) though the kit has no pool
+def test_guard_wt_new_of_the_kit_skips_the_pool_rule():
+    """The kit repo (.claude, any slash or case) is exempt from the worktree pool rule; other repos are not."""
     from crafty.lib import guard
     assert guard._is_kit_repo('.claude', '/w/.claude') and guard._is_kit_repo('C:\\w\\.claude\\', '/w/.claude') and not guard._is_kit_repo('app', '/w/.claude')
 
 
-def test_guard_reviewer_impact_no_receipt(module_kit):   # lesson 2026-12-06: revy's flow --impact wrote the author's branch receipt
+def test_guard_reviewer_impact_no_receipt(module_kit):
+    """The guard appends --no-receipt to every flow --impact a revy agent runs, never to other agents' calls."""
     c = 'python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/a.py 2>&1 && python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/b.py'
     hk = lambda at: json.dumps({'tool_name': 'Bash', 'cwd': module_kit, 'tool_input': {'command': c}, **at})
     got = crafty(module_kit, 'guard', '-Json', hk({'agent_type': 'revy'})).out
@@ -156,7 +159,8 @@ def test_wt_commit_secret_and_env(module_kit, outer):
     assert (outer / 'strict.txt').read_text().strip() == '1'
 
 
-def test_commitlint_module_prefix(tmp_path):   # retro tidy-22: a hook with `|| true` let a subject without the module prefix in
+def test_commitlint_module_prefix(tmp_path):
+    """commitlint_why returns the repo commitlint's rejection for a subject without an allowed module prefix, '' for an accepted one."""
     why = kitfn('crafty.lib.process_gates', 'commitlint_why', 'crafty')
     (tmp_path / 'commitlint.config.js').write_text('module.exports = {};\n')
     b = tmp_path / 'node_modules' / '.bin'
@@ -333,7 +337,7 @@ def test_observations_step_hours(module_kit, tmp_path):
 
 
 def test_sweep_keeps_the_deploy_merge_worktree(tmp_path, monkeypatch):
-    """kit_sweep: a clean idle deploymerge-* stays for the next merge's reset (a new checkout rewrote 0.6 GB a deploy, 2026-12-08)."""
+    """kit_sweep keeps a clean idle deploymerge-* worktree for the next merge's reset."""
     from crafty.lib import wt_pool as P
     repo, root = tmp_path / 'repo', tmp_path / 'wt'
     git(tmp_path, 'init', '-q', '-b', 'main', str(repo))
@@ -347,7 +351,8 @@ def test_sweep_keeps_the_deploy_merge_worktree(tmp_path, monkeypatch):
 
 
 # ---- gate / check
-def test_check_kit_stack(tmp_path):   # retro tidy-22: check refused a kit worktree (no .claude-stack.json)
+def test_check_kit_stack_found_without_stack_file(tmp_path):
+    """A kit worktree without .claude-stack.json resolves to the kit stack with a pytest test command."""
     ks = kitfn('crafty.lib.check', 'kit_stack', 'crafty')
     (tmp_path / 'kitlib' / 'tests').mkdir(parents=True)
     (tmp_path / 'kitlib' / 'tests' / 'pytest.ini').write_text('[pytest]\n')
@@ -560,19 +565,6 @@ def test_video_stt_flags_golden(kit_env, monkeypatch):
     assert video.evidence('stt', 'k2') == '{}'
     assert seen == [('k1', 5.0, 'a1', True), ('k2', 30.0, os.environ.get('CLAUDE_AGENT') or 'main', False)]
     assert video.evidence('stt', '') == 2
-
-
-def test_flat_cfg_dir_legacy_fallback(tmp_path):
-    """eslint cwd: the nearest folder with an eslint.config.* up to the root; a legacy .eslintrc-only tree falls back to the install's cwd."""
-    kit_import_path('crafty')
-    import lint_changed
-    root = tmp_path / 'repo'
-    (root / 'web' / 'src').mkdir(parents=True)
-    (root / 'old' / 'src').mkdir(parents=True)
-    (root / 'web' / 'eslint.config.js').write_text('export default []')
-    (root / 'old' / '.eslintrc.json').write_text('{}')
-    assert lint_changed.flat_cfg_dir(str(root), 'web/src/a.ts', 'DFLT') == str(root / 'web')
-    assert lint_changed.flat_cfg_dir(str(root), 'old/src/a.ts', 'DFLT') == 'DFLT'
 
 
 def test_java_inc_conf_reads_the_repo_entry_not_the_slot_folder(tmp_path):

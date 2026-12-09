@@ -31,14 +31,8 @@ def test_whole_reread_noted_then_denied_ranged_passes(tmp_path, monkeypatch):
     assert guard_client.read_rule({'file_path': str(f)}, 'w2') is None   # another agent's count is its own
     monkeypatch.setattr(guard_client, 'param', lambda k: 1.2 if k == 'usage.context.rereadWatch' else 0)
     assert 'whole Read 2' in guard_client.read_rule({'file_path': str(f)}, 'w2')   # a low learned value: still a note, never a deny before the 3rd
-
-
-def test_open_ended_reads_count_per_offset(tmp_path, monkeypatch):
-    """supervise 2026-12-09: checky agents polled a task .output 3-8x with offset 1 and no limit (counted as a range, never denied)."""
-    monkeypatch.setattr(guard_client, 'cache_dir', lambda: str(tmp_path / 'cache'))
     monkeypatch.setattr(guard_client, 'param', lambda k: 3 if k == 'usage.context.rereadWatch' else 0)
-    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
-    f = tmp_path / 'b1.output'
+    f = tmp_path / 'b1.output'   # open-ended reads count per offset
     f.write_text('a\nb\nc\n', encoding='utf-8')
     assert guard_client.read_rule({'file_path': str(f), 'offset': 1}, 'w1') is None
     assert 'whole Read 2' in guard_client.read_rule({'file_path': str(f)}, 'w1')   # offset 1, no limit = whole
@@ -50,7 +44,7 @@ def test_open_ended_reads_count_per_offset(tmp_path, monkeypatch):
 
 
 def test_unchanged_image_one_more_look_with_limit(tmp_path, monkeypatch):
-    """supervise 2026-12-09: 3 checky agents re-read one unchanged screenshot 3-5x, each with limit: 1 (once a free pass)."""
+    """An unchanged image allows one more Read with limit: 1, then denies; a new capture resets the count."""
     monkeypatch.setattr(guard_client, 'cache_dir', lambda: str(tmp_path / 'cache'))
     monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
     shot = tmp_path / 's.png'

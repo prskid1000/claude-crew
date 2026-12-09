@@ -57,6 +57,7 @@ def _obs(e):
 
 
 def test_registry_defaults_and_pins(pk):
+    """Registry defaults win over call-site literals; a call default covers only unregistered keys."""
     assert pk.param('supervise.stuckMinutes') == 20
     assert pk.param('logs.keepDays', None, 'signals') == 30
     assert pk.param('no.such.key') is None
@@ -65,8 +66,7 @@ def test_registry_defaults_and_pins(pk):
     k99 = ['tidy.windowDays', 'tidy.judgeMinutes', 'storage.dbDownRetryMinutes', 'storage.dbFastMinutes',
            'storage.dbSlowMinutes', 'storage.rescueEveryMinutes', 'storage.topCacheMinutes', 'gate.heapMinGB', 'flow.gitTimeoutSec']
     assert [pk.param(k) for k in k99] == [14, 3, 5, 5, 15, 10, 5, 4, 20]
-    assert pk.param('similarity.wordOverlap', None, 'regression') == 0.4   # was tidy.regressionSimilarity
-    # audit P1: the registry default beats a call-site literal; the call default only covers an unregistered key
+    assert pk.param('similarity.wordOverlap', None, 'regression') == 0.4   # merged similarity key
     assert pk.param('supervise.stuckMinutes', 0) == 20
     assert pk.param('no.such.key', 7) == 7
 
@@ -330,6 +330,9 @@ def test_no_mrs():
            no_mrs(s, rs[:1], 'build:W2', r1, 'not done', {'tasks': {'T9': {'mrs': ['web!5']}}}), no_mrs(s, rs[:1], 'build:W2', r1, 'shipped', tk),
            no_mrs(s, rs[:1], 'build:W2', r1, 'not done', {'tasks': {'T9': {'done': True, 'mrs': ['web!5']}}})]
     assert [bool(x) for x in got] == [False, True, False, False, True]
+    r9 = {'mrs': [], 'done': ['T9'], 'worktrees': ['D:/w/x-web']}
+    assert no_mrs([], [], 'build:T9', r9, 'not done', tracking={'tasks': {'T9': {'done': False, 'mrs': ['web!12']}}}) is False
+    assert no_mrs([], [], 'build:T9', r9, 'not done', tracking={'tasks': {'T9': [{'done': True, 'mrs': ['web!12']}]}}) is True
 
 
 # ---- merged settings (owner 2026-12-04 "similar settings can be also merged"): each reader keeps its value

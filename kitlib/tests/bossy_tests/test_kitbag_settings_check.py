@@ -227,8 +227,8 @@ def test_s2_testy_first_step(s2):
     pytest.xfail('awaiting refs porter: a Python Invoke-Js (workflow sim prelude) for workflows/*.js')
 
 
-# ---- finalize -Check faults (2026-12-02): every over-long sentence in one run, not one per run
-def test_prose_two_sentences(tmp_path):
+# ---- prose: every over-long sentence in one run
+def test_prose_reports_every_over_long_sentence(tmp_path):
     long_ = ' '.join(['word'] * 30)
     md = tmp_path / 'sc-doc.md'
     md.write_text(f'setup: none\n\n{long_} one.\n\n{long_} two.\n')
@@ -237,7 +237,8 @@ def test_prose_two_sentences(tmp_path):
     assert len(re.findall('a sentence of 31 words', r.stdout + r.stderr)) == 2
 
 
-def test_prose_forget_hint_skips_value_flags(monkeypatch):   # kitty-simplify F8: `prose --target t f.md` planned `t`
+def test_prose_forget_hint_skips_value_flags(monkeypatch):
+    """prose-forget: value flags (--target, --fit) are skipped; only the file is planned."""
     kit_import_path('bossy')
     import kitbag
     fg, seen = kitbag.plugin('forget'), []
@@ -296,21 +297,6 @@ def test_key_readers_bare_quoted_word_is_no_read(tmp_path):
     assert got == {'supervise.publish': '', 'supervise.output': 'kitlib/b/y.py:2'}, got
 
 
-def test_key_readers_dynamic_prefix_and_family(tmp_path):
-    """key_readers prefilter still catches dynamic prefix reads (prefix.{x}) and middle-hole templates when the tail word is absent."""
-    files = {'kitlib/a/dyn.py': "x = cfg(f'check.{k}')\n",
-             'kitlib/b/hole.py': "y = cfg(f'docs.{k}.code')\n",
-             'kitlib/c/miss.py': "check = 1\nother = 'else'\n"}
-    for rel, text in files.items():
-        os.makedirs(osp.dirname(osp.join(tmp_path, rel)), exist_ok=True)
-        with open(osp.join(tmp_path, rel), 'w', encoding='utf-8') as fh:
-            fh.write(text)
-    kit_import_path('bossy')
-    import kitbag
-    got = kitbag.plugin('settings').key_readers(str(tmp_path), ['check.waitSec', 'docs.api.code', 'check.nope'], list(files))
-    assert got == {'check.waitSec': 'kitlib/a/dyn.py:1', 'docs.api.code': 'kitlib/b/hole.py:1', 'check.nope': 'kitlib/a/dyn.py:1'}, got
-
-
 def test_explain_map_merges_over_kit(kit_env):
     """explain shows a merged map for a key its reader merges (budget.prices), the layer's own value for any other."""
     set_json(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), {'budget': {'prices': {'fable-5-2': [8, 40, 0.2, 10]}}})
@@ -361,6 +347,7 @@ def test_key_readers_index_forms(tmp_path):
     """_build_reader_index + key_readers match quoted keys, member chains, index pairs, .get() chains, template middles, dynamic prefixes, and weak reads."""
     files = {
         'kitlib/a.py': "x = cfg.get('alpha').get('beta')\ny = c['gamma']['delta']\nz = obj.eps\nf'dyn.{k}'\n'docs.{x}.code'\n'weakName'\n",
+        'kitlib/c/miss.py': "check = 1\nother = 'else'\n",   # a bare section word is no read
     }
     for rel, text in files.items():
         os.makedirs(osp.dirname(osp.join(tmp_path, rel)), exist_ok=True)
@@ -369,8 +356,9 @@ def test_key_readers_index_forms(tmp_path):
     kit_import_path('bossy')
     import kitbag
     ks = kitbag.plugin('settings')
-    got = ks.key_readers(str(tmp_path), ['alpha.beta', 'gamma.delta', 'obj.eps', 'dyn.sub', 'docs.api.code', 'obj.weakName', 'never.seen'], list(files))
+    got = ks.key_readers(str(tmp_path), ['alpha.beta', 'gamma.delta', 'obj.eps', 'dyn.sub', 'docs.api.code', 'obj.weakName', 'never.seen', 'check.waitSec', 'check.nope'], list(files))
     assert got == {
         'alpha.beta': 'kitlib/a.py:1', 'gamma.delta': 'kitlib/a.py:2', 'obj.eps': 'kitlib/a.py:3',
         'dyn.sub': 'kitlib/a.py:4', 'docs.api.code': 'kitlib/a.py:5', 'obj.weakName': 'kitlib/a.py:6', 'never.seen': '',
+        'check.waitSec': '', 'check.nope': '',
     }

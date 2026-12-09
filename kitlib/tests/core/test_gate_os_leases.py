@@ -54,7 +54,8 @@ def test_gate_locks_and_gpu_state(kit_env):
     assert len(jsonio.read_json(f)['leases']) == 1 and gate.gpu_holders(s) == []   # gpu.exclusive unset: none
 
 
-def test_use_lock_waiter_keeps_its_queue_slot(kit_env, monkeypatch):   # re-appended each tick, the queue file was rewritten each tick
+def test_use_lock_waiter_keeps_its_queue_slot(kit_env, monkeypatch):
+    """A waiting use_lock holds one queue slot behind earlier waiters and leaves the queue at its wait cap."""
     from crafty.lib import check
     held = {'lock': 'db', 'holder': 'h', 'pid': os.getpid(), 'at': paths.kit_stamp()}
     jsonio.write_atomic(gate.lock_file(), json.dumps({'held': {'db': held}, 'waiting': []}))

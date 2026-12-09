@@ -15,8 +15,9 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L25-127 store · L129-328 stability · L330-420 record · L422-585 audit · L587-983 policy ·
-  L985-1004 lint TEST-REAL (owner 2026-12-04) · L1006-1099 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L26-128 store · L130-329 stability · L331-421 record · L423-586 audit · L588-984 policy ·
+  L986-1000 lint TEST-REAL (owner 2026-12-04) · L1002-1020 lint TEST-BUGNAME (owner 2026-12-09) ·
+  L1022-1118 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, contextlib, datetime, hashlib, io, json, os, re, statistics, sys, tokenize
 import os.path as osp
@@ -998,6 +999,21 @@ def unmarked_real_tests(src):
     return {n.name: n.lineno for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_') and not real(n.decorator_list)
             and ({a.arg for a in n.args.args} & REAL_FIXTURES or any(isinstance(c, ast.Call) and getattr(c.func, 'id', '') == 'entry' for c in ast.walk(n)))}
 
+# ---- lint TEST-BUGNAME (owner 2026-12-09): kit tests cover features and their cases, never one test per bug (AGENTS.md "Corrections")
+BUG_NAME = re.compile(r'(?:^|_)(?:regression|regress|hotfix|bugfix|incident|ticket|issue|bug_?\d+|fix_?\d+|20\d\d|\d{3,})(?:_|$)')
+BUG_DOC = re.compile(r'^(?:(?:faults|supervise|retro|incident)\s+)?20\d\d-\d\d-\d\d\b|^[\w-]+-\d+(?:\s+[A-Z]\d+)?\s*[:(]')   # an incident date or run id leads it
+
+def bug_named_tests(src):
+    """{test name: line}: module-level tests named for one bug (regression / issue / ticket words, ids, dates) or whose docstring
+    opens with an incident date or run id ('2026-12-08: ...', 'faults 2026-12-08: ...'); an 'owner <date>' spec citation is fine."""
+    import ast
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return {}
+    return {n.name: n.lineno for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')
+            and (BUG_NAME.search(n.name[5:]) or BUG_DOC.search(ast.get_docstring(n) or ''))}
+
 def extended_areas(runner_text):
     """The area names of kit_tests.py's EXTENDED tuple."""
     m = re.search(r'(?m)^EXTENDED = \(([^)]*)\)', runner_text)
@@ -1043,12 +1059,15 @@ def prefix_problems(files, texts, runner_text=''):
     return out
 
 def lint_hook(k, problems, flags):
-    """NAME-TESTPREFIX and TEST-REAL on every test file (every existing wiring test carries its mark since kitty-test-std)."""
+    """NAME-TESTPREFIX, TEST-REAL and TEST-BUGNAME on every test file (every existing wiring test carries its mark since kitty-test-std)."""
     problems += prefix_problems(k.files, k.texts, k.texts.get('kitlib/tests/kit_tests.py') or '')
     for f in sorted(x for x in k.files if re.match(r'kitlib/tests/(.+/)?test_[^/]+\.py$', x)):
         problems += [('TEST-REAL', f'{f}:{ln}', f'{name} uses run / cli / entry / git_kit / mysqld without @pytest.mark.real: make it an in-process '
                       'fake test (kit_env, fake_exe, fake_tracker, fake_host) or mark it real (kitlib/tests/conftest.py header)')
                      for name, ln in unmarked_real_tests(k.texts.get(f) or '').items()]
+        problems += [('TEST-BUGNAME', f'{f}:{ln}', f'{name} is named or described for one bug: fold its case into the feature\'s test under a '
+                      'behaviour name, or drop it when another test covers it (AGENTS.md "Corrections")')
+                     for name, ln in bug_named_tests(k.texts.get(f) or '').items()]
 
 # ---- command
 def cmd_tests(a):

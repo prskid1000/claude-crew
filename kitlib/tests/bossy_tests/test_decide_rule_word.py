@@ -42,7 +42,7 @@ def test_rule_word_only_for_proof_and_its_item(waiver, check):
     did = re.search(r'RECORDED (\S+) ', _text(call('record', '-Rule', rid, '-Item', 'area-a', '-NoPublish'))).group(1)
     r = call('check', '-Id', did, *check)
     assert r.returncode == 1 and not _text(r).startswith('WORD ')
-    assert '-Gate' in check or 'standing-rule answer under gate proof' in _text(r)   # lesson 2026-12-05: NO-WORD names the record's gate
+    assert '-Gate' in check or 'standing-rule answer under gate proof' in _text(r)   # NO-WORD names the record's gate
 
 
 @pytest.mark.parametrize('args', [('-Rule', 'rule-nope', '-Item', 'area-a'), ('-Item', 'area-a', '-Gate', 'deploy'), ('-Item', 'area-a', '-Gate', 'scope'),
@@ -53,14 +53,11 @@ def test_rule_record_refuses(waiver, args):
     assert r.returncode == 1 and _text(r).startswith('REFUSED decide record: -Rule'), _text(r)
 
 
-def test_workflow_config_names_the_rule(kit_env, kit_conf):
-    from bossy.lib import usage
+def test_workflow_config_names_the_rule(kit_env, kit_conf, monkeypatch):
+    from bossy.lib import decide, outcomes, usage
     kit_conf({'steps': {'buildy': {'localWaiverRule': 'rule-x'}}})
     assert usage.workflow_config({}, 'buildy.js').get('localWaiverRule') == 'rule-x' and 'localWaiverRule' not in usage.workflow_config({}, 'testy.js')
-
-
-def test_unset_key_takes_approved_local_waiver_rules(kit_env, kit_conf, monkeypatch):   # 2026-12-09: key unset, website items held on NO-WORD
-    from bossy.lib import decide, outcomes, usage
+    # key unset: approved auto rules that waive the local proof
     rules = [{'id': 'rule-env', 'status': 'approved', 'auto': True, 'question': 'Local env / screen tests today?', 'answer': 'waive local tests, merge on unit tests + review'},
              {'id': 'rule-guide', 'status': 'approved', 'auto': False, 'question': 'waive local loop', 'answer': 'yes'},
              {'id': 'rule-deploy', 'status': 'approved', 'auto': True, 'question': 'Waive the local check and deploy to prod?', 'answer': 'yes'},
@@ -105,7 +102,7 @@ CASES = [   # (case, held, the decide calls in order)
      ['decide check -Gate proof', 'decide record -Rule rule-x', 'decide check -Id dec-made-1']),
     ({'lt': {**NONE, 'decisionId': 'dec-wrong'}, 'CFG': {'localWaiverRule': 'rule-x'}, 'words': {'ok': ['dec-made-1'], 'record': 'RECORDED dec-made-1 (proof area-a)'}}, False,
      ['decide check -Id dec-wrong', 'decide check -Id dec-wrong', 'decide check -Gate proof', 'decide record -Rule rule-x', 'decide check -Id dec-made-1']),
-    # a gateless ask (dec-waive-local-99) passes only as a waiver: its question waives the loop, its answer is no 'B'
+    # a gateless ask passes only as a waiver: its question waives the loop, its answer is no 'B'
     ({'lt': {**NONE, 'decisionId': 'dec-ask-1'}, 'words': {'ok': ['dec-ask-1'], 'ask': ['dec-ask-1'], 'idQ': 'Waive the local screen check?', 'idAns': 'A: yes, waive'}}, False,
      ['decide check -Id dec-ask-1', 'decide check -Id dec-ask-1']),
     ({'lt': {**NONE, 'decisionId': 'dec-ask-1'}, 'words': {'ok': ['dec-ask-1'], 'ask': ['dec-ask-1'], 'idQ': 'Which UI?', 'idAns': 'A: new UI'}}, True,
@@ -113,10 +110,10 @@ CASES = [   # (case, held, the decide calls in order)
     ({'lt': {**NONE, 'decisionId': 'dec-ask-1'}, 'words': {'ok': ['dec-ask-1'], 'ask': ['dec-ask-1'], 'idQ': 'Waive the local screen check?', 'idAns': 'B: run it locally'}}, True,
      ['decide check -Id dec-ask-1', 'decide check -Id dec-ask-1', 'decide check -Gate proof']),
     ({'lt': NONE, 'words': {'ok': []}}, True, ['decide check -Gate proof']),
-    # a waiver recorded on the area's task or run (dec-review-only-92) that the devy never copied: found, no rule needed
+    # a waiver recorded on the area's task or run, not copied by the devy: found, no rule needed
     ({'lt': NONE, 'words': {'ok': ['dec-found-1'], 'found': 'dec-found-1', 'q': 'Review-only finish: waive the local lane proof?'}}, False,
      ['decide check -Gate proof', 'decide check -Id dec-found-1']),
-    # another proof-gate word on the task (dec-merged-bug: a repro gate override) is no local-test waiver
+    # another proof-gate word on the task (a repro gate override) is no local-test waiver
     ({'lt': NONE, 'words': {'ok': ['dec-found-1'], 'found': 'dec-found-1', 'q': 'merged with the bug-repro gate overridden'}}, True, ['decide check -Gate proof']),
     ({'lt': NONE, 'CFG': {'localWaiverRule': 'rule-x'}, 'words': {'ok': []}}, True, ['decide check -Gate proof', 'decide record -Rule rule-x']),
     ({'lt': NONE, 'ag': {'kind': 'doc'}, 'words': {'ok': []}}, False, []),
@@ -133,7 +130,7 @@ def test_buildy_none_ids_in_turn(tmp_path):
     assert [(g['held'], g['steps']) for g in got] == [(h, s) for _, h, s in CASES]
 
 
-# fixLoop: a fix round reporting no loop keeps a NONE waiver, else gets one local round (NONE held 3 runs' MRs open); its FAIL holds
+# fixLoop: a fix round reporting no loop keeps a NONE waiver, else gets one local round; its FAIL holds
 FIX_HARNESS = HARNESS.replace("return mergeHeld(LT, AG, { mrs: [] })`",
                               "${/^const keepLocal = .*$/m.exec(src)[0]}\\n${/^const fixLoop = .*$/m.exec(src)[0]}\\n"
                               "return [(await fixLoop(AG, { mrs: [], localTest: LT }, WORDS.fix, 'Fix round')).held, R.length]`").replace(
@@ -160,7 +157,7 @@ def test_buildy_fix_round_keeps_review_verdict():
     assert [g['held'] for g in json.loads(out.stdout)] == [h for _, _, _, h in FIX_CASES]
 
 
-# waivedBlock: BLOCKED on an answered waiver word = NONE + its id, merge not held (dec-waive-local-99 held a merge, 2026-12-09)
+# waivedBlock: BLOCKED on an answered waiver word = NONE + its id, merge not held
 WAIVED_HARNESS = HARNESS.replace("return mergeHeld(LT, AG, { mrs: [] })`",
                                  "const lt = (await waivedBlock(AG, { mrs: [], localTest: LT })).localTest\\nreturn [lt.status, lt.decisionId || '', await mergeHeld(lt, AG, { mrs: [] })]`").replace(
     "fallbackOk = () => false", "fallbackOk = () => false, ltOf = (r) => r.localTest || {}")
@@ -196,7 +193,8 @@ console.log(JSON.stringify({ mrs: r.mrs.map((m) => m.url), noMr: r.noMr, logs, s
 '''
 
 
-def test_buildy_drops_a_built_branch_url_as_no_mr():   # faults 2026-12-09: github.com/origin/<branch> reached track add
+def test_buildy_drops_a_built_branch_url_as_no_mr():
+    """mrRefs: a branch URL is no MR (noMr, logged 'no MR yet'); MR URLs are trimmed; an all-valid list comes back as is."""
     import json
     import subprocess
     out = subprocess.run(['node', '-', osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js')], input=MR_HARNESS, capture_output=True, text=True, timeout=60)
@@ -213,7 +211,8 @@ def test_buildy_refuses_a_bad_waiver_id():
     assert 'localWaiver (a decide id' in bad and 'agents.a.localWaiver (a decide id' in bad and not out['calls'], out
 
 
-def test_buildy_reads_args_file_alone():   # tidy-22: {argsFile} alone was refused
+def test_buildy_reads_its_args_from_an_args_file():
+    """args {argsFile} alone: its JSON is read and checked; an unreadable file is an error naming it."""
     from helpers import run_workflow
     body = {'brief': 'b.md', 'mandate': ['m'], 'agents': [{'id': 'a', 'items': 'T-1', 'localWaiver': 'nope'}]}
     out = run_workflow('buildy.js', {'argsFile': 'w/a.json'}, {'read-args': {'ok': True, 'output': '```json\n' + json.dumps(body, indent=1) + '\n```'}})
@@ -237,7 +236,7 @@ def test_deploy_word_serves_one_deploy_session(kit_env, kit_conf, capsys):
 
 
 def test_withdrawn_or_negative_deploy_word_is_no_word(kit_env, kit_conf, capsys):
-    """2026-12-08 dec-deploy-23: a 'no stop' record printed WORD. A no outranks the older yes, withdraw ends a yes, a take-back text is refused."""
+    """A no outranks an older yes, a hold is no word, only a person's withdraw ends a yes, a take-back text is refused; a plan 'no, X' is a choice."""
     from bossy.lib.decide import decide
     kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'env-a'}]}]})
     rec = lambda ans: decide('record', gate='deploy', item='env-a', question='Deploy env-a?', answer=ans, source='chat', by='owner', no_publish=True)
@@ -260,7 +259,7 @@ def test_withdrawn_or_negative_deploy_word_is_no_word(kit_env, kit_conf, capsys)
 
 
 WAIT_Q = 'wait for the web e2e job before recording and moving tasks to inTest?'
-@pytest.mark.parametrize('ans, gate, q, neg', [   # 2026-12-09 dec-staging-wait: "no need (owner ...): record now" was stored as a no
+@pytest.mark.parametrize('ans, gate, q, neg', [
     ('no need (owner 2026-12-09): record now, move the DEPLOYED tasks to inTest', 'deploy', WAIT_Q, ''), ('no problem, go', 'merge', '', ''),
     ('no worries', 'deploy', '', ''), ('no issue with it', 'merge', '', ''), ('no wait, record now', 'deploy', WAIT_Q, ''), ('no need to wait', 'deploy', '', ''),
     ('no', 'deploy', '', 'no'), ('no, hold it', 'merge', '', 'no'), ('no need to deploy', 'deploy', WAIT_Q, 'no'), ('no problem, but hold the web part', 'deploy', '', 'no'),
@@ -268,6 +267,7 @@ WAIT_Q = 'wait for the web e2e job before recording and moving tasks to inTest?'
     ('no wait, not that one', 'deploy', WAIT_Q, 'no'), ('no problem with the code, do not merge', 'merge', '', 'no'), ('No need - leave it', 'close', WAIT_Q, 'no'),
     ('no need', 'merge', 'Merge it before the release freeze?', 'no')])
 def test_no_need_phrases_are_a_go(kit_env, ans, gate, q, neg):
+    """decide._negative: 'no need / no problem / no wait' phrases are a go unless the rest of the answer holds or refuses."""
     from bossy.lib import decide
     assert decide._negative({'gate': gate, 'answer': ans, 'question': q}) == neg
 
@@ -276,19 +276,10 @@ def test_target_trigger_key_auto_and_its_holds(kit_env, kit_conf, capsys):
     """Owner 2026-12-08: deploy.triggers auto beats deploy.trigger ask for its targets; a shared target stays ask; a recorded hold beats auto."""
     from bossy.lib.decide import decide
     kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto'}},
-              'repos': [{'name': 'svc', 'deploys': [{'target': 'solo'}, {'target': 'shared'}]}, {'name': 'web', 'deploys': [{'target': 'shared'}]}]})
+              'repos': [{'name': 'svc', 'deploys': [{'target': 'solo'}, {'target': 'shared'}]}, {'name': 'web', 'deploys': [{'target': 'shared'}, {'target': 'askenv'}]}]})
     assert decide('check', gate='deploy', item='solo') == 0 and 'WORD config' in capsys.readouterr().out
     assert decide('check', gate='deploy', mrs=['g/svc!5']) == 1   # svc also deploys to the ask target shared
-    decide('record', gate='deploy', item='solo', question='Deploy solo?', answer='hold', source='chat', by='owner', no_publish=True)
-    capsys.readouterr()
-    assert decide('check', gate='deploy', item='solo') == 1 and 'WORD config' not in capsys.readouterr().out
-
-
-def test_pinned_word_never_shadows_auto(kit_env, kit_conf, capsys):
-    """2026-12-08: a word pinned to svc!1 printed WORD for a batch it did not cover, shadowing deploy.triggers auto; on an ask target it stays."""
-    from bossy.lib.decide import decide
-    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto'}},
-              'repos': [{'name': 'svc', 'deploys': [{'target': 'solo'}]}, {'name': 'web', 'deploys': [{'target': 'askenv'}]}]})
+    # a word pinned to svc!1 never shadows auto; on an ask target the pin stays
     for env in ('solo', 'askenv'):
         decide('record', gate='deploy', item=env, question=f'Deploy {env}?', answer='yes, only svc!1', source='chat', by='owner', no_publish=True)
     capsys.readouterr()
@@ -298,11 +289,14 @@ def test_pinned_word_never_shadows_auto(kit_env, kit_conf, capsys):
     decide('record', gate='deploy', item='solo', question='Deploy solo?', answer='yes but not svc!2', source='chat', by='owner', no_publish=True)
     capsys.readouterr()
     assert decide('check', gate='deploy', item='solo') == 0 and '; not svc!2 only' in capsys.readouterr().out   # an exclusion stays the limit
+    decide('record', gate='deploy', item='solo', question='Deploy solo?', answer='hold', source='chat', by='owner', no_publish=True)
+    capsys.readouterr()
+    assert decide('check', gate='deploy', item='solo') == 1 and 'WORD config' not in capsys.readouterr().out
 
 
 def test_deploy_word_on_a_target_stem_is_refused(kit_env, kit_conf, capsys):
     """decide record -Gate deploy -Item svc (repo / stem): refused naming svc-staging and svc-prod (production marked); an env outside
-    repos[].deploys passes (env-option words). 2026-12-08: a repo-stem -Item never counted for its <stem>-staging."""
+    repos[].deploys passes (env-option words)."""
     from bossy.lib.decide import decide
     kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'svc-staging'}, {'target': 'svc-prod', 'production': True}]}]})
     rec = lambda item: decide('record', gate='deploy', item=item, question='Deploy?', answer='yes', source='chat', by='owner', no_publish=True)

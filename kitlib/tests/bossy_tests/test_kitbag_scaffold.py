@@ -130,7 +130,7 @@ def test_port_target_names_a_missing_function(tmp_path):
     Path(tmp_path, 'kitlib', 'bossy', 'lib', 'usage.py').write_text('X = 1\ndef model_note():\n    pass\n', encoding='utf-8')
     src = "US = 'bossy.lib.usage'   # a comment\na = need(f'{US}:get_model_note')\nb = need('bossy.lib.usage:model_note')\nc = 'bossy.lib.usage:gone'  # ref-ok: x\n"
     assert [p[1] for p in sc.port_targets(str(tmp_path), 'skills/x.py', src)] == ['skills/x.py:2']
-    # a tuple loop, a local module variable and a def _w(name) wrapper (dash_live, supervise_resources, deploys misses)
+    # a tuple loop, a local module variable and a def _w(name) wrapper
     src = ("def _w(name):\n    return util.need(f'bossy.lib.usage:{name}')\n"
            "a, b = (need(f'bossy.lib.usage:{x}') for x in ('model_note', 'old_x'))\n"
            "def f():\n    us = 'bossy.lib.usage'\n    need(f'{us}:old_y')\n    _w('old_z')\n    _w('model_note')\n")

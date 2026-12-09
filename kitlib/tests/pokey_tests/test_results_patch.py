@@ -14,11 +14,12 @@ def _run(tmp_path):
     return str(tmp_path)
 
 
-def test_patch_refuses_cut_text_and_dropped_evidence(tmp_path):
+def test_patch_guards_text_and_evidence(tmp_path):
+    """A patch that cuts text is refused; evidence files on disk are kept, missing ones drop; force drops all."""
     rd = _run(tmp_path)
     with pytest.raises(RuntimeError, match='drop evidence or cut text'):
         results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'observed': 'list sorted'}}}))
-    # testy 2026-12-09: a workflow copy without the files finalize -FixNames added was refused (close steps failed): files on disk are kept, missing ones drop
+    # files on disk are kept, missing ones drop
     os.makedirs(tmp_path / 'T1' / 'evidence')
     (tmp_path / 'T1' / 'evidence' / 'a.png').write_bytes(b'x')
     out = results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'evidence': ['c.png']}}}))
@@ -28,10 +29,6 @@ def test_patch_refuses_cut_text_and_dropped_evidence(tmp_path):
     assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'result': 'PASS'}}}))   # an enum, not cut text
     assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'evidence': ['r.png'], 'firstAttempt': 'NOT_TESTED'}}}))   # an adopted retry
     assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'evidence': []}}, 'force': True}))
-
-
-def test_patch_file_and_prose_at_patch_time(tmp_path):   # tidy-22: long inline patches were refused (7000 chars); prose failed only at finalize
-    rd = _run(tmp_path)
     (tmp_path / 'run.json').write_text(json.dumps({'title': 'r', 'items': [{'code': 'T1', 'subtasks': []}]}), encoding='utf-8')
     pf = tmp_path / 'p.json'
     pf.write_text(json.dumps({'set': {'X3': {'observed': 'list sorted [basis] Note: audit row kept ' + 'and the row moved down one place ' * 20}}}), encoding='utf-8')
@@ -41,7 +38,8 @@ def test_patch_file_and_prose_at_patch_time(tmp_path):   # tidy-22: long inline 
         results('patch', run_dir=rd, code='T1', file=str(pf), patch='{}')
 
 
-def test_finalize_counts_what_patch_wrote(tmp_path):   # testy-intest 2026-12-09: a patched FAIL was published as failed 0, closed
+def test_finalize_counts_and_hash_follow_patched_results(tmp_path):
+    """Counts and the results hash reflect patched results; an unconfirmed FAIL counts as unproven."""
     from pokey.lib.finalize import result_counts, results_hash
     rd = _run(tmp_path)
     before = results_hash(json.loads((tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8'))['checks'])
@@ -55,14 +53,16 @@ def test_finalize_counts_what_patch_wrote(tmp_path):   # testy-intest 2026-12-09
     assert results_hash(proved) != results_hash(checks) and 'unproven' not in result_counts(proved)
 
 
-def test_bug_title_names_the_tested_task():   # T3's [Bug] read the run title's other task 'Fix OCR for demo'
+def test_bug_product_from_the_tested_task_title():
+    """A new [Bug] takes its product from the tested task, not from the run title's other task."""
     from pokey.lib.finalize import bug_product
     title = 'hm-staging: [Bug] rm-staging: Fix OCR for demo — New sale order'
     assert bug_product(['[Bug] Run Planner: associated-runs 500'], '', title) == 'Run Planner: associated-runs 500'
     assert bug_product([None], '', title) == 'rm-staging: Fix OCR for demo'
 
 
-def test_prepare_refuses_unknown_target_group(tmp_path):   # testy-17: group 'test' marked every MR NO-TARGET
+def test_prepare_refuses_unknown_target_group(tmp_path):
+    """An unknown qa.targets group is refused before any run folder is written."""
     from pokey.lib.prepare import _prepare
     job = json.dumps({'runFolder': str(tmp_path / 'testy-x'), 'target': 'no-such-group-zz', 'tasks': ['t1']})
     with pytest.raises(RuntimeError, match='no qa.targets.no-such-group-zz group'):
@@ -70,7 +70,8 @@ def test_prepare_refuses_unknown_target_group(tmp_path):   # testy-17: group 'te
     assert not (tmp_path / 'testy-x').exists()
 
 
-def test_prepare_group_resolves_by_deployment():   # testy-17: group 'test' (no rules) marked MRs live on hm-staging NO-TARGET
+def test_prepare_group_resolves_by_deployment():
+    """A deploy group resolves to the target where the MRs are deployed; local and unknown groups are not deploy groups."""
     from pokey.lib.prepare import deploy_group, live_target
     rows = {'rm-st': [{'mr': 'a!1', 'state': 'N/A', 'detail': 'n/a for rm-st'}], 'hm-st': [{'mr': 'a!1', 'state': 'DEPLOYED'}], 'x': [{'mr': 'a!1', 'state': 'NOT-DEPLOYED'}]}
     dep = lambda mrs, t: rows[t]
@@ -78,13 +79,15 @@ def test_prepare_group_resolves_by_deployment():   # testy-17: group 'test' (no 
     assert deploy_group('test') and not deploy_group('local') and not deploy_group('no-such-group-zz')
 
 
-def test_finalize_bug_area_from_tested_task():   # lessons 2026-12-02/05: a new [Bug] got no naming key
+def test_finalize_bug_area_from_tested_task():
+    """A new [Bug] takes its naming area from the first tested task that has a key."""
     from pokey.lib.finalize import key_area
     keys = {'t1': '', 't2': 'WEB-ORD-12', 't3': 'APP-KYC-4'}
     assert key_area(['t1', 't2', 't3'], keys.get) == 'WEB-ORD' and key_area(['t1', None], keys.get) == ''
 
 
-def test_finalize_bug_ask_never_top_level():   # testy-website-7: parentless tasks shared one top-level [Bug] (owner 2026-12-09)
+def test_finalize_bug_files_under_the_root_ask():
+    """A [Bug] goes under the tested task's root ask; a failed tracker read or an empty ask is refused."""
     from _kit import tracker
     from pokey.lib.finalize import ask_of
     tasks = {'a': {'name': 'A'}, 'b': {'parent': 'a', 'name': 'B'}, 'c': {'parent': 'b', 'name': 'C'}, 'd': {'parent': 'e'}, 'p': {'parent': 'q'}, 'q': {'parent': 'p'}}

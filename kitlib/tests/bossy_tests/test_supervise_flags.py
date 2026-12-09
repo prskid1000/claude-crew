@@ -1,4 +1,4 @@
-"""Supervise flags: QA QUESTION only for a held run, NO MRS on a one-record tracking entry; page renderers smoke; the server sweep's
+"""Supervise flags: QA QUESTION only for a held run; page renderers smoke; the server sweep's
 auto-fixes (left-out MR links, failed-testing routes, memory restarts, parked rows) (area supervise).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-flags. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, os
@@ -8,7 +8,8 @@ from bossy.lib import supervise_resources as sr
 from bossy.lib import supervise_stats as ss   # supervise_stats.py: its page CSS is checked by ui-check, not here
 
 
-def test_days_and_cpu_take_aware_times(kit_env):
+def test_supervise_days_and_cpu_stats_with_no_stats_reset(kit_env):
+    """With no stats reset, the day list starts today with no failures and the CPU stats still update."""
     # no stats reset = datetime.min (astimezone: Errno 22 on Windows); the sweep's aware time vs naive stamps
     at = datetime.datetime.now().astimezone()
     days = sr.supervise_days([], at, days=2, stats_from=datetime.datetime.min.replace(tzinfo=datetime.timezone.utc))
@@ -17,7 +18,8 @@ def test_days_and_cpu_take_aware_times(kit_env):
     assert isinstance(ss.update_cpu_stats(prior, at, dirs=[]), dict)
 
 
-def test_flag_hours_take_aware_now():
+def test_flag_hours_add_the_current_hour_bucket():
+    """A flag goes into a new bucket for this hour; older buckets are kept."""
     at = datetime.datetime.now().astimezone()
     old = {'h': (ss.dt(at) - datetime.timedelta(hours=2)).strftime('%Y%m%d%H'), 'f': []}
     out = ss.update_flag_hours([old], at, [{'level': 'WATCH', 'what': 'DEMO thing broke'}])
@@ -123,13 +125,6 @@ def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
     assert pg.api_beat_flag() is None   # under the cap
 
 
-def test_no_mrs_reads_one_tracking_record():
-    res = {'mrs': [], 'done': ['T9'], 'worktrees': ['D:/w/x-web']}
-    trk = {'tasks': {'T9': {'done': False, 'mrs': ['web!12']}}}   # one record, not a list
-    assert sr.no_mrs([], [], 'build:T9', res, 'not done', tracking=trk) is False
-    assert sr.no_mrs([], [], 'build:T9', res, 'not done', tracking={'tasks': {'T9': [{'done': True, 'mrs': ['web!12']}]}}) is True
-
-
 def test_merged_items_finish_a_quiet_row():   # crafty/lib/supervise_report.py merged_at: FINISHED, never STUCK
     from crafty.lib.supervise_report import merged_at
     j = datetime.datetime(2026, 12, 6, 10, 0)
@@ -140,7 +135,8 @@ def test_merged_items_finish_a_quiet_row():   # crafty/lib/supervise_report.py m
     assert merged_at({'T4': {'mergedSeenAt': '2026-12-06T11:00:00', 'reopenedAt': '2026-12-06T12:00:00'}}, 'T4', j) is None   # reopened after
 
 
-def test_stop_learn_takes_string_findings(kit_env, monkeypatch, tmp_path):
+def test_stop_learn_signals_findings_once_per_run(kit_env, monkeypatch, tmp_path):
+    """Text and dict findings become signals; a second record of the same run adds none."""
     import json
     from _kit import log, status
     wf = tmp_path / 'wf_x'
@@ -160,12 +156,13 @@ def test_stop_learn_takes_string_findings(kit_env, monkeypatch, tmp_path):
         monkeypatch.setattr(mod, fn, lambda *a, **k: None)
     sr.stop_learn({'run': 'testy-x', 'runId': 'wf_x', 'file': str(rec), 'leaf': ''}, 'pause')
     assert any(g['kind'] == 'defect-missed' for g in got)
-    n, rec2 = len(got), tmp_path / 'rec2.json'   # tidy-19: a second self record of the same run (recover, then launch -Done) signalled again
+    n, rec2 = len(got), tmp_path / 'rec2.json'
     rec2.write_text('{}', encoding='utf-8')
     assert sr.stop_learn({'run': 'testy-x', 'runId': 'wf_x', 'file': str(rec2), 'leaf': ''}, 'launch -Done') == [] and len(got) == n
 
 
-def test_launch_never_releases_a_pause(monkeypatch, tmp_path):   # kitty-faults-10: a launch released the owner's product pause
+def test_pause_holds_name_the_resume_command_and_keep_the_pause(monkeypatch, tmp_path):
+    """A paused run's hold names `bossy.py resume -Run <run>` and leaves the pause file paused."""
     import json
     from _kit import paths
     f = tmp_path / 'pause-x.json'
@@ -185,7 +182,8 @@ def test_write_budget_names_only_kit_writers(monkeypatch):
     assert cls == ['kit files · work / kit', 1]
 
 
-def test_runtime_metadata_writes_are_one_row():   # a pytest run's label took all python $Mft writes by its pipe I/O share
+def test_tracer_share_keeps_ntfs_metadata_writes_in_one_row():
+    """$Mft writes form one NTFS-metadata row; real file writes split by I/O share."""
     t = datetime.datetime(2026, 12, 8, 19)
     procs = [{'n': 'python · test_a.py', 'c': 'python -m pytest test_a.py', 'g': 9.0, 'k': 1}, {'n': 'python · b.py', 'c': 'python b.py', 'g': 1.0, 'k': 1}]
     rows = [{'t': t, 'p': 'python', 'f': 'D:\\$Mft', 'x': '', 'mb': 1024.0}, {'t': t, 'p': 'python', 'f': 'D:\\w', 'x': 'a', 'mb': 512.0}]
@@ -194,7 +192,8 @@ def test_runtime_metadata_writes_are_one_row():   # a pytest run's label took al
     assert (out['python · test_a.py'], out['python · b.py']) == (0.45, 0.05)   # real file writes still split by I/O share
 
 
-def test_dep_source_list_is_paths(monkeypatch, tmp_path):   # kitlib/bossy/lib/localenv_supervise.py dep_source_flags
+def test_dep_source_flags_name_each_missing_path(monkeypatch, tmp_path):
+    """A linkFrom list flags each missing path by name; paths that exist are not flagged."""
     from _kit import config
     from bossy.lib import localenv_supervise as ls
     from crafty.lib import wt_pool

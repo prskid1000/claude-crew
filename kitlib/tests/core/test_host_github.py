@@ -264,11 +264,6 @@ def test_intest_match_forms(tr, kit, monkeypatch):
     assert r.returncode == 0 and 'not set' not in tr.out(r) and tr.status(it4) == 'in test'
 
 
-def test_mr_keys(kit_env):
-    keys = kitfn('_kit.host', 'mr_keys')(['grp/web!5', 'https://h.example/grp/web/-/merge_requests/5', 'WEB!5, web!6'])
-    assert ' '.join(keys) == 'web!5 web!5 web!5 web!6'
-
-
 def test_raw_board_name_echo(tr):
     it1 = tr.new('qa-fx-tracker-intest', 'T intest')
     assert "'failed testing' -> failedTesting" in tr.out(tr('status', it1, 'failed testing'))

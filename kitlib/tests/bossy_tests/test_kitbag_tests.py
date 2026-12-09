@@ -1,5 +1,5 @@
 """kitbag_tests.py lint checks: TEST-REAL (a spawning test carries @pytest.mark.real) and NAME-TESTPREFIX (kitlib/tests mirrors kitlib,
-tests named test_<unit>_<behaviour>, no test_* helper, no stale EXTENDED area).
+tests named test_<unit>_<behaviour>, no test_* helper, no stale EXTENDED area), TEST-BUGNAME (no test named for one bug).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-tests. Exit codes: pytest's (0 pass, 1 a test failed)."""
 from helpers import kit_import_path
 
@@ -13,6 +13,17 @@ def test_lint_test_real_flags_unmarked_spawning_tests():
            'def test_d(kit_env, fake_exe):\n    pass\ndef test_e(git_kit, mysqld):\n    pass\n')
     assert t.unmarked_real_tests(src) == {'test_a': 2, 'test_c': 7, 'test_e': 11}
     assert t.unmarked_real_tests('import pytest\npytestmark = [pytest.mark.real]\n' + src) == {} and t.unmarked_real_tests('def (') == {}
+
+
+def test_lint_test_bugname_flags_tests_named_or_described_for_one_bug():
+    """TEST-BUGNAME: a regression / issue / id / date name, or a docstring led by an incident date or run id; a feature
+    word (fix round, bug report) or an 'owner <date>' spec citation passes."""
+    src = ('def test_regression_lane():\n    pass\ndef test_issue_412_seed():\n    pass\ndef test_fix_round_keeps_verdict():\n    pass\n'
+           'def test_bug_report_marks_frame():\n    pass\ndef test_a_b():\n    """2026-12-08: x printed y."""\n'
+           'def test_c_d():\n    """faults 2026-12-08: KeyError."""\ndef test_e_f():\n    """kitty-fix-15: refused."""\n'
+           'def test_g_h():\n    """owner 2026-12-04: logic tests fake."""\n')
+    assert t.bug_named_tests(src) == {'test_regression_lane': 1, 'test_issue_412_seed': 3, 'test_a_b': 9, 'test_c_d': 11, 'test_e_f': 13}
+    assert t.bug_named_tests('def (') == {}
 
 
 def test_lint_name_testprefix_flags_layout_names_and_stale_areas():

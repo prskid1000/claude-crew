@@ -228,7 +228,8 @@ def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch):
     assert {r: a for r, a, _ in kb.start_rows(k)} == {'devy': 210, 'steppy': 10}   # skill descriptions 10 + CLAUDE.md + AGENTS.md
 
 
-def test_start_local_counts_the_main_clones_rules_in_a_worktree(tmp_path, monkeypatch):   # tidy-22: a worktree counted 0 local tokens
+def test_start_local_counts_main_clone_rules_from_a_worktree(tmp_path, monkeypatch):
+    """In a worktree, start_local counts the main clone's local rules and notes; standing rules count apart."""
     import importlib
     from helpers import kit_import_path
     kit_import_path('bossy')

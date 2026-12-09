@@ -37,18 +37,13 @@ def test_nn_lane_text(nn):
     assert P.lane_text('phone lane-02 · x') == 'phone lane-02 · x'
     assert P.lane_text('env shop is up') == 'env shop·Falcon is up'
     assert P.lane_text('shopping') == 'shopping'
+    rows = next(iter(P._LANE_RX.values()))   # each row starts with the literal id, so re.sub can skip ahead on big pages
+    assert rows and all(not rx.pattern.startswith('(?') for rx, _ in rows)
 
 
 def test_lane_text_left_context(nn):
     assert P.lane_text('x.lane-02 · a | lane lane-01 ok | a-shop2 b | shop2') == 'x.lane-02 · a | lane shop·Falcon ok | a-shop2 b | shop·Kestrel'
     assert P.lane_text('<td>lane-02 &middot; api</td><td>phone lane-02 · x</td>') == '<td>shop·Kestrel &middot; api</td><td>phone lane-02 · x</td>'
-
-
-def test_lane_text_rows_start_with_the_literal_id(nn):
-    """A literal prefix lets re.sub skip ahead on MB pages (a leading lookbehind took 2.7 s on a 6.9 MB dashboard)."""
-    P.lane_text('shop2')
-    rows = next(iter(P._LANE_RX.values()))
-    assert rows and all(not rx.pattern.startswith('(?') for rx, _ in rows)
 
 
 def test_bird_and_plain(monkeypatch):
@@ -93,7 +88,7 @@ def test_new_branch_clash_reads_a_real_repo(tmp_path):
 
 
 def test_wt_list_takes_a_repo_name(monkeypatch, tmp_path, capsys):
-    """wt list -Repo repo-a: the name resolves under reposRoot as wt new does (was git -C 'repo-a' from the cwd: a fault)."""
+    """wt list -Repo <name> resolves the name under reposRoot, as wt new does."""
     import subprocess
     from types import SimpleNamespace
     from crafty.lib import wt as W
@@ -114,7 +109,7 @@ def test_build_owner_skips_a_list_file_in_wt_slots(monkeypatch, tmp_path):
 
 
 def test_release_by_shared_name_without_a_session_is_refused(monkeypatch, tmp_path):
-    """wt release -Agent <id> with 2+ slots (one repo too, -Repo alike) and no session frees nothing (2026-12-08: another devy's slot was freed)."""
+    """wt release -Agent <id> with 2+ slots and no session refuses and asks for -Dir; nothing is freed."""
     import json
     from types import SimpleNamespace
     for n, repo in (('falcon-py.json', 'D:/r/svc-api'), ('heron-py.json', 'D:/r/svc-api')):

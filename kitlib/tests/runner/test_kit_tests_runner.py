@@ -1,5 +1,5 @@
 """runner: kitlib/tests/kit_tests.py (the port of kitlib/tests/kit_tests.py): area names, rule-full-near refusal, junit tables, the failed-area log
-(carry-in kit-testplan-flaky-2: <runtime>/logs/kit-tests-fail, newest 20), receipts, and one end-to-end run on a throw-away kit.
+(<runtime>/logs/kit-tests-fail, newest 20), receipts, and one end-to-end run on a throw-away kit.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kit-tests-runner. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib.util, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -40,7 +40,7 @@ def test_real_smokes_of_the_picked_marker_folders_only(kt, tmp_path):
     assert kt.real_smokes(['kitlib/tests/core/test_b.py'], str(tmp_path)) == {'c': ['kitlib/tests/core/test_c.py']}
     assert kt.real_smokes(['kitlib/tests/core/test_a.py'], str(tmp_path), skip={'kitlib/tests/core/test_c.py'}) == {'b': ['kitlib/tests/core/test_b.py::test_w']}   # a reused area's
     (tmp_path / 'core' / 'test_s.py').write_text('import pytest\n@pytest.mark.slow\n@pytest.mark.real\ndef test_z():\n    pass\n')
-    assert 's' not in kt.real_smokes(['kitlib/tests/core/test_a.py'], str(tmp_path))   # deselected without --slow: no result read as red (tidy-19 batch B)
+    assert 's' not in kt.real_smokes(['kitlib/tests/core/test_a.py'], str(tmp_path))   # deselected without --slow: no result read as red
     have = {'a': ['kitlib/tests/core/test_a.py'], 'd': ['kitlib/tests/refs/test_d.py']}
     assert kt.smoke_areas(['kitlib/tests/core/test_b.py::test_w'], ['a', 'd'], have) == ['a']   # a red core smoke fails core's picked areas only
 
@@ -56,7 +56,8 @@ def test_wide_runs_refused_without_kit_tests_wide(kt):
     assert kt.refuse_wide(True, '', 0, False, env={'KIT_TESTS_WIDE': 'idle', 'CLAUDECODE': '1'}) == ''   # the idle run's
 
 
-def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):   # tidy-19: 6x friction, agents split 11-15 area picks by hand
+def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):
+    """A pick over kitTests.maxAreas runs in chunks; the pick's real smokes run once; it stops at the first red chunk."""
     import types
     monkeypatch.setenv('KIT_PARAM_KITTESTS_MAXAREAS', '2')
     calls, o = [], types.SimpleNamespace(slow=False, detail=True)
@@ -67,14 +68,9 @@ def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):   # tidy-19: 6x fri
     assert [c[3] for c in calls] == ['a,b,c,d,e'] * 3   # a chunk all reused meanwhile ran no smokes: the next one does
     calls.clear()
     assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or 1) == 1 and len(calls) == 1   # stops at the first red chunk
+    calls.clear()
 
-
-def test_pick_chunk_run_level_failure_runs_later_chunks(kt, monkeypatch):   # kitty-split-6: a TEST-MYSQLD line skipped the later chunks
-    import types
-    monkeypatch.setenv('KIT_PARAM_KITTESTS_MAXAREAS', '2')
-    calls, o = [], types.SimpleNamespace(slow=False, detail=False)
-
-    def mysqld_only(argv, out):
+    def mysqld_only(argv, out):   # a run-level failure line still runs the later chunks
         calls.append(argv)
         out('== a (1 s): 3 passed')
         if len(calls) > 1:
@@ -84,7 +80,8 @@ def test_pick_chunk_run_level_failure_runs_later_chunks(kt, monkeypatch):   # ki
     assert kt.run_chunks(list('abcde'), o, lambda s: None, mysqld_only) == 1 and len(calls) == 3
 
 
-def test_root_line_warns_when_run_from_another_kit_checkout(kt, tmp_path):   # tidy-21: a worktree ran the live clone's tests, new ones never ran
+def test_root_line_warns_when_run_from_another_kit_checkout(kt, tmp_path):
+    """A run from another kit checkout warns; the kit itself or a product repo prints only the root."""
     live, wt = tmp_path / 'live', tmp_path / 'wt'
     for d in (live, wt):
         (d / 'kitlib' / 'tests').mkdir(parents=True)
@@ -112,7 +109,7 @@ def test_area_print_caps_lines_and_points_to_the_logs(kt):
 
 
 def test_failed_area_log_header_rows_and_prune(kt, tmp_path):
-    """carry-in kit-testplan-flaky-2: a failed area keeps <area>-<yyyyMMdd-HHmmss>-<pid>.txt: header (seconds, RAM, slot), holders, rows, output; newest 20 stay."""
+    """A failed area keeps <area>-<yyyyMMdd-HHmmss>-<pid>.txt: header (seconds, RAM, slot), holders, rows, output; newest 20 stay."""
     d = tmp_path / 'kit-tests-fail'
     d.mkdir()
     for i in range(1, 22):
@@ -159,6 +156,18 @@ def test_run_temp_is_kit_owned_and_old_kept_ones_pruned(kt, tmp_path, monkeypatc
     os.utime(d1, (0, 0))   # a failed run's folder past FAIL_TEMP_HOURS
     d2 = kt.run_temp(str(tmp_path))
     assert not osp.exists(d1) and osp.isdir(d2)
+    os.rmdir(d2)   # out of the newest-2 window below
+    monkeypatch.setattr(kt, 'run_alive', lambda pid, stamp: pid == 111)   # read-only files are pruned too; a live run is spared
+    root = tmp_path / '.runtime' / 'tmp' / 'kit-tests'
+    names = ('20261206-100000-111-a', '20261206-100001-222-b', '20261206-100002-333-c', '20261206-100003-444-d')
+    for i, n in enumerate(names):
+        (root / n / 'o').mkdir(parents=True)
+        (root / n / 'o' / 'x').write_text('x', encoding='utf-8')
+        os.chmod(root / n / 'o' / 'x', 0o444)
+        t = time.time() - 600 + i
+        os.utime(root / n, (t, t))
+    kt.run_temp(str(tmp_path))
+    assert [n for n in names if (root / n).exists()] == [names[0], names[2], names[3]]   # 111 live, 222 removed read-only and all
 
 
 def test_kit_template_links_stay_read_only_after_a_reset(tmp_path):   # a chmod through one link is the shared pristine's
@@ -203,7 +212,8 @@ def test_kit_template_links_writable_files_and_catches_an_in_place_write(tmp_pat
     assert (pr / 'a.json').read_text(encoding='utf-8') == '{}' and tpl.fresh(d1) and open(osp.join(d1, 'a.json')).read() == '{}'
 
 
-def test_slot_kit_reuses_one_copy_and_resets_only_what_a_test_changed(tmp_path):   # ~600 links per test were a run's NTFS churn
+def test_slot_kit_reuses_one_copy_and_resets_only_what_a_test_changed(tmp_path):
+    """A slot kit is reused across tests; only what a test changed is reset."""
     from conftest import KitTemplate, slot_kit
     pr = tmp_path / 'pr'
     (pr / 'sub').mkdir(parents=True)
@@ -227,7 +237,8 @@ def test_slot_kit_reuses_one_copy_and_resets_only_what_a_test_changed(tmp_path):
     assert osp.isdir(slot)
 
 
-def test_slot_kit_copy_matches_the_next_runs_template(tmp_path):   # a run's slots were linked anew, then deleted
+def test_slot_kit_copy_matches_the_next_runs_template(tmp_path):
+    """A slot copy whose files match the next run's template is not relinked; writable files stay guarded."""
     import shutil
     from conftest import KitTemplate
     a = str(tmp_path / 'slot' / 'kit')
@@ -251,7 +262,8 @@ def test_slot_kit_copy_matches_the_next_runs_template(tmp_path):   # a run's slo
         t2.check()
 
 
-def test_store_link_writes_a_py_version_once(tmp_path):   # a run's templates wrote every kit .py + .pyc again (73 MB of a 98 MB run)
+def test_store_link_writes_a_py_version_once(tmp_path):
+    """Each .py version is stored once and linked with a valid .pyc; a store entry written through a link is never reused."""
     import importlib.util
     from conftest import store_link, store_prune
     src, store, used = tmp_path / 'm.py', str(tmp_path / 'store'), set()
@@ -425,22 +437,6 @@ def test_test_slot_prune_drops_broken_extra_and_old_slots_never_a_leased_one(tmp
     assert test_slots.lines(str(rt))[0].startswith('  test slot 2: agent')
 
 
-def test_run_temp_prunes_read_only_and_spares_a_live_run(kt, tmp_path, monkeypatch):   # read-only git objects kept 1.5 GB of run temps
-    from _kit import paths
-    monkeypatch.setattr(paths, 'kit_path', lambda name, create=False, kit=None: str(tmp_path / '.runtime' / name))
-    monkeypatch.setattr(kt, 'run_alive', lambda pid, stamp: pid == 111)
-    root = tmp_path / '.runtime' / 'tmp' / 'kit-tests'
-    names = ('20261206-100000-111-a', '20261206-100001-222-b', '20261206-100002-333-c', '20261206-100003-444-d')
-    for i, n in enumerate(names):
-        (root / n / 'o').mkdir(parents=True)
-        (root / n / 'o' / 'x').write_text('x', encoding='utf-8')
-        os.chmod(root / n / 'o' / 'x', 0o444)
-        t = time.time() - 600 + i
-        os.utime(root / n, (t, t))
-    kt.run_temp(str(tmp_path))
-    assert [n for n in names if (root / n).exists()] == [names[0], names[2], names[3]]   # 111 live, 222 removed read-only and all
-
-
 @pytest.fixture(scope='module')
 def mini_kit(tmp_path_factory):
     """A throw-away kit with the runner, _kit and two areas: g (green) and c (fails); a git repo so the receipt has a tree."""
@@ -511,7 +507,8 @@ def test_impact_pick_counts_only_edited_lines_of_a_moved_file(tmp_path):
     assert fl.renamed_from(r, mb, 'lib/b.py') == 'b.py' and fl.hunk_lines(r, mb, 'lib/b.py') == [8]
 
 
-def test_prelude_picks_the_areas_of_every_workflow_carrying_it(monkeypatch):   # kitty-workflow P3: 0 upstream, no area picked
+def test_prelude_picks_the_areas_of_every_workflow_carrying_it(monkeypatch):
+    """A change to the shared prelude picks the areas of every workflow that bundles it."""
     kit_import_path('bossy')
     import kitbag
     fl, sc = kitbag.plugin('flow'), kitbag.plugin('scaffold')
@@ -561,10 +558,10 @@ def test_gap_skips_docstring_and_comment_lines():
     src = '"""Mod.\nSections: L4 a"""\nimport os\n# ---- a\ndef f(x):\n    """Why,\n    two lines."""\n    return x  # tail\ndef g(): """same line"""; return 1\n'
     assert doc_lines(src) == {1, 2, 4, 6, 7, 10}   # 9: code before the docstring; 10: the trailing empty line
     assert doc_lines('def (') == set()
-    # R3/R4: multi-line string '#' / blank lines stay code; UTF-8 col offsets on docstring line
+    # multi-line string '#' / blank lines stay code; UTF-8 col offsets on docstring line
     s3 = 'def f():\n    "hé"  # \u2014\n    x = """\n# in string\n\n"""\n    return x\n'
     assert doc_lines(s3) == {2, 8}   # 4, 5: inside the multi-line string, so not skipped; 8: trailing empty line
-    # R1/R2: deleting code anchored on blank line or turning code into comment is NOT skipped; deleting a docstring IS skipped
+    # deleting code anchored on blank line or turning code into comment is NOT skipped; deleting a docstring IS skipped
     old = 'def f(x):\n    y = 1\n\n    if x: return 0\n    return y\n'
     new_del = 'def f(x):\n    y = 1\n\n    return y\n'
     assert doc_skip(new_del, old, '@@ -4 +3,0 @@\n-    if x: return 0\n') == set()
@@ -574,7 +571,7 @@ def test_gap_skips_docstring_and_comment_lines():
 
 
 def test_gap_counts_a_function_moved_unchanged_as_covered(monkeypatch, tmp_path):
-    """kitbag_tests moved_unit (kitty-split-6): a def moved unchanged into a part file is covered by its old path's map entry; a changed body is not."""
+    """kitbag_tests moved_unit: a def moved unchanged into a part file is covered by its old path's map entry; a changed body is not."""
     kit_import_path('bossy')
     import kitbag
     kt = kitbag.plugin('tests')

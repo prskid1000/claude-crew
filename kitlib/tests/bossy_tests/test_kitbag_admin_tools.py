@@ -299,7 +299,7 @@ def test_root_stray_warns_outside_the_layers(tmp_path, mods):
 
 
 def test_org_repo_names_are_org_terms(mods):
-    """owner 2026-12-09: an org repo name inside a branch name (rm-staging-<repo>) reached the public kit; lint --org-terms missed it."""
+    """repo_terms: org repo names (not short one-word ones) are org terms; org_term_rx matches them as whole words, also inside a branch name."""
     kt, _ = mods
     from _kit import notes
     terms = notes.repo_terms({'repos': [{'name': 'shop-app'}, {'name': 'api'}, {'name': 'warehouse'}, 'x']})
@@ -411,7 +411,7 @@ def test_copy_source_drops_rendered_grants():
 @pytest.mark.real   # the git hook entry as git calls it
 def test_switch_hooks_and_tools_are_python(kit, tmp_path):
     """The switch: every settings.json hook and .githooks gate runs python; no crew tools line grants the old shell tool. The pre-push run
-    gets the test env (an empty org layer: no org terms, so no whole-kit org-term lint: 77 s of the caller's own terms before) and a kit copy
+    gets the test env (an empty org layer: no whole-kit org-term lint) and a kit copy
     (its writes stay in the copy's .runtime)."""
     from conftest import clean_env
     hooks = json.loads(Path(SRC, 'settings.json').read_text(encoding='utf-8'))['hooks']
@@ -428,7 +428,7 @@ def test_switch_hooks_and_tools_are_python(kit, tmp_path):
 
 
 def test_refused_shape_hits(mods):
-    """REFUSED-SHAPE (kitty-fix-15 P4): a bare 'REFUSED:' or lower-case 'refused:' message hits; REFUSED <verb>:, a regex and a comment miss."""
+    """REFUSED-SHAPE: a bare 'REFUSED:' or lower-case 'refused:' message hits; REFUSED <verb>:, a regex and a comment miss."""
     ls = ["print(f'REFUSED: no x')", "print('refused: y')", "print(f'REFUSED user create: z')", "rx = r'refused: \\d+'", "# 'REFUSED: old'",
           "print(f'commit refused: w')", "print('refused: v')   # refused-ok: compare pins it"]
     assert mods[0].refused_shape_hits(ls) == [1, 2]
@@ -491,7 +491,8 @@ def test_ui_check_open_before_clicks(mods, monkeypatch, tmp_path):
     assert 'CLIP #nosuch: open failed: no section sec-nosuch' in out.getvalue() and 'CLIP #runs' not in out.getvalue()
 
 
-def test_lint_org_terms_absent_local_json_uses_the_prepush_list(mods, tmp_path, monkeypatch):   # tidy-21: a worktree has no kit.local.json
+def test_lint_org_terms_absent_local_json_uses_the_prepush_list(mods, tmp_path, monkeypatch):
+    """org_terms_of: an absent kit.local.json uses KIT_ORG_TERMS; with no list anywhere it exits 2."""
     from _kit import notes
     kt, _ = mods
     absent = str(tmp_path / 'skills' / 'crafty' / 'kit.local.json')

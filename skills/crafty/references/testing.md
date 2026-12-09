@@ -1,9 +1,10 @@
 # Tests (crafty Rules > Tests)
-Sections: L24-30 Test policy · L32-46 Impact map · L48-65 Preflight · L67-89 Proof · L91-104 Test cases
+Sections: L25-31 Test policy · L33-47 Impact map · L49-66 Preflight · L68-90 Proof · L92-105 Test cases
 
 Read by devy at steps 2 and 4-5 and revy (kinds mr, kit, config). Any stack; CI may skip tests, the dev loop guards.
 
-- **Ship:** unit tests for new/changed code-level logic; a regression test per fixed logic bug (red before, green after);
+- **Ship:** unit tests for new/changed code-level logic; a regression test per fixed logic bug (red before, green after; kit:
+  a case in the feature's test, never a bug-named test, AGENTS.md "Corrections");
   integration/API tests for endpoints touched; no new tests for UI-only changes, prose, config, docs or wiring (owner
   2026-12-04; their proof: build, lint, screenshots, the local loop).
 - **Shape:** arrange / act / assert; one behaviour per test; names `should_<behaviour>_when_<condition>` (or the repo's

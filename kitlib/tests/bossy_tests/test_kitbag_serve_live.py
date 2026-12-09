@@ -55,7 +55,8 @@ def test_dash_files_take_a_datetime_as_iso(tmp_path):
         _js({'x': object()})
 
 
-def test_page_lib_import_failure_is_a_watch(kit_env, monkeypatch):   # kitty-bossy-2 revy: the import sat outside the try
+def test_page_lib_import_failure_is_a_watch(kit_env, monkeypatch):
+    """write_supervise_html: a page library that fails to import becomes a flag, never a crash."""
     _kb()
     import bossy.lib
     from bossy.lib import supervise_resources as sr

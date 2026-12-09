@@ -95,6 +95,7 @@ def test_refs_links_keys(hst, monkeypatch):
     assert hst.parse_mr_ref('nope') is None
     assert hst.short_ref({'ref': '!4', 'repo': 'g/r'}, r'^!(?<n>\d+)$', 'gitlab') == {'repo': 'g/r', 'n': '4', 'type': 'gitlab'}
     assert hst.mr_keys(['g/shop-web!12, https://gitlab.com/g/shop-api/-/merge_requests/4', 'g/SHOP-app!3']) == ['shop-web!12', 'shop-api!4', 'shop-app!3']
+    assert ' '.join(hst.mr_keys(['grp/web!5', 'https://h.example/grp/web/-/merge_requests/5', 'WEB!5, web!6'])) == 'web!5 web!5 web!5 web!6'
     assert hst.mr_link('g/shop-web!12')['text'] == 'shop-web!12' and hst.mr_link('free text') == {'text': 'free text', 'url': ''}
     assert hst.format_mr_link('nope') == 'nope'
     assert 'main' in hst.protected_branches() and '|' in hst.protected_branches(rx=True)

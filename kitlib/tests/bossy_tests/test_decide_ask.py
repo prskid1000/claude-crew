@@ -13,7 +13,7 @@ from _kit import cli, decisions
 from bossy.lib import decide, launch, outcomes
 
 
-# workflows/buildy.js (tidy-19): an unfilled <...> id never reaches Bash (9 failed order / track steps); the order step's -Task
+# buildy.js runStep: a step holding an unfilled <...> id is refused; tid fills the order step's -Task
 STEP_JS = r'''
 const src = require('fs').readFileSync(process.argv[2], 'utf8'), seg = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)))
 const run = new Function('agent', 'PATHS', 'SO', `${seg('const BG_WAIT', '\n')}\n${seg('const STEP_BG', '\n')}\n${seg('const UNFILLED', '\n')}\n${seg('const runStep', '\nconst WHY')}\nreturn runStep`)(async () => ({ ok: true, output: 'RAN' }), '', () => ({}))
@@ -32,7 +32,7 @@ def test_buildy_refuses_unfilled_ids_and_fills_the_order_task():
     assert refused.startswith('REFUSED order:a') and ran == 'RAN' and tids == ['T-1', 'S-2', 'fix/x', '']
 
 
-# kitty-debate: a devy's `debate` request -> debateOrAsk / debateRun run start, each turn and ask (10 moderator steps failed: no Agent tool in a workflow)
+# buildy.js debateOrAsk: the workflow runs debate start, each turn and the ask itself
 DEBATE_JS = r'''
 const src = require('fs').readFileSync(process.argv[2], 'utf8'), seg = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)))
 const calls = [], S = { type: 'string' }, obj = (p, req) => ({ type: 'object', properties: p, required: req })
@@ -78,38 +78,37 @@ def test_debate_turns_record_rows_and_verdict(kit_env, tmp_path, capsys):
     assert bugbrief.debate('put', file=f, side='revy', round_=2, json_=json.dumps({'recommend': 'B', 'why': 'w', 'test': 't -> ok'})) == 0
     assert json.load(open(f, encoding='utf-8'))['verdict'] == {'recommend': 'B', 'why': 'w', 'test': 't -> ok'}
     assert bugbrief.debate('put', file=f, side='A', round_=2, json_='{}') == 2 and bugbrief.debate('put', file=f, json_='no') == 2
-
-
-def test_debate_put_line_runs_in_bash_as_printed(kit_env, tmp_path, capsys):   # revy kitty-debate: an unquoted D:\ path lost its backslashes
+    # the printed put line runs in bash as printed: forward-slash path
+    import os.path as osp
     import shutil
     import subprocess
-    from bossy.lib import bugbrief
     bash = shutil.which('bash')
-    if not bash:
-        pytest.skip('no bash')
+    capsys.readouterr()
     f = str(tmp_path / 'debate-y.json')
     open(f, 'w', encoding='utf-8').write(json.dumps({'id': 'debate-y', 'question': 'q?', 'options': ['A: x', 'B: y']}))
     bugbrief.debate('brief', file=f, side='A', round_=0)
     out = capsys.readouterr().out
-    import os.path as osp
     cmd = out[out.index('python -X utf8 '):].replace('<your JSON>', json.dumps({'label': "it's x", 'evidence': []}))
     printed = cmd.split()[3]
     assert '\\' not in printed and printed.endswith('kitlib/bossy/bossy.py')
-    if not osp.isfile(printed):   # the test kit copy holds no bossy.py: run this checkout's
-        cmd = cmd.replace(printed, osp.abspath(osp.join(osp.dirname(__file__), '..', '..', 'bossy', 'bossy.py')).replace('\\', '/'))
-    r = subprocess.run([bash, '-c', cmd], capture_output=True, text=True, timeout=60)
-    assert 'DEBATE PUT A0' in r.stdout, r.stdout + r.stderr
-    assert json.load(open(f, encoding='utf-8'))['rows'][0]['label'] == "it's x"
+    if bash:
+        if not osp.isfile(printed):   # the test kit copy holds no bossy.py: run this checkout's
+            cmd = cmd.replace(printed, osp.abspath(osp.join(osp.dirname(__file__), '..', '..', 'bossy', 'bossy.py')).replace('\\', '/'))
+        r = subprocess.run([bash, '-c', cmd], capture_output=True, text=True, timeout=60)
+        assert 'DEBATE PUT A0' in r.stdout, r.stdout + r.stderr
+        assert json.load(open(f, encoding='utf-8'))['rows'][0]['label'] == "it's x"
 
 
-def test_show_lists_one_decision(kit_env, monkeypatch, capsys):   # tidy-19: 33 'decide show' calls refused as an invalid action
+def test_show_lists_one_decision(kit_env, monkeypatch, capsys):
+    """decide show -Id lists that one decision; an unknown id exits 1."""
     monkeypatch.setattr(decide, '_all', lambda d: [{'id': 'dec-a', 'status': 'pending'}, {'id': 'dec-b', 'status': 'pending'}])
     assert decide.decide('show', id_='dec-b', json_=True) == 0
     assert [o['id'] for o in json.loads(capsys.readouterr().out)] == ['dec-b']
     assert decide.decide('show', id_='dec-zz') == 1 and 'no decision dec-zz' in capsys.readouterr().out
 
 
-def test_answer_refusal_exits_1(kit_env, monkeypatch, capsys):   # kitty-fix-15: a state refusal is REFUSED + exit 1, never usage 2
+def test_answer_on_an_env_fix_record_is_refused(kit_env, monkeypatch, capsys):
+    """decide answer on an ENV-FIX record prints REFUSED and exits 1 (2 = usage only)."""
     monkeypatch.setattr(decide, '_get', lambda d, i: {'id': i, 'kind': 'envfix', 'status': 'pending'})
     assert decide.decide('answer', id_='dec-e', answer='A') == 1 and capsys.readouterr().out.startswith('REFUSED decide answer: dec-e is an ENV-FIX')
 
@@ -192,7 +191,7 @@ def test_launch_refuses_without_the_yes_and_check_asks_again(plan, tmp_path, cap
     decide.decide('answer', id_=g['id'], answer='B: change the split')
     assert [l for l in outcomes.launch_task_steps({**plan, 'mode': 'resume'}, 'wave-x', '') if 'TASKS REFUSED plan: the owner asked a change' in l]   # resume too
     (tmp_path / 'w.args.json').write_text(json.dumps(plan), encoding='utf-8')
-    assert launch.launch(check=True, args_file=str(tmp_path / 'w.args.json')) == 1   # was a TypeError on every -Check
+    assert launch.launch(check=True, args_file=str(tmp_path / 'w.args.json')) == 1   # -Check reads the args file
     out = capsys.readouterr().out
     assert '\nOWNER SUMMARY ' in out and '\nPLAN pending: ' in out and outcomes.plan_gate(plan)['id'] != g['id']   # the same summary after B: asked again
     monkeypatch.setattr(outcomes, 'plan_gate', lambda *a, **k: 1 / 0)
@@ -214,8 +213,7 @@ def scope_rec(kit_conf, capsys):
 
 
 def test_scope_word_counts_for_task_branch_and_mr(scope_rec):
-    """dec-still-14 / dec-guest-prices: a scope word on a task id, its branch or its MR counts for the other two, never another task's
-    (svc!20 sits under both tasks: no hop through it)."""
+    """A scope word on a task id, its branch or its MR counts for the other two, never for another task's (an MR under two tasks is no hop)."""
     chk = lambda did, **k: decide.decide('check', id_=did, gate='scope', max_hours=720, **k)
     a, b = scope_rec('T-7'), scope_rec('https://h/g/svc/-/merge_requests/13')
     assert [chk(a, item='f/T-7-fix-x'), chk(a, mrs=['svc!12']), chk(a, item='https://h/g/svc/-/merge_requests/12')] == [0, 0, 0]
@@ -239,7 +237,8 @@ def test_scope_answer_links_the_existing_word(scope_rec, capsys, answer, linked)
     assert (f'SCOPE WORD {did} ' in out, rec.get('scopeId') == did) == (linked, linked)
 
 
-def test_wait_unreadable_record_pending_then_fails_fast(tmp_path, capsys):   # revy kitty-build-3: a corrupt record waited out -MaxMinutes
+def test_wait_unreadable_record_pending_then_fails_fast(tmp_path, capsys):
+    """decide wait: an unreadable record is PENDING while fresh; after 5 s it fails as 'does not parse'."""
     import os
     f = tmp_path / 'dec-x.json'
     f.write_text('{')

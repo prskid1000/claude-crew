@@ -452,7 +452,7 @@ def test_mysqld_one_holder_and_strays(tmp_path, monkeypatch):
 
 
 def test_seed_refuses_when_db_down(monkeypatch, capsys):
-    """seed on a lane whose DB is down: one fix line, exit 1, no item run (was 0/19 ERROR 2003 lines)."""
+    """seed on a lane whose DB is down prints one fix line, exits 1 and runs no item."""
     from envy.lib import db, verbs
     monkeypatch.setattr(db, 'db_port_down', lambda e: f'[{e}] nothing listens on the env DB port 3307 (db.port). Fix: envy.py up -Env {e} -Services mysql (owner)')
     monkeypatch.setattr(db, 'db_svc', lambda e: {'name': 'mysql'})
@@ -494,7 +494,7 @@ def test_use_named_lane_wins_over_pick(monkeypatch):
 
 
 def test_no_db_user_drops_the_u_flag(monkeypatch):
-    """db.user unset: presets and the mysql client calls drop `-u` (was `-u ''`: the client's own default login refused)."""
+    """With db.user unset, presets and mysql client calls pass no -u flag; a set user passes -u <user>."""
     from envy.lib import config, db_engines, db_presets
     envs = {'anon': {'db': {'engine': 'mysql', 'name': 'shop'}}, 'named': {'db': {'engine': 'mysql', 'name': 'shop', 'user': 'app'}},
             'pg': {'db': {'engine': 'postgres', 'name': 'shop'}}}

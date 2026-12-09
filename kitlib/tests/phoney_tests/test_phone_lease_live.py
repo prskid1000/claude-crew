@@ -1,4 +1,4 @@
-"""phone and env leases use the full _kit.leases (parity fix: the reduced copies missed a running workflow step); envy/lib/db_engines.py
+"""phone and env leases use the full _kit.leases (a running workflow step keeps its lease live); envy/lib/db_engines.py
 search timeouts learn; envy and phoney keep no copy of the _kit params / leases / gate helpers.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area phone-lease-live. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os
@@ -17,16 +17,12 @@ def _running_step(monkeypatch, label):
 
 
 def test_phone_lease_of_a_running_step_is_live(kit_env, monkeypatch):
+    """phone update_lease keeps a running step's lease live; otherwise the grace is param idle.graceMinutes and a release is recorded."""
+    from _kit import params
     from phoney.lib import phone
     _running_step(monkeypatch, 'step:ph-agent@L1')
     lease = {'agent': 'ph-agent', 'lane': 'L1', 'session': '', 'holderPid': 0}
     assert phone.update_lease is leases.update_lease and phone.update_lease(dict(lease)) is True
-
-
-def test_phone_lease_grace_is_the_learned_param(kit_env, monkeypatch):
-    """phone update_lease: the grace is param idle.graceMinutes (was the raw setting) and a release is recorded for lease_back."""
-    from _kit import params
-    from phoney.lib import phone
     _running_step(monkeypatch, 'step:other@L2')
     monkeypatch.setenv('KIT_PARAM_IDLE_GRACEMINUTES', '2')
     l = {'agent': 'ph', 'lane': 'L9', 'session': '', 'holderPid': 0, 'seen': '2026-01-01T00:00:00Z'}
@@ -50,7 +46,7 @@ def test_env_lease_of_a_running_step_survives_prune(kit_env, monkeypatch):
 
 @pytest.mark.parametrize('key, fn', [('localEnv.db.httpReadSec', '_search_sizes'), ('localEnv.db.httpDeleteSec', '_search_revert')])
 def test_db_search_timeouts_learn(kit_env, monkeypatch, key, fn):
-    """envy/lib/db_engines.py: _search_sizes / _search_revert record their elapsed time (the stub dropped it), a failure too."""
+    """_search_sizes and _search_revert record their elapsed time in params, and a failed call is recorded too."""
     from envy.lib import db_engines, db_presets
     seen = []
     monkeypatch.setattr(db_engines.params, 'add_elapsed', lambda k, sec, failed=False, context='': seen.append((k, failed)))

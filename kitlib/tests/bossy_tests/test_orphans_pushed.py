@@ -89,7 +89,7 @@ def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path):
 
 
 def test_a_slot_record_of_a_task_in_test_retires(kit_env, tmp_path, monkeypatch):
-    """supervise 2026-12-09: two pool slot records of tasks already in test stayed ACT ORPHAN; now removed with an INFO."""
+    """A pool slot record whose task is in test retires with an INFO; one with local-only work stays ACT."""
     from _kit import tracker
     monkeypatch.setattr(tracker, 'task_tag_rx', lambda: r'(?i)CU-(?P<id>[A-Za-z0-9]+)')
     monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'name': i, 'status': {'t1': 'in test', 't2': 'in progress', 't3': 'promoted'}.get(i, '')})
@@ -109,7 +109,7 @@ def test_a_slot_record_of_a_task_in_test_retires(kit_env, tmp_path, monkeypatch)
 
 
 def test_closed_run_rows_release_their_agents(kit_env, tmp_path, monkeypatch):
-    """launch -Done: a closed run's board rows are left, then release_agent(agents, reason) frees their leases (it took agent=: a crash)."""
+    """launch -Done leaves a closed run's board rows and releases their agents' leases."""
     from bossy.lib import outcomes, supervise_resources
     from crafty.lib import wt_pool
     lf = tmp_path / 'launch.json'

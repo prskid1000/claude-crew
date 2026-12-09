@@ -116,7 +116,7 @@ def test_no_git_host(kit_conf, fake_exe, capsys):
     assert kitfn('_kit.host', 'host_user')() == '' and conf().git_host == '' and not calls
 
 
-# ---- area scope (incident 2026-11-14): globs, post-hoc WATCH, -Mrs plan, the scope word; tracker statuses; spec merge
+# ---- area scope: globs, post-hoc WATCH, -Mrs plan, the scope word; tracker statuses; spec merge
 @pytest.fixture
 def scope_env(kit_env, monkeypatch, capsys):
     from _kit import host as khost, log
@@ -204,6 +204,7 @@ SCOPE = {'globs': _scope_globs, 'spec': _scope_spec, 'flag': _scope_flag, 'reask
 
 @pytest.mark.parametrize('check', list(SCOPE))
 def test_crafty_scope(scope_env, monkeypatch, check):
+    """Area scope: outside-glob files flag once, open MRs are re-asked after 30 min, and a scope decision clears the flag."""
     scope_env['mp'] = monkeypatch
     assert SCOPE[check](scope_env)
 
@@ -220,7 +221,8 @@ def test_devtools_scope_word(kit, tmp_path):
     assert ([x for x in r.stdout.splitlines() if x in ('True', 'False')] or [r.stderr[-300:]])[-1] == 'True'
 
 
-def test_precheck_brief_scope(kit, tmp_path):   # lessons 2026-12-05/06: precheck SCOPE silent with only a wave brief
+def test_precheck_brief_scope_reads_paths_by_branch_or_task(kit, tmp_path):
+    """brief_scope takes paths from wave briefs by branch, branches[] or task id; no match gives []."""
     import importlib.util
     (tmp_path / 'b1').mkdir()
     (tmp_path / 'b1' / 'w.args.json').write_text(json.dumps({'agents': [{'branch': 'f/x', 'paths': ['a/**']}, {'branches': ['f/y'], 'paths': ['b/**']}]}), encoding='utf-8')
@@ -232,7 +234,8 @@ def test_precheck_brief_scope(kit, tmp_path):   # lessons 2026-12-05/06: prechec
     assert bs('f/y') == ['b/**'] and bs('f/z') == [] and bs('') == [] and bs('f/z', 'T7') == ['c/**']
 
 
-def test_devtools_rows_by_owner(kit, tmp_path):   # lesson 2026-12-05: finish refused on another agent's rows without naming them
+def test_devtools_rows_by_owner(kit, tmp_path):
+    """rows_by_owner splits case rows into the agent's own and other agents' rows, by owner."""
     code = (f"import sys; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\n"
             "s = {'cases': [{'id': 'A1', 'by': 'me'}, {'id': 'A2', 'by': 'devy-2'}]}\n"
             "print(d.rows_by_owner('T', ['A1', 'A2 (T2)', 'A3'], 'me', s) == (['A1', 'A3'], {'devy-2': ['A2 (T2)']}) and d.rows_by_owner('T', ['A2'], '', s) == (['A2'], {}))")
@@ -241,7 +244,8 @@ def test_devtools_rows_by_owner(kit, tmp_path):   # lesson 2026-12-05: finish re
     assert ([x for x in r.stdout.splitlines() if x in ('True', 'False')] or [r.stderr[-300:]])[-1] == 'True'
 
 
-def test_devtools_followups_url_takes_the_group(kit, tmp_path):   # 2026-12-04: host/<repo>/-/merge_requests/<n> was a 404 (no group)
+def test_devtools_followups_url_without_group_uses_host_group(kit, tmp_path):
+    """An MR URL without a group resolves to <hostGroup>/<repo>; a grouped URL keeps its group."""
     code = (f"import sys; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\nseen = []\n"
             "d.host_group = lambda: 'grp'; d._host = lambda verb, **k: seen.append(k['repo'])\n"
             "for u in ('https://gitlab.com/shop-web/-/merge_requests/7', 'https://gitlab.com/org/shop-web/-/merge_requests/8'):\n"
@@ -252,7 +256,8 @@ def test_devtools_followups_url_takes_the_group(kit, tmp_path):   # 2026-12-04: 
     assert ([x for x in r.stdout.splitlines() if x in ('True', 'False')] or [r.stderr[-300:]])[-1] == 'True'
 
 
-def test_devtools_spec_merges(kit, tmp_path):   # retro 2026-12-05: a new D2 overwrote the owner's D2; cases add --replace wiped impact fields
+def test_devtools_spec_merge_and_decision_clash(kit, tmp_path):
+    """A reused decision id with another question clashes; merge_spec drops None keys and replaces list sections."""
     code = (f"import sys; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\nq = {{'decisions': [{{'id': 'D2', 'question': 'q'}}]}}\n"
             "print(d.decision_clash(q, {'decisions': [{'id': 'D2', 'question': 'x'}]}) == ['D2'] and not d.decision_clash(q, q) and not d.decision_clash(q, {'decisions': [{'question': 'x'}]})"
             " and d.merge_spec({'i': {'c': 1, 'p': 1}}, {'i': {'l': 1, 'p': None}}) == {'i': {'c': 1, 'l': 1}} and d.merge_spec({'r': {'n': 1}}, {'r': {'t': 1}}, d.SPEC_LISTS) == {'r': {'t': 1}})")
@@ -300,7 +305,8 @@ print('RND', 'no case result in round 1' in rnd)
 '''
 
 
-def test_devtools_merge_finish_cases_gates(kit, tmp_path):   # retro tidy-22: !7113 merged without its body line; finish skipped SECRET/LINT; empty rounds; unset channels
+def test_devtools_merge_finish_and_case_gates(kit, tmp_path):
+    """Merge needs the required body lines; finish needs a readable lint pass; new checks need a channel; a round needs case results."""
     code = f'KIT, TMP = {str(kit)!r}, {tmp_path.as_posix()!r}\n' + DEVTOOLS_GATES
     r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
                        env=clean_env(str(tmp_path / 'home')), timeout=60)
@@ -421,7 +427,7 @@ def test_untracked_tracked_mr_not_asked(untracked, monkeypatch):
 
 
 def test_untracked_off_without_tracker(kit_conf, monkeypatch):
-    """tracker.type none: no untracked-MR WATCH, no host call (was a TrackerType attr no conf has: never skipped)."""
+    """tracker.type none: no untracked-MR WATCH and no host call."""
     sec = kitfn('bossy.lib.supervise', 'sec_untracked_mrs', 'supervise')
     monkeypatch.setitem(sec.__globals__, 'fn', lambda name: pytest.fail(f'called {name}'))
     kit_conf({'tracker': {'type': 'none'}})
@@ -440,9 +446,10 @@ def test_prior_foreign_tag(kit_conf):
     assert list(pf({**own, 'matched': [other]}, ['wave: abc1 and zzz9'])) == [other]   # no tag: no task id read from a ref
 
 
-# ---- RT2 (retro 1508): pipes -Repo -Branch reads the branch's newest pipeline and names its failed job; -Branch alone = usage
+# ---- pipes -Repo -Branch reads the branch's newest pipeline and names its failed job; -Branch alone = usage
 @pytest.mark.real
-def test_pipes_branch(kit_env, monkeypatch, capsys, cli):
+def test_pipes_branch_names_newest_failed_job(kit_env, monkeypatch, capsys, cli):
+    """pipes -Repo -Branch reads the branch's newest pipeline and names its failed job; -Branch alone prints usage."""
     from _kit import host as khost
     calls = []
 
@@ -462,9 +469,10 @@ def test_pipes_branch(kit_env, monkeypatch, capsys, cli):
     assert '"findings":[{"mr":"branch:shop@staging","file":"CI job deploy-stg","severity":"blocking","problem":"The MR pipeline failed in job deploy-stg:\\nERROR: rollout timed out"' in pb
 
 
-# ---- a failed host call says why on stderr (devtools.py mr printed "MR not created: null", retro 2026-11-25)
+# ---- a failed host call says why on stderr
 @pytest.mark.real
-def test_host_failure_and_one_mr_list(kit, cli, tmp_path):
+def test_host_failure_says_why_on_stderr(kit, cli, tmp_path):
+    """A failed host command prints null plus 'host <verb> failed: <exit and stderr>'; mr.list passes stdout through."""
     hf, hl = tmp_path / 'hf.py', tmp_path / 'hl.py'
     hf.write_text("import sys\nsys.stderr.write('409 branch already has an MR\\n')\nsys.exit(3)\n", encoding='utf-8')
     hl.write_text("print('[{\"iid\":1}]')\n", encoding='utf-8')

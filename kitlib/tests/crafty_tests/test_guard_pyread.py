@@ -54,29 +54,27 @@ def test_reads_run_on_the_real_document(tmp_path):
     (tmp_path / 'b.json').write_text('{"onlyInB": 1}', encoding='utf-8')
     for two in ("b = json.loads(open('b.json').read())\nprint(b['onlyInB'])", "import pathlib\nb = json.loads(pathlib.Path('b.json').read_text())\nprint(b['onlyInB'])"):
         assert read(two) is None, two   # a second file: no walk against the first
-
-
-def test_walk_on_a_file_read_as_text_then_cut(tmp_path):
-    """t = open(x).read(); json.loads(t[t.find('{'):]): the walk runs on that document (faults 2026-12-08: KeyError 'results')."""
-    gs = importlib.import_module('crafty.lib.guard_scripts')
-    f = tmp_path / 'w.output'
-    f.write_text('agent noise\n{"result": "x", "n": 1}', encoding='utf-8')
-    head = f"import json\nt=open(r'{f.as_posix()}',encoding='utf8').read()\nd=json.loads(t[t.find('{{'):])\n"
-    hit = gs.py_file_read(head + "for r in d['results']:\n print(r)", str(tmp_path), '')
-    assert hit and "d['results']" in hit['deny']
-    assert 'deny' not in (gs.py_file_read(head + "print(d.get('results'))", str(tmp_path), '') or {})   # tested: a note at most
-    assert gs.py_file_read(head.replace("t[t.find('{'):]", 't[5:]') + "print(d['results'])", str(tmp_path), '') is None   # another cut: no guess
+    w = tmp_path / 'w.output'   # text, then JSON cut from it: the walk runs on that document
+    w.write_text('agent noise\n{"result": "x", "n": 1}', encoding='utf-8')
+    whead = f"import json\nt=open(r'{w.as_posix()}',encoding='utf8').read()\nd=json.loads(t[t.find('{{'):])\n"
+    assert 'deny' not in (gs.py_file_read(whead + "print(d.get('results'))", str(tmp_path), '') or {})   # tested: a note at most
+    assert gs.py_file_read(whead.replace("t[t.find('{'):]", 't[5:]') + "print(d['results'])", str(tmp_path), '') is None   # another cut: no guess
     g = "import json,glob;f=[x for x in glob.glob('w.out*')];t=open(f[0],encoding='utf8').read();d=json.loads(t[t.index('{'):]) if not t.startswith('{') else json.loads(t)\n"
-    assert "d['events']" in gs.py_file_read(g + "print(d['events'])", str(tmp_path), '')['deny']   # one glob match, either parse (faults 2026-12-08: KeyError 'events')
+    assert "d['events']" in gs.py_file_read(g + "print(d['events'])", str(tmp_path), '')['deny']   # one glob match, either parse
     assert gs.py_file_read(g + "print(d['events'])", str(tmp_path), f'pokey.py api -Save w.out2 && python -c "{g}"') is None   # an earlier step may write the match
-    flip = f"import json\nt=open(r'{f.as_posix()}').read()\nd=json.loads(t) if t.startswith('{{') else json.loads(t[t.index('{{'):])\nprint(d['n'])"
+    flip = f"import json\nt=open(r'{w.as_posix()}').read()\nd=json.loads(t) if t.startswith('{{') else json.loads(t[t.index('{{'):])\nprint(d['n'])"
     assert gs.py_file_read(flip, str(tmp_path), '') is None   # the cut that parses, not the first one written
     (tmp_path / 'w.output2').write_text('{}', encoding='utf-8')
     assert gs.py_file_read(g + "print(d['events'])", str(tmp_path), '') is None   # two matches: no guess
+    (tmp_path / 'ev-1.json').write_text(json.dumps({'response': {'body': {'_truncated': True, 'text': '[]'}}}), encoding='utf-8')
+    (tmp_path / 'ev-2.json').write_text(json.dumps({'response': {'body': {'_truncated': True, 'text': '[]'}}}), encoding='utf-8')
+    code = "import json,glob;f=sorted(glob.glob('ev-*'))[-1];d=json.load(open(f));b=d['response']['body']\nprint([x['id'] for x in b])"
+    pick = gs.py_file_read(code, tmp_path.as_posix(), f'python -c "{code}"')
+    assert pick and 'ev-2.json' in pick['deny'] and 'data-shape' in pick['deny']
 
 
 def test_agent_id_spoof_is_denied(monkeypatch, tmp_path):
-    """A subagent that set CLAUDE_AGENT=devy-a, then CLAUDE_AGENT=devy-b (a board agent): denied (2026-12-08)."""
+    """A subagent that sets CLAUDE_AGENT to another board agent's id is denied; its own id, a test id or the main session pass."""
     gs = importlib.import_module('crafty.lib.guard_scripts')
     board = tmp_path / 'board'
     board.mkdir()
@@ -114,13 +112,9 @@ def test_import_misses(tmp_path):
     assert gs.py_file_read('import sys; sys.path.insert(0, X)\nimport no_such_mod_x1', d, '') is None   # a built path: no guess
     plug = gs.py_file_read("import sys; sys.path[:0]=['.']\nimport kitbag, kitbag_settings as ks", d, '')
     assert plug and "kitbag.plugin('settings')" in plug['deny']
-
-
-def test_kit_deps_import_module_and_glob_pick(tmp_path):   # faults 2026-12-09: three leaks of py-import / data-shape
-    gs = importlib.import_module('crafty.lib.guard_scripts')
     lib = tmp_path / 'kitlib'
-    for d in ('_kit', 'crafty/lib'):
-        (lib / d).mkdir(parents=True)
+    for sub in ('_kit', 'crafty/lib'):
+        (lib / sub).mkdir(parents=True)
     (lib / '_kit' / '__init__.py').write_text('', encoding='utf-8')
     (lib / 'crafty' / 'crafty.py').write_text('x = 1\n', encoding='utf-8')
     (lib / 'crafty' / 'lib' / 'gsx.py').write_text('import os\nfrom _kit import paths\n', encoding='utf-8')
@@ -133,11 +127,6 @@ def test_kit_deps_import_module_and_glob_pick(tmp_path):   # faults 2026-12-09: 
     assert gs._py_kit_dep_miss('', [], []) is None   # nothing loaded: nothing to check
     mod = gs.py_file_read("import sys,importlib; sys.path[:0]=['.','crafty']; m=importlib.import_module('crafty.lib.gsx')", k, '')
     assert mod and 'not the package crafty' in mod['deny']
-    (tmp_path / 'ev-1.json').write_text(json.dumps({'response': {'body': {'_truncated': True, 'text': '[]'}}}), encoding='utf-8')
-    (tmp_path / 'ev-2.json').write_text(json.dumps({'response': {'body': {'_truncated': True, 'text': '[]'}}}), encoding='utf-8')
-    code = "import json,glob;f=sorted(glob.glob('ev-*'))[-1];d=json.load(open(f));b=d['response']['body']\nprint([x['id'] for x in b])"
-    pick = gs.py_file_read(code, tmp_path.as_posix(), f'python -c "{code}"')
-    assert pick and 'ev-2.json' in pick['deny'] and 'data-shape' in pick['deny']
 
 
 def test_fault_classes_name_the_guards():
@@ -180,7 +169,7 @@ def test_fault_classes_name_the_guards():
 
 
 def test_devtools_loads_under_a_free_name():
-    """faults 2026-12-08: spec_from_file_location('dt', devtools.py) raised KeyError 'dt' in load_plugins."""
+    """devtools.py loads under any module name, and its plugins patch that module, not a copy."""
     import importlib.util, os, sys
     gs = importlib.import_module('crafty.lib.guard_scripts')
     path = os.path.join(os.path.dirname(os.path.dirname(gs.__file__)), 'devtools.py')
@@ -208,6 +197,26 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     assert gs.py_file_read('from importlib.util import find_spec\nfind_spec("x")', d, '') is None
     assert gs.py_file_read('import hmod_x3 as h\nh.extra = 2\nprint(h.extra)', d, '') is None   # set, then read
     assert gs.py_file_read('import os, importlib.util\nimportlib.util.find_spec("x")', d, '') is None   # a comma list
+    (tmp_path / 'pk' / 'lib').mkdir(parents=True)   # a namespace package: no __init__.py
+    (tmp_path / 'pk' / 'lib' / 'wt.py').write_text('def set_meta(x):\n    pass\n', encoding='utf-8')
+    (tmp_path / 'kb.py').write_text('def size_tokens(t):\n    return 1\nshared = dict(globals())\n', encoding='utf-8')
+    read = lambda c: (gs.py_file_read(c, d, '') or {}).get('deny') or ''
+    assert 'has no setting' in read('from pk.lib import wt\nwt.setting(1)') and 'set_meta' in read('from pk.lib import wt\nwt.setting(1)')
+    assert 'has no inspect' in read('from pk.lib import wt as w, inspect\nw.set_meta(1)')
+    assert read('from pk.lib import wt as w\nw.set_meta(1)') == '' and read('from pk.lib import wt\nwt.extra = 1\nprint(wt.extra)') == ''
+    assert 'has no tokens' in read('import kb as k\nk.tokens(1)') and read('import kb as k\nk.size_tokens(1)') == ''
+    assert read("from pk.lib import wt\nprint('write wt.yaml')  # wt.json") == ''   # strings and comments read no attribute
+    (tmp_path / 'rpk').mkdir()
+    (tmp_path / 'rpk' / '__init__.py').write_text('from .api import api\n', encoding='utf-8')
+    (tmp_path / 'rpk' / 'api.py').write_text('class A:\n    def get(self):\n        return 1\napi = A()\n', encoding='utf-8')
+    assert read('from rpk import api\nprint(api.get())') == ''   # __init__ binds the name to an object
+    from importlib.machinery import ModuleSpec
+    assert gs.py_attr_miss('import m\nm.f()', 'm', ModuleSpec('m', None, origin='x/m.pyd')) == ''   # no source: no check, no crash
+    assert 'load_json (line 2)' in gs.py_name_miss('import os\nprint(load_json(os.sep))')
+    for ok in ('import json\nd=[x for x in range(3)]\ndef f(a):\n  global g\n  g = a\n  return [b*a for b in d]\nf(1); print(g)',
+               'exec("k=1"); print(k)', 'try:\n  import yaml\nexcept ImportError:\n  yaml = None\nprint(yaml, __name__)',
+               'data=[1,2]\nr=[(y:=v) for v in data]\nprint(y)', 'x: int = 1\nprint(x)', 'def f(a: Foo): return a\nprint(f(1))'):
+        assert gs.py_name_miss(ok) == ''
     (tmp_path / 'skills' / 'pokey').mkdir(parents=True)   # the old layout: a folder without __init__.py and no lib/ (faults 2026-12-07)
     wk = tmp_path / 'work' / 'qa-runs' / 'T1'
     wk.mkdir(parents=True)
@@ -238,33 +247,6 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     assert gs.rev_many(['rev-parse', '--short', 'origin/a', 'origin/b'], d, False) == ['origin/a', 'origin/b']   # faults 2026-12-09: --short takes one
     assert gs.rev_many(['rev-parse', 'origin/a', 'origin/b'], d, False) == [] and gs.rev_many(['rev-parse', '--short', 'HEAD'], d, False) == []
     assert gs.rev_many(['rev-parse', '--verify', 'HEAD', '>', '/dev/null'], d, False) == [] == gs.rev_many(['rev-parse', '--short', 'HEAD', '>>', 'o/s.txt'], d, False)
-
-
-def test_package_parts_aliases_and_unset_names(tmp_path):
-    """faults 2026-12-09: from crafty.lib import wt; wt.setting (no such def), from pokey.lib import inspect (no such module),
-    import kitbag as k; k.tokens (a globals() read hid it), a NameError of the caller's own -c code."""
-    gs = importlib.import_module('crafty.lib.guard_scripts')
-    d = str(tmp_path)
-    (tmp_path / 'pk' / 'lib').mkdir(parents=True)   # a namespace package: no __init__.py
-    (tmp_path / 'pk' / 'lib' / 'wt.py').write_text('def set_meta(x):\n    pass\n', encoding='utf-8')
-    (tmp_path / 'kb.py').write_text('def size_tokens(t):\n    return 1\nshared = dict(globals())\n', encoding='utf-8')
-    read = lambda c: (gs.py_file_read(c, d, '') or {}).get('deny') or ''
-    assert 'has no setting' in read('from pk.lib import wt\nwt.setting(1)') and 'set_meta' in read('from pk.lib import wt\nwt.setting(1)')
-    assert 'has no inspect' in read('from pk.lib import wt as w, inspect\nw.set_meta(1)')
-    assert read('from pk.lib import wt as w\nw.set_meta(1)') == '' and read('from pk.lib import wt\nwt.extra = 1\nprint(wt.extra)') == ''
-    assert 'has no tokens' in read('import kb as k\nk.tokens(1)') and read('import kb as k\nk.size_tokens(1)') == ''
-    assert read("from pk.lib import wt\nprint('write wt.yaml')  # wt.json") == ''   # strings and comments read no attribute
-    (tmp_path / 'rpk').mkdir()
-    (tmp_path / 'rpk' / '__init__.py').write_text('from .api import api\n', encoding='utf-8')
-    (tmp_path / 'rpk' / 'api.py').write_text('class A:\n    def get(self):\n        return 1\napi = A()\n', encoding='utf-8')
-    assert read('from rpk import api\nprint(api.get())') == ''   # __init__ binds the name to an object
-    from importlib.machinery import ModuleSpec
-    assert gs.py_attr_miss('import m\nm.f()', 'm', ModuleSpec('m', None, origin='x/m.pyd')) == ''   # no source: no check, no crash
-    assert 'load_json (line 2)' in gs.py_name_miss('import os\nprint(load_json(os.sep))')
-    for ok in ('import json\nd=[x for x in range(3)]\ndef f(a):\n  global g\n  g = a\n  return [b*a for b in d]\nf(1); print(g)',
-               'exec("k=1"); print(k)', 'try:\n  import yaml\nexcept ImportError:\n  yaml = None\nprint(yaml, __name__)',
-               'data=[1,2]\nr=[(y:=v) for v in data]\nprint(y)', 'x: int = 1\nprint(x)', 'def f(a: Foo): return a\nprint(f(1))'):
-        assert gs.py_name_miss(ok) == ''
 
 
 def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path):
@@ -311,7 +293,7 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
 
 
 def test_open_file_skips_quoted_data_in_a_python_call():
-    """rule open-file: a kit script's -Patch JSON ('\\'' quotes, a.ts names) and open('x.json') inside "$(...)" are data (2026-12-08 QA publish)."""
+    """rule open-file treats quoted -Patch JSON and open('x.json') inside $(...) as data; a real file argument is still caught."""
     gd = importlib.import_module('crafty.lib.guard')
     g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'x'}, 'cwd': '.'})
     k = "python -X utf8 'D:/k/kitlib/pokey/pokey.py' results patch -RunDir 'D:/k/qa' -Code T6 -Patch "
@@ -327,7 +309,8 @@ def test_open_file_skips_quoted_data_in_a_python_call():
     assert 'Remove-Item' in gd.strip_data("Set-Location C:\\'Program Files' ; Remove-Item 'z'")   # ref-ok: a PowerShell command text; no backslash escape there
 
 
-def test_reworded_calls_of_one_rule_stop_at_the_third(kit_env):   # tidy-19: 2446 denials in one session, each call reworded
+def test_reworded_calls_of_one_rule_stop_at_the_third(kit_env):
+    """A third consecutive denial by one rule says so, even when each call is reworded."""
     gd = importlib.import_module('crafty.lib.guard')
     got = []
     for i in range(3):
@@ -341,6 +324,7 @@ def test_reworded_calls_of_one_rule_stop_at_the_third(kit_env):   # tidy-19: 244
 
 
 def test_live_writes_keep_bash_escaped_quotes_whole():
+    """check_live_writes reads a '\\'' escape as part of one quoted word; a real redirect into the live clone is denied."""
     import pytest
     gd = importlib.import_module('crafty.lib.guard')
 
@@ -357,12 +341,13 @@ def test_live_writes_keep_bash_escaped_quotes_whole():
         pytest.skip('no live clone above this kit')
     patch = ("python -X utf8 kitlib/pokey/pokey.py results patch -Code T6 -Patch "
              "'{\"observed\":\"site 89'\\''s files; /about loads /media/<file>.jpg; shows '\\''not loaded'\\''\"}'")
-    assert not denied(patch, live)   # 2026-12-08: '\'' split the note into shell words (; ... /media/x.jpg)
+    assert not denied(patch, live)   # '\'' keeps the quoted note one word
     assert denied('echo x > notes/zz-probe.md', live)
     assert denied("printf %s $'\\'\\'' > notes/zz-probe.md; echo 'done ok'", live)   # an ANSI-C $'..' quote ends there: the write is real
 
 
-def test_truncating_write():   # 2026-12-09: open(p,'wb').write(<expr>) emptied envy verbs.py when <expr> raised
+def test_truncating_write_one_liner_denied():
+    """open(p,'wb').write(<expr>) in python -c or a heredoc is flagged py-truncate; with-blocks, appends and quoted messages are not."""
     gs = importlib.import_module('crafty.lib.guard_scripts')
     bad = ["open(p,'wb').write(t.replace(a, b))", "open(os.path.join(d, 'v.py'), 'wb').write(x)", "open(p, mode='w+b').write(x)"]
     ok = ["t = open(p).read()", "with open(p, 'wb') as fh: fh.write(new)", "open(p, 'ab').write(x)", "open(p, 'rb').read()"]
@@ -372,7 +357,8 @@ def test_truncating_write():   # 2026-12-09: open(p,'wb').write(<expr>) emptied 
     assert 'py-truncate' not in sf(f'python -X utf8 kitlib/crafty/crafty.py wt commit -Message "guard: denies {bad[0]}"')   # a message quoting it is data
 
 
-def test_inline_cap_names_a_tool_the_role_has():   # tidy-22: revy (no Write) was told "Write, then run the file"
+def test_inline_cap_names_a_tool_the_role_has():
+    """The inline-script cap hint offers Write only to roles that have Write; others get crafty.py gate."""
     gs = importlib.import_module('crafty.lib.guard_scripts')
     raw = "python -X utf8 - <<'EOF'\n" + 'print(1)\n' * 30 + 'EOF'
     msg = {t: gs.check_base_tools({'raw': raw, 'hook': {'tool_name': 'Bash', 'agent_type': t, 'tool_input': {'command': raw}}}) or '' for t in ('revy', 'kitty')}

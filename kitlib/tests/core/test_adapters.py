@@ -491,14 +491,14 @@ def test_local_env_caps_off(cli):
     assert j.get('flags') is not None and not [x for x in fl if rx.search(x)] and not hl
 
 
-# ---- invoke calls fn(a, verb): every migration verb takes both (a one-arg lambda broke seed's routines check)
-def test_migration_verbs_take_a_and_verb():
+def test_migration_verbs_accept_args_and_verb():
+    """Every migration adapter verb binds (a, verb), and repo_check / discovered_set bind (a)."""
     import importlib, inspect
     from _kit import adapters
     lb = importlib.import_module('crafty.lib.liquibase')   # kitlib/crafty/lib/liquibase.py
     if 'liquibase' not in adapters.ADAPTERS.get('migration', {}):
         importlib.reload(lb)   # first imported under another test's swapped registry
-    assert adapters.invoke('migration', 'liquibase', 'appendOnly', {'file': 'x.xml'}) is False   # the fn(a, verb) path seed hit
+    assert adapters.invoke('migration', 'liquibase', 'appendOnly', {'file': 'x.xml'}) is False
     bad =[f'{n}.{v}' for n, ad in adapters.ADAPTERS.get('migration', {}).items() for v, fn in ad.items()
            if callable(fn) and not _binds(inspect.signature(fn), {}, 'v')]
     assert not bad and _binds(inspect.signature(lb.repo_check), {}) and _binds(inspect.signature(lb.discovered_set), {})   # check.py: check(a)

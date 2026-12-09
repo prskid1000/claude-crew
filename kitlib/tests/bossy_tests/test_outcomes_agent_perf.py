@@ -1,5 +1,4 @@
-"""Agent performance rollups (bossy/lib/outcomes.py perf_value / perf_rollup / perf_samples) and the stats cutoff that left the
-Trends KPIs at n 0 (a naive supervise_stats cutoff vs aware rows).
+"""Agent performance rollups (bossy/lib/outcomes.py perf_value / perf_rollup / perf_samples) and the aware stats cutoff.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area outcomes-agent-perf. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime
 
@@ -38,7 +37,8 @@ def test_perf_samples_roles_and_owner_corrections():
     assert r['cells'][-1]['v'] == 0.0 and r['now'] == 0.0 and r['arrow'] == 'down'
 
 
-def test_naive_stats_cutoff_is_aware():
+def test_aware_makes_a_naive_time_aware_and_drops_min():
+    """_aware turns a naive time aware; datetime.min and None become None."""
     assert outcomes._aware(datetime.datetime.min) is None and outcomes._aware(None) is None
     v = outcomes._aware(datetime.datetime(2026, 11, 26, 11, 1))
     assert v.tzinfo is not None and v > outcomes.MIN

@@ -111,9 +111,12 @@ def test_paths_and_runtime(kit_env, monkeypatch):
 
 def test_state_roundtrip_and_lock(kit_env):
     f = osp.join(kit_env, '.state', 's.json')
-    jsonio.write_state(f, {'k': 1})
+    first = jsonio.write_state(f, {'k': 1})
     s = jsonio.read_state(f)
     assert s['k'] == 1 and s['schemaVersion'] == 1 and s['holder']['pid'] == os.getpid()
+    os.utime(f, (1, 1))
+    assert jsonio.write_state(f, dict(jsonio.read_state(f), updated='later'))['updated'] == first['updated'] and os.stat(f).st_mtime == 1
+    assert jsonio.write_state(f, {'k': 2})['k'] == 2 and jsonio.read_state(f)['k'] == 2 and os.stat(f).st_mtime > 1
     with jsonio.locked(f):
         assert jsonio.lock_held(f) is True
     assert jsonio.lock_held(f) is False
@@ -123,15 +126,8 @@ def test_state_roundtrip_and_lock(kit_env):
         jsonio.update_task_index('-Task', lambda x: None)
 
 
-def test_write_state_skips_a_write_that_only_moves_the_stamp(kit_env):   # beats, checks and joins rewrote unchanged state
-    f = osp.join(kit_env, '.state', 's.json')
-    first = jsonio.write_state(f, {'k': 1})
-    os.utime(f, (1, 1))
-    assert jsonio.write_state(f, dict(jsonio.read_state(f), updated='later'))['updated'] == first['updated'] and os.stat(f).st_mtime == 1
-    assert jsonio.write_state(f, {'k': 2})['k'] == 2 and jsonio.read_state(f)['k'] == 2 and os.stat(f).st_mtime > 1
-
-
-def test_usage_runs_keep_old_runs_in_a_cold_file_written_on_change(kit_env):   # usage.result.runs.json: 4.4 MB each pass
+def test_usage_runs_split_hot_and_cold_files(kit_env):
+    """Runs older than the day go to a cold file that is rewritten only when it changes; read_runs merges both."""
     import datetime
     from bossy.lib import usage
     f, day = osp.join(kit_env, 'r.runs.json'), datetime.datetime(2026, 12, 9, tzinfo=datetime.timezone.utc)
@@ -181,14 +177,6 @@ def test_cli_missing_mandatory_and_exit_codes(kit_env, capsys):
     assert cli.dispatch('x.py', {'v': 'pending:core'}, ['v'], 'usage') == 2 and 'porter area core' in capsys.readouterr().err
     ends = [r for r in log.read_log(['calls']) if r.get('event') == 'end']
     assert [r['rc'] for r in ends] == [2, 1]
-
-
-def test_adapters_caps(kit_env):
-    adapters.register('tracker', 't1', {'view': lambda a, v: a['id'], 'caps': {'commentEdit': False}})
-    assert adapters.invoke('tracker', 't1', 'view', {'id': 7}) == 7
-    with pytest.raises(adapters.Unsupported):
-        adapters.invoke('tracker', 't1', 'create')
-    assert adapters.has_cap('tracker', 't1', 'commentEdit') is False and adapters.has_cap('tracker', 't1', 'view') is True
 
 
 def test_fake_tracker_fixture(fake_tracker):

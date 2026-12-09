@@ -28,14 +28,16 @@ def test_command_signer_missing_program_gives_no_headers():
     assert h == {}
 
 
-def test_http_module_not_shadowed_by_the_sender():
+def test_api_keeps_the_stdlib_http_module():
+    """login's cookie jar comes from the stdlib http module."""
     import http
-    from pokey.lib import api   # login() builds http.cookiejar.CookieJar: a function named http broke it (retro tidy-17)
+    from pokey.lib import api   # login() builds http.cookiejar.CookieJar
     assert api.http is http
 
 
-def test_body_at_file_reads_the_body(tmp_path, monkeypatch):
-    from pokey.lib import api   # faults 2026-12-08: a body on the command line over 32k chars (WinError 206)
+def test_api_body_at_file_sends_the_file_text(tmp_path, monkeypatch):
+    """A body of @<file> sends that file's text as the request body."""
+    from pokey.lib import api   # a body on the command line over 32k chars fails (WinError 206)
     seen = {}
     monkeypatch.setattr(api, 'call', lambda path, method, body, *a, **k: (seen.update(body=body), (['HTTP 200'], 0))[1])
     (tmp_path / 'b.json').write_text('{"k": 1}', encoding='utf-8')
@@ -43,8 +45,9 @@ def test_body_at_file_reads_the_body(tmp_path, monkeypatch):
 
 
 def test_deployed_takes_env_and_names_mrs_in_its_usage(capsys):
+    """deployed takes -Env as the target; without -Mrs it stops with exit 2 and shows the -Mrs usage."""
     from _kit import cli
-    from pokey.lib.deployed import deployed   # retro tidy-20: -Env refused, 'missing -Mrs' without the usage
+    from pokey.lib.deployed import deployed
     assert cli.parse(deployed, ['-Env', 'staging', '-Mrs', 'a!1'], 'deployed')[1]['target'] == 'staging'
     with pytest.raises(cli.Stop) as e:
         deployed()

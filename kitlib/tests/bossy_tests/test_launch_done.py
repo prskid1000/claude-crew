@@ -24,7 +24,8 @@ def test_relaunch_obs_once_per_run(kit_env, tmp_path, monkeypatch):
     assert all(json.loads(open(f, encoding='utf-8').read()).get('completed') for f in files)
 
 
-def test_done_run_id_given_a_run_name(kit_env, tmp_path, monkeypatch, capsys):   # -RunId finish-1206-r11 printed "no record"
+def test_launch_done_resolves_a_run_name_to_its_record(kit_env, tmp_path, monkeypatch, capsys):
+    """launch -Done given a run name finds that run's launch record."""
     from bossy.lib import launch
     from _kit import status
     rec = tmp_path / 'launch-r11.json'
@@ -37,7 +38,8 @@ def test_done_run_id_given_a_run_name(kit_env, tmp_path, monkeypatch, capsys):  
     assert 'no record' not in capsys.readouterr().out and got and str(rec) in got[0][1]
 
 
-def test_done_refused_while_a_live_run_has_no_learn_result(kit_env, tmp_path):   # tidy-22: testy-run-ends-via-launch, 6 hits
+def test_done_refused_while_a_live_run_has_no_learn_result(kit_env, tmp_path):
+    """launch -Done is refused while a live run's Learn phase has not returned."""
     import os, time
     from bossy.lib import launch
     from _kit import paths
@@ -59,7 +61,8 @@ def test_done_refused_while_a_live_run_has_no_learn_result(kit_env, tmp_path):  
     assert launch.learn_pending([{**h, 'leaf': 'tidy.js'}], [str(wf)]) == []   # no Learn phase in the workflow
 
 
-def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, monkeypatch):   # tidy-19: 9 MISMATCH, the step re-escaped the JSON
+def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, monkeypatch):
+    """launch -Self with -Canon records args with the same values in other bytes; -Fnv alone is byte for byte; other values are refused."""
     from bossy.lib import launch, usage
     from _kit import paths
     monkeypatch.setattr(usage, 'workflow_config', lambda a, leaf='': {'steps': {'_': {'k': 1}, 'by': {}, 'refused': ['x']}})
@@ -74,13 +77,7 @@ def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, mo
     f.write_text('{"brief":"other","n":1}', encoding='utf-8')
     assert launch._launch_self('tidy.js', 'r1', str(f), want, canon, '', '', False, True) == 1   # other values: refused
     assert 'MISMATCH' in capsys.readouterr().out
-
-
-def test_tasks_finds_the_self_record_of_a_crlf_args_file(kit_env, tmp_path, capsys, monkeypatch):   # buildy 2026-12-09: -Tasks MISSING, killed the run
-    from bossy.lib import launch, outcomes, usage
-    monkeypatch.setattr(usage, 'workflow_config', lambda a, leaf='': {})
     monkeypatch.setattr(outcomes, 'launch_task_steps', lambda a, run, sf: [])
-    f = tmp_path / 'args.json'
     f.write_bytes(b'\xef\xbb\xbf{\r\n "brief": "b",\r\n "n": 1\r\n}\r\n')
     canon = launch.args_canon(json.loads(launch.read_args(str(f))))   # buildy's record-args always passes -Canon
     assert launch._launch_self('buildy.js', 'r2', str(f), '', canon, '', '', False, True) == 0
@@ -88,7 +85,8 @@ def test_tasks_finds_the_self_record_of_a_crlf_args_file(kit_env, tmp_path, caps
     assert launch.launch_args_json({'argsFile': str(f)}) == launch.read_args(str(f))
 
 
-def test_tidy_digest_name_takes_the_folder(kit_env, tmp_path):   # new_name(kind, topic, dir): a `d=` keyword crashed tidy prep
+def test_digest_file_lands_in_the_given_folder(kit_env, tmp_path):
+    """The tidy digest is a .md file named digest, in the folder passed in."""
     import datetime
     first = outcomes.digest_file(str(tmp_path), datetime.datetime(2026, 12, 5))
     assert osp.dirname(first) == str(tmp_path) and first.endswith('.md') and 'digest' in osp.basename(first)

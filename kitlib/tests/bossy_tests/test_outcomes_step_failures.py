@@ -32,7 +32,8 @@ def test_step_failure_groups_types_and_actions():
     assert list(gs.values())[0]['n'] >= list(gs.values())[-1]['n'] and outcomes._mr_repo('org/shop-app#12') == 'shop-app'
 
 
-def test_failed_agent_names_its_last_words(tmp_path):   # 2026-12-03/06: 5 'no output' failures were a login lapse and two stops
+def test_failed_agent_names_its_last_words(tmp_path):
+    """failed_end returns the agent's last text; a missing file gives ''."""
     import json
     f = tmp_path / 'agent-a1.jsonl'
     rows = [{'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': 'working'}]}}, {'type': 'assistant', 'message': {'content': 'Not logged in · Please run /login'}},
