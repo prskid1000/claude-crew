@@ -339,6 +339,11 @@ def test_reread_meter_counts_unchanged_results_only(kit_env):
     # build category (4): kit_tests.py counts only when python runs it, never as an operand
     assert [usage.context_cmd_cat(c) == 4 for c in ('cd /d/wt && python -X utf8 kitlib/tests/kit_tests.py', '"C:/Py/python.exe" "D:/k t/kit_tests.py" --area x', 'py -3.13 kitlib/tests/kit_tests.py',
                                                     'python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/tests/kit_tests.py')] == [True, True, True, False]
+    # the build-log meter: a build whose output is cut, filed or silent pastes no log, the rest of the call is another category
+    for c in ('python kitbag.py lint 2>&1 | tail -1; python bossy.py resume -All', 'python kitbag.py lint > lint.txt 2>&1; awk 1 lint.txt',
+              'for f in a.py; do python -m py_compile $f || echo BAD; done; git add -A'):
+        assert usage.context_cmd_cat(c) != 4, c
+    assert usage.context_cmd_cat('python kitbag.py lint 2>/dev/null') == usage.context_cmd_cat('mvn -q test 2>&1') == 4
 
 
 def test_faults_act_waits_while_the_clone_lags_the_fault_table(kit_env, monkeypatch):
