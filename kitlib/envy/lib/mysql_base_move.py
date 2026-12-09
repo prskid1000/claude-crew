@@ -444,7 +444,7 @@ def _rename(*, lanes, runtime, config_file, pokey_file, birds, ids, apply, rollb
     rows += [f"{m['from']} -> {m['to']}" for m in moves]
     _show(rows)
     if bad:
-        print('REFUSED:')
+        print('REFUSED mysql-base-move -Rename:')
         _show(bad)
         if apply:
             return 1
@@ -670,10 +670,10 @@ def main(*, targets: list = None, donor_port: int = 0, lanes='', ini_from='', bi
     if config:
         cfg = _read_cfg(config_file)
         if not targets:
-            print('REFUSED: no targets: pass -Targets <env>:<port>,... or set localEnv.baseMove.targets')
+            print('REFUSED mysql-base-move: no targets; pass -Targets <env>:<port>,... or set localEnv.baseMove.targets')
             return 1
         if not donor_port:
-            print('REFUSED: no donor port: pass -DonorPort <port> or set localEnv.baseMove.donorPort')
+            print('REFUSED mysql-base-move: no donor port; pass -DonorPort <port> or set localEnv.baseMove.donorPort')
             return 1
         for c in update_base_move_config(cfg, targets, donor_port, lanes, birds):
             print(f'config: {c}')
@@ -781,7 +781,7 @@ def main(*, targets: list = None, donor_port: int = 0, lanes='', ini_from='', bi
     print('checks:')
     _show(info)
     if bad:
-        print('REFUSED:')
+        print('REFUSED mysql-base-move:')
         _show(bad)
         if apply:
             return 1

@@ -2,7 +2,7 @@
 Sections: L7 Parts · L24 Hard rules · L46 Shapes · L69 Before every push · L77 Dashboard · L84 kitty steps 1-3 ·
   L95 kitty steps 5-6 · L104 Flows to trace · L112 Audit report
 
-Read by `kitty` (step 0), `revy` (kind kit); `[CODE]`: the lint code enforcing it.
+Read by `kitty` (step 0), `revy` (kind kit); `[CODE]`: its lint code.
 
 ## Parts
 Add, rename or remove a part with the scaffold (`kitbag.py new | rename | remove <kind> <name>`, `new adr <title>`: template,
@@ -44,7 +44,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   2026-12-03; crafty ship.md "Checks").
 
 ## Shapes
-- **Script** [SCRIPT-HEADER, PS-VERSION, RUNTIME-RAW, RUNTIME-MAP, DESKTOP-OPEN, SECTION-MAP, SECTION-UNMAPPED]: one entry
+- **Script** [SCRIPT-HEADER, PS-VERSION, RUNTIME-RAW, RUNTIME-MAP, DESKTOP-OPEN, SECTION-MAP, SECTION-UNMAPPED, REFUSED-SHAPE]: one entry
   file per area with verbs; over ~2,000 tokens each part opens with `# ---- <name>: <what>` (`// ----` in JS), mapped in the
   `Sections:` line (`kitbag.py sections --fix`; over 600 lines: SECTION-BIG); docstring header: `<file>: <purpose>`,
   usage line, `Verbs:`, `Inputs:` / `Outputs:`, `Sections:`, `Exit codes:` (0 ok · 1 problem, crash, `REFUSED <verb>:

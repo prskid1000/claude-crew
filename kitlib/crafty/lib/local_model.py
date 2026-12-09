@@ -518,10 +518,10 @@ def _start(client, rest, cfg, tok, model, unsafe, print_, json_, prompt_file, sc
     env_map = local_model_env(client, cfg, tok, mdl)
     bad = [x for x in local_model_ids(env_map, rest, mdl) if local_model_forbidden(cfg, x)]
     if bad:
-        cli.stop(f"REFUSED: model {', '.join(bad)} is forbidden here (models.local.forbiddenModels)", 1)
+        cli.stop(f"REFUSED local {client}: model {', '.join(bad)} is forbidden here (models.local.forbiddenModels)", 1)
     exe = resolve_local_model_exe(client, cfg)
     if agent_type and exe and re.search(r'(?i)\.(cmd|bat)$', exe):
-        cli.stop(f'REFUSED: {exe} is a .cmd shim: cmd.exe cuts the inline crew agent (quotes, 8191 chars); use the native claude install (models.local.commands.claude)', 1)
+        cli.stop(f'REFUSED local {client}: {exe} is a .cmd shim: cmd.exe cuts the inline crew agent (quotes, 8191 chars); use the native claude install (models.local.commands.claude)', 1)
     argv = local_model_args(client, cfg, mdl, unsafe, prompt_file, schema_file, agent_type, rest)
     if print_:
         po = {'client': client, 'exe': exe or '', 'args': argv, 'model': mdl or '(server default)', 'baseUrl': cfg['baseUrl'], 'mode': model_mode(),
@@ -532,21 +532,21 @@ def _start(client, rest, cfg, tok, model, unsafe, print_, json_, prompt_file, sc
                f"server {cfg['baseUrl']} · model {po['model']} · token ({format_token_ref(cfg['token'])}) {po['token']} · nothing started (-Print)"]
         return out + [f'  {k}={v}' for k, v in po['env'].items()]
     if not exe:
-        cli.stop(f"REFUSED: {client} not found (models.local.commands.{client}: {', '.join(cfg['commands'].get(client) or [])})", 1)
+        cli.stop(f"REFUSED local {client}: {client} not found (models.local.commands.{client}: {', '.join(cfg['commands'].get(client) or [])})", 1)
     ram = local_model_ram(cfg, tok, mdl)
     if not ram['ok']:
-        cli.stop(f"REFUSED: RAM {_n(ram['availGB'])} GB available; a local start needs {_n(ram['needGB'])} GB over the {_n(ram['keepFreeGB'])} GB floor (models.local.needGB, gate.keepFreeGB)", 1)
+        cli.stop(f"REFUSED local {client}: RAM {_n(ram['availGB'])} GB available; a local start needs {_n(ram['needGB'])} GB over the {_n(ram['keepFreeGB'])} GB floor (models.local.needGB, gate.keepFreeGB)", 1)
     sv = local_model_served(cfg, tok)
     if not sv['up']:
-        cli.stop(f"REFUSED: no local model server at {cfg['baseUrl']} ({sv['error']}): start it or set models.local.baseUrl", 1)
+        cli.stop(f"REFUSED local {client}: no local model server at {cfg['baseUrl']} ({sv['error']}): start it or set models.local.baseUrl", 1)
     ok_ids = [x for x in sv['ids'] if not local_model_forbidden(cfg, x)]
     if mdl and mdl not in sv['ids']:
-        cli.stop(f"REFUSED: model {mdl} is not served at {cfg['baseUrl']} (served: {', '.join(ok_ids)})", 1)
+        cli.stop(f"REFUSED local {client}: model {mdl} is not served at {cfg['baseUrl']} (served: {', '.join(ok_ids)})", 1)
     if not mdl and len(sv['ids']) != len(ok_ids):   # no id named: a one-model server would answer with the forbidden one
         if cfg['defaultModel'] and cfg['defaultModel'] in ok_ids:
             mdl = env_map['ANTHROPIC_MODEL'] = cfg['defaultModel']
         else:
-            cli.stop(f"REFUSED: {cfg['baseUrl']} serves a forbidden model ({', '.join(x for x in sv['ids'] if x not in ok_ids)}): pass -Model <an allowed id> or set models.local.defaultModel", 1)
+            cli.stop(f"REFUSED local {client}: {cfg['baseUrl']} serves a forbidden model ({', '.join(x for x in sv['ids'] if x not in ok_ids)}): pass -Model <an allowed id> or set models.local.defaultModel", 1)
     sctx = local_model_ctx(cfg, tok, mdl)
     if sctx:   # budgets follow the served context; board join flags a declared row that differs
         env_map['KIT_LOCAL_CTX'] = str(sctx)
@@ -591,7 +591,7 @@ def _start_app(client, exe, argv, env, cfg):
         try:
             code = child.wait(5)
             remove_local_ai('local-model')
-            cli.stop(f'REFUSED: {client} exited at once (code {code}): an open instance took the call without this env (close it first), or set models.local.commands.{client} to the app\'s exe', 1)
+            cli.stop(f'REFUSED local {client}: {client} exited at once (code {code}): an open instance took the call without this env (close it first), or set models.local.commands.{client} to the app\'s exe', 1)
         except subprocess.TimeoutExpired:
             pass
         me = os.getpid()

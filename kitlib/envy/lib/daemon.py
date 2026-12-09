@@ -473,7 +473,7 @@ def run_train():
             try:
                 rp = shared_builds.get_restore_plan(e, rm, sch, f'rb-{tag}')
                 if rp.get('refused'):
-                    err = f"refused: {'; '.join(list(rp['refused'])[:3])}"
+                    err = f"the restore plan refuses it: {'; '.join(list(rp['refused'])[:3])}"
                 else:
                     err = db.restore_db(e, rm, sch, rp)
             except Exception as ex:

@@ -1,6 +1,6 @@
 """pokey user + ui login: test logins created via admin API (kit.local.json qa.userRecipes); passwords stay in
 targets.local.json and are never printed. Usage: verbs `user`, `ui login` (pokey.py VERBS). Exit codes: 0 ok · 1 crash,
-LOGIN-FAIL · 2 usage, NO-USER, REFUSED.
+LOGIN-FAIL, REFUSED · 2 usage, NO-USER.
 Sections: L15 steps · L56 user · L285 ui login"""
 import datetime as dt, json, os, re
 from typing import Literal
@@ -128,8 +128,8 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
     if action == 'deactivate':
         mk = made.get(name)
         if not mk or mk.get('deactivated'):
-            print(f"REFUSED: '{name}' on {target} was not made by user create or is deactivated already (shared logins are never deactivated)")
-            return 2
+            print(f"REFUSED user deactivate: '{name}' on {target} was not made by user create or is deactivated already (shared logins are never deactivated)")
+            return 1
         if not steps['deactivate']:
             raise RuntimeError(f"recipe {rc['name']} has no deactivate steps")
         gone = (mk.get('broken') and not [k for k in (mk.get('ids') or {}) if k] and steps['find']
@@ -153,8 +153,8 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
         print(f"usage: role {role} logs in on {', '.join(_list(rk))}, not -Kind {kind} (recipe {rc['name']} roles.{role}.kinds)")
         return 2
     if production_target(target, t):
-        print(f'REFUSED: {target} is a production target (targets.{target}.production / deploy.productionPattern): test logins are never created there')
-        return 2
+        print(f'REFUSED user create: {target} is a production target (targets.{target}.production / deploy.productionPattern): test logins are never created there')
+        return 1
     for k, v in (roles[role] or {}).items():
         if k not in USER_STEP_KEYS:
             vars_[k] = v
@@ -230,7 +230,7 @@ def _auth(tf, t, target, name, path, web_login, tenant):
         print(f"NO-USER '{name}' in target {target} (user list -Target {target})")
         return 2
     if path and not re.match(r'^(/|https?://)', path):
-        print(f"REFUSED: -Path '{path}' is not /... or http(s)://... (from Git Bash: MSYS_NO_PATHCONV=1)")
+        print(f"usage: user auth -Path '{path}' is not /... or http(s)://... (from Git Bash: MSYS_NO_PATHCONV=1)")
         return 2
     if not (path or web_login or tenant):
         print('usage: pokey.py user auth -Target <t> -Name <login> [-Path <api login path>] [-WebLogin <JSON: path, fields, submit>] [-Tenant <t>]')
@@ -263,8 +263,8 @@ def _reset(rc, t, target, name, as_, tenant, vars_, role):
         print(f"NO-USER '{name}' has no stored password in target {target} (user list -Target {target})")
         return 2
     if production_target(target, t):
-        print(f'REFUSED: {target} is a production target: stored passwords are never pushed there')
-        return 2
+        print(f'REFUSED user reset: {target} is a production target: stored passwords are never pushed there')
+        return 1
     steps = _list(user_steps(rc, role, 'reset'))
     if not steps:
         raise RuntimeError(f"recipe {rc['name']} has no reset steps (qa.userRecipes.<r>.reset: set the user's password to {{password}})")

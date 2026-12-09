@@ -28,8 +28,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L44 coverage · L62 paths · L76 state · L124 the one name normaliser (owner 2026-11-25) · L305 kitlog · L423 load ·
-  L1100 lint · L1518 lint command · L1837 audit · L1969 registry · L2032 runOn · L2091 tools · L2179 parity · L2878 arch lint ·
-  L3102 prose · L3209 code · L3401 sections · L3549 budget · L3601 migrate · L3865 plugins · L4009 state lint · L4202 main"""
+  L1100 lint · L1529 lint command · L1848 audit · L1980 registry · L2043 runOn · L2102 tools · L2190 parity · L2889 arch lint ·
+  L3113 prose · L3220 code · L3412 sections · L3560 budget · L3612 migrate · L3876 plugins · L4020 state lint · L4213 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -1128,6 +1128,12 @@ HIDDEN_RX = {   # (hit, its pass from 2 lines above to 3 below, tests/ too); arc
             (r'\bos\.(?:system|spawn[lv]p?e?|exec[lv]p?e?)\(', None, 'os.system / spawn* / exec* skip the _kit hidden default (subprocess or proc.spawn_hidden)', True)],
     '.js': HIDDEN_JS, '.mjs': HIDDEN_JS, '.cjs': HIDDEN_JS}   # ref-ok: node file kinds
 
+def refused_shape_hits(ls):
+    """REFUSED-SHAPE: line numbers of a message literal that opens with a bare REFUSED: or a lower-case refused: (no verb; kit-admin.md "Shapes"); raw strings (regexes) pass."""
+    rx = re.compile(r'''(?<![rR\w])[fF]?['"](?:REFUSED|[Rr]efused):''')
+    return [i for i, line in enumerate(ls, 1) if not re.match(r'\s*#', line) and rx.search(line)]
+
+
 def hidden_window_hits(ext, ls, path=''):
     """HIDDEN-WINDOW: (line no, why) of each start of a program that can put a console window on the desktop (path: kit-relative)."""
     out, text, test = [], '\n'.join(ls), path.replace('\\', '/').startswith(('tests/', 'kitlib/tests/'))
@@ -1381,6 +1387,11 @@ def lint(k, g=None, org_terms=None):
                 continue
             if not re.search(r'--open|\$Open\b|open_it|opts\.open', '\n'.join(ls[max(0, i - 5):i + 1])):
                 bad('DESKTOP-OPEN', f'{f}:{i + 1}', 'opens a file, browser or app on the desktop without an explicit --open / -Open flag (kit-admin.md "Shapes")')
+    # ---- a script refusal reads REFUSED <verb>: <why>; <fix> (kit-admin.md "Shapes")
+    for f in counted:
+        if f.startswith('kitlib/') and f.endswith('.py') and not f.startswith('kitlib/tests/'):
+            for ln in refused_shape_hits(k.texts.get(f, '').splitlines()):
+                bad('REFUSED-SHAPE', f'{f}:{ln}', 'a refusal without its verb: print REFUSED <verb>: <why>; <fix> and exit 1 (kit-admin.md "Shapes")')
     # ---- a shell started without a hidden window opens a console on the owner's screen
     # (Windows Terminal hosts every new visible console); a detached child, or a scheduled task's action, has no console to inherit
     for f in counted:

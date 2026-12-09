@@ -214,7 +214,7 @@ def add_flag_ack(ack, reason=''):
         refs = [r for f in hit for r in _l(f.get('refs')) if r]
         need = [f for f in hit if f.get('ackNeeds')]
         if need and not ack_ref(reason):
-            return (f"REFUSED: no fix MR linked ({' · '.join(cut90(f) for f in need)}): link it (the flag's track route / track add), or -Reason naming "
+            return (f"REFUSED supervise -Ack: no fix MR linked ({' · '.join(cut90(f) for f in need)}); link it (the flag's track route / track add), or -Reason naming "
                     'a decision id (d-...) or the fix MR (repo!n): hides 2 h')
         if refs:
             s0['known'] = s0.get('known') or {}

@@ -378,6 +378,13 @@ def test_switch_hooks_and_tools_are_python(kit, tmp_path):
     assert tools and not [t for t in tools if ' PowerShell' in t]   # ref-ok: the check that the tool is gone
 
 
+def test_refused_shape_hits(mods):
+    """REFUSED-SHAPE (kitty-fix-15 P4): a bare 'REFUSED:' or lower-case 'refused:' message hits; REFUSED <verb>:, a regex and a comment miss."""
+    ls = ["print(f'REFUSED: no x')", "print('refused: y')", "print(f'REFUSED user create: z')", "rx = r'refused: \\d+'", "# 'REFUSED: old'",
+          "print(f'commit refused: w')"]
+    assert mods[0].refused_shape_hits(ls) == [1, 2]
+
+
 def test_hidden_window_hits(mods):
     """HIDDEN-WINDOW: a detached spawn, per-call window flags, os.system, a spawning file without _kit, a node child without
     windowsHide hit; proc.spawn_hidden and a plain subprocess call under _kit miss (owner 2026-12-04/05 popups)."""

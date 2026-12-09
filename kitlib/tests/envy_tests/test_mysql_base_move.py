@@ -181,7 +181,7 @@ def test_no_basemove_config(mk, moved):
         assert want in bare, bare
     assert not re.search('MySQL80|shop:|docs:', bare)
     r = mbm(mk, '-Config', '-ConfigFile', c0)
-    assert 'REFUSED: no targets' in r.out and r.returncode == 1
+    assert 'REFUSED mysql-base-move: no targets' in r.out and r.returncode == 1
 
 
 def test_lane_ids_bird(envy_conf, capsys):
