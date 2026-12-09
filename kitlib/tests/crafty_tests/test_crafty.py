@@ -126,7 +126,9 @@ def test_wt_commit_paths(module_kit, outer):
     o = outer / 'outer'
     (o / 'g1.txt').write_text('g1\n')
     (o / 'g2.txt').write_text('g2\n')
-    gc = wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'chore: group one', '-Paths', 'g1.txt').returncode
+    g1 = wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'chore: group one', '-Paths', 'g1.txt')
+    gc = g1.returncode
+    assert re.search(r'new file\(s\) left unstaged: .*g2\.txt', g1.stderr)
     assert gc == 0 and git(o, 'show', '--name-only', '--format=', 'HEAD').stdout.strip() == 'g1.txt'
     assert re.search(r'\?\? g2\.txt', git(o, 'status', '--porcelain', 'g2.txt').stdout)
     wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'chore: group two', '-Paths', 'g2.txt')

@@ -5,8 +5,8 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
-Sections: L21 helpers · L54 health · L73 mirrors · L146 org layer · L306 browser policy · L398 impact gate · L571 prepush ·
-  L658 land · L819 land train · L1411 weekly tests · L1532 state lint · L1561 precommit · L1617 health verb"""
+Sections: L21 helpers · L54 health · L73 mirrors · L146 org layer · L306 browser policy · L398 impact gate · L576 prepush ·
+  L663 land · L824 land train · L1429 weekly tests · L1550 state lint · L1579 precommit · L1635 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -396,6 +396,12 @@ def setup_lines_browser(undo=False, clean=False):
 
 
 # ---- impact gate: a kit/* branch commits only files its impact receipts cover (same blob); a push to main also needs their areas green
+def impact_ok_answered(ok):
+    """KIT_IMPACT_OK=<decision id> counts only when that decision is answered by a person (not a crew agent)."""
+    dk = jsonio.read_json(osp.join(main_path('decisions'), f'{ok}.json')) if re.fullmatch(r'[\w.-]+', ok or '') else None
+    return isinstance(dk, dict) and dk.get('status') == 'answered' and not re.match(CREW_RX, str(dk.get('by') or ''))
+
+
 def impact_gate(stage, blobs, tree='', sha=''):
     """Evaluate pre-commit/pre-push impact and coverage gates on kit/* branches; returns list of block reasons."""
     root = _root()
@@ -413,8 +419,7 @@ def impact_gate(stage, blobs, tree='', sha=''):
             hits.append(g)
     ok = os.environ.get('KIT_IMPACT_OK', '')
     if ok:
-        dk = jsonio.read_json(osp.join(main_path('decisions'), f'{ok}.json')) if re.fullmatch(r'[\w.-]+', ok) else None
-        if not isinstance(dk, dict) or dk.get('status') != 'answered' or re.match(CREW_RX, str(dk.get('by') or '')):
+        if not impact_ok_answered(ok):
             return hits + [f'IMPACT      KIT_IMPACT_OK={ok} names no answered owner decision (bossy.py decide ask, the owner answers)']
         lf = osp.join(main_path('audit'), datetime.date.today().isoformat(), 'guard.jsonl')
         util.append_jsonl(lf, dict(at=paths.kit_stamp(), event='kit-impact-ok', decision=ok, stage=stage, branch=br, files=list(blobs)))
@@ -978,7 +983,11 @@ def land_board(agent, session, dir_, br, after, alone):
         print(f'LAND NOT READY {br}: {len(org)} org term(s) in its commits (the pre-push gate refuses them):', *org[:6], sep='\n  ')
         print('Remove them (reword or squash the commits), then land board again')
         return 1
-    red, miss = lander_red(dir_, br, after)
+    ok = os.environ.get('KIT_IMPACT_OK', '')   # the owner's skip rides with the entry: the train's push carries it (impact_gate)
+    if ok and not impact_ok_answered(ok):
+        print(f'LAND NOT READY {br}: KIT_IMPACT_OK={ok} names no answered owner decision (bossy.py decide ask, the owner answers)')
+        return 1
+    red, miss = ([], []) if ok else lander_red(dir_, br, after)
     if miss or red:
         print(f"LAND NOT READY {br}: {f'no impact receipt for {len(miss)} file(s) ({chr(44).join(miss[:4])})' if miss else ''}"
               f"{'; ' if miss and red else ''}{f'area(s) {chr(44).join(red)} not green on HEAD' if red else ''}: "
@@ -986,7 +995,7 @@ def land_board(agent, session, dir_, br, after, alone):
         return 1
     head = _git1('rev-parse', 'HEAD', root=dir_)
     e = dict(agent=agent, session=session, branch=br, dir=osp.abspath(dir_), head=head, after=[x for x in after if x], alone=bool(alone),
-             at=paths.kit_stamp(), run=os.environ.get('KIT_RUN', ''))
+             at=paths.kit_stamp(), run=os.environ.get('KIT_RUN', ''), **({'impactOk': ok} if ok else {}))
 
     def put(s):
         b = [x for x in s.get('boarded') or [] if x.get('branch') != br]
@@ -1289,10 +1298,18 @@ def gate_culprits(text, kept):
     return out
 
 
-def train_push(wt):
-    """git push origin HEAD:main; a network error (TRANSIENT_PUSH) retries after each PUSH_BACKOFF_SEC wait; -> the last result."""
+def train_impact_ok(kept, red, f_area):
+    """(KIT_IMPACT_OK for the push, red areas left): a boarded entry's owner skip (land board under KIT_IMPACT_OK) drops the areas its files pick."""
+    oks = [e for e in kept if e.get('impactOk')]
+    skip = {a for e in oks for f in e.get('files') or [] for a in f_area.get(f) or []}
+    return (oks[0]['impactOk'] if oks else ''), [a for a in red if a not in skip]
+
+
+def train_push(wt, impact_ok=''):
+    """git push origin HEAD:main (impact_ok: KIT_IMPACT_OK for its pre-push); a network error (TRANSIENT_PUSH) retries after each PUSH_BACKOFF_SEC wait; -> the last result."""
+    env = dict(os.environ, KIT_IMPACT_OK=impact_ok) if impact_ok else None
     for wait in (*PUSH_BACKOFF_SEC, None):
-        r = proc.run_exe('git', ['-C', wt, 'push', 'origin', 'HEAD:main'], timeout=600)
+        r = proc.run_exe('git', ['-C', wt, 'push', 'origin', 'HEAD:main'], timeout=600, env=env)
         if not r.code or wait is None or not TRANSIENT_PUSH.search((r.out or '') + (r.err or '')):
             return r
         _say(f'push: network error, retry in {wait} s:', ((r.out or '') + (r.err or '')).strip()[-200:])
@@ -1348,6 +1365,7 @@ def run_train(train):
         red, f_area = train_areas(wt)
         if red is None:
             return stop('kitbag.py flow --impact-diff failed on the train tree')
+        ok, red = train_impact_ok(kept, red, f_area)
         try:
             failed = train_test(wt, red) if red else set()
             again = [a for a in failed if a not in retried]
@@ -1370,7 +1388,7 @@ def run_train(train):
             continue
         _phase('push')
         om = _git1('rev-parse', 'origin/main', root=wt)
-        r = train_push(wt)
+        r = train_push(wt, ok)
         if r.code and TRANSIENT_PUSH.search((r.out or '') + (r.err or '')):   # the network stayed down: the train waits, nobody bounced
             return stop(f"push failed on the network after {len(PUSH_BACKOFF_SEC) + 1} tries: {((r.out or '') + (r.err or '')).strip()[-200:]}", transient=True)
         if r.code:

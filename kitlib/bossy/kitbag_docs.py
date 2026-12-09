@@ -158,7 +158,7 @@ def fill(text, data, labels=None):
 
 
 def fill_tidy(text, data, labels=None):
-    """A one-line format (titles, subjects; devtools.py fmt_line): an empty placeholder's () and dangling ' -' dropped, spaces squeezed."""
+    """A one-line format (titles, subjects; devtools_render.py fmt_line): an empty placeholder's () and dangling ' -' dropped, spaces squeezed."""
     keep = []
     def one(m):
         v = fill(m.group(0), data, labels)
@@ -231,7 +231,7 @@ def _esc(s):
 
 
 def _cell(v):
-    """A table cell: one line, pipes escaped (devtools.py _cell)."""
+    """A table cell: one line, pipes escaped (devtools_render.py _cell)."""
     return re.sub(r'\s*\n\s*', ' ', ' · '.join(map(str, v)) if isinstance(v, list) else str(v if v is not None else '')).replace('|', '\\|').strip()
 
 

@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr, or 'Wt FAILED: <why>') · 2 usage (wt push).
-Sections: L24 helpers · L75 deps · L118 verb · L381 remove
+Sections: L24 helpers · L75 deps · L118 verb · L384 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -299,6 +299,9 @@ def _commit(o):
     if stage:
         if _git(d, 'add', '-A', '--', *stage, *skip).code:
             raise WtError(f"commit -Paths: git add failed for {', '.join(stage)}")
+        left = P._lines(_git(d, '-c', 'core.quotepath=false', 'ls-files', '--others', '--exclude-standard', '--', '.', *skip))
+        if left:   # kitty-split-6: a split's new module stayed out of the commit that imports it
+            print(f"WARNING: commit -Paths: {len(left)} new file(s) left unstaged: {', '.join(left[:8])}; name them in -Paths if this commit needs them", file=sys.stderr)
     elif not o.no_stage:
         _git(d, 'add', '-A', '--', '.', *skip)
     area = [x for x in meta(d, 'scope') if x]

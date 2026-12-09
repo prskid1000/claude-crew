@@ -15,8 +15,8 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L25 store · L129 stability · L330 record · L422 audit · L587 policy · L955 lint TEST-REAL (owner 2026-12-04) ·
-  L976 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L25 store · L129 stability · L330 record · L422 audit · L587 policy · L979 lint TEST-REAL (owner 2026-12-04) ·
+  L1000 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, contextlib, datetime, hashlib, io, json, os, re, statistics, sys, tokenize
 import os.path as osp
@@ -804,6 +804,28 @@ def cover_pick(kit, data, texts, path, mb, cap, whole=()):
     return sorted(set(hit) | named | set(un) | set(g)), [f"{path}: coverage: {len(cu)} changed part(s) run by {len(hit)} area(s)"
                                                  + (f'; guards {",".join(g)}' if g else '') + (f'; not in the map {",".join(un)}' if un else '')]
 
+def def_source(src, fn):
+    """The dedented source of the first def / class named fn (its last dotted part) in a Python text; '' = none or no parse."""
+    norm = (src or '').replace('\r\n', '\n')
+    try:
+        tree = ast.parse(norm)
+    except SyntaxError:
+        return ''
+    nm = fn.split('.')[-1]
+    n = next((x for x in ast.walk(tree) if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and x.name == nm), None)
+    lines = norm.split('\n')
+    return '\n'.join(ln[n.col_offset:] for ln in lines[n.lineno - 1:n.end_lineno]) if n else ''
+
+
+def moved_unit(kit, mb, m, f, fn, new_src):
+    """'<old path>#fn' the map holds when fn came unchanged from another file at mb (a split: devtools.py -> devtools_render.py); else ''."""
+    body = def_source(new_src, fn) if f.endswith('.py') and fn != '(main)' else ''
+    for u in [u for u in (m or {}).get('by') or {} if body and u.endswith(f'.py#{fn}') and not u.startswith(f'{f}#')]:
+        if def_source(plugin('flow').git(kit, 'show', f"{mb}:{u.split('#', 1)[0]}")[1], fn) == body:
+            return u
+    return ''
+
+
 def diff_gap(kit, data, texts, changed, mb):
     """Changed code lines: covered (a check ran the function, or ran it under its old name), named (no map entry: a test names it, a
     direct caller or the verb it serves: the hub pick's rule, kitbag_flow.py pick_areas; a map built before the function cannot hold
@@ -830,14 +852,16 @@ def diff_gap(kit, data, texts, changed, mb):
             out['renamed'] += len(rl)
             out['renames'] = rn
         with open(osp.join(kit, f), encoding='utf-8-sig', errors='replace') as fh:
+            new_src = fh.read()
             old_src = fl.git(kit, 'show', f'{mb}:{old or f}')[1] if mb and f.endswith('.py') else ''
-            doc = doc_skip(fh.read(), old_src, diff) if f.endswith('.py') else set()   # docstring / comment lines: no code to cover
+            doc = doc_skip(new_src, old_src, diff) if f.endswith('.py') else set()   # docstring / comment lines: no code to cover
         for u, n in changed_units(kit, data, f, mb, rl | doc).items():
             fn = u.split('#', 1)[1]
             out['lines'] += n
             callers = [nodes[c] for k, nd in enumerate(nodes) if nd[2] == fi and nd[1] == 'fn' and str(nd[0]).removesuffix('()') == fn
                        for c in data['_inn'][k] if nodes[c][1] in ('fn', 'cmd')] if fn != '(main)' else []
-            if m and (u in m['by'] or old and f'{old}#{fn}' in m['by'] or fn in was and f'{old or f}#{was[fn]}' in m['by']):
+            if m and (u in m['by'] or old and f'{old}#{fn}' in m['by'] or fn in was and f'{old or f}#{was[fn]}' in m['by']
+                      or (mb and moved_unit(kit, mb, m, f, fn, new_src))):   # moved unchanged from another file: covered under its old path
                 out['covered'] += n
             elif (fn == '(main)' and fl.named_areas(texts, f)) or (fn != '(main)' and any(re.search(r'(?<![\w$.-])' + re.escape(fn) + r'(?![\w-])', t) for t in at.values())) \
                     or any(fl.part_hit(c, t) for c in callers for t in at.values()):

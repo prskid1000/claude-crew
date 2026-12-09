@@ -65,6 +65,21 @@ def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):   # tidy-19: 6x fri
     assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or 1) == 1 and len(calls) == 1   # stops at the first red chunk
 
 
+def test_pick_chunk_run_level_failure_runs_later_chunks(kt, monkeypatch):   # kitty-split-6: a TEST-MYSQLD line skipped the later chunks
+    import types
+    monkeypatch.setenv('KIT_PARAM_KITTESTS_MAXAREAS', '2')
+    calls, o = [], types.SimpleNamespace(slow=False, detail=False)
+
+    def mysqld_only(argv, out):
+        calls.append(argv)
+        out('== a (1 s): 3 passed')
+        if len(calls) > 1:
+            return 0
+        out('TEST-MYSQLD this run started the test mysqld 2 times')
+        return 1
+    assert kt.run_chunks(list('abcde'), o, lambda s: None, mysqld_only) == 1 and len(calls) == 3
+
+
 def test_root_line_warns_when_run_from_another_kit_checkout(kt, tmp_path):   # tidy-21: a worktree ran the live clone's tests, new ones never ran
     live, wt = tmp_path / 'live', tmp_path / 'wt'
     for d in (live, wt):
@@ -353,3 +368,16 @@ def test_gap_skips_docstring_and_comment_lines():
     new_cmt = 'def f(x):\n    y = 1\n\n    # if x: return 0\n    return y\n'
     assert doc_skip(new_cmt, old, '@@ -4 +4 @@\n-    if x: return 0\n+    # if x: return 0\n') == set()
     assert doc_skip('def f():\n    return 1\n', 'def f():\n    """Old."""\n    return 1\n', '@@ -2 +1,0 @@\n-    """Old."""\n') == {1}
+
+
+def test_gap_counts_a_function_moved_unchanged_as_covered(monkeypatch):
+    """kitbag_tests moved_unit (kitty-split-6): a def moved unchanged into a part file is covered by its old path's map entry; a changed body is not."""
+    kit_import_path('bossy')
+    import kitbag
+    kt = kitbag.plugin('tests')
+    old = 'import os\ndef f(x):\n    return x + 1\n'
+    monkeypatch.setattr(kitbag.plugin('flow'), 'git', lambda kit, *a: (0, old) if a[-1] == 'mb:a.py' else (1, ''))
+    m = {'by': {'a.py#f': [0], 'a.py#g': [1]}}
+    assert kt.def_source('class K:\n    def f(self):\n        return 2\n', 'K.f') == 'def f(self):\n    return 2'
+    assert kt.moved_unit('k', 'mb', m, 'a_part.py', 'f', '# part\ndef f(x):\n    return x + 1\n') == 'a.py#f'
+    assert kt.moved_unit('k', 'mb', m, 'a_part.py', 'f', 'def f(x):\n    return x + 2\n') == ''

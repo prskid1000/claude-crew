@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23 helpers · L61 setup · L172 config · L449 recover · L595 release · L646 cost · L757 scan · L841 faults ·
-  L1106 popups · L1227 characters · L1262 tools · L1413 org layer
+Sections: L23 helpers · L61 setup · L172 config · L449 recover · L595 release · L646 cost · L757 scan · L843 faults ·
+  L1108 popups · L1229 characters · L1264 tools · L1415 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -779,10 +779,12 @@ def script_config_keys(kit, files):
         if not f.endswith('.py') or f.endswith('kitbag.py') or f.startswith('kitlib/tests/'):   # tests read made-up keys
             continue
         text = read(osp.join(kit, f))
+        host = re.match(r'(.*?[^/_]+)_\w+\.py$', f)   # a part (video_detect.py, run by video.py's _part): its host's CFG
+        bind = read(osp.join(kit, host.group(1) + '.py')) if host and host.group(1) + '.py' in files and "_part('" in text else text
         # CFG bound to one section (CFG = ....get('media') or CFG = media_config()): its reads are that section's sub-keys
-        root = re.search(r"""^CFG\s*=.*\.get\(\s*['"](\w+)['"]\s*\)""", text, re.M)
-        sec = None if root else re.search(r'^CFG\s*=\s*([a-z]\w*?)_config\(', text, re.M)
-        root = sec if sec and re.search(r"""\.get\(\s*['"]""" + sec.group(1) + r"""['"]""", text) else root   # x_config() reading .get('x')
+        root = re.search(r"""^CFG\s*=.*\.get\(\s*['"](\w+)['"]\s*\)""", bind, re.M)
+        sec = None if root else re.search(r'^CFG\s*=\s*([a-z]\w*?)_config\(', bind, re.M)
+        root = sec if sec and re.search(r"""\.get\(\s*['"]""" + sec.group(1) + r"""['"]""", bind) else root   # x_config() reading .get('x')
         for ln, line in enumerate(text.split('\n'), 1):
             for rx in pats:
                 for m in rx.finditer(line):

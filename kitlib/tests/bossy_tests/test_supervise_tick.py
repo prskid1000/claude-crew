@@ -377,6 +377,18 @@ def test_train_push_retries_a_network_error_only(kit_env, monkeypatch, err, call
     assert len(seen) == calls and r.code == code and waits == list(ka.PUSH_BACKOFF_SEC[:calls - 1])
 
 
+def test_train_carries_a_boarded_impact_ok(kit_env, monkeypatch):   # kitty-split-6: KIT_IMPACT_OK stayed in the boarding shell
+    from types import SimpleNamespace as NS
+    from bossy.lib import kit_admin as ka
+    kept = [{'branch': 'kit/a', 'files': ['a.py']}, {'branch': 'kit/b', 'files': ['b.py'], 'impactOk': 'dec-1'}]
+    assert ka.train_impact_ok(kept, ['x', 'y'], {'a.py': ['x'], 'b.py': ['y']}) == ('dec-1', ['x'])
+    assert ka.train_impact_ok(kept[:1], ['x'], {'a.py': ['x']}) == ('', ['x'])
+    envs = []
+    monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **kw: envs.append(kw.get('env')) or NS(code=0, out='', err=''))
+    ka.train_push('wt', 'dec-1')
+    assert envs[0]['KIT_IMPACT_OK'] == 'dec-1'
+
+
 def test_push_gate_areas_bisect_to_the_culprit(kit_env):
     """A refused push names red areas: every branch is a suspect; only the one that turns them red bounces, main red bounces none."""
     from bossy.lib import kit_admin as ka
