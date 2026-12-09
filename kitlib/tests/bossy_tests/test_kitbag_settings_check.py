@@ -97,16 +97,17 @@ def test_set_feature_rows(tmp_path):
     got = {w for _, w, _ in s.feature_problems(str(tmp_path), cat)}
     assert got == {'steps.x', 'tracker.type', 'gitHostType', 'x.overflow', 'FEATURES.md gone.key'}, got
     assert s.feature_problems(str(tmp_path / 'none'), cat) == []
-    # the setup columns: a Needs key, role or mode the doc does not define is flagged; a free map's key (its top is a setting) passes
+    # the setup columns: a Needs key, role or mode the doc does not define is flagged (a sibling's typo too); a parent of
+    # settings and a user map's entry (localEnv.envs) pass
     (tmp_path / 'FEATURES.md').write_text('# F\n## Roles\n| Role | Uses |\n|---|---|\n| `dev` | d |\n## Modes\n| Mode | Means |\n|---|---|\n'
                                           '| `manual` | m |\n## Switches\n| Key | Values | Roles | Needs | Modes |\n|---|---|---|---|---|\n'
-                                          '| `a.on` | true / false | dev, qa | `gone.x=1`, `a.free` | manual: false · turbo: true |\n'
+                                          '| `a.on` | true / false | dev, qa | `gone.x=1`, `a.free`, `a.onn`, `localEnv.envs` | manual: false · turbo: true |\n'
                                           '| `steps.x`, `tracker.type`, `gitHostType`, `x.overflow` | a / b | all | `steps.x!=a` | |\n', encoding='utf-8')
     got = sorted(m for _, w, m in s.feature_problems(str(tmp_path), {**cat, 'a.free.k': cat['a.on']}) if w == 'FEATURES.md a.on')
-    assert got == ['mode turbo (not in "Modes") -> fix the row', 'needs gone.x (no setting) -> fix the row',
-                   'role qa (not in "Roles") -> fix the row'], got
+    assert got == ['mode turbo (not in "Modes") -> fix the row', 'needs a.onn (no setting) -> fix the row',
+                   'needs gone.x (no setting) -> fix the row', 'role qa (not in "Roles") -> fix the row'], got
     rows = s.feature_rows(str(tmp_path))
-    assert rows[0]['needs'] == [('gone.x', '=', '1'), ('a.free', '', '')] and rows[0]['modes'] == {'manual': False, 'turbo': True}
+    assert rows[0]['needs'][:2] == [('gone.x', '=', '1'), ('a.free', '', '')] and rows[0]['modes'] == {'manual': False, 'turbo': True}
     assert rows[0]['options'] == [True, False] and rows[0]['default'] is True and s.feature_meta(str(tmp_path))['roles'] == {'dev': 'd'}
 
 

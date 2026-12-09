@@ -188,6 +188,8 @@ def setup_md(modes, monkeypatch):
     """The interview on the real FEATURES.md: nothing detected, nothing missing (tests never probe the machine)."""
     monkeypatch.setattr(modes, 'detect', lambda: ({}, []))
     monkeypatch.setattr(modes, 'person_items', lambda: [])
+    for name in ('KIT_AGENT', 'CLAUDE_AGENT'):   # a person's session
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(modes.st, 'kitlog', lambda stream, event='', fields=None, who=None: modes.logged.append(fields))   # settings set's log
     modes.rows = {r['key']: r for r in modes.st.feature_rows()}
     return modes
@@ -291,6 +293,22 @@ def test_setup_apply_writes_each_layer_or_nothing(setup_md):
     rc, out = setup_md.setup_apply({'who': 'recover', 'steps.testy.verify': 'off'})
     assert rc == 1 and 'class b' in '\n'.join(out) and _read(setup_md)['steps']['testy']['verify'] == 'on'   # an agent: no class b off
     assert before['workModes']['roles'] == ['test']
+
+
+def test_setup_an_agent_needs_a_decision_and_an_answer_beats_the_mode(setup_md, monkeypatch):
+    ans = _walk(setup_md, {'who': 'teammate', 'roles': ['dev'], 'mode': 'manual'}, 'Keep')[1]
+    monkeypatch.setenv('KIT_AGENT', 'devy-1')   # a spawned agent: no owner word from a JSON field
+    rc, out = setup_md.setup_apply({**ans, 'steps.policy.merge': 'off'})
+    assert rc == 1 and 'class b' in '\n'.join(out) and not _read(setup_md), out
+    monkeypatch.delenv('KIT_AGENT')
+    p = setup_md.setup_plan({**ans, 'steps.buildy.merge': 'auto'})   # manual says mr-only; the person says agents merge
+    assert any(r['key'] == 'steps.buildy.merge' and r['new'] == 'auto' and r['layer'] == 'user' for r in p['rows']), p['rows']
+    rc, out = setup_md.setup_apply({**ans, 'steps.buildy.merge': 'auto'})
+    u = _read(setup_md)
+    assert rc == 0 and u['workModes']['active'] == 'manual' and u['steps']['buildy']['merge'] == 'auto', out
+    assert setup_md.setup_plan({'who': 'teammate', 'steps.testy.verify': 'off'})['pending'] == 0   # set up before: one answer is enough
+    setup_md.use('tdd')
+    assert setup_md.setup_plan({'who': 'teammate', 'steps.testy.verify': 'off'})['pending'] == 0   # a non-FEATURES mode is kept too
 
 
 def test_setup_cli_and_the_session_start_line(setup_md, capsys, monkeypatch):

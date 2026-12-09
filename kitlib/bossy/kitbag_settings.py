@@ -27,9 +27,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L46 catalog · L346 audit · L457 features · L541 naming · L610 noread ·
-  L767 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L821 rows · L966 check · L1026 write ·
-  L1186 edits
+Sections: L46 catalog · L346 audit · L457 features · L542 naming · L611 noread ·
+  L768 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L822 rows · L967 check · L1027 write ·
+  L1187 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -521,7 +521,8 @@ def feature_problems(kit, cat):
     out += [('SET-FEATURE', f'{FEATURES_MD} {p}', 'names no setting (renamed or removed) -> fix or drop the row')
             for p in pats if not any(fnmatchcase(k, p) for k in cat)]
     for r in rows:
-        bad = [f'needs {k} (no setting)' for k, _, _ in r['needs'] if k not in cat and not any(c.startswith(k.split('.')[0] + '.') for c in cat)]   # a free map (localEnv.envs): its top
+        bad = [f'needs {k} (no setting)' for k, _, _ in r['needs'] if not (k in cat or any(k == m or k.startswith(m + '.') for m in USER_MAPS)
+                                                                          or map_entry(k, cat) or any(c.startswith(k + '.') for c in cat))]   # as SET-UNDECLARED
         bad += [f'role {x} (not in "Roles")' for x in r['roles'] if meta['roles'] and x != 'all' and x not in meta['roles']]
         bad += [f'mode {x} (not in "Modes")' for x in r['modes'] if x not in meta['modes']]
         out += [('SET-FEATURE', f'{FEATURES_MD} {r["key"]}', f'{b} -> fix the row') for b in bad]

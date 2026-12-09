@@ -1,6 +1,6 @@
 # Setup: from cloned repos to a working kit
-Sections: L8 Basics · L24 Steps · L37 Interview · L58 Summary · L76 Layers · L109 Presets · L129 Services inventory ·
-  L143 Org layer · L157 Backup and restore of layer 0
+Sections: L8 Basics · L24 Steps · L37 Interview · L59 Summary · L77 Layers · L110 Presets · L130 Services inventory ·
+  L144 Org layer · L158 Backup and restore of layer 0
 
 Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, the fix beside each, never installs or
 logs in) and the way of working (the interview: who, role, mode, then FEATURES.md switches). Every check id below is tested.
@@ -51,8 +51,9 @@ The coordinator (ROUTER R21) asks in chat with AskUserQuestion; `kitbag.py setti
 4. Options: the recommended first (your mode's value, else the current one), each tagged `your mode` / `now` / `kit default`.
 5. Detected, not asked: the git host type (`gitHost`), phone lanes (`adb`, `xcrun`), the CLIs on PATH.
 6. `interview --answers <file> --plan`: show the summary below word for word, then one ask: Apply / Change.
-7. Apply: `interview --answers <file> --apply` (the mode by `settings mode use`, each answer by `settings set` at its layer;
-   all checked first, nothing written on a refusal; your own answer is your word, as a dashboard edit). Relay its
+7. Apply: `interview --answers <file> --apply`: all checked first (a refusal writes nothing), then org (its pull or push can
+   stop it: rerun), roles, the mode (`settings mode use`), each answer (`settings set`; one over a mode key: personal). In
+   your session your answer is your word, as a dashboard edit; a spawned agent's class b off needs `--decision`. Relay the
    `applied <layer>` lines. Change: drop the answers to redo from the file, back to step 1.
 
 ## Summary

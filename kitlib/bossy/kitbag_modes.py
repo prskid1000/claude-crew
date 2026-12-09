@@ -313,6 +313,12 @@ def detect():
     return out, clis
 
 
+def _via(who):
+    """ui (the person's own answer, as a dashboard edit: a class b off passes) only in a person's session; recover or a spawned
+    agent (KIT_AGENT / CLAUDE_AGENT set) is cli: a class b off needs --decision, as settings set."""
+    return 'cli' if who == 'recover' or os.environ.get('KIT_AGENT') or os.environ.get('CLAUDE_AGENT') else 'ui'
+
+
 def person_items():
     """setup -Check's quick MISSING / MANUAL rows (logins, local files, wiring): what still needs a person."""
     try:
@@ -338,7 +344,7 @@ def _basics(ans, change):
     roles = roles or ([] if change else [x for x in wm.get('roles') or [] if x in meta['roles']])
     if not roles and who != 'recover':
         qs.append(_q('roles', 'Role', 'What will you use the kit for? (pick all that fit)', list(meta['roles'].items()), True))
-    mode = _label(ans.get('mode') or '') or ('' if change else active_mode() if active_mode() in meta['modes'] else '')
+    mode = _label(ans.get('mode') or '') or ('' if change else active_mode() if active_mode() in all_modes() else '')
     if not mode and who != 'recover':
         now = active_mode() if active_mode() in meta['modes'] else 'autonomous'
         qs.append(_q('mode', 'Mode', 'How much do you approve yourself?', [(f'{m} (Recommended)' if m == now else m, d) for m, d in
@@ -400,8 +406,9 @@ def setup_plan(ans, change=False):
     who = who if who in WHO else detect_who()
     rows = {r['key']: r for r in st.feature_rows()}
     want = {}   # key -> (new, layer, how)
-    was, via = active_mode(), 'cli' if who == 'recover' else 'ui'
+    was, via = active_mode(), _via(who)
     mp = plan(mode, '', via) if mode and (mode != was or change) else {'rows': [], 'refused': []}
+    mode_keys = {k for k, *_ in mp['rows']} | set((builtin_modes().get(mode) or {}).get('set') or {})
     for key, _, to, _, _ in mp['rows']:   # a removed key falls back to machine, org, then the default
         below = next((v for v in (cfg_at(st.raw_layer('machine'), key), cfg_at(st.org_config(), key)) if v is not None), (st.catalog().get(key) or {}).get('default'))
         want[key] = (to if to is not None else below, 'user', 'mode')
@@ -411,13 +418,19 @@ def setup_plan(ans, change=False):
         if r and _cur(key)[1] == 'default' and r['layer'] in WHO[who][1] and v != _cur(key)[0]:
             want[key] = (v, r['layer'], 'detected')
     locks = st.org_config().get('_locks') or {}
-    for key, r in rows.items():   # an answer to a set key too ("turn off X"); a row outside your layers: personal; a locked one: LOCKED
+    # an answer to a set key too ("turn off X"); a row outside your layers or a key your mode sets: personal (written after the
+    # mode, so it wins); a locked one: LOCKED
+    mode_val = {k: v for k, (v, _, how) in want.items() if how == 'mode'}
+    for key, r in rows.items():
         if key in ans and '<' not in key and r['layer'] != 'kit' and key not in locks:
-            want[key] = (_row_value(r, ans[key]), r['layer'] if r['layer'] in WHO[who][1] else 'user', 'answer')
+            mine = key in mode_keys or r['layer'] not in WHO[who][1]
+            want[key] = (_row_value(r, ans[key]), 'user' if mine else r['layer'], 'answer')
     out, writes = [], {}
     for key, (new, layer, how) in want.items():
         old = _cur(key)[0]
-        if new == old:
+        if how == 'answer' and key in mode_val and new == mode_val[key]:
+            how = 'mode'   # the answer is the mode's value: use() writes it
+        if new == old and not (how == 'answer' and key in mode_val):   # an answer over the mode's new value is written and shown
             continue
         r = rows.get(key) or {'area': 'other', 'effect': ''}
         out.append({'key': key, 'area': r['area'], 'old': old, 'new': new, 'effect': r['effect'], 'layer': layer, 'how': how})
@@ -470,7 +483,7 @@ def setup_apply(ans, change=False, decision=''):
     st, p = _st(), setup_plan(ans, change)
     if p['pending']:
         return 1, [f'setup apply: {p["pending"]} question(s) still open, nothing written (interview --answers <file>)']
-    via = 'cli' if p['who'] == 'recover' else 'ui'   # the person's own answer, as a dashboard edit
+    via = _via(p['who'])
     mp = plan(p['mode'], decision, via) if p['mode'] and (p['mode'] != p['was'] or change) else {'refused': []}
     bad = mp['refused'] + [b for layer, kv in p['writes'].items() for k, v in kv.items() if not k.startswith('workModes.')
                            and (b := st.check_value(k, v, decision, via, layer))]
@@ -478,6 +491,17 @@ def setup_apply(ans, change=False, decision=''):
     if bad:
         return 1, ['setup apply refused, nothing written:'] + [f'  {b}' for b in bad]
     out, n = plan_text(p)[:-1], {}
+
+    def write(layer):
+        for k, v in p['writes'].get(layer, {}).items():
+            if not k.startswith('workModes.'):
+                rc, msg, _ = st.set_setting(k, v, layer=layer, decision=decision, why='setup interview', via=via)
+                if rc:
+                    return out + [f'setup apply stopped at {k} ({LAYER_NAME[layer]}): {msg}; {", ".join(n) or "nothing"} written, rerun to finish']
+                n[layer] = n.get(layer, 0) + 1
+        return None
+    if (stop := write('org')):   # org first: its pull / push is the only write that can fail after the checks
+        return 1, stop
     if 'workModes.roles' in p['writes'].get('user', {}):
         st.write_keys(st.layer_file('user'), {'workModes.roles': p['writes']['user']['workModes.roles']})
     if mp.get('changes') is not None:
@@ -485,14 +509,9 @@ def setup_apply(ans, change=False, decision=''):
         if rc:
             return rc, lines
         n['user'] = len(mp['changes'])
-    for layer, kv in p['writes'].items():
-        for k, v in kv.items():
-            if k.startswith('workModes.'):
-                continue
-            rc, msg, _ = st.set_setting(k, v, layer=layer, decision=decision, why='setup interview', via=via)
-            if rc:
-                return rc, out + [f'setup apply stopped at {k}: {msg}']
-            n[layer] = n.get(layer, 0) + 1
+    for layer in ('user', 'machine'):
+        if (stop := write(layer)):
+            return 1, stop
     return 0, out + [f'applied {LAYER_NAME[ly]}: {c} key(s) in {osp.basename(st.layer_file(ly))}' for ly, c in n.items()] + (
         [] if n else ['applied: nothing changed'])
 
