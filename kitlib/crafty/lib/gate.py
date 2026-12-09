@@ -2,13 +2,14 @@
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate -Cmd "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite) · 3 no start in time or a PAUSE.
-Sections: L17-86 kinds · L89-211 helpers · L214-488 run
+Sections: L18-87 kinds · L90-212 helpers · L215-489 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
 
 from _kit import paths
 from _kit.jsonio import read_json, read_text, write_atomic
 from crafty.lib import build_heap
+from crafty.lib.check_stamps import _cut
 from _kit import clock, status
 
 IS_WIN = os.name == 'nt'
@@ -229,12 +230,12 @@ def gate(*, cmd, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
         os.environ['CYPRESS_coverage'] = 'false'   # owner 2026-12-01: agents' Cypress runs write no coverage/
     from crafty.lib.stack_presets import test_runners
     if any(r.get('wholeSuiteRx') and re.search(r['wholeSuiteRx'], cmd) for r in test_runners() if isinstance(r, dict)) and os.environ.get('KIT_E2E_ALL') != '1':
-        _say(f'[gate] refused: {cmd} runs the whole e2e suite: use crafty.py check -Dir <module> -Step e2e (the diff\'s specs; whole suite: -AllTests on the owner\'s word)')
+        _say(f'[gate] refused: {_cut(cmd)} runs the whole e2e suite: use crafty.py check -Dir <module> -Step e2e (the diff\'s specs; whole suite: -AllTests on the owner\'s word)')
         return 2
     if IS_WIN:
         semi = cmd_separators(cmd)
         if semi != cmd:
-            _say(f"[gate] cmd.exe has no ';': running {semi}")
+            _say(f"[gate] cmd.exe has no ';': running {_cut(semi)}")
             cmd = semi
     cmd = rewrite_cmd(cmd)
 
@@ -333,7 +334,7 @@ def gate(*, cmd, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
     deadline, queued_at = time.time() + wait_minutes * 60, time.time()
     learned = f' (learned from {len(peaks)} runs)' if need_gb <= 0 and len(peaks) >= 2 else ''
     usual = f' usually ~{math.ceil(median_sec(secs) / 60)} min,' if len(secs) >= 2 else ''
-    _say(f'[gate] {kind} needs ~{need} GB{learned},{usual} keep {keep_free_gb} GB free: {cmd}')
+    _say(f'[gate] {kind} needs ~{need} GB{learned},{usual} keep {keep_free_gb} GB free: {_cut(cmd)}')   # a touched-spec list made an 11k-char line
     proc = entry = None
     waits, small_fill, reserved, wait_sec, build_lease = 0, False, need, 0, None
     since = clock.parse(gtk.get('since'), naive=True) or clock.now(naive=True)

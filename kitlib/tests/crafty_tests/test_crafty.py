@@ -366,10 +366,13 @@ def test_gate_runs(module_kit, tmp_path):
     (sd / '.claude-stack.json').write_text('{ "stack": "custom", "commands": { "compile": "echo ok" } }')
     local_cfg(module_kit, {'gate': {'startHeapGB': {'gradle': 1}}})   # the heap cap is built in (lib/build_heap.py): a small one never queues
     try:
-        out = crafty(module_kit, 'gate', '-Dir', sd, '-Cmd', 'echo gradlew build', env={'CLAUDE_GATE_KEEP_FREE_GB': '0', 'KIT_PARAM_GATE_HEAPMINGB': '1'}).out   # never waits on this machine's RAM
+        env = {'CLAUDE_GATE_KEEP_FREE_GB': '0', 'KIT_PARAM_GATE_HEAPMINGB': '1'}   # never waits on this machine's RAM
+        out = crafty(module_kit, 'gate', '-Dir', sd, '-Cmd', 'echo gradlew build', env=env).out
+        long_out = crafty(module_kit, 'gate', '-Dir', sd, '-Log', tmp_path / 'long.log', '-Cmd', 'echo ok ' + 'spec ' * 400, env=env).out
     finally:
         local_cfg(module_kit, None)
     assert re.search(r'(?m)^gradlew "-Dorg\.gradle\.jvmargs=-Xmx\d+g .*" build', out), out
+    assert max(map(len, long_out.splitlines())) < 400 and 'spec ' * 399 in (tmp_path / 'long.log').read_text(), long_out   # the echo is cut, the log is whole
 
 
 def test_check_lane_port_files_glob(module_kit, tmp_path):
