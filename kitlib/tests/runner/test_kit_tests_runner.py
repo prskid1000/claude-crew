@@ -63,6 +63,9 @@ def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):   # tidy-19: 6x fri
     assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or 0) == 0
     assert calls == [['--area', 'a,b', '--smoke', 'a,b,c,d,e', '--detail'], ['--area', 'c,d', '--smoke', '', '--detail'], ['--area', 'e', '--smoke', '', '--detail']]   # the pick's real smokes once
     calls.clear()
+    assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or out('0 failure(s) in 0 area(s), 2 reused') or 0) == 0
+    assert [c[3] for c in calls] == ['a,b,c,d,e'] * 3   # a chunk all reused meanwhile ran no smokes: the next one does
+    calls.clear()
     assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or 1) == 1 and len(calls) == 1   # stops at the first red chunk
 
 
@@ -138,6 +141,10 @@ def test_receipt_appends_then_keeps_the_newest_rows(kt, tmp_path):   # a whole r
     for i in range(11):
         kt.write_receipt(str(tmp_path), f't{i}', True, 'main', {'a': 'pass' if i else 'fail', 'b': 'pass'}, keep=10, reused=['b'] if i == 2 else ())
     assert rows() == [f't{i}' for i in range(11)]   # under keep + 10 %: appended
+    with open(tmp_path / 'kit-tests-areas.jsonl', 'a', encoding='utf-8') as fh:   # a torn row, then a newer fail on t1
+        fh.write('{"tree":"t1","are\n' + json.dumps({'tree': 't1', 'areas': {'b': 'fail'}}) + '\n')
+    assert kt.same_tree_passes('t1', ['a', 'b'], str(tmp_path)) == ['a']
+    (tmp_path / 'kit-tests-areas.jsonl').write_text('\n'.join((tmp_path / 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()[:11]) + '\n', encoding='utf-8')
     assert kt.same_tree_passes('t2', ['a', 'b', 'c'], str(tmp_path)) == ['a'] and kt.same_tree_passes('t0', ['a'], str(tmp_path)) == []   # a reuse is no run
     kt.write_receipt(str(tmp_path), 't11', True, 'main', {'a': 'pass'}, keep=10)
     assert rows() == [f't{i}' for i in range(2, 12)]

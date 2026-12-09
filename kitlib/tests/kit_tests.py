@@ -392,11 +392,14 @@ def same_tree_passes(tree, areas, logs=None):
     if not tree:
         return []
     last = {}
-    with contextlib.suppress(OSError, ValueError):
+    with contextlib.suppress(OSError):
         with open(osp.join(logs or logs_dir(), 'kit-tests-areas.jsonl'), encoding='utf-8') as fh:
             for line in fh:
-                r = json.loads(line) if line.strip() else {}
-                if r.get('tree') == tree and isinstance(r.get('areas'), dict):
+                try:
+                    r = json.loads(line)
+                except ValueError:   # a torn row: skipped, the newer rows still read
+                    continue
+                if isinstance(r, dict) and r.get('tree') == tree and isinstance(r.get('areas'), dict):
                     last.update({a: v for a, v in r['areas'].items() if a not in (r.get('reused') or [])})
     return [a for a in areas if last.get(a) == 'pass']
 
@@ -449,12 +452,13 @@ def run_chunks(areas, o, out, runner=None):
     n, runner = max(1, int(param('kitTests.maxAreas', 10))), runner or run
     flags = [f for f, on in (('--slow', o.slow), ('--detail', o.detail)) if on]
     chunks = [areas[i:i + n] for i in range(0, len(areas), n)]
-    first = 0
+    first, smoked = 0, False
     for i, chunk in enumerate(chunks, 1):
         out(f'chunk {i} of {len(chunks)} (kitTests.maxAreas {n}): {",".join(chunk)}')
         seen = []
-        smoke = ','.join(areas) if i == 1 else ''   # the pick's real smokes once, in chunk 1 (each chunk ran them: 54-69 s kit copies twice)
+        smoke = '' if smoked else ','.join(areas)   # the pick's real smokes once (each chunk ran them: 54-69 s kit copies twice)
         code = runner(['--area', ','.join(chunk), '--smoke', smoke, *flags], lambda s, seen=seen: (seen.append(str(s)), out(s))[1])
+        smoked = smoked or not any(x.startswith('0 failure(s) in 0 area(s)') for x in seen)   # a chunk all reused meanwhile ran none: the next one does
         run_level = code == 1 and any(re.match(r'TEST-(MYSQLD|ROOT) ', x) for x in seen) and not any(
             re.match(r'== .*(failed|no test result|stopped)', x) for x in seen)
         if code and not run_level:
@@ -610,7 +614,7 @@ def run(argv=None, out=print):
         for x in area_print(r['out'], a, None if o.detail else AREA_PRINT_LINES) if r['fail'] else []:
             out(x)
         if r['fail']:   # a red smoke fails the picked areas of its folder: the push gate reads the receipt
-            for p in smoke_areas(smokes[a], areas, have):
+            for p in smoke_areas(smokes[a], areas if o.smoke is None else [x for x in o.smoke.split(',') if x in have], have):   # a chunk's smokes: the whole pick's
                 state[p] = 'fail'
     if not stopped and (proc.returncode not in (0, 1) or (not res and proc.returncode)):   # a collection error / usage error of pytest itself
         out((proc.stdout + proc.stderr).strip()[-1500:])
