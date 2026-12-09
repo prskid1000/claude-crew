@@ -789,12 +789,24 @@ def land_gate(branch):
     return None
 
 
+def board_session_refusal(agent, session):
+    """'' when -Session is the agent's board SESSION (or the board names none for it); else the refusal naming the valid one
+    (tidy-23: a CLI session id s21720 was taken, board beat failed, the hold was reclaimed)."""
+    from _kit import status
+    rows = [x for x in status.read_json_files(paths.kit_path('board')) if str(x.get('agent') or '') == agent and x.get('status') != 'left']
+    if not rows or any(str(x.get('session') or '') == session for x in rows):
+        return ''
+    return f"land: -Session {session} is not {agent}'s board session: pass -Session {rows[-1].get('session')} (board join printed SESSION)"
+
+
 def land(action: Literal['board', 'take', 'release', 'status', 'conduct', 'unboard'], *, agent='', session='', dir_='', after: list = None, alone: bool = False,
          text=''):
     """Coordinate `bossy.py land` lock and train queue actions."""
     if action in ('take', 'board') and not (agent and session and dir_):
         cli.stop('usage: bossy.py land board|take -Agent <RUN-ID> -Session <board session> -Dir <kit worktree> [-After <branch,..>] [-Alone]'
                  " | release -Agent <RUN-ID> [-Session <s>] | status | conduct | unboard [-Agent <RUN-ID> -Text '<why>']")
+    if action in ('take', 'board') and (why := board_session_refusal(agent, session)):
+        cli.stop(why)
     if action == 'unboard':
         return land_unboard(agent, text)
     if action == 'conduct' and not os.environ.get(CONDUCTOR_ENV):   # by hand: detached, never in the caller's shell

@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L20-68 lock · L71-147 repo · L150-207 python env · L210-309 e2e lanes · L312-508 e2e · L511-539 migrations ·
-  L542-759 steps
+  L542-761 steps
 """
 import datetime as dt, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -557,8 +557,10 @@ def kit_stack(d):
 
 def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'test', 'e2e', 'build', 'format', 'migrations'] = 'quick', tests='',
           files='', all_tests: bool = False, since='', show: bool = False, touched: bool = False, real_angular: bool = False, force: bool = False,
-          lane=''):
-    """Run the `crafty check` verb across detected project stack steps."""
+          lane='', agent=''):
+    """Run the `crafty check` verb across detected project stack steps. -Agent: accepted, unused (10x refused as unknown, tidy-23;
+    the gate's holder is the calling session)."""
+    del agent
     from crafty.lib.gate import gate
     from crafty.lib.stack import find_stack
     from crafty.lib.ts_typecheck import typecheck

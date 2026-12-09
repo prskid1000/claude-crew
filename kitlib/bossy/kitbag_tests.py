@@ -833,6 +833,19 @@ def moved_unit(kit, mb, m, f, fn, new_src):
     return ''
 
 
+def moved_as_is(kit, mb, changed, f, fn, new_src, cache):
+    """True when fn's body (signature too) stood the same at mb in a changed .py file, f included: a pure move or de-dup, no new code
+    (a move the coverage map never saw: moved_unit needs a map entry). cache: {path: source at mb}."""
+    body = def_source(new_src, fn) if f.endswith('.py') and fn != '(main)' else ''
+    fl = plugin('flow')
+    for o in [x for x in changed if x.endswith('.py')] if body else []:
+        if o not in cache:
+            cache[o] = fl.git(kit, 'show', f'{mb}:{fl.renamed_from(kit, mb, o) or o}')[1]
+        if def_source(cache[o], fn) == body:
+            return True
+    return False
+
+
 def diff_gap(kit, data, texts, changed, mb):
     """Changed code lines: covered (a check ran the function, or ran it under its old name), named (no map entry: a test names it, a
     direct caller or the verb it serves: the hub pick's rule, kitbag_flow.py pick_areas; a map built before the function cannot hold
@@ -845,8 +858,9 @@ def diff_gap(kit, data, texts, changed, mb):
         for e in data['edges']:
             if e[2] != 'has':
                 data['_inn'][e[1]].add(e[0])
-    out = {'lines': 0, 'covered': 0, 'named': 0, 'renamed': 0, 'gap': 0, 'units': [], 'renames': {}}
+    out = {'lines': 0, 'covered': 0, 'named': 0, 'renamed': 0, 'moved': 0, 'gap': 0, 'units': [], 'renames': {}}
     code = [f for f in changed if f.endswith(CODE_EXT) and not f.startswith('kitlib/tests/') and osp.isfile(osp.join(kit, f))]
+    was_src = {}
     rn = fl.diff_renames(kit, mb, code) if mb else {}
     was = {v: k for k, v in rn.items()}
     for f in code:
@@ -862,7 +876,9 @@ def diff_gap(kit, data, texts, changed, mb):
             new_src = fh.read()
             old_src = fl.git(kit, 'show', f'{mb}:{old or f}')[1] if mb and f.endswith('.py') else ''
             doc = doc_skip(new_src, old_src, diff) if f.endswith('.py') else set()   # docstring / comment lines: no code to cover
-        for u, n in changed_units(kit, data, f, mb, rl | doc).items():
+        hunks = [(int(m[1]), int(m[2] or 1)) for m in re.finditer(r'^@@ -\S+ \+(\d+)(?:,(\d+))? @@', diff or '', re.M)]
+        cut = {s for s, n in hunks if not n} - {ln for s, n in hunks if n for ln in range(s, s + n)}   # a pure deletion adds no code line
+        for u, n in changed_units(kit, data, f, mb, rl | doc | cut).items():
             fn = u.split('#', 1)[1]
             out['lines'] += n
             callers = [nodes[c] for k, nd in enumerate(nodes) if nd[2] == fi and nd[1] == 'fn' and str(nd[0]).removesuffix('()') == fn
@@ -873,6 +889,8 @@ def diff_gap(kit, data, texts, changed, mb):
             elif (fn == '(main)' and fl.named_areas(texts, f)) or (fn != '(main)' and any(re.search(r'(?<![\w$.-])' + re.escape(fn) + r'(?![\w-])', t) for t in at.values())) \
                     or any(fl.part_hit(c, t) for c in callers for t in at.values()):
                 out['named'] += n
+            elif mb and moved_as_is(kit, mb, changed, f, fn, new_src, was_src):
+                out['moved'] += n
             else:
                 out['gap'] += n
                 out['units'].append(u)

@@ -89,8 +89,9 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
   for; `wt commit` only; never type a hook's marker or change shared git config.
 - **Checkpoint** (crash, pause), at each step boundary:
   `python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step <worktree|commit|goals|loop|mr|review|ci|doc|tracker|merge>
-  -Evidence "<sha|url|result>" -Dir <wt>`; WIP commit (`chore(wip): <step>`) after steps 1-5. `board join` prints
-  CHECKPOINT: start there, verify done steps, never redo them, keep an uncommitted diff. `board beat` prints KIT PAUSE
+  -Evidence "<sha|url|result>" -Dir <wt> [-NoPush]` (`-NoPush`: a brief with no pushes, no wip snapshot); WIP commit
+  (`chore(wip): <step>`) after steps 1-5. `board join` prints CHECKPOINT: start there, verify done steps, never redo them,
+  keep an uncommitted diff. `board beat` prints KIT PAUSE
   (AGENTS.md "Pause"); gate line `stopped by the kit: PAUSE`: checkpoint `-Next 'redo: <step>'`, never a fix round. At 80%
   of budget: checkpoint, then HANDOFF as the beat says.
 - **Big modules** too big to read: spawn `rechy` (kind question: the question, the paths, "facts only, <= 30 lines":

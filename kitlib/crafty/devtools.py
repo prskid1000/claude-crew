@@ -27,8 +27,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L45-88 config · L90-175 run · L178-365 tracker · L368-594 process · L597-667 git host · L670-773 scope · L776-1023 MR ·
-  L1026-1368 merge · L1372-1610 docs · L1613-2195 publish · L2198-2436 artefact verbs · L2439-2451 plugins · L2454-2739 selftest ·
-  L2742-2871 CLI
+  L1026-1368 merge · L1372-1610 docs · L1613-2195 publish · L2198-2437 artefact verbs · L2440-2452 plugins · L2455-2740 selftest ·
+  L2743-2873 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -2291,7 +2291,8 @@ def cases_cmd(a):
     opt = {rest[i][2:]: rest[i + 1] for i in range(len(rest) - 1) if rest[i] in ('--fix', '--bugs', '--retest')}
     if verb == 'add':
         if not (rest and os.path.isfile(rest[0])):
-            raise SystemExit('cases add <task> <spec.json>: write the spec to a file first (inline JSON loses its quotes on Windows)')
+            raise SystemExit('cases add <task> <spec.json>: the second argument is a file path, never inline JSON (it loses its quotes on Windows): '
+                             f'python -X utf8 crafty.py dir -Agent <id> -Item {tid} -Name cases.json, Write the spec there, then cases add {tid} <that path>')
         try:
             new = json.loads(open(rest[0], encoding='utf-8-sig').read())
         except ValueError as e:
@@ -2756,6 +2757,7 @@ def _cli():
     use = [ln for ln in __doc__.splitlines() if re.match(rf'\s+python -X utf8 devtools\.py {re.escape(cmd)}\b', ln)] if cmd else []
     if cmd == 'mr':   # the caps: guessed ones cost refusals (tidy-6)
         use += [f'  {lim}' for lim in (prose_limits('mr-title'), prose_limits('mr-body')) if lim]
+        use += [f'  body line required (mr.requiredLines, precheck BODY-LINES): {rx}' for rx in (cfg('mr.requiredLines', None) or [])]
     ARITY = {'finish': 2, 'mr': 3, 'followups': 2, 'merge': 2, 'doc': 2, 'note': 2, 'docgaps': 0, 'relayout': 1, 'evidence': 1, 'selftest': 0}
     FLAGS, opt = {}, {}
     CHECK = cmd == 'mr' and '--check' in a   # the body gates before the push (retro 2026-11-22: 9 mr-body refusals after it)
@@ -2777,8 +2779,8 @@ def _cli():
     if not cmd:   # agents call it bare to see the verbs: no usage error
         print(f"devtools.py verbs: {', '.join(sorted(set(ARITY) | set(VERBS)))}\n{__doc__}")
         sys.exit(0)
-    if cmd in ('-h', '--help', 'help') or (use and any(x in ('-h', '--help') for x in a[1:])):
-        print('\n'.join(use) if use else __doc__)
+    if cmd in ('-h', '--help', 'help') or (cmd in ARITY and any(x in ('-h', '--help') for x in a[1:])):   # evidence --help: 19x unknown option
+        print('\n'.join(use + ([f'  e.g. {USAGE_EXAMPLES[cmd]}'] if cmd in USAGE_EXAMPLES else [])) if use or cmd in USAGE_EXAMPLES else __doc__)
         sys.exit(0)
     bad = [x for x in a[1:] if re.match(r'^--?[A-Za-z][\w-]*$', x) and x not in FLAGS.get(cmd, set())]
     if cmd not in ARITY or bad or len(a) - 1 < ARITY[cmd]:

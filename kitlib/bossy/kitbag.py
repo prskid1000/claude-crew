@@ -2226,7 +2226,7 @@ TOOLS_LINE_RX = re.compile(r'^(?:tools|disallowedTools):[^\r\n]*(\r?\n)', re.M)
 
 def tools_live(kit):
     """Grants render only into the installed kit (<workspace>/.claude: the agents Claude Code loads), never a worktree's files."""
-    return osp.basename(osp.normpath(kit)) == '.claude'
+    return osp.basename(osp.normpath(kit)) == '.claude' and not osp.isfile(osp.join(kit, '.git'))   # a linked worktree's .git is a file
 
 def role_tools(name, kit=None, local=False):
     """A role's front matter tools: _manifest.agents.<name>.tools, toolSets expanded; local: + kit.local.json tools.roles.<name>
@@ -3756,11 +3756,24 @@ def sec_sizes(f, text):
     ext = osp.splitext(f)[1].lower()
     return [(s, nm, e - s + 1) for s, e, nm in (sec_marks(text.split('\n'), ext) if ext in SEC_GEN else []) if e - s + 1 > SEC_BIG]
 
+def sec_main_as_is(kit):
+    """Tracked files of a kit worktree its branch leaves as origin/main holds them (no diff, staged or not); empty set off a worktree
+    or without origin/main."""
+    if not osp.isfile(osp.join(kit, '.git')):
+        return set()
+    rc, out, _ = run(['git', '-C', kit, '-c', 'core.quotepath=false', 'diff', '--name-only', 'origin/main'])
+    rc2, tracked, _ = run(['git', '-C', kit, '-c', 'core.quotepath=false', 'ls-files']) if not rc else (1, '', '')
+    return set() if rc or rc2 else set(tracked.splitlines()) - set(out.splitlines())
+
+
 def cmd_sections(a):
     """kitbag.py sections [--fix] [<file> ...]: the Sections: map of each file (default: every counted file with a SEC_GEN generator); --fix rewrites it."""
     flags, rest = parse_opts(a)
     left = 0
-    for p in [osp.abspath(x) for x in rest] or [osp.join(KIT_DIR, f) for f in sec_files(counted_files(KIT_DIR))]:
+    keep = sec_main_as_is(KIT_DIR) if '--fix' in flags and not rest else set()
+    if keep:   # tidy-23: a fresh worktree rewrote 11 files the branch never touched
+        print(f'kitbag sections: {len(keep)} file(s) the branch did not change left as main holds them (name a file to fix it)')
+    for p in [osp.abspath(x) for x in rest] or [osp.join(KIT_DIR, f) for f in sec_files(counted_files(KIT_DIR)) if f not in keep]:
         rel = (osp.relpath(p, KIT_DIR) if osp.splitdrive(p)[0].lower() == osp.splitdrive(KIT_DIR)[0].lower() else p).replace('\\', '/')
         if not sec_files([rel]):
             continue

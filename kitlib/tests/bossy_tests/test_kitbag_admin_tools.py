@@ -70,6 +70,9 @@ def test_crew_tool_allowlists(tmp_path, mods, role_kit, monkeypatch):
     assert kt.role_tools('da', str(tk)) == 'Read, Bash, Agent'
     assert live == src_t.replace('disallowedTools: Skill, Workflow', 'tools: Read, Bash, Agent, mcp__db')
     assert kt.role_tools('nope', str(tk)) is None and kt.tools_live(str(tk)) and not kt.tools_live(str(tmp_path / 'tw' / 'x-.claude'))
+    (tmp_path / 'slot' / '.claude').mkdir(parents=True)
+    (tmp_path / 'slot' / '.claude' / '.git').write_text('gitdir: x', encoding='utf-8')   # a linked worktree named .claude
+    assert not kt.tools_live(str(tmp_path / 'slot' / '.claude')) and kt.sec_main_as_is(str(tk)) == set()
     assert kt.set_tools_line('---\nname: rv\n---\nb', 'Read') == '---\nname: rv\ntools: Read\n---\nb'
 
     def run_filter(mode, text):

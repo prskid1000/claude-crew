@@ -354,6 +354,16 @@ def test_land_turn_over_hold_cap_goes_to_line_end(kit_env, monkeypatch, guard):
         assert any('LAND REQUEUED' in str(a) and 'k1' in a for a in sent) and any('LAND HELD' in str(a) and 'k2' in a for a in sent)
 
 
+def test_land_take_needs_the_board_session(kit_env):
+    """board_session_refusal: land take / board -Session is the agent's live board SESSION; no live board row: no check."""
+    from _kit import paths
+    from bossy.lib import kit_admin as ka
+    with open(osp.join(paths.kit_path('board', create=True), 'k9.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'agent': 'k9', 'session': 'k9-abc12345', 'status': 'working'}, fh)
+    assert ka.board_session_refusal('k9', 'k9-abc12345') == '' and ka.board_session_refusal('k8', 's1') == ''
+    assert 'pass -Session k9-abc12345' in ka.board_session_refusal('k9', 's21720')
+
+
 def test_land_log_row_without_queue_entry_is_gone(kit_env):
     """A land acquire row whose agent left the lock state (land release found nothing) is stale, not a live hold."""
     from _kit import gate, leases, paths

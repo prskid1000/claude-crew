@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr, or 'Wt FAILED: <why>') · 2 usage (wt push).
-Sections: L24-72 helpers · L75-115 deps · L118-381 verb · L384-496 remove
+Sections: L24-72 helpers · L75-115 deps · L118-387 verb · L390-502 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -341,6 +341,12 @@ def _commit(o):
     set_commit_env()   # the process exits after the commit
     r = git(d, *c, 'commit', '-m', msg, *(['--allow-empty'] if o.allow_empty else []), timeout=600)   # a deploy MR on a branch equal to its target
     _echo(r)
+    if stage and not r.code:   # tidy-23: a named new file stayed out unnoticed
+        out = P._lines(_git(d, '-c', 'core.quotepath=false', 'status', '--porcelain', '--ignored', '--', *stage))
+        named = {x.replace('\\', '/').strip('/') for x in stage}
+        out = [x for x in out if not x.startswith('!!') or x[3:].strip('/') in named]   # ignored files inside a named folder: not asked for
+        if out:
+            print(f"WARNING: commit -Paths: {len(out)} named path(s) not committed: {', '.join(out[:8])} (!! = git-ignored, ?? = untracked)", file=sys.stderr)
     return commit_marker(co, d, r.code)
 
 

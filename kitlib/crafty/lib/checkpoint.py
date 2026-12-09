@@ -1,7 +1,7 @@
 """crafty checkpoint: atomic per-step resume-<run>.json + .md checkpoints and WIP snapshot pruning; -Brief writes
 the resume brief (preserving hand-written briefs and writing generated sections to <name>.generated.md).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok · 1 refused (-Brief with uncommitted work) · 2 usage.
-Sections: L20-39 wip · L42-143 verb"""
+Sections: L20-39 wip · L42-145 verb"""
 import contextlib, os, re
 import os.path as osp
 
@@ -59,7 +59,7 @@ def _row_at(v):
     return s[:16].replace('T', ' ')
 
 
-def checkpoint(*, agent='', run='', step='', evidence='', item='', next='', dir='', leases: list = None, read: bool = False, notes='', brief='', level=''):
+def checkpoint(*, agent='', run='', step='', evidence='', item='', next='', dir='', leases: list = None, read: bool = False, notes='', brief='', no_push: bool = False, level=''):
     machine_level(level, 'artefact')
     if not agent or not (step or read):
         print(f"usage: crafty.py checkpoint -Agent <id> [-Run <run>] -Step <{'|'.join(STEPS)}|<check id>> [-Evidence <sha|iid|url|result>] [-Item <task>] [-Next <step>] [-Dir <wt>] [-Leases <a,b>] [-Notes '<one line>'] [-Brief <handoff path>] | -Agent <id> -Read")
@@ -132,7 +132,9 @@ def checkpoint(*, agent='', run='', step='', evidence='', item='', next='', dir=
         write_atomic(bout, (f'{own.rstrip()}\n\n' if own.strip() else '') + f'{MARK}\n' + docs[1] + '\n')
         print(f"resume brief: {brief}{f' (hand-written: kept; checkpoint part in {bout})' if bout != brief else ''} (board leave -Handoff {brief})")
     print(f"checkpoint {agent}: {step} done -> next {c['next']} ({mf})")
-    if dir and step != 'done':   # the work leaves the disk at every step
+    if dir and step != 'done' and no_push:   # a brief that forbids pushes: no origin wip/<branch> snapshot
+        print(f'wip: no snapshot of {dir} (-NoPush): the work stays on this disk only')
+    elif dir and step != 'done':   # the work leaves the disk at every step
         out = host.wip_snapshot(dir, f'checkpoint {step}')
         if out:
             print(out if isinstance(out, str) else '\n'.join(map(str, out)))

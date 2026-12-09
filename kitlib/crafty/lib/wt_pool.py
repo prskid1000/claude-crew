@@ -3,7 +3,7 @@ Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, r
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L17-28 git · L31-80 slots · L83-122 worktrees · L125-440 lanes · L443-647 names · L650-719 helpers ·
   L722-1110 branches · L1113-1143 sweep · L1146-1275 pool · L1278-1605 lease · L1608-1734 release · L1737-1975 sync ·
-  L1978-2091 pool verb · L2094-2314 sweep verb · L2317-2370 progress
+  L1978-2091 pool verb · L2094-2326 sweep verb · L2329-2382 progress
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -2150,7 +2150,19 @@ def remove_leftover(d):
                 (os.rmdir if osp.isdir(p) else os.remove)(p)
     if any(_is_link(osp.join(r, n)) for r, ds_, fs in os.walk(d) for n in ds_ + fs):
         raise RuntimeError(f'links left in {d}: not removed')
-    shutil.rmtree(d)
+    try:
+        shutil.rmtree(d)
+    except PermissionError as e:   # WinError 32 while a hung push ran (tidy-23): name the holder, kill nothing
+        raise RuntimeError(f'{d} is in use: {held_by(d) or "no process names it on its command line"}; '
+                           f'remove it again once that ends ({e})') from e
+
+
+def held_by(d):
+    """'<name> pid <n>, ...' of the processes whose command line names folder d (a git push, a build); '' when none."""
+    from _kit.os_ import sys_procs
+    key = osp.normcase(osp.abspath(d)).replace('\\', '/')
+    hit = [p for p in sys_procs() if key in osp.normcase(str(p.get('CommandLine') or '')).replace('\\', '/') and p.get('Id') != os.getpid()]
+    return ', '.join(f"{p.get('Name')} pid {p.get('Id')}" for p in hit[:5])
 
 
 def _tree_bytes(p):
