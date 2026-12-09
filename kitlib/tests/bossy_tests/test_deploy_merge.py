@@ -273,8 +273,7 @@ def test_parent_promotes_on_its_subtasks_docs(kit_env, monkeypatch):
     from _kit import config, jsonio, tracker
     from crafty.lib import process_gates as pg
     from bossy.lib import track
-    kc = config.KitConf(**{**vars(config.conf()), 'tracker_type': 'clickup'})   # the promote gate runs only with a tracker
-    monkeypatch.setattr(config, 'conf', lambda kit=None: kc)
+    monkeypatch.setattr(config.conf(), 'tracker_type', 'clickup')   # the promote gate runs only with a tracker (conf() is cached)
     lb = [d['label'] for d in pg.process_docs() if d['required']]
     line = lambda n: ''.join(f'**{x}:** [open](https://docs/{n}{i})\n\n' for i, x in enumerate(lb))
     own = f'**{lb[0]}:** own\n\nBody' if len(lb) > 1 else 'Body'   # its own doc line stays
