@@ -203,8 +203,8 @@ def test_wf_tdz_hit_and_miss():
     body = ("async function outer(a) {\n  helper()\n  const INNER = 1\n  function helper() { return INNER }\n"
             "  if (a) { log(SAME) } else { const SAME = 2; log(SAME) }\n  const p = () => `\n${LATER}\n`\n  const LATER = 3\n}\n"
             "class K {\n  run() {\n    say(CM)\n    const CM = 1\n  }\n  ok() { const OK = 1; return OK }\n}\n"
-            "const o = { m() { use(OM); const OM = 1 }, k: { x: 1 } }\n")
-    assert kitbag.js_tdz(body) == [(3, 'INNER', 2), (14, 'CM', 13), (18, 'OM', 18)], kitbag.js_tdz(body)
+            "const o = { m() { use(OM); const OM = 1 }, k: { x: 1 } }\nswitch (o) { case 1: {\n  use(CB)\n  const CB = 1\n} }\n")
+    assert kitbag.js_tdz(body) == [(3, 'INNER', 2), (14, 'CM', 13), (18, 'OM', 18), (21, 'CB', 20)], kitbag.js_tdz(body)
 
 
 def test_amp_lint_hit_and_miss(tmp_path):

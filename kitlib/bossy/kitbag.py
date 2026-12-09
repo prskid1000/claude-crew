@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
-  L424-1100 load · L1102-1674 lint · L1676-2008 lint command · L2010-2140 audit · L2142-2203 registry · L2205-2262 runOn ·
-  L2264-2350 tools · L2352-3049 parity · L3051-3294 arch lint · L3296-3401 prose · L3403-3594 code · L3596-3836 sections ·
-  L3838-3888 budget · L3890-4152 migrate · L4154-4296 plugins · L4298-4489 state lint · L4491-4558 main"""
+  L424-1100 load · L1102-1676 lint · L1678-2010 lint command · L2012-2142 audit · L2144-2205 registry · L2207-2264 runOn ·
+  L2266-2352 tools · L2354-3051 parity · L3053-3296 arch lint · L3298-3403 prose · L3405-3596 code · L3598-3838 sections ·
+  L3840-3890 budget · L3892-4154 migrate · L4156-4298 plugins · L4300-4491 state lint · L4493-4560 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -1182,6 +1182,8 @@ def js_tdz(src):
         pre = code[max(0, o - 300):o].rstrip()
         if pre.endswith((')', '=>')) or re.search(r'(?:^|[^\w$.])(?:else|try|finally|do)$', pre):
             return 'run'   # if / for / catch (...) {, name(...) {, => { and else / try { alike
+        if re.search(r'(?:^|[^\w$.])(?:case\b[^:?]*|default)\s*:$', pre):
+            return 'run'   # a switch-case block (a label: { reads as an object key: missed, never a false hit)
         if re.search(r'\bclass\b(?:\s+[\w$]+)?(?:\s+extends\b[^{};]*)?$', pre) or re.search(r'(?:[=(,:\[?&|]|\breturn)$', pre):
             return 'members'
         return 'run'   # a bare block
