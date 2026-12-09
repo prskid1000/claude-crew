@@ -10,6 +10,9 @@ reviews, tests or deploys. Any stack, repo layout, database tool, test env, depl
 adapter you switch on in settings. Your team's details live in private settings files, never in this repo. A person stays in
 charge of deploys.
 
+<p align="center"><img src="assets/dashboard-dark.png"
+  alt="The live dashboard: runs per day, machine and resources (writes per hour)" width="900"></p>
+
 ## Quick start
 1. Install git, Python 3.8+ (pytest, Playwright), Claude Code and `glab` or `gh`. Optional: your tracker's CLI, `gws`, the
    Android SDK.
@@ -35,6 +38,27 @@ Every script prints its usage with no arguments.
 
 Layers (owner 2026-12-01, SETUP.md "Org layer"): settings and rules by id, later wins; an org `_locks` key stays.
 `kitbag.py settings explain <key>` / `kitbag.py rules` show the winner; `kitbag.py settings set <key> <value>` or the dashboard changes one.
+
+## Memory and notes
+One store: `kitbag.py note` (no harness auto-memory). One fact per file; the same id at a higher level replaces the lower one.
+
+| Level | Lives in | Reaches |
+|---|---|---|
+| kit | `notes/` (a save on the live clone waits in `.state/notes/pending/` until /tidy folds it) | this public repo |
+| org | `<kit>/org/notes/org/` | the private org repo only (`note push`) |
+| project | `<kit>/org/notes/project/<project>/` | the private org repo only |
+| user | `.state/notes/user/` | this machine only |
+| machine | `.state/notes/machine/` | this machine only |
+
+- **Scope:** `--role` (the agents that load it), `--phase`, `--project`, `--repos` / `--paths`, `--when <setting>`; load `start`
+  (step 0), `always` (every session), `path` (a Read or Edit of a matching file), `find` (only `note find`).
+- **Step 0:** `note inject --role <skill>` (main session: `--event start`; a folder outside the workspace: `--workspace`);
+  capped at `notes.cap.start` tokens (2,500), highest rank first; `note why` shows what the cap cut.
+- **Save:** `note save "<fact>"`: `--replaces <id>` updates a fact, `--protect` keeps owner words from tidy and expiry; a
+  duplicate bumps the old note; an org term at level kit, a secret, or a rule not from the owner is refused.
+- **Signals vs notes:** `bossy.py learn` logs a signal (friction, failure, win); /tidy turns repeats into a kit fix or a note
+  (kind `lesson`); `note retire` drops a fixed one, and its text saved again flags a regression.
+- Org and project notes never reach the public kit: `--level kit` refuses an org term, and `kitbag.py lint --org-terms` checks it.
 
 ## Folder structure
 | Path | Holds |
