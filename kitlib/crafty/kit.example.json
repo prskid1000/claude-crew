@@ -215,7 +215,7 @@
    "retros": "logs/retros/", "local-fallbacks": "logs/local-fallbacks.jsonl", "kitty-audits": "logs/kitty-audits/", "localenv": "work/localenv/",
    "localenv-logs": "logs/localenv/",
    "localenv-history": "cache/localenv-history.json", "media": "cache/media/", "outcomes-sweep": "cache/outcomes-sweep.txt", "tracker-statuses": "cache/tracker-statuses/",
-   "tmp": "tmp/", "build-gate": "work/build-gate/", "tools": "tools/"
+   "tmp": "tmp/", "build-gate": "work/build-gate/", "tools": "tools/", "file-locks": "cache/file-locks/"
   },
   "durable": {
    "signals": "learning.jsonl", "notes": "notes/", "last-retro": "learning.stamp", "last-kitty-audit": "kitty-audit.stamp",

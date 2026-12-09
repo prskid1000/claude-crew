@@ -10,13 +10,13 @@ Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html t
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
 Sections: L27-159 helpers · L162-192 land · L195-207 reap · L210-296 builds · L299-1044 supervise · L1047-1476 shells ·
-  L1479-2496 page · L2499-2602 release · L2605-2644 lines · L2647-2777 cleanup · L2780-2902 launch · L2905-3177 pause ·
-  L3180-3219 origin · L3222-3519 page assets
+  L1479-2496 page · L2499-2602 release · L2605-2644 lines · L2647-2783 cleanup · L2786-2908 launch · L2911-3183 pause ·
+  L3186-3225 origin · L3228-3525 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
 
-from _kit import config, gate, jsonio, leases, log, params, paths, proc
+from _kit import config, gate, jsonio, leases, locks, log, params, paths, proc
 from bossy.lib import util
 
 LAND_LOCK = 'kit-land'   # lib/kit_admin.py $KitLandLock
@@ -2709,12 +2709,18 @@ def cleanup_resources(ctx):
 
 
 def cleanup_locks(ctx):
-    """Delete unheld orphaned lock files older than 24 h (up to 4 levels deep)."""
+    """Delete unheld orphaned lock files older than 24 h (up to 4 levels deep); file-locks/ (locks.lock_paths): unheld ones > 7 d."""
+    fl = paths.kit_path('file-locks', kit=paths.main_clone())
+    for lk in [osp.join(fl, f) for f in os.listdir(fl)] if osp.isdir(fl) else []:
+        if ctx.old(lk, 168) and not locks.held_file(lk):
+            ctx.gone(lk, 'unheld file lock > 7 d')
     for rt in (paths.kit_path('work'), paths.kit_path('cache')):
         base = rt.rstrip('\\/').count(os.sep)
         for dp, dn, fn in os.walk(rt):
-            if dp.count(os.sep) - base >= 3:
+            if dp.count(os.sep) - base >= 3 or osp.normcase(dp) == osp.normcase(fl):
                 dn[:] = []
+                if osp.normcase(dp) == osp.normcase(fl):
+                    continue
             for f in fn:
                 if not f.endswith('.lock'):
                     continue

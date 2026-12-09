@@ -3,6 +3,10 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area clock-fmt-locks. Exit cod
 import datetime as dt
 import os
 import os.path as osp
+import subprocess
+import sys
+
+import pytest
 
 from _kit import clock, fmt, leases, locks, proc
 
@@ -70,8 +74,28 @@ def test_locks_try_and_hold(tmp_path):
     fd = locks.try_lock(p, stale=10)   # an old lock file is taken over
     assert fd is not None
     os.close(fd)
-    with locks.locked(str(tmp_path / 'y')):
-        assert osp.exists(str(tmp_path / 'y.lock'))
+    from types import SimpleNamespace as NS
+    from bossy.lib import supervise_resources as sr
+    y, gone = str(tmp_path / 'y'), []
+    ctx = NS(old=lambda p, h: True, gone=lambda p, why: gone.append(p) if p == locks.lock_paths(y)[0] else None)
+    with locks.locked(y):
+        assert all(osp.exists(x) for x in locks.lock_paths(y)) and locks.lock_paths(y)[1] == y + '.lock'
+    for held in locks.lock_paths(y):   # either path held by another process (a pre-move holder: only the old one) blocks
+        kid = subprocess.Popen([sys.executable, '-c', 'import sys; sys.path[:0] = [sys.argv[2]]; from _kit import locks; locks.try_hold(sys.argv[1]); print(1, flush=True); sys.stdin.read()',
+                                held, osp.dirname(osp.dirname(locks.__file__))], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            assert kid.stdout.readline().strip() == '1' and locks.lock_held(y)
+            if sys.platform != 'darwin':   # macOS takes a stale file over
+                with pytest.raises(TimeoutError), locks.locked(y, stale=-10):   # end = now: the first refused attempt raises
+                    pass
+            if held == locks.lock_paths(y)[0]:   # the lock cleanup never takes a held file-locks/ entry ...
+                sr.cleanup_locks(ctx)
+        finally:
+            kid.stdin.close()
+            kid.wait(10)
+    assert not locks.lock_held(y) and not gone
+    sr.cleanup_locks(ctx)
+    assert gone == [locks.lock_paths(y)[0]]   # ... and drops it once unheld and old
     with locks.machine_lock('Global\\kit-test-' + str(os.getpid()), timeout=5, path=str(tmp_path / 'm')):
         pass
 
