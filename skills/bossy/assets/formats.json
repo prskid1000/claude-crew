@@ -2207,6 +2207,9 @@
     "type": "text",
     "max": 60
    },
+   "visible": {
+    "type": "string"
+   },
    "changes": {
     "type": "list",
     "of": {
@@ -2284,6 +2287,12 @@
     "headGap": "\n",
     "needs": "!task",
     "text": "{{summary}}"
+   },
+   {
+    "id": "visible",
+    "type": "text",
+    "needs": "visible",
+    "text": "Customer-visible change: {{visible}}"
    },
    {
     "id": "changes",
@@ -2489,6 +2498,18 @@
     },
     "localEnv": {
      "type": "string"
+    },
+    "title": {
+     "doc": "the MR title as is (devtools.py mr; type and change then optional)",
+     "type": "string"
+    },
+    "draft": {
+     "doc": "true: a Draft MR before the local loop (no proof gate)",
+     "type": "bool"
+    },
+    "customerVisible": {
+     "doc": "the body's Customer-visible change line; unset: Yes for feat, fix, perf, revert",
+     "type": "bool"
     }
    }
   }

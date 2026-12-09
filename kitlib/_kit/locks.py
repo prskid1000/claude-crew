@@ -1,8 +1,8 @@
 """Locks (_kit.locks.locked, lock_held, machine_lock): machine-wide named mutexes and lock files.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L10-18 _lock_byte · L21-28 lock_paths · L31-37 locked · L40-85 _locked_file · L88-90 lock_held · L93-108 held_file ·
-  L111-121 try_lock · L124-137 try_hold · L140-166 machine_lock"""
+Sections: L10-18 _lock_byte · L21-28 lock_paths · L31-37 locked · L40-82 _locked_file · L85-87 lock_held · L90-105 held_file ·
+  L108-118 try_lock · L121-134 try_hold · L137-163 machine_lock"""
 import contextlib, os, re, sys, time
 import os.path as osp
 
@@ -76,13 +76,10 @@ def _locked_file(path, lock, stale):
             time.sleep(0.1)
     try:
         yield
-    finally:
+    finally:   # the lock file stays (a waiter may hold it open); supervise cleanup_locks drops unheld old ones
         with contextlib.suppress(OSError):
             _lock_byte(fd, False)
         os.close(fd)
-        if os.name == 'nt' and not osp.exists(path):   # its file went: the lock too
-            with contextlib.suppress(OSError):
-                os.remove(lock)
 
 
 def lock_held(path):

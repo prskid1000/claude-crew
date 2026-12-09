@@ -1,7 +1,7 @@
 # devtools_render.py: devtools.py's renderers (MR title and body, commit, reports, wave briefs, test cases) and its spec docs.
 # Usage: devtools.py runs it in its own namespace (_part('render')): devtools' names are its names; never imported or run alone.
 # Its verbs stay in devtools.py: cases, render, spec. Exit codes: none (devtools.py's).
-# Sections: L6-535 render · L538-1007 spec
+# Sections: L6-554 render · L557-1026 spec
 
 # ---- render: agent-written artefacts from small specs (one renderer per kind; agents never write the Markdown)
 # lists merged by key on update; any other key replaces
@@ -265,6 +265,19 @@ def render_title(s):
     return fmt_line(fmt, {**s, 'key': k}) if fmt else plugin('docs').render('mr-title', _line_vals(s, k))
 
 
+def mr_spec_title(s):
+    """mr --spec: the spec's own `title`, else render_title; `draft: true` puts 'Draft: ' first (proof.py wrap_mr: no proof gate yet)."""
+    t = str(s.get('title') or '').strip() or render_title(s)
+    return f'Draft: {t}' if s.get('draft') and not re.match(r'(?i)^(draft|wip)\s*:', t) else t
+
+
+def customer_visible(s):
+    """The body's 'Customer-visible change: Yes|No' (precheck BODY-LINES blocked 7+ MRs without it): spec customerVisible, else Yes for feat / fix / perf / revert."""
+    v = s.get('customerVisible')
+    v = str(s.get('type') or '').rstrip('!') in ('feat', 'fix', 'perf', 'revert') if v is None or v == '' else v
+    return 'Yes' if (v if isinstance(v, bool) else str(v).strip().lower() in ('yes', 'true', '1', 'y')) else 'No'
+
+
 def commit_data(s):
     """formats/commit.json data: the subject when naming or the legacy commitFormat makes it, the body rows, trailers."""
     k = str(s.get('key') or '') or task_key(s.get('task'))   # naming: the MR title's form, <type>(<scope>): <change> [<KEY>]
@@ -278,6 +291,12 @@ def render_commit(s):
     return plugin('docs').render('commit', commit_data(s))
 
 
+def check_ok(result):
+    """A checksRun result that passed: PASS, OK, 0, empty, or a runner count '52 passed' with no failures ('52 passed, 1 failed' is not)."""
+    r = str(result or '').strip()
+    return r.upper() in ('PASS', 'OK', '0', '') or bool(re.match(r'(?i)^\d+\s+passed\b', r) and not re.search(r'(?i)\b[1-9]\d*\s+(failed|errors?)\b', r))
+
+
 def mr_body_data(s):
     """formats/mr-body.json data from an MR spec; the Local env row from the loop checkpoint when the spec has none."""
     t = s.get('task') or ''
@@ -285,11 +304,11 @@ def mr_body_data(s):
     ev = '' if s.get('localEnv') or not t else local_pass(t)[1]
     loop = s.get('localEnv') or (f'{s.get("env") or "local"}: {ev}' if ev else 'none')
     checks = s.get('checksRun') or []
-    rows = [['Checks', ' · '.join(f'{c["name"]} {"✅" if str(c.get("result", "")).upper() in ("PASS", "OK", "0", "") else "❌ " + str(c["result"])}' for c in checks) or 'none'],
+    rows = [['Checks', ' · '.join(f'{c["name"]} {"✅" if check_ok(c.get("result", "")) else "❌ " + str(c["result"])}' for c in checks) or 'none'],
             ['Local env', loop], ['Not run', s.get('notRun') or 'nothing'], ['UI', s.get('ui') or 'not a UI change'],
             ['Pure logic', s.get('pureLogic') or 'none'], ['Regression', s.get('regression') or 'not a fix']]
     sp = _as_list(s.get('specIds'))
-    return {'task': t, 'url': url or '', 'summary': str(s.get('summary') or s.get('change') or ''), 'changes': [{x: c[x] for x in ('text', 'technical') if c.get(x)} for c in s.get('changes') or []],
+    return {'task': t, 'url': url or '', 'summary': str(s.get('summary') or s.get('change') or ''), 'visible': customer_visible(s), 'changes': [{x: c[x] for x in ('text', 'technical') if c.get(x)} for c in s.get('changes') or []],
             'tested': [{'check': a, 'result': b} for a, b in rows], 'risks': [{'text': r['text']} for r in s.get('risks') or [] if r.get('text')]
             + [{'kind': 'limits', 'value': str(s.get('limits') or '')}, {'kind': 'after', 'value': str(s.get('afterDeploy') or '')}],
             'mrWord': mr_word(), 'siblings': [link_refs(x) for x in s.get('siblings') or []], 'specIds': [str(x) for x in sp], 'ver': (spec_rec(t).get('version') or '') if sp else ''}

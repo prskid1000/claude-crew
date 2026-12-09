@@ -77,10 +77,14 @@ def test_locks_try_and_hold(tmp_path):
     from types import SimpleNamespace as NS
     from bossy.lib import supervise_resources as sr
     y, gone = str(tmp_path / 'y'), []
-    open(y, 'w').close()   # a live data file: Windows keeps its lock files on release
+    open(y, 'w').close()
     ctx = NS(old=lambda p, h: True, gone=lambda p, why: gone.append(p) if p == locks.lock_paths(y)[0] else None)
     with locks.locked(y):
         assert all(osp.exists(x) for x in locks.lock_paths(y)) and locks.lock_paths(y)[1] == y + '.lock'
+    z = str(tmp_path / 'z')   # no data file: its lock files stay on release too (only the cleanup drops them)
+    with locks.locked(z):
+        pass
+    assert all(osp.exists(x) for x in locks.lock_paths(z))
     for held in locks.lock_paths(y):   # either path held by another process (a pre-move holder: only the old one) blocks
         kid = subprocess.Popen([sys.executable, '-c', 'import sys; sys.path[:0] = [sys.argv[2]]; from _kit import locks; locks.try_hold(sys.argv[1]); print(1, flush=True); sys.stdin.read()',
                                 held, osp.dirname(osp.dirname(locks.__file__))], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
