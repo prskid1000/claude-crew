@@ -6,11 +6,11 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L22-129 helpers · L132-419 usage · L422-618 runs · L621-1053 pass · L1056-1356 page · L1359-1993 context ·
-  L1996-2222 context flags · L2225-2375 waste · L2378-2534 split · L2537-2728 budget · L2731-2834 handoffs · L2837-2880 limits ·
-  L2883-2996 workflow config · L2999-3009 dead runs · L3012-3137 reset
+Sections: L22-129 helpers · L132-419 usage · L422-618 runs · L621-1053 pass · L1056-1356 page · L1359-1996 context ·
+  L1999-2225 context flags · L2228-2378 waste · L2381-2537 split · L2540-2731 budget · L2734-2837 handoffs · L2840-2883 limits ·
+  L2886-2999 workflow config · L3002-3012 dead runs · L3015-3140 reset
 """
-import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
+import contextlib, datetime, glob, hashlib, html, importlib, json, math, os, re, sys, time
 import os.path as osp
 from typing import Literal
 
@@ -1536,8 +1536,9 @@ def _mask(s):
         return s
 
 
-def add_context_result(cx, pend, tok, day):
-    """Record a tool result's token count and detect context waste signals (`w`, `rmax`, `top`)."""
+def add_context_result(cx, pend, tok, day, sig='', err=False):
+    """Record a tool result's token count and detect context waste signals (`w`, `rmax`, `top`); a re-read = the same range with the same
+    result (sig), as guard_client counts it: a re-shot screen or a grown file is new content, a failed Read (err) no read (supervise 2026-12-09)."""
     p = (str(pend or '').split('|', 2) + ['', '', ''])[:3]
     cat = int(p[0]) if re.fullmatch(r'\d', p[0]) else 5
     tool, rk = p[1], p[2]
@@ -1545,8 +1546,8 @@ def add_context_result(cx, pend, tok, day):
     key = re.sub(r'#L[^#]*$', '', rk) if is_read else rk
     add_context_tok(cx, cat, tok, day)
     w = cx['w']
-    if key and is_read:
-        k = rk.lower().replace('\\', '/')
+    if key and is_read and not err:
+        k = rk.lower().replace('\\', '/') + (f'|{sig}' if sig else '')
         if k in cx['rd'] or len(cx['rd']) < 1000:
             c = 1 + _i(cx['rd'].get(k))
             cx['rd'][k] = c
@@ -1610,7 +1611,9 @@ def context_segments(ln, id_key):
         s0 = m.start()
         e = ms[i + 1].start() if i + 1 < len(ms) else stop
         im = [x for x in img if s0 < x.start() < e]
-        out.append({'id': m.group(1), 'tok': max(0.0, (e - s0 - 60 - sum(len(x.group(0)) for x in im)) / 4.0) + len(im) * context_param('imageTokens')})
+        ce = ln.find('"uuid":', m.end(), e)   # the result's body without the line's uuid / timestamp: same body = same content
+        out.append({'id': m.group(1), 'tok': max(0.0, (e - s0 - 60 - sum(len(x.group(0)) for x in im)) / 4.0) + len(im) * context_param('imageTokens'),
+                    'sig': hashlib.sha1(ln[m.end():e if ce < 0 else ce].encode('utf-8', 'replace')).hexdigest()[:12], 'err': ln.rfind('"is_error":true', max(0, s0 - 20), s0) >= 0})
     return out
 
 
@@ -1654,7 +1657,7 @@ def step_context_line(cx, ln):
     if '"type":"user"' in ln and '"tool_use_id"' in ln:
         for sg in context_segments(ln, 'tool_use_id'):
             pd = cx['pend'].pop(sg['id'], None)
-            add_context_result(cx, str(pd or ''), sg['tok'], day)
+            add_context_result(cx, str(pd or ''), sg['tok'], day, sg['sig'], sg['err'])
         return
     if '"type":"user"' in ln:
         o = parse()
@@ -2131,7 +2134,7 @@ def context_flags(steps, now, observe=False):
         fl.append({'level': 'ACT', 'what': f'context: full build / test logs pasted by {len(lg)} agents', 'action': f"Spawn kitty (kind fix): {_FIX[4]} (roles {', '.join(sorted({str(s.get('role')) for s in lg}))})"})
     rr = [s for s in ss if _i(_l(s['cx'].get('rr'))[0]) >= rr_w and _f(_l(s['cx'].get('w'))[1]) >= big and post(s, 'reread')]
     if len(rr) >= n_act:
-        fl.append({'level': 'ACT', 'what': f'context: {len(rr)} agents re-read one file {rr_w}+ times', 'action': f"Spawn kitty (kind fix): a step-0 rule in those skills: note a file's facts once, read ranges after (roles {', '.join(sorted({str(s.get('role')) for s in rr}))})"})
+        fl.append({'level': 'ACT', 'what': f'context: {len(rr)} agents re-read one file {rr_w}+ times', 'action': f"Spawn kitty (kind fix): why guard_client read_rule / image_rule let these unchanged re-reads through (files: bossy.py usage -Context; roles {', '.join(sorted({str(s.get('role')) for s in rr}))})"})
     gr = {}
     for s in (s for s in ss if not is_live(s) and post(s, 'startload')):
         gr.setdefault(str(s.get('role') or ''), []).append(s)

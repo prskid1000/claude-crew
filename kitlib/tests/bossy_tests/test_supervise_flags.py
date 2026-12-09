@@ -312,6 +312,27 @@ def test_af_park_stuck_rows_of_a_paused_run(kit_env, monkeypatch):
     assert [r['state'] for r in rows] == ['WAITING', 'WAITING', 'STUCK'] and not list(sr.stuck_flags(rows[:2], datetime.datetime.now(), 30))
 
 
+def test_reread_meter_counts_unchanged_results_only(kit_env):
+    # a re-shot screen under one name and a failed Read are no re-reads (the guard's count); the same body three times is
+    import json
+    from bossy.lib import usage
+    cx = usage.new_context_rec()
+
+    def read(n, body, err=False):
+        usage.step_context_line(cx, json.dumps({'type': 'assistant', 'timestamp': '2026-12-09T04:11:21Z', 'message': {'content': [
+            {'type': 'tool_use', 'id': f't{n}', 'name': 'Read', 'input': {'file_path': 'D:/q/shot.png', 'limit': 1}}]}}, separators=(',', ':')))
+        res = {'type': 'tool_result', 'content': body, 'is_error': True, 'tool_use_id': f't{n}'} if err else {'tool_use_id': f't{n}', 'type': 'tool_result', 'content': body}
+        usage.step_context_line(cx, json.dumps({'type': 'user', 'message': {'content': [res]}, 'uuid': f'u{n}', 'timestamp': f'2026-12-09T04:1{n}:00Z'}, separators=(',', ':')))
+    for n, body in enumerate(('missing', 'missing'), 1):
+        read(n, body, err=True)
+    for n, body in enumerate(('shot v1', 'shot v2', 'shot v3'), 3):
+        read(n, body)
+    assert cx['rmax'][0] == 1
+    for n in (6, 7):
+        read(n, 'shot v3')
+    assert cx['rmax'][0] == 3 and cx['rmax'][1] == 'D:/q/shot.png'
+
+
 def test_faults_act_waits_while_the_clone_lags_the_fault_table(kit_env, monkeypatch):
     from types import SimpleNamespace as NS
     lag, seen = ['3'], []
