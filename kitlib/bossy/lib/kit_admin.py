@@ -6,8 +6,8 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
 Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-304 org layer · L307-396 browser policy · L399-574 impact gate ·
-  L577-670 prepush · L673-831 land · L834-1455 land train · L1458-1576 weekly tests · L1579-1605 state lint ·
-  L1608-1661 precommit · L1664-1841 health verb"""
+  L577-670 prepush · L673-843 land · L846-1467 land train · L1470-1588 weekly tests · L1591-1617 state lint ·
+  L1620-1673 precommit · L1676-1853 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal

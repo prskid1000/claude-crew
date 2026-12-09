@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
   L424-1100 load · L1102-1634 lint · L1636-1968 lint command · L1970-2100 audit · L2102-2163 registry · L2165-2222 runOn ·
-  L2224-2310 tools · L2312-3009 parity · L3011-3254 arch lint · L3256-3361 prose · L3363-3554 code · L3556-3781 sections ·
-  L3783-3833 budget · L3835-4097 migrate · L4099-4241 plugins · L4243-4434 state lint · L4436-4503 main"""
+  L2224-2310 tools · L2312-3009 parity · L3011-3254 arch lint · L3256-3361 prose · L3363-3554 code · L3556-3796 sections ·
+  L3798-3848 budget · L3850-4112 migrate · L4114-4256 plugins · L4258-4449 state lint · L4451-4518 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
