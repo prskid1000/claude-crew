@@ -969,17 +969,17 @@ def get_usage(now=None, days=7, seconds=60.0):
 def write_runs(f, runs, today0):
     """Runs last active before today0 -> <f>.cold (rewritten only when they change), the rest + their slots -> f (0.41 GB a day, 2026-12-09)."""
     cold_at = [i for i, x in enumerate(runs) if (parse_at(x.get('lastAt')) or today0) < today0]
-    jsonio.write_atomic(re.sub(r'\.json$', '.cold.json', f), _dump({'runs': [runs[i] for i in cold_at]}))
-    skip = frozenset(cold_at)
-    jsonio.write_atomic(f, _dump({'runs': [x for i, x in enumerate(runs) if i not in skip], 'coldAt': cold_at}))
+    cold, skip = [runs[i] for i in cold_at], frozenset(cold_at)
+    jsonio.write_atomic(re.sub(r'\.json$', '.cold.json', f), _dump({'runs': cold}))
+    jsonio.write_atomic(f, _dump({'runs': [x for i, x in enumerate(runs) if i not in skip], 'coldAt': cold_at, 'coldIds': [x.get('id') for x in cold]}))
 
 
 def read_runs(f):
     """write_runs' runs in their order ([] when unreadable)."""
     h, c = jsonio.read_json(f), jsonio.read_json(re.sub(r'\.json$', '.cold.json', f))
     hot, cold = list((h or {}).get('runs') or []) if isinstance(h, dict) else [], list((c or {}).get('runs') or []) if isinstance(c, dict) else []
-    at = (h or {}).get('coldAt') or [] if isinstance(h, dict) else []
-    if len(at) != len(cold):
+    at, ids = ((h.get('coldAt') or [], h.get('coldIds')) if isinstance(h, dict) else ([], None))
+    if len(at) != len(cold) or ids != [x.get('id') for x in cold]:
         return hot   # a torn pair: the live runs only
     for i, x in zip(at, cold):
         hot.insert(i, x)

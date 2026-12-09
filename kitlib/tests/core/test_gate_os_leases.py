@@ -68,7 +68,7 @@ def test_use_lock_waiter_keeps_its_queue_slot(kit_env, monkeypatch):   # re-appe
     monkeypatch.setattr(gate, 'save_lock_state', spy)
     monkeypatch.setattr(check.time, 'sleep', lambda s: None)
     assert check.use_lock('db', 'w', wait_minutes=0.005, pid=os.getppid()) is False
-    assert seen[0] == ['w'] and len(seen) > 2 and all(s == ['w', 'y'] for s in seen[1:])
+    assert seen[0] == ['w'] and len(seen) > 3 and all(s == ['w', 'y'] for s in seen[1:-1]) and seen[-1] == ['y']   # last: remove_lock at the cap
 
 
 def test_os_files_links_memo_procs(kit_env, tmp_path):

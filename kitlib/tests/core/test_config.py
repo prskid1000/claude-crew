@@ -1,6 +1,6 @@
 """kitlib/_kit shared core: config layers, paths, state io, kitlog, the CLI flag parser, adapters.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area config. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os
+import json, os, time
 import os.path as osp
 from typing import Literal
 
@@ -138,9 +138,15 @@ def test_usage_runs_keep_old_runs_in_a_cold_file_written_on_change(kit_env):   #
     runs = [{'id': 'new', 'lastAt': '2026-12-09T08:00:00Z'}, {'id': 'old', 'lastAt': '2026-12-01T08:00:00Z'}, {'id': 'live'}]
     usage.write_runs(f, runs, day)
     cold = osp.join(kit_env, 'r.runs.cold.json')
-    os.utime(cold, (1, 1))
+    t = int(time.time()) - 10   # recent: write_atomic touches an unchanged file only after 5 min
+    os.utime(cold, (t, t))
     usage.write_runs(f, [{'id': 'newer', 'lastAt': '2026-12-09T09:00:00Z'}] + runs, day)
-    assert [x['id'] for x in usage.read_runs(f)] == ['newer', 'new', 'old', 'live'] and os.stat(cold).st_mtime == 1
+    assert [x['id'] for x in usage.read_runs(f)] == ['newer', 'new', 'old', 'live'] and os.stat(cold).st_mtime == t
+    usage.write_runs(f, runs[:2], day)
+    hot = open(f, encoding='utf-8').read()
+    usage.write_runs(f, runs[:1], day + datetime.timedelta(days=1))   # the next day: 'new' went cold
+    open(f, 'w', encoding='utf-8').write(hot)   # a reader between the two writes: yesterday's hot, today's cold
+    assert [x['id'] for x in usage.read_runs(f)] == ['new']
 
 
 def test_write_log_masks_and_carries_verb(kit_env, monkeypatch):

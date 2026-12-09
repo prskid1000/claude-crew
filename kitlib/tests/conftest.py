@@ -325,8 +325,13 @@ def slot_kit(tpl, slot, dest):
     finally:
         try:
             os.rename(dest, slot)
-        except OSError:
-            pass   # a child still holds a file: the next test copies anew
+        except OSError:   # a child still holds a file: the next test copies anew
+            if osp.isdir(slot):   # a stuck slot (its move in failed): this copy replaces it, or every later test copies
+                shutil.rmtree(slot, ignore_errors=True)
+                try:
+                    os.rename(dest, slot)
+                except OSError:
+                    pass
 
 
 def _slot_path(tmp_path_factory, name):
