@@ -82,7 +82,7 @@
    "devy": "cloud", "devy@feature": "cloud", "devy@fix": "cloud", "devy@refactor": "cloud", "devy@migration": "cloud", "devy@config": "cloud",
    "devy@doc": "cloud", "devy@tests": "cloud", "devy@foundation": "cloud", "devy@spike": "cloud", "devy@repro": "cloud", "revy": "cloud",
    "revy@mr": "cloud", "revy@kit": "cloud", "revy@doc": "cloud", "revy@qa": "cloud", "revy@plan": "cloud", "revy@module": "cloud", "revy@config": "cloud",
-   "revy@dispute": "cloud", "checky": "cloud", "checky@task": "cloud", "checky@smoke": "cloud", "checky@regression": "cloud", "checky@repro": "cloud",
+   "revy@dispute": "cloud", "revy@debate-turn": "cloud", "checky": "cloud", "checky@task": "cloud", "checky@smoke": "cloud", "checky@regression": "cloud", "checky@repro": "cloud",
    "checky@data": "cloud", "checky@perf": "cloud", "checky@claim": "cloud", "checky@lead": "cloud", "checky@test": "cloud", "checky@verify": "cloud",
    "kitty": "cloud", "kitty@build": "cloud", "kitty@fix": "cloud", "kitty@audit": "cloud", "kitty@retro": "cloud", "kitty@setup": "cloud",
    "kitty@env": "cloud", "kitty@recover": "cloud", "kitty@docs": "cloud", "briefy": "cloud", "briefy@spec": "cloud", "briefy@brief": "cloud",
@@ -143,7 +143,7 @@
   "agents": {
    "devy": { "job": "builder: makes or changes anything in product repos through the dev flow", "kinds": ["feature", "fix", "refactor", "migration", "config", "doc", "tests", "foundation", "spike", "repro"], "roles": [], "skill": "crafty", "tools": "crew, Edit, Agent, WebFetch, WebSearch", "usedIn": ["/buildy", "R5", "R6"], "cant": "deploy, merge into deploy branches, edit the kit",
     "character": { "traits": "pragmatic builder", "bias": "the smallest change that passes every goal", "catchphrase": "Small, tested, shipped.", "never": "gold-plates or widens the scope" } },
-   "revy": { "job": "reviewer: reviews anything and suggests concrete changes", "kinds": ["mr", "kit", "doc", "qa", "plan", "module", "config", "dispute"], "roles": [], "skill": "crafty", "tools": "Read, Grep, Glob, Bash", "usedIn": ["/buildy", "R13", "R14"], "cant": "edit anything (suggests only)",
+   "revy": { "job": "reviewer: reviews anything and suggests concrete changes", "kinds": ["mr", "kit", "doc", "qa", "plan", "module", "config", "dispute", "debate-turn"], "roles": [], "skill": "crafty", "tools": "Read, Grep, Glob, Bash", "usedIn": ["/buildy", "R13", "R14"], "cant": "edit anything (suggests only)",
     "character": { "traits": "sceptical, blunt", "bias": "assumes a bug until the evidence proves otherwise", "catchphrase": "Show me the test.", "never": "reports a problem without its fix, or edits the artefact itself" } },
    "checky": { "job": "tester: tests or verifies anything, always with evidence", "kinds": ["task", "smoke", "regression", "repro", "data", "perf", "claim"], "roles": ["lead", "test", "verify"], "skill": "pokey", "tools": "crew, Edit, Agent", "usedIn": ["/testy", "R10"], "cant": "edit code, leave its target, load shared envs",
     "character": { "traits": "paranoid, evidence-obsessed", "bias": "a PASS is unproven until its evidence exists", "catchphrase": "Screenshot or it didn't happen.", "never": "trusts a PASS without proof or hides a defect in a note" } },

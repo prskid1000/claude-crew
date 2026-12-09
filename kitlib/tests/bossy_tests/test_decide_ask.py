@@ -71,7 +71,35 @@ def test_debate_turns_record_rows_and_verdict(kit_env, tmp_path, capsys):
     assert bugbrief.debate('brief', file=f, side='B', round_=1) == 0
     seen = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith('SEEN ')]
     assert len(seen) == 1 and json.loads(seen[0][5:]) == {**row, 'option': 'A'}   # only the other side's round-0 case
+    sees = lambda sd, rd: (bugbrief.debate('brief', file=f, side=sd, round_=rd), [json.loads(x[5:]) for x in capsys.readouterr().out.splitlines() if x.startswith('SEEN ')])[1]   # noqa: E731
+    assert sees('A', 0) == [] and all('against' in x for x in sees('revy', 1))   # round 0 is blind; the summariser sees the rebuttals
+    assert bugbrief.debate('put', file=f, side='revy', round_=1, json_=json.dumps({'recommend': 'A', 'why': "user's w", 'settleBy': 't'})) == 0
+    assert len(r2 := sees('revy', 2)) == 3 and r2[-1]['settleBy'] == 't'
+    assert bugbrief.debate('put', file=f, side='revy', round_=2, json_=json.dumps({'recommend': 'B', 'why': 'w', 'test': 't -> ok'})) == 0
+    assert json.load(open(f, encoding='utf-8'))['verdict'] == {'recommend': 'B', 'why': 'w', 'test': 't -> ok'}
     assert bugbrief.debate('put', file=f, side='A', round_=2, json_='{}') == 2 and bugbrief.debate('put', file=f, json_='no') == 2
+
+
+def test_debate_put_line_runs_in_bash_as_printed(kit_env, tmp_path, capsys):   # revy kitty-debate: an unquoted D:\ path lost its backslashes
+    import shutil
+    import subprocess
+    from bossy.lib import bugbrief
+    bash = shutil.which('bash')
+    if not bash:
+        pytest.skip('no bash')
+    f = str(tmp_path / 'debate-y.json')
+    open(f, 'w', encoding='utf-8').write(json.dumps({'id': 'debate-y', 'question': 'q?', 'options': ['A: x', 'B: y']}))
+    bugbrief.debate('brief', file=f, side='A', round_=0)
+    out = capsys.readouterr().out
+    import os.path as osp
+    cmd = out[out.index('python -X utf8 '):].replace('<your JSON>', json.dumps({'label': "it's x", 'evidence': []}))
+    printed = cmd.split()[3]
+    assert '\\' not in printed and printed.endswith('kitlib/bossy/bossy.py')
+    if not osp.isfile(printed):   # the test kit copy holds no bossy.py: run this checkout's
+        cmd = cmd.replace(printed, osp.abspath(osp.join(osp.dirname(__file__), '..', '..', 'bossy', 'bossy.py')).replace('\\', '/'))
+    r = subprocess.run([bash, '-c', cmd], capture_output=True, text=True, timeout=60)
+    assert 'DEBATE PUT A0' in r.stdout, r.stdout + r.stderr
+    assert json.load(open(f, encoding='utf-8'))['rows'][0]['label'] == "it's x"
 
 
 def test_show_lists_one_decision(kit_env, monkeypatch, capsys):   # tidy-19: 33 'decide show' calls refused as an invalid action

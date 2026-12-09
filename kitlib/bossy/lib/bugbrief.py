@@ -1,7 +1,7 @@
 """bugbrief: bossy verbs bugbrief (a bug-fix brief + /buildy args for QA-raised [Bug] or failedTesting tasks) and debate (a written
 debate on a trigger; agents/rechy.md kind debate). Port of lib/bugbrief.py.
   bugbrief -Task <id> [-Agent B-<task>] [-Repos <repo>[@<branch>],..] [-Hints] [-Range] [-Mandate] [-Only <ids>] [-Skip '<id>=<why>; ..'] [-Complex]
-  debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | put -File -Side -Round -Json '{..}' | ask -File
+  debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | put -File -Side -Round -Json '{..}'|- (stdin) | ask -File
 Exit codes: 0 ok · 1 REFUSED (a second debate in a run) / failed · 2 usage.
 Sections: L15-147 bugbrief · L150-240 debate"""
 import json, os, re, sys
@@ -214,9 +214,11 @@ def debate(action: Literal['start', 'brief', 'put', 'ask'] = None, *, file='', r
         seen = ([rows.get(other)] if k in ('A1', 'B1') else list(rows.values()) + ([d.get('verdict')] if round_ == 2 else []) if side == 'revy' else [])
         for x in [x for x in seen if x]:
             print(f"SEEN {json.dumps({y: z for y, z in x.items() if y != 'against' or side == 'revy'}, ensure_ascii=False)}")
-        print(f"Then record it: python -X utf8 {osp.join(config.conf().kit, 'kitlib', 'bossy', 'bossy.py')} debate put -File '{file}' -Side {side} -Round {round_} -Json '<your JSON>'")
+        orch = osp.join(config.conf().kit, 'kitlib', 'bossy', 'bossy.py').replace('\\', '/')   # Git Bash strips unquoted backslashes
+        print(f"Then record it (the JSON on stdin: apostrophes need no escape):\npython -X utf8 {orch} debate put -File '{file}' -Side {side} -Round {round_} -Json - <<'EOF'\n<your JSON>\nEOF")
         return 0
     if action == 'put':
+        json_ = sys.stdin.read() if json_ == '-' else json_
         try:
             v = json.loads(json_)
         except ValueError as e:
