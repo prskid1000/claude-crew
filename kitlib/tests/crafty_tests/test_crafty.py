@@ -452,7 +452,7 @@ def test_gate_helpers(case, tmp_path, fake_exe):
 
 @pytest.mark.real
 def test_guard_adapter_note(tmp_path):
-    k = copy_kit(str(tmp_path / '.claude'), ['skills/', 'kitlib/', 'AGENTS.md'])
+    k = copy_kit(str(tmp_path / '.claude'), ['skills/', 'kitlib/', 'AGENTS.md'], store=os.environ.get('KIT_TESTS_STORE'))   # .py linked: 7 MB less per run
     os.makedirs(tmp_path / 'home', exist_ok=True)
     na = osp.join(k, 'kitlib', 'crafty', 'adapters', 'note_test.py')
     with open(na, 'w', encoding='utf-8') as fh:   # the Python adapter shape (_kit.adapters.register), loaded by kitlib/crafty/lib/guard.py load_guard_adapters

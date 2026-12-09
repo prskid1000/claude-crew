@@ -290,6 +290,34 @@ def test_store_link_writes_a_py_version_once(tmp_path):   # a run's templates wr
     assert not osp.exists(osp.join(store, key))
 
 
+def test_git_pool_template_reuses_a_tree_and_refreshes_only_changed_files(tmp_path):   # a 12 MB git kit copy per worker per run
+    import subprocess
+    from conftest import git_pool_template
+    src, pool, me, dead = tmp_path / 'src', str(tmp_path / 'pool'), str(os.getpid()), '999999999'
+    (src / 'kitlib').mkdir(parents=True)
+    for f, t in (('a.md', 'a'), ('gone.md', 'x'), ('kitlib/b.json', '{}')):
+        (src / f).write_text(t, encoding='utf-8')
+    git = lambda d, *a: subprocess.run(['git', '-C', str(d), *a], check=True, capture_output=True, text=True).stdout
+    git(src, 'init', '-q')
+    git(src, 'add', '-A')
+    t1 = git_pool_template(pool, False, 'tree1', dead, src=str(src))
+    ino = os.stat(osp.join(t1, '.claude', 'a.md')).st_ino
+    assert git_pool_template(pool, False, 'tree1', me, src=str(src)) == t1 and os.stat(osp.join(t1, '.claude', 'a.md')).st_ino == ino   # reused as is
+    (src / 'a.md').write_text('a2', encoding='utf-8')
+    t2 = git_pool_template(pool, False, 'tree2', dead, src=str(src))
+    assert osp.isdir(t1) and osp.isdir(t2)   # t1 in use by a live run: never refreshed, a new one built
+    os.makedirs(osp.join(pool, '0-old'))
+    os.utime(osp.join(pool, '0-old'), (1, 1))
+    keep = os.stat(osp.join(t2, '.claude', 'kitlib', 'b.json')).st_ino
+    (src / 'gone.md').unlink()
+    git(src, 'add', '-A')
+    t3 = git_pool_template(pool, False, 'tree3', me, src=str(src))
+    k3 = osp.join(t3, '.claude')
+    assert not osp.exists(t2) and not osp.exists(osp.join(pool, '0-old')) and osp.isdir(t1)   # t2 refreshed into t3, the older idle one pruned
+    assert os.stat(osp.join(k3, 'kitlib', 'b.json')).st_ino == keep and not osp.exists(osp.join(k3, 'gone.md'))   # unchanged: not rewritten
+    assert git(k3, 'show', 'HEAD:a.md') == 'a2' and git(k3, 'rev-list', '--count', 'HEAD').strip() == '1' and not git(k3, 'status', '--porcelain')
+
+
 def test_run_temp_prunes_read_only_and_spares_a_live_run(kt, tmp_path, monkeypatch):   # read-only git objects kept 1.5 GB of run temps
     from _kit import paths
     monkeypatch.setattr(paths, 'kit_path', lambda name, create=False, kit=None: str(tmp_path / '.runtime' / name))
