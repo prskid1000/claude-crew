@@ -6,8 +6,9 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L26 helpers · L421 json walk · L973 edits · L1014 commands · L1324 agent id · L1368 reads · L1420 base tools"""
+Sections: L27 helpers · L422 json walk · L996 edits · L1037 commands · L1347 agent id · L1391 reads · L1443 base tools"""
 import base64
+import glob
 import json
 import os
 import re
@@ -620,7 +621,10 @@ def py_json_walk(code, doc, cap=400, budget=60000):
                 return _J_UNK
         if isinstance(n, ast.IfExp):
             t = ev(n.test)
-            return _J_UNK if t is _J_UNK else ev(n.body if t else n.orelse)
+            if t is _J_UNK:   # json.loads(t[t.index('{'):]) if ... else json.loads(t): either branch is the document (faults 2026-12-08)
+                b = [ev(x) for x in (n.body, n.orelse) if isinstance(x, ast.Call) and isinstance(x.func, ast.Attribute) and x.func.attr in ('load', 'loads')]
+                return doc if len(b) == 2 and all(x is doc for x in b) else _J_UNK
+            return ev(n.body if t else n.orelse)
         if isinstance(n, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
             return comp(n, [n.elt], isinstance(n, ast.GeneratorExp) and id(n) not in full)
         if isinstance(n, ast.DictComp):
@@ -720,6 +724,8 @@ _PY_WANT = re.compile(r'(?<=[\w)\]])\[\s*(?P<q1>[\'"])(?P<k1>[^\'"\r\n]{1,80})(?
 _PY_IMP = re.compile(r'(?:^|;)\s*(?:from\s+(?P<f>[\w.]+)\s+import\b|import\s+(?P<i>[\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*))', re.M)
 _PY_SYSPATH = re.compile(r'sys\.path\.(?P<op>insert)\(\s*0\s*,\s*r?(?P<q>[\'"])(?P<p>[^\'"\r\n]*)(?P=q)\s*\)|sys\.path\.(?P<op2>append)\(\s*r?(?P<q2>[\'"])(?P<p2>[^\'"\r\n]*)(?P=q2)\s*\)'
                          r'|sys\.path\[\s*:\s*0\s*\]\s*=\s*\[(?P<l>(?:\s*r?[\'"][^\'"\r\n]*[\'"]\s*,?)*)\]')
+_PY_GLOB = re.compile(r'(?:^|[;\n])\s*(?P<v>\w+)\s*=\s*(?P<e>[^;\n]*?\bglob\.glob\(\s*r?(?P<q>[\'"])(?P<p>[^\'"\r\n]+)(?P=q)\s*\)[^;\n]*)')
+_PY_GLOB_ONLY = re.compile(r'(sorted\(\s*)?glob\.glob\([^)]*\)(?(1)\s*\))|\[\s*(\w+)\s+for\s+\2\s+in\s+glob\.glob\([^)]*\)\s*\]')   # v = glob(p) / sorted(...) / [x for x in ...]
 
 
 def py_attr_miss(code, n, origin):
@@ -858,6 +864,21 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
     return None
 
 
+def py_glob_one(code, dir_):
+    """v = glob.glob('<literal>') matching one file, opened as v[0] / v[-1] -> the code with that file literal; else the code unchanged
+    (faults 2026-12-08: KeyError 'events' read from the one pokey -Save file a glob found)."""
+    m = _PY_GLOB.search(code) if dir_ and len(re.findall(r'\bglob\(', code)) == 1 else None
+    if not m or not _PY_GLOB_ONLY.fullmatch(m.group('e').strip()):
+        return code
+    v, p = re.escape(m.group('v')), m.group('p')
+    hits = glob.glob(p if _rooted(p) or re.match(r'^[A-Za-z]:', p) else _join_path(dir_, p))
+    if len(hits) != 1 or not os.path.isfile(hits[0]) or not re.search(rf'\bopen\(\s*{v}\[\s*(0|-1)\s*\]', code):
+        return code
+    lit = repr(hits[0].replace('\\', '/'))
+    out = code[:m.start('e')] + '[' + lit + ']' + code[m.end('e'):]
+    return re.sub(rf'\bopen\(\s*{v}\[\s*(0|-1)\s*\]', lambda _m: 'open(' + lit, out)
+
+
 def py_file_read(code, dir_, raw):
     """Flag missing literal file/module reads (with near-match suggestions) or unverified direct key indexing on json.load results."""
     try:
@@ -866,6 +887,7 @@ def py_file_read(code, dir_, raw):
         im = None
     if im:
         return im
+    code = py_glob_one(code, dir_)
     if re.search(r'\b(exists|isfile|is_file|glob)\(|\bexcept\b|\bwalk\(|listdir\(', code, re.I):
         return None   # the code checks or lists itself
     opens = [m.group('f') for m in _PY_OPEN.finditer(code)
@@ -909,7 +931,8 @@ def py_file_read(code, dir_, raw):
         return {'deny': f'kit guard: the python code opens {f}, which does not exist ({has}): open the real file (Glob finds it); a file made first: check os.path.exists (script-fault path-missing).'}
     # keys: one json.load of one literal file this command does not write (a note: Counter, regex groups, second sources stay possible)
     jl, cut = _PY_JL.search(code), None
-    if not jl and (jt := _PY_JT.search(code)) and len(re.findall(r'\bjson\.loads?\(', code)) == 1:   # t = open(x).read(); json.loads(t[t.find('{'):]) (faults 2026-12-08)
+    if (not jl and (jt := _PY_JT.search(code))   # t = open(x).read(); json.loads(t[t.find('{'):]), each json.loads on t (... if ... else json.loads(t)) (faults 2026-12-08)
+            and len(re.findall(r'\bjson\.loads?\(', code)) == len(re.findall(rf"\bjson\.loads\(\s*{re.escape(jt.group('v'))}\b", code))):
         tv = re.escape(jt.group('v'))
         lm = re.search(rf'\bjson\.loads\(\s*{tv}\s*(?:\[\s*{tv}\.(?:find|index)\(\s*([\'"])(?P<c>[{{\[])\1\s*\)\s*:\s*\]\s*)?\)', code)
         jl, cut = (jt, (lm.group('c') or '')) if lm else (None, None)

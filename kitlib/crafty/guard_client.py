@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25 crash · L122 plain · L209 warm · L273 context · L547 idle
+Sections: L25 crash · L122 plain · L209 warm · L273 context · L548 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -295,13 +295,8 @@ def cache_dir():
         return ''
 
 
-def seen_count(who, ext, key):
-    """One agent's read log (guard-reads/<who><ext>): its prior lines equal to key, then key appended; a new session prunes (48 h)."""
-    return len(seen_lines(who, ext, key, key))
-
-
 def seen_lines(who, ext, key, rec=None):
-    """The read log's prior lines whose part before a tab equals key; rec (when given) appended."""
+    """One agent's read log (guard-reads/<who><ext>): its prior lines whose part before a tab equals key; rec (when given) appended; a new session prunes (48 h)."""
     cache = cache_dir()
     if not cache:
         return []
@@ -330,8 +325,9 @@ def seen_lines(who, ext, key, rec=None):
     return [x for x in seen.split('\n') if x.split('\t', 1)[0] == key]
 
 
-def image_rule(f, who):
-    """A screenshot costs ~2k tokens per read: its browser.viewScale copy first, never the same unchanged image twice in a session."""
+def image_rule(f, who, again=False):
+    """A screenshot costs ~2k tokens per read: its browser.viewScale copy first, never the same unchanged image twice in a session;
+    again (limit set): the full image, one more look at an unchanged one (3 checky agents re-read one 3-5x with limit: 1, supervise 2026-12-09)."""
     cache = cache_dir()
     if not cache:
         return
@@ -341,14 +337,19 @@ def image_rule(f, who):
         return
     rf = osp.abspath(f).lower()
     view = osp.join(cache, 'shot-view', hashlib.sha1(rf.encode('utf-8')).hexdigest()[:10] + '-' + re.sub(r'\.\w+$', '', re.sub(r'^.*[\\/]', '', f)) + '.jpg')   # ui_checks view_copy: same key
-    if rf != view.lower():
+    if rf != view.lower() and not again:
         try:
             if os.stat(view).st_mtime * 1000 >= mt - 5000:
                 deny(f'kit guard: read the smaller copy {view} (same screen at browser.viewScale, ~40% fewer image tokens); the full image (small text): Read {f} with limit: 1')
         except OSError:
             pass
-    if who and seen_count(who, '.txt', f'{rf}|{int(mt + 0.5)}'):
-        deny(f'kit guard: you already read {f} in this session (unchanged; its image is in your context): use what you saw or noted; to look again (after a compaction, a detail): Read it with limit: 1')
+    key = f'{rf}|{int(mt + 0.5)}'
+    n = len(seen_lines(who, '.txt', key)) if who else 0
+    if n > int(again):
+        deny(f'kit guard: you already read {f} {n}x in this session (unchanged; its image is in your context): use what you saw or noted (crafty.py checkpoint -Notes)'
+             + ('' if again else '; to look again (after a compaction, a detail): Read it with limit: 1, once'))
+    if who:
+        seen_lines(who, '.txt', key, key)
 
 
 SECRET_WAYS = ("Instead: names + tenants: pokey.py user list -Target <t> · a call: pokey.py api -Target <t> -As <login> -Method GET -Path '/...' · "
@@ -407,8 +408,8 @@ def read_rule(ti, who=''):
     # the test logins: settings.json's deny covers Claude Code's Read; this covers every CLI's own file view
     if re.search(r'(?i)(^|[\\/])skills[\\/]pokey[\\/]targets\.local\.json$', f):
         deny(f'kit guard: {f} holds test logins and secrets (secrets.store): never read or print it. {SECRET_WAYS}')
-    if f and re.search(r'(?i)\.(png|jpe?g|webp)$', f) and ti.get('limit') is None:
-        image_rule(f, who)
+    if f and re.search(r'(?i)\.(png|jpe?g|webp)$', f):
+        image_rule(f, who, ti.get('limit') is not None)
     if not f or ti.get('pages') or re.search(r'(?i)\.(png|jpe?g|gif|webp|bmp|ico|svg|pdf|ipynb)$', f):
         return None
     max_l, max_kb, max_t = param('guard.readMaxLines'), param('guard.readMaxKB'), param('usage.context.bigResultTokens')
