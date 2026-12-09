@@ -355,7 +355,10 @@ def claim_slot(pool, name, tries=64):
             return False   # no owner file: never published by this code, or torn
     for n in os.listdir(pool):   # prune: idle slots and a killed claimer's leftovers
         p = osp.join(pool, n)
-        idle = time.time() - os.stat(p).st_mtime
+        try:
+            idle = time.time() - os.stat(p).st_mtime
+        except OSError:
+            continue   # another worker's claim in the making, renamed meanwhile
         if n.endswith(('.new', '.dead')) and idle > 3600 or not n.endswith('.claim') and '.' not in n \
                 and not osp.isdir(p + '.claim') and idle > STORE_DAYS * 86400:
             shutil.rmtree(p, onexc=lambda fn, x, _e: (os.chmod(x, 0o666), fn(x)))
