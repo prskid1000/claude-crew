@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23 helpers · L61 setup · L172 config · L449 recover · L595 release · L646 cost · L757 scan · L844 faults ·
-  L1110 popups · L1231 characters · L1266 tools · L1417 org layer
+  L1111 popups · L1232 characters · L1267 tools · L1418 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -878,9 +878,10 @@ FAULT_CLASSES = [
     ('own-value', FAULT_DATA, r'\s-c\s', 'accepted: the caller\'s own inline code met a value it did not test (a regex miss, an empty list, None): Python names the line; no guard knows a run-time value', ''),
     ('py-probe', r'^ModuleNotFoundError: No module named', r'-c\s+["\']\s*import\s+\w+\s*;\s*print\(\s*\w+\.__version__', 'accepted: an install probe (python -c "import x; print(x.__version__)"): the error is its answer', ''),
     ('py-import', r'^ModuleNotFoundError: No module named', r'\bpy(thon[\d.]*)?(\.exe)?\s+((\S+\s+){0,4}?-c\s|(-X\s+\S+\s+)?\S*[\\/]work[\\/]\S+\.py\b)|\bcd\s+\S*[\\/]work[\\/]\S*\s*(&&|;)',FAULT_GUARD + 'python -c or an agent\'s work/ script (run, Write, Edit) importing a module its sys.path (cwd + literal inserts) and this python lack, a folder that lacks the part (<kit>/skills/pokey for pokey.lib), or a module that shadows its package (bossy.py for bossy.lib), is denied with where it lives (kitlib folder), importlib.import_module(<literal>) too, and a kit module it loads whose own kit imports that sys.path lacks (_kit); a third-party one: a note naming the repo venv', '2026-12-09T04:34'),
-    ('py-attr', r"^AttributeError: module '[\w.]+' has no attribute|^ImportError: cannot import name", r'\bpy(thon[\d.]*)?(\.exe)?\s+(\S+\s+){0,4}?-c\s', FAULT_GUARD + 'python -c using importlib.util after a bare import importlib, or a name (from m import x, m.x) its local module file does not define, is denied with the near names', '2026-12-06'),
-    ('kit-plugin', r"^NameError: name '\w+' is not defined", r'\bkitbag_\w+\b(?!\.py)', FAULT_GUARD + "python -c importing a kitbag_<x> plugin straight (it lacks kitbag's names) is denied with kitbag.plugin('<x>')", '2026-12-06'),
-    ('ref-missing', r'fatal: Needed a single revision', r'\bgit\b', FAULT_GUARD + 'git rev-parse of a ref the repo lacks that starts longer ones (a cut branch name) is denied with those refs', '2026-12-06'),
+    ('py-attr', r"^AttributeError: module '[\w.]+' has no attribute|^ImportError: cannot import name", r'\bpy(thon[\d.]*)?(\.exe)?\s+(\S+\s+){0,4}?-c\s', FAULT_GUARD + 'python -c using importlib.util after a bare import importlib, a name (from m import x, m.x, alias.x) its local module file does not define, or from <package> import x naming no module, folder or __init__ name (and x.y its module lacks) is denied with the near names', '2026-12-09T07:30'),
+    ('kit-plugin', r"^NameError: name '\w+' is not defined", r'\bkitbag_\w+\b(?!\.py)', FAULT_GUARD + "python -c importing a kitbag_<x> plugin straight (import_module too) (it lacks kitbag's names) is denied with kitbag.plugin('<x>')", '2026-12-09T05:00'),
+    ('py-name', r"^NameError: name '\w+' is not defined", r'\bpy(thon[\d.]*)?(\.exe)?\s+(\S+\s+){0,4}?-c\s', FAULT_GUARD + 'python -c reading a global name no line sets, imports or defines (no exec / eval / globals() / import * / del in it) is denied with the name and line', '2026-12-09T07:30'),
+    ('ref-missing', r'fatal: Needed a single revision', r'\bgit\b', FAULT_GUARD + 'git rev-parse of a ref the repo lacks that starts longer ones (a cut branch name) is denied with those refs; rev-parse --short / --verify with 2+ refs is denied', '2026-12-09T07:30'),
     ('board-msg-sender', r'^usage: board msg', FAULT_KIT, 'script: board msg takes the sender from -Session or KIT_AGENT / CLAUDE_AGENT; the SendMessage deny names -Agent', '2026-11-25'),
     ('prose-refused', r'refused: \d+ prose finding', None, 'accepted: a kit prose check refusing by design (wt commit, mr, tracker): its line names the fix (rewrite, same facts, or -ProseOk <why>)', ''),
     ('kit-usage', r'^usage:', FAULT_KIT, '', ''),

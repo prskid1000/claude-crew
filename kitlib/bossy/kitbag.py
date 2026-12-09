@@ -28,8 +28,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L44 coverage · L62 paths · L76 state · L124 the one name normaliser (owner 2026-11-25) · L305 kitlog · L423 load ·
-  L1100 lint · L1533 lint command · L1852 audit · L1984 registry · L2047 runOn · L2106 tools · L2194 parity · L2893 arch lint ·
-  L3138 prose · L3245 code · L3437 sections · L3585 budget · L3637 migrate · L3901 plugins · L4045 state lint · L4238 main"""
+  L1100 lint · L1533 lint command · L1863 audit · L1995 registry · L2058 runOn · L2117 tools · L2205 parity · L2904 arch lint ·
+  L3149 prose · L3256 code · L3448 sections · L3596 budget · L3648 migrate · L3912 plugins · L4056 state lint · L4249 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -1610,7 +1610,7 @@ def cmd_lint(a):
         with open(flags['--json'], 'w', encoding='utf-8') as fh:
             json.dump([{'code': c, 'where': w, 'problem': m} for c, w, m in problems], fh, indent=1)
     warns = [] if '--summary' in flags else literal_warns(k, '--ratchet' in flags) + nosrc_warns(k) + \
-        [p for p in arch_lint(k) if p[0] not in ARCH_COUNTED | {'ARCH-VOCAB'}] + [p for h in WARN_HOOKS for p in h(k)]   # not counted (WARN; an error later)
+        [p for p in arch_lint(k) if p[0] not in ARCH_COUNTED | {'ARCH-VOCAB'}] + [p for h in WARN_HOOKS for p in h(k)] + root_stray_warns(kit)   # not counted (WARN; an error later)
     if '--summary' in flags:
         if problems:
             c, w, m = problems[0]
@@ -1635,6 +1635,17 @@ UI_MARK = '<!doctype' + ' html'   # split: kitbag.py itself is no page generator
 
 def ui_check_stamp(kit=None):
     return osp.join(kit_path('shots', kit=kit), 'ui-check', 'stamp.json')
+
+ROOT_OK = re.compile(r'^(\.runtime|\.state|org|rules|scheduled_tasks\.(json|lock)|[^/]*\.local\.[^/]+)/?$')   # machine, org and personal layers (levels layout, owner 2026-12-04)
+
+
+def root_stray_warns(kit):
+    """WARN ROOT-STRAY: an untracked or ignored entry at the live clone's root outside ROOT_OK (generated output belongs under .runtime/)."""
+    code, out, _ = git(main_clone(kit), 'status', '--porcelain', '--ignored', '--', '.')
+    rows = [ln[3:].strip('"') for ln in ([] if code else out.splitlines()) if ln[:2] in ('??', '!!')]
+    return [('ROOT-STRAY', p, 'not a kit layer file: generated output goes under .runtime/ (crafty.py dir); a layer file: add it to kitbag.py ROOT_OK')
+            for p in rows if '/' not in p.rstrip('/') and not ROOT_OK.match(p)]
+
 
 def ui_check_warns(kit):
     """WARN UI-CHECK: a changed page generator (a script holding UI_MARK; spec.py only seeds a test DOM) newer than the last passing ui-check."""

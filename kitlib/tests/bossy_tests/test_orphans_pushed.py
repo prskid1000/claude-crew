@@ -1,7 +1,7 @@
 """orphans (bossy/lib/orphans.py): a clean worktree pushed under another name is no orphan and its old record closes; work only in
 its checkpoint copy origin/wip/<branch> is rescued to origin/<branch>, its record open (main 2026-12-04).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area orphans-pushed. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, subprocess
+import datetime, re, subprocess
 import os.path as osp
 
 from bossy.lib import orphans
@@ -86,6 +86,26 @@ def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path):
     (ow / 'wip.txt').unlink()
     git(ow, 'commit', '-q', '--allow-empty', '-m', 'new work')
     assert [r['name'] for r in orphans.orphan_records(str(kc))] == ['old-.claude']   # the tip moved: open again
+
+
+def test_a_slot_record_of_a_task_in_test_retires(kit_env, tmp_path, monkeypatch):
+    """supervise 2026-12-09: two pool slot records of tasks already in test stayed ACT ORPHAN; now removed with an INFO."""
+    from _kit import tracker
+    monkeypatch.setattr(tracker, 'task_tag_rx', lambda: r'(?i)CU-(?P<id>[A-Za-z0-9]+)')
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'name': i, 'status': {'t1': 'in test', 't2': 'in progress', 't3': 'promoted'}.get(i, '')})
+    monkeypatch.setattr(tracker, 'status_key', lambda s: {'in test': 'inTest'}.get(s, s))
+    monkeypatch.setattr(orphans, 'orphan_work', lambda **k: None)
+    for t in ('t1', 't2', 't3'):
+        orphans.save({'name': f'slot-{t}', 'kind': 'pool slot', 'path': '', 'repo': str(tmp_path), 'branch': f'f/CU-{t}-x', 'files': [], 'idleMin': 40,
+                      'done': 'wip: pushed', 'rescued': True, 'patch': '', 'relaunch': 'r'})
+    monkeypatch.setattr(orphans, '_g1', lambda d, *a: 'sha' if re.search(r'heads/f/CU-t[23]|origin/wip/f/CU-t1', a[-1]) else '')   # t2, t3: local branches
+    monkeypatch.setattr(orphans, '_count', lambda d, *a: 1)   # their commits are on no origin ref
+    assert len(orphans.orphan_records(str(tmp_path))) == 3   # health (no dropped list): reads only, no tracker call
+    flags = orphans.supervise_flags_orphans(kit=str(tmp_path), board=[])
+    assert [f['what'] for f in flags if f['level'] == 'INFO'] == ['ORPHAN retired: slot-t1: task t1 is in test, its WIP (origin/wip/f/CU-t1-x) is stale']
+    assert sorted(f['who'] for f in flags if f['level'] == 'ACT') == ['slot-t2', 'slot-t3']   # t3: done, but work only on disk
+    assert 'task t3 is promoted but local work' in next(f['what'] for f in flags if f.get('who') == 'slot-t3')
+    assert not osp.exists(osp.join(orphans.paths.kit_path('orphans'), 'slot-t1.json'))
 
 
 def test_closed_run_rows_release_their_agents(kit_env, tmp_path, monkeypatch):

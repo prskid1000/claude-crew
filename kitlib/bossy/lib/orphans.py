@@ -12,6 +12,7 @@ only on disk is rescued by the script, no model needed.
   (a rescue) on the kit branch or another origin branch, or both gone (a remote-only record asks origin: ls-remote), or retired:
   `bossy.py orphan done -Name <record|branch> -Why <reason>` (work checked and kept out of main, e.g. pre-rewrite history) hides it
   until its branch tip moves or its worktree gets dirty.
+- A pool slot record whose task is in test, promoted or closed, with no work only on disk, is stale: removed, an INFO flag says so.
 Usage: from bossy.lib import orphans; hooks supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
@@ -240,8 +241,25 @@ def _tip(repo, b):
     return _g1(repo, 'rev-parse', '-q', '--verify', f'refs/heads/{b}') or _g1(repo, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{b}')
 
 
-def orphan_records(kit=None):
-    """List open orphan records (each annotated with 'file'); a retired branch (orphan done) stays out while its tip is the retired one."""
+TASK_DONE = ('inTest', 'promoted', 'closed')   # a product branch's task past the code step: its WIP is stale
+
+
+def task_done(branch):
+    """(task id, status) when the branch names a tracker task in test, promoted or closed, else None (no id, a tracker error)."""
+    from _kit import tracker
+    try:
+        m = re.search(tracker.task_tag_rx() or r'(?!)', branch)
+        tid = m and (m.groupdict().get('id') or m.group(0))
+        st = str((tracker.get_task(tid) or {}).get('status') or '') if tid else ''
+        return (tid, st) if st and tracker.status_key(st) in TASK_DONE else None
+    except Exception:
+        return None
+
+
+def orphan_records(kit=None, dropped=None):
+    """List open orphan records (each annotated with 'file'); a retired branch (orphan done) stays out while its tip is the retired one;
+    dropped (a list: supervise only, one tracker read per slot record): a pool slot record whose task is in test, promoted or closed
+    and whose work is all on origin is removed and named there."""
     kit = kit or paths.KIT_DIR
     base, out, recs = orphan_base(kit), [], list(util.read_json_files(paths.kit_path('orphans')))
     retired = {str(o.get('branch') or ''): str(o['retired'].get('head') or '') for o in recs if isinstance(o.get('retired'), dict)}
@@ -252,12 +270,19 @@ def orphan_records(kit=None):
             continue
         heads = [x for x in (f'refs/heads/{b}',) if _g1(repo, 'rev-parse', '-q', '--verify', x)]
         remotes = [x for x in (f'refs/remotes/origin/{b}', f'refs/remotes/origin/wip/{b}') if _g1(repo, 'rev-parse', '-q', '--verify', x)]
+        left = (o.get('path') and osp.exists(str(o['path'])) and bool(_g(str(o['path']), 'status', '--porcelain')[1])) or (o.get('patch') and osp.exists(str(o['patch'])))
+        if dropped is not None and o.get('kind') == 'pool slot' and (td := task_done(b)):
+            if not left and not any(_count(repo, x, '--not', '--remotes=origin') for x in heads):   # nothing only on disk: safe to drop
+                os.remove(f)
+                wip = f', its WIP (origin/wip/{b}) is stale' if f'refs/remotes/origin/wip/{b}' in remotes else ''
+                dropped.append(f"ORPHAN retired: {o.get('name')}: task {td[0]} is {td[1]}{wip}")
+                continue
+            o['done'] = f"{o.get('done')}; task {td[0]} is {td[1]} but local work is on no origin branch"
         if remotes and not heads and not o.get('path') and _remote_gone(repo, b):
             remotes = []   # deleted on origin, the fetch has not pruned it yet
         if o.get('kind') == 'kit worktree' and heads and not _count(repo, heads[0], '--not', f'--exclude=origin/{b}', f'--exclude=origin/wip/{b}', '--remotes=origin'):
             remotes = []   # its tip on an origin ref not its own or its rescue's (pushed under another name): nothing to lose
         tgt = str(o.get('target') or '') or base
-        left = (o.get('path') and osp.exists(str(o['path'])) and bool(_g(str(o['path']), 'status', '--porcelain')[1])) or (o.get('patch') and osp.exists(str(o['patch'])))
         # a remote branch is open while it holds commits on neither the target nor another origin branch (a rescue copy of
         # work pushed elsewhere closes; its own rescue and checkpoint copy are one work, not elsewhere: stays open); a local
         # branch while its commits are on no origin branch (git --exclude under --remotes matches without the refs/remotes/ prefix)
@@ -280,8 +305,10 @@ def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None):
     if not kit:
         return []
     orphan_work(now=at, auto_fix=auto_fix, kit=kit, board=board)
-    out = []
-    for o in orphan_records(kit):
+    dropped = []
+    recs = orphan_records(kit, dropped)
+    out = [{'level': 'INFO', 'what': r, 'kind': 'ORPHAN', 'action': 'Nothing to do.'} for r in dropped]
+    for o in recs:
         age = int(util.minutes_since(o.get('since'), at) or 0) + int(o.get('idleMin') or 0)
         out.append({'level': 'ACT', 'what': f"ORPHAN: {o.get('kind')} {o.get('name')} ({o.get('branch')}), idle {age} min: {o.get('done')}", 'kind': 'ORPHAN',
                     'who': str(o.get('name')), 'age': f'{age} min', 'problem': str(o.get('done')), 'action': f"{o.get('relaunch')} (record {o['file']})"})

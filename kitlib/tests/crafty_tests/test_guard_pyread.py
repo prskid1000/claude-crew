@@ -153,6 +153,7 @@ def test_fault_classes_name_the_guards():
     assert not kitbag.plugin('admin').fault_known('python -c "import bcrypt" 2>&1 || pip install bcrypt', "ModuleNotFoundError: No module named 'bcrypt'")
     assert fc('python -c "import kitbag_admin as a"', "NameError: name 'KIT_DIR' is not defined")[0] == 'kit-plugin'
     assert fc('python -X utf8 own.py', "NameError: name 'tracked' is not defined")[0] == 'py-exception'   # an agent's own bug
+    assert fc('python -X utf8 -c "import os"', "NameError: name 'load_json' is not defined")[0] == 'py-name'
     assert fc('python -X utf8 -c "import helpers"', "AttributeError: module 'helpers' has no attribute 'copy_kit'")[0] == 'py-attr'
     assert fc('cd r && git rev-parse --short origin/rm/x', 'fatal: Needed a single revision')[0] == 'ref-missing'
     assert fc("python -c \"import json;d=json.load(open('a.json'))\"", "TypeError: string indices must be integers, not 'str'")[0] == 'data-shape'
@@ -198,7 +199,7 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     d = str(tmp_path)
     (tmp_path / 'hmod_x3.py').write_text('import os\nfrom json import loads as jl\ndef copy_tree(a):\n    pass\nTOP = 1\n', encoding='utf-8')
     miss = gs.py_file_read('import hmod_x3\nhmod_x3.copy_kit(1)', d, '')
-    assert miss and 'defines no copy_kit' in miss['deny'] and 'copy_tree' in miss['deny']
+    assert miss and 'has no copy_kit' in miss['deny'] and 'copy_tree' in miss['deny']
     assert gs.py_file_read('from hmod_x3 import TOP, jl, os\nimport hmod_x3 as h\nh.copy_tree(h.TOP); h.extra = 2', d, '') is None   # defined, imported, set by the caller
     assert 'importlib.util' in gs.py_file_read('import importlib\nimportlib.util.find_spec("x")', d, '')['deny']
     assert gs.py_file_read('import importlib.util\nimportlib.util.find_spec("x")', d, '') is None
@@ -232,6 +233,27 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     assert gs.rev_miss(['rev-parse', '--verify', '-q', 'rel/next-s'], d, False) is None   # a quiet probe
     assert gs.rev_miss(['rev-parse', '--git-path', 'rm'], d, False) is None   # an option's argument, no ref
     assert gs.rev_miss(['-C', d, 'rev-parse', 'rel/next-support'], '', False) is None and gs.rev_miss(['rev-parse', 'zz/none'], d, False) is None
+    assert gs.rev_many(['rev-parse', '--short', 'origin/a', 'origin/b'], d, False) == ['origin/a', 'origin/b']   # faults 2026-12-09: --short takes one
+    assert gs.rev_many(['rev-parse', 'origin/a', 'origin/b'], d, False) == [] and gs.rev_many(['rev-parse', '--short', 'HEAD'], d, False) == []
+
+
+def test_package_parts_aliases_and_unset_names(tmp_path):
+    """faults 2026-12-09: from crafty.lib import wt; wt.setting (no such def), from pokey.lib import inspect (no such module),
+    import kitbag as k; k.tokens (a globals() read hid it), a NameError of the caller's own -c code."""
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    d = str(tmp_path)
+    (tmp_path / 'pk' / 'lib').mkdir(parents=True)   # a namespace package: no __init__.py
+    (tmp_path / 'pk' / 'lib' / 'wt.py').write_text('def set_meta(x):\n    pass\n', encoding='utf-8')
+    (tmp_path / 'kb.py').write_text('def size_tokens(t):\n    return 1\nshared = dict(globals())\n', encoding='utf-8')
+    read = lambda c: (gs.py_file_read(c, d, '') or {}).get('deny') or ''
+    assert 'has no setting' in read('from pk.lib import wt\nwt.setting(1)') and 'set_meta' in read('from pk.lib import wt\nwt.setting(1)')
+    assert 'has no inspect' in read('from pk.lib import wt as w, inspect\nw.set_meta(1)')
+    assert read('from pk.lib import wt as w\nw.set_meta(1)') == '' and read('from pk.lib import wt\nwt.extra = 1\nprint(wt.extra)') == ''
+    assert 'has no tokens' in read('import kb as k\nk.tokens(1)') and read('import kb as k\nk.size_tokens(1)') == ''
+    assert 'load_json (line 2)' in gs.py_name_miss('import os\nprint(load_json(os.sep))')
+    for ok in ('import json\nd=[x for x in range(3)]\ndef f(a):\n  global g\n  g = a\n  return [b*a for b in d]\nf(1); print(g)',
+               'exec("k=1"); print(k)', 'try:\n  import yaml\nexcept ImportError:\n  yaml = None\nprint(yaml, __name__)'):
+        assert gs.py_name_miss(ok) == ''
 
 
 def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path):

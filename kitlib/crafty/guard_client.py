@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25 crash · L122 plain · L209 warm · L273 context · L548 idle
+Sections: L25 crash · L122 plain · L209 warm · L273 context · L550 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -462,20 +462,22 @@ def read_rule(ti, who=''):
             pass
     if re.search(rb'(?m)^(?:#|//)?\s*Sections: L\d+ ', top):
         hint = f'kit guard: {f} has a Sections: map in its top lines: next time Read only the section you need (offset / limit)'
-    # whole re-reads: a note one read before usage.context.rereadWatch, a deny from it (notes alone left 4 agents at 3+ re-reads, supervise 2026-12-06)
+    # whole re-reads: a note one read before usage.context.rereadWatch, a deny from it (notes alone left 4 agents at 3+ re-reads, supervise 2026-12-06);
+    # an open-ended Read (no limit) counts per offset: offset 1 is whole (checky polled task .output files with offset 1, supervise 2026-12-09)
     rr_w = param('usage.context.rereadWatch')
-    if ranged or not who or not rr_w:
+    if (ranged and ti.get('limit') is not None) or not who or not rr_w:
         return hint
     rr_w = max(3, int(rr_w))   # learned value: a deny never before the 3rd whole read (the note needs the read before)
-    prev = seen_lines(who, '.whole.txt', rf.lower())
+    key, what = rf.lower() + (f'@{frm}' if frm > 1 else ''), 'whole Read' if frm <= 1 else f'Read from line {frm}'
+    prev = seen_lines(who, '.whole.txt', key)
     n, seen_n = len(prev) + 1, ([int(x.split('\t')[1]) for x in prev if re.match(r'^[^\t]*\t\d+$', x)] or [None])[-1]
     if n >= rr_w:
-        at = f'Read offset {seen_n + 1} (the lines after your last read; {lines} now)' if seen_n is not None else f'Read only its new lines (offset / limit; {lines} now)'
-        deny(f'kit guard: whole Read {n} of {f} by you (ranged Reads are not counted): a growing log or task output: {at}, or wait on it with Monitor; '
+        at = f'Read offset {frm + seen_n} (the lines after your last read; {lines} now)' if seen_n is not None else f'Read only its new lines (offset / limit; {lines} now)'
+        deny(f'kit guard: {what} {n} of {f} by you (Reads with a limit are not counted): a growing log or task output: {at}, or wait on it with Monitor; '
              'any other file: use the facts you noted (crafty.py checkpoint -Notes) or Read the range you need (offset / limit)')
-    seen_lines(who, '.whole.txt', rf.lower(), f'{rf.lower()}\t{lines}')
+    seen_lines(who, '.whole.txt', key, f'{key}\t{lines}')
     if n > 1 and n >= rr_w - 1:
-        return (f'kit guard: whole Read {n} of {f} by you ({lines} lines now): a growing log or task output: next time Read offset {lines + 1} (only the new '
+        return (f'kit guard: {what} {n} of {f} by you ({lines} lines now): a growing log or task output: next time Read offset {frm + lines} (only the new '
                 f'lines), or wait on it with Monitor; any other file: note its facts once (crafty.py checkpoint -Notes), then read ranges (offset / limit); whole Read {_js(rr_w)} is denied')
     return hint
 

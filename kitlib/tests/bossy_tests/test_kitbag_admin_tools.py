@@ -260,6 +260,17 @@ def test_size_tokens_drops_only_a_doc_map(tmp_path, mods):
     assert kt.size_tokens(str(tmp_path), 'r.md') == kt.size_tokens(str(tmp_path), 's.md')
 
 
+def test_root_stray_warns_outside_the_layers(tmp_path, mods):
+    """levels layout (owner 2026-12-04): generated output never at the kit root; layer files (.runtime, .state, org, *.local.*) pass."""
+    kt, _ = mods
+    git(tmp_path, 'init', '-q')
+    (tmp_path / '.gitignore').write_text('.state/\n*.lock\nsettings.local.json\n', encoding='utf-8')
+    for p in ('.state/x.json', 'org/a.md', 'settings.local.json', 'LESSONS.md.lock', 'shots/a.png', 'skills/s/new.md'):
+        (tmp_path / p).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / p).write_text('x', encoding='utf-8')
+    assert sorted(w for _, w, _ in kt.root_stray_warns(str(tmp_path))) == ['.gitignore', 'LESSONS.md.lock', 'shots/', 'skills/']
+
+
 def _kitbag(kit, *args):
     return subprocess.run([sys.executable, '-X', 'utf8', osp.join(kit, 'kitlib', 'bossy', 'kitbag.py'), *args], capture_output=True, text=True, encoding='utf-8', cwd=kit)
 
