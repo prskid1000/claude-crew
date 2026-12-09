@@ -27,9 +27,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L46 catalog · L346 audit · L457 features · L542 naming · L611 noread ·
-  L768 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L822 rows · L967 check · L1027 write ·
-  L1187 edits
+Sections: L46-343 catalog · L346-454 audit · L457-539 features · L542-608 naming · L611-765 noread ·
+  L768-819 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L822-964 rows · L967-1024 check ·
+  L1027-1184 write · L1187-1486 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp

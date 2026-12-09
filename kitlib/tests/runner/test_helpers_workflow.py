@@ -113,3 +113,5 @@ def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     patched = [p for k, p in prompts.items() if k.split(':')[0] in ('close', 'hold') and '<<<PATCH' in p]
     assert (patched or done.startswith('DONE: L1:')) and all("-File '/ws/runs/testy-env-a/" in p and '-Patch' not in p for p in patched), patched   # a long patch never inline
     assert 'add-followups' not in prompts or "os.replace(f+'.tmp',f)" in prompts['add-followups']   # run.json: built, then swapped in whole
+    steps = [p for p in prompts.values() if p.startswith('STEP: run exactly this')]   # 2026-12-03/05: a 600 s timeout is denied, a backgrounded call was 'exit unknown'
+    assert steps and all('until-loops of at most 90 s' in p and '600000' not in p for p in steps), steps[:1]

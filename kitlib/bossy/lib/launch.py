@@ -3,7 +3,7 @@ the run budget, the stopped-run scan health / recover / resume read.
 Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Script <wf> ...; bossy.py budget [-Plan ..] [-Run <run>].
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / not recorded / REFUSED · 2 usage.
-Sections: L14 helpers · L38 budget · L101 names · L224 stopped · L358 run id · L401 launch"""
+Sections: L14-35 helpers · L38-98 budget · L101-221 names · L224-355 stopped · L358-398 run id · L401-611 launch"""
 import datetime, glob, json, os, re, struct
 import os.path as osp
 

@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L15 machine+presets · L276 check · L507 services · L772 template · L968 backup"""
+Sections: L15-273 machine+presets · L276-504 check · L507-769 services · L772-965 template · L968-1066 backup"""
 import datetime, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 

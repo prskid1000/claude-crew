@@ -6,8 +6,9 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L21 helpers · L131 usage · L421 runs · L594 pass · L1027 page · L1330 context · L1967 context flags · L2196 waste ·
-  L2349 split · L2508 budget · L2702 handoffs · L2808 limits · L2854 workflow config · L2970 dead runs · L2983 reset
+Sections: L22-129 helpers · L132-419 usage · L422-610 runs · L613-1045 pass · L1048-1348 page · L1351-1985 context ·
+  L1988-2214 context flags · L2217-2367 waste · L2370-2526 split · L2529-2720 budget · L2723-2826 handoffs · L2829-2872 limits ·
+  L2875-2988 workflow config · L2991-3001 dead runs · L3004-3129 reset
 """
 import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -567,6 +568,7 @@ def step_empty(r):
 STEP_FAIL_LINE = r'(?m)\b(FAILED|ERROR|REFUSED|MISMATCH|MISSING|Traceback)\b|^\s*error\b'
 STEP_NOT_FAILED = (('wait', None, r'(?m)^\s*(PENDING \S+|DECISION \S+ pending\b|WAITING\b)'),
                    ('wait', ('none-word',), r'(?m)^\s*NO-WORD id \S+ .*: no answered record'),   # the cited decision is still open
+                   ('wait', ('spike',), r'\bdec-[\w-]+'),   # buildy spike: open questions wait on the owner's decide ids
                    ('pass', ('none-word',), r'(?m)^\s*NO-WORD (?!id\b)'),   # NO-WORD id <id> answered otherwise: refused, a real failure
                    ('pass', ('release',), r'\A(\s*[\w.-]+: no lease held\b[^\n]*(\n|\Z))+\s*\Z'),
                    ('pass', ('record-args', 'rule-waiver'), r'(?m)^\s*RECORDED \S+'))
@@ -580,6 +582,23 @@ def step_outcome(r, typ=''):
         if hit:
             return hit
     return 'fail' if r.get('error') or r.get('ok') is False else 'empty' if step_empty(r) else 'pass'
+
+
+def failed_end(f, tail=65536):
+    """A failed agent's last words from its transcript tail (the harness's error, e.g. 'Not logged in', or a person's interrupt); ''."""
+    try:
+        with open(f, 'rb') as fh:
+            fh.seek(max(0, os.path.getsize(f) - tail))
+            lines = fh.read().decode('utf-8', 'replace').splitlines()
+    except OSError:
+        return ''
+    for ln in reversed(lines):
+        with contextlib.suppress(ValueError, AttributeError):
+            c = (json.loads(ln).get('message') or {}).get('content')
+            t = c if isinstance(c, str) else ' '.join(str(x.get('text') or '') for x in c or [] if isinstance(x, dict) and x.get('type') == 'text')
+            if t.strip():
+                return re.sub(r'\s+', ' ', t).strip()
+    return ''
 
 
 def retried_ok(rs):
@@ -809,11 +828,13 @@ def get_usage(now=None, days=7, seconds=60.0):
                     labels[lb] = labels.get(lb, 0) + 1
                     r = res.get(s.get('agentId'))
                     age = (now - _mtime(f)).total_seconds() / 60
+                    fend = ''
                     if r:
                         r = r if isinstance(r, dict) else {'output': r}
                         out = step_outcome(r, re.sub(r'-[A-Z][\w-]*$', '', lb.split(':')[0]))
-                    elif str(s.get('agentId')) in failed:
-                        out = 'fail'
+                    elif str(s.get('agentId')) in failed:   # the transcript's last words: a person's stop or the error (no output before)
+                        fend = failed_end(f)
+                        out = 'stopped' if fend.startswith('[Request interrupted by user') else 'fail'
                     elif live:
                         out = 'running' if age < stuck else 'stuck'
                     else:
@@ -822,7 +843,7 @@ def get_usage(now=None, days=7, seconds=60.0):
                     rmrs = _l((r or {}).get('mrs'))
                     st = mk_step(u, model, {'run': name, 'wid': w.name, 'label': lb, 'type': re.sub(r'-[A-Z][\w-]*$', '', lb.split(':')[0]), 'role': str(m.get('agentType') or ''),
                                             'result': out, 'round': labels[lb], 'retry': no_res.get(lb, 0), 'at': at_of(u, f),
-                                            'err': str(r.get('error') or r.get('output') or '')[:400] if r and out in ('fail', 'wait') else '',   # tidy prep groups failures by it
+                                            'err': str(r.get('error') or r.get('output') or '')[:400] if r and out in ('fail', 'wait') else fend[:400] if not r and out == 'fail' else '',   # tidy prep groups failures by it
                                             'mrs': [str(x.get('url') or x.get('ref')) for x in rmrs if isinstance(x, dict) and x.get('merged')],
                                             'mrAll': [y for y in (str((x.get('url') or x.get('ref') or '') if isinstance(x, dict) else x) for x in rmrs) if re.search(r'[!#]\d+$|^https?://', y)]})
                     if not r:

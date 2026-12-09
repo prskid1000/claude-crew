@@ -5,7 +5,7 @@ _kit.adapters (crafty check -Step migrations; envy imports crafty.lib.<tool> on 
   missingRoutines {e, schema} · rerunRoutines {e, schema} -> notes · unmerged {e} · historyScopes {e} · appendOnly {file} -> bool
 A set: {name, tool, repo, base, changelog, dir, searchPath, schemas, registry, ambiguous}. envy helpers come from envy.lib on use.
 Usage: import (no CLI). Exit codes: none (library).
-Sections: L17 check · L79 local env (envy) · L242 routines · L361 unmerged · L396 register
+Sections: L17-76 check · L79-239 local env (envy) · L242-358 routines · L361-393 unmerged · L396-409 register
 """
 import datetime as dt, hashlib, inspect, json, os, os.path as osp, re, subprocess
 

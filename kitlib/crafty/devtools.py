@@ -25,9 +25,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L44-87 config · L89-174 run · L177-364 tracker · L367-593 process · L596-666 git host · L669-772 scope · L775-1000 MR ·
-  L1003-1334 merge · L1338-1576 docs · L1579-2161 publish · L2164-2402 artefact verbs · L2405-2417 plugins · L2420-2703 selftest ·
-  L2706-2833 CLI
+Sections: L44-87 config · L89-174 run · L177-364 tracker · L367-593 process · L596-666 git host · L669-772 scope · L775-1001 MR ·
+  L1004-1335 merge · L1339-1577 docs · L1580-2162 publish · L2165-2403 artefact verbs · L2406-2418 plugins · L2421-2704 selftest ·
+  L2707-2834 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -968,8 +968,9 @@ def followups(findings, url):
     """Non-blocking review findings -> a bullet each under the MR body's "## Follow-ups" (above the footer), a repeat once -> the
     bullets added"""
     m, r = re.match(r'^\w+://([^/]+)/(.+?)/(?:-/merge_requests|pulls?|pull-requests|pullrequest)/(\d+)', str(url)), _norm_ref(url)
-    if m:
+    if m:   # a URL without its group (host/<repo>/-/merge_requests/<n>: a 404) takes the configured path as <repo>!<n> does
         host, proj, iid = host_kind(m.group(1)), m.group(2).replace('/_git/', '/'), m.group(3)
+        proj = _ref_path(host, proj)
     elif r:   # <repo>!<iid> or <group>/<repo>!<iid>: the configured host
         host = host_kind(GITLAB_HOST); proj, iid = _ref_path(host, r[0]), r[1]
     else:

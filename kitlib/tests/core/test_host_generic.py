@@ -241,6 +241,17 @@ def test_devtools_rows_by_owner(kit, tmp_path):   # lesson 2026-12-05: finish re
     assert ([x for x in r.stdout.splitlines() if x in ('True', 'False')] or [r.stderr[-300:]])[-1] == 'True'
 
 
+def test_devtools_followups_url_takes_the_group(kit, tmp_path):   # 2026-12-04: host/<repo>/-/merge_requests/<n> was a 404 (no group)
+    code = (f"import sys; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\nseen = []\n"
+            "d.host_group = lambda: 'grp'; d._host = lambda verb, **k: seen.append(k['repo'])\n"
+            "for u in ('https://gitlab.com/shop-web/-/merge_requests/7', 'https://gitlab.com/org/shop-web/-/merge_requests/8'):\n"
+            "    try: d.followups([], u)\n    except SystemExit: pass\n"
+            "print(seen == ['grp/shop-web', 'org/shop-web'])")
+    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
+                       env=clean_env(str(tmp_path / 'home')), timeout=60)
+    assert ([x for x in r.stdout.splitlines() if x in ('True', 'False')] or [r.stderr[-300:]])[-1] == 'True'
+
+
 def test_devtools_spec_merges(kit, tmp_path):   # retro 2026-12-05: a new D2 overwrote the owner's D2; cases add --replace wiped impact fields
     code = (f"import sys; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\nq = {{'decisions': [{{'id': 'D2', 'question': 'q'}}]}}\n"
             "print(d.decision_clash(q, {'decisions': [{'id': 'D2', 'question': 'x'}]}) == ['D2'] and not d.decision_clash(q, q) and not d.decision_clash(q, {'decisions': [{'question': 'x'}]})"

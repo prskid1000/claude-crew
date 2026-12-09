@@ -1,6 +1,6 @@
 # Setup: from cloned repos to a working kit
-Sections: L8 Basics · L24 Steps · L37 Interview · L59 Summary · L77 Layers · L110 Presets · L130 Services inventory ·
-  L144 Org layer · L158 Backup and restore of layer 0
+Sections: L8-22 Basics · L24-35 Steps · L37-57 Interview · L59-75 Summary · L77-108 Layers · L110-128 Presets ·
+  L130-142 Services inventory · L144-156 Org layer · L158-161 Backup and restore of layer 0
 
 Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, the fix beside each, never installs or
 logs in) and the way of working (the interview: who, role, mode, then FEATURES.md switches). Every check id below is tested.

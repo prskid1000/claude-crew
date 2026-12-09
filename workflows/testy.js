@@ -11,8 +11,9 @@ export const meta = {
  ],
 }
 
-// Sections: L16 shared · L50 args · L98 record-args · L118 prepare · L155 config · L177 prompts · L248 local · L273 app ·
-//   L302 test-prompt · L352 verify · L404 run-item · L580 pool · L602 budget · L653 run · L708 learn
+// Sections: L17-52 shared · L53-100 args · L101-120 record-args · L121-157 prepare · L158-179 config · L180-249 prompts ·
+//   L251-274 local · L276-304 app · L305-353 test-prompt · L355-405 verify · L407-581 run-item · L583-603 pool ·
+//   L605-655 budget · L656-709 run · L711-728 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -24,7 +25,9 @@ const jl = (k, s) => { try { return JSON.parse(new RegExp(`^${k} (\\{.*\\})`, 'm
 const unwrap = (s) => String(s || '').replace(/\r/g, '').replace(/^[ \t]*```\w*[ \t]*$/gm, '').replace(/^[ \t>]+/gm, '')
 const packPlan = (p) => { const m = new Map(); for (const t of String(p || '').split(',')) { const x = /^\s*([^:]+):(\d+)\s*$/.exec(t); if (x) m.set(x[1], (m.get(x[1]) || 0) + Number(x[2])) } return [...m].map(([k, n]) => `${k}:${n}`).join(',') }
 const OK_SCHEMA = { type: 'object', properties: { ok: { type: 'boolean' }, output: { type: 'string' } }, required: ['ok', 'output'] }
-const LEARN_SCHEMA = { type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }
+// runStep's wait: the guard denies a foreground call over 120 s, and a call Bash moved to the background was returned as 'exit unknown' (4 steps, 2026-12-03/05)
+const STEP_BG = (slow) => `${slow ? ' with run_in_background, the command followed by ; echo EXIT=$?,' : ''} (moved to the background: wait with Bash until-loops of at most 90 s on its output file until its exit shows, then judge it)`
+const LEARN_SCHEMA ={ type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }
 // tier -> model (never the session one); CONFIG tiers + models.<stage> win
 const TIERS = { fast: 'haiku', balanced: 'sonnet', strong: 'opus', inherit: '' }, [TF, TB, TS] = ['fast', 'balanced', 'strong']
 const MODELS = {}, setStr = (o, src) => { for (const [k, v] of Object.entries(src || {})) if (typeof v === 'string') o[k] = v }
@@ -242,7 +245,7 @@ const AUDIT_SCHEMA = { type: 'object', properties: {
  required: ['reclassify', 'newDefects'] }
 // one mechanical command by a cheap agent: { ok, output: its last line, or all (whole: a multi-line JSON) }
 const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whole = false } = {}) => unfilled(cmd, label) ||
- agent(`STEP: run exactly this${slow ? ' (tool timeout 600000)' : ''} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else:${PATHS}\n${cmd}`,
+ agent(`STEP: run exactly this${STEP_BG(slow)} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else:${PATHS}\n${cmd}`,
   { label, phase: phaseName, schema: OK_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' })
 
 // ---- local: env and web / API blocks

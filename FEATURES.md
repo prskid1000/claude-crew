@@ -1,7 +1,8 @@
 # Features and switches
-Sections: L13 How to set a switch · L25 Map · L66 Coordination · L78 Build · L93 Test · L104 Deploy · L115 Guard ·
-  L128 Memory and notes · L137 Resources and gate · L141 Dashboard · L149 Mirrors · L154 Tracker and host adapters · L167 Phones ·
-  L172 Local env · L178 Roles · L188 Modes · L197 Switches · L299 Switches outside the settings catalog
+Sections: L14-24 How to set a switch · L26-65 Map · L67-77 Coordination · L79-92 Build · L94-103 Test · L105-114 Deploy ·
+  L116-127 Guard · L129-136 Memory and notes · L138-140 Resources and gate · L142-148 Dashboard · L150-153 Mirrors ·
+  L155-166 Tracker and host adapters · L168-171 Phones · L173-177 Local env · L179-187 Roles · L189-196 Modes ·
+  L198-298 Switches · L300-318 Switches outside the settings catalog
 
 Every kit feature you can turn on or off, every behaviour choice and every adapter choice, by area.
 - **In scope:** on/off and modes keys, adapter and mode choices (`*.type`, `*.mode`, `*.trigger`, `*.store`, `*.tool`).

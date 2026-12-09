@@ -1,6 +1,6 @@
 """pokey results: manage tester results.json, workflow delta patches by check id, and held.json markers.
 Usage: verb `results patch|hold` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
-Sections: L11 rows · L25 results"""
+Sections: L11-22 rows · L25-99 results"""
 import json, os.path as osp, shutil, sys
 from typing import Literal
 
