@@ -6,7 +6,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
 Sections: L21 helpers · L54 health · L73 mirrors · L146 org layer · L306 browser policy · L398 impact gate · L576 prepush ·
-  L663 land · L824 land train · L1429 weekly tests · L1550 state lint · L1579 precommit · L1635 health verb"""
+  L663 land · L824 land train · L1430 weekly tests · L1551 state lint · L1580 precommit · L1636 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -859,7 +859,7 @@ def train_order(entries):
 def next_train(entries):
     """The next train: an -Alone entry rides first and by itself (a split or rename), else every boarded entry in train order."""
     order = train_order(entries)
-    alone = [e for e in order if e.get('alone')]
+    alone = [e for e in order if e.get('alone') or e.get('impactOk')]   # an owner skip covers its own files only: never one push with others
     return alone[:1] or order
 
 
@@ -987,7 +987,8 @@ def land_board(agent, session, dir_, br, after, alone):
     if ok and not impact_ok_answered(ok):
         print(f'LAND NOT READY {br}: KIT_IMPACT_OK={ok} names no answered owner decision (bossy.py decide ask, the owner answers)')
         return 1
-    red, miss = ([], []) if ok else lander_red(dir_, br, after)
+    red, miss = ([], [] if mb and _git1('rev-list', '--count', f'{mb}..HEAD', root=dir_) not in ('', '0') else ['(nothing ahead of origin/main)']) if ok \
+        else lander_red(dir_, br, after)
     if miss or red:
         print(f"LAND NOT READY {br}: {f'no impact receipt for {len(miss)} file(s) ({chr(44).join(miss[:4])})' if miss else ''}"
               f"{'; ' if miss and red else ''}{f'area(s) {chr(44).join(red)} not green on HEAD' if red else ''}: "

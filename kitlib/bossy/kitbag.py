@@ -1129,9 +1129,9 @@ HIDDEN_RX = {   # (hit, its pass from 2 lines above to 3 below, tests/ too); arc
     '.js': HIDDEN_JS, '.mjs': HIDDEN_JS, '.cjs': HIDDEN_JS}   # ref-ok: node file kinds
 
 def refused_shape_hits(ls):
-    """REFUSED-SHAPE: line numbers of a message literal that opens with a bare REFUSED: or a lower-case refused: (no verb; kit-admin.md "Shapes"); raw strings (regexes) pass."""
+    """REFUSED-SHAPE: line numbers of a message literal that opens with a bare REFUSED: or a lower-case refused: (no verb; kit-admin.md "Shapes"); raw strings (regexes) and a '# refused-ok: <why>' line (a compare-pinned text) pass."""
     rx = re.compile(r'''(?<![rR\w])[fF]?['"](?:REFUSED|[Rr]efused):''')
-    return [i for i, line in enumerate(ls, 1) if not re.match(r'\s*#', line) and rx.search(line)]
+    return [i for i, line in enumerate(ls, 1) if not re.match(r'\s*#', line) and 'refused-ok' not in line and rx.search(line)]
 
 
 def hidden_window_hits(ext, ls, path=''):

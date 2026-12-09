@@ -381,7 +381,7 @@ def test_switch_hooks_and_tools_are_python(kit, tmp_path):
 def test_refused_shape_hits(mods):
     """REFUSED-SHAPE (kitty-fix-15 P4): a bare 'REFUSED:' or lower-case 'refused:' message hits; REFUSED <verb>:, a regex and a comment miss."""
     ls = ["print(f'REFUSED: no x')", "print('refused: y')", "print(f'REFUSED user create: z')", "rx = r'refused: \\d+'", "# 'REFUSED: old'",
-          "print(f'commit refused: w')"]
+          "print(f'commit refused: w')", "print('refused: v')   # refused-ok: compare pins it"]
     assert mods[0].refused_shape_hits(ls) == [1, 2]
 
 

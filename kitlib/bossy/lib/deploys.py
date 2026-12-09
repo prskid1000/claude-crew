@@ -5,7 +5,7 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest; the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L19 helpers · L300 intest · L650 deploy · L735 plan · L1133 run · L1195 restart · L1291 supervise"""
+Sections: L19 helpers · L300 intest · L650 deploy · L735 plan · L1140 run · L1202 restart · L1298 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -733,10 +733,11 @@ def deploy_running(to):
 
 
 # ---- plan: request, record, plan
-MR_OF_MERGE = re.compile(r'See merge request \S*?!(\d+)|^Merge pull request #(\d+)|\(#(\d+)\)$', re.M)
+MR_OF_MERGE = re.compile(r'See merge request \S*?!(\d+)')   # GitLab: the body line names the MR (a '(#N)' there is an issue)
+PR_OF_SUBJECT = (re.compile(r'^Merge pull request #(\d+)'), re.compile(r'\(#(\d+)\)$'))   # GitHub: a merge or squash subject
 
 
-def riding_mrs(repo, checkout, branch, pin, tracked):
+def riding_mrs(repo, checkout, branch, pin, tracked, github=False):
     """[{mr, tracked, subject}] of every MR a deploy of <branch> up to <pin> carries (first-parent log origin/<branch>..<pin>), tracked or not
     (opsy 2026-12-09: untracked MRs riding in a pinned merge were found only by git log); None: the log failed."""
     r = util.git('log', '--first-parent', '--format=%x1e%s%n%b', f'origin/{branch}..{pin}', cwd=checkout, timeout=60)
@@ -744,10 +745,11 @@ def riding_mrs(repo, checkout, branch, pin, tracked):
         return None
     out = []
     for c in (r.out or '').split('\x1e'):
-        m = MR_OF_MERGE.search(c.strip())
-        ref = f"{repo}!{next(g for g in m.groups() if g)}" if m else ''
+        c = c.strip()
+        m = MR_OF_MERGE.search(c) or (next((x for x in (rx.search(c.split('\n')[0]) for rx in PR_OF_SUBJECT) if x), None) if github else None)
+        ref = f'{repo}!{m.group(1)}' if m else ''
         if ref and ref not in [x['mr'] for x in out]:
-            out.append({'mr': ref, 'tracked': ref in tracked, 'subject': c.strip().split('\n')[0][:100]})
+            out.append({'mr': ref, 'tracked': ref in tracked, 'subject': c.split('\n')[0][:100]})
     return out
 
 
@@ -759,12 +761,17 @@ def plan_riding(out_plan, repos, decision=''):
     except ValueError:
         pin_c = ''
     tracked = {_c(m) for t in jsonio.read_tracking()['tasks'].values() for m in _ls((t or {}).get('mrs'))}
+    gh = host.host_type() == 'github'
     for p in out_plan:
         rides = []
         for r in repos:
             for d in [d for d in _ls(r.get('deploys')) if d.get('target') == p['target'] and d.get('branch') and r.get('checkout')]:
                 src = (_ls(d.get('from')) or [r.get('target') or ''])[0]
-                got = riding_mrs(str(r['name']), r['checkout'], d['branch'], pin_c or f'origin/{src}', tracked) if pin_c or src else None
+                got = riding_mrs(str(r['name']), r['checkout'], d['branch'], pin_c, tracked, gh) if pin_c else None
+                if got is None and src:   # the pin is another repo's commit: this repo up to its source branch
+                    got = riding_mrs(str(r['name']), r['checkout'], d['branch'], f'origin/{src}', tracked, gh)
+                if got is None:
+                    print(f"deploy plan: riding MRs of {r['name']} -> {p['target']} unknown (git log origin/{d['branch']}..{pin_c or src} failed)", file=sys.stderr)
                 rides += [x for x in got or [] if x['mr'] not in [y['mr'] for y in rides]]
         if rides:
             p['riding'] = rides

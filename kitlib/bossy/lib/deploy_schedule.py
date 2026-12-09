@@ -299,8 +299,8 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
     try:
         sp = decision_pin(decision) or {}
     except ValueError as e:
-        print(f'deploy schedule: {e}; nothing scheduled')
-        return 2
+        print(f'REFUSED deploy schedule: {e}; nothing scheduled')
+        return 1
     from crafty.lib import process_gates
     covers = process_gates.deploy_pin_covers if sp else None
     sp_out = [m for m in mrs if m and sp and not covers(sp, str(m))]

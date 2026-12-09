@@ -113,27 +113,27 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
             h = util.git('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD', cwd=repo).out.strip()
             from_ = re.sub(r'^origin/', '', h).strip()
         if not from_:
-            print('deploy merge: no source branch: pass -From <branch> or set repos[].target (origin/HEAD unknown); nothing merged')
-            return 2
+            print('REFUSED deploy merge: no source branch (origin/HEAD unknown); pass -From <branch> or set repos[].target; nothing merged')
+            return 1
         print(f'source branch: {from_}')
     src, pin = f'origin/{from_}', ''
     if commit:   # -Commit: deploy one main-line commit, never a hand-pushed pin branch (retro 2026-11-25)
         util.git('fetch', '-q', 'origin', from_, cwd=repo)
         pin = _rev(repo, commit)
         if not pin:
-            print(f'deploy merge -Commit {commit}: no such commit in {repo} (fetch it first); nothing merged')
-            return 2
+            print(f'REFUSED deploy merge: -Commit {commit} is no commit in {repo}; fetch it first; nothing merged')
+            return 1
         if not _ok(util.git('merge-base', '--is-ancestor', pin, f'origin/{from_}', cwd=repo)):
-            print(f'deploy merge -Commit {commit} is not on origin/{from_}: only a commit of the source branch deploys; nothing merged')
-            return 2
+            print(f'REFUSED deploy merge: -Commit {commit} is not on origin/{from_} (only a commit of the source branch deploys); nothing merged')
+            return 1
         src = pin
         print(f'pinned: {pin[:8]} of {from_}')
     # a pinned word deploys only its pin (owner 2026-11-25): a commit at or before its commit, only its MRs
     try:
         wp = decision_pin(decision) or {}
     except (ValueError, NotImplementedError) as e:
-        print(f'deploy merge: {e}; nothing merged')
-        return 2
+        print(f'REFUSED deploy merge: {e}; nothing merged')
+        return 1
     if wp.get('commit'):
         wc = _rev(repo, wp['commit'])
         bad = not wc or not pin or not _ok(util.git('merge-base', '--is-ancestor', pin, wc, cwd=repo))

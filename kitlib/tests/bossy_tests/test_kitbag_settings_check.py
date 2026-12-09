@@ -114,11 +114,11 @@ def test_cfg_bound_by_section_config_call(tmp_path):
 
 
 def test_cfg_part_file_uses_host_section(tmp_path):
-    """A part run by its host's _part (v_detect.py) reads the host's CFG section; a lone x_y.py stays top level."""
+    """A part whose header says its host runs it (_part) reads the host's CFG section; a lone x_y.py stays top level."""
     kit_import_path('bossy')
     import kitbag
     (tmp_path / 'v.py').write_text("def media_config():\n    return conf.get('media') or {}\nCFG = media_config()\n", encoding='utf-8')
-    (tmp_path / 'v_detect.py').write_text("# v.py runs it (_part('detect'))\nx = CFG['detect']\n", encoding='utf-8')
+    (tmp_path / 'v_detect.py').write_text("# Usage: v.py runs it in its own namespace (_part('detect'))\nx = CFG['detect']\n", encoding='utf-8')
     (tmp_path / 'w_x.py').write_text("x = CFG.get('top')\n", encoding='utf-8')
     assert set(kitbag.plugin('admin').script_config_keys(str(tmp_path), ['v.py', 'v_detect.py', 'w_x.py'])) == {'media.detect', 'top'}
 

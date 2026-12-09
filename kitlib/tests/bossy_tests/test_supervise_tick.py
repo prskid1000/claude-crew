@@ -383,6 +383,7 @@ def test_train_carries_a_boarded_impact_ok(kit_env, monkeypatch):   # kitty-spli
     kept = [{'branch': 'kit/a', 'files': ['a.py']}, {'branch': 'kit/b', 'files': ['b.py'], 'impactOk': 'dec-1'}]
     assert ka.train_impact_ok(kept, ['x', 'y'], {'a.py': ['x'], 'b.py': ['y']}) == ('dec-1', ['x'])
     assert ka.train_impact_ok(kept[:1], ['x'], {'a.py': ['x']}) == ('', ['x'])
+    assert [e['branch'] for e in ka.next_train(kept)] == ['kit/b']   # an owner skip rides alone
     envs = []
     monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **kw: envs.append(kw.get('env')) or NS(code=0, out='', err=''))
     ka.train_push('wt', 'dec-1')

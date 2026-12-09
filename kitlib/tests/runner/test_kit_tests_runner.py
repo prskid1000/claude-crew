@@ -370,7 +370,7 @@ def test_gap_skips_docstring_and_comment_lines():
     assert doc_skip('def f():\n    return 1\n', 'def f():\n    """Old."""\n    return 1\n', '@@ -2 +1,0 @@\n-    """Old."""\n') == {1}
 
 
-def test_gap_counts_a_function_moved_unchanged_as_covered(monkeypatch):
+def test_gap_counts_a_function_moved_unchanged_as_covered(monkeypatch, tmp_path):
     """kitbag_tests moved_unit (kitty-split-6): a def moved unchanged into a part file is covered by its old path's map entry; a changed body is not."""
     kit_import_path('bossy')
     import kitbag
@@ -381,3 +381,5 @@ def test_gap_counts_a_function_moved_unchanged_as_covered(monkeypatch):
     assert kt.def_source('class K:\n    def f(self):\n        return 2\n', 'K.f') == 'def f(self):\n    return 2'
     assert kt.moved_unit('k', 'mb', m, 'a_part.py', 'f', '# part\ndef f(x):\n    return x + 1\n') == 'a.py#f'
     assert kt.moved_unit('k', 'mb', m, 'a_part.py', 'f', 'def f(x):\n    return x + 2\n') == ''
+    (tmp_path / 'a.py').write_text(old, encoding='utf-8')   # still defined in a.py: a copy, not a move
+    assert kt.moved_unit(str(tmp_path), 'mb', m, 'a_part.py', 'f', old) == ''

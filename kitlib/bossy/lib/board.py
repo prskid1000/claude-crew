@@ -377,7 +377,7 @@ def _leave_stopped(a, every):
         return _leave_row(a, every)
     gone =[e for e in every if e.get('status') != 'left' and e.get('run') == run and str(e.get('type') or '') != 'coordinator']
     if not util.active_pause(run) and not a['force'] and (not gone or any(util.holder_alive(e) is not False for e in gone)):
-        print(f'REFUSED board leave: no pause covers run {run} (its agents may still work); pause it first, or -Force for a workflow you stopped')
+        print(f'refused: no pause covers run {run} (its agents may still work); pause it first, or -Force for a workflow you stopped')   # refused-ok: compare pins the legacy text
         return 1
     for e in gone:
         _set(e['_file'], status='left', stopped=paths.kit_stamp(), closedBy='workflow stopped')

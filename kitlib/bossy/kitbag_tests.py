@@ -15,8 +15,8 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L25 store · L129 stability · L330 record · L422 audit · L587 policy · L979 lint TEST-REAL (owner 2026-12-04) ·
-  L1000 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L25 store · L129 stability · L330 record · L422 audit · L587 policy · L985 lint TEST-REAL (owner 2026-12-04) ·
+  L1006 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, contextlib, datetime, hashlib, io, json, os, re, statistics, sys, tokenize
 import os.path as osp
@@ -811,8 +811,10 @@ def def_source(src, fn):
         tree = ast.parse(norm)
     except SyntaxError:
         return ''
-    nm = fn.split('.')[-1]
-    n = next((x for x in ast.walk(tree) if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and x.name == nm), None)
+    kinds, n = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef), tree
+    for part in fn.split('.'):   # K.f: f in K's body, never a module-level f
+        n = next((x for x in getattr(n, 'body', []) if isinstance(x, kinds) and x.name == part), None) if n else None
+    n = n or next((x for x in ast.walk(tree) if isinstance(x, kinds) and x.name == fn.split('.')[-1]), None) if '.' not in fn else n
     lines = norm.split('\n')
     return '\n'.join(ln[n.col_offset:] for ln in lines[n.lineno - 1:n.end_lineno]) if n else ''
 
@@ -821,6 +823,10 @@ def moved_unit(kit, mb, m, f, fn, new_src):
     """'<old path>#fn' the map holds when fn came unchanged from another file at mb (a split: devtools.py -> devtools_render.py); else ''."""
     body = def_source(new_src, fn) if f.endswith('.py') and fn != '(main)' else ''
     for u in [u for u in (m or {}).get('by') or {} if body and u.endswith(f'.py#{fn}') and not u.startswith(f'{f}#')]:
+        op = osp.join(kit, u.split('#', 1)[0])
+        with contextlib.suppress(OSError), open(op, encoding='utf-8-sig', errors='replace') as fh:
+            if def_source(fh.read(), fn):   # still defined there: a copy, never covered by the original's checks
+                continue
         if def_source(plugin('flow').git(kit, 'show', f"{mb}:{u.split('#', 1)[0]}")[1], fn) == body:
             return u
     return ''
