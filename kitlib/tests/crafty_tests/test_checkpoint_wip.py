@@ -1,4 +1,4 @@
-"""crafty checkpoint: the wip snapshot of porters' local wip/py-port-* branches (_kit/host.py wip_snapshot), a handoff refused on a dirty
+"""crafty checkpoint: the wip snapshot of porters' local wip/py-port-* branches (_kit/host.py wip_snapshot), its refusals (rewritten history, kit org terms), a handoff refused on a dirty
 worktree, on a temp repo + bare origin.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area checkpoint-wip. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import subprocess
@@ -31,6 +31,61 @@ def test_wip_snapshot_takes_porter_branches(kit_env, tmp_path):
 def test_wip_snapshot_skips_other_wip_branches(kit_env, tmp_path):
     d, _ = _repo(tmp_path, 'wip/feat-x')
     assert host.wip_snapshot(str(d)) == 'wip: not a work branch'
+
+
+def _commit(d, msg, **files):
+    for f, t in files.items():
+        (d / f).write_text(t, encoding='utf-8')
+    git(d, 'add', '-A')
+    git(d, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', msg)
+    return git(d, 'rev-parse', 'HEAD').stdout.strip()
+
+
+def _wip_refs(o):
+    return git(o, 'for-each-ref', '--format=%(refname)', 'refs/heads/wip/').stdout.strip()
+
+
+def test_wip_snapshot_refuses_rewritten_history(kit_env, tmp_path):
+    d, o = _repo(tmp_path, 'f/x')
+    git(d, 'switch', '-q', 'main')
+    old = _commit(d, 'feat: old tip', **{'c.txt': 'c'})
+    git(d, 'push', '-q', 'origin', 'main')
+    git(d, 'switch', '-q', 'f/x')
+    git(d, 'rebase', '-q', 'main')
+    _commit(d, 'feat: work', **{'w.txt': 'w'})
+    git(d, 'switch', '-q', '--orphan', 'new')   # main rewritten: a new root with the same tree
+    git(d, 'checkout', '-q', old, '--', '.')
+    _commit(d, 'feat: rewritten')
+    git(d, 'push', '-q', '-f', 'origin', 'new:main')
+    git(d, 'fetch', '-q', 'origin')
+    git(d, 'switch', '-q', 'f/x')
+    out = host.wip_snapshot(str(d))
+    assert 'shares no history with origin/main' in out and not _wip_refs(o)
+    git(d, 'push', '-q', '-f', 'origin', f'{old}^:main')   # rewritten above the base: the old tip has a same-tree twin
+    git(d, 'switch', '-q', '-C', 'new', f'{old}^')
+    git(d, 'checkout', '-q', old, '--', '.')
+    _commit(d, 'feat: rewritten')
+    git(d, 'push', '-q', '-f', 'origin', 'new:main')
+    git(d, 'fetch', '-q', 'origin')
+    git(d, 'switch', '-q', 'f/x')
+    want = f'git rebase --onto origin/main {old[:8]} f/x'
+    assert want in host.wip_snapshot(str(d)) and not _wip_refs(o)   # the reflog's fork point
+    git(d, 'reflog', 'expire', '--expire=now', '--all')
+    (d / 'kitlib' / 'bossy').mkdir(parents=True)
+    (d / 'kitlib' / 'bossy' / 'kitbag.py').write_text('', encoding='utf-8')   # the twin check is kit-only
+    assert want in host.wip_snapshot(str(d)) and not _wip_refs(o)   # no reflog: the same-tree twin
+
+
+def test_wip_snapshot_kit_org_terms(kit_env, tmp_path, monkeypatch):
+    from _kit import notes
+    monkeypatch.setattr(notes, 'org_terms', lambda: ['acmecorp'])
+    d, o = _repo(tmp_path, 'kit/x')
+    (d / 'kitlib' / 'bossy').mkdir(parents=True)
+    _commit(d, 'feat: generic', **{'kitlib/bossy/kitbag.py': 'print(1)'})
+    assert host.wip_snapshot(str(d)).startswith('wip: pushed origin/wip/kit/x')
+    _commit(d, 'feat: org', **{'c.txt': 'for AcmeCorp only'})
+    out = host.wip_snapshot(str(d))
+    assert out.startswith('wip: push refused: 1 org-term hit(s)') and 'acmecorp' not in out.lower()
 
 
 def test_handoff_checkpoint_refuses_uncommitted_work(kit_env, tmp_path, capsys):

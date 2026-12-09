@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L29-55 basics · L58-166 kinds · L169-369 helpers · L372-500 verbs · L503-586 refs · L589-765 repos
+Sections: L29-55 basics · L58-166 kinds · L169-369 helpers · L372-500 verbs · L503-586 refs · L589-796 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -699,6 +699,10 @@ def wip_snapshot(d, why='checkpoint'):
     if at and tree == g('rev-parse', f'{at}^{{tree}}') and head in (at, g('rev-parse', f'{at}^')):
         return f'wip: origin/wip/{br} already at {at[:8]}'
     sha = head if same else g('commit-tree', tree, '-p', head, '-m', f'wip({why}): {br}')
+    main = g('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD') or ('origin/main' if g('rev-parse', '-q', '--verify', 'refs/remotes/origin/main') else '')
+    bad = wip_refusal(d, sha, br, main) if main else ''
+    if bad:
+        return f'wip: push refused: {bad}'
     skip = ['-o', 'ci.skip'] if host_kind(g('remote', 'get-url', 'origin')) == 'gitlab' else []
     r = _git_timed('flow.gitTreeSec', ['-C', d, 'push', '-q', *skip, 'origin', f'+{sha}:refs/heads/wip/{br}'])
     if r.code:
@@ -706,6 +710,33 @@ def wip_snapshot(d, why='checkpoint'):
         first = next((x for x in po if re.match(r'^(fatal|error|remote: error|! \[)', x)), po[-1] if po else '')
         return f'wip: push refused: {first.strip()}'
     return f'wip: pushed origin/wip/{br} {sha[:8]}'
+
+
+def wip_refusal(d, sha, br, main):
+    """Why a wip push of sha must not go, or '': main rewritten 2026-12-09, checkpoints re-pushed wip/kit/* on the old history and
+    re-published org terms (the pre-push scan skips commits a stale remote-tracking ref still holds)."""
+    from . import params
+    from .proc import run_exe
+
+    def g(*args):
+        return run_exe('git', ['-C', d, *args], timeout=params.param('flow.gitTreeSec'))
+    if g('merge-base', sha, main).code:
+        return f'{br} shares no history with {main}: start a fresh branch off {main} and carry the work over'
+    fp = g('merge-base', '--fork-point', main, sha).out.strip()   # the reflog keeps main's pre-rewrite tips
+    old = fp if fp and g('merge-base', '--is-ancestor', fp, main).code else ''
+    kit = osp.exists(osp.join(d, 'kitlib', 'bossy', 'kitbag.py'))   # the kit: one fast-forward line, and public
+    if kit and not old:   # no reflog: the old tip twins a main commit's tree
+        trees = set(g('log', '--format=%T', '-n', '3000', main).out.split())
+        old = next((p[0] for p in (ln.split() for ln in g('log', '--format=%H %T', '-n', '3000', f'{main}..{sha}').out.splitlines()) if len(p) == 2 and p[1] in trees), '')
+    if old:
+        return f'{br} sits on {old[:8]}, a commit {main} no longer has (rewritten history): git rebase --onto {main} {old[:8]} {br}'
+    if not kit:
+        return ''
+    from . import notes
+    from bossy.lib.kit_admin import commit_org_terms
+    hits = commit_org_terms(g('rev-list', sha, '--not', main).out.split(), notes.org_terms(), root=d)
+    return (f'{len(hits)} org-term hit(s) in the commits it would publish (first in commit {hits[0].split()[3]}): '
+            f'move them to the org layer, then checkpoint again (kitbag.py lint --org-terms)') if hits else ''
 
 
 def repo_sweep():
