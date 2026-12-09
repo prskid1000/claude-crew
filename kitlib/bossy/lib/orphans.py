@@ -16,7 +16,7 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L27 helpers · L101 work · L211 slot · L233 records · L276 flags · L301 status agents · L336 verb"""
+Sections: L28 helpers · L102 work · L212 slot · L234 records · L301 flags · L328 status agents · L363 verb"""
 import datetime, json, os, re
 import os.path as osp
 from typing import Literal
