@@ -24,7 +24,7 @@ const GO = ' Under 80% of your budget (beat) go on yourself; at 80%: checkpoint,
 const PH = {
  code: `\nPHASE code (1 of 3): crafty steps 0-4 (code, cases spec, unit tests, commit, push), checkpoint -Step commit; then step 5, its PASS: ${K}/ship.md steps 6-9.${GO}`,
  local: `PHASE local (2 of 3): crafty step 5 on your pushed branch (a fix: steps 3-4 again), checkpoint -Step loop; its PASS: ${K}/ship.md steps 6-9.${GO}`,
- ship: `PHASE ship (3 of 3): ${K}/ship.md steps 6-9 only; code changes only when a check fails. Report.`,
+ ship: `PHASE ship (3 of 3): ${K}/ship.md steps 6-9 only; code changes only when a check fails; a local-loop waiver moves who tests or when, both testing docs and their gates hold (AGENTS.md "Routes"). Report.`,
  held: ' The local loop is held (FAIL, BLOCKED or not run): Draft MRs only; no finish, tracker step or deploy request.' }
 
 // the board RUN-ID holds leases, commits and env deploys: fixed at join (-Agent) so build, lease and ship agree; the bare area id was refused 4x (tidy-11)

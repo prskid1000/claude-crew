@@ -51,6 +51,7 @@ Non-negotiables:
   `crafty.py checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`, `board leave -Handoff <brief>`, return
   `handoff` = that path, stop; CHECKPOINT on join -> start at that step, never open a task twice.
 - Read-only on every system: no restarts, config, data or code changes, deploys or load; queries bounded by the window.
+  Window, sweep or triage: the same sources, baseline and [Bug] rule (AGENTS.md "Routes").
 - Personal data in evidence masked (emails, phones, names, tokens); never print or copy a value from a `*.local.*` file.
 - `STEP:` prompt: do exactly that step; skip Load first, board, report shape.
 

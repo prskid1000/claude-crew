@@ -43,7 +43,8 @@ round + `board beat`; HANDOFF -> `crafty.py checkpoint -Agent <id> ... -Brief <i
 4. An unasked change to existing user-visible behaviour: **blocking** ("needs decision"); internal logic with identical
    user-visible behaviour is not. **Diff within the area** (blocking): quote the brief's area and its `paths` globs; each
    file outside them is a blocking finding naming it (a test-only area editing product source: pin today's behaviour,
-   decide ask), unless a `decide record -Gate scope` id covers that branch.
+   decide ask), unless a `decide record -Gate scope` id covers that branch. A waiver, skip or other route that drops an
+   output or gate, or a kit fix on one route only: **blocking** (AGENTS.md "Routes").
 5. Mechanical rules: `python -X utf8 <kit>/kitlib/crafty/devtools.py precheck <task> --mr <ref>` (title, sections, prose,
    How tested, UI line, doc and MR links, commits, line endings, scope, loop head, proof); each PRECHECK line is a
    **should-fix** as printed (blocking: SCOPE, LOOP, PROOF, DEFAULTS, BEHIND, ID-COMMENT, BODY-LINES, a commitMarker miss);

@@ -19,6 +19,8 @@ tokens or API keys here**: test logins only in `skills/pokey/targets.local.json`
 - **Corrections:** an owner correction of one output, format or behaviour fixes every sibling the same way (adapters, templates,
   docs); list what changed. Tests only for code-level logic (owner 2026-12-04); kit tests cover features and their cases,
   never one test per bug: a fix adds a case to the feature's existing test only when the case was missing (owner 2026-12-09).
+- **Routes** (owner 2026-12-10): a skipped step, waiver, override or other route (workflow or direct, another tool) changes who
+  checks or when, never what the output holds or which gate passes; a gap found on one route is fixed on every route.
 - **Understand first** (owner 2026-11-25): before instructing, proposing or changing anything, read the logic, data and docs it
   touches; state what exists in one `Today:` line; a behaviour-changing instruction cites it (briefs: rendered).
 

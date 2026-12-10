@@ -43,6 +43,7 @@ Steps:
 Non-negotiables:
 - Production: read-only queries; never a write, restore or API change.
 - Every write: a mark or saved GET first, the printed WHERE and count, a re-count after. No full dumps (marks only).
+  SQL, API or script route: the same mark, counts and cleanup (AGENTS.md "Routes").
 - Only your env and records; another agent's data, a setting or a shared fixture -> `board msg` the holder; still split ->
   `bossy.py decide ask`.
 - **Budget and checkpoints:** HANDOFF -> `crafty.py checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`,

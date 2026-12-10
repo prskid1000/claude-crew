@@ -1,5 +1,5 @@
 # Tests (crafty Rules > Tests)
-Sections: L25-31 Test policy · L33-47 Impact map · L49-66 Preflight · L68-90 Proof · L92-105 Test cases
+Sections: L25-31 Test policy · L33-47 Impact map · L49-66 Preflight · L68-90 Proof · L92-107 Test cases
 
 Read by devy at steps 2 and 4-5 and revy (kinds mr, kit, config). Any stack; CI may skip tests, the dev loop guards.
 
@@ -95,11 +95,13 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
   clicks or types and sees, a backend change through the UI action that triggers it; endpoints, payloads, code names
   refused. A screenshot per check; request / response JSON only from that action (network or app log) as extra;
   Screenshot / Extra evidence / Result left empty (an env run fills them: pokey finalize or a person, a dated "<env> run"
-  section).
+  section). Refused (owner 2026-12-10): empty `environment` / `logins` / `testData`; step 1 not `<Menu> > <Screen> >
+  <Tab>`; needed data without numbered `dataSteps`; a label the MR heads lack.
 - `cases` = every positive, negative, edge and regression case (invalid input, role denials, boundaries, empty data,
   concurrency, nearby features, impact edges); each human check run by a case naming it (`check`). Bug fix: a `repro` case
   (`process.gates.bugFix` `builtin:reproRow`: merge refuses without). UI cases at the variants the diff needs
   (`devtools.py matrix-scope <task> --dir <wt>`: layout / style / new screen = all of `qa.matrix`, else
   `qa.matrixRun.reduced`: tester web + mobile + one locale), run at once (pokey `lib/matrix.py`), its line in `matrix`.
   Failing case = FAIL, never "pre-existing"; `qa.notLocal` stub path = NOT_TESTED_LOCAL, never PASS; a result needs an
-  evidence link (screenshot, request / response JSON, run output: `devtools.py evidence`).
+  evidence link (screenshot, request / response JSON, run output: `devtools.py evidence`). UI files changed: a UI case;
+  needed data: `setup` ids. `--quality-ok "<why>"` (finish, doc) waives, logged.

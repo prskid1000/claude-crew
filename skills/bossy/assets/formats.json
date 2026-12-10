@@ -784,6 +784,7 @@
        "type": "string"
       },
       "steps": {
+       "doc": "1. <Menu> > <Screen> > <Tab>: ... (labels as the app shows them) 2. ...",
        "type": "text"
       },
       "expected": {
@@ -918,13 +919,20 @@
      "type": "string"
     },
     "environment": {
+     "doc": "the test env the tester uses (never empty)",
      "type": "string"
     },
     "logins": {
+     "doc": "the login role, never a password (never empty)",
      "type": "string"
     },
     "testData": {
+     "doc": "the records the checks use, or none (never empty)",
      "type": "text"
+    },
+    "dataSteps": {
+     "doc": "how a tester creates that data, one step each: <Menu> > <Screen>: create <record> with <values>",
+     "type": "list"
     },
     "whatChanged": {
      "type": "text",
@@ -969,6 +977,9 @@
       "type": "string"
      }
     }
+   },
+   "data": {
+    "type": "list"
    },
    "uiOnly": {
     "type": "bool"
@@ -1058,6 +1069,18 @@
     "type": "text",
     "needs": "!switches",
     "text": "n/a — no feature switch to set"
+   },
+   {
+    "id": "data-intro",
+    "type": "text",
+    "needs": "data",
+    "text": "Create the test data:"
+   },
+   {
+    "id": "data",
+    "type": "list",
+    "source": "data",
+    "bullet": ""
    },
    {
     "id": "checks-head",

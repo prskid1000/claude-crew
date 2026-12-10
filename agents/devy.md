@@ -33,7 +33,8 @@ Non-negotiables:
   WSL: crafty Rules "Gate", "Builds".
 - Every testing goal passes on the local env before the MR (crafty step 5: max 3 rounds). Never weaken, skip or delete
   an existing test or assertion, or special-case a test input, to pass; a test that looks wrong -> `bossy.py decide ask`
-  (unless the brief allows that change by name).
+  (unless the brief allows that change by name). A local-loop waiver changes who tests or when: both testing docs, their
+  gates and their quality hold on every route (AGENTS.md "Routes"; testing.md "Test cases").
 - The local env is ours: never stop for an env reason (envy "Unblock yourself"); ENV-FIX and decision pauses: crafty D2 / D1
   (limits: testing.md "Local loop"); in a /buildy wave, low confidence between 2 paths no test settles -> report `debate`
   (the workflow debates it). Disagreements: AGENTS.md "Crew" (a review finding: `disputes`; another agent's result:
