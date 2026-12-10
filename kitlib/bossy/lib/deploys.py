@@ -6,7 +6,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
 Sections: L20-305 helpers · L308-670 intest · L673-755 deploy · L758-1160 plan · L1163-1222 run · L1225-1318 restart ·
-  L1321-1728 supervise"""
+  L1321-1729 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -1618,19 +1618,20 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
         ob = util.fparam('deploy.opsyBeatMinutes')
         opsy = [b for b in util.read_json_files(paths.kit_path('board')) if (b.get('type') == 'opsy' or str(b.get('agent') or '').startswith('opsy')) and b.get('status') != 'left'
                 and util.holder_alive(b) is not False and (not b.get('beat') or util.minutes_since(b['beat'], now) < ob)]
-        lines = []
-        if not opsy and due and age_of('dueAt') >= util.fparam('deploy.inTestRetryMinutes'):   # by name: the sweep's cursor may hold them as checked
-            swj['dueAt'] = stamp()
+        lines, k = [], ''   # one intest job per round (supervise runs it detached under one job name)
+        if not opsy and age_of('at') >= util.fparam('deploy.inTestSweepMinutes'):   # every task; due ones stay due
+            k, a = 'at', []
+        elif not opsy and due and age_of('dueAt') >= util.fparam('deploy.inTestRetryMinutes'):   # by name: the sweep's cursor may hold them as checked
+            k, a = 'dueAt', ['-Task', ','.join(due)]
+        if k:
+            swj[k] = stamp()
             jsonio.write_atomic(swf, json.dumps(swj))
-            lines = bounded('bossy', ['deploy', 'intest', '-Apply', '-Task', ','.join(due)])
-            waiting = {ln.split()[1] for ln in lines if re.match(r'^(WAIT\s+\S+|SKIP\s+\S+\s+not checked)', ln)}   # not live yet or not probed
-            for t1 in (due if lines else []):
-                if t1 not in waiting:   # still waiting: due until deploy.inTestDueHours
-                    jsonio.set_task_fields(t1, {'inTestDue': None})
-        if not opsy and age_of('at') >= util.fparam('deploy.inTestSweepMinutes'):   # every task, due ones or not
-            swj['at'] = stamp()
-            jsonio.write_atomic(swf, json.dumps(swj))
-            lines = lines + bounded('bossy', ['deploy', 'intest', '-Apply'])
+            lines = bounded('bossy', ['deploy', 'intest', '-Apply', *a])
+        named = {ln.split()[1] for ln in lines if re.match(r'^(MARKED|MARK|KEPT|SKIP|LIVE|GONE|STALE)\s+\S+', ln)}
+        waiting = {ln.split()[1] for ln in lines if re.match(r'^(WAIT\s+\S+|SKIP\s+\S+\s+not checked)', ln)}
+        for t1 in due:
+            if t1 in named and t1 not in waiting:   # an outcome that names it; not live yet: due until deploy.inTestDueHours
+                jsonio.set_task_fields(t1, {'inTestDue': None})
         for l2 in lines:
             if l2.startswith('WATCH '):
                 flag('WATCH', f'deploy intest: {l2[6:]}', 'Supervise runs it again next round.')

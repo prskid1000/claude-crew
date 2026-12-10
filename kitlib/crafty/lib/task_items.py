@@ -2,8 +2,8 @@
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
 Sections: L19-63 helpers · L66-134 kinds · L137-222 the kit table (dec-60) · L225-418 naming (owner 2026-11-24) ·
-  L421-474 branches · L477-759 tags (kitbag.py naming tags) · L762-947 items · L950-1046 move · L1049-1428 status roles ·
-  L1431-1496 task text · L1499-1515 track lines · L1518-1579 task ids · L1582-1679 order · L1682-1813 files
+  L421-474 branches · L477-759 tags (kitbag.py naming tags) · L762-947 items · L950-1046 move · L1049-1431 status roles ·
+  L1434-1499 task text · L1502-1518 track lines · L1521-1582 task ids · L1585-1682 order · L1685-1816 files
 """
 import contextlib, io, os, os.path as osp, re, sys
 
@@ -1349,17 +1349,20 @@ def complete_status_write(id, status, r, was, back):
 def promoted_live_check(id):
     """A promoted task whose MRs went live before it was promoted moves to inTest now: due for supervise's named retry, and
     one detached deploy intest -Task for every due task (the deploy already ran on a person's word; its probe is the proof)."""
-    import json
+    import datetime, json, time
     from _kit import jsonio, os_, proc
+    from _kit.params import param
     from _kit.paths import kit_stamp
     try:
         jsonio.set_task_fields(id, {'inTestDue': kit_stamp('stored')})
         pf = osp.join(kit_path('deploys', create=True), 'intest-promote.json')
-        pj = _d(jsonio.read_json(pf))
-        if not os.environ.get('KIT_TESTS_SNAPSHOT') and not proc.pid_alive(pj.get('pid'), pj.get('start')):   # one child at a time; a test run starts none
-            due = sorted(k for k, t in jsonio.read_tracking()['tasks'].items() if _d(t).get('inTestDue')) or [id]
+        pj, now = _d(jsonio.read_json(pf)), time.time()
+        busy = now - float(pj.get('at') or 0) < 120 or proc.pid_alive(pj.get('pid'), pj.get('start'))   # POSIX: the pid is the exited sh launcher
+        if not os.environ.get('KIT_TESTS_SNAPSHOT') and not busy:   # one child at a time; a later promote stays due for supervise
+            cut = kit_stamp('stored', datetime.datetime.fromtimestamp(now - 3600 * float(param('deploy.inTestDueHours') or 24), datetime.timezone.utc))
+            due = sorted(k for k, t in jsonio.read_tracking()['tasks'].items() if str(_d(t).get('inTestDue') or '') > cut) or [id]
             pid = os_.start_detached(proc.python_exe(), ['-X', 'utf8', osp.join(KITLIB, 'bossy', 'bossy.py'), 'deploy', 'intest', '-Apply', '-Quiet', '-Task', ','.join(due)])
-            jsonio.write_atomic(pf, json.dumps({'pid': pid, 'start': proc.pid_start(pid)}))
+            jsonio.write_atomic(pf, json.dumps({'pid': pid, 'start': proc.pid_start(pid), 'at': now}))
     except Exception as e:
         _warn(f'tracker: in-test check of {id} not started (supervise retries it): {e}')
 

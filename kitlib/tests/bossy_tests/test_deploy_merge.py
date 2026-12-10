@@ -400,8 +400,10 @@ def test_supervise_intest_retries_due_tasks_by_name(kit_env):
     calls, lines = [], ['WAIT  T1  w!1 not live on: stage | x', "LIVE  O1  status 'Open', every MR live on stage, not promoted", 'ERROR T2  could not set status: 500',
                         'ERROR T3  tracker view failed: 503']
     sw = SimpleNamespace(within=lambda n: n != 'deploy plan', bounded=lambda s, a: calls.append(a) or (lines if '-Task' in a else []))
+    deploys.supervise_flags_deploys(auto_fix=True, sw=sw)   # one job a round: the overdue sweep first; its lines name no due task
+    assert calls == [['deploy', 'intest', '-Apply']] and jsonio.read_tracking()['tasks']['T2'].get('inTestDue')
     res = deploys.supervise_flags_deploys(auto_fix=True, sw=sw)
-    assert calls == [['deploy', 'intest', '-Apply', '-Task', 'T1,T2'], ['deploy', 'intest', '-Apply']]   # the sweep is overdue too: both
+    assert calls[1:] == [['deploy', 'intest', '-Apply', '-Task', 'T1,T2']]
     acts = [r['what'] for r in res if r.get('level') == 'ACT']
     assert acts == ["LIVE NOT IN TEST O1: status 'Open', every MR live on stage, not promoted", 'LIVE NOT IN TEST T2: every MR live, still promoted: could not set status: 500']
     assert any(r['what'] == 'STATUS T3: tracker view failed: 503' for r in res if r.get('level') == 'WATCH')   # a read error proves nothing live
