@@ -1,8 +1,8 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L24-117 small helpers · L120-184 private _kit stand-ins · L187-469 shared builds · L472-606 java incremental ·
-  L609-701 lane pick · L704-819 start room · L822-925 thin artifacts · L928-1050 lane priority · L1053-1090 static server ·
-  L1093-1188 restore plan"""
+Sections: L24-111 small helpers · L114-178 private _kit stand-ins · L181-463 shared builds · L466-600 java incremental ·
+  L603-695 lane pick · L698-813 start room · L816-919 thin artifacts · L922-1044 lane priority · L1047-1084 static server ·
+  L1087-1182 restore plan"""
 import datetime, glob, hashlib, importlib, json, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 from _kit import adapters, jsonio, log, paths, proc, leases, params, status, gate
 from _kit.clock import parse as _dt
 from _kit.gate import gate_start_ok as _gate_start_ok
-from _kit.config import uniq as _uniq
+from _kit.config import to_list as _list, uniq as _uniq
 from _kit import config as kc
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, db_engines, db_presets, lane_standard, tenant_models, tenant_schema  # noqa: F401
 from envy.lib import kitlib
@@ -29,12 +29,6 @@ def _s(v):
     if isinstance(v, bool):
         return 'True' if v else 'False'
     return str(v)
-
-
-def _list(v):
-    if v is None:
-        return []
-    return list(v) if isinstance(v, (list, tuple)) else [v]
 
 
 def _num(x):

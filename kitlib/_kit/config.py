@@ -1,5 +1,5 @@
 """Settings layers (SETUP.md "Org layer"): caller default < org < user < machine; org _locks win.
-Sections: L13-113 layers · L116-236 read
+Sections: L13-113 layers · L116-240 read
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import functools, os, re, types
 import os.path as osp
@@ -164,7 +164,11 @@ def deploy_trigger(target, kit=None):
 def as_list(name, default=None, kit=None):
     """Read top-level config key normalized as a list (returning default when None, '', or []; wrapping scalars)."""
     v = effective(kit).get(name)
-    v = default if v is None or v == '' or v == [] else v
+    return to_list(default if v is None or v == '' or v == [] else v)
+
+
+def to_list(v):
+    """A value as a new list: None -> [], a list or tuple copied, any other value -> [v]."""
     return [] if v is None else list(v) if isinstance(v, (list, tuple)) else [v]
 
 

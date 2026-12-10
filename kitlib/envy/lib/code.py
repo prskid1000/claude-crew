@@ -1,10 +1,11 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L11-25 base · L28-121 helpers · L124-157 code · L160-162 migrations · L165-491 migration tool · L494-762 shared builds"""
+Sections: L12-26 base · L29-115 helpers · L118-151 code · L154-156 migrations · L159-485 migration tool · L488-756 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
 from _kit import adapters, config as kc, host, params, paths, proc
+from _kit.config import to_list as _arr
 from envy.lib import config, kitlib, state
 
 
@@ -26,13 +27,6 @@ _MIG_LOADED = set()
 
 
 # ---- helpers: subprocess, git, param, and MR lookup helpers
-def _arr(x):
-    """Normalize x to a list: None -> [], list/tuple -> list, else [x]."""
-    if x is None:
-        return []
-    return list(x) if isinstance(x, (list, tuple)) else [x]
-
-
 def _git(d, *args, timeout=600):
     return proc.git(d, *args, timeout=timeout)
 
