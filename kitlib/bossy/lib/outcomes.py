@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1352 rules · L1355-1394 retro due ·
-  L1397-1853 tidy · L1856-1886 collisions · L1889-1979 decisions · L1982-2154 run end · L2157-2618 decision loops ·
-  L2621-2727 params · L2730-2832 ci tasks · L2835-2899 planned · L2902-2947 qa
+  L1397-1851 tidy · L1854-1884 collisions · L1887-1977 decisions · L1980-2152 run end · L2155-2616 decision loops ·
+  L2619-2725 params · L2728-2830 ci tasks · L2833-2897 planned · L2900-2945 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1495,10 +1495,8 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
                 os.remove(m + '.start')
         print(f"last retro = {t.astimezone().strftime('%Y-%m-%dT%H:%M:%S')}")
         return 0
-    if action == 'upkeep':
-        return upkeep(dry_run)
     if action != 'prep':
-        print('usage: tidy prep [-DryRun] [-Json] [-Detach -Run <run>] | tidy upkeep [-DryRun] | tidy done -At <time> [-DryRun]')
+        print('usage: tidy prep [-DryRun] [-Json] [-Detach -Run <run>] | tidy done -At <time> [-DryRun]')
         return 2
     if prep_run and not re.match(r'^[\w.-]+$', prep_run):
         print('usage: tidy prep -Detach -Run <run> (letters, digits, . _ -)')
@@ -1669,7 +1667,7 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
          + [f"{r.get('run')} ({r.get('kind')}, {_s(r.get('agents'))} agent(s), no workflow) spent {_s(r.get('spend'))}" for r in reversed(b_runs)]
          + [f"QA {osp.basename(x)}{_s(process_gates.qa_run_gap(x))}" for x in reversed(qa)], 40)
     audit = _list(kit_admin.health_lines_audit())   # Get-KitHealthLinesAudit only (area bossy)
-    lint_l = f"lint (supervise sweep, {_s(uk.get('at'))}): {_cut(' | '.join(_list(uk.get('lint'))), 400)}" if uk else 'lint: not run yet (the supervise sweep runs it every tidy.lintHours)'
+    lint_l = f"lint (supervise sweep, {_s(uk.get('at'))}): {_cut(' | '.join(_list(uk.get('lint'))), 400)}" if uk else 'lint: not run yet (the supervise sweep runs it every lint.sweepHours)'
     part('Upkeep (no LLM)', [f"{s['step']}: {s['state']}{': ' + _cut(' | '.join(s['out']), 400) if s['out'] else ''}" for s in steps] + [lint_l] + audit, delta=True)
     with open(file, 'w', encoding='utf-8', newline='') as fh:
         fh.write('\n'.join(d) + '\n')
@@ -1729,13 +1727,13 @@ def _upkeep_file():
 
 
 def upkeep_due():
-    """Kit lint is due in the supervise sweep: its last run is older than tidy.lintHours (cleanup -IfDue and param learn keep their own sweep dues)."""
+    """Kit lint is due in the supervise sweep: its last run is older than lint.sweepHours (cleanup -IfDue and param learn keep their own sweep dues)."""
     t = _at(_s((jsonio.read_json(_upkeep_file()) or {}).get('at')))
-    return not t or (util.now() - t).total_seconds() / 3600 >= util.fparam('tidy.lintHours')
+    return not t or (util.now() - t).total_seconds() / 3600 >= util.fparam('lint.sweepHours')
 
 
 def upkeep(dry_run=False):
-    """`tidy upkeep`: kit lint on the live clone -> <retros>/upkeep.json (tidy prep reads its count); it holds no lease or lane, so it
+    """`bossy.py upkeep`: kit lint on the live clone -> <retros>/upkeep.json (tidy prep reads its count); it holds no lease or lane, so it
     runs while agents work (owner 2026-12-10)."""
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'lint', '--warn', '--no-flow'], timeout=600)   # param-ok: hang bound
     l = ((r.out or '') + (r.err or '')).splitlines()

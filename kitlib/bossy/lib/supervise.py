@@ -562,8 +562,8 @@ def sec_tracker_checks(sw):
     """Run bounded track/outbox checks, clean up stale rows, and schedule periodic maintenance."""
     from bossy.lib import kit_admin, outcomes
     from crafty.lib import task_items
-    if sw.within('kit lint') and outcomes.upkeep_due():   # tidy's upkeep in every sweep (owner 2026-12-10): it holds no lease; detached, its file holds the result
-        sw.bounded('bossy', ['tidy', 'upkeep'])
+    if sw.within('kit lint') and outcomes.upkeep_due():   # kit lint in every sweep (owner 2026-12-10): it holds no lease; detached, its file holds the result
+        sw.bounded('bossy', ['upkeep'])
     if not sw.auto_fix:
         return
     tasks = (tracking().get('tasks') or {})

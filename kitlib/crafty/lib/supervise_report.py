@@ -682,7 +682,7 @@ def sweep_call(sw, name, script, a, background=False, job='', detached=False):
 def sweep_mode(a):
     """Choose sweep execution mode ('detached', 'background', or 'inline') from remaining beat budget."""
     v = ' '.join(s_(x) for x in (a or [])[:2]).lower()
-    if v in ('deploy plan', 'deployed -mrs', 'deploy intest', 'budget -usage', 'report -run', 'tracker statuses', 'scope', 'wt pool', 'tidy upkeep'):
+    if v in ('deploy plan', 'deployed -mrs', 'deploy intest', 'budget -usage', 'report -run', 'tracker statuses', 'scope', 'wt pool', 'upkeep'):
         return 'detached'
     return 'background' if v in ('track run', 'budget -run') else 'inline'
 

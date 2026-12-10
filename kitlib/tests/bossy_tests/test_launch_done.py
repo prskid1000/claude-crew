@@ -101,7 +101,7 @@ def test_digest_file_lands_in_the_given_folder(kit_env, tmp_path):
 
 
 def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
-    """tidy prep pulls a lagging live clone only when no other run is live and no tracked file changed; kit lint is due by tidy.lintHours."""
+    """tidy prep pulls a lagging live clone only when no other run is live and no tracked file changed; kit lint is due by lint.sweepHours."""
     import datetime, types
     st, calls, live = {'rev-list': '2', 'status': ''}, [], []
     monkeypatch.setattr(outcomes.proc, 'run_exe', lambda exe, a, timeout=0, **k: calls.append(a[2]) or types.SimpleNamespace(code=0, out=st.get(a[2], ''), err=''))
