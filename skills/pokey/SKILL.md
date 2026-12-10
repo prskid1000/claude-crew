@@ -58,9 +58,9 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
      holds; (b) cosmetic difference; (c) Expected blocked by platform limit or imprecise wording (check code/lead, quote
      both); (d) false conditional ("not applicable: <condition>", with evidence). `observed` starts with the class: `(b) <why>`.
    - **FAIL**: any defect: 5xx, unexpected 4xx, crash, stuck flow, unsaved data, broken navigation, missing screen, silent
-     200 with empty data, wrong answer stated as fact, restart errors. Set **`defect`**: `own` = task expected behaviour
-     failed, never "pre-existing" (failedTesting -> back to dev); `new` = regression outside change (`X1`, `X2`... -> [Bug]
-     task); **`knownBug: <task id>`**: an open, untested task already tracks it.
+     200 with empty data, wrong answer as fact, restart errors. **`defect`**: `own` = task expected behaviour failed, never
+     "pre-existing" (failedTesting -> back to dev); `new` = regression outside change (`X1`... -> [Bug]; one naming its
+     checks' pipeline / MR, the task's MR or title: finalize counts it `own`); **`knownBug: <id>`**: an open task tracks it.
    - **Upstream 5xx** (502/503/504 or a killed long turn from a service the change does not touch): check its health and
      restart times (log, a control call). Outage -> NOT_TESTED `tool-down`, re-run after recovery; a real defect there ->
      `defect: new` under that service's owner, one bug per shared cause.

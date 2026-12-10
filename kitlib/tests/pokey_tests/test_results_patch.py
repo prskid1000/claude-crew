@@ -62,6 +62,17 @@ def test_finalize_counts_and_hash_follow_patched_results(tmp_path):
     assert results_hash(checks) != before   # -Check names the correction
     proved = [{**c, 'verify': 'confirmed | seen again'} if c['id'] == 'X3' else c for c in checks]
     assert results_hash(proved) != results_hash(checks) and 'unproven' not in result_counts(proved)
+    # a new defect in the task's own scope (its checks' pipeline, its MR, its title) fails the task; a shared screenshot, a sibling's
+    # note of another task's MR, a title word on the screen, an unproven one: not
+    task = {'id': 't', 'name': '[Backend Unit Test] MetalRate moved out of packs — Dev', 'mrs': 'grp/java!7'}
+    planned = {'id': 'C1', 'result': 'PASS', 'subtask_id': 't', 'what_was_done': 'Read pipeline #3176 test report; deploy holds web!61', 'evidence': ['T1-C1_01.png']}
+    x = lambda **k: [planned, {'id': 'X1', 'result': 'FAIL', 'defect': 'new', 'subtask_id': 't', 'evidence': ['T1-C1_01.png'], 'verify': 'confirmed | seen again', **k}]
+    for row in ({'screen': 'CI unit job (https://h/g/p/-/pipelines/3176)'}, {'what_was_done': 'diffed https://h/grp/java/-/merge_requests/7'},
+                {'observed': 'MetalRate moved out of packs fails'}):
+        assert 'own scope X1' in result_counts(x(**row), tasks=[task])
+    for row in ({'screen': 'Orders list (pipeline 99999)'}, {'what_was_done': 'regression from web!61'}, {'screen': 'MetalRate moved out of packs'},
+                {'screen': 'CI (pipeline 3176)', 'verify': 'inconclusive | ?'}):
+        assert 'own scope' not in result_counts(x(**row), tasks=[task]), row
 
 
 def test_bug_product_from_the_tested_task_title():
