@@ -1,6 +1,6 @@
 """Processes (run_exe, which, python_exe, holder, pid_start, pid_alive, kill_tree, spawn_hidden).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L9-32 tools · L35-78 windows · L81-133 run · L136-191 pids"""
+Sections: L9-32 tools · L35-78 windows · L81-139 run · L142-197 pids"""
 import datetime, os, re, shutil, subprocess, sys
 
 SHELLS = re.compile(r'^(pwsh|powershell|bash|sh|zsh|dash|fish|cmd|conhost|env|timeout|sudo|python\d*(\.\d+)?|py)$', re.I)   # KitShells  # ref-ok: shell names a process tree may hold
@@ -107,6 +107,12 @@ def run_exe(exe, args=(), timeout=60, cwd=None, stdin=None, env=None, raw=''):
 def git(d, *args, timeout=120, input=None):
     """git -C d <args> (no -C when d is empty) -> ExeResult; -1 + timed_out on a hung git."""
     return run_exe('git', (['-C', d] if d else []) + list(args), timeout=timeout, stdin=input)
+
+
+def git_out(d, *args, timeout=120):
+    """git's stdout stripped; '' when it fails."""
+    r = git(d, *args, timeout=timeout)
+    return r.out.strip() if r.code == 0 else ''
 
 
 def kit_cmd(skill, *args, timeout=900):

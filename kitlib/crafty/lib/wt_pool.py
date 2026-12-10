@@ -1,9 +1,9 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L17-28 git · L31-80 slots · L83-122 worktrees · L125-440 lanes · L443-647 names · L650-719 helpers ·
-  L722-1111 branches · L1114-1144 sweep · L1147-1276 pool · L1279-1632 lease · L1635-1761 release · L1764-2002 sync ·
-  L2005-2118 pool verb · L2121-2353 sweep verb · L2356-2409 progress
+Sections: L17-24 git · L27-76 slots · L79-118 worktrees · L121-436 lanes · L439-643 names · L646-715 helpers ·
+  L718-1107 branches · L1110-1140 sweep · L1143-1272 pool · L1275-1628 lease · L1631-1757 release · L1760-1998 sync ·
+  L2001-2114 pool verb · L2117-2349 sweep verb · L2352-2405 progress
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -15,10 +15,6 @@ from _kit.proc import git, kit_cmd, run_exe
 
 
 # ---- git: one call, its lines
-def _git(d, *a, timeout=120):
-    return git(d, *a, timeout=timeout)
-
-
 def _lines(r):
     return [x for x in (r.out or '').splitlines() if x.strip()] if r.code == 0 else []
 
@@ -60,7 +56,7 @@ def slot_foreign(d, agent=''):
     agent = agent or next((v for v in (os.environ.get('KIT_AGENT'), os.environ.get('CLAUDE_AGENT')) if (v or '').strip()), '')
     if not d or not agent:
         return ''
-    top = _git(d, 'rev-parse', '--show-toplevel').out.strip()
+    top = git(d, 'rev-parse', '--show-toplevel').out.strip()
     if not top or not test_slot_dir(top):
         return ''
     l = read_slot_lease(slot_file(osp.basename(osp.abspath(top).rstrip('\\/'))))
@@ -107,16 +103,16 @@ def wt_held_test():
 
 def save_branch_backup(repo, branch, dry_run=False):
     """Save-KitBranchBackup: commits on no remote kept as tag backup/<branch>-<sha> -> {n, tag, err}."""
-    c = _git(repo, 'rev-list', '--count', f'refs/heads/{branch}', '--not', '--remotes')
+    c = git(repo, 'rev-list', '--count', f'refs/heads/{branch}', '--not', '--remotes')
     if c.code or not c.out.strip():
         return {'n': 0, 'tag': '', 'err': 'rev-list failed: commits unknown'}
     n = int(c.out.split()[0])
     if not n:
         return {'n': 0, 'tag': '', 'err': ''}
-    sha = _git(repo, 'rev-parse', '--short=8', f'refs/heads/{branch}').out.strip()
+    sha = git(repo, 'rev-parse', '--short=8', f'refs/heads/{branch}').out.strip()
     tag, err = f"backup/{branch.replace('/', '-')}-{sha}", ''
-    if not dry_run and _git(repo, 'rev-parse', '-q', '--verify', f'refs/tags/{tag}').code:
-        o = _git(repo, 'tag', tag, f'refs/heads/{branch}')
+    if not dry_run and git(repo, 'rev-parse', '-q', '--verify', f'refs/tags/{tag}').code:
+        o = git(repo, 'tag', tag, f'refs/heads/{branch}')
         if o.code:
             err = f'tag {tag} failed: {_last(o)}'
     return {'n': n, 'tag': tag, 'err': err}
@@ -136,11 +132,11 @@ def test_kit_rebased_copy(d, sha, mr_sha):
     """Return True if every non-merge commit ahead of MR target has a matching subject commit on MR source."""
     def norm(s):
         return re.sub(r'(\s+[^\w\s(\[]\S*)+$', '', s).strip()
-    r = _git(d, 'log', '--no-merges', '--format=%s', f'{mr_sha}..{sha}')
+    r = git(d, 'log', '--no-merges', '--format=%s', f'{mr_sha}..{sha}')
     mine = [norm(x) for x in _lines(r)]
     if r.code or not mine:
         return False
-    theirs = {norm(x) for x in _lines(_git(d, 'log', '--no-merges', '--format=%s', f'{sha}..{mr_sha}'))}
+    theirs = {norm(x) for x in _lines(git(d, 'log', '--no-merges', '--format=%s', f'{sha}..{mr_sha}'))}
     return all(m in theirs for m in mine)
 
 
@@ -171,23 +167,23 @@ def move_lane_worktree(e, co, busy=''):
     ob, nb = (f"lane/{lr['bird']}" if lr else f'localenv/{e}'), kl.lane_branch(e)
 
     def on_old(d):
-        return _git(d, 'branch', '--show-current').out.strip() == ob
+        return git(d, 'branch', '--show-current').out.strip() == ob
     if osp.exists(osp.join(ow, '.git')):
         if osp.exists(nw):
             return f'kept [{e}] {rl}: {ow} and {nw} both exist'
         if busy:
             return f'kept [{e}] {rl}: in use ({busy}), retried next sweep'
-        mv = _git(co, 'worktree', 'move', ow, nw)
+        mv = git(co, 'worktree', 'move', ow, nw)
         if mv.code:
             return f'kept [{e}] {rl}: {_last(mv)}'
         if not on_old(nw):
             return f'moved [{e}] {rl}: {nw}'
-        bm = _git(nw, 'branch', '-M', ob, nb)
+        bm = git(nw, 'branch', '-M', ob, nb)
         return f'moved [{e}] {rl}: {nw}' + (f'; branch kept: {_last(bm)}' if bm.code else f' on {nb}')
     if osp.exists(osp.join(nw, '.git')) and on_old(nw):   # moved, the branch not renamed
         if busy:
             return f'kept [{e}] {rl}: in use ({busy}), retried next sweep'
-        bm = _git(nw, 'branch', '-M', ob, nb)
+        bm = git(nw, 'branch', '-M', ob, nb)
         return f'kept [{e}] {rl}: {_last(bm)}' if bm.code else f'renamed [{e}] {rl}: {ob} -> {nb}'
     return None
 
@@ -230,24 +226,24 @@ def lane_migrate(lanes_only=False, dry_run=False):
     for co, tg in repos.items():
         rl = osp.basename(co)
         if not lanes_only:
-            _git(co, 'fetch', '-q', '--prune', 'origin', timeout=300)
+            git(co, 'fetch', '-q', '--prune', 'origin', timeout=300)
         wts, wp = {}, ''
-        for ln in _lines(_git(co, 'worktree', 'list', '--porcelain')):
+        for ln in _lines(git(co, 'worktree', 'list', '--porcelain')):
             if ln.startswith('worktree '):
                 wp = ln[9:]
             elif ln.startswith('branch refs/heads/'):
                 wts[ln[18:]] = wp
 
         def off_remote(b):
-            c = _git(co, 'rev-list', '--count', f'refs/heads/{b}', '--not', '--remotes')
+            c = git(co, 'rev-list', '--count', f'refs/heads/{b}', '--not', '--remotes')
             return -1 if c.code or not c.out.strip() else int(c.out.split()[0])   # -1: unknown, kept
-        for b in _lines(_git(co, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/localenv')):
+        for b in _lines(git(co, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/localenv')):
             wd = wts.get(b)
             if re.sub(r'^localenv/', '', b) in lanes:
                 continue   # a configured lane's own: moved above when idle
             if wd:
-                ign = [x for x in _lines(_git(wd, 'status', '--porcelain', '--ignored')) if x.startswith('!! ') and not _BUILD_OUT.search(x)]
-                why = ('uncommitted changes' if [x for x in _lines(_git(wd, 'status', '--porcelain')) if not x.startswith('!!')] else
+                ign = [x for x in _lines(git(wd, 'status', '--porcelain', '--ignored')) if x.startswith('!! ') and not _BUILD_OUT.search(x)]
+                why = ('uncommitted changes' if [x for x in _lines(git(wd, 'status', '--porcelain')) if not x.startswith('!!')] else
                        f"ignored files ({', '.join(x[3:] for x in ign[:3])})" if ign else held(osp.abspath(wd).rstrip('\\/')))
                 if why:
                     out.append(f'kept {rl} {b}: {wd} has {why}')
@@ -257,7 +253,7 @@ def lane_migrate(lanes_only=False, dry_run=False):
                 out.append(f'plan {rl} {b}: ' + (f'remove worktree {wd}, ' if wd else '') + (f"tag {bk['tag']} ({bk['n']} commit(s) on no remote), " if bk['n'] else '') + 'delete')
                 continue
             if wd:
-                o = _git(co, 'worktree', 'remove', wd)
+                o = git(co, 'worktree', 'remove', wd)
                 if o.code:
                     out.append(f'kept {rl} {b}: {_last(o)}')
                     continue
@@ -265,33 +261,33 @@ def lane_migrate(lanes_only=False, dry_run=False):
             if bk['err']:
                 out.append(f"kept {rl} {b}: {bk['err']}")
                 continue
-            o = _git(co, 'branch', '-D', b)
+            o = git(co, 'branch', '-D', b)
             out.append(f'kept {rl} {b}: {_last(o)}' if o.code else f'deleted {rl} {b}' + (f' (worktree {wd} removed)' if wd else '')
                        + (f" ({bk['n']} commit(s) kept as tag {bk['tag']})" if bk['n'] else ''))
         if lanes_only:
             continue
-        for ln in _lines(_git(co, 'for-each-ref', '--format=%(refname:short)|%(upstream:track)', 'refs/heads')):
+        for ln in _lines(git(co, 'for-each-ref', '--format=%(refname:short)|%(upstream:track)', 'refs/heads')):
             b, _, tr = ln.partition('|')
             if wts.get(b) or b.startswith('localenv/') or b.startswith('lane/'):
                 continue
             kind = 'upstream gone' if tr == '[gone]' else 'backup' if re.search(r'(^|[/_-])backup([/_-]|$)', b) else None
             if not kind:
                 continue
-            n, merged = off_remote(b), bool(tg) and _git(co, 'merge-base', '--is-ancestor', f'refs/heads/{b}', f'origin/{tg}').code == 0
+            n, merged = off_remote(b), bool(tg) and git(co, 'merge-base', '--is-ancestor', f'refs/heads/{b}', f'origin/{tg}').code == 0
             if n and not merged:
                 out.append(f'kept {rl} {b}: {kind}, ' + ('commits unknown (rev-list failed)' if n < 0 else f'{n} commit(s) on no remote'))
                 continue
             if dry_run:
                 out.append(f'plan {rl} {b}: delete ({kind}, every commit on origin)')
                 continue
-            o = _git(co, 'branch', '-D', b)
+            o = git(co, 'branch', '-D', b)
             out.append(f'kept {rl} {b}: {_last(o)}' if o.code else f'deleted {rl} {b} ({kind}, every commit on origin)')
     return out
 
 
 def set_index_format(d, fmt):
     """Apply repos[].indexFormat ('v4' | 'split' | 'v4+split' | '') once per worktree using gitdir marker."""
-    gd = _git(d, 'rev-parse', '--path-format=absolute', '--git-dir').out.strip()
+    gd = git(d, 'rev-parse', '--path-format=absolute', '--git-dir').out.strip()
     if not gd:
         return
     mf = osp.join(gd, 'claude-index')
@@ -304,7 +300,7 @@ def set_index_format(d, fmt):
     ia = (['--index-version=4'] if 'v4' in fmt else ['--index-version=2'] if 'v4' in have else []) + \
          (['--split-index'] if 'split' in fmt else ['--no-split-index'] if 'split' in have else [])
     for one in ia:   # one call each: a version change with --split-index writes no shared index
-        if _git(d, 'update-index', *one.split('=')).code:
+        if git(d, 'update-index', *one.split('=')).code:
             if one == '--split-index' and 'v4' in fmt:
                 write_atomic(mf, 'v4\n')
             return
@@ -317,13 +313,13 @@ def set_index_format(d, fmt):
 
 def lane_sync_key(d, target, layers, prepare=''):
     """Compute lane sync fingerprint from origin/<target> SHA, open layer SHAs, and prepare command hash."""
-    ts = _git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{target}').out.strip()
+    ts = git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{target}').out.strip()
     if not ts:
         return ''
 
     def tip(b):
         for rf in (f'refs/heads/{b}', f'refs/remotes/origin/{b}'):
-            x = _git(d, 'rev-parse', '-q', '--verify', f'{rf}^{{commit}}').out.strip()
+            x = git(d, 'rev-parse', '-q', '--verify', f'{rf}^{{commit}}').out.strip()
             if x:
                 return x
         return ''
@@ -341,7 +337,7 @@ def lane_sync_file():
 
 
 def _rev(d, ref='HEAD'):
-    return _git(d, 'rev-parse', ref).out.strip()
+    return git(d, 'rev-parse', ref).out.strip()
 
 
 def lane_resync(dry_run=False):
@@ -354,7 +350,7 @@ def lane_resync(dry_run=False):
         if not dry_run:   # the network outside the lock
             for co in dict.fromkeys(str((r.get('cfg') or {}).get('checkout') or '') for r in cfg.env_repos(e).values()):
                 if osp.exists(osp.join(co, '.git')):
-                    _git(co, 'fetch', '-q', 'origin', timeout=300)
+                    git(co, 'fetch', '-q', 'origin', timeout=300)
         merged_why, st0 = {}, sm.read_state(e)
         if not lane_busy(e, st0):   # a busy lane is kept anyway: no host calls
             for r in cfg.env_repos(e).values():
@@ -372,10 +368,10 @@ def lane_resync(dry_run=False):
                 d, rl = r.get('wt'), r['name']
                 if not d or not osp.exists(osp.join(d, '.git')):
                     continue
-                br = _git(d, 'branch', '--show-current').out.strip()
+                br = git(d, 'branch', '--show-current').out.strip()
                 if br.startswith('lane/'):
-                    _git(d, 'config', '--unset', f'branch.{br}.merge')
-                    _git(d, 'config', '--unset', f'branch.{br}.remote')
+                    git(d, 'config', '--unset', f'branch.{br}.merge')
+                    git(d, 'config', '--unset', f'branch.{br}.remote')
                 rs = _when(_when(st.get('release')).get('repos')).get(rl)
                 old = _rev(d)
                 if not busy and not dry_run:
@@ -392,7 +388,7 @@ def lane_resync(dry_run=False):
                 if busy:
                     out.append(f'kept [{e}] {rl}: in use ({busy})')
                     row['kept'] = busy
-                elif _lines(_git(d, 'status', '--porcelain', '--untracked-files=no')):
+                elif _lines(git(d, 'status', '--porcelain', '--untracked-files=no')):
                     out.append(f'kept [{e}] {rl}: uncommitted edits in {d} (a sync never discards them)')
                     row['kept'] = 'uncommitted edits'
                 elif dry_run:
@@ -410,7 +406,7 @@ def lane_resync(dry_run=False):
                     drops: list = [x for x in res.get('dropped') or [] if isinstance(x, dict)]
                     bad = [x for x in drops if str(x.get('why') or '').startswith('conflicts') or 'gone' in str(x.get('why') or '')]
                     if res.get('err') or bad:
-                        _git(d, 'reset', '-q', '--hard', old)
+                        git(d, 'reset', '-q', '--hard', old)
                         if rs:
                             rs['layers'] = json.loads(snap) if snap else []
                         row['kept'] = 'conflict'
@@ -430,7 +426,7 @@ def lane_resync(dry_run=False):
                         out.append(f"synced [{e}] {rl}: origin/{r['target']} @ {ts[:8]}" + (f' + {len(kept)} layer(s) re-merged' if kept else '')
                                    + (f"; dropped {', '.join(gone)}" if gone else ''))
                 row['head'] = _rev(d)
-                bh = _git(d, 'rev-list', '--count', f"HEAD..origin/{r['target']}").out.strip()
+                bh = git(d, 'rev-list', '--count', f"HEAD..origin/{r['target']}").out.strip()
                 row['behind'] = int(bh) if bh.isdigit() else 0
                 rows.append(row)
             if not dry_run and json.dumps(st, sort_keys=True, default=str) != was:
@@ -654,7 +650,7 @@ class WtError(Exception):
 
 def g(d, *a, timeout=120):
     """G: git or WtError 'git <args>: <output>'."""
-    r = _git(d, *a, timeout=timeout)
+    r = git(d, *a, timeout=timeout)
     if r.code:
         raise WtError(f"git -C {d} {' '.join(a)}: {((r.out or '') + ' ' + (r.err or '')).strip()}")
     return r.out or ''
@@ -662,7 +658,7 @@ def g(d, *a, timeout=120):
 
 def git_dir(d):
     """GitDir: the worktree's own git dir, absolute."""
-    gd = _git(d, 'rev-parse', '--git-dir').out.strip()
+    gd = git(d, 'rev-parse', '--git-dir').out.strip()
     return gd if not gd or osp.isabs(gd) else osp.join(d, gd)
 
 
@@ -689,7 +685,7 @@ def _same(a, b):
 
 
 def _origin_name(d):
-    u = _git(d, 'remote', 'get-url', 'origin').out.strip()
+    u = git(d, 'remote', 'get-url', 'origin').out.strip()
     return re.split(r'[/:\\]', re.sub(r'\.git$', '', u))[-1] if u else ''
 
 
@@ -735,22 +731,22 @@ def sync_generated(d, t, head0, mrs=''):
     for _ in range(1000):   # one round per rebased commit; the same commit twice stops it (sig)
         if not (osp.exists(osp.join(gd, 'rebase-merge')) or osp.exists(osp.join(gd, 'rebase-apply'))):
             break
-        u = _lines(_git(d, '-c', 'core.quotepath=false', 'diff', '--name-only', '--diff-filter=U'))
+        u = _lines(git(d, '-c', 'core.quotepath=false', 'diff', '--name-only', '--diff-filter=U'))
         other = [f for f in u if not any(like(f, x.get('path')) for x in gen)]
-        sig = f"{_git(d, 'rev-parse', '-q', '--verify', 'REBASE_HEAD').out.strip()}|{'|'.join(u)}"
+        sig = f"{git(d, 'rev-parse', '-q', '--verify', 'REBASE_HEAD').out.strip()}|{'|'.join(u)}"
         if sig == last:
             other = u
         if not u or other:
             return f"not only generated files conflict ({', '.join(other)})" + (f"; took the target's {', '.join(taken)}: after the rebase run repos[].regenerate run" if taken else '')
         last = sig
         for f in u:   # rebase: ours = target; none = target deleted it
-            if _git(d, 'checkout', '-q', '--ours', '--', f).code:
-                _git(d, 'rm', '-q', '--', f)
+            if git(d, 'checkout', '-q', '--ours', '--', f).code:
+                git(d, 'rm', '-q', '--', f)
             else:
-                _git(d, 'add', '--', f)
+                git(d, 'add', '--', f)
         taken = list(dict.fromkeys(taken + u))
-        step = 'continue' if _git(d, 'diff', '--cached', '--quiet').code else 'skip'   # only generated changes
-        _git(d, '-c', 'core.editor=true', 'rebase', f'--{step}')
+        step = 'continue' if git(d, 'diff', '--cached', '--quiet').code else 'skip'   # only generated changes
+        git(d, '-c', 'core.editor=true', 'rebase', f'--{step}')
     if not taken:
         return 'the rebase stopped without a conflict'
     mr = re.split(r'[!/#]', mrs)[-1] if mrs else ''
@@ -763,12 +759,12 @@ def sync_generated(d, t, head0, mrs=''):
         tok = split_command(c, {'mr': mr, 'target': t})
         r = run_exe(tok[0], tok[1:], 900, cwd=d)
         if r.code:
-            _git(d, 'reset', '-q', '--hard', head0)
-            _git(d, 'rebase', f'origin/{t}')
+            git(d, 'reset', '-q', '--hard', head0)
+            git(d, 'rebase', f'origin/{t}')
             return f"regenerate failed (exit {r.code}): {c}\n" + '\n'.join(f'{r.err or ""}{r.out or ""}'.strip().split('\n')[-5:])
     own = g(d, 'rev-list', '--count', f'origin/{t}..HEAD').strip() != '0'   # none: every commit only changed generated files
-    _git(d, 'add', '-A', '--', *taken)
-    if _git(d, 'diff', '--cached', '--quiet').code:
+    git(d, 'add', '-A', '--', *taken)
+    if git(d, 'diff', '--cached', '--quiet').code:
         if own:
             g(d, 'commit', '-q', '--amend', '--no-edit')
         else:
@@ -776,7 +772,7 @@ def sync_generated(d, t, head0, mrs=''):
             own = True
     br = g(d, 'rev-parse', '--abbrev-ref', 'HEAD').strip()
     pushed = ''
-    if not _git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}').code and br != t and own:
+    if not git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}').code and br != t and own:
         g(d, 'push', '-q', '--force-with-lease', 'origin', f'HEAD:refs/heads/{br}')
         pushed = f'; pushed {br}: run devtools.py merge again'
     return f"regenerated {', '.join(taken)} (target's copy + {len(runs)} command(s)" + ('' if mr else ', no MR yet: {mr} commands skipped') + f'){pushed}'
@@ -787,7 +783,7 @@ def keep_branch_rx(repo):
     from _kit.host import main_lines, protected_branches
     name = _origin_name(repo)
     lanes = [x for l in lane_names() for x in (f'localenv/{l}', lane_branch(l), f'{lane_branch(l)}-*')]
-    oh = re.sub(r'^origin/', '', _git(repo, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').out.strip())
+    oh = re.sub(r'^origin/', '', git(repo, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').out.strip())
     allb = list(protected_branches() or []) + lanes + list(main_lines(name) or []) + [str(x.get('branch') or '') for x in host.repo_conf(name, 'deploys', []) or [] if isinstance(x, dict)] + [oh]
     return '^(' + '|'.join(re.escape(str(x)).replace(r'\*', '.+') for x in dict.fromkeys(b for b in allb if b)) + ')$'
 
@@ -805,33 +801,33 @@ def branch_verdict(repo, branch, ctx, idle_hours=2.0, ignore_checkout=False):
         ctx['out'] = {w['branch']: w['path'] for w in worktrees(repo) if w['branch']}
     if ctx.get('bases') is None:
         tg = host.repo_conf(_origin_name(repo), 'target', '')
-        bs = [_git(repo, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').out.strip(), f'origin/{tg}' if tg else '']
-        ctx['bases'] = list(dict.fromkeys(b for b in bs if b and _git(repo, 'rev-parse', '-q', '--verify', f'refs/remotes/{b}').out.strip()))
+        bs = [git(repo, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').out.strip(), f'origin/{tg}' if tg else '']
+        ctx['bases'] = list(dict.fromkeys(b for b in bs if b and git(repo, 'rev-parse', '-q', '--verify', f'refs/remotes/{b}').out.strip()))
     if re.search(ctx['keep'], branch):
         return v(False, 'protected (default, target or deploy branch)')
     if not ignore_checkout and ctx['out'].get(branch):
         return v(False, f"checked out in {ctx['out'][branch]}")
     if ctx.get('refs') is None:
         ctx['refs'] = {}
-        for l in _lines(_git(repo, 'for-each-ref', '--format=%(refname)%09%(objectname)%09%(upstream:short)%09%(upstream:track)', 'refs/heads')):
+        for l in _lines(git(repo, 'for-each-ref', '--format=%(refname)%09%(objectname)%09%(upstream:short)%09%(upstream:track)', 'refs/heads')):
             n, _, rest = l.partition('\t')
             ctx['refs'][n[11:]] = rest
     tip, up, track = (str(ctx['refs'].get(branch) or '').split('\t') + ['', '', ''])[:3]
     if not tip:
         return v(False, 'no such branch')
-    m = re.search(r'@\{(\d+)\}', _git(repo, 'reflog', 'show', '-1', '--format=%gd', '--date=unix', f'refs/heads/{branch}').out)
-    t = m.group(1) if m else _git(repo, 'log', '-1', '--format=%ct', tip).out.strip()   # last move, not commit time
+    m = re.search(r'@\{(\d+)\}', git(repo, 'reflog', 'show', '-1', '--format=%gd', '--date=unix', f'refs/heads/{branch}').out)
+    t = m.group(1) if m else git(repo, 'log', '-1', '--format=%ct', tip).out.strip()   # last move, not commit time
     if t and idle_hours > 0:
         age = (time.time() - int(t)) / 3600
         if age < idle_hours:
             return v(False, f'moved {round(age * 60)} min ago')
     if ctx.get('merged') is None:
-        ctx['merged'] = {b: _lines(_git(repo, 'for-each-ref', f'--merged=refs/remotes/{b}', '--format=%(refname)', 'refs/heads')) for b in ctx['bases']}
+        ctx['merged'] = {b: _lines(git(repo, 'for-each-ref', f'--merged=refs/remotes/{b}', '--format=%(refname)', 'refs/heads')) for b in ctx['bases']}
     for b in ctx['bases']:
         if f'refs/heads/{branch}' in ctx['merged'][b]:
             return v(True, f'merged into {b}')
     # a wip snapshot (origin/wip/*) holds unmerged work, never a push: release deleted a handoff's only copy (tidy-24)
-    on = next((x for x in _lines(_git(repo, 'for-each-ref', '--contains', tip, '--format=%(refname:short)', 'refs/remotes/origin')) if not x.startswith('origin/wip/')), '')
+    on = next((x for x in _lines(git(repo, 'for-each-ref', '--contains', tip, '--format=%(refname:short)', 'refs/remotes/origin')) if not x.startswith('origin/wip/')), '')
     if not on:   # MR / PR refs keep pushed work after its branch is deleted
         if ctx.get('mrRefs') is None:
             ctx['mrRefs'] = {}
@@ -844,7 +840,7 @@ def branch_verdict(repo, branch, ctx, idle_hours=2.0, ignore_checkout=False):
     mi = re.match(r'^(?:mr|pr)[-_]?(\d+)$', branch)
     iid = mi.group(1) if mi else ''
     if not on and re.match(r'^(lane|localenv)/', branch):
-        own = [x for x in _lines(_git(repo, 'log', '--format=%s', tip, '--not', '--remotes=origin')) if not re.match(r'^localenv (layer|prepare) ', x)]
+        own = [x for x in _lines(git(repo, 'log', '--format=%s', tip, '--not', '--remotes=origin')) if not re.match(r'^localenv (layer|prepare) ', x)]
         return v(not own, f'dead lane, {len(own)} commit(s) beyond its test merges' if own else 'dead lane: only local test merges')
     if not on:   # squash-merged: the tip inside a merged MR's head, or a rebased copy of it
         for mm in (merged_mrs(repo, '', '', 'merged', iid) if iid else merged_mrs(repo, branch)) or []:
@@ -854,16 +850,16 @@ def branch_verdict(repo, branch, ctx, idle_hours=2.0, ignore_checkout=False):
             if sha == tip:
                 ok = True
             else:
-                if _git(repo, 'cat-file', '-e', f'{sha}^{{commit}}').code:
-                    _git(repo, 'fetch', '-q', 'origin', sha)
-                ok = _git(repo, 'merge-base', '--is-ancestor', tip, sha).code == 0 or test_kit_rebased_copy(repo, tip, sha)
+                if git(repo, 'cat-file', '-e', f'{sha}^{{commit}}').code:
+                    git(repo, 'fetch', '-q', 'origin', sha)
+                ok = git(repo, 'merge-base', '--is-ancestor', tip, sha).code == 0 or test_kit_rebased_copy(repo, tip, sha)
             if ok:
                 return v(True, f"MR merged, tip in its head ({f'!{iid}' if iid else sha[:8]})")
-        n = _git(repo, 'rev-list', '--count', tip, '--not', '--exclude=origin/wip/*', '--remotes=origin').out.strip()
+        n = git(repo, 'rev-list', '--count', tip, '--not', '--exclude=origin/wip/*', '--remotes=origin').out.strip()
         return v(False, f'{n} commit(s) on no remote branch or MR' + (f' (upstream {up} gone)' if track == '[gone]' else ''))
     if track == '[gone]':
         return v(True, f'upstream {up} gone, tip on the host ({on})')
-    if (up and re.sub(r'^origin/', '', up) == branch) or _git(repo, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{branch}').out.strip():
+    if (up and re.sub(r'^origin/', '', up) == branch) or git(repo, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{branch}').out.strip():
         if tip in [str(x.get('sha') or '') for x in merged_mrs(repo, branch) or []]:
             return v(True, 'MR merged at its tip')
         return v(False, f'open: origin/{branch} not merged')
@@ -883,12 +879,12 @@ def _exclude_add(common, rels):
 def add_wt_root(rt):
     """Add-WtRoot: the worktree root exists, git-excluded in an outer repo."""
     os.makedirs(rt, exist_ok=True)
-    r = _git(rt, 'rev-parse', '--show-toplevel')
+    r = git(rt, 'rev-parse', '--show-toplevel')
     if r.code or not r.out.strip():
         return
     outer, full = _full(r.out.strip()), _full(rt)
     if full.lower().startswith(outer.lower()) and len(full) > len(outer):
-        _exclude_add(_git(outer, 'rev-parse', '--path-format=absolute', '--git-common-dir').out.strip(), ['/' + full[len(outer):].lstrip('\\/').replace('\\', '/') + '/'])
+        _exclude_add(git(outer, 'rev-parse', '--path-format=absolute', '--git-common-dir').out.strip(), ['/' + full[len(outer):].lstrip('\\/').replace('\\', '/') + '/'])
 
 
 def resolve_wt_repo(rr):
@@ -905,8 +901,8 @@ def resolve_wt_repo(rr):
 def wt_sync_skip(d, t):
     """Get-WtSyncSkip: the target touched none of this branch's files -> the skip line, else ''."""
     from crafty.lib.process_gates import get_step
-    th = _git(d, 'diff', '--name-only', f'HEAD...origin/{t}')
-    mine = _lines(_git(d, 'diff', '--name-only', f'origin/{t}...HEAD'))
+    th = git(d, 'diff', '--name-only', f'HEAD...origin/{t}')
+    mine = _lines(git(d, 'diff', '--name-only', f'origin/{t}...HEAD'))
     theirs = _lines(th)
     if th.code or not theirs or str(get_step('steps.policy.precheck.BEHIND')) != 'off' or str(host.repo_conf(_origin_name(d), 'mergeMethod', '') or '') == 'ff' \
             or any(x in mine for x in theirs):
@@ -950,7 +946,7 @@ def dep_source(rp, tg):
     cand = [str(x) for x in (cand if isinstance(cand, list) else [cand]) if x]
     if not cand and tg and tg not in (main_lines(rc.get('name')) or []):
         at = ''
-        for l in _lines(_git(rp, 'worktree', 'list', '--porcelain')):
+        for l in _lines(git(rp, 'worktree', 'list', '--porcelain')):
             if l.startswith('worktree '):
                 at = l[9:]
             elif l == f'branch refs/heads/{tg}':
@@ -1071,7 +1067,7 @@ def add_dep_links(path, srcs, target):
     def pick(sub):
         return next((s for s in srcs if osp.exists(osp.join(s, sub))), srcs[0])
     for e in [x for x in ld if x['dir'] != 'node_modules']:
-        for mk in [x for x in _lines(_git(path, 'ls-files', '--', *[y for m in e['markers'] for y in (m, f'*/{m}')])) if 'node_modules/' not in x]:
+        for mk in [x for x in _lines(git(path, 'ls-files', '--', *[y for m in e['markers'] for y in (m, f'*/{m}')])) if 'node_modules/' not in x]:
             rel = osp.dirname(mk) or '.'
             src = pick(osp.join(rel, e['dir']))
             fr, to = osp.normpath(osp.join(src, rel, e['dir'])), osp.normpath(osp.join(path, rel, e['dir']))
@@ -1080,7 +1076,7 @@ def add_dep_links(path, srcs, target):
                 made.append(to)
     if not any(x['dir'] == 'node_modules' for x in ld):
         return made
-    for pj in [x for x in _lines(_git(path, 'ls-files', '--', 'package.json', '*/package.json')) if 'node_modules/' not in x]:
+    for pj in [x for x in _lines(git(path, 'ls-files', '--', 'package.json', '*/package.json')) if 'node_modules/' not in x]:
         rel = osp.dirname(pj) or '.'
         src = pick(osp.join(rel, 'node_modules'))
         fr, to = osp.normpath(osp.join(src, rel, 'node_modules')), osp.normpath(osp.join(path, rel, 'node_modules'))
@@ -1106,8 +1102,8 @@ def wt_dirty(d):
     ig = _setting('commit.ignore', None)
     ig = ig if ig is not None else [r.get('ignore') for r in test_runners() or [] if isinstance(r, dict)]
     spec = [f':(glob){x}' for y in (ig if isinstance(ig, list) else [ig]) for x in (y if isinstance(y, list) else [y]) if x]
-    out_u = _lines(_git(d, 'ls-files', '-o', '--exclude-standard', '--', *spec)) if spec else []
-    st = _lines(_git(d, 'status', '--porcelain', *(['--untracked-files=all'] if out_u else [])))
+    out_u = _lines(git(d, 'ls-files', '-o', '--exclude-standard', '--', *spec)) if spec else []
+    st = _lines(git(d, 'status', '--porcelain', *(['--untracked-files=all'] if out_u else [])))
     return [x for x in st if _st_path(x).rstrip('/') not in mine and not (x.startswith('??') and _st_path(x) in out_u)]
 
 
@@ -1130,7 +1126,7 @@ def repo_dirs():
 def worktrees(repo):
     """Return git worktrees for repo as [{path, branch, head}] with forward slashes."""
     out, cur = [], None
-    for l in (_git(repo, 'worktree', 'list', '--porcelain').out or '').splitlines() + ['']:
+    for l in (git(repo, 'worktree', 'list', '--porcelain').out or '').splitlines() + ['']:
         if l.startswith('worktree '):
             cur = {'path': l[9:].replace('\\', '/'), 'branch': '', 'head': ''}
         elif not l.strip():
@@ -1279,7 +1275,7 @@ def slot_board_holder(l):
 # ---- lease: wt lease / pool slot allocation (o = parsed wt CLI namespace)
 def branch_refs(repo):
     """The local branches and what origin has now (a stale origin/<x> ref is not trusted), as refnames."""
-    return _lines(_git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads')) + [x.split('\t')[-1] for x in _lines(_git(repo, 'ls-remote', '--heads', 'origin'))]
+    return _lines(git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads')) + [x.split('\t')[-1] for x in _lines(git(repo, 'ls-remote', '--heads', 'origin'))]
 
 
 def new_branch_clash(repo, branch, refnames=None):
@@ -1360,13 +1356,13 @@ def wt_lease(o):
         o.agent = str((klog.who() or {}).get('agent') or '')
     if not (o.repo and o.branch):
         here = o.dir or os.getcwd()
-        top = _git(here, 'rev-parse', '--show-toplevel').out.strip()
-        cdir = _git(here, 'rev-parse', '--path-format=absolute', '--git-common-dir').out.strip()
+        top = git(here, 'rev-parse', '--show-toplevel').out.strip()
+        cdir = git(here, 'rev-parse', '--path-format=absolute', '--git-common-dir').out.strip()
         if top and cdir and not _same(top, osp.dirname(cdir)):   # a linked worktree, never the main checkout's branch
             wt_repo = osp.dirname(cdir)
             o.repo = o.repo or wt_repo
             if not o.branch and _same(resolve_wt_repo(o.repo), wt_repo):
-                o.branch = _git(here, 'branch', '--show-current').out.strip()
+                o.branch = git(here, 'branch', '--show-current').out.strip()
     if not o.branch and o.agent and o.repo:   # a re-lease: this agent's newest branch on this repo
         try:
             rl_last = osp.basename(resolve_wt_repo(o.repo))
@@ -1381,7 +1377,7 @@ def wt_lease(o):
                         if x.get('agent') == o.agent and x.get('branch') and str(x.get('name') or '').startswith(f'{rl_last}·'):
                             last = str(x['branch'])
             o.branch = last
-            if o.branch and not _git(resolve_wt_repo(o.repo), 'for-each-ref', '--count=1', f'refs/heads/{o.branch}', f'refs/remotes/origin/{o.branch}').out.strip():
+            if o.branch and not git(resolve_wt_repo(o.repo), 'for-each-ref', '--count=1', f'refs/heads/{o.branch}', f'refs/remotes/origin/{o.branch}').out.strip():
                 o.branch = ''   # merged and deleted: no default
             if o.branch:
                 print(f'default:  -Branch {o.branch} (your last lease on {rl_last}; pass -Branch for another)')
@@ -1399,12 +1395,12 @@ def wt_lease(o):
     if size < 1:
         raise WtError(f'wt lease: {checkout_name(repo)} has no pool (repos[].poolSize 0, or the kit itself): wt new')
     if not o.target:
-        o.target = resolve_target(checkout_name(repo), list(o.paths or [])) or re.sub(r'^origin/', '', _git(repo, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').out.strip())
+        o.target = resolve_target(checkout_name(repo), list(o.paths or [])) or re.sub(r'^origin/', '', git(repo, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').out.strip())
     if not o.target:
         raise WtError('wt lease: no target (repos[].target, origin/HEAD): pass -Target')
     g(repo, 'fetch', '-q', 'origin', o.target)
-    remote_branch = _git(repo, 'ls-remote', '--heads', 'origin', f'refs/heads/{o.branch}').out.strip()
-    local_branch = _git(repo, 'show-ref', '--verify', '--quiet', f'refs/heads/{o.branch}').code == 0
+    remote_branch = git(repo, 'ls-remote', '--heads', 'origin', f'refs/heads/{o.branch}').out.strip()
+    local_branch = git(repo, 'show-ref', '--verify', '--quiet', f'refs/heads/{o.branch}').code == 0
     if not local_branch and not remote_branch:   # a new branch: its name must not clash with a ref path, then wt new's prior-work gate
         refs = branch_refs(repo)
         clash = new_branch_clash(repo, o.branch, refs)
@@ -1417,8 +1413,8 @@ def wt_lease(o):
         if full:   # kitty-fix-18: a cut-off copy of an existing branch (its MR open) is that branch, leased as is
             print(f"branch:   {full} (the one existing branch '{o.branch}' starts: leased as is)")
             o.branch, bad = full, ''
-            remote_branch = _git(repo, 'ls-remote', '--heads', 'origin', f'refs/heads/{o.branch}').out.strip()
-            local_branch = _git(repo, 'show-ref', '--verify', '--quiet', f'refs/heads/{o.branch}').code == 0
+            remote_branch = git(repo, 'ls-remote', '--heads', 'origin', f'refs/heads/{o.branch}').out.strip()
+            local_branch = git(repo, 'show-ref', '--verify', '--quiet', f'refs/heads/{o.branch}').code == 0
         if bad:
             raise WtError(f"wt lease: new branch '{o.branch}' is off the naming standard ({bad}): -Task <id> names it, no -Branch re-leases your last one; "
                           "a branch outside it on purpose: -Override '<why>'")
@@ -1493,7 +1489,7 @@ def wt_lease(o):
                     if wt_dirty(s['path']):
                         continue
                     if s['branch']:
-                        _git(s['path'], 'switch', '-q', '--detach')
+                        git(s['path'], 'switch', '-q', '--detach')
                         set_meta(s['path'], 'lastbranch', s['branch'])
                         s['branch'] = ''
                     os.remove(s['file'])
@@ -1561,28 +1557,28 @@ def wt_lease(o):
             set_meta(p, 'slot', got['n'])
             print(f"new slot {got['name']} (pool {len(slots(repo))}/{size}): {p}")
         else:
-            cur, h0 = _git(p, 'branch', '--show-current').out.strip(), _git(p, 'rev-parse', 'HEAD').out.strip()
+            cur, h0 = git(p, 'branch', '--show-current').out.strip(), git(p, 'rev-parse', 'HEAD').out.strip()
         if cur != o.branch:
             if cur:
-                _git(p, 'switch', '-q', '--detach')
+                git(p, 'switch', '-q', '--detach')
             at = ''
             if local_branch and h0:   # already on the branch's commit, no worktree has it: HEAD re-pointed (no index rewrite)
-                sg, cg = git_dir(p), _git(p, 'rev-parse', '--path-format=absolute', '--git-common-dir').out.strip()
+                sg, cg = git_dir(p), git(p, 'rev-parse', '--path-format=absolute', '--git-common-dir').out.strip()
                 import glob as _glob
                 op = any(osp.exists(osp.join(sg, x)) for x in ('MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'BISECT_LOG')) or any(
                     open(f, encoding='utf-8', errors='replace').read().strip() == f'refs/heads/{o.branch}'
                     for f in _glob.glob(osp.join(cg, 'rebase-*', 'head-name')) + _glob.glob(osp.join(cg, 'worktrees', '*', 'rebase-*', 'head-name')))
                 if not op:
-                    at = _git(p, 'for-each-ref', '--format=%(objectname) %(worktreepath)', f'refs/heads/{o.branch}').out.strip()
+                    at = git(p, 'for-each-ref', '--format=%(objectname) %(worktreepath)', f'refs/heads/{o.branch}').out.strip()
             if at and at == h0:
-                sw = _git(p, 'symbolic-ref', '-m', f'checkout: moving from {h0} to {o.branch}', 'HEAD', f'refs/heads/{o.branch}')
+                sw = git(p, 'symbolic-ref', '-m', f'checkout: moving from {h0} to {o.branch}', 'HEAD', f'refs/heads/{o.branch}')
             elif local_branch:
-                sw = _git(p, 'switch', '-q', o.branch)
+                sw = git(p, 'switch', '-q', o.branch)
             elif remote_branch:
                 g(repo, 'fetch', '-q', 'origin', o.branch)
-                sw = _git(p, 'switch', '-q', '-c', o.branch, '--track', f'origin/{o.branch}')
+                sw = git(p, 'switch', '-q', '-c', o.branch, '--track', f'origin/{o.branch}')
             else:
-                sw = _git(p, 'switch', '-q', '--no-track', '-c', o.branch, f'origin/{o.target}')
+                sw = git(p, 'switch', '-q', '--no-track', '-c', o.branch, f'origin/{o.target}')
             if sw.code:
                 said = ' '.join(f'{sw.out or ""} {sw.err or ""}'.split())
                 m = re.search(r"already (?:checked out|used by worktree) at '(?P<w>[^']+)'", said)
@@ -1625,8 +1621,8 @@ def wt_lease(o):
     if o.scope:
         print(f'area:     {o.scope} (wt commit, devtools.py mr / merge refuse files outside)')
     if h0:
-        gone = len(_lines(_git(p, 'diff', '--name-only', '--diff-filter=D', h0, 'HEAD')))
-        print(f"files:    {len(_lines(_git(p, 'diff', '--name-only', h0, 'HEAD')))} changed by the switch, not {len(_lines(_git(p, 'ls-files')))} written by a fresh worktree"
+        gone = len(_lines(git(p, 'diff', '--name-only', '--diff-filter=D', h0, 'HEAD')))
+        print(f"files:    {len(_lines(git(p, 'diff', '--name-only', h0, 'HEAD')))} changed by the switch, not {len(_lines(git(p, 'ls-files')))} written by a fresh worktree"
               + (f'; {gone} deleted: their build outputs may linger in ignored folders' if gone else ''))
     for x in dep_out:
         print(x)
@@ -1635,22 +1631,22 @@ def wt_lease(o):
 # ---- release: wt release
 def save_wip_patch(path, branch, refused):
     """Save-WtWipPatch: the staged work -> <wip-patches>/<branch>~<head>[-n].patch, tree back to HEAD -> (reason the slot stays parked | '', patch)."""
-    hd = _git(path, 'rev-parse', '--short=12', 'HEAD').out.strip()
+    hd = git(path, 'rev-parse', '--short=12', 'HEAD').out.strip()
     base = osp.join(paths.kit_path('wip-patches', create=True), f"{re.sub(r'[^\w.-]', '_', branch)}~{hd}")
     pf = f'{base}.patch'
     for tie in range(2, 10000):
         if not osp.exists(pf):
             break
         pf = f'{base}-{tie}.patch'
-    if _git(path, 'diff', '--cached', '--binary', f'--output={pf}').code or not osp.exists(pf) or not osp.getsize(pf):
-        _git(path, 'reset', '-q')
+    if git(path, 'diff', '--cached', '--binary', f'--output={pf}').code or not osp.exists(pf) or not osp.getsize(pf):
+        git(path, 'reset', '-q')
         with contextlib.suppress(OSError):
             os.remove(pf)
         return f'{refused}; patch not written', ''
-    if _git(path, 'apply', '--check', '-R', '--cached', pf).code:
-        _git(path, 'reset', '-q')
+    if git(path, 'apply', '--check', '-R', '--cached', pf).code:
+        git(path, 'reset', '-q')
         return f'{refused}; patch {pf} does not reverse-apply: files kept', ''
-    _git(path, 'reset', '-q', '--hard', 'HEAD')
+    git(path, 'reset', '-q', '--hard', 'HEAD')
     return '', pf
 
 
@@ -1706,14 +1702,14 @@ def wt_release(o):
             write_lease_log('release', 'slot', slot, x, f'{why} (folder gone)')
             print(f'released {slot}: its folder is gone')
             continue
-        br, dirty = _git(p, 'branch', '--show-current').out.strip(), wt_dirty(p)
+        br, dirty = git(p, 'branch', '--show-current').out.strip(), wt_dirty(p)
         # pool.wipRestore: tracked files a test run rewrites (fixtures, reports) are restored, never WIP-committed (retro 1709)
         gen = [d for d in dirty if 'M' in d[:2] and any(fnmatch.fnmatchcase(_st_target(d).lower(), r) for r in restore)]
         for d in gen:
-            _git(p, 'checkout', '-q', 'HEAD', '--', _st_target(d))
+            git(p, 'checkout', '-q', 'HEAD', '--', _st_target(d))
         if gen:
             dirty = wt_dirty(p)
-        dirty = [y for d in dirty for y in ([f'?? {u}' for u in _lines(_git(p, '-c', 'core.quotepath=off', 'ls-files', '-o', '--exclude-standard', '--', _st_path(d)))]
+        dirty = [y for d in dirty for y in ([f'?? {u}' for u in _lines(git(p, '-c', 'core.quotepath=off', 'ls-files', '-o', '--exclude-standard', '--', _st_path(d)))]
                                             if d.startswith('??') and d.rstrip('"').endswith('/') else [d])]   # an untracked folder: its files
         secret = [d for d in dirty if d.startswith('??') and _secret_named(osp.basename(_st_path(d)), sk)]
         if secret:
@@ -1722,10 +1718,10 @@ def wt_release(o):
         if dirty:   # never lost: a WIP commit on its branch (hooks run), else a patch file, else parked for that branch
             said, wpf = 'uncommitted files on a detached HEAD', ''
             if br:
-                _git(p, 'add', '-A', '--', *[_st_target(d) for d in dirty])
+                git(p, 'add', '-A', '--', *[_st_target(d) for d in dirty])
                 cev = set_commit_env()
                 try:
-                    r = _git(p, 'commit', '-q', '-m', f'wip: {slot} released with uncommitted work ({why})')
+                    r = git(p, 'commit', '-q', '-m', f'wip: {slot} released with uncommitted work ({why})')
                 finally:
                     restore_commit_env(cev)
                 said, wpf = save_wip_patch(p, br, f"WIP commit refused (exit {r.code}) {' '.join(((r.out or '') + chr(10) + (r.err or '')).split(chr(10)))}".strip()) if r.code else ('', '')
@@ -1738,7 +1734,7 @@ def wt_release(o):
                 continue
             print(f'{slot}: uncommitted work ' + (f'saved to {wpf} (hooks refused the WIP commit; wt lease -Branch {br} prints how to apply it)' if wpf else f'committed on {br} as a WIP commit'))
         if br:   # HEAD stays: no file written
-            _git(p, 'switch', '-q', '--detach')
+            git(p, 'switch', '-q', '--detach')
             set_meta(p, 'lastbranch', br)
         scf = osp.join(git_dir(p), 'claude-scope')
         if osp.exists(scf):
@@ -1748,7 +1744,7 @@ def wt_release(o):
             try:
                 bv = branch_verdict(str(x.get('repo') or ''), br, {}, idle_hours=0)
                 if bv['delete']:
-                    _git(str(x['repo']), 'branch', '-D', br)
+                    git(str(x['repo']), 'branch', '-D', br)
                     sn = remove_wip_snapshot(str(x['repo']), br, 'merged')
                     bn = f"; branch {br} deleted ({bv['why']})" + (f'; {sn}' if sn else '')
                 else:
@@ -1825,20 +1821,20 @@ def sync_repo(repo, dry_run=False):
     from _kit.proc import pid_start
     rl = osp.basename(_full(repo))
     r = {'repo': rl, 'at': paths.kit_stamp(), 'ff': [], 'diverged': [], 'dirty': [], 'pruned': [], 'warmed': [], 'maint': False, 'err': ''}
-    fh = _git(repo, 'rev-parse', '--path-format=absolute', '--git-path', 'FETCH_HEAD').out.strip() if dry_run else ''
+    fh = git(repo, 'rev-parse', '--path-format=absolute', '--git-path', 'FETCH_HEAD').out.strip() if dry_run else ''
     fresh = bool(dry_run and fh and osp.exists(fh) and (time.time() - _mtime(fh)) / 60 < params.num('pool.fetchFreshMinutes'))   # a preview reuses a fetch
     if not fresh:
-        fo = _git(repo, 'fetch', '-q', '--prune', 'origin')
+        fo = git(repo, 'fetch', '-q', '--prune', 'origin')
         if fo.code:
             r['err'] = f'fetch failed: {_last(fo)}'
             return r
-    tgt = str(host.repo_conf(checkout_name(repo), 'target', '') or '') or re.sub(r'^origin/', '', _git(repo, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').out.strip())
+    tgt = str(host.repo_conf(checkout_name(repo), 'target', '') or '') or re.sub(r'^origin/', '', git(repo, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').out.strip())
     keep_rx, at, busy = keep_branch_rx(repo), {}, {}   # busy: a leased slot or a rebase in progress
     leased = [s['path'].replace('\\', '/').lower() for s in slots(repo) if read_slot_lease(s['file'])]
     for w in worktrees(repo):
         wb = w['branch']
         if not wb:   # a rebase shows detached
-            hn = _git(w['path'], 'rev-parse', '--git-path', 'rebase-merge/head-name').out.strip()
+            hn = git(w['path'], 'rev-parse', '--git-path', 'rebase-merge/head-name').out.strip()
             hp = hn if not hn or osp.isabs(hn) else osp.join(w['path'], hn)
             if hn and osp.exists(hp):
                 with open(hp, encoding='utf-8', errors='replace') as h:
@@ -1848,7 +1844,7 @@ def sync_repo(repo, dry_run=False):
             at[wb] = w['path']
             if w['path'].replace('\\', '/').lower() in leased:
                 busy[wb] = 'leased slot'
-    for ln in _lines(_git(repo, 'for-each-ref', '--format=%(refname:short)|%(upstream:short)|%(upstream:track)', 'refs/heads')):
+    for ln in _lines(git(repo, 'for-each-ref', '--format=%(refname:short)|%(upstream:short)|%(upstream:track)', 'refs/heads')):
         b, u, tr = (ln.split('|', 2) + ['', ''])[:3]
         wd = at.get(b)
         if b.startswith(('lane/', 'localenv/')):   # a lane's branch = target + test merges, rebuilt at its next build
@@ -1858,15 +1854,15 @@ def sync_repo(repo, dry_run=False):
                     r['diverged'].append(f"{b} kept: {bk['err']}")
                     continue
                 if not dry_run:
-                    _git(repo, 'branch', '-D', b)
+                    git(repo, 'branch', '-D', b)
                 r['pruned'].append(f"{b} (lane branch, no worktree" + (f"; {bk['n']} commit(s) on no remote kept as tag {bk['tag']}" if bk['n'] else '') + ')')
             continue
         if not u:
             continue
         if tr == '[gone]':
-            if not wd and not re.search(keep_rx, b, re.I) and tgt and not _git(repo, 'merge-base', '--is-ancestor', f'refs/heads/{b}', f'origin/{tgt}').code:
+            if not wd and not re.search(keep_rx, b, re.I) and tgt and not git(repo, 'merge-base', '--is-ancestor', f'refs/heads/{b}', f'origin/{tgt}').code:
                 if not dry_run:
-                    _git(repo, 'branch', '-D', b)
+                    git(repo, 'branch', '-D', b)
                 r['pruned'].append(f'{b} (upstream gone, merged into {tgt})')
             continue
         m = re.search(r'behind (\d+)', tr)
@@ -1880,15 +1876,15 @@ def sync_repo(repo, dry_run=False):
             r['dirty'].append(f'{b} behind {bh} ({busy[b]})')
             continue
         if wd:
-            if _lines(_git(wd, 'status', '--porcelain', '--untracked-files=no')):
+            if _lines(git(wd, 'status', '--porcelain', '--untracked-files=no')):
                 r['dirty'].append(f'{b} behind {bh} ({wd})')
                 continue
-            if not dry_run and _git(wd, 'merge', '-q', '--ff-only', f'refs/remotes/{u}').code:
+            if not dry_run and git(wd, 'merge', '-q', '--ff-only', f'refs/remotes/{u}').code:
                 r['diverged'].append(f'{b} ff failed')
                 continue
         elif not dry_run:
-            old = _git(repo, 'rev-parse', f'refs/heads/{b}').out.strip()
-            if _git(repo, 'update-ref', f'refs/heads/{b}', f'refs/remotes/{u}', old).code:
+            old = git(repo, 'rev-parse', f'refs/heads/{b}').out.strip()
+            if git(repo, 'update-ref', f'refs/heads/{b}', f'refs/remotes/{u}', old).code:
                 r['diverged'].append(f'{b} update failed')
                 continue
         r['ff'].append(f'{b} +{bh}')
@@ -1906,8 +1902,8 @@ def sync_repo(repo, dry_run=False):
             if not ds or not tgt:
                 continue
             with locked(pl):
-                ok = not (read_slot_lease(ds['file']) or _git(ds['path'], 'branch', '--show-current').out.strip() or wt_dirty(ds['path'])) \
-                    and not _git(ds['path'], 'merge-base', '--is-ancestor', 'HEAD', f'origin/{tgt}').code
+                ok = not (read_slot_lease(ds['file']) or git(ds['path'], 'branch', '--show-current').out.strip() or wt_dirty(ds['path'])) \
+                    and not git(ds['path'], 'merge-base', '--is-ancestor', 'HEAD', f'origin/{tgt}').code
                 if ok:
                     write_atomic(ds['file'], _dump({'slot': ds['name'], 'n': ds['n'], 'repo': repo, 'creating': True, **new_lease('wt-sync')}))
             if not ok:
@@ -1927,7 +1923,7 @@ def sync_repo(repo, dry_run=False):
                 pool_usage(repo, size, warm, [], shrunk=True)
             break
     if size > 0 and tgt and not dry_run:
-        tsha = _git(repo, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{tgt}').out.strip()
+        tsha = git(repo, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{tgt}').out.strip()
         for s in slots(repo):   # idle: at the target, no stale branch; the lock per slot
             try:
                 with open(osp.join(s['gitDir'], 'HEAD'), encoding='utf-8', errors='replace') as h:
@@ -1936,11 +1932,11 @@ def sync_repo(repo, dry_run=False):
             except OSError:
                 pass
             with locked(pl):
-                if not read_slot_lease(s['file']) and not _git(s['path'], 'branch', '--show-current').out.strip() and not _lines(_git(s['path'], 'status', '--porcelain', '--untracked-files=no')):
-                    if _git(s['path'], 'merge-base', '--is-ancestor', 'HEAD', f'origin/{tgt}').code:
+                if not read_slot_lease(s['file']) and not git(s['path'], 'branch', '--show-current').out.strip() and not _lines(git(s['path'], 'status', '--porcelain', '--untracked-files=no')):
+                    if git(s['path'], 'merge-base', '--is-ancestor', 'HEAD', f'origin/{tgt}').code:
                         r['dirty'].append(f"{s['name']} holds commits on no branch")   # never strand commits
                     else:
-                        _git(s['path'], 'checkout', '-q', '--detach', f'origin/{tgt}')
+                        git(s['path'], 'checkout', '-q', '--detach', f'origin/{tgt}')
         for _ in range(size):   # one warm slot at a time: reserved under the lock (a creating lease), made outside it
             mk = None
             with locked(pl):
@@ -1960,7 +1956,7 @@ def sync_repo(repo, dry_run=False):
                     r['err'] = f"{mk['p']} exists but is no slot"
                     break
                 add_wt_root(osp.dirname(mk['p']))
-                if _git(repo, 'worktree', 'add', '-q', '--detach', mk['p'], f'origin/{tgt}').code:
+                if git(repo, 'worktree', 'add', '-q', '--detach', mk['p'], f'origin/{tgt}').code:
                     r['err'] = f"warm slot {mk['n']} failed"
                     break
                 set_meta(mk['p'], 'slot', mk['n'])
@@ -1971,9 +1967,9 @@ def sync_repo(repo, dry_run=False):
     # the gc kit git skips: at most once a sync, only with no slot of this repo leased (maintenance.auto=false in the repo, gc only
     # here); a maintenance.lock a dead run left (> 12 h) is removed; Windows git cannot detach: its own hidden process
     if not dry_run:
-        if _git(repo, 'config', '--local', '--get', 'maintenance.auto').out.strip() != 'false':
-            _git(repo, 'config', '--local', 'maintenance.auto', 'false')
-        ml = osp.join(_git(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir').out.strip(), 'objects', 'maintenance.lock')
+        if git(repo, 'config', '--local', '--get', 'maintenance.auto').out.strip() != 'false':
+            git(repo, 'config', '--local', 'maintenance.auto', 'false')
+        ml = osp.join(git(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir').out.strip(), 'objects', 'maintenance.lock')
         if osp.exists(ml) and _mtime(ml) < time.time() - 12 * 3600:
             with contextlib.suppress(OSError):
                 os.remove(ml)
@@ -1989,7 +1985,7 @@ def sync_repo(repo, dry_run=False):
                 except OSError:
                     r['maint'] = False
             else:
-                r['maint'] = _git(repo, 'maintenance', 'run', '--auto', '--quiet', '--detach').code == 0
+                r['maint'] = git(repo, 'maintenance', 'run', '--auto', '--quiet', '--detach').code == 0
     if not dry_run:
         sd = osp.join(sdir, 'sync')
         os.makedirs(sd, exist_ok=True)
@@ -2054,10 +2050,10 @@ def wt_pool(o):
                     pd = osp.join(paths.kit_path('wt-slots', create=True), 'patches')
                     os.makedirs(pd, exist_ok=True)
                     pf = osp.join(pd, f"{_new_name('patch', osp.basename(d), pd, 40)}.patch")   # patch-<slot leaf>, a tie -2
-                    if _git(d, 'diff', 'HEAD', '--binary', f'--output={pf}').code or not osp.exists(pf) or not osp.getsize(pf):
+                    if git(d, 'diff', 'HEAD', '--binary', f'--output={pf}').code or not osp.exists(pf) or not osp.getsize(pf):
                         print(f'keep  {label}: uncommitted files (patch failed)')
                         continue
-                    if _git(d, 'checkout', '-q', 'HEAD', '--', '.').code:
+                    if git(d, 'checkout', '-q', 'HEAD', '--', '.').code:
                         print(f'keep  {label}: uncommitted files (reset failed; patch {pf})')
                         continue
                     print(f'patched  {label}: {len(dt_)} edited file(s) saved to {pf}')
@@ -2066,7 +2062,7 @@ def wt_pool(o):
                         print(f"keep  {label}: {bv['why']}")
                         continue
                     gw = bv['why']
-                elif not _git(d, 'for-each-ref', '--contains', w['head'], '--count=1', '--format=%(refname)', 'refs/remotes/origin').out.strip():
+                elif not git(d, 'for-each-ref', '--contains', w['head'], '--count=1', '--format=%(refname)', 'refs/remotes/origin').out.strip():
                     print(f'keep  {label}: detached HEAD on no remote branch')
                     continue
                 else:
@@ -2153,10 +2149,10 @@ def leftover_verdict(d, repo_list):
         if rel.startswith((rtl, stl)):
             continue
         if repo and '.local.' not in osp.basename(f).lower():
-            if _git(repo, 'check-ignore', '-q', '--no-index', '--', rel).code == 0:
+            if git(repo, 'check-ignore', '-q', '--no-index', '--', rel).code == 0:
                 continue
-            h = _git(repo, 'hash-object', f'--path={rel}', '--', f).out.strip()
-            if h and _git(repo, 'cat-file', '-e', f'{h}^{{blob}}').code == 0:
+            h = git(repo, 'hash-object', f'--path={rel}', '--', f).out.strip()
+            if h and git(repo, 'cat-file', '-e', f'{h}^{{blob}}').code == 0:
                 continue
         left.append(rel)
     if left:
@@ -2247,7 +2243,7 @@ def kit_sweep(roots, idle_hours=2.0, dry_run=False):
             if test_slot_dir(d):   # pool slots stay (wt release frees them; supervise reaps their leases)
                 continue
             if key not in reg and osp.exists(osp.join(d, '.git')):   # a submodule's common dir is no checkout
-                add_repo(re.sub(r'^worktree ', '', (_lines(_git(d, 'worktree', 'list', '--porcelain')) or [''])[0]))
+                add_repo(re.sub(r'^worktree ', '', (_lines(git(d, 'worktree', 'list', '--porcelain')) or [''])[0]))
             nf = [f for f in _walk_files(d, depth=3) if not re.search(r'[\\/](node_modules|\.git|target|build)[\\/]', f)]
             newest = max((ftime(f) for f in nf), default=None)
             idle_h = (now - (newest or ftime(d))).total_seconds() / 3600   # no file (a skeleton): the folder's own time
@@ -2273,13 +2269,13 @@ def kit_sweep(roots, idle_hours=2.0, dry_run=False):
                     except Exception as e:
                         act(0, 'FAILED leftover folder', f'{d}: {e}')
                 continue
-            br = _git(d, 'rev-parse', '--abbrev-ref', 'HEAD').out.strip()
+            br = git(d, 'rev-parse', '--abbrev-ref', 'HEAD').out.strip()
             br = '' if br == 'HEAD' else br
             if not ctx[rp].get('keep'):
                 ctx[rp]['keep'] = keep_branch_rx(rp)
             if br and re.search(ctx[rp]['keep'], br, re.I):   # env / default worktrees: their owners'
                 continue
-            if _lines(_git(d, 'status', '--porcelain')):
+            if _lines(git(d, 'status', '--porcelain')):
                 keep(d + (f' ({br})' if br else ''), 'uncommitted files')
                 if old:
                     notes.append(f'worktree {d} ({br}): uncommitted files, idle {int(idle_h / 24)} d: kept (never deleted; commit or remove it by hand)')
@@ -2303,12 +2299,12 @@ def kit_sweep(roots, idle_hours=2.0, dry_run=False):
                     keep(f'{d} ({br})', bv['why'])
                     why = None
             else:
-                hd = _git(d, 'rev-parse', 'HEAD').out.strip()
+                hd = git(d, 'rev-parse', 'HEAD').out.strip()
                 dep = [x['dir'] for x in dep_link_defaults() if osp.exists(osp.join(d, x['dir'])) and not _is_link(osp.join(d, x['dir'])) and not osp.exists(osp.join(d, x['dir'], '.kit-farm.json'))]
                 if dep:
                     keep(d, f"detached, its own {' + '.join(dep)} install (a dependency store)")
                     why = None
-                elif idle_h >= 24 and _git(d, 'for-each-ref', '--contains', hd, '--count=1', '--format=%(refname)', 'refs/remotes/origin').out.strip():
+                elif idle_h >= 24 and git(d, 'for-each-ref', '--contains', hd, '--count=1', '--format=%(refname)', 'refs/remotes/origin').out.strip():
                     why = 'detached HEAD on the host'
                 else:
                     keep(d, 'detached: HEAD on no remote branch, or idle < 24 h')
@@ -2325,14 +2321,14 @@ def kit_sweep(roots, idle_hours=2.0, dry_run=False):
     counts = []
     for rp in list(ctx):
         leaf = osp.basename(_full(rp))
-        pr = [x for x in ((lambda r: (r.out or '') + '\n' + (r.err or ''))(_git(rp, 'worktree', 'prune', '-n', '-v'))).splitlines() if x.strip()]
+        pr = [x for x in ((lambda r: (r.out or '') + '\n' + (r.err or ''))(git(rp, 'worktree', 'prune', '-n', '-v'))).splitlines() if x.strip()]
         if pr:
             act(0, 'worktree record of a missing folder pruned', f'{len(pr)} in {leaf}')
             if not dry_run:
-                _git(rp, 'worktree', 'prune')
+                git(rp, 'worktree', 'prune')
         ctx[rp].update(out=None, refs=None, merged=None)
         dels, kept_n = 0, 0
-        brs = _lines(_git(rp, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'))
+        brs = _lines(git(rp, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'))
         if not git_fetch(rp):
             notes.append(f'git fetch failed in {rp}: its branches not swept')
             brs = []
@@ -2342,11 +2338,11 @@ def kit_sweep(roots, idle_hours=2.0, dry_run=False):
                 dels += 1
                 act(0, f"local branch: {cat(bv['why'])}", f"{b} in {leaf}: {bv['why']}")
                 if not dry_run:
-                    _git(rp, 'branch', '-D', b)
+                    git(rp, 'branch', '-D', b)
             elif not re.match(r'^(protected|checked out)', bv['why'], re.I):
                 kept_n += 1
                 keep(f'{b} in {leaf}', bv['why'])
-        counts.append({'repo': leaf, 'branches': len(_lines(_git(rp, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'))),
+        counts.append({'repo': leaf, 'branches': len(_lines(git(rp, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'))),
                        'worktrees': max(0, len(worktrees(rp)) - 1), 'removable': dels if dry_run else 0, 'kept': kept_n})
     write_atomic(paths.kit_path('repo-sweep', create=True), json.dumps({'at': paths.kit_stamp('stored', now), 'dryRun': bool(dry_run), 'repos': counts}, indent=2),
                  volatile=r'"at":\s*"[^"]*"')
@@ -2393,7 +2389,7 @@ def agent_progress_at(entry, step, now=None):
                 p = osp.join(w, f[3:])
                 if osp.isfile(p):
                     at.append(ft(p))
-            hl = _git(w, 'rev-parse', '--path-format=absolute', '--git-path', 'logs/HEAD').out.strip()
+            hl = git(w, 'rev-parse', '--path-format=absolute', '--git-path', 'logs/HEAD').out.strip()
             if hl and osp.isfile(hl):   # a commit or checkout
                 at.append(ft(hl))
         rd = osp.join(paths.kit_path('qa-runs'), str(entry['run'])) if entry.get('run') else ''

@@ -9,8 +9,8 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L26-80 helpers · L82-251 new · L253-272 shared · L274-393 rename · L395-452 remove · L455-518 bundle · L520-702 refs ·
-  L705-835 port lint (audit S6)
+Sections: L26-77 helpers · L79-248 new · L250-269 shared · L271-390 rename · L392-449 remove · L452-515 bundle · L517-699 refs ·
+  L702-832 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
@@ -23,10 +23,7 @@ if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here
 
 TODO = 'TODO(new)'
 
-# ---- helpers: git, manifest edits, stubs
-def _git(kit, *a):
-    return proc.git(kit, *a)
-
+# ---- helpers: manifest edits, stubs
 def _edit_manifest(kit, change):
     p = osp.join(kit, PATHS_JSON)
     raw = read(p)
@@ -307,7 +304,7 @@ def _rename_id(kit, kind, old, new):
                     fh.write(json.dumps(d, indent=2, ensure_ascii=False) + '\n')
                 if p == loc:
                     print(f'migrated {osp.basename(loc)}: {old} -> {new}')
-        for ln in _git(kit, 'grep', '-n', '-w', po[-1], '--', '*.py', '*.js').out.splitlines()[:20]:
+        for ln in proc.git(kit, 'grep', '-n', '-w', po[-1], '--', '*.py', '*.js').out.splitlines()[:20]:
             if old not in ln:
                 print(f'WARN nested read? {ln[:160]} (renamed only dotted {old}: check by hand)')
     rx = re.compile(r'(?<![\w.-])' + re.escape(old) + r'(?![\w-]|\.\w)')
@@ -346,7 +343,7 @@ def cmd_rename(a):
     src, dst = PART_PATH[kind].format(old), PART_PATH[kind].format(new)
     if not osp.exists(osp.join(kit, src)) or osp.exists(osp.join(kit, dst)):
         sys.exit(f'kitbag rename: {src} must exist and {dst} must not')
-    r = _git(kit, 'mv', src, dst)
+    r = proc.git(kit, 'mv', src, dst)
     if r.code:   # a part not committed yet (just made by new): a plain move
         try:
             shutil.move(osp.join(kit, src), osp.join(kit, dst))
@@ -404,7 +401,7 @@ def cmd_remove(a):
         sys.exit(f'kitbag remove: not a part name: {bad_names(a[1:2])}')
     kind, name = a[0], a[1]
     if kind in PART_PATH:
-        r = _git(kit, 'rm', '-rqf', PART_PATH[kind].format(name))
+        r = proc.git(kit, 'rm', '-rqf', PART_PATH[kind].format(name))
         if r.code:   # not committed yet: delete it from disk
             p = osp.join(kit, PART_PATH[kind].format(name))
             if not osp.exists(p):
@@ -462,7 +459,7 @@ def bundle_sources(kit, files=None):
     """{workflows/<name>.js: [its sources in natural name order]; a one-file workflow with a shared section: []} (files: the kit's
     files, else git's tracked + untracked, not ignored)."""
     if files is None:   # lint's set: an ignored *.local.js or scratch file never lands in the published bundle
-        files = _git(kit, 'ls-files', '-co', '--exclude-standard', '--', 'workflows').out.split('\n')
+        files = proc.git(kit, 'ls-files', '-co', '--exclude-standard', '--', 'workflows').out.split('\n')
     out, natural = {}, lambda f: [int(x) if x.isdigit() else x for x in re.split(r'(\d+)', f)]   # p2 before p10
     for f in sorted((x for x in files if BUNDLE_SRC.match(x)), key=natural):
         out.setdefault(f'workflows/{BUNDLE_SRC.match(f).group(1)}.js', []).append(f)
@@ -598,7 +595,7 @@ def ref_files(root, m, local=False):
     local: also the git-ignored ones (*.local.*, localOnly paths) and a nested repo's files (the org layer org/)."""
     fs = list(tracked(root))
     if local:
-        ign = _git(root, 'ls-files', '-o', '-i', '--exclude-standard', '--directory').out.splitlines()
+        ign = proc.git(root, 'ls-files', '-o', '-i', '--exclude-standard', '--directory').out.splitlines()
         for f in ign:
             if f.startswith(('.runtime/', '.state/', '.git/')) or 'node_modules' in f:   # runtime output and history: never rewritten
                 continue
@@ -640,7 +637,7 @@ def cmd_refs(a):
     files = [osp.abspath(p) for p in flags['--path'].split(',')] if flags.get('--path') else ref_files(root, m, '--apply' not in flags or '--local' in flags)
     kinds, unmapped, missing, edits = defaultdict(lambda: [0, 0, 0]), [], set(), []
     hints = {osp.basename(s): h for s, h in (m.get('hints') or {}).items()}
-    have = {f for r in flags['--ref'].split(',') for f in _git(kit, 'ls-tree', '-r', '--name-only', r).out.splitlines()} if flags.get('--ref') else None
+    have = {f for r in flags['--ref'].split(',') for f in proc.git(kit, 'ls-tree', '-r', '--name-only', r).out.splitlines()} if flags.get('--ref') else None
     pub = set(tracked(root))   # a git-ignored file's lines are never printed (a *.local.* value may be a secret)
     for f in files:
         p = f if osp.isabs(f) else osp.join(root, f)

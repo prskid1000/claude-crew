@@ -11,10 +11,10 @@ from _kit.config import setting, split_list
 from _kit.gate import free_gb
 from _kit.jsonio import dumps, locked, read_json, read_text, write_atomic
 from _kit.paths import kit_path
-from _kit.proc import run_exe
+from _kit.proc import git, git_out, run_exe
 
 from .app_kinds import app_prebuild
-from .build import _gate_run, _git, _java_major, _out, _update
+from .build import _gate_run, _java_major, _update
 from .common import (IS_MAC, IS_WIN, Throw, as_list, copy_file, exe, exe_all, exe_name, gate, now_s, num, props, say, start_detached,
                      stop_proc, swarm, swarm_lines, sys_procs, throws, warn)
 from .config import PHONE_GB, emu_procs, lane_names as _names, lane_serial, lane_up, simctl as _simctl, snapshot_flag, swarm_config
@@ -208,20 +208,20 @@ def build(*, app_dir: str = None, task='', build_args: str = None, clean: bool =
         android = app_dir
     else:
         raise Throw(f"no {gw} in {app_dir} or {osp.join(app_dir, 'android')}")
-    branch = _out(app_dir, 'rev-parse', '--abbrev-ref', 'HEAD')
-    dirty = len([x for x in _git(app_dir, 'status', '--porcelain', '--', '.').out.splitlines() if x])
+    branch = git_out(app_dir, 'rev-parse', '--abbrev-ref', 'HEAD')
+    dirty = len([x for x in git(app_dir, 'status', '--porcelain', '--', '.').out.splitlines() if x])
     # app.apk feeds every lane: refuse a stale or other branch
     publishes = not local and (not app_dir_given or shared)
     if publishes and not any_branch and branch != 'HEAD':
-        if _out(app_dir, 'for-each-ref', '--format=%(upstream:track)', f'refs/heads/{branch}') == '[gone]':
+        if git_out(app_dir, 'for-each-ref', '--format=%(upstream:track)', f'refs/heads/{branch}') == '[gone]':
             raise Throw(f"{app_dir} is on '{branch}', gone from origin (merged): the lane app would miss newer merges. Switch it, or build a worktree with -AppDir <wt> -Shared (-AnyBranch overrides)")
     if not no_update and branch != 'HEAD':   # test the branch as merged
         _update(c, app_dir, branch, dirty)
     if publishes and not any_branch and app.get('branch'):
-        _git(app_dir, 'fetch', '-q', 'origin', str(app['branch']), timeout=300)
-        if _git(app_dir, 'merge-base', '--is-ancestor', f"origin/{app['branch']}", 'HEAD').code:
+        git(app_dir, 'fetch', '-q', 'origin', str(app['branch']), timeout=300)
+        if git(app_dir, 'merge-base', '--is-ancestor', f"origin/{app['branch']}", 'HEAD').code:
             raise Throw(f"{app_dir} ('{branch}') lacks origin/{app['branch']} (app.branch): the lane app would miss merged fixes. Switch it, or build a worktree with -AppDir <wt> -Shared (-AnyBranch overrides)")
-    commit = _out(app_dir, 'rev-parse', '--short', 'HEAD')
+    commit = git_out(app_dir, 'rev-parse', '--short', 'HEAD')
     say(f"Building {app.get('kind') if cmd else task} from {branch} @ {commit}{f' (+{dirty} uncommitted changes)' if dirty else ''} ...")
     log = osp.join(c['out'], 'build.log')
     t0, t0d = time.time(), datetime.datetime.now()
