@@ -2,12 +2,12 @@
 observe, learn. State: param-state (one JSON, the learn pass is its one writer), <cache>/params-hot.json (effective values;
 kitbag.py, kit_config.py, lib/browser.py read it too), log streams params (obs, trig) and params-changes.
 Each def names its old function.
-Sections: L24-105 values · L108-210 read · L213-299 observe · L302-438 math · L441-731 learn
+Sections: L24-99 values · L102-204 read · L207-293 observe · L296-432 math · L435-725 learn
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime as dt, json, math, os, re, socket
 import os.path as osp
 
-from . import paths
+from . import clock, paths
 from .config import setting
 from .jsonio import locked, read_json, read_text, write_atomic
 from .log import read_log, write_log
@@ -24,13 +24,12 @@ _BOOT = []
 # ---- values: time, numbers, registry specs
 def _dt(v):
     """A stamp / datetime -> aware datetime (naive = local); None or unparsable -> None."""
-    if v is None or v == '':
-        return None
-    try:
-        t = v if isinstance(v, dt.datetime) else dt.datetime.fromisoformat(str(v).replace('Z', '+00:00'))
-    except ValueError:
-        return None
-    return t if t.tzinfo else t.astimezone()
+    return clock.parse(v)
+
+
+def now():
+    """Return current time from KIT_NOW (test override) or local clock, aware."""
+    return clock.now()
 
 
 def _n(x):
@@ -54,11 +53,6 @@ def _days(a, b):
 
 def _host():
     return os.environ.get('COMPUTERNAME') or socket.gethostname()
-
-
-def now():
-    """Return current time from KIT_NOW (test override) or local clock, aware."""
-    return _dt(os.environ.get('KIT_NOW')) or dt.datetime.now().astimezone()
 
 
 def spec(key):
