@@ -164,12 +164,16 @@ def test_parallel_mode_and_start_pattern():
     assert [(i['name'], i['start']) for i in sh['items']] == [('api', 0.0), ('web', 0.0), ('app', 20.0)]
     assert any('-Strict web=api' in w for w in sh['why'])
     at = lambda h, m: datetime.datetime(2026, 12, 10, h, m, tzinfo=datetime.timezone.utc)
-    prod, cons = [at(10, 4), at(8, 30), at(2, 4)], [at(9, 34), at(9, 0), at(2, 38)]   # web first, web after java, web after java; one java alone
+    prod, cons = [at(10, 4), at(8, 30), at(2, 4)], [at(9, 34), at(9, 0), at(2, 38)]   # consumer first, then producer first twice
     r = ds.start_pattern(prod, cons, 'parallel')
     assert (r['offsets'], r['state'], r['seen']) == ([-30.0, 30.0, 34.0], 'differs', 'producer first')
     assert ds.start_pattern(prod, cons, 'auto')['state'] == 'agrees'
     assert ds.start_pattern([at(9, 0), at(2, 0), at(5, 0)], [at(9, 2), at(2, 1), at(5, 4)], 'parallel')['state'] == 'agrees'
     assert ds.start_pattern(prod[:1], cons[:1], 'parallel')['state'] == 'too little data'
+    one = ds.start_pattern([at(9, 0)], [at(9, 1), at(9, 3)], 'parallel')   # one to one: a consumer retry is alone
+    assert (one['offsets'], one['alone']) == ([1.0], 1)
+    near = ds.start_pattern([at(9, 0), at(9, 10)], [at(9, 9)], 'parallel')   # nearest first; the other producer start is alone
+    assert (near['offsets'], near['alone']) == ([-1.0], 1)
 
 
 def test_ssh_deploy_run_times_itself(kit_env, monkeypatch, capsys):

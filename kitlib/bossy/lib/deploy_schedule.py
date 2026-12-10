@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L13-93 timing · L96-191 shape · L194-248 migrations · L251-295 pattern · L298-447 schedule · L450-619 watch"""
+Sections: L13-93 timing · L96-192 shape · L195-249 migrations · L252-299 pattern · L302-451 schedule · L454-623 watch"""
 import datetime, glob, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
@@ -102,7 +102,8 @@ def shape(items, mode='auto', max_parallel=0, margin=2.0):
     for i in items:
         i['strict'] = [x for x in i['strict'] if x in names and x != i['name']]
         if mode == 'parallel':
-            why += [f"{i['name']} with {x} (mode parallel, no breaking migration): a breaking contract -> -Strict {i['name']}={x}" for x in i['after'] if x in names and x not in i['strict']]
+            why += [f"{i['name']} with {x} (mode parallel, {'migrations unknown' if 'unknown' in str((i.get('why') or {}).get(x, '')) else 'no breaking migration'}): "
+                    f"a breaking contract or migration -> -Strict {i['name']}={x}" for x in i['after'] if x in names and x != i['name'] and x not in i['strict']]
         i['after'] = [] if mode == 'parallel' else [x for x in i['after'] if x in names and x != i['name'] and x not in i['strict']]
     order, left = [], list(items)
     while left:
@@ -263,15 +264,16 @@ def starts(repo, row, runs):
 
 
 def start_pattern(prod, cons, mode, window=PAIR_MIN, together=TOGETHER_MIN, least=3):
-    """Pair each consumer start with the nearest producer start within <window> min -> offsets (consumer - producer), counts, seen vs the mode's expected."""
-    offs = []
-    for c in cons:
-        p = min(prod, key=lambda x: abs((c - x).total_seconds()), default=None)
-        if p is not None and abs((c - p).total_seconds()) <= window * 60:
-            offs.append(round((c - p).total_seconds() / 60, 1))
+    """Pair consumer and producer starts one to one, nearest first, within <window> min -> offsets (consumer - producer), counts, seen vs the mode's expected."""
+    offs, used_c, used_p = [], set(), set()
+    for d, ci, pi in sorted((abs((c - p).total_seconds()), ci, pi) for ci, c in enumerate(cons) for pi, p in enumerate(prod)):
+        if d <= window * 60 and ci not in used_c and pi not in used_p:
+            used_c.add(ci)
+            used_p.add(pi)
+            offs.append(round((cons[ci] - prod[pi]).total_seconds() / 60, 1))
     n = {'together': len([o for o in offs if abs(o) <= together]), 'producer first': len([o for o in offs if o > together]), 'consumer first': len([o for o in offs if o < -together])}
     expect = EXPECT.get(mode, 'producer first')
-    return {'offsets': offs, 'counts': n, 'alone': len(cons) - len(offs) + len([p for p in prod if not any(abs((c - p).total_seconds()) <= window * 60 for c in cons)]),
+    return {'offsets': offs, 'counts': n, 'alone': len(cons) - len(used_c) + len(prod) - len(used_p),
             'seen': max(n, key=n.get) if offs else '', 'expect': expect, 'state': 'too little data' if len(offs) < least else 'differs' if n[expect] * 2 < len(offs) else 'agrees'}
 
 
@@ -282,7 +284,9 @@ def pattern_lines(target, mode=''):
     runs, out = 2 * int(util.fparam('deploy.schedule.historyRuns')), []
     for c, p in [(c, p) for c in rows for p in rows if c is not p and (p[0]['name'] in _ls(c[1].get('after')) or (c[0].get('role') == 'consumer' and p[0].get('role') == 'producer'))]:
         cn, pn = str(c[0]['name']), str(p[0]['name'])
-        r = start_pattern(starts(pn, p[1], runs), starts(cn, c[1], runs), mode)
+        ps, cs = starts(pn, p[1], runs), starts(cn, c[1], runs)
+        lo = max(min(ps), min(cs)) - datetime.timedelta(minutes=PAIR_MIN) if ps and cs else None   # the span both fetches cover
+        r = start_pattern([x for x in ps if not lo or x >= lo], [x for x in cs if not lo or x >= lo], mode)
         if not r['offsets'] and not r['alone']:
             continue
         med = lambda xs: _f(params.quantile(xs, 0.5)) if xs else '?'
