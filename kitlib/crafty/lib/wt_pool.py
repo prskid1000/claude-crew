@@ -2,8 +2,8 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L17-28 git · L31-80 slots · L83-122 worktrees · L125-440 lanes · L443-647 names · L650-719 helpers ·
-  L722-1111 branches · L1114-1144 sweep · L1147-1276 pool · L1279-1612 lease · L1615-1741 release · L1744-1982 sync ·
-  L1985-2098 pool verb · L2101-2333 sweep verb · L2336-2389 progress
+  L722-1111 branches · L1114-1144 sweep · L1147-1276 pool · L1279-1630 lease · L1633-1759 release · L1762-2000 sync ·
+  L2003-2116 pool verb · L2119-2351 sweep verb · L2354-2407 progress
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -1277,10 +1277,20 @@ def slot_board_holder(l):
 
 
 # ---- lease: wt lease / pool slot allocation (o = parsed wt CLI namespace)
-def new_branch_clash(repo, branch):
-    """ref_name_clash against the local branches and what origin has now (a stale origin/<x> ref is not trusted)."""
-    names = _lines(_git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads')) + [x.split('\t')[-1] for x in _lines(_git(repo, 'ls-remote', '--heads', 'origin'))]
-    return ref_name_clash(branch, names)
+def branch_refs(repo):
+    """The local branches and what origin has now (a stale origin/<x> ref is not trusted), as refnames."""
+    return _lines(_git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads')) + [x.split('\t')[-1] for x in _lines(_git(repo, 'ls-remote', '--heads', 'origin'))]
+
+
+def new_branch_clash(repo, branch, refnames=None):
+    """ref_name_clash against branch_refs."""
+    return ref_name_clash(branch, branch_refs(repo) if refnames is None else refnames)
+
+
+def ref_name_prefix(branch, refnames):
+    """A name that starts exactly one existing branch (a cut-off copy of it) -> that branch, else ''."""
+    hit = {n for n in (re.sub(r'^refs/(?:heads|remotes/origin)/', '', r) for r in refnames) if n.startswith(branch) and n != branch and not n.startswith(branch + '/')}
+    return next(iter(hit)) if len(hit) == 1 else ''
 
 
 def ref_name_clash(branch, refnames):
@@ -1394,17 +1404,25 @@ def wt_lease(o):
     remote_branch = _git(repo, 'ls-remote', '--heads', 'origin', f'refs/heads/{o.branch}').out.strip()
     local_branch = _git(repo, 'show-ref', '--verify', '--quiet', f'refs/heads/{o.branch}').code == 0
     if not local_branch and not remote_branch:   # a new branch: its name must not clash with a ref path, then wt new's prior-work gate
-        clash = new_branch_clash(repo, o.branch)
+        refs = branch_refs(repo)
+        clash = new_branch_clash(repo, o.branch, refs)
         if clash:
             raise WtError(f"wt lease: branch '{o.branch}' clashes with the existing branch '{clash}' (git cannot hold both: a branch name is a path): pass the full branch name (-Branch <kind>/<task>-<slug>) or -Task")
         ti = _task_items()   # tidy-24: -Branch last made a throwaway branch
         taskless = re.fullmatch(r'[a-z]+/[a-z0-9]+(?:-[a-z0-9]+)+', o.branch)   # <type>/<kebab words>: a branch with no task
         bad = ti._kb().plugin('naming').name_problem('branch', o.branch) if ti.naming_on() and not (o.override or taskless) else ''
+        full = ref_name_prefix(o.branch, refs) if bad else ''
+        if full:   # kitty-fix-18: a cut-off copy of an existing branch (its MR open) is that branch, leased as is
+            print(f"branch:   {full} (the one existing branch '{o.branch}' starts: leased as is)")
+            o.branch, bad = full, ''
+            remote_branch = _git(repo, 'ls-remote', '--heads', 'origin', f'refs/heads/{o.branch}').out.strip()
+            local_branch = _git(repo, 'show-ref', '--verify', '--quiet', f'refs/heads/{o.branch}').code == 0
         if bad:
             raise WtError(f"wt lease: new branch '{o.branch}' is off the naming standard ({bad}): -Task <id> names it, no -Branch re-leases your last one; "
                           "a branch outside it on purpose: -Override '<why>'")
         try:
-            _prior_gate(o, repo, 'wt lease')
+            if not full:
+                _prior_gate(o, repo, 'wt lease')
         except RuntimeError as e:
             raise WtError(str(e)) from None
     sdir = paths.kit_path('wt-slots', create=True)
