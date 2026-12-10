@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L21-121 helpers · L124-168 ask · L171-196 list · L199-267 answer · L270-293 wait · L296-433 record · L436-556 check ·
-  L559-604 verb"""
+Sections: L21-135 helpers · L138-182 ask · L185-210 list · L213-281 answer · L284-307 wait · L310-447 record · L450-570 check ·
+  L573-618 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -39,17 +39,31 @@ def _save(d, o):
     log.write_log('decisions-log', o.get('status', ''), {k: v for k, v in o.items() if k not in ('at', 'schemaVersion', 'updated', 'holder')})
 
 
+def contracts_name(file):
+    """<brief>.md.contracts.md (a guessed name) -> <brief>.contracts.md, the file render writes (board join reads it too)."""
+    s = str(file or '')
+    return s[:-len('.md.contracts.md')] + '.contracts.md' if s.endswith('.md.contracts.md') else file
+
+
 def contracts_path(file):
-    """<brief>.md.contracts.md (a guessed name) -> <brief>.contracts.md, the file render writes; the old file's blocks move over once."""
-    if not str(file or '').endswith('.md.contracts.md'):
+    """contracts_name; the guessed file's blocks move over once (one caller wins the rename; a failed move never fails the ask)."""
+    new = contracts_name(file)
+    if new == file:
         return file
-    new = file[:-len('.md.contracts.md')] + '.contracts.md'
-    if osp.isfile(file):
-        with open(file, encoding='utf-8') as fh:
+    claim = f'{file}.{os.getpid()}.moving'
+    try:
+        os.replace(file, claim)
+    except OSError:
+        return new
+    try:
+        with open(claim, encoding='utf-8') as fh:
             old = fh.read()
-        with open(new, 'a', encoding='utf-8') as fh:
-            fh.write(old)
-        os.remove(file)
+        with open(new, 'a+', encoding='utf-8') as fh:
+            fh.seek(0, 2)
+            fh.write(('\n' if fh.tell() and not old.startswith('\n') else '') + old)
+        os.remove(claim)
+    except OSError:
+        pass   # the claim file keeps the blocks
     return new
 
 

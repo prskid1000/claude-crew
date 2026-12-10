@@ -625,10 +625,14 @@ def test_gap_counts_a_function_a_tested_verb_runs_as_named():
     kit_import_path('bossy')
     import kitbag
     kt = kitbag.plugin('tests')
-    nodes = [['x.py check', 'cmd', 0, 1, 0, '', 0], ['check()', 'fn', 0, 1, 0, '', 6], ['r_title()', 'fn', 0, 8, 0, '', 9], ['targets()', 'fn', 0, 11, 0, '', 12]]
-    data = {'nodes': nodes, '_inn': {1: {0}, 2: {1}, 3: set(), 0: set()}}
-    src = 'def check(c):\n    out = timed(targets, c)\n    for r in RULES:\n        r(c)\n    return out\n\n\ndef r_title(c):\n    return []\n\ndef targets(c):\n    return []\n'
+    nodes = [['x.py check', 'cmd', 0, 1, 0, '', 0], ['check()', 'fn', 0, 1, 0, '', 6], ['r_title()', 'fn', 0, 8, 0, '', 9], ['targets()', 'fn', 0, 11, 0, '', 12],
+             ['r_body()', 'fn', 0, 14, 0, '', 15], ['idle()', 'fn', 0, 18, 0, '', 19], ['gone()', 'fn', 0, 21, 0, '', 22]]
+    data = {'nodes': nodes, '_inn': {1: {0}, 2: {1}}}
+    src = ('def check(c):\n    out = timed(targets, c)\n    for r in RULES:\n        r(c)\n    return out\n\n\ndef r_title(c):\n    return []\n\ndef targets(c):\n'
+           '    return []\n\ndef r_body(c):\n    return []\nRULES = [r_body]\n\ndef idle(c):\n    return c  # gone is not used here\n\ndef gone(c):\n    return []\n')
     run = {'a': "sh('x.py check --json')"}
     assert kt.verb_runs(data, 0, 'r_title', src, run)   # calls upstream: check <- x.py check
     assert kt.verb_runs(data, 0, 'targets', src, run)   # no call edge: check names it as a value
+    assert kt.verb_runs(data, 0, 'r_body', src, run)   # a module-level RULES = [fn]: check reads RULES
+    assert not kt.verb_runs(data, 0, 'gone', src, run)   # a comment naming it is no reference
     assert not kt.verb_runs(data, 0, 'targets', src, {'a': "sh('x.py other')"})

@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
   L424-1100 load · L1102-1676 lint · L1678-2017 lint command · L2019-2149 audit · L2151-2212 registry · L2214-2271 runOn ·
-  L2273-2359 tools · L2361-3058 parity · L3060-3303 arch lint · L3305-3427 prose · L3429-3620 code · L3622-3862 sections ·
-  L3864-3914 budget · L3916-4178 migrate · L4180-4322 plugins · L4324-4515 state lint · L4517-4584 main"""
+  L2273-2359 tools · L2361-3058 parity · L3060-3303 arch lint · L3305-3432 prose · L3434-3625 code · L3627-3867 sections ·
+  L3869-3919 budget · L3921-4183 migrate · L4185-4327 plugins · L4329-4520 state lint · L4522-4589 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -3355,18 +3355,23 @@ def words(s):   # CJK / kana / hangul: a word per character
 def fixed_words(kind, text):
     """Words of a rendered kind's text no writer chose, out of its (all) cap: its formats.json fixed text (title, text blocks, headings,
     list empties, table heads; placeholders stay counted) and links (a spec URL line)."""
-    d = plugin('docs').doc_def(kind) or {}
+    d = plugin('docs').doc_def(kind)
+    if not d:
+        return 0   # not a formats.json kind: its cap counts every word
     lab, temps = d.get('labels') or {}, [d.get('title') or '']
     for b in d.get('blocks') or []:
         temps += [b.get(k) or '' for k in ('text', 'title', 'empty') if isinstance(b.get(k), str)]
         cols = lab.get(str(b.get('columnsFrom') or '').removeprefix('labels.')) or []
         temps += ['| ' + ' | '.join(cols) + ' |'] if b.get('type') == 'table' and cols else []
-    n = len(re.findall(r'https?://\S+', text))
-    for t in (x for x in temps if x.strip()):
+    n, text = len(re.findall(r'https?://\S+', text)), re.sub(r'\n(?=[^\n#|*-])', ' ', text)   # a wrapped paragraph: one line
+    for t in temps:
         lit = re.split(r'\{\{.*?\}\}', t)
-        rx = '(.*?)'.join(r'\s+'.join(re.escape(w) for w in p.split()) for p in lit)
-        m = re.search(rx, text, re.S) if rx.strip() else None
-        n += max(0, words(m.group(0)) - sum(words(g) for g in m.groups())) if m else 0
+        if not lit[0].split():   # no leading fixed text: no anchor (a lazy group at every start backtracks)
+            continue
+        m = re.search('([^\n]*?)'.join(r'\s+'.join(re.escape(w) for w in p.split()) for p in lit), text)
+        if m:
+            n += max(0, words(m.group(0)) - sum(words(g) for g in m.groups()))
+            text = text[:m.start()] + ' ' + text[m.end():]   # matched once: a shared literal is never subtracted twice
     return n
 
 def commit_rx():   # commitStyle: conventional | free | <regex>

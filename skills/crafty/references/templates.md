@@ -62,8 +62,8 @@ Fill `wave-brief` (`doc schema wave-brief`), then `devtools.py render wave-brief
 waits, never from more MRs): split a task only into parts with disjoint files that truly run in parallel; else one item, one
 MR per repo per task. Group by disjoint screens / packages / files, not item count; a shared one-line hook -> one owner plus
 its glob in `overlaps`; producers get `dependsOn` consumers wait on; migration ranges never overlap. Render refuses two areas
-sharing a glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task. `buildy.grouping`: `task` (default) an
-area per task; `area` (owner 2026-12-01): tasks on one repo and paths share an agent, an MR per repo; `shipAlone` keeps one apart. Each area's `id` says what it covers
+sharing a glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task. `buildy.grouping`: `area` (default, owner
+2026-12-01): tasks on one repo and paths share an agent, an MR per repo; `task` or `shipAlone` keeps them apart. Each area's `id` says what it covers
 (<= 12 chars: `ask-prompts`; render refuses `area-<AREA>-<n>`; none: from `area`). Each area's `paths`: repo-relative globs
 (`wt commit`, `devtools.py mr / merge` refuse other files): the full file set the fix touches, from the impact check
 (mappers, DTOs, serializers, tests); a test- or spec-only area gets only its test / spec globs; an area

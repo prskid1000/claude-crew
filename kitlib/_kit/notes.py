@@ -1241,7 +1241,7 @@ def import_repo(spec, kit=None):
     dest, mine, files, texts = folder('project', project, k)[0], f'migrated:{name}/', [], {}
     ref, read = spec.get('ref') or 'origin/HEAD', lambda rel: jsonio.read_text(osp.join(repo, rel))
     if osp.exists(osp.join(repo, '.git')):   # the main line's docs, never a feature branch's checkout
-        proc.git(repo, 'fetch', '--quiet', timeout=net.net_timeout('git'))
+        proc.git(repo, 'fetch', '--quiet', timeout=net.net_timeout())   # a product repo: the general bucket, never the kit's fast org-repo 'git' one
         if proc.git(repo, 'rev-parse', '--verify', '--quiet', ref + '^{commit}').code != 0:
             return 2, f"note migrate repo: {ref} does not resolve in {repo} (set spec.ref, or git remote set-head origin -a)"
         read = lambda rel: (lambda r: r.out if r.code == 0 else None)(proc.git(repo, 'show', f'{ref}:{rel}'))

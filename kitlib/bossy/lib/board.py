@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17-338 helpers · L341-546 check · L549-591 verbs"""
+Sections: L17-338 helpers · L341-546 check · L549-592 verbs"""
 import json, os, re, sys, uuid
 import os.path as osp
 from typing import Literal
@@ -558,7 +558,8 @@ def board(action: Literal['join', 'beat', 'show', 'list', 'check', 'leave', 'msg
                    '    check -Decision continue|handoff -Reason <why> -Ctx <key>: answers a CONTEXT-CHECK (board beat, the Claude Code hook)'])
         return 0
     d, stale = board_dir(), util.fparam('idle.beatMinutes')
-    a = dict(agent=agent, area=area, items=list(items or []), worktrees=list(worktrees or []), run=run, contracts=contracts, session=session,
+    from bossy.lib.decide import contracts_name   # the rendered name, as decide ask writes it
+    a = dict(agent=agent, area=area, items=list(items or []), worktrees=list(worktrees or []), run=run, contracts=contracts_name(contracts), session=session,
              status=status, worktree=worktree, resume=resume, type=type_, to=to, text=text, all=all_, model=model, tool=tool, handoff=handoff,
              wait=wait, force=force, kind=kind, ref=ref, decision=decision, reason=reason, ctx=ctx, subject=subject)
     if action == 'join':

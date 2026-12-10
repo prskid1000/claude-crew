@@ -427,8 +427,8 @@ def wave_ids(s):
 
 
 def grouped(s):
-    """buildy.grouping (default task; area: tasks of one area on the same repo and paths -> one agent, one MR per repo; the spec's grouping wins): precheck.py group_areas."""
-    return globals().get('group_areas', lambda x, m: x)(s, s.get('grouping') or step('buildy.grouping', CFG) or 'task')
+    """buildy.grouping (area: tasks of one area on the same repo and paths -> one agent, one MR per repo; the spec's grouping wins): precheck.py group_areas."""
+    return globals().get('group_areas', lambda x, m: x)(s, s.get('grouping') or step('buildy.grouping', CFG) or 'area')
 
 
 def run_label(s):

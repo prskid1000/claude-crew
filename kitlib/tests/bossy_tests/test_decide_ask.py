@@ -134,6 +134,7 @@ def test_ask_notes_land_in_the_rendered_contracts_file(tmp_path):
     decide._note(str(old), 'DECISION dec-b ASKED')   # the guessed name: its blocks move over once, then every note goes to the rendered file
     assert not old.exists() and new.read_text(encoding='utf-8') == 'DECISION dec-a ASKED\n\nDECISION dec-b ASKED\n'
     assert decide.contracts_path(str(tmp_path / 'wave.contracts.md')) == str(new) and decide.contracts_path('') == ''
+    assert decide.contracts_name('b/w.md.contracts.md') == 'b/w.contracts.md'   # board join's pointer: the same name
 
 
 def test_ask_gap_names_the_bad_option(tmp_path):
