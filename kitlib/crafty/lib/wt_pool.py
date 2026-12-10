@@ -2,8 +2,8 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L17-28 git · L31-80 slots · L83-122 worktrees · L125-440 lanes · L443-647 names · L650-719 helpers ·
-  L722-1111 branches · L1114-1144 sweep · L1147-1276 pool · L1279-1630 lease · L1633-1759 release · L1762-2000 sync ·
-  L2003-2116 pool verb · L2119-2351 sweep verb · L2354-2407 progress
+  L722-1111 branches · L1114-1144 sweep · L1147-1276 pool · L1279-1632 lease · L1635-1761 release · L1764-2002 sync ·
+  L2005-2118 pool verb · L2121-2353 sweep verb · L2356-2409 progress
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -1289,6 +1289,8 @@ def new_branch_clash(repo, branch, refnames=None):
 
 def ref_name_prefix(branch, refnames):
     """A name that starts exactly one existing branch (a cut-off copy of it) -> that branch, else ''."""
+    if not re.match(r'[^/]+/(?:[A-Z]+-[a-z0-9]+|[a-z0-9]+)-', branch):   # the cut keeps <type>/ and the whole task tag: a stub never takes another's branch
+        return ''
     hit = {n for n in (re.sub(r'^refs/(?:heads|remotes/origin)/', '', r) for r in refnames) if n.startswith(branch) and n != branch and not n.startswith(branch + '/')}
     return next(iter(hit)) if len(hit) == 1 else ''
 

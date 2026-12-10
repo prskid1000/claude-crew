@@ -77,8 +77,9 @@ def test_ref_name_clash_parent_and_child():
     assert P.ref_name_clash('fix', refs) == 'fix/14z-x'   # `fix` cannot sit beside `fix/...`
     assert P.ref_name_clash('f/a/b', refs) == 'f/a'
     assert P.ref_name_clash('fix/other', refs) == '' and P.ref_name_clash('feature', refs) == ''
-    # wt lease: an off-standard name cut off from one existing branch leases that branch; none or two -> ''
-    assert P.ref_name_prefix('fix/14z-', refs) == 'fix/14z-x' and P.ref_name_prefix('f/', refs) == 'f/a'
+    # wt lease: an off-standard name cut off from one existing branch leases that branch; a stub (no whole task tag), none or two -> ''
+    assert P.ref_name_prefix('fix/14z-', refs) == 'fix/14z-x' and P.ref_name_prefix('f/', refs) == ''
+    assert P.ref_name_prefix('f/CU-1', ['refs/heads/f/CU-14z-a']) == '' and P.ref_name_prefix('f/CU-14z-', ['refs/heads/f/CU-14z-a']) == 'f/CU-14z-a'
     assert P.ref_name_prefix('fix', refs) == '' and P.ref_name_prefix('f/a', refs) == '' and P.ref_name_prefix('', refs) == ''
 
 
