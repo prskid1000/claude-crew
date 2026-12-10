@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1201 json walk · L1204-1242 edits · L1245-1599 commands · L1601-1650 agent id ·
-  L1652-1702 reads · L1704-2271 base tools"""
+Sections: L28-432 helpers · L435-1207 json walk · L1210-1248 edits · L1251-1607 commands · L1609-1659 agent id ·
+  L1661-1711 reads · L1713-2280 base tools"""
 import base64
 import glob
 import json
@@ -1050,7 +1050,13 @@ def py_shell_expand(code, raw):
     at = raw.find(code.strip()[:40]) if raw and '$' in code else -1
     if at < 0 or not re.search(r'-c\s+"\s*$', raw[:at]):
         return code
-    return re.sub(r'\$(\w+|\{\w+\})', lambda m: v if (v := shell_var(m.group(0), raw)) is not None else m.group(0), code)
+    pre = re.sub(r'(?:^|[;&|\n(])\s*(?:export\s+)?\w+=[^;&|\n]*', '', raw[:at])   # the steps before the code, minus the X= sets
+
+    def sub(m):   # $X an earlier step names (-Save "$F") may be a file that step writes: unchanged
+        n = m.group(1).strip('{}')
+        v = None if re.search(rf'\$(?:{n}\b|\{{{n}\}})', pre) else shell_var(m.group(0), raw)
+        return m.group(0) if v is None else v
+    return re.sub(r'\$(\w+|\{\w+\})', sub, code)
 
 
 def py_glob_one(code, dir_, raw='', at=None):
@@ -1338,7 +1344,9 @@ def check_script_faults(a, verb=None):
                             'tool, then run it (script-fault ps-parse).')
         for hd_rx in _HD_PY:   # a work/ script a heredoc writes: its kit imports must load (faults 2026-12-09: pokey.lib from <kit>/skills)
             for hm in hd_rx.finditer(raw):
-                hd_cd = re.findall(r'(?:^|[;&|\n(])\s*cd\s+([^\s;&|)]+)', raw[:hm.start()])
+                if not hm.group('q') and re.search(r'[$`]', hm.group('b')):
+                    continue   # <<EOF: bash expands the body, the file holds other text
+                hd_cd = re.findall(r'(?:^|[;&|\n(])\s*cd\s+("[^"]+"|\'[^\']+\'|[^\s;&|)]+)', raw[:hm.start()])
                 hd_dir = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', hd_cd[-1].strip('\'"')) if hd_cd else cwd0
                 hd_f = re.sub(r'^/([A-Za-z])(?=/)', r'\1:', hm.group('f').replace('\\', '/'))
                 hd_abs = hd_f if re.match(r'^[A-Za-z]:', hd_f) else _join_path(hd_dir, hd_f) if re.match(r'^[A-Za-z]:', hd_dir or '') else ''
@@ -1608,7 +1616,7 @@ def check_agent_id(a):
     hook = a.get('hook') or {}
     raw = str(a.get('raw') or '')
     sub, tp = str(hook.get('agent_id') or ''), str(hook.get('transcript_path') or '')
-    want = {m.group(2) for m in _AGENT_SET.finditer(raw)}
+    want = {(shell_var(v, raw) or v) if v.startswith('$') else v for v in (m.group(2) for m in _AGENT_SET.finditer(raw))}   # ME=x; CLAUDE_AGENT=$ME: x
     if not (sub and tp and want):
         return None   # the main session or no id set: nothing to compare
     board = set()
@@ -1628,19 +1636,20 @@ def check_agent_id(a):
     own_f = os.path.join(tdir, 'subagents', f'agent-{sub}.jsonl')
     if not os.path.isfile(own_f):   # workflow agents live one folder deeper
         own_f = next(iter(glob.glob(os.path.join(tdir, 'subagents', 'workflows', '*', f'agent-{sub}.jsonl'))), own_f)
-    try:   # the first id this subagent set in its own transcript
+    joined = set()
+    try:   # the first id this subagent set in its own transcript; the ids its board join gave it (RUN-ID, PARALLEL: a relaunch's devy-a-2)
         with open(own_f, encoding='utf-8', errors='replace') as fh:
             for line in fh:
-                if '"tool_use"' in line and ('CLAUDE_AGENT=' in line or 'KIT_AGENT=' in line):
+                if 'you are ' in line:
+                    joined.update(re.findall(r'(?:RUN-ID|PARALLEL)[^"\\]*?you are ([\w@:.-]+)', line))
+                if not own and '"tool_use"' in line and ('CLAUDE_AGENT=' in line or 'KIT_AGENT=' in line):
                     for c in (json.loads(line).get('message') or {}).get('content') or []:
                         if isinstance(c, dict) and c.get('type') == 'tool_use' and (m := _AGENT_SET.search(str((c.get('input') or {}).get('command') or ''))):
                             own = m.group(2)
                             break
-                if own:
-                    break
     except (OSError, ValueError):
         return None
-    bad = sorted(x for x in (want & board) | made if own and not own.startswith('$') and x != own)
+    bad = sorted(x for x in (want & board) | made if own and not own.startswith('$') and x != own and x not in joined)
     if bad:
         return (f'kit guard: you are {own}; CLAUDE_AGENT={bad[0]} would act as another agent. Its rows stay its own: devtools.py cases add <task> <spec> --replace '
                 f'as {own} takes over a stopped agent\'s rows (left, or no beat for idle.beatMinutes; logged), else board msg it (rule agent-id).')
