@@ -75,6 +75,7 @@
   "deploy.sshTimeoutSec": "Time limit for one ssh call to a host (deployed checks, ssh deploys); higher = slow hosts can answer (s)",
   "deploy.trigger": "Who starts deploys: owner = only a person's 'deploy <env>'; ask = one batched ask per env, and its yes is the word (mode)",
   "deploy.waitRetryMinutes": "After an owner's 'wait' answer with no time in it, the deploy ask comes back after this; higher = longer hold (min)",
+  "deploy.autoDueMinutes": "How long merged work on a trigger-auto target may wait undeployed before supervise raises AUTO DEPLOY DUE; lower = sooner deploys (min)",
   "deploy.waitWordHours": "How long an owner's 'wait' answer keeps holding a deploy; higher = longer hold (h)",
   "deploy.wordsDays": "How far back the decisions log is read for the owner's deploy answers; higher = older answers count (d)",
   "devices.type": "Phone lanes for app checks: none = phone commands refuse and app checks are NOT_TESTED; android = emulators; ios = simulators on macOS (mode)",

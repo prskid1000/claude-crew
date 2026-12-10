@@ -26,6 +26,33 @@ def test_flag_hours_add_the_current_hour_bucket():
     assert [b['h'] for b in out] == [old['h'], ss.dt(at).strftime('%Y%m%d%H')] and out[-1]['f'][0]['l'] == 'WATCH'
 
 
+def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf):
+    """READY trigger-auto targets lagging past deploy.autoDueMinutes: ACT; an ask target never; production only under its own key."""
+    import json
+    from types import SimpleNamespace
+    from _kit import paths
+    from bossy.lib import deploys
+    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto'}}, 'repos': [
+        {'name': 'svc', 'target': 'main', 'deploys': [{'target': 'svc-staging'}, {'target': 'svc-prod', 'production': True}]},
+        {'name': 'web', 'deploys': [{'target': 'web-staging'}]}]})
+    ago = lambda m: (datetime.datetime.now().astimezone() - datetime.timedelta(minutes=m)).isoformat()
+    plan = lambda m: json.dumps([{'target': t, 'status': s, 'trigger': g, 'mrs': [{'mr': 'svc!2', 'mergedAt': ago(m)}, {'mr': 'svc!1', 'mergedAt': ago(m - 5)}],
+                                  'riding': [{'mr': f'svc!{i}'} for i in (1, 2, 3)]} for t, s, g in
+                                 (('svc-staging', 'READY', 'auto'), ('svc-prod', 'READY', 'auto'), ('web-staging', 'ASK', 'ask'))])
+
+    def acts(m):
+        pc = osp.join(paths.kit_path('deploys', create=True), 'plan-cache.json')
+        if osp.exists(pc):
+            os.remove(pc)
+        sw = SimpleNamespace(within=lambda n: n == 'deploy plan', bounded=lambda s, a: plan(m).splitlines())
+        return [r['what'] for r in deploys.supervise_flags_deploys(sw=sw) if r.get('what', '').startswith('AUTO DEPLOY DUE')]
+    assert acts(120) == ['AUTO DEPLOY DUE svc-staging: 3 merged MR(s) on main not deployed for 120 min']
+    assert acts(10) == []   # under the lag
+    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto', 'svc-prod': 'auto'}}, 'repos': [
+        {'name': 'svc', 'target': 'main', 'deploys': [{'target': 'svc-staging'}, {'target': 'svc-prod', 'production': True}]}]})
+    assert [a.split(':')[0] for a in acts(120)] == ['AUTO DEPLOY DUE svc-staging', 'AUTO DEPLOY DUE svc-prod']
+
+
 def _question(kit, run):
     from _kit import paths
     d = osp.join(paths.kit_path('qa-runs'), run)
