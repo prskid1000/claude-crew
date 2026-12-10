@@ -7,14 +7,15 @@ set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L21-106 helpers · L109-400 outcomes · L403-925 summary · L928-1040 patterns · L1043-1367 rules · L1370-1396 retro due ·
-  L1399-1793 tidy · L1796-1826 collisions · L1829-1919 decisions · L1922-2094 run end · L2097-2558 decision loops ·
-  L2561-2667 params · L2670-2772 ci tasks · L2775-2839 planned · L2842-2887 qa
+Sections: L22-103 helpers · L106-397 outcomes · L400-922 summary · L925-1037 patterns · L1040-1364 rules · L1367-1393 retro due ·
+  L1396-1790 tidy · L1793-1823 collisions · L1826-1916 decisions · L1919-2091 run end · L2094-2555 decision loops ·
+  L2558-2664 params · L2667-2769 ci tasks · L2772-2836 planned · L2839-2884 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
 
 from _kit import cli, config, host, jsonio, log, markdown, notes, os_, params, paths, proc
+from _kit.clock import stored as _stamp
 from _kit.config import uniq as _uniq
 from bossy.lib import util
 
@@ -92,10 +93,6 @@ def _repo_name(n):
 
 def _add_obs(key, value, context='', result='ok'):
     params.add_obs(key, value, context, result)
-
-
-def _stamp(t=None):
-    return paths.kit_stamp('stored', t) if t is not None else paths.kit_stamp()
 
 
 def _json_files(name, pattern='*.json', max_age_hours=0):

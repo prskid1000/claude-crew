@@ -6,15 +6,16 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L22-129 helpers · L132-419 usage · L422-618 runs · L621-1053 pass · L1056-1356 page · L1359-2004 context ·
-  L2007-2233 context flags · L2236-2386 waste · L2389-2545 split · L2548-2739 budget · L2742-2845 handoffs · L2848-2891 limits ·
-  L2894-3007 workflow config · L3010-3020 dead runs · L3023-3148 reset
+Sections: L23-126 helpers · L129-416 usage · L419-615 runs · L618-1050 pass · L1053-1353 page · L1356-2001 context ·
+  L2004-2230 context flags · L2233-2383 waste · L2386-2542 split · L2545-2736 budget · L2739-2842 handoffs · L2845-2888 limits ·
+  L2891-3004 workflow config · L3007-3017 dead runs · L3020-3145 reset
 """
 import contextlib, datetime, glob, hashlib, html, importlib, json, math, os, re, sys, time
 import os.path as osp
 from typing import Literal
 
 from _kit import adapters, cli, clock, config, fmt, jsonio, leases, locks, log, os_, params, paths, proc, status
+from _kit.clock import stored as _stamp
 from bossy.lib import util
 from bossy.lib.util import fparam, param, parse_at, read_json_files
 
@@ -40,10 +41,6 @@ def _mtime(f):
         return datetime.datetime.fromtimestamp(osp.getmtime(f)).astimezone()
     except OSError:
         return None
-
-
-def _stamp(t):
-    return paths.kit_stamp('stored', t)
 
 
 def _num(v):

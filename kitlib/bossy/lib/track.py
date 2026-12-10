@@ -3,12 +3,13 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L15-52 helpers · L55-126 refs · L129-1025 track · L1028-1072 rebuild · L1075-1089 verb"""
+Sections: L16-53 helpers · L56-123 refs · L126-1022 track · L1025-1069 rebuild · L1072-1086 verb"""
 import contextlib, datetime, io, os, re
 import os.path as osp
 from typing import Literal, Optional
 
 from _kit import cli, config, host, jsonio, log, markdown, os_, paths, proc, tracker
+from _kit.clock import stored as _stamp
 from bossy.lib import util
 
 
@@ -111,10 +112,6 @@ def task_of_mr(ref):
         if hit:
             return util.norm_task(hit.group('id'))
     return ''
-
-
-def _stamp(t=None):
-    return paths.kit_stamp('stored', t)
 
 
 def _mins(v):
