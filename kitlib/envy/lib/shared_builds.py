@@ -1,8 +1,8 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L24-119 small helpers · L122-186 private _kit stand-ins · L189-471 shared builds · L474-608 java incremental ·
-  L611-703 lane pick · L706-821 start room · L824-927 thin artifacts · L930-1052 lane priority · L1055-1092 static server ·
-  L1095-1190 restore plan"""
+Sections: L25-111 small helpers · L114-178 private _kit stand-ins · L181-463 shared builds · L466-600 java incremental ·
+  L603-695 lane pick · L698-813 start room · L816-919 thin artifacts · L922-1044 lane priority · L1047-1084 static server ·
+  L1087-1182 restore plan"""
 import datetime, glob, hashlib, importlib, json, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
@@ -11,6 +11,7 @@ from _kit import adapters, jsonio, log, paths, proc, leases, params, status, gat
 from _kit.gate import gate_start_ok as _gate_start_ok
 from _kit.config import uniq as _uniq
 from _kit.fmt import text_of as _s
+from _kit.params import _n as _num
 from _kit import config as kc
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, db_engines, db_presets, lane_standard, tenant_models, tenant_schema  # noqa: F401
 from envy.lib import kitlib
@@ -26,15 +27,6 @@ def _list(v):
     if v is None:
         return []
     return list(v) if isinstance(v, (list, tuple)) else [v]
-
-
-def _num(x):
-    """former-shell number text: 5 not 5.0."""
-    if x is None:
-        return ''
-    if isinstance(x, float) and x.is_integer():
-        return str(int(x))
-    return str(x)
 
 
 def _round(x):

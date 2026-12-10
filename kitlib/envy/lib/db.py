@@ -3,12 +3,13 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L25-105 base · L108-229 hooks · L232-488 marks · L491-626 seed"""
+Sections: L26-101 base · L104-225 hooks · L228-484 marks · L487-622 seed"""
 import copy, datetime, json, os, re, subprocess, time
 import os.path as osp
 
 from _kit import adapters, paths, proc
 from _kit import config as kc
+from _kit.fmt import num_text as _num
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, db_presets, lane_standard, \
     tenant_models, tenant_schema, kitlib   # noqa: F401 (siblings called at run time)
 
@@ -49,11 +50,6 @@ def _last(xs, n):
     """Return the last n items of xs (or [] when n <= 0)."""
     xs = list(xs)
     return xs[-n:] if n > 0 else []
-
-
-def _num(v):
-    """Format an integral float without '.0', else str(v)."""
-    return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v)
 
 
 def _add_content(log, lines):
