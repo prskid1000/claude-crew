@@ -237,6 +237,16 @@ def test_lint_poll_write_flags_a_sleep_loop_that_writes_state():   # owner 2026-
     assert kitbag.poll_write_hits(src) == [(1, 'write_state')]
 
 
+def test_wf_dead_paths_resolves_kit_constants():
+    """REF-DANGLING in workflows: `${KIT}/x` and consts built on it (an alias, a chain) resolve to kit paths; local files and live paths miss."""
+    kit_import_path('bossy')
+    import kitbag
+    src = ("const K0 = (R.kitDir || '.claude').replace(/x/, '')\nconst KIT = K0     // alias\nconst QA = `${KIT}/skills/pokey`\n"
+           "const Q = `${QA}/pokey.py`\nsay(`${PY} ${KIT}/kitlib/pokey/pokey.py run; ${QA}/SKILL.md; ${QA}/targets.local.json; ${X}/gone.py`)\n")
+    live = {'kitlib/pokey/pokey.py', 'skills/pokey/SKILL.md'}
+    assert kitbag.wf_dead_paths(src, live.__contains__) == [(4, 'skills/pokey/pokey.py')], kitbag.wf_dead_paths(src, live.__contains__)
+
+
 def test_tests_audit_expects_duplicates_dead_refs(tmp_path):
     """tests audit: expects keeps asserts inside test functions only; duplicates pairs one long condition under like names (digits
     ignored, a repeat in one test counts once); dead_refs lists SRC paths and kitfn functions the kit no longer has."""

@@ -11,7 +11,7 @@ function depNote(a) {
 const globs = (a) => ls(a.paths).join(',')
 const isFnd = (a) => /^(foundation|dev-env)$/.test((a || {}).kind), DV = (x) => (A.agents.find((g) => g.id === x.id) || x).kind === 'dev-env'
 const areaNote = (a) => (globs(a) ? `AREA PATHS: wt lease -Scope '${globs(a)}'.\n` : '') + (AREA_TASK[a.id] ? `TRACKER TASK: ${AREA_TASK[a.id]} (subtask of ${a.task || A.task}) = <task> in every tracker step; never the parent's status.\n` : '')
-const SW = `${K}/ship.md "In a /buildy wave"`
+const SW = `${K}/references/ship.md "In a /buildy wave"`
 const FLOW = `THE DEV FLOW = crafty SKILL.md steps 0-9 and your agent rules with your agent definition's "In a /buildy wave" commands: run ${RUN}, mode ${MODE}, <O> = ${ORCH}. Do NOT merge (the workflow does): merged=false, mergeState OPEN.`
 // work mode (kitbag.py settings mode): steps.buildy.tests, steps.custom, steps.buildy.flow; today's defaults add nothing
 const CUSTOM = (p, w) => ls(((stepOf('steps.custom', null, {}) || {})[p] || {})[w])
@@ -22,9 +22,9 @@ const modeNote = (a) => (['test-first', 'bdd'].includes(TST(a)) ? `\nTEST-FIRST 
 // args.phases: a devy goes on under 80% budget
 const GO = ' Under 80% of your budget (beat) go on yourself; at 80%: checkpoint, HANDOFF.'
 const PH = {
- code: `\nPHASE code (1 of 3): crafty steps 0-4 (code, cases spec, unit tests, commit, push), checkpoint -Step commit; then step 5, its PASS: ${K}/ship.md steps 6-9.${GO}`,
- local: `PHASE local (2 of 3): crafty step 5 on your pushed branch (a fix: steps 3-4 again), checkpoint -Step loop; its PASS: ${K}/ship.md steps 6-9.${GO}`,
- ship: `PHASE ship (3 of 3): ${K}/ship.md steps 6-9 only; code changes only when a check fails; a local-loop waiver moves who tests or when, both testing docs and their gates hold (AGENTS.md "Routes"). Report.`,
+ code: `\nPHASE code (1 of 3): crafty steps 0-4 (code, cases spec, unit tests, commit, push), checkpoint -Step commit; then step 5, its PASS: ${K}/references/ship.md steps 6-9.${GO}`,
+ local: `PHASE local (2 of 3): crafty step 5 on your pushed branch (a fix: steps 3-4 again), checkpoint -Step loop; its PASS: ${K}/references/ship.md steps 6-9.${GO}`,
+ ship: `PHASE ship (3 of 3): ${K}/references/ship.md steps 6-9 only; code changes only when a check fails; a local-loop waiver moves who tests or when, both testing docs and their gates hold (AGENTS.md "Routes"). Report.`,
  held: ' The local loop is held (FAIL, BLOCKED or not run): Draft MRs only; no finish, tracker step or deploy request.' }
 
 // the board RUN-ID holds leases, commits and env deploys: fixed at join (-Agent) so build, lease and ship agree; the bare area id was refused 4x (tidy-11)

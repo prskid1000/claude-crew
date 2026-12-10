@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
-  L424-1100 load · L1102-1676 lint · L1678-2017 lint command · L2019-2149 audit · L2151-2212 registry · L2214-2271 runOn ·
-  L2273-2359 tools · L2361-3061 parity · L3063-3306 arch lint · L3308-3445 prose · L3447-3641 code · L3643-3883 sections ·
-  L3885-3935 budget · L3937-4199 migrate · L4201-4343 plugins · L4345-4536 state lint · L4538-4605 main"""
+  L424-1100 load · L1102-1680 lint · L1682-2021 lint command · L2023-2153 audit · L2155-2216 registry · L2218-2275 runOn ·
+  L2277-2363 tools · L2365-3065 parity · L3067-3326 arch lint · L3328-3465 prose · L3467-3661 code · L3663-3903 sections ·
+  L3905-3955 budget · L3957-4219 migrate · L4221-4363 plugins · L4365-4556 state lint · L4558-4625 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -1415,6 +1415,10 @@ def lint(k, g=None, org_terms=None):
             cands += [f'{r}/{s}/{t}' for s in k.skills for r in ('skills', 'kitlib')]   # skill-relative path in another part's text
             if not any(c in k.fileset or c in k.all for c in cands):
                 bad('REF-DANGLING', f, f'{t}: no such kit file')
+    for f in k.files:   # workflow prompts: an agent runs the path as written
+        if f.startswith('workflows/') and f.endswith('.js'):
+            for ln, t in wf_dead_paths(k.texts.get(f, ''), lambda p: p in k.fileset or p in k.all):
+                bad('REF-DANGLING', f'{f}:{ln}', f'{t}: no such kit file')
     # ---- reach from CLAUDE.md
     for f, n in sorted(g['nodes'].items()):
         if (n['kind'] in ('history', 'other', 'config') and n['local']) or (osp.basename(f).startswith('.') and not f.startswith('.githooks/')):
@@ -3104,6 +3108,22 @@ def poll_write_hits(text):
     return out
 
 
+def wf_dead_paths(src, exists):
+    """[(line, path)] of kit script / doc paths a workflow prompt names (`${KIT}/x`, or a const built on one) that `exists` lacks."""
+    base = {r: '' for r in re.findall(r'\b(\w+) = \(\w+\.kitDir\b', src)}   # const KIT = (A.kitDir || '.claude')...
+    base.update({a: '' for a, r in re.findall(r'\bconst (\w+) = (\w+)\s*(?://.*)?$', src, re.M) if r in base})
+    for _ in range(4):   # constants built on constants: QA = `${KIT}/skills/pokey`, Q = `${QA}/pokey.py`
+        for name, root, rest in re.findall(r'\b(\w+) = `\$\{(\w+)\}/([\w./-]+)`', src):
+            if root in base and name not in base:
+                base[name] = f'{base[root]}/{rest}'.lstrip('/')
+    out = set()
+    for m in re.finditer(r'\$\{(\w+)\}/([\w./-]*\w)', src):
+        t = f'{base.get(m.group(1), "")}/{m.group(2)}'.lstrip('/')
+        if m.group(1) in base and re.search(r'\.(py|md|js|mjs|json|ps1)$', t) and '.local.' not in t and not exists(t):
+            out.add((src.count('\n', 0, m.start()) + 1, t))
+    return sorted(out)
+
+
 def arch_lines(f, text):
     """[(line no, code without comment, raw line)] minus lines with `arch-ok: <why>` and lines inside legacy-defaults:start / :end."""
     cm = '#' if f.endswith('.py') else '//'
@@ -3357,8 +3377,8 @@ def words(s):   # CJK / kana / hangul: a word per character
 
 def sentence_words(s):
     """Words of one sentence; a comma-joined list (3+ items of <= 6 words, each a file, id or code span) counts as its longest item
-    (tidy-27: 64 refusals); comma-chained prose still counts whole."""
-    n = 0
+    (tidy-27: 64 refusals); comma-chained prose still counts whole. Paths and file names are no words (an evidence list: testy-staging-14)."""
+    n, s = 0, re.sub(r'(?<![^\s(\[,;])(?:\S*[\\/]\S*|[\w.-]+\.[A-Za-z][A-Za-z0-9]{1,4})(?=[\s)\],;:]|$)', ' ', s)
     for cl in re.split(r'(?<=[;:])\s+', s):
         items = [p for p in re.split(r',\s+', cl) if p.strip()]
         lst = len(items) >= 3 and all(words(p) <= 6 and re.search(r'`|\.\w{2,4}\b|\b[A-Za-z]*\d', p) for p in items)
@@ -3421,7 +3441,7 @@ def prose_check(kind, text, spec, banned):
                 prose = re.sub(r'(?m)^\s*\|.*$', '', txt)
                 cells = [re.sub(r'!?\[[^\]]*\]\([^)]*\)|\bfile:|`[^`]*`|<br>', ' ', c) for l in txt.split('\n') if l.lstrip().startswith('|')
                          for c in l.strip().strip('|').split('|')]   # table docs: each cell's sentences; links, images not words
-                for s in re.split(r'(?<=[.!?])\s+|\n', prose) + [x for c in cells for x in re.split(r'(?<=[.!?])\s+', c)]:
+                for s in re.split(r'(?<=[.!?])\s+|\s+\|\s+|\n', prose) + [x for c in cells for x in re.split(r'(?<=[.!?])\s+', c)]:
                     if (sn := sentence_words(s)) > n:
                         out.append(f'{name}: a sentence of {sn} words (max {n}): {s.strip()[:60]}...')
     out += section_gaps(spec, secs)
