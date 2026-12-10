@@ -1,6 +1,6 @@
 # Templates (crafty)
-Sections: L7-57 Writing standards · L58-85 Wave brief · L87-93 buildy.js args · L95-100 Spec · L102-112 Bug-fix brief ·
-  L114-118 Resume brief · L120-127 Test cases · L129-134 MR spec · L136-138 Decision request · L140-154 Final reports
+Sections: L7-57 Writing standards · L58-84 Wave brief · L86-92 buildy.js args · L94-99 Spec · L101-111 Bug-fix brief ·
+  L113-117 Resume brief · L119-126 Test cases · L128-133 MR spec · L135-137 Decision request · L139-153 Final reports
 
 Copy a section, fill `<...>`; which step fills which: the skill's Files index.
 
@@ -9,7 +9,7 @@ Rules: AGENTS.md "Writing"; every limit is a ceiling. `kitbag.py prose --kind <k
 findings); the generators (`devtools.py mr/comment/finish`, `crafty.py wt commit`, `bossy.py bugbrief/decide`,
 `pokey.py finalize`) run it, print findings, never truncate; fix by rewriting. Listed `##` sections (`## X?`: optional):
 in order, never empty or bare "none": `n/a — <why>` (`doc`, `finish` refuse it).
-Limits: `Nw` words · `Nl` lines · `Nch` line width · `Nsw` words per sentence · `Nb` bullets · `each:` per `##` section ·
+Limits: `Nw` words (no formats.json fixed text, links) · `Nl` lines · `Nch` line width · `Nsw` words per sentence · `Nb` bullets · `each:` per `##` section ·
 `<Section>:` that section (`_` for a space) · `prose:` without table rows (cells: their own kind) and image lines. Required facts: `link` URL / MR / PR ref · `id` task or check id · `path` file or `file:line` ·
 `cmd` a command in backticks · `evidence` a screenshot / JSON / log path or link · `expected` an `Expected:` line ·
 `options` A/B lines · `recommended` · `verdict` PASS / FAIL / BLOCKED · `today` a `Today:` line · `conv` subject per `commitStyle` (default Conventional Commits).
@@ -62,9 +62,8 @@ Fill `wave-brief` (`doc schema wave-brief`), then `devtools.py render wave-brief
 waits, never from more MRs): split a task only into parts with disjoint files that truly run in parallel; else one item, one
 MR per repo per task. Group by disjoint screens / packages / files, not item count; a shared one-line hook -> one owner plus
 its glob in `overlaps`; producers get `dependsOn` consumers wait on; migration ranges never overlap. Render refuses two areas
-sharing a glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task. **Grouping** (owner 2026-12-01,
-`buildy.grouping: area`): areas of several tasks on the same repo and paths become one agent, one MR per repo for all of them
-(`tasks`); `shipAlone: true` or `grouping: task` keeps them apart. Each area's `id` says what it covers
+sharing a glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task. `buildy.grouping`: `task` (default) an
+area per task; `area` (owner 2026-12-01): tasks on one repo and paths share an agent, an MR per repo; `shipAlone` keeps one apart. Each area's `id` says what it covers
 (<= 12 chars: `ask-prompts`; render refuses `area-<AREA>-<n>`; none: from `area`). Each area's `paths`: repo-relative globs
 (`wt commit`, `devtools.py mr / merge` refuse other files): the full file set the fix touches, from the impact check
 (mappers, DTOs, serializers, tests); a test- or spec-only area gets only its test / spec globs; an area

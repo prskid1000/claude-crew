@@ -618,3 +618,17 @@ def test_gap_counts_a_function_moved_unchanged_as_covered(monkeypatch, tmp_path)
     assert not kt.moved_as_is('k', 'mb', ['a.py', 'b.py'], 'b.py', 'f', 'def f(x):\n    return x + 2\n', {})
     assert not kt.moved_as_is('k', 'mb', ['b.py'], 'b.py', 'f', old, {})   # a.py not in the diff
     assert not kt.moved_as_is(str(tmp_path), 'mb', ['a.py', 'b.py'], 'b.py', 'f', old, {})   # still defined in a.py: a copy
+
+
+def test_gap_counts_a_function_a_tested_verb_runs_as_named():
+    """kitbag_tests verb_runs: a verb a test runs in a subprocess reaches fn through calls / impl, or a function naming fn as a value."""
+    kit_import_path('bossy')
+    import kitbag
+    kt = kitbag.plugin('tests')
+    nodes = [['x.py check', 'cmd', 0, 1, 0, '', 0], ['check()', 'fn', 0, 1, 0, '', 6], ['r_title()', 'fn', 0, 8, 0, '', 9], ['targets()', 'fn', 0, 11, 0, '', 12]]
+    data = {'nodes': nodes, '_inn': {1: {0}, 2: {1}, 3: set(), 0: set()}}
+    src = 'def check(c):\n    out = timed(targets, c)\n    for r in RULES:\n        r(c)\n    return out\n\n\ndef r_title(c):\n    return []\n\ndef targets(c):\n    return []\n'
+    run = {'a': "sh('x.py check --json')"}
+    assert kt.verb_runs(data, 0, 'r_title', src, run)   # calls upstream: check <- x.py check
+    assert kt.verb_runs(data, 0, 'targets', src, run)   # no call edge: check names it as a value
+    assert not kt.verb_runs(data, 0, 'targets', src, {'a': "sh('x.py other')"})
