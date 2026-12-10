@@ -112,13 +112,21 @@ def test_plan_lists_riding_mrs_tracked_or_not(kit_env, monkeypatch):
     assert [x['mr'] for x in got] == ['svc!12', 'svc!78', 'svc!56']
 
 
-def test_config_refusals_exit_1(kit_env, kit_conf, capsys, tmp_path):
+def test_config_refusals_exit_1(kit_env, kit_conf, capsys, tmp_path, monkeypatch):
     """A config or state refusal prints REFUSED <verb> and exits 1 (2 = usage only): deploy merge without a deploys[].branch, a schedule with nothing to deploy."""
     from bossy.lib import deploy_merge as dm, deploy_schedule as ds
     kit_conf({'repos': [{'name': 'svc', 'checkout': str(tmp_path), 'deploys': [{'target': 'env-a', 'awsStack': 'stack-a'}]}]})
     assert dm.deploy_merge(repo=str(tmp_path), to='env-a') == 1 and capsys.readouterr().out.startswith('REFUSED deploy merge: deploys[] target env-a has no branch')
     assert ds.schedule(['env-a'], [], [], [], [], '', '') == 1 and 'REFUSED deploy schedule: nothing for an agent' in capsys.readouterr().out
     assert ds.schedule(['env-a'], [], [], [], [], '', 'dec-nope') == 1 and 'REFUSED deploy schedule: decision dec-nope not found' in capsys.readouterr().out
+    # deploy run with no -Decision: only the standing auto word is checked (decide check, no -Id); production needs its own key
+    from types import SimpleNamespace as NS
+    from bossy.lib import deploys
+    kit_conf({'deploy': {'triggers': {'svc': 'auto'}}, 'repos': [{'name': 'svc', 'deploys': [{'target': 'svc-a'}, {'target': 'svc-p', 'production': True}]}]})
+    seen = []
+    monkeypatch.setattr(deploys.util, 'kit_cmd', lambda s, a, **k: seen.append(a) or NS(out='NO-WORD deploy', code=1))
+    assert [deploys.deploy_run(t, '', [], '', '') for t in ('svc-a', 'svc-p')] == [1, 1] and 'REFUSED deploy run -To svc-p' in capsys.readouterr().out
+    assert seen == [['decide', 'check', '-Gate', 'deploy', '-Item', 'svc-a']]
 
 
 def test_watch_skip_lifts_the_gate(kit_env, capsys):
