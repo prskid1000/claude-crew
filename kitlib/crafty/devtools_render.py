@@ -160,7 +160,7 @@ def own_spec(old, new, replace=False):
             if k not in ('title', 'change') and isinstance(o, dict) == isinstance(v, dict) and isinstance(o, list) == isinstance(v, list):
                 new[k] = _merge_val(o, v, me)
             else:
-                print(f'cases add: {k} kept ({str(o)[:60]!r}, set by {by}; --replace to change it)', file=sys.stderr)
+                print(f'cases add: {k} kept ({str(o)[:60]!r}, set by {by}: the first adder owns it, --replace included)', file=sys.stderr)
                 new.pop(k)
 
 
@@ -548,7 +548,7 @@ def wave_mode(m):
 def keep_appended(path, new):
     """A re-render keeps what the wave appended to the brief or contracts file: rechy findings, rule changes and decide ask blocks
     (tidy-24 / tidy-27: a re-render dropped them)."""
-    old, rc, fx = '', r'(?m)^#+ Rule changes during the wave.*\n', r'(?ms)^#+ Findings \(rechy\)[^\n]*\n(.*?)(?=^#+ |\Z)'
+    old, rc, fx = '', r'(?m)^#+ Rule changes during the wave.*\n', r'(?ms)^#+ Findings \(rechy\)[^\n]*\n(.*?)(?=^#{1,2} |\Z)'
     with contextlib.suppress(OSError, UnicodeDecodeError), open(path, encoding='utf-8') as fh:
         old = fh.read()
     if (fo := re.search(fx, old)) and not fo.group(1).strip().startswith('n/a') and (fn := re.search(fx, new)):

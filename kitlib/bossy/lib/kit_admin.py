@@ -610,10 +610,10 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
     raw = '' if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
     refs = [p for p in (ln.split() for ln in raw.splitlines() if ln.strip()) if len(p) >= 4]
     ups = [dict(lsha=p[1], rref=p[2], rsha=p[3]) for p in refs if p[1] != zero]
+    if any(p[1] == zero and p[2] == 'refs/heads/main' for p in refs):
+        print('pre-push: BLOCKED - main is never deleted')
+        return 1
     if refs and not ups:   # deletes only (wt remove's wip/<branch> after LANDED): no content to scan; an untracked file in the clone refused it (tidy-27)
-        if any(p[2] == 'refs/heads/main' for p in refs):
-            print('pre-push: BLOCKED - main is never deleted')
-            return 1
         return 0
     revs = push_revs(ups, _git_args[0] if _git_args else 'origin')
     if revs:

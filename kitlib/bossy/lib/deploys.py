@@ -688,7 +688,7 @@ def deploy(action: str = 'plan', *, env: list = None, mrs: list = None, run='', 
     if action in ('schedule', 'watch'):
         from bossy.lib import deploy_schedule as ds
         if not envs:
-            print('usage: deploy schedule -Env <target>[,..] [-Mrs <refs> | -Repo <names>] [-After <consumer>=<producer>,..] [-Strict ..] [-Mode auto|parallel|serial] [-Decision <id>] [-Json] · deploy watch -Env <target>[,..] [-Started <name|target>=<sha>,..] [-Finished <name>=success|failed|skipped,..] [-Note <why skipped>] [-WaitMinutes]')
+            print('usage: deploy schedule -Env <target>[,..] [-Mrs <refs> | -Repo <names>] [-After <consumer>=<producer>,..] [-Strict ..] [-Mode auto|parallel|serial] [-Decision <id>] [-Json] · deploy watch -Env <target>[,..] [-Started <name>=<sha>,..] [-Finished <name>=success|failed|skipped,..] [-Note <why skipped>] [-WaitMinutes]')
             return 2
         if action == 'schedule':
             return ds.schedule(envs, mrs_l, config.split_list(repo or []), config.split_list(after or []), config.split_list(strict or []), mode, decision, json_)

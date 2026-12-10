@@ -232,10 +232,12 @@ def test_prose_reports_every_over_long_sentence(tmp_path):
     long_ = ' '.join(['word'] * 30)
     md = tmp_path / 'sc-doc.md'
     items = ', '.join(['shot c1 page.png'] * 12)   # a comma-joined evidence list: items, not one sentence (tidy-27)
-    md.write_text(f'setup: none\n\n{long_} one.\n\n{long_} two.\n\nevidence: {items}.\n')
+    chain = ', '.join(['we opened the page again'] * 7)   # comma-chained prose: one sentence
+    md.write_text(f'setup: none\n\n{long_} one.\n\n{long_} two.\n\nevidence: {items}.\n\n{chain}.\n')
     r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(SRC, 'kitlib', 'bossy', 'kitbag.py'), 'prose', '--kind', 'testing-ai', str(md)],
                        capture_output=True, text=True, encoding='utf-8')
-    assert len(re.findall('a sentence of 31 words', r.stdout + r.stderr)) == 2 and len(re.findall('a sentence of', r.stdout + r.stderr)) == 2
+    assert len(re.findall('a sentence of 31 words', r.stdout + r.stderr)) == 2 and len(re.findall('a sentence of 35 words', r.stdout + r.stderr)) == 1
+    assert len(re.findall('a sentence of', r.stdout + r.stderr)) == 3
 
 
 def test_prose_word_cap_leaves_out_the_format_fixed_text():

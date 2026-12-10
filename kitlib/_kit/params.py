@@ -644,7 +644,7 @@ def learn(due=False, deadline=None, max_rows=1500):
                     enq(key, ctx, 'newRule')
                     st['history'] = ([h for h in (st.get('history') or []) if h] + [{'at': paths.kit_stamp('stored', now_), 'key': key, 'ctx': ctx, 'from': None,
                                                                                       'to': None, 'why': 'rule changed: relearn from the default'}])[-200:]
-                e['spec'] = sp['spec']
+            e['spec'] = sp['spec']   # a label or default-only change: the text follows the registry, no relearn
         if due and _days(now_, _dt(st.get('lastPass'))) * 1440 < 15:
             _MEMO.clear()
             return flags

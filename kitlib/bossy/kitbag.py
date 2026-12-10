@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
   L424-1100 load · L1102-1676 lint · L1678-2017 lint command · L2019-2149 audit · L2151-2212 registry · L2214-2271 runOn ·
-  L2273-2359 tools · L2361-3061 parity · L3063-3306 arch lint · L3308-3443 prose · L3445-3639 code · L3641-3881 sections ·
-  L3883-3933 budget · L3935-4197 migrate · L4199-4341 plugins · L4343-4534 state lint · L4536-4603 main"""
+  L2273-2359 tools · L2361-3061 parity · L3063-3306 arch lint · L3308-3445 prose · L3447-3641 code · L3643-3883 sections ·
+  L3885-3935 budget · L3937-4199 migrate · L4201-4343 plugins · L4345-4536 state lint · L4538-4605 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -3356,11 +3356,13 @@ def words(s):   # CJK / kana / hangul: a word per character
     return len(re.findall(cjk, s)) + len(re.findall(r"[^\W_][\w'’.-]*", re.sub(cjk, ' ', s)))
 
 def sentence_words(s):
-    """Words of one sentence; a comma-joined list (3+ items of <= 6 words: evidence files, ids) counts as its longest item (tidy-27: 64 refusals)."""
+    """Words of one sentence; a comma-joined list (3+ items of <= 6 words, each a file, id or code span) counts as its longest item
+    (tidy-27: 64 refusals); comma-chained prose still counts whole."""
     n = 0
     for cl in re.split(r'(?<=[;:])\s+', s):
         items = [p for p in re.split(r',\s+', cl) if p.strip()]
-        n += max(map(words, items)) if len(items) >= 3 and all(words(p) <= 6 for p in items) else words(cl)
+        lst = len(items) >= 3 and all(words(p) <= 6 and re.search(r'`|\.\w{2,4}\b|\b[A-Za-z]*\d', p) for p in items)
+        n += max(map(words, items)) if lst else words(cl)
     return n
 
 def fixed_words(kind, text):
