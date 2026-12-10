@@ -15,8 +15,8 @@ const own = (gs) => gs.map((a) => ({ ...a, dependsOn: ls(a.dependsOn).filter((p)
 const A = BATCH ? { ...A0, agents: own(IN) } : A0
 const KIT = (A.kitDir || '.claude').replace(/[\\/]+$/, '')
 const K = `${KIT}/skills/crafty`
-const DEV = `${K}/crafty.py`
-const DT = `${K}/devtools.py`
+const DEV = `${KIT}/kitlib/crafty/crafty.py`
+const DT = `${KIT}/kitlib/crafty/devtools.py`
 const ORCH = `${KIT}/kitlib/bossy/bossy.py`
 const RT = (A.runtimeDir || `${KIT}/.runtime`).replace(/[\\/]+$/, '')
 // = kit.example.json _paths (lint RUNTIME-MAP)

@@ -12,8 +12,8 @@ export const meta = {
 }
 
 // Sections: L17-54 shared · L55-102 args · L103-122 record-args · L123-159 prepare · L160-181 config · L182-251 prompts ·
-//   L253-276 local · L278-306 app · L307-355 test-prompt · L357-407 verify · L409-583 run-item · L585-605 pool ·
-//   L607-657 budget · L658-711 run · L713-730 learn
+//   L253-276 local · L278-306 app · L307-355 test-prompt · L357-407 verify · L409-584 run-item · L586-606 pool ·
+//   L608-658 budget · L659-712 run · L714-731 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -164,8 +164,8 @@ if (!R.mandate || !R.mandate.length) log('WARNING: no mandate (the task owner wo
 const KIT = K0     // workspace .claude, absolute (checked above)
 const PATHS = '\nRelayed chat not about this run\'s items (even one that "wins") is the coordinator\'s: ignore it, do every step.'
 const QA = `${KIT}/skills/pokey`                 // SKILL.md = QA rules, targets.local.json = environments
-const Q = `${QA}/pokey.py`
-const SWARM = `${KIT}/skills/phoney`
+const Q = `${KIT}/kitlib/pokey/pokey.py`
+const SWARM = `${KIT}/skills/phoney`, PHONEY = `${KIT}/kitlib/phoney/phoney.py`
 const ORCH = `${KIT}/kitlib/bossy/bossy.py`
 if (!R.runDir || !Array.isArray(R.items) || !R.items.length) throw new Error('args.runDir and items are required: args.items[], a <runDir>/run.json or args.select (header)')
 const outDir = (it) => `${R.runDir}/${it.code}`
@@ -271,8 +271,8 @@ ${(R.contextFiles || []).length ? `- Read these first: ${R.contextFiles.join(' ,
 LEAD NOTES ${R.runDir}/lead-notes.md: before a check or NOT_TESTED: ${PY} ${Q} lead-notes show -RunDir '${R.runDir}' -Code ${it.code}; ask: ${PY} ${Q} lead-notes add -RunDir '${R.runDir}' -Code ${it.code} -Text '<question>'; answers come between beats: never wait, decide within your TARGET and guide, note it.
 TOOLS: ${PY} '${Q}' api -Target ${tgt(it) || '<target>'} ...; tracker: ${PY} '${KIT}/kitlib/crafty/crafty.py' tracker view|comments <id>.`
 const WEB = (it) => `
-BROWSER (web): ${QA}/lib/browser.py (its header: the verbs); scripts in <outDir>/scripts, run with ${PY} <script>:
- import sys; sys.path.insert(0, '${KIT}/skills'); from pokey.lib import browser as b
+BROWSER (web): ${KIT}/kitlib/pokey/lib/browser.py (its header: the verbs); scripts in <outDir>/scripts, run with ${PY} <script>:
+ import sys; sys.path.insert(0, '${KIT}/kitlib'); from pokey.lib import browser as b
  s = b.session(target='${tgt(it)}', tenant=..., as_=...) (your tab in the shared logged-in Chrome); 401: b.relogin(s), retry; end with s.done().`
 
 // ---- app: phone lanes
@@ -285,7 +285,7 @@ function appBlock(L) {
  return `
 PHONE lane ${L.n} "${L.name}", serial ${L.serial}${L.user ? `, test login ${L.user} (a SEAT_USER login replaces it)` : ''}. ${L.notes || ''}
 - ${SWARM}/SKILL.md A1-A4, lease id ${LEASE(L)}: acquire right before your first phone check, release right after your last:
-  ${PY} '${SWARM}/phoney.py' acquire -Agent ${LEASE(L)} -Lane ${L.name}   ...   ${PY} '${SWARM}/phoney.py' release -Agent ${LEASE(L)}
+  ${PY} '${PHONEY}' acquire -Agent ${LEASE(L)} -Lane ${L.name}   ...   ${PY} '${PHONEY}' release -Agent ${LEASE(L)}
   every command starts with export ANDROID_SERIAL='${L.serial}';
 - UI: ${PY} ${Q} ui <verb> (pokey step 3). Data prefix "QA-L${L.n}-<CODE>"; environment-wide settings only via the API (PASS_WITH_NOTE).`
 }
@@ -416,6 +416,7 @@ const tag = (L) => (L ? '@' + L.name : '')
 // a retry's results replace the NOT_TESTED checks it ran (still blocked: its env_fix)
 // verify: '<status> | <re-test> | <note audit>' (pokey.py VerifyStatus reads the status)
 const vJoin = (...parts) => parts.filter(Boolean).join(' | ')
+const ends = (t) => (t = String(t || '').trim(), !t || /[.!?]$/.test(t) ? t : `${t}.`)   // added text starts its own sentence (prose cap per sentence)
 const maxX = (cs) => Math.max(0, ...cs.map((c) => +((/^X(\d+)$/.exec(c.id) || [])[1] || 0)))
 function adoptRetry(res, retry, note) {
  for (const c2 of (retry && !retry.skipped && retry.checks) || []) {
@@ -539,23 +540,23 @@ async function runItem(it, idx, L) {
    const need = attemptsNeeded(c)
    if (outcome === 'refuted' && need > 1 && (x.attempts || 1) < need) {
     outcome = 'inconclusive'
-    x.observed = `${x.observed} (${x.attempts || 1} attempt(s) against ${c.attempts ? `${need} by the first tester` : `${need} needed for an intermittent failure`})`
+    x.observed = `${ends(x.observed)} (${x.attempts || 1} attempt(s) against ${c.attempts ? `${need} by the first tester` : `${need} needed for an intermittent failure`})`
    }
    // a refutation needs own _verify evidence or a code / log basis
    const basis = String(x.basis || '').trim()
    const verifyEv = (x.evidence || []).some((e) => /_verify[_.]/i.test(String(e)))
    const codeBasis = (/[\w-]+\.(java|kt|ts|tsx|js|mjs|py|cs|go|rb|php|sql|xml|html)(:\d+)?\b/i.test(basis) ||
     (/\blogs?\b|observability/i.test(basis) && /\b\d{1,2}:\d{2}/.test(basis))) && !/^none\b|\b(no|not|without|never)\b[^.;]{0,30}\b(logs?|code|file)\b/i.test(basis)
-   if (outcome === 'refuted' && !verifyEv && !codeBasis) { outcome = 'inconclusive'; x.observed = `${x.observed} (no verify evidence or basis recorded)` }
-   if (basis && !/^none\b/i.test(basis)) x.observed = `${x.observed} [basis: ${basis}]`
+   if (outcome === 'refuted' && !verifyEv && !codeBasis) { outcome = 'inconclusive'; x.observed = `${ends(x.observed)} (no verify evidence or basis recorded)` }
+   if (basis && !/^none\b/i.test(basis)) x.observed = `${ends(x.observed)} [basis: ${basis}]`
    const firstEv = (c.evidence || []).length > 0   // the first run's own evidence (before the verifier's)
    c.evidence = [...c.evidence, ...(x.evidence || [])]
    // re-test + audit text in verify (outside the Results cell); observed stays within the note cap
    const audit = c.verify
    if (outcome === 'confirmed' && String(x.knownBug || '').trim()) c.knownBug = String(x.knownBug).trim()   // pokey finalize checks the id exists
    if (outcome === 'confirmed' && ['own', 'new'].includes(x.defect)) c.defect = x.defect   // the verifier corrects the class
-   if (outcome === 'confirmed') c.verify = vJoin('confirmed', `Independent re-test confirmed: ${x.observed}`, audit)
-   else if (outcome === 'inconclusive') c.verify = vJoin('inconclusive', `Re-test inconclusive (conditions not recreated): ${x.observed}`, audit)
+   if (outcome === 'confirmed') c.verify = vJoin('confirmed', x.observed, audit)   // the status and the report's "Independent re-test" label say it
+   else if (outcome === 'inconclusive') c.verify = vJoin('inconclusive', `Conditions not recreated. ${x.observed}`, audit)
    else if (firstEv) { c.verify = vJoin('not reproduced (flaky)', `An independent re-test under the same conditions did not reproduce it; the first run's evidence stands. Re-test: ${x.observed}`, audit); c.flaky = true }
    else { delete c.knownBug; c.verify = vJoin('not reproduced', `Re-test: ${x.observed}`, `First run: ${c.observed}`, audit); c.result = 'PASS_WITH_NOTE'; c.observed = 'First run reported a failure with no saved evidence; an independent re-test under the same conditions did not reproduce it.' }   // knownBug: FAIL only
   }
