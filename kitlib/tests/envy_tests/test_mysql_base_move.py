@@ -534,3 +534,7 @@ def test_lane_resync_keeps_the_built_target(monkeypatch, tmp_path):
     out = P.lane_resync()
     assert out == ['synced [shop] java: origin/main @ moved'] and st['release']['repos']['java']['targetSha'] == 'built'
     assert st['release']['repos']['java']['syncKey'] == 'moved'
+    from envy.lib import shared_builds as sb   # a synced lane is never pinned back to the built sha (a dropped merged layer is only in 'moved')
+    assert sb.get_train_pin_base(st, 'java', [], [], ['deploy']) == ''
+    st['release']['repos']['java']['syncKept'] = 'conflict'
+    assert sb.get_train_pin_base(st, 'java', [], [], ['deploy']) == 'built'

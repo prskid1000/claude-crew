@@ -1,8 +1,8 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L26-95 small helpers · L98-162 private _kit stand-ins · L165-447 shared builds · L450-584 java incremental ·
-  L587-679 lane pick · L682-797 start room · L800-903 thin artifacts · L906-1028 lane priority · L1031-1068 static server ·
-  L1071-1166 restore plan"""
+Sections: L26-95 small helpers · L98-162 private _kit stand-ins · L165-448 shared builds · L451-585 java incremental ·
+  L588-680 lane pick · L683-798 start room · L801-904 thin artifacts · L907-1029 lane priority · L1032-1069 static server ·
+  L1072-1167 restore plan"""
 import datetime, glob, hashlib, importlib, json, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
@@ -287,7 +287,8 @@ def get_train_pin_base(st, rn, want_keys, live_keys, kinds):
     """Return commit SHA of the live target a running train pins repo onto, else ''."""
     rel = st.get('release') or {}
     lv = (rel.get('repos') or {}).get(rn) or {}
-    if int(rel.get('n') or 0) > 0 and lv.get('targetSha') and 'refresh' not in _list(kinds) and '|'.join(_list(want_keys)) == '|'.join(_list(live_keys)):
+    synced = lv.get('syncHead') and not lv.get('syncKept')   # lanes -Sync moved the checkout (maybe dropping merged layers): no pin back
+    if int(rel.get('n') or 0) > 0 and lv.get('targetSha') and not synced and 'refresh' not in _list(kinds) and '|'.join(_list(want_keys)) == '|'.join(_list(live_keys)):
         return _s(lv['targetSha'])
     return ''
 
