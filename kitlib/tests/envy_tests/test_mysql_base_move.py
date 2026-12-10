@@ -528,9 +528,9 @@ def test_lane_resync_keeps_the_built_target(monkeypatch, tmp_path):
     monkeypatch.setattr(state, 'state_file', lambda e: str(tmp_path / 'state.json'))
     monkeypatch.setattr(state, 'read_state', lambda e: st)
     monkeypatch.setattr(code, 'sync_repo', lambda *a, **k: {'kept': [], 'targetSha': 'moved'})
-    for n, f in (('git', lambda *a, **k: types.SimpleNamespace(out='', err='', code=0)), ('lane_busy', lambda e, s: ''), ('_rev', lambda d, ref='HEAD': 'moved'),
+    for n, f in (('git', lambda *a, **k: types.SimpleNamespace(out='', err='', code=0)), ('lane_busy', lambda e, s: ''), ('_rev', lambda d, ref='HEAD': 'old'),
                  ('lane_sync_key', lambda *a: 'moved'), ('set_index_format', lambda d, f: None), ('lane_sync_file', lambda: str(tmp_path / 'sync.json'))):
         monkeypatch.setattr(P, n, f)
     out = P.lane_resync()
     assert out == ['synced [shop] java: origin/main @ moved'] and st['release']['repos']['java']['targetSha'] == 'built'
-    assert st['release']['repos']['java']['syncHead'] == 'moved'
+    assert st['release']['repos']['java']['syncKey'] == 'moved'
