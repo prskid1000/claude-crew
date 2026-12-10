@@ -78,27 +78,31 @@ def test_locks_try_and_hold(tmp_path):
     from bossy.lib import supervise_resources as sr
     y, gone = str(tmp_path / 'y'), []
     open(y, 'w').close()
-    ctx = NS(old=lambda p, h: True, gone=lambda p, why: gone.append(p) if p == locks.lock_path(y) else None)
+    from _kit import paths
+    w = osp.join(paths.kit_path('cache', create=True), f'kit-test-gone-{os.getpid()}.json')   # its data file is gone; a direct holder keeps <w>.lock
+    open(w + '.lock', 'w').close()
+    ctx = NS(old=lambda p, h: True, gone=lambda p, why: gone.append(p) if p in (locks.lock_path(y), w + '.lock') else None)
     with locks.locked(y):
         assert osp.exists(locks.lock_path(y)) and not osp.exists(y + '.lock')   # nothing beside the data file
     z = str(tmp_path / 'z')   # no data file: its lock file stays on release too (only the cleanup drops it)
     with locks.locked(z):
         pass
     assert osp.exists(locks.lock_path(z))
-    kid = subprocess.Popen([sys.executable, '-c', 'import sys; sys.path[:0] = [sys.argv[2]]; from _kit import locks; locks.try_hold(sys.argv[1]); print(1, flush=True); sys.stdin.read()',
-                            locks.lock_path(y), osp.dirname(osp.dirname(locks.__file__))], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    kid = subprocess.Popen([sys.executable, '-c', 'import sys; sys.path[:0] = [sys.argv[1]]; from _kit import locks; [locks.try_hold(p) for p in sys.argv[2:]]; print(1, flush=True); sys.stdin.read()',
+                            osp.dirname(osp.dirname(locks.__file__)), locks.lock_path(y), w + '.lock'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:   # held by another process: blocks
         assert kid.stdout.readline().strip() == '1' and locks.lock_held(y)
         if sys.platform != 'darwin':   # macOS takes a stale file over
             with pytest.raises(TimeoutError), locks.locked(y, stale=-10):   # end = now: the first refused attempt raises
                 pass
-        sr.cleanup_locks(ctx)   # the lock cleanup never takes a held file-locks/ entry ...
+        sr.cleanup_locks(ctx)   # the lock cleanup never takes a held lock file ...
     finally:
         kid.stdin.close()
         kid.wait(10)
     assert not locks.lock_held(y) and not gone
     sr.cleanup_locks(ctx)
-    assert gone == [locks.lock_path(y)]   # ... and drops it once unheld and old
+    assert gone == [locks.lock_path(y), w + '.lock']   # ... and drops it once unheld and old
+    os.remove(w + '.lock')
     with locks.machine_lock('Global\\kit-test-' + str(os.getpid()), timeout=5, path=str(tmp_path / 'm')):
         pass
 

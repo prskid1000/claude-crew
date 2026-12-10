@@ -86,9 +86,9 @@ def add_deploy_record(kit, target='test', mrs=None):
 
 
 def file_lock_held(path):
-    """Test-FileLockHeld: <file>.lock held by a process now (the kit's byte-0 lock)."""
-    from _kit import jsonio
-    return jsonio.lock_held(str(path))
+    """Test-FileLockHeld: <file>.lock beside the file held by a process now (a direct try_hold, e.g. net_count)."""
+    from _kit import locks
+    return locks.held_file(str(path) + '.lock')
 
 
 # ---- workflow harness: workflows/*.js under node on canned step outputs

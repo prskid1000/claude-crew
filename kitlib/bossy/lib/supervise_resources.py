@@ -2737,7 +2737,7 @@ def cleanup_locks(ctx):
                     small = osp.getsize(lk) <= 64
                 except OSError:
                     continue
-                if small and re.search(r'\.(json|jsonl|md|txt)$', data) and not osp.exists(data) and ctx.old(lk, 24) and not jsonio.lock_held(data):
+                if small and re.search(r'\.(json|jsonl|md|txt)$', data) and not osp.exists(data) and ctx.old(lk, 24) and not locks.held_file(lk):
                     ctx.gone(lk, 'lock file of a gone file')
 
 

@@ -129,7 +129,7 @@ def py_verbs(entry):
     """The .py entry's VERBS: {normalized name: name}, {name: 'mapped' | 'pending'} (runpy, not as __main__)."""
     keep = list(sys.path)
     try:
-        ns = runpy.run_path(osp.join(SRC, 'skills', entry, entry + '.py'), run_name='harvest_verbs')
+        ns = runpy.run_path(osp.join(SRC, 'kitlib', entry, entry + '.py'), run_name='harvest_verbs')
         vs = ns.get('VERBS') or {}
     except Exception:
         vs = {}
