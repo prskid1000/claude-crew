@@ -1,5 +1,5 @@
 """pokey not-tested reasons: each NOT_TESTED check's exact blocker reaches the owner ask, keptOpen and the task comment; a vague one fails finalize -Check; Notes merge same-text note audits and an over-cap report names its largest parts. Usage: python -X utf8 kitlib/tests/kit_tests.py --area report-nt-reasons. Exit codes: pytest's (0 pass, 1 a test failed)."""
-from pokey.lib.report import nt_question, nt_reason, nt_reasons, nt_vague, report_data, report_html
+from pokey.lib.report import nt_question, nt_reason, nt_reasons, nt_vague, pass_says_nt, report_data, report_html
 
 J1 = {'id': 'J1', 'screen': 'holds / purge job', 'result': 'NOT_TESTED', 'cause': 'env-data',
       'env_fix': 'coordinator: a quote row unbooked and expired over 30 days, then run the purge job', 'observed': '[S1] 0 unbooked rows (full text: a.txt)'}
@@ -37,6 +37,10 @@ def test_vague_blocker_fails_the_check():
     assert finalize.nt_vague is nt_vague and finalize.NT_MIN_WORDS == 6   # _check refuses with the same rule
     assert nt_vague([J1, J2, {'id': 'J3', 'result': 'not_tested', 'env_fix': 'env issue'}, {'id': 'P1', 'result': 'PASS'}]) == ['J2', 'J3']   # any case
     assert nt_reasons([{'id': 'J3', 'screen': 's', 'result': 'not_tested', 'env_fix': 'env issue'}]) == ['J3 s: env issue']
+    assert finalize.pass_says_nt is pass_says_nt   # results patch and _check refuse a PASS whose text says NOT_TESTED
+    rows = [{'id': 'P1', 'result': 'PASS', 'observed': 'stays NOT_TESTED: pre-fix build never run'}, {'id': 'P2', 'result': 'PASS_WITH_NOTE', 'verify': 'NOT TESTED | no build'},
+            {'id': 'P3', 'result': 'PASS', 'firstAttempt': 'NOT_TESTED', 'observed': 'sorted'}, J1]   # firstAttempt: the retried attempt (adoptRetry)
+    assert pass_says_nt(rows) == ['P1', 'P2']
 
 
 def test_same_note_audits_share_one_bullet():

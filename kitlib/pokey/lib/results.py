@@ -1,7 +1,7 @@
 """pokey results: manage tester results.json, workflow delta patches by check id, and held.json markers.
 Usage: verb `results patch|hold` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
-Sections: L11-22 rows · L25-106 results"""
-import json, os.path as osp, shutil, sys
+Sections: L11-22 rows · L25-116 results"""
+import json, os.path as osp, re, shutil, sys
 from typing import Literal
 
 from _kit.cli import aliases
@@ -26,8 +26,8 @@ def use_retry_results(d):
 @aliases(code=['Item'])
 def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='', why='', summary='', env_fix='', results='results.json'):
     """Record a held.json marker or apply a delta patch ({set, add, top}; -Patch '<json>' or -File <json file>: a long patch passes the
-    7000-char command cap) to results.json under <run_dir>/<code>; a patched field over its prose limit refuses the patch (field, words);
-    other findings finalize refuses on print as PROSE lines."""
+    7000-char command cap) to results.json under <run_dir>/<code>; refused: a PASS row whose text says NOT_TESTED, a prose finding the patch
+    brings in (finalize prose_findings: notes as -FixNames fits them); older findings print as PROSE lines."""
     d = osp.join(run_dir, code)
     if action == 'hold':   # supervise + workers read it; the time is the script's
         write_atomic(osp.join(d, 'held.json'), json.dumps({'code': code, 'held': why, 'envFix': json.loads(env_fix) if env_fix else None, 'summary': summary,
@@ -90,17 +90,27 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='
             r.setdefault('checks', []).append(c)
             seen[c['id']] = c
     r.update(p.get('top') or {})
+    from pokey.lib.report import pass_says_nt
+    said_nt = pass_says_nt([seen[i] for i in dict.fromkeys(set_ids + [c['id'] for c in add])], d)
+    if said_nt:   # else a publish counts it as passed
+        raise RuntimeError(f"results patch refused: status PASS but the text says NOT_TESTED: {', '.join(said_nt)}: set result NOT_TESTED with env_fix, or reword the text; nothing written")
     before = read_text(f)
     write_atomic(f, json.dumps(r, indent=2, ensure_ascii=False))
     from pokey.lib.finalize import prose_now
     try:
-        pr = prose_now(run_dir, code, osp.basename(results))
+        pr, fits = prose_now(run_dir, code, osp.basename(results))
     except Exception as e:   # a report that cannot render here: finalize -Check still runs it
-        pr = [f'not checked ({type(e).__name__}: {e})']
+        pr, fits = [f'not checked ({type(e).__name__}: {e})'], []
     keys = {i: set(st[i]) for i in set_ids} | {str(c['id']): set(c) for c in add}   # only the fields this patch writes
     own = [x for x in pr if any(f'checks[{i}].{k} ' in x for i, ks in keys.items() for k in ks)]   # '<file> checks[<id>].<field> "...": <n> words (max <m>)'
-    if own and not p.get('force'):   # 5x the finalize refused what the patch had let in (tidy-23): the patched fields refuse here
+    gist = lambda t: re.sub(r'\d+', '#', t)   # a doc-level finding by its kind, not its count
+    hint = ('largest:', 'Notes bullets', 'not checked')   # pointers, not findings
+    rest = [x for x in pr if x not in own and not x.startswith(hint)]
+    if rest and not p.get('force'):   # a doc-level finding (words, bullets, sentence) this patch brought in refuses too
+        was = {gist(x) for x in prose_now(run_dir, code, osp.basename(results), res=json.loads(before or '{}'))[0]}
+        own += [x for x in rest if gist(x) not in was]
+    if own and not p.get('force'):   # one verdict with finalize -Check -FixNames (prose_findings): the patch refuses what it brings in
         write_atomic(f, before)
         raise RuntimeError(f"results patch refused: over the prose limits (templates.md \"Writing standards\"): {'; '.join(own)}; nothing written")
     return '\n'.join([f"patched {code}: {len(set_ids)} changed, {len(add)} added, {len(r.get('checks') or [])} checks"] + kept
-                     + [f'PROSE {x} (finalize refuses it: fix it now)' for x in pr])
+                     + [f'PROSE {x} (finalize refuses it: fix it now)' for x in pr] + [f'{x} (on -Check -FixNames)' for x in fits])

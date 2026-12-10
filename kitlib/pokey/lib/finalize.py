@@ -1,13 +1,13 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L17-137 helpers · L140-187 evidence · L190-343 guards · L346-529 check · L532-632 entry · L635-1105 publish"""
+Sections: L17-137 helpers · L140-187 evidence · L190-362 guards · L365-555 check · L558-658 entry · L661-1131 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
 from _kit.cli import aliases
 from _kit.jsonio import dumps, read_json, read_text, write_atomic
-from pokey.lib.report import (EVIDENCE_EXT, EVIDENCE_NAME, NT_MIN_WORDS, note_full, nt_question, nt_reasons, nt_vague, ps as s, report_html, report_md, task_link,
+from pokey.lib.report import (EVIDENCE_EXT, EVIDENCE_NAME, NT_MIN_WORDS, note_full, nt_question, nt_reasons, nt_vague, pass_says_nt, ps as s, report_html, report_md, task_link,
                               verify_file, verify_status)
 
 POKEY_PY = osp.join(paths.KITLIB, 'pokey', 'pokey.py')
@@ -204,7 +204,26 @@ def _prose(x, files, v_text):
         if tn:
             mp = mp.replace(f'| {tn} |', '| |')
     qa = list(_quiet(prose_check, 'qa-report', text=mp))
-    return list(_quiet(prose_check, 'result-note', path=osp.join(x['d'], x['results']))) + qa + _prose_where(mp, qa)
+    return list(_quiet(prose_check, 'result-note', path=x.get('rpath') or osp.join(x['d'], x['results']))) + qa + _prose_where(mp, qa)
+
+
+def prose_findings(x, files, v_text, fit=True):
+    """The one prose verdict results patch and finalize -Check share: judged on the notes as -FixNames fits them (kitbag.py notes_fit on a
+    temp copy) -> (findings, FIT lines); fit=False: the file is already fitted (-FixNames ran)."""
+    found = _prose(x, files, v_text)
+    if not fit or not any(re.search(r'\]\.(observed|what_was_done) "', f) for f in found):   # nothing to fit: no second pass
+        return found, []
+    tmp = osp.join(paths.kit_path('tmp', create=True), f'pokey-fit-{os.getpid()}-{time.monotonic_ns()}')
+    try:
+        rp, ev = osp.join(tmp, x['results']), osp.join(tmp, 'evidence')
+        os.makedirs(tmp)
+        write_atomic(rp, json.dumps(x['res'], ensure_ascii=False))
+        fits = [ln for ln in py_run(tool('kitbag'), 'prose', '--kind', 'result-note', rp, '--fit', ev, '--code', x['code'])[1] if ln.startswith('FIT ')]
+        if not fits:
+            return found, []
+        return _prose({**x, 'res': read_json(rp), 'rpath': rp}, files + [{'name': n} for n in os.listdir(ev)], v_text), fits
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 PROSE_FIELD = {'Steps': 'what_was_done', 'Saw': 'observed', 'Independent re-test': 'verify'}
@@ -237,18 +256,18 @@ def _prose_run(run_dir):
     return [f for pf in (f'{run_dir}/run.json', f'{run_dir}/bugs.json') if osp.exists(pf) for f in _quiet(prose_check, 'result-note', path=pf)]
 
 
-def prose_now(run_dir, code, results='results.json'):
-    """results patch: the prose limits finalize refuses on (result-note fields, the report's words / bullets), early; no run.json or item: []."""
+def prose_now(run_dir, code, results='results.json', res=None):
+    """results patch: prose_findings on the file (or res) as -Check -FixNames judges it, early -> (findings, FIT lines); no run.json or item: ([], [])."""
     run, d = read_json(f'{run_dir}/run.json'), osp.join(run_dir, code)
     item = next((i for i in L((run or {}).get('items') if isinstance(run, dict) else None) if isinstance(i, dict) and s(i.get('code')) == code), None)
-    res = read_json(osp.join(d, results))
+    res = read_json(osp.join(d, results)) if res is None else res
     if not item or not isinstance(res, dict):
-        return []
+        return [], []
     ev = osp.join(d, 'evidence')
     files = [{'name': n} for n in sorted(os.listdir(ev))] if osp.isdir(ev) else []
     x = {'d': d, 'code': code, 'item': item, 'res': res, 'run': run, 'results': results, 'date': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%d'),
          'title': s(run.get('title')) or osp.basename(run_dir)}
-    return _prose(x, files, {})
+    return prose_findings(x, files, {})
 
 
 def _known_bad(item, checks):
@@ -442,8 +461,9 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
         fail = True
         say(f'{code} evidence check: {len(lost_list)} file(s) listed in results.json but missing:', *(f'  {t}' for t in lost_list))
     can_fix = len([v for v in suggest.values() if v])
+    pr, fits = prose_findings(x, files, v_text, fit=not a['fix_names'])
     rd = x['run_dir'].replace("'", "''")
-    check_cmd = (f"python -X utf8 '{POKEY_PY}' finalize -RunDir '{rd}' -Code {code} -Check" + (' -FixNames' if can_fix else '') +
+    check_cmd = (f"python -X utf8 '{POKEY_PY}' finalize -RunDir '{rd}' -Code {code} -Check" + (' -FixNames' if can_fix or fits else '') +
                  (f" -ExpectChecks {a['expect_checks']}" if a['expect_checks'] >= 0 else '') + (f' -Results {results}' if results != 'results.json' else ''))
     if bad_names:   # a name -FixNames renames blocks until renamed; one it cannot rename is a WARN
         fail = fail or bool(can_fix)
@@ -468,6 +488,10 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
         fail = True
         say(f"{code} blocker check: NOT_TESTED without the exact blocker (env_fix: what stopped it and what unblocks it, >= {NT_MIN_WORDS} words, e.g. "
             f"'no unbooked quote older than 30 days on staging: seed one, then run the purge job'): {', '.join(vague)}")
+    said_nt = pass_says_nt(checks, d)
+    if said_nt:
+        fail = True
+        say(f"{code} status check: PASS but the text says NOT_TESTED (a publish counts the status): set result NOT_TESTED with env_fix, or reword the text: {', '.join(said_nt)}")
     pre_rx = (r'(?i)\b(known|ignored?|waived?|accepted|not (our|my|this)|out of scope)\b.{0,40}pre-?existing|pre-?existing\b.{0,30}\b(bug|defect|issue|failure|error|overlap|'
               r'problem|broken|behaviou?r)|\b(unrelated to|not caused by) (this|the) (change|task)\b')
     pre_ex = [s(c.get('id')) for c in checks if re.match(r'^PASS', s(c.get('result')), re.I) and re.search(pre_rx, note_full(d, c, 'observed'))]
@@ -498,10 +522,12 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
         fail = True
         sup = re.sub(r'^\^\\\.\(|\)\$$', '', EVIDENCE_EXT).replace('|', ' ')
         say(f'{code} evidence check: {len(bad_types)} file(s) listed but unsupported type (never published; supported: {sup}):', *(f'  {t}' for t in bad_types))
-    pr = _prose(x, files, v_text)
     if pr:
         fail = True
         say(f'{x["pr_why"]}:', *(f'  {t}' for t in pr))
+    if fits:   # what -FixNames fits, plain -Check names: one verdict for both
+        fail = True
+        say(f'{code} prose check: {len(fits)} note(s) over the result-note cap; -FixNames fits them (the full text becomes an evidence file):', *(f'  {t}' for t in fits))
     pr_run = _prose_run(x['run_dir'])
     if pr_run:
         say(f'{code} prose WARN (run.json / bugs.json, shared by every package: fix there; does not hold this close):', *(f'  {t}' for t in pr_run))
@@ -518,7 +544,7 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
         why = f"title arrived as '{up_got}', sent '{up_title}'" if not up_rc and up_got is not None else ' | '.join(up_all[-3:])
         say(f"{code} upload check ({x['rtype']} dry run, exit {up_rc}): {why} - fix run.json title or the CLI, then re-run")
     if fail:
-        fix_text = pr or no_class or vague or pre_ex or dups or kb_bad or oos_bad or (gaps and not x['doc_sib'])
+        fix_text = pr or no_class or vague or said_nt or pre_ex or dups or kb_bad or oos_bad or (gaps and not x['doc_sib'])
         say(f"next: {f'fix the text above in {results}' + (' (renamed files already in it)' if renamed else '') + ', then ' if fix_text else ''}ONE run: {check_cmd}", 'EXIT=1')
         return 1
     say(f"{code} evidence check: OK ({len(files)} files, standard names, supported types, none empty, unique check ids, note classes, untested blockers, prose"

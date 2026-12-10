@@ -1,7 +1,7 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L15-90 auth · L93-436 call · L439-467 verb"""
+Sections: L15-90 auth · L93-441 call · L444-472 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import log, paths
@@ -402,6 +402,7 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
         out_dir = out_dir or paths.kit_path('evidence')
         os.makedirs(out_dir, exist_ok=True)
         sk = log.LOG['secretKey']
+        raw_urls = []   # a signed URL the saved file redacts (S3 resultUrl): printed once, else unusable for the download
 
         def redact(o):
             if isinstance(o, dict):
@@ -409,10 +410,13 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
             if isinstance(o, list):
                 return [redact(x) for x in o]
             if isinstance(o, str):
+                was = o
                 o = re.sub(r'(?i)((?:^|[?&])[^=&\s]*(?:passw|pwd|token|secret|api[-_]?key|authoriz|cookie|credential|private[-_]?key|signature)[^=&\s]*=)[^&\s]*',
                            r'\1[redacted]', o)
                 if len(str(u[1] or '')) >= 8:
                     o = o.replace(str(u[1]), '[redacted]')
+                if o != was and re.match(r'https?://\S+$', was) and str(u[1] or '\0') not in was:
+                    raw_urls.append(was)
             return o
 
         def parse(s):
@@ -433,6 +437,7 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
                'response': {'status': status, 'headers': rhead or {'content-type': ctype}, 'body': parse(content)}}
         write_atomic(osp.join(out_dir, f'{save}.json'), json.dumps(doc, indent=2, ensure_ascii=False))
     lines += [f'HTTP {status}'] + ([] if content is None else [content])
+    lines += [f'URL {x} (signed; redacted in {save}.json)' for x in dict.fromkeys(raw_urls if save else [])]
     return lines, (1 if not status or int(status) >= 400 else 0)
 
 
