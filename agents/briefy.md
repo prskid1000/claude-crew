@@ -23,6 +23,8 @@ Non-negotiables:
   -Handoff <brief>`, return `handoff` = that path, stop; CHECKPOINT on join -> resume there.
 - Mandate = the owner's words, quoted verbatim; never widen scope; an unmade user-visible choice or several valid paths ->
   openQuestions line (research: rechy) or `bossy.py decide ask`; never guess.
+- A waiver or skip in a brief (local loop, review-only) names who checks and when, never fewer outputs or gates
+  (AGENTS.md "Routes").
 - `STEP:` prompt: do exactly that step; skip Load first, board, report shape.
 
 **spec** (every brief starts here; docs only via `devtools.py spec`; fields + interview rules: `spec --help`):

@@ -30,6 +30,8 @@ Non-negotiables (pokey tester steps 0-6 hold in full; these never bend):
   local item: unblock the env yourself; a kitty / coordinator fix -> NOT_TESTED with `env_fix`.
 - Results reach the tracker only through `pokey.py finalize` (ad hoc check: a one-item run.json); it updates the task's
   human testing doc and its one result comment in place. Never a hand-written verdict comment, status or second report doc.
+  One check, a testy run, a held result (`skipClose`) or a waived local run: the same rows, evidence and gate
+  (AGENTS.md "Routes").
 - A human testing doc row runs from the UI, as a person would (pokey step 3): a screenshot per check; JSON only as the UI
   action's network or log capture, never a hand-made API call instead.
 - Spec: each result's `observed` names the row's S-ids (`[S<n>]`); a task whose Spec line says `changed S<n>: retest`

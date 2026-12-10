@@ -351,6 +351,33 @@ def test_devtools_merge_finish_and_case_gates(kit, tmp_path):
     assert got == ['MR True', 'REP True', 'BL True', 'FIN True', 'CH True', 'RND True'], r.stdout[-600:] + r.stderr[-600:]
 
 
+DOC_QUALITY = r'''
+import sys
+sys.path[:0] = [KIT + '/kitlib', KIT + '/kitlib/crafty']
+import devtools as d
+from devtools import human_doc_gaps, ai_doc_gaps, quality_waived, note_quality_ok
+H = ('# Testing: X\n|  |  |\n|---|---|\n| Environment | staging |\n| Logins | planner role |\n| Test data | a list |\n## Before you start\n'
+     '1. Menu > Lists: create a list with two rows\n## Checks\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n'
+     '|---|---|---|---|---|---|\n| T1 | 1. Menu > Lists > All tab 2. Open a list with two rows | the Rows column shows 2 |  |  |  |\n')
+d.ui_facts = lambda t: {'ui': ['list.html'], 'has': lambda lb: lb != 'Ghost'}
+bad = human_doc_gaps(H.replace('| staging |', '|  |').replace('1. Menu > Lists > All tab', '1. Open lists').replace('1. Menu > Lists: create', '- create').replace('Rows column', 'Ghost column'), (), 'T1')
+print('HUM', not human_doc_gaps(H, (), 'T1') and [g.split(' ')[0] for g in bad] == ['header', 'check(s)', 'the', 'label(s)'] and d._step1('1. A > B 2. C') == 'A > B')
+ai = '# AI\nSetup: n/a\n| # | Type | Steps / API call + payload | Expected | Result | Evidence |\n|---|---|---|---|---|---|\n| A1 (T1) | positive | GET /l | 200 | PASS | [j](https://j) |\n'
+print('AI', len(ai_doc_gaps(ai, H, 'T1')) == 2 and not ai_doc_gaps(ai.replace('n/a', 'list L-7').replace('[j](https://j)', '![a](https://i/a.png)'), H, 'T1') and d._needs_data(H))
+d.QUALITY_OK, d.kitlog = 'a person checks on staging', (lambda *a: None)
+open('h.md', 'w', encoding='utf-8').write(H); note_quality_ok('h.md', None, 'h.md')
+print('WAIVE', quality_waived('finish T1', bad) and not quality_waived('finish T1', []) and open('h.md', encoding='utf-8').read().count('Quality check waived') == 1)
+'''
+
+
+def test_devtools_testing_doc_quality(kit, tmp_path):
+    """Human doc: header cells, step-1 path, numbered data steps, labels; AI doc: a UI case and a Setup with data; --quality-ok waives, logged."""
+    code = f'KIT = {str(kit)!r}\n' + DOC_QUALITY
+    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
+                       env=clean_env(str(tmp_path / 'home')), timeout=60)
+    assert [x for x in r.stdout.splitlines() if x.split(' ')[0] in ('HUM', 'AI', 'WAIVE')] == ['HUM True', 'AI True', 'WAIVE True'], r.stdout[-600:] + r.stderr[-600:]
+
+
 # ---- tracker outbox on any tracker adapter
 def _outbox(kit_env, monkeypatch):
     from _kit import adapters

@@ -71,7 +71,7 @@ Non-negotiables:
   `crafty.py checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`, `board leave -Handoff <brief>`, return
   `handoff` = that path, stop; CHECKPOINT on join -> start at that step, never deploy twice.
 - Never start, ask for or propose a deploy without step 1; never skip a pre-check or verify; a failed or unknown check is
-  never a pass.
+  never a pass. Pipeline, ssh or manual route: the same pre-checks, verify, record and inTest (AGENTS.md "Routes").
 - Never edit code, MRs or the kit; never force-push; never merge into a `holdMerge` repo without the person's yes (step 1).
 - Never print or copy a value from a `*.local.*` file or a secret store.
 - `STEP:` prompt: do exactly that step; skip Load first, board, report shape.

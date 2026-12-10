@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-478 selftest helpers
+# Sections: L6-504 selftest helpers
 
 # ---- selftest helpers: process gates, publish rounds, report adapters (offline)
 def _process_selftest(expect, legacy):
@@ -68,9 +68,9 @@ def _publish_selftest(expect, refused):
         p = os.path.join(tmp, n); os.makedirs(p, exist_ok=True); return p
     try:
         g.update(REPORT_TYPE='markdown', kit_path=kp, PROSE_OK='selftest', CFG={**CFG, 'qa': {}})
-        doc = ('# Testing: X\n## What changed\nThe list sorts by date.\n## Before you start / Feature switches\nSet first:\n| Setting | Where | Value |\n'
+        doc = ('# Testing: X\n|  |  |\n|---|---|\n| Environment | staging |\n| Logins | planner role |\n| Test data | none |\n## What changed\nThe list sorts by date.\n## Before you start / Feature switches\nSet first:\n| Setting | Where | Value |\n'
                '|---|---|---|\n| sort | Settings | on |\n## Checks\nList screen:\n| # | Steps | Expected | Result | Evidence |\n|---|---|---|---|---|\n'
-               '| T1 | 1. Open the list. | Newest first. | | |\n'
+               '| T1 | 1. Menu > List > All tab. | Newest first. | | |\n'
                '## Out of scope\n| Item | Why |\n|---|---|\n| Email | qa.outOfScope |\n## Result (testers)\nAll pass -> close.\n')
         ait = '| # | Type | Steps / API call + payload | Expected | Result | Evidence |\n|---|---|---|---|---|---|\n'
         rt = 'Rounds:\n| Round | Date | Cases run | Result | Bugs found | Fix commit | Retest |\n|---|---|---|---|---|---|---|\n'
@@ -98,12 +98,12 @@ def _publish_selftest(expect, refused):
             with contextlib.redirect_stderr(io.StringIO()) as pg_err:
                 g['PROSE_OK'] = ''; refused('prose_gate: the refusal names the kind\'s format and limits (mr-title)', lambda: prose_gate('mr-title', 'x' * 200), 'limits 1l 90ch'); g['PROSE_OK'] = 'selftest'
             expect('prose_gate: a refusal prints the rendered text it checked', 'mr-title as checked (1 words, 200 chars):\n' + 'x' * 200 in pg_err.getvalue())
-        h = md_to_html(doc.replace('| | |\n', '| PASS | ![T1: list](https://img/1.png "900") |\n').replace('1. Open the list.', 'Run `tool check -Step test -Tests ALongClassNameSmokeTest`')
+        h = md_to_html(doc.replace('| | |\n', '| PASS | ![T1: list](https://img/1.png "900") |\n').replace('1. Menu > List > All tab.', 'Run `tool check -Step test -Tests ALongClassNameSmokeTest`')
                        + '```\n{"a": 1}\n```\n')
         th = re.findall(r'<th style="([^"]*)"><b>([^<]*)</b></th>', h)
         expect('md_to_html (the gdocs upload): tables stay HTML tables, header bold + shaded, widths by role (# 5, Steps 40, Expected 25,'
                ' Result 10, Evidence 20), cells padded and top-aligned, images inline and fit to the cell (human Evidence 112 px)',
-               [(n, re.search(r'width:([\d.]+)%', s)[1]) for s, n in th[3:8]] == [('#', '5.0'), ('Steps', '40.0'), ('Expected', '25.0'), ('Result', '10.0'), ('Evidence', '20.0')]
+               [(n, re.search(r'width:([\d.]+)%', s)[1]) for s, n in th[5:10]] == [('#', '5.0'), ('Steps', '40.0'), ('Expected', '25.0'), ('Result', '10.0'), ('Evidence', '20.0')]
                and all(HEAD_CSS in s for s, _ in th) and re.search(rf'<td data-l="[^"]*" style="{CELL_CSS}"><p><img src="https://img/1.png" width="112"', h) and '| T1 |' not in h)
         d1, d2 = 'https://drive.google.com/uc?export=view&id=1Ab-C', 'https://drive.google.com/uc?export=view&id=2De_F'
         ha = md_to_html(ait.split('\n')[0] + '\n|---|---|---|---|---|---|\n' + f'| A1 | positive | GET /x | 200 | PASS | ![A1: list]({d1} "600")<br>![A1: zoom]({d2}) |\n')
@@ -134,7 +134,7 @@ def _publish_selftest(expect, refused):
                [x.split(' ')[1] for x in cg([row('A1', 'GET /help', 'PASS'), row('A2', 'GET /help', 'NOT_TESTED_LOCAL: stub'), row('A3', 's', 'PASS', '![a](https://i/a.png)'), 'Matrix: 1280x720, 2\n'])]
                == ['A1', 'cases'] and all(x in cg([row('A3', 's', 'PASS', '![a](https://i/a.png)')])[0] for x in ('1920x1080', 'case(s) A3', '"Matrix: 1280x720, 1920x1080, f2"')) and not cg([row('A3', 's', 'PASS', '![a](https://i/a.png)'), 'Matrix: 1280x720, 1920x1080, 2\n']))
         g['CFG'] = {**CFG, 'qa': {}}
-        hm2 = doc.replace('| T1 | 1. Open the list. | Newest first. | | |\n', '| T1 | 1. Open the list. | Newest first. | | |\n| T2 | 2. Sort. | Oldest first. | | |\n')
+        hm2 = doc.replace('| T1 | 1. Menu > List > All tab. | Newest first. | | |\n', '| T1 | 1. Menu > List > All tab. | Newest first. | | |\n| T2 | 2. Sort. | Oldest first. | | |\n')
         expect('case_gaps: each human check needs an AI row that ran it; a NOT_TESTED_LOCAL row a human check',
                [x.split(' ')[:3] for x in cg([row('A1 (T1)', 's', 'PASS'), row('A2', 's', 'NOT_TESTED_LOCAL')], hm2)] == [['human', 'check(s)', 'T2'], ['row(s)', 'A2', 'are']]
                and not cg([row('A1 (T1)', 's', 'PASS'), row('A2 (T2)', 's', '**NOT_TESTED_LOCAL**')], hm2))
@@ -184,7 +184,7 @@ def _publish_selftest(expect, refused):
                and 'PASS on help service' in err.getvalue() and 'qa.matrix' in err.getvalue())
         refused('testing-ai: a new row without an Evidence link on a shared doc -> refused', lambda: publish('TS:testing-ai', 'X', mine(row('P2', 'GET /x', 'PASS', 'test_x'))), 'P2 have a Result but no Evidence link')
         refused('testing-ai: a new qa.notLocal PASS on a shared doc -> refused', lambda: publish('TS:testing-ai', 'X', mine(row('P3', 'GET /help', 'PASS'))), 'row(s) P3 PASS on help service')
-        hm3 = doc.replace('| T1 | 1. Open the list. | Newest first. | | |\n', '| T1 | 1. Open the list. | Newest first. | | |\n| T2 | 2. Sort. | Oldest first. | | |\n')
+        hm3 = doc.replace('| T1 | 1. Menu > List > All tab. | Newest first. | | |\n', '| T1 | 1. Menu > List > All tab. | Newest first. | | |\n| T2 | 2. Sort. | Oldest first. | | |\n')
         with contextlib.redirect_stderr(io.StringIO()):
             hg = [case_gaps('# AI\n' + ait + row('P1 (T2)', 's', 'PASS'), hm, '', (), 'x', [doc]) for hm in (hm3, hm3.replace('| T2 | 2. Sort.', '| T2 | 2. Sort first.'))]
         expect('case_gaps: an earlier human check (another agent\'s, T1) no AI row ran only WARNs; a new or changed one no row ran fails',
@@ -237,7 +237,31 @@ def _publish_selftest(expect, refused):
                all(API_WORDS.search(x) for x in ('GET /orders', 'Send a POST request', 'call the API', 'curl -X', 'open /api/x', 'in Postman'))
                and not any(API_WORDS.search(x) for x in ('Click DELETE / ARCHIVE', 'Page shows HTTP 404', 'Enter the webhook endpoint URL', 'Click Send request')))
         refused('testing-doc: a row naming an endpoint -> refused (human checks run from the UI)', lambda: publish('T9:testing-doc', 'X', w(os.path.join(tmp, 'hapi.md'),
-                doc.replace('1. Open the list.', 'POST /api/list with a payload'))), 'API call or endpoint')
+                doc.replace('1. Menu > List > All tab.', 'POST /api/list with a payload'))), 'API call or endpoint')
+        hq = lambda n, a, b: w(os.path.join(tmp, f'hq{n}.md'), doc.replace(a, b))
+        refused('testing-doc quality: an empty header cell -> refused', lambda: publish('T9:testing-doc', 'X', hq(1, '| Logins | planner role |', '| Logins |  |')), 'header cell(s) Logins empty')
+        refused('testing-doc quality: step 1 with no Menu > Screen path -> refused', lambda: publish('T9:testing-doc', 'X', hq(2, '1. Menu > List > All tab.', '1. Open the list.')), 'T1: step 1 is no path')
+        data_row = '1. Menu > List > All tab. 2. Open a list with two rows.'
+        refused('testing-doc quality: a check that needs data, no numbered creation steps -> refused', lambda: publish('T9:testing-doc', 'X', hq(3, '1. Menu > List > All tab.', data_row)), 'no numbered steps creating it')
+        uf0, keep_q = g['ui_facts'], g['QUALITY_OK']
+        try:
+            g['ui_facts'] = lambda t: {'ui': ['list.html'], 'has': lambda lb: lb != 'Ghost'}
+            refused('testing-doc quality: a label no changed UI file or app text holds -> refused', lambda: publish('T9:testing-doc', 'X', hq(4, 'Newest first.', 'the Ghost column shows')), "T1 'Ghost'")
+            good = doc.replace('1. Menu > List > All tab.', data_row).replace('Set first:', '1. Menu > List: create a list with two rows\nSet first:')
+            ai_ui = '# AI\nSetup: n/a\n' + ait + '| A1 (T1) | positive | GET /list | 200 | PASS | [j](https://j) |\n'
+            expect('testing-doc quality: a doc with header cells, a path, numbered data steps and known labels passes; the AI doc of a UI change'
+                   ' needs a UI case and a Setup naming the data', not human_doc_gaps(good, (), 'T9') and [x.split(' ')[0] for x in ai_doc_gaps(ai_ui, good, 'T9')] == ['UI', 'the']
+                   and not ai_doc_gaps(ai_ui.replace('Setup: n/a', 'Setup: list L-7').replace('[j](https://j)', '![A1](https://i/a.png)'), good, 'T9'))
+            g['QUALITY_OK'] = 'a person checks the labels on staging'
+            with contextlib.redirect_stderr(io.StringIO()) as qe:
+                _check_doc('testing-doc', 'T9', 'hq', doc.replace('| Logins | planner role |', '| Logins |  |'))
+                qf = _finish_strict({'task': 'T9', 'guide': None, 'ai': None, 't': {}, 'ts': {}})
+            expect('--quality-ok: the gaps are printed and logged, never silent; it never drops a required doc (finish without the AI doc refused)',
+                   '--quality-ok waives: header cell(s) Logins' in qe.getvalue() and not qf[0] and 'no AI testing doc' in qf[1])
+        finally:
+            g['ui_facts'], g['QUALITY_OK'] = uf0, keep_q
+        expect('cases render human: dataSteps -> numbered "Create the test data" steps under Before you start',
+               '1. Menu > Orders: create an order' in render_cases({'title': 'x', 'checks': [{'id': 'T1', 'steps': 's', 'expected': 'e'}], 'dataSteps': ['Menu > Orders: create an order']}, 'human'))
         expect('cases spec: a human check naming an endpoint is a gap; a UI one with noUi is not',
                any('API call' in x for x in cases_gaps({'title': 'x', 'checks': [{'id': 'T1', 'steps': 'GET /orders', 'expected': '200'}]}))
                and not cases_gaps({'title': 'x', 'checks': [{'id': 'T1', 'steps': 'Open Job history', 'expected': 'a run at 02:00', 'noUi': 'nightly job'}]})
@@ -252,12 +276,12 @@ def _publish_selftest(expect, refused):
         ur = publish('T9:testing-doc', 'X', rep, label='stg', run={'T2': {'result': 'PASS', 'evidence': '![T2: list](https://img/s2.png)'}})
         hb = open(ur, encoding='utf-8').read()
         expect('env run: the human doc (same link) gets Result / Evidence from the deployed run and a dated "<env> run" section; no report doc',
-               ur == u1 and '| T2 | 1. Open the list. | Newest first. | PASS | ![T2: list](https://img/s2.png) |' in hb
+               ur == u1 and '| T2 | 1. Menu > List > All tab. | Newest first. | PASS | ![T2: list](https://img/s2.png) |' in hb
                and hb.index('| T2 |') < hb.index('Replaced drafts') < hb.index('## stg run ') and '## Round' not in hb and not _pub_read('T9:qa-report'))
         ur2 = publish('T9:testing-doc', 'X', rep, label='stg', run={'T2': {'result': 'FAIL', 'evidence': 'x'}})
         hb2 = open(ur2, encoding='utf-8').read()
         expect('a retest run adds a second "<env> run" section; the first stays; its FAIL decides the row, the earlier PASS named',
-               ur2 == u1 and hb2.count('## stg run ') == 2 and '| T2 | 1. Open the list. | Newest first. | FAIL (stg T2) · stg: pass (T2) | **stg** ![T2: list](https://img/s2.png)<br>**stg** x |' in hb2)
+               ur2 == u1 and hb2.count('## stg run ') == 2 and '| T2 | 1. Menu > List > All tab. | Newest first. | FAIL (stg T2) · stg: pass (T2) | **stg** ![T2: list](https://img/s2.png)<br>**stg** x |' in hb2)
         before = _pub_read('T9:testing-doc')
         expect('relayout: the same doc and text again, no new round or run; an unpublished key is refused',
                relayout('T9:testing-doc') == u1 and open(u1, encoding='utf-8').read() == hb2 and len(_pub_read('T9:testing-doc')['rounds']) == len(before['rounds'])
@@ -267,7 +291,7 @@ def _publish_selftest(expect, refused):
         u3 = publish('T9:testing-doc', 'X', w(os.path.join(tmp, 'h3.md'), doc.replace('| T1 |', '| T3 |')), label='fix round')
         hb3 = open(u3, encoding='utf-8').read()
         expect('a fix round after a run: a fresh version on top, both runs, the tested round 2 whole; the untested round 1 stays a date',
-               u3 == u1 and '| T3 | 1. Open the list. | Newest first. | | |' in hb3 and hb3.count('## stg run ') == 2 and hb3.index('| T3 |') < hb3.index('## stg run ')
+               u3 == u1 and '| T3 | 1. Menu > List > All tab. | Newest first. | | |' in hb3 and hb3.count('## stg run ') == 2 and hb3.index('| T3 |') < hb3.index('## stg run ')
                < hb3.index('## Round 2') and '## Round 1' not in hb3 and hb3.count('Replaced drafts (not tested)') == 1)
         vr = {'V1': {'result': 'PASS', 'evidence': '![V1: list](https://img/v1.png)', 'screen': 'T3 list'}, 'V2': {'result': 'PASS', 'evidence': '`GET /l -> 200` [l](https://f/l)', 'case': 'T3'},
               'A1': {'result': 'OUT OF SCOPE', 'evidence': '', 'screen': 'App only'}}
@@ -276,7 +300,7 @@ def _publish_selftest(expect, refused):
             u4 = publish('T9:testing-doc', 'X', rep, label='stg', run=dict(vr, V2=dict(vr['V2'], result='FAIL')), run_id='R1-Q1')
         hb4 = open(u4, encoding='utf-8').read()
         expect('markdown: checks V1 (screen "T3 ...") + V2 (case T3) fill row T3 (FAIL > PASS, ids, evidence); same --run-id replaces',
-               u4 == u1 and '| T3 | 1. Open the list. | Newest first. | FAIL (V1, V2) | **V1** PASS: ![V1: list](https://img/v1.png)<br>**V2** FAIL: `GET /l -> 200` [l](https://f/l) |' in hb4
+               u4 == u1 and '| T3 | 1. Menu > List > All tab. | Newest first. | FAIL (V1, V2) | **V1** PASS: ![V1: list](https://img/v1.png)<br>**V2** FAIL: `GET /l -> 200` [l](https://f/l) |' in hb4
                and hb4.count('## stg run ') == 3)
         with contextlib.redirect_stderr(io.StringIO()):
             hb5 = open(publish('T9:testing-doc', 'X', rep, label='local', run={'L1': {'result': 'PASS', 'evidence': 'x', 'screen': 'App only'}}, run_id='R2-Q1'), encoding='utf-8').read()
@@ -428,7 +452,9 @@ def _publish_selftest(expect, refused):
         w(os.path.join(kp('agents'), 'd1', 'resume.json'), json.dumps({'steps': [{'step': 'loop', 'item': 'CU-T6', 'evidence': 'round 1 PASS', 'at': '2026-10-29T10:00:00'}]}))
         g['TAG'], tg = 'CU-', g['TAG']
         try:
-            finish('CU-T6', 'https://x/h', ai='https://x/ai-doc')
+            refused('finish: a human doc link the kit never published (its gates never ran) -> refused', lambda: finish('CU-T6', 'https://x/h', ai='https://x/ai-doc'), 'never published by the kit')
+            _pub_write('CU-T6:testing-doc', {'key': 'CU-T6:testing-doc', 'title': 'h', 'url': 'https://x/h', 'rounds': [{'at': '2026-10-29 10:00', 'seq': 1.0, 'label': '', 'ext': '.md', 'body': doc}], 'runs': []})
+            calls.clear(); finish('CU-T6', 'https://x/h', ai='https://x/ai-doc')
         finally:
             g['TAG'] = tg
         expect('finish on a spec-rendered task (tagged id too): links into its spec (tracker update), never describe', [a[0] for a in calls if a[0] in ('update', 'describe')] == ['update'])
