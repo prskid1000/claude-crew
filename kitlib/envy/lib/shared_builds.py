@@ -1,8 +1,8 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L23-127 small helpers · L130-194 private _kit stand-ins · L197-479 shared builds · L482-616 java incremental ·
-  L619-711 lane pick · L714-829 start room · L832-935 thin artifacts · L938-1060 lane priority · L1063-1100 static server ·
-  L1103-1198 restore plan"""
+Sections: L24-119 small helpers · L122-186 private _kit stand-ins · L189-471 shared builds · L474-608 java incremental ·
+  L611-703 lane pick · L706-821 start room · L824-927 thin artifacts · L930-1052 lane priority · L1055-1092 static server ·
+  L1095-1190 restore plan"""
 import datetime, glob, hashlib, importlib, json, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 from _kit import adapters, jsonio, log, paths, proc, leases, params, status, gate
 from _kit.gate import gate_start_ok as _gate_start_ok
 from _kit.config import uniq as _uniq
+from _kit.fmt import text_of as _s
 from _kit import config as kc
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, db_engines, db_presets, lane_standard, tenant_models, tenant_schema  # noqa: F401
 from envy.lib import kitlib
@@ -21,15 +22,6 @@ JAVA_INC_FULL = False   # $script:JavaIncFull: the daemon sets it for a person's
 
 
 # ---- small helpers: former-shell semantics
-def _s(v):
-    """"$v": '' for null, True / False for bools."""
-    if v is None:
-        return ''
-    if isinstance(v, bool):
-        return 'True' if v else 'False'
-    return str(v)
-
-
 def _list(v):
     if v is None:
         return []

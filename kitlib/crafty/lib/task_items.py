@@ -1,14 +1,15 @@
 """Task items (port of crafty/lib/task_items.py): naming, the kit table, kind prefixes, task branches, tags; the _kit.tracker
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
-Sections: L19-63 helpers · L66-134 kinds · L137-222 the kit table (dec-60) · L225-418 naming (owner 2026-11-24) ·
-  L421-474 branches · L477-759 tags (kitbag.py naming tags) · L762-947 items · L950-1046 move · L1049-1408 status roles ·
-  L1411-1476 task text · L1479-1495 track lines · L1498-1559 task ids · L1562-1659 order · L1662-1793 files
+Sections: L20-60 helpers · L63-131 kinds · L134-219 the kit table (dec-60) · L222-415 naming (owner 2026-11-24) ·
+  L418-471 branches · L474-756 tags (kitbag.py naming tags) · L759-944 items · L947-1043 move · L1046-1405 status roles ·
+  L1408-1473 task text · L1476-1492 track lines · L1495-1556 task ids · L1559-1656 order · L1659-1790 files
 """
 import contextlib, io, os, os.path as osp, re, sys
 
 from _kit import tracker
 from _kit.config import conf, setting, split_list
+from _kit.fmt import text_of as _s
 from _kit.jsonio import bak_name  # noqa: F401  Get-KitBakName, re-exported
 from _kit.jsonio import locked, read_state, update_task_index, write_state
 from _kit.paths import KITLIB, kit_path, task_file
@@ -17,10 +18,6 @@ _S = {'title_kind': {}, 'title_key': {}, 'name_tags': [], 'name_meta': None, 'sh
 
 
 # ---- helpers: text, kitbag naming in process
-def _s(v):
-    return '' if v is None else str(v)
-
-
 def _d(x):
     return x if isinstance(x, dict) else {}
 
