@@ -1,7 +1,7 @@
 """phoney build: build the lane APK (-Local: the local-env APK) through the memory gate and stamp apk/app.json.
 Gradle kinds: JDK 17/21 picked, apk/<name>.apk + apk/<name>-<commit>.apk; a buildCmd kind (app-kinds presets): its app.artifact.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L27-247 base"""
+Sections: L27-248 base"""
 import datetime, glob, os, re, time
 import os.path as osp
 
@@ -121,7 +121,8 @@ def _gradle(c, app_dir, android, gw, task, build_args, java_home, local, log, t0
         write_atomic(init, _INIT)
         os.environ['KIT_LOCAL_MANIFESTS'] = ','.join(map(str, as_list(c['app'].get('localManifests'))))
         build_args = f'{build_args} -I "{init}"'
-    rc = _gate_run(android, f"{gw} {task} {build_args} \"-Dorg.gradle.java.home={os.environ.get('JAVA_HOME', '')}\" --console=plain > \"{log}\" 2>&1")
+    # --no-daemon: a daemon kept the gate's inherited pipe open, so build waited 14 min past BUILD SUCCESSFUL (2026-12-10)
+    rc = _gate_run(android, f"{gw} {task} {build_args} \"-Dorg.gradle.java.home={os.environ.get('JAVA_HOME', '')}\" --no-daemon --console=plain > \"{log}\" 2>&1")
     say(*[x for x in (read_text(log) or '').splitlines() if re.search('BUILD|FAILURE|error:', x, re.I)][-15:])
     run_exe(osp.join(android, gw), ['--stop', '--console=plain'], timeout=300, cwd=android)   # no idle multi-GB daemon; param-ok: hang bound
     if rc != 0:

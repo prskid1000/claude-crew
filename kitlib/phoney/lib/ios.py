@@ -130,7 +130,7 @@ def _gradle(c, android, gw, task, build_args, java_home, local, clean, log, t0):
         build_args = f'{build_args} -I "{init}"'
     if clean:
         say(*exe(osp.join(android, gw), ['clean', '--console=plain'], timeout=1800, cwd=android)[-3:])   # param-ok: hang bound
-    rc = _gate_run(android, f"{gw} {task} {build_args} \"-Dorg.gradle.java.home={os.environ.get('JAVA_HOME', '')}\" --console=plain > \"{log}\" 2>&1")
+    rc = _gate_run(android, f"{gw} {task} {build_args} \"-Dorg.gradle.java.home={os.environ.get('JAVA_HOME', '')}\" --no-daemon --console=plain > \"{log}\" 2>&1")   # build.py: daemon held the pipe
     say(*[x for x in (read_text(log) or '').splitlines() if re.search('BUILD|FAILURE|error:', x, re.I)][-15:])
     run_exe(osp.join(android, gw), ['--stop', '--console=plain'], timeout=300, cwd=android)   # no idle multi-GB daemon; param-ok: hang bound
     if rc != 0:
