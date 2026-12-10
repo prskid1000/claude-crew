@@ -6,7 +6,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
 Sections: L20-305 helpers · L308-670 intest · L673-755 deploy · L758-1160 plan · L1163-1222 run · L1225-1318 restart ·
-  L1321-1755 supervise"""
+  L1321-1761 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -1167,8 +1167,8 @@ def deploy_run(to, repo, mrs, decision, agent):
     if not rows:
         print(f"deploy run: no repos[].deploys[] row with target {to}{f' in {repo}' if repo else ''}")
         return 2
-    word, chk = '', ['decide', 'check', '-Id', decision, '-Gate', 'deploy', '-Item', to]
-    if decision:   # checked here, used only once a target's deploy starts: a run that fails first leaves the word unused
+    word, chk = '', ['decide', 'check'] + (['-Id', decision] if decision else []) + ['-Gate', 'deploy', '-Item', to]
+    if decision or auto_word(to):   # checked here, used only once a target's deploy starts; no id: the standing auto word (a recorded no still wins)
         r = util.kit_cmd('orch', chk + (['-Agent', agent] if agent else []))
         word = ' '.join(r.out.split('\n'))
     if not word.startswith('WORD '):
@@ -1319,19 +1319,26 @@ def deploy_restart_ssh(t, d, service='', wait_minutes=20, recheck_seconds=120, u
 
 
 # ---- supervise: inTest moves, the cached plan, deploy words
-def auto_due(plan_, at):
-    """[{target, mrs, branch, since}] of READY plan targets whose trigger is auto (2026-12-10: merged work sat undeployed for hours, nothing
-    spawned opsy); a production target only under its own deploy.triggers key (a person's word otherwise); since: the oldest merge, else <at>."""
+def auto_word(t):
+    """True when deploy.triggers gives <t> the standing auto word: a test target by its resolved trigger, a production one only under its own
+    exact key (a group or repo key never covers production: a person's word)."""
     tgs = config.setting('deploy.triggers', None)
-    own = {str(k) for k, v in tgs.items() if str(v).lower() == 'auto'} if isinstance(tgs, dict) else set()
+    own = isinstance(tgs, dict) and str(tgs.get(t) or '').lower() == 'auto'
+    return config.deploy_trigger(t) == 'auto' and (own or not _nt(t))
+
+
+def auto_due(plan_, at, prev=None):
+    """[{target, mrs, branch, since}] of READY plan targets with the auto word (2026-12-10: merged work sat undeployed for hours, nothing
+    spawned opsy); since: the oldest merge, else the previous plan's since, else <at>."""
+    old = {x.get('target'): x.get('since') for x in _ls((prev or {}).get('autoDue')) if isinstance(x, dict)}
     out = []
-    for p in [p for p in plan_ if p.get('status') == 'READY' and p.get('trigger') == 'auto' and p.get('target') and _ls(p.get('mrs'))]:
-        t = p['target']
-        if _nt(t) and t not in own:
-            continue
-        br = _uniq([(_ls(d.get('from')) or [r.get('target') or ''])[0] for r in _repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target') == t])
+    for p in [p for p in plan_ if p.get('status') == 'READY' and p.get('target') and _ls(p.get('mrs')) and auto_word(p['target'])]:
+        t, rn = p['target'], {_repo_of(b.get('mr')) for b in _ls(p.get('mrs')) if b.get('mr')}
+        br = _uniq([(_ls(d.get('from')) or [r.get('target') or ''])[0] for r in _repos() if r.get('name') in rn for d in _ls(r.get('deploys'))
+                    if isinstance(d, dict) and d.get('target') == t])
         ms = sorted((util.parse_at(b.get('mergedAt')).timestamp(), str(b['mergedAt'])) for b in _ls(p.get('mrs')) if util.parse_at(b.get('mergedAt')))
-        out.append({'target': t, 'mrs': len(_ls(p.get('riding'))) or len(_ls(p.get('mrs'))), 'branch': ', '.join(b for b in br if b) or 'its source branch', 'since': ms[0][1] if ms else at})
+        out.append({'target': t, 'mrs': len(_ls(p.get('riding'))) or len(_ls(p.get('mrs'))), 'branch': ', '.join(b for b in br if b) or 'its source branch',
+                    'since': ms[0][1] if ms else old.get(t) or at})
     return out
 
 
@@ -1695,7 +1702,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
             ra = [p for p in plan_ if p.get('status') in ('READY', 'ASK') and p.get('target')]
             cache = {'at': from_ or stamp(), 'ready': [f"{p['target']} ({len(_ls(p.get('mrs')))} MR(s))" for p in ra],
                      'ask': [f"{p['target']}: {len(_ls(p.get('mrs')))} MR(s) ({', '.join(b.get('mr') for b in _ls(p.get('mrs')))})" for p in plan_ if p.get('status') == 'ASK' and p.get('target') and _ls(p.get('mrs'))],
-                     'mrsOf': {p['target']: [b.get('mr') for b in _ls(p.get('mrs'))] for p in ra}, 'autoDue': auto_due(plan_, from_ or stamp()), 'held': (cache or {}).get('held'), 'condAsked': (cache or {}).get('condAsked'),
+                     'mrsOf': {p['target']: [b.get('mr') for b in _ls(p.get('mrs'))] for p in ra}, 'autoDue': auto_due(plan_, from_ or stamp(), cache), 'held': (cache or {}).get('held'), 'condAsked': (cache or {}).get('condAsked'),
                      'outOfArea': _uniq([f"{b.get('mr')} ({len(_ls(b.get('outOfArea')))} file(s) outside its area)" for p in plan_ for b in _ls(p.get('mrs')) if _ls(b.get('outOfArea'))])}
         if asked and cache and plan_ is None and cache.get('asked') and not [l for l in out_ if l.startswith('WATCH ')]:
             asked = None
@@ -1732,11 +1739,11 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
                  'python -X utf8 bossy.py deploy plan: show the batch, ask the owner ONCE for this env; their yes: decide record -Gate deploy -Item <env> -Source askuser, its id to opsy.')
         for d in [x for x in _ls((cache or {}).get('autoDue')) if isinstance(x, dict)]:
             lag = util.minutes_since(d.get('since'), now)
-            if lag is None or lag < util.fparam('deploy.autoDueMinutes') or (holds.get(d.get('target')) or {}).get('state') in ('held', 'waiting', 'until'):
-                continue
-            flag('ACT', f"AUTO DEPLOY DUE {d['target']}: {d.get('mrs')} merged MR(s) on {d.get('branch')} not deployed for {int(lag)} min",
-                 f"Spawn opsy (kind deploy, trigger auto: deploy.triggers, a standing word, no ask) for {d['target']} unless one is on the board for it; "
-                 f"its deploy record clears this.")
+            if lag is None or lag < util.fparam('deploy.autoDueMinutes') or (holds.get(d.get('target')) or {}).get('state') not in (None, 'go', 'due'):
+                continue   # an owner's no / wait / hold outranks the auto word (decide check)
+            flag('ACT', f"AUTO DEPLOY DUE {d['target']}: {d.get('mrs')} merged MR(s) on {d.get('branch')} not deployed for {round(lag)} min",
+                 f"Spawn opsy (kind deploy, trigger auto: the deploy.triggers standing word, no ask; deploy run -To {d['target']} without -Decision) "
+                 f"unless one is on the board for it; its deploy record clears this.")
     pcd = jsonio.read_json(pc) if osp.exists(pc) else None
     if holds is None:
         holds = deploy_holds(pcd, pc, now)
@@ -1749,7 +1756,6 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
     auto_t = {d.get('target') for d in _ls(pcd.get('autoDue')) if isinstance(d, dict)}
     for r in _ls(pcd.get('ready')):
         h = holds.get(re.sub(r'\s*\(\d+ MR\(s\)\)$', '', str(r))) or {}
-        if re.sub(r'\s*\(\d+ MR\(s\)\)$', '', str(r)) in auto_t:
-            continue   # auto: AUTO DEPLOY DUE, no person's word
-        res.append({'info': f"deploy {h['text']}" if h.get('state') in ('held', 'waiting', 'until', 'asked') else f"deploy ready: {r} (waits for a person's deploy <env>{stale})"})
+        wait = 'trigger auto: AUTO DEPLOY DUE past deploy.autoDueMinutes' if re.sub(r'\s*\(\d+ MR\(s\)\)$', '', str(r)) in auto_t else "waits for a person's deploy <env>"
+        res.append({'info': f"deploy {h['text']}" if h.get('state') in ('held', 'waiting', 'until', 'asked') else f"deploy ready: {r} ({wait}{stale})"})
     return res

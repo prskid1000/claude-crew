@@ -26,31 +26,36 @@ def test_flag_hours_add_the_current_hour_bucket():
     assert [b['h'] for b in out] == [old['h'], ss.dt(at).strftime('%Y%m%d%H')] and out[-1]['f'][0]['l'] == 'WATCH'
 
 
-def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf):
-    """READY trigger-auto targets lagging past deploy.autoDueMinutes: ACT; an ask target never; production only under its own key."""
+def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, monkeypatch):
+    """READY auto-word targets lagging past deploy.autoDueMinutes: ACT; an ask target never; production only under its own key; a hold: none."""
     import json
     from types import SimpleNamespace
     from _kit import paths
     from bossy.lib import deploys
-    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto'}}, 'repos': [
+    now = datetime.datetime(2026, 1, 5, 12, 0, tzinfo=datetime.timezone.utc)
+    monkeypatch.setenv('KIT_NOW', now.isoformat())
+    conf = lambda **dp: kit_conf({'deploy': {'trigger': 'ask', **dp}, 'repos': [
         {'name': 'svc', 'target': 'main', 'deploys': [{'target': 'svc-staging'}, {'target': 'svc-prod', 'production': True}]},
-        {'name': 'web', 'deploys': [{'target': 'web-staging'}]}]})
-    ago = lambda m: (datetime.datetime.now().astimezone() - datetime.timedelta(minutes=m)).isoformat()
-    plan = lambda m: json.dumps([{'target': t, 'status': s, 'trigger': g, 'mrs': [{'mr': 'svc!2', 'mergedAt': ago(m)}, {'mr': 'svc!1', 'mergedAt': ago(m - 5)}],
-                                  'riding': [{'mr': f'svc!{i}'} for i in (1, 2, 3)]} for t, s, g in
-                                 (('svc-staging', 'READY', 'auto'), ('svc-prod', 'READY', 'auto'), ('web-staging', 'ASK', 'ask'))])
+        {'name': 'web', 'target': 'dev', 'deploys': [{'target': 'web-staging'}]}]})
+    ago = lambda m: (now - datetime.timedelta(minutes=m)).isoformat()
+    plan = lambda m: json.dumps([{'target': t, 'status': 'READY', 'mrs': [{'mr': f'{r}!2', 'mergedAt': ago(m)}, {'mr': f'{r}!1', 'mergedAt': ago(m - 5)}],
+                                  'riding': [{'mr': f'{r}!{i}'} for i in (1, 2, 3)]} for t, r in (('svc-staging', 'svc'), ('svc-prod', 'svc'), ('web-staging', 'web'))])
 
-    def acts(m):
+    def flags(m):
         pc = osp.join(paths.kit_path('deploys', create=True), 'plan-cache.json')
         if osp.exists(pc):
             os.remove(pc)
         sw = SimpleNamespace(within=lambda n: n == 'deploy plan', bounded=lambda s, a: plan(m).splitlines())
-        return [r['what'] for r in deploys.supervise_flags_deploys(sw=sw) if r.get('what', '').startswith('AUTO DEPLOY DUE')]
-    assert acts(120) == ['AUTO DEPLOY DUE svc-staging: 3 merged MR(s) on main not deployed for 120 min']
-    assert acts(10) == []   # under the lag
-    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto', 'svc-prod': 'auto'}}, 'repos': [
-        {'name': 'svc', 'target': 'main', 'deploys': [{'target': 'svc-staging'}, {'target': 'svc-prod', 'production': True}]}]})
-    assert [a.split(':')[0] for a in acts(120)] == ['AUTO DEPLOY DUE svc-staging', 'AUTO DEPLOY DUE svc-prod']
+        res = deploys.supervise_flags_deploys(sw=sw)
+        return [r['what'] for r in res if r.get('what', '').startswith('AUTO DEPLOY DUE')], [r['info'] for r in res if r.get('info')]
+    conf(triggers={'svc': 'auto'})
+    assert flags(120)[0] == ['AUTO DEPLOY DUE svc-staging: 3 merged MR(s) on main not deployed for 120 min']   # web: ask; svc-prod: a group key only
+    assert flags(10)[0] == []   # under the lag
+    conf(triggers={'svc': 'auto', 'svc-prod': 'auto'})
+    assert [a.split(':')[0] for a in flags(120)[0]] == ['AUTO DEPLOY DUE svc-staging', 'AUTO DEPLOY DUE svc-prod']
+    conf(triggers={'svc': 'auto'}, hold=['svc-staging'])
+    acts, info = flags(120)
+    assert acts == [] and any(i.startswith('deploy svc-staging') and 'ready' not in i for i in info)   # a hold outranks the auto word; its line stays
 
 
 def _question(kit, run):
