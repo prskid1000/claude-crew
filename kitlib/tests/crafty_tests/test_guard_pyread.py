@@ -73,6 +73,10 @@ def test_reads_run_on_the_real_document(tmp_path):
     code = "import json,glob;f=sorted(glob.glob('ev-*'))[-1];d=json.load(open(f));b=d['response']['body']\nprint([x['id'] for x in b])"
     pick = gs.py_file_read(code, tmp_path.as_posix(), f'python -c "{code}"')
     assert pick and 'ev-2.json' in pick['deny'] and 'data-shape' in pick['deny']
+    code = "import json,glob\nf=glob.glob('$O/ev-2*')[0];d=json.load(open(f))\nb=d['body']\nopen('$O/out.log','w').write(str(b))"
+    raw = f'O={tmp_path.as_posix()}; python -X utf8 -c "{code}"'   # bash expands $O; a written file is no second source
+    assert 'ev-2.json' in gs.py_file_read(code, tmp_path.as_posix(), raw)['deny']
+    assert gs.py_file_read(code, tmp_path.as_posix(), raw.replace('"', "'")) is None   # '...': $O stays Python text
 
 
 def test_agent_id_spoof_is_denied(monkeypatch, tmp_path):
@@ -90,6 +94,12 @@ def test_agent_id_spoof_is_denied(monkeypatch, tmp_path):
     assert 'rule agent-id' in run('CLAUDE_AGENT=devy-b python -X utf8 devtools.py cases add T1 c.json --replace')
     assert run('export CLAUDE_AGENT=devy-a; ls') is None and run('CLAUDE_AGENT=test:T1@r ls') is None   # its own id, no board agent
     assert run('CLAUDE_AGENT=devy-b ls', sub='') is None   # the main session
+    (board / 'devy-c.json').write_text(json.dumps({'agent': 'devy-c', 'status': 'left'}), encoding='utf-8')
+    wf = tmp_path / 's1' / 'subagents' / 'workflows' / 'wf_1'
+    wf.mkdir(parents=True)
+    (wf / 'agent-x2.jsonl').write_text(json.dumps({'message': {'content': [use]}}) + '\n', encoding='utf-8')
+    assert 'rule agent-id' in run('export CLAUDE_AGENT=devy-c && python -X utf8 devtools.py cases add T1 c.json', sub='x2')   # a workflow agent, a left owner
+    assert 'rule agent-id' in run('for ag in devy-b; do CLAUDE_AGENT=$ag python -X utf8 devtools.py cases render T1 human; done')   # a computed id
 
 
 def test_import_misses(tmp_path):
@@ -181,7 +191,9 @@ def test_fault_classes_name_the_guards():
     assert fc('pwsh -NoProfile -File x/probe.ps1', "The argument 'x/probe.ps1' is not recognized as the name of a script file.")[0] == 'path-missing'   # ref-ok: a past command
     assert fc('cd D:/k/rt/work/qa-runs/t/T2/scripts && python -X utf8 web1.py 2>&1 | tail', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'
     assert fc('cd s; python -X utf8 setup_roles.py', 'FileNotFoundError: [WinError 206] The filename or extension is too long')[0] == 'cmdline-long'   # faults 2026-12-08
-    assert fc("timeout 90 bash -c 'until grep -q EXIT= f; do sleep 2; done'", '(Bash returned no output. A program that `timeout` stops ...')[0] == 'wait-expired'
+    for wait in ("timeout 90 bash -c 'until grep -q EXIT= f; do sleep 2; done'", "cd w; timeout 90 bash -c 'F=f; until [ -s \"$F\" ]; do sleep 2; done'",
+                 'PYTHONUNBUFFERED=1 timeout 80 python -X utf8 -c "import time"'):   # a cd or a variable first, an unbuffered python poll
+        assert fc(wait, '(Bash returned no output. A program that `timeout` stops ...')[0] == 'wait-expired', wait
     assert fc('timeout 100 python -X utf8 a.py', '(Bash returned no output. A program that `timeout` stops ...')[0] == 'timeout-silent'
     assert fc('timeout 60 node b.js', '(Bash returned no output. A program that `timeout` stops ...')[0] != 'timeout-silent'   # python only
     assert fc('python -c "import importlib.util as u; u.spec_from_file_location(\'dt\', \'devtools.py\')"', "KeyError: 'dt'")[0] == 'spec-load'
@@ -245,6 +257,8 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     (wk / 's1.py').write_text(code, encoding='utf-8')
     run_cmd = f'python -X utf8 {(wk / "s1.py").as_posix()}'
     assert 'kitlib' in gs.check_script_faults({'raw': run_cmd, 'rw': run_cmd, 'hook': {'tool_name': 'Bash', 'cwd': d}})
+    hd_cmd = f"cd {wk.as_posix()}; cat > s3.py <<'E'\n{code}E\npython -X utf8 s3.py"
+    assert 'kitlib' in gs.check_script_faults({'raw': hd_cmd, 'rw': hd_cmd, 'hook': {'tool_name': 'Bash', 'cwd': d}})   # a heredoc writes it, then runs it
     assert gs.py_script_miss(str(wk / 's2.py'), "import sys; sys.path.insert(0, '.')\nfrom pokey.lib import browser") is None   # cwd unknown: no guess
     assert gs.py_script_miss(str(wk / 'b.py'), 'from bossy.lib import kit_admin') is None   # no sys.path of its own: the runner sets it
     assert gs.py_script_miss(str(wk / 'test_d.py'), code) is None   # pytest puts the rootdir on the path

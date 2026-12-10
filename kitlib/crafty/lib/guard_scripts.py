@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1190 json walk · L1193-1231 edits · L1234-1578 commands · L1580-1622 agent id ·
-  L1624-1674 reads · L1676-2243 base tools"""
+Sections: L28-432 helpers · L435-1201 json walk · L1204-1242 edits · L1245-1599 commands · L1601-1650 agent id ·
+  L1652-1702 reads · L1704-2271 base tools"""
 import base64
 import glob
 import json
@@ -731,6 +731,7 @@ def py_json_walk(code, doc, cap=400, budget=60000):
 
 # python -c code that opens a literal file (faults 2026-12-03, path-missing / data-shape: agents guess file names and keys)
 _PY_OPEN = re.compile(r'\bopen\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1(?P<rest>[^)]*)\)')
+_PY_WOPEN = re.compile(r'''\bopen\((?:[^()]|\([^()]*\))*?,\s*(?:mode\s*=\s*)?['"][^'"]*[wax][^'"]*['"]''')   # open(p, 'w' / 'a' / 'x'): a file the code writes
 _PY_JL = re.compile(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1')
 _PY_JT = re.compile(r'\b(?P<v>\w+)\s*=\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\2[^)]*\)\.read\(\)(?:\.strip\(\))?(?=\s*(?:[;\n]|$))')   # a file read as text and kept whole, json.loads'd below
 _PY_WANT = re.compile(r'(?<=[\w)\]])\[\s*(?P<q1>[\'"])(?P<k1>[^\'"\r\n]{1,80})(?P=q1)\s*\]|\.get\(\s*(?P<q2>[\'"])(?P<k2>[^\'"\r\n]{1,80})(?P=q2)')
@@ -1043,15 +1044,25 @@ def _py_kit_dep_miss(code, found, path, loads=(), kit_lib=''):
     return None
 
 
-def py_glob_one(code, dir_, raw=''):
+def py_shell_expand(code, raw):
+    """python -c "<code>": each $X / ${X} as bash expands it when the call sets X to a literal first (shell_var); '<code>': unchanged
+    (faults 2026-12-09: KeyError 'body' from glob.glob('$O/evidence/...')[0])."""
+    at = raw.find(code.strip()[:40]) if raw and '$' in code else -1
+    if at < 0 or not re.search(r'-c\s+"\s*$', raw[:at]):
+        return code
+    return re.sub(r'\$(\w+|\{\w+\})', lambda m: v if (v := shell_var(m.group(0), raw)) is not None else m.group(0), code)
+
+
+def py_glob_one(code, dir_, raw='', at=None):
     """v = glob.glob('<literal>') matching one file, opened as v[0] / v[-1] -> the code with that file literal; else the code unchanged
     (faults 2026-12-08: KeyError 'events' read from the one pokey -Save file a glob found). Only cd / export / VAR= run before it
-    (another step may write the file the glob finds); wildcards in the last path part only (no tree walk inside the hook)."""
+    (another step may write the file the glob finds); wildcards in the last path part only (no tree walk inside the hook).
+    at: where the code starts in raw (None: found from the code, which py_shell_expand may have changed)."""
     m = _PY_GLOB.search(code) if dir_ and len(re.findall(r'\bglob\(', code)) == 1 else None
     pick = _PY_GLOB_PICK.fullmatch(m.group('e').strip()) if m else None   # v = sorted(glob(p))[-1]: v is the path itself (faults 2026-12-09)
     if not m or not (pick or _PY_GLOB_ONLY.fullmatch(m.group('e').strip())) or re.search(r'[*?\[]', re.sub(r'[^\\/]*$', '', m.group('p'))):
         return code
-    at = raw.find(code.strip()[:40]) if raw else 0
+    at = (raw.find(code.strip()[:40]) if raw else 0) if at is None else at
     if at < 0 or any(not re.match(r'\s*(cd\s|export\s|\w+=\S*\s*$|$)', s) for s in re.split(r'&&|\|\||[;|]', raw[:at])[:-1]):
         return code
     v, p = re.escape(m.group('v')), m.group('p')
@@ -1078,7 +1089,7 @@ def py_file_read(code, dir_, raw):
         im = None
     if im:
         return im
-    code = py_glob_one(code, dir_, raw)
+    code = py_glob_one(py_shell_expand(code, raw), dir_, raw, raw.find(code.strip()[:40]) if raw else 0)
     if re.search(r'\b(exists|isfile|is_file|glob)\(|\bexcept\b|\bwalk\(|listdir\(', code, re.I):
         return None   # the code checks or lists itself
     opens = [m.group('f') for m in _PY_OPEN.finditer(code)
@@ -1128,7 +1139,7 @@ def py_file_read(code, dir_, raw):
         cuts = [m.group('c') or '' for m in re.finditer(rf'\bjson\.loads\(\s*{tv}\s*(?:\[\s*{tv}\.(?:find|index)\(\s*([\'"])(?P<c>[{{\[])\1\s*\)\s*:\s*\]\s*)?\)', code)]
         jl, cut = (jt, list(dict.fromkeys(cuts))) if cuts and len(cuts) == len(re.findall(r'\bjson\.loads\(', code)) else (None, None)   # another cut (t[5:]): no guess
     if (not jl or (cut is None and len(re.findall(r'\bjson\.load\(', code)) != 1)   # a json.loads too: no other source below, so it parses the document's own text (faults 2026-12-08)
-            or len(re.findall(r'\bopen\(', code)) != 1   # a second file: its keys are not the first one's
+            or len(re.findall(r'\bopen\(', code)) - len(_PY_WOPEN.findall(code)) != 1   # a second file read: its keys are not the first one's; a write is no source
             or re.search(r'\bsys\.(argv|stdin)|\bopen\(\s*(?![rR][\'"])[A-Za-z_]|\.read_(text|bytes)\(|\bcsv\.|environ\[|urlopen|requests\.|subprocess', code, re.I)):
         return None
     f = (jl or jt).group('f')
@@ -1235,6 +1246,7 @@ def script_edit(path, tool_input):
 _DOC_BODY = re.compile(r'(?ms)<<-?\s*([\'"]?)(\w+)\1([^\n]*)\n.*?^\s*\2\s*$')
 _HD_PS1 = [re.compile(r'(?ms)(?<!>)>\s*["\']?(?P<f>[^\s"\'<>;&|]+\.ps1)["\']?\s*<<-?\s*(?P<q>[\'"]?)(?P<t>\w+)(?P=q)[^\n]*\n(?P<b>.*?)^\s*(?P=t)\s*$'),   # ref-ok: a heredoc writing a PowerShell script
            re.compile(r'(?ms)<<-?\s*(?P<q>[\'"]?)(?P<t>\w+)(?P=q)\s*(?<!>)>(?!>)\s*["\']?(?P<f>[^\s"\'<>;&|]+\.ps1)["\']?[^\n]*\n(?P<b>.*?)^\s*(?P=t)\s*$')]   # ref-ok: a heredoc writing a PowerShell script
+_HD_PY = [re.compile(rx.pattern.replace(r'\.ps1', r'\.py')) for rx in _HD_PS1]   # ref-ok: the same heredoc writing a Python script
 _HD_ANY = re.compile(r'(?ms)<<-?\s*([\'"]?)(\w+)\1[^\n]*\n(.*?)^\s*\2\s*$')
 _AGENT_PS1 = re.compile(r'(?:-File\s+|(?:^|[;|&(\n]\s*)(?:[&.]\s+)?)[\'"]?(?P<p>[^\s\'"`;|&(){}]+[\\/]work[\\/]agents[\\/][^\s\'"`;|&(){}]+\.ps1)\b')   # ref-ok: an agent's own PowerShell script
 _MS_LEAF = re.compile(r'^(node|python[\d.]*|py|pwsh|powershell|java|javac|mvnw?|mvnd|gradlew?|npx|npm|yarn|pnpm|adb|dotnet|glab|gh|aws|docker|kubectl|curl|ffmpeg|git)$', re.I)   # ref-ok: Windows programs a typed command may start
@@ -1324,6 +1336,15 @@ def check_script_faults(a, verb=None):
                 if pe := ps_parse_error(hm.group('b')):
                     return (f"kit guard: the heredoc writes {hm.group('f')} with code that does not parse ({pe}): write the file with the Write "
                             'tool, then run it (script-fault ps-parse).')
+        for hd_rx in _HD_PY:   # a work/ script a heredoc writes: its kit imports must load (faults 2026-12-09: pokey.lib from <kit>/skills)
+            for hm in hd_rx.finditer(raw):
+                hd_cd = re.findall(r'(?:^|[;&|\n(])\s*cd\s+([^\s;&|)]+)', raw[:hm.start()])
+                hd_dir = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', hd_cd[-1].strip('\'"')) if hd_cd else cwd0
+                hd_f = re.sub(r'^/([A-Za-z])(?=/)', r'\1:', hm.group('f').replace('\\', '/'))
+                hd_abs = hd_f if re.match(r'^[A-Za-z]:', hd_f) else _join_path(hd_dir, hd_f) if re.match(r'^[A-Za-z]:', hd_dir or '') else ''
+                if hd_abs and not re.search(r'[$`~*?]', hd_abs) and re.search(r'/work/(agents|qa-runs)/', hd_abs.replace('\\', '/'), re.I):
+                    if hd_miss := py_script_miss(hd_abs, hm.group('b'), raw, hd_dir):
+                        return hd_miss
     # the Bash tool and Git Bash on Windows change a command after bash -n passed (measured 2026-12-01)
     if win and is_bash:
         if _ulen(raw) > _int('guard.bashMaxChars'):
@@ -1582,10 +1603,12 @@ _AGENT_SET = re.compile(r'(?:^|[\s;&|(])(?:export\s+)?(?:CLAUDE_AGENT|KIT_AGENT)
 
 
 def check_agent_id(a):
-    """CLAUDE_AGENT / KIT_AGENT set to another board agent's id by a subagent that used its own id before: denied."""
+    """CLAUDE_AGENT / KIT_AGENT set by a subagent that used its own id before to another id the board knows, or to any other id on a
+    devtools.py call: denied (2026-12-10: a devy wrote a left devy's case rows as it; a loop set $ag)."""
     hook = a.get('hook') or {}
+    raw = str(a.get('raw') or '')
     sub, tp = str(hook.get('agent_id') or ''), str(hook.get('transcript_path') or '')
-    want = {m.group(2) for m in _AGENT_SET.finditer(a.get('raw') or '')}
+    want = {m.group(2) for m in _AGENT_SET.finditer(raw)}
     if not (sub and tp and want):
         return None   # the main session or no id set: nothing to compare
     board = set()
@@ -1595,13 +1618,18 @@ def check_agent_id(a):
                 r = json.load(fh)
         except (OSError, ValueError):
             continue
-        if isinstance(r, dict) and r.get('agent') and r.get('status') != 'left':
+        if isinstance(r, dict) and r.get('agent'):
             board.add(str(r['agent']))
-    if not want & board:
+    made = want if re.search(r'\bdevtools\.py\b', raw) else set()   # a case-store call: any other id, a left agent's (board file pruned) or a computed $x
+    if not want & board and not made:
         return None
     own = ''
+    tdir = re.sub(r'(?i)\.jsonl$', '', tp)
+    own_f = os.path.join(tdir, 'subagents', f'agent-{sub}.jsonl')
+    if not os.path.isfile(own_f):   # workflow agents live one folder deeper
+        own_f = next(iter(glob.glob(os.path.join(tdir, 'subagents', 'workflows', '*', f'agent-{sub}.jsonl'))), own_f)
     try:   # the first id this subagent set in its own transcript
-        with open(os.path.join(re.sub(r'(?i)\.jsonl$', '', tp), 'subagents', f'agent-{sub}.jsonl'), encoding='utf-8', errors='replace') as fh:
+        with open(own_f, encoding='utf-8', errors='replace') as fh:
             for line in fh:
                 if '"tool_use"' in line and ('CLAUDE_AGENT=' in line or 'KIT_AGENT=' in line):
                     for c in (json.loads(line).get('message') or {}).get('content') or []:
@@ -1612,10 +1640,10 @@ def check_agent_id(a):
                     break
     except (OSError, ValueError):
         return None
-    bad = sorted(x for x in want & board if own and x != own)
+    bad = sorted(x for x in (want & board) | made if own and not own.startswith('$') and x != own)
     if bad:
-        return (f'kit guard: you are {own}; CLAUDE_AGENT={bad[0]} would act as another board agent. Its rows stay its own: devtools.py cases add <task> <spec> --replace '
-                'takes over a stopped agent\'s rows (left, or no beat for idle.beatMinutes; logged), else board msg it (rule agent-id).')
+        return (f'kit guard: you are {own}; CLAUDE_AGENT={bad[0]} would act as another agent. Its rows stay its own: devtools.py cases add <task> <spec> --replace '
+                f'as {own} takes over a stopped agent\'s rows (left, or no beat for idle.beatMinutes; logged), else board msg it (rule agent-id).')
     return None
 
 
