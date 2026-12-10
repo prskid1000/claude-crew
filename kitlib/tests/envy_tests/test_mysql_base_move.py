@@ -106,9 +106,9 @@ def edited(envy_conf, monkeypatch):
     return changed, cfg, envy_conf(cfg)
 
 
-def test_config_edit_ports(edited):
+def test_config_edit_ports(edited, envy_conf):
     from envy.lib import lane_standard
-    _, _, ec = edited
+    _, cfg, ec = edited
     E = ec.le()['envs']
     got = {n: (mysql_svc(ec, n)['port'], E[n]['db']['port']) for n in ('shop-falcon', 'docs-falcon', 'shop-kestrel', 'docs-kestrel')}
     assert got == {'shop-falcon': (3305, 3305), 'docs-falcon': (3316, 3316), 'shop-kestrel': (3307, 3307), 'docs-kestrel': (3317, 3317)}
@@ -116,6 +116,12 @@ def test_config_edit_ports(edited):
     assert '-DonorPort 3316' in mysql_svc(ec, 'docs-kestrel')['init']['cmd']
     assert '-Port {port} -DonorPort 3306 -Dir "D:/s/lanes/mysql-docs-falcon"' in mysql_svc(ec, 'docs-falcon')['init']['cmd']
     assert E['docs-falcon']['db']['expect']['innodb_buffer_pool_size'] == '1G' and re.search(r'mysql-docs-falcon\.ini', mysql_svc(ec, 'docs-falcon')['start'])
+    cfg['localEnv']['envs']['docs']['lanes']['max'] = 3   # a lane added after the move, no override: it would copy lane 1's source (:3306)
+    ec = envy_conf(cfg)
+    err = lane_standard.get_svc_config_error('docs-osprey', mysql_svc(ec, 'docs-osprey'))
+    assert err and "lane 3 of docs inherits lane 1's init" in err and 'like docs-kestrel' in err and 'no retry' in err, err
+    assert lane_standard.get_svc_config_error('docs-kestrel', mysql_svc(ec, 'docs-kestrel')) is None
+    assert lane_standard.get_svc_config_error('docs-falcon', mysql_svc(ec, 'docs-falcon')) is None
 
 
 def test_config_edit_rows_and_after(edited):

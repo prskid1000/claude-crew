@@ -2,7 +2,7 @@
 env vars, logs, and events. Module constants are in UPPER_SNAKE and computed on first use; siblings import
 module objects (e.g. `from envy.lib import state`) to allow mutual calls at runtime.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-194 merge + lanes · L197-468 lookups"""
+Sections: L21-197 merge + lanes · L200-471 lookups"""
 import copy, importlib, json, os, re, socket
 import os.path as osp
 
@@ -82,6 +82,9 @@ def get_lane_cfg(base, g, k, over):
         for pk in ('port', 'debugPort'):
             if s.get(pk):
                 s[pk] = _int(s[pk]) + off
+    own = {x.get('name') for x in ((over or {}).get('services') or []) if x and x.get('init')}
+    for s in [s for s in (c.get('services') or []) if s and isinstance(s.get('init'), dict) and k > 1 and s.get('name') not in own]:
+        s['init']['inherited'] = True   # lane 1's init (its copy source), no lane override: get_svc_config_error
     if over:
         c = merge_cfg(c, copy.deepcopy({x: y for x, y in over.items() if x != 'extends'}))
     mp, ports = {}, {}
