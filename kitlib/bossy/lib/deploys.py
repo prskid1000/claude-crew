@@ -5,8 +5,8 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (due tasks by name; LIVE NOT IN TEST ACT); the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-305 helpers · L308-668 intest · L671-753 deploy · L756-1158 plan · L1161-1220 run · L1223-1316 restart ·
-  L1319-1722 supervise"""
+Sections: L20-305 helpers · L308-670 intest · L673-755 deploy · L758-1160 plan · L1163-1222 run · L1225-1318 restart ·
+  L1321-1728 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -477,7 +477,8 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         if not fix and not tracker.status_is(st, src_role):
             add('already closed' if tracker.status_is(st, 'closed') else 'already in test' if tracker.status_is(st, 'inTest') else f"now '{st}'", id_)
             o = track.get(id_) or {}
-            on = _ls(o.get('liveOn')) if o.get('done') and not o.get('holdPromotion') and not tracker.status_is(st, ['closed', 'inTest']) else []
+            opn = [s for s in _ls(info.get('subtasks')) if isinstance(s, dict) and not tracker.status_is(str(s.get('status') or ''), 'closed')]   # a parent follows its open subtasks
+            on = _ls(o.get('liveOn')) if o.get('done') and not o.get('holdPromotion') and not opn and not tracker.status_is(st, ['closed', 'inTest', 'failedTesting']) else []
             out(f"LIVE  {id_}  status '{st}', every MR live on {', '.join(on)}, not {src_role}{track_blocker(id_, {'tasks': track}, st)}" if on else
                 f"SKIP  {id_}  status '{st}', not {src_role}{track_blocker(id_, {'tasks': track}, st) if not tracker.status_is(st, ['closed', 'inTest']) else ''}")
             continue
@@ -595,6 +596,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         if unprobed:
             add('not checked (time budget)', id_)
             unpr.append(id_)
+            out(f'SKIP  {id_}  not checked: {why}')
             continue
         if why:
             add('not deployed yet', id_)
@@ -1618,15 +1620,17 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
                 and util.holder_alive(b) is not False and (not b.get('beat') or util.minutes_since(b['beat'], now) < ob)]
         lines = []
         if not opsy and due and age_of('dueAt') >= util.fparam('deploy.inTestRetryMinutes'):   # by name: the sweep's cursor may hold them as checked
-            jsonio.write_atomic(swf, json.dumps({**swj, 'dueAt': stamp()}))
+            swj['dueAt'] = stamp()
+            jsonio.write_atomic(swf, json.dumps(swj))
             lines = bounded('bossy', ['deploy', 'intest', '-Apply', '-Task', ','.join(due)])
-            waiting = {ln.split()[1] for ln in lines if ln.startswith('WAIT ') and len(ln.split()) > 1}
+            waiting = {ln.split()[1] for ln in lines if re.match(r'^(WAIT\s+\S+|SKIP\s+\S+\s+not checked)', ln)}   # not live yet or not probed
             for t1 in (due if lines else []):
-                if t1 not in waiting:   # still waiting on its deploy: due until deploy.inTestDueHours
+                if t1 not in waiting:   # still waiting: due until deploy.inTestDueHours
                     jsonio.set_task_fields(t1, {'inTestDue': None})
-        elif not opsy and age_of('at') >= util.fparam('deploy.inTestSweepMinutes'):
-            jsonio.write_atomic(swf, json.dumps({**swj, 'at': stamp()}))
-            lines = bounded('bossy', ['deploy', 'intest', '-Apply'])
+        if not opsy and age_of('at') >= util.fparam('deploy.inTestSweepMinutes'):   # every task, due ones or not
+            swj['at'] = stamp()
+            jsonio.write_atomic(swf, json.dumps(swj))
+            lines = lines + bounded('bossy', ['deploy', 'intest', '-Apply'])
         for l2 in lines:
             if l2.startswith('WATCH '):
                 flag('WATCH', f'deploy intest: {l2[6:]}', 'Supervise runs it again next round.')
@@ -1642,7 +1646,9 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
             m = re.match(r'^ERROR (?P<t>\S+)\s+(?P<w>.*)', l2)
             if m:
                 jsonio.set_task_fields(m['t'], {'inTestDue': stamp()})
-                flag('ACT', f"LIVE NOT IN TEST {m['t']}: every MR live, still promoted: {m['w']}", f"python -X utf8 bossy.py deploy intest -Apply -Task {m['t']} (supervise retries next round)")
+                live = m['w'].startswith('could not set status')   # the probe passed; a tracker read error proves nothing
+                flag('ACT' if live else 'WATCH', f"{'LIVE NOT IN TEST' if live else 'STATUS'} {m['t']}: {'every MR live, still promoted: ' if live else ''}{m['w']}",
+                     f"python -X utf8 bossy.py deploy intest -Apply -Task {m['t']} (supervise retries next round)")
                 continue
             m = re.match(r'^LIVE\s+(?P<t>\S+)\s+(?P<w>.*)', l2)
             if m:
