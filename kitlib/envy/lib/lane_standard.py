@@ -1,6 +1,6 @@
 """envy lane standard: lane standard checks, port clashes, lane worktrees, dep links, sparse shared files, doctor, baseline.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-359 small helpers · L362-438 lane standard · L441-786 lane worktrees · L789-926 doctor · L929-1063 baseline"""
+Sections: L16-359 small helpers · L362-438 lane standard · L441-793 lane worktrees · L796-933 doctor · L936-1070 baseline"""
 import contextlib, datetime, fnmatch, glob, io, json, os, re, shutil, stat, subprocess
 import os.path as osp
 
@@ -764,6 +764,13 @@ def get_svc_config_error(e, s):
     """Return config error message if service s specifies a target without a repo, else None."""
     if not s.get('repo') and s.get('target'):
         return f"[{e}] {s.get('name')}: config: target {s['target']} needs a repo (kit.local.json localEnv.envs.{e}.services[{s.get('name')}].repo): not started, no retry until the config changes"
+    ini = s.get('init') if isinstance(s.get('init'), dict) else {}
+    if ini.get('inherited') and ini.get('cmd') and not ini.get('donor') and not (ini.get('creates') and osp.exists(config.expand_placeholders(str(ini['creates']), e, s, config.svc_dir(e, s), ''))):
+        c = config.get_env_cfg(e)
+        sib = next((n for n, x in (config.le() or {}).get('envs', {}).items() if n != e and x.get('group') == c.get('group') and int(x.get('lane') or 1) > 1
+                    and [y for y in x.get('services') or [] if y and y.get('name') == s.get('name') and isinstance(y.get('init'), dict) and not y['init'].get('inherited')]), '')
+        if sib:   # its siblings copy from their own source (lane 1 after a base move); this lane would copy lane 1's source
+            return f"[{e}] {s.get('name')}: config: lane {c.get('lane')} of {c.get('group')} inherits lane 1's init (lane 1's copy source) while {sib} sets its own: add kit.local.json localEnv.envs.{e}.services[{s.get('name')}].init like {sib}'s: not started, no retry until the config changes"
     return None
 
 
