@@ -1,6 +1,6 @@
 """pokey results: manage tester results.json, workflow delta patches by check id, and held.json markers.
 Usage: verb `results patch|hold` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
-Sections: L11-22 rows · L25-116 results"""
+Sections: L11-22 rows · L25-122 results"""
 import json, os.path as osp, re, shutil, sys
 from typing import Literal
 
@@ -107,7 +107,13 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='
     hint = ('largest:', 'Notes bullets', 'not checked')   # pointers, not findings
     rest = [x for x in pr if x not in own and not x.startswith(hint)]
     if rest and not p.get('force'):   # a doc-level finding (words, bullets, sentence) this patch brought in refuses too
-        was = {gist(x) for x in prose_now(run_dir, code, osp.basename(results), res=json.loads(before or '{}'))[0]}
+        write_atomic(f, before)   # the old file as -Check judges it: both halves read the file on disk
+        try:
+            was = {gist(x) for x in prose_now(run_dir, code, osp.basename(results))[0]}
+        except Exception:   # the old file cannot be judged: count nothing as brought in
+            was = {gist(x) for x in rest}
+        finally:
+            write_atomic(f, json.dumps(r, indent=2, ensure_ascii=False))
         own += [x for x in rest if gist(x) not in was]
     if own and not p.get('force'):   # one verdict with finalize -Check -FixNames (prose_findings): the patch refuses what it brings in
         write_atomic(f, before)

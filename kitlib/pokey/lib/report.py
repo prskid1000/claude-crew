@@ -1,6 +1,6 @@
 """pokey report: the QA report as Markdown (formats/qa-report.json, tracker comments, report.md) and styled HTML for Google Docs import.
 Usage: import from pokey.lib.finalize (no CLI). Exit codes: none (library).
-Sections: L10-130 names · L133-322 markdown · L325-480 html"""
+Sections: L10-133 names · L136-325 markdown · L328-483 html"""
 import html as _html, json, os.path as osp, re
 from urllib.parse import urlparse
 
@@ -123,11 +123,14 @@ def nt_vague(checks):
     return [ps(c.get('id')) for c in checks if isinstance(c, dict) and ps(c.get('result')).upper() == 'NOT_TESTED' and len(ps(c.get('env_fix')).split()) < NT_MIN_WORDS]
 
 
+NT_HISTORY = r'(?i)\b(first attempt|earlier|previous(?:ly)?|prior|before the retry|was)\b[^.;|]{0,40}?\bNOT[_ ]TESTED\b'   # a retried attempt's history, not today's status
+
+
 def pass_says_nt(checks, d=''):
     """PASS rows whose observed / verify says NOT_TESTED: publish counts the status, so results patch and finalize -Check refuse them.
     firstAttempt is left out: adoptRetry (testy.js) stores the retried NOT_TESTED attempt there by design."""
     return [ps(c.get('id')) for c in checks if isinstance(c, dict) and ps(c.get('result')).upper().startswith('PASS')
-            and re.search(r'\bNOT[_ ]TESTED\b', f"{note_full(d, c, 'observed') if d else ps(c.get('observed'))} {ps(c.get('verify'))}")]
+            and re.search(r'\bNOT[_ ]TESTED\b', re.sub(NT_HISTORY, '', f"{note_full(d, c, 'observed') if d else ps(c.get('observed'))} {ps(c.get('verify'))}"))]
 
 
 # ---- markdown: ConvertTo-QaReportData, Build-QaReportMd

@@ -43,6 +43,8 @@ def test_patch_guards_text_and_evidence(tmp_path):
         results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'verify': 'NOT_TESTED | pre-fix build never run'}}}))
     out = results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'result': 'PASS'}}}))   # a field the patch did not write: no refusal
     assert out.startswith('patched T1: 1 changed') and 'PROSE ' in out
+    with pytest.raises(RuntimeError, match=r'over the prose limits.*data_created\[d1\]\.note'):   # a top note it brings in refuses as -Check does
+        results('patch', run_dir=rd, code='T1', patch=json.dumps({'top': {'data_created': [{'id': 'd1', 'note': 'one row. ' * 45}]}}))
     with pytest.raises(RuntimeError, match='not both'):
         results('patch', run_dir=rd, code='T1', file=str(pf), patch='{}')
 

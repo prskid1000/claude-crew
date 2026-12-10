@@ -256,11 +256,11 @@ def _prose_run(run_dir):
     return [f for pf in (f'{run_dir}/run.json', f'{run_dir}/bugs.json') if osp.exists(pf) for f in _quiet(prose_check, 'result-note', path=pf)]
 
 
-def prose_now(run_dir, code, results='results.json', res=None):
-    """results patch: prose_findings on the file (or res) as -Check -FixNames judges it, early -> (findings, FIT lines); no run.json or item: ([], [])."""
+def prose_now(run_dir, code, results='results.json'):
+    """results patch: prose_findings on the file as -Check -FixNames judges it, early -> (findings, FIT lines); no run.json or item: ([], [])."""
     run, d = read_json(f'{run_dir}/run.json'), osp.join(run_dir, code)
     item = next((i for i in L((run or {}).get('items') if isinstance(run, dict) else None) if isinstance(i, dict) and s(i.get('code')) == code), None)
-    res = read_json(osp.join(d, results)) if res is None else res
+    res = read_json(osp.join(d, results))
     if not item or not isinstance(res, dict):
         return [], []
     ev = osp.join(d, 'evidence')
