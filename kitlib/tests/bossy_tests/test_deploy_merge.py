@@ -371,3 +371,33 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     monkeypatch.setattr(tracker, 'set_status', lambda *a, **k: 'SKIPPED: F1 kept: no inTest here')
     deploys.mark_in_test(apply=True, task=['F1'])
     assert 'STALE F1  failed testing, fix MRs deployed' in capsys.readouterr().out
+    # a named parent brings its promoted subtasks into the same probe; a done task live on a test env, never promoted: LIVE
+    jsonio.update_tracking(lambda t: t['tasks'].update({'S1': {'task': 'S1', 'mrs': ['w!5'], 'done': True},
+                                                        'O1': {'task': 'O1', 'mrs': ['w!6'], 'done': True, 'liveOn': ['stage']}}))
+    st.update({'P1': 'promoted', 'S1': 'promoted', 'S2': 'in progress', 'O1': 'Open'})
+    subs = [{'id': 'S1', 'status': 'promoted'}, {'id': 'S2', 'status': 'in progress'}]
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': st[i], 'subtasks': subs if i == 'P1' else []})
+    monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='', dep='': sets.append((i, s, back)) or 'ok')
+    deploys.mark_in_test(apply=True, task=['P1', 'O1'])
+    o = capsys.readouterr().out
+    assert ('S1', 'inTest', '') in sets and 'S2' not in o and "LIVE  O1  status 'Open', every MR live on stage, not promoted" in o
+
+
+def test_supervise_intest_retries_due_tasks_by_name(kit_env):
+    """supervise: due tasks run deploy intest by name (the sweep cursor may hold them); a waiting one stays due; LIVE / ERROR: ACT."""
+    from types import SimpleNamespace
+    from _kit import jsonio, paths
+    from bossy.lib import deploys
+    from crafty.lib import task_items
+    jsonio.update_tracking(lambda t: t['tasks'].update({'T1': {'task': 'T1', 'inTestDue': paths.kit_stamp()}, 'T2': {'task': 'T2'}}))
+    task_items.complete_status_write('T2', 'promoted', 'ok', {}, '')   # its promote makes it due (a test run starts no child)
+    calls, lines = [], ['WAIT  T1  w!1 not live on: stage | x', "LIVE  O1  status 'Open', every MR live on stage, not promoted", 'ERROR T2  could not set status: 500']
+    sw = SimpleNamespace(within=lambda n: n != 'deploy plan', bounded=lambda s, a: calls.append(a) or lines)
+    res = deploys.supervise_flags_deploys(auto_fix=True, sw=sw)
+    assert calls == [['deploy', 'intest', '-Apply', '-Task', 'T1,T2']]
+    acts = [r['what'] for r in res if r.get('level') == 'ACT']
+    assert acts == ["LIVE NOT IN TEST O1: status 'Open', every MR live on stage, not promoted", 'LIVE NOT IN TEST T2: every MR live, still promoted: could not set status: 500']
+    tk = jsonio.read_tracking()['tasks']
+    assert tk['T1'].get('inTestDue') and tk['T2'].get('inTestDue')   # T1 waits on its deploy; T2's error makes it due again
+    deploys.supervise_flags_deploys(auto_fix=True, sw=sw)   # inside deploy.inTestRetryMinutes: the regular sweep's turn
+    assert calls[1:] == [['deploy', 'intest', '-Apply']]

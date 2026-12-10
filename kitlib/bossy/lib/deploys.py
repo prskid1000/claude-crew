@@ -2,11 +2,11 @@
   deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · request -Mrs <refs> -Run <run> [-Note] [-Json] [-Quiet] · record -Env <t,..>
   [-Mrs] [-By] [-Note] · intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env] [-Days 14] · merge (deploy_merge.py) · run -To t [-Repo] [-Mrs]
   [-Decision -Agent] · schedule / watch (deploy_schedule.py) · restart -Env <t,..> [-Service] [-WaitMinutes 20] [-RecheckSeconds 120] [-Ungated] [-Agent].
-supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest; the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
+supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (due tasks by name; LIVE NOT IN TEST ACT); the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-298 helpers · L301-657 intest · L660-742 deploy · L745-1147 plan · L1150-1209 run · L1212-1305 restart ·
-  L1308-1701 supervise"""
+Sections: L20-305 helpers · L308-668 intest · L671-753 deploy · L756-1158 plan · L1161-1220 run · L1223-1316 restart ·
+  L1319-1722 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -94,6 +94,7 @@ def _repo_of(m):
 
 
 _MR_TB = None
+_MR_CH = {}
 
 
 def mr_tb_memo():
@@ -128,6 +129,18 @@ def mr_target_branch(mr, fx=None):
     return v
 
 
+def mr_changes(c):
+    """A merged MR's changes, once per run (deploy targets and product paths share it); a failed call is {} and not kept."""
+    if c not in _MR_CH:
+        rn, _, iid = c.partition('!')
+        try:
+            ch = host.invoke('mr.changes', {'repo': host.host_project(rn.split('/')[-1], raw=True), 'n': iid}) or {}
+        except Exception:
+            return {}
+        _MR_CH[c] = ch if isinstance(ch, dict) else {}
+    return _MR_CH[c]
+
+
 def mr_deploy_targets(mr, repos, fx=None, until=None, no_paths=False):
     """Get-MrDeployTargets: the targets an MR feeds (deploys[].from / paths); a failed or cut lookup keeps the deploy."""
     c = _c(mr)
@@ -148,13 +161,7 @@ def mr_deploy_targets(mr, repos, fx=None, until=None, no_paths=False):
     deps = [d for d in deps if not d.get('from') or not tb or tb in _ls(d.get('from'))]
     files, cut = [], False
     if not no_paths and any(deployed.deploy_paths(d) for d in deps):
-        if fx:
-            ch = {'changes': [{'new_path': p} for p in _ls(fm.get('paths'))], 'overflow': fm.get('overflow')}
-        else:
-            try:
-                ch = host.invoke('mr.changes', {'repo': host.host_project(rn, raw=True), 'n': c.split('!')[1]}) or {}
-            except Exception:
-                ch = {}
+        ch = {'changes': [{'new_path': p} for p in _ls(fm.get('paths'))], 'overflow': fm.get('overflow')} if fx else mr_changes(c)
         chs = _ls(ch.get('changes')) if isinstance(ch, dict) else []
         files = _uniq([p for x in chs for p in (x.get('new_path'), x.get('old_path')) if p])
         cut = bool(ch.get('overflow') if isinstance(ch, dict) else False) or len(chs) >= 100
@@ -426,22 +433,17 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
     for x in log.read_log(['deploy-log'], datetime.datetime(2000, 1, 1, tzinfo=UTC)):
         for m in _ls(x.get('mrs')):
             rec_of[f"{_c(m)}|{x.get('target')}"] = 1
-    path_memo = {}
 
     def mr_paths(mr):
-        if mr not in path_memo:
-            rp, _, iid = mr.partition('!')
-            res = host.invoke('mr.changes', {'repo': host.host_project(rp, raw=True), 'n': iid}) or {}
-            path_memo[mr] = [x.get('new_path') for x in _ls(res.get('changes')) if x.get('new_path')]
-        return path_memo[mr]
+        return [x.get('new_path') for x in _ls(mr_changes(_c(mr)).get('changes')) if isinstance(x, dict) and x.get('new_path')]
 
     gone, tally, ready = [], {}, []
 
     def add(outcome, detail):
         tally.setdefault(outcome, []).append(detail)
 
-    n_it, chk, unpr = 0, [], []
-    for id_ in cand:
+    n_it, chk, unpr, queue = 0, [], [], list(cand)
+    for id_ in queue:
         n_it += 1
         if budget_sec and id_ not in first and n_it > len(first) + 1 and time.time() - t0 > 0.6 * budget_sec:
             add('not checked (time budget)', id_)
@@ -465,10 +467,19 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             out(f'SKIP  {id_}  the tracker returned nothing')
             continue
         st = str(info.get('status') or '')
+        for s in (_ls(info.get('subtasks')) if id_ in task else []):   # a named parent: its subtasks move it, in this same probe
+            sid = str(s.get('id') or '') if isinstance(s, dict) else ''
+            if sid and sid not in cand and tracker.status_is(str(s.get('status') or ''), [src_role, 'failedTesting']):
+                cand[sid] = {'mrs': _ls((track.get(sid) or {}).get('mrs')), 'name': str(s.get('name') or '')}
+                queue.append(sid)
+                first.append(sid)
         fix = [m for m in _ls((track.get(id_) or {}).get('routedMrs')) if m] if tracker.status_is(st, 'failedTesting') else []   # failed testing: its fix MRs decide
         if not fix and not tracker.status_is(st, src_role):
             add('already closed' if tracker.status_is(st, 'closed') else 'already in test' if tracker.status_is(st, 'inTest') else f"now '{st}'", id_)
-            out(f"SKIP  {id_}  status '{st}', not {src_role}{track_blocker(id_, {'tasks': track}, st) if not tracker.status_is(st, ['closed', 'inTest']) else ''}")
+            o = track.get(id_) or {}
+            on = _ls(o.get('liveOn')) if o.get('done') and not o.get('holdPromotion') and not tracker.status_is(st, ['closed', 'inTest']) else []
+            out(f"LIVE  {id_}  status '{st}', every MR live on {', '.join(on)}, not {src_role}{track_blocker(id_, {'tasks': track}, st)}" if on else
+                f"SKIP  {id_}  status '{st}', not {src_role}{track_blocker(id_, {'tasks': track}, st) if not tracker.status_is(st, ['closed', 'inTest']) else ''}")
             continue
         name = info.get('name') or cand[id_]['name'] or ''
         short = name[:70]
@@ -1600,16 +1611,21 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
         due_h = util.fparam('deploy.inTestDueHours')
         due = sorted(t.get('task') for t in jsonio.read_tracking()['tasks'].values() if t and t.get('inTestDue') and (now - util.parse_at(t['inTestDue'])).total_seconds() / 3600 < due_h)
         swf = osp.join(paths.kit_path('deploys', create=True), 'intest-sweep.json')
-        sw_at = util.parse_at((jsonio.read_json(swf) or {}).get('at')) or datetime.datetime.min.replace(tzinfo=UTC)
+        swj = jsonio.read_json(swf) or {}
+        age_of = lambda k: (now - (util.parse_at(swj.get(k)) or datetime.datetime.min.replace(tzinfo=UTC))).total_seconds() / 60
         ob = util.fparam('deploy.opsyBeatMinutes')
         opsy = [b for b in util.read_json_files(paths.kit_path('board')) if (b.get('type') == 'opsy' or str(b.get('agent') or '').startswith('opsy')) and b.get('status') != 'left'
                 and util.holder_alive(b) is not False and (not b.get('beat') or util.minutes_since(b['beat'], now) < ob)]
-        age = (now - sw_at).total_seconds() / 60
         lines = []
-        if not opsy and ((due and age >= util.fparam('deploy.inTestRetryMinutes')) or age >= util.fparam('deploy.inTestSweepMinutes')):
-            jsonio.write_atomic(swf, json.dumps({'at': stamp()}))
-            for t1 in due:
-                jsonio.set_task_fields(t1, {'inTestDue': None})
+        if not opsy and due and age_of('dueAt') >= util.fparam('deploy.inTestRetryMinutes'):   # by name: the sweep's cursor may hold them as checked
+            jsonio.write_atomic(swf, json.dumps({**swj, 'dueAt': stamp()}))
+            lines = bounded('bossy', ['deploy', 'intest', '-Apply', '-Task', ','.join(due)])
+            waiting = {ln.split()[1] for ln in lines if ln.startswith('WAIT ') and len(ln.split()) > 1}
+            for t1 in (due if lines else []):
+                if t1 not in waiting:   # still waiting on its deploy: due until deploy.inTestDueHours
+                    jsonio.set_task_fields(t1, {'inTestDue': None})
+        elif not opsy and age_of('at') >= util.fparam('deploy.inTestSweepMinutes'):
+            jsonio.write_atomic(swf, json.dumps({**swj, 'at': stamp()}))
             lines = bounded('bossy', ['deploy', 'intest', '-Apply'])
         for l2 in lines:
             if l2.startswith('WATCH '):
@@ -1626,7 +1642,12 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
             m = re.match(r'^ERROR (?P<t>\S+)\s+(?P<w>.*)', l2)
             if m:
                 jsonio.set_task_fields(m['t'], {'inTestDue': stamp()})
-                flag('WATCH', f"STATUS {m['t']}: every MR live, still promoted: {m['w']}", f"python -X utf8 bossy.py deploy intest -Apply -Task {m['t']} (supervise retries next round)")
+                flag('ACT', f"LIVE NOT IN TEST {m['t']}: every MR live, still promoted: {m['w']}", f"python -X utf8 bossy.py deploy intest -Apply -Task {m['t']} (supervise retries next round)")
+                continue
+            m = re.match(r'^LIVE\s+(?P<t>\S+)\s+(?P<w>.*)', l2)
+            if m:
+                flag('ACT', f"LIVE NOT IN TEST {m['t']}: {m['w']}", f"python -X utf8 crafty.py tracker status {m['t']} promoted (its promote moves it to inTest: every MR is live); "
+                                                                   f"still kept: python -X utf8 bossy.py deploy intest -Apply -Task {m['t']}")
                 continue
             m = re.match(r'^WAIT\s+(?P<t>\S+)\s+(?P<w>[^|]*(not checked|timed out|UNKNOWN)[^|]*?)\s*(\||$)', l2)
             if m:

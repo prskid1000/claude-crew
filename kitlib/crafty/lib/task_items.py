@@ -2,8 +2,8 @@
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
 Sections: L19-63 helpers · L66-134 kinds · L137-222 the kit table (dec-60) · L225-418 naming (owner 2026-11-24) ·
-  L421-474 branches · L477-759 tags (kitbag.py naming tags) · L762-947 items · L950-1046 move · L1049-1408 status roles ·
-  L1411-1476 task text · L1479-1495 track lines · L1498-1559 task ids · L1562-1659 order · L1662-1793 files
+  L421-474 branches · L477-759 tags (kitbag.py naming tags) · L762-947 items · L950-1046 move · L1049-1423 status roles ·
+  L1426-1491 task text · L1494-1510 track lines · L1513-1574 task ids · L1577-1674 order · L1677-1808 files
 """
 import contextlib, io, os, os.path as osp, re, sys
 
@@ -1340,8 +1340,23 @@ def complete_status_write(id, status, r, was, back):
             update_task_index(id, lambda x: x.pop('inTestAt', None))
     except Exception as e:
         _warn(f'tracker: round owner of {id} not kept: {e}')
+    if status == 'promoted':
+        promoted_live_check(id)
     if was.get('parent'):
         sync_tracker_parent(id, tracker.resolve_status(status), _s(was['parent']), reopen=tracker.status_is(_s(was.get('status')), 'closed'))
+
+
+def promoted_live_check(id):
+    """A promoted task whose MRs went live before it was promoted moves to inTest now: due for supervise's named retry, and
+    deploy intest -Task started detached (the deploy already ran on a person's word; its probe is the proof)."""
+    from _kit import jsonio, os_, proc
+    from _kit.paths import kit_stamp
+    try:
+        jsonio.set_task_fields(id, {'inTestDue': kit_stamp('stored')})
+        if not os.environ.get('KIT_TESTS_SNAPSHOT'):   # a test run spawns nothing
+            os_.start_detached(proc.python_exe(), ['-X', 'utf8', osp.join(KITLIB, 'bossy', 'bossy.py'), 'deploy', 'intest', '-Apply', '-Quiet', '-Task', id])
+    except Exception as e:
+        _warn(f'tracker: in-test check of {id} not started (supervise retries it): {e}')
 
 
 def parent_status_target(parent_key, child_keys, new_child=False, reopen=False):

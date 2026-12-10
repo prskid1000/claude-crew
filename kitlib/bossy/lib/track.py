@@ -955,7 +955,7 @@ class _Track:
                 kept = sr[9:]
                 break
         if kept:
-            o['done'] = True
+            o['done'], o['doneAt'] = True, o.get('doneAt') or _stamp()   # no doneAt: no live check, no in-test sweep
             self.save(o, run=True)
             self.say(f'KEPT {tk}: {kept}')
             return
