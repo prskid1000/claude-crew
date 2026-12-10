@@ -62,15 +62,13 @@ def test_session_history(kit_env, tmp_path):
     assert sr.coord_day_row(hx, [day])[0]['v'] == [want] and want > 0
     # the cache is rewritten at most every CACHE_WRITE_SEC: a fresh one is kept, a stale one is written
     import os
-    off = lambda: json.load(open(cf, encoding='utf-8'))[str(d / 'sb.jsonl')]['off']
-    o1 = off()
-    with open(d / 'sb.jsonl', 'a', encoding='utf-8') as fh:
-        fh.write(_user('09:07', 'two more') + '\n')
+    cached = lambda: str(d / 'sn.jsonl') in json.load(open(cf, encoding='utf-8'))
+    (d / 'sn.jsonl').write_text(_user('11:40', 'new') + '\n', encoding='utf-8')   # a new transcript: the cache changed
     sh.history(NOW, dirs=[str(d)], cache_file=cf)
-    assert off() == o1   # written moments ago: skipped
+    assert not cached()   # written moments ago: skipped
     os.utime(cf, (0, 0))
     sh.history(NOW, dirs=[str(d)], cache_file=cf)
-    assert off() > o1
+    assert cached()
 
 
 def test_agent_rows(kit_env, tmp_path):
