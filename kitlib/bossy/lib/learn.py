@@ -52,7 +52,7 @@ def _stats(f):
 def fix_signals(f, skill, words, ref):
     """learn -Skill <s> -Fixed <text> -Ref <sha>: a retired row for the one open signal of <s> matching <text> (tidy prep: kit-fixed; seen later: regression)."""
     if not skill:
-        print('need -Skill <skill> with -Fixed <words> -Ref <sha>')
+        print('need -Skill <skill> with -Fixed <text> -Ref <sha>')
         return 2
     sig = _signals(f)
     done = {str(s.get('text')) for s in sig if s.get('kind') == 'retired'}
@@ -78,7 +78,7 @@ def learn(*, skill='', kind='', text='', ref='', source='agent', show=False, las
     f = paths.kit_path('signals', create=True)
     if fixed:
         if not ref:
-            print('learn: -Fixed <words> needs -Ref <sha> (it marks signals; a note: kitbag.py note retire <id> --why "fixed in kit <sha>")')
+            print('learn: -Fixed <text> needs -Ref <sha> (it marks signals; a note: kitbag.py note retire <id> --why "fixed in kit <sha>")')
             return 2
         return fix_signals(f, skill, fixed, ref)
     if stats:

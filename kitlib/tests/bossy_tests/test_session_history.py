@@ -60,6 +60,17 @@ def test_session_history(kit_env, tmp_path):
     day = next(iter(s['sa']['days']))
     want = sum(s[k]['days'].get(day, [0])[0] for k in ('sa', 'sb')) / 60   # coordinator + interactive; the workflow and hidden ones left out
     assert sr.coord_day_row(hx, [day])[0]['v'] == [want] and want > 0
+    # the cache is rewritten at most every CACHE_WRITE_SEC: a fresh one is kept, a stale one is written
+    import os
+    off = lambda: json.load(open(cf, encoding='utf-8'))[str(d / 'sb.jsonl')]['off']
+    o1 = off()
+    with open(d / 'sb.jsonl', 'a', encoding='utf-8') as fh:
+        fh.write(_user('09:07', 'two more') + '\n')
+    sh.history(NOW, dirs=[str(d)], cache_file=cf)
+    assert off() == o1   # written moments ago: skipped
+    os.utime(cf, (0, 0))
+    sh.history(NOW, dirs=[str(d)], cache_file=cf)
+    assert off() > o1
 
 
 def test_agent_rows(kit_env, tmp_path):

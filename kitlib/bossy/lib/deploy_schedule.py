@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L13-93 timing · L96-189 shape · L192-246 migrations · L249-395 schedule · L398-540 watch"""
+Sections: L13-93 timing · L96-189 shape · L192-246 migrations · L249-395 schedule · L398-548 watch"""
 import datetime, glob, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
@@ -399,15 +399,20 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
 def mark_run(target, repo, started, ok):
     """deploy run (no CI run to poll, e.g. ssh) finished: its open schedule items (or one watch closed from its branch pipeline) take the run's own start, end and result; watch records the timing."""
     fs = sorted(glob.glob(osp.join(glob.escape(paths.kit_path('deploys', create=True)), 'schedule-*.json')), key=osp.getmtime, reverse=True)
+    t0 = util.parse_at(started)
+    near = lambda i: bool(t0 and util.parse_at(i.get('finishedAt')) and abs((util.parse_at(i['finishedAt']) - t0).total_seconds()) < 6 * 3600)   # this run's pipeline row, never an old one
     for f in fs:   # one plan owns this run: a running item, else a pending one of the newest plan (an old plan never flips)
         with jsonio.locked(f):
             doc = jsonio.read_json(f) or {}
             its = [i for i in _ls(doc.get('items')) if i.get('target') == target and i.get('repo') == repo
-                   and (i.get('status') == 'running' or (i.get('status') == 'pending' and f == fs[0]) or (i.get('status') == 'success' and i.get('byPipeline')))
+                   and (i.get('status') == 'running' or (i.get('status') == 'pending' and f == fs[0]) or (i.get('byPipeline') and i.get('status') in ('success', 'failed') and near(i)))
                    and not (i.get('branch') and i.get('kind') in ('ci-job', 'branch-mr'))]
             for i in its:
                 i.pop('byPipeline', None)
                 i.update(status='success' if ok else 'failed', startedAt=started, finishedAt=util.now().astimezone().isoformat(), recorded=False, measured=True)
+                for x in _ls(doc.get('items')) if ok else []:   # its pipeline failed but the deploy is live: its held dependents wait again
+                    if x.get('status') == 'held' and any(g.get('on') == i.get('name') for g in _ls(x.get('gates'))):
+                        x['status'] = 'pending'
             if its:
                 jsonio.write_atomic(f, json.dumps(doc, separators=(',', ':'), default=str))
                 return
@@ -525,8 +530,11 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
         disk = jsonio.read_json(f) or {}
         for d in _ls(disk.get('items')):
             mine = by.get(d.get('name'))
-            if mine and rank.get(str(d.get('status')), 0) > rank.get(str(mine.get('status')), 0):
+            ran = d.get('measured') is True and not d.get('byPipeline') and bool(mine and mine.get('byPipeline'))   # deploy run's own result (mark_run) wins
+            if mine and (ran or rank.get(str(d.get('status')), 0) > rank.get(str(mine.get('status')), 0)):
                 mine.update(d)
+                if ran:
+                    mine.pop('byPipeline', None)
         jsonio.write_atomic(f, json.dumps(doc, separators=(',', ':'), default=str))
     cnt = {}
     for x in doc['items']:

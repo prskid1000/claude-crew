@@ -178,6 +178,13 @@ def test_ssh_deploy_run_times_itself(kit_env, monkeypatch):
     assert [(i['status'], i['sha']) for i in jsonio.read_json(f)['items']] == [('success', 'abc123')]
     ds.mark_run('env-s', 'mc', '2026-12-10T10:06:00+05:30', False)   # the later deploy run's result and clock win over its pipeline's
     assert [(i['status'], i['startedAt'], i['recorded']) for i in jsonio.read_json(f)['items']] == [('failed', '2026-12-10T10:06:00+05:30', False)]
+    # a failed pipeline, a live ssh deploy: the run's success wins and its held dependent waits again; a pipeline row 6 h+ old is never matched
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'mc', 'repo': 'mc', 'status': 'failed', 'byPipeline': True, 'finishedAt': '2026-12-10T10:05:00+05:30'},
+                                                                    {**it, 'name': 'web', 'repo': 'web', 'status': 'held', 'gates': [{'on': 'mc', 'kind': 'live'}]}]}))
+    ds.mark_run('env-s', 'mc', '2026-12-10T20:00:00+05:30', True)
+    assert [i['status'] for i in jsonio.read_json(f)['items']] == ['failed', 'held']
+    ds.mark_run('env-s', 'mc', '2026-12-10T10:06:00+05:30', True)
+    assert [i['status'] for i in jsonio.read_json(f)['items']] == ['success', 'pending']
     rows = [{'event': 'timing', 'repo': 'py', 'target': 'env-s', 'status': 'success', 'sha': str(n), 'totalMin': t, **m} for n, (t, m) in enumerate(
         [(3.2, {'measured': True}), (7679.4, {}), (22.7, {'measured': False})])]
     monkeypatch.setattr(log, 'read_log', lambda names, since: rows)
@@ -412,7 +419,8 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     assert 'MAP   w!5 -> S1' in capsys.readouterr().out
     log.write_log('deploy-log', 'record', {'target': 'stage', 'mrs': []})
     deploys.mark_in_test(env=['stage'])
-    assert 'MAP' not in capsys.readouterr().out   # never only the older record's MRs
+    o = capsys.readouterr().out
+    assert 'MAP' not in o and 'task(s) checked (' in o and 'promoted by the kit in 14 d' in o   # the full sweep, never only the older record's MRs
 
 
 def test_supervise_intest_retries_due_tasks_by_name(kit_env):
