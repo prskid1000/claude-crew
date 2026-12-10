@@ -5,7 +5,7 @@ Sections: L18-77 small helpers · L80-388 tenants · L391-762 tenant import"""
 import collections, copy, datetime, hashlib, json, os, re, subprocess, time
 import os.path as osp
 
-from _kit import config as kc, log, paths, proc
+from _kit import config as kc, log, params, paths, proc
 from _kit.config import to_list as _list
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, db_presets, lane_standard, \
     tenant_models, tenant_schema, kitlib
@@ -600,7 +600,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
     cs = src_sql(c, e, f'SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = {_q(tenant)}')
     if not cs or not int(sz[0]):
         raise RuntimeError(f"[{e}] tenant import: no schema {tenant} with tables on source '{frm}'")
-    mx = float(c['cfg']['maxMB']) if c['cfg'].get('maxMB') else 500   # param-ok: source import cap default; TODO register it (registry full)
+    mx = float(c['cfg']['maxMB']) if c['cfg'].get('maxMB') else float(params.param('localEnv.db.importMaxMB'))
     if float(sz[1]) > mx:
         raise RuntimeError(f"[{e}] tenant import refused: {tenant} is {sz[1]} MB on '{frm}', over maxMB {_n(mx)} (a smaller tenant, or raise the source's maxMB)")
     idc, nmc = t['idColumns'], t['nameColumns']

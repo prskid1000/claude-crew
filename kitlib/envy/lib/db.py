@@ -7,7 +7,7 @@ Sections: L26-101 base · L104-225 hooks · L228-484 marks · L487-622 seed"""
 import copy, datetime, json, os, re, subprocess, time
 import os.path as osp
 
-from _kit import adapters, paths, proc
+from _kit import adapters, params, paths, proc
 from _kit import config as kc
 from _kit.fmt import num_text as _num
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, db_presets, lane_standard, \
@@ -26,7 +26,7 @@ _NONE = {'port': ''}
 # ---- base: shared helpers of this module
 def __getattr__(name):
     if name == 'MARK_MAX':
-        v = int(config.opt('marks.max', 60))   # param-ok: owner config default; TODO register it (registry full)
+        v = int(float(params.param('localEnv.marks.max')))
         globals()[name] = v
         return v
     raise AttributeError(name)
