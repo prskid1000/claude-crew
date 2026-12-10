@@ -1,11 +1,12 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-217 base · L220-437 processes · L440-569 history and RAM · L572-917 starts"""
+Sections: L22-212 base · L215-432 processes · L435-564 history and RAM · L567-912 starts"""
 import datetime, glob, json, math, os, re, socket, ssl, subprocess, sys, time
 import os.path as osp
 import urllib.error, urllib.request
 
 from _kit import config as kc, gate, jsonio, params, paths, proc
+from _kit.fmt import num_text as _num
 from _kit.gate import gate_start_ok as _gate_start
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, db_presets, lane_standard, \
     tenant_models, tenant_schema
@@ -42,12 +43,6 @@ def _rx(pattern, wrap='{}', flags=0):
 def _match(text, pattern):
     """former-shell -match: case-insensitive search."""
     return bool(_rx(pattern, flags=re.I).search(str(text or '')))
-
-
-def _num(x):
-    """A double as the former shell prints it (3.0 -> 3)."""
-    x = float(x)
-    return str(int(x)) if x == int(x) else repr(x)
 
 
 def _first(ex):
