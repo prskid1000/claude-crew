@@ -1,5 +1,5 @@
 {
- "_readme": "Per tunable: '<how> [field=value ...]'; tiers, windows, cap, fixed, pins: configuration.md params. how: quantile | peak | ewma | aimd (learned) | config (tier=behaviour). src: elapsed (call time), gap (between events), age (oldest record), peak, count, share, spend. Fields: default, unit, floor, ceil, cap, q, k, up, down, min, safe, gate, class, sample, win. Read: params.param(<key>), no call-site default. _literals: code literals per file (PARAM-LITERAL; `param-ok: <why>` exempts one). _renamed: old key -> new (kitbag.py migrate).",
+ "_readme": "Per tunable: '<how> [field=value ...]': fields and defaults _kit/params.py spec, src words kitbag_settings.py LEARN_SRC, allowed values lint PARAM-REG / PARAM-NORULE, rules configuration.md params. Read: params.param(<key>), no call-site default. _literals: code literals per file (PARAM-LITERAL; `param-ok: <why>` exempts one). _renamed: old key -> new (kitbag.py migrate).",
  "_renamed": { "board.transcriptRetryMinutes": "supervise.transcriptRetryMinutes", "pool.waitFreshMinutes": "supervise.waitFreshMinutes", "phone.waitFreshMinutes": "supervise.waitFreshMinutes",
   "decide.topicSimilarity": "similarity.wordOverlap.topic", "decide.sameChoice": "similarity.wordOverlap.sameChoice", "decide.ruleMatch": "similarity.wordOverlap.ruleMatch",
   "outcomes.causeSimilarity": "similarity.wordOverlap.cause", "tidy.groupSimilarity": "similarity.wordOverlap.group", "tidy.regressionSimilarity": "similarity.wordOverlap.regression",
@@ -21,6 +21,7 @@
   "localEnv.db.tempMaxGB": "peak k=1.15 tier=structural src=peak default=5 cap=5 unit=GB",
   "localEnv.db.httpReadSec": "quantile q=.95 k=1.5 tier=timing src=elapsed default=60 unit=s",
   "localEnv.db.httpDeleteSec": "quantile q=.95 k=1.5 tier=timing src=elapsed default=300 unit=s",
+  "localEnv.db.importMaxMB": "config tier=behaviour default=500 unit=MB",
   "tests.specTimeoutMs": "quantile q=.95 k=1.5 tier=timing src=elapsed default=5000 unit=ms",
   "tools.mcpListSec": "quantile q=.95 k=1.5 tier=timing src=elapsed default=60 unit=s",
   "net.timeoutSec": "quantile q=.99 k=3 class=timeout sample=10 tier=timing src=elapsed default=60 unit=s",
@@ -297,6 +298,7 @@
   "localEnv.holdWatchMinutes": "quantile q=.95 k=1.5 tier=timing src=elapsed default=30 unit=min",
   "localEnv.retryEveryMinutes": "ewma k=1 tier=timing src=gap default=60 unit=min",
   "localEnv.marks.keepDays": "ewma k=1 tier=timing src=age default=30 unit=d",
+  "localEnv.marks.max": "config tier=behaviour default=60 unit=marks",
   "localEnv.logWindowHours": "ewma k=1 tier=timing src=age default=2 unit=h",
   "localEnv.loopBeatMinutes": "ewma k=1 tier=timing src=gap default=5 unit=min",
   "localEnv.statusCacheMinutes": "ewma k=1 tier=timing src=gap default=10 unit=min",

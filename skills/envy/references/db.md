@@ -89,7 +89,7 @@ Readers: datay, coordinator (`mark`, `restore`, `seed`, `tenant`, `teardown`, `d
   row: `BLOCKED` in the dry run, whole drop refused.
 - `tenant import -From <source> -Tenant <schema> [-As <name>] -Mask <profile> [-DryRun] [-Refresh]`. Config `tenants.import`:
   - `sources` { <name>: { creds (a command printing JSON host, port, user, password) | host, port, user, passwordEnv; prod;
-    requireReadOnly (true); adminSchema; maxMB (500) } }, `template`, `skipTables`, `set` { "<table>.<column>":
+    requireReadOnly (true); adminSchema; maxMB (`db.importMaxMB` 500) } }, `template`, `skipTables`, `set` { "<table>.<column>":
     "<value | {tenant} | {source:<table>.<column>}>" }, `restart`, `prodPattern`, `cacheHours` (unset: never expires).
   - `profiles` { <name>: { extends ('personal', built in: names, emails, phones, addresses, logins, secrets by column name;
     '' = none), rules { "<table>.<column> glob": kind | { kind, value } } (keep, null, fixed, password, hash, email, login,
