@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
   L424-1100 load · L1102-1676 lint · L1678-2017 lint command · L2019-2149 audit · L2151-2212 registry · L2214-2271 runOn ·
-  L2273-2359 tools · L2361-3058 parity · L3060-3303 arch lint · L3305-3410 prose · L3412-3603 code · L3605-3845 sections ·
-  L3847-3897 budget · L3899-4161 migrate · L4163-4305 plugins · L4307-4498 state lint · L4500-4567 main"""
+  L2273-2359 tools · L2361-3058 parity · L3060-3303 arch lint · L3305-3427 prose · L3429-3620 code · L3622-3862 sections ·
+  L3864-3914 budget · L3916-4178 migrate · L4180-4322 plugins · L4324-4515 state lint · L4517-4584 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -3352,6 +3352,23 @@ def words(s):   # CJK / kana / hangul: a word per character
     s, cjk = re.sub(r'`[^`]*`|https?://\S+', 'x', s), r'[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]'
     return len(re.findall(cjk, s)) + len(re.findall(r"[^\W_][\w'’.-]*", re.sub(cjk, ' ', s)))
 
+def fixed_words(kind, text):
+    """Words of a rendered kind's text no writer chose, out of its (all) cap: its formats.json fixed text (title, text blocks, headings,
+    list empties, table heads; placeholders stay counted) and links (a spec URL line)."""
+    d = plugin('docs').doc_def(kind) or {}
+    lab, temps = d.get('labels') or {}, [d.get('title') or '']
+    for b in d.get('blocks') or []:
+        temps += [b.get(k) or '' for k in ('text', 'title', 'empty') if isinstance(b.get(k), str)]
+        cols = lab.get(str(b.get('columnsFrom') or '').removeprefix('labels.')) or []
+        temps += ['| ' + ' | '.join(cols) + ' |'] if b.get('type') == 'table' and cols else []
+    n = len(re.findall(r'https?://\S+', text))
+    for t in (x for x in temps if x.strip()):
+        lit = re.split(r'\{\{.*?\}\}', t)
+        rx = '(.*?)'.join(r'\s+'.join(re.escape(w) for w in p.split()) for p in lit)
+        m = re.search(rx, text, re.S) if rx.strip() else None
+        n += max(0, words(m.group(0)) - sum(words(g) for g in m.groups())) if m else 0
+    return n
+
 def commit_rx():   # commitStyle: conventional | free | <regex>
     st = local_config(KIT_DIR, 'kit.local.json').get('commitStyle', 'conventional')
     return REQ_RX['conv'] if st == 'conventional' else r'\S' if st == 'free' else st
@@ -3374,7 +3391,7 @@ def prose_check(kind, text, spec, banned):
         targets = {'(all)': body} if not scope else {'(first line)': body[:1]} if scope == 'first' else {k: v for k, v in secs.items() if (k, u) not in own} if scope == 'each' else {'(prose)': [l for l in body if not re.match(r'\s*(?:\|.*\||!\[.*\))\s*$', l)]} if scope == 'prose' else {scope: secs.get(scope, [])}   # prose: no table rows (cells have own caps), no image lines
         for name, ls in targets.items():
             txt = '\n'.join(ls)
-            v = {'w': lambda: words(txt), 't': lambda: (len(txt.encode('utf-8')) + 3) // 4, 'l': lambda: len([l for l in ls if l.strip()]),
+            v = {'w': lambda: words(txt) - (fixed_words(kind, txt) if name == '(all)' else 0), 't': lambda: (len(txt.encode('utf-8')) + 3) // 4, 'l': lambda: len([l for l in ls if l.strip()]),
              'b': lambda: len([l for l in ls if re.match(r'^(?:[-*]|\d+\.)\s', l)])}.get(u, lambda: 0)()
             if v > n:
                 out.append(f"{name}: {v} {dict(w='words', t='tokens', l='lines', b='bullets')[u]} (max {n})")

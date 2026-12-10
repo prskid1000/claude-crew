@@ -4813,7 +4813,7 @@
     "type": "string"
    },
    "limits": {
-    "type": "list"
+    "type": "string"
    },
    "order": {
     "type": "list"
@@ -4924,10 +4924,9 @@
    },
    {
     "id": "limits",
-    "type": "list",
-    "source": "limits",
-    "bullet": "",
-    "item": "{{value}}"
+    "type": "text",
+    "gate": true,
+    "text": "**MR limits** (`devtools.py mr` refuses over them; `devtools.py mr <worktree> --spec <mr.json> --check` first: the same gates, nothing opened): {{limits}}"
    },
    {
     "id": "rules",

@@ -15,9 +15,9 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L26-128 store · L130-329 stability · L331-421 record · L423-586 audit · L588-1008 policy ·
-  L1010-1024 lint TEST-REAL (owner 2026-12-04) · L1026-1045 lint TEST-BUGNAME (owner 2026-12-09) ·
-  L1047-1143 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L26-128 store · L130-329 stability · L331-421 record · L423-586 audit · L588-1034 policy ·
+  L1036-1050 lint TEST-REAL (owner 2026-12-04) · L1052-1071 lint TEST-BUGNAME (owner 2026-12-09) ·
+  L1073-1169 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, contextlib, datetime, hashlib, io, json, os, re, statistics, sys, tokenize
 import os.path as osp
@@ -850,10 +850,33 @@ def moved_as_is(kit, mb, changed, f, fn, new_src, cache):
     return False
 
 
+def verb_runs(data, fi, fn, src, at):
+    """True when a test runs a verb whose call chain reaches fn (calls / impl upstream; fn passed as a value, as RULES or timed(.., fn):
+    the functions of its file naming it): a subprocess run the coverage capture never traces. data['_inn']: diff_gap's index."""
+    fl, nodes, inn = plugin('flow'), data['nodes'], data['_inn']
+    own = {k for k, nd in enumerate(nodes) if nd[2] == fi and nd[1] == 'fn' and str(nd[0]).removesuffix('()') == fn}
+    todo = {c for k in own for c in inn[k] if nodes[c][1] in ('fn', 'cmd')}
+    if own and not todo:
+        rx = re.compile(r'(?<![\w.])' + re.escape(fn) + r'(?!\w)')
+        refs = [i for i, ln in enumerate((src or '').replace('\r\n', '\n').split('\n'), 1) if rx.search(ln) and not re.match(r'\s*(async\s+)?def\s', ln)]
+        todo = {min(hold, key=lambda k: nodes[k][6] - nodes[k][3]) for ln in refs
+                if (hold := [k for k, nd in enumerate(nodes) if nd[2] == fi and nd[1] == 'fn' and nd[6] and nd[3] <= ln <= nd[6] and k not in own])}
+    seen = set()
+    while todo and len(seen) < 400:
+        k = todo.pop()
+        seen.add(k)
+        if nodes[k][1] == 'cmd':
+            if any(fl.part_hit(nodes[k], t) for t in at.values()):
+                return True
+            continue
+        todo |= {c for c in inn[k] if nodes[c][1] in ('fn', 'cmd')} - seen
+    return False
+
+
 def diff_gap(kit, data, texts, changed, mb):
     """Changed code lines: covered (a check ran the function, or ran it under its old name), named (no map entry: a test names it, a
     direct caller or the verb it serves: the hub pick's rule, kitbag_flow.py pick_areas; a map built before the function cannot hold
-    it), renamed (the line only applies function renames, kitbag_flow.py diff_renames: no new test; the impact pick's green run is
+    it; a tested verb upstream: verb_runs), renamed (the line only applies function renames, kitbag_flow.py diff_renames: no new test; the impact pick's green run is
     the rename's one-time proof), gap (none of these). Docstring, comment and blank lines are no code lines (doc_lines)."""
     m, fl = load_map('kit', kit), plugin('flow')
     at, nodes, files = fl.area_texts(texts), data['nodes'], [x['id'] for x in data['files']]
@@ -892,11 +915,14 @@ def diff_gap(kit, data, texts, changed, mb):
             if m and (u in m['by'] or old and f'{old}#{fn}' in m['by'] or fn in was and f'{old or f}#{was[fn]}' in m['by']
                       or (mb and moved_unit(kit, mb, m, f, fn, new_src))):   # moved unchanged from another file: covered under its old path
                 out['covered'] += n
-            elif (fn == '(main)' and fl.named_areas(texts, f)) or (fn != '(main)' and any(re.search(r'(?<![\w$.-])' + re.escape(fn) + r'(?![\w-])', t) for t in at.values())) \
+            elif (fn == '(main)' and fl.named_areas(texts, f)) or (fn != '(main)' and any(re.search(r'(?<![\w$.-])' + re.escape(fn) + r'(?![\w-])', t)
+                                                                                         or fl.part_hit([f'{fn}()', 'fn'], t) for t in at.values())) \
                     or any(fl.part_hit(c, t) for c in callers for t in at.values()):
                 out['named'] += n
             elif mb and moved_as_is(kit, mb, changed, f, fn, new_src, was_src):
                 out['moved'] += n
+            elif fn != '(main)' and verb_runs(data, fi, fn, new_src, at):
+                out['named'] += n
             else:
                 out['gap'] += n
                 out['units'].append(u)

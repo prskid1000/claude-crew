@@ -237,6 +237,15 @@ def test_prose_reports_every_over_long_sentence(tmp_path):
     assert len(re.findall('a sentence of 31 words', r.stdout + r.stderr)) == 2
 
 
+def test_prose_word_cap_leaves_out_the_format_fixed_text():
+    """fixed_words: a rendered kind's (all) cap counts what the writer chose; the format's fixed text and links stay out."""
+    kit_import_path('bossy')
+    import kitbag
+    t = ('# Wave brief: w, d\n**Items:** T1 and T2 · **Decisions:** none; final, don\'t re-ask (a NEW choice -> crafty D1).\n'
+         '**Specs** (build against their S-ids; `devtools.py spec show <task>`): T1 v2\nhttps://docs.example/d/1\n## openQuestions\nn/a — no open question\n')
+    assert kitbag.words(t) - kitbag.fixed_words('wave-brief', t) == 8   # w, d, T1, and, T2, none, T1, v2
+
+
 def test_prose_forget_hint_skips_value_flags(monkeypatch):
     """prose-forget: value flags (--target, --fit) are skipped; only the file is planned."""
     kit_import_path('bossy')

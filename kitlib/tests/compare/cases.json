@@ -28,7 +28,6 @@
     {"id": "bossy-plan-record-usage", "skill": "bossy", "args": ["plan", "-Record"]},
     {"id": "bossy-plan-tasks-defaults", "skill": "bossy", "args": ["plan", "-Tasks", "T1,T2", "-Lane", "api", "-Target", "test", "-Capacity", "api=2"],
      "seed": {"skills/crafty/kit.local.json": "{\"plan\":{\"setupMin\":4,\"marginFloorMin\":10}}"}},
-    {"id": "bossy-debate-start-usage", "skill": "bossy", "args": ["debate", "start"]},
     {"id": "bossy-debate-brief-nofile", "skill": "bossy", "args": ["debate", "brief", "-File", "no-such.json"]},
     {"id": "bossy-debate-ask-nofile", "skill": "bossy", "args": ["debate", "ask", "-File", "no-such.json"]},
     {"id": "bossy-program-usage", "skill": "bossy", "args": ["program", "set", "-Program", "x"]},

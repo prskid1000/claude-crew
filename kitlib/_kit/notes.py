@@ -11,7 +11,7 @@ Sections: L16-158 model · L161-374 select · L377-549 hook · L552-855 write ·
 import json, os, re, time
 import os.path as osp
 
-from _kit import config, jsonio, log, paths, proc
+from _kit import config, jsonio, log, net, paths, proc
 
 # ---- model: files, levels, front matter, hits
 LEVELS = ('kit', 'org', 'project', 'user', 'machine')   # low -> high; org and project: the private org repo only; user, machine: never pushed
@@ -1241,7 +1241,7 @@ def import_repo(spec, kit=None):
     dest, mine, files, texts = folder('project', project, k)[0], f'migrated:{name}/', [], {}
     ref, read = spec.get('ref') or 'origin/HEAD', lambda rel: jsonio.read_text(osp.join(repo, rel))
     if osp.exists(osp.join(repo, '.git')):   # the main line's docs, never a feature branch's checkout
-        proc.git(repo, 'fetch', '--quiet', timeout=60)
+        proc.git(repo, 'fetch', '--quiet', timeout=net.net_timeout('git'))
         if proc.git(repo, 'rev-parse', '--verify', '--quiet', ref + '^{commit}').code != 0:
             return 2, f"note migrate repo: {ref} does not resolve in {repo} (set spec.ref, or git remote set-head origin -a)"
         read = lambda rel: (lambda r: r.out if r.code == 0 else None)(proc.git(repo, 'show', f'{ref}:{rel}'))

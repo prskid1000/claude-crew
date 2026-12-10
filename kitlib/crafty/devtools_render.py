@@ -1,7 +1,7 @@
 # devtools_render.py: devtools.py's renderers (MR title and body, commit, reports, wave briefs, test cases) and its spec docs.
 # Usage: devtools.py runs it in its own namespace (_part('render')): devtools' names are its names; never imported or run alone.
 # Its verbs stay in devtools.py: cases, render, spec. Exit codes: none (devtools.py's).
-# Sections: L6-558 render · L561-1030 spec
+# Sections: L6-557 render · L560-1029 spec
 
 # ---- render: agent-written artefacts from small specs (one renderer per kind; agents never write the Markdown)
 # lists merged by key on update; any other key replaces
@@ -427,8 +427,8 @@ def wave_ids(s):
 
 
 def grouped(s):
-    """buildy.grouping (area: tasks of one area on the same repo and paths -> one agent, one MR per repo; the spec's grouping wins): precheck.py group_areas."""
-    return globals().get('group_areas', lambda x, m: x)(s, s.get('grouping') or step('buildy.grouping', CFG) or 'area')
+    """buildy.grouping (default task; area: tasks of one area on the same repo and paths -> one agent, one MR per repo; the spec's grouping wins): precheck.py group_areas."""
+    return globals().get('group_areas', lambda x, m: x)(s, s.get('grouping') or step('buildy.grouping', CFG) or 'task')
 
 
 def run_label(s):
@@ -492,8 +492,7 @@ def wave_brief_data(s):
                        for r, a in zip(rows(('id', 'items', 'area', 'repos', 'migrationRange', 'services'), s['agents']), s['agents'])],
             'overlaps': str(s.get('overlaps') or 'none'), 'contractsFile': s.get('contractsFile') or s['name'] + '.contracts.md', 'crossing': len(s.get('contracts') or []),
             **({'specsOn': True, 'specs': specs} if specs is not None else {}), 'branch': s.get('branch') or 'f/<tag><task>-<slug>', 'tracker': str(s.get('tracker') or '—'),
-            'limits': wrap(f'**MR limits** (`devtools.py mr` refuses over them; `devtools.py mr <worktree> --spec <mr.json> --check` first: the same gates, nothing opened): {prose_limits("mr-title") or "mr-title"}; '
-                           f'{prose_limits("mr-body") or "mr-body"}'),   # where devy reads first
+            'limits': f'{prose_limits("mr-title") or "mr-title"}; {prose_limits("mr-body") or "mr-body"}',   # where devy reads first (render_wave_brief wraps)
             'order': [[str(w), ', '.join(g), ', '.join(sorted({a.get('task') or s.get('task') or '—' for a in s['agents'] if a['id'] in g})), ', '.join(sorted({d for x in g for d in wo[x]})) or '—']
                       for wv in [wave_order(s)] for wo in [wv[1]] for w, g in wv[0]],
             'questions': [f'{q.get("question", "")} · blocks {q.get("blocks") or "—"} · answers: {q.get("answers") or "owner"}' for q in map(_oq, s.get('openQuestions') or [])]}

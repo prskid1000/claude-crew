@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L21-106 helpers · L109-153 ask · L156-181 list · L184-252 answer · L255-278 wait · L281-418 record · L421-541 check ·
-  L544-589 verb"""
+Sections: L21-121 helpers · L124-168 ask · L171-196 list · L199-267 answer · L270-293 wait · L296-433 record · L436-556 check ·
+  L559-604 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -39,8 +39,23 @@ def _save(d, o):
     log.write_log('decisions-log', o.get('status', ''), {k: v for k, v in o.items() if k not in ('at', 'schemaVersion', 'updated', 'holder')})
 
 
+def contracts_path(file):
+    """<brief>.md.contracts.md (a guessed name) -> <brief>.contracts.md, the file render writes; the old file's blocks move over once."""
+    if not str(file or '').endswith('.md.contracts.md'):
+        return file
+    new = file[:-len('.md.contracts.md')] + '.contracts.md'
+    if osp.isfile(file):
+        with open(file, encoding='utf-8') as fh:
+            old = fh.read()
+        with open(new, 'a', encoding='utf-8') as fh:
+            fh.write(old)
+        os.remove(file)
+    return new
+
+
 def _note(file, text):
     # a bare name ('none' for no contracts file) wrote a stray file into the caller's cwd (.state/none): a path with a folder only
+    file = contracts_path(file)
     if file and osp.dirname(file) and osp.basename(file).lower() not in ('none', 'null', 'undefined') and osp.isdir(osp.dirname(file)):
         with open(file, 'a', encoding='utf-8') as fh:
             fh.write(f'\n{text}\n')
@@ -125,7 +140,7 @@ def _ask(d, a):
     from crafty.lib import task_items
     o = {'id': task_items.new_name('envfix' if a['kind'] == 'envfix' else 'dec', q, d, cap=16), 'kind': a['kind'], 'run': a['run'],
          'agent': a['agent'], 'item': a['item'], 'question': q, 'options': opts, 'recommend': a['recommend'], 'blocking': not a['fyi'],
-         'contracts': a['contracts'], 'status': 'pending', 'at': paths.kit_stamp(), 'task': task, 'mrs': [util.mr_ref(m) for m in config.split_list(a['mrs'])],
+         'contracts': contracts_path(a['contracts']), 'status': 'pending', 'at': paths.kit_stamp(), 'task': task, 'mrs': [util.mr_ref(m) for m in config.split_list(a['mrs'])],
          'commit': a['commit'], 'parentId': a['parent_id'], 'gate': a['gate'] if a['gate'] in GATES else None}
     sr = outcomes.standing_rule_answer(dict(o), a['rule'], a['context'])
     if sr:

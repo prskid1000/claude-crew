@@ -128,6 +128,14 @@ def test_option_label_keeps_its_comma():
     assert cli.parse(decide.decide, ['list', '-Mrs', 'a,b'], 'decide')[1]['mrs'] == ['a', 'b']   # other lists still split
 
 
+def test_ask_notes_land_in_the_rendered_contracts_file(tmp_path):
+    old, new = tmp_path / 'wave.md.contracts.md', tmp_path / 'wave.contracts.md'
+    old.write_text('DECISION dec-a ASKED\n', encoding='utf-8')
+    decide._note(str(old), 'DECISION dec-b ASKED')   # the guessed name: its blocks move over once, then every note goes to the rendered file
+    assert not old.exists() and new.read_text(encoding='utf-8') == 'DECISION dec-a ASKED\n\nDECISION dec-b ASKED\n'
+    assert decide.contracts_path(str(tmp_path / 'wave.contracts.md')) == str(new) and decide.contracts_path('') == ''
+
+
 def test_ask_gap_names_the_bad_option(tmp_path):
     opts = decisions.choices(['A: waive', 'B: keep the local checks — merge waits for a phone run'], 'A')
     gap = outcomes.ask_gap('decision', 'today: x', 'q?', opts, 'A', '', '', str(tmp_path))
