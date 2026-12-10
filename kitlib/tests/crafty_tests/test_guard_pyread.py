@@ -16,6 +16,10 @@ def test_top_level_key_missing_but_found_deeper(tmp_path):
     assert 'note' in gs.py_file_read(f"import json\nd=json.load(open('{p}'))\nprint(d['checks'] if d.get('checks') else 0)", str(tmp_path), '')
     assert gs.py_file_read(f"import json\nd=json.load(open('{p}'))\nprint(d['spec']['checks'])", str(tmp_path), '') is None
     assert gs.py_file_read(f"import json\nd=json.load(open('{p}'))\nd=d['spec']\nprint(d['checks'])", str(tmp_path), '') is None   # reassigned
+    two = tmp_path / 'two.json'   # a body, then a second document: json.load crashes for sure
+    two.write_text('[1]\n{"meta": 1}', encoding='utf-8')
+    assert 'raw_decode' in gs.py_file_read(f"import json\nd=json.load(open('{two.as_posix()}'))\nprint(d)", str(tmp_path), '')['deny']
+    assert 'deny' not in (gs.py_file_read(f"import json\ntry:\n d=json.load(open('{two.as_posix()}'))\nexcept ValueError:\n d=0", str(tmp_path), '') or {})
 
 
 def test_loop_over_object_keys(tmp_path):

@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1242 json walk · L1245-1283 edits · L1286-1647 commands · L1649-1699 agent id ·
-  L1701-1751 reads · L1753-2320 base tools"""
+Sections: L28-432 helpers · L435-1244 json walk · L1247-1285 edits · L1288-1649 commands · L1651-1701 agent id ·
+  L1703-1753 reads · L1755-2322 base tools"""
 import base64
 import glob
 import json
@@ -1204,6 +1204,8 @@ def py_file_read(code, dir_, raw, args=()):
                 if i == len(cut or ['']) - 1:
                     raise
     except ValueError as e:   # Python's json message, not .NET's
+        if str(e).startswith('Extra data') and not re.search(r'\bexcept\b|raw_decode', code):   # a certain crash (faults 2026-12-10): denied
+            return {'deny': f'kit guard: {f} holds more than one JSON document or text after it ({str(e).splitlines()[0]}): json.JSONDecoder().raw_decode(text[text.find(<first {{ or [>):])[0] reads the first; a .jsonl: one json.loads per line (script-fault json-extra).'}
         return {'note': f'kit guard: {f} is not one JSON document ({str(e).splitlines()[0]}): a .jsonl is one json.loads per non-empty line; kitbag.py shape {f} shows what it holds (script-fault data-shape).'}
     except OSError:
         return None

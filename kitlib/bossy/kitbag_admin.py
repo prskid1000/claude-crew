@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-592 recover · L595-644 release · L646-755 cost · L757-842 scan ·
-  L844-1120 faults · L1122-1241 popups · L1243-1276 characters · L1278-1428 tools · L1430-1525 org layer
+  L844-1121 faults · L1123-1242 popups · L1244-1277 characters · L1279-1429 tools · L1431-1526 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -899,6 +899,7 @@ FAULT_CLASSES = [
     ('own-assert', r'^AssertionError\b', None, 'accepted: the caller\'s own assert stopped its script (a scripted replace\'s miss check, nothing written); base-tools (2026-12-01) sends edits to the Edit tool', ''),
     ('own-script-check', r'^Error: (?!Cannot find module|ENOENT|EACCES|spawn )', r'work[\\/]agents[\\/].*\bnode\s+\S+\.m?js\b|\bnode\s+\S*work[\\/]agents[\\/]\S+\.m?js\b', 'accepted: an agent\'s own node script (in its work/agents folder) threw its own check (a login or capture it expected), nothing the kit runs', ''),
     ('file-locked', r'being used by another process|Device or resource busy|Text file busy', None, '', ''),
+    ('json-extra', r'JSONDecodeError: Extra data', r'\bjson\.loads?\(', FAULT_GUARD + 'python json.load / json.loads of a file (up to 256 KB) holding two documents or text after one, with no except or raw_decode, is denied with raw_decode', '2026-12-10T10:30'),
     ('json-input', r'JSONDecodeError|is not valid JSON|Unexpected token .* in JSON', None, 'doc: AGENTS.md "Multi-agent work" (JSON read by code: exit code, first 200 chars); lesson crafty: a CLI can print warnings or two JSON documents: raw_decode the first, or read the file it writes', '2026-12-01'),
     ('jdk-path', r'\b(javac|java|jshell|jar): command not found', None, FAULT_GUARD + 'a bare java / javac / jshell / jar in Git Bash runs as "$JAVA_HOME/bin/<tool>" (PATH can hold the JDK in Windows form)', '2026-12-01'),
     ('git-ref', r"fatal: (Needed a single revision|ambiguous argument '[^']*': unknown revision|bad revision)", r'\bgit\b', 'accepted: a guessed branch or ref git names as missing; no guard: 3 of 4 hits fetched it in the same call (git branch -r --list \'<remote>/<glob>*\' lists the real ones)', ''),
