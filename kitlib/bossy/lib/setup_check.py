@@ -4,12 +4,13 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L15-273 machine+presets · L276-504 check · L507-769 services · L772-965 template · L968-1066 backup"""
+Sections: L16-267 machine+presets · L270-498 check · L501-763 services · L766-959 template · L962-1060 backup"""
 import datetime, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
 from _kit import config, host, jsonio, log, os_, params, paths, proc
 from _kit.config import dig as _get
+from _kit.jsonio import read_json as _read
 
 
 # ---- machine+presets: RAM, cores, GPU, disk -> a preset class; recommended counts (SETUP.md "Presets")
@@ -37,13 +38,6 @@ def _props(o):
 def _root():
     """Resolve main kit clone root where local untracked config files live (even when invoked from a worktree)."""
     return paths.main_clone(config.conf().kit)
-
-
-def _read(file):
-    try:
-        return json.loads(jsonio.read_text(file) or '')
-    except (ValueError, OSError, TypeError):
-        return None
 
 
 def setup_machine_info(machine=''):

@@ -9,15 +9,16 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L28-156 helpers · L159-189 land · L192-204 reap · L207-293 builds · L296-1041 supervise · L1044-1473 shells ·
-  L1476-2493 page · L2496-2599 release · L2602-2641 lines · L2644-2787 cleanup · L2790-2912 launch · L2915-3187 pause ·
-  L3190-3229 origin · L3232-3529 page assets
+Sections: L29-153 helpers · L156-186 land · L189-201 reap · L204-290 builds · L293-1038 supervise · L1041-1470 shells ·
+  L1473-2490 page · L2493-2596 release · L2599-2638 lines · L2641-2784 cleanup · L2787-2909 launch · L2912-3184 pause ·
+  L3187-3226 origin · L3229-3526 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
 
 from _kit import config, gate, jsonio, leases, locks, log, params, paths, proc
 from _kit.clock import parse as _dt
+from _kit.jsonio import read_json as _read
 from bossy.lib import util
 
 LAND_LOCK = 'kit-land'   # lib/kit_admin.py $KitLandLock
@@ -118,10 +119,6 @@ def sweep_procs(fresh=False):
 
 def _json_files(d, pattern='*.json'):
     return util.read_json_files(d, pattern)
-
-
-def _read(f):
-    return jsonio.read_json(f)
 
 
 def gate_ledger():
