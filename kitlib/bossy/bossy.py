@@ -6,7 +6,12 @@ deploy restart host busy.
 """
 import os, sys
 
-sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # skills/: _kit + bossy.lib, never this folder
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if __name__ == 'bossy':   # imported by name, this folder first on sys.path: also the package (bossy.lib loads); the caller's sys.path kept
+    __path__ = [_HERE]
+    sys.path.append(os.path.dirname(_HERE))
+else:
+    sys.path[0] = os.path.dirname(_HERE)   # kitlib/: _kit + bossy.lib, never this folder
 from _kit import cli
 
 VERBS = dict(decide='bossy.lib.decide:decide', learn='bossy.lib.learn:learn')

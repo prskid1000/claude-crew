@@ -384,6 +384,19 @@ def test_reread_meter_counts_unchanged_results_only(kit_env):
         assert usage.context_cmd_cat(c) != 4, c
     for c in ('python kitbag.py lint 2>/dev/null', 'mvn -q test 2>&1', 'mvn test > b.log 2>&1; cat b.log', 'mvn test 2>&1 | grep -v DEBUG'):
         assert usage.context_cmd_cat(c) == 4, c
+    # an item's guide is task input its tester reads whole (a brief), other run files kit data
+    assert [usage.context_path_cat(f'D:/w/.claude/.runtime/work/qa-runs/r/{p}', 2) for p in ('guides/T1.md', 'run.json')] == [1, 3]
+
+
+def test_a_handoff_with_no_run_closes_when_its_id_rejoins(kit_env, monkeypatch):
+    from bossy.lib import usage
+    ho = {'agent': 'briefy-5', 'run': '', 'type': 'briefy', 'session': 's1', 'beat': '2026-12-09T11:41:00Z', 'handoffBrief': 'resume-r1.md', 'joined': '2026-12-09T11:00:00Z'}
+    nx = {'agent': 'briefy-5', 'run': 'r1', 'type': 'briefy', 'session': 's2', 'beat': '2026-12-10T05:09:00Z', 'joined': '2026-12-10T05:07:00Z'}
+    monkeypatch.setattr(usage.util, 'now', lambda: datetime.datetime(2026, 12, 10, 6, tzinfo=datetime.timezone.utc))
+    monkeypatch.setattr(usage, 'handoff_done', lambda *a: '')
+    for rows, want in (([ho], ['briefy-5']), ([ho, nx], [])):
+        monkeypatch.setattr(usage, 'read_json_files', lambda *a, rows=rows: rows)
+        assert [h['agent'] for h in usage.handoffs(24)] == want
 
 
 def test_faults_act_waits_while_the_clone_lags_the_fault_table(kit_env, monkeypatch):

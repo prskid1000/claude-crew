@@ -4,7 +4,12 @@ Exit codes: 0 ok · 1 problem · 2 usage.
 """
 import os, sys
 
-sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # skills/: _kit + crafty.lib, never this folder
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if __name__ == 'crafty':   # imported by name, this folder first on sys.path: also the package (crafty.lib loads); the caller's sys.path kept
+    __path__ = [_HERE]
+    sys.path.append(os.path.dirname(_HERE))
+else:
+    sys.path[0] = os.path.dirname(_HERE)   # kitlib/: _kit + crafty.lib, never this folder
 from _kit import cli
 
 VERBS = {v: 'pending:crafty' for v in ('wt', 'scope', 'stack', 'check', 'gate', 'tracker', 'prior', 'pipes', 'host', 'guard', 'dir', 'checkpoint',

@@ -1387,7 +1387,7 @@ def context_cat(name, key):
 def context_path_cat(p, else_):
     """Classify a file path into its context category based on kit, runtime, brief, and repo structure."""
     p = str(p or '').replace('\\', '/')
-    task = bool(re.search(r'(?i)resume-[\w.-]+\.md$|/briefs?/|/contracts?[\w-]*\.(md|json)$|/lead-notes[\w.-]*\.md$|/mandate[\w.-]*\.(md|json)$', p))
+    task = bool(re.search(r'(?i)resume-[\w.-]+\.md$|/briefs?/|/contracts?[\w-]*\.(md|json)$|/lead-notes[\w.-]*\.md$|/guides/[^/]+\.md$|/mandate[\w.-]*\.(md|json)$', p))
     if re.search(r'(?i)[/-]\.claude(/|$)', p):
         if task:
             return 1
@@ -2764,7 +2764,7 @@ def handoffs(hours=48, except_='', close=False):
         bt = parse_at(ho.get('beat'))
         if not ho.get('handoffBrief') or ho.get('continuedBy') or not bt or (n - bt).total_seconds() / 3600 >= hours:
             continue
-        succ = [r for r in rows if (((r.get('agent') == ho.get('agent') and (str(r.get('run')) == str(ho.get('run')) or ho.get('agent') == ho.get('type')))
+        succ = [r for r in rows if (((r.get('agent') == ho.get('agent') and (str(r.get('run')) == str(ho.get('run')) or not ho.get('run') or ho.get('agent') == ho.get('type')))   # no run: its id rejoining under a run continues it
                                      or (r.get('agent') != ho.get('agent') and run_lineage(ho, r) and str(r.get('run')) != str(ho.get('run'))) or area_heir(ho, r))
                                     and r.get('session') != except_ and r.get('session') != ho.get('session') and r.get('joined') and parse_at(r['joined']) and parse_at(r['joined']) > bt)]
         if succ:

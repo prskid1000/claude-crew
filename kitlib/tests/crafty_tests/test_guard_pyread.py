@@ -3,6 +3,8 @@
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-pyread. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib
 import json
+import subprocess
+import sys
 
 
 def test_top_level_key_missing_but_found_deeper(tmp_path):
@@ -143,6 +145,13 @@ def test_import_misses(tmp_path):
     shadow2 = gs.py_file_read("import sys; sys.path[:0]=['.','bossy']; from bossy.lib import usage", d, "python -c x 'python kitlib/bossy/bossy.py learn'")
     assert shadow2 and f"put only {tmp_path}" in shadow2['deny']   # an argument naming bossy.py is no write of it
     assert gs.py_file_read("import sys; sys.path.insert(0,'.'); sys.path.insert(0,'bossy')\nfrom bossy.lib import orphans", d, 'cat > bossy/bossy.py <<EOF') is None   # the call writes it
+    (tmp_path / 'bossy' / 'bossy.py').write_text("if __name__ == 'bossy':\n    __path__ = ['.']\n", encoding='utf-8')
+    assert gs.py_file_read("import sys; sys.path[:0]=['.','bossy']; from bossy.lib import usage", d, '') is None   # a kit entry setting __path__ is the package too
+    kl = gs.os.path.dirname(gs.os.path.dirname(gs.os.path.dirname(gs.__file__)))
+    for t in ('bossy', 'crafty', 'envy', 'phoney', 'pokey'):   # the real entries: their .lib loads with their own folder first
+        r = subprocess.run([sys.executable, '-c', f"import sys; sys.path[:0]=['{t}','.']; import {t}.lib, importlib.util as u; print(bool(u.find_spec('_kit')))"], cwd=kl, capture_output=True, text=True)
+        assert r.stdout.strip() == 'True', (t, r.stderr[-300:])
+    (tmp_path / 'bossy' / 'bossy.py').write_text('x = 1\n', encoding='utf-8')
     (tmp_path / 'test_feat.py').write_text('def test_a(): pass\n', encoding='utf-8')
     assert 'pytest' in gs.py_file_read("import sys; sys.path.insert(0,'.')\nimport test_feat as t; t.test_a()", d, '')['deny']   # no runner setup
     (tmp_path / 'pk').mkdir()
