@@ -91,6 +91,7 @@ def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path):
     git(kc, 'reset', '-q', '--hard', 'origin/main')
     git(kc, 'fetch', '-q', 'origin')
     orphans.save({'name': 'kit-gone', 'kind': 'kit branch', 'path': '', 'branch': 'kit/gone', 'files': [], 'idleMin': 300, 'done': 'x', 'rescued': False, 'relaunch': ''})
+    assert sorted(r['name'] for r in orphans.orphan_records(str(kc))) == ['kit-gone', 'old-.claude']   # open before done
     assert orphans.orphan('done', name='kit/gone', why='on main', kit=str(kc)) == 0
     assert [r['name'] for r in orphans.orphan_records(str(kc))] == ['old-.claude']   # retired with no tip: stays out
 
