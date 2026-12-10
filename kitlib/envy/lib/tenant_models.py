@@ -1,11 +1,12 @@
 """envy tenant models: tenant-model adapter registrations (none / schema / database / column / instance) and `tenant` helpers.
 Line-producing verbs (drop, orphans, import) are generators yielding lines sequentially so prior output survives errors.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L13-29 base · L32-81 models · L84-207 column · L210-225 instance · L228-328 envy.py tenant"""
+Sections: L14-26 base · L29-78 models · L81-204 column · L207-222 instance · L225-325 envy.py tenant"""
 import os.path as osp
 import re
 
 from _kit import adapters, config as kc, leases
+from _kit.config import to_list as _list
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, db_presets, lane_standard, \
     tenant_models, tenant_schema, kitlib
 
@@ -19,10 +20,6 @@ def _ci_in(v, xs):
 
 def _flag(a, *keys):
     return any(bool(a.get(k)) for k in keys)
-
-
-def _list(v):
-    return [] if v is None else (list(v) if isinstance(v, (list, tuple)) else [v])
 
 
 def _count(rows):

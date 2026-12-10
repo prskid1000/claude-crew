@@ -1,10 +1,11 @@
 """pokey user + ui login: test logins created via admin API (kit.local.json qa.userRecipes); passwords stay in
 targets.local.json and are never printed. Usage: verbs `user`, `ui login` (pokey.py VERBS). Exit codes: 0 ok · 1 crash,
 LOGIN-FAIL, REFUSED · 2 usage, NO-USER.
-Sections: L15-53 steps · L56-282 user · L285-335 ui login"""
+Sections: L16-54 steps · L57-279 user · L282-332 ui login"""
 import datetime as dt, json, os, re
 from typing import Literal
 
+from _kit.host import _list
 from _kit.jsonio import locked, read_json
 from pokey.lib import api as api_mod
 from pokey.lib.common import mem, secret_op, secret_store
@@ -218,10 +219,6 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
     print(f"SETUP_CHANGE: test login {name} ({role}) {'reused' if state.startswith('EXISTS') else 'created'} on {target}/{tenant}; remove: "
           f'pokey.py user deactivate -Target {target} -Name {name}')
     return 1 if state.endswith('LOGIN-FAIL') else 0
-
-
-def _list(v):
-    return [] if v is None else v if isinstance(v, list) else [v]
 
 
 def _auth(tf, t, target, name, path, web_login, tenant):

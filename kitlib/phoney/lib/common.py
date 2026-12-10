@@ -1,12 +1,12 @@
 """phoney shared helpers: processes, gate, scripts, files, the phone-lease mutex; leases, GPU and memory come from _kit.
 Modules referenced for full implementations: crafty/lib/android_sdk.py and _kit.config.bird_name.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-126 base · L129-159 processes · L162-180 kit scripts · L183-234 files · L237-240 mutex"""
+Sections: L21-121 base · L124-154 processes · L157-175 kit scripts · L178-229 files · L232-235 mutex"""
 import datetime, hashlib, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
 
 from _kit import cli
-from _kit.config import setting
+from _kit.config import setting, to_list as as_list
 from _kit.locks import machine_lock
 from _kit.paths import KIT_DIR, kit_path
 from _kit.proc import kit_cmd, run_exe
@@ -81,11 +81,6 @@ def json_c(o):
 def props(o):
     """Return (key, value) pairs if o is a dict, else []."""
     return list(o.items()) if isinstance(o, dict) else []
-
-
-def as_list(v):
-    """Normalize v to a list: None -> [], list/tuple -> list, scalar -> [v]."""
-    return [] if v is None else list(v) if isinstance(v, (list, tuple)) else [v]
 
 
 def exe_name(n):

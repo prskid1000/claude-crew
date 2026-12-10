@@ -1,11 +1,12 @@
 """envy schema tenant model: schema-per-tenant lifecycle and registry management (mysql / mariadb), plus tenant import.
 Line-producing verbs (tenant_drop, clear_tenant_orphans, tenant_import) are generators yielding lines as they execute.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-80 small helpers · L83-391 tenants · L394-765 tenant import"""
+Sections: L18-77 small helpers · L80-388 tenants · L391-762 tenant import"""
 import collections, copy, datetime, hashlib, json, os, re, subprocess, time
 import os.path as osp
 
 from _kit import config as kc, log, paths, proc
+from _kit.config import to_list as _list
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, db_presets, lane_standard, \
     tenant_models, tenant_schema, kitlib
 
@@ -26,10 +27,6 @@ def _ieq(a, b):
 def _ci_in(v, xs):
     v = _lc(v)
     return any(_lc(x) == v for x in (xs or []) if x is not None)
-
-
-def _list(v):
-    return [] if v is None else (list(v) if isinstance(v, (list, tuple)) else [v])
 
 
 def _member(o, k):

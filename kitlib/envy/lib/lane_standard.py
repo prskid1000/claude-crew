@@ -1,10 +1,11 @@
 """envy lane standard: lane standard checks, port clashes, lane worktrees, dep links, sparse shared files, doctor, baseline.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L15-364 small helpers · L367-443 lane standard · L446-791 lane worktrees · L794-931 doctor · L934-1068 baseline"""
+Sections: L16-359 small helpers · L362-438 lane standard · L441-786 lane worktrees · L789-926 doctor · L929-1063 baseline"""
 import contextlib, datetime, fnmatch, glob, io, json, os, re, shutil, stat, subprocess
 import os.path as osp
 
 from _kit import config as kc, log, paths, proc
+from _kit.config import to_list as _as_list
 from envy.lib import config, state, code, db, procs, shared_builds, db_presets, kitlib
 
 IS_WIN = os.name == 'nt'
@@ -54,12 +55,6 @@ def _iget(d, k):   # former-shell hashtables look keys up case-insensitively
     if k in d:
         return d[k]
     return next((v for n, v in d.items() if str(n).lower() == str(k).lower()), None)
-
-
-def _as_list(v):
-    if v is None:
-        return []
-    return list(v) if isinstance(v, (list, tuple)) else [v]
 
 
 def _kitbag_naming(argv):

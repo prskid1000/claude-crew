@@ -1,8 +1,8 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L26-101 small helpers · L104-168 private _kit stand-ins · L171-453 shared builds · L456-590 java incremental ·
-  L593-685 lane pick · L688-803 start room · L806-909 thin artifacts · L912-1034 lane priority · L1037-1074 static server ·
-  L1077-1172 restore plan"""
+Sections: L26-95 small helpers · L98-162 private _kit stand-ins · L165-447 shared builds · L450-584 java incremental ·
+  L587-679 lane pick · L682-797 start room · L800-903 thin artifacts · L906-1028 lane priority · L1031-1068 static server ·
+  L1071-1166 restore plan"""
 import datetime, glob, hashlib, importlib, json, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 from _kit import adapters, jsonio, log, paths, proc, leases, params, status, gate
 from _kit.clock import parse as _dt
 from _kit.gate import gate_start_ok as _gate_start_ok
-from _kit.config import uniq as _uniq
+from _kit.config import to_list as _list, uniq as _uniq
 from _kit.fmt import text_of as _s
 from _kit.params import _n as _num
 from _kit import config as kc
@@ -24,12 +24,6 @@ JAVA_INC_FULL = False   # $script:JavaIncFull: the daemon sets it for a person's
 
 
 # ---- small helpers: former-shell semantics
-def _list(v):
-    if v is None:
-        return []
-    return list(v) if isinstance(v, (list, tuple)) else [v]
-
-
 def _round(x):
     """[int]: banker's rounding like .NET."""
     return int(round(float(x)))
