@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L24-85 helpers · L88-128 deps · L131-424 verb · L427-539 remove
+Sections: L24-81 helpers · L84-124 deps · L127-420 verb · L423-535 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -22,10 +22,6 @@ DEVTOOLS = osp.join(paths.KITLIB, 'crafty', 'devtools.py')
 
 
 # ---- helpers: git calls, refusals, Resolve-Wt, Test-WtRebasing, Exclude-Links
-def _git(d, *a, timeout=120):
-    return git(d, *a, timeout=timeout)
-
-
 def _out(r):
     return (r.out or '').strip()
 
@@ -34,7 +30,7 @@ def reformat_hunks(d, rev='HEAD'):
     """rev's whitespace-only hunks (a formatter's, e.g. lint-staged prettier on whole files) -> (count, real hunks, {file: count})."""
     def hunks(*w):
         per, f = {}, ''
-        for ln in (_git(d, '-c', 'core.quotepath=false', 'diff', '-U0', *w, f'{rev}^', rev).out or '').splitlines():
+        for ln in (git(d, '-c', 'core.quotepath=false', 'diff', '-U0', *w, f'{rev}^', rev).out or '').splitlines():
             f = ln[6:] if ln.startswith('+++ b/') else f
             per[f] = per.get(f, 0) + ln.startswith('@@')
         return per
@@ -63,12 +59,12 @@ def resolve_wt(d):
     if not osp.isdir(d):
         raise WtError(f'no such folder: {d}')
     d = P._full(d)
-    pre = _git(d, 'rev-parse', '--show-prefix')
+    pre = git(d, 'rev-parse', '--show-prefix')
     if pre.code or _out(pre):
         kids = [osp.join(d, n) for n in sorted(os.listdir(d)) if osp.isfile(osp.join(d, n, '.git'))][:5]
         if kids:
             raise WtError(f"{d} holds worktrees, it is not one: pass -Dir <worktree>, e.g. {', '.join(kids)}")
-        raise WtError(f"{d} is not the top of a git worktree (top: {_out(_git(d, 'rev-parse', '--show-toplevel'))}); pass the worktree folder as -Dir")
+        raise WtError(f"{d} is not the top of a git worktree (top: {_out(git(d, 'rev-parse', '--show-toplevel'))}); pass the worktree folder as -Dir")
     return d
 
 
@@ -82,7 +78,7 @@ def exclude_links(path, links):
     """Exclude-Links: add -A would commit a symlink (Windows junctions: git skips them)."""
     if not links or os.name == 'nt':
         return
-    P._exclude_add(_out(_git(path, 'rev-parse', '--path-format=absolute', '--git-common-dir')), ['/' + osp.relpath(x, path).replace('\\', '/') for x in links])
+    P._exclude_add(_out(git(path, 'rev-parse', '--path-format=absolute', '--git-common-dir')), ['/' + osp.relpath(x, path).replace('\\', '/') for x in links])
 
 
 # ---- deps: from the target's source (repos[].linkFromByTarget / linkFrom, else the checkout), linkPaths, hooks
@@ -168,7 +164,7 @@ def _new(o):
     path = osp.join(o.root, f'{o.name}-{osp.basename(o.repo)}')
     if osp.exists(path):   # name the blocker
         bh = [str(r.get('agent')) for r in status.read_json_files(paths.kit_path('board')) if r.get('status') != 'left' and path.lower() in ' '.join(map(str, r.get('worktrees') or [])).lower()]
-        raise WtError(f"{path} exists (branch {_out(_git(path, 'branch', '--show-current'))}, last commit {_out(_git(path, 'log', '-1', '--format=%cr'))}, holder: {', '.join(bh) if bh else 'none on the board'}): resume there (wt status -Dir {path}), pick another -Name, or with no holder: wt remove -Dir {path}")
+        raise WtError(f"{path} exists (branch {_out(git(path, 'branch', '--show-current'))}, last commit {_out(git(path, 'log', '-1', '--format=%cr'))}, holder: {', '.join(bh) if bh else 'none on the board'}): resume there (wt status -Dir {path}), pick another -Name, or with no holder: wt remove -Dir {path}")
     try:   # check before create (crafty.py prior)
         P._prior_gate(o, o.repo, 'wt new')
     except RuntimeError as e:
@@ -191,8 +187,8 @@ def _new(o):
             print(f"linking dependencies from {', '.join(dep_from)} (target {o.target})")
     P.add_wt_root(o.root)
     g(o.repo, 'fetch', '-q', 'origin', o.target)
-    remote = _out(_git(o.repo, 'ls-remote', '--heads', 'origin', f'refs/heads/{o.branch}'))   # bare name would suffix-match
-    if _git(o.repo, 'show-ref', '--verify', '--quiet', f'refs/heads/{o.branch}').code == 0:   # -B would lose unpushed commits
+    remote = _out(git(o.repo, 'ls-remote', '--heads', 'origin', f'refs/heads/{o.branch}'))   # bare name would suffix-match
+    if git(o.repo, 'show-ref', '--verify', '--quiet', f'refs/heads/{o.branch}').code == 0:   # -B would lose unpushed commits
         g(o.repo, 'worktree', 'add', path, o.branch)
         print(f'local branch {o.branch} exists: checked out as is' + (' (also on origin: compare before pushing)' if remote else ''))
     elif remote:
@@ -225,13 +221,13 @@ def _sync(o):
     hlp = (f'Append-only files: {osp.basename(python_exe())} {DEVTOOLS} keepboth <file>; real code by hand. Then git add, wt sync -Dir {d} again '
            '(continues it; never wt commit mid-rebase), crafty.py check.')
     if wt_rebasing(d):   # a resumed conflict: finish it, never commit on its detached HEAD
-        op = P._lines(_git(d, 'diff', '--name-only', '--diff-filter=U'))
-        if op or _git(d, 'diff', '--quiet').code:
+        op = P._lines(git(d, 'diff', '--name-only', '--diff-filter=U'))
+        if op or git(d, 'diff', '--quiet').code:
             _err(f"wt sync refused: a rebase is in progress; {'unresolved: ' + ', '.join(op) if op else 'unstaged edits'}. {hlp} Or git rebase --abort.")
-        if _git(d, '-c', 'core.editor=true', 'rebase', '--continue').code:
+        if git(d, '-c', 'core.editor=true', 'rebase', '--continue').code:
             _err(f'REBASE CONFLICT (next commit). {hlp}')
-        print(f"resumed rebase finished on {_out(_git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))}")
-    if _out(_git(d, 'status', '--porcelain', '--untracked-files=no')):
+        print(f"resumed rebase finished on {_out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))}")
+    if _out(git(d, 'status', '--porcelain', '--untracked-files=no')):
         raise WtError(f"uncommitted changes in {d}: crafty.py wt commit -Dir {d} -Message 'wip: <what>' (WIP is fine; never git stash), then wt sync again")
     g(d, 'fetch', '-q', 'origin', t)
     head0 = g(d, 'rev-parse', 'HEAD').strip()
@@ -240,7 +236,7 @@ def _sync(o):
         if sk:
             print(sk)
             return
-    r = _git(d, 'rebase', f'origin/{t}')
+    r = git(d, 'rebase', f'origin/{t}')
     _echo(r)
     why = P.sync_generated(d, t, head0, o.mrs or '') if r.code else ''   # '' (no regenerate) is still a conflict
     if why.startswith('regenerated '):
@@ -259,16 +255,16 @@ def _push(o):
     P.assert_slot_own(d, o.agent, 'wt push')
     if osp.exists(osp.join(d, 'kitlib', 'bossy', 'kitbag.py')):
         _err(f'wt push refused: {d} is a kit worktree: commit, kit-tests, bossy.py land board (the land train pushes it)', 2)
-    t, br = ''.join(meta(d, 'target')).strip(), _out(_git(d, 'branch', '--show-current'))
+    t, br = ''.join(meta(d, 'target')).strip(), _out(git(d, 'branch', '--show-current'))
     if not (t and br):
         raise WtError(f'wt push: {d} has no target or is on a detached HEAD: wt lease / new records the target')
     g(d, 'fetch', '-q', 'origin', t)
-    n = _out(_git(d, 'rev-list', '--count', f'HEAD..origin/{t}'))
+    n = _out(git(d, 'rev-list', '--count', f'HEAD..origin/{t}'))
     if n not in ('', '0'):
         _err(f'BEHIND {n}: origin/{t} has {n} commit(s) the branch lacks: crafty.py wt sync -Dir {d}, re-run the checks, then wt push again')
-    up = _out(_git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}')) if _git(d, 'fetch', '-q', 'origin', br).code == 0 else ''   # no remote branch (new or deleted): a plain push
-    lease = [f'--force-with-lease={br}:{up}'] if up and _git(d, 'merge-base', '--is-ancestor', up, 'HEAD').code else []   # rebased by wt sync
-    r = _git(d, 'push', '-u', *lease, 'origin', br, timeout=300)
+    up = _out(git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}')) if git(d, 'fetch', '-q', 'origin', br).code == 0 else ''   # no remote branch (new or deleted): a plain push
+    lease = [f'--force-with-lease={br}:{up}'] if up and git(d, 'merge-base', '--is-ancestor', up, 'HEAD').code else []   # rebased by wt sync
+    r = git(d, 'push', '-u', *lease, 'origin', br, timeout=300)
     _echo(r)
     return r.code
 
@@ -303,7 +299,7 @@ def _commit(o):
     if not msg or not msg.strip():
         raise WtError("commit needs -Message '<subject>' or -MessageFile <file> (multi-line: write it to $(crafty.py dir -Agent <id> -Name commit-msg.txt) with the Write tool, then -MessageFile <that path>)")
     # a hand-made worktree lacks <hooksPath>/_ and hook deps
-    common = _out(_git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
+    common = _out(git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
     cw = _out(git('', f'--git-dir={common}', 'config', 'core.worktree', timeout=60))
     main = (cw if osp.isabs(cw) else osp.join(common, cw)) if cw else osp.dirname(common.rstrip('\\/'))
     hd = P.hooks_dir(P.wt_repo_conf(P._full(main)) if main and osp.exists(main) else None)
@@ -314,7 +310,7 @@ def _commit(o):
         exclude_links(d, added)
         if added:
             print(f"linked from {main}: {', '.join(osp.relpath(x, d) for x in added)}")
-    hp, c = _out(_git(d, 'config', 'core.hooksPath')), []
+    hp, c = _out(git(d, 'config', 'core.hooksPath')), []
     hp_full = (hp if osp.isabs(hp) else osp.join(d, hp)) if hp else ''
     if hp and not osp.exists(osp.join(hp_full, 'pre-commit')) and not osp.exists(osp.join(hp_full, 'prepare-commit-msg')):
         if osp.exists(osp.join(d, hd)):
@@ -328,27 +324,27 @@ def _commit(o):
     ig = ig if ig is not None else [r.get('ignore') for r in test_runners() or [] if isinstance(r, dict)]
     skip = [f':(exclude,glob){x}' for y in (ig if isinstance(ig, list) else [ig]) for x in (y if isinstance(y, list) else [y]) if x]
     if stage:
-        if _git(d, 'add', '-A', '--', *stage, *skip).code:
+        if git(d, 'add', '-A', '--', *stage, *skip).code:
             raise WtError(f"commit -Paths: git add failed for {', '.join(stage)}")
-        left = P._lines(_git(d, '-c', 'core.quotepath=false', 'ls-files', '--others', '--exclude-standard', '--', '.', *skip))
+        left = P._lines(git(d, '-c', 'core.quotepath=false', 'ls-files', '--others', '--exclude-standard', '--', '.', *skip))
         if left:   # kitty-split-6: a split's new module stayed out of the commit that imports it
             print(f"WARNING: commit -Paths: {len(left)} new file(s) left unstaged: {', '.join(left[:8])}; name them in -Paths if this commit needs them", file=sys.stderr)
     elif not o.no_stage:
-        _git(d, 'add', '-A', '--', '.', *skip)
+        git(d, 'add', '-A', '--', '.', *skip)
     area = [x for x in meta(d, 'scope') if x]
     if area:   # the branch's diff and this commit stay in the brief area
-        at, br = ''.join(meta(d, 'target')).strip(), _out(_git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))
-        fs = (P._lines(_git(d, '-c', 'core.quotepath=false', 'diff', '--name-only', f'origin/{at}...HEAD')) if at else []) + P._lines(_git(d, '-c', 'core.quotepath=false', 'diff', '--cached', '--name-only'))
+        at, br = ''.join(meta(d, 'target')).strip(), _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))
+        fs = (P._lines(git(d, '-c', 'core.quotepath=false', 'diff', '--name-only', f'origin/{at}...HEAD')) if at else []) + P._lines(git(d, '-c', 'core.quotepath=false', 'diff', '--cached', '--name-only'))
         out = scope_outside(list(dict.fromkeys(fs)), area)
         if out:   # -ScopeOk <id>: that word, keyed by the branch or an item id (dec-52)
             w = kit_cmd('bossy', 'decide', 'check', *(['-Id', o.scope_ok] if o.scope_ok else ['-Item', br]), '-Gate', 'scope', '-MaxHours', '720', timeout=120)
             if not re.match(r'^WORD ', ' '.join((w.out or '').splitlines()).strip()):
                 _err(f"commit refused: {len(out)} file(s) outside the area ({', '.join(area)}): {', '.join(out[:12])}. Revert them (a product bug in a test-only area: pin today's behaviour, decide ask); an owner-approved exception: bossy.py decide record -Gate scope -Item {br} ..., then -ScopeOk <id>")
-    is_merge = bool(_out(_git(d, 'rev-parse', '-q', '--verify', 'MERGE_HEAD')))   # merge subjects name branches
+    is_merge = bool(_out(git(d, 'rev-parse', '-q', '--verify', 'MERGE_HEAD')))   # merge subjects name branches
     wip = re.match(r'^(wip|chore\(wip\))[:(]', msg)
     is_kit = osp.exists(osp.join(d, 'kitlib', 'crafty', 'crafty.py')) or osp.exists(osp.join(d, 'skills', 'crafty', 'crafty.py'))
     if not is_merge and not wip and osp.exists(osp.join(paths.KITLIB, 'crafty', 'adapters', 'proof.py')) and not is_kit:   # testing.md "Impact map"
-        r = _py(DEVTOOLS, 'proof', '--branch', _out(_git(d, 'rev-parse', '--abbrev-ref', 'HEAD')), '--impact')
+        r = _py(DEVTOOLS, 'proof', '--branch', _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD')), '--impact')
         im = [x for x in ((r.out or '') + '\n' + (r.err or '')).splitlines() if x]
         if r.code and any(x.startswith('GAP ') for x in im):
             _err(f"commit refused: {' · '.join(im)}")
@@ -379,7 +375,7 @@ def _commit(o):
             print(f'WARNING: commit: {n_ws} whitespace-only hunk(s) outnumber the {n_real} real one(s) (a formatter on whole files, e.g. lint-staged '
                   f'prettier): {top}; review noise: format only the lines the task touched, revert the rest in the next commit', file=sys.stderr)
     if stage and not r.code:   # tidy-23: a named new file stayed out unnoticed
-        out = P._lines(_git(d, '-c', 'core.quotepath=false', 'status', '--porcelain', '--ignored', '--', *stage, *skip))
+        out = P._lines(git(d, '-c', 'core.quotepath=false', 'status', '--porcelain', '--ignored', '--', *stage, *skip))
         named = {x.replace('\\', '/').strip('/') for x in stage}
         out = [x for x in out if not x.startswith('!!') or x[3:].strip('/') in named]   # ignored files inside a named folder: not asked for
         if out:
@@ -390,11 +386,11 @@ def _commit(o):
 def _status(o):
     d = resolve_wt(o.dir)
     t = ''.join(meta(d, 'target')).strip()
-    print(f"branch: {_out(_git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))}   target: {t}")
+    print(f"branch: {_out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))}   target: {t}")
     if t:
-        _git(d, 'fetch', '-q', 'origin', t)
-        print(f"ahead/behind origin/{t}: {re.sub(r'[ \t]+', ' / ', _out(_git(d, 'rev-list', '--left-right', '--count', f'HEAD...origin/{t}')))}")
-    for x in P._lines(_git(d, 'log', '--oneline', '-3')) + (_git(d, 'status', '--short').out or '').splitlines()[:30]:
+        git(d, 'fetch', '-q', 'origin', t)
+        print(f"ahead/behind origin/{t}: {re.sub(r'[ \t]+', ' / ', _out(git(d, 'rev-list', '--left-right', '--count', f'HEAD...origin/{t}')))}")
+    for x in P._lines(git(d, 'log', '--oneline', '-3')) + (git(d, 'status', '--short').out or '').splitlines()[:30]:
         print(x)
     l = meta(d, 'links')
     if l:
@@ -402,7 +398,7 @@ def _status(o):
 
 
 def _list(o):
-    r = _git(P.resolve_wt_repo(o.repo) if o.repo else os.getcwd(), 'worktree', 'list')   # -Repo <name>: a name, as wt new takes it (5 cd faults)
+    r = git(P.resolve_wt_repo(o.repo) if o.repo else os.getcwd(), 'worktree', 'list')   # -Repo <name>: a name, as wt new takes it (5 cd faults)
     for x in (r.out or '').splitlines():
         print(x)
     if r.code and getattr(r, 'err', ''):
@@ -428,15 +424,15 @@ def _sweep(o):
 def _finish(rp, br):
     """prune, then the branch when its verdict says nothing is lost -> lines."""
     from crafty.lib.checkpoint import remove_wip_snapshot
-    _git(rp, 'worktree', 'prune')
+    git(rp, 'worktree', 'prune')
     if not br:
         return []
     try:
         bv = P.branch_verdict(rp, br, {}, idle_hours=0)
         if not bv['delete']:
             return [f"kept branch {br}: {bv['why']}"]
-        bt = _out(_git(rp, 'rev-parse', br))
-        _git(rp, 'branch', '-D', br)
+        bt = _out(git(rp, 'rev-parse', br))
+        git(rp, 'branch', '-D', br)
         sn = remove_wip_snapshot(rp, br, 'merged', bt)
         return [f"deleted branch {br} ({bv['why']})"] + ([sn] if sn else [])
     except Exception as e:
@@ -473,7 +469,7 @@ def _remove(o):
             print(f'already gone: {d} (no folder, no repo lists it)')
             return 0
         raise WtError(f'no such folder: {d} (and no repo lists it as a worktree)')
-    if not reg and in_root and _out(_git(full, 'rev-parse', '--path-format=absolute', '--show-toplevel')) != want:   # a half-done remove
+    if not reg and in_root and _out(git(full, 'rev-parse', '--path-format=absolute', '--show-toplevel')) != want:   # a half-done remove
         lv = P.leftover_verdict(full, repo_dirs)
         if not lv['delete']:
             raise WtError(f"wt remove: {d} is no worktree (no repo lists it) and holds {lv['why']}: keep what you need, then delete it by hand")
@@ -483,17 +479,17 @@ def _remove(o):
     d = resolve_wt(d)
     if P.test_slot_dir(d):
         raise WtError(f'{d} is a pool slot: never deleted (its build caches stay warm); free it with wt release -Dir {d}')
-    br = _out(_git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))
+    br = _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))
     br = '' if br == 'HEAD' else br
-    gd = _out(_git(d, 'rev-parse', '--path-format=absolute', '--git-dir'))
-    if gd == _out(_git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir')) or P._same(d, P._conf().kit):
+    gd = _out(git(d, 'rev-parse', '--path-format=absolute', '--git-dir'))
+    if gd == _out(git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir')) or P._same(d, P._conf().kit):
         raise WtError(f'{d} is a main working tree or the running kit: wt remove only removes linked worktrees')
     links = sorted(set([x for x in meta(d, 'links') if x and osp.lexists(x)] + list(dir_links(d, 4))))
-    st = _git(d, 'status', '--porcelain')
+    st = git(d, 'status', '--porcelain')
     if 'index file corrupt' in (st.out or '') + (st.err or ''):   # bad signature 0x00000000 fails status and remove
         ix = osp.join(gd, 'index')
         os.replace(ix, f'{ix}.corrupt')
-        if _git(d, 'reset', '-q').code:
+        if git(d, 'reset', '-q').code:
             os.replace(f'{ix}.corrupt', ix)
             raise WtError(f'wt remove: {d} has a corrupt index and git reset could not rebuild it: fix it by hand')
         os.remove(f'{ix}.corrupt')
@@ -502,7 +498,7 @@ def _remove(o):
     links = [x for x in links if not any(x.startswith(f + os.sep) for f in farms)]
     if not o.force:   # dirty test before links go; ours don't count
         mine = [osp.relpath(x, d).replace('\\', '/') for x in links]
-        dirty = [x for x in P._lines(_git(d, 'status', '--porcelain')) if x[3:].strip('"').rstrip('/') not in mine]
+        dirty = [x for x in P._lines(git(d, 'status', '--porcelain')) if x[3:].strip('"').rstrip('/') not in mine]
         if dirty:
             raise WtError(f'uncommitted or untracked files in {d} - commit/push or delete them, or pass -Force:\n' + '\n'.join(dirty[:10]))
     undo = [(x, _link_target(x) if _is_link(x) else '') for x in links if x not in farms]
@@ -515,10 +511,10 @@ def _remove(o):
     for x in links:
         if osp.lexists(x):
             (remove_node_modules if osp.basename(x) == 'node_modules' or not _is_link(x) else remove_dir_link)(x)
-    main = re.sub(r'^worktree ', '', (P._lines(_git(d, 'worktree', 'list', '--porcelain')) or [''])[0])
-    cdir = osp.dirname(_out(_git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir')).rstrip('\\/'))
-    r = _git(main, 'worktree', 'remove', *(['--force'] if o.force else []), d)
-    if r.code and f'worktree {want}' in P._lines(_git(main, 'worktree', 'list', '--porcelain')):
+    main = re.sub(r'^worktree ', '', (P._lines(git(d, 'worktree', 'list', '--porcelain')) or [''])[0])
+    cdir = osp.dirname(_out(git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir')).rstrip('\\/'))
+    r = git(main, 'worktree', 'remove', *(['--force'] if o.force else []), d)
+    if r.code and f'worktree {want}' in P._lines(git(main, 'worktree', 'list', '--porcelain')):
         for p, t in undo:
             if t and not osp.lexists(p):
                 dir_link(p, t)

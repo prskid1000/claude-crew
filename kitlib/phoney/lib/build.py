@@ -1,13 +1,13 @@
 """phoney build: build the lane APK (-Local: the local-env APK) through the memory gate and stamp apk/app.json.
 Gradle kinds: JDK 17/21 picked, apk/<name>.apk + apk/<name>-<commit>.apk; a buildCmd kind (app-kinds presets): its app.artifact.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L27-256 base"""
+Sections: L27-247 base"""
 import datetime, glob, os, re, time
 import os.path as osp
 
 from _kit import cli
 from _kit.jsonio import dumps, read_text, write_atomic
-from _kit.proc import git, run_exe
+from _kit.proc import git, git_out, run_exe
 
 from .app_kinds import app_prebuild, lane_abis
 from .common import IS_MAC, IS_WIN, Throw, as_list, copy_file, exe_all, exe_name, gate, say, split_command, throws, warn
@@ -25,15 +25,6 @@ _INIT = """allprojects {
 
 
 # ---- base: shared helpers of this module
-def _git(d, *args, timeout=120):
-    return git(d, *args, timeout=timeout)
-
-
-def _out(d, *args):
-    r = _git(d, *args)
-    return r.out.strip() if not r.code else ''
-
-
 def _gate_run(d, cmd):
     """Run cmd through crafty.py gate (-Dir, -WaitMinutes 120), print output, and return its exit code."""
     r = gate('-Dir', d, '-Cmd', cmd, '-WaitMinutes', 120)
@@ -98,19 +89,19 @@ def _frozen_install(app_dir, changed):
 
 def _update(c, app_dir, branch, dirty):
     """Test the branch as merged: fast-forward to origin/<branch> (a dirty checkout builds as it is)."""
-    before = _out(app_dir, 'rev-parse', 'HEAD')
-    _git(app_dir, 'fetch', '-q', 'origin', branch, timeout=300)
+    before = git_out(app_dir, 'rev-parse', 'HEAD')
+    git(app_dir, 'fetch', '-q', 'origin', branch, timeout=300)
     if dirty:
         warn(f'checkout has uncommitted changes: not updating; building {branch} as it is')
         return
-    n = _out(app_dir, 'rev-list', '--count', f'HEAD..origin/{branch}')
+    n = git_out(app_dir, 'rev-list', '--count', f'HEAD..origin/{branch}')
     if not (n.isdigit() and int(n) > 0):
         return
-    if _git(app_dir, 'merge', '-q', '--ff-only', f'origin/{branch}').code:
+    if git(app_dir, 'merge', '-q', '--ff-only', f'origin/{branch}').code:
         warn(f'cannot fast-forward {branch} to origin/{branch} (local commits?): building the local branch')
         return
-    say(f"updated {branch} {before[:9]} -> {_out(app_dir, 'rev-parse', '--short', 'HEAD')}")
-    diff = _git(app_dir, 'diff', '--name-only', before, 'HEAD').out.splitlines()
+    say(f"updated {branch} {before[:9]} -> {git_out(app_dir, 'rev-parse', '--short', 'HEAD')}")
+    diff = git(app_dir, 'diff', '--name-only', before, 'HEAD').out.splitlines()
     changed = [x for x in diff if re.search(r'(^|/)(yarn\.lock|package-lock\.json|package\.json)$', x)]
     if changed and c['app'].get('kind') == 'react-native':
         _frozen_install(app_dir, changed)
@@ -176,20 +167,20 @@ def build(*, app_dir: str = None, task='', build_args: str = None, java_home='',
     else:
         raise Throw(f"no {gw} in {app_dir} or {osp.join(app_dir, 'android')} (an Expo app: lib/app_kinds.py runs its prebuild)")
 
-    branch = _out(app_dir, 'rev-parse', '--abbrev-ref', 'HEAD')
-    dirty = len([x for x in _git(app_dir, 'status', '--porcelain', '--', '.').out.splitlines() if x])
+    branch = git_out(app_dir, 'rev-parse', '--abbrev-ref', 'HEAD')
+    dirty = len([x for x in git(app_dir, 'status', '--porcelain', '--', '.').out.splitlines() if x])
     # app.apk feeds every lane: refuse a stale or other branch
     publishes = not local and (not app_dir_given or shared)
     if publishes and not any_branch and branch != 'HEAD':
-        if _out(app_dir, 'for-each-ref', '--format=%(upstream:track)', f'refs/heads/{branch}') == '[gone]':
+        if git_out(app_dir, 'for-each-ref', '--format=%(upstream:track)', f'refs/heads/{branch}') == '[gone]':
             raise Throw(f"{app_dir} is on '{branch}', gone from origin (merged): the lane app would miss newer merges. Switch it, or build a worktree with -AppDir <wt> -Shared (-AnyBranch overrides)")
     if not no_update and branch != 'HEAD':
         _update(c, app_dir, branch, dirty)
     if publishes and not any_branch and app.get('branch'):
-        _git(app_dir, 'fetch', '-q', 'origin', str(app['branch']), timeout=300)
-        if _git(app_dir, 'merge-base', '--is-ancestor', f"origin/{app['branch']}", 'HEAD').code:
+        git(app_dir, 'fetch', '-q', 'origin', str(app['branch']), timeout=300)
+        if git(app_dir, 'merge-base', '--is-ancestor', f"origin/{app['branch']}", 'HEAD').code:
             raise Throw(f"{app_dir} ('{branch}') lacks origin/{app['branch']} (app.branch): the lane app would miss merged fixes. Switch it, or build a worktree with -AppDir <wt> -Shared (-AnyBranch overrides)")
-    commit = _out(app_dir, 'rev-parse', '--short', 'HEAD')
+    commit = git_out(app_dir, 'rev-parse', '--short', 'HEAD')
     say(f"Building {app.get('kind') if cmd else task} from {branch} @ {commit}{f' (+{dirty} uncommitted changes)' if dirty else ''} ...")
 
     log = osp.join(c['out'], 'build.log')
@@ -230,8 +221,8 @@ def _publish(c, apk, app_dir, task, branch, commit, dirty, local, shared, t0d):
             why = f'{dirty} uncommitted change(s)'
         elif not branch.startswith('localenv/') and not branch.startswith('lane/') and c['app'].get('branch'):
             ab = str(c['app']['branch'])
-            _git(app_dir, 'fetch', '-q', 'origin', ab, timeout=300)
-            if _out(app_dir, 'rev-parse', 'HEAD') != _out(app_dir, 'rev-parse', f'origin/{ab}'):
+            git(app_dir, 'fetch', '-q', 'origin', ab, timeout=300)
+            if git_out(app_dir, 'rev-parse', 'HEAD') != git_out(app_dir, 'rev-parse', f'origin/{ab}'):
                 why = f'{branch} is not origin/{ab} HEAD'
         if why:
             say(f'{took} {osp.join(apk_dir, own)} only (side APK, app-local{x} kept: {why}); use it: acquire -Apk {osp.join(apk_dir, own)}')

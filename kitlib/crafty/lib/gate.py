@@ -2,7 +2,7 @@
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate -Cmd "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite) · 3 no start in time or a PAUSE.
-Sections: L18-87 kinds · L90-212 helpers · L215-489 run
+Sections: L18-87 kinds · L90-206 helpers · L209-483 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
 
@@ -187,12 +187,6 @@ def rewrite_cmd(cmd):
     return cmd
 
 
-def _git(d, *a):
-    from _kit.proc import git
-    r = git(d, *a)
-    return r.out.strip() if r.code == 0 else ''
-
-
 def _say(s):
     print(s, flush=True)
 
@@ -216,7 +210,7 @@ def _mutex(G, timeout=60):
 def gate(*, cmd, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, need_gb: float = 0.0, max_parallel: int = 0, log=''):
     """Invoke-Gate."""
     from _kit import gate as G, log as klog, leases, os_, params
-    from _kit.proc import pid_alive, pid_start
+    from _kit.proc import git_out, pid_alive, pid_start
     d = dir or os.getcwd()
     wait_learned = wait_minutes < 0
     if wait_learned:
@@ -249,10 +243,10 @@ def gate(*, cmd, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
     if ctr and kind != 'docker':
         default += 2   # until learned: a DB + a search engine
     project = osp.basename(osp.abspath(d))
-    top = _git(d, 'rev-parse', '--show-toplevel')
+    top = git_out(d, 'rev-parse', '--show-toplevel')
     repo_name = ''
     if top:
-        first = (_git(d, 'worktree', 'list', '--porcelain').splitlines() or [''])[0]
+        first = (git_out(d, 'worktree', 'list', '--porcelain').splitlines() or [''])[0]
         main = re.sub(r'^worktree\s+', '', first)
         repo_name = osp.basename(main) if main else osp.basename(top)
         rel = osp.relpath(osp.abspath(d), osp.abspath(top)).replace('\\', '/')

@@ -2,7 +2,7 @@
 runtime folders, missing local files from kit.example.json; setup_check.setup routes the flagless and -Exclude/-Allow/... forms here.
 Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup [-WriteLocal] [-Quiet] | -Allow | -Exclude | -BrowserPolicy [-Undo] [-Clean]
 Writes settings.local.json, .git/info/exclude, missing *.local.* files (-WriteLocal); never logs in. Exit codes: 0 (ps1: problems are lines).
-Sections: L12-57 local settings · L60-96 allow-list · L99-144 exclude · L147-206 setup"""
+Sections: L12-52 local settings · L55-91 allow-list · L94-139 exclude · L142-201 setup"""
 import json, os, re, sys
 import os.path as osp
 
@@ -10,14 +10,9 @@ from _kit import config, host, jsonio, os_, params, paths, proc
 
 
 # ---- local settings: settings.local.json reads and writes (ConvertTo-Json -Depth 20, WriteAllText: no final newline)
-def _git(kit, *a):
-    r = proc.git(kit, *a)
-    return r.out.strip() if r.code == 0 else ''
-
-
 def _linked(kit):
     """A linked kit worktree (git-dir != common dir): generated files live only in the main clone."""
-    gd, cd = _git(kit, 'rev-parse', '--path-format=absolute', '--git-dir'), _git(kit, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+    gd, cd = proc.git_out(kit, 'rev-parse', '--path-format=absolute', '--git-dir'), proc.git_out(kit, 'rev-parse', '--path-format=absolute', '--git-common-dir')
     return bool(gd and cd and gd != cd)
 
 
@@ -75,7 +70,7 @@ def set_allow_list(kit):
     if _linked(kit):
         return 'allow: a linked kit worktree - generated only in the main clone'
     cat = allow_catalogue()
-    m = re.match(r'^(?:\w+://)?(?:[^@/]+@)?([^/:]+)', _git(kit, 'remote', 'get-url', 'origin'))
+    m = re.match(r'^(?:\w+://)?(?:[^@/]+@)?([^/:]+)', proc.git_out(kit, 'remote', 'get-url', 'origin'))
     on = list(dict.fromkeys([f'host:{host.host_type()}', f"host:{host.host_kind(m.group(1)) if m else ''}", f'report:{config.conf().report_type}']
                             + (['os:windows'] if os_.IS_WINDOWS else [])))
     want = [x for k in on if k in cat for x in cat[k]]
@@ -105,7 +100,7 @@ def update_exclude(kit):
     """Update-Exclude -> lines (the block written, tracked-file lines dropped) or a refusal."""
     if not osp.exists(osp.join(kit, '.git')):
         return ['not a git clone: no .git/info/exclude']
-    ex = _git(kit, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude')
+    ex = proc.git_out(kit, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude')
     if not ex:
         return ['git rev-parse --git-path info/exclude failed: excludes not written']
     os.makedirs(osp.dirname(ex), exist_ok=True)
@@ -116,7 +111,7 @@ def update_exclude(kit):
         except ValueError as e:
             return [f'kit.local.json is not valid JSON: {e}']
     sk = osp.join(config.conf().org_dir, 'skills')
-    org = [f'skills/{n}' for n in (sorted(os.listdir(sk)) if osp.isdir(sk) else []) if osp.isfile(osp.join(sk, n, 'SKILL.md')) and not _git(kit, 'ls-files', '--', f'skills/{n}')]
+    org = [f'skills/{n}' for n in (sorted(os.listdir(sk)) if osp.isdir(sk) else []) if osp.isfile(osp.join(sk, n, 'SKILL.md')) and not proc.git_out(kit, 'ls-files', '--', f'skills/{n}')]
     ps = list(dict.fromkeys(ps + org))   # org skill links (Update-KitOrgSkills); a kit-tracked one stays
     old = ''
     if osp.exists(ex):
@@ -126,7 +121,7 @@ def update_exclude(kit):
     dropped, keep = [], []
     for ln in re.split(r'\r?\n', rest):   # a line outside the block hiding a tracked file blocks pushes (pre-push LOCAL FILE)
         t = ln.strip()
-        if t and not t.startswith('#') and _git(kit, 'ls-files', '-c', '-i', f'--exclude={t}'):
+        if t and not t.startswith('#') and proc.git_out(kit, 'ls-files', '-c', '-i', f'--exclude={t}'):
             dropped.append(t)
         else:
             keep.append(ln)
@@ -176,7 +171,7 @@ def run_setup(exclude=False, quiet=False, write_local=False, allow=False, browse
     if not osp.exists(osp.join(kit, '.git')):
         print(f'WARNING: {kit} is not a git clone: install per README "Quick start"', file=sys.stderr)
     else:
-        if _git(kit, 'config', 'core.hooksPath') != '.githooks':
+        if proc.git_out(kit, 'config', 'core.hooksPath') != '.githooks':
             proc.git(kit, 'config', 'core.hooksPath', '.githooks')
             say('git: core.hooksPath = .githooks (pre-commit, pre-push, post-merge, post-rewrite on)')
         for x in _origin_protection():
