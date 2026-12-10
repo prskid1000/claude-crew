@@ -1,12 +1,12 @@
 """tracker-linear (_kit/vendors/tracker_linear.py): Linear through GraphQL (tracker.type linear; LINEAR_API_KEY); ids =
 identifiers (ENG-12), list = team key, status = workflow state name; texts are Markdown as is.
-Sections: L13-69 graphql · L72-250 tracker
+Sections: L13-63 graphql · L66-244 tracker
 Usage: imported by _kit.tracker.init when tracker.type is linear (registers itself). Exit codes: none (library)."""
 import os, re
 
 from .. import adapters
 from .. import tracker as T
-from ..config import setting
+from ..config import dig as _g, setting
 from . import tracker_rest as R
 
 
@@ -19,12 +19,6 @@ def lin(q, v=None):
     if isinstance(r, dict) and r.get('errors'):
         raise RuntimeError(f"tracker (linear): {r['errors'][0].get('message')}")
     return (r.get('data') if isinstance(r, dict) else None) or {}
-
-
-def _g(o, *ks):
-    for k in ks:
-        o = o.get(k) if isinstance(o, dict) else None
-    return o
 
 
 def lin_set(i, inp):
