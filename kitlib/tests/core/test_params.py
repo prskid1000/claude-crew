@@ -106,13 +106,6 @@ def test_learn_pass(pk, monkeypatch):
     p = pk.read_params()
     w = p['byKey']['gate.waitMinutes']['w']
     assert 'gate.waitMinutes|w' not in p['queue'] and w['cad']['lastTrig'].startswith('deploy ') and w['byLoad']['busy']['n'] == 6
-    p['byKey']['gate.waitMinutes']['w']['spec'] += ' q=.95'   # spec()'s default written out or left out: the same rule, no relearn (tidy-27)
-    _save(p)
-    _at(T + 442 * m, monkeypatch)
-    pk.add_obs('gate.waitMinutes', 30, 'w', 'ok', 90)
-    _learn(pk, T + 460 * m, monkeypatch)
-    p = pk.read_params()
-    assert not [h for h in p.get('history') or [] if 'rule changed' in str((h or {}).get('why'))] and not p['byKey']['gate.waitMinutes']['w']['spec'].endswith('q=.95')
     # show + pin
     sh = ' '.join(param_verb('show', 'gate.waitMinutes'))
     assert re.search(r'cadence 15 min, due \d\d-\d\d \d\d:\d\d, trigger deploy; p90 by load: busy 30', sh), sh
@@ -165,6 +158,14 @@ def test_learn_pass(pk, monkeypatch):
     hrs = lambda p: round((d12 - pk._dt(p['cursor'])).total_seconds() / 3600, 1)   # noqa: E731
     assert (hrs(p1), _obs(p1['byKey']['gate.waitMinutes']['w']) - ob) == (2, 2)
     assert (hrs(p2), _obs(p2['byKey']['gate.waitMinutes']['w']) - ob) == (1, 3)
+    # spec()'s default q=.95 written out or left out: the same rule, no relearn; the text follows the registry (tidy-27)
+    p2['byKey']['gate.waitMinutes']['w']['spec'] += ' q=.95'
+    _save(p2)
+    _at(d12 + dt.timedelta(minutes=30), monkeypatch)
+    pk.add_obs('gate.waitMinutes', 40, 'w', 'ok', 90)
+    _learn(pk, d12 + dt.timedelta(minutes=40), monkeypatch)
+    p = pk.read_params()
+    assert not [h for h in p.get('history') or [] if 'rule changed' in str((h or {}).get('why'))] and not p['byKey']['gate.waitMinutes']['w']['spec'].endswith('q=.95')
 
 
 def test_data_driven(pk, monkeypatch):
