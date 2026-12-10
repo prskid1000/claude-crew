@@ -417,7 +417,7 @@ def lane_resync(dry_run=False):
                     else:
                         kept: list = [k for k in res.get('kept') or [] if isinstance(k, dict)]
                         if rs:
-                            rs.update(layers=kept, targetSha=res.get('targetSha'), syncHead=_rev(d), syncKept='')
+                            rs.update(layers=kept, syncHead=_rev(d), syncKept='')   # targetSha stays the built one: the next train builds the move
                             rs['syncKey'] = '' if res.get('prepareFailed') else lane_sync_key(d, r['target'], kept, pc)
                         ts = str(res.get('targetSha') or '')
                         row['base'], row['merges'] = ts, len(kept)

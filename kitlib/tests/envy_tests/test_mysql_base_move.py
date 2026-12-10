@@ -1,6 +1,6 @@
 """mysql-base-move: envy/lib/mysql_base_move.py (lane ini, the kit.local.json edit, dry run and refusals, -Rename / -Rollback, -Ids nn),
-envy lane ids (laneIds bird / nn), the lane pick and the lane standard rows, seed on a down DB, kitlib/tests/mysqld.py (the one test mysqld: lock takeover, holder exit, strays). Usage: python -X utf8 kitlib/tests/kit_tests.py --area mysql-base-move. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import glob, json, os, re, socket, subprocess, sys, time
+envy lane ids (laneIds bird / nn), the lane pick, the lane standard rows and lane resync, seed on a down DB, kitlib/tests/mysqld.py (the one test mysqld: lock takeover, holder exit, strays). Usage: python -X utf8 kitlib/tests/kit_tests.py --area mysql-base-move. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import glob, json, os, re, socket, subprocess, sys, time, types
 import os.path as osp
 
 import pytest
@@ -513,3 +513,24 @@ def test_no_db_user_drops_the_u_flag(monkeypatch):
     assert ' -u ' not in envs['anon']['db']['query'] and ' -u app ' in envs['named']['db']['query']
     assert ' -U ' not in envs['pg']['db']['query']
     assert db_engines.db_conn('anon')['userArgs'] == [] and db_engines.db_conn('named')['userArgs'] == ['-u', 'app']
+
+
+def test_lane_resync_keeps_the_built_target(monkeypatch, tmp_path):
+    """lanes -Sync moves an idle lane's checkout but keeps the release's built targetSha: the next refresh sees the move and builds."""
+    from envy.lib import config, state, code
+    from crafty.lib import wt_pool as P
+    (tmp_path / '.git').mkdir()
+    st = {'release': {'n': 42, 'repos': {'java': {'target': 'main', 'targetSha': 'built', 'layers': []}}}, 'services': {}}
+    monkeypatch.setattr(config, 'env_names', lambda: ['shop'])
+    monkeypatch.setattr(config, 'env_repos', lambda e: {'java': {'name': 'java', 'wt': str(tmp_path), 'target': 'main', 'cfg': {}}})
+    monkeypatch.setattr(config, 'env_services', lambda e: [])
+    monkeypatch.setattr(config, 'event', lambda *a, **k: None)
+    monkeypatch.setattr(state, 'state_file', lambda e: str(tmp_path / 'state.json'))
+    monkeypatch.setattr(state, 'read_state', lambda e: st)
+    monkeypatch.setattr(code, 'sync_repo', lambda *a, **k: {'kept': [], 'targetSha': 'moved'})
+    for n, f in (('git', lambda *a, **k: types.SimpleNamespace(out='', err='', code=0)), ('lane_busy', lambda e, s: ''), ('_rev', lambda d, ref='HEAD': 'moved'),
+                 ('lane_sync_key', lambda *a: 'moved'), ('set_index_format', lambda d, f: None), ('lane_sync_file', lambda: str(tmp_path / 'sync.json'))):
+        monkeypatch.setattr(P, n, f)
+    out = P.lane_resync()
+    assert out == ['synced [shop] java: origin/main @ moved'] and st['release']['repos']['java']['targetSha'] == 'built'
+    assert st['release']['repos']['java']['syncHead'] == 'moved'
