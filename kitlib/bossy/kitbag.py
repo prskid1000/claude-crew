@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
   L424-1100 load · L1102-1680 lint · L1682-2021 lint command · L2023-2153 audit · L2155-2216 registry · L2218-2275 runOn ·
-  L2277-2363 tools · L2365-3065 parity · L3067-3326 arch lint · L3328-3465 prose · L3467-3661 code · L3663-3903 sections ·
-  L3905-3955 budget · L3957-4219 migrate · L4221-4363 plugins · L4365-4556 state lint · L4558-4625 main"""
+  L2277-2363 tools · L2365-3065 parity · L3067-3326 arch lint · L3328-3469 prose · L3471-3665 code · L3667-3907 sections ·
+  L3909-3959 budget · L3961-4223 migrate · L4225-4367 plugins · L4369-4560 state lint · L4562-4629 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -3375,14 +3375,18 @@ def words(s):   # CJK / kana / hangul: a word per character
     s, cjk = re.sub(r'`[^`]*`|https?://\S+', 'x', s), r'[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]'
     return len(re.findall(cjk, s)) + len(re.findall(r"[^\W_][\w'’.-]*", re.sub(cjk, ' ', s)))
 
+NAME_RE = re.compile(r'(?<![^\s(\[,;])(?:\S*[\\/]\S*[\\/]\S*|\S*[\\/]\S*\.\w{1,5}|[\w.-]+\.(?:png|jpe?g|gif|webp|txt|log|json|md|py|ps1|js|mjs|ts|tsx'
+                     r'|java|kt|sql|html|csv|xlsx|pdf|ya?ml))(?=[.!?]?(?:[\s)\],;:]|$))')   # paths, file names; and/or, v1.2 stay words
+
+
 def sentence_words(s):
     """Words of one sentence; a comma-joined list (3+ items of <= 6 words, each a file, id or code span) counts as its longest item
     (tidy-27: 64 refusals); comma-chained prose still counts whole. Paths and file names are no words (an evidence list: testy-staging-14)."""
-    n, s = 0, re.sub(r'(?<![^\s(\[,;])(?:\S*[\\/]\S*|[\w.-]+\.[A-Za-z][A-Za-z0-9]{1,4})(?=[\s)\],;:]|$)', ' ', s)
+    n, cnt = 0, lambda p: words(NAME_RE.sub(' ', p))
     for cl in re.split(r'(?<=[;:])\s+', s):
         items = [p for p in re.split(r',\s+', cl) if p.strip()]
         lst = len(items) >= 3 and all(words(p) <= 6 and re.search(r'`|\.\w{2,4}\b|\b[A-Za-z]*\d', p) for p in items)
-        n += max(map(words, items)) if lst else words(cl)
+        n += max(map(cnt, items)) if lst else cnt(cl)
     return n
 
 def fixed_words(kind, text):
