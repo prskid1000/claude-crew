@@ -211,7 +211,7 @@ def cases_drop(tid, ids):
     """Copied or stale rows (cases, checks, qualities, unchanged) off the spec, so goals file, AI and human doc render without them; logged in "cleared"."""
     if not ids or any(i.startswith('--') for i in ids):
         raise SystemExit('cases drop <task> <id> [<id> ...]')
-    gaps = []
+    ids, gaps = list(dict.fromkeys(ids)), []   # a repeated id drops once
 
     def change(x):
         nonlocal gaps
