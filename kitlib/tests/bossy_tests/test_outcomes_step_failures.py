@@ -66,3 +66,6 @@ def test_step_outcome_probes_waits_and_passed_retries_are_no_failure():
           {'label': 'close:T2', 'result': 'fail', 'err': 'e'}, {'label': 'close-retry:T2', 'result': 'fail', 'err': 'e'}, {'label': 'close:T3', 'result': 'pass'},
           {'label': 'ship:A1', 'result': 'fail'}, {'label': 'ship:A1@redo2', 'result': 'pass'}, {'label': 'test:T4', 'result': 'fail'}, {'label': 'test:T4~retry1', 'result': 'pass'}]
     assert [s['result'] for s in usage.retried_ok(rs)] == ['pass', 'pass', 'fail', 'fail', 'pass', 'pass', 'pass', 'pass', 'pass'] and rs[0]['err'] == ''
+    assert rs[0]['retried'] == 'T1 not published' and rs[5]['retried'] == 'fail' and 'retried' not in rs[2]   # the first try's error stays
+    g = outcomes.step_failure_groups([{'run': 't-2', 'steps': [dict(rs[0], role='checky', type='close', at='2026-12-05T10:00')]}])
+    assert len(g) == 1 and g[0]['result'] == 'retried' and g[0]['action'].startswith('friction:') and outcomes.failed_steps(outcomes.MIN, [{'steps': [dict(s, at='2026-12-05T10:00') for s in rs]}]) == 5

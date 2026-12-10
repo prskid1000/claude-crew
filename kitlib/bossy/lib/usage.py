@@ -607,11 +607,11 @@ def failed_end(f, tail=65536):
 
 
 def retried_ok(rs):
-    """A failed try whose retry or later round of the same step passed is no failed step (owner 2026-12-09): result pass."""
+    """A failed try whose retry or later round of the same step passed is no failed step (owner 2026-12-09): result pass, `retried` its error."""
     base = lambda s: re.sub(r'-retry(?=$|[:@~])|~(retry|wait)\d*|@(redo\d*|up)\b', '', str(s.get('label') or ''))
     for i, s in enumerate(rs):
         if s.get('result') == 'fail' and any(x.get('result') == 'pass' and base(x) == base(s) for x in rs[i + 1:]):
-            s['result'], s['err'] = 'pass', ''
+            s['result'], s['retried'], s['err'] = 'pass', str(s.get('err') or 'fail'), ''
     return rs
 
 

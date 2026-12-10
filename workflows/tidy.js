@@ -1,6 +1,6 @@
 export const meta = {
  name: 'tidy',
- description: 'Kit upkeep by kitty (kind retro) in 2-5 min: one script step (bossy.py tidy prep: digest of signals, task outcomes, guard blocks, script errors, builds, runs, lint, params + the upkeep, standing-rule asks: param learn, cleanup, worktree prune, signal counting), then one kitty judges the digest: lessons, rule edits, script proposals',
+ description: 'Kit retro by kitty (kind retro): one script step (bossy.py tidy prep: live-clone lag + pull when idle, digest of signals, task outcomes, guard blocks, script errors, builds, runs, the sweep lint count, standing-rule asks; only lines changed since the last judged digest), then one kitty judges the digest: lessons, rule edits, fixes through the land train, proposals as kit to-do items',
  whenToUse: 'A /buildy or /testy finished (any outcome), the session-start nudge says signals piled up, or the owner asks for a kit retrospective',
  phases: [
   { title: 'Prep', detail: 'one STEP: launch record + bossy.py tidy prep (no LLM work)' },
@@ -8,7 +8,7 @@ export const meta = {
  ],
 }
 
-// Sections: L12-49 shared · L50-65 args · L66-92 prep · L94-138 judge
+// Sections: L12-49 shared · L50-64 args · L65-91 prep · L93-137 judge
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -49,19 +49,18 @@ const PENDING = /\b(not (yet )?(finished|done|complete)|still (queued|running|wa
 const UNFILLED = /\s-(Task|Run|Agent|Item|Id|Mrs)\s+'?<[^>\s]/, unfilled = (cmd, label) => (UNFILLED.test(cmd) ? Promise.resolve({ ok: false, output: `REFUSED ${label}: an unfilled <...> placeholder: ${(UNFILLED.exec(cmd) || [''])[0].trim()}` }) : null)
 // ---- args: all optional
 /* args (all optional): {
- applyScripts: false,  // true: also apply script/default edits
  kitDir: 'C:/work/.claude',  // absolute (recommended); default '.claude' under workspace root
  runtimeDir: 'C:/work/.claude/.runtime',  // default <kitDir>/.runtime
  mandate: ['<the owner words, verbatim>'],  // as for every workflow (bossy step 3): the judge reads it as WHY
  model: '<model>',  // every step on it (a live models.override: supervise names it); default haiku / sonnet
 } */
 const A = (() => { try { return (typeof args === 'string' ? JSON.parse(args) : args) || {} } catch { throw new Error('args: not JSON; pass an object with the keys above (or none)') } })()
-const badArgs = Object.keys(A).filter((k) => !['applyScripts', 'kitDir', 'runtimeDir', 'mandate', 'model'].includes(k))   // refused, never dropped
+const badArgs = Object.keys(A).filter((k) => !['kitDir', 'runtimeDir', 'mandate', 'model'].includes(k))   // refused, never dropped
 if (badArgs.length) throw new Error(`tidy.js args refused: unknown ${badArgs.join(', ')}`)
 const C = (A.kitDir || '.claude').replace(/[\\/]+$/, '')
 const RT = (A.runtimeDir || `${C}/.runtime`).replace(/[\\/]+$/, '')
 // kit paths by name: the same names and values as kitlib/crafty/kit.example.json _paths (kit-lint RUNTIME-MAP keeps them equal)
-const KP = {"runtime": {"retros": "logs/retros/", "launches": "work/launches/"}, "durable": {}}
+const KP = {"runtime": {"retros": "logs/retros/", "launches": "work/launches/", "agents": "work/agents/"}, "durable": {}}
 const rp = (n) => (n in KP.durable ? `${C}/.state/${KP.durable[n]}` : `${RT}/${KP.runtime[n]}`).replace(/\/$/, '')
 // ---- prep: the launch record (a resume needs the args byte-exact) + the script step
 const PATHS = (/^([A-Za-z]:|[\\/])/.test(C) ? '' : '\nKit paths below are relative to the workspace root (where this session started); make them absolute.') +
@@ -87,7 +86,7 @@ Return ok=true when step 3 printed the JSON line.`, { label, phase: 'Prep', sche
  try { P = JSON.parse((r && r.prep) || ''); RUN = /^tidy(?:-[a-z0-9]+)*$/.test(r.run) ? r.run : 'tidy'; const cf = jl('CONFIG', r.record) || {}; RUNON = cf.runOn || RUNON; if (Number.isFinite(cf.relaunchTries)) RELAUNCH = Math.max(0, Math.min(5, Math.round(cf.relaunchTries))); break } catch (e) { P = null }
 }
 if (!P) return { applied: [], proposedForApproval: [], rejected: [], report: 'tidy prep failed twice: run bossy.py tidy prep by hand' }
-log(`tidy prep: ${P.work} item(s), ${P.groups} group(s) of 2+, ${P.sec} s: ${(P.steps || []).join(', ')}`)
+log(`tidy prep: ${P.work} item(s), ${P.groups} group(s) of 2+, ${P.sec} s: ${(P.steps || []).join(', ')}${P.behind ? `; live clone ${P.behind}` : ''}`)
 const PN = [].concat(P.parity || []).map((c) => `parity next: ${c}`)   // script-ranked (kitbag.py parity next); a parity kitty closes them
 if (!P.work) return { applied: [], proposedForApproval: PN, rejected: [], report: P.digest, stamped: P.stamped }
 
@@ -106,7 +105,7 @@ const RESULT = {
 const JP = `Kind retro (judge): you maintain the kit (${C}). The script step did the counting and the upkeep; you only judge.${PATHS}${A.mandate && [].concat(A.mandate).length ? `\nWHY: the owner asked, verbatim:\n${[].concat(A.mandate).map((m) => `  "${m}"`).join('\n')}` : ''}
 Time box: ${P.minutes || 3} min. Read ${P.digest} (nothing else unless a line needs its source to decide).
 
-0. Worktree (${C} is the live clone: a changed tracked file there blocks the coordinator's pull): python -X utf8 ${C}/kitlib/crafty/crafty.py wt new -Repo ${C} -Branch kit/${RUN} -Target main -Name ${RUN}; W = its dir. Steps 1-3 and 5 use W's copies (W/kitlib/bossy/bossy.py learn, W/kitlib/bossy/kitbag.py, edits in W), never ${C}'s.
+0. python -X utf8 ${C}/kitlib/bossy/bossy.py board join -Type kitty -Run ${RUN} -Subject retro -Area kit (S = its SESSION, ID = its RUN-ID). Worktree (never edit ${C}, the live clone): python -X utf8 ${C}/kitlib/crafty/crafty.py wt new -Repo ${C} -Branch kit/${RUN} -Target main -Name ${RUN}; W = its dir. Steps 1-3 and 5 use W's copies (W/kitlib/bossy/bossy.py learn, W/kitlib/bossy/kitbag.py, edits in W), never ${C}'s.
 1. Notes (python -X utf8 W/kitlib/bossy/kitbag.py note): first fold (the live clone's pending kit notes and hit counts into W/notes/); a "Signal groups" line with "-> lesson ... [<id>]" = bump <id>;
  a group without one = save "<situation> -> <how to avoid it>" --role <s> --why "<the cost seen>" (<= 60 words; an org-, project- or vendor-specific one (names a product, host, tracker, DB or tool our config picks): --project <name>, it goes to the private org repo; then note push);
  a single signal only when it is a clear win or a hard failure; a "seen again" line = a regression: list it as a script-change proposal.
@@ -114,21 +113,21 @@ Time box: ${P.minutes || 3} min. Read ${P.digest} (nothing else unless a line ne
  (forget on cap: content is cut and archived; a BATCH line = features: run its decide ask once, never remove them yourself).
 2. Rules: a note at (3×) or more and still true -> a short rule in its SKILL.md or rules/*.md, then note retire <id> --why "rule in <file>".
  "Outcomes" lines (results, not friction): a repeat cause or an area / agent with most fix rounds -> a note (--role of the step that failed) or a rule edit for the brief or check that would have caught it.
- A "waste:" signal (ref waste:<role>:<kind>, its fix kind in the text) is never left open: apply that fix in step 3 with the commit trailer "Waste-Fix: <its ref>" (Waste panel: fixed once no later run shows it), or close it: learn -Skill <role> -Kind false-positive -Text "<why not>" -Ref <its ref> (Waste panel: ignored, that reason).
+ A "waste:" signal (ref waste:<role>:<kind>, its fix kind in the text) is never left open: a step 3 fix naming its ref (its commit carries the trailer "Waste-Fix: <its ref>"; Waste panel: fixed once no later run shows it), or close it: learn -Skill <role> -Kind false-positive -Text "<why not>" -Ref <its ref> (Waste panel: ignored, that reason).
  "Standing rules proposed": the script already asked the owner (one decide ask); never apply one. An approved rule that holds for any org -> propose it as a kit rule edit.
-3. Scripts, defaults, templates (guard blocks, script errors, slow builds, failed upkeep steps, every "No kit fix" line: a lesson alone only when no script, guard, check or default can prevent it, its reason in "rejected"; a fix is marked learn -Skill <s> -Fixed "<whole signal text>" -Ref <sha>, once per signal): ${A.applyScripts ? 'apply the smallest fix, py_compile every changed .py and node --check every changed .js; revert one that breaks.' : 'list each with the exact edit (file, function, new value); do not apply.'} Each fix covers every route of its step (AGENTS.md "Routes": a waiver or skip moves who checks or when, never the output or gate).
+3. Scripts, defaults, templates (guard blocks, script errors, slow builds, failed upkeep steps, every "No kit fix" line: a lesson alone only when no script, guard, check or default can prevent it, its reason in "rejected"): never applied here (code takes revy + the land train): a "proposed" row with the exact edit (file, function, new value); the kitty that lands it marks learn -Fixed. Each fix covers every route of its step (AGENTS.md "Routes").
 4. The report is rendered, never hand-written: write retro.json { "date", "applied": [{ "change", "file", "count" }], "proposed":
  [{ "proposal", "edit" }], "rejected": [{ "signal", "why" }], "lint" } (ids, paths, commands in backticks), then python -X utf8
- ${C}/kitlib/crafty/devtools.py render retro retro.json ${rp('retros')}/${RUN}.md.
-5. python -X utf8 W/kitlib/bossy/kitbag.py lint: fix what your edits broke; list the rest in the report. Ship W: python -X utf8 ${C}/kitlib/crafty/crafty.py wt commit -Dir W, git -C W rebase origin/main, git -C W push origin HEAD:main (fast-forward only), python -X utf8 ${C}/kitlib/crafty/crafty.py wt remove -Dir W; a refused push goes in the report, never into ${C}.
-6. python -X utf8 ${C}/kitlib/bossy/bossy.py tidy done -At '${P.at}' (marks these signals reviewed).
+ ${C}/kitlib/crafty/devtools.py render retro retro.json ${rp('retros')}/${RUN}.md. Each proposal is also a kit to-do item (a kitty kind fix ships it): python -X utf8 ${C}/kitlib/bossy/kitbag.py state todo add ${rp('agents')}/kitty/kit-${RUN}.md ${RUN}-p<n> "<proposal, no ·>" <file:line or signal ref>.
+5. python -X utf8 W/kitlib/bossy/kitbag.py lint: fix what your edits broke; list the rest in the report. Ship W by the land train: python -X utf8 ${C}/kitlib/crafty/crafty.py wt commit -Dir W; python -X utf8 W/kitlib/tests/kit_tests.py once on that HEAD (no --area); python -X utf8 ${C}/kitlib/bossy/bossy.py land board -Agent ID -Session S -Dir W. BOARDED = shipped: never touch W again; LAND NOT READY: in the report, never into ${C}.
+6. python -X utf8 ${C}/kitlib/bossy/bossy.py tidy done -At '${P.at}' (marks these signals reviewed); python -X utf8 ${C}/kitlib/bossy/bossy.py board leave -Session S.
 Return the lists and the report path.`
 // hollow: nothing listed and no report path, or pending words; a relaunch never makes a second worktree, edit or push
 const hollow = (r) => !!r && ['applied', 'proposedForApproval', 'rejected'].every((k) => !(r[k] || []).length) && (!/\.md$/.test(String(r.report || '').trim()) || PENDING.test(JSON.stringify(r)))
 let res = null
 for (let n = 0; n <= RELAUNCH; n++) {
  if (n) { log(`apply: relaunch ${n}/${RELAUNCH} (${res ? 'hollow report' : 'no report'})`); if (typeof setTimeout === 'function') await new Promise((ok) => setTimeout(ok, 20000)) }   // param-ok: relaunch back-off
- res = await agentOn(n ? `RELAUNCH ${n} of ${RELAUNCH}: no report came back (or an empty one). First find what is done: python -X utf8 ${C}/kitlib/crafty/crafty.py checkpoint -Agent <your RUN-ID> -Read; origin wip/kit/${RUN} (the last WIP snapshot); ${rp('retros')}/${RUN}.md exists -> return its lists, edit nothing, run step 6 if its signals are not marked reviewed; a kit/${RUN} worktree (git -C ${C} worktree list) -> continue in it, never a second; a pushed commit is never redone. Wait in the foreground; never end your turn while a wait runs.\n${JP}` : JP,
+ res = await agentOn(n ? `RELAUNCH ${n} of ${RELAUNCH}: no report came back (or an empty one). First find what is done: python -X utf8 ${C}/kitlib/crafty/crafty.py checkpoint -Agent <your RUN-ID> -Read; origin wip/kit/${RUN} (the last WIP snapshot); ${rp('retros')}/${RUN}.md exists -> return its lists, edit nothing, run step 6 if its signals are not marked reviewed; a kit/${RUN} worktree (git -C ${C} worktree list) -> continue in it, never a second; a boarded or pushed commit is never redone. Wait in the foreground; never end your turn while a wait runs.\n${JP}` : JP,
   { label: n ? `apply@redo${n > 1 ? n : ''}` : 'apply', phase: 'Judge', schema: RESULT, agentType: 'kitty', model: A.model || 'sonnet' }).catch((e) => (log(`apply: ${String(e.message || e).slice(0, 160)}`), null))   // kitty kind retro: sonnet (bossy K1)
  if (res && !hollow(res)) break
  if (n === RELAUNCH) res = null }

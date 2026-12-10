@@ -90,3 +90,11 @@ def test_digest_file_lands_in_the_given_folder(kit_env, tmp_path):
     import datetime
     first = outcomes.digest_file(str(tmp_path), datetime.datetime(2026, 12, 5))
     assert osp.dirname(first) == str(tmp_path) and first.endswith('.md') and 'digest' in osp.basename(first)
+    # a section: its count, only lines the last judged digest did not show, '<n> more' naming the sidecar
+    p = outcomes.digest_part('T', ['a', 'b', 'c', 'd'], ['a'], 2, first)
+    assert p == ['', '## T (4, 1 unchanged)', '- b', '- c', f"- 1 more: {osp.basename(first)[:-3]}.json"] and outcomes.digest_part('T', []) == []
+    side = first[:-3] + '.json'
+    with open(side, 'w', encoding='utf-8') as fh:
+        json.dump({'at': '2026-12-05T10:00:00+00:00', 'sections': {'T': ['a']}}, fh)
+    at = outcomes._at('2026-12-05T10:00:00+00:00')
+    assert outcomes.last_digest_sections(str(tmp_path), at) == {'T': ['a']} and outcomes.last_digest_sections(str(tmp_path), at - datetime.timedelta(minutes=1)) == {}
