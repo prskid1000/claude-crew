@@ -337,8 +337,8 @@ def _negative(rec):
 
 
 def full_suite_word(did):
-    """rule-full-near: did names a person's yes to a full suite (decide record -Gate other -Item full-suite) in the last 12 h (tidy-24: an owner-approved run was refused)."""
-    o = _get(paths.kit_path('decisions'), did) if re.fullmatch(r'[\w.-]+', str(did or '')) else None
+    """rule-full-near: did names a person's yes to a full suite (decide record -Gate other -Item full-suite) in the last 12 h (tidy-24: an owner-approved run was refused); read from the main clone (a kit worktree has its own runtime)."""
+    o = _get(paths.kit_path('decisions', kit=paths.main_clone()), did) if re.fullmatch(r'[\w.-]+', str(did or '')) else None
     at = util.parse_at((o or {}).get('answeredAt'))
     age = util.now().timestamp() - at.timestamp() if at else -1
     return bool(o and o.get('item') == 'full-suite' and o.get('gate') == 'other' and o.get('status') == 'answered' and o.get('source') != 'rule'
