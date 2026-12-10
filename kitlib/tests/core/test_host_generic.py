@@ -358,10 +358,12 @@ import devtools as d
 from devtools import human_doc_gaps, ai_doc_gaps, quality_waived, note_quality_ok
 H = ('# Testing: X\n|  |  |\n|---|---|\n| Environment | staging |\n| Logins | planner role |\n| Test data | a list |\n## Before you start\n'
      '1. Menu > Lists: create a list with two rows\n## Checks\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n'
-     '|---|---|---|---|---|---|\n| T1 | 1. Menu > Lists > All tab 2. Open a list with two rows | the Rows column shows 2 |  |  |  |\n')
-d.ui_facts = lambda t: {'ui': ['list.html'], 'has': lambda lb: lb != 'Ghost'}
-bad = human_doc_gaps(H.replace('| staging |', '|  |').replace('1. Menu > Lists > All tab', '1. Open lists').replace('1. Menu > Lists: create', '- create').replace('Rows column', 'Ghost column'), (), 'T1')
-print('HUM', not human_doc_gaps(H, (), 'T1') and [g.split(' ')[0] for g in bad] == ['header', 'check(s)', 'the', 'label(s)'] and d._step1('1. A > B 2. C') == 'A > B')
+     '|---|---|---|---|---|---|\n| T1 | 1. Menu > Lists > All tab: open the first list 2. Open a list with two rows | the Rows column shows 2 |  |  |  |\n')
+d.ui_facts = lambda t: {'ui': ['list.html'], 'has': lambda lb: lb in {'Menu', 'Lists', 'All', 'Rows', 'Status', 'Save'}}
+bad = human_doc_gaps(H.replace('| staging |', '|  |').replace('1. Menu > Lists > All tab: open the first list', '1. Open lists').replace('1. Menu > Lists: create', '- create').replace('Rows column', 'Ghost column'), (), 'T1')
+plain = H.replace('| a list |', '| n/a — UI only |').replace('1. Menu > Lists: create a list with two rows\n', '').replace(
+    '2. Open a list with two rows', '2. Type "Acme Ltd" in the name box 3. Enter a name with spaces 4. Click Save; a toast appears with the text').replace('the Rows column', 'Check Status column')
+print('HUM', not human_doc_gaps(H, (), 'T1') and not human_doc_gaps(plain, (), 'T1') and [g.split(' ')[0] for g in bad] == ['header', 'check(s)', 'the', 'label(s)'] and d._step1('1. A > B 2. C') == 'A > B')
 ai = '# AI\nSetup: n/a\n| # | Type | Steps / API call + payload | Expected | Result | Evidence |\n|---|---|---|---|---|---|\n| A1 (T1) | positive | GET /l | 200 | PASS | [j](https://j) |\n'
 print('AI', len(ai_doc_gaps(ai, H, 'T1')) == 2 and not ai_doc_gaps(ai.replace('n/a', 'list L-7').replace('[j](https://j)', '![a](https://i/a.png)'), H, 'T1') and d._needs_data(H))
 d.QUALITY_OK, d.kitlog = 'a person checks on staging', (lambda *a: None)

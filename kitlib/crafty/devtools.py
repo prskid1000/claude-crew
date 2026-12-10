@@ -29,9 +29,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L48-91 config · L93-178 run · L181-368 tracker · L371-605 process · L608-678 git host · L681-800 scope · L803-1050 MR ·
-  L1053-1401 merge · L1405-1643 docs · L1646-1988 publish · L1991-2369 testing-doc quality (owner 2026-12-10) ·
-  L2372-2616 artefact verbs · L2619-2631 plugins · L2634-2935 selftest · L2938-3071 CLI
+Sections: L48-91 config · L93-178 run · L181-368 tracker · L371-611 process · L614-684 git host · L687-806 scope · L809-1056 MR ·
+  L1059-1407 merge · L1411-1649 docs · L1652-1994 publish · L1997-2375 testing-doc quality (owner 2026-12-10) ·
+  L2378-2622 artefact verbs · L2625-2637 plugins · L2640-2941 selftest · L2944-3077 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -542,6 +542,12 @@ def finish(tid, guide, status='review', ai=None):
             not quality_waived(f'finish {tid}', [f'testing-doc {guide} was never published by the kit (its gates never ran)']):   # a link route skips no gate
         raise SystemExit(f'finish {tid}: testing-doc {guide} was never published by the kit, so testing.md "Test cases" never judged it: pass the file'
                          ' (finish <task> <testing.md>), or --quality-ok "<why; who checks it>" (logged). Nothing was written.')
+    if ai and not os.path.isfile(ai) and not _pub_read(f'{tid}:testing-ai').get('rounds') and \
+            not quality_waived(f'finish {tid}', [f'testing-ai {ai} was never published by the kit (its gates never ran)']):
+        raise SystemExit(f'finish {tid}: testing-ai {ai} was never published by the kit: pass the file (--ai <ai.md>), or --quality-ok'
+                         ' "<why; who checks it>" (logged). Nothing was written.')
+    if guide and os.path.isfile(guide):   # the human doc's gates before any write (AI publish, waiver lines)
+        _check_doc('testing-doc', tid, guide, open(guide, encoding='utf-8').read(), [r['body'] for r in _pub_read(f'{tid}:testing-doc').get('rounds') or []])
     note_quality_ok(ai, guide)
     ai_url = _doc_url(tid, 'testing-ai', ai) if ai else ''
     guide_url = _doc_url(tid, 'testing-doc', guide) if guide else ''
@@ -1284,7 +1290,7 @@ def _merge_docs(m, proj, iid, H, body):
         kitlog('calls', 'docs-exempt', {'mr': f'{proj}!{iid}', 'branch': m.get('source_branch') or '', 'reason': NO_DOCS})
         _progress(f'!{iid}: testing-docs gate passed by --no-docs ({NO_DOCS}), logged')
         tid = _mr_task(m, proj, iid) if req and link and link in body and not all(doc_link_rx(d).search(body) for d in req) else ''
-        if tid and not (new_nodoc := with_doc_lines(body, tid))[1] and isinstance(H('mr.update', title=m.get('title') or '', body=new_nodoc[0]), dict):
+        if tid and (new := with_doc_lines(body, tid)[0]) != body and isinstance(H('mr.update', title=m.get('title') or '', body=new), dict):
             _progress(f'!{iid}: testing doc lines written from task {tid}\'s published docs')
         return ''
     if link and link in body and not all(doc_link_rx(d).search(body) for d in req):   # a task's MR: the docs linked first
@@ -1991,15 +1997,15 @@ def _compose(title, rounds, runs=(), kind=''):
 # ---- testing-doc quality (owner 2026-12-10): a tester starts, finds and judges every check from the doc alone
 HEAD_NEED = ('Environment', 'Logins', 'Test data')   # the human doc's header rows (cases spec environment, logins, testData)
 BLANK = re.compile(r'(?i)\s*(?:[—–-]|n/?a|tbd|todo|\?)?\s*')
-NONE_DATA = re.compile(r'(?i)\s*(?:[—–-]|n/?a|none\b.*)?\s*')
+NONE_DATA = re.compile(r'(?i)\s*(?:[—–-]|n/?a\b.*|none\b.*|no\s+(?:test\s+)?(?:data|records?|setup)\b.*)?\s*')
 NAV_PATH = re.compile(r'[^\s>›»→]\s*(?:>|›|»|→)\s*[^\s>›»→]')   # step 1: Menu > Screen > Tab
-DATA_NEED = re.compile(r'(?i)\ban?\s+(?:[\w-]+\s+){0,2}?(?:with|that|which|whose|having)\b|\ban?\s+(?:existing|charged|paid|cancell?ed|archived|'
+DATA_NEED = re.compile(r'(?i)\b(?:open|pick|select|choose|find|use)\s+(?:an?|the|any)\s+(?:[\w-]+\s+){0,2}?(?:with|that has|that have|which has|whose|having)\b|\ban?\s+(?:existing|charged|paid|cancell?ed|archived|'
                        r'completed|failed|refused|returned|delivered|expired)\b')   # a check that starts from a record of some kind
 UI_NOUN = r'(?:tabs?|tables?|buttons?|columns?|modals?|dialogs?|menus?|pages?|screens?|sections?|fields?|lists?|panels?|cards?|links?)'
-LABEL_RX = (re.compile(r'(?<![\w\'])[\'"“‘]([^\'"“”‘’\n|]{2,80}?)[\'"”’](?!\w)'),
+LABEL_RX = (re.compile(r'(?<![\w\'])(?<!type )(?<!enter )(?<!paste )(?<!fill in )(?<!search for )[\'"“‘]([^\'"“”‘’\n|]{2,80}?)[\'"”’](?!\w)', re.I),   # typed input is no label
             re.compile(r'\b([A-Z][\w&/-]*(?:[ \t]+[A-Z][\w&/-]*){0,3})[ \t]+' + UI_NOUN + r'\b'),
             re.compile(r'(?i:\b(?:click|tap|press|choose|select)\s+(?:on\s+)?(?:the\s+)?)([A-Z][\w&/-]*(?:[ \t]+[A-Z][\w&/-]*){0,3})'))
-LEAD_WORD = re.compile(r'(?i)^(?:(?:the|a|an|open|go to|click|tap|then|in|on|from|under)\s+)+')
+LEAD_WORD = re.compile(r'(?i)^(?:(?:the|a|an|menu|tab|screen|page|open|go to|click|tap|then|in|on|from|under|check|verify|see|shows?|confirm|find|scroll to|look at)\s+)+')
 UI_CASE = re.compile(r'(?i)!\[|<img\b|\.(png|jpe?g|webp|gif)\b|\b(screenshot|browser|on screen|clicks?|taps?)\b')   # an AI case run in the UI
 LABEL_FILES = re.compile(r'(?i)(^|/)(i18n|l10n|locales?|langs?|translations?|messages)(/|[._-])|\.(po|resx|strings|arb)$|(^|/)res/values[^/]*/strings\.xml$')
 _UIF = {}
@@ -2029,7 +2035,7 @@ def _labels(steps, expected):
     """Screen labels a check names: quoted text, a Capitalised name before a UI noun or after click, step 1's path parts."""
     found = [m.group(1) for rx in LABEL_RX for t in (steps, expected) for m in rx.finditer(t or '')]
     if NAV_PATH.search(s1 := _step1(steps)):
-        found += [re.sub(r'\s+' + UI_NOUN + r'$', '', p.strip(' .:*`'), flags=re.I) for p in re.split(r'[>›»→]', s1)]
+        found += [re.sub(r'\s+' + UI_NOUN + r'$', '', p.strip(' .:*`'), flags=re.I) for p in re.split(r'[>›»→]', s1.split(':', 1)[0])]   # the path only
     out = [LEAD_WORD.sub('', x.strip(' .:*`')).strip() for x in found]
     return list(dict.fromkeys(x for x in out if len(x) > 1 and not re.search(r'\d|[{}<>]', x)))
 
@@ -2040,7 +2046,7 @@ def ui_facts(tid):
     if tid in _UIF:
         return _UIF[tid]
     git = lambda g, *a: subprocess.run(['git', '-C', g, *a], capture_output=True, text=True, encoding='utf-8', errors='replace')
-    srcs, ui, text = [], [], []
+    srcs, ui, text, partial = [], [], [], False
     local_pass(tid)
     last = getattr(local_pass, 'last', None) or {}
     if (d := str(last.get('dir') or '')) and os.path.isdir(d):
@@ -2055,7 +2061,7 @@ def ui_facts(tid):
             if not git(co, 'cat-file', '-e', f'{m["sha"]}^{{commit}}').returncode:
                 srcs.append((co, f'origin/{m.get("target_branch") or "main"}', m['sha']))
                 continue
-        ch = _host('mr.changes', type=host, repo=_ref_path(host, r[0]), n=r[1])
+        ch, partial = _host('mr.changes', type=host, repo=_ref_path(host, r[0]), n=r[1]), True   # this repo's app text unreadable
         for c in (ch.get('changes') if isinstance(ch, dict) else None) or []:
             f = str(c.get('new_path') or '')
             ui += [f] if UI_FILES.search(f) else []
@@ -2074,7 +2080,7 @@ def ui_facts(tid):
             return True
         if any(not git(g, 'grep', '-q', '-i', '-E', '-e', '[\'"`>][[:space:]]*' + ere(label) + '[[:space:]]*[\'"`<]', h, '--').returncode for g, h in trees):
             return True
-        return False if trees else None
+        return False if trees and not partial else None
     _UIF[tid] = {'ui': list(dict.fromkeys(ui)), 'has': has}
     return _UIF[tid]
 

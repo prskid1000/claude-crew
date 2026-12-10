@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-504 selftest helpers
+# Sections: L6-511 selftest helpers
 
 # ---- selftest helpers: process gates, publish rounds, report adapters (offline)
 def _process_selftest(expect, legacy):
@@ -446,6 +446,13 @@ def _publish_selftest(expect, refused):
         expect('report command: evidence goes to reports.evidenceCommand (native); unset: stays in the run folder, said once',
                e0 == {} and se.getvalue().count('no reports.evidenceCommand') == 1 and e1.get('folderLink') == 'https://f/E1')
         w(os.path.join(kp('agents'), 'd1', 'resume.json'), json.dumps({'steps': [{'step': 'loop', 'item': 'T6', 'evidence': 'round 1 PASS', 'at': '2026-10-29T10:00:00'}]}))
+        refused('finish: an AI doc link the kit never published (its gates never ran) -> refused', lambda: finish('T6', human, ai='https://x/ai-doc'), 'testing-ai https://x/ai-doc was never published')
+        r0 = {'at': '2026-10-29 10:00', 'seq': 1.0, 'label': '', 'ext': '.md', 'body': ''}
+        for k in ('T6', 'CU-T6'):
+            _pub_write(f'{k}:testing-ai', {'key': f'{k}:testing-ai', 'title': 'a', 'url': 'https://x/ai-doc', 'rounds': [r0], 'runs': []})
+        refused('finish: a human doc the gates refuse -> refused before the AI doc publishes (nothing written)', lambda: finish('T6', w(os.path.join(tmp, 'hbad.md'),
+                doc.replace('| Logins | planner role |', '| Logins |  |')), ai='https://x/ai-doc'), 'header cell(s) Logins')
+        expect('finish: the refused human doc left the AI doc unpublished', len(_pub_read('T6:testing-ai')['rounds']) == 1)
         calls.clear(); finish('T6', human, ai='https://x/ai-doc')
         expect('finish: an unreadable AI doc (a URL) skips the case checks', any(a[0] == 'status' for a in calls))
         task_index('T6', lambda x: x.update(spec={'title': 't'})); _pub_update('T6:testing-doc', url='https://x/h'); calls.clear()
