@@ -3,7 +3,7 @@ debate on a trigger; agents/rechy.md kind debate). Port of lib/bugbrief.py.
   bugbrief -Task <id> [-Agent B-<task>] [-Repos <repo>[@<branch>],..] [-Hints] [-Range] [-Mandate] [-Only <ids>] [-Skip '<id>=<why>; ..'] [-Complex]
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | put -File -Side -Round -Json '{..}'|- (stdin) | ask -File
 Exit codes: 0 ok · 1 REFUSED (a second debate in a run) / failed · 2 usage.
-Sections: L15-149 bugbrief · L152-277 debate"""
+Sections: L15-152 bugbrief · L155-280 debate"""
 import json, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -119,7 +119,10 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
     app = any(not k.startswith('_') and str((v or {}).get('kind')) == 'app' for k, v in lanes.items()) if isinstance(lanes, dict) else False
     run_name = f'bugfix-{task}'
     from crafty.lib import task_items   # the branch from naming.branchFormat (owner: one branch rule), its slug left to the agent
-    branch = re.sub(r'/-+', '/', task_items.naming(['make', 'branch', f'key={task_items.task_key(j)}', 'type=fix', 'slug=slug', f'tag={c.tracker_tag}{task}']))
+    try:
+        branch = re.sub(r'/-+', '/', task_items.naming(['make', 'branch', f'key={task_items.task_key(j)}', 'type=fix', 'slug=slug', f'tag={c.tracker_tag}{task}']))
+    except RuntimeError:   # naming off on a generic kit
+        branch = f"{(config.setting('naming.branchTypes', None) or {}).get('fix') or 'fix'}/{c.tracker_tag}{task}-slug"
     md = markdown.format_doc('bug-brief', {   # formats/bug-brief.json
         'name': str(j['name']), 'kit': c.kit, 'url': str(j.get('url') or ''), 'task': task, 'ids': ids, 'origMrs': orig_mrs, 'hints': [str(h) for h in hints or []],
         'runDir': run_item or '', 'guide': f'{osp.dirname(run_item)}/guides/{osp.basename(run_item)}.txt' if run_item else '',

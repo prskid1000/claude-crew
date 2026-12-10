@@ -1,6 +1,6 @@
 {
  "_readme": "Per tunable: '<how> [field=value ...]': fields and defaults _kit/params.py spec, src words kitbag_settings.py LEARN_SRC, allowed values lint PARAM-REG / PARAM-NORULE, rules configuration.md params. Read: params.param(<key>), no call-site default. _literals: code literals per file (PARAM-LITERAL; `param-ok: <why>` exempts one). _renamed: old key -> new (kitbag.py migrate).",
- "_renamed": { "board.transcriptRetryMinutes": "supervise.transcriptRetryMinutes", "pool.waitFreshMinutes": "supervise.waitFreshMinutes", "phone.waitFreshMinutes": "supervise.waitFreshMinutes",
+ "_renamed": { "tracker.bugPrefix": "tracker.kindPrefixes.bug", "board.transcriptRetryMinutes": "supervise.transcriptRetryMinutes", "pool.waitFreshMinutes": "supervise.waitFreshMinutes", "phone.waitFreshMinutes": "supervise.waitFreshMinutes",
   "decide.topicSimilarity": "similarity.wordOverlap.topic", "decide.sameChoice": "similarity.wordOverlap.sameChoice", "decide.ruleMatch": "similarity.wordOverlap.ruleMatch",
   "outcomes.causeSimilarity": "similarity.wordOverlap.cause", "tidy.groupSimilarity": "similarity.wordOverlap.group", "tidy.regressionSimilarity": "similarity.wordOverlap.regression",
   "deploy.deployedKeepHours": "deploy.keepHours.deployed", "deploy.planKeepHours": "deploy.keepHours.plan",

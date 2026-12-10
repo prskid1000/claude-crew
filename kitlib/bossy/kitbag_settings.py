@@ -28,9 +28,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L47-345 catalog · L348-456 audit · L459-541 features · L544-610 naming · L613-767 noread ·
-  L770-864 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L867-1021 rows · L1024-1081 check ·
-  L1084-1241 write · L1244-1547 edits
+Sections: L47-353 catalog · L356-464 audit · L467-549 features · L552-618 naming · L621-775 noread ·
+  L778-872 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L875-1032 rows · L1035-1092 check ·
+  L1095-1252 write · L1255-1558 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -46,6 +46,14 @@ if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here
 
 # ---- catalog: every key once (step > param > config), its type, facets and control; static (registries + kit.example.json)
 SECRET = re.compile(r'(?i)(?:^|\.)(?:token|\w*(?:password|secret|apikey|api_key)\w*)$')   # the last key word: a token count is no secret
+
+
+def is_secret(key, c=None):
+    """A step names its secret (steps.policy.precheck.SECRET is a check); other keys: their entry or the name."""
+    c = c or {}
+    return bool((c.get('entry') or {}).get('secret') or (c.get('origin') != 'step' and SECRET.search(key)))
+
+
 EXAMPLE_JSON = 'kitlib/crafty/kit.example.json'
 DESC_JSON = 'kitlib/bossy/settings.desc.json'   # the Description line where a registry has none (owner 2026-12-02)
 DURATION = {'ms': 0.001, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}
@@ -849,7 +857,7 @@ def stale_pick(cat, pst, last, nosrc, dead, now, days=30):
         if not cat[key].get('learned') or not old([_when(e.get('changed')) for e in cx] + [_when((last.get(key) or {}).get('at'))]):
             continue
         n = sum(int(e.get('n') or 0) for e in cx)
-        obs = [_when(o[0]) for e in cx for o in (e.get('obs') or [])[-1:] if o]
+        obs = [_when(o[0]) for e in cx for o in (e.get('obs') or [])[-1:] if o] + [_when(max(e['hr'])) for e in cx if isinstance(e.get('hr'), dict) and e['hr']]   # hourly sketches: older obs
         cause = ('nosrc' if key in nosrc and not n else 'norun' if not n or old(obs)
                  else 'learner' if n < 5 or not old([_when(e.get('lastFail')) for e in cx]) or old([_when(e.get('evalAt')) for e in cx]) else '')
         if cause:
@@ -886,7 +894,7 @@ def resolve(key, kind=None, repos=()):
 
 
 def last_changes():
-    """key -> its last params-changes line (at, who, from, to)."""
+    """key -> its last params-changes line (at, who, from, to, ctx; person = the newest line a person wrote)."""
     out, f = {}, log_file('params-changes')
     if osp.isfile(f):
         for line in open(f, encoding='utf-8', errors='replace'):
@@ -895,9 +903,11 @@ def last_changes():
             except ValueError:
                 continue
             if e.get('key'):
-                out[e['key']] = {x: e.get(x) for x in ('at', 'who', 'from', 'to', 'ctx')}
-                if out[e['key']]['ctx'] == 'personal':   # rows before the level rename (2026-12-08): read, never rewritten
-                    out[e['key']]['ctx'] = 'user'
+                row = {x: e.get(x) for x in ('at', 'who', 'from', 'to', 'ctx')}
+                if row['ctx'] == 'personal':   # rows before the level rename (2026-12-08): read, never rewritten
+                    row['ctx'] = 'user'
+                person = dict(row) if row['who'] not in (None, '', *KIT_WRITERS) else (out.get(e['key']) or {}).get('person')
+                out[e['key']] = dict(row, person=person) if person else row
     return out
 
 
@@ -968,7 +978,7 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
             continue
         head = src.split(' ')[0]
         layer = {'kind': 'byKind', 'repo': 'byRepo', 'clamp': 'default'}.get(head, head)
-        secret = bool(c['entry'].get('secret') or (c['origin'] != 'step' and SECRET.search(key)))   # a step names its secret (steps.policy.precheck.SECRET is a check)
+        secret = is_secret(key, c)
         aud, knd = facets_of(c, fr)
         state = [s for s, on in (('changed', person_changed(layer, last.get(key))), ('week', key in week), ('locked', bool(lock)), ('unused', key in dead),
                                  ('duplicate', key in dup), ('secret', secret), ('learned', bool(c.get('learned'))), ('collecting', key in collecting)) if on]
@@ -986,7 +996,8 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
 
 def person_changed(layer, last=None):
     """A person set it: a person's layer, or the machine layer whose last change line is no learner's or setup's (who)."""
-    return layer not in ('default', 'learned') and (layer != 'machine' or (last or {}).get('who') not in (None, '', *KIT_WRITERS))
+    last = last or {}
+    return layer not in ('default', 'learned') and (layer != 'machine' or (last.get('person') or last).get('who') not in (None, '', *KIT_WRITERS))
 
 
 def board_of(c, fr):
@@ -1030,8 +1041,8 @@ def check_value(key, value, decision='', via='cli', layer='machine'):
         bad = check_value(me[0], None, decision, via, layer)
         if not bad and layer not in UNLOCKED_LEVELS and (lock := (org_config().get('_locks') or {}).get(key)) is not None:
             bad = f'{key}: locked by the org ({lock}; org/kit.org.json _locks)'
-        if bad or value is None or SECRET.search(key):
-            return bad or (f'{key}: a secret: never written here' if SECRET.search(key) else '')
+        if bad or value is None or is_secret(key, cat[me[0]]):
+            return bad or (f'{key}: a secret: never written here' if is_secret(key, cat[me[0]]) else '')
         m, path = cat[me[0]]['default'] or cfg_at(resolve_config(config_layers(KIT_DIR)), me[0]) or {}, me[1].split('.')
         up = _at(m, path[:-1])   # a nested entry: its own map
         like = _at(m, path) if _at(m, path) is not None else next(iter(up.values()), None) if isinstance(up, dict) and up else None
@@ -1045,7 +1056,7 @@ def check_value(key, value, decision='', via='cli', layer='machine'):
     e = c['entry']
     if c['class'] == 'c':
         return f'{key}: class c (fixed): {c["doc"]}'
-    if e.get('secret') or SECRET.search(key):
+    if is_secret(key, c):
         return f'{key}: a secret: never written here'
     if layer in SHARED_LEVELS and any(key == p or key.startswith(p + '.') for p in ORG_PERSONAL):
         return f'{key}: person-keyed: never from the {layer} level (user or machine)'
@@ -1415,7 +1426,7 @@ def _rule(spec):
     if not isinstance(spec, str) or spec.startswith('config'):
         return ''
     sp = param_spec(spec)
-    args = ' '.join(f'{k}={v}' for k, v in sp.items() if k not in ('how', 'default', 'unit', 'floor', 'ceil', 'window', 'sample', 'class'))
+    args = ' '.join(f'{k}={v}' for k, v in sp.items() if k not in ('how', 'default', 'unit', 'floor', 'ceil', 'window', 'sample', 'class', 'board'))
     win = sp.get('window') or (f'last {sp["sample"]} samples' if sp.get('sample') else 'all samples')
     return f'rule {sp.get("how")} {args}'.strip() + f' · source live observations{" (" + sp["class"] + ")" if sp.get("class") else ""} · window {win} · clamp {sp.get("floor", "-")}..{sp.get("ceil", "-")}'
 
@@ -1440,7 +1451,7 @@ def deploy_trigger_clash(key):
 
 def explain_text(key, kind=None, repos=()):
     """Render human-readable explanation block for a config or parameter key."""
-    if ((catalog().get(key) or {}).get('entry') or {}).get('secret') or SECRET.search(key):
+    if is_secret(key, catalog().get(key)):
         return f'{key}: a secret: never shown here'
     if key not in steps_registry():
         r = settings_explain(key, KIT_DIR)

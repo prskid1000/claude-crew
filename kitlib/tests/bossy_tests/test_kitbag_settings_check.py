@@ -162,8 +162,9 @@ def test_config_doc_empty_row_falls_back_to_readme():
 
 @pytest.mark.real
 def test_settings_explain(module_kit):
-    bad, ok = (entry(module_kit, 'bossy', 'settings', 'explain', key, script='kitbag.py') for key in ('pool.sizee', 'pool.size'))
+    bad, ok, step = (entry(module_kit, 'bossy', 'settings', 'explain', key, script='kitbag.py') for key in ('pool.sizee', 'pool.size', 'steps.policy.precheck.SECRET'))
     assert bad.returncode == 2 and 'pool.sizee: not a setting, nearest: pool.size' in bad.out and ok.returncode == 0
+    assert step.returncode == 0 and 'a secret' not in step.out   # a step named SECRET is a check, not a secret
 
 
 # ---- S2 + handoff points: launch -Check writes a live override into the args; a local model's own budget row
@@ -294,7 +295,8 @@ def test_board_and_person_changed():
                                          c('l.shown', sp={'board': 'shown'}, lr=True))] == ['hidden', 'hidden', 'hidden', 'shown', 'hidden', 'shown']   # kit-tuned: hidden by default
     pc = st.person_changed
     assert [pc(ly) for ly in ('user', 'org', 'byRepo', 'byKind', 'pinned', 'default', 'learned')] == [True] * 5 + [False] * 2
-    assert [pc('machine', w) for w in ({'who': 'learner'}, {'who': 'setup'}, None, {'who': 'owner-ui'}, {'who': 'cli'})] == [False, False, False, True, True]
+    assert [pc('machine', w) for w in ({'who': 'learner'}, {'who': 'setup'}, None, {'who': 'owner-ui'}, {'who': 'cli'},
+                                         {'who': 'learner', 'person': {'who': 'cli'}})] == [False, False, False, True, True, True]   # a learner line after a person's: still changed
 
 
 # ---- plan P6: a kit-tuned key untouched 30+ days gets one cause (tidy prep: counts + sidecar + kitty to-do)
@@ -305,10 +307,11 @@ def test_stale_pick():
     pick = kitbag.plugin('settings').stale_pick
     now = dt.datetime(2026, 12, 10, tzinfo=dt.timezone.utc)
     d = lambda n: (now - dt.timedelta(days=n)).isoformat()
-    cat = {k: {'learned': True} for k in ('a.src', 'a.run', 'a.small', 'a.fail', 'a.held', 'a.fresh', 'a.byhand')} | {'a.person': {}, 'a.dead': {'learned': True}}
+    cat = {k: {'learned': True} for k in ('a.src', 'a.run', 'a.small', 'a.fail', 'a.held', 'a.fresh', 'a.byhand', 'a.hr')} | {'a.person': {}, 'a.dead': {'learned': True}}
     pst = {'a.run': {'_': {'n': 9, 'obs': [[d(40), 1]], 'evalAt': d(1)}}, 'a.small': {'_': {'n': 3, 'obs': [[d(2), 1]], 'evalAt': d(1)}},
            'a.fail': {'_': {'n': 9, 'obs': [[d(2), 1]], 'evalAt': d(1), 'lastFail': d(3)}}, 'a.held': {'_': {'n': 9, 'obs': [[d(2), 1]], 'evalAt': d(1)}},
-           'a.fresh': {'_': {'n': 0, 'changed': d(5)}}}
+           'a.fresh': {'_': {'n': 0, 'changed': d(5)}}, 'a.hr': {'_': {'n': 9, 'obs': [], 'evalAt': d(1),   # rolled into hourly sketches: still observed
+                                                                         'hr': {(now - dt.timedelta(days=20)).astimezone().strftime('%Y-%m-%dT%H:00'): {'5': 1}}}}}
     r = pick(cat, pst, {'a.byhand': {'at': d(3)}}, {'a.src', 'a.fresh', 'a.byhand'}, {'a.dead'}, now)
     assert r == {'nosrc': ['a.src'], 'norun': ['a.run'], 'learner': ['a.fail', 'a.small'], 'dead': ['a.dead']}   # held, fresh, changed by hand, person-owned: none
 
