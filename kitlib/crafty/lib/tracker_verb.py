@@ -4,7 +4,7 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage.
-Sections: L21-104 spec · L107-231 publish · L234-262 scope · L265-601 the verb
+Sections: L22-101 spec · L104-228 publish · L231-259 scope · L262-598 the verb
 """
 import copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -12,6 +12,7 @@ import os.path as osp
 from _kit import tracker
 from _kit.cli import Stop
 from _kit.config import setting, split_list
+from _kit.fmt import text_of as _s
 from _kit.jsonio import dumps, read_state, read_text, update_task_index
 from _kit.paths import kit_path, kit_stamp, task_file
 from crafty.lib import task_items as ti
@@ -19,10 +20,6 @@ from _kit import cli, markdown
 
 
 # ---- spec: gaps, name, description data, render
-def _s(v):
-    return '' if v is None else str(v)
-
-
 def _d(x):
     return x if isinstance(x, dict) else {}
 

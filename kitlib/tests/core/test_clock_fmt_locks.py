@@ -24,9 +24,11 @@ def test_clock_parse_now_minutes(monkeypatch):
 
 def test_clock_epoch_fmt_num_text():
     from _kit.clock import epoch
-    from _kit.fmt import num_text
+    from _kit.fmt import num_text, text_of, value_text
     assert epoch('1970-01-01T00:01:00Z') == 60.0 and epoch('junk') == 0.0 and epoch(None) == 0.0
     assert num_text(12.0) == '12' and num_text(1.5) == '1.5' and num_text(None) == 'None' and num_text('12.0') == '12.0'
+    assert text_of(None) == '' and text_of(2.0) == '2.0' and text_of(False) == 'False'
+    assert value_text(None) == '' and value_text([2.0, True, (1.5, None)]) == '2 True 1.5 ' and value_text(1e20) == str(10 ** 20)
 
 
 def test_proc_hidden_flags(monkeypatch):

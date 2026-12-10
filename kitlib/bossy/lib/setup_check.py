@@ -4,28 +4,16 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L15-273 machine+presets · L276-504 check · L507-769 services · L772-965 template · L968-1066 backup"""
+Sections: L16-261 machine+presets · L264-492 check · L495-757 services · L760-953 template · L956-1054 backup"""
 import datetime, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
 from _kit import config, host, jsonio, log, os_, params, paths, proc
 from _kit.config import dig as _get
+from _kit.fmt import value_text as _s
 
 
 # ---- machine+presets: RAM, cores, GPU, disk -> a preset class; recommended counts (SETUP.md "Presets")
-def _s(v):
-    """A value as text (True, 6 for 6.0, '' for None)."""
-    if v is None:
-        return ''
-    if isinstance(v, bool):
-        return str(v)
-    if isinstance(v, float):
-        return str(int(v)) if v.is_integer() else str(v)
-    if isinstance(v, list):
-        return ' '.join(_s(x) for x in v)
-    return str(v)
-
-
 def _num(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 

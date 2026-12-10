@@ -2,7 +2,8 @@
 Flavours stay per caller until a golden run shows what the legacy script printed (0.1+0.2: digits=15 -> 0.3, repr -> 0.30000000000000004).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L9-20 ps_num · L23-25 num_text · L28-43 ps_str · L49-64 fmt_dt · L67-82 json_str · L85-98 json_date · L101-125 json_text"""
+Sections: L10-21 ps_num · L24-26 num_text · L29-31 text_of · L34-44 value_text · L47-62 ps_str · L68-83 fmt_dt ·
+  L86-101 json_str · L104-117 json_date · L120-144 json_text"""
 import datetime, re
 
 
@@ -23,6 +24,24 @@ def ps_num(x, text=False, digits=0):
 def num_text(v):
     """A number as text (12, not 12.0); anything else str(v)."""
     return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v)
+
+
+def text_of(v):
+    """A value as text: None '', else str(v) (True 'True', 2.0 '2.0')."""
+    return '' if v is None else str(v)
+
+
+def value_text(v):
+    """A value as text: None '', True 'True', 2.0 '2' (no exponent bound, unlike ps_str), a list or tuple space-joined."""
+    if v is None:
+        return ''
+    if isinstance(v, bool):
+        return 'True' if v else 'False'
+    if isinstance(v, float):
+        return str(int(v)) if v.is_integer() else str(v)
+    if isinstance(v, (list, tuple)):
+        return ' '.join(value_text(x) for x in v)
+    return str(v)
 
 
 def ps_str(v):

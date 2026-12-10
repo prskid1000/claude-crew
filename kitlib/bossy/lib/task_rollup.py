@@ -11,13 +11,14 @@ the parent description between <!-- kit:delivery --> / <!-- kit:triage --> marke
 checklist (crafty task_items), one comment per milestone. No read while nothing local changed and track.rollupMinutes has not passed.
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 no item table in -From · 2 usage (cli.stop).
-Sections: L26-67 helpers · L70-145 triage · L148-272 render · L275-531 rollup · L534-660 items · L663-756 mrlinks ·
-  L759-797 markers · L800-966 close
+Sections: L27-68 helpers · L71-146 triage · L149-273 render · L276-527 rollup · L530-656 items · L659-752 mrlinks ·
+  L755-793 markers · L796-962 close
 """
 import datetime, json, os, re
 import os.path as osp
 
 from _kit import adapters, cli, config, host, jsonio, markdown, paths, tracker
+from _kit.fmt import text_of as _ps
 from bossy.lib import util
 
 ITEMS_SIG_V = 'prune1'   # crafty task-items $KitItemsSigV: in every Items signature
@@ -301,11 +302,6 @@ def rollup_local_sig(ro, subs, tracking):
     parts.append(str(osp.getsize(lf)) if osp.exists(lf) else '')
     parts.append(json.dumps(ro.get('triage'), separators=(',', ':')) if ro.get('triage') is not None else '')
     return rollup_hash('|'.join(parts))
-
-
-def _ps(v):
-    """A value as text (True / False, '' for None)."""
-    return '' if v is None else str(v)
 
 
 def items_checklist(task, items):

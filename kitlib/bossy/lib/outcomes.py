@@ -7,15 +7,16 @@ set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L21-106 helpers · L109-400 outcomes · L403-925 summary · L928-1040 patterns · L1043-1367 rules · L1370-1396 retro due ·
-  L1399-1793 tidy · L1796-1826 collisions · L1829-1919 decisions · L1922-2094 run end · L2097-2558 decision loops ·
-  L2561-2667 params · L2670-2772 ci tasks · L2775-2839 planned · L2842-2887 qa
+Sections: L22-94 helpers · L97-388 outcomes · L391-913 summary · L916-1028 patterns · L1031-1355 rules · L1358-1384 retro due ·
+  L1387-1781 tidy · L1784-1814 collisions · L1817-1907 decisions · L1910-2082 run end · L2085-2546 decision loops ·
+  L2549-2655 params · L2658-2760 ci tasks · L2763-2827 planned · L2830-2875 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
 
 from _kit import cli, config, host, jsonio, log, markdown, notes, os_, params, paths, proc
 from _kit.config import uniq as _uniq
+from _kit.fmt import value_text as _s
 from bossy.lib import util
 
 # ---- helpers: time, parsing, cross-area calls
@@ -42,19 +43,6 @@ def _out(lines):
     for x in lines if isinstance(lines, (list, tuple)) else [lines]:
         if x is not None:
             print(x)
-
-
-def _s(v):
-    """A value as text (None -> '', True -> 'True', 2.0 -> '2', lists space-joined)."""
-    if v is None:
-        return ''
-    if isinstance(v, bool):
-        return 'True' if v else 'False'
-    if isinstance(v, float):
-        return str(int(v)) if v.is_integer() else str(v)
-    if isinstance(v, (list, tuple)):
-        return ' '.join(_s(x) for x in v)
-    return str(v)
 
 
 def _list(v):

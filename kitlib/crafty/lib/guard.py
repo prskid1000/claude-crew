@@ -2,12 +2,13 @@
 L1117-1869). The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L24-173 helpers · L176-226 shell parse · L229-432 ps parse · L435-947 guard state · L950-969 entry"""
+Sections: L25-170 helpers · L173-223 shell parse · L226-429 ps parse · L432-944 guard state · L947-966 entry"""
 import copy, json, os, re, sys, time
 import os.path as osp
 
 from _kit import cli, config, host, paths, proc
 from _kit.config import uniq as _uniq
+from _kit.fmt import text_of as _s
 from _kit.log import write_log
 
 K = osp.dirname(osp.dirname(osp.abspath(__file__)))   # skills/crafty ($PSScriptRoot)
@@ -71,10 +72,6 @@ def _rm(p, s, flags=re.I):
         return re.match(p, s or '', flags)
     except re.error:
         return None
-
-
-def _s(v):
-    return '' if v is None else str(v)
 
 
 def is_rooted(p):
