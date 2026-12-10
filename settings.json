@@ -68,6 +68,19 @@
     ]
    }
   ],
+  "UserPromptSubmit": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "python",
+      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/lib/practice_capture.py", "hook"],
+      "timeout": 5,
+      "async": true
+     }
+    ]
+   }
+  ],
   "PreToolUse": [
    {
     "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Monitor|mcp__.*(sql|query).*",

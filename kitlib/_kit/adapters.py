@@ -1,6 +1,8 @@
 """Adapters (registry dispatch, capability checks; kitlib/crafty/parity.json): kind -> name -> verb -> fn(a, verb).
 A vendor module (kitlib/_kit/vendors/<kind>_<name>.py) calls register() at import; load() imports the ones config selects.
-Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
+
+Sections: L13-14 Unsupported · L17-18 register · L26-42 load · L45-63 invoke · L66-72 add_api_call · L75-85 has_cap"""
 import contextlib, importlib, logging, os, re
 
 from .config import setting
@@ -53,7 +55,12 @@ def invoke(kind, name, verb, a=None):
         logging.warning('%s (%s): no adapter or verb %s (kitlib/crafty/parity.json)', kind, name, verb)
         return None
     add_api_call(kind, verb)
-    return f(a or {}, verb)
+    v = f(a or {}, verb)
+    if verb in ('mr.merge', 'status', 'comment', 'comment-edit'):   # the practice ledger (plan P1 C2): kit merges and tracker writes
+        with contextlib.suppress(Exception):
+            from bossy.lib.practice_capture import adapter_action
+            adapter_action(kind, verb, a, v)
+    return v
 
 
 def add_api_call(kind, verb):
