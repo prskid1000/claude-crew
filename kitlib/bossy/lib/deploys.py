@@ -5,8 +5,8 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (due tasks by name; LIVE NOT IN TEST ACT); the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-305 helpers · L308-671 intest · L674-756 deploy · L759-1161 plan · L1164-1223 run · L1226-1319 restart ·
-  L1322-1762 supervise"""
+Sections: L20-305 helpers · L308-671 intest · L674-756 deploy · L759-1166 plan · L1169-1228 run · L1231-1324 restart ·
+  L1327-1767 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -1053,6 +1053,11 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
     for p in out_plan:
         for x in p.get('riding') or []:
             print(f"RIDING {p['target']} {x['mr']} {'tracked' if x['tracked'] else 'UNTRACKED'}: {x['subject']}")
+    if not offline:
+        from bossy.lib.deploy_schedule import pattern_lines
+        for p in out_plan:
+            for x in pattern_lines(p['target']):
+                print(x)
 
 
 def _json_part(s):

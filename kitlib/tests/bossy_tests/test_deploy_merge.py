@@ -154,6 +154,24 @@ def test_watch_skip_lifts_the_gate(kit_env, capsys):
     assert [i['status'] for i in jsonio.read_json(f)['items']] == ['skipped', 'pending']
 
 
+def test_parallel_mode_and_start_pattern():
+    """Mode parallel: a p50 edge starts together (a WHY names -Strict for a contract), a strict one still waits.
+    PATTERN: past consumer starts paired with the nearest producer start; the mode's expected shape agrees or differs."""
+    import datetime
+    from bossy.lib import deploy_schedule as ds
+    t = {'p50': 20.0, 'p90': 28.0, 'min': 15.0, 'lock': '', 'after': [], 'strict': []}
+    sh = ds.shape([{**t, 'name': 'api'}, {**t, 'name': 'web', 'after': ['api'], 'p50': 10.0}, {**t, 'name': 'app', 'strict': ['api'], 'p50': 10.0}], 'parallel')
+    assert [(i['name'], i['start']) for i in sh['items']] == [('api', 0.0), ('web', 0.0), ('app', 20.0)]
+    assert any('-Strict web=api' in w for w in sh['why'])
+    at = lambda h, m: datetime.datetime(2026, 12, 10, h, m, tzinfo=datetime.timezone.utc)
+    prod, cons = [at(10, 4), at(8, 30), at(2, 4)], [at(9, 34), at(9, 0), at(2, 38)]   # web first, web after java, web after java; one java alone
+    r = ds.start_pattern(prod, cons, 'parallel')
+    assert (r['offsets'], r['state'], r['seen']) == ([-30.0, 30.0, 34.0], 'differs', 'producer first')
+    assert ds.start_pattern(prod, cons, 'auto')['state'] == 'agrees'
+    assert ds.start_pattern([at(9, 0), at(2, 0), at(5, 0)], [at(9, 2), at(2, 1), at(5, 4)], 'parallel')['state'] == 'agrees'
+    assert ds.start_pattern(prod[:1], cons[:1], 'parallel')['state'] == 'too little data'
+
+
 def test_ssh_deploy_run_times_itself(kit_env, monkeypatch, capsys):
     """deploy run (ssh, no CI run): the schedule item takes the run's own clock; a hand -Finished is no timing sample."""
     import json, os.path as osp

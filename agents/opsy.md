@@ -39,15 +39,16 @@ Steps (evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`):
 4. **Deploy** per the org's deploy rules. Shape first: `bossy.py deploy schedule -Env <env> -Mrs <refs> -Decision <id>
    [-After <consumer>=<producer>] [-Strict ..]` (step 3's order: `-After`; `-Strict` only for a contract the old consumer
    cannot run with; migrations: never, the schedule reads them); it picks parallel / serial / staggered / mixed from p50 /
-   p90 history, edges and `deploy.schedule` limits; its SHAPE, plan and WHY lines go in the report. Start each `start now`
-   target (a deploy branch only through a deploy MR, never a push: `bossy.py deploy merge -Repo <checkout> -To <env> -Mr
-   -Mrs <refs> -Decision <id> -Agent <you>`, squash off, merged on green), then `bossy.py deploy watch -Env <env> -Started
-   <name>=<merge sha>` as ONE background command (its exit wakes you; never a Monitor on a log, never a turn ended on
-   "waiting" without it): one loop polls all and ends itself; a target added mid-run: stop the old watch, start one with
-   every target; START -> start it, watch again with it added; DONE -> step 5 for that target while the rest run (no CI
-   run: `deploy run` marks it; else `-Finished <name>=success|failed`; nothing to deploy: `=skipped -Note <why>`);
-   FAILED -> step 6 for that target only (its dependents HELD); never a
-   self-written log or until loop. Restart by hand only via `bossy.py deploy restart -Env <target>` (re-checks busy right
+   p90 history, edges and `deploy.schedule` limits; its SHAPE, plan, WHY and PATTERN lines go in the report (PATTERN
+   DIFFERS: tell the coordinator, never change the mode). Start each `start now` target (a deploy branch only through a
+   deploy MR, never a push: `bossy.py deploy merge -Repo <checkout> -To <env> -Mr -Mrs <refs> -Decision <id> -Agent
+   <you>`, squash off, merged on green), then `bossy.py deploy watch -Env <env> -Started <name>=<merge sha>`
+   as ONE background command (its exit wakes you; never a Monitor on a log, never a turn ended on "waiting" without it):
+   one loop polls all and ends itself; a target added mid-run: stop the old watch, start one with every target; START ->
+   start it, watch again with it added; DONE -> step 5 for that target while the rest run (no CI run: `deploy run` marks
+   it; else `-Finished <name>=success|failed`; nothing to deploy: `=skipped -Note <why>`); FAILED -> step 6 for that
+   target only (its dependents HELD); never a self-written log or until loop. Restart by hand only via `bossy.py deploy restart
+   -Env <target>` (re-checks busy right
    before; NOT RUN -> `decide ask`), never a bare one. `UNRESOLVED` (deploy merge conflict): stop that target, report its
    worktree and files (the coordinator sends a devy: resolve + commit there, no push); handed back: the same `deploy merge`
    resumes it.

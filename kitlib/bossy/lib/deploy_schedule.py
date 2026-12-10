@@ -1,8 +1,8 @@
 """deploy_schedule: bossy.py deploy schedule / watch (lib/deploys.py "schedule"). The deploy's shape (single | parallel | serial |
 staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
-migrations), deploy.schedule limits; saved deploys/schedule-<env>.json. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
+migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L13-93 timing · L96-189 shape · L192-246 migrations · L249-395 schedule · L398-567 watch"""
+Sections: L13-93 timing · L96-191 shape · L194-248 migrations · L251-295 pattern · L298-447 schedule · L450-619 watch"""
 import datetime, glob, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
@@ -101,6 +101,8 @@ def shape(items, mode='auto', max_parallel=0, margin=2.0):
     why = []
     for i in items:
         i['strict'] = [x for x in i['strict'] if x in names and x != i['name']]
+        if mode == 'parallel':
+            why += [f"{i['name']} with {x} (mode parallel, no breaking migration): a breaking contract -> -Strict {i['name']}={x}" for x in i['after'] if x in names and x not in i['strict']]
         i['after'] = [] if mode == 'parallel' else [x for x in i['after'] if x in names and x != i['name'] and x not in i['strict']]
     order, left = [], list(items)
     while left:
@@ -244,6 +246,53 @@ def migration_kind(checkout, branch, src):
         if not hit and re.search(brk, t):
             hit = t.strip()
     return res('breaking' if hit else 'additive', fs, hit, '')
+
+
+# ---- pattern: how a target's producer / consumer pipelines really started vs deploy.schedule.mode (the owner changes the rule)
+EXPECT = {'parallel': 'together', 'auto': 'producer first', 'serial': 'producer first'}
+PAIR_MIN, TOGETHER_MIN = 120, 5   # starts further apart are separate deploys; within TOGETHER_MIN a person started them at once
+
+
+def starts(repo, row, runs):
+    """Start times of a row's recent deploy-branch pipelines, person- or kit-started (skipped and canceled ones left out)."""
+    try:
+        rs = host.invoke('ci.runs', {'repo': host.host_project(repo, raw=True), 'ref': row['branch'], 'per_page': runs}) or []
+    except Exception:
+        rs = []
+    return [t for t in (offset(r.get('created_at')) for r in rs if r and host.ci_state(str(r.get('status'))) not in ('none', 'canceled')) if t]
+
+
+def start_pattern(prod, cons, mode, window=PAIR_MIN, together=TOGETHER_MIN, least=3):
+    """Pair each consumer start with the nearest producer start within <window> min -> offsets (consumer - producer), counts, seen vs the mode's expected."""
+    offs = []
+    for c in cons:
+        p = min(prod, key=lambda x: abs((c - x).total_seconds()), default=None)
+        if p is not None and abs((c - p).total_seconds()) <= window * 60:
+            offs.append(round((c - p).total_seconds() / 60, 1))
+    n = {'together': len([o for o in offs if abs(o) <= together]), 'producer first': len([o for o in offs if o > together]), 'consumer first': len([o for o in offs if o < -together])}
+    expect = EXPECT.get(mode, 'producer first')
+    return {'offsets': offs, 'counts': n, 'alone': len(cons) - len(offs) + len([p for p in prod if not any(abs((c - p).total_seconds()) <= window * 60 for c in cons)]),
+            'seen': max(n, key=n.get) if offs else '', 'expect': expect, 'state': 'too little data' if len(offs) < least else 'differs' if n[expect] * 2 < len(offs) else 'agrees'}
+
+
+def pattern_lines(target, mode=''):
+    """PATTERN lines of a target's producer -> consumer pairs (deploys[].after, repos[].role): its last historyRuns starts vs the mode."""
+    mode = mode or str(config.setting('deploy.schedule.mode', 'auto') or 'auto')
+    rows = [(rp, d) for rp in _repos() for d in _ls(rp.get('deploys')) if str(d.get('target')) == target and d.get('branch')]
+    runs, out = 2 * int(util.fparam('deploy.schedule.historyRuns')), []
+    for c, p in [(c, p) for c in rows for p in rows if c is not p and (p[0]['name'] in _ls(c[1].get('after')) or (c[0].get('role') == 'consumer' and p[0].get('role') == 'producer'))]:
+        cn, pn = str(c[0]['name']), str(p[0]['name'])
+        r = start_pattern(starts(pn, p[1], runs), starts(cn, c[1], runs), mode)
+        if not r['offsets'] and not r['alone']:
+            continue
+        med = lambda xs: _f(params.quantile(xs, 0.5)) if xs else '?'
+        k = r['counts']
+        tail = {'differs': "DIFFERS from history: propose a rule change (bossy.py decide ask: deploy.schedule.mode); never changed silently",
+                'agrees': 'agrees', 'too little data': 'too little data'}[r['state']]
+        out.append(f"PATTERN {target} {cn} vs {pn}: last {len(r['offsets'])} paired start(s): {k['together']} together (<= {TOGETHER_MIN} min), "
+                   f"{k['producer first']} {pn} first (median +{med([o for o in r['offsets'] if o > TOGETHER_MIN])} min), {k['consumer first']} {cn} first, {r['alone']} alone · "
+                   f"mode {mode} expects {r['expect'].replace('producer', pn).replace('consumer', cn)}: {tail}")
+    return out
 
 
 # ---- schedule: items of the envs -> the shape, saved for deploy watch
@@ -392,6 +441,9 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
         print(f'  {w}')
     for w in sh['why']:
         print(f'WHY  {w}')
+    for t in envs:
+        for w in pattern_lines(t, mode):
+            print(w)
     print(f"Next: deploy each 'start now' target (deploy merge / deploy run), then bossy.py deploy watch -Env {','.join(envs)} -Started <name>=<merge sha>,.. in the background: one loop polls them all, prints START / DONE / FAILED and ends itself (schedule {osp.basename(f)})")
 
 
