@@ -25,6 +25,9 @@ def pytest_configure(config):
     import tempfile
     config._kit_runtime = os.environ['CLAUDE_RUNTIME'] = tempfile.mkdtemp(prefix='kit-tests-rt-')
     os.environ['KIT_TESTS_SNAPSHOT'] = '1'   # in-process supervise: no weekly kit-tests run, no land conductor (kit_admin)
+    if os.environ.get('KIT_COV_DIR') and (hasattr(config, 'workerinput') or not getattr(config.option, 'numprocesses', 0)):   # a capture run's test process (xdist's controller replays logstart)
+        from kit_tests import CovPlugin
+        config.pluginmanager.register(CovPlugin(os.environ['KIT_COV_DIR']), 'kit-cov')
 
 
 def pytest_unconfigure(config):

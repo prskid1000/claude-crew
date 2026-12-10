@@ -78,15 +78,15 @@ def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch):
     raw.mkdir()
     (kit / 'kitlib' / 'bossy').mkdir(parents=True)
     (kit / 'kitlib' / 'bossy' / 'a.py').write_text('def f():\n    pass\n', encoding='utf-8')
-    for k in kt.COV_ENV:
-        monkeypatch.delenv(k, raising=False)
-    monkeypatch.setattr(kt, '_COV', {'dir': str(raw), 'seen': set(), 'seg': '', 'n': 0})
-    nid = 'kitlib/tests/core/test_a_area.py::test_x[p]'
-    kt.pytest_runtest_logstart(nid, None)
-    assert clean_env(str(tmp_path / 'h'))['KIT_COV_SEG'] == kt._COV['seg']   # a child kitbag.py's hits count for this check
-    kt._COV['seen'].update({(str(tmp_path / 'copy' / 'kitlib' / 'bossy' / 'a.py'), 'f'), (str(tmp_path / 'py' / 'json' / 'x.py'), 'g'),
-                            (str(tmp_path / 'copy' / 'kitlib' / 'tests' / 'core' / 'test_a_area.py'), 't')})
-    kt.pytest_runtest_logfinish(nid, None)
+    for k in kt.COV_ENV:   # set, then delete: teardown removes what logstart writes
+        monkeypatch.setenv(k, '')
+        monkeypatch.delenv(k)
+    cp, nid = kt.CovPlugin(str(raw), monitor=False), 'kitlib/tests/core/test_a_area.py::test_x[p]'   # the hooks alone: no tool id taken here
+    cp.pytest_runtest_logstart(nid, None)
+    assert clean_env(str(tmp_path / 'h'))['KIT_COV_SEG'] == cp.seg   # a child kitbag.py's hits count for this check
+    cp.seen.update({(str(tmp_path / 'copy' / 'kitlib' / 'bossy' / 'a.py'), 'f'), (str(tmp_path / 'py' / 'json' / 'x.py'), 'g'),
+                    (str(tmp_path / 'copy' / 'kitlib' / 'tests' / 'core' / 'test_a_area.py'), 't')})
+    cp.pytest_runtest_logfinish(nid, None)
     assert [ln.split('\t')[2] for ln in Path(raw, f'py-w{os.getpid()}.tsv').read_text(encoding='utf-8').splitlines()] == ['f']   # stdlib and test code: not written
     kit_import_path('bossy')
     import kitbag
@@ -96,6 +96,7 @@ def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch):
                               'area': {'o1': 'old', 'o2': 'b', 'o3': 'b'}, 'names': {}}), encoding='utf-8')
     monkeypatch.setattr(ktb, 'map_path', lambda project='kit', kit=None: str(mp))
     monkeypatch.setattr(ktb, 'policy', lambda project='kit', kit=None: {'on': True, 'coverage': ['python']})
+    monkeypatch.setattr(ktb, 'kit_files', lambda kit: ['kitlib/bossy/a.py'])   # no git: a temp folder inside a repo lists nothing
     m = ktb.build_map(str(raw), 'x', 'abc', str(kit), known=set())
     new = ktb.check_id('a-area', 'test_x[p]')
     assert sorted(m['tests']) == sorted([new, 'o2', 'o3']) and [m['units'][u] for u in m['tests'][new]] == ['kitlib/bossy/a.py#f']   # o1: its code is gone
