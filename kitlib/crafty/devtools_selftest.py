@@ -263,8 +263,8 @@ def _publish_selftest(expect, refused):
                 pr, uq = _pub_read('T9:testing-doc'), publish('T9:testing-doc', 'X', hq(5, '| Logins | planner role |', '| Logins |  |'))
             expect('--quality-ok: the gaps are printed and logged, never silent; it never drops a required doc (finish without the AI doc refused)',
                    '--quality-ok waives: header cell(s) Logins' in qe.getvalue() and not qf[0] and 'no AI testing doc' in qf[1])
-            expect('doc --quality-ok: the published doc ends with the waiver line; merge passes on it',
-                   f'{QUALITY_LINE} a person checks' in open(uq, encoding='utf-8').read() and _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {}, 'tracker/t/T9') == '')
+            expect('doc --quality-ok: the published doc ends with the waiver line; a human doc\'s waiver leaves the AI doc gate at merge',
+                   f'{QUALITY_LINE} a person checks' in open(uq, encoding='utf-8').read() and _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {}, 'tracker/t/T9').endswith('NOT_MERGED'))
             _pub_write('T9:testing-doc', pr)   # the rounds below start from round 2
         finally:
             g['ui_facts'], g['QUALITY_OK'], (g['task_link'], g['_mr_task']) = uf0, keep_q, keep_mt
