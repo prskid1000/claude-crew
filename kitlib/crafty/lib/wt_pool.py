@@ -2,8 +2,8 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L17-24 git · L27-76 slots · L79-118 worktrees · L121-436 lanes · L439-643 names · L646-715 helpers ·
-  L718-1107 branches · L1110-1140 sweep · L1143-1272 pool · L1275-1628 lease · L1631-1757 release · L1760-1998 sync ·
-  L2001-2114 pool verb · L2117-2349 sweep verb · L2352-2405 progress
+  L718-1107 branches · L1110-1140 sweep · L1143-1272 pool · L1275-1635 lease · L1638-1764 release · L1767-2005 sync ·
+  L2008-2121 pool verb · L2124-2356 sweep verb · L2359-2412 progress
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -1423,6 +1423,13 @@ def wt_lease(o):
                 _prior_gate(o, repo, 'wt lease')
         except RuntimeError as e:
             raise WtError(str(e)) from None
+    if o.dry_run:   # a preview: no wait file, slot lease, switch or branch (kitty 2026-12-10: -DryRun took a real slot)
+        ss = slots(repo)
+        held = [s for s in ss if (sl := read_slot_lease(s['file'])) and leases.live(sl)]
+        on = next((s['name'] for s in ss if s['branch'] == o.branch), '')
+        how = 'local branch' if local_branch else 'from origin' if remote_branch else f'new, from origin/{o.target}'
+        print(f'dry run:  would lease {o.branch} ({how}) on {checkout_name(repo)}: {len(held)}/{size} slot(s) held' + (f'; {on} has it' if on else ''))
+        return
     sdir = paths.kit_path('wt-slots', create=True)
     wdir = osp.join(sdir, 'wait')
     os.makedirs(wdir, exist_ok=True)

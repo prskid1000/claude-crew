@@ -362,7 +362,7 @@ def _outbox(kit_env, monkeypatch):
         if fails['v']:
             raise RuntimeError(fails['v'])
         return 'ok'
-    monkeypatch.setitem(adapters.ADAPTERS, 'tracker', {**adapters.ADAPTERS.get('tracker', {}), 'fake': {'status': status}})
+    monkeypatch.setitem(adapters.ADAPTERS.setdefault('tracker', {}), 'fake', {'status': status})
     kitfn('_kit.tracker', 'init')('fake')
     st = kitfn('_kit.tracker', 'set_status')
     q = st('o/r#9', 'inTest', deployed='deploy-intest')

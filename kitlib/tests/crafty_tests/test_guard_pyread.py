@@ -80,6 +80,16 @@ def test_reads_run_on_the_real_document(tmp_path):
     code = "import json; d=json.load(open('$F')); print(d['body'])"
     raw = f'F={tmp_path.as_posix()}/new.json; python a.py -Save "$F" && python -X utf8 -c "{code}"'
     assert gs.py_file_read(code, tmp_path.as_posix(), raw) is None   # an earlier step names $F: it may write it
+    save = 'D=x; python pokey.py api -Target t -As u -Path /a -Save T1-C1_list.json -OutDir $D | tail -3; python -X utf8 -c "{}"'
+    for code, bad in (("import json;d=json.load(open('$D/T1-C1_list.json'));d=d.get('body',d)\nfor a in d: print(a.get('id'))", "a.get('id')"),
+                      ("import json;d=json.load(open('$D/T1-C1_list.json'))\nprint(d['body'])", 'meta, request, response'),
+                      ("import json;d=json.load(open('$D/T1-C1_list.json'))\nfor a in d['response']['body']: print(a['id'])", None)):
+        hit = gs.py_file_read(code, tmp_path.as_posix(), save.format(code))   # the -Save file this call writes: walked on its layout
+        assert (bad in hit['deny']) if bad else hit is None, code
+    code = "import json,sys;t=open(sys.argv[1]).read();d=json.loads(t[t.index('{'):t.rindex('}')+1])\nprint(d['{}'])"
+    for key, ok in (('next', False), ('result', True)):
+        hit = gs.py_file_read(code.replace("'{}'", repr(key)), str(tmp_path), f'python -c "..." {w.as_posix()}', [w.as_posix()])
+        assert (hit is None) if ok else "d['next']" in hit['deny']   # sys.argv[1]: its literal path word; a cut to the last }
 
 
 def test_agent_id_spoof_is_denied(monkeypatch, tmp_path):
@@ -199,6 +209,9 @@ def test_fault_classes_name_the_guards():
     assert fc('pwsh -NoProfile -File x/probe.ps1', "The argument 'x/probe.ps1' is not recognized as the name of a script file.")[0] == 'path-missing'   # ref-ok: a past command
     assert fc('cd D:/k/rt/work/qa-runs/t/T2/scripts && python -X utf8 web1.py 2>&1 | tail', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'
     assert fc('cd s; python -X utf8 setup_roles.py', 'FileNotFoundError: [WinError 206] The filename or extension is too long')[0] == 'cmdline-long'   # faults 2026-12-08
+    nf = "FileNotFoundError: [Errno 2] No such file or directory: 'e/T2-x.json'"
+    assert fc('cd s; NN0=40 python -X utf8 verify_t2.py c9', nf)[0] == 'own-file'   # a name its own run built
+    assert fc("python -X utf8 -c \"open('e/T2-x.json')\"", nf)[0] == 'path-missing'   # a literal: the guard's
     for wait in ("timeout 90 bash -c 'until grep -q EXIT= f; do sleep 2; done'", "cd w; timeout 90 bash -c 'F=f; until [ -s \"$F\" ]; do sleep 2; done'",
                  'PYTHONUNBUFFERED=1 timeout 80 python -X utf8 -c "import time; while 1: time.sleep(2)"'):   # a cd or a variable first, an unbuffered python poll
         assert fc(wait, '(Bash returned no output. A program that `timeout` stops ...')[0] == 'wait-expired', wait
