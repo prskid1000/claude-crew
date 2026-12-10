@@ -176,6 +176,8 @@ def test_ssh_deploy_run_times_itself(kit_env, monkeypatch):
     monkeypatch.setattr(ds, 'run_split', lambda *a: {'total': 5.0})
     ds.watch(['env-s'], ['env-s=abc123'], [], 0)
     assert [(i['status'], i['sha']) for i in jsonio.read_json(f)['items']] == [('success', 'abc123')]
+    ds.mark_run('env-s', 'mc', '2026-12-10T10:06:00+05:30', False)   # the later deploy run's result and clock win over its pipeline's
+    assert [(i['status'], i['startedAt'], i['recorded']) for i in jsonio.read_json(f)['items']] == [('failed', '2026-12-10T10:06:00+05:30', False)]
     rows = [{'event': 'timing', 'repo': 'py', 'target': 'env-s', 'status': 'success', 'sha': str(n), 'totalMin': t, **m} for n, (t, m) in enumerate(
         [(3.2, {'measured': True}), (7679.4, {}), (22.7, {'measured': False})])]
     monkeypatch.setattr(log, 'read_log', lambda names, since: rows)
@@ -403,6 +405,14 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     o = capsys.readouterr().out
     assert ('S1', 'inTest', '') in sets and 'S2' not in o and "LIVE  O1  status 'Open', every MR live on stage, not promoted" in o
     assert 'LIVE  O2' not in o and 'LIVE  P2' not in o and "SKIP  P2  status 'in progress'" in o
+    # -Env, no -Mrs: the env's recent deploy records name the MRs; a record with none (deploy record without -Mrs) checks every task
+    from _kit import log
+    log.write_log('deploy-log', 'record', {'target': 'stage', 'mrs': ['w!5']})
+    deploys.mark_in_test(env=['stage'])
+    assert 'MAP   w!5 -> S1' in capsys.readouterr().out
+    log.write_log('deploy-log', 'record', {'target': 'stage', 'mrs': []})
+    deploys.mark_in_test(env=['stage'])
+    assert 'MAP' not in capsys.readouterr().out   # never only the older record's MRs
 
 
 def test_supervise_intest_retries_due_tasks_by_name(kit_env):

@@ -5,7 +5,7 @@ Heavy tier only (write_supervise_html); incremental: a per-transcript cache keye
 No message bodies kept: titles (the transcript's ai-title, else the first owner prompt) cut to 80 chars.
 Usage: from bossy.lib import session_history as sh; sh.history(now[, dirs, starts]) -> {at, days, sessions, totals}
 Exit codes: none (library).
-Sections: L15-350 parse · L353-471 rows"""
+Sections: L15-351 parse · L354-473 rows"""
 import datetime, glob, json, os, re, shlex
 import os.path as osp
 
@@ -113,6 +113,7 @@ _MODEL = re.compile(r'"model":"([^"]+)"')
 _TITLE = re.compile(r'"aiTitle":"((?:[^"\\]|\\.)*)"')
 _NUM = [re.compile(rf'"{k}":(\d+)') for k in ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens', 'ephemeral_1h_input_tokens')]
 SWEEP_BYTES = 64 * 2 ** 20   # parse budget per sweep: a huge first read spreads over sweeps
+CACHE_WRITE_SEC = 900   # the ~5 MB cache changes every sweep (0.9 GB/day): rewritten at most this often; a skipped write only re-reads
 
 
 def _enc(p):
@@ -459,7 +460,8 @@ def history(now=None, dirs=None, starts=None, cache_file=None, days=14, budget=S
             if out[-1]['kind'] == 'interactive' and not out[-1]['turns'] and scheduled(f):
                 out[-1].update(kind='heartbeat', title='heartbeat (a scheduled task fired in a new session)')
         agents += [agent_row(a, keep[a]) for a in subs.get(f, ()) if a in keep and keep[a]['lt'] >= a_cut]
-    if keep != cache:   # an unchanged cache is not rewritten (disk writes)
+    fresh = budget < 10 ** 12 and left[0] > 0 and osp.isfile(cf) and datetime.datetime.now().timestamp() - osp.getmtime(cf) < CACHE_WRITE_SEC   # a full re-read is always kept
+    if keep != cache and not fresh:   # disk writes: an unchanged or recently written cache is not rewritten
         jsonio.write_atomic(cf, json.dumps(keep, separators=(',', ':')))
     out.sort(key=lambda s: s['last'], reverse=True)
     dk = [(now - datetime.timedelta(days=i)).strftime('%Y-%m-%d') for i in range(days - 1, -1, -1)]

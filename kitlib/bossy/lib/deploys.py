@@ -5,8 +5,8 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (due tasks by name; LIVE NOT IN TEST ACT); the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-305 helpers · L308-670 intest · L673-755 deploy · L758-1160 plan · L1163-1222 run · L1225-1318 restart ·
-  L1321-1761 supervise"""
+Sections: L20-305 helpers · L308-671 intest · L674-756 deploy · L759-1161 plan · L1164-1223 run · L1226-1319 restart ·
+  L1322-1762 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -340,10 +340,11 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             for r in recs:
                 last[r.get('target')] = r
             recent = list(last.values())
-        from_mrs = _uniq([m for r in recent for m in _ls(r.get('mrs'))])
-        if not from_mrs:
+        if not recent:
             print(f"mark-in-test: no deploy record for {', '.join(env)}: nothing to check (deploy record -Env <target> -Mrs <refs> first, or pass -Mrs)")
             return
+        # a record with no MRs (deploy record without -Mrs) hides what it shipped: every promoted task is checked, not the older records' MRs
+        from_mrs = [] if any(not _ls(r.get('mrs')) for r in recent) else _uniq([m for r in recent for m in _ls(r.get('mrs'))])
     if budget_sec < 0:
         budget_sec = max(50, timeout_sec + 30) if (from_mrs or task) else max(240, timeout_sec + 30)
     t0 = time.time()

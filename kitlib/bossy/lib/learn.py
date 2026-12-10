@@ -1,8 +1,8 @@
 """learn: record and inspect signals (the learning log). Lessons are notes: kitbag.py note save | bump | retire | find.
--Show; kitty's tools -Stats and -Fixed <words> -Ref <sha>: the open signals holding <words> are fixed in kit (a retired row each).
-Usage: bossy.py learn -Skill <s> -Kind <k> -Text <t> [-Ref <id>] | -Show [-Last] | -Stats | -Skill <s> -Fixed <words> -Ref <sha>.
-Exit codes: 0 ok · 1 -Fixed matched no open signal or too many · 2 usage.
-Sections: L13-31 record · L34-70 admin · L73-98 verb"""
+-Show; kitty's tools -Stats and -Fixed <text> -Ref <sha>: the one open signal with that exact text (or the only one holding it) is fixed in kit.
+Usage: bossy.py learn -Skill <s> -Kind <k> -Text <t> [-Ref <id>] | -Show [-Last] | -Stats | -Skill <s> -Fixed <text> -Ref <sha>.
+Exit codes: 0 ok · 1 -Fixed matched no open signal or more than one (listed) · 2 usage.
+Sections: L13-31 record · L34-71 admin · L74-99 verb"""
 import json
 import os.path as osp
 
@@ -50,19 +50,20 @@ def _stats(f):
 
 
 def fix_signals(f, skill, words, ref):
-    """learn -Skill <s> -Fixed <words> -Ref <sha>: a retired row per open signal of <s> holding <words> (tidy prep: kit-fixed; seen later: regression)."""
+    """learn -Skill <s> -Fixed <text> -Ref <sha>: a retired row for the one open signal of <s> matching <text> (tidy prep: kit-fixed; seen later: regression)."""
     if not skill:
         print('need -Skill <skill> with -Fixed <words> -Ref <sha>')
         return 2
     sig = _signals(f)
     done = {str(s.get('text')) for s in sig if s.get('kind') == 'retired'}
-    hit = sorted({str(s.get('text')) for s in sig if s.get('skill') == skill and s.get('kind') != 'retired' and words in str(s.get('text') or '')} - done)
+    open_ = sorted({str(s.get('text')) for s in sig if s.get('skill') == skill and s.get('kind') != 'retired'} - done)
+    hit = [t for t in open_ if t == words] or [t for t in open_ if words in t]   # exact text first, else one substring match
     if not hit:
         print(f'-Fixed -Ref: no open {skill} signal holds "{words}" (learn -Show lists them)')
         return 1
     ls = '\n'.join(f'  {t[:100]}' for t in hit)
-    if len(hit) > 5:   # a short word would retire unrelated signals
-        print(f'-Fixed -Ref: "{words}" is in {len(hit)} {skill} signals; use more of its words:\n{ls}')
+    if len(hit) > 1:   # loose words would retire unrelated signals
+        print(f'-Fixed -Ref: "{words}" is in {len(hit)} {skill} signals; pass one whole signal text, once per signal:\n{ls}')
         return 1
     for t in hit:   # the log's own time: later than the signals it retires
         log.write_log('signals', '', {'skill': skill, 'kind': 'retired', 'text': t, 'ref': f'fixed {ref}', 'source': 'learn'})

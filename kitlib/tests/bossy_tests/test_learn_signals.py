@@ -16,3 +16,8 @@ def test_fixed_ref_marks_signals_and_tidy_lists_the_rest(kit_env):
     learn.learn(skill='kitty', kind='friction', text='land slot lapsed while waiting again')
     sig = learn._signals(f)
     assert len(outcomes.regressions([s for s in sig if s.get('text', '').endswith('again')], sig)) == 1
+    learn.learn(skill='kitty', kind='friction', text='wt lease crashed')
+    assert learn.learn(skill='kitty', fixed='crashed', ref='def456') == 1   # two open signals hold it: listed, none retired
+    assert len(learn._signals(f)) == len(sig) + 1
+    assert learn.learn(skill='kitty', fixed='wt lease crashed', ref='def456') == 0   # the exact text wins over the longer one
+    assert [s['text'] for s in learn._signals(f)[-1:]] == ['wt lease crashed']
