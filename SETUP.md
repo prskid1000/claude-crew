@@ -1,6 +1,6 @@
 # Setup: from cloned repos to a working kit
-Sections: L8-22 Basics · L24-35 Steps · L37-57 Interview · L59-75 Summary · L77-108 Layers · L110-128 Presets ·
-  L130-142 Services inventory · L144-156 Org layer · L158-161 Backup and restore of layer 0
+Sections: L8-22 Basics · L24-35 Steps · L37-57 Interview · L59-75 Summary · L77-108 Layers · L110-129 Presets ·
+  L131-143 Services inventory · L145-157 Org layer · L159-162 Backup and restore of layer 0
 
 Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, the fix beside each, never installs or
 logs in) and the way of working (the interview: who, role, mode, then FEATURES.md switches). Every check id below is tested.
@@ -110,7 +110,8 @@ the `docker-desktop` WSL distro: with the services running, `docker desktop star
 ## Presets (`setup -Size`, `kit.example.json` `setup.presets`)
 `-Size` reads RAM, cores, GPU and free disk, picks the preset (RAM < 20 / 28 / 48 GB: machine16 / 24 / 32, else 64) and prints
 current vs recommended; `-Apply` writes `kit.local.json` (backup beside it) and only raises a count while runs are live. Every
-key stays a plain config key; override one by hand, the next `-Size` shows the difference. Lanes are also capped by RAM:
+key stays a plain config key; override one by hand, the next `-Size` shows the difference (kit-tuned ones are off the dashboard
+until changed: `kitbag.py settings explain <key>`). Lanes are also capped by RAM:
 `laneShare` (0.6) x (RAM - `gate.keepFreeGB`) / laned envs / the env's `services[].ramGB` sum.
 
 | Key | machine16 | machine24 | machine32 | machine64 | Source |

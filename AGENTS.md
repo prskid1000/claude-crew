@@ -23,6 +23,8 @@ tokens or API keys here**: test logins only in `skills/pokey/targets.local.json`
   checks or when, never what the output holds or which gate passes; a gap found on one route is fixed on every route.
 - **Understand first** (owner 2026-11-25): before instructing, proposing or changing anything, read the logic, data and docs it
   touches; state what exists in one `Today:` line; a behaviour-changing instruction cites it (briefs: rendered).
+- **Token efficiency** (owner 2026-12-10): fewest model tokens per kit change and daily run: scripts over agents, counts +
+  sidecar over lists, silent hooks, ranges over whole reads, no start growth (lint START-GROWTH); report `kitbag.py cost` before / after.
 
 ## Base tools first (hard rule, owner 2026-12-01)
 Bash only runs programs (builds, tests, kit scripts, git, CLIs): <= 5 commands that change something (ls, cd, echo, git log /

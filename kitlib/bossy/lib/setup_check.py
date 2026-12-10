@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-255 machine+presets · L258-486 check · L489-751 services · L754-947 template · L950-1048 backup"""
+Sections: L17-263 machine+presets · L266-494 check · L497-759 services · L762-956 template · L959-1057 backup"""
 import datetime, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -208,6 +208,13 @@ def set_size_plan(cfg, plan, live):
     return out
 
 
+def log_size_sets(plan, out):
+    """One params-changes line per key the written plan set, who setup (a kit write, never a person's change)."""
+    keys = {x.split()[1] for x in out if x.startswith('set ')}
+    for r in [r for r in plan['rows'] if r['key'] in keys]:
+        log.write_log('params-changes', 'change', {'key': r['key'], 'ctx': 'machine', 'from': r['current'], 'to': r['rec'], 'why': r['why'], 'who': 'setup', 'via': 'setup'})
+
+
 def _row(a, b, c, d):
     return f'{a:<40} {b:<10} {c:<10} {d}'
 
@@ -241,6 +248,7 @@ def setup_size(apply=False, preset='', machine='', json_=False):
     wrote = any(x.startswith('set ') for x in out)
     if wrote:
         write_cfg_file(file, cfg)
+        log_size_sets(plan, out)
     row = next((r for r in plan['rows'] if r['key'].startswith('swarm.config.json')), None)
     sw = osp.join(config.conf().kit, 'skills', 'phoney', 'swarm.config.json')
     if row and _num(row['current']) and row['current'] > row['rec'] and osp.exists(sw):
@@ -887,7 +895,7 @@ def setup_template(from_template, root='', preset='', machine='', apply=False):
     lg = convert_template(t, root, osp.expanduser('~'))
     mc = setup_machine_info(machine)
     plan = size_plan(t, mc, preset)
-    set_size_plan(t, plan, 0)
+    sized = set_size_plan(t, plan, 0)
     print(f"template: {lg['paths']} path(s) rewritten to {root} / {osp.expanduser('~')}")
     print(f"preset: {plan['preset']} ({_s(mc['ramGB'])} GB RAM): {len(plan['rows'])} machine key(s) sized")
     for d in lg['dropped']:
@@ -901,6 +909,7 @@ def setup_template(from_template, root='', preset='', machine='', apply=False):
         print(f'dry run: add -Apply to write {file} (backup next to it)')
         return 0
     write_cfg_file(file, t)
+    log_size_sets(plan, sized)
     print(f'written: {file}')
     stub = jsonio.read_text(stub_src) if stub_src else stub_json
     if stub and not osp.exists(tgt):

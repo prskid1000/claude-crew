@@ -79,6 +79,12 @@ def test_obs_tags(pk, monkeypatch):
     pk.add_obs('idle.graceMinutes', 12, '', 'ok', 10)
     o = [x for x in read_log(['params'], T - dt.timedelta(days=1)) if x.get('event') == 'obs'][-1]
     assert (o['lb'], o['load']['cpu'], o['wake'], bool(o['host'])) == ('busy', 91, 5, True)
+    kit_import_path('bossy')   # an obs site in code: kitbag's PARAM-NOSRC scan sees each call form (collecting = no site)
+    import kitbag
+    src = {'kitlib/x/a.py': "params.add_obs('gate.waitMinutes', 1)\nparams.add_obs(f'gate.kindGB.{k}', 1)\n_add_obs('tidy.windowDays', 1)\n"
+                            "_obs('usage.context.startAim', 1)\nparam_obs('idle.graceMinutes', 1)\n"}
+    left = set(kitbag.param_unmeasured(texts=src))
+    assert not left & {'gate.waitMinutes', 'gate.kindGB.web-build','tidy.windowDays', 'usage.context.startAim', 'idle.graceMinutes'} and 'pool.size' in left
 
 
 def test_window_sketches(pk):

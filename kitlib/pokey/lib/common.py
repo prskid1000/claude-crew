@@ -1,6 +1,6 @@
 """pokey shared helpers: _kit / crafty adapter wrappers (member access, memory gates, test traffic marks, leases, secrets, tracker hooks).
 Each delegates to _kit once implemented or falls back to a local stand-in. Usage: import from pokey.lib modules (no CLI). Exit codes: none (library).
-Sections: L10-35 values · L38-69 machine · L72-87 leases · L90-115 secrets · L118-123 kit commands · L126-258 crafty hooks"""
+Sections: L10-35 values · L38-69 machine · L72-87 leases · L90-115 secrets · L118-123 kit commands · L126-256 crafty hooks"""
 import contextlib, importlib, os, os.path as osp, platform, re, sys
 
 from _kit import paths
@@ -130,7 +130,7 @@ def _hook(name):
 
 
 def kind_prefix(kind):
-    """Return prefix label for a tracker issue kind (tracker.kindPrefixes.<kind>, bugPrefix, or '[Kind]')."""
+    """Return prefix label for a tracker issue kind (tracker.kindPrefixes.<kind>, or '[Kind]': '[Bug]')."""
     if f := _hook('kind_prefix'):
         return f(kind)
     from _kit.config import setting
@@ -138,8 +138,6 @@ def kind_prefix(kind):
     p = mem(kp, kind) if isinstance(kp, dict) else None
     if p:
         return str(p)
-    if str(kind).lower() == 'bug':
-        return str(setting('tracker.bugPrefix', '[Bug]'))
     return f'[{str(kind).lower().title()}]' if kind else ''
 
 

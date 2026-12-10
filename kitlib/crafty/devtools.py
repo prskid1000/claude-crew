@@ -30,8 +30,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L48-91 config · L93-178 run · L181-368 tracker · L371-616 process · L619-689 git host · L692-811 scope · L814-1061 MR ·
-  L1064-1413 merge · L1417-1655 docs · L1658-2000 publish · L2003-2428 testing-doc quality (owner 2026-12-10) ·
-  L2431-2675 artefact verbs · L2678-2690 plugins · L2693-2994 selftest · L2997-3130 CLI
+  L1064-1417 merge · L1421-1659 docs · L1662-2004 publish · L2007-2432 testing-doc quality (owner 2026-12-10) ·
+  L2435-2679 artefact verbs · L2682-2694 plugins · L2697-2998 selftest · L3001-3134 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -511,7 +511,7 @@ def bug_twins(tid, ts):
     mine = {_norm_ref(r) for r in (tr.get(tid) or {}).get('mrs') or []} - {None}
     by_mrs = [o for o, x in tr.items() if o != tid and (s := {_norm_ref(r) for r in (x or {}).get('mrs') or []} - {None}) and s <= mine]
     named = [w for w in re.findall(r'\b[\w-]*\d[\w-]*\b', str((ts.get('cases') or {}).get('tasks') or '')) if w != tid]
-    bp = ((CFG.get('tracker') or {}).get('kindPrefixes') or {}).get('bug') or cfg('tracker.bugPrefix', '[Bug]')
+    bp = bug_prefix()
     out = []
     for o in dict.fromkeys(by_mrs + named):
         x = task(o)
@@ -1235,11 +1235,15 @@ def _mr_task(m, proj, iid):
         (lambda r: r and r[1] == iid and _same_repo(r[0], proj))(_norm_ref(y)) for y in (x or {}).get('mrs') or [])), '')
 
 
+def bug_prefix():
+    """The bug kind's task-name prefix: tracker.kindPrefixes.bug, else [Bug]."""
+    return ((CFG.get('tracker') or {}).get('kindPrefixes') or {}).get('bug') or '[Bug]'
+
+
 def bug_fix_rx():
-    """process.bugFixRx, else a bug-fix branch (tracker.bugBranchRx, else bugBranchPrefix (fix/) or bugfix/), a fix(...): title or the bug kind prefix ([Bug])."""
-    bp = ((CFG.get('tracker') or {}).get('kindPrefixes') or {}).get('bug') or cfg('tracker.bugPrefix', '[Bug]')
-    br = cfg('tracker.bugBranchRx', re.escape(cfg('tracker.bugBranchPrefix', 'fix/')) + '|bugfix/')
-    return re.compile(py_rx(cfg('process.bugFixRx') or (r'(?im)^(?:' + br + r')|^fix(?:\([^)]*\))?!?:|' + re.escape(bp))))
+    """process.bugFixRx, else a bug-fix branch (naming's fix type: naming.branchTypes.fix (fix)/, or bugfix/), a fix(...): title or the bug kind prefix."""
+    br = re.escape(str((cfg('naming.branchTypes') or {}).get('fix') or 'fix') + '/') + '|bugfix/'
+    return re.compile(py_rx(cfg('process.bugFixRx') or (r'(?im)^(?:' + br + r')|^fix(?:\([^)]*\))?!?:|' + re.escape(bug_prefix()))))
 
 
 REPRO = re.compile(r'(?i)\brepro(?:duc\w*|s)?\b')

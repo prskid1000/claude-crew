@@ -433,9 +433,9 @@ def rec(spec_, obs, cur, now_, since=None):
 
 
 # ---- learn: changes, the learn pass, sweeps' observations
-def write_change(key, ctx, from_, to, why, data=None):
-    """Write-KitParamChange: append-only params-changes (learned, pinned, approved, reset) with host + load bucket."""
-    o = {'at': paths.kit_stamp('stored', now()), 'key': key, 'ctx': ctx, 'from': from_, 'to': to, 'why': why, 'host': _host(), 'lb': load_tags().get('lb')}
+def write_change(key, ctx, from_, to, why, data=None, who='learner'):
+    """Write-KitParamChange: append-only params-changes (learned, pinned, approved, reset) with host + load bucket; who: learner | the verb's caller."""
+    o = {'at': paths.kit_stamp('stored', now()), 'key': key, 'ctx': ctx, 'from': from_, 'to': to, 'why': why, 'who': who, 'host': _host(), 'lb': load_tags().get('lb')}
     if data:
         o['data'] = data
     write_log('params-changes', 'change', o)

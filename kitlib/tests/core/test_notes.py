@@ -226,6 +226,10 @@ def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch):
     monkeypatch.setattr(kb, 'start_standing', lambda k: 0)
     monkeypatch.setattr(kb, 'step0_roles', lambda *a: [])
     assert {r: a for r, a, _ in kb.start_rows(k)} == {'devy': 210, 'steppy': 10}   # skill descriptions 10 + CLAUDE.md + AGENTS.md
+    # lint START-GROWTH (owner 2026-12-10): kit-file start tokens over _manifest.caps.start fail until budget --accept records why
+    monkeypatch.setattr(kb, 'manifest', lambda d: {'agents': {'devy': {}, 'steppy': {}}, 'caps': {'start': {'_why': 'x', 'devy': 300, 'steppy': 5}}})
+    monkeypatch.setattr(kb, 'start_local', lambda k: (0, 7))   # local rules: never growth (not the same on every clone)
+    assert kb.start_kit_rows(k) == {'devy': 310, 'steppy': 110} and kb.start_growth(k) == [('devy', 310, 300), ('steppy', 110, 5)]
 
 
 def test_start_local_counts_main_clone_rules_from_a_worktree(tmp_path, monkeypatch):

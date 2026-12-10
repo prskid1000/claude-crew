@@ -47,12 +47,12 @@ def _process_selftest(expect, legacy):
         c = task_of_branch('x/TCK9-y')
         expect(f'branch ids: jira from the vendor idPattern, azure branchRx, tracker.branchRx wins ({j}, {a}, {c})',
                j == ('SHOP-42', '', '/browse/') and a == ('1234', '77') and c == 'TCK9')
-        CFG['tracker'] = {'bugBranchRx': 'hotfix/', 'kindPrefixes': {'bug': '[Defect]'}}
+        CFG['tracker'], CFG['naming'] = {'kindPrefixes': {'bug': '[Defect]'}}, {'branchTypes': {'fix': 'b'}}
         b = bug_fix_rx()
-        expect('bug fix: tracker.bugBranchRx + the bug kind prefix', bool(b.search('hotfix/x')) and not b.search('fix/x') and bool(b.search('[Defect] y')))
-        CFG['tracker'] = {'bugBranchPrefix': 'hotfix/'}
+        expect('bug fix: naming.branchTypes.fix + the bug kind prefix', bool(b.search('b/x')) and bool(b.search('bugfix/x')) and not b.search('fix/x') and bool(b.search('[Defect] y')))
+        CFG.pop('naming'); CFG['tracker'] = {}
         b = bug_fix_rx()
-        expect('bug fix: no bugBranchRx -> the brief prefix tracker.bugBranchPrefix or bugfix/', bool(b.search('hotfix/x')) and bool(b.search('bugfix/x')) and not b.search('fix/x'))
+        expect('bug fix: no branch type -> fix/ or bugfix/', bool(b.search('fix/x')) and bool(b.search('bugfix/x')) and bool(b.search('[Bug] y')))
     finally:
         CFG.clear(); CFG.update(cfg0); g.update(keep)
 

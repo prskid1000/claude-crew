@@ -283,6 +283,36 @@ def test_lifecycle_pick():
     assert 'a.syncEveryMinutes' not in pick(cat, rd, {}, {'a.syncEveryMinutes'}, old, now, 2)['inline']   # changed once: kept
 
 
+# ---- the board property and "changed" (owner 2026-12-10): a person's change only; the kit's own learner and setup writes are no change
+def test_board_and_person_changed():
+    kit_import_path('bossy')
+    import kitbag
+    st = kitbag.plugin('settings')
+    fr = {'board': {'hidden': ['c.map']}}
+    c = lambda k, e=None, sp=None, lr=False: {'key': k, 'entry': e or {}, 'spec': sp, 'learned': lr}
+    assert [st.board_of(x, fr) for x in (c('s.k', {'board': 'hidden'}), c('p.k', sp={'board': 'hidden'}), c('c.map'), c('c.other'), c('l.k', lr=True),
+                                         c('l.shown', sp={'board': 'shown'}, lr=True))] == ['hidden', 'hidden', 'hidden', 'shown', 'hidden', 'shown']   # kit-tuned: hidden by default
+    pc = st.person_changed
+    assert [pc(ly) for ly in ('user', 'org', 'byRepo', 'byKind', 'pinned', 'default', 'learned')] == [True] * 5 + [False] * 2
+    assert [pc('machine', w) for w in ({'who': 'learner'}, {'who': 'setup'}, None, {'who': 'owner-ui'}, {'who': 'cli'})] == [False, False, False, True, True]
+
+
+# ---- plan P6: a kit-tuned key untouched 30+ days gets one cause (tidy prep: counts + sidecar + kitty to-do)
+def test_stale_pick():
+    import datetime as dt
+    kit_import_path('bossy')
+    import kitbag
+    pick = kitbag.plugin('settings').stale_pick
+    now = dt.datetime(2026, 12, 10, tzinfo=dt.timezone.utc)
+    d = lambda n: (now - dt.timedelta(days=n)).isoformat()
+    cat = {k: {'learned': True} for k in ('a.src', 'a.run', 'a.small', 'a.fail', 'a.held', 'a.fresh', 'a.byhand')} | {'a.person': {}, 'a.dead': {'learned': True}}
+    pst = {'a.run': {'_': {'n': 9, 'obs': [[d(40), 1]], 'evalAt': d(1)}}, 'a.small': {'_': {'n': 3, 'obs': [[d(2), 1]], 'evalAt': d(1)}},
+           'a.fail': {'_': {'n': 9, 'obs': [[d(2), 1]], 'evalAt': d(1), 'lastFail': d(3)}}, 'a.held': {'_': {'n': 9, 'obs': [[d(2), 1]], 'evalAt': d(1)}},
+           'a.fresh': {'_': {'n': 0, 'changed': d(5)}}}
+    r = pick(cat, pst, {'a.byhand': {'at': d(3)}}, {'a.src', 'a.fresh', 'a.byhand'}, {'a.dead'}, now)
+    assert r == {'nosrc': ['a.src'], 'norun': ['a.run'], 'learner': ['a.fail', 'a.small'], 'dead': ['a.dead']}   # held, fresh, changed by hand, person-owned: none
+
+
 def test_code_reads_envy_opt_prefix(tmp_path):
     """code_reads: envy's opt('<k>') reads localEnv.<k>, only under kitlib/envy/; a longer name (noopt) or an undotted key is no read."""
     files = {'kitlib/envy/lib/a.py': "x = config.opt('ports.base')\ny = opt(\"lanes.max\")\nz = noopt('no.read') + opt('flat')\n",

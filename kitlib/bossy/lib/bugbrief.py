@@ -3,7 +3,7 @@ debate on a trigger; agents/rechy.md kind debate). Port of lib/bugbrief.py.
   bugbrief -Task <id> [-Agent B-<task>] [-Repos <repo>[@<branch>],..] [-Hints] [-Range] [-Mandate] [-Only <ids>] [-Skip '<id>=<why>; ..'] [-Complex]
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | put -File -Side -Round -Json '{..}'|- (stdin) | ask -File
 Exit codes: 0 ok · 1 REFUSED (a second debate in a run) / failed · 2 usage.
-Sections: L15-147 bugbrief · L150-275 debate"""
+Sections: L15-149 bugbrief · L152-277 debate"""
 import json, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -118,13 +118,15 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
     lanes = config.setting('qa.lanes', None) or {}
     app = any(not k.startswith('_') and str((v or {}).get('kind')) == 'app' for k, v in lanes.items()) if isinstance(lanes, dict) else False
     run_name = f'bugfix-{task}'
+    from crafty.lib import task_items   # the branch from naming.branchFormat (owner: one branch rule), its slug left to the agent
+    branch = re.sub(r'/-+', '/', task_items.naming(['make', 'branch', f'key={task_items.task_key(j)}', 'type=fix', 'slug=slug', f'tag={c.tracker_tag}{task}']))
     md = markdown.format_doc('bug-brief', {   # formats/bug-brief.json
         'name': str(j['name']), 'kit': c.kit, 'url': str(j.get('url') or ''), 'task': task, 'ids': ids, 'origMrs': orig_mrs, 'hints': [str(h) for h in hints or []],
         'runDir': run_item or '', 'guide': f'{osp.dirname(run_item)}/guides/{osp.basename(run_item)}.txt' if run_item else '',
         'checks': [{'id': str(x.get('id')), 'screen': str(x.get('screen') or ''), 'saw': str(x.get('saw') or '')} for x in checks],
         'notHere': [{'id': str(x.get('id')), 'why': skip_why.get(x.get('id'), 'outside -Only')} for x in not_here],
         'repos': rows, 'agent': agent, 'own': {'agent': agent}, 'mig': _has_mig(range_, cfg_repos, brief_repos), 'range': range_, 'slug': agent.lower(),
-        'runName': run_name, 'app': app, 'branch': f"{config.setting('tracker.bugBranchPrefix', 'fix/')}{c.tracker_tag}{task}-<slug>"})
+        'runName': run_name, 'app': app, 'branch': re.sub(r'slug$', '<slug>', branch)})
     out = osp.join(paths.kit_path('briefs', create=True), f'{task}.md')
     with open(out, 'w', encoding='utf-8', newline='') as fh:
         fh.write(f'{md}\n')

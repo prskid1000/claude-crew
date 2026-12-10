@@ -11,7 +11,7 @@
   python -X utf8 kitbag.py faults [next] [--n 3] [--days 7] [--json] · shape <file|-> [--depth 3]   # agents' failed commands -> recurring script-fault items; a JSON file's type tree (kitbag_admin.py)
   python -X utf8 kitbag.py sections [--fix] [<file> ...]   # `Sections: L<start>-<end>` maps by each type's generator (SEC_GEN; lint SECTION-*, HEADER-TYPE)
   python -X utf8 kitbag.py bundle [--check]   # workflows/<name>.js from its sources workflows/<name>/*.js (lint BUNDLE-STALE; kitbag_scaffold.py)
-  python -X utf8 kitbag.py budget [show]   # start tokens per role vs START_CAP (lint START-BUDGET: local and standing rules count too); repo and tests totals (INFO)
+  python -X utf8 kitbag.py budget [show] [--accept "<why>"]   # start tokens per role vs START_CAP (lint START-BUDGET: local and standing rules count too); repo and tests totals (INFO); --accept: the START-GROWTH baseline
   python -X utf8 kitbag.py budget --modes [--json <out>] [--compare <saved>]   # per role x work mode (notes' `when`), the delta against a saved run
   python -X utf8 kitbag.py naming check|next|make|scan|rename ...   # the naming standard: keys, titles, docs, runs, branches (kitbag_naming.py)
   python -X utf8 kitbag.py parity [--json] | parity next [--n 3; 0 = all]   # adapter x verb: native / fallback / gap (lint PARITY; kitlib/crafty/parity.json); next: cells to close first
@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
-  L424-1100 load · L1102-1680 lint · L1682-2021 lint command · L2023-2153 audit · L2155-2216 registry · L2218-2275 runOn ·
-  L2277-2363 tools · L2365-3065 parity · L3067-3326 arch lint · L3328-3469 prose · L3471-3665 code · L3667-3907 sections ·
-  L3909-3959 budget · L3961-4223 migrate · L4225-4367 plugins · L4369-4560 state lint · L4562-4629 main"""
+  L424-1117 load · L1119-1700 lint · L1702-2041 lint command · L2043-2173 audit · L2175-2236 registry · L2238-2295 runOn ·
+  L2297-2383 tools · L2385-3085 parity · L3087-3346 arch lint · L3348-3489 prose · L3491-3685 code · L3687-3927 sections ·
+  L3929-3992 budget · L3994-4256 migrate · L4258-4400 plugins · L4402-4593 state lint · L4595-4662 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -575,6 +575,23 @@ def start_rows(k, over=None):
         omit = frontmatter(k.texts.get(f'agents/{agent}.md', '')).get('omitClaudeMd') == 'true'
         rows.append((agent, descs if omit else always, own))
     return rows
+
+
+def start_kit_rows(k):
+    """{role: start tokens from kit files only}: start_rows less this machine's local files, standing rules and step-0 notes (the same on every clone)."""
+    loc_skills, loc_rules = start_local(k)
+    out = {}
+    for role, always, own in start_rows(k):
+        m = (manifest(k.dir).get('agents') or {}).get(role) or {}
+        omit = frontmatter(k.texts.get(f'agents/{role}.md', '')).get('omitClaudeMd') == 'true'
+        out[role] = always + own - (loc_skills or 0) - (0 if omit else (loc_rules or 0) + start_standing(k)) - note_tokens(k, step0_roles(k, role, m.get('skill') or ''))
+    return out
+
+
+def start_growth(k):
+    """lint START-GROWTH (owner 2026-12-10: no start-token growth): [(role, now, baseline)] over _manifest.caps.start; none set: []."""
+    base = (manifest(k.dir).get('caps') or {}).get('start') or {}
+    return [(r, n, base[r]) for r, n in start_kit_rows(k).items() if isinstance(base.get(r), int) and n > base[r]]
 
 # buildy.js PH: a fresh devy per phase (crafty steps); its notes: the unphased ones + its phase's (note inject --phase; code and local read every phase, ship only its own)
 PHASES = {'devy': {'code': 0, 'local': 5, 'ship': 6}}
@@ -1480,6 +1497,9 @@ def lint(k, g=None, org_terms=None):
         protected_start_lint(k, bad, over, mode)
         if 'ROUTER.md' in k.texts:
             main_start_lint(k, bad, over, mode)
+    for role, n, was in start_growth(k):
+        bad('START-GROWTH', f'agents/{role}.md', f'{role} starts with {n} kit tokens, {n - was} over the baseline {was} (owner 2026-12-10: no start growth): '
+            'trim it, or record why in the change: kitbag.py budget --accept "<why>" (writes _manifest.caps.start)')
     for ghost in phase_sync(k):
         bad('START-BUDGET', 'workflows/buildy.js', f'{ghost}: kitbag.py PHASES names a phase PH no longer prompts ("PHASE <name> "): update PHASES')
     sizes = {f: size_tokens(k.dir, f) for f in counted}
@@ -3022,7 +3042,7 @@ def literal_sites(k):
         hits[f] -= ok
     return {f: sorted(v) for f, v in hits.items() if v}
 
-OBS_SITE = re.compile(r'''(?:Add-KitParam(?:Obs|Elapsed)\s+|param_obs\(f?|\bparamObs\(|\bparam=)["']([\w.]+?)(\$|\{|["'])''')   # paramObs: a node hook's (guard_client.py)
+OBS_SITE = re.compile(r'''(?:Add-KitParam(?:Obs|Elapsed)\s+|param_obs\(f?|\bparamObs\(|\bparam=|(?:\b|_)add_obs\(f?|\b_obs\(f?)["']([\w.]+?)(\$|\{|["'])''')   # paramObs: a node hook's (guard_client.py); add_obs: _kit.params
 
 
 def param_unmeasured(k=None, texts=None):
@@ -3934,12 +3954,25 @@ def budget_modes(k, flags):
 
 def cmd_budget(a):
     """kitbag.py budget [show] [--modes [--json <out>] [--compare <saved json>]]: start tokens per role (always-loaded + own) vs START_CAP,
-    then INFO lines: repo and tests totals; --modes: per role x work mode (a note's `when`), the delta against a saved run."""
-    flags, rest = parse_opts(a, {'--json', '--compare'})
+    then INFO lines: repo and tests totals; --modes: per role x work mode (a note's `when`), the delta against a saved run;
+    --accept "<why>": the kit-file start tokens per role become the START-GROWTH baseline (_manifest.caps.start, a kit worktree)."""
+    flags, rest = parse_opts(a, {'--json', '--compare', '--accept'})
     if rest and rest[0] != 'show':
         print(cmd_budget.__doc__, file=sys.stderr)
         return 2
     k = load(KIT_DIR)
+    if '--accept' in flags:
+        if not str(flags['--accept']).strip() or osp.normcase(osp.abspath(main_clone(KIT_DIR))) == osp.normcase(osp.abspath(KIT_DIR)):
+            print('kitbag budget --accept "<why>": a reason, in a kit worktree (the live clone is read-only)', file=sys.stderr)
+            return 2
+        rows, ex = start_kit_rows(k), osp.join(KIT_DIR, 'kitlib', 'crafty', 'kit.example.json')
+        caps = {**(manifest(KIT_DIR).get('caps') or {}), 'start': {'_why': flags['--accept'], **rows}}
+        text = read(ex)   # the caps line only: the file's layout and line ends stay
+        new_text = re.sub(r'"caps": \{[^{}]*(?:\{[^{}]*\}[^{}]*)?\}', lambda m: '"caps": ' + json.dumps(caps, ensure_ascii=False, separators=(', ', ': ')), text, count=1)
+        with open(ex, 'w', encoding='utf-8', newline='') as fh:
+            fh.write(new_text)
+        print(f'START-GROWTH baseline: {len(rows)} role(s), why: {flags["--accept"]}')
+        return 0
     if ('--json' in flags or '--compare' in flags) and '--modes' not in flags:
         print('kitbag budget: --json / --compare need --modes', file=sys.stderr)
         return 2
@@ -4564,7 +4597,7 @@ def collections_counter(items):
 PROSE_VALUED = {'--kind', '--fit', '--code', '--target'}   # prose's value flags: also its forget hint (kitbag_forget.py)
 ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse', '--all'}, {'--org-terms', '--json'}, True),
   'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds', '--code-only'}, PROSE_VALUED, False),
-  'budget': ({'--modes'}, {'--json', '--compare'}, False), 'migrate': (set(), set(), False), 'sections': ({'--fix'}, set(), False),
+  'budget': ({'--modes'}, {'--json', '--compare', '--accept'}, False), 'migrate': (set(), set(), False), 'sections': ({'--fix'}, set(), False),
   'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click', '--open'}, False), 'parity': ({'--json'}, {'--n'}, False)}
 NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'shape', 'settings', 'doc', 'rules', 'serve', 'tests', 'note')   # positionals: files, verbs or names, never a kit dir
 COMMANDS = {'lint': cmd_lint, 'flow': cmd_flow, 'audit': audit_main, 'prose': cmd_prose, 'budget': cmd_budget, 'migrate': cmd_migrate, 'sections': cmd_sections, 'state': cmd_state, 'ui-check': cmd_ui_check, 'parity': cmd_parity}

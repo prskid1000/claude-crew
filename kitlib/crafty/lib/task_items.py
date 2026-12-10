@@ -1,9 +1,9 @@
 """Task items (port of crafty/lib/task_items.py): naming, the kit table, kind prefixes, task branches, tags; the _kit.tracker
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
-Sections: L20-60 helpers · L63-131 kinds · L134-219 the kit table (dec-60) · L222-415 naming (owner 2026-11-24) ·
-  L418-471 branches · L474-756 tags (kitbag.py naming tags) · L759-944 items · L947-1043 move · L1046-1428 status roles ·
-  L1431-1496 task text · L1499-1515 track lines · L1518-1579 task ids · L1582-1679 order · L1682-1813 files
+Sections: L20-60 helpers · L63-129 kinds · L132-217 the kit table (dec-60) · L220-413 naming (owner 2026-11-24) ·
+  L416-469 branches · L472-754 tags (kitbag.py naming tags) · L757-942 items · L945-1041 move · L1044-1426 status roles ·
+  L1429-1494 task text · L1497-1513 track lines · L1516-1577 task ids · L1580-1677 order · L1680-1811 files
 """
 import contextlib, io, os, os.path as osp, re, sys
 
@@ -60,15 +60,13 @@ def naming_on():
     return bool(_d(setting('naming.areas', None)))
 
 
-# ---- kinds: prefixes and the task template (tracker.kindPrefixes, bugPrefix, taskTemplate)
+# ---- kinds: prefixes and the task template (tracker.kindPrefixes, taskTemplate)
 def kind_prefix(kind):
-    """Return title prefix for issue kind (e.g. '[Feature]' or tracker.bugPrefix for bugs)."""
+    """Return title prefix for issue kind: tracker.kindPrefixes.<kind>, else [Kind] (e.g. '[Feature]', '[Bug]')."""
     kp = _d(setting('tracker.kindPrefixes', None))
     p = next((_s(v) for k, v in kp.items() if k.lower() == _s(kind).lower()), '')
     if p:
         return p
-    if _s(kind).lower() == 'bug':
-        return _s(setting('tracker.bugPrefix', '[Bug]'))
     return f'[{_title(_s(kind).lower())}]' if kind else ''
 
 

@@ -7,7 +7,7 @@ Sections: L14-24 How to set a switch · L26-65 Map · L67-77 Coordination · L79
 Every kit switch, behaviour and adapter choice, by area.
 - **In scope:** on/off and modes keys, adapter and mode choices (`*.type`, `*.mode`, `*.trigger`, `*.store`, `*.tool`).
 - **Out of scope, by category:** numbers (timeouts, caps, sizes, thresholds) and every
-  `params.registry.json` key: the kit tunes those itself (`bossy.py param show`).
+  `params.registry.json` key: kit-tuned, hidden until changed (`bossy.py param show`).
 - **Check:** lint `SET-FEATURE`: each switch has a "Switches" row, each row a setting.
 - Config details: `skills/crafty/references/configuration.md`.
 

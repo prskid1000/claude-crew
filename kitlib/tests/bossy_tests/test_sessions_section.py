@@ -41,7 +41,7 @@ def test_perf_per_day_and_tuning_split(kit_env):
          'stats': {'params': [
              {'key': 'supervise.heartbeatMinutes', 'ctx': '_', 'value': 15, 'default': 15, 'source': 'default'},
              {'key': 'supervise.stuckMinutes', 'ctx': 'repo|D:/Codebase/a/b', 'value': [1, 2], 'default': 30, 'source': 'config · kit.local.json', 'changed': '2026-12-06T12:00:00Z'},
-             {'key': 'gate.keepFreeGB', 'ctx': 'D:/Codebase/c', 'value': 8, 'default': 6, 'source': 'learned', 'learned': '7d'},
+             {'key': 'gate.keepFreeGB', 'ctx': 'D:/Codebase/c', 'value': 8, 'default': 6, 'source': 'learned', 'learned': '7d', 'changed': '2026-12-06T11:00:00Z', 'why': 'p90 up'},
              {'key': 'custom.shadowKey', 'ctx': 'agent', 'value': 5, 'default': 5, 'source': 'shadow', 'learned': 'cand'},
          ], 'paramDays': [
              {'key': 'supervise.heartbeatMinutes', 'ctx': 'repo|D:/a/b/c', 'cur': 15, 'lf': 10, 'n': 4, 'last': '2026-12-06T12:00:00Z',
@@ -50,11 +50,28 @@ def test_perf_per_day_and_tuning_split(kit_env):
     pt = sr.format_supervise_html(j, parts=True)
     assert pt['names'] == ['head', 'flags', 'runs', 'machine', 'trends', 'tuning']
     assert 'perf' not in pt['secs'] and 'id=sec-trends' in pt['secs']['trends'] and 'Performance' in pt['secs']['trends']
-    tun = pt['secs']['tuning']
-    assert 'id=sec-tuning' in tun and 'id=sec-param-day' in tun and 'Settings' in tun and 'supervise.heartbeatMinutes' in tun and '[1,2]' in tun
+    tun = pt['secs']['tuning']   # one file: Tuning (the learner's changes) + Settings (key · day and the tiles, folds merged as subheads)
+    assert 'id=sec-tuning' in tun and 'id=sec-settings' in tun and "class=mfh data-sub=param-day" in tun and 'supervise.heartbeatMinutes' in tun and '[1,2]' in tun
     assert dl.section_dupes(pt['secs']) == []
-    body, copy_btn, _ = sr._tuning_html(sr.page_helpers(j), j['stats'])
+    lrn, body, copy_btn, _, n_lrn, _ = sr._tuning_html(sr.page_helpers(j), j['stats'])
+    assert n_lrn == 1 and 'gate.keepFreeGB' in lrn and 'p90 up' in lrn and 'supervise.stuckMinutes' not in lrn   # a config change is no learner change
     assert 'Changed key' in body and 'copy as TSV' in copy_btn
+
+
+def test_settings_board_and_merged_folds(kit_env):
+    """Owner 2026-12-10: a hidden key shows only once a person changed it or it needs a word; a group left empty gets no tile;
+    a section of one sub fold unwraps it, adjacent sub folds become one body with subheads."""
+    from bossy.lib import supervise_resources as sr
+    assert [sr.board_shown(r) for r in ({}, {'bh': 1}, {'bh': 1, 'c': 'b'}, {'bh': 1, 's': ['changed']}, {'bh': 1, 's': ['learned']})] == [True, False, True, True, False]
+    rows = [{'k': 'audit.a', 'v': 1, 'bh': 1}, {'k': 'audit.b', 'v': 2, 'bh': 1}, {'k': 'pool.size', 'v': 3, 'bh': 1, 's': ['changed']}, {'k': 'misc.flag', 'v': True}]
+    j = {'at': '2026-12-06T16:00:00', 'next': '', 'flags': [], 'agents': [], 'sessions': [], 'shells': [], 'stats': {'params': [], 'setx': {'rows': rows}}}
+    _, body, _, _, _, n_keys = sr._tuning_html(sr.page_helpers(j), j['stats'])
+    assert n_keys == 2 and 'id=tg-pool' in body and 'id=tg-misc' in body and 'id=tg-audit' not in body
+    fold = lambda i, body: f"<details class='sec sub' id=sec-{i}><summary><h3>{i}</h3><span class=cnt>(2)</span></summary><div class=bd>{body}</div></details>"
+    assert sr.merge_folds(fold('a', '<p>x</p>')) == ('<p>x</p>', '<span class=cnt>(2)</span>')
+    merged, tail = sr.merge_folds(fold('a', '<p>x</p>') + '\n' + fold('b', '<details><summary>in</summary>y</details>'))
+    assert tail == '' and merged.count('class=mfh') == 2 and '<details><summary>in</summary>y</details>' in merged
+    assert sr.merge_folds('<p>lead</p>' + fold('a', 'x')) == ('<p>lead</p>' + fold('a', 'x'), '')   # other content beside: kept as is
 
 
 def test_machine_group_rollups_and_single_other_procs(kit_env):

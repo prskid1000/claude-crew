@@ -3,6 +3,7 @@ settings one", facets and a control per type).
 
   python -X utf8 kitlib/bossy/kitbag.py settings list [--where <facet>=<v>,<v>]... [--q "<words>"] [--group <g>] [--changed] [--kind <k>] [--repo <r>] [--json]
   python -X utf8 kitlib/bossy/kitbag.py settings facets [--json]   # counts per facet; dead (unread params) and duplicate (two registries) candidates
+  python -X utf8 kitlib/bossy/kitbag.py settings stale [--json]   # kit-tuned keys untouched 30+ d by cause (tidy prep: one digest line + sidecar)
   python -X utf8 kitlib/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json]   # each layer's value and the winner (any config key)
   python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED, SET-NEEDS, SET-FEATURE, SET-DEFAULT, SET-UNIT, NAME-LEGACY, NAME-DUP-HELPER (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
   python -X utf8 kitlib/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--level user|machine|org|project|kit] [--decision <id>] [--why "<text>"]
@@ -12,7 +13,7 @@ settings one", facets and a control per type).
   python -X utf8 kitlib/bossy/kitbag.py settings open           # prints where to edit (the dashboard's URL)
 
 Keys: every entry of steps.registry.json, params.registry.json and kit.example.json (steps.registry.json _facets: maps, ordered,
-skip). Facets: audience and kind (_facets rules, lint STEP-META), layer (each layer setting it; the winner), class, state (changed,
+skip). Facets: audience and kind (_facets rules, lint STEP-META), layer (each layer setting it; the winner), class, board (hidden: off the dashboard unless changed or class b / c), state (changed: by a person,
 week, locked, unused, duplicate, secret, learned, collecting: no measurement yet or under 5 observations; a learned key's doc: rule,
 source, window, clamp); a control per type (control_of; an entry's own `control` must fit its type).
 set / reset validate (modes, type, range, port, URL, a machine-layer path exists) and refuse class c, an org-locked key and a
@@ -27,9 +28,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L46-343 catalog · L346-454 audit · L457-539 features · L542-608 naming · L611-765 noread ·
-  L768-819 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L822-964 rows · L967-1024 check ·
-  L1027-1184 write · L1187-1486 edits
+Sections: L47-345 catalog · L348-456 audit · L459-541 features · L544-610 naming · L613-767 noread ·
+  L770-864 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L867-1021 rows · L1024-1081 check ·
+  L1084-1241 write · L1244-1547 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -54,6 +55,7 @@ FACETS = ('audience', 'kind', 'layer', 'class', 'state')
 WRITE_LEVELS = ('user', 'machine', 'org', 'project', 'kit')   # notes' level words (notes-design.md section 1); project = org byRepo
 SHARED_LEVELS = ('org', 'project', 'kit')   # committed files: no person-keyed key
 UNLOCKED_LEVELS = ('org', 'kit')   # an org lock binds the rest (step_resolve drops byRepo values under a lock)
+KIT_WRITERS = ('learner', 'setup')   # params-changes who of the kit's own writes: never a person's change
 
 
 def facet_rules(kit=None):
@@ -819,6 +821,49 @@ def lifecycle(kit=None, now=None):
     return lifecycle_pick(cat, readers, sets, set(last_changes()), first, now or datetime.datetime.now(datetime.timezone.utc), months)
 
 
+# plan P6 (tidy prep, pure script): a kit-tuned key collecting, never learned or untouched 30+ days -> one cause; fix: kitty to-do
+STALE_CAUSES = {'nosrc': ('no data source', 'wire a source: params.add_obs at the code that measures it'),
+                'norun': ('code path never runs', ''),   # a path this machine never takes (no such build): no fix
+                'learner': ('learner errors or small sample', 'fix the learner or its sample (bossy.py param show)'),
+                'dead': ('dead', 'remove the key: registry, sample and desc rows')}
+
+
+def _when(s):
+    try:
+        t = datetime.datetime.fromisoformat(str(s).replace('Z', '+00:00'))
+        return t if t.tzinfo else t.astimezone()
+    except ValueError:
+        return None
+
+
+def stale_pick(cat, pst, last, nosrc, dead, now, days=30):
+    """{cause: [keys]} over learned keys: no person or learner change for days -> nosrc (no obs site, n 0) | norun (no
+    observation in days) | learner (a failure, under 5 observations or no evaluation in days); dead = no code names it."""
+    old = lambda ts: not [t for t in ts if t and (now - t).days < days]
+    out = {c: [] for c in STALE_CAUSES}
+    for key in sorted(cat):
+        if key in dead:
+            out['dead'].append(key)
+            continue
+        cx = [e for e in (pst.get(key) or {}).values() if isinstance(e, dict)]
+        if not cat[key].get('learned') or not old([_when(e.get('changed')) for e in cx] + [_when((last.get(key) or {}).get('at'))]):
+            continue
+        n = sum(int(e.get('n') or 0) for e in cx)
+        obs = [_when(o[0]) for e in cx for o in (e.get('obs') or [])[-1:] if o]
+        cause = ('nosrc' if key in nosrc and not n else 'norun' if not n or old(obs)
+                 else 'learner' if n < 5 or not old([_when(e.get('lastFail')) for e in cx]) or old([_when(e.get('evalAt')) for e in cx]) else '')
+        if cause:
+            out[cause].append(key)
+    return out
+
+
+def stale(days=30, now=None):
+    """stale_pick on this kit's catalog, param state, change log and code scan."""
+    dead, dup = candidates()
+    return stale_pick(catalog(), (load_json(kit_path('param-state'))[0] or {}).get('byKey') or {}, last_changes(), _CAND.get(KIT_DIR + '|nosrc', set()),
+                      set(dead) | set(dup), now or datetime.datetime.now(datetime.timezone.utc), days)
+
+
 # ---- rows: each key's value through the layers, its facets, state, control and save layer (dashboard + settings list)
 def layer_file(layer, kit=None):
     """The file a level writes: machine = kit.local.json, user = kit.personal.local.json (main clone's), org / project = org/kit.org.json,
@@ -923,9 +968,9 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
             continue
         head = src.split(' ')[0]
         layer = {'kind': 'byKind', 'repo': 'byRepo', 'clamp': 'default'}.get(head, head)
-        secret = bool(c['entry'].get('secret') or SECRET.search(key))
+        secret = bool(c['entry'].get('secret') or (c['origin'] != 'step' and SECRET.search(key)))   # a step names its secret (steps.policy.precheck.SECRET is a check)
         aud, knd = facets_of(c, fr)
-        state = [s for s, on in (('changed', layer != 'default'), ('week', key in week), ('locked', bool(lock)), ('unused', key in dead),
+        state = [s for s, on in (('changed', person_changed(layer, last.get(key))), ('week', key in week), ('locked', bool(lock)), ('unused', key in dead),
                                  ('duplicate', key in dup), ('secret', secret), ('learned', bool(c.get('learned'))), ('collecting', key in collecting)) if on]
         odd = value is not None and c['base'] in ('list', 'map', 'number', 'boolean', 'string') and _base(value) != c['base']   # holdMerge: true over a list
         ctl = 'locked' if cls == 'c' or lock or secret else 'json' if odd else control_of(c, fr, knd, value)
@@ -935,8 +980,20 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
                     'audience': aud, 'kind': knd, 'state': state, 'control': ctl, 'doc': c['doc'], 'desc': c['desc'], 'desc_entry': c.get('desc_entry', ''), 'learn': learn_text(c, layer), 'off': (c['entry'].get('off') or {}).get('say', ''),
                     'locked': lock or ('class c (fixed)' if cls == 'c' else 'a secret: never shown or written here' if secret else ''), 'secret': secret,
                     'target': layer if layer in ('user', 'machine') else 'machine' if aud == 'machine' else 'user',
-                    'last': last.get(key), 'needs': c['needs'], 'reads': c['reads'], 'dup': dup.get(key)})
+                    'last': last.get(key), 'needs': c['needs'], 'reads': c['reads'], 'dup': dup.get(key), 'board': board_of(c, fr)})
     return out
+
+
+def person_changed(layer, last=None):
+    """A person set it: a person's layer, or the machine layer whose last change line is no learner's or setup's (who)."""
+    return layer not in ('default', 'learned') and (layer != 'machine' or (last or {}).get('who') not in (None, '', *KIT_WRITERS))
+
+
+def board_of(c, fr):
+    """'hidden' | 'shown' (owner 2026-12-10): the step entry's board, a param spec's board=, else hidden for a kit-tuned (learned) key or
+    one in _facets.board.hidden (config keys), else shown."""
+    return c['entry'].get('board') or (c.get('spec') or {}).get('board') or \
+        ('hidden' if c.get('learned') or c['key'] in ((fr.get('board') or {}).get('hidden') or []) else 'shown')
 
 
 def match(row, want):
@@ -1306,7 +1363,7 @@ def dash_payload(now=None):
         row = {'k': r['key'], 'v': r['value'], 'd': r['default'], **{k: v for k, v in (
             ('ly', r['layer']), ('lys', r['layers']), ('c', r['class']), ('a', r['audience']), ('kd', r['kind']), ('s', r['state']), ('ct', r['control']),
             ('b', r['base']), ('m', r['modes']), ('mn', r['min']), ('mx', r['max']), ('u', r['unit']), ('lk', r['locked']), ('t', r['target']),
-            ('doc', (r['doc'] or '')[:200]), ('ds', r['desc']), ('lr', r['learn']), ('rule', _rule(sp)), ('lt', (r['last'] or {}).get('at'))) if v not in (None, '', [])}}
+            ('doc', (r['doc'] or '')[:200]), ('ds', r['desc']), ('lr', r['learn']), ('rule', _rule(sp)), ('lt', (r['last'] or {}).get('at')), ('bh', 1 if r['board'] == 'hidden' else None)) if v not in (None, '', [])}}
         rs.append(row)
         if r['base'] == 'map' and not r['secret']:   # owner 2026-12-02: a map = a header row (its entry count) + one editable row per entry
             ents = map_rows(row, ly, last, r['desc_entry'])
@@ -1338,7 +1395,7 @@ def map_rows(row, ly, last=None, desc_entry=''):
             lk = row.get('lk') or (org_locks.get(k) and f'locked by the org ({org_locks[k]})') or ('its name has a dot: edit the map in the layer file' if any('.' in x for x in p) else '')
             if SECRET.search(k):   # a secret entry: never shown
                 val, de, lk = ('(set)' if val not in (None, '') else ''), None, 'a secret: never shown or written here'
-            st = [s for s in row.get('s') or [] if s not in ('changed', 'week')] + (['changed'] if sets else []) + (['week'] if k in week else [])
+            st = [s for s in row.get('s') or [] if s not in ('changed', 'week')] + (['changed'] if sets and person_changed(sets[-1], last.get(k)) else []) + (['week'] if k in week else [])
             out.append({'k': k, 'p': key, 'e': ' · '.join(p), 'v': val, 'd': de, 'b': b, 'ct': ct, 'ly': sets[-1] if sets else 'default', 'lys': sets or ['default'],
                         **{x: row[x] for x in ('c', 'a', 'kd', 't', 'ds', 'u') if x in row}, **{x: y for x, y in (('ds', desc_entry.replace('{entry}', ' · '.join(p))), ('lr', row.get('lr') if str(row.get('lr')).startswith('Learned')
                                                  else f'Fixed: set by hand (not learned); now from {LAYER_WORDS[sets[-1] if sets else "default"]}'), ('s', st), ('lk', lk), ('lt', (last.get(k) or {}).get('at'))) if y}})
@@ -1452,6 +1509,10 @@ def cmd_settings(argv):
                         + [f'merge {a} + {b}: same type, unit and default -> one key (or a per-use map), _renamed for the other' for a, b in lc['merge']]
                         + [f'inline {k}: never set or changed over the window -> a constant at its reader' for k in lc['inline'][:30]]
                         + ([f'... {len(lc["inline"]) - 30} more inline (--json)'] if len(lc['inline']) > 30 else [])))
+        return 0
+    if verb == 'stale':   # tidy prep: --json; by hand: one count line per cause
+        st = stale()
+        print(json.dumps({'causes': st, 'labels': STALE_CAUSES}) if '--json' in rest else '\n'.join(f'{STALE_CAUSES[c][0]}: {len(k)}' for c, k in st.items()))
         return 0
     if verb == 'explain' and pos:
         near = unknown_key(pos[0]) if all(cfg_at(v, pos[0]) is None for _, v in config_layers(KIT_DIR)) else None

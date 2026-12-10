@@ -1405,6 +1405,25 @@ def digest_file(folder, t0):
     return osp.join(folder, f"{task_items.new_name('digest', '', folder)}.md")   # digest, a tie digest-2
 
 
+def stale_line(stl, sidecar, dry_run, py):
+    """plan P6 (owner: counts + sidecar, never a key list): one digest line of counts per cause, the keys in a sidecar tsv, one kitty
+    to-do item per fixable cause (once per code); [] when no key is stale."""
+    labels, hit = stl.get('labels') or {}, {c: k for c, k in (stl.get('causes') or {}).items() if k}
+    if not hit:
+        return []
+    word = lambda c: (labels.get(c) or [c, ''])[0]
+    if not dry_run:
+        with open(sidecar, 'w', encoding='utf-8', newline='\n') as fh:
+            fh.write(''.join(f'{word(c)}\t{k}\n' for c, ks in hit.items() for k in ks))
+        td = osp.join(paths.kit_path('agents', create=True), 'kitty', 'kit-settings-stale.md')
+        os.makedirs(osp.dirname(td), exist_ok=True)
+        have = jsonio.read_text(td) if osp.isfile(td) else ''
+        for c, ks in hit.items():
+            if (labels.get(c) or ['', ''])[1] and f' stale-{c} · ' not in have:
+                py(['state', 'todo', 'add', td, f'stale-{c}', f'{len(ks)} kit-tuned key(s), {word(c)}: {labels[c][1]}', sidecar])
+    return [f"stale settings (30 d): {' · '.join(f'{word(c)} {len(k)}' for c, k in hit.items())} -> {sidecar}"]
+
+
 def _mr_repo(m):
     """The repo leaf of an MR ref (shop-web!12, org/shop-api#3) or MR / PR URL ('' = none)."""
     x = re.match(r'^([\w./-]+?)[!#]\d+$', _s(m)) or re.search(r'https?://[^/]+/(.+?)/(?:-/)?(?:merge_requests|pull)/\d+', _s(m))
@@ -1573,6 +1592,10 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
         sl = py(['settings', 'lifecycle'])   # plan 5c: settings to delete, merge or inline; merge / inline need the owner's yes
     except Exception:
         sl = []
+    try:
+        stl = json.loads((py(['settings', 'stale', '--json']) or ['{}'])[-1])   # plan P6: kit-tuned keys untouched 30+ d, by cause
+    except Exception:
+        stl = {}
     sig = []
     for l in _signal_lines():
         try:
@@ -1668,7 +1691,11 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
          + [f"QA {osp.basename(x)}{_s(process_gates.qa_run_gap(x))}" for x in reversed(qa)], 40)
     audit = _list(kit_admin.health_lines_audit())   # Get-KitHealthLinesAudit only (area bossy)
     lint_l = f"lint (supervise sweep, {_s(uk.get('at'))}): {_cut(' | '.join(_list(uk.get('lint'))), 400)}" if uk else 'lint: not run yet (the supervise sweep runs it every lint.sweepHours)'
-    part('Upkeep (no LLM)', [f"{s['step']}: {s['state']}{': ' + _cut(' | '.join(s['out']), 400) if s['out'] else ''}" for s in steps] + [lint_l] + audit, delta=True)
+    try:
+        stale = stale_line(stl, file[:-3] + '-stale.tsv', dry_run, py)
+    except (OSError, ValueError, KeyError, TypeError) as ex:   # the digest still writes
+        stale = [f'stale settings: skipped ({ex})']
+    part('Upkeep (no LLM)', [f"{s['step']}: {s['state']}{': ' + _cut(' | '.join(s['out']), 400) if s['out'] else ''}" for s in steps] + [lint_l] + audit + stale, delta=True)
     with open(file, 'w', encoding='utf-8', newline='') as fh:
         fh.write('\n'.join(d) + '\n')
     if not dry_run:   # every line of every section, for the next digest's delta and the judge's lookups
@@ -2721,7 +2748,7 @@ def param_verb(action, key='', value='', context='', json_=False):
         to = float(value) if action == 'pin' else None
         s['history'] = (_list(s.get('history')) + [{'at': stamp_now, 'key': key, 'ctx': cx, 'from': None, 'to': to, 'why': why}])[-200:]
         jsonio.write_atomic(file, _compact(s))
-        params.write_change(key, cx, None, to, why)
+        params.write_change(key, cx, None, to, why, who=log.who().get('agent') or 'cli')
     return f"param {key}{f' [{context}]' if context else ''}: {action}{f' {value}' if action == 'pin' else ''} done"
 
 

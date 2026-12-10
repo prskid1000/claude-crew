@@ -10,8 +10,8 @@ Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html t
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
 Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1041 supervise · L1044-1473 shells ·
-  L1476-2493 page · L2496-2599 release · L2602-2641 lines · L2644-2787 cleanup · L2790-2912 launch · L2915-3187 pause ·
-  L3190-3229 origin · L3232-3529 page assets
+  L1476-2535 page · L2538-2641 release · L2644-2683 lines · L2686-2829 cleanup · L2832-2954 launch · L2957-3229 pause ·
+  L3232-3271 origin · L3274-3571 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -1877,7 +1877,8 @@ def page_helpers(j, only=()):
                 f"{'' if none else f'<div class=bd>{inner}</div>'}</details>")
 
     def section(id_, title, count, inner, open=False, extra=''):
-        return fold(id_, title, count, inner, open=open, tag='h2', cls='top', extra=extra)
+        inner, tail = merge_folds(ps(inner))
+        return fold(id_, title, count, inner, open=open, tag='h2', cls='top', extra=tail + extra)
 
     def table(cols, rows):
         rs = list(rows or [])
@@ -2223,7 +2224,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
                     f"<span><span class=sup-k>beat</span> <span class=sup-v>{when(sup.get('beat'))}</span></span>{ram}</span></div>")
     sx_p, tun_body, tun_copy = {'json': None, 'keys': None}, '', ''
     if want('tuning') or want('head'):
-        tun_body, tun_copy, sx_p = _tuning_html(h, st)
+        tun_body, set_body, tun_copy, sx_p, n_lrn, n_keys = _tuning_html(h, st)
     css = PAGE_CSS + ss.STATS_CSS
     fav = f"<link rel=icon href='data:image/svg+xml,{urllib.parse.quote(mark, safe='-_.~')}'>" if mark else ''
     title = f"Supervisor {at.strftime('%H:%M')}" + (f' · {n_act} ACT' if n_act else '')
@@ -2233,7 +2234,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     head_sec = (f"<div class=meta><span id=age class=chip title='Last sweep {at.strftime('%Y-%m-%d %H:%M')} (times: UTC{io[-6:]})' data-at='{io}' data-next='{e(next_min)}'></span>"
                 f"<span id=nx title='{e(j.get('next'))}' data-due='{due_at}' data-dn='{e(due_min)}' data-tail='{e(nx_tail)}'>next {due_at}</span>"
                 f"<span id=lvs class=chip data-rs='{rnd(num(ss.param('dashboard.keepAliveSec')))}' hidden></span></div>"
-                f"<nav class=jl aria-label='Sections'>{''.join(f'<a href={chr(39)}#sec-{a}{chr(39)}>{b}</a>' for a, b in (('flags', 'Flags'), ('runs', 'Runs'), ('machine', 'Machine'), ('trends', 'Performance'), ('tuning', 'Tuning')))}"
+                f"<nav class=jl aria-label='Sections'>{''.join(f'<a href={chr(39)}#sec-{a}{chr(39)}>{b}</a>' for a, b in (('flags', 'Flags'), ('runs', 'Runs'), ('machine', 'Machine'), ('trends', 'Performance'), ('tuning', 'Tuning'), ('settings', 'Settings')))}"
                 f"<span class='chip lv ACT'>{n_act} ACT</span><span class='chip lv WATCH'>{n_watch} WATCH</span></nav><span id=kc-title hidden>{e(title)}</span>{ps(sx_p.get('keys'))}")
     tbar = ("<div class=sp></div>"
             "<div class=tb><input id=q type=search placeholder='Filter  ( / )' aria-label='Filter the page'><button id=ar class=ib type=button aria-pressed=true aria-label='Auto-refresh on each new sweep' title='Auto-refresh on each new sweep'>"
@@ -2290,7 +2291,8 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     if want('trends'):
         secs['trends'] = section('trends', 'Performance', '', ps(trends), extra=as_of)
     if want('tuning'):
-        secs['tuning'] = section('tuning', 'Tuning', '', ps(tun_body), extra=tun_copy + as_of)
+        secs['tuning'] = (section('tuning', 'Tuning', n_lrn, ps(tun_body), extra=as_of)   # one section file: Settings rides with Tuning
+                          + section('settings', 'Settings', n_keys, ps(set_body), extra=tun_copy + as_of))
     secs = {k: ss.label_case(v) for k, v in secs.items()}
     lay = ss.label_case(f'{brand}<!--kc:head-->{tbar}<main class=wrap><!--kc:flags--><!--kc:runs--><!--kc:machine--><!--kc:trends--><!--kc:tuning-->'
                         + '<p id=nm class=empty hidden>No match.</p></main>')
@@ -2307,7 +2309,8 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
 
 
 def _tuning_html(h, st):
-    """Build Tuning body HTML (Changed key · day + Settings tiles/table), TSV button, and settings_edit header parts -> `(body_html, copy_btn, sx_p)`."""
+    """Build the Tuning body (the learner's changes) and the Settings body (Changed key · day + tiles of the board's keys), TSV button,
+    settings_edit header parts -> `(tuning_html, settings_html, copy_btn, sx_p, n_learned, n_keys)`."""
     from bossy.lib import supervise_stats as ss
     from bossy.lib.usage import legend
     e, ps, at, fold, dt, num = h.e, ss.ps, h.at, h.fold, ss.dt, ss.num
@@ -2366,6 +2369,8 @@ def _tuning_html(h, st):
             has_src = isinstance(sv, dict) and 'source' in sv
             tun.append({'key': sk, 'ctx': '', 'val': tv(sv.get('value') if has_src else sv), 'dflt': tv(sv.get('default')) if has_src else '',
                         'src': t_src(ps(sv.get('source')), '', sv.get('default')) if has_src else '', 'chg': '', 'why': ''})
+    learned = [r for r in tun if r.get('c7') and r.get('src', '').lower().startswith(('learned', 'shadow'))]   # the Tuning table: the learner's own changes
+    tun = [r for r in tun if board_shown(sx_r.get(r['key']))]   # a group left with no key gets no tile (_group below)
     is_num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
     pv = lambda v: 'default' if v is None or ps(v) == '' else ss.fnum(v, '0.##') if is_num(v) else tv(v)
     pvc = lambda v: ss.compact_num(v) if is_num(v) and abs(v) >= 1e4 else pv(v)   # a cell: 154k (the tooltip keeps the full value)
@@ -2466,12 +2471,49 @@ def _tuning_html(h, st):
                    'again or Esc closes · Expand all = every group as a list · tap a table header to sort · chips filter')
     t_tsv = "key\twhat it does\thow it's learned\tscope\tpath\tvalue\tdefault\tsource\tchanged · from → to\twhy"   # header only: the page JS reads the rows from the tables
     t_copy = f"<button type=button class='chip tsv' data-tsv='{e(t_tsv)}' title='the {len(tun)} rows as tab-separated text'>copy as TSV</button>"
-    t_set = fold('settings', 'Settings', '' if tun else 0, f"{tg_bar}{ps(sx_p.get('chips'))}{ps(sx_p.get('note'))}<div class=tgs data-mk=params-now>{''.join(tun_g)}</div>{t_leg}", cls='sub')
+    t_set = fold('set-keys', 'Keys', '' if tun else 0, f"{tg_bar}{ps(sx_p.get('chips'))}{ps(sx_p.get('note'))}<div class=tgs data-mk=params-now>{''.join(tun_g)}</div>{t_leg}", cls='sub')
     pdh = ''
     if drift:
         pdh = fold('param-day', 'Changed key · day', len(pd), f"<div class=pdk data-mk=param-day>{drift}</div>" + legend("<i class='lgk pu'></i>up <i class='lgk pw'></i>down · →default = reset",
                                                                                                                              'now = the value today · hover a row for the full key, scope and why'), cls='sub')
-    return pdh + t_set, t_copy, sx_p
+    lrn = sorted(learned, key=lambda r: ps(r.get('chgAt')), reverse=True)
+    t_lrn = h.table(['key', 'from → to', 'when', '~why'], [[ps(r['key']) + (f" [{ps(r['ctx'])}]" if r.get('ctx') else ''),
+                                                           pd_last.get(f"{ps(r['key'])}|{ps(r.get('ctx'))}".lower()) or f"→ {ps(r.get('val'))}", ps(r.get('chg')), ps(r.get('why'))] for r in lrn])
+    return t_lrn, pdh + t_set, t_copy, sx_p, len(lrn), n_keys
+
+
+def board_shown(row):
+    """A Settings key on the board (owner 2026-12-10): board shown, or a person changed it, or it needs a word (class b, c)."""
+    row = row or {}
+    return not row.get('bh') or row.get('c') in ('b', 'c') or 'changed' in (row.get('s') or [])
+
+
+_SUB_FOLD = re.compile(r"<details class='sec sub[^']*' id=sec-([\w-]+)(?: open)?><summary><h3>(.*?)</h3>(.*?)</summary>(?:<div class=bd>(.*)</div>)?</details>", re.S)
+
+
+def merge_folds(inner):
+    """A section body of sub folds only (owner 2026-12-10, page-wide): one fold -> its body (its count and extra -> the section summary);
+    2+ adjacent folds -> one body, each a subhead + body. -> (inner, summary tail)."""
+    segs, depth, start, last = [], 0, 0, 0
+    for m in re.finditer(r'<details\b|</details>', inner):
+        if m.group() != '</details>':
+            if not depth:
+                segs.append(inner[last:m.start()])
+                start = m.start()
+            depth += 1
+        elif depth:
+            depth -= 1
+            if not depth:
+                segs.append(inner[start:m.end()])
+                last = m.end()
+    segs.append(inner[last:])
+    folds = [s for s in segs if s.startswith('<details')]
+    subs = [_SUB_FOLD.fullmatch(s) for s in folds]
+    if depth or not subs or not all(subs) or any(s.strip() for s in segs if not s.startswith('<details')):
+        return inner, ''
+    if len(subs) == 1:
+        return subs[0].group(4) or '', subs[0].group(3)
+    return ''.join(f"<div class=mfh data-sub={m.group(1)}><h3>{m.group(2)}</h3>{m.group(3)}</div>{m.group(4) or ''}" for m in subs), ''
 
 
 def _params_rows():
@@ -3283,7 +3325,7 @@ PAGE_CSS = (
     'height:7px;border-right:1.5px solid var(--mt);border-bottom:1.5px solid var(--mt);transform:rotate(45deg);transition:transform .15s}details:not([open])>summary::after{transform:rotate(-45deg)}'
     '.cnt{font-size:11.5px;color:var(--mt);font-variant-numeric:tabular-nums}.asof{font-size:11px;color:var(--mt);white-space:nowrap;margin-left:8px}#lvs.ok::before{content:"";width:6px;height:6px;'
     'border-radius:50%;background:var(--sage)}.bd{padding:0 12px 10px}details.sub{border:1px solid var(--ln);border-radius:8px;margin-top:8px;align-self:start}details.sub>summary{min-height:30px;'
-    'padding:4px 10px}summary :is(h3,h4){margin:0}details.st.sub{padding:0}details.st.sub>.bd{padding:0 10px 8px}details.none>summary{cursor:default}details.none>summary::after{display:none}'
+    'padding:4px 10px}summary :is(h3,h4),.mfh h3{margin:0}.mfh{display:flex;gap:8px;align-items:baseline;margin:12px 0 6px}details.st.sub{padding:0}details.st.sub>.bd{padding:0 10px 8px}details.none>summary{cursor:default}details.none>summary::after{display:none}'
     'summary:focus-visible{outline:2px solid var(--sage);outline-offset:-2px;border-radius:8px}.jl{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:12px}.jl a{color:var(--mt);'
     'text-decoration:none}.jl a:hover,.jl a:focus-visible{color:var(--fg)}.lv.FIX{color:color-mix(in srgb,var(--sage) 55%,var(--fg));background:color-mix(in srgb,var(--sage) 15%,transparent)}'
     'summary .chip.lv{margin-left:2px}.tw:not(.all) tr.more{display:none}:is(.sa,.ga){margin:6px 0 2px;font:inherit;font-size:12px;background:var(--sf2);color:var(--fg);border:1px solid var(--ln);'
