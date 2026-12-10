@@ -2014,8 +2014,8 @@ LABEL_RX = (re.compile(r'(?<![\w\'])(?<!type )(?<!enter )(?<!paste )(?<!fill in 
 LEAD_WORD = re.compile(r'(?i)^(?:(?:the|a|an|menu|tab|screen|page|open|go to|click|tap|then|in|on|from|under|check|verify|see|shows?|confirm|find|scroll to|look at)\s+)+')
 UI_CASE = re.compile(r'(?i)!\[|<img\b|\.(png|jpe?g|webp|gif)\b|\b(screenshot|browser|on screen|clicks?|taps?)\b')   # an AI case run in the UI
 LABEL_FILES = re.compile(r'(?i)(^|/)(i18n|l10n|locales?|langs?|translations?|messages)(/|[._-])|\.(po|resx|strings|arb)$|(^|/)res/values[^/]*/strings\.xml$')
-UI_GLOBS = ['*.vue', '*.tsx', '*.jsx', '*.ts', '*.js', '*.html', '*.htm', '*.cshtml', '*.razor', '*.svelte', '*.xml', '*.dart', '*.po',
-            '*.resx', '*.strings', '*.arb', '*i18n*', '*locale*', '*messages*', '*translations*']   # an unchanged repo's screen text
+UI_GLOBS = [':(icase)' + p for p in ('*.vue', '*.tsx', '*.jsx', '*.ts', '*.js', '*.html', '*.htm', '*.cshtml', '*.razor', '*.svelte', '*.xml', '*.dart',
+            '*.po', '*.resx', '*.strings', '*.arb', '*i18n*', '*l10n*', '*locale*', '*lang/*', '*langs/*', '*messages*', '*translations*')]   # an unchanged repo's screen text
 _UIF = {}
 
 
@@ -2124,16 +2124,16 @@ def human_doc_gaps(body, prior=(), scope=''):
         out.append(f'check(s) {", ".join(nav)}: step 1 is no path to the screen: "1. <Menu> > <Screen> > <Tab>: ..." with the labels the app shows')
     sec = re.search(r'(?ims)^#+\s*(?:Before you start|Test data|Setup)[^\n]*\n(.*?)(?=^#+\s|\Z)', body)
     if _needs_data(body) and not (sec and re.search(r'(?m)^\s*\d+[.)]\s+\S', sec.group(1))):
-        out.append('the checks need data but "Before you start" has no numbered steps creating it: "1. <Menu> > <Screen>: create <record> with <values>", one per record')
+        out.append('the checks need data but "Before you start" has no numbered steps creating it: "1. <Menu> > <Screen>: create <record> named \'<value>\' with status <Value>", one per record')
     src = head['Test data'] + '\n' + (sec.group(1) if sec else '')   # the values it creates: quoted names, status / named values
-    made = {v.strip().lower() for v in re.findall(r'[\'"“‘]([^\'"“”‘’\n|]{2,80})[\'"”’]', src)} | \
-           {v.lower() for v in re.findall(r'(?i)\b(?:status|state|named|called)\s+((?-i:[A-Z])[\w-]*(?:[ \t]+(?-i:[A-Z])[\w-]*){0,3})', src)}
+    made = {v.strip().lower() for v in re.findall(r'(?<![\w\'])[\'"“‘`]([^\'"“”‘’`\n|]{2,80}?)[\'"”’`](?!\w)', src)} | \
+           {v.lower() for v in re.findall(r'(?i)\b(?:status|state|named|called)(?:\s*[:=]\s*|\s+(?:to|as|is|of)\s+|\s+)((?-i:[A-Z])[\w-]*(?:[ \t]+(?-i:[A-Z])[\w-]*){0,3})', src)}
     data = lambda x: x.lower() in made   # a whole created value ('Acme Ltd', 'Delivered'), never a word in a sentence
     has = ui_facts(scope)['has'] if scope and rows else None
     miss = [(i, x) for i, s, e in rows for x in _labels(s, e) if has and not data(x) and has(x) is False]
     if miss:
         out.append('label(s) ' + ', '.join(f'{i} {x!r}' for i, x in miss) + ' not found in the changed UI / text files or the app at the MR head:'
-                   ' name each screen, tab, column and button exactly as the app shows it')
+                   ' name each screen, tab, column and button exactly as the app shows it (a value the setup creates: quote it in Before you start)')
     return out
 
 

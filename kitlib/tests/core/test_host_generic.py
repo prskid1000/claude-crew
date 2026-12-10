@@ -362,7 +362,7 @@ def repo(n, f, t):
     gx(g, 'add', '-A'); gx(g, 'commit', '-qm', 'base'); gx(g, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
     return g
 web, api = repo('web', 'index.html', '<a>Orders</a>'), repo('api', 'Svc.java', 'class Svc {}')
-open(web + '/App.java', 'w').write('String s = "Backend only";'); gx(web, 'add', '-A'); gx(web, 'commit', '-qm', 'java'); gx(web, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+open(web + '/App.java', 'w').write('String s = "Backend only";'); os.makedirs(web + '/lang'); open(web + '/lang/en.json', 'w').write('{"x": "Lang only"}'); gx(web, 'add', '-A'); gx(web, 'commit', '-qm', 'java'); gx(web, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
 open(web + '/list.html', 'w').write('<button>Save draft</button>'); gx(web, 'add', '-A'); gx(web, 'commit', '-qm', 'ui')
 open(api + '/Svc.java', 'w').write('class Svc { int n; }'); gx(api, 'commit', '-qam', 'api')
 lp = lambda t: (True, 'round 1 PASS')
@@ -373,13 +373,13 @@ lp.last = {'dir': api, 'head': 'HEAD'}; f2 = d.ui_facts('T2')
 lp.last, d._host = None, (lambda v, **k: {'sha': 'abc', 'target_branch': 'main'} if v == 'mr.get' else {'changes': [{'new_path': 'x.vue', 'diff': '+<b>New</b>'}]})
 f3 = d.ui_facts('T3')
 print('UIF', f1['ui'] == ['list.html'] and f1['has']('Save draft') and f1['has']('Ghost') is False and not f2['ui'] and f2['has']('Orders')
-      and f2['has']('Ghost') is False and f2['has']('Backend only') is False and f3['ui'] == ['x.vue'] and f3['has']('New') and f3['has']('Ghost') is None)
-H = ('# Testing: X\n|  |  |\n|---|---|\n| Environment | staging |\n| Logins | planner role |\n| Test data | a list, status Delivered |\n## Before you start\n'
-     "1. Menu > Lists: create a list 'Acme stock' with two rows\n## Checks\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n"
+      and f2['has']('Ghost') is False and f2['has']('Backend only') is False and f2['has']('Lang only') and f3['ui'] == ['x.vue'] and f3['has']('New') and f3['has']('Ghost') is None)
+H = ('# Testing: X\n|  |  |\n|---|---|\n| Environment | staging |\n| Logins | planner role |\n| Test data | a list, status: Delivered |\n## Before you start\n'
+     "1. Menu > Lists: create the driver's list 'Acme stock' with two rows\n## Checks\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n"
      "|---|---|---|---|---|---|\n| T1 | 1. Menu > Lists > All tab: open the first list 2. Open a list with two rows | the Rows column shows 2 for 'Acme stock', 'Delivered' |  |  |  |\n")
 d.ui_facts = lambda t: {'ui': ['list.html'], 'has': lambda lb: lb in {'Menu', 'Lists', 'All', 'Rows', 'Status', 'Save'}}
 bad = human_doc_gaps(H.replace('| staging |', '|  |').replace('1. Menu > Lists > All tab: open the first list', '1. Open lists').replace('1. Menu > Lists: create', '- create').replace('Rows column', 'Ghost column').replace('two rows\n## Checks', 'two rows, see the Ghost column\n## Checks'), (), 'T1')
-plain = H.replace('| a list, status Delivered |', '| n/a — UI only |').replace("1. Menu > Lists: create a list 'Acme stock' with two rows\n", '').replace(
+plain = H.replace('| a list, status: Delivered |', '| n/a — UI only |').replace("1. Menu > Lists: create the driver's list 'Acme stock' with two rows\n", '').replace(
     '2. Open a list with two rows', '2. Type "Acme Ltd" in the name box 3. Enter a name with spaces 4. Click Save; a toast appears with the text').replace("the Rows column shows 2 for 'Acme stock', 'Delivered'", 'Check Status column shows 2')
 print('HUM', not human_doc_gaps(H, (), 'T1') and not human_doc_gaps(plain, (), 'T1') and [g.split(' ')[0] for g in bad] == ['header', 'check(s)', 'the', 'label(s)']
       and "'Acme stock'" not in bad[-1] and d._step1('1. A > B 2. C') == 'A > B')
@@ -400,7 +400,10 @@ try:
     d._doc_url('T1', 'testing-ai', 'a.md', check=True); chk = ''
 except SystemExit as e:
     chk = str(e)
-print('MERGE', 'no UI case' in mq and mq.endswith('NOT_MERGED') and hq.endswith('NOT_MERGED') and d.merge_quality_gap('T1', '5') == '' and 'no negative row' in chk
+os.makedirs('pub'); d.kit_path = lambda n, create=False: os.path.abspath('pub')
+open('pub/a.json', 'w').write('{"key": "T1:testing-ai", "url": "https://docs.google.com/document/d/AbC-1/edit", "rounds": [{"body": "x"}]}')
+gd = d._pub_key_of('https://docs.google.com/document/d/AbC-1/edit?tab=t.0') == 'T1:testing-ai' and d._pub_key_of('https://docs.google.com/document/d/AbC/edit') == ''
+print('MERGE', gd and 'no UI case' in mq and mq.endswith('NOT_MERGED') and hq.endswith('NOT_MERGED') and d.merge_quality_gap('T1', '5') == '' and 'no negative row' in chk
       and d._pub_key_of('https://x.invalid/none') == '' and d.publish_gates('T1:spec', 'x.txt', 'x') is None)
 '''
 

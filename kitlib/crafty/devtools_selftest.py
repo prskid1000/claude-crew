@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-528 selftest helpers
+# Sections: L6-529 selftest helpers
 
 # ---- selftest helpers: process gates, publish rounds, report adapters (offline)
 def _process_selftest(expect, legacy):
@@ -259,10 +259,11 @@ def _publish_selftest(expect, refused):
             g['QUALITY_OK'] = 'a person checks the labels on staging'
             with contextlib.redirect_stderr(io.StringIO()) as qe:
                 _check_doc('testing-doc', 'T9', 'hq', doc.replace('| Logins | planner role |', '| Logins |  |'))
+                _doc_url('T9', 'testing-doc', hq(6, '| Logins | planner role |', '| Logins |  |'), check=True)   # finish's pre-check: quiet
                 qf = _finish_strict({'task': 'T9', 'guide': None, 'ai': None, 't': {}, 'ts': {}})
                 pr, uq = _pub_read('T9:testing-doc'), publish('T9:testing-doc', 'X', hq(5, '| Logins | planner role |', '| Logins |  |'))
             expect('--quality-ok: the gaps are printed and logged, never silent; it never drops a required doc (finish without the AI doc refused)',
-                   '--quality-ok waives: header cell(s) Logins' in qe.getvalue() and not qf[0] and 'no AI testing doc' in qf[1])
+                   qe.getvalue().count('--quality-ok waives: header cell(s) Logins') == 2 and not qf[0] and 'no AI testing doc' in qf[1])   # _check_doc + publish; the pre-check is quiet
             expect('doc --quality-ok: the published doc ends with the waiver line; a human doc\'s waiver leaves the AI doc gate at merge',
                    f'{QUALITY_LINE} a person checks' in open(uq, encoding='utf-8').read() and _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {}, 'tracker/t/T9').endswith('NOT_MERGED'))
             _pub_write('T9:testing-doc', pr)   # the rounds below start from round 2
