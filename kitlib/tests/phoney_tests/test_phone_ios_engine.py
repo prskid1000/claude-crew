@@ -38,3 +38,15 @@ def test_ios_release_removes_the_slug_wait_file_and_logs(kit_env, monkeypatch, t
     assert phone.release(agent='test:CL1') == 0
     assert not osp.exists(wf) and not osp.exists(osp.join(d, 'L1.json'))
     assert ('release', 'L1', 'test:CL1') in _events()
+
+
+def test_status_drops_a_dead_waiter_file_and_keeps_a_recent_one(kit_env, monkeypatch, tmp_path, capsys):
+    phone, (d, wait_dir) = _ios(monkeypatch, tmp_path, False)
+    dead, live = osp.join(wait_dir, 'test-t2.json'), osp.join(wait_dir, 'test-t3.json')
+    phone._save({'agent': 'test:T2', 'lane': 'L1', 'since': '2026-12-03T16:00:00'}, dead)
+    phone._save({'agent': 'test:T3', 'lane': 'L1', 'since': '2026-12-10T16:00:00'}, live)
+    os.utime(dead, (1, 1))   # untouched for days: its acquire was killed
+    phone._status(phone.swarm_config(), d, wait_dir)
+    out = capsys.readouterr().out
+    assert not osp.exists(dead) and 'test:T2' not in out
+    assert osp.exists(live) and 'waiting: test:T3' in out
