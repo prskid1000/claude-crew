@@ -5,7 +5,7 @@ Heavy tier only (write_supervise_html); incremental: a per-transcript cache keye
 No message bodies kept: titles (the transcript's ai-title, else the first owner prompt) cut to 80 chars.
 Usage: from bossy.lib import session_history as sh; sh.history(now[, dirs, starts]) -> {at, days, sessions, totals}
 Exit codes: none (library).
-Sections: L15-351 parse · L354-475 rows"""
+Sections: L15-355 parse · L358-479 rows"""
 import datetime, glob, json, os, re, shlex
 import os.path as osp
 
@@ -313,15 +313,19 @@ def cpu_file():
 
 
 def merge_cpu(recs, cpu):
-    """A shell call whose CPU record exists: its busy seconds, one sampled call and its wall seconds join its hour + command entry."""
+    """A shell call whose CPU record exists: its busy seconds, one sampled call and its wall seconds join its hour + command entry.
+    True when one joined (the rows changed in place)."""
+    hit = False
     for rec in recs:
         for x in [x for x in (rec.get('tu') or {}) if x in cpu]:
+            hit = True
             hk, lab, wall = rec['tu'].pop(x)
             hs = ((rec.get('sh') or {}).get(hk) or {}).get(lab)
             if hs and len(hs) >= 7:
                 hs[4] += float(cpu[x][0])
                 hs[5] += 1
                 hs[6] += wall
+    return hit
 
 
 def _split(segs, s):
@@ -453,7 +457,7 @@ def history(now=None, dirs=None, starts=None, cache_file=None, days=14, budget=S
             moved = moved or tuple(rec.get(k) for k in ('off', 'size', 'mt')) != was
     cpu = jsonio.read_json(osp.join(osp.dirname(cf), 'shell-cpu.json'), {})   # cpu_file() beside the cache
     if isinstance(cpu, dict) and cpu:
-        merge_cpu(keep.values(), cpu)
+        moved = merge_cpu(keep.values(), cpu) or moved
     for f in [f for f in files if f in keep]:
         rec = keep[f]
         if rec['lt'] >= cut:   # under 2 min with no tokens: kept, marked hidden (the page folds them behind its idle-rows toggle)
