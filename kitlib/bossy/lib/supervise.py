@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L24-50 helpers · L53-169 context · L172-298 workflows · L301-414 board · L417-513 status · L516-633 tracker ·
-  L636-750 QA · L753-793 decisions · L796-849 retro · L852-876 anomalies · L879-1030 sweep · L1033-1070 server ·
-  L1073-1189 heartbeat
+Sections: L25-43 helpers · L46-162 context · L165-291 workflows · L294-407 board · L410-506 status · L509-626 tracker ·
+  L629-743 QA · L746-786 decisions · L789-842 retro · L845-869 anomalies · L872-1023 sweep · L1026-1063 server ·
+  L1066-1182 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -19,17 +19,10 @@ from _kit import config, jsonio, log, paths, proc
 from bossy.lib import hooks, util
 from bossy.lib import supervise_resources as sr
 from bossy.lib import supervise_tick as tk
+from bossy.lib.util import fparam as param   # a numeric param (registry default, else default or 0)
 
 
 # ---- helpers: params, stamps, files, other areas' functions
-def param(key, default=None):
-    """Read a numeric param with fallback to the registry default."""
-    try:
-        return float(util.fparam(key, default))
-    except Exception:
-        return float(default or 0)
-
-
 def ts(s):
     t = util.parse_at(s)
     return t.timestamp() if t else 0.0
