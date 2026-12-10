@@ -206,7 +206,7 @@
   "localEnv.logWindowHours": "How recently service log must be written to be scanned for errors; higher = older logs scanned",
   "localEnv.loopBeatMinutes": "How recent env controller's heartbeat must be for its queued agents to count as waiting, not stuck; higher = lenient",
   "localEnv.marks.keepDays": "Least DB binlog retention before sweep (SHORT BINLOG) and envy doctor warn; higher = warns on more envs",
-  "localEnv.marks.max": "Most DB marks kept per env; past it the oldest go; higher = more restore points (count)",
+  "localEnv.marks.max": "Most DB marks kept per env, baselines aside (2 kept); past it the oldest go; higher = more restore points (count)",
   "localEnv.needGB.angular": "RAM assumed for Angular local env service until measured; higher = fewer at once, lower = OOM",
   "localEnv.needGB.dotnet": "RAM assumed for .NET local env service until measured; higher = fewer at once, lower = OOM",
   "localEnv.needGB.jvm": "RAM assumed for Java, Gradle or Android local env service until measured; higher = fewer at once, lower = OOM",
