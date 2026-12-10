@@ -122,7 +122,7 @@ def test_config_edit_ports(edited, envy_conf):
     assert err and "lane 3 of docs inherits lane 1's init" in err and 'like docs-kestrel' in err and 'no retry' in err, err
     assert lane_standard.get_svc_config_error('docs-kestrel', mysql_svc(ec, 'docs-kestrel')) is None
     assert lane_standard.get_svc_config_error('docs-falcon', mysql_svc(ec, 'docs-falcon')) is None
-    next(s for s in cfg['localEnv']['envs']['docs2']['services'] if s['name'] == 'mysql')['init'] = {'timeoutSec': 3600}   # a timeout-only override is no own source
+    next(s for s in cfg['localEnv']['envs']['docs-kestrel']['services'] if s['name'] == 'mysql')['init'] = {'timeoutSec': 3600}   # a timeout-only override is no own source
     ec = envy_conf(cfg)
     assert lane_standard.get_svc_config_error('docs-osprey', mysql_svc(ec, 'docs-osprey')) is None
 
