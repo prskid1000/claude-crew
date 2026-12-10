@@ -1,13 +1,13 @@
 """gitlab: GitLab / self-hosted GitLab through the glab CLI (port of kitlib/_kit/vendors/host_gitlab.py): git host (MRs, merge,
 auto-merge, branch.protect), CI (pipelines, jobs, logs) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label,
 closed = a closed issue). Registers git-host/gitlab, ci/gitlab, tracker/gitlab at import (host.vendor, tracker.init load it).
-Sections: L13-41 glab · L44-114 git-host · L117-179 ci · L182-390 tracker
+Sections: L13-37 glab · L40-110 git-host · L113-175 ci · L178-386 tracker
 Usage: import _kit.vendors.host_gitlab (no CLI). Exit codes: none (library)."""
 import json, os, re
 import urllib.parse
 
 from .. import adapters, host, tracker
-from ..host import _s, enc
+from ..host import _list, _s, enc
 
 
 # ---- glab: host and API calls
@@ -22,10 +22,6 @@ def gp(a, rest, method='GET', fields=None, json_=False, res=False):
     """__Gp: glab api projects/<repo><rest>."""
     gl_env()
     return host.cli('glab', f"projects/{enc(a.get('repo'))}{rest}", method, fields, json_, res)
-
-
-def _list(x):
-    return [] if x is None else (x if isinstance(x, list) else [x])
 
 
 def gl_reason(r):

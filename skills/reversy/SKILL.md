@@ -10,7 +10,7 @@ description: "Load when: reverse-engineering a shipped app or binary without its
 
 | File | Read / run at |
 |---|---|
-| `scripts/reversy.py` (`reversy.py`: its forwarder) | steps 1-3: the entry (`--help` per verb) |
+| `scripts/reversy.py` | steps 1-3: the entry (`--help` per verb) |
 | `scripts/lib.py`, `scripts/binary.py`, `scripts/managed.py`, `scripts/android.py`, `scripts/web.py`, `scripts/firmware.py`, `scripts/runtime.py` | imported by `reversy.py` (nothing to study) |
 | `scripts/pins.json` | the only tool downloads allowed (tag, asset, sha256); a mismatch is refused |
 

@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L29-55 basics · L58-166 kinds · L169-369 helpers · L372-500 verbs · L503-586 refs · L589-795 repos
+Sections: L29-60 basics · L63-171 kinds · L174-374 helpers · L377-505 verbs · L508-591 refs · L594-800 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -38,6 +38,11 @@ def _s(v):
     if isinstance(v, (list, tuple)):
         return ' '.join(_s(x) for x in v)
     return str(v)
+
+
+def _list(x):
+    """A value as a list: None -> [], a list as it is, any other value -> [value] (an API field that is one item or many)."""
+    return [] if x is None else (x if isinstance(x, list) else [x])
 
 
 def _fail(msg):

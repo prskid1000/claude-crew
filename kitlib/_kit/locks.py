@@ -1,8 +1,8 @@
 """Locks (_kit.locks.locked, lock_held, machine_lock): machine-wide named mutexes and lock files.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L10-18 _lock_byte · L21-28 lock_paths · L31-37 locked · L40-82 _locked_file · L85-87 lock_held · L90-105 held_file ·
-  L108-118 try_lock · L121-134 try_hold · L137-163 machine_lock"""
+Sections: L10-18 _lock_byte · L21-27 lock_path · L30-35 locked · L38-80 _locked_file · L83-85 lock_held · L88-103 held_file ·
+  L106-116 try_lock · L119-132 try_hold · L135-161 machine_lock"""
 import contextlib, os, re, sys, time
 import os.path as osp
 
@@ -18,22 +18,20 @@ def _lock_byte(fd, on=True):
         fcntl.lockf(fd, (fcntl.LOCK_EX | fcntl.LOCK_NB) if on else fcntl.LOCK_UN, 1, 0)
 
 
-def lock_paths(path):
-    """(new, old) lock files of a data file: the main clone's file-locks/<sha1 of its path>-<name>.lock, and `<path>.lock` beside it.
-    Both are held until an idle kit (kitty-friction todo lock-move-2): a pre-move holder takes only the old one."""
+def lock_path(path):
+    """The lock file of a data file: the main clone's file-locks/<sha1 of its path>-<name>.lock."""
     import hashlib
     from .paths import kit_path, main_clone
     ap = osp.normcase(osp.abspath(path))
     key = hashlib.sha1(ap.encode('utf-8')).hexdigest()[:12]
-    return osp.join(kit_path('file-locks', kit=main_clone()), f'{key}-{osp.basename(ap)}.lock'), path + '.lock'
+    return osp.join(kit_path('file-locks', kit=main_clone()), f'{key}-{osp.basename(ap)}.lock')
 
 
 @contextlib.contextmanager
 def locked(path, stale=120):
-    """Exclusive byte-0 advisory file lock context manager on both lock_paths(path), new first (one order: no deadlock)
-    (OS-released on holder exit; raises TimeoutError after stale + 10 s per file; macOS uses atomic O_CREAT|O_EXCL takeover)."""
-    new, old = lock_paths(path)
-    with _locked_file(path, new, stale), _locked_file(path, old, stale):
+    """Exclusive byte-0 advisory file lock context manager on lock_path(path)
+    (OS-released on holder exit; raises TimeoutError after stale + 10 s; macOS uses atomic O_CREAT|O_EXCL takeover)."""
+    with _locked_file(path, lock_path(path), stale):
         yield
 
 
@@ -83,8 +81,8 @@ def _locked_file(path, lock, stale):
 
 
 def lock_held(path):
-    """Return True if another process currently holds either advisory lock of `path` (lock_paths)."""
-    return any(held_file(x) for x in lock_paths(path))
+    """Return True if another process currently holds the advisory lock of `path` (lock_path)."""
+    return held_file(lock_path(path))
 
 
 def held_file(lock):

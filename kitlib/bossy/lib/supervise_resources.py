@@ -2709,7 +2709,7 @@ def cleanup_resources(ctx):
 
 
 def cleanup_locks(ctx):
-    """Delete unheld orphaned lock files older than 24 h (up to 4 levels deep); file-locks/ (locks.lock_paths): unheld ones > 7 d."""
+    """Delete unheld orphaned lock files older than 24 h (up to 4 levels deep); file-locks/ (locks.lock_path): unheld ones > 7 d."""
     fl = paths.kit_path('file-locks', kit=paths.main_clone())
     for lk in [osp.join(fl, f) for f in os.listdir(fl)] if osp.isdir(fl) else []:
         if not ctx.old(lk, 168) or (fd := locks.try_hold(lk)) is None:

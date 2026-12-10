@@ -2,15 +2,15 @@
 path, default "job/{repo}"; env ci.tokenEnv = JENKINS_TOKEN "user:api-token"); run id = <branch>#<build>. Registers ci/jenkins.
 Usage: import _kit.vendors.ci_jenkins (no CLI). Exit codes: none (library).
 
-Sections: L16-21 jk · L24-26 _iso · L29-30 _list · L33-37 jk_run · L40-43 _runs · L46-48 _split · L51-54 _jobs · L57-73 _failure ·
-  L76-81 _parse_url · L84-88 _status"""
+Sections: L16-21 jk · L24-26 _iso · L29-33 jk_run · L36-39 _runs · L42-44 _split · L47-50 _jobs · L53-69 _failure ·
+  L72-77 _parse_url · L80-84 _status"""
 import datetime as dt
 import re
 import urllib.parse
 
 from .. import adapters, host
 from ..config import setting
-from ..host import _s, enc
+from ..host import _list, _s, enc
 
 
 def jk(repo, ref, tail):
@@ -24,10 +24,6 @@ def jk(repo, ref, tail):
 def _iso(ms):
     """[DateTimeOffset]::FromUnixTimeMilliseconds(ms).UtcDateTime.ToString('o')."""
     return dt.datetime.fromtimestamp(int(ms or 0) / 1000, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f') + '0Z'
-
-
-def _list(x):
-    return [] if x is None else (x if isinstance(x, list) else [x])
 
 
 def jk_run(b, ref):

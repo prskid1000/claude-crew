@@ -1,14 +1,14 @@
 """github: GitHub / GitHub Enterprise (port of kitlib/_kit/vendors/host_github.py) as git host (gh), CI (Actions, check runs,
 commit statuses) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label, closed = a closed issue).
 Registers git-host/github, ci/github, tracker/github at import (host.vendor, tracker.init load it).
-Sections: L16-61 gh · L64-276 tracker · L279-383 git-host · L386-458 ci
+Sections: L16-57 gh · L60-272 tracker · L275-379 git-host · L382-454 ci
 Usage: import _kit.vendors.host_github (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import html, os, re
 
 from .. import adapters, host, tracker
 from ..config import value
-from ..host import _s, enc
+from ..host import _list, _s, enc
 
 _ST = {'body_html': None}
 
@@ -47,10 +47,6 @@ def gh(args):
     if r.code:
         host._warn(f"githost: gh {' '.join(str(x) for x in args[:2])} failed: {r.err}")
     return r
-
-
-def _list(x):
-    return [] if x is None else (x if isinstance(x, list) else [x])
 
 
 def _when(s):

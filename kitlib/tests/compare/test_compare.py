@@ -37,7 +37,7 @@ def legacy_tree(dest, new):
         dirs[:] = [d for d in dirs if d != '__pycache__' and not (root == lib and d == 'tests')]
         for n in names:
             to = osp.join(dest, 'skills', osp.relpath(osp.join(root, n), lib))
-            if not osp.exists(to):   # a forwarder at the old path stays
+            if not osp.exists(to):   # a skills/ file of the same name stays
                 os.makedirs(osp.dirname(to), exist_ok=True)
                 link(osp.join(root, n), to)
     with tarfile.open(fileobj=io.BytesIO(r.stdout)) as t:

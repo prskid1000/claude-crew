@@ -155,14 +155,9 @@ def test_leases_log_beats_pauses(kit_env, monkeypatch):
     assert leases.beat_prompt().startswith('Run python -X utf8 ') and 'bossy.py supervise' in leases.beat_prompt()   # a python launcher, no call operator
 
 
-def test_beat_prompt_one_source_and_old_cron_path():
-    """Durable crons made before the split still name skills/bossy/bossy.py: its forwarder runs supervise; the prompt has one source."""
-    import subprocess
+def test_beat_prompt_one_source():
     from bossy.lib import sessions
     assert sessions.beat_prompt() == leases.beat_prompt() and '/kitlib/bossy/bossy.py supervise' in leases.beat_prompt()
-    old = osp.join(paths.KIT_DIR, 'skills', 'bossy', 'bossy.py')
-    r = subprocess.run([sys.executable, '-X', 'utf8', old, 'supervise', '-Bogus'], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 2 and 'supervise: unknown or ambiguous parameter -Bogus' in r.stdout + r.stderr   # reached the new entry's verb
 
 
 def test_next_beat_pace_and_live_cache(kit_env):

@@ -1,12 +1,12 @@
 """gitea: Gitea / Forgejo git host + Gitea Actions CI (port of kitlib/_kit/vendors/host_gitea.py; gitHostType / ci gitea): REST v1
 (gitHostApi.url, default https://<gitHost>/api/v1; env GITEA_TOKEN). Registers git-host/gitea, ci/gitea at import.
-Sections: L12-115 git-host · L118-163 ci
+Sections: L12-111 git-host · L114-159 ci
 Usage: import _kit.vendors.host_gitea (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import re
 
 from .. import adapters, host
-from ..host import _s, enc
+from ..host import _list, _s, enc
 
 
 # ---- git-host: pull requests, repos, branch protection
@@ -14,10 +14,6 @@ from ..host import _s, enc
 def gt(path, method='GET', body=None, probe=False):
     """__Gt: a Gitea REST call."""
     return host.rest(f'https://{host.git_host()}/api/v1', 'GITEA_TOKEN', 'token', method, path, body, probe)
-
-
-def _list(x):
-    return [] if x is None else (x if isinstance(x, list) else [x])
 
 
 def _when(s):

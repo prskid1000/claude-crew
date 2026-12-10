@@ -1,14 +1,14 @@
 """bitbucket: Bitbucket Cloud git host + Bitbucket Pipelines CI (port of kitlib/_kit/vendors/host_bitbucket.py): REST 2.0, env
 BITBUCKET_TOKEN ('user:app-password' = basic, else bearer); no native merge-when-green (the kit's automerge list).
 Registers git-host/bitbucket, ci/bitbucket at import.
-Sections: L14-134 git-host · L137-205 ci
+Sections: L14-130 git-host · L133-201 ci
 Usage: import _kit.vendors.host_bitbucket (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import re
 
 from .. import adapters, host
 from ..config import dig as _g
-from ..host import _s, enc
+from ..host import _list, _s, enc
 
 
 # ---- git-host: pull requests, repos, branch restrictions
@@ -16,10 +16,6 @@ from ..host import _s, enc
 def bb(path, method='GET', body=None, probe=False):
     """__Bb: a Bitbucket REST call."""
     return host.rest('https://api.bitbucket.org/2.0', 'BITBUCKET_TOKEN', 'auto', method, path, body, probe)
-
-
-def _list(x):
-    return [] if x is None else (x if isinstance(x, list) else [x])
 
 
 def kit_auto(repo, n, drop=False):
