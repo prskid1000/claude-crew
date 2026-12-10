@@ -21,11 +21,16 @@ DB parts (kitlib/crafty/parity.json): db.engine = lib/db_engines.py (kind db-eng
   (db.cascadeGuard) = lib/db_presets.py; tenants.model = lib/tenant_models.py + lib/tenant_schema.py (kind tenant-model);
   db.migrations.tool / migrations.tool = crafty/lib/<tool>.py (kind migration); db.rollback = any tool command, or the tool's
   name for its tag / rollback (only with db.restoreVia tool-then-kit or restore -UseToolRollback).
-Sections: L37-52 base
+Sections: L42-57 base
 """
 import os, sys
 
-sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # skills/: _kit + envy.lib, never this folder
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if __name__ == 'envy':   # imported by name, this folder first on sys.path: also the package (envy.lib loads); the caller's sys.path kept
+    __path__ = [_HERE]
+    sys.path.append(os.path.dirname(_HERE))
+else:
+    sys.path[0] = os.path.dirname(_HERE)   # kitlib/: _kit + envy.lib, never this folder
 from _kit import cli
 
 VERBS = {v: 'envy.lib.verbs:verb_' + v.strip('_') for v in ('envs', 'status', 'doctor', 'deploy', 'wait', 'use', 'release', 'promote', 'task', 'logs', 'events',   # ref-ok: verb_ is a prefix

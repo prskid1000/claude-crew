@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1245 json walk · L1248-1286 edits · L1289-1650 commands · L1652-1702 agent id ·
-  L1704-1754 reads · L1756-2323 base tools"""
+Sections: L28-432 helpers · L435-1248 json walk · L1251-1289 edits · L1292-1653 commands · L1655-1705 agent id ·
+  L1707-1757 reads · L1759-2326 base tools"""
 import base64
 import glob
 import json
@@ -960,6 +960,9 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
             if what == 'python -c' and any(re.fullmatch(r'test_\w*|\w+_test|conftest', p) for p in parts if p):
                 return {'deny': f'kit guard: python -c imports a test module ({n}): its tests need the runner\'s setup (conftest, fixtures, '
                                 f'sys.path): python -m pytest <its file>::<test> (kit tests: kit_tests.py) (script-fault py-import).'}
+            if '.' in n and spec.submodule_search_locations is None and '__path__' in (_py_defs(spec.origin) or set()):
+                found.append((n, spec))   # a kit entry (crafty.py) imported by its bare name sets __path__: its .lib still loads
+                continue
             if '.' in n and spec.submodule_search_locations is None:
                 org = os.path.normpath(spec.origin)
                 up = os.path.dirname(os.path.dirname(org))

@@ -15,7 +15,12 @@ Modules (lib/): phone, build, install (+ launch), avd, up, down, events, slim, a
 """
 import os, re, sys
 
-sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # skills/: _kit + phoney.lib, never this folder
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if __name__ == 'phoney':   # imported by name, this folder first on sys.path: also the package (phoney.lib loads); the caller's sys.path kept
+    __path__ = [_HERE]
+    sys.path.append(os.path.dirname(_HERE))
+else:
+    sys.path[0] = os.path.dirname(_HERE)   # kitlib/: _kit + phoney.lib, never this folder
 from _kit import cli
 
 VERBS = {v: 'phoney.lib.phone:' + v for v in ('acquire', 'ensure', 'release', 'status')}
