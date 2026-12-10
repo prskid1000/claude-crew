@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L15-52 helpers · L55-126 refs · L129-1025 track · L1028-1072 rebuild · L1075-1089 verb"""
+Sections: L15-52 helpers · L55-126 refs · L129-1027 track · L1030-1074 rebuild · L1077-1091 verb"""
 import contextlib, datetime, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -249,6 +249,8 @@ class _Track:
                         o.pop('routedMrs', None)
                 for k in ('mrs', 'mergeAfter'):
                     o[k] = _uniq(list(o.get(k) or []) + list(cur.get(k) or []))
+                if cur.get('inTestDue') and not o.get('inTestDue'):   # set by the promote's status hook mid-run
+                    o['inTestDue'] = cur['inTestDue']
                 if cur.get('discover'):
                     o['discover'] = True
             seen, rl = set(), []

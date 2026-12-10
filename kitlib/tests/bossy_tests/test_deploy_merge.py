@@ -260,11 +260,15 @@ def failed_task(kit_env, monkeypatch):
     return st, mrs, sets
 
 
-def test_failed_task_follows_its_fix_mrs(failed_task):
-    """A failed-testing task follows its fix MRs: none marked: stays; one open: review; all merged: promoted; old merged MRs alone never promote it."""
-    from _kit import jsonio
+def test_failed_task_follows_its_fix_mrs(failed_task, monkeypatch):
+    """A failed-testing task follows its fix MRs: none marked: stays; one open: review; all merged: promoted (due for its in-test check);
+    old merged MRs alone never promote it."""
+    from _kit import jsonio, tracker
     from bossy.lib import track
+    from crafty.lib import task_items
     st, mrs, sets = failed_task
+    fake = tracker.set_status
+    monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='', dep='': fake(i, s, back) and task_items.complete_status_write(i, s, 'ok', {}, back) or 'ok')
     t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
     t.promote(t.load('F1'), [])
     assert 'no fix MR marked' in t.out[-1] and not sets
@@ -276,6 +280,7 @@ def test_failed_task_follows_its_fix_mrs(failed_task):
     jsonio.update_tracking(lambda x: x['tasks']['F1'].update(lagAt='2000-01-01T00:00:00Z'))
     track.run_track('run', task='F1', detail=True)   # all merged: promoted
     assert sets[-1][:2] == ('F1', 'promoted') and 'fixed by w!2' in sets[-1][2]
+    assert jsonio.read_tracking()['tasks']['F1'].get('inTestDue')   # the promote's hook mark survives the run's save
 
 
 def test_parent_promotes_on_its_subtasks_docs(kit_env, monkeypatch):
@@ -372,15 +377,16 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     deploys.mark_in_test(apply=True, task=['F1'])
     assert 'STALE F1  failed testing, fix MRs deployed' in capsys.readouterr().out
     # a named parent brings its promoted subtasks into the same probe; a done task live on a test env, never promoted: LIVE
-    jsonio.update_tracking(lambda t: t['tasks'].update({'S1': {'task': 'S1', 'mrs': ['w!5'], 'done': True},
-                                                        'O1': {'task': 'O1', 'mrs': ['w!6'], 'done': True, 'liveOn': ['stage']}}))
-    st.update({'P1': 'promoted', 'S1': 'promoted', 'S2': 'in progress', 'O1': 'Open'})
-    subs = [{'id': 'S1', 'status': 'promoted'}, {'id': 'S2', 'status': 'in progress'}]
-    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': st[i], 'subtasks': subs if i == 'P1' else []})
+    live = {'task': '', 'mrs': ['w!6'], 'done': True, 'liveOn': ['stage']}   # O2 failed testing, P2 follows its open subtask: no LIVE
+    jsonio.update_tracking(lambda t: t['tasks'].update({'S1': {'task': 'S1', 'mrs': ['w!5'], 'done': True}, **{k: {**live, 'task': k} for k in ('O1', 'O2', 'P2')}}))
+    st.update({'P1': 'promoted', 'S1': 'promoted', 'S2': 'in progress', 'O1': 'Open', 'O2': 'failed testing', 'P2': 'in progress'})
+    subs = {'P1': [{'id': 'S1', 'status': 'promoted'}, {'id': 'S2', 'status': 'in progress'}], 'P2': [{'id': 'S2', 'status': 'in progress'}]}
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': st[i], 'subtasks': subs.get(i, [])})
     monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='', dep='': sets.append((i, s, back)) or 'ok')
-    deploys.mark_in_test(apply=True, task=['P1', 'O1'])
+    deploys.mark_in_test(apply=True, task=['P1', 'O1', 'O2', 'P2'])
     o = capsys.readouterr().out
     assert ('S1', 'inTest', '') in sets and 'S2' not in o and "LIVE  O1  status 'Open', every MR live on stage, not promoted" in o
+    assert 'LIVE  O2' not in o and 'LIVE  P2' not in o and "SKIP  P2  status 'in progress'" in o
 
 
 def test_supervise_intest_retries_due_tasks_by_name(kit_env):
@@ -391,13 +397,15 @@ def test_supervise_intest_retries_due_tasks_by_name(kit_env):
     from crafty.lib import task_items
     jsonio.update_tracking(lambda t: t['tasks'].update({'T1': {'task': 'T1', 'inTestDue': paths.kit_stamp()}, 'T2': {'task': 'T2'}}))
     task_items.complete_status_write('T2', 'promoted', 'ok', {}, '')   # its promote makes it due (a test run starts no child)
-    calls, lines = [], ['WAIT  T1  w!1 not live on: stage | x', "LIVE  O1  status 'Open', every MR live on stage, not promoted", 'ERROR T2  could not set status: 500']
-    sw = SimpleNamespace(within=lambda n: n != 'deploy plan', bounded=lambda s, a: calls.append(a) or lines)
+    calls, lines = [], ['WAIT  T1  w!1 not live on: stage | x', "LIVE  O1  status 'Open', every MR live on stage, not promoted", 'ERROR T2  could not set status: 500',
+                        'ERROR T3  tracker view failed: 503']
+    sw = SimpleNamespace(within=lambda n: n != 'deploy plan', bounded=lambda s, a: calls.append(a) or (lines if '-Task' in a else []))
     res = deploys.supervise_flags_deploys(auto_fix=True, sw=sw)
-    assert calls == [['deploy', 'intest', '-Apply', '-Task', 'T1,T2']]
+    assert calls == [['deploy', 'intest', '-Apply', '-Task', 'T1,T2'], ['deploy', 'intest', '-Apply']]   # the sweep is overdue too: both
     acts = [r['what'] for r in res if r.get('level') == 'ACT']
     assert acts == ["LIVE NOT IN TEST O1: status 'Open', every MR live on stage, not promoted", 'LIVE NOT IN TEST T2: every MR live, still promoted: could not set status: 500']
+    assert any(r['what'] == 'STATUS T3: tracker view failed: 503' for r in res if r.get('level') == 'WATCH')   # a read error proves nothing live
     tk = jsonio.read_tracking()['tasks']
     assert tk['T1'].get('inTestDue') and tk['T2'].get('inTestDue')   # T1 waits on its deploy; T2's error makes it due again
-    deploys.supervise_flags_deploys(auto_fix=True, sw=sw)   # inside deploy.inTestRetryMinutes: the regular sweep's turn
-    assert calls[1:] == [['deploy', 'intest', '-Apply']]
+    deploys.supervise_flags_deploys(auto_fix=True, sw=sw)   # inside both intervals: nothing runs
+    assert len(calls) == 2
