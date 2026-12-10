@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L24-81 helpers · L84-124 deps · L127-420 verb · L423-535 remove
+Sections: L24-81 helpers · L84-124 deps · L127-424 verb · L427-539 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -266,6 +266,10 @@ def _push(o):
     lease = [f'--force-with-lease={br}:{up}'] if up and git(d, 'merge-base', '--is-ancestor', up, 'HEAD').code else []   # rebased by wt sync
     r = git(d, 'push', '-u', *lease, 'origin', br, timeout=300)   # param-ok: hang bound
     _echo(r)
+    if not r.code:
+        from bossy.lib.practice_capture import record_action
+        repo = re.sub(r'\.git$', '', re.split(r'[/:]', _out(git(d, 'remote', 'get-url', 'origin')))[-1])
+        record_action('push', [f'{repo}:{br}'], _out(git(d, 'rev-parse', 'HEAD')))
     return r.code
 
 

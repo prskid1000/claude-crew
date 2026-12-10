@@ -101,7 +101,8 @@ Skills: `bossy` (coordinate), `crafty` (build and ship), `envy` (local env), `ph
   spawns that agent; big work goes to `/buildy`, one small fix is done directly, QA to `/testy`, kit work to `kitty`.
 - **Hooks** (`settings.json`): SessionStart `bossy.py health` (state, stopped runs, due work) and `cleanup -IfDue`;
   PreToolUse `guard_client.py` (blocks force pushes, skipped hooks, ungated builds, secrets, stray writes; fixes what it can)
-  and `guard-sendmessage`; PostToolUse `lint_changed.py` on edits and `ctx_hook.py` (context check, `KIT PAUSE`). Git hooks:
+  and `guard-sendmessage`; PostToolUse `lint_changed.py` on edits and `ctx_hook.py` (context check, `KIT PAUSE`); UserPromptSubmit `practice_capture.py hook` (owner turns to
+  `.state/practice/`, silent). Git hooks:
   pre-commit lint, pre-push org-term and local-file checks.
 - **Deploy word** (`deploy.trigger`): only a person's `deploy <env>` starts a deploy (`owner`, default); `ask`: one batched ask
   per env; `triggers.<repo|env>: auto`: a standing word. Then `opsy` deploys, verifies and moves the tasks to in test.

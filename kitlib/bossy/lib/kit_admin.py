@@ -6,14 +6,14 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
 Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-304 org layer · L307-396 browser policy · L399-580 impact gate ·
-  L583-682 prepush · L685-855 land · L858-1479 land train · L1482-1600 weekly tests · L1603-1629 state lint ·
-  L1632-1685 precommit · L1688-1865 health verb"""
+  L583-682 prepush · L685-855 land · L858-1480 land train · L1483-1601 weekly tests · L1604-1630 state lint ·
+  L1633-1686 precommit · L1689-1866 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
 
 from _kit import cli, config, jsonio, net, notes, paths, proc
-from bossy.lib import util
+from bossy.lib import practice_capture, util
 
 CREW_RX = r'^(coordinator|kitty|devy|revy|checky|briefy|datay|opsy|rechy|vidy|watchy|steppy)\b'
 LAND = 'kit-land'
@@ -1473,6 +1473,7 @@ def run_train(train):
             if _git1('rev-parse', 'HEAD', root=e['dir']) == e['head'] and not _git('status', '--porcelain', '-uno', root=e['dir'])[1]:
                 _git('reset', '-q', '--keep', e['tip'], root=e['dir'])   # its branch now points at its landed commit: merged for cleanup
             record(e, result='LANDED', sha=e['tip'][:12])
+            practice_capture.record_action('land', [e['branch']], e['tip'], a=e.get('agent'))
             _notify(e, f"LANDED {e['branch']} {e['tip'][:12]}: on origin/main; crafty.py wt remove -Dir {e['dir']}, report, board leave")
         break
     _say('train done', json.dumps((train_state().get('trains') or [{}])[-1]))
