@@ -82,7 +82,7 @@ def get_lane_cfg(base, g, k, over):
         for pk in ('port', 'debugPort'):
             if s.get(pk):
                 s[pk] = _int(s[pk]) + off
-    own = {x.get('name') for x in ((over or {}).get('services') or []) if x and x.get('init')}
+    own = {x.get('name') for x in ((over or {}).get('services') or []) if x and isinstance(x.get('init'), dict) and (x['init'].get('cmd') or x['init'].get('donor'))}   # own copy source, not a timeout-only override
     for s in [s for s in (c.get('services') or []) if s and isinstance(s.get('init'), dict) and k > 1 and s.get('name') not in own]:
         s['init']['inherited'] = True   # lane 1's init (its copy source), no lane override: get_svc_config_error
     if over:

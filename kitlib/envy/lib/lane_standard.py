@@ -761,7 +761,7 @@ def sync_lane_shared(e, r):
 
 
 def get_svc_config_error(e, s):
-    """Return config error message if service s specifies a target without a repo, else None."""
+    """Return a config error for service s (a target without a repo; a lane k>1 whose init, not yet run, inherits lane 1's copy source while a sibling sets its own), else None."""
     if not s.get('repo') and s.get('target'):
         return f"[{e}] {s.get('name')}: config: target {s['target']} needs a repo (kit.local.json localEnv.envs.{e}.services[{s.get('name')}].repo): not started, no retry until the config changes"
     ini = s.get('init') if isinstance(s.get('init'), dict) else {}
