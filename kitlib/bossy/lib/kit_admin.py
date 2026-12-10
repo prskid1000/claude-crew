@@ -6,8 +6,8 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
 Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-304 org layer · L307-396 browser policy · L399-580 impact gate ·
-  L583-676 prepush · L679-849 land · L852-1473 land train · L1476-1594 weekly tests · L1597-1623 state lint ·
-  L1626-1679 precommit · L1682-1859 health verb"""
+  L583-682 prepush · L685-855 land · L858-1479 land train · L1482-1600 weekly tests · L1603-1629 state lint ·
+  L1632-1685 precommit · L1688-1865 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -608,7 +608,13 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
     """Git pre-push hook verifying branch protection, lint, and impact-gate test receipts."""
     root, zero, hits = _root(), '0' * 40, []
     raw = '' if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
-    ups = [dict(lsha=p[1], rref=p[2], rsha=p[3]) for p in (ln.split() for ln in raw.splitlines() if ln.strip()) if len(p) >= 4 and p[1] != zero]
+    refs = [p for p in (ln.split() for ln in raw.splitlines() if ln.strip()) if len(p) >= 4]
+    ups = [dict(lsha=p[1], rref=p[2], rsha=p[3]) for p in refs if p[1] != zero]
+    if refs and not ups:   # deletes only (wt remove's wip/<branch> after LANDED): no content to scan; an untracked file in the clone refused it (tidy-27)
+        if any(p[2] == 'refs/heads/main' for p in refs):
+            print('pre-push: BLOCKED - main is never deleted')
+            return 1
+        return 0
     revs = push_revs(ups, _git_args[0] if _git_args else 'origin')
     if revs:
         files = []

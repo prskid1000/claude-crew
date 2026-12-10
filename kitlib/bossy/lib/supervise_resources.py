@@ -9,9 +9,9 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1036 supervise · L1039-1468 shells ·
-  L1471-2488 page · L2491-2594 release · L2597-2636 lines · L2639-2782 cleanup · L2785-2907 launch · L2910-3182 pause ·
-  L3185-3224 origin · L3227-3524 page assets
+Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1041 supervise · L1044-1473 shells ·
+  L1476-2493 page · L2496-2599 release · L2602-2641 lines · L2644-2787 cleanup · L2790-2912 launch · L2915-3187 pause ·
+  L3190-3229 origin · L3232-3529 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -468,14 +468,19 @@ def deny_who(d, rows):
 
 
 def wasted_trips(denies, rows, mx=3):
-    """Summarize guard denies per agent (flagged as denied again when retried within 5 min)."""
+    """Summarize guard denies per agent; denied again = a deny of the same agent and rule within 5 min of its last one (tidy-27: a session's 883 'repeats'
+    were other agents and rules; identical calls 3+ times: 42 of 2897 on 12-09, the guard's STOP covers those)."""
     groups = {}
     for d in denies:
         groups.setdefault(deny_who(d, rows), []).append(d)
     out = []
+    rule = lambda x: (m.group(0) if (m := re.search(r'\((?:base-tool|script-fault|rule) [\w-]+', str(x.get('why') or ''))) else str(x.get('why') or '')[:40])
     for name, g in sorted(groups.items(), key=lambda kv: -len(kv[1]))[:mx]:
-        t = sorted(_dt(x.get('at')) for x in g if _dt(x.get('at')))
-        again = sum(1 for i in range(1, len(t)) if (t[i] - t[i - 1]).total_seconds() <= 300)
+        t = sorted(((_dt(x.get('at')), str(x.get('agentId') or ''), rule(x)) for x in g if _dt(x.get('at'))), key=lambda p: p[0])
+        last, again = {}, 0
+        for at, who, why in t:
+            again += (who, why) in last and (at - last[(who, why)]).total_seconds() <= 300
+            last[(who, why)] = at
         out.append(f"{name} {len(g)}{f' ({again} denied again)' if again else ''}")
     return ', '.join(out)
 

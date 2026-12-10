@@ -263,7 +263,7 @@ def wrap_cases(orig):
         if len(a) >= 2 and a[1] in ('add', 'result') and a[0] not in ('add', 'result', 'round', 'render', 'show'):
             a = [a[1], a[0]] + a[2:]   # cases <task> <verb>: as devtools.py swaps it
         kv = dict(VIEW.match(x).groups() for x in a[4:] if VIEW.match(x)) if a[:1] == ['result'] and len(a) > 3 else {}
-        was = ((DT.state_read(DT.task_file(a[1])) or {}).get('cases') or {}).get('preflight') if a[:1] == ['add'] and len(a) > 1 and '--replace' not in a else None
+        was = ((DT.state_read(DT.task_file(a[1])) or {}).get('cases') or {}).get('preflight') if a[:1] == ['add'] and len(a) > 1 else None   # --replace too: other areas' checks stay (tidy-27)
         if a[:1] == ['add'] and len(a) > 2 and on() and (miss := new_checks_without_channel(a[1], a[2])):   # site-java: 23 checks added unset, PROOF blocked later
             raise SystemExit(f'cases add {a[1]}: check(s) {", ".join(miss)} need "channel": ui | api | job | ai (how a tester sees it). Nothing was written.')
         rc = orig([x for x in a if not (kv and VIEW.match(x))])
@@ -458,7 +458,7 @@ def pf_spec_gaps(c):
 
 def pf_union(old, c):
     """cases add on a task that has a preflight: each list joined by key (query / call id, table.column, the env key; the new entry
-    wins, {"_del": true} removes one), so a second area's spec never drops the first's checks; --replace starts over."""
+    wins, {"_del": true} removes one), so a second area's spec never drops the first's checks, --replace included."""
     new = c.get('preflight')
     if not isinstance(new, dict):
         return

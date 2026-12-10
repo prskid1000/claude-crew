@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1242 json walk · L1245-1283 edits · L1286-1645 commands · L1647-1697 agent id ·
-  L1699-1749 reads · L1751-2318 base tools"""
+Sections: L28-432 helpers · L435-1242 json walk · L1245-1283 edits · L1286-1647 commands · L1649-1699 agent id ·
+  L1701-1751 reads · L1753-2320 base tools"""
 import base64
 import glob
 import json
@@ -1558,6 +1558,8 @@ def check_script_faults(a, verb=None):
                     near = [x for x in _ls(py_up, False) if x.lower().endswith('.py')][:10]
                     py_leaf = _leaf_name(py_f)   # one folder down: kitlib/kitbag.py -> kitlib/bossy/kitbag.py (retro tidy-20: 88 repeated denials)
                     deeper = [f"{py_f[:len(py_f) - len(py_leaf)]}{c}/{py_leaf}" for c in _ls(py_up, True) if os.path.isfile(os.path.join(py_up, c, py_leaf))][:3]
+                    if (sk := re.match(r'^(.*)[/\\]skills[/\\]([^/\\]+)$', py_up)) and os.path.isfile(kl := f'{sk[1]}/kitlib/{sk[2]}/{py_leaf}'):
+                        deeper.append(kl)   # skills/<s>/x.py -> kitlib/<s>/x.py (tidy-27: skills/crafty/crafty.py named no hint)
                     where = f"it is at {' or '.join(deeper)}" if deeper else f"{py_up} holds: {', '.join(near)}"
                     return f"kit guard: python script {py_arg} does not exist ({where}): run the real script (script-fault path-missing)."
                 if py_abs and re.search(r'/work/(agents|qa-runs)/', py_abs, re.I) and os.path.isfile(py_abs) and os.path.getsize(py_abs) < 200000:

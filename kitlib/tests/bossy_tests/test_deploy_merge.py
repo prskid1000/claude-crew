@@ -162,12 +162,20 @@ def test_ssh_deploy_run_times_itself(kit_env, monkeypatch):
     f = osp.join(paths.kit_path('deploys', create=True), 'schedule-env-s.json')
     it = {'target': 'env-s', 'kind': 'ssh', 'branch': 'staging/x', 'checkout': '', 'mrs': [], 'gates': [], 'status': 'running', 'startedAt': '2026-11-27T10:00:00+05:30'}
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'py', 'repo': 'py'}, {**it, 'name': 'mc', 'repo': 'mc'}]}))
+    assert ds.watch(['env-s'], ['env-s=abc'], [], 0) == 2   # a target with two items: refused, its item names listed
     ds.mark_run('env-s', 'py', '2026-12-02T18:00:00+05:30', True)
     got = []
     monkeypatch.setattr(log, 'write_log', lambda n, e, o: got.append(o))
     ds.watch(['env-s'], [], ['mc=success'], 0)
     assert [(o['repo'], o['measured']) for o in got] == [('py', True), ('mc', False)]
     assert [i['status'] for i in jsonio.read_json(f)['items']] == ['success', 'success']
+    # an ssh row merged to its branch: -Started <target>=<sha> maps to its one item and polls the branch pipeline (tidy-27)
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'mc', 'repo': 'mc', 'status': 'pending'}]}))
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: [{'sha': 'abc123', 'status': 'success', 'updated_at': '2026-12-10T10:05:00+05:30'}])
+    monkeypatch.setattr(ds.host, 'host_project', lambda *a, **k: 'grp/mc')
+    monkeypatch.setattr(ds, 'run_split', lambda *a: {'total': 5.0})
+    ds.watch(['env-s'], ['env-s=abc123'], [], 0)
+    assert [(i['status'], i['sha']) for i in jsonio.read_json(f)['items']] == [('success', 'abc123')]
     rows = [{'event': 'timing', 'repo': 'py', 'target': 'env-s', 'status': 'success', 'sha': str(n), 'totalMin': t, **m} for n, (t, m) in enumerate(
         [(3.2, {'measured': True}), (7679.4, {}), (22.7, {'measured': False})])]
     monkeypatch.setattr(log, 'read_log', lambda names, since: rows)

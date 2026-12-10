@@ -26,6 +26,13 @@ def test_flag_hours_add_the_current_hour_bucket():
     assert [b['h'] for b in out] == [old['h'], ss.dt(at).strftime('%Y%m%d%H')] and out[-1]['f'][0]['l'] == 'WATCH'
 
 
+def test_guard_flag_counts_one_agents_same_rule_again():
+    """GUARD wasted trips: denied again = the same agent and rule within 5 min; other agents or rules are no repeat."""
+    row = lambda a, w, m: {'session': 's1', 'agentId': a, 'why': f'kit guard: x ({w})', 'at': f'2026-12-09T10:{m:02d}:00+00:00'}
+    d = [row('a', 'base-tool grep', 0), row('b', 'base-tool grep', 1), row('a', 'base-tool chain', 2), row('a', 'base-tool grep', 3), row('a', 'base-tool grep', 9)]
+    assert sr.wasted_trips(d, []) == 'session s1 5 (1 denied again)'
+
+
 def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, monkeypatch):
     """READY auto-word targets lagging past deploy.autoDueMinutes: ACT; an ask target never; production only under its own key; a hold: none."""
     import json

@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L17-174 helpers · L177-224 evidence · L227-399 guards · L402-593 check · L596-696 entry · L699-1173 publish"""
+Sections: L17-174 helpers · L177-224 evidence · L227-408 guards · L411-602 check · L605-705 entry · L708-1182 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -305,6 +305,15 @@ def prose_now(run_dir, code, results='results.json'):
     x = {'d': d, 'code': code, 'item': item, 'res': res, 'run': run, 'results': results, 'date': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%d'),
          'title': s(run.get('title')) or osp.basename(run_dir)}
     return prose_findings(x, files, {})
+
+
+def prose_caps():
+    """'result-note <limits> · qa-report <limits>' (kitbag.py prose --kinds): a refusal names the caps the next patch must fit (tidy-27: 64 refusals)."""
+    try:
+        lim = json.loads('\n'.join(py_run(tool('kitbag'), 'prose', '--kinds', '--json', timeout=60)[1]) or '{}')   # param-ok: hang bound
+    except ValueError:
+        return ''
+    return ' · '.join(f'{k} {lim[k]}' for k in ('result-note', 'qa-report') if isinstance(lim, dict) and lim.get(k))
 
 
 def _known_bad(item, checks):

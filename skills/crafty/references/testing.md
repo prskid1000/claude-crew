@@ -53,7 +53,7 @@ you know:
 - each new or changed query as one SELECT with literal values, no `?` (UPDATE / DELETE: the SELECT of its WHERE);
 - each field the change reads or branches on (`values`: the ones it handles); each env key it reads;
 - each web call (`<METHOD> <path>`) with the roles that may make it (every `qa.preflight.roles` role checked against `allow`).
-- A later `cases add` joins the lists (`"_del": true` removes an entry, `--replace` starts over); a task open when
+- A later `cases add` joins the lists (`"_del": true` removes an entry, `--replace` too); a task open when
   `qa.preflight` is first set declares it too.
 1. `devtools.py proof <task> --preflight`: the checks to run (EXPLAIN + row count per query, a NULL and a value scan per
    field, each env key by name, each call x role; `--json`: the result skeleton).

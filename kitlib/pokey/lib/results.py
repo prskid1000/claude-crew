@@ -96,7 +96,7 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='
         raise RuntimeError(f"results patch refused: status PASS but the text says NOT_TESTED: {', '.join(said_nt)}: set result NOT_TESTED with env_fix, or reword the text; nothing written")
     before = read_text(f)
     write_atomic(f, json.dumps(r, indent=2, ensure_ascii=False))
-    from pokey.lib.finalize import prose_now
+    from pokey.lib.finalize import prose_caps, prose_now
     try:
         pr, fits = prose_now(run_dir, code, osp.basename(results))
     except Exception as e:   # a report that cannot render here: finalize -Check still runs it
@@ -117,6 +117,6 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='
         own += [x for x in rest if gist(x) not in was]
     if own and not p.get('force'):   # one verdict with finalize -Check -FixNames (prose_findings): the patch refuses what it brings in
         write_atomic(f, before)
-        raise RuntimeError(f"results patch refused: over the prose limits (templates.md \"Writing standards\"): {'; '.join(own)}; nothing written")
+        raise RuntimeError(f"results patch refused: over the prose limits (templates.md \"Writing standards\": {prose_caps()}): {'; '.join(own)}; nothing written")
     return '\n'.join([f"patched {code}: {len(set_ids)} changed, {len(add)} added, {len(r.get('checks') or [])} checks"] + kept
-                     + [f'PROSE {x} (finalize refuses it: fix it now)' for x in pr] + [f'{x} (on -Check -FixNames)' for x in fits])
+                     + ([f'LIMITS {prose_caps()}'] if pr else []) + [f'PROSE {x} (finalize refuses it: fix it now)' for x in pr] + [f'{x} (on -Check -FixNames)' for x in fits])

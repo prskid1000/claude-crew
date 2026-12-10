@@ -2,7 +2,7 @@
 observe, learn. State: param-state (one JSON, the learn pass is its one writer), <cache>/params-hot.json (effective values;
 kitbag.py, kit_config.py, lib/browser.py read it too), log streams params (obs, trig) and params-changes.
 Each def names its old function.
-Sections: L24-99 values · L102-204 read · L207-293 observe · L296-432 math · L435-725 learn
+Sections: L24-99 values · L102-204 read · L207-293 observe · L296-432 math · L435-726 learn
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime as dt, json, math, os, re, socket
 import os.path as osp
@@ -634,7 +634,8 @@ def learn(due=False, deadline=None, max_rows=1500):
                 st['queue'][qk]['why'] = list(st['queue'][qk].get('why') or []) + [why]
 
         def respec(e, sp, key, ctx):   # registry entry changed: relearn from the default (tier / src / cap / win labels kept)
-            strip = lambda s: re.sub(r'\s(tier|src|cap|win)=\S+', '', s)   # noqa: E731
+            # spec()'s own defaults q=.95 k=1.5 written or left out are one rule (tidy-27 dropped them from the registry: no relearn)
+            strip = lambda s: re.sub(r'\s(?:(tier|src|cap|win)=\S+|q=0?\.95(?=\s|$)|k=1\.5(?=\s|$))', '', s)   # noqa: E731
             if strip(str(e.get('spec') or '')) != strip(sp['spec']):
                 if e.get('spec'):
                     for n in ('rec', 'value', 'hold', 'changed', 'clamp', 'dir', 'why', 'ask'):

@@ -29,8 +29,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L47-90 config · L92-177 run · L180-367 tracker · L370-596 process · L599-669 git host · L672-791 scope · L794-1041 MR ·
-  L1044-1389 merge · L1393-1631 docs · L1634-2216 publish · L2219-2462 artefact verbs · L2465-2477 plugins · L2480-2765 selftest ·
-  L2768-2901 CLI
+  L1044-1389 merge · L1393-1631 docs · L1634-2216 publish · L2219-2462 artefact verbs · L2465-2477 plugins · L2480-2773 selftest ·
+  L2776-2909 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -2555,6 +2555,14 @@ def selftest():
     with contextlib.redirect_stdout(io.StringIO()):
         render_cmd(['wave-brief', wsp, wbp])
     expect('wave brief: names the contracts file it writes (<brief stem>.contracts.md)', '`wave-x.contracts.md`' in open(wbp, encoding='utf-8').read() and os.path.isfile(os.path.join(td, 'wave-x.contracts.md')))
+    with open(wbp, encoding='utf-8') as fh:
+        wb_txt = re.sub(r'(?m)^(#+ Findings \(rechy\)[^\n]*\n)', r'\1- F1 spike says yes\n', fh.read(), count=1)
+    with open(wbp, 'w', encoding='utf-8', newline='\n') as fh:
+        fh.write(wb_txt)
+    with contextlib.redirect_stdout(io.StringIO()):
+        render_cmd(['wave-brief', wsp, wbp])
+    expect('wave brief: a re-render keeps the Findings (rechy) section; args.brief is absolute (tidy-27)', '- F1 spike says yes' in open(wbp, encoding='utf-8').read()
+           and os.path.isabs(json.loads(wave_files(wb, 'b.md')['b.args.json'])['brief']))
     shutil.rmtree(td, ignore_errors=True)
     # order (owner 2026-11-23): dependsOn + producers -> waves
     wo = {'name': 'v2', 'agents': [{'id': 'A', 'task': 't1'}, {'id': 'B', 'task': 't2', 'dependsOn': ['A']}, {'id': 'C', 'task': 't3'}, {'id': 'D', 'task': 't4'}, {'id': 'E', 'task': 't4'}],
@@ -2574,7 +2582,7 @@ def selftest():
     expect('cases add: no CLAUDE_AGENT on a spec holding agents\' rows is refused', 'holds rows of AA, BB: set CLAUDE_AGENT' in anon)
     oa_real, agent_env = globals()['owner_active'], {n: os.environ.get(n) for n in ('CLAUDE_AGENT', 'KIT_AGENT')}
     globals()['owner_active'], os.environ['CLAUDE_AGENT'] = (lambda a: a == 'BB'), 'CC'
-    own_old = {'by': 'AA', 'checks': [{'id': 'S2', 'by': 'BB'}, {'id': 'S4', 'by': 'DD'}]}
+    own_old = {'by': 'AA', 'title': 'AA title', 'checks': [{'id': 'S2', 'by': 'BB'}, {'id': 'S4', 'by': 'DD'}]}
     def own_try(new, rep):
         try:
             with _c.redirect_stderr(io.StringIO()):
@@ -2583,13 +2591,13 @@ def selftest():
         except SystemExit as e:
             return str(e)
     try:
-        own_gone, own_plain, own_live = own_try({'checks': [{'id': 'S4'}]}, True), own_try({'checks': [{'id': 'S4'}]}, False), own_try({'checks': [{'id': 'S2'}]}, True)
+        own_gone, own_plain, own_live = own_try({'checks': [{'id': 'S4'}], 'title': 'CC title'}, True), own_try({'checks': [{'id': 'S4'}]}, False), own_try({'checks': [{'id': 'S2'}]}, True)
     finally:
         globals()['owner_active'] = oa_real
         for n, v in agent_env.items():
             os.environ.pop(n, None) if v is None else os.environ.__setitem__(n, v)
-    expect('cases add --replace: a row of an agent that left the board is taken over (by = caller); without --replace, or a live owner\'s row, refused',
-           isinstance(own_gone, dict) and own_gone['checks'][0]['by'] == 'CC' and 'S4 (DD)' in str(own_plain) and 'S2 (BB)' in str(own_live))
+    expect('cases add --replace: a row of an agent that left the board is taken over (by = caller), the first adder\'s title kept; without --replace, or a live owner\'s row, refused',
+           isinstance(own_gone, dict) and own_gone['checks'][0]['by'] == 'CC' and 'title' not in own_gone and 'S4 (DD)' in str(own_plain) and 'S2 (BB)' in str(own_live))
     fc = {'checks': [{'id': 'T1'}], 'qualities': [{'id': 'Q1'}], 'cases': [{'id': 'A1', 'check': 'T1', 'result': 'NOT_TESTED_LOCAL'}, {'id': 'A2', 'steps': 'open Help', 'expected': 'Help shows', 'result': 'NOT_TESTED_LOCAL: stub'},
                                               {'id': 'A3', 'result': 'PASS'}, {'id': 'A4', 'check': 'Q1', 'result': 'NOT_TESTED_LOCAL'}, {'id': 'A5', 'steps': 'POST /api/x', 'result': 'NOT_TESTED_LOCAL'}]}
     expect('finish: an uncarried NOT_TESTED_LOCAL case gets a human check (free T id, its steps, API case noUi); carried or PASS: none',

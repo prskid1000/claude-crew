@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
   L424-1100 load · L1102-1676 lint · L1678-2017 lint command · L2019-2149 audit · L2151-2212 registry · L2214-2271 runOn ·
-  L2273-2359 tools · L2361-3061 parity · L3063-3306 arch lint · L3308-3435 prose · L3437-3628 code · L3630-3870 sections ·
-  L3872-3922 budget · L3924-4186 migrate · L4188-4330 plugins · L4332-4523 state lint · L4525-4592 main"""
+  L2273-2359 tools · L2361-3061 parity · L3063-3306 arch lint · L3308-3443 prose · L3445-3639 code · L3641-3881 sections ·
+  L3883-3933 budget · L3935-4197 migrate · L4199-4341 plugins · L4343-4534 state lint · L4536-4603 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -3355,6 +3355,14 @@ def words(s):   # CJK / kana / hangul: a word per character
     s, cjk = re.sub(r'`[^`]*`|https?://\S+', 'x', s), r'[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]'
     return len(re.findall(cjk, s)) + len(re.findall(r"[^\W_][\w'’.-]*", re.sub(cjk, ' ', s)))
 
+def sentence_words(s):
+    """Words of one sentence; a comma-joined list (3+ items of <= 6 words: evidence files, ids) counts as its longest item (tidy-27: 64 refusals)."""
+    n = 0
+    for cl in re.split(r'(?<=[;:])\s+', s):
+        items = [p for p in re.split(r',\s+', cl) if p.strip()]
+        n += max(map(words, items)) if len(items) >= 3 and all(words(p) <= 6 for p in items) else words(cl)
+    return n
+
 def fixed_words(kind, text):
     """Words of a rendered kind's text no writer chose, out of its (all) cap: its formats.json fixed text (title, text blocks, headings,
     list empties, table heads; placeholders stay counted) and links (a spec URL line)."""
@@ -3412,8 +3420,8 @@ def prose_check(kind, text, spec, banned):
                 cells = [re.sub(r'!?\[[^\]]*\]\([^)]*\)|\bfile:|`[^`]*`|<br>', ' ', c) for l in txt.split('\n') if l.lstrip().startswith('|')
                          for c in l.strip().strip('|').split('|')]   # table docs: each cell's sentences; links, images not words
                 for s in re.split(r'(?<=[.!?])\s+|\n', prose) + [x for c in cells for x in re.split(r'(?<=[.!?])\s+', c)]:
-                    if words(s) > n:
-                        out.append(f'{name}: a sentence of {words(s)} words (max {n}): {s.strip()[:60]}...')
+                    if (sn := sentence_words(s)) > n:
+                        out.append(f'{name}: a sentence of {sn} words (max {n}): {s.strip()[:60]}...')
     out += section_gaps(spec, secs)
     for r in spec['required']:
         rx = commit_rx() if r == 'conv' else (locale_terms().get(r) or REQ_RX.get(r))
@@ -3593,11 +3601,14 @@ def notes_fit(path, evdir, code):
     return out
 
 def cmd_prose(a):
-    """kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] | --kinds; result-note <results.json> --fit <evidence dir> --code <CODE>: notes_fit first.
+    """kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] | --kinds [--json]; result-note <results.json> --fit <evidence dir> --code <CODE>: notes_fit first.
     --target (tracker, mr, ...): the code rule of an unlisted kind; --code-only: docs.<kind>.code findings alone (the code-rule assert)."""
     kinds, banned = writing_standards(KIT_DIR)
     flags, files = parse_opts(a, PROSE_VALUED)
     if '--kinds' in flags:
+        if '--json' in flags:   # {kind: limits}: pokey results patch names the caps in a refusal
+            print(json.dumps({name: spec['limits'] for name, spec in kinds.items()}))
+            return 0
         for name, spec in kinds.items():
             print(f'{name:17} {spec["limits"]:32} {spec["purpose"]}')
         return 0

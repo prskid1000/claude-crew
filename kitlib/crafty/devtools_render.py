@@ -1,7 +1,7 @@
 # devtools_render.py: devtools.py's renderers (MR title and body, commit, reports, wave briefs, test cases) and its spec docs.
 # Usage: devtools.py runs it in its own namespace (_part('render')): devtools' names are its names; never imported or run alone.
 # Its verbs stay in devtools.py: cases, render, spec. Exit codes: none (devtools.py's).
-# Sections: L6-582 render · L585-1056 spec
+# Sections: L6-585 render · L588-1059 spec
 
 # ---- render: agent-written artefacts from small specs (one renderer per kind; agents never write the Markdown)
 # lists merged by key on update; any other key replaces
@@ -154,7 +154,7 @@ def own_spec(old, new, replace=False):
             e.setdefault('by', me)
     if me and not by:
         new['by'] = me   # the first adder owns the top-level fields
-    elif me and by != me and not replace:   # title / change: first wins; other fields merged per item ('<old>; <agent>: <new>')
+    elif me and by != me:   # title / change: first wins, --replace too (tidy-27); other fields merged per item ('<old>; <agent>: <new>')
         for k in [k for k in new if k not in SPEC_KEYS and old.get(k) not in (None, '', new[k])]:
             o, v = old[k], new[k]
             if k not in ('title', 'change') and isinstance(o, dict) == isinstance(v, dict) and isinstance(o, list) == isinstance(v, list):
@@ -546,10 +546,13 @@ def wave_mode(m):
 
 
 def keep_appended(path, new):
-    """A re-render keeps what the wave appended to the contracts file: rule changes and decide ask blocks (tidy-24: a re-render dropped them)."""
-    old, rc = '', r'(?m)^#+ Rule changes during the wave.*\n'
+    """A re-render keeps what the wave appended to the brief or contracts file: rechy findings, rule changes and decide ask blocks
+    (tidy-24 / tidy-27: a re-render dropped them)."""
+    old, rc, fx = '', r'(?m)^#+ Rule changes during the wave.*\n', r'(?ms)^#+ Findings \(rechy\)[^\n]*\n(.*?)(?=^#+ |\Z)'
     with contextlib.suppress(OSError, UnicodeDecodeError), open(path, encoding='utf-8') as fh:
         old = fh.read()
+    if (fo := re.search(fx, old)) and not fo.group(1).strip().startswith('n/a') and (fn := re.search(fx, new)):
+        new = new[:fn.start(1)] + fo.group(1) + new[fn.end(1):]
     if (m := re.search(rc, old)) and (n := re.search(rc, new)):
         return new[:n.end()] + old[m.end():]
     m = re.search(r'(?m)^#+ (?:DECISION NEEDED|Owner decisions)', old)
@@ -572,7 +575,7 @@ def wave_files(s, brief_path):
     ags = [{**a, 'migrations': a.get('migrations') or a.get('migrationRange'),
             'dependsOn': list(dict.fromkeys([*(a.get('dependsOn') or []), *[x for x in sa(a) if x in ids]])),
             'note': '; '.join(filter(None, [a.get('note'), *[f'start after: {x}' for x in sa(a) if x not in ids]]))} for a in s['agents']]
-    args = {'brief': brief_path.replace('\\', '/'), 'agents': [{k: a[k] for k in keep if a.get(k) not in (None, '', [], False)} for a in ags],
+    args = {'brief': os.path.abspath(brief_path).replace('\\', '/'), 'agents': [{k: a[k] for k in keep if a.get(k) not in (None, '', [], False)} for a in ags],
             'mode': wave_mode(s.get('mode')), 'mandate': s['mandate'], **({'task': s['task']} if s.get('task') else {}),
             **({'run': s['run']} if s.get('run') else {}),   # buildy reads `run`, never `name` (its args check refuses unknown keys)
             **({'label': lb} if (lb := s.get('label') or run_label(s)) else {}),   # N3 '<KEY> <short title>': board show, dashboard

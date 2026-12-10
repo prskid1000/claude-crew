@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-361 rules · L364-549 diff checks · L552-731 context · L734-797 verb · L800-957 selftest · L960-1076 areas"""
+Sections: L38-363 rules · L366-551 diff checks · L554-733 context · L736-799 verb · L802-959 selftest · L962-1078 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -319,6 +319,8 @@ def r_defaults(c):
 
 def r_behind(c):
     """BEHIND: target commits missing from the branch, or a conflict with the target (default off; an org switches it on)."""
+    if c.get('state') == 'merged':   # tidy-27: a merged MR is behind by design; the lines were revy noise
+        return []
     sync = 'crafty.py wt sync -Dir <wt>, re-run the checks, push --force-with-lease (your own branch)'
     out = [('BEHIND', f'{c["behind"]} commit(s) of the target are not in the branch', sync)] if c.get('behind') else []
     out += [('BEHIND', f'not checked: {c["behindErr"]}', 'git fetch origin <target>, update git to 2.38+, re-run precheck')] if c.get('behindErr') else []
@@ -702,13 +704,13 @@ def finish_lint_gap(tid):
 
 
 def mr_targets(tid, refs, wt, spec):
-    """[(ref, title, body, gdir, base, head, branch, head pipeline)] for each MR to check."""
+    """[(ref, title, body, gdir, base, head, branch, head pipeline, MR state)] for each MR to check."""
     host = DT.host_kind(DT.GITLAB_HOST)
     if spec:   # before the MR opens: the rendered texts, the worktree's head
         s = json.load(open(spec, encoding='utf-8'))
         tgt = DT.target_of(wt) or 'main'
         return [(f'spec {os.path.basename(spec)}', DT.mr_spec_title(s), DT.render_mr_body(s), wt, f'origin/{tgt}', 'HEAD',
-                 git(wt, 'rev-parse', '--abbrev-ref', 'HEAD').strip(), None)]
+                 git(wt, 'rev-parse', '--abbrev-ref', 'HEAD').strip(), None, 'opened')]
     if not refs and wt:
         host, proj = DT.remote(wt)
         src = DT._run(['git', '-C', wt, 'rev-parse', '--abbrev-ref', 'HEAD']).strip()
@@ -727,7 +729,7 @@ def mr_targets(tid, refs, wt, spec):
         gdir = co if co and os.path.isdir(co) else ''
         if gdir:
             DT._run(['git', '-C', gdir, 'fetch', '-q', 'origin', m.get('target_branch') or 'main', m.get('source_branch') or ''])
-        out.append((f'{r[0]}!{r[1]}', m['title'], str(m.get('description') or m.get('body') or ''), gdir, f'origin/{m.get("target_branch") or "main"}', m.get('sha') or '', m.get('source_branch') or '', m.get('head_pipeline')))
+        out.append((f'{r[0]}!{r[1]}', m['title'], str(m.get('description') or m.get('body') or ''), gdir, f'origin/{m.get("target_branch") or "main"}', m.get('sha') or '', m.get('source_branch') or '', m.get('head_pipeline'), m.get('state') or ''))
     return out
 
 
@@ -773,9 +775,9 @@ def precheck_cmd(argv):
     if not todo:
         print(f'precheck {tid}: no MR (pass --mr, --dir with an open MR, or --spec mr.json)', file=sys.stderr)
         return 2
-    for ref, title, body, gdir, base, head, branch, pipe in todo:
+    for ref, title, body, gdir, base, head, branch, pipe, state in todo:
         c = context(tid, title, body.replace('\r\n', '\n'), gdir, base, head, ref, branch)
-        c.update(pipeline=pipe, ref=ref)
+        c.update(pipeline=pipe, ref=ref, state=state)
         if kind:
             c.update(kind=kind, diff=diff_u0(gdir, f'{base}...{head}') if gdir and base and head else '')
         if gdir and base and head and not c.get('globs') and '--json' not in argv:   # a silent SCOPE read as in-area (lessons 2026-12-05/06)
@@ -836,8 +838,8 @@ def selftest():
     ex('LOOP: only docs changed after the PASS head', 'LOOP' not in codes({**good, 'head': 'def5678', 'sinceLoop': []}))
     ex('LOOP: an owner word in the PASS evidence passes a changed head', 'LOOP' not in codes({**good, 'head': 'def5678', 'sinceLoop': ['a.ts'], 'loopEv': 'PASS owner word: ship it'}))
     ex('PROOF: proof gaps', 'PROOF' in codes({**good, 'proofGaps': ["check T1 (ui): no PASS case with UI evidence"]}))
-    ex('BEHIND: commits behind, a conflict and an unread check each fire; 0 behind, no conflict: none', len([x for x in run_rules({**good, 'behind': 3, 'conflicts': ['a.ts'], 'behindErr': 'git merge-tree exit 129'}) if x[0] == 'BEHIND']) == 3
-       and 'BEHIND' not in codes({**good, 'behind': 0, 'conflicts': []}))
+    ex('BEHIND: commits behind, a conflict and an unread check each fire; 0 behind, no conflict or a merged MR: none', len([x for x in run_rules({**good, 'behind': 3, 'conflicts': ['a.ts'], 'behindErr': 'git merge-tree exit 129'}) if x[0] == 'BEHIND']) == 3
+       and 'BEHIND' not in codes({**good, 'behind': 0, 'conflicts': []}) and 'BEHIND' not in codes({**good, 'behind': 3, 'conflicts': ['a.ts'], 'state': 'merged'}))
     idd = ('diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n@@ -1 +1,4 @@\n+// fix for RP-022\n+int x = 1; // CU-86abc\n+String s = "RP-022";\n+// keep the order\n'
            '+String t = "Order #RP-023";\n+String u = "see // RP-024";\n+#include "RP-025.h"\n+x = 1 -- RP-026\n'
            'diff --git a/notes.md b/notes.md\n--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n+RP-022 done\n')

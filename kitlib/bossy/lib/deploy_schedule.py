@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L13-93 timing · L96-189 shape · L192-246 migrations · L249-395 schedule · L398-532 watch"""
+Sections: L13-93 timing · L96-189 shape · L192-246 migrations · L249-395 schedule · L398-538 watch"""
 import datetime, glob, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
@@ -421,11 +421,14 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
         return 2
     by = {i['name']: i for i in doc['items']}
     ci = ('ci-job', 'branch-mr')
+    polled = lambda i: bool(i.get('branch')) and (i.get('kind') in ci or bool(i.get('sha')))   # tidy-27: an ssh row merged to its branch: its pipeline
     for v0, run_ in [(x, True) for x in started] + [(x, False) for x in finished]:
         n, _, v = str(v0).partition('=')
-        i = by.get(n)
+        tg = [x for x in doc['items'] if x.get('target') == n]   # tidy-27: the target name maps to its one schedule item
+        i = by.get(n) or (tg[0] if len(tg) == 1 else None)
         if not i:
-            print(f"deploy watch: {n} is not in the schedule ({', '.join(by)})")
+            names = ', '.join(f"{x['name']} ({x.get('target')})" for x in doc['items'])
+            print(f"deploy watch: {n} is no schedule item or target with one item ({names})")
             return 2
         if run_ and not v.strip() and i.get('branch') and i.get('kind') in ci:
             print(f'deploy watch: -Started {n} needs =<merge sha> (a CI target is matched by its sha)')
@@ -439,6 +442,8 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
         if run_:
             if i.get('status') == 'pending':
                 i.update(status='running', sha=v, startedAt=util.now().astimezone().isoformat())
+            elif i.get('status') == 'running' and v.strip() and not i.get('sha'):
+                i['sha'] = v   # a merge sha given later: its branch pipeline is polled
         elif v == 'skipped':
             i.update(status='skipped', finishedAt=util.now().astimezone().isoformat(), skipReason=note, recorded=True)
             log.write_log('deploy-log', 'skip', {'target': i['target'], 'repo': i['repo'], 'reason': note})
@@ -456,7 +461,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
     from crafty.lib import process_gates
     while polls == 0 or time.time() <= end:   # do-while: one poll even at -WaitMinutes 0
         polls += 1
-        for i in [i for i in doc['items'] if i.get('status') == 'running' and i.get('branch') and i.get('kind') in ci]:
+        for i in [i for i in doc['items'] if i.get('status') == 'running' and polled(i)]:
             p = host.host_project(i['repo'], raw=True)
             try:
                 rs = [r for r in (host.invoke('ci.runs', {'repo': p, 'ref': i['branch'], 'per_page': 10}, no_memo=True) or []) if r and (not i.get('sha') or str(r.get('sha')).startswith(str(i['sha'])))]
@@ -500,7 +505,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
         if pq != pz:
             print(f"watch {time.strftime('%H:%M:%S')} {pq}", file=sys.stderr)
             pz = pq
-        live = [x for x in run_l if x.get('branch') and x.get('kind') in ci]
+        live = [x for x in run_l if polled(x)]
         if go or not live or out or time.time() > end:
             break
         process_gates.wait_backoff(bk, pq, 30, end)   # epoch seconds (a datetime crashed it: datetime minus float)
@@ -510,8 +515,9 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
                    f"{' -Decision ' + doc['decision'] if doc.get('decision') else ''}; then deploy watch -Env {','.join(envs)} -Started {i['name']}=<merge sha>")
     for i in [i for i in doc['items'] if i.get('status') == 'pending' and i not in go]:
         out.append(f"WAIT {i['name']}: {i.get('wait')}")
-    for i in [i for i in doc['items'] if i.get('status') == 'running' and not (i.get('branch') and i.get('kind') in ci)]:
-        out.append(f"RUNNING {i['name']}: no CI run to poll ({i.get('kind')}): bossy.py deploy run marks it done with its own clock; deployed another way: deploy watch -Finished {i['name']}=success|failed (no timing sample)")
+    for i in [i for i in doc['items'] if i.get('status') == 'running' and not polled(i)]:
+        via = f"merged to {i['branch']}: deploy watch -Started {i['name']}=<merge sha> polls its pipeline; " if i.get('branch') else ''
+        out.append(f"RUNNING {i['name']}: no CI run to poll ({i.get('kind')}): {via}bossy.py deploy run marks it done with its own clock; deployed another way: deploy watch -Finished {i['name']}=success|failed (no timing sample)")
     rank = {'pending': 0, 'running': 1, 'success': 2, 'failed': 2, 'held': 2, 'skipped': 2}
     with jsonio.locked(f):
         disk = jsonio.read_json(f) or {}

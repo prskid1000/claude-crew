@@ -119,9 +119,14 @@ def test_wip_snapshot_kit_org_terms(kit_env, tmp_path, monkeypatch):
     assert out.startswith('wip: push refused: 1 org-term hit(s)') and 'acmecorp' not in out.lower()
 
 
-def test_prepush_scans_commits_a_stale_remote_ref_holds(kit_env, tmp_path):
-    """push_revs lists commits a stale remote-tracking ref still holds; an update lists only commits past the remote sha."""
-    from bossy.lib.kit_admin import commit_org_terms, push_revs
+def test_prepush_scans_commits_a_stale_remote_ref_holds(kit_env, tmp_path, monkeypatch):
+    """push_revs lists commits a stale remote-tracking ref still holds; an update lists only commits past the remote sha;
+    a delete-only push (wip/<branch> after LANDED) scans nothing, a delete of main is blocked."""
+    import io, sys
+    from bossy.lib.kit_admin import commit_org_terms, prepush, push_revs
+    for ref, rc in (('refs/heads/wip/kit/x', 0), ('refs/heads/main', 1)):
+        monkeypatch.setattr(sys, 'stdin', io.StringIO(f"(delete) {'0' * 40} {ref} {'1' * 40}\n"))
+        assert prepush('origin') == rc
     d, o = _repo(tmp_path, 'kit/x')
     head = _commit(d, 'feat: org', **{'c.txt': 'for AcmeCorp only'})
     git(d, 'push', '-q', 'origin', 'kit/x')

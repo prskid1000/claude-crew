@@ -327,6 +327,10 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert r2 and 'script-fault path-missing' in r2
     assert run(f'python -X utf8 {(sub / "real.py").as_posix()}') is None
     assert f'it is at {tmp_path.as_posix()}/sub/real.py' in run(f'python -X utf8 {tmp_path.as_posix()}/real.py')   # retro tidy-20: kitlib/kitbag.py
+    (tmp_path / 'skills' / 'sub').mkdir(parents=True)
+    (tmp_path / 'kitlib' / 'sub').mkdir(parents=True)
+    (tmp_path / 'kitlib' / 'sub' / 'tool.py').write_text('print(1)\n', encoding='utf-8')
+    assert f'{tmp_path.as_posix()}/kitlib/sub/tool.py' in run(f'python -X utf8 {tmp_path.as_posix()}/skills/sub/tool.py')   # tidy-27: skills/<s>/ -> kitlib/<s>/
     r3 = run(f'pwsh -NoProfile -File {(sub / "none" / "probe.ps1").as_posix()}')   # ref-ok: the launcher the guard reads
     assert r3 and 'script-fault path-missing' in r3 and 'no script' in r3
     gone = (tmp_path / 'gone-wt').as_posix()   # faults 2026-12-08: a listing in the same call, a git -C held in a variable
