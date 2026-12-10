@@ -357,7 +357,7 @@ def make_judge(model, path):
             return cache[key]['same']
         try:
             pr = subprocess.run([exe, '-p', '--model', model, '--tools=', '--strict-mcp-config', '--no-session-persistence'], input=ask % (c[:3000], l[:3000]),   # param-ok: hang bound
-                                capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=180, env={**os.environ, 'ANTHROPIC_CUSTOM_HEADERS': 'User-Agent: kit-local-bench-judge'})
+                                capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=180, env={**os.environ, 'ANTHROPIC_CUSTOM_HEADERS': 'User-Agent: kit-local-bench-judge', 'KIT_AGENT': 'localbench-judge'})
             d = json_object(pr.stdout)
         except (OSError, subprocess.SubprocessError):
             d = None
