@@ -17,8 +17,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
   merge: both) is refused naming the files; --scope-ok = a person's decide record -Gate scope -Item <branch>, logged;
   mr <worktree> --scope-ok <id> alone: the open MR's area checked again, its title and body kept
  merge <worktree> <iid> [--override "<why>"] [--no-docs "<why>"]   merge now (repos[].mergeMethod; green / no CI) or arm
-  merge-when-green, waits <= 90 s; last line: a merge_word (NOT_MERGED also: a bug fix with no local repro in its AI doc;
-  --override passes); --no-docs: no human-facing change, logged
+  merge-when-green, waits <= 90 s; last line: a merge_word (NOT_MERGED also: a bug fix with no local repro in its AI doc,
+  --override passes; the AI doc's quality gaps, doc --quality-ok passes); --no-docs: no human-facing change, logged
  doc "<title>" <file.html|.md> [parent] [--type <t>] [--key <task|run>:<kind> [--mode append|replace] [--label <l>]] [--dry-run] [--quality-ok "<why>"]
   publish a document (reports.type), prints its URL/path; --key: one doc (.state/published), a dated round each (testing docs:
   the quality gaps of testing.md "Test cases" refused; --quality-ok "<why; who checks instead>" waives them, logged, as finish)
@@ -29,9 +29,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L48-91 config · L93-178 run · L181-368 tracker · L371-611 process · L614-684 git host · L687-806 scope · L809-1056 MR ·
-  L1059-1407 merge · L1411-1649 docs · L1652-1994 publish · L1997-2375 testing-doc quality (owner 2026-12-10) ·
-  L2378-2622 artefact verbs · L2625-2637 plugins · L2640-2941 selftest · L2944-3077 CLI
+Sections: L48-91 config · L93-178 run · L181-368 tracker · L371-615 process · L618-688 git host · L691-810 scope · L813-1060 MR ·
+  L1063-1412 merge · L1416-1654 docs · L1657-1999 publish · L2002-2421 testing-doc quality (owner 2026-12-10) ·
+  L2424-2668 artefact verbs · L2671-2683 plugins · L2686-2987 selftest · L2990-3123 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -453,17 +453,28 @@ def links_block(desc, *urls):
     return head + link_line_rx().sub('', desc or '').lstrip()   # a blank line: Markdown joins adjacent lines
 
 
-def _doc_url(tid, kind, doc):
-    """A file -> published by key <task>:<kind> (same doc every round); a URL -> remembered as that key's link."""
+def _doc_url(tid, kind, doc, check=False):
+    """A file -> published by key <task>:<kind> (same doc every round); a URL -> remembered as that key's link (another key's
+    published doc, a [Bug] task's fixing task: linked only). check: the refusals only, no write."""
+    key = f'{tid}:{kind}'
     if os.path.isfile(doc):
-        return publish(f'{tid}:{kind}', os.path.splitext(os.path.basename(doc))[0], doc)
+        if check:
+            return publish_gates(key, doc, quality_line(open(doc, encoding='utf-8').read(), kind))
+        return publish(key, os.path.splitext(os.path.basename(doc))[0], doc)
     if not re.match(r'https?://', doc):
         raise SystemExit(f'{kind} {doc!r}: neither a file nor a URL')
-    rec = _pub_read(f'{tid}:{kind}')
+    rec = _pub_read(key)
     if rec.get('url') and rec['url'] != doc:   # a second link would move the next publish (and its history) to another doc
         raise SystemExit(f'finish {tid}: {kind} already is {rec["url"]}; pass the file (it updates that doc, rounds kept), not {doc}. Nothing was written.')
-    _pub_update(f'{tid}:{kind}', url=doc)
+    if not check and _pub_key_of(doc) in ('', key):
+        _pub_update(key, url=doc)
     return doc
+
+
+def _pub_key_of(url):
+    """The key whose published record (a round at least) holds url, '' when none."""
+    return next((r['key'] for r in (state_read(p) or {} for p in glob.glob(os.path.join(kit_path('published', create=True), '*.json')))
+                 if r.get('key') and r.get('url') == url and r.get('rounds')), '')
 
 
 def _finish_strict(p):
@@ -511,13 +522,6 @@ def bug_twins(tid, ts):
     return out
 
 
-def note_quality_ok(*paths):
-    """finish --quality-ok: its reason as each doc file's last line, once (a waiver changes who checks, the reader sees it)."""
-    for p in paths:
-        if QUALITY_OK and p and os.path.isfile(p) and (ln := f'**Quality check waived (--quality-ok):** {QUALITY_OK}') not in open(p, encoding='utf-8').read():
-            open(p, 'a', encoding='utf-8').write(f'\n{ln}\n')
-
-
 STATUS_ROLES = ('open', 'inProgress', 'review', 'failedReview', 'promoted', 'inTest', 'failedTesting', 'closed')   # finish [status]: a role key
 
 
@@ -538,17 +542,17 @@ def finish(tid, guide, status='review', ai=None):
         raise SystemExit(f'finish {tid}: spec S-id(s) {", ".join(gaps)} have no test case: cases add a check or case with "spec" naming each. Nothing was written.')
     if (sr := spec_rec(tid)).get('data') and not sr.get('retired') and (dg := spec_diagram_gap(sr['data'])):   # owner 2026-11-24: proper diagrams
         raise SystemExit(f'finish {tid}: spec section {dg} has no diagram: spec write a Mermaid diagram (or {{"diagrams": {{"na": "<why>"}}}}). Nothing was written.')
-    if guide and not os.path.isfile(guide) and not _pub_read(f'{tid}:testing-doc').get('rounds') and \
+    if guide and not os.path.isfile(guide) and not _pub_read(f'{tid}:testing-doc').get('rounds') and not _pub_key_of(guide) and \
             not quality_waived(f'finish {tid}', [f'testing-doc {guide} was never published by the kit (its gates never ran)']):   # a link route skips no gate
         raise SystemExit(f'finish {tid}: testing-doc {guide} was never published by the kit, so testing.md "Test cases" never judged it: pass the file'
                          ' (finish <task> <testing.md>), or --quality-ok "<why; who checks it>" (logged). Nothing was written.')
-    if ai and not os.path.isfile(ai) and not _pub_read(f'{tid}:testing-ai').get('rounds') and \
+    if ai and not os.path.isfile(ai) and not _pub_read(f'{tid}:testing-ai').get('rounds') and not _pub_key_of(ai) and \
             not quality_waived(f'finish {tid}', [f'testing-ai {ai} was never published by the kit (its gates never ran)']):
         raise SystemExit(f'finish {tid}: testing-ai {ai} was never published by the kit: pass the file (--ai <ai.md>), or --quality-ok'
                          ' "<why; who checks it>" (logged). Nothing was written.')
-    if guide and os.path.isfile(guide):   # the human doc's gates before any write (AI publish, waiver lines)
-        _check_doc('testing-doc', tid, guide, open(guide, encoding='utf-8').read(), [r['body'] for r in _pub_read(f'{tid}:testing-doc').get('rounds') or []])
-    note_quality_ok(ai, guide)
+    for kind, doc in (('testing-ai', ai), ('testing-doc', guide)):   # both docs' gates before any write: a refusal publishes nothing
+        if doc:
+            _doc_url(tid, kind, doc, check=True)
     ai_url = _doc_url(tid, 'testing-ai', ai) if ai else ''
     guide_url = _doc_url(tid, 'testing-doc', guide) if guide else ''
     md = t.get('description') or ''
@@ -1283,7 +1287,8 @@ def _repro_gap(m, proj, iid):
 
 def _merge_docs(m, proj, iid, H, body):
     """builtin:testingDocs for merge -> NOT_MERGED text or '': a task MR (a tracker task link in its body) links every required doc
-    (written here from the published records), and its first doc line never says "none"; --no-docs passes, logged, and still
+    (written here from the published records), its first doc line never says "none", its AI doc has no ai_doc_gaps (a
+    waiver line passes); --no-docs passes, logged, and still
     writes a task's published doc lines (a waiver changes when docs come, never drops them: owner 2026-12-10)."""
     req, link = [d for d in docs() if d['required']], task_link()
     if NO_DOCS:   # 2026-11-21: a refused foundation MR stalled 5 areas
@@ -1293,8 +1298,8 @@ def _merge_docs(m, proj, iid, H, body):
         if tid and (new := with_doc_lines(body, tid)[0]) != body and isinstance(H('mr.update', title=m.get('title') or '', body=new), dict):
             _progress(f'!{iid}: testing doc lines written from task {tid}\'s published docs')
         return ''
+    tid = _mr_task(m, proj, iid) if link and link in body else ''
     if link and link in body and not all(doc_link_rx(d).search(body) for d in req):   # a task's MR: the docs linked first
-        tid = _mr_task(m, proj, iid)
         new, nodoc = with_doc_lines(body, tid) if tid else (body, [d['key'] for d in req])
         if nodoc or not isinstance(H('mr.update', title=m.get('title') or '', body=new), dict):   # body fixed here: 4 runs lost merges to it
             return (f'!{iid}: a task MR without {" and ".join(chr(34) + d["mrLabel"] + ": <url>" + chr(34) for d in req)} lines (task {tid or "unknown"}: no published {" / ".join(nodoc) or "doc write"});'
@@ -1304,7 +1309,7 @@ def _merge_docs(m, proj, iid, H, body):
     if nd and nd.search(body):   # merged 3x with no doc
         return (f'!{iid}: the MR body says "{req[0]["mrLabel"]}: none"; every change gets a human testing doc: write it, devtools.py doc, '
                 f'put its link in the MR body, merge again\nNOT_MERGED')
-    return ''
+    return merge_quality_gap(tid, iid) if tid else ''   # the finish gate on every route (owner 2026-12-10)
 
 
 BUILTIN_GATES.update({'testingDocs': {'finish': _finish_strict}, 'reproRow': {'bugFix': _repro_row}})   # merge / mrBody testingDocs: inline (host calls)
@@ -2042,7 +2047,8 @@ def _labels(steps, expected):
 
 def ui_facts(tid):
     """The task's changes over its loop worktree and tracked MRs (repos[].checkout at the MR head, else the host's change
-    list) -> {'ui': changed UI files, 'has': label -> True / False / None (no app text readable: unchecked)}."""
+    list), the other repos[] at origin/<target> -> {'ui': changed UI files, 'has': label -> True / False / None (no app
+    text readable: unchecked)}."""
     if tid in _UIF:
         return _UIF[tid]
     git = lambda g, *a: subprocess.run(['git', '-C', g, *a], capture_output=True, text=True, encoding='utf-8', errors='replace')
@@ -2073,14 +2079,24 @@ def ui_facts(tid):
         if lf := [f for f in files if UI_FILES.search(f) or LABEL_FILES.search(f)][:200]:
             text += [ln[1:] for ln in git(g, 'diff', '-U0', f'{base}...{head}', '--', *lf).stdout.split('\n') if ln.startswith('+')]
         trees.append((g, head))
+    common = lambda g: os.path.normcase(git(g, 'rev-parse', '--path-format=absolute', '--git-common-dir').stdout.strip())
+    seen = {common(g) for g, _ in trees}
+    for r in (CFG.get('repos') or []) if trees or partial else []:   # a backend-only change: its labels live in an unchanged repo
+        co, tb = (r.get('checkout') or '', f'origin/{r.get("target") or "main"}') if isinstance(r, dict) else ('', '')
+        if co and os.path.isdir(co) and (c := common(co)) not in seen and not git(co, 'rev-parse', '-q', '--verify', tb + '^{commit}').returncode:
+            seen.add(c); trees.append((co, tb))
     ere = lambda s: '[[:space:]]+'.join(''.join('\\' + ch if ch in '.[]()*+?{}|^$\\' else ch for ch in w) for w in s.split())
+    memo = {}
 
     def has(label):   # the label as a whole string or element text: 'Label', "Label", >Label<
-        if any(re.search(r'[\'"`>]\s*' + r'\s+'.join(map(re.escape, label.split())) + r'\s*[\'"`<]', t, re.I) for t in text):
-            return True
-        if any(not git(g, 'grep', '-q', '-i', '-E', '-e', '[\'"`>][[:space:]]*' + ere(label) + '[[:space:]]*[\'"`<]', h, '--').returncode for g, h in trees):
-            return True
-        return False if trees and not partial else None
+        if label in memo:
+            return memo[label]
+        if any(re.search(r'[\'"`>]\s*' + r'\s+'.join(map(re.escape, label.split())) + r'\s*[\'"`<]', t, re.I) for t in text) or \
+                any(not git(g, 'grep', '-q', '-i', '-E', '-e', '[\'"`>][[:space:]]*' + ere(label) + '[[:space:]]*[\'"`<]', h, '--').returncode for g, h in trees):
+            memo[label] = True
+        else:
+            memo[label] = False if trees and not partial else None
+        return memo[label]
     _UIF[tid] = {'ui': list(dict.fromkeys(ui)), 'has': has}
     return _UIF[tid]
 
@@ -2094,7 +2110,8 @@ def _needs_data(md):
 def human_doc_gaps(body, prior=(), scope=''):
     """The human doc's quality gaps, each naming its fix (testing.md "Test cases"): empty header cells; a check whose step 1 is no
     Menu > Screen > Tab path; data the checks need with no numbered creation steps under "Before you start"; a screen label
-    no changed UI file or app text holds (where readable). Rows a published round holds (prior) are judged once."""
+    no changed UI file or app text holds (where readable; a value Test data or "Before you start" creates is data). Rows a
+    published round holds (prior) are judged once."""
     out, fresh = [], {r[0] for r in split_rows(body, prior)[0]}
     head = {k: m.group(1) if (m := re.search(r'(?im)^\|\s*' + re.escape(k) + r'[^|\n]*\|([^|\n]*)\|', body)) else '' for k in HEAD_NEED}
     if empty := [k for k, v in head.items() if BLANK.fullmatch(v)]:
@@ -2105,8 +2122,11 @@ def human_doc_gaps(body, prior=(), scope=''):
     sec = re.search(r'(?ims)^#+\s*(?:Before you start|Test data|Setup)[^\n]*\n(.*?)(?=^#+\s|\Z)', body)
     if _needs_data(body) and not (sec and re.search(r'(?m)^\s*\d+[.)]\s+\S', sec.group(1))):
         out.append('the checks need data but "Before you start" has no numbered steps creating it: "1. <Menu> > <Screen>: create <record> with <values>", one per record')
+    made = ' '.join([head['Test data']] + [ln.split(':', 1)[1] if NAV_PATH.search(ln.split(':', 1)[0]) and ':' in ln else ln
+                                           for ln in (sec.group(1) if sec else '').split('\n')]).lower()   # the records it creates, paths dropped
+    data = lambda x: re.search(r'(?<!\w)' + re.escape(x.lower()) + r'(?!\w)', made)   # a record name or value ('Acme Ltd', 'Delivered'), no label
     has = ui_facts(scope)['has'] if scope and rows else None
-    miss = [(i, x) for i, s, e in rows for x in _labels(s, e) if has and has(x) is False]
+    miss = [(i, x) for i, s, e in rows for x in _labels(s, e) if has and not data(x) and has(x) is False]
     if miss:
         out.append('label(s) ' + ', '.join(f'{i} {x!r}' for i, x in miss) + ' not found in the changed UI / text files or the app at the MR head:'
                    ' name each screen, tab, column and button exactly as the app shows it')
@@ -2115,7 +2135,9 @@ def human_doc_gaps(body, prior=(), scope=''):
 
 def ai_doc_gaps(ai_md, human_md, tid):
     """The AI doc against the change: a UI change needs a UI case (run in the browser, a screenshot); checks that need data need
-    a Setup naming it (ids), never "n/a"."""
+    a Setup naming it (ids), never "n/a". No AI doc: no gaps (process.docs decides whether one is due)."""
+    if not (ai_md or '').strip():
+        return []
     out, ui = [], ui_facts(tid)['ui'] if tid and human_md and _check_rows(human_md) else []
     if ui and not any(UI_CASE.search(' | '.join(r)) for r in _table_rows(ai_md, full=True)[0]):
         out.append(f'UI files changed ({", ".join(ui[:3])}{" ..." if len(ui) > 3 else ""}) but the AI doc has no UI case: run each human check'
@@ -2131,6 +2153,23 @@ def quality_waived(where, gaps, key=''):
         print(f'[{where}] --quality-ok waives: {"; ".join(gaps)} ({QUALITY_OK})', file=sys.stderr)
         kitlog('calls', 'quality-override', {'key': key or where, 'gaps': gaps, 'reason': QUALITY_OK})
     return bool(gaps and QUALITY_OK)
+
+
+QUALITY_LINE = '**Quality check waived (--quality-ok):**'
+
+
+def quality_line(body, kind):
+    """--quality-ok on a testing doc (finish or doc, any route): its reason as the last line, once (the reader sees who checks)."""
+    return body.rstrip('\n') + f'\n\n{QUALITY_LINE} {QUALITY_OK}\n' if QUALITY_OK and kind in ('testing-doc', 'testing-ai') and QUALITY_LINE not in body else body
+
+
+def merge_quality_gap(tid, iid):
+    """ai_doc_gaps at merge over the task's published docs (a doc --key route never ran finish); a waiver line passes."""
+    ai, hd = (((_pub_read(f'{tid}:{k}').get('rounds') or [{}])[-1].get('body') or '') for k in ('testing-ai', 'testing-doc'))
+    if QUALITY_LINE in ai + hd or not (q := ai_doc_gaps(ai, hd, tid)):
+        return ''
+    return (f'!{iid}: task {tid}\'s AI doc: {"; ".join(q)}. Fix it (devtools.py doc "<title>" <ai.md> --key {tid}:testing-ai), or waive:'
+            f' the same doc command with --quality-ok "<why; who checks it>" (logged); merge again\nNOT_MERGED')
 
 
 def _check_doc(kind, scope, path, body, prior=()):
@@ -2178,6 +2217,21 @@ def _check_doc(kind, scope, path, body, prior=()):
         raise SystemExit(f'{path}: ' + '; '.join(gaps) + ' (testing.md "Test cases"; --quality-ok "<why; who checks it instead>" waives, logged). Nothing was published.')
 
 
+def publish_gates(key, path, body, run=None):
+    """A publish's refusals before any write (finish runs both docs' first): testing docs' _check_doc, sections, code."""
+    scope, _, kind = key.rpartition(':')
+    if kind in ('testing-doc', 'testing-ai') and run is None:
+        _check_doc(kind, scope, path, body, [r['body'] for r in _pub_read(key).get('rounds') or []])
+    if path.lower().endswith('.md') and not PROSE_OK and (gaps := doc_section_gaps('qa-report' if run is not None else kind, body)):
+        raise SystemExit(f'{path}: {kind} sections (templates.md "Writing standards"): {"; ".join(gaps)}. Nothing was published.')
+    with contextlib.suppress(ImportError):   # docs.<kind>.code: a human doc carries no code (owner 2026-12-01)
+        from kitbag import code_findings
+        if path.lower().endswith('.md') and (cf := code_findings('qa-report' if run is not None else kind, body, 'gdoc')):
+            if not CODE_OK:
+                raise SystemExit(f'{path}: {"; ".join(cf)}. Nothing was published.')
+            kitlog('calls', 'code-override', {'kind': kind, 'key': key, 'why': CODE_OK})
+
+
 def publish(key, title, path, parent=None, mode=None, label='', run=None, run_id=''):
     """Publish or update by key: the first call creates the doc, later calls update it (append: a dated round on top; replace:
     the new text). run = {check id: {result, evidence, case, screen}} of a deployed-env run (pokey finalize on <task>:testing-doc):
@@ -2190,16 +2244,8 @@ def publish(key, title, path, parent=None, mode=None, label='', run=None, run_id
         body = fh.read()
     if run is not None and not _pub_read(key).get('rounds'):
         key, kind, run = f'{scope}:qa-report', 'qa-report', None
-    if kind in ('testing-doc', 'testing-ai') and run is None:
-        _check_doc(kind, scope, path, body, [r['body'] for r in _pub_read(key).get('rounds') or []])
-    if path.lower().endswith('.md') and not PROSE_OK and (gaps := doc_section_gaps('qa-report' if run is not None else kind, body)):
-        raise SystemExit(f'{path}: {kind} sections (templates.md "Writing standards"): {"; ".join(gaps)}. Nothing was published.')
-    with contextlib.suppress(ImportError):   # docs.<kind>.code: a human doc carries no code (owner 2026-12-01)
-        from kitbag import code_findings
-        if path.lower().endswith('.md') and (cf := code_findings('qa-report' if run is not None else kind, body, 'gdoc')):
-            if not CODE_OK:
-                raise SystemExit(f'{path}: {"; ".join(cf)}. Nothing was published.')
-            kitlog('calls', 'code-override', {'kind': kind, 'key': key, 'why': CODE_OK})
+    body = body if run is not None else quality_line(body, kind)
+    publish_gates(key, path, body, run)
     bare = bare_evidence([(i, (c or {}).get('result'), (c or {}).get('evidence')) for i, c in (run or {}).items()])
     if bare:
         print(f'[publish] {key}: run row(s) {", ".join(bare)} have a Result but no Evidence link or inline image', file=sys.stderr)

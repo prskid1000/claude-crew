@@ -352,32 +352,64 @@ def test_devtools_merge_finish_and_case_gates(kit, tmp_path):
 
 
 DOC_QUALITY = r'''
-import sys
+import os, subprocess, sys
 sys.path[:0] = [KIT + '/kitlib', KIT + '/kitlib/crafty']
 import devtools as d
-from devtools import human_doc_gaps, ai_doc_gaps, quality_waived, note_quality_ok
-H = ('# Testing: X\n|  |  |\n|---|---|\n| Environment | staging |\n| Logins | planner role |\n| Test data | a list |\n## Before you start\n'
-     '1. Menu > Lists: create a list with two rows\n## Checks\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n'
-     '|---|---|---|---|---|---|\n| T1 | 1. Menu > Lists > All tab: open the first list 2. Open a list with two rows | the Rows column shows 2 |  |  |  |\n')
+from devtools import human_doc_gaps, ai_doc_gaps, quality_waived, quality_line
+gx = lambda g, *a: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-C', g, *a], capture_output=True, text=True)
+def repo(n, f, t):
+    g = os.path.abspath(n); os.makedirs(g); gx(g, 'init', '-q', '-b', 'main'); open(os.path.join(g, f), 'w').write(t)
+    gx(g, 'add', '-A'); gx(g, 'commit', '-qm', 'base'); gx(g, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+    return g
+web, api = repo('web', 'index.html', '<a>Orders</a>'), repo('api', 'Svc.java', 'class Svc {}')
+open(web + '/list.html', 'w').write('<button>Save draft</button>'); gx(web, 'add', '-A'); gx(web, 'commit', '-qm', 'ui')
+open(api + '/Svc.java', 'w').write('class Svc { int n; }'); gx(api, 'commit', '-qam', 'api')
+lp = lambda t: (True, 'round 1 PASS')
+d.local_pass, d.target_of, d.read_tracking = lp, (lambda g: 'main'), (lambda: {'tasks': {'T3': {'mrs': ['g/other!9']}}})
+d.CFG = {**d.CFG, 'repos': [{'name': 'web', 'checkout': web, 'target': 'main'}]}
+lp.last = {'dir': web, 'head': 'HEAD'}; f1 = d.ui_facts('T1')
+lp.last = {'dir': api, 'head': 'HEAD'}; f2 = d.ui_facts('T2')
+lp.last, d._host = None, (lambda v, **k: {'sha': 'abc', 'target_branch': 'main'} if v == 'mr.get' else {'changes': [{'new_path': 'x.vue', 'diff': '+<b>New</b>'}]})
+f3 = d.ui_facts('T3')
+print('UIF', f1['ui'] == ['list.html'] and f1['has']('Save draft') and f1['has']('Ghost') is False and not f2['ui'] and f2['has']('Orders')
+      and f2['has']('Ghost') is False and f3['ui'] == ['x.vue'] and f3['has']('New') and f3['has']('Ghost') is None)
+H = ('# Testing: X\n|  |  |\n|---|---|\n| Environment | staging |\n| Logins | planner role |\n| Test data | a list, status Delivered |\n## Before you start\n'
+     "1. Menu > Lists: create a list 'Acme stock' with two rows\n## Checks\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n"
+     "|---|---|---|---|---|---|\n| T1 | 1. Menu > Lists > All tab: open the first list 2. Open a list with two rows | the Rows column shows 2 for 'Acme stock', 'Delivered' |  |  |  |\n")
 d.ui_facts = lambda t: {'ui': ['list.html'], 'has': lambda lb: lb in {'Menu', 'Lists', 'All', 'Rows', 'Status', 'Save'}}
 bad = human_doc_gaps(H.replace('| staging |', '|  |').replace('1. Menu > Lists > All tab: open the first list', '1. Open lists').replace('1. Menu > Lists: create', '- create').replace('Rows column', 'Ghost column'), (), 'T1')
-plain = H.replace('| a list |', '| n/a — UI only |').replace('1. Menu > Lists: create a list with two rows\n', '').replace(
-    '2. Open a list with two rows', '2. Type "Acme Ltd" in the name box 3. Enter a name with spaces 4. Click Save; a toast appears with the text').replace('the Rows column', 'Check Status column')
-print('HUM', not human_doc_gaps(H, (), 'T1') and not human_doc_gaps(plain, (), 'T1') and [g.split(' ')[0] for g in bad] == ['header', 'check(s)', 'the', 'label(s)'] and d._step1('1. A > B 2. C') == 'A > B')
+plain = H.replace('| a list, status Delivered |', '| n/a — UI only |').replace("1. Menu > Lists: create a list 'Acme stock' with two rows\n", '').replace(
+    '2. Open a list with two rows', '2. Type "Acme Ltd" in the name box 3. Enter a name with spaces 4. Click Save; a toast appears with the text').replace("the Rows column shows 2 for 'Acme stock', 'Delivered'", 'Check Status column shows 2')
+print('HUM', not human_doc_gaps(H, (), 'T1') and not human_doc_gaps(plain, (), 'T1') and [g.split(' ')[0] for g in bad] == ['header', 'check(s)', 'the', 'label(s)']
+      and "'Acme stock'" not in bad[-1] and d._step1('1. A > B 2. C') == 'A > B')
 ai = '# AI\nSetup: n/a\n| # | Type | Steps / API call + payload | Expected | Result | Evidence |\n|---|---|---|---|---|---|\n| A1 (T1) | positive | GET /l | 200 | PASS | [j](https://j) |\n'
-print('AI', len(ai_doc_gaps(ai, H, 'T1')) == 2 and not ai_doc_gaps(ai.replace('n/a', 'list L-7').replace('[j](https://j)', '![a](https://i/a.png)'), H, 'T1') and d._needs_data(H))
+print('AI', len(ai_doc_gaps(ai, H, 'T1')) == 2 and not ai_doc_gaps(ai.replace('n/a', 'list L-7').replace('[j](https://j)', '![a](https://i/a.png)'), H, 'T1')
+      and not ai_doc_gaps('', H, 'T1') and d._needs_data(H))
 d.QUALITY_OK, d.kitlog = 'a person checks on staging', (lambda *a: None)
-open('h.md', 'w', encoding='utf-8').write(H); note_quality_ok('h.md', None, 'h.md')
-print('WAIVE', quality_waived('finish T1', bad) and not quality_waived('finish T1', []) and open('h.md', encoding='utf-8').read().count('Quality check waived') == 1)
+print('WAIVE', quality_waived('finish T1', bad) and not quality_waived('finish T1', []) and quality_line(quality_line(H, 'testing-ai'), 'testing-ai').count('Quality check waived') == 1
+      and quality_line(H, 'spec') == H)
+pubs = {'T1:testing-ai': {'url': 'https://x/a', 'rounds': [{'body': ai}]}, 'T1:testing-doc': {'url': 'https://x/h', 'rounds': [{'body': H}]}}
+d._pub_read, d.task_link, d._mr_task, d.PROSE_OK = (lambda k: pubs.get(k, {})), (lambda: 'tracker/t/'), (lambda *a: 'T1'), ''
+mq = d._merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {}, 'tracker/t/T1')
+pubs['T1:testing-doc']['rounds'][0]['body'] = quality_line(H, 'testing-doc')
+open('a.md', 'w', encoding='utf-8').write(ai); d.publish = lambda *a, **k: 1 / 0
+try:
+    d._doc_url('T1', 'testing-ai', 'a.md', check=True); chk = ''
+except SystemExit as e:
+    chk = str(e)
+print('MERGE', 'no UI case' in mq and mq.endswith('NOT_MERGED') and d.merge_quality_gap('T1', '5') == '' and 'no negative row' in chk
+      and d._pub_key_of('https://x.invalid/none') == '' and d.publish_gates('T1:spec', 'x.txt', 'x') is None)
 '''
 
 
 def test_devtools_testing_doc_quality(kit, tmp_path):
-    """Human doc: header cells, step-1 path, numbered data steps, labels; AI doc: a UI case and a Setup with data; --quality-ok waives, logged."""
+    """ui_facts on git repos (changed, unchanged web repo, change list only); human doc: header cells, step-1 path, numbered data
+    steps, labels (created records are data); AI doc: a UI case and a Setup with data, none without a doc; --quality-ok waives, logged,
+    its line passes merge's AI doc gate; finish's check route refuses before any publish."""
     code = f'KIT = {str(kit)!r}\n' + DOC_QUALITY
     r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
                        env=clean_env(str(tmp_path / 'home')), timeout=60)
-    assert [x for x in r.stdout.splitlines() if x.split(' ')[0] in ('HUM', 'AI', 'WAIVE')] == ['HUM True', 'AI True', 'WAIVE True'], r.stdout[-600:] + r.stderr[-600:]
+    assert [x for x in r.stdout.splitlines() if x.split(' ')[0] in ('UIF', 'HUM', 'AI', 'WAIVE', 'MERGE')] == ['UIF True', 'HUM True', 'AI True', 'WAIVE True', 'MERGE True'], r.stdout[-600:] + r.stderr[-600:]
 
 
 # ---- tracker outbox on any tracker adapter

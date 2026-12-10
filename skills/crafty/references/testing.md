@@ -96,7 +96,7 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
   refused. A screenshot per check; request / response JSON only from that action (network or app log) as extra;
   Screenshot / Extra evidence / Result left empty (an env run fills them: pokey finalize or a person, a dated "<env> run"
   section). Refused (owner 2026-12-10): empty `environment` / `logins` / `testData`; step 1 not `<Menu> > <Screen> >
-  <Tab>`; needed data without numbered `dataSteps`; a label the MR heads lack.
+  <Tab>`; needed data without numbered `dataSteps`; a label no repo holds.
 - `cases` = every positive, negative, edge and regression case (invalid input, role denials, boundaries, empty data,
   concurrency, nearby features, impact edges); each human check run by a case naming it (`check`). Bug fix: a `repro` case
   (`process.gates.bugFix` `builtin:reproRow`: merge refuses without). UI cases at the variants the diff needs

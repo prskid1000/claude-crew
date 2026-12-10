@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-511 selftest helpers
+# Sections: L6-528 selftest helpers
 
 # ---- selftest helpers: process gates, publish rounds, report adapters (offline)
 def _process_selftest(expect, legacy):
@@ -243,7 +243,7 @@ def _publish_selftest(expect, refused):
         refused('testing-doc quality: step 1 with no Menu > Screen path -> refused', lambda: publish('T9:testing-doc', 'X', hq(2, '1. Menu > List > All tab.', '1. Open the list.')), 'T1: step 1 is no path')
         data_row = '1. Menu > List > All tab. 2. Open a list with two rows.'
         refused('testing-doc quality: a check that needs data, no numbered creation steps -> refused', lambda: publish('T9:testing-doc', 'X', hq(3, '1. Menu > List > All tab.', data_row)), 'no numbered steps creating it')
-        uf0, keep_q = g['ui_facts'], g['QUALITY_OK']
+        uf0, keep_q, keep_mt = g['ui_facts'], g['QUALITY_OK'], (g['task_link'], g['_mr_task'])
         try:
             g['ui_facts'] = lambda t: {'ui': ['list.html'], 'has': lambda lb: lb != 'Ghost'}
             refused('testing-doc quality: a label no changed UI file or app text holds -> refused', lambda: publish('T9:testing-doc', 'X', hq(4, 'Newest first.', 'the Ghost column shows')), "T1 'Ghost'")
@@ -252,14 +252,22 @@ def _publish_selftest(expect, refused):
             expect('testing-doc quality: a doc with header cells, a path, numbered data steps and known labels passes; the AI doc of a UI change'
                    ' needs a UI case and a Setup naming the data', not human_doc_gaps(good, (), 'T9') and [x.split(' ')[0] for x in ai_doc_gaps(ai_ui, good, 'T9')] == ['UI', 'the']
                    and not ai_doc_gaps(ai_ui.replace('Setup: n/a', 'Setup: list L-7').replace('[j](https://j)', '![A1](https://i/a.png)'), good, 'T9'))
+            g.update(task_link=lambda: 'tracker/t/', _mr_task=lambda *a: 'T9')
+            mq = _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {}, 'tracker/t/T9')
+            expect('merge: a task MR whose published AI doc has no UI case for changed UI files -> NOT_MERGED (the finish gate on a doc --key route)',
+                   'no UI case' in mq and mq.endswith('NOT_MERGED'))
             g['QUALITY_OK'] = 'a person checks the labels on staging'
             with contextlib.redirect_stderr(io.StringIO()) as qe:
                 _check_doc('testing-doc', 'T9', 'hq', doc.replace('| Logins | planner role |', '| Logins |  |'))
                 qf = _finish_strict({'task': 'T9', 'guide': None, 'ai': None, 't': {}, 'ts': {}})
+                pr, uq = _pub_read('T9:testing-doc'), publish('T9:testing-doc', 'X', hq(5, '| Logins | planner role |', '| Logins |  |'))
             expect('--quality-ok: the gaps are printed and logged, never silent; it never drops a required doc (finish without the AI doc refused)',
                    '--quality-ok waives: header cell(s) Logins' in qe.getvalue() and not qf[0] and 'no AI testing doc' in qf[1])
+            expect('doc --quality-ok: the published doc ends with the waiver line; merge passes on it',
+                   f'{QUALITY_LINE} a person checks' in open(uq, encoding='utf-8').read() and _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {}, 'tracker/t/T9') == '')
+            _pub_write('T9:testing-doc', pr)   # the rounds below start from round 2
         finally:
-            g['ui_facts'], g['QUALITY_OK'] = uf0, keep_q
+            g['ui_facts'], g['QUALITY_OK'], (g['task_link'], g['_mr_task']) = uf0, keep_q, keep_mt
         expect('cases render human: dataSteps -> numbered "Create the test data" steps under Before you start',
                '1. Menu > Orders: create an order' in render_cases({'title': 'x', 'checks': [{'id': 'T1', 'steps': 's', 'expected': 'e'}], 'dataSteps': ['Menu > Orders: create an order']}, 'human'))
         expect('cases spec: a human check naming an endpoint is a gap; a UI one with noUi is not',
@@ -445,7 +453,7 @@ def _publish_selftest(expect, refused):
             g.update(rk)
         expect('report command: evidence goes to reports.evidenceCommand (native); unset: stays in the run folder, said once',
                e0 == {} and se.getvalue().count('no reports.evidenceCommand') == 1 and e1.get('folderLink') == 'https://f/E1')
-        w(os.path.join(kp('agents'), 'd1', 'resume.json'), json.dumps({'steps': [{'step': 'loop', 'item': 'T6', 'evidence': 'round 1 PASS', 'at': '2026-10-29T10:00:00'}]}))
+        w(os.path.join(kp('agents'), 'd1', 'resume.json'), json.dumps({'steps': [{'step': 'loop', 'item': 'T6 T4', 'evidence': 'round 1 PASS', 'at': '2026-10-29T10:00:00'}]}))
         refused('finish: an AI doc link the kit never published (its gates never ran) -> refused', lambda: finish('T6', human, ai='https://x/ai-doc'), 'testing-ai https://x/ai-doc was never published')
         r0 = {'at': '2026-10-29 10:00', 'seq': 1.0, 'label': '', 'ext': '.md', 'body': ''}
         for k in ('T6', 'CU-T6'):
@@ -455,16 +463,25 @@ def _publish_selftest(expect, refused):
         expect('finish: the refused human doc left the AI doc unpublished', len(_pub_read('T6:testing-ai')['rounds']) == 1)
         calls.clear(); finish('T6', human, ai='https://x/ai-doc')
         expect('finish: an unreadable AI doc (a URL) skips the case checks', any(a[0] == 'status' for a in calls))
+        dsg = g['doc_section_gaps']; g.update(doc_section_gaps=lambda k, b: ['Checks missing'] if k == 'testing-doc' else [], PROSE_OK='')
+        try:
+            refused('finish: a human doc a publish gate (sections) refuses -> refused', lambda: finish('T4', human, ai=a2p), 'Checks missing')
+        finally:
+            g.update(doc_section_gaps=dsg, PROSE_OK='selftest')
+        expect('finish: every publish gate of both docs runs before any write (the AI doc stays unpublished)', not _pub_read('T4:testing-ai'))
         task_index('T6', lambda x: x.update(spec={'title': 't'})); _pub_update('T6:testing-doc', url='https://x/h'); calls.clear()
-        w(os.path.join(kp('agents'), 'd1', 'resume.json'), json.dumps({'steps': [{'step': 'loop', 'item': 'CU-T6', 'evidence': 'round 1 PASS', 'at': '2026-10-29T10:00:00'}]}))
+        w(os.path.join(kp('agents'), 'd1', 'resume.json'), json.dumps({'steps': [{'step': 'loop', 'item': 'CU-T6 B7', 'evidence': 'round 1 PASS', 'at': '2026-10-29T10:00:00'}]}))
         g['TAG'], tg = 'CU-', g['TAG']
         try:
-            refused('finish: a human doc link the kit never published (its gates never ran) -> refused', lambda: finish('CU-T6', 'https://x/h', ai='https://x/ai-doc'), 'never published by the kit')
+            refused('finish: a human doc link the kit never published (its gates never ran) -> refused', lambda: finish('CU-T6', 'https://x/hand', ai='https://x/ai-doc'), 'never published by the kit')
             _pub_write('CU-T6:testing-doc', {'key': 'CU-T6:testing-doc', 'title': 'h', 'url': 'https://x/h', 'rounds': [{'at': '2026-10-29 10:00', 'seq': 1.0, 'label': '', 'ext': '.md', 'body': doc}], 'runs': []})
             calls.clear(); finish('CU-T6', 'https://x/h', ai='https://x/ai-doc')
         finally:
             g['TAG'] = tg
         expect('finish on a spec-rendered task (tagged id too): links into its spec (tracker update), never describe', [a[0] for a in calls if a[0] in ('update', 'describe')] == ['update'])
+        calls.clear(); finish('B7', 'https://x/h', ai='https://x/ai-doc')
+        expect('finish: a [Bug] task links docs the kit published under its fixing task\'s key; the links stay keyed there',
+               any(a[0] == 'describe' and a[1] == 'B7' and 'https://x/h' in a[2] for a in calls) and not _pub_read('B7:testing-doc'))
         calls.clear(); g['PROSE_OK'], po = 'brief item list', g['PROSE_OK']; g['TAG'], tg = 'CU-', g['TAG']
         try:
             finish('CU-T6', 'https://x/h', ai='https://x/ai-doc')
