@@ -91,6 +91,27 @@ def test_new_branch_clash_reads_a_real_repo(tmp_path):
     assert P.new_branch_clash(r, 'fix') == 'fix/14z-x' and P.new_branch_clash(r, 'fix/other') == ''
 
 
+def test_lease_dry_run_takes_nothing(monkeypatch, tmp_path, capsys):
+    """wt lease -DryRun previews: no wait file, slot lease, task claim or branch."""
+    import subprocess
+    from types import SimpleNamespace
+    r, kit = str(tmp_path / 'repo'), tmp_path / 'kit'
+    for a in (['init', '-q', '-b', 'main', r], ['-C', r, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i'],
+              ['-C', r, 'remote', 'add', 'origin', r]):
+        subprocess.run(['git', *a], check=True, capture_output=True)
+    monkeypatch.setattr(P.paths, 'kit_path', lambda name, *a, **kw: str(kit / name))
+    monkeypatch.setattr(P, 'resolve_wt_repo', lambda x: x)
+    monkeypatch.setattr(P, 'pool_size', lambda x: 2)
+    monkeypatch.setattr(P, '_task_items', lambda: SimpleNamespace(naming_on=lambda: False))
+    gate = []
+    monkeypatch.setattr(P, '_prior_gate', lambda o, repo, what, claim_it=True: gate.append(claim_it))
+    o = SimpleNamespace(agent='devy-x', repo=r, branch='f/x-y', dir='', task='', session='s1', target='main', paths=[], override='', root='',
+                        wait_minutes=0, scope='', link_from='', dry_run=True)
+    P.wt_lease(o)
+    assert capsys.readouterr().out.startswith('dry run:  would lease f/x-y (new, from origin/main)') and gate == [False]
+    assert not list(kit.rglob('*.json')) and not (kit / 'wt-slots' / 'wait').exists() and subprocess.run(['git', '-C', r, 'show-ref', '--verify', '--quiet', 'refs/heads/f/x-y']).returncode != 0
+
+
 def test_wt_list_takes_a_repo_name(monkeypatch, tmp_path, capsys):
     """wt list -Repo <name> resolves the name under reposRoot, as wt new does."""
     import subprocess

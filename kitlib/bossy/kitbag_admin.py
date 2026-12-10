@@ -906,7 +906,7 @@ FAULT_CLASSES = [
     ('cmdline-long', r'WinError 206', None, 'helper: pokey.py api -Body @<file> (pokey SKILL.md): a body never rides the command line; the caller\'s own subprocess argv over 32,767 chars: Windows refuses it, no guard sees it', '2026-12-08T10:00'),
     ('not-found', r'command not found|is not recognized as (the name of )?a|No module named', None, '', ''),
     ('probe', r'^(ls|cat|grep|head|tail|wc|find|stat|cd|du|file|diff|cmp|sed|rg):', None, 'accepted: a look at a path that is not there (no fix)', ''),
-    ('own-file', r'^FileNotFoundError: ', FAULT_OWN_PY, 'accepted: the caller\'s own script opened a file its run names (a step before it failed, e.g. a subprocess it did not check): no guard knows a run-time name; Python names the line', ''),
+    ('own-file', r'^FileNotFoundError: ', r'(?s)^(?!.*\s-c\s).*' + FAULT_OWN_PY, 'accepted: the caller\'s own script opened a file its run names (a step before it failed, e.g. a subprocess it did not check): no guard knows a run-time name; Python names the line', ''),
     ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, FAULT_PATH, '2026-12-10T07:00'),
     ('py-exception', r'^Traceback|^[\w.]+(Error|Exception): ', None, '', ''),
     ('ps-quote', r'.', r"\bpwsh\b[^\n]*-Command\s+'[^']*[^']''[^']", FAULT_GUARD + "'' inside a single-quoted Bash word (PowerShell's escaped quote) vanishes in Bash: denied, the message names '\\'' or a .ps1", '2026-12-02'),   # last: any more specific class wins; ref-ok: classifies agents' past shell faults

@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1239 json walk · L1242-1280 edits · L1283-1639 commands · L1641-1691 agent id ·
-  L1693-1743 reads · L1745-2312 base tools"""
+Sections: L28-432 helpers · L435-1242 json walk · L1245-1283 edits · L1286-1645 commands · L1647-1697 agent id ·
+  L1699-1749 reads · L1751-2318 base tools"""
 import base64
 import glob
 import json
@@ -1073,13 +1073,16 @@ _SAVE_LIT = 'pokey-save.json'   # stands for a file an earlier pokey.py api -Sav
 _POKEY_SAVE = re.compile(r'\bpokey(?:\.py)?\b[^;&|\n]*?\sapi\b[^;&|\n]*?\s-Save\s+["\']?(?P<s>[^\s"\';&|]+)')
 
 
-def py_save_open(code, raw, at):
+def py_save_open(code, raw, at, dir_=''):
     """json.load(open(<the file an earlier pokey.py api -Save step writes>)) -> (code opening _SAVE_LIT, the -Save layout with unknown
     values, the path as written), else (code, None, '') (faults 2026-12-09: for a in d / d.get('body', d) over {meta, request, response})."""
     names = {re.sub(r'\.json$', '', _leaf_name(m.group('s'))) for m in _POKEY_SAVE.finditer(raw[:at])} if raw and at and at > 0 else set()
     m = re.search(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n]+)\1', code) if names else None
     if not m or re.sub(r'\.json$', '', _leaf_name(m.group('f'))) not in names:
         return code, None, ''
+    f = m.group('f')
+    if '$' not in f and os.path.isfile(f if _rooted(f) or re.match(r'^[A-Za-z]:', f) or not dir_ else _join_path(dir_, f)):
+        return code, None, ''   # a file there now (maybe another one of the same name): no layout guess
     u = _J_UNK   # the layout kitlib/pokey/lib/api.py writes (pokey SKILL.md step 3); body: whatever the server sent
     doc = {'meta': dict.fromkeys(('code', 'check', 'target', 'tenant', 'user', 'at', 'durationMs', 'tool'), u),
            'request': dict.fromkeys(('method', 'url', 'headers', 'body'), u), 'response': dict.fromkeys(('status', 'headers', 'body'), u)}
@@ -1124,7 +1127,7 @@ def py_file_read(code, dir_, raw, args=()):
     if im:
         return im
     at0 = raw.find(code.strip()[:40]) if raw else 0
-    code, save_doc, save_f = py_save_open(py_glob_one(py_argv(py_shell_expand(code, raw), args), dir_, raw, at0), raw, at0)
+    code, save_doc, save_f = py_save_open(py_glob_one(py_argv(py_shell_expand(code, raw), args), dir_, raw, at0), raw, at0, dir_)
     if re.search(r'\b(exists|isfile|is_file|glob)\(|\bexcept\b|\bwalk\(|listdir\(', code, re.I):
         return None   # the code checks or lists itself
     opens = [m.group('f') for m in _PY_OPEN.finditer(code)
@@ -1571,7 +1574,10 @@ def check_script_faults(a, verb=None):
                     '(script-fault ref-missing).')
         if is_bash and (pc := py_code(words)) and (nm := py_name_miss(pc)):
             return nm
-        if is_bash and (pc := py_code(words)) and (fr := py_file_read(pc, cwd, raw, py_code(words, True))):
+        pa = py_code(words, True) if is_bash else None
+        if pa and re.search(r'[<>]', re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", '', seg)):
+            pa = []   # bash_words drops < / > but keeps their targets: argv positions unknown
+        if is_bash and (pc := py_code(words)) and (fr := py_file_read(pc, cwd, raw, pa or ())):
             if fr.get('deny'):
                 return fr['deny']
             py_notes.append(fr['note'])

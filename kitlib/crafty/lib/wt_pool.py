@@ -1327,7 +1327,7 @@ def _dump(o):
     return json.dumps(o, indent=2, default=str)
 
 
-def _prior_gate(o, repo, what):
+def _prior_gate(o, repo, what, claim_it=True):
     """wt new / lease's prior-work gate + the task index claim (Assert-KitPrior, Update-KitTaskIndex)."""
     from _kit.jsonio import update_task_index
     from _kit.tracker import assert_prior, task_tag_rx
@@ -1335,7 +1335,7 @@ def _prior_gate(o, repo, what):
     m = re.search(tx, o.branch) if tx else None
     tk = o.task or (m.group('id') if m and 'id' in m.groupdict() else '')
     assert_prior(tk, repo, f'{what} {o.branch}', o.override or prior_named_override(tk), o.branch)
-    if tk:
+    if tk and claim_it:
         def claim(x):
             if x.get('prior'):
                 x['prior']['claimed'] = list(dict.fromkeys([c for c in (x['prior'].get('claimed') or []) + [o.branch] if c]))
@@ -1420,7 +1420,7 @@ def wt_lease(o):
                           "a branch outside it on purpose: -Override '<why>'")
         try:
             if not full:
-                _prior_gate(o, repo, 'wt lease')
+                _prior_gate(o, repo, 'wt lease', claim_it=not o.dry_run)
         except RuntimeError as e:
             raise WtError(str(e)) from None
     if o.dry_run:   # a preview: no wait file, slot lease, switch or branch (kitty 2026-12-10: -DryRun took a real slot)

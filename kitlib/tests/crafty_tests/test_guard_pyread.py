@@ -86,10 +86,16 @@ def test_reads_run_on_the_real_document(tmp_path):
                       ("import json;d=json.load(open('$D/T1-C1_list.json'))\nfor a in d['response']['body']: print(a['id'])", None)):
         hit = gs.py_file_read(code, tmp_path.as_posix(), save.format(code))   # the -Save file this call writes: walked on its layout
         assert (bad in hit['deny']) if bad else hit is None, code
+    (tmp_path / 'sub').mkdir()
+    (tmp_path / 'sub' / 'T1-C1_list.json').write_text('{"items": []}', encoding='utf-8')
+    code = f"import json;d=json.load(open('{tmp_path.as_posix()}/sub/T1-C1_list.json'))\nprint(d['items'])"
+    assert gs.py_file_read(code, tmp_path.as_posix(), save.format(code)) is None   # a file of that name there now: no layout guess
     code = "import json,sys;t=open(sys.argv[1]).read();d=json.loads(t[t.index('{'):t.rindex('}')+1])\nprint(d['{}'])"
     for key, ok in (('next', False), ('result', True)):
         hit = gs.py_file_read(code.replace("'{}'", repr(key)), str(tmp_path), f'python -c "..." {w.as_posix()}', [w.as_posix()])
         assert (hit is None) if ok else "d['next']" in hit['deny']   # sys.argv[1]: its literal path word; a cut to the last }
+    redir = f'python -X utf8 -c "{code.replace(chr(39) + "{}" + chr(39), repr("next"))}" > {tmp_path.as_posix()}/out.json {w.as_posix()}'
+    assert gs.check_script_faults({'raw': redir, 'rw': redir, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}}) is None   # a > target: argv unknown
 
 
 def test_agent_id_spoof_is_denied(monkeypatch, tmp_path):
@@ -211,7 +217,8 @@ def test_fault_classes_name_the_guards():
     assert fc('cd s; python -X utf8 setup_roles.py', 'FileNotFoundError: [WinError 206] The filename or extension is too long')[0] == 'cmdline-long'   # faults 2026-12-08
     nf = "FileNotFoundError: [Errno 2] No such file or directory: 'e/T2-x.json'"
     assert fc('cd s; NN0=40 python -X utf8 verify_t2.py c9', nf)[0] == 'own-file'   # a name its own run built
-    assert fc("python -X utf8 -c \"open('e/T2-x.json')\"", nf)[0] == 'path-missing'   # a literal: the guard's
+    for lit in ("python -X utf8 -c \"open('e/T2-x.json')\"", "python -X utf8 work/mk.py && python -X utf8 -c \"open('e/T2-x.json')\""):
+        assert fc(lit, nf)[0] == 'path-missing', lit   # a literal in python -c: the guard's
     for wait in ("timeout 90 bash -c 'until grep -q EXIT= f; do sleep 2; done'", "cd w; timeout 90 bash -c 'F=f; until [ -s \"$F\" ]; do sleep 2; done'",
                  'PYTHONUNBUFFERED=1 timeout 80 python -X utf8 -c "import time; while 1: time.sleep(2)"'):   # a cd or a variable first, an unbuffered python poll
         assert fc(wait, '(Bash returned no output. A program that `timeout` stops ...')[0] == 'wait-expired', wait
