@@ -298,7 +298,7 @@ def test_size_tokens_drops_a_map_of_every_type(tmp_path, mods):
 def test_literal_sites_lines_and_param_ok(mods):
     """PARAM-LITERAL: a `param-ok: <why>` line passes; a JS hit keeps its real line past a multi-line template."""
     kt, _ = mods
-    texts = {'a.py': 'import time\ntime.sleep(5)\ntime.sleep(5)   # param-ok: settle\nf(timeout=30)\n',
+    texts = {'a.py': 'import time\ntime.sleep(5)\ntime.sleep(5)   # param-ok: settle\nf(timeout=30)\ng(x,\n  timeout=30)   # param-ok: hang bound\n',
              'b.js': 'const s = `x\n${`y\nz`}`\nsetTimeout(ok, 20000)\nsetTimeout(ok, 20000)   // param-ok: back-off\n'}
     k = type('K', (), {'files': sorted(texts), 'texts': texts})()
     assert kt.literal_sites(k) == {'a.py': [2, 4], 'b.js': [4]}

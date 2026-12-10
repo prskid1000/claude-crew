@@ -26,7 +26,7 @@ _NONE = {'port': ''}
 # ---- base: shared helpers of this module
 def __getattr__(name):
     if name == 'MARK_MAX':
-        v = int(config.opt('marks.max', 60))   # param-ok: config marks.max default
+        v = int(config.opt('marks.max', 60))   # param-ok: owner config default; TODO register it (registry full)
         globals()[name] = v
         return v
     raise AttributeError(name)

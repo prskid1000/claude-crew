@@ -600,7 +600,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
     cs = src_sql(c, e, f'SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = {_q(tenant)}')
     if not cs or not int(sz[0]):
         raise RuntimeError(f"[{e}] tenant import: no schema {tenant} with tables on source '{frm}'")
-    mx = float(c['cfg']['maxMB']) if c['cfg'].get('maxMB') else 500   # param-ok: config maxMB default
+    mx = float(c['cfg']['maxMB']) if c['cfg'].get('maxMB') else 500   # param-ok: source import cap default; TODO register it (registry full)
     if float(sz[1]) > mx:
         raise RuntimeError(f"[{e}] tenant import refused: {tenant} is {sz[1]} MB on '{frm}', over maxMB {_n(mx)} (a smaller tenant, or raise the source's maxMB)")
     idc, nmc = t['idColumns'], t['nameColumns']

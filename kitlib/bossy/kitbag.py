@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
   L424-1100 load · L1102-1676 lint · L1678-2017 lint command · L2019-2149 audit · L2151-2212 registry · L2214-2271 runOn ·
-  L2273-2359 tools · L2361-3060 parity · L3062-3305 arch lint · L3307-3434 prose · L3436-3627 code · L3629-3869 sections ·
-  L3871-3921 budget · L3923-4185 migrate · L4187-4329 plugins · L4331-4522 state lint · L4524-4591 main"""
+  L2273-2359 tools · L2361-3061 parity · L3063-3306 arch lint · L3308-3435 prose · L3437-3628 code · L3630-3870 sections ·
+  L3872-3922 budget · L3924-4186 migrate · L4188-4330 plugins · L4332-4523 state lint · L4525-4592 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -3008,7 +3008,8 @@ def literal_sites(k):
             for n in ast.walk(tree):
                 if isinstance(n, ast.Call):
                     fn = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, 'id', '')
-                    if any(num(kw.value) and re.match(r'(timeout|stale|seconds|minutes|hours|days)$', kw.arg or '') for kw in n.keywords) or (fn in ('sleep', 'timedelta') and any(map(num, n.args))):
+                    if (any(num(kw.value) and re.match(r'(timeout|stale|seconds|minutes|hours|days)$', kw.arg or '') for kw in n.keywords) or (fn in ('sleep', 'timedelta') and any(map(num, n.args)))) \
+                            and not ok & set(range(n.lineno, (n.end_lineno or n.lineno) + 1)):   # a marker anywhere in the call passes
                         hits[f].add(n.lineno)
         elif f.endswith('.js'):
             code = js_names(t)   # line breaks kept: js_code drops those inside templates (wrong line numbers)
