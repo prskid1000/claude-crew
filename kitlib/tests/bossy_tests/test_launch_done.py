@@ -98,3 +98,24 @@ def test_digest_file_lands_in_the_given_folder(kit_env, tmp_path):
         json.dump({'at': '2026-12-05T10:00:00+00:00', 'sections': {'T': ['a']}}, fh)
     at = outcomes._at('2026-12-05T10:00:00+00:00')
     assert outcomes.last_digest_sections(str(tmp_path), at) == {'T': ['a']} and outcomes.last_digest_sections(str(tmp_path), at - datetime.timedelta(minutes=1)) == {}
+
+
+def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
+    """tidy prep pulls a lagging live clone only when no other run is live and no tracked file changed; kit lint is due by tidy.lintHours."""
+    import datetime, types
+    st, calls, live = {'rev-list': '2', 'status': ''}, [], []
+    monkeypatch.setattr(outcomes.proc, 'run_exe', lambda exe, a, timeout=0, **k: calls.append(a[2]) or types.SimpleNamespace(code=0, out=st.get(a[2], ''), err=''))
+    monkeypatch.setattr(outcomes, '_json_files', lambda *a: live)
+    monkeypatch.setattr(outcomes.util, 'holder_alive', lambda l: True)
+    assert outcomes.live_clone_lag('t1') == 'BEHIND 2: pulled' and calls[-1] == 'pull'
+    live.append({'run': 'b1'})
+    assert outcomes.live_clone_lag('t1') == 'BEHIND 2: not pulled (1 other run(s) live)' and outcomes.live_clone_lag('b1') == 'BEHIND 2: pulled'
+    live.clear()
+    st['status'] = ' M kitlib/x.py'
+    assert outcomes.live_clone_lag('t1') == 'BEHIND 2: not pulled (tracked changes in the live clone)'
+    st['rev-list'] = '0'
+    assert outcomes.live_clone_lag('t1') == 'current'
+    now = outcomes.util.now()
+    for age, due in ((7, True), (1, False)):
+        outcomes.jsonio.write_atomic(outcomes._upkeep_file(), json.dumps({'at': (now - datetime.timedelta(hours=age)).isoformat()}))
+        assert outcomes.upkeep_due() is due

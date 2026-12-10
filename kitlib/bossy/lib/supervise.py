@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L25-43 helpers · L46-162 context · L165-291 workflows · L294-407 board · L410-506 status · L509-629 tracker ·
-  L632-746 QA · L749-789 decisions · L792-845 retro · L848-872 anomalies · L875-1026 sweep · L1029-1066 server ·
-  L1069-1185 heartbeat
+Sections: L25-43 helpers · L46-162 context · L165-291 workflows · L294-407 board · L410-506 status · L509-628 tracker ·
+  L631-745 QA · L748-788 decisions · L791-844 retro · L847-871 anomalies · L874-1025 sweep · L1028-1065 server ·
+  L1068-1184 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -560,8 +560,10 @@ def tracking():
 
 def sec_tracker_checks(sw):
     """Run bounded track/outbox checks, clean up stale rows, and schedule periodic maintenance."""
-    from bossy.lib import kit_admin
+    from bossy.lib import kit_admin, outcomes
     from crafty.lib import task_items
+    if sw.within('kit lint') and outcomes.upkeep_due():   # tidy's upkeep in every sweep (owner 2026-12-10): it holds no lease; detached, its file holds the result
+        sw.bounded('bossy', ['tidy', 'upkeep'])
     if not sw.auto_fix:
         return
     tasks = (tracking().get('tasks') or {})
@@ -590,9 +592,6 @@ def sec_tracker_checks(sw):
             sw.flag('INFO', f'auto-fixed: RAM {sw.pct}% -> bossy.py cleanup: {l}', 'Re-check memory next round.')
     elif sw.within('cleanup'):
         sw.bounded('bossy', ['cleanup', '-IfDue', '-Quiet'])
-    from bossy.lib import outcomes
-    if sw.within('kit lint') and outcomes.upkeep_due():   # tidy's upkeep, never idle-gated (owner 2026-12-10); detached: its file holds the result
-        sw.bounded('bossy', ['tidy', 'upkeep'])
     if sw.within('repo sync'):
         sw.bounded('crafty', ['wt', 'pool', '-Sync', '-Json'])
     if sw.within('kit tests'):

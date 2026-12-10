@@ -1629,24 +1629,24 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
         return [f'{c}x {k}' for k, c in sorted(cnt.items(), key=lambda kv: -kv[1])]
     d = []
 
-    def part(title, lines, cap=30):
+    def part(title, lines, cap=30, delta=False):   # delta: a section not cut at the last retro (repeats across digests)
         side[title] = [_s(x) for x in lines or []]
-        d.extend(digest_part(title, side[title], prev.get(title), cap, file))
+        d.extend(digest_part(title, side[title], prev.get(title) if delta else None, cap, file))
     d.append(f"# tidy digest {t0.astimezone().strftime('%Y-%m-%d %H:%M')}")
     since_tx = f"never; logs from {frm.astimezone().strftime('%Y-%m-%d')}" if since == MIN else since.astimezone().strftime('%Y-%m-%d %H:%M')
     d.append(f'Since the last retro ({since_tx}): '
              f'{len(new)} signal(s), {len(deny)} guard block(s), {len(errs)} script error(s), {len(runs) + len(b_runs)} run(s) ({len(b_runs)} outside a workflow), {len(qa)} QA run(s).'
-             + (' Sections show only lines new or changed since the last judged digest; every line: the .json beside this file.' if prev else ''))
+             + (' Outcomes, parity, settings and upkeep show only lines new since the last judged digest; every line: the .json beside this file.' if prev else ''))
     part('Signal groups (2+ = lesson candidate; a matched lesson = bump it)', [f"{g['n']}x {g['skill']} [{g['kinds']}] {hit(g)}" for g in groups if g['n'] >= 2], 25)
     part('Pending notes (step 1 folds them: note fold)', [f"{','.join(p['roles'])}: [{p['id']}] {_cut(p['body'])}" for p in pend])
     part('Single signals', [f"{g['skill']} [{g['kinds']}] {hit(g)}" for g in groups if g['n'] < 2])
     part('No kit fix (friction / failure: step 3 fixes it, or keeps a lesson with the reason no code can)',
          [f"{_s(x.get('skill'))} [{_s(x.get('kind'))}] {_cut(x.get('text'))}" for x in unfixed_signals(new, sig)])
     part('Retired lessons seen again (regression candidates)', back, 10)
-    part(oc_t, oc)
+    part(oc_t, oc, delta=True)
     part('Standing rules proposed (owner answers repeated 3+ times; the owner approves in one decide ask)', srs)
-    part('Parity open cells (every gap without n/a, every fallback not accepted; a parity kitty closes them: supervise PARITY)', pn)
-    part('Settings lifecycle (delete: kitty applies in the retro; merge / inline: one batched decide ask to the owner)', sl)
+    part('Parity open cells (every gap without n/a, every fallback not accepted; a parity kitty closes them: supervise PARITY)', pn, delta=True)
+    part('Settings lifecycle (delete: kitty applies in the retro; merge / inline: one batched decide ask to the owner)', sl, delta=True)
     part('Guard blocks', top(deny, lambda x: _cut(x.get('why'), 110)), 10)
     part('Wasted round trips per agent (guard denies)', _s(supervise_resources.wasted_trips(deny, [], len(deny))).split(', ') if deny else [], 10)
     err_tx = lambda x: _cut(x.get('error'), 90) if x.get('error') else f"exit {_s(x.get('rc'))}, message on stderr only (not a crash)"
@@ -1670,7 +1670,7 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
          + [f"QA {osp.basename(x)}{_s(process_gates.qa_run_gap(x))}" for x in reversed(qa)], 40)
     audit = _list(kit_admin.health_lines_audit())   # Get-KitHealthLinesAudit only (area bossy)
     lint_l = f"lint (supervise sweep, {_s(uk.get('at'))}): {_cut(' | '.join(_list(uk.get('lint'))), 400)}" if uk else 'lint: not run yet (the supervise sweep runs it every tidy.lintHours)'
-    part('Upkeep (no LLM)', [f"{s['step']}: {s['state']}{': ' + _cut(' | '.join(s['out']), 400) if s['out'] else ''}" for s in steps] + [lint_l] + audit)
+    part('Upkeep (no LLM)', [f"{s['step']}: {s['state']}{': ' + _cut(' | '.join(s['out']), 400) if s['out'] else ''}" for s in steps] + [lint_l] + audit, delta=True)
     with open(file, 'w', encoding='utf-8', newline='') as fh:
         fh.write('\n'.join(d) + '\n')
     if not dry_run:   # every line of every section, for the next digest's delta and the judge's lookups
@@ -1755,7 +1755,7 @@ def live_clone_lag(run='', dry_run=False):
     n = _s(git('rev-list', '--count', 'HEAD..origin/main').out).strip()
     if not n.isdigit() or not int(n):
         return 'current' if n.isdigit() else 'lag unknown'
-    live = [l for l in _json_files('launches', 'self-*.json', 48) if not l.get('completed') and _s(l.get('run')) != run and util.holder_alive(l) is not False]
+    live = [l for l in _json_files('launches', 'self-*.json', 48) if not l.get('completed') and _s(l.get('run')) != run and util.holder_alive(l) is True]
     why = ('dry run' if dry_run else f'{len(live)} other run(s) live' if live
            else 'tracked changes in the live clone' if _s(git('status', '--porcelain', '--untracked-files=no').out).strip() else '')
     if why:
