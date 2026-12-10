@@ -1,7 +1,7 @@
 """phoney phone leases: acquire, ensure, release, and status for device lanes (booting via `up` when needed).
 Lease files <phones>/<lane>.json, waiters <phones>/wait/<agent slug>.json; offline lanes keep their lease.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22-172 helpers · L175-201 status · L204-372 acquire · L375-451 ensure / release · L454-468 verbs"""
+Sections: L22-178 helpers · L181-207 status · L210-378 acquire · L381-457 ensure / release · L460-474 verbs"""
 import datetime, os, re, sys, time
 import os.path as osp
 
@@ -75,12 +75,18 @@ def _rm(*paths):
 
 def _waiters(wait_dir, max_age_min=3, drop_after_min=60):
     """Waiters: untouched 3 min = dead waiter (None: all); untouched 60 min = its file removed; oldest first."""
-    fs = [osp.join(wait_dir, n) for n in os.listdir(wait_dir) if n.endswith('.json')] if osp.isdir(wait_dir) else []
-    old = [f for f in fs if (time.time() - osp.getmtime(f)) / 60 >= drop_after_min]
-    _rm(*old, *(f + '.lock' for f in old))   # a killed acquire never removes its file: status listed it for days
-    fs = [f for f in fs if f not in old and (max_age_min is None or (time.time() - osp.getmtime(f)) / 60 < max_age_min)]
+    now, live = time.time(), []
+    for f in [osp.join(wait_dir, n) for n in os.listdir(wait_dir) if n.endswith('.json')] if osp.isdir(wait_dir) else []:
+        try:
+            age = (now - osp.getmtime(f)) / 60
+        except OSError:   # released between listdir and stat
+            continue
+        if age >= drop_after_min:
+            _rm(f, f + '.lock')   # a killed acquire never removes its file: status listed it for days
+        elif max_age_min is None or age < max_age_min:
+            live.append((-age, f))
     out = []
-    for f in sorted(fs, key=osp.getmtime):
+    for _, f in sorted(live):
         o = read_json(f)
         if isinstance(o, dict):
             out.append(o)
