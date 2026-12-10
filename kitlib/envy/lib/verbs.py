@@ -301,7 +301,7 @@ def show_status(env1, json_=None):
             ports = (getattr(procs, 'LISTEN_SNAP', None) or {}).get('ports') or {}
             listens = _one(sorted({int(p) for p, ps in ports.items() if [q for q in (ps or []) if q in ids]}))
         elif h and ids and proc.which('lsof'):
-            r = proc.run_exe('lsof', ['-nP', '-a', '-p', ','.join(map(str, ids)), '-iTCP', '-sTCP:LISTEN', '-Fn'], timeout=30)
+            r = proc.run_exe('lsof', ['-nP', '-a', '-p', ','.join(map(str, ids)), '-iTCP', '-sTCP:LISTEN', '-Fn'], timeout=30)   # param-ok: hang bound
             listens = _one(sorted({int(m.group(1)) for m in (re.search(r':(\d+)$', ln) for ln in r.out.splitlines()) if m}))
         waiting = x.get('status') == 'waiting' and proc.pid_alive(x.get('waitPid'), x.get('waitStart')) if x.get('waitPid') else False
         if h:
@@ -689,7 +689,7 @@ def _v_teardown(p):   # owner: the cascade guard's triggers and journal schema r
 
 
 def _git(d, *a):
-    return proc.git(d, *a, timeout=60)
+    return proc.git(d, *a, timeout=60)   # param-ok: hang bound
 
 
 def _v_deploy(p):
@@ -874,7 +874,7 @@ def _v_use(p):
         if _past(until):
             _say(f'[{e}] no lease yet after {_s(float(WAIT))} min: call use again to keep waiting')
             raise SystemExit(3)
-        time.sleep(3)
+        time.sleep(3)   # param-ok: local poll step
     config.event(e, 'lease', {'agent': ag, 'services': names, 'minutes': mn})
     if o.get('fresh') and db.marks_on(e):
         try:
@@ -1033,7 +1033,7 @@ def _v_task(p):
         if _past(until):
             _say(f'[{e}] a train is changing {rn} : run the task again later')
             raise SystemExit(3)
-        time.sleep(3)
+        time.sleep(3)   # param-ok: local poll step
     try:
         r = config.env_repos(e)[rn]
         if not osp.exists(osp.join(r['wt'], '.git')):
@@ -1144,7 +1144,7 @@ def _v_logs(p):
 def _v_events(p):
     e = p['e']
     state.touch_lease(e, state.AGENT)
-    ev = [x for x in log.read_log(['env'], datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=30)) if x.get('env') == e]
+    ev = [x for x in log.read_log(['env'], datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=30)) if x.get('env') == e]   # param-ok: events lookback, -Tail cuts it
     ev = ev[-p['tail']:] if p['tail'] > 0 else []
     if not ev:
         _say('no events yet')

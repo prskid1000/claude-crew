@@ -252,7 +252,7 @@ def ytdlp(url, out_dir, extra=()):
     exe = tool('yt-dlp')
     if not exe:
         return None, 'yt-dlp is not on PATH'
-    r = run([exe, '-q', '--no-warnings', '--no-playlist', '-f', 'bv*+ba/b', '--merge-output-format', 'mp4', '--write-subs', '--write-auto-subs',
+    r = run([exe, '-q', '--no-warnings', '--no-playlist', '-f', 'bv*+ba/b', '--merge-output-format', 'mp4', '--write-subs', '--write-auto-subs',   # param-ok: hang bound
              '--sub-format', 'vtt', '--sub-langs', 'en.*,en', '-o', osp.join(out_dir, 'video.%(ext)s'), *extra, url], timeout=1800)
     vids = [f for f in os.listdir(out_dir) if f.startswith('video.') and not f.endswith(('.vtt', '.part', '.ytdl'))]
     if r.returncode or not vids:
@@ -264,7 +264,7 @@ def node_grab(*args):
     py = osp.join(HERE, 'lib', 'media_grab.py')   # Python + Playwright (never node: a .py)
     if not osp.isfile(py):
         return {'error': 'lib/media_grab.py missing'}
-    r = run([sys.executable, '-X', 'utf8', py, *args], timeout=120, cwd=HERE)
+    r = run([sys.executable, '-X', 'utf8', py, *args], timeout=120, cwd=HERE)   # param-ok: hang bound
     try:
         return json.loads((r.stdout or '').strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -282,7 +282,7 @@ def f_jam(link, d):
     base = f'https://jam.dev/c/{m.group(1)}'
     side, meta = {}, {}
     try:
-        _, md = http_get(base + '.md', timeout=30)
+        _, md = http_get(base + '.md', timeout=30)   # param-ok: hang bound
         p = osp.join(d, 'jam.md')
         open(p, 'wb').write(md)
         side['jam'] = p
@@ -296,7 +296,7 @@ def f_jam(link, d):
     except (urllib.error.URLError, OSError) as e:
         return unreadable(f'jam.dev not reachable: {e}')
     try:
-        _, tr = http_get(base + '/transcript.md', timeout=30)
+        _, tr = http_get(base + '/transcript.md', timeout=30)   # param-ok: hang bound
         p = osp.join(d, 'transcript.md')
         open(p, 'wb').write(tr)
         side['transcript'] = p
@@ -336,14 +336,14 @@ def f_gdrive(link, d):
     if not gws:
         return unreadable('gws is not configured (Drive / Meet recordings need it)')
     fid = m.group(1) or m.group(2)
-    r = run([gws, 'drive', 'files', 'get', '--params', json.dumps({'fileId': fid, 'fields': 'name,mimeType', 'supportsAllDrives': True})], timeout=60)
+    r = run([gws, 'drive', 'files', 'get', '--params', json.dumps({'fileId': fid, 'fields': 'name,mimeType', 'supportsAllDrives': True})], timeout=60)   # param-ok: hang bound
     try:
         info = json.loads(r.stdout)
     except ValueError:
         return unreadable(f'Drive file not readable with this account: {(r.stderr or r.stdout).strip()[:200]}')
     ext = osp.splitext(info.get('name', ''))[1] or ('.png' if 'image' in info.get('mimeType', '') else '.mp4')
     out = osp.join(d, f'drive{ext}')
-    r = run([gws, 'drive', 'files', 'get', '--params', json.dumps({'fileId': fid, 'alt': 'media', 'supportsAllDrives': True}), '-o', out], timeout=1800)
+    r = run([gws, 'drive', 'files', 'get', '--params', json.dumps({'fileId': fid, 'alt': 'media', 'supportsAllDrives': True}), '-o', out], timeout=1800)   # param-ok: hang bound
     if r.returncode or not osp.isfile(out):
         return unreadable(f'Drive download failed: {(r.stderr or r.stdout).strip()[:200]}')
     return {'kind': kind_of_file(out, info.get('mimeType', '')), 'file': out, 'meta': {'name': info.get('name', '')}}
@@ -360,7 +360,7 @@ def f_jira(link, d):
     name = urllib.parse.unquote(urllib.parse.urlparse(link).path.rstrip('/').split('/')[-1]) or 'attachment'
     out = osp.join(d, re.sub(r'[^\w.-]', '_', name) if '.' in name else 'attachment.bin')
     try:
-        ctype, _ = http_get(link, out, {'Authorization': auth}, timeout=600)
+        ctype, _ = http_get(link, out, {'Authorization': auth}, timeout=600)   # param-ok: hang bound
     except (urllib.error.URLError, OSError) as x:
         return unreadable(f'Jira attachment download failed: {x}')
     return {'kind': kind_of_file(out, ctype), 'file': out}
@@ -372,7 +372,7 @@ def f_image(link, d):
     g = node_grab(link, 'image', sel, out)
     if g.get('image') and not osp.isfile(out):   # the page's fetch was refused (CORS): the image URL directly, as the page's visitor
         try:
-            http_get(g['image'], out, {'Referer': link}, timeout=60)
+            http_get(g['image'], out, {'Referer': link}, timeout=60)   # param-ok: hang bound
         except (urllib.error.URLError, OSError):
             pass
     if not osp.isfile(out) or osp.getsize(out) < 100:
@@ -390,7 +390,7 @@ def f_http(link, d):
     ext = (MEDIA_EXT.search(urllib.parse.urlparse(link).path) or [None, 'bin'])[1].lower()
     out = osp.join(d, f'download.{ext}')
     try:
-        ctype, _ = http_get(link, out, timeout=600)
+        ctype, _ = http_get(link, out, timeout=600)   # param-ok: hang bound
     except (urllib.error.URLError, OSError) as e:
         return unreadable(f'download failed: {e}')
     if re.search(r'(?i)text/html', ctype):
@@ -405,11 +405,11 @@ FETCHERS = {'file': f_file, 'jam-public': f_jam, 'sharepoint': f_sharepoint, 'gd
 
 def seekable(path, src):
     """A recording without a duration (a browser's live WebM) cannot be seeked: one H.264 copy that can."""
-    r = run([tool('ffprobe'), '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path], timeout=60)
+    r = run([tool('ffprobe'), '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path], timeout=60)   # param-ok: hang bound
     if re.fullmatch(r'\s*\d+(\.\d+)?\s*', r.stdout or ''):
         return path
     out = osp.join(src, 'video-seekable.mp4')
-    r = run([tool('ffmpeg') or 'ffmpeg', '-v', 'error', '-y', '-i', path, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', out], timeout=3600)
+    r = run([tool('ffmpeg') or 'ffmpeg', '-v', 'error', '-y', '-i', path, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', out], timeout=3600)   # param-ok: hang bound
     return out if not r.returncode and osp.isfile(out) else path
 
 def fetch(link, refresh=False):
@@ -450,13 +450,13 @@ def probe(path):
     exe = tool('ffprobe')
     if not exe:
         raise RuntimeError('ffprobe is not on PATH')
-    r = run([exe, '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height,avg_frame_rate', '-of', 'json', path], timeout=60)
+    r = run([exe, '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height,avg_frame_rate', '-of', 'json', path], timeout=60)   # param-ok: hang bound
     j = json.loads(r.stdout or '{}')
     v = next((s for s in j.get('streams', []) if s.get('codec_type') == 'video'), {})
     info = {'duration': float(j.get('format', {}).get('duration') or 0), 'width': int(v.get('width') or 0), 'height': int(v.get('height') or 0),
             'audio': any(s.get('codec_type') == 'audio' for s in j.get('streams', []))}
     if info['audio']:   # a recorder without a mic writes a silent track: no STT call for it
-        r = run([tool('ffmpeg') or 'ffmpeg', '-hide_banner', '-i', path, '-vn', '-af', 'volumedetect', '-f', 'null', '-'], timeout=600)
+        r = run([tool('ffmpeg') or 'ffmpeg', '-hide_banner', '-i', path, '-vn', '-af', 'volumedetect', '-f', 'null', '-'], timeout=600)   # param-ok: hang bound
         m = re.search(r'max_volume: (-?[\d.]+) dB', r.stderr or '')
         info['maxDb'] = float(m.group(1)) if m else None
         if m and float(m.group(1)) < -60:
@@ -516,7 +516,7 @@ def endpoint_up(base, timeout=5):
 
 def speech_pieces(wav, dur):
     """Detect non-silent intervals in wav via ffmpeg silencedetect and cap piece lengths at CFG.stt.pieceSec."""
-    r = run([tool('ffmpeg') or 'ffmpeg', '-hide_banner', '-i', wav, '-af', 'silencedetect=noise=-35dB:d=0.6', '-f', 'null', '-'], timeout=600)
+    r = run([tool('ffmpeg') or 'ffmpeg', '-hide_banner', '-i', wav, '-af', 'silencedetect=noise=-35dB:d=0.6', '-f', 'null', '-'], timeout=600)   # param-ok: hang bound
     sil, start = [], None
     for m in re.finditer(r'silence_(start|end): (-?[\d.]+)', r.stderr or ''):
         if m.group(1) == 'start':
@@ -570,13 +570,13 @@ def transcribe(path, info, fj, out_dir):
     if not endpoint_up(c['baseUrl']):
         return {'source': 'none', 'reason': 'waiting for local STT: it does not answer', 'segments': [], 'degraded': True}
     wav = osp.join(out_dir, 'audio.wav')
-    r = run([tool('ffmpeg') or 'ffmpeg', '-v', 'error', '-y', '-i', path, '-vn', '-ac', '1', '-ar', '16000', wav], timeout=900)
+    r = run([tool('ffmpeg') or 'ffmpeg', '-v', 'error', '-y', '-i', path, '-vn', '-ac', '1', '-ar', '16000', wav], timeout=900)   # param-ok: hang bound
     if r.returncode:
         return {'source': 'none', 'reason': f'audio extract failed: {r.stderr.strip()[:200]}', 'segments': [], 'degraded': True}
     segs, t0 = [], time.time()
     for n, (a, b) in enumerate(speech_pieces(wav, info['duration'])):
         piece = osp.join(out_dir, f'piece-{n:03d}.wav')
-        cut = run([tool('ffmpeg') or 'ffmpeg', '-v', 'error', '-y', '-ss', f'{a:.2f}', '-to', f'{b:.2f}', '-i', wav, piece], timeout=120)
+        cut = run([tool('ffmpeg') or 'ffmpeg', '-v', 'error', '-y', '-ss', f'{a:.2f}', '-to', f'{b:.2f}', '-i', wav, piece], timeout=120)   # param-ok: hang bound
         if cut.returncode or not osp.isfile(piece):
             return {'source': 'stt', 'reason': f'audio cut failed at {mmss(a)}', 'segments': segs, 'degraded': True}
         try:
@@ -1054,7 +1054,7 @@ def v_status(ref):
     return 0
 
 def evidence_dir(item, agent):
-    r = run([sys.executable, '-X', 'utf8', osp.join(KIT, 'kitlib', 'crafty', 'crafty.py'), 'dir', '-Kind', 'evidence', '-Item', item, '-Agent', agent], timeout=60)
+    r = run([sys.executable, '-X', 'utf8', osp.join(KIT, 'kitlib', 'crafty', 'crafty.py'), 'dir', '-Kind', 'evidence', '-Item', item, '-Agent', agent], timeout=60)   # param-ok: hang bound
     return (r.stdout or '').strip().splitlines()[-1] if not r.returncode and (r.stdout or '').strip() else None
 
 class Busy(Exception):

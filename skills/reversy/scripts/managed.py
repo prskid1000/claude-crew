@@ -220,7 +220,7 @@ def show(rec, subj, a, out):
         return 0
     cs = osp.join(lib.cache_dir(subj['sha256'], 'cs'), re.sub(r'[^\w.-]', '_', tname) + '.cs')
     if not osp.exists(cs):
-        code, txt, _ = lib.run([lib.tool('ilspycmd'), '-t', tname, subj['path']], timeout=300)
+        code, txt, _ = lib.run([lib.tool('ilspycmd'), '-t', tname, subj['path']], timeout=300)   # param-ok: hang bound
         if code:
             out.add(f'ilspycmd exit {code}: {txt[:400]}')
             return 1

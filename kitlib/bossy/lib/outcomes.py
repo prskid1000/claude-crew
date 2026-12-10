@@ -1036,7 +1036,7 @@ def person_id():
     p = _s(config.setting('tracker.owner', ''))
     if not p:
         try:
-            p = (proc.run_exe('git', ['-C', paths.KIT_DIR, 'config', 'user.email'], timeout=20).out or '').strip()
+            p = (proc.run_exe('git', ['-C', paths.KIT_DIR, 'config', 'user.email'], timeout=20).out or '').strip()   # param-ok: hang bound
         except Exception:
             p = ''
     if not p:
@@ -1248,7 +1248,7 @@ def _new_name(kind, text, cap=20):
 
 def _decide_ask(args):
     """Run `bossy.py decide ask` in a child process and return its stdout lines."""
-    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'decide', 'ask'] + args, timeout=120)
+    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'decide', 'ask'] + args, timeout=120)   # param-ok: hang bound
     return (r.out or '').splitlines()
 
 
@@ -1500,7 +1500,7 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
             jsonio.write_atomic(lk, _compact({'pid': pp.pid, 'start': proc.pid_start(pp.pid), 'run': prep_run}))
         until = time.time() + util.fparam('guard.fgTimeoutMaxSec') - 30   # returns under the cap: the step reruns it
         while not osp.exists(pf + '.json') and holder() and time.time() < until:
-            time.sleep(2)   # poll-ok: a local file, bounded under the cap
+            time.sleep(2)   # poll-ok: a local file, bounded under the cap; param-ok: settle pause
         if osp.exists(pf + '.json'):
             print((jsonio.read_text(pf + '.json') or '').strip())
             return 0
@@ -1537,7 +1537,7 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
         steps.append({'step': name, 'state': st, 'sec': round(time.time() - s0, 1), 'out': o[-12:]})
 
     def py(a):
-        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', kitbag] + a, timeout=600)
+        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', kitbag] + a, timeout=600)   # param-ok: hang bound
         o = ((r.out or '') + (r.err or '')).splitlines()
         if r.code:
             raise RuntimeError(f"kitbag {' '.join(a[:2])} rc {r.code}: {o[-1] if o else ''}")
@@ -1547,13 +1547,13 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
         return ['skip: dry run'] if dry_run else _list(params.learn())
 
     def prune():
-        r = proc.run_exe('git', ['-C', paths.KIT_DIR, 'worktree', 'prune', '-v'] + (['-n'] if dry_run else []), timeout=120)
+        r = proc.run_exe('git', ['-C', paths.KIT_DIR, 'worktree', 'prune', '-v'] + (['-n'] if dry_run else []), timeout=120)   # param-ok: hang bound
         if r.code:
             raise RuntimeError('git worktree prune failed')
         return ((r.out or '') + (r.err or '')).splitlines()
 
     def lint():
-        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', kitbag, 'lint', '--warn', '--no-flow'], timeout=600)
+        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', kitbag, 'lint', '--warn', '--no-flow'], timeout=600)   # param-ok: hang bound
         l = ((r.out or '') + (r.err or '')).splitlines()
         return [x for x in l if x.startswith('kitbag lint:')] + [x for x in l if not x.startswith('kitbag lint:')][:10]   # count first
     run('param learn', learn)
@@ -1868,7 +1868,7 @@ def publish_decisions(task, link=''):
 
 
 def _branch_of(d):
-    r = proc.run_exe('git', ['-C', d, 'branch', '--show-current'], timeout=20)
+    r = proc.run_exe('git', ['-C', d, 'branch', '--show-current'], timeout=20)   # param-ok: hang bound
     return (r.out or '').strip()
 
 
@@ -1889,7 +1889,7 @@ def add_scope_keys(rec):
                 + [_branch_of(w) for b in on if _s(b.get('status')) != 'left' for w in _list(b.get('worktrees')) if str(w).replace('\\', '/') not in foreign and osp.exists(w)] if x])
     if not br:
         return
-    cut = util.now() - datetime.timedelta(days=30)
+    cut = util.now() - datetime.timedelta(days=30)   # param-ok: lookback for one run's scope-log MRs
     mrs = _uniq([x for x in _list(rec.get('mrs')) + [r.get('mr') for r in log.read_log(['scope-log'], cut) if r.get('event') == 'area' and r.get('branch') in br] if x])
     rec['branches'] = br
     rec['mrs'] = mrs
@@ -1936,7 +1936,7 @@ def close_run_rows(files, rows=False, by='launch -Done'):
             if supervise_resources.run_live(d, []) if d else util.holder_alive(l) is True:
                 busy += names_of(l)
     ends = [status.workflow_last_write(d) for d in [dir_of(r) for r in recs] if d and osp.exists(d)]
-    end = _at(max(ends)) + datetime.timedelta(minutes=2) if ends else None
+    end = _at(max(ends)) + datetime.timedelta(minutes=2) if ends else None   # param-ok: clock slack
     allb = _json_files('board')
     bm = util.fparam('idle.beatMinutes')
     cut = end or util.now() - datetime.timedelta(minutes=bm)
@@ -1974,7 +1974,7 @@ def close_run_rows(files, rows=False, by='launch -Done'):
 def close_finished_runs_rows():
     """Close-KitFinishedRunsRows (hook close_finished_runs): rows of runs completed in the last 2 h; rows only, no output."""
     try:
-        since = util.now() - datetime.timedelta(hours=2)
+        since = util.now() - datetime.timedelta(hours=2)   # param-ok: recent-finish sweep, runs every tick
         close_run_rows([l['_file'] for l in _json_files('launches') if l.get('script') and l.get('completed') and (_at(l['completed']) or MIN) > since], rows=True, by='run finished')
     except Exception:
         pass
@@ -2386,7 +2386,7 @@ def new_area_tasks(a, run_name, rec_file):
                 json.dump(spec, fh, ensure_ascii=False, indent=2)
             j, o = None, ''
             for _try in (1, 2):
-                r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'crafty', 'crafty.py'), 'tracker', 'create', '-Spec', sf2, '-Force'], timeout=300)
+                r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'crafty', 'crafty.py'), 'tracker', 'create', '-Spec', sf2, '-Force'], timeout=300)   # param-ok: hang bound
                 o = (r.out or '') + (r.err or '')
                 try:
                     j = json.loads(o[o.index('{'):])
@@ -2634,7 +2634,7 @@ def param_verb(action, key='', value='', context='', json_=False):
                 e['ask'] = None
         elif action == 'freeze':
             for e in es:
-                e['frozen'] = _stamp(_at(params.now()) + datetime.timedelta(days=3652))
+                e['frozen'] = _stamp(_at(params.now()) + datetime.timedelta(days=3652))   # param-ok: sentinel, ~10 y = frozen
         elif action == 'reset' and s['byKey'].get(key):
             if context:
                 s['byKey'][key].pop(cx, None)

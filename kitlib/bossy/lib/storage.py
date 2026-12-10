@@ -218,7 +218,7 @@ def top_writers(count=3):
                 pass
         return h
     a = snap()
-    time.sleep(2)   # poll-ok: two snapshots 2 s apart, no loop
+    time.sleep(2)   # poll-ok: two snapshots 2 s apart, no loop; param-ok: settle pause
     b = snap()
     rows = [{'pid': k, 'name': b[k][0], 'mbs': round((b[k][1] - a[k][1]) / 2 / MB, 2)} for k in b if k in a]
     return sorted((r for r in rows if r['mbs'] > 0), key=lambda r: -r['mbs'])[:count]
@@ -837,7 +837,7 @@ def cleanup_seat_logins(dry_run=False):
     rec = config.setting('qa.userRecipes', None)
     if not isinstance(rec, dict) or not any(isinstance(v, dict) and v.get('seats') for v in rec.values()):
         return []
-    r = proc.kit_cmd('pokey', 'seat', 'cleanup', *(['-DryRun'] if dry_run else []), timeout=300)
+    r = proc.kit_cmd('pokey', 'seat', 'cleanup', *(['-DryRun'] if dry_run else []), timeout=300)   # param-ok: hang bound
     return [ln for ln in f'{r.out}\n{r.err}'.splitlines() if re.search(r'seat login .* on ', ln)]
 
 

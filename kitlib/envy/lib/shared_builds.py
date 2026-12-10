@@ -196,7 +196,7 @@ def find_check_build(e, s):
         return None
     f = max(fs, key=osp.getmtime)
     t, st, at = _mtime(f), _dt(rec.get('start')), _dt(rec.get('at'))
-    if st and at and st <= t <= at + datetime.timedelta(seconds=5):   # rebuilt since: not that build
+    if st and at and st <= t <= at + datetime.timedelta(seconds=5):   # rebuilt since: not that build; param-ok: clock slack
         return {'path': osp.abspath(f), 't': t}
     return None
 
@@ -460,8 +460,8 @@ def get_java_inc_off_warn(e, s, rows=None):
     if not _MVN.search(_s(s.get('build'))) or get_java_inc_conf(e, s):
         return None
     if rows is None:
-        rows = list(log.read_log(['env'], _now() - datetime.timedelta(days=7)))
-    fb = [r for r in rows if r.get('env') == e and r.get('event') == 'build' and r.get('service') == s.get('name') and _int(r.get('files')) >= 2000]   # TODO-PARAM (fixed default)
+        rows = list(log.read_log(['env'], _now() - datetime.timedelta(days=7)))   # param-ok: a week of builds
+    fb = [r for r in rows if r.get('env') == e and r.get('event') == 'build' and r.get('service') == s.get('name') and _int(r.get('files')) >= 2000]   # param-ok: a full rebuild's file count
     if len(fb) >= 3:
         return (f"{s['name']}: {len(fb)} builds in 7 d rewrote {_round(sum(_int(r.get('files')) for r in fb) / len(fb))} files each "
                 '(the whole module recompiled): set repos[].javaIncremental (reference.md)')
@@ -708,7 +708,7 @@ def wait_room(e, s):
     small = cost <= float(params.param('localEnv.cpuSmallStartSec') or 0)
     room_min, cpu_max, cpu_wait = config.ROOM_WAIT_MIN, config.CPU_MAX, config.CPU_WAIT_MIN
     t0 = _now()
-    until, said = t0 + datetime.timedelta(minutes=room_min), t0 - datetime.timedelta(minutes=5)
+    until, said = t0 + datetime.timedelta(minutes=room_min), t0 - datetime.timedelta(minutes=5)   # param-ok: back-dated: the first wait line prints at once
     o = {'marked': False, 'room': False, 'cpu0': None, 'tk': None, 'by': 'room'}
     pid = os.getpid()
     try:
@@ -770,7 +770,7 @@ def wait_room(e, s):
                 print(f"{_now().strftime('%H:%M:%S')} [{e}] waiting for {fr} to start {name}: RAM avail {_num(avail)} GB (need {_num(need)} + keep {_num(keep)}; "
                       f"after 20 min a 5% floor), CPU {_num(cpu)}% (max {cpu_max}%); {st_} by {eta.astimezone().strftime('%H:%M')}")
                 said = _now()
-            time.sleep(10)
+            time.sleep(10)   # param-ok: local poll step
     finally:
         if o['tk']:
             _rm(o['tk'])
@@ -923,7 +923,7 @@ def set_lane_priority(level, agents, run):
         for pk in list(s['priority']):   # ended ones go
             if (_dt((s['priority'][pk] or {}).get('until')) or now) <= now:
                 s['priority'].pop(pk)
-        until = paths.kit_stamp('stored', now + datetime.timedelta(hours=72))   # TODO-PARAM (fixed default)
+        until = paths.kit_stamp('stored', now + datetime.timedelta(hours=72))   # param-ok: priority lasts 3 d
         for pa in agents:
             if level == 'high':
                 s['priority'][pa] = {'run': run, 'until': until}

@@ -128,7 +128,7 @@ const WORK_KEYS = ['done', 'mrs', 'deferred', 'needsDecision', 'needsEnvFix', 'd
 const relaunchNote = (n, ed) => `RELAUNCH ${n} of ${RELAUNCH}: no report came back${ed ? ` (or an empty one). First find what is done: python -X utf8 ${DEV} checkpoint -Agent <your RUN-ID> -Read, origin wip/<your branch> (the last WIP snapshot: git fetch origin, restore its files), wt lease + wt status, git log, board, MR state; never apply a change twice; then ` : ': '}do it now (a merged MR: report it, never merge twice). Wait in the foreground; never end your turn while a wait runs.\n`
 try { agent = async (p, o = {}) => { const ed = EDIT.test(o.label), tries = ed || REDO.test(o.label) ? RELAUNCH : 0; let r, err
  for (let n = 0; n <= tries; n++) {
-  if (n) { log(`${o.label}: relaunch ${n}/${tries} (${err ? String(err.message || err).slice(0, 80) : r ? 'hollow report' : 'no report'})`); if (typeof setTimeout === 'function') await new Promise((ok) => setTimeout(ok, 20000)) }
+  if (n) { log(`${o.label}: relaunch ${n}/${tries} (${err ? String(err.message || err).slice(0, 80) : r ? 'hollow report' : 'no report'})`); if (typeof setTimeout === 'function') await new Promise((ok) => setTimeout(ok, 20000)) }   // param-ok: relaunch back-off
   const o2 = n ? { agentType: 'devy', ...o, label: `${o.label}@redo${n > 1 ? n : ''}` } : o
   try { err = null; r = await agentUp(n ? p.replace(/^(STEP: )?/, `$1${relaunchNote(n, ed)}`) : p, o2) } catch (e) { if (!tries || LIMIT.test(String(e.message || e))) throw e; err = e; r = null }
   noteRid(o2, r); if (r && !hollow(r, WORK_KEYS, ed)) return mrRefs(r, o2.label) }

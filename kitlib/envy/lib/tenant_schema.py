@@ -159,7 +159,7 @@ def get_tenant_plan(e, name, others, no_users=False):
     """Build deletion plan [{table, where, rows}] for one tenant (parents first plus schema), keeping users owned by others."""
     t = tenant_cfg(e)
     adm, key, nm = str(t['schema']), t['key'], t['name']
-    q = lambda s: _sql(e, s, 600)   # TODO-PARAM (fixed default)
+    q = lambda s: _sql(e, s, 600)   # param-ok: hang bound
     fks = q(_FK_SQL.format(a=_q(adm)))
     multi = _multi(fks)
     ids = [r[0] for r in q(f"SELECT {_id(key)} FROM {_id(adm)}.{_id(t['table'])} WHERE {_id(nm)} = {_q(name)}")]
@@ -203,7 +203,7 @@ def get_tenant_plan(e, name, others, no_users=False):
         kept = {_lc(x) for o in (others or []) for x in has(o)}
         push(u['table'], sql_in(uk, [x for x in mine if _lc(x) not in kept]))
     i = 0
-    while todo and i < 500:   # TODO-PARAM (fixed default)
+    while todo and i < 500:   # param-ok: walk bound
         n = todo.popleft()
         steps.append(n)
         for fk in [r for r in fks if _ieq(r[2], n['table'])]:
@@ -430,7 +430,7 @@ def get_import_source(e, frm):
     c = {'host': str(s.get('host') or ''), 'port': str(s.get('port') or ''), 'user': str(s.get('user') or ''), 'password': '', 'cfg': s}
     if s.get('creds'):
         if os.name == 'nt':
-            r = _run_raw_cmd(str(s['creds']), 120)   # TODO-PARAM (fixed default)
+            r = _run_raw_cmd(str(s['creds']), 120)   # param-ok: hang bound
         else:
             r = proc.run_exe('/bin/sh', ['-c', str(s['creds'])], 120)
         if r.code:
@@ -461,7 +461,7 @@ def src_sql(c, e, sql):
     stdin = sql.rstrip().rstrip(';') + ";\nSELECT '__kit_rows_end__';\n"   # stdin: no command-line cap
     with config.with_env({'MYSQL_PWD': c['password']}):
         r = proc.run_exe(_g(db_engines.db_conn(e), 'mysql'), ['-h', c['host'], '-P', c['port'], '-u', c['user'], '--default-character-set=utf8mb4', '-N', '-B',
-                                                              '--unbuffered'], 300, stdin=stdin)   # TODO-PARAM (fixed default)
+                                                              '--unbuffered'], 300, stdin=stdin)   # param-ok: hang bound
     if r.code:
         raise RuntimeError(f"source mysql: {log.mask(str(r.err or '').split(chr(10))[-1])}")
     lines = [x for x in re.split(r'\r?\n', str(r.out or '')) if x]
@@ -497,7 +497,7 @@ def get_tenant_clone_sql(e, tpl, as_, set_):
         plain = [str(c[0]) for c in cols if not _ieq(c[0], pc) and not _match('GENERATED', c[1])]
         txt = [str(c[0]) for c in cols if _match('char|text', c[3])]   # a text value equal to the template's name names the new tenant
         old = [r[0] for r in _sql(e, f"SELECT {_id(pc)} FROM {_id(adm)}.{_id(s['table'])} WHERE {s['where']}")]
-        if len(rows) + len(old) > 200:   # TODO-PARAM (fixed default)
+        if len(rows) + len(old) > 200:   # param-ok: clone guard, its message names the fix
             raise RuntimeError(f"[{e}] tenant import: the template {tpl} has over 200 registry rows to clone ({s['table']}): add log / history tables to tenants.import.skipTables")
         refs = [[f[1], f[2]] for f in fks if _ieq(f[0], s['table'])]   # FK and idColumns values follow the cloned rows they point at
         refs += [[p, str(t['table'])] for p in plain if _ci_in(p, idc) and not _ci_in(p, [r[0] for r in refs])]
@@ -600,7 +600,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
     cs = src_sql(c, e, f'SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = {_q(tenant)}')
     if not cs or not int(sz[0]):
         raise RuntimeError(f"[{e}] tenant import: no schema {tenant} with tables on source '{frm}'")
-    mx = float(c['cfg']['maxMB']) if c['cfg'].get('maxMB') else 500   # TODO-PARAM (fixed default)
+    mx = float(c['cfg']['maxMB']) if c['cfg'].get('maxMB') else 500   # param-ok: config maxMB default
     if float(sz[1]) > mx:
         raise RuntimeError(f"[{e}] tenant import refused: {tenant} is {sz[1]} MB on '{frm}', over maxMB {_n(mx)} (a smaller tenant, or raise the source's maxMB)")
     idc, nmc = t['idColumns'], t['nameColumns']
@@ -661,7 +661,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
         _write_text(pf, pj)
         with config.with_env({'KIT_SRC_PWD': c['password']}):
             r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', _flashback_py(), 'mask', '--schema', tenant, '--out', f, '--profile', pf, '--host', c['host'],
-                                                 '--port', c['port'], '--user', c['user'], '--mysqldump', _g(db_engines.db_conn(e), 'mysqldump')], 7200)   # TODO-PARAM (fixed default)
+                                                 '--port', c['port'], '--user', c['user'], '--mysqldump', _g(db_engines.db_conn(e), 'mysqldump')], 7200)   # param-ok: hang bound
         try:
             m = json.loads(r.out)
         except ValueError:
@@ -701,7 +701,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
         _sql(e, f'CREATE DATABASE {_id(as_)} CHARACTER SET {_q(cs[0][0])} COLLATE {_q(cs[0][1])}')
         with config.with_env(config.env_vars(e, {})):
             ld = proc.run_exe(_g(dbc, 'mysql'), ['-h', _g(dbc, 'host'), '-P', _g(dbc, 'port'), *(_g(dbc, 'userArgs') or []), '--default-character-set=utf8mb4', as_,
-                                                 '-e', f"source {f.replace(chr(92), '/')}"], 7200)   # TODO-PARAM (fixed default)
+                                                 '-e', f"source {f.replace(chr(92), '/')}"], 7200)   # param-ok: hang bound
         if ld.code:
             raise RuntimeError(f"load failed: {([x for x in str(ld.err or '').split(chr(10)) if x] or [''])[-1]}")
         have = _count(_sql(e, f"SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = {_q(as_)} AND TABLE_TYPE = 'BASE TABLE'"))
@@ -711,11 +711,11 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
             _write_text(f'{f}.meta.json', kitlib.compress({'tables': have}))
             want = have
         if reg_cmd:
-            rc = db.run_shell(reg_cmd, config.log_file(e, 'tenant'), config.env_vars(e, {}), 600)   # TODO-PARAM (fixed default)
+            rc = db.run_shell(reg_cmd, config.log_file(e, 'tenant'), config.env_vars(e, {}), 600)   # param-ok: hang bound
             if rc:
                 raise RuntimeError(f'tenants.import.register failed ({db.get_shell_why(rc)}): {_shell_tail(2)}')
         else:
-            _sql(e, plan['sql'], 600)   # TODO-PARAM (fixed default)
+            _sql(e, plan['sql'], 600)   # param-ok: hang bound
         nid = _sql(e, f"SELECT {_id(key)} FROM {_id(adm)}.{_id(t['table'])} WHERE {_id(nm)} = {_q(as_)}")
         if len(nid) != 1:
             raise RuntimeError(f"registration: {len(nid)} {adm}.{t['table']} row(s) named {as_}")

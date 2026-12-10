@@ -1222,7 +1222,7 @@ def cmd_popups(a):
             chain = lambda p: ' <- '.join(n for n in [cur.get(p, (0, '?'))[1], cur.get(cur.get(p, (0, ''))[0], (0, '?'))[1]])
             sus = [(q, b) for q, b in born.items() if now - b[0] <= 4 and b[2].lower() not in ('conhost.exe', 'openconsole.exe') and b[3]
                    and _console_app(b[3]) and any(c[1] == q and c[2].lower() == 'conhost.exe' for c in born.values())]
-            time.sleep(1.5)   # the client attaches to the handed-off console after it starts
+            time.sleep(1.5)   # the client attaches to the handed-off console after it starts; param-ok: settle pause
             hit = {q for q, b in sus if _visible_console(q)}
             rows = [f"{time.strftime('%Y-%m-%dT%H:%M:%S')} WINDOW OpenConsole {pid}: {len(hit)} culprit(s) of {len(sus)} suspect(s)"] + [
                 f"  {'CULPRIT' if q in hit else 'suspect'} {b[2]} {q} {b[3]} <- {chain(b[1])}" for q, b in sorted(sus, key=lambda x: x[0] not in hit)]

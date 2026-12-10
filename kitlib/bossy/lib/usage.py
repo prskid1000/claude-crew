@@ -115,7 +115,7 @@ def _register_shown(rows):
 
 
 def _git(*a):
-    return proc.git(paths.KIT_DIR, *a, timeout=30).out
+    return proc.git(paths.KIT_DIR, *a, timeout=30).out   # param-ok: hang bound
 
 
 def transcript_root():
@@ -1295,7 +1295,7 @@ def format_usage_html(u, h, runs_only=False):
                              f"{oc_why[ok]} {f'{tp} ({sl.split(':', 1)[1]})' if ':' in sl else tp}"])
             parts.append(f"<div class=ocl data-ocl={ok}>{by_type}{table(['Run', 'Agent', 'Task', 'Step', 'Since', 'How long', 'Why'], oc_r)}</div>")
         oc_list = ''.join(parts)
-    b_all = board_runs(parse_at(u.get('since')) or (util.now() - datetime.timedelta(days=7)), u)
+    b_all = board_runs(parse_at(u.get('since')) or (util.now() - datetime.timedelta(days=7)), u)   # param-ok: get_usage's days default
     b_runs = b_all   # kit runs count too: the header, Runs started and the Runs map's kind chips are one count
     by_day = {}
     for r in runs + b_runs:
@@ -2801,7 +2801,7 @@ def handoff_done(ho, rows, tr, except_=''):
         lr = [x for x in read_json_files(paths.kit_path('launches'), 'self-*.json') if str(x.get('run')) == str(ho['run'])]
         if not [x for x in lr if not x.get('completed') or x.get('next') or x.get('budgetStopped')] and [x for x in lr if parse_at(x.get('completed')) and bt and parse_at(x['completed']) >= bt]:
             return f"run {ho['run']} finished"
-    within = lambda r: r.get('joined') and parse_at(r['joined']) and bt and bt < parse_at(r['joined']) < bt + datetime.timedelta(hours=6)
+    within = lambda r: r.get('joined') and parse_at(r['joined']) and bt and bt < parse_at(r['joined']) < bt + datetime.timedelta(hours=6)   # param-ok: handoff successor window
     nx = sorted((r for r in rows if r.get('session') != ho.get('session') and r.get('session') != except_ and ho.get('subject') and r.get('type') == ho.get('type')
                  and str(r.get('subject') or '') == str(ho['subject']) and within(r)), key=lambda r: str(r.get('joined')))
     if nx:

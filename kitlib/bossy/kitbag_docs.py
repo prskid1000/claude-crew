@@ -588,7 +588,7 @@ def send(dest, path, ref, kind, code_ok=''):
     argv = [fill(x, {'file': path, 'id': ref, 'kind': kind, 'kit': KIT_DIR}) for x in tpl]
     if code_ok and dest in DESTINATIONS:
         argv += ['-CodeOk' if dest == 'tracker-comment' else '--code-ok', code_ok]
-    return subprocess.run(argv, timeout=300).returncode
+    return subprocess.run(argv, timeout=300).returncode   # param-ok: hang bound
 
 
 DEST_TARGET = {'tracker-comment': 'tracker', 'stdout': 'file'}   # a destination -> its docs.<target>.code (others: the same name)
@@ -612,7 +612,7 @@ def diagram(src, out=None):
         print(f'doc diagram: no {lang} renderer ({cmd[0]} not on PATH): install it or set docs.diagramCommands.{lang} (a command with {{{{in}}}} {{{{out}}}}); '
               'nothing rendered, the source stays out of tracker and doc text', file=sys.stderr)
         return 1
-    r = subprocess.run([shutil.which(cmd[0]), *cmd[1:]], capture_output=True, text=True, timeout=120)
+    r = subprocess.run([shutil.which(cmd[0]), *cmd[1:]], capture_output=True, text=True, timeout=120)   # param-ok: hang bound
     if r.returncode or not osp.isfile(out):
         print(f'doc diagram: {cmd[0]} exit {r.returncode}: {(r.stderr or r.stdout).strip()[:300]}', file=sys.stderr)
         return 1

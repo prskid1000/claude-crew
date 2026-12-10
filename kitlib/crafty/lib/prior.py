@@ -12,7 +12,7 @@ from _kit import params
 
 # ---- prior: hits by kind (task, mr, branch, commit, code, doc, qa); FOUND ones stop the caller
 def _git(d, *a):
-    r = proc.git(d, *a, timeout=60)
+    r = proc.git(d, *a, timeout=60)   # param-ok: hang bound
     return r.code, [x for x in (r.out or '').splitlines() if x]
 
 

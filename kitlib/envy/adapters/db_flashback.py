@@ -80,7 +80,7 @@ class Db:
     def rows(s, sql):
         """read-only statements; --unbuffered: under CPU load the client lost its buffered output at exit (lib/db_engines.py); the end marker tells 0 rows from lost ones"""
         for _ in range(3):
-            r = subprocess.run(s.base(s.a.mysql) + ['--default-character-set=utf8mb4', '-N', '-B', '--unbuffered'], input=f"{sql.rstrip().rstrip(';')};\nSELECT '{ROWS_END}';\n".encode(), capture_output=True, timeout=600)   # stdin: no command-line cap
+            r = subprocess.run(s.base(s.a.mysql) + ['--default-character-set=utf8mb4', '-N', '-B', '--unbuffered'], input=f"{sql.rstrip().rstrip(';')};\nSELECT '{ROWS_END}';\n".encode(), capture_output=True, timeout=600)   # stdin: no command-line cap; param-ok: hang bound
             if r.returncode: raise RuntimeError(f'mysql: {r.stderr.decode(errors="replace").strip()[-300:]}')
             out = [l for l in r.stdout.decode('utf-8', errors='replace').splitlines() if l]
             if out and out[-1] == ROWS_END: break
@@ -92,7 +92,7 @@ class Db:
         without it as the last output raises, never retried (writes)"""
         with open(path, 'a', encoding='utf-8', newline='\n') as fh: fh.write(f"\nDELIMITER ;\nSELECT '{ROWS_END}';\n")
         with open(path, 'rb') as fh:
-            r = subprocess.run(s.base(s.a.mysql) + ['--default-character-set=utf8mb4', '-N', '-B', '--unbuffered', '--comments'], stdin=fh, capture_output=True, timeout=7200)
+            r = subprocess.run(s.base(s.a.mysql) + ['--default-character-set=utf8mb4', '-N', '-B', '--unbuffered', '--comments'], stdin=fh, capture_output=True, timeout=7200)   # param-ok: hang bound
         if not r.returncode and not r.stdout.rstrip().endswith(ROWS_END.encode()):
             raise RuntimeError('mysql: exit 0 without the end marker: the statements may have run (a restore: earlier batches may be committed; plan again)')
         return r
@@ -654,7 +654,7 @@ def flashback(a, db, schemas, frm, to, skips):
                 tabs = batches[nb - 1][2] if nb <= len(batches) else set()
                 hit = re.match(r'(?:orphans|duplicates) (\S+)', chk).group(1) if chk else next((t for t in sorted(tabs) if re.search(r'(?i)`?%s`?\.`?%s`?' % tuple(re.escape(x) for x in t.split('.', 1)), err)), None)
                 if not hit and len(tabs) == 1: hit = next(iter(tabs))
-                if not hit or hit in fb or rounds >= 50:   # TODO-PARAM (fixed default)
+                if not hit or hit in fb or rounds >= 50:   # param-ok: retry bound
                     res['error'] = f"BATCH {nb} rolled back{(': ' + chk + ' grew') if chk else ''} ({err[-200:]}); earlier batches are committed"; break
                 fb[hit] = f"batch {nb} failed on it: {chk + ' grew' if chk else err[-160:]}"
                 res['fallback'] = [{'table': t, 'why': w} for t, w in sorted(fb.items())]
@@ -922,7 +922,7 @@ def guard_paths(m, parent, op, path=(), depth=0):
         rule = f['del'] if op == 'd' else f['upd']
         if f['parent'] != parent or rule not in ('CASCADE', 'SET NULL'): continue
         p = path + (f,); out.append(p)
-        if rule == 'CASCADE' and depth < 5: out += guard_paths(m, f['child'], op, p, depth + 1)   # TODO-PARAM (fixed default)
+        if rule == 'CASCADE' and depth < 5: out += guard_paths(m, f['child'], op, p, depth + 1)   # param-ok: cascade depth bound
     return out
 
 
@@ -980,7 +980,7 @@ def guard_cmd(a, db, schemas):
     old = [r[0] for r in db.rows(f"SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{JOURNAL}' AND TABLE_NAME NOT IN ('cg_map', 'cg_fail')")]
     full = [r[0] for r in db.rows(f"SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{JOURNAL}' AND TABLE_ROWS > 0")] if old else []
     prune = [f'TRUNCATE TABLE {J}.{q(t)};' for t in full]   # the binlog keeps the journal rows; the tables need none
-    db.script('SET SESSION lock_wait_timeout = 10;\n' + '\n'.join(mirrors + prune) + '\nDELIMITER //kit//\n' + '\n'.join(sql) + '\nDELIMITER ;\n')   # TODO-PARAM (fixed default)
+    db.script('SET SESSION lock_wait_timeout = 10;\n' + '\n'.join(mirrors + prune) + '\nDELIMITER //kit//\n' + '\n'.join(sql) + '\nDELIMITER ;\n')   # param-ok: hang bound
     return {'installed': len(trig) - kept, 'kept': kept, 'removed': len(gone), 'parents': len(parents), 'triggers': len(trig)}
 
 
@@ -1153,7 +1153,7 @@ def mask_cmd(a):
                     try:
                         import io
                         done = mk.run(io.TextIOWrapper(p.stdout, encoding='utf-8', errors='surrogateescape', newline=''), dst)
-                        if p.wait(timeout=7200): err.seek(0); raise RuntimeError(f'mysqldump {a.schema}: exit {p.returncode}: {err.read().decode(errors="replace").strip()[-300:]}')
+                        if p.wait(timeout=7200): err.seek(0); raise RuntimeError(f'mysqldump {a.schema}: exit {p.returncode}: {err.read().decode(errors="replace").strip()[-300:]}')   # param-ok: hang bound
                     finally:
                         if p.poll() is None: p.kill(); p.wait()
         if not done: raise RuntimeError('the dump ended without its "-- Dump completed" line: not read whole, nothing kept')
@@ -1170,7 +1170,7 @@ def main(argv):
     ap = argparse.ArgumentParser(prog='db_flashback.py', fromfile_prefix_chars='@')   # @<file>: options one per line, past the command-line limit
     ap.add_argument('cmd', choices=['plan', 'apply', 'slice', 'structure', 'objects', 'guard', 'touched', 'mask'])
     for o in ('--from', '--to', '--schemas', '--host', '--port', '--user', '--skip', '--out', '--spec', '--dir', '--tables', '--files', '--exclude', '--objects', '--names', '--schema', '--profile', '--in'): ap.add_argument(o)
-    ap.add_argument('--tool', default=TOOL); ap.add_argument('--batch', type=int, default=1000)   # TODO-PARAM (fixed default)
+    ap.add_argument('--tool', default=TOOL); ap.add_argument('--batch', type=int, default=1000)   # param-ok: CLI default, --batch overrides
     ap.add_argument('--order', default='global'); ap.add_argument('--apply', action='store_true'); ap.add_argument('--remove', action='store_true')
     ap.add_argument('--mysqlbinlog', default='mysqlbinlog'); ap.add_argument('--mysql', default='mysql'); ap.add_argument('--mysqldump', default='mysqldump')
     a = ap.parse_args(argv)

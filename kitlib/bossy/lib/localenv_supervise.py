@@ -199,14 +199,14 @@ def pause_local_env():
     """Stop local environments during a pause sweep."""
     if not _has_local():
         return []
-    st = proc.kit_cmd('envy', 'status', '-Json', timeout=60)
+    st = proc.kit_cmd('envy', 'status', '-Json', timeout=60)   # param-ok: hang bound
     out = []
     for ev in _json_list(st.out):
         live = {s for h in (ev.get('leases') or []) + (ev.get('holds') or []) if h and h.get('graceLeft') is None for s in (h.get('services') or [])}
         idle = [s['service'] for s in (ev.get('services') or []) if s.get('state') == 'up' and s.get('service') not in live]
         if not idle:
             continue
-        dn = proc.kit_cmd('envy', 'down', '-Env', ev['env'], '-Services', ','.join(idle), timeout=180)
+        dn = proc.kit_cmd('envy', 'down', '-Env', ev['env'], '-Services', ','.join(idle), timeout=180)   # param-ok: hang bound
         out.append(f"local env {ev['env']}: " + (f"stopping {', '.join(idle)} FAILED: {dn.out}" if dn.code else f"stopped {', '.join(idle)} (no live holder)"))
     return out
 

@@ -534,7 +534,7 @@ def _owner_of(sw, repo, iid):
     for e in (e for e in sw.entries if e.get('status') != 'left' and (sw.now - ts(e.get('beat'))) / 60 < 30):
         for w in e.get('worktrees') or []:
             for wp in ([str(w)] if osp.isabs(str(w)) else [osp.join(r, str(w)) for r in (c.worktree_roots or [])]):
-                if osp.isdir(wp) and proc.run_exe('git', ['-C', wp, 'branch', '--show-current'], timeout=10).out.strip() == src:
+                if osp.isdir(wp) and proc.run_exe('git', ['-C', wp, 'branch', '--show-current'], timeout=10).out.strip() == src:   # param-ok: hang bound
                     return e.get('agent')
     return None
 
@@ -1031,7 +1031,7 @@ def server_sweep(json_=False):
     from _kit import locks
     lk = osp.join(paths.kit_path('cache', create=True), 'supervise-sweep.lock')
     mac = sys.platform == 'darwin'   # try_hold is a create-new file there: removed below, 900 s (> the server's 600 s limit) = stale
-    fd = locks.try_lock(lk, stale=900) if mac else locks.try_hold(lk)
+    fd = locks.try_lock(lk, stale=900) if mac else locks.try_hold(lk)   # param-ok: stale-lock bound (its comment)
     if fd is None:
         print('skipped: another sweep runs')
         return 3
@@ -1066,7 +1066,7 @@ def _server_sweep(json_):
 # ---- heartbeat: the session's beat reads the server's sweep; no section runs here
 def ensure_server():
     """kitbag.py serve ensure: 'UP <url>', or the server started / restarted (down, or its sweep late) and why."""
-    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'serve', 'ensure'], timeout=60)
+    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'serve', 'ensure'], timeout=60)   # param-ok: hang bound
     return (r.out.strip().splitlines() or [r.err.strip() or f'exit {r.code}'])[-1]
 
 

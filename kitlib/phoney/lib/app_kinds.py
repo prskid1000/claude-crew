@@ -51,7 +51,7 @@ def app_prebuild(app_dir, gw):
         return
     say(f'no android/ in {app_dir} (Expo app): npx expo prebuild --platform android --no-install')
     env = dict(os.environ, CI='1')
-    r = run_exe('npx', ['expo', 'prebuild', '--platform', 'android', '--no-install'], timeout=1800, cwd=app_dir, env=env)
+    r = run_exe('npx', ['expo', 'prebuild', '--platform', 'android', '--no-install'], timeout=1800, cwd=app_dir, env=env)   # param-ok: hang bound
     say(*((r.out + '\n' + r.err).strip().splitlines()[-5:]))
     if r.code:
         raise RuntimeError(f'expo prebuild failed (exit {r.code})')

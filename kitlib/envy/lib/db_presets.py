@@ -227,7 +227,7 @@ def db_fb(e, verb, rest, fail=False):
         fh.write(''.join(x + os.linesep for x in lines))
     try:
         with config.with_env(config.env_vars(e, {})):
-            r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', DB_FLASHBACK_PY, verb, f'@{arg_file}'], timeout=7200)
+            r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', DB_FLASHBACK_PY, verb, f'@{arg_file}'], timeout=7200)   # param-ok: hang bound
     finally:
         try:
             os.remove(arg_file)
@@ -282,7 +282,7 @@ def get_db_mark_doctor(e):
         out.append(_row('WARN', f"db marks: binlog_row_image {_s(w.get('binlog_row_image'))}: restores need FULL (SET PERSIST binlog_row_image = 'FULL')"))
     if w.get('binlog_row_metadata') and not _ieq(w['binlog_row_metadata'], 'FULL'):
         out.append(_row('WARN', f"db marks: binlog_row_metadata {_s(w['binlog_row_metadata'])}: a table changed after a mark cannot be restored by column name (SET PERSIST binlog_row_metadata = 'FULL')"))
-    days, need = _d(w.get('binlog_expire_logs_seconds')) / 86400, _d(config.opt('marks.keepDays', 30))   # TODO-PARAM (fixed default)
+    days, need = _d(w.get('binlog_expire_logs_seconds')) / 86400, _d(params.param('localEnv.marks.keepDays'))
     if 0 < days < need:
         out.append(_row('WARN', f'db marks: the binlog keeps {_n(round(days, 1))} d < marks.keepDays {_n(need)} d: older marks expire (SET PERSIST binlog_expire_logs_seconds = {int(round(need * 86400))})'))
     c = db_engines.db_conn(e) or {}
@@ -323,7 +323,7 @@ def db_snap_rest(e, method, path, body=None):
     if body is not None:
         data, hd = json.dumps(body, separators=(',', ':')).encode('utf-8'), {'Content-Type': 'application/json'}
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=hd, method=method), timeout=900) as r:
+        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=hd, method=method), timeout=900) as r:   # param-ok: hang bound
             t = r.read().decode('utf-8', 'replace')
     except Exception as ex:
         raise RuntimeError(f'snapshot repository kit-marks: {_first(ex)} (register it: PUT _snapshot/kit-marks {{ type: fs, settings: {{ location }} }} under path.repo)')
@@ -482,7 +482,7 @@ def get_db_temp_doctor(e):
     if _gb(w.get('temptable_max_mmap')) > mx:
         bad.append(f"temptable_max_mmap {_n(_gb(w.get('temptable_max_mmap')))} GB > db.tempMaxGB {_n(mx)} (SET PERSIST temptable_max_mmap = {int(round(min(4, mx) * GB))})")
     try:
-        ram = float(_total_gb())   # TODO-PARAM: 1/8 of RAM (fixed default)
+        ram = float(_total_gb())   # param-ok: MySQL's 1/8-of-RAM rule
     except Exception:
         ram = 0
     if ram and _gb(w.get('temptable_max_ram')) > ram / 8:
@@ -572,13 +572,13 @@ def _working_set_bytes(*names):
     for n in names:
         try:
             if os.name == 'nt':
-                r = proc.run_exe('tasklist', ['/FO', 'CSV', '/NH', '/FI', f'IMAGENAME eq {n}.exe'], timeout=30)
+                r = proc.run_exe('tasklist', ['/FO', 'CSV', '/NH', '/FI', f'IMAGENAME eq {n}.exe'], timeout=30)   # param-ok: hang bound
                 for ln in r.out.splitlines():
                     f = [x.strip('"') for x in ln.split('","')]
                     if len(f) >= 5 and f[0].lower() == f'{n}.exe':
                         tot += int(re.sub(r'\D', '', f[4]) or 0) * 1024
             else:
-                r = proc.run_exe('ps', ['-C', n, '-o', 'rss='], timeout=30)
+                r = proc.run_exe('ps', ['-C', n, '-o', 'rss='], timeout=30)   # param-ok: hang bound
                 tot += sum(int(x) for x in r.out.split() if x.isdigit()) * 1024
         except Exception:
             pass

@@ -252,7 +252,7 @@ def get_stale_layers(e, dry_run=False):
             continue
         d = r['wt'] if osp.exists(osp.join(r['wt'], '.git')) else r['cfg'].get('checkout')
         fetched = proc.git(d, 'fetch', '-q', 'origin', r['target']).code == 0
-        hr = proc.git(d, 'ls-remote', '--heads', 'origin', *[l.get('branch') for l in ls], timeout=60)
+        hr = proc.git(d, 'ls-remote', '--heads', 'origin', *[l.get('branch') for l in ls], timeout=60)   # param-ok: hang bound
         listed, heads = hr.code == 0, hr.out.splitlines()
         for l in ls:
             b = l.get('branch')
@@ -260,7 +260,7 @@ def get_stale_layers(e, dry_run=False):
             if mw:
                 why[f'{rn}|{b}'] = f'merged: {b} {mw}'
             elif listed and not [h for h in heads if re.search(rf'\srefs/heads/{re.escape(b)}$', h)] and \
-                    proc.git(d, 'rev-parse', '-q', '--verify', f'refs/heads/{b}', timeout=30).code != 0:
+                    proc.git(d, 'rev-parse', '-q', '--verify', f'refs/heads/{b}', timeout=30).code != 0:   # param-ok: hang bound
                 why[f'{rn}|{b}'] = f'orphan: {b} is gone from origin'
 
     def judge(x):
@@ -395,7 +395,7 @@ def send_lease_notice(e, keys, text):
             set_notice(x, a, text)
     update_state(e, ch)
     for a in who:
-        proc.kit_cmd('bossy', 'board', 'msg', '-Agent', f'localenv-{e}', '-To', a, '-Text', f'[{e}] {text}', timeout=30)
+        proc.kit_cmd('bossy', 'board', 'msg', '-Agent', f'localenv-{e}', '-To', a, '-Text', f'[{e}] {text}', timeout=30)   # param-ok: hang bound
     config.event(e, 'lease-notice', {'agents': list(who), 'text': text})
 
 
@@ -451,7 +451,7 @@ def wait_leases(e, services, repos, skip_agents, say=print):
         if waited > lx + 60:   # past maxLeaseMinutes the busy clause is off: never reached, a guard only
             log_wait()
             return
-        time.sleep(5)
+        time.sleep(5)   # param-ok: local poll step
 
 
 def leased(why):

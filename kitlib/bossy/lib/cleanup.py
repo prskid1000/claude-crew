@@ -178,7 +178,7 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
         notes += list(ln or [])
         ctx.freed += int(fr or 0)
         gone(paths.kit_path('tracking') + '.migrated', 'tracking.json.migrated: its tasks live in tasks/')
-        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'forget', '--purge'] + (['--dry-run'] if dry_run else []), timeout=300)
+        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'forget', '--purge'] + (['--dry-run'] if dry_run else []), timeout=300)   # param-ok: hang bound
         for pl in (x for x in (r.out or '').splitlines() if re.match(r'(would delete|deleted) ', x)):   # forgotten items past their kind's retention
             actions.append({'mb': 0, 'why': 'forgotten items past retention', 'path': re.sub(r'^(would delete|deleted) ', '', pl)})
     summary = f"{'[dry run] would free' if dry_run else 'freed'} {round(ctx.freed / 2 ** 20, 1)} MB in {len(actions)} action(s)"

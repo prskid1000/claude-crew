@@ -388,7 +388,7 @@ def tr_os_full_name():
     n = ''
     try:
         if os.name == 'nt':
-            r = run_exe('powershell', ['-NoProfile', '-Command', '(Get-LocalUser $env:USERNAME).FullName'], timeout=20)   # ref-ok: Windows' own shell reads the account's full name
+            r = run_exe('powershell', ['-NoProfile', '-Command', '(Get-LocalUser $env:USERNAME).FullName'], timeout=20)   # ref-ok: Windows' own shell reads the account's full name; param-ok: hang bound
             n = (r.out or '').strip() if not r.code else ''
         else:
             import pwd
@@ -397,7 +397,7 @@ def tr_os_full_name():
         n = ''
     if not n:
         try:
-            n = (run_exe('git', ['config', '--global', 'user.name'], timeout=20).out or '').strip()
+            n = (run_exe('git', ['config', '--global', 'user.name'], timeout=20).out or '').strip()   # param-ok: hang bound
         except Exception:
             n = ''
     return str(n).strip()

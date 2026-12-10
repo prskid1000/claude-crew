@@ -97,9 +97,9 @@ def sync_mirrors(kit=None):
     os.environ['GIT_TERMINAL_PROMPT'] = '0'   # stored credentials or a refusal, never a login prompt
     try:
         for ms in [m for m in mirror_state(kit) if m['state'] in ('behind', 'unknown')]:
-            r = proc.run_exe('git', ['-C', kit, 'push', ms['remote'], 'refs/remotes/origin/main:refs/heads/main'], timeout=120)
+            r = proc.run_exe('git', ['-C', kit, 'push', ms['remote'], 'refs/remotes/origin/main:refs/heads/main'], timeout=120)   # param-ok: hang bound
             if r.code:
-                proc.run_exe('git', ['-C', kit, 'fetch', '-q', ms['remote'], 'main'], timeout=120)
+                proc.run_exe('git', ['-C', kit, 'fetch', '-q', ms['remote'], 'main'], timeout=120)   # param-ok: hang bound
                 with open(sf, 'w', encoding='utf-8') as fh:
                     fh.write(paths.kit_stamp())
                 last = [x for x in f'{r.out}\n{r.err}'.splitlines() if x.strip()]
@@ -1074,7 +1074,7 @@ def on_main(e, root):
 def drop_landed():
     """Remove boarded entries whose commits are on origin/main; -> the dropped entries."""
     root = main_root()
-    _git('fetch', '-q', 'origin', root=root, timeout=180)
+    _git('fetch', '-q', 'origin', root=root, timeout=180)   # param-ok: hang bound
     gone = [e for e in train_state().get('boarded') or [] if on_main(e, root)]
     heads = {(e.get('branch'), e.get('head')) for e in gone}
     if heads:
@@ -1205,7 +1205,7 @@ def conduct():
                 if pos == 0:
                     break
                 _phase(f'waiting for kit-land (#{pos + 1})', [e['branch'] for e in train])
-                time.sleep(20)
+                time.sleep(20)   # param-ok: local poll step
             try:
                 if not run_train(train):
                     return 1
@@ -1223,11 +1223,11 @@ def conduct():
 def _train_wt():
     d, main = train_dir(), main_root()
     if not osp.isdir(d):
-        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(main, 'kitlib', 'crafty', 'crafty.py'), 'wt', 'new', '-Repo', main, '-Branch', TRAIN_BRANCH,
+        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(main, 'kitlib', 'crafty', 'crafty.py'), 'wt', 'new', '-Repo', main, '-Branch', TRAIN_BRANCH,   # param-ok: hang bound
                                              '-Target', 'main', '-Name', osp.basename(d).replace('-' + osp.basename(main), '')], timeout=600)
         if not osp.isdir(d):
             _say('crafty wt new failed, plain worktree:', (r.out or '')[-300:])
-            _git('worktree', 'add', '-B', TRAIN_BRANCH, d, 'origin/main', root=main, timeout=600)
+            _git('worktree', 'add', '-B', TRAIN_BRANCH, d, 'origin/main', root=main, timeout=600)   # param-ok: hang bound
     return d
 
 
@@ -1244,7 +1244,7 @@ def train_build(wt, entries):
             continue
         pre = _git1('rev-parse', 'HEAD', root=wt)
         revs = _git('rev-list', '--reverse', *own, root=wt)[1]
-        c, o = _git('cherry-pick', '--allow-empty', '--empty=drop', *revs, root=wt, timeout=300) if revs else (0, [])   # drop: a producer's commit already on main
+        c, o = _git('cherry-pick', '--allow-empty', '--empty=drop', *revs, root=wt, timeout=300) if revs else (0, [])   # drop: a producer's commit already on main; param-ok: hang bound
         if c:
             _git('cherry-pick', '--abort', root=wt)   # back to the train before this branch
             out.append((e, f"conflict cherry-picking onto origin/main + the train ({(o or [''])[-1][:160]}): rebase on origin/main, fix, land board again"))
@@ -1263,14 +1263,14 @@ def train_areas(wt, local=False):
     if not local:
         code = ('import json, sys; sys.path[:0] = [sys.argv[1]]; from bossy.lib import kit_admin as k; '
                 'print(json.dumps(k.train_areas(sys.argv[2], local=True)))')
-        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', '-c', code, osp.join(wt, 'kitlib'), wt], cwd=wt, timeout=1200)
+        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', '-c', code, osp.join(wt, 'kitlib'), wt], cwd=wt, timeout=1200)   # param-ok: hang bound
         try:
             red, f_area = json.loads((r.out or '').strip().splitlines()[-1])
             return red, f_area or {}
         except (ValueError, TypeError, IndexError):
             _say('train-tree area pick failed:', (r.err or r.out or '')[-300:])
             return None, {}
-    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(wt, 'kitlib', 'bossy', 'kitbag.py'), 'flow', wt, '--impact-diff', '--json'], timeout=900)
+    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(wt, 'kitlib', 'bossy', 'kitbag.py'), 'flow', wt, '--impact-diff', '--json'], timeout=900)   # param-ok: hang bound
     try:
         need = json.loads(r.out or '{}').get('areas') or []
     except ValueError:
@@ -1356,7 +1356,7 @@ def train_push(wt, impact_ok=''):
     """git push origin HEAD:main (impact_ok: KIT_IMPACT_OK for its pre-push); a network error (TRANSIENT_PUSH) retries after each PUSH_BACKOFF_SEC wait; -> the last result."""
     env = dict(os.environ, KIT_IMPACT_OK=impact_ok) if impact_ok else None
     for wait in (*PUSH_BACKOFF_SEC, None):
-        r = proc.run_exe('git', ['-C', wt, 'push', 'origin', 'HEAD:main'], timeout=600, env=env)
+        r = proc.run_exe('git', ['-C', wt, 'push', 'origin', 'HEAD:main'], timeout=600, env=env)   # param-ok: hang bound
         if not r.code or wait is None or not TRANSIENT_PUSH.search((r.out or '') + (r.err or '')):
             return r
         _say(f'push: network error, retry in {wait} s:', ((r.out or '') + (r.err or '')).strip()[-200:])
@@ -1384,7 +1384,7 @@ def run_train(train):
     t0, wt, tid = util.now(), _train_wt(), paths.kit_stamp()
     kept = list(train)
     _phase('build', [e['branch'] for e in kept])
-    _git('fetch', '-q', 'origin', root=main_root(), timeout=180)
+    _git('fetch', '-q', 'origin', root=main_root(), timeout=180)   # param-ok: hang bound
 
     def record(e, **row):
         train_record(tid, t0, e, **row)
@@ -1459,7 +1459,7 @@ def run_train(train):
                 if c:
                     bounce(c, f"area(s) {','.join(sorted(failed))} fail with this branch (pre-push gate): python -X utf8 kitlib/tests/kit_tests.py --area {','.join(sorted(failed))} after a rebase, then land board again")
                 continue   # green now: the same tree pushes with its fresh records
-            _git('fetch', '-q', 'origin', root=main_root(), timeout=180)
+            _git('fetch', '-q', 'origin', root=main_root(), timeout=180)   # param-ok: hang bound
             if pushes > 2 or _git1('rev-parse', 'origin/main', root=wt) == om:   # main did not move: a gate refused it
                 return stop(f"push refused: {((r.out or '') + (r.err or '')).strip()[-300:]}")
             continue
@@ -1696,7 +1696,7 @@ def set_bash_python(env_file=None):
 def _health_kit_lines(kit):
     if not osp.exists(osp.join(kit, '.git')):
         return [f'kit: {kit} is not a git clone of the kit repo (install: README Quick start)']
-    ex = util.kit_cmd('orch', ['setup', '-Exclude'], timeout=120).out.splitlines()
+    ex = util.kit_cmd('orch', ['setup', '-Exclude'], timeout=120).out.splitlines()   # param-ok: hang bound
     st = _git('status', '--porcelain=v1', '--branch', root=kit)[1]
     head = st[0] if st else ''
     parts = [f'{x} (pre-push refused them)' for x in ex if x.startswith('dropped ')]
@@ -1752,10 +1752,10 @@ def health(*, flow=False, fetch=False, checks=False):
         if fetch and osp.exists(osp.join(kit, '.git')):
             fh = osp.join(kit, '.git', 'FETCH_HEAD')   # one fetch per 10 min across sessions
             if not osp.exists(fh) or (util.now().timestamp() - osp.getmtime(fh)) / 60 >= 10:
-                _git('fetch', '--quiet', root=kit, timeout=120)
+                _git('fetch', '--quiet', root=kit, timeout=120)   # param-ok: hang bound
                 od = config.org_dir(kit)
                 if od and osp.exists(osp.join(od, '.git')):   # the org layer's behind count (health)
-                    proc.run_exe('git', ['-C', od, 'fetch', '--quiet'], timeout=120, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'})
+                    proc.run_exe('git', ['-C', od, 'fetch', '--quiet'], timeout=120, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'})   # param-ok: hang bound
             try:
                 from _kit import params
                 params.wake_due()   # reboot or wake: re-evaluate learned params
@@ -1784,13 +1784,13 @@ def health(*, flow=False, fetch=False, checks=False):
         closed = hooks.run('close_finished_runs')   # finished, never closed: off the list
         if closed:
             msgs.append(f'closed {len(closed)} finished run record(s) nobody closed')
-        for s in [s for s in launch.stopped_runs(hours=24) if not s.get('paused')]:
+        for s in [s for s in launch.stopped_runs(hours=24) if not s.get('paused')]:   # param-ok: resume -All's 24 h window
             for x in [f for f in (s.get('file'), s.get('selfFile')) if f]:
                 try:
                     util.update_entry(x, lambda j: None if j.get('crashed') else {**j, 'crashed': paths.kit_stamp()})
                 except Exception:
                     pass
-        listed = launch.list_lines(hours=24, brief=True)   # resume -All's window
+        listed = launch.list_lines(hours=24, brief=True)   # resume -All's window; param-ok: 24 h
         owned = [x for x in listed if x.startswith('owned by ')]
         stopped = [x for x in listed if not x.startswith('owned by ')]
         if owned:

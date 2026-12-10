@@ -1088,10 +1088,10 @@ def org_ready():
     d = org_dir(KIT_DIR)
     if not osp.isdir(osp.join(d, '.git')):
         return f'org layer: {d} is no git clone (bossy.py setup clones org.repo; SETUP.md "Org layer")'
-    rc, url, _ = git(d, 'remote', 'get-url', 'origin', timeout=20)
+    rc, url, _ = git(d, 'remote', 'get-url', 'origin', timeout=20)   # param-ok: hang bound
     if rc or not url.strip():
         return 'org layer: the org repo has no origin remote'
-    rc, kv, _ = git(main_clone(KIT_DIR), 'remote', '-v', timeout=20)
+    rc, kv, _ = git(main_clone(KIT_DIR), 'remote', '-v', timeout=20)   # param-ok: hang bound
     if _repo_id(url) in {_repo_id(ln.split()[1]) for ln in kv.splitlines() if len(ln.split()) > 1}:
         return 'org layer: its origin is a kit remote (the kit is public): never pushed there'
     host = str(resolve_config(config_layers(KIT_DIR)).get('gitHost') or '')
@@ -1112,12 +1112,12 @@ def org_push(key):
     except (OSError, ValueError, AttributeError):
         pass
     for step in (('add', 'kit.org.json'), ('commit', '-m', f'chore(settings): {key} from the owner\'s settings edit', '--', 'kit.org.json')):
-        rc, _, err = git(d, *step, timeout=60)
+        rc, _, err = git(d, *step, timeout=60)   # param-ok: hang bound
         if rc:   # never a live, uncommitted org value
-            git(d, 'reset', '-q', '--', 'kit.org.json', timeout=20)
-            git(d, 'checkout', '--', 'kit.org.json', timeout=20)
+            git(d, 'reset', '-q', '--', 'kit.org.json', timeout=20)   # param-ok: hang bound
+            git(d, 'checkout', '--', 'kit.org.json', timeout=20)   # param-ok: hang bound
             return f'org commit failed: {err.strip()[:200]}'
-    rc, _, err = git(d, 'push', 'origin', 'HEAD', timeout=90)
+    rc, _, err = git(d, 'push', 'origin', 'HEAD', timeout=90)   # param-ok: hang bound
     return '' if rc == 0 else f'committed in the org repo, push failed ({err.strip()[:160]}): git -C {d} push origin HEAD'
 
 
@@ -1143,7 +1143,7 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
     if layer == 'kit' and osp.normcase(osp.abspath(main_clone(KIT_DIR))) == osp.normcase(osp.abspath(KIT_DIR)):
         return 1, '--level kit: the live clone is read-only: set it in a kit worktree (kitlib/crafty/kit.example.json), then land it', None
     bad = check_value(key, None if reset else value, decision, via, layer) or (org_ready() if layer in ('org', 'project') else '')
-    if not bad and layer in ('org', 'project') and git(org_dir(KIT_DIR), 'pull', '-q', '--ff-only', timeout=90)[0]:
+    if not bad and layer in ('org', 'project') and git(org_dir(KIT_DIR), 'pull', '-q', '--ff-only', timeout=90)[0]:   # param-ok: hang bound
         bad = 'org layer: git pull --ff-only failed in the org repo (behind or diverged): sync it first'
     if bad:
         return 1, bad, None

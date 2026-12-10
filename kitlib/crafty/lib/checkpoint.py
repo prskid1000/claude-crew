@@ -19,7 +19,7 @@ MARK = '<!-- checkpoint -->'
 
 # ---- wip: git and the origin wip snapshot
 def _git(d, *a):
-    r = git(d, *a, timeout=60)
+    r = git(d, *a, timeout=60)   # param-ok: hang bound
     return r.code, r.out.strip()
 
 

@@ -26,7 +26,7 @@ _NONE = {'port': ''}
 # ---- base: shared helpers of this module
 def __getattr__(name):
     if name == 'MARK_MAX':
-        v = int(config.opt('marks.max', 60))   # TODO-PARAM (fixed default)
+        v = int(config.opt('marks.max', 60))   # param-ok: config marks.max default
         globals()[name] = v
         return v
     raise AttributeError(name)
@@ -134,7 +134,7 @@ def hook_timeout(e, name):
         t = t.get(name)
     if t:
         return int(t)
-    return 120 if name in ('query', 'tag') else 300 if name == 'applied' else 1800   # TODO-PARAM (fixed default)
+    return 120 if name in ('query', 'tag') else 300 if name == 'applied' else 1800   # param-ok: hang bounds per DB call kind
 
 
 def get_hook_cmd(e, name, vars_=None):
@@ -187,7 +187,7 @@ def test_smoke(e):
                 u = config.expand_placeholders(str(c['url']), e, _NONE, _ws(), '')
                 want = str(c['status']) if c.get('status') else r'^[23]\d\d$|^401$|^403$'
                 try:
-                    st, _ = db_engines._http('GET', u, timeout=30, raise_errors=False)
+                    st, _ = db_engines._http('GET', u, timeout=30, raise_errors=False)   # param-ok: hang bound
                     why = None if re.search(want, str(st), re.I) else f'{u} returned {st}'
                 except Exception as ex:
                     why = f'{u} : {ex}'
@@ -197,13 +197,13 @@ def test_smoke(e):
                 body = {k: (_smoke_x(v, e, lv) if isinstance(v, str) else v) for k, v in (lg.get('body') or {}).items()}
                 u = _smoke_x(lg.get('url'), e, lv)
                 try:
-                    _, r = db_engines._http('POST', u, body, timeout=30)
+                    _, r = db_engines._http('POST', u, body, timeout=30)   # param-ok: hang bound
                     r = r if isinstance(r, dict) else {}
                     cand = [r.get(lg['token'])] if lg.get('token') else [r.get('id_token'), r.get('access_token'), r.get('token')]
                     tok = next((x for x in cand if x), None)
                     why = f'{u} : login returned no token' if not tok else None
                     if tok and lg.get('get'):
-                        db_engines._http('GET', _smoke_x(lg['get'], e, lv), timeout=30, headers={'Authorization': f'Bearer {tok}'})
+                        db_engines._http('GET', _smoke_x(lg['get'], e, lv), timeout=30, headers={'Authorization': f'Bearer {tok}'})   # param-ok: hang bound
                 except Exception as ex:
                     why = f'{u} : {ex}'
             elif c.get('cmd'):
@@ -218,7 +218,7 @@ def test_smoke(e):
                 why = f"{get_shell_why(code_)} : {' | '.join(_last([x for x in SHELL_OUT if str(x).strip()], 3))}" if code_ else None
             if not why or final or time.monotonic() > until:
                 break
-            time.sleep(5)
+            time.sleep(5)   # param-ok: local poll step
         if why:
             config.event(e, 'smoke-failed', {'check': c.get('name'), 'why': why})
             return f"{c.get('name')}: {why}"
@@ -560,7 +560,7 @@ def run_seed(e, check=False, tables=None):
     if tables:
         short = [t.split('.', 1)[-1] for t in tables]
         pick = [i.get('name') for i in items if [t for t in _x(i.get('tables')) if t in tables or t in short]]
-        for _ in range(10):   # TODO-PARAM (fixed default)
+        for _ in range(10):   # param-ok: dependency closure depth bound
             pick = list(dict.fromkeys(x for x in pick + [n for i in items if i.get('name') in pick for n in _x(i.get('needs'))] if x))
         if pick:
             items = [i for i in items if i.get('name') in pick]

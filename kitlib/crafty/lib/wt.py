@@ -264,7 +264,7 @@ def _push(o):
         _err(f'BEHIND {n}: origin/{t} has {n} commit(s) the branch lacks: crafty.py wt sync -Dir {d}, re-run the checks, then wt push again')
     up = _out(git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}')) if git(d, 'fetch', '-q', 'origin', br).code == 0 else ''   # no remote branch (new or deleted): a plain push
     lease = [f'--force-with-lease={br}:{up}'] if up and git(d, 'merge-base', '--is-ancestor', up, 'HEAD').code else []   # rebased by wt sync
-    r = git(d, 'push', '-u', *lease, 'origin', br, timeout=300)
+    r = git(d, 'push', '-u', *lease, 'origin', br, timeout=300)   # param-ok: hang bound
     _echo(r)
     return r.code
 
@@ -300,7 +300,7 @@ def _commit(o):
         raise WtError("commit needs -Message '<subject>' or -MessageFile <file> (multi-line: write it to $(crafty.py dir -Agent <id> -Name commit-msg.txt) with the Write tool, then -MessageFile <that path>)")
     # a hand-made worktree lacks <hooksPath>/_ and hook deps
     common = _out(git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
-    cw = _out(git('', f'--git-dir={common}', 'config', 'core.worktree', timeout=60))
+    cw = _out(git('', f'--git-dir={common}', 'config', 'core.worktree', timeout=60))   # param-ok: hang bound
     main = (cw if osp.isabs(cw) else osp.join(common, cw)) if cw else osp.dirname(common.rstrip('\\/'))
     hd = P.hooks_dir(P.wt_repo_conf(P._full(main)) if main and osp.exists(main) else None)
     if main and osp.exists(osp.join(main, '.git')) and not P._same(main, d):
@@ -337,7 +337,7 @@ def _commit(o):
         fs = (P._lines(git(d, '-c', 'core.quotepath=false', 'diff', '--name-only', f'origin/{at}...HEAD')) if at else []) + P._lines(git(d, '-c', 'core.quotepath=false', 'diff', '--cached', '--name-only'))
         out = scope_outside(list(dict.fromkeys(fs)), area)
         if out:   # -ScopeOk <id>: that word, keyed by the branch or an item id (dec-52)
-            w = kit_cmd('bossy', 'decide', 'check', *(['-Id', o.scope_ok] if o.scope_ok else ['-Item', br]), '-Gate', 'scope', '-MaxHours', '720', timeout=120)
+            w = kit_cmd('bossy', 'decide', 'check', *(['-Id', o.scope_ok] if o.scope_ok else ['-Item', br]), '-Gate', 'scope', '-MaxHours', '720', timeout=120)   # param-ok: hang bound
             if not re.match(r'^WORD ', ' '.join((w.out or '').splitlines()).strip()):
                 _err(f"commit refused: {len(out)} file(s) outside the area ({', '.join(area)}): {', '.join(out[:12])}. Revert them (a product bug in a test-only area: pin today's behaviour, decide ask); an owner-approved exception: bossy.py decide record -Gate scope -Item {br} ..., then -ScopeOk <id>")
     is_merge = bool(_out(git(d, 'rev-parse', '-q', '--verify', 'MERGE_HEAD')))   # merge subjects name branches
@@ -366,7 +366,7 @@ def _commit(o):
         elif sc.code:
             print(f"WARNING: staged precheck did not run: {' '.join(lines)}", file=sys.stderr)
     set_commit_env()   # the process exits after the commit
-    r = git(d, *c, 'commit', '-m', msg, *(['--allow-empty'] if o.allow_empty else []), timeout=600)   # a deploy MR on a branch equal to its target
+    r = git(d, *c, 'commit', '-m', msg, *(['--allow-empty'] if o.allow_empty else []), timeout=600)   # a deploy MR on a branch equal to its target; param-ok: hang bound
     _echo(r)
     if not r.code and not is_merge and not is_kit:   # tidy-26: lint-staged prettier added ~60 reformat-only hunks to test files
         n_ws, n_real, ws = reformat_hunks(d)

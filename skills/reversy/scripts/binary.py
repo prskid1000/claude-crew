@@ -497,7 +497,7 @@ def show(rec, subj, a, out):
     cache = lib.cache_dir(subj['sha256'])
     c = osp.join(cache, 'fn', f'{rec["addr"]}.c')
     if not osp.exists(c) and rec.get('ix') == 'ghidra':
-        lib.run(_ghidra_cmd(subj, 'decompile', [rec['addr'][2:]]), timeout=600, log=osp.join(cache, 'ghidra-decompile.out'))
+        lib.run(_ghidra_cmd(subj, 'decompile', [rec['addr'][2:]]), timeout=600, log=osp.join(cache, 'ghidra-decompile.out'))   # param-ok: hang bound
     if osp.exists(c):
         out.untrusted(f'pseudo-C (Ghidra decompiler, derived) {c}', open(c, encoding='utf-8', errors='replace').read(), 9000)
     else:

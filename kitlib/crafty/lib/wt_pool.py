@@ -226,7 +226,7 @@ def lane_migrate(lanes_only=False, dry_run=False):
     for co, tg in repos.items():
         rl = osp.basename(co)
         if not lanes_only:
-            git(co, 'fetch', '-q', '--prune', 'origin', timeout=300)
+            git(co, 'fetch', '-q', '--prune', 'origin', timeout=300)   # param-ok: hang bound
         wts, wp = {}, ''
         for ln in _lines(git(co, 'worktree', 'list', '--porcelain')):
             if ln.startswith('worktree '):
@@ -350,7 +350,7 @@ def lane_resync(dry_run=False):
         if not dry_run:   # the network outside the lock
             for co in dict.fromkeys(str((r.get('cfg') or {}).get('checkout') or '') for r in cfg.env_repos(e).values()):
                 if osp.exists(osp.join(co, '.git')):
-                    git(co, 'fetch', '-q', 'origin', timeout=300)
+                    git(co, 'fetch', '-q', 'origin', timeout=300)   # param-ok: hang bound
         merged_why, st0 = {}, sm.read_state(e)
         if not lane_busy(e, st0):   # a busy lane is kept anyway: no host calls
             for r in cfg.env_repos(e).values():
@@ -831,7 +831,7 @@ def branch_verdict(repo, branch, ctx, idle_hours=2.0, ignore_checkout=False):
     if not on:   # MR / PR refs keep pushed work after its branch is deleted
         if ctx.get('mrRefs') is None:
             ctx['mrRefs'] = {}
-            r = git(repo, 'ls-remote', 'origin', 'refs/merge-requests/*/head', 'refs/pull/*/head', timeout=30)
+            r = git(repo, 'ls-remote', 'origin', 'refs/merge-requests/*/head', 'refs/pull/*/head', timeout=30)   # param-ok: hang bound
             for l in (r.out or '').split('\n') if not r.code else []:
                 s, _, ref = l.strip().partition('\t') if '\t' in l else l.strip().partition(' ')
                 if ref.strip():
@@ -2085,7 +2085,7 @@ def wt_pool(o):
                 print(f'  kept: {x}')
     from _kit.config import value
     if o.sync and not o.dry_run and value('localEnv', None) and osp.exists(osp.join(paths.KITLIB, 'envy')):   # idle lanes rebuilt on their target
-        ls = kit_cmd('envy', 'lanes', '-Sync', timeout=600)
+        ls = kit_cmd('envy', 'lanes', '-Sync', timeout=600)   # param-ok: hang bound
         if not o.json:
             for x in (ls.out or '').splitlines():
                 if re.match(r'^(synced|kept) ', x):
@@ -2380,7 +2380,7 @@ def agent_progress_at(entry, step, now=None):
                                                                                      if isinstance(x, dict) and x.get('agent') == entry.get('agent') and x.get('path')] if w and osp.exists(osp.join(str(w), '.git'))))
         at = [clock.parse((step or {}).get('created'), naive=True)]
         for w in wts:
-            parts, skip = (git('', '--no-optional-locks', '-C', w, 'status', '--porcelain', '-z', '--untracked-files=all', timeout=60).out or '').split('\0')[:400], False
+            parts, skip = (git('', '--no-optional-locks', '-C', w, 'status', '--porcelain', '-z', '--untracked-files=all', timeout=60).out or '').split('\0')[:400], False   # param-ok: hang bound
             for f in parts:
                 if skip or len(f) < 4:
                     skip = False

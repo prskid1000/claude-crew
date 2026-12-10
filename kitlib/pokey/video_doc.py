@@ -113,7 +113,7 @@ def render_doc(key, spec, out):
 def _kit_cmd(script, *args):
     """A kit command's (exit code, stdout, stderr): the tracker, host and report adapters run behind it (tests stub CALL); results
     come from stdout only (a stderr warning is never a link)."""
-    r = CALL([sys.executable, '-X', 'utf8', osp.join(KIT, 'kitlib', 'crafty', script), *[str(a) for a in args]], timeout=600)
+    r = CALL([sys.executable, '-X', 'utf8', osp.join(KIT, 'kitlib', 'crafty', script), *[str(a) for a in args]], timeout=600)   # param-ok: hang bound
     return r.returncode, (r.stdout or ''), (r.stderr or '')
 
 def publish_doc(key, md, imgs, title, item='', mr=''):

@@ -89,7 +89,7 @@ def _restore_commit_env(prev):
 
 def _merged_mrs(d, branch, target):
     """List merged MRs for branch into target via the configured git host adapter (_kit.host)."""
-    url = _git(d, 'remote', 'get-url', 'origin', timeout=30).out.strip()
+    url = _git(d, 'remote', 'get-url', 'origin', timeout=30).out.strip()   # param-ok: hang bound
     m = re.match(r'^(?:https?://(?:[^@/]+@)?(?P<host>[^/]+)/|[^@]+@(?P<host2>[^:]+):)(?P<path>.+?)(?:\.git)?/?$', url)
     if not m:
         return []
@@ -107,11 +107,11 @@ def _merged_mrs(d, branch, target):
 def _rebased_copy(d, sha, mr_sha):
     """Return True if every non-merge commit unique to sha has a matching subject commit on mr_sha."""
     norm = lambda s: re.sub(r'(\s+[^\w\s(\[][^\s]*)+$', '', s).strip()
-    r = _git(d, 'log', '--no-merges', '--format=%s', f'{mr_sha}..{sha}', timeout=60)
+    r = _git(d, 'log', '--no-merges', '--format=%s', f'{mr_sha}..{sha}', timeout=60)   # param-ok: hang bound
     mine = [norm(x) for x in _lines(r.out)]
     if r.code or not mine:
         return False
-    theirs = [norm(x) for x in _lines(_git(d, 'log', '--no-merges', '--format=%s', f'{sha}..{mr_sha}', timeout=60).out)]
+    theirs = [norm(x) for x in _lines(_git(d, 'log', '--no-merges', '--format=%s', f'{sha}..{mr_sha}', timeout=60).out)]   # param-ok: hang bound
     return not [x for x in mine if x not in theirs]
 
 
@@ -134,11 +134,11 @@ def no_hooks_dir():
 
 def resolve_ref(d, b):
     for ref in (f'refs/heads/{b}', f'refs/remotes/origin/{b}'):
-        r = _git(d, 'rev-parse', '-q', '--verify', f'{ref}^{{commit}}', timeout=60)
+        r = _git(d, 'rev-parse', '-q', '--verify', f'{ref}^{{commit}}', timeout=60)   # param-ok: hang bound
         if r.code == 0 and r.out.strip():
             return r.out.strip()
     _git(d, 'fetch', '-q', 'origin', b)
-    r = _git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{b}^{{commit}}', timeout=60)
+    r = _git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{b}^{{commit}}', timeout=60)   # param-ok: hang bound
     if r.code == 0 and r.out.strip():
         return r.out.strip()
     return None
@@ -407,7 +407,7 @@ def get_merged_why(d, branch, sha, target, tref, no_host=False):
             return False
         if ms == sha:
             return True
-        if _git(d, 'cat-file', '-e', f'{ms}^{{commit}}', timeout=60).code:
+        if _git(d, 'cat-file', '-e', f'{ms}^{{commit}}', timeout=60).code:   # param-ok: hang bound
             _git(d, 'fetch', '-q', 'origin', ms)
         return _git(d, 'merge-base', '--is-ancestor', sha, ms).code == 0 or _rebased_copy(d, sha, ms)
     try:
@@ -435,10 +435,10 @@ def sync_repo(e, r, layers, no_fetch=False, base=None, keep_running=False):
         g(d, 'fetch', '-q', 'origin', r['target'])
     tref = base if base else f"origin/{r['target']}"
     g(d, 'reset', '-q', '--hard', tref)
-    base_sha = _git(d, 'rev-parse', 'HEAD', timeout=60).out.strip()
+    base_sha = _git(d, 'rev-parse', 'HEAD', timeout=60).out.strip()   # param-ok: hang bound
     kept, dropped, pf, nh = [], [], [], no_hooks_dir()
     for l in layers or []:
-        sha = l['sha'] if l.get('sha') and _git(d, 'cat-file', '-e', f"{l['sha']}^{{commit}}", timeout=60).code == 0 else resolve_ref(d, l.get('branch'))
+        sha = l['sha'] if l.get('sha') and _git(d, 'cat-file', '-e', f"{l['sha']}^{{commit}}", timeout=60).code == 0 else resolve_ref(d, l.get('branch'))   # param-ok: hang bound
         if not sha:
             dropped.append({'layer': l, 'why': 'branch and commit gone'})
             continue
@@ -449,14 +449,14 @@ def sync_repo(e, r, layers, no_fetch=False, base=None, keep_running=False):
         mr = _git(d, '-c', f'core.hooksPath={nh}', '-c', 'user.name=localenv', '-c', 'user.email=localenv@localhost', 'merge', '-q', '--no-ff', '--no-edit',
                   '-m', f"localenv layer {l.get('branch')} ({l.get('agent')})", sha)
         if mr.code:
-            files = _lines(_git(d, 'diff', '--name-only', '--diff-filter=U', timeout=60).out)
+            files = _lines(_git(d, 'diff', '--name-only', '--diff-filter=U', timeout=60).out)   # param-ok: hang bound
             if lane_standard.resolve_lane_keep_both(e, r, d, files, nh):
                 print(f"[{e}] {l.get('branch')}: append-only conflict in {', '.join(files)}: both sides kept")
                 l['sha'] = sha
                 kept.append(l)
                 continue
-            _git(d, 'merge', '--abort', timeout=60)
-            _git(d, 'reset', '-q', '--hard', 'HEAD', timeout=120)
+            _git(d, 'merge', '--abort', timeout=60)   # param-ok: hang bound
+            _git(d, 'reset', '-q', '--hard', 'HEAD', timeout=120)   # param-ok: hang bound
             out = ' '.join(_lines(mr.out) + _lines(mr.err))
             dropped.append({'layer': l, 'why': f"conflicts with {r['target']} + earlier layers: {', '.join(files[:8])}{out if not files else ''}", 'files': files})
             continue
@@ -545,7 +545,7 @@ def build_repo(e, rn):
                 bc = _gate(d, f'{run} > "{lg}" 2>&1', on_line)
             run = shared_builds.step_java_inc(e, s, ji, bc, lg) if ji and not KILLED else None
         ev = {'service': n, 'repo': rn, 'ok': not bc, 'code': bc, 'sec': int(time.monotonic() - m0),
-              'sha': _git(config.env_repos(e)[rn]['wt'], 'rev-parse', '--short', 'HEAD', timeout=60).out.strip()}
+              'sha': _git(config.env_repos(e)[rn]['wt'], 'rev-parse', '--short', 'HEAD', timeout=60).out.strip()}   # param-ok: hang bound
         if re.search(r'\b(mvn|mvnw|mvnd)\b', cmd, re.I):   # churn per lane (javaIncremental trial)
             w = shared_builds.get_build_writes(d, t0)
             if w:

@@ -396,7 +396,7 @@ def gitleaks(gdir, rng='', staged=False):
         return None, ''
     a = [exe, 'git', gdir, '--redact', '--no-banner', '--no-color', '--verbose', '--exit-code', '1'] + (['--pre-commit', '--staged'] if staged else [f'--log-opts={rng}'])
     try:
-        r = subprocess.run(a, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=300)
+        r = subprocess.run(a, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=300)   # param-ok: hang bound
     except (OSError, subprocess.SubprocessError) as e:
         return None, f'gitleaks failed ({e})'
     if r.returncode not in (0, 1):
@@ -575,7 +575,7 @@ def git(gdir, *a):
 def merge_conflicts(gdir, base, head):
     """Files a merge of head into base would conflict on (git merge-tree --write-tree, git 2.38+; an older git or a failure: [])."""
     try:
-        r = subprocess.run(['git', '-C', gdir, '-c', 'core.quotepath=false', 'merge-tree', '--write-tree', '--name-only', '--no-messages', base, head],
+        r = subprocess.run(['git', '-C', gdir, '-c', 'core.quotepath=false', 'merge-tree', '--write-tree', '--name-only', '--no-messages', base, head],   # param-ok: hang bound
                            capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
     except (OSError, subprocess.SubprocessError) as e:
         return None, f'git merge-tree failed ({e})'

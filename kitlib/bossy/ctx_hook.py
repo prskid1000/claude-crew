@@ -127,7 +127,7 @@ def _take_lock(lock):
     if osp.dirname(HERE) not in sys.path:
         sys.path.insert(0, osp.dirname(HERE))
     from _kit.locks import try_lock   # only on the rare paths (unread msgs, a due check): the hook stays stdlib-light
-    fd = try_lock(lock, stale=10)
+    fd = try_lock(lock, stale=10)   # param-ok: stale-lock bound
     if fd is None:
         return False
     os.close(fd)

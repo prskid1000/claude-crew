@@ -67,7 +67,7 @@ def read_text(f):
 def node_pm(d):
     """Detect package manager command ('npm', 'yarn', 'pnpm', or 'bun') for JS project directory d."""
     from _kit.proc import run_exe
-    top = run_exe('git', ['-C', d, 'rev-parse', '--show-toplevel'], timeout=20).out.strip()
+    top = run_exe('git', ['-C', d, 'rev-parse', '--show-toplevel'], timeout=20).out.strip()   # param-ok: hang bound
     top = osp.normcase(osp.abspath(top)) if top else ''
     x = d
     while x:
@@ -232,7 +232,7 @@ def detect_core(a, _verb='detect'):
         exe = osp.join(d, py) if py.startswith('.venv') else shutil.which(py)
         if exe and osp.exists(exe):
             try:
-                r = subprocess.run([exe, '-c', "import importlib.util as u; print(' '.join(m for m in ('ruff','flake8','pytest') if u.find_spec(m)))"],
+                r = subprocess.run([exe, '-c', "import importlib.util as u; print(' '.join(m for m in ('ruff','flake8','pytest') if u.find_spec(m)))"],   # param-ok: hang bound
                                    capture_output=True, text=True, timeout=60)
                 have = r.stdout.strip() if r.returncode == 0 else None
             except Exception:
@@ -289,7 +289,7 @@ def detect_presets(a, _verb='detect'):
             if vsw and osp.exists(vsw):
                 def find(*q):
                     try:
-                        return (subprocess.run([vsw, *q], capture_output=True, text=True, timeout=60).stdout.splitlines() or [''])[0].strip()
+                        return (subprocess.run([vsw, *q], capture_output=True, text=True, timeout=60).stdout.splitlines() or [''])[0].strip()   # param-ok: hang bound
                     except Exception:
                         return ''
                 if not shutil.which('msbuild'):

@@ -67,7 +67,7 @@ def run(a, out):
         recs += uefi(subj, cache, out, lims)
     if a.wsl:
         wsl = shutil.which('wsl')
-        code, txt, _ = lib.run([wsl, '-e', 'binwalk', '--quiet', subj['path'].replace('\\', '/')], timeout=300) if wsl else (127, 'no wsl', False)
+        code, txt, _ = lib.run([wsl, '-e', 'binwalk', '--quiet', subj['path'].replace('\\', '/')], timeout=300) if wsl else (127, 'no wsl', False)   # param-ok: hang bound
         out.add(f'binwalk (WSL) exit {code}')
         out.untrusted('binwalk', txt[:3000], 3000)
     else:
@@ -92,7 +92,7 @@ def uefi(subj, cache, out, lims):
         ue = lib.tool('uefiextract')
         rep = img + '.report.txt'
         if not osp.exists(rep):
-            lib.run([ue, img, 'report'], timeout=600, cwd=work)
+            lib.run([ue, img, 'report'], timeout=600, cwd=work)   # param-ok: hang bound
         if osp.exists(rep):
             lines = [l for l in open(rep, encoding='utf-8', errors='replace').read().splitlines() if '|' in l]
             names = [l.split('|')[-1].strip() for l in lines]
@@ -106,7 +106,7 @@ def uefi(subj, cache, out, lims):
     try:
         ifr = lib.tool('ifrextractor')
         before = set(os.listdir(work))
-        lib.run([ifr, img, 'verbose'], timeout=600, cwd=work)
+        lib.run([ifr, img, 'verbose'], timeout=600, cwd=work)   # param-ok: hang bound
         made = sorted(set(os.listdir(work)) - before)
         if made:
             out.add(f'ifrextractor: {len(made)} files in {work}: ' + ', '.join(made[:8]))

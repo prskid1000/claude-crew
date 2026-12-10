@@ -112,7 +112,7 @@ def main(argv):
 
     def watchdog():
         while time.monotonic() - last[0] < idle * 60:
-            time.sleep(5)
+            time.sleep(5)   # param-ok: local poll step
         os._exit(0)
     threading.Thread(target=watchdog, daemon=True).start()
     while True:

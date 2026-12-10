@@ -57,7 +57,7 @@ def qa_slow(now):
 def deploy_idle(now, min_):
     """Detect scheduled deploy targets whose pipeline finished >=min_ ago without a follow-up deploy record."""
     import datetime
-    recs = [r for r in log.read_log(['deploy-log'], now - datetime.timedelta(days=2)) if r.get('event') == 'record']
+    recs = [r for r in log.read_log(['deploy-log'], now - datetime.timedelta(days=2)) if r.get('event') == 'record']   # param-ok: lookback over one deploy cycle
     who = [b.get('agent') for b in util.read_json_files(paths.kit_path('board')) if b.get('status') != 'left' and str(b.get('type')) == 'opsy']
     calls, out = 0, []
     for f in glob.glob(osp.join(glob.escape(paths.kit_path('deploys')), 'schedule-*.json')):

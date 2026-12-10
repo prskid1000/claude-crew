@@ -37,7 +37,7 @@ def clock_phase(script, verb, named):
     d = str(named.get('dir') or named.get('worktree') or '')
     if not tk and not br and d and osp.exists(d):
         try:
-            br = subprocess.run(['git', '-C', d, 'branch', '--show-current'], capture_output=True, text=True, timeout=10).stdout.strip()
+            br = subprocess.run(['git', '-C', d, 'branch', '--show-current'], capture_output=True, text=True, timeout=10).stdout.strip()   # param-ok: hang bound
         except (OSError, subprocess.SubprocessError):
             br = ''
     rx = util.task_tag_rx() if not tk and br else ''

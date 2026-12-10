@@ -208,7 +208,7 @@ def naming_next(kind, topic='', dir_='', cap=12):
     if f := _hook('new_name'):
         return f(kind, topic, dir_, cap)
     from _kit.proc import python_exe, run_exe
-    r = run_exe(python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'naming', 'next', 'name', kind, topic, '--cap', str(cap)]
+    r = run_exe(python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'naming', 'next', 'name', kind, topic, '--cap', str(cap)]   # param-ok: hang bound
                 + (['--dir', dir_] if dir_ else []), timeout=60)
     lines = [x for x in (r.out or '').splitlines() if x.strip()]
     nid = lines[-1].strip() if lines else ''

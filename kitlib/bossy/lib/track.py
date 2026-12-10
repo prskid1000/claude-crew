@@ -777,7 +777,7 @@ class _Track:
                 if not osp.exists(wt):
                     res = f'no checkout at {wt} - set repos[].checkout in kit.local.json'
                 else:
-                    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'crafty', 'devtools.py'), 'merge', wt, dm['iid']], timeout=900)
+                    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'crafty', 'devtools.py'), 'merge', wt, dm['iid']], timeout=900)   # param-ok: hang bound
                     res = '\n'.join(x for x in (r.out, r.err) if x)
                 if not quiet:
                     self.say(f'MERGE-AFTER {tk}: {on} merged -> {dep} : {res}')

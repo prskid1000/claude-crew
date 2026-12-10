@@ -37,7 +37,7 @@ def dt(v):
 
 def hour0(now):
     """The first of the 24 clock hours ending in now's hour."""
-    return now.replace(minute=0, second=0, microsecond=0) - _TD(hours=23)
+    return now.replace(minute=0, second=0, microsecond=0) - _TD(hours=23)   # param-ok: 24 hourly rows
 
 
 def num(v, d=0.0):
@@ -798,7 +798,7 @@ def update_write_stats(prior, now, procs, owners=(), disk=None, tracer=None, dir
     redo = []
     if tracer:
         # a flush belongs to every sample its interval (previous flush, this flush] overlaps, by overlap seconds
-        cut = now - _TD(seconds=3)   # a flush under 3 s old may still be half written: next sweep
+        cut = now - _TD(seconds=3)   # a flush under 3 s old may still be half written: next sweep; param-ok: flush slack
         t_rows = [r for r in tracer.get('rows') or [] if r.get('t') and r['t'] <= cut]
         t_new = tracer['newest'] if len(t_rows) == len(tracer.get('rows') or []) else max([r['t'] for r in t_rows], default=_D.min)
         ft = sorted({_sec0(t) for t in list(tracer.get('flushes') or []) + [r['t'] for r in t_rows] if t and t <= cut})
@@ -815,7 +815,7 @@ def update_write_stats(prior, now, procs, owners=(), disk=None, tracer=None, dir
                 f0 = f1 - _TD(seconds=1.5 * gap)   # the tracer was down: its first flush is no hour long
             f1 = f1 + _TD(seconds=1)
             if f0 >= f1 - _TD(seconds=1):
-                f0 = f1 - _TD(seconds=2)
+                f0 = f1 - _TD(seconds=2)   # param-ok: clock slack
             cand = []
             for s in samples:
                 e1 = dt(s['at'])
@@ -1597,7 +1597,7 @@ def supervise_flags_faults(auto_fix=False, sw=None):
     if isinstance(c, dict) and c.get('ticks') and c.get('head') == head and (nt - int(c['ticks'])) / 6e8 < param('scriptFaults.scanMinutes'):
         n, top = int(num(c.get('n'))), str(c.get('top') or '')
     else:
-        out = str(_kitbag('faults', 'next', '--n', '1', timeout=240).out or '')
+        out = str(_kitbag('faults', 'next', '--n', '1', timeout=240).out or '')   # param-ok: hang bound
         m = re.search(r'faults next: (\d+) open', out)
         if not m:
             return []
@@ -3160,7 +3160,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         for sb in [x for x in it['subs'] if not x.get('tf') and x.get('ps') and x['spans']]:
             j0 = sb['spans'][0][0]
             hit = [a for a in hx_ag if ps(a.get('parent')) == sb['ps'] and ps(a.get('role')) == ps(sb.get('sub')) and not a.get('wf') and tx_key(a.get('tf')) not in known_tf
-                   and t_of(a.get('first')) and t_of(a.get('last')) and t_of(a['first']) - _TD(minutes=2) <= j0 <= t_of(a['last'])]
+                   and t_of(a.get('first')) and t_of(a.get('last')) and t_of(a['first']) - _TD(minutes=2) <= j0 <= t_of(a['last'])]   # param-ok: clock slack
             if len(hit) == 1:
                 ar, _ = rec_of(hit, hit[0].get('model') or '')
                 sb.update(tf=ps(hit[0]['tf']), sp=ar, tok=ar['tok'], why='')
@@ -3275,7 +3275,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
                 tm_d = [num(_ix(tmd, i)) - sum(num(_ix((p.get('tmh') or {}).get(k), i)) for k in ov) for i in range(6)] if tmd else None
                 if m_d <= 0 and t_d <= 0:
                     continue
-                e1 = min(at, d0 + _TD(hours=23, minutes=59))
+                e1 = min(at, d0 + _TD(hours=23, minutes=59))   # param-ok: end of the day
                 kd = [k for k in (f'{d} {i:02d}' for i in range(24)) if k not in ov]   # its clock hours (session_history keeps 8 days of them)
                 dr, dm = rec_of([p], model, kd)
                 full = dr['tok'] >= 0.99 * t_d > 0   # every token of the day has its hour: its cost and type split too

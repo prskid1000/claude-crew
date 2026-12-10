@@ -530,7 +530,7 @@ def served_dupes(url):
     """section_dupes on the section files a served dashboard (http://127.0.0.1:<port>/) loads."""
     import urllib.request
     base = re.match(r'http://127\.0\.0\.1:\d+/', url).group(0)
-    get = lambda p: urllib.request.urlopen(base + p, timeout=30).read().decode('utf-8')
+    get = lambda p: urllib.request.urlopen(base + p, timeout=30).read().decode('utf-8')   # param-ok: hang bound
 
     def get_f(f):
         try:

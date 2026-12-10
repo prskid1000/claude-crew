@@ -92,7 +92,7 @@ def claude_running():
         pass
     cmd = ['tasklist', '/FI', 'IMAGENAME eq claude.exe*', '/NH'] if os.name == 'nt' else ['pgrep', '-x', 'claude']
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)   # param-ok: hang bound
         return 'claude.exe' in r.stdout.lower() if os.name == 'nt' else r.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return True   # cannot tell: tick (never stop the kit on a failed check)

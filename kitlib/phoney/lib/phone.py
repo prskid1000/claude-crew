@@ -120,7 +120,7 @@ def _apk_info(c):
     i = read_json(osp.join(c['apkDir'], 'app.json'))
     if not isinstance(i, dict):
         return None
-    r = git(str(i.get('appDir') or ''), 'rev-parse', '--short', f"origin/{i.get('branch')}", timeout=60)
+    r = git(str(i.get('appDir') or ''), 'rev-parse', '--short', f"origin/{i.get('branch')}", timeout=60)   # param-ok: hang bound
     head = r.out.strip() if not r.code else ''
     w = (f"APK {i.get('commit')} is behind origin/{i.get('branch')} ({head}): the lead rebuilds it (phoney.py build)"
          if head and head != i.get('commit') else None)
@@ -403,7 +403,7 @@ def _release(c, d, wait_dir, agent, keep):
         if not lane_up(l):
             pass
         elif c['kind'] == 'ios':
-            say(*simctl('terminate', serial, pkg, timeout=60).out.splitlines())
+            say(*simctl('terminate', serial, pkg, timeout=60).out.splitlines())   # param-ok: hang bound
         else:
             say(*exe(c['adb'], ['-s', serial, 'shell', 'am', 'force-stop', pkg]))
             say(*exe(c['adb'], ['-s', serial, 'reverse', '--remove-all']))

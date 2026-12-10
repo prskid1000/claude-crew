@@ -56,7 +56,7 @@ def sh(c):
     """Execute a shell command string (via cmd /d /c on Windows, /bin/sh on POSIX), returning stdout lines."""
     argv = ['cmd.exe', '/d', '/c', c] if os.name == 'nt' else ['/bin/sh', '-c', c]
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
+        r = subprocess.run(argv, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)   # param-ok: hang bound
     except (OSError, subprocess.TimeoutExpired):
         return []
     return r.stdout.splitlines()
@@ -166,7 +166,7 @@ def probe(d, r):
         pm = test_mark()   # a version probe is env traffic too: it names its sender
         hd = {**pm['headers'], 'User-Agent': pm['ua']} if pm else {}
         try:
-            with urllib.request.urlopen(urllib.request.Request(pr, headers=hd), timeout=30) as res:
+            with urllib.request.urlopen(urllib.request.Request(pr, headers=hd), timeout=30) as res:   # param-ok: hang bound
                 o = res.read().decode('utf-8', errors='replace')
         except Exception:   # any failure = no answer (Invoke-WebRequest catch)
             o = ''
@@ -307,7 +307,7 @@ def _tag_runs(a, mx):
 def _stack(d):
     """__DkStack: describe-stacks -> {at (LastUpdatedTime, else CreationTime), status} | None."""
     ra = ['--region', _s(d['region'])] if _g(d, 'region') else []
-    o = run_exe('aws', ['cloudformation', 'describe-stacks', *ra, '--stack-name', _s(_g(d, 'awsStack')), '--query',
+    o = run_exe('aws', ['cloudformation', 'describe-stacks', *ra, '--stack-name', _s(_g(d, 'awsStack')), '--query',   # param-ok: hang bound
                         'Stacks[0].[LastUpdatedTime,StackStatus,CreationTime]', '--output', 'text'], timeout=120).out.strip()
     if not o:
         return None
@@ -504,7 +504,7 @@ def _aws_restart(a, v):
     if not which('aws'):
         host.LAST_FAILED = True
         return 'aws CLI not found'
-    r = run_exe('aws', ['ecs', 'update-service', *ra, '--service', _s(d['ecsService']), '--force-new-deployment', '--query',
+    r = run_exe('aws', ['ecs', 'update-service', *ra, '--service', _s(d['ecsService']), '--force-new-deployment', '--query',   # param-ok: hang bound
                         'service.deployments[?status==`PRIMARY`].id | [0]', '--output', 'text'], timeout=300)
     last = ((r.out + '\n' + r.err).strip().splitlines() or [''])[-1]
     if r.code:
@@ -529,7 +529,7 @@ def _aws_deploy(a, v):
     ra = ['--region', _s(d['region'])] if _g(d, 'region') else []
     cap = _list(_g(d, 'capabilities'))
     try:
-        r = run_exe('aws', ['cloudformation', 'deploy', *ra, '--stack-name', _s(d['awsStack']), '--template-file', tf, '--no-fail-on-empty-changeset',
+        r = run_exe('aws', ['cloudformation', 'deploy', *ra, '--stack-name', _s(d['awsStack']), '--template-file', tf, '--no-fail-on-empty-changeset',   # param-ok: hang bound
                             *(['--capabilities', *cap] if cap else [])], timeout=3600)
     finally:
         if osp.exists(tf):
@@ -809,7 +809,7 @@ class Probe:
             return self.row(d, 'MANUAL', 'deployed by hand: confirm with the owner or an ssh check')
         if _g(d, 'awsStack'):   # no CI job: stack updated after the merge
             ra = ['--region', _s(d['region'])] if _g(d, 'region') else []
-            upd = run_exe('aws', ['cloudformation', 'describe-stacks', *ra, '--stack-name', _s(d['awsStack']), '--query',
+            upd = run_exe('aws', ['cloudformation', 'describe-stacks', *ra, '--stack-name', _s(d['awsStack']), '--query',   # param-ok: hang bound
                                   'Stacks[0].[LastUpdatedTime,StackStatus,CreationTime]', '--output', 'text'], timeout=120).out.strip()
             if not upd:
                 return self.row(d, 'UNKNOWN', f"cannot read stack {d['awsStack']} (aws sts get-caller-identity?)")

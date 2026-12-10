@@ -55,7 +55,7 @@ def pipe_state(url, sha='', until_merged=False, no_mr_ci=()):
 
 # ---- pipes: poll until none busy, the time is up or (-UntilMerged) one never merges
 def _git(*a):
-    return proc.git('', *a, timeout=30).out.strip()
+    return proc.git('', *a, timeout=30).out.strip()   # param-ok: hang bound
 
 
 @cli.aliases(mrs=['Mr'])

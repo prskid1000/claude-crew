@@ -105,7 +105,7 @@ def ast_pass(files, cache, lims):
     lst = osp.join(cache, 'ast-files.json')
     json.dump(files, open(lst, 'w', encoding='utf-8'))
     babel_dir = osp.dirname(osp.dirname(osp.dirname(bab)))   # .../node_modules/@babel/parser/package.json -> node_modules/..
-    code, txt, cut = lib.run([node, js, osp.dirname(babel_dir), lst], timeout=600, cap=64 << 20)
+    code, txt, cut = lib.run([node, js, osp.dirname(babel_dir), lst], timeout=600, cap=64 << 20)   # param-ok: hang bound
     rows = [json.loads(l) for l in txt.splitlines() if l.startswith('{')]
     if cut or len(rows) < len(files):
         lims.append(f'AST pass read {len(rows)} of {len(files)} files (exit {code})')
@@ -419,7 +419,7 @@ def show(rec, subj, a, out):
         out.add(f'{rec["kind"]} {rec["name"]} {rec.get("value", "")}')
         return 0
     if rec['kind'] == 'wasm':   # the module as text (WABT wasm2wat)
-        code, text, _ = lib.run([lib.tool('wasm2wat'), f], timeout=120)
+        code, text, _ = lib.run([lib.tool('wasm2wat'), f], timeout=120)   # param-ok: hang bound
         out.add(f'wasm {rec["name"]} {f} (wasm2wat exit {code}, derived)')
         out.untrusted('wat', text, 10000)
         return 0

@@ -823,7 +823,7 @@ def get_doctor(e, fix=False):
         days = (st0.get('binlog') or {}).get('days')
         if not bs:
             add('WARN', f'no baseline mark: envy.py seed -Env {e} (a green seed marks baseline-<nnnn>)')
-        elif days and (_now() - _dt(bs[-1]['at'])).total_seconds() / 86400 > float(days) - 3:   # TODO-PARAM (fixed default)
+        elif days and (_now() - _dt(bs[-1]['at'])).total_seconds() / 86400 > float(days) - 3:   # param-ok: warn 3 d before the binlog drops the mark
             add('WARN', f"baseline mark {bs[-1].get('name')} expires with the binlog ({days} d): seed -Env {e} again")
     f = str(c['envFile']) if c.get('envFile') else osp.join(paths.kit_path('localenv-env'), f"{c.get('group')}.env")   # a lane's own file is optional
     if not osp.exists(f):
@@ -875,7 +875,7 @@ def get_doctor(e, fix=False):
         if jw:
             add('WARN', jw)
         if s.get('unpack'):
-            uf = [x for x in log.read_log(['env'], _now() - datetime.timedelta(days=7)) if x.get('env') == e and x.get('event') == 'unpack-fallback' and x.get('service') == s.get('name')]
+            uf = [x for x in log.read_log(['env'], _now() - datetime.timedelta(days=7)) if x.get('env') == e and x.get('event') == 'unpack-fallback' and x.get('service') == s.get('name')]   # param-ok: a week of fallbacks
             if uf:
                 add('WARN', f"{s.get('name')}.unpack failed {len(uf)}x in 7 d (the plain artifact was staged): {uf[-1].get('why')}")
         if s.get('classpathFile'):   # thin jar: start reads the release's argfile
@@ -1020,7 +1020,7 @@ def update_baseline(e, st, checked=False):
     deep = False
     why = None if checked else get_baseline_busy(e)
     if not why and not checked:
-        if h.get('deep') and (_now() - _dt(h['at'])).total_seconds() / 60 < 60:   # TODO-PARAM (fixed default)
+        if h.get('deep') and (_now() - _dt(h['at'])).total_seconds() / 60 < 60:   # param-ok: a deep check under 1 h old is reused
             return None
         deep = True
         try:

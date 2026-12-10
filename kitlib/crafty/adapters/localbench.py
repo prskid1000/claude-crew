@@ -356,7 +356,7 @@ def make_judge(model, path):
         if key in cache:
             return cache[key]['same']
         try:
-            pr = subprocess.run([exe, '-p', '--model', model, '--tools=', '--strict-mcp-config', '--no-session-persistence'], input=ask % (c[:3000], l[:3000]),
+            pr = subprocess.run([exe, '-p', '--model', model, '--tools=', '--strict-mcp-config', '--no-session-persistence'], input=ask % (c[:3000], l[:3000]),   # param-ok: hang bound
                                 capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=180, env={**os.environ, 'ANTHROPIC_CUSTOM_HEADERS': 'User-Agent: kit-local-bench-judge'})
             d = json_object(pr.stdout)
         except (OSError, subprocess.SubprocessError):
@@ -946,7 +946,7 @@ def cmd_run(a):
             else:
                 os.killpg(pr.pid, signal.SIGKILL)
             try:
-                out, err = pr.communicate(timeout=10)
+                out, err = pr.communicate(timeout=10)   # param-ok: hang bound
             except subprocess.TimeoutExpired:
                 out, err = b'', b''
             rc = 'timeout'

@@ -124,9 +124,9 @@ def rev_miss(gw, cwd, win):
     if not refs or not d or not os.path.isdir(d):
         return None
     for ref in refs:
-        if run_exe('git', ['-C', d, 'rev-parse', '--verify', '-q', ref], timeout=10).code == 0:
+        if run_exe('git', ['-C', d, 'rev-parse', '--verify', '-q', ref], timeout=10).code == 0:   # param-ok: hang bound
             continue
-        r = run_exe('git', ['-C', d, 'for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes', 'refs/tags'], timeout=10)
+        r = run_exe('git', ['-C', d, 'for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes', 'refs/tags'], timeout=10)   # param-ok: hang bound
         near = [x for x in (r.out or '').splitlines() if x.startswith(ref) and x != ref][:8] if r.code == 0 else []
         if near:
             return ref, d, near
@@ -243,7 +243,7 @@ def py_real():
     else:   # Get-Python: ask the shim
         exe = 'python'
         if shim:
-            r = run_exe(shim, ['-c', 'import sys; print(sys.executable)'], timeout=30)
+            r = run_exe(shim, ['-c', 'import sys; print(sys.executable)'], timeout=30)   # param-ok: hang bound
             real = (r.out.splitlines() or [''])[-1].strip() if r.code == 0 else ''
             if real and os.path.exists(real):
                 exe = real
@@ -327,7 +327,7 @@ _PS_ENC = base64.b64encode(_PS_SCRIPT.encode('utf-16-le')).decode()
 def _ps(op, texts):
     """One parser run of op (parse / asts / clash) over texts: a list per text, None when the parser is missing, slow or fails."""
     feed = base64.b64encode(json.dumps({'op': op, 'texts': list(texts)}).encode('utf-8')).decode()
-    r = run_exe('pwsh', ['-NoProfile', '-NonInteractive', '-EncodedCommand', _PS_ENC], timeout=10, stdin=feed)   # ref-ok: the PowerShell parser for PowerShell tool commands
+    r = run_exe('pwsh', ['-NoProfile', '-NonInteractive', '-EncodedCommand', _PS_ENC], timeout=10, stdin=feed)   # ref-ok: the PowerShell parser for PowerShell tool commands; param-ok: hang bound
     if r.code != 0 or r.timed_out:
         return None
     try:

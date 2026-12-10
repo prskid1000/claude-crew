@@ -260,7 +260,7 @@ def _wire_env(recipe, home):
     if recipe.get('env') and home and os.environ.get(recipe['env']) != home:
         os.environ[recipe['env']] = home
         if os.name == 'nt' and not os.environ.get('REVERSY_TOOLS'):   # a test / override folder never becomes the user's env
-            run(['setx', recipe['env'], home], timeout=30)
+            run(['setx', recipe['env'], home], timeout=30)   # param-ok: hang bound
 
 def _adopt(pattern, recipe):
     """Copy the tool's folder from LEGACY_DIR into TOOLS_DIR (kept there: REA may still use it); True when copied."""
@@ -336,18 +336,18 @@ def _install(name, recipe):
     if 'npm' in recipe:
         npm = shutil.which('npm')
         if npm:
-            run([npm, 'install', '--prefix', osp.join(TOOLS_DIR, 'node'), '--no-audit', '--no-fund', f'{recipe["npm"]}@{pin["version"]}'], timeout=300)
+            run([npm, 'install', '--prefix', osp.join(TOOLS_DIR, 'node'), '--no-audit', '--no-fund', f'{recipe["npm"]}@{pin["version"]}'], timeout=300)   # param-ok: hang bound
         return
     if 'pip' in recipe:
         venv = osp.join(TOOLS_DIR, 'frida-venv')
-        run([sys.executable, '-m', 'venv', venv], timeout=300)
+        run([sys.executable, '-m', 'venv', venv], timeout=300)   # param-ok: hang bound
         pip = osp.join(venv, 'Scripts' if os.name == 'nt' else 'bin', 'pip' + EXE)
-        run([pip, 'install', f'{recipe["pip"]}=={pin["version"]}'], timeout=600)
+        run([pip, 'install', f'{recipe["pip"]}=={pin["version"]}'], timeout=600)   # param-ok: hang bound
         return
     if 'dotnet' in recipe:
         dn = shutil.which('dotnet')
         if dn:
-            run([dn, 'tool', 'install', recipe['dotnet'], '--version', pin['version'], '--tool-path', osp.join(TOOLS_DIR, recipe['dotnet'])], timeout=600)
+            run([dn, 'tool', 'install', recipe['dotnet'], '--version', pin['version'], '--tool-path', osp.join(TOOLS_DIR, recipe['dotnet'])], timeout=600)   # param-ok: hang bound
         return
     if not recipe.get('asset'):
         return
@@ -357,7 +357,7 @@ def _install(name, recipe):
         raise ToolMissing(f'{name}: release {pin["version"]} has no asset {pin["asset"]}')
     dl = osp.join(TOOLS_DIR, '_downloads', f'{name}-{int(time.time())}')   # a new empty folder per download (untrusted data)
     os.makedirs(dl)
-    file = _get(asset['browser_download_url'], osp.join(dl, asset['name']), timeout=1800)
+    file = _get(asset['browser_download_url'], osp.join(dl, asset['name']), timeout=1800)   # param-ok: hang bound
     try:
         check_sha256(file, pin['sha256'])
     except ToolMissing:

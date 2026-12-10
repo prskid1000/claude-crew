@@ -151,7 +151,7 @@ def _sys_mem():
 
 def _new_kit_name(kind, topic=''):
     """Allocate a formatted slug name via `kitbag.py naming next name <kind> <topic> --cap 12`."""
-    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'naming', 'next', 'name', kind, topic, '--cap', '12'], timeout=60)
+    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'naming', 'next', 'name', kind, topic, '--cap', '12'], timeout=60)   # param-ok: hang bound
     nid = (r.out.strip().splitlines() or [''])[-1].strip()
     if r.code:
         raise RuntimeError(f'kitbag.py naming next name {kind} {topic} --cap 12: {r.out} {r.err}'.strip())
@@ -239,10 +239,10 @@ def get_port_pids(port):
         return [p for p in LISTEN_SNAP['ports'].get(str(port), []) if p]
     except Exception:   # psutil refused (macOS without root): lsof / fuser
         if proc.which('lsof'):
-            r = proc.run_exe('lsof', ['-t', '-nP', f'-iTCP:{port}', '-sTCP:LISTEN'], timeout=30)
+            r = proc.run_exe('lsof', ['-t', '-nP', f'-iTCP:{port}', '-sTCP:LISTEN'], timeout=30)   # param-ok: hang bound
             return list(dict.fromkeys(int(x) for x in r.out.split() if x.isdigit()))
         if proc.which('fuser'):
-            r = proc.run_exe('fuser', ['-n', 'tcp', str(port)], timeout=30)
+            r = proc.run_exe('fuser', ['-n', 'tcp', str(port)], timeout=30)   # param-ok: hang bound
             return [int(x) for x in re.split(r'\s+', f'{r.out} {r.err}') if re.fullmatch(r'\d+', x)]
         return []
 
@@ -385,7 +385,7 @@ def healthy(e, s):
             ctx = ssl.create_default_context()
             ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
             try:
-                with urllib.request.urlopen(url, timeout=10, context=ctx) as r:
+                with urllib.request.urlopen(url, timeout=10, context=ctx) as r:   # param-ok: hang bound
                     code_ = r.status
             except urllib.error.HTTPError as he:
                 code_ = he.code
@@ -407,7 +407,7 @@ def stop_svc(e, s, why='stopped'):
     ran = own or bool(s.get('port') and get_port_pids(int(s['port'])))   # the stop event only when something ran
     if own:
         if os.name == 'nt':
-            proc.run_exe('taskkill', ['/PID', str(x['pid']), '/T', '/F'], timeout=60)
+            proc.run_exe('taskkill', ['/PID', str(x['pid']), '/T', '/F'], timeout=60)   # param-ok: hang bound
         else:
             for i in reversed(tree_ids(int(x['pid']))):
                 _stop_sys_process(i)
@@ -502,7 +502,7 @@ def add_ram_sample(gb):
 
 def get_keep_free_from(xs, total):
     """Compute RAM keep-free floor from 24 h samples: base minimum + 90th-pct 10-min drop + dips below floor."""
-    mn = max(3.0, round(total * 0.05, 1))   # TODO-PARAM (fixed default)
+    mn = max(3.0, round(total * 0.05, 1))   # param-ok: base minimum under the learned floor
     floor = float(params.param('localEnv.keepFreeFloorGB') or 0)
     if len(xs) < 60:
         return {'gb': max(floor, round(total * 0.15, 1)), 'why': f'learning ({len(xs)}/60 free-RAM samples): max({_num(floor)} GB, 15% of RAM)'}
@@ -598,7 +598,7 @@ def ensure_db_up(e, release):
     while db.db_svc_down(e) and time.time() < until:
         if not test_svc_start_live(e, d['name']):
             break
-        time.sleep(2)
+        time.sleep(2)   # param-ok: local poll step
     if db.db_svc_down(e):
         print(f"[{e}] {d['name']} rests: started for the train's DB steps")
         start_svc(e, d, release, '', latest=True)
@@ -866,7 +866,7 @@ def start_svc_once(e, s, release, artifact, latest=False):
 
 # baseline marks (the first at a DB start, promotion, a lane init's donor): lane_standard "baseline"
 def db_chores(e, st, at):
-    """Run periodic DB chores: temp watchdog and buffer pool every minute (TODO-PARAM), baseline every 10 min, mark expiry daily;
+    """Run periodic DB chores: temp watchdog and buffer pool every minute, baseline every 10 min, mark expiry daily (fixed cadences);
     skipped while the env's own DB service is down. at: {temp, pool, base, marks} -> last run datetime."""
     if db.db_svc_down(e):
         return
@@ -889,7 +889,7 @@ def db_chores(e, st, at):
                 config.event(e, 'db-pool', {'what': k})
         except Exception as ex:
             print(f'db pool: {_first(ex)}')
-    if db.marks_on(e) and since('base') / 60 >= 10:   # TODO-PARAM (fixed default)
+    if db.marks_on(e) and since('base') / 60 >= 10:   # param-ok: fixed cadence (docstring)
         at['base'] = nw
         try:
             lane_standard.update_baseline(e, st)

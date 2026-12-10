@@ -54,7 +54,7 @@ def find_stack(d):
         d = osp.dirname(d)
     if not osp.exists(d):
         raise FileNotFoundError(f"Cannot find path '{d}' because it does not exist.")
-    top = run_exe('git', ['-C', d, 'rev-parse', '--show-toplevel'], timeout=20).out.strip()
+    top = run_exe('git', ['-C', d, 'rev-parse', '--show-toplevel'], timeout=20).out.strip()   # param-ok: hang bound
     top = osp.normcase(osp.abspath(top)) if top else ''
     x, hit = d, None
     while x:

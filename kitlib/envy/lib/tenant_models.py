@@ -277,7 +277,7 @@ def _tenant_import(a, e, dry):
         print(f'[{e}] db.migrations.cmd ran for {nt}')
     elif run_at == 'start' and rs:
         names = config.closure(e, rs)
-        wait = max(float(a.get('wait') or 0), 30)   # TODO-PARAM (fixed default): migrations of every tenant run at start
+        wait = max(float(a.get('wait') or 0), 30)   # param-ok: 30 s floor: migrations of every tenant run at start
         for s in [s for s in config.env_services(e) if s.get('name') in rs and config.managed(s) and procs.healthy(e, s)]:
             procs.stop_svc(e, s, 'tenant import: migrations run at start')
         ag = a.get('agent') or state.AGENT

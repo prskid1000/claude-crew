@@ -74,7 +74,7 @@ def envy_lanes():
     c0 = read_json(cf)
     if isinstance(c0, dict) and c0.get('key') == ck:
         return list(c0.get('lanes') or [])
-    code, out = kit_cmd('envy', 'envs', '-Json', timeout=60)
+    code, out = kit_cmd('envy', 'envs', '-Json', timeout=60)   # param-ok: hang bound
     try:
         l0 = json.loads('\n'.join(out))
         l0 = l0 if isinstance(l0, list) else [l0]

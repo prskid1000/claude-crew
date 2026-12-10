@@ -540,7 +540,7 @@ def port_version(kind, port):
                 return _s(_get(json.loads(r.read().decode('utf-8', 'replace')), 'version', 'number'))
         if kind not in ('mysql', 'redis'):
             return ''
-        with socket.create_connection(('127.0.0.1', port), timeout=2) as sk:
+        with socket.create_connection(('127.0.0.1', port), timeout=2) as sk:   # param-ok: hang bound
             sk.settimeout(2)
             if kind == 'redis':
                 sk.sendall(b'INFO server\r\n')
@@ -734,7 +734,7 @@ def setup_services(apply=False, detect='', json_=False):
     # envy must accept them: a port FAIL (a clash with another lane) puts the old file back
     bad = []
     for en in dict.fromkeys(m.group(1) for x in out if (m := re.search(r'envs\.([^.]+)\.', x))):
-        r = proc.kit_cmd('envy', 'doctor', '-Env', en, '-Json', timeout=120)
+        r = proc.kit_cmd('envy', 'doctor', '-Env', en, '-Json', timeout=120)   # param-ok: hang bound
         try:
             d = json.loads(r.out)
             d = d if isinstance(d, list) else [d]
@@ -930,7 +930,7 @@ def setup(*rest, check=False, layer='', quick=False, json_=False, size=False, ap
     """Dispatch `setup` machine modes (-Check, -Size, -Services, -FromTemplate, -Onboard, -Interview) or fallback plain setup."""
     if interview:   # SETUP.md "Interview": kitbag.py settings mode interview (the next question round; --plan / --apply there)
         cmd = [sys.executable, '-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'settings', 'mode', 'interview']
-        return subprocess.run(cmd + (['--answers', answers] if answers else []), timeout=120).returncode
+        return subprocess.run(cmd + (['--answers', answers] if answers else []), timeout=120).returncode   # param-ok: hang bound
     if check:
         return setup_check(layer, quick, json_)
     if onboard:

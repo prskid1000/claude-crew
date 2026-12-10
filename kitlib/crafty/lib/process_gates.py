@@ -113,7 +113,7 @@ def commitlint_why(d, message):
     if re.match(r'^(wip|chore\(wip\))[:(]', str(message)) or not (glob.glob(osp.join(d, 'commitlint.config.*')) + glob.glob(osp.join(d, '.commitlintrc*'))):
         return ''
     exe = osp.join(d, 'node_modules', '.bin', 'commitlint.cmd' if os.name == 'nt' else 'commitlint')
-    r = run_exe(exe, [], timeout=60, cwd=d, stdin=str(message)) if osp.isfile(exe) else None
+    r = run_exe(exe, [], timeout=60, cwd=d, stdin=str(message)) if osp.isfile(exe) else None   # param-ok: hang bound
     if not r or r.code <= 0 or r.code == 127:   # missing tool or a timeout: the repo's commit-msg hook stays the gate
         return ''
     why = [' '.join(x.split()) for x in f'{r.out}\n{r.err}'.splitlines() if re.match(r'^\s*✖.*\[type-enum\]', x)]   # the module prefix only
@@ -179,7 +179,7 @@ def precommit_strict(refresh=False):
             if not t:
                 continue
             na = [str(x).replace('{kit}', paths.KIT_DIR) for x in n.get('args') or [] if x is not None] or ['--version']
-            r = run_exe(t, na, timeout=60)
+            r = run_exe(t, na, timeout=60)   # param-ok: hang bound
             if r.code:
                 miss.append({'tool': t, 'install': str(n.get('install') or ''), 'why': (f'{r.err} {r.out}'.strip().splitlines() or [''])[0]})
         write_atomic(cf, json.dumps({'key': key, 'at': time.time(), 'on': want and not miss, 'var': var, 'missing': miss}, separators=(',', ':')))

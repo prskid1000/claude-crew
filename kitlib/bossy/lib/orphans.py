@@ -173,7 +173,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
                 else:
                     ahead += 1
             if ahead:
-                r = proc.run_exe('git', ['-C', p, 'push', '-q', 'origin', f'HEAD:refs/heads/{b}'], timeout=120)
+                r = proc.run_exe('git', ['-C', p, 'push', '-q', 'origin', f'HEAD:refs/heads/{b}'], timeout=120)   # param-ok: hang bound
                 last = ((r.out or '') + '\n' + (r.err or '')).strip().splitlines()
                 said = f"{said}; push refused: {last[-1].strip() if last else ''}" if r.code else f'{said}; WIP pushed to origin/{b}'
         dead = [r for r in all_ if r not in rows and orphan_live(p, b, [r])]
@@ -234,7 +234,7 @@ def orphan_slot(ls):
 
 # ---- records: open ones; a closed record (nothing left on disk, its branch landed, pushed or gone) is removed
 def _remote_gone(repo, branch):
-    r = proc.run_exe('git', ['-C', repo, 'ls-remote', '--exit-code', '--heads', 'origin', branch, f'wip/{branch}'], timeout=30)
+    r = proc.run_exe('git', ['-C', repo, 'ls-remote', '--exit-code', '--heads', 'origin', branch, f'wip/{branch}'], timeout=30)   # param-ok: hang bound
     return r.code == 2   # 2 = no such ref on origin; a network error keeps the record
 
 

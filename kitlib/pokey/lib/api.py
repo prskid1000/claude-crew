@@ -78,7 +78,7 @@ def auth_headers(kind, a, u, tok, method, uri, body, fill):
         else:  # argv, no shell: a URL's & or | stays one argument; {user} {pass} {tenant} ... are kept for fill, per token
             keep = {k: '{' + k + '}' for k in re.findall(r'\{(\w+)\}', line)}
             argv = [fill(t) for t in split_command(line, {**keep, 'method': method.upper(), 'url': uri})]
-            r = run_exe(argv[0], argv[1:], timeout=120, env=env) if argv else None
+            r = run_exe(argv[0], argv[1:], timeout=120, env=env) if argv else None   # param-ok: hang bound
             out = r.out if r else ''
         for ln in (out or '').splitlines():
             m = re.match(r'^\s*([\w-]+)\s*:\s*(.*)$', ln)

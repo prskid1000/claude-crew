@@ -1730,7 +1730,7 @@ def blobs(kit, paths):
 
 def write_receipt(kit, query, file_areas, downstream, gap=None):
     """Appends {at, head, query, files: {path: blob}, fileAreas: {path: [area]}, downstream, areas[, gap]} to the branch's receipt file (last 60 kept)."""
-    rc, branch, _ = git(kit, 'rev-parse', '--abbrev-ref', 'HEAD', timeout=20)
+    rc, branch, _ = git(kit, 'rev-parse', '--abbrev-ref', 'HEAD', timeout=20)   # param-ok: hang bound
     files = [f for f in file_areas if not f.startswith('(')]
     areas = sorted({a for f in files for a in file_areas[f]})
     if rc or branch in ('', 'HEAD') or not files:
@@ -1738,7 +1738,7 @@ def write_receipt(kit, query, file_areas, downstream, gap=None):
     p = receipt_file(kit, branch)
     old, _ = load_json(p)
     rows = (old or {}).get('receipts') or []
-    rows.append({'at': kit_stamp(), 'head': git(kit, 'rev-parse', 'HEAD', timeout=20)[1], 'query': query, 'files': blobs(kit, files), 'fileAreas': {f: file_areas[f] for f in files},
+    rows.append({'at': kit_stamp(), 'head': git(kit, 'rev-parse', 'HEAD', timeout=20)[1], 'query': query, 'files': blobs(kit, files), 'fileAreas': {f: file_areas[f] for f in files},   # param-ok: hang bound
                  'downstream': [f"{x['kind']} {x['label']} ({x['file']}:{x['line']})" for x in downstream[:60]], 'areas': areas})
     if gap:
         rows[-1]['gap'] = {k: v for k, v in gap.items() if k != 'units'} | {'units': gap['units'][:30]}
@@ -1751,10 +1751,10 @@ def cmd_impact_diff(kit, flags):
     """--impact-diff [--base <ref>] [--json] [--no-receipt (a reviewer; the guard adds it for revy)]: every file changed since the merge-base (+ untracked), one receipt, its picked areas
     (pick_areas; kitlib/tests/kit_tests.py with no -Area runs them)."""
     base = flags.get('--base') or 'origin/main'
-    rc, mb, err = git(kit, 'merge-base', 'HEAD', base, timeout=20)
+    rc, mb, err = git(kit, 'merge-base', 'HEAD', base, timeout=20)   # param-ok: hang bound
     mb, fb = mb.strip(), []
     if rc:   # no base ref (a fresh clone, no fetch): the working-tree diff against HEAD, said once (kitty-kit-5)
-        if git(kit, 'rev-parse', '--verify', 'HEAD', timeout=20)[0]:
+        if git(kit, 'rev-parse', '--verify', 'HEAD', timeout=20)[0]:   # param-ok: hang bound
             print(f'flow --impact-diff: no merge-base with {base} and no HEAD: {err[:200]}', file=sys.stderr)
             return 2
         mb, fb = 'HEAD', [f'WARN no merge-base with {base} ({err.strip()[:120]}): picked from the working-tree diff against HEAD']
@@ -1842,7 +1842,7 @@ def named_areas(texts, path):
     return sorted({area_of(path)} if AREA_RX.match(path) and path in texts else set()) + sorted({a for a, t in area_texts(texts).items() if area_path(texts, a) != path and rx.search(t)})
 
 def merge_base(kit, base='origin/main'):
-    rc, mb, _ = git(kit, 'merge-base', 'HEAD', base, timeout=20)
+    rc, mb, _ = git(kit, 'merge-base', 'HEAD', base, timeout=20)   # param-ok: hang bound
     return '' if rc else mb.strip()
 
 _RENAMES = {}

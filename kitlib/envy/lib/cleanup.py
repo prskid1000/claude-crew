@@ -142,7 +142,7 @@ def env_cleanup(quick=False, dry_run=False):
                 continue
             b = _size(o['path'])
             if not dry_run:
-                proc.kit_cmd('crafty', 'wt', 'remove', '-Dir', o['path'], timeout=600)
+                proc.kit_cmd('crafty', 'wt', 'remove', '-Dir', o['path'], timeout=600)   # param-ok: hang bound
             freed[0] += b
             print(_line(verb, b, o['path'], f"worktree: {o['why']}"))
             continue

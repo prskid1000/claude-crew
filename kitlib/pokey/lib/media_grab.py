@@ -26,7 +26,7 @@ def grab(url, mode, a3, a4):
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         seen = []
         page.on('request', lambda r: seen.append(r.url) if MEDIA.search(r.url) and r.url not in seen else None)
-        page.goto(url, wait_until='domcontentloaded', timeout=45000)
+        page.goto(url, wait_until='domcontentloaded', timeout=45000)   # param-ok: hang bound
         if mode == 'video':
             end = time.time() + int(a3 or 30000) / 1000
             while time.time() < end and not any(re.search(r'\.(m3u8|mpd)', u, re.I) for u in seen):
@@ -36,7 +36,7 @@ def grab(url, mode, a3, a4):
             man = sorted((u for u in seen if re.search(r'\.(m3u8|mpd)', u, re.I)), key=lambda u: 'm3u8' not in u)
             media = list(dict.fromkeys([*man, *src, *seen]))
             return {'media': media}, 0 if media else 1
-        page.wait_for_selector(a3, timeout=20000)
+        page.wait_for_selector(a3, timeout=20000)   # param-ok: hang bound
         src = page.eval_on_selector(a3, '(el) => el.currentSrc || el.src || ""')
         b64 = (b._quiet_call(page.evaluate, FETCH_JS, src) or '') if src else ''
         if not b64:

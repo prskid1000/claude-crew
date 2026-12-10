@@ -45,7 +45,7 @@ def key(p):
 def git(d, args):
     """Run git -C d <args> cleanly and return stdout on exit 0, else ''."""
     try:
-        r = subprocess.run(['git', '-C', d, '-c', 'core.quotepath=false', *args], capture_output=True, timeout=60)
+        r = subprocess.run(['git', '-C', d, '-c', 'core.quotepath=false', *args], capture_output=True, timeout=60)   # param-ok: hang bound
     except (OSError, subprocess.TimeoutExpired):
         return ''
     return r.stdout.decode('utf-8', 'replace') if r.returncode == 0 else ''
@@ -290,7 +290,7 @@ def main(argv):
             if i >= 12:
                 print('LINT not run: RAM under gate.keepFreeGB for 2 min')
                 return 3
-            time.sleep(10)
+            time.sleep(10)   # param-ok: local poll step
             i += 1
         mb = git(top['root'], ['merge-base', opt('--base'), 'HEAD']).strip() or opt('--base')
         named = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in ('--dir', '--base'))]

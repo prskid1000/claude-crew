@@ -1282,7 +1282,7 @@ def in_test_write(id, raw, status, proof, scope, say=True):
         return status
     p = _s(proof).strip()
     if proof != 'deploy-intest':
-        recs = [r for r in read_log(['deploy-log'], dt.datetime.now() - dt.timedelta(days=30))
+        recs = [r for r in read_log(['deploy-log'], dt.datetime.now() - dt.timedelta(days=30))   # param-ok: lookback for a proof id
                 if r.get('event') == 'record' and p and (_s(r.get('target')).lower() == p.lower() or _s(r.get('at')) == p)]
         if not recs:
             raise RuntimeError(f'tracker: {id} not set: inTest only after a deploy: use promoted for merged work (deploy intest, or -Deployed <deploy record: its target or time>)')
@@ -1726,7 +1726,7 @@ def send_code_file(id, file, text=''):
     sh = _s(setting('reports.share', ''))
     if not re.match(r'^domain:.', sh, re.I):
         raise RuntimeError(f"tracker attach: {leaf} not on Drive: reports.share is '{sh or 'anyone (default)'}'; code is shared only to the org domain: ASK set reports.share domain:<org domain>")
-    r = run_exe(python_exe(), ['-X', 'utf8', osp.join(KITLIB, 'crafty', 'devtools.py'), 'evidence', f'code {id}', osp.abspath(file), '--type', 'gdocs',
+    r = run_exe(python_exe(), ['-X', 'utf8', osp.join(KITLIB, 'crafty', 'devtools.py'), 'evidence', f'code {id}', osp.abspath(file), '--type', 'gdocs',   # param-ok: hang bound
                                '--key', f'{id}:code'] + (['--dry-run'] if dry else []), timeout=300)
     dv = (_s(r.out) + _s(r.err)).strip()
     try:

@@ -16,7 +16,7 @@ _ALL_ABIS = []   # $script:AllAbis: the all-ABI rebuild runs once per call
 
 # ---- install: APK onto phones (one signing key keeps app data)
 def _last(path, args):
-    lines, _ = exe_all(path, args, timeout=600)
+    lines, _ = exe_all(path, args, timeout=600)   # param-ok: hang bound
     return lines[-1] if lines else ''
 
 

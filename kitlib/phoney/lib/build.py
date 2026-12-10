@@ -41,7 +41,7 @@ def _java_major(h, java_exe):
     """JDK major version parsed from `java -version` under h, or None when missing."""
     if not h or not osp.exists(osp.join(h, java_exe)):
         return None
-    lines, _ = exe_all(osp.join(h, java_exe), ['-version'], timeout=60)
+    lines, _ = exe_all(osp.join(h, java_exe), ['-version'], timeout=60)   # param-ok: hang bound
     m = re.search(r'version "(1\.)?(\d+)', lines[0]) if lines else None
     return int(m.group(2)) if m else None
 
@@ -83,14 +83,14 @@ def _frozen_install(app_dir, changed):
           ('yarn install --immutable' if has('.yarnrc.yml') else 'yarn install --frozen-lockfile') if has('yarn.lock') else
           'bun install --frozen-lockfile' if has('bun.lockb') or has('bun.lock') else 'npm ci')
     argv = split_command(ic, {})   # argv: a config string is never evaluated
-    lines, _ = exe_all(argv[0], argv[1:], timeout=3600, cwd=d or None)
+    lines, _ = exe_all(argv[0], argv[1:], timeout=3600, cwd=d or None)   # param-ok: hang bound
     say(*lines[-2:])
 
 
 def _update(c, app_dir, branch, dirty):
     """Test the branch as merged: fast-forward to origin/<branch> (a dirty checkout builds as it is)."""
     before = git_out(app_dir, 'rev-parse', 'HEAD')
-    git(app_dir, 'fetch', '-q', 'origin', branch, timeout=300)
+    git(app_dir, 'fetch', '-q', 'origin', branch, timeout=300)   # param-ok: hang bound
     if dirty:
         warn(f'checkout has uncommitted changes: not updating; building {branch} as it is')
         return
@@ -123,7 +123,7 @@ def _gradle(c, app_dir, android, gw, task, build_args, java_home, local, log, t0
         build_args = f'{build_args} -I "{init}"'
     rc = _gate_run(android, f"{gw} {task} {build_args} \"-Dorg.gradle.java.home={os.environ.get('JAVA_HOME', '')}\" --console=plain > \"{log}\" 2>&1")
     say(*[x for x in (read_text(log) or '').splitlines() if re.search('BUILD|FAILURE|error:', x, re.I)][-15:])
-    run_exe(osp.join(android, gw), ['--stop', '--console=plain'], timeout=300, cwd=android)   # no idle multi-GB daemon
+    run_exe(osp.join(android, gw), ['--stop', '--console=plain'], timeout=300, cwd=android)   # no idle multi-GB daemon; param-ok: hang bound
     if rc != 0:
         raise Throw(f'Gradle build failed (exit {rc}) - see {log}')
     # only this run's APK (never stale)
@@ -177,7 +177,7 @@ def build(*, app_dir: str = None, task='', build_args: str = None, java_home='',
     if not no_update and branch != 'HEAD':
         _update(c, app_dir, branch, dirty)
     if publishes and not any_branch and app.get('branch'):
-        git(app_dir, 'fetch', '-q', 'origin', str(app['branch']), timeout=300)
+        git(app_dir, 'fetch', '-q', 'origin', str(app['branch']), timeout=300)   # param-ok: hang bound
         if git(app_dir, 'merge-base', '--is-ancestor', f"origin/{app['branch']}", 'HEAD').code:
             raise Throw(f"{app_dir} ('{branch}') lacks origin/{app['branch']} (app.branch): the lane app would miss merged fixes. Switch it, or build a worktree with -AppDir <wt> -Shared (-AnyBranch overrides)")
     commit = git_out(app_dir, 'rev-parse', '--short', 'HEAD')
@@ -221,7 +221,7 @@ def _publish(c, apk, app_dir, task, branch, commit, dirty, local, shared, t0d):
             why = f'{dirty} uncommitted change(s)'
         elif not branch.startswith('localenv/') and not branch.startswith('lane/') and c['app'].get('branch'):
             ab = str(c['app']['branch'])
-            git(app_dir, 'fetch', '-q', 'origin', ab, timeout=300)
+            git(app_dir, 'fetch', '-q', 'origin', ab, timeout=300)   # param-ok: hang bound
             if git_out(app_dir, 'rev-parse', 'HEAD') != git_out(app_dir, 'rev-parse', f'origin/{ab}'):
                 why = f'{branch} is not origin/{ab} HEAD'
         if why:

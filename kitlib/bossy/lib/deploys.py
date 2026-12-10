@@ -763,7 +763,7 @@ PR_OF_SUBJECT = (re.compile(r'^Merge pull request #(\d+)'), re.compile(r'\(#(\d+
 def riding_mrs(repo, checkout, branch, pin, tracked, github=False):
     """[{mr, tracked, subject}] of every MR a deploy of <branch> up to <pin> carries (first-parent log origin/<branch>..<pin>), tracked or not
     (opsy 2026-12-09: untracked MRs riding in a pinned merge were found only by git log); None: the log failed."""
-    r = util.git('log', '--first-parent', '--format=%x1e%s%n%b', f'origin/{branch}..{pin}', cwd=checkout, timeout=60)
+    r = util.git('log', '--first-parent', '--format=%x1e%s%n%b', f'origin/{branch}..{pin}', cwd=checkout, timeout=60)   # param-ok: hang bound
     if r.code:
         return None
     out = []
@@ -1018,7 +1018,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         if fx:
             sr = _ls(fx.get('scope'))
         else:
-            sx = util.kit_cmd('dev', ['scope', '-Mrs', ','.join(bm), '-Json'], timeout=30)
+            sx = util.kit_cmd('dev', ['scope', '-Mrs', ','.join(bm), '-Json'], timeout=30)   # param-ok: hang bound
             try:
                 sr = _ls(json.loads(_json_part(sx.out))) if not sx.code else []
             except ValueError:
@@ -1542,7 +1542,7 @@ def deploy_heads(names):
                 pass
     for n, p in runs.items():
         try:
-            o, _ = p.communicate(timeout=20)
+            o, _ = p.communicate(timeout=20)   # param-ok: hang bound
         except subprocess.TimeoutExpired:
             proc.kill_tree(p.pid)
             continue

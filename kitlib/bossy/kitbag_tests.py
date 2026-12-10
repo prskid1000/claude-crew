@@ -183,7 +183,7 @@ def by_day(by_a, by_c, w, now, ca=None):
                     sec[a] = sec.get(a, 0) + (s or 0)
                     if tr and (not ok) in seen.get(tr, ()):
                         fl.add(a)
-                if tr and at >= now - datetime.timedelta(days=7):   # flaky7's window
+                if tr and at >= now - datetime.timedelta(days=7):   # flaky7's window; param-ok: flaky7 = 7 days by name
                     seen.setdefault(tr, set()).add(ok)
         for c, runs in by_c.items():
             if any(on(at) and not ok for at, _, ok, _ in runs):
@@ -217,7 +217,7 @@ def area_files(kit):
 
 def kit_files(kit):
     """List tracked repository files under kit directory via git ls-files."""
-    rc, out, _ = git(kit, 'ls-files', timeout=30)
+    rc, out, _ = git(kit, 'ls-files', timeout=30)   # param-ok: hang bound
     if not rc:
         return [x for x in out.split('\n') if x]
     return [osp.relpath(osp.join(r, f), kit).replace('\\', '/') for r, ds, fs in os.walk(kit)
@@ -260,7 +260,7 @@ def stats(kit=None, rows=None, now=None):
     out = {'window': {'runs': w['runs'], 'days': w['days']}, 'store': {'path': path, 'rows': len(rows),
            'bytes': osp.getsize(path) if osp.isfile(path) else 0, 'from': min((r['at'] for r in rows), default='')},
            'areas': {}, 'checks': {}, 'tier': [], 'kept': {}, 'fix': [], 'flaky7': {'areas': [], 'checks': []}}
-    since7 = now - datetime.timedelta(days=7)
+    since7 = now - datetime.timedelta(days=7)   # param-ok: flaky7 = 7 days by name
     state = {'areas': {}, 'checks': {}}
     for kind, src in (('areas', by_a), ('checks', by_c)):
         cls = {k: {'n': 0, 's': 0.0} for k in ('stable', 'flaky', 'failing', 'active', 'young')}
@@ -498,10 +498,10 @@ def replay(kit, n, tier):
     fl = plugin('flow')
     k = fl.load(kit)
     data, texts = fl.page_data(k, []), {f: k.texts.get(f, '') for f in k.files}
-    shas = git(kit, 'log', '--first-parent', '--format=%H', f'-{n * 3}', 'origin/main', timeout=30)[1].split()
+    shas = git(kit, 'log', '--first-parent', '--format=%H', f'-{n * 3}', 'origin/main', timeout=30)[1].split()   # param-ok: hang bound
     out = []
     for sha in shas:
-        ch = [f for f in git(kit, 'diff', '--name-only', '--no-renames', f'{sha}^', sha, timeout=30)[1].split('\n') if f in k.fileset]
+        ch = [f for f in git(kit, 'diff', '--name-only', '--no-renames', f'{sha}^', sha, timeout=30)[1].split('\n') if f in k.fileset]   # param-ok: hang bound
         if not any(f.endswith(CODE_EXT) for f in ch):
             continue
         b, a = set(), set()
@@ -975,7 +975,7 @@ def proposals(kit, m, rows=None, known=None):
 def risky(kit, m, n=15):
     """Uncovered functions in the files changed most over stableDays' ceil: where to add tests first."""
     w = window()
-    log = git(kit, 'log', f'--since={int(w["daysCeil"])}.days', '--name-only', '--format=', timeout=30)[1].split('\n')
+    log = git(kit, 'log', f'--since={int(w["daysCeil"])}.days', '--name-only', '--format=', timeout=30)[1].split('\n')   # param-ok: hang bound
     churn = {}
     for f in log:
         if f.endswith(CODE_EXT) and not f.startswith('kitlib/tests/'):
@@ -986,7 +986,7 @@ def risky(kit, m, n=15):
 
 def name_pick(d, changed):
     """The fallback without a map (any repo): test files named after each changed file ({name}Test, test_{name}, {name}.spec ...)."""
-    tracked = git(d, 'ls-files', timeout=30)[1].split('\n')
+    tracked = git(d, 'ls-files', timeout=30)[1].split('\n')   # param-ok: hang bound
     tx = re.compile(r'(?i)(^|/)(test_[^/]+|[^/]+(_test|Tests?|IT|\.spec|\.test)\.\w+)$|(^|/)tests?/')
     tests_ = [t for t in tracked if tx.search(t)]
     pick, gap = {}, []
@@ -1006,8 +1006,8 @@ def cmd_policy(flags):
     d = osp.abspath(flags['--dir']) if isinstance(flags.get('--dir'), str) else KIT_DIR
     base = flags.get('--base') if isinstance(flags.get('--base'), str) else 'origin/main'
     p, fl = policy(project), plugin('flow')
-    mb = git(d, 'merge-base', 'HEAD', base, timeout=20)[1].strip() or 'HEAD'
-    changed = [f for f in git(d, '-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', mb, timeout=30)[1].split('\n') if f]
+    mb = git(d, 'merge-base', 'HEAD', base, timeout=20)[1].strip() or 'HEAD'   # param-ok: hang bound
+    changed = [f for f in git(d, '-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', mb, timeout=30)[1].split('\n') if f]   # param-ok: hang bound
     res = {'project': project, 'dir': d, 'on': p['on'], 'policy': p, 'base': base, 'changed': len(changed)}
     m = load_map(project) if osp.normcase(d) == osp.normcase(KIT_DIR) else None
     if osp.normcase(d) == osp.normcase(KIT_DIR):

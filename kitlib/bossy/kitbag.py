@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
   L424-1100 load · L1102-1676 lint · L1678-2017 lint command · L2019-2149 audit · L2151-2212 registry · L2214-2271 runOn ·
-  L2273-2359 tools · L2361-3058 parity · L3060-3303 arch lint · L3305-3432 prose · L3434-3625 code · L3627-3867 sections ·
-  L3869-3919 budget · L3921-4183 migrate · L4185-4327 plugins · L4329-4520 state lint · L4522-4589 main"""
+  L2273-2359 tools · L2361-3060 parity · L3062-3305 arch lint · L3307-3434 prose · L3436-3627 code · L3629-3869 sections ·
+  L3871-3921 budget · L3923-4185 migrate · L4187-4329 plugins · L4331-4522 state lint · L4524-4591 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -361,7 +361,7 @@ def clock_of(script, argv, task_of=None):
     for x in argv[1:]:
         t = ''
         if task_of and len(x) > 3 and osp.isdir(x):
-            t = task_of(subprocess.run(['git', '-C', x, 'branch', '--show-current'], capture_output=True, text=True, timeout=20).stdout.strip())
+            t = task_of(subprocess.run(['git', '-C', x, 'branch', '--show-current'], capture_output=True, text=True, timeout=20).stdout.strip())   # param-ok: hang bound
         elif re.fullmatch(r'[\w.-]+', x) and osp.isfile(task_file(x)):
             t = x
         elif task_of and re.search(r'[/-]', x) and not x.startswith('-'):
@@ -787,7 +787,7 @@ def main_clone(d):
         except OSError:
             common = None
     if common is None:
-        rc, out, _ = git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir', timeout=20)
+        rc, out, _ = git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir', timeout=20)   # param-ok: hang bound
         common = out if rc == 0 and out else None
     _MAIN_CLONE[key] = osp.dirname(osp.normpath(common)) if common else d
     return _MAIN_CLONE[key]
@@ -896,7 +896,7 @@ def load(kit):
         k.local_only = []
     osk = osp.join(org_dir(k.dir), 'skills')   # org skills: linked into skills/ by setup (lib/kit_admin.py Update-KitOrgSkills), never published
     k.org_skills = sorted(n for n in (os.listdir(osk) if osp.isdir(osk) else []) if osp.isfile(osp.join(osk, n, 'SKILL.md')))
-    tracked = git(k.dir, 'ls-files', '--', *[f'skills/{n}' for n in k.org_skills], timeout=20)[1].splitlines() if k.org_skills else []
+    tracked = git(k.dir, 'ls-files', '--', *[f'skills/{n}' for n in k.org_skills], timeout=20)[1].splitlines() if k.org_skills else []   # param-ok: hang bound
     k.local_only += [f'skills/{n}' for n in k.org_skills if f'skills/{n}' not in k.local_only and not any(t.startswith(f'skills/{n}/') for t in tracked)]   # a kit-tracked skill of that name stays public
     # published files + local overlay (local skills, project profiles); not configs, state, shims, other git-excluded strays
     gi = git_ignored(k.dir, k.all)
@@ -1957,7 +1957,7 @@ def lane_ids_shown(page, kit=None):
 
 def served_dupes(url):
     """The served dashboard's each-fact-once check (owner 2026-12-05; dash_live.section_dupes) on the section files it serves."""
-    code, out, err = run([sys.executable, '-X', 'utf8', '-m', 'bossy.lib.dash_live', 'dupes', url], cwd=osp.join(KIT_DIR, 'kitlib'), timeout=120)
+    code, out, err = run([sys.executable, '-X', 'utf8', '-m', 'bossy.lib.dash_live', 'dupes', url], cwd=osp.join(KIT_DIR, 'kitlib'), timeout=120)   # param-ok: hang bound
     try:
         return [tuple(x) for x in json.loads(out.splitlines()[-1])]
     except (ValueError, IndexError):
@@ -2990,11 +2990,12 @@ def params_lint(k, bad):
                 bad('PARAM-DEFAULT', where, f'{key}: {lit} here, default={param_spec(params[key])["default"]} in the registry: drop the literal')
 
 def literal_sites(k):
-    """Return dict {file: sorted line numbers} of tunable numeric literals missing param registration."""
+    """Return dict {file: sorted line numbers} of tunable numeric literals missing param registration; a `param-ok: <why>` line (not a tunable) passes."""
     files = [f for f in k.files if f.endswith(('.py', '.js')) and not f.startswith(('kitlib/tests/', '.githooks/')) and not is_bundle(f, k.files)]   # a bundle's literals: its sources'
     hits = defaultdict(set)
     for f in files:
         t = k.texts.get(f) or ''
+        ok = {i for i, l in enumerate(t.split('\n'), 1) if re.search(r'param-ok:\s*\S', l)}
         for i, l in enumerate(t.split('\n'), 1):
             if 'TODO-PARAM' in l and re.search(r'\d', l):   # marked literal (no number: a mere mention)
                 hits[f].add(i)
@@ -3010,9 +3011,10 @@ def literal_sites(k):
                     if any(num(kw.value) and re.match(r'(timeout|stale|seconds|minutes|hours|days)$', kw.arg or '') for kw in n.keywords) or (fn in ('sleep', 'timedelta') and any(map(num, n.args))):
                         hits[f].add(n.lineno)
         elif f.endswith('.js'):
-            code = js_code(t)
+            code = js_names(t)   # line breaks kept: js_code drops those inside templates (wrong line numbers)
             for m in re.finditer(r'\b(?:timeout|\w+(?:Ms|Sec|Seconds|Minutes))\s*[:=]\s*\d{2,}|setTimeout\([^;]*?,\s*\d{2,}\s*\)', code):
                 hits[f].add(code.count('\n', 0, m.start()) + 1)
+        hits[f] -= ok
     return {f: sorted(v) for f, v in hits.items() if v}
 
 OBS_SITE = re.compile(r'''(?:Add-KitParam(?:Obs|Elapsed)\s+|param_obs\(f?|\bparamObs\(|\bparam=)["']([\w.]+?)(\$|\{|["'])''')   # paramObs: a node hook's (guard_client.py)
@@ -3959,7 +3961,7 @@ def person_id(kit=KIT_DIR):
     """Resolve effective identity for person acting on kit (tracker.owner, git user.email, or OS user)."""
     p = str((local_config(kit, 'kit.local.json').get('tracker') or {}).get('owner') or '')
     if not p:
-        rc, out, _ = git(kit, 'config', 'user.email', timeout=10)
+        rc, out, _ = git(kit, 'config', 'user.email', timeout=10)   # param-ok: hang bound
         p = out.strip() if rc == 0 else ''
     return (p or os.environ.get('USERNAME') or os.environ.get('USER') or '').lower()
 
@@ -4001,7 +4003,7 @@ def cmd_migrate(a):
     done += move_split_installs(kit)
     done += retire_ports(kit)
     done += stamp_standing_rules(kit)
-    rc, ex, _ = git(kit, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude', timeout=20)
+    rc, ex, _ = git(kit, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude', timeout=20)   # param-ok: hang bound
     lines = read(ex).split('\n') if rc == 0 and ex and osp.isfile(ex) else []
     keep, listed, markers, inside = [], [], set(), False
     for line in lines:

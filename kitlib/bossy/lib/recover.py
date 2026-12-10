@@ -117,7 +117,7 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
         return m['by'] in ('pin', 'branch') or not m['branch'] or util.has(m['branch'], b) or (not b and not util.has(m['branch'], others))
     mrs = [m for m in mrs if keep(m)]
     t0 = util.parse_at(since)   # offsets: host UTC, launches local
-    mrs = [m for m in mrs if m['state'] != 'closed' and (m['pin'] or not t0 or not m['created'] or util.parse_at(m['created']) >= t0 - datetime.timedelta(minutes=10))]
+    mrs = [m for m in mrs if m['state'] != 'closed' and (m['pin'] or not t0 or not m['created'] or util.parse_at(m['created']) >= t0 - datetime.timedelta(minutes=10))]   # param-ok: clock slack, MR opened just before the run
     wip = len([w for w in wts if w.get('dirty') or str(w.get('unpushed')) != '0'])   # merged work ignores it: squash leaves the branch ahead
     its, prev = [], ''
     for x in [x.strip() for x in re.split(r',(?![^()]*\))', str(ag.get('items') or '')) if x.strip()]:   # '<task> a, b': b is the same task

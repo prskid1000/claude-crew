@@ -39,7 +39,7 @@ def decode(path, w, h, fps):
 
 def decode_at(path, w, h, t):   # one frame at t, scaled as the detector sees it
     """Yield a single scaled BGR24 frame decoded near timestamp t seconds."""
-    p = subprocess.run([tool('ffmpeg') or 'ffmpeg', '-v', 'error', '-ss', f'{max(0.0, t):.2f}', '-i', path, '-frames:v', '1', '-vf', f'scale={w}:{h}:flags=area',
+    p = subprocess.run([tool('ffmpeg') or 'ffmpeg', '-v', 'error', '-ss', f'{max(0.0, t):.2f}', '-i', path, '-frames:v', '1', '-vf', f'scale={w}:{h}:flags=area',   # param-ok: hang bound
                         '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-'], capture_output=True, timeout=120)
     if len(p.stdout) >= w * h * 3:
         yield np.frombuffer(p.stdout[:w * h * 3], np.uint8).reshape(h, w, 3)

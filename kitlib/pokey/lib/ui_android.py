@@ -129,11 +129,11 @@ def run(action, a, emit):
             if hit:
                 emit(f"found '{arg}'")
                 return 0
-            time.sleep(2)
+            time.sleep(2)   # param-ok: settle pause
         emit(f"TIMEOUT waiting for '{arg}'")
         return 1
     elif action == 'photo':   # shutter: arg = id suffix, else common ids; arg2 = confirm text
-        time.sleep(3)
+        time.sleep(3)   # param-ok: settle pause
         al = nodes()
         ids = [arg] if arg else ['take-image-button', 'shutter', 'capture', 'take_photo', 'camera_button', 'btnCapture']
         st = setting('qa.shutterText', '^(Take photo|Capture|Shutter|Take picture)$')
@@ -142,12 +142,12 @@ def run(action, a, emit):
             emit('NOT FOUND: no shutter (pass its resource-id: pokey.py ui photo <id>; pokey.py ui dump shows ids)')
             return 1
         adb('shell', 'input', 'tap', hits[0]['x'], hits[0]['y'])
-        time.sleep(4)
+        time.sleep(4)   # param-ok: settle pause
         rx = f'^{re.escape(arg2)}$' if arg2 else setting('qa.confirmText', '^(OK|Done|Use photo|Save|Confirm|✓|Use)$')
         ok = next((x for x in nodes() if re.search(rx, x['text'], re.I)), None)
         if ok:
             adb('shell', 'input', 'tap', ok['x'], ok['y'])
-            time.sleep(2)
+            time.sleep(2)   # param-ok: settle pause
             emit(f"photo taken and accepted ('{ok['text']}')")
         else:
             emit('photo taken (no confirm step seen)')

@@ -114,7 +114,7 @@ def manifest(apk, cache, out, lims):
     mf = osp.join(ws, 'AndroidManifest.xml')
     if not osp.exists(mf):
         try:
-            code, txt, _ = lib.run([lib.tool('java'), '-jar', lib.tool('apktool'), 'd', '--no-src', '-f', '-o', ws, '--frame-path',
+            code, txt, _ = lib.run([lib.tool('java'), '-jar', lib.tool('apktool'), 'd', '--no-src', '-f', '-o', ws, '--frame-path',   # param-ok: hang bound
                                     osp.join(cache, 'apktool-fw'), apk], timeout=600)
         except lib.ToolMissing as e:
             lims.append(str(e))
@@ -147,7 +147,7 @@ def classes_jadx(apk, cache, out, lims):
     src = osp.join(cache, 'jadx')
     if not osp.isdir(osp.join(src, 'sources')):
         try:
-            code, txt, _ = lib.run([lib.tool('jadx'), '-d', src, '--no-res', apk], timeout=1800, log=osp.join(cache, 'jadx.log'))
+            code, txt, _ = lib.run([lib.tool('jadx'), '-d', src, '--no-res', apk], timeout=1800, log=osp.join(cache, 'jadx.log'))   # param-ok: hang bound
         except lib.ToolMissing as e:
             lims.append(str(e))
             return []

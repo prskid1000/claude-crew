@@ -26,7 +26,7 @@ def idb(*args):
     """Invoke `idb` CLI with given arguments (timeout 120 s) and return stdout."""
     if not which('idb'):
         raise RuntimeError('ios ui: idb not found (pip install fb-idb; brew install facebook/fb/idb-companion)')
-    r = run_exe('idb', [str(x) for x in args], timeout=120)   # stderr apart: a companion warning must not break describe-all's JSON
+    r = run_exe('idb', [str(x) for x in args], timeout=120)   # stderr apart: a companion warning must not break describe-all's JSON; param-ok: hang bound
     if r.code:
         raise RuntimeError(f"idb {' '.join(map(str, args[:2]))} failed (exit {r.code}): {r.err or (r.out.splitlines() or [''])[0]}")
     return r.out
@@ -58,7 +58,7 @@ def shot(name, d=''):
     f = osp.join(d, f'{name}.png')
     if osp.exists(f):
         os.remove(f)
-    run_exe('xcrun', ['simctl', 'io', tag(), 'screenshot', f], timeout=120)
+    run_exe('xcrun', ['simctl', 'io', tag(), 'screenshot', f], timeout=120)   # param-ok: hang bound
     if not osp.exists(f) or osp.getsize(f) == 0:
         raise RuntimeError(f'screenshot failed (simulator {tag()} not booted?): nothing saved to {f}')
     return f
@@ -118,7 +118,7 @@ def run(action, a, emit):
         idb('ui', 'swipe', *udid(), arg, arg2, arg3, arg4, '--duration', '0.4')
         emit('swiped')
     elif action == 'openurl':
-        run_exe('xcrun', ['simctl', 'openurl', tag(), arg], timeout=60)
+        run_exe('xcrun', ['simctl', 'openurl', tag(), arg], timeout=60)   # param-ok: hang bound
         emit(f'opened {arg}')
     elif action == 'shot':
         emit(f'saved {shot(arg, arg2)}')
@@ -143,10 +143,10 @@ def run(action, a, emit):
             if hit:
                 emit(f"found '{arg}'")
                 return 0
-            time.sleep(2)
+            time.sleep(2)   # param-ok: settle pause
         emit(f"TIMEOUT waiting for '{arg}'")
     elif action == 'log':
         pred = f"process == '{arg}'" if arg else 'messageType == error'
-        for x in run_exe('xcrun', ['simctl', 'spawn', tag(), 'log', 'show', '--last', '5m', '--style', 'compact', '--predicate', pred], timeout=120).out.splitlines():
+        for x in run_exe('xcrun', ['simctl', 'spawn', tag(), 'log', 'show', '--last', '5m', '--style', 'compact', '--predicate', pred], timeout=120).out.splitlines():   # param-ok: hang bound
             emit(x)
     return 0

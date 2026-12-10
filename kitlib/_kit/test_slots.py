@@ -216,7 +216,7 @@ def broken(d):
         if ln.strip() and not osp.isdir(ln.strip()):
             return f'alternate object store {ln.strip()} is gone'
     from .proc import git
-    r = git(repo, 'rev-parse', '--verify', '-q', 'HEAD^{tree}', timeout=60)
+    r = git(repo, 'rev-parse', '--verify', '-q', 'HEAD^{tree}', timeout=60)   # param-ok: hang bound
     return '' if r.code == 0 else f'no readable HEAD ({(r.err or r.out or "").strip()[:80]})'
 
 

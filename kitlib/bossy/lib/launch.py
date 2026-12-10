@@ -239,7 +239,7 @@ def stopped_runs(hours=24, all_=False, raw=False):
         if k not in latest or t > latest[k]:
             latest[k] = t
     runs = [s for s in stopped_runs_of(records, selfs, since, all_)
-            if s['paused'] or latest.get(f"{s['leaf']}|{s['run']}") is None or latest[f"{s['leaf']}|{s['run']}"] <= s['last'] + datetime.timedelta(minutes=10)]
+            if s['paused'] or latest.get(f"{s['leaf']}|{s['run']}") is None or latest[f"{s['leaf']}|{s['run']}"] <= s['last'] + datetime.timedelta(minutes=10)]   # param-ok: clock slack, launch vs its record
     runs = _group_last(runs)
     by = {}
     for s in runs:
@@ -561,7 +561,7 @@ def _launch_done(run_id, run, d, safe):
         print('usage: launch -Done -RunId <id> | -Run <run> (a self record: the workflow wrote it)')
         return 2
     from _kit import status
-    raw = stopped_runs(hours=720, raw=True)
+    raw = stopped_runs(hours=720, raw=True)   # param-ok: 30 d: any record -Done may close
     wf_dirs = status.workflow_dirs() if run_id else []
     if run_id and not run and not [x for x in raw if x['runId'] == run_id] and not [w for w in wf_dirs if _leaf(w) == run_id] and [x for x in raw if x['run'] == run_id]:
         run, run_id = run_id, ''   # -RunId given a run name (the label), not the workflow id

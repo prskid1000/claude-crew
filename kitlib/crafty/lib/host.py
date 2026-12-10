@@ -21,7 +21,7 @@ def mr_ref(ref):
     m = re.match(r'^!?(?P<n>\d+)$', s)
     if not m:
         return None
-    o = _ORIGIN.match(run_exe('git', ['remote', 'get-url', 'origin'], timeout=20).out.strip() or '-')
+    o = _ORIGIN.match(run_exe('git', ['remote', 'get-url', 'origin'], timeout=20).out.strip() or '-')   # param-ok: hang bound
     if not o:
         cli.stop(f'host: iid {m["n"]} needs a git folder with an origin: use repo!iid or the MR URL')
     h = re.sub(r':\d+$', '', o['h'] or o['h2'])

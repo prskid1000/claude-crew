@@ -79,7 +79,7 @@ def has_containers(d):
 def container_gb():
     """Get-GateContainerGB: RAM of running containers (docker stats); None when the engine is down."""
     from _kit.proc import run_exe
-    r = run_exe('docker', ['stats', '--no-stream', '--format', '{{.MemUsage}}'], timeout=15)
+    r = run_exe('docker', ['stats', '--no-stream', '--format', '{{.MemUsage}}'], timeout=15)   # param-ok: hang bound
     if r.code != 0:
         return None
     u = {'B': 1, 'KIB': 1024, 'MIB': 1024 ** 2, 'GIB': 1024 ** 3, 'KB': 1e3, 'MB': 1e6, 'GB': 1e9}
@@ -301,7 +301,7 @@ def gate(*, cmd, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
                 continue
             q.append(t)
         recent = {}
-        for x in klog.read_log(['builds'], clock.now(naive=True) - dt.timedelta(minutes=30)):
+        for x in klog.read_log(['builds'], clock.now(naive=True) - dt.timedelta(minutes=30)):   # param-ok: recent-build lookback
             if x.get('event') == 'start':
                 recent[x.get('owner')] = recent.get(x.get('owner'), 0) + 1
         return list(G.gate_order(q, recent, clock.now(naive=True)))

@@ -44,7 +44,7 @@ def stale_script(command, script):
 
 def sched_cmd(exe, args=(), stdin=None):
     """Invoke OS scheduler CLI command (overridable in tests) -> {code, out}."""
-    r = proc.run_exe(exe, list(args), timeout=60, stdin=stdin)
+    r = proc.run_exe(exe, list(args), timeout=60, stdin=stdin)   # param-ok: hang bound
     return {'code': r.code, 'out': '\n'.join(x for x in (r.out, r.err) if x).strip()}
 
 
@@ -177,7 +177,7 @@ def set_beat(on, minutes=0):
 
 def tick():
     """Run the task's tick.py once (a child, the task's own command) -> its result line (it writes os-timer.json itself)."""
-    r = proc.run_exe(proc.python_exe(), beat_args(1)['argv'], timeout=120)
+    r = proc.run_exe(proc.python_exe(), beat_args(1)['argv'], timeout=120)   # param-ok: hang bound
     return ([x for x in r.out.splitlines() if x.strip()] or [r.err.strip() or f'exit {r.code}'])[-1] if not r.timed_out else 'timed out after 120 s'
 
 

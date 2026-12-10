@@ -188,5 +188,5 @@ def lane_up(l):
     """Return True if lane l is currently booted (Simulator udid booted on ios, or adb 'device' online)."""
     c = swarm_config()
     if c['kind'] == 'ios':
-        return str(l.get('udid') or '') in ' '.join(simctl('list', 'devices', 'booted', timeout=60).out.splitlines())
+        return str(l.get('udid') or '') in ' '.join(simctl('list', 'devices', 'booted', timeout=60).out.splitlines())   # param-ok: hang bound
     return any(re.match(rf"^emulator-{l.get('port')}\s+device", x) for x in exe(c['adb'], ['devices']))

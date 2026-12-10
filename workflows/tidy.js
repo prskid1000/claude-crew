@@ -127,7 +127,7 @@ Return the lists and the report path.`
 const hollow = (r) => !!r && ['applied', 'proposedForApproval', 'rejected'].every((k) => !(r[k] || []).length) && (!/\.md$/.test(String(r.report || '').trim()) || PENDING.test(JSON.stringify(r)))
 let res = null
 for (let n = 0; n <= RELAUNCH; n++) {
- if (n) { log(`apply: relaunch ${n}/${RELAUNCH} (${res ? 'hollow report' : 'no report'})`); if (typeof setTimeout === 'function') await new Promise((ok) => setTimeout(ok, 20000)) }
+ if (n) { log(`apply: relaunch ${n}/${RELAUNCH} (${res ? 'hollow report' : 'no report'})`); if (typeof setTimeout === 'function') await new Promise((ok) => setTimeout(ok, 20000)) }   // param-ok: relaunch back-off
  res = await agentOn(n ? `RELAUNCH ${n} of ${RELAUNCH}: no report came back (or an empty one). First find what is done: python -X utf8 ${C}/kitlib/crafty/crafty.py checkpoint -Agent <your RUN-ID> -Read; origin wip/kit/${RUN} (the last WIP snapshot); ${rp('retros')}/${RUN}.md exists -> return its lists, edit nothing, run step 6 if its signals are not marked reviewed; a kit/${RUN} worktree (git -C ${C} worktree list) -> continue in it, never a second; a pushed commit is never redone. Wait in the foreground; never end your turn while a wait runs.\n${JP}` : JP,
   { label: n ? `apply@redo${n > 1 ? n : ''}` : 'apply', phase: 'Judge', schema: RESULT, agentType: 'kitty', model: A.model || 'sonnet' }).catch((e) => (log(`apply: ${String(e.message || e).slice(0, 160)}`), null))   // kitty kind retro: sonnet (bossy K1)
  if (res && !hollow(res)) break

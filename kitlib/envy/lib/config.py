@@ -355,7 +355,7 @@ def stack_of(d):
     if d not in _STACKS:
         _STACKS[d] = None
         if osp.isabs(d) and osp.exists(d):
-            r = proc.kit_cmd('crafty', 'stack', '-Dir', d, '-Json', timeout=120)
+            r = proc.kit_cmd('crafty', 'stack', '-Dir', d, '-Json', timeout=120)   # param-ok: hang bound
             try:
                 _STACKS[d] = json.loads(r.out)
             except ValueError:

@@ -134,7 +134,7 @@ def _variant_page(s, browser, v, state, hold):
     b.set_qa(page, b.qa_of(s.page))
     if re.match(r'^https?:', hold['url']):
         try:
-            page.goto(hold['url'], wait_until='networkidle', timeout=90000)
+            page.goto(hold['url'], wait_until='networkidle', timeout=90000)   # param-ok: hang bound
         except Exception:
             pass
     return page
@@ -379,7 +379,7 @@ def page_check(fns, href, widths, states, out, stem, opens=()):
                             clipped.append({'el': f'#{oid}', 'why': f'open failed: {why}', 'text': ''})
                     for sel in clicks:
                         try:
-                            (page.tap if touch else page.click)(sel, timeout=5000)
+                            (page.tap if touch else page.click)(sel, timeout=5000)   # param-ok: hang bound
                         except Exception as e:
                             clipped.append({'el': sel, 'why': f"{'tap' if touch else 'click'} failed: {str(e).splitlines()[0]}", 'text': ''})
 

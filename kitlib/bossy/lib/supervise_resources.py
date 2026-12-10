@@ -283,7 +283,7 @@ def cache_flush(wait_min, mem, now, timeout_sec=120):
     for _ in range(min(5, int(timeout_sec / 2))):
         if after >= a0 + 0.5:
             break
-        time.sleep(2)   # a scheduled task flushes after its start returns
+        time.sleep(2)   # a scheduled task flushes after its start returns; param-ok: settle pause
         after = _mem()['AvailGB']
     return flag('INFO', f'auto-fixed: file cache flush: available {round(a0, 1)} -> {round(after, 1)} GB', 'Nothing to do.')
 
@@ -373,7 +373,7 @@ def left_out_link(tid):
     mrs = list(track.find_task_mrs(tid) or [])
     if not mrs:
         return []
-    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'track', 'add', '-Task', tid, '-Mrs', ','.join(mrs)], timeout=120)
+    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'track', 'add', '-Task', tid, '-Mrs', ','.join(mrs)], timeout=120)   # param-ok: hang bound
     return [] if r.code else mrs
 
 
@@ -1490,7 +1490,7 @@ def dash_up():
     if not st.get('started'):
         return True
     ps = _dt(proc.pid_start(st['pid']))
-    return bool(ps and ps <= _dt(st['started']) + datetime.timedelta(seconds=5))
+    return bool(ps and ps <= _dt(st['started']) + datetime.timedelta(seconds=5))   # param-ok: clock slack, pid start vs record
 
 
 def dash_link(path=''):
@@ -2927,7 +2927,7 @@ def start_pause(run='', all_=False, reason='owner pause', wait=10.0, status=Fals
     board0 = [e for e in _json_files(paths.kit_path('board')) if e.get('status') != 'left' and util.holder_alive(e) is not False]
     from bossy.lib import launch, recover
     stopped = launch.stopped_runs
-    foreign = {} if everyone else sessions.foreign_runs(list(stopped(hours=24, all_=True)) + board0)
+    foreign = {} if everyone else sessions.foreign_runs(list(stopped(hours=24, all_=True)) + board0)   # param-ok: resume -All's 24 h window
     if run and foreign.get(run):
         return [f'OWNED: run {run} belongs to {foreign[run]}: pause it in that session, or add -Everyone'], 1
     pd = paths.kit_path('pauses', create=True)
@@ -2947,7 +2947,7 @@ def start_pause(run='', all_=False, reason='owner pause', wait=10.0, status=Fals
     else:
         builds = [x for b in live for x in stop_agent_builds(b['agent'], why, list(b.get('worktrees') or []))]
     closed = close_finished_runs(24)   # after PAUSE went out: agents stop at once
-    runs = [s for s in stopped(hours=24, all_=True) if mine(s)]
+    runs = [s for s in stopped(hours=24, all_=True) if mine(s)]   # param-ok: resume -All's 24 h window
     for s in runs:
         recover.set_launch_field([s.get('file'), s.get('selfFile')], 'paused', pf)
         rec['runs'].append({'run': s.get('run'), 'leaf': s.get('leaf'), 'runId': s.get('runId'), 'file': s.get('file'), 'selfFile': s.get('selfFile'), 'at': _stamp(_dt(s.get('at'))) if s.get('at') else None,

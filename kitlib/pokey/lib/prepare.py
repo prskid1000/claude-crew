@@ -117,9 +117,9 @@ def deployed_rows(mrs, target):
     """Query `pokey.py deployed -Mrs -Target -Json` and return [{mr, state, detail, ...}] rows."""
     from _kit.proc import python_exe, run_exe
     args = ['deployed', '-Mrs', ','.join(mrs), '-Target', target, '-Json']
-    r = run_exe(python_exe(), ['-X', 'utf8', POKEY_PY, *args], timeout=900)
+    r = run_exe(python_exe(), ['-X', 'utf8', POKEY_PY, *args], timeout=900)   # param-ok: hang bound
     if r.code == 2 and 'not ported yet' in (r.err or ''):
-        r = run_exe(sys.executable, ['-X', 'utf8', osp.join(paths.KITLIB, 'pokey', 'pokey.py'), *args], timeout=900)
+        r = run_exe(sys.executable, ['-X', 'utf8', osp.join(paths.KITLIB, 'pokey', 'pokey.py'), *args], timeout=900)   # param-ok: hang bound
     out = r.out or ''
     at = min([i for i in (out.find('['), out.find('{')) if i >= 0], default=-1)
     try:
@@ -408,7 +408,7 @@ def _prepare(job, job_file, job_base):
     if lfx:   # the coordinator acts at once (bossy E6)
         msg = f"LEFT-OUT {len(lfx)} task(s) of {osp.basename(d)}: " + ' · '.join(f"{x['id']} {x['reason']} -> {x['fix']}" for x in lfx)
         try:
-            kit_cmd('bossy', 'board', 'msg', '-Agent', osp.basename(d), '-To', 'coordinator', '-Text', msg[:1900], timeout=120)
+            kit_cmd('bossy', 'board', 'msg', '-Agent', osp.basename(d), '-To', 'coordinator', '-Text', msg[:1900], timeout=120)   # param-ok: hang bound
         except Exception:
             pass
     line = 'RUN ' + json.dumps(run, ensure_ascii=False, separators=(',', ':'))

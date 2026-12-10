@@ -222,7 +222,7 @@ def audit(*, run='', agent='', task='', since='', last: int = 0, all_=False, jso
         names = list(dict.fromkeys(x for x in [run, osp.basename(wf) if wf else ''] + [x.get('run') for x in self_] + [rec[1] if rec else ''] if x))
         if not frm:
             ts = sorted(t for t in [util.parse_at(x.get('at')) for x in self_] + ([util.parse_at(datetime.datetime.fromtimestamp(osp.getctime(wf)))] if wf else []) if t)
-            frm = ts[0] - datetime.timedelta(minutes=5) if ts else None
+            frm = ts[0] - datetime.timedelta(minutes=5) if ts else None   # param-ok: clock slack before the first stamp
     frm = frm or now - datetime.timedelta(days=1)
     ev = []
 

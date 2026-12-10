@@ -100,7 +100,7 @@ def _move(src, dst):
 
 def _test_listen(port):
     try:
-        with socket.create_connection(('127.0.0.1', int(port)), timeout=1.5):
+        with socket.create_connection(('127.0.0.1', int(port)), timeout=1.5):   # param-ok: hang bound
             return True
     except Exception:
         return False
@@ -127,17 +127,17 @@ def _tree_write_mb(pid):
 def _service_info(name):
     """Query OS service status/start type -> '<Status>, start <StartType>', or None when missing."""
     if IS_WIN:
-        q = proc.run_exe('sc', ['query', name], timeout=30)
+        q = proc.run_exe('sc', ['query', name], timeout=30)   # param-ok: hang bound
         m = re.search(r'STATE\s*:\s*\d+\s+(\w+)', q.out)
         if q.code or not m:
             return None
-        c = proc.run_exe('sc', ['qc', name], timeout=30)
+        c = proc.run_exe('sc', ['qc', name], timeout=30)   # param-ok: hang bound
         t = re.search(r'START_TYPE\s*:\s*\d+\s+(\w+)', c.out)
         st = {'STOPPED': 'Stopped', 'START_PENDING': 'StartPending', 'STOP_PENDING': 'StopPending', 'RUNNING': 'Running',
               'CONTINUE_PENDING': 'ContinuePending', 'PAUSE_PENDING': 'PausePending', 'PAUSED': 'Paused'}.get(m.group(1), m.group(1))
         sm = {'AUTO_START': 'Automatic', 'DEMAND_START': 'Manual', 'DISABLED': 'Disabled', 'BOOT_START': 'Boot', 'SYSTEM_START': 'System'}
         return f"{st}, start {sm.get(t.group(1), t.group(1)) if t else ''}"
-    r = proc.run_exe('systemctl', ['show', name, '-p', 'LoadState,ActiveState,UnitFileState'], timeout=30)
+    r = proc.run_exe('systemctl', ['show', name, '-p', 'LoadState,ActiveState,UnitFileState'], timeout=30)   # param-ok: hang bound
     kv = dict(l.split('=', 1) for l in r.out.splitlines() if '=' in l)
     if r.code or kv.get('LoadState') in (None, 'not-found'):
         return None
@@ -494,7 +494,7 @@ def _rename(*, lanes, runtime, config_file, pokey_file, birds, ids, apply, rollb
 
 # ---- sql: the mysql client, MYSQL_PWD only through the child env
 def _sql(mysql, port, q, raw=False, env=None):
-    r = proc.run_exe(mysql, ['-h', '127.0.0.1', '-P', port, '-u', 'root', '-N', '-B', *(['-r'] if raw else []), '-e', q], timeout=600, env=env)
+    r = proc.run_exe(mysql, ['-h', '127.0.0.1', '-P', port, '-u', 'root', '-N', '-B', *(['-r'] if raw else []), '-e', q], timeout=600, env=env)   # param-ok: hang bound
     if r.code:
         _fail(f'mysql :{port}: {" ".join(x for x in (r.out, r.err) if x)}')
     return r.out.splitlines() if r.out else []
@@ -550,12 +550,12 @@ def _apply_copy(*, plan, ini_from, mysql, mysqld, mysqldump, bin, donor_port, ve
                     break
                 if pr.poll() is not None or time.time() > until:
                     _fail(f"mysqld did not start for {p['env']} (see {p['dir']}/lane.err)")
-                time.sleep(2)
+                time.sleep(2)   # param-ok: local poll step
             nopw = _no_pwd_env()   # the new root has no password until the donor's accounts land
             dd = re.sub(r'/+', '/', ' '.join(_sql(mysql, verify_port, 'SELECT @@datadir', env=nopw)).replace('\\', '/')).rstrip('/')   # the client prints backslashes doubled
             if dd != re.sub(r'/+', '/', p['dir'].replace('\\', '/')).rstrip('/'):
                 _fail(f"port {verify_port} serves {dd}, not the new {p['dir']}: nothing loaded")
-            r = proc.run_exe(mysql, ['-h', '127.0.0.1', '-P', verify_port, '-u', 'root'], timeout=600, stdin='\n'.join(acct), env=nopw)
+            r = proc.run_exe(mysql, ['-h', '127.0.0.1', '-P', verify_port, '-u', 'root'], timeout=600, stdin='\n'.join(acct), env=nopw)   # param-ok: hang bound
             if r.code:
                 _fail(f"{p['env']}: accounts: {re.sub(r'0x[0-9A-Fa-f]+', '0x<hash>', ' '.join(x for x in (r.out, r.err) if x))}")
             dump_err = f"{p['dir']}.dump.err"
@@ -584,7 +584,7 @@ def _apply_copy(*, plan, ini_from, mysql, mysqld, mysqldump, bin, donor_port, ve
             print(f"{p['env']}: verified {len(got)} schemas")
         finally:
             load_mb = _tree_write_mb(pr.pid)
-            proc.run_exe(_join(bin, f'mysqladmin{exe}'), ['-h', '127.0.0.1', '-P', verify_port, '-u', 'root', 'shutdown'], timeout=120)
+            proc.run_exe(_join(bin, f'mysqladmin{exe}'), ['-h', '127.0.0.1', '-P', verify_port, '-u', 'root', 'shutdown'], timeout=120)   # param-ok: hang bound
             until = time.time() + 120
             while pr.poll() is None and time.time() < until:
                 load_mb = max(load_mb, _tree_write_mb(pr.pid))

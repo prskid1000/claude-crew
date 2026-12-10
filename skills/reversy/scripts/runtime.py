@@ -137,7 +137,7 @@ def frida(a, out, work):
     fr = lib.tool('frida')
     if a.op == 'procs':
         ps = osp.join(osp.dirname(fr), 'frida-ps' + lib.EXE)
-        code, txt, _ = lib.run([ps], timeout=60)
+        code, txt, _ = lib.run([ps], timeout=60)   # param-ok: hang bound
         out.add(f'frida-ps exit {code}')
         out.untrusted('processes', txt, 5000)
         return code
@@ -174,7 +174,7 @@ def run(a, out):
     out.untrusted('DNS names and TLS SNI', '\n'.join([f'dns {d}' for d in dns[:60]] + [f'sni {s}' for s in snis[:60]]), 3000)
     ts = shutil.which('tshark')
     if ts:
-        code, txt, _ = lib.run([ts, '-r', a.path, '-q', '-z', 'io,phs'], timeout=120)
+        code, txt, _ = lib.run([ts, '-r', a.path, '-q', '-z', 'io,phs'], timeout=120)   # param-ok: hang bound
         out.add('tshark protocol table:\n' + txt[:2000])
     lib.write_index(subj['sha256'], 'runtime', [{'kind': 'dns', 'verb': 'runtime', 'name': d} for d in dns] +
                     [{'kind': 'sni', 'verb': 'runtime', 'name': s} for s in snis] +

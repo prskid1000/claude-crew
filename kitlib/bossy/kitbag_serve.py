@@ -556,7 +556,7 @@ def spawn():
         cl = subprocess.list2cmdline(cmd).replace("'", "''")
         ps = ("$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }; $null = Invoke-CimMethod "
               f"-ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = '{cl}'; CurrentDirectory = '{KIT_DIR}'; ProcessStartupInformation = $si }}")
-        subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', ps], capture_output=True, timeout=60)   # ref-ok: the built-in Windows shell for one WMI call
+        subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', ps], capture_output=True, timeout=60)   # ref-ok: the built-in Windows shell for one WMI call; param-ok: hang bound
 
 
 def start(wait=True, seconds=15):

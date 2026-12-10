@@ -630,7 +630,7 @@ def tune(max_evals=12, space=None, names=None):
     log('media-tune', {'evals': n, 'applied': bool(full), 'recall': round(bs[1], 3)})
     if full:
         out.append(f'APPLIED {json.dumps(best)}: {media_state("params.json")} (every corpus clip at recall 1.0, gates pass, {n} trials)')
-        run([sys.executable, '-X', 'utf8', osp.join(KIT, 'kitlib', 'bossy', 'bossy.py'), 'learn', '-Skill', 'vidy', '-Kind', 'win', '-Text',
+        run([sys.executable, '-X', 'utf8', osp.join(KIT, 'kitlib', 'bossy', 'bossy.py'), 'learn', '-Skill', 'vidy', '-Kind', 'win', '-Text',   # param-ok: hang bound
              f'video.py tune applied {json.dumps(best)} after {n} trials: corpus recall 1.0'], timeout=60)
     else:
         left = {k: v['missed'] for k, v in br['corpus'].items() if v.get('missed')}

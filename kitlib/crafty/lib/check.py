@@ -298,7 +298,7 @@ def branch_lane(lane, branch):
         if not lane:
             return None
         why = f'holds {branch}'
-    r = run_exe(python_exe(), ['-X', 'utf8', osp.join(paths.KIT_DIR, 'kitlib', 'envy', 'envy.py'), 'envs', '-Json'], timeout=120)
+    r = run_exe(python_exe(), ['-X', 'utf8', osp.join(paths.KIT_DIR, 'kitlib', 'envy', 'envy.py'), 'envs', '-Json'], timeout=120)   # param-ok: hang bound
     try:
         rows = json.loads(r.out) if r.code == 0 else []
     except ValueError:
@@ -584,7 +584,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
     from crafty.lib.gate import gate
     from crafty.lib.stack import find_stack
     from crafty.lib.ts_typecheck import typecheck
-    since = since or (dt.datetime.now() - dt.timedelta(days=14)).strftime('%Y%m%d000000')
+    since = since or (dt.datetime.now() - dt.timedelta(days=14)).strftime('%Y%m%d000000')   # param-ok: default lookback, -Since overrides
     st, dd = None, dir or os.getcwd()
     try:
         st, dd = find_stack(dd)
@@ -737,7 +737,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 print(f'[check] {s} output goes to {run_log}; its digest prints when the run ends')
                 if py_run:
                     os.environ['PYTHONUTF8'] = '1'
-                bt0 = dt.datetime.now().astimezone() - dt.timedelta(seconds=2)
+                bt0 = dt.datetime.now().astimezone() - dt.timedelta(seconds=2)   # param-ok: clock slack
                 try:
                     rc = gate(cmd=cmd, dir=d, log=run_log)
                 finally:

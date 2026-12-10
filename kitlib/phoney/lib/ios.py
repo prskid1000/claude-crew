@@ -129,10 +129,10 @@ def _gradle(c, android, gw, task, build_args, java_home, local, clean, log, t0):
         os.environ['KIT_LOCAL_MANIFESTS'] = ','.join(map(str, as_list(c['app'].get('localManifests'))))
         build_args = f'{build_args} -I "{init}"'
     if clean:
-        say(*exe(osp.join(android, gw), ['clean', '--console=plain'], timeout=1800, cwd=android)[-3:])
+        say(*exe(osp.join(android, gw), ['clean', '--console=plain'], timeout=1800, cwd=android)[-3:])   # param-ok: hang bound
     rc = _gate_run(android, f"{gw} {task} {build_args} \"-Dorg.gradle.java.home={os.environ.get('JAVA_HOME', '')}\" --console=plain > \"{log}\" 2>&1")
     say(*[x for x in (read_text(log) or '').splitlines() if re.search('BUILD|FAILURE|error:', x, re.I)][-15:])
-    run_exe(osp.join(android, gw), ['--stop', '--console=plain'], timeout=300, cwd=android)   # no idle multi-GB daemon
+    run_exe(osp.join(android, gw), ['--stop', '--console=plain'], timeout=300, cwd=android)   # no idle multi-GB daemon; param-ok: hang bound
     if rc != 0:
         raise Throw(f'Gradle build failed (exit {rc}) - see {log}')
     # only this run's APK (never stale)
@@ -218,7 +218,7 @@ def build(*, app_dir: str = None, task='', build_args: str = None, clean: bool =
     if not no_update and branch != 'HEAD':   # test the branch as merged
         _update(c, app_dir, branch, dirty)
     if publishes and not any_branch and app.get('branch'):
-        git(app_dir, 'fetch', '-q', 'origin', str(app['branch']), timeout=300)
+        git(app_dir, 'fetch', '-q', 'origin', str(app['branch']), timeout=300)   # param-ok: hang bound
         if git(app_dir, 'merge-base', '--is-ancestor', f"origin/{app['branch']}", 'HEAD').code:
             raise Throw(f"{app_dir} ('{branch}') lacks origin/{app['branch']} (app.branch): the lane app would miss merged fixes. Switch it, or build a worktree with -AppDir <wt> -Shared (-AnyBranch overrides)")
     commit = git_out(app_dir, 'rev-parse', '--short', 'HEAD')
@@ -257,13 +257,13 @@ def install(*, apk='', serials: list = None, launch: bool = False):
     failed = []
     for s in serials:
         if ios:
-            lines, code = exe_all('xcrun', ['simctl', 'install', s, ap], timeout=600)
+            lines, code = exe_all('xcrun', ['simctl', 'install', s, ap], timeout=600)   # param-ok: hang bound
             r = ' '.join(lines) if code else 'Success'
         else:
-            r = (exe_all(adb, ['-s', s, 'install', '-r', '-g', ap], timeout=600)[0] or [''])[-1]
+            r = (exe_all(adb, ['-s', s, 'install', '-r', '-g', ap], timeout=600)[0] or [''])[-1]   # param-ok: hang bound
             if 'success' not in r.lower():
                 exe(adb, ['-s', s, 'uninstall', pkg])
-                r = (exe_all(adb, ['-s', s, 'install', '-g', ap], timeout=600)[0] or [''])[-1]
+                r = (exe_all(adb, ['-s', s, 'install', '-g', ap], timeout=600)[0] or [''])[-1]   # param-ok: hang bound
         if 'success' not in r.lower():
             warn(f'{s} : install failed ({r})')
             failed.append(s)
@@ -337,7 +337,7 @@ def _stop_lane(l):
     for p in left:
         stop_proc(p.Id)
     if left:
-        time.sleep(2)
+        time.sleep(2)   # param-ok: settle pause
 
 
 @cli.aliases(lanes=['Lane'])
@@ -440,7 +440,7 @@ def _boot_emulator(c, l, name, serial, cold_boot, headless, show_all, ledger):
         raise Throw(f'could not start {name} ({e})') from None
     say(f'{name} booting on {serial} ...')
     # gate ledger entry: the booting emulator's memory
-    time.sleep(3)
+    time.sleep(3)   # param-ok: settle pause
     q = sorted(emu_procs(l.get('port')), key=lambda p: p.Created, reverse=True)[:1]
     if q:
         write_atomic(osp.join(ledger, f'{q[0].Id}.json'), dumps({'pid': q[0].Id, 'need': PHONE_GB, 'kind': 'emulator', 'cmd': f'emulator {name}', 'dir': c['dir'], 'started': now_s()}))
@@ -467,7 +467,7 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
                 if not _turn(c, 'simulator', name, 3):
                     continue
                 _simctl('boot', l.get('udid'))
-                say(*swarm_lines(_simctl('bootstatus', l.get('udid'), '-b', timeout=1800))[-1:])
+                say(*swarm_lines(_simctl('bootstatus', l.get('udid'), '-b', timeout=1800))[-1:])   # param-ok: hang bound
             out.append({'lane': name, 'serial': l.get('udid'), 'ios': True})
             continue
         serial = f"emulator-{l.get('port')}"
@@ -482,7 +482,7 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
             warn(f"{name}: killing a dead/hung emulator on port {l.get('port')} (adb not 'device' after {age} min)")
             for p in left:
                 stop_proc(p.Id)
-            time.sleep(2)
+            time.sleep(2)   # param-ok: settle pause
         if not lane_up(l) and not _boot_emulator(c, l, name, serial, cold_boot, headless, show_all, ledger):
             continue
         out.append({'lane': name, 'serial': serial, 'port': l.get('port')})
@@ -495,10 +495,10 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
         # bounded wait: wait-for-device hangs if it dies
         booted = False
         for _ in range(120):
-            if '1' in ''.join(exe(adb, ['-s', o['serial'], 'shell', 'getprop', 'sys.boot_completed'], timeout=30)):
+            if '1' in ''.join(exe(adb, ['-s', o['serial'], 'shell', 'getprop', 'sys.boot_completed'], timeout=30)):   # param-ok: hang bound
                 booted = True
                 break
-            time.sleep(3)
+            time.sleep(3)   # param-ok: settle pause
         if not booted:
             warn(f"{o['lane']} did not finish booting in 6 min: killed (a hidden emulator keeps its RAM)")
             for p in emu_procs(o['port']):
@@ -520,7 +520,7 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
         write_atomic(c['state'], dumps(prev + out))
     # poll-ok: three window arranges, no host call
     for _ in range(3):
-        time.sleep(4)
+        time.sleep(4)   # param-ok: settle pause
         swarm('arrange')
     _child('arrange')
     if mode != 'None' and out:
@@ -550,11 +550,11 @@ def down(*, lanes: list = None, keep_browsers: bool = False):
             for _ in range(45):
                 if not listed():
                     break
-                time.sleep(2)
+                time.sleep(2)   # param-ok: settle pause
             if listed():
                 for p in emu_procs(l.get('port')):
                     stop_proc(p.Id)
-                time.sleep(3)
+                time.sleep(3)   # param-ok: settle pause
                 say(f"{name} ({serial}) did not stop on request: process killed{' - STILL LISTED, check by hand' if listed() else ''}")
             else:
                 say(f'{name} ({serial}) stopped')

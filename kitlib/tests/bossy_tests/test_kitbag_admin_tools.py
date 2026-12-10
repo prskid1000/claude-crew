@@ -295,6 +295,15 @@ def test_size_tokens_drops_a_map_of_every_type(tmp_path, mods):
         assert [c for c, _, _ in kt.desc_near_warns(str(tmp_path))] == codes
 
 
+def test_literal_sites_lines_and_param_ok(mods):
+    """PARAM-LITERAL: a `param-ok: <why>` line passes; a JS hit keeps its real line past a multi-line template."""
+    kt, _ = mods
+    texts = {'a.py': 'import time\ntime.sleep(5)\ntime.sleep(5)   # param-ok: settle\nf(timeout=30)\n',
+             'b.js': 'const s = `x\n${`y\nz`}`\nsetTimeout(ok, 20000)\nsetTimeout(ok, 20000)   // param-ok: back-off\n'}
+    k = type('K', (), {'files': sorted(texts), 'texts': texts})()
+    assert kt.literal_sites(k) == {'a.py': [2, 4], 'b.js': [4]}
+
+
 def test_root_stray_warns_outside_the_layers(tmp_path, mods):
     """levels layout (owner 2026-12-04): generated output never at the kit root; layer files (.runtime, .state, org, *.local.*) pass."""
     kt, _ = mods

@@ -539,7 +539,7 @@ def run_train():
                 by = {}
                 for rn in mig_repos:
                     old = _rel_repo(st, rn).get('targetSha')
-                    head = proc.git(env_repos[rn].get('wt'), 'rev-parse', 'HEAD', timeout=60).out.strip()
+                    head = proc.git(env_repos[rn].get('wt'), 'rev-parse', 'HEAD', timeout=60).out.strip()   # param-ok: hang bound
                     by[rn] = code.get_mig_touched(e, rn, str(old) if old else f"origin/{env_repos[rn].get('target')}", head)
                 sl = code.save_slices(e, rel_mark, by)
                 vias = ', '.join(_uniq((v or {}).get('via') for v in by.values()))
