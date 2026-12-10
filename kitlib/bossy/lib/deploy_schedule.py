@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L13-93 timing · L96-189 shape · L192-246 migrations · L249-395 schedule · L398-566 watch"""
+Sections: L13-93 timing · L96-189 shape · L192-246 migrations · L249-395 schedule · L398-567 watch"""
 import datetime, glob, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
@@ -545,11 +545,12 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
         for d in _ls(disk.get('items')):
             mine = by.get(d.get('name'))
             ran = d.get('measured') is True and not d.get('byPipeline') and bool(mine and mine.get('byPipeline'))   # deploy run's own result (mark_run) wins
+            was = mine.get('status') if mine else None
             if mine and (ran or rank.get(str(d.get('status')), 0) > rank.get(str(mine.get('status')), 0)):
                 mine.update(d)
                 if ran:
                     mine.pop('byPipeline', None)
-                    if mine.get('status') == 'success':   # the live run frees what this watch held on its pipeline
+                    if mine.get('status') == 'success' and was == 'failed':   # the live run frees what this watch held on its failed pipeline
                         fr = release(doc['items'], mine.get('name'))
                         out[:] = [l for l in out if not l.startswith((f"FAILED {mine['name']} ",) + tuple(f'HELD {x}:' for x in fr))]
                         out.append(f"DONE {mine['name']} -> {mine['target']}: its deploy run succeeded (its pipeline failed); {', '.join(fr) or 'nothing'} waits again")
