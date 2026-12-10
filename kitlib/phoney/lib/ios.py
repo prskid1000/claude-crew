@@ -1,7 +1,7 @@
 """phoney iOS-Simulator variant: device lanes + the app under test when devices.type is ios (macOS hosts).
 Usage: phoney.py forwards here when devices.type is ios (main(argv)). Exit codes: 0 ok · 1 problem · 2 usage error.
-Sections: L82-240 build · L243-278 install · L281-306 launch · L309-408 avd · L411-529 up · L532-570 down · L573-597 slim ·
-  L600-667 arrange · L670-686 main"""
+Sections: L82-239 build · L242-277 install · L280-305 launch · L308-407 avd · L410-528 up · L531-569 down · L572-596 slim ·
+  L599-666 arrange · L669-685 main"""
 import datetime, glob, json, os, re, shutil, time
 import os.path as osp
 from typing import Literal
@@ -11,7 +11,7 @@ from _kit.config import setting, split_list
 from _kit.gate import free_gb
 from _kit.jsonio import dumps, locked, read_json, read_text, write_atomic
 from _kit.paths import kit_path
-from _kit.proc import git, git_out, run_exe
+from _kit.proc import git, git_out
 
 from .app_kinds import app_prebuild
 from .build import _gate_run, _java_major, _update
@@ -132,7 +132,6 @@ def _gradle(c, android, gw, task, build_args, java_home, local, clean, log, t0):
         say(*exe(osp.join(android, gw), ['clean', '--console=plain'], timeout=1800, cwd=android)[-3:])   # param-ok: hang bound
     rc = _gate_run(android, f"{gw} {task} {build_args} \"-Dorg.gradle.java.home={os.environ.get('JAVA_HOME', '')}\" --no-daemon --console=plain > \"{log}\" 2>&1")   # build.py: daemon held the pipe
     say(*[x for x in (read_text(log) or '').splitlines() if re.search('BUILD|FAILURE|error:', x, re.I)][-15:])
-    run_exe(osp.join(android, gw), ['--stop', '--console=plain'], timeout=300, cwd=android)   # no idle multi-GB daemon; param-ok: hang bound
     if rc != 0:
         raise Throw(f'Gradle build failed (exit {rc}) - see {log}')
     # only this run's APK (never stale)
