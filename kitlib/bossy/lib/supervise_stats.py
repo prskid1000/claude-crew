@@ -4,14 +4,15 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards / drawer / popover renderers live in supervise_resources (`write_supervise_html`).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L22-139 helpers · L142-250 gate · L253-338 waits · L341-461 cpu · L464-1341 writes (owner 2026-11-18 ·
-  L1344-1397 flags · L1400-1553 shells · L1556-1637 parity + faults · L1640-3555 cards · L3558-3840 page assets
+Sections: L23-131 helpers · L134-242 gate · L245-330 waits · L333-453 cpu · L456-1333 writes (owner 2026-11-18 ·
+  L1336-1389 flags · L1392-1545 shells · L1548-1629 parity + faults · L1632-3547 cards · L3550-3832 page assets
 """
 import datetime, html, json, os, re, sys, time
 import os.path as osp
 
 from _kit import config, fmt, jsonio, log, paths, proc
 from _kit.config import uniq as _uniq
+from bossy.lib.util import fparam as param   # a numeric param (registry default, else default or 0)
 
 IS_WIN = os.name == 'nt'
 GB = 1024 ** 3
@@ -20,15 +21,6 @@ _TD = datetime.timedelta
 
 
 # ---- helpers: params, times, process snapshot
-def param(key, default=None):
-    """Read a numeric parameter via bossy.lib.supervise.param."""
-    try:
-        from bossy.lib import supervise
-        return supervise.param(key, default)
-    except Exception:
-        return float(default or 0)
-
-
 def dt(v):
     """A stored stamp / datetime -> naive local datetime, None when unparsable."""
     if v is None or v == '':
