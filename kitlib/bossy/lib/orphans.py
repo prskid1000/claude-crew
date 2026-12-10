@@ -292,7 +292,7 @@ def orphan_records(kit=None, dropped=None):
         if not left and not open_:
             os.remove(f)
             continue
-        if not left and retired.get(b) and retired[b] == _tip(repo, b):
+        if not left and b in retired and retired[b] == _tip(repo, b):   # '' = retired with the branch gone (only its wip copy left): stays retired
             continue
         o['file'] = f
         out.append(o)

@@ -86,6 +86,11 @@ def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path):
     (ow / 'wip.txt').unlink()
     git(ow, 'commit', '-q', '--allow-empty', '-m', 'new work')
     assert [r['name'] for r in orphans.orphan_records(str(kc))] == ['old-.claude']   # the tip moved: open again
+    git(ow, 'push', '-q', 'origin', 'HEAD:refs/heads/wip/kit/gone')   # a branch deleted after its rescue: only origin/wip/<branch> is left
+    git(kc, 'fetch', '-q', 'origin')
+    orphans.save({'name': 'kit-gone', 'kind': 'kit branch', 'path': '', 'branch': 'kit/gone', 'files': [], 'idleMin': 300, 'done': 'x', 'rescued': False, 'relaunch': ''})
+    assert orphans.orphan('done', name='kit/gone', why='on main', kit=str(kc)) == 0
+    assert [r['name'] for r in orphans.orphan_records(str(kc))] == ['old-.claude']   # retired with no tip: stays out
 
 
 def test_a_slot_record_of_a_task_in_test_retires(kit_env, tmp_path, monkeypatch):
