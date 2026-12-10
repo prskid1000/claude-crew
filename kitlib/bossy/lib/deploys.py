@@ -247,7 +247,7 @@ class Child:
     """A kit child (python entry) read line by line; on its deadline the tree is killed and the lines read so far stay."""
     def __init__(self, skill, args, on_line=None):
         self.out, self.err, self.on_line = [], [], on_line
-        argv = [proc.python_exe(), '-X', 'utf8', osp.join(paths.KITLIB, skill, f'{skill}.py'), *map(str, args)]
+        argv = [proc.python_exe(), '-X', 'utf8', proc.kit_entry(skill), *map(str, args)]
         self.p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace')
         self.t1 = threading.Thread(target=self._read, daemon=True)
         self.t2 = threading.Thread(target=lambda: self.err.append(self.p.stderr.read() or ''), daemon=True)

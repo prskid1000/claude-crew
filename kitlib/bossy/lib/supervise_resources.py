@@ -9,9 +9,9 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L27-159 helpers · L162-192 land · L195-207 reap · L210-296 builds · L299-1044 supervise · L1047-1476 shells ·
-  L1479-2496 page · L2499-2602 release · L2605-2644 lines · L2647-2790 cleanup · L2793-2915 launch · L2918-3190 pause ·
-  L3193-3232 origin · L3235-3532 page assets
+Sections: L27-157 helpers · L160-190 land · L193-205 reap · L208-294 builds · L297-1042 supervise · L1045-1474 shells ·
+  L1477-2494 page · L2497-2600 release · L2603-2642 lines · L2645-2788 cleanup · L2791-2913 launch · L2916-3188 pause ·
+  L3191-3230 origin · L3233-3530 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -77,15 +77,13 @@ def flag(level, what, action, **cols):
 def kit_cmd(name):
     """Command argv for tool role `name`: python -X utf8 <skill>.py, or [] when absent (orch bossy, dev crafty, local envy,
     swarm phoney, qa pokey)."""
-    skill = {'orch': 'bossy', 'dev': 'crafty', 'local': 'envy', 'swarm': 'phoney', 'qa': 'pokey'}.get(name, name)
-    py = osp.join(paths.KITLIB, skill, f'{skill}.py')
+    py = proc.kit_entry(name)
     return [proc.python_exe(), '-X', 'utf8', py] if osp.isfile(py) else []
 
 
 def kit_cmd_text(name):
     """The command as hint text (the entry's path)."""
-    skill = {'orch': 'bossy', 'dev': 'crafty', 'local': 'envy', 'swarm': 'phoney', 'qa': 'pokey'}.get(name, name)
-    return osp.join(paths.KITLIB, skill, f'{skill}.py').replace('\\', '/')   # pasted into Bash: backslashes vanish
+    return proc.kit_entry(name).replace('\\', '/')   # pasted into Bash: backslashes vanish
 
 
 def run_cmd(name, args, timeout=180):

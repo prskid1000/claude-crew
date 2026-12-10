@@ -1,7 +1,7 @@
 """bossy shared helpers (task normalization, item ID extraction) and thin _kit wrappers
 (clock, params, leases, status with the '_file' alias); new code imports _kit directly.
 Usage: from bossy.lib import util. Exit codes: none (library).
-Sections: L19-28 time · L31-59 files · L62-84 params · L87-167 tasks"""
+Sections: L19-28 time · L31-59 files · L62-84 params · L87-166 tasks"""
 import datetime, json, os, re
 import os.path as osp
 
@@ -141,8 +141,7 @@ def git(*args, cwd=None, timeout=300):
 
 def kit_cmd(script, args, timeout=900):
     """$KitCmd.<orch|dev|qa|env> <verb> ...: the kit entry run as a child (python), captured -> ExeResult; out holds stdout + stderr."""
-    name = {'orch': 'bossy', 'dev': 'crafty', 'qa': 'pokey', 'env': 'envy'}.get(script, script)
-    r = proc.kit_cmd(name, *args, timeout=timeout)
+    r = proc.kit_cmd(script, *args, timeout=timeout)
     r.out = '\n'.join(x for x in (r.out, r.err) if x)
     return r
 

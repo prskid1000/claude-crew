@@ -1,6 +1,6 @@
 """Processes (run_exe, which, python_exe, holder, pid_start, pid_alive, kill_tree, spawn_hidden).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L9-32 tools · L35-78 windows · L81-139 run · L142-197 pids"""
+Sections: L9-32 tools · L35-78 windows · L81-148 run · L151-206 pids"""
 import datetime, os, re, shutil, subprocess, sys
 
 SHELLS = re.compile(r'^(pwsh|powershell|bash|sh|zsh|dash|fish|cmd|conhost|env|timeout|sudo|python\d*(\.\d+)?|py)$', re.I)   # KitShells  # ref-ok: shell names a process tree may hold
@@ -115,11 +115,20 @@ def git_out(d, *args, timeout=120):
     return r.out.strip() if r.code == 0 else ''
 
 
-def kit_cmd(skill, *args, timeout=900):
-    """$KitCmd.<skill>: another kit skill's .py entry as a child -> ExeResult (out, err as the child wrote them)."""
+KIT_ROLES = {'orch': 'bossy', 'dev': 'crafty', 'qa': 'pokey', 'env': 'envy', 'local': 'envy', 'swarm': 'phoney'}   # $KitCmd.<role>
+
+
+def kit_entry(skill):
+    """$KitCmd.<skill or role>: the kit entry's path, kitlib/<skill>/<skill>.py (OS separator)."""
     import os.path as osp
     from .paths import KITLIB
-    return run_exe(python_exe(), ['-X', 'utf8', osp.join(KITLIB, skill, f'{skill}.py'), *map(str, args)], timeout=timeout)
+    skill = KIT_ROLES.get(skill, skill)
+    return osp.join(KITLIB, skill, f'{skill}.py')
+
+
+def kit_cmd(skill, *args, timeout=900):
+    """Another kit skill's .py entry (kit_entry) as a child -> ExeResult (out, err as the child wrote them)."""
+    return run_exe(python_exe(), ['-X', 'utf8', kit_entry(skill), *map(str, args)], timeout=timeout)
 
 
 def run_probe(probe, timeout=20, key=''):
