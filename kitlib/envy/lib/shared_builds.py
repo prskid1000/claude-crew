@@ -1,13 +1,14 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L25-111 small helpers · L114-178 private _kit stand-ins · L181-463 shared builds · L466-600 java incremental ·
-  L603-695 lane pick · L698-813 start room · L816-919 thin artifacts · L922-1044 lane priority · L1047-1084 static server ·
-  L1087-1182 restore plan"""
+Sections: L26-101 small helpers · L104-168 private _kit stand-ins · L171-453 shared builds · L456-590 java incremental ·
+  L593-685 lane pick · L688-803 start room · L806-909 thin artifacts · L912-1034 lane priority · L1037-1074 static server ·
+  L1077-1172 restore plan"""
 import datetime, glob, hashlib, importlib, json, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
 
 from _kit import adapters, jsonio, log, paths, proc, leases, params, status, gate
+from _kit.clock import parse as _dt
 from _kit.gate import gate_start_ok as _gate_start_ok
 from _kit.config import uniq as _uniq
 from _kit.fmt import text_of as _s
@@ -36,17 +37,6 @@ def _round(x):
 
 def _now():
     return datetime.datetime.now().astimezone()
-
-
-def _dt(v):
-    """[datetime]$v as an aware time (None when unparsable)."""
-    if isinstance(v, datetime.datetime):
-        return v if v.tzinfo else v.astimezone()
-    try:
-        t = datetime.datetime.fromisoformat(str(v).strip().replace('Z', '+00:00'))
-    except (TypeError, ValueError):
-        return None
-    return t if t.tzinfo else t.astimezone()
 
 
 def _mtime(f):

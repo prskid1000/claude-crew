@@ -36,6 +36,11 @@ def parse(v, naive=False):
     return t.astimezone().replace(tzinfo=None) if naive else t
 
 
+def stored(t=None):
+    """A time (default now) as the stored stamp: UTC ISO with ms and 'Z'."""
+    return stamp('stored', t)
+
+
 def epoch(s):
     """A stored stamp (ISO, Z or offset) -> epoch seconds; 0.0 when unreadable."""
     try:

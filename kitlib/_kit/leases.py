@@ -1,12 +1,13 @@
 """Leases, holders, pauses, beats (config idle). Gate, GPU and lock state: gate.py; status
 rows: status.py; params: params.py; markdown: markdown.py; decisions: decisions.py; net + exe: net.py; OS: os_.py; time: clock.py; value text: fmt.py.
 holder = {agent, session, pid, pidStart, holderPid, holderStart}. Each def names its old function.
-Sections: L19-40 time · L43-76 holders · L79-374 leases
+Sections: L20-23 time · L26-59 holders · L62-357 leases
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
 
 from . import paths
+from .clock import now as _now, parse as _dt
 from .jsonio import locked, read_json, write_atomic
 from .log import CALL, log_file, write_log
 from .proc import holder, pid_alive, pid_start
@@ -16,25 +17,7 @@ LEASE_LOG_MAX = 1 << 20   # leases.jsonl: newest half kept past it
 _LEASE_LAST = {}
 
 
-# ---- time: ISO / datetime values as aware datetimes
-def _dt(v):
-    """A stored stamp, ISO string or datetime -> aware datetime; None when empty or malformed."""
-    if v is None or v == '':
-        return None
-    if isinstance(v, datetime.datetime):
-        return v if v.tzinfo else v.astimezone()
-    try:
-        d = datetime.datetime.fromisoformat(str(v).strip().replace('Z', '+00:00'))
-    except ValueError:
-        return None
-    return d if d.tzinfo else d.astimezone()
-
-
-def _now():
-    from .clock import now
-    return now()   # KIT_NOW honoured (Get-KitNow)
-
-
+# ---- time: aware datetimes (_dt, _now: _kit.clock; KIT_NOW honoured)
 def _minutes(a, b):
     """Minutes from b to a; a missing or malformed time counts as infinitely old."""
     return (a - b).total_seconds() / 60 if a and b else float('inf')

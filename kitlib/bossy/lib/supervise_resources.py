@@ -9,14 +9,15 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L27-157 helpers · L160-190 land · L193-205 reap · L208-294 builds · L297-1042 supervise · L1045-1474 shells ·
-  L1477-2494 page · L2497-2600 release · L2603-2642 lines · L2645-2788 cleanup · L2791-2913 launch · L2916-3188 pause ·
-  L3191-3230 origin · L3233-3530 page assets
+Sections: L28-154 helpers · L157-187 land · L190-202 reap · L205-291 builds · L294-1039 supervise · L1042-1471 shells ·
+  L1474-2491 page · L2494-2597 release · L2600-2639 lines · L2642-2785 cleanup · L2788-2910 launch · L2913-3185 pause ·
+  L3188-3227 origin · L3230-3527 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
 
 from _kit import config, gate, jsonio, leases, locks, log, params, paths, proc
+from _kit.clock import parse as _dt
 from bossy.lib import util
 
 LAND_LOCK = 'kit-land'   # lib/kit_admin.py $KitLandLock
@@ -26,10 +27,6 @@ MSG_KINDS = ('note', 'hold', 'dispute', 'rule', 'rollback', 'report', 'pause')  
 
 # ---- helpers: time, params, cross-area calls, kit commands, process snapshot
 UTC = datetime.timezone.utc
-
-
-def _dt(v):
-    return util.parse_at(v)
 
 
 def _now(sw=None):
