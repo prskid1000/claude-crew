@@ -70,6 +70,37 @@ def test_wide_runs_refused_without_kit_tests_wide(kt, monkeypatch):
     assert kt.refuse_wide(True, '', 0, False, env={'KIT_TESTS_WIDE': 'idle', 'CLAUDECODE': '1'}) == ''   # the idle run's
 
 
+def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch):
+    """tests.policy.kit: a wide run (or KIT_TESTS_COVERAGE=1) captures each check's kit functions; the map replaces the areas run and drops checks whose code is gone."""
+    assert [kt.cov_wanted(k, e) for k, e in (('full', {}), ('set', {}), ('pick', {}), ('pick', {'KIT_TESTS_COVERAGE': '1'}), ('full', {'KIT_TESTS_COVERAGE': '0'}),
+                                              ('full', {'KIT_COV_DIR': 'x'}))] == [True, True, False, True, False, False]   # the last: a nested run
+    raw, kit = tmp_path / 'cov', tmp_path / 'k'
+    raw.mkdir()
+    (kit / 'kitlib' / 'bossy').mkdir(parents=True)
+    (kit / 'kitlib' / 'bossy' / 'a.py').write_text('def f():\n    pass\n', encoding='utf-8')
+    for k in kt.COV_ENV:
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(kt, '_COV', {'dir': str(raw), 'seen': set(), 'seg': '', 'n': 0})
+    nid = 'kitlib/tests/core/test_a_area.py::test_x[p]'
+    kt.pytest_runtest_logstart(nid, None)
+    assert clean_env(str(tmp_path / 'h'))['KIT_COV_SEG'] == kt._COV['seg']   # a child kitbag.py's hits count for this check
+    kt._COV['seen'].update({(str(tmp_path / 'copy' / 'kitlib' / 'bossy' / 'a.py'), 'f'), (str(tmp_path / 'py' / 'json' / 'x.py'), 'g'),
+                            (str(tmp_path / 'copy' / 'kitlib' / 'tests' / 'core' / 'test_a_area.py'), 't')})
+    kt.pytest_runtest_logfinish(nid, None)
+    assert [ln.split('\t')[2] for ln in Path(raw, f'py-w{os.getpid()}.tsv').read_text(encoding='utf-8').splitlines()] == ['f']   # stdlib and test code: not written
+    kit_import_path('bossy')
+    import kitbag
+    ktb = kitbag.plugin('tests')
+    mp = tmp_path / 'map.json'
+    mp.write_text(json.dumps({'units': ['kitlib/gone.py#F', 'kitlib/bossy/a.py#old'], 'tests': {'o1': [0], 'o2': [1], 'o3': []},
+                              'area': {'o1': 'old', 'o2': 'b', 'o3': 'b'}, 'names': {}}), encoding='utf-8')
+    monkeypatch.setattr(ktb, 'map_path', lambda project='kit', kit=None: str(mp))
+    monkeypatch.setattr(ktb, 'policy', lambda project='kit', kit=None: {'on': True, 'coverage': ['python']})
+    m = ktb.build_map(str(raw), 'x', 'abc', str(kit), known=set())
+    new = ktb.check_id('a-area', 'test_x[p]')
+    assert sorted(m['tests']) == sorted([new, 'o2', 'o3']) and [m['units'][u] for u in m['tests'][new]] == ['kitlib/bossy/a.py#f']   # o1: its code is gone
+
+
 def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):
     """A pick over kitTests.maxAreas runs in chunks; the pick's real smokes run once; it stops at the first red chunk."""
     import types

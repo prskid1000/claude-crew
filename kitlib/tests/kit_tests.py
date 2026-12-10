@@ -15,9 +15,11 @@ Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WAR
  kit copies and git kit live in its test slot (KIT_TESTS_SLOTS; git_kit: a checkout reset to KIT_TESTS_TREE, conftest.py slot_git).
  Every run writes <runtime>/logs/kit-tests-last.txt, the area receipt <runtime>/logs/kit-tests-areas.jsonl (the pre-push gate reads it) and the
  history (kitbag.py tests record); a failed area keeps <runtime>/logs/kit-tests-fail/<area>-<yyyyMMdd-HHmmss>-<pid>.txt (newest 20): header, slot
- holders, per-check seconds / result / name, output. Not ported from kit_tests.py: TEST-WRITE (kit copies hard-link read-only .py / git objects; KitTemplate.check guards writes), coverage (KIT_COV_DIR).
+ holders, per-check seconds / result / name, output. Not ported from kit_tests.py: TEST-WRITE (kit copies hard-link read-only .py / git objects; KitTemplate.check guards writes).
+ Coverage (tests.policy.kit, crafty testing.md Test policy): a --full / --set run (KIT_TESTS_COVERAGE=1: any run, 0: none) captures each check's functions
+ (KIT_COV_DIR; -p kit_tests: this file's pytest hooks) and updates the map (kitbag.py tests coverage --build: the areas run, the rest kept).
 Exit codes: 0 pass · 1 a check failed · 2 usage error, a wide run refused, no pick · 3 queued 60 min behind another run (QUEUED-SKIP).
-Sections: L35 areas and pick · L112 slots · L160 run and junit · L238 logs and receipts · L300 main
+Sections: L46 areas and pick · L188 slots · L236 run and junit · L265 logs and receipts · L433 coverage · L510 main
 """
 import contextlib, datetime, json, os, re, subprocess, sys, tempfile, time
 import os.path as osp
@@ -138,11 +140,12 @@ def smoke_areas(ids, areas, have):
     return [p for p in areas if any(f.split('/')[2] in folders for f in have.get(p, []))]
 
 
-def pytest_args(areas, files, markers, slow, detail, junit, first_fail=False, basetemp='', workers=0):
+def pytest_args(areas, files, markers, slow, detail, junit, first_fail=False, basetemp='', workers=0, cov=False):
     """The pytest command line: the area files (or -m markers), xdist by file, junit xml for the result tables; first_fail: -x;
-    basetemp: the run's own temp folder (run_temp), never the OS temp's pytest-of-<user>; workers: one per test slot held."""
+    basetemp: the run's own temp folder (run_temp), never the OS temp's pytest-of-<user>; workers: one per test slot held; cov: this file's capture hooks."""
     args = [sys.executable, '-X', 'utf8', '-m', 'pytest', '-q', '-rfE', '-p', 'no:randomly', f'--junitxml={junit}', '--tb=short', '--dist', 'loadfile',
-            '-n', str(workers) if workers else os.environ.get('KIT_TESTS_WORKERS', 'auto')] + (['-x'] if first_fail else []) + ([f'--basetemp={basetemp}'] if basetemp else [])
+            '-n', str(workers) if workers else os.environ.get('KIT_TESTS_WORKERS', 'auto')] + (['-x'] if first_fail else []) + ([f'--basetemp={basetemp}'] if basetemp else []) + (
+            ['-p', 'kit_tests'] if cov else [])
     if not slow:
         args += ['-m', 'not slow' if not markers else f'({" or ".join(markers)}) and not slow']
     elif markers:
@@ -427,6 +430,83 @@ def root_line(kit=KIT, top=None):
     return f'root: {kit}' + (f'; WARN your folder is the kit checkout {top}: to test it, run {osp.join(top, "kitlib", "tests", "kit_tests.py")}' if other else '')
 
 
+# ---- coverage: per-check capture (tests.policy.kit; the map: kitbag_tests.py build_map, read_python / read_node)
+COV_ENV = ('KIT_COV_DIR', 'KIT_COV_SEG', 'NODE_V8_COVERAGE')   # conftest.py clean_env passes them to a test's child processes
+KIT_CODE = re.compile(r'[\\/](?:kitlib[\\/](?!tests[\\/])|skills[\\/])')   # a kit code file (the source or a test's kit copy)
+
+
+def cov_wanted(kind, env=None):
+    """A full / set run (the idle run's) or KIT_TESTS_COVERAGE=1; never with 0, without sys.monitoring or inside another run's capture (a nested run)."""
+    env = os.environ if env is None else env
+    want = env.get('KIT_TESTS_COVERAGE', '')
+    return hasattr(sys, 'monitoring') and not env.get('KIT_COV_DIR') and want != '0' and (kind in ('full', 'set') or want == '1')
+
+
+def cov_start(kind, rt, out, kit=KIT):
+    """The raw hits folder <rt>/cov when this run captures and the kit's policy has an adapter (kitbag.py tests coverage --on), else ''."""
+    kb = osp.join(kit, 'kitlib', 'bossy', 'kitbag.py')
+    if not cov_wanted(kind) or not osp.isfile(kb) or subprocess.run([sys.executable, '-X', 'utf8', kb, 'tests', 'coverage', '--on'], capture_output=True).returncode:
+        return ''
+    d = osp.join(rt, 'cov')
+    os.makedirs(d, exist_ok=True)
+    out('coverage: per-check capture on (tests.policy.kit)')
+    return d
+
+
+_COV = {}   # a capture run's pytest process (-p kit_tests): {dir, seen, seg, n}
+
+
+def pytest_configure(config):
+    """Before collection (a test module importing kitbag.py would take the monitoring tool id first): every function once per check."""
+    d = os.environ.get('KIT_COV_DIR')
+    if not d or _COV or not hasattr(sys, 'monitoring'):
+        return
+    mon, seen = sys.monitoring, set()
+    try:
+        mon.use_tool_id(mon.COVERAGE_ID, 'kit-cov')
+    except ValueError:   # taken (a debugger, coverage.py): no capture
+        return
+
+    def hit(code, _off):
+        seen.add((code.co_filename, code.co_name))
+        return mon.DISABLE
+    mon.register_callback(mon.COVERAGE_ID, mon.events.PY_START, hit)
+    mon.set_events(mon.COVERAGE_ID, mon.events.PY_START)
+    _COV.update(dir=d, seen=seen, seg='', n=0)
+
+
+def pytest_runtest_logstart(nodeid, location):
+    if _COV:
+        _COV['n'] += 1
+        _COV['seg'] = os.environ['KIT_COV_SEG'] = f"{area_of(nodeid)}.{os.getpid()}{_COV['n']:06d}"   # a child kitbag.py's hits land in this check too
+        os.environ['NODE_V8_COVERAGE'] = osp.join(_COV['dir'], 'node', _COV['seg'])
+        _COV['seen'].clear()
+        sys.monitoring.restart_events()   # a function the last check ran fires again
+
+
+def pytest_runtest_logfinish(nodeid, location):
+    if _COV and _COV['seg']:
+        cov_dump(_COV['dir'], _COV['seg'], area_of(nodeid), nodeid.split('::')[-1], _COV['seen'])
+        _COV['seen'].clear()
+
+
+def cov_dump(d, seg, area, name, seen):
+    """One check's hits: py-w<pid>.tsv "<seg> <path> <function>" and seg-w<pid>.tsv "<seg> <area> <name>" (the junit name: the history's check id)."""
+    name = re.sub(r'[\t\r\n]+', ' ', name)
+    with contextlib.suppress(OSError):
+        with open(osp.join(d, f'py-w{os.getpid()}.tsv'), 'a', encoding='utf-8') as fh:
+            fh.writelines(f'{seg}\t{f}\t{n}\n' for f, n in seen if KIT_CODE.search(f) and 'site-packages' not in f)   # pytest and stdlib: ~1,000 lines per check
+        with open(osp.join(d, f'seg-w{os.getpid()}.tsv'), 'a', encoding='utf-8') as fh:
+            fh.write(f'{seg}\t{area}\t{name}\n')
+
+
+def cov_build(cov, tree, out, kit=KIT):
+    """The map from this run's hits (kitbag.py tests coverage --build): its areas' checks replaced, the rest kept."""
+    r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(kit, 'kitlib', 'bossy', 'kitbag.py'), 'tests', 'coverage', '--build', cov, '--tree', tree or ''],
+                       capture_output=True, text=True, encoding='utf-8', errors='replace')
+    out(([x for x in (r.stdout + r.stderr).splitlines() if x.strip()] or [f'tests coverage: exit {r.returncode}'])[-1])
+
+
 # ---- main
 def run_chunks(areas, o, out, runner=None):
     """An impact pick over kitTests.maxAreas: --area runs of at most that many areas, in turn (each counts for the push gate); -> the first non-zero exit, else 0.
@@ -554,9 +634,10 @@ def run(argv=None, out=print):
     roots0, ram0 = drive_roots(), ram_used_pct()
     rt = run_temp()
     junit = osp.join(rt, 'junit.xml')
-    env = {**os.environ, 'PYTHONPATH': os.pathsep.join(filter(None, [osp.join(KIT, 'kitlib'), PYTESTS, os.environ.get('PYTHONPATH')])), 'KIT_TESTS_RUNNER': str(os.getpid()), 'KIT_TESTS_STORE': osp.join(osp.dirname(osp.dirname(rt)), 'kit-test-files'), 'KIT_TESTS_TREE': tree or '', 'KIT_TESTS_SLOTS': os.pathsep.join(slots.dirs) if slots else '','GIT_CEILING_DIRECTORIES': os.pathsep.join(filter(None, [rt, os.environ.get('GIT_CEILING_DIRECTORIES')]))}   # a test's tmp dir never resolves to the kit's repo
+    cov = cov_start(kind, rt, out)
+    env = {**{k: v for k, v in os.environ.items() if k not in COV_ENV}, **({'KIT_COV_DIR': cov} if cov else {}),'PYTHONPATH': os.pathsep.join(filter(None, [osp.join(KIT, 'kitlib'), PYTESTS, os.environ.get('PYTHONPATH')])), 'KIT_TESTS_RUNNER': str(os.getpid()), 'KIT_TESTS_STORE': osp.join(osp.dirname(osp.dirname(rt)), 'kit-test-files'), 'KIT_TESTS_TREE': tree or '', 'KIT_TESTS_SLOTS': os.pathsep.join(slots.dirs) if slots else '','GIT_CEILING_DIRECTORIES': os.pathsep.join(filter(None, [rt, os.environ.get('GIT_CEILING_DIRECTORIES')]))}   # a test's tmp dir never resolves to the kit's repo
     try:
-        proc = run_pytest(pytest_args(areas, files + [i for ids in smokes.values() for i in ids], markers, o.slow, o.detail, junit, first_fail=kind == 'pick', basetemp=osp.join(rt, 'tmp'), workers=len(slots.dirs) if slots and os.environ.get('KIT_TESTS_WORKERS') != '0' else 0), out, cwd=KIT, env=env)
+        proc = run_pytest(pytest_args(areas, files + [i for ids in smokes.values() for i in ids], markers, o.slow, o.detail, junit, first_fail=kind == 'pick', basetemp=osp.join(rt, 'tmp'), workers=len(slots.dirs) if slots and os.environ.get('KIT_TESTS_WORKERS') != '0' else 0, cov=bool(cov)), out, cwd=KIT, env=env)
     finally:
         if slots:
             slots.release()
@@ -649,6 +730,8 @@ def run(argv=None, out=print):
                 out(p if p.startswith('failed area log not') else f'failed area log: {p}')
     except Exception as e:
         out(f'kit-tests: logs not written: {type(e).__name__}: {e}')
+    if cov and not stopped:   # -x: a half-run area would lose its other checks' map rows
+        cov_build(cov, tree, out)
     if fails:
         out(f'pytest temp kept {FAIL_TEMP_HOURS} h: {rt}')
     else:

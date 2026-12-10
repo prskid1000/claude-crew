@@ -15,9 +15,9 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L26-128 store · L130-329 stability · L331-421 record · L423-586 audit · L588-1038 policy ·
-  L1040-1054 lint TEST-REAL (owner 2026-12-04) · L1056-1075 lint TEST-BUGNAME (owner 2026-12-09) ·
-  L1077-1173 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L26-128 store · L130-329 stability · L331-421 record · L423-586 audit · L588-1040 policy ·
+  L1042-1056 lint TEST-REAL (owner 2026-12-04) · L1058-1077 lint TEST-BUGNAME (owner 2026-12-09) ·
+  L1079-1175 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, contextlib, datetime, hashlib, io, json, os, re, statistics, sys, tokenize
 import os.path as osp
@@ -689,9 +689,11 @@ def build_map(raw, project='kit', tree='', kit=None, known=None):
     old = load_json(map_path(project, kit))[0]
     ran = set(area.values())
     if isinstance(old, dict) and old.get('units'):   # a run of some areas: the other areas' checks stay as the last run saw them
+        tracked = set(files.values())
         for i, us in (old.get('tests') or {}).items():
-            if (old.get('area') or {}).get(i) not in ran and i not in tests:
-                tests[i] = {units.setdefault(old['units'][u], len(units)) for u in us}
+            kept = [old['units'][u] for u in us if old['units'][u].split('#', 1)[0] in tracked]
+            if (old.get('area') or {}).get(i) not in ran and i not in tests and (kept or not us):   # all its code gone (a removed or ported file): it goes too
+                tests[i] = {units.setdefault(x, len(units)) for x in kept}
                 names[i], area[i] = (old.get('names') or {}).get(i, ''), (old.get('area') or {}).get(i, '')
     known = known if known is not None else known_units(kit)
     out = {'v': 1, 'at': kit_stamp(), 'tree': tree[:12], 'project': project, 'units': sorted(units, key=units.get),
