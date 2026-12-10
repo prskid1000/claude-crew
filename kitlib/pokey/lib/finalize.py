@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L17-137 helpers · L140-187 evidence · L190-362 guards · L365-555 check · L558-658 entry · L661-1131 publish"""
+Sections: L17-174 helpers · L177-224 evidence · L227-399 guards · L402-593 check · L596-696 entry · L699-1173 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -62,14 +62,51 @@ def is_unproven(c):
         r'\b(?:GET|POST|PUT|PATCH|DELETE)\s+(?:https?:|/)|https?://\S|(?:^|[\s(`\'"])/[\w.{}:-]+/', f"{s(c.get('what_was_done'))} {s(c.get('observed'))}")
 
 
-def result_counts(checks, is_new=lambda c: eq(c.get('defect'), 'new') and not s(c.get('knownBug')).strip()):
-    """'PASS 7 · FAIL 1 (X1) · unproven X1': what a publish counts; ids for every result but a pass."""
+def own_scope(c, checks, task=None):
+    """A `defect: new` FAIL inside the tested task's own scope -> why, else '': it fails the task, never a [Bug] child (owner 2026-12-10):
+    it names a sibling check's pipeline, the task's MR (no MRs: a sibling's), or its observed repeats the task's title (4+ words).
+    A shared screenshot does not (most new defects are seen during a planned check); an unproven one stays a WATCH.
+    checks: the task's checks (publish's `mine`); task: the run item's subtask record {name, mrs}."""
+    from _kit.config import setting
+    if is_unproven(c):
+        return ''
+    task, nd_rx = task if isinstance(task, dict) else {}, s(setting('qa.newDefectIdRx', ''))
+    planned = lambda o: not eq(o.get('defect'), 'new') and (bool(s(o.get('defect'))) or not nd_rx or not re.search(nd_rx, s(o.get('id')), re.I))
+    peers = [o for o in L(checks) if o is not c and planned(o)]
+    refs = lambda t: ({f'pipeline {n}' for n in re.findall(r'(?i)\bpipelines?(?:\s*#\s*|\s+|/)(\d{4,})', t)}   # one key per way of writing it
+                      | {f'{p.lower()}!{n}' for p, n in re.findall(r'([\w.-]+)(?:!|/-/merge_requests/)(\d+)', t)})
+    mine, task_mrs = refs(f"{s(c.get('screen'))} {s(c.get('what_was_done'))}"), refs(' '.join(s(m) for m in L(task.get('mrs'))))
+    for o in peers:   # a sibling's MR list may name other tasks' MRs: only its pipeline counts, unless the task lists no MR
+        hit = sorted(r for r in mine & refs(f"{s(o.get('screen'))} {s(o.get('what_was_done'))}") if r.startswith('pipeline') or not task_mrs)
+        if hit:
+            return f"{hit[0]} is check {s(o.get('id'))}'s"
+    hit = sorted(mine & task_mrs)
+    if hit:
+        return f"{hit[0]} is the task's MR"
+    title = lambda t: re.sub(r'\s+', ' ', re.sub(r'^\s*\[[^\]]*\]\s*', '', s(t))).strip().lower()
+    tn = title(re.split(r' [—-] ', s(task.get('name')), maxsplit=1)[0])
+    if len(tn.split()) >= 4 and tn in title(c.get('observed')):
+        return "it repeats the task's title"
+    return ''
+
+
+def result_counts(checks, is_new=None, tasks=None):
+    """'PASS 7 · FAIL 1 (X1) · unproven X1': what a publish counts; ids for every result but a pass; an own-scope `new` counts as FAIL
+    (tasks: the run item's subtasks; each check's task and its checks picked as publish picks `mine`)."""
+    is_new = is_new or (lambda c: eq(c.get('defect'), 'new') and not s(c.get('knownBug')).strip())
+    ts = [t for t in L(tasks) if isinstance(t, dict)]
+    task_of = lambda c: next((t for t in ts if eq(t.get('id'), c.get('subtask_id'))), ts[0] if len(ts) == 1 else None)
+    mine_of = lambda c: [o for o in L(checks) if eq(o.get('subtask_id'), (task_of(c) or {}).get('id'))] or (L(checks) if len(ts) <= 1 else [])
+    scope = lambda c: own_scope(c, mine_of(c), task_of(c))
+    new = lambda c: is_new(c) and not scope(c)
     by = {}
     for c in L(checks):
         by.setdefault(s(c.get('result')).upper() or '?', []).append(s(c.get('id')))
-    unp = [s(c.get('id')) for c in L(checks) if eq(c.get('result'), 'FAIL') and is_new(c) and is_unproven(c)]
+    unp = [s(c.get('id')) for c in L(checks) if eq(c.get('result'), 'FAIL') and new(c) and is_unproven(c)]
+    own = [f"{s(c.get('id'))} ({scope(c)})" for c in L(checks) if eq(c.get('result'), 'FAIL') and is_new(c) and not new(c)]
     return ' · '.join([f"{k} {len(v)}" + ('' if k.startswith('PASS') else f" ({', '.join(v)})") for k, v in by.items()]
-                      + ([f"unproven {', '.join(unp)} (holds the close)"] if unp else []))
+                      + ([f"unproven {', '.join(unp)} (holds the close)"] if unp else [])
+                      + ([f"own scope {'; '.join(own)}: fails the task, no [Bug]"] if own else []))
 
 
 def bug_product(task_names, ask_name='', title=''):
@@ -451,7 +488,8 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
     dups = [f'{n} (x{k})' for n, k in seen.values() if k > 1]
     nd_rx = s(setting('qa.newDefectIdRx', ''))   # publish's new_defect rule
     say(f'{code} results ({results}, what a publish counts): ' + result_counts(checks, lambda c: not s(c.get('knownBug')).strip() and (
-        eq(c.get('defect'), 'new') if s(c.get('defect')).lower() in ('new', 'own') else bool(nd_rx) and bool(re.search(nd_rx, s(c.get('id')), re.I)))))
+        eq(c.get('defect'), 'new') if s(c.get('defect')).lower() in ('new', 'own') else bool(nd_rx) and bool(re.search(nd_rx, s(c.get('id')), re.I))),
+        x['item'].get('subtasks')))
     fj = f'{d}/finalize.json'
     pf = read_json(fj) if osp.exists(fj) else None
     if isinstance(pf, dict) and (s(pf.get('resultsHash')) != results_hash(checks) if pf.get('resultsHash') else osp.getmtime(osp.join(d, results)) > osp.getmtime(fj)):
@@ -1032,10 +1070,14 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
                 mine = [c for c in checks if eq(c.get('subtask_id'), dup_of)]
             all_fails = [c for c in mine if eq(c.get('result'), 'FAIL')]
             known_fails = [c for c in all_fails if known_bug(c)]
-            news = [c for c in all_fails if new_defect(c)]
+            scoped = [(c, own_scope(c, mine, st)) for c in all_fails if new_defect(c)]
+            scoped = [(c, why) for c, why in scoped if why]
+            news = [c for c in all_fails if new_defect(c) and not any(c is o for o, _ in scoped)]
             unp = [c for c in news if is_unproven(c)]
             news = [c for c in news if not is_unproven(c)]
-            own = [c for c in all_fails if not new_defect(c) and not known_bug(c)]
+            own = [c for c in all_fails if (not new_defect(c) and not known_bug(c)) or any(c is o for o, _ in scoped)]
+            for c, why in scoped:
+                say(f"{st.get('id')}: {s(c.get('id'))} is the task's own failure ({why}): it fails the task, no [Bug]")
             nt_checks = [c for c in mine if eq(c.get('result'), 'NOT_TESTED')]
             nt, pend = len(nt_checks), cnt(mine, 'PENDING')
             pass_, oos = cnt(mine, 'PASS') + cnt(mine, 'PASS_WITH_NOTE'), cnt(mine, 'OUT_OF_SCOPE')

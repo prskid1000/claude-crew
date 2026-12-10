@@ -599,6 +599,18 @@ def test_tracker_flags_golden(kit_env, capsys):
     assert tracker_verb._parse(['view', '-Text'])[2] == '-Text'   # a valued flag without a value is refused
     for no_parent in ([], ['-Parent', '-']):   # owner 2026-12-09: no top-level [Bug]
         assert tracker_verb._tracker(['bug', *no_parent, '-Key', 'qa-x', '-Name', 'n', '-Text', 't']) == 2
+    from _kit import tracker   # an MR task in test owns the defect: a comment, never a [Bug] (owner 2026-12-10)
+    said, bug = [], ['bug', '-Parent', 'p1', '-Key', 'watch-st-x', '-Name', 'n', '-Text', 'boom']
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(tracker, 'status_is', lambda st, keys, scope='': st in [{'inTest': 'in test', 'promoted': 'promoted'}.get(k) for k in keys])
+        mp.setattr(tracker, 'set_comment', lambda *a, **k: said.append(a))
+        mp.setattr(tracker, 'add_ask_bug', lambda *a, **k: said.append('bug') or {})
+        for st, args, want in (('in test', ['-Task', 't1'], [('t1', 'watch-st-x', 'boom')]), ('promoted', ['-Task', 't1'], ['bug']),
+                               ('in progress', ['-Task', 't1'], ['bug']), ('in test', [], ['bug'])):
+            mp.setattr(tracker, 'get_task', lambda i, fresh=False, st=st: {'id': i, 'name': 'Feature', 'status': st})
+            said.clear()
+            assert tracker_verb._tracker([*bug, *args]) == 0 and said == want, (st, args, said)
+    assert 'no [Bug]' in capsys.readouterr().out
 
 
 def test_video_stt_flags_golden(kit_env, monkeypatch):

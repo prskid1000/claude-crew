@@ -4,7 +4,7 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage.
-Sections: L21-104 spec · L107-231 publish · L234-262 scope · L265-595 the verb
+Sections: L21-104 spec · L107-231 publish · L234-262 scope · L265-601 the verb
 """
 import copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -444,7 +444,7 @@ def _tracker(argv):
     elif v == 'bug':   # ONE open QA collector [Bug] per ask
         if not (_s(g('Parent')).strip('- ') and g('Key') and g('Name') and g('Text')):   # -Parent required: a collector is never top-level
             print("usage: tracker bug -Parent <ask> -Key <qa-<run> | watch-<env>-<signature>> -Name '<title: the kit adds tracker.kindPrefixes.bug>' -File <md> "
-                  "[-Signature 'a|b'] [-List] [-Assignee] [-Priority]")
+                  "[-Signature 'a|b'] [-Task <suspect MR's task: in test -> a comment, no [Bug]>] [-List] [-Assignee] [-Priority]")
             return 2
         if not re.match(r'(?i)^(qa|watch)-', g('Key')):
             print(f"tracker bug refused: -Key '{g('Key')}' is no QA / watch defect key (qa-<run>, watch-<env>-<signature>); any other task: tracker create -Spec <json> (crafty.py \"task spec\")")
@@ -455,6 +455,12 @@ def _tracker(argv):
             print(f'tracker bug refused: {e}')
             return 1
         sig = [s.strip() for s in _s(g('Signature')).split('|') if s.strip()]
+        own = _s(g('Task')).strip('- ')   # the suspect MR's task (owner 2026-12-10: a task in test owns its defects)
+        pt = (tracker.get_task(own) or {}) if own else {}
+        if own and tracker.status_is(_s(pt.get('status')), ['inTest']) and not tracker.bug_collector(pt):
+            tracker.set_comment(own, g('Key'), g('Text'))
+            print(f"commented on {own} (kind {g('Key')}): it is in test, so the defect is its own failure, no [Bug] (status kept: its next test run fails it)")
+            return 0
         _out(tracker.add_ask_bug(g('Parent', ''), g('Key'), g('Name'), '', [{'label': g('Key'), 'sig': sig, 'md': g('Text'), 'group': ''}],
                                  g('List', ''), g('Assignee', ''), g('Priority') or '2'))
     elif v == 'scope':
