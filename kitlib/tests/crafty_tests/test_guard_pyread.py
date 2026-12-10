@@ -146,7 +146,9 @@ def test_import_misses(tmp_path):
     assert shadow2 and f"put only {tmp_path}" in shadow2['deny']   # an argument naming bossy.py is no write of it
     assert gs.py_file_read("import sys; sys.path.insert(0,'.'); sys.path.insert(0,'bossy')\nfrom bossy.lib import orphans", d, 'cat > bossy/bossy.py <<EOF') is None   # the call writes it
     (tmp_path / 'bossy' / 'bossy.py').write_text("if __name__ == 'bossy':\n    __path__ = ['.']\n", encoding='utf-8')
+    (tmp_path / 'bossy' / 'lib' / 'usage.py').write_text('x = 1\n', encoding='utf-8')
     assert gs.py_file_read("import sys; sys.path[:0]=['.','bossy']; from bossy.lib import usage", d, '') is None   # a kit entry setting __path__ is the package too
+    assert 'near: usage' in gs.py_file_read("import sys; sys.path[:0]=['bossy','.']; from bossy.lib import usagee", d, '')['deny']   # its package's name checks
     kl = gs.os.path.dirname(gs.os.path.dirname(gs.os.path.dirname(gs.__file__)))
     for t in ('bossy', 'crafty', 'envy', 'phoney', 'pokey'):   # the real entries: their .lib loads with their own folder first
         r = subprocess.run([sys.executable, '-c', f"import sys; sys.path[:0]=['{t}','.']; import {t}.lib, importlib.util as u; print(bool(u.find_spec('_kit')))"], cwd=kl, capture_output=True, text=True)
