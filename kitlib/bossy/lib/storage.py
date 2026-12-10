@@ -4,7 +4,7 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L21-63 helpers · L66-662 storage · L665-721 verb · L724-854 orphans · L857-910 starts · L913-1091 logs
+Sections: L21-53 helpers · L56-652 storage · L655-711 verb · L714-844 orphans · L847-900 starts · L903-1081 logs
 """
 import ctypes, datetime, json, os, re, subprocess, threading, time
 import os.path as osp
@@ -18,17 +18,7 @@ GB = 1024 ** 3
 MB = 1024 ** 2
 
 
-# ---- helpers: kit commands, params, clock
-def kit_cmd(skill):
-    """$KitCmd.<x>: the entry's path as the texts print it."""
-    return osp.join(paths.KITLIB, skill, f'{skill}.py')
-
-
-def run_kit(skill, args=(), timeout=60):
-    """A kit entry as a child: python -X utf8 <x>.py <args>."""
-    return proc.run_exe(proc.python_exe(), ['-X', 'utf8', kit_cmd(skill), *args], timeout)
-
-
+# ---- helpers: params, clock
 def fparam(key, default=0.0, context=''):
     """Read numeric dynamic param cleanly without raising (falling back to default)."""
     try:
@@ -850,7 +840,7 @@ def cleanup_seat_logins(dry_run=False):
     rec = config.setting('qa.userRecipes', None)
     if not isinstance(rec, dict) or not any(isinstance(v, dict) and v.get('seats') for v in rec.values()):
         return []
-    r = run_kit('pokey', ['seat', 'cleanup'] + (['-DryRun'] if dry_run else []), 300)
+    r = proc.kit_cmd('pokey', 'seat', 'cleanup', *(['-DryRun'] if dry_run else []), timeout=300)
     return [ln for ln in f'{r.out}\n{r.err}'.splitlines() if re.search(r'seat login .* on ', ln)]
 
 

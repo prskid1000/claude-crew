@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L24-54 helpers · L57-173 context · L176-302 workflows · L305-418 board · L421-517 status · L520-637 tracker ·
-  L640-754 QA · L757-797 decisions · L800-853 retro · L856-880 anomalies · L883-1034 sweep · L1037-1074 server ·
-  L1077-1193 heartbeat
+Sections: L24-50 helpers · L53-169 context · L172-298 workflows · L301-414 board · L417-513 status · L516-633 tracker ·
+  L636-750 QA · L753-793 decisions · L796-849 retro · L852-876 anomalies · L879-1030 sweep · L1033-1070 server ·
+  L1073-1189 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -48,10 +48,6 @@ def holder_alive(o):
     if not o or not o.get('holderPid'):
         return None
     return proc.pid_alive(o['holderPid'], o.get('holderStart') or None)
-
-
-def kit_script(skill):
-    return osp.join(paths.KITLIB, skill, f'{skill}.py')
 
 
 # ---- context: one sweep's flags, lines, state and budget
@@ -133,7 +129,7 @@ class Sweep:
     def background(self, name, skill, a):
         """Run a periodic check detached via supervise_report and return its last finished lines."""
         from crafty.lib import supervise_report as srep
-        return list(srep.background_call(name, kit_script(skill), list(a)) or [])
+        return list(srep.background_call(name, proc.kit_entry(skill), list(a)) or [])
 
     def __getitem__(self, key):
         """Mapping view for supervise_report sweep_call: deadline (naive local), cost (learned call seconds), and timedOut."""
@@ -145,7 +141,7 @@ class Sweep:
         from crafty.lib import supervise_report as srep
         call = srep.sweep_call
         mode = srep.sweep_mode(list(a))
-        return list(call(self, ' '.join([osp.basename(kit_script(skill))] + list(a[:2])), kit_script(skill), list(a),
+        return list(call(self, ' '.join([osp.basename(proc.kit_entry(skill))] + list(a[:2])), proc.kit_entry(skill), list(a),
                          background=mode == 'background', detached=mode == 'detached') or [])
 
 
@@ -552,7 +548,7 @@ def _owner_of(sw, repo, iid):
 
 def track_flag(sw, l):
     """Translate a track run output line into a supervise ACT/WATCH/INFO flag."""
-    dev = kit_script('crafty')
+    dev = proc.kit_entry('crafty')
     for rx, lvl, pre, act in TRACK_RULES:
         if re.match(rx, l):
             sw.flag(lvl, f'{pre or ""}{l}', act.format(dev=dev))
@@ -594,7 +590,7 @@ def sec_tracker_checks(sw):
         if (sw.now - ts(g.get('beat'))) / 3600 >= 2 and g.get('agent') not in live_n:
             mark_left(g)
     if sw.pct >= int(param('supervise.ramCleanupPct', 85)):
-        r = proc.run_exe(sys.executable, ['-X', 'utf8', kit_script('bossy'), 'cleanup'], timeout=max(60, min(120, sw.left())))   # a fixed 120 s past the deadline made a 359 s sweep
+        r = proc.kit_cmd('bossy', 'cleanup', timeout=max(60, min(120, sw.left())))   # a fixed 120 s past the deadline made a 359 s sweep
         if r.timed_out:
             sw.flag('WATCH', f'RAM {sw.pct}%: bossy.py cleanup timed out', 'Run bossy.py cleanup by hand; a repeat: the calls log "cleanup" lines.')
         for l in r.out.splitlines()[:1]:
@@ -669,7 +665,7 @@ def sec_qa_bugs(sw):
             open_runs[par] = f'{osp.basename(rd)} ({left} item(s) left)'
     from _kit import tracker
     subs_of, is_bug = gates.qa_bug_subtasks, task_items.bug_task
-    orch = kit_script('bossy')
+    orch = proc.kit_entry('bossy')
     for par in parents:
         if not sw.within('QA bug tasks'):
             break
@@ -694,7 +690,7 @@ def route_failed(sw, ids, route=None):
               if l.get('run') and not (l.get('completed') or l.get('paused') or l.get('stopped')) and not util.active_pause(str(l['run']))
               and osp.isfile(osp.join(paths.kit_path('waves'), f"{l['run']}.json"))   # track route needs the run's wave
               and isinstance(l.get('args'), dict) and l['args'].get('brief') and osp.isfile(str(l['args']['brief']))]
-    route = route or (lambda i, run: proc.run_exe(sys.executable, ['-X', 'utf8', kit_script('bossy'), 'track', 'route', '-From', i, '-To', run], timeout=min(120, max(10, sw.left()))))
+    route = route or (lambda i, run: proc.kit_cmd('bossy', 'track', 'route', '-From', i, '-To', run, timeout=min(120, max(10, sw.left()))))
     out = []
     for i in ids:
         rx = re.compile(rf'(?<![\w-]){re.escape(tag + str(i))}(?![\w-])', re.I)
@@ -746,7 +742,7 @@ def sec_failed_testing(sw):
     routed = route_failed(sw, live_ids) if sw.auto_fix else []
     back = [f'{i} ({ft[i]})' for i in live_ids if i not in routed]
     if back:
-        orch = kit_script('bossy')
+        orch = proc.kit_entry('bossy')
         sw.flag('ACT', f"{len(back)} task(s) failed testing, back to the dev flow, no fix MR linked: {'; '.join(back)}",
                 f"Fixed in another task's or run's wave: python -X utf8 {orch} track route -From <id> -To <task | run> [-Items <check ids>] [-Mrs <its fix MRs>], or python -X utf8 {orch} track add -Task <id> -Mrs <fix MRs>; not fixed yet: ONE /buildy mode 'bugfix' for all: python -X utf8 {orch} bugbrief -Task <id> -Agent B-<code> -Repos <repos> -Mandate '<owner words>' per task (reproduce locally first), then launch.",
                 kind='FAILED TESTING', who=', '.join(b.split(' ')[0] for b in back), problem=f"no fix MR linked: {'; '.join(back)}", ackNeeds='ref')
@@ -767,7 +763,7 @@ def pending_decisions():
 def sec_decisions(sw):
     """Surface pending ENV-FIX and coordinator decisions as ACT or INFO flags."""
     pd = sorted(pending_decisions(), key=lambda d: ts(d.get('at')))
-    orch = kit_script('bossy')
+    orch = proc.kit_entry('bossy')
     for d in (d for d in pd if d.get('kind') == 'envfix'):
         mins = f"{int((sw.now - ts(d.get('at'))) / 60)} min"
         sw.flag('ACT', f"ENV-FIX {d.get('id')} waiting {mins} ({d.get('run')}/{d.get('agent')}, item {d.get('item')}): {d.get('question')}",

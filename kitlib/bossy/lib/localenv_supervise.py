@@ -12,7 +12,7 @@ import os.path as osp
 
 from _kit import config, jsonio, log, paths, proc
 from bossy.lib import util
-from bossy.lib.storage import fparam, kit_cmd, run_kit, stamp
+from bossy.lib.storage import fparam, stamp
 
 MB = 1024 ** 2
 
@@ -36,7 +36,7 @@ def _within(sw, name):
 
 
 def _local():
-    return kit_cmd('envy')
+    return proc.kit_entry('envy')
 
 
 def _has_local():
@@ -199,14 +199,14 @@ def pause_local_env():
     """Stop local environments during a pause sweep."""
     if not _has_local():
         return []
-    st = run_kit('envy', ['status', '-Json'], 60)
+    st = proc.kit_cmd('envy', 'status', '-Json', timeout=60)
     out = []
     for ev in _json_list(st.out):
         live = {s for h in (ev.get('leases') or []) + (ev.get('holds') or []) if h and h.get('graceLeft') is None for s in (h.get('services') or [])}
         idle = [s['service'] for s in (ev.get('services') or []) if s.get('state') == 'up' and s.get('service') not in live]
         if not idle:
             continue
-        dn = run_kit('envy', ['down', '-Env', ev['env'], '-Services', ','.join(idle)], 180)
+        dn = proc.kit_cmd('envy', 'down', '-Env', ev['env'], '-Services', ','.join(idle), timeout=180)
         out.append(f"local env {ev['env']}: " + (f"stopping {', '.join(idle)} FAILED: {dn.out}" if dn.code else f"stopped {', '.join(idle)} (no live holder)"))
     return out
 
@@ -266,7 +266,7 @@ def spike_flag(lg, envs, auto_fix=False, known=(), sw=None):
             tried[lg['path']] = stamp()
             with open(rf, 'w', encoding='utf-8') as fh:
                 fh.write(json.dumps(tried, indent=2))
-            r = run_kit('envy', ['restart', '-Env', ev['env'], '-Services', svc, '-Agent', 'supervise'], min(120.0, _left(sw)))
+            r = proc.kit_cmd('envy', 'restart', '-Env', ev['env'], '-Services', svc, '-Agent', 'supervise', timeout=min(120.0, _left(sw)))
             return {'level': 'ACT' if r.code else 'INFO',
                     'what': f"{'ERROR SPIKE' if r.code else 'auto-fixed'}: {where} failed to start while {lg['dep']} was down; it is up now: restarted once" + (f' - FAILED: {str(r.out).strip()}' if r.code else ''),
                     'action': f"python -X utf8 {_local()} logs -Env {ev['env']} -Service {svc}"}
@@ -350,7 +350,7 @@ def read_env_status(sw=None):
     if r and r.get('out'):
         return proc.ExeResult(0, r['out'], '')
     if not r or not r.get('h'):
-        return run_kit('envy', ['status', '-Json'], min(30.0, _left(sw)))
+        return proc.kit_cmd('envy', 'status', '-Json', timeout=min(30.0, _left(sw)))
     h = r['h']
     try:
         out, err = h.communicate(timeout=min(30.0, _left(sw)))
@@ -394,7 +394,7 @@ def dep_source_flags():
 def _background(name, skill, a):
     """Invoke-KitBackground (crafty supervise-report): the last finished run's lines, a fresh run behind; [] until it is ported."""
     from crafty.lib import supervise_report
-    return [str(x) for x in (supervise_report.background_call(name, kit_cmd(skill), a) or [])]
+    return [str(x) for x in (supervise_report.background_call(name, proc.kit_entry(skill), a) or [])]
 
 
 def _known(sw):
@@ -411,7 +411,7 @@ def mem_restarts(envs, sw, auto_fix, free_gb=None, restart=None):
         import psutil
         free_gb = psutil.virtual_memory().available / 2 ** 30
     keep = float(getattr(sw, 'keep_free', 0) or config.setting('gate.keepFreeGB', 6) or 6)   # sec_memory did not run: the gate's floor
-    restart = restart or (lambda env, svc: run_kit('envy', ['restart', '-Env', env, '-Services', svc, '-Agent', 'supervise'], min(120.0, _left(sw))))
+    restart = restart or (lambda env, svc: proc.kit_cmd('envy', 'restart', '-Env', env, '-Services', svc, '-Agent', 'supervise', timeout=min(120.0, _left(sw))))
     rf = osp.join(paths.kit_path('cache', create=True), 'localenv-retries.json')
     tried = jsonio.read_json(rf)
     tried = tried if isinstance(tried, dict) else {}
@@ -487,7 +487,7 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
         for s in (s for s in ev.get('services') or [] if s.get('waitMin') is not None and int(s['waitMin']) >= stuck_min):
             ls = ', '.join(x for x in (l.get('agent') for l in ev.get('leases') or []) if x)
             out.append(_watch(f"START WAITS: {e} {s['service']} {s.get('state')} for {s['waitMin']} min; leases: {ls}",
-                              f"free RAM: python -X utf8 {kit_cmd('bossy')} cleanup (idle services, browsers), stop idle lanes; python -X utf8 {_local()} status -Env {e}"))
+                              f"free RAM: python -X utf8 {proc.kit_entry('bossy')} cleanup (idle services, browsers), stop idle lanes; python -X utf8 {_local()} status -Env {e}"))
         for s in (s for s in ev.get('services') or [] if int(s.get('restarts30') or 0) > 2):
             out.append(_watch(f"RESTART LOOP: {e} {s['service']} restarted {s['restarts30']} times in 30 min", f"evidence envy.py logs -Env {e} -Service {s['service']}"))
         tr = ev.get('train')
@@ -536,7 +536,7 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
                       and b.get('beat') and _at(b['beat']) and _at(b['beat']) > now - datetime.timedelta(minutes=bm))
         if mp_n >= mp_max:
             out.append(_watch(f'MEMORY PRESSURE: {mp_n} lane service stop(s) under memory pressure in 60 min (localEnv.pressureStopsPerHour {mp_max}), {mp_live} devy / checky agent(s) live',
-                              f"Start no new run, agent or lane until it clears (agent cap now: {max(1, mp_live - 1)}); free RAM: python -X utf8 {kit_cmd('bossy')} cleanup"))
+                              f"Start no new run, agent or lane until it clears (agent cap now: {max(1, mp_live - 1)}); free RAM: python -X utf8 {proc.kit_entry('bossy')} cleanup"))
     # no large writes (owner 2026-11-18): a schema grown past data.maxRows / data.maxMB since its baseline -> WATCH (sizes: a background
     # envy sql -Query schemaSizes; rows may be estimates, so a row flag also needs 1 MB more)
     dc_rows, dc_mb, dc_base_h, dc_at = fparam('data.maxRows', 10000), fparam('data.maxMB'), fparam('localEnv.dataBaselineHours', 24), stamp(now)
