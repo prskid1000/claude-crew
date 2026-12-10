@@ -5,7 +5,7 @@ Heavy tier only (write_supervise_html); incremental: a per-transcript cache keye
 No message bodies kept: titles (the transcript's ai-title, else the first owner prompt) cut to 80 chars.
 Usage: from bossy.lib import session_history as sh; sh.history(now[, dirs, starts]) -> {at, days, sessions, totals}
 Exit codes: none (library).
-Sections: L15-351 parse · L354-473 rows"""
+Sections: L15-351 parse · L354-475 rows"""
 import datetime, glob, json, os, re, shlex
 import os.path as osp
 
@@ -444,11 +444,13 @@ def history(now=None, dirs=None, starts=None, cache_file=None, days=14, budget=S
     every = sorted(files, key=unread) + sorted((a for v in subs.values() for a in v), key=unread)   # sessions (Trends) before agents
     if not cache or any((r or {}).get('v') != V for r in cache.values()):
         budget = 10 ** 12   # a version bump re-reads every transcript: one go (~20 s once), so the map never shows half-read hours for ~10 sweeps
-    left, out, keep, agents = [budget], [], {}, []
+    left, out, keep, agents, moved = [budget], [], {}, [], False
     for f in every:
+        was = tuple((cache.get(f) or {}).get(k) for k in ('off', 'size', 'mt'))   # scan_file advances the cached rec in place
         rec = scan_file(f, cache.get(f), left, gap, now.timestamp())
         if rec:   # None: the file went between glob and read
             keep[f] = rec
+            moved = moved or tuple(rec.get(k) for k in ('off', 'size', 'mt')) != was
     cpu = jsonio.read_json(osp.join(osp.dirname(cf), 'shell-cpu.json'), {})   # cpu_file() beside the cache
     if isinstance(cpu, dict) and cpu:
         merge_cpu(keep.values(), cpu)
@@ -461,7 +463,7 @@ def history(now=None, dirs=None, starts=None, cache_file=None, days=14, budget=S
                 out[-1].update(kind='heartbeat', title='heartbeat (a scheduled task fired in a new session)')
         agents += [agent_row(a, keep[a]) for a in subs.get(f, ()) if a in keep and keep[a]['lt'] >= a_cut]
     fresh = budget < 10 ** 12 and left[0] > 0 and osp.isfile(cf) and datetime.datetime.now().timestamp() - osp.getmtime(cf) < CACHE_WRITE_SEC   # a full re-read is always kept
-    if keep != cache and not fresh:   # disk writes: an unchanged or recently written cache is not rewritten
+    if (moved or set(keep) != set(cache)) and not fresh:   # disk writes: an unchanged or recently written cache is not rewritten
         jsonio.write_atomic(cf, json.dumps(keep, separators=(',', ':')))
     out.sort(key=lambda s: s['last'], reverse=True)
     dk = [(now - datetime.timedelta(days=i)).strftime('%Y-%m-%d') for i in range(days - 1, -1, -1)]

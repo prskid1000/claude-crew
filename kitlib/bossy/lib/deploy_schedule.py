@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L13-93 timing · L96-189 shape · L192-246 migrations · L249-395 schedule · L398-548 watch"""
+Sections: L13-93 timing · L96-189 shape · L192-246 migrations · L249-395 schedule · L398-560 watch"""
 import datetime, glob, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
@@ -396,6 +396,17 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
 
 
 # ---- watch: the saved schedule's started pipelines polled in one bounded loop
+def release(items, name):
+    """The items held behind `name` (and behind them) wait again: its deploy turned out live."""
+    free = [name]
+    while free:
+        n = free.pop()
+        for x in items:
+            if x.get('status') == 'held' and any(g.get('on') == n for g in _ls(x.get('gates'))):
+                x['status'] = 'pending'
+                free.append(x.get('name'))
+
+
 def mark_run(target, repo, started, ok):
     """deploy run (no CI run to poll, e.g. ssh) finished: its open schedule items (or one watch closed from its branch pipeline) take the run's own start, end and result; watch records the timing."""
     fs = sorted(glob.glob(osp.join(glob.escape(paths.kit_path('deploys', create=True)), 'schedule-*.json')), key=osp.getmtime, reverse=True)
@@ -410,9 +421,8 @@ def mark_run(target, repo, started, ok):
             for i in its:
                 i.pop('byPipeline', None)
                 i.update(status='success' if ok else 'failed', startedAt=started, finishedAt=util.now().astimezone().isoformat(), recorded=False, measured=True)
-                for x in _ls(doc.get('items')) if ok else []:   # its pipeline failed but the deploy is live: its held dependents wait again
-                    if x.get('status') == 'held' and any(g.get('on') == i.get('name') for g in _ls(x.get('gates'))):
-                        x['status'] = 'pending'
+                if ok:   # its pipeline failed but the deploy is live: what it held waits again
+                    release(_ls(doc.get('items')), i.get('name'))
             if its:
                 jsonio.write_atomic(f, json.dumps(doc, separators=(',', ':'), default=str))
                 return
@@ -535,6 +545,8 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
                 mine.update(d)
                 if ran:
                     mine.pop('byPipeline', None)
+                    if mine.get('status') == 'success':   # the live run frees what this watch held on its pipeline
+                        release(doc['items'], mine.get('name'))
         jsonio.write_atomic(f, json.dumps(doc, separators=(',', ':'), default=str))
     cnt = {}
     for x in doc['items']:

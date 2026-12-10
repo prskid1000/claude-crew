@@ -180,11 +180,20 @@ def test_ssh_deploy_run_times_itself(kit_env, monkeypatch):
     assert [(i['status'], i['startedAt'], i['recorded']) for i in jsonio.read_json(f)['items']] == [('failed', '2026-12-10T10:06:00+05:30', False)]
     # a failed pipeline, a live ssh deploy: the run's success wins and its held dependent waits again; a pipeline row 6 h+ old is never matched
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'mc', 'repo': 'mc', 'status': 'failed', 'byPipeline': True, 'finishedAt': '2026-12-10T10:05:00+05:30'},
-                                                                    {**it, 'name': 'web', 'repo': 'web', 'status': 'held', 'gates': [{'on': 'mc', 'kind': 'live'}]}]}))
+                                                                    {**it, 'name': 'web', 'repo': 'web', 'status': 'held', 'gates': [{'on': 'mc', 'kind': 'live'}]},
+                                                                    {**it, 'name': 'app', 'repo': 'app', 'status': 'held', 'gates': [{'on': 'web', 'kind': 'live'}]}]}))
     ds.mark_run('env-s', 'mc', '2026-12-10T20:00:00+05:30', True)
-    assert [i['status'] for i in jsonio.read_json(f)['items']] == ['failed', 'held']
+    assert [i['status'] for i in jsonio.read_json(f)['items']] == ['failed', 'held', 'held']
     ds.mark_run('env-s', 'mc', '2026-12-10T10:06:00+05:30', True)
-    assert [i['status'] for i in jsonio.read_json(f)['items']] == ['success', 'pending']
+    assert [i['status'] for i in jsonio.read_json(f)['items']] == ['success', 'pending', 'pending']
+    # the run ends while watch polls: its result on disk wins over the failed pipeline watch holds in memory
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'mc', 'repo': 'mc', 'sha': 'abc123'},
+                                                                    {**it, 'name': 'web', 'repo': 'web', 'status': 'pending', 'gates': [{'on': 'mc', 'kind': 'live'}]}]}))
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: ds.mark_run('env-s', 'mc', '2026-12-10T10:06:00+05:30', True) or
+                        [{'sha': 'abc123', 'status': 'failed', 'updated_at': '2026-12-10T10:05:00+05:30'}])
+    ds.watch(['env-s'], [], [], 0)
+    got_items = jsonio.read_json(f)['items']
+    assert [i['status'] for i in got_items] == ['success', 'pending'] and 'byPipeline' not in got_items[0]
     rows = [{'event': 'timing', 'repo': 'py', 'target': 'env-s', 'status': 'success', 'sha': str(n), 'totalMin': t, **m} for n, (t, m) in enumerate(
         [(3.2, {'measured': True}), (7679.4, {}), (22.7, {'measured': False})])]
     monkeypatch.setattr(log, 'read_log', lambda names, since: rows)
