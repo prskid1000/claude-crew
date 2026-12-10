@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L24-72 helpers · L75-115 deps · L118-405 verb · L408-520 remove
+Sections: L24-85 helpers · L88-128 deps · L131-424 verb · L427-539 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -28,6 +28,19 @@ def _git(d, *a, timeout=120):
 
 def _out(r):
     return (r.out or '').strip()
+
+
+def reformat_hunks(d, rev='HEAD'):
+    """rev's whitespace-only hunks (a formatter's, e.g. lint-staged prettier on whole files) -> (count, real hunks, {file: count})."""
+    def hunks(*w):
+        per, f = {}, ''
+        for ln in (_git(d, '-c', 'core.quotepath=false', 'diff', '-U0', *w, f'{rev}^', rev).out or '').splitlines():
+            f = ln[6:] if ln.startswith('+++ b/') else f
+            per[f] = per.get(f, 0) + ln.startswith('@@')
+        return per
+    alls, real = hunks(), hunks('-w', '--ignore-blank-lines')
+    ws = {f: n - real.get(f, 0) for f, n in alls.items() if n > real.get(f, 0)}
+    return sum(ws.values()), sum(real.values()), ws
 
 
 def _echo(r):
@@ -359,6 +372,12 @@ def _commit(o):
     set_commit_env()   # the process exits after the commit
     r = git(d, *c, 'commit', '-m', msg, *(['--allow-empty'] if o.allow_empty else []), timeout=600)   # a deploy MR on a branch equal to its target
     _echo(r)
+    if not r.code and not is_merge and not is_kit:   # tidy-26: lint-staged prettier added ~60 reformat-only hunks to test files
+        n_ws, n_real, ws = reformat_hunks(d)
+        if n_ws > n_real:
+            top = ', '.join(f'{f} ({n})' for f, n in sorted(ws.items(), key=lambda x: -x[1])[:6])
+            print(f'WARNING: commit: {n_ws} whitespace-only hunk(s) outnumber the {n_real} real one(s) (a formatter on whole files, e.g. lint-staged '
+                  f'prettier): {top}; review noise: format only the lines the task touched, revert the rest in the next commit', file=sys.stderr)
     if stage and not r.code:   # tidy-23: a named new file stayed out unnoticed
         out = P._lines(_git(d, '-c', 'core.quotepath=false', 'status', '--porcelain', '--ignored', '--', *stage, *skip))
         named = {x.replace('\\', '/').strip('/') for x in stage}

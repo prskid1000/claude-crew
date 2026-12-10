@@ -42,7 +42,7 @@ async function personGate(a, r, ph) {
   if (!id) return { held: `${ph}:person: the ask failed` }
   decisions.push({ agent: a.id, item: mrs, decisionId: id, question: `${ph}:person` })
   say(a, `${ph}:person: waits for ${id}`)
-  const w = (await waitAnswer(id, `person-${ph}:${a.id}`, WAIT_SLICES)) || ''
+  const w = (await waitAnswer(id, `person-${ph}:${a.id}`, ASK_SLICES)) || ''
   if (PERSON_OK(w)) return { rep: r }
   if (!/ANSWERED \S+:\s*\S/i.test(w)) return { held: `${ph}:person ${id}: ${WAIT_STOP.get(id) || 'no answer within the wait'}` }
   if (round >= stepOf('steps.buildy.fix.rounds', a, 2) || !(await gate('Fix'))) return { held: `${ph}:person ${id}: changes asked after ${round} fix round(s): a person finishes it` }
@@ -76,7 +76,7 @@ ${ds.map((d) => `- ${d.finding}: ${of(d).problem} | devy: ${d.evidence}`).join('
   if (id) { decisions.push({ agent: a.id, item: d.finding, decisionId: id, question: q }); decided.set(d.finding, id) }
  }
  await Promise.all([...decided].filter(([k, v]) => ds.some((d) => d.finding === k) && !['A', 'B'].includes(v)).map(async ([k, id]) => {
-  const w = (await waitAnswer(id, `dispute-wait:${a.id}`, WAIT_SLICES)) || '', ch = (PICKED(w, 'A|devy') && 'A') || (PICKED(w, 'B|revy') && 'B')
+  const w = (await waitAnswer(id, `dispute-wait:${a.id}`, ASK_SLICES)) || '', ch = (PICKED(w, 'A|devy') && 'A') || (PICKED(w, 'B|revy') && 'B')
   if (ch) decided.set(k, ch)
   else if (/ANSWERED \S+:\s*\S/i.test(w)) { decided.set(k, 'B'); said.set(k, w.replace(/^[\s\S]*?ANSWERED \S+:\s*/i, '').trim()) }
  }))

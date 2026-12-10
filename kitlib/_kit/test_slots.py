@@ -2,13 +2,13 @@
 (agents', the land train's, the idle run's); one xdist worker per slot. A slot <root>/<n>/ holds the worker's kit copies (kit/, module/)
 and a git checkout (git/.claude + git/origin.git + one linked worktree), reset to the tree under test (conftest.py slot_git).
 Leases: <root>/<n>.json = leases.new_lease + {slot, kind, tree, kit, branch}; live while the runner pid lives, then freed after
-idle.graceMinutes (leases.update_lease). A run's leases also stand in the gate ledger (crafty.py check counts them, SLOT_GB each).
+idle.graceMinutes (leases.update_lease), at once when its branch acquires again. A run's leases also stand in the gate ledger (crafty.py check counts them, SLOT_GB each).
 Order (one pool.lock holder decides): 1. the train (kind train; a land conductor's train_hold) is served first, from every free slot;
 2. agent and idle runs wait while a train runs or waits, then go oldest first; together they hold at most slots - 1 (one slot stays
 free for the train, so it never waits behind them; a train waits only for its own earlier run). A wide run (idle) also waits for no
 other agent lease. Queued past wait_minutes -> None (kit_tests.py QUEUED-SKIP).
 Usage: import from kit_tests.py, bossy supervise / dashboard / cleanup (no CLI). Exit codes: none (library).
-Sections: L23-50 pool · L53-179 lease · L182-245 show and prune"""
+Sections: L23-50 pool · L53-185 lease · L188-251 show and prune"""
 import contextlib, json, os, re, time
 import os.path as osp
 
@@ -59,8 +59,9 @@ def _live(o):
     return ok
 
 
-def held(rt=None, write=True):
-    """{slot: lease} of the live leases; a dead one past its grace is removed (logged), a dying one keeps its grace count.
+def held(rt=None, write=True, branch=''):
+    """{slot: lease} of the live leases; a dead one past its grace is removed (logged), a dying one keeps its grace count;
+    branch (an acquiring run's): that branch's dead runner's lease goes at once (a stopped run of the same branch).
     write=False (a reader without pool.lock: dashboard, board show): nothing removed or rewritten."""
     rt, out = rt or root(), {}
     for n in range(1, 100):
@@ -71,6 +72,11 @@ def held(rt=None, write=True):
                 break
             continue
         g0 = o.get('graceLeft')
+        if write and branch not in ('', 'HEAD') and o.get('branch') == branch and not pid_alive(o.get('pid'), o.get('pidStart')):
+            with contextlib.suppress(OSError):
+                os.remove(f)
+            leases.write_lease_log('release', 'test-slot', str(n), o, 'reclaim: the same branch acquires, its runner stopped')
+            continue
         if _live(o):
             out[n] = o
             if write and o.get('graceLeft') != g0:
@@ -130,7 +136,7 @@ def acquire(kind, want, tree='', kit='', wait_minutes=60.0, say=print, rt=None, 
     try:
         while True:   # write-ok: a waiting tick writes only a dying lease's grace change; a grant writes once and returns
             with locked(osp.join(rt, 'pool')):
-                live = held(rt)
+                live = held(rt, branch=branch)
                 take = _grant(me, live, _queue(rt), n)
                 if take:
                     for s in take:

@@ -135,6 +135,10 @@ def test_wt_commit_paths(module_kit, outer):
     assert gc == 0 and git(o, 'show', '--name-only', '--format=', 'HEAD').stdout.strip() == 'g1.txt'
     assert re.search(r'\?\? g2\.txt', git(o, 'status', '--porcelain', 'g2.txt').stdout)
     wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'chore: group two', '-Paths', 'g2.txt')
+    (o / 'g1.txt').write_text('g1  \n')
+    (o / 'g2.txt').write_text('g2 \n')
+    fmt = wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'chore: reformat', '-Paths', 'g1.txt,g2.txt')   # a formatter's whole-file hunks warn
+    assert fmt.returncode == 0 and '2 whitespace-only hunk(s) outnumber the 0 real one(s)' in fmt.stderr
 
 
 def test_wt_commit_secret_and_env(module_kit, outer):

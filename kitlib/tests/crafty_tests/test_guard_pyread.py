@@ -307,7 +307,7 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     rw = run('timeout 100 python -X utf8 a.py')
     assert rw['rewrite'] == 'PYTHONUNBUFFERED=1 timeout 100 python -X utf8 a.py' and run('timeout 9 python -u a.py') is None
     pipe = 'python -X utf8 kitbag.py flow --json 2>&1 | python -X utf8 -c "import sys,json;d=json.load(sys.stdin);print(d)"'
-    assert 'script-fault json-stderr' in run(pipe) and '2>/dev/null' in run(pipe)
+    assert 'script-fault json-stderr' in run(pipe) and 'i.e. 2>/dev/null | python -X utf8 -c' in run(pipe)   # the rewritten pipe, not a hint
     assert run(pipe.replace('2>&1', '2>/dev/null')) is None
 
 

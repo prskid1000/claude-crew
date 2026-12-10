@@ -75,7 +75,7 @@ class _FileRules:
         sd = re.escape(self.state_dir)
         task_rx = r'''(?i)(^|[\\/\s'"])''' + sd + r'''[\\/]tasks[\\/][^\\/\s'"]+\.json'''
         task_why = (f"kit guard: task state is written by its verbs, never by hand: a stale field: python -X utf8 {K.replace(chr(92), '/')}/devtools.py "
-                    'cases clear <task> <id|-> --field <f> (--undo restores); results: cases result / add --replace (rule state-edit)')
+                    'cases clear <task> <id|-> --field <f> (--undo restores); a row: cases drop <task> <id>; results: cases result / add --replace (rule state-edit)')
         if self.tool.lower() in ('edit', 'write', 'multiedit', 'notebookedit'):
             for e in edits_s:
                 if e and re.search(task_rx, f' {e}'):

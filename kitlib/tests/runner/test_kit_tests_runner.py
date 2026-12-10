@@ -454,6 +454,8 @@ def test_test_slot_of_a_dead_runner_is_freed_after_the_grace(tmp_path, monkeypat
     o = json.loads((tmp_path / 'slots' / '1.json').read_text())
     (tmp_path / 'slots' / '1.json').write_text(json.dumps({**o, 'seen': '2020-01-01T00:00:00.000Z'}), encoding='utf-8')   # first seen dead long ago
     assert test_slots.held(rt) == {} and not (tmp_path / 'slots' / '1.json').exists()
+    (tmp_path / 'slots' / '1.json').write_text(json.dumps({**dead, 'branch': 'kit/x'}), encoding='utf-8')
+    assert 1 in test_slots.held(rt, branch='kit/y') and test_slots.held(rt, branch='kit/x') == {}   # its own branch acquiring: freed at once
 
 
 @pytest.mark.parametrize('me,live,waiting,want', [

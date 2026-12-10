@@ -54,7 +54,8 @@ if (!A.mandate || !A.mandate.length) log('WARNING: no args.mandate (owner words)
 const RUN = A.run || 'buildy-' + (A.brief.split(/[\\/]/).pop().toLowerCase().replace(/\.md$/, '').match(/[a-z0-9]+/g) || ['wave']).slice(0, 3).join('-')
 let LEARN = A.learn === undefined ? true : A.learn
 const PHASED = A.phases !== false && MODE !== 'resume'
-let WAIT_SLICES = 34, ENV_FIX_CYCLES = 2
+// 9 min pipes slices; 4 min decide wait slices (its default, inside guard.warmSec)
+let WAIT_SLICES = 34, ASK_SLICES = 75, ENV_FIX_CYCLES = 2
 let HOLD = [], HOLD_NOTE = ''
 const hold = (h) => { HOLD = [...HOLD, ...(h === true ? ['*'] : [].concat(h || []))]
  HOLD_NOTE = HOLD.length ? `\nMERGE HOLD: never merge or schedule MRs in ${HOLD.includes('*') ? 'ANY repo' : HOLD.join(', ')} (a person merges): open, merged=false, "held for approval".` : '' }; hold(A.holdMerge)
@@ -153,7 +154,7 @@ function takeConfig(out) {
  CFG.roles = c.roles || {}; CFG.serial = ls(c.serial)
  CFG.local = c.local || {}; CFG.humanDoc = c.humanDoc; CFG.localWaiverRule = c.localWaiverRule; if (c.runOn) RUNON = c.runOn
  hold(c.holdMerge); CFG.steps = c.steps || {}
- WAIT_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300) / 9); ENV_FIX_CYCLES = stepOf('ask.envFixCycles', null, 2)
+ WAIT_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300) / 9); ASK_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300) / 4); ENV_FIX_CYCLES = stepOf('ask.envFixCycles', null, 2)
  const rl = [ov.relaunchTries, c.relaunchTries].find(Number.isFinite); if (rl !== undefined) RELAUNCH = Math.max(0, Math.min(5, Math.round(rl)))
  if (A.learn === undefined) LEARN = { on: true, off: false, auto: 'auto' }[stepOf('steps.buildy.learn', null, 'on')]
 }

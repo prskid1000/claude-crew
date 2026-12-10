@@ -2,7 +2,7 @@
 supervise / board. Transcript adapters: vendors/transcript_claude.py, vendors/transcript_none.py (adapters.load imports them;
 transcript_tail here is their reader). Times are naive local datetimes.
 Workflow folders are path strings. Each def names its old function.
-Sections: L17-60 times · L63-178 workflows · L181-271 files · L274-374 transcripts · L377-479 cells
+Sections: L17-60 times · L63-179 workflows · L182-272 files · L275-375 transcripts · L378-480 cells
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, fnmatch, glob, json, os, re, time
 import os.path as osp
@@ -125,10 +125,11 @@ def workflow_last_write(d):
 
 def recent_workflow_dirs(session='', hours=48, max_=12):
     """Return workflow run folders written within the trailing hours window (newest last)."""
-    cut = datetime.datetime.now() - datetime.timedelta(hours=hours)
+    from .params import num
+    cut, slack = datetime.datetime.now() - datetime.timedelta(hours=hours), datetime.timedelta(days=num('supervise.workflowDirSlackDays'))
     got = []
     for d in workflow_dirs(session):
-        if (_mtime(d) or cut) > cut - datetime.timedelta(days=7):
+        if (_mtime(d) or cut) > cut - slack:   # a folder's mtime lags its newest log append
             lw = workflow_last_write(d)
             if lw and lw > cut:
                 got.append((lw, d))

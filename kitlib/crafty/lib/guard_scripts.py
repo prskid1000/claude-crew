@@ -7,7 +7,7 @@ file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L28-432 helpers · L435-1190 json walk · L1193-1231 edits · L1234-1578 commands · L1580-1622 agent id ·
-  L1624-1674 reads · L1676-2242 base tools"""
+  L1624-1674 reads · L1676-2243 base tools"""
 import base64
 import glob
 import json
@@ -1540,7 +1540,7 @@ def check_script_faults(a, verb=None):
     if is_bash and (jp := re.search(r'2>&1\s*\|\s*(?:\S*[\\/])?(?:python[\d.]*|py)(?:\.exe)?\s[^|]*', body, re.I)) \
             and re.search(r'\bsys\.stdin', jp.group(0)) and re.search(r'\bjson\.(load|loads|JSONDecoder)\b', jp.group(0)) and 'except' not in jp.group(0):
         return ('kit guard: 2>&1 sends warnings and errors into the JSON this python reads from the pipe (JSONDecodeError): use 2>/dev/null, '
-                "or save it to a file and run kitbag.py shape <file> first; pokey.py api prints 'HTTP <status>' before the body: -Save <name> "
+                f"i.e. {re.sub(r'2>&1', '2>/dev/null', jp.group(0), count=1)[:120]}, or save it to a file and run kitbag.py shape <file> first; pokey.py api prints 'HTTP <status>' before the body: -Save <name> "
                 'writes it as {response: {body}} (script-fault json-stderr).')
     # killed waits, Git Bash /tmp (faults: decide wait under timeout, /tmp read by a Windows python)
     if (is_bash and re.search(r'\bdecide\s+wait\b', raw, re.I) and re.search(r'(^|[;&|(]\s*)timeout\s+\S+\s', raw, re.I)
@@ -2115,7 +2115,8 @@ def check_base_tools(a, verb=None):
                         'run_in_background, then Monitor with an until-loop and timeout_ms')
                 if p['timeout'] > _int('guard.fgTimeoutMaxSec'):
                     say('monitor', f"timeout {_num(p['timeout'])} s in the foreground (cap {_num(param('guard.fgTimeoutMaxSec'))} s: guard.fgTimeoutMaxSec)",
-                        base_tool('Monitor'), 'run_in_background, then Monitor (timeout_ms <= 270000, re-armed)')
+                        base_tool('Monitor'), f"timeout {_int('guard.fgTimeoutMaxSec')} (the cap, not a lower guess), or the same call with run_in_background "
+                        'true and no shell timeout, then Monitor (timeout_ms <= 270000, re-armed)')
                 if ((lf == 'tail' and [x for x in av if re.match(r'^-[a-zA-Z]*[fF]|^--follow', x)])
                         or (re.match(r'^(get-content|gc|cat|type)$', lf) and re.search(r'\s-Wait\b', p['text'], re.I))):
                     say('monitor', 'a followed log in the foreground never ends', base_tool('Monitor'), 'Monitor with tail -f <log> | grep --line-buffered <pattern>')
@@ -2223,7 +2224,7 @@ def check_base_tools(a, verb=None):
     tv = ti.get('timeout')
     if not bg and tv is not None and float(tv) > t_max * 1000 and not any_kit:
         say('timeout', f'a {round(float(tv) / 1000)} s foreground timeout (cap {t_max} s: guard.fgTimeoutMaxSec)', f"run_in_background + {base_tool('Monitor')}",
-            f'the same {tool} call with run_in_background true and no timeout, then wait for its exit notice (or Monitor timeout_ms 270000, re-armed); a kit '
+            f'timeout {t_max * 1000} (ms, the cap, not a lower guess) or none; longer: the same {tool} call with run_in_background true and no timeout, then wait for its exit notice (or Monitor timeout_ms 270000, re-armed); a kit '
             'wait (decide wait, envy.py wait) returns within 270 s: rerun it with no timeout')
     seg_max, c_max = _int('guard.chainMaxSegments'), _int('guard.cmdMaxChars')
     if seg_max and seg_n > seg_max:

@@ -269,7 +269,7 @@ def _last_wake():
         return None
     from .proc import run_exe
     q = "*[System[Provider[@Name='Microsoft-Windows-Power-Troubleshooter'] and (EventID=1)]]"
-    r = run_exe('wevtutil', ['qe', 'System', f'/q:{q}', '/c:1', '/rd:true', '/f:xml'], timeout=15)
+    r = run_exe('wevtutil', ['qe', 'System', f'/q:{q}', '/c:1', '/rd:true', '/f:xml'], timeout=num('params.wakeQuerySec'))
     m = re.search(r"SystemTime='([^']+)'", r.out or '') if r.code == 0 else None
     return _dt(re.sub(r'(\.\d{6})\d*', r'\1', m.group(1))) if m else None
 
@@ -499,7 +499,7 @@ def _learn_obs(st, o, now_, enq, respec):
         t = min(cur / f, need if need is not None else cur) if dn else max(cur * f, float(need or 0))
         lo, hi = clamp(sp, d)
         t = round(min(hi, max(lo, t)), 2)
-        e['hold'] = paths.kit_stamp('stored', _dt(st['cursor']) + dt.timedelta(days=7))
+        e['hold'] = paths.kit_stamp('stored', _dt(st['cursor']) + dt.timedelta(days=num('params.holdDays')))
         e['live'], e['fresh'] = True, 0
         if t != cur:
             e.update(rec=t, changed=st['cursor'], dir='down' if dn else 'up', why=f"failure: {r} at {_n(o.get('v'))}")
@@ -542,10 +542,10 @@ def _learn_eval(st, key, ctx, sp, now_, mode, shadow, enq, respec, flag):
             old = hit[-1].get('from') if hit else None
             e['rec'] = old
             e['why'] = f'rollback: failures {round(100 * ra)}% after the change vs {round(100 * rb)}% before'
-            e['frozen'] = paths.kit_stamp('stored', now_ + dt.timedelta(days=7))
+            e['frozen'] = paths.kit_stamp('stored', now_ + dt.timedelta(days=num('params.holdDays')))
             whys.append('rollback')
             c['min'] = min(1440.0, 4 * float(c.get('min') or 60))
-            flag('WATCH', f"param {key} [{ctx}] rolled back to {_n(old) if old is not None else f'default {_n(d)}'} ({e['why']}); frozen 7 d",
+            flag('WATCH', f"param {key} [{ctx}] rolled back to {_n(old) if old is not None else f'default {_n(d)}'} ({e['why']}); frozen {_n(num('params.holdDays'))} d",
                  'Nothing to do unless it repeats (bossy.py param history).')
     cur = float(e['rec']) if e.get('rec') is not None else d
     r = None if e.get('frozen') and _dt(e['frozen']) > now_ else rec(sp, win, cur, now_, e.get('changed'))
@@ -653,9 +653,9 @@ def learn(due=False, deadline=None, max_rows=1500):
         if due and _days(now_, _dt(st.get('lastPass'))) * 1440 < 15:
             _MEMO.clear()
             return flags
-        since = _dt(st['cursor']) if st.get('cursor') else now_ - dt.timedelta(days=30)
-        if st.get('cursor'):   # a pass: max_rows rows, none over 24 h old; the first 150 count
-            since = max(since, now_ - dt.timedelta(hours=24))
+        since = _dt(st['cursor']) if st.get('cursor') else now_ - dt.timedelta(days=num('params.firstPassDays'))
+        if st.get('cursor'):   # a pass: max_rows rows, none over params.passMaxAgeHours old; the first 150 count
+            since = max(since, now_ - dt.timedelta(hours=num('params.passMaxAgeHours')))
         rows = [o for o in read_log(['params'], since) if o.get('event') in ('obs', 'trig') and (_dt(o.get('at')) or since) > since]
         rows = sorted(rows[:max_rows], key=lambda o: _dt(o['at']))
         for n_row, o in enumerate(rows):
@@ -668,7 +668,7 @@ def learn(due=False, deadline=None, max_rows=1500):
                         enq(k, c, str(o.get('why') or ''))
                 continue
             _learn_obs(st, o, now_, enq, respec)
-        ev_dl = max(dl, dt.datetime.now().astimezone()) + dt.timedelta(seconds=3) if dl else None
+        ev_dl = max(dl, dt.datetime.now().astimezone()) + dt.timedelta(seconds=num('params.evalGraceSec')) if dl else None
         kcs = [(k, c, st['byKey'][k][c].get('evalAt')) for k in st['byKey'] for c in st['byKey'][k]]
         for key, ctx, _at in sorted(kcs, key=lambda x: (1, _dt(x[2])) if x[2] else (0, dt.datetime.min.replace(tzinfo=dt.timezone.utc))):   # oldest first
             if ev_dl and dt.datetime.now().astimezone() > ev_dl:

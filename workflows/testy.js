@@ -97,7 +97,7 @@ function takeSteps(c) {
  if (R.verify === undefined) VERIFY = sv('steps.testy.verify', 'on') !== 'off'
  if (R.learn === undefined) LEARN = { on: true, off: false, auto: 'auto' }[sv('steps.testy.learn', 'on')]
  if (!Number.isFinite(R.envFixCycles)) ENV_FIX_CYCLES = sv('ask.envFixCycles', 2)
- if (!Number.isFinite(R.envFixWaitMinutes)) ENV_FIX_TRIES = Math.max(1, Math.ceil(sv('ask.waitMinutes', 300) / 9))
+ if (!Number.isFinite(R.envFixWaitMinutes)) ENV_FIX_TRIES = Math.max(1, Math.ceil(sv('ask.waitMinutes', 300) / 4))
  AUDIT = sv('steps.testy.noteAudit', 'on') !== 'off'; STRONG = MT.retest !== '' && sv('steps.testy.strongRetry', 'on') !== 'off'   // models.retest '' = off; inherit = the session model
 }
 // ---- record-args: the launch record (a resume needs it byte-exact)
@@ -177,7 +177,7 @@ let VERIFY = R.verify !== false, LEARN = R.learn === undefined ? true : R.learn,
 // local items: we own the env, so NOT_TESTED is never final
 const LOCALENV = (it) => (it && it.localEnv) || R.localEnv || ''
 let ENV_FIX_CYCLES = Number.isFinite(R.envFixCycles) ? R.envFixCycles : 2
-let ENV_FIX_TRIES = Math.max(1, Math.ceil((Number.isFinite(R.envFixWaitMinutes) ? R.envFixWaitMinutes : 300) / 9))   // 9 min slices: the tool timeout is 10
+let ENV_FIX_TRIES = Math.max(1, Math.ceil((Number.isFinite(R.envFixWaitMinutes) ? R.envFixWaitMinutes : 300) / 4))   // 4 min slices: decide wait's default, inside guard.warmSec
 const RUNNAME = String(R.runDir).split(/[\\/]/).filter(Boolean).pop() || 'qa-run'
 // ---- prompts: seats, models, schemas
 // pokey.py seat: parallel counts are caps; free memory sets concurrency
@@ -509,7 +509,7 @@ async function runItem(it, idx, L) {
   say(it, `ENV-FIX ${id} (cycle ${cyc}/${ENV_FIX_CYCLES}) -> the coordinator: ${open.map((c) => c.id).join(', ')}`)
   let ans = null, w = { output: 'PENDING ' }
   for (let t = 0; t < ENV_FIX_TRIES && !ans && /PENDING /.test(w.output); t++) {
-   w = (await runStep(`${PY} ${ORCH} decide wait -Id ${id} -MaxMinutes 9`, `envfix-wait:${it.code}`, 'Verify', { ok: 'when it prints ANSWERED', slow: true })) || { output: '-' }
+   w = (await runStep(`${PY} ${ORCH} decide wait -Id ${id}`, `envfix-wait:${it.code}`, 'Verify', { ok: 'when it prints ANSWERED', slow: true })) || { output: '-' }
    if (w.ok) ans = w.output
   }
   envFix = { id, cycles: cyc, state: !ans ? (/PENDING /.test(w.output) ? 'no answer' : `wait failed: ${String(w.output).slice(-99)}`) : /:\s*cannot\b/i.test(ans) ? 'coordinator cannot' : 'fixed', answer: ans || '' }

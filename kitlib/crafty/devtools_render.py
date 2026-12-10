@@ -1,7 +1,7 @@
 # devtools_render.py: devtools.py's renderers (MR title and body, commit, reports, wave briefs, test cases) and its spec docs.
 # Usage: devtools.py runs it in its own namespace (_part('render')): devtools' names are its names; never imported or run alone.
 # Its verbs stay in devtools.py: cases, render, spec. Exit codes: none (devtools.py's).
-# Sections: L6-557 render · L560-1029 spec
+# Sections: L6-582 render · L585-1056 spec
 
 # ---- render: agent-written artefacts from small specs (one renderer per kind; agents never write the Markdown)
 # lists merged by key on update; any other key replaces
@@ -204,6 +204,31 @@ def cases_clear(tid, rest):
             log.append({'id': rid, 'field': fld, 'value': row.pop(fld), 'at': kit_stamp(), 'by': me_agent()})
     task_index(tid, change)
     print(f'cases {tid} {rid}: {fld} ' + ('restored' if undo else 'cleared (--undo restores)'))
+    return 0
+
+
+def cases_drop(tid, ids):
+    """Copied or stale rows (cases, checks, qualities, unchanged) off the spec, so goals file, AI and human doc render without them; logged in "cleared"."""
+    if not ids or any(i.startswith('--') for i in ids):
+        raise SystemExit('cases drop <task> <id> [<id> ...]')
+    gaps = []
+
+    def change(x):
+        nonlocal gaps
+        c, me = x.get('cases') or {}, me_agent()
+        rows = {str(e.get('id')): (k, e) for k in ('cases', 'checks', 'qualities', 'unchanged') for e in c.get(k) or [] if isinstance(e, dict)}
+        if miss := [i for i in ids if i not in rows]:
+            raise SystemExit(f'cases drop: {tid} has no row {", ".join(miss)}; its ids: {", ".join(rows)}. Nothing was dropped.')
+        if theirs := [f'{i} ({rows[i][1]["by"]})' for i in ids if rows[i][1].get('by') not in (None, me) and owner_active(rows[i][1]['by'])]:
+            raise SystemExit(f'cases drop: {", ".join(theirs)} belong to a live agent: it drops them. Nothing was dropped.')
+        for i in ids:
+            k, e = rows[i]
+            c[k].remove(e)
+            x.setdefault('cleared', []).append({'id': i, 'field': k, 'value': e, 'at': kit_stamp(), 'by': me})
+        gaps, x['cases'] = cases_gaps(c), c
+    task_index(tid, change)
+    print(f'cases {tid}: dropped {", ".join(ids)}; publish the docs again (doc --key {tid}:testing-ai / testing-doc)'
+          + (f'; render refuses until fixed: {"; ".join(gaps)}' if gaps else ''))
     return 0
 
 
@@ -986,15 +1011,17 @@ def spec_retire(key, reason, by=''):
 
 
 def spec_trace_gaps(tid):
-    """The S-ids of a task's spec (own, or a linked subject's: the ids the link names) that no check or case of its cases spec cites."""
+    """The S-ids of a task's spec (own, or a linked subject's: the ids the link names) that no check or case cites, counted across the
+    tasks sharing the spec (its record's tasks); on the spec's own task an S-id a linked task names (spec link --ids) is that task's to prove."""
     rec, ts = spec_rec(tid), state_read(task_file(tid)) or {}
     key = (rec.get('key') or '').rpartition(':')[0]
     if not rec.get('data') or rec.get('retired'):
         return []
-    want = [str(r['id']) for r in rec['data'].get('rules') or [] if r.get('status') != 'removed']
+    sibs = [state_read(task_file(t)) or {} for t in dict.fromkeys(rec.get('tasks') or []) if t != tid]
+    theirs = {str(i) for o in sibs for i in o.get('specIds') or []} if key == tid else set()
+    want = [str(r['id']) for r in rec['data'].get('rules') or [] if r.get('status') != 'removed' and str(r['id']) not in theirs]
     want = [i for i in want if key == tid or not ts.get('specIds') or i in ts['specIds']]
-    c = ts.get('cases') or {}
-    cited = {str(v) for k in ('checks', 'cases') for x in c.get(k) or [] for v in _as_list(x.get('spec'))}
+    cited = {str(v) for o in [ts] + sibs for k in ('checks', 'cases') for x in (o.get('cases') or {}).get(k) or [] for v in _as_list(x.get('spec'))}
     return [i for i in want if i not in cited and f'{key}:{i}' not in cited]
 
 

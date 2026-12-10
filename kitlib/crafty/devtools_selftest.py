@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-470 selftest helpers
+# Sections: L6-478 selftest helpers
 
 # ---- selftest helpers: process gates, publish rounds, report adapters (offline)
 def _process_selftest(expect, legacy):
@@ -152,7 +152,15 @@ def _publish_selftest(expect, refused):
                 'evidence': ['s.png=https://i/s.png']}, {'id': 'A2', 'type': 'negative', 'steps': 's', 'expected': 'e'}]}))
         with contextlib.redirect_stderr(io.StringIO()) as fe, contextlib.redirect_stdout(io.StringIO()):
             cases_cmd(['add', 'T78', mxs])
+            cases_cmd(['drop', 'T78', 'A2'])
+        dropped = (state_read(task_file('T78')) or {})
+        expect('cases drop: a copied row leaves the spec, logged in "cleared"', [k['id'] for k in dropped['cases']['cases']] == ['A1'] and dropped['cleared'][-1]['id'] == 'A2')
         task_index('T78', lambda x: x.pop('cases', None))
+        sr0, g['spec_rec'] = spec_rec, lambda k: {'key': 'T78:spec', 'tasks': ['T78', 'T77'], 'data': {'rules': [{'id': 'S1'}, {'id': 'S2'}, {'id': 'S3'}]}}
+        task_index('T77', lambda x: x.update(specIds=['S2'], cases={'cases': [{'id': 'B1', 'spec': 'S3'}]}))
+        expect('spec trace: a shared spec\'s linked task proves its own S-ids, a sibling\'s case covers one', spec_trace_gaps('T78') == ['S1'])
+        g['spec_rec'] = sr0
+        task_index('T77', lambda x: [x.pop(k, None) for k in ('specIds', 'cases')])
         expect('cases add: a UI case without each qa.matrix value warns at once, not first at finish', 'WARN cases T78: UI cases miss qa.matrix value(s) 1280x720' in fe.getvalue())
         ev1, ev2 = w(os.path.join(tmp, 'ev.json'), json.dumps({'request': {'body': {'login': 'qa', 'newPassword': 'Pw-1234567'}}, 'mail': 'a@b.example'})), w(os.path.join(tmp, 'ev.txt'), 'password=Pw-1234567&x=1')
         with contextlib.redirect_stderr(io.StringIO()):

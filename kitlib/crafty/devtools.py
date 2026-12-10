@@ -3,7 +3,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
 
  finish <taskId> <testing.md|url|-> [review] [--ai <ai.md|url>] [--prose-ok "<why>"] [--quality-ok "<why>"]   the docs given
   (process.gates.finish builtin:testingDocs) by key after the local loop PASS, links block, status; `cases`: from the cases spec
- cases add|result|round|render|show <task> ...   the task's test cases (one spec): goals file, AI doc, human doc
+ cases add|result|round|render|show|clear|drop <task> ...   the task's test cases (one spec): goals file, AI doc, human doc
  mr <worktree> --spec <mr.json> [target] [--prose-ok "<why>"] [--check]   an MR from the current branch, title (mrTitleFormat) and
   body (templates.md "MR spec") from the spec (its `title` wins; `draft: true`: a Draft MR); --check: gates only; target: wt
   record, else repos[].targets (two: refused)
@@ -29,8 +29,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L47-90 config · L92-177 run · L180-367 tracker · L370-596 process · L599-669 git host · L672-791 scope · L794-1041 MR ·
-  L1044-1389 merge · L1393-1631 docs · L1634-2216 publish · L2219-2458 artefact verbs · L2461-2473 plugins · L2476-2761 selftest ·
-  L2764-2897 CLI
+  L1044-1389 merge · L1393-1631 docs · L1634-2216 publish · L2219-2462 artefact verbs · L2465-2477 plugins · L2480-2765 selftest ·
+  L2768-2901 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -2272,14 +2272,16 @@ def cases_data(c, kind, tid=''):
 def cases_cmd(a):
     """cases add <task> <spec.json> [--replace] · result <task> <id> <PASS|FAIL|...> [<evidence> ...] · round <task> [--fix <sha>] [--bugs <t>]
     [--retest <t>] · render <task> goals|ai|human -> the rendered file's path · show <task>: cases, results, rounds, gaps
-    · clear <task> <case id|-> --field <f> [--undo]: drop a stale field (a waiver) from a case or (-) the task state. Examples (one per verb):
+    · clear <task> <case id|-> --field <f> [--undo]: drop a stale field (a waiver) from a case or (-) the task state
+    · drop <task> <id> [<id> ...]: remove copied or stale rows (cases, checks) from the spec and its docs. Examples (one per verb):
       cases show T1
       cases clear T1 C1 --field waiver
+      cases drop T1 K1 K2
       cases add T1 cases-t1.json
       cases result T1 A1 PASS A1_resp.json=https://drive.example/file/d/1Ab/view
       cases round T1 --fix 1a2b3c4 --bugs none
       cases render T1 ai"""
-    verbs = ('add', 'result', 'round', 'render', 'show', 'clear')
+    verbs = ('add', 'result', 'round', 'render', 'show', 'clear', 'drop')
     if a and (a[0] == 'help' or any(x in ('--help', '-h') for x in a)):   # most usage errors were help asks (cases add --help became a task id): usage, exit 0
         print(cases_cmd.__doc__)
         return 0
@@ -2309,6 +2311,8 @@ def cases_cmd(a):
         return 0
     if verb == 'clear':
         return cases_clear(tid, rest)
+    if verb == 'drop':
+        return cases_drop(tid, rest)
     opt = {rest[i][2:]: rest[i + 1] for i in range(len(rest) - 1) if rest[i] in ('--fix', '--bugs', '--retest')}
     if verb == 'add':
         if not (rest and os.path.isfile(rest[0])):
