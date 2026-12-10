@@ -104,8 +104,8 @@ def test_refs_links_keys(hst, monkeypatch):
 def test_invoke_memo_writes_and_unknown_host(hst, monkeypatch):
     assert hst.invoke('mr.get', {'repo': 'r', 'n': 1}) is None and hst.LAST_FAILED is True
     calls = []
-    monkeypatch.setitem(adapters.ADAPTERS, 'git-host', {'fake': {'*': lambda a, v: calls.append(v) or {'iid': a.get('n'), 'state': 'merged'}}})
-    monkeypatch.setitem(adapters.ADAPTERS, 'ci', {'fake': {'status': lambda a, v: {'id': 9, 'status': 'failed'}}})
+    monkeypatch.setitem(adapters.ADAPTERS.setdefault('git-host', {}), 'fake', {'*': lambda a, v: calls.append(v) or {'iid': a.get('n'), 'state': 'merged'}})
+    monkeypatch.setitem(adapters.ADAPTERS.setdefault('ci', {}), 'fake', {'status': lambda a, v: {'id': 9, 'status': 'failed'}})
     monkeypatch.setitem(hst._ST, 'ctx', ('h', 'fake'))
     a = {'repo': 'r', 'n': 1}
     assert hst.invoke('mr.get', a)['iid'] == 1 and hst.invoke('mr.get', dict(a))['iid'] == 1 and calls == ['mr.get']
@@ -113,13 +113,13 @@ def test_invoke_memo_writes_and_unknown_host(hst, monkeypatch):
     hst.invoke('mr.update', dict(a))
     assert not hst.MEMO and calls == ['mr.get', 'mr.get', 'mr.update']
     assert hst.invoke('ci.status', {'repo': 'r', 'sha': 's'}) == {'id': 9, 'status': 'failed', 'state': 'failed'}
-    monkeypatch.setitem(adapters.ADAPTERS, 'git-host', {'fake': {'mr.get': lambda a, v: {'iid': 1, 'state': 'opened', 'sha': 's', 'source_branch': 'b'}}})
+    monkeypatch.setitem(adapters.ADAPTERS.setdefault('git-host', {}), 'fake', {'mr.get': lambda a, v: {'iid': 1, 'state': 'opened', 'sha': 's', 'source_branch': 'b'}})
     assert hst.invoke('mr.get', {'repo': 'r', 'n': 2})['head_pipeline'] == {'id': 9, 'status': 'failed', 'state': 'failed'}
     assert hst.invoke('mr.parseRef', {'ref': 'https://github.com/a/b/pull/7'}) == {'repo': 'a/b', 'n': '7', 'type': 'github'}
 
 
 def test_invoke_resets_failure_and_vendor_loads_hyphen_kinds(hst, monkeypatch):
-    monkeypatch.setitem(adapters.ADAPTERS, 'git-host', {'fake': {'*': lambda a, v: {'iid': 1}}})
+    monkeypatch.setitem(adapters.ADAPTERS.setdefault('git-host', {}), 'fake', {'*': lambda a, v: {'iid': 1}})
     monkeypatch.setitem(hst._ST, 'ctx', ('h', 'fake'))
     monkeypatch.setattr(hst, 'LAST_FAILED', True)
     monkeypatch.setattr(hst, 'LAST_ERROR', 'old')

@@ -450,8 +450,8 @@ class Fake:
 def fake_tracker(kit_env, monkeypatch):
     """tracker.type fake: _kit.adapters routes every tracker verb here; .answers sets replies, .calls records them; a verb without an answer fails the test."""
     import _kit.adapters
-    f = Fake('tracker')
-    monkeypatch.setitem(_kit.adapters.ADAPTERS, 'tracker', {'fake': f.verbs()})
+    f = Fake('tracker')   # into the live registry: a vendor that registers during the test stays (a swapped dict lost it: 'tracker none: no such adapter')
+    monkeypatch.setitem(_kit.adapters.ADAPTERS.setdefault('tracker', {}), 'fake', f.verbs())
     monkeypatch.setenv('KIT_TRACKER_TYPE', 'fake')
     yield f
     f.check()
@@ -463,8 +463,8 @@ def fake_host(kit_env, monkeypatch):
     a verb without an answer or an answer that breaks its contract fails the test."""
     import _kit.adapters, _kit.host
     f = Fake('git-host')
-    monkeypatch.setitem(_kit.adapters.ADAPTERS, 'git-host', {**_kit.adapters.ADAPTERS.get('git-host', {}), 'fake': f.verbs()})
-    monkeypatch.setitem(_kit.adapters.ADAPTERS, 'ci', {**_kit.adapters.ADAPTERS.get('ci', {}), 'fake': f.verbs('ci.')})
+    monkeypatch.setitem(_kit.adapters.ADAPTERS.setdefault('git-host', {}), 'fake', f.verbs())   # the live registry, as fake_tracker
+    monkeypatch.setitem(_kit.adapters.ADAPTERS.setdefault('ci', {}), 'fake', f.verbs('ci.'))
     monkeypatch.setattr(_kit.host, 'host_type', lambda: 'fake')
     yield f
     f.check()

@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1207 json walk · L1210-1248 edits · L1251-1607 commands · L1609-1659 agent id ·
-  L1661-1711 reads · L1713-2280 base tools"""
+Sections: L28-432 helpers · L435-1239 json walk · L1242-1280 edits · L1283-1639 commands · L1641-1691 agent id ·
+  L1693-1743 reads · L1745-2312 base tools"""
 import base64
 import glob
 import json
@@ -187,8 +187,8 @@ def bash_expansion(word):
     return '`' if '`' in live else '$' if re.search(r'\$[\w{(?@*#!-]', live) else ''
 
 
-def py_code(words):
-    """Extract inline `-c` code string from a bare python/python3/py invocation, else None."""
+def py_code(words, args=False):
+    """Extract inline `-c` code string from a bare python/python3/py invocation, else None; args: the words after the code instead."""
     at = next((k for k, w in enumerate(words) if re.match(r'^py(thon[\d.]*)?(\.exe)?$', w, re.I)), -1)
     if at < 0:
         return None
@@ -196,7 +196,7 @@ def py_code(words):
     while j < len(words):
         w = words[j]
         if w == '-c':
-            return words[j + 1] if j + 1 < len(words) else None
+            return words[j + 2:] if args else words[j + 1] if j + 1 < len(words) else None
         if w == '-m':
             return None
         if re.match(r'^-[XW]$', w):
@@ -1059,6 +1059,33 @@ def py_shell_expand(code, raw):
     return re.sub(r'\$(\w+|\{\w+\})', sub, code)
 
 
+def py_argv(code, args):
+    """python -c "<code>" <path> ...: sys.argv[N] -> that literal path word (faults 2026-12-10: KeyError 'next' from open(sys.argv[1]))."""
+    lit = [a if re.search(r'[\\/.]', a) and not re.search(r'[$`*?\'"]', a) else None for a in args]
+
+    def sub(m):
+        n = int(m.group(1))
+        return repr(lit[n - 1]) if 0 < n <= len(lit) and lit[n - 1] else m.group(0)
+    return re.sub(r'\bsys\.argv\[\s*(\d+)\s*\]', sub, code)
+
+
+_SAVE_LIT = 'pokey-save.json'   # stands for a file an earlier pokey.py api -Save step of the same call writes
+_POKEY_SAVE = re.compile(r'\bpokey(?:\.py)?\b[^;&|\n]*?\sapi\b[^;&|\n]*?\s-Save\s+["\']?(?P<s>[^\s"\';&|]+)')
+
+
+def py_save_open(code, raw, at):
+    """json.load(open(<the file an earlier pokey.py api -Save step writes>)) -> (code opening _SAVE_LIT, the -Save layout with unknown
+    values, the path as written), else (code, None, '') (faults 2026-12-09: for a in d / d.get('body', d) over {meta, request, response})."""
+    names = {re.sub(r'\.json$', '', _leaf_name(m.group('s'))) for m in _POKEY_SAVE.finditer(raw[:at])} if raw and at and at > 0 else set()
+    m = re.search(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n]+)\1', code) if names else None
+    if not m or re.sub(r'\.json$', '', _leaf_name(m.group('f'))) not in names:
+        return code, None, ''
+    u = _J_UNK   # the layout kitlib/pokey/lib/api.py writes (pokey SKILL.md step 3); body: whatever the server sent
+    doc = {'meta': dict.fromkeys(('code', 'check', 'target', 'tenant', 'user', 'at', 'durationMs', 'tool'), u),
+           'request': dict.fromkeys(('method', 'url', 'headers', 'body'), u), 'response': dict.fromkeys(('status', 'headers', 'body'), u)}
+    return code[:m.start('f')] + _SAVE_LIT + code[m.end('f'):], doc, m.group('f')
+
+
 def py_glob_one(code, dir_, raw='', at=None):
     """v = glob.glob('<literal>') matching one file, opened as v[0] / v[-1] -> the code with that file literal; else the code unchanged
     (faults 2026-12-08: KeyError 'events' read from the one pokey -Save file a glob found). Only cd / export / VAR= run before it
@@ -1087,15 +1114,17 @@ def py_glob_one(code, dir_, raw='', at=None):
     return re.sub(rf'\bopen\(\s*{v}\[\s*(0|-1)\s*\]', lambda _m: 'open(' + lit, out)
 
 
-def py_file_read(code, dir_, raw):
-    """Flag missing literal file/module reads (with near-match suggestions) or unverified direct key indexing on json.load results."""
+def py_file_read(code, dir_, raw, args=()):
+    """Flag missing literal file/module reads (with near-match suggestions) or unverified direct key indexing on json.load results.
+    args: the words after the -c code (sys.argv[1:])."""
     try:
         im = py_import_miss(code, dir_, raw)
     except Exception:   # a finder's own error: no guess (a guard crash blocks the call)
         im = None
     if im:
         return im
-    code = py_glob_one(py_shell_expand(code, raw), dir_, raw, raw.find(code.strip()[:40]) if raw else 0)
+    at0 = raw.find(code.strip()[:40]) if raw else 0
+    code, save_doc, save_f = py_save_open(py_glob_one(py_argv(py_shell_expand(code, raw), args), dir_, raw, at0), raw, at0)
     if re.search(r'\b(exists|isfile|is_file|glob)\(|\bexcept\b|\bwalk\(|listdir\(', code, re.I):
         return None   # the code checks or lists itself
     opens = [m.group('f') for m in _PY_OPEN.finditer(code)
@@ -1112,7 +1141,7 @@ def py_file_read(code, dir_, raw):
             return f
         return _join_path(dir_, f) if dir_ and not _rooted(f) else None   # /x and no cwd: unknown
     for f in dict.fromkeys(opens + loops):
-        p = resolve(f)
+        p = resolve(f) if f != _SAVE_LIT else None
         if not p or os.path.isfile(p):
             continue
         leaf = _leaf_name(p)
@@ -1142,28 +1171,31 @@ def py_file_read(code, dir_, raw):
     if (not jl and (jt := _PY_JT.search(code))   # t = open(x).read(); json.loads(t[t.find('{'):]), each json.loads on t (... if ... else json.loads(t)) (faults 2026-12-08)
             and len(re.findall(r'\bjson\.loads?\(', code)) == len(re.findall(rf"\bjson\.loads\(\s*{re.escape(jt.group('v'))}\b", code))):
         tv = re.escape(jt.group('v'))
-        cuts = [m.group('c') or '' for m in re.finditer(rf'\bjson\.loads\(\s*{tv}\s*(?:\[\s*{tv}\.(?:find|index)\(\s*([\'"])(?P<c>[{{\[])\1\s*\)\s*:\s*\]\s*)?\)', code)]
+        cuts = [(m.group('c') or '', bool(m.group('e'))) for m in re.finditer(   # t[t.find('{'):] or up to its last } (t.rindex('}')+1)
+            rf'\bjson\.loads\(\s*{tv}\s*(?:\[\s*{tv}\.(?:find|index)\(\s*([\'"])(?P<c>[{{\[])\1\s*\)\s*:\s*(?P<e>{tv}\.r(?:find|index)\(\s*([\'"])[}}\]]\4\s*\)\s*\+\s*1\s*)?\]\s*)?\)', code)]
         jl, cut = (jt, list(dict.fromkeys(cuts))) if cuts and len(cuts) == len(re.findall(r'\bjson\.loads\(', code)) else (None, None)   # another cut (t[5:]): no guess
     if (not jl or (cut is None and len(re.findall(r'\bjson\.load\(', code)) != 1)   # a json.loads too: no other source below, so it parses the document's own text (faults 2026-12-08)
             or len(re.findall(r'\bopen\(', code)) - len(_PY_WOPEN.findall(code)) != 1   # a second file read: its keys are not the first one's; a write is no source
             or re.search(r'\bsys\.(argv|stdin)|\bopen\(\s*(?![rR][\'"])[A-Za-z_]|\.read_(text|bytes)\(|\bcsv\.|environ\[|urlopen|requests\.|subprocess', code, re.I)):
         return None
-    f = (jl or jt).group('f')
+    f = save_f or (jl or jt).group('f')
     p = resolve(f)
-    if not p or raw.count(_leaf_name(p)) > 1 or not os.path.isfile(p) or os.path.getsize(p) > 256 * 1024:
+    if not save_doc and (not p or raw.count(_leaf_name(p)) > 1 or not os.path.isfile(p) or os.path.getsize(p) > 256 * 1024):
         return None
     dv_rx = r'\b(\w+)\s*=\s*' + (r'json\.load\(\s*open\(' if jl else rf"json\.loads\(\s*{jt.group('v')}\b")
 
     def own(k):   # a key the code makes itself
         q = re.escape(k)
         return re.search(rf'([\'"]){q}\1\s*:|\[\s*([\'"]){q}\2\s*\]\s*([-+*/|&]|//)?=(?!=)|\b{q}\s*=(?!=)', code, re.I)
-    want = list(dict.fromkeys(k for k in ((m.group('k1') or m.group('k2')) for m in _PY_WANT.finditer(code)) if not own(k)))
+    want = [] if save_doc else list(dict.fromkeys(k for k in ((m.group('k1') or m.group('k2')) for m in _PY_WANT.finditer(code)) if not own(k)))
     try:
-        with open(p, encoding='utf-8-sig') as fh:
-            text = fh.read()
-        for i, c in enumerate(cut or ['']):   # the code's own cuts (the text from its first { or [): the first that parses
+        text = ''
+        if not save_doc:
+            with open(p, encoding='utf-8-sig') as fh:
+                text = fh.read()
+        for i, (c, e) in enumerate(cut or [('', False)]):   # the code's own cuts (the text from its first { or [): the first that parses
             try:
-                doc = json.loads(text[text.find(c):] if c else text)
+                doc = save_doc or json.loads(text[text.find(c):text.rfind('}' if c == '{' else ']') + 1 if e else None] if c else text)
                 break
             except ValueError:
                 if i == len(cut or ['']) - 1:
@@ -1539,7 +1571,7 @@ def check_script_faults(a, verb=None):
                     '(script-fault ref-missing).')
         if is_bash and (pc := py_code(words)) and (nm := py_name_miss(pc)):
             return nm
-        if is_bash and (pc := py_code(words)) and (fr := py_file_read(pc, cwd, raw)):
+        if is_bash and (pc := py_code(words)) and (fr := py_file_read(pc, cwd, raw, py_code(words, True))):
             if fr.get('deny'):
                 return fr['deny']
             py_notes.append(fr['note'])
