@@ -48,6 +48,8 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
 4. `bossy.py deploy intest -Apply -Env <target> -Mrs <refs>` once live: those MRs' tasks move when all their MRs are live.
    No -Mrs / -Env: every promoted task, whoever deployed it (the dashboard server's sweep runs it while no opsy is live: FIXED
    lines; a deployed state it cannot read: a STATUS WATCH). `PAGE` -> the same command again (a cursor per env resumes).
+   A task promoted after its MRs went live moves on its promote (`-Task <id>`, started then; due tasks retried by name); a
+   parent named by `-Task` brings its promoted subtasks. Every MR live but not moved: `LIVE NOT IN TEST` ACT.
 
 Deploy kinds (`repos[].deploys[].kind`, else from the row keys): ci-job (branch + job), branch-mr, ssh, awsStack, probe,
 tag, manual, laneApk, command (`{ isDeployed, lastDeploy, isRunning, restart, deploy }` command lines: `{sha} {target}
