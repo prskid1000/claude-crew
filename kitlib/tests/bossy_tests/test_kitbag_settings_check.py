@@ -284,11 +284,17 @@ def test_lifecycle_pick():
     assert 'a.syncEveryMinutes' not in pick(cat, rd, {}, {'a.syncEveryMinutes'}, old, now, 2)['inline']   # changed once: kept
 
 
-# ---- the board property and "changed" (owner 2026-12-10): a person's change only; the kit's own learner and setup writes are no change
-def test_board_and_person_changed():
+# ---- the board property, "changed" (owner 2026-12-10: a person's change only; the kit's own learner and setup writes are no change), secrets
+def test_board_and_person_changed(monkeypatch, tmp_path):
     kit_import_path('bossy')
     import kitbag
     st = kitbag.plugin('settings')
+    assert 'a secret' in st.check_value('steps.custom.dbPassword', 'x') and not st.is_secret('steps.policy.precheck.SECRET', {'origin': 'step'})   # a step map's child names its secret
+    log = tmp_path / 'params-changes.jsonl'
+    log.write_text(''.join(json.dumps({'key': k, 'who': w}) + '\n' for k, w in (('a', 'cli'), ('a', 'learner'), ('b', 'cli'), ('b', 'setup'))))
+    monkeypatch.setattr(st, 'log_file', lambda name: str(log))
+    lc = st.last_changes()
+    assert (st.person_changed('machine', lc['a']), st.person_changed('machine', lc['b'])) == (True, False)   # setup rewrote b's value
     fr = {'board': {'hidden': ['c.map']}}
     c = lambda k, e=None, sp=None, lr=False: {'key': k, 'entry': e or {}, 'spec': sp, 'learned': lr}
     assert [st.board_of(x, fr) for x in (c('s.k', {'board': 'hidden'}), c('p.k', sp={'board': 'hidden'}), c('c.map'), c('c.other'), c('l.k', lr=True),

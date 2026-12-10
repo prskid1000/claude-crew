@@ -29,8 +29,8 @@ checks token, signature, expiry and replay, applies each edit as the owner's cli
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
 Sections: L47-353 catalog · L356-464 audit · L467-549 features · L552-618 naming · L621-775 noread ·
-  L778-872 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L875-1032 rows · L1035-1092 check ·
-  L1095-1252 write · L1255-1558 edits
+  L778-872 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L875-1033 rows · L1036-1093 check ·
+  L1096-1253 write · L1256-1559 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -906,7 +906,8 @@ def last_changes():
                 row = {x: e.get(x) for x in ('at', 'who', 'from', 'to', 'ctx')}
                 if row['ctx'] == 'personal':   # rows before the level rename (2026-12-08): read, never rewritten
                     row['ctx'] = 'user'
-                person = dict(row) if row['who'] not in (None, '', *KIT_WRITERS) else (out.get(e['key']) or {}).get('person')
+                person = (dict(row) if row['who'] not in (None, '', *KIT_WRITERS)   # setup rewrites the machine value; a learner line does not
+                          else None if row['who'] == 'setup' else (out.get(e['key']) or {}).get('person'))
                 out[e['key']] = dict(row, person=person) if person else row
     return out
 
@@ -1041,8 +1042,8 @@ def check_value(key, value, decision='', via='cli', layer='machine'):
         bad = check_value(me[0], None, decision, via, layer)
         if not bad and layer not in UNLOCKED_LEVELS and (lock := (org_config().get('_locks') or {}).get(key)) is not None:
             bad = f'{key}: locked by the org ({lock}; org/kit.org.json _locks)'
-        if bad or value is None or is_secret(key, cat[me[0]]):
-            return bad or (f'{key}: a secret: never written here' if is_secret(key, cat[me[0]]) else '')
+        if bad or value is None or is_secret(key):   # a map child names its own secret, a step map's too
+            return bad or (f'{key}: a secret: never written here' if is_secret(key) else '')
         m, path = cat[me[0]]['default'] or cfg_at(resolve_config(config_layers(KIT_DIR)), me[0]) or {}, me[1].split('.')
         up = _at(m, path[:-1])   # a nested entry: its own map
         like = _at(m, path) if _at(m, path) is not None else next(iter(up.values()), None) if isinstance(up, dict) and up else None
