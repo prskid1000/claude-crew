@@ -42,8 +42,10 @@ def test_ledger_groups_judged_fixed_and_reopened(kit_env):
     assert {r['status'] for r in rows.values()} == {'open'} and a == outcomes.ledger_id('signal', 'skills/tool/tool.py')
     rj = learn.paths.kit_path('retros', create=True) + '/r-1.json'
     learn.jsonio.write_atomic(rj, f'{{"proposed": [{{"proposal": "fix the path [{a}]", "edit": "e"}}], "rejected": []}}')
-    assert outcomes.run_learny('done', at='2026-12-05T10:00Z', judged=rj, prep_run='r-1') == 0
+    assert outcomes.run_learny('done', at='2026-12-05T10:00Z', judged=f'{rj},{rj[:-5]}-bossy.json', prep_run='r-1') == 0   # an area judge's file missing
     assert outcomes.ledger_read()[a]['verdict'] == 'fix' and outcomes.ledger_read()[b]['status'] == 'open'   # unjudged: stays open
+    learn.jsonio.write_atomic(f'{rj[:-5]}-bossy.json', f'{{"rejected": [{{"signal": "[{b}]", "why": "w"}}]}}')
+    assert outcomes.run_learny('done', at='2026-12-05T10:00Z', judged=f'{rj},{rj[:-5]}-bossy.json') == 0 and outcomes.ledger_read()[b]['verdict'] == 'reject'
     assert learn.learn(fixed=a, ref='abc123') == 0 and outcomes.ledger_read()[a]['status'] == 'fixed' and learn.learn(fixed='g-00000000', ref='x') == 1
     later = outcomes.util.now() + outcomes.datetime.timedelta(minutes=1)
     assert outcomes.ledger_merge([dict(it[0], at='2026-12-05T11:00:00Z')], later)[a]['status'] == 'fixed'   # a hit from before the fix: no regression

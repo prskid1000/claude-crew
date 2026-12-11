@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
-  L1413-1914 learny · L1917-2056 the issue ledger · L2059-2089 collisions · L2092-2184 decisions · L2187-2359 run end ·
-  L2362-2854 decision loops · L2857-2963 params · L2966-3068 ci tasks · L3071-3135 planned · L3138-3183 qa
+  L1413-1954 learny · L1957-2096 the issue ledger · L2099-2129 collisions · L2132-2224 decisions · L2227-2399 run end ·
+  L2402-2894 decision loops · L2897-3003 params · L3006-3108 ci tasks · L3111-3175 planned · L3178-3223 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1544,7 +1544,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     if action == 'done':   # signals up to the prep time count as reviewed; -Judged: the groups retro.json names are judged, the rest stay open
         t = _at(at)
         if not t:
-            print('usage: learny done -At <time> [-Judged <retro.json>] [-Run <run>]')
+            print('usage: learny done -At <time> [-Judged <retro.json>[,<area retro.json>...]] [-Run <run>]')
             return 2
         m = paths.kit_path('last-retro', create=True)
         if not dry_run:
@@ -1553,9 +1553,9 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
             if osp.exists(m + '.start'):   # .start: the old workflow's marker
                 os.remove(m + '.start')
         print(f"last retro = {t.astimezone().strftime('%Y-%m-%dT%H:%M:%S')}")
-        if judged and not dry_run:   # a missing file still stamps: its groups stay open for the next retro
-            n = ledger_judge(judged, prep_run or osp.splitext(osp.basename(judged))[0], t) if osp.isfile(judged) else 0
-            print(f"ledger: {n} group(s) judged; the rest stay open{'' if osp.isfile(judged) else f' ({judged} missing)'}")
+        for jf in [x.strip() for x in _s(judged).split(',') if x.strip()] if not dry_run else []:   # one retro.json per judge; a missing one still stamps: its groups stay open
+            n = ledger_judge(jf, prep_run or osp.splitext(osp.basename(jf))[0], t) if osp.isfile(jf) else 0
+            print(f"ledger: {n} group(s) judged by {osp.basename(jf)}; the rest stay open{'' if osp.isfile(jf) else ' (file missing)'}")
         return 0
     if action != 'prep':
         print('usage: learny prep [-DryRun] [-Json] [-Detach -Run <run>] | learny done -At <time> [-Judged <retro.json>] [-Run <run>] [-DryRun]')
@@ -1622,9 +1622,10 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
             raise RuntimeError(f"kitbag {' '.join(a[:2])} rc {r.code}: {o[-1] if o else ''}")
         return o
 
-    # upkeep (param learn, cleanup + worktree prune, lint) runs in every supervise sweep on its own dues, never here (owner 2026-12-10)
+    # upkeep (param learn, cleanup + worktree prune, live-clone pull, lint) runs in every supervise sweep on its own dues, never here (owner 2026-12-10)
     from bossy.lib import kit_admin, supervise_resources, usage
-    run('live clone', lambda: [live_clone_lag(prep_run, dry_run)])
+    uk = jsonio.read_json(_upkeep_file()) or {}   # the sweep's last live-clone check and kit lint
+    run('live clone', lambda: [_s(uk.get('live')) or 'skip: no sweep upkeep yet (bossy.py upkeep)'])
     run('outcomes', lambda: ['skip: dry run'] if dry_run else [f'{update_outcomes()} new row(s)'])
     from bossy.lib import practice
     prac = []   # plan P3: mined before the standing rules step, so new items join its one ask
@@ -1669,7 +1670,6 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     b_runs = sorted([r for r in _list(usage.board_runs(since, all_=True, no_label=True)) if (_at(r.get('started')) or MIN) > since], key=lambda r: _at(r.get('started')))   # runs outside a workflow
     qd = paths.kit_path('qa-runs')
     qa = [osp.join(qd, x) for x in sorted(os.listdir(qd)) if osp.isdir(osp.join(qd, x)) and osp.getmtime(osp.join(qd, x)) > since.timestamp()] if osp.isdir(qd) else []
-    uk = jsonio.read_json(_upkeep_file()) or {}   # the sweep's last kit lint
     m = re.search(r'(\d+) problem', ' '.join(_list(uk.get('lint'))))
     lp = int(m.group(1)) if m else 0
     file = digest_file(paths.kit_path('retros', create=True), t0)
@@ -1771,6 +1771,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     except (OSError, ValueError, KeyError, TypeError) as ex:   # the digest still writes
         stale = [f'stale settings: skipped ({ex})']
     part('Upkeep (no LLM)', [f"{s['step']}: {s['state']}{': ' + _cut(' | '.join(s['out']), 400) if s['out'] else ''}" for s in steps] + [lint_l] + audit + stale, delta=True)
+    d, areas = judge_split(d, file, util.fparam('learny.areaMin'))
     with open(file, 'w', encoding='utf-8', newline='') as fh:
         fh.write('\n'.join(d) + '\n')
     if not dry_run:   # every line of every section, for the next digest's delta and the judge's lookups
@@ -1778,7 +1779,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     stamped = not work and not dry_run and not failed
     if stamped:   # nothing to judge
         _capture(lambda: run_learny('done', at=_stamp(t0)))
-    o = {'digest': file, 'at': _stamp(t0), 'work': work, 'groups': len([g for g in groups if g['n'] >= 2]), 'minutes': util._num(mn), 'stamped': stamped, 'parity': pn,
+    o = {'digest': file, 'at': _stamp(t0), 'work': work, 'groups': len([g for g in groups if g['n'] >= 2]), 'minutes': util._num(mn), 'stamped': stamped, 'parity': pn, 'areas': areas,
          'sec': round((util.now() - t0).total_seconds(), 1), 'steps': [f"{s['step']} {s['state']} {_s(s['sec'])}s" for s in steps],
          'behind': next((x for s in steps if s['step'] == 'live clone' for x in s['out'] if x.startswith('BEHIND')), ''),
          'ledger': ' · '.join(f"{sum(r.get('status') == k for r in rows.values())} {k}" for k in ('open', 'judged', 'fixed'))}
@@ -1813,6 +1814,44 @@ def digest_part(title, lines, old=None, cap=30, file=''):
     return ['', f"## {title} ({len(lines)}{f', {same} unchanged' if same else ''})"] + [f'- {x}' for x in ch[:cap]] + more
 
 
+JUDGE_AREAS = (('settings', r'\bsettings?\b|kit\.example\.json|\.desc\.json|params?\.registry'), ('workflows', r'workflows/|\b[\w-]+\.js\b'),
+               ('pokey', r'\b(?:pokey|phoney|envy)\b'), ('crafty', r'\b(?:crafty|devtools)\b'), ('bossy', r'\b(?:bossy|kitbag|guard)\b|_kit/'))
+
+
+def judge_area(text):
+    """The kit area a digest line names (JUDGE_AREAS, first match wins); '' = the kit judge's."""
+    t = _s(text).replace('\\', '/')
+    return next((a for a, rx in JUDGE_AREAS if re.search(rx, t, re.I)), '')
+
+
+def judge_split(d, file, min_n):
+    """Digest lines with a ledger id ([g-...]) move to <digest>-<area>.md, one judge each, when their area has min_n of them;
+    -> (the kit judge's lines + one line naming the area files, [{area, digest, n}])."""
+    by, sec = {}, ''
+    for i, x in enumerate(d):
+        sec = x if x.startswith('## ') else sec
+        m = re.match(r'- \[g-[0-9a-f]{8}\] ', x)
+        a = judge_area(x[m.end():]) if m else ''
+        if a:
+            by.setdefault(a, []).append((i, sec))
+    out, moved = [], set()
+    for a, rows in sorted(by.items()):
+        if len(rows) < max(1, int(min_n)):
+            continue
+        f, body, last = f'{file[:-3]}-{a}.md', d[:2] + ['', f'Area {a}: {len(rows)} issue group(s); the rest: {osp.basename(file)}'], ''
+        for i, s in rows:
+            body += ['', s] if s != last else []
+            body.append(d[i])
+            last = s
+        with open(f, 'w', encoding='utf-8', newline='') as fh:
+            fh.write('\n'.join(body) + '\n')
+        moved.update(i for i, _ in rows)
+        out.append({'area': a, 'digest': f, 'n': len(rows)})
+    keep = [x for i, x in enumerate(d) if i not in moved]
+    named = ', '.join(f"{o['area']} {o['n']}" for o in out)
+    return (keep[:2] + [f'Area judges (their lines are not here): {named}'] + keep[2:] if out else keep), out
+
+
 def last_digest_sections(folder, since):
     """Sections of the newest digest sidecar a retro judged (its at <= the last retro stamp): {title: [lines]}."""
     if since <= MIN:
@@ -1835,20 +1874,21 @@ def upkeep_due():
     return not t or (util.now() - t).total_seconds() / 3600 >= util.fparam('lint.sweepHours')
 
 
-def upkeep(dry_run=False):
-    """`bossy.py upkeep`: kit lint on the live clone -> <retros>/upkeep.json (learny prep reads its count); it holds no lease or lane, so it
-    runs while agents work (owner 2026-12-10)."""
+def upkeep(dry_run=False, no_pull=False):
+    """`bossy.py upkeep [-NoPull]`: the live clone's lag (pulled when no run is live; -NoPull: a pause) and kit lint -> <retros>/upkeep.json
+    (learny prep reads both); it holds no lease or lane, so it runs while agents work (owner 2026-12-10)."""
+    live = live_clone_lag('', dry_run, no_pull)
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'lint', '--warn', '--no-flow'], timeout=600)   # param-ok: hang bound
     l = ((r.out or '') + (r.err or '')).splitlines()
-    o = {'at': _stamp(util.now()), 'rc': r.code, 'lint': [x for x in l if x.startswith('kitbag lint:')] + [x for x in l if not x.startswith('kitbag lint:')][:10]}
+    o = {'at': _stamp(util.now()), 'rc': r.code, 'live': live, 'lint': [x for x in l if x.startswith('kitbag lint:')] + [x for x in l if not x.startswith('kitbag lint:')][:10]}
     if not dry_run:
         jsonio.write_atomic(_upkeep_file(), _compact(o))
     _out(o['lint'][:1] or [f'kitbag lint: exit {r.code}'])
     return 0
 
 
-def live_clone_lag(run='', dry_run=False):
-    """Commits the live clone lags origin/main; pulled (fast-forward) when no other run is live and no tracked file changed."""
+def live_clone_lag(run='', dry_run=False, paused=False):
+    """Commits the live clone lags origin/main; pulled (fast-forward) when no pause holds it, no other run is live and no tracked file changed."""
     kit = paths.KIT_DIR
     git = lambda *a, t=60: proc.run_exe('git', ['-C', kit, *a], timeout=t)   # param-ok: hang bound
     if git('fetch', '-q', 'origin', 'main', t=120).code:
@@ -1857,7 +1897,7 @@ def live_clone_lag(run='', dry_run=False):
     if not n.isdigit() or not int(n):
         return 'current' if n.isdigit() else 'lag unknown'
     live = [l for l in _json_files('launches', 'self-*.json', 48) if not l.get('completed') and _s(l.get('run')) != run and util.holder_alive(l) is True]
-    why = ('dry run' if dry_run else f'{len(live)} other run(s) live' if live
+    why = ('dry run' if dry_run else 'a pause holds auto-fixes' if paused else f'{len(live)} other run(s) live' if live
            else 'tracked changes in the live clone' if _s(git('status', '--porcelain', '--untracked-files=no').out).strip() else '')
     if why:
         return f'BEHIND {n}: not pulled ({why})'
