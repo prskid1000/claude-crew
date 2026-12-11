@@ -27,10 +27,10 @@ tokens or API keys here**: test logins only in `skills/pokey/targets.local.json`
   sidecar over lists, silent hooks, ranges over whole reads, no start growth (lint START-GROWTH); report `kitbag.py cost` before / after.
 
 ## Base tools first (hard rule, owner 2026-12-01)
-Bash only runs programs (builds, tests, kit scripts, git, CLIs): <= 5 commands that change something (ls, cd, echo, git log /
-status / show / diff, grep / sort / uniq / wc / cut on output: free), <= 1,500 chars per call (kit scripts: no cap); a
-pipe a JSON reader reads gets no `2>&1`. A one-off job runs inline (`python -X utf8 -c`, <= 8 lines), else Write a script.
-Guard rule `base-tools` denies the rest (`guard.*`). A tool not in your list: ToolSearch `select:<name>` (a local model
+Bash only runs programs (builds, tests, kit scripts, git, CLIs): <= 5 changing commands (ls, cd, echo, git log / status /
+show / diff, grep / sort / uniq / wc / cut on output: free), <= 1,500 chars per call (kit scripts: no cap); no `2>&1` into
+a JSON pipe. No throwaway scripts: one-offs inline (`python -X utf8 -c`); Write one only when reused, multi-step or over 8
+lines. Guard `base-tools` denies the rest (`guard.*`). A tool not in your list: ToolSearch `select:<name>` (a local model
 proxy: its own tool).
 
 | Job | Tool | Never |

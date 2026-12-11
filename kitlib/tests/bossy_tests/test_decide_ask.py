@@ -164,14 +164,17 @@ def test_repeat_ask_reuses_the_earlier_record(kit_env, monkeypatch, capsys):
     recs = []
     monkeypatch.setattr(decide, '_all', lambda d: [dict(r) for r in recs])
     monkeypatch.setattr(decide, '_save', lambda d, o: recs.__setitem__(slice(None), [r for r in recs if r['id'] != o['id']] + [dict(o)]))
-    recs += [{'id': 'dec-c2', 'item': 'T1', 'ask': 'Check T1 untested?', 'status': 'answered', 'answer': 'A', 'by': 'owner'},
-             {'id': 'dec-s1', 'item': 'T1', 'ask': 'Allow a.java outside the area?', 'gate': 'scope', 'status': 'pending'},
-             {'id': 'dec-m1', 'item': 'T1', 'ask': 'Merge T1?', 'gate': 'merge', 'status': 'answered', 'answer': 'hold'}]
-    assert decide._repeat('d', 'check  T1 untested?', '', 'T1', None)['id'] == 'dec-c2' and decide._repeat('d', 'Check T1 untested?', '', 'T2', None) is None
-    s = decide._repeat('d', 'Allow b.java outside the area?', '', 'T1', 'scope')
-    decide._repeat_say('d', s, 'Allow b.java outside the area?')
-    assert s['id'] == 'dec-s1' and 'Also: Allow b.java' in recs[-1]['ask'] and 'dec-s1 pending' in capsys.readouterr().out
-    assert decide._repeat('d', 'Merge T1?', '', 'T1', 'merge') is None
+    monkeypatch.setattr(decide, '_pub', lambda *a: None)
+    recs += [{'id': 'dec-c2', 'run': 'r1', 'item': 'T1', 'ask': 'Check T1 untested?', 'status': 'answered', 'answer': 'A', 'by': 'owner'},
+             {'id': 'dec-s1', 'run': 'r1', 'item': 'A', 'task': 'T1', 'ask': 'Allow a.java outside the area?', 'gate': 'scope', 'status': 'pending', 'mrs': ['web!1']},
+             {'id': 'dec-m1', 'run': 'r1', 'item': 'T1', 'ask': 'Merge T1?', 'gate': 'merge', 'status': 'answered', 'answer': 'hold'}]
+    assert decide._repeat('d', 'check  T1 untested?', '', 'T1', None, 'r1')['id'] == 'dec-c2' and decide._repeat('d', 'Check T1 untested?', '', 'T2', None, 'r1') is None
+    assert decide._repeat('d', 'Check T1 untested?', '', 'T1', None, 'r2') is None   # another run
+    assert decide._repeat('d', 'Allow b.java outside the area?', 'T9', 'A', 'scope', 'r1') is None   # agent id A of another task
+    s = decide._repeat('d', 'Allow b.java outside the area?', 'T1', 'A', 'scope', 'r1')
+    decide._repeat_say('d', s, 'Allow b.java outside the area?', ['web!2'])
+    assert s['id'] == 'dec-s1' and 'Also: Allow b.java' in recs[-1]['ask'] and recs[-1]['mrs'] == ['web!1', 'web!2'] and 'dec-s1 pending' in capsys.readouterr().out
+    assert decide._repeat('d', 'Merge T1?', '', 'T1', 'merge', 'r1') is None
 
 
 def test_local_never_word_is_no_block():

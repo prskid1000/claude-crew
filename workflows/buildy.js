@@ -328,7 +328,7 @@ ${areaNote(a)}${FLOW}${modeNote(a)}${HOLD_NOTE}
 Return the full report.`
 }
 function reviewPrompt(a, r) {
- const ap = (a.paths || []).join(',')   // the brief's file may be named for another task: the area travels here (precheck SCOPE had no area)
+ const ap = globs(a)   // the brief's file may be named for another task: the area travels here (precheck SCOPE had no area)
  return `Kind mr: review devy ${a.id}'s MRs (items ${a.items}, area ${a.area}${ap ? `, paths ${ap}: precheck --scope '${ap}'` : ''}; brief ${A.brief}, row ${a.id}; run ${RUN}) per your agent definition.${ENV(`review-${a.id}`)}
 ${r.mrs.map((m) => `- ${m.url} (${m.repo}${m.merged ? ', merged' : ''})`).join('\n')}
 Testing-goals doc: ${ltOf(r).goalsDoc || '(none reported)'}; local test: ${ltOf(r).status || '?'} on ${ltOf(r).env || '?'}.

@@ -634,7 +634,7 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
     if gdir and base and head:
         c.update(diff_facts(gdir, base, head, c['repo']))
         files, commits, eol = git_facts(gdir, base, head)
-        c.update(head=head, base=base, emptyDiff=not files and bool(git(gdir, 'rev-parse', '-q', '--verify', f'{head}^{{commit}}').strip()), uiFiles=[f for f in files if DT.UI_FILES.search(f)], eol=eol, commits=[(s, m, prose('commit', m)) for s, m in commits],
+        c.update(head=head, base=base, emptyDiff=not files and bool(git(gdir, 'merge-base', base, head).strip()),   # a failed diff (missing ref, no shared history) is no empty MR uiFiles=[f for f in files if DT.UI_FILES.search(f)], eol=eol, commits=[(s, m, prose('commit', m)) for s, m in commits],
                  codeFiles=[f for f in files if not DOC_ONLY.search(f)])
         rn = ((c['repo'] or '').split('/')[-1] or os.path.basename(os.path.normpath(gdir))).lower()
         row = next((r for r in DT.CFG.get('repos') or [] if isinstance(r, dict) and rn in [str(x).lower() for x in [r.get('name'), *(r.get('aliases') or [])]]), {})
