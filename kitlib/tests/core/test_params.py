@@ -79,20 +79,20 @@ def test_obs_tags(pk, monkeypatch):
     pk.add_obs('idle.graceMinutes', 12, '', 'ok', 10)
     o = [x for x in read_log(['params'], T - dt.timedelta(days=1)) if x.get('event') == 'obs'][-1]
     assert (o['lb'], o['load']['cpu'], o['wake'], bool(o['host'])) == ('busy', 91, 5, True)
-    from bossy.lib import supervise_resources as sr   # a held test browser's tree feeds qa.seatGB; an unheld one does not
-    kids = {1: [{'pid': 2, 'ws': 2 ** 30}]}
-    assert sr.seat_gb({'pid': 1, 'ws': 2 ** 30}, kids, {}, '') == 2 and sr.seat_gb({'pid': 1, 'ws': 2 ** 30}, kids, {}, 'checky') == 2
+    from bossy.lib import supervise_resources as sr   # a held test browser feeds qa.seatGB its per-holder share; an unheld one nothing
+    kids, root = {1: [{'pid': 2, 'ws': 2 ** 30}]}, {'pid': 1, 'ws': 2 ** 30}
+    assert [sr.browser_gb(root, kids, {}, n) for n in (0, 1, 2)] == [2, 2, 2]
     seat = [x for x in read_log(['params'], T - dt.timedelta(days=1)) if x.get('key') == 'qa.seatGB']
-    assert [(x['v'], x['ctx']) for x in seat] == [(2, 'web')]
+    assert [(x['v'], x['ctx']) for x in seat] == [(2, 'web'), (1, 'web')]
     kit_import_path('bossy')   # an obs site in code: kitbag's PARAM-NOSRC scan sees each call form (collecting = no site)
     import kitbag
     src = {'kitlib/x/a.py': "params.add_obs('gate.waitMinutes', 1)\nparams.add_obs(f'gate.kindGB.{k}', 1)\n_add_obs('learny.windowDays', 1)\n"
                             "_obs('usage.context.startAim', 1)\nparam_obs('idle.graceMinutes', 1)\nparams.add_elapsed('usage.passSec', 1)\n",
            'kitlib/x/b.py': "def timed(key, a):\n    params.add_elapsed(key, 1)\n\ndef f(kind):\n    key = 'dashboard.collectSec'\n    param_obs(key, 1)\n",
-           'kitlib/x/c.py': "timed('flow.gitTreeSec', [])\ndef g(st, x):\n    add_act_obs(st, [])\ng(0, 'pool.size')\n"}   # a wrapper's caller and a local name count; a non-key obs helper does not
+           'kitlib/x/c.py': "kit_cmd('crafty', 'gate', '-NeedKey', 'media.stt.ramGB')\ntimed('flow.gitTreeSec', [])\ndef g(st, x):\n    add_act_obs(st, [])\ng(0, 'pool.size')\n"}   # a wrapper's caller and a local name count; a non-key obs helper does not
     left = set(kitbag.param_unmeasured(texts=src))
     assert not left & {'gate.waitMinutes', 'gate.kindGB.web-build','learny.windowDays', 'usage.context.startAim', 'idle.graceMinutes', 'usage.passSec',
-                       'flow.gitTreeSec', 'dashboard.collectSec'} and 'pool.size' in left
+                       'flow.gitTreeSec', 'dashboard.collectSec', 'media.stt.ramGB'} and 'pool.size' in left
 
 
 def test_window_sketches(pk):

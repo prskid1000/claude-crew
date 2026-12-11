@@ -159,7 +159,7 @@ def video_stt(key, wait_minutes, agent, refresh=False):
         return {'degraded': True, 'reason': f'waiting for local AI: local-stt still busy after {_n(wait_minutes)} min'}
     try:
         cmd = f'"{python_exe()}" -X utf8 "{vp}" transcribe {key} {"--refresh" if refresh else ""}'
-        r = kit_cmd('crafty', 'gate', '-Dir', osp.dirname(osp.dirname(ix)), '-Cmd', cmd, '-NeedGB', _n(params.num('media.stt.ramGB')),
+        r = kit_cmd('crafty', 'gate', '-Dir', osp.dirname(osp.dirname(ix)), '-Cmd', cmd, '-NeedGB', _n(params.num('media.stt.ramGB')), '-NeedKey', 'media.stt.ramGB',
                     '-WaitMinutes', str(max(1, math.ceil(wait_minutes))), timeout=None)
         g, code = [x for x in f'{r.out}\n{r.err}'.split('\n') if x], r.code
         for x in g:   # read once: the gate marked it read

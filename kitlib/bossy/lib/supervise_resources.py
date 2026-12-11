@@ -507,11 +507,11 @@ def _tree_gb(root, kids, seen):
     return g / 2 ** 30
 
 
-def seat_gb(root, kids, seen, by):
-    """A test browser's tree GB; a held one (by: its tab holders) feeds qa.seatGB, the seat size it learns from."""
+def browser_gb(root, kids, seen, holders):
+    """A test browser's tree GB; its tab holders share it (a seat each), so qa.seatGB learns the per-holder share."""
     gb = _tree_gb(root, kids, seen)
-    if by and gb:
-        params.add_obs('qa.seatGB', gb, 'web')
+    if holders and gb:
+        params.add_obs('qa.seatGB', gb / holders, 'web')
     return gb
 
 
@@ -715,8 +715,8 @@ def supervise_guard_resources(auto_fix=False, sw=None):
             proc.kill_tree(b['pid'])
             out.append(flag('INFO', f'auto-fixed: closed test browser {k} (no tab holder for {int(idle_m)} min)', 'Nothing to do.'))
             continue
-        by = ', '.join(dict.fromkeys(v.get('agent') for n, v in tabs.items() if n != '_key' and isinstance(v, dict) and v.get('agent')))
-        rows.append({'name': f"browser {'·'.join(x for x in k.split('|') if x)}", 'by': by, 'gb': seat_gb(b, kids, seen, by), 'pid': b['pid']})
+        who = list(dict.fromkeys(v.get('agent') for n, v in tabs.items() if n != '_key' and isinstance(v, dict) and v.get('agent')))
+        rows.append({'name': f"browser {'·'.join(x for x in k.split('|') if x)}", 'by': ', '.join(who), 'gb': browser_gb(b, kids, seen, len(who)), 'pid': b['pid']})
     lanes = (jsonio.read_json(osp.join(paths.SKILLS, 'phoney', 'swarm.config.json'), {}) or {}).get('lanes') or []
     for p in (p for p in ps if re.match(r'^emulator', p['name']) and re.search(r'-port\s+(\d+)', p['cmd'] or '')):
         port = re.search(r'-port\s+(\d+)', p['cmd'])[1]

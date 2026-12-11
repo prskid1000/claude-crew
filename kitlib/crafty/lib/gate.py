@@ -1,8 +1,8 @@
 """crafty gate: run heavy commands through the machine-wide memory gate.
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
-Usage: crafty.py gate -Cmd "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n] [-MaxParallel n] [-Log <file>]
+Usage: crafty.py gate -Cmd "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n [-NeedKey <param>]] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite) · 3 no start in time or a PAUSE.
-Sections: L18-87 kinds · L90-206 helpers · L209-483 run
+Sections: L18-87 kinds · L90-206 helpers · L209-485 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
 
@@ -207,7 +207,7 @@ def _mutex(G, timeout=60):
 
 
 # ---- run: queue, start, sample, learn
-def gate(*, cmd, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, need_gb: float = 0.0, max_parallel: int = 0, log=''):
+def gate(*, cmd, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, need_gb: float = 0.0, need_key='', max_parallel: int = 0, log=''):
     """Invoke-Gate."""
     from _kit import gate as G, log as klog, leases, os_, params
     from _kit.proc import git_out, pid_alive, pid_start
@@ -467,6 +467,8 @@ def gate(*, cmd, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
             res = 'ok' if code == 0 else 'oom' if code in (134, 137) and peak >= 0.9 * reserved else 'fail'
             params.add_obs('gate.needGB', peak, hist_key, res, estimate)
             params.add_obs(f'gate.kindGB.{kind}', peak, '', res)
+        elif need_key:   # a caller-set need: the caller's own key learns the measured peak
+            params.add_obs(need_key, peak, '', 'ok' if code == 0 else 'fail')
         with contextlib.suppress(Exception), _mutex(G) as got:   # concurrent ends; never reset an unreadable file
             if got:
                 txt = read_text(hist_file) if osp.exists(hist_file) else ''

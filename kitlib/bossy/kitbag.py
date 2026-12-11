@@ -3062,7 +3062,7 @@ def literal_sites(k):
         hits[f] -= ok
     return {f: sorted(v) for f, v in hits.items() if v}
 
-OBS_SITE = re.compile(r'''(?:Add-KitParam(?:Obs|Elapsed)\s+|param_obs\(f?|\bparamObs\(|\bparam=|(?:\b|_)add_(?:obs|elapsed)\(f?|\b_obs\(f?)["']([\w.]+?)(\$|\{|["'])''')   # paramObs: a node hook's (guard_client.py); add_obs / add_elapsed: _kit.params
+OBS_SITE = re.compile(r'''(?:Add-KitParam(?:Obs|Elapsed)\s+|param_obs\(f?|\bparamObs\(|\bparam=|(?:\b|_)add_(?:obs|elapsed)\(f?|\b_obs\(f?|['"]-NeedKey['"],\s*)["']([\w.]+?)(\$|\{|["'])''')   # paramObs: a node hook's (guard_client.py); add_obs / add_elapsed: _kit.params; -NeedKey: the gate observes it
 
 
 def obs_var_sites(texts):
