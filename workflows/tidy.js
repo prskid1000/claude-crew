@@ -77,7 +77,7 @@ for (const [label, model] of [['prep', A.model || 'haiku'], ['prep-retry', A.mod
 <<<ARGS
 ${AJ}
 ARGS>>>
-2. run = the line python -X utf8 ${C}/kitlib/bossy/kitbag.py naming next name learny prints. Run in Bash: python -X utf8 ${C}/kitlib/bossy/bossy.py launch -Self -Script learny.js -Run '<run>' -ArgsFile '${AF}' -Fnv ${fnv(AJ)} -Canon ${fnv(canon(A).sort().join('\n'))} -Plan 'step/${A.model || 'haiku'}:1,kitty/:1'
+2. run = the line python -X utf8 ${C}/kitlib/bossy/kitbag.py naming next name learny prints. Run in Bash: python -X utf8 ${C}/kitlib/bossy/bossy.py launch -Self -Script tidy.js -Run '<run>' -ArgsFile '${AF}' -Fnv ${fnv(AJ)} -Canon ${fnv(canon(A).sort().join('\n'))} -Plan 'step/${A.model || 'haiku'}:1,kitty/:1'
  (MISMATCH = the file differs: write it again once, re-run.) record = its full output.
 3. Run in Bash, foreground, default timeout: python -X utf8 ${C}/kitlib/bossy/bossy.py learny prep -Json -Detach -Run '<run>'
  It returns within 90 s; while it prints WAIT, run the same command again (up to 8 times).

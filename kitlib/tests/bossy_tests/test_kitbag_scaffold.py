@@ -115,6 +115,7 @@ def test_bundle_check_flags_and_rebuilds_stale(kc):
     kb(kc, 'bundle')
     old = text(kc, 'workflows/tidy.js')
     assert kb(kc, 'bundle', '--check').returncode == 0 and old.endswith('// alias test marker\n') and "name: 'tidy'," in old and 'whenToUse: \'Only a caller' in old
+    assert '-Script tidy.js' in old and '-Script learny.js' not in old   # launch pairs its records by the file it ran
     with open(Path(kc, 'workflows', '_shared', 'prelude.js'), 'a', encoding='utf-8') as fh:   # a one-file workflow's shared section follows the prelude
         fh.write('// shared test marker\n')
     assert re.search(r'STALE workflows/testy\.js: its shared section', kb(kc, 'bundle', '--check').stdout)

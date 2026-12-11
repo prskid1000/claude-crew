@@ -9,8 +9,8 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L26-77 helpers · L79-248 new · L250-269 shared · L271-390 rename · L392-449 remove · L452-540 bundle · L542-724 refs ·
-  L727-857 port lint (audit S6)
+Sections: L26-77 helpers · L79-248 new · L250-269 shared · L271-390 rename · L392-449 remove · L452-543 bundle · L545-727 refs ·
+  L730-860 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
@@ -497,9 +497,12 @@ def alias_text(kit, rel, target):
     text = read(osp.join(kit, target), raw=True)
     old, new = osp.basename(rel)[:-3], osp.basename(target)[:-3]
     head, sep, body = text.partition('\n}\n')
-    head = re.sub(r"(?m)^ name: '[^']*',$", f" name: '{old}',", head, count=1)
-    head = re.sub(r"(?m)^ description: '.*',$", f" description: 'Old name of /{new}: the same run (kitbag.py bundle copies {target})',", head, count=1)
-    head = re.sub(r"(?m)^ whenToUse: '.*',$", f" whenToUse: 'Only a caller of the old name /{old}; else /{new}',", head, count=1)
+    for key, val in (('name', old), ('description', f'Old name of /{new}: the same run (kitbag.py bundle copies {target})'),
+                     ('whenToUse', f'Only a caller of the old name /{old}; else /{new}')):
+        head, n = re.subn(rf"(?m)^\s*{key}: '.*',$", f" {key}: '{val}',", head, count=1)
+        if not n:   # a silent miss would ship a second workflow named like its target
+            raise SystemExit(f'kitbag bundle: {target} meta has no one-line {key}: the alias {rel} cannot be built')
+    body = body.replace(f'-Script {new}.js', f'-Script {old}.js')   # the alias records its own file name: launch pairs records by it
     probs, fixed = sec_check(rel, head + sep + body)
     return fixed if probs and fixed else head + sep + body
 
