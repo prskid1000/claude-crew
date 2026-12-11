@@ -335,7 +335,7 @@ def test_stale_pick(monkeypatch, tmp_path):
                  ('facet_rules', lambda: {}), ('key_readers', lambda kit, keys: {})):
         monkeypatch.setattr(st, n, v)
     a1 = st.audit(7, now=now)
-    assert a1['found'] == [{'kind': 'board', 'key': 't.shown', 'where': '', 'at': now.isoformat()}] and set(st.audit(7, now=now + dt.timedelta(days=6))) == {'skip'}
+    assert a1['found'] == [{'kind': 'board', 'key': 't.shown', 'where': '', 'at': now.isoformat()}] and (s6 := st.audit(7, now=now + dt.timedelta(days=6)))['found'] == a1['found'] and 'skip' in s6   # a skipped week keeps the last findings
     assert st.audit(7, True, now + dt.timedelta(days=7))['found'][0]['at'] == now.isoformat() and 'skip' not in st.audit(7, now=now + dt.timedelta(days=7))   # a dry run writes nothing
 
 
