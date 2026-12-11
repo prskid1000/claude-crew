@@ -194,11 +194,11 @@ def clock_move(c, pending):
         return {'wait': f"decision {dec.get('id')}", 'move': f"Answer decision {dec.get('id')} now (bossy.py decide list -Ask); the item's agent goes on with the rest meanwhile"}
     who = c['agent'] or 'its agent'
     from bossy.lib import board
-    to = board.send_to(c['agent']) if c['agent'] else who
+    to = board.send_to(c['agent']) if c['agent'] else f'SendMessage {who}'
     n = c['now']
     if n in ('investigate', 'code'):
-        return {'wait': 'agent', 'move': f'SendMessage {to}: time-box over: act on what you know (the smallest change that meets the goals), commit, the minimum proof the gates need'}
-    go_on = f'SendMessage {to}: do every step that does not need this result while it waits (other items, docs, MR text, tracker, review fixes)'
+        return {'wait': 'agent', 'move': f'{to}: time-box over: act on what you know (the smallest change that meets the goals), commit, the minimum proof the gates need'}
+    go_on = f'{to}: do every step that does not need this result while it waits (other items, docs, MR text, tracker, review fixes)'
     if n == 'build':
         return {'wait': 'build gate', 'move': f'{go_on}; gate queue or a slow build (supervise RAM / gate lines): free the largest idle holder; never a rebuild loop (review fixes batched)'}
     if n == 'lane':

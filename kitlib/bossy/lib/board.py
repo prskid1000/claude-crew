@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17-376 helpers · L379-584 check · L587-630 verbs"""
+Sections: L17-382 helpers · L385-590 check · L593-636 verbs"""
 import json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -38,12 +38,18 @@ def active(stale=None):
     return [e for e in rows() if e.get('status') != 'left' and _age(e) < stale]
 
 
-def send_to(agent):
-    """The coordinator's SendMessage address of a board agent: its transcript's agent id + run id ('a1b2.. (kitty-x-3)'); one session's
-    agents share a harness name, so a relay by name reached the wrong one (learny-5 p5). No live row or transcript: the name."""
-    live = [e for e in rows() if e.get('agent') == agent and e.get('status') != 'left']
-    m = next((m for e in live[::-1] if (m := re.search(r'agent-(a[0-9a-f]{12,})\.jsonl$', str(e.get('transcript') or '')))), None)
-    return f'{m.group(1)} ({agent})' if m else str(agent)
+def send_to(agent, transcript='', rows_=None):
+    """The coordinator's relay to a board agent: 'SendMessage <transcript agent id> (<board id>)'; one session's agents share a harness
+    name, so a relay by name reached the wrong one (learny-5 p5). A workflow agent (SendMessage by id resumes a second copy): a board
+    msg by its board id; no transcript: SendMessage by name. transcript: the flagged row's own (two rows of one id never mix)."""
+    if not transcript:
+        live = sorted([e for e in (rows() if rows_ is None else rows_) if e.get('agent') == agent and e.get('status') != 'left' and e.get('transcript')],
+                      key=lambda e: str(e.get('joined') or ''))
+        transcript = str(live[-1]['transcript']) if live else ''
+    m = re.search(r'agent-(a[0-9a-f]{12,})\.jsonl$', str(transcript))
+    if m and re.search(r'[\\/]workflows[\\/]', str(transcript)):
+        return f'bossy.py board msg -To {agent} -Kind note -Text'
+    return f'SendMessage {m.group(1)} ({agent})' if m else f'SendMessage {agent}'
 
 
 def norm(p):
@@ -176,7 +182,7 @@ def _join_locked(a, d, stale):
     from crafty.lib import supervise_report, task_items
     if auto:   # a legacy row (area id or <type>-<run>) keeps its id
         old = sorted([e for e in every if run and area and e.get('type') == typ and e.get('run') == run and e.get('area') == area
-                      and str(e.get('subject') or '') == str(a['subject'] or '')   # another subject is another agent (a left retro row lent its id)
+                      and (not e.get('subject') or not a['subject'] or str(e.get('subject')) == str(a['subject']))   # another subject: another agent (a left retro row lent its id)
                       and (str(e.get('agent', '')).lower().startswith(typ.lower() + '-') or e.get('agent') in (area, f'{typ}-{run}'))],
                      key=lambda e: util.parse_at(e.get('joined')) or util.now())
         agent = old[-1]['agent'] if old else task_items.new_agent_id(typ, f'{typ}-{run}' if run else '', area, a['items'], a['subject'])

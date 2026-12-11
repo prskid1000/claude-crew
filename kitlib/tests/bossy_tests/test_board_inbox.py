@@ -23,8 +23,9 @@ def test_join_parallel_ids_unique(run):   # learny-5: a left retro row of the ru
     assert first.rstrip().splitlines()[-1].startswith('SESSION ') and run('bossy', 'board', 'leave', '-Session', s0).returncode == 0
     with ThreadPoolExecutor(3) as ex:
         outs = list(ex.map(join, ['land-kit', 'land-kit', 'land-crafty']))
-    ids = [re.search(r'RUN-ID: you are (\S+)', o).group(1) for o in outs]
-    assert len(set(ids)) == 3 and re.search(r'RUN-ID: you are (\S+)', first).group(1) not in ids, outs
+    ids, rid = [re.search(r'RUN-ID: you are (\S+)', o).group(1) for o in outs], re.search(r'RUN-ID: you are (\S+)', first).group(1)
+    assert len(set(ids)) == 3 and rid not in ids, outs
+    assert re.search(r'RUN-ID: you are (\S+)', join('retro')).group(1) == rid   # the same subject again: its id (checkpoint, inbox) back
 
 
 def _run_with_steps(tmp_path):

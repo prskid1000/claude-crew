@@ -524,7 +524,7 @@ def gate_queue_flags(queue, now):
     wait = int(_min(now, _dt(oldest.get('since')))) if oldest else 0
     is_agent = lambda o: bool(o) and not str(o).startswith('lane ')   # a lane train (no CLAUDE_AGENT) has no agent to message
     from bossy.lib import board
-    go_on = lambda o: f'SendMessage {board.send_to(o)}: do every step that does not need this check while it waits (other items, docs, MR text, tracker, review fixes)'
+    go_on = lambda o: f'{board.send_to(o)}: do every step that does not need this check while it waits (other items, docs, MR text, tracker, review fixes)'
     out, told = [], set()
     if wait >= 30:
         told.add(oldest.get('owner'))
