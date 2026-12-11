@@ -120,7 +120,7 @@ def test_learn_pass(pk, monkeypatch):
     assert re.search(r'cadence 15 min, due \d\d-\d\d \d\d:\d\d, trigger deploy; p90 by load: busy 30', sh), sh
     al = list(param_verb('show'))
     assert '| Trigger | Effect |' in al
-    assert len([x for x in al if re.match(r'^supervise\.stuckMinutes: 20 \(default; collecting: quantile .*src=elapsed.*, window 14 d, clamp 5\.\.80\)', x)]) == 1
+    assert len([x for x in al if re.match(r'^track\.mrSpreadMinutes: 30 \(default; collecting: quantile .*src=elapsed.*, window 14 d, clamp 7\.5\.\.120\)', x)]) == 1
     param_verb('pin', 'idle.graceMinutes', '9')
     assert len([x for x in pk.changes(T) if re.match(r'^SETTINGS: idle\.graceMinutes \[_\] default -> 9 \(pin by', x)]) == 1
     # urgent: a 1 d cadence key with a fail trigger is evaluated after 15 min; a frozen key's trigger drains
