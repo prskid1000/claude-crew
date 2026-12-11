@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
-  L1413-2056 learny · L2059-2200 the issue ledger · L2203-2233 collisions · L2236-2328 decisions · L2331-2505 run end ·
-  L2508-3000 decision loops · L3003-3109 params · L3112-3214 ci tasks · L3217-3281 planned · L3284-3329 qa
+  L1413-2057 learny · L2060-2201 the issue ledger · L2204-2234 collisions · L2237-2329 decisions · L2332-2506 run end ·
+  L2509-3001 decision loops · L3004-3110 params · L3113-3215 ci tasks · L3218-3282 planned · L3285-3330 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1715,7 +1715,8 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
         fg = [{'result': 'fail', 'sig': f'step grouping failed: {_cut(ex, 100)}', 'n': 0, 'kinds': '', 'roles': '', 'repos': '', 'example': '', 'action': 'kit fix item: outcomes.py step_failure_groups'}]
     fg_own, fg = [g for g in fg if g.get('owner')], [g for g in fg if not g.get('owner')]
     sa_rows = _list(sau.get('found'))   # each line under the cap carries gid's ledger prefix; file names only: an edit above it is no new line
-    sa_l = [f"{'[' + ledger_id('setting', r['kind'] + ' ' + r['key']) + '] ' if i < 20 else ''}{r['kind']} {r['key']} {','.join(sorted({w.split(':')[0] for w in _s(r.get('where')).split(',') if w}))}".rstrip() for i, r in enumerate(sa_rows)]
+    sa_k = lambda r: r['kind'].replace('doc-b', 'doc') + ' ' + r['key']   # one ledger id per doc finding, either class
+    sa_l = [f"{'[' + ledger_id('setting', sa_k(r)) + '] ' if i < 20 else ''}{r['kind']} {r['key']} {','.join(sorted({w.split(':')[0] for w in _s(r.get('where')).split(',') if w}))}".rstrip() for i, r in enumerate(sa_rows)]
     work = len(new) + len(deny) + len(errs) + len(back) + lp + len(failed) + len([x for x in oc_new if x.startswith('cause ')]) + len(pend) + len([g for g in fg if g['result'] != 'wait' and g['n']]) \
         + len([x for x in sa_l if x not in set(prev.get(SETTINGS_AUDIT_T) or [])])   # owner waits and settings findings a judged digest showed are no work
     mn = util.fparam('learny.judgeMinutes')
@@ -1762,7 +1763,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     part('Parity open cells (every gap without n/a, every fallback not accepted; a parity kitty closes them: supervise PARITY)', pn, delta=True)
     part('Settings lifecycle (delete: kitty applies in the retro; merge / inline: one batched decide ask to the owner)', sl, delta=True)
     for i, r in enumerate(sa_rows):   # the ledger rows of the lines below
-        gid('setting', r['kind'] + ' ' + r['key'], r['kind'] + ' ' + r['key'], 1, r['at'], i, 20)
+        gid('setting', sa_k(r), r['kind'] + ' ' + r['key'], 1, r['at'], i, 20)
     part(SETTINGS_AUDIT_T, sa_l, 20, delta=True)
     part('Guard blocks', [f"{gid('deny', k, s, n, a, i, 10, rank_weight(n, len(dag.get(k, ()))))}{n}x {s}" for i, (k, n, s, a) in enumerate(tally(deny, lambda x: adm.fault_norm(_s(x.get('why'))), lambda x: _cut(x.get('why'), 110)))], 10)
     part('Wasted round trips per agent (guard denies)', _s(supervise_resources.wasted_trips(deny, [], len(deny))).split(', ') if deny else [], 10)
