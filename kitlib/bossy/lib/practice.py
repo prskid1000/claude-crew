@@ -6,7 +6,7 @@ its setting); a rejected one stays in the standing-rules store and is never aske
 asked again. No model; the deploy probe's ci.runs reads are its only network calls; prints nothing.
 Usage: from bossy.lib import practice; practice.prep(dry_run) -> the retro prep step's lines · python -X utf8 practice.py [--json] (a dry mine)
 Exit codes: 0 ok · 2 usage.
-Sections: L18-36 setup · L39-88 backfill · L91-172 mine · L175-210 probes · L213-266 propose · L269-338 apply · L341-372 prep"""
+Sections: L18-37 setup · L40-89 backfill · L92-175 mine · L178-213 probes · L216-269 propose · L272-348 apply · L351-382 prep"""
 import glob, json, re, sys, time
 import os.path as osp
 
@@ -19,7 +19,8 @@ from bossy.lib import practice_capture as pc   # noqa: E402
 WINDOW_DAYS = 30   # param-ok: the event store's span (practice_capture CAP_BYTES holds 30+ days)
 MIN_DAYS = 2       # param-ok: owner plan: a candidate is seen on 2+ days; a one-off never
 ASK_MAX = 5        # param-ok: owner 2026-12-10: one batched ask a day, at most 5 items
-GENERIC = 0.02     # param-ok: a word in more than 2% of the turns says nothing about one practice
+CLAIM_SEC = 600    # param-ok: an apply claim older than this is a crashed one
+GENERIC = 0.02    # param-ok: a word in more than 2% of the turns says nothing about one practice
 STATUS = r"\b(progress|status|update|eta|how long|how far|are you (doing|working)|what'?s (left|pending|happening)|where are we|done yet|any news)\b"
 COND = r"\b(urgent|asap|hotfix|critical|blocker|client|customer|bug|feature|today|tonight|priority)\b"   # the `when` of a pattern
 ROLES = (('opsy', r'\b(deploy\w*|release|rollback|pipelines?)\b'), ('checky', r'\b(test\w*|qa|verify|screens?)\b'),
@@ -126,11 +127,13 @@ def mine(now=None, least=None, topic=None):
     st = [r for r in ev if re.search(STATUS, str(r.get('x', '')).lower()) and ('question' in r.get('t', []) or 'repeat-ask' in r.get('t', []))]
     if _enough(st, least):   # the owner keeps asking where things are: the coordinator could say it first
         out.append(_cand('status', 'status:push', 'Post a one-line status per item when it changes, before the owner asks for progress', st, 'user', ['bossy']))
-    groups, df = [], {}
+    groups, df, wdays = [], {}, {}
     for r in ev:
         for w in _words(r.get('x')):
             df[w] = df.get(w, 0) + 1
-    generic = {w for w, n in df.items() if n > max(least, GENERIC * len(ev))}   # "fix", "check", "these": in every kind of turn
+            wdays.setdefault(w, set()).add(_day(r.get('at')))
+    ndays = len({_day(r.get('at')) for r in ev})
+    generic = {w for w, n in df.items() if len(ev) * GENERIC >= least and n > GENERIC * len(ev) and len(wdays[w]) * 2 > ndays}   # "fix", "check": most days, not one repeated instruction
     for r in ev:
         if not {'correction', 'override', 'instruction'} & set(r.get('t') or []) or r in st:
             continue
@@ -311,31 +314,38 @@ def apply_one(r):
     return f'{m.group(1)}/{nid} ({load})', loaded
 
 
-def apply(rules=None):
-    """Applies every approved practice rule not yet applied and retires the note of one the owner rejected on a recheck -> lines; the
-    store keeps applied + loaded (a failed one retries next prep)."""
+def apply():
+    """Applies every approved practice rule not yet applied and retires the note of one the owner rejected on a recheck or revoked
+    -> lines; each is claimed under the store lock first (a decide answer and a prep never both apply it); a failed one retries next prep."""
     from _kit import jsonio, notes, paths
     from bossy.lib import outcomes
-    f = paths.kit_path('standing-rules', create=True)
-    rules = rules if rules is not None else outcomes.read_standing_rules()
-    todo = [r for r in rules if r.get('gate') == 'practice' and r.get('status') == 'approved' and not r.get('applied')]
+    f, now = paths.kit_path('standing-rules', create=True), time.time()
+    gone = lambda r: r.get('status') in ('rejected', 'revoked') and re.match(r'\w+/[\w-]+ ', str(r.get('applied') or ''))
+    with jsonio.locked(f):
+        rules = outcomes.read_standing_rules()
+        todo = [r for r in rules if r.get('gate') == 'practice' and ((r.get('status') == 'approved' and not r.get('applied')) or gone(r))
+                and now - _t(r.get('applying')) > CLAIM_SEC]
+        for r in todo:
+            r['applying'] = _stamp()
+        if todo:
+            outcomes.save_standing_rules(rules)
     done = {}
     for r in todo:
+        if gone(r):   # "still right?" answered no, or revoked: its note goes (a setting stays: the owner resets it)
+            lv, nid = r['applied'].split(' ')[0].split('/')
+            notes.retire(nid, f"owner withdrew it ({r['id']} {r['status']})", level=lv, by='owner')
+            done[r['id']] = {'applied': '', 'retired': f'{lv}/{nid}'}
+            continue
         ref, ok = apply_one(r)
-        if not ref.startswith(('note failed', 'setting failed')):
-            done[r['id']] = {'applied': ref, 'loaded': ok, 'appliedAt': _stamp(), 'drift': 0}
-    for r in rules:   # "still right?" answered no: its note goes (a setting stays: the owner resets it)
-        m = re.match(r'(\w+)/([\w-]+) ', str(r.get('applied') or '')) if r.get('gate') == 'practice' and r.get('status') == 'rejected' else None
-        if m:
-            notes.retire(m.group(2), f"owner said no on a recheck ({r['id']})", level=m.group(1), by='owner')
-            done[r['id']] = {'applied': '', 'retired': m.group(0).strip()}
-    if done:
+        done[r['id']] = {'applying': ''} if ref.startswith(('note failed', 'setting failed')) else {'applied': ref, 'loaded': ok, 'appliedAt': _stamp(), 'drift': 0}
+    if todo:
         with jsonio.locked(f):
             rules = outcomes.read_standing_rules()
             for r in rules:
-                r.update(done.get(r.get('id')) or {})
+                if r.get('id') in done:
+                    r.update(done[r['id']], applying='')
             outcomes.save_standing_rules(rules)
-    return [f"{i}: {d.get('applied') or 'retired ' + d.get('retired', '')}" for i, d in done.items()] + [f'{r["id"]}: not applied yet' for r in todo if r['id'] not in done]
+    return [f"{i}: {d.get('applied') or ('retired ' + d['retired'] if d.get('retired') else 'not applied yet')}" for i, d in done.items()]
 
 
 # ---- prep: the retro prep step (counts; every candidate goes to the digest's sidecar)

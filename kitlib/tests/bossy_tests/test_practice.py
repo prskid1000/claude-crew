@@ -29,6 +29,8 @@ def test_mine_needs_repeats_on_two_days_and_keeps_the_when(kit_env):
     assert chat['when'] == ['bug', 'client', 'urgent'] and chat['days'] == 3 and {'devy', 'checky'} <= set(chat['roles']), chat
     assert 'dashboard' not in str(c)   # one day only
     assert c['person:org']['n'] == 3 and c['person:kit']['n'] == 3 and 'redid' in c['person:kit']['text'], c
+    _turns(pc, [(13, 'urgent client bug: MR first, human tester')])   # more repeats never make its own words generic
+    assert next(x for x in practice.mine(_now(), least=3, topic=0.3) if x['kind'] == 'chat')['n'] == 4
 
 
 def test_backfill_takes_owner_turns_once(kit_env, tmp_path):
@@ -93,9 +95,43 @@ def test_propose_once_a_day_answer_edit_reject_apply_and_drift(kit_env):
     assert notes.get(nid) is None and f'[{nid}]' not in notes.start_text(['devy'])
 
 
+def test_one_ask_a_day_five_shown_items_revoke_and_decision_edit(kit_env, monkeypatch):
+    """standing_rules -Propose: one ask a day with at most 5 items, only items shown whole get its id; revoking an applied practice rule
+    retires its note; `<id> = "<words>"` on a decision rule replaces its answer and makes it guidance."""
+    import json, os.path as osp
+    from _kit import notes, paths
+    from bossy.lib import outcomes
+    calls = []
+    monkeypatch.setattr(outcomes, '_decide_ask', lambda a: calls.append(a) or ['DECISION d-1'])
+    monkeypatch.setattr(outcomes, 'decision_patterns', lambda: [])
+    rs = [{'id': f'rule-p{c}', 'status': 'proposed', 'gate': 'practice', 'text': f'Post the {c} link in every reply', 'scope': 'user', 'roles': ['devy'],
+           'n': 3, 'days': 2, 'kind': 'chat', 'askId': ''} for c in 'abcdef'] + [{'id': 'rule-dec', 'status': 'proposed', 'gate': 'proof', 'question': 'waive local?',
+                                                                                  'answer': 'yes waive', 'auto': True, 'askId': ''}]
+    outcomes.save_standing_rules(rs)
+    outcomes.standing_rules(propose=True)
+    asked = [r['id'] for r in outcomes.read_standing_rules() if r.get('askId') == 'd-1']
+    assert len(calls) == 1 and 0 < len(asked) <= 5 and all(f'{i}:' in calls[0][calls[0].index('-Question') + 1] for i in asked), (asked, calls)
+    d = paths.kit_path('decisions', create=True)
+    open(osp.join(d, 'd-1.json'), 'w', encoding='utf-8').write(json.dumps({'id': 'd-1', 'item': 'standing-rules', 'status': 'answered', 'at': outcomes._stamp()}))
+    outcomes.standing_rules(propose=True)
+    assert len(calls) == 1   # one ask a day
+    rs = outcomes.read_standing_rules()
+    for r in rs:
+        r['askId'] = 'd-2' if r['id'] in ('rule-pa', 'rule-dec') else r['askId']
+    outcomes.save_standing_rules(rs)
+    outcomes.set_standing_rule_answer('d-2', 'C: rule-pa, rule-dec = “no, never waive”', 'owner')
+    st = {r['id']: r for r in outcomes.read_standing_rules()}
+    assert st['rule-dec']['answer'] == 'no, never waive' and st['rule-dec']['auto'] is False, st['rule-dec']
+    nid = st['rule-pa']['applied'].split('/')[1].split(' ')[0]
+    assert f'[{nid}]' in notes.start_text(['devy'])
+    outcomes.standing_rules(revoke='rule-pa')
+    assert notes.get(nid) is None and f'[{nid}]' not in notes.start_text(['devy'])
+
+
 def test_format_rules_ask_fits_practice_items():
     from bossy.lib import outcomes
     rs = [{'id': f'rule-x{i}', 'gate': 'practice', 'text': 'Post a one-line status per item when it changes, before the owner asks', 'scope': 'user', 'n': 9, 'days': 4}
           for i in range(5)]
     q = outcomes.format_rules_ask(rs)
-    assert len(q.split()) <= 70 and 'rule-x0: "Post a one-line status per item when it..." (user, 9x/4d)' in q, q
+    assert len(q.split()) <= 70 and 'rule-x0: "Post a one-line status per item when it changes, before the owner asks" (user, 9x/4d)' in q, q
+    assert 'next ask: rule-x' in q   # an item is shown whole or waits

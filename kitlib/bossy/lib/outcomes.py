@@ -7,9 +7,9 @@ set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1362 rules · L1365-1404 retro due ·
-  L1407-1893 tidy · L1896-1926 collisions · L1929-2021 decisions · L2024-2196 run end · L2199-2660 decision loops ·
-  L2663-2769 params · L2772-2874 ci tasks · L2877-2941 planned · L2944-2989 qa
+Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
+  L1413-1899 tidy · L1902-1932 collisions · L1935-2027 decisions · L2030-2202 run end · L2205-2666 decision loops ·
+  L2669-2775 params · L2778-2880 ci tasks · L2883-2947 planned · L2950-2995 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1109,8 +1109,11 @@ def set_standing_rule_answer(ask_id, answer, by):
         all_ = not named and re.search(r'(?i)^\s*(a\s*([:.)]|$)|approve all\b|all\b|yes\b)', _s(answer))
         for r in mine:
             if all_ or r['id'] in named:
-                ed = re.search(rf'(?<![\w-]){re.escape(r["id"])}\s*=\s*"([^"]+)"', _s(answer))
-                r.update(status='approved', approvedAt=_stamp(), approvedBy=by, person=person_id(), **({'text': ed.group(1).strip()} if ed and r.get('text') else {}))
+                ed = re.search(rf'(?<![\w-]){re.escape(r["id"])}\s*=\s*["“\']([^"”\']+)["”\']', _s(answer))
+                edit = {}
+                if ed:   # the owner's words: a practice rule's note text; a decision rule's answer (guidance until re-proposed)
+                    edit = {'text': ed.group(1).strip()} if r.get('gate') == 'practice' else {'answer': ed.group(1).strip(), 'auto': False, 'pick': ''}
+                r.update(status='approved', approvedAt=_stamp(), approvedBy=by, person=person_id(), **edit)
             else:
                 r['status'] = 'rejected'
         save_standing_rules(rules)
@@ -1231,13 +1234,13 @@ def format_rules_ask(open_, max_words=70):
     def cut(s, n):
         ws = _s(s).split()
         return ' '.join(ws[:n]) + '...' if len(ws) > n else ' '.join(ws)
-    each = [f"{r['id']}: \"{cut(r.get('text'), 8)}\" ({_s(r.get('scope'))}, {_s(r.get('n'))}x/{_s(r.get('days'))}d)" if r.get('gate') == 'practice' else
+    each = [f"{r['id']}: \"{cut(r.get('text'), 30)}\" ({_s(r.get('scope'))}, {_s(r.get('n'))}x/{_s(r.get('days'))}d)" if r.get('gate') == 'practice' else
             f"{r['id']}: \"{cut(r.get('question'), 10)}\" -> \"{cut(r.get('answer'), 6)}\"{'' if r.get('auto') else ' [guidance]'} ({len(_list(r.get('evidence')))}x)" for r in open_]
     q = ''
     for n in range(len(each), 0, -1):
         rest = [r['id'] for r in open_[n:]]
         q = ('Approve (revocable; a rule answers matching asks, a practice item becomes a note): ' + ' · '.join(each[:n])
-             + (f" · also {', '.join(rest)} (decide rules)" if rest else ''))
+             + (f" · next ask: {', '.join(rest)}" if rest else ''))   # a practice item is shown whole or waits (its note is its text)
         if len(q.split()) <= max_words:
             break
     return q
@@ -1311,6 +1314,9 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
             print(f"no standing rule {', '.join(ids)}")
             return 1
         _out([f"{r['status'].upper()} {r['id']}: {show(r)}" for r in hit])
+        if any(r.get('gate') == 'practice' for r in hit):   # approved: its note now; revoked: its note goes now
+            from bossy.lib import practice
+            _out(practice.apply())
         return 0
     if propose:
         with jsonio.locked(f):
@@ -1333,7 +1339,7 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
             q = format_rules_ask(open_)
             ask = _decide_ask(['-Run', 'tidy', '-Agent', 'coordinator', '-Item', 'standing-rules', '-Context', 'you answered these questions the same way 3+ times, or worked this way on 2+ days', '-Question', q,
                                '-Options', 'A: approve all — each answers its future matches or loads as a note', 'B: approve none — all rejected, never asked again',
-                               'C: approve only the ids I name (<id> = "<words>" edits one) — the rest are rejected, never asked again',
+                               'C: approve only the ids I name (<id> = "<words>" puts it in my words) — the rest are rejected, never asked again',
                                '-Recommend', 'A', '-NoPublish'])
             m = re.search(r'DECISION (\S+)', ' '.join(ask))
             ask_id = m.group(1) if m else ''
@@ -1341,7 +1347,7 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
                 with jsonio.locked(f):
                     rules = read_standing_rules()
                     for r in rules:
-                        if r.get('id') in [o['id'] for o in open_]:
+                        if r.get('id') in [o['id'] for o in open_ if f"{o['id']}:" in q]:   # an 'also <id>' tail item was never shown: the next ask
                             r['askId'] = ask_id
                     save_standing_rules(rules)
             print(f"PROPOSED {len(open_)} standing rule(s) ({', '.join(o['id'] for o in open_)}): ask {ask_id}")
