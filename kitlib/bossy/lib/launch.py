@@ -2,8 +2,8 @@
 the run budget, the stopped-run scan health / recover / resume read.
 Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Script <wf> ...; bossy.py budget [-Plan ..] [-Run <run>].
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage.
-Exit codes: 0 ok · 1 MISMATCH / MISSING / not recorded / REFUSED · 2 usage.
-Sections: L14-35 helpers · L38-98 budget · L101-239 names · L242-373 stopped · L376-416 run id · L419-629 launch"""
+Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
+Sections: L14-35 helpers · L38-98 budget · L101-239 names · L242-373 stopped · L376-416 run id · L419-637 launch"""
 import datetime, glob, json, os, re, struct
 import os.path as osp
 
@@ -521,6 +521,14 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
     if verify and not osp.exists(sf):
         print(f'MISSING: no record {sf}')
         return 1
+    if not verify and not osp.exists(sf):   # a run's first record: a launch right after a landing runs the landed kit (learny-3)
+        lag = outcomes.live_clone_lag(run)
+        if 'not pulled' in lag or 'pull failed' in lag:
+            print(f'LIVE {lag}: the live clone lags origin/main; relaunch once it is pulled (bossy.py upkeep -PullOnly)')
+            return 1
+        if lag.endswith('pulled') and (proc.run_exe('git', ['-C', paths.KIT_DIR, 'diff', '--name-only', 'ORIG_HEAD', 'HEAD', '--', 'workflows'], timeout=60).out or '').strip():   # param-ok: hang bound
+            print(f'LIVE {lag}: workflows/ changed, this run holds the old script; relaunch it')
+            return 1
     wcf = usage.workflow_config(a, leaf) or {}
     rec['steps'] = {k: v for k, v in (wcf.get('steps') or {}).items() if k != 'refused'}   # the run's pinned settings: note inject --run, settings mode use (LIVE)
     if not verify:
