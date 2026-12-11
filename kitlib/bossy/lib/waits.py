@@ -2,7 +2,7 @@
 phone lane wait past supervise.stuckMinutes, with its holder), QA SLOW (a QA package past qa.packageMinutes, learned per lane), DEPLOY IDLE,
 STALLED (a turn ended on a wait nothing wakes). The build gate, env starts and trains flag on their own.
 Usage: hook point supervise-flags (bossy.lib.hooks) calls supervise_flags_waits. Exit codes: none (functions only).
-Sections: L12-129 waits · L132-159 flags"""
+Sections: L12-130 waits · L133-160 flags"""
 import glob, json, os, os.path as osp, re
 
 from _kit import gate, host as khost, jsonio, log, paths
@@ -67,7 +67,7 @@ def deploy_idle(now, min_):
         if not isinstance(doc, dict):
             continue
         for i in [i for i in doc.get('items') or [] if i.get('status') in ('running', 'success', 'failed')]:
-            fin = None
+            fin, st = None, ''
             if i['status'] != 'running':
                 fin = util.parse_at(i.get('finishedAt'))
             elif i.get('sha') and i.get('branch') and (i.get('kind') in ('ci-job', 'branch-mr') or i.get('notLive')) and calls < 4:   # notLive: watch saw it green, not deployed
@@ -77,7 +77,8 @@ def deploy_idle(now, min_):
                 except Exception:   # noqa: BLE001 (an unreadable host: unknown, skipped)
                     runs = []
                 r = next((r for r in runs if r and str(r.get('sha') or '').startswith(str(i['sha']))), None)
-                if r and khost.ci_state(str(r.get('status'))) in ('success', 'failed', 'canceled'):
+                st = khost.ci_state(str(r.get('status'))) if r else ''
+                if st in ('success', 'failed', 'canceled'):
                     fin = util.parse_at(r.get('updated_at'))
             if not fin:
                 continue
@@ -85,7 +86,7 @@ def deploy_idle(now, min_):
             if m < min_ or any(str(r.get('target')) == str(i.get('target')) and (util.parse_at(r.get('at')) or fin) >= fin for r in recs):
                 continue
             out.append({'agent': ', '.join(who) if who else 'no live opsy', 'name': str(i.get('name')), 'target': str(i.get('target')), 'min': m,
-                        'notLive': str(i.get('notLive') or '') if i['status'] == 'running' else ''})
+                        'notLive': str(i.get('notLive') or '') if st == 'success' else ''})   # a retry failed since: the plain row
     return out
 
 
