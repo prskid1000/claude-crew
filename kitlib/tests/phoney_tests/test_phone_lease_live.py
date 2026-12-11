@@ -77,6 +77,18 @@ def test_envy_reads_shared_params(kit_env, monkeypatch):
     assert procs.get_keep_free_from([], 100.0)['gb'] == 20.0
 
 
+def test_envy_stop_waits_for_exit(kit_env):
+    """procs _wait_gone returns only after a killed process exited (a dying JVM still lists its port); gone or 0 pids are skipped."""
+    import subprocess, sys
+    import psutil
+    from envy.lib import procs
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+    procs._stop_sys_process(child.pid)
+    procs._wait_gone([child.pid, child.pid, 0, 999999999], sec=20)
+    assert not psutil.pid_exists(child.pid) or psutil.Process(child.pid).status() == psutil.STATUS_ZOMBIE
+    child.wait(timeout=5)
+
+
 def test_env_lease_touch_and_busy(kit_env):
     """state touch_lease stamps lastUse once per 30 s; shared_builds test_lease_busy reads the lease's at / lastTraffic."""
     from envy.lib import shared_builds, state

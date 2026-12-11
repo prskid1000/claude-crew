@@ -1,6 +1,6 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22-212 base · L215-432 processes · L435-564 history and RAM · L567-912 starts"""
+Sections: L22-224 base · L227-447 processes · L450-579 history and RAM · L582-927 starts"""
 import datetime, glob, json, math, os, re, socket, ssl, subprocess, sys, time
 import os.path as osp
 import urllib.error, urllib.request
@@ -86,6 +86,18 @@ def _stop_sys_process(pid):
         psutil.Process(int(pid)).kill()
     except Exception:
         pass
+
+
+def _wait_gone(pids, sec=30):   # param-ok: hang bound
+    """Wait until killed pids exit: a killed JVM keeps its port a few seconds, and a start right after calls it foreign."""
+    import psutil
+    ps = []
+    for p in dict.fromkeys(int(i) for i in pids if i):
+        try:
+            ps.append(psutil.Process(p))
+        except Exception:
+            pass
+    psutil.wait_procs(ps, timeout=sec)
 
 
 def _tcp_rows():
@@ -411,10 +423,13 @@ def stop_svc(e, s, why='stopped'):
         else:
             for i in reversed(tree_ids(int(x['pid']))):
                 _stop_sys_process(i)
+    gone = list(mine)
     if s.get('port'):
         for p in get_port_pids(int(s['port'])):
             if p > 4 and (p in mine or state.env_process(p, e)):
                 _stop_sys_process(p)
+                gone.append(p)
+    _wait_gone(gone)
     LISTEN_SNAP = None
     if x and x.get('peakGB'):   # learned need: its peak while running, not its start size (service and stack family)
         save_local_env_history(f"{e}/{s['name']}", float(x['peakGB']))
