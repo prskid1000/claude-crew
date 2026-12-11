@@ -79,6 +79,11 @@ def test_obs_tags(pk, monkeypatch):
     pk.add_obs('idle.graceMinutes', 12, '', 'ok', 10)
     o = [x for x in read_log(['params'], T - dt.timedelta(days=1)) if x.get('event') == 'obs'][-1]
     assert (o['lb'], o['load']['cpu'], o['wake'], bool(o['host'])) == ('busy', 91, 5, True)
+    from bossy.lib import supervise_resources as sr   # a held test browser's tree feeds qa.seatGB; an unheld one does not
+    kids = {1: [{'pid': 2, 'ws': 2 ** 30}]}
+    assert sr.seat_gb({'pid': 1, 'ws': 2 ** 30}, kids, {}, '') == 2 and sr.seat_gb({'pid': 1, 'ws': 2 ** 30}, kids, {}, 'checky') == 2
+    seat = [x for x in read_log(['params'], T - dt.timedelta(days=1)) if x.get('key') == 'qa.seatGB']
+    assert [(x['v'], x['ctx']) for x in seat] == [(2, 'web')]
     kit_import_path('bossy')   # an obs site in code: kitbag's PARAM-NOSRC scan sees each call form (collecting = no site)
     import kitbag
     src = {'kitlib/x/a.py': "params.add_obs('gate.waitMinutes', 1)\nparams.add_obs(f'gate.kindGB.{k}', 1)\n_add_obs('learny.windowDays', 1)\n"
