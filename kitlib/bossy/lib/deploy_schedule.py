@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L13-93 timing · L96-192 shape · L195-249 migrations · L252-304 pattern · L307-456 schedule · L459-636 watch"""
+Sections: L13-93 timing · L96-192 shape · L195-249 migrations · L252-304 pattern · L307-456 schedule · L459-648 watch"""
 import datetime, glob, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
@@ -522,9 +522,10 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
             print(f'deploy watch: -Finished {n}=skipped needs -Note <why> (recorded, never a deploy)')
             return 2
         if run_:
-            if i.get('status') == 'pending' or (v.strip() and i.get('sha') and not (str(i['sha']).startswith(v.strip()) or v.strip().startswith(str(i['sha'])))):   # a new deploy's sha: never the old pipeline (12-11 signal)
-                was = i.get('status')
-                for k in ('run', 'recorded', 'finishedAt', 'measured', 'byPipeline'):
+            was, v1 = i.get('status'), v.strip()
+            same = bool(v1 and i.get('sha')) and (str(i['sha']).startswith(v1) or v1.startswith(str(i['sha'])))
+            if was == 'pending' or (was != 'running' and not same) or (v1 and i.get('sha') and not same):   # a finished item restarts unless its sha ran (12-11: an old success kept)
+                for k in ('run', 'recorded', 'finishedAt', 'measured', 'byPipeline', 'notLive'):
                     i.pop(k, None)
                 i.update(status='running', sha=v, startedAt=util.now().astimezone().isoformat())
                 if was != 'pending':
@@ -546,6 +547,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
                 held(x['name'])
     go, polls = [], 0
     from crafty.lib import process_gates
+    from pokey.lib import deployed
     while polls == 0 or time.time() <= end:   # do-while: one poll even at -WaitMinutes 0
         polls += 1
         for i in [i for i in doc['items'] if i.get('status') == 'running' and polled(i)]:
@@ -556,6 +558,14 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
                 rs = []
             r = rs[0] if rs else None
             st = host.ci_state(str(r.get('status'))) if r else 'pending'
+            if st == 'success' and i.get('sha'):   # a green pipeline is no deploy: the target's own check must hold the commit (12-11: 3 false DONEs)
+                lv, why = deployed.commit_live(i['repo'], i['target'], i['sha'])
+                if lv != 'DEPLOYED':
+                    if i.get('notLive') != why:
+                        print(f"watch {i['name']}: pipeline green, {str(i['sha'])[:8]} not live ({lv}: {why})", file=sys.stderr)
+                    i['notLive'] = why
+                    continue
+                i.pop('notLive', None)
             if st in ('success', 'failed', 'canceled'):
                 i.update(status='success' if st == 'success' else 'failed', finishedAt=_iso(r.get('updated_at')), run=r, recorded=False,
                          **({} if i.get('kind') in ci else {'byPipeline': True}))   # an ssh row: its deploy run still sets the result
@@ -603,6 +613,8 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
                    f"{' -Decision ' + doc['decision'] if doc.get('decision') else ''}; then deploy watch -Env {','.join(envs)} -Started {i['name']}=<merge sha>")
     for i in [i for i in doc['items'] if i.get('status') == 'pending' and i not in go]:
         out.append(f"WAIT {i['name']}: {i.get('wait')}")
+    for i in [i for i in doc['items'] if i.get('status') == 'running' and i.get('notLive')]:
+        out.append(f"NOT LIVE {i['name']} -> {i['target']}: pipeline green, {str(i['sha'])[:8]} not deployed ({i['notLive']}): deploy watch again (same -Env)")
     for i in [i for i in doc['items'] if i.get('status') == 'running' and not polled(i)]:
         via = f"merged to {i['branch']}: deploy watch -Started {i['name']}=<merge sha> polls its pipeline; " if i.get('branch') else ''
         out.append(f"RUNNING {i['name']}: no CI run to poll ({i.get('kind')}): {via}bossy.py deploy run marks it done with its own clock; deployed another way: deploy watch -Finished {i['name']}=success|failed (no timing sample)")

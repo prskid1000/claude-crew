@@ -197,8 +197,20 @@ def test_ssh_deploy_run_times_itself(kit_env, monkeypatch, capsys):
     monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: [{'sha': 'abc123', 'status': 'success', 'updated_at': '2026-12-10T10:05:00+05:30'}])
     monkeypatch.setattr(ds.host, 'host_project', lambda *a, **k: 'grp/mc')
     monkeypatch.setattr(ds, 'run_split', lambda *a: {'total': 5.0})
+    from pokey.lib import deployed
+    monkeypatch.setattr(deployed, 'commit_live', lambda r, t, s: ('NOT-DEPLOYED', 'deployed commit 0ld (sha file) lacks abc123'))   # green, host unchanged: never DONE
+    capsys.readouterr()
     ds.watch(['env-s'], ['env-s=abc123'], [], 0)
+    assert 'NOT LIVE mc' in capsys.readouterr().out and jsonio.read_json(f)['items'][0]['status'] == 'running'
+    monkeypatch.setattr(deployed, 'commit_live', lambda r, t, s: ('DEPLOYED', 'deployed commit abc123 holds abc123'))
+    ds.watch(['env-s'], [], [], 0)
     assert [(i['status'], i['sha']) for i in jsonio.read_json(f)['items']] == [('success', 'abc123')]
+    ds.watch(['env-s'], ['env-s=abc123'], [], 0)   # the same sha again: its finished run kept, no second sample
+    assert (kept := jsonio.read_json(f))['items'][0]['status'] == 'success'
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'mc', 'repo': 'mc', 'status': 'success'}]}))   # an old plan's success, no sha
+    ds.watch(['env-s'], ['env-s=fff111'], [], 0)
+    assert [(i['status'], i['sha']) for i in jsonio.read_json(f)['items']] == [('running', 'fff111')]
+    jsonio.write_atomic(f, json.dumps(kept))
     ds.mark_run('env-s', 'mc', '2026-12-10T10:06:00+05:30', False)   # the later deploy run's result and clock win over its pipeline's
     assert [(i['status'], i['startedAt'], i['recorded']) for i in jsonio.read_json(f)['items']] == [('failed', '2026-12-10T10:06:00+05:30', False)]
     held = {**it, 'name': 'web', 'repo': 'web', 'status': 'held', 'gates': [{'on': 'mc', 'kind': 'live'}]}   # the next deploy's sha: never the old pipeline; what it held waits again

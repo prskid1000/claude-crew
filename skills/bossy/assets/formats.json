@@ -1713,6 +1713,9 @@
        "NOTHING"
       ]
      },
+     "trigger": {
+      "type": "string"
+     },
      "nextAt": {
       "type": "string"
      },
@@ -1767,9 +1770,16 @@
      {
       "id": "ready",
       "type": "text",
-      "needs": "status == READY",
+      "needs": "status == READY && trigger != auto",
       "glue": "",
       "text": ": waits for a person's 'deploy {{target}}' (deploy.trigger owner: nobody asks)"
+     },
+     {
+      "id": "readyAuto",
+      "type": "text",
+      "needs": "status == READY && trigger == auto",
+      "glue": "",
+      "text": ": deploys on its own (deploy.trigger auto: opsy runs it, no ask)"
      },
      {
       "id": "unknown",

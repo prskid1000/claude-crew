@@ -42,7 +42,8 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
      delete; `deploy.schedule.breakingMigrationRx`) = strict (starts only once the producer's deploy succeeded, never on
      the predicted clock), additive (add column / table / index) = the p50 edge (runs in parallel).
    - `deploy watch -Env <env> -Started <name | target>=<sha>`: one bounded loop; a gate re-planned on elapsed time (past p90:
-     wait for live); a row with a branch and a sha (ssh too) is polled by its pipeline.
+     wait for live); a row with a branch and a sha (ssh too) is polled by its pipeline; DONE only once the target holds the
+     sha (green, not live: `NOT LIVE`, watch again).
 3. `bossy.py deploy record -Env <target>[,<target>..] -Mrs <refs> -By <who>`: each a `repos[].deploys` target name (one
    per host deployed), never a host group.
 4. `bossy.py deploy intest -Apply -Env <target> -Mrs <refs>` once live: those MRs' tasks move when all their MRs are live.

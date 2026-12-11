@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1294 json walk · L1297-1335 edits · L1338-1705 commands · L1707-1757 agent id ·
-  L1759-1809 reads · L1811-2378 base tools"""
+Sections: L28-432 helpers · L435-1294 json walk · L1297-1335 edits · L1338-1705 commands · L1707-1758 agent id ·
+  L1760-1810 reads · L1812-2379 base tools"""
 import base64
 import glob
 import json
@@ -1747,6 +1747,7 @@ def check_agent_id(a):
                             break
     except (OSError, ValueError):
         return None
+    own = sorted(joined)[0] if len(joined) == 1 else own   # the board's id wins over a first set one (12-11: a devy that once wrote as another was held to it)
     bad = sorted(x for x in (want & board) | made if own and not own.startswith('$') and x != own and x not in joined)
     if bad:
         return (f'kit guard: you are {own}; CLAUDE_AGENT={bad[0]} would act as another agent. Its rows stay its own: devtools.py cases add <task> <spec> --replace '

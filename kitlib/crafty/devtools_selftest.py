@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-529 selftest helpers
+# Sections: L6-530 selftest helpers
 
 # ---- selftest helpers: process gates, publish rounds, report adapters (offline)
 def _process_selftest(expect, legacy):
@@ -251,7 +251,8 @@ def _publish_selftest(expect, refused):
             ai_ui = '# AI\nSetup: n/a\n' + ait + '| A1 (T1) | positive | GET /list | 200 | PASS | [j](https://j) |\n'
             expect('testing-doc quality: a doc with header cells, a path, numbered data steps and known labels passes; the AI doc of a UI change'
                    ' needs a UI case and a Setup naming the data', not human_doc_gaps(good, (), 'T9') and [x.split(' ')[0] for x in ai_doc_gaps(ai_ui, good, 'T9')] == ['UI', 'the']
-                   and not ai_doc_gaps(ai_ui.replace('Setup: n/a', 'Setup: list L-7').replace('[j](https://j)', '![A1](https://i/a.png)'), good, 'T9'))
+                   and not ai_doc_gaps(ai_ui.replace('Setup: n/a', 'Setup: list L-7').replace('[j](https://j)', '![A1](https://i/a.png)'), good, 'T9')
+                   and not ai_doc_gaps(ai_ui.replace('Setup: n/a', 'Setup: none created; reused list L-7').replace('[j](https://j)', '![A1](https://i/a.png)'), good, 'T9'))
             g.update(task_link=lambda: 'tracker/t/', _mr_task=lambda *a: 'T9')
             mq = _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {}, 'tracker/t/T9')
             expect('merge: a task MR whose published AI doc has no UI case for changed UI files -> NOT_MERGED (the finish gate on a doc --key route)',

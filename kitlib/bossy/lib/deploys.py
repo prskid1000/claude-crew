@@ -5,8 +5,8 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (due tasks by name; LIVE NOT IN TEST ACT); the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-305 helpers · L308-675 intest · L678-760 deploy · L763-1175 plan · L1178-1237 run · L1240-1333 restart ·
-  L1336-1782 supervise"""
+Sections: L20-305 helpers · L308-682 intest · L685-767 deploy · L770-1182 plan · L1185-1246 run · L1249-1342 restart ·
+  L1345-1791 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -607,6 +607,13 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             add('not deployed yet', id_)
             out(f'WAIT  {id_}  {why} | {short}')
             continue
+        now_t = jsonio.read_state(paths.task_file(id_)) or {}
+        late = [m for m in _ls((now_t.get('track') if isinstance(now_t.get('track'), dict) else jsonio.read_tracking()['tasks'].get(id_) or {}).get('mrs'))
+                if _c(m) not in {_c(x) for x in _ls((track.get(id_) or {}).get('mrs'))}]
+        if late:   # tracked while this run probed (12-11: a merged, undeployed fix MR; its task went in test on the old MRs)
+            add('not deployed yet', id_)
+            out(f"WAIT  {id_}  {', '.join(late)} tracked since this check began: the next run probes it | {short}")
+            continue
         stale = f"STALE {id_}  failed testing, fix MRs deployed ({'; '.join(live)}): " if rd.get('fix') else ''
         if not apply:
             add('would move to in test (no -Apply)', id_)
@@ -1167,7 +1174,7 @@ def plan_data(plan_, host_err):
         t = util.parse_at(v)
         return t.astimezone().strftime('%Y-%m-%d %H:%M') if t else ''
     return {'hostErr': str(host_err or ''), 'plan': [{
-        'target': str(p['target']), 'status': str(p['status']), 'windowHours': f"{p['windowHours']:g}" if isinstance(p['windowHours'], float) else str(p['windowHours']),
+        'target': str(p['target']), 'status': str(p['status']), 'trigger': str(p.get('trigger') or ''), 'windowHours': f"{p['windowHours']:g}" if isinstance(p['windowHours'], float) else str(p['windowHours']),
         'why': str(p['why'] or ''), 'lastSource': str(p['lastSource'] or ''), 'nextAt': hm(p['nextAllowed']) if p['status'] == 'WAIT' else '', 'lastAt': hm(p['last']),
         'mrs': [{'mr': str(b['mr']), 'task': str(b.get('task') or ''), 'ms': ' '.join(x for x in (b.get('mrState'), b.get('mergedAt')) if x), 'state': str(b.get('state') or ''),
                  'detail': str(b.get('detail') or ''), 'why': str(b.get('why') or ''), 'files': str(b['files']) if b.get('files') else '', 'nSource': str(len(_ls(b.get('source')))),
@@ -1229,7 +1236,9 @@ def deploy_run(to, repo, mrs, decision, agent):
         print(f"{'DEPLOY' if o.get('id') else 'FAILED'} {r.get('name')} -> {to} ({kd}){f': {ref}' if o.get('id') else ''}{note}")
         if o.get('id') and o.get('id') != 'manual' and agent:   # manual: only waits for a person
             util.kit_cmd('orch', chk + ['-Use', '-Agent', agent])
-        if o.get('id') != 'manual':   # no CI run to poll: the schedule item takes this run's own clock
+        if o.get('merged'):   # its branch pipeline deploys: watch confirms the commit live
+            print(f"Next: bossy.py deploy watch -Env {to} -Started {to}=<merge sha>")
+        elif o.get('id') != 'manual':   # no CI run to poll: the schedule item takes this run's own clock
             from bossy.lib.deploy_schedule import mark_run
             try:
                 mark_run(to, str(r.get('name')), t0, bool(o.get('id')))

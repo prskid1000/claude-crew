@@ -138,7 +138,7 @@ def own_spec(old, new, replace=False):
     me, by, _ = me_agent(), old.get('by'), new.pop('by', None)
     owners = sorted(({str(by)} if by else set()) | {str(e['by']) for k in SPEC_KEYS for e in old.get(k) or [] if isinstance(e, dict) and e.get('by')})
     if not me and owners:   # an unnamed caller would overwrite agents' rows (retro 2026-11-18)
-        raise SystemExit(f'cases add: this spec holds rows of {", ".join(owners)}: set CLAUDE_AGENT=<your agent id> and add again. Nothing was written.')
+        raise SystemExit(f'cases add: this spec holds rows of {", ".join(owners)}: set CLAUDE_AGENT=<your board join RUN-ID> and add again. Nothing was written.')
     for k in ('cases', 'checks', 'qualities', 'unchanged') if me else ():
         es = [e for e in new.get(k) or [] if isinstance(e, dict)]
         theirs = {str(e.get('id')): e['by'] for e in old.get(k) or [] if isinstance(e, dict) and e.get('by') not in (None, me)}

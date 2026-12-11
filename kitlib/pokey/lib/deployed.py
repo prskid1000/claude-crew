@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L19-82 helpers · L85-230 probe · L233-614 kinds · L617-994 deployed"""
+Sections: L19-82 helpers · L85-230 probe · L233-614 kinds · L617-1011 deployed"""
 import base64, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -424,10 +424,10 @@ adapters.register('deploy-kind', 'branch-mr', {   # adapter:deploy-kind/branch-m
 
 
 def _ssh_deploy(a, v):
-    """deploys[].ssh.deployCmd ({sha} {branch}) on the host under the deploy lock; none = a person deploys."""
+    """deploys[].ssh.deployCmd ({sha} {branch}) on the host under the deploy lock; none: a branch row merges (its plan line), else a person deploys."""
     s = _g(a['d'], 'ssh') or {}
     if not _g(s, 'deployCmd'):
-        return {'note': 'no deploys[].ssh.deployCmd: a person deploys'}
+        return {'id': _merge(a), 'merged': True} if _g(a['d'], 'branch') else {'note': 'no deploys[].ssh.deployCmd: a person deploys'}
     c = _s(s['deployCmd']).replace('{sha}', _head(a.get('repo'), a['d'])).replace('{branch}', _s(_g(a['d'], 'branch')))
     lk = sq(_lock(a['d']))
     c = f'echo $$ > {lk}; trap "rm -f {lk}" EXIT\n{c}'   # the lock isRunning reads: this host shell's pid while it runs
@@ -955,6 +955,23 @@ def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None):
             emit(k_row)
     c.save()
     return out
+
+
+def commit_live(repo, target, sha):
+    """Commit <sha> live on <target>: its deploys[] row's isDeployed check, the commit in place of an MR's merge -> (state, detail)."""
+    r = next((x for x in _list(value('repos', [])) if repo in [_g(x, 'name')] + _list(_g(x, 'aliases'))), None)
+    d = next((x for x in _list(_g(r, 'deploys')) if _s(_g(x, 'target')) == _s(target)), None)
+    if not d or not sha:
+        return 'UNKNOWN', f'no repos[].deploys row of {repo} for {target}' if not d else 'no commit to check'
+    c = Probe()
+    c.r, c.p, c.ref = r, host.host_project(r['name'], raw=True), f'{target}@{_s(sha)[:8]}'
+    try:
+        c.sha = _s(c.ref_sha(sha) or sha)
+        c.s8 = c.sha[:8]
+        row = run_deploy_kind(d, 'isDeployed', {'ctx': c})
+    except Exception as e:   # a failed check is UNKNOWN, never live
+        row = {'state': 'UNKNOWN', 'detail': f'deploy kind {deploy_kind(d)}: {e}'}
+    return (_s(_g(row, 'state')) or 'UNKNOWN', _s(_g(row, 'detail'))) if row else ('UNKNOWN', f'deploy kind {deploy_kind(d)} has no isDeployed check')
 
 
 def _ps_json(rows):

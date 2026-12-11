@@ -30,8 +30,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L48-91 config · L93-178 run · L181-368 tracker · L371-616 process · L619-689 git host · L692-811 scope · L814-1061 MR ·
-  L1064-1417 merge · L1421-1659 docs · L1662-2004 publish · L2007-2432 testing-doc quality (owner 2026-12-10) ·
-  L2435-2679 artefact verbs · L2682-2694 plugins · L2697-2998 selftest · L3001-3134 CLI
+  L1064-1417 merge · L1421-1659 docs · L1662-2004 publish · L2007-2434 testing-doc quality (owner 2026-12-10) ·
+  L2437-2681 artefact verbs · L2684-2696 plugins · L2699-3000 selftest · L3003-3136 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -2064,9 +2064,11 @@ def ui_facts(tid):
     last = getattr(local_pass, 'last', None) or {}
     if (d := str(last.get('dir') or '')) and os.path.isdir(d):
         srcs.append((d, f'origin/{target_of(d) or "main"}', str(last.get('head') or '') or 'HEAD'))
-    host = host_kind(GITLAB_HOST)
+    host, loop = host_kind(GITLAB_HOST), bool(srcs)
     for ref in ((read_tracking().get('tasks') or {}).get(tid) or {}).get('mrs') or []:
         if not (r := _norm_ref(ref)) or not isinstance(m := _host('mr.get', type=host, repo=_ref_path(host, r[0]), n=r[1]), dict) or not m.get('sha'):
+            continue
+        if loop and m.get('merged_at') and _at_time({'at': m['merged_at']}) < _at_time(last):   # merged before this round's loop: an earlier round's MR (!7214)
             continue
         co = next((x.get('checkout') for x in CFG.get('repos') or [] if isinstance(x, dict) and r[0] in [x.get('name')] + list(x.get('aliases') or [])), '')
         if co and os.path.isdir(co):
@@ -2150,7 +2152,7 @@ def ai_doc_gaps(ai_md, human_md, tid):
     if ui and not any(UI_CASE.search(' | '.join(r)) for r in _table_rows(ai_md, full=True)[0]):
         out.append(f'UI files changed ({", ".join(ui[:3])}{" ..." if len(ui) > 3 else ""}) but the AI doc has no UI case: run each human check'
                    ' it names in the browser (pokey), a screenshot as its evidence')
-    if human_md and _needs_data(human_md) and re.search(r'(?im)^\s*Setup[^:\n]*:\s*(?:n/?a|none)\b', ai_md):
+    if human_md and _needs_data(human_md) and any(not re.search(r'\d', m) for m in re.findall(r'(?im)^\s*Setup[^:\n]*:\s*(?:n/?a|none)\b(.*)$', ai_md)):   # ids named after it: not empty (!9665)
         out.append('the AI doc says "Setup: n/a" but the human checks need data: name the records the loop created (ids) and their cleanup')
     return out
 

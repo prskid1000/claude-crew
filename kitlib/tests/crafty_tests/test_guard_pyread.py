@@ -139,6 +139,7 @@ def test_agent_id_spoof_is_denied(monkeypatch, tmp_path):
     with open(tmp_path / 's1' / 'subagents' / 'agent-x1.jsonl', 'a', encoding='utf-8') as fh:
         fh.write(json.dumps({'message': {'content': [told]}}) + '\n')
     assert run('export CLAUDE_AGENT=devy-a-2; python -X utf8 devtools.py cases add T1 c.json') is None   # the id its board join gave it
+    assert 'you are devy-a-2' in run('export CLAUDE_AGENT=devy-a; python -X utf8 devtools.py cases add T1 c.json')   # the board's id wins over the first one set
 
 
 def test_import_misses(tmp_path):

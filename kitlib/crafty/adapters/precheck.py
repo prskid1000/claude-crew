@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-369 rules · L372-557 diff checks · L560-753 context · L756-820 verb · L823-994 selftest · L997-1116 areas"""
+Sections: L38-369 rules · L372-557 diff checks · L560-753 context · L756-819 verb · L822-993 selftest · L996-1115 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -437,7 +437,7 @@ def lint_facts(gdir, base, head, own=None):
             out += [ln[5:] for ln in r.stdout.splitlines() if ln.startswith('LINT ') and not ln.startswith('LINT SKIPPED')][:10] if r.returncode == 1 else []
             why += [r.stdout.strip()[-200:] or f'lint_changed.py exit {r.returncode}'] if r.returncode not in (0, 1, 4) else []
             for ln in (x for x in r.stdout.splitlines() if x.startswith('LINT SKIPPED')):
-                print(f'[precheck] {ln}', file=sys.stderr)   # shown, not a finding: a repo with no linter would block every MR
+                print(f'[precheck] {ln}', file=sys.stderr if '--json' in sys.argv else sys.stdout)   # shown, not a finding or an error: a repo with no linter would block every MR
         ts = [f for f in changed if re.search(r'\.(ts|tsx|mts|cts)$', f)]
         pk = []
         for f in ts:
@@ -814,8 +814,7 @@ def precheck_cmd(argv):
         for f in found:
             print(f"PRECHECK {f['mr']} {f['code']}: {f['problem']} -> {f['fix']}")
         print(f'precheck {tid or "-"}: {len(found)} problem(s) in {len(todo)} MR(s)' + ('' if found else ' - ask for review'))
-    took = {k: round(v, 1) for k, v in sorted(PHASES.items(), key=lambda kv: -kv[1])}
-    print(f'precheck timing: {time.monotonic() - t0:.1f} s (' + ' · '.join(f'{k} {v:g} s' for k, v in took.items()) + ')', file=sys.stderr)
+    took = {k: round(v, 1) for k, v in sorted(PHASES.items(), key=lambda kv: -kv[1])}   # the call log only: stderr read as the call's error (learny-3-crafty-p1)
     DT.kitlog('calls', 'precheck-timing', {'task': tid, 'mrs': len(todo), 'total': round(time.monotonic() - t0, 1), **took})
     return 1 if found else 0
 

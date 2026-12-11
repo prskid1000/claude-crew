@@ -70,7 +70,7 @@ def deploy_idle(now, min_):
             fin = None
             if i['status'] != 'running':
                 fin = util.parse_at(i.get('finishedAt'))
-            elif i.get('sha') and i.get('branch') and i.get('kind') in ('ci-job', 'branch-mr') and calls < 4:
+            elif i.get('sha') and i.get('branch') and i.get('kind') in ('ci-job', 'branch-mr') and not i.get('notLive') and calls < 4:   # notLive: watch saw it green, not deployed
                 calls += 1
                 try:
                     runs = khost.invoke('ci.runs', {'repo': khost.host_project(i.get('repo'), raw=True), 'ref': i['branch'], 'per_page': 10}, no_memo=True) or []
