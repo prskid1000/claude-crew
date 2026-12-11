@@ -171,6 +171,10 @@ def test_import_misses(tmp_path):
     assert gs.py_file_read(code, d, code) is None   # made since: no stale finder cache
     assert gs.py_file_read('try:\n import no_such_mod_x1\nexcept ImportError: pass', d, '') is None
     assert 'no_such_mod_x1' in gs.py_file_read('import no_such_mod_x1\ntry:\n x = 1\nexcept Exception: pass', d, '')['note']   # a try with no import in it
+    assert 'no_such_mod_x1' in gs.py_file_read('try:\n x = 1\nfinally:\n pass\nimport no_such_mod_x1', d, '')['note']
+    for guarded in ("import importlib\ntry:\n m = importlib.import_module('no_such_mod_x1')\nexcept ImportError:\n m = None",
+                    'try:\n try: x = 1\n except Exception: pass\n import no_such_mod_x1\nexcept ImportError: pass'):
+        assert gs.py_file_read(guarded, d, '') is None, guarded   # import_module and a nested try: still guarded
     assert gs.py_file_read('import sys; sys.path.insert(0, X)\nimport no_such_mod_x1', d, '') is None   # a built path: no guess
     plug = gs.py_file_read("import sys; sys.path[:0]=['.']\nimport kitbag, kitbag_settings as ks", d, '')
     assert plug and "kitbag.plugin('settings')" in plug['deny']
@@ -186,7 +190,7 @@ def test_import_misses(tmp_path):
     assert dep and 'imports _kit' in dep['deny']   # a kit module's own import that sys.path lacks
     assert gs.py_file_read("import sys; sys.path.insert(0,'.'); from crafty.lib import gsx", k, '') is None
     assert gs.py_file_read("import sys; sys.path.insert(0,'.'); from lib import gsy", k + '/crafty', '') is None   # it sets its own path
-    (lib / 'crafty' / 'lib' / 'gsz.py').write_text('import sys\nfrom _kit import paths\ndef f():\n    sys.path.append("..")\n', encoding='utf-8')
+    (lib / 'crafty' / 'lib' / 'gsz.py').write_text('import sys\nfrom _kit import paths\ndef f():\n    sys.path.append("..")\nimport json\n', encoding='utf-8')
     assert 'imports _kit' in gs.py_file_read("import sys; sys.path.insert(0,'.'); from lib import gsz", k + '/crafty', '')['deny']   # a later function's edit runs only when called
     assert gs._py_kit_dep_miss('', [], []) is None   # nothing loaded: nothing to check
     (tmp_path / 'copy.py').write_text('import sys\nsys.path.insert(0, "x")\nfrom _kit import paths\n', encoding='utf-8')
