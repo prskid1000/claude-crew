@@ -103,7 +103,7 @@ let R = null
 try { R = JSON.parse(unwrap(RT1 && RT1.output).split('\n').filter((l) => l.startsWith('{')).pop()) } catch { }
 if (!R) { log('route failed: the kit judge takes the whole digest'); R = { digest: P.digest, kit: 1, areas: [], judges: 1, faults: P.faults || 0, pending: P.pending || 0, ask: '' } }
 log(`route: kit ${R.kit || 0} line(s), areas ${[].concat(R.areas || []).map((a) => `${a.area} ${a.n}`).join(', ') || 'none'}, ${R.dropped || 0} already judged, ${R.faults || 0} fault step(s) to SCRIPT-FAULTS${R.ask ? `; ${R.ask}` : ''}`)
-if (P.stamped) return { applied: [], proposedForApproval: PN, rejected: [], report: P.digest, stamped: true }
+if (!P.work) return { applied: [], proposedForApproval: PN, rejected: [], report: P.digest, stamped: P.stamped }
 
 // ---- judge: a read-only kitty per queue (R.areas, then the kit rest), in parallel; verdicts only (Land ships, Close marks)
 phase('Judge')
