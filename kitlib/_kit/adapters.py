@@ -2,7 +2,7 @@
 A vendor module (kitlib/_kit/vendors/<kind>_<name>.py) calls register() at import; load() imports the ones config selects.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L13-14 Unsupported · L17-18 register · L26-42 load · L45-63 invoke · L66-72 add_api_call · L75-85 has_cap"""
+Sections: L13-14 Unsupported · L17-18 register · L26-42 load · L45-67 invoke · L70-76 add_api_call · L79-89 has_cap"""
 import contextlib, importlib, logging, os, re
 
 from .config import setting
@@ -60,6 +60,10 @@ def invoke(kind, name, verb, a=None):
         with contextlib.suppress(Exception):
             from bossy.lib.practice_capture import adapter_action
             adapter_action(kind, verb, a, v)
+    elif os.environ.get('KIT_API_LEDGER'):   # a supervise beat's reads feed the practice poller (plan P2 C3): no call of its own
+        with contextlib.suppress(Exception):
+            from bossy.lib.practice_capture import tap
+            tap(kind, verb, a, v)
     return v
 
 

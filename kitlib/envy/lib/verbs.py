@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15-42 base · L45-90 value formatting · L93-108 lane names in shown text · L111-153 process / lease / pool helpers ·
-  L156-440 verb helpers · L443-558 the verb · L561-789 verb bodies · L792-1207 service verb bodies · L1210-1230 entry verbs"""
+  L156-440 verb helpers · L443-558 the verb · L561-789 verb bodies · L792-1212 service verb bodies · L1215-1235 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -953,6 +953,11 @@ def _v_restart(p):   # down ends leases and stops dependents: this stops -Servic
             state.clear_start_backoff(x['services'].get(s['name']), 'restart asked')
     state.update_state(e, ch)
     config.event(e, 'restart', {'agent': state.AGENT, 'services': [s['name'] for s in order]})
+    try:   # the practice ledger: a restart from a person's own shell is practice (plan P2)
+        from bossy.lib.practice_capture import record_action
+        record_action('env.restart', [f"{e}:{s['name']}" for s in order])
+    except ImportError:
+        pass
     st = state.read_state(e)
     state.prune(st, e)
     wanted = [n for v in list(st['leases'].values()) + list(st['holds'].values()) for n in config.closure(e, list(v.get('services') or []))]

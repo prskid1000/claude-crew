@@ -54,3 +54,48 @@ def test_rotation_keeps_one_copy_and_read_spans_both(kit_env, monkeypatch):
     assert osp.getsize(f) <= 400 and osp.getsize(f + '.1') <= 400
     ids = [r['ids'][0] for r in pc.read('actions')]
     assert ids[-1] == 'b29' and ids == sorted(ids, key=lambda x: int(x[1:])) and 0 < len(ids) < 30   # the oldest rotated out
+
+
+def test_world_poll_attributes_and_dedupes(kit_env, monkeypatch):
+    """P2: a supervise beat's own reads -> a hand-started pipeline is a person's (a redo of the kit's deploy), the kit deploy's pipeline
+    is excluded, one merge seen through mr.list, mr.get and its push pipeline counts once, a tracker move after its baseline counts."""
+    import datetime, time
+    import os.path as osp
+    from _kit import adapters
+    from bossy.lib import practice_capture as pc
+    for k in ('CLAUDECODE', 'CLAUDE_AGENT', 'KIT_AGENT', 'KIT_API_WHO', 'KIT_API_LEDGER'):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(pc, '_KNOWN', {})
+    now = time.time()
+    iso = lambda s: datetime.datetime.fromtimestamp(now + s, datetime.timezone.utc).isoformat()
+    monkeypatch.setenv('KIT_AGENT', 'opsy-1')
+    pc.record_action('deploy.merge', ['web:v1'], 'aaaa1111bbbb')
+    monkeypatch.delenv('KIT_AGENT')
+    task = {'id': 't1', 'status': 'open'}
+    merged = {'iid': 9, 'state': 'merged', 'merged_at': iso(170), 'merge_commit_sha': 'cccc2222dddd'}
+    adapters.register('ci', 'fakeci', {'runs': lambda a, v: [
+        {'id': 5, 'sha': 'aaaa1111bbbb', 'ref': 'v1', 'source': 'push', 'created_at': iso(60)},       # the kit's deploy
+        {'id': 6, 'sha': 'aaaa1111bbbb', 'ref': 'staging', 'source': 'web', 'created_at': iso(120)},  # started by hand
+        {'id': 7, 'sha': 'cccc2222dddd', 'ref': 'main', 'source': 'push', 'created_at': iso(180)},    # the merge commit's push
+        {'id': 8, 'sha': 'eeee3333ffff', 'ref': 'main', 'source': 'schedule', 'created_at': iso(190)}]})
+    adapters.register('git-host', 'fakegh', {'mr.list': lambda a, v: [merged], 'mr.get': lambda a, v: merged})
+    adapters.register('tracker', 'faketr', {'view': lambda a, v: dict(task)})
+
+    def beat():
+        adapters.invoke('ci', 'fakeci', 'runs', {'repo': 'grp/web', 'ref': 'main'})
+        adapters.invoke('git-host', 'fakegh', 'mr.list', {'repo': 'grp/web', 'state': 'merged'})
+        adapters.invoke('git-host', 'fakegh', 'mr.get', {'repo': 'web', 'n': 9})
+        adapters.invoke('tracker', 'faketr', 'view', {'id': 't1'})
+    adapters.invoke('tracker', 'faketr', 'view', {'id': 't1'})   # outside a beat: no row
+    monkeypatch.setenv('KIT_API_LEDGER', 'ledger')
+    adapters.invoke('tracker', 'faketr', 'view', {'id': 't1'})
+    assert pc.poll(now - 10) == {'person': 0, 'agent': 0, 'unknown': 0, 'held': 0}   # the first tick: the baseline only
+    task['status'] = 'in review'
+    pc.record_action('env.restart', ['local:api'])   # a person's own shell
+    beat()
+    assert pc.poll(now + 200)['held'] == 6   # younger than GRACE: judged next tick (the push of the merge is already the merge's)
+    assert pc.poll(now + 3600) == {'person': 4, 'agent': 1, 'unknown': 1, 'held': 0}
+    beat()
+    assert not osp.exists(pc._file('spool')) and pc.poll(now + 3700)['person'] == 0   # seen before: not even spooled
+    rows = sorted((r['k'], r['id'], bool(r.get('redo'))) for r in pc.read('world'))
+    assert rows == [('env.restart', 'local:api', False), ('merge', 'web!9', False), ('pipeline', 'web#6', True), ('tracker.status', 't1', False)], rows

@@ -9,8 +9,8 @@ Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Br
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L25-43 helpers · L46-162 context · L165-291 workflows · L294-407 board · L410-506 status · L509-628 tracker ·
-  L631-745 QA · L748-788 decisions · L791-844 retro · L847-871 anomalies · L874-1025 sweep · L1028-1065 server ·
-  L1068-1184 heartbeat
+  L631-745 QA · L748-788 decisions · L791-844 retro · L847-878 anomalies · L881-1032 sweep · L1035-1072 server ·
+  L1075-1191 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -856,6 +856,12 @@ def sec_anomalies(sw):
     sw.state['anom'] = an.get('state')
 
 
+def sec_practice(sw):
+    """Plan P2 C3, silent: this beat's host / ci / tracker answers (practice_capture.tap) -> attributed, deduped person events."""
+    from bossy.lib import practice_capture
+    practice_capture.poll(sw.now)
+
+
 def sec_dashboard(sw):
     """Render the dashboard data files, every sweep, outside its budget (rewrites only when content changes)."""
     d = dict(report(sw), at=datetime.datetime.fromtimestamp(sw.now).astimezone())
@@ -868,7 +874,8 @@ SECTIONS = [('workflows', sec_workflows), ('board', sec_board), ('status rows', 
             ('guards', sec_guards), ('storage', sec_storage), ('guard log', sec_guard_log), ('tracker checks', sec_tracker_checks),
             ('untracked MRs', sec_untracked_mrs), ('tags', sec_tags), ('scope', sec_scope), ('QA bug tasks', sec_qa_bugs),
             ('failedTesting tasks', sec_failed_testing), ('decisions', sec_decisions), ('flags', sec_flags),
-            ('retro', sec_retro), ('handoffs', sec_handoffs), ('run budgets', sec_run_budgets), ('anomalies', sec_anomalies)]
+            ('retro', sec_retro), ('handoffs', sec_handoffs), ('run budgets', sec_run_budgets), ('anomalies', sec_anomalies),
+            ('practice', sec_practice)]
 
 
 # ---- sweep: prefetch, due sections once, acks, ACT wake, state (L1190-1196, L1465-1479)

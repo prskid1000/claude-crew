@@ -1,17 +1,19 @@
 """practice_capture: the practice-learning store (plan P1): owner turns (the UserPromptSubmit hook) -> <state>/practice/events.jsonl, the
-kit's outward actions (adapters.invoke writes, wt push, the land train, pokey api writes) -> kit-actions.jsonl; compact lines, scrubbed
-(_kit.log.mask), each file capped at CAP_BYTES with one rotated copy; read() is the P2 / P3 API. No model, no network, prints nothing.
+kit's outward actions (adapters.invoke writes, wt push, the land train, pokey api writes, envy restart) -> kit-actions.jsonl; the world
+(P2 C3: the supervise beat's own host / ci / tracker answers, tapped in adapters.invoke) -> person events in world.jsonl, attributed
+against the ledger and deduped; compact lines, scrubbed (_kit.log.mask), each file capped at CAP_BYTES with one rotated copy; read()
+is the P3 API. No model, no network call of its own, prints nothing.
 Usage: python -X utf8 <kit>/kitlib/bossy/lib/practice_capture.py hook < hook input (settings.json UserPromptSubmit); or import
-record_action / read. Exit codes: 0 always (fails open: a fault goes to the kit fault log).
-Sections: L17-56 store · L59-87 owner turns · L90-131 actions · L134-156 hook"""
-import json, os, re, sys
+record_action / tap / poll / read. Exit codes: 0 always (fails open: a fault goes to the kit fault log).
+Sections: L19-58 store · L61-89 owner turns · L92-134 actions · L137-290 world (C3) · L293-315 hook"""
+import json, os, re, sys, time
 import os.path as osp
 
 KITLIB = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 if KITLIB not in sys.path:
     sys.path.insert(0, KITLIB)
 CAP_BYTES = 1 << 20   # param-ok: storage bound; ~25 KB/day of turns + actions, so a file plus its .1 copy holds 30+ days
-FILES = {'events': 'events.jsonl', 'actions': 'kit-actions.jsonl'}
+FILES = {'events': 'events.jsonl', 'actions': 'kit-actions.jsonl', 'world': 'world.jsonl', 'spool': 'world-spool.jsonl'}
 
 
 # ---- store: append with rotation, read across the rotated copy
@@ -96,7 +98,8 @@ def record_action(k, ids=(), sha='', **x):
     """One ledger line {at, k, ids, sha, a (agent; '' = the owner's shell), r (run), **x}; never raises."""
     try:
         from _kit import log, paths
-        append('actions', {'at': paths.kit_stamp(), 'k': k, 'ids': [str(i) for i in ids if i], 'sha': str(sha or '')[:12], 'a': agent(),
+        who = agent() or ('supervise' if os.environ.get('KIT_API_WHO') else 'main' if os.environ.get('CLAUDECODE') else '')   # '': a person's own shell
+        append('actions', {'at': paths.kit_stamp(), 'k': k, 'ids': [str(i) for i in ids if i], 'sha': str(sha or '')[:12], 'a': who,
                            'r': os.environ.get('KIT_RUN', ''), **log.mask({a: b for a, b in x.items() if b not in (None, '')})})
     except Exception as e:   # noqa: BLE001 (fails open: logged)
         fault(e)
@@ -129,6 +132,162 @@ def fault(e):
                                                        'sig': f'practice {type(e).__name__}', 'line': str(e)[:200]})
     except Exception:   # noqa: BLE001 (fail open)
         pass
+
+
+# ---- world (C3): the beat's own host / ci / tracker answers -> person events, attributed against the ledger, deduped
+WORLD = {('ci', 'runs'), ('git-host', 'mr.list'), ('git-host', 'mr.get'), ('tracker', 'view')}
+HAND = {'web', 'workflow_dispatch', 'manual'}   # a pipeline a person started from the host's page
+FAMILY = {'merge': {'merge', 'deploy.merge', 'land'}, 'tracker.status': {'tracker.status'}, 'env.restart': {'env.restart'}}   # id matches
+GRACE = 600       # param-ok: ledger write lag; a younger event waits for the next tick
+BUCKET = 900      # param-ok: dedupe time bucket of kind + id + sha
+KEEP_DAYS = 4     # param-ok: seen keys and the redo look-back; an older event is history, not news
+
+
+def _t(s):
+    from _kit import clock
+    t = clock.parse(str(s)) if s else None
+    return t.timestamp() if t else 0.0
+
+
+def _norm(i):
+    """'grp/web!7' and 'web!7' -> 'web!7' (host paths vs short repo names)."""
+    return re.sub(r'^.*/', '', str(i))
+
+
+def world_rows(kind, a, v):
+    """One read answer's rows: pipeline | push (ci runs), merge (merged MRs), tracker.status (a task and its subtasks)."""
+    repo, out = _norm(a.get('repo') or ''), []
+    for x in v if isinstance(v, list) else [v]:
+        if not isinstance(x, dict):
+            continue
+        if kind == 'ci' and x.get('id') and x.get('sha'):
+            src = str(x.get('source') or x.get('event') or '')
+            out.append({'k': 'push' if src == 'push' else 'pipeline', 'id': f"{repo}:{x.get('ref') or a.get('ref') or ''}" if src == 'push' else f"{repo}#{x['id']}",
+                        'sha': str(x['sha'])[:12], 'src': src, 'at': x.get('created_at')})
+        elif kind == 'git-host' and x.get('iid') and x.get('merged_at'):
+            out.append({'k': 'merge', 'id': f"{repo}!{x['iid']}", 'sha': str(x.get('merge_commit_sha') or x.get('squash_commit_sha') or x.get('sha') or '')[:12],
+                        'at': x['merged_at']})
+        elif kind == 'tracker':
+            out += [{'k': 'tracker.status', 'id': str(t['id']), 'st': str(t['status'])} for t in [x, *(x.get('subtasks') or [])]
+                    if isinstance(t, dict) and t.get('id') and t.get('status')]
+    return out
+
+
+def _key(r):
+    return f"{r['k']}|{_norm(r['id'])}|{r.get('sha') or ''}|{int(_t(r.get('at')) // BUCKET)}"
+
+
+def _poll_file():
+    return osp.join(osp.dirname(_file('world')), 'poll.json')
+
+
+_KNOWN = {}   # this process's copy of the poll state: tap spools only what the last tick has not seen
+
+
+def _news(r, now):
+    if not _KNOWN:
+        from _kit import jsonio
+        _KNOWN.update(jsonio.read_json(_poll_file(), {}) or {'none': 1})
+    if r['k'] == 'tracker.status':
+        return ((_KNOWN.get('st') or {}).get(r['id']) or {}).get('st') != r['st']
+    seen = _KNOWN.get('seen') or {}
+    return now - _t(r.get('at')) < KEEP_DAYS * 86400 and _key(r) not in seen and not (r['k'] == 'push' and f"sha|{r.get('sha')}" in seen)
+
+
+def tap(kind, verb, a, v):
+    """adapters.invoke after a read inside a supervise beat (KIT_API_LEDGER): the answer's new world rows -> the spool; no call of its own."""
+    if not v or (kind, verb) not in WORLD or not os.environ.get('KIT_API_LEDGER'):
+        return
+    try:
+        from _kit import paths
+        f, now = _file('spool'), time.time()
+        rows = [r for r in world_rows(kind, a if isinstance(a, dict) else {}, v) if _news(r, now)]
+        if rows and not (osp.exists(f) and osp.getsize(f) > CAP_BYTES):   # no tick drains it: stop growing
+            seen = paths.kit_stamp()
+            with open(f, 'ab', buffering=0) as h:   # one write per answer
+                h.write(''.join(json.dumps({**r, 'seen': seen}, ensure_ascii=False, separators=(',', ':')) + '\n' for r in rows).encode('utf-8'))
+    except Exception as e:   # noqa: BLE001 (fails open: logged)
+        fault(e)
+
+
+def judge(r, acts):
+    """-> (agent | person | unknown, redo). A ledger match in the event's window is the kit's (a '' row: a person ran the kit verb);
+    a hand-started pipeline is a person's; any other pipeline without a match (schedule, MR event, child, trigger) is unknown.
+    redo: a person's event on an id / sha an agent acted on in the look-back (a strong kit-scope signal)."""
+    t, sha, rid = _t(r.get('at')), r.get('sha') or '', _norm(r['id'])
+    lo, hi = (_t(r['prev']) - 300, t + 300) if r.get('prev') else (t - 86400, t + GRACE)   # param-ok: clock skew; a deploy's day
+
+    def hit(x):
+        s = x.get('sha') or ''
+        return (len(sha) >= 7 and len(s) >= 7 and (s.startswith(sha) or sha.startswith(s))) or \
+            (x.get('k') in FAMILY.get(r['k'], ()) and rid in {_norm(i) for i in x.get('ids') or []})
+    m = [x for x in acts if hit(x)]
+    redo = any(x.get('a') for x in m)
+    if r.get('by'):
+        return r['by'], redo
+    if r.get('src') in HAND:
+        return 'person', redo
+    now_m = [x for x in m if lo <= _t(x.get('at')) <= hi]
+    if now_m:
+        return ('agent' if any(x.get('a') for x in now_m) else 'person'), False
+    return ('unknown' if r['k'] == 'pipeline' else 'person'), redo
+
+
+def poll(now=None):
+    """The supervise sweep's tick: spool + held rows -> deduped (kind + id + sha + time bucket; a merge commit's push = its merge), judged
+    after GRACE; person events -> world.jsonl; the state is written only on a change. The first tick only sets the baseline.
+    Returns {person, agent, unknown, held}."""
+    from _kit import jsonio
+    now = now or time.time()
+    f, sf = _file('spool'), _poll_file()
+    st = jsonio.read_json(sf, {}) or {}
+    first, rows, take = not st, list(st.get('hold') or []), f + '.take'
+    if osp.exists(f) and not osp.exists(take):   # a crashed tick's .take goes first; the new spool waits
+        os.replace(f, take)
+    for ln in open(take, encoding='utf-8', errors='replace') if osp.exists(take) else []:
+        try:
+            rows.append(json.loads(ln))
+        except ValueError:
+            pass
+    acts = [x for x in read('actions') if now - _t(x.get('at')) < KEEP_DAYS * 86400]
+    rows += [{'k': 'env.restart', 'id': i, 'at': x['at'], 'by': 'person'} for x in acts   # a person's own shell ran envy restart
+             if x.get('k') == 'env.restart' and not x.get('a') for i in x.get('ids') or []]
+    seen, tst, hold, out, n = st.get('seen') or {}, st.get('st') or {}, {}, [], {'person': 0, 'agent': 0, 'unknown': 0}
+    merges = {f"sha|{r['sha']}" for r in rows if r.get('k') == 'merge' and r.get('sha')}   # a merge commit's push is the merge
+    for r in rows:
+        if r.get('k') == 'tracker.status' and not r.get('prev'):
+            old = tst.get(r['id'])
+            if not old or old['st'] != r['st']:
+                tst[r['id']] = {'st': r['st'], 'at': r.get('seen')}
+            if not old or old['st'] == r['st']:
+                continue   # first sight: the baseline; the same status: no change
+            r['prev'] = old['at']
+        r['at'] = r.get('at') or r.get('seen')
+        t, key = _t(r['at']), _key(r)
+        if now - t > KEEP_DAYS * 86400 or key in seen or (r['k'] == 'push' and any(f"sha|{r.get('sha')}" in s for s in (merges, seen))):
+            continue
+        if not first and now - t < GRACE:
+            hold[key] = r
+            continue
+        seen[key] = now
+        if r['k'] == 'merge' and r.get('sha'):
+            seen[f"sha|{r['sha']}"] = now
+        if first:   # the baseline: what the host already shows is history
+            continue
+        by, redo = judge(r, acts)
+        n[by] += 1
+        if by == 'person':
+            out.append({**{k: r.get(k) for k in ('at', 'k', 'id', 'sha', 'src', 'st')}, 'redo': redo or None})
+    for o in out:
+        append('world', o)
+    new = {'seen': {k: v for k, v in seen.items() if now - v < KEEP_DAYS * 86400}, 'hold': list(hold.values()),
+           'st': {k: v for k, v in tst.items() if now - _t(v.get('at')) < 30 * 86400}}   # param-ok: a task untouched for a month re-baselines
+    if first or new != st:
+        jsonio.write_atomic(sf, json.dumps(new, separators=(',', ':')))
+    if osp.exists(take):
+        os.remove(take)
+    _KNOWN.clear()
+    return {**n, 'held': len(hold)}
 
 
 # ---- hook: UserPromptSubmit -> one event (owner sessions only: no agent id, no agent env)
