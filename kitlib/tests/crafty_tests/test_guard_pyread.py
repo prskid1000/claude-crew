@@ -170,6 +170,7 @@ def test_import_misses(tmp_path):
     (late / 'lib_mod_x2.py').write_text('x = 1\n', encoding='utf-8')
     assert gs.py_file_read(code, d, code) is None   # made since: no stale finder cache
     assert gs.py_file_read('try:\n import no_such_mod_x1\nexcept ImportError: pass', d, '') is None
+    assert 'no_such_mod_x1' in gs.py_file_read('import no_such_mod_x1\ntry:\n x = 1\nexcept Exception: pass', d, '')['note']   # a try with no import in it
     assert gs.py_file_read('import sys; sys.path.insert(0, X)\nimport no_such_mod_x1', d, '') is None   # a built path: no guess
     plug = gs.py_file_read("import sys; sys.path[:0]=['.']\nimport kitbag, kitbag_settings as ks", d, '')
     assert plug and "kitbag.plugin('settings')" in plug['deny']
@@ -185,6 +186,8 @@ def test_import_misses(tmp_path):
     assert dep and 'imports _kit' in dep['deny']   # a kit module's own import that sys.path lacks
     assert gs.py_file_read("import sys; sys.path.insert(0,'.'); from crafty.lib import gsx", k, '') is None
     assert gs.py_file_read("import sys; sys.path.insert(0,'.'); from lib import gsy", k + '/crafty', '') is None   # it sets its own path
+    (lib / 'crafty' / 'lib' / 'gsz.py').write_text('import sys\nfrom _kit import paths\ndef f():\n    sys.path.append("..")\n', encoding='utf-8')
+    assert 'imports _kit' in gs.py_file_read("import sys; sys.path.insert(0,'.'); from lib import gsz", k + '/crafty', '')['deny']   # a later function's edit runs only when called
     assert gs._py_kit_dep_miss('', [], []) is None   # nothing loaded: nothing to check
     (tmp_path / 'copy.py').write_text('import sys\nsys.path.insert(0, "x")\nfrom _kit import paths\n', encoding='utf-8')
     load = "s=u.spec_from_file_location('c','copy.py'); m=u.module_from_spec(s); s.loader.exec_module(m)"
@@ -220,6 +223,8 @@ def test_fault_classes_name_the_guards():
     assert fc("python -c \"import json;d=json.load(open('a.json'))\"", "TypeError: string indices must be integers, not 'str'")[0] == 'data-shape'
     assert fc('python pokey.py api -Path /x | python -X utf8 -c "import sys,json"', "KeyError: 'items'")[0] == 'data-live'   # no shape before the run
     assert fc('cd scripts; python -X utf8 mk.py probe', "AttributeError: 'int' object has no attribute 'items'")[0] == 'data-live'
+    assert fc("S=D:/r/work/qa-runs/t/scripts/setup.py; python -X utf8 $S get 'x'", "AttributeError: 'str' object has no attribute 'get'")[0] == 'data-live'   # its script in a variable
+    assert fc('P=D:/k/kitlib/pokey/pokey.py; python -X utf8 $P api -Target x', "KeyError: 'code'")[0] == 'data-shape'   # a kit script in a variable stays open
     assert fc('cd T8/scripts; python -X utf8 -c " from h import * j=jbody(api(u))"', "AttributeError: 'str' object has no attribute 'get'")[0] == 'data-live'   # its own API helper
     for std in ('json', 'pprint'):
         assert fc(f'python -X utf8 -c "from {std} import *"', "KeyError: 'items'")[0] == 'data-shape'   # a stdlib star import: no live call
