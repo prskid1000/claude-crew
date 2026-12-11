@@ -1,4 +1,5 @@
-"""cleanup (bossy/lib/cleanup.py): a tmp/build cache is pruned only when no checkout has its name and it is idle (main 2026-12-05).
+"""cleanup (bossy/lib/cleanup.py): a tmp/build cache is pruned only when no checkout has its name and it is idle (main 2026-12-05);
+an agent folder's kit copies and test temps are disposable (supervise_resources.scratch_tree).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area cleanup-builds. Exit codes: pytest's (0 pass, 1 a test failed)."""
 from bossy.lib import cleanup
 
@@ -14,6 +15,15 @@ def test_live_names_come_from_checkout_folders(tmp_path):
 def test_orphan_needs_no_checkout_and_idle():
     idle = {'live-idle': True, 'gone-idle': True, 'gone-fresh': False}
     assert cleanup.orphan_builds(list(idle), {'live-idle'}, idle.get) == ['gone-idle']
+
+
+def test_scratch_trees_are_kit_copies_and_test_temps_only(tmp_path):
+    from bossy.lib.supervise_resources import scratch_tree
+    for rel in ('cmp/pristine/.claude/kitlib/_kit', 'bt-after/popen-gw0', 'rt/tmp/kit-test-git/0-ab', 'notes/x', 'wt/src/kitlib'):
+        (tmp_path / rel).mkdir(parents=True)
+    assert [n for n in ('cmp', 'bt-after', 'rt', 'notes', 'wt') if scratch_tree(str(tmp_path / n))] == ['cmp', 'bt-after', 'rt']
+    (tmp_path / 'deep' / 'a' / 'b' / 'c' / 'd' / 'kitlib' / '_kit').mkdir(parents=True)
+    assert not scratch_tree(str(tmp_path / 'deep'))   # past 3 levels: an agent's own work, kept
 
 
 def test_gone_removes_read_only_files(tmp_path):

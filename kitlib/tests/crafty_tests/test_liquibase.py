@@ -34,7 +34,7 @@ LEGACY = {'migrations': {'tool': 'liquibase', 'lbcheck': {'requireRollback': Tru
 def lb(tmp_path_factory):
     """(kit, repo, master.xml, cfg path): a kit copy and a repo with config/liquibase (a git repo, a custom stack)."""
     base = tmp_path_factory.mktemp('lb')
-    k = copy_kit(str(base / '.claude'), ['skills/', 'kitlib/', 'AGENTS.md'])
+    k = copy_kit(str(base / '.claude'), ['skills/', 'kitlib/', 'AGENTS.md'], store=os.environ.get('KIT_TESTS_STORE'))   # .py linked, as test_crafty
     os.makedirs(base / 'home', exist_ok=True)
     repo = base / 'lb-repo'
     d = repo / 'config' / 'liquibase'

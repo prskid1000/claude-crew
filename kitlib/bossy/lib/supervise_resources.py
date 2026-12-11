@@ -10,8 +10,8 @@ Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html t
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
 Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1049 supervise · L1052-1481 shells ·
-  L1484-2547 page · L2550-2653 release · L2656-2695 lines · L2698-2841 cleanup · L2844-2966 launch · L2969-3241 pause ·
-  L3244-3283 origin · L3286-3583 page assets
+  L1484-2547 page · L2550-2653 release · L2656-2695 lines · L2698-2861 cleanup · L2864-2986 launch · L2989-3261 pause ·
+  L3264-3303 origin · L3306-3603 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -2805,12 +2805,32 @@ def _size(p):
     return n
 
 
+_SCRATCH_TREE = re.compile(r'^(pytest-of-.+|pytest-\d+|popen-gw\d+|kit-template-.+|kit-test-git)$')   # pytest basetemps, test kit templates and git kit pools
+
+
+def scratch_tree(p, depth=3):
+    """p holds a kit tree copy (kitlib/_kit) or a pytest / kit-test temp within depth levels: disposable once idle."""
+    if not osp.isdir(p) or osp.islink(p):
+        return False
+    if _SCRATCH_TREE.match(osp.basename(p)) or osp.isdir(osp.join(p, 'kitlib', '_kit')):
+        return True
+    try:
+        subs = [osp.join(p, n) for n in os.listdir(p) if n not in ('.git', 'node_modules')]
+    except OSError:
+        return False
+    return depth > 0 and any(scratch_tree(s, depth - 1) for s in subs)
+
+
 def cleanup_agent_dirs(ctx):
-    """Trim work/agents/<id> directories exceeding cleanup.agentDirMaxMB by deleting entries idle 24+ h."""
+    """work/agents/<id>: kit tree copies and pytest temps idle 24+ h go (agents' compares and test runs, rule-minimal-disk); then a
+    folder over cleanup.agentDirMaxMB loses its entries idle 24+ h, oldest first."""
     cap = _p('cleanup.agentDirMaxMB') * 2 ** 20
     peak = 0
     for ad in (x for x in glob.glob(osp.join(glob.escape(paths.kit_path('agents')), '*')) if osp.isdir(x)):
-        parts = [(osp.join(ad, x), _size(osp.join(ad, x))) for x in os.listdir(ad)]
+        for sc in (osp.join(ad, x) for x in os.listdir(ad)):
+            if scratch_tree(sc) and ctx.old(sc, 24):
+                ctx.gone(sc, 'kit copy or test temp in an agent folder > 24 h')
+        parts = [(osp.join(ad, x), _size(osp.join(ad, x))) for x in os.listdir(ad) if osp.lexists(osp.join(ad, x))]
         total = sum(s for _p0, s in parts)
         peak = max(peak, total)   # the run's largest folder, before pruning
         if total <= cap:

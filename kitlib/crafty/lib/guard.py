@@ -2,7 +2,7 @@
 L1117-1869). The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L25-170 helpers · L173-223 shell parse · L226-429 ps parse · L432-944 guard state · L947-966 entry"""
+Sections: L25-170 helpers · L173-223 shell parse · L226-429 ps parse · L432-948 guard state · L951-970 entry"""
 import copy, json, os, re, sys, time
 import os.path as osp
 
@@ -918,6 +918,10 @@ class _Guard(_FileRules, _CommandRules):
             self.deny("git help <cmd> / git <cmd> --help opens the manual in the owner's browser on Windows: use git <cmd> -h (usage in the terminal)")
         if re.search(r'\badb(\.exe)?\b[^|;&]*\bkill-server\b', self.cmd, re.I):
             self.deny('Never adb kill-server: it drops every lane other agents test on. Reconnect your phone only (adb -s <serial> ...) or ask the lead (phoney.py avd reset).')
+        # gws writes download.<ext> into the cwd without -o (a testing doc landed in the kit root twice)
+        gws = [m.group(0) for m in re.finditer(r'(?m)(?:^|[;&|(]\s*)(?:\S*[\\/])?gws(?:\.exe)?\s[^|;&\r\n]*', self.raw, re.I)]   # each gws call, its quoted params kept
+        if any(re.search(r'\bfiles\s+(export|delete)\b|["\']alt["\']\s*:\s*["\']media', c, re.I) and not re.search(r'\s(-o|--output)[\s=]', c) for c in gws):
+            self.deny('gws: add -o <path from crafty.py dir -Agent <id> -Name <file>> (else download.<ext> lands in the working folder)')
         ds = self.find_drive_search(self.raw, self.tn)
         if ds:
             self.deny(f'kit guard: that {ds[0]} searches a whole drive ({ds[1]}): it runs for hours at full CPU and outlives you (an orphaned find / starved every '

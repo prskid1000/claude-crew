@@ -1,7 +1,7 @@
 """cleanup verb (bossy.py section cleanup): kit-created leftovers only, never repos or in-use; worktrees + branches through crafty wt sweep.
 Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeRoot <dirs>] [-WorktreeIdleHours 2] [-Detail]
 Exit codes: 0 always (a failed removal is listed as 'FAILED <why>').
-Sections: L13-209 context"""
+Sections: L13-211 context"""
 import json, os, re, shutil, tempfile, types
 import os.path as osp
 from typing import Optional
@@ -123,6 +123,8 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
                     live.add(paths.slug(f'{osp.basename(osp.dirname(a))}-{osp.basename(a)}'))
             for n in orphan_builds(os.listdir(bd), live, lambda n: old(osp.join(bd, n), 2)):
                 gone(osp.join(bd, n), 'build cache of a removed checkout > 2 h')
+            for p in (x for d in _ls(bd) for x in _ls(d) if re.match(r'pytest-of-', osp.basename(x)) and old(x, 2)):   # a gated pytest's default basetemp (TEMP = this cache)
+                gone(p, 'pytest temp in a build cache > 2 h')
         for r in (p for p in _ls(paths.kit_path('qa-runs')) if osp.isdir(p) and old(p, 168)):   # QA run media: 7 d after report, 30 d without
             all_ = old(r, 720)
             for root, dirs, _ in os.walk(r):
