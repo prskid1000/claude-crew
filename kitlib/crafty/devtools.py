@@ -29,9 +29,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L48-91 config · L93-178 run · L181-368 tracker · L371-616 process · L619-689 git host · L692-811 scope · L814-1061 MR ·
-  L1064-1417 merge · L1421-1659 docs · L1662-2004 publish · L2007-2434 testing-doc quality (owner 2026-12-10) ·
-  L2437-2681 artefact verbs · L2684-2696 plugins · L2699-3000 selftest · L3003-3136 CLI
+Sections: L48-91 config · L93-178 run · L181-368 tracker · L371-630 process · L633-703 git host · L706-825 scope · L828-1075 MR ·
+  L1078-1431 merge · L1435-1673 docs · L1676-2018 publish · L2021-2448 testing-doc quality (owner 2026-12-10) ·
+  L2451-2706 artefact verbs · L2709-2721 plugins · L2724-3025 selftest · L3028-3161 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -526,16 +526,30 @@ def bug_twins(tid, ts):
 STATUS_ROLES = ('open', 'inProgress', 'review', 'failedReview', 'promoted', 'inTest', 'failedTesting', 'closed')   # finish [status]: a role key
 
 
+def area_docs(tid, t, ts, ai, guide):
+    """An area subtask with no goals doc of its own: its spec's docs (tracker update -Spec, set by the coordinator), else its
+    parent's published ones, and the parent's cases spec for the proof gates -> (ai, guide, ts)."""
+    par = str(t.get('parent') or '')
+    if (ts.get('cases') or {}).get('checks') or not par:
+        return ai, guide, ts
+    sd, pk = (ts.get('spec') or {}).get('docs') or {}, par[len(TAG):] if TAG and par.startswith(TAG) else par
+    ai = ai or sd.get('testing-ai') or sd.get('ai') or _pub_read(f'{pk}:testing-ai').get('url')
+    guide = guide or sd.get('testing-doc') or sd.get('human') or _pub_read(f'{pk}:testing-doc').get('url')
+    pc = (state_read(task_file(pk)) or {}).get('cases') or {}
+    return ai, guide, ({**ts, 'cases': pc} if pc.get('checks') else ts)
+
+
 def finish(tid, guide, status='review', ai=None):
     """The docs given (human, AI; process.gates.finish builtin:testingDocs: the required process.docs) published by key, the
     description's links block, status (never backwards). guide '-' = none."""
     ai = ai or _pub_read(f'{tid}:testing-ai').get('url')
     guide = None if guide in (None, '', '-') else guide
-    if gate_how('finish') == 'builtin:testingDocs' and not ai and 'testing-ai' in need_docs():
-        raise SystemExit(f'finish {tid}: no AI testing doc (--ai <ai.md|url>, templates.md "Test cases"); process.docs requires it on every task. Nothing was written.')
     t, ts = task(tid), state_read(task_file(tid[len(TAG):] if TAG and tid.startswith(TAG) else tid)) or {}   # state keys carry no tag
     if why := view_failed(tid, t):   # was a silent skip of the links block
         raise SystemExit(f'finish {tid}: {why}; check tracker auth (crafty.py tracker view {tid}; never log in headlessly), then finish again. Nothing was written.')
+    ai, guide, ts = area_docs(tid, t, ts, ai, guide)
+    if gate_how('finish') == 'builtin:testingDocs' and not ai and 'testing-ai' in need_docs():
+        raise SystemExit(f'finish {tid}: no AI testing doc (--ai <ai.md|url>, templates.md "Test cases"); process.docs requires it on every task. Nothing was written.')
     ok, why, how = process_gate('finish', {'task': tid, 'guide': guide, 'ai': ai, 'status': status, 't': t, 'ts': ts})
     if not ok:
         raise SystemExit(f'finish {tid}: {why}{"" if how.startswith("builtin:") else f" (process.gates.finish {how})"}. Nothing was written.')
@@ -2488,9 +2502,20 @@ def cases_data(c, kind, tid=''):
             'oos': [{'item': o.get('item'), 'why': o.get('why', '')} for o in c.get('outOfScope') or []]}
 
 
+def agent_arg(a):
+    """cases ... -Agent <id> (any place): the caller's board join RUN-ID as CLAUDE_AGENT, as other kit verbs take it -> the rest of a."""
+    i = next((n for n, x in enumerate(a) if x in ('-Agent', '--agent')), -1)
+    if i < 0:
+        return list(a)
+    if i + 1 >= len(a) or a[i + 1].startswith('-'):
+        raise SystemExit('cases ... -Agent <your board join RUN-ID>')
+    os.environ['CLAUDE_AGENT'] = a[i + 1]
+    return list(a[:i]) + list(a[i + 2:])
+
+
 def cases_cmd(a):
     """cases add <task> <spec.json> [--replace] · result <task> <id> <PASS|FAIL|...> [<evidence> ...] · round <task> [--fix <sha>] [--bugs <t>]
-    [--retest <t>] · render <task> goals|ai|human -> the rendered file's path · show <task>: cases, results, rounds, gaps
+    [--retest <t>] · render <task> goals|ai|human -> the rendered file's path · show <task>: cases, results, rounds, gaps · -Agent <RUN-ID>: your rows
     · clear <task> <case id|-> --field <f> [--undo]: drop a stale field (a waiver) from a case or (-) the task state
     · drop <task> <id> [<id> ...]: remove copied or stale rows (cases, checks) from the spec and its docs. Examples (one per verb):
       cases show T1
@@ -3008,7 +3033,7 @@ def _cli():
     if cmd in VERBS:   # a plugin verb parses its own arguments
         sys.exit(VERBS[cmd](a[1:]) or 0)
     if cmd == 'cases':   # they parse their own arguments; one arm each (lint flow)
-        sys.exit(cases_cmd(a[1:]))
+        sys.exit(cases_cmd(agent_arg(a[1:])))
     if cmd == 'render':
         sys.exit(render_cmd(a[1:]))
     if cmd == 'spec':

@@ -1,8 +1,8 @@
 # Features and switches
-Sections: L14-24 How to set a switch · L26-65 Map · L67-77 Coordination · L79-92 Build · L94-103 Test · L105-113 Deploy ·
-  L115-126 Guard · L128-135 Memory and notes · L137-139 Resources and gate · L141-147 Dashboard · L149-152 Mirrors ·
-  L154-165 Tracker and host adapters · L167-170 Phones · L172-176 Local env · L178-186 Roles · L188-195 Modes ·
-  L197-299 Switches · L301-319 Switches outside the settings catalog
+Sections: L14-24 How to set a switch · L26-65 Map · L67-77 Coordination · L79-92 Build · L94-103 Test · L105-114 Deploy ·
+  L116-127 Guard · L129-136 Memory and notes · L138-140 Resources and gate · L142-148 Dashboard · L150-153 Mirrors ·
+  L155-166 Tracker and host adapters · L168-171 Phones · L173-177 Local env · L179-187 Roles · L189-196 Modes ·
+  L198-300 Switches · L302-320 Switches outside the settings catalog
 
 Every kit switch, behaviour and adapter choice, by area.
 - **In scope:** on/off and modes keys, adapter and mode choices (`*.type`, `*.mode`, `*.trigger`, `*.store`, `*.tool`).
@@ -109,7 +109,8 @@ Deploys start only from a person's word; `opsy` runs them.
   asked.
 - **Deploy batch** (`steps.buildy.deployBatch`): merged MRs recorded as pending deploys. Off: a person names them in
   `deploy <env>`; the dashboard shows no pending list.
-- **Schedule and SSH** (`deploy.ssh.sudo`): pipeline order `auto` / `parallel` / `serial`; remote commands `sudo -n`.
+- **Schedule and SSH** (`deploy.schedule.mode`, `deploy.ssh.sudo`): pipeline order (`auto` by dependencies, `parallel`,
+  `serial`; off the dashboard: `kitbag.py settings explain deploy.schedule.mode`); remote commands through `sudo -n`.
 - Detail: `skills/opsy/references/deploys.md`. View: `kitbag.py settings explain deploy.trigger`.
 
 ## Guard
@@ -260,7 +261,7 @@ Sorted by area. Values: the default first.
 | `deploy.triggers` | deploy | {} / {env or repo: auto} | org | a standing deploy word | ops, lead | | |
 | `deploy.hold` | deploy | unset / [envs] | org | envs never asked or deployed | ops, lead | | |
 | `steps.buildy.deployBatch` | deploy | on / off | org | merged MRs recorded as pending deploys (class b) | ops, lead | | |
-| `deploy.schedule.mode` | deploy | auto / parallel / serial | org | order; kit-tuned: `kitbag.py settings explain deploy.schedule.mode` | ops, lead | | |
+| `deploy.schedule.mode` | deploy | auto / parallel / serial | org | pipeline order (`auto` by dependencies); off the dashboard: `kitbag.py settings explain deploy.schedule.mode` | ops, lead | | |
 | `deploy.ssh.sudo` | deploy | false / true | org | remote commands through `sudo -n` | ops, lead | | |
 | `guard.layout` | guard | warn / block | org | writes outside the named runtime and state places | lead | | |
 | `memory.keepDefault` | memory and notes | false / true | user | Claude Code auto memory | all | | |

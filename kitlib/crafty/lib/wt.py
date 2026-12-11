@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L24-81 helpers · L84-124 deps · L127-424 verb · L427-539 remove
+Sections: L24-81 helpers · L84-124 deps · L127-453 verb · L456-568 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -277,6 +277,26 @@ def _py(*a, timeout=300):
     return run_exe(python_exe(), ['-X', 'utf8', *a], timeout)
 
 
+def kit_prep(d):
+    """A kit/* commit: what the pre-commit hook regenerates (Sections maps, tools --write), then flow --impact-diff on those
+    files as staged, so the hook finds its receipt (learny-5: refused for a missing receipt after a fix)."""
+    kb, staged = osp.join(d, 'kitlib', 'bossy', 'kitbag.py'), lambda *w: P._lines(git(d, '-c', 'core.quotepath=false', *w))
+    ch = staged('diff', '--cached', '--name-only', '--diff-filter=ACMR')
+    if not ch or not osp.isfile(kb):
+        return
+    sec = [osp.join(d, f) for f in ch if re.search(r'\.(py|js|mjs|md)$', f)]
+    if sec:
+        run_exe(python_exe(), ['-X', 'utf8', kb, 'sections', '--fix', *sec], 300, cwd=d)   # param-ok: hang bound
+    if any(f.startswith('agents/') or f == 'kitlib/crafty/kit.example.json' for f in ch):   # the hook's tools --write rule
+        dirty = set(staged('diff', '--name-only', '--', 'agents'))
+        run_exe(python_exe(), ['-X', 'utf8', kb, 'tools', '--write'], 300, cwd=d)   # param-ok: hang bound
+        ch += [f for f in staged('diff', '--name-only', '--', 'agents') if f not in dirty]
+    git(d, 'add', '--', *ch)
+    r = run_exe(python_exe(), ['-X', 'utf8', kb, 'flow', '--impact-diff'], 600, cwd=d)   # param-ok: hang bound
+    if r.code:
+        print(f"WARNING: flow --impact-diff exit {r.code}: {' '.join((r.err or r.out or '').split())[:300]}", file=sys.stderr)
+
+
 def _commit(o):
     from _kit.config import setting, split_list
     from _kit.os_ import prose_check
@@ -335,6 +355,13 @@ def _commit(o):
             print(f"WARNING: commit -Paths: {len(left)} new file(s) left unstaged: {', '.join(left[:8])}; name them in -Paths if this commit needs them", file=sys.stderr)
     elif not o.no_stage:
         git(d, 'add', '-A', '--', '.', *skip)
+    is_merge = bool(_out(git(d, 'rev-parse', '-q', '--verify', 'MERGE_HEAD')))   # merge subjects name branches
+    wip = re.match(r'^(wip|chore\(wip\))[:(]', msg)
+    is_kit = osp.exists(osp.join(d, 'kitlib', 'crafty', 'crafty.py')) or osp.exists(osp.join(d, 'skills', 'crafty', 'crafty.py'))
+    kit_br = is_kit and not is_merge and not wip and _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD')).startswith('kit/')
+    if kit_br:
+        kit_prep(d)
+    why = []   # every unmet need in one refusal (learny-5: prose, then impact receipt, refused one by one)
     area = [x for x in meta(d, 'scope') if x]
     if area:   # the branch's diff and this commit stay in the brief area
         at, br = ''.join(meta(d, 'target')).strip(), _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))
@@ -343,32 +370,34 @@ def _commit(o):
         if out:   # -ScopeOk <id>: that word, keyed by the branch or an item id (dec-52)
             w = kit_cmd('bossy', 'decide', 'check', *(['-Id', o.scope_ok] if o.scope_ok else ['-Item', br]), '-Gate', 'scope', '-MaxHours', '720', timeout=120)   # param-ok: hang bound
             if not re.match(r'^WORD ', ' '.join((w.out or '').splitlines()).strip()):
-                _err(f"commit refused: {len(out)} file(s) outside the area ({', '.join(area)}): {', '.join(out[:12])}. Revert them (a product bug in a test-only area: pin today's behaviour, decide ask); an owner-approved exception: bossy.py decide record -Gate scope -Item {br} ..., then -ScopeOk <id>")
-    is_merge = bool(_out(git(d, 'rev-parse', '-q', '--verify', 'MERGE_HEAD')))   # merge subjects name branches
-    wip = re.match(r'^(wip|chore\(wip\))[:(]', msg)
-    is_kit = osp.exists(osp.join(d, 'kitlib', 'crafty', 'crafty.py')) or osp.exists(osp.join(d, 'skills', 'crafty', 'crafty.py'))
+                why.append(f"{len(out)} file(s) outside the area ({', '.join(area)}): {', '.join(out[:12])}. Revert them (a product bug in a test-only area: pin today's behaviour, decide ask); an owner-approved exception: bossy.py decide record -Gate scope -Item {br} ..., then -ScopeOk <id>")
     if not is_merge and not wip and osp.exists(osp.join(paths.KITLIB, 'crafty', 'adapters', 'proof.py')) and not is_kit:   # testing.md "Impact map"
         r = _py(DEVTOOLS, 'proof', '--branch', _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD')), '--impact')
         im = [x for x in ((r.out or '') + '\n' + (r.err or '')).splitlines() if x]
         if r.code and any(x.startswith('GAP ') for x in im):
-            _err(f"commit refused: {' · '.join(im)}")
+            why.append(' · '.join(im))
         elif r.code:
             print(f"WARNING: impact check failed: {' · '.join(im)}", file=sys.stderr)
     co = main or d   # a repo's own commitStyle replaces the kit-wide conv rule: no conv warning
     pf = prose_check('merge-commit' if is_merge else 'commit', msg, drop='missing: conv' if str(host.repo_conf(P.checkout_name(co), 'commitStyle', '') or '') else '')
     pf = [x for x in pf or [] if 'missing: conv' not in str(x)]
     if pf and not o.prose_ok and not wip:
-        _err(f"commit refused: {len(pf)} prose finding(s): rewrite the message (same facts), or -ProseOk '<why>' for a format the brief fixes: {'; '.join(map(str, pf))}")
+        why.append(f"{len(pf)} prose finding(s): rewrite the message (same facts), or -ProseOk '<why>' for a format the brief fixes: {'; '.join(map(str, pf))}")
     if not is_merge:
         csw = commit_style(co, msg) or commitlint_why(d, msg)   # a hook that ignores commitlint (|| true) let a wrong prefix in
         if csw:
-            _err(f'commit refused: {csw}')
+            why.append(csw)
         sc = _py(DEVTOOLS, 'precheck', '--staged', '--dir', d)   # secrets and task ids never enter a commit
         lines = [x for x in ((sc.out or '') + '\n' + (sc.err or '')).splitlines() if x]
         if sc.code == 1:
-            _err(f"commit refused: {' · '.join(x for x in lines if re.match(r'^PRECHECK', x))}")
+            why.append(' · '.join(x for x in lines if re.match(r'^PRECHECK', x)))
         elif sc.code:
             print(f"WARNING: staged precheck did not run: {' '.join(lines)}", file=sys.stderr)
+    if why and kit_br:   # the kit pre-commit hook's own blocks join the same refusal
+        hk = run_exe(python_exe(), ['-X', 'utf8', osp.join(d, 'kitlib', 'bossy', 'bossy.py'), 'precommit'], 600, cwd=d)   # param-ok: hang bound
+        why += [x.strip() for x in (hk.out or '').splitlines() if x.strip()] if hk.code else []
+    if why:
+        _err('commit refused: ' + why[0] if len(why) == 1 else f'commit refused: {len(why)} needs, all listed:\n' + '\n'.join(f'  - {x}' for x in why))
     set_commit_env()   # the process exits after the commit
     r = git(d, *c, 'commit', '-m', msg, *(['--allow-empty'] if o.allow_empty else []), timeout=600)   # a deploy MR on a branch equal to its target; param-ok: hang bound
     _echo(r)

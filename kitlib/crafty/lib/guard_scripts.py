@@ -1719,7 +1719,7 @@ adapters.register('guard', 'script-faults', {'check': check_script_faults})
 
 # ---- agent id: a crew agent never acts as another board agent (2026-12-08: a finishing devy wrote a stopped agent's check rows as it)
 _AGENT_SET = re.compile(r'(?:^|[\s;&|(])(?:export\s+)?(?:CLAUDE_AGENT|KIT_AGENT)=([\'"]?)([^\s\'";&|)]+)\1')
-
+_AGENT_ARG = re.compile(r'\bdevtools\.py\s+cases\b[^;&|\n]*?\s(?:-Agent|--agent)\s+([\'"]?)([^\s\'";&|)]+)\1')   # cases -Agent <id>: the same id
 
 def check_agent_id(a):
     """CLAUDE_AGENT / KIT_AGENT set by a subagent that used its own id before to another id the board knows, or to any other id on a
@@ -1727,7 +1727,7 @@ def check_agent_id(a):
     hook = a.get('hook') or {}
     raw = str(a.get('raw') or '')
     sub, tp = str(hook.get('agent_id') or ''), str(hook.get('transcript_path') or '')
-    want = {(shell_var(v, raw) or v) if v.startswith('$') else v for v in (m.group(2) for m in _AGENT_SET.finditer(raw))}   # ME=x; CLAUDE_AGENT=$ME: x
+    want = {(shell_var(v, raw) or v) if v.startswith('$') else v for v in (m.group(2) for rx in (_AGENT_SET, _AGENT_ARG) for m in rx.finditer(raw))}   # ME=x; CLAUDE_AGENT=$ME: x
     if not (sub and tp and want):
         return None   # the main session or no id set: nothing to compare
     board = set()
@@ -1763,8 +1763,8 @@ def check_agent_id(a):
     own = sorted(joined)[0] if len(joined) == 1 else own   # the board's id wins over a first set one (12-11: a devy that once wrote as another was held to it)
     bad = sorted(x for x in (want & board) | made if own and not own.startswith('$') and x != own and x not in joined)
     if bad:
-        return (f'kit guard: you are {own}; CLAUDE_AGENT={bad[0]} would act as another agent. Its rows stay its own: devtools.py cases add <task> <spec> --replace '
-                f'as {own} takes over a stopped agent\'s rows (left, or no beat for idle.beatMinutes; logged), else board msg it (rule agent-id).')
+        return (f'kit guard: you are {own}; {bad[0]} would act as another agent. Its rows stay its own: devtools.py cases add <task> <spec> --replace -Agent {own} '
+                f'takes over a stopped agent\'s rows (left, or no beat for idle.beatMinutes; logged), else board msg it (rule agent-id).')
     return None
 
 
