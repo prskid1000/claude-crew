@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-592 recover · L595-644 release · L646-756 cost · L758-843 scan ·
-  L845-1123 faults · L1125-1244 popups · L1246-1279 characters · L1281-1431 tools · L1433-1528 org layer
+Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-598 recover · L601-650 release · L652-762 cost · L764-849 scan ·
+  L851-1129 faults · L1131-1250 popups · L1252-1285 characters · L1287-1437 tools · L1439-1534 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -481,18 +481,24 @@ def cmd_recover(kit, fix):
         else:
             out('ACT', 'RECOVER-WORKTREE', kit, f'{len(prunable)} kit worktree record(s) point at missing folders', f'git -C {kit} worktree prune')
     main = osp.normcase(osp.abspath(kit))
-    in_wt = set()
+    in_wt, probe = set(), kit_param('audit.probeTimeoutSec')
+    rc_h, hs, _ = git(kit, 'ls-remote', '--heads', 'origin', timeout=probe, param='audit.probeTimeoutSec')   # one remote call for every branch, not one each
+    heads = {l.split('refs/heads/', 1)[1] for l in hs.splitlines() if 'refs/heads/' in l} if rc_h == 0 else None
     for w in wts:
         path = w.get('worktree', '')
         br = str(w.get('branch', '')).replace('refs/heads/', '')
         if not path or osp.normcase(osp.abspath(path)) == main or 'prunable' in w:
             continue
         in_wt.add(br)
-        _, wd, _ = git(path, 'status', '--porcelain')
+        rc_s, wd, _ = git(path, 'status', '--porcelain', timeout=probe)
+        if rc_s == 124:   # one slow worktree no longer stalls the whole audit (12-11: past 120 s on one branch)
+            out('WARN', 'RECOVER-HALF', path, f'kit branch {br or "(detached)"}: git status timed out after {probe} s, left unchecked', f'git -C {path} status')
+            continue
         tip = br or str(w.get('HEAD', ''))   # a detached worktree: its own HEAD commit, never the main clone's
         rc_m, _, _ = git(kit, 'merge-base', '--is-ancestor', tip, 'origin/main') if tip else (1, '', '')
         _, ahead, _ = git(kit, 'rev-list', '--count', f'origin/main..{tip}') if tip else (0, '?', '')
-        _, remote, _ = git(kit, 'ls-remote', '--heads', 'origin', br, timeout=kit_param('audit.probeTimeoutSec'), param='audit.probeTimeoutSec') if br else (0, '', '')
+        remote = ('push state unknown' if heads is None else 'pushed' if br in heads else f'pushed as wip/{br} only' if br and f'wip/{br}' in heads
+                  else 'NOT pushed')   # exact names: ls-remote <br> also tail-matched wip/<br>, so a checkpoint read as pushed
         idle_h = (time.time() - max((osp.getmtime(osp.join(path, f)) for f in os.listdir(path)), default=0)) / 3600 if osp.isdir(path) else 99
         if rc_m == 0 and not wd.strip():
             if fix and idle_h > 2:
@@ -504,7 +510,7 @@ def cmd_recover(kit, fix):
                 out('INFO', 'RECOVER-WORKTREE', path, f'kit branch {br} has nothing new for origin/main, but the worktree was touched {idle_h * 60:.0f} min ago (in use?): leave it')
         else:
             out('WARN', 'RECOVER-HALF', path, f'kit branch {br or "(detached)"}: {ahead} commit(s) not on origin/main, '
-             f'{len(wd.splitlines())} uncommitted, {"pushed" if remote else "NOT pushed"}, idle {idle_h:.0f} h',
+             f'{len(wd.splitlines())} uncommitted, {remote}, idle {idle_h:.0f} h',
              'in use by another agent? ask the lead; finished -> push the branch and merge it; abandoned -> list it for the lead')
     # local kit branches without a worktree
     rc, bl, _ = git(kit, 'for-each-ref', '--format=%(refname:short)', 'refs/heads')
