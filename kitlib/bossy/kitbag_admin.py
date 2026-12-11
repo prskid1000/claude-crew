@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-598 recover · L601-650 release · L652-762 cost · L764-849 scan ·
-  L851-1129 faults · L1131-1250 popups · L1252-1285 characters · L1287-1437 tools · L1439-1534 org layer
+  L851-1130 faults · L1132-1251 popups · L1253-1286 characters · L1288-1438 tools · L1440-1535 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -1029,7 +1029,8 @@ def fault_scan(days=1):
                         out_f.write(json.dumps(rec, ensure_ascii=False) + '\n')
                     n += 1
             cur[f] = {'off': off + end, 'pend': dict(list(pend.items())[-50:])}
-    state_write(cur_f, {f: c for f, c in cur.items() if osp.isfile(f)})
+    # a cursor lives a day past the scan window (12k entries, 5.6 MB rewritten per scan, 2026-12-11); a later resume re-reads it once: fault_items drops repeats
+    state_write(cur_f, {f: c for f, c in cur.items() if osp.isfile(f) and os.stat(f).st_mtime >= cut - 86400})
     return n
 
 def fault_items(days=7):

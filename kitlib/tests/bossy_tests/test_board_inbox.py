@@ -1,4 +1,4 @@
-"""board inbox -All (bossy/lib/board.py): read messages are listed again; a plain inbox shows unread ones once (main 2026-12-05); join warns on a kitty area overlap.
+"""board inbox -All (bossy/lib/board.py): read messages are listed again; a plain inbox shows unread ones once (main 2026-12-05); join warns on a kitty area overlap; a crash mark spares a resumed agent.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area board-inbox. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import pytest
 
@@ -71,6 +71,25 @@ def test_emit_into_a_closed_pipe_exits_0(monkeypatch):
     with pytest.raises(SystemExit) as e:
         util.emit(['a', 'b'])
     assert e.value.code == 0
+
+
+def test_crash_mark_spares_a_moving_transcript(kit_env, tmp_path, monkeypatch):   # board.set_crashed / holder_gone: an agent resumed in a new session
+    import json, os, time
+    from bossy.lib import board, util
+    monkeypatch.setattr(util, 'holder_alive', lambda e: False)   # every session process gone (a restart)
+    tx = tmp_path / 'agent-a.jsonl'
+    tx.write_text('{}', encoding='utf-8')
+    for s, t in (('s1', str(tx)), ('s2', str(tmp_path / 'none.jsonl'))):
+        with open(f'{board.board_dir()}/{s}.json', 'w', encoding='utf-8') as fh:
+            json.dump({'agent': s, 'session': s, 'status': 'working', 'holderPid': 1, 'transcript': t}, fh)
+    assert [e['session'] for e in board.set_crashed()] == ['s2']   # s1's transcript moves: it lives elsewhere
+    os.utime(tx, (time.time() - 3600,) * 2)
+    assert [e['session'] for e in board.set_crashed()] == ['s1']
+    time.sleep(0.01)
+    tx.write_text('{"more": 1}', encoding='utf-8')   # resumed after the mark
+    assert board.set_crashed() == []
+    row = {r['session']: r for r in board.rows()}
+    assert row['s1']['status'] == 'working' and not row['s1'].get('crashed') and row['s1'].get('resumedAt') and row['s2']['status'] == 'left'
 
 
 def test_join_area_overlap_watch(kit_env):

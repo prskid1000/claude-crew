@@ -3,8 +3,8 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17-338 helpers · L341-546 check · L549-592 verbs"""
-import json, os, re, sys, uuid
+Sections: L17-357 helpers · L360-565 check · L568-611 verbs"""
+import json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
 
@@ -101,13 +101,29 @@ def _set(path, **kv):
     return util.update_entry(path, ch)
 
 
+def _tx_moved(e):
+    """The row's transcript mtime when written within idle.beatMinutes (its agent lives on, e.g. resumed in a new session process), else 0."""
+    t = str(e.get('transcript') or '')
+    mt = osp.getmtime(t) if t and osp.isfile(t) else 0.0
+    return mt if time.time() - mt < util.fparam('idle.beatMinutes') * 60 else 0.0
+
+
+def holder_gone(e):
+    """A live row whose session process is gone and whose transcript is quiet: crashed (every route that marks one asks this)."""
+    return e.get('status') != 'left' and util.holder_alive(e) is False and not _tx_moved(e)
+
+
 def set_crashed():
-    """Mark board rows whose holder processes disappeared (crash/reboot) as left + crashed, returning affected rows."""
+    """Mark board rows whose holder processes disappeared (crash/reboot) as left + crashed, returning affected rows; a row marked
+    whose transcript moved since works again (2026-12-11: resumed agents ran up to 1.7 h on rows marked crashed)."""
     out = []
     for e in rows():
-        if e.get('status') != 'left' and util.holder_alive(e) is False:
+        if holder_gone(e):
             _set(e['_file'], status='left', crashed=paths.kit_stamp())
             out.append(e)
+        elif e.get('crashed') and e.get('status') == 'left' and not (e.get('takenOverBy') or e.get('handoffBrief')) \
+                and _tx_moved(e) > (util.parse_at(e['crashed']) or util.now()).timestamp():
+            _set(e['_file'], status='working', crashed=None, resumedAt=paths.kit_stamp())
     return out
 
 
@@ -276,6 +292,9 @@ def _beat(a, d, stale):
             got['taken'] = x
             return None
         x['beat'] = paths.kit_stamp()
+        h = proc.holder()
+        if h.get('holderPid') and h['holderPid'] != x.get('holderPid') and util.holder_alive(x) is not True:
+            x.update(h)   # resumed in a new session process: the row follows it (a dead holder had each health mark it crashed again)
         if a['status']:
             x['status'] = a['status']
         elif x.get('status') == 'left' and not x.get('handoffBrief'):

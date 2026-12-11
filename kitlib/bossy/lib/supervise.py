@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L25-43 helpers · L46-162 context · L165-291 workflows · L294-407 board · L410-506 status · L509-629 tracker ·
-  L632-746 QA · L749-789 decisions · L792-845 retro · L848-882 anomalies · L885-1036 sweep · L1039-1076 server ·
-  L1079-1195 heartbeat
+Sections: L25-43 helpers · L46-162 context · L165-291 workflows · L294-408 board · L411-507 status · L510-630 tracker ·
+  L633-747 QA · L750-790 decisions · L793-846 retro · L849-883 anomalies · L886-1037 sweep · L1040-1077 server ·
+  L1080-1196 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -296,8 +296,9 @@ def sec_board(sw):
     """Sweep board entries for dead holders, quiet timeouts, stale heartbeats, and active pauses."""
     entries = json_files('board')
     sw.entries = entries
+    from bossy.lib import board
     for e in entries:
-        if e.get('status') != 'left' and holder_alive(e) is False:
+        if board.holder_gone(e):
             if sw.auto_fix:
                 mark_left(e)
                 sw.flag('INFO', f"auto-fixed: board entry {e.get('agent')} ({e.get('run')}) marked left: its session process {e.get('holderPid')} is gone", 'Resume its work if unfinished (bossy.py recover).')
