@@ -2820,10 +2820,10 @@ def practice_line_gap(agents_md, learn_py):
     """lint PRACTICE-LINE (owner 2026-12-10, plan C4): the one crew line that has agents note a person's habit only they saw -> '' or why not."""
     if agents_md is None:
         return ''   # a kit without AGENTS.md (CLAUDE.md only) has no crew rules to hold it
-    kinds = re.search(r"^KINDS = '([^']*)'", learn_py or '', re.M)
-    if not kinds or 'observed' not in kinds.group(1).split(' | '):
+    kinds = re.search(r"^\s*KINDS\s*=\s*(['\"])(.*?)\1", learn_py or '', re.M)
+    if not kinds or 'observed' not in re.split(r'\s*\|\s*', kinds.group(2)):
         return 'bossy.py learn has no -Kind observed (lib/learn.py KINDS): practice.mine reads it as an agent\'s practice note'
-    if not re.search(r'`(?:bossy\.py )?(?:learn )?-Kind observed`', agents_md):
+    if not re.search(r'-Kind\s+observed\b', agents_md):
         return ('no crew line names `-Kind observed`: agents log a person\'s habit only they saw (a hand merge, a repeated answer) with it; '
                 'keep one line in AGENTS.md "Multi-agent work" Notes')
     return ''

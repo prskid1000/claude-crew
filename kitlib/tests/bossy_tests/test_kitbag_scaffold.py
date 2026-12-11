@@ -233,6 +233,7 @@ def test_practice_line_hit_and_miss():
     assert kitbag.practice_line_gap(line, kinds) == '' and kitbag.practice_line_gap(None, '') == ''
     assert 'no crew line' in kitbag.practice_line_gap('log signals (`bossy.py learn`)\n', kinds)
     assert 'no -Kind observed' in kitbag.practice_line_gap(line, "KINDS = 'friction | win'\n")
+    assert kitbag.practice_line_gap('log signals (a habit only you saw: -Kind\n  observed)\n', '    KINDS = "friction|observed"\n') == ''   # wrapped, other quoting
 
 
 def test_lint_cap_keeps_eight_per_code():

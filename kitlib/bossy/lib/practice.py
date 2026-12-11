@@ -7,8 +7,8 @@ asked again; an agent's `learn -Kind observed` signal backs a candidate, never m
 No model; the deploy probe's ci.runs reads are its only network calls; prints nothing.
 Usage: from bossy.lib import practice; practice.prep(dry_run) -> the retro prep step's lines; practice.board() -> rows · python -X utf8 practice.py [--json] (a dry mine)
 Exit codes: 0 ok · 2 usage.
-Sections: L20-39 setup · L42-91 backfill · L94-185 mine · L188-223 probes · L226-279 propose · L282-358 apply · L361-388 prep ·
-  L391-422 board"""
+Sections: L20-39 setup · L42-91 backfill · L94-182 mine · L185-220 probes · L223-276 propose · L279-355 apply · L358-385 prep ·
+  L388-421 board"""
 import glob, json, re, sys, time
 import os.path as osp
 
@@ -173,13 +173,10 @@ def mine(now=None, least=None, topic=None):
         text = (f'A person redid the kit\'s {what} {len(rows)}x: the kit step is wrong or missing' if redo
                 else f'People do {what} by hand {len(rows)}x: the kit could offer it')
         out.append(_cand('person', f'person:{k}:{repo}:{st_}:{int(redo)}', text, rows, 'kit' if redo else 'machine' if k == 'env.restart' else 'org',
-                         KIND_ROLES.get(k, ['bossy'])))
-    from _kit import paths
-    from bossy.lib import learn
-    obs = [(s, _words(s.get('text'))) for s in learn._signals(paths.kit_path('signals', create=True)) if s.get('kind') == 'observed' and _t(s.get('at')) >= lo]
+                         KIND_ROLES.get(k, ['bossy']), _words(f"{str(k).replace('.', ' ')} {st_} {repo}")))   # observed backing matches the action, not the template
+    obs = [(s, _words(s.get('text'))) for s in pc.read('observed') if _t(s.get('at')) >= lo]
     for c in out:   # plan C4: an agent's `learn -Kind observed` backs a candidate, never makes one alone
-        cw = set(c['words']) or _words(c['text'])
-        hit = [s for s, w in obs if len(cw & w) >= 2]
+        hit = [s for s, w in obs if len(set(c['words']) & w) >= 2]   # a template text (status) has no words: never backed
         if hit:
             c.update(obs=len(hit), ev=c['ev'] + [f"{s.get('skill')} saw: {str(s.get('text'))[:100]}" for s in hit[-2:]])
     return sorted(out, key=lambda c: (-c['days'], -c['n']))
@@ -400,8 +397,10 @@ def board():
     from _kit import jsonio
     from bossy.lib import outcomes
     out = []
-    for p in jsonio.read_json(_probe_file(), []) or []:
-        k, n = p.get('counts') or {}, len(p.get('offsets') or [])
+    pr = jsonio.read_json(_probe_file(), [])
+    for p in (x for x in (pr if isinstance(pr, list) else []) if isinstance(x, dict)):   # a garbled file never hides the rule rows
+        k = p.get('counts') if isinstance(p.get('counts'), dict) else {}
+        n = len(p.get('offsets')) if isinstance(p.get('offsets'), list) else 0
         out.append({'rule': f"{p.get('target')}: deploy.schedule.mode {p.get('mode')} ({p.get('expect')})",
                     'practice': f"{k.get(p.get('seen'), 0)} of {n} start(s) {p.get('seen')}" if p.get('seen') else f'{n} paired start(s)', 'state': p.get('state') or ''})
     for r in outcomes.read_standing_rules():

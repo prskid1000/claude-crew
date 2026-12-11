@@ -2,7 +2,7 @@
 -Show; kitty's tools -Stats and -Fixed <text> -Ref <sha>: the one open signal with that exact text (or the only one holding it) is fixed in kit.
 Usage: bossy.py learn -Skill <s> -Kind <k> -Text <t> [-Ref <id>] | -Show [-Last] | -Stats | -Skill <s> -Fixed <text> -Ref <sha>.
 Exit codes: 0 ok · 1 -Fixed matched no open signal or more than one (listed) · 2 usage.
-Sections: L13-31 record · L34-71 admin · L74-99 verb"""
+Sections: L13-31 record · L34-71 admin · L74-103 verb"""
 import json
 import os.path as osp
 
@@ -11,7 +11,7 @@ from bossy.lib import util
 
 
 # ---- record: signal lines
-KINDS = 'friction | failure | defect-missed | false-positive | rule-violation | stale-env | flaky | idea | win | observed'   # observed: a person's habit (practice.mine evidence)
+KINDS = 'friction | failure | defect-missed | false-positive | rule-violation | stale-env | flaky | idea | win | observed'   # observed: a person's habit -> the practice store (practice.mine evidence)
 
 
 def _signals(f):
@@ -94,6 +94,10 @@ def learn(*, skill='', kind='', text='', ref='', source='agent', show=False, las
     if len(text) > 500:
         print(f'learn: -Text is {len(text)} chars, the limit is 500 (cut {len(text) - 500}+): keep what happened + what fixed it in one line; drop ids, paths, examples and a second cause')
         return 2
-    log.write_log('signals', '', {'skill': skill, 'kind': kind, 'text': text, 'ref': ref, 'source': source})
+    if kind == 'observed':   # practice evidence (plan C4), never a retro signal: the practice store, not the signals log
+        from bossy.lib import practice_capture
+        practice_capture.append('observed', {'at': paths.kit_stamp(), 'skill': skill, 'text': log.mask(text), 'ref': ref})
+    else:
+        log.write_log('signals', '', {'skill': skill, 'kind': kind, 'text': text, 'ref': ref, 'source': source})
     print(f'recorded ({skill}/{kind})')
     return 0

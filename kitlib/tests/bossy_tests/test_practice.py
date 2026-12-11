@@ -33,9 +33,11 @@ def test_mine_needs_repeats_on_two_days_and_keeps_the_when(kit_env):
     from bossy.lib import learn   # plan C4: an agent's observed note backs a candidate, never makes one alone
     learn.learn(skill='devy', kind='observed', text='the owner merged the MR first, then a human tester checked it')
     learn.learn(skill='opsy', kind='observed', text='a colleague restarts the api lane every morning')
+    learn.learn(skill='devy', kind='observed', text='a colleague pushes tags by hand, the kit could offer it')   # the template's words back nothing
     got = practice.mine(_now(), least=3, topic=0.3)
     chat = next(x for x in got if x['kind'] == 'chat')
     assert chat['n'] == 4 and chat['obs'] == 1 and chat['ev'][-1].startswith('devy saw: the owner merged') and 'lane' not in str(got), chat
+    assert not any(x.get('obs') for x in got if x['kind'] == 'person') and not [s for s in learn._signals(learn.paths.kit_path('signals')) if s.get('kind') == 'observed']
 
 
 def test_backfill_takes_owner_turns_once(kit_env, tmp_path):
@@ -79,6 +81,8 @@ def test_propose_once_a_day_answer_edit_reject_apply_and_drift(kit_env):
                                                               'counts': {'together': 3}, 'offsets': [1, 2, 3]}]))
     b = practice.board()
     assert [x['state'] for x in b] == ['proposed'] * 5 + ['agrees'] and b[-1]['practice'] == '3 of 3 start(s) together' and b[0]['practice'] == '3x on 2 day(s)', b
+    jsonio.write_atomic(practice._probe_file(), '[null, {"counts": [1], "seen": "together"}]')   # garbled: the rule rows still show
+    assert [x['state'] for x in practice.board()] == ['proposed'] * 5 + [''], practice.board()
     rs = [r for r in outcomes.read_standing_rules() if r.get('gate') == 'practice']
     for r in rs:
         r['askId'] = 'd-1'

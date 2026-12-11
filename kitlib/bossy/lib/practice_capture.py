@@ -5,7 +5,7 @@ against the ledger and deduped; compact lines, scrubbed (_kit.log.mask), each fi
 is the P3 API. No model, no network call of its own, prints nothing.
 Usage: python -X utf8 <kit>/kitlib/bossy/lib/practice_capture.py hook < hook input (settings.json UserPromptSubmit); or import
 record_action / tap / poll / read. Exit codes: 0 always (fails open: a fault goes to the kit fault log).
-Sections: L19-58 store · L61-89 owner turns · L92-135 actions · L138-300 world (C3) · L303-325 hook"""
+Sections: L20-59 store · L62-90 owner turns · L93-136 actions · L139-301 world (C3) · L304-326 hook"""
 import json, os, re, sys, time
 import os.path as osp
 
@@ -13,7 +13,8 @@ KITLIB = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 if KITLIB not in sys.path:
     sys.path.insert(0, KITLIB)
 CAP_BYTES = 1 << 20   # param-ok: storage bound; ~25 KB/day of turns + actions, so a file plus its .1 copy holds 30+ days
-FILES = {'events': 'events.jsonl', 'actions': 'kit-actions.jsonl', 'world': 'world.jsonl', 'spool': 'world-spool.jsonl'}
+FILES = {'events': 'events.jsonl', 'actions': 'kit-actions.jsonl', 'world': 'world.jsonl', 'spool': 'world-spool.jsonl',
+         'observed': 'observed.jsonl'}   # observed: agents' `learn -Kind observed` notes (C4), kept out of the retro's signals
 
 
 # ---- store: append with rotation, read across the rotated copy
