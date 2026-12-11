@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
-  L1413-2056 learny · L2059-2200 the issue ledger · L2203-2233 collisions · L2236-2328 decisions · L2331-2503 run end ·
-  L2506-2998 decision loops · L3001-3107 params · L3110-3212 ci tasks · L3215-3279 planned · L3282-3327 qa
+  L1413-2056 learny · L2059-2200 the issue ledger · L2203-2233 collisions · L2236-2328 decisions · L2331-2505 run end ·
+  L2508-3000 decision loops · L3003-3109 params · L3112-3214 ci tasks · L3217-3281 planned · L3284-3329 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -2416,6 +2416,8 @@ def leave_miss(session, agent, run, force, rows, stale_min):
         why = next((w for w in ('crashed', 'finished', 'takenOverAt', 'paused', 'stopped') if r.get(w)), '')
         why_tx = ', ' + re.sub('At$', '', why) if why else ''
         by_tx = f" by {r['closedBy']}" if r.get('closedBy') else ''
+        if r.get('crashed') and r.get('_file'):   # a resumed agent leaving its crash-marked row: board.set_crashed never revives it
+            util.update_entry(r['_file'], lambda x: {**x, 'finished': paths.kit_stamp()})
         return {'code': 0, 'text': f"board leave: {agent} already left ({r.get('session')}{why_tx}{by_tx}, last beat {util.hhmm(r.get('beat'))}): nothing to do"}
     return {'code': 1, 'text': f"board leave: unknown session '{session}' (nothing left; token lost: -Agent [-Run]; a gone row: -Force)"}
 

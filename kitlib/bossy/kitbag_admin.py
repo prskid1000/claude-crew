@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-598 recover · L601-650 release · L652-762 cost · L764-849 scan ·
-  L851-1130 faults · L1132-1251 popups · L1253-1286 characters · L1288-1438 tools · L1440-1535 org layer
+  L851-1131 faults · L1133-1252 popups · L1254-1287 characters · L1289-1439 tools · L1441-1536 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -1002,6 +1002,7 @@ def fault_scan(days=1):
             if off == st.st_size:
                 continue
             pend = dict(c.get('pend') or {})
+            old = '' if f in cur else datetime.datetime.fromtimestamp(cut - 86400, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')   # no cursor: older lines were scanned
             agent = re.sub(r'^agent-|\.jsonl$', '', osp.basename(f))
             with open(f, 'rb') as fh:
                 fh.seek(off)
@@ -1015,7 +1016,7 @@ def fault_scan(days=1):
                     o = json.loads(line)
                 except ValueError:
                     continue
-                if not o.get('timestamp'):   # api-request-blob lines replay earlier calls: once was a second hit stamped at scan time (a false leak)
+                if not o.get('timestamp') or str(o['timestamp']) < old:   # api-request-blob lines replay earlier calls: once was a second hit stamped at scan time (a false leak)
                     continue
                 for tool, cmd, rc, text, at in ([] if pend.get('skip') else _fault_calls(h, o, pend)):
                     first = fault_line(text)
@@ -1029,7 +1030,7 @@ def fault_scan(days=1):
                         out_f.write(json.dumps(rec, ensure_ascii=False) + '\n')
                     n += 1
             cur[f] = {'off': off + end, 'pend': dict(list(pend.items())[-50:])}
-    # a cursor lives a day past the scan window (12k entries, 5.6 MB rewritten per scan, 2026-12-11); a later resume re-reads it once: fault_items drops repeats
+    # a cursor lives a day past the scan window (12k entries = 5.6 MB rewritten per scan, 2026-12-11); a resumed file skips its older lines
     state_write(cur_f, {f: c for f, c in cur.items() if osp.isfile(f) and os.stat(f).st_mtime >= cut - 86400})
     return n
 

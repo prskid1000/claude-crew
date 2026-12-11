@@ -79,17 +79,23 @@ def test_crash_mark_spares_a_moving_transcript(kit_env, tmp_path, monkeypatch): 
     monkeypatch.setattr(util, 'holder_alive', lambda e: False)   # every session process gone (a restart)
     tx = tmp_path / 'agent-a.jsonl'
     tx.write_text('{}', encoding='utf-8')
-    for s, t in (('s1', str(tx)), ('s2', str(tmp_path / 'none.jsonl'))):
+    tx2 = tmp_path / 'agent-b.jsonl'
+    tx2.write_text('{}', encoding='utf-8')
+    rows = (('s1', tx, '1'), ('s2', tmp_path / 'none.jsonl', '1'), ('s3', tx2, '1'), ('s4', tx2, '2'))   # s4: s3's agent re-joined
+    for s, t, j in rows:
         with open(f'{board.board_dir()}/{s}.json', 'w', encoding='utf-8') as fh:
-            json.dump({'agent': s, 'session': s, 'status': 'working', 'holderPid': 1, 'transcript': t}, fh)
-    assert [e['session'] for e in board.set_crashed()] == ['s2']   # s1's transcript moves: it lives elsewhere
+            json.dump({'agent': s, 'session': s, 'status': 'working', 'holderPid': 1, 'transcript': str(t), 'joined': j}, fh)
+    assert sorted(e['session'] for e in board.set_crashed()) == ['s2', 's3']   # s1's transcript moves: it lives elsewhere
     os.utime(tx, (time.time() - 3600,) * 2)
     assert [e['session'] for e in board.set_crashed()] == ['s1']
-    time.sleep(0.01)
-    tx.write_text('{"more": 1}', encoding='utf-8')   # resumed after the mark
+    at = lambda s: util.parse_at(next(r for r in board.rows() if r['session'] == s)['crashed']).timestamp()
+    os.utime(tx, (at('s1') + 1,) * 2)   # resumed after the mark
     assert board.set_crashed() == []
     row = {r['session']: r for r in board.rows()}
     assert row['s1']['status'] == 'working' and not row['s1'].get('crashed') and row['s1'].get('resumedAt') and row['s2']['status'] == 'left'
+    assert row['s3']['status'] == 'left' and row['s4']['status'] == 'working'   # a superseded row stays left
+    board._set(row['s1']['_file'], status='left', crashed=row['s3']['crashed'], finished='x')   # left after its resume
+    assert board.set_crashed() == [] and {r['session']: r for r in board.rows()}['s1']['status'] == 'left'
 
 
 def test_join_area_overlap_watch(kit_env):

@@ -298,7 +298,7 @@ def sec_board(sw):
     sw.entries = entries
     from bossy.lib import board
     for e in entries:
-        if board.holder_gone(e):
+        if board.holder_gone(e, entries):
             if sw.auto_fix:
                 mark_left(e)
                 sw.flag('INFO', f"auto-fixed: board entry {e.get('agent')} ({e.get('run')}) marked left: its session process {e.get('holderPid')} is gone", 'Resume its work if unfinished (bossy.py recover).')
