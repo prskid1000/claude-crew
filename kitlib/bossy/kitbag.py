@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-421 kitlog ·
-  L423-1121 load · L1123-1704 lint · L1706-2045 lint command · L2047-2177 audit · L2179-2240 registry · L2242-2299 runOn ·
-  L2301-2387 tools · L2389-3154 parity · L3156-3415 arch lint · L3417-3558 prose · L3560-3754 code · L3756-3996 sections ·
-  L3998-4061 budget · L4063-4325 migrate · L4327-4469 plugins · L4471-4662 state lint · L4664-4731 main"""
+  L423-1125 load · L1127-1708 lint · L1710-2049 lint command · L2051-2181 audit · L2183-2244 registry · L2246-2303 runOn ·
+  L2305-2391 tools · L2393-3158 parity · L3160-3419 arch lint · L3421-3562 prose · L3564-3758 code · L3760-4000 sections ·
+  L4002-4065 budget · L4067-4329 migrate · L4331-4473 plugins · L4475-4666 state lint · L4668-4735 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -577,13 +577,17 @@ def start_rows(k, over=None):
 
 
 def start_kit_rows(k):
-    """{role: start tokens from kit files only}: start_rows less this machine's local files, standing rules and step-0 notes (the same on every clone)."""
+    """{role: start tokens from kit files only}: start_rows less this machine's local files, standing rules, step-0 notes and
+    tools grants (kit.local.json tools.roles, smudged into agents/*.md) (the same on every clone)."""
+    tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
     loc_skills, loc_rules = start_local(k)
     out = {}
     for role, always, own in start_rows(k):
         m = (manifest(k.dir).get('agents') or {}).get(role) or {}
         omit = frontmatter(k.texts.get(f'agents/{role}.md', '')).get('omitClaudeMd') == 'true'
-        out[role] = always + own - (loc_skills or 0) - (0 if omit else (loc_rules or 0) + start_standing(k)) - note_tokens(k, step0_roles(k, role, m.get('skill') or ''))
+        raw = read(osp.join(k.dir, 'agents', f'{role}.md')) or ''
+        grants = tok(raw) - tok(set_tools_line(raw, role_tools(role, k.dir) or ''))
+        out[role] = always + own - (loc_skills or 0) - (0 if omit else (loc_rules or 0) + start_standing(k)) - note_tokens(k, step0_roles(k, role, m.get('skill') or '')) - grants
     return out
 
 

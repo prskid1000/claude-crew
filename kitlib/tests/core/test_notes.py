@@ -230,6 +230,10 @@ def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch):
     monkeypatch.setattr(kb, 'manifest', lambda d: {'agents': {'devy': {}, 'steppy': {}}, 'caps': {'start': {'_why': 'x', 'devy': 300, 'steppy': 5}}})
     monkeypatch.setattr(kb, 'start_local', lambda k: (0, 7))   # local rules: never growth (not the same on every clone)
     assert kb.start_kit_rows(k) == {'devy': 310, 'steppy': 110} and kb.start_growth(k) == [('devy', 310, 300), ('steppy', 110, 5)]
+    # installed kit: tools grants smudged into agents/*.md are machine-local, never growth (the clean file counts: 31 bytes = 8)
+    monkeypatch.setattr(kb, 'manifest', lambda d: {'agents': {'devy': {'tools': 'Read'}, 'steppy': {}}, 'caps': {'start': {'devy': 218}}})
+    monkeypatch.setattr(kb, 'read', lambda p: '---\nname: devy\ntools: Read, mcp__db\n---\n' if p.endswith('devy.md') else 'y' * 400)
+    assert kb.start_kit_rows(k)['devy'] == 218 and kb.start_growth(k) == []
 
 
 def test_start_local_counts_main_clone_rules_from_a_worktree(tmp_path, monkeypatch):

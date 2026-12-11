@@ -335,7 +335,7 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     hd_open = f"K=D:/k; cd {wk.as_posix()}; cat > s4.py <<E\nimport sys; sys.path.insert(0, '$K/kitlib')\nfrom pokey.lib import browser\nE\npython -X utf8 s4.py"
     assert gs.check_script_faults({'raw': hd_open, 'rw': hd_open, 'hook': {'tool_name': 'Bash', 'cwd': d}}) is None   # <<E: bash expands $K
     assert gs.py_script_miss(str(wk / 's2.py'), "import sys; sys.path.insert(0, '.')\nfrom pokey.lib import browser") is None   # cwd unknown: no guess
-    for argv_code, want in (('sys.argv[1]', True), ("sys.argv[1] + '/x'", False)):   # a bare argv path is read; one built from it: no guess
+    for argv_code, want in (('sys.argv[1]', True), ("sys.argv[1] + '/..'", True), ("sys.argv[1] + '/x' + y", False)):   # argv (+ a literal) is read; more built: no guess
         (wk / 's5.py').write_text(f'import sys; sys.path.insert(0, {argv_code})\nfrom pokey.lib import browser\n', encoding='utf-8')
         av_cmd = f'python -X utf8 {(wk / "s5.py").as_posix()} {(tmp_path / "skills").as_posix()}'
         assert ('kitlib' in (gs.check_script_faults({'raw': av_cmd, 'rw': av_cmd, 'hook': {'tool_name': 'Bash', 'cwd': d}}) or '')) == want

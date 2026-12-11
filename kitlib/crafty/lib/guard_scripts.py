@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1307 json walk · L1310-1348 edits · L1351-1718 commands · L1720-1771 agent id ·
-  L1773-1823 reads · L1825-2392 base tools"""
+Sections: L28-432 helpers · L435-1309 json walk · L1312-1350 edits · L1353-1720 commands · L1722-1773 agent id ·
+  L1775-1825 reads · L1827-2394 base tools"""
 import base64
 import glob
 import json
@@ -930,10 +930,11 @@ def py_name_miss(code):
 def py_script_miss(path, code, raw='', cwd=None, args=()):
     """An agent's own work/ script whose kit import cannot load -> the deny text (faults 2026-12-07: QA scripts put <kit>/skills on sys.path
     for pokey.lib, which lives in <kit>/kitlib); sys.path[0] is its own folder, relative inserts follow cwd (None: unknown, no guess);
-    a bare sys.argv[N] reads its literal path argument (faults 2026-12-11: sys.path.insert(0, sys.argv[1]) lacked kitlib for _kit);
+    sys.argv[N] (+ '<literal>') reads its literal path argument (faults 2026-12-11: sys.path.insert(0, sys.argv[1]) lacked kitlib for _kit);
     a third-party module: no note (its runner may differ)."""
-    if args and not re.search(r'sys\.argv\[\s*\d+\s*\]\s*[-+%.\[(]|[+%]\s*sys\.argv', code):   # built from argv: no guess
-        code = py_argv(code, args)
+    folded = py_argv(code, args) if args else code
+    if not re.search(r'sys\.argv\[\s*\d+\s*\]\s*[-+%.\[(]|[+%]\s*sys\.argv', folded):   # still built from argv: no guess
+        code = folded
     if not _PY_SYSPATH.search(code) or re.match(r'(test_.*|.*_test|conftest)\.py$', os.path.basename(path), re.I):
         return None   # no literal sys.path of its own: the runner (PYTHONPATH, -m, pytest) sets it; no guess
     try:
@@ -1121,13 +1122,14 @@ def py_shell_expand(code, raw):
 
 
 def py_argv(code, args):
-    """python -c "<code>" <path> ...: sys.argv[N] -> that literal path word (faults 2026-12-10: KeyError 'next' from open(sys.argv[1]))."""
+    """python -c "<code>" <path> ...: sys.argv[N] (+ '<literal>') -> that literal path word (faults 2026-12-10: KeyError 'next' from
+    open(sys.argv[1]); 2026-12-11: sys.path[:0] = [sys.argv[1] + '/..'] lacked kitlib for _kit)."""
     lit = [a if re.search(r'[\\/.]', a) and not re.search(r'[$`*?\'"]', a) else None for a in args]
 
     def sub(m):
-        n = int(m.group(1))
-        return repr(lit[n - 1]) if 0 < n <= len(lit) and lit[n - 1] else m.group(0)
-    return re.sub(r'\bsys\.argv\[\s*(\d+)\s*\]', sub, code)
+        n, more = int(m.group(1)), m.group(2) and re.match(r'\s*[-+%.\[(]', m.string[m.end():])   # more built on it: no guess
+        return repr(lit[n - 1] + (m.group(3) or '')) if 0 < n <= len(lit) and lit[n - 1] and not more else m.group(0)
+    return re.sub(r'''\bsys\.argv\[\s*(\d+)\s*\](?:\s*\+\s*(['"])([^'"\\\r\n]*)\2)?''', sub, code)
 
 
 _SAVE_LIT = 'pokey-save.json'   # stands for a file an earlier pokey.py api -Save step of the same call writes
