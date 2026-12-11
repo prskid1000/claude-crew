@@ -3,7 +3,7 @@ the run budget, the stopped-run scan health / recover / resume read.
 Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Script <wf> ...; bossy.py budget [-Plan ..] [-Run <run>].
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / not recorded / REFUSED · 2 usage.
-Sections: L14-35 helpers · L38-98 budget · L101-221 names · L224-355 stopped · L358-398 run id · L401-611 launch"""
+Sections: L14-35 helpers · L38-98 budget · L101-239 names · L242-373 stopped · L376-416 run id · L419-629 launch"""
 import datetime, glob, json, os, re, struct
 import os.path as osp
 
@@ -130,6 +130,24 @@ def launch_args_json(r):
     if r.get('argsFile') and osp.exists(r['argsFile']):
         return read_args(r['argsFile']).strip()
     return _dumps(r.get('args'))
+
+
+def rebook(run, role, n):
+    """A count the run's first step learns (learny route: kitties per digest): <role>'s count in the run's self-launch -Plan set to n,
+    cap and estimate again (plan_cap). -> the records changed."""
+    k = 0
+    for f in glob.glob(osp.join(glob.escape(_launches()), 'self-*.json')):
+        r = jsonio.read_json(f)
+        if not isinstance(r, dict) or r.get('run') != run or not r.get('plan'):
+            continue
+        ps = [p.strip() for p in str(r['plan']).split(',') if p.strip()]
+        old = next((p for p in ps if re.match(rf'{re.escape(role)}[/:]', p)), f'{role}/:0')
+        plan = ','.join([p for p in ps if p != old] + ([re.sub(r':\d+$', f':{int(n)}', old)] if n else []))
+        c = plan_cap(plan)
+        r.update(plan=plan, cap=c['cap'], estimate=c['estimate'])
+        jsonio.write_state(f, r)
+        k += 1
+    return k
 
 
 def self_launch_file(leaf, run, fnv=''):

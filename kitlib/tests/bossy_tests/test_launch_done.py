@@ -73,6 +73,11 @@ def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, mo
     assert launch._launch_self('learny.js', 'r1', str(f), want, canon, '', '', False, True) == 0
     assert f'RECORDED learny.js r1 (fnv {want})' in capsys.readouterr().out
     assert json.load(open(launch.self_launch_file('learny.js', 'r1', want), encoding='utf-8'))['steps'] == {'_': {'k': 1}, 'by': {}}   # the run's pinned settings
+    launch.jsonio.write_state(launch.self_launch_file('learny.js', 'r9', want), {'run': 'r9', 'plan': 'step/haiku:3,kitty/:1'})
+    assert launch.rebook('r9', 'kitty', 4) == 1 and launch.rebook('r0', 'kitty', 4) == 0   # learny route books the kitties its digest needs
+    rec = json.load(open(launch.self_launch_file('learny.js', 'r9', want), encoding='utf-8'))
+    assert rec['plan'] == 'step/haiku:3,kitty/:4' and rec['cap'] > 0 and launch.rebook('r9', 'kitty', 0) == 1
+    assert json.load(open(launch.self_launch_file('learny.js', 'r9', want), encoding='utf-8'))['plan'] == 'step/haiku:3'
     assert launch._launch_self('learny.js', 'r1', str(f), want, '', '', '', False, True) == 1   # -Fnv alone: byte for byte
     f.write_text('{"brief":"other","n":1}', encoding='utf-8')
     assert launch._launch_self('learny.js', 'r1', str(f), want, canon, '', '', False, True) == 1   # other values: refused
@@ -106,6 +111,9 @@ def test_digest_file_lands_in_the_given_folder(kit_env, tmp_path):
     assert keep[3:] == ['', '## S (4)', '- [g-00000003] workflows/learny.js step', '- [g-00000004] devy npm test app.js timed out on the settings page', '- note x']   # emptied section dropped
     assert '- [g-00000001] lint broke (was fix)' in open(areas[0]['digest'], encoding='utf-8').read()
     assert outcomes.judge_split(d, first, 5) == (d, []) and outcomes.judge_area('cat x', '## Guard blocks (3)') == 'crafty'   # under areaMin: one judge
+    # learny route ranks each section's id lines by weight (hits x agents x runs), the other lines after them
+    rows = {'g-00000001': {'status': 'open', 'w': outcomes.rank_weight(2)}, 'g-00000002': {'status': 'open', 'w': outcomes.rank_weight(2, 3, 2)}}
+    assert outcomes.route_queue(['## S (3)', '- [g-00000001] a', '- note x', '- [g-00000002] b', '- 1 more: s.json'], rows) == (['## S (3)', '- [g-00000002] b', '- [g-00000001] a', '- note x', '- 1 more: s.json'], 0)
 
 
 def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
