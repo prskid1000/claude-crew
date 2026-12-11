@@ -477,6 +477,22 @@ def test_live_writes_keep_bash_escaped_quotes_whole():
     assert denied("printf %s $'\\'\\'' > notes/zz-probe.md; echo 'done ok'", live)   # an ANSI-C $'..' quote ends there: the write is real
 
 
+def test_gws_download_without_output_denied():
+    """gws files export / delete / alt=media without -o writes download.<ext> into the cwd: denied; -o, --help, --dry-run and quoted text pass."""
+    gd = importlib.import_module('crafty.lib.guard')
+
+    def denied(cmd):
+        try:
+            gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': 'D:/w'}).run()
+        except gd._Done as e:
+            return 'gws: add' in str(e.out)
+        return False
+    deny = ['gws drive files export --params x', 'gws drive files get --params \'{"fileId":"1","alt":"media"}\'', 'gws.cmd drive files export --params x']
+    allow = ['gws drive files export -o D:/w/a.txt', 'gws drive files export --help', 'gws drive files delete --params y --dry-run',
+             'gws drive files export --params \'{"q":"a&b"}\' -o out.txt', 'git commit -m "gws drive files export fix"']
+    assert [c for c in deny if not denied(c)] == [] and [c for c in allow if denied(c)] == []
+
+
 def test_truncating_write_one_liner_denied():
     """open(p,'wb').write(<expr>) in python -c or a heredoc is flagged py-truncate; with-blocks, appends and quoted messages are not."""
     gs = importlib.import_module('crafty.lib.guard_scripts')

@@ -14,7 +14,7 @@ from helpers import git, kit_import_path, save_git_repo
 @pytest.fixture(scope='module')
 def kc(tmp_path_factory):
     base = tmp_path_factory.mktemp('scaffold') / '.claude'
-    copy_kit(str(base), store=os.environ.get('KIT_TESTS_STORE') or None)   # .py linked from the run's store, not copied (rule-minimal-disk)
+    copy_kit(str(base))   # copies, never store links: rename rewrites kit .py files
     git(base, 'init', '-q', '-b', 'main')
     objects = subprocess.run(['git', '-C', SRC, 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True, text=True, check=True).stdout.strip()
     with open(osp.join(base, '.git', 'objects', 'info', 'alternates'), 'w', encoding='utf-8', newline='\n') as fh:   # add writes only blobs the source lacks
