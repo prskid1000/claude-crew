@@ -2,7 +2,7 @@
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
 Sections: L21-135 helpers · L138-221 ask · L224-267 list · L270-338 answer · L341-364 wait · L367-504 record · L507-630 check ·
-  L633-679 verb"""
+  L633-681 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -641,6 +641,8 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
     """Execute a `bossy decide` action (ask, list, answer, wait, watch, record, check, publish, rules)."""
     cli.machine_level(level, 'log')
     d = paths.kit_path('decisions', create=True)
+    if extra_ids := list(ids[1:] if action == 'show' and not id_ else ids):   # only `decide show <id>` takes a positional
+        raise cli.Stop(f"decide: A positional parameter cannot be found that accepts argument '{extra_ids[0]}'.")
     id_ = id_ or (str(ids[0]) if ids else '')   # `decide show <id>` = `-Id <id>`
     alias = util.id_alias
     sup_ids = [alias(s, d) for s in config.split_list(supersedes or [])]

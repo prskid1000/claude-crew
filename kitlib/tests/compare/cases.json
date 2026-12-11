@@ -11,6 +11,7 @@
     {"id": "bossy-setup-allow", "skill": "bossy", "args": ["setup", "-Allow"]},
     {"id": "bossy-decide-list", "skill": "bossy", "args": ["decide", "list"]},
     {"id": "bossy-decide-check-usage", "skill": "bossy", "args": ["decide", "check"]},
+    {"id": "bossy-decide-rules-stray", "skill": "bossy", "args": ["decide", "rules", "stray"]},
     {"id": "bossy-decide-wait-none", "skill": "bossy", "args": ["decide", "wait", "-Id", "dec-none", "-MaxMinutes", "0"]},
     {"id": "bossy-decide-record-usage", "skill": "bossy", "args": ["decide", "record", "-Gate", "deploy"], "mask": ["proof\\|(?:plan\\|)?other"]},
     {"id": "bossy-learn-badkind", "skill": "bossy", "args": ["learn", "-Skill", "kitty", "-Kind", "bad", "-Text", "x"], "mask": ["-Kind [^(]+\\("]},
