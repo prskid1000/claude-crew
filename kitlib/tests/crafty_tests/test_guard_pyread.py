@@ -109,6 +109,10 @@ def test_reads_run_on_the_real_document(tmp_path):
     for key, ok in (('next', False), ('result', True)):
         hit = gs.py_file_read(code.replace("'{}'", repr(key)), str(tmp_path), f'python -c "..." {w.as_posix()}', [w.as_posix()])
         assert (hit is None) if ok else "d['next']" in hit['deny']   # sys.argv[1]: its literal path word; a cut to the last }
+    for built, ok in ((f"sys.argv[1] + '/{w.name}'", False), (f"sys.argv[1] + '/{w.stem}' + '{w.suffix}'", True), ('sys.argv[1] + n', True)):
+        one = code.replace("'{}'", repr('next')).replace('open(sys.argv[1])', f'open({built})')
+        hit = gs.py_file_read(one, str(tmp_path), f'python -c "..." {w.parent.as_posix()}', [w.parent.as_posix()])
+        assert (hit is None) if ok else "d['next']" in hit['deny'], built   # argv + one literal: that path; more built on it: no guess
     redir = f'python -X utf8 -c "{code.replace(chr(39) + "{}" + chr(39), repr("next"))}" > {tmp_path.as_posix()}/out.json {w.as_posix()}'
     assert gs.check_script_faults({'raw': redir, 'rw': redir, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}}) is None   # a > target: argv unknown
 
@@ -339,6 +343,8 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
         (wk / 's5.py').write_text(f'import sys; sys.path.insert(0, {argv_code})\nfrom pokey.lib import browser\n', encoding='utf-8')
         av_cmd = f'python -X utf8 {(wk / "s5.py").as_posix()} {(tmp_path / "skills").as_posix()}'
         assert ('kitlib' in (gs.check_script_faults({'raw': av_cmd, 'rw': av_cmd, 'hook': {'tool_name': 'Bash', 'cwd': d}}) or '')) == want
+        rel_cmd = f'cd {tmp_path.as_posix()} && python -X utf8 work/qa-runs/T1/s5.py {(tmp_path / "skills").as_posix()}'   # a relative script path (Windows join: \)
+        assert ('kitlib' in (gs.check_script_faults({'raw': rel_cmd, 'rw': rel_cmd, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}}) or '')) == want
     assert gs.py_script_miss(str(wk / 'b.py'), 'from bossy.lib import kit_admin') is None   # no sys.path of its own: the runner sets it
     assert gs.py_script_miss(str(wk / 'test_d.py'), code) is None   # pytest puts the rootdir on the path
     ls_cmd = 'ls -d q/*Codebase* 2>&1'

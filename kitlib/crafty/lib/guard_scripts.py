@@ -1127,7 +1127,7 @@ def py_argv(code, args):
     lit = [a if re.search(r'[\\/.]', a) and not re.search(r'[$`*?\'"]', a) else None for a in args]
 
     def sub(m):
-        n, more = int(m.group(1)), m.group(2) and re.match(r'\s*[-+%.\[(]', m.string[m.end():])   # more built on it: no guess
+        n, more = int(m.group(1)), re.match(r'\s*[-+*/%.\[(]', m.string[m.end():])   # more built on it: no guess
         return repr(lit[n - 1] + (m.group(3) or '')) if 0 < n <= len(lit) and lit[n - 1] and not more else m.group(0)
     return re.sub(r'''\bsys\.argv\[\s*(\d+)\s*\](?:\s*\+\s*(['"])([^'"\\\r\n]*)\2)?''', sub, code)
 
@@ -1629,7 +1629,7 @@ def check_script_faults(a, verb=None):
                         deeper.append(kl)   # skills/<s>/x.py -> kitlib/<s>/x.py (tidy-27: skills/crafty/crafty.py named no hint)
                     where = f"it is at {' or '.join(deeper)}" if deeper else f"{py_up} holds: {', '.join(near)}"
                     return f"kit guard: python script {py_arg} does not exist ({where}): run the real script (script-fault path-missing)."
-                if py_abs and re.search(r'/work/(agents|qa-runs)/', py_abs, re.I) and os.path.isfile(py_abs) and os.path.getsize(py_abs) < 200000:
+                if py_abs and re.search(r'[\\/]work[\\/](agents|qa-runs)[\\/]', py_abs, re.I) and os.path.isfile(py_abs) and os.path.getsize(py_abs) < 200000:
                     with open(py_abs, encoding='utf-8-sig', errors='replace') as py_fh:
                         py_miss = py_script_miss(py_abs, py_fh.read(), raw, cwd or None, words[words.index(py_arg) + 1:])
                     if py_miss:
