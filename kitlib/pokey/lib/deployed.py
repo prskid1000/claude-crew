@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L19-82 helpers · L85-230 probe · L233-614 kinds · L617-1011 deployed"""
+Sections: L19-82 helpers · L85-230 probe · L233-614 kinds · L617-1014 deployed"""
 import base64, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -963,6 +963,9 @@ def commit_live(repo, target, sha):
     d = next((x for x in _list(_g(r, 'deploys')) if _s(_g(x, 'target')) == _s(target)), None)
     if not d or not sha:
         return 'UNKNOWN', f'no repos[].deploys row of {repo} for {target}' if not d else 'no commit to check'
+    kd = deploy_kind(d)
+    if kd in ('manual', 'awsStack') or 'isDeployed' not in (adapters.ADAPTERS.get('deploy-kind', {}).get(kd) or {}):   # no commit check (awsStack reads an MR's merge time)
+        return 'CANNOT', f'deploy kind {kd} has no commit check'
     c = Probe()
     c.r, c.p, c.ref = r, host.host_project(r['name'], raw=True), f'{target}@{_s(sha)[:8]}'
     try:

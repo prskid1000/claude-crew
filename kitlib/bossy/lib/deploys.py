@@ -1237,7 +1237,7 @@ def deploy_run(to, repo, mrs, decision, agent):
         if o.get('id') and o.get('id') != 'manual' and agent:   # manual: only waits for a person
             util.kit_cmd('orch', chk + ['-Use', '-Agent', agent])
         if o.get('merged'):   # its branch pipeline deploys: watch confirms the commit live
-            print(f"Next: bossy.py deploy watch -Env {to} -Started {to}=<merge sha>")
+            print(f"Next: bossy.py deploy watch -Env {to} -Started {r.get('name')}=<merge sha>")
         elif o.get('id') != 'manual':   # no CI run to poll: the schedule item takes this run's own clock
             from bossy.lib.deploy_schedule import mark_run
             try:

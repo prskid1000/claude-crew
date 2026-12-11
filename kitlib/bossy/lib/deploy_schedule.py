@@ -524,7 +524,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
         if run_:
             was, v1 = i.get('status'), v.strip()
             same = bool(v1 and i.get('sha')) and (str(i['sha']).startswith(v1) or v1.startswith(str(i['sha'])))
-            if was == 'pending' or (was != 'running' and not same) or (v1 and i.get('sha') and not same):   # a finished item restarts unless its sha ran (12-11: an old success kept)
+            if was == 'pending' or (was != 'running' and not (same and was == 'success')) or (v1 and i.get('sha') and not same):   # a finished item restarts unless its sha ran (12-11: an old success kept)
                 for k in ('run', 'recorded', 'finishedAt', 'measured', 'byPipeline', 'notLive'):
                     i.pop(k, None)
                 i.update(status='running', sha=v, startedAt=util.now().astimezone().isoformat())
@@ -560,7 +560,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
             st = host.ci_state(str(r.get('status'))) if r else 'pending'
             if st == 'success' and i.get('sha'):   # a green pipeline is no deploy: the target's own check must hold the commit (12-11: 3 false DONEs)
                 lv, why = deployed.commit_live(i['repo'], i['target'], i['sha'])
-                if lv != 'DEPLOYED':
+                if lv not in ('DEPLOYED', 'CANNOT'):   # CANNOT: a kind with no commit check keeps its pipeline result
                     if i.get('notLive') != why:
                         print(f"watch {i['name']}: pipeline green, {str(i['sha'])[:8]} not live ({lv}: {why})", file=sys.stderr)
                     i['notLive'] = why
