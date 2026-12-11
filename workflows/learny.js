@@ -7,7 +7,7 @@ export const meta = {
   { title: 'Route', detail: 'one STEP: bossy.py learny route: the owner ask, SCRIPT-FAULTS, judge queues per area; books the kitties' },
   { title: 'Judge', detail: 'a read-only kitty per queue (kit areas with learny.areaMin groups, then the rest), in parallel' },
   { title: 'Land', detail: 'a kitty kind fix per area with fix verdicts (the kit one also folds notes), through the land train; none without' },
-  { title: 'Close', detail: 'one STEP: bossy.py learny done -Judged (a missing judge report keeps the last retro stamp)' },
+  { title: 'Close', detail: 'one STEP: bossy.py learny done -Judged (no kit judge report: the last retro stamp stays)' },
  ],
 }
 
@@ -159,7 +159,7 @@ const FOLD = (R.pending || 0) > 0 || [res, ...AR].some((r) => r && (r.applied ||
 const JUD = [...(KIT ? [{ area: 'kit', r: res, j: KJ, todo: `${rp('agents')}/kitty/kit-${RUN}.md` }] : []), ...AREAS.map((a, i) => ({ area: a.area, r: AR[i], j: AJS[i], todo: `${rp('agents')}/kitty/kit-${RUN}-${a.area}.md` }))]
 if (FOLD && !JUD.some((x) => x.area === 'kit')) JUD.unshift({ area: 'kit', r: null, j: KJ, todo: `${rp('agents')}/kitty/kit-${RUN}.md` })
 const LP = (x, fold) => `Kind fix (learny land, ${x.area}): ship the fix verdicts of ${x.j} (its "proposed" rows; to-do items in ${x.todo}) as one kit change through the land train.${PATHS}${WHY}
-0. python -X utf8 ${C}/kitlib/bossy/bossy.py board join -Type kitty -Run ${RUN} -Subject land-${x.area} -Area kit (S = its SESSION, ID = its RUN-ID). Worktree (never edit ${C}, the live clone): python -X utf8 ${C}/kitlib/crafty/crafty.py wt new -Repo ${C} -Branch kit/${RUN}-${x.area} -Target main -Name ${RUN}-${x.area}; W = its dir; W's own scripts (W/kitlib/...) for every step below but the board, land and learn.${fold ? `
+0. python -X utf8 ${C}/kitlib/bossy/bossy.py board join -Type kitty -Run ${RUN} -Subject land-${x.area} -Area kit (S = its SESSION, ID = its RUN-ID). A rerun: python -X utf8 ${C}/kitlib/crafty/crafty.py checkpoint -Agent ID -Read; a kit/${RUN}-${x.area} worktree (git -C ${C} worktree list) -> continue in it, never a second; a boarded or pushed commit is never redone (done items in ${x.todo} are shipped). Worktree (never edit ${C}, the live clone): python -X utf8 ${C}/kitlib/crafty/crafty.py wt new -Repo ${C} -Branch kit/${RUN}-${x.area} -Target main -Name ${RUN}-${x.area}; W = its dir; W's own scripts (W/kitlib/...) for every step below but the board, land and learn.${fold ? `
 1. Notes (python -X utf8 W/kitlib/bossy/kitbag.py note): fold (the live clone's pending notes and hit counts into W/notes/); tidy --apply (never a protected, rule or decision note); a SIMILAR line that is one fact: save "<both>" --replaces <id>, then retire the other. A lint NOTE-CAP role still over: retire its least-hit notes (note list --role <s> --load start --level kit; note retire <id> --why "<why>"; never delete a note file by hand), then python -X utf8 W/kitlib/bossy/kitbag.py forget --target over-cap --apply (a BATCH line: run its decide ask once).` : ''}
 2. Each proposal: python -X utf8 W/kitlib/bossy/kitbag.py flow --impact <its file or function>, then its exact edit on every route of its step (AGENTS.md "Routes"); a test case only for code-level logic, as a missing case in the feature's test. One that needs the owner's word, or that an open kit/* branch already makes: leave its to-do item open, list it in "proposedForApproval" with the exact edit.
 3. python -X utf8 W/kitlib/bossy/kitbag.py lint (0 from your edits); python -X utf8 W/kitlib/bossy/kitbag.py tools --write; python -X utf8 ${C}/kitlib/crafty/crafty.py wt commit -Dir W; python -X utf8 W/kitlib/tests/kit_tests.py once on that HEAD (no --area); one revy (kind kit, its prompt names ${RUN}) on kit/${RUN}-${x.area} and its sha; fix its findings, commit again.
@@ -171,7 +171,7 @@ const LR = await Promise.all(LANDS.map((x) => agentOn(LP(x, x.area === 'kit' && 
  .catch((e) => (log(`land:${x.area}: ${String(e.message || e).slice(0, 160)}`), null))))   // a failed lander: its to-do items stay open for a kitty kind fix
 log(`land: ${LANDS.length ? LANDS.map((x, i) => `${x.area} ${LR[i] ? `${(LR[i].applied || []).length} shipped` : 'failed'}`).join(', ') : 'no fix verdicts'}`)
 
-// ---- close: the judged groups marked; the last retro stamped only when every judge's report exists (a failed one: its signals come back, judged groups do not)
+// ---- close: the judged groups marked (a shipped fix stays fixed); no kit judge report: the last retro stamp stays (its lines come back, judged groups do not)
 phase('Close')
 const JF = [...(KIT ? [KJ] : []), ...AJS]
 const CL = await agentOn(`STEP: run exactly this in Bash, foreground, default timeout, nothing else:${PATHS}

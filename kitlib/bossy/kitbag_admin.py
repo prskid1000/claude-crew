@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-592 recover · L595-644 release · L646-755 cost · L757-842 scan ·
-  L844-1122 faults · L1124-1243 popups · L1245-1278 characters · L1280-1430 tools · L1432-1527 org layer
+Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-592 recover · L595-644 release · L646-756 cost · L758-843 scan ·
+  L845-1123 faults · L1125-1244 popups · L1246-1279 characters · L1281-1431 tools · L1433-1528 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -672,7 +672,8 @@ function mock(label) {
   case 'load-run': return { ok: true, output: 'RUN ' + JSON.stringify(SAMPLE['testy']) }
   case 'prep': case 'prep-retry': return { ok: true, record: 'ok', prep: JSON.stringify({ work: 3, groups: 1, sec: 20, steps: ['signals'], digest: '/ws/.claude/<runtime>/logs/retros/digest.md', at: '2026-01-01T00:00:00', minutes: 30 }) }
   case 'analyse': return { proposals: [{ file: `${kit}/skills/crafty/LESSONS.md`, change: 'add-lesson', text: 'x', evidence: '2 signals', occurrences: 2, confidence: 'high' }] }
-  case 'apply': return { applied: ['x'], proposedForApproval: [], rejected: [], report: 'r.md' }
+  case 'route': return { ok: true, output: JSON.stringify({ digest: '/ws/.claude/<runtime>/logs/retros/digest-kit.md', kit: 3, areas: [{ area: 'bossy', digest: '/ws/.claude/<runtime>/logs/retros/digest-bossy.md', n: 2 }], judges: 2, booked: 4, pending: 1, dropped: 0, faults: 0, ask: '' }) }
+  case 'judge': case 'land': return { applied: ['x'], proposedForApproval: ['fix y [g-00000001]'], rejected: [], report: 'r.md' }
   case 'record-args': case 'record-args-retry': case 'record-args-verify': {   // launch -Self's lines + their SUM (FNV-1a, as the workflows check it)
    const ln = 'BUDGET {"cap":0,"estimate":0,"stopAt":0.8}\nCONFIG {"roles":{"api":"producer","app":"consumer"},"qaLanes":{"web":{"kind":"web","parallel":5,"followUp":"app"},"api":{"kind":"api","parallel":5,"followUp":"app"},"app":{"kind":"app","devices":"android"}}}'
    let h = 0x811c9dc5; for (let i = 0; i < ln.length; i++) { h ^= ln.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 }

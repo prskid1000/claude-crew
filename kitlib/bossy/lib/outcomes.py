@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
-  L1413-2040 learny · L2043-2182 the issue ledger · L2185-2215 collisions · L2218-2310 decisions · L2313-2485 run end ·
-  L2488-2980 decision loops · L2983-3089 params · L3092-3194 ci tasks · L3197-3261 planned · L3264-3309 qa
+  L1413-2041 learny · L2044-2185 the issue ledger · L2188-2218 collisions · L2221-2313 decisions · L2316-2488 run end ·
+  L2491-2983 decision loops · L2986-3092 params · L3095-3197 ci tasks · L3200-3264 planned · L3267-3312 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1558,9 +1558,8 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
         for jf in jfs if not dry_run else []:   # one retro.json per judge: each marks its own groups, whatever the others did
             n = ledger_judge(jf, prep_run or osp.splitext(osp.basename(jf))[0], t) if osp.isfile(jf) else 0
             print(f"ledger: {n} group(s) judged by {osp.basename(jf)}; the rest stay open{'' if osp.isfile(jf) else ' (file missing)'}")
-        miss = [osp.basename(x) for x in jfs if not osp.isfile(x)]
-        if miss:   # a failed judge: its signals come back next retro; the groups judged here do not (learny route drops them)
-            print(f"last retro kept: {len(miss)} judge report(s) missing ({', '.join(miss)})")
+        if jfs and not osp.isfile(jfs[0]):   # the first report (the kit judge's, when it ran) missing: its lines come back next retro,
+            print(f'last retro kept: {osp.basename(jfs[0])} missing')   # groups judged here do not (learny route drops them); a missing area report alone stamps: its groups stay open in the ledger
             return 0
         m = paths.kit_path('last-retro', create=True)
         if not dry_run:
@@ -1679,7 +1678,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     lessons = [{'skill': r, 'text': f"[{n['id']}] {n['body']}"} for n in notes_all if n['kind'] == 'lesson' for r in n['roles']]
     groups = signal_groups(new, lessons)
     for g in groups:
-        g['w'] = rank_weight(g['n'], len(g['skill'].split(',')), len({_s(x).split('/')[0] for x in g['refs']}))
+        g['w'] = rank_weight(g['n'], g['agents'], g['runs'])
     groups.sort(key=lambda g: -g['w'])
     back = regressions(new, sig)
     lg = [r for r in log.read_log(None, frm) if (_at(r.get('at')) or MIN) > since]
@@ -2036,7 +2035,9 @@ def signal_groups(signals, lessons, min_=None, keyed=True):
                 bs, best = sc, l
         out.append({'skill': ','.join(sk), 'key': g['key'], 'n': len(g['items']), 'kinds': ','.join(_uniq([_s(x.get('kind')) for x in g['items']])), 'text': g['items'][0].get('text'),
                     'refs': _uniq([x.get('ref') for x in g['items'] if x.get('ref')]), 'lesson': best.get('text') if best and bs >= min_ else None, 'score': round(bs, 2),
-                    'at': max(_s(x.get('at')) for x in g['items'])})
+                    'at': max(_s(x.get('at')) for x in g['items']),   # agents and runs: the queue weight (a deviation's run is its ref's first part)
+                    'agents': len({_s(x.get('agent')) or _s(x.get('skill')) for x in g['items']}),
+                    'runs': len({_s(x.get('run')) or (_s(x.get('ref')).split('/')[0] if x.get('source') == 'workflow' else '') for x in g['items']} - {''})})
     return out
 
 
@@ -2098,6 +2099,8 @@ def ledger_judge(file, retro, at):
         for e in _list(j.get(k)):
             for i in re.findall(LEDGER_ID, json.dumps(e)):
                 if i in rows:
+                    if rows[i].get('status') == 'fixed' and _s(rows[i].get('judgedAt')) >= _stamp(at):
+                        continue   # its lander shipped it after this prep (Land runs before Close)
                     rows[i].pop('again', None)
                     rows[i].pop('ref', None)   # the newest verdict is what a later hit reports
                     rows[i].update(status='judged', retro=retro, verdict=v, judgedAt=_stamp(at))
