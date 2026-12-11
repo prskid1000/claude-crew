@@ -307,7 +307,7 @@ def test_board_and_person_changed(monkeypatch, tmp_path):
 
 
 # ---- plan P6: a kit-tuned key untouched 30+ days gets one cause (learny prep: counts + sidecar + kitty to-do)
-def test_stale_pick():
+def test_stale_pick(monkeypatch, tmp_path):
     import datetime as dt
     kit_import_path('bossy')
     import kitbag
@@ -321,6 +321,22 @@ def test_stale_pick():
                                                                          'hr': {(now - dt.timedelta(days=20)).astimezone().strftime('%Y-%m-%dT%H:00'): {'5': 1}}}}}
     r = pick(cat, pst, {'a.byhand': {'at': d(3)}}, {'a.src', 'a.fresh', 'a.byhand'}, {'a.dead'}, now)
     assert r == {'nosrc': ['a.src'], 'norun': ['a.run'], 'learner': ['a.fail', 'a.small'], 'dead': ['a.dead']}   # held, fresh, changed by hand, person-owned: none
+    # plan T5 d, the weekly settings audit: a class per key, drift since the last audit, hidden keys in person docs
+    au = kitbag.plugin('settings').audit_pick
+    cat = {'t.k': {'learned': True}, 't.shown': {'learned': True}, 'b.k': {}, 'c.k': {}, 'd.k': {}, 'n.k': {}}
+    bd = {'t.k': 'hidden', 't.shown': 'shown', 'b.k': 'hidden', 'c.k': 'shown', 'd.k': 'shown', 'n.k': 'shown'}
+    docs = {'SETUP.md': 'set `t.k` and `c.k`\nkit-tuned: `kitbag.py settings explain b.k` `b.k`\n`b.k`'}
+    cls, found = au(cat, bd, {'d.k': '', 'c.k': 'x.py:1'}, docs, {})
+    assert cls == {'t.k': 'A', 't.shown': 'A', 'b.k': 'B', 'c.k': 'C', 'd.k': 'D', 'n.k': 'C'}   # a key not scanned (judgement:) is read
+    assert found == [('board', 't.shown', ''), ('doc', 't.k', 'SETUP.md:1'), ('doc', 'b.k', 'SETUP.md:3')]   # no last audit: no new / moved
+    assert au(cat, bd, {}, {}, {'t.k': 'A', 't.shown': 'A', 'b.k': 'C', 'c.k': 'C', 'd.k': 'C'})[1] == [('board', 't.shown', ''), ('moved', 'b.k', 'C -> B'), ('new', 'n.k', 'C')]
+    st = kitbag.plugin('settings')   # once per days; a finding keeps its first-seen time (a judged ledger row stays judged)
+    for n, v in (('kit_path', lambda name, create=False: str(tmp_path / 'sa.json')), ('catalog', lambda: {'t.shown': {'key': 't.shown', 'learned': True, 'entry': {}, 'spec': {'board': 'shown'}}}),
+                 ('facet_rules', lambda: {}), ('key_readers', lambda kit, keys: {})):
+        monkeypatch.setattr(st, n, v)
+    a1 = st.audit(7, now=now)
+    assert a1['found'] == [{'kind': 'board', 'key': 't.shown', 'where': '', 'at': now.isoformat()}] and set(st.audit(7, now=now + dt.timedelta(days=6))) == {'skip'}
+    assert st.audit(7, now=now + dt.timedelta(days=7))['found'][0]['at'] == now.isoformat() and 'skip' not in st.audit(7, True, now + dt.timedelta(days=7))
 
 
 def test_code_reads_envy_opt_prefix(tmp_path):

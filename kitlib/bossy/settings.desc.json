@@ -325,6 +325,7 @@
   "learny.dueDenies": "Guard denies since last retro that make it due; higher = fewer retros (count)",
   "learny.dueSteps": "Failed workflow steps (a passed retry's first try too) since last retro that make it due; higher = fewer retros (count)",
   "learny.areaMin": "Issue groups a kit area needs in the digest for its own judge (fewer: the kit judge takes them); higher = fewer judges, less parallel (count)",
+  "learny.settingsAuditDays": "Days between two settings audits in learny prep (each key's class and its drift -> issue ledger rows); higher = rarer (days)",
   "reverse.toolsDir": "Reverse-engineering engines folder (Ghidra, JADX, apktool, ...); relative = from kit; empty = <runtime>/tools (text)",
   "runtimeProbe.isUpSec": "Limit for checking local runtime (Docker and like) is up; guard uses quarter, sweep half; higher = fewer false downs",
   "runtimeProbe.ownerWaitMinutes": "How long agent waits for owner to start runtime that needs click; higher = more patience",
