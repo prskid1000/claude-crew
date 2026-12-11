@@ -143,6 +143,9 @@ def test_gate_wait_go_on(kit_env):
     wait, fl = gate_queue_flags([q('a1', 40), q('a2', 11), q('lane rm-1', 20), q('a2', 12), q('a3', 5)], n)
     got = [(f['level'], f['what'], 'SendMessage ' in f['action']) for f in fl]
     assert (wait, got) == (40, [('ACT', 'gate: a1 maven has waited 40 min', True), ('WATCH', 'gate: a2 maven queued 12 min', True)]), got
+    from _kit import paths   # agents of one session share a harness name: the move names the transcript's agent id (learny-5 p5)
+    set_json(osp.join(paths.kit_path('board', create=True), 'k9-s.json'), {'agent': 'k9', 'session': 'k9-s', 'status': 'working', 'transcript': 'x/subagents/agent-a0123456789abcd.jsonl'})
+    assert 'SendMessage a0123456789abcd (k9): time-box over' in clock_move({'task': 'T1', 'agent': 'k9', 'now': 'code'}, [])['move']
 
 
 # ---- wave-brief split check (owner 2026-11-25): shared files or same repo + task in sequence = refused, nothing written; disjoint = rendered

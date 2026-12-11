@@ -9,9 +9,9 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1049 supervise · L1052-1481 shells ·
-  L1484-2547 page · L2550-2653 release · L2656-2695 lines · L2698-2865 cleanup · L2868-2990 launch · L2993-3265 pause ·
-  L3268-3307 origin · L3310-3607 page assets
+Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1050 supervise · L1053-1482 shells ·
+  L1485-2548 page · L2551-2654 release · L2657-2696 lines · L2699-2866 cleanup · L2869-2991 launch · L2994-3266 pause ·
+  L3269-3308 origin · L3311-3608 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -523,7 +523,8 @@ def gate_queue_flags(queue, now):
     oldest = min(queue, key=lambda q: _dt(q.get('since')) or now) if queue else None
     wait = int(_min(now, _dt(oldest.get('since')))) if oldest else 0
     is_agent = lambda o: bool(o) and not str(o).startswith('lane ')   # a lane train (no CLAUDE_AGENT) has no agent to message
-    go_on = lambda o: f'SendMessage {o}: do every step that does not need this check while it waits (other items, docs, MR text, tracker, review fixes)'
+    from bossy.lib import board
+    go_on = lambda o: f'SendMessage {board.send_to(o)}: do every step that does not need this check while it waits (other items, docs, MR text, tracker, review fixes)'
     out, told = [], set()
     if wait >= 30:
         told.add(oldest.get('owner'))

@@ -5,7 +5,7 @@ per phase, MR opened, done. supervise: ACT past budget.taskMrMinutes with no MR 
 blocker phase; WATCH investigating past budget.investigateMinutes. The page: each Delivery task row (bossy.lib.outcomes).
 Usage: clock_phase(script, verb, named) (cli) · task_clock(now) · hooks 'supervise_flags' · format_cell / clock_line (page).
 Exit codes: none (library).
-Sections: L19-50 phase · L53-186 clock · L189-235 flags · L238-267 page"""
+Sections: L19-50 phase · L53-186 clock · L189-237 flags · L240-269 page"""
 import datetime, html, os, re, subprocess
 import os.path as osp
 
@@ -193,10 +193,12 @@ def clock_move(c, pending):
     if dec:
         return {'wait': f"decision {dec.get('id')}", 'move': f"Answer decision {dec.get('id')} now (bossy.py decide list -Ask); the item's agent goes on with the rest meanwhile"}
     who = c['agent'] or 'its agent'
+    from bossy.lib import board
+    to = board.send_to(c['agent']) if c['agent'] else who
     n = c['now']
     if n in ('investigate', 'code'):
-        return {'wait': 'agent', 'move': f'SendMessage {who}: time-box over: act on what you know (the smallest change that meets the goals), commit, the minimum proof the gates need'}
-    go_on = f'SendMessage {who}: do every step that does not need this result while it waits (other items, docs, MR text, tracker, review fixes)'
+        return {'wait': 'agent', 'move': f'SendMessage {to}: time-box over: act on what you know (the smallest change that meets the goals), commit, the minimum proof the gates need'}
+    go_on = f'SendMessage {to}: do every step that does not need this result while it waits (other items, docs, MR text, tracker, review fixes)'
     if n == 'build':
         return {'wait': 'build gate', 'move': f'{go_on}; gate queue or a slow build (supervise RAM / gate lines): free the largest idle holder; never a rebuild loop (review fixes batched)'}
     if n == 'lane':

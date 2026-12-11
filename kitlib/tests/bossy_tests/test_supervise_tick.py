@@ -441,9 +441,11 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatc
     st = [{'branch': 'kit/p', 'head': heads['kit/p']}, {'branch': 'kit/q', 'head': heads['kit/q']}]   # q stacked on p's first commit (-After)
     assert ka.train_build(str(w), st) == [] and st[1]['files'] == ['q.txt'] and len(st[1]['commits']) == 1   # p's first commit is not picked again
     ka.train_state(lambda s: s.update(boarded=[dict(ents[0], agent='k', session='s', dir=str(w), at='2026-12-04T10:00:00Z')],
-                                      trains=[{'at': '2026-12-04T09:00:00Z', 'minutes': 3, 'branches': [{'branch': 'kit/z', 'result': 'BOUNCED', 'why': 'conflict'}]}]))
-    lines = ka.train_lines()
-    assert any(x.startswith('BOARDED #1 k kit/a') for x in lines) and any(x.startswith('BOUNCED kit/z conflict') for x in lines)
+                                      trains=[{'at': '2026-12-04T08:00:00Z', 'minutes': 3, 'branches': [{'branch': 'kit/a', 'result': 'BOUNCED', 'why': 'red'},
+                                                                                                      {'branch': 'kit/z', 'result': 'LANDED', 'sha': 'old'}]},
+                                              {'at': '2026-12-04T09:00:00Z', 'minutes': 3, 'branches': [{'branch': 'kit/z', 'result': 'BOUNCED', 'why': 'conflict'}]}]))
+    lines = ka.train_lines()   # newest line per branch: a boarded branch shows no older result
+    assert any(x.startswith('BOARDED #1 k kit/a') for x in lines) and [x.split(' (')[0] for x in lines if not x.startswith('BOARDED')] == ['BOUNCED kit/z conflict'], lines
     dirs, brs = ka.land_busy()
     assert osp.normcase(str(w)) in dirs and {'kit/a', ka.TRAIN_BRANCH} <= brs
     rf = osp.join(ka.main_path('work'), 'impact', 'kit-a.json')

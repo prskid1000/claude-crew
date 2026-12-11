@@ -13,6 +13,20 @@ def test_inbox_all_lists_read_messages(run):
     assert every.returncode == 0 and 'ping one' in every.stdout and 'TypeError' not in every.stderr
 
 
+@pytest.mark.real
+def test_join_parallel_ids_unique(run):   # learny-5: a left retro row of the run lent its id to 3 parallel land spawns
+    import re
+    from concurrent.futures import ThreadPoolExecutor
+    join = lambda s: run('bossy', 'board', 'join', '-Type', 'kitty', '-Run', 'learny-9', '-Subject', s, '-Area', 'kit').stdout
+    first = join('retro')
+    s0 = re.search(r'SESSION (\S+)', first).group(1)
+    assert first.rstrip().splitlines()[-1].startswith('SESSION ') and run('bossy', 'board', 'leave', '-Session', s0).returncode == 0
+    with ThreadPoolExecutor(3) as ex:
+        outs = list(ex.map(join, ['land-kit', 'land-kit', 'land-crafty']))
+    ids = [re.search(r'RUN-ID: you are (\S+)', o).group(1) for o in outs]
+    assert len(set(ids)) == 3 and re.search(r'RUN-ID: you are (\S+)', first).group(1) not in ids, outs
+
+
 def _run_with_steps(tmp_path):
     """A launch record of run r1 in the kit's launches folder + its journal: three open steps -> (started, launches())."""
     import json

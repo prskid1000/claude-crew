@@ -6,8 +6,8 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
 Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-304 org layer · L307-396 browser policy · L399-594 impact gate ·
-  L597-696 prepush · L699-869 land · L872-1523 land train · L1526-1644 weekly tests · L1647-1673 state lint ·
-  L1676-1729 precommit · L1732-1909 health verb"""
+  L597-696 prepush · L699-869 land · L872-1527 land train · L1530-1648 weekly tests · L1651-1677 state lint ·
+  L1680-1733 precommit · L1736-1913 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -976,11 +976,15 @@ def train_lines():
         out.append(f"TRAIN running since {util.hhmm(r.get('at'))}: {r.get('phase')}: {', '.join(r.get('branches') or [])}")
     out += [f"BOARDED #{i + 1} {e.get('agent')} {e.get('branch')} {str(e.get('head'))[:8]} since {util.hhmm(e.get('at'))}"
             for i, e in enumerate(train_order(s.get('boarded') or []))]
-    for t in (s.get('trains') or [])[-3:]:
-        out += [f"{x.get('result')} {x.get('branch')} {x.get('sha') or x.get('why') or ''}"
-                + (' (author run reused: ' + ','.join(x['reused']) + ')' if x.get('reused') else '')
-                + f" ({util.hhmm(t.get('at'))}, {t.get('minutes')} min)" for x in t.get('branches') or []]
-    return out
+    seen, res = {e.get('branch') for e in s.get('boarded') or []}, []
+    for t in reversed((s.get('trains') or [])[-3:]):   # one line per branch, the newest: a wait on its branch never wakes on an older result (learny-5 p1)
+        for x in t.get('branches') or []:
+            if x.get('branch') not in seen:
+                seen.add(x.get('branch'))
+                res.append(f"{x.get('result')} {x.get('branch')} {x.get('sha') or x.get('why') or ''}"
+                           + (' (author run reused: ' + ','.join(x['reused']) + ')' if x.get('reused') else '')
+                           + f" ({util.hhmm(t.get('at'))}, {t.get('minutes')} min)")
+    return out + res[::-1]
 
 
 def lander_red(dir_, br, after=()):

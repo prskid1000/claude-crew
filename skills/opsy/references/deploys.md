@@ -7,7 +7,8 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
   `until all of <run name> is merged`): muted until it holds, then one DEPLOY ASK.
 - A yes: DEPLOY GO, once (a `used` event ends it). A pin (`-Commit` / `-Mrs`, or a commit / MR ref in the answer) covers only
   those: `decide check`, `deploy merge | run | schedule` refuse the rest; a commit pin every other repo too.
-- Inside `deploy.minIntervalHours`, per repo and env (`minIntervalScope: env` = per env): say when.
+- Inside `deploy.minIntervalHours`, per repo and env (`minIntervalScope: env` = per env): say when. A `deploy.triggers` auto
+  target has no interval: it deploys on every merge (owner 2026-12-11).
 - The coordinator records the yes (`bossy.py decide record -Gate deploy -Item <env> -Source chat|askuser`) and spawns `opsy`
   with its id (router R7), which runs these steps at once, end to end, no question back:
 

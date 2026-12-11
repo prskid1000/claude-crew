@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17-361 helpers · L364-569 check · L572-615 verbs"""
+Sections: L17-376 helpers · L379-584 check · L587-630 verbs"""
 import json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -36,6 +36,14 @@ def rows():
 def active(stale=None):
     stale = util.fparam('idle.beatMinutes') if stale is None else stale
     return [e for e in rows() if e.get('status') != 'left' and _age(e) < stale]
+
+
+def send_to(agent):
+    """The coordinator's SendMessage address of a board agent: its transcript's agent id + run id ('a1b2.. (kitty-x-3)'); one session's
+    agents share a harness name, so a relay by name reached the wrong one (learny-5 p5). No live row or transcript: the name."""
+    live = [e for e in rows() if e.get('agent') == agent and e.get('status') != 'left']
+    m = next((m for e in live[::-1] if (m := re.search(r'agent-(a[0-9a-f]{12,})\.jsonl$', str(e.get('transcript') or '')))), None)
+    return f'{m.group(1)} ({agent})' if m else str(agent)
 
 
 def norm(p):
@@ -152,6 +160,11 @@ def area_overlap(typ, run, area, live):
 
 
 def _join(a, d, stale):
+    with jsonio.locked(osp.join(d, 'join')):   # one join at a time picks its id: parallel spawns of one run saw no peer, all took kitty-78 (learny-5)
+        return _join_locked(a, d, stale)
+
+
+def _join_locked(a, d, stale):
     agent, typ, run, area = a['agent'], a['type'], a['run'], a['area']
     if not (agent or typ):
         print('usage: bossy.py board join -Type <role> [-Run] [-Subject <words>] [-Area] [-Items] [-Claims] (-Agent <id>: legacy)')
@@ -163,6 +176,7 @@ def _join(a, d, stale):
     from crafty.lib import supervise_report, task_items
     if auto:   # a legacy row (area id or <type>-<run>) keeps its id
         old = sorted([e for e in every if run and area and e.get('type') == typ and e.get('run') == run and e.get('area') == area
+                      and str(e.get('subject') or '') == str(a['subject'] or '')   # another subject is another agent (a left retro row lent its id)
                       and (str(e.get('agent', '')).lower().startswith(typ.lower() + '-') or e.get('agent') in (area, f'{typ}-{run}'))],
                      key=lambda e: util.parse_at(e.get('joined')) or util.now())
         agent = old[-1]['agent'] if old else task_items.new_agent_id(typ, f'{typ}-{run}' if run else '', area, a['items'], a['subject'])
@@ -201,6 +215,7 @@ def _join(a, d, stale):
         b = agent
         if auto:
             agent = task_items.new_agent_id(typ)
+            notes = [x if not x.startswith('RUN-ID: ') else f'RUN-ID: you are {agent} (checkpoint, inbox: -Agent {agent})' for x in notes]
         else:
             n, ids = 2, {e.get('agent') for e in active(stale)}
             while f'{b}-{n}' in ids:
@@ -251,7 +266,6 @@ def _join(a, d, stale):
         rb, cf = util.resume_brief_file(agent, run), paths.checkpoint_file(agent, run)
         print(f"CHECKPOINT: start at step '{ck.get('next')}': {f'{rb} (bossy.py resume verified it), ' if osp.exists(rb) else ''}{re.sub(r'json$', 'md', cf)}."
               ' Done steps: verify (sha, MR, doc exist), never redo; an uncommitted diff is the interrupted step\'s work: keep it')
-    print(f'SESSION {tok}   (pass -Session {tok} to beat / check / leave)')
     act = [e for e in active(stale) if e.get('session') != tok]
     near = [e for e in act if (run and str(e.get('run') or '') == run) or any(c in mine for c in _claims(e.get('worktrees')))]
     far = [e for e in act if e not in near]
@@ -278,6 +292,7 @@ def _join(a, d, stale):
           f" never earlier; instructions cap {bg.get('instrCap')}; design window {bg.get('design')} (no stop)")
     if bg.get('mismatch'):
         print(bg['mismatch'])
+    print(f'SESSION {tok}   (pass -Session {tok} to beat / check / leave)')   # last: a cut tail keeps it (learny-5 p8)
     return 0
 
 

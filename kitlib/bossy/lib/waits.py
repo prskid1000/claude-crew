@@ -2,7 +2,7 @@
 phone lane wait past supervise.stuckMinutes, with its holder), QA SLOW (a QA package past qa.packageMinutes, learned per lane), DEPLOY IDLE,
 STALLED (a turn ended on a wait nothing wakes). The build gate, env starts and trains flag on their own.
 Usage: hook point supervise-flags (bossy.lib.hooks) calls supervise_flags_waits. Exit codes: none (functions only).
-Sections: L12-130 waits · L133-160 flags"""
+Sections: L12-131 waits · L134-162 flags"""
 import glob, json, os, os.path as osp, re
 
 from _kit import gate, host as khost, jsonio, log, paths
@@ -58,7 +58,8 @@ def deploy_idle(now, min_):
     """Detect scheduled deploy targets whose pipeline finished >=min_ ago without a follow-up deploy record."""
     import datetime
     recs = [r for r in log.read_log(['deploy-log'], now - datetime.timedelta(days=2)) if r.get('event') == 'record']   # param-ok: lookback over one deploy cycle
-    who = [b.get('agent') for b in util.read_json_files(paths.kit_path('board')) if b.get('status') != 'left' and str(b.get('type')) == 'opsy']
+    from bossy.lib import board
+    who = [board.send_to(b.get('agent')) for b in util.read_json_files(paths.kit_path('board')) if b.get('status') != 'left' and str(b.get('type')) == 'opsy']
     calls, out = 0, []
     for f in glob.glob(osp.join(glob.escape(paths.kit_path('deploys')), 'schedule-*.json')):
         if (now.timestamp() - osp.getmtime(f)) / 3600 >= 24:
@@ -133,6 +134,7 @@ def stalled_waits(now, min_):
 # ---- flags: supervise rows
 def supervise_flags_waits(auto_fix=False, at=None):
     """Collect supervise wait-related WATCH/ACT flag rows -> [{level, what, kind, who, age, problem, action}]."""
+    from bossy.lib import board
     at = at or util.now()
     cap = util.fparam('supervise.stuckMinutes')
     out = []
@@ -148,7 +150,7 @@ def supervise_flags_waits(auto_fix=False, at=None):
     for s in stalled_waits(at, 10):
         out.append({'level': 'ACT', 'what': f"STALLED: {s['agent']} ended its turn waiting {s['min']} min ago with nothing to wake it: {s['said']}", 'kind': 'STALLED',
                     'who': s['agent'], 'age': f"{s['min']} min", 'problem': 'a wait with no live background command or monitor',
-                    'action': f"SendMessage {s['agent']}: your wait has no waker: rerun the wait as one background command whose exit wakes you (deploy watch, crafty.py pipes), or go on"})
+                    'action': f"SendMessage {board.send_to(s['agent'])}: your wait has no waker: rerun the wait as one background command whose exit wakes you (deploy watch, crafty.py pipes), or go on"})
     for w in waits_over_cap(at, cap):
         out.append({'level': 'WATCH', 'what': f"WAIT OVER CAP: {w['agent']} waits {w['min']} min (cap {util._num(cap)}) for {w['why']}, held by {w['holder']}", 'kind': 'WAIT',
                     'who': w['agent'], 'age': f"{w['min']} min", 'problem': w['why'],

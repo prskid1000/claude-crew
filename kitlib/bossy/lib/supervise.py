@@ -383,7 +383,7 @@ def sec_board(sw):
     if gone:
         h = held.get('holder')
         act = ('Restart it: bossy.py land conduct, or free the queue: bossy.py land release -Agent ' + ka.TRAIN_AGENT if h == ka.TRAIN_AGENT
-               else f"Wake it (SendMessage to {h}: rebase, kit-tests once, push, land release) or free the queue: bossy.py land release -Agent {h} -Session {held.get('session')}")
+               else f"Wake it (SendMessage to {board.send_to(h)}: rebase, kit-tests once, push, land release) or free the queue: bossy.py land release -Agent {h} -Session {held.get('session')}")
         sw.flag('ACT', f"LAND HELD by a gone agent: {h} ({held.get('branch')}) holds the kit land queue, not live for {gone} min", act,
                 kind='LAND HELD', who=h, age=f'{gone} min', problem='land holder not live')
 
