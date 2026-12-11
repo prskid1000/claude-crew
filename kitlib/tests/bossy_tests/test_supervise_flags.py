@@ -42,7 +42,7 @@ def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, m
     now = datetime.datetime(2026, 1, 5, 12, 0, tzinfo=datetime.timezone.utc)
     monkeypatch.setenv('KIT_NOW', now.isoformat())
     conf = lambda **dp: kit_conf({'deploy': {'trigger': 'ask', **dp}, 'repos': [
-        {'name': 'svc', 'target': 'main', 'deploys': [{'target': 'svc-staging'}, {'target': 'svc-prod', 'production': True}]},
+        {'name': 'svc', 'target': 'main', 'deploys': [{'target': 'svc-staging', 'branch': 'stg'}, {'target': 'svc-prod', 'production': True, 'branch': 'prod'}]},
         {'name': 'web', 'target': 'dev', 'deploys': [{'target': 'web-staging'}]}]})
     ago = lambda m: (now - datetime.timedelta(minutes=m)).isoformat()
     plan = lambda m: json.dumps([{'target': t, 'status': 'READY', 'mrs': [{'mr': f'{r}!2', 'mergedAt': ago(m)}, {'mr': f'{r}!1', 'mergedAt': ago(m - 5)}],

@@ -87,7 +87,7 @@ def test_pushed_merge_is_reused_not_refused(kit_env, monkeypatch, tmp_path):
 
 
 def test_schedule_manual_target_gates_nothing(kit_env, kit_conf, capsys):
-    """deploy schedule: a target only a person deploys (awsStack, no template) is left out on a MANUAL line and never gates its consumer."""
+    """deploy schedule: a target only a person deploys (awsStack, no template; ssh, no command or branch) is left out on a MANUAL line and never gates its consumer."""
     import json
     from bossy.lib import deploy_schedule as ds
     kit_conf({'repos': [{'name': 'svc', 'role': 'producer', 'deploys': [{'target': 'env-a', 'awsStack': 'stack-a'}]},
@@ -96,6 +96,7 @@ def test_schedule_manual_target_gates_nothing(kit_env, kit_conf, capsys):
     doc = json.loads(capsys.readouterr().out)
     assert [(i['name'], i['gates']) for i in doc['items']] == [('web', [])] and [(x['name'], x['manual']) for x in doc['leftOut']] == [('svc', True)]
     assert ds.manual_why({'target': 'env-a', 'awsStack': 'stack-a', 'template': 'stack.yml'}) == ''
+    assert ds.manual_why({'target': 'e', 'ssh': {'host': 'h'}}) and not ds.manual_why({'target': 'e', 'ssh': {'host': 'h'}, 'branch': 'b'})   # ssh: a command or a merge branch
 
 
 def test_plan_lists_riding_mrs_tracked_or_not(kit_env, monkeypatch):

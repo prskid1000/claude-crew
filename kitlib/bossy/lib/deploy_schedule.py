@@ -316,8 +316,8 @@ def manual_why(d):
     kd = deployed.deploy_kind(d)
     if kd in ('ci-job', 'branch-mr', 'tag') or ((d.get('command') or {}).get('deploy') and kd != 'command'):
         return ''
-    if kd == 'manual' or (kd == 'awsStack' and not d.get('template')):
-        return f"deploy kind {kd}{', no deploys[].template' if kd == 'awsStack' else ''}"
+    if kd == 'manual' or (kd == 'awsStack' and not d.get('template')) or (kd == 'ssh' and not (d.get('ssh') or {}).get('deployCmd') and not d.get('branch')):
+        return f"deploy kind {kd}{', no deploys[].template' if kd == 'awsStack' else ', no deploys[].ssh.deployCmd' if kd == 'ssh' else ''}"
     from _kit import adapters
     return '' if kd and adapters.has_cap('deploy-kind', kd, 'deploy') else f"deploy kind {kd or 'none'} has no deploy verb"
 

@@ -481,8 +481,8 @@ def cmd_recover(kit, fix):
         else:
             out('ACT', 'RECOVER-WORKTREE', kit, f'{len(prunable)} kit worktree record(s) point at missing folders', f'git -C {kit} worktree prune')
     main = osp.normcase(osp.abspath(kit))
-    in_wt, probe = set(), kit_param('audit.probeTimeoutSec')
-    rc_h, hs, _ = git(kit, 'ls-remote', '--heads', 'origin', timeout=probe, param='audit.probeTimeoutSec')   # one remote call for every branch, not one each
+    in_wt = set()
+    rc_h, hs, _ = git(kit, 'ls-remote', '--heads', 'origin', timeout=kit_param('audit.probeTimeoutSec'), param='audit.probeTimeoutSec')   # one remote call for every branch, not one each
     heads = {l.split('refs/heads/', 1)[1] for l in hs.splitlines() if 'refs/heads/' in l} if rc_h == 0 else None
     for w in wts:
         path = w.get('worktree', '')
@@ -490,9 +490,9 @@ def cmd_recover(kit, fix):
         if not path or osp.normcase(osp.abspath(path)) == main or 'prunable' in w:
             continue
         in_wt.add(br)
-        rc_s, wd, _ = git(path, 'status', '--porcelain', timeout=probe)
-        if rc_s == 124:   # one slow worktree no longer stalls the whole audit (12-11: past 120 s on one branch)
-            out('WARN', 'RECOVER-HALF', path, f'kit branch {br or "(detached)"}: git status timed out after {probe} s, left unchecked', f'git -C {path} status')
+        rc_s, wd, e_s = git(path, 'status', '--porcelain')
+        if rc_s:   # timed out or failed: unread is never clean (a clean one may be removed); the next worktree still runs
+            out('WARN', 'RECOVER-HALF', path, f'kit branch {br or "(detached)"}: git status {e_s[:80] or f"exit {rc_s}"}, left unchecked', f'git -C {path} status')
             continue
         tip = br or str(w.get('HEAD', ''))   # a detached worktree: its own HEAD commit, never the main clone's
         rc_m, _, _ = git(kit, 'merge-base', '--is-ancestor', tip, 'origin/main') if tip else (1, '', '')

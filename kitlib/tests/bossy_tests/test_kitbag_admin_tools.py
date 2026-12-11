@@ -319,12 +319,14 @@ def test_recover_worktree_push_state_and_slow_status(tmp_path, mods, monkeypatch
     """audit recover: one ls-remote for all branches, exact names (a wip/ copy is not the branch); a timed-out status skips that worktree only."""
     _, pt = mods
     kit, rows, calls = str(tmp_path / 'kit'), [], []
-    wl = '\n'.join(f'worktree {p}\nHEAD 1\nbranch refs/heads/{b}\n' for p, b in ((kit, 'main'), ('X:/a', 'kit/a'), ('X:/b', 'kit/b'), ('X:/c', 'kit/c')))
+    wl = '\n'.join(f'worktree {p}\nHEAD 1\nbranch refs/heads/{b}\n' for p, b in ((kit, 'main'), ('X:/a', 'kit/a'), ('X:/b', 'kit/b'), ('X:/c', 'kit/c'))) + '\nworktree X:/d\nHEAD 2\ndetached\n'
     answers = {'worktree': wl, 'ls-remote': '1\trefs/heads/kit/a\n1\trefs/heads/wip/kit/b', 'rev-list': '1', 'rev-parse': 'main', 'status': '## main'}
 
     def fake_git(where, *a, **kw):
         calls.append(a[0])
-        return (124, '', 'timed out') if where == 'X:/c' else (1 if a[0] == 'merge-base' else 0, '' if where != kit else answers.get(a[0], ''), '')
+        if where == 'X:/c' or (a[0] == 'ls-remote' and answers['ls-remote'] is None):
+            return 124, '', 'timed out'
+        return 1 if a[0] == 'merge-base' else 0, '' if where != kit else answers.get(a[0], ''), ''
     monkeypatch.setattr(pt, 'git', fake_git)
     monkeypatch.setattr(pt, 'out', lambda *a: rows.append(a))
     monkeypatch.setattr(pt, 'kit_run', lambda *a, **kw: (0, '', ''))
@@ -334,7 +336,10 @@ def test_recover_worktree_push_state_and_slow_status(tmp_path, mods, monkeypatch
     pt.cmd_recover(kit, False)
     half = {r[2]: r[3] for r in rows if r[1] == 'RECOVER-HALF'}
     assert calls.count('ls-remote') == 1 and ', pushed,' in half['X:/a'] and 'pushed as wip/kit/b only' in half['X:/b']
-    assert 'git status timed out' in half['X:/c']
+    assert 'git status timed out' in half['X:/c'] and 'NOT pushed' in half['X:/d'] and '(detached)' in half['X:/d']
+    answers['ls-remote'], rows[:] = None, []   # no remote answer: no push state guessed
+    pt.cmd_recover(kit, False)
+    assert 'push state unknown' in {r[2]: r[3] for r in rows if r[1] == 'RECOVER-HALF'}['X:/a']
 
 
 def test_org_repo_names_are_org_terms(mods):

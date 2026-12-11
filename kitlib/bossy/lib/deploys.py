@@ -6,7 +6,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
 Sections: L20-305 helpers · L308-675 intest · L678-760 deploy · L763-1175 plan · L1178-1237 run · L1240-1333 restart ·
-  L1336-1781 supervise"""
+  L1336-1782 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -1353,10 +1353,11 @@ def auto_due(plan_, at, prev=None):
                     if isinstance(d, dict) and d.get('target') == t])
         ms = sorted((util.parse_at(b.get('mergedAt')).timestamp(), str(b['mergedAt'])) for b in _ls(p.get('mrs')) if util.parse_at(b.get('mergedAt')))
         from pokey.lib import deployed   # the row's own deploy verb: a merge-deployed row has no deploy run (12-11 signal)
-        how = _uniq([deployed.run_deploy_kind(d, 'plan', {'repo': r, 'env': t}) or '' for r in _repos() if r.get('name') in rn
-                     for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target') == t])
-        if [h for h in how if h] and all(h.startswith('a person') for h in how if h):
-            continue   # every row is person-deployed (no deployCmd): opsy has nothing to run (12-11: deploy run refused, the flag stayed)
+        from bossy.lib.deploy_schedule import manual_why
+        rows = [(r, d) for r in _repos() if r.get('name') in rn for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target') == t]
+        if rows and all(manual_why(d) for _, d in rows):
+            continue   # only a person deploys it (deploy schedule's same test): opsy has nothing to run (12-11: deploy run refused, the flag stayed)
+        how = _uniq([deployed.run_deploy_kind(d, 'plan', {'repo': r, 'env': t}) or '' for r, d in rows])
         out.append({'target': t, 'mrs': len(_ls(p.get('riding'))) or len(_ls(p.get('mrs'))), 'branch': ', '.join(b for b in br if b) or 'its source branch',
                     'since': ms[0][1] if ms else old.get(t) or at, 'how': '; '.join(h for h in how if h)})
     return out
