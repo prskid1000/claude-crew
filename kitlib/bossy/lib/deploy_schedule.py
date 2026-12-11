@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L13-93 timing · L96-192 shape · L195-249 migrations · L252-299 pattern · L302-451 schedule · L454-623 watch"""
+Sections: L13-93 timing · L96-192 shape · L195-249 migrations · L252-304 pattern · L307-456 schedule · L459-628 watch"""
 import datetime, glob, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
@@ -279,6 +279,11 @@ def start_pattern(prod, cons, mode, window=PAIR_MIN, together=TOGETHER_MIN, leas
 
 def pattern_lines(target, mode=''):
     """PATTERN lines of a target's producer -> consumer pairs (deploys[].after, repos[].role): its last historyRuns starts vs the mode."""
+    return [p['line'] for p in patterns(target, mode)]
+
+
+def patterns(target, mode=''):
+    """Each producer -> consumer pair's start_pattern + mode + its PATTERN line (practice.probes reads the state)."""
     mode = mode or str(config.setting('deploy.schedule.mode', 'auto') or 'auto')
     rows = [(rp, d) for rp in _repos() for d in _ls(rp.get('deploys')) if str(d.get('target')) == target and d.get('branch')]
     runs, out = 2 * int(util.fparam('deploy.schedule.historyRuns')), []
@@ -293,9 +298,9 @@ def pattern_lines(target, mode=''):
         k = r['counts']
         tail = {'differs': "DIFFERS from history: propose a rule change (bossy.py decide ask: deploy.schedule.mode); never changed silently",
                 'agrees': 'agrees', 'too little data': 'too little data'}[r['state']]
-        out.append(f"PATTERN {target} {cn} vs {pn}: last {len(r['offsets'])} paired start(s): {k['together']} together (<= {TOGETHER_MIN} min), "
-                   f"{k['producer first']} {pn} first (median +{med([o for o in r['offsets'] if o > TOGETHER_MIN])} min), {k['consumer first']} {cn} first, {r['alone']} alone · "
-                   f"mode {mode} expects {r['expect'].replace('producer', pn).replace('consumer', cn)}: {tail}")
+        out.append(dict(r, mode=mode, line=f"PATTERN {target} {cn} vs {pn}: last {len(r['offsets'])} paired start(s): {k['together']} together (<= {TOGETHER_MIN} min), "
+                        f"{k['producer first']} {pn} first (median +{med([o for o in r['offsets'] if o > TOGETHER_MIN])} min), {k['consumer first']} {cn} first, {r['alone']} alone · "
+                        f"mode {mode} expects {r['expect'].replace('producer', pn).replace('consumer', cn)}: {tail}"))
     return out
 
 

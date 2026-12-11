@@ -68,13 +68,13 @@ flowchart LR
 - **Work modes:** a named set of switches (above). Off: none; each key stays as set. View: `kitbag.py settings mode show`.
 - **Crew models** (`models.mode`): where agents run. `local` and `mixed` need a local model server (`models.local.*`,
   `crafty.py local`); none answering: local starts are refused. `models.runOn` picks cloud or local per agent in `mixed`.
-- **Standing rules:** an owner answer saved as a rule answers the same question later (`bossy.py decide rules`, `-Revoke
-  <id>`); deploy, data, prod and customer questions, and `decide.neverAuto` words, never get one. File:
-  `rules/standing-rules.local.md` (per person). No rule: every such question waits for the owner.
+- **Standing rules:** a saved owner answer answers the same question later (`bossy.py decide rules`, `-Revoke <id>`);
+  never for deploy, data, prod, customer or `decide.neverAuto` words. File: `rules/standing-rules.local.md` (per person).
+  Practice seen on 2+ days (`lib/practice.py`) joins that ask (daily, 5 items): yes -> a note, no -> never asked again.
 - **Kit upkeep** (`testing.cadence`, `tests.policy.kit.on`, `lint.refLegacy`): when kitty tests kit changes, the kit
   test policy, the legacy-name lint. Off: narrower kit test picks, no REF-LEGACY check.
-- Crew roles, skills and workflows have no off switch: each runs only when the router or a step calls it. A step's
-  switch below (spec, debate, verify, deploy) is what skips a role.
+- Crew roles, skills and workflows have no off switch: each runs when the router or a step calls it; a step's switch
+  below skips a role.
 
 ## Build
 `/buildy` (`workflows/buildy.js`) runs code -> local loop -> review -> merge -> track -> deploy batch -> learn.

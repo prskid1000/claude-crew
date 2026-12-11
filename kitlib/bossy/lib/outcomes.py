@@ -7,9 +7,9 @@ set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1352 rules · L1355-1394 retro due ·
-  L1397-1878 tidy · L1881-1911 collisions · L1914-2006 decisions · L2009-2181 run end · L2184-2645 decision loops ·
-  L2648-2754 params · L2757-2859 ci tasks · L2862-2926 planned · L2929-2974 qa
+Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1362 rules · L1365-1404 retro due ·
+  L1407-1893 tidy · L1896-1926 collisions · L1929-2021 decisions · L2024-2196 run end · L2199-2660 decision loops ·
+  L2663-2769 params · L2772-2874 ci tasks · L2877-2941 planned · L2944-2989 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1072,7 +1072,7 @@ def save_standing_rules(rules):
     jsonio.write_state(paths.kit_path('standing-rules', create=True), {'rules': list(rules)}, 1)
     me = person_id()
     md = osp.join(paths.KIT_DIR, 'rules', 'standing-rules.local.md')
-    ok = [r for r in rules if r.get('status') == 'approved' and (not r.get('person') or _s(r.get('person')) == me)]
+    ok = [r for r in rules if r.get('status') == 'approved' and r.get('gate') != 'practice' and (not r.get('person') or _s(r.get('person')) == me)]   # practice rules: notes (practice.apply)
     if not ok:
         if osp.exists(md):
             os.remove(md)
@@ -1092,7 +1092,8 @@ def find_standing_rule(rules, gate, words, min_=None):
 
 
 def set_standing_rule_answer(ask_id, answer, by):
-    """Apply standing rule approval ('A'/'all' approves every rule; named ids approve those and reject the rest)."""
+    """Apply standing rule approval ('A'/'all' approves every rule; named ids approve those and reject the rest; `<id> = "<words>"` approves
+    it with the owner's words); approved practice rules are then applied (practice.apply: a note or setting) -> its lines."""
     f = paths.kit_path('standing-rules', create=True)
     with jsonio.locked(f):
         rules = read_standing_rules()
@@ -1108,10 +1109,14 @@ def set_standing_rule_answer(ask_id, answer, by):
         all_ = not named and re.search(r'(?i)^\s*(a\s*([:.)]|$)|approve all\b|all\b|yes\b)', _s(answer))
         for r in mine:
             if all_ or r['id'] in named:
-                r.update(status='approved', approvedAt=_stamp(), approvedBy=by, person=person_id())
+                ed = re.search(rf'(?<![\w-]){re.escape(r["id"])}\s*=\s*"([^"]+)"', _s(answer))
+                r.update(status='approved', approvedAt=_stamp(), approvedBy=by, person=person_id(), **({'text': ed.group(1).strip()} if ed and r.get('text') else {}))
             else:
                 r['status'] = 'rejected'
         save_standing_rules(rules)
+    if any(r.get('gate') == 'practice' for r in mine):
+        from bossy.lib import practice
+        return practice.apply()
 
 
 def env_blame_gap(text, diagnostic, d):
@@ -1226,11 +1231,12 @@ def format_rules_ask(open_, max_words=70):
     def cut(s, n):
         ws = _s(s).split()
         return ' '.join(ws[:n]) + '...' if len(ws) > n else ' '.join(ws)
-    each = [f"{r['id']}: \"{cut(r.get('question'), 10)}\" -> \"{cut(r.get('answer'), 6)}\"{'' if r.get('auto') else ' [guidance]'} ({len(_list(r.get('evidence')))}x)" for r in open_]
+    each = [f"{r['id']}: \"{cut(r.get('text'), 8)}\" ({_s(r.get('scope'))}, {_s(r.get('n'))}x/{_s(r.get('days'))}d)" if r.get('gate') == 'practice' else
+            f"{r['id']}: \"{cut(r.get('question'), 10)}\" -> \"{cut(r.get('answer'), 6)}\"{'' if r.get('auto') else ' [guidance]'} ({len(_list(r.get('evidence')))}x)" for r in open_]
     q = ''
     for n in range(len(each), 0, -1):
         rest = [r['id'] for r in open_[n:]]
-        q = ('Standing rules from repeated answers (approve once; decide ask then answers matching questions, logged, revocable): ' + ' · '.join(each[:n])
+        q = ('Approve (revocable; a rule answers matching asks, a practice item becomes a note): ' + ' · '.join(each[:n])
              + (f" · also {', '.join(rest)} (decide rules)" if rest else ''))
         if len(q.split()) <= max_words:
             break
@@ -1319,11 +1325,15 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
                 rules.append(r)
                 added.append(r)
             save_standing_rules(rules)
-        open_ = [r for r in read_standing_rules() if r.get('status') == 'proposed' and not r.get('askId')]
-        if open_ and not [d for d in _json_files('decisions') if d.get('item') == 'standing-rules' and d.get('status') == 'pending']:
+        from bossy.lib import practice
+        open_ = [r for r in read_standing_rules() if r.get('status') == 'proposed' and not r.get('askId')][:practice.ASK_MAX]   # the rest join the next ask
+        today = util.now().astimezone().strftime('%Y-%m-%d')
+        asks = [d for d in _json_files('decisions') if d.get('item') == 'standing-rules']
+        if open_ and not [d for d in asks if d.get('status') == 'pending' or ((_at(d.get('at')) or MIN).astimezone().strftime('%Y-%m-%d') == today)]:   # one ask a day
             q = format_rules_ask(open_)
-            ask = _decide_ask(['-Run', 'tidy', '-Agent', 'coordinator', '-Item', 'standing-rules', '-Context', 'you answered these questions the same way 3+ times', '-Question', q,
-                               '-Options', 'A: approve all — each answers its future matches', 'B: approve none — keep asking', 'C: approve only the sr- ids I name — the rest stay asked',
+            ask = _decide_ask(['-Run', 'tidy', '-Agent', 'coordinator', '-Item', 'standing-rules', '-Context', 'you answered these questions the same way 3+ times, or worked this way on 2+ days', '-Question', q,
+                               '-Options', 'A: approve all — each answers its future matches or loads as a note', 'B: approve none — all rejected, never asked again',
+                               'C: approve only the ids I name (<id> = "<words>" edits one) — the rest are rejected, never asked again',
                                '-Recommend', 'A', '-NoPublish'])
             m = re.search(r'DECISION (\S+)', ' '.join(ask))
             ask_id = m.group(1) if m else ''
@@ -1583,6 +1593,9 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
     from bossy.lib import kit_admin, supervise_resources, usage
     run('live clone', lambda: [live_clone_lag(prep_run, dry_run)])
     run('outcomes', lambda: ['skip: dry run'] if dry_run else [f'{update_outcomes()} new row(s)'])
+    from bossy.lib import practice
+    prac = []   # plan P3: mined before the standing rules step, so new items join its one ask
+    run('practice', lambda: prac.extend(practice.prep(dry_run)) or prac[:1])
     run('standing rules', lambda: ['skip: dry run'] if dry_run else _capture(lambda: standing_rules(propose=True)))
     try:
         pn = [x for x in py(['parity', 'next', '--n', '0']) if not x.startswith('parity next:')]   # every open gap and fallback (owner 2026-12-05)
@@ -1628,7 +1641,8 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
     if dry_run:
         srs = [f"candidate: asked \"{_cut(p['question'])}\" -> \"{_cut(p['answer'], 90)}\" ({', '.join(_s(x) for x in p['evidence'])})" for p in decision_patterns()]
     else:
-        srs = [f"{r['id']} (ask {_s(r.get('askId'))}): asked \"{_cut(r.get('question'))}\" -> \"{_cut(r.get('answer'), 90)}\"" for r in read_standing_rules() if r.get('status') == 'proposed']
+        srs = [f"{r['id']} (ask {_s(r.get('askId'))}): " + (f"practice \"{_cut(r.get('text'))}\"" if r.get('gate') == 'practice' else
+                                                           f"asked \"{_cut(r.get('question'))}\" -> \"{_cut(r.get('answer'), 90)}\"") for r in read_standing_rules() if r.get('status') == 'proposed']
     failed = [s for s in steps if s['state'] == 'failed']
     pend = [n for n in notes_all if n['pending']]
     try:   # workflow steps that failed, stopped, waited or passed on a retry, by type (owner 2026-12-05)
@@ -1665,7 +1679,8 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
          [f"{_s(x.get('skill'))} [{_s(x.get('kind'))}] {_cut(x.get('text'))}" for x in unfixed_signals(new, sig)])
     part('Retired lessons seen again (regression candidates)', back, 10)
     part(oc_t, oc, delta=True)
-    part('Standing rules proposed (owner answers repeated 3+ times; the owner approves in one decide ask)', srs)
+    part('Standing rules proposed (owner answers repeated 3+ times, practice seen on 2+ days; the owner approves in one decide ask)', srs)
+    part('Practice: candidates, probes, drift (no LLM; counts: the Upkeep line "practice")', prac[1] if len(prac) > 1 else [], 5, delta=True)
     part('Parity open cells (every gap without n/a, every fallback not accepted; a parity kitty closes them: supervise PARITY)', pn, delta=True)
     part('Settings lifecycle (delete: kitty applies in the retro; merge / inline: one batched decide ask to the owner)', sl, delta=True)
     part('Guard blocks', top(deny, lambda x: _cut(x.get('why'), 110)), 10)
