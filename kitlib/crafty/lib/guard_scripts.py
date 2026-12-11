@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1247 json walk · L1250-1288 edits · L1291-1652 commands · L1654-1704 agent id ·
-  L1706-1756 reads · L1758-2325 base tools"""
+Sections: L28-432 helpers · L435-1255 json walk · L1258-1296 edits · L1299-1660 commands · L1662-1712 agent id ·
+  L1714-1764 reads · L1766-2333 base tools"""
 import base64
 import glob
 import json
@@ -909,7 +909,8 @@ def py_script_miss(path, code, raw='', cwd=None):
 
 def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
     """A python -c import that cannot load -> {'deny'} naming where the module lives (faults 2026-12-05: No module named, 'bossy' is not
-    a package, NameError from a kitbag_<x> plugin imported straight); a guess (non-literal sys.path, try / except, cwd unknown) -> None."""
+    a package, NameError from a kitbag_<x> plugin imported straight); a guess (non-literal sys.path, an import inside try, cwd unknown) -> None
+    (faults 2026-12-10: any except, even round a page wait, skipped the check)."""
     import importlib.machinery
     import sys
     names = []
@@ -926,7 +927,7 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
                         f"import kitbag; m = kitbag.plugin('{plug[7:]}') (script-fault kit-plugin)."}
     specs = [m.group('f') for m in _PY_SPECFILE.finditer(code)] if 'exec_module(' in code else []
     scan = _PY_IMPMOD.sub('', code)
-    if (not dir_ or not names or re.search(r'\bexcept\s*(:|[^:\n]*\b(Import|ModuleNotFound|Base)?(Error|Exception)\b)|importlib\.|import_module|__import__|runpy|os\.chdir|\bsite\.|\bfrom\s+sys\s+import\b|\bimport\s+sys\s+as\b', _PY_SPECLOAD.sub('', scan) if specs else scan)
+    if (not dir_ or not names or re.search(r'\btry\s*:(?:(?!\bexcept\b)[\s\S])*?\bimport\b|importlib\.|import_module|__import__|runpy|os\.chdir|\bsite\.|\bfrom\s+sys\s+import\b|\bimport\s+sys\s+as\b', _PY_SPECLOAD.sub('', scan) if specs else scan)
             or re.search(r'PYTHONPATH', raw)
             or code.count('sys.path') != len(_PY_SYSPATH.findall(code))):
         return None   # a path or import the code builds itself
@@ -996,6 +997,13 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
     return _py_kit_dep_miss(code, found, here + back, loads, kit_lib)
 
 
+def _py_sets_path(src):
+    """A module that edits sys.path while it loads: before its last top-level import (faults 2026-12-11: a sys.path.append inside a
+    later function of bossy/lib/usage.py runs only when called, its _kit import still failed)."""
+    last = max((m.start() for m in _PY_TOPIMP.finditer(src)), default=-1)
+    return any(m.start() < last for m in _PY_SETPATH.finditer(src))
+
+
 def _py_kit_dep_miss(code, found, path, loads=(), kit_lib=''):
     """A kit module the code loads whose own top-level kit import that sys.path lacks -> {'deny'} (faults 2026-12-09: from lib import
     guard_scripts with only kitlib/crafty on sys.path: No module named '_kit'); a loaded module that edits sys.path itself -> None.
@@ -1017,7 +1025,7 @@ def _py_kit_dep_miss(code, found, path, loads=(), kit_lib=''):
                 srcs.append((n, f, fh.read()))
         except OSError:
             continue
-    if any(_PY_SETPATH.search(s) for _, _, s in srcs):
+    if any(_py_sets_path(s) for _, _, s in srcs):
         srcs = []   # it puts its own folders on sys.path
     for f in loads:
         try:
