@@ -13,7 +13,7 @@
     {"id": "bossy-decide-check-usage", "skill": "bossy", "args": ["decide", "check"]},
     {"id": "bossy-decide-wait-none", "skill": "bossy", "args": ["decide", "wait", "-Id", "dec-none", "-MaxMinutes", "0"]},
     {"id": "bossy-decide-record-usage", "skill": "bossy", "args": ["decide", "record", "-Gate", "deploy"], "mask": ["proof\\|(?:plan\\|)?other"]},
-    {"id": "bossy-learn-badkind", "skill": "bossy", "args": ["learn", "-Skill", "kitty", "-Kind", "bad", "-Text", "x"], "mask": ["-Kind [a-z| -]+ \\("]},
+    {"id": "bossy-learn-badkind", "skill": "bossy", "args": ["learn", "-Skill", "kitty", "-Kind", "bad", "-Text", "x"], "mask": ["-Kind [^(]+\\("]},
     {"id": "bossy-learn-record", "skill": "bossy", "args": ["learn", "-Skill", "kitty", "-Kind", "win", "-Text", "compare case"]},
     {"id": "bossy-heartbeat-badaction", "skill": "bossy", "args": ["heartbeat", "nope"]},
     {"id": "bossy-guard-sendmessage-nostdin", "skill": "bossy", "args": ["guard-sendmessage"]},

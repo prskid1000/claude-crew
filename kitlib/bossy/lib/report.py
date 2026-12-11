@@ -228,7 +228,7 @@ def audit(*, run='', agent='', task='', since='', last: int = 0, all_=False, jso
 
     def add(at, who, what, res, ms=None):
         t = util.parse_at(at)
-        if t:
+        if t and t.year > 1970:   # a pre-epoch stamp makes astimezone raise OSError 22 on Windows
             ev.append({'at': t, 'agent': str(who or ''), 'what': _ws(what), 'result': str(res or ''), 'ms': ms})
     for b in util.read_json_files(paths.kit_path('board')):
         bt = util.parse_at(b.get('beat'))
