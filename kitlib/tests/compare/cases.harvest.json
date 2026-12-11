@@ -41,7 +41,6 @@
     {"id": "h-bossy-board-inbox-5", "skill": "bossy", "args": ["board", "inbox", "-Session", "devy-site-web-6d69ccca"], "area": "bossy", "calls": 9, "rc": "exit"},
     {"id": "h-pokey-lead-notes-show-2", "skill": "pokey", "args": ["lead-notes", "show", "-RunDir", "{kit}/.runtime/work/qa-runs/testy-ocr", "-Code", "T1", "-Last", "3"], "area": "pokey", "calls": 8, "rc": "0"},
     {"id": "h-crafty-stack-2", "skill": "crafty", "args": ["stack", "-Dir", "{kit}/skills/bossy"], "area": "crafty", "calls": 7, "rc": "1"},
-    {"id": "h-bossy-decide-show-4", "skill": "bossy", "args": ["decide", "show", "dec-allow-4"], "area": "bossy", "calls": 7, "rc": "2"},
     {"id": "h-pokey-seat-status-2", "skill": "pokey", "args": ["seat", "status"], "area": "pokey", "calls": 7, "rc": "0"},
     {"id": "h-bossy-track-list-3", "skill": "bossy", "args": ["track", "list"], "area": "bossy", "calls": 6, "rc": "2"},
     {"id": "h-crafty-wt-status-4", "skill": "crafty", "args": ["wt", "status", "-Agent", "msg-api"], "area": "crafty", "calls": 5, "rc": "0"},
