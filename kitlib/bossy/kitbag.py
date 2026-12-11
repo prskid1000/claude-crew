@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
-  L424-1117 load · L1119-1700 lint · L1702-2041 lint command · L2043-2173 audit · L2175-2236 registry · L2238-2295 runOn ·
-  L2297-2383 tools · L2385-3085 parity · L3087-3346 arch lint · L3348-3489 prose · L3491-3685 code · L3687-3927 sections ·
-  L3929-3992 budget · L3994-4256 migrate · L4258-4400 plugins · L4402-4593 state lint · L4595-4662 main"""
+  L424-1122 load · L1124-1705 lint · L1707-2046 lint command · L2048-2178 audit · L2180-2241 registry · L2243-2300 runOn ·
+  L2302-2388 tools · L2390-3090 parity · L3092-3351 arch lint · L3353-3494 prose · L3496-3690 code · L3692-3932 sections ·
+  L3934-3997 budget · L3999-4261 migrate · L4263-4405 plugins · L4407-4598 state lint · L4600-4667 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -921,7 +921,8 @@ def load(kit):
     k.fileset = set(k.files)
     k.skills = sorted({f.split('/')[1] for f in k.files if re.match(r'skills/[^/]+/SKILL\.md$', f)})
     k.agents = {f[7:-3]: f for f in k.files if re.match(r'agents/[^/]+\.md$', f)}
-    k.workflows = {f[10:-3]: f for f in k.files if re.match(r'workflows/[^/]+\.js$', f)}
+    als = {a for w in ((manifest(k.dir) or {}).get('workflows') or {}).values() for a in (w or {}).get('aliases') or []}   # BUNDLE-STALE checks an alias
+    k.workflows = {f[10:-3]: f for f in k.files if re.match(r'workflows/[^/]+\.js$', f) and f[10:-3] not in als}
     k.texts = {f: read(osp.join(k.dir, f)) for f in k.files if f.lower().endswith(TEXT_EXT)}
     for f in k.texts:
         if f.lower().endswith('.md'):
@@ -1095,6 +1096,10 @@ def graph(k):
             add('kitlib/_kit/adapters.py', f, 'calls')
         elif (m := BUNDLE_SRC.match(f)):   # a workflow's sources: its bundle is built from them (kitbag.py bundle)
             add(f'workflows/{m.group(1)}.js', f, 'index')
+    for w, wm in ((manifest(k.dir) or {}).get('workflows') or {}).items():   # an alias: kitbag.py bundle copies its target
+        for a in (wm or {}).get('aliases') or []:
+            if f'workflows/{a}.js' in nodes:
+                add(f'workflows/{w}.js', f'workflows/{a}.js', 'index')
     entries = [f for f in ('CLAUDE.md',) if f in nodes] or [f for f, n in nodes.items() if n['kind'] == 'root']   # ONE root
     out = defaultdict(list)
     for (a, b), typ in edges.items():
@@ -2697,7 +2702,7 @@ def cmd_parity(a):
     if 'next' in a:
         flags, _ = parse_opts(a, ('--n',))
         cells = parity_next(k, man, local_config(KIT_DIR, 'kit.local.json'))
-        for c in cells[:int(flags.get('--n') or 3) or None]:   # --n 0: every open cell (tidy prep)
+        for c in cells[:int(flags.get('--n') or 3) or None]:   # --n 0: every open cell (learny prep)
             print(c[5])
         print(f'parity next: {len(cells)} open cell(s) (fallback or gap; n/a gaps, accepted fallbacks and none adapters excluded)')
         return 0

@@ -41,7 +41,7 @@ def pause_covers(p, run=''):
     """Return True if pause scope covers run id (filtering by product/kit kind and exclusions)."""
     if str(p.get('run') or '') != '*':
         return str(p.get('run') or '') == run
-    kr = bool(re.match(r'^(kitty|tidy|kit)-', run or ''))
+    kr = bool(re.match(r'^(kitty|learny|tidy|kit)-', run or ''))
     return run not in list(p.get('released') or []) and not (str(p.get('kind') or '') == 'product' and kr) and not (str(p.get('kind') or '') == 'kit' and not kr)
 
 

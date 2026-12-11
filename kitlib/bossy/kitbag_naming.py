@@ -2,7 +2,7 @@
 
   python -X utf8 kitlib/bossy/kitbag.py naming check <kind> [key=<KEY>] <name> ...   # exit 1 names each one off the standard (a title: DUP-WORDS vs key=)
   python -X utf8 kitlib/bossy/kitbag.py naming next key <PRODUCT> <AREA>           # the next <PRODUCT>-<AREA>-<nnn> (locked counter)
-  python -X utf8 kitlib/bossy/kitbag.py naming next name <kind> [<topic>] [--dir d]  # <kind>-<topic> <= 12 chars (buildy-ask, tidy); a tie -2 (--dir: vs its files)
+  python -X utf8 kitlib/bossy/kitbag.py naming next name <kind> [<topic>] [--dir d]  # <kind>-<topic> <= 12 chars (buildy-ask, learny); a tie -2 (--dir: vs its files)
   python -X utf8 kitlib/bossy/kitbag.py naming next id <kind>                      # <kind>-<n> unpadded (dec-12): only where no word names it
   python -X utf8 kitlib/bossy/kitbag.py naming make <kind> key=<KEY> type=<t> ...  # a name from its parts (title doc branch mr case item)
   python -X utf8 kitlib/bossy/kitbag.py naming norm <kind> <name> [--topic t] [--live a,b] [--role r]   # shown: <id> · <description>

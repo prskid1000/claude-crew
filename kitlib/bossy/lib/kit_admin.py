@@ -1846,7 +1846,7 @@ def health(*, flow=False, fetch=False, checks=False):
     except Exception:
         due = None
     if due:
-        msgs.append(f'Kit learning: {due}. Run /tidy to turn them into lessons and rule updates.')
+        msgs.append(f'Kit learning: {due}. Run /learny to turn them into lessons and rule updates.')
     msgs += hooks.run('health_lines')   # weekly audit nudge, mirrors, org, orphans, ...
     rf = osp.join(kit, 'ROUTER.md')
     router = (jsonio.read_text(rf) or '').strip() if osp.exists(rf) else ''

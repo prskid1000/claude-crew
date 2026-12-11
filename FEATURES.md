@@ -86,7 +86,7 @@ flowchart LR
   `/buildy` skips ship. `holdMerge` lists repos (or `true`) whose MRs a person merges.
 - **Gates** (`steps.policy.<gate>`) and **precheck** (`steps.policy.precheck.<CHECK>`): `block`, `warn` (printed, passes)
   or `off` (skipped). Off loses the proof check at that point; revy still reads the MR. `COMMITS` is fixed.
-- **Lessons** (`steps.buildy.learn`): run-end learn signals feed `/tidy`; off = cleanup only, no lessons from the run.
+- **Lessons** (`steps.buildy.learn`): run-end learn signals feed /learny; off = cleanup only, no lessons from the run.
 - **Maven offline** (`build.mavenOffline`): `-o` builds when `~/.m2` exists; avoids lock fights between parallel builds.
 - View: `kitbag.py settings list --group "Steps / buildy"`; set e.g. `kitbag.py settings set steps.buildy.merge mr-only
   --level org --decision <id>`.

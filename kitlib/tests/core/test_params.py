@@ -63,7 +63,7 @@ def test_registry_defaults_and_pins(pk):
     assert pk.param('no.such.key') is None
     assert pk.spec('net.probePort')['how'] == 'config'
     assert pk.param('supervise.ramCleanupPct') == 85
-    k99 = ['tidy.windowDays', 'tidy.judgeMinutes', 'storage.dbDownRetryMinutes', 'storage.dbFastMinutes',
+    k99 = ['learny.windowDays', 'learny.judgeMinutes', 'storage.dbDownRetryMinutes', 'storage.dbFastMinutes',
            'storage.dbSlowMinutes', 'storage.rescueEveryMinutes', 'storage.topCacheMinutes', 'gate.heapMinGB', 'flow.gitTimeoutSec']
     assert [pk.param(k) for k in k99] == [14, 3, 5, 5, 15, 10, 5, 4, 20]
     assert pk.param('similarity.wordOverlap', None, 'regression') == 0.4   # merged similarity key
@@ -81,10 +81,10 @@ def test_obs_tags(pk, monkeypatch):
     assert (o['lb'], o['load']['cpu'], o['wake'], bool(o['host'])) == ('busy', 91, 5, True)
     kit_import_path('bossy')   # an obs site in code: kitbag's PARAM-NOSRC scan sees each call form (collecting = no site)
     import kitbag
-    src = {'kitlib/x/a.py': "params.add_obs('gate.waitMinutes', 1)\nparams.add_obs(f'gate.kindGB.{k}', 1)\n_add_obs('tidy.windowDays', 1)\n"
+    src = {'kitlib/x/a.py': "params.add_obs('gate.waitMinutes', 1)\nparams.add_obs(f'gate.kindGB.{k}', 1)\n_add_obs('learny.windowDays', 1)\n"
                             "_obs('usage.context.startAim', 1)\nparam_obs('idle.graceMinutes', 1)\n"}
     left = set(kitbag.param_unmeasured(texts=src))
-    assert not left & {'gate.waitMinutes', 'gate.kindGB.web-build','tidy.windowDays', 'usage.context.startAim', 'idle.graceMinutes'} and 'pool.size' in left
+    assert not left & {'gate.waitMinutes', 'gate.kindGB.web-build','learny.windowDays', 'usage.context.startAim', 'idle.graceMinutes'} and 'pool.size' in left
 
 
 def test_window_sketches(pk):
@@ -378,12 +378,15 @@ def test_merge_word_overlap(pk, tmp_path, kit_conf):
             util.fparam('similarity.wordOverlap', None, 'topic'), pk.param('decide.minMatches')) == (0.6, 0.25, 0.5, 3)
 
 
-def test_renamed_learned_state(pk, monkeypatch):
-    """A renamed key keeps its learned value and pins: the learn pass moves byKey / pins rows from the old name (_renamed)."""
+def test_renamed_learned_state(pk, monkeypatch, kit_conf):
+    """A renamed key keeps its learned value and pins: the learn pass moves byKey / pins rows from the old name (_renamed); a layer
+    migrate has not moved yet still sets it by the old key."""
     _save({'byKey': {'usage.passSeconds': {'_': {'value': 360.0}}}, 'pins': {'deploy.sshTimeoutSeconds|': {'value': 60}}})
     _learn(pk, T, monkeypatch)
     pk._MEMO.clear()
     assert (pk.param('usage.passSec'), pk.param('deploy.sshTimeoutSec')) == (360.0, 60)
+    kit_conf({'retro': {'dueDenies': 7, 'dueSteps': 9}, 'learny': {'dueSteps': 4}})
+    assert (pk.param('learny.dueDenies'), pk.param('learny.dueSteps')) == (7, 4)   # the new key wins over an old one
 
 
 def test_merge_deploy_keep_hours(pk, tmp_path, kit_conf, monkeypatch):

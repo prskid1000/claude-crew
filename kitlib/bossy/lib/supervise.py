@@ -804,7 +804,7 @@ def sec_retro(sw):
         kit = paths.KIT_DIR.replace('\\', '/')
         marg = usage.model_arg()
         sw.flag('ACT', f'retro due: {due}, {finished} dev/QA run(s) finished or stopped since, no workflow running',
-                f"E10, no owner ask: Workflow({{ scriptPath: '{kit}/workflows/tidy.js', args: {{ kitDir: '{kit}'{marg} }} }})")
+                f"E10, no owner ask: Workflow({{ scriptPath: '{kit}/workflows/learny.js', args: {{ kitDir: '{kit}'{marg} }} }})")
 
 
 def sec_handoffs(sw):

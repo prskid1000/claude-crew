@@ -51,7 +51,7 @@ block; code goes to the repo or `crafty.py tracker attach`, linked; a diagram: `
 | decisions | a task's Decisions checklist | `decide publish`: `<id> · <question> → <answer> · <by> <MM-dd>`, open unresolved | 80l 600ch | — |
 | decision-request | a decision the owner makes | the "Decision request" template | 120w 4b | options recommended |
 | kit-report | supervise report, retro, lead notes, resume brief | `# <title>`, a `**Result:**` line, `##` sections, tables for like items | prose:400w 130ch | — |
-| retro | the /tidy retro (`render retro`) | ## Changed, ## Awaiting approval, ## Rejected | prose:400w 130ch | — |
+| retro | /learny's retro (`render retro`) | ## Changed, ## Awaiting approval, ## Rejected | prose:400w 130ch | — |
 | runbook | an ops procedure (deploy, restore, rollback; fill `runbook`) | ## Purpose, ## Preconditions, ## Steps, ## Verify, ## Rollback | 800w 130ch | cmd |
 | final-report | an agent's last reply | the "Final reports" JSON of its role (`render final-report`) | 200w 25sw | link |
 | owner-message | coordinator -> owner (fill `owner-message`: status, decision, run end) | result first, then the ask / next step | 150w 25sw 8b | — |

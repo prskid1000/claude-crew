@@ -1,7 +1,7 @@
 # Router (main session only; SessionStart context, else Read it first)
 
 ## Router
-First row whose conditions all hold wins, R18 last (after "More rows"); split a mixed request. Load first: `bossy` for /buildy, /testy, /tidy; `crafty`
+First row whose conditions all hold wins, R18 last (after "More rows"); split a mixed request. Load first: `bossy` for /buildy, /testy, /learny; `crafty`
 for R6.
 
 | # | Conditions (all hold) | Target |
@@ -10,7 +10,7 @@ for R6.
 | R1 | Coordinator event: workflow notice, supervise flag, stopped or restarted agent or run, decision request, `deploy <env>`, finished deploy, QA results, mid-run rule change, SessionStart kit line | `bossy` Events |
 | R2 | Kit friction (a kit script, hook, rule or workflow failed, blocked wrongly, needed a workaround) or a kit part or config key changes (a person's own role, mode or switch: R21) | `kitty` agent |
 | R3 | Whole-kit audit, recover, setup or missing config; local env or phone lane admin; ENV-FIX | `kitty` agent (audit / recover / setup alone) |
-| R4 | A /buildy or /testy finished (any outcome), the session-start nudge says signals piled up, or the owner asks for a kit retrospective | `/tidy` |
+| R4 | A /buildy or /testy finished (any outcome), the session-start nudge says signals piled up, or the owner asks for a kit retrospective | `/learny` |
 | R5 | Coding (features, fixes, QA-raised bugs or failedTesting tasks) with more than 2 items, 2+ repos, or one large item (new feature, migrations, many screens) | `/buildy` |
 | R6 | Coding: one small change in one repo | direct (a task; `track add` before merge) |
 | R7 | `deploy <env>` (or a yes under `deploy.trigger: ask`), deployed tasks to in test, a rollback, a deploy secret move | `opsy` agent (E5) |

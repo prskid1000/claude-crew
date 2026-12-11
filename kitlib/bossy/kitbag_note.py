@@ -9,19 +9,19 @@
           booleans true|false; * = set; <list>[].<field>: any row's value; a key set nowhere or unreadable: loads)]
   python -X utf8 kitlib/bossy/kitbag.py note find [<words>] | list [--count | --retired]   [--role --level --kind --load --new --all --when <key>]
   python -X utf8 kitlib/bossy/kitbag.py note show <id> [--level <l>] · bump <id> · retire <id> --why "<why>" [--source owner] · promote <id> --to <level> [--level <from>]
-  python -X utf8 kitlib/bossy/kitbag.py note tidy [--apply] [--days <n>]   # /tidy: MERGE duplicates, list SIMILAR, EXPIRE notes unused <n> days (default 90,
+  python -X utf8 kitlib/bossy/kitbag.py note tidy [--apply] [--days <n>]   # /learny: MERGE duplicates, list SIMILAR, EXPIRE notes unused <n> days (default 90,
          once shown-tracking covers them); never a protected, rule or decision note
   python -X utf8 kitlib/bossy/kitbag.py note edit <id> [--text --why --kind --load --role --phase --project --repos --paths --area --when | --no-when
          --protect | --no-protect --ok --workspace (with --role: those roles in the kit too)] [--source owner]
   python -X utf8 kitlib/bossy/kitbag.py note why [<id>] [--role <a,b> --phase <p> --project <p>]   # what loads at step 0, what the cap cut
-  python -X utf8 kitlib/bossy/kitbag.py note fold (a kit worktree, /tidy) · push (the org repo's notes/) · migrate kit|org | memory [<dir>] | repo <spec.json> | rules <file.md>... [--project <p> | --level user] (one-shot; {#id @role,role} items: one note each)
+  python -X utf8 kitlib/bossy/kitbag.py note fold (a kit worktree, /learny) · push (the org repo's notes/) · migrate kit|org | memory [<dir>] | repo <spec.json> | rules <file.md>... [--project <p> | --level user] (one-shot; {#id @role,role} items: one note each)
   python -X utf8 kitlib/bossy/kitbag.py note render <repo folder> [--check] [--repo <name>]   # CLAUDE.md (<= 2 KB) + area files from its notes
 
 Kinds: rule, decision, lesson (default), fact, preference. Load: start (default: step 0 of its roles), find (only `note find`), always
 (every session: rules/notes/; with roles: their step 0 and the main session's start, never cut), path (a Read or Edit of a matching file, once per agent; a rule: rules/notes/ with paths:). Level without --level: owner words (--source owner) -> user, --project -> project, an org term or vendor
 word -> org, --workspace -> user, else kit. Org and project notes live only in the private org repo (`note push`); user and machine notes stay on this
 machine; --level kit refuses an org term. A kit note saved on the live clone waits in <state>/notes/pending/ (loaded as [new]) until
-/tidy folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
+/learny folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
 term, secret, a rule or decision not from the owner: bossy.py decide ask); a SAVED text a retired note held adds REGRESSION <id> (kitty step 7).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
 Sections: L33-148 cli · L151-229 lint

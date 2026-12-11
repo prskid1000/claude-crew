@@ -58,7 +58,7 @@ def test_buildy_runs_each_debate_turn_itself():
     out = subprocess.run(['node', '-', osp.join(wf, 'buildy.js'), 'always'], input=DEBATE_JS, capture_output=True, text=True, timeout=60)   # mode always: every debate starts -Always, on the run
     assert [re.search(r'-Run (r1 -Always)', c[2]) is not None for c in json.loads(out.stdout)['calls'] if c[1] == 'debate-start:a'] == [True, True], out.stderr
     assert '-Always' not in r['calls'][0][2]
-    for name in ['buildy/p6-ship.js', 'buildy/p3-prompts.js', 'testy.js', 'tidy.js']:   # no workflow prompt asks an agent to start agents or push past the land train
+    for name in ['buildy/p6-ship.js', 'buildy/p3-prompts.js', 'testy.js', 'learny.js']:   # no workflow prompt asks an agent to start agents or push past the land train
         assert not re.search(r'(?i)Agent tool|moderate|spawn|push origin HEAD:main', open(osp.join(wf, name), encoding='utf-8').read()), name
 
 

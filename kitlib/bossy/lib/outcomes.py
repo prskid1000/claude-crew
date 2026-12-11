@@ -1,14 +1,14 @@
 """Outcomes (port of bossy/lib/outcomes.py): result signals for the learning loop: per-task outcome rows (.state/outcomes.jsonl,
-one row per state change), their summary (tidy prep digest, dashboard Delivery band), owner decision patterns -> standing rule
-proposals (approved rules answer matching decide asks; never deploy, data, prod or customer-visible), retro due, the tidy verb body,
+one row per state change), their summary (learny prep digest, dashboard Delivery band), owner decision patterns -> standing rule
+proposals (approved rules answer matching decide asks; never deploy, data, prod or customer-visible), retro due, the learny verb body,
 collisions, decision records, run end, decision loops, launch tasks, the param verb body, CI-raised tasks, planned areas, QA days.
-Usage: library of bossy.py verbs: tidy (run_tidy), decide rules (standing_rules), decide ask (ask_gap, standing_rule_answer,
+Usage: library of bossy.py verbs: learny (run_learny; old name tidy), decide rules (standing_rules), decide ask (ask_gap, standing_rule_answer,
 set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -Check (complete_launch_done, launch_task_steps,
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
-  L1413-1899 tidy · L1902-1932 collisions · L1935-2027 decisions · L2030-2202 run end · L2205-2666 decision loops ·
+  L1413-1899 learny · L1902-1932 collisions · L1935-2027 decisions · L2030-2202 run end · L2205-2666 decision loops ·
   L2669-2775 params · L2778-2880 ci tasks · L2883-2947 planned · L2950-2995 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
@@ -301,7 +301,7 @@ def update_outcomes(all_=False):
             return 0
     ctx = outcome_context()
     n = 0
-    with jsonio.locked(paths.kit_path('outcomes', create=True)):   # supervise and tidy prep: one sweep at a time, else duplicate rows
+    with jsonio.locked(paths.kit_path('outcomes', create=True)):   # supervise and learny prep: one sweep at a time, else duplicate rows
         prev = {str(r['task']): r for r in read_outcome_rows() if r.get('task')}
         for ix in ctx['ix'].values():
             row = task_outcome(ix, ctx)
@@ -331,7 +331,7 @@ def supervise_flags_outcomes(auto_fix=False, sw=None):
     try:
         update_outcomes()
     except Exception as e:
-        out.append({'level': 'WATCH', 'what': f'outcomes sweep failed: {e}', 'action': 'bossy.py tidy prep reruns it; else a kitty (kind fix)'})
+        out.append({'level': 'WATCH', 'what': f'outcomes sweep failed: {e}', 'action': 'bossy.py learny prep reruns it; else a kitty (kind fix)'})
     return out + mr_spread_flags()
 
 
@@ -385,7 +385,7 @@ def mr_spread_flags():
     return out
 
 
-# ---- summary: worst areas, repeat causes, most fix rounds (tidy prep digest, dashboard)
+# ---- summary: worst areas, repeat causes, most fix rounds (learny prep digest, dashboard)
 OUTCOME_BUCKETS = {'r0': 'passed, 0 fix rounds', 'r1': 'passed, 1 round', 'r2': 'passed, 2 rounds', 'r3': 'passed, 3+ rounds',
                    'rna': 'passed, rounds not recorded', 'back': 'came back', 'wait': 'not tested yet'}   # the bar's segment order
 
@@ -891,7 +891,7 @@ def format_delivery_html(s, up, more=(), blocks='', clock=None, h=None):
 
 
 def outcome_lines(days=None):
-    """Build the Outcomes section lines for the tidy digest."""
+    """Build the Outcomes section lines for the learny digest."""
     days = int(days if days is not None else util.fparam('outcomes.days'))
     s = outcome_stats(days)
     if not s['n']:
@@ -1337,7 +1337,7 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
         asks = [d for d in _json_files('decisions') if d.get('item') == 'standing-rules']
         if open_ and not [d for d in asks if d.get('status') == 'pending' or ((_at(d.get('at')) or MIN).astimezone().strftime('%Y-%m-%d') == today)]:   # one ask a day
             q = format_rules_ask(open_)
-            ask = _decide_ask(['-Run', 'tidy', '-Agent', 'coordinator', '-Item', 'standing-rules', '-Context', 'you answered these questions the same way 3+ times, or worked this way on 2+ days', '-Question', q,
+            ask = _decide_ask(['-Run', 'learny', '-Agent', 'coordinator', '-Item', 'standing-rules', '-Context', 'you answered these questions the same way 3+ times, or worked this way on 2+ days', '-Question', q,
                                '-Options', 'A: approve all — each answers its future matches or loads as a note', 'B: approve none — all rejected, never asked again',
                                'C: approve only the ids I name (<id> = "<words>" puts it in my words) — the rest are rejected, never asked again',
                                '-Recommend', 'A', '-NoPublish'])
@@ -1395,7 +1395,7 @@ def failed_steps(since, runs=None):
 
 
 def retro_due(run_finished=False, runs=None):
-    """Why a retro is due: signals, guard denies or failed steps since the last retro reach retro.dueSignals / dueDenies / dueSteps,
+    """Why a retro is due: signals, guard denies or failed steps since the last retro reach learny.dueSignals / dueDenies / dueSteps,
     or a finished run left a signal or failed step; else None."""
     since = retro_since()
     n = 0
@@ -1405,12 +1405,12 @@ def retro_due(run_finished=False, runs=None):
             n += 1
     g = len([r for r in log.read_log(['guard'], since) if r.get('event') == 'deny'])
     f = failed_steps(since, runs)
-    if n >= int(util.fparam('retro.dueSignals')) or g >= int(util.fparam('retro.dueDenies')) or f >= int(util.fparam('retro.dueSteps')) or (run_finished and (n or f)):
+    if n >= int(util.fparam('learny.dueSignals')) or g >= int(util.fparam('learny.dueDenies')) or f >= int(util.fparam('learny.dueSteps')) or (run_finished and (n or f)):
         return f'{n} signal(s) + {g} guard block(s) + {f} failed step(s) since the last retro'
     return None
 
 
-# ---- tidy: /tidy script step (digest + upkeep) and retro stamp
+# ---- learny: /learny script step (digest + upkeep) and retro stamp
 def _cut(s, n=140):
     s = re.sub(r'\s+', ' ', _s(s))
     return s[:n - 3] + '...' if len(s) > n else s
@@ -1493,7 +1493,7 @@ def step_failure_groups(runs, since=MIN, admin=None):
         err, agent = g.pop('err'), g.pop('agent')
         cls, prev, gsince = ('', '', '') if agent else admin.fault_class('', err)[:3]   # a raw tool error, not an agent's summary of one
         role = max(g['roles'], key=g['roles'].get)
-        wf = {'test': 'workflows/testy.js', 'build': 'workflows/buildy.js', 'kit': 'workflows/tidy.js'}.get(_s(r.get('kind')), 'its workflow')
+        wf = {'test': 'workflows/testy.js', 'build': 'workflows/buildy.js', 'kit': 'workflows/learny.js'}.get(_s(r.get('kind')), 'its workflow')
         if g['result'] == 'wait' and g['sig'].startswith('WAITING'):   # a kit wait slice (usage.py STEP_NOT_FAILED): the step runs it again
             act = 'none: a wait slice, run again'
         elif g['result'] == 'wait':
@@ -1515,12 +1515,12 @@ def step_failure_groups(runs, since=MIN, admin=None):
 
 
 @cli.aliases(prep_run=['Run'])
-def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=False):
-    """Run `bossy.py tidy prep | done`, print its lines, and return the exit code."""
+def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach=False):
+    """Run `bossy.py learny prep | done` (old verb: tidy), print its lines, and return the exit code."""
     if action == 'done':   # signals up to the prep time count as reviewed
         t = _at(at)
         if not t:
-            print('usage: tidy done -At <time>')
+            print('usage: learny done -At <time>')
             return 2
         m = paths.kit_path('last-retro', create=True)
         if not dry_run:
@@ -1531,15 +1531,15 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
         print(f"last retro = {t.astimezone().strftime('%Y-%m-%dT%H:%M:%S')}")
         return 0
     if action != 'prep':
-        print('usage: tidy prep [-DryRun] [-Json] [-Detach -Run <run>] | tidy done -At <time> [-DryRun]')
+        print('usage: learny prep [-DryRun] [-Json] [-Detach -Run <run>] | learny done -At <time> [-DryRun]')
         return 2
     if prep_run and not re.match(r'^[\w.-]+$', prep_run):
-        print('usage: tidy prep -Detach -Run <run> (letters, digits, . _ -)')
+        print('usage: learny prep -Detach -Run <run> (letters, digits, . _ -)')
         return 2
     pf = osp.join(paths.kit_path('retros', create=True), f'prep-{prep_run}') if prep_run else ''   # <run>.json: the result line
     if detach:   # a workflow step: prep takes 2-4 min, one call is capped (guard.fgTimeoutMaxSec)
         if not prep_run:
-            print('usage: tidy prep -Detach -Run <run>')
+            print('usage: learny prep -Detach -Run <run>')
             return 2
         lk = osp.join(paths.kit_path('retros'), 'prep.lock')   # one prep at a time, any run
 
@@ -1547,7 +1547,7 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
             lo = jsonio.read_json(lk)
             return lo if isinstance(lo, dict) and lo.get('pid') and proc.pid_alive(lo['pid'], lo.get('start') or None) else None
         if not osp.exists(pf + '.json') and not holder():
-            a = [proc.python_exe(), '-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'tidy', 'prep', '-Json', '-Run', prep_run] + (['-DryRun'] if dry_run else [])
+            a = [proc.python_exe(), '-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'learny', 'prep', '-Json', '-Run', prep_run] + (['-DryRun'] if dry_run else [])
             pp = proc.spawn_hidden(a, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             jsonio.write_atomic(lk, _compact({'pid': pp.pid, 'start': proc.pid_start(pp.pid), 'run': prep_run}))
         until = time.time() + util.fparam('guard.fgTimeoutMaxSec') - 30   # returns under the cap: the step reruns it
@@ -1559,16 +1559,16 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
         lh = holder()
         lr = _s((jsonio.read_json(lk) or {}).get('run')) if osp.exists(lk) else ''
         if lh or (lr and lr != prep_run):   # another run's prep ended: the next call starts this one
-            print(f"WAIT tidy prep {lh.get('run') if lh else prep_run} running: run the same command again")
+            print(f"WAIT learny prep {lh.get('run') if lh else prep_run} running: run the same command again")
             return 0
-        cli.stop(f'tidy prep {prep_run} ended without a result: run bossy.py tidy prep by hand (its error: bossy.py audit -Since 1h)', 1)
+        cli.stop(f'learny prep {prep_run} ended without a result: run bossy.py learny prep by hand (its error: bossy.py audit -Since 1h)', 1)
     t0 = util.now()
     since = retro_since()
-    win_days = util.fparam('tidy.windowDays')
+    win_days = util.fparam('learny.windowDays')
     frm = since if since > t0 - datetime.timedelta(days=win_days) else t0 - datetime.timedelta(days=win_days)
     if not dry_run and since > MIN:   # how far back this prep needs: the last retro's age
         try:
-            _add_obs('tidy.windowDays', (t0 - since).total_seconds() / 86400)
+            _add_obs('learny.windowDays', (t0 - since).total_seconds() / 86400)
         except Exception:
             pass
     steps = []
@@ -1656,7 +1656,7 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
     except Exception as ex:
         fg = [{'result': 'fail', 'sig': f'step grouping failed: {_cut(ex, 100)}', 'n': 0, 'kinds': '', 'roles': '', 'repos': '', 'example': '', 'action': 'kit fix item: outcomes.py step_failure_groups'}]
     work = len(new) + len(deny) + len(errs) + len(back) + lp + len(failed) + len([x for x in oc_new if x.startswith('cause ')]) + len(srs) + len(pend) + len([g for g in fg if g['result'] != 'wait' and g['n']])   # owner waits are no work
-    mn = util.fparam('tidy.judgeMinutes')
+    mn = util.fparam('learny.judgeMinutes')
     def hit(g):
         refs = f" refs {','.join(_s(r) for r in g['refs'])}" if g['refs'] else ''
         les = f" -> lesson ({_s(g['score'])}): {_cut(g['lesson'], 90)}" if g.get('lesson') else ''
@@ -1673,7 +1673,7 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
     def part(title, lines, cap=30, delta=False):   # delta: a section not cut at the last retro (repeats across digests)
         side[title] = [_s(x) for x in lines or []]
         d.extend(digest_part(title, side[title], prev.get(title) if delta else None, cap, file))
-    d.append(f"# tidy digest {t0.astimezone().strftime('%Y-%m-%d %H:%M')}")
+    d.append(f"# learny digest {t0.astimezone().strftime('%Y-%m-%d %H:%M')}")
     since_tx = f"never; logs from {frm.astimezone().strftime('%Y-%m-%d')}" if since == MIN else since.astimezone().strftime('%Y-%m-%d %H:%M')
     d.append(f'Since the last retro ({since_tx}): '
              f'{len(new)} signal(s), {len(deny)} guard block(s), {len(errs)} script error(s), {len(runs) + len(b_runs)} run(s) ({len(b_runs)} outside a workflow), {len(qa)} QA run(s).'
@@ -1723,7 +1723,7 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
         jsonio.write_atomic(re.sub(r'\.md$', '.json', file), _compact({'at': _stamp(t0), 'sections': side}))
     stamped = not work and not dry_run and not failed
     if stamped:   # nothing to judge
-        _capture(lambda: run_tidy('done', at=_stamp(t0)))
+        _capture(lambda: run_learny('done', at=_stamp(t0)))
     o = {'digest': file, 'at': _stamp(t0), 'work': work, 'groups': len([g for g in groups if g['n'] >= 2]), 'minutes': util._num(mn), 'stamped': stamped, 'parity': pn,
          'sec': round((util.now() - t0).total_seconds(), 1), 'steps': [f"{s['step']} {s['state']} {_s(s['sec'])}s" for s in steps],
          'behind': next((x for s in steps if s['step'] == 'live clone' for x in s['out'] if x.startswith('BEHIND')), '')}
@@ -1781,7 +1781,7 @@ def upkeep_due():
 
 
 def upkeep(dry_run=False):
-    """`bossy.py upkeep`: kit lint on the live clone -> <retros>/upkeep.json (tidy prep reads its count); it holds no lease or lane, so it
+    """`bossy.py upkeep`: kit lint on the live clone -> <retros>/upkeep.json (learny prep reads its count); it holds no lease or lane, so it
     runs while agents work (owner 2026-12-10)."""
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'lint', '--warn', '--no-flow'], timeout=600)   # param-ok: hang bound
     l = ((r.out or '') + (r.err or '')).splitlines()

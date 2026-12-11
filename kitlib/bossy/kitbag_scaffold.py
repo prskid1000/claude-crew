@@ -4,13 +4,13 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
   python -X utf8 kitlib/bossy/kitbag.py new agent|skill|workflow|rule|event|config-key <name> [--crew <agent>] [--skill <skill>]
   python -X utf8 kitlib/bossy/kitbag.py new adapter <kind> <name> · new adr <title>
   python -X utf8 kitlib/bossy/kitbag.py rename agent|skill|workflow|rule|event|config-key <old> <new> · remove <kind> <name>
-  python -X utf8 kitlib/bossy/kitbag.py bundle [--check]   # workflows/<name>.js from workflows/<name>/*.js; every workflow's shared section from workflows/_shared/prelude.js
+  python -X utf8 kitlib/bossy/kitbag.py bundle [--check]   # workflows/<name>.js from workflows/<name>/*.js; every workflow's shared section from workflows/_shared/prelude.js; an alias from its target
   python -X utf8 kitlib/bossy/kitbag.py refs --dry-run [--ref <rev,...>]|--apply [--root <repo>] [--path <f,...>] [--map <json>] [--json]   # kitlib/bossy/py-port-map.json; lint REF-LEGACY
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L26-77 helpers · L79-248 new · L250-269 shared · L271-390 rename · L392-449 remove · L452-515 bundle · L517-699 refs ·
-  L702-832 port lint (audit S6)
+Sections: L26-77 helpers · L79-248 new · L250-269 shared · L271-390 rename · L392-449 remove · L452-540 bundle · L542-724 refs ·
+  L727-857 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
@@ -487,31 +487,56 @@ def bundle_text(kit, rel, srcs):
     out = fixed if fixed and (srcs or probs) else text   # a one-file workflow's valid start-only map stays (pre-commit upgrades it)
     return out.replace('\n', '\r\n') if '\r\n' in raw[0] else out
 
+def workflow_aliases(kit):
+    """{workflows/<old>.js: workflows/<name>.js} from _manifest.workflows.<name>.aliases (an owner-kept old name, never routed)."""
+    wf = (manifest(kit) or {}).get('workflows') or {}
+    return {f'workflows/{a}.js': f'workflows/{w}.js' for w, m in wf.items() for a in (m or {}).get('aliases') or []}
+
+def alias_text(kit, rel, target):
+    """An alias: its target's text under the old name and a short meta (one routed entry); the same code, so the old path runs it."""
+    text = read(osp.join(kit, target), raw=True)
+    old, new = osp.basename(rel)[:-3], osp.basename(target)[:-3]
+    head, sep, body = text.partition('\n}\n')
+    head = re.sub(r"(?m)^ name: '[^']*',$", f" name: '{old}',", head, count=1)
+    head = re.sub(r"(?m)^ description: '.*',$", f" description: 'Old name of /{new}: the same run (kitbag.py bundle copies {target})',", head, count=1)
+    head = re.sub(r"(?m)^ whenToUse: '.*',$", f" whenToUse: 'Only a caller of the old name /{old}; else /{new}',", head, count=1)
+    probs, fixed = sec_check(rel, head + sep + body)
+    return fixed if probs and fixed else head + sep + body
+
 def bundle_stale(kit, files=None):
-    """[(bundle, why)] whose text is not what its sources (and the shared helpers) make."""
+    """[(bundle, why)] whose text is not what its sources (and the shared helpers) make; an alias: not its target's copy."""
     sp = osp.join(kit, SHARED)
     n = len(SHARED_MARKS.findall(read(sp, raw=True))) if osp.isfile(sp) else 1
     out = [] if n == 1 else [(SHARED, f'holds {n} `// ---- ` section markers: exactly one, its first line')]
+    als = workflow_aliases(kit)
     for rel, srcs in bundle_sources(kit, files).items():
         have = read(osp.join(kit, rel), raw=True) if osp.isfile(osp.join(kit, rel)) else None
-        if have != bundle_text(kit, rel, srcs):
+        if rel not in als and have != bundle_text(kit, rel, srcs):
             out.append((rel, 'missing' if have is None else f'differs from its {len(srcs)} sources' if srcs else f'its shared section differs from {SHARED}'))
+    for rel, target in als.items():
+        have = read(osp.join(kit, rel), raw=True) if osp.isfile(osp.join(kit, rel)) else None
+        if osp.isfile(osp.join(kit, target)) and have != alias_text(kit, rel, target):
+            out.append((rel, 'missing' if have is None else f'differs from its target {target}'))
     return out
 
 def cmd_bundle(a):
-    """bundle [--check]: write each workflows/<name>.js from workflows/<name>/*.js; --check only lists stale ones (exit 1)."""
+    """bundle [--check]: write each workflows/<name>.js from workflows/<name>/*.js, then each alias (_manifest.workflows.<name>.aliases) from
+    its target; --check only lists stale ones (exit 1)."""
     kit = KIT_DIR
     if '--check' in a:
         stale = bundle_stale(kit)
         for rel, why in stale:
             print(f'STALE {rel}: {why} -> kitbag.py bundle')
         return 1 if stale else 0
-    for rel, srcs in bundle_sources(kit).items():
-        text, p = bundle_text(kit, rel, srcs), osp.join(kit, rel)
+    als = workflow_aliases(kit)
+    for rel, srcs in [(r, s) for r, s in bundle_sources(kit).items() if r not in als] + [(r, None) for r in als]:   # aliases after their targets
+        if srcs is None and not osp.isfile(osp.join(kit, als[rel])):
+            continue
+        text, p = bundle_text(kit, rel, srcs) if srcs is not None else alias_text(kit, rel, als[rel]), osp.join(kit, rel)
         if not osp.isfile(p) or read(p, raw=True) != text:
             with open(p, 'w', encoding='utf-8', newline='') as fh:
                 fh.write(text)
-            print(f'bundled {rel} from {len(srcs)} sources' if srcs else f'refilled the shared section of {rel}')
+            print(f'copied {als[rel]} to its alias {rel}' if srcs is None else f'bundled {rel} from {len(srcs)} sources' if srcs else f'refilled the shared section of {rel}')
     return 0
 
 # ---- refs: the Python port's reference map (kitlib/bossy/py-port-map.json): rewrite old launchers and script paths

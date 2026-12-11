@@ -3270,7 +3270,7 @@
  },
  "retro": {
   "kind": "retro",
-  "doc": "The /tidy retro (kit report): what the judge applied, proposed and rejected. Writer: devtools.py render retro <spec.json>.",
+  "doc": "The /learny retro (kit report): what the judge applied, proposed and rejected. Writer: devtools.py render retro <spec.json>.",
   "title": "Retro {{date}}",
   "end": "\n",
   "fields": {

@@ -1,12 +1,12 @@
 ---
 name: bossy
-description: "Load when: you are the main session routed here: launching or supervising /buildy, /testy or /tidy, a coordinator event (workflow finished, supervise flag, stopped agents, decision, a person's deploy <env>, QA results, SessionStart kit line, a restart), or a kit change. Not when: you are a crew agent (devy -> crafty, checky -> pokey); one small change -> crafty, directly."
+description: "Load when: you are the main session routed here: launching or supervising /buildy, /testy or /learny, a coordinator event (workflow finished, supervise flag, stopped agents, decision, a person's deploy <env>, QA results, SessionStart kit line, a restart), or a kit change. Not when: you are a crew agent (devy -> crafty, checky -> pokey); one small change -> crafty, directly."
 ---
 
 **Load when** (all hold): the main session; the router matched a coordinator, dev-flow, test-only, deploy or kit row.
 **Not when:** you are `devy` -> `crafty`; `checky` -> `pokey`; `revy` / `kitty` -> their agent steps; one small change ->
 `crafty`.
-**Hands off to:** `/buildy` (spawns `devy` + `revy`), `/testy` (spawns `checky` lead / test / verify), `/tidy`
+**Hands off to:** `/buildy` (spawns `devy` + `revy`), `/testy` (`checky` lead / test / verify), `/learny`
 (`kitty`), `kitty` (parallel, disjoint `-Area`s; audit / setup alone), the owner (decisions, debates).
 **Files** (each only at its step or event row):
 
@@ -78,7 +78,7 @@ Only these dev paths need you (`workflows/buildy.js` handles the rest):
 | E7 | A workflow finished (notification) | `launch -Done -RunId <id>`; `report -Run <id>`; `next` (budget stop, batch, refusal; `spikeOpen`: answer its questions first) -> launch it; `afterMerge.next` once its `waitFor` merged; MR states from report; open findings -> follow-up wave; `deployBatch` waits for a person (E5); test data the run left -> `datay` kind cleanup; then E10 |
 | E8 | The owner changes a rule or scope mid-run | `briefy` kind rule-change: appends to brief AND contracts file (QA: `lead-notes.md`), `board msg` each agent it touches; they read new lines before each push / check |
 | E9 | The owner asks for something destructive while runs go on | do it yourself after they finish |
-| E10 | A run finished or stopped (pause, `launch -Done`: their signals are recorded then), supervise says "retro due", or signals piled up | launch /tidy yourself, no owner ask, once no other workflow of this session runs (one retro covers several runs); its proposals are kit to-do items (supervise spawns a kitty) |
+| E10 | A run finished or stopped (pause, `launch -Done`: their signals are recorded then), supervise says "retro due", or signals piled up | launch /learny, no owner ask, once no other workflow of this session runs (one retro covers several runs); its proposals are kit to-do items (supervise spawns a kitty) |
 | E11 | HEAL: guard block wrong, script crash, workaround, kit friction | spawn `kitty` (kind fix; K1-K3) |
 | E12 | LEARN: something cost time, failed or surprised you | `bossy.py learn -Skill <s> -Kind <kind> -Text "<what + fix>"`; 2x -> note (`kitbag.py note save "<when> -> <do>" --role <s> --why "<cost>"`); 3x -> script check / default |
 | E13 | SessionStart kit line (git state, gates, lint, stopped runs, retro/audit due) | stopped runs -> E3 + E1; uncommitted -> commit + push; behind -> `git pull --rebase` when idle; audit due -> spawn ONE `kitty` (kind audit); pulls live clone when idle, relays ASK list |
@@ -88,7 +88,7 @@ Only these dev paths need you (`workflows/buildy.js` handles the rest):
 ## Change the kit (HEAL and extending)
 - K1. Spawn ONE `kitty` (`subagent_type: 'kitty'`, kind build / fix / docs / audit / setup / env / recover) with the change or the
   friction in the owner's words; kinds fix / docs / env / retro pass `model: 'sonnet'`; a supervise `model override`
-  line: that model on every spawn and tidy `args.model`. It works in its own kit worktree (never the
+  line: that model on every spawn and learny `args.model`. It works in its own kit worktree (never the
   live clone), keeps the kit generic (org values in `kit.local.json`), prefers a script check over a rule; its run id
   (HANDOFF: pass it on). A queued kit item (`- [ ]` in `work/agents/kitty/kit-*.md`) = a kitty spawned now or live.
 - K2. Its checks and `revy` (kind kit) on the diff: kitty step 8.

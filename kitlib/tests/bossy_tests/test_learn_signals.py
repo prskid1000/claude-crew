@@ -1,4 +1,4 @@
-"""learn -Fixed -Ref (bossy.lib.learn): marks signals fixed, tidy prep lists the unfixed friction / failure rest; a fixed text seen again is a regression.
+"""learn -Fixed -Ref (bossy.lib.learn): marks signals fixed, learny prep lists the unfixed friction / failure rest; a fixed text seen again is a regression.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area learn-signals. Exit codes: pytest's (0 pass, 1 a test failed)."""
 
 
@@ -21,7 +21,7 @@ def test_fixed_ref_marks_signals_and_tidy_lists_the_rest(kit_env):
     assert len(learn._signals(f)) == len(sig) + 1
     assert learn.learn(skill='kitty', fixed='wt lease crashed', ref='def456') == 0   # the exact text wins over the longer one
     assert [s['text'] for s in learn._signals(f)[-1:]] == ['wt lease crashed']
-    # retro due: a few signals are not enough alone; retro.dueSteps failed steps or a finished run with one are
+    # retro due: a few signals are not enough alone; learny.dueSteps failed steps or a finished run with one are
     st = lambda n: [{'steps': [{'result': 'fail', 'at': '2026-12-05T10:00'}] * n}]
     assert outcomes.retro_due(runs=st(9)) is None and outcomes.retro_due(run_finished=True, runs=[])
     assert '10 failed step(s)' in outcomes.retro_due(runs=st(10))

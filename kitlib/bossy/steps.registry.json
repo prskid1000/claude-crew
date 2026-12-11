@@ -18,7 +18,7 @@
    ["plan.*", "dev", ""], ["scope.*", "dev", ""], ["prior.*", "dev", ""], ["merge.*", "dev", ""], ["check.*", "dev", ""], ["sync.*", "dev", ""],
    ["gate.*", "machine", ""], ["localEnv.*", "machine", ""], ["pool.*", "machine", ""], ["writes.*", "machine", ""], ["storage.*", "machine", ""], ["cleanup.*", "machine", ""],
    ["net.*", "machine", ""], ["idle.*", "machine", ""], ["proc.*", "machine", ""], ["runtimeProbe.*", "machine", ""],
-   ["supervise.*", "kit", ""], ["dashboard.*", "kit", ""], ["usage.*", "kit", ""], ["guard.*", "kit", ""], ["tidy.*", "kit", ""], ["retro.*", "kit", ""], ["learn.*", "kit", ""], ["notes.*", "kit", "limit"], ["audit.*", "kit", ""],
+   ["supervise.*", "kit", ""], ["dashboard.*", "kit", ""], ["usage.*", "kit", ""], ["guard.*", "kit", ""], ["learny.*", "kit", ""], ["learn.*", "kit", ""], ["notes.*", "kit", "limit"], ["audit.*", "kit", ""],
    ["kitAudit.*", "kit", ""], ["decide.*", "kit", ""], ["scriptFaults.*", "kit", ""], ["outcomes.*", "kit", ""], ["similarity.*", "kit", ""], ["launch.*", "kit", ""], ["board.*", "kit", ""], ["setup", "kit", "policy"],
    ["setup.*", "kit", ""], ["kitTests.*", "kit", ""], ["lint.*", "kit", ""], ["tests.*", "kit", ""], ["tools.*", "kit", "policy"], ["logs.*", "kit", ""], ["log.*", "kit", ""], ["poll.*", "kit", ""],
    ["uiCheck.*", "kit", ""], ["flow.*", "kit", ""], ["api.*", "kit", ""], ["params.*", "kit", "policy"], ["memory.*", "kit", "flag"], ["settings.*", "kit", ""],

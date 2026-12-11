@@ -185,7 +185,7 @@ def train_hold(rt=None):
             os.remove(f)
 
 
-# ---- show and prune: the dashboard tile, board show lines, /tidy (supervise cleanup)
+# ---- show and prune: the dashboard tile, board show lines, /learny (supervise cleanup)
 def status(rt=None):
     """{max, used, queued, rows: [{slot, kind, holder, branch, tree, ageMin, graceLeft}]} for the dashboard and board show."""
     rt = rt or root()
@@ -224,7 +224,7 @@ LEGACY_IDLE_H = 6   # the old per-worker pools (<i>-kit claims, kit-test-git) of
 
 
 def prune(gone, rt=None, dry_run=False):
-    """/tidy (supervise cleanup): an unleased slot whose checkout is broken goes (its next lease rebuilds it), so do slots past
+    """/learny (supervise cleanup): an unleased slot whose checkout is broken goes (its next lease rebuilds it), so do slots past
     kitTests.slots and idle leftovers of the old per-worker pools. gone(path, why) is cleanup's remover (it honours dry_run);
     pool.lock is held only to move a condemned slot aside (<n>.dead), never during git or a delete."""
     rt = rt or root()

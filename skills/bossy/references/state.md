@@ -43,7 +43,7 @@ line; the last checked), text; v0 = no schemaVersion yet.
 | `param-state` | `_kit.params` | `json v0: byKey` | keep (raw obs 14 d, hourly sketches 90 d) |
 | `params-changes` | `kitlog` (`Write-KitParamChange`) | `jsonl v0: at key ctx` | keep (append-only) |
 | `logs-summary` | `kitlog` (`Invoke-KitLogTrim`) | `jsonl v0: at stream period n` | keep |
-| `outcomes` | `kitlog` (`lib/outcomes.py`: supervise, `tidy prep`) | `jsonl v0: at task stage` | keep (append-only) |
+| `outcomes` | `kitlog` (`lib/outcomes.py`: supervise, `learny prep`) | `jsonl v0: at task stage` | keep (append-only) |
 | `standing-rules` | `bossy.py decide rules`, `decide answer` (its ask) | `json v1: rules` | keep (approved ones -> `rules/standing-rules.local.md`) |
 | `forgotten` | `kitbag.py forget` | `text v0` | `forget --purge` |
 | `naming` | `kitbag.py naming` | `json v1` | keep |
@@ -63,7 +63,7 @@ line; the last checked), text; v0 = no schemaVersion yet.
 | `leases` | `kitlog` | `jsonl v0: at event kind` | keep, capped |
 | `outbox` | tracker writes | `jsonl v0: at` | until replayed |
 | `audit` | `kitlog` streams | `text v0` | 30 d |
-| `last-retro` | `bossy.py tidy done` | `text v0` | keep |
+| `last-retro` | `bossy.py learny done` | `text v0` | keep |
 | `last-kitty-audit` | `kitbag.py audit stamp` | `text v0` | keep |
 | `pauses` | `bossy.py pause / resume` | `dir v1: at run state` | keep |
 | `programs` | `bossy.py program` | `dir v1: updated` | keep |

@@ -9,7 +9,7 @@ const meta = {
   { title: 'Review', detail: 'a revy per devy (+ datay on migrations) while CI runs' },
   { title: 'Fix', detail: 'fix round (blocking, CI) + local tests; re-review, else a decide ask; ordered merge, tracker' },
   { title: 'Deploy', detail: 'merged work joins the deploy batch; a person says deploy <env>' },
-  { title: 'Learn', detail: 'signals from this wave, cleanup (/tidy makes lessons)' },
+  { title: 'Learn', detail: 'signals from this wave, cleanup (/learny makes lessons)' },
  ],
 }
 

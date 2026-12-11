@@ -1,6 +1,6 @@
 ---
 name: steppy
-description: "Step runner: does one mechanical workflow step exactly as written (a kit command, a launch record, a file append) and returns its output verbatim. Spawned by /buildy, /testy and /tidy for a `STEP:` prompt only (never routed, never by hand). Precondition: a prompt that starts with `STEP:`. Not for: work that needs judgement, code, a review or the kit (devy, revy, kitty)."
+description: "Step runner: does one mechanical workflow step exactly as written (a kit command, a launch record, a file append) and returns its output verbatim. Spawned by /buildy, /testy and /learny for a `STEP:` prompt only (never routed or by hand). Precondition: a prompt that starts with `STEP:`. Not for: work that needs judgement, code, a review or the kit (devy, revy, kitty)."
 tools: Read, Write, Bash, ToolSearch
 model: haiku
 omitClaudeMd: true

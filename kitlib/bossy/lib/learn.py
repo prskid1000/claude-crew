@@ -50,7 +50,7 @@ def _stats(f):
 
 
 def fix_signals(f, skill, words, ref):
-    """learn -Skill <s> -Fixed <text> -Ref <sha>: a retired row for the one open signal of <s> matching <text> (tidy prep: kit-fixed; seen later: regression)."""
+    """learn -Skill <s> -Fixed <text> -Ref <sha>: a retired row for the one open signal of <s> matching <text> (learny prep: kit-fixed; seen later: regression)."""
     if not skill:
         print('need -Skill <skill> with -Fixed <text> -Ref <sha>')
         return 2

@@ -9,17 +9,17 @@ Add, rename or remove a part with the scaffold (`kitbag.py new | rename | remove
 manifest, Router / Events rows, test stub; lint TODO-STUB refuses unfilled ones); then `tools --write`, lint 0, tests. A
 vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects it.
 - **Registry** [MANIFEST, OLD-NAME]: `_manifest` holds every agent, skill, workflow, Router / Events row and cap; doc tables,
-  Character blocks and tools lines are generated from it; `renamed` lists old names (no aliases). New step label / kind
+  Character blocks and tools lines are generated from it; `renamed` lists old names (owner-kept: `aliases`). New step label / kind
   [RUNON]: `workflows.<w>.units`.
 - **Parity** [PARITY] (owner 2026-11-24; Claude Code only, 2026-11-27): a kit feature works on every adapter of its family
   (native, or a documented fallback, same outcome); done once `kitbag.py parity` passes. `parity.json`: new verb in
   `verbs` / `fallback`; gaps only `n/a: <doc link> <why>`. `kitbag.py new adapter <kind> <name>` (`command`: a CLI per verb).
 - **Renames**: no forwarders or old-name stand-ins; outside callers of a renamed path or name (settings, scheduled tasks,
-  notes, local files) get the exact edit as a coordinator step in the report.
+  notes, local files) get the exact edit as a report coordinator step.
 - **Formats** [SCHEMA, AGENT-TYPE]: SKILL.md and subagent front matter + the Character shape, JSON-Schema checked; every
   workflow `agent()` names a crew agentType.
 - **Versions**: SemVer from Conventional Commits (`kitbag.py release`).
-- Every addition: front matter, reach edge, flow node, docs row (lint refuses half-added ones).
+- Every addition: front matter, reach edge, flow node, docs row (lint refuses half-added).
 
 ## Hard rules
 - **Doc and plumbing file caps** (`_manifest.caps`) [FILE-CAP, PLUMBING-CAP]: docs = tracked `.md` files; plumbing =

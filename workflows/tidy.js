@@ -1,10 +1,10 @@
 export const meta = {
  name: 'tidy',
- description: 'Kit retro by kitty (kind retro): one script step (bossy.py tidy prep: live-clone lag + pull when idle, digest of signals, task outcomes, guard blocks, script errors, builds, runs, the sweep lint count, standing-rule asks; only lines changed since the last judged digest), then one kitty judges the digest: lessons, rule edits, fixes through the land train, proposals as kit to-do items',
- whenToUse: 'A /buildy or /testy finished (any outcome), the session-start nudge says signals piled up, or the owner asks for a kit retrospective',
+ description: 'Old name of /learny: the same run (kitbag.py bundle copies workflows/learny.js)',
+ whenToUse: 'Only a caller of the old name /tidy; else /learny',
  phases: [
-  { title: 'Prep', detail: 'one STEP: launch record + bossy.py tidy prep (no LLM work)' },
-  { title: 'Judge', detail: 'one kitty: lesson wording, rule edits, script proposals, retro report, tidy done' },
+  { title: 'Prep', detail: 'one STEP: launch record + bossy.py learny prep (no LLM work)' },
+  { title: 'Judge', detail: 'one kitty: lesson wording, rule edits, script proposals, retro report, learny done' },
  ],
 }
 
@@ -56,7 +56,7 @@ const UNFILLED = /\s-(Task|Run|Agent|Item|Id|Mrs)\s+'?<[^>\s]/, unfilled = (cmd,
 } */
 const A = (() => { try { return (typeof args === 'string' ? JSON.parse(args) : args) || {} } catch { throw new Error('args: not JSON; pass an object with the keys above (or none)') } })()
 const badArgs = Object.keys(A).filter((k) => !['kitDir', 'runtimeDir', 'mandate', 'model'].includes(k))   // refused, never dropped
-if (badArgs.length) throw new Error(`tidy.js args refused: unknown ${badArgs.join(', ')}`)
+if (badArgs.length) throw new Error(`learny.js args refused: unknown ${badArgs.join(', ')}`)
 const C = (A.kitDir || '.claude').replace(/[\\/]+$/, '')
 const RT = (A.runtimeDir || `${C}/.runtime`).replace(/[\\/]+$/, '')
 // kit paths by name: the same names and values as kitlib/crafty/kit.example.json _paths (kit-lint RUNTIME-MAP keeps them equal)
@@ -65,28 +65,28 @@ const rp = (n) => (n in KP.durable ? `${C}/.state/${KP.durable[n]}` : `${RT}/${K
 // ---- prep: the launch record (a resume needs the args byte-exact) + the script step
 const PATHS = (/^([A-Za-z]:|[\\/])/.test(C) ? '' : '\nKit paths below are relative to the workspace root (where this session started); make them absolute.') +
  '\nKit commands run in Bash as written.'
-const AJ = JSON.stringify(A), AF = `${rp('launches')}/args-tidy-tidy.json`
+const AJ = JSON.stringify(A), AF = `${rp('launches')}/args-learny.json`
 const STEP = { type: 'object', properties: { ok: { type: 'boolean' }, record: { type: 'string' }, prep: { type: 'string' }, run: { type: 'string' } }, required: ['ok', 'record', 'prep', 'run'] }
 MODELS.step = A.model || 'haiku'   // a local runOn step (onLocal)
 const agentOn = async (p, o) => { const lr = await onLocal(p, o); return lr && typeof lr === 'object' ? lr : agent(lr ? `${lr}\n${p}` : p, o) }
 phase('Prep')
-let P = null, RUN = 'tidy'   // N3 run id from the prep step (legacy: 'tidy')
+let P = null, RUN = 'learny'   // N3 run id from the prep step (an old tidy-<n> run resumes as is)
 for (const [label, model] of [['prep', A.model || 'haiku'], ['prep-retry', A.model || 'sonnet']]) {
- const r = await agent(`STEP: record this workflow's launch args, then run the tidy script step. Do exactly this, nothing else:${PATHS}
+ const r = await agent(`STEP: record this workflow's launch args, then run the script step. Do exactly this, nothing else:${PATHS}
 1. Write the line between the markers to ${AF} with the Write tool, byte for byte (one line of JSON; no markers, nothing added):
 <<<ARGS
 ${AJ}
 ARGS>>>
-2. run = the line python -X utf8 ${C}/kitlib/bossy/kitbag.py naming next name tidy prints (tidy; a tie tidy-2). Run in Bash: python -X utf8 ${C}/kitlib/bossy/bossy.py launch -Self -Script tidy.js -Run '<run>' -ArgsFile '${AF}' -Fnv ${fnv(AJ)} -Canon ${fnv(canon(A).sort().join('\n'))} -Plan 'step/${A.model || 'haiku'}:1,kitty/:1'
+2. run = the line python -X utf8 ${C}/kitlib/bossy/kitbag.py naming next name learny prints. Run in Bash: python -X utf8 ${C}/kitlib/bossy/bossy.py launch -Self -Script learny.js -Run '<run>' -ArgsFile '${AF}' -Fnv ${fnv(AJ)} -Canon ${fnv(canon(A).sort().join('\n'))} -Plan 'step/${A.model || 'haiku'}:1,kitty/:1'
  (MISMATCH = the file differs: write it again once, re-run.) record = its full output.
-3. Run in Bash, foreground, default timeout: python -X utf8 ${C}/kitlib/bossy/bossy.py tidy prep -Json -Detach -Run '<run>'
+3. Run in Bash, foreground, default timeout: python -X utf8 ${C}/kitlib/bossy/bossy.py learny prep -Json -Detach -Run '<run>'
  It returns within 90 s; while it prints WAIT, run the same command again (up to 8 times).
  prep = its last output line (one line of JSON), verbatim.
 Return ok=true when step 3 printed the JSON line.`, { label, phase: 'Prep', schema: STEP, agentType: 'steppy', ...(label !== 'prep' && { agentType: 'kitty' }), model, effort: 'low' }).catch((e) => log(`${label}: ${String(e.message || e).slice(0, 200)}`))   // a throw (no steppy here): the kitty retry runs
- try { P = JSON.parse((r && r.prep) || ''); RUN = /^tidy(?:-[a-z0-9]+)*$/.test(r.run) ? r.run : 'tidy'; const cf = jl('CONFIG', r.record) || {}; RUNON = cf.runOn || RUNON; if (Number.isFinite(cf.relaunchTries)) RELAUNCH = Math.max(0, Math.min(5, Math.round(cf.relaunchTries))); break } catch (e) { P = null }
+ try { P = JSON.parse((r && r.prep) || ''); RUN = /^(?:learny|tidy)(?:-[a-z0-9]+)*$/.test(r.run) ? r.run : 'learny'; const cf = jl('CONFIG', r.record) || {}; RUNON = cf.runOn || RUNON; if (Number.isFinite(cf.relaunchTries)) RELAUNCH = Math.max(0, Math.min(5, Math.round(cf.relaunchTries))); break } catch (e) { P = null }
 }
-if (!P) return { applied: [], proposedForApproval: [], rejected: [], report: 'tidy prep failed twice: run bossy.py tidy prep by hand' }
-log(`tidy prep: ${P.work} item(s), ${P.groups} group(s) of 2+, ${P.sec} s: ${(P.steps || []).join(', ')}${P.behind ? `; live clone ${P.behind}` : ''}`)
+if (!P) return { applied: [], proposedForApproval: [], rejected: [], report: 'learny prep failed twice: run bossy.py learny prep by hand' }
+log(`learny prep: ${P.work} item(s), ${P.groups} group(s) of 2+, ${P.sec} s: ${(P.steps || []).join(', ')}${P.behind ? `; live clone ${P.behind}` : ''}`)
 const PN = [].concat(P.parity || []).map((c) => `parity next: ${c}`)   // script-ranked (kitbag.py parity next); a parity kitty closes them
 if (!P.work) return { applied: [], proposedForApproval: PN, rejected: [], report: P.digest, stamped: P.stamped }
 
@@ -120,7 +120,7 @@ Time box: ${P.minutes || 3} min. Read ${P.digest} (nothing else unless a line ne
  [{ "proposal", "edit" }], "rejected": [{ "signal", "why" }], "lint" } (ids, paths, commands in backticks), then python -X utf8
  ${C}/kitlib/crafty/devtools.py render retro retro.json ${rp('retros')}/${RUN}.md. Each proposal is also a kit to-do item (a kitty kind fix ships it): python -X utf8 ${C}/kitlib/bossy/kitbag.py state todo add ${rp('agents')}/kitty/kit-${RUN}.md ${RUN}-p<n> "<proposal, no ·>" <file:line or signal ref>.
 5. python -X utf8 W/kitlib/bossy/kitbag.py lint: fix what your edits broke; list the rest in the report. Ship W by the land train: python -X utf8 ${C}/kitlib/crafty/crafty.py wt commit -Dir W; python -X utf8 W/kitlib/tests/kit_tests.py once on that HEAD (no --area); python -X utf8 ${C}/kitlib/bossy/bossy.py land board -Agent ID -Session S -Dir W. BOARDED: never touch W again; add the to-do item ${RUN}-land "land kit/${RUN} (boarded <sha>); BOUNCED -> fix, board again" kit/${RUN}. LAND NOT READY: in the report, never into ${C}.
-6. python -X utf8 ${C}/kitlib/bossy/bossy.py tidy done -At '${P.at}' (marks these signals reviewed); python -X utf8 ${C}/kitlib/bossy/bossy.py board leave -Session S.
+6. python -X utf8 ${C}/kitlib/bossy/bossy.py learny done -At '${P.at}' (marks these signals reviewed); python -X utf8 ${C}/kitlib/bossy/bossy.py board leave -Session S.
 Return the lists and the report path.`
 // hollow: nothing listed and no report path, or pending words; a relaunch never makes a second worktree, edit or push
 const hollow = (r) => !!r && ['applied', 'proposedForApproval', 'rejected'].every((k) => !(r[k] || []).length) && (!/\.md$/.test(String(r.report || '').trim()) || PENDING.test(JSON.stringify(r)))

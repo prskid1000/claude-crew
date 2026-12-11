@@ -9,7 +9,7 @@ export const meta = {
   { title: 'Review', detail: 'a revy per devy (+ datay on migrations) while CI runs' },
   { title: 'Fix', detail: 'fix round (blocking, CI) + local tests; re-review, else a decide ask; ordered merge, tracker' },
   { title: 'Deploy', detail: 'merged work joins the deploy batch; a person says deploy <env>' },
-  { title: 'Learn', detail: 'signals from this wave, cleanup (/tidy makes lessons)' },
+  { title: 'Learn', detail: 'signals from this wave, cleanup (/learny makes lessons)' },
  ],
 }
 
@@ -909,9 +909,9 @@ else if (shipped.length) {
   : `DEPLOY BATCH: ${shipped.length} MR(s) merged; they wait for a person's "deploy <env>" (nobody asks)`)
 }
 
-// ---- learn: signals for /tidy
+// ---- learn: signals for /learny
 phase('Learn')
-const retroDue = (o) => { log('RETRO DUE: run /tidy once no other workflow of this session runs'); return { ...o, retroDue: true } }
+const retroDue = (o) => { log('RETRO DUE: run /learny once no other workflow of this session runs'); return { ...o, retroDue: true } }
 const eventful = out.some((x) => x.error || x.blocked || x.fixed !== undefined || cnt(x.findings) || (x.report && x.report.deferred.length)) || outcome.openFindings.length > 0 || decisions.length > 0 || envFixes.length > 0
 if (LEARN === false || (LEARN === 'auto' && !eventful)) {
  await runStep(`python -X utf8 ${ORCH} cleanup -Quiet -WorktreeIdleHours 0`, 'cleanup', 'Learn')

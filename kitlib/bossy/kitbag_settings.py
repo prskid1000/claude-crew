@@ -3,7 +3,7 @@ settings one", facets and a control per type).
 
   python -X utf8 kitlib/bossy/kitbag.py settings list [--where <facet>=<v>,<v>]... [--q "<words>"] [--group <g>] [--changed] [--kind <k>] [--repo <r>] [--json]
   python -X utf8 kitlib/bossy/kitbag.py settings facets [--json]   # counts per facet; dead (unread params) and duplicate (two registries) candidates
-  python -X utf8 kitlib/bossy/kitbag.py settings stale [--json]   # kit-tuned keys untouched 30+ d by cause (tidy prep: one digest line + sidecar)
+  python -X utf8 kitlib/bossy/kitbag.py settings stale [--json]   # kit-tuned keys untouched 30+ d by cause (learny prep: one digest line + sidecar)
   python -X utf8 kitlib/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json]   # each layer's value and the winner (any config key)
   python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED, SET-NEEDS, SET-FEATURE, SET-DEFAULT, SET-UNIT, NAME-LEGACY, NAME-DUP-HELPER (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
   python -X utf8 kitlib/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--level user|machine|org|project|kit] [--decision <id>] [--why "<text>"]
@@ -775,7 +775,7 @@ def renamed_keys(kit=None):
     return (load_json(osp.join(kit or KIT_DIR, PARAMS_JSON))[0] or {}).get('_renamed') or {}
 
 
-# ---- lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time"): /tidy prep proposes, the retro kitty applies
+# ---- lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time"): /learny prep proposes, the retro kitty applies
 UNIT_WORDS = {'every', 'minutes', 'minute', 'hours', 'days', 'sec', 'seconds', 'ms', 'gb', 'mb', 'max', 'min', 'count'}   # shared units are no kinship
 
 
@@ -829,7 +829,7 @@ def lifecycle(kit=None, now=None):
     return lifecycle_pick(cat, readers, sets, set(last_changes()), first, now or datetime.datetime.now(datetime.timezone.utc), months)
 
 
-# plan P6 (tidy prep, pure script): a kit-tuned key collecting, never learned or untouched 30+ days -> one cause; fix: kitty to-do
+# plan P6 (learny prep, pure script): a kit-tuned key collecting, never learned or untouched 30+ days -> one cause; fix: kitty to-do
 STALE_CAUSES = {'nosrc': ('no data source', 'wire a source: params.add_obs at the code that measures it'),
                 'norun': ('code path never runs', ''),   # a path this machine never takes (no such build): no fix
                 'learner': ('learner errors or small sample', 'fix the learner or its sample (bossy.py param show)'),
@@ -1522,7 +1522,7 @@ def cmd_settings(argv):
                         + [f'inline {k}: never set or changed over the window -> a constant at its reader' for k in lc['inline'][:30]]
                         + ([f'... {len(lc["inline"]) - 30} more inline (--json)'] if len(lc['inline']) > 30 else [])))
         return 0
-    if verb == 'stale':   # tidy prep: --json; by hand: one count line per cause
+    if verb == 'stale':   # learny prep: --json; by hand: one count line per cause
         st = stale()
         print(json.dumps({'causes': st, 'labels': STALE_CAUSES}) if '--json' in rest else '\n'.join(f'{STALE_CAUSES[c][0]}: {len(k)}' for c, k in st.items()))
         return 0

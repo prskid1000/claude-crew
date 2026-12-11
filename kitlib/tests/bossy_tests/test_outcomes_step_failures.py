@@ -1,4 +1,4 @@
-"""Failed / stopped / waited workflow steps grouped by type for the tidy prep digest (bossy/lib/outcomes.py step_failure_groups),
+"""Failed / stopped / waited workflow steps grouped by type for the learny prep digest (bossy/lib/outcomes.py step_failure_groups),
 and which step results count as failed (bossy/lib/usage.py step_outcome, retried_ok).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area outcomes-step-failures. Exit codes: pytest's (0 pass, 1 a test failed)."""
 from bossy.lib import outcomes, usage

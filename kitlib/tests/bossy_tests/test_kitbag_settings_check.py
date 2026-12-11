@@ -305,7 +305,7 @@ def test_board_and_person_changed(monkeypatch, tmp_path):
                                          {'who': 'learner', 'person': {'who': 'cli'}})] == [False, False, False, True, True, True]   # a learner line after a person's: still changed
 
 
-# ---- plan P6: a kit-tuned key untouched 30+ days gets one cause (tidy prep: counts + sidecar + kitty to-do)
+# ---- plan P6: a kit-tuned key untouched 30+ days gets one cause (learny prep: counts + sidecar + kitty to-do)
 def test_stale_pick():
     import datetime as dt
     kit_import_path('bossy')

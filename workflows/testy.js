@@ -7,7 +7,7 @@ export const meta = {
   { title: 'Test', detail: 'one checky per guide; a pool per qa.lanes lane, one guide per device' },
   { title: 'Verify', detail: 'note audit, stronger retry, ENV-FIX (local items), re-test of every FAIL' },
   { title: 'Close', detail: 'report, tracker comment, result rule' },
-  { title: 'Learn', detail: 'signals for /tidy, cleanup' },
+  { title: 'Learn', detail: 'signals for /learny, cleanup' },
  ],
 }
 
@@ -711,11 +711,11 @@ await runStep(`${PY} ${Q} seat cleanup -RunDir '${R.runDir}'`, 'seat-logins', 'C
 await runStep(`${PY} ${ORCH} plan -Record -RunDir '${R.runDir}'`, 'plan-record', 'Close').catch(() => null)
 log('DONE: ' + all.map((r) => r.summary || (r.skipped ? `${r.code}: skipped (other worker)` : `${r.code}: ${r.error}`)).join(' | '))
 
-// ---- learn: signals for /tidy
+// ---- learn: signals for /learny
 // LEARN 'auto': only after something eventful; a clean run gets the cleanup
 phase('Learn')
 // every finished run ends with a retro (bossy E10)
-const retroDue = (results) => { log('RETRO DUE: run /tidy (bossy E10) once no other workflow of this session runs'); return { results, unpublished: results.filter((r) => r.unpublished || r.error).map((r) => r.code), envFixOpen: results.filter((r) => r.envFixOpen).map((r) => r.code), retroDue: true,
+const retroDue = (results) => { log('RETRO DUE: run /learny (bossy E10) once no other workflow of this session runs'); return { results, unpublished: results.filter((r) => r.unpublished || r.error).map((r) => r.code), envFixOpen: results.filter((r) => r.envFixOpen).map((r) => r.code), retroDue: true,
  budget: { cap: BUD.cap, estimate: BUD.estimate, spent: BUD.spent, stopped: BUD.stop, ...(PLANJ && { plan: { wallP50: PLANJ.wallP50, wallP90: PLANJ.wallP90, budgetMin: PLANJ.budgetMin, basis: PLANJ.basis } }), ...(CAPMIN && { minutes: BUD.min, capMinutes: CAPMIN, timeCapped: !!BUD.late }) }, ...(STOPPED.length + LATER.length ? { next: nextCall([...STOPPED, ...LATER]) } : {}) } }
 const eventful = all.some((r) => r.error || r.eventful)
 if (LEARN === false || (LEARN === 'auto' && !eventful)) {
@@ -723,7 +723,7 @@ if (LEARN === false || (LEARN === 'auto' && !eventful)) {
  log(`learn: skipped (${LEARN === false ? 'learn: false' : 'auto: clean run'}); cleanup ran`)
  return retroDue(all)
 }
-// signals only: /tidy (run after every finished run) turns them into lessons
+// signals only: /learny (run after every finished run) turns them into lessons
 const learned = await agent(`Kind retro (learn step, your agent file) for this /testy run: -Skill pokey unless another skill's; notable here too: NOT_TESTED causes, audit splits, verify "not reproduced" / "inconclusive"; then ${PY} ${ORCH} cleanup (kit leftovers only): say what it freed.${PATHS}
 Outcome (JSON):
 ${JSON.stringify(all).slice(0, 60000)}`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' })

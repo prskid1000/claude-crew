@@ -95,7 +95,7 @@ def pause_line(row, d):
     except OSError:
         ps = []
     run = str(row.get('run') or '')
-    kr = bool(re.match(r'^(kitty|tidy|kit)-', run))
+    kr = bool(re.match(r'^(kitty|learny|tidy|kit)-', run))
 
     def covers(p):
         if run in (p.get('released') or []):

@@ -46,7 +46,7 @@ One store: `kitbag.py note` (no harness auto-memory). One fact per file; the sam
 
 | Level | Lives in | Reaches |
 |---|---|---|
-| kit | `notes/` (a save on the live clone waits in `.state/notes/pending/` until /tidy folds it) | this public repo |
+| kit | `notes/` (a save on the live clone waits in `.state/notes/pending/` until /learny folds it) | this public repo |
 | org | `<kit>/org/notes/org/` | the private org repo only (`note push`) |
 | project | `<kit>/org/notes/project/<project>/` | the private org repo only |
 | user | `.state/notes/user/` | this machine only |
@@ -58,7 +58,7 @@ One store: `kitbag.py note` (no harness auto-memory). One fact per file; the sam
   capped at `notes.cap.start` tokens (2,500), highest rank first; `note why` shows what the cap cut.
 - **Save:** `note save "<fact>"`: `--replaces <id>` updates a fact, `--protect` keeps owner words from tidy and expiry; a
   duplicate bumps the old note; an org term at level kit, a secret, or a rule not from the owner is refused.
-- **Signals vs notes:** `bossy.py learn` logs a signal (friction, failure, win); /tidy turns repeats into a kit fix or a note
+- **Signals vs notes:** `bossy.py learn` logs a signal (friction, failure, win); /learny turns repeats into a kit fix or a note
   (kind `lesson`); `note retire` drops a fixed one, and its text saved again flags a regression.
 - Org and project notes never reach the public kit: `--level kit` refuses an org term, and `kitbag.py lint --org-terms` checks it.
 
@@ -70,7 +70,7 @@ One store: `kitbag.py note` (no harness auto-memory). One fact per file; the sam
 | `agents/*.md` | one file per crew agent |
 | `skills/<skill>/` | a skill: `SKILL.md`, its scripts (`<skill>.py`, `lib/`, `adapters/`) and reference docs |
 | `kitlib/_kit/` | the shared Python library (config, paths, logs, leases, adapters) |
-| `workflows/*.js` | `/buildy`, `/testy`, `/tidy` |
+| `workflows/*.js` | `/buildy`, `/testy`, `/learny` |
 | `settings.json`, `.githooks/` | Claude Code hooks; git hooks |
 | `tests/` | the kit's own tests (`kitlib/tests/kit_tests.py`) |
 | `notes/`, `SETUP.md` | kit notes, one fact per file (`kitbag.py note`); machine and org setup |
@@ -110,7 +110,7 @@ Skills: `bossy` (coordinate), `crafty` (build and ship), `envy` (local env), `ph
 ## Events
 The coordinator handles each event by `skills/bossy/SKILL.md` "Events": a run launched (heartbeat), supervise flags (ACT /
 WATCH), stopped or crashed runs (`bossy.py pause -All`, `resume -All`), decisions (`decide ask`), `deploy <env>`, failed
-testing or a new bug (a bug-fix `/buildy`), a finished run (report, then `/tidy`), a rule change mid-run (`briefy`), kit
+testing or a new bug (a bug-fix `/buildy`), a finished run (report, then `/learny`), a rule change mid-run (`briefy`), kit
 friction (`kitty`), a new repo or stack, a recorded deploy (`watchy` windows).
 
 ## Polling

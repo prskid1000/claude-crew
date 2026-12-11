@@ -185,7 +185,7 @@ def report(*, run, session='', json_=False, detail=False, stopped=False):
     if not running:
         due = outcomes.retro_due(run_finished=True)
         if due:
-            print(f'ACT  retro due ({due}): /tidy (E10)')
+            print(f'ACT  retro due ({due}): /learny (E10)')
     return 0
 
 

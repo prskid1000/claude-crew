@@ -2,7 +2,7 @@
 Usage: python -X utf8 kitlib/bossy/kitbag.py note save|find|show|list|edit|bump|retire|promote|why|inject|fold|tidy|push|migrate|render (kitbag_note.py holds the CLI).
 Inputs: <kit>/notes/*.md (kit), <org>/notes/org/*.md (org) and <org>/notes/project/<p>/*.md (project) in the private org repo only (no org
 layer: <state>/notes/org/, <state>/notes/project/<p>/), <state>/notes/user/, <state>/notes/machine/ (never pushed),
-<state>/notes/pending/ (a kit note saved on the live clone, until /tidy folds it), <state>/notes/use.json (hits, last bump, last shown day).
+<state>/notes/pending/ (a kit note saved on the live clone, until /learny folds it), <state>/notes/use.json (hits, last bump, last shown day).
 Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.py inject_live, bossy health view + reset_seen (compact) + bound (the main session's role-bound always notes).
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
@@ -127,7 +127,7 @@ def winners(notes):
 
 
 def losers(top):
-    """Ids that lose an open contradiction (until /tidy or the owner resolves it only the winner loads): owner words, then reviewed, then newer."""
+    """Ids that lose an open contradiction (until /learny or the owner resolves it only the winner loads): owner words, then reviewed, then newer."""
     by, out = {n['id']: n for n in top}, set()
     key = lambda x: (str(x.get('source')).split(':')[0] == 'owner', x['status'] == 'ok', x['updated'], x['id'])
     for n in top:
@@ -616,7 +616,7 @@ def _locked_why(n, kit, by):
     if n['protect'] and by != 'owner':
         return f"REFUSED {n['level']}/{n['id']} is protected: only the owner changes it; ask with bossy.py decide ask"
     if n['level'] == 'kit' and not n['pending'] and not is_worktree(kit):
-        return (f"REFUSED kit/{n['id']} is a tracked kit note: it changes in a kit worktree (kitty, /tidy). Here: note bump {n['id']}, "
+        return (f"REFUSED kit/{n['id']} is a tracked kit note: it changes in a kit worktree (kitty, /learny). Here: note bump {n['id']}, "
                 f"or a note at a higher --level ({' | '.join(LEVELS[1:])}) with --id {n['id']} replaces it")
     return ''
 
@@ -719,9 +719,9 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
     msg = f"SAVED {level}/{nid} ({load}; {scope_text(n)}) " + ('waiting (not loaded)' if ok_low else 'live')
     if opp:
         win = 'this note' if nid not in losers([n, opp]) else f"{opp['level']}/{opp['id']}"
-        msg += f" · CONFLICT? {opp['level']}/{opp['id']} says the opposite: only {win} loads until /tidy or the owner retires one (note retire <id> --why)"
-    msg += ' · pending: /tidy lands it in the kit repo' if pend else ' · commit it: kitbag.py note push' if level in ('org', 'project') and osp.isdir(config.org_dir(kit)) else ''
-    msg += (f" · waits behind {ok_low[-1]['level']}/{nid} (ok): a new note replaces it once /tidy or the owner reviews it" if ok_low
+        msg += f" · CONFLICT? {opp['level']}/{opp['id']} says the opposite: only {win} loads until /learny or the owner retires one (note retire <id> --why)"
+    msg += ' · pending: /learny lands it in the kit repo' if pend else ' · commit it: kitbag.py note push' if level in ('org', 'project') and osp.isdir(config.org_dir(kit)) else ''
+    msg += (f" · waits behind {ok_low[-1]['level']}/{nid} (ok): a new note replaces it once /learny or the owner reviews it" if ok_low
             else f" · replaces {low[-1]['level']}/{nid}" if low else '')
     back = regression(body, kit)
     if back:   # the digest's "seen again" list and kitty step 7 read this row
@@ -857,7 +857,7 @@ def retired(kit=None):
 
 # ---- tidy: fold pending notes and hits into a kit worktree; push org notes; merge, expire, promote
 def fold(kit=None):
-    """(rc, message), /tidy in its kit worktree: each pending note into <W>/notes/ (off the pending folder once origin/main holds it), use.json hits into the files."""
+    """(rc, message), /learny in its kit worktree: each pending note into <W>/notes/ (off the pending folder once origin/main holds it), use.json hits into the files."""
     k = kit or paths.KIT_DIR
     if not is_worktree(k):
         return 2, 'note fold: run it from a kit worktree (W/kitlib/bossy/kitbag.py note fold), never the live clone'
@@ -913,7 +913,7 @@ def used_since(n, u, day):
 
 
 def tidy(days=0, apply=False, kit=None):
-    """(rc, lines), /tidy's note upkeep: MERGE a same-scope duplicate (word overlap >= DUP) into the higher-ranked one (hits added, the
+    """(rc, lines), /learny's note upkeep: MERGE a same-scope duplicate (word overlap >= DUP) into the higher-ranked one (hits added, the
     other retired); SIMILAR pairs (>= SIMILAR, or a duplicate in another scope) listed for a reader; EXPIRE a note unused for <days>
     (EXPIRY_DAYS), only once shown-tracking covers the whole window (never an always, org or project note). Owner words are kept in a
     merge. Owner-bound notes (protected, rule, decision), pending ones,
@@ -985,7 +985,7 @@ def promote(nid, to, level='', kit=None, by='agent'):
         return 1, f'ID-TAKEN {to}/{nid}: note show {nid} --level {to}'
     _write(osp.join(d, nid + '.md'), dict(n, updated=today()))
     os.remove(n['path'])
-    return 0, f"PROMOTED {n['level']}/{nid} -> {to}/{nid}" + (' · pending: /tidy lands it in the kit repo' if pend
+    return 0, f"PROMOTED {n['level']}/{nid} -> {to}/{nid}" + (' · pending: /learny lands it in the kit repo' if pend
                                                              else ' · commit it: kitbag.py note push' if to in ('org', 'project') or n['level'] in ('org', 'project') else '')
 
 

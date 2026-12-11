@@ -2,7 +2,7 @@
 observe, learn. State: param-state (one JSON, the learn pass is its one writer), <cache>/params-hot.json (effective values;
 kitbag.py, kit_config.py, lib/browser.py read it too), log streams params (obs, trig) and params-changes.
 Each def names its old function.
-Sections: L24-99 values · L102-204 read · L207-293 observe · L296-432 math · L435-726 learn
+Sections: L24-99 values · L102-205 read · L208-294 observe · L297-433 math · L436-727 learn
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime as dt, json, math, os, re, socket
 import os.path as osp
@@ -115,12 +115,13 @@ def read_params(strict=False):
 
 
 def resolve(key, default=None, context='', st=None):
-    """Resolve-KitParam: KIT_PARAM_<KEY> > config <key>[.<context>] > pin > learned (params.learning on) > default -> (value, source)."""
+    """Resolve-KitParam: KIT_PARAM_<KEY> > config <key>[.<context>] (then a _renamed old key) > pin > learned (params.learning on) > default -> (value, source)."""
     st = st or {}
     ev = os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper())
     if ev:
         return float(ev), 'env'
-    for p in [key] + ([f'{key}.{context}'] if context else []):
+    olds = [o for o, n in _RENAMED.items() if n == key]   # a layer migrate has not moved yet: its old key still sets it
+    for p in [key] + ([f'{key}.{context}'] if context else []) + olds:
         c = setting(p, None)
         if c is not None and isinstance(c, (int, float, bool, str)):
             return c, 'pin (kit.local.json)'
@@ -602,7 +603,7 @@ def _learn_eval(st, key, ctx, sp, now_, mode, shadow, enq, respec, flag):
 
 
 def learn(due=False, deadline=None, max_rows=1500):
-    """Run parameter learning pass (invoked by supervise -AutoFix and tidy prep; <=1 update/day/key) -> [flag dict]."""
+    """Run parameter learning pass (invoked by supervise -AutoFix and learny prep; <=1 update/day/key) -> [flag dict]."""
     mode = str(setting('params.learning', 'on'))
     if mode == 'off':
         return []

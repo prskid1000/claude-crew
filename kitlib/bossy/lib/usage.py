@@ -895,7 +895,7 @@ def get_usage(now=None, days=7, seconds=60.0):
                 runs.append(_with_split({'run': name, 'id': w.name, 'label': run_label_row(a0, name if name != w.name else '', str(run_dir[-1]) if run_dir else '', osp.splitext(scr)[0]),
                                          'mandate': run_mandate(a0), 'qaName': str(a0.get('name') or ''), 'tasks': r_tasks,
                                          'mrAll': list(dict.fromkeys(y for x in rs for y in _l(x.get('mrAll')) if y)),
-                                         'kind': 'test' if 'testy' in scr else 'build' if 'buildy' in scr else 'kit' if re.search('tidy|retro', scr) else '',
+                                         'kind': 'test' if 'testy' in scr else 'build' if 'buildy' in scr else 'kit' if re.search('learny|tidy|retro', scr) else '',
                                          'started': _stamp(wcreated), 'status': 'running' if live else 'paused' if rst == 'paused' else 'ended', 'state': rst, 'lastAt': _stamp(last_w),
                                          'cap': _i(cap), 'spent': _i(spent), 'tok': sum(x['tok'] for x in rs), 'cost': round(sum(costs), 2) if costs else None,
                                          'wall': round((w_end - wcreated).total_seconds() / 60), 'roles': _roles_line(rs),
@@ -1286,7 +1286,7 @@ def format_usage_html(u, h, runs_only=False):
     oc_list = None
     if not runs_only and when:
         parts = []
-        try:   # the list opens on its steps by failure type (owner 2026-12-05): the tile's count, grouped; the agents' action per type stays in tidy prep
+        try:   # the list opens on its steps by failure type (owner 2026-12-05): the tile's count, grouped; the agents' action per type stays in learny prep
             fgs = _ext('bossy.lib.outcomes:step_failure_groups')(runs)
         except Exception:
             fgs = None
@@ -2338,7 +2338,7 @@ def waste_items(steps, signals=None):
         elif after:
             tag, why = 'open', f"seen again after the fix {fx['sha']}: {WASTE_FIX[i['kind']]}"
         elif i['key'] in closed:
-            tag, why = 'ignored', f"closed by /tidy: {closed[i['key']]}"
+            tag, why = 'ignored', f"closed by /learny: {closed[i['key']]}"
         elif i['key'] in raised:
             tag, why = 'open', f"retro signal raised {raised[i['key']][:10]}, not fixed: {WASTE_FIX[i['kind']]}"
         elif i['tokens'] >= mn or n >= n_act:
@@ -2393,7 +2393,7 @@ def waste_role_cells(items):
 def waste_legend(days=WASTE_DAYS):
     return (f"waste, last {days} days, one item per role + kind: fixable = over {compact_num(fparam('usage.context.wasteMinTokens'))} tokens or in {_num(param('usage.context.actRuns'))}+ runs "
             '(supervise raises a retro signal) · open = signal raised, not fixed, or seen again after its fix · fixed = a win signal or a kit commit\'s Waste-Fix: trailer, no run after it shows the pattern · '
-            "ignored (the role's tooltip) = under the threshold, one-off, or closed by /tidy with its reason · hover a cell for its items")
+            "ignored (the role's tooltip) = under the threshold, one-off, or closed by /learny with its reason · hover a cell for its items")
 
 
 # ---- split: tokens, cost and time by type in one stacked form
@@ -2680,7 +2680,7 @@ def supervise_flags_model_override(auto_fix: bool = False):
         return []
     m = ov['model']
     return [{'level': 'INFO', 'what': f'model override {m} until {_until(ov)}', 'kind': 'MODEL OVERRIDE',
-             'action': (f"Pass model: '{m}' on every Agent spawn and in tidy args.model; buildy / testy args: bossy.py launch -Check -ArgsFile <args file> [-Script testy.js] writes it, as the LAST key: "
+             'action': (f"Pass model: '{m}' on every Agent spawn and in learny args.model; buildy / testy args: bossy.py launch -Check -ArgsFile <args file> [-Script testy.js] writes it, as the LAST key: "
                         f"config: {{ tiers: {{ fast: '{m}', balanced: '{m}', strong: '{m}' }} }} (their first step runs before the CONFIG line; the rest and resumes take it from that line); "
                         'models.tiers stays as it is: after until it applies again (kit.local.json models.override)')}]
 

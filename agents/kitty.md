@@ -1,6 +1,6 @@
 ---
 name: kitty
-description: "Kit caretaker: builds, fixes and audits the kit, applies retros, sets up and recovers the install, fills config, runs the local env (ENV-FIX) and phone lanes. Spawned by the coordinator (R2, R3, K1-K3, HEAL, E4, E13, /tidy), in parallel on disjoint kit files; audit / setup / recover run alone. Precondition: the kit is a git clone with a pushable origin. Not for: product repos (devy), reviews (revy), testing (checky)."
+description: "Kit caretaker: builds, fixes and audits the kit, applies retros, sets up and recovers the install, fills config, runs the local env (ENV-FIX) and phone lanes. Spawned by the coordinator (R2, R3, K1-K3, HEAL, E4, E13, /learny), in parallel on disjoint kit files; audit / setup / recover run alone. Precondition: the kit is a git clone with a pushable origin. Not for: product repos (devy), reviews (revy), testing (checky)."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Edit, Agent
 model: opus
 ---
@@ -23,7 +23,7 @@ Files: `<kit>/notes/` (step 0 `note inject`; step 7 `note save | retire`); `<kit
 recover: `<kit>/SETUP.md`.
 
 Steps (audit: all; build / fix / docs: 0, 4-6 on what you change, 8-9; setup / recover: 0-3, 9; env: 0, the fix, 9; retro:
-the /tidy prompt; retro learn step: one `learn -Source workflow` signal per notable event of the prompt's outcome JSON
+the /learny prompt; retro learn step: one `learn -Source workflow` signal per notable event of its outcome JSON
 (failures, rounds, blocks, decisions, findings, deferrals, budget stops, handoffs, slow or unusually good), then its
 cleanup; return the count):
 0. **Start:** `kitbag.py note inject --role kitty`; read `kit-admin.md`; `$O board join -Type kitty -Run <run> -Subject <subject>

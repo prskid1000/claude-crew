@@ -58,7 +58,7 @@ def test_done_refused_while_a_live_run_has_no_learn_result(kit_env, tmp_path):
     assert launch.learn_pending([h], [str(wf)]) == []   # learn skipped (auto, clean run): finished at its last phase
     jl.write_text('{"type":"started","agentId":"a1","label":"probe:x"}\n', encoding='utf-8')
     assert launch.learn_pending([h], [str(wf)], now=time.time() + 86400) == []   # quiet: stopped for good, stop_learn signals it
-    assert launch.learn_pending([{**h, 'leaf': 'tidy.js'}], [str(wf)]) == []   # no Learn phase in the workflow
+    assert launch.learn_pending([{**h, 'leaf': 'learny.js'}], [str(wf)]) == []   # no Learn phase in the workflow
 
 
 def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, monkeypatch):
@@ -70,12 +70,12 @@ def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, mo
     f = tmp_path / 'args.json'
     f.write_text('{"brief": "a\\u2014b", "n": 1}', encoding='utf-8')   # same values, other bytes
     want, canon = paths.fnv(sent), launch.args_canon(json.loads(sent))
-    assert launch._launch_self('tidy.js', 'r1', str(f), want, canon, '', '', False, True) == 0
-    assert f'RECORDED tidy.js r1 (fnv {want})' in capsys.readouterr().out
-    assert json.load(open(launch.self_launch_file('tidy.js', 'r1', want), encoding='utf-8'))['steps'] == {'_': {'k': 1}, 'by': {}}   # the run's pinned settings
-    assert launch._launch_self('tidy.js', 'r1', str(f), want, '', '', '', False, True) == 1   # -Fnv alone: byte for byte
+    assert launch._launch_self('learny.js', 'r1', str(f), want, canon, '', '', False, True) == 0
+    assert f'RECORDED learny.js r1 (fnv {want})' in capsys.readouterr().out
+    assert json.load(open(launch.self_launch_file('learny.js', 'r1', want), encoding='utf-8'))['steps'] == {'_': {'k': 1}, 'by': {}}   # the run's pinned settings
+    assert launch._launch_self('learny.js', 'r1', str(f), want, '', '', '', False, True) == 1   # -Fnv alone: byte for byte
     f.write_text('{"brief":"other","n":1}', encoding='utf-8')
-    assert launch._launch_self('tidy.js', 'r1', str(f), want, canon, '', '', False, True) == 1   # other values: refused
+    assert launch._launch_self('learny.js', 'r1', str(f), want, canon, '', '', False, True) == 1   # other values: refused
     assert 'MISMATCH' in capsys.readouterr().out
     monkeypatch.setattr(outcomes, 'launch_task_steps', lambda a, run, sf: [])
     f.write_bytes(b'\xef\xbb\xbf{\r\n "brief": "b",\r\n "n": 1\r\n}\r\n')
@@ -86,7 +86,7 @@ def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, mo
 
 
 def test_digest_file_lands_in_the_given_folder(kit_env, tmp_path):
-    """The tidy digest is a .md file named digest, in the folder passed in."""
+    """The learny digest is a .md file named digest, in the folder passed in."""
     import datetime
     first = outcomes.digest_file(str(tmp_path), datetime.datetime(2026, 12, 5))
     assert osp.dirname(first) == str(tmp_path) and first.endswith('.md') and 'digest' in osp.basename(first)
@@ -101,7 +101,7 @@ def test_digest_file_lands_in_the_given_folder(kit_env, tmp_path):
 
 
 def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
-    """tidy prep pulls a lagging live clone only when no other run is live and no tracked file changed; kit lint is due by lint.sweepHours."""
+    """learny prep pulls a lagging live clone only when no other run is live and no tracked file changed; kit lint is due by lint.sweepHours."""
     import datetime, types
     st, calls, live = {'rev-list': '2', 'status': ''}, [], []
     monkeypatch.setattr(outcomes.proc, 'run_exe', lambda exe, a, timeout=0, **k: calls.append(a[2]) or types.SimpleNamespace(code=0, out=st.get(a[2], ''), err=''))

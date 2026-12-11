@@ -689,7 +689,7 @@ const SAMPLE = {
   lanes: [{ n: 1, name: 'lane-01', serial: 'emulator-5556', user: 'qa-user-1' }],
   items: [{ code: 'W1', title: 'Order form', guideFile: '/ws/guides/W1.md', lane: 'web', subtasks: [{ id: 't1', name: 'Order form', mrs: 'api!1' }] },
    { code: 'P1', title: 'Order app', guideFile: '/ws/guides/P1.md', lane: 'app', subtasks: [{ id: 't2', name: 'Order app', mrs: 'app!3' }] }] },
- 'tidy': { kitDir: kit },
+ 'learny': { kitDir: kit },
  'testy#select': { select: { statuses: ['promoted', 'inTest'] }, target: 'local', kitDir: kit, mandate: ['Test everything promoted or in test on local.'] },
 }
 

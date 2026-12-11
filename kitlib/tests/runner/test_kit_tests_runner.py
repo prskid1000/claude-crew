@@ -471,7 +471,7 @@ def test_test_slot_grant_order(me, live, waiting, want):
     assert test_slots._grant(me, live, waiting, 3) == want
 
 
-def test_test_slot_prune_drops_broken_extra_and_old_slots_never_a_leased_one(tmp_path):   # /tidy: a broken slot is rebuilt on its next lease
+def test_test_slot_prune_drops_broken_extra_and_old_slots_never_a_leased_one(tmp_path):   # /learny: a broken slot is rebuilt on its next lease
     from _kit import paths, proc, test_slots
     rt = tmp_path / 'slots'
     for n in ('1', '2', '7', '0-kit'):

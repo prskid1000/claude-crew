@@ -109,6 +109,12 @@ def test_bundle_check_flags_and_rebuilds_stale(kc):
     joined = (src[0] + Path(kc, 'workflows', '_shared', 'prelude.js').read_text(encoding='utf-8') + ''.join(src[1:])).replace('\r\n', '\n')
     joined = re.sub(r'\Aconst meta', 'export const meta', joined)   # p1's meta is exported only in the bundle
     assert '// bundle test marker' in bundle and '\r' not in bundle and body == joined and 'export const meta' not in srcs[0].read_text(encoding='utf-8')
+    with open(Path(kc, 'workflows', 'learny.js'), 'ab') as fh:   # an alias (_manifest.workflows.<w>.aliases): its target's copy under the old name
+        fh.write(b'// alias test marker\n')
+    assert 'STALE workflows/tidy.js: differs from its target workflows/learny.js' in kb(kc, 'bundle', '--check').stdout
+    kb(kc, 'bundle')
+    old = text(kc, 'workflows/tidy.js')
+    assert kb(kc, 'bundle', '--check').returncode == 0 and old.endswith('// alias test marker\n') and "name: 'tidy'," in old and 'whenToUse: \'Only a caller' in old
     with open(Path(kc, 'workflows', '_shared', 'prelude.js'), 'a', encoding='utf-8') as fh:   # a one-file workflow's shared section follows the prelude
         fh.write('// shared test marker\n')
     assert re.search(r'STALE workflows/testy\.js: its shared section', kb(kc, 'bundle', '--check').stdout)

@@ -3390,7 +3390,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
 
     def kind_key(k):
         k = ps(k)
-        for rx, v in (('^(kit|kitty)$', 'kit'), ('^(test|checky)$', 'test'), ('^(tidy)$', 'tidy'), ('^(deploy|opsy)$', 'deploy'), ('^(build|devy|briefy)$', 'build')):
+        for rx, v in (('^(kit|kitty)$', 'kit'), ('^(test|checky)$', 'test'), ('^(learny|tidy)$', 'learny'), ('^(deploy|opsy)$', 'deploy'), ('^(build|devy|briefy)$', 'build')):
             if re.search(rx, k, re.I):
                 return v
         return 'agents'
@@ -3535,7 +3535,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
                  f"<span><b>Tokens &amp; steps</b> as of <b>{ua.strftime('%m-%d %H:%M')}</b> · running state from this sweep</span>"
                  f"<code class='cp u-cmd' title='Click to copy'>bossy.py budget -Usage</code></div>")
     flt = ''.join(f"<button type=button class='tgk ocb' data-oc=k-{k} aria-pressed=false title='show only {k} rows'>{k} · {len(kinds[k])} runs</button>"
-                  for k in ('build', 'test', 'tidy', 'kit', 'deploy', 'agents') if kinds.get(k))
+                  for k in ('build', 'test', 'learny', 'kit', 'deploy', 'agents') if kinds.get(k))
     leg = us.legend(f'Cell: output / minutes · {us.split_legend()} · Context: {us.context_legend()}',
                     'a day -> its sessions (a main chat session: its own turns, the workflow runs and the agents it started; the session row adds them up, each token once) '
                     '-> a run -> its agents -> an agent\'s Shells (Kit scripts / Other programs -> commands); runs of no known session: No session · a cell = minutes active in that '
@@ -3690,7 +3690,7 @@ STATS_CSS = (
     'border-color:color-mix(in srgb,var(--watch) 32%,var(--ln));border-left:3px solid var(--watch)}.u-note b{color:var(--fg);font-weight:600}'
     '.u-note .u-cmd{margin-left:auto;padding:2px 8px;border-radius:6px;background:var(--sf);border:1px solid var(--ln);font-size:11px;transition:border-color .15s,color .15s}'
     '.u-note .u-cmd:hover{border-color:var(--sage)}@media(max-width:759px){.sup-kv,.u-note .u-cmd{margin-left:0}}'
-    + ''.join(f'[data-ocf=k-{k}] #sec-runs [data-oc]:not(.ocb):not([data-oc~=k-{k}]){{display:none}}' for k in ('build', 'test', 'tidy', 'kit', 'deploy', 'agents'))
+    + ''.join(f'[data-ocf=k-{k}] #sec-runs [data-oc]:not(.ocb):not([data-oc~=k-{k}]){{display:none}}' for k in ('build', 'test', 'learny', 'kit', 'deploy', 'agents'))
 )
 
 # card JS: idle-row folds, the in-page drawer
