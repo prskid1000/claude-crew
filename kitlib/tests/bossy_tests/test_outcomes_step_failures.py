@@ -23,13 +23,21 @@ def test_step_failure_groups_types_and_actions():
     gs = {(g['result'], g['sig']): g for g in outcomes.step_failure_groups(runs, outcomes._at('2026-12-01T00:00Z'))}
     assert len(gs) == 4 and gs[('wait', 'PENDING')]['n'] == 2 and gs[('wait', 'PENDING')]['action'].startswith('lesson:')
     t = next(g for (r, s), g in gs.items() if 'is not recognized' in s)
-    assert t['n'] == 2 and t['kinds'] == 'release 1 track 1' and t['repos'] == 'shop-web 1 shop-api 1' and t['action'].startswith('kit fix item:')
+    assert t['n'] == 2 and t['kinds'] == 'release 1 track 1' and t['repos'] == 'shop-web 1 shop-api 1' and t['action'].startswith('SCRIPT-FAULTS: class not-found')
     c = gs[('fail', "checky close: the agent's summary")]   # an agent's prose: one type per role and step kind (a retry folds in)
     assert c['n'] == 2 and c['action'].startswith('lesson: bossy.py learn -Skill checky') and 'Nothing was published' not in c['sig']
     assert gs[('stopped', 'no result: the run ended or stopped first')]['action'] == 'kit fix item: the resume / handoff path in workflows/buildy.js'
     two = [{'run': 'b-2', 'steps': [_st('fail', 'check', 'steppy', 'FAILED: kit-tests area red'), _st('fail', 'check', 'steppy', 'FAILED: shop-api build broke')]}]
     assert len(outcomes.step_failure_groups(two)) == 2   # only kit decide words fold to one type
     assert list(gs.values())[0]['n'] >= list(gs.values())[-1]['n'] and outcomes._mr_repo('org/shop-app#12') == 'shop-app'
+    # agents' own summaries sharing one guard deny (by agentId) -> one deny group, a kit fix; a classed tool error -> SCRIPT-FAULTS owns it
+    dn = [{'agentId': f'a{i}', 'why': f'kit guard: skills/tool/tool.py moved to kitlib/tool/tool.py ({i} calls)'} for i in range(3)]
+    j = [{'run': 't-3', 'kind': 'test', 'steps': [dict(_st('fail', 'close', 'checky', f'T{i} not finished, in my words {i}'), aid=f'a{i}', label=f'close:T{i}') for i in range(3)]
+          + [_st('fail', 'track', 'steppy', 'bash: -c: line 1: unexpected EOF while looking for matching quote')]}]
+    gj = outcomes.step_failure_groups(j, denies=dn)
+    d = next(g for g in gj if g['sig'].startswith('guard deny:'))
+    assert len(gj) == 2 and d['n'] == 3 and d['action'].startswith('kit fix item:') and '(+2: t-3 close:T' in d['example'] and not d['owner']
+    assert next(g for g in gj if g['owner'] == 'faults')['action'].startswith('SCRIPT-FAULTS: class sh-quote')
 
 
 def test_failed_agent_names_its_last_words(tmp_path):

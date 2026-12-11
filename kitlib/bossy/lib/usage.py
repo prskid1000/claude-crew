@@ -6,9 +6,9 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L23-138 helpers · L141-428 usage · L431-627 runs · L630-1062 pass · L1065-1365 page · L1368-2013 context ·
-  L2016-2243 context flags · L2246-2396 waste · L2399-2555 split · L2558-2749 budget · L2752-2855 handoffs · L2858-2901 limits ·
-  L2904-3017 workflow config · L3020-3030 dead runs · L3033-3158 reset
+Sections: L23-138 helpers · L141-428 usage · L431-627 runs · L630-1064 pass · L1067-1367 page · L1370-2015 context ·
+  L2018-2245 context flags · L2248-2398 waste · L2401-2557 split · L2560-2751 budget · L2754-2857 handoffs · L2860-2903 limits ·
+  L2906-3019 workflow config · L3022-3032 dead runs · L3035-3160 reset
 """
 import contextlib, datetime, glob, hashlib, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -862,7 +862,9 @@ def get_usage(now=None, days=7, seconds=60.0):
                                             'result': out, 'round': labels[lb], 'retry': no_res.get(lb, 0), 'at': at_of(u, f),
                                             'err': str(r.get('error') or r.get('output') or '')[:400] if r and out in ('fail', 'wait') else fend[:400] if not r and out == 'fail' else '',   # learny prep groups failures by it
                                             'mrs': [str(x.get('url') or x.get('ref')) for x in rmrs if isinstance(x, dict) and x.get('merged')],
-                                            'mrAll': [y for y in (str((x.get('url') or x.get('ref') or '') if isinstance(x, dict) else x) for x in rmrs) if re.search(r'[!#]\d+$|^https?://', y)]})
+                                            'mrAll': [y for y in (str((x.get('url') or x.get('ref') or '') if isinstance(x, dict) else x) for x in rmrs) if re.search(r'[!#]\d+$|^https?://', y)],
+                                            # learny prep: a failed step joins its agent's guard denies; deviations become friction signals
+                                            **({'aid': str(s.get('agentId') or '')} if out != 'pass' else {}), **({'dev': [str(x)[:200] for x in _l(r.get('deviations'))[:5]]} if r and r.get('deviations') else {})})
                     if not r:
                         no_res[lb] = no_res.get(lb, 0) + 1
                     if st:

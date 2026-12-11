@@ -1,9 +1,9 @@
 """learn: record and inspect signals (the learning log). Lessons are notes: kitbag.py note save | bump | retire | find.
 -Show; kitty's tools -Stats and -Fixed <text> -Ref <sha>: the one open signal with that exact text (or the only one holding it) is fixed in kit.
-Usage: bossy.py learn -Skill <s> -Kind <k> -Text <t> [-Ref <id>] | -Show [-Last] | -Stats | -Skill <s> -Fixed <text> -Ref <sha>.
+Usage: bossy.py learn -Skill <s> -Kind <k> -Text <t> [-Ref <id>] | -Show [-Last] | -Stats | -Skill <s> -Fixed <text> -Ref <sha> | -Fixed <g-id> -Ref <sha> (a learny ledger group).
 Exit codes: 0 ok · 1 -Fixed matched no open signal or more than one (listed) · 2 usage.
-Sections: L13-31 record · L34-71 admin · L74-103 verb"""
-import json
+Sections: L13-31 record · L34-77 admin · L80-109 verb"""
+import json, re
 import os.path as osp
 
 from _kit import cli, jsonio, log, paths
@@ -50,7 +50,13 @@ def _stats(f):
 
 
 def fix_signals(f, skill, words, ref):
-    """learn -Skill <s> -Fixed <text> -Ref <sha>: a retired row for the one open signal of <s> matching <text> (learny prep: kit-fixed; seen later: regression)."""
+    """learn -Skill <s> -Fixed <text> -Ref <sha>: a retired row for the one open signal of <s> matching <text> (learny prep: kit-fixed; seen later: regression).
+    -Fixed <g-id> (a learny digest's group id): that ledger group fixed, any skill."""
+    if re.fullmatch(r'g-[0-9a-f]{8}', words):
+        from bossy.lib import outcomes
+        ok = outcomes.ledger_fix(words, ref)
+        print(f'ledger group {words} fixed in kit ({ref})' if ok else f'-Fixed {words}: no such ledger group (the learny digest names them)')
+        return 0 if ok else 1
     if not skill:
         print('need -Skill <skill> with -Fixed <text> -Ref <sha>')
         return 2

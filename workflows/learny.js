@@ -8,7 +8,7 @@ export const meta = {
  ],
 }
 
-// Sections: L12-49 shared · L50-64 args · L65-91 prep · L93-137 judge
+// Sections: L12-51 shared · L52-66 args · L67-93 prep · L95-139 judge
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -19,7 +19,9 @@ const canon = (v, p = '', o = []) => (v && typeof v === 'object' ? Object.keys(v
 const jl = (k, s) => { try { return JSON.parse(new RegExp(`^${k} (\\{.*\\})`, 'm').exec(s)[1]) } catch { } }
 const unwrap = (s) => String(s || '').replace(/\r/g, '').replace(/^[ \t]*```\w*[ \t]*$/gm, '').replace(/^[ \t>]+/gm, '')
 const packPlan = (p) => { const m = new Map(); for (const t of String(p || '').split(',')) { const x = /^\s*([^:]+):(\d+)\s*$/.exec(t); if (x) m.set(x[1], (m.get(x[1]) || 0) + Number(x[2])) } return [...m].map(([k, n]) => `${k}:${n}`).join(',') }
-const OK_SCHEMA = { type: 'object', properties: { ok: { type: 'boolean' }, output: { type: 'string' } }, required: ['ok', 'output'] }
+// deviations: learny prep reads each as a friction signal (usage step `dev`), so a workaround is seen without a learn call
+const DEVIATIONS = { type: 'array', items: { type: 'string' }, description: 'each time you left the given command, path or step: what failed -> what you did; none: omit' }
+const OK_SCHEMA = { type: 'object', properties: { ok: { type: 'boolean' }, output: { type: 'string' }, deviations: DEVIATIONS }, required: ['ok', 'output'] }
 // runStep's wait: the guard denies a foreground call over 120 s, and a call Bash moved to the background was returned as 'exit unknown' (4 steps, 2026-12-03/05)
 const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?` (pokey finalize prints its own EXIT= line: no echo), then wait with Bash until-loops of at most 90 s on its output file until EXIT= shows (only the exit marker: leave that line out of the output you return)'
 // a foreground timeout over 120000 ms is denied (34x + 24x, tidy-23)
@@ -86,7 +88,7 @@ Return ok=true when step 3 printed the JSON line.`, { label, phase: 'Prep', sche
  try { P = JSON.parse((r && r.prep) || ''); RUN = /^(?:learny|tidy)(?:-[a-z0-9]+)*$/.test(r.run) ? r.run : 'learny'; const cf = jl('CONFIG', r.record) || {}; RUNON = cf.runOn || RUNON; if (Number.isFinite(cf.relaunchTries)) RELAUNCH = Math.max(0, Math.min(5, Math.round(cf.relaunchTries))); break } catch (e) { P = null }
 }
 if (!P) return { applied: [], proposedForApproval: [], rejected: [], report: 'learny prep failed twice: run bossy.py learny prep by hand' }
-log(`learny prep: ${P.work} item(s), ${P.groups} group(s) of 2+, ${P.sec} s: ${(P.steps || []).join(', ')}${P.behind ? `; live clone ${P.behind}` : ''}`)
+log(`learny prep: ${P.work} item(s), ${P.groups} group(s) of 2+, ledger ${P.ledger || '-'}, ${P.sec} s: ${(P.steps || []).join(', ')}${P.behind ? `; live clone ${P.behind}` : ''}`)
 const PN = [].concat(P.parity || []).map((c) => `parity next: ${c}`)   // script-ranked (kitbag.py parity next); a parity kitty closes them
 if (!P.work) return { applied: [], proposedForApproval: PN, rejected: [], report: P.digest, stamped: P.stamped }
 
@@ -116,11 +118,11 @@ Time box: ${P.minutes || 3} min. Read ${P.digest} (nothing else unless a line ne
  A "waste:" signal (ref waste:<role>:<kind>, its fix kind in the text) is never left open: a step 3 fix naming its ref (its commit carries the trailer "Waste-Fix: <its ref>"; Waste panel: fixed once no later run shows it), or close it: learn -Skill <role> -Kind false-positive -Text "<why not>" -Ref <its ref> (Waste panel: ignored, that reason).
  "Standing rules proposed": the script already asked the owner (one decide ask); never apply one. An approved rule that holds for any org -> propose it as a kit rule edit.
 3. Scripts, defaults, templates (guard blocks, script errors, slow builds, failed upkeep steps, every "No kit fix" line: a lesson alone only when no script, guard, check or default can prevent it, its reason in "rejected"): never applied here (code takes revy + the land train): a "proposed" row with the exact edit (file, function, new value); the kitty that lands it marks learn -Fixed. Each fix covers every route of its step (AGENTS.md "Routes").
-4. The report is rendered, never hand-written: write retro.json { "date", "applied": [{ "change", "file", "count" }], "proposed":
- [{ "proposal", "edit" }], "rejected": [{ "signal", "why" }], "lint" } (ids, paths, commands in backticks), then python -X utf8
- ${C}/kitlib/crafty/devtools.py render retro retro.json ${rp('retros')}/${RUN}.md. Each proposal is also a kit to-do item (a kitty kind fix ships it): python -X utf8 ${C}/kitlib/bossy/kitbag.py state todo add ${rp('agents')}/kitty/kit-${RUN}.md ${RUN}-p<n> "<proposal, no ·>" <file:line or signal ref>.
+4. The report is rendered, never hand-written: write ${rp('retros')}/${RUN}.json { "date", "applied": [{ "change", "file", "count" }], "proposed":
+ [{ "proposal", "edit" }], "rejected": [{ "signal", "why" }], "lint" } (ids, paths, commands in backticks; each entry names the [g-...] group ids of the digest lines it judges: only those leave the ledger's open list), then python -X utf8
+ ${C}/kitlib/crafty/devtools.py render retro ${rp('retros')}/${RUN}.json ${rp('retros')}/${RUN}.md. Each proposal is also a kit to-do item (a kitty kind fix ships it, then runs learn -Fixed <g-id> -Ref <sha>): python -X utf8 ${C}/kitlib/bossy/kitbag.py state todo add ${rp('agents')}/kitty/kit-${RUN}.md ${RUN}-p<n> "<proposal, no ·>" <its g-id>.
 5. python -X utf8 W/kitlib/bossy/kitbag.py lint: fix what your edits broke; list the rest in the report. Ship W by the land train: python -X utf8 ${C}/kitlib/crafty/crafty.py wt commit -Dir W; python -X utf8 W/kitlib/tests/kit_tests.py once on that HEAD (no --area); python -X utf8 ${C}/kitlib/bossy/bossy.py land board -Agent ID -Session S -Dir W. BOARDED: never touch W again; add the to-do item ${RUN}-land "land kit/${RUN} (boarded <sha>); BOUNCED -> fix, board again" kit/${RUN}. LAND NOT READY: in the report, never into ${C}.
-6. python -X utf8 ${C}/kitlib/bossy/bossy.py learny done -At '${P.at}' (marks these signals reviewed); python -X utf8 ${C}/kitlib/bossy/bossy.py board leave -Session S.
+6. python -X utf8 ${C}/kitlib/bossy/bossy.py learny done -At '${P.at}' -Run ${RUN} -Judged ${rp('retros')}/${RUN}.json (marks these signals reviewed, the named groups judged); python -X utf8 ${C}/kitlib/bossy/bossy.py board leave -Session S.
 Return the lists and the report path.`
 // hollow: nothing listed and no report path, or pending words; a relaunch never makes a second worktree, edit or push
 const hollow = (r) => !!r && ['applied', 'proposedForApproval', 'rejected'].every((k) => !(r[k] || []).length) && (!/\.md$/.test(String(r.report || '').trim()) || PENDING.test(JSON.stringify(r)))

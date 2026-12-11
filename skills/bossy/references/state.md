@@ -1,5 +1,5 @@
 # Kit state (`.state/` durable, `.runtime/` disposable)
-Sections: L7-17 Rules · L19-27 Indexes · L29-87 Inventory · L89-135 Artefacts
+Sections: L7-16 Rules · L18-26 Indexes · L28-86 Inventory · L88-134 Artefacts
 
 Readers: kitty, revy (kit), task agents (Indexes).
 Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lint`; BAD = supervise WATCH).
@@ -11,10 +11,9 @@ Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lin
 - **Reads:** `state_read`: `None` when missing or broken; unknown fields kept.
 - **Times:** `kit_stamp` (UTC ISO ms), never in a name; readers accept older forms.
 - **Ids:** stable, file-safe; task = tracker id; names: `kitbag.py naming next name <kind> <topic>` (<= 12 chars, tie -2).
-- **Format:** JSON for scripts, markdown for people.
 - **Change a schema:** bump `v<n>` in its row and the writer; readers accept `n-1`. New file: a `_paths` name + a row.
   Deleting state in use: owner decides.
-- **Lifecycle:** `.runtime` ages out by `_paths.keep`; `.state` trims only Inventory logs (age, size), deletes `tracking.json.migrated`.
+- **Lifecycle:** `.runtime` ages by `_paths.keep`; `.state` trims Inventory logs only (age, size), deletes `tracking.json.migrated`.
 
 ## Indexes
 - `.state/tasks/<id>.json`:
@@ -23,13 +22,12 @@ Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lin
   - `envRuns[]` (env, run, code, pass, fail, notTested, doc: `pokey.py finalize`); `cases`.
   - `rollup` (`lib/task_rollup.py`; a parent: sections, milestones, `parentClosed`, `closedByRollup`, `closeHold`).
   - Items checklist: `itemIds` / `itemsFrom` / `itemsSig` / `itemsFinal`; `itemsDropped` (`track forget-item`);
-    `itemsOpenMrs` (open MRs -> ids); `heldNote` (held ids, unticked in the parent).
+    `itemsOpenMrs` (open MRs -> ids); `heldNote` (held ids).
 - `<qa run>/index.json`: `items.<code>` -> tasks, doc, pubKey, pass, fail (`pokey.py finalize`); build run: `waves`.
 
 ## Inventory
 Schema: `<form>[=<glob>] v<n>: <required keys> [+ <allowed keys>]` (another key = drift, BAD); a `<name>:<part>` row =
-another file kind in that folder. Forms: json (one object), dir (one JSON per key, default `*.json`), jsonl (one object a
-line; the last checked), text; v0 = no schemaVersion yet.
+another file kind there. Forms: json, dir (one JSON per key, default `*.json`), jsonl (last line checked), text; v0 = no schemaVersion.
 
 | Name | Owner | Schema | Lifecycle |
 |---|---|---|---|
@@ -64,6 +62,7 @@ line; the last checked), text; v0 = no schemaVersion yet.
 | `outbox` | tracker writes | `jsonl v0: at` | until replayed |
 | `audit` | `kitlog` streams | `text v0` | 30 d |
 | `last-retro` | `bossy.py learny done` | `text v0` | keep |
+| `retro-ledger` | `learny`, `learn -Fixed` | `jsonl v0: id src sig status + n first last again retro verdict judgedAt ref` | `logs.keepDays` |
 | `last-kitty-audit` | `kitbag.py audit stamp` | `text v0` | keep |
 | `pauses` | `bossy.py pause / resume` | `dir v1: at run state` | keep |
 | `programs` | `bossy.py program` | `dir v1: updated` | keep |
@@ -78,7 +77,7 @@ line; the last checked), text; v0 = no schemaVersion yet.
 | `decisions` | `bossy.py decide` | `dir v2: id status question + kind run agent item options blocking contracts at task mrs answer by answeredAt recommend commit parentId gate source usedAt usedBy usedFor supersedes scopeId rationale ask branches` | 14 d |
 | `qa-runs` | `testy.js`, `pokey.py finalize` | `dir=*/index.json v1: run items` | 14 d |
 | `qa-runs:run` | `pokey.py prepare`, `retest` | `dir=*/run.json v0: title runDir items + name label started kitDir tracker target mandate left lanes tester envLines localEnv envFixCycles webParallel apiParallel verify learn context contextFiles alsoTargets outOfScope runSettings devices skipClose driveParent` | 14 d |
-| `qa-runs:results` | the tester (testy.js CHECKS_SCHEMA), `pokey.py results patch` | `dir=*/*/results.json v0: code checks + findings setup_changes data_created skipped handoff` | 14 d |
+| `qa-runs:results` | the tester (testy.js CHECKS_SCHEMA), `pokey.py results patch` | `dir=*/*/results.json v0: code checks + findings setup_changes data_created skipped handoff deviations` | 14 d |
 | `qa-runs:held` | `pokey.py results hold` | `dir=*/*/held.json v0: code held at + envFix summary` | 14 d |
 | `qa-runs:bugs` | `pokey.py finalize` | `dir=*/bugs.json v0: groups` | 14 d |
 | `qa-runs:cells` | `pokey.py finalize` | `dir=*/*/cells.json v0` | 14 d |
@@ -87,8 +86,8 @@ line; the last checked), text; v0 = no schemaVersion yet.
 | `live-steps` | `bossy.py supervise` | `json v0: at` | 30 d |
 
 ## Artefacts (drift guard)
-Each agent-written kind (templates.md "Writing standards", run files): writer (renderer or `free: <who> (<plan>)`), place,
-shape (`md <first-line regex>`, `todo <regex>` + `- [ ] <code> · <desc> · <ref>` items, `json <keys>`, `any`; longest place
+Each agent-written kind (templates.md, run files): writer (renderer or `free: <who> (<plan>)`), place,
+shape (`md <first-line regex>`, `todo <regex>` (`state todo` items), `json <keys>`, `any`; longest place
 wins). Lint [ARTEFACT]: a kind with no row fails. `state lint`: an unlisted `.md` / `.json` in
 `work/briefs|waves` or a QA run's folder = BAD; in `work/docs`, `work/agents/<id>/` or loose in `work/` = WARN.
 
@@ -109,7 +108,7 @@ wins). Lint [ARTEFACT]: a kind with no row fails. `state lint`: an unlisted `.md
 | `published` | `devtools.py doc` (kept copies) | `work/docs/*` | `any` |
 | `testing-ai` | `devtools.py cases render` | `work/docs/*-ai.md` | `md ^# Testing doc \(AI\):` |
 | `qa-report` | `pokey.py finalize` | `work/qa-runs/*/report.md` | `any` |
-| `qa-run` | `testy.js`, `pokey.py results` (written once, deltas by id) | `work/qa-runs/*/*.json` | `any` |
+| `qa-run` | `testy.js`, `pokey.py results` (once, deltas by id) | `work/qa-runs/*/*.json` | `any` |
 | `lead-notes` | `pokey.py prepare`, `lead-notes add` | `work/qa-runs/*/lead-notes.md` | `md ^# Lead notes:` |
 | `video-analysis` | `pokey.py evidence doc` | — | — |
 | `comment-video` | `pokey.py evidence doc` | — | — |
