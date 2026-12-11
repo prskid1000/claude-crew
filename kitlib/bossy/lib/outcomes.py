@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1352 rules · L1355-1394 retro due ·
-  L1397-1851 tidy · L1854-1884 collisions · L1887-1977 decisions · L1980-2152 run end · L2155-2616 decision loops ·
-  L2619-2725 params · L2728-2830 ci tasks · L2833-2897 planned · L2900-2945 qa
+  L1397-1851 tidy · L1854-1884 collisions · L1887-1979 decisions · L1982-2154 run end · L2157-2618 decision loops ·
+  L2621-2727 params · L2730-2832 ci tasks · L2835-2899 planned · L2902-2947 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1897,12 +1897,14 @@ def item_task_map():
     rows, known = [], tracked_ids()
     for f in _json_files('launches'):
         ba = f.get('args') if f.get('args') else f
+        at = f.get('areaTasks') if isinstance(f.get('areaTasks'), dict) else {}   # buildy's per-area subtask
         for ag in _list(ba.get('agents') if isinstance(ba, dict) else None):
             if not _s(ag.get('id')):
                 continue
-            ts = agent_tasks(ag, known)
+            ts = _uniq(agent_tasks(ag, known) + [x for x in [util.norm_task(_s(at.get(ag['id'])))] if x])
             if ts:
-                rows.append({'run': _s(ba.get('run')), 'agent': _s(ag.get('id')), 'items': [x for x in re.split(r'[\s,;]+', _s(ag.get('items'))) if x], 'tasks': ts})
+                rows.append({'run': _s(ba.get('run')), 'task': util.norm_task(_s(ba.get('task'))), 'agent': _s(ag.get('id')),
+                             'items': [x for x in re.split(r'[\s,;]+', _s(ag.get('items'))) if x], 'tasks': ts})
     own = {}
     for x in _json_files('tasks'):
         if x.get('task'):

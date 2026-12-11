@@ -2,7 +2,7 @@
 standing_rule_answer): an option label keeps its commas, the refusal names the bad option, a 'local' never word stays askable
 by a rule, a matching rule that cannot pick passes to the next one, the plan gate (plan_gate) takes only the owner's yes, and a
 scope word (item_keys) counts for its task id, branch and MR; buildy.js runs each debate turn itself and debate put
-(bossy/lib/bugbrief.py) builds the rows and verdict.
+(bossy/lib/bugbrief.py) builds the rows and verdict; bugbrief finds a failed task's run checks; list -Ask drops merge asks of done MRs.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-ask. Exit codes: pytest's (0 pass, 1 a test failed)."""
 
 import json
@@ -60,6 +60,22 @@ def test_buildy_runs_each_debate_turn_itself():
     assert '-Always' not in r['calls'][0][2]
     for name in ['buildy/p6-ship.js', 'buildy/p3-prompts.js', 'testy.js', 'tidy.js']:   # no workflow prompt asks an agent to start agents or push past the land train
         assert not re.search(r'(?i)Agent tool|moderate|spawn|push origin HEAD:main', open(osp.join(wf, name), encoding='utf-8').read()), name
+
+
+def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env):
+    """bugbrief _run_item: the run item that raised the [Bug] or failed the feature task, with that task's failed checks from results.json."""
+    import os
+    import os.path as osp
+    from _kit import paths
+    from bossy.lib import bugbrief
+    it = osp.join(paths.kit_path('qa-runs', create=True), 'testy-1', 'T2')
+    os.makedirs(it)
+    for n, body in (('finalize.json', {'subtasks': [{'id': 'F-1', 'failIds': ['C2'], 'bug': 'B-1'}, {'id': 'F-2', 'failIds': []}]}),
+                    ('results.json', {'checks': [{'id': 'C1', 'subtask_id': 'F-1', 'result': 'PASS'}, {'id': 'C2', 'subtask_id': 'F-1', 'screen': 'Cart', 'observed': 'no  total'}]})):
+        with open(osp.join(it, n), 'w', encoding='utf-8') as fh:
+            json.dump(body, fh)
+    want = (it, [{'id': 'C2', 'screen': 'Cart', 'saw': 'no total'}])
+    assert [bugbrief._run_item(t) for t in ('B-1', 'F-1', 'F-2')] == [want, want, (None, [])]
 
 
 def test_debate_turns_record_rows_and_verdict(kit_env, tmp_path, capsys):
@@ -252,6 +268,21 @@ def test_scope_answer_links_the_existing_word(scope_rec, capsys, answer, linked)
     assert decide.decide('answer', id_='dec-ask-1', answer=answer.format(did=did), no_publish=True) == 0
     out, rec = capsys.readouterr().out, jsonio.read_json(osp.join(paths.kit_path('decisions'), 'dec-ask-1.json'))
     assert (f'SCOPE WORD {did} ' in out, rec.get('scopeId') == did) == (linked, linked)
+
+
+def test_ask_list_leaves_out_merge_asks_of_done_mrs(kit_env, capsys, monkeypatch):
+    """decide list -Ask: a merge / hold ask whose MRs are all merged or closed is left out; an open MR or a deploy ask stays."""
+    from _kit import jsonio, paths
+    from bossy.lib.track import _Track
+    import os.path as osp
+    monkeypatch.setattr(_Track, '_mr_state', staticmethod(lambda r: {'svc!1': 'merged', 'svc!2': 'closed'}.get(r, 'opened')))
+    for i, item, q in (('dec-m1', 'https://h/g/svc/-/merge_requests/1 https://h/g/svc/-/merge_requests/2', 'Merge or hold?'), ('dec-m2', 'svc!1 svc!3', 'Merge or hold?'),
+                       ('dec-m3', 'svc!1', 'Merged MRs outside the area: allow them into the next deploy?')):
+        jsonio.write_state(osp.join(paths.kit_path('decisions', create=True), f'{i}.json'), {'id': i, 'kind': 'decision', 'status': 'pending', 'blocking': True,
+                                                                                            'item': item, 'question': q, 'options': [{'key': 'A', 'label': 'merge'}, {'key': 'B', 'label': 'hold'}]}, 2)
+    assert decide.decide('list', ask=True, json_=True) == 0
+    out = capsys.readouterr()
+    assert sorted(json.loads(out.out)['ids']) == ['dec-m2', 'dec-m3'] and 'left out: dec-m1 ' in out.err
 
 
 def test_wait_unreadable_record_pending_then_fails_fast(tmp_path, capsys):

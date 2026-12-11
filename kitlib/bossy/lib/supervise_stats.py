@@ -4,10 +4,10 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards / drawer / popover renderers live in supervise_resources (`write_supervise_html`).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L24-128 helpers · L131-239 gate · L242-327 waits · L330-450 cpu · L453-1330 writes (owner 2026-11-18 ·
-  L1333-1386 flags · L1389-1542 shells · L1545-1626 parity + faults · L1629-3544 cards · L3547-3829 page assets
+Sections: L24-128 helpers · L131-239 gate · L242-327 waits · L330-450 cpu · L453-1331 writes (owner 2026-11-18 ·
+  L1334-1387 flags · L1390-1543 shells · L1546-1627 parity + faults · L1630-3545 cards · L3548-3830 page assets
 """
-import datetime, html, json, os, re, sys, time
+import datetime, html, itertools, json, os, re, sys, time
 import os.path as osp
 
 from _kit import config, fmt, jsonio, log, paths, proc
@@ -646,8 +646,9 @@ def write_class(w, dirs):
         return ['restore points', 0]
     ds = [str(d).replace('/', '\\').rstrip('\\') for d in dirs if d]
     hit = next((d for d in ds if f and write_folder_in(f, [d])), None)
-    if hit:   # which kit folder (its last two parts) the unowned writes landed in
-        return [f"kit files · {' / '.join(hit.split(chr(92))[-2:])}", 1]
+    if hit:   # which kit folder (its last two parts) the unowned writes landed in; in the kit itself its sub-folder (12-10: 7.5 of 10.4 GB were the kit-tests temp runs)
+        sub = [] if not ds or hit != ds[0] else list(itertools.takewhile(lambda p: not re.search(r'\d{6}', p), [p for p in f[len(hit):].split('\\') if p][:3]))
+        return [f"kit files · {' / '.join(hit.split(chr(92))[-2:])}{' · ' + '/'.join(sub) if sub else ''}", 1]
     if re.search(r'(?i)\.(vhdx?|qcow2|vmdk)$', str(w.get('x') or '')) or re.search(r'(?i)\.avd$', f):
         return ['VM disks', 0]
     return [f"{w.get('p')} · tracer", 0]

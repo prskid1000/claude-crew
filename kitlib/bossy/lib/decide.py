@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L21-135 helpers · L138-182 ask · L185-210 list · L213-281 answer · L284-307 wait · L310-447 record · L450-570 check ·
-  L573-618 verb"""
+Sections: L21-135 helpers · L138-182 ask · L185-224 list · L227-295 answer · L298-321 wait · L324-461 record · L464-587 check ·
+  L590-635 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -183,6 +183,16 @@ def _ask(d, a):
 
 
 # ---- list: all, -Pending, -Ask (the AskUserQuestion payload), -Fyi
+def _merge_ask_moot(o):
+    """A merge / hold ask (no deploy) whose MRs (mrs, MR links in item) are all merged or closed: nothing left to decide (dec-still-21)."""
+    txt = f"{o.get('ask') or o.get('question') or ''} {o.get('options') or ''}"
+    if o.get('gate') == 'deploy' or not re.search(r'(?i)\bmerg', txt) or re.search(r'(?i)\bdeploy', txt):
+        return False
+    refs = list(dict.fromkeys(util.mr_ref(m) for m in list(o.get('mrs') or []) + re.findall(r'\S+/(?:merge_requests|pulls?)/\d+|[\w.-]+![0-9]+', str(o.get('item') or ''))))
+    from bossy.lib.track import _Track
+    return bool(refs) and all(_Track._mr_state(r) in ('merged', 'closed') for r in refs)
+
+
 def _list(d, a):
     al = [o for o in _all(d) if not (a['pending'] or a['ask'] or a['fyi']) or o.get('status') == 'pending']
     if a['id']:   # list / show -Id <id>: that decision only
@@ -193,6 +203,10 @@ def _list(d, a):
     if a['ask'] or a['fyi']:
         al = [o for o in al if o.get('kind') != 'envfix' and (o.get('blocking') is False) == bool(a['fyi'])]
     if a['ask']:
+        moot = [o for o in al if _merge_ask_moot(o)]
+        if moot:
+            print(f"left out: {', '.join(o['id'] for o in moot)} (merge asks whose MRs are all merged or closed)", file=sys.stderr)
+            al = [o for o in al if o not in moot]
         if a['json']:
             print(jsonio.dumps(decisions.ask_payload(al, a['max'])))
         else:
@@ -487,6 +501,9 @@ def _check(d, a, crew):
         their = [t for e in imap if util.has(e.get('run'), runs) and (util.has(e.get('agent'), items) or any(util.has(x, items) for x in (e.get('items') or [])))
                  for t in (e.get('tasks') or [])]
         rt, ri = str(rec.get('task') or ''), str(rec.get('item') or '')
+        if rec.get('gate') == 'proof':   # a waiver on a run (its name or its launch task) covers that run's tasks (dec-website-12)
+            rec_tasks += [t for e in imap if e.get('run') != '*' and ((ri and util.has(e.get('run'), [ri])) or (rt and util.has(e.get('task'), [rt])))
+                          for t in (e.get('tasks') or [])]
         item_ok = (not items or util.has(rec.get('item'), items) or list_ok or (rt and util.has(rt, want_tasks)) or any(util.has(t, want_tasks) for t in rec_tasks)
                    or (rt and util.has(rt, their)) or any(x and util.has(x, items) for x in list(rec.get('mrs') or []) + list(rec.get('branches') or []))
                    or (rec.get('gate') == 'scope' and any(any(len(s) >= 6 and util.has(s, re.split(r'[/_.-]', x)) for s in (rt, ri)) for x in items)))

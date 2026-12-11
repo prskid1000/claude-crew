@@ -217,8 +217,9 @@ def test_write_budget_names_only_kit_writers(monkeypatch):
             {'n': 'python · bossy.py', 'a': 'kit', 'k': 1, 'day': 1.5}]
     fl = ss.write_budget_flag({'days': [{'k': 14.0, 'm': 70.0}], 'rows': rows, 'more': []})
     assert 'kit files · a / b (tracer) 7 GB' in fl['what'] and 'NTFS' not in fl['what']
-    cls = ss.write_class({'f': 'D:\\work\\kit\\x\\y', 'p': 'git', 'x': 'a.txt'}, ['D:/work/kit'])
-    assert cls == ['kit files · work / kit', 1]
+    cls = [ss.write_class({'f': f, 'p': 'git', 'x': 'a.txt'}, ['D:/work/kit', 'D:/work/wts']) for f in
+           ('D:\\work\\kit\\rt\\tmp\\kit-tests\\20261210-130536-x\\tmp', 'D:\\work\\kit', 'D:\\work\\wts\\a-repo\\src')]   # the kit's own sub-folder, never a run stamp
+    assert cls == [['kit files · work / kit · rt/tmp/kit-tests', 1], ['kit files · work / kit', 1], ['kit files · work / wts', 1]]
 
 
 def test_tracer_share_keeps_ntfs_metadata_writes_in_one_row():
@@ -386,6 +387,16 @@ def test_reread_meter_counts_unchanged_results_only(kit_env):
         assert usage.context_cmd_cat(c) == 4, c
     # an item's guide is task input its tester reads whole (a brief), other run files kit data
     assert [usage.context_path_cat(f'D:/w/.claude/.state/qa-runs/r/{p}', 2) for p in ('guides/T1.md', 'run.json')] == [1, 3]
+    # a context fix counts from when this clone's HEAD got it (reflog), not its commit date: older agents ran the old categories
+    import subprocess
+    src = osp.join(osp.dirname(kit_env), 'origin')
+    g = lambda d, *a, **e: subprocess.run(['git', '-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', *a], check=True, capture_output=True, env={**os.environ, **e})
+    for d in (src, str(kit_env)):
+        os.makedirs(d, exist_ok=True)
+        g(d, 'init', '-q')
+    g(src, 'commit', '-q', '--allow-empty', '-m', 'fix(context): x', GIT_COMMITTER_DATE='2020-01-01T00:00:00Z')
+    g(str(kit_env), 'pull', '-q', '--ff-only', src, 'HEAD')   # the clone gets it today
+    assert usage._live_since('HEAD') > '2020-01-02'
 
 
 def test_a_handoff_with_no_run_closes_when_its_id_rejoins(kit_env, monkeypatch):
