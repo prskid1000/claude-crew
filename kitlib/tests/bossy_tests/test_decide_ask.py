@@ -277,12 +277,13 @@ def test_ask_list_leaves_out_merge_asks_of_done_mrs(kit_env, capsys, monkeypatch
     import os.path as osp
     monkeypatch.setattr(_Track, '_mr_state', staticmethod(lambda r: {'svc!1': 'merged', 'svc!2': 'closed'}.get(r, 'opened')))
     for i, item, q in (('dec-m1', 'https://h/g/svc/-/merge_requests/1 https://h/g/svc/-/merge_requests/2', 'Merge or hold?'), ('dec-m2', 'svc!1 svc!3', 'Merge or hold?'),
-                       ('dec-m3', 'svc!1', 'Merged MRs outside the area: allow them into the next deploy?')):
+                       ('dec-m3', 'svc!1', 'Merged MRs outside the area: allow them into the next deploy?'), ('dec-m4', 'svc!1', 'Merge stops: one card or two?')):
+        ops = [{'key': 'A', 'label': 'one card'}, {'key': 'B', 'label': 'two'}] if i == 'dec-m4' else [{'key': 'A', 'label': 'A: merge by hand'}, {'key': 'B', 'label': 'hold'}]
         jsonio.write_state(osp.join(paths.kit_path('decisions', create=True), f'{i}.json'), {'id': i, 'kind': 'decision', 'status': 'pending', 'blocking': True,
-                                                                                            'item': item, 'question': q, 'options': [{'key': 'A', 'label': 'merge'}, {'key': 'B', 'label': 'hold'}]}, 2)
+                                                                                            'item': item, 'question': q, 'options': ops}, 2)
     assert decide.decide('list', ask=True, json_=True) == 0
     out = capsys.readouterr()
-    assert sorted(json.loads(out.out)['ids']) == ['dec-m2', 'dec-m3'] and 'left out: dec-m1 ' in out.err
+    assert sorted(json.loads(out.out)['ids']) == ['dec-m2', 'dec-m3', 'dec-m4'] and 'left out: dec-m1 ' in out.err
 
 
 def test_wait_unreadable_record_pending_then_fails_fast(tmp_path, capsys):

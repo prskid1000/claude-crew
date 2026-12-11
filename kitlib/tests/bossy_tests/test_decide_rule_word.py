@@ -260,6 +260,8 @@ def test_run_proof_word_covers_the_runs_tasks(kit_env, kit_conf, capsys):
     did = re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
     assert [decide('check', id_=did, gate='proof', item=t) for t in ('S-1', 'S-2', 'S-9')] == [0, 0, 1]
     assert decide('check', gate='proof', item='S-2') == 0 and decide('check', gate='merge', item='S-2') == 1
+    decide('record', gate='merge', run='buildy-u-w1', item='A1', question='Go?', answer='yes', source='chat', by='owner', no_publish=True)
+    assert decide('check', gate='merge', item='S-1') == 1 and decide('check', gate='deploy', item='S-1') == 1   # only a proof word widens
 
 
 def test_withdrawn_or_negative_deploy_word_is_no_word(kit_env, kit_conf, capsys):

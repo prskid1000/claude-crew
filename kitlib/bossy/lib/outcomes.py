@@ -1928,10 +1928,10 @@ def item_task_map():
         for ag in _list(ba.get('agents') if isinstance(ba, dict) else None):
             if not _s(ag.get('id')):
                 continue
-            ts = _uniq(agent_tasks(ag, known) + [x for x in [util.norm_task(_s(at.get(ag['id'])))] if x])
-            if ts:
+            ts, sub = agent_tasks(ag, known), [x for x in [util.norm_task(_s(at.get(ag['id'])))] if x]   # sub: only a run's proof word reads it
+            if ts or sub:
                 rows.append({'run': _s(ba.get('run')), 'task': util.norm_task(_s(ba.get('task'))), 'agent': _s(ag.get('id')),
-                             'items': [x for x in re.split(r'[\s,;]+', _s(ag.get('items'))) if x], 'tasks': ts})
+                             'items': [x for x in re.split(r'[\s,;]+', _s(ag.get('items'))) if x], 'tasks': ts, 'areaTasks': sub})
     own = {}
     for x in _json_files('tasks'):
         if x.get('task'):
