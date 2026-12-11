@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L25-43 helpers · L46-162 context · L165-291 workflows · L294-407 board · L410-506 status · L509-628 tracker ·
-  L631-745 QA · L748-788 decisions · L791-844 retro · L847-881 anomalies · L884-1035 sweep · L1038-1075 server ·
-  L1078-1194 heartbeat
+Sections: L25-43 helpers · L46-162 context · L165-291 workflows · L294-407 board · L410-506 status · L509-629 tracker ·
+  L632-746 QA · L749-789 decisions · L792-845 retro · L848-882 anomalies · L885-1036 sweep · L1039-1076 server ·
+  L1079-1195 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -562,8 +562,9 @@ def sec_tracker_checks(sw):
     """Run bounded track/outbox checks, clean up stale rows, and schedule periodic maintenance."""
     from bossy.lib import kit_admin, outcomes
     from crafty.lib import task_items
-    if sw.within('kit lint') and outcomes.upkeep_due():   # live-clone pull + kit lint in every sweep (owner 2026-12-10): no lease held; its file holds the result
-        sw.bounded('bossy', ['upkeep'] + ([] if sw.auto_fix else ['-NoPull']))
+    due = sw.within('kit lint') and outcomes.upkeep_due()   # live-clone pull + kit lint in every sweep (owner 2026-12-10): no lease held; its file holds the result
+    if due and (sw.auto_fix or due == 'lint'):   # a held pull retries each sweep
+        sw.bounded('bossy', ['upkeep'] + (['-PullOnly'] if due == 'pull' else []) + ([] if sw.auto_fix else ['-NoPull']))
     if not sw.auto_fix:
         return
     tasks = (tracking().get('tasks') or {})

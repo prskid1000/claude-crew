@@ -8,7 +8,7 @@ export const meta = {
  ],
 }
 
-// Sections: L12-51 shared · L52-66 args · L67-93 prep · L95-152 judge
+// Sections: L12-51 shared · L52-66 args · L67-93 prep · L95-154 judge
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -79,7 +79,7 @@ for (const [label, model] of [['prep', A.model || 'haiku'], ['prep-retry', A.mod
 <<<ARGS
 ${AJ}
 ARGS>>>
-2. run = the line python -X utf8 ${C}/kitlib/bossy/kitbag.py naming next name learny prints. Run in Bash: python -X utf8 ${C}/kitlib/bossy/bossy.py launch -Self -Script tidy.js -Run '<run>' -ArgsFile '${AF}' -Fnv ${fnv(AJ)} -Canon ${fnv(canon(A).sort().join('\n'))} -Plan 'step/${A.model || 'haiku'}:1,kitty/:1'
+2. run = the line python -X utf8 ${C}/kitlib/bossy/kitbag.py naming next name learny prints. Run in Bash: python -X utf8 ${C}/kitlib/bossy/bossy.py launch -Self -Script tidy.js -Run '<run>' -ArgsFile '${AF}' -Fnv ${fnv(AJ)} -Canon ${fnv(canon(A).sort().join('\n'))} -Plan 'step/${A.model || 'haiku'}:1,kitty/:6'
  (MISMATCH = the file differs: write it again once, re-run.) record = its full output.
 3. Run in Bash, foreground, default timeout: python -X utf8 ${C}/kitlib/bossy/bossy.py learny prep -Json -Detach -Run '<run>'
  It returns within 90 s; while it prints WAIT, run the same command again (up to 8 times).
@@ -109,11 +109,12 @@ const AREAS = [].concat(P.areas || []).filter((a) => a && /^[a-z]+$/.test(a.area
 const AJS = AREAS.map((a) => `${rp('retros')}/${RUN}-${a.area}.json`)
 const AP = (a, j) => `Kind retro (area judge, ${a.area}): judge only the ${a.n} issue groups of ${a.digest}. Read-only on the kit: no worktree, no edit; one kitty after you folds your notes, lands fixes and runs learny done.${PATHS}${WHY}
 Time box: ${P.minutes || 3} min. Read that file (a line's source only when you need it to decide).
+0. python -X utf8 ${C}/kitlib/bossy/bossy.py board join -Type kitty -Run ${RUN} -Subject retro-${a.area} -Area kit (S = its SESSION).
 1. One verdict per [g-...] line (a "seen again" or "Hit again" line is a regression: a fix):
  lesson (only when no script, guard, check or default can prevent it; the reason in its entry): python -X utf8 ${C}/kitlib/bossy/kitbag.py note save "<situation> -> <how to avoid it>" --role <s> --why "<the cost seen>" (<= 60 words; org-, project- or vendor-specific: --project <name>) -> "applied";
- fix: a "proposed" row with the exact edit (file, function, new value), every route of its step (AGENTS.md "Routes"), and a kit to-do item: python -X utf8 ${C}/kitlib/bossy/kitbag.py state todo add ${rp('agents')}/kitty/kit-${RUN}.md ${RUN}-${a.area}-p<n> "<proposal, no ·>" <its g-id>;
+ fix: a "proposed" row with the exact edit (file, function, new value), every route of its step (AGENTS.md "Routes"), and a kit to-do item: python -X utf8 ${C}/kitlib/bossy/kitbag.py state todo add ${rp('agents')}/kitty/kit-${RUN}-${a.area}.md ${RUN}-${a.area}-p<n> "<proposal, no ·>" <its g-id>;
  reject: a "rejected" row with why.
-2. Write ${j} { "date", "applied": [{ "change", "file", "count" }], "proposed": [{ "proposal", "edit" }], "rejected": [{ "signal", "why" }] } (each entry names its [g-...] ids), then python -X utf8 ${C}/kitlib/crafty/devtools.py render retro ${j} ${j.replace(/\.json$/, '.md')}.
+2. Write ${j} { "date", "applied": [{ "change", "file", "count" }], "proposed": [{ "proposal", "edit" }], "rejected": [{ "signal", "why" }] } (each entry names its [g-...] ids), then python -X utf8 ${C}/kitlib/crafty/devtools.py render retro ${j} ${j.replace(/\.json$/, '.md')}; python -X utf8 ${C}/kitlib/bossy/bossy.py board leave -Session S.
 Return the lists and the report path (.md).`
 const AR = await Promise.all(AREAS.map((a, i) => agentOn(AP(a, AJS[i]), { label: `judge:${a.area}`, phase: 'Judge', schema: RESULT, agentType: 'kitty', model: A.model || 'sonnet' })
  .catch((e) => (log(`judge:${a.area}: ${String(e.message || e).slice(0, 160)}`), null))))   // a failed area: its groups stay open for the next retro
@@ -149,4 +150,5 @@ for (let n = 0; n <= RELAUNCH; n++) {
 
 for (const k of ['applied', 'proposedForApproval', 'rejected']) if (res) res[k] = [].concat(res[k] || [], ...AR.map((r) => (r && r[k]) || []), k === 'proposedForApproval' ? PN : [])   // the area judges' rows, then parity
 log(`applied ${res ? res.applied.length : 0}, awaiting approval ${res ? res.proposedForApproval.length : 0}`)
-return res || { applied: [], proposedForApproval: PN, rejected: [], report: `judge returned nothing: digest ${P.digest}, last retro not stamped` }
+const ar = (k) => [].concat(...AR.map((r) => (r && r[k]) || []))   // the kit judge failed: its area rows still return; their groups stay open
+return res || { applied: ar('applied'), proposedForApproval: ar('proposedForApproval').concat(PN), rejected: ar('rejected'), report: `judge returned nothing: digest ${P.digest}, last retro not stamped` }

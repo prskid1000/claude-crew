@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
-  L1413-1954 learny · L1957-2096 the issue ledger · L2099-2129 collisions · L2132-2224 decisions · L2227-2399 run end ·
-  L2402-2894 decision loops · L2897-3003 params · L3006-3108 ci tasks · L3111-3175 planned · L3178-3223 qa
+  L1413-1967 learny · L1970-2109 the issue ledger · L2112-2142 collisions · L2145-2237 decisions · L2240-2412 run end ·
+  L2415-2907 decision loops · L2910-3016 params · L3019-3121 ci tasks · L3124-3188 planned · L3191-3236 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1814,31 +1814,35 @@ def digest_part(title, lines, old=None, cap=30, file=''):
     return ['', f"## {title} ({len(lines)}{f', {same} unchanged' if same else ''})"] + [f'- {x}' for x in ch[:cap]] + more
 
 
-JUDGE_AREAS = (('settings', r'\bsettings?\b|kit\.example\.json|\.desc\.json|params?\.registry'), ('workflows', r'workflows/|\b[\w-]+\.js\b'),
-               ('pokey', r'\b(?:pokey|phoney|envy)\b'), ('crafty', r'\b(?:crafty|devtools)\b'), ('bossy', r'\b(?:bossy|kitbag|guard)\b|_kit/'))
+JUDGE_AREAS = (('settings', r'kit\.example\.json|settings\.desc\.json|params\.registry\.json|kitbag\.py settings|bossy\.py param\b'),
+               ('workflows', r'\bworkflows/[\w-]+\.js\b|\b(?:buildy|testy|learny|tidy)\.js\b'),
+               ('pokey', r'kitlib/(?:pokey|phoney|envy)/|\b(?:pokey|phoney|envy)\.py\b'), ('crafty', r'kitlib/crafty/|\b(?:crafty|devtools)\.py\b'),
+               ('bossy', r'kitlib/(?:bossy|_kit)/|\b(?:bossy|kitbag)\.py\b'))
+JUDGE_SECTION = {'## Guard blocks': 'crafty', '## Failed / stopped': 'workflows'}   # a section owned by one area (the guard: crafty lib/guard*.py)
 
 
-def judge_area(text):
-    """The kit area a digest line names (JUDGE_AREAS, first match wins); '' = the kit judge's."""
+def judge_area(text, sec=''):
+    """The kit area a digest line names: its section's owner, else a kit path or script (JUDGE_AREAS, first match); '' = the kit judge's."""
     t = _s(text).replace('\\', '/')
-    return next((a for a, rx in JUDGE_AREAS if re.search(rx, t, re.I)), '')
+    return next((a for p, a in JUDGE_SECTION.items() if sec.startswith(p)), '') or next((a for a, rx in JUDGE_AREAS if re.search(rx, t)), '')
 
 
 def judge_split(d, file, min_n):
-    """Digest lines with a ledger id ([g-...]) move to <digest>-<area>.md, one judge each, when their area has min_n of them;
-    -> (the kit judge's lines + one line naming the area files, [{area, digest, n}])."""
-    by, sec = {}, ''
+    """Digest lines with a ledger id ([g-...]) move to <digest>-<area>.md, one judge each, when their area has min_n ids; an id keeps
+    the area of its first line. -> (the kit judge's lines (emptied sections dropped) + one line naming the area files, [{area, digest, n}])."""
+    by, sec, area_of = {}, '', {}
     for i, x in enumerate(d):
         sec = x if x.startswith('## ') else sec
-        m = re.match(r'- \[g-[0-9a-f]{8}\] ', x)
-        a = judge_area(x[m.end():]) if m else ''
+        m = re.match(r'- \[(g-[0-9a-f]{8})\] ', x)
+        a = area_of.setdefault(m.group(1), judge_area(x[m.end():], sec)) if m else ''
         if a:
             by.setdefault(a, []).append((i, sec))
     out, moved = [], set()
     for a, rows in sorted(by.items()):
-        if len(rows) < max(1, int(min_n)):
+        n = len({i for i, v in area_of.items() if v == a})
+        if n < max(1, int(min_n)):
             continue
-        f, body, last = f'{file[:-3]}-{a}.md', d[:2] + ['', f'Area {a}: {len(rows)} issue group(s); the rest: {osp.basename(file)}'], ''
+        f, body, last = f'{file[:-3]}-{a}.md', d[:2] + ['', f'Area {a}: {n} issue group(s); the rest: {osp.basename(file)}'], ''
         for i, s in rows:
             body += ['', s] if s != last else []
             body.append(d[i])
@@ -1846,8 +1850,10 @@ def judge_split(d, file, min_n):
         with open(f, 'w', encoding='utf-8', newline='') as fh:
             fh.write('\n'.join(body) + '\n')
         moved.update(i for i, _ in rows)
-        out.append({'area': a, 'digest': f, 'n': len(rows)})
-    keep = [x for i, x in enumerate(d) if i not in moved]
+        out.append({'area': a, 'digest': f, 'n': n})
+    kept = [x for i, x in enumerate(d) if i not in moved]
+    keep = [x for j, x in enumerate(kept) if not (x.startswith('## ') and (j + 1 >= len(kept) or not kept[j + 1].startswith('- ')))
+            and not (x == '' and j + 1 < len(kept) and kept[j + 1].startswith('## ') and (j + 2 >= len(kept) or not kept[j + 2].startswith('- ')))]
     named = ', '.join(f"{o['area']} {o['n']}" for o in out)
     return (keep[:2] + [f'Area judges (their lines are not here): {named}'] + keep[2:] if out else keep), out
 
@@ -1869,15 +1875,22 @@ def _upkeep_file():
 
 
 def upkeep_due():
-    """Kit lint is due in the supervise sweep: its last run is older than lint.sweepHours (cleanup -IfDue and param learn keep their own sweep dues)."""
-    t = _at(_s((jsonio.read_json(_upkeep_file()) or {}).get('at')))
-    return not t or (util.now() - t).total_seconds() / 3600 >= util.fparam('lint.sweepHours')
+    """'lint': the last upkeep is older than lint.sweepHours; 'pull': only its live-clone pull was held, retried each sweep; '' = none due
+    (cleanup -IfDue and param learn keep their own sweep dues)."""
+    uk = jsonio.read_json(_upkeep_file()) or {}
+    t = _at(_s(uk.get('at')))
+    return 'lint' if not t or (util.now() - t).total_seconds() / 3600 >= util.fparam('lint.sweepHours') else 'pull' if 'not pulled' in _s(uk.get('live')) else ''
 
 
-def upkeep(dry_run=False, no_pull=False):
-    """`bossy.py upkeep [-NoPull]`: the live clone's lag (pulled when no run is live; -NoPull: a pause) and kit lint -> <retros>/upkeep.json
-    (learny prep reads both); it holds no lease or lane, so it runs while agents work (owner 2026-12-10)."""
+def upkeep(dry_run=False, no_pull=False, pull_only=False):
+    """`bossy.py upkeep [-NoPull | -PullOnly]`: the live clone's lag (pulled when no run is live; -NoPull: a pause) and kit lint ->
+    <retros>/upkeep.json (learny prep reads both); it holds no lease or lane, so it runs while agents work (owner 2026-12-10)."""
     live = live_clone_lag('', dry_run, no_pull)
+    if pull_only:   # the lint fields stay as the last full upkeep wrote them
+        if not dry_run:
+            jsonio.write_atomic(_upkeep_file(), _compact(dict(jsonio.read_json(_upkeep_file()) or {}, live=live)))
+        _out([f'live clone: {live}'])
+        return 0
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'lint', '--warn', '--no-flow'], timeout=600)   # param-ok: hang bound
     l = ((r.out or '') + (r.err or '')).splitlines()
     o = {'at': _stamp(util.now()), 'rc': r.code, 'live': live, 'lint': [x for x in l if x.startswith('kitbag lint:')] + [x for x in l if not x.startswith('kitbag lint:')][:10]}

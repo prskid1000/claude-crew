@@ -99,11 +99,13 @@ def test_digest_file_lands_in_the_given_folder(kit_env, tmp_path):
     at = outcomes._at('2026-12-05T10:00:00+00:00')
     assert outcomes.last_digest_sections(str(tmp_path), at) == {'T': ['a']} and outcomes.last_digest_sections(str(tmp_path), at - datetime.timedelta(minutes=1)) == {}
     # per-area judges: id lines of an area with learny.areaMin of them move to <digest>-<area>.md; the rest stays with the kit judge
-    d = ['# h', 'since', '', '## S (4)', '- [g-00000001] 2x kitty kitbag.py lint broke', '- [g-00000002] guard denied cat', '- [g-00000003] workflows/learny.js step', '- note x']
-    keep, areas = outcomes.judge_split(d, first, 2)
+    d = ['# h', 'since', '', '## S (4)', '- [g-00000001] 2x kitty kitbag.py lint broke', '- [g-00000002] bossy.py board beat slow', '- [g-00000003] workflows/learny.js step',
+         '- [g-00000004] devy npm test app.js timed out on the settings page', '- note x', '', '## Hit again (1)', '- [g-00000001] lint broke (was fix)']
+    keep, areas = outcomes.judge_split(d, first, 2)   # an id keeps its first line's area; product text names no kit area
     assert areas == [{'area': 'bossy', 'digest': first[:-3] + '-bossy.md', 'n': 2}] and keep[2] == 'Area judges (their lines are not here): bossy 2'
-    assert keep[3:] == ['', '## S (4)', '- [g-00000003] workflows/learny.js step', '- note x'] and '- [g-00000002] guard denied cat' in open(areas[0]['digest'], encoding='utf-8').read()
-    assert outcomes.judge_split(d, first, 5) == (d, [])   # under areaMin: one judge, the digest unchanged
+    assert keep[3:] == ['', '## S (4)', '- [g-00000003] workflows/learny.js step', '- [g-00000004] devy npm test app.js timed out on the settings page', '- note x']   # emptied section dropped
+    assert '- [g-00000001] lint broke (was fix)' in open(areas[0]['digest'], encoding='utf-8').read()
+    assert outcomes.judge_split(d, first, 5) == (d, []) and outcomes.judge_area('cat x', '## Guard blocks (3)') == 'crafty'   # under areaMin: one judge
 
 
 def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
@@ -127,6 +129,9 @@ def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
     st['rev-list'] = '0'
     assert outcomes.live_clone_lag('t1') == 'current'
     now = outcomes.util.now()
-    for age, due in ((7, True), (1, False)):
-        outcomes.jsonio.write_atomic(outcomes._upkeep_file(), json.dumps({'at': (now - datetime.timedelta(hours=age)).isoformat()}))
-        assert outcomes.upkeep_due() is due
+    for age, lag, due in ((7, '', 'lint'), (1, '', ''), (1, 'BEHIND 2: not pulled (1 other run(s) live)', 'pull')):   # a held pull retries each sweep
+        outcomes.jsonio.write_atomic(outcomes._upkeep_file(), json.dumps({'at': (now - datetime.timedelta(hours=age)).isoformat(), 'live': lag, 'lint': ['kitbag lint: 0']}))
+        assert outcomes.upkeep_due() == due
+    st['rev-list'] = '2'
+    outcomes.upkeep(pull_only=True)
+    assert (outcomes.jsonio.read_json(outcomes._upkeep_file()) or {}) == {'at': (now - datetime.timedelta(hours=1)).isoformat(), 'live': 'BEHIND 2: pulled', 'lint': ['kitbag lint: 0']}
