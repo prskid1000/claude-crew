@@ -100,6 +100,7 @@ const REPORT = {
    failing: dsc('failing goal ids, a line each', SA),
    goalsDoc: dsc('cases render <task> goals path') }, required: ['status', 'env', 'rounds', 'failing', 'goalsDoc'] },
   needsLiveCheck: SA,
+  deviations: DEVIATIONS,
   testerGuide: { ...S, pattern: GUIDE_RX, description: 'human testing doc link or kept file path (devtools.py finish publishes it), or "n/a: <why>" (handoff, no UI change); never empty or MISSING' },
   seed: dsc('seed after deploy', SA),
   foreignHooks: SA,

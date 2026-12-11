@@ -25,3 +25,25 @@ def test_fixed_ref_marks_signals_and_tidy_lists_the_rest(kit_env):
     st = lambda n: [{'steps': [{'result': 'fail', 'at': '2026-12-05T10:00'}] * n}]
     assert outcomes.retro_due(runs=st(9)) is None and outcomes.retro_due(run_finished=True, runs=[])
     assert '10 failed step(s)' in outcomes.retro_due(runs=st(10))
+
+
+def test_ledger_groups_judged_fixed_and_reopened(kit_env):
+    """Differently worded signals naming one path (a step's deviation too) form one group; the ledger keeps it open
+    until learny done -Judged names it, learn -Fixed <g-id> fixes it, a later hit reopens it."""
+    from bossy.lib import learn, outcomes
+    t = lambda h: outcomes._at(f'2026-12-05T{h}:00Z')
+    runs = [{'run': 't-1', 'steps': [{'role': 'checky', 'label': 'close:T1', 'at': '2026-12-05T10:00', 'dev': ['D:/k/skills/tool/tool.py missing -> ran kitlib/tool/tool.py']}]}]
+    sig = [{'skill': 'kitty', 'text': f'{w} skills\\tool\\tool.py'} for w in ('old path in', 'prompt names', 'not found:', 'stale')] + outcomes.step_deviations(runs)
+    g = outcomes.signal_groups(sig + [{'skill': 'kitty', 'text': 'land slot lapsed'}], [], 0.3)
+    assert [x['n'] for x in g] == [5, 1] and g[0]['key'] == 'skills/tool/tool.py' and g[0]['skill'] == 'kitty,checky' and outcomes.signal_key('bossy.py learn -Show') == 'bossy.py learn'
+    it = [{'src': 'signal', 'key': g[0]['key'], 'sig': g[0]['text'], 'n': 5}, {'src': 'deny', 'key': 'x', 'sig': 'x', 'n': 1}]
+    rows = outcomes.ledger_merge(it, t(10))
+    a, b = it[0]['id'], it[1]['id']
+    assert {r['status'] for r in rows.values()} == {'open'} and a == outcomes.ledger_id('signal', 'skills/tool/tool.py')
+    rj = learn.paths.kit_path('retros', create=True) + '/r-1.json'
+    learn.jsonio.write_atomic(rj, f'{{"proposed": [{{"proposal": "fix the path [{a}]", "edit": "e"}}], "rejected": []}}')
+    assert outcomes.run_learny('done', at='2026-12-05T10:00Z', judged=rj, prep_run='r-1') == 0
+    assert outcomes.ledger_read()[a]['verdict'] == 'fix' and outcomes.ledger_read()[b]['status'] == 'open'   # unjudged: stays open
+    assert learn.learn(fixed=a, ref='abc123') == 0 and outcomes.ledger_read()[a]['status'] == 'fixed' and learn.learn(fixed='g-00000000', ref='x') == 1
+    later = outcomes.util.now() + outcomes.datetime.timedelta(minutes=1)
+    assert outcomes.ledger_merge(it[:1], later)[a]['again'] == 'fixed abc123'   # hit after its fix: open again

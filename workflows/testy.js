@@ -11,9 +11,9 @@ export const meta = {
  ],
 }
 
-// Sections: L17-54 shared · L55-102 args · L103-122 record-args · L123-159 prepare · L160-181 config · L182-251 prompts ·
-//   L253-276 local · L278-306 app · L307-355 test-prompt · L357-407 verify · L409-584 run-item · L586-606 pool ·
-//   L608-658 budget · L659-712 run · L714-731 learn
+// Sections: L17-56 shared · L57-104 args · L105-124 record-args · L125-161 prepare · L162-183 config · L184-254 prompts ·
+//   L256-279 local · L281-309 app · L310-358 test-prompt · L360-410 verify · L412-587 run-item · L589-609 pool ·
+//   L611-661 budget · L662-715 run · L717-734 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -24,7 +24,9 @@ const canon = (v, p = '', o = []) => (v && typeof v === 'object' ? Object.keys(v
 const jl = (k, s) => { try { return JSON.parse(new RegExp(`^${k} (\\{.*\\})`, 'm').exec(s)[1]) } catch { } }
 const unwrap = (s) => String(s || '').replace(/\r/g, '').replace(/^[ \t]*```\w*[ \t]*$/gm, '').replace(/^[ \t>]+/gm, '')
 const packPlan = (p) => { const m = new Map(); for (const t of String(p || '').split(',')) { const x = /^\s*([^:]+):(\d+)\s*$/.exec(t); if (x) m.set(x[1], (m.get(x[1]) || 0) + Number(x[2])) } return [...m].map(([k, n]) => `${k}:${n}`).join(',') }
-const OK_SCHEMA = { type: 'object', properties: { ok: { type: 'boolean' }, output: { type: 'string' } }, required: ['ok', 'output'] }
+// deviations: learny prep reads each as a friction signal (usage step `dev`), so a workaround is seen without a learn call
+const DEVIATIONS = { type: 'array', items: { type: 'string' }, description: 'each time you left the given command, path or step: what failed -> what you did; none: omit' }
+const OK_SCHEMA = { type: 'object', properties: { ok: { type: 'boolean' }, output: { type: 'string' }, deviations: DEVIATIONS }, required: ['ok', 'output'] }
 // runStep's wait: the guard denies a foreground call over 120 s, and a call Bash moved to the background was returned as 'exit unknown' (4 steps, 2026-12-03/05)
 const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?` (pokey finalize prints its own EXIT= line: no echo), then wait with Bash until-loops of at most 90 s on its output file until EXIT= shows (only the exit marker: leave that line out of the output you return)'
 // a foreground timeout over 120000 ms is denied (34x + 24x, tidy-23)
@@ -226,6 +228,7 @@ const CHECKS_SCHEMA = {
   setup_changes: _SA,
   data_created: _SA,
   handoff: dsc('budget HANDOFF only: the resume brief path'),
+  deviations: DEVIATIONS,
  },
  required: ['code', 'checks', 'findings', 'setup_changes', 'data_created'],
 }
