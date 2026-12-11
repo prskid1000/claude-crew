@@ -66,6 +66,8 @@ def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, mo
     from bossy.lib import launch, usage
     from _kit import paths
     monkeypatch.setattr(usage, 'workflow_config', lambda a, leaf='': {'steps': {'_': {'k': 1}, 'by': {}, 'refused': ['x']}})
+    lags = ['current']
+    monkeypatch.setattr(outcomes, 'live_clone_lag', lambda run='': lags[0])
     sent = '{"brief":"a—b","n":1}'
     f = tmp_path / 'args.json'
     f.write_text('{"brief": "a\\u2014b", "n": 1}', encoding='utf-8')   # same values, other bytes
@@ -88,6 +90,18 @@ def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, mo
     assert launch._launch_self('buildy.js', 'r2', str(f), '', canon, '', '', False, True) == 0
     assert outcomes.launch_tasks_verb('r2', str(f)) == 0 and 'MISSING' not in capsys.readouterr().out
     assert launch.launch_args_json({'argsFile': str(f)}) == launch.read_args(str(f))
+    # a run's first record checks the live clone: a lag it cannot pull, or a pull that changed workflows/, stops the launch
+    import types
+    from _kit import proc
+    lags[0] = 'BEHIND 3: not pulled (1 other run(s) live)'
+    assert launch._launch_self('buildy.js', 'r3', str(f), '', canon, '', '', False, True) == 1 and 'LIVE BEHIND 3: not pulled' in capsys.readouterr().out
+    assert not osp.exists(launch.self_launch_file('buildy.js', 'r3', paths.fnv(launch.read_args(str(f)))))
+    assert launch._launch_self('buildy.js', 'r2', str(f), '', canon, '', '', False, True) == 0   # recorded already (testy's second record): no check
+    lags[0], diff = 'BEHIND 3: pulled', ['workflows/buildy.js\n']
+    monkeypatch.setattr(proc, 'run_exe', lambda exe, a, timeout=0, **k: types.SimpleNamespace(code=0, out=diff[0], err=''))
+    assert launch._launch_self('buildy.js', 'r3', str(f), '', canon, '', '', False, True) == 1 and 'workflows/ changed' in capsys.readouterr().out
+    diff[0] = ''
+    assert launch._launch_self('buildy.js', 'r3', str(f), '', canon, '', '', False, True) == 0 and 'RECORDED buildy.js r3' in capsys.readouterr().out
 
 
 def test_digest_file_lands_in_the_given_folder(kit_env, tmp_path):

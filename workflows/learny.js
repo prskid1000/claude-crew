@@ -11,7 +11,7 @@ export const meta = {
  ],
 }
 
-// Sections: L15-54 shared · L55-69 args · L70-95 ingest · L97-106 route · L108-154 judge · L156-172 land · L174-187 close
+// Sections: L15-54 shared · L55-69 args · L70-97 ingest · L99-108 route · L110-156 judge · L158-174 land · L176-189 close
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -83,11 +83,13 @@ for (const [label, model] of [['prep', A.model || 'haiku'], ['prep-retry', A.mod
 ${AJ}
 ARGS>>>
 2. run = the line python -X utf8 ${C}/kitlib/bossy/kitbag.py naming next name learny prints. Run in Bash: python -X utf8 ${C}/kitlib/bossy/bossy.py launch -Self -Script learny.js -Run '<run>' -ArgsFile '${AF}' -Fnv ${fnv(AJ)} -Canon ${fnv(canon(A).sort().join('\n'))} -Plan 'step/${A.model || 'haiku'}:3,kitty/:1'
- (MISMATCH = the file differs: write it again once, re-run.) record = its full output.
+ (MISMATCH = the file differs: write it again once, re-run. LIVE = stop, skip step 3.) record = its full output.
 3. Run in Bash, foreground, default timeout: python -X utf8 ${C}/kitlib/bossy/bossy.py learny prep -Json -Detach -Run '<run>'
  It returns within 90 s; while it prints WAIT, run the same command again (up to 8 times).
  prep = its last output line (one line of JSON), verbatim.
 Return ok=true when step 3 printed the JSON line.`, { label, phase: 'Ingest', schema: STEP, agentType: 'steppy', ...(label !== 'prep' && { agentType: 'kitty' }), model, effort: 'low' }).catch((e) => log(`${label}: ${String(e.message || e).slice(0, 200)}`))   // a throw (no steppy here): the kitty retry runs
+ const lv = /^LIVE .*/m.exec(String((r && r.record) || ''))   // launch -Self: the live clone lags (or a pull changed workflows/): relaunch
+ if (lv) return { applied: [], proposedForApproval: [], rejected: [], report: lv[0] }
  try { P = JSON.parse((r && r.prep) || ''); RUN = /^(?:learny|tidy)(?:-[a-z0-9]+)*$/.test(r.run) ? r.run : 'learny'; const cf = jl('CONFIG', r.record) || {}; RUNON = cf.runOn || RUNON; if (Number.isFinite(cf.relaunchTries)) RELAUNCH = Math.max(0, Math.min(5, Math.round(cf.relaunchTries))); break } catch (e) { P = null }
 }
 if (!P) return { applied: [], proposedForApproval: [], rejected: [], report: 'learny prep failed twice: run bossy.py learny prep by hand' }
