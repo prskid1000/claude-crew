@@ -9,9 +9,9 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1041 supervise · L1044-1473 shells ·
-  L1476-2539 page · L2542-2645 release · L2648-2687 lines · L2690-2833 cleanup · L2836-2958 launch · L2961-3233 pause ·
-  L3236-3275 origin · L3278-3575 page assets
+Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1049 supervise · L1052-1481 shells ·
+  L1484-2547 page · L2550-2653 release · L2656-2695 lines · L2698-2841 cleanup · L2844-2966 launch · L2969-3241 pause ·
+  L3244-3283 origin · L3286-3583 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -507,6 +507,14 @@ def _tree_gb(root, kids, seen):
     return g / 2 ** 30
 
 
+def seat_gb(root, kids, seen, by):
+    """A test browser's tree GB; a held one (by: its tab holders) feeds qa.seatGB, the seat size it learns from."""
+    gb = _tree_gb(root, kids, seen)
+    if by and gb:
+        params.add_obs('qa.seatGB', gb, 'web')
+    return gb
+
+
 GATE_GO_ON_MIN = 10   # owner 2026-12-08: an agent whose check is queued this long overlaps, never idles
 
 
@@ -708,7 +716,7 @@ def supervise_guard_resources(auto_fix=False, sw=None):
             out.append(flag('INFO', f'auto-fixed: closed test browser {k} (no tab holder for {int(idle_m)} min)', 'Nothing to do.'))
             continue
         by = ', '.join(dict.fromkeys(v.get('agent') for n, v in tabs.items() if n != '_key' and isinstance(v, dict) and v.get('agent')))
-        rows.append({'name': f"browser {'·'.join(x for x in k.split('|') if x)}", 'by': by, 'gb': _tree_gb(b, kids, seen), 'pid': b['pid']})
+        rows.append({'name': f"browser {'·'.join(x for x in k.split('|') if x)}", 'by': by, 'gb': seat_gb(b, kids, seen, by), 'pid': b['pid']})
     lanes = (jsonio.read_json(osp.join(paths.SKILLS, 'phoney', 'swarm.config.json'), {}) or {}).get('lanes') or []
     for p in (p for p in ps if re.match(r'^emulator', p['name']) and re.search(r'-port\s+(\d+)', p['cmd'] or '')):
         port = re.search(r'-port\s+(\d+)', p['cmd'])[1]
