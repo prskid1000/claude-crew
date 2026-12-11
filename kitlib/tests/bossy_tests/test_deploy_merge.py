@@ -457,6 +457,17 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     deploys.mark_in_test(env=['stage'])
     o = capsys.readouterr().out
     assert 'MAP' not in o and 'task(s) checked (' in o and 'promoted by the kit in 14 d' in o   # the full sweep, never only the older record's MRs
+    # deploy record without -Mrs records the pending requests it clears as its batch: -Env checks their tasks, not the full sweep
+    monkeypatch.setattr(deploys, '_repos', lambda: [{'name': 'w', 'deploys': [{'target': 'stage'}]}])
+    deploys.plan('request', [], ['w!5'], 'r1', '', '', False, None, 14, True, 60)
+    deploys.plan('record', ['stage'], [], '', '', '', False, None, 14, True, 60)
+    deploys.mark_in_test(env=['stage'])
+    o = capsys.readouterr().out
+    assert 'recorded as the batch (w!5)' in o and 'MAP   w!5 -> S1' in o
+    assert [r.get('mrs') for r in log.read_log(['deploy-log']) if r.get('batch')] == [[]]   # a batch is no deploy proof (the probe still runs)
+    log.write_log('deploy-log', 'record', {'target': 'other', 'mrs': []})
+    deploys.mark_in_test(env=['stage', 'other'])
+    assert 'MAP' not in capsys.readouterr().out   # one env's newest record names nothing: the full sweep
 
 
 def test_supervise_intest_retries_due_tasks_by_name(kit_env):

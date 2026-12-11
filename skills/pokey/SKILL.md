@@ -86,11 +86,11 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
    - **PENDING**: tested later in another lane (the workflow adds `<code>A`). **findings**: context only.
 6. **Leave:** write `results.json` (each `observed`: `<observed> vs <expected>; <evidence>`; retest/audit text: `verify`;
    limits: 40 words per finding, 25 per sentence, 900 per report; same for run.json `envLines`; `results patch` and `-Check`
-   share one verdict: an over-40-word `observed` / `what_was_done` is fitted (first words kept, full text an evidence file
-   the row cites), not refused for its length). Run `pokey.py finalize -RunDir <run> -Code <CODE> -Check -FixNames` (scoped retry:
+   share one verdict: an over-40-word `observed` / `what_was_done` is fitted (full text to an evidence file), not refused).
+   Run `pokey.py finalize -RunDir <run> -Code <CODE> -Check -FixNames` (scoped retry:
    `-Results results-retry.json`) until exit 0 (missing evidence: save the file or drop the name; duplicate ids: one each;
-   `-Check` and publish: `run_in_background`, then Read its output file for the last line `EXIT=<n>`; 600 s foreground
-   wait denied). Kill your
+   `-Check` and publish: `run_in_background`, then a Bash `until` loop (<= 90 s, repeat; a workflow step gets no Monitor
+   notice) on its output file's last line `EXIT=<n>`). Kill your
    background shells, `board leave`, release seat / phone, close your tab (`s.done()`, never `kill_session`); return the
    results.
 

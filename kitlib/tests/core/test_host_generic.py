@@ -306,8 +306,14 @@ d._run = run0
 import contextlib, io
 with contextlib.redirect_stdout(io.StringIO()) as ho:
     hrc = d.cases_cmd(['add', '--help'])
+sys.argv, d.NO_DOCS = ['devtools.py', 'merge', TMP, '5', '--no-docs', '--help'], ''   # --help is no flag value
+with contextlib.redirect_stdout(io.StringIO()) as mo:
+    try:
+        d._cli(); mrc = None
+    except SystemExit as e:
+        mrc = e.code
 print('MR', pipe == [True, True, False, False, False] and draft and spec and sok.startswith('https://h/g/r/5: scope ok (dec-1') and 'no open MR from f/x' in none
-      and hrc == 0 and 'cases add T1 cases-t1.json' in ho.getvalue())
+      and hrc == 0 and 'cases add T1 cases-t1.json' in ho.getvalue() and mrc == 0 and d.NO_DOCS == '' and ' merge <worktree>' in mo.getvalue())
 bl = pc.merge_loop_gap({'description': 'Summary'}, 'g/r', '7', '')
 ok = pc.merge_loop_gap({'description': 'Summary\nCustomer-visible change: No'}, 'g/r', '7', '')
 lp = lambda t: (True, '')

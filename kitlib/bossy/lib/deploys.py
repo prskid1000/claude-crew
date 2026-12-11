@@ -5,8 +5,8 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (due tasks by name; LIVE NOT IN TEST ACT); the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-305 helpers · L308-671 intest · L674-756 deploy · L759-1166 plan · L1169-1228 run · L1231-1324 restart ·
-  L1327-1767 supervise"""
+Sections: L20-305 helpers · L308-675 intest · L678-760 deploy · L763-1175 plan · L1178-1237 run · L1240-1333 restart ·
+  L1336-1776 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -343,8 +343,12 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         if not recent:
             print(f"mark-in-test: no deploy record for {', '.join(env)}: nothing to check (deploy record -Env <target> -Mrs <refs> first, or pass -Mrs)")
             return
-        # a record with no MRs (deploy record without -Mrs) hides what it shipped: every promoted task is checked, not the older records' MRs
-        from_mrs = [] if any(not _ls(r.get('mrs')) for r in recent) else _uniq([m for r in recent for m in _ls(r.get('mrs'))])
+        # per env: a record with no MRs and no batch hides what it shipped: any env's newest one checks every promoted task; else the MRs after it
+        rm, by_env = lambda r: _ls(r.get('mrs')) or _ls(r.get('batch')), {}
+        for r in sorted(recent, key=lambda r: str(r.get('at') or '')):
+            by_env.setdefault(r.get('target'), []).append(r)
+        cut = {e: max((i for i, r in enumerate(rs) if not rm(r)), default=-1) for e, rs in by_env.items()}
+        from_mrs = [] if any(cut[e] == len(rs) - 1 for e, rs in by_env.items()) else _uniq([m for e, rs in by_env.items() for r in rs[cut[e] + 1:] for m in rm(r)])
     if budget_sec < 0:
         budget_sec = max(50, timeout_sec + 30) if (from_mrs or task) else max(240, timeout_sec + 30)
     t0 = time.time()
@@ -840,8 +844,13 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         if odd:
             print(f"deploy record: unknown target(s) {', '.join(odd)}: use the repos[].deploys names ({', '.join(known) if known else 'none configured'}); nothing recorded")
             return 2
-        for e in envs:
-            log.write_log('deploy-log', 'record', {'target': e, 'mrs': mrs, 'by': by, 'note': note})
+        t_of = {str(r.get('name')): [d.get('target') for d in _ls(r.get('deploys'))] for r in _repos()}
+        pend_mrs = [] if mrs or not osp.exists(pf) else _uniq([m for q in _ls((jsonio.read_json(pf) or {}).get('requests')) for m in _ls(q.get('mrs'))])
+        for e in envs:   # no -Mrs: the env's batch = the pending requests this record clears, so intest -Env checks those tasks (opsy 2026-12-10); a guess, never proof of a deploy (mrs)
+            em = mrs or [m for m in pend_mrs if e in t_of.get(_repo_of(m), [])]
+            log.write_log('deploy-log', 'record', {'target': e, 'mrs': mrs, 'batch': [] if mrs else em, 'by': by, 'note': note})
+            if em and not mrs:
+                print(f"deploy record {e}: no -Mrs: its {len(em)} requested MR(s) recorded as the batch ({', '.join(em)})")
         params.add_trigger('deploy')
         bg = osp.join(paths.kit_path('background'), paths.slug('bossy.py deploy plan'))
         with_suppress(os.remove, osp.join(paths.kit_path('deploys'), 'plan-cache.json'))

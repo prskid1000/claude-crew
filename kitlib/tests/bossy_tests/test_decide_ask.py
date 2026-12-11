@@ -202,10 +202,29 @@ def test_plan_gate_reads_only_then_asks_once(plan):
     assert g0['state'] == 'none' and 'launch -Check' in outcomes.plan_refusal(g0)
     g = outcomes.plan_gate(plan, ask=True)
     assert g['state'] == 'pending' and outcomes.plan_gate(plan, ask=True)['id'] == g['id'] and outcomes.rule_sensitive('plan', 'x')
+    decide.decide('record', gate='plan', item='T9', question='Split T9?', answer='yes', source='chat', by='owner', no_publish=True)   # no start word
+    decide.decide('record', gate='plan', item='wave', question='Start wave?', answer='yes', source='chat', by='coordinator', no_publish=True)   # crew
+    assert outcomes.plan_gate({**plan, 'agents': [{'id': 'api-x', 'task': 'T9'}]})['state'] == 'pending'
+    rec = decide.decide('record', gate='plan', item='T9', question='Start /buildy on T9?', answer='do it all', source='chat', by='owner', no_publish=True)
+    g2 = outcomes.plan_gate({**plan, 'agents': [{'id': 'api-x', 'task': 'T9'}]}, ask=True)   # the owner's start word recorded first: ok, the open ask closed
+    assert g2['state'] == 'ok' and g2['id'] != g['id'] and outcomes.plan_gate({**plan, 'agents': [{'id': 'api-x', 'task': 'T9'}]})['state'] == 'ok', (rec, g2)
+    decide.decide('record', gate='plan', item='T9', question='Start /buildy on T9?', answer='hold', source='chat', by='owner', no_publish=True)
+    assert outcomes.plan_gate({**plan, 'agents': [{'id': 'api-x', 'task': 'T9'}]})['state'] == 'none'   # a newer no wins over the older start word
+    rec = lambda it, ans: decide.decide('record', gate='plan', item=it, question=f'Start /buildy on {it}?', answer=ans, source='chat', by='owner', no_publish=True)
+    one, two = {**plan, 'agents': [{'id': 'api-x', 'task': 'T9'}]}, {**plan, 'agents': [{'id': 'api-x', 'task': 'T9'}, {'id': 'api-x', 'task': 'T7'}]}
+    rec('T7', 'hold'), rec('T9', 'do it all')
+    assert outcomes.plan_gate(one)['state'] == 'ok' and outcomes.plan_gate(two)['state'] == 'none'   # T7's hold beats T9's newer go
+    for no in ('do not start yet', 'A few changes first', 'yes but change area X first', "ok, can’t start it yet", 'yes, cancel that', 'ok cannot start today'):
+        rec('T9', no)
+        assert outcomes.plan_gate(one)['state'] == 'none', no   # no plain go
+    rec('wave-x', 'go')
+    assert outcomes.plan_gate(two)['state'] == 'ok'   # a go on the run clears its tasks' older holds
 
 
 @pytest.mark.parametrize('answer,by,state', [('A: Start', 'owner', 'ok'), ('start', 'owner', 'ok'), ('A few changes first', 'owner', 'unclear'),
-                                             ('B: change the split', 'owner', 'change'), ('A: Start', 'briefy', 'crew')])
+                                             ('A: Start, but not yet', 'owner', 'unclear'), ("Start: owner 2026-12-10 'do it all'", 'owner', 'ok'),
+                                             ('A: Start (not yet)', 'owner', 'unclear'), ("start? I don't think it's ready", 'owner', 'unclear'),
+                                             ('A: Start, no changes', 'owner', 'ok'), ('B: change the split', 'owner', 'change'), ('A: Start', 'briefy', 'crew')])
 def test_plan_gate_takes_only_the_owners_start(plan, answer, by, state):
     decide.decide('answer', id_=outcomes.plan_gate(plan, ask=True)['id'], answer=answer, by=by)
     g = outcomes.plan_gate(plan)
@@ -214,9 +233,14 @@ def test_plan_gate_takes_only_the_owners_start(plan, answer, by, state):
 
 def test_plan_gate_changed_summary_or_area_needs_a_new_yes(plan, tmp_path):
     decide.decide('answer', id_=outcomes.plan_gate(plan, ask=True)['id'], answer='A')
+    decide.decide('record', gate='plan', item='wave-x', question='Start wave-x?', answer='hold', source='chat', by='owner', no_publish=True)
+    g = outcomes.plan_gate(plan, ask=True)
+    assert g['state'] == 'held' and 'decide record -Gate plan' in outcomes.plan_refusal(g)   # a hold recorded after the summary's yes wins
     assert outcomes.plan_gate({**plan, 'agents': [{'id': 'api-x'}, {'id': 'web-y'}]})['state'] == 'areas'   # an area the owner never saw
     (tmp_path / 'w.owner.md').write_text(SUM + '- D5\n', encoding='utf-8')
     assert outcomes.plan_gate(plan)['state'] == 'none' and outcomes.plan_flags([{'script': 'x/buildy.js', 'args': plan}])[0]['cols']['kind'] == 'PLAN UNSEEN'
+    decide.decide('record', gate='plan', item='wave-x', question='Start wave-x?', answer='go', source='chat', by='owner', no_publish=True)
+    assert outcomes.plan_gate(plan)['state'] == 'ok'   # the owner's later go clears the hold
 
 
 def test_launch_refuses_without_the_yes_and_check_asks_again(plan, tmp_path, capsys, monkeypatch):

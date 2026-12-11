@@ -3018,6 +3018,9 @@ def _cli():
         use += [f'  {lim}' for lim in (prose_limits('mr-title'), prose_limits('mr-body')) if lim]
         use += [f'  body line required (mr.requiredLines, precheck BODY-LINES): {rx}' for rx in (cfg('mr.requiredLines', None) or [])]
     ARITY = {'finish': 2, 'mr': 3, 'followups': 2, 'merge': 2, 'doc': 2, 'note': 2, 'docgaps': 0, 'relayout': 1, 'evidence': 1, 'selftest': 0}
+    if cmd in ('-h', '--help', 'help') or (cmd in ARITY and any(x in ('-h', '--help') for x in a[1:])):   # before flag values: merge --no-docs --help logged a waiver (tidy-29)
+        print('\n'.join(use + ([f'  e.g. {USAGE_EXAMPLES[cmd]}'] if cmd in USAGE_EXAMPLES else [])) if use or cmd in USAGE_EXAMPLES else __doc__)
+        sys.exit(0)
     FLAGS, opt = {}, {}
     CHECK = cmd == 'mr' and '--check' in a   # the body gates before the push (retro 2026-11-22: 9 mr-body refusals after it)
     DRY = cmd in ('doc', 'evidence') and '--dry-run' in a   # pokey finalize -Check (tidy-6)
@@ -3037,9 +3040,6 @@ def _cli():
         print(f'[prose] --prose-ok: {PROSE_OK}', file=sys.stderr)
     if not cmd:   # agents call it bare to see the verbs: no usage error
         print(f"devtools.py verbs: {', '.join(sorted(set(ARITY) | set(VERBS)))}\n{__doc__}")
-        sys.exit(0)
-    if cmd in ('-h', '--help', 'help') or (cmd in ARITY and any(x in ('-h', '--help') for x in a[1:])):   # evidence --help: 19x unknown option
-        print('\n'.join(use + ([f'  e.g. {USAGE_EXAMPLES[cmd]}'] if cmd in USAGE_EXAMPLES else [])) if use or cmd in USAGE_EXAMPLES else __doc__)
         sys.exit(0)
     bad = [x for x in a[1:] if re.match(r'^--?[A-Za-z][\w-]*$', x) and x not in FLAGS.get(cmd, set())]
     if cmd not in ARITY or bad or len(a) - 1 < ARITY[cmd]:

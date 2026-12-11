@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
-  L1413-1899 learny · L1902-1932 collisions · L1935-2027 decisions · L2030-2202 run end · L2205-2666 decision loops ·
-  L2669-2775 params · L2778-2880 ci tasks · L2883-2947 planned · L2950-2995 qa
+  L1413-1899 learny · L1902-1932 collisions · L1935-2027 decisions · L2030-2202 run end · L2205-2697 decision loops ·
+  L2700-2806 params · L2809-2911 ci tasks · L2914-2978 planned · L2981-3026 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -2247,13 +2247,15 @@ def decision_loops(events, d):
 
 # ---- launch tasks (launch -Self / -Tasks / -Check)
 PLAN_OPTS = ['A: Start — /buildy launches this plan as summarised', 'B: Change — say what; briefy reworks the plan and asks again']
+PLAN_NOGO = r"(?i)\b(no|nope|nah|not|cannot|never|hold|wait|stop|pause|cancel\w*|abort|later|until|after|unless|except|yet|tomorrow|but|change|first)\b|\w+n't\b"   # a start word that holds a no
 
 
 def plan_gate(a, ask=False):
     """Plan first (owner 2026-12-07): the owner's own yes on briefy's summary (<brief>.owner.md, devtools.py render wave-brief)
-    before /buildy starts; a changed summary needs a new yes. -> {state: off | ok | pending | change | unclear | crew | areas |
+    before /buildy starts; a changed summary needs a new yes. -> {state: off | ok | pending | change | held | unclear | crew | areas |
     none, id, file, answer, by}; ask (launch -Check only): a missing ask is made, an answer that is no yes is asked again (gate
-    plan: no standing rule answers it); without ask it only reads."""
+    plan: no standing rule answers it); without ask it only reads. The owner's start word recorded first (decide record -Gate plan
+    -Item <run | its task>) passes as ok."""
     f = osp.splitext(_s(a.get('brief')))[0] + '.owner.md' if a.get('brief') else ''
     if f and not osp.isabs(f) and not osp.exists(f):   # a relative brief: from the workspace root, never the caller's cwd
         f = osp.join(osp.dirname(paths.KIT_DIR), f)
@@ -2265,11 +2267,39 @@ def plan_gate(a, ask=False):
         return {'state': 'areas', 'file': f, 'answer': ', '.join(extra)}
     item = f'{run} plan {paths.fnv(txt)}'   # the summary's hash; spaces: never read as a task id
     find = lambda: next((x for x in sorted(_json_files('decisions'), key=lambda x: (_s(x.get('at')), x.get('status') == 'pending'), reverse=True)
-                         if x.get('gate') == 'plan' and _s(x.get('item')) == item), None)
+                         if x.get('gate') == 'plan' and _s(x.get('item')) == item and not _s(x.get('answer')).startswith('superseded')), None)
     pick = lambda x, k, w: bool(re.match(rf'(?i)\s*(?:{k}\s*(?:[:.)(—-]|$)|{w}\b)', _s(x.get('answer'))))
-    yes = lambda x: x.get('status') == 'answered' and x.get('source') != 'rule' and not re.match(_CREW_BY, _s(x.get('by')), re.I) and pick(x, 'A', 'start')
+    nogo = lambda x: re.search(PLAN_NOGO, re.sub(r"(?i)\((?:standing rule|rule-|dec-|via|chat|owner \d{4}-)[^)]*\)|\bowner \d{4}-\d\d-\d\d\b|\b(?:no|nothing to|without)\s+(?:more\s+)?(?:changes?|edits|notes)\b",
+                                                 ' ', _s(x.get('answer')).replace('’', "'")))   # provenance and 'no changes' are no no-word
+    yes = lambda x: x.get('status') == 'answered' and x.get('source') != 'rule' and not re.match(_CREW_BY, _s(x.get('by')), re.I) and pick(x, 'A', 'start') and not nogo(x)
     o, said = find(), ''
     from bossy.lib import decide
+    ids = {util.norm_task(t) for g in _list(a.get('agents')) if isinstance(g, dict) for t in [_s(g.get('task'))] + util.item_tasks(_s(g.get('items'))) if t}
+    # decide record -Gate plan on a start question: the owner's word given before the summary (briefy 2026-12-10). The newest record
+    # per item (the run or its tasks) decides; all must be a person's plain go newer than every answered ask of the run (a B: change
+    # needs the new summary's yes); a newer no beats any yes, on either route
+    mine = lambda it: it == run or (util.norm_task(it) and re.search(r'\d', it) and (util.norm_task(it) in ids or it in run.split('-')))
+    newest = {}
+    for x in sorted(_json_files('decisions'), key=lambda x: _s(x.get('at'))):
+        if x.get('gate') == 'plan' and not x.get('ask') and x.get('status') == 'answered' and mine(_s(x.get('item'))) and re.search(r'(?i)\b(start|launch)\b', _s(x.get('question'))):
+            newest[util.norm_task(_s(x.get('item'))) or _s(x.get('item'))] = x
+    go = lambda x: (x.get('source') != 'rule' and not re.match(_CREW_BY, _s(x.get('by')), re.I) and not nogo(x)
+                    and (pick(x, 'A', 'start') or re.match(r'(?i)\s*(yes|go|ok|launch|do it|do all)\b', _s(x.get('answer')))))
+    last_ask = max((_s(x.get('answeredAt') or x.get('at')) for x in _json_files('decisions') if x.get('gate') == 'plan' and x.get('status') == 'answered'
+                    and _s(x.get('item')).startswith(f'{run} plan ') and not _s(x.get('answer')).startswith('superseded')), default='')
+    rg = next((x for x in newest.values() if _s(x.get('item')) == run and go(x)), None)   # a go on the run clears older holds of its tasks
+    newest = {k: x for k, x in newest.items() if not rg or _s(x.get('at')) >= _s(rg.get('at'))}
+    nos = [x for x in newest.values() if not go(x)]
+    pre = max(newest.values(), key=lambda x: _s(x.get('at'))) if newest and not nos and all(_s(x.get('at')) > last_ask for x in newest.values()) else None
+    if nos and o and o.get('status') == 'answered' and max(_s(x.get('at')) for x in nos) > _s(o.get('answeredAt') or o.get('at')):
+        n = max(nos, key=lambda x: _s(x.get('at')))
+        return {'file': f, 'id': n.get('id'), 'answer': _s(n.get('answer')), 'by': _s(n.get('by')), 'why': '', 'state': 'held', 'item': _s(n.get('item'))}
+    if pre:
+        import contextlib, io
+        with contextlib.redirect_stdout(io.StringIO()):
+            for old in [x for x in _json_files('decisions') if ask and x.get('gate') == 'plan' and x.get('status') == 'pending' and _s(x.get('item')).startswith(f'{run} plan ')]:
+                decide.decide('answer', id_=old['id'], answer=f"superseded: the owner's start word {pre.get('id')}", by='briefy')
+        return {'file': f, 'id': pre.get('id'), 'answer': _s(pre.get('answer')), 'by': _s(pre.get('by')), 'why': '', 'state': 'ok'}
     if ask and (not o or (o.get('status') == 'answered' and not yes(o))):
         import contextlib, io
         head = re.search(r'^\*\*Result:\*\* (.*?)\n\n', txt, re.M | re.S)
@@ -2295,6 +2325,7 @@ def plan_refusal(g):
            'unclear': f"{g.get('id')} answered '{g.get('answer')}': neither A (Start) nor B (Change): {chk}, then decide answer -Answer 'A' or 'B: <words>'",
            'pending':f"DECISION {g.get('id')} pending: show the owner {g.get('file')} in chat, word for word, ask Start / Change (bossy E4), then decide answer -Id {g.get('id')}",
            'crew': f"{g.get('id')} answered by {g.get('by')}, no person: only the owner's own answer starts a plan: {chk}",
+           'held': f"the owner's hold {g.get('id')} ('{g.get('answer')}') is newer than the summary yes: on the owner's go, decide record -Gate plan -Item {g.get('item')} (or the run) -Question 'Start {g.get('item')}?' -Answer '<their words>'",
            'change': f"the owner asked a change ({g.get('id')}: {g.get('answer')}): briefy kind rule-change with those words, then {chk}"}
     return f"TASKS REFUSED plan: {say[g['state']]}" if g['state'] in say else ''
 
@@ -2310,7 +2341,7 @@ def plan_flags(records):
             g = plan_gate(a)
         except Exception:   # an unreadable brief never stops supervise
             continue
-        if g['state'] in ('none', 'change', 'crew', 'unclear', 'areas'):   # pending: its DECISION flag asks already
+        if g['state'] in ('none', 'change', 'held', 'crew', 'unclear', 'areas'):   # pending: its DECISION flag asks already
             run = _launch_run_name(a)
             out.append({'what': f"run {run}: the plan summary {g['file']} has no owner yes ({g['state']}{': ' + g['id'] if g.get('id') else ''}): briefy decisions the owner never saw may be building",
                         'action': f"Show the owner {g['file']} in chat, then bossy.py launch -Check -ArgsFile {g['file'][:-len('.owner.md')]}.args.json (opens the ask again); decide answer its id.",
