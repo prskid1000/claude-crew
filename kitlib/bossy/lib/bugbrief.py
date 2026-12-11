@@ -26,13 +26,17 @@ def _skips(skip):
 
 
 def _run_item(task):
-    """The QA run item whose finalize.json raised this [Bug] (its folder) or None."""
+    """The newest QA run item that raised this [Bug] or failed this task (its folder) and its failed checks from results.json, or (None, [])."""
     from crafty.lib import process_gates
-    for fin in process_gates.qa_run_files('finalize.json'):
+    for fin in sorted(process_gates.qa_run_files('finalize.json'), key=osp.getmtime, reverse=True):
         o = jsonio.read_json(fin) or {}
-        if any(isinstance(s, dict) and s.get('bug') == task for s in o.get('subtasks') or []):
-            return osp.dirname(fin)
-    return None
+        s = next((s for s in o.get('subtasks') or [] if isinstance(s, dict) and (s.get('bug') == task or s.get('id') == task and s.get('failIds'))), None)
+        if s:
+            fail = [str(x) for x in s.get('failIds') or []]
+            rs = (jsonio.read_json(osp.join(osp.dirname(fin), 'results.json')) or {}).get('checks') or []
+            return osp.dirname(fin), [{'id': str(c.get('id')), 'screen': str(c.get('screen') or ''), 'saw': re.sub(r'\s+', ' ', str(c.get('observed') or ''))[:500]}
+                                      for c in rs if isinstance(c, dict) and str(c.get('id')) in fail and c.get('subtask_id') in (None, '', s.get('id'))]
+    return None, []
 
 
 def _has_mig(range_, repos, brief_repos):
@@ -65,6 +69,8 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
         cms = []
     checks = list(tracker.failed_checks([desc] + [str(x.get('text') or '') for x in cms]) or [])   # description, comments newest first
     saw = re.sub(r'\s+', ' ', desc).strip()
+    run_item, run_checks = _run_item(task)
+    checks = checks or run_checks   # a failedTesting feature task: its testy run's failed checks
     if not checks:   # no checks (watchy [Bug]): the task is the check
         checks = [{'id': task, 'screen': str(j['name']), 'saw': saw[:300]}]
     agent = agent or f'B-{task}'
@@ -77,7 +83,6 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
     checks = [x for x in checks if x not in not_here]
     if not checks:
         raise RuntimeError(f'bugbrief: -Only / -Skip leave no check of {task}')
-    run_item = _run_item(task)
 
     from bossy.lib.track import task_mr_branches
     specs = [s for s in re.split(r'\s*,\s*', ','.join(repos or [])) if s]
@@ -125,7 +130,7 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
         branch = f"{(config.setting('naming.branchTypes', None) or {}).get('fix') or 'fix'}/{c.tracker_tag}{task}-slug"
     md = markdown.format_doc('bug-brief', {   # formats/bug-brief.json
         'name': str(j['name']), 'kit': c.kit, 'url': str(j.get('url') or ''), 'task': task, 'ids': ids, 'origMrs': orig_mrs, 'hints': [str(h) for h in hints or []],
-        'runDir': run_item or '', 'guide': f'{osp.dirname(run_item)}/guides/{osp.basename(run_item)}.txt' if run_item else '',
+        'runDir': run_item or '', 'guide': f'{osp.dirname(run_item)}/guides/{osp.basename(run_item)}.md' if run_item else '',
         'checks': [{'id': str(x.get('id')), 'screen': str(x.get('screen') or ''), 'saw': str(x.get('saw') or '')} for x in checks],
         'notHere': [{'id': str(x.get('id')), 'why': skip_why.get(x.get('id'), 'outside -Only')} for x in not_here],
         'repos': rows, 'agent': agent, 'own': {'agent': agent}, 'mig': _has_mig(range_, cfg_repos, brief_repos), 'range': range_, 'slug': agent.lower(),

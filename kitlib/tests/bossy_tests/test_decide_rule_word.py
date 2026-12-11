@@ -248,6 +248,20 @@ def test_deploy_word_serves_one_deploy_session(kit_env, kit_conf, capsys):
     assert use('opsy-3') == 1 and 'already used' in capsys.readouterr().out
 
 
+def test_run_proof_word_covers_the_runs_tasks(kit_env, kit_conf, capsys):
+    """A proof word on a run (its name or its launch task) covers each area task of that run (buildy areaTasks); never another run's."""
+    from _kit import paths
+    from bossy.lib.decide import decide
+    kit_conf({})
+    for n, run, at in (('w1', 'buildy-u-w1', {'web': 'S-1'}), ('w2', 'buildy-u-w2', {'api': 'S-2'}), ('o', 'buildy-o', {'api': 'S-9'})):
+        with open(osp.join(paths.kit_path('launches', create=True), f'self-{n}.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'run': run, 'areaTasks': at, 'args': {'run': run, 'task': 'O-1' if n == 'o' else 'U-1', 'agents': [{'id': next(iter(at)), 'items': 'A1'}]}}, fh)
+    decide('record', gate='proof', item='buildy-u-w1', task='U-1', question='Local tests?', answer='waive local tests', source='chat', by='owner', no_publish=True)
+    did = re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
+    assert [decide('check', id_=did, gate='proof', item=t) for t in ('S-1', 'S-2', 'S-9')] == [0, 0, 1]
+    assert decide('check', gate='proof', item='S-2') == 0 and decide('check', gate='merge', item='S-2') == 1
+
+
 def test_withdrawn_or_negative_deploy_word_is_no_word(kit_env, kit_conf, capsys):
     """A no outranks an older yes, a hold is no word, only a person's withdraw ends a yes, a take-back text is refused; a plan 'no, X' is a choice."""
     from bossy.lib.decide import decide

@@ -6,9 +6,9 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L23-126 helpers · L129-416 usage · L419-615 runs · L618-1050 pass · L1053-1353 page · L1356-2001 context ·
-  L2004-2230 context flags · L2233-2383 waste · L2386-2542 split · L2545-2736 budget · L2739-2842 handoffs · L2845-2888 limits ·
-  L2891-3004 workflow config · L3007-3017 dead runs · L3020-3145 reset
+Sections: L23-137 helpers · L140-427 usage · L430-626 runs · L629-1061 pass · L1064-1364 page · L1367-2012 context ·
+  L2015-2242 context flags · L2245-2395 waste · L2398-2554 split · L2557-2748 budget · L2751-2854 handoffs · L2857-2900 limits ·
+  L2903-3016 workflow config · L3019-3029 dead runs · L3032-3157 reset
 """
 import contextlib, datetime, glob, hashlib, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -116,6 +116,17 @@ def _register_shown(rows):
 
 def _git(*a):
     return proc.git(paths.KIT_DIR, *a, timeout=30).out   # param-ok: hang bound
+
+
+def _live_since(sha):
+    """When this clone's HEAD first held sha (its reflog; agents run the clone, not origin), else the commit time; '' when unknown."""
+    at = ''
+    for ln in _git('reflog', '-n', '60', '--format=%H %gd', '--date=iso-strict', 'HEAD').splitlines():   # newest first
+        h, _, sel = ln.partition(' ')
+        if proc.git(paths.KIT_DIR, 'merge-base', '--is-ancestor', sha, h, timeout=30).code:   # param-ok: hang bound
+            break
+        at = sel[sel.find('{') + 1:-1]
+    return at or _git('log', '-1', '--format=%cI', sha).strip()
 
 
 def transcript_root():
@@ -2097,7 +2108,8 @@ def context_flags(steps, now, observe=False):
     for x in sorted(wl, key=lambda x: -x[0])[:8]:
         fl.append({'level': 'WATCH', 'what': x[1], 'action': x[2]})
     wfx = waste_fixes()
-    c_at = parse_at(_git('log', '-1', '-E', '--grep=^(fix|perf)\\(context\\)', '--format=%cI').strip())
+    c_sha = _git('log', '-1', '-E', '--grep=^(fix|perf)\\(context\\)', '--format=%H').strip()
+    c_at = parse_at(_live_since(c_sha)) if c_sha else None   # cached categories keep pre-fix labels until the clone ran the fix (T1.md: 12-10)
 
     def post(s, k):
         fs = [t for t in (c_at, (wfx.get(f"waste:{s.get('role')}:{k}") or {}).get('at')) if t]
