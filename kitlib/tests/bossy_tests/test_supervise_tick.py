@@ -537,6 +537,15 @@ def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, 
     two = [{'tree': 'T0', 'areas': {'a': 'pass'}}, {'tree': 'T1', 'areas': {'a': 'fail'}}]
     assert ka._red_areas(wt, ['a'], {}, 'T9', recs=two, diff=lambda t1, t2: (0, [])) == ['a']   # the newest matching run fails: red
     assert ka._red_areas(wt, ['a'], {'x.py': ['a']}, 'T9', recs=two, diff=lambda t1, t2: (0, ['x.py'] if t1 == 'T1' else [])) == []   # T1 touches a: T0's pass
+    own = [{'sha': 'h1', 'clean': True, 'branch': 'kit/a', 'areas': {'a': 'pass', 'b': 'pass', 'c': 'pass'}, 'at': 't1'},
+           {'sha': 'h1', 'clean': True, 'branch': 'kit/a', 'areas': {'b': 'fail'}}, {'sha': 'h1', 'clean': False, 'branch': 'kit/a', 'areas': {'d': 'pass'}}]
+    assert ka.head_passes('h1', 'kit/a', own) == {'a': 't1', 'c': 't1'} and ka.head_passes('h2', 'kit/a', own) == {}   # newest clean run; a new sha: none
+    kept = [{'branch': 'kit/a', 'head': 'h1', 'files': ['x.py']}, {'branch': 'kit/b', 'head': 'h9', 'files': ['y.py']}]
+    monkeypatch.setattr(ka, '_git1', lambda *a, **k: 'T5')
+    assert ka.train_reuse(wt, kept, ['a', 'c', 'e'], {'x.py': ['a', 'c', 'e'], 'y.py': ['c']}, own) == (['c', 'e'], {'kit/a': ['a']})   # c: two branches, e: never run
+    row = ka.area_recs()[-1]
+    assert row['tree'] == 'T5' and row['from'] == {'kit/a': 'h1'} and row['areas'] == {'a': 'pass'}
+    assert ka._red_areas(wt, ['a'], {}, 'T5', recs=[row]) == [] and ka._red_areas(wt, ['a'], {}, 'T6', recs=[row], diff=lambda t1, t2: (0, [])) == ['a']   # exact tree only
     monkeypatch.setattr(ka.proc, 'run_exe', real_run)   # the train tree's own gate code decides (a real child), not the live clone's
     lib = tmp_path / 'kitlib' / 'bossy' / 'lib'
     lib.mkdir(parents=True)
@@ -584,6 +593,12 @@ def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkey
     ka.train_state(lambda s: s.update(boarded=[dict(e) for e in ents], stopped=None))
     assert ka.run_train([dict(e) for e in ents]) is True and sent == ['BOUNCED kit/a', 'LANDED kit/b hbhbhbhbhbhb']
     assert 'LOCAL FILE  x.py' in ka.train_state()['trains'][-1]['branches'][0]['why']
+    ran = []   # the author's green run of the boarded head: its area is not run again, the LANDED line says so
+    monkeypatch.setattr(ka, 'train_reuse', lambda wt, kept, red, f_area: ([a for a in red if a != 'Y'], {'kit/b': ['Y']}))
+    monkeypatch.setattr(ka, 'train_test', lambda wt, areas: ran.extend(areas) or set())
+    monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=0, out='', err=''))
+    ka.train_state(lambda s: s.update(boarded=[dict(ents[1])], stopped=None))
+    assert ka.run_train([dict(ents[1])]) is True and ran == ['X'] and any('LANDED kit/b hbhbhbhbhbhb (author run reused: Y)' in x for x in ka.train_lines())
 
 
 def test_tick_pid_alive_checks_start():

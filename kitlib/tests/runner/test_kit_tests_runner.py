@@ -189,8 +189,20 @@ def test_receipt_appends_then_keeps_the_newest_rows(kt, tmp_path):   # a whole r
     assert kt.same_tree_passes('t1', ['a', 'b'], str(tmp_path)) == ['a']
     (tmp_path / 'kit-tests-areas.jsonl').write_text('\n'.join((tmp_path / 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()[:11]) + '\n', encoding='utf-8')
     assert kt.same_tree_passes('t2', ['a', 'b', 'c'], str(tmp_path)) == ['a'] and kt.same_tree_passes('t0', ['a'], str(tmp_path)) == []   # a reuse is no run
-    kt.write_receipt(str(tmp_path), 't11', True, 'main', {'a': 'pass'}, keep=10)
+    kt.write_receipt(str(tmp_path), 't11', True, 'main', {'a': 'pass'}, keep=10, sha='s1')
     assert rows() == [f't{i}' for i in range(2, 12)]
+    kt.write_receipt(str(tmp_path), 't12', False, 'main', {'a': 'pass'}, keep=10, sha='s2')   # a dirty checkout: no sha, never reused by the train
+    with open(tmp_path / 'kit-tests-areas.jsonl', 'a', encoding='utf-8') as fh:   # a train reuse row is no run
+        fh.write(json.dumps({'tree': 't13', 'areas': {'a': 'pass'}, 'from': {'kit/x': 's1'}}) + '\n')
+    shas = [json.loads(x).get('sha') for x in (tmp_path / 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()[-3:]]
+    assert shas == ['s1', None, None] and kt.same_tree_passes('t13', ['a'], str(tmp_path)) == []
+
+
+def test_tested_hint_names_a_head_already_green(kt, monkeypatch):
+    from bossy.lib import kit_admin
+    monkeypatch.setattr(kit_admin, 'head_passes', lambda sha, br: {'a': '2026-12-11T09:00', 'b': '2026-12-11T10:00'} if sha == 's1' else {})
+    assert kt.tested_hint('s1', 'kit/x', ['a', 'b'], True).startswith('hint: HEAD s1 already ran these 2 area(s) green (2026-12-11T10:00)')
+    assert kt.tested_hint('s1', 'kit/x', ['a', 'c'], True) == kt.tested_hint('s1', 'kit/x', ['a'], False) == kt.tested_hint('s2', 'kit/x', ['a'], True) == ''
 
 
 def test_run_temp_is_kit_owned_and_old_kept_ones_pruned(kt, tmp_path, monkeypatch):

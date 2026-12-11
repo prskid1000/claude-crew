@@ -8,6 +8,7 @@ Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker c
  full-run ask): the idle run runs the full suite at its next beat. A pick or --area run reuses an area
  green on a tree whose differences it does not touch (the push gate's rule: kit_admin.reusable_areas), a --set run one whose newest run on this exact
  tree passed ("cached PASS <tree>"); a pick stops at the first failure (-x); a chunked pick runs its real smokes once, in chunk 1.
+ A clean HEAD whose areas already ran green prints "hint: HEAD <sha> already ran ..." (the land train reuses a clean run's sha: owner 2026-12-11).
  Test slots (_kit/test_slots.py, kitTests.slots machine-wide): one per xdist worker, the land train first; queued 60 min -> exit 3.
 Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WARN when your folder is another kit checkout), the picked areas and why, per area "== <area> (<s> s): N passed[, M failed][, K pending]" (a failed area: its first 40 failure lines, all with --detail; the rest in kit-tests-last.txt), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total.
  pytest's temp is <runtime>/tmp/kit-tests/<run> (--basetemp; removed on a pass, a failed run's kept FAIL_TEMP_HOURS); its kit copies link
@@ -383,17 +384,36 @@ def same_tree_passes(tree, areas, logs=None):
                     r = json.loads(line)
                 except ValueError:   # a torn row: skipped, the newer rows still read
                     continue
-                if isinstance(r, dict) and r.get('tree') == tree and isinstance(r.get('areas'), dict):
+                if isinstance(r, dict) and r.get('tree') == tree and isinstance(r.get('areas'), dict) and not r.get('from'):   # from: a train reuse, no run
                     last.update({a: v for a, v in r['areas'].items() if a not in (r.get('reused') or [])})
     return [a for a in areas if last.get(a) == 'pass']
 
 
-def write_receipt(logs, tree, clean, branch, state, keep=500, reused=()):
-    """One row {at, tree, clean, branch, areas, reused}: reused areas are copied passes the push gate never counts as a run.
-    Appended; cut to the newest keep rows once over keep + 10 % (a whole rewrite per run wrote 150 KB each)."""
+def head_line(kit=KIT):
+    """(branch, HEAD sha) of the checkout; '' each when git fails."""
+    def git(*a):
+        return subprocess.run(['git', '-C', kit, 'rev-parse', *a], capture_output=True, text=True).stdout.strip()
+    return git('--abbrev-ref', 'HEAD'), git('HEAD')
+
+
+def tested_hint(sha, branch, areas, clean):
+    """One line when this clean HEAD already ran these areas green (the land train reuses that run); '' otherwise."""
+    try:
+        from bossy.lib import kit_admin
+        done = kit_admin.head_passes(sha, branch) if clean and sha else {}
+    except Exception:
+        return ''
+    if not areas or not all(a in done for a in areas):
+        return ''
+    return f'hint: HEAD {sha[:12]} already ran these {len(areas)} area(s) green ({max(done[a] for a in areas)}): land board reuses it, no rerun needed'
+
+
+def write_receipt(logs, tree, clean, branch, state, keep=500, reused=(), sha=''):
+    """One row {at, tree, clean, branch, areas, reused, sha}: reused areas are copied passes the push gate never counts as a run; sha (a clean
+    checkout's HEAD) lets the land train reuse the author's run of the boarded head. Appended; cut to the newest keep rows once over keep + 10 %."""
     f = osp.join(logs, 'kit-tests-areas.jsonl')
     rec = json.dumps({'at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'tree': tree, 'clean': clean, 'branch': branch, 'areas': state,
-                      **({'reused': sorted(reused)} if reused else {})}, separators=(',', ':'))
+                      **({'reused': sorted(reused)} if reused else {}), **({'sha': sha} if clean and sha else {})}, separators=(',', ':'))
     text = ''
     with contextlib.suppress(OSError):
         with open(f, encoding='utf-8') as fh:
@@ -598,6 +618,10 @@ def run(argv=None, out=print):
         return 0
     started = time.time()
     tree, clean = work_tree()
+    branch, sha = head_line()
+    hint = tested_hint(sha, branch, areas, clean)
+    if hint:
+        out(hint)
     narrow = kind in ('pick', 'area')   # the idle run's wide runs run every area to its end; its essential set skips exact repeats only
     reused = reusable(tree, areas) if narrow else same_tree_passes(tree, areas) if kind == 'set' else []
     if reused and narrow:
@@ -613,8 +637,7 @@ def run(argv=None, out=print):
         return 2
     if not areas:
         with contextlib.suppress(Exception):
-            write_receipt(logs_dir(), tree, clean, subprocess.run(['git', '-C', KIT, 'rev-parse', '--abbrev-ref', 'HEAD'], capture_output=True, text=True).stdout.strip(),
-                          {a: 'pass' for a in reused}, reused=reused)
+            write_receipt(logs_dir(), tree, clean, branch, {a: 'pass' for a in reused}, reused=reused, sha=sha)
         out(f'0 failure(s) in 0 area(s), {len(reused)} reused')
         return 0
     files = sorted({f for a in areas for f in have[a]})
@@ -710,8 +733,7 @@ def run(argv=None, out=print):
             fh.write('\n'.join(log_lines) + '\n')
         out(f"every area's output: {osp.join(logs, 'kit-tests-last.txt')}")
         if tree:
-            branch = subprocess.run(['git', '-C', KIT, 'rev-parse', '--abbrev-ref', 'HEAD'], capture_output=True, text=True).stdout.strip()
-            write_receipt(logs, tree, clean, branch, {**state, **{a: 'pass' for a in reused}}, reused=reused)
+            write_receipt(logs, tree, clean, branch, {**state, **{a: 'pass' for a in reused}}, reused=reused, sha=sha)
         rows = []
         for a in state:
             r = res.get(a) or {'s': 0, 'checks': [], 'fail': 1}

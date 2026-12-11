@@ -5,9 +5,9 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
-Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-304 org layer · L307-396 browser policy · L399-580 impact gate ·
-  L583-682 prepush · L685-855 land · L858-1480 land train · L1483-1601 weekly tests · L1604-1630 state lint ·
-  L1633-1686 precommit · L1689-1866 health verb"""
+Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-304 org layer · L307-396 browser policy · L399-594 impact gate ·
+  L597-696 prepush · L699-869 land · L872-1518 land train · L1521-1639 weekly tests · L1642-1668 state lint ·
+  L1671-1724 precommit · L1727-1904 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -515,18 +515,31 @@ def receipt_cover(br, blobs):
     return rcpt, need, f_area, miss
 
 
+def area_recs():
+    """The kit-tests area receipt rows (kit_tests.py write_receipt), oldest first; a torn row is skipped."""
+    out, lf = [], osp.join(main_path('logs'), 'kit-tests-areas.jsonl')
+    for line in (jsonio.read_text(lf) or '').splitlines() if osp.exists(lf) else []:
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            pass
+    return [r for r in out if isinstance(r, dict)]
+
+
+def head_passes(sha, branch, recs=None):
+    """{area: at} the author ran green at commit sha: each area's newest real run on a clean checkout of it (receipt 'sha') passed."""
+    last = {}
+    for r in (area_recs() if recs is None else recs) if sha else []:
+        if r.get('sha') == sha and r.get('clean') and r.get('branch') == branch and isinstance(r.get('areas'), dict):
+            last.update({a: (v, r.get('at')) for a, v in r['areas'].items() if a not in (r.get('reused') or [])})
+    return {a: at for a, (v, at) in last.items() if v == 'pass'}
+
+
 def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pick=None):
     """Areas without a green kit-tests record of this tree, or of another tree whose differing files none of them touch.
     recs / diff(tree_a, tree_b) -> (code, files): the area records and the tree diff (tests pass their own).
     strict: a kit file the receipt never mapped touches every area, or only those pick(file) -> [area] | None (None: unknown) names."""
-    if recs is None:
-        recs = []
-        lf = osp.join(main_path('logs'), 'kit-tests-areas.jsonl')
-        for line in (jsonio.read_text(lf) or '').splitlines() if osp.exists(lf) else []:
-            try:
-                recs.append(json.loads(line))
-            except ValueError:
-                pass
+    recs = area_recs() if recs is None else recs
     diff = diff or (lambda t1, t2: _git('diff', '--name-only', '--no-renames', t1, t2, root=root))
     diffs, a_txt, a_rel = {}, {}, {}
 
@@ -574,7 +587,8 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
         return tree_seen[t, a]
     red = []
     for a in need:   # the newest real run on a matching tree decides (newest first: 500 records x every diff file hung land board)
-        last = next((r for r in reversed(recs) if isinstance(r.get('areas'), dict) and a in r['areas'] and a not in (r.get('reused') or []) and on_tree(r, a)), None)
+        last = next((r for r in reversed(recs) if isinstance(r.get('areas'), dict) and a in r['areas'] and a not in (r.get('reused') or [])
+                     and (on_tree(r, a) if not r.get('from') else str(r.get('tree')) == tree)), None)   # a train reuse (from): its exact tree only
         if not last or last['areas'][a] != 'pass':
             red.append(a)
     return red
@@ -963,7 +977,9 @@ def train_lines():
     out += [f"BOARDED #{i + 1} {e.get('agent')} {e.get('branch')} {str(e.get('head'))[:8]} since {util.hhmm(e.get('at'))}"
             for i, e in enumerate(train_order(s.get('boarded') or []))]
     for t in (s.get('trains') or [])[-3:]:
-        out += [f"{x.get('result')} {x.get('branch')} {x.get('sha') or x.get('why') or ''} ({util.hhmm(t.get('at'))}, {t.get('minutes')} min)" for x in t.get('branches') or []]
+        out += [f"{x.get('result')} {x.get('branch')} {x.get('sha') or x.get('why') or ''}"
+                + (' (author run reused: ' + ','.join(x['reused']) + ')' if x.get('reused') else '')
+                + f" ({util.hhmm(t.get('at'))}, {t.get('minutes')} min)" for x in t.get('branches') or []]
     return out
 
 
@@ -1358,6 +1374,27 @@ def train_impact_ok(kept, red, f_area):
     return (oks[0]['impactOk'] if oks else ''), [a for a in red if a not in skip]
 
 
+def train_reuse(wt, kept, red, f_area, recs=None):
+    """(red areas left, {branch: areas}) owner 2026-12-11: an area one boarded branch alone touches is not run again when its author ran it
+    green on the boarded head (same sha: a rebase or new commit runs it); a receipt row for the train tree (from) lets its pre-push count it."""
+    recs = area_recs() if recs is None and red else recs or []
+    left, used = [], {}
+    for a in red:
+        by = [e for e in kept if any(a in (f_area.get(f) or []) for f in e.get('files') or [])]
+        if len(by) == 1 and a in head_passes(by[0].get('head'), by[0]['branch'], recs):
+            used.setdefault(by[0]['branch'], []).append(a)
+        else:
+            left.append(a)
+    if used:
+        heads = {e['branch']: e.get('head') for e in kept if e['branch'] in used}
+        util.append_jsonl(osp.join(main_path('logs'), 'kit-tests-areas.jsonl'), {
+            'at': paths.kit_stamp(), 'tree': _git1('rev-parse', 'HEAD^{tree}', root=wt), 'clean': True, 'branch': TRAIN_BRANCH,
+            'areas': {a: 'pass' for v in used.values() for a in v}, 'from': heads})
+        for b, v in used.items():
+            _say(f"reuse {b} {str(heads[b])[:12]}: the author's green run of this head, area(s) {','.join(v)} not run again")
+    return left, used
+
+
 def train_push(wt, impact_ok=''):
     """git push origin HEAD:main (impact_ok: KIT_IMPACT_OK for its pre-push); a network error (TRANSIENT_PUSH) retries after each PUSH_BACKOFF_SEC wait; -> the last result."""
     env = dict(os.environ, KIT_IMPACT_OK=impact_ok) if impact_ok else None
@@ -1419,6 +1456,7 @@ def run_train(train):
         if red is None:
             return stop('the area pick (kitbag.py flow --impact-diff + the gate red set) failed on the train tree')
         ok, red = train_impact_ok(kept, red, f_area)
+        red, reused = train_reuse(wt, kept, red, f_area)
         try:
             failed = train_test(wt, red) if red else set()
             again = [a for a in failed if a not in retried]
@@ -1472,7 +1510,7 @@ def run_train(train):
         for e in kept:
             if _git1('rev-parse', 'HEAD', root=e['dir']) == e['head'] and not _git('status', '--porcelain', '-uno', root=e['dir'])[1]:
                 _git('reset', '-q', '--keep', e['tip'], root=e['dir'])   # its branch now points at its landed commit: merged for cleanup
-            record(e, result='LANDED', sha=e['tip'][:12])
+            record(e, result='LANDED', sha=e['tip'][:12], **({'reused': reused[e['branch']]} if e['branch'] in reused else {}))
             practice_capture.record_action('land', [e['branch']], e['tip'], a=e.get('agent'))
             _notify(e, f"LANDED {e['branch']} {e['tip'][:12]}: on origin/main; crafty.py wt remove -Dir {e['dir']}, report, board leave")
         break
