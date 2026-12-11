@@ -109,7 +109,7 @@ def test_settings_old_personal_ctx_reads_as_user(modes, monkeypatch, tmp_path):
     st = modes.st
     log = tmp_path / 'pc.jsonl'
     log.write_text(json.dumps({'key': 'k.x', 'ctx': 'personal', 'at': 'a'}) + '\n', encoding='utf-8')
-    monkeypatch.setattr(st, 'log_file', lambda name: str(log))
+    monkeypatch.setattr(st, 'live_path', lambda name, create=False: str(log))
     assert st.last_changes()['k.x']['ctx'] == 'user'
 
 
