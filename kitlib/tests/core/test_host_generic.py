@@ -311,6 +311,9 @@ d._run = run0
 import contextlib, io
 with contextlib.redirect_stdout(io.StringIO()) as ho:
     hrc = d.cases_cmd(['add', '--help'])
+ag0 = os.environ.get('CLAUDE_AGENT')   # cases -Agent <id>: the caller's id, as CLAUDE_AGENT
+aga = d.agent_arg(['add', 'T1', '-Agent', 'CC', 'c.json']) == ['add', 'T1', 'c.json'] and os.environ.get('CLAUDE_AGENT') == 'CC'
+os.environ.pop('CLAUDE_AGENT') if ag0 is None else os.environ.__setitem__('CLAUDE_AGENT', ag0)
 sys.argv, d.NO_DOCS = ['devtools.py', 'merge', TMP, '5', '--no-docs', '--help'], ''   # --help is no flag value
 with contextlib.redirect_stdout(io.StringIO()) as mo:
     try:
@@ -318,7 +321,7 @@ with contextlib.redirect_stdout(io.StringIO()) as mo:
     except SystemExit as e:
         mrc = e.code
 print('MR', pipe == [True, True, False, False, False] and draft and spec and sok.startswith('https://h/g/r/5: scope ok (dec-1') and 'no open MR from f/x' in none
-      and hrc == 0 and 'cases add T1 cases-t1.json' in ho.getvalue() and mrc == 0 and d.NO_DOCS == '' and ' merge <worktree>' in mo.getvalue())
+      and hrc == 0 and 'cases add T1 cases-t1.json' in ho.getvalue() and aga and mrc == 0 and d.NO_DOCS == '' and ' merge <worktree>' in mo.getvalue())
 bl = pc.merge_loop_gap({'description': 'Summary'}, 'g/r', '7', '')
 ok = pc.merge_loop_gap({'description': 'Summary\nCustomer-visible change: No'}, 'g/r', '7', '')
 lp = lambda t: (True, '')
@@ -349,17 +352,22 @@ print('BL', 'precheck BODY-LINES' in bl and bl.endswith('NOT_MERGED') and ok == 
 print('FIN', 'not readable' in closed and passed == '' and gone == '')
 print('CH', miss == ['C2'])
 print('RND', 'no case result in round 1' in rnd)
+d._pub_read, d.state_read = (lambda key: {'url': f'https://h/{key}'}), (lambda f: {'cases': {'checks': [{'id': 'P1'}]}} if 'P9' in f else {})
+ad_set = d.area_docs('S1', {'parent': 'P9'}, {'spec': {'docs': {'testing-ai': 'https://h/ai-set'}}}, None, None)
+ad_own = d.area_docs('S1', {'parent': 'P9'}, {'cases': {'checks': [{'id': 'C1'}]}}, None, None)
+print('AREA', ad_set[:2] == ('https://h/ai-set', 'https://h/P9:testing-doc') and ad_set[2]['cases']['checks'][0]['id'] == 'P1' and ad_own[:2] == (None, None))
 '''
 
 
 def test_devtools_merge_finish_and_case_gates(kit, tmp_path):
     """MR spec title / draft / visible line, a red head pipeline, mr --scope-ok alone, cases --help; merge needs the required body lines;
-    finish needs a readable lint pass; new checks need a channel; a round needs case results."""
+    finish needs a readable lint pass; an area subtask without a goals doc takes its spec's or parent's docs and goals; new checks need a
+    channel; a round needs case results."""
     code = f'KIT, TMP = {str(kit)!r}, {tmp_path.as_posix()!r}\n' + DEVTOOLS_GATES
     r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
                        env=clean_env(str(tmp_path / 'home')), timeout=60)
-    got = [x for x in r.stdout.splitlines() if x.split(' ')[0] in ('MR', 'REP', 'BL', 'FIN', 'CH', 'RND')]
-    assert got == ['MR True', 'REP True', 'BL True', 'FIN True', 'CH True', 'RND True'], r.stdout[-600:] + r.stderr[-600:]
+    got = [x for x in r.stdout.splitlines() if x.split(' ')[0] in ('MR', 'REP', 'BL', 'FIN', 'CH', 'RND', 'AREA')]
+    assert got == ['MR True', 'REP True', 'BL True', 'FIN True', 'CH True', 'RND True', 'AREA True'], r.stdout[-600:] + r.stderr[-600:]
 
 
 DOC_QUALITY = r'''
