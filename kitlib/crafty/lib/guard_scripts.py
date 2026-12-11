@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1295 json walk · L1298-1336 edits · L1339-1706 commands · L1708-1759 agent id ·
-  L1761-1811 reads · L1813-2380 base tools"""
+Sections: L28-432 helpers · L435-1304 json walk · L1307-1345 edits · L1348-1715 commands · L1717-1768 agent id ·
+  L1770-1820 reads · L1822-2389 base tools"""
 import base64
 import glob
 import json
@@ -748,7 +748,16 @@ def py_json_walk(code, doc, cap=400, budget=60000):
 # python -c code that opens a literal file (faults 2026-12-03, path-missing / data-shape: agents guess file names and keys)
 _PY_OPEN = re.compile(r'\bopen\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1(?P<rest>[^)]*)\)')
 _PY_WOPEN = re.compile(r'''\bopen\((?:[^()]|\([^()]*\))*?,\s*(?:mode\s*=\s*)?['"][^'"]*[wax][^'"]*['"]''')   # open(p, 'w' / 'a' / 'x'): a file the code writes
-_RO_SEG = re.compile(r'(?m)(?:^|(?<=[;&|]))\s*(?:grep|egrep|rg|ls|cat|head|tail|wc|stat|git\s+(?:-C\s+\S+\s+)?(?:ls-files|log|show|diff|grep|status))\b[^;&|\n>]*(?=[;&|\n]|$)')   # a shell step that only reads (no > write)
+_RO_SEG = re.compile(r'(?m)(?:^|(?<=[;&|]))\s*(?:grep|egrep|rg|ls|cat|head|tail|wc|stat|git\s+(?:-C\s+\S+\s+)?(?:ls-files|log|show|diff|grep|status))\b(?![^;&|\n>]*--output\b)[^;&|\n>]*(?=[;&\n]|\|(?!\s*(?:xargs|while)\b)|$)')   # a shell step that only reads (no > / --output write, no | xargs / while after it)
+
+
+def _named_twice(raw, leaf, code=''):
+    """leaf is named twice outside read-only shell steps (an earlier step may write it); code: the python -c text, counted as typed."""
+    at = raw.find(code[:40]) if code else -1
+    if code and at < 0:
+        return raw.count(leaf) > 1   # code not found as typed: no split
+    shell = raw[:at] + raw[at + len(code):] if code else raw
+    return _RO_SEG.sub('', shell).count(leaf) + code.count(leaf) > 1
 _PY_JL = re.compile(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1')
 _PY_JT = re.compile(r'\b(?P<v>\w+)\s*=\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\2[^)]*\)\.read\(\)(?:\.strip\(\))?(?=\s*(?:[;\n]|$))')   # a file read as text and kept whole, json.loads'd below
 _PY_TEXT = re.compile(r'\b(?P<v>\w+)\s*=\s*open\(\s*r?([\'"])[^\'"\r\n]+\2[^)]*\)\.read\(\)')
@@ -1175,7 +1184,7 @@ def py_file_read(code, dir_, raw, args=()):
         im = None
     if im:
         return im
-    at0 = raw.find(code.strip()[:40]) if raw else 0
+    at0, src = raw.find(code.strip()[:40]) if raw else 0, code.strip()
     code, save_doc, save_f = py_save_open(py_glob_one(py_argv(py_shell_expand(code, raw), args), dir_, raw, at0), raw, at0, dir_)
     if re.search(r'\b(exists|isfile|is_file|glob)\(|\bexcept\b|\bwalk\(|listdir\(', code, re.I):
         return None   # the code checks or lists itself
@@ -1197,7 +1206,7 @@ def py_file_read(code, dir_, raw, args=()):
         if not p or os.path.isfile(p):
             continue
         leaf = _leaf_name(p)
-        if _RO_SEG.sub('', raw).count(leaf) > 1:
+        if _named_twice(raw, leaf, src):
             continue   # named twice: an earlier step may write it (a grep / ls / git ls-files of it writes nothing: faults 2026-12-11)
         up = _split_path(p)
         if not up or not _split_path(up) or not os.path.isdir(up):
@@ -1232,7 +1241,7 @@ def py_file_read(code, dir_, raw, args=()):
         return None
     f = save_f or (jl or jt).group('f')
     p = resolve(f)
-    if not save_doc and (not p or raw.count(_leaf_name(p)) > 1 or not os.path.isfile(p) or os.path.getsize(p) > 256 * 1024):
+    if not save_doc and (not p or _named_twice(raw, _leaf_name(p), src) or not os.path.isfile(p) or os.path.getsize(p) > 256 * 1024):
         return None
     dv_rx = r'\b(\w+)\s*=\s*' + (r'json\.load\(\s*open\(' if jl else rf"json\.loads\(\s*{jt.group('v')}\b")
 
@@ -1551,7 +1560,7 @@ def check_script_faults(a, verb=None):
             fi = next((k for k, w in enumerate(words) if re.match(r'^-(f|file)$', w, re.I)), -1)
             ps_f = re.sub(r'^/([A-Za-z])(?=/)', r'\1:', words[fi + 1].replace('\\', '/')) if 0 < fi and fi + 1 < len(words) else ''
             # -File <a script that is not there> (faults 2026-12-03: an agent with no Write tool ran the file it never made)
-            if (is_bash and ps_f.lower().endswith('.ps1') and '/' in ps_f and not re.search(r'[$*?~`]', ps_f) and raw.count(_leaf_name(ps_f)) == 1   # ref-ok: a typed script path
+            if (is_bash and ps_f.lower().endswith('.ps1') and '/' in ps_f and not re.search(r'[$*?~`]', ps_f) and not _named_twice(raw, _leaf_name(ps_f))   # ref-ok: a typed script path
                     and not re.search(r'\|\||2>\s*/dev/null', raw)):
                 ps_abs = ps_f if re.match(r'^[A-Za-z]:|^/', ps_f) else (_join_path(cwd, ps_f) if cwd and not _rooted(ps_f) else '')
                 ps_up = _split_path(ps_abs) if ps_abs and not os.path.isfile(ps_abs) else ''
@@ -1603,7 +1612,7 @@ def check_script_faults(a, verb=None):
         if is_bash and re.match(r'^(python[\d.]*|py)$', leaf) and not pm_probe and not py_code(words):
             py_arg = next((w for w in words[wi + 1:] if not w.startswith('-') and not re.match(r'^utf8$', w, re.I)), '')
             py_f = re.sub(r'^/([A-Za-z])(?=/)', r'\1:', py_arg.replace('\\', '/'))
-            if (py_f.lower().endswith('.py') and '/' in py_f and not re.search(r'[$*?~`]', py_f) and raw.count(_leaf_name(py_f)) == 1
+            if (py_f.lower().endswith('.py') and '/' in py_f and not re.search(r'[$*?~`]', py_f) and not _named_twice(raw, _leaf_name(py_f))
                     and not any(w in ('-m', '-c') for w in words[wi + 1:words.index(py_arg) if py_arg in words else len(words)])):
                 py_abs = py_f if re.match(r'^[A-Za-z]:|^/', py_f) else (_join_path(cwd, py_f) if cwd and not _rooted(py_f) else '')
                 py_up = _split_path(py_abs) if py_abs else ''
