@@ -225,6 +225,16 @@ def test_amp_lint_hit_and_miss(tmp_path):
     assert sorted(got) == ['kitlib/zz/hints.py:1', 'kitlib/zz/hints.py:2'], got
 
 
+def test_practice_line_hit_and_miss():
+    """PRACTICE-LINE: AGENTS.md names `-Kind observed` and learn's KINDS holds it; a kit with no AGENTS.md misses."""
+    kit_import_path('bossy')
+    import kitbag
+    kinds, line = "KINDS = 'friction | win | observed'\n", 'log signals (`bossy.py learn`; a habit only you saw: `-Kind observed`)\n'
+    assert kitbag.practice_line_gap(line, kinds) == '' and kitbag.practice_line_gap(None, '') == ''
+    assert 'no crew line' in kitbag.practice_line_gap('log signals (`bossy.py learn`)\n', kinds)
+    assert 'no -Kind observed' in kitbag.practice_line_gap(line, "KINDS = 'friction | win'\n")
+
+
 def test_lint_cap_keeps_eight_per_code():
     kit_import_path('bossy')
     import kitbag
