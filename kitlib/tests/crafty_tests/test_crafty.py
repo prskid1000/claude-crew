@@ -125,6 +125,25 @@ def test_wt_commit_prose(module_kit, outer):
     assert git(o, 'log', '-3', '--format=%s').stdout.splitlines()[2] == lm.strip()
 
 
+def test_wt_commit_kit_prep(tmp_path):
+    """A kit/* commit regenerates what the hook would (Sections maps) on fully staged files only, then writes the impact receipt."""
+    import importlib
+    wt = importlib.import_module('crafty.lib.wt')
+    d = tmp_path / 'kit'
+    (d / 'kitlib' / 'bossy').mkdir(parents=True)
+    (d / 'kitlib' / 'bossy' / 'kitbag.py').write_text("import sys\nif sys.argv[1] == 'sections':\n    [open(f, 'a').write('# map\\n') for f in sys.argv[3:]]\n"
+                                                     "else:\n    open('ran.txt', 'a').write(' '.join(sys.argv[1:]) + '\\n')\n")
+    git(d, 'init', '-q', '-b', 'kit/x')
+    (d / 'a.py').write_text('a = 1\n')
+    (d / 'b.py').write_text('b = 1\n')
+    git(d, 'add', 'a.py', 'b.py')
+    (d / 'b.py').write_text('b = 1\nb = 2\n')   # b: staged in part
+    wt.kit_prep(str(d))
+    staged = git(d, 'diff', '--cached', '--name-only').stdout.split()
+    assert git(d, 'show', ':a.py').stdout.endswith('# map\n') and git(d, 'show', ':b.py').stdout == 'b = 1\n' and 'a.py' in staged
+    assert 'flow --impact-diff' in (d / 'ran.txt').read_text()
+
+
 def test_wt_commit_paths(module_kit, outer):
     o = outer / 'outer'
     (o / 'g1.txt').write_text('g1\n')

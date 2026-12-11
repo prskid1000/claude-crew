@@ -355,7 +355,9 @@ print('RND', 'no case result in round 1' in rnd)
 d._pub_read, d.state_read = (lambda key: {'url': f'https://h/{key}'}), (lambda f: {'cases': {'checks': [{'id': 'P1'}]}} if 'P9' in f else {})
 ad_set = d.area_docs('S1', {'parent': 'P9'}, {'spec': {'docs': {'testing-ai': 'https://h/ai-set'}}}, None, None)
 ad_own = d.area_docs('S1', {'parent': 'P9'}, {'cases': {'checks': [{'id': 'C1'}]}}, None, None)
-print('AREA', ad_set[:2] == ('https://h/ai-set', 'https://h/P9:testing-doc') and ad_set[2]['cases']['checks'][0]['id'] == 'P1' and ad_own[:2] == (None, None))
+ad_none = d.area_docs('S1', {'parent': 'P9'}, {}, None, '-')   # '-': no human doc, none taken from the parent
+print('AREA', ad_set[:2] == ('https://h/ai-set', 'https://h/P9:testing-doc') and ad_set[2]['cases']['checks'][0]['id'] == 'P1' and ad_own[:2] == (None, None)
+      and ad_none[1] == '-')
 '''
 
 

@@ -29,9 +29,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L48-91 config · L93-178 run · L181-368 tracker · L371-630 process · L633-703 git host · L706-825 scope · L828-1075 MR ·
-  L1078-1431 merge · L1435-1673 docs · L1676-2018 publish · L2021-2448 testing-doc quality (owner 2026-12-10) ·
-  L2451-2706 artefact verbs · L2709-2721 plugins · L2724-3025 selftest · L3028-3161 CLI
+Sections: L48-91 config · L93-178 run · L181-368 tracker · L371-632 process · L635-705 git host · L708-827 scope · L830-1077 MR ·
+  L1080-1433 merge · L1437-1675 docs · L1678-2020 publish · L2023-2450 testing-doc quality (owner 2026-12-10) ·
+  L2453-2708 artefact verbs · L2711-2723 plugins · L2726-3027 selftest · L3030-3163 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -492,14 +492,16 @@ def _finish_strict(p):
             return False, f'the local test loop is {"at " + repr(ev) if ev else "not recorded"}, not PASS (crafty.py checkpoint -Step loop -Item {tid} -Evidence "round <n> PASS")'
     t, ts = p['t'], p['ts']
     rd = lambda f: open(f, encoding='utf-8').read()
-    rounds = _pub_read(f'{tid}:testing-ai').get('rounds') or []
+    url_key = lambda u, kind: (_pub_key_of(u) if u and not os.path.isfile(u) else '') or f'{tid}:{kind}'   # a parent's doc (area subtask): its own rounds
+    ak, hk = url_key(ai, 'testing-ai'), url_key(guide, 'testing-doc')
+    rounds = _pub_read(ak).get('rounds') or []
     ai_md = rd(ai) if os.path.isfile(ai or '') else ((rounds or [{}])[-1].get('body') or '')
     own = rounds[:-1] if rounds and rounds[-1].get('body') == ai_md else rounds   # the newest round, already published, is the caller's
     gaps = case_gaps(ai_md, rd(guide) if os.path.isfile(guide or '') else None, own_part(t.get('description') or '', t.get('name') or ''), [r['body'] for r in own],
-                     f'finish {tid}', [r['body'] for r in _pub_read(f'{tid}:testing-doc').get('rounds') or []], tid,
+                     f'finish {tid}', [r['body'] for r in _pub_read(hk).get('rounds') or []], tid,
                      {str(e.get('id')) for e in (ts.get('cases') or {}).get('checks') or []
                       if isinstance(e, dict) and e.get('by') and me_agent() and e['by'] != me_agent()}) if ai_md.strip() else []
-    hd = rd(guide) if os.path.isfile(guide or '') else ((_pub_read(f'{tid}:testing-doc').get('rounds') or [{}])[-1].get('body') or '')
+    hd = rd(guide) if os.path.isfile(guide or '') else ((_pub_read(hk).get('rounds') or [{}])[-1].get('body') or '')
     if (q := ai_doc_gaps(ai_md, hd, tid)) and not quality_waived(f'finish {tid}', q):
         gaps += q
     return (False, '; '.join(gaps) + '. Fix the AI doc (run the cases), then finish again') if gaps else (True, '')
@@ -543,11 +545,11 @@ def finish(tid, guide, status='review', ai=None):
     """The docs given (human, AI; process.gates.finish builtin:testingDocs: the required process.docs) published by key, the
     description's links block, status (never backwards). guide '-' = none."""
     ai = ai or _pub_read(f'{tid}:testing-ai').get('url')
-    guide = None if guide in (None, '', '-') else guide
     t, ts = task(tid), state_read(task_file(tid[len(TAG):] if TAG and tid.startswith(TAG) else tid)) or {}   # state keys carry no tag
     if why := view_failed(tid, t):   # was a silent skip of the links block
         raise SystemExit(f'finish {tid}: {why}; check tracker auth (crafty.py tracker view {tid}; never log in headlessly), then finish again. Nothing was written.')
-    ai, guide, ts = area_docs(tid, t, ts, ai, guide)
+    ai, guide, ts = area_docs(tid, t, ts, ai, guide)   # '-' stays none: an area subtask's '-' takes no parent doc
+    guide = None if guide in (None, '', '-') else guide
     if gate_how('finish') == 'builtin:testingDocs' and not ai and 'testing-ai' in need_docs():
         raise SystemExit(f'finish {tid}: no AI testing doc (--ai <ai.md|url>, templates.md "Test cases"); process.docs requires it on every task. Nothing was written.')
     ok, why, how = process_gate('finish', {'task': tid, 'guide': guide, 'ai': ai, 'status': status, 't': t, 'ts': ts})

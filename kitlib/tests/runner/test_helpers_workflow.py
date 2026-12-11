@@ -132,12 +132,14 @@ def test_learny_five_phases_land_only_fix_verdicts():
     route = {'digest': '/d/digest-1-kit.md', 'kit': 2, 'areas': [{'area': 'bossy', 'digest': '/d/digest-1-bossy.md', 'n': 2}], 'dropped': 1, 'faults': 0, 'ask': '', 'judges': 2, 'booked': 4, 'pending': 0}
     out = run_workflow('learny.js', {'kitDir': '/ws/.claude'}, {
         'prep': learny_prep(), 'route': {'ok': True, 'output': json.dumps(route)}, 'judge:bossy': verdicts(proposed=['fix x [g-00000001]']),
-        'judge:kit': verdicts(rejected=['no [g-00000002]'], report='/r/learny-3.md'), 'land:bossy': verdicts(applied=['g-00000001: x (abc1234)']),
+        'judge:kit': verdicts(rejected=['no [g-00000002]'], report='/r/learny-3.md'), 'land:bossy': dict(verdicts(applied=['g-00000001: x']), sha='abc1234', dir='/w', session='S', agent='kitty-1'),
+        'review:bossy': {'findings': []}, 'land:bossy~ship': verdicts(applied=['g-00000001: x (abc1234)']),
         'close': {'ok': True, 'output': 'last retro = 2026-12-11T00:00:00'}})
     assert out['phases'] == ['Ingest', 'Route', 'Judge', 'Land', 'Close'] and 'missing' not in out, out
     calls = {c['label']: c for c in out['calls']}
-    assert sorted(calls) == ['close', 'judge:bossy', 'judge:kit', 'land:bossy', 'prep', 'route'] and calls['land:bossy']['phase'] == 'Land'   # no kit lander: no fix, no lesson
-    assert "-Plan 'step/haiku:3,kitty/:1'" in calls['prep']['prompt'] and 'learny route -Run' in calls['route']['prompt']
+    assert sorted(calls) == ['close', 'judge:bossy', 'judge:kit', 'land:bossy', 'land:bossy~ship', 'prep', 'review:bossy', 'route'] and calls['land:bossy']['phase'] == 'Land'   # no kit lander: no fix, no lesson
+    assert calls['review:bossy']['agentType'] == 'revy' and 'abc1234' in calls['review:bossy']['prompt'] and 'land board' in calls['land:bossy~ship']['prompt']   # a workflow agent cannot start revy: its own step
+    assert "-Plan 'step/haiku:3,kitty/:1,revy/:1'" in calls['prep']['prompt'] and 'learny route -Run' in calls['route']['prompt']
     rj = re.search(r"-Judged '([^']*)'", calls['close']['prompt']).group(1).split(',')   # the kit judge's report first, then each area's
     assert [x.rsplit('/', 1)[-1] for x in rj] == ['learny-3.json', 'learny-3-bossy.json']
     assert 'wt new' not in calls['judge:kit']['prompt'] and 'wt new' in calls['land:bossy']['prompt']   # judges never edit; landers ship

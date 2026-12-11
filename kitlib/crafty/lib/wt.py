@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L24-81 helpers · L84-124 deps · L127-453 verb · L456-568 remove
+Sections: L24-81 helpers · L84-124 deps · L127-455 verb · L458-570 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -284,14 +284,15 @@ def kit_prep(d):
     ch = staged('diff', '--cached', '--name-only', '--diff-filter=ACMR')
     if not ch or not osp.isfile(kb):
         return
-    sec = [osp.join(d, f) for f in ch if re.search(r'\.(py|js|mjs|md)$', f)]
+    dirty = set(staged('diff', '--name-only'))   # a file with unstaged edits is never staged for its author (the hook's rule)
+    sec = [f for f in ch if re.search(r'\.(py|js|mjs|md)$', f) and f not in dirty]
     if sec:
-        run_exe(python_exe(), ['-X', 'utf8', kb, 'sections', '--fix', *sec], 300, cwd=d)   # param-ok: hang bound
+        run_exe(python_exe(), ['-X', 'utf8', kb, 'sections', '--fix', *[osp.join(d, f) for f in sec]], 300, cwd=d)   # param-ok: hang bound
     if any(f.startswith('agents/') or f == 'kitlib/crafty/kit.example.json' for f in ch):   # the hook's tools --write rule
-        dirty = set(staged('diff', '--name-only', '--', 'agents'))
         run_exe(python_exe(), ['-X', 'utf8', kb, 'tools', '--write'], 300, cwd=d)   # param-ok: hang bound
-        ch += [f for f in staged('diff', '--name-only', '--', 'agents') if f not in dirty]
-    git(d, 'add', '--', *ch)
+    made = [f for f in staged('diff', '--name-only') if f not in dirty and (f in sec or f.startswith('agents/'))]
+    if made:
+        git(d, 'add', '--', *made)
     r = run_exe(python_exe(), ['-X', 'utf8', kb, 'flow', '--impact-diff'], 600, cwd=d)   # param-ok: hang bound
     if r.code:
         print(f"WARNING: flow --impact-diff exit {r.code}: {' '.join((r.err or r.out or '').split())[:300]}", file=sys.stderr)
@@ -395,7 +396,8 @@ def _commit(o):
             print(f"WARNING: staged precheck did not run: {' '.join(lines)}", file=sys.stderr)
     if why and kit_br:   # the kit pre-commit hook's own blocks join the same refusal
         hk = run_exe(python_exe(), ['-X', 'utf8', osp.join(d, 'kitlib', 'bossy', 'bossy.py'), 'precommit'], 600, cwd=d)   # param-ok: hang bound
-        why += [x.strip() for x in (hk.out or '').splitlines() if x.strip()] if hk.code else []
+        hl = (hk.out or '').splitlines()
+        why += [x.strip() for x in hl[next((n for n, x in enumerate(hl) if 'BLOCKED' in x), len(hl)):] if x.strip()] if hk.code else []   # its BLOCKED lines, no info lines
     if why:
         _err('commit refused: ' + why[0] if len(why) == 1 else f'commit refused: {len(why)} needs, all listed:\n' + '\n'.join(f'  - {x}' for x in why))
     set_commit_env()   # the process exits after the commit

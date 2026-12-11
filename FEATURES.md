@@ -260,7 +260,7 @@ Sorted by area. Values: the default first.
 | `deploy.triggers` | deploy | {} / {env or repo: auto} | org | a standing deploy word | ops, lead | | |
 | `deploy.hold` | deploy | unset / [envs] | org | envs never asked or deployed | ops, lead | | |
 | `steps.buildy.deployBatch` | deploy | on / off | org | merged MRs recorded as pending deploys (class b) | ops, lead | | |
-| `deploy.schedule.mode` | deploy | auto / parallel / serial | org | off the dashboard: `kitbag.py settings explain deploy.schedule.mode` | ops, lead | | |
+| `deploy.schedule.mode` | deploy | auto / parallel / serial | org | deploy order; `kitbag.py settings explain deploy.schedule.mode` | ops, lead | | |
 | `deploy.ssh.sudo` | deploy | false / true | org | remote commands through `sudo -n` | ops, lead | | |
 | `guard.layout` | guard | warn / block | org | writes outside the named runtime and state places | lead | | |
 | `memory.keepDefault` | memory and notes | false / true | user | Claude Code auto memory | all | | |
