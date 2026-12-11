@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
   L424-1122 load · L1124-1705 lint · L1707-2046 lint command · L2048-2178 audit · L2180-2241 registry · L2243-2300 runOn ·
-  L2302-2388 tools · L2390-3090 parity · L3092-3351 arch lint · L3353-3494 prose · L3496-3690 code · L3692-3932 sections ·
-  L3934-3997 budget · L3999-4261 migrate · L4263-4405 plugins · L4407-4598 state lint · L4600-4667 main"""
+  L2302-2388 tools · L2390-3106 parity · L3108-3367 arch lint · L3369-3510 prose · L3512-3706 code · L3708-3948 sections ·
+  L3950-4013 budget · L4015-4277 migrate · L4279-4421 plugins · L4423-4614 state lint · L4616-4683 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -2722,7 +2722,7 @@ def cmd_parity(a):
 
 
 def registry_lint(k, bad):
-    """MANIFEST / SCHEMA / OLD-NAME / AGENT-TYPE / TODO-STUB / NON-CREW / DECISION-WORDING checks (part of lint)."""
+    """MANIFEST / SCHEMA / OLD-NAME / AGENT-TYPE / TODO-STUB / NON-CREW / DECISION-WORDING / PRACTICE-LINE checks (part of lint)."""
     man = manifest(k.dir)
     if not man:
         bad('MANIFEST', PATHS_JSON, 'no _manifest section (the registry of agents, skills, workflows, Router and Events rows, caps)')
@@ -2811,6 +2811,22 @@ def registry_lint(k, bad):
         m = re.search(r'(?<!no )\b(?:Explore|Plan|general-purpose) agents?\b', t) if f.startswith(('agents/', 'workflows/')) or f.endswith('SKILL.md') else None
         if m:
             bad('NON-CREW', ln(m), f'"{m.group(0)}": only crew agents ({", ".join(sorted(crew))}) are spawned')
+    why = practice_line_gap(k.texts.get('AGENTS.md'), k.texts.get('kitlib/bossy/lib/learn.py', ''))
+    if why:
+        bad('PRACTICE-LINE', 'AGENTS.md', why)
+
+
+def practice_line_gap(agents_md, learn_py):
+    """lint PRACTICE-LINE (owner 2026-12-10, plan C4): the one crew line that has agents note a person's habit only they saw -> '' or why not."""
+    if agents_md is None:
+        return ''   # a kit without AGENTS.md (CLAUDE.md only) has no crew rules to hold it
+    kinds = re.search(r"^KINDS = '([^']*)'", learn_py or '', re.M)
+    if not kinds or 'observed' not in kinds.group(1).split(' | '):
+        return 'bossy.py learn has no -Kind observed (lib/learn.py KINDS): practice.mine reads it as an agent\'s practice note'
+    if not re.search(r'`(?:bossy\.py )?(?:learn )?-Kind observed`', agents_md):
+        return ('no crew line names `-Kind observed`: agents log a person\'s habit only they saw (a hand merge, a repeated answer) with it; '
+                'keep one line in AGENTS.md "Multi-agent work" Notes')
+    return ''
 
 # param/param_obs calls: keys must be registered without conflicting call-site defaults; code literals (PS AST, py ast,
 # js regex, TODO-PARAM) ratchet down from _literals

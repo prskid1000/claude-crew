@@ -10,8 +10,8 @@ Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html t
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
 Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1041 supervise · L1044-1473 shells ·
-  L1476-2535 page · L2538-2641 release · L2644-2683 lines · L2686-2829 cleanup · L2832-2954 launch · L2957-3229 pause ·
-  L3232-3271 origin · L3274-3571 page assets
+  L1476-2539 page · L2542-2645 release · L2648-2687 lines · L2690-2833 cleanup · L2836-2958 launch · L2961-3233 pause ·
+  L3236-3275 origin · L3278-3575 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -1714,7 +1714,7 @@ def _try(errs, name, fn, default=None):
 def write_supervise_html(d, sweep_lines, nxt, flags=None):
     """Render and write `supervise-report.json` and changed section files on the heavy tier; return page path or '' with WATCH on error."""
     try:
-        from bossy.lib import dash_live, os_timer, outcomes, session_history, settings_edit, supervise_stats, testplan, usage as usage_mod
+        from bossy.lib import dash_live, os_timer, outcomes, practice, session_history, settings_edit, supervise_stats, testplan, usage as usage_mod
         from crafty.lib import wt_pool
         rk ={'ACT': 0, 'WATCH': 1, 'INFO': 2}
         at = d['at']
@@ -1770,6 +1770,7 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
         st['waits'] = _try(None, 'waits', lambda: supervise_stats.lease_waits(at_n, stats_from=sf_n))
         st['qa'] = _try(None, 'qa', lambda: outcomes.qa_days(at, stats_from=stats_from))
         st['plan'] = _try(None, 'plan', lambda: testplan.plan_days(at))
+        st['practice'] = _try(serr, 'practice', practice.board, [])   # Rules vs practice (plan P4)
         st['cpu'] = _try(serr, 'cpu', lambda: supervise_stats.update_cpu_stats(pst.get('cpu'), at, list(d.get('shells') or []), list(d.get('resources') or [])), pst.get('cpu'))
 
         def writes():
@@ -2222,7 +2223,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
                     f"<span class=sup-id><i class=sup-dot aria-hidden=true></i><span translate=no>supervising: <b>{e(nm)}</b></span></span>{mode}"
                     f"<span class=sup-kv><span><span class=sup-k>started</span> <span class=sup-v>{when(sup.get('started'))}</span></span>"
                     f"<span><span class=sup-k>beat</span> <span class=sup-v>{when(sup.get('beat'))}</span></span>{ram}</span></div>")
-    sx_p, tun_body, tun_copy = {'json': None, 'keys': None}, '', ''
+    sx_p, tun_body, tun_copy, prac = {'json': None, 'keys': None}, '', '', [r for r in _l(st.get('practice')) if isinstance(r, dict)]
     if want('tuning') or want('head'):
         tun_body, set_body, tun_copy, sx_p, n_lrn, n_keys = _tuning_html(h, st)
     css = PAGE_CSS + ss.STATS_CSS
@@ -2291,8 +2292,11 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     if want('trends'):
         secs['trends'] = section('trends', 'Performance', '', ps(trends), extra=as_of)
     if want('tuning'):
-        secs['tuning'] = (section('tuning', 'Tuning', n_lrn, ps(tun_body), extra=as_of)   # one section file: Settings rides with Tuning
-                          + section('settings', 'Settings', n_keys, ps(set_body), extra=tun_copy + as_of))
+        chip = lambda s: {'h': f"<span class='chip {'lv WATCH' if s in ('differs', 'drifted', 'proposed') else 'ok' if s in ('agrees', 'applied') else 's-fin'}'>{e(s)}</span>"}
+        p_rows = [[ps(r.get('rule')), ps(r.get('practice')), chip(ps(r.get('state')))] for r in prac]
+        secs['tuning'] = (section('tuning', 'Tuning', n_lrn, ps(tun_body), extra=as_of)   # one section file: Settings and Rules vs practice ride with Tuning
+                          + section('settings', 'Settings', n_keys, ps(set_body), extra=tun_copy + as_of)
+                          + (section('practice', 'Rules vs practice', len(prac), h.table(['~rule', 'practice', 'state'], p_rows), extra=as_of) if prac else ''))
     secs = {k: ss.label_case(v) for k, v in secs.items()}
     lay = ss.label_case(f'{brand}<!--kc:head-->{tbar}<main class=wrap><!--kc:flags--><!--kc:runs--><!--kc:machine--><!--kc:trends--><!--kc:tuning-->'
                         + '<p id=nm class=empty hidden>No match.</p></main>')

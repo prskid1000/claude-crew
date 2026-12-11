@@ -1,4 +1,4 @@
-"""practice (plan P3): the miner, probes, the daily batched ask, apply and the rejected memory.
+"""practice (plan P3, P4): the miner (agents' observed notes as evidence), probes, the daily batched ask, apply, the rejected memory, board rows.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area practice. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import time
 
@@ -30,7 +30,12 @@ def test_mine_needs_repeats_on_two_days_and_keeps_the_when(kit_env):
     assert 'dashboard' not in str(c)   # one day only
     assert c['person:org']['n'] == 3 and c['person:kit']['n'] == 3 and 'redid' in c['person:kit']['text'], c
     _turns(pc, [(13, 'urgent client bug: MR first, human tester')])   # more repeats never make its own words generic
-    assert next(x for x in practice.mine(_now(), least=3, topic=0.3) if x['kind'] == 'chat')['n'] == 4
+    from bossy.lib import learn   # plan C4: an agent's observed note backs a candidate, never makes one alone
+    learn.learn(skill='devy', kind='observed', text='the owner merged the MR first, then a human tester checked it')
+    learn.learn(skill='opsy', kind='observed', text='a colleague restarts the api lane every morning')
+    got = practice.mine(_now(), least=3, topic=0.3)
+    chat = next(x for x in got if x['kind'] == 'chat')
+    assert chat['n'] == 4 and chat['obs'] == 1 and chat['ev'][-1].startswith('devy saw: the owner merged') and 'lane' not in str(got), chat
 
 
 def test_backfill_takes_owner_turns_once(kit_env, tmp_path):
@@ -69,6 +74,11 @@ def test_propose_once_a_day_answer_edit_reject_apply_and_drift(kit_env):
     added, back = practice.propose(cands)
     assert len(added) == practice.ASK_MAX and back == []
     assert practice.propose(cands[5:]) == ([], [])   # the same day: nothing new
+    from _kit import jsonio   # the dashboard's Rules vs practice rows: the last prep's probes, then the rules, differing first
+    jsonio.write_atomic(practice._probe_file(), jsonio.dumps([{'target': 't', 'state': 'agrees', 'seen': 'together', 'expect': 'together', 'mode': 'parallel',
+                                                              'counts': {'together': 3}, 'offsets': [1, 2, 3]}]))
+    b = practice.board()
+    assert [x['state'] for x in b] == ['proposed'] * 5 + ['agrees'] and b[-1]['practice'] == '3 of 3 start(s) together' and b[0]['practice'] == '3x on 2 day(s)', b
     rs = [r for r in outcomes.read_standing_rules() if r.get('gate') == 'practice']
     for r in rs:
         r['askId'] = 'd-1'
@@ -86,6 +96,8 @@ def test_propose_once_a_day_answer_edit_reject_apply_and_drift(kit_env):
         pc.append('events', {'at': f'2099-12-{day}T09:00:00Z', 't': ['correction'], 'x': 'no, firstalpha firstbravo firstdelta is wrong'})
     _, back = practice.propose([])
     assert back == [keep] and next(r for r in outcomes.read_standing_rules() if r['id'] == keep)['text'].startswith('Still right? ')
+    b = practice.board()
+    assert b[0]['state'] == 'drifted' and 'corrected 1x' in b[0]['practice'] and not b[0]['rule'].startswith('Still') and 'rejected' in [x['state'] for x in b], b
     rs = outcomes.read_standing_rules()
     for r in rs:
         r['askId'] = 'd-2' if r['id'] == keep else r.get('askId')
