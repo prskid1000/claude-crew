@@ -7,15 +7,19 @@ from pathlib import Path
 
 import pytest
 
-from conftest import copy_kit
+from conftest import SRC, copy_kit
 from helpers import git, kit_import_path, save_git_repo
 
 
 @pytest.fixture(scope='module')
 def kc(tmp_path_factory):
     base = tmp_path_factory.mktemp('scaffold') / '.claude'
-    copy_kit(str(base))
-    for a in (['init', '-q', '-b', 'main'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'feat: base']):
+    copy_kit(str(base), store=os.environ.get('KIT_TESTS_STORE') or None)   # .py linked from the run's store, not copied (rule-minimal-disk)
+    git(base, 'init', '-q', '-b', 'main')
+    objects = subprocess.run(['git', '-C', SRC, 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True, text=True, check=True).stdout.strip()
+    with open(osp.join(base, '.git', 'objects', 'info', 'alternates'), 'w', encoding='utf-8', newline='\n') as fh:   # add writes only blobs the source lacks
+        fh.write(osp.join(objects, 'objects').replace('\\', '/') + '\n')
+    for a in (['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'feat: base']):
         git(base, *a)
     return str(base)
 
@@ -99,6 +103,7 @@ def test_bundle_check_flags_and_rebuilds_stale(kc):
         fh.write(b'// bundle test marker\n// a CRLF line\r\n')   # one CRLF line: the bundle stays all LF
     chk = kb(kc, 'bundle', '--check')
     assert re.search(r'STALE workflows/buildy\.js', chk.stdout + chk.stderr) and re.search(r'BUNDLE-STALE\s+workflows/buildy\.js', kb(kc, 'lint', '--no-flow').stdout)
+    assert not osp.exists(osp.join(os.environ['CLAUDE_RUNTIME'], 'cache', 'kit-flow-model.json'))   # conftest pytest_configure: a git test kit's lint reads the flow cache, writes none
     kb(kc, 'bundle')
     assert kb(kc, 'bundle', '--check').returncode == 0
     bundle = Path(kc, 'workflows', 'buildy.js').read_bytes().decode('utf-8')

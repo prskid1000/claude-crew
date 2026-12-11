@@ -1,6 +1,6 @@
 # Changing the kit
-Sections: L7-22 Parts · L24-44 Hard rules · L46-67 Shapes · L69-75 Before every push · L77-82 Dashboard · L84-93 kitty steps 1-3 ·
-  L95-102 kitty steps 5-6 · L104-110 Flows to trace · L112-124 Audit report
+Sections: L7-22 Parts · L24-44 Hard rules · L46-67 Shapes · L69-76 Before every push · L78-83 Dashboard · L85-94 kitty steps 1-3 ·
+  L96-103 kitty steps 5-6 · L105-111 Flows to trace · L113-125 Audit report
 
 Read by `kitty` (step 0), `revy` (kind kit); `[CODE]`: its lint code.
 
@@ -68,10 +68,11 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 
 ## Before every push
 - `agents/kitty.md` step 8; wide runs: idle sweeps only (`kitTests.fullEveryDays`; owner ask: coordinator `kit_tests.py --ask-full`).
+- Before vs after: live clone vs `<wt>`, never a kit copy (cleanup drops them in 24 h).
 - pre-commit regenerates staged `Sections:` maps and Character / tools lines, blocks on lint (`flow: <reason>`:
   deliberate); pre-push: org terms, local files.
 - Impact gate (`kit/*`): each committed file in a `flow --impact[-diff]` receipt; push to main: its areas green on the tree.
-- `main`: fast-forward only (guard: no force, delete, move; host protection: `bossy.py setup`, `health` flags it missing).
+- `main`: fast-forward only (guard; host protection: `bossy.py setup`, `health`).
   Landing queue (`bossy.py land`): one `kit/*` branch at a time (pre-push enforces).
 
 ## Dashboard (`kitbag_serve.py`, `lib/dash_live.py`)
@@ -95,7 +96,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 ## kitty steps 5-6 (audit; build / fix / docs: on what you change)
 5. **Generic & agnostic:** `kitbag.py lint --org-terms <kit>/skills/crafty/kit.local.json` = 0 ORG-TERM; no hard-coded
    product, tenant, status, list id, host, path, stack, DB; each such value -> config key with default, org value in report
-   additions. Any stack, local env shape, deploy mechanism and tracker works through config.
+   additions.
 6. **Consistency:** Files indexes vs disk; documented config keys vs script keys; manifest vs agents, skills, workflows,
    Router and Events; DESKTOP-OPEN, reach from root, budgets (`kitbag.py budget`), script headers, parity
    (`kitbag.py parity`). Writing: lint PROSE for kit files; `kitbag.py prose --kind <kind> <file>` on sample artefacts
