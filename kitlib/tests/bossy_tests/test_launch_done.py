@@ -97,10 +97,15 @@ def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, mo
     assert launch._launch_self('buildy.js', 'r3', str(f), '', canon, '', '', False, True) == 1 and 'LIVE BEHIND 3: not pulled' in capsys.readouterr().out
     assert not osp.exists(launch.self_launch_file('buildy.js', 'r3', paths.fnv(launch.read_args(str(f)))))
     assert launch._launch_self('buildy.js', 'r2', str(f), '', canon, '', '', False, True) == 0   # recorded already (testy's second record): no check
-    lags[0], diff = 'BEHIND 3: pulled', ['workflows/buildy.js\n']
-    monkeypatch.setattr(proc, 'run_exe', lambda exe, a, timeout=0, **k: types.SimpleNamespace(code=0, out=diff[0], err=''))
+    f2 = tmp_path / 'args2.json'
+    f2.write_text('{"brief":"b","n":2}', encoding='utf-8')   # a continuation (nextCall): same run, other args
+    assert launch._launch_self('buildy.js', 'r2', str(f2), '', launch.args_canon(json.loads(launch.read_args(str(f2)))), '', '', False, True) == 0
+    lags[0], diff = 'BEHIND 3: pulled', [types.SimpleNamespace(code=0, out='workflows/buildy.js\n', err='')]
+    monkeypatch.setattr(proc, 'run_exe', lambda exe, a, timeout=0, **k: diff[0])
     assert launch._launch_self('buildy.js', 'r3', str(f), '', canon, '', '', False, True) == 1 and 'workflows/ changed' in capsys.readouterr().out
-    diff[0] = ''
+    diff[0] = types.SimpleNamespace(code=128, out='', err='bad revision')   # unknown diff = changed
+    assert launch._launch_self('buildy.js', 'r3', str(f), '', canon, '', '', False, True) == 1 and 'workflows/ changed' in capsys.readouterr().out
+    diff[0] = types.SimpleNamespace(code=0, out='', err='')
     assert launch._launch_self('buildy.js', 'r3', str(f), '', canon, '', '', False, True) == 0 and 'RECORDED buildy.js r3' in capsys.readouterr().out
 
 
@@ -134,10 +139,12 @@ def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
     """The sweep's upkeep pulls a lagging live clone only when no pause holds it, no other run is live and no tracked file changed;
     it is due by lint.sweepHours."""
     import datetime, types
-    st, calls, live = {'rev-list': '2', 'status': ''}, [], []
+    st, calls, live = {'rev-list': '2', 'status': '', 'rev-parse': ''}, [], []
     monkeypatch.setattr(outcomes.proc, 'run_exe', lambda exe, a, timeout=0, **k: calls.append(a[2]) or types.SimpleNamespace(code=0, out=st.get(a[2], ''), err=''))
     monkeypatch.setattr(outcomes, '_json_files', lambda *a: live)
     monkeypatch.setattr(outcomes.util, 'holder_alive', lambda l: True)
+    assert outcomes.live_clone_lag('t1') == 'not a clone, lag unknown' and 'fetch' not in calls   # a test kit inside a clone: never its parent repo
+    st['rev-parse'] = outcomes.paths.KIT_DIR
     assert outcomes.live_clone_lag('t1') == 'BEHIND 2: pulled' and calls[-1] == 'pull'
     live.append({'run': 'b1'})
     assert outcomes.live_clone_lag('t1') == 'BEHIND 2: not pulled (1 other run(s) live)' and outcomes.live_clone_lag('b1') == 'BEHIND 2: pulled'

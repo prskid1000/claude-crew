@@ -11,9 +11,9 @@ export const meta = {
  ],
 }
 
-// Sections: L17-56 shared · L57-104 args · L105-124 record-args · L125-161 prepare · L162-183 config · L184-255 prompts ·
-//   L257-280 local · L282-310 app · L311-359 test-prompt · L361-411 verify · L413-590 run-item · L592-612 pool ·
-//   L614-664 budget · L665-718 run · L720-737 learn
+// Sections: L17-56 shared · L57-104 args · L105-126 record-args · L127-163 prepare · L164-185 config · L186-257 prompts ·
+//   L259-282 local · L284-312 app · L313-361 test-prompt · L363-413 verify · L415-592 run-item · L594-614 pool ·
+//   L616-666 budget · L667-720 run · L722-739 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -113,9 +113,11 @@ async function recordArgs(run, runDir, phaseName, plan0 = '') {
 ${json}
 ARGS>>>
 2. Run in Bash, as one call: ${PY} ${K0}/kitlib/bossy/bossy.py launch -Self -Script testy.js -Run '${run}' -ArgsFile '${file}' -Fnv ${fnv(json)} -Canon ${fnv(canon(ARGS0).sort().join('\n'))}${runDir ? ` -RunDir '${runDir}'` : ''}${plan ? ` -Plan '${plan}'` : ''}
-Return ok=true when it prints RECORDED, else ok=false; output = every line it printed, RECORDED through SUM, whole (SUM checks the long JSON lines) (MISMATCH: write the file again once, re-run).`
+Return ok=true when it prints RECORDED, else ok=false; output = every line it printed, RECORDED through SUM, whole (SUM checks the long JSON lines) (MISMATCH: write the file again once, re-run; LIVE: stop, no re-run).`
  for (const [label, model] of [['record-args', MODELS.step], ['record-args-retry', MODELS.stepRetry]]) {
   const r = await agent(prompt, { label, phase: phaseName, schema: OK_SCHEMA, agentType: 'steppy', model, effort: 'low' }), out = unwrap(r && r.output)
+  const lv = /^LIVE .*/m.exec(out)   // the live clone lags or a pull changed workflows/: a retry would record on the old script
+  if (lv) throw new Error(`${lv[0]} (not started)`)
   if (r && r.ok && recOk(out, plan)) return out
   log(`${label}: echo unusable: ${out.slice(0, 160)}`)
  }

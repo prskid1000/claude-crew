@@ -172,9 +172,11 @@ ${w ? '' : `1. Write the line between the markers to ${file} (Write tool), byte 
 ${json}
 ARGS>>>
 `}${w ? 1 : 2}. Run in Bash, as one call: python -X utf8 ${ORCH} launch -Self -Script ${wf}.js -Run '${run}' -ArgsFile '${file}' ${w ? '-NoTasks ' : `-Fnv ${fnv(json)} `}-Canon ${fnv(canon(a).sort().join('\n'))} ${vf}-Plan '${plan}'
-Return ok=true when it prints RECORDED, else ok=false; output = every line it printed, RECORDED through SUM, whole (long BUDGET / CONFIG JSON lines too: SUM checks them) ${w ? '' : '(MISMATCH: write the file again once, re-run).'}`
+Return ok=true when it prints RECORDED, else ok=false; output = every line it printed, RECORDED through SUM, whole (long BUDGET / CONFIG JSON lines too: SUM checks them) ${w ? '' : '(MISMATCH: write the file again once, re-run).'} (LIVE: stop, no re-run.)`
  for (const [label, vf] of [['record-args', ''], ['record-args-retry', ''], ['record-args-verify', '-Verify ']]) {
   const r = await agent(mk(vf), { ...SO(label, phaseName, label !== 'record-args' || (!w && json.length > 6000) ? MODELS.stepRetry : MODELS.step), agentType: 'steppy' }), out = unwrap(r && r.output)
+  const lv = /^LIVE .*/m.exec(out)   // the live clone lags or a pull changed workflows/: a retry would record on the old script
+  if (lv) throw new Error(`${lv[0]} (not started)`)
   if (r && r.ok && recOk(out)) return out
   log(`${label}: echo unusable: ${out.slice(0, 160)}`)
  }

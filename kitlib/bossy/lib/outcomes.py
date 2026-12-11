@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
-  L1413-2053 learny · L2056-2197 the issue ledger · L2200-2230 collisions · L2233-2325 decisions · L2328-2500 run end ·
-  L2503-2995 decision loops · L2998-3104 params · L3107-3209 ci tasks · L3212-3276 planned · L3279-3324 qa
+  L1413-2056 learny · L2059-2200 the issue ledger · L2203-2233 collisions · L2236-2328 decisions · L2331-2503 run end ·
+  L2506-2998 decision loops · L3001-3107 params · L3110-3212 ci tasks · L3215-3279 planned · L3282-3327 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1988,6 +1988,9 @@ def live_clone_lag(run='', dry_run=False, paused=False):
     """Commits the live clone lags origin/main; pulled (fast-forward) when no pause holds it, no other run is live and no tracked file changed."""
     kit = paths.KIT_DIR
     git = lambda *a, t=60: proc.run_exe('git', ['-C', kit, *a], timeout=t)   # param-ok: hang bound
+    top = _s(git('rev-parse', '--show-toplevel').out).strip()
+    if not top or osp.normcase(osp.abspath(top)) != osp.normcase(osp.abspath(kit)):   # a test kit inside the clone's runtime: never the parent repo
+        return 'not a clone, lag unknown'
     if git('fetch', '-q', 'origin', 'main', t=120).code:
         return 'fetch failed, lag unknown'
     n = _s(git('rev-list', '--count', 'HEAD..origin/main').out).strip()
