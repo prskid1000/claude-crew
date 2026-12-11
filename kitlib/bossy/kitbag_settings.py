@@ -30,8 +30,8 @@ checks token, signature, expiry and replay, applies each edit as the owner's cli
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
 Sections: L48-356 catalog · L359-467 audit · L470-552 features · L555-621 naming · L624-778 noread ·
-  L781-951 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L954-1112 rows · L1115-1172 check ·
-  L1175-1332 write · L1335-1646 edits
+  L781-953 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L956-1114 rows · L1117-1174 check ·
+  L1177-1334 write · L1337-1648 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -946,7 +946,9 @@ def audit(days=0, dry_run=False, now=None):
     t, seen = now.isoformat(), {f"{r.get('kind')}|{r.get('key')}": r.get('at') for r in st.get('found') or [] if isinstance(r, dict)}
     rows = [{'kind': k, 'key': key, 'where': w, 'at': seen.get(f'{k}|{key}', t)} for k, key, w in found]
     if not dry_run:
-        with locked(live_path('settings-audit', create=True)):
+        with locked(live_path('settings-audit', create=True)):   # merged with an audit saved since our read: the earliest first-seen stays
+            old = {f"{r.get('kind')}|{r.get('key')}": r.get('at') for r in (load_json(f)[0] or {}).get('found') or [] if isinstance(r, dict)}
+            rows = [dict(r, at=min(r['at'], old.get(f"{r['kind']}|{r['key']}") or r['at'])) for r in rows]
             write_atomic(f, json.dumps({'at': t, 'classes': cls, 'found': rows}))
     return {'at': t, 'counts': {c: sum(v == c for v in cls.values()) for c in 'ABCD'}, 'found': rows}
 

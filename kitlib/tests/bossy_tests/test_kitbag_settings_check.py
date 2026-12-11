@@ -354,6 +354,14 @@ def test_stale_pick(monkeypatch, tmp_path, capsys):
     with open(log, 'w', encoding='utf-8') as fh:
         fh.write(json.dumps({'key': 't.shown', 'who': 'cli', 'at': now.isoformat()}) + '\n')
     assert osp.isfile(st.kit_path('settings-audit', kit=main)) and st.last_changes()['t.shown']['who'] == 'cli'
+    early, pick0 = (now - dt.timedelta(days=1)).isoformat(), st.audit_pick
+
+    def racing(*a):   # another audit saves while this one scans: its earlier first-seen stays
+        with open(st.kit_path('settings-audit', kit=main), 'w', encoding='utf-8') as fh:
+            json.dump({'at': early, 'found': [{'kind': 'board', 'key': 't.shown', 'at': early}]}, fh)
+        return pick0(*a)
+    monkeypatch.setattr(st, 'audit_pick', racing)
+    assert st.audit(0, now=now + dt.timedelta(days=9))['found'][0]['at'] == early
 
 
 def test_code_reads_envy_opt_prefix(tmp_path):
