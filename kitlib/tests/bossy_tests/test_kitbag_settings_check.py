@@ -321,6 +321,10 @@ def test_stale_pick(monkeypatch, tmp_path):
                                                                          'hr': {(now - dt.timedelta(days=20)).astimezone().strftime('%Y-%m-%dT%H:00'): {'5': 1}}}}}
     r = pick(cat, pst, {'a.byhand': {'at': d(3)}}, {'a.src', 'a.fresh', 'a.byhand'}, {'a.dead'}, now)
     assert r == {'nosrc': ['a.src'], 'norun': ['a.run'], 'learner': ['a.fail', 'a.small'], 'dead': ['a.dead']}   # held, fresh, changed by hand, person-owned: none
+    cat = {k: {'learned': True} for k in ('g.kind.go', 'g.kind.web', 'r.rare', 'r.new')}   # a variant never built, a rare path, a source first read today
+    pst = {'g.kind.web': {'_': {'n': 9, 'obs': [[d(1), 1]], 'evalAt': d(1)}}, 'r.new': {'_': {'n': 0, 'since': d(1), 'obs': [[d(1), 1]]}}}
+    rp = lambda first: pick(cat, pst, {}, set(), set(), now, 30, {'g.kind.'}, 60, first)['norun']
+    assert (rp(now - dt.timedelta(days=40)), rp(now - dt.timedelta(days=70)), pick(cat, pst, {}, set(), set(), now)['norun']) == ([], ['r.rare'], ['g.kind.go', 'r.rare'])
     # plan T5 d, the weekly settings audit: a class per key, drift since the last audit, hidden keys in person docs
     au = kitbag.plugin('settings').audit_pick
     cat = {'t.k': {'learned': True}, 't.shown': {'learned': True}, 'b.k': {}, 'c.k': {}, 'd.k': {}, 'n.k': {}}

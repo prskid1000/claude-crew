@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-598 recover · L601-650 release · L652-762 cost · L764-849 scan ·
-  L851-1131 faults · L1133-1252 popups · L1254-1287 characters · L1289-1439 tools · L1441-1536 org layer
+Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-647 recover · L650-699 release · L701-811 cost · L813-898 scan ·
+  L900-1180 faults · L1182-1301 popups · L1303-1336 characters · L1338-1488 tools · L1490-1585 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -447,6 +447,37 @@ def swarm_rules(s):
         out('ACT', 'CONFIG-VALUE', 'swarm.config.json app.appDir', 'folder does not exist on this machine')
 
 # ---- recover: audit recover, stopped work and leftovers
+def content_landed(kit, tip):
+    """orphans.content_landed (one rule for supervise and audit recover); False when bossy.lib does not load."""
+    try:
+        from bossy.lib import orphans
+        return orphans.content_landed(kit, tip)
+    except Exception:
+        return False
+
+
+def drop_landed(kit, br, on_origin, fix, path=''):
+    """A kit branch whose work is on origin/main: --fix drops its worktree, local and origin branch (and wip/ copy) and its
+    .state/orphans record; else one ACT line with the commands."""
+    cmds = ([f'python -X utf8 {osp.join(kit, "kitlib", "crafty", "crafty.py")} wt remove -Dir {path}'] if path else []) + [f'git -C {kit} branch -D {br}']
+    cmds += [f'git -C {kit} push origin --delete {" ".join(on_origin)}'] if on_origin else []
+    if not fix:
+        out('ACT', 'RECOVER-LANDED', path or br, f'kit branch {br}: its work is on origin/main under other commits (cherry-picked or squashed)', '; '.join(cmds))
+        return
+    if path:
+        rc, _, e = kit_run(osp.join(kit, 'kitlib', 'crafty', 'crafty.py'), 'wt', 'remove', '-Dir', path)
+        if rc:
+            out('ACT', 'RECOVER-LANDED', path, f'kit branch {br} landed, worktree remove failed: {e[:120]}', '; '.join(cmds))
+            return
+    git(kit, 'branch', '-D', br)   # gone already (wt remove deleted it): no harm
+    rc = git(kit, 'push', '-q', 'origin', '--delete', *on_origin, timeout=kit_param('audit.stepTimeoutSec'), param='audit.stepTimeoutSec')[0] if on_origin else 0
+    od = kit_path('orphans', kit=kit)
+    for f in [osp.join(od, x) for x in (os.listdir(od) if osp.isdir(od) else []) if x.endswith('.json')]:
+        if (load_json(f)[0] or {}).get('branch') == br:
+            os.remove(f)
+    out('FIX' if not rc else 'ACT', 'RECOVER-LANDED', path or br, f'kit branch {br} dropped: its work is on origin/main' + ('' if not rc else f'; origin delete refused: {cmds[-1]}'))
+
+
 def cmd_recover(kit, fix):
     """Audit/recover git worktrees, branches, and runtime state in kit checkout."""
     rc, _, _ = git(kit, 'fetch', '--quiet', '--prune', timeout=kit_param('audit.stepTimeoutSec'), param='audit.stepTimeoutSec')
@@ -484,6 +515,12 @@ def cmd_recover(kit, fix):
     in_wt = set()
     rc_h, hs, _ = git(kit, 'ls-remote', '--heads', 'origin', timeout=kit_param('audit.probeTimeoutSec'), param='audit.probeTimeoutSec')   # one remote call for every branch, not one each
     heads = {l.split('refs/heads/', 1)[1] for l in hs.splitlines() if 'refs/heads/' in l} if rc_h == 0 else None
+    try:   # boarded on the land train: its conductor owns them
+        from bossy.lib import kit_admin as land_admin
+        busy, drop_fix = set(land_admin.land_busy()[1]) | {land_admin.TRAIN_BRANCH}, fix
+    except Exception:
+        busy, drop_fix = set(), False   # the train unknown: landed branches listed, never dropped
+    idle_of = lambda ref: (time.time() - int(git(kit, 'log', '-1', '--format=%ct', ref)[1].strip() or 0)) / 3600   # hours since its last commit
     for w in wts:
         path = w.get('worktree', '')
         br = str(w.get('branch', '')).replace('refs/heads/', '')
@@ -508,6 +545,8 @@ def cmd_recover(kit, fix):
                 out('ACT', 'RECOVER-WORKTREE', path, f'kit branch {br} has nothing beyond origin/main (merged or never used) and the worktree is clean (idle {idle_h:.0f} h)', f'python -X utf8 {osp.join(kit, "kitlib", "crafty", "crafty.py")} wt remove -Dir {path}')
             else:
                 out('INFO', 'RECOVER-WORKTREE', path, f'kit branch {br} has nothing new for origin/main, but the worktree was touched {idle_h * 60:.0f} min ago (in use?): leave it')
+        elif br and br not in busy and not wd.strip() and idle_h > 2 and content_landed(kit, tip):
+            drop_landed(kit, br, [x for x in (br, f'wip/{br}') if x in (heads or ())], drop_fix, path)
         else:
             out('WARN', 'RECOVER-HALF', path, f'kit branch {br or "(detached)"}: {ahead} commit(s) not on origin/main, '
              f'{len(wd.splitlines())} uncommitted, {remote}, idle {idle_h:.0f} h',
@@ -525,9 +564,19 @@ def cmd_recover(kit, fix):
                 out('FIX' if rc == 0 else 'ACT', 'RECOVER-BRANCH', br, 'merged kit branch deleted' if rc == 0 else 'merged, but git branch -d refused')
             else:
                 out('ACT', 'RECOVER-BRANCH', br, 'local kit branch already merged into origin/main', f'git -C {kit} branch -d {br}')
+        elif br not in busy and idle_of(br) > 2 and content_landed(kit, br):
+            drop_landed(kit, br, [x for x in (br, f'wip/{br}') if x in (heads or ())], drop_fix)
         else:
             _, n, _ = git(kit, 'rev-list', '--count', f'origin/main..{br}')
             out('WARN', 'RECOVER-HALF', br, f'local kit branch with {n} commit(s) not on origin/main and no worktree', 'merge it, or list it for the lead (never delete unmerged work)')
+    # origin kit/* branches no local branch holds (an orphan record's): landed work only; the rest stays with orphans (supervise)
+    rc_o, ob, _ = git(kit, 'for-each-ref', '--format=%(refname:short) %(authoremail)', 'refs/remotes/origin/kit/')
+    local, me = set(bl.splitlines()), git(kit, 'config', 'user.email')[1].strip()
+    for rb, ra in (x.partition(' ')[::2] for x in (ob.splitlines() if not rc_o and heads is not None else [])):
+        br = rb[len('origin/'):]
+        if br in local or br in busy or br not in heads or (me and ra.strip('<>') != me) or idle_of(rb) <= 2 or not content_landed(kit, rb):   # a shared origin: only this person's
+            continue
+        drop_landed(kit, br, [x for x in (br, f'wip/{br}') if x in heads], drop_fix)
     # tracked files that must stay local
     rc, ig, _ = git(kit, 'ls-files', '-ci', '--exclude-standard')
     cfg = local_config(kit, 'kit.local.json')
@@ -894,7 +943,7 @@ FAULT_CLASSES = [
     ('data-shape', FAULT_DATA, r'\bjson\.loads?\(', FAULT_SHAPE, '2026-12-11T08:00'),
     ('own-value', FAULT_DATA, r'\s-c\s', 'accepted: the caller\'s own inline code met a value it did not test (a regex miss, an empty list, None): Python names the line; no guard knows a run-time value', ''),
     ('repo-venv', rf"^ModuleNotFoundError: No module named '(?!({_kit_mods()})\b)", r'[\\/]\.?venv[\\/](Scripts|bin)[\\/]python(\.exe)?\s','accepted: a product repo\'s venv python (its tests, its code, a -c probe) lacks a third-party package: the repo\'s dependency, no kit script ran; crafty.py check -Dir <module> uses the repo\'s own env', ''),   # faults 2026-12-09: pytest and -c under a sibling repo's venv
-    ('py-probe', r'^ModuleNotFoundError: No module named', r'-c\s+["\']\s*import\s+\w+\s*;\s*print\(\s*\w+\.__version__', 'accepted: an install probe (python -c "import x; print(x.__version__)"): the error is its answer', ''),
+    ('py-probe', rf"^ModuleNotFoundError: No module named '(?!({_kit_mods()})\b)", r'''-c\s+(["'])\s*(?:(?:import\s+[\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*|from\s+[\w.]+\s+import\s+[\w, ]+)\s*;\s*)+print\([^;\n]*\)\s*;?\s*\1''', 'accepted: an availability probe (python -c of third-party imports and one print, e.g. "import fitz; print(1)"): the error is its answer', ''),
     ('py-import', r'^ModuleNotFoundError: No module named', r'\bpy(thon[\d.]*)?(\.exe)?\s+((\S+\s+){0,4}?-c\s|(-X\s+\S+\s+)?\S*[\\/]work[\\/]\S+\.py\b)|\bcd\s+\S*[\\/]work[\\/]\S*\s*(&&|;)',FAULT_GUARD + 'python -c or an agent\'s work/ script (run, Write, Edit) importing a module its sys.path (cwd + literal inserts) and this python lack, a folder that lacks the part (<kit>/skills/pokey for pokey.lib), or a module that shadows its package, is denied with where it lives (kitlib folder), importlib.import_module(<literal>) too, and a kit module it loads whose own kit imports that sys.path lacks (_kit; a sys.path edit counts only before its first top-level kit import), also when the call names <module>.py in an argument (only a write of it skips); python -c importing a test_*.py / conftest module is denied with pytest <file>::<test>; a third-party one: a note naming the repo venv; only an import inside try skips the check (not any except); script: a kit entry (bossy.py, crafty.py, envy.py, phoney.py, pokey.py) imported by name sets __path__, so <entry>.lib loads under any sys.path order, built paths too', '2026-12-11T05:00'),
     ('py-attr', r"^AttributeError: module '[\w.]+' has no attribute|^ImportError: cannot import name", r'\bpy(thon[\d.]*)?(\.exe)?\s+(\S+\s+){0,4}?-c\s', FAULT_GUARD + 'python -c using importlib.util after a bare import importlib, a name (from m import x, m.x, alias.x) its local module file does not define, or from <package> import x naming no module, folder or __init__ name (and x.y its module lacks) is denied with the near names', '2026-12-09T07:30'),
     ('kit-plugin', r"^NameError: name '\w+' is not defined", r'\bkitbag_\w+\b(?!\.py)', FAULT_GUARD + "python -c importing a kitbag_<x> plugin straight (import_module too) (it lacks kitbag's names) is denied with kitbag.plugin('<x>')", '2026-12-09T05:00'),
@@ -1040,6 +1089,7 @@ def fault_items(days=7):
     One agent's same command and error counts once, at its first time (a replayed transcript line or a retry is no new hit)."""
     groups, mh, ma = {}, kit_param('scriptFaults.minHits'), kit_param('scriptFaults.minAgents')
     known, recs, seen = {c[0]: c[3] for c in FAULT_CLASSES}, [], set()
+    order = {c[0]: i for i, c in reversed(list(enumerate(FAULT_CLASSES)))}   # a class's first row
     for i in range(days):
         f = log_file('faults', datetime.date.today() - datetime.timedelta(days=i))
         for line in open(f, encoding='utf-8') if osp.isfile(f) else []:
@@ -1052,10 +1102,9 @@ def fault_items(days=7):
             r['dup'] = True
         seen.add((r.get('agent'), r.get('cmd'), r.get('line')))
     for r in sorted((x for x in recs if not x.get('dup')), key=lambda x: str(x.get('at', '')), reverse=True):
-            if not known.get(r['cls']):   # a class shipped after the scan relabels older records (from their first error line)
-                c2 = fault_class(r.get('cmd', ''), r.get('line', ''))[0]
-                if known.get(c2):
-                    r.update(cls=c2, sig=f"{c2} {fault_norm(r.get('line', ''))}", prevent=known[c2])
+            c2 = fault_class(r.get('cmd', ''), r.get('line', ''))[0]   # a class shipped after the scan relabels older records (their first error line)
+            if known.get(c2) and (not known.get(r['cls']) or order.get(c2, 99) < order.get(r['cls'], 99)):   # over no prevention, or a class listed after it
+                r.update(cls=c2, sig=f"{c2} {fault_norm(r.get('line', ''))}", prevent=known[c2])
             g = groups.setdefault(r['sig'], {'sig': r['sig'], 'cls': r['cls'], 'hits': 0, 'agents': set(), 'days': set(), 'harness': set(), 'last': '', 'examples': []})
             g['hits'] += 1; g['agents'].add(r.get('agent')); g['days'].add(r['at'][:10]); g['harness'].add(r.get('harness'))
             if r.get('harness', 'claude') == 'claude' or not str(r.get('prevent') or '').startswith(FAULT_GUARD):   # Bash-only guard checks skip the others

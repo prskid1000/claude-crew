@@ -5,7 +5,8 @@ only on disk is rescued by the script, no model needed.
   untouched supervise.stuckMinutes too: supervise -AutoFix commits it as WIP (refused: a patch in <state>/wip-patches) and pushes it
   to its own origin branch (never the kit branch).
 - A pool slot lease with no live holder past the grace (orphan_slot): its work to origin wip/<branch>, a record, then wt release.
-- An origin kit/* branch with commits not on the kit branch, no worktree, no live row, idle idle.graceMinutes: ACT.
+- An origin kit/* branch with commits not on the kit branch, no worktree, no live row, idle idle.graceMinutes: ACT. Its work
+  already there under other commits (content_landed): the relaunch is kitbag.py audit recover --fix (drops it), no agent.
 - Skipped: worktrees and branches boarded on the land train, the train worktree while its conductor lives (kit_admin.land_busy).
 - Never committed: secret-named untracked files; a merge, cherry-pick or rebase in progress (record only).
 - A record stays ACT until its work is on origin: its local branch on an origin ref not its own or its rescue's, its remote copy
@@ -16,8 +17,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L29-100 helpers · L103-210 work · L213-232 slot · L235-299 records · L302-326 flags · L329-361 status agents ·
-  L364-386 verb"""
+Sections: L30-112 helpers · L115-230 work · L233-252 slot · L255-319 records · L322-346 flags · L349-381 status agents ·
+  L384-406 verb"""
 import datetime, json, os, re
 import os.path as osp
 from typing import Literal
@@ -43,6 +44,17 @@ def _count(d, *a):
         return int(_g1(d, 'rev-list', '--count', *a) or 0)
     except ValueError:
         return 0
+
+
+def content_landed(repo, tip, base='origin/main'):
+    """tip's work is on base under other commits (idea 33c7b247: a cherry-pick or squash left the branch unmerged): every commit
+    git cherry marks '-' (its patch is on base), or every file it changed since the merge-base is the same at tip and base."""
+    c, rows = _g(repo, 'cherry', base, tip)
+    if not c and rows and all(x.lstrip().startswith('-') for x in rows):
+        return True
+    mb = _g1(repo, 'merge-base', base, tip)
+    c, fl = _g(repo, 'diff', '--name-only', mb, tip) if mb else (1, [])
+    return not c and bool(fl) and _g(repo, 'diff', '--quiet', base, tip, '--', *fl)[0] == 0
 
 
 def _full(x):
@@ -186,6 +198,8 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
                               f"Resume {of}{ag} ({d.get('subject') or ''}): it died with unlanded work ({said}). "
                               f'Read first: python -X utf8 {_dev()} checkpoint -Agent {ag}{dr} -Read{hl}; its kind and next step are there. '
                               f'Continue in its worktree {p} (branch {b}; board check -Worktree claims it), never a second one; land through bossy.py land take.')
+        elif not dirty and content_landed(kit, b, f'origin/{base}'):
+            rl = _drop_cmd(base)
         else:
             rl = format_agent('kitty', f'recover orphan {b}', f'Kind recover. Orphan {osp.basename(p)}: branch {b} ({p}), no board row: {said}. '
                               f'Compare with origin/{base}, then land, fold or drop it with the reason; remove its worktree and branch.')
@@ -202,12 +216,18 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
         if not n or mins < grace:
             continue
         save({'name': b.replace('/', '-'), 'kind': 'kit branch', 'path': '', 'branch': b, 'files': [], 'idleMin': mins, 'done': f'{n} commit(s) not on {base}',
-              'rescued': False, 'relaunch': format_agent('kitty', f'recover orphan {b}', f'Kind recover. Orphan branch {rb}, {n} commit(s) not on origin/{base}, '
-                                                         f'idle {mins // 60} h: land, fold or drop it with the reason, then delete the branch.')})
+              'rescued': False, 'relaunch': _drop_cmd(base) if content_landed(kit, rb, f'origin/{base}') else
+              format_agent('kitty', f'recover orphan {b}', f'Kind recover. Orphan branch {rb}, {n} commit(s) not on origin/{base}, '
+                           f'idle {mins // 60} h: land, fold or drop it with the reason, then delete the branch.')})
 
 
 def _dev():
     return osp.join(paths.KITLIB, 'crafty', 'crafty.py')
+
+
+def _drop_cmd(base):
+    """The relaunch of a branch whose work is already on the base: a script drops it, no agent."""
+    return f"its work is on origin/{base}: python -X utf8 {osp.join(paths.KITLIB, 'bossy', 'kitbag.py')} audit recover --fix drops it (once nothing runs)"
 
 
 # ---- slot: a pool slot lease with no live holder past the grace (supervise -AutoFix)
