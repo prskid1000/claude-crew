@@ -30,8 +30,8 @@ checks token, signature, expiry and replay, applies each edit as the owner's cli
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
 Sections: L48-356 catalog · L359-467 audit · L470-552 features · L555-621 naming · L624-778 noread ·
-  L781-947 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L950-1108 rows · L1111-1168 check ·
-  L1171-1328 write · L1331-1642 edits
+  L781-951 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L954-1112 rows · L1115-1172 check ·
+  L1175-1332 write · L1335-1646 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING
 from _kit.jsonio import loads_or_text, write_atomic
 if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here for pyright only
     from kitbag import (KIT_DIR, ORG_PERSONAL, PARAMS_JSON, PARAM_FIXED, PARAM_WINDOWS, PERSONAL_JSON, STEPS_JSON, USER_MAPS, bak_name, cfg_at,
-                        code_line, conf_rows, config_layers, git, key_paths, kit_path, kit_stamp, kitlog, load_json, local_config_path, locked, log_file,
+                        code_line, conf_rows, config_layers, git, key_paths, kit_path, kit_stamp, kitlog, load_json, local_config_path, locked,
                         main_clone, org_config, org_dir, param_spec, param_unmeasured, plugin, read, resolve_config, settings_explain, step_resolve,
                         steps_registry, tracked)
 
@@ -811,9 +811,14 @@ def lifecycle_pick(cat, readers, sets, changed, first_at, now, months):
     return out
 
 
-def param_history(ly, state=None):
-    """(first params-changes 'at' or None, the long window in months: pool.shrinkWindowMonths, default 2) of the clone at state."""
-    first, f = None, kit_path('params-changes', kit=state) if state else log_file('params-changes')
+def live_path(name, create=False):
+    """A .state entry of the live clone: a kit worktree reads and writes the main clone's learned state (one store per machine)."""
+    return kit_path(name, create=create, kit=main_clone(KIT_DIR))
+
+
+def param_history(ly):
+    """(first params-changes 'at' or None, the long window in months: pool.shrinkWindowMonths, default 2) of the live clone."""
+    first, f = None, live_path('params-changes')
     if osp.isfile(f):
         with open(f, encoding='utf-8', errors='replace') as fh:
             try:
@@ -826,16 +831,15 @@ def param_history(ly, state=None):
     return first, 2 if months is None else months
 
 
-def lifecycle(kit=None, now=None, state=None):
-    """lifecycle_pick on this kit's catalog, code, layers and the params-changes log at state (the live clone; default: kit)."""
+def lifecycle(kit=None, now=None):
+    """lifecycle_pick on this kit's catalog, code, layers and the live clone's params-changes log."""
     kit = kit or KIT_DIR
     cat, ly = catalog(kit), config_layers(kit)
     desc = (load_json(osp.join(kit, DESC_JSON))[0] or {}).get('desc') or {}
     readers = key_readers(kit, [k for k in cat if 'judgement:' not in (desc.get(k) or '')])
     sets = {k: [n for n, v in ly if cfg_at(v, k) is not None] for k in cat}
-    first, months = param_history(ly, state)
-    last = last_changes(kit_path('params-changes', kit=state) if state else None)
-    return lifecycle_pick(cat, readers, sets, set(last), first, now or datetime.datetime.now(datetime.timezone.utc), months)
+    first, months = param_history(ly)
+    return lifecycle_pick(cat, readers, sets, set(last_changes()), first, now or datetime.datetime.now(datetime.timezone.utc), months)
 
 
 # plan P6 (learny prep, pure script): a kit-tuned key collecting, never learned or untouched 30+ days -> one cause; fix: kitty to-do
@@ -887,15 +891,14 @@ def stale_pick(cat, pst, last, nosrc, dead, now, days=30, fams=(), rare_days=0, 
     return out
 
 
-def stale(days=30, now=None, state=None):
-    """stale_pick on this kit's catalog and code scan and the param state and change log at state (the live clone; default:
-    this kit); None: no param state there."""
-    p = kit_path('param-state', kit=state or KIT_DIR)
+def stale(days=30, now=None):
+    """stale_pick on this kit's catalog and code scan and the live clone's param state and change log; None: no param state."""
+    p = live_path('param-state')
     if not osp.isfile(p):
         return None
     dead, dup = candidates()
-    first, months = param_history(config_layers(KIT_DIR), state)
-    return stale_pick(catalog(), (load_json(p)[0] or {}).get('byKey') or {}, last_changes(kit_path('params-changes', kit=state) if state else None),
+    first, months = param_history(config_layers(KIT_DIR))
+    return stale_pick(catalog(), (load_json(p)[0] or {}).get('byKey') or {}, last_changes(),
                       _CAND.get(KIT_DIR + '|nosrc', set()), set(dead) | set(dup), now or datetime.datetime.now(datetime.timezone.utc), days,
                       _CAND.get(KIT_DIR + '|fams', set()), 30 * months, first)
 
@@ -928,9 +931,9 @@ def audit_pick(cat, boards, readers, docs, prev):
 def audit(days=0, dry_run=False, now=None):
     """audit_pick on this kit; days > 0 and the last audit under days old: {'skip', 'found': the last audit's}. Keeps .state
     settings-audit.json (classes, findings, each one's first-seen at = the caller's now, learny prep's t0: a judged ledger row
-    stays judged while it recurs); dry_run writes nothing."""
+    stays judged while it recurs; the live clone's, under its lock); dry_run writes nothing."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    f = kit_path('settings-audit')
+    f = live_path('settings-audit')
     st = load_json(f)[0] or {}
     last = _when(st.get('at')) if st.get('at') else None
     if days > 0 and last and (now - last).total_seconds() < days * 86400:
@@ -943,7 +946,8 @@ def audit(days=0, dry_run=False, now=None):
     t, seen = now.isoformat(), {f"{r.get('kind')}|{r.get('key')}": r.get('at') for r in st.get('found') or [] if isinstance(r, dict)}
     rows = [{'kind': k, 'key': key, 'where': w, 'at': seen.get(f'{k}|{key}', t)} for k, key, w in found]
     if not dry_run:
-        write_atomic(kit_path('settings-audit', create=True), json.dumps({'at': t, 'classes': cls, 'found': rows}))
+        with locked(live_path('settings-audit', create=True)):
+            write_atomic(f, json.dumps({'at': t, 'classes': cls, 'found': rows}))
     return {'at': t, 'counts': {c: sum(v == c for v in cls.values()) for c in 'ABCD'}, 'found': rows}
 
 
@@ -969,8 +973,8 @@ def resolve(key, kind=None, repos=()):
 
 
 def last_changes(f=None):
-    """key -> its last params-changes line (at, who, from, to, ctx; person = the newest line a person wrote); f: another clone's log."""
-    out, f = {}, f or log_file('params-changes')
+    """key -> its last params-changes line (at, who, from, to, ctx; person = the newest line a person wrote); f: default the live clone's."""
+    out, f = {}, f or live_path('params-changes')
     if osp.isfile(f):
         for line in open(f, encoding='utf-8', errors='replace'):
             try:
@@ -1030,7 +1034,7 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
     last = last_changes()
     week = changed_since(7, last)
     dead, dup = candidates() if dead_check else (set(), {})
-    pall = load_json(kit_path('param-state'))[0] or {}
+    pall = load_json(live_path('param-state'))[0] or {}
     pst, learn_on = pall.get('byKey') or {}, str(cfg_at(eff, 'params.learning') or 'on') == 'on'
     # learning: collecting = a learned key no code observes yet, or no context with enough observations
     collecting = _CAND.get(KIT_DIR + '|nosrc', set()) | {x for x, c in cat.items() if c.get('learned') and
@@ -1351,7 +1355,7 @@ def edit_token(build, exp):
 
 
 def _edits_state():
-    p = kit_path('settings-edits')
+    p = live_path('settings-edits')
     return (load_json(p)[0] or {}) if osp.isfile(p) else {}
 
 
@@ -1388,7 +1392,7 @@ def _edit_bad(e):
 
 
 def _save_edits_state(keys, seen, key=None):
-    key, p = key or _edit_secret(), kit_path('settings-edits', create=True)
+    key, p = key or _edit_secret(), live_path('settings-edits', create=True)
     with locked(p):   # merged with what another process (server / sweep) saved since our read: no spent id is lost
         cur = _edits_state()
         ids = list(cur.get('ids') or []) + [i for i in seen if i not in (cur.get('ids') or [])]
@@ -1587,7 +1591,7 @@ def cmd_settings(argv):
             print(f'settings check: {len(found)} problem(s); {len(und)} key(s) read outside the catalog (baseline {facet_rules().get("undeclared")}): ' + ', '.join(f'{k} ({w})' for k, w in sorted(und.items())))
         return 1 if found else 0
     if verb == 'lifecycle':
-        lc = lifecycle(state=main_clone(KIT_DIR))   # learned state: the live clone's (a worktree's .state is empty)
+        lc = lifecycle()
         if '--json' in rest:
             print(json.dumps(lc, indent=1))
             return 0
@@ -1598,9 +1602,9 @@ def cmd_settings(argv):
                         + ([f'... {len(lc["inline"]) - 30} more inline (--json)'] if len(lc['inline']) > 30 else [])))
         return 0
     if verb == 'stale':   # learny prep: --json; by hand: one count line per cause
-        st = stale(state=main_clone(KIT_DIR))
+        st = stale()
         if st is None:
-            print(f"settings stale: no param state at {kit_path('param-state', kit=main_clone(KIT_DIR))}: cannot judge", file=sys.stderr)
+            print(f"settings stale: no param state at {live_path('param-state')}: cannot judge", file=sys.stderr)
             return 1
         print(json.dumps({'causes': st, 'labels': STALE_CAUSES}) if '--json' in rest else '\n'.join(f'{STALE_CAUSES[c][0]}: {len(k)}' for c, k in st.items()))
         return 0

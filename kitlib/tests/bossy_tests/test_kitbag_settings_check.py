@@ -293,7 +293,7 @@ def test_board_and_person_changed(monkeypatch, tmp_path):
     assert 'a secret' in st.check_value('steps.custom.dbPassword', 'x') and not st.is_secret('steps.policy.precheck.SECRET', {'origin': 'step'})   # a step map's child names its secret
     log = tmp_path / 'params-changes.jsonl'
     log.write_text(''.join(json.dumps({'key': k, 'who': w}) + '\n' for k, w in (('a', 'cli'), ('a', 'learner'), ('b', 'cli'), ('b', 'setup'))))
-    monkeypatch.setattr(st, 'log_file', lambda name: str(log))
+    monkeypatch.setattr(st, 'live_path', lambda name, create=False: str(log))
     lc = st.last_changes()
     assert (st.person_changed('machine', lc['a']), st.person_changed('machine', lc['b'])) == (True, False)   # setup rewrote b's value
     fr = {'board': {'hidden': ['c.map']}}
@@ -307,7 +307,7 @@ def test_board_and_person_changed(monkeypatch, tmp_path):
 
 
 # ---- plan P6: a kit-tuned key untouched 30+ days gets one cause (learny prep: counts + sidecar + kitty to-do)
-def test_stale_pick(monkeypatch, tmp_path):
+def test_stale_pick(monkeypatch, tmp_path, capsys):
     import datetime as dt
     kit_import_path('bossy')
     import kitbag
@@ -338,12 +338,22 @@ def test_stale_pick(monkeypatch, tmp_path):
     assert found == [('board', 't.shown', ''), ('doc', 'b.k', 'SETUP.md:3'), ('doc', 't.k', 'SETUP.md:1,SETUP.md:4')]   # no last audit: no new / moved
     assert au(cat, bd, {'d.k': ''}, {}, {'t.k': 'A', 't.shown': 'A', 'b.k': 'C', 'c.k': 'C', 'd.k': 'C'})[1] == [('board', 't.shown', ''), ('moved', 'b.k', 'C -> B'), ('new', 'n.k', 'C')]   # to D: stale owns it
     st = kitbag.plugin('settings')   # once per days; a finding keeps its first-seen time (a judged ledger row stays judged)
-    for n, v in (('kit_path', lambda name, create=False: str(tmp_path / 'sa.json')), ('catalog', lambda: {'t.shown': {'key': 't.shown', 'learned': True, 'entry': {}, 'spec': {'board': 'shown'}}}),
+    live = st.live_path
+    for n, v in (('live_path', lambda name, create=False: str(tmp_path / 'sa.json')), ('catalog', lambda: {'t.shown': {'key': 't.shown', 'learned': True, 'entry': {}, 'spec': {'board': 'shown'}}}),
                  ('facet_rules', lambda: {}), ('key_readers', lambda kit, keys: {})):
         monkeypatch.setattr(st, n, v)
     a1 = st.audit(7, now=now)
     assert a1['found'] == [{'kind': 'board', 'key': 't.shown', 'where': '', 'at': now.isoformat()}] and (s6 := st.audit(7, now=now + dt.timedelta(days=6)))['found'] == a1['found'] and 'skip' in s6   # a skipped week keeps the last findings
     assert st.audit(7, True, now + dt.timedelta(days=7))['found'][0]['at'] == now.isoformat() and 'skip' not in st.audit(7, now=now + dt.timedelta(days=7))   # a dry run writes nothing
+    main = str(tmp_path / 'main')   # a kit worktree: audit, rows, stale and the dashboard read and write the main clone's .state
+    monkeypatch.setattr(st, 'live_path', live)
+    monkeypatch.setattr(st, 'main_clone', lambda d: main)
+    assert st.cmd_settings(['stale']) == 1 and st.kit_path('param-state', kit=main) in capsys.readouterr().err   # no main state: its path, exit 1
+    st.audit(0, now=now)
+    log = st.kit_path('params-changes', create=True, kit=main)
+    with open(log, 'w', encoding='utf-8') as fh:
+        fh.write(json.dumps({'key': 't.shown', 'who': 'cli', 'at': now.isoformat()}) + '\n')
+    assert osp.isfile(st.kit_path('settings-audit', kit=main)) and st.last_changes()['t.shown']['who'] == 'cli'
 
 
 def test_code_reads_envy_opt_prefix(tmp_path):
