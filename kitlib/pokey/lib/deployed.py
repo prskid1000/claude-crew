@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L19-82 helpers · L85-230 probe · L233-609 kinds · L612-989 deployed"""
+Sections: L19-82 helpers · L85-230 probe · L233-614 kinds · L617-994 deployed"""
 import base64, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -273,6 +273,11 @@ def _merge_to(a):
     return ['-To', env] + (['-Branch', _s(d['branch'])] if _g(d, 'branch') and many else [])
 
 
+def _merge_args(a):
+    """A plan text's whole deploy merge words: -Repo <checkout> first (deploy merge refuses without it), then _merge_to."""
+    return ['-Repo', _s(_g(a.get('repo'), 'checkout') or _g(a.get('repo'), 'name') or '<checkout>'), *_merge_to(a)]
+
+
 def _merge(a, push=False):
     """__DkMerge: bossy deploy merge as a child (its exit would end deploy run before its other rows) -> its last line."""
     rp = a.get('repo') or {}
@@ -394,7 +399,7 @@ def _ci_running(a, v):
 
 adapters.register('deploy-kind', 'ci-job', {   # adapter:deploy-kind/ci-job
     'isDeployed': _ci_is_deployed, 'lastDeploy': _ci_last, 'isRunning': _ci_running,
-    'plan': lambda a, v: f"merge into {_s(_g(a['d'], 'branch'))}; CI job {_s(_g(a['d'], 'job'))} deploys (bossy.py deploy merge {' '.join(_merge_to(a))} -Mr)",
+    'plan': lambda a, v: f"merge into {_s(_g(a['d'], 'branch'))}; CI job {_s(_g(a['d'], 'job'))} deploys (bossy.py deploy merge {' '.join(_merge_args(a))} -Mr)",
     'deploy': lambda a, v: {'id': _merge(a)}})
 
 
@@ -412,7 +417,7 @@ def _bm_last(a, v):
 
 adapters.register('deploy-kind', 'branch-mr', {   # adapter:deploy-kind/branch-mr
     'isDeployed': _bm_is_deployed, 'lastDeploy': _bm_last,
-    'plan': lambda a, v: f"deploy MR into {_s(_g(a['d'], 'branch'))} (bossy.py deploy merge {' '.join(_merge_to(a))} -Mr)",
+    'plan': lambda a, v: f"deploy MR into {_s(_g(a['d'], 'branch'))} (bossy.py deploy merge {' '.join(_merge_args(a))} -Mr)",
     'deploy': lambda a, v: {'id': _merge(a)},
     'isRunning': lambda a, v: any(m and _g(m, 'target_branch') == _g(a['d'], 'branch') for m in _list(host.invoke(   # in flight = an open deploy MR
         'mr.list', {'repo': a.get('repo'), 'state': 'opened', 'target_branch': _g(a['d'], 'branch'), 'per_page': 20})))})
@@ -469,7 +474,7 @@ adapters.register('deploy-kind', 'ssh', {   # adapter:deploy-kind/ssh
     'isRunning': _ssh_running,
     'plan': lambda a, v: (f"deploys[].ssh.deployCmd on {_s(_g(_g(a['d'], 'ssh'), 'host'))} (bossy.py deploy run -To {_s(_g(a['d'], 'target'))})"
                           if _g(_g(a['d'], 'ssh'), 'deployCmd') else   # no command: a branch row deploys by its merge (12-11 signal: deploy run had nothing to run)
-                          f"merge into {_s(_g(a['d'], 'branch'))} (bossy.py deploy merge {' '.join(_merge_to(a))} -Mr)" if _g(a['d'], 'branch') else
+                          f"merge into {_s(_g(a['d'], 'branch'))} (bossy.py deploy merge {' '.join(_merge_args(a))} -Mr)" if _g(a['d'], 'branch') else
                           f"a person deploys on {_s(_g(_g(a['d'], 'ssh'), 'host'))}, then bossy.py deploy record")})
 
 
@@ -487,7 +492,7 @@ def _tag_running(a, v):
 
 adapters.register('deploy-kind', 'tag', {   # adapter:deploy-kind/tag
     'isDeployed': lambda a, v: a['ctx'].extra(a['d']), 'deploy': lambda a, v: {'id': _merge(a, push=True)},
-    'plan': lambda a, v: f"tag {_s(_g(a['d'], 'tag'))} (bossy.py deploy merge {' '.join(_merge_to(a))} -Push)",
+    'plan': lambda a, v: f"tag {_s(_g(a['d'], 'tag'))} (bossy.py deploy merge {' '.join(_merge_args(a))} -Push)",
     'isRunning': _tag_running, 'lastDeploy': _tag_last})
 adapters.register('deploy-kind', 'probe', {   # adapter:deploy-kind/probe
     'isDeployed': lambda a, v: a['ctx'].extra(a['d']),

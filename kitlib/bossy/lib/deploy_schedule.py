@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L13-93 timing · L96-192 shape · L195-249 migrations · L252-304 pattern · L307-456 schedule · L459-635 watch"""
+Sections: L13-93 timing · L96-192 shape · L195-249 migrations · L252-304 pattern · L307-456 schedule · L459-636 watch"""
 import datetime, glob, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
@@ -523,11 +523,12 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
             return 2
         if run_:
             if i.get('status') == 'pending' or (v.strip() and i.get('sha') and not (str(i['sha']).startswith(v.strip()) or v.strip().startswith(str(i['sha'])))):   # a new deploy's sha: never the old pipeline (12-11 signal)
-                if i.get('status') != 'pending':
-                    again.add(i['name'])
+                was = i.get('status')
                 for k in ('run', 'recorded', 'finishedAt', 'measured', 'byPipeline'):
                     i.pop(k, None)
                 i.update(status='running', sha=v, startedAt=util.now().astimezone().isoformat())
+                if was != 'pending':
+                    again.update([i['name']] + (release(doc['items'], i['name']) if was == 'failed' else []))   # what its failure held waits on the new run's gates
             elif i.get('status') == 'running' and v.strip() and not i.get('sha'):
                 i['sha'] = v   # a merge sha given later: its branch pipeline is polled
         elif v == 'skipped':
@@ -612,8 +613,8 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
             mine = by.get(d.get('name'))
             ran = d.get('measured') is True and not d.get('byPipeline') and bool(mine and mine.get('byPipeline'))   # deploy run's own result (mark_run) wins
             was = mine.get('status') if mine else None
-            if mine and mine.get('name') in again and d.get('sha') != mine.get('sha'):
-                continue   # restarted here on a new sha: the old run's result on disk is no newer state
+            if mine and mine.get('name') in again:
+                continue   # restarted here on a new sha (or freed by it): the old run's state on disk is no newer state
             if mine and (ran or rank.get(str(d.get('status')), 0) > rank.get(str(mine.get('status')), 0)):
                 mine.update(d)
                 if ran:

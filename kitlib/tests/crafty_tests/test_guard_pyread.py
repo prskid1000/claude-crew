@@ -67,6 +67,7 @@ def test_reads_run_on_the_real_document(tmp_path):
     s.write_text(json.dumps({'response': {'body': '[{"id": 1}]', 'cut': '{"a": 1}{"b"'}}), encoding='utf-8')
     sread = lambda body: gs.py_file_read(f"import json\nd=json.load(open('{s.as_posix()}'))['response']\n" + body, str(tmp_path), '')
     assert 'JSON text' in sread("for x in d['body']:\n print(x.get('id'))")['deny']   # a loop over its characters
+    assert sread("k = 'zz'\nfor ch in d['body']:\n if ch == '1': k = 'body'\nprint(d[k])") is None   # later characters may set k: unknown after
     assert 'json.loads fails' in sread("print(json.loads(d['cut']))")['deny'] and 'deny' not in sread("print([x['id'] for x in json.loads(d['body'])])")   # parsed first: its reads pass
     w = tmp_path / 'w.output'   # text, then JSON cut from it: the walk runs on that document
     w.write_text('agent noise\n{"result": "x", "n": 1}', encoding='utf-8')

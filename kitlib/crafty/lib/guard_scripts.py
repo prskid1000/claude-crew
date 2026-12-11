@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1291 json walk · L1294-1332 edits · L1335-1702 commands · L1704-1754 agent id ·
-  L1756-1806 reads · L1808-2375 base tools"""
+Sections: L28-432 helpers · L435-1294 json walk · L1297-1335 edits · L1338-1705 commands · L1707-1757 agent id ·
+  L1759-1809 reads · L1811-2378 base tools"""
 import base64
 import glob
 import json
@@ -701,7 +701,8 @@ def py_json_walk(code, doc, cap=400, budget=60000):
                 else:
                     run(s.body if t else s.orelse)
             elif isinstance(s, ast.For):
-                seq = items(s.iter, ev(s.iter))
+                sv = ev(s.iter)
+                seq = items(s.iter, sv)
                 if seq is None or len(seq) > cap:
                     stored(s)
                     continue
@@ -715,6 +716,8 @@ def py_json_walk(code, doc, cap=400, budget=60000):
                         if e.args[0] == 'end':
                             raise
                 stored(ast.Module(body=s.orelse, type_ignores=[]))
+                if isinstance(sv, str):
+                    stored(s)   # one character stood for all: what the body set is unknown after it
             elif isinstance(s, (ast.Break, ast.Continue)):
                 raise _JsonFlow('break' if isinstance(s, ast.Break) else 'continue')
             elif isinstance(s, (ast.Import, ast.ImportFrom)):
