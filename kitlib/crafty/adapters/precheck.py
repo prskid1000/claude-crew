@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-369 rules · L372-557 diff checks · L560-752 context · L755-819 verb · L822-993 selftest · L996-1115 areas"""
+Sections: L38-369 rules · L372-557 diff checks · L560-753 context · L756-820 verb · L823-994 selftest · L997-1116 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -634,8 +634,9 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
     if gdir and base and head:
         c.update(diff_facts(gdir, base, head, c['repo']))
         files, commits, eol = git_facts(gdir, base, head)
-        c.update(head=head, base=base, emptyDiff=not files and bool(git(gdir, 'merge-base', base, head).strip()),   # a failed diff (missing ref, no shared history) is no empty MR uiFiles=[f for f in files if DT.UI_FILES.search(f)], eol=eol, commits=[(s, m, prose('commit', m)) for s, m in commits],
-                 codeFiles=[f for f in files if not DOC_ONLY.search(f)])
+        c.update(head=head, base=base, uiFiles=[f for f in files if DT.UI_FILES.search(f)], eol=eol, commits=[(s, m, prose('commit', m)) for s, m in commits],
+                 codeFiles=[f for f in files if not DOC_ONLY.search(f)],
+                 emptyDiff=not files and bool(git(gdir, 'merge-base', base, head).strip()))   # a failed diff (missing ref, no shared history) is no empty MR
         rn = ((c['repo'] or '').split('/')[-1] or os.path.basename(os.path.normpath(gdir))).lower()
         row = next((r for r in DT.CFG.get('repos') or [] if isinstance(r, dict) and rn in [str(x).lower() for x in [r.get('name'), *(r.get('aliases') or [])]]), {})
         c['marker'], c['commits'] = row.get('commitMarker') or '', repo_style(c['commits'], str(row.get('commitStyle') or ''))
