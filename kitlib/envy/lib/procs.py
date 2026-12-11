@@ -1,6 +1,6 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22-224 base · L227-447 processes · L450-579 history and RAM · L582-927 starts"""
+Sections: L22-241 base · L244-464 processes · L467-596 history and RAM · L599-944 starts"""
 import datetime, glob, json, math, os, re, socket, ssl, subprocess, sys, time
 import os.path as osp
 import urllib.error, urllib.request
@@ -88,16 +88,33 @@ def _stop_sys_process(pid):
         pass
 
 
-def _wait_gone(pids, sec=30):   # param-ok: hang bound
-    """Wait until killed pids exit: a killed JVM keeps its port a few seconds, and a start right after calls it foreign."""
+def _procs_of(pids):
+    """psutil handles taken before a kill, so is_running() later tells a reused pid from ours."""
     import psutil
-    ps = []
+    out = []
     for p in dict.fromkeys(int(i) for i in pids if i):
         try:
-            ps.append(psutil.Process(p))
+            out.append(psutil.Process(p))
         except Exception:
             pass
-    psutil.wait_procs(ps, timeout=sec)
+    return out
+
+
+def _wait_gone(ps, sec=30):   # param-ok: hang bound
+    """Wait until killed processes exit: a killed JVM keeps its port a few seconds, and a start right after calls it foreign."""
+    import psutil
+    end = time.monotonic() + sec
+    while ps and time.monotonic() < end:
+        left = []
+        for p in ps:
+            try:
+                if p.is_running() and p.status() != psutil.STATUS_ZOMBIE:   # a zombie holds no port
+                    left.append(p)
+            except Exception:   # gone or access denied: nothing to wait for
+                pass
+        ps = left
+        if ps:
+            time.sleep(0.1)
 
 
 def _tcp_rows():
@@ -416,6 +433,7 @@ def stop_svc(e, s, why='stopped'):
     x = st['services'].get(s['name'])
     own = state.owned(x)
     mine = tree_ids(int(x['pid'])) if own else []
+    held = _procs_of(mine)   # before the kill: a pid reused after it is not waited on
     ran = own or bool(s.get('port') and get_port_pids(int(s['port'])))   # the stop event only when something ran
     if own:
         if os.name == 'nt':
@@ -423,13 +441,12 @@ def stop_svc(e, s, why='stopped'):
         else:
             for i in reversed(tree_ids(int(x['pid']))):
                 _stop_sys_process(i)
-    gone = list(mine)
     if s.get('port'):
         for p in get_port_pids(int(s['port'])):
             if p > 4 and (p in mine or state.env_process(p, e)):
+                held += _procs_of([p])
                 _stop_sys_process(p)
-                gone.append(p)
-    _wait_gone(gone)
+    _wait_gone(held)
     LISTEN_SNAP = None
     if x and x.get('peakGB'):   # learned need: its peak while running, not its start size (service and stack family)
         save_local_env_history(f"{e}/{s['name']}", float(x['peakGB']))

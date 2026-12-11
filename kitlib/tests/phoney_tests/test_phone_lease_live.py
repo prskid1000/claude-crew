@@ -78,15 +78,22 @@ def test_envy_reads_shared_params(kit_env, monkeypatch):
 
 
 def test_envy_stop_waits_for_exit(kit_env):
-    """procs _wait_gone returns only after a killed process exited (a dying JVM still lists its port); gone or 0 pids are skipped."""
-    import subprocess, sys
+    """procs _wait_gone returns only after a killed process exited (a dying JVM still lists its port); gone, 0 and reused pids are not waited on."""
+    import subprocess, sys, time
     import psutil
     from envy.lib import procs
-    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+    child, live = (subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']) for _ in range(2))
+    held = procs._procs_of([child.pid, child.pid, 0, 999999999])
+    assert len(held) == 1
     procs._stop_sys_process(child.pid)
-    procs._wait_gone([child.pid, child.pid, 0, 999999999], sec=20)
+    procs._wait_gone(held, sec=20)
     assert not psutil.pid_exists(child.pid) or psutil.Process(child.pid).status() == psutil.STATUS_ZOMBIE
-    child.wait(timeout=5)
+    stale = procs._procs_of([live.pid])[0]
+    stale.is_running = lambda: False   # stands in for a pid reused after the kill
+    t0 = time.monotonic()
+    procs._wait_gone([stale], sec=5)
+    assert time.monotonic() - t0 < 1
+    live.kill(), live.wait(timeout=5), child.wait(timeout=5)
 
 
 def test_env_lease_touch_and_busy(kit_env):
