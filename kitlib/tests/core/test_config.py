@@ -151,6 +151,13 @@ def test_write_log_masks_and_carries_verb(kit_env, monkeypatch):
     log.write_log('calls', 'start', {'token': 's3cret', 'args': 'x'}, {'agent': 'a1', 'run': '', 'task': ''})
     rows = list(log.read_log(['calls']))
     assert rows and rows[-1]['agent'] == 'a1' and rows[-1]['verb'] == 'dir' and rows[-1]['token'] == '[redacted]'
+    import threading
+    f = osp.join(str(kit_env), 'torn.jsonl')   # writers at once: each line lands whole (calls.jsonl had torn lines)
+    put = lambda w: [log.append_line(f, (json.dumps({'w': w, 'i': i, 'pad': 'x' * (i * 37 % 900)}) + '\n').encode()) for i in range(150)]
+    ts = [threading.Thread(target=put, args=(w,)) for w in range(6)]
+    [t.start() for t in ts] + [t.join() for t in ts]
+    with open(f, encoding='utf-8') as fh:
+        assert len([json.loads(ln) for ln in fh]) == 900
 
 
 def _verb(sub: Literal['join', 'show'] = 'show', *, agent='', run='', claims: bool = False, mrs: list = None, n: int = 1):

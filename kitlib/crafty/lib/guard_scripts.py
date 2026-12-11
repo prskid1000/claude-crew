@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1269 json walk · L1272-1310 edits · L1313-1674 commands · L1676-1726 agent id ·
-  L1728-1778 reads · L1780-2347 base tools"""
+Sections: L28-432 helpers · L435-1291 json walk · L1294-1332 edits · L1335-1702 commands · L1704-1754 agent id ·
+  L1756-1806 reads · L1808-2375 base tools"""
 import base64
 import glob
 import json
@@ -450,7 +450,8 @@ _J_PURE = _J_FULL | {'print', 'len', 'str', 'repr', 'type', 'isinstance', 'enume
 
 def _json_say(v):
     return 'null' if v is None else f'an object (keys: {", ".join(map(str, list(v)[:12])) or "none"})' if isinstance(v, dict) else \
-        f'a list of {len(v)}' if isinstance(v, (list, tuple)) else f'the string {v[:40]!r}' if isinstance(v, str) else f'the {type(v).__name__} {v!r}'
+        f'a list of {len(v)}' if isinstance(v, (list, tuple)) else \
+        f"the string {v[:40]!r}{' (JSON text: json.loads it first)' if v.lstrip()[:1] in ('{', '[') else ''}" if isinstance(v, str) else f'the {type(v).__name__} {v!r}'
 
 
 def py_json_walk(code, doc, cap=400, budget=60000):
@@ -489,7 +490,9 @@ def py_json_walk(code, doc, cap=400, budget=60000):
             return list(v)
         if v is None or isinstance(v, (bool, int, float)):
             raise _JsonMiss(node, f'it is {_json_say(v)}: a loop cannot walk it')
-        return None   # unknown, or a string's characters
+        if isinstance(v, str) and v:   # its first character stands for all: .get on one fails on each (faults 2026-12-10: a body kept as JSON text)
+            return [v[0]]
+        return None   # unknown
 
     def comp(node, elts, lazy=False):
         out, known, outer = [], [True], dict(env)
@@ -499,7 +502,9 @@ def py_json_walk(code, doc, cap=400, budget=60000):
                 out.append(tuple(ev(e) for e in elts) if len(elts) > 1 else ev(elts[0]))
                 return
             g = node.generators[i]
-            seq = items(g.iter, ev(g.iter))
+            gv = ev(g.iter)
+            seq = items(g.iter, gv)
+            known[0] = known[0] and not isinstance(gv, str)   # one character walked, not the whole text: no value
             if seq is None or len(seq) > cap:
                 known[0] = False
                 stored(g.target)
@@ -569,7 +574,15 @@ def py_json_walk(code, doc, cap=400, budget=60000):
         if isinstance(n, ast.Call):
             f, kws = n.func, {k.arg: k.value for k in n.keywords}
             if isinstance(f, ast.Attribute) and f.attr in ('load', 'loads') and isinstance(f.value, ast.Name) and f.value.id == 'json':
-                return _J_UNK if set(kws) - {'encoding'} else doc   # a hook or decoder class makes other values
+                if set(kws) - {'encoding'}:
+                    return _J_UNK   # a hook or decoder class makes other values
+                sv = ev(n.args[0]) if f.attr == 'loads' and len(n.args) == 1 else _J_UNK
+                if isinstance(sv, str):   # a text value of the document (a saved body): parsed as Python would (faults 2026-12-10: Extra data, a cut body)
+                    try:
+                        return json.loads(sv)
+                    except ValueError as e:
+                        raise _JsonMiss(n, f'json.loads fails on its text of {len(sv)} chars ({str(e).splitlines()[0]}), starting {sv[:40]!r}') from None
+                return doc
             name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ''
             if name in ('exit', 'quit', '_exit'):
                 raise _JsonFlow('end')
@@ -734,6 +747,14 @@ _PY_OPEN = re.compile(r'\bopen\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1(?P<rest>[
 _PY_WOPEN = re.compile(r'''\bopen\((?:[^()]|\([^()]*\))*?,\s*(?:mode\s*=\s*)?['"][^'"]*[wax][^'"]*['"]''')   # open(p, 'w' / 'a' / 'x'): a file the code writes
 _PY_JL = re.compile(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1')
 _PY_JT = re.compile(r'\b(?P<v>\w+)\s*=\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\2[^)]*\)\.read\(\)(?:\.strip\(\))?(?=\s*(?:[;\n]|$))')   # a file read as text and kept whole, json.loads'd below
+_PY_TEXT = re.compile(r'\b(?P<v>\w+)\s*=\s*open\(\s*r?([\'"])[^\'"\r\n]+\2[^)]*\)\.read\(\)')
+
+
+def _py_text_reads(code):
+    """Names a literal file is read into as text and never parsed (t = open('doc.md').read(); print(t[:99])): a second file, no JSON source."""
+    return [m.group('v') for m in _PY_TEXT.finditer(code) if not re.search(rf"\bjson\.loads?\([^)\n]*\b{re.escape(m.group('v'))}\b", code)]
+
+
 _PY_WANT = re.compile(r'(?<=[\w)\]])\[\s*(?P<q1>[\'"])(?P<k1>[^\'"\r\n]{1,80})(?P=q1)\s*\]|\.get\(\s*(?P<q2>[\'"])(?P<k2>[^\'"\r\n]{1,80})(?P=q2)')
 _PY_IMP = re.compile(r'(?:^|;)\s*(?:from\s+(?P<f>[\w.]+)\s+import\b|import\s+(?P<i>[\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*))', re.M)
 _PY_IMPMOD = re.compile(r'\bimportlib\.import_module\(\s*r?[\'"]([\w.]+)[\'"]\s*\)')
@@ -1202,7 +1223,7 @@ def py_file_read(code, dir_, raw, args=()):
             rf'\bjson\.loads\(\s*{tv}\s*(?:\[\s*{tv}\.(?:find|index)\(\s*([\'"])(?P<c>[{{\[])\1\s*\)\s*:\s*(?P<e>{tv}\.r(?:find|index)\(\s*([\'"])[}}\]]\4\s*\)\s*\+\s*1\s*)?\]\s*)?\)', code)]
         jl, cut = (jt, list(dict.fromkeys(cuts))) if cuts and len(cuts) == len(re.findall(r'\bjson\.loads\(', code)) else (None, None)   # another cut (t[5:]): no guess
     if (not jl or (cut is None and len(re.findall(r'\bjson\.load\(', code)) != 1)   # a json.loads too: no other source below, so it parses the document's own text (faults 2026-12-08)
-            or len(re.findall(r'\bopen\(', code)) - len(_PY_WOPEN.findall(code)) != 1   # a second file read: its keys are not the first one's; a write is no source
+            or len(re.findall(r'\bopen\(', code)) - len(_PY_WOPEN.findall(code)) - len(_py_text_reads(code)) != 1   # a second file read: its keys are not the first one's; a write or a text read is no source
             or re.search(r'\bsys\.(argv|stdin)|\bopen\(\s*(?![rR][\'"])[A-Za-z_]|\.read_(text|bytes)\(|\bcsv\.|environ\[|urlopen|requests\.|subprocess', code, re.I)):
         return None
     f = save_f or (jl or jt).group('f')
@@ -1250,7 +1271,8 @@ def py_file_read(code, dir_, raw, args=()):
     if not miss:   # a key found deeper only: indexed straight off the loaded document, the top level must hold it (faults 2026-12-04: KeyError 'checks')
         v = dv
         head = rf'\b{re.escape(v.group(1))}' if v else r'json\.load\(\s*open\([^)]*\)\s*\)' if jl else r'(?!)'
-        again = v and len(re.findall(rf'\b{re.escape(v.group(1))}\s*=(?!=)', code)) > 1   # a reassigned name is no longer the document
+        again = v and (len(re.findall(rf'\b{re.escape(v.group(1))}\s*=(?!=)', code)) > 1   # a reassigned name is no longer the document
+                       or re.search(rf'\b{re.escape(v.group(1))}\s*=\s*json\.loads?\((?:[^()\n]|\([^()\n]*(?:\([^()\n]*\))?[^()\n]*\))*\)\s*\[', code))   # nor a part of it (d = json.load(...)['response'])
         top = [] if again else [m.group(2) for m in re.finditer(head + r'\[\s*([\'"])([^\'"\r\n]{1,80})\1\s*\]', code) if not own(m.group(2))]
         miss = [k for k in dict.fromkeys(top) if not isinstance(doc, dict) or k not in doc]
         if miss:
@@ -1638,6 +1660,12 @@ def check_script_faults(a, verb=None):
         return ('kit guard: 2>&1 sends warnings and errors into the JSON this python reads from the pipe (JSONDecodeError): use 2>/dev/null, '
                 f"i.e. {re.sub(r'2>&1', '2>/dev/null', jp.group(0), count=1)[:120]}, or save it to a file and run kitbag.py shape <file> first; pokey.py api prints 'HTTP <status>' before the body: -Save <name> "
                 'writes it as {response: {body}} (script-fault json-stderr).')
+    # the same into a file a later python of this call json-reads (faults 2026-12-11: cost --json > f 2>&1; json.load(open(f)))
+    for jm in (re.finditer(r'(?:&>|>)\s*(?P<f>[^\s;&|<>]+\.json)\b(?P<e>\s*2>&1)?', body) if is_bash else ()):
+        rest = body[jm.end():]
+        if (jm.group(0).startswith('&>') or jm.group('e')) and _leaf_name(jm.group('f').strip('\'"')) in rest and re.search(r'\bjson\.loads?\(', rest):
+            return (f"kit guard: 2>&1 writes warnings and errors into {jm.group('f')}, the JSON this call reads next (JSONDecodeError): "
+                    f"use 2>/dev/null or 2>{jm.group('f')}.err, then kitbag.py shape {jm.group('f')} (script-fault json-stderr).")
     # killed waits, Git Bash /tmp (faults: decide wait under timeout, /tmp read by a Windows python)
     if (is_bash and re.search(r'\bdecide\s+wait\b', raw, re.I) and re.search(r'(^|[;&|(]\s*)timeout\s+\S+\s', raw, re.I)
             and not re.search('-MaxMinutes', raw, re.I)):

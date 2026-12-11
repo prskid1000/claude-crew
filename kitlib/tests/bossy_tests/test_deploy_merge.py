@@ -200,6 +200,8 @@ def test_ssh_deploy_run_times_itself(kit_env, monkeypatch, capsys):
     assert [(i['status'], i['sha']) for i in jsonio.read_json(f)['items']] == [('success', 'abc123')]
     ds.mark_run('env-s', 'mc', '2026-12-10T10:06:00+05:30', False)   # the later deploy run's result and clock win over its pipeline's
     assert [(i['status'], i['startedAt'], i['recorded']) for i in jsonio.read_json(f)['items']] == [('failed', '2026-12-10T10:06:00+05:30', False)]
+    ds.watch(['env-s'], ['env-s=def456'], [], 0)   # the next deploy's sha: the old green pipeline never counts
+    assert [(i['status'], i['sha']) for i in jsonio.read_json(f)['items']] == [('running', 'def456')]
     # a failed pipeline, a live ssh deploy: the run's success wins and its held dependent waits again; a pipeline row 6 h+ old is never matched
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'mc', 'repo': 'mc', 'status': 'failed', 'byPipeline': True, 'finishedAt': '2026-12-10T10:05:00+05:30'},
                                                                     {**it, 'name': 'web', 'repo': 'web', 'status': 'held', 'gates': [{'on': 'mc', 'kind': 'live'}]},

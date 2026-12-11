@@ -1,7 +1,8 @@
 """kitlog (mask, log_file, who, write_log, read_log): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L15-27 mask · L30-39 log_file · L42-73 who · L76-98 write_log · L101-125 read_log"""
+Sections: L16-28 mask · L31-40 log_file · L43-74 who · L77-92 write_log · L98-118 _append_nt · L121-134 append_line ·
+  L137-161 read_log"""
 import datetime, json, os, re, time
 import os.path as osp
 
@@ -86,16 +87,51 @@ def write_log(stream, event='', fields=None, who_=None):
         o.update(f)
         from .jsonio import json_default
         line = (json.dumps(o, ensure_ascii=False, separators=(',', ':'), default=json_default) + '\n').encode('utf-8')
-        p = log_file(stream, create=True)
-        for _ in range(40):
-            try:
-                with open(p, 'ab', buffering=0) as fh:   # one write: concurrent writers never interleave a line
-                    fh.write(line)
-                break
-            except PermissionError:
-                time.sleep(0.025)
+        append_line(log_file(stream, create=True), line)
     except Exception:
         pass
+
+
+_K32 = []
+
+
+def _append_nt(p, data):
+    """Windows: a handle with append-only access, so the OS puts each write at the end in one step."""
+    import ctypes
+    from ctypes import wintypes as wt
+    if os.name == 'nt' and not _K32:   # other OSes: append_line's O_APPEND branch
+        k = ctypes.WinDLL('kernel32', use_last_error=True)
+        k.CreateFileW.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, ctypes.c_void_p, wt.DWORD, wt.DWORD, wt.HANDLE]
+        k.CreateFileW.restype = wt.HANDLE
+        k.WriteFile.argtypes = [wt.HANDLE, ctypes.c_char_p, wt.DWORD, ctypes.POINTER(wt.DWORD), ctypes.c_void_p]
+        k.CloseHandle.argtypes = [wt.HANDLE]
+        _K32.append(k)
+    k = _K32[0]
+    h = k.CreateFileW(p, 0x4, 0x7, None, 4, 0x80, None)   # FILE_APPEND_DATA, share read / write / delete, OPEN_ALWAYS, normal
+    if h is None or h == ctypes.c_void_p(-1).value:
+        raise PermissionError(ctypes.get_last_error(), 'append open failed', p)
+    try:
+        n = wt.DWORD()
+        if not k.WriteFile(h, data, len(data), ctypes.byref(n), None) or n.value != len(data):
+            raise OSError(ctypes.get_last_error(), 'append write failed', p)
+    finally:
+        k.CloseHandle(h)
+
+
+def append_line(p, data, tries=40):
+    """Append one encoded line whole: concurrent writers never tear it (the C runtime's O_APPEND seeks, then writes: two writers at once
+    overwrote each other's line ends, calls.jsonl 2026-12-10); a sharing clash is retried."""
+    for i in range(tries):
+        try:
+            if os.name == 'nt':
+                return _append_nt(p, data)
+            with open(p, 'ab', buffering=0) as fh:   # POSIX O_APPEND: one write lands whole
+                fh.write(data)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(0.025)
 
 
 def read_log(streams=None, since=None):

@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-363 rules · L366-551 diff checks · L554-733 context · L736-799 verb · L802-959 selftest · L962-1078 areas"""
+Sections: L38-363 rules · L366-551 diff checks · L554-742 context · L745-808 verb · L811-970 selftest · L973-1092 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -574,6 +574,15 @@ def git(gdir, *a):
     return r.out if r.code == 0 else ''
 
 
+def branch_wt(gdir, branch):
+    """The worktree on `branch` in gdir's repo ('' none): its wt record holds the scope lease (no --dir: gdir is the main checkout)."""
+    for blk in git(gdir, 'worktree', 'list', '--porcelain').split('\n\n') if branch else []:
+        ls = blk.splitlines()
+        if ls and f'branch refs/heads/{branch}' in ls:
+            return ls[0][9:]
+    return ''
+
+
 def merge_conflicts(gdir, base, head):
     """Files a merge of head into base would conflict on (git merge-tree --write-tree, git 2.38+; an older git or a failure: [])."""
     try:
@@ -625,7 +634,7 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
         row = next((r for r in DT.CFG.get('repos') or [] if isinstance(r, dict) and rn in [str(x).lower() for x in [r.get('name'), *(r.get('aliases') or [])]]), {})
         c['marker'], c['commits'] = row.get('commitMarker') or '', repo_style(c['commits'], str(row.get('commitStyle') or ''))
         c['headMsg'] = git(gdir, 'log', '-1', '--format=%B', head) if c['marker'] else ''
-        c['globs'] = DT.scope_of(gdir, DT.SCOPE, ref) or brief_scope(branch, DT.kit_path('agents'), tid)
+        c['globs'] = DT.scope_of(branch_wt(gdir, branch) or gdir, DT.SCOPE, ref) or brief_scope(branch, DT.kit_path('agents'), tid)
         c['outside'] = DT.scope_outside(files, c['globs']) if DT.scope_refusal(files, c['globs'], branch, ref, 'precheck') else []   # a recorded scope word passes
     if tid:
         c['loopOk'], c['loopEv'], c['loopHead'] = loop_facts(tid)
@@ -956,6 +965,8 @@ def selftest():
        '**Result:** feature, 2 area(s), 2 decision(s), 1 NEW (briefy decided, the owner has not seen): T1 D2\n\n' in osum
        and '- **NEW** `T1` D2 (briefy-1 pending owner): Sort? -> B: newest first · why: as today' in osum and '- `T1` D1 (owner 2026-12-07): Paging? -> A: 50 rows\n' in osum
        and osum.index('1. `A`') < osum.index('2. `B` (T1): T1 S2 · after A') and '- `T1` out: exports' in osum and 'b.owner.md' in DT.wave_files(wx, 'b.md'))
+    two = owner_summary({**wx, 'specs': ['T1', 'T2']}, {t: {'decisions': [{'id': 'D1', 'question': 'Paging?', 'chosen': 'A', 'by': 'owner 2026-12-07'}]} for t in ('T1', 'T2')})
+    ex('owner summary: a decision shared by linked tasks is one row naming them', two.count(' D1 (') == 1 and '- `T1,T2` D1 (owner 2026-12-07)' in two and ', 1 decision(s)' in two)
     return 0 if all(res) else 1
 
 
@@ -1036,13 +1047,16 @@ def owner_summary(s, specs=None):
     cut = lambda t, n=130: (lambda x: x if len(x) <= n else x[:n].rsplit(' ', 1)[0] + ' ...')(re.sub(r'\s+', ' ', str(t or '')).strip())
     tasks = list(dict.fromkeys(t for t in [*(s.get('specs') or []), s.get('task'), *[a.get('task') for a in s['agents']]] if t))
     data = {t: (specs or {}).get(t) if specs is not None else DT.spec_rec(t).get('data') for t in tasks}
-    scope, decs, new = [], [], []
+    scope, seen, decs, new = [], {}, [], []
     for t, d in data.items():
         sc = (d or {}).get('scope')
         for k in ('in', 'out'):
             if isinstance(sc, dict) and sc.get(k):
                 scope.append(f"- `{t}` {k}: {cut('; '.join(map(str, sc[k])) if isinstance(sc[k], list) else sc[k])}")
-        for x in [x for x in (d or {}).get('decisions') or [] if isinstance(x, dict)]:
+        for x in [x for x in (d or {}).get('decisions') or [] if isinstance(x, dict)]:   # one decision linked to several tasks: one row naming them (12-11 signal)
+            seen.setdefault((str(x.get('id')), cut(x.get('question'), 400), str(x.get('chosen'))), (x, []))[1].append(t)
+    for x, ts in seen.values():
+            t = ','.join(ts)
             by = str(x.get('by') or 'unknown')
             mine = re.match(r'(?i)owner\b', by) is None   # anyone but the owner: briefy, a default, a pending ask
             opt = next((o.get('text') for o in x.get('options') or [] if isinstance(o, dict) and str(o.get('id')) == str(x.get('chosen'))), '')

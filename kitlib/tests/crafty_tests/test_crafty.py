@@ -352,6 +352,13 @@ def test_sweep_keeps_the_deploy_merge_worktree(tmp_path, monkeypatch):
     monkeypatch.setattr(P, 'keep_branch_rx', lambda rp: '^main$')
     r = P.kit_sweep([str(root)], idle_hours=0, dry_run=True)
     assert not r['actions'] and any('deploymerge-staging-repo' in k and 'reused by the next merge' in k for k in r['kept']), r
+    big, seen, walk = root / 'stray-store', [], P._walk_files   # a stray dependency tree: counting stops at the cap (recover took 2 min)
+    big.mkdir()
+    for i in range(520):
+        (big / f'f{i}').write_text('x')
+    monkeypatch.setattr(P, '_walk_files', lambda d, depth=None: (seen.append(f) or f for f in walk(d, depth)))
+    monkeypatch.setattr(P, 'dep_stores', lambda links=False: [])
+    assert P.leftover_verdict(str(big), [])['why'] == 'over 500 files: check by hand' and len(seen) == 501
 
 
 # ---- gate / check

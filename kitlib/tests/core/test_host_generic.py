@@ -240,6 +240,11 @@ def test_precheck_brief_scope_reads_paths_by_branch_or_task(kit, tmp_path):
     (tmp_path / 'b1' / 't.args.json').write_text(json.dumps({'agents': [{'id': 'a3', 'task': 'P1', 'paths': ['p3/**']}]}), encoding='utf-8')
     os.utime(tmp_path / 'b1' / 't.args.json', (time.time() + 60, time.time() + 60))   # the newest brief
     assert bs('f/CU-S2-x', 'P1') == ['p2/**'] and bs('f/CU-S3-x', 'P1') == ['p3/**']   # an older brief's area row beats a newer parent row
+    repo, wt = tmp_path / 'r', tmp_path / 'w'   # no --dir: the branch's worktree holds the scope lease, not the main checkout
+    for a in (['init', '-q', '-b', 'main', str(repo)], ['-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x'],
+              ['-C', str(repo), 'worktree', 'add', '-q', '-b', 'f/x', str(wt)]):
+        subprocess.run(['git', *a], check=True)
+    assert osp.samefile(pc.branch_wt(str(repo), 'f/x'), wt) and pc.branch_wt(str(repo), 'f/none') == ''
 
 
 def test_devtools_rows_by_owner(kit, tmp_path):

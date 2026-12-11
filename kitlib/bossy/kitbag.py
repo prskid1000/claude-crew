@@ -27,10 +27,10 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-422 kitlog ·
-  L424-1122 load · L1124-1705 lint · L1707-2046 lint command · L2048-2178 audit · L2180-2241 registry · L2243-2300 runOn ·
-  L2302-2388 tools · L2390-3106 parity · L3108-3367 arch lint · L3369-3510 prose · L3512-3706 code · L3708-3948 sections ·
-  L3950-4013 budget · L4015-4277 migrate · L4279-4421 plugins · L4423-4614 state lint · L4616-4683 main"""
+Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-421 kitlog ·
+  L423-1121 load · L1123-1704 lint · L1706-2045 lint command · L2047-2177 audit · L2179-2240 registry · L2242-2299 runOn ·
+  L2301-2387 tools · L2389-3105 parity · L3107-3366 arch lint · L3368-3509 prose · L3511-3705 code · L3707-3947 sections ·
+  L3949-4012 budget · L4014-4276 migrate · L4278-4420 plugins · L4422-4613 state lint · L4615-4682 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -68,7 +68,7 @@ from _kit.paths import MAP, kit_path, kit_stamp, runtime_dir   # noqa: E402,F401
 from _kit.config import ORG_PERSONAL, cfg_at, merge_config, org_dir   # noqa: E402,F401  (one layer reader; kitbag_*.py use them)
 from _kit import jsonio   # noqa: E402
 from _kit.jsonio import bak_name   # noqa: E402,F401
-from _kit.log import log_file   # noqa: E402,F401
+from _kit.log import append_line, log_file   # noqa: E402,F401
 from _kit.paths import task_file   # noqa: E402,F401
 
 with contextlib.suppress(OSError):   # a read-only kit keeps the OS default rather than failing every import
@@ -347,8 +347,7 @@ def kitlog(stream, event='', fields=None, who=None):
         o.update({k: v for k, v in (who or _CALL.get('who') or kit_who()).items() if v})
         o.update(script=_CALL.get('script', ''), verb=_CALL.get('verb', ''), **({'event': event} if event else {}))
         o.update(mask(fields or {}))
-        with open(log_file(stream, create=True), 'a', encoding='utf-8') as fh:
-            fh.write(json.dumps(o, ensure_ascii=False, default=str) + '\n')
+        append_line(log_file(stream, create=True), (json.dumps(o, ensure_ascii=False, default=str) + '\n').encode('utf-8'))
     except Exception:
         pass
 
@@ -3486,7 +3485,7 @@ def prose_check(kind, text, spec, banned):
                 prose = re.sub(r'(?m)^\s*\|.*$', '', txt)
                 cells = [re.sub(r'!?\[[^\]]*\]\([^)]*\)|\bfile:|`[^`]*`|<br>', ' ', c) for l in txt.split('\n') if l.lstrip().startswith('|')
                          for c in l.strip().strip('|').split('|')]   # table docs: each cell's sentences; links, images not words
-                for s in re.split(r'(?<=[.!?])\s+|\s+\|\s+|\n', prose) + [x for c in cells for x in re.split(r'(?<=[.!?])\s+', c)]:
+                for s in re.split(r'(?<=[.!?])\s+|\s+[|·]\s+|\n', prose) + [x for c in cells for x in re.split(r'(?<=[.!?])\s+|\s+·\s+', c)]:   # ' · ' joins two rendered fields (tidy-29)
                     if (sn := sentence_words(s)) > n:
                         out.append(f'{name}: a sentence of {sn} words (max {n}): {s.strip()[:60]}...')
     out += section_gaps(spec, secs)

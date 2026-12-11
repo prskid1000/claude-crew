@@ -63,6 +63,14 @@ def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, m
     conf(triggers={'svc': 'auto'}, hold=['svc-staging'])
     acts, info = flags(120)
     assert acts == [] and any(i.startswith('deploy svc-staging') and 'ready' not in i for i in info)   # a hold outranks the auto word; its line stays
+    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto'}}, 'repos': [{'name': 'svc', 'target': 'main', 'deploys': [
+        {'target': 'svc-staging', 'branch': 'staging', 'ssh': {'host': 'h'}}, {'target': 'svc-prod', 'production': True}]}]})
+    sw = SimpleNamespace(within=lambda n: n == 'deploy plan', bounded=lambda s, a: plan(120).splitlines())
+    pc = osp.join(paths.kit_path('deploys'), 'plan-cache.json')
+    if osp.exists(pc):
+        os.remove(pc)
+    act = [r['action'] for r in deploys.supervise_flags_deploys(sw=sw) if r.get('what', '').startswith('AUTO DEPLOY DUE')]
+    assert len(act) == 1 and 'deploy merge -To svc-staging -Mr' in act[0] and 'deploy run' not in act[0]   # its row's own verb: a branch deploy merges
 
 
 def _question(kit, run):
@@ -409,6 +417,12 @@ def test_a_handoff_with_no_run_closes_when_its_id_rejoins(kit_env, monkeypatch):
     for rows, want in (([ho], ['briefy-5']), ([ho, nx], [])):
         monkeypatch.setattr(usage, 'read_json_files', lambda *a, rows=rows: rows)
         assert [h['agent'] for h in usage.handoffs(24)] == want
+
+
+def test_a_handoff_closes_when_its_items_mrs_all_merged(kit_env):
+    from bossy.lib import usage
+    ho = {'agent': 'devy-2', 'run': 'r9', 'items': 'T7', 'beat': '2026-12-11T05:00:00Z'}   # tracker not yet promoted: the merge is enough
+    assert usage.handoff_done(ho, [ho], {'tasks': {'T7': {'allMergedAt': '2026-12-11T05:30:00Z'}}}) == 'items T7 merged'
 
 
 def test_faults_act_waits_while_the_clone_lags_the_fault_table(kit_env, monkeypatch):

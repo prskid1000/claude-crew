@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L13-93 timing · L96-192 shape · L195-249 migrations · L252-304 pattern · L307-456 schedule · L459-628 watch"""
+Sections: L13-93 timing · L96-192 shape · L195-249 migrations · L252-304 pattern · L307-456 schedule · L459-630 watch"""
 import datetime, glob, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
@@ -521,7 +521,9 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
             print(f'deploy watch: -Finished {n}=skipped needs -Note <why> (recorded, never a deploy)')
             return 2
         if run_:
-            if i.get('status') == 'pending':
+            if i.get('status') == 'pending' or (v.strip() and i.get('sha') and not (str(i['sha']).startswith(v.strip()) or v.strip().startswith(str(i['sha'])))):   # a new deploy's sha: never the old pipeline (12-11 signal)
+                for k in ('run', 'recorded', 'finishedAt', 'measured', 'byPipeline'):
+                    i.pop(k, None)
                 i.update(status='running', sha=v, startedAt=util.now().astimezone().isoformat())
             elif i.get('status') == 'running' and v.strip() and not i.get('sha'):
                 i['sha'] = v   # a merge sha given later: its branch pipeline is polled
@@ -545,7 +547,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
         for i in [i for i in doc['items'] if i.get('status') == 'running' and polled(i)]:
             p = host.host_project(i['repo'], raw=True)
             try:
-                rs = [r for r in (host.invoke('ci.runs', {'repo': p, 'ref': i['branch'], 'per_page': 10}, no_memo=True) or []) if r and (not i.get('sha') or str(r.get('sha')).startswith(str(i['sha'])))]
+                rs = [r for r in (host.invoke('ci.runs', {'repo': p, 'ref': i['branch'], 'per_page': 10, **({'sha': i['sha']} if len(str(i.get('sha') or '')) == 40 else {})}, no_memo=True) or []) if r and (not i.get('sha') or str(r.get('sha')).startswith(str(i['sha'])))]
             except Exception:
                 rs = []
             r = rs[0] if rs else None

@@ -62,6 +62,12 @@ def test_reads_run_on_the_real_document(tmp_path):
     (tmp_path / 'b.json').write_text('{"onlyInB": 1}', encoding='utf-8')
     for two in ("b = json.loads(open('b.json').read())\nprint(b['onlyInB'])", "import pathlib\nb = json.loads(pathlib.Path('b.json').read_text())\nprint(b['onlyInB'])"):
         assert read(two) is None, two   # a second file: no walk against the first
+    assert "`b['type']`" in read("t = open('b.json').read()\nprint(t[:9], [b['type'] for b in d['pages'][0]['blocks']])")['deny']   # a text read: no second source
+    s = tmp_path / 's.json'   # a saved body kept as JSON text
+    s.write_text(json.dumps({'response': {'body': '[{"id": 1}]', 'cut': '{"a": 1}{"b"'}}), encoding='utf-8')
+    sread = lambda body: gs.py_file_read(f"import json\nd=json.load(open('{s.as_posix()}'))['response']\n" + body, str(tmp_path), '')
+    assert 'JSON text' in sread("for x in d['body']:\n print(x.get('id'))")['deny']   # a loop over its characters
+    assert 'json.loads fails' in sread("print(json.loads(d['cut']))")['deny'] and sread("print([x['id'] for x in json.loads(d['body'])])") is None
     w = tmp_path / 'w.output'   # text, then JSON cut from it: the walk runs on that document
     w.write_text('agent noise\n{"result": "x", "n": 1}', encoding='utf-8')
     whead = f"import json\nt=open(r'{w.as_posix()}',encoding='utf8').read()\nd=json.loads(t[t.find('{{'):])\n"
@@ -234,6 +240,7 @@ def test_fault_classes_name_the_guards():
         assert fc(f'python -X utf8 -c "from {std} import *"', "KeyError: 'items'")[0] == 'data-shape'   # a stdlib star import: no live call
     jde = 'json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)'
     assert fc('x --json 2>&1 | python -X utf8 -c "import sys,json"', jde)[0] == 'json-stderr'
+    assert fc('x --json > c.json 2>&1; python -X utf8 -c "import json"', jde)[0] == 'json-stderr'   # into the file read next
     assert fc('glab mr view 1 -F json 2>/dev/null | python -X utf8 -c "import sys,json"', jde)[0] == 'data-live'   # an empty live answer
     assert fc("python -c \"import json;json.load(open('a.json'))\"", jde)[0] == 'data-shape'
     assert fc('python -X utf8 kitlib/crafty/crafty.py check', "KeyError: 'repo'")[0] == 'data-shape'   # a kit script's own crash stays open
@@ -384,6 +391,8 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     pipe = 'python -X utf8 kitbag.py flow --json 2>&1 | python -X utf8 -c "import sys,json;d=json.load(sys.stdin);print(d)"'
     assert 'script-fault json-stderr' in run(pipe) and 'i.e. 2>/dev/null | python -X utf8 -c' in run(pipe)   # the rewritten pipe, not a hint
     assert run(pipe.replace('2>&1', '2>/dev/null')) is None
+    to_file = "kitbag.py cost --json > c.json 2>&1; python -X utf8 -c \"import json;print(json.load(open('c.json')))\""
+    assert 'script-fault json-stderr' in run(to_file) and run(to_file.replace('2>&1', '2>/dev/null')) is None   # into a file read next
 
 
 def test_open_file_skips_quoted_data_in_a_python_call():

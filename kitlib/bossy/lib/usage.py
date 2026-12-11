@@ -2809,7 +2809,7 @@ def handoff_done(ho, rows, tr, except_=''):
         except OSError:
             hd = ''
         its = [t for t in tasks if re.search(('(?i)(?:tasks?\\s+|#)' if re.fullmatch(r'\d+', str(t)) else '(?<![A-Za-z0-9-])') + re.escape(str(t)) + '(?![A-Za-z0-9-])', hd)]
-    if its and all(tasks.get(t) and (tasks[t].get('done') or re.fullmatch(r'closed|promoted|inTest|merged', str(tasks[t].get('status') or ''))) for t in its):
+    if its and all(tasks.get(t) and (tasks[t].get('done') or tasks[t].get('allMergedAt') or re.fullmatch(r'closed|promoted|inTest|merged', str(tasks[t].get('status') or ''))) for t in its):
         return f"items {','.join(its)} merged"
     bt = parse_at(ho.get('beat'))
     if ho.get('run'):

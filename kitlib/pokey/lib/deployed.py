@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L19-82 helpers · L85-230 probe · L233-607 kinds · L610-987 deployed"""
+Sections: L19-82 helpers · L85-230 probe · L233-609 kinds · L612-989 deployed"""
 import base64, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -468,7 +468,9 @@ adapters.register('deploy-kind', 'ssh', {   # adapter:deploy-kind/ssh
     'isDeployed': lambda a, v: a['ctx'].extra(a['d']), 'restart': _ssh_restart, 'deploy': _ssh_deploy, 'lastDeploy': _ssh_last,
     'isRunning': _ssh_running,
     'plan': lambda a, v: (f"deploys[].ssh.deployCmd on {_s(_g(_g(a['d'], 'ssh'), 'host'))} (bossy.py deploy run -To {_s(_g(a['d'], 'target'))})"
-                          if _g(_g(a['d'], 'ssh'), 'deployCmd') else f"a person deploys on {_s(_g(_g(a['d'], 'ssh'), 'host'))}, then bossy.py deploy record")})
+                          if _g(_g(a['d'], 'ssh'), 'deployCmd') else   # no command: a branch row deploys by its merge (12-11 signal: deploy run had nothing to run)
+                          f"merge into {_s(_g(a['d'], 'branch'))} (bossy.py deploy merge {' '.join(_merge_to(a))} -Mr)" if _g(a['d'], 'branch') else
+                          f"a person deploys on {_s(_g(_g(a['d'], 'ssh'), 'host'))}, then bossy.py deploy record")})
 
 
 def _tag_last(a, v):

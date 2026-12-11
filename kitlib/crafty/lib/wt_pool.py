@@ -5,7 +5,7 @@ Sections: L17-24 git · L27-76 slots · L79-118 worktrees · L121-436 lanes · L
   L718-1107 branches · L1110-1140 sweep · L1143-1272 pool · L1275-1635 lease · L1638-1764 release · L1767-2005 sync ·
   L2008-2121 pool verb · L2124-2356 sweep verb · L2359-2412 progress
 """
-import contextlib, importlib, json, os, re, sys
+import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
 
 from _kit import clock, host, leases, os_, params, paths, status
@@ -2146,9 +2146,9 @@ def leftover_verdict(d, repo_list):
     rds = list(repo_list) + [osp.dirname(str(common_dir(_conf().kit) or '').rstrip('\\/'))]
     leaf = osp.basename(_full(d)).lower()
     repo = next((x for x in rds if x and (leaf.endswith(f'-{osp.basename(_full(x)).lower()}') or leaf == osp.basename(_full(x)).lower())), None)
-    files = list(_walk_files(d))
+    files = list(itertools.islice(_walk_files(d), 501))   # a stray node_modules holds 100k+ files: stop at the cap (audit recover took 2 min on one)
     if len(files) > 500:
-        return {'delete': False, 'why': f'{len(files)} files: check by hand'}
+        return {'delete': False, 'why': 'over 500 files: check by hand'}
     rtl, stl = f"{osp.basename(paths.runtime_dir())}/", f"{paths.MAP['stateDir'].strip('/')}/"   # a worktree's own runtime and state: its runs'
     left = []
     for f in files:
