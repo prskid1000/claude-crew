@@ -384,7 +384,7 @@ def same_tree_passes(tree, areas, logs=None):
                     r = json.loads(line)
                 except ValueError:   # a torn row: skipped, the newer rows still read
                     continue
-                if isinstance(r, dict) and r.get('tree') == tree and isinstance(r.get('areas'), dict) and not r.get('from'):   # from: a train reuse, no run
+                if isinstance(r, dict) and r.get('tree') == tree and isinstance(r.get('areas'), dict):
                     last.update({a: v for a, v in r['areas'].items() if a not in (r.get('reused') or [])})
     return [a for a in areas if last.get(a) == 'pass']
 
@@ -405,7 +405,7 @@ def tested_hint(sha, branch, areas, clean):
         return ''
     if not areas or not all(a in done for a in areas):
         return ''
-    return f'hint: HEAD {sha[:12]} already ran these {len(areas)} area(s) green ({max(done[a] for a in areas)}): land board reuses it, no rerun needed'
+    return f'hint: HEAD {sha[:12]} already ran these {len(areas)} area(s) green ({max(done[a] for a in areas)}): the land train reuses this sha\'s run unless another boarded branch touches an area'
 
 
 def write_receipt(logs, tree, clean, branch, state, keep=500, reused=(), sha=''):

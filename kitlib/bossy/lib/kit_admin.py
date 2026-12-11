@@ -6,8 +6,8 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
 Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-304 org layer · L307-396 browser policy · L399-594 impact gate ·
-  L597-696 prepush · L699-869 land · L872-1518 land train · L1521-1639 weekly tests · L1642-1668 state lint ·
-  L1671-1724 precommit · L1727-1904 health verb"""
+  L597-696 prepush · L699-869 land · L872-1523 land train · L1526-1644 weekly tests · L1647-1673 state lint ·
+  L1676-1729 precommit · L1732-1909 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -587,9 +587,9 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
         return tree_seen[t, a]
     red = []
     for a in need:   # the newest real run on a matching tree decides (newest first: 500 records x every diff file hung land board)
-        last = next((r for r in reversed(recs) if isinstance(r.get('areas'), dict) and a in r['areas'] and a not in (r.get('reused') or [])
-                     and (on_tree(r, a) if not r.get('from') else str(r.get('tree')) == tree)), None)   # a train reuse (from): its exact tree only
-        if not last or last['areas'][a] != 'pass':
+        last = next((r for r in reversed(recs) if isinstance(r.get('areas'), dict) and a not in (r.get('reused') or []) and (a in r['areas'] and on_tree(r, a)
+                     or not strict and a in (r.get('fromAreas') or {}) and str(r.get('tree')) == tree)), None)   # a train reuse: the push gate, its exact tree only
+        if not last or {**(last.get('fromAreas') or {}), **last['areas']}.get(a) != 'pass':
             red.append(a)
     return red
 
@@ -1374,13 +1374,18 @@ def train_impact_ok(kept, red, f_area):
     return (oks[0]['impactOk'] if oks else ''), [a for a in red if a not in skip]
 
 
+def touches(root, a, files, f_area):
+    """Whether any of files touches area a by the push gate's rule (_red_areas on_tree: mapped, the area's test, shared test code, named)."""
+    return bool(files) and bool(_red_areas(root, [a], f_area, '-', recs=[{'tree': '+', 'areas': {a: 'pass'}}], diff=lambda t1, t2: (0, list(files))))
+
+
 def train_reuse(wt, kept, red, f_area, recs=None):
     """(red areas left, {branch: areas}) owner 2026-12-11: an area one boarded branch alone touches is not run again when its author ran it
-    green on the boarded head (same sha: a rebase or new commit runs it); a receipt row for the train tree (from) lets its pre-push count it."""
+    green on the boarded head (same sha: a rebase or new commit runs it); a receipt row (fromAreas: old readers skip it) lets the train's pre-push count it."""
     recs = area_recs() if recs is None and red else recs or []
     left, used = [], {}
     for a in red:
-        by = [e for e in kept if any(a in (f_area.get(f) or []) for f in e.get('files') or [])]
+        by = [e for e in kept if touches(wt, a, e.get('files') or [], f_area)]
         if len(by) == 1 and a in head_passes(by[0].get('head'), by[0]['branch'], recs):
             used.setdefault(by[0]['branch'], []).append(a)
         else:
@@ -1389,7 +1394,7 @@ def train_reuse(wt, kept, red, f_area, recs=None):
         heads = {e['branch']: e.get('head') for e in kept if e['branch'] in used}
         util.append_jsonl(osp.join(main_path('logs'), 'kit-tests-areas.jsonl'), {
             'at': paths.kit_stamp(), 'tree': _git1('rev-parse', 'HEAD^{tree}', root=wt), 'clean': True, 'branch': TRAIN_BRANCH,
-            'areas': {a: 'pass' for v in used.values() for a in v}, 'from': heads})
+            'areas': {}, 'fromAreas': {a: 'pass' for v in used.values() for a in v}, 'from': heads})
         for b, v in used.items():
             _say(f"reuse {b} {str(heads[b])[:12]}: the author's green run of this head, area(s) {','.join(v)} not run again")
     return left, used

@@ -544,8 +544,11 @@ def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, 
     monkeypatch.setattr(ka, '_git1', lambda *a, **k: 'T5')
     assert ka.train_reuse(wt, kept, ['a', 'c', 'e'], {'x.py': ['a', 'c', 'e'], 'y.py': ['c']}, own) == (['c', 'e'], {'kit/a': ['a']})   # c: two branches, e: never run
     row = ka.area_recs()[-1]
-    assert row['tree'] == 'T5' and row['from'] == {'kit/a': 'h1'} and row['areas'] == {'a': 'pass'}
+    assert row['tree'] == 'T5' and row['from'] == {'kit/a': 'h1'} and row['fromAreas'] == {'a': 'pass'} and row['areas'] == {}   # old readers see no run
     assert ka._red_areas(wt, ['a'], {}, 'T5', recs=[row]) == [] and ka._red_areas(wt, ['a'], {}, 'T6', recs=[row], diff=lambda t1, t2: (0, [])) == ['a']   # exact tree only
+    assert ka._red_areas(wt, ['a'], {}, 'T5', recs=[row], strict=True) == ['a']   # kit_tests reuse never copies it
+    kept[1]['files'] = ['kitlib/tests/conftest.py']   # shared test code touches every area: two branches, it runs
+    assert ka.train_reuse(wt, kept, ['a'], {'x.py': ['a']}, own) == (['a'], {})
     monkeypatch.setattr(ka.proc, 'run_exe', real_run)   # the train tree's own gate code decides (a real child), not the live clone's
     lib = tmp_path / 'kitlib' / 'bossy' / 'lib'
     lib.mkdir(parents=True)

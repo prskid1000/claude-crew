@@ -193,7 +193,7 @@ def test_receipt_appends_then_keeps_the_newest_rows(kt, tmp_path):   # a whole r
     assert rows() == [f't{i}' for i in range(2, 12)]
     kt.write_receipt(str(tmp_path), 't12', False, 'main', {'a': 'pass'}, keep=10, sha='s2')   # a dirty checkout: no sha, never reused by the train
     with open(tmp_path / 'kit-tests-areas.jsonl', 'a', encoding='utf-8') as fh:   # a train reuse row is no run
-        fh.write(json.dumps({'tree': 't13', 'areas': {'a': 'pass'}, 'from': {'kit/x': 's1'}}) + '\n')
+        fh.write(json.dumps({'tree': 't13', 'areas': {}, 'fromAreas': {'a': 'pass'}, 'from': {'kit/x': 's1'}}) + '\n')
     shas = [json.loads(x).get('sha') for x in (tmp_path / 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()[-3:]]
     assert shas == ['s1', None, None] and kt.same_tree_passes('t13', ['a'], str(tmp_path)) == []
 
