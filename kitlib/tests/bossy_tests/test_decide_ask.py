@@ -2,7 +2,7 @@
 standing_rule_answer): an option label keeps its commas, the refusal names the bad option, a 'local' never word stays askable
 by a rule, a matching rule that cannot pick passes to the next one, the plan gate (plan_gate) takes only the owner's yes, and a
 scope word (item_keys) counts for its task id, branch and MR; buildy.js runs each debate turn itself and debate put
-(bossy/lib/bugbrief.py) builds the rows and verdict; bugbrief finds a failed task's run checks; list -Ask drops merge asks of done MRs.
+(bossy/lib/bugbrief.py) builds the rows and verdict; bugbrief finds a failed task's run checks; list -Ask drops merge asks of done MRs; a repeat ask reuses the earlier record (_repeat).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-ask. Exit codes: pytest's (0 pass, 1 a test failed)."""
 
 import json
@@ -157,6 +157,21 @@ def test_ask_gap_names_the_bad_option(tmp_path):
     opts = decisions.choices(['A: waive', 'B: keep the local checks — merge waits for a phone run'], 'A')
     gap = outcomes.ask_gap('decision', 'today: x', 'q?', opts, 'A', '', '', str(tmp_path))
     assert '(no effect: "A: waive")' in gap and 'B: keep' not in gap
+
+
+def test_repeat_ask_reuses_the_earlier_record(kit_env, monkeypatch, capsys):
+    """The same ask on the same item: answered -> its answer, pending -> its id; a second scope ask joins the pending one; a merge ask is asked anew."""
+    recs = []
+    monkeypatch.setattr(decide, '_all', lambda d: [dict(r) for r in recs])
+    monkeypatch.setattr(decide, '_save', lambda d, o: recs.__setitem__(slice(None), [r for r in recs if r['id'] != o['id']] + [dict(o)]))
+    recs += [{'id': 'dec-c2', 'item': 'T1', 'ask': 'Check T1 untested?', 'status': 'answered', 'answer': 'A', 'by': 'owner'},
+             {'id': 'dec-s1', 'item': 'T1', 'ask': 'Allow a.java outside the area?', 'gate': 'scope', 'status': 'pending'},
+             {'id': 'dec-m1', 'item': 'T1', 'ask': 'Merge T1?', 'gate': 'merge', 'status': 'answered', 'answer': 'hold'}]
+    assert decide._repeat('d', 'check  T1 untested?', '', 'T1', None)['id'] == 'dec-c2' and decide._repeat('d', 'Check T1 untested?', '', 'T2', None) is None
+    s = decide._repeat('d', 'Allow b.java outside the area?', '', 'T1', 'scope')
+    decide._repeat_say('d', s, 'Allow b.java outside the area?')
+    assert s['id'] == 'dec-s1' and 'Also: Allow b.java' in recs[-1]['ask'] and 'dec-s1 pending' in capsys.readouterr().out
+    assert decide._repeat('d', 'Merge T1?', '', 'T1', 'merge') is None
 
 
 def test_local_never_word_is_no_block():

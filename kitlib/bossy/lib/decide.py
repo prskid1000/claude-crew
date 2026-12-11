@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L21-135 helpers · L138-182 ask · L185-228 list · L231-299 answer · L302-325 wait · L328-465 record · L468-591 check ·
-  L594-639 verb"""
+Sections: L21-135 helpers · L138-216 ask · L219-262 list · L265-333 answer · L336-359 wait · L362-499 record · L502-625 check ·
+  L628-673 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -136,6 +136,38 @@ def _track_decision(task, did):
 
 
 # ---- ask: a pending decision (or ENV-FIX); a standing rule may answer it at once
+REPEAT_NEVER = ('deploy', 'merge', 'premerge', 'close', 'rollback', 'secret', 'data', 'plan')   # the state moves between asks: a fresh word each time
+_bare = lambda s: re.sub(r'\s+', ' ', str(s or '')).strip().lower()
+
+
+def _repeat(d, q, task, item, gate):
+    """An earlier ask on the same item: the same question answered (its answer stands) or pending, or a pending scope ask
+    (one per area, the files joined); None = ask anew. A resumed run re-asked answered questions (33 NO-WORD waits)."""
+    if gate in REPEAT_NEVER:
+        return None
+    same = lambda o: (task and o.get('task') == task) or (item and o.get('item') == item)
+    for o in reversed(_all(d)):
+        if o.get('kind') == 'envfix' or o.get('gate') in REPEAT_NEVER or not same(o):
+            continue
+        if _bare(o.get('ask') or o.get('question')) == _bare(q) and o.get('status') in ('answered', 'pending'):
+            return o
+        if gate == 'scope' and o.get('gate') == 'scope' and o.get('status') == 'pending':
+            return o
+    return None
+
+
+def _repeat_say(d, o, q):
+    """Print the earlier ask's state; a new scope question joins the pending one so one answer covers every file."""
+    if o.get('status') == 'answered':
+        print(f"DECISION {o['id']} ANSWERED by {o.get('by') or '?'} (the same ask, asked before): {o.get('answer')}. Wait: bossy.py decide wait -Id {o['id']}")
+        return 0
+    if _bare(q) not in _bare(o.get('ask') or o.get('question')):
+        o.update(question=f"{o.get('question')} Also: {q}", ask=f"{o.get('ask') or ''} Also: {q}".strip())
+        _save(d, o)
+    print(f"DECISION {o['id']} pending (asked before; one ask per item): item {o.get('item')} stops. Wait: bossy.py decide wait -Id {o['id']}")
+    return 0
+
+
 def _ask(d, a):
     if not (a['agent'] and a['question']):
         print('usage: decide ask -Run <run> -Agent <id> -Item <item> -Context "today: <what happens now>" -Question "<q>" -Options "A: <label> — <its effect>" "B: .." -Recommend A [-Fyi] [-Contracts <file>]')
@@ -151,6 +183,8 @@ def _ask(d, a):
     ctx = re.sub(r'^today\s*:\s*', '', a['context'].strip(), flags=re.I).rstrip('.') if a['context'] else ''
     shown = (f'Today: {ctx}. ' if a['context'] else '') + q.strip() + (f" Not sure? The default is {a['recommend']}." if a['kind'] == 'decision' and a['recommend'] and not a['fyi'] else '')
     task = util.norm_task(a['task']) if a['task'] else (util.norm_task(a['item']) if a['item'] and util.norm_task(a['item']) else '')
+    if a['kind'] != 'envfix' and (prev := _repeat(d, q, task, a['item'], a['gate'])):
+        return _repeat_say(d, prev, q)
     from crafty.lib import task_items
     o = {'id': task_items.new_name('envfix' if a['kind'] == 'envfix' else 'dec', q, d, cap=16), 'kind': a['kind'], 'run': a['run'],
          'agent': a['agent'], 'item': a['item'], 'question': q, 'options': opts, 'recommend': a['recommend'], 'blocking': not a['fyi'],

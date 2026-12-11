@@ -1,6 +1,6 @@
 """gitea: Gitea / Forgejo git host + Gitea Actions CI (port of kitlib/_kit/vendors/host_gitea.py; gitHostType / ci gitea): REST v1
 (gitHostApi.url, default https://<gitHost>/api/v1; env GITEA_TOKEN). Registers git-host/gitea, ci/gitea at import.
-Sections: L12-111 git-host · L114-159 ci
+Sections: L12-112 git-host · L115-160 ci
 Usage: import _kit.vendors.host_gitea (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import re
@@ -97,6 +97,7 @@ adapters.register('git-host', 'gitea', {
     'mr.update': lambda a, v: host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}", 'PATCH', {'title': a.get('title'), 'body': a.get('body')})),
     'mr.changes': lambda a, v: {'changes': host.files(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}/files?limit=100"))},
     'mr.create': lambda a, v: host.gh_mr(gt(f"repos/{a.get('repo')}/pulls", 'POST', {'head': a.get('source'), 'base': a.get('target'), 'title': a.get('title'), 'body': a.get('body')})),
+    'mr.note': lambda a, v: {'note': (gt(f"repos/{a.get('repo')}/issues/{a.get('n')}/comments", 'POST', {'body': a.get('body')}) or {}).get('id')},   # a PR is an issue
     'mr.merge': _merge,
     'mr.unauto': lambda a, v: (gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}/merge", 'DELETE'), host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}")))[1],
     'mr.url': lambda a, v: f"https://{host.git_host()}/{a.get('repo')}/pulls/{a.get('n')}",

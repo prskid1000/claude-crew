@@ -579,9 +579,14 @@ def test_pipes_branch_names_newest_failed_job(kit_env, monkeypatch, capsys, cli)
     pipes(repo='shop', branch='staging', sha='bbb', max_minutes=1, findings=True)
     pb = capsys.readouterr().out
     pu = cli('crafty', 'pipes', '-Branch', 'staging')
-    assert '"done":true' in pb and '"mr":"branch:shop@staging","status":"failed","job":"deploy-stg","error":"ERROR: rollout timed out"' in pb
+    assert '"done":true' in pb and '"mr":"branch:shop@staging","status":"failed","job":"deploy-stg","reason":"","infra":false,"error":"ERROR: rollout timed out"' in pb
     assert 'CALL ci.runs shop staging' in calls and '-Branch needs -Repo' in pu.stdout + pu.stderr
     assert '"findings":[{"mr":"branch:shop@staging","file":"CI job deploy-stg","severity":"blocking","problem":"The MR pipeline failed in job deploy-stg:\\nERROR: rollout timed out"' in pb
+    quota = {'ci.runs': [{'id': 7, 'sha': 'bbb222', 'state': 'failed'}], 'ci.log': '',   # a CI quota stop: no log, its failure_reason only
+             'ci.jobs': [{'id': 9, 'name': 'unit', 'status': 'failed', 'failure_reason': 'ci_quota_exceeded', 'reason': 'infra'}]}
+    _patch_all(monkeypatch, khost, 'invoke', lambda verb, a=None, no_memo=False: quota.get(verb))
+    pipes(repo='shop', branch='staging', sha='bbb', max_minutes=1, findings=True)
+    assert 'INFRA ci_quota_exceeded: no code fault. The MR pipeline failed in job unit:\\nfailure_reason ci_quota_exceeded' in capsys.readouterr().out
 
 
 # ---- a failed host call says why on stderr

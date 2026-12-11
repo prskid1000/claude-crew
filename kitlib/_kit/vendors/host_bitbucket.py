@@ -1,7 +1,7 @@
 """bitbucket: Bitbucket Cloud git host + Bitbucket Pipelines CI (port of kitlib/_kit/vendors/host_bitbucket.py): REST 2.0, env
 BITBUCKET_TOKEN ('user:app-password' = basic, else bearer); no native merge-when-green (the kit's automerge list).
 Registers git-host/bitbucket, ci/bitbucket at import.
-Sections: L14-130 git-host · L133-201 ci
+Sections: L14-131 git-host · L134-202 ci
 Usage: import _kit.vendors.host_bitbucket (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import re
@@ -117,6 +117,7 @@ adapters.register('git-host', 'bitbucket', {
                                                                                              'source': {'branch': {'name': a.get('source')}},
                                                                                              'destination': {'branch': {'name': a.get('target')}},
                                                                                              'close_source_branch': host.delete_branch(a)})),
+    'mr.note': lambda a, v: {'note': (bb(_pr(a, '/comments'), 'POST', {'content': {'raw': a.get('body')}}) or {}).get('id')},
     'mr.merge': _merge,
     'mr.unauto': lambda a, v: (kit_auto(a.get('repo'), a.get('n'), drop=True), bb_mr(bb(_pr(a))))[1],
     'mr.url': lambda a, v: f"https://bitbucket.org/{a.get('repo')}/pull-requests/{a.get('n')}",
