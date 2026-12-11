@@ -383,8 +383,13 @@ lp.last = {'dir': web, 'head': 'HEAD'}; f1 = d.ui_facts('T1')
 lp.last = {'dir': api, 'head': 'HEAD'}; f2 = d.ui_facts('T2')
 lp.last, d._host = None, (lambda v, **k: {'sha': 'abc', 'target_branch': 'main'} if v == 'mr.get' else {'changes': [{'new_path': 'x.vue', 'diff': '+<b>New</b>'}]})
 f3 = d.ui_facts('T3')
+d.read_tracking = lambda: {'tasks': {'T4': {'mrs': ['g/other!8', 'g/other!9']}}}   # !8 merged before the round's loop: an earlier round's MR, skipped
+lp.last, d._host = {'dir': api, 'head': 'HEAD', 'at': '2026-12-11T10:00:00Z'}, (lambda v, **k: {'sha': 'abc', 'target_branch': 'main', 'merged_at': f"2026-12-1{1 if str(k['n']) == '9' else 0}T11:00:00Z"}
+                                                                                if v == 'mr.get' else {'changes': [{'new_path': f"m{k['n']}.vue", 'diff': ''}]})
+f4 = d.ui_facts('T4')
 print('UIF', f1['ui'] == ['list.html'] and f1['has']('Save draft') and f1['has']('Ghost') is False and not f2['ui'] and f2['has']('Orders')
-      and f2['has']('Ghost') is False and f2['has']('Backend only') is False and f2['has']('Lang only') and f3['ui'] == ['x.vue'] and f3['has']('New') and f3['has']('Ghost') is None)
+      and f2['has']('Ghost') is False and f2['has']('Backend only') is False and f2['has']('Lang only') and f3['ui'] == ['x.vue'] and f3['has']('New') and f3['has']('Ghost') is None
+      and f4['ui'] == ['m9.vue'])
 H = ('# Testing: X\n|  |  |\n|---|---|\n| Environment | staging |\n| Logins | planner role |\n| Test data | a list, status: Delivered |\n## Before you start\n'
      "1. Menu > Lists: create the driver's list 'Acme stock' with two rows\n## Checks\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n"
      "|---|---|---|---|---|---|\n| T1 | 1. Menu > Lists > All tab: open the first list 2. Open a list with two rows | the Rows column shows 2 for 'Acme stock', 'Delivered' |  |  |  |\n")

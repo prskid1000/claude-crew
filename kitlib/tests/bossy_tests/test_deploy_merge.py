@@ -177,11 +177,25 @@ def test_parallel_mode_and_start_pattern():
     assert (near['offsets'], near['alone']) == ([-1.0], 1)
 
 
-def test_ssh_deploy_run_times_itself(kit_env, monkeypatch, capsys):
-    """deploy run (ssh, no CI run): the schedule item takes the run's own clock; a hand -Finished is no timing sample."""
-    import json, os.path as osp
+def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
+    """deploy run (ssh, no CI run): the schedule item takes the run's own clock; a hand -Finished is no timing sample.
+    A branch row with no deployCmd merges: Next names watch, the schedule untouched. Watch: DONE only once commit_live holds the sha."""
+    import datetime, json, os.path as osp
+    from types import SimpleNamespace as NS
     from _kit import jsonio, log, paths
-    from bossy.lib import deploy_schedule as ds
+    from bossy.lib import deploy_schedule as ds, deploys, waits
+    full, old = 'abc123'.ljust(40, '0'), 'd' * 40
+    kit_conf({'repos': [{'name': 'mc', 'deploys': [{'target': 'env-s', 'branch': 'staging/x', 'ssh': {'host': 'u@box', 'shaFile': '/srv/mc/.sha', 'repoDir': '/srv/mc'}},
+                                                   {'target': 'env-c', 'branch': 'main-c', 'job': 'deploy*'}, {'target': 'env-m', 'manual': True}]}]})
+    from pokey.lib import deployed
+    marks = []
+    with monkeypatch.context() as mp:
+        mp.setattr(deploys.util, 'kit_cmd', lambda *a, **k: NS(out='WORD deploy auto', code=0))
+        mp.setattr(deploys, 'auto_word', lambda t: True)
+        mp.setattr(deployed, '_merge', lambda a, push=False: 'MERGED mc!7')
+        mp.setattr(ds, 'mark_run', lambda *a: marks.append(a))
+        deploys.deploy_run('env-s', 'mc', [], '', '')
+    assert 'DEPLOY mc -> env-s (ssh): MERGED mc!7' in (o := capsys.readouterr().out) and 'Next: bossy.py deploy watch -Env env-s -Started mc=<merge sha>' in o and not marks
     f = osp.join(paths.kit_path('deploys', create=True), 'schedule-env-s.json')
     it = {'target': 'env-s', 'kind': 'ssh', 'branch': 'staging/x', 'checkout': '', 'mrs': [], 'gates': [], 'status': 'running', 'startedAt': '2026-11-27T10:00:00+05:30'}
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'py', 'repo': 'py'}, {**it, 'name': 'mc', 'repo': 'mc'}]}))
@@ -194,17 +208,22 @@ def test_ssh_deploy_run_times_itself(kit_env, monkeypatch, capsys):
     assert [i['status'] for i in jsonio.read_json(f)['items']] == ['success', 'success']
     # an ssh row merged to its branch: -Started <target>=<sha> maps to its one item and polls the branch pipeline (tidy-27)
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'mc', 'repo': 'mc', 'status': 'pending'}]}))
-    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: [{'sha': 'abc123', 'status': 'success', 'updated_at': '2026-12-10T10:05:00+05:30'}])
+    hv = {'repo.commit': lambda a: {'id': full}, 'repo.base': lambda a: {'id': old if a['b'] == old else a['a']},
+          'ci.jobs': lambda a: [{'name': 'deploy-stg', 'status': 'success', 'finished_at': '10:04'}]}
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: hv.get(verb, lambda a: [{'sha': full, 'id': 9, 'status': 'success', 'updated_at': '2026-12-10T10:05:00+05:30'}])(a))
     monkeypatch.setattr(ds.host, 'host_project', lambda *a, **k: 'grp/mc')
     monkeypatch.setattr(ds, 'run_split', lambda *a: {'total': 5.0})
-    from pokey.lib import deployed
-    monkeypatch.setattr(deployed, 'commit_live', lambda r, t, s: ('NOT-DEPLOYED', 'deployed commit 0ld (sha file) lacks abc123'))   # green, host unchanged: never DONE
+    dsha = [old]   # the host's shaFile: the old deploy until the new one lands
+    monkeypatch.setattr(deployed, 'bounded_ssh', lambda args, sec: [f'HEAD={old[:7]} 2026-12-10', f'DSHA={dsha[0]}', 'ANC=no', 'RC=0', 'FILES=1'])
     capsys.readouterr()
-    ds.watch(['env-s'], ['env-s=abc123'], [], 0)
+    ds.watch(['env-s'], ['env-s=abc123'], [], 0)   # green, host unchanged: never DONE
     assert 'NOT LIVE mc' in capsys.readouterr().out and jsonio.read_json(f)['items'][0]['status'] == 'running'
-    monkeypatch.setattr(deployed, 'commit_live', lambda r, t, s: ('DEPLOYED', 'deployed commit abc123 holds abc123'))
+    idle = waits.supervise_flags_waits(at=datetime.datetime.fromisoformat('2026-12-10T10:35:00+05:30'))   # 30 min green, not live: nagged as not live, never "record"
+    assert [r['what'] for r in idle if r['kind'] == 'DEPLOY IDLE'] == [f'DEPLOY IDLE: mc -> env-s pipeline green 30 min ago, not live: deployed commit dddddddd (/srv/mc/.sha) lacks abc12300; staging/x is at abc12300: a deploy pending or failed (agent: no live opsy)']
+    dsha[0] = full
     ds.watch(['env-s'], [], [], 0)
     assert [(i['status'], i['sha']) for i in jsonio.read_json(f)['items']] == [('success', 'abc123')]
+    assert [deployed.commit_live('mc', t, 'abc123')[0] for t in ('env-c', 'env-m', 'env-x')] == ['DEPLOYED', 'CANNOT', 'UNKNOWN']   # ci-job: a green deploy job holds it
     ds.watch(['env-s'], ['env-s=abc123'], [], 0)   # the same sha again: its finished run kept, no second sample
     assert (kept := jsonio.read_json(f))['items'][0]['status'] == 'success'
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'mc', 'repo': 'mc', 'status': 'success'}]}))   # an old plan's success, no sha
@@ -454,6 +473,18 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     monkeypatch.setattr(tracker, 'set_status', lambda *a, **k: 'SKIPPED: F1 kept: no inTest here')
     deploys.mark_in_test(apply=True, task=['F1'])
     assert 'STALE F1  failed testing, fix MRs deployed' in capsys.readouterr().out
+    # an MR tracked while the probe runs: the task waits for the next run, never moves on its older MRs
+    jsonio.update_tracking(lambda t: t['tasks'].update({'L1': {'task': 'L1', 'mrs': ['w!7'], 'done': True}}))
+    st['L1'] = 'promoted'
+
+    class _Late(_Child):
+        def __init__(self, skill, args):
+            super().__init__(skill, args)
+            jsonio.update_tracking(lambda t: t['tasks']['L1']['mrs'].append('w!8'))
+    monkeypatch.setattr(deploys, 'Child', _Late)
+    deploys.mark_in_test(apply=True, task=['L1'])
+    assert 'WAIT  L1  w!8 tracked since this check began' in (o := capsys.readouterr().out) and 'KEPT  L1' not in o
+    monkeypatch.setattr(deploys, 'Child', _Child)
     # a named parent brings its promoted subtasks into the same probe; a done task live on a test env, never promoted: LIVE
     live = {'task': '', 'mrs': ['w!6'], 'done': True, 'liveOn': ['stage']}   # O2 failed testing, P2 follows its open subtask: no LIVE
     jsonio.update_tracking(lambda t: t['tasks'].update({'S1': {'task': 'S1', 'mrs': ['w!5'], 'done': True}, **{k: {**live, 'task': k} for k in ('O1', 'O2', 'P2')}}))

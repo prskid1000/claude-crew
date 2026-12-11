@@ -2,7 +2,7 @@
 phone lane wait past supervise.stuckMinutes, with its holder), QA SLOW (a QA package past qa.packageMinutes, learned per lane), DEPLOY IDLE,
 STALLED (a turn ended on a wait nothing wakes). The build gate, env starts and trains flag on their own.
 Usage: hook point supervise-flags (bossy.lib.hooks) calls supervise_flags_waits. Exit codes: none (functions only).
-Sections: L12-128 waits · L131-153 flags"""
+Sections: L12-129 waits · L132-159 flags"""
 import glob, json, os, os.path as osp, re
 
 from _kit import gate, host as khost, jsonio, log, paths
@@ -70,7 +70,7 @@ def deploy_idle(now, min_):
             fin = None
             if i['status'] != 'running':
                 fin = util.parse_at(i.get('finishedAt'))
-            elif i.get('sha') and i.get('branch') and i.get('kind') in ('ci-job', 'branch-mr') and not i.get('notLive') and calls < 4:   # notLive: watch saw it green, not deployed
+            elif i.get('sha') and i.get('branch') and (i.get('kind') in ('ci-job', 'branch-mr') or i.get('notLive')) and calls < 4:   # notLive: watch saw it green, not deployed
                 calls += 1
                 try:
                     runs = khost.invoke('ci.runs', {'repo': khost.host_project(i.get('repo'), raw=True), 'ref': i['branch'], 'per_page': 10}, no_memo=True) or []
@@ -84,7 +84,8 @@ def deploy_idle(now, min_):
             m = int((now - fin).total_seconds() / 60)
             if m < min_ or any(str(r.get('target')) == str(i.get('target')) and (util.parse_at(r.get('at')) or fin) >= fin for r in recs):
                 continue
-            out.append({'agent': ', '.join(who) if who else 'no live opsy', 'name': str(i.get('name')), 'target': str(i.get('target')), 'min': m})
+            out.append({'agent': ', '.join(who) if who else 'no live opsy', 'name': str(i.get('name')), 'target': str(i.get('target')), 'min': m,
+                        'notLive': str(i.get('notLive') or '') if i['status'] == 'running' else ''})
     return out
 
 
@@ -135,6 +136,11 @@ def supervise_flags_waits(auto_fix=False, at=None):
     cap = util.fparam('supervise.stuckMinutes')
     out = []
     for d in deploy_idle(at, 10):
+        if d['notLive']:   # green pipeline, the target lacks the commit: watch again, never record it
+            out.append({'level': 'ACT', 'what': f"DEPLOY IDLE: {d['name']} -> {d['target']} pipeline green {d['min']} min ago, not live: {d['notLive']} (agent: {d['agent']})",
+                        'kind': 'DEPLOY IDLE', 'who': d['agent'], 'age': f"{d['min']} min", 'problem': 'pipeline green, the commit is not on the target',
+                        'action': f"SendMessage {d['agent']}: bossy.py deploy watch -Env {d['target']} (as one background command); still NOT LIVE: read the deploy job's log or the host, no deploy record until live"})
+            continue
         out.append({'level': 'ACT', 'what': f"DEPLOY IDLE: {d['name']} -> {d['target']} finished {d['min']} min ago, no deploy record (agent: {d['agent']})",
                     'kind': 'DEPLOY IDLE', 'who': d['agent'], 'age': f"{d['min']} min", 'problem': 'verify / record / intest not run',
                     'action': f"SendMessage {d['agent']}: bossy.py deploy watch -Env {d['target']} (as one background command), then opsy steps 5-7; no live opsy: respawn opsy (kind deploy, resume)"})
