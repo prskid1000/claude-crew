@@ -4,7 +4,7 @@ settings one", facets and a control per type).
   python -X utf8 kitlib/bossy/kitbag.py settings list [--where <facet>=<v>,<v>]... [--q "<words>"] [--group <g>] [--changed] [--kind <k>] [--repo <r>] [--json]
   python -X utf8 kitlib/bossy/kitbag.py settings facets [--json]   # counts per facet; dead (unread params) and duplicate (two registries) candidates
   python -X utf8 kitlib/bossy/kitbag.py settings stale [--json]   # kit-tuned keys untouched 30+ d by cause (learny prep: one digest line + sidecar)
-  python -X utf8 kitlib/bossy/kitbag.py settings audit [--json] [--days N] [--dry-run]   # class A / B / C / D per key + drift (learny prep, weekly: ledger rows)
+  python -X utf8 kitlib/bossy/kitbag.py settings audit [--json] [--days N] [--at <iso>] [--dry-run]   # class A / B / C / D per key + drift (learny prep, weekly: ledger rows)
   python -X utf8 kitlib/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json]   # each layer's value and the winner (any config key)
   python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED, SET-NEEDS, SET-FEATURE, SET-DEFAULT, SET-UNIT, NAME-LEGACY, NAME-DUP-HELPER (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
   python -X utf8 kitlib/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--level user|machine|org|project|kit] [--decision <id>] [--why "<text>"]
@@ -30,8 +30,8 @@ checks token, signature, expiry and replay, applies each edit as the owner's cli
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
 Sections: L48-354 catalog · L357-465 audit · L468-550 features · L553-619 naming · L622-776 noread ·
-  L779-919 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L922-1080 rows · L1083-1140 check ·
-  L1143-1300 write · L1303-1611 edits
+  L779-920 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L923-1081 rows · L1084-1141 check ·
+  L1144-1301 write · L1304-1612 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -884,38 +884,39 @@ AUDIT_KINDS = {'board': 'kit-tuned key shown on the board: drop its board=shown,
 
 def audit_pick(cat, boards, readers, docs, prev):
     """(classes, [(kind, key, where)]): class A learned | B board hidden, not learned | C person | D no code reads it (readers[k]
-    empty); board = an A key shown; new / moved = a class missing from / unlike prev (no prev: none); doc = a hidden A / B key in
-    backticks on a docs line without `settings explain`."""
+    empty); board = an A key shown; new / moved = a class missing from / unlike prev (no prev: none; D: stale and lifecycle own it);
+    doc = a hidden A / B key in backticks on a docs line without `settings explain`, one row per key (where: its files:lines)."""
     cls = {k: 'D' if k in readers and not readers[k] else 'A' if c.get('learned') else 'B' if boards[k] == 'hidden' else 'C' for k, c in cat.items()}
     out = [('board', k, '') for k in sorted(cls) if cls[k] == 'A' and boards[k] == 'shown']
     if prev:
-        out += [('new', k, cls[k]) if k not in prev else ('moved', k, f'{prev[k]} -> {cls[k]}') for k in sorted(cls) if prev.get(k) != cls[k]]
-    hid = {k for k, v in cls.items() if v in ('A', 'B')}
+        out += [('new', k, cls[k]) if k not in prev else ('moved', k, f'{prev[k]} -> {cls[k]}') for k in sorted(cls) if prev.get(k) != cls[k] and cls[k] != 'D']
+    hid, at = {k for k, v in cls.items() if v in ('A', 'B')}, {}
     for f, text in docs.items():
         for ln, line in enumerate(text.split('\n'), 1):
-            if 'settings explain' not in line:
-                out += [('doc', k, f'{f}:{ln}') for k in sorted(set(re.findall(r'`([A-Za-z]\w*(?:\.\w+)+)`', line)) & hid)]
-    return cls, out
+            for k in set(re.findall(r'`([A-Za-z]\w*(?:\.\w+)+)`', line)) & hid if 'settings explain' not in line else ():
+                at.setdefault(k, []).append(f'{f}:{ln}')
+    return cls, out + [('doc', k, ','.join(w)) for k, w in sorted(at.items())]
 
 
 def audit(days=0, dry_run=False, now=None):
-    """audit_pick on this kit; days > 0 and the last audit under days old: {'skip'}. Keeps .state settings-audit.json (classes, each
-    finding's first-seen at: a judged ledger row stays judged while it recurs); dry_run writes nothing."""
+    """audit_pick on this kit; days > 0 and the last audit under days old: {'skip', 'found': the last audit's}. Keeps .state
+    settings-audit.json (classes, findings, each one's first-seen at = the caller's now, learny prep's t0: a judged ledger row
+    stays judged while it recurs); dry_run writes nothing."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     f = kit_path('settings-audit')
     st = load_json(f)[0] or {}
     last = _when(st.get('at')) if st.get('at') else None
     if days > 0 and last and (now - last).total_seconds() < days * 86400:
-        return {'skip': f"last audit {str(st['at'])[:10]}, every {_num(days)} d"}
+        return {'skip': f"last audit {str(st['at'])[:10]}, every {_num(days)} d", 'found': st.get('found') or []}
     cat, fr = catalog(), facet_rules()
     desc = (load_json(osp.join(KIT_DIR, DESC_JSON))[0] or {}).get('desc') or {}
     readers = key_readers(KIT_DIR, [k for k in cat if 'judgement:' not in (desc.get(k) or '')])
     docs = {d: read(osp.join(KIT_DIR, d)) for d in AUDIT_DOCS if osp.isfile(osp.join(KIT_DIR, d))}
     cls, found = audit_pick(cat, {k: board_of(c, fr) for k, c in cat.items()}, readers, docs, st.get('classes') or {})
-    t, seen = now.isoformat(), st.get('seen') or {}
+    t, seen = now.isoformat(), {f"{r.get('kind')}|{r.get('key')}": r.get('at') for r in st.get('found') or [] if isinstance(r, dict)}
     rows = [{'kind': k, 'key': key, 'where': w, 'at': seen.get(f'{k}|{key}', t)} for k, key, w in found]
     if not dry_run:
-        write_atomic(kit_path('settings-audit', create=True), json.dumps({'at': t, 'classes': cls, 'seen': {f"{r['kind']}|{r['key']}": r['at'] for r in rows}}))
+        write_atomic(kit_path('settings-audit', create=True), json.dumps({'at': t, 'classes': cls, 'found': rows}))
     return {'at': t, 'counts': {c: sum(v == c for v in cls.values()) for c in 'ABCD'}, 'found': rows}
 
 
@@ -1574,7 +1575,7 @@ def cmd_settings(argv):
         print(json.dumps({'causes': st, 'labels': STALE_CAUSES}) if '--json' in rest else '\n'.join(f'{STALE_CAUSES[c][0]}: {len(k)}' for c, k in st.items()))
         return 0
     if verb == 'audit':   # learny prep: --json --days <learny.settingsAuditDays>; by hand: the counts and one line per finding
-        au = audit(_num(opt('--days')) or 0, '--dry-run' in rest)
+        au = audit(_num(opt('--days')) or 0, '--dry-run' in rest, _when(opt('--at')) if opt('--at') else None)   # learny prep's t0: first-seen <= judgedAt
         print(json.dumps(au) if '--json' in rest else au.get('skip') or '\n'.join(
             [' · '.join(f'{c} {n}' for c, n in au['counts'].items())] + [f"{r['kind']} {r['key']} {r['where']}".rstrip() + f": {AUDIT_KINDS[r['kind']]}" for r in au['found']]))
         return 0
@@ -1608,4 +1609,4 @@ def cmd_settings(argv):
 
 
 COMMANDS = {'settings': cmd_settings}
-ARGS = {'settings': ({'--changed', '--json', '--dry-run'},{'--group', '--kind', '--repo', '--level', '--decision', '--why', '--where', '--q', '--days'}, False)}
+ARGS = {'settings': ({'--changed', '--json', '--dry-run'},{'--group', '--kind', '--repo', '--level', '--decision', '--why', '--where', '--q', '--days', '--at'}, False)}

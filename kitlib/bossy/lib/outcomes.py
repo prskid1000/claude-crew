@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
-  L1413-2050 learny · L2053-2194 the issue ledger · L2197-2227 collisions · L2230-2322 decisions · L2325-2497 run end ·
-  L2500-2992 decision loops · L2995-3101 params · L3104-3206 ci tasks · L3209-3273 planned · L3276-3321 qa
+  L1413-2053 learny · L2056-2197 the issue ledger · L2200-2230 collisions · L2233-2325 decisions · L2328-2500 run end ·
+  L2503-2995 decision loops · L2998-3104 params · L3107-3209 ci tasks · L3212-3276 planned · L3279-3324 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1664,7 +1664,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     except Exception:
         stl = {}
     try:   # plan T5 d: the settings audit, once per learny.settingsAuditDays (a skip: {'skip'})
-        sau = json.loads((py(['settings', 'audit', '--json', '--days', _s(util.fparam('learny.settingsAuditDays'))] + (['--dry-run'] if dry_run else [])) or ['{}'])[-1])
+        sau = json.loads((py(['settings', 'audit', '--json', '--days', _s(util.fparam('learny.settingsAuditDays')), '--at', t0.isoformat()] +(['--dry-run'] if dry_run else [])) or ['{}'])[-1])
     except Exception as ex:
         sau = {'skip': f'failed ({_cut(ex, 100)})'}
     sig = []
@@ -1714,8 +1714,10 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     except Exception as ex:
         fg = [{'result': 'fail', 'sig': f'step grouping failed: {_cut(ex, 100)}', 'n': 0, 'kinds': '', 'roles': '', 'repos': '', 'example': '', 'action': 'kit fix item: outcomes.py step_failure_groups'}]
     fg_own, fg = [g for g in fg if g.get('owner')], [g for g in fg if not g.get('owner')]
+    sa_rows = _list(sau.get('found'))   # each line under the cap carries gid's ledger prefix; file names only: an edit above it is no new line
+    sa_l = [f"{'[' + ledger_id('setting', r['kind'] + ' ' + r['key']) + '] ' if i < 20 else ''}{r['kind']} {r['key']} {','.join(sorted({w.split(':')[0] for w in _s(r.get('where')).split(',') if w}))}".rstrip() for i, r in enumerate(sa_rows)]
     work = len(new) + len(deny) + len(errs) + len(back) + lp + len(failed) + len([x for x in oc_new if x.startswith('cause ')]) + len(pend) + len([g for g in fg if g['result'] != 'wait' and g['n']]) \
-        + len([r for r in _list(sau.get('found')) if r.get('at') == sau.get('at')])   # owner waits and settings findings seen before are no work
+        + len([x for x in sa_l if x not in set(prev.get(SETTINGS_AUDIT_T) or [])])   # owner waits and settings findings a judged digest showed are no work
     mn = util.fparam('learny.judgeMinutes')
     def hit(g):
         refs = f" refs {','.join(_s(r) for r in g['refs'])}" if g['refs'] else ''
@@ -1759,8 +1761,9 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     part('Practice: candidates, probes, drift (no LLM; counts: the Upkeep line "practice")', prac[1] if len(prac) > 1 else [], 5, delta=True)
     part('Parity open cells (every gap without n/a, every fallback not accepted; a parity kitty closes them: supervise PARITY)', pn, delta=True)
     part('Settings lifecycle (delete: kitty applies in the retro; merge / inline: one batched decide ask to the owner)', sl, delta=True)
-    part(SETTINGS_AUDIT_T, [f"{gid('setting', r['kind'] + ' ' + r['key'], r['kind'] + ' ' + r['key'], 1, r['at'], i, 20)}{r['kind']} {r['key']} {r['where']}".rstrip()
-                            for i, r in enumerate(_list(sau.get('found')))], 20, delta=True)
+    for i, r in enumerate(sa_rows):   # the ledger rows of the lines below
+        gid('setting', r['kind'] + ' ' + r['key'], r['kind'] + ' ' + r['key'], 1, r['at'], i, 20)
+    part(SETTINGS_AUDIT_T, sa_l, 20, delta=True)
     part('Guard blocks', [f"{gid('deny', k, s, n, a, i, 10, rank_weight(n, len(dag.get(k, ()))))}{n}x {s}" for i, (k, n, s, a) in enumerate(tally(deny, lambda x: adm.fault_norm(_s(x.get('why'))), lambda x: _cut(x.get('why'), 110)))], 10)
     part('Wasted round trips per agent (guard denies)', _s(supervise_resources.wasted_trips(deny, [], len(deny))).split(', ') if deny else [], 10)
     part('Script errors (crash or usage)', [f"{gid('error', k, s, n, a, i, 10)}{n}x {s}" for i, (k, n, s, a) in enumerate(tally(
