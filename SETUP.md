@@ -116,14 +116,14 @@ until changed: `kitbag.py settings explain <key>`). Lanes are also capped by RAM
 
 | Key | machine16 | machine24 | machine32 | machine64 | Source |
 |---|---|---|---|---|---|
-| `pool.size` / `pool.warm` | 3 / 1 | 5 / 1 | 7 / 2 | 10 / 2 | slots are disk, not RAM; under 100 GB free disk: 3 / 1 |
+| `pool.size` / `pool.warm` | 3 / 1 | 5 / 1 | 7 / 2 | 10 / 2 | slots are disk, not RAM; under 100 GB free disk: 3 / 1; kit-tuned: `kitbag.py settings explain pool.size` |
 | `localEnv.envs.*.lanes.max` | 1 | 2 (RAM cap) | 2 | 3 | lane = its `services[].ramGB` (measured per service) |
 | phone lanes (`swarm.config.json`) | 0 (1 only with no lane up) | 1 | 2 | 3 | `devices.phoneGB` 4.5 per emulator, `phoneShare` 0.25 |
-| `qa.lanes.web / api .parallel` | 1 / 2 | 2 / 3 | 3 / 4 | 5 / 5 | `qa.seatGB` web 1.5, api 0.4 |
+| `qa.lanes.web / api .parallel` | 1 / 2 | 2 / 3 | 3 / 4 | 5 / 5 | `qa.seatGB` web 1.5, api 0.4; kit-tuned: `kitbag.py settings explain qa.seatGB` |
 | `gate.keepFreeGB` | 6 | 7 | 8 | 10 | configuration.md: 15% of RAM, min 6; builds queue instead of swapping |
 | `models.mode`, `models.runOn.*` | cloud | cloud | cloud | unchanged | a local model needs `models.local.needGB` free beside lanes |
 | `models.tiers.claude` | haiku / sonnet / opus | same | same | same | cheapest safe tier per phase |
-| `cleanup.maxBrowserProfiles`, `idle.graceMinutes` | 2, 5 | 3, 8 | 4, 10 | 4, 10 | small disks and RAM free resources sooner |
+| `cleanup.maxBrowserProfiles`, `idle.graceMinutes` | 2, 5 | 3, 8 | 4, 10 | 4, 10 | small disks and RAM free resources sooner; kit-tuned: `kitbag.py settings explain idle.graceMinutes` |
 | `supervise.minDiskFreeGB` | 40 | 35 | 30 | 30 | earlier disk alarm on small drives |
 Limited on small machines: several lanes, phone lanes beside a lane, the local model, parallel testers (RAM per seat).
 OS task (`supervise.osTimer`; `heartbeat install|uninstall`; health re-registers an old one) runs python `tick.py`: idle -> stop the dashboard server; live -> `kitbag.py serve ensure`.
