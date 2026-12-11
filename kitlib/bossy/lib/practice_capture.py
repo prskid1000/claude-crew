@@ -5,7 +5,7 @@ against the ledger and deduped; compact lines, scrubbed (_kit.log.mask), each fi
 is the P3 API. No model, no network call of its own, prints nothing.
 Usage: python -X utf8 <kit>/kitlib/bossy/lib/practice_capture.py hook < hook input (settings.json UserPromptSubmit); or import
 record_action / tap / poll / read. Exit codes: 0 always (fails open: a fault goes to the kit fault log).
-Sections: L19-58 store · L61-89 owner turns · L92-134 actions · L137-290 world (C3) · L293-315 hook"""
+Sections: L19-58 store · L61-89 owner turns · L92-135 actions · L138-300 world (C3) · L303-325 hook"""
 import json, os, re, sys, time
 import os.path as osp
 
@@ -120,7 +120,8 @@ def adapter_action(kind, verb, a, v):
         return
     if k == 'merge':   # st: merged, or opened while an auto-merge waits on CI
         ref, st = f"{a.get('repo') or ''}!{a.get('n') or ''}", v.get('state') or ('merged' if v.get('merged') else '')
-        return record_action('deploy.merge' if a.get('deployMr') else 'merge', [ref], a.get('sha') or v.get('sha') or v.get('merge_commit_sha'), st=st)
+        return record_action('deploy.merge' if a.get('deployMr') else 'merge', [ref], a.get('sha') or v.get('sha') or v.get('merge_commit_sha'), st=st,
+                             mc=str(v.get('merge_commit_sha') or v.get('squash_commit_sha') or '')[:12])   # mc: the commit its push pipeline runs on
     record_action(k, [a.get('id')], st=a.get('logical') if k == 'tracker.status' else '')
 
 
@@ -138,6 +139,7 @@ def fault(e):
 WORLD = {('ci', 'runs'), ('git-host', 'mr.list'), ('git-host', 'mr.get'), ('tracker', 'view')}
 HAND = {'web', 'workflow_dispatch', 'manual'}   # a pipeline a person started from the host's page
 FAMILY = {'merge': {'merge', 'deploy.merge', 'land'}, 'tracker.status': {'tracker.status'}, 'env.restart': {'env.restart'}}   # id matches
+REDO = {**FAMILY, 'push': {'push'}}   # id matches that mark a redo only (a person's push onto an agent's branch is still a person's)
 GRACE = 600       # param-ok: ledger write lag; a younger event waits for the next tick
 BUCKET = 900      # param-ok: dedupe time bucket of kind + id + sha
 KEEP_DAYS = 4     # param-ok: seen keys and the redo look-back; an older event is history, not news
@@ -174,7 +176,7 @@ def world_rows(kind, a, v):
 
 
 def _key(r):
-    return f"{r['k']}|{_norm(r['id'])}|{r.get('sha') or ''}|{int(_t(r.get('at')) // BUCKET)}"
+    return f"{r['k']}|{_norm(r['id'])}|{r.get('sha') or r.get('st') or ''}|{int(_t(r.get('at')) // BUCKET)}"   # a tracker row: its status
 
 
 def _poll_file():
@@ -190,13 +192,15 @@ def _news(r, now):
         _KNOWN.update(jsonio.read_json(_poll_file(), {}) or {'none': 1})
     if r['k'] == 'tracker.status':
         return ((_KNOWN.get('st') or {}).get(r['id']) or {}).get('st') != r['st']
-    seen = _KNOWN.get('seen') or {}
-    return now - _t(r.get('at')) < KEEP_DAYS * 86400 and _key(r) not in seen and not (r['k'] == 'push' and f"sha|{r.get('sha')}" in seen)
+    seen, t = _KNOWN.get('seen') or {}, _t(r.get('at'))
+    return now - t < KEEP_DAYS * 86400 and t >= float(_KNOWN.get('since') or 0) - GRACE and _key(r) not in seen and \
+        not (r['k'] == 'push' and f"sha|{r.get('sha')}" in seen)
 
 
 def tap(kind, verb, a, v):
-    """adapters.invoke after a read inside a supervise beat (KIT_API_LEDGER): the answer's new world rows -> the spool; no call of its own."""
-    if not v or (kind, verb) not in WORLD or not os.environ.get('KIT_API_LEDGER'):
+    """adapters.invoke after a read inside a live supervise beat (its ledger file exists): the answer's new world rows -> the spool."""
+    ld = os.environ.get('KIT_API_LEDGER')
+    if not v or (kind, verb) not in WORLD or not ld or not osp.exists(ld):   # a detached child outliving its beat: not the beat's answer
         return
     try:
         from _kit import paths
@@ -215,40 +219,45 @@ def judge(r, acts):
     a hand-started pipeline is a person's; any other pipeline without a match (schedule, MR event, child, trigger) is unknown.
     redo: a person's event on an id / sha an agent acted on in the look-back (a strong kit-scope signal)."""
     t, sha, rid = _t(r.get('at')), r.get('sha') or '', _norm(r['id'])
-    lo, hi = (_t(r['prev']) - 300, t + 300) if r.get('prev') else (t - 86400, t + GRACE)   # param-ok: clock skew; a deploy's day
-
-    def hit(x):
-        s = x.get('sha') or ''
-        return (len(sha) >= 7 and len(s) >= 7 and (s.startswith(sha) or sha.startswith(s))) or \
-            (x.get('k') in FAMILY.get(r['k'], ()) and rid in {_norm(i) for i in x.get('ids') or []})
-    m = [x for x in acts if hit(x)]
-    redo = any(x.get('a') for x in m)
+    lo, hi = (_t(r['prev']), t) if r.get('prev') else (t - 86400, t + GRACE)   # a tracker move: since the last status seen; else a deploy's day
+    same = lambda s: len(sha) >= 7 and len(s) >= 7 and (s.startswith(sha) or sha.startswith(s))
+    ided = lambda x, fam: x.get('k') in fam.get(r['k'], ()) and rid in {_norm(i) for i in x.get('ids') or []}
+    m = [x for x in acts if same(x.get('sha') or '') or same(x.get('mc') or '') or ided(x, FAMILY)]
+    redo = any(x.get('a') for x in m) or any(x.get('a') for x in acts if ided(x, REDO))
     if r.get('by'):
         return r['by'], redo
     if r.get('src') in HAND:
         return 'person', redo
-    now_m = [x for x in m if lo <= _t(x.get('at')) <= hi]
+    now_m = [x for x in m if lo < _t(x.get('at')) <= hi]
     if now_m:
         return ('agent' if any(x.get('a') for x in now_m) else 'person'), False
-    return ('unknown' if r['k'] == 'pipeline' else 'person'), redo
+    repo = rid.split(':')[0]
+    if r['k'] == 'pipeline' or (r['k'] == 'push' and any(   # an auto-merge waiting on CI: its merge commit is not known yet
+            x.get('st') == 'opened' and x.get('k') in ('merge', 'deploy.merge') and lo < _t(x.get('at')) <= t and
+            repo in {_norm(i).split('!')[0] for i in x.get('ids') or []} for x in acts)):
+        return 'unknown', False
+    return 'person', redo
 
 
 def poll(now=None):
     """The supervise sweep's tick: spool + held rows -> deduped (kind + id + sha + time bucket; a merge commit's push = its merge), judged
-    after GRACE; person events -> world.jsonl; the state is written only on a change. The first tick only sets the baseline.
-    Returns {person, agent, unknown, held}."""
+    after GRACE; person events -> world.jsonl; the state is written only on a change. An event before the first tick ('since') is
+    history; a task's first status is its baseline. Returns {person, agent, unknown, held}."""
     from _kit import jsonio
     now = now or time.time()
     f, sf = _file('spool'), _poll_file()
     st = jsonio.read_json(sf, {}) or {}
-    first, rows, take = not st, list(st.get('hold') or []), f + '.take'
+    before = json.dumps(st, sort_keys=True)   # the loop changes seen / st in place
+    since, rows, take = float(st.get('since') or now), list(st.get('hold') or []), f + '.take'
     if osp.exists(f) and not osp.exists(take):   # a crashed tick's .take goes first; the new spool waits
         os.replace(f, take)
     for ln in open(take, encoding='utf-8', errors='replace') if osp.exists(take) else []:
         try:
-            rows.append(json.loads(ln))
+            r = json.loads(ln)
         except ValueError:
-            pass
+            continue
+        if isinstance(r, dict) and r.get('k') and r.get('id') and (r.get('k') != 'tracker.status' or r.get('st')):
+            rows.append(r)
     acts = [x for x in read('actions') if now - _t(x.get('at')) < KEEP_DAYS * 86400]
     rows += [{'k': 'env.restart', 'id': i, 'at': x['at'], 'by': 'person'} for x in acts   # a person's own shell ran envy restart
              if x.get('k') == 'env.restart' and not x.get('a') for i in x.get('ids') or []]
@@ -266,13 +275,14 @@ def poll(now=None):
         t, key = _t(r['at']), _key(r)
         if now - t > KEEP_DAYS * 86400 or key in seen or (r['k'] == 'push' and any(f"sha|{r.get('sha')}" in s for s in (merges, seen))):
             continue
-        if not first and now - t < GRACE:
+        hist = t < since - GRACE   # before the first tick: history
+        if not hist and now - t < GRACE:
             hold[key] = r
             continue
         seen[key] = now
         if r['k'] == 'merge' and r.get('sha'):
             seen[f"sha|{r['sha']}"] = now
-        if first:   # the baseline: what the host already shows is history
+        if hist:
             continue
         by, redo = judge(r, acts)
         n[by] += 1
@@ -280,9 +290,9 @@ def poll(now=None):
             out.append({**{k: r.get(k) for k in ('at', 'k', 'id', 'sha', 'src', 'st')}, 'redo': redo or None})
     for o in out:
         append('world', o)
-    new = {'seen': {k: v for k, v in seen.items() if now - v < KEEP_DAYS * 86400}, 'hold': list(hold.values()),
+    new = {'since': since, 'seen': {k: v for k, v in seen.items() if now - v < KEEP_DAYS * 86400}, 'hold': list(hold.values()),
            'st': {k: v for k, v in tst.items() if now - _t(v.get('at')) < 30 * 86400}}   # param-ok: a task untouched for a month re-baselines
-    if first or new != st:
+    if json.dumps(new, sort_keys=True) != before:
         jsonio.write_atomic(sf, json.dumps(new, separators=(',', ':')))
     if osp.exists(take):
         os.remove(take)

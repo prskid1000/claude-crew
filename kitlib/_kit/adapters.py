@@ -60,7 +60,7 @@ def invoke(kind, name, verb, a=None):
         with contextlib.suppress(Exception):
             from bossy.lib.practice_capture import adapter_action
             adapter_action(kind, verb, a, v)
-    elif os.environ.get('KIT_API_LEDGER'):   # a supervise beat's reads feed the practice poller (plan P2 C3): no call of its own
+    elif os.environ.get('KIT_API_LEDGER'):   # a supervise beat's reads feed the practice poller (plan P2 C3); tap checks the beat is live
         with contextlib.suppress(Exception):
             from bossy.lib.practice_capture import tap
             tap(kind, verb, a, v)

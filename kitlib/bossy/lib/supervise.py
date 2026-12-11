@@ -9,8 +9,8 @@ Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Br
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L25-43 helpers · L46-162 context · L165-291 workflows · L294-407 board · L410-506 status · L509-628 tracker ·
-  L631-745 QA · L748-788 decisions · L791-844 retro · L847-878 anomalies · L881-1032 sweep · L1035-1072 server ·
-  L1075-1191 heartbeat
+  L631-745 QA · L748-788 decisions · L791-844 retro · L847-881 anomalies · L884-1035 sweep · L1038-1075 server ·
+  L1078-1194 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -859,7 +859,10 @@ def sec_anomalies(sw):
 def sec_practice(sw):
     """Plan P2 C3, silent: this beat's host / ci / tracker answers (practice_capture.tap) -> attributed, deduped person events."""
     from bossy.lib import practice_capture
-    practice_capture.poll(sw.now)
+    try:
+        practice_capture.poll(sw.now)
+    finally:   # a skipped or failed tick: this long-lived process re-reads the state next beat
+        practice_capture._KNOWN.clear()
 
 
 def sec_dashboard(sw):
