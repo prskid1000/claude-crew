@@ -94,7 +94,9 @@ def test_crash_mark_spares_a_moving_transcript(kit_env, tmp_path, monkeypatch): 
     row = {r['session']: r for r in board.rows()}
     assert row['s1']['status'] == 'working' and not row['s1'].get('crashed') and row['s1'].get('resumedAt') and row['s2']['status'] == 'left'
     assert row['s3']['status'] == 'left' and row['s4']['status'] == 'working'   # a superseded row stays left
-    board._set(row['s1']['_file'], status='left', crashed=row['s3']['crashed'], finished='x')   # left after its resume
+    board._set(row['s1']['_file'], status='left', crashed=row['s3']['crashed'])   # crash-marked again; its transcript moved after
+    from bossy.lib import outcomes
+    assert outcomes.leave_miss('', 's1', '', False, board.rows(), 30)['code'] == 0   # its agent leaves the already-left row
     assert board.set_crashed() == [] and {r['session']: r for r in board.rows()}['s1']['status'] == 'left'
 
 
