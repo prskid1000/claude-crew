@@ -379,6 +379,11 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
                f'git -C $C status; C={gone}', f'echo "use C={gone} later"; git -C $C status', f'C={gone} true; git -C $C status'):
         assert run(ok) is None, ok
     assert run(f'git worktree add {gone} x; git -C {gone} status') is None   # made in the same call
+    op = "python -X utf8 -c \"print(open('sub/miss.py').read())\""   # python -c opening a missing literal file
+    for named in (op, f'git ls-files | grep -i "miss.py"; {op}', f'ls sub/miss.py; {op}'):   # a read of the name writes nothing
+        assert 'script-fault path-missing' in str(run(named)), named
+    for made in (f'git show HEAD:x > sub/miss.py; {op}', f'cp a sub/miss.py; {op}'):   # an earlier step may write it
+        assert run(made) is None, made
     (tmp_path / 'mono' / 'shop-ui').mkdir(parents=True)   # faults 2026-12-08: repos one level down
     assert f'it is at {tmp_path.as_posix()}/mono/shop-ui' in run(f'git -C {tmp_path.as_posix()}/shop-ui status')
     out = tmp_path / 'task.output'   # text, then JSON read through open().read() + json.loads(t[t.find('{'):])

@@ -861,7 +861,7 @@ FAULT_SHAPE = FAULT_GUARD + ('python -c json.load(open(<one literal file, sys.ar
                              'the value\'s shape; a key the file lacks at any depth or not one JSON document: noted; helper kitbag.py shape <file|->; '
                              'the file an earlier pokey.py api -Save step of the same call writes: walked on its layout {meta, request, response}')
 FAULT_PATH = FAULT_GUARD + ('cd / git -C to a missing folder (typed or a $var the same call sets), absolute or relative to the tracked cwd (unless its own 2>/dev/null or ||) names the nearest parent\'s folders; '
-                            'python <missing x.py>, pwsh -File <missing script> and python -c opening a missing literal file (open(\'x\'), for f in [\'x\']) name the near files')   # ref-ok: classifies agents' past shell faults
+                            'python <missing x.py>, pwsh -File <missing script> and python -c opening a missing literal file (open(\'x\'), for f in [\'x\']; a grep / ls of the name in the same call does not skip it) name the near files')   # ref-ok: classifies agents' past shell faults
 def _kit_mods():
     """Kit module names (kitlib folders, their .py files and lib/ files): a missing one is the guard's, never a repo venv's."""
     lib, out = osp.join(KIT_DIR, 'kitlib'), {'kitlib', 'lib'}
@@ -911,12 +911,12 @@ FAULT_CLASSES = [
     ('json-input', r'JSONDecodeError|is not valid JSON|Unexpected token .* in JSON', None, 'doc: AGENTS.md "Multi-agent work" (JSON read by code: exit code, first 200 chars); lesson crafty: a CLI can print warnings or two JSON documents: raw_decode the first, or read the file it writes; script: kit logs append each line whole (no torn calls.jsonl lines); guard: json.loads of a document\'s text value that does not parse is denied', '2026-12-11T08:00'),
     ('jdk-path', r'\b(javac|java|jshell|jar): command not found', None, FAULT_GUARD + 'a bare java / javac / jshell / jar in Git Bash runs as "$JAVA_HOME/bin/<tool>" (PATH can hold the JDK in Windows form)', '2026-12-01'),
     ('git-ref', r"fatal: (Needed a single revision|ambiguous argument '[^']*': unknown revision|bad revision)", r'\bgit\b', 'accepted: a guessed branch or ref git names as missing; no guard: 3 of 4 hits fetched it in the same call (git branch -r --list \'<remote>/<glob>*\' lists the real ones)', ''),
-    ('path-missing', r'is not recognized as the name of a script file', None, FAULT_PATH, '2026-12-10T07:00'),
+    ('path-missing', r'is not recognized as the name of a script file', None, FAULT_PATH, '2026-12-11T11:30'),
     ('cmdline-long', r'WinError 206', None, 'helper: pokey.py api -Body @<file> (pokey SKILL.md): a body never rides the command line; the caller\'s own subprocess argv over 32,767 chars: Windows refuses it, no guard sees it', '2026-12-08T10:00'),
     ('not-found', r'command not found|is not recognized as (the name of )?a|No module named', None, '', ''),
     ('probe', r'^(ls|cat|grep|head|tail|wc|find|stat|cd|du|file|diff|cmp|sed|rg):', None, 'accepted: a look at a path that is not there (no fix)', ''),
     ('own-file', r'^FileNotFoundError: ', r'(?s)^(?!.*\s-c\s).*(?:' + FAULT_OWN_PY + ')', 'accepted: the caller\'s own script opened a file its run names (a step before it failed, e.g. a subprocess it did not check): no guard knows a run-time name; Python names the line', ''),
-    ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, FAULT_PATH, '2026-12-10T07:00'),
+    ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, FAULT_PATH, '2026-12-11T11:30'),
     ('py-exception', r'^Traceback|^[\w.]+(Error|Exception): ', None, '', ''),
     ('ps-quote', r'.', r"\bpwsh\b[^\n]*-Command\s+'[^']*[^']''[^']", FAULT_GUARD + "'' inside a single-quoted Bash word (PowerShell's escaped quote) vanishes in Bash: denied, the message names '\\'' or a .ps1", '2026-12-02'),   # last: any more specific class wins; ref-ok: classifies agents' past shell faults
 ]

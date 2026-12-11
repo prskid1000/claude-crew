@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1294 json walk · L1297-1335 edits · L1338-1705 commands · L1707-1758 agent id ·
-  L1760-1810 reads · L1812-2379 base tools"""
+Sections: L28-432 helpers · L435-1295 json walk · L1298-1336 edits · L1339-1706 commands · L1708-1759 agent id ·
+  L1761-1811 reads · L1813-2380 base tools"""
 import base64
 import glob
 import json
@@ -748,6 +748,7 @@ def py_json_walk(code, doc, cap=400, budget=60000):
 # python -c code that opens a literal file (faults 2026-12-03, path-missing / data-shape: agents guess file names and keys)
 _PY_OPEN = re.compile(r'\bopen\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1(?P<rest>[^)]*)\)')
 _PY_WOPEN = re.compile(r'''\bopen\((?:[^()]|\([^()]*\))*?,\s*(?:mode\s*=\s*)?['"][^'"]*[wax][^'"]*['"]''')   # open(p, 'w' / 'a' / 'x'): a file the code writes
+_RO_SEG = re.compile(r'(?m)(?:^|(?<=[;&|]))\s*(?:grep|egrep|rg|ls|cat|head|tail|wc|stat|git\s+(?:-C\s+\S+\s+)?(?:ls-files|log|show|diff|grep|status))\b[^;&|\n>]*(?=[;&|\n]|$)')   # a shell step that only reads (no > write)
 _PY_JL = re.compile(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1')
 _PY_JT = re.compile(r'\b(?P<v>\w+)\s*=\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\2[^)]*\)\.read\(\)(?:\.strip\(\))?(?=\s*(?:[;\n]|$))')   # a file read as text and kept whole, json.loads'd below
 _PY_TEXT = re.compile(r'\b(?P<v>\w+)\s*=\s*open\(\s*r?([\'"])[^\'"\r\n]+\2[^)]*\)\.read\(\)')
@@ -1196,8 +1197,8 @@ def py_file_read(code, dir_, raw, args=()):
         if not p or os.path.isfile(p):
             continue
         leaf = _leaf_name(p)
-        if raw.count(leaf) > 1:
-            continue   # named twice: an earlier step may write it
+        if _RO_SEG.sub('', raw).count(leaf) > 1:
+            continue   # named twice: an earlier step may write it (a grep / ls / git ls-files of it writes nothing: faults 2026-12-11)
         up = _split_path(p)
         if not up or not _split_path(up) or not os.path.isdir(up):
             continue
