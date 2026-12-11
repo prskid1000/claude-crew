@@ -345,6 +345,14 @@ def test_recover_worktree_push_state_and_slow_status(tmp_path, mods, monkeypatch
     pt.cmd_recover(kit, False)
     landed = {r[2]: r[4] for r in rows if r[1] == 'RECOVER-LANDED'}
     assert list(landed) == ['X:/a'] and 'wt remove -Dir X:/a' in landed['X:/a'] and 'push origin --delete kit/a' in landed['X:/a']
+    from bossy.lib import kit_admin
+    monkeypatch.setattr(kit_admin, 'land_busy', lambda: (set(), set()))
+    answers['ls-remote'] = '1\trefs/heads/kit/a\n1\trefs/heads/wip/kit/a'
+    for wip_landed, want in ((False, 'ACT'), (True, 'FIX')):   # --fix: its rescue copy's own work must be on main too
+        monkeypatch.setattr(pt, 'content_landed', lambda k, tip: tip == 'kit/a' or (wip_landed and tip == 'origin/wip/kit/a'))
+        rows[:], calls[:] = [], []
+        pt.cmd_recover(kit, True)
+        assert [r[0] for r in rows if r[1] == 'RECOVER-LANDED'] == [want] and ('push' in calls) == wip_landed
 
 
 def test_org_repo_names_are_org_terms(mods):

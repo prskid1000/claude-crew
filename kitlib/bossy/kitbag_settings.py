@@ -30,8 +30,8 @@ checks token, signature, expiry and replay, applies each edit as the owner's cli
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
 Sections: L48-356 catalog · L359-467 audit · L470-552 features · L555-621 naming · L624-778 noread ·
-  L781-945 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L948-1106 rows · L1109-1166 check ·
-  L1169-1326 write · L1329-1640 edits
+  L781-947 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L950-1108 rows · L1111-1168 check ·
+  L1171-1328 write · L1331-1642 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -877,10 +877,12 @@ def stale_pick(cat, pst, last, nosrc, dead, now, days=30, fams=(), rare_days=0, 
             continue
         w = max(days, rare_days) if n < 5 else days
         obs = [_when(o[0]) for e in cx for o in (e.get('obs') or [])[-1:] if o] + [_when(max(e['hr'])) for e in cx if isinstance(e.get('hr'), dict) and e['hr']]   # hourly sketches: older obs
+        if w > days and old(obs) and not (old(obs, w) and first and (now - first).days >= w):
+            continue   # a rare path: no reading in days, waiting its long window
+        sn = [t for t in (_when(e.get('since')) for e in cx) if t]
         if old(obs, w):
-            if w == days or (first and (now - first).days >= w):
-                out['norun'].append(key)
-        elif old([_when(e.get('since')) for e in cx]) and (n < 5 or not old([_when(e.get('lastFail')) for e in cx]) or old([_when(e.get('evalAt')) for e in cx])):
+            out['norun'].append(key)
+        elif (not sn or (now - min(sn)).days >= days) and (n < 5 or not old([_when(e.get('lastFail')) for e in cx]) or old([_when(e.get('evalAt')) for e in cx])):
             out['learner'].append(key)
     return out
 

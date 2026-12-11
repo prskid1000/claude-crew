@@ -68,6 +68,14 @@ def test_the_land_train_branch_is_no_orphan(kit_env, tmp_path):
     orphans.orphan_work(kit=str(kc), board=[], grace_min=10)
     rec = orphans.jsonio.read_json(osp.join(orphans.paths.kit_path('orphans'), 'kit-picked.json'))
     assert 'audit recover --fix' in rec['relaunch'] and not orphans.content_landed(str(kc), 'origin/kit/train')
+    git(kc, 'checkout', '-q', '-b', 'kit/ren')   # a rename: main got the new file but kept the old one
+    git(kc, 'mv', 'f.txt', 'g.txt')
+    git(kc, 'commit', '-q', '-m', 'ren')
+    git(kc, 'checkout', '-q', 'main')
+    (kc / 'g.txt').write_text('x\n', encoding='utf-8')
+    git(kc, 'add', 'g.txt')
+    git(kc, 'commit', '-q', '-m', 'copy')
+    assert not orphans.content_landed(str(kc), 'kit/ren', 'main')
 
 
 def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path):

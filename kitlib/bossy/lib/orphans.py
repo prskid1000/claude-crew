@@ -53,7 +53,7 @@ def content_landed(repo, tip, base='origin/main'):
     if not c and rows and all(x.lstrip().startswith('-') for x in rows):
         return True
     mb = _g1(repo, 'merge-base', base, tip)
-    c, fl = _g(repo, 'diff', '--name-only', mb, tip) if mb else (1, [])
+    c, fl = _g(repo, 'diff', '--no-renames', '--name-only', mb, tip) if mb else (1, [])   # a rename's deleted path is compared too
     return not c and bool(fl) and _g(repo, 'diff', '--quiet', base, tip, '--', *fl)[0] == 0
 
 

@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-647 recover · L650-699 release · L701-811 cost · L813-898 scan ·
-  L900-1180 faults · L1182-1301 popups · L1303-1336 characters · L1338-1488 tools · L1490-1585 org layer
+Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-648 recover · L651-700 release · L702-812 cost · L814-899 scan ·
+  L901-1181 faults · L1183-1302 popups · L1304-1337 characters · L1339-1489 tools · L1491-1586 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -461,6 +461,7 @@ def drop_landed(kit, br, on_origin, fix, path=''):
     .state/orphans record; else one ACT line with the commands."""
     cmds = ([f'python -X utf8 {osp.join(kit, "kitlib", "crafty", "crafty.py")} wt remove -Dir {path}'] if path else []) + [f'git -C {kit} branch -D {br}']
     cmds += [f'git -C {kit} push origin --delete {" ".join(on_origin)}'] if on_origin else []
+    fix = fix and (f'wip/{br}' not in on_origin or content_landed(kit, f'origin/wip/{br}'))   # a rescue copy holds its own work: landed too, or listed only
     if not fix:
         out('ACT', 'RECOVER-LANDED', path or br, f'kit branch {br}: its work is on origin/main under other commits (cherry-picked or squashed)', '; '.join(cmds))
         return
@@ -574,7 +575,7 @@ def cmd_recover(kit, fix):
     local, me = set(bl.splitlines()), git(kit, 'config', 'user.email')[1].strip()
     for rb, ra in (x.partition(' ')[::2] for x in (ob.splitlines() if not rc_o and heads is not None else [])):
         br = rb[len('origin/'):]
-        if br in local or br in busy or br not in heads or (me and ra.strip('<>') != me) or idle_of(rb) <= 2 or not content_landed(kit, rb):   # a shared origin: only this person's
+        if br in local or br in busy or br not in heads or not me or ra.strip('<>').lower() != me.lower() or idle_of(rb) <= 2 or not content_landed(kit, rb):   # a shared origin: only this person's
             continue
         drop_landed(kit, br, [x for x in (br, f'wip/{br}') if x in heads], drop_fix)
     # tracked files that must stay local
