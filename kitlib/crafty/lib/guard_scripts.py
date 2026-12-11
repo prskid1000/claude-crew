@@ -927,10 +927,13 @@ def py_name_miss(code):
             'set or import it first (a kitbag plugin\'s names: kitbag.plugin(\'<x>\')) (script-fault py-name).')
 
 
-def py_script_miss(path, code, raw='', cwd=None):
+def py_script_miss(path, code, raw='', cwd=None, args=()):
     """An agent's own work/ script whose kit import cannot load -> the deny text (faults 2026-12-07: QA scripts put <kit>/skills on sys.path
     for pokey.lib, which lives in <kit>/kitlib); sys.path[0] is its own folder, relative inserts follow cwd (None: unknown, no guess);
+    a bare sys.argv[N] reads its literal path argument (faults 2026-12-11: sys.path.insert(0, sys.argv[1]) lacked kitlib for _kit);
     a third-party module: no note (its runner may differ)."""
+    if args and not re.search(r'sys\.argv\[\s*\d+\s*\]\s*[-+%.\[(]|[+%]\s*sys\.argv', code):   # built from argv: no guess
+        code = py_argv(code, args)
     if not _PY_SYSPATH.search(code) or re.match(r'(test_.*|.*_test|conftest)\.py$', os.path.basename(path), re.I):
         return None   # no literal sys.path of its own: the runner (PYTHONPATH, -m, pytest) sets it; no guess
     try:
@@ -1626,7 +1629,7 @@ def check_script_faults(a, verb=None):
                     return f"kit guard: python script {py_arg} does not exist ({where}): run the real script (script-fault path-missing)."
                 if py_abs and re.search(r'/work/(agents|qa-runs)/', py_abs, re.I) and os.path.isfile(py_abs) and os.path.getsize(py_abs) < 200000:
                     with open(py_abs, encoding='utf-8-sig', errors='replace') as py_fh:
-                        py_miss = py_script_miss(py_abs, py_fh.read(), raw, cwd or None)
+                        py_miss = py_script_miss(py_abs, py_fh.read(), raw, cwd or None, words[words.index(py_arg) + 1:])
                     if py_miss:
                         return py_miss
         # git rev-parse of a cut or mistyped ref (fatal: Needed a single revision, faults 2026-12-06): the refs it starts

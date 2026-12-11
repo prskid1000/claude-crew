@@ -343,6 +343,8 @@ def candidates(kit=None):
     texts = {f: read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.py', '.js')) and (not f.startswith('kitlib/tests/') or f == 'kitlib/tests/kit_tests.py')}   # the runner reads kitTests.* (audit P7)
     code = '\n'.join(texts.values())
     _CAND[kit + '|nosrc'] = set(param_unmeasured(texts=texts)) if texts else set()   # no file list (not a git clone): no "not learning" claim
+    _CAND[kit + '|fams'] = {m.group(1) for f, t in texts.items() if f.endswith('.py') and not f.startswith('kitlib/tests/')
+                            for m in OBS_SITE.finditer(t or '') if m.group(2) in '${'}   # one site feeds many keys: gate.kindGB.<kind>
     dead = {key for key in params if key not in code and not re.search(re.escape(key.rsplit('.', 1)[0]) + r'''\.(?:[{$]|['"]\s*\+)''', code)}
     dup = {}
     for key in set(params) | set(steps):
@@ -809,14 +811,9 @@ def lifecycle_pick(cat, readers, sets, changed, first_at, now, months):
     return out
 
 
-def lifecycle(kit=None, now=None):
-    """lifecycle_pick on this kit's catalog, code, layers and params-changes log."""
-    kit = kit or KIT_DIR
-    cat, ly = catalog(kit), config_layers(kit)
-    desc = (load_json(osp.join(kit, DESC_JSON))[0] or {}).get('desc') or {}
-    readers = key_readers(kit, [k for k in cat if 'judgement:' not in (desc.get(k) or '')])
-    sets = {k: [n for n, v in ly if cfg_at(v, k) is not None] for k in cat}
-    first, f = None, log_file('params-changes')
+def param_history(ly, state=None):
+    """(first params-changes 'at' or None, the long window in months: pool.shrinkWindowMonths, default 2) of the clone at state."""
+    first, f = None, kit_path('params-changes', kit=state) if state else log_file('params-changes')
     if osp.isfile(f):
         with open(f, encoding='utf-8', errors='replace') as fh:
             try:
@@ -826,8 +823,19 @@ def lifecycle(kit=None, now=None):
     if first and first.tzinfo is None:   # a caller's own 'at' may be naive
         first = first.astimezone()
     months = _num(cfg_at(resolve_config(ly), 'pool.shrinkWindowMonths'))
-    months = 2 if months is None else months
-    return lifecycle_pick(cat, readers, sets, set(last_changes()), first, now or datetime.datetime.now(datetime.timezone.utc), months)
+    return first, 2 if months is None else months
+
+
+def lifecycle(kit=None, now=None, state=None):
+    """lifecycle_pick on this kit's catalog, code, layers and the params-changes log at state (the live clone; default: kit)."""
+    kit = kit or KIT_DIR
+    cat, ly = catalog(kit), config_layers(kit)
+    desc = (load_json(osp.join(kit, DESC_JSON))[0] or {}).get('desc') or {}
+    readers = key_readers(kit, [k for k in cat if 'judgement:' not in (desc.get(k) or '')])
+    sets = {k: [n for n, v in ly if cfg_at(v, k) is not None] for k in cat}
+    first, months = param_history(ly, state)
+    last = last_changes(kit_path('params-changes', kit=state) if state else None)
+    return lifecycle_pick(cat, readers, sets, set(last), first, now or datetime.datetime.now(datetime.timezone.utc), months)
 
 
 # plan P6 (learny prep, pure script): a kit-tuned key collecting, never learned or untouched 30+ days -> one cause; fix: kitty to-do
@@ -845,10 +853,13 @@ def _when(s):
         return None
 
 
-def stale_pick(cat, pst, last, nosrc, dead, now, days=30):
+def stale_pick(cat, pst, last, nosrc, dead, now, days=30, fams=(), rare_days=0, first=None):
     """{cause: [keys]} over learned keys: no person or learner change for days -> nosrc (no obs site, n 0) | norun (no
-    observation in days) | learner (a failure, under 5 observations or no evaluation in days); dead = no code names it."""
-    old = lambda ts: not [t for t in ts if t and (now - t).days < days]
+    observation in days; a rare path, under 5 learned: in rare_days, once the log since first is that long) | learner (a failure,
+    under 5 observations or no evaluation in days); dead = no code names it. Hidden: a family variant (fams: one site's prefix)
+    with no state while a sibling learns (a stack this machine never builds); a source first read within days (collecting)."""
+    old = lambda ts, w=days: not [t for t in ts if t and (now - t).days < w]
+    learns = lambda k: sum(int(e.get('n') or 0) for e in (pst.get(k) or {}).values() if isinstance(e, dict))
     out = {c: [] for c in STALE_CAUSES}
     for key in sorted(cat):
         if key in dead:
@@ -857,20 +868,34 @@ def stale_pick(cat, pst, last, nosrc, dead, now, days=30):
         cx = [e for e in (pst.get(key) or {}).values() if isinstance(e, dict)]
         if not cat[key].get('learned') or not old([_when(e.get('changed')) for e in cx] + [_when((last.get(key) or {}).get('at'))]):
             continue
-        n = sum(int(e.get('n') or 0) for e in cx)
+        n = learns(key)
+        if key in nosrc and not n:
+            out['nosrc'].append(key)
+            continue
+        fam = next((p for p in fams if key.startswith(p)), '')
+        if not cx and fam and any(learns(k) for k in pst if k.startswith(fam) and k != key):
+            continue
+        w = max(days, rare_days) if n < 5 else days
         obs = [_when(o[0]) for e in cx for o in (e.get('obs') or [])[-1:] if o] + [_when(max(e['hr'])) for e in cx if isinstance(e.get('hr'), dict) and e['hr']]   # hourly sketches: older obs
-        cause = ('nosrc' if key in nosrc and not n else 'norun' if not n or old(obs)
-                 else 'learner' if n < 5 or not old([_when(e.get('lastFail')) for e in cx]) or old([_when(e.get('evalAt')) for e in cx]) else '')
-        if cause:
-            out[cause].append(key)
+        if old(obs, w):
+            if w == days or (first and (now - first).days >= w):
+                out['norun'].append(key)
+        elif old([_when(e.get('since')) for e in cx]) and (n < 5 or not old([_when(e.get('lastFail')) for e in cx]) or old([_when(e.get('evalAt')) for e in cx])):
+            out['learner'].append(key)
     return out
 
 
-def stale(days=30, now=None):
-    """stale_pick on this kit's catalog, param state, change log and code scan."""
+def stale(days=30, now=None, state=None):
+    """stale_pick on this kit's catalog and code scan and the param state and change log at state (the live clone; default:
+    this kit); None: no param state there."""
+    p = kit_path('param-state', kit=state or KIT_DIR)
+    if not osp.isfile(p):
+        return None
     dead, dup = candidates()
-    return stale_pick(catalog(), (load_json(kit_path('param-state'))[0] or {}).get('byKey') or {}, last_changes(), _CAND.get(KIT_DIR + '|nosrc', set()),
-                      set(dead) | set(dup), now or datetime.datetime.now(datetime.timezone.utc), days)
+    first, months = param_history(config_layers(KIT_DIR), state)
+    return stale_pick(catalog(), (load_json(p)[0] or {}).get('byKey') or {}, last_changes(kit_path('params-changes', kit=state) if state else None),
+                      _CAND.get(KIT_DIR + '|nosrc', set()), set(dead) | set(dup), now or datetime.datetime.now(datetime.timezone.utc), days,
+                      _CAND.get(KIT_DIR + '|fams', set()), 30 * months, first)
 
 
 # plan T5 d (learny prep, weekly, pure script): each key's class (revy settings audit 2026-12-10) and its drift -> ledger rows.
@@ -941,9 +966,9 @@ def resolve(key, kind=None, repos=()):
     return step_resolve(key, steps_registry(), raw_layer('machine'), {'kind': kind, 'repos': list(repos), 'org': org_config(), 'user': raw_layer('user')})
 
 
-def last_changes():
-    """key -> its last params-changes line (at, who, from, to, ctx; person = the newest line a person wrote)."""
-    out, f = {}, log_file('params-changes')
+def last_changes(f=None):
+    """key -> its last params-changes line (at, who, from, to, ctx; person = the newest line a person wrote); f: another clone's log."""
+    out, f = {}, f or log_file('params-changes')
     if osp.isfile(f):
         for line in open(f, encoding='utf-8', errors='replace'):
             try:
@@ -1560,7 +1585,7 @@ def cmd_settings(argv):
             print(f'settings check: {len(found)} problem(s); {len(und)} key(s) read outside the catalog (baseline {facet_rules().get("undeclared")}): ' + ', '.join(f'{k} ({w})' for k, w in sorted(und.items())))
         return 1 if found else 0
     if verb == 'lifecycle':
-        lc = lifecycle()
+        lc = lifecycle(state=main_clone(KIT_DIR))   # learned state: the live clone's (a worktree's .state is empty)
         if '--json' in rest:
             print(json.dumps(lc, indent=1))
             return 0
@@ -1571,7 +1596,10 @@ def cmd_settings(argv):
                         + ([f'... {len(lc["inline"]) - 30} more inline (--json)'] if len(lc['inline']) > 30 else [])))
         return 0
     if verb == 'stale':   # learny prep: --json; by hand: one count line per cause
-        st = stale()
+        st = stale(state=main_clone(KIT_DIR))
+        if st is None:
+            print(f"settings stale: no param state at {kit_path('param-state', kit=main_clone(KIT_DIR))}: cannot judge", file=sys.stderr)
+            return 1
         print(json.dumps({'causes': st, 'labels': STALE_CAUSES}) if '--json' in rest else '\n'.join(f'{STALE_CAUSES[c][0]}: {len(k)}' for c, k in st.items()))
         return 0
     if verb == 'audit':   # learny prep: --json --days <learny.settingsAuditDays>; by hand: the counts and one line per finding

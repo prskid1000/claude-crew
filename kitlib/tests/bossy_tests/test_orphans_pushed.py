@@ -55,6 +55,19 @@ def test_the_land_train_branch_is_no_orphan(kit_env, tmp_path):
     assert not osp.exists(osp.join(orphans.paths.kit_path('orphans'), 'kit-train.json'))
     orphans.save({'name': 'kit-train', 'kind': 'kit branch', 'path': '', 'branch': 'kit/train', 'files': [], 'idleMin': 200, 'done': 'x', 'rescued': False, 'relaunch': ''})
     assert [r for r in orphans.orphan_records(str(kc)) if r['branch'] == 'kit/train'] == []
+    git(kc, 'checkout', '-q', '-b', 'kit/picked', 'origin/main')   # its work cherry-picked onto main: a script drops it, no agent
+    (kc / 'f.txt').write_text('x\n', encoding='utf-8')
+    git(kc, 'add', 'f.txt')
+    git(kc, 'commit', '-q', '-m', 'picked', env=old)
+    git(kc, 'push', '-q', 'origin', 'HEAD:refs/heads/kit/picked')
+    git(kc, 'checkout', '-q', 'main')
+    git(kc, 'cherry-pick', 'kit/picked')
+    git(kc, 'push', '-q', 'origin', 'main')
+    git(kc, 'branch', '-q', '-D', 'kit/picked')
+    git(kc, 'fetch', '-q', 'origin')
+    orphans.orphan_work(kit=str(kc), board=[], grace_min=10)
+    rec = orphans.jsonio.read_json(osp.join(orphans.paths.kit_path('orphans'), 'kit-picked.json'))
+    assert 'audit recover --fix' in rec['relaunch'] and not orphans.content_landed(str(kc), 'origin/kit/train')
 
 
 def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path):

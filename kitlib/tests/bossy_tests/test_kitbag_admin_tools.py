@@ -340,6 +340,11 @@ def test_recover_worktree_push_state_and_slow_status(tmp_path, mods, monkeypatch
     answers['ls-remote'], rows[:] = None, []   # no remote answer: no push state guessed
     pt.cmd_recover(kit, False)
     assert 'push state unknown' in {r[2]: r[3] for r in rows if r[1] == 'RECOVER-HALF'}['X:/a']
+    answers['ls-remote'], rows[:] = '1\trefs/heads/kit/a', []   # its work on origin/main under other commits: listed with the drop commands
+    monkeypatch.setattr(pt, 'content_landed', lambda k, tip: tip == 'kit/a')
+    pt.cmd_recover(kit, False)
+    landed = {r[2]: r[4] for r in rows if r[1] == 'RECOVER-LANDED'}
+    assert list(landed) == ['X:/a'] and 'wt remove -Dir X:/a' in landed['X:/a'] and 'push origin --delete kit/a' in landed['X:/a']
 
 
 def test_org_repo_names_are_org_terms(mods):

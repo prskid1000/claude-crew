@@ -221,6 +221,9 @@ def test_fault_classes_name_the_guards():
     assert fc('python -X utf8 kitlib/crafty/crafty.py check -Repo x', "ModuleNotFoundError: No module named 'jinja2'")[0] != 'py-import'   # not python -c
     assert fc('cd s && python -X utf8 x/rt/work/qa-runs/r/T9/scripts/s1.py 2>&1 | tail', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'
     assert fc('python -X utf8 -c "import bcrypt;print(bcrypt.__version__)"', "ModuleNotFoundError: No module named 'bcrypt'")[0] == 'py-probe'
+    assert [fc(c, "ModuleNotFoundError: No module named 'fitz'")[0] for c in ('python -X utf8 -c "import fitz;print(\'fitz\')" 2>&1 | tail -1', 'python -c "import fitz, a as b; from x import y; print(1)"',
+                                                                               'python -c "import fitz;fitz.open(1);print(1)"')] == ['py-probe', 'py-probe', 'py-import']   # imports + one print: a probe
+    assert fc('python -c "import pokey.lib;print(1)"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # a kit module: the guard's
     assert fc('cd r/app && ../mcp/.venv/Scripts/python.exe -X utf8 -m pytest t.py; cd D:/k/rt/work/agents/a && ls', "ModuleNotFoundError: No module named 'google.adk'")[0] == 'repo-venv'   # faults 2026-12-09
     assert fc('r/.venv/Scripts/python.exe -X utf8 -c "import pokey.lib"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # python -c: the guard's
     assert fc('cd r/app && ../mcp/.venv/Scripts/python.exe -X utf8 -c "from services import sd"', "ModuleNotFoundError: No module named 'google.adk'")[0] == 'repo-venv'   # third-party
@@ -326,6 +329,10 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     hd_open = f"K=D:/k; cd {wk.as_posix()}; cat > s4.py <<E\nimport sys; sys.path.insert(0, '$K/kitlib')\nfrom pokey.lib import browser\nE\npython -X utf8 s4.py"
     assert gs.check_script_faults({'raw': hd_open, 'rw': hd_open, 'hook': {'tool_name': 'Bash', 'cwd': d}}) is None   # <<E: bash expands $K
     assert gs.py_script_miss(str(wk / 's2.py'), "import sys; sys.path.insert(0, '.')\nfrom pokey.lib import browser") is None   # cwd unknown: no guess
+    for argv_code, want in (('sys.argv[1]', True), ("sys.argv[1] + '/x'", False)):   # a bare argv path is read; one built from it: no guess
+        (wk / 's5.py').write_text(f'import sys; sys.path.insert(0, {argv_code})\nfrom pokey.lib import browser\n', encoding='utf-8')
+        av_cmd = f'python -X utf8 {(wk / "s5.py").as_posix()} {(tmp_path / "skills").as_posix()}'
+        assert ('kitlib' in (gs.check_script_faults({'raw': av_cmd, 'rw': av_cmd, 'hook': {'tool_name': 'Bash', 'cwd': d}}) or '')) == want
     assert gs.py_script_miss(str(wk / 'b.py'), 'from bossy.lib import kit_admin') is None   # no sys.path of its own: the runner sets it
     assert gs.py_script_miss(str(wk / 'test_d.py'), code) is None   # pytest puts the rootdir on the path
     ls_cmd = 'ls -d q/*Codebase* 2>&1'
