@@ -860,7 +860,7 @@ def get_usage(now=None, days=7, seconds=60.0):
                     rmrs = _l((r or {}).get('mrs'))
                     st = mk_step(u, model, {'run': name, 'wid': w.name, 'label': lb, 'type': re.sub(r'-[A-Z][\w-]*$', '', lb.split(':')[0]), 'role': str(m.get('agentType') or ''),
                                             'result': out, 'round': labels[lb], 'retry': no_res.get(lb, 0), 'at': at_of(u, f),
-                                            'err': str(r.get('error') or r.get('output') or '')[:400] if r and out in ('fail', 'wait') else fend[:400] if not r and out == 'fail' else '',   # tidy prep groups failures by it
+                                            'err': str(r.get('error') or r.get('output') or '')[:400] if r and out in ('fail', 'wait') else fend[:400] if not r and out == 'fail' else '',   # learny prep groups failures by it
                                             'mrs': [str(x.get('url') or x.get('ref')) for x in rmrs if isinstance(x, dict) and x.get('merged')],
                                             'mrAll': [y for y in (str((x.get('url') or x.get('ref') or '') if isinstance(x, dict) else x) for x in rmrs) if re.search(r'[!#]\d+$|^https?://', y)]})
                     if not r:
