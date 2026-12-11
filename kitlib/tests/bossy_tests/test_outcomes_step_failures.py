@@ -33,10 +33,10 @@ def test_step_failure_groups_types_and_actions():
     # agents' own summaries sharing one guard deny (by agentId) -> one deny group, a kit fix; a classed tool error -> SCRIPT-FAULTS owns it
     dn = [{'agentId': f'a{i}', 'why': f'kit guard: skills/tool/tool.py moved to kitlib/tool/tool.py ({i} calls)'} for i in range(3)]
     j = [{'run': 't-3', 'kind': 'test', 'steps': [dict(_st('fail', 'close', 'checky', f'T{i} not finished, in my words {i}'), aid=f'a{i}', label=f'close:T{i}') for i in range(3)]
-          + [_st('fail', 'track', 'steppy', 'bash: -c: line 1: unexpected EOF while looking for matching quote')]}]
+          + [dict(_st('fail', 'track', 'steppy', 'bash: -c: line 1: unexpected EOF while looking for matching quote'), aid='a0')]}]   # its own tool error wins over a0's deny
     gj = outcomes.step_failure_groups(j, denies=dn)
     d = next(g for g in gj if g['sig'].startswith('guard deny:'))
-    assert len(gj) == 2 and d['n'] == 3 and d['action'].startswith('kit fix item:') and '(+2: t-3 close:T' in d['example'] and not d['owner']
+    assert len(gj) == 2 and d['n'] == 3 and d['action'].startswith('kit fix item when the deny') and '(+2: t-3 close:T' in d['example'] and not d['owner']
     assert next(g for g in gj if g['owner'] == 'faults')['action'].startswith('SCRIPT-FAULTS: class sh-quote')
 
 

@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
-  L1413-1908 learny · L1911-2048 the issue ledger · L2051-2081 collisions · L2084-2176 decisions · L2179-2351 run end ·
-  L2354-2846 decision loops · L2849-2955 params · L2958-3060 ci tasks · L3063-3127 planned · L3130-3175 qa
+  L1413-1914 learny · L1917-2056 the issue ledger · L2059-2089 collisions · L2092-2184 decisions · L2187-2359 run end ·
+  L2362-2854 decision loops · L2857-2963 params · L2966-3068 ci tasks · L3071-3135 planned · L3138-3183 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -641,7 +641,7 @@ def outcome_stats(days=None, stats_from=None):
         for name, v in (w.get('agents') or {}).items() if isinstance(w.get('agents'), dict) else []:
             for d in [d for d in _list((v or {}).get('deferred')) if isinstance(d, dict) and d.get('reason')]:
                 why.append({'skill': 'outcome', 'kind': _s(d.get('kind')), 'text': _s(d.get('reason')), 'ref': f"{_s(w.get('run'))}/{name}"})
-    causes = sorted([g for g in signal_groups(why, [], util.fparam('similarity.wordOverlap', None, 'cause')) if g['n'] >= 2], key=lambda g: -g['n'])
+    causes = sorted([g for g in signal_groups(why, [], util.fparam('similarity.wordOverlap', None, 'cause'), keyed=False) if g['n'] >= 2], key=lambda g: -g['n'])
     # dashboard: one bucket per task, a stacked bar per repo, KPIs with weekly points (the task's promoted day, else its last change)
     tasks = []
     for r in rows:
@@ -1493,7 +1493,8 @@ def step_failure_groups(runs, since=MIN, admin=None, denies=()):
             if res not in ('fail', 'stopped', 'wait', 'retried') or (_at(s.get('at')) or MIN) <= since:
                 continue
             role = _s(s.get('role')) or '-'
-            dn = dmap.get(_s(s.get('aid'))) if res in ('fail', 'retried') else None
+            # an agent's summary or an error naming a deny: its denies explain it; a tool error of its own keeps its class
+            dn = dmap.get(_s(s.get('aid'))) if res in ('fail', 'retried') and (role != 'steppy' or re.search(r'kit guard|PreToolUse|denied', err)) else None
             agent = res in ('fail', 'retried') and role != 'steppy' and bool(err) and not dn   # an agent's own summary: no shared wording, so its role and step kind
             sig = (f"guard deny: {max(set(dn), key=dn.count)[:90]}" if dn else
                    f"{role} {re.sub(r'-retry$', '', _s(s.get('type')))}: the agent's summary" if agent else _step_sig(admin, err, res))
@@ -1518,7 +1519,7 @@ def step_failure_groups(runs, since=MIN, admin=None, denies=()):
         elif g['result'] == 'wait':
             act = 'lesson: waits on an owner answer; the same ask 3+ times -> a standing rule (bossy.py decide rules)'
         elif deny:
-            act = f'kit fix item: what the agents ran that the guard denies (a {wf} prompt, a moved path, or the guard rule)'
+            act = f'kit fix item when the deny caused it: what the agents ran that the guard denies (a {wf} prompt, a moved path, or the guard rule)'
         elif g['owner']:   # one fault owner: SCRIPT-FAULTS ships the guard or tightens a leaking one
             act = f"SCRIPT-FAULTS: class {cls}{' leaks past its guard' if prev.startswith(admin.FAULT_GUARD) and gsince and _s(s.get('at'))[:10] >= gsince else ''} (kitbag.py faults next)"
         elif g['result'] == 'retried':
@@ -1531,7 +1532,7 @@ def step_failure_groups(runs, since=MIN, admin=None, denies=()):
             act = f'lesson: bossy.py learn -Skill {role} (the agent judged it; a script can check it -> kit fix item)'
         top = lambda d: ' '.join(f'{k} {v}' for k, v in sorted(d.items(), key=lambda kv: -kv[1])[:4])
         more = [x for x in refs if x != f"{_s(r.get('run'))} {_s(s.get('label'))}"]
-        out.append(dict(g, kinds=top(g['kinds']), roles=top(g['roles']), repos=top(g['repos']), action=act,
+        out.append(dict(g, kinds=top(g['kinds']), roles=top(g['roles']), repos=top(g['repos']), action=act, at=_s(s.get('at')),
                         example=f"{_s(r.get('run'))} {_s(s.get('label'))} {_s(s.get('at'))[:16]}{': ' + _cut(err, 90) if agent or deny else ''}"
                         + (f" (+{len(more)}: {', '.join(more[:3])}{' ...' if len(more) > 3 else ''})" if more else '')))
     return out
@@ -1542,7 +1543,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     """Run `bossy.py learny prep | done` (old verb: tidy), print its lines, and return the exit code."""
     if action == 'done':   # signals up to the prep time count as reviewed; -Judged: the groups retro.json names are judged, the rest stay open
         t = _at(at)
-        if not t or (judged and not osp.isfile(judged)):
+        if not t:
             print('usage: learny done -At <time> [-Judged <retro.json>] [-Run <run>]')
             return 2
         m = paths.kit_path('last-retro', create=True)
@@ -1552,8 +1553,9 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
             if osp.exists(m + '.start'):   # .start: the old workflow's marker
                 os.remove(m + '.start')
         print(f"last retro = {t.astimezone().strftime('%Y-%m-%dT%H:%M:%S')}")
-        if judged and not dry_run:
-            print(f"ledger: {ledger_judge(judged, prep_run or osp.splitext(osp.basename(judged))[0], t)} group(s) judged; the rest stay open")
+        if judged and not dry_run:   # a missing file still stamps: its groups stay open for the next retro
+            n = ledger_judge(judged, prep_run or osp.splitext(osp.basename(judged))[0], t) if osp.isfile(judged) else 0
+            print(f"ledger: {n} group(s) judged; the rest stay open{'' if osp.isfile(judged) else f' ({judged} missing)'}")
         return 0
     if action != 'prep':
         print('usage: learny prep [-DryRun] [-Json] [-Detach -Run <run>] | learny done -At <time> [-Judged <retro.json>] [-Run <run>] [-DryRun]')
@@ -1661,8 +1663,6 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     errs = [r for r in lg if r.get('stream') == 'calls' and _s(r.get('rc')) != '3' and (r.get('event') == 'error' or _s(r.get('rc')) == '2' or (r.get('event') == 'end' and r.get('error')))]
     adm = _fault_admin()
     err_tx = lambda x: _cut(x.get('error'), 90) if x.get('error') else f"exit {_s(x.get('rc'))}, message on stderr only (not a crash)"
-    err_own = [_owned_class(*adm.fault_class(f"{_s(x.get('script'))} {_s(x.get('verb'))}", _s(x.get('error')))[:2]) for x in errs]
-    own_errs, errs = sum(err_own), [x for x, o in zip(errs, err_own) if not o]   # a classed fault: SCRIPT-FAULTS owns it, one owner
     bld = by('builds', '^end$')
     env_f = by('env', 'fail')
     runs = sorted([r for r in _json_files('launches', 'self-*.json') if r.get('at') and (_at(r['at']) or MIN) > since], key=lambda r: _at(r['at']))
@@ -1696,17 +1696,19 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
         les = f" -> lesson ({_s(g['score'])}): {_cut(g['lesson'], 90)}" if g.get('lesson') else ''
         return f"{_cut(g['text'])}{refs}{les}"
 
-    def tally(items, key, show=None):   # [(key, n, shown)], most first; shown: the first item's text
+    def tally(items, key, show=None):   # [(key, n, shown, newest at)], most first; shown: the first item's text
         cnt = {}
         for x in items:
-            c = cnt.setdefault(key(x), [0, (show or key)(x)])
-            c[0] += 1
-        return [(k, n, s) for k, (n, s) in sorted(cnt.items(), key=lambda kv: -kv[1][0])]
-    top = lambda items, key: [f'{n}x {k}' for k, n, _ in tally(items, key)]
-    led = []   # the issue ledger: every judged line carries its issue group id (ledger_merge)
+            c = cnt.setdefault(key(x), [0, (show or key)(x), ''])
+            c[0], c[2] = c[0] + 1, max(c[2], _s(x.get('at')))
+        return [(k, *v) for k, v in sorted(cnt.items(), key=lambda kv: -kv[1][0])]
+    top = lambda items, key: [f'{n}x {k}' for k, n, _, _ in tally(items, key)]
+    led = []   # the issue ledger: every line the judge sees (under its section cap) carries its issue group id (ledger_merge)
 
-    def gid(src, key, sig, n):
-        led.append({'src': src, 'key': _s(key), 'sig': _s(sig), 'n': n})
+    def gid(src, key, sig, n, at, i, cap):
+        if i >= cap:
+            return ''
+        led.append({'src': src, 'key': _s(key), 'sig': _s(sig), 'n': n, 'at': at})
         return f'[{ledger_id(src, _s(key))}] '
     gkey = lambda g: g['key'] or f"{g['skill']} {' '.join(sorted(word_set(g['text'])))}"
     d = []
@@ -1719,9 +1721,11 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     d.append(f'Since the last retro ({since_tx}): '
              f'{len(new)} signal(s), {len(deny)} guard block(s), {len(errs)} script error(s), {len(runs) + len(b_runs)} run(s) ({len(b_runs)} outside a workflow), {len(qa)} QA run(s).'
              + (' Outcomes, parity, settings and upkeep show only lines new since the last judged digest; every line: the .json beside this file.' if prev else ''))
-    part('Signal groups (2+ = lesson candidate; a matched lesson = bump it)', [f"{gid('signal', gkey(g), g['text'], g['n'])}{g['n']}x {g['skill']} [{g['kinds']}] {hit(g)}" for g in groups if g['n'] >= 2], 25)
+    part('Signal groups (2+ = lesson candidate; a matched lesson = bump it)',
+         [f"{gid('signal', gkey(g), g['text'], g['n'], g['at'], i, 25)}{g['n']}x {g['skill']} [{g['kinds']}] {hit(g)}" for i, g in enumerate(x for x in groups if x['n'] >= 2)], 25)
     part('Pending notes (step 1 folds them: note fold)', [f"{','.join(p['roles'])}: [{p['id']}] {_cut(p['body'])}" for p in pend])
-    part('Single signals', [f"{gid('signal', gkey(g), g['text'], 1)}{g['skill']} [{g['kinds']}] {hit(g)}" for g in groups if g['n'] < 2])
+    part('Single signals', [f"{gid('signal', g['key'], g['text'], 1, g['at'], i, 30) if g['key'] else ''}{g['skill']} [{g['kinds']}] {hit(g)}"   # a keyless single: no stable id
+                            for i, g in enumerate(x for x in groups if x['n'] < 2)])
     part('No kit fix (friction / failure: step 3 fixes it, or keeps a lesson with the reason no code can)',
          [f"{_s(x.get('skill'))} [{_s(x.get('kind'))}] {_cut(x.get('text'))}" for x in unfixed_signals(new, sig)])
     part('Retired lessons seen again (regression candidates)', back, 10)
@@ -1730,14 +1734,15 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     part('Practice: candidates, probes, drift (no LLM; counts: the Upkeep line "practice")', prac[1] if len(prac) > 1 else [], 5, delta=True)
     part('Parity open cells (every gap without n/a, every fallback not accepted; a parity kitty closes them: supervise PARITY)', pn, delta=True)
     part('Settings lifecycle (delete: kitty applies in the retro; merge / inline: one batched decide ask to the owner)', sl, delta=True)
-    part('Guard blocks', [f"{gid('deny', k, s, n)}{n}x {s}" for k, n, s in tally(deny, lambda x: adm.fault_norm(_s(x.get('why'))), lambda x: _cut(x.get('why'), 110))], 10)
+    part('Guard blocks', [f"{gid('deny', k, s, n, a, i, 10)}{n}x {s}" for i, (k, n, s, a) in enumerate(tally(deny, lambda x: adm.fault_norm(_s(x.get('why'))), lambda x: _cut(x.get('why'), 110)))], 10)
     part('Wasted round trips per agent (guard denies)', _s(supervise_resources.wasted_trips(deny, [], len(deny))).split(', ') if deny else [], 10)
-    part('Script errors (crash or usage)', [f"{gid('error', k, s, n)}{n}x {s}" for k, n, s in tally(errs, lambda x: adm.fault_norm(f"{_s(x.get('script'))} {_s(x.get('verb'))}: {_s(x.get('error'))}"),
-                                                                                                      lambda x: f"{_s(x.get('script'))} {_s(x.get('verb'))}: {err_tx(x)}")], 10)
+    part('Script errors (crash or usage)', [f"{gid('error', k, s, n, a, i, 10)}{n}x {s}" for i, (k, n, s, a) in enumerate(tally(
+        errs, lambda x: adm.fault_norm(f"{_s(x.get('script'))} {_s(x.get('verb'))}: {_s(x.get('error'))}"), lambda x: f"{_s(x.get('script'))} {_s(x.get('verb'))}: {err_tx(x)}"))], 10)
     part('Failed / stopped / waited / retried workflow steps by type (count · signature · step kinds · roles · repos · newest · one action)',
-         [f"{gid('step', g['result'] + ' ' + g['sig'], g['sig'], g['n']) if g['result'] != 'wait' else ''}{g['n']}x {g['result']} · {g['sig']} · {g['kinds']} · {g['roles']} · repo {g['repos']} · e.g. {g['example']} -> {g['action']}" for g in fg], 20)
-    part('Owned by SCRIPT-FAULTS (classed faults: kitbag.py faults next; never judged here)',
-         [f"{own_errs} script error(s); {sum(g['n'] for g in fg_own)} step(s) in {len(fg_own)} group(s): {', '.join(g['sig'][:60] for g in fg_own[:3])}"] if own_errs or fg_own else [])
+         [f"{gid('step', g['result'] + ' ' + g['sig'], g['sig'], g['n'], g.get('at', ''), i, 20) if g['result'] != 'wait' else ''}{g['n']}x {g['result']} · {g['sig']} · {g['kinds']} · {g['roles']} · repo {g['repos']} · e.g. {g['example']} -> {g['action']}"
+          for i, g in enumerate(fg)], 20)
+    part('Owned by SCRIPT-FAULTS (classed agent command faults: kitbag.py faults next; never judged here)',
+         [f"{sum(g['n'] for g in fg_own)} step(s) in {len(fg_own)} group(s): {', '.join(g['sig'][:60] for g in fg_own[:3])}"] if fg_own else [])
     rows = ledger_merge(led, t0, dry_run)
     seen = {ledger_id(x['src'], x['key']) for x in led}
     part('Hit again after a verdict (regression candidates)', [f"[{i}] {rows[i]['sig']} (was {rows[i]['again']})" for i in sorted(seen) if rows[i].get('again') and rows[i].get('status') == 'open'], 10)
@@ -1875,19 +1880,19 @@ def signal_key(text):
 
 
 def step_deviations(runs, since=MIN):
-    """Plan G4: each deviation a workflow step reported (its schema's `deviations`, usage step `dev`) -> a friction signal (source workflow)."""
+    """Each deviation a workflow step reported (its schema's `deviations`, usage step `dev`) -> a friction signal (source workflow)."""
     return [{'skill': _s(s.get('role')) or 'agent', 'kind': 'friction', 'text': _s(d), 'ref': f"{_s(r.get('run'))}/{_s(s.get('label'))}", 'at': s.get('at'), 'source': 'workflow'}
             for r in runs or [] for s in r.get('steps') or [] if (_at(s.get('at')) or MIN) > since for d in _list(s.get('dev'))]
 
 
-def signal_groups(signals, lessons, min_=None):
-    """Group signals: one naming the same path or script verb (signal_key) joins that group whatever its skill; else the same skill
-    when pairwise word overlap >= min. Each pairs with its closest lesson."""
+def signal_groups(signals, lessons, min_=None, keyed=True):
+    """Group signals: one naming the same path or script verb (signal_key) with half the word overlap joins that group whatever its
+    skill; else the same skill when pairwise word overlap >= min. Each pairs with its closest lesson; at = its newest signal."""
     min_ = util.fparam('similarity.wordOverlap', None, 'group') if min_ is None else min_
     groups = []
     for s in signals:
-        k, w = signal_key(s.get('text')), word_set(s.get('text'))
-        hit = (next((g for g in groups if g['key'] == k), None) if k else
+        k, w = signal_key(s.get('text')) if keyed else '', word_set(s.get('text'))
+        hit = (next((g for g in groups if g['key'] == k and any(overlap(x, w) >= min_ / 2 for x in g['words'])), None) if k else
                next((g for g in groups if not g['key'] and g['skill'] == s.get('skill') and any(overlap(x, w) >= min_ for x in g['words'])), None))
         if hit:
             hit['items'].append(s)
@@ -1904,7 +1909,8 @@ def signal_groups(signals, lessons, min_=None):
             if sc > bs:
                 bs, best = sc, l
         out.append({'skill': ','.join(sk), 'key': g['key'], 'n': len(g['items']), 'kinds': ','.join(_uniq([_s(x.get('kind')) for x in g['items']])), 'text': g['items'][0].get('text'),
-                    'refs': _uniq([x.get('ref') for x in g['items'] if x.get('ref')]), 'lesson': best.get('text') if best and bs >= min_ else None, 'score': round(bs, 2)})
+                    'refs': _uniq([x.get('ref') for x in g['items'] if x.get('ref')]), 'lesson': best.get('text') if best and bs >= min_ else None, 'score': round(bs, 2),
+                    'at': max(_s(x.get('at')) for x in g['items'])})
     return out
 
 
@@ -1937,8 +1943,8 @@ def ledger_write(rows):
 
 
 def ledger_merge(items, at, dry_run=False):
-    """items [{src, key, sig, n}] -> each gets its ledger `id`; a new key opens a row, a judged or fixed one hit again reopens
-    (`again`: its old verdict); n = the newest digest's count. -> the rows."""
+    """items [{src, key, sig, n, at}] -> each gets its ledger `id`; a new key opens a row, a judged or fixed one hit after its verdict
+    (at: the newest hit, else the prep time) reopens (`again`: its old verdict); n = the newest digest's count. -> the rows."""
     rows, t = ledger_read(), _stamp(at)
     for it in items:
         i = it['id'] = ledger_id(it['src'], it['key'])
@@ -1946,7 +1952,8 @@ def ledger_merge(items, at, dry_run=False):
         if not r:
             rows[i] = {'id': i, 'src': it['src'], 'sig': _cut(it['sig'], 160), 'status': 'open', 'n': it['n'], 'first': t, 'last': t}
             continue
-        if r.get('status') != 'open' and t > _s(r.get('judgedAt') or r.get('last')):
+        hit_at = _at(it.get('at'))
+        if r.get('status') != 'open' and (_stamp(hit_at) if hit_at else t) > _s(r.get('judgedAt') or r.get('last')):
             r.update(status='open', again=_s(r.get('ref') or r.get('verdict')))
         r.update(n=it['n'], last=t)
     if not dry_run:
@@ -1966,6 +1973,7 @@ def ledger_judge(file, retro, at):
             for i in re.findall(LEDGER_ID, json.dumps(e)):
                 if i in rows:
                     rows[i].pop('again', None)
+                    rows[i].pop('ref', None)   # the newest verdict is what a later hit reports
                     rows[i].update(status='judged', retro=retro, verdict=v, judgedAt=_stamp(at))
                     n += 1
     if n:
