@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L21-135 helpers · L138-182 ask · L185-224 list · L227-295 answer · L298-321 wait · L324-461 record · L464-587 check ·
-  L590-635 verb"""
+Sections: L21-135 helpers · L138-182 ask · L185-228 list · L231-299 answer · L302-325 wait · L328-465 record · L468-591 check ·
+  L594-639 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -183,14 +183,16 @@ def _ask(d, a):
 
 
 # ---- list: all, -Pending, -Ask (the AskUserQuestion payload), -Fyi
-def _merge_ask_moot(o):
-    """A merge / hold ask (no deploy) whose MRs (mrs, MR links in item) are all merged or closed: nothing left to decide (dec-still-21)."""
-    txt = f"{o.get('ask') or o.get('question') or ''} {o.get('options') or ''}"
-    if o.get('gate') == 'deploy' or not re.search(r'(?i)\bmerg', txt) or re.search(r'(?i)\bdeploy', txt):
+def _merge_ask_moot(o, state):
+    """A merge / hold ask (each option merges, holds or waits; no deploy) whose MRs (mrs, MR links in item) are all merged or closed:
+    nothing left to decide (dec-still-21). state(ref) -> the MR's host state."""
+    q = str(o.get('ask') or o.get('question') or '')
+    labels = [str(x.get('label') if isinstance(x, dict) else x) for x in o.get('options') or []]
+    if o.get('gate') not in (None, '', 'merge', 'premerge') or re.search(r'(?i)\bdeploy', f'{q} {labels}') or not re.search(r'(?i)\b(merge|hold)\b', q) \
+            or not labels or [x for x in labels if not re.match(r'(?i)\s*(?:[A-Z]\s*:\s*)?(merge|hold|wait|keep|close)\b', x)]:
         return False
     refs = list(dict.fromkeys(util.mr_ref(m) for m in list(o.get('mrs') or []) + re.findall(r'\S+/(?:merge_requests|pulls?)/\d+|[\w.-]+![0-9]+', str(o.get('item') or ''))))
-    from bossy.lib.track import _Track
-    return bool(refs) and all(_Track._mr_state(r) in ('merged', 'closed') for r in refs)
+    return bool(refs) and all(state(r) in ('merged', 'closed') for r in refs)
 
 
 def _list(d, a):
@@ -203,7 +205,9 @@ def _list(d, a):
     if a['ask'] or a['fyi']:
         al = [o for o in al if o.get('kind') != 'envfix' and (o.get('blocking') is False) == bool(a['fyi'])]
     if a['ask']:
-        moot = [o for o in al if _merge_ask_moot(o)]
+        from bossy.lib.track import _Track
+        seen = {}   # one host call per MR
+        moot = [o for o in al if _merge_ask_moot(o, lambda r: seen[r] if r in seen else seen.setdefault(r, _Track._mr_state(r)))]
         if moot:
             print(f"left out: {', '.join(o['id'] for o in moot)} (merge asks whose MRs are all merged or closed)", file=sys.stderr)
             al = [o for o in al if o not in moot]
@@ -503,7 +507,7 @@ def _check(d, a, crew):
         rt, ri = str(rec.get('task') or ''), str(rec.get('item') or '')
         if rec.get('gate') == 'proof':   # a waiver on a run (its name or its launch task) covers that run's tasks (dec-website-12)
             rec_tasks += [t for e in imap if e.get('run') != '*' and ((ri and util.has(e.get('run'), [ri])) or (rt and util.has(e.get('task'), [rt])))
-                          for t in (e.get('tasks') or [])]
+                          for t in (e.get('tasks') or []) + (e.get('areaTasks') or [])]
         item_ok = (not items or util.has(rec.get('item'), items) or list_ok or (rt and util.has(rt, want_tasks)) or any(util.has(t, want_tasks) for t in rec_tasks)
                    or (rt and util.has(rt, their)) or any(x and util.has(x, items) for x in list(rec.get('mrs') or []) + list(rec.get('branches') or []))
                    or (rec.get('gate') == 'scope' and any(any(len(s) >= 6 and util.has(s, re.split(r'[/_.-]', x)) for s in (rt, ri)) for x in items)))

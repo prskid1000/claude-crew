@@ -6,9 +6,9 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L23-137 helpers · L140-427 usage · L430-626 runs · L629-1061 pass · L1064-1364 page · L1367-2012 context ·
-  L2015-2242 context flags · L2245-2395 waste · L2398-2554 split · L2557-2748 budget · L2751-2854 handoffs · L2857-2900 limits ·
-  L2903-3016 workflow config · L3019-3029 dead runs · L3032-3157 reset
+Sections: L23-138 helpers · L141-428 usage · L431-627 runs · L630-1062 pass · L1065-1365 page · L1368-2013 context ·
+  L2016-2243 context flags · L2246-2396 waste · L2399-2555 split · L2558-2749 budget · L2752-2855 handoffs · L2858-2901 limits ·
+  L2904-3017 workflow config · L3020-3030 dead runs · L3033-3158 reset
 """
 import contextlib, datetime, glob, hashlib, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -120,12 +120,13 @@ def _git(*a):
 
 def _live_since(sha):
     """When this clone's HEAD first held sha (its reflog; agents run the clone, not origin), else the commit time; '' when unknown."""
-    at = ''
-    for ln in _git('reflog', '-n', '60', '--format=%H %gd', '--date=iso-strict', 'HEAD').splitlines():   # newest first
-        h, _, sel = ln.partition(' ')
-        if proc.git(paths.KIT_DIR, 'merge-base', '--is-ancestor', sha, h, timeout=30).code:   # param-ok: hang bound
-            break
-        at = sel[sel.find('{') + 1:-1]
+    at, rows = '', [ln.partition(' ') for ln in _git('reflog', '-n', '60', '--format=%H %gd', '--date=iso-strict', 'HEAD').splitlines()]   # newest first
+    held = lambda h: not proc.git(paths.KIT_DIR, 'merge-base', '--is-ancestor', sha, h, timeout=30).code   # param-ok: hang bound
+    if rows and not held(rows[-1][0]):   # else older than the window: its commit time
+        for h, _, sel in rows:
+            if not held(h):
+                break
+            at = sel[sel.find('{') + 1:-1]
     return at or _git('log', '-1', '--format=%cI', sha).strip()
 
 
