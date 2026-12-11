@@ -297,3 +297,5 @@ def test_check_tests_folder_scripts(module_kit, py_val):
     import re
     out = _check_show(module_kit, py_val, 'validation')
     assert re.search(r'test\s*:.*"validation/test_alpha\.py"', out) and not re.search(r'unittest|helper\.py', out), out
+    out = _check_show(module_kit, f'{py_val}/validation', 'test_alpha.py')   # a -Tests path relative to a -Dir below the stack root
+    assert re.search(r'test\s*:.*"validation/test_alpha\.py"', out), out

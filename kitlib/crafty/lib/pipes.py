@@ -2,7 +2,7 @@
 No -Mrs: a wt worktree's open MRs of its branch, else the open MRs of tracked tasks (-Run: its wave); -Branch: a deploy branch's newest run.
 Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] [-Run <run>] [-Repo <r> -Branch <b> [-Sha <sha>]] [-Findings]
 Exit codes: 0 printed · 2 usage (no MR found).
-Sections: L16-53 state · L56-130 pipes
+Sections: L16-53 state · L56-132 pipes
 """
 import json, os, os.path as osp, re, sys, time
 
@@ -13,13 +13,13 @@ from crafty.lib.process_gates import wait_backoff
 BUSY = ('created', 'pending', 'running', 'waiting_for_resource', 'preparing', 'scheduled', 'no-pipeline', 'unknown')
 
 
-# ---- state: one MR (or branch:<repo>@<branch>) -> {mr, status[, job, error]}
+# ---- state: one MR (or branch:<repo>@<branch>) -> {mr, status[, job, reason, infra, error]}
 def pipe_failure(o, rq, pid):
     """Attach failed job name and last 8 error lines from its trace when pipeline status is failed."""
     if o.get('status') == 'failed' and pid:
         job = next((j for j in host.invoke('ci.jobs', {**rq, 'id': pid}) or [] if 'failed' in (str(j.get('status')), str(j.get('state')))), None)
         if job:
-            o['job'] = job.get('name')
+            o['job'], o['reason'], o['infra'] = job.get('name'), str(job.get('failure_reason') or job.get('reason') or ''), job.get('reason') == 'infra'
             trace = [re.sub(r'^\S+Z \d+O ', '', re.sub(r'\x1b\[[0-9;]*m', '', x)) for x in str(host.invoke('ci.log', {**rq, 'id': job.get('id')}) or '').split('\n')]
             o['error'] = '\n'.join([x for x in trace if re.search(r'(?i)error|fail|invalid|exception|\[ERROR\]', x)][-8:])
     return o
@@ -121,9 +121,11 @@ def pipes(*, mrs: list = None, max_minutes: int = None, until_merged: bool = Fal
         fs = []
         for s in [s for s in states if s['status'] == 'failed']:
             jn = s.get('job') or '?'
+            why = s.get('error') or (f"failure_reason {s['reason']}" if s.get('reason') else '(no error text captured)')   # a quota stop has an empty log
             fs.append({'mr': s['mr'], 'file': f'CI job {jn}', 'severity': 'blocking',
-                       'problem': f"The MR pipeline failed in job {jn}:\n{s.get('error') or '(no error text captured)'}",
-                       'fix': 'Reproduce the failing job locally through the gate (crafty.py check), fix the cause, push, green pipeline.'})
+                       'problem': f"{'INFRA ' + s['reason'] + ': no code fault. ' if s.get('infra') else ''}The MR pipeline failed in job {jn}:\n{why}",
+                       'fix': 'Retry the pipeline on the same sha once the CI capacity is back; no code change.' if s.get('infra') else
+                       'Reproduce the failing job locally through the gate (crafty.py check), fix the cause, push, green pipeline.'})
         print(json.dumps({'done': not busy, 'findings': fs}, separators=(',', ':'), ensure_ascii=False))
         return 0
     print(json.dumps({'done': not busy, 'mrs': states}, separators=(',', ':'), ensure_ascii=False))

@@ -175,7 +175,10 @@ def test_rest_vendors_bitbucket_gitea_azure(hst, web, monkeypatch):
     assert (m['iid'], m['state'], m['source_branch'], m['sha'], m['merged_at']) == (4, 'merged', 'f', 'h', 'u')
     assert web.calls[-1][:2] == ('GET', 'https://api.bitbucket.org/2.0/repositories/w/r/pullrequests/4')
     assert host_bitbucket.bb_run({'uuid': 'u', 'state': {'stage': {'name': 'PAUSED'}}, 'created_on': 'c'})['status'] == 'manual'
+    web.answer = {'id': 31}   # mr.note: a native comment on each REST host
+    assert hst.invoke('mr.note', {'repo': 'w/r', 'n': 4, 'body': 'Doc: u'}) == {'note': 31} and web.calls[-1][:2] == ('POST', 'https://api.bitbucket.org/2.0/repositories/w/r/pullrequests/4/comments')
     monkeypatch.setitem(hst._ST, 'ctx', ('git.example.org', 'gitea'))
+    assert hst.invoke('mr.note', {'repo': 'o/r', 'n': 1, 'body': 'Doc: u'}) == {'note': 31} and web.calls[-1][:2] == ('POST', 'https://git.example.org/api/v1/repos/o/r/issues/1/comments')
     web.answer = [{'number': 1, 'state': 'open', 'title': 'Fix Login', 'head': {'ref': 'a'}, 'base': {'ref': 'main'}},
                   {'number': 2, 'state': 'open', 'title': 'other', 'head': {'ref': 'b'}, 'base': {'ref': 'main'}}]
     assert [x['iid'] for x in hst.invoke('mr.list', {'repo': 'o/r', 'state': 'opened', 'search': 'login'})] == [1]
@@ -185,6 +188,10 @@ def test_rest_vendors_bitbucket_gitea_azure(hst, web, monkeypatch):
     assert (m['state'], m['source_branch'], m['has_conflicts'], m['web_url']) == ('opened', 'f', True, 'https://dev.azure.com/o/p/_git/r/pullrequest/9')
     host_azure.az('o/p/r', 'git/repositories/{repo}/pullrequests/9')
     assert web.calls[-1][1] == 'https://dev.azure.com/o/p/_apis/git/repositories/r/pullrequests/9?api-version=7.1'
+    monkeypatch.setitem(hst._ST, 'ctx', ('dev.azure.com', 'azure'))
+    web.answer = {'id': 31}
+    assert hst.invoke('mr.note', {'repo': 'o/p/r', 'n': 9, 'body': 'Doc: u'}) == {'note': 31}
+    assert web.calls[-1][:2] == ('POST', 'https://dev.azure.com/o/p/_apis/git/repositories/r/pullRequests/9/threads?api-version=7.1')
 
 
 def test_jenkins_runs_failure_parse(hst, web, monkeypatch):

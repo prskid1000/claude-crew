@@ -1,7 +1,7 @@
 """azure: Azure DevOps Repos git host + Azure Pipelines CI (port of kitlib/_kit/vendors/host_azure.py; gitHostType / ci
 azure): REST 7.1, repo = org/project/repo, env AZURE_DEVOPS_EXT_PAT (basic); auto-complete = merge-when-green.
 Registers git-host/azure, ci/azure at import.
-Sections: L14-174 git-host · L177-245 ci
+Sections: L14-176 git-host · L179-247 ci
 Usage: import _kit.vendors.host_azure (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import json, re
@@ -161,6 +161,8 @@ adapters.register('git-host', 'azure', {
                                                                                                      'title': a.get('title'), 'description': a.get('body')})),
     'mr.labels': lambda a, v: ([az(a.get('repo'), _pr(a, '/labels').replace('pullrequests', 'pullRequests'), 'POST', {'name': l}) for l in _list(a.get('labels'))],
                                {'labels': _list(a.get('labels'))})[1],
+    'mr.note': lambda a, v: {'note': (az(a.get('repo'), _pr(a, '/threads').replace('pullrequests', 'pullRequests'), 'POST',
+                                         {'comments': [{'parentCommentId': 0, 'content': a.get('body'), 'commentType': 1}], 'status': 'active'}) or {}).get('id')},
     'mr.merge': _merge,
     'mr.unauto': lambda a, v: az_mr(az(a.get('repo'), _pr(a), 'PATCH', {'autoCompleteSetBy': {'id': '00000000-0000-0000-0000-000000000000'}})),
     'mr.url': _mr_url,

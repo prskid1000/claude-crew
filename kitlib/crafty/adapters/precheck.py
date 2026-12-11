@@ -1,10 +1,10 @@
-# Usage: loaded by devtools.py from adapters/ (a plugin); its verb: python -X utf8 devtools.py precheck <task> [--mr <repo>!<iid> ...] [--dir <wt>] [--spec <mr.json>] [--scope-ok <id>] [--kind dev-env] [--json] | --staged --dir <wt> | selftest. Exit codes: 0 ok · 1 problems · 2 usage.
+# Usage: loaded by devtools.py from adapters/ (a plugin); its verb: python -X utf8 devtools.py precheck <task> [--mr <repo>!<iid> ...] [--dir <wt>] [--spec <mr.json>] [--scope '<glob>,..'] [--scope-ok <id>] [--kind dev-env] [--json] | --staged --dir <wt> | selftest. Exit codes: 0 ok · 1 problems · 2 usage.
 """Precheck plugin: the mechanical rules review findings repeat (kitty-precheck mined 1848 revy findings, 2026-11-25), run by devy
 before it asks for review (crafty ship.md) so revy reads logic. Each problem prints `PRECHECK <ref> <CODE>: <problem> -> <fix>`.
-MRs: --mr refs, else the task's tracked MRs, else the open MR of --dir's branch (or --spec rendered: before the MR opens).
+MRs: --mr refs, else the task's tracked MRs (another task's branch: skipped), else the open MR of --dir's branch (or --spec rendered: before the MR opens).
 Git (diff, commits, line endings, scope, loop head): --dir, else the repos[] checkout of each MR's repo (origin fetched).
 Rules: TITLE (mrTitleFormat / keyed form, task id) · SECTIONS (the MR spec sections, empty, order) · PROSE (mr-title, mr-body; footer,
-doc lines, Tags, Follow-ups uncounted) · HOW-TESTED (table, Not run / Pure logic line, a mark against its verdict, a failed head pipeline) · UI (UI files
+doc lines, Tags, Follow-ups uncounted) · HOW-TESTED (table, Not run / Pure logic line, a mark against its verdict, a failed head pipeline, an open MR with no file change) · UI (UI files
 changed: a UI line, never "not a UI change") · DOCS (each required process doc linked by URL) · TRACKER (task link) · LINKS (every
 Links bullet naming an MR / PR has its URL or ref) · COMMITS (commit prose: commitStyle subject, a repo's repos[].commitStyle instead, caps; no wip subject; the head
 carries repos[].commitMarker) · EOL (a file
@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-363 rules · L366-551 diff checks · L554-733 context · L736-799 verb · L802-959 selftest · L962-1078 areas"""
+Sections: L38-369 rules · L372-557 diff checks · L560-743 context · L746-810 verb · L813-982 selftest · L985-1101 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -195,6 +195,12 @@ def brief_scope(branch, root, task=''):
         if hit := next((a for a in rows if ok(a)), None):
             return [str(g) for g in hit['paths'] if str(g).strip()]
     return []
+
+
+def r_empty(c):
+    """HOW-TESTED: an open MR whose head adds no file over its target (a branch reset to main) still reads as a tested fix."""
+    return [('HOW-TESTED', f'no file changes between {c.get("base") or "the target"} and head {str(c.get("head") or "")[:8]}: nothing the MR claims is in it',
+             'push the fix commits, or close the MR')] if c.get('emptyDiff') and c.get('state') not in ('merged', 'closed') else []
 
 
 def r_scope(c):
@@ -542,7 +548,7 @@ def r_pipeline(c):
              f'crafty.py pipes -Mrs {c.get("ref") or "<repo>!<iid>"} -Findings names the job; fix, push, precheck again')] if st in ('failed', 'canceled') else []
 
 
-RULES = (r_title, r_sections, r_prose, r_how_tested, r_pipeline, r_ui, r_docs, r_tracker, r_links, r_commits, r_eol, r_scope, r_loop, r_proof, r_defaults,
+RULES = (r_title, r_sections, r_prose, r_how_tested, r_pipeline, r_ui, r_docs, r_tracker, r_links, r_commits, r_eol, r_empty, r_scope, r_loop, r_proof, r_defaults,
          r_behind, r_id_comment, r_body_lines, r_secret, r_lint)
 KIND_OFF = {'dev-env': {'DOCS', 'PROOF'}}   # a kind's rules that do not apply (no testing docs, no cases)
 
@@ -619,7 +625,7 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
     if gdir and base and head:
         c.update(diff_facts(gdir, base, head, c['repo']))
         files, commits, eol = git_facts(gdir, base, head)
-        c.update(head=head, uiFiles=[f for f in files if DT.UI_FILES.search(f)], eol=eol, commits=[(s, m, prose('commit', m)) for s, m in commits],
+        c.update(head=head, base=base, emptyDiff=not files and bool(git(gdir, 'rev-parse', '-q', '--verify', f'{head}^{{commit}}').strip()), uiFiles=[f for f in files if DT.UI_FILES.search(f)], eol=eol, commits=[(s, m, prose('commit', m)) for s, m in commits],
                  codeFiles=[f for f in files if not DOC_ONLY.search(f)])
         rn = ((c['repo'] or '').split('/')[-1] or os.path.basename(os.path.normpath(gdir))).lower()
         row = next((r for r in DT.CFG.get('repos') or [] if isinstance(r, dict) and rn in [str(x).lower() for x in [r.get('name'), *(r.get('aliases') or [])]]), {})
@@ -716,6 +722,7 @@ def mr_targets(tid, refs, wt, spec):
         src = DT._run(['git', '-C', wt, 'rev-parse', '--abbrev-ref', 'HEAD']).strip()
         ex = DT._host('mr.list', type=host, repo=proj, state='opened', source_branch=src)
         refs = [x.get('web_url') for x in ex if isinstance(x, dict) and x.get('web_url')] if isinstance(ex, list) else []
+    tracked = not refs
     refs = refs or ((DT.read_tracking().get('tasks') or {}).get(tid) or {}).get('mrs') or []
     out = []
     for ref in refs:
@@ -725,6 +732,9 @@ def mr_targets(tid, refs, wt, spec):
         m = DT._host('mr.get', type=host, repo=DT._ref_path(host, r[0]), n=r[1])
         if not isinstance(m, dict) or not m.get('title'):
             raise SystemExit(f'precheck: {ref} not readable ({str(m)[:160]})')
+        if tracked and (own := DT.task_of_branch(m.get('source_branch') or '')) and own.lower() != str(tid).lower():   # a task-wide run flagged other tasks' MRs
+            print(f'precheck {tid}: {ref} skipped: its branch is task {own}\'s (precheck {own}, or --mr {ref})', file=sys.stderr)
+            continue
         co = wt or next((x.get('checkout') for x in DT.CFG.get('repos') or [] if isinstance(x, dict) and r[0] in [x.get('name')] + list(x.get('aliases') or [])), '')
         gdir = co if co and os.path.isdir(co) else ''
         if gdir:
@@ -740,7 +750,7 @@ def precheck_cmd(argv):
         return selftest()
     opt = lambda k: argv[argv.index(k) + 1] if k in argv[:-1] else ''
     refs = [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == '--mr']
-    vals = {opt(k) for k in ('--dir', '--spec', '--scope-ok', '--kind')} | set(refs)
+    vals = {opt(k) for k in ('--dir', '--spec', '--scope', '--scope-ok', '--kind')} | set(refs)
     kind = opt('--kind')
     if kind not in KIND_OFF and '--kind' in argv:
         print(f'precheck: --kind {kind!r} is no kind ({", ".join(KIND_OFF)})', file=sys.stderr)
@@ -754,6 +764,7 @@ def precheck_cmd(argv):
             print(f'PRECHECK staged {code}: {p} -> {fix}')
         return 1 if any(DT.step(f'steps.policy.precheck.{x[0]}', DT.CFG) == 'block' for x in bad) else 0
     DT.SCOPE_OK = opt('--scope-ok') or DT.SCOPE_OK   # a person's scope word (decide record -Gate scope)
+    DT.SCOPE = opt('--scope') or DT.SCOPE   # the area globs (the brief's agents[].paths): a branch with no lease or scope log was 'no area'
     tid = next((a for a in argv if not a.startswith('-') and a not in vals), '')
     if not (tid or refs or opt('--dir')) or argv[:1] in (['-h'], ['--help']):
         print(__doc__.strip(), file=sys.stderr)
@@ -832,6 +843,8 @@ def selftest():
     ex('COMMITS: a WIP head and a prose finding', len([x for x in run_rules({**good, 'commits': [('b' * 40, 'wip: java released with uncommitted work', []), ('c' * 40, 'Fix', ['subject misses conv'])]}) if x[0] == 'COMMITS']) == 2)
     ex('COMMITS: a head without repos[].commitMarker; with it, no marker set, or an unread head: none', 'COMMITS' in codes({**good, 'marker': '☑ hooks', 'headMsg': 'fix: x'}) and 'COMMITS' not in codes({**good, 'marker': '☑ hooks', 'headMsg': 'fix: x\n\n☑ hooks'}) and 'COMMITS' not in codes({**good, 'headMsg': 'fix: x'}) and 'COMMITS' not in codes({**good, 'marker': '☑ hooks', 'headMsg': ''}))
     ex('EOL: 486 lines of which 8 real', 'EOL' in codes({**good, 'eol': [('A.java', 486, 8)]}))
+    ex('HOW-TESTED: an open MR with no file change fires; a merged one or a diff does not', 'HOW-TESTED' in codes({**good, 'emptyDiff': True, 'state': 'opened'})
+       and 'HOW-TESTED' not in codes({**good, 'emptyDiff': True, 'state': 'merged'}) and 'HOW-TESTED' not in codes(good))
     ex('SCOPE: a file outside the globs', 'SCOPE' in codes({**good, 'globs': ['src/orders/**'], 'outside': ['src/chat/a.ts']}))
     ex('LOOP: none, not PASS, and code changed after the PASS head', all('LOOP' in codes({**good, **x}) for x in ({'loopOk': None}, {'loopOk': False}, {'head': 'def5678', 'sinceLoop': ['src/a.ts']})))
     ex('LOOP: a PASS with no head while code changed; no task: no LOOP', 'LOOP' in codes({**good, 'loopHead': '', 'codeFiles': ['a.ts']}) and 'LOOP' not in codes({**good, 'task': '', 'loopOk': None}))
@@ -948,6 +961,16 @@ def selftest():
     finally:
         g['finish_lint_gap'] = flg
     ex(f'finish: a SECRET / LINT gap refuses it before anything is written ({fr})', fr.startswith('finish T1: precheck SECRET') and fr.endswith('Nothing was written.'))
+    sv = (DT._host, DT.read_tracking, DT.task_of_branch, DT._run)
+    try:
+        DT.read_tracking, DT._run = (lambda: {'tasks': {'T1': {'mrs': ['web!1', 'web!2']}}}), (lambda *a, **k: '')
+        DT._host = lambda v, **a: {'title': 't', 'source_branch': f"f/T{a.get('n')}", 'sha': 'x', 'state': 'opened'} if v == 'mr.get' else None
+        DT.task_of_branch = lambda b: b.split('/')[-1]
+        with contextlib.redirect_stderr(io.StringIO()) as e:
+            own, named = [t[0] for t in mr_targets('T1', [], '', '')], [t[0] for t in mr_targets('T1', ['web!2'], '', '')]
+        ex('targets: a task-wide run skips a tracked MR of another task\'s branch, a named --mr is kept', own == ['web!1'] and named == ['web!2'] and 'web!2 skipped' in e.getvalue())
+    finally:
+        DT._host, DT.read_tracking, DT.task_of_branch, DT._run = sv
     wx = {'name': 'x', 'run': 'wave-x', 'mandate': ['m'], 'agents': [{'id': 'A', 'task': 'T1', 'items': 'T1 S1'}, {'id': 'B', 'task': 'T1', 'items': 'T1 S2', 'dependsOn': ['A']}]}
     osum = owner_summary(wx, {'T1': {'scope': {'in': 'orders list', 'out': 'exports'}, 'decisions': [
         {'id': 'D1', 'question': 'Paging?', 'options': [{'id': 'A', 'text': '50 rows'}], 'chosen': 'A', 'by': 'owner 2026-12-07'},

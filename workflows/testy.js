@@ -11,9 +11,9 @@ export const meta = {
  ],
 }
 
-// Sections: L17-56 shared · L57-104 args · L105-124 record-args · L125-161 prepare · L162-183 config · L184-254 prompts ·
-//   L256-279 local · L281-309 app · L310-358 test-prompt · L360-410 verify · L412-587 run-item · L589-609 pool ·
-//   L611-661 budget · L662-715 run · L717-734 learn
+// Sections: L17-56 shared · L57-104 args · L105-124 record-args · L125-161 prepare · L162-183 config · L184-255 prompts ·
+//   L257-280 local · L282-310 app · L311-359 test-prompt · L361-411 verify · L413-590 run-item · L592-612 pool ·
+//   L614-664 budget · L665-718 run · L720-737 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -190,7 +190,7 @@ function seatBlock(it, label0) {
  return `
 AGENT NAME: start every shell command with  export CLAUDE_AGENT='${label}' KIT_QA_TARGETS='${[tgt(it), ...[].concat(R.alsoTargets || [])].filter(Boolean).join(',')}';
 SEAT, your FIRST command (pokey step 1; SEAT_USER: "Shared environment"): ${PY} ${Q} seat acquire -Agent "${label}" -Kind ${kind} -RunDir "${R.runDir}" -Code ${it.code} -Owner ${OWNER}${sT}
- exit 4: run it again until 0. exit 3 / "ALREADY": stop, return { code: "${it.code}", skipped: true, checks: [] }.
+ exit 4: run it again until 0. exit 3 / "ALREADY": stop, return { code: "${it.code}", skipped: true, reason: "<its ALREADY line>", checks: [] }.
  LAST command (also on errors): ${PY} ${Q} seat release -Agent "${label}"`
 }
 const modelFor = (it) => ({ model: it.model || MODELS.test, ...(it.effort ? { effort: it.effort } : {}) })
@@ -200,6 +200,7 @@ const CHECKS_SCHEMA = {
  properties: {
   code: _S,
   skipped: dsc('true ONLY when seat acquire answered ALREADY', _B),
+  reason: dsc('skipped only: the ALREADY line', _S),
   checks: {
    type: 'array',
    items: {
@@ -438,7 +439,9 @@ async function runItem(it, idx, L) {
  const tester = (lb, ph = phase, m = modelFor(it)) => ({ label: `${lb}:${it.code}${tag(L)}`, phase: ph, schema: CHECKS_SCHEMA, ...m }), strong = () => ({ model: MODELS.retest || undefined, effort: MODELS.retestEffort || 'high' })
  const closer = (lb, m, e = { effort: 'low' }) => ({ label: `${lb}:${it.code}`, phase: 'Close', schema: OK_SCHEMA, ...m, ...e })
  let res = await agent(testPrompt(it, L), { ...tester('test'), agentType: 'checky' })
- if (res && res.skipped) { say(it, `skipped - another worker owns or finished it`); return { code: it.code, skipped: true } }
+ const skipWhy = (r) => String((r && r.reason) || '').trim()
+ if (res && res.skipped && !skipWhy(res)) { say(it, 'REFUSED skipped with no reason (the ALREADY line): one fresh tester'); res = await agent(testPrompt(it, L), { ...tester('test-retry'), agentType: 'checky' }) }
+ if (res && res.skipped) { if (!skipWhy(res)) return { code: it.code, error: 'skipped twice with no reason: no ALREADY line' }; say(it, `skipped: ${skipWhy(res)}`); return { code: it.code, skipped: true, reason: skipWhy(res) } }
  let written = res && JSON.parse(JSON.stringify(res))   // what results.json holds (scoped testers write results-retry.json)
  for (let h = 0; res && res.handoff && h < 3; h++) {   // budget handoff -> a fresh tester
   say(it, `HANDOFF at its budget (${res.handoff}): a fresh tester continues`)
@@ -712,7 +715,7 @@ if (LANES.length) await runStep(`${PY} ${ORCH} release -Agent '${LANES.map(LEASE
 await runStep(`${PY} ${Q} seat cleanup -RunDir '${R.runDir}'`, 'seat-logins', 'Close').catch(() => null)
 // actual vs predicted minutes -> .state/qa-times.jsonl (the next plan learns)
 await runStep(`${PY} ${ORCH} plan -Record -RunDir '${R.runDir}'`, 'plan-record', 'Close').catch(() => null)
-log('DONE: ' + all.map((r) => r.summary || (r.skipped ? `${r.code}: skipped (other worker)` : `${r.code}: ${r.error}`)).join(' | '))
+log('DONE: ' + all.map((r) => r.summary || (r.skipped ? `${r.code}: skipped (${r.reason || 'other worker'})` : `${r.code}: ${r.error}`)).join(' | '))
 
 // ---- learn: signals for /learny
 // LEARN 'auto': only after something eventful; a clean run gets the cleanup
