@@ -29,11 +29,11 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-421 kitlog ·
   L423-1121 load · L1123-1704 lint · L1706-2045 lint command · L2047-2177 audit · L2179-2240 registry · L2242-2299 runOn ·
-  L2301-2387 tools · L2389-3151 parity · L3153-3412 arch lint · L3414-3555 prose · L3557-3751 code · L3753-3993 sections ·
-  L3995-4058 budget · L4060-4322 migrate · L4324-4466 plugins · L4468-4659 state lint · L4661-4728 main"""
+  L2301-2387 tools · L2389-3154 parity · L3156-3415 arch lint · L3417-3558 prose · L3560-3754 code · L3756-3996 sections ·
+  L3998-4061 budget · L4063-4325 migrate · L4327-4469 plugins · L4471-4662 state lint · L4664-4731 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
@@ -3096,12 +3096,15 @@ def obs_var_sites(texts):
     for f in [f for f, t in texts.items() if re.search(r'(obs|elapsed)\(\w+\s*,', t)]:   # only a variable key needs this
         for fn in (n for n in ast.walk(tree(f)) if isinstance(n, ast.FunctionDef)):
             args = [a.arg for a in fn.args.args if a.arg not in ('self', 'cls')]
-            for c in (n for n in ast.walk(fn) if isinstance(n, ast.Call) and re.search(r'(^|_)(add_obs|add_elapsed|obs)$', name(n))):
+            for c in (n for n in ast.walk(fn) if isinstance(n, ast.Call) and name(n) in ('add_obs', '_add_obs', 'add_elapsed', 'param_obs', '_obs', 'obs')):
                 if c.args and isinstance(c.args[0], ast.Name):
                     if c.args[0].id in args:
                         wrap[fn.name] = args.index(c.args[0].id)
                     for val in bound(fn, c.args[0].id):
                         lit(val)
+    defs = Counter(n.name for f in texts if re.search(r'\bdef (' + '|'.join(map(re.escape, wrap)) + r')\(', texts[f]) for n in ast.walk(tree(f))
+                               if isinstance(n, ast.FunctionDef)) if wrap else {}
+    wrap = {w: i for w, i in wrap.items() if defs.get(w) == 1}   # a name defined twice credits no caller
     used = re.compile(r'\b(' + '|'.join(map(re.escape, wrap)) + r')\(') if wrap else None
     for f in [f for f, t in texts.items() if used and used.search(t)]:
         for c in (n for n in ast.walk(tree(f)) if isinstance(n, ast.Call) and name(n) in wrap and len(n.args) > wrap[name(n)]):

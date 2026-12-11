@@ -84,7 +84,7 @@ def test_obs_tags(pk, monkeypatch):
     src = {'kitlib/x/a.py': "params.add_obs('gate.waitMinutes', 1)\nparams.add_obs(f'gate.kindGB.{k}', 1)\n_add_obs('learny.windowDays', 1)\n"
                             "_obs('usage.context.startAim', 1)\nparam_obs('idle.graceMinutes', 1)\nparams.add_elapsed('usage.passSec', 1)\n",
            'kitlib/x/b.py': "def timed(key, a):\n    params.add_elapsed(key, 1)\n\ndef f(kind):\n    key = 'dashboard.collectSec'\n    param_obs(key, 1)\n",
-           'kitlib/x/c.py': "timed('flow.gitTreeSec', [])\n"}   # a wrapper's caller and a local name count too
+           'kitlib/x/c.py': "timed('flow.gitTreeSec', [])\ndef g(st, x):\n    add_act_obs(st, [])\ng(0, 'pool.size')\n"}   # a wrapper's caller and a local name count; a non-key obs helper does not
     left = set(kitbag.param_unmeasured(texts=src))
     assert not left & {'gate.waitMinutes', 'gate.kindGB.web-build','learny.windowDays', 'usage.context.startAim', 'idle.graceMinutes', 'usage.passSec',
                        'flow.gitTreeSec', 'dashboard.collectSec'} and 'pool.size' in left
