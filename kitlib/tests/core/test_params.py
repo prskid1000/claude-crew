@@ -82,9 +82,12 @@ def test_obs_tags(pk, monkeypatch):
     kit_import_path('bossy')   # an obs site in code: kitbag's PARAM-NOSRC scan sees each call form (collecting = no site)
     import kitbag
     src = {'kitlib/x/a.py': "params.add_obs('gate.waitMinutes', 1)\nparams.add_obs(f'gate.kindGB.{k}', 1)\n_add_obs('learny.windowDays', 1)\n"
-                            "_obs('usage.context.startAim', 1)\nparam_obs('idle.graceMinutes', 1)\n"}
+                            "_obs('usage.context.startAim', 1)\nparam_obs('idle.graceMinutes', 1)\nparams.add_elapsed('usage.passSec', 1)\n",
+           'kitlib/x/b.py': "def timed(key, a):\n    params.add_elapsed(key, 1)\n\ndef f(kind):\n    key = 'dashboard.collectSec'\n    param_obs(key, 1)\n",
+           'kitlib/x/c.py': "timed('flow.gitTreeSec', [])\n"}   # a wrapper's caller and a local name count too
     left = set(kitbag.param_unmeasured(texts=src))
-    assert not left & {'gate.waitMinutes', 'gate.kindGB.web-build','learny.windowDays', 'usage.context.startAim', 'idle.graceMinutes'} and 'pool.size' in left
+    assert not left & {'gate.waitMinutes', 'gate.kindGB.web-build','learny.windowDays', 'usage.context.startAim', 'idle.graceMinutes', 'usage.passSec',
+                       'flow.gitTreeSec', 'dashboard.collectSec'} and 'pool.size' in left
 
 
 def test_window_sketches(pk):

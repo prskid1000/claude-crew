@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-421 kitlog ·
   L423-1121 load · L1123-1704 lint · L1706-2045 lint command · L2047-2177 audit · L2179-2240 registry · L2242-2299 runOn ·
-  L2301-2387 tools · L2389-3105 parity · L3107-3366 arch lint · L3368-3509 prose · L3511-3705 code · L3707-3947 sections ·
-  L3949-4012 budget · L4014-4276 migrate · L4278-4420 plugins · L4422-4613 state lint · L4615-4682 main"""
+  L2301-2387 tools · L2389-3151 parity · L3153-3412 arch lint · L3414-3555 prose · L3557-3751 code · L3753-3993 sections ·
+  L3995-4058 budget · L4060-4322 migrate · L4324-4466 plugins · L4468-4659 state lint · L4661-4728 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -2837,8 +2837,8 @@ PARAM_SRCS = {'elapsed', 'gap', 'age', 'peak', 'count', 'share', 'spend'}
 # config fixed=<why> (owner 2026-12-03 "learn from data"): why a tunable stays owner-set; the settings "How it's learned" line
 PARAM_FIXED = {'safety': 'an owner safety limit: no measurement may loosen it',
                'external': 'matches an outside limit (a tool or cache timeout), not a kit measurement',
-               'target': 'an owner target: actual times would only mirror today\'s pace (unfinished work never reports)',
-               'onesided': 'its only signal sees one side of the value (longer gaps end the measured thing)'}
+               'target': 'an owner target: measured values would only mirror today\'s pace (a self-paced poll, a flag level, unfinished work)',
+               'onesided': 'its only signal sees one side of the value (an idle limit ends the gap it measures; a window, cache or retry hides what lies past it)'}
 PARAM_SITE = re.compile(r"(Get-KitParam|&\s*\$gp|kitParam\(|kit_param\(|param_obs\(|Add-KitParamObs|Add-KitParamElapsed|(?<!\w)(?:param|fparam|_p|num|pnum)\()\s*'([\w.]+)'(?:,?\s+(-?\d+(?:\.\d+)?)\b(?![.\w]))?")
 
 def param_spec(s):
@@ -3062,16 +3062,62 @@ def literal_sites(k):
         hits[f] -= ok
     return {f: sorted(v) for f, v in hits.items() if v}
 
-OBS_SITE = re.compile(r'''(?:Add-KitParam(?:Obs|Elapsed)\s+|param_obs\(f?|\bparamObs\(|\bparam=|(?:\b|_)add_obs\(f?|\b_obs\(f?)["']([\w.]+?)(\$|\{|["'])''')   # paramObs: a node hook's (guard_client.py); add_obs: _kit.params
+OBS_SITE = re.compile(r'''(?:Add-KitParam(?:Obs|Elapsed)\s+|param_obs\(f?|\bparamObs\(|\bparam=|(?:\b|_)add_(?:obs|elapsed)\(f?|\b_obs\(f?)["']([\w.]+?)(\$|\{|["'])''')   # paramObs: a node hook's (guard_client.py); add_obs / add_elapsed: _kit.params
+
+
+def obs_var_sites(texts):
+    """(keys, families) an observation call gets through a variable: a helper's own key argument (_git_timed, take_lock: its
+    callers' literals) or a local name (the string literals assigned or looped into it in that function)."""
+    name = lambda n: n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, 'id', '')
+    trees, wrap, keys, fams = {}, {}, set(), set()
+
+    def tree(f):
+        if f not in trees:
+            try:
+                trees[f] = ast.parse(texts[f])
+            except (SyntaxError, ValueError):
+                trees[f] = ast.Module(body=[], type_ignores=[])
+        return trees[f]
+
+    def lit(a):
+        if isinstance(a, ast.Constant) and isinstance(a.value, str):
+            keys.add(a.value)
+        elif isinstance(a, ast.JoinedStr) and a.values and isinstance(a.values[0], ast.Constant):
+            fams.add(str(a.values[0].value))
+
+    def bound(fn, v):   # values a name gets: v = x, (.., v, ..) = (.., x, ..), for v in (x, y)
+        for n in ast.walk(fn):
+            pairs = [(t, n.value) for t in n.targets] if isinstance(n, ast.Assign) else [(n.target, n.iter)] if isinstance(n, ast.For) else []
+            for t, val in pairs:
+                if isinstance(t, ast.Name) and t.id == v:
+                    yield from (val.elts if isinstance(n, ast.For) and isinstance(val, (ast.Tuple, ast.List)) else [val])
+                elif isinstance(t, ast.Tuple) and isinstance(val, ast.Tuple) and len(t.elts) == len(val.elts):
+                    yield from (x for y, x in zip(t.elts, val.elts) if isinstance(y, ast.Name) and y.id == v)
+    for f in [f for f, t in texts.items() if re.search(r'(obs|elapsed)\(\w+\s*,', t)]:   # only a variable key needs this
+        for fn in (n for n in ast.walk(tree(f)) if isinstance(n, ast.FunctionDef)):
+            args = [a.arg for a in fn.args.args if a.arg not in ('self', 'cls')]
+            for c in (n for n in ast.walk(fn) if isinstance(n, ast.Call) and re.search(r'(^|_)(add_obs|add_elapsed|obs)$', name(n))):
+                if c.args and isinstance(c.args[0], ast.Name):
+                    if c.args[0].id in args:
+                        wrap[fn.name] = args.index(c.args[0].id)
+                    for val in bound(fn, c.args[0].id):
+                        lit(val)
+    used = re.compile(r'\b(' + '|'.join(map(re.escape, wrap)) + r')\(') if wrap else None
+    for f in [f for f, t in texts.items() if used and used.search(t)]:
+        for c in (n for n in ast.walk(tree(f)) if isinstance(n, ast.Call) and name(n) in wrap and len(n.args) > wrap[name(n)]):
+            lit(c.args[wrap[name(c)]])
+    return keys, fams
 
 
 def param_unmeasured(k=None, texts=None):
     """Return learned registry keys with no observed param_obs telemetry call site (collecting state)."""
     keys, fams = set(), set()
-    for f, t in (texts if texts is not None else k.texts).items():
-        if f.endswith('.py') and not f.startswith('kitlib/tests/'):
-            for m in OBS_SITE.finditer(t or ''):
-                (fams if m.group(2) in '${' else keys).add(m.group(1))
+    py = {f: t or '' for f, t in (texts if texts is not None else k.texts).items() if f.endswith('.py') and not f.startswith('kitlib/tests/')}
+    for t in py.values():
+        for m in OBS_SITE.finditer(t):
+            (fams if m.group(2) in '${' else keys).add(m.group(1))
+    wk, wf = obs_var_sites(py)
+    keys, fams = keys | wk, fams | wf
     params = (load_json(osp.join(k.dir if k else KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}
     return sorted(x for x, s in params.items() if param_spec(s)['how'] != 'config' and x not in keys and not any(x.startswith(p) for p in fams))
 
