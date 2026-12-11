@@ -1847,7 +1847,7 @@ JUDGE_AREAS = (('settings', r'kit\.example\.json|settings\.desc\.json|params\.re
                ('workflows', r'\bworkflows/[\w-]+\.js\b|\b(?:buildy|testy|learny|tidy)\.js\b'),
                ('pokey', r'kitlib/(?:pokey|phoney|envy)/|\b(?:pokey|phoney|envy)\.py\b'), ('crafty', r'kitlib/crafty/|\b(?:crafty|devtools)\.py\b'),
                ('bossy', r'kitlib/(?:bossy|_kit)/|\b(?:bossy|kitbag)\.py\b'))
-SETTINGS_AUDIT_T = 'Settings audit (weekly; each fix: `kitbag.py settings audit --dry-run`; board = kit-tuned key shown, new / moved = confirm its class, doc = a person doc names a hidden key)'
+SETTINGS_AUDIT_T = 'Settings audit (weekly; each fix: `kitbag.py settings audit --dry-run`; board = kit-tuned key shown, new / moved = confirm its class, doc / doc-b = a person doc names a kit-tuned / an off-dashboard person key)'
 JUDGE_SECTION = {'## Guard blocks': 'crafty', '## Failed / stopped': 'workflows', '## Settings audit': 'settings'}   # a section owned by one area (the guard: crafty lib/guard*.py)
 
 

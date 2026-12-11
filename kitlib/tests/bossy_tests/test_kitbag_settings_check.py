@@ -335,7 +335,7 @@ def test_stale_pick(monkeypatch, tmp_path, capsys):
     docs = {'SETUP.md': 'set `t.k` and `c.k`\nkit-tuned: `kitbag.py settings explain b.k` `b.k`\n`b.k`\n`t.k`'}
     cls, found = au(cat, bd, {'d.k': '', 'c.k': 'x.py:1'}, docs, {})
     assert cls == {'t.k': 'A', 't.shown': 'A', 'b.k': 'B', 'c.k': 'C', 'd.k': 'D', 'n.k': 'C'}   # a key not scanned (judgement:) is read
-    assert found == [('board', 't.shown', ''), ('doc', 'b.k', 'SETUP.md:3'), ('doc', 't.k', 'SETUP.md:1,SETUP.md:4')]   # no last audit: no new / moved
+    assert found == [('board', 't.shown', ''), ('doc-b', 'b.k', 'SETUP.md:3'), ('doc', 't.k', 'SETUP.md:1,SETUP.md:4')]   # no last audit: no new / moved; a B key: its own hint
     assert au(cat, bd, {'d.k': ''}, {}, {'t.k': 'A', 't.shown': 'A', 'b.k': 'C', 'c.k': 'C', 'd.k': 'C'})[1] == [('board', 't.shown', ''), ('moved', 'b.k', 'C -> B'), ('new', 'n.k', 'C')]   # to D: stale owns it
     st = kitbag.plugin('settings')   # once per days; a finding keeps its first-seen time (a judged ledger row stays judged)
     live = st.live_path

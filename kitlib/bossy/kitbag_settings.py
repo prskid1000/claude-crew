@@ -30,8 +30,8 @@ checks token, signature, expiry and replay, applies each edit as the owner's cli
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
 Sections: L48-356 catalog · L359-467 audit · L470-552 features · L555-621 naming · L624-778 noread ·
-  L781-953 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L956-1114 rows · L1117-1174 check ·
-  L1177-1334 write · L1337-1648 edits
+  L781-954 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L957-1115 rows · L1118-1175 check ·
+  L1178-1335 write · L1338-1649 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -909,13 +909,14 @@ AUDIT_DOCS = ('SETUP.md', 'FEATURES.md', 'README.md')   # person docs: a hidden 
 AUDIT_KINDS = {'board': 'kit-tuned key shown on the board: drop its board=shown, or make it person-owned',
                'new': 'new since the last audit: confirm its class (A learn rule, B board hidden, C person)',
                'moved': 'class changed since the last audit: check its board property and the docs naming it',
-               'doc': 'a person doc names a hidden key: add "kit-tuned: `kitbag.py settings explain <key>`" on that line'}
+               'doc': 'a person doc names a kit-tuned key: add "kit-tuned: `kitbag.py settings explain <key>`" on that line',
+               'doc-b': 'a person doc names a person key off the dashboard: keep what it sets, add `kitbag.py settings explain <key>`; never "kit-tuned"'}
 
 
 def audit_pick(cat, boards, readers, docs, prev):
     """(classes, [(kind, key, where)]): class A learned | B board hidden, not learned | C person | D no code reads it (readers[k]
     empty); board = an A key shown; new / moved = a class missing from / unlike prev (no prev: none; D: stale and lifecycle own it);
-    doc = a hidden A / B key in backticks on a docs line without `settings explain`, one row per key (where: its files:lines)."""
+    doc / doc-b = a hidden A / B key in backticks on a docs line without `settings explain`, one row per key (where: its files:lines)."""
     cls = {k: 'D' if k in readers and not readers[k] else 'A' if c.get('learned') else 'B' if boards[k] == 'hidden' else 'C' for k, c in cat.items()}
     out = [('board', k, '') for k in sorted(cls) if cls[k] == 'A' and boards[k] == 'shown']
     if prev:
@@ -925,7 +926,7 @@ def audit_pick(cat, boards, readers, docs, prev):
         for ln, line in enumerate(text.split('\n'), 1):
             for k in set(re.findall(r'`([A-Za-z]\w*(?:\.\w+)+)`', line)) & hid if 'settings explain' not in line else ():
                 at.setdefault(k, []).append(f'{f}:{ln}')
-    return cls, out + [('doc', k, ','.join(w)) for k, w in sorted(at.items())]
+    return cls, out + [('doc' if cls[k] == 'A' else 'doc-b', k, ','.join(w)) for k, w in sorted(at.items())]
 
 
 def audit(days=0, dry_run=False, now=None):
