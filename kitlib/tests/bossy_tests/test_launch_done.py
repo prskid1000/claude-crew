@@ -98,10 +98,17 @@ def test_digest_file_lands_in_the_given_folder(kit_env, tmp_path):
         json.dump({'at': '2026-12-05T10:00:00+00:00', 'sections': {'T': ['a']}}, fh)
     at = outcomes._at('2026-12-05T10:00:00+00:00')
     assert outcomes.last_digest_sections(str(tmp_path), at) == {'T': ['a']} and outcomes.last_digest_sections(str(tmp_path), at - datetime.timedelta(minutes=1)) == {}
+    # per-area judges: id lines of an area with learny.areaMin of them move to <digest>-<area>.md; the rest stays with the kit judge
+    d = ['# h', 'since', '', '## S (4)', '- [g-00000001] 2x kitty kitbag.py lint broke', '- [g-00000002] guard denied cat', '- [g-00000003] workflows/learny.js step', '- note x']
+    keep, areas = outcomes.judge_split(d, first, 2)
+    assert areas == [{'area': 'bossy', 'digest': first[:-3] + '-bossy.md', 'n': 2}] and keep[2] == 'Area judges (their lines are not here): bossy 2'
+    assert keep[3:] == ['', '## S (4)', '- [g-00000003] workflows/learny.js step', '- note x'] and '- [g-00000002] guard denied cat' in open(areas[0]['digest'], encoding='utf-8').read()
+    assert outcomes.judge_split(d, first, 5) == (d, [])   # under areaMin: one judge, the digest unchanged
 
 
 def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
-    """learny prep pulls a lagging live clone only when no other run is live and no tracked file changed; kit lint is due by lint.sweepHours."""
+    """The sweep's upkeep pulls a lagging live clone only when no pause holds it, no other run is live and no tracked file changed;
+    it is due by lint.sweepHours."""
     import datetime, types
     st, calls, live = {'rev-list': '2', 'status': ''}, [], []
     monkeypatch.setattr(outcomes.proc, 'run_exe', lambda exe, a, timeout=0, **k: calls.append(a[2]) or types.SimpleNamespace(code=0, out=st.get(a[2], ''), err=''))
@@ -113,6 +120,10 @@ def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
     live.clear()
     st['status'] = ' M kitlib/x.py'
     assert outcomes.live_clone_lag('t1') == 'BEHIND 2: not pulled (tracked changes in the live clone)'
+    st['status'] = ''
+    assert outcomes.live_clone_lag('', paused=True) == 'BEHIND 2: not pulled (a pause holds auto-fixes)'
+    outcomes.upkeep(no_pull=True)   # the sweep's upkeep: lag + lint into the file learny prep reads
+    assert (outcomes.jsonio.read_json(outcomes._upkeep_file()) or {}).get('live') == 'BEHIND 2: not pulled (a pause holds auto-fixes)'
     st['rev-list'] = '0'
     assert outcomes.live_clone_lag('t1') == 'current'
     now = outcomes.util.now()

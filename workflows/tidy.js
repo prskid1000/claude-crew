@@ -4,11 +4,11 @@ export const meta = {
  whenToUse: 'Only a caller of the old name /tidy; else /learny',
  phases: [
   { title: 'Prep', detail: 'one STEP: launch record + bossy.py learny prep (no LLM work)' },
-  { title: 'Judge', detail: 'one kitty: lesson wording, rule edits, script proposals, retro report, learny done' },
+  { title: 'Judge', detail: 'a kitty per area with learny.areaMin issue groups (read-only, parallel), then one kitty: the rest, note fold, rule edits, script proposals, retro report, learny done' },
  ],
 }
 
-// Sections: L12-51 shared · L52-66 args · L67-93 prep · L95-139 judge
+// Sections: L12-51 shared · L52-66 args · L67-93 prep · L95-152 judge
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -92,7 +92,7 @@ log(`learny prep: ${P.work} item(s), ${P.groups} group(s) of 2+, ledger ${P.ledg
 const PN = [].concat(P.parity || []).map((c) => `parity next: ${c}`)   // script-ranked (kitbag.py parity next); a parity kitty closes them
 if (!P.work) return { applied: [], proposedForApproval: PN, rejected: [], report: P.digest, stamped: P.stamped }
 
-// ---- judge: one kitty on the digest
+// ---- judge: a read-only kitty per busy area (P.areas, in parallel), then one kitty on the rest of the digest
 phase('Judge')
 const RESULT = {
  type: 'object',
@@ -104,8 +104,21 @@ const RESULT = {
  },
  required: ['applied', 'proposedForApproval', 'rejected', 'report'],
 }
-const JP = `Kind retro (judge): you maintain the kit (${C}). The script step did the counting and the upkeep; you only judge.${PATHS}${A.mandate && [].concat(A.mandate).length ? `\nWHY: the owner asked, verbatim:\n${[].concat(A.mandate).map((m) => `  "${m}"`).join('\n')}` : ''}
-Time box: ${P.minutes || 3} min. Read ${P.digest} (nothing else unless a line needs its source to decide).
+const WHY = A.mandate && [].concat(A.mandate).length ? `\nWHY: the owner asked, verbatim:\n${[].concat(A.mandate).map((m) => `  "${m}"`).join('\n')}` : ''
+const AREAS = [].concat(P.areas || []).filter((a) => a && /^[a-z]+$/.test(a.area) && a.digest)
+const AJS = AREAS.map((a) => `${rp('retros')}/${RUN}-${a.area}.json`)
+const AP = (a, j) => `Kind retro (area judge, ${a.area}): judge only the ${a.n} issue groups of ${a.digest}. Read-only on the kit: no worktree, no edit; one kitty after you folds your notes, lands fixes and runs learny done.${PATHS}${WHY}
+Time box: ${P.minutes || 3} min. Read that file (a line's source only when you need it to decide).
+1. One verdict per [g-...] line (a "seen again" or "Hit again" line is a regression: a fix):
+ lesson (only when no script, guard, check or default can prevent it; the reason in its entry): python -X utf8 ${C}/kitlib/bossy/kitbag.py note save "<situation> -> <how to avoid it>" --role <s> --why "<the cost seen>" (<= 60 words; org-, project- or vendor-specific: --project <name>) -> "applied";
+ fix: a "proposed" row with the exact edit (file, function, new value), every route of its step (AGENTS.md "Routes"), and a kit to-do item: python -X utf8 ${C}/kitlib/bossy/kitbag.py state todo add ${rp('agents')}/kitty/kit-${RUN}.md ${RUN}-${a.area}-p<n> "<proposal, no ·>" <its g-id>;
+ reject: a "rejected" row with why.
+2. Write ${j} { "date", "applied": [{ "change", "file", "count" }], "proposed": [{ "proposal", "edit" }], "rejected": [{ "signal", "why" }] } (each entry names its [g-...] ids), then python -X utf8 ${C}/kitlib/crafty/devtools.py render retro ${j} ${j.replace(/\.json$/, '.md')}.
+Return the lists and the report path (.md).`
+const AR = await Promise.all(AREAS.map((a, i) => agentOn(AP(a, AJS[i]), { label: `judge:${a.area}`, phase: 'Judge', schema: RESULT, agentType: 'kitty', model: A.model || 'sonnet' })
+ .catch((e) => (log(`judge:${a.area}: ${String(e.message || e).slice(0, 160)}`), null))))   // a failed area: its groups stay open for the next retro
+const JP = `Kind retro (judge): you maintain the kit (${C}). The script step did the counting and the upkeep; you only judge.${PATHS}${WHY}
+Time box: ${P.minutes || 3} min. Read ${P.digest} (nothing else unless a line needs its source to decide).${AREAS.length ? `\nArea judges took ${AREAS.map((a) => `${a.area} (${a.n})`).join(', ')}: their groups are not yours; their lessons are pending notes your step 1 fold takes in.` : ''}
 
 0. python -X utf8 ${C}/kitlib/bossy/bossy.py board join -Type kitty -Run ${RUN} -Subject retro -Area kit (S = its SESSION, ID = its RUN-ID). Worktree (never edit ${C}, the live clone): python -X utf8 ${C}/kitlib/crafty/crafty.py wt new -Repo ${C} -Branch kit/${RUN} -Target main -Name ${RUN}; W = its dir. Steps 1-3 and 5 use W's copies (W/kitlib/bossy/bossy.py learn, W/kitlib/bossy/kitbag.py, edits in W), never ${C}'s.
 1. Notes (python -X utf8 W/kitlib/bossy/kitbag.py note): first fold (the live clone's pending kit notes and hit counts into W/notes/); a "Signal groups" line with "-> lesson ... [<id>]" = bump <id>;
@@ -122,7 +135,7 @@ Time box: ${P.minutes || 3} min. Read ${P.digest} (nothing else unless a line ne
  [{ "proposal", "edit" }], "rejected": [{ "signal", "why" }], "lint" } (ids, paths, commands in backticks; each entry names the [g-...] group ids of the digest lines it judges: only those leave the ledger's open list), then python -X utf8
  ${C}/kitlib/crafty/devtools.py render retro ${rp('retros')}/${RUN}.json ${rp('retros')}/${RUN}.md. Each proposal is also a kit to-do item (a kitty kind fix ships it, then runs learn -Fixed <g-id> -Ref <sha>): python -X utf8 ${C}/kitlib/bossy/kitbag.py state todo add ${rp('agents')}/kitty/kit-${RUN}.md ${RUN}-p<n> "<proposal, no ·>" <its g-id>.
 5. python -X utf8 W/kitlib/bossy/kitbag.py lint: fix what your edits broke; list the rest in the report. Ship W by the land train: python -X utf8 ${C}/kitlib/crafty/crafty.py wt commit -Dir W; python -X utf8 W/kitlib/tests/kit_tests.py once on that HEAD (no --area); python -X utf8 ${C}/kitlib/bossy/bossy.py land board -Agent ID -Session S -Dir W. BOARDED: never touch W again; add the to-do item ${RUN}-land "land kit/${RUN} (boarded <sha>); BOUNCED -> fix, board again" kit/${RUN}. LAND NOT READY: in the report, never into ${C}.
-6. python -X utf8 ${C}/kitlib/bossy/bossy.py learny done -At '${P.at}' -Run ${RUN} -Judged ${rp('retros')}/${RUN}.json (marks these signals reviewed, the named groups judged); python -X utf8 ${C}/kitlib/bossy/bossy.py board leave -Session S.
+6. python -X utf8 ${C}/kitlib/bossy/bossy.py learny done -At '${P.at}' -Run ${RUN} -Judged ${[`${rp('retros')}/${RUN}.json`, ...AJS].join(',')} (marks these signals reviewed, the named groups judged); python -X utf8 ${C}/kitlib/bossy/bossy.py board leave -Session S.
 Return the lists and the report path.`
 // hollow: nothing listed and no report path, or pending words; a relaunch never makes a second worktree, edit or push
 const hollow = (r) => !!r && ['applied', 'proposedForApproval', 'rejected'].every((k) => !(r[k] || []).length) && (!/\.md$/.test(String(r.report || '').trim()) || PENDING.test(JSON.stringify(r)))
@@ -134,6 +147,6 @@ for (let n = 0; n <= RELAUNCH; n++) {
  if (res && !hollow(res)) break
  if (n === RELAUNCH) res = null }
 
-if (res) res.proposedForApproval = [].concat(res.proposedForApproval || [], PN)
+for (const k of ['applied', 'proposedForApproval', 'rejected']) if (res) res[k] = [].concat(res[k] || [], ...AR.map((r) => (r && r[k]) || []), k === 'proposedForApproval' ? PN : [])   // the area judges' rows, then parity
 log(`applied ${res ? res.applied.length : 0}, awaiting approval ${res ? res.proposedForApproval.length : 0}`)
 return res || { applied: [], proposedForApproval: PN, rejected: [], report: `judge returned nothing: digest ${P.digest}, last retro not stamped` }
