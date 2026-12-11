@@ -10,8 +10,8 @@ Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html t
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
 Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1049 supervise · L1052-1481 shells ·
-  L1484-2547 page · L2550-2653 release · L2656-2695 lines · L2698-2861 cleanup · L2864-2986 launch · L2989-3261 pause ·
-  L3264-3303 origin · L3306-3603 page assets
+  L1484-2547 page · L2550-2653 release · L2656-2695 lines · L2698-2865 cleanup · L2868-2990 launch · L2993-3265 pause ·
+  L3268-3307 origin · L3310-3607 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -2808,17 +2808,18 @@ def _size(p):
 _SCRATCH_TREE = re.compile(r'^(pytest-of-.+|pytest-\d+|popen-gw\d+|kit-template-.+|kit-test-git)$')   # pytest basetemps, test kit templates and git kit pools
 
 
-def scratch_tree(p, depth=3):
-    """p holds a kit tree copy (kitlib/_kit) or a pytest / kit-test temp within depth levels: disposable once idle."""
-    if not osp.isdir(p) or osp.islink(p):
-        return False
-    if _SCRATCH_TREE.match(osp.basename(p)) or osp.isdir(osp.join(p, 'kitlib', '_kit')):
-        return True
+def scratch_trees(p, depth=3):
+    """The kit tree copies (kitlib/_kit; older kits skills/bossy/kitbag.py) and pytest / kit-test temps at or under p within depth
+    levels: only these go, never the agent files beside them; links and junctions are never followed."""
+    if not osp.isdir(p) or osp.islink(p) or osp.isjunction(p):
+        return []
+    if _SCRATCH_TREE.match(osp.basename(p)) or osp.isdir(osp.join(p, 'kitlib', '_kit')) or osp.isfile(osp.join(p, 'skills', 'bossy', 'kitbag.py')):
+        return [p]
     try:
         subs = [osp.join(p, n) for n in os.listdir(p) if n not in ('.git', 'node_modules')]
     except OSError:
-        return False
-    return depth > 0 and any(scratch_tree(s, depth - 1) for s in subs)
+        return []
+    return [s for x in subs for s in scratch_trees(x, depth - 1)] if depth > 0 else []
 
 
 def cleanup_agent_dirs(ctx):
@@ -2827,10 +2828,13 @@ def cleanup_agent_dirs(ctx):
     cap = _p('cleanup.agentDirMaxMB') * 2 ** 20
     peak = 0
     for ad in (x for x in glob.glob(osp.join(glob.escape(paths.kit_path('agents')), '*')) if osp.isdir(x)):
-        for sc in (osp.join(ad, x) for x in os.listdir(ad)):
-            if scratch_tree(sc) and ctx.old(sc, 24):
+        dropped = {}   # top entry -> bytes the scratch sweep took (a dry run keeps them on disk)
+        for top in (osp.join(ad, x) for x in os.listdir(ad)):
+            for sc in (s for s in scratch_trees(top) if ctx.old(s, 24)):
+                dropped[top] = dropped.get(top, 0) + _size(sc)
                 ctx.gone(sc, 'kit copy or test temp in an agent folder > 24 h')
-        parts = [(osp.join(ad, x), _size(osp.join(ad, x))) for x in os.listdir(ad) if osp.lexists(osp.join(ad, x))]
+        parts = [(top, _size(top) - (dropped.get(top, 0) if ctx.dry_run else 0)) for top in (osp.join(ad, x) for x in os.listdir(ad))
+                 if osp.lexists(top) and not (ctx.dry_run and dropped.get(top) and _size(top) <= dropped[top])]
         total = sum(s for _p0, s in parts)
         peak = max(peak, total)   # the run's largest folder, before pruning
         if total <= cap:

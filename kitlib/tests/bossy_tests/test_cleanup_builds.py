@@ -18,12 +18,16 @@ def test_orphan_needs_no_checkout_and_idle():
 
 
 def test_scratch_trees_are_kit_copies_and_test_temps_only(tmp_path):
-    from bossy.lib.supervise_resources import scratch_tree
-    for rel in ('cmp/pristine/.claude/kitlib/_kit', 'bt-after/popen-gw0', 'rt/tmp/kit-test-git/0-ab', 'notes/x', 'wt/src/kitlib'):
+    from bossy.lib.supervise_resources import scratch_trees
+    for rel in ('cmp/.claude/kitlib/_kit', 'bt-after', 'item/run/pytest-of-x', 'old/.claude/skills/bossy', 'notes/x', 'wt/src/kitlib'):
         (tmp_path / rel).mkdir(parents=True)
-    assert [n for n in ('cmp', 'bt-after', 'rt', 'notes', 'wt') if scratch_tree(str(tmp_path / n))] == ['cmp', 'bt-after', 'rt']
+    (tmp_path / 'old' / '.claude' / 'skills' / 'bossy' / 'kitbag.py').write_text('')   # a kit from before kitlib/
+    (tmp_path / 'item' / 'repro.py').write_text('')
+    (tmp_path / 'bt-after' / 'popen-gw0').mkdir()
+    got = {n: [p[len(str(tmp_path)) + 1:].replace('\\', '/') for p in scratch_trees(str(tmp_path / n))] for n in ('cmp', 'bt-after', 'item', 'old', 'notes', 'wt')}
+    assert got == {'cmp': ['cmp/.claude'], 'bt-after': ['bt-after/popen-gw0'], 'item': ['item/run/pytest-of-x'], 'old': ['old/.claude'], 'notes': [], 'wt': []}   # repro.py stays
     (tmp_path / 'deep' / 'a' / 'b' / 'c' / 'd' / 'kitlib' / '_kit').mkdir(parents=True)
-    assert not scratch_tree(str(tmp_path / 'deep'))   # past 3 levels: an agent's own work, kept
+    assert not scratch_trees(str(tmp_path / 'deep'))   # past 3 levels: an agent's own work, kept
 
 
 def test_gone_removes_read_only_files(tmp_path):

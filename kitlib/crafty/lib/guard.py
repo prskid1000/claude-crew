@@ -919,8 +919,8 @@ class _Guard(_FileRules, _CommandRules):
         if re.search(r'\badb(\.exe)?\b[^|;&]*\bkill-server\b', self.cmd, re.I):
             self.deny('Never adb kill-server: it drops every lane other agents test on. Reconnect your phone only (adb -s <serial> ...) or ask the lead (phoney.py avd reset).')
         # gws writes download.<ext> into the cwd without -o (a testing doc landed in the kit root twice)
-        gws = [m.group(0) for m in re.finditer(r'(?m)(?:^|[;&|(]\s*)(?:\S*[\\/])?gws(?:\.exe)?\s[^|;&\r\n]*', self.raw, re.I)]   # each gws call, its quoted params kept
-        if any(re.search(r'\bfiles\s+(export|delete)\b|["\']alt["\']\s*:\s*["\']media', c, re.I) and not re.search(r'\s(-o|--output)[\s=]', c) for c in gws):
+        gws = [m.group(0) for m in re.finditer(r'''(?m)(?:^|[;&|(]\s*)(?:\S*[\\/])?"?gws(?:\.(?:exe|cmd))?"?\s(?:'[^']*'|"[^"]*"|[^|;&\r\n'"])*''', self.raw, re.I)]   # each gws call, quoted params whole
+        if any(re.search(r'\bfiles\s+(export|delete)\b|["\']alt["\']\s*:\s*["\']media', c, re.I) and not re.search(r'\s(-o|--output)([\s=]|$)|\s(-h|--help|--dry-run)\b', c) for c in gws):
             self.deny('gws: add -o <path from crafty.py dir -Agent <id> -Name <file>> (else download.<ext> lands in the working folder)')
         ds = self.find_drive_search(self.raw, self.tn)
         if ds:
