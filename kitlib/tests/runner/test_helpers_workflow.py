@@ -1,6 +1,7 @@
-"""Workflow scripts on canned step outputs (helpers.run_workflow): workflows/testy.js prepStep, the Prepare step's RUN line.
+"""Workflow scripts on canned step outputs (helpers.run_workflow): workflows/testy.js prepStep, the Prepare step's RUN line; workflows/learny.js phases.
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py --area helpers-workflow. Exit codes: pytest's."""
 import json
+import re
 
 import pytest
 from helpers import run_workflow
@@ -115,3 +116,36 @@ def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     assert 'add-followups' not in prompts or "os.replace(f+'.tmp',f)" in prompts['add-followups']   # run.json: built, then swapped in whole
     steps = [p for p in prompts.values() if p.startswith('STEP: run exactly this')]   # step prompts: 90 s until-loops, no 600 s timeout
     assert steps and all('until-loops of at most 90 s' in p and 'leave that line out' in p and '600000' not in p for p in steps), steps[:1]
+
+
+# ---- learny.js: Ingest, Route, Judge, Land, Close each a phase; Land only for judges with fix verdicts (+ the kit note fold)
+def learny_prep(**k):
+    p = {'digest': '/d/digest-1.md', 'at': '2026-12-11T00:00:00Z', 'work': 3, 'groups': 1, 'sec': 1, 'steps': [], 'pending': 0, **k}
+    return {'ok': True, 'record': 'RECORDED learny.js learny-3\nCONFIG {}', 'prep': json.dumps(p), 'run': 'learny-3'}
+
+
+def verdicts(applied=(), proposed=(), rejected=(), report='/r/x.md'):
+    return {'applied': list(applied), 'proposedForApproval': list(proposed), 'rejected': list(rejected), 'report': report}
+
+
+def test_learny_five_phases_land_only_fix_verdicts():
+    route = {'digest': '/d/digest-1-kit.md', 'kit': 2, 'areas': [{'area': 'bossy', 'digest': '/d/digest-1-bossy.md', 'n': 2}], 'dropped': 1, 'faults': 0, 'ask': '', 'judges': 2, 'booked': 4, 'pending': 0}
+    out = run_workflow('learny.js', {'kitDir': '/ws/.claude'}, {
+        'prep': learny_prep(), 'route': {'ok': True, 'output': json.dumps(route)}, 'judge:bossy': verdicts(proposed=['fix x [g-00000001]']),
+        'judge:kit': verdicts(rejected=['no [g-00000002]'], report='/r/learny-3.md'), 'land:bossy': verdicts(applied=['g-00000001: x (abc1234)']),
+        'close': {'ok': True, 'output': 'last retro = 2026-12-11T00:00:00'}})
+    assert out['phases'] == ['Ingest', 'Route', 'Judge', 'Land', 'Close'] and 'missing' not in out, out
+    calls = {c['label']: c for c in out['calls']}
+    assert sorted(calls) == ['close', 'judge:bossy', 'judge:kit', 'land:bossy', 'prep', 'route'] and calls['land:bossy']['phase'] == 'Land'   # no kit lander: no fix, no lesson
+    assert "-Plan 'step/haiku:3,kitty/:1'" in calls['prep']['prompt'] and 'learny route -Run' in calls['route']['prompt']
+    rj = re.search(r"-Judged '([^']*)'", calls['close']['prompt']).group(1).split(',')   # the kit judge's report first, then each area's
+    assert [x.rsplit('/', 1)[-1] for x in rj] == ['learny-3.json', 'learny-3-bossy.json']
+    assert 'wt new' not in calls['judge:kit']['prompt'] and 'wt new' in calls['land:bossy']['prompt']   # judges never edit; landers ship
+    assert out['result']['applied'] == ['g-00000001: x (abc1234)'] and out['result']['proposedForApproval'] == [] and out['result']['rejected'] == ['no [g-00000002]']
+    # a no-news prep: Route still sends the owner ask, nothing else runs
+    out = run_workflow('learny.js', {'kitDir': '/ws/.claude'}, {'prep': learny_prep(work=0, stamped=True), 'route': {'ok': True, 'output': json.dumps(dict(route, kit=0, areas=[], judges=0))}})
+    assert [c['label'] for c in out['calls']] == ['prep', 'route'] and out['result']['stamped'] is True, out
+    # a lesson saved: the kit lander folds notes even without a fix verdict
+    out = run_workflow('learny.js', {'kitDir': '/ws/.claude'}, {'prep': learny_prep(), 'route': {'ok': True, 'output': json.dumps(dict(route, areas=[]))},
+                                                              'judge:kit': verdicts(applied=['lesson']), 'land:kit': verdicts(), 'close': {'ok': True, 'output': 'ok'}})
+    assert [c['label'] for c in out['calls']][2:] == ['judge:kit', 'land:kit', 'close'] and 'fold (the live clone' in out['calls'][3]['prompt'], out

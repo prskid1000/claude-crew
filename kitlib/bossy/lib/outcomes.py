@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
-  L1413-1967 learny · L1970-2109 the issue ledger · L2112-2142 collisions · L2145-2237 decisions · L2240-2412 run end ·
-  L2415-2907 decision loops · L2910-3016 params · L3019-3121 ci tasks · L3124-3188 planned · L3191-3236 qa
+  L1413-2040 learny · L2043-2182 the issue ledger · L2185-2215 collisions · L2218-2310 decisions · L2313-2485 run end ·
+  L2488-2980 decision loops · L2983-3089 params · L3092-3194 ci tasks · L3197-3261 planned · L3264-3309 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1472,6 +1472,11 @@ def _owned_class(cls, prev):
     return bool(cls) and cls != 'exit' and not _s(prev).startswith('accepted')
 
 
+def rank_weight(n, agents=1, runs=1):
+    """An issue group's judge-queue weight: hits x agents x runs (plan T7 Route), each at least 1."""
+    return max(1, int(n or 0)) * max(1, int(agents or 0)) * max(1, int(runs or 0))
+
+
 def step_failure_groups(runs, since=MIN, admin=None, denies=()):
     """Failed, stopped, waited and retried workflow steps (usage runs) grouped by failure type (owner 2026-12-05): [{result, sig, n, kinds,
     roles, repos, example, action, owner}], most first. sig: the error line folded as kitbag faults does; a failed step whose agent hit
@@ -1498,7 +1503,9 @@ def step_failure_groups(runs, since=MIN, admin=None, denies=()):
             agent = res in ('fail', 'retried') and role != 'steppy' and bool(err) and not dn   # an agent's own summary: no shared wording, so its role and step kind
             sig = (f"guard deny: {max(set(dn), key=dn.count)[:90]}" if dn else
                    f"{role} {re.sub(r'-retry$', '', _s(s.get('type')))}: the agent's summary" if agent else _step_sig(admin, err, res))
-            g = gs.setdefault((res, sig), {'result': res, 'sig': sig, 'n': 0, 'kinds': {}, 'roles': {}, 'repos': {}, 'ex': None, 'err': err, 'agent': agent, 'deny': bool(dn), 'refs': []})
+            g = gs.setdefault((res, sig), {'result': res, 'sig': sig, 'n': 0, 'kinds': {}, 'roles': {}, 'repos': {}, 'ex': None, 'err': err, 'agent': agent, 'deny': bool(dn), 'refs': [], 'aids': set(), 'runs': set()})
+            g['aids'].add(_s(s.get('aid')) or role)
+            g['runs'].add(_s(r.get('run')))
             rp = ','.join(sorted({x for x in map(_mr_repo, _list(s.get('mrAll'))) if x} or rr)) or '-'
             for k, v in (('kinds', _s(s.get('type')) or '-'), ('roles', role), ('repos', rp)):
                 g[k][v] = g[k].get(v, 0) + 1
@@ -1507,9 +1514,10 @@ def step_failure_groups(runs, since=MIN, admin=None, denies=()):
             if not g['ex'] or _s(s.get('at')) > _s(g['ex'][1].get('at')):
                 g['ex'], g['err'] = (r, s), err
     out = []
-    for g in sorted(gs.values(), key=lambda g: -g['n']):
+    for g in sorted(gs.values(), key=lambda g: -rank_weight(g['n'], len(g['aids']), len(g['runs']))):   # the heaviest first: a section cap keeps them
         r, s = g.pop('ex')
         err, agent, deny, refs = g.pop('err'), g.pop('agent'), g.pop('deny'), g.pop('refs')
+        g['w'] = rank_weight(g['n'], len(g.pop('aids')), len(g.pop('runs')))
         cls, prev, gsince = ('', '', '') if agent or deny else admin.fault_class('', err)[:3]   # a raw tool error, not an agent's summary of one
         role = max(g['roles'], key=g['roles'].get)
         wf = {'test': 'workflows/testy.js', 'build': 'workflows/buildy.js', 'kit': 'workflows/learny.js'}.get(_s(r.get('kind')), 'its workflow')
@@ -1546,6 +1554,14 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
         if not t:
             print('usage: learny done -At <time> [-Judged <retro.json>[,<area retro.json>...]] [-Run <run>]')
             return 2
+        jfs = [x.strip() for x in _s(judged).split(',') if x.strip()]
+        for jf in jfs if not dry_run else []:   # one retro.json per judge: each marks its own groups, whatever the others did
+            n = ledger_judge(jf, prep_run or osp.splitext(osp.basename(jf))[0], t) if osp.isfile(jf) else 0
+            print(f"ledger: {n} group(s) judged by {osp.basename(jf)}; the rest stay open{'' if osp.isfile(jf) else ' (file missing)'}")
+        miss = [osp.basename(x) for x in jfs if not osp.isfile(x)]
+        if miss:   # a failed judge: its signals come back next retro; the groups judged here do not (learny route drops them)
+            print(f"last retro kept: {len(miss)} judge report(s) missing ({', '.join(miss)})")
+            return 0
         m = paths.kit_path('last-retro', create=True)
         if not dry_run:
             with open(m, 'w', encoding='utf-8') as fh:
@@ -1553,12 +1569,18 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
             if osp.exists(m + '.start'):   # .start: the old workflow's marker
                 os.remove(m + '.start')
         print(f"last retro = {t.astimezone().strftime('%Y-%m-%dT%H:%M:%S')}")
-        for jf in [x.strip() for x in _s(judged).split(',') if x.strip()] if not dry_run else []:   # one retro.json per judge; a missing one still stamps: its groups stay open
-            n = ledger_judge(jf, prep_run or osp.splitext(osp.basename(jf))[0], t) if osp.isfile(jf) else 0
-            print(f"ledger: {n} group(s) judged by {osp.basename(jf)}; the rest stay open{'' if osp.isfile(jf) else ' (file missing)'}")
+        return 0
+    if action == 'route':
+        r = learny_route(prep_run, dry_run)
+        if r is None:
+            print('usage: learny route -Run <run> (after learny prep -Detach -Run <run>: its result file is missing)')
+            return 2
+        ar = ', '.join(f"{a['area']} {a['n']}" for a in r['areas']) or 'none'
+        print(_compact(r) if json_ else '\n'.join([f"QUEUE kit {r['kit']} line(s), areas {ar}; {r['dropped']} already judged",
+                                                   f"FAULTS {r['faults']} step(s) -> SCRIPT-FAULTS (kitbag.py faults next)", f"ASK {r['ask'] or 'none'}", f"BOOKED kitty {r['booked']}"]))
         return 0
     if action != 'prep':
-        print('usage: learny prep [-DryRun] [-Json] [-Detach -Run <run>] | learny done -At <time> [-Judged <retro.json>] [-Run <run>] [-DryRun]')
+        print('usage: learny prep [-DryRun] [-Json] [-Detach -Run <run>] | learny route -Run <run> [-Json] [-DryRun] | learny done -At <time> [-Judged <retro.json>] [-Run <run>] [-DryRun]')
         return 2
     if prep_run and not re.match(r'^[\w.-]+$', prep_run):
         print('usage: learny prep -Detach -Run <run> (letters, digits, . _ -)')
@@ -1628,9 +1650,8 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     run('live clone', lambda: [_s(uk.get('live')) or 'skip: no sweep upkeep yet (bossy.py upkeep)'])
     run('outcomes', lambda: ['skip: dry run'] if dry_run else [f'{update_outcomes()} new row(s)'])
     from bossy.lib import practice
-    prac = []   # plan P3: mined before the standing rules step, so new items join its one ask
+    prac = []   # plan P3: proposed practice rules join the one ask learny route sends
     run('practice', lambda: prac.extend(practice.prep(dry_run)) or prac[:1])
-    run('standing rules', lambda: ['skip: dry run'] if dry_run else _capture(lambda: standing_rules(propose=True)))
     try:
         pn = [x for x in py(['parity', 'next', '--n', '0']) if not x.startswith('parity next:')]   # every open gap and fallback (owner 2026-12-05)
     except Exception:
@@ -1656,13 +1677,19 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     new = [x for x in sig if x.get('kind') != 'retired' and (_at(x.get('at')) or MIN) > since] + step_deviations(u_runs, since)
     notes_all = notes.load_all()   # a matched note: `note bump <id>`
     lessons = [{'skill': r, 'text': f"[{n['id']}] {n['body']}"} for n in notes_all if n['kind'] == 'lesson' for r in n['roles']]
-    groups = sorted(signal_groups(new, lessons), key=lambda g: -g['n'])
+    groups = signal_groups(new, lessons)
+    for g in groups:
+        g['w'] = rank_weight(g['n'], len(g['skill'].split(',')), len({_s(x).split('/')[0] for x in g['refs']}))
+    groups.sort(key=lambda g: -g['w'])
     back = regressions(new, sig)
     lg = [r for r in log.read_log(None, frm) if (_at(r.get('at')) or MIN) > since]
     by = lambda s, ev: [r for r in lg if r.get('stream') == s and re.search(ev, _s(r.get('event')))]
     deny = by('guard', '^deny$')
     errs = [r for r in lg if r.get('stream') == 'calls' and _s(r.get('rc')) != '3' and (r.get('event') == 'error' or _s(r.get('rc')) == '2' or (r.get('event') == 'end' and r.get('error')))]
     adm = _fault_admin()
+    dag = {}   # a deny signature -> the agents it hit (its queue weight)
+    for x in deny:
+        dag.setdefault(adm.fault_norm(_s(x.get('why'))), set()).add(_s(x.get('agentId')))
     err_tx = lambda x: _cut(x.get('error'), 90) if x.get('error') else f"exit {_s(x.get('rc'))}, message on stderr only (not a crash)"
     bld = by('builds', '^end$')
     env_f = by('env', 'fail')
@@ -1677,11 +1704,6 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     oc_t = 'Outcomes, 30 days (worst areas, most fix rounds, repeat causes: lesson or rule candidates)'
     oc = outcome_lines()
     oc_new = [x for x in oc if x not in set(prev.get(oc_t) or [])]   # a cause the last judged digest showed is no new work
-    if dry_run:
-        srs = [f"candidate: asked \"{_cut(p['question'])}\" -> \"{_cut(p['answer'], 90)}\" ({', '.join(_s(x) for x in p['evidence'])})" for p in decision_patterns()]
-    else:
-        srs = [f"{r['id']} (ask {_s(r.get('askId'))}): " + (f"practice \"{_cut(r.get('text'))}\"" if r.get('gate') == 'practice' else
-                                                           f"asked \"{_cut(r.get('question'))}\" -> \"{_cut(r.get('answer'), 90)}\"") for r in read_standing_rules() if r.get('status') == 'proposed']
     failed = [s for s in steps if s['state'] == 'failed']
     pend = [n for n in notes_all if n['pending']]
     try:   # workflow steps that failed, stopped, waited or passed on a retry, by type (owner 2026-12-05)
@@ -1689,7 +1711,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     except Exception as ex:
         fg = [{'result': 'fail', 'sig': f'step grouping failed: {_cut(ex, 100)}', 'n': 0, 'kinds': '', 'roles': '', 'repos': '', 'example': '', 'action': 'kit fix item: outcomes.py step_failure_groups'}]
     fg_own, fg = [g for g in fg if g.get('owner')], [g for g in fg if not g.get('owner')]
-    work = len(new) + len(deny) + len(errs) + len(back) + lp + len(failed) + len([x for x in oc_new if x.startswith('cause ')]) + len(srs) + len(pend) + len([g for g in fg if g['result'] != 'wait' and g['n']])   # owner waits are no work
+    work = len(new) + len(deny) + len(errs) + len(back) + lp + len(failed) + len([x for x in oc_new if x.startswith('cause ')]) + len(pend) + len([g for g in fg if g['result'] != 'wait' and g['n']])   # owner waits are no work
     mn = util.fparam('learny.judgeMinutes')
     def hit(g):
         refs = f" refs {','.join(_s(r) for r in g['refs'])}" if g['refs'] else ''
@@ -1705,10 +1727,10 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     top = lambda items, key: [f'{n}x {k}' for k, n, _, _ in tally(items, key)]
     led = []   # the issue ledger: every line the judge sees (under its section cap) carries its issue group id (ledger_merge)
 
-    def gid(src, key, sig, n, at, i, cap):
+    def gid(src, key, sig, n, at, i, cap, w=0):
         if i >= cap:
             return ''
-        led.append({'src': src, 'key': _s(key), 'sig': _s(sig), 'n': n, 'at': at})
+        led.append({'src': src, 'key': _s(key), 'sig': _s(sig), 'n': n, 'at': at, 'w': w or rank_weight(n)})
         return f'[{ledger_id(src, _s(key))}] '
     gkey = lambda g: g['key'] or f"{g['skill']} {' '.join(sorted(word_set(g['text'])))}"
     d = []
@@ -1722,27 +1744,24 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
              f'{len(new)} signal(s), {len(deny)} guard block(s), {len(errs)} script error(s), {len(runs) + len(b_runs)} run(s) ({len(b_runs)} outside a workflow), {len(qa)} QA run(s).'
              + (' Outcomes, parity, settings and upkeep show only lines new since the last judged digest; every line: the .json beside this file.' if prev else ''))
     part('Signal groups (2+ = lesson candidate; a matched lesson = bump it)',
-         [f"{gid('signal', gkey(g), g['text'], g['n'], g['at'], i, 25)}{g['n']}x {g['skill']} [{g['kinds']}] {hit(g)}" for i, g in enumerate(x for x in groups if x['n'] >= 2)], 25)
-    part('Pending notes (step 1 folds them: note fold)', [f"{','.join(p['roles'])}: [{p['id']}] {_cut(p['body'])}" for p in pend])
-    part('Single signals', [f"{gid('signal', g['key'], g['text'], 1, g['at'], i, 30) if g['key'] else ''}{g['skill']} [{g['kinds']}] {hit(g)}"   # a keyless single: no stable id
+         [f"{gid('signal', gkey(g), g['text'], g['n'], g['at'], i, 25, g['w'])}{g['n']}x {g['skill']} [{g['kinds']}] {hit(g)}" for i, g in enumerate(x for x in groups if x['n'] >= 2)], 25)
+    part('Pending notes (the kit lander folds them: note fold)', [f"{','.join(p['roles'])}: [{p['id']}] {_cut(p['body'])}" for p in pend])
+    part('Single signals', [f"{gid('signal', g['key'], g['text'], 1, g['at'], i, 30, g['w']) if g['key'] else ''}{g['skill']} [{g['kinds']}] {hit(g)}"   # a keyless single: no stable id
                             for i, g in enumerate(x for x in groups if x['n'] < 2)])
     part('No kit fix (friction / failure: step 3 fixes it, or keeps a lesson with the reason no code can)',
          [f"{_s(x.get('skill'))} [{_s(x.get('kind'))}] {_cut(x.get('text'))}" for x in unfixed_signals(new, sig)])
     part('Retired lessons seen again (regression candidates)', back, 10)
     part(oc_t, oc, delta=True)
-    part('Standing rules proposed (owner answers repeated 3+ times, practice seen on 2+ days; the owner approves in one decide ask)', srs)
     part('Practice: candidates, probes, drift (no LLM; counts: the Upkeep line "practice")', prac[1] if len(prac) > 1 else [], 5, delta=True)
     part('Parity open cells (every gap without n/a, every fallback not accepted; a parity kitty closes them: supervise PARITY)', pn, delta=True)
     part('Settings lifecycle (delete: kitty applies in the retro; merge / inline: one batched decide ask to the owner)', sl, delta=True)
-    part('Guard blocks', [f"{gid('deny', k, s, n, a, i, 10)}{n}x {s}" for i, (k, n, s, a) in enumerate(tally(deny, lambda x: adm.fault_norm(_s(x.get('why'))), lambda x: _cut(x.get('why'), 110)))], 10)
+    part('Guard blocks', [f"{gid('deny', k, s, n, a, i, 10, rank_weight(n, len(dag.get(k, ()))))}{n}x {s}" for i, (k, n, s, a) in enumerate(tally(deny, lambda x: adm.fault_norm(_s(x.get('why'))), lambda x: _cut(x.get('why'), 110)))], 10)
     part('Wasted round trips per agent (guard denies)', _s(supervise_resources.wasted_trips(deny, [], len(deny))).split(', ') if deny else [], 10)
     part('Script errors (crash or usage)', [f"{gid('error', k, s, n, a, i, 10)}{n}x {s}" for i, (k, n, s, a) in enumerate(tally(
         errs, lambda x: adm.fault_norm(f"{_s(x.get('script'))} {_s(x.get('verb'))}: {_s(x.get('error'))}"), lambda x: f"{_s(x.get('script'))} {_s(x.get('verb'))}: {err_tx(x)}"))], 10)
     part('Failed / stopped / waited / retried workflow steps by type (count · signature · step kinds · roles · repos · newest · one action)',
-         [f"{gid('step', g['result'] + ' ' + g['sig'], g['sig'], g['n'], g.get('at', ''), i, 20) if g['result'] != 'wait' else ''}{g['n']}x {g['result']} · {g['sig']} · {g['kinds']} · {g['roles']} · repo {g['repos']} · e.g. {g['example']} -> {g['action']}"
+         [f"{gid('step', g['result'] + ' ' + g['sig'], g['sig'], g['n'], g.get('at', ''), i, 20, g.get('w')) if g['result'] != 'wait' else ''}{g['n']}x {g['result']} · {g['sig']} · {g['kinds']} · {g['roles']} · repo {g['repos']} · e.g. {g['example']} -> {g['action']}"
           for i, g in enumerate(fg)], 20)
-    part('Owned by SCRIPT-FAULTS (classed agent command faults: kitbag.py faults next; never judged here)',
-         [f"{sum(g['n'] for g in fg_own)} step(s) in {len(fg_own)} group(s): {', '.join(g['sig'][:60] for g in fg_own[:3])}"] if fg_own else [])
     rows = ledger_merge(led, t0, dry_run)
     seen = {ledger_id(x['src'], x['key']) for x in led}
     part('Hit again after a verdict (regression candidates)', [f"[{i}] {rows[i]['sig']} (was {rows[i]['again']})" for i in sorted(seen) if rows[i].get('again') and rows[i].get('status') == 'open'], 10)
@@ -1771,15 +1790,15 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     except (OSError, ValueError, KeyError, TypeError) as ex:   # the digest still writes
         stale = [f'stale settings: skipped ({ex})']
     part('Upkeep (no LLM)', [f"{s['step']}: {s['state']}{': ' + _cut(' | '.join(s['out']), 400) if s['out'] else ''}" for s in steps] + [lint_l] + audit + stale, delta=True)
-    d, areas = judge_split(d, file, util.fparam('learny.areaMin'))
-    with open(file, 'w', encoding='utf-8', newline='') as fh:
+    with open(file, 'w', encoding='utf-8', newline='') as fh:   # learny route ranks it and splits it per area
         fh.write('\n'.join(d) + '\n')
     if not dry_run:   # every line of every section, for the next digest's delta and the judge's lookups
         jsonio.write_atomic(re.sub(r'\.md$', '.json', file), _compact({'at': _stamp(t0), 'sections': side}))
     stamped = not work and not dry_run and not failed
     if stamped:   # nothing to judge
         _capture(lambda: run_learny('done', at=_stamp(t0)))
-    o = {'digest': file, 'at': _stamp(t0), 'work': work, 'groups': len([g for g in groups if g['n'] >= 2]), 'minutes': util._num(mn), 'stamped': stamped, 'parity': pn, 'areas': areas,
+    o = {'digest': file, 'at': _stamp(t0), 'work': work, 'groups': len([g for g in groups if g['n'] >= 2]), 'minutes': util._num(mn), 'stamped': stamped, 'parity': pn, 'pending': len(pend),
+         'faults': sum(g['n'] for g in fg_own),
          'sec': round((util.now() - t0).total_seconds(), 1), 'steps': [f"{s['step']} {s['state']} {_s(s['sec'])}s" for s in steps],
          'behind': next((x for s in steps if s['step'] == 'live clone' for x in s['out'] if x.startswith('BEHIND')), ''),
          'ledger': ' · '.join(f"{sum(r.get('status') == k for r in rows.values())} {k}" for k in ('open', 'judged', 'fixed'))}
@@ -1851,11 +1870,65 @@ def judge_split(d, file, min_n):
             fh.write('\n'.join(body) + '\n')
         moved.update(i for i, _ in rows)
         out.append({'area': a, 'digest': f, 'n': n})
-    kept = [x for i, x in enumerate(d) if i not in moved]
-    keep = [x for j, x in enumerate(kept) if not (x.startswith('## ') and (j + 1 >= len(kept) or not kept[j + 1].startswith('- ')))
-            and not (x == '' and j + 1 < len(kept) and kept[j + 1].startswith('## ') and (j + 2 >= len(kept) or not kept[j + 2].startswith('- ')))]
+    keep = _drop_empty([x for i, x in enumerate(d) if i not in moved])
     named = ', '.join(f"{o['area']} {o['n']}" for o in out)
     return (keep[:2] + [f'Area judges (their lines are not here): {named}'] + keep[2:] if out else keep), out
+
+
+def _drop_empty(kept):
+    """Digest lines without the section headers (and the blank line before each) that no longer head a '- ' line."""
+    return [x for j, x in enumerate(kept) if not (x.startswith('## ') and (j + 1 >= len(kept) or not kept[j + 1].startswith('- ')))
+            and not (x == '' and j + 1 < len(kept) and kept[j + 1].startswith('## ') and (j + 2 >= len(kept) or not kept[j + 2].startswith('- ')))]
+
+
+def route_queue(d, rows):
+    """Digest lines -> the judge queue: a line whose group a verdict already covers (ledger judged or fixed, not hit again) drops;
+    in each section the id lines go heaviest first (ledger w: hits x agents x runs), the other lines keep their order after them.
+    -> (lines, dropped count)."""
+    out, body, drop = [], [], 0
+
+    def flush():
+        key = lambda ix: (0, -_int((rows.get(ix[2]) or {}).get('w')), ix[0]) if ix[2] else (1, 0, ix[0])
+        out.extend(x for _, x, _ in sorted(body, key=key))
+        body.clear()
+    for i, x in enumerate(d):
+        m = re.match(r'- \[(g-[0-9a-f]{8})\] ', x)
+        if m and (rows.get(m.group(1)) or {}).get('status') in ('judged', 'fixed'):
+            drop += 1
+            continue
+        if x.startswith('- '):
+            body.append((i, x, m.group(1) if m else ''))
+            continue
+        flush()
+        out.append(x)
+    flush()
+    return _drop_empty(out), drop
+
+
+def learny_route(run, dry_run=False):
+    """`learny route -Run <run>` (plan T7 Route, no LLM) on its prep result: proposed standing and practice rules -> the one batched
+    owner ask (decide rules -Propose: one a day, at most 5); classed faults stay with SCRIPT-FAULTS (prep keeps them out of the digest);
+    the rest -> the judge queue (route_queue), split per kit area (judge_split; the kit judge's rest: <digest>-kit.md); the run's launch
+    record books 2 kitties per judge (a judge + its lander). -> {digest, kit, areas, dropped, faults, ask, judges, booked, pending}; None: no prep result."""
+    pj = jsonio.read_json(osp.join(paths.kit_path('retros', create=True), f'prep-{run}.json')) if run else None
+    if not isinstance(pj, dict) or not osp.isfile(_s(pj.get('digest'))):
+        return None
+    ask = '' if dry_run else ' '.join(_capture(lambda: standing_rules(propose=True)))
+    d, drop, areas, kit = [], 0, [], ''
+    if not pj.get('stamped'):   # a stamped prep had nothing to judge
+        d, drop = route_queue((jsonio.read_text(pj['digest']) or '').splitlines(), ledger_read())
+        d, areas = judge_split(d, pj['digest'], util.fparam('learny.areaMin'))
+    n_kit = len([x for x in d if x.startswith('- ')])
+    if n_kit:
+        kit = pj['digest'][:-3] + '-kit.md'
+        with open(kit, 'w', encoding='utf-8', newline='') as fh:
+            fh.write('\n'.join(d) + '\n')
+    judges = len(areas) + bool(n_kit)
+    from bossy.lib import launch
+    if not dry_run:
+        launch.rebook(run, 'kitty', 2 * judges)
+    return {'digest': kit, 'kit': n_kit, 'areas': areas, 'dropped': drop, 'faults': _int(pj.get('faults')), 'ask': ask, 'judges': judges,
+            'booked': 2 * judges, 'pending': _int(pj.get('pending')), 'at': _s(pj.get('at'))}
 
 
 def last_digest_sections(folder, since):
@@ -2003,12 +2076,12 @@ def ledger_merge(items, at, dry_run=False):
         i = it['id'] = ledger_id(it['src'], it['key'])
         r = rows.get(i)
         if not r:
-            rows[i] = {'id': i, 'src': it['src'], 'sig': _cut(it['sig'], 160), 'status': 'open', 'n': it['n'], 'first': t, 'last': t}
+            rows[i] = {'id': i, 'src': it['src'], 'sig': _cut(it['sig'], 160), 'status': 'open', 'n': it['n'], 'w': it.get('w') or rank_weight(it['n']), 'first': t, 'last': t}
             continue
         hit_at = _at(it.get('at'))
         if r.get('status') != 'open' and (_stamp(hit_at) if hit_at else t) > _s(r.get('judgedAt') or r.get('last')):
             r.update(status='open', again=_s(r.get('ref') or r.get('verdict')))
-        r.update(n=it['n'], last=t)
+        r.update(n=it['n'], w=it.get('w') or rank_weight(it['n']), last=t)
     if not dry_run:
         ledger_write(rows)
     return rows
