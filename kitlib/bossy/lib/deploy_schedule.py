@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L13-93 timing · L96-192 shape · L195-249 migrations · L252-304 pattern · L307-456 schedule · L459-648 watch"""
+Sections: L13-93 timing · L96-192 shape · L195-249 migrations · L252-304 pattern · L307-456 schedule · L459-653 watch"""
 import datetime, glob, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
@@ -474,7 +474,10 @@ def release(items, name):
 
 def mark_run(target, repo, started, ok):
     """deploy run (no CI run to poll, e.g. ssh) finished: its open schedule items (or one watch closed from its branch pipeline) take the run's own start, end and result; watch records the timing."""
-    fs = sorted(glob.glob(osp.join(glob.escape(paths.kit_path('deploys', create=True)), 'schedule-*.json')), key=osp.getmtime, reverse=True)
+    def _at(p):   # the plan's own `at` (a touched old plan keeps its age); mtime only when it has none
+        t = util.parse_at((jsonio.read_json(p) or {}).get('at'))
+        return t.timestamp() if t else osp.getmtime(p)
+    fs = sorted(glob.glob(osp.join(glob.escape(paths.kit_path('deploys', create=True)), 'schedule-*.json')), key=_at, reverse=True)
     t0 = util.parse_at(started)
     near = lambda i: bool(t0 and util.parse_at(i.get('finishedAt')) and abs((util.parse_at(i['finishedAt']) - t0).total_seconds()) < 6 * 3600)   # this run's pipeline row, never an old one
     for f in fs:   # one plan owns this run: a running item, else a pending one of the newest plan (an old plan never flips)
@@ -635,7 +638,9 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
                         fr = release(doc['items'], mine.get('name'))
                         out[:] = [l for l in out if not l.startswith((f"FAILED {mine['name']} ",) + tuple(f'HELD {x}:' for x in fr))]
                         out.append(f"DONE {mine['name']} -> {mine['target']}: its deploy run succeeded (its pipeline failed); {', '.join(fr) or 'nothing'} waits again")
-        jsonio.write_atomic(f, json.dumps(doc, separators=(',', ':'), default=str))
+        new = json.dumps(doc, separators=(',', ':'), default=str)
+        if new != json.dumps(disk, separators=(',', ':'), default=str):   # write only on a real change (owner 12-09)
+            jsonio.write_atomic(f, new)
     cnt = {}
     for x in doc['items']:
         cnt[x.get('status')] = cnt.get(x.get('status'), 0) + 1

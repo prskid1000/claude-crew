@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-648 recover · L651-700 release · L702-812 cost · L814-899 scan ·
-  L901-1181 faults · L1183-1302 popups · L1304-1337 characters · L1339-1489 tools · L1491-1586 org layer
+Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-656 recover · L659-708 release · L710-820 cost · L822-907 scan ·
+  L909-1189 faults · L1191-1310 popups · L1312-1345 characters · L1347-1497 tools · L1499-1594 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -488,6 +488,14 @@ def cmd_recover(kit, fix):
     lines = st.splitlines()
     head = lines[0] if lines else ''
     dirty = [l[3:] for l in lines[1:]]
+    if fix:   # a stray copy in the kit root (state todo before 6caa2f58): untracked and identical to the kitty work-dir file of its name -> removed
+        wd = osp.join(kit, '.runtime', 'work', 'agents', 'kitty')
+        for l in [l for l in lines[1:] if l.startswith('?? ') and '/' not in l[3:].strip('"')]:
+            a, b = osp.join(kit, l[3:].strip('"')), osp.join(wd, l[3:].strip('"'))
+            if osp.isfile(a) and osp.isfile(b) and open(a, 'rb').read() == open(b, 'rb').read():
+                os.remove(a)
+                dirty.remove(l[3:])
+                out('FIX', 'RECOVER-STRAY', a, 'untracked copy of the kitty work-dir file removed')
     if dirty:
         out('ACT', 'RECOVER-DIRTY', kit, f'{len(dirty)} uncommitted change(s) in the live clone: {", ".join(dirty[:6])}',
          'kit change -> commit + push it from a worktree; org-only path -> kit.local.json localOnly; leftover -> ask the lead')

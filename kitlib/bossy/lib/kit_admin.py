@@ -6,8 +6,8 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
 Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-304 org layer · L307-396 browser policy · L399-594 impact gate ·
-  L597-696 prepush · L699-869 land · L872-1527 land train · L1530-1648 weekly tests · L1651-1677 state lint ·
-  L1680-1733 precommit · L1736-1913 health verb"""
+  L597-696 prepush · L699-869 land · L872-1532 land train · L1535-1653 weekly tests · L1656-1682 state lint ·
+  L1685-1738 precommit · L1741-1918 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -1522,6 +1522,11 @@ def run_train(train):
             record(e, result='LANDED', sha=e['tip'][:12], **({'reused': reused[e['branch']]} if e['branch'] in reused else {}))
             practice_capture.record_action('land', [e['branch']], e['tip'], a=e.get('agent'))
             _notify(e, f"LANDED {e['branch']} {e['tip'][:12]}: on origin/main; crafty.py wt remove -Dir {e['dir']}, report, board leave")
+        try:   # the live clone follows main at once; held by a live run, supervise retries (upkeep.json 'not pulled')
+            from bossy.lib import outcomes
+            outcomes.upkeep(pull_only=True)
+        except Exception as x:
+            _say('live clone pull skipped:', str(x)[:120])
         break
     _say('train done', json.dumps((train_state().get('trains') or [{}])[-1]))
     return True
