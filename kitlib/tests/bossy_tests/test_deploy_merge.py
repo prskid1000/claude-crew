@@ -261,6 +261,21 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     assert 'FAILED mc' not in o and 'HELD web' not in o and 'DONE mc -> env-s: its deploy run succeeded' in o
     got_items = jsonio.read_json(f)['items']
     assert [i['status'] for i in got_items] == ['success', 'pending'] and 'byPipeline' not in got_items[0]
+    import os
+    done = {'envs': ['env-s'], 'items': [{**it, 'name': 'mc', 'repo': 'mc', 'status': 'success', 'recorded': True, 'sha': 'abc123'}]}
+    jsonio.write_atomic(f, json.dumps(done))
+    os.utime(f, (1000, 1000))
+    ds.watch(['env-s'], [], [], 0)   # nothing changed: the plan file is not rewritten (owner 12-09)
+    assert os.stat(f).st_mtime == 1000
+    # mark_run picks the newest plan by its `at`, not its mtime
+    g = osp.join(osp.dirname(f), 'schedule-zz.json')
+    pend = {**it, 'name': 'mc', 'repo': 'mc', 'status': 'pending'}
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'at': '2026-12-01T10:00:00+05:30', 'items': [pend]}))
+    jsonio.write_atomic(g, json.dumps({'envs': ['zz'], 'at': '2026-12-10T10:00:00+05:30', 'items': [pend]}))
+    os.utime(g, (1000, 1000))   # the old plan was touched last
+    ds.mark_run('env-s', 'mc', '2026-12-10T10:06:00+05:30', True)
+    assert (jsonio.read_json(f)['items'][0]['status'], jsonio.read_json(g)['items'][0]['status']) == ('pending', 'success')
+    os.remove(g)
     rows = [{'event': 'timing', 'repo': 'py', 'target': 'env-s', 'status': 'success', 'sha': str(n), 'totalMin': t, **m} for n, (t, m) in enumerate(
         [(3.2, {'measured': True}), (7679.4, {}), (22.7, {'measured': False})])]
     monkeypatch.setattr(log, 'read_log', lambda names, since: rows)

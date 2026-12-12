@@ -363,6 +363,18 @@ def test_recover_worktree_push_state_and_slow_status(tmp_path, mods, monkeypatch
         rows[:], calls[:] = [], []
         pt.cmd_recover(kit, True)
         assert [r[0] for r in rows if r[1] == 'RECOVER-LANDED'] == [want] and ('push' in calls) == wip_landed
+    # --fix: an untracked root file identical to its kitty work-dir copy is removed; a different one stays and is reported
+    wd = tmp_path / 'kit' / '.runtime' / 'work' / 'agents' / 'kitty'
+    wd.mkdir(parents=True)
+    for n, root_txt in (('same.md', 'a'), ('diff.md', 'b')):
+        (wd / n).write_text('a')
+        (tmp_path / 'kit' / n).write_text(root_txt)
+    answers['status'] = '## main\n?? same.md\n?? diff.md'
+    for fix in (False, True):
+        rows[:] = []
+        pt.cmd_recover(kit, fix)
+    assert not (tmp_path / 'kit' / 'same.md').exists() and (tmp_path / 'kit' / 'diff.md').exists()
+    assert [r[1] for r in rows if r[1] in ('RECOVER-STRAY', 'RECOVER-DIRTY')] == ['RECOVER-STRAY', 'RECOVER-DIRTY'] and '1 uncommitted' in [r for r in rows if r[1] == 'RECOVER-DIRTY'][0][3]
 
 
 def test_org_repo_names_are_org_terms(mods):
