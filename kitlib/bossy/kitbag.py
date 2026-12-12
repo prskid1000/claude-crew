@@ -4532,7 +4532,7 @@ TODO_ITEM = re.compile(r'^- \[[ x]\] [\w.-]+ · [^·\n]+ · \S[^\n]*$')   # - [ 
 
 def todo_cmd(a):
     """state todo add <file> <code> "<desc>" <ref> | done <file> <code> [<ref>] | lint <file>: a kitty to-do / handoff list,
-    one item shape (STATE.md Artefacts kitty-todo)."""
+    one item shape (STATE.md Artefacts kitty-todo); a bare <file> name goes under <runtime>/work/agents/kitty/."""
     if len(a) < 2 or a[0] not in ('add', 'done', 'lint'):
         print(todo_cmd.__doc__, file=sys.stderr)
         return 2

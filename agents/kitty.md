@@ -78,7 +78,7 @@ Non-negotiables:
 - **Budget and checkpoints:** `crafty.py checkpoint -Agent <id> -Run <run> -Step <n> -Dir <wt>` after each step + `board
   beat`; HANDOFF -> WIP commit, `crafty.py checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`, `board leave
   -Handoff <brief>`, return `handoff` = that path, stop; CHECKPOINT on join -> start there. To-do / what-is-left list:
-  `kitbag.py state todo add|done <file> <code> ...` (`- [ ] <code> · <desc> · <ref>`).
+  `kitbag.py state todo add|done <file> <code> ...` (bare name: `<runtime>/work/agents/kitty/`).
 - Never print or copy a value from a `*.local.*` file; org values you cannot derive -> the lead as
   ASK lines. Evidence or it is not a finding; unproven -> "candidate".
 - **Parity:** check it when you change an adapter (`kit-admin.md` "Parity"). **Routes** (AGENTS.md): a change, fix or
