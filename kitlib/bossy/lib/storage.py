@@ -4,7 +4,7 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L22-50 helpers · L53-649 storage · L652-708 verb · L711-841 orphans · L844-897 starts · L900-1078 logs
+Sections: L22-50 helpers · L53-649 storage · L652-708 verb · L711-841 orphans · L844-897 starts · L900-1079 logs
 """
 import ctypes, datetime, json, os, re, subprocess, threading, time
 import os.path as osp
@@ -1039,8 +1039,9 @@ def log_caps(actions, dry_run=False, gone=None, size=None):
                  for f in _files(lg, ('.log', '.jsonl', '.txt'), True) if not f.lower().startswith(env_logs.lower())]
     cap_files += [{'f': f, 'c': 'cache'} for f in _files(cache, ('.log', '.jsonl', '.txt'), False)]
     for s in list(log.LOG.get('streams') or []) + ['disk-writes', 'kit-tests-history']:
-        if s in paths.MAP['durable'] and s not in LOG_TRIM and osp.exists(paths.kit_path(s)):
-            cap_files.append({'f': paths.kit_path(s), 'c': s})
+        sf = log.log_file(s) if s in log.LOG['streams'] and s in paths.MAP['durable'] else paths.kit_path(s) if s in paths.MAP['durable'] else ''   # params-changes: the main clone's file
+        if sf and s not in LOG_TRIM and osp.exists(sf):
+            cap_files.append({'f': sf, 'c': s})
     if not dry_run:
         grp = {}
         for cf in cap_files:
