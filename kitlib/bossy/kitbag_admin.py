@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-656 recover · L659-708 release · L710-820 cost · L822-907 scan ·
-  L909-1189 faults · L1191-1310 popups · L1312-1345 characters · L1347-1497 tools · L1499-1594 org layer
+  L909-1190 faults · L1192-1311 popups · L1313-1346 characters · L1348-1498 tools · L1500-1595 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -967,6 +967,7 @@ FAULT_CLASSES = [
     ('file-locked', r'being used by another process|Device or resource busy|Text file busy', None, '', ''),
     ('json-extra', r'JSONDecodeError: Extra data', r'^(?!.*sys\.stdin).*(\bjson\.load\(\s*open\(|=\s*open\([^)]*\)\.read\(\))',FAULT_GUARD + 'python json.load / json.loads of a file (up to 256 KB) holding two documents or text after one, with no except or raw_decode, is denied with raw_decode', '2026-12-10T10:30'),
     ('json-input', r'JSONDecodeError|is not valid JSON|Unexpected token .* in JSON', None, 'doc: AGENTS.md "Multi-agent work" (JSON read by code: exit code, first 200 chars); lesson crafty: a CLI can print warnings or two JSON documents: raw_decode the first, or read the file it writes; script: kit logs append each line whole (no torn calls.jsonl lines); guard: json.loads of a document\'s text value that does not parse is denied', '2026-12-11T08:00'),
+    ('query-refused', r'"errorClass": "INVALID_INPUT"|\b[A-Z]{2,}QL Syntax Error', None, 'accepted: a data service refused the caller\'s own query text (its message names the line and position); no guard knows a query language', ''),
     ('jdk-path', r'\b(javac|java|jshell|jar): command not found', None, FAULT_GUARD + 'a bare java / javac / jshell / jar in Git Bash runs as "$JAVA_HOME/bin/<tool>" (PATH can hold the JDK in Windows form)', '2026-12-01'),
     ('git-ref', r"fatal: (Needed a single revision|ambiguous argument '[^']*': unknown revision|bad revision)", r'\bgit\b', 'accepted: a guessed branch or ref git names as missing; no guard: 3 of 4 hits fetched it in the same call (git branch -r --list \'<remote>/<glob>*\' lists the real ones)', ''),
     ('path-missing', r'is not recognized as the name of a script file', None, FAULT_PATH, '2026-12-11T11:30'),
