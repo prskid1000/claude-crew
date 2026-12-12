@@ -6,7 +6,7 @@ Sections: L16-28 mask · L31-40 log_file · L43-74 who · L77-92 write_log · L9
 import datetime, json, os, re, time
 import os.path as osp
 
-from .paths import MAP, kit_path, kit_stamp
+from .paths import MAP, kit_path, kit_stamp, main_clone
 
 LOG = MAP['log']
 _MASKS = [(re.compile(p, re.I), re.sub(r'\$(\d)', r'\\g<\1>', r)) for p, r in LOG['mask']]   # .NET -replace: case-insensitive
@@ -33,7 +33,7 @@ def log_file(stream, day=None, create=False):
     if stream not in LOG['streams']:
         raise KeyError(f'kitlog: unknown stream {stream!r} (kit.example.json _paths.log.streams)')
     if stream in MAP['durable']:
-        return kit_path(stream, create)
+        return kit_path(stream, create, kit=main_clone() if stream == 'params-changes' else None)   # one log per machine: settings reads the live clone's
     p = osp.join(kit_path('audit'), (day or datetime.date.today()).isoformat(), stream + '.jsonl')
     if create:
         os.makedirs(osp.dirname(p), exist_ok=True)
@@ -141,7 +141,7 @@ def read_log(streams=None, since=None):
         since = since.astimezone()
     for s in streams or LOG['streams']:
         if s in MAP['durable']:
-            files = [kit_path(s)]
+            files = [log_file(s)]
         else:
             ad = kit_path('audit')
             day = since.astimezone().date().isoformat()

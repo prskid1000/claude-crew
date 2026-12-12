@@ -1293,7 +1293,7 @@ def param_days(now, days=7, top=16):
     """Return recent learned parameter changes across the requested window of days."""
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     frm = today - _TD(days=days - 1)
-    rs = [r for r in read_jsonl(paths.kit_path('params-changes'))[-5000:] if r.get('key') and dt(r.get('at')) and frm <= dt(r['at']) <= now]
+    rs = [r for r in read_jsonl(log.log_file('params-changes'))[-5000:] if r.get('key') and dt(r.get('at')) and frm <= dt(r['at']) <= now]
     groups = {}
     for r in rs:
         groups.setdefault(f"{r['key']}|{ {'_': '', 'personal': 'user'}.get(str(r.get('ctx')), r.get('ctx'))}", []).append(r)   # personal: rows before the level rename

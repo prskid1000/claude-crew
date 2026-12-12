@@ -354,6 +354,9 @@ def test_stale_pick(monkeypatch, tmp_path, capsys):
     with open(log, 'w', encoding='utf-8') as fh:
         fh.write(json.dumps({'key': 't.shown', 'who': 'cli', 'at': now.isoformat()}) + '\n')
     assert osp.isfile(st.kit_path('settings-audit', kit=main)) and st.last_changes()['t.shown']['who'] == 'cli'
+    from _kit import log as klog
+    monkeypatch.setattr(klog, 'main_clone', lambda: main)
+    assert klog.log_file('params-changes') == log and [r['who'] for r in klog.read_log(['params-changes'], now - dt.timedelta(days=1))] == ['cli']   # the writers and readers share the main clone's log
     early, pick0 = (now - dt.timedelta(days=1)).isoformat(), st.audit_pick
 
     def racing(*a):   # another audit saves while this one scans: its earlier first-seen stays
