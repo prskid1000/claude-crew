@@ -315,6 +315,16 @@ def test_root_stray_warns_outside_the_layers(tmp_path, mods):
     assert sorted(w for _, w, _ in kt.root_stray_warns(str(tmp_path))) == ['.gitignore', 'LESSONS.md.lock', 'shots/', 'skills/']
 
 
+def test_state_todo_bare_name_lands_in_the_kitty_work_dir(tmp_path, mods, monkeypatch):
+    """state todo: a bare file name goes under <runtime>/work/agents/kitty, never the cwd (a kit root); a path is kept."""
+    kt, _ = mods
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(kt, 'runtime_dir', lambda: str(tmp_path / 'rt'))
+    assert kt.todo_cmd(['add', 'kit-x.md', 'p1', 'one fix', 'a.py:1']) == 0
+    assert (tmp_path / 'rt' / 'work' / 'agents' / 'kitty' / 'kit-x.md').is_file() and not (tmp_path / 'kit-x.md').exists()
+    assert kt.todo_cmd(['add', str(tmp_path / 'y.md'), 'p1', 'two', 'b']) == 0 and (tmp_path / 'y.md').is_file()
+
+
 def test_recover_worktree_push_state_and_slow_status(tmp_path, mods, monkeypatch):
     """audit recover: one ls-remote for all branches, exact names (a wip/ copy is not the branch); a timed-out status skips that worktree only."""
     _, pt = mods

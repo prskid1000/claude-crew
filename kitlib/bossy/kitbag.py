@@ -30,7 +30,7 @@ a non-kit dir).
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-421 kitlog ·
   L423-1125 load · L1127-1708 lint · L1710-2049 lint command · L2051-2181 audit · L2183-2244 registry · L2246-2303 runOn ·
   L2305-2391 tools · L2393-3158 parity · L3160-3419 arch lint · L3421-3562 prose · L3564-3758 code · L3760-4000 sections ·
-  L4002-4065 budget · L4067-4329 migrate · L4331-4473 plugins · L4475-4666 state lint · L4668-4735 main"""
+  L4002-4065 budget · L4067-4329 migrate · L4331-4473 plugins · L4475-4669 state lint · L4671-4738 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -4537,6 +4537,9 @@ def todo_cmd(a):
         print(todo_cmd.__doc__, file=sys.stderr)
         return 2
     verb, f = a[0], a[1]
+    if not re.search(r'[\\/]', f):   # a bare name lands in the kitty work dir, never the cwd (a kit root)
+        f = osp.join(runtime_dir(), 'work', 'agents', 'kitty', f)
+        os.makedirs(osp.dirname(f), exist_ok=True)
     lines = read(f).replace('\r\n', '\n').split('\n') if osp.isfile(f) else ['# Kit to-do', '', '']
     if verb == 'lint':
         bad = [x for x in lines if x.startswith('- [') and not TODO_ITEM.match(x)]
