@@ -220,11 +220,13 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     assert 'NOT LIVE mc' in capsys.readouterr().out and jsonio.read_json(f)['items'][0]['status'] == 'running'
     idle = waits.supervise_flags_waits(at=datetime.datetime.fromisoformat('2026-12-10T10:35:00+05:30'))   # 30 min green, not live: nagged as not live, never "record"
     assert [r['what'] for r in idle if r['kind'] == 'DEPLOY IDLE'] == [f'DEPLOY IDLE: mc -> env-s pipeline green 30 min ago, not live: deployed commit dddddddd (/srv/mc/.sha) lacks abc12300; staging/x is at abc12300: a deploy pending or failed (agent: no live opsy)']
+    assert len([r for r in waits.supervise_flags_waits(at=datetime.datetime.fromisoformat('2026-12-12T10:35:00+05:30')) if r['kind'] == 'DEPLOY IDLE']) == 1   # still not live after a day: the stuck case stays flagged
     dsha[0] = full
     ds.watch(['env-s'], [], [], 0)
     assert [(i['status'], i['sha']) for i in jsonio.read_json(f)['items']] == [('success', 'abc123')]
     idle = waits.supervise_flags_waits(at=datetime.datetime.fromisoformat('2026-12-10T10:35:00+05:30'))   # live, no record yet: the plain row
     assert [r['what'] for r in idle if r['kind'] == 'DEPLOY IDLE'] == ['DEPLOY IDLE: mc -> env-s finished 30 min ago, no deploy record (agent: no live opsy)']
+    assert not [r for r in waits.supervise_flags_waits(at=datetime.datetime.fromisoformat('2026-12-12T10:35:00+05:30')) if r['kind'] == 'DEPLOY IDLE']   # a finish over a day old is an earlier batch's: no nag
     assert [deployed.commit_live('mc', t, 'abc123')[0] for t in ('env-c', 'env-m', 'env-x')] == ['DEPLOYED', 'CANNOT', 'UNKNOWN']   # ci-job: a green deploy job holds it
     ds.watch(['env-s'], ['env-s=abc123'], [], 0)   # the same sha again: its finished run kept, no second sample
     assert (kept := jsonio.read_json(f))['items'][0]['status'] == 'success'

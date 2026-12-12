@@ -85,8 +85,8 @@ def deploy_idle(now, min_):
             if not fin:
                 continue
             m = int((now - fin).total_seconds() / 60)
-            if m < min_ or any(str(r.get('target')) == str(i.get('target')) and (util.parse_at(r.get('at')) or fin) >= fin for r in recs):
-                continue
+            if m < min_ or (m >= 1440 and not (i['status'] == 'running' and i.get('notLive'))) or any(str(r.get('target')) == str(i.get('target')) and (util.parse_at(r.get('at')) or fin) >= fin for r in recs):
+                continue   # m >= 1440: a day-old finish is an earlier batch's (12-12: a touched old plan flagged hm-staging)
             out.append({'agent': ', '.join(who) if who else 'no live opsy', 'to': to or 'SendMessage no live opsy', 'name': str(i.get('name')), 'target': str(i.get('target')), 'min': m,
                         'notLive': str(i.get('notLive') or '') if st == 'success' else ''})   # a retry failed since: the plain row
     return out
