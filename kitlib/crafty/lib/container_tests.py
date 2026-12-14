@@ -107,7 +107,7 @@ def reactor_between(need, mods):
         if k in keep:
             return keep[k]
         keep[k] = False
-        v = bool(mods.get(k)) and mods[k]['dir'] == need[k]['dir']
+        v = bool(mods.get(k)) and osp.normcase(osp.normpath(mods[k]['dir'])) == osp.normcase(osp.normpath(need[k]['dir']))   # a changed module's dir has other slashes
         for dk in [x.partition('|')[2] for x in need[k]['deps']]:
             if need.get(dk) and visit(dk):
                 v = True
