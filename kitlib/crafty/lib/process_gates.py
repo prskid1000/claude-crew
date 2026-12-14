@@ -3,7 +3,7 @@ devtools.py process_gate is the python twin of process_gate. process.gates.<gate
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: crafty gate (keep_free_gb), bossy decide (rec_list, word_block,
 format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-61 steps · L64-255 gate · L258-403 process docs · L406-426 waits · L429-478 api budget · L481-631 deploy words
+Sections: L16-61 steps · L64-255 gate · L258-418 process docs · L421-441 waits · L444-493 api budget · L496-646 deploy words
 """
 import contextlib, datetime as dt, glob, importlib.util, json, os, os.path as osp, re, subprocess, time
 
@@ -343,7 +343,7 @@ def qa_run_files(name, since_days=0):
     return [f for f in glob.glob(pat) if osp.getmtime(f) > since]
 
 
-_QA_BUGS = {}
+QA_BUGS = {}   # supervise reads it (sec_qa_bugs)
 
 
 def start_supervise_prefetch_qa_bugs():
@@ -370,12 +370,26 @@ def start_supervise_prefetch_qa_bugs():
         at, seen = clock.parse(o.get('at'), naive=True), clock.parse(o.get('seen'), naive=True)
         if (at and (from_now - at).total_seconds() / 86400 <= q_recent) or not seen or (from_now - seen).total_seconds() / 3600 >= q_older:
             parents.append(k)
-    views = {}
-    for p in parents:
+    QA_BUGS.update(recent=recent, parents=parents, views={}, pending=list(parents))
+    _fill_views()
+    return QA_BUGS
+
+
+QA_VIEW_PARALLEL = 4   # 11-43 views at once made each take 18-37 s and starved the sweep's later sections
+
+
+def _fill_views(force=''):
+    """Start the pending parents' `tracker view` children, at most QA_VIEW_PARALLEL running (the asked parent always starts)."""
+    from _kit import net
+    views, pend = QA_BUGS.setdefault('views', {}), QA_BUGS.setdefault('pending', [])
+    run = sum(1 for v in views.values() if v and v['p'].poll() is None)
+    for p in list(pend):
+        if run >= QA_VIEW_PARALLEL and p != force:
+            continue
+        pend.remove(p)
         with contextlib.suppress(Exception):
             views[p] = net.start_exe(_python(), ['-X', 'utf8', osp.join(paths.KITLIB, 'crafty', 'crafty.py'), 'tracker', 'view', p])
-    _QA_BUGS.update(recent=recent, parents=parents, views=views)
-    return _QA_BUGS
+            run += 1
 
 
 def _python():
@@ -386,7 +400,8 @@ def _python():
 def qa_bug_subtasks(parent, wait_sec=20):
     """Return prefetched subtasks for QA parent task tid (empty if timed out this beat)."""
     from _kit import net, tracker
-    v = (_QA_BUGS.get('views') or {}).get(parent)
+    _fill_views(parent)
+    v = (QA_BUGS.get('views') or {}).get(parent)
     if v:
         r = net.receive_exe(v, wait_sec)
         if getattr(r, 'timed_out', False):

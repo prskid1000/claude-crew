@@ -281,6 +281,22 @@ def test_pause_holds_name_the_resume_command_and_keep_the_pause(monkeypatch, tmp
     assert len(out) == 1 and 'bossy.py resume -Run testy-9' in out[0] and json.loads(f.read_text(encoding='utf-8'))['state'] == 'paused'
 
 
+def test_qa_parent_views_run_a_few_at_a_time(monkeypatch):
+    """The QA-parent prefetch keeps QA_VIEW_PARALLEL tracker views running; the parent asked for always starts; supervise reads QA_BUGS."""
+    from _kit import net
+    from crafty.lib import process_gates as pg
+    class P:
+        def poll(self):
+            return None
+    started = []
+    monkeypatch.setattr(net, 'start_exe', lambda exe, args: started.append(args[-1]) or {'p': P()})
+    monkeypatch.setattr(pg, 'QA_BUGS', {'views': {}, 'pending': [f'T{i}' for i in range(9)]})
+    pg._fill_views()
+    assert started == ['T0', 'T1', 'T2', 'T3'] and len(pg.QA_BUGS['pending']) == 5
+    pg._fill_views('T7')
+    assert started[-1] == 'T7' and 'T7' not in pg.QA_BUGS['pending']
+
+
 def test_write_budget_names_only_kit_writers(monkeypatch):
     monkeypatch.setattr(ss, 'param', lambda k, d=0: 10)
     rows = [{'n': 'NTFS metadata C:', 'a': 'tracer', 'k': 0, 'day': 18.0}, {'n': 'kit files · a / b', 'a': 'tracer', 'k': 1, 'day': 7.0},

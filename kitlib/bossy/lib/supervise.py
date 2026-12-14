@@ -674,8 +674,8 @@ def sec_qa_bugs(sw):
         sw.flag('ACT', f'{len(new)} new QA bug task(s) not being fixed{note}: {lst}',
                 f"ONE wave now: python -X utf8 {orch} bugbrief -Task <id> -Agent B-<code> -Repos <repos> -Mandate '<owner words>' [-Hints ...] per task (brief, tracking, /buildy args), the briefs in one file (a section per agent), one /buildy; fixed in a running wave instead: python -X utf8 {orch} track route -From <id> -To <task | run>.", ackNeeds='ref')
     for v in (qb.get('views') or {}).values():   # cut short: no view outlives the sweep
-        if v and v.get('pid'):
-            proc.kill_tree(v['pid'])
+        if v and v['p'].poll() is None:
+            proc.kill_tree(v['p'].pid)
 
 
 def route_failed(sw, ids, route=None):

@@ -324,6 +324,18 @@ def test_target_trigger_key_auto_and_its_holds(kit_env, kit_conf, capsys):
     assert decide('check', gate='deploy', item='solo') == 1 and 'WORD config' not in capsys.readouterr().out
 
 
+def test_deploy_holds_register_a_wait_and_a_hold_word(kit_env, kit_conf, capsys):
+    """deploy_holds reads the decision log twice (withdrawn ids, then answers): an owner's wait or hold on an ask target shows as a hold."""
+    from bossy.lib.decide import decide
+    from bossy.lib.deploys import deploy_holds
+    kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'env-a'}, {'target': 'env-b'}]}]})
+    for env, ans in (('env-a', 'wait'), ('env-b', 'hold')):
+        decide('record', gate='deploy', item=env, question=f'Deploy {env}?', answer=ans, source='chat', by='owner', no_publish=True)
+    capsys.readouterr()
+    got = deploy_holds({'ask': ['env-a: svc!1', 'env-b: svc!2']})
+    assert got['env-a']['state'] in ('waiting', 'due') and got['env-b']['state'] == 'held'
+
+
 def test_deploy_word_on_a_target_stem_is_refused(kit_env, kit_conf, capsys):
     """decide record -Gate deploy -Item svc (repo / stem): refused naming svc-staging and svc-prod (production marked); an env outside
     repos[].deploys passes (env-option words)."""
