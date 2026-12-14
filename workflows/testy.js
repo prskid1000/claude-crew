@@ -12,8 +12,8 @@ export const meta = {
 }
 
 // Sections: L17-58 shared · L59-106 args · L107-128 record-args · L129-165 prepare · L166-187 config · L188-261 prompts ·
-//   L263-286 local · L288-316 app · L317-365 test-prompt · L367-417 verify · L419-599 run-item · L601-621 pool ·
-//   L623-673 budget · L674-727 run · L729-746 learn
+//   L263-286 local · L288-316 app · L317-365 test-prompt · L367-417 verify · L419-600 run-item · L602-622 pool ·
+//   L624-674 budget · L675-728 run · L730-747 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -256,8 +256,8 @@ const AUDIT_SCHEMA = { type: 'object', properties: {
  newDefects: { type: 'array', items: { type: 'object', properties: { own: dsc('on the task\'s own changed screen/endpoint', _B), screen: _S, what_was_done: _S, observed: dsc('<= 40 words: <observed> vs <expected>; <evidence>'), detail: dsc('the rest, no cap'), evidence: _SA }, required: ['screen', 'what_was_done', 'observed', 'evidence'] } } },
  required: ['reclassify', 'newDefects'] }
 // one mechanical command by a cheap agent: { ok, output: its last line, or all (whole: a multi-line JSON) }
-const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whole = false } = {}) => unfilled(cmd, label) ||
- agent(`STEP: run exactly this${STEP_BG(slow)} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else:${PATHS}\n${cmd}`,
+const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whole = false, again = '' } = {}) => unfilled(cmd, label) ||
+ agent(`STEP: run exactly this${STEP_BG(slow)} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else.${again}${PATHS}\n${cmd}`,
   { label, phase: phaseName, schema: OK_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' })
 
 // ---- local: env and web / API blocks
@@ -523,10 +523,11 @@ async function runItem(it, idx, L) {
   const id = (/\b(envfix-[a-z0-9]+(?:-[a-z0-9]+)*|e-\d{14}-[\w-]+)/.exec((asked && asked.output) || '') || [])[1]
   if (!id) { envFix = { cycles: cyc, state: 'not raised', output: asked ? asked.output : 'agent returned nothing' }; break }
   say(it, `ENV-FIX ${id} (cycle ${cyc}/${ENV_FIX_CYCLES}) -> the coordinator: ${open.map((c) => c.id).join(', ')}`)
-  let ans = null, w = { output: 'PENDING ' }
+  let ans = null, w = { output: 'PENDING ' }, bad = 0
   for (let t = 0; t < ENV_FIX_TRIES && !ans && /PENDING /.test(w.output); t++) {
-   w = (await runStep(`${PY} ${ORCH} decide wait -Id ${id}`, `envfix-wait:${it.code}`, 'Verify', { ok: 'when it prints ANSWERED', slow: true })) || { output: '-' }
+   w = (await runStep(`${PY} ${ORCH} decide wait -Id ${id} -MaxMinutes 1`, `envfix-wait:${it.code}`, 'Verify', { ok: 'when it prints ANSWERED', again: ' While it prints PENDING, run the same command again (4 runs at most) and return the last line.' })) || { output: '-' }   // foreground calls: a background poll loop is blocked by the guard
    if (w.ok) ans = w.output
+   else if (!/PENDING /.test(w.output) && bad++ < 2) w = { output: 'PENDING ' }   // a failed step: tried twice more
   }
   envFix = { id, cycles: cyc, state: !ans ? (/PENDING /.test(w.output) ? 'no answer' : `wait failed: ${String(w.output).slice(-99)}`) : /:\s*cannot\b/i.test(ans) ? 'coordinator cannot' : 'fixed', answer: ans || '' }
   if (envFix.state !== 'fixed') break

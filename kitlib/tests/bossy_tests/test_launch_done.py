@@ -49,6 +49,25 @@ def test_a_run_record_pairs_with_its_own_self_record_never_a_nearer_other_run(ki
     assert launch.stopped_runs_of([rec], [other], since, True)[0]['selfFile'] is None
 
 
+def test_done_never_closes_the_record_of_another_live_run(kit_env, tmp_path, monkeypatch):
+    """launch -Done -RunId A leaves a self record of live run B alone, bound by wfDir or found by its transcript."""
+    from bossy.lib import launch, supervise_resources
+    from _kit import status
+    (tmp_path / 'wf_A.json').write_text('{}', encoding='utf-8')
+    monkeypatch.setattr(status, 'workflow_dirs', lambda: ['C:/w/wf_A', 'C:/w/wf_B'])
+    monkeypatch.setattr(supervise_resources, 'run_live', lambda d, l: str(d).endswith('wf_B'))
+    got = []
+    monkeypatch.setattr(outcomes, 'complete_launch_done', lambda hit, files: got.append((hit, files)) or [])
+    for bound in (True, False):
+        sb = tmp_path / 'self-buildy-b.json'
+        sb.write_text(json.dumps({'run': 'b', 'script': 'x/buildy.js', 'wfDir': 'C:/w/wf_B'} if bound else {'run': 'b', 'script': 'x/buildy.js'}), encoding='utf-8')
+        monkeypatch.setattr(launch, 'resolve_run_id', lambda s, w, fnv_only=False: 'wf_B')
+        hit = {'run': 'a', 'runId': 'wf_A', 'leaf': 'buildy.js', 'file': str(tmp_path / 'wf_A.json'), 'selfFile': str(sb), 'last': launch.util.now(), 'record': None}
+        monkeypatch.setattr(launch, 'stopped_runs', lambda **k: [dict(hit)])
+        launch._launch_done('wf_A', '', str(tmp_path), lambda x: x)
+        assert got[-1][1] == [str(tmp_path / 'wf_A.json')] and got[-1][0][0]['selfFile'] is None
+
+
 def test_done_refused_while_a_live_run_has_no_learn_result(kit_env, tmp_path):
     """launch -Done is refused while a live run's Learn phase has not returned."""
     import os, time

@@ -84,6 +84,33 @@ def test_buildy_decide_wait_is_one_foreground_slice_and_retries_a_failed_step():
     assert got[0][3] == 'python -X utf8 b.py decide wait -Id d -MaxMinutes 1' and not got[0][4].get('slow')
 
 
+# buildy.js pickup: a parked wait answered meanwhile -> its area continues in outcome.next with the answer, done items and merged MRs
+PICKUP_JS = r'''
+const src = require('fs').readFileSync(process.argv[2], 'utf8'), seg = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)))
+const ls = (x) => [].concat(x || []), cnt = (x) => ls(x).length, uniq = (x) => [...new Set(x)]
+const run = async (answers, boom) => { const outcome = {}, A0 = { agents: [{ id: 'a' }, { id: 'b' }] }
+  const out = [{ id: 'a', report: { mrs: [{ url: 'm1', merged: true }, { url: 'm2' }], done: ['I1', 'I2'], worktrees: ['w'] } }, { id: 'b', budgetStopped: true, report: { mrs: [] } }]
+  const PARKED = [{ agent: 'a', kind: 'decision', item: 'I2', id: 'd1' }, { agent: 'b', kind: 'ENV-FIX', item: 'I3', id: 'e1' }]
+  const runStep = async (c) => { if (boom) throw new Error('cap'); const id = /-Id (\S+)/.exec(c)[1]; return answers[id] || { ok: false, output: 'PENDING ' + id } }
+  const f = new AsyncFunction('A0', 'out', 'PARKED', 'runStep', 'ORCH', 'ls', 'cnt', 'uniq', 'RES', 'BATCH', 'log', 'nextCall', 'outcome', 'ltOf', `${seg('const orig =', 'const held =')}\nreturn outcome`)
+  return (await f(A0, out, PARKED, runStep, 'b.py', ls, cnt, uniq, {}, 0, () => {}, (agents, extra) => ({ agents: agents.map((g) => g.id), ...extra }), outcome, () => ({}))).next }
+const AsyncFunction = (async () => {}).constructor
+;(async () => console.log(JSON.stringify([await run({ d1: { ok: true, output: 'ANSWERED d1: B' } }), await run({}), await run({ d1: { ok: true, output: 'ANSWERED d1: B' } }, true), await run({ e1: { ok: true, output: 'ANSWERED e1: cannot' } })])))()
+'''
+
+
+def test_buildy_picks_up_a_parked_wait_answered_meanwhile():
+    import os.path as osp
+    import subprocess
+    out = subprocess.run(['node', '-', osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js')], input=PICKUP_JS, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    answered, none, thrown, cannot = json.loads(out.stdout)
+    assert answered['agents'] == ['b', 'a'] and answered['mode'] == 'resume'   # b: budget stop (no answer), a: picked up
+    ra = answered['resume']['a']
+    assert ra['answers'] == ['decision d1 (item I2): ANSWERED d1: B'] and ra['skip'] == [] and ra['done'] == ['I1'] and ra['merged'] == ['m1'] and [m['url'] for m in ra['mrs']] == ['m2']
+    assert 'a' not in none['resume'] and 'a' not in thrown['resume'] and cannot['resume']['b']['answers'] == []   # PENDING / a step that threw / an env "cannot": no pickup
+
+
 def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env):
     """bugbrief _run_item: the run item that raised the [Bug] or failed the feature task, with that task's failed checks from results.json."""
     import os
