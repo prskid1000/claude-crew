@@ -2387,8 +2387,8 @@ def _settings_html(h, st):
     for r in [r for r in tun if r.get('ctx') and (r.get('ek'), '') in pd]:   # a scope set by hand (logged as its map entry): the learned row's own change, once
         a, b = pd.pop((r['ek'], '')), pd.get(cid(r))
         pd[cid(r)] = a if not b else {**max(a, b, key=lambda p: ps(p['last'])), 'days': [x or y for x, y in zip(a.get('days') or [None] * 7, b.get('days') or [None] * 7)]}
-    for k, c in sorted(set(pd) - {cid(r) for r in tun}):   # a changed value no row holds (a scope gone since)
-        tun.append({'key': k, 'ctx': c, 'raw': pd[(k, c)].get('cur'), 'val': tv(pd[(k, c)].get('cur')), 'dflt': '', 'src': '', 'chg': hm(pd[(k, c)]['last']), 'why': ps(pd[(k, c)].get('why')), 'f': _sx_call(sx_f, sx_r.get(k))})
+    for k, c in sorted(set(pd) - {cid(r) for r in tun}):   # a changed value no row holds (a repo / kind scope, or one gone since)
+        tun.append({'key': k, 'ctx': c, 'raw': pd[(k, c)].get('cur'), 'val': tv(pd[(k, c)].get('cur')), 'dflt': '', 'src': 'local config' if c.startswith(('repo ', 'kind ')) and pd[(k, c)].get('cur') is not None else '', 'chg': hm(pd[(k, c)]['last']), 'why': ps(pd[(k, c)].get('why')), 'f': _sx_call(sx_f, sx_r.get(k))})
     for r in tun:
         r['c7'] = cid(r) in pd
         r['f'] = ' '.join([t for t in ps(r.get('f')).split() if t != 's:week'] + (['s:week'] if r['c7'] else []))
@@ -3591,7 +3591,7 @@ PAGE_JS = (
     "if(b){ts.op=ts.op==b.id?'':b.id;sv();ap();return}var c=x.target.closest('.tpx');if(c){var t=c.closest('.tgp').dataset.t;ts.op='';ts.all=false;sv();ap();var tb=d.getElementById(t);if(tb)tb.focus();"
     "return}var h=x.target.closest('.tks');if(h){var th=h.parentNode,tr=th.parentNode,ci=[].indexOf.call(tr.children,th),dn=th.getAttribute('aria-sort')=='ascending',tb=th.closest('table').tBodies[0];"
     "tr.querySelectorAll('th').forEach(function(z){z.setAttribute('aria-sort','none')});th.setAttribute('aria-sort',dn?'descending':'ascending');[].slice.call(tb.rows).map(function(r){var cl=r.cells[ci];"
-    'return[cl.dataset.s!=null?cl.dataset.s:cl.textContent.trim(),r]}'
+    'return[cl.dataset.s!=null?cl.dataset.s:cl.classList.contains("tk")&&r.dataset.k||cl.textContent.trim(),r]}'
     ').sort(function(p,q){var u=parseFloat(p[0]),w=parseFloat(q[0]),nu=String(u)==p[0],nv=String(w)==q[0],o=nu&&nv?u-w:nu?-1:nv?1:p[0].localeCompare(q[0]);return dn?-o:o}'
     ").forEach(function(z){tb.appendChild(z[1])})}});d.addEventListener('keydown',function(x){if(x.key=='Escape'&&ts.op&&!ts.all&&!bx.value){var b=d.getElementById(ts.op);ts.op='';sv();ap();if(b)b.focus()}"
     "});bx.value=S.getItem('kc-tgq')||'';bx.oninput=sq;sq()})();"

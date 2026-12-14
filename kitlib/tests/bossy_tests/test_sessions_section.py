@@ -46,13 +46,15 @@ def test_perf_and_settings_sections(kit_env):
     chg('supervise.stuckMinutes', 'kit', 20, 40)   # a layer is no scope: one value, one row
     chg('gate.needGB.web', 'user', 6, 9)   # a learned scope set by hand: its param row, once
     chg('steps.custom', 'user', {'token': 'abc123'}, {'token': 'def456', 'n': 1})
+    chg('steps.policy.precheck.SECRET', 'user', 'block', 'warn')   # a mode, not a secret
+    chg('pool.size', 'repo web', 3, 4)
     for i in range(18):
         chg('gate.needGB', f'b{i:02}', 71234.5, 80927.34)
     chg('gate.keepFreeGB', '_', 8, None)
     days = ss.param_days(now)
     by = {(r['key'], r['ctx']): r for r in days}
     two = by[('supervise.stuckMinutes', '')]
-    assert len(days) == 22 and two['n'] == 2 and [x['t'] for x in two['days'] if x] == [20, 40], days
+    assert len(days) == 24 and two['n'] == 2 and [x['t'] for x in two['days'] if x] == [20, 40], days
     assert sum(1 for r in days if r['key'].startswith('gate.') and r['days']) == 16 and 'abc123' not in str(days) and 'def456' not in str(days)   # a group's latest 16 carry their days; all are listed
     assert tuple(ks.SECTIONS) == ('head', 'flags', 'runs', 'machine', 'trends', 'settings')
     j = {'at': '2026-12-06T16:00:00', 'next': 'NEXT 5 min', 'flags': [], 'agents': [], 'sessions': SESS, 'shells': [],
@@ -68,13 +70,14 @@ def test_perf_and_settings_sections(kit_env):
     assert dl.section_dupes(pt['secs']) == [] and 'id=setxk' not in sr.format_supervise_html(j, parts=True, only=('runs',))['secs']['runs']
     s = pt['secs']['settings']
     tips = dict(re.findall(r'<template id=tt-([\w-]+)>(.*?)</template>', s, re.S))
-    assert set(tips) - {'7'} == {'gate', 'steps', 'supervise'} == set(re.findall(r'data-tip=#tt-([\w-]+)', s)), set(tips)   # no change (a shadow proposal too): no table
+    assert set(tips) - {'7'} == {'gate', 'pool', 'steps', 'supervise'} == set(re.findall(r'data-tip=#tt-([\w-]+)', s)), set(tips)   # no change (a shadow proposal too): no table
     gate = tips['gate']
     assert '<b>Gate</b><span>20 values changed in 7 days' in gate and gate.count('<tr><td>') == 16 and '>+4 more<' in gate
-    assert '>20 changed<' in s and '>1 changed<' in s and '22 values of 4 keys changed in 7 days' in s
+    assert '>20 changed<' in s and '>1 changed<' in s and '24 values of 6 keys changed in 7 days' in s
     marked, week = re.findall(r"<tr class='f c7[^>]*>", s), [x for x in re.findall(r"<tr class='f[^>]*>", s) if 's:week' in x]
-    assert len(marked) == 22 and marked == week and re.search(r"data-sf='s:week'.*?<small>(\d+)", s).group(1) == '3'   # the filter keeps the marked rows; its chip counts the known keys
-    assert sum("data-k='gate.needGB.web'" in x for x in marked) == 1 and 'def456' not in s
+    assert len(marked) == 24 and marked == week and re.search(r"data-sf='s:week'.*?<small>(\d+)", s).group(1) == '3'   # the filter keeps the marked rows; its chip counts the known keys
+    assert sum("data-k='gate.needGB.web'" in x for x in marked) == 1 and 'def456' not in s and 'block→\u200bwarn' in tips['steps']
+    assert re.search(r"data-k='pool.size'.*?</i>(\w+)", s).group(1) == 'Local'   # a repo scope is set by a person
     assert '71k→\u200b81k' in gate and 'data-d=up' in gate and 'keepFreeGB' in s and '8 → default' in s
     assert 'data-d=dn>30→\u200b20' in tips['supervise'] and 'data-d=up>20→\u200b40' in tips['supervise'] and 'p90 up' in s
 

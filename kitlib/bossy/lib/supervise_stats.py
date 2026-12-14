@@ -1295,7 +1295,7 @@ LAYERS = ('', '_', 'user', 'machine', 'org', 'kit', 'personal')   # a change lin
 def hide_secret(key, v):
     """A logged value with each secret-named part as '(set)' (a whole map's change holds its entries)."""
     from bossy.kitbag_settings import SECRET
-    if v not in (None, '') and SECRET.search(key):
+    if v not in (None, '') and SECRET.search(key) and not key.startswith('steps.policy.'):   # a step's mode is no secret
         return '(set)'
     if isinstance(v, dict):
         return {x: hide_secret(f'{key}.{x}', y) for x, y in v.items()}
