@@ -286,6 +286,8 @@ def test_qa_parent_views_run_a_few_at_a_time(monkeypatch):
     from _kit import net
     from crafty.lib import process_gates as pg
     class P:
+        pid = 7
+
         def poll(self):
             return None
     started = []
@@ -295,6 +297,21 @@ def test_qa_parent_views_run_a_few_at_a_time(monkeypatch):
     assert started == ['T0', 'T1', 'T2', 'T3'] and len(pg.QA_BUGS['pending']) == 5
     pg._fill_views('T7')
     assert started[-1] == 'T7' and 'T7' not in pg.QA_BUGS['pending']
+    from _kit import proc
+    from bossy.lib import supervise as sv
+    idx, killed, left = {f'T{i}': {'at': 'x'} for i in range(9)}, [], iter([True, False])
+    monkeypatch.setattr(net, 'receive_exe', lambda h, t: net.ExeResult(0, '{"subtasks": []}', '', False))
+    monkeypatch.setattr(proc, 'kill_tree', killed.append)
+    monkeypatch.setattr(pg, 'update_qa_parents', lambda change: change(idx))
+    monkeypatch.setattr(sv, 'tracking', lambda: {})
+    monkeypatch.setattr(pg, 'QA_BUGS', {'recent': [], 'parents': list(idx), 'pending': list(idx), 'views': {}})
+    started.clear()
+    pg._fill_views()
+    sw = sv.Sweep(0, {})
+    sw.within = lambda name: next(left)   # the budget ends after the first parent
+    sv.sec_qa_bugs(sw)
+    assert started == ['T0', 'T1', 'T2', 'T3'] and killed == [7] * 4   # no second prefetch, no view outlives the section
+    assert [k for k, o in idx.items() if o.get('seen')] == ['T0']   # only the parent read is stamped
 
 
 def test_write_budget_names_only_kit_writers(monkeypatch):

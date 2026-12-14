@@ -398,21 +398,21 @@ def _python():
 
 
 def qa_bug_subtasks(parent, wait_sec=20):
-    """Return prefetched subtasks for QA parent task tid (empty if timed out this beat)."""
+    """Return prefetched subtasks for QA parent task tid (None: not read this beat)."""
     from _kit import net, tracker
     _fill_views(parent)
     v = (QA_BUGS.get('views') or {}).get(parent)
     if v:
         r = net.receive_exe(v, wait_sec)
         if getattr(r, 'timed_out', False):
-            return []
+            return None
         if not r.code:
             with contextlib.suppress(Exception):
                 return list(json.loads(r.out).get('subtasks') or [])
     try:
         return list((tracker.get_task(parent) or {}).get('subtasks') or [])
     except Exception:
-        return []
+        return None
 
 
 format_doc = markdown.format_doc   # Format-KitDoc as tracker.hook('format_doc') (add_ask_bug: tracker bug, pokey QA bugs)

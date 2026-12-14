@@ -9,8 +9,8 @@ Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Br
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L25-43 helpers · L46-162 context · L165-291 workflows · L294-408 board · L411-507 status · L510-630 tracker ·
-  L633-747 QA · L750-790 decisions · L793-846 retro · L849-883 anomalies · L886-1037 sweep · L1040-1077 server ·
-  L1080-1202 heartbeat
+  L633-751 QA · L754-794 decisions · L797-850 retro · L853-887 anomalies · L890-1041 sweep · L1044-1081 server ·
+  L1084-1206 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -644,12 +644,6 @@ def sec_qa_bugs(sw):
             sw.flag('WATCH', f'QA bug tasks: parents not read: {e}', 'Look at qa-parents.json (cache) and the QA runs; supervise asks again next round.')
             qb = {}
     recent, parents = list(qb.get('recent') or []), list(qb.get('parents') or [])
-    if parents:
-        def seen(q):
-            for p in parents:
-                if q.get(p):
-                    q[p]['seen'] = stamp(sw.now)
-        gates.update_qa_parents(seen)
     tracked = set((tracking().get('tasks') or {}).keys())
     open_runs = {}
     for qr in recent:
@@ -663,10 +657,14 @@ def sec_qa_bugs(sw):
     from _kit import tracker
     subs_of, is_bug = gates.qa_bug_subtasks, task_items.bug_task
     orch = proc.kit_entry('bossy')
+    read = []
     for par in parents:
         if not sw.within('QA bug tasks'):
             break
-        new = [s for s in subs_of(par, min(20.0, sw.left())) or [] if is_bug(s) and tracker.status_is(s.get('status'), 'open') and s.get('id') not in tracked]
+        subs = subs_of(par, min(20.0, sw.left()))
+        if subs is not None:
+            read.append(par)
+        new = [s for s in subs or [] if is_bug(s) and tracker.status_is(s.get('status'), 'open') and s.get('id') not in tracked]
         if not new:
             continue
         lst = '; '.join(f"{s.get('id')} {str(s.get('name'))[:70]}" for s in new)
@@ -676,6 +674,12 @@ def sec_qa_bugs(sw):
     for v in (qb.get('views') or {}).values():   # cut short: no view outlives the sweep
         if v and v['p'].poll() is None:
             proc.kill_tree(v['p'].pid)
+    if read:   # a parent not read is asked again next sweep
+        def seen(q):
+            for p in read:
+                if q.get(p):
+                    q[p]['seen'] = stamp(sw.now)
+        gates.update_qa_parents(seen)
 
 
 def route_failed(sw, ids, route=None):
