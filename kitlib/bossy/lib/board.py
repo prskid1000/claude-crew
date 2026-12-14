@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17-382 helpers · L385-590 check · L593-636 verbs"""
+Sections: L17-382 helpers · L385-590 check · L593-637 verbs"""
 import json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -555,7 +555,7 @@ def _msg(a, d, stale):
     if not agent:   # sender: -Session, else env
         agent = (jsonio.read_json(sf) or {}).get('agent', '') if a['session'] and osp.exists(sf) else (os.environ.get('KIT_AGENT') or os.environ.get('CLAUDE_AGENT', ''))
     if not (agent and to and text):
-        print(f"usage: board msg -Agent <me> | -Session <token> -To <id> -Text '<message>' [-Kind {'|'.join(MSG_KINDS)}] [-Ref <id>]")
+        print(f"usage: board msg -Agent <me> (or -From) | -Session <token> -To <id> -Text '<message>' [-Kind {'|'.join(MSG_KINDS)}] [-Ref <id>]")
         return 2
     from crafty.lib import supervise_report, task_items
     to = task_items.resolve_agent_alias(to)
@@ -595,8 +595,9 @@ def _inbox(a):
 def board(action: Literal['join', 'beat', 'show', 'list', 'check', 'leave', 'msg', 'inbox', 'help'] = 'show', *, agent='', area='', items: list = None,
           worktrees: list = None, run='', contracts='', session='', status='', worktree='', resume=False, type_='', to='', text='', all_=False,
           model='', tool='', handoff='', wait: float = 1.5, force=False, kind='note', ref='', decision: Literal['', 'continue', 'handoff'] = '',
-          reason='', ctx='', subject=''):
+          reason='', ctx='', subject='', from_=''):
     """Manage agent coordination board entries, heartbeats, messages, and conflict checks."""
+    agent = agent or (from_ if action == 'msg' else '')   # msg: -From is the sender, as -Agent
     if action == 'help':
         util.emit(['  board join|beat|check|leave|show|msg|inbox -Agent -Run [-Subject <words>: the run label] [-Claims] [-Session] [-Tool] [-Kind] [-Ref]   agent board, messages;',
                    '    check -Decision continue|handoff -Reason <why> -Ctx <key>: answers a CONTEXT-CHECK (board beat, the Claude Code hook)'])
