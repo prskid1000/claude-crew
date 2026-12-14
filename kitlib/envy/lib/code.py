@@ -1,6 +1,6 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L12-26 base · L29-115 helpers · L118-152 code · L155-157 migrations · L160-488 migration tool · L491-759 shared builds"""
+Sections: L12-26 base · L29-115 helpers · L118-158 code · L161-163 migrations · L166-494 migration tool · L497-765 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
@@ -150,6 +150,12 @@ def has_migrations(checkout, target, sha, base=''):
     if r.code:
         return True
     return any(re.search(_MIG_FILE_RE, f, re.I) or re.search(config.MIG_PATTERN, f, re.I) for f in _lines(r.out))
+
+
+def release_migrates(r, old, new, layers):
+    """Does a release of env repo r bring migrations: a layer with some, or a target that moved past some."""
+    return bool([l for l in layers or [] if l.get('migrations')]
+                or (old and old != new and has_migrations((r.get('cfg') or {}).get('checkout'), r.get('target'), new, base=old)))
 
 
 # ---- migrations: a layer or a target change with migrations changes the shared DB; its release mark keeps what its DDL destroys

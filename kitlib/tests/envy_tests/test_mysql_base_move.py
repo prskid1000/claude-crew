@@ -498,7 +498,7 @@ def test_down_and_restart_keep_the_db_of_a_train(monkeypatch):
         assert stopped == want, train
     stopped.clear()
     with pytest.raises(RuntimeError, match='mysql stays up: train t1'):
-        verbs._v_restart({'e': 'shop', 'services': ['mysql']})
+        verbs._v_restart({'e': 'shop', 'services': ['api', 'mysql']})
     st['train'] = {**run, 'phase': 'waiting for leases (code)'}
     assert not stopped and not state.db_hold('shop', 'mysql')
 
@@ -552,7 +552,9 @@ def test_has_migrations_compares_the_moved_target_with_the_live_sha(monkeypatch)
     from envy.lib import code
     asked = []
     monkeypatch.setattr(code, '_git', lambda d, *a: asked.append(a[-1]) or types.SimpleNamespace(code=0, out='db/changelog/1_add.xml\n'))
-    assert code.has_migrations('r', 'main', 'b1') and code.has_migrations('r', 'main', 'new', base='old')
+    r = {'cfg': {'checkout': 'r'}, 'target': 'main'}
+    assert code.has_migrations('r', 'main', 'b1') and code.release_migrates(r, 'old', 'new', [])
+    assert not code.release_migrates(r, 'new', 'new', []) and not code.release_migrates(r, None, 'new', []) and code.release_migrates(r, 'new', 'new', [{'migrations': True}])
     assert asked == ['origin/main...b1', 'old...new']
 
 

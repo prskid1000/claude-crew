@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-56 small helpers · L59-177 _kit stand-ins · L180-609 train worker · L612-801 restore and record · L804-1144 entry"""
+Sections: L17-56 small helpers · L59-177 _kit stand-ins · L180-602 train worker · L605-794 restore and record · L797-1137 entry"""
 import datetime, json, math, os, sys, time, traceback, uuid
 import os.path as osp
 
@@ -428,14 +428,7 @@ def run_train():
         for l in [l for l in cur[rn] if l.get('migrations') and key(l) not in keep_keys]:
             notes.append(f"migration layer {l.get('branch')} left {rn} : the DB keeps its changes{undo(l)}")
     rel_mark = None
-    # repos whose release brings migrations: new layers with migrations, or a target that moved past migration files
-    mig_repos = []
-    for rn in ok:
-        old = _rel_repo(st, rn).get('targetSha')
-        if [l for l in new_layers.get(rn) or [] if l.get('migrations')] or (old and old != repo_out[rn].get('targetSha')
-                                                                          and code.has_migrations((env_repos[rn].get('cfg') or {}).get('checkout'), env_repos[rn].get('target'),
-                                                                                                  repo_out[rn].get('targetSha'), base=old)):
-            mig_repos.append(rn)
+    mig_repos = [rn for rn in ok if code.release_migrates(env_repos[rn], _rel_repo(st, rn).get('targetSha'), repo_out[rn].get('targetSha'), new_layers.get(rn))]
     if mig_repos and not marks_on:
         notes.append(f"migrations in {', '.join(mig_repos)} change the shared DB: no marks (db.engine mysql / mariadb), no way back")
 

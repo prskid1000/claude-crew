@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15-42 base · L45-90 value formatting · L93-108 lane names in shown text · L111-153 process / lease / pool helpers ·
-  L156-440 verb helpers · L443-558 the verb · L561-789 verb bodies · L792-1221 service verb bodies · L1224-1244 entry verbs"""
+  L156-440 verb helpers · L443-558 the verb · L561-789 verb bodies · L792-1224 service verb bodies · L1227-1247 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -942,9 +942,12 @@ def _v_restart(p):   # down ends leases and stops dependents: this stops -Servic
     if not p['services']:
         raise RuntimeError('restart needs -Services <svc,..>')
     order = [s for s in config.env_services(e) if s['name'] in p['services'] and config.managed(s)][::-1]
+    def free(sv):
+        for why in [w for w in (state.db_hold(e, s['name']) for s in sv) if w]:
+            raise RuntimeError(why)
+    free(order)   # a refusal comes before the first stop
     for s in order:
-        if state.db_hold(e, s['name']):
-            raise RuntimeError(state.db_hold(e, s['name']))
+        free([s])   # a train may have started since
         if procs.healthy(e, s):
             procs.stop_svc(e, s, 'restarted')
         art = (state.read_state(e)['services'].get(s['name']) or {}).get('artifact')
