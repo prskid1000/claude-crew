@@ -10,8 +10,8 @@ Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html t
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
 Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1050 supervise · L1053-1482 shells ·
-  L1485-2548 page · L2551-2654 release · L2657-2696 lines · L2699-2866 cleanup · L2869-2991 launch · L2994-3266 pause ·
-  L3269-3308 origin · L3311-3608 page assets
+  L1485-2542 page · L2545-2648 release · L2651-2690 lines · L2693-2860 cleanup · L2863-2985 launch · L2988-3260 pause ·
+  L3263-3302 origin · L3305-3606 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -1723,7 +1723,7 @@ def _try(errs, name, fn, default=None):
 def write_supervise_html(d, sweep_lines, nxt, flags=None):
     """Render and write `supervise-report.json` and changed section files on the heavy tier; return page path or '' with WATCH on error."""
     try:
-        from bossy.lib import dash_live, os_timer, outcomes, practice, session_history, settings_edit, supervise_stats, testplan, usage as usage_mod
+        from bossy.lib import dash_live, os_timer, outcomes, session_history, settings_edit, supervise_stats, testplan, usage as usage_mod
         from crafty.lib import wt_pool
         rk ={'ACT': 0, 'WATCH': 1, 'INFO': 2}
         at = d['at']
@@ -1779,7 +1779,6 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
         st['waits'] = _try(None, 'waits', lambda: supervise_stats.lease_waits(at_n, stats_from=sf_n))
         st['qa'] = _try(None, 'qa', lambda: outcomes.qa_days(at, stats_from=stats_from))
         st['plan'] = _try(None, 'plan', lambda: testplan.plan_days(at))
-        st['practice'] = _try(serr, 'practice', practice.board, [])   # Rules vs practice (plan P4)
         st['cpu'] = _try(serr, 'cpu', lambda: supervise_stats.update_cpu_stats(pst.get('cpu'), at, list(d.get('shells') or []), list(d.get('resources') or [])), pst.get('cpu'))
 
         def writes():
@@ -2232,9 +2231,9 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
                     f"<span class=sup-id><i class=sup-dot aria-hidden=true></i><span translate=no>supervising: <b>{e(nm)}</b></span></span>{mode}"
                     f"<span class=sup-kv><span><span class=sup-k>started</span> <span class=sup-v>{when(sup.get('started'))}</span></span>"
                     f"<span><span class=sup-k>beat</span> <span class=sup-v>{when(sup.get('beat'))}</span></span>{ram}</span></div>")
-    sx_p, tun_body, tun_copy, prac = {'json': None, 'keys': None}, '', '', [r for r in _l(st.get('practice')) if isinstance(r, dict)]
-    if want('tuning') or want('head'):
-        tun_body, set_body, tun_copy, sx_p, n_lrn, n_keys = _tuning_html(h, st)
+    sx_p = {}
+    if want('settings') or want('head'):
+        set_body, set_copy, sx_p, n_keys = _settings_html(h, st)
     css = PAGE_CSS + ss.STATS_CSS
     fav = f"<link rel=icon href='data:image/svg+xml,{urllib.parse.quote(mark, safe='-_.~')}'>" if mark else ''
     title = f"Supervisor {at.strftime('%H:%M')}" + (f' · {n_act} ACT' if n_act else '')
@@ -2244,7 +2243,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     head_sec = (f"<div class=meta><span id=age class=chip title='Last sweep {at.strftime('%Y-%m-%d %H:%M')} (times: UTC{io[-6:]})' data-at='{io}' data-next='{e(next_min)}'></span>"
                 f"<span id=nx title='{e(j.get('next'))}' data-due='{due_at}' data-dn='{e(due_min)}' data-tail='{e(nx_tail)}'>next {due_at}</span>"
                 f"<span id=lvs class=chip data-rs='{rnd(num(ss.param('dashboard.keepAliveSec')))}' hidden></span></div>"
-                f"<nav class=jl aria-label='Sections'>{''.join(f'<a href={chr(39)}#sec-{a}{chr(39)}>{b}</a>' for a, b in (('flags', 'Flags'), ('runs', 'Runs'), ('machine', 'Machine'), ('trends', 'Performance'), ('tuning', 'Tuning'), ('settings', 'Settings')))}"
+                f"<nav class=jl aria-label='Sections'>{''.join(f'<a href={chr(39)}#sec-{a}{chr(39)}>{b}</a>' for a, b in (('flags', 'Flags'), ('runs', 'Runs'), ('machine', 'Machine'), ('trends', 'Performance'), ('settings', 'Settings')))}"
                 f"<span class='chip lv ACT'>{n_act} ACT</span><span class='chip lv WATCH'>{n_watch} WATCH</span></nav><span id=kc-title hidden>{e(title)}</span>{ps(sx_p.get('keys'))}")
     tbar = ("<div class=sp></div>"
             "<div class=tb><input id=q type=search placeholder='Filter  ( / )' aria-label='Filter the page'><button id=ar class=ib type=button aria-pressed=true aria-label='Auto-refresh on each new sweep' title='Auto-refresh on each new sweep'>"
@@ -2300,14 +2299,10 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
         secs['machine'] = section('machine', 'Machine and resources', '', ps(machine_html), extra=as_of)
     if want('trends'):
         secs['trends'] = section('trends', 'Performance', '', ps(trends), extra=as_of)
-    if want('tuning'):
-        chip = lambda s: {'h': f"<span class='chip {'lv WATCH' if s in ('differs', 'drifted', 'proposed') else 'ok' if s in ('agrees', 'applied') else 's-fin'}'>{e(s)}</span>"}
-        p_rows = [[ps(r.get('rule')), ps(r.get('practice')), chip(ps(r.get('state')))] for r in prac]
-        secs['tuning'] = (section('tuning', 'Tuning', n_lrn, ps(tun_body), extra=as_of)   # one section file: Settings and Rules vs practice ride with Tuning
-                          + section('settings', 'Settings', n_keys, ps(set_body), extra=tun_copy + as_of)
-                          + (section('practice', 'Rules vs practice', len(prac), h.table(['~rule', 'practice', 'state'], p_rows), extra=as_of) if prac else ''))
+    if want('settings'):
+        secs['settings'] = section('settings', 'Settings', n_keys, ps(set_body), extra=set_copy + as_of)
     secs = {k: ss.label_case(v) for k, v in secs.items()}
-    lay = ss.label_case(f'{brand}<!--kc:head-->{tbar}<main class=wrap><!--kc:flags--><!--kc:runs--><!--kc:machine--><!--kc:trends--><!--kc:tuning-->'
+    lay = ss.label_case(f'{brand}<!--kc:head-->{tbar}<main class=wrap><!--kc:flags--><!--kc:runs--><!--kc:machine--><!--kc:trends--><!--kc:settings-->'
                         + '<p id=nm class=empty hidden>No match.</p></main>')
     top = (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{'Supervisor' if parts else e(title)}</title>{fav}<style>{css}</style>"
            "<script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body>")
@@ -2315,15 +2310,16 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     tail = f'<script>{PAGE_JS}</script><script>{ss.STATS_JS}</script><script>{pop_js}</script><script>{dl.live_js()}</script><script>{ps(edit_js)}</script></body></html>'
     if not parts:
         return top + re.sub(r'<!--kc:(\w+)-->', lambda m: ps(secs.get(m.group(1))), lay) + tail
-    names = ['head', 'flags', 'runs', 'machine', 'trends', 'tuning']   # the shell: each section's file by a script tag, then the layout
+    names = ['head', 'flags', 'runs', 'machine', 'trends', 'settings']   # the shell: each section's file by a script tag, then the layout
     shell = (top + "<noscript>This page needs JavaScript.</noscript><script>window.KC_SEC={};KC_T0=Date.now();function kcSec(n,h,t){KC_SEC[n]=[h,t||[]]}</script>"
              + ''.join(f"<script src='/supervise-data/{n}.js'></script>" for n in names) + f'<script>{dl.boot_js(lay)}</script>' + tail)
     return {'shell': shell, 'secs': secs, 'names': names}
 
 
-def _tuning_html(h, st):
-    """Build the Tuning body (the learner's changes) and the Settings body (Changed key · day + tiles of the board's keys), TSV button,
-    settings_edit header parts -> `(tuning_html, settings_html, copy_btn, sx_p, n_learned, n_keys)`."""
+def _settings_html(h, st):
+    """The Settings body (a tile per key group; a changed one's tooltip = its 7-day table), TSV button, settings_edit header parts
+    -> `(settings_html, copy_btn, sx_p, n_keys)`. "Changed" has one meaning (owner 2026-12-14): a value (key + scope) with a line in the
+    change log in the table's 7 days; badge, pill, filter and table all count these."""
     from bossy.lib import supervise_stats as ss
     from bossy.lib.usage import legend
     e, ps, at, fold, dt, num = h.e, ss.ps, h.at, h.fold, ss.dt, ss.num
@@ -2347,6 +2343,12 @@ def _tuning_html(h, st):
             return 'default'
         return s + (f' ({note})' if note else '')
     from bossy.lib import settings_edit
+    pd = {(ps(p['key']), ps(p.get('ctx'))): p for p in _l(st.get('paramDays')) if p.get('key') and p.get('last')}
+    sx_all = [r for r in (st.get('setx') or {}).get('rows') or [] if r]
+    par = {ps(r.get('k')): ps(r['p']) for r in sx_all if r.get('p')}   # a map entry counts as its map's key
+    pd_keys = {par.get(k, k) for k, _ in pd}
+    for r in sx_all:   # the week chip: the same changes, the same 7 days
+        r['s'] = [s for s in r.get('s') or [] if s != 'week'] + (['week'] if ps(r.get('k')) in pd_keys else [])
     sx_p = settings_edit.edit_parts(st.get('setx'), e, prm)
     sx_r, sx_f, sx_ly, prm_k = sx_p.get('rows') or {}, sx_p.get('f'), sx_p.get('ly'), sx_p.get('prmK') or {}
     prm_e = {}
@@ -2367,10 +2369,9 @@ def _tuning_html(h, st):
             chg_at = paths.kit_stamp('stored', dt(p.get('changed'))) if dt(p.get('changed')) else ''
         except Exception:
             chg_at = ''
-        c7 = bool(dt(p.get('changed')) and dt(p.get('changed')) >= at - datetime.timedelta(days=num(ss.param('supervise.statsDays'))))
         src = pe or p1 or {}
-        tun.append({'key': key, 'ctx': '' if top else ctx, 'ent': ps(pe.get('e')) if pe else None, 'ek': ps(pe.get('k')) if pe else None, 'val': tv(p.get('value')), 'dflt': tv(p.get('default')),
-                    'src': s1, 'chg': hm(p.get('changed')), 'chgAt': chg_at, 'c7': c7, 'why': ps(p.get('why')), 'f': _sx_call(sx_f, pe or p1),
+        tun.append({'key': key, 'ctx': '' if top else ctx, 'ent': ps(pe.get('e')) if pe else None, 'ek': ps(pe.get('k')) if pe else None, 'raw': p.get('value'), 'val': tv(p.get('value')), 'dflt': tv(p.get('default')),
+                    'src': s1, 'chg': hm(p.get('changed')), 'chgAt': chg_at, 'why': ps(p.get('why')), 'f': _sx_call(sx_f, pe or p1),
                     'ed': bool((top and p1 and not p1.get('lk')) or (pe and not pe.get('lk'))), 'lk': ps(src.get('lk')), 'ly': _sx_call(sx_ly, pe or p1), 'ds': ps(src.get('ds')), 'lr': ps(src.get('lr')),
                     'ln': 'learning: collecting' if top and p1 and p1.get('rule') and re.match('^default', ps(p.get('source')), re.I) else None})
     if sx_r:
@@ -2382,11 +2383,18 @@ def _tuning_html(h, st):
             has_src = isinstance(sv, dict) and 'source' in sv
             tun.append({'key': sk, 'ctx': '', 'val': tv(sv.get('value') if has_src else sv), 'dflt': tv(sv.get('default')) if has_src else '',
                         'src': t_src(ps(sv.get('source')), '', sv.get('default')) if has_src else '', 'chg': '', 'why': ''})
-    learned = [r for r in tun if r.get('c7') and r.get('src', '').lower().startswith(('learned', 'shadow'))]   # the Tuning table: the learner's own changes
-    tun = [r for r in tun if board_shown(sx_r.get(r['key']))]   # a group left with no key gets no tile (_group below)
+    cid = lambda r: (r['key'], r['ctx']) if r.get('ctx') else (r.get('ek') or r['key'], '')   # a row's change: key + scope, a map entry by its own key
+    for r in [r for r in tun if r.get('ctx') and (r.get('ek'), '') in pd]:   # a scope set by hand (logged as its map entry): the learned row's own change, once
+        a, b = pd.pop((r['ek'], '')), pd.get(cid(r))
+        pd[cid(r)] = a if not b else {**max(a, b, key=lambda p: ps(p['last'])), 'days': [x or y for x, y in zip(a.get('days') or [None] * 7, b.get('days') or [None] * 7)]}
+    for k, c in sorted(set(pd) - {cid(r) for r in tun}):   # a changed value no row holds (a scope gone since)
+        tun.append({'key': k, 'ctx': c, 'raw': pd[(k, c)].get('cur'), 'val': tv(pd[(k, c)].get('cur')), 'dflt': '', 'src': '', 'chg': hm(pd[(k, c)]['last']), 'why': ps(pd[(k, c)].get('why')), 'f': _sx_call(sx_f, sx_r.get(k))})
+    for r in tun:
+        r['c7'] = cid(r) in pd
+        r['f'] = ' '.join([t for t in ps(r.get('f')).split() if t != 's:week'] + (['s:week'] if r['c7'] else []))
+    tun = [r for r in tun if r['c7'] or board_shown(sx_r.get(r['key']))]   # a kit-tuned key is off the board except its values that changed; a group left with no key gets no tile
     is_num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
     pv = lambda v: 'default' if v is None or ps(v) == '' else ss.fnum(v, '0.##') if is_num(v) else tv(v)
-    pvc = lambda v: ss.compact_num(v) if is_num(v) and abs(v) >= 1e4 else pv(v)   # a cell: 154k (the tooltip keeps the full value)
 
     def p_scope(c):
         out = []
@@ -2394,37 +2402,29 @@ def _tuning_html(h, st):
             pp = [x for x in re.split(r'[\\/]', part) if x]
             out.append('/'.join(pp[-2:]) if len(pp) > 2 else '/'.join(pp))
         return ' · '.join(out)
-    pd = [p for p in _l(st.get('paramDays')) if p.get('key') and p.get('last') is not None]
-    pd_dates = [h.day_key(i) for i in range(6, -1, -1)]
-    drift = None
-    if pd:   # changed keys: a row per key + scope, the latest change first; a day cell = old->new
-        rows = []
-        for pr in pd:
-            dys = list(pr.get('days') or [])
-            ds = [dys[i] if i < len(dys) else None for i in range(7)]
-            has = lambda x: x not in (None, '')
-            sc = p_scope(ps(pr.get('ctx')))
-            full = ps(pr.get('key')) + (f" [{ps(pr.get('ctx'))}]" if ps(pr.get('ctx')) not in ('', '_') else '')
-
-            def ddir(x):
-                if not has(x):
-                    return ''
-                if x.get('t') is None or ps(x.get('t')) == '':
-                    return 'rs'
-                if is_num(x.get('f')) and is_num(x.get('t')) and float(x['t']) != float(x['f']):
-                    return 'up' if float(x['t']) > float(x['f']) else 'dn'
-                return 'ch'
-            rows.append({'n': ps(pr.get('key')).split('.')[-1] + (f' · {sc}' if sc else ''), 'id': True,
-                         'title': f"{full} = {pv(pr.get('cur'))} · {ps(pr.get('n'))} change(s) in 7 days, last {hm(pr.get('last'))}" + (f": {ps(pr.get('why'))}" if pr.get('why') else ''),
-                         'mk': f"param-day-{ps(pr.get('key'))}-{ps(pr.get('ctx'))}", 'cls': 'pd', 'keep': True,
-                         'v': [ss.rnd(num(x.get('c'))) if has(x) else None for x in ds], 'sh': [45 if has(x) else 0 for x in ds], 't': pv(pr.get('cur')),
-                         'tx': ['' if not has(x) else '→default' if x.get('t') is None or ps(x.get('t')) == '' else f"→{pvc(x.get('t'))}" if x.get('f') is None else f"{pvc(x.get('f'))}→\u200b{pvc(x.get('t'))}" for x in ds],
-                         'dd': [ddir(x) for x in ds],
-                         'tips': ['no change' if not has(x) else f"{pv(x.get('f'))} → {pv(x.get('t'))}" + (f" ({ps(x.get('c'))} changes)" if num(x.get('c')) > 1 else '') for x in ds]})
-        drift = ss.day_heat(rows, pd_dates, 'changed key · day', 'now')
     src_k = lambda s: 'l' if s.lower().startswith('learned') else 's' if s.lower().startswith('shadow') else 'c' if s.lower().startswith('local') else 'd' if s.lower() in ('', 'default') else 'o'
     src_w = {'l': 'learned', 's': 'shadow', 'c': 'local', 'd': 'default'}
-    pd_last = {f"{ps(pr.get('key'))}|{'' if ps(pr.get('ctx')) in ('', '_') else ps(pr.get('ctx'))}".lower(): f"{pv(pr.get('lf'))} → {pv(pr.get('cur'))}" for pr in pd}
+
+    def short(v):   # a tooltip cell: 81k; the group's open table keeps the full value
+        s = 'default' if v is None or ps(v) == '' else (ss.compact_num(v) if abs(v) >= 1e3 else ss.fnum(v, '0.##')) if is_num(v) else tv(v)
+        return s if len(s) <= 18 else s[:17] + '…'
+
+    def day_cell(x):
+        f, t = x.get('f'), x.get('t')
+        d = 'rs' if t in (None, '') else ('up' if t > f else 'dn') if is_num(f) and is_num(t) and t != f else 'ch'
+        a, b = (pv(f), pv(t)) if is_num(f) and is_num(t) and short(f) == short(t) else (short(f), short(t))
+        return f"<td data-d={d}>{'' if f is None else e(a)}→\u200b{e(b)}{f' <small>×{num(x.get(chr(99))):g}</small>' if num(x.get('c')) > 1 else ''}</td>"
+
+    def tip7(gid, gname, rows):   # the group's 7-day table, shown by its tile (page JS: data-tip=#tt-<id>); head row and legend: template tt7, once
+        rows = sorted(rows, key=lambda r: ps(pd[cid(r)]['last']), reverse=True)
+        top = [r for r in rows if pd[cid(r)].get('days')]
+        name = lambda r: cid(r)[0].removeprefix(f'{gname}.') + (f" · {p_scope(r['ctx'])}" if r.get('ctx') else '')
+        trs = ''.join(f"<tr><td>{e(name(r))}</td>{''.join(day_cell(x) if x else '<td></td>' for x in pd[cid(r)]['days'])}<td>{e(short(r.get('raw')))}</td></tr>" for r in top)
+        return (f"<template id=tt-{gid}><div class=tp-pt><b>{e(ss.format_label(gname, humanize=True))}</b><span>{len(rows)} value{'' if len(rows) == 1 else 's'} changed in 7 days</span></div>"
+                f"<table><tbody>{trs}</tbody></table><div class=tp-pmo data-n={len(rows)}{'' if len(rows) > len(top) else ' hidden'}>+{len(rows) - len(top)} more</div></template>")
+    days7 = [(at - datetime.timedelta(days=i)).strftime('%a %d') if i else 'Today' for i in range(6, -1, -1)]
+    tip_head = (f"<template id=tt7><table><thead><tr><th>Key · scope</th>{''.join(f'<th>{d}</th>' for d in days7)}<th>Now</th></tr></thead></table>"
+                "<div class=tp-ph><i class='lgk pu'></i>Up <i class='lgk pw'></i>Down · dashed = first value, text or reset to default</div></template>") if pd else ''
 
     def ctx_p(c):   # a scope 'kind|path' -> kind and path columns; a lone path-like scope -> path
         if not c:
@@ -2437,11 +2437,12 @@ def _tuning_html(h, st):
     for gname, grp in sorted(ss._group(tun, lambda r: ps(r['key']).split('.')[0]), key=c7_first):
         gp = f'{gname}.'
         gid = e(re.sub(r'[^\w-]', '-', gname))
-        g7 = len(ss._uniq([r['key'] for r in grp if r.get('c7')]))
+        ch = [r for r in grp if r['c7']]
+        g7 = len(ch)
         g_n = len(ss._uniq([r['key'] for r in grp]))   # keys, not rows
         gk = ['c' if src_k(ps(r.get('src'))) == 'o' else src_k(ps(r.get('src'))) for r in grp]   # pinned / env: counted as local
         g_mix = [{'k': k, 'l': src_w[k], 'n': gk.count(k)} for k in ('l', 's', 'c', 'd')]
-        g_say = f"{gname}: {g_n} key{'' if g_n == 1 else 's'}, {f'{g7} changed this week' if g7 else 'none changed this week'}, {', '.join(f'{x[chr(110)]} {x[chr(108)]}' for x in g_mix if x['n'])}"
+        g_say = f"{gname}: {g_n} key{'' if g_n == 1 else 's'}, {f'{g7} value' + ('' if g7 == 1 else 's') + ' changed in 7 days' if g7 else 'none changed in 7 days'}, {', '.join(f'{x[chr(110)]} {x[chr(108)]}' for x in g_mix if x['n'])}"
         g_bar = f"<span class=tgx aria-hidden=true>{''.join(f'<i class=p{x[chr(107)]} style={chr(39)}flex-grow:{x[chr(110)]}{chr(39)}></i>' for x in g_mix if x['n'])}</span>"
         cp_of = lambda r: [ps(r.get('ent')), ''] if r.get('ent') else ctx_p(ps(r.get('ctx')))
         cps = [cp_of(r) for r in grp]
@@ -2454,45 +2455,38 @@ def _tuning_html(h, st):
         for r in rows_g:
             sk = src_k(ps(r.get('src')))
             cp = cp_of(r)
-            ft = pd_last.get(f"{ps(r['key'])}|{ps(r.get('ctx'))}".lower())
+            ft = f"{pv(pd[cid(r)].get('lf'))} → {pv(pd[cid(r)].get('cur'))}" if r['c7'] else ''
             sl = r['ly'] if r.get('ly') and sk in ('c', 'o') else src_w.get(sk) or re.split(r'[\s(]', ps(r.get('src')))[0]
             kk = r.get('ek') or r['key']
             trs.append(f"<tr class='f{' c7' if r.get('c7') else ''}{' thd' if r.get('hd') else ''}' data-k='{e(kk)}'{f' data-f={chr(39)}{e(r.get(chr(102)))}{chr(39)}' if r.get('f') else ''}"
-                       f"{f' data-ln={chr(39)}{e(r.get(chr(108) + chr(110)))}{chr(39)}' if r.get('ln') else ''}><td class=tk data-s='{e(r['key'])}' title='{e(ps(kk) + (f' · {ps(r.get(chr(119) + chr(104) + chr(121)))}' if r.get('why') else ''))}'>"
-                       f"{'<i class=cmk aria-hidden=true></i>' if r.get('c7') else ''}{e(r['key'][len(gp):] if ps(r['key']).startswith(gp) else r['key'])}</td>"
+                       f"{f' data-ln={chr(39)}{e(r.get(chr(108) + chr(110)))}{chr(39)}' if r.get('ln') else ''}><td class=tk{f' data-s={chr(39)}{e(r[chr(107) + chr(101) + chr(121)])}{chr(39)}' if kk != r['key'] else ''} title='{e(ps(kk) + (f' · {ps(r.get(chr(119) + chr(104) + chr(121)))}' if r.get('why') else ''))}'>"
+                       f"{e(r['key'][len(gp):] if ps(r['key']).startswith(gp) else r['key'])}</td>"
                        f"<td class=tds>{e(r.get('ds'))}</td><td class=tds>{e(r.get('lr'))}</td>"
                        + (f'<td class=pth>{e(cp[0])}</td>' if has_k else '') + (f"<td class=pth{f' title={chr(39)}{e(cp[1])}{chr(39)}' if cp[1] else ''}>{e(cp[1])}</td>" if has_p else '')
                        + f"<td class='tv{' tve' if r.get('ed') else ''}'{' tabindex=0' if r.get('ed') else (f' title={chr(39)}' + e('read-only: ' + ps(r.get('lk'))) + chr(39)) if r.get('lk') else ''}>"
                        f"{'<i class=slk aria-hidden=true></i>' if r.get('lk') else ''}{e(r.get('val'))}</td><td class=tv>{e(r.get('dflt'))}</td>"
-                       + ('<td></td>' if r.get('hd') else f"<td title='{e(r.get('src') or 'default')}'><i class='lgk p{'c' if sk == 'o' else sk}'></i>{e(sl)}</td>")
+                       + ('<td></td>' if r.get('hd') else f"<td{'' if (r.get('src') or 'default') == sl else f' title={chr(39)}{e(r[chr(115) + chr(114) + chr(99)])}{chr(39)}'}><i class='lgk p{'c' if sk == 'o' else sk}'></i>{e(sl)}</td>")
                        + f"<td{f' data-s={chr(39)}{e(r.get(chr(99) + chr(104) + chr(103) + chr(65) + chr(116)))}{chr(39)}' if r.get('chgAt') else ''}>{e(ps(r.get('chg')) + (f' · {ft}' if ft else '')) if r.get('chg') else ''}</td></tr>")
         cols = ['key|11%', 'what it does|21%', "how it's learned|21%"] + (['scope|7%'] if has_k else []) + (['path|auto'] if has_p else []) + ['value|9%', 'default|8%', 'source|7%', f"changed · from → to|{'10%' if has_p else 'auto'}"]
         tbl = (f"<div class=tw><table class=tkt><colgroup>{''.join(f'<col style={chr(39)}width:{c.split(chr(124))[1]}{chr(39)}>' for c in cols)}</colgroup><thead><tr>"
                f"{''.join(f'<th aria-sort=none><button type=button class=tks>{e(c.split(chr(124))[0])}</button></th>' for c in cols)}</tr></thead><tbody>{''.join(trs)}</tbody></table></div>")
         bdg = f'<span class=bdg>{g7} changed</span>' if g7 else ''
-        tun_g.append(f"<button type=button class='tgb{' c7g' if g7 else ''}' id=tg-{gid} aria-expanded=false aria-controls=tp-{gid} aria-label='{e(g_say)}'><span class=tgh><span class=tgn title='{e(gname)}'>{e(gname)}</span><small>{g_n}</small></span>"
+        tun_g.append(f"<button type=button class='tgb{' c7g' if g7 else ''}' id=tg-{gid} aria-expanded=false aria-controls=tp-{gid} aria-label='{e(g_say)}'{f' data-tip=#tt-{gid}' if g7 else ''}><span class=tgh><span class=tgn{'' if g7 else f' title={chr(39)}{e(gname)}{chr(39)}'}>{e(gname)}</span><small>{g_n}</small></span>"
                      f"<span class=tgm>{bdg}</span>{g_bar}</button>"
                      f"<section class='tgp f{' c7g' if g7 else ''}' id=tp-{gid} data-t=tg-{gid} aria-label='{e(gname)} keys'><div class=tph><b>{e(ss.format_label(gname, humanize=True))}</b><small>{g_n} key{'' if g_n == 1 else 's'}</small>{bdg}"
-                     f"<button type=button class=tpx aria-label='Close {e(gname)}' title='Close (Esc)'>×</button></div>{tbl}</section>")
+                     f"<button type=button class=tpx aria-label='Close {e(gname)}' title='Close (Esc)'>×</button></div>{tbl}</section>{tip7(gid, gname, ch) if g7 else ''}")
     n_keys = len(ss._uniq([r['key'] for r in tun]))
-    n_c7 = len(ss._uniq([r['key'] for r in tun if r.get('c7')]))
+    n_c7 = len([r for r in tun if r['c7']])
     tg_bar = ("<div class=tgc><input id=tgq type=search placeholder='Search keys' aria-label='Search settings keys'><button type=button class=tgk data-tga=ch aria-pressed=false>Changed only</button>"
               "<button type=button class=tgk data-tga=all aria-pressed=false>Expand all</button><button type=button class=tgk data-tga=none>Collapse all</button>"
-              + (f'<span class=tgst><span class=pill>{n_keys} keys</span><span class=pill>{n_c7} changed this week</span></span>' if tun else '') + '</div>')
-    t_leg = legend("bar: <i class='lgk pl'></i>learned <i class='lgk ps'></i>shadow <i class='lgk pc'></i>local <i class='lgk pd'></i>default · <span class=bdg>n changed</span> = in 7 days",
-                   'a tile = a key group; its bar = the share of its keys from each source (shadow = proposed, not applied; local = set in config or pinned) · tap a tile or press Enter: its keys open under its row; '
+              + (f'<span class=tgst><span class=pill>{n_keys} keys</span><span class=pill title="a value = a key, or one scope of it (a role, a repo)">{n_c7} value{"" if n_c7 == 1 else "s"} of {len(pd_keys)} key{"" if len(pd_keys) == 1 else "s"} changed in 7 days</span></span>' if tun else '') + '</div>')
+    t_leg = legend("bar: <i class='lgk pl'></i>learned <i class='lgk ps'></i>shadow <i class='lgk pc'></i>local <i class='lgk pd'></i>default · <span class=bdg>n changed</span> = values changed in 7 days",
+                   'a tile = a key group; its bar = the share of its keys from each source (shadow = proposed, not applied; local = set in config or pinned) · a changed value = a key or one scope of it (a role, a repo): point at or focus its tile for the 7-day table · tap a tile or press Enter: its keys open under its row; '
                    'again or Esc closes · Expand all = every group as a list · tap a table header to sort · chips filter')
     t_tsv = "key\twhat it does\thow it's learned\tscope\tpath\tvalue\tdefault\tsource\tchanged · from → to\twhy"   # header only: the page JS reads the rows from the tables
     t_copy = f"<button type=button class='chip tsv' data-tsv='{e(t_tsv)}' title='the {len(tun)} rows as tab-separated text'>copy as TSV</button>"
-    t_set = fold('set-keys', 'Keys', '' if tun else 0, f"{tg_bar}{ps(sx_p.get('chips'))}{ps(sx_p.get('note'))}<div class=tgs data-mk=params-now>{''.join(tun_g)}</div>{t_leg}", cls='sub')
-    pdh = ''
-    if drift:
-        pdh = fold('param-day', 'Changed key · day', len(pd), f"<div class=pdk data-mk=param-day>{drift}</div>" + legend("<i class='lgk pu'></i>up <i class='lgk pw'></i>down · →default = reset",
-                                                                                                                             'now = the value today · hover a row for the full key, scope and why'), cls='sub')
-    lrn = sorted(learned, key=lambda r: ps(r.get('chgAt')), reverse=True)
-    t_lrn = h.table(['key', 'from → to', 'when', '~why'], [[ps(r['key']) + (f" [{ps(r['ctx'])}]" if r.get('ctx') else ''),
-                                                           pd_last.get(f"{ps(r['key'])}|{ps(r.get('ctx'))}".lower()) or f"→ {ps(r.get('val'))}", ps(r.get('chg')), ps(r.get('why'))] for r in lrn])
-    return t_lrn, pdh + t_set, t_copy, sx_p, len(lrn), n_keys
+    t_set = fold('set-keys', 'Keys', '' if tun else 0, f"{tg_bar}{ps(sx_p.get('chips'))}{ps(sx_p.get('note'))}<div class=tgs data-mk=params-now>{''.join(tun_g)}</div>{tip_head}{t_leg}", cls='sub')
+    return t_set, t_copy, sx_p, n_keys
 
 
 def board_shown(row):
@@ -2530,7 +2524,7 @@ def merge_folds(inner):
 
 
 def _params_rows():
-    """The Tuning rows: param show -Json, source = approved | state (· config source)."""
+    """The learned params' rows: param show -Json, source = approved | state (· config source)."""
     from _kit import params
     apv = (params.read_params() or {}).get('approved') or {}
     from bossy.lib import outcomes
@@ -3337,7 +3331,11 @@ PAGE_CSS = (
     '#tip .tp-pn i{flex:none;width:14px;height:14px;border-radius:50%;font:700 10px/14px sans-serif;text-align:center;font-style:normal;color:var(--pop);background:var(--watch)}'
     '#tip .tp-pn i.tp-in{background:var(--slate)}#tip dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:1px 10px;margin:0}#tip dt{color:var(--mt)}#tip dd{margin:0}'
     '.gs[tabindex]:focus-visible,.gc[tabindex]:focus-visible,.kst[tabindex]:focus-visible{outline:2px solid var(--sage);outline-offset:2px;border-radius:4px}.gs>.tp-kf{outline:2px solid var(--fg);'
-    'outline-offset:-2px}#tip.wide{width:min(400px,calc(100vw - 16px))}.gs .tp-nf{font-size:0!important}body{margin:0;background:var(--bg);color:var(--fg);'
+    'outline-offset:-2px}#tip.wide{width:min(400px,calc(100vw - 16px))}.gs .tp-nf{font-size:0!important}'
+    '#tip.tt{max-width:calc(100vw - 16px)}#tip.tt table{border-collapse:separate;border-spacing:2px}#tip.tt th{white-space:nowrap}#tip.tt td:is(:first-child,:last-child){font-weight:600}'
+    '#tip.tt :is(th+th,td+td){text-align:right}#tip.tt td+td{border-radius:3px}#tip.tt td small{font-weight:400}@media(min-width:700px){#tip.tt td:first-child{min-width:170px}}'
+    '@media(max-width:699px){#tip.tt thead,#tip.tt td:empty{display:none}#tip.tt tr{display:flex;flex-wrap:wrap;gap:2px 4px;padding:3px 0}#tip.tt td:first-child{flex:1 0 100%;overflow-wrap:anywhere}'
+    '#tip.tt td[data-h]::before{content:attr(data-h) " ";font-weight:400}}body{margin:0;background:var(--bg);color:var(--fg);'
     'font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Inter",sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}b{font-weight:600}.m,.sm{color:var(--mt)}'
     '.sm{font-size:11.5px;margin-top:2px}h3{font-size:11.5px;font-weight:600;color:var(--mt);text-transform:uppercase;letter-spacing:.06em;margin:12px 0 6px}header.top{position:sticky;top:0;z-index:5;'
     'display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:6px 20px;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--ln)}'
@@ -3585,7 +3583,7 @@ PAGE_JS = (
     "function ap(){var lq=!!bx.value||fon();g.classList.toggle('ch',!!ts.ch);g.classList.toggle('all',!!ts.all||lq);g.querySelectorAll('.tgb').forEach(function(b){var on=!ts.all&&!lq&&b.id==ts.op;"
     "b.setAttribute('aria-expanded',on);d.getElementById(b.getAttribute('aria-controls')).classList.toggle('on',on)});d.querySelectorAll('[data-tga]').forEach(function(b){var k=b.dataset.tga;"
     "if(k!='none')b.setAttribute('aria-pressed',!!ts[k])});ca()}function sq(){var v=bx.value.toLowerCase();S.setItem('kc-tgq',bx.value);g.querySelectorAll('.tgp').forEach(function(p){var n=0;"
-    "p.querySelectorAll('tbody tr[data-k]').forEach(function(r){var o=(!!v&&(r.dataset.k+' '+r.cells[0].dataset.s+' '+r.textContent).toLowerCase().indexOf(v)<0)||!fok(r);r.classList.toggle('sx',o);if(!o)n++});p.classList.toggle('sx',!n)});ap()}"
+    "p.querySelectorAll('tbody tr[data-k]').forEach(function(r){var o=(!!v&&(r.dataset.k+' '+(r.cells[0].dataset.s||'')+' '+r.textContent).toLowerCase().indexOf(v)<0)||!fok(r);r.classList.toggle('sx',o);if(!o)n++});p.classList.toggle('sx',!n)});ap()}"
     "d.addEventListener('click',function(x){var a=x.target.closest('[data-tga]');if(a){var k=a.dataset.tga;if(k=='none'){ts.all=false;ts.op=''}else ts[k]=!ts[k];sv();ap();return}"
     "var cx=x.target.closest('[data-sfx]');if(cx){fs={};d.querySelectorAll('[data-sf]').forEach(function(b){b.setAttribute('aria-pressed',false)});cx.hidden=true;sq();return}"
     "var sf=x.target.closest('[data-sf]');if(sf){var q=sf.dataset.sf,i=q.indexOf(':'),fk=q.slice(0,i),fv=q.slice(i+1),l=fs[fk]=fs[fk]||[],j=l.indexOf(fv);if(j<0)l.push(fv);else l.splice(j,1);"
@@ -3600,7 +3598,7 @@ PAGE_JS = (
     # a header-only data-tsv: the rows come from the section's tables (the page carries each value once)
     "function tsv(b){var H=b.dataset.tsv.split('\\t'),o=[H.join('\\t')];b.closest('details').querySelectorAll('table.tkt').forEach(function(t){"
     "var h=[].map.call(t.tHead.rows[0].cells,function(c){return c.textContent.toLowerCase()});[].forEach.call(t.tBodies[0].rows,function(r){if(!r.dataset.k)return;var k=r.cells[0],w=k.title.split(' · ');"
-    "o.push(H.map(function(l,i){var j=h.indexOf(l),c;if(i==0)return k.dataset.s;if(l=='why')return w.slice(1).join(' · ');if(j<0)return '';"
+    "o.push(H.map(function(l,i){var j=h.indexOf(l),c;if(i==0)return k.dataset.s||r.dataset.k;if(l=='why')return w.slice(1).join(' · ');if(j<0)return '';"
     "c=r.cells[j].cloneNode(true);c.querySelectorAll('.sst').forEach(function(z){z.remove()});return c.textContent.trim().replace(/\\s+/g,' ')}).join('\\t'))})});"
     "return o.join('\\n')}d.querySelectorAll('[data-tsv]').forEach(function(b){b.onclick=function(x){x.preventDefault();x.stopPropagation();"
     "navigator.clipboard.writeText(b.dataset.tsv.indexOf('\\n')<0?tsv(b):b.dataset.tsv).then(function(){b.textContent='copied'})}});var sp=JSON.parse(S.getItem('kc-sp')||'{}'),y=S.getItem('kc-y');S.removeItem('kc-sp');S.removeItem('kc-y');"

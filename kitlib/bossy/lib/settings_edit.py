@@ -1,7 +1,7 @@
 """settings_edit (core): the dashboard Settings section's edit in place (lib/settings_edit.py; owner 2026-12-01, local server 2026-12-02):
 edit_js (the page JS in settings-edit.js: a control per type under the row; a Save is a signed POST to kitbag_serve.py) and the section's rows.
 Usage: from bossy.lib import settings_edit (the dashboard renderer). Exit codes: none (functions only).
-Sections: L11-15 page js · L18-111 rows"""
+Sections: L11-15 page js · L18-112 rows"""
 import html, json, os.path as osp, re
 
 from _kit import config, jsonio, paths
@@ -19,7 +19,8 @@ def edit_js():
 FACETS = {'ly': 'level', 'a': 'audience', 'kd': 'kind', 'c': 'class', 's': 'state'}
 ORDER = {'ly': ['default', 'org', 'user', 'machine'], 'c': ['a', 'b', 'c']}
 NAMES = {'c:a': ('free', 'class a: may be turned off freely'), 'c:b': ('needs a word', 'class b: off only with its replacement, on an owner word (a decision id)'),
-         'c:c': ('fixed', 'class c: fixed, read-only here')}
+         'c:c': ('fixed', 'class c: fixed, read-only here'), 's:changed': ('set by a person', 'a person set it, at any time'),
+         's:week': ('changed in 7 days', 'keys with a value changed in 7 days; the tile badges count the values')}
 
 
 def facets(p):
@@ -80,7 +81,7 @@ def key_rows(p, skip, tv, hm):
         out.append({'key': str(r.get('p') or r.get('k')), 'ctx': '', 'ent': str(r.get('e') or ''), 'ek': str(r['k']) if r.get('p') else None, 'hd': hd,
                     'val': f"{n} entr{'y' if n == 1 else 'ies'}" if n is not None else tv(r.get('v')), 'dflt': tv(r.get('d')) if n is None else None,
                     'src': '' if hd else 'local config' if lyx else 'default', 'chg': hm(r.get('lt')), 'chgAt': paths.kit_stamp('stored', at) if at else '',
-                    'c7': 'week' in (r.get('s') or []), 'why': '', 'f': p['f'](r), 'ed': not r.get('lk') and not hd, 'lk': str(r.get('lk') or ''), 'ly': lyx,
+                    'raw': f'{n} entries' if n is not None else r.get('v'), 'why': '', 'f': p['f'](r), 'ed': not r.get('lk') and not hd, 'lk': str(r.get('lk') or ''), 'ly': lyx,
                     'ds': str(r.get('ds') or ''), 'lr': str(r.get('lr') or ''), 'ln': ''})
     return out
 

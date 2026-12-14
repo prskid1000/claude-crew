@@ -4,8 +4,8 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards / drawer / popover renderers live in supervise_resources (`write_supervise_html`).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L24-128 helpers · L131-239 gate · L242-327 waits · L330-450 cpu · L453-1332 writes (owner 2026-11-18 ·
-  L1335-1388 flags · L1391-1544 shells · L1547-1628 parity + faults · L1631-3546 cards · L3549-3831 page assets
+Sections: L24-128 helpers · L131-239 gate · L242-327 waits · L330-450 cpu · L453-1356 writes (owner 2026-11-18 ·
+  L1359-1412 flags · L1415-1568 shells · L1571-1652 parity + faults · L1655-3568 cards · L3571-3831 page assets
 """
 import datetime, html, itertools, json, os, re, sys, time
 import os.path as osp
@@ -1289,14 +1289,28 @@ def split_holder(by):
     return {'h': by0, 'b': br, 'g': gr}
 
 
+LAYERS = ('', '_', 'user', 'machine', 'org', 'kit', 'personal')   # a change line's ctx that is no scope (personal: before the level rename)
+
+
+def hide_secret(key, v):
+    """A logged value with each secret-named part as '(set)' (a whole map's change holds its entries)."""
+    from bossy.kitbag_settings import SECRET
+    if v not in (None, '') and SECRET.search(key):
+        return '(set)'
+    if isinstance(v, dict):
+        return {x: hide_secret(f'{key}.{x}', y) for x, y in v.items()}
+    return [hide_secret(key, y) for y in v] if isinstance(v, list) else v
+
+
 def param_days(now, days=7, top=16):
-    """Return recent learned parameter changes across the requested window of days."""
+    """Every value (key + scope; a layer is no scope) the change log changed in the last `days`, the latest first; the latest `top` of a key
+    group carry their days (the tile's table), the rest their last change only."""
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     frm = today - _TD(days=days - 1)
     rs = [r for r in read_jsonl(log.log_file('params-changes'))[-5000:] if r.get('key') and dt(r.get('at')) and frm <= dt(r['at']) <= now]
     groups = {}
     for r in rs:
-        groups.setdefault(f"{r['key']}|{ {'_': '', 'personal': 'user'}.get(str(r.get('ctx')), r.get('ctx'))}", []).append(r)   # personal: rows before the level rename
+        groups.setdefault(f"{r['key']}|{'' if str(r.get('ctx') or '') in LAYERS else r['ctx']}", []).append(r)
     out = []
     for k, g in groups.items():
         g.sort(key=lambda r: dt(r['at']))
@@ -1306,7 +1320,17 @@ def param_days(now, days=7, top=16):
             inn = [r for r in g if dt(r['at']).date() == (frm + _TD(days=i)).date()]
             dl.append({'f': inn[0].get('from'), 't': inn[-1].get('to'), 'c': len(inn)} if inn else None)
         out.append({'key': k0, 'ctx': c0, 'n': len(g), 'cur': g[-1].get('to'), 'lf': g[-1].get('from'), 'last': stamp(dt(g[-1]['at'])), 'why': str(g[-1].get('why') or ''), 'days': dl})
-    return sorted(out, key=lambda r: dt(r['last']), reverse=True)[:top]
+    for r in out:
+        r.update({k: hide_secret(r['key'], r[k]) for k in ('cur', 'lf')})
+        for x in [x for x in r['days'] if x]:
+            x.update({k: hide_secret(r['key'], x[k]) for k in ('f', 't')})
+    out, seen = sorted(out, key=lambda r: dt(r['last']), reverse=True), {}
+    for r in out:
+        g = r['key'].split('.')[0]
+        seen[g] = seen.get(g, 0) + 1
+        if seen[g] > top:
+            r['days'] = None
+    return out
 
 
 _ACR = {'api': 'API', 'qa': 'QA', 'ui': 'UI', 'cpu': 'CPU', 'ram': 'RAM', 'ci': 'CI', 'mr': 'MR', 'mrs': 'MRs', 'tsv': 'TSV', 'js': 'JS'}
@@ -1916,8 +1940,6 @@ def day_heat(rows, dates, what, tot_label='7 d'):
                     continue
             sh = int(num(_ix(r['sh'], i))) if r.get('sh') else (0 if v is None else heat_shade(num(v) / mx))
             c = heat_cell(sh, tx, tp, i == nd - 1 and not (r.get('quiet') and v is None))   # quiet: an idle today is not outlined
-            if r.get('dd') and ps(_ix(r['dd'], i)):
-                c = re.sub('^<i', f"<i data-d={_ix(r['dd'], i)}", c)
             if r.get('dt') and ps(_ix(r['dt'], i)):
                 c = re.sub('^<i', f"<i data-t={_ix(r['dt'], i)}", c)
             if r.get('fv') and tx and ps(_ix(r['fv'], i)):
@@ -3561,10 +3583,9 @@ STATS_CSS = (
     '.hm i.hi,.hm i>.hi{color:var(--hmt,var(--fg))}.hm.sp{height:26px}.hm.sp i{display:grid;grid-template-rows:1fr 1fr;font-size:9.5px;line-height:13px;'
     'background:linear-gradient(color-mix(in srgb,var(--slate) var(--a),var(--sf2)) 0 50%,color-mix(in srgb,var(--sage2) var(--b),var(--sf2)) 50% 100%)}.hm.sp i>span{overflow:hidden}.hm.fh{height:17px}'
     '.hm.fh i{line-height:17px}.hm.fh.l-act i{background:color-mix(in srgb,var(--act) var(--a),var(--sf2))}.hm.fh.l-watch i{background:color-mix(in srgb,var(--watch) var(--a),var(--sf2))}'
-    '.hm.fh.l-fixed i{background:color-mix(in srgb,var(--sage2) var(--a),var(--sf2))}.hm.fh.l-mr i{background:color-mix(in srgb,var(--sage) var(--a),var(--sf2))}.dyh .hm.dy.pd{height:auto;min-height:20px}'
-    '.dyh .hm.pd i{display:flex;align-items:center;justify-content:center;line-height:12px;padding:2px 1px;white-space:normal;overflow-wrap:break-word;font-size:10px}'
-    ':is(.hm.pd i[data-d=up],.lgk.pu){background:color-mix(in srgb,var(--slate) 45%,var(--sf2))}:is(.hm.pd i[data-d=dn],.lgk.pw){background:color-mix(in srgb,var(--plum) 45%,var(--sf2))}'
-    '.hm.pd i:is([data-d=rs],[data-d=ch]){background:var(--sf2);outline:1px dashed var(--mt);outline-offset:-1px}.hm.pd i[data-d=rs]{color:var(--mt)}.pdk .gc{white-space:nowrap}'
+    '.hm.fh.l-fixed i{background:color-mix(in srgb,var(--sage2) var(--a),var(--sf2))}.hm.fh.l-mr i{background:color-mix(in srgb,var(--sage) var(--a),var(--sf2))}'
+    ':is(#tip [data-d=up],.lgk.pu){background:color-mix(in srgb,var(--slate) 45%,var(--sf2))}:is(#tip [data-d=dn],.lgk.pw){background:color-mix(in srgb,var(--plum) 45%,var(--sf2))}'
+    '#tip :is([data-d=rs],[data-d=ch]){outline:1px dashed var(--mt);outline-offset:-1px}'
     '.fhm .gk.gl0>.hm.fh{height:20px}.fhm .gk.fk>.gn{padding-left:12px;font-weight:500;color:var(--mt)}.fhm .gk.l-act:not(.fk)>.gn{color:color-mix(in srgb,var(--act) 60%,var(--fg))}'
     '.fhm .gk.l-watch:not(.fk)>.gn{color:color-mix(in srgb,var(--watch) 55%,var(--fg))}.fhm .gk.l-fixed:not(.fk)>.gn{color:var(--sage2)}.gkx{grid-column:1/-1;justify-self:start;background:none;border:0;'
     'padding:2px 0;color:var(--mt);font:inherit;cursor:pointer}.gkx::before{content:"\\25B8  "}.gkx[aria-expanded=true]::before{content:"\\25BE  "}.gkx small{font-size:inherit}.gki{display:none}'
@@ -3601,13 +3622,13 @@ STATS_CSS = (
     'background:color-mix(in srgb,var(--sage2) 32%,var(--sf2));color:var(--fg)}.tgx{display:flex;gap:1px;height:5px;border-radius:2px;overflow:hidden}.tgx i{display:block;flex:0 1 0;min-width:2px}'
     '.tgx .pl,.lgk.pl{background:var(--sage2)}.tgx .ps,.lgk.ps{background:var(--plum)}.tgx .pc,.lgk.pc{background:var(--slate)}.tgx .pd,.lgk.pd{background:color-mix(in srgb,var(--mt) 40%,transparent)}'
     '.tgp{display:none;grid-column:1/-1;border:1px solid var(--sage2);border-radius:6px;background:var(--sf);padding:4px 8px 6px}.tgp.on,.tgs.all .tgp,.flq .tgs .tgp{display:block}'
-    '.tgs.all .tgb,.flq .tgs .tgb{display:none}.tgs .tgp[hidden],.tgs .tgp.sx,.tgs.ch .tgb:not(.c7g),.tgs.ch .tgp:not(.c7g),.tgs.ch tbody tr:not(.c7),.tkt tr.sx{display:none}.tph{display:flex;'
+    '.tgs.all .tgb,.flq .tgs .tgb{display:none}.tgs .tgp[hidden],.tgs .tgp.sx,.tgs.ch .tgb:not(.c7g),.tgs.ch .tgp:not(.c7g),.tgs.ch tbody tr:not(.c7),.tgs .tkt tr.sx{display:none}.tph{display:flex;'
     'align-items:center;gap:8px;margin-bottom:2px}.tph b{font-size:12.5px}.tph small{color:var(--mt)}.tpx{all:unset;margin-left:auto;cursor:pointer;padding:0 8px;border-radius:4px;font-size:15px;'
     'line-height:20px;color:var(--mt)}.tpx:hover{color:var(--fg);background:var(--sf2)}.tpx:focus-visible{outline:2px solid var(--sage)}.tgs.all .tpx,.flq .tpx{display:none}.tkt{width:100%;'
     'table-layout:fixed;font-size:11.5px}.tkt th{padding:0}.tks{all:unset;cursor:pointer;display:block;padding:2px 6px;font-weight:600}.tks:focus-visible{outline:2px solid var(--sage)}'
     '.tkt th[aria-sort=ascending] .tks::after{content:" \\25B4"}.tkt th[aria-sort=descending] .tks::after{content:" \\25BE"}.tkt td{padding:2px 6px;overflow-wrap:anywhere}'
     '.tkt td.tv{font-variant-numeric:tabular-nums;font-weight:600}.tkt td.tds{color:var(--mt);font-size:11px}.tkt tr.thd>td{border-top:1px solid var(--ln)}.tkt tr.thd td.tv{color:var(--mt);font-weight:400}'
-    '.tkt tr.c7>td:first-child{box-shadow:inset 2px 0 0 var(--sage2)}.cmk{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--sage2);margin-right:5px;vertical-align:1px}'
+    '.tkt tr.c7>td:first-child{box-shadow:inset 2px 0 0 var(--sage2)}.tkt tr.c7>td:first-child::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--sage2);margin-right:5px;vertical-align:1px}'
     '.tkt td .lgk{margin:0 5px 0 0}.tkt td.tve{cursor:pointer;border-radius:4px}.tkt td.tve:hover,.tkt td.tve:focus-visible{background:var(--sf2);outline:1px dashed var(--sage);outline-offset:-1px}'
     '.tkt tr.ed>td{background:var(--sf2)}.tkt tr.sedr>td{background:var(--sf2);padding:6px 8px 8px;border-bottom:1px solid var(--ln)}.sed{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}'
     '.sc{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;max-width:100%}.sbt{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px}.su{font-size:11px;color:var(--mt);'
@@ -3722,28 +3743,6 @@ STATS_JS = (
     "if(m)d.querySelectorAll('.rgx').forEach(function(r){rp(r,m)})}catch(e){}d.querySelectorAll('.rtg').forEach(function(b){b.setAttribute('aria-expanded',!b.closest('.rgg').classList.contains('cl'))})})()"
 )
 
-# popover CSS
-POPOVER_CSS = (
-    '#tip{position:fixed;z-index:20;left:0;top:0;width:max-content;max-width:min(420px,calc(100vw - 16px));padding:9px 11px;border-radius:10px;background:var(--pop);color:var(--fg);'
-    'border:1px solid var(--ln);box-shadow:0 10px 30px rgba(0,0,0,.22),0 2px 6px rgba(0,0,0,.1);font-size:12px;line-height:1.4;text-align:left;font-variant-numeric:tabular-nums;pointer-events:none;'
-    'overflow:auto;overflow-wrap:break-word;overscroll-behavior:contain}#tip.pin{pointer-events:auto;border-color:color-mix(in srgb,var(--sage) 55%,var(--ln))}#tip.one{padding:5px 9px}'
-    '#tip>*+*{margin-top:7px}#tip>.tp-px+*{margin-top:3px}#tip p{margin:0}#tip .tp-pt{display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 8px}#tip .tp-pt b{font-size:12.5px;font-weight:650}'
-    '#tip.one .tp-pt b{font-weight:500}#tip .tp-pt span{color:var(--mt);font-size:11.5px}#tip .tp-ps{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:5px}'
-    '#tip .tp-ps>div{background:color-mix(in srgb,var(--fg) 6%,transparent);border-radius:7px;padding:4px 8px;min-width:0}#tip .tp-ps b{display:block;font-size:15px;font-weight:620;line-height:1.25;'
-    'white-space:nowrap}#tip .tp-ps b small{font-size:11px;color:var(--mt);font-weight:500}#tip .tp-ps span{display:block;font-size:10.5px;color:var(--mt)}#tip .tp-ps em{display:block;font-style:normal;'
-    'font-size:10px;line-height:1.3;color:var(--mt);white-space:pre-line}#tip .tp-pm,#tip .tp-ph,#tip .tp-pmo{color:var(--mt);font-size:11px}#tip .tp-ph{border-top:1px solid var(--ln);padding-top:5px}'
-    '#tip .tp-px{font-size:11px;font-weight:600;color:var(--mt)}#tip .tp-pb{display:flex;gap:1px;height:6px;border-radius:3px;overflow:hidden;background:var(--sf2)}#tip .tp-pb i{display:block;'
-    'min-width:2px}#tip table{width:100%;border-collapse:collapse;font-size:11.5px}#tip th{font-size:10.5px;font-weight:600;text-transform:none;letter-spacing:0;color:var(--mt);padding:0 4px 2px;'
-    'border-bottom:1px solid var(--ln)}#tip td{padding:1px 4px;border:0;overflow-wrap:normal;white-space:nowrap}#tip td:first-child{white-space:normal;padding-left:0}#tip .n{text-align:right}'
-    '#tip tr.tp-z td{opacity:.5}#tip tr.tp-tt td{font-weight:600;border-top:1px solid var(--ln)}#tip .tp-sw{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}'
-    '#tip ul{list-style:none;margin:0;padding:0;display:grid;gap:3px}#tip li{display:flex;gap:6px;align-items:baseline;min-width:0}#tip .tp-pl li:not(.tp-pc):not(.tp-pmo)::before{content:"";flex:none;'
-    'width:4px;height:4px;border-radius:50%;background:var(--sage);transform:translateY(-2px)}#tip code{flex:1;min-width:0;font:11px/1.35 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}'
-    '#tip .tp-pk{flex:none;font-size:10px;font-weight:600;padding:0 5px;border-radius:4px;background:var(--sf2);color:var(--mt)}#tip .tp-pz{flex:none;margin-left:auto;font-weight:600;padding-left:6px}'
-    '#tip .tp-pn i{flex:none;width:14px;height:14px;border-radius:50%;font:700 10px/14px sans-serif;text-align:center;font-style:normal;color:var(--pop);background:var(--watch)}'
-    '#tip .tp-pn i.tp-in{background:var(--slate)}#tip dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:1px 10px;margin:0}#tip dt{color:var(--mt)}#tip dd{margin:0}'
-    '.gs[tabindex]:focus-visible,.gc[tabindex]:focus-visible,.kst[tabindex]:focus-visible{outline:2px solid var(--sage);outline-offset:2px;border-radius:4px}.gs>.tp-kf{outline:2px solid var(--fg);'
-    'outline-offset:-2px}#tip.wide{width:min(400px,calc(100vw - 16px))}.gs .tp-nf{font-size:0!important}'
-)
 
 def popover_js():
     """Return popover JS assigning `window.KC_SW` swatches and popover behavior."""
@@ -3755,7 +3754,7 @@ def popover_js():
 # popover JS body appended after window.KC_SW line
 POPOVER_JS_BODY = (
     "(function(){var d=document,SW=window.KC_SW||{};if(d.getElementById('tip'))return;\r\nvar tp=d.createElement('div');tp.id='tip';tp.setAttribute('role','tooltip');tp.hidden=true;d.body.appendChild(tp);"
-    "\r\nvar cur=null,pin=false,pt='mouse',PAL=['var(--sage)','var(--slate)','var(--plum)','var(--watch)','var(--k2)','var(--k3)','var(--k4)'];"
+    "\r\nvar cur=null,kf=null,pin=false,pt='mouse',PAL=['var(--sage)','var(--slate)','var(--plum)','var(--watch)','var(--k2)','var(--k3)','var(--k4)'];"
     '\r\nvar ROW=/^([^·:]*[A-Za-z][^·:]*?) ([<>~]?[$£€]?-?\\d[\\d.,]*(?:[kMGT]B?|%)?)(?: (min|h|s|ms|GB|MB|KB|tokens|x))?(?: \\((\\d+(?:\\.\\d+)?%)\\))?(?: · ([^·]+))?$/,\r\nTILE=/^((?:.*?\\s)?)([<>~]?[$£€]?-?\\d[\\d.,]*(?:[kMGT]B?|%)?)(?:\\s?(min|h|s|ms|GB|MB|KB|tokens|x)\\b)?(.*)$/,\r\nTOOL=/^(Bash|PowerShell|Read|Write|Edit|MultiEdit|Grep|Glob|WebFetch|WebSearch|Task|Agent|NotebookRead|StructuredOutput|run_command|view_file|read_file|exec_command)\\b\\s*(.*)$/,\r\nSIZE=/^(.*\\S)\\s+([\\d.]+[kM]?)$/,CMD=/(^|\\s)(--?[A-Za-z]|[A-Za-z]:[\\\\\\/]|\\$\\(|&&|\\|\\s|;'
     '\\s)|\\.(ps1|py|mjs|js|exe|jsonl?|md|txt|java|ts|sh)\\b|\\/[\\w.-]+\\//,\r\nNOTE=/^(waste|warnings?|notes?|why|risks?|problems?|cause|errors?): (.+)$/i,HINT=/^(click|tap|press|enter|keys?)\\b/i,KV=/^([a-z][\\w .\\/+-]{0,26}'
     '): (.+)$/i,\r\nCL=/^(.{1,48}?): (.+)$/;\r\nfunction E(t,c,x){var e=d.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}\r\nfunction cap(s){s=String(s);return/^[a-z]{3,}'
@@ -3791,7 +3790,7 @@ POPOVER_JS_BODY = (
     "\r\n    if(l.length>90&&ps.length>=2){if((c=CL.exec(ps[0]))&&!CMD.test(c[1])){tp.appendChild(E('div','tp-px',cap(c[1])));ps[0]=c[2]}tp.appendChild(list('tp-pl',ps,8));i++;continue}"
     "\r\n    if(KV.test(l)&&!/:$/.test(l)&&!/^https?:/i.test(l)){dl=E('dl');do{m=KV.exec(L[i]);dl.appendChild(E('dt',null,cap(m[1])));dl.appendChild(E('dd',null,m[2]));i++}"
     "while(i<L.length&&KV.test(L[i])&&!NOTE.test(L[i])&&!HINT.test(L[i])&&!/:$/.test(L[i]));tp.appendChild(dl);continue}\r\n    tp.appendChild(E('p',null,l));i++}"
-    "\r\n  if(hint)tp.appendChild(E('div','tp-ph',hint))}\r\nfunction render(s){try{rd(s)}catch(e){tp.textContent='';tp.className='';tp.appendChild(E('p',null,s))}}"
+    "\r\n  if(hint)tp.appendChild(E('div','tp-ph',hint))}\r\nfunction tt(e){return!!e&&/^#tt-/.test(e.dataset.tip||'')}\r\nfunction render(s){var q=/^#tt-/.test(s)&&d.getElementById(s.slice(1));if(q){tp.textContent='';tp.className='tt';tp.appendChild(q.content.cloneNode(true));q=d.getElementById('tt7').content.cloneNode(true);tp.querySelector('table').prepend(q.querySelector('thead'));tp.appendChild(q.lastChild);var H=tp.querySelectorAll('th');tp.querySelectorAll('td').forEach(function(c){if(c.cellIndex)c.dataset.h=H[c.cellIndex].textContent});return}try{rd(s)}catch(e){tp.textContent='';tp.className='';tp.appendChild(E('p',null,s))}}"
     "\r\n// an idle heat cell (bare, no title: page weight; owner 2026-12-07): its hour or day from a sibling's tip, and why it is empty"
     "\r\nfunction idle(c){var g=c.parentNode,cs=[].slice.call(g.children),x=cs.indexOf(c),dy=g.classList.contains('dy'),o=g.closest('.rdg,.gks'),s='.hm'+(dy?'.dy':':not(.dy)')+'>i',i,k,m,w='',q;"
     "\r\n  if(o)cs=cs.concat([].slice.call(o.querySelectorAll(s+'[title],'+s+'[data-tip]')));   // an all-idle row: a row on the same axis (its day group or table) tells the hour"
@@ -3803,11 +3802,12 @@ POPOVER_JS_BODY = (
     "n=n.parentNode){if(n===tp)return null;var g=n.parentNode;if(n.tagName=='I'&&!n.firstChild&&!n.dataset.tip&&!n.hasAttribute('title')&&g.classList.contains('hm')&&!g.classList.contains('mh')&&g.hasAttribute('aria-label'))idle(n);var t=n.tagName!='IFRAME'&&n.getAttribute('title'),st=!t&&n.namespaceURI!=d.documentElement.namespaceURI&&n.querySelector(':scope>title');if(st){t=st.textContent;"
     "st.remove()}if(t){if(!n.hasAttribute('aria-label')&&!n.textContent.trim())n.setAttribute('aria-label',t.split('\\n')[0]);n.dataset.tip=t;n.removeAttribute('title');if(cur===n)render(t);return n}"
     'if(n.dataset&&n.dataset.tip)return n}return null}\r\n// below the holder, else above, else the side with more room (scrolls inside when pinned); a chart column: beside it;'
-    ' always in the viewport\r\nfunction place(el){var b=el.getBoundingClientRect(),W=d.documentElement.clientWidth,H=innerHeight,g=8,w,h,l,t,lo,hi;if(!b.width&&!b.height){hide();return}'
+    ' always in the viewport\r\n// a group table taller than its side: the oldest rows go into "+N more"\r\nfunction trim(mx){var b=tp.classList.contains(\'tt\')&&tp.querySelector(\'tbody\'),m=tp.querySelector(\'[data-n]\');'
+    'while(b&&b.rows.length>1&&tp.offsetHeight>mx){b.deleteRow(-1);m.hidden=false;m.textContent=\'+\'+(m.dataset.n-b.rows.length)+\' more\'}return tp.offsetHeight}\r\nfunction place(el){var b=el.getBoundingClientRect(),W=d.documentElement.clientWidth,H=innerHeight,g=8,w,h,l,t,lo,hi;if(!b.width&&!b.height){hide();return}'
     "tp.style.maxHeight='';tp.style.left='0px';tp.style.top='0px';w=tp.offsetWidth;h=tp.offsetHeight;\r\n  if(el.classList.contains('col')){l=b.right+10;if(l+w>W-g)l=b.left-w-10;t=b.top+b.height/2-h/2}"
-    "\r\n  else{l=b.left+b.width/2-w/2;lo=H-b.bottom-g-6;hi=b.top-g-6;if(h<=lo)t=b.bottom+6;else if(h<=hi)t=b.top-h-6;else if(lo>=hi){t=b.bottom+6;tp.style.maxHeight=Math.max(120,lo)+'px'}"
+    "\r\n  else{l=b.left+b.width/2-w/2;lo=H-b.bottom-g-6;hi=b.top-g-6;h=trim(Math.max(lo,hi));if(h<=lo)t=b.bottom+6;else if(h<=hi)t=b.top-h-6;else if(lo>=hi){t=b.bottom+6;tp.style.maxHeight=Math.max(120,lo)+'px'}"
     "else{tp.style.maxHeight=Math.max(120,hi)+'px';t=g}}\r\n  h=tp.offsetHeight;tp.style.left=Math.max(g,Math.min(W-w-g,l))+'px';tp.style.top=Math.max(g,Math.min(H-h-g,t))+'px'}"
-    "\r\nfunction show(el,p){if(!el||!el.dataset.tip){hide();return}if(cur!==el){if(cur)cur.removeAttribute('aria-describedby');render(el.dataset.tip);cur=el;el.setAttribute('aria-describedby','tip')}"
+    "\r\nfunction show(el,p){if(!el||!el.dataset.tip||(tt(el)&&el.getAttribute('aria-expanded')=='true')){hide();return}if(cur!==el){if(cur)cur.removeAttribute('aria-describedby');render(el.dataset.tip);cur=el;el.setAttribute('aria-describedby','tip')}"
     "pin=!!p;tp.classList.toggle('pin',pin);tp.hidden=false;place(el)}\r\nfunction hide(){if(cur)cur.removeAttribute('aria-describedby');cur=null;pin=false;tp.hidden=true}"
     "\r\n// a heat row: one tab stop, arrows move the focused hour (.tp-kf) and its popover\r\nfunction hc(g,k){var cs=[].filter.call(g.children,function(c){return c.dataset.tip||c.hasAttribute('title')}),x;"
     "if(!cs.length)return null;x=cs.indexOf(g.querySelector(':scope>.tp-kf'));if(x<0)x=cs.length-1;"
@@ -3820,12 +3820,12 @@ POPOVER_JS_BODY = (
     "if(t){if(t.open)requestAnimationFrame(function(){fit(t)});return}if(!fq)fq=requestAnimationFrame(function(){fq=0;fit()})}\r\nkb();window.kcKb=kb;fit();d.addEventListener('toggle',fl,true);\r\nvar pdt=0,pde=null;"
     "d.addEventListener('pointerdown',function(x){pt=x.pointerType||'mouse';pdt=Date.now();pde=x.target},true);\r\nd.addEventListener('mouseover',function(x){if(pin||tp.contains(x.target))return;"
     "var el=src(x.target);if(el)show(el);else hide()});\r\nd.addEventListener('focusin',function(x){var e=x.target;if(tp.contains(e))return;"
-    "if(e.classList&&e.classList.contains('gs')){if(!(Date.now()-pdt<600&&pde&&e.contains(pde)))show(hc(e,''));return}var el=src(e);if(el)show(el);else if(!pin)hide()});"
-    "\r\nd.addEventListener('focusout',function(x){var e=x.target;if(e.classList&&e.classList.contains('gs'))e.querySelectorAll('.tp-kf').forEach(function(c){c.classList.remove('tp-kf')});if(!pin)hide()});"
-    "\r\nd.addEventListener('keydown',function(x){var e=x.target;if(x.key=='Escape'){hide();return}"
+    "if(e.classList&&e.classList.contains('gs')){if(!(Date.now()-pdt<600&&pde&&e.contains(pde)))show(hc(e,''));return}var el=src(e);kf=tt(el)&&el.matches(':focus-visible')?el:null;if(el)show(el);else if(!pin)hide()});"
+    "\r\nd.addEventListener('focusout',function(x){var e=x.target;if(e.classList&&e.classList.contains('gs'))e.querySelectorAll('.tp-kf').forEach(function(c){c.classList.remove('tp-kf')});kf=null;if(!pin)hide()});"
+    "\r\nd.addEventListener('keydown',function(x){var e=x.target;if(x.key=='Escape'){kf=null;hide();return}"
     "if(e.classList&&e.classList.contains('gs')&&/^(ArrowLeft|ArrowRight|Home|End)$/.test(x.key)){x.preventDefault();show(hc(e,x.key))}},true);"
     "\r\nd.addEventListener('click',function(x){if(tp.contains(x.target))return;var el=src(x.target),ia=x.target.closest('a,button,input,select,label,[data-ft],.gkx,.ocb'),sm=x.target.closest('summary');"
-    "\r\n  if(el&&!ia&&(!sm||pt!='mouse')){if(sm)x.preventDefault();if(pin&&cur===el)hide();else show(el,1);return}if(pin)hide()},true);"
-    "\r\naddEventListener('scroll',function(x){if(x.target===tp||tp.contains(x.target)||tp.hidden)return;if(pin&&cur&&cur.isConnected)place(cur);else hide()},true);"
+    "\r\n  if(el&&!ia&&(!sm||pt!='mouse')){if(sm)x.preventDefault();if(pin&&cur===el)hide();else show(el,1);return}if(pin||tt(el)){kf=null;hide()}},true);"
+    "\r\naddEventListener('scroll',function(x){if(x.target===tp||tp.contains(x.target)||(tp.hidden&&!kf))return;var c=cur||kf,b;if(pin&&c&&c.isConnected)place(c);else{hide();if(kf&&c===kf){b=c.getBoundingClientRect();if(b.bottom>0&&b.top<innerHeight)show(c)}}},true);"
     "\r\naddEventListener('resize',function(){fl();if(pin&&cur&&cur.isConnected)place(cur);else hide()});window.kcTipOff=hide})();"
 )

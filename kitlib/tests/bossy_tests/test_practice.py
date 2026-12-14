@@ -1,4 +1,4 @@
-"""practice (plan P3, P4): the miner (agents' observed notes as evidence), probes, the daily batched ask, apply, the rejected memory, board rows.
+"""practice (plan P3, P4): the miner (agents' observed notes as evidence), probes, the daily batched ask, apply, the rejected memory.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area practice. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import time
 
@@ -76,13 +76,6 @@ def test_propose_once_a_day_answer_edit_reject_apply_and_drift(kit_env):
     added, back = practice.propose(cands)
     assert len(added) == practice.ASK_MAX and back == []
     assert practice.propose(cands[5:]) == ([], [])   # the same day: nothing new
-    from _kit import jsonio   # the dashboard's Rules vs practice rows: the last prep's probes, then the rules, differing first
-    jsonio.write_atomic(practice._probe_file(), jsonio.dumps([{'target': 't', 'state': 'agrees', 'seen': 'together', 'expect': 'together', 'mode': 'parallel',
-                                                              'counts': {'together': 3}, 'offsets': [1, 2, 3]}]))
-    b = practice.board()
-    assert [x['state'] for x in b] == ['proposed'] * 5 + ['agrees'] and b[-1]['practice'] == '3 of 3 start(s) together' and b[0]['practice'] == '3x on 2 day(s)', b
-    jsonio.write_atomic(practice._probe_file(), '[null, {"counts": [1], "seen": "together"}]')   # garbled: the rule rows still show
-    assert [x['state'] for x in practice.board()] == ['proposed'] * 5 + [''], practice.board()
     rs = [r for r in outcomes.read_standing_rules() if r.get('gate') == 'practice']
     for r in rs:
         r['askId'] = 'd-1'
@@ -100,8 +93,6 @@ def test_propose_once_a_day_answer_edit_reject_apply_and_drift(kit_env):
         pc.append('events', {'at': f'2099-12-{day}T09:00:00Z', 't': ['correction'], 'x': 'no, firstalpha firstbravo firstdelta is wrong'})
     _, back = practice.propose([])
     assert back == [keep] and next(r for r in outcomes.read_standing_rules() if r['id'] == keep)['text'].startswith('Still right? ')
-    b = practice.board()
-    assert b[0]['state'] == 'drifted' and 'corrected 1x' in b[0]['practice'] and not b[0]['rule'].startswith('Still') and 'rejected' in [x['state'] for x in b], b
     rs = outcomes.read_standing_rules()
     for r in rs:
         r['askId'] = 'd-2' if r['id'] == keep else r.get('askId')
