@@ -32,8 +32,8 @@ round + `board beat`; HANDOFF -> `crafty.py checkpoint -Agent <id> ... -Brief <i
 3. Check against the items asked and crafty Rules (kit: `kit-admin.md`; lint; `kitbag.py flow --impact <changed file>`: a
    missed caller or test area is a finding). Tests: new/changed logic has unit tests; each fixed bug a regression test
    (kit: a case in the feature's test; a new bug-named kit test is a finding, lint TEST-BUGNAME); touched endpoints
-   integration/API tests; none asked for UI-only changes, prose, config, docs or wiring (owner
-   2026-12-04); arrange/act/assert, one behaviour per test, no sleeps or real clocks, no shared state, mocks only at
+   integration/API tests; none asked for UI-only changes, prose, config, docs or wiring;
+   arrange/act/assert, one behaviour per test, no sleeps or real clocks, no shared state, mocks only at
    boundaries; every goal names its test or local check; local-env proof present (or "local env: none"). A weakened,
    skipped or deleted existing test or assert, or code special-casing a test input: **blocking** unless the brief allows it.
    **Goals vs testing doc** (kind mr, blocking): precheck PROOF 0 (step 5); `cases render <task> goals`: every human doc
@@ -60,8 +60,8 @@ every verdict has its evidence, defects are FAIL never notes, own vs new right; 
 and screen wording only (no endpoints or code), a screenshot per check, JSON only from the UI action; a spec
 (`devtools.py spec show`): each S-id one testable rule with a Given / When / Then acceptance, n/a sections with a reason,
 options with trade-offs, owner questions in plain words, no rule contradicting its contracts.
-**plan:** each claim checked against its evidence (runs, numbers, diffs); unsupported claims called out; a contracts file
-against its spec: a rule shortened or dropped is blocking.
+**plan:** each claim checked against its evidence (runs, numbers, diffs); a brief: its rendered .md, its spec.json by
+`kitbag.py shape` then a range; a contracts file against its spec: a rule cut is blocking.
 
 **dispute** (/buildy fix round: devy contests your findings with evidence; one answer, no second round): re-read your
 Character; per finding open devy's evidence (the file:line, run the test, redo the measurement); `withdrawn` when it holds,

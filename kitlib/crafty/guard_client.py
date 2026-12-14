@@ -473,7 +473,7 @@ def read_rule(ti, who=''):
     fit = int(min(max_l or 1e9, (min(max_t * bpt if max_t else 1e12, max_kb * 1024 if max_kb else 1e12)) // (nbytes / lines + 8))) if ranged and lines and nbytes else 0
     if (max_l and lines > max_l) or (max_kb and kb > max_kb) or (max_t and tok > max_t):
         rng = f' lines {frm}-{frm + lines - 1}' if ranged else ''
-        how = f'Read offset {frm} with limit {fit} or less' if fit else "read its section map (top 40 lines; a .md without one: Grep '^#' for its headings) then the range you need (offset / limit)"
+        how = f'Read offset {frm} with limit {fit} or less' if fit else f'kitbag.py shape {f} prints its tree, then Grep the key you need or Read a range (a task spec: devtools.py spec show <task> --rules)' if f.lower().endswith('.json') else "read its section map (top 40 lines; a .md without one: Grep '^#' for its headings) then the range you need (offset / limit)"
         deny(f"kit guard: {f}{rng} is {f'{lines} lines / ' if lines else ''}{kb} KB / ~{tok} tokens (cap {_js(max_l)} lines / {_js(max_kb)} KB / {_js(max_t)} tokens: "
              f'usage.context.bigResultTokens, AGENTS.md "File inspection"): {how}; note what you need from it once (crafty.py checkpoint -Notes; a lasting fact: kitbag.py note save)')
     hint, top = None, b''   # a whole Read of a mapped file (owner 2026-12-08: lazy loading): one line, never a block

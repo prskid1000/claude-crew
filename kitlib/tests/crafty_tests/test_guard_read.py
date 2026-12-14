@@ -90,6 +90,6 @@ def test_json_read_is_sized_at_three_bytes_a_token(tmp_path, monkeypatch):
     row = '{"a": "' + 'x' * 40 + '"},\n'
     for name in ('a.json', 'a.txt'):
         (tmp_path / name).write_text(row * 450, encoding='utf-8')   # ~22 KB: 8.0k tokens as JSON, 6.4k as text
-    with pytest.raises(Denied, match='tokens'):
+    with pytest.raises(Denied, match='kitbag.py shape'):   # a JSON names its cheap route: the tree, then a key or range
         guard_client.read_rule({'file_path': str(tmp_path / 'a.json')}, '')
     assert guard_client.read_rule({'file_path': str(tmp_path / 'a.txt')}, '') is None

@@ -623,6 +623,7 @@ def test_tracker_flags_golden(kit_env, capsys):
     from crafty.lib import tracker_verb
     assert tracker_verb._tracker(['view', '86x', '-Bogus']) == 2
     assert capsys.readouterr().out.startswith('tracker: unknown option -Bogus (options: -Spec -Area -Product ')
+    assert tracker_verb._tracker(['find', 'x']) == 2 and '`list' in capsys.readouterr().out   # a guessed search verb names list
     assert tracker_verb._parse(['view', '-Type', 'jira', '86x', '-DryRun']) == (['view', '86x'], {'Type': 'jira', 'DryRun': True}, '')
     assert tracker_verb._parse(['view', '-Text'])[2] == '-Text'   # a valued flag without a value is refused
     for no_parent in ([], ['-Parent', '-']):   # owner 2026-12-09: no top-level [Bug]

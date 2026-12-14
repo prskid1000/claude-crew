@@ -4,7 +4,7 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage.
-Sections: L22-101 spec · L104-228 publish · L231-259 scope · L262-598 the verb
+Sections: L22-101 spec · L104-228 publish · L231-259 scope · L262-600 the verb
 """
 import copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -521,6 +521,8 @@ def _tracker(argv):
         _out(rows if tid and not g('Assignee') else tracker.select_mine(rows, bool(g('All')), g('Assignee', '')))
     else:
         print(USAGE)
+        if v in ('find', 'search', 'query', 'get', 'show', 'ls'):   # faults 2026-12-14: guessed verbs for a text search
+            print(f"tracker {v}: no such verb; `list [<list>] [-All] [-Assignee <person>]` lists tasks (no text search: filter its rows), `view <id>` reads one")
         return 2
     return 0
 
