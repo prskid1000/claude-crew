@@ -751,7 +751,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
             yield f'[{e}] {n}'
     except Exception as ex:
         yield f'[{e}] missing routines of {as_} not checked: {_first_line(ex)} (seed -Check lists them)'
-    for n in _list(code.restore_after(e, f'tenant-import-{as_}', migrations=True)):   # e.g. a migration skip marker the template's rows carried
+    for n in _list(code.restore_after(e, f'tenant-import-{as_}', migrations=True, purge=bool(mk))):   # e.g. a migration skip marker the template's rows carried
         yield f'[{e}] {n}'
     if db_presets.test_cascade_guard(e):
         try:

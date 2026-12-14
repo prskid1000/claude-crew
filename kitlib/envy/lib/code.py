@@ -1,6 +1,6 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L12-26 base · L29-115 helpers · L118-152 code · L155-157 migrations · L160-487 migration tool · L490-758 shared builds"""
+Sections: L12-26 base · L29-115 helpers · L118-152 code · L155-157 migrations · L160-488 migration tool · L491-759 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
@@ -344,13 +344,14 @@ def reset_edited_checksums(e, env_repos, cur, new_layers):
     return []
 
 
-def restore_after(e, mark, migrations=False):
-    """restore.after: derived state outside the DB, after a restore and before a release with migrations (unless onMigrations false) -> lines."""
+def restore_after(e, mark, migrations=False, purge=True):
+    """restore.after: derived state outside the DB, after a restore and before a release with migrations (unless onMigrations false) -> lines.
+    purge False (no mark to go back to, or the registry left out of the restore): tenant orphans are listed, not deleted."""
     out = []
     c = config.get_env_cfg(e)
     if [x for x in _arr((c.get('tenants') or {}).get('links')) if x]:   # a tenant reset since the mark leaves admin rows pointing at no row
         try:
-            for x in tenant_models.tenant_model(e, 'orphans', {'noMark': True}):   # a generator: the lines before an error stay
+            for x in tenant_models.tenant_model(e, 'orphans', {'noMark': True, 'dryRun': not purge}):   # a generator: the lines before an error stay
                 out.append(str(x))
         except Exception as ex:
             out.append(f"tenant orphans: FAILED {str(ex).split(chr(10))[0]}")

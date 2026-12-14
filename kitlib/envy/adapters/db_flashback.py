@@ -767,9 +767,9 @@ def slice_cmd(a, db):
 
 # ---- structure: back to the CREATE text of a slice
 def norm_create(t):
-    """CREATE text without the counter and the implicit tablespace (MySQL prints it only once an ALTER rebuilt a table there; no ALTER
-    takes the clause away); a general tablespace stays compared"""
-    return re.sub(r' /\*!50100 TABLESPACE `innodb_(?:system|file_per_table)` \*/| AUTO_INCREMENT=\d+', '', (t or '').strip())
+    """CREATE text without the counter and the system tablespace clause (MySQL prints it only once an ALTER rebuilt a table there; no
+    ALTER takes the clause away); any other tablespace stays compared"""
+    return re.sub(r' /\*!50100 TABLESPACE `innodb_system` \*/| AUTO_INCREMENT=\d+', '', (t or '').strip())
 
 
 def parts(create):

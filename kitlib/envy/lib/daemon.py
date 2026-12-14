@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-56 small helpers · L59-177 _kit stand-ins · L180-609 train worker · L612-800 restore and record · L803-1143 entry"""
+Sections: L17-56 small helpers · L59-177 _kit stand-ins · L180-609 train worker · L612-801 restore and record · L804-1144 entry"""
 import datetime, json, math, os, sys, time, traceback, uuid
 import os.path as osp
 
@@ -557,7 +557,7 @@ def run_train():
             reset = list(code.reset_edited_checksums(e, env_repos, cur, sub) or [])
         except Exception as ex:
             reset = [f'checksum reset failed: {_first(ex)}']
-        for n in reset + list(code.restore_after(e, f'release-{new_n}', migrations=True) or []):
+        for n in reset + list(code.restore_after(e, f'release-{new_n}', migrations=True, purge=bool(rel_mark)) or []):
             notes.append(n)
             with open(config.log_file(e, 'migrations'), 'a', encoding='utf-8') as fh:
                 fh.write(f'== {config.now()} {n}\n')
@@ -721,7 +721,8 @@ def run_restore(st, req, reqs=None):
     fbn = db.restore_fallback(e) if not err else None
     if fbn:
         notes.append(fbn)
-    for n in [] if err else list(code.restore_after(e, m.get('name')) or []):   # a failed restore: no orphan deletes, no marker resets
+    reg = code.get_registry_scope(e)
+    for n in [] if err else list(code.restore_after(e, m.get('name'), purge=not reg or reg in schemas) or []):   # a failed restore: no orphan deletes, no marker resets
         notes.append(n)
     if err:
         results[req['id']] = {'outcome': 'failed', 'message': err}

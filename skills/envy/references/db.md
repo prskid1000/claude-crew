@@ -30,7 +30,7 @@ Readers: datay, coordinator (`mark`, `restore`, `seed`, `tenant`, `teardown`, `d
 - `restore -Mark <n> | -Release <n> [-DryRun]` (owner / coordinator): holders told to pause, the mark's code built, writers
   stopped, renames undone, each touched table back to its CREATE text (newest slice first), object definitions back, row
   changes after the mark flashed back newest first (FK orphans / duplicate keys checked per batch), AUTO_INCREMENT reset,
-  started, "restore done". A running train (restore, deploy) holds the DB service: `down` / `restart` of it refuse.
+  started, "restore done". A running train (restore, deploy) holds the DB service: `down` leaves it up, `restart` refuses.
 - A statement group on a table with triggers: undone as inverted binlog row events (no trigger fires).
 - Cascade guard (`db.cascadeGuard` true; default off; `doctor` installs it, again after migrations, a tenant import and before
   a mark that sees a new scope; `teardown` removes it): journals child rows of CASCADE / SET NULL foreign keys; they come back

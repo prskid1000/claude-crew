@@ -473,9 +473,10 @@ def test_seed_refuses_when_db_down(monkeypatch, capsys):
 
 
 def test_down_and_restart_keep_the_db_of_a_train(monkeypatch):
-    """down / restart of the DB service while a train runs: refused before a lease ends or a service stops; a train waiting for leases and other services hold nothing."""
+    """down while a train runs (or starts while the dependents stop) leaves the DB up and stops the rest; restart of it refuses; a train waiting for leases holds nothing."""
     from envy.lib import config, db, procs, state, verbs
-    st = {'train': {'id': 't1', 'phase': 'restore to m1: code'}, 'services': {}, 'leases': {}, 'holds': {}}
+    run, stopped = {'id': 't1', 'phase': 'restore to m1: code'}, []
+    st = {'train': run, 'services': {}, 'leases': {}, 'holds': {}}
     svcs = [{'name': 'mysql', 'port': 3307}, {'name': 'api'}]
     monkeypatch.setattr(config, 'env_services', lambda e: svcs)
     monkeypatch.setattr(config, 'dependents', lambda e, n: [])
@@ -483,18 +484,53 @@ def test_down_and_restart_keep_the_db_of_a_train(monkeypatch):
     monkeypatch.setattr(db, 'db_svc', lambda e: svcs[0])
     monkeypatch.setattr(state, 'read_state', lambda e: st)
     monkeypatch.setattr(state, 'prune', lambda x, e: None)
-    monkeypatch.setattr(state, 'update_state', lambda *a, **k: pytest.fail('state written by a refused stop'))
-    monkeypatch.setattr(procs, 'stop_svc', lambda *a, **k: pytest.fail('stopped during the restore'))
-    for f, names in ((verbs._v_down, []), (verbs._v_down, ['api', 'mysql']), (verbs._v_restart, ['mysql'])):
-        with pytest.raises(RuntimeError, match='train t1 .* holds mysql'):
-            f({'e': 'shop', 'services': names})
-    state.refuse_db_stop('shop', ['api'])
-    st['train']['phase'] = 'waiting for leases (code)'
-    state.refuse_db_stop('shop', ['mysql'])
+    monkeypatch.setattr(state, 'update_state', lambda e, f: f(st))
+    monkeypatch.setattr(procs, 'healthy', lambda e, s: True)
+
+    def stop(e, s, why):
+        stopped.append(s['name'])
+        st['train'] = run
+    monkeypatch.setattr(procs, 'stop_svc', stop)
+    for train, want in ((run, ['api']), (None, ['api']), ({**run, 'phase': 'waiting for leases (code)'}, ['api'])):
+        st['train'] = train
+        stopped.clear()
+        verbs._v_down({'e': 'shop', 'services': []})
+        assert stopped == want, train
+    stopped.clear()
+    with pytest.raises(RuntimeError, match='mysql stays up: train t1'):
+        verbs._v_restart({'e': 'shop', 'services': ['mysql']})
+    st['train'] = {**run, 'phase': 'waiting for leases (code)'}
+    assert not stopped and not state.db_hold('shop', 'mysql')
+
+
+@pytest.mark.parametrize('case', ['ok', 'part', 'plan', 'restore-fails'])
+def test_run_restore_order_and_failures(monkeypatch, case):
+    """The DB is up again before the final plan, its error is in the result, and restore.after runs only after a good restore (no deletes when the registry is left out)."""
+    from envy.lib import daemon, db, state
+    log, plans, out = [], [], {}
+
+    def plan(*a):
+        log.append('plan')
+        plans.append(1)
+        if case == 'plan' and len(plans) == 2:
+            raise RuntimeError('no db')
+        return {'steps': [], 'statements': 0}
+    for mod, name, f in ((daemon, 'phase', lambda *a, **k: None), (daemon, '_tree_stopped', lambda: []), (daemon, 'record_train', lambda t: out.update(t['results'])),
+                         (daemon.config, 'env_repos', lambda e: {}), (daemon.config, 'env_services', lambda e: []), (daemon.config, 'get_env_cfg', lambda e: {}),
+                         (daemon.procs, 'ensure_db_up', lambda e, n: log.append('up')), (daemon.shared_builds, 'get_restore_plan', plan),
+                         (db, 'find_mark', lambda *a: {'name': 'm1'}), (db, 'restore_fallback', lambda e: None), (state, 'update_state', lambda e, f: f({})),
+                         (db, 'restore_db', lambda *a, **k: log.append('restore') or ('row flashback failed: x' if case == 'restore-fails' else None)),
+                         (daemon.code, 'get_registry_scope', lambda e: 'adm'), (daemon.code, 'restore_after', lambda e, m, purge: log.append(f'after purge={purge}') or [])):
+        monkeypatch.setattr(mod, name, f)
+    daemon.run_restore({'leases': {}, 'release': {}}, {'id': 'r1', 'schemas': ['t1'] if case == 'part' else ['adm', 't1']})
+    tail = {'ok': ['restore', 'after purge=True'], 'part': ['restore', 'after purge=False'], 'plan': [], 'restore-fails': ['restore']}[case]
+    assert log == ['up', 'plan', 'up', 'plan'] + tail, log
+    want = {'plan': ('failed', 'no db; the DB is unchanged'), 'restore-fails': ('failed', 'row flashback failed: x')}.get(case, ('live', 'DB and code at mark m1'))
+    assert out['r1']['outcome'] == want[0] and want[1] in out['r1']['message'], out
 
 
 def test_restore_after_runs_the_tenant_orphans(monkeypatch):
-    """restore.after with tenants.links: the orphan rows are deleted and each line is a note."""
+    """restore.after with tenants.links: the orphan rows are deleted and each line is a note; purge False only lists them."""
     from envy.lib import code, config, tenant_schema as ts
     cfg = {'tenants': {'model': 'schema', 'schema': 'adm', 'links': [{'table': 'site', 'tenant': 'tenant', 'column': 'site_id', 'target': 'website.id'}]}}
     ran = []
@@ -506,6 +542,7 @@ def test_restore_after_runs_the_tenant_orphans(monkeypatch):
     monkeypatch.setattr(config, 'event', lambda *a, **k: None)
     monkeypatch.setattr(ts, 'tenant_cfg', lambda e: cfg['tenants'])
     monkeypatch.setattr(ts, '_sql', sql)
+    assert code.restore_after('shop', 'm1', purge=False)[-1].endswith('(dry run)') and not [q for q in ran if q.startswith('DELETE')]
     out = code.restore_after('shop', 'm1')
     assert out[-1] == '[shop] tenant orphans deleted: 2 row(s)' and ran[-1].startswith('DELETE FROM `adm`.`site`'), out
 
@@ -519,13 +556,13 @@ def test_has_migrations_compares_the_moved_target_with_the_live_sha(monkeypatch)
     assert asked == ['origin/main...b1', 'old...new']
 
 
-def test_structure_compare_skips_the_implicit_tablespace():
-    """A restored table compares equal when only the implicit tablespace clause or the counter differs; a general tablespace or a column does not."""
+def test_structure_compare_skips_the_system_tablespace():
+    """A restored table compares equal when only the system tablespace clause or the counter differs; another tablespace or a column does not."""
     from envy.adapters.db_flashback import norm_create
     t = 'CREATE TABLE `a` (\n  `id` bigint NOT NULL\n){} ENGINE=InnoDB AUTO_INCREMENT=7 DEFAULT CHARSET=utf8mb4'
     old = norm_create(t.format(''))
     assert norm_create(t.format(' /*!50100 TABLESPACE `innodb_system` */').replace('=7', '=9')) == old
-    assert norm_create(t.format(' /*!50100 TABLESPACE `ts1` */')) != old and norm_create(t.format('').replace(' NOT NULL', '')) != old
+    assert norm_create(t.format(' /*!50100 TABLESPACE `innodb_file_per_table` */')) != old and norm_create(t.format('').replace(' NOT NULL', '')) != old
 
 
 def test_named_lane_is_a_lane_id_not_the_group(monkeypatch):
