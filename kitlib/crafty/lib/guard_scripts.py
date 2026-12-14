@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-433 helpers · L436-1376 json walk · L1379-1417 edits · L1420-1787 commands · L1789-1840 agent id ·
-  L1842-1892 reads · L1894-2461 base tools"""
+Sections: L29-433 helpers · L436-1376 json walk · L1379-1417 edits · L1420-1787 commands · L1789-1842 agent id ·
+  L1844-1894 reads · L1896-2463 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1822,6 +1822,8 @@ def check_agent_id(a):
             for line in fh:
                 if 'you are ' in line:
                     joined.update(re.findall(r'(?:RUN-ID|PARALLEL)[^"\\]*?you are ([\w@:.-]+)', line))
+                if 'AGENT NAME: start every' in line:   # the workflow prompt's name (buildy.js AGENT_ENV, e.g. review-<id>) is the agent's own too
+                    joined.update(re.findall(r"AGENT NAME: start every shell command with\s+export CLAUDE_AGENT='([\w@:.-]+)'", line))
                 if not own and '"tool_use"' in line and ('CLAUDE_AGENT=' in line or 'KIT_AGENT=' in line):
                     for c in (json.loads(line).get('message') or {}).get('content') or []:
                         if isinstance(c, dict) and c.get('type') == 'tool_use' and (m := _AGENT_SET.search(str((c.get('input') or {}).get('command') or ''))):
