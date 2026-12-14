@@ -958,7 +958,7 @@ class _CommandRules:
         if [x for x in re.split(r'\r?\n|;|&&|\|\||\|', cmd) if _rs(e2e, x) and not re.search(r'''crafty\.py["']?\s+check\b''', x, re.I)]:
             self.deny(f"e2e runs go through python -X utf8 {dev} check -Dir <module> -Step e2e: only the specs related to the change (the whole suite: -AllTests, on the owner's word).")
         # gate + build tool, no -Log: whole log in context (11k-token reads)
-        gm = re.search(r'''-Cmd\s+("[^"]*"|'[^']*'|\S+)''', raw, re.I)
+        gm = re.search(r'''-Cmd\s+("[^"]*"|'[^']*'|\S+)''', raw, re.I) or re.search(r'''crafty\.py["']?\s+gate\s+("[^"]*"|'[^']*'|[^-\s]\S*)''', raw, re.I)
         if re.search(r'''crafty\.py["']?\s+gate\b''', cmd, re.I) and not re.search(r'\s-Log\s', cmd, re.I) and gm and '>' not in gm.group(1) and \
                 re.search(r'''(^|[\s"'\\/.])(mvnw?|mvnd|gradlew?|pytest|jest|vitest)(\.cmd|\.bat)?(\s|$)|\b(dotnet|ng)\s+(test|build)\b|\b(npm|yarn|pnpm)\s+(run\s+)?(test|build)\b''', gm.group(1), re.I):
             self.deny('crafty.py gate + a build / test tool needs -Log <file>: it prints a digest + first failures, not the whole log.')

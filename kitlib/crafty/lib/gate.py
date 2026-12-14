@@ -1,6 +1,6 @@
 """crafty gate: run heavy commands through the machine-wide memory gate.
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
-Usage: crafty.py gate -Cmd "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n [-NeedKey <param>]] [-MaxParallel n] [-Log <file>]
+Usage: crafty.py gate [-Cmd] "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n [-NeedKey <param>]] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite) · 3 no start in time or a PAUSE.
 Sections: L18-87 kinds · L90-206 helpers · L209-485 run
 """

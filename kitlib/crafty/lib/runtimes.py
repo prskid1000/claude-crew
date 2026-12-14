@@ -242,7 +242,7 @@ def guard_check(a):
         return None
     # what runs: the command minus quoted data, plus what a shell -c / -Command or the gate's -Cmd is told to run (minus its quoted data)
     inner = [re.sub(r'''\\"(?:(?!\\").)*\\"|"(?:[^"\\]|\\.)*"|'[^']*\'''', '""', (m.group(1) or '') + (m.group(2) or ''))
-             for m in re.finditer(r'''(?i)(?:^|\s)-(?:c|Command|Cmd)\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')''', raw)]
+             for m in re.finditer(r'''(?i)(?:(?:^|\s)-(?:c|Command|Cmd)|crafty\.py["']?\s+gate)\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')''', raw)]
     text = f"{a.get('cmd') or ''}\n" + '\n'.join(inner)
     # match is tested at each segment's head (after &, (, VAR=x, sudo / time / nohup), never mid-text
     segs = [s for s in (re.sub(r'(?i)^(?:[&(]\s*|(?:env\s+)?\w+=\S*\s+|(?:sudo|time|nohup)\s+)*', '', x.strip())

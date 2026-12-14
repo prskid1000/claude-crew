@@ -30,8 +30,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L48-91 config · L93-178 run · L181-368 tracker · L371-632 process · L635-705 git host · L708-827 scope · L830-1077 MR ·
-  L1080-1433 merge · L1437-1675 docs · L1678-2020 publish · L2023-2454 testing-doc quality (owner 2026-12-10) ·
-  L2457-2712 artefact verbs · L2715-2727 plugins · L2730-3031 selftest · L3034-3167 CLI
+  L1080-1433 merge · L1437-1675 docs · L1678-2020 publish · L2023-2457 testing-doc quality (owner 2026-12-10) ·
+  L2460-2715 artefact verbs · L2718-2730 plugins · L2733-3034 selftest · L3037-3170 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -2212,10 +2212,13 @@ def _check_doc(kind, scope, path, body, prior=(), quiet=False):
         (AI_TABLE, '| # | Type | Steps / API call + payload | Expected | Result | Evidence |', 'Testing doc (AI)')
     tb = next((re.compile(d['headerRx']) for d in docs() if d['key'] == kind and d['headerRx']), tb)   # process.docs[].headerRx
     if not tb.search(body):
-        have = next((ln.strip() for ln in body.splitlines() if re.match(r'\s*\|.*\|\s*$', ln) and not re.match(r'\s*\|[\s:|-]+\|\s*$', ln)), '')
-        miss = [c for c in name.strip('| ').split(' | ') if c.lower() not in have.lower()] if have else []
+        want = name.strip('| ').split(' | ')
+        hit = lambda r: {c.strip().lower() for c in r.strip('|').split('|')} & {c.lower() for c in want}
+        rows = [ln.strip() for ln in body.splitlines() if re.match(r'\s*\|.*\|\s*$', ln) and not re.match(r'\s*\|[\s:|-]+\|\s*$', ln)]
+        have = max(rows, key=lambda r: len(hit(r)), default='')
+        miss = [c for c in want if c.lower() not in hit(have)] if len(hit(have)) >= 2 else []
         raise SystemExit(f'{path} has no case table "{name}" (templates.md "Test cases")'
-                         + (f'; its first table header "{have}" lacks {", ".join(miss)}: rename the cell(s) to the expected text' if miss else '')
+                         + (f'; its closest table header "{have}" lacks {", ".join(miss)}: rename the cell(s) to the expected text' if miss else '')
                          + '. Nothing was published.')
     neg = re.search(r'(?im)^\|[^\n]*\|\s*negative\s*\|', body)
     if kind == 'testing-doc' and neg:

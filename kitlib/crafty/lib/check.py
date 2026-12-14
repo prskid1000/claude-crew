@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L20-68 lock · L71-156 repo · L159-216 python env · L219-318 e2e lanes · L321-517 e2e · L520-548 migrations ·
-  L551-781 steps
+  L551-782 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -758,7 +758,8 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 write_py_stale_env(d, py_run, stale)
                 print(f'[check] exit 5: {s} UNRUN (stale-env, test exit {rc})')
                 return 5
-            if rc and not force and run_log and RECREATE_RX.search(read_text(run_log) or ''):   # stale incremental javac output: one full rerun
+            inc = ((ck['state'].get('java_inc') or {}).get('mode') == 'incremental') if rc and rc not in FREE_RC and not force else False   # a forced run differs only from an incremental one
+            if inc and run_log and RECREATE_RX.search(read_text(run_log) or ''):   # stale incremental javac output: one full rerun
                 print(f"[check] {s}: javac 'Attempt to recreate' (stale incremental output): rerunning once with -Force")
                 return check(dir=dir, step=step, tests=tests, files=files, all_tests=all_tests, since=since, show=show, touched=touched,
                              real_angular=real_angular, force=True, lane=lane)

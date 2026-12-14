@@ -1,4 +1,4 @@
-# Usage: loaded by devtools.py from adapters/ (a plugin); its verb: python -X utf8 devtools.py precheck <task> [--mr <repo>!<iid> ...] [--dir <wt>] [--spec <mr.json>] [--scope '<glob>,..'] [--scope-ok <id>] [--kind dev-env] [--json] | --staged --dir <wt> | selftest. Exit codes: 0 ok · 1 problems · 2 usage.
+# Usage: loaded by devtools.py from adapters/ (a plugin); its verb: python -X utf8 devtools.py precheck <task> [--mr <repo>!<iid>|<iid> ...] [--dir <wt>] [--spec <mr.json>] [--scope '<glob>,..'] [--scope-ok <id>] [--kind dev-env] [--json] | --staged --dir <wt> | selftest. Exit codes: 0 ok · 1 problems · 2 usage.
 """Precheck plugin: the mechanical rules review findings repeat (kitty-precheck mined 1848 revy findings, 2026-11-25), run by devy
 before it asks for review (crafty ship.md) so revy reads logic. Each problem prints `PRECHECK <ref> <CODE>: <problem> -> <fix>`.
 MRs: --mr refs, else the task's tracked MRs (another task's branch: skipped), else the open MR of --dir's branch (or --spec rendered: before the MR opens).
@@ -794,7 +794,7 @@ def precheck_cmd(argv):
         if re.fullmatch(r'!?\d+', str(ref).strip()):
             n = str(ref).strip().lstrip('!')
             mine = [x for x in ((DT.read_tracking().get('tasks') or {}).get(tid) or {}).get('mrs') or [] if str(x).endswith(f'!{n}')]
-            repo = mine[0].rsplit('!', 1)[0] if len(mine) == 1 else (DT.remote(wt)[1].rsplit('/', 1)[-1] if wt else '')
+            repo = mine[0].rsplit('!', 1)[0] if len(mine) == 1 else (DT.remote(wt)[1] if wt else '')
             if not repo:
                 print(f'precheck: bare MR {ref} needs its repo: --mr <repo>!{n} (or --dir <wt>)', file=sys.stderr)
                 return 2

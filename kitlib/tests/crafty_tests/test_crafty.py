@@ -403,9 +403,11 @@ def test_gate_runs(module_kit, tmp_path, monkeypatch):
         env = {'CLAUDE_GATE_KEEP_FREE_GB': '0', 'KIT_PARAM_GATE_HEAPMINGB': '1'}   # never waits on this machine's RAM
         out = crafty(module_kit, 'gate', '-Dir', sd, '-Cmd', 'echo gradlew build', env=env).out
         long_out = crafty(module_kit, 'gate', '-Dir', sd, '-Log', tmp_path / 'long.log', '-Cmd', 'echo ok ' + 'spec ' * 400, env=env).out
+        pos_out = crafty(module_kit, 'gate', 'echo gradlew build', '-Dir', sd, env=env).out   # the command may be positional
     finally:
         local_cfg(module_kit, None)
     assert re.search(r'(?m)^gradlew "-Dorg\.gradle\.jvmargs=-Xmx\d+g .*" build', out), out
+    assert re.search(r'(?m)^gradlew "-Dorg\.gradle\.jvmargs=-Xmx\d+g .*" build', pos_out), pos_out
     assert max(map(len, long_out.splitlines())) < 400 and 'spec ' * 399 in (tmp_path / 'long.log').read_text(), long_out   # the echo is cut, the log is whole
     fail_log = tmp_path / 'fail.log'   # a failed run prints the failing test, the first error with context, the tail and the path: never the whole log
     fail_log.write_text('\n'.join([f'[INFO] build {i}' for i in range(100)] + ['[ERROR] testFoo(com.x.FooTest)  <<< FAILURE!', 'java.lang.AssertionError: expected 1 but was 2']
