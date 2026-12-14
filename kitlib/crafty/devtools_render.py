@@ -563,7 +563,7 @@ def wave_files(s, brief_path):
     """{path: text} beside the brief: <name>.contracts.md (appended rule changes and decisions kept) and <name>.args.json (/buildy launch args); same spec, no retyping."""
     stem, s = os.path.splitext(brief_path)[0], wave_ids(s)
     con = keep_appended(f'{stem}.contracts.md', plugin('docs').render('contracts', contracts_data(s)))
-    keep = ('id', 'items', 'area', 'paths', 'note', 'kind', 'complex', 'model', 'effort', 'dependsOn', 'migrations', 'branch', 'branches', 'debate', 'task', 'tasks', 'shipAlone', 'localWaiver')   # buildy's agent keys
+    keep = ('id', 'items', 'area', 'paths', 'note', 'kind', 'complex', 'model', 'effort', 'dependsOn', 'migrations', 'branch', 'branches', 'debate', 'task', 'tasks', 'shipAlone', 'localWaiver', 'specIds')   # buildy's agent keys
     if not s.get('run') and naming_on() and (n := naming()):   # buildy-<brief words>, once per brief (owner 2026-11-24)
         old = ''
         with contextlib.suppress(OSError, ValueError, AttributeError), open(f'{stem}.args.json', encoding='utf-8') as fh:

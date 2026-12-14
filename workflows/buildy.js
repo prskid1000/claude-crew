@@ -106,7 +106,7 @@ const unk = (o, keys, pre = '') => Object.keys(o).filter((k) => !keys.split(' ')
 // a standing local-waiver rule id too: decide check -Id rule-... -Gate proof records it as the word (tidy-23)
 const DEC_ID = /^(?:(?:dec|rule)-[a-z0-9]+(?:-[a-z0-9]+)*|d-\d{14}-[\w-]+)$/
 const badId = (v, k) => v !== undefined && !DEC_ID.test(v) ? [`${k} (a decide id: dec-..., d-... or a standing rule-...)`] : []
-const badArgs = [...unk(A0, 'brief agents openQuestions mandate mode resume complex phases holdMerge learn batch kitDir runtimeDir run label debateModels task config argsFile steps stepsDecision localWaiver'), ...badId(A0.localWaiver, 'localWaiver'), ...A.agents.flatMap((a) => [...unk(a, 'id items area paths note kind complex model effort dependsOn migrations branch branches debate task tasks shipAlone localWaiver', `agents.${a.id}.`),
+const badArgs = [...unk(A0, 'brief agents openQuestions mandate mode resume complex phases holdMerge learn batch kitDir runtimeDir run label debateModels task config argsFile steps stepsDecision localWaiver'), ...badId(A0.localWaiver, 'localWaiver'), ...A.agents.flatMap((a) => [...unk(a, 'id items area paths note kind complex model effort dependsOn migrations branch branches debate task tasks shipAlone localWaiver specIds', `agents.${a.id}.`),
  ...badId(a.localWaiver, `agents.${a.id}.localWaiver`),
  ...(a.debate && ls(a.debate.options).length !== 2 ? [`agents.${a.id}.debate.options (2)`] : []),
  ...(a.debate && a.debate.recommend !== undefined && !/^[AB]$/i.test(a.debate.recommend) ? [`agents.${a.id}.debate.recommend (A|B)`] : [])])]

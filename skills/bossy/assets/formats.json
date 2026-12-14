@@ -5111,6 +5111,10 @@
       "dependsOn": {
        "type": "list"
       },
+      "specIds": {
+       "type": "list",
+       "doc": "the S-ids of the spec this area builds; its subtask is linked to them (a multi-area wave)"
+      },
       "migrations": {
        "type": "bool"
       },
