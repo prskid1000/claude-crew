@@ -115,7 +115,7 @@ def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     assert (patched or done.startswith('DONE: L1:')) and all("-File '/ws/runs/testy-env-a/" in p and '-Patch' not in p for p in patched), patched   # a long patch never inline
     assert 'add-followups' not in prompts or "os.replace(f+'.tmp',f)" in prompts['add-followups']   # run.json: built, then swapped in whole
     steps = [p for p in prompts.values() if p.startswith('STEP: run exactly this')]   # step prompts: 90 s until-loops, no 600 s timeout
-    assert steps and all('until-loops of at most 90 s' in p and 'leave that line out' in p and '600000' not in p for p in steps), steps[:1]
+    assert steps and all('until-loops of at most 90 s' in p and 'leave that line out' in p and 'never cat' in p and '600000' not in p for p in steps), steps[:1]
 
 
 # ---- learny.js: Ingest, Route, Judge, Land, Close each a phase; Land only for judges with fix verdicts (+ the kit note fold)
