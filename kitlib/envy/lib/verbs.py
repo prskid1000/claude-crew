@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15-42 base · L45-90 value formatting · L93-108 lane names in shown text · L111-153 process / lease / pool helpers ·
-  L156-440 verb helpers · L443-558 the verb · L561-789 verb bodies · L792-1212 service verb bodies · L1215-1235 entry verbs"""
+  L156-440 verb helpers · L443-558 the verb · L561-789 verb bodies · L792-1214 service verb bodies · L1217-1237 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -941,6 +941,7 @@ def _v_restart(p):   # down ends leases and stops dependents: this stops -Servic
     e = p['e']
     if not p['services']:
         raise RuntimeError('restart needs -Services <svc,..>')
+    state.refuse_db_stop(e, p['services'])
     order = [s for s in config.env_services(e) if s['name'] in p['services'] and config.managed(s)][::-1]
     for s in order:
         if procs.healthy(e, s):
@@ -976,6 +977,7 @@ def _v_restart(p):   # down ends leases and stops dependents: this stops -Servic
 def _v_down(p):
     e = p['e']
     names = list(dict.fromkeys(p['services'] + config.dependents(e, p['services']))) if p['services'] else all_managed(e)
+    state.refuse_db_stop(e, names)
     o = {'lost': []}
 
     def ch(x):

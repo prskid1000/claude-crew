@@ -472,6 +472,53 @@ def test_seed_refuses_when_db_down(monkeypatch, capsys):
     assert ex.value.code == 1 and 'use -Env shop-kestrel -Services mysql, then seed again' in out, out
 
 
+def test_down_and_restart_keep_the_db_of_a_train(monkeypatch):
+    """down / restart of the DB service while a train runs: refused before a lease ends or a service stops; a train waiting for leases and other services hold nothing."""
+    from envy.lib import config, db, procs, state, verbs
+    st = {'train': {'id': 't1', 'phase': 'restore to m1: code'}, 'services': {}, 'leases': {}, 'holds': {}}
+    svcs = [{'name': 'mysql', 'port': 3307}, {'name': 'api'}]
+    monkeypatch.setattr(config, 'env_services', lambda e: svcs)
+    monkeypatch.setattr(config, 'dependents', lambda e, n: [])
+    monkeypatch.setattr(config, 'managed', lambda s: True)
+    monkeypatch.setattr(db, 'db_svc', lambda e: svcs[0])
+    monkeypatch.setattr(state, 'read_state', lambda e: st)
+    monkeypatch.setattr(state, 'prune', lambda x, e: None)
+    monkeypatch.setattr(state, 'update_state', lambda *a, **k: pytest.fail('state written by a refused stop'))
+    monkeypatch.setattr(procs, 'stop_svc', lambda *a, **k: pytest.fail('stopped during the restore'))
+    for f, names in ((verbs._v_down, []), (verbs._v_down, ['api', 'mysql']), (verbs._v_restart, ['mysql'])):
+        with pytest.raises(RuntimeError, match='train t1 .* holds mysql'):
+            f({'e': 'shop', 'services': names})
+    state.refuse_db_stop('shop', ['api'])
+    st['train']['phase'] = 'waiting for leases (code)'
+    state.refuse_db_stop('shop', ['mysql'])
+
+
+def test_restore_after_runs_the_tenant_orphans(monkeypatch):
+    """restore.after with tenants.links: the orphan rows are deleted and each line is a note."""
+    from envy.lib import code, config, tenant_schema as ts
+    cfg = {'tenants': {'model': 'schema', 'schema': 'adm', 'links': [{'table': 'site', 'tenant': 'tenant', 'column': 'site_id', 'target': 'website.id'}]}}
+    ran = []
+
+    def sql(e, q, *a):
+        ran.append(q)
+        return [['t1']] if 'SCHEMATA' in q or 'DISTINCT' in q else [['2']] if 'COUNT(*)' in q else []
+    monkeypatch.setattr(config, 'get_env_cfg', lambda e: cfg)
+    monkeypatch.setattr(config, 'event', lambda *a, **k: None)
+    monkeypatch.setattr(ts, 'tenant_cfg', lambda e: cfg['tenants'])
+    monkeypatch.setattr(ts, '_sql', sql)
+    out = code.restore_after('shop', 'm1')
+    assert out[-1] == '[shop] tenant orphans deleted: 2 row(s)' and ran[-1].startswith('DELETE FROM `adm`.`site`'), out
+
+
+def test_structure_compare_skips_the_implicit_tablespace():
+    """A restored table compares equal when only the implicit tablespace clause or the counter differs; a general tablespace or a column does not."""
+    from envy.adapters.db_flashback import norm_create
+    t = 'CREATE TABLE `a` (\n  `id` bigint NOT NULL\n){} ENGINE=InnoDB AUTO_INCREMENT=7 DEFAULT CHARSET=utf8mb4'
+    old = norm_create(t.format(''))
+    assert norm_create(t.format(' /*!50100 TABLESPACE `innodb_system` */').replace('=7', '=9')) == old
+    assert norm_create(t.format(' /*!50100 TABLESPACE `ts1` */')) != old and norm_create(t.format('').replace(' NOT NULL', '')) != old
+
+
 def test_named_lane_is_a_lane_id_not_the_group(monkeypatch):
     """-Env as typed: a lane id names a lane; the group name (laneIds unset: lane 1 id) or an old alias picks."""
     from envy.lib import config, verbs
