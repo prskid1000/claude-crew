@@ -20,7 +20,7 @@ def _git(d, *a):
 def prior(task='', *, repo='', query='', symbol='', json_: bool = False):
     """Search recent tasks, MRs, branches, commits, symbols, docs, and QA runs for prior work on task."""
     if not task:
-        print('usage: crafty.py prior [-Task] <id> [-Repo <r>] [-Query <words>] [-Symbol <s>] [-Json]')
+        print('usage: crafty.py prior -Task <id> [-Repo <r>] [-Query <words>] [-Symbol <s>] [-Json]')
         return 2
     kc = config.conf()
     tag = f'{kc.tracker_tag or ""}{task}'
