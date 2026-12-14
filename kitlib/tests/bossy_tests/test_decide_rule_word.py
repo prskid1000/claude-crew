@@ -351,6 +351,9 @@ def test_env_option_change_records_against_its_word(kit_env, kit_conf, capsys):
     decide('record', gate='deploy', item='eb-env-a', question='Set Z=3 on eb-env-a?', answer='no', source='chat', by='owner', no_publish=True)
     no = re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
     assert deploy('record', env=['eb-env-a'], decision=no, note='Z=3') == 1 and 'no go' in capsys.readouterr().out
+    decide('record', gate='deploy', item='eb-env-a', question='Deploy eb-env-a?', answer='yes, deploy', source='coordinator', no_publish=True)
+    own = re.search(r'RECORDED (\S+) .* by coordinator via coordinator', capsys.readouterr().out).group(1)   # the coordinator's own choice
+    assert decide('check', id_=own, gate='deploy', item='eb-env-a') == 1 and 'no person' in capsys.readouterr().out
 
 
 @pytest.mark.real

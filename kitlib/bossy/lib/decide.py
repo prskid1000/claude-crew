@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-136 helpers · L139-222 ask · L225-268 list · L271-339 answer · L342-365 wait · L368-520 record · L523-646 check ·
-  L649-699 verb"""
+Sections: L22-136 helpers · L139-222 ask · L225-268 list · L271-339 answer · L342-365 wait · L368-522 record · L525-648 check ·
+  L651-701 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -463,9 +463,11 @@ def _record(d, a, crew):
             return 1
     g, item, q, ans, src, by = a['gate'], a['item'], a['question'], a['answer'], a['source'], a['by']
     if not (g in GATES and item and q and ans and src):
-        print(f"usage: decide record -Gate {'|'.join(GATES)} -Item <env|task|MR> -Question <q> -Answer <pick, verbatim> -Source askuser|chat [-By <person>] [-Mrs | -Commit] [-Task] [-Supersedes <ids>] [-NoPublish]")
+        print(f"usage: decide record -Gate {'|'.join(GATES)} -Item <env|task|MR> -Question <q> -Answer <pick, verbatim> -Source askuser|chat|coordinator [-By <person>] [-Mrs | -Commit] [-Task] [-Supersedes <ids>] [-NoPublish]")
         return 2
-    if re.search(crew, by) or (a['agent'] and a['agent'] != 'coordinator'):
+    if src == 'coordinator':   # the coordinator's own choice: logged as its own, never a person's word (decide check: "no person")
+        by = a['by'] = 'coordinator'
+    elif re.search(crew, by) or (a['agent'] and a['agent'] != 'coordinator'):
         print(f'REFUSED decide record: -By names the person who gave the word, never an agent or the coordinator ({by}); omit -By (default owner) or name the person; the coordinator runs it without -Agent')
         return 1
     if g == 'deploy' and (why := _deploy_item(item)):
@@ -652,7 +654,7 @@ def _check(d, a, crew):
 def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', 'check', 'publish', 'rules', 'withdraw', 'show', 'nospec'] = 'list', *ids, run='', agent='', item='',
            question='', options: list = None, recommend='', contracts='', id_='', answer='', by='owner', max_minutes: int = 4, pending=False,
            json_=False, fyi=False, ask=False, max_: int = 4, kind: Literal['decision', 'envfix'] = 'decision', task='', mrs: list = None, commit='',
-           parent_id='', rationale='', gate='', source: Literal['', 'askuser', 'chat'] = '', max_hours: int = 12, use=False, supersedes: list = None,
+           parent_id='', rationale='', gate='', source: Literal['', 'askuser', 'chat', 'coordinator'] = '', max_hours: int = 12, use=False, supersedes: list = None,
            link='', no_publish=False, propose=False, approve='', revoke='', context='', diagnostic='', rule='', pick_rx='', text='', level=''):
     """Execute a `bossy decide` action (ask, list, answer, wait, watch, record, check, publish, rules)."""
     cli.machine_level(level, 'log')
