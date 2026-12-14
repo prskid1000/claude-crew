@@ -54,14 +54,17 @@ def test_done_never_closes_the_record_of_another_live_run(kit_env, tmp_path, mon
     from bossy.lib import launch, supervise_resources
     from _kit import status
     (tmp_path / 'wf_A.json').write_text('{}', encoding='utf-8')
-    monkeypatch.setattr(status, 'workflow_dirs', lambda: ['C:/w/wf_A', 'C:/w/wf_B'])
+    dirs = [tmp_path / 'runs' / 'wf_A', tmp_path / 'runs' / 'wf_B']   # A first: the shared self file (same args relaunched) names no folder
+    for w in dirs:
+        w.mkdir(parents=True)
+        (w / 'agent-1.jsonl').write_text("launch -Self -Script buildy.js -Run 'b' -ArgsFile a.json -Fnv aaa\n", encoding='utf-8')
+    monkeypatch.setattr(status, 'workflow_dirs', lambda: [str(w) for w in dirs])
     monkeypatch.setattr(supervise_resources, 'run_live', lambda d, l: str(d).endswith('wf_B'))
     got = []
     monkeypatch.setattr(outcomes, 'complete_launch_done', lambda hit, files: got.append((hit, files)) or [])
     for bound in (True, False):
         sb = tmp_path / 'self-buildy-b.json'
-        sb.write_text(json.dumps({'run': 'b', 'script': 'x/buildy.js', 'wfDir': 'C:/w/wf_B'} if bound else {'run': 'b', 'script': 'x/buildy.js'}), encoding='utf-8')
-        monkeypatch.setattr(launch, 'resolve_run_id', lambda s, w, fnv_only=False: 'wf_B')
+        sb.write_text(json.dumps({'run': 'b', 'script': 'x/buildy.js', 'fnv': 'aaa', **({'wfDir': str(dirs[1])} if bound else {})}), encoding='utf-8')
         hit = {'run': 'a', 'runId': 'wf_A', 'leaf': 'buildy.js', 'file': str(tmp_path / 'wf_A.json'), 'selfFile': str(sb), 'last': launch.util.now(), 'record': None}
         monkeypatch.setattr(launch, 'stopped_runs', lambda **k: [dict(hit)])
         launch._launch_done('wf_A', '', str(tmp_path), lambda x: x)

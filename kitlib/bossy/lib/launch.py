@@ -3,7 +3,7 @@ the run budget, the stopped-run scan health / recover / resume read.
 Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Script <wf> ...; bossy.py budget [-Plan ..] [-Run <run>].
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
-Sections: L14-35 helpers · L38-98 budget · L101-239 names · L242-375 stopped · L378-418 run id · L421-654 launch"""
+Sections: L14-35 helpers · L38-98 budget · L101-239 names · L242-375 stopped · L378-418 run id · L421-656 launch"""
 import datetime, glob, json, os, re, struct
 import os.path as osp
 
@@ -605,9 +605,11 @@ def _launch_done(run_id, run, d, safe):
     def foreign(f):   # a self record of another LIVE run: by its wfDir, else by the transcript that recorded it
         j = (jsonio.read_json(f) if f and _leaf(f).startswith('self-') else None) or {}
         wd = str(j.get('wfDir') or '').rstrip('\\/')
-        rid = _leaf(wd) if wd else resolve_run_id({'selfFile': f, 'leaf': _leaf(j.get('script')), 'run': j.get('run')}, wf_dirs, fnv_only=True) if j else ''
-        wd = wd or next((w for w in wf_dirs if _leaf(w) == rid), '')
-        return bool(run_id and rid and rid != run_id and wd and supervise_resources.run_live(str(wd), []))
+        if run_id and j and not wd and j.get('fnv'):   # same args relaunched = one shared file: any other LIVE run that recorded it owns it
+            rx = re.compile(re.escape(f"launch -Self -Script {_leaf(j.get('script'))} -Run '{j.get('run')}' ") + f".*-Fnv {re.escape(str(j['fnv']))}", re.I)
+            wd = next((str(w) for w in wf_dirs if _leaf(w) != run_id and supervise_resources.run_live(str(w), [])
+                       and any(_grep(a, rx) for a in glob.glob(osp.join(glob.escape(str(w)), 'agent-*.jsonl')))), '')
+        return bool(run_id and wd and _leaf(wd) != run_id and supervise_resources.run_live(str(wd), []))
     for h in hit:   # its record stays, the other run's self record never joins it
         if foreign(h.get('selfFile')):
             h.update(selfFile=None, run=None)
