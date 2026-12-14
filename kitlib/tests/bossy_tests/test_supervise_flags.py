@@ -178,6 +178,15 @@ def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
     assert pg.api_beat_flag() is None   # under the cap
 
 
+def test_brief_names_every_group_to_account_for():   # crafty/lib/supervise_report.py format_supervise_out: the heartbeat reply covers each group
+    from crafty.lib.supervise_report import format_supervise_out
+    d = {'at': '2026-12-14T10:00:00', 'rows': [], 'flags': [{'level': 'ACT', 'kind': 'deploy', 'what': 'x', 'action': 'y'},
+                                                          {'level': 'WATCH', 'kind': 'env', 'what': 'a'}, {'level': 'WATCH', 'kind': 'env', 'what': 'b'}]}
+    out = format_supervise_out(d, d, 'x')
+    assert any(x.startswith('ACCOUNT FOR · 2 group(s): ACT deploy x1, WATCH env x2') for x in out)
+    assert not any('ACCOUNT FOR' in x for x in format_supervise_out({**d, 'flags': []}, d, 'x'))   # nothing to account for: no line
+
+
 def test_merged_items_finish_a_quiet_row():   # crafty/lib/supervise_report.py merged_at: FINISHED, never STUCK
     from crafty.lib.supervise_report import merged_at
     j = datetime.datetime(2026, 12, 6, 10, 0)

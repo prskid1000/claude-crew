@@ -154,6 +154,7 @@ def test_leases_log_beats_pauses(kit_env, monkeypatch):
     assert 'ag' not in jsonio.read_json(paths.kit_path('param-state'))['released']
     assert leases.beat_minutes() > 0 and 'supervise -Brief' in leases.beat_prompt()
     assert leases.beat_prompt().startswith('Run python -X utf8 ') and 'bossy.py supervise' in leases.beat_prompt()   # a python launcher, no call operator
+    assert 'EVERY ACT and WATCH' in leases.beat_prompt() and 'held (why, until when)' in leases.beat_prompt() and '1-4 lines' not in leases.beat_prompt()
 
 
 def test_beat_prompt_one_source():

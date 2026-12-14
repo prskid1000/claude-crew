@@ -2573,7 +2573,7 @@ def plan_gate(a, ask=False):
     find = lambda: next((x for x in sorted(_json_files('decisions'), key=lambda x: (_s(x.get('at')), x.get('status') == 'pending'), reverse=True)
                          if x.get('gate') == 'plan' and _s(x.get('item')) == item and not _s(x.get('answer')).startswith('superseded')), None)
     pick = lambda x, k, w: bool(re.match(rf'(?i)\s*(?:{k}\s*(?:[:.)(—-]|$)|{w}\b)', _s(x.get('answer'))))
-    nogo = lambda x: re.search(PLAN_NOGO, re.sub(r"(?i)\((?:standing rule|rule-|dec-|via|chat|owner \d{4}-)[^)]*\)|\bowner \d{4}-\d\d-\d\d\b|\b(?:no|nothing to|without)\s+(?:more\s+)?(?:changes?|edits|notes)\b",
+    nogo = lambda x: re.search(PLAN_NOGO, re.sub(r"(?i)\((?:standing rule|rule-|dec-|via|chat|owner (?:\d{4}-|AskUserQuestion\b))[^)]*\)|\bowner \d{4}-\d\d-\d\d\b|\b(?:no|nothing to|without)\s+(?:more\s+)?(?:changes?|edits|notes)\b",
                                                  ' ', _s(x.get('answer')).replace('’', "'")))   # provenance and 'no changes' are no no-word
     yes = lambda x: x.get('status') == 'answered' and x.get('source') != 'rule' and not re.match(_CREW_BY, _s(x.get('by')), re.I) and pick(x, 'A', 'start') and not nogo(x)
     o, said = find(), ''

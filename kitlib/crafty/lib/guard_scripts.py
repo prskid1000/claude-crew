@@ -6,9 +6,10 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L28-432 helpers · L435-1309 json walk · L1312-1350 edits · L1353-1720 commands · L1722-1773 agent id ·
-  L1775-1825 reads · L1827-2394 base tools"""
+Sections: L29-433 helpers · L436-1319 json walk · L1322-1360 edits · L1363-1730 commands · L1732-1783 agent id ·
+  L1785-1835 reads · L1837-2404 base tools"""
 import base64
+import fnmatch
 import glob
 import json
 import os
@@ -1141,15 +1142,24 @@ def py_save_open(code, raw, at, dir_=''):
     values, the path as written), else (code, None, '') (faults 2026-12-09: for a in d / d.get('body', d) over {meta, request, response})."""
     names = {re.sub(r'\.json$', '', _leaf_name(m.group('s'))) for m in _POKEY_SAVE.finditer(raw[:at])} if raw and at and at > 0 else set()
     m = re.search(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n]+)\1', code) if names else None
+    g = _PY_GLOB.search(code) if names and not m and len(re.findall(r'\bglob\(', code)) == 1 else None   # v = glob.glob('<dir>/*<name>*.json'); open(v[0]) (faults 2026-12-14)
+    if g and re.fullmatch(r'glob\.glob\([^)]*\)', g.group('e').strip()) and re.search(rf"\bopen\(\s*{re.escape(g.group('v'))}\[\s*(0|-1)\s*\]", code) \
+            and any(fnmatch.fnmatch(n.lower() + '.json', _leaf_name(g.group('p')).lower()) for n in names):
+        out = code[:g.start('e')] + f'[{_SAVE_LIT!r}]' + code[g.end('e'):]
+        out = re.sub(rf"\bopen\(\s*{re.escape(g.group('v'))}\[\s*(0|-1)\s*\]", lambda _m: f'open({_SAVE_LIT!r}', out)
+        return out, _save_doc(), g.group('p')
     if not m or re.sub(r'\.json$', '', _leaf_name(m.group('f'))) not in names:
         return code, None, ''
     f = m.group('f')
     if '$' not in f and os.path.isfile(f if _rooted(f) or re.match(r'^[A-Za-z]:', f) or not dir_ else _join_path(dir_, f)):
         return code, None, ''   # a file there now (maybe another one of the same name): no layout guess
+    return code[:m.start('f')] + _SAVE_LIT + code[m.end('f'):], _save_doc(), m.group('f')
+
+
+def _save_doc():
     u = _J_UNK   # the layout kitlib/pokey/lib/api.py writes (pokey SKILL.md step 3); body: whatever the server sent
-    doc = {'meta': dict.fromkeys(('code', 'check', 'target', 'tenant', 'user', 'at', 'durationMs', 'tool'), u),
-           'request': dict.fromkeys(('method', 'url', 'headers', 'body'), u), 'response': dict.fromkeys(('status', 'headers', 'body'), u)}
-    return code[:m.start('f')] + _SAVE_LIT + code[m.end('f'):], doc, m.group('f')
+    return {'meta': dict.fromkeys(('code', 'check', 'target', 'tenant', 'user', 'at', 'durationMs', 'tool'), u),
+            'request': dict.fromkeys(('method', 'url', 'headers', 'body'), u), 'response': dict.fromkeys(('status', 'headers', 'body'), u)}
 
 
 def py_glob_one(code, dir_, raw='', at=None):

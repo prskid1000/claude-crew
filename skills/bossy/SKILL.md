@@ -6,13 +6,13 @@ description: "Load when: you are the main session routed here: launching or supe
 **Load when** (all hold): the main session; the router matched a coordinator, dev-flow, test-only, deploy or kit row.
 **Not when:** you are `devy` -> `crafty`; `checky` -> `pokey`; `revy` / `kitty` -> their agent steps; one small change ->
 `crafty`.
-**Hands off to:** `/buildy` (spawns `devy` + `revy`), `/testy` (`checky` lead / test / verify), `/learny`
-(`kitty`), `kitty` (parallel, disjoint `-Area`s; audit / setup alone), the owner (decisions, debates).
+**Hands off to:** `/buildy` (`devy` + `revy`), `/testy` (`checky`), `/learny` (`kitty`), `kitty` (parallel, disjoint `-Area`s;
+audit / setup alone), the owner (decisions, debates).
 **Files** (each only at its step or event row):
 
 | File | Read / run at |
 |---|---|
-| `bossy.py`, `tick.py`, `ctx_hook.py` | every event row; hooks: SessionStart `health`, SendMessage `guard-sendmessage`, PostToolUse `ctx_hook.py`, `.githooks` `prepush` / `precommit` |
+| `bossy.py`, `tick.py`, `ctx_hook.py` | every event row; hooks: SessionStart `health`, SendMessage `guard-sendmessage`, PostToolUse `ctx_hook.py` |
 | `references/state.md` | a state file changes, task links |
 | `*.registry.json`, `settings.desc.json` | a tunable (`param show`), step or its description changes |
 | `lib/*` | bossy's code |
@@ -27,8 +27,7 @@ decisions (`decide`), contracts (`<brief>.contracts.md` or `<runDir>/lead-notes.
 checkpoints (`crafty.py checkpoint`), your own program state (`bossy.py program set|get`). Both
 workflows return `{ agents|results, deployBatch?, decisions?, retroDue }`.
 Who called what: `bossy.py audit -Run <run|wf id> | -Agent <id> | -Task <id> [-Since 2h]` (never
-read journals). Tunables learn live (sweep). /testy: `plan` first, relay its PLAN line;
-never a fixed cap or `maxMinutes`. Launch by path:
+read journals). Tunables learn live. /testy: `plan` first, relay its PLAN line; never a fixed cap or `maxMinutes`. Launch by path:
 `Workflow({ scriptPath: "<kit>/workflows/<wf>.js", args })` with `kitDir` (absolute); buildy / testy: `mandate` (owner's words).
 
 **Dev flow** (/buildy = `devy` -> `revy` -> CI -> merge -> `devy` (doc, tracker), or one `devy`, or you on a small change;
@@ -70,7 +69,7 @@ Only these dev paths need you (`workflows/buildy.js` handles the rest):
 | # | Event | Action |
 |---|---|---|
 | E1 | Workflow/agent launched or active runs found, no heartbeat runs, no health line `heartbeat held by` | ONE heartbeat, recurring, durable, never one-shot: every 15 min (`supervise.heartbeatMinutes`, learned), prompt = stderr `HEARTBEAT_PROMPT=` word for word; it reads the server's sweep. No session: OS timer `bossy.py heartbeat install`; Claude Code: + a Monitor on `decide watch -MaxMinutes 29` (asks -> E4 at once; re-arm on exit) |
-| E2 | supervise prints ACT / WATCH | do the printed action, WATCH too, no ask (stale board rows: cross-check; error spikes: QA 4xx ignore, 5xx / startup / connection act; close finished runs; finish merge-wait, tracker steps; setup-data build failures -> `datay` kind fixture); owner: real decisions only (E4); leave healthy agents alone; answered or false: `supervise -Ack '<flag or cell text>' -Reason '<why>'` (24 h; MRs, error signatures: kept). Seen 2+ rounds or context waste: root fix (`param`, config; script: `kitty`) |
+| E2 | supervise prints ACT / WATCH | do each printed action (WATCH too), no ask; reply: each `ACCOUNT FOR` group done / held (why, until) / needs you (stale board rows: cross-check; error spikes: QA 4xx ignore, 5xx / startup / connection act; close finished runs; finish merge-wait, tracker steps; setup-data build failures -> `datay` kind fixture); owner: real decisions only (E4); leave healthy agents alone; answered or false: `supervise -Ack '<flag or cell text>' -Reason '<why>'` (24 h; MRs, error signatures: kept). Seen 2+ rounds or context waste: root fix (`param`, config; script: `kitty`) |
 | E3 | Agents/workflow stopped (crash, limits, restart, power loss), budget handoff, or the owner pauses (power off, offline) | pause: `bossy.py pause -All` (or `-Run <run>`, `-Reason`), then `pause -Status` until "safe to power off"; machine stays on: stop runs (then `board leave -Run <run> -Status stopped`) and heartbeat. Back or after a crash: `bossy.py resume -All` (network first; then `recover`'s `Workflow({ scriptPath, resumeFromRunId, args })`, refused -> its RELAUNCH line (`mode: 'resume'`, per-area `resume` skip list from host + tracker: done steps skipped, all done = no agent); unpublished QA -> `pokey.py finalize` lines); then E1. You stopped it: `launch -Done -RunId <id>` |
 | E4 | DECISION <id> (supervise, decisions, debates) · ENV-FIX <id> (local-env fix for kitty/coordinator; `envFixes`) | deploys.md "Before an ask"; DECISION blocking: the one question-tool call its flag names; FYI: a numbered list (`decide list -Fyi`), owner answers "1 A, 2 B"; then `decide answer -Id <id> -Answer '<choice>'` per id; a debate: its table first; close ask (every subtask closed): `A` closes the parent. ENV-FIX: you or `kitty` (kind env) fix (config, paths, hung train, service starts only from live lease; shared DB data: `datay` kind localdb); fixer answers `decide answer -Id <id> -By kitty -Answer 'done: <what>'`; never ask owner. Item resumes; held after cycles: fix + `pokey.py retest` |
 | E5 | A person's `deploy <env>`, supervise DEPLOY ASK or AUTO DEPLOY DUE | at once, no ask: one `opsy` per env (kind deploy, the `decide record` id of their words (`full` kept) or pick; `skills/opsy/references/deploys.md`); its `watch` -> E15; in test: testers or /testy; a word revoked: `decide withdraw -Id <id>` |

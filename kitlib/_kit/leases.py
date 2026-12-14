@@ -1,7 +1,7 @@
 """Leases, holders, pauses, beats (config idle). Gate, GPU and lock state: gate.py; status
 rows: status.py; params: params.py; markdown: markdown.py; decisions: decisions.py; net + exe: net.py; OS: os_.py; time: clock.py; value text: fmt.py.
 holder = {agent, session, pid, pidStart, holderPid, holderStart}. Each def names its old function.
-Sections: L20-23 time · L26-59 holders · L62-357 leases
+Sections: L20-23 time · L26-59 holders · L62-358 leases
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -173,7 +173,8 @@ def beat_prompt():
     orch = osp.join(paths.KIT_DIR, 'kitlib', 'bossy', 'bossy.py').replace('\\', '/')
     return (f"Run python -X utf8 {orch} supervise -Brief (the dashboard server's last sweep; it fixes what scripts can). Act on every ACT and WATCH "
             'line (spawn, resume or message agents, owner asks, decisions, deploy asks); no live run or agent left: stop this heartbeat. '
-            'Reply = 1-4 lines of the actions taken this beat, plus one line only when an ACT needs the owner; never paste the stdout '
+            'Reply accounts for EVERY ACT and WATCH line, grouped, plain words: done (what) / held (why, until when) / needs you (the question); '
+            'a held group unchanged since the last beat = one short line with its count; never paste the stdout '
             '(detail: the dashboard URL it prints) (bossy E1).')
 
 

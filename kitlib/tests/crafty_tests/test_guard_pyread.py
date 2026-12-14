@@ -101,6 +101,11 @@ def test_reads_run_on_the_real_document(tmp_path):
                       ("import json;d=json.load(open('$D/T1-C1_list.json'))\nfor a in d['response']['body']: print(a['id'])", None)):
         hit = gs.py_file_read(code, tmp_path.as_posix(), save.format(code))   # the -Save file this call writes: walked on its layout
         assert (bad in hit['deny']) if bad else hit is None, code
+    glob_save = 'python pokey.py api -Target t -As u -Method GET -Path /a -Save agents.json -OutDir D:/x/ev >/dev/null 2>&1; python -X utf8 -c "{}"'
+    for body, bad in (("d=d.get('body',d) if isinstance(d,dict) else d\nfor a in d: print(a['id'])", "a['id']"), ("d=d['response']['body']\nfor a in d: print(a['id'])", None)):
+        code = f"import json,glob\nf=glob.glob('D:/x/ev/*agents*.json')\nd=json.load(open(f[0],encoding='utf-8'))\n{body}"   # the -Save file found by a glob (faults 2026-12-14)
+        hit = gs.py_file_read(code, tmp_path.as_posix(), glob_save.format(code))
+        assert (bad in hit['deny']) if bad else hit is None, code
     (tmp_path / 'sub').mkdir()
     (tmp_path / 'sub' / 'T1-C1_list.json').write_text('{"items": []}', encoding='utf-8')
     code = f"import json;d=json.load(open('{tmp_path.as_posix()}/sub/T1-C1_list.json'))\nprint(d['items'])"

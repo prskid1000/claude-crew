@@ -1,8 +1,8 @@
 """Supervise report helpers (port of crafty/lib/supervise_report.py): -Brief tables, flags, acks, anomalies and the report
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
-Sections: L18-48 helpers · L51-116 report · L119-230 flags · L233-353 board messages · L356-373 inbox · L376-422 supervise out ·
-  L425-448 tool what · L451-500 tails · L503-608 transcripts · L611-653 doing · L656-726 sweep · L729-1042 status rows
+Sections: L18-48 helpers · L51-116 report · L119-230 flags · L233-353 board messages · L356-373 inbox · L376-428 supervise out ·
+  L431-454 tool what · L457-506 tails · L509-614 transcripts · L617-659 doing · L662-732 sweep · L735-1048 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -418,6 +418,12 @@ def format_supervise_out(d, shown, path=''):
     if fx:
         out.append(f"FIXED · {' · '.join(fx)}")
     out += [f"INFO · {s_(f.get('what'))} -> {s_(f.get('action'))}" for f in flags if s_(f.get('kind')).lower() == 'model override']
+    if acts or ws:   # the groups the beat's reply must account for (a missing one shows)
+        kinds = {}
+        for f in acts + ws:
+            k = f"{f.get('level')} {s_(flag_cells(f)['kind'])}".strip()
+            kinds[k] = kinds.get(k, 0) + 1
+        out.append(f"ACCOUNT FOR · {len(kinds)} group(s): {', '.join(f'{k} x{n}' for k, n in kinds.items())}")
     out.append(f"{sum(r.get('state') != 'FINISHED' for r in d.get('rows') or [])} agent(s) active · {len(acts)} ACT · {len(ws)} WATCH")
     return out
 
