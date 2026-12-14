@@ -292,11 +292,17 @@ def test_plan_gate_reads_only_then_asks_once(plan):
                                              ('A: Start, but not yet', 'owner', 'unclear'), ("Start: owner 2026-12-10 'do it all'", 'owner', 'ok'),
                                              ('A: Start (not yet)', 'owner', 'unclear'), ("start? I don't think it's ready", 'owner', 'unclear'),
                                              ('A: Start, no changes', 'owner', 'ok'), ('A: Start (owner AskUserQuestion 2026-12-14; told: Pause / Turn on in row menu, ...)', 'owner', 'ok'),
-                                             ('A: Start (but not HM)', 'owner', 'unclear'), ('A: Start (owner AskUserQuestion 2026-12-14: but not HM)', 'owner', 'unclear'), ('A: yes, start once the T9 merge lands, after lunch', 'owner', 'ok'), ('A: yes, start after the freeze', 'owner', 'ok'), ('A: only after I approve the contracts', 'owner', 'unclear'), ('A: show me the contracts first', 'owner', 'unclear'), ('A: Start until I say so', 'owner', 'unclear'), ('B: change the split', 'owner', 'change'),('A: Start', 'briefy', 'crew')])
+                                             ('A: Start (but not HM)', 'owner', 'unclear'), ('A: Start (owner AskUserQuestion 2026-12-14: but not HM)', 'owner', 'unclear'), ('A: yes, start once the T9 merge lands, after lunch', 'owner', 'ok'), ('A: yes, start after the freeze', 'owner', 'ok'), ('A: only after I approve the contracts', 'owner', 'unclear'), ('A: show me the contracts first', 'owner', 'unclear'), ('A: Start until I say so', 'owner', 'unclear'), ('B: change the split', 'owner', 'change'),('A: Start', 'briefy', 'crew'),
+                                             ('A: yes. Owner chat 2026-12-14 17:53 IST, verbatim: "yess but lets build tomorrow not today igues", plan files unchanged', 'owner', 'ok'),
+                                             ('A: yes, but change the split. Owner chat 2026-12-14 17:53 IST, verbatim: "yes"', 'owner', 'unclear'),
+                                             ('A: yes, start after midnight: the owner said so', 'coordinator', 'crew')])
 def test_plan_gate_takes_only_the_owners_start(plan, answer, by, state):
     decide.decide('answer', id_=outcomes.plan_gate(plan, ask=True)['id'], answer=answer, by=by)
     g = outcomes.plan_gate(plan)
     assert g['state'] == state and bool(outcomes.plan_refusal(g)) == (state != 'ok')
+    if state != 'ok':   # the refusal opens a new ask: the line says why the answer was not taken
+        g2 = outcomes.plan_gate(plan, ask=True)
+        assert g2['state'] == 'pending' and f"{g['id']} (" in outcomes.plan_refusal(g2) and 'was not taken' in outcomes.plan_refusal(g2)
 
 
 def test_plan_gate_changed_summary_or_area_needs_a_new_yes(plan, tmp_path):

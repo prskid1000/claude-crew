@@ -9,7 +9,7 @@ planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcom
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
   L1413-2057 learny · L2060-2201 the issue ledger · L2204-2234 collisions · L2237-2329 decisions · L2332-2506 run end ·
-  L2509-3021 decision loops · L3024-3130 params · L3133-3235 ci tasks · L3238-3302 planned · L3305-3350 qa
+  L2509-3029 decision loops · L3032-3138 params · L3141-3243 ci tasks · L3246-3310 planned · L3313-3358 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -2573,7 +2573,7 @@ def plan_gate(a, ask=False):
     find = lambda: next((x for x in sorted(_json_files('decisions'), key=lambda x: (_s(x.get('at')), x.get('status') == 'pending'), reverse=True)
                          if x.get('gate') == 'plan' and _s(x.get('item')) == item and not _s(x.get('answer')).startswith('superseded')), None)
     pick = lambda x, k, w: bool(re.match(rf'(?i)\s*(?:{k}\s*(?:[:.)(—-]|$)|{w}\b)', _s(x.get('answer'))))
-    nogo = lambda x: re.search(PLAN_NOGO, re.sub(r"(?i)\((?:(?:standing rule|rule-|dec-|via|chat|owner \d{4}-)[^)]*|owner AskUserQuestion(?:\s+\d{4}-\d\d-\d\d)?(?:;\s*told:[^)]*)?)\)|\bowner \d{4}-\d\d-\d\d\b|\b(?:no|nothing to|without)\s+(?:more\s+)?(?:changes?|edits|notes)\b",
+    nogo = lambda x: re.search(PLAN_NOGO, re.sub(r"(?i)\((?:(?:standing rule|rule-|dec-|via|chat|owner \d{4}-)[^)]*|owner AskUserQuestion(?:\s+\d{4}-\d\d-\d\d)?(?:;\s*told:[^)]*)?)\)|\bowner \d{4}-\d\d-\d\d\b|\b(?:no|nothing to|without)\s+(?:more\s+)?(?:changes?|edits|notes)\b|\bowner chat \d{4}-\d\d-\d\d\b[^\"“]*?verbatim:\s*[\"“]\s*(?:yes+|yep|yeah|ok|go|start|launch)\b[^\"”]*[\"”]",
                                                  ' ', re.sub(r'(?i)\bafter\b(?!\s+(?:I|we|you|my|our|the owner)\b)' if re.match(r'(?i)\s*A\s*[:.)]\s*(?:yes\b[\s,]*)?(?:start|launch|go)\b', _s(x.get('answer'))) else r'(?!)', ' ', _s(x.get('answer')).replace('’', "'"))))   # "A: yes, start after X" = the Start option, its words are no hold; provenance and 'no changes' are no no-word
     yes = lambda x: x.get('status') == 'answered' and x.get('source') != 'rule' and not re.match(_CREW_BY, _s(x.get('by')), re.I) and pick(x, 'A', 'start') and not nogo(x)
     o, said = find(), ''
@@ -2615,6 +2615,14 @@ def plan_gate(a, ask=False):
         o, said = find(), buf.getvalue().strip()
     g = {'file': f, 'id': (o or {}).get('id'), 'answer': _s((o or {}).get('answer')), 'by': _s((o or {}).get('by')), 'why': said}
     if not o or o.get('status') != 'answered':
+        if o:   # why the earlier answer of this summary was not taken (each refusal opens a new ask)
+            pv = next((x for x in sorted(_json_files('decisions'), key=lambda x: _s(x.get('at')), reverse=True) if x.get('gate') == 'plan' and _s(x.get('item')) == item
+                       and x.get('status') == 'answered' and not _s(x.get('answer')).startswith('superseded')), None)
+            if pv:
+                m = nogo(pv)
+                g['prev'] = f"{pv.get('id')} ('{' '.join(_s(pv.get('answer')).split())[:60]}') was not taken: " + (
+                    'a standing rule answered' if pv.get('source') == 'rule' else f"answered by {_s(pv.get('by'))}, no person" if re.match(_CREW_BY, _s(pv.get('by')), re.I)
+                    else 'neither A (Start) nor B' if not (pick(pv, 'A', 'start') or pick(pv, 'B', 'change')) else f"hold word '{m.group(0)}'" if m else 'B (Change)')
         return {**g, 'state': 'pending' if o else 'none'}
     if o.get('source') == 'rule' or re.match(_CREW_BY, g['by'], re.I):
         return {**g, 'state': 'crew'}
@@ -2627,7 +2635,7 @@ def plan_refusal(g):
     say = {'none': f"no plan ask yet{' (' + g['why'] + ')' if g.get('why') else ''}: {chk}",
            'areas': f"area {g.get('answer')} is not in the summary the owner confirms ({g.get('file')}): devtools.py render wave-brief, then {chk}",
            'unclear': f"{g.get('id')} answered '{g.get('answer')}': neither A (Start) nor B (Change): {chk}, then decide answer -Answer 'A' or 'B: <words>'",
-           'pending':f"DECISION {g.get('id')} pending: show the owner {g.get('file')} in chat, word for word, ask Start / Change (bossy E4), then decide answer -Id {g.get('id')}",
+           'pending':f"DECISION {g.get('id')} pending: show the owner {g.get('file')} in chat, word for word, ask Start / Change (bossy E4), then decide answer -Id {g.get('id')}{' (new ask: ' + g['prev'] + ')' if g.get('prev') else ''}",
            'crew': f"{g.get('id')} answered by {g.get('by')}, no person: only the owner's own answer starts a plan: {chk}",
            'held': f"the owner's hold {g.get('id')} ('{g.get('answer')}') is newer than the summary yes: on the owner's go, decide record -Gate plan -Item {g.get('item')} (or the run) -Question 'Start {g.get('item')}?' -Answer '<their words>'",
            'change': f"the owner asked a change ({g.get('id')}: {g.get('answer')}): briefy kind rule-change with those words, then {chk}"}
