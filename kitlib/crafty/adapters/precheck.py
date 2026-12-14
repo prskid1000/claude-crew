@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-369 rules · L372-557 diff checks · L560-753 context · L756-819 verb · L822-993 selftest · L996-1115 areas"""
+Sections: L38-369 rules · L372-557 diff checks · L560-753 context · L756-828 verb · L831-1002 selftest · L1005-1124 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -790,6 +790,15 @@ def precheck_cmd(argv):
     pre = threading.Thread(target=DT.task_key, args=(tid,), daemon=True) if tid else None
     if pre:
         pre.start()
+    for i, ref in enumerate(refs):   # a bare iid ('9521' or '!9521'): the repo of the task's tracked MR with that iid, else the worktree's remote
+        if re.fullmatch(r'!?\d+', str(ref).strip()):
+            n = str(ref).strip().lstrip('!')
+            mine = [x for x in ((DT.read_tracking().get('tasks') or {}).get(tid) or {}).get('mrs') or [] if str(x).endswith(f'!{n}')]
+            repo = mine[0].rsplit('!', 1)[0] if len(mine) == 1 else (DT.remote(wt)[1].rsplit('/', 1)[-1] if wt else '')
+            if not repo:
+                print(f'precheck: bare MR {ref} needs its repo: --mr <repo>!{n} (or --dir <wt>)', file=sys.stderr)
+                return 2
+            refs[i] = f'{repo}!{n}'
     found, warned, todo = [], [], timed('targets', mr_targets, tid, refs, wt, opt('--spec'))
     if pre:
         timed('tracker', pre.join)

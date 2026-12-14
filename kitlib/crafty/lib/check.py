@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L20-68 lock · L71-156 repo · L159-216 python env · L219-318 e2e lanes · L321-517 e2e · L520-548 migrations ·
-  L551-776 steps
+  L551-781 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -550,6 +550,7 @@ def _migrations(st, since, show):
 
 # ---- steps: quick = compile, typecheck, lint; each gated, stamped, its digest printed
 TC_RX = r'^\s*(def test_|class \w+\(.*TestCase\)|import (unittest|pytest)|from (unittest|pytest)\b)'
+RECREATE_RX = re.compile(r'Attempt to recreate a file')   # javac Filer error after an incremental compile
 FREE_RC = (3, 4, 5, 124, 130, 137, 143)   # gate / unrun / kill: no stamp
 
 
@@ -757,6 +758,10 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 write_py_stale_env(d, py_run, stale)
                 print(f'[check] exit 5: {s} UNRUN (stale-env, test exit {rc})')
                 return 5
+            if rc and not force and run_log and RECREATE_RX.search(read_text(run_log) or ''):   # stale incremental javac output: one full rerun
+                print(f"[check] {s}: javac 'Attempt to recreate' (stale incremental output): rerunning once with -Force")
+                return check(dir=dir, step=step, tests=tests, files=files, all_tests=all_tests, since=since, show=show, touched=touched,
+                             real_angular=real_angular, force=True, lane=lane)
             if rc:   # a code failure (not gate / unrun / kill) is kept
                 if slot and run_log and rc > 0 and rc not in FREE_RC:
                     cs.save_stamp(d, slot, rc, run_log, cs.run_failures((read_text(run_log) or '').splitlines()), ck)

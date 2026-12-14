@@ -207,7 +207,7 @@ def _mutex(G, timeout=60):
 
 
 # ---- run: queue, start, sample, learn
-def gate(*, cmd, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, need_gb: float = 0.0, need_key='', max_parallel: int = 0, log=''):
+def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, need_gb: float = 0.0, need_key='', max_parallel: int = 0, log=''):
     """Invoke-Gate."""
     from _kit import gate as G, log as klog, leases, os_, params
     from _kit.proc import git_out, pid_alive, pid_start
