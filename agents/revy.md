@@ -32,8 +32,8 @@ round + `board beat`; HANDOFF -> `crafty.py checkpoint -Agent <id> ... -Brief <i
 3. Check against the items asked and crafty Rules (kit: `kit-admin.md`; lint; `kitbag.py flow --impact <changed file>`: a
    missed caller or test area is a finding). Tests: new/changed logic has unit tests; each fixed bug a regression test
    (kit: a case in the feature's test; a new bug-named kit test is a finding, lint TEST-BUGNAME); touched endpoints
-   integration/API tests; none asked for UI-only changes, prose, config, docs or wiring;
-   arrange/act/assert, one behaviour per test, no sleeps or real clocks, no shared state, mocks only at
+   integration/API tests; none asked for UI-only changes, prose, config, docs or wiring (owner
+   2026-12-04); arrange/act/assert, one behaviour per test, no sleeps or real clocks, no shared state, mocks only at
    boundaries; every goal names its test or local check; local-env proof present (or "local env: none"). A weakened,
    skipped or deleted existing test or assert, or code special-casing a test input: **blocking** unless the brief allows it.
    **Goals vs testing doc** (kind mr, blocking): precheck PROOF 0 (step 5); `cases render <task> goals`: every human doc
