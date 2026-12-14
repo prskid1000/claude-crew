@@ -408,7 +408,7 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     for ok in (f'T={gone}; [ -d "$T/.git" ] && git -C "$T" status', f'T={gone}; if test -d $T; then\ngit -C $T status\nfi',
                f'T={gone}; test -d $T/ && cd $T', f'[ -d "{gone} x" ] && cd "{gone} x"', f'[ -d {gone} ] && cd {gone}/src'):
         assert run(ok) is None, ok
-    for bad in (f'X=1; [ -d "$X" ] && echo; git -C {gone} status', f'[ -d {gone}-old ] && echo; git -C {gone} status'):
+    for bad in (f'[ -d sub ] && echo; git -C {sub.as_posix()}/nope status', f'X=1; [ -d "$X" ] && echo; git -C {gone} status', f'[ -d {gone}-old ] && echo; git -C {gone} status'):
         assert 'path-missing' in str(run(bad)), bad
     assert run(f'C={gone}; C={tmp_path.as_posix()}; git -C $C status') is None   # set twice: no single value
     assert gs.shell_var('$C', 'C=$(pwd); git -C $C status') is None   # a computed value

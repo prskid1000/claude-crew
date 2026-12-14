@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-433 helpers · L436-1335 json walk · L1338-1376 edits · L1379-1746 commands · L1748-1799 agent id ·
-  L1801-1851 reads · L1853-2420 base tools"""
+Sections: L29-433 helpers · L436-1338 json walk · L1341-1379 edits · L1382-1749 commands · L1751-1802 agent id ·
+  L1804-1854 reads · L1856-2423 base tools"""
 import base64
 import fnmatch
 import glob
@@ -761,14 +761,17 @@ def _named_twice(raw, leaf, code=''):
     return _RO_SEG.sub('', shell).count(leaf) + code.count(leaf) > 1
 
 
-def _tests_dir(raw, d):
+def _tests_dir(raw, d, cwd=''):
     """raw holds its own test -d / [ -d ] of folder d (a leading $VAR is read as its value, whole path parts compared); a loop var's test of other folders is no guard."""
     parts = d.rstrip('/').lower().split('/')
     for t in re.findall(r'(?:^|[\s;&|(!])(?:test|\[\[?)\s+(?:!\s+)?-[de]\s+("[^"\n]*"|\'[^\'\n]*\'|[^\s;&|)]+)', raw):
         t = re.sub(r'^\$\{?(\w+)\}?(?=/|$)', lambda m: shell_var('$' + m.group(1), raw) or m.group(0), t.strip('"\''))
         t = t.replace('\\', '/').rstrip('/')
+        if os.name == 'nt':
+            t = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', t)
+        at = t if not cwd or re.match(r'^([A-Za-z]:|/)', t) else _join_path(cwd, t)
         tp = t.lower().split('/')
-        if parts[-1] in tp or (tp[-1] in parts and not os.path.isdir(t)):
+        if parts[-1] in tp or (tp[-1] in parts and not os.path.isdir(at)):
             return True
     return False
 _PY_JL = re.compile(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1')
@@ -1630,7 +1633,7 @@ def check_script_faults(a, verb=None):
             if win:
                 pm_dir = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', pm_dir)
             pm_abs = pm_dir if re.match(r'^([A-Za-z]:)?/', pm_dir) else (_join_path(cwd, pm_dir) if cwd and not _rooted(pm_dir) else '')
-            if pm_abs and not re.search(r'[$*?~`]', pm_dir) and not os.path.isdir(pm_abs) and not _tests_dir(raw, pm_dir):
+            if pm_abs and not re.search(r'[$*?~`]', pm_dir) and not os.path.isdir(pm_abs) and not _tests_dir(raw, pm_dir, cwd):
                 pm_up = _split_path(pm_abs)
                 while pm_up and not os.path.isdir(pm_up):
                     pm_up = _split_path(pm_up)
