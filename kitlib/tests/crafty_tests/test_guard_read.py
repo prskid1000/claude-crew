@@ -69,3 +69,14 @@ def test_whole_read_of_a_mapped_doc_hints_ranges(tmp_path, monkeypatch):
     assert guard_client.read_rule({'file_path': str(doc), 'limit': 40}, 'w1') is None   # the map read itself
     doc.write_text('# T\n' + 'x\n' * 50, encoding='utf-8')
     assert guard_client.read_rule({'file_path': str(doc)}, 'w1') is None   # no map: no hint
+
+
+def test_json_read_is_sized_at_three_bytes_a_token(tmp_path, monkeypatch):
+    monkeypatch.setattr(guard_client, 'param', lambda k: 8000 if k == 'usage.context.bigResultTokens' else 0)
+    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
+    row = '{"a": "' + 'x' * 40 + '"},\n'
+    for name in ('a.json', 'a.txt'):
+        (tmp_path / name).write_text(row * 450, encoding='utf-8')   # ~22 KB: 8.0k tokens as JSON, 6.4k as text
+    with pytest.raises(Denied, match='tokens'):
+        guard_client.read_rule({'file_path': str(tmp_path / 'a.json')}, '')
+    assert guard_client.read_rule({'file_path': str(tmp_path / 'a.txt')}, '') is None

@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-548 context · L551-647 idle
+Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-549 context · L552-648 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -447,8 +447,9 @@ def read_rule(ti, who=''):
             kb = int(nbytes / 1024 + 0.5)
     except OSError:
         return None
-    tok = int((nbytes + 8 * lines) / 4 + 0.5)   # lib/usage.py's sizing: text + a line-number prefix per line, / 4
-    fit = int(min(max_l or 1e9, (min(max_t * 4 if max_t else 1e12, max_kb * 1024 if max_kb else 1e12)) // (nbytes / lines + 8))) if ranged and lines and nbytes else 0
+    bpt = 3 if f.lower().endswith('.json') else 4   # JSON tokenizes at ~3 bytes a token (a 22 KB spec.json Read cost 8.3k tokens)
+    tok = int((nbytes + 8 * lines) / bpt + 0.5)   # lib/usage.py's sizing: text + a line-number prefix per line, / bytes per token
+    fit = int(min(max_l or 1e9, (min(max_t * bpt if max_t else 1e12, max_kb * 1024 if max_kb else 1e12)) // (nbytes / lines + 8))) if ranged and lines and nbytes else 0
     if (max_l and lines > max_l) or (max_kb and kb > max_kb) or (max_t and tok > max_t):
         rng = f' lines {frm}-{frm + lines - 1}' if ranged else ''
         how = f'Read offset {frm} with limit {fit} or less' if fit else "read its section map (top 40 lines; a .md without one: Grep '^#' for its headings) then the range you need (offset / limit)"
