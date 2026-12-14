@@ -5,7 +5,7 @@ against the ledger and deduped; compact lines, scrubbed (_kit.log.mask), each fi
 is the P3 API. No model, no network call of its own, prints nothing.
 Usage: python -X utf8 <kit>/kitlib/bossy/lib/practice_capture.py hook < hook input (settings.json UserPromptSubmit); or import
 record_action / tap / poll / read. Exit codes: 0 always (fails open: a fault goes to the kit fault log).
-Sections: L20-59 store · L62-90 owner turns · L93-136 actions · L139-301 world (C3) · L304-326 hook"""
+Sections: L20-59 store · L62-90 owner turns · L93-136 actions · L139-301 world (C3) · L304-341 hook"""
 import json, os, re, sys, time
 import os.path as osp
 
@@ -318,6 +318,21 @@ def hook(j):
     append('events', {**turn_row(text, prior), 's': str(j.get('session_id') or '')[:8]})
 
 
+def unrecorded_line():
+    """One line when owner turns (not plain questions) came in since the newest decision record: count and time only, no text; '' when none (no model call)."""
+    from _kit import paths
+    from _kit.status import read_json_files
+    last = max([str(d.get('answeredAt') or d.get('at') or '') for d in read_json_files(paths.kit_path('decisions'))] or [''])
+    n = len([r for r in read('events', last) if r.get('t') != ['question']]) if last else 0
+    return f'{n} owner messages since the last decision ({last[11:16]} UTC): record each that changes behaviour (decide record -Gate other -Task <id>), or none (-Item none)' if n else ''
+
+
+if __name__ == '__main__' and sys.argv[1:] == ['notice']:   # PreCompact hook: stdout becomes context for the coordinator
+    try:
+        print(unrecorded_line() or '', end='')
+    except Exception as err:   # noqa: BLE001 (fails open: logged)
+        fault(err)
+    sys.exit(0)
 if __name__ == '__main__' and sys.argv[1:] == ['hook']:
     try:
         hook(json.loads(sys.stdin.buffer.read().decode('utf-8', 'replace') or '{}'))

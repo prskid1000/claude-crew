@@ -54,6 +54,12 @@
      {
       "type": "command",
       "command": "python",
+      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/lib/practice_capture.py", "notice"],
+      "timeout": 5
+     },
+     {
+      "type": "command",
+      "command": "python",
       "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/bossy.py", "cleanup", "-IfDue", "-Quiet"],
       "timeout": 600,
       "async": true

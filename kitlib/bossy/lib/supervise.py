@@ -10,7 +10,7 @@ HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBea
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L25-43 helpers · L46-162 context · L165-291 workflows · L294-408 board · L411-507 status · L510-630 tracker ·
   L633-747 QA · L750-790 decisions · L793-846 retro · L849-883 anomalies · L886-1037 sweep · L1040-1077 server ·
-  L1080-1196 heartbeat
+  L1080-1202 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -1118,6 +1118,12 @@ def heartbeat(brief=False, json_=False):
     for x in lines:
         print(x)
     if brief:
+        try:   # owner turns no decision record covers (count + time, no text; nothing when none)
+            from bossy.lib import practice_capture
+            if line := practice_capture.unrecorded_line():
+                print(f'WATCH · {line}')
+        except Exception:   # noqa: BLE001 (a missing store is no flag)
+            pass
         print(f'NEXT={nb}', file=sys.stderr)
         _print_beat_prompt()
     else:
