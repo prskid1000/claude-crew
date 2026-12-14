@@ -39,6 +39,16 @@ def test_cli_varargs_on_error_and_usage_line(capsys, monkeypatch):
     assert 'missing -Sub, -Agent. Verbs: go, stop. Usage: need go|stop -Agent <a>  does it' in err
 
 
+def test_closed_stdout_reader_is_no_crash_other_oserror_is(capsys):
+    def cut():
+        raise BrokenPipeError(32, 'Broken pipe')
+
+    def stamp():
+        raise OSError(22, 'Invalid argument')   # e.g. astimezone of a pre-epoch stamp: stdout still writes
+    assert cli.run_verb('x.py', 'cut', cut, []) == 0
+    assert cli.run_verb('x.py', 'stamp', stamp, []) == 1 and 'stamp FAILED: OSError' in capsys.readouterr().err
+
+
 def test_dispatch_help_lists_verbs_only_when_usage_names_none(capsys):
     verbs = {'go': 'm:f', 'old': 'pending:a'}
     assert cli.dispatch('x.py', verbs, ['--help'], 'x.py: does it\n\ngo on reading\n') == 0

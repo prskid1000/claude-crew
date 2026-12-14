@@ -6,7 +6,7 @@ aliases (@aliases), a unique prefix; `-X:v` inline; bool = switch (`-X:$false`, 
 a scalar given several words joins them with ' '; `-Run '-hm-1121'` (inner dash or digit, no such flag) is a value; `--` ends flags.
 Exit codes: 0 ok · 1 crash ('<verb> FAILED: ...') · 2 usage (unknown / ambiguous / missing flag, bad set value, stop()) · a verb's int.
 Each call logs calls start / end {pid, args | rc, ms, error} (quiet verbs: none).
-Sections: L18-64 verbs · L67-203 parse · L206-269 run · L272-299 dispatch"""
+Sections: L18-64 verbs · L67-203 parse · L206-287 run · L290-317 dispatch"""
 import contextlib, importlib, inspect, os, re, sys, time, types, typing
 
 from . import log
@@ -204,6 +204,21 @@ def parse(fn, tokens, verb):
 
 
 # ---- run: one verb between its calls lines
+def pipe_closed(e):
+    """True when e is a write to a stdout whose reader is gone (Windows: OSError 22, not BrokenPipeError); stdout then goes to the null device."""
+    if not isinstance(e, BrokenPipeError):
+        if not (isinstance(e, OSError) and e.errno == 22 and e.filename is None):
+            return False
+        try:
+            sys.stdout.flush()   # still writable: the 22 came from elsewhere (a bad timestamp), a real crash
+            return False
+        except (OSError, ValueError):
+            pass
+    with contextlib.suppress(Exception):
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    return True
+
+
 def run_verb(script, verb, fn, tokens, usage=''):
     """Parse CLI tokens, log calls start/end events, execute verb handler fn, and return exit code."""
     tokens = list(tokens)
@@ -252,15 +267,18 @@ def run_verb(script, verb, fn, tokens, usage=''):
     except KeyboardInterrupt:
         rc, why = 130, 'interrupted'
     except Exception as e:
-        import traceback   # only on a crash: hooks start fast
-        at = traceback.extract_tb(e.__traceback__)[-1]
-        why = f'{type(e).__name__}: {e} (at {os.path.basename(at.filename)}:{at.lineno})'
-        log.write_log('calls', 'error', {'error': why})
-        if ON_ERROR:
-            with contextlib.suppress(Exception):
-                ON_ERROR(e)
-        print(f'{verb} FAILED: {why}', file=sys.stderr)
-        rc = 1
+        if pipe_closed(e):   # a reader that stopped early (| head): not a crash
+            rc, why = 0, 'stdout closed by its reader'
+        else:
+            import traceback   # only on a crash: hooks start fast
+            at = traceback.extract_tb(e.__traceback__)[-1]
+            why = f'{type(e).__name__}: {e} (at {os.path.basename(at.filename)}:{at.lineno})'
+            log.write_log('calls', 'error', {'error': why})
+            if ON_ERROR:
+                with contextlib.suppress(Exception):
+                    ON_ERROR(e)
+            print(f'{verb} FAILED: {why}', file=sys.stderr)
+            rc = 1
     finally:
         if logon:
             if clock:
