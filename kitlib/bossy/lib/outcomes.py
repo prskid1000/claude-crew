@@ -9,7 +9,7 @@ planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcom
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
   L1413-2057 learny · L2060-2201 the issue ledger · L2204-2234 collisions · L2237-2329 decisions · L2332-2506 run end ·
-  L2509-3001 decision loops · L3004-3110 params · L3113-3215 ci tasks · L3218-3282 planned · L3285-3330 qa
+  L2509-3003 decision loops · L3006-3112 params · L3115-3217 ci tasks · L3220-3284 planned · L3287-3332 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -2713,6 +2713,8 @@ def test_launch_tasks(a, file='', run_name=''):
     from bossy.lib import sessions
     claims = sessions.task_claims(run_name or _launch_run_name(a)) or {}   # any session's live run: one run per task
     out = [f'TASKS REFUSED {i}: {claims[i]} works on it now: add the work to that run (bossy E8), never launch it twice' for i in ids if claims.get(i)] + out + mode_bad
+    out += [f'NO SPEC {i}: built from the acceptance lines and the owner decisions only (briefy spec write {i}; reviewer and gate then have no S-ids)' for i in ids
+            if not {k for k in ('specKey', 'spec') if (jsonio.read_state(paths.task_file(i)) or {}).get(k)}]   # a flag, never a refusal
     if not file:
         return out, 0   # launch -Self: launch_task_steps adds the plan gate (read-only, fail closed)
     pg = plan_gate(a, ask=True)   # -Check (the coordinator / briefy): the block the owner reads, the ask, the gate's state

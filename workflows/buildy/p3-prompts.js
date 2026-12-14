@@ -68,6 +68,7 @@ function reviewPrompt(a, r) {
  return `Kind mr: review devy ${a.id}'s MRs (items ${a.items}, area ${a.area}${ap ? `, paths ${ap}: precheck --scope '${ap}'` : ''}; brief ${A.brief}, row ${a.id}; run ${RUN}) per your agent definition.${ENV(`review-${a.id}`)}
 ${r.mrs.map((m) => `- ${m.url} (${m.repo}${m.merged ? ', merged' : ''})`).join('\n')}
 Testing-goals doc: ${ltOf(r).goalsDoc || '(none reported)'}; local test: ${ltOf(r).status || '?'} on ${ltOf(r).env || '?'}.
+Task ${a.task || A.task || '(none)'}, contracts ${A.brief}.contracts.md: report rules[] (your step 3).
 Rules: ${K}/SKILL.md Rules, your steps 3 and 5 (precheck runs the mechanical rules: review logic). Only real problems; "blocking" = fix before it ships; scope: brief + these MRs.`
 }
 function migrationPrompt(a, r) {

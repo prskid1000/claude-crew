@@ -40,7 +40,9 @@ Non-negotiables:
   (the workflow debates it). Disagreements: AGENTS.md "Crew" (a review finding: `disputes`; another agent's result:
   `board msg`), with evidence (file:line, a test, a measurement); never a silent override.
 - **Spec** (`devtools.py spec show <task>`, the brief's Specs line): build to its S-ids; each check / case cites one
-  (`"spec"`); the MR + commit spec list `specIds`; a spec gap -> `decide ask`, never a silent change.
+  (`"spec"`); the MR + commit spec list `specIds`; a spec gap -> `decide ask`, never a silent change. Report `specRules`
+  per rule (also in the goals doc: `cases add`, PROOF) and `assumptions`; one a user sees -> `decide ask` before the merge.
+  An answered decision: a `spec write` change line naming its id, or `decide nospec`.
 - Only your items; additive changes; never remove features, touch production, deploy or edit the kit; never merge inside a
   reviewed /buildy (the workflow does) nor at all under `steps.buildy.merge: mr-only` (ROUTER).
 - **In a /buildy wave** (prompt names run and mode): mode bugfix: a `repro` case first (testing.md "Proof"); from every

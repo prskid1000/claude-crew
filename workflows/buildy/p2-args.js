@@ -101,6 +101,9 @@ const REPORT = {
    goalsDoc: dsc('cases render <task> goals path') }, required: ['status', 'env', 'rounds', 'failing', 'goalsDoc'] },
   needsLiveCheck: SA,
   deviations: DEVIATIONS,
+  specRules: arr(obj({ id: dsc('S-id (no spec: an acceptance line, "A1")'), state: { ...S, enum: ['as-written', 'different', 'missing'] }, where: dsc('file:line of the code'), test: dsc('the case id or test that proves it'), decision: dsc('different / missing: the owner decision id; else empty') }, ['id', 'state', 'where', 'test', 'decision']),
+   'every rule of your area: judged by the reviewer from the code; no spec and no acceptance lines: []. With a spec the goals doc carries the same list (cases add "specRules"): precheck PROOF refuses a gap or an open decision'),
+  assumptions: ASSUMPTIONS,
   testerGuide: { ...S, pattern: GUIDE_RX, description: 'human testing doc link or kept file path (devtools.py finish publishes it), or "n/a: <why>" (handoff, no UI change); never empty or MISSING' },
   seed: dsc('seed after deploy', SA),
   foreignHooks: SA,
@@ -108,9 +111,10 @@ const REPORT = {
   handoff: dsc('handoff only: resume brief path'),
   runId: dsc('the RUN-ID board join gave you when it differs from devy-<area> (PARALLEL / REFUSED); it holds your leases'),
  },
- required: ['mrs', 'worktrees', 'done', 'deferred', 'needsDecision', 'localTest', 'needsLiveCheck', 'seed', 'foreignHooks', 'summary', 'testerGuide'],
+ required: ['mrs', 'worktrees', 'done', 'deferred', 'needsDecision', 'localTest', 'needsLiveCheck', 'seed', 'foreignHooks', 'summary', 'testerGuide', 'specRules', 'assumptions'],
 }
-const REVIEW_SCHEMA = obj({ findings: arr(obj({ mr: S, file: S, line: N, severity: { ...S, enum: ['blocking', 'should-fix', 'nit'] }, problem: S, fix: S }, ['mr', 'file', 'severity', 'problem', 'fix'])) })
+const REVIEW_SCHEMA = obj({ findings: arr(obj({ mr: S, file: S, line: N, severity: { ...S, enum: ['blocking', 'should-fix', 'nit'] }, problem: S, fix: S }, ['mr', 'file', 'severity', 'problem', 'fix'])),
+ rules: arr(obj({ id: S, state: { ...S, enum: ['as-written', 'different', 'missing'] }, where: dsc('file:line you read') }), 'kind mr: each rule of the area judged from the code; other kinds: []'), assumptions: ASSUMPTIONS })
 const mustFix = (f) => f.severity === 'blocking'   // should-fix -> MR Follow-ups (owner 2026-11-26)
 const CI_SCHEMA = obj({ done: B, findings: REVIEW_SCHEMA.properties.findings })
 const VERDICT = obj({ recommend: { ...S, enum: ['A', 'B'] }, why: S, settleBy: S }, ['recommend', 'why'])   // the debate summariser's answer

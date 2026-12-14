@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L21-135 helpers · L138-221 ask · L224-267 list · L270-338 answer · L341-364 wait · L367-504 record · L507-630 check ·
-  L633-681 verb"""
+Sections: L22-136 helpers · L139-222 ask · L225-268 list · L271-339 answer · L342-365 wait · L368-520 record · L523-646 check ·
+  L649-699 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -15,6 +15,7 @@ GATES = ('deploy', 'merge', 'premerge', 'close', 'rollback', 'secret', 'data', '
 CONSUMERS = {'deploy': " (opsy step 1; env config: the deployed-env guard, KIT_DECISION=<id> on a command naming the item; record env config as its own word, its question naming the change)",
              'secret': " (opsy: a secret store move only; env vars or env options are gate deploy, the guard refuses this word)",
              'scope': " (wt commit -ScopeOk <id>, devtools.py mr --scope-ok <id>: the item's task id, branch or MR)",
+             'other': " (a behaviour answer with -Task: spec write with a change line naming this id, or decide nospec -Id <id> -Rationale <why>; PROOF and revy read it)",
              'proof': " (devtools.py finish / precheck PROOF; buildy local-test waiver: the area's task, branch, MR or run)"}
 
 
@@ -424,6 +425,21 @@ def _withdraw(d, a, crew):
     return 0
 
 
+def _nospec(d, a):
+    """decide nospec -Id <id> -Rationale <why>: the answer changes no spec rule (the spec gate stops asking for its change line)."""
+    f = osp.join(d, f"{a['id']}.json")
+    if not (a['id'] and a['rationale']) or not osp.isfile(f):
+        print('usage: decide nospec -Id <decision id> -Rationale <why the spec stays as it is>')
+        return 2
+    with jsonio.locked(f):
+        o = jsonio.read_json(f) or {}
+        o['noSpecChange'] = a['rationale']
+        jsonio.write_state(f, o, 2)
+    log.write_log('decisions-log', 'nospec', {'id': a['id'], 'why': a['rationale']})
+    print(f"NOSPEC {a['id']}: no spec change ({a['rationale']})")
+    return 0
+
+
 def _deploy_item(item):
     """A deploy word names its target(s): a repo name or a target's stem (svc for svc-staging) is refused with the
     targets it could mean, production marked (its own named word); an env outside repos[].deploys (an env-option change) passes."""
@@ -633,7 +649,7 @@ def _check(d, a, crew):
 # ---- verb: bossy.py decide <action>
 @cli.aliases(mrs=['mr'])
 @cli.whole('options')
-def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', 'check', 'publish', 'rules', 'withdraw', 'show'] = 'list', *ids, run='', agent='', item='',
+def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', 'check', 'publish', 'rules', 'withdraw', 'show', 'nospec'] = 'list', *ids, run='', agent='', item='',
            question='', options: list = None, recommend='', contracts='', id_='', answer='', by='owner', max_minutes: int = 4, pending=False,
            json_=False, fyi=False, ask=False, max_: int = 4, kind: Literal['decision', 'envfix'] = 'decision', task='', mrs: list = None, commit='',
            parent_id='', rationale='', gate='', source: Literal['', 'askuser', 'chat'] = '', max_hours: int = 12, use=False, supersedes: list = None,
@@ -678,4 +694,6 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
         return _record(d, a, crew)
     if action == 'withdraw':
         return _withdraw(d, a, crew)
+    if action == 'nospec':
+        return _nospec(d, a)
     return _check(d, a, crew)

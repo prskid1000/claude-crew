@@ -1,12 +1,12 @@
 # devtools_render.py: devtools.py's renderers (MR title and body, commit, reports, wave briefs, test cases) and its spec docs.
 # Usage: devtools.py runs it in its own namespace (_part('render')): devtools' names are its names; never imported or run alone.
 # Its verbs stay in devtools.py: cases, render, spec. Exit codes: none (devtools.py's).
-# Sections: L6-585 render · L588-1059 spec
+# Sections: L6-585 render · L588-1097 spec
 
 # ---- render: agent-written artefacts from small specs (one renderer per kind; agents never write the Markdown)
 # lists merged by key on update; any other key replaces
 SPEC_KEYS = {'checks': 'id', 'qualities': 'id', 'unchanged': 'id', 'cases': 'id', 'rounds': 'round', 'switches': 'setting',
-             'outOfScope': 'item', 'changes': 'text', 'risks': 'text', 'mrs': 'url', 'checksRun': 'name'}
+             'outOfScope': 'item', 'changes': 'text', 'risks': 'text', 'mrs': 'url', 'checksRun': 'name', 'specRules': 'id'}
 CASE_TYPES = ('positive', 'negative', 'edge', 'regression', 'repro')
 
 
@@ -1016,16 +1016,54 @@ def spec_retire(key, reason, by=''):
 def spec_trace_gaps(tid):
     """The S-ids of a task's spec (own, or a linked subject's: the ids the link names) that no check or case cites, counted across the
     tasks sharing the spec (its record's tasks); on the spec's own task an S-id a linked task names (spec link --ids) is that task's to prove."""
+    want, key, ts, sibs = spec_wanted(tid)
+    cited = {str(v) for o in [ts] + sibs for k in ('checks', 'cases') for x in (o.get('cases') or {}).get(k) or [] for v in _as_list(x.get('spec'))}
+    return [i for i in want if i not in cited and f'{key}:{i}' not in cited]
+
+
+def spec_wanted(tid):
+    """-> (the S-ids this task must prove, spec key, task state, sibling states); no live spec: no ids."""
     rec, ts = spec_rec(tid), state_read(task_file(tid)) or {}
     key = (rec.get('key') or '').rpartition(':')[0]
     if not rec.get('data') or rec.get('retired'):
-        return []
+        return [], key, ts, []
     sibs = [state_read(task_file(t)) or {} for t in dict.fromkeys(rec.get('tasks') or []) if t != tid]
     theirs = {str(i) for o in sibs for i in o.get('specIds') or []} if key == tid else set()
     want = [str(r['id']) for r in rec['data'].get('rules') or [] if r.get('status') != 'removed' and str(r['id']) not in theirs]
-    want = [i for i in want if key == tid or not ts.get('specIds') or i in ts['specIds']]
-    cited = {str(v) for o in [ts] + sibs for k in ('checks', 'cases') for x in (o.get('cases') or {}).get(k) or [] for v in _as_list(x.get('spec'))}
-    return [i for i in want if i not in cited and f'{key}:{i}' not in cited]
+    return [i for i in want if key == tid or not ts.get('specIds') or i in ts['specIds']], key, ts, sibs
+
+
+SPEC_RULE_STATES = ('as-written', 'different', 'missing')
+
+
+def spec_decision_gaps(tid):
+    """Answered owner decisions of the task (no gate, plan or other: the gate words merge, deploy, scope, proof... change no rule) that its spec's change
+    log never names, and no `decide nospec` reason: the spec still holds the old rule (bossy E8)."""
+    from _kit.status import read_json_files
+    log = ' '.join(str(e.get('what')) for e in spec_rec(tid).get('log') or [])
+    return [f'decision {d["id"]} ("{str(d.get("answer"))[:50]}") is in no spec change line: spec write with a "change" naming {d["id"]}, or decide nospec -Id {d["id"]} -Rationale <why>'
+            for d in read_json_files(kit_path('decisions')) if d.get('id') and d.get('status') == 'answered' and d.get('gate') in (None, '', 'plan', 'other') and d.get('kind') != 'envfix'
+            and str(d.get('task') or d.get('item') or '').lower() == str(tid).lower() and d.get('source') != 'rule' and not d.get('noSpecChange') and str(d['id']) not in log]
+
+
+def spec_rule_gaps(tid, c):
+    """The builder's rule list (cases spec `specRules`: id, state as-written|different|missing, where file:line, test, decision) against the spec's S-ids;
+    only a goals doc first written after this gate landed (`specRulesOn`, set by cases add) is judged: a live run is never refused mid-run."""
+    if not (c or {}).get('specRulesOn'):
+        return []
+    have = {str(x.get('id')): x for x in c.get('specRules') or [] if isinstance(x, dict)}
+    out = spec_decision_gaps(tid)
+    for i in spec_wanted(tid)[0]:
+        x = have.get(i)
+        if not x:
+            out.append(f'spec rule {i}: not in specRules (cases add: id, state {"|".join(SPEC_RULE_STATES)}, where file:line, test)')
+        elif x.get('state') not in SPEC_RULE_STATES:
+            out.append(f'spec rule {i}: state {x.get("state")!r} is none of {"|".join(SPEC_RULE_STATES)}')
+        elif x['state'] != 'as-written' and not x.get('decision'):
+            out.append(f'spec rule {i}: {x["state"]} with no owner decision (bossy.py decide ask, then "decision": "<id>")')
+        elif x['state'] == 'as-written' and not x.get('where'):
+            out.append(f'spec rule {i}: as-written with no where (file:line of the code)')
+    return out
 
 
 

@@ -11,9 +11,9 @@ export const meta = {
  ],
 }
 
-// Sections: L17-56 shared · L57-104 args · L105-126 record-args · L127-163 prepare · L164-185 config · L186-257 prompts ·
-//   L259-282 local · L284-312 app · L313-361 test-prompt · L363-413 verify · L415-592 run-item · L594-614 pool ·
-//   L616-666 budget · L667-720 run · L722-739 learn
+// Sections: L17-58 shared · L59-106 args · L107-128 record-args · L129-165 prepare · L166-187 config · L188-261 prompts ·
+//   L263-286 local · L288-316 app · L317-365 test-prompt · L367-417 verify · L419-597 run-item · L599-619 pool ·
+//   L621-671 budget · L672-725 run · L727-744 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -26,7 +26,9 @@ const unwrap = (s) => String(s || '').replace(/\r/g, '').replace(/^[ \t]*```\w*[
 const packPlan = (p) => { const m = new Map(); for (const t of String(p || '').split(',')) { const x = /^\s*([^:]+):(\d+)\s*$/.exec(t); if (x) m.set(x[1], (m.get(x[1]) || 0) + Number(x[2])) } return [...m].map(([k, n]) => `${k}:${n}`).join(',') }
 // deviations: learny prep reads each as a friction signal (usage step `dev`), so a workaround is seen without a learn call
 const DEVIATIONS = { type: 'array', items: { type: 'string' }, description: 'each time you left the given command, path or step: what failed -> what you did; none: omit' }
-const OK_SCHEMA = { type: 'object', properties: { ok: { type: 'boolean' }, output: { type: 'string' }, deviations: DEVIATIONS }, required: ['ok', 'output'] }
+// assumptions: one definition for every role's report (templates.md "Final reports"); [] when there are none
+const ASSUMPTIONS = { type: 'array', items: { type: 'string' }, description: 'each thing the spec, brief or task does not say that you chose or took as given: "<gap> -> <what you chose> -> <who notices>"; none: []' }
+const OK_SCHEMA ={ type: 'object', properties: { ok: { type: 'boolean' }, output: { type: 'string' }, deviations: DEVIATIONS }, required: ['ok', 'output'] }
 // runStep's wait: the guard denies a foreground call over 120 s, and a call Bash moved to the background was returned as 'exit unknown' (4 steps, 2026-12-03/05)
 const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?` (pokey finalize prints its own EXIT= line: no echo), then wait with Bash until-loops of at most 90 s on its output file until EXIT= shows (read the output file with Read offset, never cat; only the exit marker: leave that line out of the output you return)'
 // a foreground timeout over 120000 ms is denied (34x + 24x, tidy-23)
@@ -223,6 +225,7 @@ const CHECKS_SCHEMA = {
      evidence: dsc('file names (not paths) that exist in shots/ or evidence/ (pokey "Evidence" minimum)', _SA),
      attempts: dsc('runs of this check (LLM-driven / timing: 5+)', _I),
      window: dsc('conditions + UTC times, e.g. "first 5 min after a restart, 14:02-14:10 UTC"'),
+     notAsWritten: dsc('only when you ran this check differently from its row (other data, role, path, a step skipped): what changed; empty = as written. Never PASS then'),
     },
     required: ['id', 'subtask_id', 'screen', 'result', 'what_was_done', 'observed', 'evidence', 'attempts'],
    },
@@ -232,8 +235,9 @@ const CHECKS_SCHEMA = {
   data_created: _SA,
   handoff: dsc('budget HANDOFF only: the resume brief path'),
   deviations: DEVIATIONS,
+  assumptions: ASSUMPTIONS,
  },
- required: ['code', 'checks', 'findings', 'setup_changes', 'data_created'],
+ required: ['code', 'checks', 'findings', 'setup_changes', 'data_created', 'assumptions'],
 }
 const VERIFY_SCHEMA = { type: 'object', properties: { verdicts: { type: 'array', items: { type: 'object', properties: { id: _S,
  outcome: { type: 'string', enum: ['confirmed', 'refuted', 'inconclusive'], description: 'lead.md "Verify verdicts"' },
@@ -470,6 +474,7 @@ async function runItem(it, idx, L) {
  if (!res) return { code: it.code, error: 'test agent returned nothing' }
  res.code = it.code
  res.checks = uniq(res.checks)   // unique ids before audit/verify (a shared id shares one verdict)
+ for (const c of res.checks) if (c.notAsWritten && /^PASS/.test(c.result)) Object.assign(c, { result: 'NOT_TESTED', cause: 'env-data', env_fix: `ran differently from its row (${c.notAsWritten}): a retest runs it as written` })   // unproven, never PASS (owner 2026-12-14)
 
  // Note audit: defects hidden in notes become FAIL (own, or new X checks)
  if (AUDIT && (res.checks.some((c) => c.result === 'PASS_WITH_NOTE') || (res.findings || []).length)) {

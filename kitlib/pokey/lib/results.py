@@ -10,7 +10,7 @@ from _kit.paths import kit_stamp
 
 # ---- rows: a row's keys: testy.js CHECKS_SCHEMA + the keys the workflow adds (kitbag lint RESULT-KEYS keeps them in step)
 RESULT_ROW_KEYS = ('id', 'subtask_id', 'case', 'screen', 'result', 'defect', 'knownBug', 'signature', 'cause', 'env_fix', 'what_was_done', 'observed',
-                   'evidence', 'attempts', 'window', 'guideId', 'verify', 'flaky', 'firstAttempt')
+                   'evidence', 'attempts', 'window', 'guideId', 'verify', 'flaky', 'firstAttempt', 'notAsWritten')
 
 
 def use_retry_results(d):

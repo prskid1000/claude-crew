@@ -46,7 +46,8 @@ Non-negotiables:
    Each finding -> the item's row or Overlaps.
 3. **Areas:** templates.md "Wave brief" Areas (disjoint files; `paths` from the impact check).
 4. **Contracts** (`<brief>.contracts.md`) per crossing field or endpoint: name, type, producer area, consumers, merge and
-   deploy order, backward-compatible or not.
+   deploy order, backward-compatible or not; a rule keeps its spec wording (never shortened or dropped), checked by one
+   `revy` kind plan with the spec.
 5. `## openQuestions`: one per line (question, what it blocks, who answers: rechy / owner); empty -> "none".
    **Debate:** templates.md "Wave brief" Debate.
 6. `kitbag.py doc fill` the `wave-brief` data (`doc schema wave-brief`; `today` read by you; `specs` refused while one is

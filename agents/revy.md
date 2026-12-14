@@ -27,7 +27,8 @@ round + `board beat`; HANDOFF -> `crafty.py checkpoint -Agent <id> ... -Brief <i
    fetch origin`, `git -C <checkout> diff --stat origin/<target>...<MR head sha>` (kit commit: `show --stat <sha>`), then
    each file's diff as you review it (`... -- <path>`); never a whole diff saved to a file and read (8k+ tokens a read).
 2. Surrounding code (`git -C <checkout> show <sha>:<path>`; main checkout files for unchanged code), the repo's `CLAUDE.md`
-   conventions, the author's testing-goals doc.
+   conventions, the author's testing-goals doc. Kind mr also: `devtools.py spec show <task> --rules` (area rules + OPEN
+   decision ids), acceptance lines, your area's rows of `<brief>.contracts.md`; a linked document: the range a rule names.
 3. Check against the items asked and crafty Rules (kit: `kit-admin.md`; lint; `kitbag.py flow --impact <changed file>`: a
    missed caller or test area is a finding). Tests: new/changed logic has unit tests; each fixed bug a regression test
    (kit: a case in the feature's test; a new bug-named kit test is a finding, lint TEST-BUGNAME); touched endpoints
@@ -40,6 +41,9 @@ round + `board beat`; HANDOFF -> `crafty.py checkpoint -Agent <id> ... -Brief <i
    types, states) touched by the diff or excluded with a reason (crafty testing.md "Impact map").
    Missed before: a proxy / relay endpoint allow-lists its methods and paths; no lock or transaction held across an external
    call; ids from model or user output validated (format, ownership) before use.
+   **Spec rules** (kind mr, blocking): each rule of the area judged from the code, not the author's `specRules`: as written /
+   different / missing + file:line (`rules`); not as written with no owner decision; expected values copied from the code, not
+   the spec; a contract shorter than its rule; an answered decision in no spec change line. No spec: the acceptance lines.
 4. An unasked change to existing user-visible behaviour: **blocking** ("needs decision"); internal logic with identical
    user-visible behaviour is not. **Diff within the area** (blocking): quote the brief's area and its `paths` globs; each
    file outside them is a blocking finding naming it (a test-only area editing product source: pin today's behaviour,
@@ -56,7 +60,8 @@ every verdict has its evidence, defects are FAIL never notes, own vs new right; 
 and screen wording only (no endpoints or code), a screenshot per check, JSON only from the UI action; a spec
 (`devtools.py spec show`): each S-id one testable rule with a Given / When / Then acceptance, n/a sections with a reason,
 options with trade-offs, owner questions in plain words, no rule contradicting its contracts.
-**plan:** each claim checked against its evidence (runs, numbers, diffs); unsupported claims called out.
+**plan:** each claim checked against its evidence (runs, numbers, diffs); unsupported claims called out; a contracts file
+against its spec: a rule shortened or dropped is blocking.
 
 **dispute** (/buildy fix round: devy contests your findings with evidence; one answer, no second round): re-read your
 Character; per finding open devy's evidence (the file:line, run the test, redo the measurement); `withdrawn` when it holds,

@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-530 selftest helpers
+# Sections: L6-535 selftest helpers
 
 # ---- selftest helpers: process gates, publish rounds, report adapters (offline)
 def _process_selftest(expect, legacy):
@@ -159,6 +159,11 @@ def _publish_selftest(expect, refused):
         sr0, g['spec_rec'] = spec_rec, lambda k: {'key': 'T78:spec', 'tasks': ['T78', 'T77'], 'data': {'rules': [{'id': 'S1'}, {'id': 'S2'}, {'id': 'S3'}]}}
         task_index('T77', lambda x: x.update(specIds=['S2'], cases={'cases': [{'id': 'B1', 'spec': 'S3'}]}))
         expect('spec trace: a shared spec\'s linked task proves its own S-ids, a sibling\'s case covers one', spec_trace_gaps('T78') == ['S1'])
+        sg = lambda **k: spec_rule_gaps('T78', {'specRulesOn': True, **k})
+        okr = [{'id': 'S1', 'state': 'as-written', 'where': 'a.py:3'}, {'id': 'S3', 'state': 'different', 'decision': 'dec-1'}]
+        expect('spec rules: a rule missing from the list, a different / missing one without a decision and an as-written one without file:line are gaps; a doc born before the gate is not judged',
+               [x[:12] for x in sg(specRules=[okr[0]])] == ['spec rule S3'] and sg(specRules=okr) == [] and len(sg(specRules=[{'id': 'S1', 'state': 'missing'}, okr[1]])) == 1
+               and len(sg(specRules=[{'id': 'S1', 'state': 'as-written'}, okr[1]])) == 1 and spec_rule_gaps('T78', {}) == [])
         g['spec_rec'] = sr0
         task_index('T77', lambda x: [x.pop(k, None) for k in ('specIds', 'cases')])
         expect('cases add: a UI case without each qa.matrix value warns at once, not first at finish', 'WARN cases T78: UI cases miss qa.matrix value(s) 1280x720' in fe.getvalue())

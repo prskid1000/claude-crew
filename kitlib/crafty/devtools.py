@@ -31,7 +31,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L48-91 config · L93-178 run · L181-368 tracker · L371-632 process · L635-705 git host · L708-827 scope · L830-1077 MR ·
   L1080-1433 merge · L1437-1675 docs · L1678-2020 publish · L2023-2457 testing-doc quality (owner 2026-12-10) ·
-  L2460-2715 artefact verbs · L2718-2730 plugins · L2733-3034 selftest · L3037-3170 CLI
+  L2460-2722 artefact verbs · L2725-2737 plugins · L2740-3041 selftest · L3044-3177 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -2614,6 +2614,8 @@ def cases_cmd(a):
                 if dup and '--replace' not in rest:   # never a silent overwrite
                     raise SystemExit(f'cases add: {", ".join(dup)} exist(s) with other values: a new id for a new case, or --replace to change it. Nothing was written.')
                 own_spec(c, new, '--replace' in rest)
+                if not c.get('checks') and not c.get('cases') and spec_wanted(tid)[0]:   # a goals doc born with a spec: its rule list is gated (spec_rule_gaps)
+                    new['specRulesOn'] = True
             c = merge_spec(c, new)
         gaps = cases_gaps(c)
         if not gaps and verb in ('add', 'result'):   # the qa.matrix gap now, not at finish
@@ -2681,6 +2683,11 @@ def spec_cmd(a):
         if not rec.get('data'):
             print(f'{key}: no spec')
             return 1
+        if '--rules' in a:   # the reviewer's read: this task's rules (id, text, acceptance) + its open decision ids, nothing else
+            rl = {str(r['id']): r for r in rec['data'].get('rules') or []}
+            print('\n'.join(f'{i} {" ".join(str(rl[i].get("text") or "").split())} | {" ".join(str(rl[i].get("acceptance") or "").split())}' for i in spec_wanted(key)[0] if i in rl))
+            print('\n'.join(f'OPEN {g.split()[1]}' for g in spec_decision_gaps(key)))
+            return 0
         print(f'{rec["key"]} v{rec.get("version")} {"retired: " + rec["retired"].get("reason", "") if rec.get("retired") else "ready" if rec.get("ready") else "draft"} {rec.get("url")} · S-ids '
               + ', '.join(str(r['id']) for r in rec['data'].get('rules') or [] if r.get('status') != 'removed')
               + (f' · retest {", ".join(rt["ids"])} (v{rt["version"]})' if rt else ''))

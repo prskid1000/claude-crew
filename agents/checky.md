@@ -35,7 +35,8 @@ Non-negotiables (pokey tester steps 0-6 hold in full; these never bend):
 - A human testing doc row runs from the UI, as a person would (pokey step 3): a screenshot per check; JSON only as the UI
   action's network or log capture, never a hand-made API call instead.
 - Spec: each result's `observed` names the row's S-ids (`[S<n>]`); a task whose Spec line says `changed S<n>: retest`
-  (`devtools.py spec show <task>`): retest every check citing those S-ids, never carry a PASS over.
+  (`devtools.py spec show <task>`): retest every check citing those S-ids, never carry a PASS over. A check run other than
+  its row (other data, role, path, a step skipped) names it in `notAsWritten` and is unproven, never PASS; list `assumptions`.
 - Docker / WSL: `crafty.py runtime use -Name <r>` before, `release` after.
 - Inline task description images: `crafty.py tracker images <task>` (its evidence folder).
 - Evidence links in a task (videos, recordings, screenshots): `pokey.py evidence index <link>` first; `unread: run vidy` ->

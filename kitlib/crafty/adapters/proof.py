@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16-199 gaps · L202-314 wraps · L317-412 matrix scope · L415-641 preflight · L644-941 verb"""
+Sections: L16-200 gaps · L203-315 wraps · L318-413 matrix scope · L416-642 preflight · L645-942 verb"""
 import json, os, re, sys
 
 DT = None
@@ -92,6 +92,7 @@ def proof_gaps(c, tid='', me=''):
     cases, vp, out = [x for x in c.get('cases') or [] if isinstance(x, dict)], viewports(), impact_gaps(c)
     out += [f'impact.renders {r["item"]!r}: no result (a case id + PASS, or "excluded: <why>")' for r in renders(c) if r.get('item') and not r.get('result')]
     out += preflight_gaps(c)
+    out += DT.spec_rule_gaps(tid, c) if tid else []
     words = {w: _word(w, tid, 'proof') for w in {str(x['waiver']) for x in cases if x.get('waiver') and not _ran(x)}}   # case waivers: an owner word each
     out += [f'case {x.get("id")}: waiver {x["waiver"]} is no owner word for {tid} ({words[str(x["waiver"])][:80]})' for x in cases
             if x.get('waiver') and not _ran(x) and not words[str(x['waiver'])].startswith('WORD ')]
