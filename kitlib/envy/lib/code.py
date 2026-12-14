@@ -1,6 +1,6 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L12-26 base · L29-115 helpers · L118-151 code · L154-156 migrations · L159-486 migration tool · L489-757 shared builds"""
+Sections: L12-26 base · L29-115 helpers · L118-152 code · L155-157 migrations · L160-487 migration tool · L490-758 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
@@ -144,8 +144,9 @@ def resolve_ref(d, b):
     return None
 
 
-def has_migrations(checkout, target, sha):
-    r = _git(checkout, 'diff', '--name-only', f'origin/{target}...{sha}')
+def has_migrations(checkout, target, sha, base=''):
+    """Does sha bring migration files: a branch against its target, or a moved target against base (the sha live before)."""
+    r = _git(checkout, 'diff', '--name-only', f"{base or f'origin/{target}'}...{sha}")
     if r.code:
         return True
     return any(re.search(_MIG_FILE_RE, f, re.I) or re.search(config.MIG_PATTERN, f, re.I) for f in _lines(r.out))

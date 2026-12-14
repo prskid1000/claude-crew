@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-56 small helpers · L59-177 _kit stand-ins · L180-608 train worker · L611-799 restore and record · L802-1142 entry"""
+Sections: L17-56 small helpers · L59-177 _kit stand-ins · L180-609 train worker · L612-800 restore and record · L803-1143 entry"""
 import datetime, json, math, os, sys, time, traceback, uuid
 import os.path as osp
 
@@ -433,7 +433,8 @@ def run_train():
     for rn in ok:
         old = _rel_repo(st, rn).get('targetSha')
         if [l for l in new_layers.get(rn) or [] if l.get('migrations')] or (old and old != repo_out[rn].get('targetSha')
-                                                                          and code.has_migrations((env_repos[rn].get('cfg') or {}).get('checkout'), env_repos[rn].get('target'), old)):
+                                                                          and code.has_migrations((env_repos[rn].get('cfg') or {}).get('checkout'), env_repos[rn].get('target'),
+                                                                                                  repo_out[rn].get('targetSha'), base=old)):
             mig_repos.append(rn)
     if mig_repos and not marks_on:
         notes.append(f"migrations in {', '.join(mig_repos)} change the shared DB: no marks (db.engine mysql / mariadb), no way back")
