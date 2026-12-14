@@ -173,7 +173,7 @@ def write_dash_json(path, j):
 def boot_js(layout):
     """Render dashboard boot JS wiring sections, tooltips, and page title."""
     lj = _js(layout).replace('<', '\\u003c')
-    return ("(function(){var L=" + lj + ",S=window.KC_SEC;function ex(s){var t=s[1];return s[0].replace(/ data-ti=(\\d+)/g,function(m,i){return \" title='\"+t[+i]+\"'\"})"
+    return ("(function(){var L=" + lj + ",S=window.KC_SEC;function ex(s){var t=s[1];return s[0].replace(/ data-ti=(\\d+)/g,function(m,i){return \" title='\"+t[+i]+\"'\"}).replace(/ data-fi=(\\d+)/g,function(m,i){return \" data-f='\"+t[+i]+\"'\"})"
             ".replace(/<td class=tds data-tx=(\\d+)><\\/td>/g,function(m,i){return '<td class=tds>'+t[+i]+'</td>'})"
             ".replace(/\\uE000(\\d+)\\uE001/g,function(m,n){return new Array(+n+1).join('<i></i>')})}"
             "document.write(L.replace(/<!--kc:(\\w+)-->/g,function(m,n){return S[n]?ex(S[n]):\"<p class='m kc-miss'>\"+n+\": no data yet (the next sweep writes it)</p>\"}));"
@@ -181,8 +181,8 @@ def boot_js(layout):
 
 
 def sec_pack(html):
-    """ConvertTo-KitSecPack: tooltips into one map (title='x' -> data-ti=<n>), a repeated table text cell into the same map
-    (<td class=tds>x</td> -> data-tx=<n>: Tuning's per-scope rows), idle heat cell runs -> U+E000 n U+E001."""
+    """ConvertTo-KitSecPack: tooltips and facet tokens into one map (title='x' -> data-ti=<n>, data-f -> data-fi), a repeated table text cell into the same map
+    (<td class=tds>x</td> -> data-tx=<n>: Settings' per-scope rows), idle heat cell runs -> U+E000 n U+E001."""
     ix, tl = {}, []
 
     def at(v):
@@ -190,7 +190,7 @@ def sec_pack(html):
             ix[v] = len(tl)
             tl.append(v)
         return ix[v]
-    h = re.sub(r" title='([^']{24,})'", lambda m: f' data-ti={at(m.group(1))}', html)
+    h = re.sub(r" (title|data-f)='([^']{24,})'", lambda m: f" data-{'ti' if m.group(1) == 'title' else 'fi'}={at(m.group(2))}", html)
     rep = collections.Counter(re.findall(r'<td class=tds>([^<]{24,})</td>', h))
     h = re.sub(r'<td class=tds>([^<]{24,})</td>', lambda m: f'<td class=tds data-tx={at(m.group(1))}></td>' if rep[m.group(1)] > 1 else m.group(0), h)
     h = re.sub(r'(?:<i></i>){2,}', lambda m: f'{len(m.group(0)) // 7}', h)
@@ -361,7 +361,7 @@ def unpack_sec(text):
     if not m:
         return None
     t = json.loads(m.group(3))
-    h = re.sub(r' data-ti=(\d+)', lambda x: f" title='{t[int(x.group(1))]}'", json.loads(m.group(2)))
+    h = re.sub(r' data-(ti|fi)=(\d+)', lambda x: f" {'title' if x.group(1) == 'ti' else 'data-f'}='{t[int(x.group(2))]}'", json.loads(m.group(2)))
     h = re.sub(r'<td class=tds data-tx=(\d+)></td>', lambda x: f'<td class=tds>{t[int(x.group(1))]}</td>', h)
     return json.loads(m.group(1)), re.sub('(\\d+)', lambda x: '<i></i>' * int(x.group(1)), h)
 

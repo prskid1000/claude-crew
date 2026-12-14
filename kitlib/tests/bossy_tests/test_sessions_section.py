@@ -33,29 +33,50 @@ def test_stale_usage_callout(kit_env):
     assert 'class=u-note' in s and 'Stale usage' in s and '12-06 10:39' in s and 'bossy.py budget -Usage' in s
 
 
-def test_perf_per_day_and_tuning_split(kit_env):
+def test_perf_and_settings_sections(kit_env):
+    """Settings: a changed group's tile holds its own 7-day table; badge, pill, table and marked rows count the same values."""
+    import datetime as dt
+    import re
+    from _kit import log
     from bossy import kitbag_serve as ks
-    from bossy.lib import dash_live as dl, supervise_resources as sr
-    assert tuple(ks.SECTIONS) == ('head', 'flags', 'runs', 'machine', 'trends', 'tuning')
+    from bossy.lib import dash_live as dl, supervise_resources as sr, supervise_stats as ss
+    now = dt.datetime(2026, 12, 6, 16, 0)
+    chg = lambda key, ctx, old, new, d=6: log.write_log('params-changes', 'change', {'key': key, 'ctx': ctx, 'from': old, 'to': new, 'why': 'p90 up', 'at': f'2026-12-{d:02}T10:00:00Z'})
+    chg('supervise.stuckMinutes', 'machine', 30, 20, 4)
+    chg('supervise.stuckMinutes', 'kit', 20, 40)   # a layer is no scope: one value, one row
+    chg('gate.needGB.web', 'user', 6, 9)   # a learned scope set by hand: its param row, once
+    chg('steps.custom', 'user', {'token': 'abc123'}, {'token': 'def456', 'n': 1})
+    for i in range(18):
+        chg('gate.needGB', f'b{i:02}', 71234.5, 80927.34)
+    chg('gate.keepFreeGB', '_', 8, None)
+    days = ss.param_days(now)
+    by = {(r['key'], r['ctx']): r for r in days}
+    two = by[('supervise.stuckMinutes', '')]
+    assert len(days) == 22 and two['n'] == 2 and [x['t'] for x in two['days'] if x] == [20, 40], days
+    assert sum(1 for r in days if r['key'].startswith('gate.') and r['days']) == 16 and 'abc123' not in str(days) and 'def456' not in str(days)   # a group's latest 16 carry their days; all are listed
+    assert tuple(ks.SECTIONS) == ('head', 'flags', 'runs', 'machine', 'trends', 'settings')
     j = {'at': '2026-12-06T16:00:00', 'next': 'NEXT 5 min', 'flags': [], 'agents': [], 'sessions': SESS, 'shells': [],
          'stats': {'params': [
-             {'key': 'supervise.heartbeatMinutes', 'ctx': '_', 'value': 15, 'default': 15, 'source': 'default'},
-             {'key': 'supervise.stuckMinutes', 'ctx': 'repo|D:/Codebase/a/b', 'value': [1, 2], 'default': 30, 'source': 'config · kit.local.json', 'changed': '2026-12-06T12:00:00Z'},
-             {'key': 'gate.keepFreeGB', 'ctx': 'D:/Codebase/c', 'value': 8, 'default': 6, 'source': 'learned', 'learned': '7d', 'changed': '2026-12-06T11:00:00Z', 'why': 'p90 up'},
-             {'key': 'custom.shadowKey', 'ctx': 'agent', 'value': 5, 'default': 5, 'source': 'shadow', 'learned': 'cand'},
-         ], 'paramDays': [
-             {'key': 'supervise.heartbeatMinutes', 'ctx': 'repo|D:/a/b/c', 'cur': 15, 'lf': 10, 'n': 4, 'last': '2026-12-06T12:00:00Z',
-              'why': 'test', 'days': [{'f': 10, 't': 15, 'c': 1}, {'f': 20, 't': 10, 'c': 1}, {'f': 'a', 't': 'b', 'c': 1}, {'f': 10, 't': None, 'c': 1}, None, {}, {'f': 1, 't': 2, 'c': 1}]},
-         ], 'settings': {'misc.flag': {'value': True, 'default': False, 'source': 'local'}}}}
+             {'key': 'supervise.stuckMinutes', 'ctx': '_', 'value': 40, 'default': 30, 'source': 'config · kit.local.json', 'changed': '2026-12-06T10:00:00Z'},
+             {'key': 'gate.needGB', 'ctx': 'b00', 'value': 80927.34, 'default': 6, 'source': 'live', 'changed': '2026-12-06T10:00:00Z', 'why': 'p90 up'},
+             {'key': 'gate.needGB', 'ctx': 'web', 'value': 9, 'default': 6, 'source': 'pinned'},
+             {'key': 'custom.shadowKey', 'ctx': 'agent', 'value': 5, 'default': 5, 'source': 'shadow', 'learned': 'cand', 'changed': '2026-12-06T10:00:00Z'},
+         ], 'paramDays': days, 'setx': {'rows': [{'k': 'gate.needGB', 'v': {'web': 9}, 'd': {}, 'n': 1, 'bh': 1, 's': ['learned']}, {'k': 'gate.needGB.web', 'p': 'gate.needGB', 'e': 'web', 'v': 9, 's': []},
+                                                 {'k': 'supervise.stuckMinutes', 'v': 40, 'd': 30}, {'k': 'steps.custom', 'v': {}, 'd': {}}, {'k': 'misc.flag', 'v': True, 's': ['week']}]}}}
     pt = sr.format_supervise_html(j, parts=True)
-    assert pt['names'] == ['head', 'flags', 'runs', 'machine', 'trends', 'tuning']
-    assert 'perf' not in pt['secs'] and 'id=sec-trends' in pt['secs']['trends'] and 'Performance' in pt['secs']['trends']
-    tun = pt['secs']['tuning']   # one file: Tuning (the learner's changes) + Settings (key · day and the tiles, folds merged as subheads)
-    assert 'id=sec-tuning' in tun and 'id=sec-settings' in tun and "class=mfh data-sub=param-day" in tun and 'supervise.heartbeatMinutes' in tun and '[1,2]' in tun
-    assert dl.section_dupes(pt['secs']) == []
-    lrn, body, copy_btn, _, n_lrn, _ = sr._tuning_html(sr.page_helpers(j), j['stats'])
-    assert n_lrn == 1 and 'gate.keepFreeGB' in lrn and 'p90 up' in lrn and 'supervise.stuckMinutes' not in lrn   # a config change is no learner change
-    assert 'Changed key' in body and 'copy as TSV' in copy_btn
+    assert pt['names'] == list(ks.SECTIONS) and 'id=sec-trends' in pt['secs']['trends'] and 'Performance' in pt['secs']['trends']
+    assert dl.section_dupes(pt['secs']) == [] and 'id=setxk' not in sr.format_supervise_html(j, parts=True, only=('runs',))['secs']['runs']
+    s = pt['secs']['settings']
+    tips = dict(re.findall(r'<template id=tt-([\w-]+)>(.*?)</template>', s, re.S))
+    assert set(tips) - {'7'} == {'gate', 'steps', 'supervise'} == set(re.findall(r'data-tip=#tt-([\w-]+)', s)), set(tips)   # no change (a shadow proposal too): no table
+    gate = tips['gate']
+    assert '<b>Gate</b><span>20 values changed in 7 days' in gate and gate.count('<tr><td>') == 16 and '>+4 more<' in gate
+    assert '>20 changed<' in s and '>1 changed<' in s and '22 values of 4 keys changed in 7 days' in s
+    marked, week = re.findall(r"<tr class='f c7[^>]*>", s), [x for x in re.findall(r"<tr class='f[^>]*>", s) if 's:week' in x]
+    assert len(marked) == 22 and marked == week and re.search(r"data-sf='s:week'.*?<small>(\d+)", s).group(1) == '3'   # the filter keeps the marked rows; its chip counts the known keys
+    assert sum("data-k='gate.needGB.web'" in x for x in marked) == 1 and 'def456' not in s
+    assert '71k→\u200b81k' in gate and 'data-d=up' in gate and 'keepFreeGB' in s and '8 → default' in s
+    assert 'data-d=dn>30→\u200b20' in tips['supervise'] and 'data-d=up>20→\u200b40' in tips['supervise'] and 'p90 up' in s
 
 
 def test_settings_board_and_merged_folds(kit_env):
@@ -65,7 +86,7 @@ def test_settings_board_and_merged_folds(kit_env):
     assert [sr.board_shown(r) for r in ({}, {'bh': 1}, {'bh': 1, 'c': 'b'}, {'bh': 1, 's': ['changed']}, {'bh': 1, 's': ['learned']})] == [True, False, True, True, False]
     rows = [{'k': 'audit.a', 'v': 1, 'bh': 1}, {'k': 'audit.b', 'v': 2, 'bh': 1}, {'k': 'pool.size', 'v': 3, 'bh': 1, 's': ['changed']}, {'k': 'misc.flag', 'v': True}]
     j = {'at': '2026-12-06T16:00:00', 'next': '', 'flags': [], 'agents': [], 'sessions': [], 'shells': [], 'stats': {'params': [], 'setx': {'rows': rows}}}
-    _, body, _, _, _, n_keys = sr._tuning_html(sr.page_helpers(j), j['stats'])
+    body, _, _, n_keys = sr._settings_html(sr.page_helpers(j), j['stats'])
     assert n_keys == 2 and 'id=tg-pool' in body and 'id=tg-misc' in body and 'id=tg-audit' not in body
     fold = lambda i, body: f"<details class='sec sub' id=sec-{i}><summary><h3>{i}</h3><span class=cnt>(2)</span></summary><div class=bd>{body}</div></details>"
     assert sr.merge_folds(fold('a', '<p>x</p>')) == ('<p>x</p>', '<span class=cnt>(2)</span>')

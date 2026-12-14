@@ -3,12 +3,11 @@ and its `when` context, repeated >= decide.minMatches times on >= MIN_DAYS days;
 too little data); scope, roles and load come from the evidence. propose(): at most ASK_MAX new ones a day become standing rules (gate
 practice) that join the one batched decide ask (outcomes.standing_rules); apply(): an approved one becomes a note in its layer (a probe:
 its setting); a rejected one stays in the standing-rules store and is never asked again; an applied one that practice corrects again is
-asked again; an agent's `learn -Kind observed` signal backs a candidate, never makes one. board(): the dashboard's "Rules vs practice" rows.
+asked again; an agent's `learn -Kind observed` signal backs a candidate, never makes one.
 No model; the deploy probe's ci.runs reads are its only network calls; prints nothing.
-Usage: from bossy.lib import practice; practice.prep(dry_run) -> the retro prep step's lines; practice.board() -> rows · python -X utf8 practice.py [--json] (a dry mine)
+Usage: from bossy.lib import practice; practice.prep(dry_run) -> the retro prep step's lines · python -X utf8 practice.py [--json] (a dry mine)
 Exit codes: 0 ok · 2 usage.
-Sections: L20-39 setup · L42-91 backfill · L94-182 mine · L185-220 probes · L223-276 propose · L279-355 apply · L358-385 prep ·
-  L388-421 board"""
+Sections: L19-38 setup · L41-90 backfill · L93-181 mine · L184-219 probes · L222-275 propose · L278-354 apply · L357-397 prep"""
 import glob, json, re, sys, time
 import os.path as osp
 
@@ -360,6 +359,11 @@ def probe_word(p):
     return f"{p.get('target')} {p.get('state')}"
 
 
+def _probe_file():
+    from _kit import paths
+    return osp.join(paths.kit_path('practice', create=True), 'probes.json')
+
+
 def prep(dry_run=False, targets=None):
     """-> (count line, detail lines): backfill once, apply approved, mine, probe, propose (not on a dry run)."""
     added_bf = None if dry_run else backfill()
@@ -368,7 +372,7 @@ def prep(dry_run=False, targets=None):
     pr = probes(targets)
     cands += probe_cands(pr)
     new, back = ([], []) if dry_run else propose(cands)
-    if not dry_run:   # the dashboard's probe rows (board): written only when they change
+    if not dry_run:   # the last probes' data
         from _kit import jsonio
         keep = ('target', 'state', 'seen', 'expect', 'mode', 'counts', 'offsets')
         jsonio.write_atomic(_probe_file(), jsonio.dumps([{k: p.get(k) for k in keep} for p in pr]))
@@ -383,34 +387,6 @@ def prep(dry_run=False, targets=None):
            + [f"{c['kind']} {c['n']}x/{c['days']}d [{c['scope']}; {','.join(c['roles'])}{'; when ' + ','.join(c['when']) if c.get('when') else ''}] {c['text']}" for c in cands]
            + [p.get('line', '') for p in pr if p.get('line')] + [f'applied {x}' for x in applied])
     return head, det
-
-
-# ---- board: the dashboard's "Rules vs practice" rows (no network: the last prep's probes, the standing-rules store)
-def _probe_file():
-    from _kit import paths
-    return osp.join(paths.kit_path('practice', create=True), 'probes.json')
-
-
-def board():
-    """-> [{rule, practice, state}]: each probe of the last prep (agrees | differs | too little data), then each practice rule
-    (proposed | approved | applied | drifted | rejected | revoked), differing ones first."""
-    from _kit import jsonio
-    from bossy.lib import outcomes
-    out = []
-    pr = jsonio.read_json(_probe_file(), [])
-    for p in (x for x in (pr if isinstance(pr, list) else []) if isinstance(x, dict)):   # a garbled file never hides the rule rows
-        k = p.get('counts') if isinstance(p.get('counts'), dict) else {}
-        n = len(p.get('offsets')) if isinstance(p.get('offsets'), list) else 0
-        out.append({'rule': f"{p.get('target')}: deploy.schedule.mode {p.get('mode')} ({p.get('expect')})",
-                    'practice': f"{k.get(p.get('seen'), 0)} of {n} start(s) {p.get('seen')}" if p.get('seen') else f'{n} paired start(s)', 'state': p.get('state') or ''})
-    for r in outcomes.read_standing_rules():
-        if r.get('gate') != 'practice':
-            continue
-        st = 'drifted' if r.get('drift') and r.get('status') == 'proposed' else 'applied' if r.get('status') == 'approved' and r.get('applied') else r.get('status') or ''
-        out.append({'rule': re.sub(r'^Still right\? ', '', str(r.get('text') or '')), 'state': st,
-                    'practice': f"{r.get('n')}x on {r.get('days')} day(s)" + (f", corrected {r['drift']}x after it applied" if r.get('drift') else '')})
-    first = ('differs', 'drifted', 'proposed')
-    return sorted(out, key=lambda x: first.index(x['state']) if x['state'] in first else len(first))
 
 
 if __name__ == '__main__':
