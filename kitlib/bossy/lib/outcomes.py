@@ -2573,7 +2573,7 @@ def plan_gate(a, ask=False):
     find = lambda: next((x for x in sorted(_json_files('decisions'), key=lambda x: (_s(x.get('at')), x.get('status') == 'pending'), reverse=True)
                          if x.get('gate') == 'plan' and _s(x.get('item')) == item and not _s(x.get('answer')).startswith('superseded')), None)
     pick = lambda x, k, w: bool(re.match(rf'(?i)\s*(?:{k}\s*(?:[:.)(—-]|$)|{w}\b)', _s(x.get('answer'))))
-    nogo = lambda x: re.search(PLAN_NOGO, re.sub(r"(?i)\((?:(?:standing rule|rule-|dec-|via|chat|owner \d{4}-)[^)]*|owner AskUserQuestion(?:\s+\d{4}-\d\d-\d\d)?(?:;\s*told:[^)]*)?)\)|\bowner \d{4}-\d\d-\d\d\b|\b(?:no|nothing to|without)\s+(?:more\s+)?(?:changes?|edits|notes)\b|\bowner chat \d{4}-\d\d-\d\d\b[^\"“]*?verbatim:\s*[\"“]\s*(?:yes+|yep|yeah|ok|go|start|launch)\b[^\"”]*[\"”]",
+    nogo = lambda x: re.search(PLAN_NOGO, re.sub(r"(?i)\((?:(?:standing rule|rule-|dec-|via|chat|owner \d{4}-)[^)]*|owner AskUserQuestion(?:\s+\d{4}-\d\d-\d\d)?(?:;\s*told:[^)]*)?)\)|\bowner \d{4}-\d\d-\d\d\b|\b(?:no|nothing to|without)\s+(?:more\s+)?(?:changes?|edits|notes)\b|\bowner chat \d{4}-\d\d-\d\d(?:\s+\d\d:\d\d(?:\s+[a-z]{2,4})?)?,?\s*verbatim:\s*[\"“]\s*(?:yes+|yep|yeah|ok|go|start|launch)\b(?:,?\s+but\s+(?:let'?s\s+)?(?:build|start|launch)(?:\s+it)?\s+tomorrow(?:,?\s+not\s+today)?)?(?:\s+i\s?gues+)?[\s.!]*[\"”]",
                                                  ' ', re.sub(r'(?i)\bafter\b(?!\s+(?:I|we|you|my|our|the owner)\b)' if re.match(r'(?i)\s*A\s*[:.)]\s*(?:yes\b[\s,]*)?(?:start|launch|go)\b', _s(x.get('answer'))) else r'(?!)', ' ', _s(x.get('answer')).replace('’', "'"))))   # "A: yes, start after X" = the Start option, its words are no hold; provenance and 'no changes' are no no-word
     yes = lambda x: x.get('status') == 'answered' and x.get('source') != 'rule' and not re.match(_CREW_BY, _s(x.get('by')), re.I) and pick(x, 'A', 'start') and not nogo(x)
     o, said = find(), ''
@@ -2618,11 +2618,11 @@ def plan_gate(a, ask=False):
         if o:   # why the earlier answer of this summary was not taken (each refusal opens a new ask)
             pv = next((x for x in sorted(_json_files('decisions'), key=lambda x: _s(x.get('at')), reverse=True) if x.get('gate') == 'plan' and _s(x.get('item')) == item
                        and x.get('status') == 'answered' and not _s(x.get('answer')).startswith('superseded')), None)
-            if pv:
+            if pv and not yes(pv):
                 m = nogo(pv)
                 g['prev'] = f"{pv.get('id')} ('{' '.join(_s(pv.get('answer')).split())[:60]}') was not taken: " + (
                     'a standing rule answered' if pv.get('source') == 'rule' else f"answered by {_s(pv.get('by'))}, no person" if re.match(_CREW_BY, _s(pv.get('by')), re.I)
-                    else 'neither A (Start) nor B' if not (pick(pv, 'A', 'start') or pick(pv, 'B', 'change')) else f"hold word '{m.group(0)}'" if m else 'B (Change)')
+                    else 'B (Change)' if pick(pv, 'B', 'change') else 'neither A (Start) nor B' if not pick(pv, 'A', 'start') else f"hold word '{m.group(0)}'")
         return {**g, 'state': 'pending' if o else 'none'}
     if o.get('source') == 'rule' or re.match(_CREW_BY, g['by'], re.I):
         return {**g, 'state': 'crew'}

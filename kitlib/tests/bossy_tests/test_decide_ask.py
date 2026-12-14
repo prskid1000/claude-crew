@@ -295,6 +295,10 @@ def test_plan_gate_reads_only_then_asks_once(plan):
                                              ('A: Start (but not HM)', 'owner', 'unclear'), ('A: Start (owner AskUserQuestion 2026-12-14: but not HM)', 'owner', 'unclear'), ('A: yes, start once the T9 merge lands, after lunch', 'owner', 'ok'), ('A: yes, start after the freeze', 'owner', 'ok'), ('A: only after I approve the contracts', 'owner', 'unclear'), ('A: show me the contracts first', 'owner', 'unclear'), ('A: Start until I say so', 'owner', 'unclear'), ('B: change the split', 'owner', 'change'),('A: Start', 'briefy', 'crew'),
                                              ('A: yes. Owner chat 2026-12-14 17:53 IST, verbatim: "yess but lets build tomorrow not today igues", plan files unchanged', 'owner', 'ok'),
                                              ('A: yes, but change the split. Owner chat 2026-12-14 17:53 IST, verbatim: "yes"', 'owner', 'unclear'),
+                                             ('A: yes. Owner chat 2026-12-14 17:53 IST, verbatim: "yes but change the split first"', 'owner', 'unclear'),
+                                             ('A: yes. Owner chat 2026-12-14 17:53 IST, verbatim: “yes but not HM”', 'owner', 'unclear'),
+                                             ('A: yes. Owner chat 2026-12-14 17:53 IST, but change the split, verbatim: "yes"', 'owner', 'unclear'),
+                                             ('A: yes. Owner chat 2026-12-14 17:53 IST, verbatim: "no, hold"', 'owner', 'unclear'),
                                              ('A: yes, start after midnight: the owner said so', 'coordinator', 'crew')])
 def test_plan_gate_takes_only_the_owners_start(plan, answer, by, state):
     decide.decide('answer', id_=outcomes.plan_gate(plan, ask=True)['id'], answer=answer, by=by)
