@@ -9,9 +9,9 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1050 supervise · L1053-1482 shells ·
-  L1485-2542 page · L2545-2648 release · L2651-2690 lines · L2693-2860 cleanup · L2863-2985 launch · L2988-3260 pause ·
-  L3263-3302 origin · L3305-3608 page assets
+Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1077 supervise · L1080-1509 shells ·
+  L1512-2569 page · L2572-2675 release · L2678-2717 lines · L2720-2887 cleanup · L2890-3012 launch · L3015-3287 pause ·
+  L3290-3329 origin · L3332-3635 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -377,17 +377,39 @@ def left_out_link(tid):
     return [] if r.code else mrs
 
 
-def qa_left_out_flags(now=None, cleared=None, room=None, link=None):
+def still_in_test(tid, now, every_h, room):
+    """False when the live tracker says the task left inTest (a tester closed it there: the kit never saw the write); its inTestAt
+    is dropped. One view per task per every_h hours (inTestSeen) within room(); unreachable or unknown status: True (flag stays)."""
+    seen = _dt((jsonio.read_state(jsonio.task_file(tid)) or {}).get('inTestSeen'))
+    if (seen and (now - seen).total_seconds() < every_h * 3600) or room() <= 0:
+        return True
+    from _kit import tracker
+    try:
+        st = str((tracker.get_task(tid, fresh=True) or {}).get('status') or '')
+        k = tracker.status_key(st) if st else ''
+        if k == 'inTest' or k not in tracker.statuses():
+            if k == 'inTest':
+                jsonio.update_task_index(tid, lambda y: y.__setitem__('inTestSeen', paths.kit_stamp()))
+            return True
+        jsonio.update_task_index(tid, lambda y: (y.pop('inTestAt', None), y.pop('inTestSeen', None)))
+    except Exception:
+        return True
+    return False
+
+
+def qa_left_out_flags(now=None, cleared=None, room=None, link=None, held=None):
     """Flag LEFT-OUT tasks with a fix route until covered by a newer run or cleared on the live tracker (rate-limited by
-    room() / supervise.apiCallsPerBeat), and flag IN TEST UNTESTED past qa.untestedHours. link (the server's sweep: left_out_link)
-    links a 'no MRs' task's MRs instead of flagging it."""
+    room() / supervise.apiCallsPerBeat), and flag IN TEST UNTESTED past qa.untestedHours (not: an item of a live run, or one the
+    tracker no longer has in test). link (the server's sweep: left_out_link) links a 'no MRs' task's MRs instead of flagging it."""
     now = _dt(now) or util.now()
     from pokey.lib import prepare
     cleared = cleared or prepare.left_out_cleared
     from crafty.lib import process_gates
     room = room or process_gates.api_room
     last = {}
-    runs = []
+    runs, run_ids, live_seen = [], [], {}
+    held = held or qa_run_held
+    live_run = lambda rn: live_seen.setdefault(rn, bool(held(rn)))   # one board read per run
     for rf in process_gates.qa_run_files('run.json', 3):
         r = jsonio.read_json(rf)
         if isinstance(r, dict) and r.get('started'):
@@ -398,6 +420,7 @@ def qa_left_out_flags(now=None, cleared=None, room=None, link=None):
         items = r.get('items') or {}
         items = items if isinstance(items, list) else [items]
         ids = [s.get('id') for it in items for s in (it.get('subtasks') or []) if isinstance(s, dict)] + [it.get('task') for it in items]
+        run_ids.append((r['kitRunName'], {str(x) for x in ids if x}))
         for i in (x for x in ids if x):
             last[str(i)] = {'covered': _dt(r['started'])}
         for lo in r.get('left') or []:
@@ -432,8 +455,12 @@ def qa_left_out_flags(now=None, cleared=None, room=None, link=None):
         cov = (last.get(b) or {}).get('covered')
         if cov and cov >= at:
             continue
+        if any(b in ids and live_run(rn) for rn, ids in run_ids):
+            continue   # an item of a run being tested now
+        if not still_in_test(b, now, hrs / 8, room):
+            continue
         yield flag('WATCH', f'IN TEST UNTESTED {b}: {int(h)} h in test, no QA run since', 'Start /testy for it (ROUTER testy row), or fix its LEFT-OUT line',
-                   kind='IN TEST UNTESTED', who=b, age=f'{int(h)} h', problem='no QA run covers it')
+                   kind='IN TEST UNTESTED', who=b, age=f'{int(h)} h', problem='no QA run covers it', group='tasks in test with no QA run')
 
 
 def set_flag_age(flags, state, now):
@@ -2022,8 +2049,8 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
             if f"{w}|{ps(a.get('name'))}" not in have:
                 ag2.append(dict(a, run=w))
         agents = ag2
-    n_act = sum(1 for f in flags if ps(f.get('level')).upper() == 'ACT')
-    n_watch = sum(1 for f in flags if ps(f.get('level')).upper() == 'WATCH')
+    from crafty.lib import supervise_report as srep
+    n_act, n_watch = len(srep.flag_groups(flags, ('ACT',))), len(srep.flag_groups(flags, ('WATCH',)))   # a group = one watch
     next_min = h.next_min
     mt = re.search(r'\((.+)\)\s*$', ps(j.get('next')))
     nx_tail = f' · {mt.group(1)}' if mt else ''

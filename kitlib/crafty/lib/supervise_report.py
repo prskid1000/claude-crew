@@ -1,8 +1,8 @@
 """Supervise report helpers (port of crafty/lib/supervise_report.py): -Brief tables, flags, acks, anomalies and the report
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
-Sections: L18-48 helpers · L51-116 report · L119-230 flags · L233-353 board messages · L356-373 inbox · L376-428 supervise out ·
-  L431-454 tool what · L457-506 tails · L509-614 transcripts · L617-659 doing · L662-732 sweep · L735-1048 status rows
+Sections: L18-48 helpers · L51-119 report · L122-250 flags · L253-373 board messages · L376-393 inbox · L396-449 supervise out ·
+  L452-475 tool what · L478-527 tails · L530-635 transcripts · L638-680 doing · L683-753 sweep · L756-1069 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -57,8 +57,9 @@ def format_report(d):
 def report_data(d, full=False, sweep=(), next_=''):
     """ConvertTo-KitReportData: the report's data, cells cut and escaped; full: the report file's whole-cell sections."""
     rank = {'ACT': 0, 'WATCH': 1}
-    fl = sorted([f for f in d.get('flags') or [] if f.get('level') != 'INFO'], key=lambda f: rank.get(f.get('level'), -1))
-    fl += [{'level': 'INFO', 'what': x, 'action': ''} for x in d.get('info') or []]
+    live = [f for f in d.get('flags') or [] if f.get('level') != 'INFO']
+    gl = sorted(flag_groups(live) + [[f] for f in live if f.get('level') not in ('ACT', 'WATCH')], key=lambda g: rank.get(g[0].get('level'), -1))   # one row per group
+    gl += [[{'level': 'INFO', 'what': x, 'action': ''}] for x in d.get('info') or []]
     fc = lambda v: cell(limit_cell(v, 80), exact=True) if s_(v).strip() else '—'
     m = d.get('mem') or {}
     rs = sorted(d.get('resources') or [], key=lambda r: -float(r.get('gb') or 0))
@@ -67,9 +68,11 @@ def report_data(d, full=False, sweep=(), next_=''):
     res = [sum((rc[j] if j < len(rc) else ['', '', ''] for j in range(i, i + gs)), []) for i in range(0, len(rc), gs)]
     total, avail = float(m.get('TotalGB') or 0), float(m.get('AvailGB') or 0)
     flags = []
-    for f in fl:
+    for g in gl:
+        f = g[0]
         c = flag_cells(f, fill=f.get('level') != 'INFO')
-        flags.append({'level': s_(f.get('level')), 'flag': fc(c['kind']), 'who': fc(c['who']), 'age': fc(c['age']), 'problem': fc(c['problem']), 'step': fc(c['action'])})
+        who = ', '.join(dict.fromkeys(s_(flag_cells(x, True)['who']) for x in g)) if len(g) > 1 else c['who']
+        flags.append({'level': s_(f.get('level')), 'flag': fc(c['kind']), 'who': fc(who), 'age': fc(c['age']), 'problem': fc(group_problem(g, c)), 'step': fc(c['action'])})
     o = {'status': kst.status_cells(d.get('rows'), d.get('at'), cap=80), 'used': _n1(total - avail), 'total': _n1(total), 'free': _n1(avail),
          'low': avail < float(d.get('keepFree') or 0), 'keepFree': num_text(d.get('keepFree')), 'flags': flags,
          'resHead': ['Resource', 'Used by', 'RAM'] * gs, 'res': res, 'shells': shell_cells(d.get('shells'))}
@@ -78,8 +81,8 @@ def report_data(d, full=False, sweep=(), next_=''):
         ag = lambda fin: [{'name': md_cell(r.get('name')), 'task': md_cell(r.get('task')), 'doing': md_cell(r.get('doing')), 'next': md_cell(r.get('next')),
                            'state': md_cell(f"{s_(r.get('state'))} {s_(r.get('wait'))}{s_(r.get('done'))}{s_(r.get('stopped'))}")}
                           for r in rows if (r.get('state') == 'FINISHED') == fin]
-        o.update(full=True, at=_dt(d.get('at')).strftime('%Y-%m-%d %H:%M'), act=sum(f.get('level') == 'ACT' for f in dflags),
-                 watch=sum(f.get('level') == 'WATCH' for f in dflags), live=sum(r.get('state') != 'FINISHED' for r in rows), next=next_,
+        o.update(full=True, at=_dt(d.get('at')).strftime('%Y-%m-%d %H:%M'), act=len(flag_groups(dflags, ('ACT',))),
+                 watch=len(flag_groups(dflags, ('WATCH',))), live=sum(r.get('state') != 'FINISHED' for r in rows), next=next_,
                  versions=sorted(s_(v) for v in (d.get('versions') or {}).values()), agents=ag(False), finished=ag(True), sweep=[s_(x) for x in sweep or []],
                  allFlags=[{'level': md_cell(f.get('level')), 'flag': md_cell(f.get('what')), 'action': md_cell(f.get('action'))} for f in dflags]
                  + [{'level': 'INFO', 'flag': md_cell(x), 'action': '—'} for x in d.get('info') or [] if x],
@@ -134,6 +137,23 @@ def flag_cells(f, fill=False):
     if fill and not s_(who).strip() and f.get('level') in ('ACT', 'WATCH'):
         who = 'coordinator'
     return {'kind': kind, 'who': who, 'age': f.get('age'), 'problem': problem or f.get('what'), 'action': f.get('next') or f.get('action')}
+
+
+def flag_groups(flags, levels=('ACT', 'WATCH')):
+    """The watches the owner counts: flags of one level, kind and problem are ONE group (a per-task kind: 34 flags = 1 group),
+    in first-seen order, every flag kept inside it. A group's `group` noun (flag key) names it: '34 tasks in test with no QA run'."""
+    out = {}
+    for f in flags or []:
+        if f and f.get('level') in levels:
+            c = flag_cells(f, True)
+            out.setdefault(f"{f.get('level')}|{s_(c['kind'])}|{flag_key(s_(c['problem']))}", []).append(f)
+    return list(out.values())
+
+
+def group_problem(g, c):
+    """A group's problem cell: its noun with the count when it holds several flags and names one, else the flag's own problem."""
+    noun = s_(g[0].get('group')).strip()
+    return f'{len(g)} {noun}' if noun and len(g) > 1 else c.get('problem')
 
 
 def ack_text(text, no_sort=False):
@@ -380,11 +400,10 @@ def format_supervise_out(d, shown, path=''):
     o = o if o in ('chat', 'both') else 'html'
     out = format_report(shown) if o != 'html' else []
     flags = d.get('flags') or []
-    acts = [f for f in flags if f.get('level') == 'ACT']
-    ws = [f for f in flags if f.get('level') == 'WATCH']
+    acts, ws = flag_groups(flags, ('ACT',)), flag_groups(flags, ('WATCH',))   # one entry per group, its flags inside
     kinds = {}   # the groups the beat's reply must account for (a missing one shows), on every output route
-    for f in acts + ws:
-        k = f"{f.get('level')} {s_(flag_cells(f)['kind'])}".strip()
+    for g in acts + ws:
+        k = f"{g[0].get('level')} {s_(flag_cells(g[0])['kind'])}".strip()
         kinds[k] = kinds.get(k, 0) + 1
     acc = [f"ACCOUNT FOR · {len(kinds)} group(s): {', '.join(f'{k} x{n}' for k, n in kinds.items())}"] if kinds else []
     if o == 'chat':
@@ -394,28 +413,30 @@ def format_supervise_out(d, shown, path=''):
     out.append(f"report: {lk(path)} (updated {_dt(d.get('at')).strftime('%H:%M')}) · detail: {lk('supervise-report.json')}")
     one = lambda v: re.sub(r'\s+', ' ', s_(v)).strip()
 
-    def ln(f):
-        c = flag_cells(f)
+    def ln(g):
+        f, c = g[0], flag_cells(g[0])
         act = f' -> {one(c["action"])}' if s_(c['action']).strip() else ''
-        return f"{s_(f.get('level'))} · {' · '.join(one(x) for x in (c['kind'], c['who'], c['problem']) if s_(x).strip())}{act}"
+        who = ', '.join(dict.fromkeys(s_(flag_cells(x)['who']) for x in g if s_(flag_cells(x)['who']).strip())) if len(g) > 1 else c['who']
+        cols = (c['kind'], group_problem(g, c), who) if s_(f.get('group')).strip() and len(g) > 1 else (c['kind'], who, c['problem'])
+        return f"{s_(f.get('level'))} · {' · '.join(one(x) for x in cols if s_(x).strip())}{act}"
     fx = [re.sub(r'^auto-fixed:\s*', '', s_(f.get('what')), flags=re.I) for f in flags if f.get('level') == 'INFO' and s_(f.get('what')).lower().startswith('auto-fixed:')]
     with contextlib.suppress(Exception):
         param_obs('supervise.briefLines', 2 + len(acc) + int(bool(fx)) + len(acts) + len(ws))   # the lines this brief needs uncut
-    out += [ln(f) for f in acts]
+    out += [ln(g) for g in acts]
     room = int(pnum('supervise.briefLines')) - 2 - len(acc) - int(bool(fx)) - len(acts)
     if len(ws) <= room:
-        out += [ln(f) for f in ws]
+        out += [ln(g) for g in ws]
     else:
         gs = {}
-        for f in ws:
-            gs.setdefault(s_(flag_cells(f)['kind']), []).append(f)
+        for g in ws:
+            gs.setdefault(s_(flag_cells(g[0])['kind']), []).append(g)
         gs = list(gs.values())
         for n, g in enumerate(gs):
             if n >= max(1, room) - 1 and n < len(gs) - 1:
                 out.append(f'WATCH · {sum(len(x) for x in gs[n:])} more in {len(gs) - n} kind(s): the report')
                 break
             wh = []
-            for f in g[1:]:
+            for f in (x for sub in g[1:] for x in sub):
                 w = flag_cells(f)['who']
                 if w and w not in wh:
                     wh.append(w)

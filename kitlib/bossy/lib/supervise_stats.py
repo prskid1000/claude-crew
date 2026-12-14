@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers live in supervise_resources (`write_
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L24-128 helpers · L131-239 gate · L242-327 waits · L330-450 cpu · L453-1356 writes (owner 2026-11-18 ·
-  L1359-1412 flags · L1415-1568 shells · L1571-1652 parity + faults · L1655-3568 cards · L3571-3831 page assets
+  L1359-1412 flags · L1415-1568 shells · L1571-1652 parity + faults · L1655-3564 cards · L3567-3827 page assets
 """
 import datetime, html, itertools, json, os, re, sys, time
 import os.path as osp
@@ -2277,20 +2277,16 @@ def qa_day_rows(h, qa):
 
 def flag_table(h, flags, fixed, notes):
     """Render deduplicated ACT / WATCH flag table (with counts) and folded fixes/notes rows."""
-    from bossy.lib.supervise_tick import flag_key
+    from crafty.lib import supervise_report as sr
     dash = '<span class=m>—</span>'
-    grp = {}
-    for f in [f for f in flags or [] if f and f.get('level') in ('ACT', 'WATCH')]:
-        fc = _flag_cells(f, True)
-        grp.setdefault(f"{f.get('level')}|{ps(fc.get('kind'))}|{flag_key(ps(fc.get('problem')))}", []).append({'f': f, 'c': fc})
-    gl = sorted(grp.values(), key=lambda g: {'ACT': 0, 'WATCH': 1}.get(ps(g[0]['f'].get('level')), 2))
+    gl = sorted([[{'f': f, 'c': _flag_cells(f, True)} for f in g] for g in sr.flag_groups(flags)], key=lambda g: {'ACT': 0, 'WATCH': 1}.get(ps(g[0]['f'].get('level')), 2))
     txt = lambda t: h.long(ps(t)) if ps(t).strip() else dash
     rows = []
     for g in gl:
         f0 = g[0]
         lv = ps(f0['f'].get('level'))
         who = _uniq([w for w in (ps(x['c'].get('who')).strip() for x in g) if w])
-        c = f0['c']
+        c = dict(f0['c'], problem=sr.group_problem([x['f'] for x in g], f0['c']))
         rows.append(f"<tr class='f fr {lv}'><td><span class='chip lv {lv}'>{lv}</span>{f'<span class=fxn title={chr(39)}seen {len(g)} times this sweep{chr(39)}>x{len(g)}</span>' if len(g) > 1 else ''}</td>"
                     f"<td>{txt(c.get('kind'))}</td><td>{txt(', '.join(who))}</td><td>{txt(c.get('problem'))}</td><td>{txt(c.get('action'))}</td><td>{h.min_ago(c.get('age')) if ps(c.get('age')).strip() else dash}</td></tr>")
     fixed, notes = [x for x in fixed or [] if x is not None], [x for x in notes or [] if x is not None]

@@ -188,6 +188,42 @@ def test_brief_names_every_group_to_account_for():   # crafty/lib/supervise_repo
     assert not any('ACCOUNT FOR' in x for x in format_supervise_out({**d, 'flags': []}, d, 'x'))   # nothing to account for: no line
 
 
+def test_per_task_flags_count_as_one_watch_group():   # supervise_report.flag_groups: brief, ACCOUNT FOR, dashboard chip and table agree
+    from crafty.lib import supervise_report as srep
+    one = lambda t: {'level': 'WATCH', 'kind': 'IN TEST UNTESTED', 'who': t, 'problem': 'no QA run covers it', 'what': f'IN TEST UNTESTED {t}: 9 h', 'group': 'tasks in test with no QA run'}
+    fl = [one('T1'), one('T2'), one('T3'), {'level': 'WATCH', 'kind': 'env', 'what': 'a'}]
+    d = {'at': '2026-12-14T10:00:00', 'rows': [], 'flags': fl}
+    assert [len(g) for g in srep.flag_groups(fl)] == [3, 1]   # every task stays inside its group
+    out = srep.format_supervise_out(d, d, 'x')
+    assert any(x.startswith('WATCH · IN TEST UNTESTED · 3 tasks in test with no QA run · T1, T2, T3') for x in out)
+    assert any('ACCOUNT FOR · 2 group(s): WATCH IN TEST UNTESTED x1, WATCH env x1' in x for x in out) and any(x.endswith('0 ACT · 2 WATCH') for x in out)
+    assert [r['who'] for r in srep.report_data(d)['flags']] == ['T1, T2, T3', 'coordinator']   # the chat table: one row per group
+    assert srep.acked(fl[1], ['IN TEST UNTESTED T2']) and not srep.acked(fl[0], ['IN TEST UNTESTED T2']) and srep.acked(fl[2], ['IN TEST UNTESTED'])   # -Ack: one task, or the group
+
+
+def test_in_test_untested_skips_closed_and_live_run_items(kit_env, monkeypatch):   # supervise_resources.qa_left_out_flags
+    import json
+    from _kit import jsonio, paths, tracker
+    long_ago = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=30)).isoformat()
+    for t in ('U1', 'U2', 'U3'):
+        jsonio.update_task_index(t, lambda x: x.__setitem__('inTestAt', long_ago))
+    d = osp.join(paths.kit_path('qa-runs'), 'testy-live-1')
+    os.makedirs(d, exist_ok=True)
+    with open(osp.join(d, 'run.json'), 'w', encoding='utf-8') as f:   # started before U3 entered test again: only a live run covers it
+        json.dump({'started': (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=40)).isoformat(), 'items': [{'task': 'U3'}], 'left': []}, f)
+    monkeypatch.setattr(sr, '_p', lambda k, d=0.0: {'qa.untestedHours': 8}.get(k, d))
+    status = {'U1': 'Closed', 'U2': 'in test', 'U3': 'in test'}
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'name': i, 'status': status[i]})
+    monkeypatch.setattr(tracker, 'status_key', lambda s: {'Closed': 'closed', 'in test': 'inTest'}.get(s, s))
+    monkeypatch.setattr(tracker, 'statuses', lambda: {'closed': ['Closed'], 'inTest': ['in test']})
+    who = lambda **k: [x['who'] for x in sr.qa_left_out_flags(room=lambda: 9, **k) if x.get('kind') == 'IN TEST UNTESTED']
+    assert who(held=lambda r: False) == ['U2', 'U3']   # U1 closed in the tracker: no flag, inTestAt dropped
+    assert 'inTestAt' not in jsonio.read_state(paths.task_file('U1'))
+    assert who(held=lambda r: True) == ['U2']          # U3 is an item of a live run
+    status['U2'] = 'Closed'
+    assert who(held=lambda r: False) == ['U2', 'U3']   # U2 was seen in test a minute ago: asked again only after an hour
+
+
 def test_merged_items_finish_a_quiet_row():   # crafty/lib/supervise_report.py merged_at: FINISHED, never STUCK
     from crafty.lib.supervise_report import merged_at
     j = datetime.datetime(2026, 12, 6, 10, 0)
