@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17-382 helpers · L385-590 check · L593-637 verbs"""
+Sections: L17-382 helpers · L385-590 check · L593-639 verbs"""
 import json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -597,7 +597,9 @@ def board(action: Literal['join', 'beat', 'show', 'list', 'check', 'leave', 'msg
           model='', tool='', handoff='', wait: float = 1.5, force=False, kind='note', ref='', decision: Literal['', 'continue', 'handoff'] = '',
           reason='', ctx='', subject='', from_=''):
     """Manage agent coordination board entries, heartbeats, messages, and conflict checks."""
-    agent = agent or (from_ if action == 'msg' else '')   # msg: -From is the sender, as -Agent
+    if from_ and action != 'msg':
+        raise cli.Stop(f'board {action}: -From is for msg only (the sender); use -Agent', usage=True)
+    agent = agent or from_   # msg: -From is the sender, as -Agent
     if action == 'help':
         util.emit(['  board join|beat|check|leave|show|msg|inbox -Agent -Run [-Subject <words>: the run label] [-Claims] [-Session] [-Tool] [-Kind] [-Ref]   agent board, messages;',
                    '    check -Decision continue|handoff -Reason <why> -Ctx <key>: answers a CONTEXT-CHECK (board beat, the Claude Code hook)'])

@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16-200 gaps · L203-315 wraps · L318-413 matrix scope · L416-642 preflight · L645-942 verb"""
+Sections: L16-201 gaps · L204-316 wraps · L319-414 matrix scope · L417-643 preflight · L646-945 verb"""
 import json, os, re, sys
 
 DT = None
@@ -89,6 +89,7 @@ def proof_gaps(c, tid='', me=''):
     local run), impact items resolved, a failure path run. me: another agent's checks (by) on a shared task are its own. -> [str]"""
     if not c or not c.get('checks'):
         return ['no goals doc: devtools.py cases add <task> <spec.json> with its checks (templates.md "Test cases")']
+    me = me if any(not g.get('by') or g.get('by') == me for g in c['checks']) else ''   # an agent that owns no check and no unlabelled one (a reviewer) judges them all
     cases, vp, out = [x for x in c.get('cases') or [] if isinstance(x, dict)], viewports(), impact_gaps(c)
     out += [f'impact.renders {r["item"]!r}: no result (a case id + PASS, or "excluded: <why>")' for r in renders(c) if r.get('item') and not r.get('result')]
     out += preflight_gaps(c)
@@ -693,6 +694,8 @@ def _selftest():
     ex('ai pass rate (owner 2026-11-26): none declared, 3/5 under 4/5, 8/10 over 4/5 ok, 4/4 too few runs',
        any('no passRate' in g for g in gr('')) and any('pass rate 4/5 not shown' in g for g in gr('4/5', '3/5')) and not gr('4/5', '8/10') and gr('4/5', '4/4'))
     ex('no cases spec = no goals doc', proof_gaps({})[0].startswith('no goals doc'))
+    own = {**good, 'checks': [{**good['checks'][0], 'by': 'devy-a'}] + [{**x, 'by': 'devy-b'} for x in good['checks'][1:]], 'cases': good['cases'][1:]}   # devy-a's check has no case
+    ex('me judges its own checks; an agent owning none (a reviewer) judges all', not proof_gaps(own, '', 'devy-b') and proof_gaps(own, '', 'review-a') and proof_gaps(own, '', 'devy-a'))
     api0, rem0, argv0, sha = DT._mr_api, DT.remote, sys.argv, ['abc1234def']
     DT.remote, DT._mr_api = (lambda w: ('h', 'g/p')), (lambda h, p, n: lambda verb, **a: {'sha': sha[0]} if sha[0] else None)
     try:

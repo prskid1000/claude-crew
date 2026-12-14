@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-136 helpers · L139-222 ask · L225-268 list · L271-339 answer · L342-365 wait · L368-522 record · L525-648 check ·
-  L651-701 verb"""
+Sections: L22-136 helpers · L139-222 ask · L225-268 list · L271-339 answer · L342-365 wait · L368-525 record · L528-651 check ·
+  L654-704 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -466,6 +466,9 @@ def _record(d, a, crew):
         print(f"usage: decide record -Gate {'|'.join(GATES)} -Item <env|task|MR> -Question <q> -Answer <pick, verbatim> -Source askuser|chat [-By <person>] [-Mrs | -Commit] [-Task] [-Supersedes <ids>] [-NoPublish]")
         return 2
     if src == 'coordinator':   # the coordinator's own choice: logged as its own, never a person's word (decide check: "no person")
+        if (a['agent'] and a['agent'] != 'coordinator') or g not in ('other', 'plan') or a['sup_ids']:
+            print("REFUSED decide record: -Source coordinator is for the coordinator only, gate other or plan, never -Supersedes: the other gates need a person's word")
+            return 1
         by = a['by'] = 'coordinator'
     elif re.search(crew, by) or (a['agent'] and a['agent'] != 'coordinator'):
         print(f'REFUSED decide record: -By names the person who gave the word, never an agent or the coordinator ({by}); omit -By (default owner) or name the person; the coordinator runs it without -Agent')

@@ -3069,8 +3069,8 @@ def start_pause(run='', all_=False, reason='owner pause', wait=10.0, status=Fals
         out.append(f'waiting up to {wait} min for each to leave at a checkpoint')
         return out + complete_pause(pf, wait), 0
     supervise_report.background_call(f'pause-finish {osp.splitext(osp.basename(pf))[0]}', kit_cmd_text('orch'), ['pause', '-Finish', pf, '-Wait', f'{wait:g}'])
-    out += [f"STOP THE WORKFLOW: {s.get('run')} ({s.get('runId')}) keeps starting new agents under a pause: stop it now (TaskStop on its workflow task / the Workflow tool's stop for {s.get('runId')}); resume relaunches it"
-            for s in runs if s.get('runId')]   # a pause reaches agents, never the workflow script that spawns them (/testy started new testers under a pause)
+    out += [f"STOP THE WORKFLOW: {s.get('run')} ({s.get('runId') or 'run id never recorded: bossy.py recover finds it'}) keeps starting new agents under a pause: stop it now (TaskStop on its workflow task / the Workflow tool's stop); resume relaunches it"
+            for s in runs]   # a pause reaches agents, never the workflow script that spawns them (/testy started new testers under a pause)
     out.append(f'PAUSING: agents stop at their next step boundary (up to {wait:g} min; builds and tests were stopped, a git or MR call finishes first); local env stops after that')
     out.append(f'check: bossy.py pause -Status (says when it is safe to power off); record: {pf}')
     return out, 0

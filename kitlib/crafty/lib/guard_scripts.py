@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-433 helpers · L436-1376 json walk · L1379-1417 edits · L1420-1787 commands · L1789-1842 agent id ·
-  L1844-1894 reads · L1896-2463 base tools"""
+Sections: L29-433 helpers · L436-1376 json walk · L1379-1417 edits · L1420-1787 commands · L1789-1844 agent id ·
+  L1846-1896 reads · L1898-2465 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1816,14 +1816,16 @@ def check_agent_id(a):
     own_f = os.path.join(tdir, 'subagents', f'agent-{sub}.jsonl')
     if not os.path.isfile(own_f):   # workflow agents live one folder deeper
         own_f = next(iter(glob.glob(os.path.join(tdir, 'subagents', 'workflows', '*', f'agent-{sub}.jsonl'))), own_f)
-    joined = set()
+    joined, named, taken = set(), set(), set()
     try:   # the first id this subagent set in its own transcript; the ids its board join gave it (RUN-ID, PARALLEL: a relaunch's devy-a-2)
         with open(own_f, encoding='utf-8', errors='replace') as fh:
             for line in fh:
                 if 'you are ' in line:
                     joined.update(re.findall(r'(?:RUN-ID|PARALLEL)[^"\\]*?you are ([\w@:.-]+)', line))
-                if 'AGENT NAME: start every' in line:   # the workflow prompt's name (buildy.js AGENT_ENV, e.g. review-<id>) is the agent's own too
-                    joined.update(re.findall(r"AGENT NAME: start every shell command with\s+export CLAUDE_AGENT='([\w@:.-]+)'", line))
+                if 'PARALLEL: ' in line:   # the id a relaunch's board join took over from: not the prompt's name any more
+                    taken.update(re.findall(r'PARALLEL: ([\w@:.-]+) runs in', line))
+                if not named and 'AGENT NAME: start every' in line and '"tool_result"' not in line and '"tool_use"' not in line:   # the prompt's own line (buildy.js AGENT_ENV, e.g. review-<id>), never quoted tool output
+                    named.update(re.findall(r"AGENT NAME: start every shell command with\s+export CLAUDE_AGENT='([\w@:.-]+)'", line))
                 if not own and '"tool_use"' in line and ('CLAUDE_AGENT=' in line or 'KIT_AGENT=' in line):
                     for c in (json.loads(line).get('message') or {}).get('content') or []:
                         if isinstance(c, dict) and c.get('type') == 'tool_use' and (m := _AGENT_SET.search(str((c.get('input') or {}).get('command') or ''))):
@@ -1832,7 +1834,7 @@ def check_agent_id(a):
     except (OSError, ValueError):
         return None
     own = sorted(joined)[0] if len(joined) == 1 else own   # the board's id wins over a first set one (12-11: a devy that once wrote as another was held to it)
-    bad = sorted(x for x in (want & board) | made if own and not own.startswith('$') and x != own and x not in joined)
+    bad = sorted(x for x in (want & board) | made if own and not own.startswith('$') and x != own and x not in joined and x not in named - taken)
     if bad:
         return (f'kit guard: you are {own}; {bad[0]} would act as another agent. Its rows stay its own: devtools.py cases add <task> <spec> --replace -Agent {own} '
                 f'takes over a stopped agent\'s rows (left, or no beat for idle.beatMinutes; logged), else board msg it (rule agent-id).')

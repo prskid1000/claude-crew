@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-555 context · L558-657 idle
+Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-570 context · L573-669 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -328,6 +328,16 @@ def seen_lines(who, ext, key, rec=None):
 REWRITE = {}   # image_rule: the Read's file_path becomes its smaller copy
 
 
+def read_out(j, note):
+    """The Read hook's stdout: the note as context; a rewritten Read (REWRITE) also allowed with its updated input (the kit's own cache copy: no prompt in any mode)."""
+    if not note:
+        return ''
+    out = {'hookEventName': 'PreToolUse', 'additionalContext': note}
+    if REWRITE:
+        out.update(permissionDecision='allow', permissionDecisionReason=note, updatedInput=dict(j.get('tool_input') or {}, **REWRITE))
+    return json.dumps({'hookSpecificOutput': out}, ensure_ascii=False, separators=(',', ':')) + '\n'
+
+
 def image_rule(f, who, again=False):
     """A screenshot costs ~2k tokens per read: its browser.viewScale copy first, never the same unchanged image twice in a session;
     again (limit set): the full image, one more look at an unchanged one (3 checky agents re-read one 3-5x with limit: 1, supervise 2026-12-09)."""
@@ -343,6 +353,11 @@ def image_rule(f, who, again=False):
     if rf != view.lower() and not again:
         try:
             if os.stat(view).st_mtime * 1000 >= mt - 5000:
+                vk = f'{osp.abspath(view).lower()}|{int(os.stat(view).st_mtime * 1000 + 0.5)}'   # the copy is counted like an image read: never the same one again
+                if who and seen_lines(who, '.txt', vk):
+                    deny(f'kit guard: you already read this screen ({view}) in this session (unchanged; its image is in your context): use what you saw or noted (crafty.py checkpoint -Notes)')
+                if who:
+                    seen_lines(who, '.txt', vk, vk)
                 REWRITE['file_path'] = view   # runs as the smaller copy: a deny cost 51 retries in 2 h (bossy audit 2026-12-14)
                 return f'kit guard: read the smaller copy {view} for you (same screen at browser.viewScale, ~40% fewer image tokens); the full image (small text): Read {f} with limit: 1'
         except OSError:
@@ -632,10 +647,7 @@ def main():
     if tn == 'Read':
         who = f"{j['session_id']}-{j.get('agent_id') or 'main'}" if j.get('session_id') else ''
         note = '\n'.join(x for x in (read_rule(j.get('tool_input') or {}, who), path_notes((j.get('tool_input') or {}).get('file_path'), who, j.get('agent_type'))) if x)
-        out = {'hookEventName': 'PreToolUse', 'additionalContext': note}
-        if REWRITE:   # the kit's own cache copy: allowed without a prompt in any mode
-            out.update(permissionDecision='allow', permissionDecisionReason=note, updatedInput=dict(j.get('tool_input') or {}, **REWRITE))
-        _exit(0, json.dumps({'hookSpecificOutput': out}, ensure_ascii=False, separators=(',', ':')) + '\n' if note else '')
+        _exit(0, read_out(j, note))
     warm_rule(tn, j.get('tool_input') or {}, j.get('agent_id'))
     if tn == 'Monitor':
         _exit(0)

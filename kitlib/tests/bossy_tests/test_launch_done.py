@@ -135,6 +135,20 @@ def test_digest_file_lands_in_the_given_folder(kit_env, tmp_path):
     assert outcomes.route_queue(['## S (3)', '- [g-00000001] a', '- note x', '- [g-00000002] b', '- 1 more: s.json'], rows) == (['## S (3)', '- [g-00000002] b', '- [g-00000001] a', '- note x', '- 1 more: s.json'], 0)
 
 
+def test_area_subtask_links_the_spec_ids_of_its_area(kit_env, monkeypatch):
+    """A multi-area wave: an area subtask is linked to the parent's spec with that area's specIds; none given: not linked (it would own every S-id)."""
+    import types
+    calls, state = [], {'P': {'specKey': 'P'}}
+    monkeypatch.setattr(outcomes.jsonio, 'read_state', lambda f: state.get(osp.basename(str(f)).split('.')[0], {}))
+    monkeypatch.setattr(outcomes.paths, 'task_file', lambda t: f'{t}.json')
+    monkeypatch.setattr(outcomes.proc, 'run_exe', lambda exe, a, timeout=0, **k: calls.append(a[3:]) or types.SimpleNamespace(code=0, out='spec P v1 linked on S1', err=''))
+    assert outcomes._link_area_spec('P', 'A', 'S1', {'specIds': 'S1, S3'}).startswith('AREA SPEC A S1:') and calls[-1] == ['spec', 'link', 'S1', 'P', '--ids', 'S1,S3']
+    assert 'NOT LINKED' in outcomes._link_area_spec('P', 'B', 'S2', {}) and len(calls) == 1
+    state['S1'] = {'specKey': 'P', 'specIds': ['S1', 'S3']}
+    assert outcomes._link_area_spec('P', 'A', 'S1', {'specIds': ['S1', 'S3']}) == '' and len(calls) == 1   # already linked: no second call
+    assert outcomes._link_area_spec('Q', 'A', 'S1', {'specIds': ['S1']}) == ''   # the parent has no spec
+
+
 def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
     """The sweep's upkeep pulls a lagging live clone only when no pause holds it, no other run is live and no tracked file changed;
     it is due by lint.sweepHours."""

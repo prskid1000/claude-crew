@@ -9,7 +9,7 @@ planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcom
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
   L1413-2057 learny · L2060-2201 the issue ledger · L2204-2234 collisions · L2237-2329 decisions · L2332-2506 run end ·
-  L2509-3016 decision loops · L3019-3125 params · L3128-3230 ci tasks · L3233-3297 planned · L3300-3345 qa
+  L2509-3021 decision loops · L3024-3130 params · L3133-3235 ci tasks · L3238-3302 planned · L3305-3350 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -2780,11 +2780,16 @@ def _link_area_spec(parent, gid, sid, g):
     sk = (jsonio.read_state(paths.task_file(parent)) or {}).get('specKey')
     raw = g.get('specIds')
     ids = [x for x in (re.split(r'[,\s]+', raw) if isinstance(raw, str) else [_s(v) for v in _list(raw)]) if x]
-    cur = jsonio.read_state(paths.task_file(sid)) or {}
-    if not sk or (cur.get('specKey') == sk and (not ids or list(cur.get('specIds') or []) == ids)):
+    if not sk:
         return ''
-    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'crafty', 'devtools.py'), 'spec', 'link', sid, sk, *(['--ids', ','.join(ids)] if ids else [])], timeout=120)   # param-ok: hang bound
-    return f"AREA SPEC {gid} {sid}: " + (((r.out or '') + (r.err or '')).strip().splitlines() or ['linked'])[-1]
+    if not ids:   # linking all rules would make this area answer for the other areas' S-ids
+        return f'AREA SPEC {gid} {sid} NOT LINKED: no specIds in the brief (agents[].specIds)'
+    cur = jsonio.read_state(paths.task_file(sid)) or {}
+    if cur.get('specKey') == sk and list(cur.get('specIds') or []) == ids:
+        return ''
+    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'crafty', 'devtools.py'), 'spec', 'link', sid, sk, '--ids', ','.join(ids)], timeout=120)   # param-ok: hang bound
+    last = (((r.out or '') + (r.err or '')).strip().splitlines() or ['linked'])[-1]
+    return f"AREA SPEC {gid} {sid}{' FAILED' if r.code else ''}: {last}"
 
 
 def new_area_tasks(a, run_name, rec_file):

@@ -11,6 +11,9 @@ def test_inbox_all_lists_read_messages(run):
     every = run('bossy', 'board', 'inbox', '-Agent', 'agent-a', '-All')
     assert 'ping one' in first.stdout and 'ping one' not in again.stdout
     assert every.returncode == 0 and 'ping one' in every.stdout and 'TypeError' not in every.stderr
+    assert run('bossy', 'board', 'msg', '-To', 'agent-a', '-From', 'agent-b', '-Text', 'ping two').returncode == 0   # -From: the sender, as -Agent
+    assert 'ping two' in run('bossy', 'board', 'inbox', '-Agent', 'agent-a').stdout
+    assert run('bossy', 'board', 'inbox', '-From', 'agent-a').returncode == 2   # msg only
 
 
 @pytest.mark.real

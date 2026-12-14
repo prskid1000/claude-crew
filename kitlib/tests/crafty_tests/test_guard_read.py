@@ -65,6 +65,12 @@ def test_unchanged_image_one_more_look_with_limit(tmp_path, monkeypatch):
     view.write_bytes(b'jpg')   # its smaller copy exists: the Read runs on it, no deny
     assert str(view) in guard_client.read_rule({'file_path': str(shot2)}, 'w1')
     assert guard_client.REWRITE == {'file_path': str(view)}
+    with pytest.raises(Denied, match='already read this screen'):   # the same unchanged screen again: counted, then denied
+        guard_client.read_rule({'file_path': str(shot2)}, 'w1')
+    out = guard_client.json.loads(guard_client.read_out({'tool_input': {'file_path': str(shot2), 'x': 1}}, 'note'))['hookSpecificOutput']   # what the hook prints
+    assert out['permissionDecision'] == 'allow' and out['updatedInput'] == {'file_path': str(view), 'x': 1}
+    guard_client.REWRITE.clear()
+    assert 'updatedInput' not in guard_client.json.loads(guard_client.read_out({'tool_input': {'file_path': 'a.txt'}}, 'note'))['hookSpecificOutput']
 
 
 def test_whole_read_of_a_mapped_doc_hints_ranges(tmp_path, monkeypatch):
