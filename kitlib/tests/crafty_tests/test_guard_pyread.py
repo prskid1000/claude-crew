@@ -405,6 +405,11 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert 'path-missing' in run(f'export D="{gone}"; cd "$D" && ls')
     assert 'path-missing' in run(f'for d in a b/a; do [ -d "$d/.git" ] && echo $d; done; git -C {gone} fetch -q')   # faults 2026-12-14: a loop var's test of other folders
     assert run(f'[ -d {gone} ] && git -C {gone} fetch -q') is None and run(f'T={gone}; test -d "$T" && git -C $T fetch -q') is None   # its own test of this folder
+    for ok in (f'T={gone}; [ -d "$T/.git" ] && git -C "$T" status', f'T={gone}; if test -d $T; then\ngit -C $T status\nfi',
+               f'T={gone}; test -d $T/ && cd $T', f'[ -d "{gone} x" ] && cd "{gone} x"', f'[ -d {gone} ] && cd {gone}/src'):
+        assert run(ok) is None, ok
+    for bad in (f'X=1; [ -d "$X" ] && echo; git -C {gone} status', f'[ -d {gone}-old ] && echo; git -C {gone} status'):
+        assert 'path-missing' in str(run(bad)), bad
     assert run(f'C={gone}; C={tmp_path.as_posix()}; git -C $C status') is None   # set twice: no single value
     assert gs.shell_var('$C', 'C=$(pwd); git -C $C status') is None   # a computed value
     for ok in (f'C={gone}; C=$(git rev-parse --show-toplevel); git -C $C status', f'C={gone}; C+=/x; git -C $C status',   # review 2026-12-09

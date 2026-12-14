@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-433 helpers · L436-1333 json walk · L1336-1374 edits · L1377-1744 commands · L1746-1797 agent id ·
-  L1799-1849 reads · L1851-2418 base tools"""
+Sections: L29-433 helpers · L436-1335 json walk · L1338-1376 edits · L1379-1746 commands · L1748-1799 agent id ·
+  L1801-1851 reads · L1853-2420 base tools"""
 import base64
 import fnmatch
 import glob
@@ -762,11 +762,13 @@ def _named_twice(raw, leaf, code=''):
 
 
 def _tests_dir(raw, d):
-    """raw holds its own test -d / [ -d ] of folder d (its leaf, or a $VAR the call assigns); a loop var's test of other folders is no guard."""
-    leaf = d.rstrip('/').rsplit('/', 1)[-1].lower()
-    for t in re.findall(r'(?:^|[\s;&|(!])(?:test|\[\[?)\s+-[de]\s+(\S+)', raw):
-        v = re.fullmatch(r'["{]*\$\{?(\w+)\}?["]*', t)
-        if (leaf and leaf in t.lower()) or (v and re.search(rf'\b{v.group(1)}=', raw)):
+    """raw holds its own test -d / [ -d ] of folder d (a leading $VAR is read as its value, whole path parts compared); a loop var's test of other folders is no guard."""
+    parts = d.rstrip('/').lower().split('/')
+    for t in re.findall(r'(?:^|[\s;&|(!])(?:test|\[\[?)\s+(?:!\s+)?-[de]\s+("[^"\n]*"|\'[^\'\n]*\'|[^\s;&|)]+)', raw):
+        t = re.sub(r'^\$\{?(\w+)\}?(?=/|$)', lambda m: shell_var('$' + m.group(1), raw) or m.group(0), t.strip('"\''))
+        t = t.replace('\\', '/').rstrip('/')
+        tp = t.lower().split('/')
+        if parts[-1] in tp or (tp[-1] in parts and not os.path.isdir(t)):
             return True
     return False
 _PY_JL = re.compile(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1')
