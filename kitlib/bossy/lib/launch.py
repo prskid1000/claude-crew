@@ -3,7 +3,7 @@ the run budget, the stopped-run scan health / recover / resume read.
 Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Script <wf> ...; bossy.py budget [-Plan ..] [-Run <run>].
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
-Sections: L14-35 helpers · L38-98 budget · L101-239 names · L242-373 stopped · L376-416 run id · L419-640 launch"""
+Sections: L14-35 helpers · L38-98 budget · L101-239 names · L242-374 stopped · L377-417 run id · L420-644 launch"""
 import datetime, glob, json, os, re, struct
 import os.path as osp
 
@@ -314,7 +314,8 @@ def stopped_runs_of(records, selfs, since, all_):
                 used[so['_file']] = True
             continue
         leaf, run = _leaf(r.get('script')), launch_run_name(r.get('args'))
-        free = [x for x in selfs if not used.get(x['_file']) and _leaf(x.get('script')) == leaf]
+        free = [x for x in selfs if not used.get(x['_file']) and _leaf(x.get('script')) == leaf and wf_of(x) in ('', r.get('runId'))]   # a self record bound to another run is never this one's
+        free = [x for x in free if r.get('runId') and wf_of(x) == r['runId']] or free   # its own, bound by wfDir, before any nearest in time
         gap = lambda x: abs(((_at(x) or at) - at).total_seconds()) / 60
         sf = next((x['_file'] for x in sorted([x for x in free if run and x.get('run') == run], key=gap)), None)
         near = sorted([x for x in free if gap(x) <= 30], key=gap)
@@ -629,6 +630,9 @@ def _launch_done(run_id, run, d, safe):
     if run:
         files += [x['_file'] for x in selfs if x.get('run') == run]
     files = list(dict.fromkeys(files))
+    from bossy.lib import supervise_resources
+    other = lambda f: run_id and (wd := str((jsonio.read_json(f) or {}).get('wfDir') or '').rstrip('\\/')) and _leaf(wd) != run_id and supervise_resources.run_live(wd, [])
+    files = [f for f in files if not other(f)]   # a record bound to another LIVE run: its -Done, never this one's
     if not files and [w for w in wf_dirs if _leaf(w) == run_id]:   # folder without record: stopped, supervise skips it
         files = [osp.join(d, f'{safe(run_id)}.json')]
         jsonio.write_state(files[0], {'runId': run_id, 'at': paths.kit_stamp()})

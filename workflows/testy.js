@@ -30,7 +30,7 @@ const DEVIATIONS = { type: 'array', items: { type: 'string' }, description: 'eac
 const ASSUMPTIONS = { type: 'array', items: { type: 'string' }, description: 'each thing the spec, brief or task does not say that you chose or took as given: "<gap> -> <what you chose> -> <who notices>"; none: []' }
 const OK_SCHEMA ={ type: 'object', properties: { ok: { type: 'boolean' }, output: { type: 'string' }, deviations: DEVIATIONS }, required: ['ok', 'output'] }
 // runStep's wait: the guard denies a foreground call over 120 s, and a call Bash moved to the background was returned as 'exit unknown' (4 steps, 2026-12-03/05)
-const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?` (pokey finalize prints its own EXIT= line: no echo), then wait with Bash until-loops of at most 90 s on its output file until EXIT= shows (read the output file with Read offset, never cat; only the exit marker: leave that line out of the output you return)'
+const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?` (pokey finalize prints its own EXIT= line: no echo), then wait with foreground Bash calls `timeout 90 bash -c "until grep -q EXIT= <output file>; do sleep 2; done"` (the guard denies a bare loop, a sleep over 30 s and grep outside bash -c), repeated until EXIT= shows, then Read the output file with offset and limit (never cat; only the exit marker: leave that line out of the output you return)'
 // a foreground timeout over 120000 ms is denied (34x + 24x, tidy-23)
 const STEP_BG = (slow) => (slow ? ` ${BG_WAIT},` : ` with a Bash timeout of at most 120000 ms (if Bash moves it to the background, run it again ${BG_WAIT})`)
 const LEARN_SCHEMA = { type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }

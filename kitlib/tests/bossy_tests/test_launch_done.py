@@ -38,6 +38,17 @@ def test_launch_done_resolves_a_run_name_to_its_record(kit_env, tmp_path, monkey
     assert 'no record' not in capsys.readouterr().out and got and str(rec) in got[0][1]
 
 
+def test_a_run_record_pairs_with_its_own_self_record_never_a_nearer_other_run(kit_env, tmp_path):
+    """A launch record without args pairs with the self record bound to its run (wfDir), not the nearest in time; one bound to another run is never paired."""
+    from bossy.lib import launch
+    rec = {'_file': str(tmp_path / 'wf_1.json'), 'runId': 'wf_1', 'script': 'workflows/buildy.js', 'at': '2026-12-14T16:13:11Z'}
+    own = {'_file': str(tmp_path / 'self-buildy-a.json'), 'script': 'x/buildy.js', 'run': 'a', 'at': '2026-12-14T16:12:42Z', 'wfDir': 'C:/w/wf_1'}
+    other = {'_file': str(tmp_path / 'self-buildy-b.json'), 'script': 'x/buildy.js', 'run': 'b', 'at': '2026-12-14T16:13:05Z', 'wfDir': 'C:/w/wf_2'}
+    since = launch.util.now() - launch.datetime.timedelta(days=3650)
+    assert launch.stopped_runs_of([rec], [other, own], since, True)[0]['selfFile'] == own['_file']
+    assert launch.stopped_runs_of([rec], [other], since, True)[0]['selfFile'] is None
+
+
 def test_done_refused_while_a_live_run_has_no_learn_result(kit_env, tmp_path):
     """launch -Done is refused while a live run's Learn phase has not returned."""
     import os, time

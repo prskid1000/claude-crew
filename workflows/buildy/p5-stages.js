@@ -61,6 +61,7 @@ const results = await pipeline(
     }
     const answered = done.filter((f) => f.ans && !/:\s*cannot\b/i.test(f.ans))
     const failed = done.filter((f) => !answered.includes(f))
+    for (const f of failed) if (!f.ans) PARKED.push({ agent: a.id, kind: 'ENV-FIX', item: f.item, id: f.envFixId })   // picked up again before the run returns
     if (failed.length) cur = defer(cur, failed.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId}: ${f.ans || WAIT_STOP.get(f.envFixId) || 'no fix within the wait'} (the coordinator decides)` })))
     cur = { ...cur, needsEnvFix: [] }
     if (!answered.length) continue
@@ -73,7 +74,7 @@ const results = await pipeline(
     decisions.push({ agent: a.id, ...d })
     say(a, `item ${d.item} waits for decision ${d.decisionId} (coordinator: bossy.py decide answer)`)
     const ans = await waitAnswer(d.decisionId, `decide:${a.id}`, ASK_SLICES)
-    if (!ans) { cur = defer(cur, [{ id: d.item, reason: `needs decision ${d.decisionId} (${WAIT_STOP.get(d.decisionId) || 'no answer within the wait'})` }]); continue }
+    if (!ans) { PARKED.push({ agent: a.id, kind: 'decision', item: d.item, id: d.decisionId }); cur = defer(cur, [{ id: d.item, reason: `needs decision ${d.decisionId} (${WAIT_STOP.get(d.decisionId) || 'no answer within the wait'})` }]); continue }
     if (!(await gate('Decide'))) { cur = halt(cur); break }
     cur = await goOn(cur, `The owner answered decision ${d.decisionId} for item ${d.item}: ${ans}\nFinish item ${d.item} accordingly (testing goals, local test loop, MR, testing doc).`, 'resume', `Decision ${d.decisionId}`)
    }

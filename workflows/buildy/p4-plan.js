@@ -33,15 +33,16 @@ const uniq = (x) => [...new Set(x)], fails = (lt) => (lt.failing || []).join('; 
 // C:\a\b and c:/a/b/ = one worktree
 const uniqPath = (x) => { const seen = new Set(); return x.filter((p) => { const k = String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase(); return k && !seen.has(k) && seen.add(k) }) }
 const byKey = (x, k) => [...new Map(x.map((d) => [d[k], d])).values()], byId = (x) => byKey(x, 'id')
-// slices fit the agent's tool timeout and guard.warmSec (decide wait's 4 min default; tidy-26: a 9 min slice died 'no output');
-// only PENDING slices again (fix-staging-8: a denied call failed in 6 s, slice after slice)
-const WAIT_STOP = new Map()
+// a slice = ONE foreground call (decide wait -MaxMinutes 1, inside the guard's 120 s cap): a background run + poll loop was blocked by the guard
+// (sleep, grep, whole-file reads) and the step gave up 'no output yet' (wf_40faabb7); a failed step is tried twice more, a PENDING one again
+const WAIT_STOP = new Map(), PARKED = []
 async function waitAnswer(id, label, tries) {
- for (let t = 0; t < tries; t++) {
-  const w = await runStep(`python -X utf8 ${ORCH} decide wait -Id ${id}`, label, 'Decide', { ok: 'when it prints ANSWERED', slow: true })
+ for (let t = 0, bad = 0; t < tries; t++) {
+  const w = await runStep(`python -X utf8 ${ORCH} decide wait -Id ${id} -MaxMinutes 1`, label, 'Decide', { ok: 'when it prints ANSWERED' })
   if (w && w.ok) return w.output
   const o = String((w && w.output) || '').trim()
-  if (!/(^|\n)PENDING \S+/.test(o)) { WAIT_STOP.set(id, /(^|\n)no decision \S+/.test(o) ? 'no decision record' : `wait failed: ${o.split('\n').pop().slice(0, 120) || 'no output'}`); return null }
+  if (/(^|\n)PENDING \S+/.test(o)) { bad = 0; continue }
+  if (/(^|\n)no decision \S+/.test(o) || ++bad > 2) { WAIT_STOP.set(id, /(^|\n)no decision \S+/.test(o) ? 'no decision record' : `wait failed: ${o.split('\n').pop().slice(0, 120) || 'no output'}`); return null }
  }
  WAIT_STOP.set(id, 'no answer within the wait')
  return null

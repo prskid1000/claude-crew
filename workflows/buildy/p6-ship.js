@@ -183,8 +183,17 @@ const outcome = {
  budget: { cap: BUD.cap, estimate: BUD.estimate, spent: BUD.spent, stopped: BUD.stop, handoffs: out.filter((x) => /Handoff:/.test((x.report || {}).summary || '')).map((x) => x.id) },
 }
 const orig = (id) => A0.agents.find((g) => g.id === id)
-const leftover = [...out.filter((x) => x.budgetStopped).map((x) => orig(x.id)).filter(Boolean), ...(BATCH ? A0.agents.slice(BATCH) : [])]
-const resMap = Object.fromEntries(out.filter((x) => x.budgetStopped).map((x) => { const r = x.report || {}; return [x.id, { ...(RES[x.id] || {}), state: 'budget stop', skip: [...new Set([].concat((RES[x.id] || {}).skip || [], cnt(r.mrs) && ltOf(r).status === 'PASS' ? ['build'] : []))], mrs: r.mrs || [], doc: r.testerGuide || '', worktrees: r.worktrees || [] }] }))
+// parked waits (no answer within the wait, or a step that failed): one look each before the run returns; answered meanwhile -> the area continues in outcome.next
+const BACK = []
+await Promise.all(PARKED.map(async (p) => {
+ const w = await runStep(`python -X utf8 ${ORCH} decide wait -Id ${p.id} -MaxMinutes 1`, `pickup:${p.id}`, 'Fix', { ok: 'when it prints ANSWERED' })
+ if (w && w.ok && !/:\s*cannot\b/i.test(w.output)) BACK.push({ ...p, ans: String(w.output).trim() })
+}))
+const backIds = uniq(BACK.map((p) => p.agent)).filter((id) => orig(id) && out.some((x) => x.id === id && x.report && !x.budgetStopped))
+if (backIds.length) log(`PICKUP: answered while parked: ${BACK.map((p) => `${p.kind} ${p.id} (${p.agent})`).join(', ')}`)
+const leftover = [...out.filter((x) => x.budgetStopped).map((x) => orig(x.id)).filter(Boolean), ...backIds.map(orig), ...(BATCH ? A0.agents.slice(BATCH) : [])]
+const resMap = Object.fromEntries([...out.filter((x) => x.budgetStopped).map((x) => { const r = x.report || {}; return [x.id, { ...(RES[x.id] || {}), state: 'budget stop', skip: [...new Set([].concat((RES[x.id] || {}).skip || [], cnt(r.mrs) && ltOf(r).status === 'PASS' ? ['build'] : []))], mrs: r.mrs || [], doc: r.testerGuide || '', worktrees: r.worktrees || [] }] }),
+ ...backIds.map((id) => { const r = out.find((x) => x.id === id).report; return [id, { ...(RES[id] || {}), state: 'answered while parked', skip: [], mrs: r.mrs.filter((m) => !m.merged), doc: r.testerGuide || '', worktrees: r.worktrees || [], answers: BACK.filter((p) => p.agent === id).map((p) => `${p.kind} ${p.id} (item ${p.item}): ${p.ans}`) }] })])
 if (leftover.length) { outcome.next = nextCall(leftover, Object.keys(resMap).length ? { mode: 'resume', resume: resMap } : {}); log(`NEXT: ${leftover.length} area(s) continue in a new run: ${leftover.map((g) => g.id).join(', ')} (outcome.next)`) }
 const held = out.filter((x) => x.waitFor)
 if (held.length) outcome.afterMerge = { waitFor: uniq(held.flatMap((x) => x.waitFor)), next: nextCall(held.map((x) => orig(x.id))) }
