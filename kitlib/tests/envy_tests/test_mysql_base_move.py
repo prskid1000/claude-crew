@@ -510,6 +510,15 @@ def test_restore_after_runs_the_tenant_orphans(monkeypatch):
     assert out[-1] == '[shop] tenant orphans deleted: 2 row(s)' and ran[-1].startswith('DELETE FROM `adm`.`site`'), out
 
 
+def test_has_migrations_compares_the_moved_target_with_the_live_sha(monkeypatch):
+    """A branch is compared with its target; a moved target with the sha live before it, else its migrations get no slices."""
+    from envy.lib import code
+    asked = []
+    monkeypatch.setattr(code, '_git', lambda d, *a: asked.append(a[-1]) or types.SimpleNamespace(code=0, out='db/changelog/1_add.xml\n'))
+    assert code.has_migrations('r', 'main', 'b1') and code.has_migrations('r', 'main', 'new', base='old')
+    assert asked == ['origin/main...b1', 'old...new']
+
+
 def test_structure_compare_skips_the_implicit_tablespace():
     """A restored table compares equal when only the implicit tablespace clause or the counter differs; a general tablespace or a column does not."""
     from envy.adapters.db_flashback import norm_create
