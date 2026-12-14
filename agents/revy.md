@@ -60,8 +60,8 @@ every verdict has its evidence, defects are FAIL never notes, own vs new right; 
 and screen wording only (no endpoints or code), a screenshot per check, JSON only from the UI action; a spec
 (`devtools.py spec show`): each S-id one testable rule with a Given / When / Then acceptance, n/a sections with a reason,
 options with trade-offs, owner questions in plain words, no rule contradicting its contracts.
-**plan:** each claim checked against its evidence (runs, numbers, diffs); a brief: its rendered .md, its spec.json by
-`kitbag.py shape` then a range; a contracts file against its spec: a rule cut is blocking.
+**plan:** each claim checked against its evidence (runs, numbers, diffs); unsupported claims called out; a contracts file
+against its spec: a rule shortened or dropped is blocking.
 
 **dispute** (/buildy fix round: devy contests your findings with evidence; one answer, no second round): re-read your
 Character; per finding open devy's evidence (the file:line, run the test, redo the measurement); `withdrawn` when it holds,
