@@ -9,9 +9,9 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1077 supervise · L1080-1509 shells ·
-  L1512-2569 page · L2572-2675 release · L2678-2717 lines · L2720-2887 cleanup · L2890-3012 launch · L3015-3287 pause ·
-  L3290-3329 origin · L3332-3635 page assets
+Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1078 supervise · L1081-1510 shells ·
+  L1513-2570 page · L2573-2676 release · L2679-2718 lines · L2721-2888 cleanup · L2891-3013 launch · L3016-3288 pause ·
+  L3291-3330 origin · L3333-3636 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -385,11 +385,12 @@ def still_in_test(tid, now, every_h, room):
         return True
     from _kit import tracker
     try:
-        st = str((tracker.get_task(tid, fresh=True) or {}).get('status') or '')
-        k = tracker.status_key(st) if st else ''
+        t = tracker.get_task(tid, fresh=True) or {}
+        st = str(t.get('status') or '')
+        k = str(tracker.hook('tracker_status_key')(st, str(t.get('list') or '')) or '') if st else ''   # the list's own status names
         if k == 'inTest' or k not in tracker.statuses():
-            if k == 'inTest':
-                jsonio.update_task_index(tid, lambda y: y.__setitem__('inTestSeen', paths.kit_stamp()))
+            if st:
+                jsonio.update_task_index(tid, lambda y: y.__setitem__('inTestSeen', paths.kit_stamp()))   # answered: ask again in an hour
             return True
         jsonio.update_task_index(tid, lambda y: (y.pop('inTestAt', None), y.pop('inTestSeen', None)))
     except Exception:

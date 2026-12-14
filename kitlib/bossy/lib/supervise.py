@@ -922,7 +922,7 @@ def _acks(sw):
     st = sw.state
     _keep_others(st, jsonio.read_json(state_file(), {}) or {}, sw.now)
     sr.set_flag_age(sw.flags, st, sw.dt)
-    st['lastFlags'] = [{k: f.get(k) for k in ('level', 'what', 'action', 'kind', 'who', 'problem', 'red', 'ackNeeds')} | {'refs': [r for r in f.get('refs') or [] if r]} for f in sw.flags if f['level'] != 'INFO']
+    st['lastFlags'] = [{k: f.get(k) for k in ('level', 'what', 'action', 'kind', 'who', 'problem', 'red', 'ackNeeds', 'group')} | {'refs': [r for r in f.get('refs') or [] if r]} for f in sw.flags if f['level'] != 'INFO']
     sw.flags = list(srep.select_flags(sw.flags, st['acks'], sw.dt) or [])
 
 

@@ -198,6 +198,10 @@ def test_per_task_flags_count_as_one_watch_group():   # supervise_report.flag_gr
     assert any(x.startswith('WATCH · IN TEST UNTESTED · 3 tasks in test with no QA run · T1, T2, T3') for x in out)
     assert any('ACCOUNT FOR · 2 group(s): WATCH IN TEST UNTESTED x1, WATCH env x1' in x for x in out) and any(x.endswith('0 ACT · 2 WATCH') for x in out)
     assert [r['who'] for r in srep.report_data(d)['flags']] == ['T1, T2, T3', 'coordinator']   # the chat table: one row per group
+    two = [{'level': 'ACT', 'kind': 'HANDOFF', 'who': w, 'problem': 'over budget', 'action': f'brief {w}', 'what': f'HANDOFF {w}'} for w in ('a', 'b')]
+    assert [len(g) for g in srep.flag_groups(two)] == [1, 1]   # no group noun: different actions never merge
+    line = next(x for x in out if x.startswith('WATCH · IN TEST UNTESTED'))
+    assert all(srep.acked(f, [line]) for f in fl[:3]) and not srep.acked(fl[3], [line])   # the pasted group line hides the group only
     assert srep.acked(fl[1], ['IN TEST UNTESTED T2']) and not srep.acked(fl[0], ['IN TEST UNTESTED T2']) and srep.acked(fl[2], ['IN TEST UNTESTED'])   # -Ack: one task, or the group
 
 
@@ -214,7 +218,8 @@ def test_in_test_untested_skips_closed_and_live_run_items(kit_env, monkeypatch):
     monkeypatch.setattr(sr, '_p', lambda k, d=0.0: {'qa.untestedHours': 8}.get(k, d))
     status = {'U1': 'Closed', 'U2': 'in test', 'U3': 'in test'}
     monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'name': i, 'status': status[i]})
-    monkeypatch.setattr(tracker, 'status_key', lambda s: {'Closed': 'closed', 'in test': 'inTest'}.get(s, s))
+    real_hook = tracker.hook
+    monkeypatch.setattr(tracker, 'hook', lambda n: (lambda s, scope='': {'Closed': 'closed', 'in test': 'inTest'}.get(s, '')) if n == 'tracker_status_key' else real_hook(n))
     monkeypatch.setattr(tracker, 'statuses', lambda: {'closed': ['Closed'], 'inTest': ['in test']})
     who = lambda **k: [x['who'] for x in sr.qa_left_out_flags(room=lambda: 9, **k) if x.get('kind') == 'IN TEST UNTESTED']
     assert who(held=lambda r: False) == ['U2', 'U3']   # U1 closed in the tracker: no flag, inTestAt dropped
@@ -222,6 +227,11 @@ def test_in_test_untested_skips_closed_and_live_run_items(kit_env, monkeypatch):
     assert who(held=lambda r: True) == ['U2']          # U3 is an item of a live run
     status['U2'] = 'Closed'
     assert who(held=lambda r: False) == ['U2', 'U3']   # U2 was seen in test a minute ago: asked again only after an hour
+    calls = []
+    status['U4'] = 'blocked'   # no kit role: the flag stays, and one view an hour
+    jsonio.update_task_index('U4', lambda x: x.__setitem__('inTestAt', long_ago))
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: calls.append(i) or {'name': i, 'status': status[i]})
+    assert 'U4' in who(held=lambda r: False) and 'U4' in who(held=lambda r: False) and calls.count('U4') == 1
 
 
 def test_merged_items_finish_a_quiet_row():   # crafty/lib/supervise_report.py merged_at: FINISHED, never STUCK

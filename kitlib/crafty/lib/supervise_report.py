@@ -1,8 +1,8 @@
 """Supervise report helpers (port of crafty/lib/supervise_report.py): -Brief tables, flags, acks, anomalies and the report
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
-Sections: L18-48 helpers · L51-119 report · L122-250 flags · L253-373 board messages · L376-393 inbox · L396-449 supervise out ·
-  L452-475 tool what · L478-527 tails · L530-635 transcripts · L638-680 doing · L683-753 sweep · L756-1069 status rows
+Sections: L18-48 helpers · L51-119 report · L122-255 flags · L258-378 board messages · L381-398 inbox · L401-454 supervise out ·
+  L457-480 tool what · L483-532 tails · L535-640 transcripts · L643-685 doing · L688-758 sweep · L761-1074 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -140,13 +140,15 @@ def flag_cells(f, fill=False):
 
 
 def flag_groups(flags, levels=('ACT', 'WATCH')):
-    """The watches the owner counts: flags of one level, kind and problem are ONE group (a per-task kind: 34 flags = 1 group),
-    in first-seen order, every flag kept inside it. A group's `group` noun (flag key) names it: '34 tasks in test with no QA run'."""
+    """The watches the owner counts: flags of one level and kind that name the same `group` noun (a per-task kind: 34 flags =
+    '34 tasks in test with no QA run') or repeat one problem and action are ONE group, first-seen order, every flag kept inside."""
     out = {}
     for f in flags or []:
         if f and f.get('level') in levels:
             c = flag_cells(f, True)
-            out.setdefault(f"{f.get('level')}|{s_(c['kind'])}|{flag_key(s_(c['problem']))}", []).append(f)
+            noun = s_(f.get('group')).strip()   # only a flag that names its group merges across tasks; else same problem and action
+            same = f'group:{noun}' if noun else f"{s_(c['problem'])}|{s_(c['action'])}"
+            out.setdefault(f"{f.get('level')}|{s_(c['kind'])}|{same}", []).append(f)
     return list(out.values())
 
 
@@ -177,6 +179,9 @@ def acked(flag, keys):
         c = flag_cells(flag)
         w, cells = ack_text(s_(flag.get('what')), ns), ack_text(f"{s_(c['kind'])} {s_(c['who'])} {s_(c['problem'])}", ns)
         wh = ack_wholes(flag, ns)
+        noun = s_(flag.get('group')).strip()
+        if noun and any(ack_text(f'2 {noun}', ns) in ack_text(x, ns) for x in keys or []):
+            return True   # the group's own brief line: every flag in it ('2' normalises to '#')
         if any(k and (k in wh or (len(k) >= 12 and (k in w or k in cells))) for k in (ack_text(x, ns) for x in keys or [])):
             return True
     return False
