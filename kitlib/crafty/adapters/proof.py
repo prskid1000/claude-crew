@@ -657,7 +657,7 @@ def proof_cmd(argv):
     if '--preflight' in argv:
         return preflight_cmd(tid, argv)
     c = (DT.state_read(DT.task_file(tid)) or {}).get('cases') or {}
-    gaps = impact_gaps(c) if '--impact' in argv else proof_gaps(c, tid)
+    gaps = impact_gaps(c) if '--impact' in argv else proof_gaps(c, tid, DT.me_agent())   # the merge gate's agent id: another agent's checks on a shared task are not this agent's gaps
     for g in gaps:
         print(f'GAP {tid}: {g}')
     print(f'proof {tid}: {len(gaps)} gap(s)' + (' (impact map: testing.md "Impact map")' if gaps and '--impact' in argv else ''))
