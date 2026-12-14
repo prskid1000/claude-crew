@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-433 helpers · L436-1379 json walk · L1382-1420 edits · L1423-1793 commands · L1795-1850 agent id ·
-  L1852-1902 reads · L1904-2471 base tools"""
+Sections: L29-433 helpers · L436-1379 json walk · L1382-1420 edits · L1423-1790 commands · L1792-1847 agent id ·
+  L1849-1899 reads · L1901-2468 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1256,8 +1256,8 @@ def py_file_read(code, dir_, raw, args=()):
             if re.search(rf'\bopen\(\s*{lm.group("v")}\b', code, re.I):
                 loops += [m.group('f') for m in re.finditer(r'([\'"])(?P<f>[^\'"{}$*?%]+\.\w{2,5})\1', lm.group('l'))]
         for lm in re.finditer(r'\bfor\s+(?P<v>\w+)\s+in\s+sys\.argv\[\s*1\s*:\s*\]', code):   # for f in sys.argv[1:]: open(f) (faults 2026-12-14)
-            if re.search(rf'\bopen\(\s*{lm.group("v")}\b', code, re.I):
-                loops += [a for a in args if re.search(r'[\\/.]', a) and not re.search(r'[$`*?\'"]', a)]
+            if re.search(rf'\bopen\(\s*{lm.group("v")}\s*[,)]', code) and not re.search(r'\bif\b', code):   # a bare open(f) over every word
+                loops += [a for a in args if a[:1] != '-' and re.search(r'[\\/.]', a) and not re.search(r'[$`*?\'"]', a)]
 
     def resolve(f):
         f = re.sub(r'^/([A-Za-z])(?=/)', r'\1:', f.replace('\\\\', '\\'))
@@ -1584,7 +1584,7 @@ def check_script_faults(a, verb=None):
         if not words:
             continue
         wi = 0
-        while wi < len(words) and re.match(r'^\w+=|^(env|command|exec|nohup|timeout|sudo|time|do|then|\d+[smh]?)$', words[wi], re.I):
+        while wi < len(words) and re.match(r'^\w+=|^(env|command|exec|nohup|timeout|sudo|time|\d+[smh]?)$', words[wi], re.I):
             wi += 1
         if wi >= len(words):
             continue
@@ -1673,10 +1673,7 @@ def check_script_faults(a, verb=None):
             pm_dir = pw[pm_at].replace('\\', '/')
             if win:
                 pm_dir = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', pm_dir)
-            if (pm_fm := re.search(r'\$\{?(\w+)\}?', pm_dir)) and (pm_fl := re.search(rf'\bfor\s+{pm_fm.group(1)}\s+in\s+([^;\n]*?)\s*;?\s*do\b', body)) and re.match(r'^([A-Za-z]:)?/', pm_dir):
-                pm_vals = [pm_dir.replace(pm_fm.group(0), v) for v in pm_fl.group(1).split() if re.fullmatch(r'[\w.-]+', v)]   # for r in a b; do git -C <abs>/$r: the first missing value (faults 2026-12-14)
-                pm_dir = next((x for x in pm_vals if not os.path.isdir(x)), pm_dir)
-            pm_abs =pm_dir if re.match(r'^([A-Za-z]:)?/', pm_dir) else (_join_path(cwd, pm_dir) if cwd and not _rooted(pm_dir) else '')
+            pm_abs = pm_dir if re.match(r'^([A-Za-z]:)?/', pm_dir) else (_join_path(cwd, pm_dir) if cwd and not _rooted(pm_dir) else '')
             if pm_abs and not re.search(r'[$*?~`]', pm_dir) and not os.path.isdir(pm_abs) and not _tests_dir(raw, pm_dir, cwd):
                 pm_up = _split_path(pm_abs)
                 while pm_up and not os.path.isdir(pm_up):

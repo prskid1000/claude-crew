@@ -139,6 +139,8 @@ def test_reads_run_on_the_real_document(tmp_path):
     miss = gs.py_file_read(loop, str(tmp_path), f'python -c "..." {w.name} gone.json', [w.name, 'gone.json'])
     assert 'gone.json' in miss['deny']   # a loop over sys.argv[1:] opens each word: the missing one is named
     assert gs.py_file_read(loop, str(tmp_path), f'python -c "..." {w.name}', [w.name]) is None
+    for ok in ("import sys\nfor d in sys.argv[1:]: open(d + '/x.json')", "import sys\nfor d in sys.argv[1:]:\n if d.endswith('.json'): open(d)"):
+        assert gs.py_file_read(ok, str(tmp_path), 'python -c "..." gone.json', ['gone.json']) is None, ok   # a built name or a filtered loop: no guess
     redir = f'python -X utf8 -c "{code.replace(chr(39) + "{}" + chr(39), repr("next"))}" > {tmp_path.as_posix()}/out.json {w.as_posix()}'
     assert gs.check_script_faults({'raw': redir, 'rw': redir, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}}) is None   # a > target: argv unknown
 
@@ -299,7 +301,8 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch):
     assert fc('pwsh -NoProfile -File x/probe.ps1', "The argument 'x/probe.ps1' is not recognized as the name of a script file.")[0] == 'path-missing'   # ref-ok: a past command
     assert fc('cd D:/k/rt/work/qa-runs/t/T2/scripts && python -X utf8 web1.py 2>&1 | tail', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'
     assert fc('cd w; python -X utf8 -c " import sys,types sys.path.insert(0,\'.\')"', "ModuleNotFoundError: No module named 'secrets_manager'")[0] == 'py-foreign'   # stubs a foreign tree; faults 2026-12-14
-    assert fc('python -c "import pokey.lib, types"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # a kit module stays the guard's
+    assert fc('python -c "import types, gone_mod"', "ModuleNotFoundError: No module named 'gone_mod'")[0] == 'py-import'   # types alone is no stub
+    assert fc('python -c "import pokey.lib, types"',"ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # a kit module stays the guard's
     assert fc('python -X utf8 crafty.py tracker find "x"', 'usage: crafty.py tracker view|statuses')[0] == 'tracker-verb'
     assert fc('python -X utf8 s.py', 'playwright._impl._errors.TimeoutError: Locator.click: Timeout 20000ms exceeded.')[0] == 'ui-timeout'
     assert fc('cd s; python -X utf8 setup_roles.py','FileNotFoundError: [WinError 206] The filename or extension is too long')[0] == 'cmdline-long'   # faults 2026-12-08
@@ -440,8 +443,6 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     for bad in (f'[ -d sub ] && echo; git -C {sub.as_posix()}/nope status', f'X=1; [ -d "$X" ] && echo; git -C {gone} status', f'[ -d {gone}-old ] && echo; git -C {gone} status'):
         assert 'path-missing' in str(run(bad)), bad
     assert run(f'C={gone}; C={tmp_path.as_posix()}; git -C $C status') is None   # set twice: no single value
-    assert 'gone-wt' in run(f'for r in sub gone-wt; do git -C {tmp_path.as_posix()}/$r status; done')   # faults 2026-12-14: a loop value names a missing folder
-    assert run(f'for r in sub; do git -C {tmp_path.as_posix()}/$r status; done') is None
     assert gs.shell_var('$C', 'C=$(pwd); git -C $C status') is None   # a computed value
     for ok in (f'C={gone}; C=$(git rev-parse --show-toplevel); git -C $C status', f'C={gone}; C+=/x; git -C $C status',   # review 2026-12-09
                f'git -C $C status; C={gone}', f'echo "use C={gone} later"; git -C $C status', f'C={gone} true; git -C $C status'):
