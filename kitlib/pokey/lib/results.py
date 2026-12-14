@@ -117,6 +117,6 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='
         own += [x for x in rest if gist(x) not in was]
     if own and not p.get('force'):   # one verdict with finalize -Check -FixNames (prose_findings): the patch refuses what it brings in
         write_atomic(f, before)
-        raise RuntimeError(f"results patch refused: over the prose limits (templates.md \"Writing standards\": {prose_caps()}): {'; '.join(own)}; nothing written")
+        raise RuntimeError(f"results patch refused: over the prose limits (templates.md \"Writing standards\": {prose_caps()}): {'; '.join(own)}; nothing written; check: kitbag.py prose --kind result-note {f}")
     return '\n'.join([f"patched {code}: {len(set_ids)} changed, {len(add)} added, {len(r.get('checks') or [])} checks"] + kept
                      + ([f'LIMITS {prose_caps()}'] if pr else []) + [f'PROSE {x} (finalize refuses it: fix it now)' for x in pr] + [f'{x} (on -Check -FixNames)' for x in fits])
