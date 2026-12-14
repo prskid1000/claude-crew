@@ -918,7 +918,7 @@ FAULT_SHAPE = FAULT_GUARD + ('python -c json.load(open(<one literal file, sys.ar
                              'the data decides); the first one Python would refuse (a key one item lacks, .get on a string, a loop over null) is denied with the line and '
                              'the value\'s shape; a key the file lacks at any depth or not one JSON document: noted; helper kitbag.py shape <file|->; '
                              'the file an earlier pokey.py api -Save step of the same call writes: walked on its layout {meta, request, response}')
-FAULT_PATH = FAULT_GUARD + ('cd / git -C to a missing folder (typed or a $var the same call sets), absolute or relative to the tracked cwd (unless its own 2>/dev/null or ||) names the nearest parent\'s folders; '
+FAULT_PATH = FAULT_GUARD + ('cd / git -C to a missing folder (typed or a $var the same call sets), absolute or relative to the tracked cwd (unless its own 2>/dev/null, || or test -d of that folder) names the nearest parent\'s folders; '
                             'python <missing x.py>, pwsh -File <missing script> and python -c opening a missing literal file (open(\'x\'), for f in [\'x\']; a grep / ls of the name in the same call does not skip it) name the near files')   # ref-ok: classifies agents' past shell faults
 def _kit_mods():
     """Kit module names (kitlib folders, their .py files and lib/ files): a missing one is the guard's, never a repo venv's."""
@@ -948,8 +948,8 @@ FAULT_CLASSES = [
     ('json-stderr', r'^json\.decoder\.JSONDecodeError: ', r'2>&1\s*\|\s*(\S*[\\/])?py(thon[\d.]*)?(\.exe)?\s|>\s*\S+\.json\s*2>&1|&>\s*\S+\.json', FAULT_GUARD + "2>&1 piped into a python that json-reads sys.stdin, or written into a .json file a later python of the call json-reads, is denied with 2>/dev/null, kitbag.py shape and pokey.py api -Save", '2026-12-11T08:00'),
     ('data-live', FAULT_DATA, FAULT_LIVE, 'accepted: data piped from a live call (an API, a kit verb -Json) or read by the caller\'s own script: no shape exists before the run; AGENTS.md "Multi-agent work": kitbag.py shape - first, then .get', ''),
     ('spec-load', r'^KeyError: ', r'spec_from_file_location', 'script: devtools.py load_plugins runs when spec_from_file_location loads it under a name sys.modules lacks', '2026-12-08T13:30'),
-    ('data-shape', r"^(KeyError: |TypeError: Cannot read properties of (undefined|null)|json\.decoder\.JSONDecodeError: Expecting value|AttributeError: '(str|list|NoneType|int|float|bool)' object has no attribute '(get|keys|items|values)')", None, FAULT_SHAPE, '2026-12-11T08:00'),
-    ('data-shape', FAULT_DATA, r'\bjson\.loads?\(', FAULT_SHAPE, '2026-12-11T08:00'),
+    ('data-shape', r"^(KeyError: |TypeError: Cannot read properties of (undefined|null)|json\.decoder\.JSONDecodeError: Expecting value|AttributeError: '(str|list|NoneType|int|float|bool)' object has no attribute '(get|keys|items|values)')", None, FAULT_SHAPE, '2026-12-14T07:30'),   # 8d97112e: a -Save file found by a glob
+    ('data-shape', FAULT_DATA, r'\bjson\.loads?\(', FAULT_SHAPE, '2026-12-14T07:30'),
     ('own-value', FAULT_DATA, r'\s-c\s', 'accepted: the caller\'s own inline code met a value it did not test (a regex miss, an empty list, None): Python names the line; no guard knows a run-time value', ''),
     ('repo-venv', rf"^ModuleNotFoundError: No module named '(?!({_kit_mods()})\b)", r'[\\/]\.?venv[\\/](Scripts|bin)[\\/]python(\.exe)?\s','accepted: a product repo\'s venv python (its tests, its code, a -c probe) lacks a third-party package: the repo\'s dependency, no kit script ran; crafty.py check -Dir <module> uses the repo\'s own env', ''),   # faults 2026-12-09: pytest and -c under a sibling repo's venv
     ('py-probe', rf"^ModuleNotFoundError: No module named '(?!({_kit_mods()})\b)", r'''-c\s+(["'])\s*(?:(?:import\s+[\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*|from\s+[\w.]+\s+import\s+[\w, ]+)\s*;\s*)+print\([^;\n]*\)\s*;?\s*\1''', 'accepted: an availability probe (python -c of third-party imports and one print, e.g. "import fitz; print(1)"): the error is its answer', ''),
@@ -975,7 +975,7 @@ FAULT_CLASSES = [
     ('not-found', r'command not found|is not recognized as (the name of )?a|No module named', None, '', ''),
     ('probe', r'^(ls|cat|grep|head|tail|wc|find|stat|cd|du|file|diff|cmp|sed|rg):', None, 'accepted: a look at a path that is not there (no fix)', ''),
     ('own-file', r'^FileNotFoundError: ', r'(?s)^(?!.*\s-c\s).*(?:' + FAULT_OWN_PY + ')', 'accepted: the caller\'s own script opened a file its run names (a step before it failed, e.g. a subprocess it did not check): no guard knows a run-time name; Python names the line', ''),
-    ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, FAULT_PATH, '2026-12-11T11:30'),
+    ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, FAULT_PATH, '2026-12-14T08:00'),
     ('py-exception', r'^Traceback|^[\w.]+(Error|Exception): ', None, '', ''),
     ('ps-quote', r'.', r"\bpwsh\b[^\n]*-Command\s+'[^']*[^']''[^']", FAULT_GUARD + "'' inside a single-quoted Bash word (PowerShell's escaped quote) vanishes in Bash: denied, the message names '\\'' or a .ps1", '2026-12-02'),   # last: any more specific class wins; ref-ok: classifies agents' past shell faults
 ]

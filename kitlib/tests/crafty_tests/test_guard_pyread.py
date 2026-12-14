@@ -403,6 +403,8 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert 'path-missing' in run(f'G="git -C {gone}"; $G log -1')
     assert 'path-missing' in run(f'C={gone}; git -C $C fetch origin -q 2>&1 | tail -2')   # faults 2026-12-09: the folder in a variable
     assert 'path-missing' in run(f'export D="{gone}"; cd "$D" && ls')
+    assert 'path-missing' in run(f'for d in a b/a; do [ -d "$d/.git" ] && echo $d; done; git -C {gone} fetch -q')   # faults 2026-12-14: a loop var's test of other folders
+    assert run(f'[ -d {gone} ] && git -C {gone} fetch -q') is None and run(f'T={gone}; test -d "$T" && git -C $T fetch -q') is None   # its own test of this folder
     assert run(f'C={gone}; C={tmp_path.as_posix()}; git -C $C status') is None   # set twice: no single value
     assert gs.shell_var('$C', 'C=$(pwd); git -C $C status') is None   # a computed value
     for ok in (f'C={gone}; C=$(git rev-parse --show-toplevel); git -C $C status', f'C={gone}; C+=/x; git -C $C status',   # review 2026-12-09

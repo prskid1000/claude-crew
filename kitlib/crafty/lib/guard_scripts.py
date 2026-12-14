@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-433 helpers · L436-1323 json walk · L1326-1364 edits · L1367-1734 commands · L1736-1787 agent id ·
-  L1789-1839 reads · L1841-2408 base tools"""
+Sections: L29-433 helpers · L436-1333 json walk · L1336-1374 edits · L1377-1744 commands · L1746-1797 agent id ·
+  L1799-1849 reads · L1851-2418 base tools"""
 import base64
 import fnmatch
 import glob
@@ -759,6 +759,16 @@ def _named_twice(raw, leaf, code=''):
         return raw.count(leaf) > 1   # code not found as typed: no split
     shell = raw[:at] + raw[at + len(code):] if code else raw
     return _RO_SEG.sub('', shell).count(leaf) + code.count(leaf) > 1
+
+
+def _tests_dir(raw, d):
+    """raw holds its own test -d / [ -d ] of folder d (its leaf, or a $VAR the call assigns); a loop var's test of other folders is no guard."""
+    leaf = d.rstrip('/').rsplit('/', 1)[-1].lower()
+    for t in re.findall(r'(?:^|[\s;&|(!])(?:test|\[\[?)\s+-[de]\s+(\S+)', raw):
+        v = re.fullmatch(r'["{]*\$\{?(\w+)\}?["]*', t)
+        if (leaf and leaf in t.lower()) or (v and re.search(rf'\b{v.group(1)}=', raw)):
+            return True
+    return False
 _PY_JL = re.compile(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1')
 _PY_JT = re.compile(r'\b(?P<v>\w+)\s*=\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\2[^)]*\)\.read\(\)(?:\.strip\(\))?(?=\s*(?:[;\n]|$))')   # a file read as text and kept whole, json.loads'd below
 _PY_TEXT = re.compile(r'\b(?P<v>\w+)\s*=\s*open\(\s*r?([\'"])[^\'"\r\n]+\2[^)]*\)\.read\(\)')
@@ -1613,12 +1623,12 @@ def check_script_faults(a, verb=None):
             pw = pw[:pm_at] + [va] + pw[pm_at + 1:]
         pm_probe = (re.search(r'^[^;&|\n]*?(\|\||2>\s*/dev/null)', rw[s_at:], re.I) if s_at >= 0 else re.search(r'\|\||2>\s*/dev/null', raw))
         if (is_bash and 0 < pm_at < len(pw) and not pm_probe
-                and not re.search(r'(^|[\s;&|(!])(test|\[\[?)\s+-[de]\s|\b(mkdir|clone|worktree\s+add|wt\s+(new|lease)|init|cp|mv|ln|tar|unzip|rsync|venv|create)\b', raw, re.I)):
+                and not re.search(r'\b(mkdir|clone|worktree\s+add|wt\s+(new|lease)|init|cp|mv|ln|tar|unzip|rsync|venv|create)\b', raw, re.I)):
             pm_dir = pw[pm_at].replace('\\', '/')
             if win:
                 pm_dir = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', pm_dir)
             pm_abs = pm_dir if re.match(r'^([A-Za-z]:)?/', pm_dir) else (_join_path(cwd, pm_dir) if cwd and not _rooted(pm_dir) else '')
-            if pm_abs and not re.search(r'[$*?~`]', pm_dir) and not os.path.isdir(pm_abs):
+            if pm_abs and not re.search(r'[$*?~`]', pm_dir) and not os.path.isdir(pm_abs) and not _tests_dir(raw, pm_dir):
                 pm_up = _split_path(pm_abs)
                 while pm_up and not os.path.isdir(pm_up):
                     pm_up = _split_path(pm_up)
