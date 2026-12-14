@@ -339,4 +339,6 @@ def test_section_refresh_rewrites_shell(kit_env, tmp_path):
     shell.write_text('old', encoding='utf-8')
     dl.write_dash_files(j, str(tmp_path), only=['runs'])
     assert shell.read_text(encoding='utf-8') != 'old'
+    from bossy.lib import supervise_resources as sr
+    assert sr.PAGE_CSS.count('{') == sr.PAGE_CSS.count('}')   # supervise_resources.py builds the CSS from string pieces: a dropped brace breaks the page
     assert dl.write_dash_files(j, str(tmp_path), only=['runs'])['bytes'] == 0   # same bytes: no write

@@ -11,7 +11,7 @@ Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (rele
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
 Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1050 supervise · L1053-1482 shells ·
   L1485-2542 page · L2545-2648 release · L2651-2690 lines · L2693-2860 cleanup · L2863-2985 launch · L2988-3260 pause ·
-  L3263-3302 origin · L3305-3606 page assets
+  L3263-3302 origin · L3305-3608 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -3333,7 +3333,9 @@ PAGE_CSS = (
     '.gs[tabindex]:focus-visible,.gc[tabindex]:focus-visible,.kst[tabindex]:focus-visible{outline:2px solid var(--sage);outline-offset:2px;border-radius:4px}.gs>.tp-kf{outline:2px solid var(--fg);'
     'outline-offset:-2px}#tip.wide{width:min(400px,calc(100vw - 16px))}.gs .tp-nf{font-size:0!important}'
     '#tip.tt{max-width:calc(100vw - 16px)}#tip.tt table{border-collapse:separate;border-spacing:2px}#tip.tt th{white-space:nowrap}#tip.tt td:is(:first-child,:last-child){font-weight:600}'
-    '#tip.tt :is(th+th,td+td){text-align:right}#tip.tt td+td{border-radius:3px}#tip.tt td small{font-weight:400}@media(min-width:700px){#tip.tt td:first-child{min-width:170px}}'
+    '#tip.tt td+td{border-radius:3px}#tip.tt td small{font-weight:400}#tip.tt .tp-ph{width:0;min-width:100%}@media(min-width:700px){#tip.tt table{display:grid;border-spacing:0;gap:2px;'
+    'grid-template-columns:fit-content(28ch) repeat(7,1fr) max-content}#tip.tt :is(thead,tbody,tr){display:contents}#tip.tt :is(th,td){text-align:center}#tip.tt :is(th,td):first-child{text-align:left;'
+    'padding-left:0;overflow-wrap:anywhere}#tip.tt :is(th,td):last-child{text-align:right}#tip.tt th:not(:last-child){margin-right:-2px}#tip.tt :is(th,td){padding:1px 4px}}'
     '@media(max-width:699px){#tip.tt thead,#tip.tt td:empty{display:none}#tip.tt tr{display:flex;flex-wrap:wrap;gap:2px 4px;padding:3px 0}#tip.tt td:first-child{flex:1 0 100%;overflow-wrap:anywhere}'
     '#tip.tt td[data-h]::before{content:attr(data-h) " ";font-weight:400}}body{margin:0;background:var(--bg);color:var(--fg);'
     'font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Inter",sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}b{font-weight:600}.m,.sm{color:var(--mt)}'
