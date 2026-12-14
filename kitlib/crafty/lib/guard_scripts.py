@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-433 helpers · L436-1338 json walk · L1341-1379 edits · L1382-1749 commands · L1751-1802 agent id ·
-  L1804-1854 reads · L1856-2423 base tools"""
+Sections: L29-433 helpers · L436-1376 json walk · L1379-1417 edits · L1420-1787 commands · L1789-1840 agent id ·
+  L1842-1892 reads · L1894-2461 base tools"""
 import base64
 import fnmatch
 import glob
@@ -455,7 +455,7 @@ def _json_say(v):
         f"the string {v[:40]!r}{' (JSON text: json.loads it first)' if v.lstrip()[:1] in ('{', '[') else ''}" if isinstance(v, str) else f'the {type(v).__name__} {v!r}'
 
 
-def py_json_walk(code, doc, cap=400, budget=60000):
+def py_json_walk(code, doc, cap=400, budget=60000, src=None):
     """Run the code's reads of its one json.load document on the real data: ['k'] / [n] / .get / .items / attributes, for loops,
     comprehensions and the if tests the data decides -> (line, expression, why) of the first read Python would refuse, else None.
     Anything it cannot know (another source, a call, a store into the data) is left alone: no guess (faults 2026-12-07)."""
@@ -583,6 +583,8 @@ def py_json_walk(code, doc, cap=400, budget=60000):
                         return json.loads(sv)
                     except ValueError as e:
                         raise _JsonMiss(n, f'json.loads fails on its text of {len(sv)} chars ({str(e).splitlines()[0]}), starting {sv[:40]!r}') from None
+                if sv is not _J_UNK or (src and f.attr == 'loads' and not (lambda a0: isinstance(a0, ast.Name) and a0.id == src)(n.args[0].value if n.args and isinstance(n.args[0], ast.Subscript) else n.args[0] if n.args else None)):
+                    return _J_UNK   # a dict / list given, or text not read from the file: not the document (faults 2026-12-14: r = json.loads(r) if isinstance(r, str) else r)
                 return doc
             name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ''
             if name in ('exit', 'quit', '_exit'):
@@ -723,7 +725,8 @@ def py_json_walk(code, doc, cap=400, budget=60000):
                 raise _JsonFlow('break' if isinstance(s, ast.Break) else 'continue')
             elif isinstance(s, (ast.Import, ast.ImportFrom)):
                 for a in s.names:
-                    env[(a.asname or a.name).split('.')[0]] = _J_UNK
+                    if not (isinstance(s, ast.Import) and not a.asname and a.name in _J_PURE):   # import json: the module stays pure (json.dump(r, f) kept the walk: faults 2026-12-14)
+                        env[(a.asname or a.name).split('.')[0]] = _J_UNK
             elif isinstance(s, ast.Assert):
                 t = ev(s.test)
                 if t is _J_UNK or not t:
@@ -1148,6 +1151,29 @@ def py_argv(code, args):
     return re.sub(r'''\bsys\.argv\[\s*(\d+)\s*\](?:\s*\+\s*(['"])([^'"\\\r\n]*)\2)?''', sub, code)
 
 
+def py_const_open(code):
+    """f = '<literal>' (set once, no loop target) and open(f ...) -> open('<literal>' ...) (faults 2026-12-10: AttributeError .get over a name holding the file)."""
+    for m in re.finditer(r'(?:^|[;\n])[ \t]*(\w+)[ \t]*=[ \t]*(r?([\'"])[^\'"\r\n{}$*?%]+\3)[ \t]*(?=[;\n]|$)', code):
+        v = re.escape(m.group(1))
+        if _const_ok(code, m.group(1)):
+            code = re.sub(rf'(?<![\w.])open\(\s*{v}(?=\s*[,)])', lambda _m: 'open(' + m.group(2), code)
+    return code
+
+
+def _const_ok(code, name):
+    """name is bound once and only read as the file of a builtin open() in read mode (no parameter, loop target, import, write)."""
+    import ast
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError):
+        return False
+    ns = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == name]
+    reads = {id(c.args[0]) for c in ast.walk(tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == 'open' and c.args
+             and not any(isinstance(a, ast.Constant) and isinstance(a.value, str) and re.search('[wax+]', a.value) for a in c.args[1:2] + [k.value for k in c.keywords if k.arg == 'mode'])}
+    return (sum(not isinstance(n.ctx, ast.Load) for n in ns) == 1 and all(id(n) in reads for n in ns if isinstance(n.ctx, ast.Load))
+            and not any(isinstance(n, ast.arg) and n.arg == name or isinstance(n, ast.alias) and (n.asname or n.name) == name for n in ast.walk(tree)))
+
+
 _SAVE_LIT = 'pokey-save.json'   # stands for a file an earlier pokey.py api -Save step of the same call writes
 _POKEY_SAVE = re.compile(r'\bpokey(?:\.py)?\b[^;&|\n]*?\sapi\b[^;&|\n]*?\s-Save\s+["\']?(?P<s>[^\s"\';&|]+)')
 
@@ -1219,7 +1245,7 @@ def py_file_read(code, dir_, raw, args=()):
     if im:
         return im
     at0, src = raw.find(code.strip()[:40]) if raw else 0, code.strip()
-    code, save_doc, save_f = py_save_open(py_glob_one(py_argv(py_shell_expand(code, raw), args), dir_, raw, at0), raw, at0, dir_)
+    code, save_doc, save_f = py_save_open(py_glob_one(py_argv(py_const_open(py_shell_expand(code, raw)), args), dir_, raw, at0), raw, at0, dir_)
     if re.search(r'\b(exists|isfile|is_file|glob)\(|\bexcept\b|\bwalk\(|listdir\(', code, re.I):
         return None   # the code checks or lists itself
     opens = [m.group('f') for m in _PY_OPEN.finditer(code)
@@ -1261,14 +1287,26 @@ def py_file_read(code, dir_, raw, args=()):
                 pass
         has = f"found at: {', '.join(deep)}" if deep else f"{up} holds: {', '.join(near)}" if near else f'{up} has no {stem}* file'
         return {'deny': f'kit guard: the python code opens {f}, which does not exist ({has}): open the real file (Glob finds it); a file made first: check os.path.exists (script-fault path-missing).'}
+    alone = at0 >= 0 and all(re.match(r'\s*(cd\s|export\s|\w+=\S*\s*$|$)', s) for s in re.split(r'&&|\|\||[;|&\n]', raw[:at0])[:-1])   # only cd / export / VAR= before it: no earlier step makes the folder
+    for m in _PY_OPEN.finditer(code) if alone else ():   # open('<folder>/x', 'w') into a folder that is not there (faults 2026-12-14: FileNotFoundError writing findings.json)
+        if not re.search(r'^\s*,\s*[\'"][^\'"]*[wax]|\bmode\s*=\s*[\'"][^\'"]*[wax]', m.group('rest'), re.I) or code[:m.start()].endswith('.') \
+                or re.search(r'mkdir|makedirs|exist_ok|New-Item|-OutDir|-Save|\bis_?dir\(|chdir\(|copytree\(|extract(all)?\(|unpack_archive\(|\bmove\(|rename\(|subprocess|os\.system\(', src + raw):
+            continue
+        p = resolve(m.group('f'))
+        up = _split_path(p) if p else None
+        if up and _split_path(up) and not os.path.isdir(up):
+            have = _split_path(up)
+            while have and _split_path(have) and not os.path.isdir(have):
+                have = _split_path(have)
+            return {'deny': f'kit guard: the python code writes {m.group("f")}, but the folder {up} does not exist (nearest existing: {have}): os.makedirs({up!r}, exist_ok=True) first (script-fault path-missing).'}
     # keys: one json.load of one literal file this command does not write (a note: Counter, regex groups, second sources stay possible)
     jl, cut = _PY_JL.search(code), None
     if (not jl and (jt := _PY_JT.search(code))   # t = open(x).read(); json.loads(t[t.find('{'):]), each json.loads on t (... if ... else json.loads(t)) (faults 2026-12-08)
-            and len(re.findall(r'\bjson\.loads?\(', code)) == len(re.findall(rf"\bjson\.loads\(\s*{re.escape(jt.group('v'))}\b", code))):
+            and not re.search(r'\bjson\.load\(', code)):   # another json.loads(x) is walked: unknown text there, a string value parsed
         tv = re.escape(jt.group('v'))
         cuts = [(m.group('c') or '', bool(m.group('e'))) for m in re.finditer(   # t[t.find('{'):] or up to its last } (t.rindex('}')+1)
             rf'\bjson\.loads\(\s*{tv}\s*(?:\[\s*{tv}\.(?:find|index)\(\s*([\'"])(?P<c>[{{\[])\1\s*\)\s*:\s*(?P<e>{tv}\.r(?:find|index)\(\s*([\'"])[}}\]]\4\s*\)\s*\+\s*1\s*)?\]\s*)?\)', code)]
-        jl, cut = (jt, list(dict.fromkeys(cuts))) if cuts and len(cuts) == len(re.findall(r'\bjson\.loads\(', code)) else (None, None)   # another cut (t[5:]): no guess
+        jl, cut = (jt, list(dict.fromkeys(cuts))) if cuts and len(cuts) == len(re.findall(rf'\bjson\.loads\(\s*{tv}\b', code)) else (None, None)   # another cut (t[5:]): no guess
     if (not jl or (cut is None and len(re.findall(r'\bjson\.load\(', code)) != 1)   # a json.loads too: no other source below, so it parses the document's own text (faults 2026-12-08)
             or len(re.findall(r'\bopen\(', code)) - len(_PY_WOPEN.findall(code)) - len(_py_text_reads(code)) != 1   # a second file read: its keys are not the first one's; a write or a text read is no source
             or re.search(r'\bsys\.(argv|stdin)|\bopen\(\s*(?![rR][\'"])[A-Za-z_]|\.read_(text|bytes)\(|\bcsv\.|environ\[|urlopen|requests\.|subprocess', code, re.I)):
@@ -1309,7 +1347,7 @@ def py_file_read(code, dir_, raw, args=()):
             return {'deny': f"kit guard: {f}[{k!r}] is an object ({json_shape(doc[k])[:200]}): a for loop over it yields its keys (str); "
                             f"loop over [{k!r}].items() or .values() (script-fault data-shape)."}
     try:   # the reads run on the real document: the first one Python would refuse (a key one item lacks, .get on a string)
-        hit = py_json_walk(code, doc)
+        hit = py_json_walk(code, doc, src=jl.group('v') if 'v' in jl.re.groupindex else None)
     except Exception:   # the walk's own error: no guess (a guard crash blocks the call)
         hit = None
     walk = {'deny': f'kit guard: {f}: line {hit[0]} `{hit[1]}` fails on this file: {hit[2]}. kitbag.py shape {f} prints the tree; test the key '
