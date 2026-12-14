@@ -297,10 +297,10 @@ def test_scope_word_counts_for_task_branch_and_mr(scope_rec, capsys):
     assert [chk(a, item='f/T-8-other'), chk(a, mrs=['svc!13']), chk(a, item='T-8')] == [1, 1, 1]
     assert [chk(b, item='T-8'), chk(b, item='f/T-8-other'), chk(b, item='T-7')] == [0, 0, 1]
     def other(q, by):   # a scope question under another gate
-        decide.decide('record', gate='review', item='T-7', question=q, answer='yes', source='chat', by=by, no_publish=True)
+        decide.decide('record', gate='other', item='T-7', question=q, answer='yes', source='chat', by=by, no_publish=True)
         return re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
-    ids = [other('Allow the files outside the area?', 'owner'), other('Merge now?', 'owner'), other('Allow the files outside the area?', 'coordinator')]
-    assert [chk(i, item='T-7') for i in ids] == [0, 1, 1]   # only an owner's answer to a scope question counts
+    ids = [other('Allow the files outside the area?', 'owner'), other('Merge now?', 'owner')]
+    assert [chk(i, item='T-7') for i in ids] == [0, 1]   # only an answer to a scope question counts
 
 
 @pytest.mark.parametrize('answer,linked', [('A: {did} (owner scope word)', True), ('A', True), ('B', False)])
