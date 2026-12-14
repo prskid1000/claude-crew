@@ -161,7 +161,7 @@ def parse(fn, tokens, verb):
         n, inline = m.group(1), m.group(2)
         hit = [k for k in own if _norm(k) == _norm(n)] or [k for k in own if n.lower() in al.get(k, [])] or [k for k in own if _norm(k).startswith(_norm(n))]
         if len(hit) != 1:
-            raise Stop(f"{verb}: unknown or ambiguous parameter -{n} (valid: {' '.join('-' + k.strip('_').capitalize() for k in own)})")
+            raise Stop(f"{verb}: unknown or ambiguous parameter -{n} (valid: {' '.join('-' + flag(k) for k in own)})")
         p, kind = own[hit[0]], _kind(own[hit[0]])
         i += 1
         if inline == '':

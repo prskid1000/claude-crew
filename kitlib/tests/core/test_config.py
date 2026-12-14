@@ -160,8 +160,8 @@ def test_write_log_masks_and_carries_verb(kit_env, monkeypatch):
         assert len([json.loads(ln) for ln in fh]) == 900
 
 
-def _verb(sub: Literal['join', 'show'] = 'show', *, agent='', run='', claims: bool = False, mrs: list = None, n: int = 1):
-    return {'sub': sub, 'agent': agent, 'run': run, 'claims': claims, 'mrs': mrs, 'n': n}
+def _verb(sub: Literal['join', 'show'] = 'show', *, agent='', run='', claims: bool = False, mrs: list = None, n: int = 1, run_dir=''):
+    return {'sub': sub, 'agent': agent, 'run': run, 'claims': claims, 'mrs': mrs, 'n': n, 'run_dir': run_dir}
 
 
 def test_cli_parse_powershell_style():
@@ -169,7 +169,7 @@ def test_cli_parse_powershell_style():
     assert a == ['join'] and k == {'agent': 'a1', 'run': '-hm-1121', 'claims': True, 'mrs': ['r!1', 'r!2'], 'n': 3}
     _, k = cli.parse(_verb, ['-Agent', 'two', 'words', '-Claims:$false'], 'board')
     assert k == {'agent': 'two words', 'claims': False}
-    for bad, why in ((['-Agnet', 'x'], 'unknown or ambiguous'), (['--agent', 'x'], 'unknown option'), (['nope'], 'does not belong to the set')):
+    for bad, why in ((['-Agnet', 'x'], r'unknown or ambiguous.*valid:.* -RunDir\b'), (['--agent', 'x'], 'unknown option'), (['nope'], 'does not belong to the set')):
         with pytest.raises(cli.Stop, match=why):
             cli.parse(_verb, bad, 'board')
 

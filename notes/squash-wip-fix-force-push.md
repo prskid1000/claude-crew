@@ -2,7 +2,7 @@
 id: squash-wip-fix-force-push
 kind: lesson
 load: start
-roles: [devy]
+roles: [crafty]
 source: agent
 created: 2026-12-14
 updated: 2026-12-14

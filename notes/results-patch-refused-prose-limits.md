@@ -8,5 +8,5 @@ created: 2026-12-14
 updated: 2026-12-14
 hits: 1
 ---
-Results patch refused for prose limits (25-word sentences, 900-word total) -> run kitbag.py prose --kind results on the draft before pokey.py results patch; split sentences first.
+Results patch refused for prose limits -> write to the caps first (40 words per note, 25 per sentence, 900 per report); on a refusal shorten only the fields it names, then patch again.
 **Why:** 24 refused patches, 11 rounds redone in testy runs
