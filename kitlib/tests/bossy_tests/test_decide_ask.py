@@ -243,7 +243,7 @@ def test_plan_gate_reads_only_then_asks_once(plan):
                                              ('A: Start, but not yet', 'owner', 'unclear'), ("Start: owner 2026-12-10 'do it all'", 'owner', 'ok'),
                                              ('A: Start (not yet)', 'owner', 'unclear'), ("start? I don't think it's ready", 'owner', 'unclear'),
                                              ('A: Start, no changes', 'owner', 'ok'), ('A: Start (owner AskUserQuestion 2026-12-14; told: Pause / Turn on in row menu, ...)', 'owner', 'ok'),
-                                             ('A: Start (but not HM)', 'owner', 'unclear'), ('A: Start (owner AskUserQuestion 2026-12-14: but not HM)', 'owner', 'unclear'), ('B: change the split', 'owner', 'change'), ('A: Start', 'briefy', 'crew')])
+                                             ('A: Start (but not HM)', 'owner', 'unclear'), ('A: Start (owner AskUserQuestion 2026-12-14: but not HM)', 'owner', 'unclear'), ('A: yes, start once the T9 merge lands, after lunch', 'owner', 'ok'), ('A: yes, start after the freeze', 'owner', 'ok'), ('B: change the split', 'owner', 'change'),('A: Start', 'briefy', 'crew')])
 def test_plan_gate_takes_only_the_owners_start(plan, answer, by, state):
     decide.decide('answer', id_=outcomes.plan_gate(plan, ask=True)['id'], answer=answer, by=by)
     g = outcomes.plan_gate(plan)
@@ -288,13 +288,19 @@ def scope_rec(kit_conf, capsys):
     return rec
 
 
-def test_scope_word_counts_for_task_branch_and_mr(scope_rec):
+def test_scope_word_counts_for_task_branch_and_mr(scope_rec, capsys):
     """A scope word on a task id, its branch or its MR counts for the other two, never for another task's (an MR under two tasks is no hop)."""
+    import re
     chk = lambda did, **k: decide.decide('check', id_=did, gate='scope', max_hours=720, **k)
     a, b = scope_rec('T-7'), scope_rec('https://h/g/svc/-/merge_requests/13')
     assert [chk(a, item='f/T-7-fix-x'), chk(a, mrs=['svc!12']), chk(a, item='https://h/g/svc/-/merge_requests/12')] == [0, 0, 0]
     assert [chk(a, item='f/T-8-other'), chk(a, mrs=['svc!13']), chk(a, item='T-8')] == [1, 1, 1]
     assert [chk(b, item='T-8'), chk(b, item='f/T-8-other'), chk(b, item='T-7')] == [0, 0, 1]
+    def other(q, by):   # a scope question under another gate
+        decide.decide('record', gate='review', item='T-7', question=q, answer='yes', source='chat', by=by, no_publish=True)
+        return re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
+    ids = [other('Allow the files outside the area?', 'owner'), other('Merge now?', 'owner'), other('Allow the files outside the area?', 'coordinator')]
+    assert [chk(i, item='T-7') for i in ids] == [0, 1, 1]   # only an owner's answer to a scope question counts
 
 
 @pytest.mark.parametrize('answer,linked', [('A: {did} (owner scope word)', True), ('A', True), ('B', False)])

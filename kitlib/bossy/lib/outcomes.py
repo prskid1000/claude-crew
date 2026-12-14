@@ -2574,7 +2574,7 @@ def plan_gate(a, ask=False):
                          if x.get('gate') == 'plan' and _s(x.get('item')) == item and not _s(x.get('answer')).startswith('superseded')), None)
     pick = lambda x, k, w: bool(re.match(rf'(?i)\s*(?:{k}\s*(?:[:.)(—-]|$)|{w}\b)', _s(x.get('answer'))))
     nogo = lambda x: re.search(PLAN_NOGO, re.sub(r"(?i)\((?:(?:standing rule|rule-|dec-|via|chat|owner \d{4}-)[^)]*|owner AskUserQuestion(?:\s+\d{4}-\d\d-\d\d)?(?:;\s*told:[^)]*)?)\)|\bowner \d{4}-\d\d-\d\d\b|\b(?:no|nothing to|without)\s+(?:more\s+)?(?:changes?|edits|notes)\b",
-                                                 ' ', _s(x.get('answer')).replace('’', "'")))   # provenance and 'no changes' are no no-word
+                                                 ' ', re.sub(r'(?i)\b(?:after|until|first)\b' if re.match(r'(?i)\s*A\s*[:.)]', _s(x.get('answer'))) else r'(?!)', ' ', _s(x.get('answer')).replace('’', "'"))))   # "A: yes, start after X" = the Start option, its words are no hold; provenance and 'no changes' are no no-word
     yes = lambda x: x.get('status') == 'answered' and x.get('source') != 'rule' and not re.match(_CREW_BY, _s(x.get('by')), re.I) and pick(x, 'A', 'start') and not nogo(x)
     o, said = find(), ''
     from bossy.lib import decide

@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-136 helpers · L139-222 ask · L225-268 list · L271-339 answer · L342-365 wait · L368-525 record · L528-651 check ·
-  L654-704 verb"""
+Sections: L22-136 helpers · L139-222 ask · L225-268 list · L271-339 answer · L342-365 wait · L368-525 record · L528-654 check ·
+  L657-707 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -578,6 +578,9 @@ def _check(d, a, crew):
                 (util.has(rec.get('gate'), gates) if len(gates) > 1 else (not rec.get('gate') or not kit_ask or str(rec.get('gate')).lower() == gates[0].lower()))
         else:
             gate_ok = util.has(rec.get('gate'), gates)
+        if not gate_ok and [g.lower() for g in gates] == ['scope'] and rec.get('gate') != 'scope' and (not i or str(rec.get('id') or '').lower() == i.lower()) \
+                and re.search(r'(?i)\b(scope|area|outside)\b', str(rec.get('question') or '')):
+            gate_ok = True   # an owner's answer to a question about the scope under another gate (dec-today-2); a rule / crew answer is refused below
         if gate_ok and rec.get('gate') == 'scope' and not (item_ok and mr_ok) and (items or want_mrs):
             item_ok = mr_ok = same_item(rec)
         return gate_ok and item_ok and mr_ok
