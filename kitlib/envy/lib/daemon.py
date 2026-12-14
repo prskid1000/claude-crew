@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-56 small helpers · L59-177 _kit stand-ins · L180-608 train worker · L611-798 restore and record · L801-1141 entry"""
+Sections: L17-56 small helpers · L59-177 _kit stand-ins · L180-608 train worker · L611-799 restore and record · L802-1142 entry"""
 import datetime, json, math, os, sys, time, traceback, uuid
 import os.path as osp
 
@@ -687,11 +687,12 @@ def run_restore(st, req, reqs=None):
     phase(f"restore to {m.get('name')}: {len(plan.get('steps') or []) + len(plan.get('drops') or []) + len(plan.get('renames') or [])} structure step(s), {plan.get('statements')} row change(s)",
           all_, list(env_repos))
     try:
+        procs.ensure_db_up(e, int(_rel(st).get('n') or 0))   # it may have gone down during the build
         p2 = shared_builds.get_restore_plan(e, m, schemas, tag)   # writers stopped: the end position is final
-    except Exception:
-        p2 = None
-    if not p2 or p2.get('refused'):
-        why = '; '.join(list(p2['refused'])[:3]) if p2 else 'failed'
+    except Exception as ex:
+        p2 = {'refused': [_first(ex)]}
+    if p2.get('refused'):
+        why = '; '.join(list(p2['refused'])[:3])
         err = f'plan after stopping the writers: {why}; the DB is unchanged by the kit'
     else:
         plan = p2
@@ -719,7 +720,7 @@ def run_restore(st, req, reqs=None):
     fbn = db.restore_fallback(e) if not err else None
     if fbn:
         notes.append(fbn)
-    for n in list(code.restore_after(e, m.get('name')) or []):
+    for n in [] if err else list(code.restore_after(e, m.get('name')) or []):   # a failed restore: no orphan deletes, no marker resets
         notes.append(n)
     if err:
         results[req['id']] = {'outcome': 'failed', 'message': err}

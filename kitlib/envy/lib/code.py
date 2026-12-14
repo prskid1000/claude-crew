@@ -1,6 +1,6 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L12-26 base · L29-115 helpers · L118-151 code · L154-156 migrations · L159-485 migration tool · L488-756 shared builds"""
+Sections: L12-26 base · L29-115 helpers · L118-151 code · L154-156 migrations · L159-486 migration tool · L489-757 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
@@ -349,7 +349,8 @@ def restore_after(e, mark, migrations=False):
     c = config.get_env_cfg(e)
     if [x for x in _arr((c.get('tenants') or {}).get('links')) if x]:   # a tenant reset since the mark leaves admin rows pointing at no row
         try:
-            out += [str(x) for x in _arr(tenant_models.tenant_model(e, 'orphans', {'noMark': True}))]
+            for x in tenant_models.tenant_model(e, 'orphans', {'noMark': True}):   # a generator: the lines before an error stay
+                out.append(str(x))
         except Exception as ex:
             out.append(f"tenant orphans: FAILED {str(ex).split(chr(10))[0]}")
     for h in [h for h in _arr((c.get('restore') or {}).get('after')) if h and h.get('cmd') and not (migrations and h.get('onMigrations') is False)]:

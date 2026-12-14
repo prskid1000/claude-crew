@@ -1,7 +1,7 @@
 """envy state: per-env JSON state under file lock, process ownership, layer drops, leases, and idle services.
 Module globals hold runtime state (ENV_LEASE_WHY, PREEMPTED, LEASE_WAIT0).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22-24 base · L27-141 state · L144-291 layer drops · L294-508 leases"""
+Sections: L22-24 base · L27-141 state · L144-291 layer drops · L294-518 leases"""
 import datetime, json, os, re, subprocess, time, uuid
 import os.path as osp
 
@@ -474,6 +474,16 @@ def get_idle_block(st, e):
         return []
     extra = [(db.db_svc(e) or {}).get('name')] if e else []
     return list(dict.fromkeys(x for x in list(t.get('blockServices') or []) + extra if x))
+
+
+def refuse_db_stop(e, names):
+    """Raise when names hold the DB service of an env whose train is past its lease wait: a stop mid-restore leaves half a DB."""
+    from envy.lib import db
+    st, d = read_state(e), (db.db_svc(e) or {}).get('name')
+    prune(st, e)   # a dead train holds nothing
+    if d in names and d in get_idle_block(st, e):
+        raise RuntimeError(f"[{e}] refused, nothing stopped: train {st['train'].get('id')} ({st['train'].get('phase')}) holds {d}: "
+                           f"again once envy.py status -Env {e} shows no TRAIN")
 
 
 def get_idle_services(e, st, need, block, pressure):

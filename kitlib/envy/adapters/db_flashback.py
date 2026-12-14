@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-274 binlog · L277-406 row events · L409-664 flashback · L667-703 touched · L706-765 slices · L768-860 structure ·
-  L863-913 objects · L916-984 guard · L987-1205 mask
+Sections: L42-274 binlog · L277-406 row events · L409-664 flashback · L667-703 touched · L706-765 slices · L768-863 structure ·
+  L866-916 objects · L919-987 guard · L990-1208 mask
 """
 import argparse, base64, gzip, hashlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -766,7 +766,10 @@ def slice_cmd(a, db):
 
 
 # ---- structure: back to the CREATE text of a slice
-def norm_create(t): return re.sub(r' AUTO_INCREMENT=\d+', '', (t or '').strip())
+def norm_create(t):
+    """CREATE text without the counter and the implicit tablespace (MySQL prints it only once an ALTER rebuilt a table there; no ALTER
+    takes the clause away); a general tablespace stays compared"""
+    return re.sub(r' /\*!50100 TABLESPACE `innodb_(?:system|file_per_table)` \*/| AUTO_INCREMENT=\d+', '', (t or '').strip())
 
 
 def parts(create):
