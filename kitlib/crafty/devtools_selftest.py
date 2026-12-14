@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-535 selftest helpers
+# Sections: L6-556 selftest helpers
 
 # ---- selftest helpers: process gates, publish rounds, report adapters (offline)
 def _process_selftest(expect, legacy):
@@ -159,11 +159,32 @@ def _publish_selftest(expect, refused):
         sr0, g['spec_rec'] = spec_rec, lambda k: {'key': 'T78:spec', 'tasks': ['T78', 'T77'], 'data': {'rules': [{'id': 'S1'}, {'id': 'S2'}, {'id': 'S3'}]}}
         task_index('T77', lambda x: x.update(specIds=['S2'], cases={'cases': [{'id': 'B1', 'spec': 'S3'}]}))
         expect('spec trace: a shared spec\'s linked task proves its own S-ids, a sibling\'s case covers one', spec_trace_gaps('T78') == ['S1'])
+        od0, g['_owner_decision'] = _owner_decision, lambda i: i == 'dec-1'
         sg = lambda **k: spec_rule_gaps('T78', {'specRulesOn': True, **k})
         okr = [{'id': 'S1', 'state': 'as-written', 'where': 'a.py:3'}, {'id': 'S3', 'state': 'different', 'decision': 'dec-1'}]
         expect('spec rules: a rule missing from the list, a different / missing one without a decision and an as-written one without file:line are gaps; a doc born before the gate is not judged',
                [x[:12] for x in sg(specRules=[okr[0]])] == ['spec rule S3'] and sg(specRules=okr) == [] and len(sg(specRules=[{'id': 'S1', 'state': 'missing'}, okr[1]])) == 1
                and len(sg(specRules=[{'id': 'S1', 'state': 'as-written'}, okr[1]])) == 1 and spec_rule_gaps('T78', {}) == [])
+        g['_owner_decision'] = od0
+        expect('spec rules: an invented decision id is no owner decision', 'no answered owner decision' in ' '.join(spec_rule_gaps('T78', {'specRulesOn': True, 'specRules': okr})))
+        import _kit.status as kst
+        rj0, dd = kst.read_json_files, lambda i, **k: {'id': i, 'status': 'answered', 'task': 'T78', 'answer': 'a', 'by': 'owner', 'answeredAt': '2026-12-14', 'ask': 'Show the total?', **k}
+        kst.read_json_files = lambda *a: [dd('d-gap'), dd('d-named'), dd('d-no', noSpecChange='x'), dd('d-waive', ask='Waive the local loop?'), dd('d-other', ask='Merge it?', gate='other'),
+                                         dd('d-crew', by='kitty'), dd('d-old', supersedes=[]), dd('d-new', supersedes=['d-old']), dd('d-early', answeredAt='2026-01-01')]
+        g['spec_rec'] = lambda k: {'key': 'T78:spec', 'tasks': ['T78'], 'data': {'rules': []}, 'log': [{'date': '2026-12-01', 'what': 'first version, d-named: total'}]}
+        gaps = ' '.join(spec_decision_gaps('T78'))
+        kst.read_json_files = rj0
+        expect('spec decisions: an answered owner decision no change line names is open; named, nospec, waiver, crew, superseded and pre-spec ones are not',
+               all(f'decision {i} ' in gaps for i in ('d-gap', 'd-other', 'd-new')) and not any(f'decision {i} ' in gaps for i in ('d-named', 'd-no', 'd-waive', 'd-crew', 'd-old', 'd-early')))
+        g['spec_rec'] = lambda k: {'key': 'T78:spec', 'tasks': ['T78'], 'data': {'rules': [{'id': 'S1'}]}}
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            cases_cmd(['add', 'T78', mxs])
+        born = (state_read(task_file('T78')) or {}).get('cases', {}).get('specRulesOn')
+        task_index('T78', lambda x: x['cases'].pop('specRulesOn', None))
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            cases_cmd(['add', 'T78', mxs])
+        expect('cases add: a goals doc born with a spec is gated (specRulesOn); one that already had cases is not', born is True and not (state_read(task_file('T78')) or {}).get('cases', {}).get('specRulesOn'))
+        task_index('T78', lambda x: x.pop('cases', None))
         g['spec_rec'] = sr0
         task_index('T77', lambda x: [x.pop(k, None) for k in ('specIds', 'cases')])
         expect('cases add: a UI case without each qa.matrix value warns at once, not first at finish', 'WARN cases T78: UI cases miss qa.matrix value(s) 1280x720' in fe.getvalue())

@@ -12,8 +12,8 @@ export const meta = {
 }
 
 // Sections: L17-58 shared · L59-106 args · L107-128 record-args · L129-165 prepare · L166-187 config · L188-261 prompts ·
-//   L263-286 local · L288-316 app · L317-365 test-prompt · L367-417 verify · L419-597 run-item · L599-619 pool ·
-//   L621-671 budget · L672-725 run · L727-744 learn
+//   L263-286 local · L288-316 app · L317-365 test-prompt · L367-417 verify · L419-599 run-item · L601-621 pool ·
+//   L623-673 budget · L674-727 run · L729-746 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -428,14 +428,16 @@ const tag = (L) => (L ? '@' + L.name : '')
 const vJoin = (...parts) => parts.filter(Boolean).join(' | ')
 const ends = (t) => (t = String(t || '').trim(), !t || /[.!?]$/.test(t) ? t : `${t}.`)   // added text starts its own sentence (prose cap per sentence)
 const maxX = (cs) => Math.max(0, ...cs.map((c) => +((/^X(\d+)$/.exec(c.id) || [])[1] || 0)))
+const asWritten = (cs) => { for (const c of cs || []) if (c.notAsWritten && /^PASS/.test(c.result)) Object.assign(c, { result: 'NOT_TESTED', cause: 'env-data', env_fix: `ran differently from its row (${c.notAsWritten}): a retest runs it as written` }) }   // unproven, never PASS (owner 2026-12-14)
 function adoptRetry(res, retry, note) {
+ asWritten(retry && retry.checks)
  for (const c2 of (retry && !retry.skipped && retry.checks) || []) {
   const i = res.checks.findIndex((c) => (c.id === c2.id || c.guideId === c2.id) && c.result === 'NOT_TESTED')
   if (i >= 0 && c2.result === 'NOT_TESTED' && c2.env_fix) res.checks[i].env_fix = c2.env_fix
   const taken = res.checks.some((c) => c.id === c2.id || c.guideId === c2.id)   // a retry's own new defect stays (T3 X1/X2 lost 2026-12-09)
   if (i < 0 && c2.result === 'FAIL') { res.checks.push({ ...c2, id: taken ? `X${maxX(res.checks) + 1}` : c2.id, observed: `${c2.observed} (${note}${taken && !/^X\d+$/.test(c2.id) ? `; contradicts ${c2.id}` : ''})` }); continue }
   if (i < 0 || c2.result === 'NOT_TESTED') continue
-  res.checks[i] = { ...c2, id: res.checks[i].id, observed: `${c2.observed} (${note})`, firstAttempt: res.checks[i].observed }
+  res.checks[i] = { notAsWritten: '', ...c2, id: res.checks[i].id, observed: `${c2.observed} (${note})`, firstAttempt: res.checks[i].observed }
  }
 }
 
@@ -474,7 +476,7 @@ async function runItem(it, idx, L) {
  if (!res) return { code: it.code, error: 'test agent returned nothing' }
  res.code = it.code
  res.checks = uniq(res.checks)   // unique ids before audit/verify (a shared id shares one verdict)
- for (const c of res.checks) if (c.notAsWritten && /^PASS/.test(c.result)) Object.assign(c, { result: 'NOT_TESTED', cause: 'env-data', env_fix: `ran differently from its row (${c.notAsWritten}): a retest runs it as written` })   // unproven, never PASS (owner 2026-12-14)
+ asWritten(res.checks)
 
  // Note audit: defects hidden in notes become FAIL (own, or new X checks)
  if (AUDIT && (res.checks.some((c) => c.result === 'PASS_WITH_NOTE') || (res.findings || []).length)) {

@@ -2714,7 +2714,7 @@ def test_launch_tasks(a, file='', run_name=''):
     claims = sessions.task_claims(run_name or _launch_run_name(a)) or {}   # any session's live run: one run per task
     out = [f'TASKS REFUSED {i}: {claims[i]} works on it now: add the work to that run (bossy E8), never launch it twice' for i in ids if claims.get(i)] + out + mode_bad
     out += [f'NO SPEC {i}: built from the acceptance lines and the owner decisions only (briefy spec write {i}; reviewer and gate then have no S-ids)' for i in ids
-            if not {k for k in ('specKey', 'spec') if (jsonio.read_state(paths.task_file(i)) or {}).get(k)}]   # a flag, never a refusal
+            if not (jsonio.read_state(paths.task_file(i)) or {}).get('specKey')]   # a flag, never a refusal
     if not file:
         return out, 0   # launch -Self: launch_task_steps adds the plan gate (read-only, fail closed)
     pg = plan_gate(a, ask=True)   # -Check (the coordinator / briefy): the block the owner reads, the ask, the gate's state

@@ -21,6 +21,8 @@ def test_owner_turn_tagged_scrubbed_and_agents_skipped(kit_env, monkeypatch):
     assert pc.unrecorded_line() == ''   # no decision yet: nothing printed
     jsonio.write_state(os.path.join(paths.kit_path('decisions', create=True), 'd1.json'), {'id': 'd1', 'answeredAt': '2000-01-01T00:00:00.000Z', 'status': 'answered'}, 2)
     assert pc.unrecorded_line().startswith('3 owner messages since the last decision (00:00 UTC)') and 'letmein99' not in pc.unrecorded_line()   # count and time, no text
+    jsonio.write_state(os.path.join(paths.kit_path('decisions'), 'd2.json'), {'id': 'd2', 'at': '2999-01-01T00:00:00.000Z', 'status': 'pending'}, 2)
+    assert pc.unrecorded_line().startswith('3 owner')   # a pending ask is no owner word
     r = pc.turn_row('login admin password hunter2024x, key pk_84123456_ABCDEFGHIJKLMNOPQRST0123, call +44 7700 900123 on 2026-12-10')
     assert not any(s in str(r) for s in ('hunter2024x', 'pk_8412', '7700')) and '2026-12-10' in r['x'], r
 

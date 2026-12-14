@@ -15,7 +15,7 @@ GATES = ('deploy', 'merge', 'premerge', 'close', 'rollback', 'secret', 'data', '
 CONSUMERS = {'deploy': " (opsy step 1; env config: the deployed-env guard, KIT_DECISION=<id> on a command naming the item; record env config as its own word, its question naming the change)",
              'secret': " (opsy: a secret store move only; env vars or env options are gate deploy, the guard refuses this word)",
              'scope': " (wt commit -ScopeOk <id>, devtools.py mr --scope-ok <id>: the item's task id, branch or MR)",
-             'other': " (a behaviour answer with -Task: spec write with a change line naming this id, or decide nospec -Id <id> -Rationale <why>; PROOF and revy read it)",
+             'other': " (a behaviour answer with -Task, always counted; an ask worded waive / scope / merge / start / close is not:spec write with a change line naming this id, or decide nospec -Id <id> -Rationale <why>; PROOF and revy read it)",
              'proof': " (devtools.py finish / precheck PROOF; buildy local-test waiver: the area's task, branch, MR or run)"}
 
 

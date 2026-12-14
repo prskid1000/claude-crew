@@ -538,7 +538,7 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
     said_nt = pass_says_nt(checks, d)
     if said_nt:
         fail = True
-        say(f"{code} status check: PASS but the text says NOT_TESTED (a publish counts the status): set result NOT_TESTED with env_fix, or reword the text: {', '.join(said_nt)}")
+        say(f"{code} status check: PASS but the text says NOT_TESTED, or the row ran differently (notAsWritten): set result NOT_TESTED with env_fix, or reword / run it as written: {', '.join(said_nt)}")
     pre_rx = (r'(?i)\b(known|ignored?|waived?|accepted|not (our|my|this)|out of scope)\b.{0,40}pre-?existing|pre-?existing\b.{0,30}\b(bug|defect|issue|failure|error|overlap|'
               r'problem|broken|behaviou?r)|\b(unrelated to|not caused by) (this|the) (change|task)\b')
     pre_ex = [s(c.get('id')) for c in checks if re.match(r'^PASS', s(c.get('result')), re.I) and re.search(pre_rx, note_full(d, c, 'observed'))]

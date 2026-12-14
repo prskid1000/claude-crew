@@ -40,9 +40,10 @@ def test_vague_blocker_fails_the_check():
     assert finalize.pass_says_nt is pass_says_nt   # results patch and _check refuse a PASS whose text says NOT_TESTED
     rows = [{'id': 'P1', 'result': 'PASS', 'observed': 'stays NOT_TESTED: pre-fix build never run'}, {'id': 'P2', 'result': 'PASS_WITH_NOTE', 'verify': 'NOT TESTED | no build'},
             {'id': 'P3', 'result': 'PASS', 'firstAttempt': 'NOT_TESTED', 'observed': 'sorted'}, J1,   # firstAttempt: the retried attempt (adoptRetry)
-            {'id': 'P4', 'result': 'PASS', 'observed': 'key hidden. First attempt NOT_TESTED (rm-staging only); retried on hm-staging'}]   # a retry's history
+            {'id': 'P4', 'result': 'PASS', 'observed': 'key hidden. First attempt NOT_TESTED (rm-staging only); retried on hm-staging'},   # a retry's history
+            {'id': 'P5', 'result': 'PASS', 'notAsWritten': 'other role', 'observed': 'ok'}, {'id': 'P6', 'result': 'NOT_TESTED', 'notAsWritten': 'other role'}]   # ran differently: never PASS
 
-    assert pass_says_nt(rows) == ['P1', 'P2']
+    assert pass_says_nt(rows) == ['P1', 'P2', 'P5']
 
 
 def test_same_note_audits_share_one_bullet():

@@ -127,10 +127,10 @@ NT_HISTORY = r'(?i)\b(first attempt|earlier|previous(?:ly)?|prior|before the ret
 
 
 def pass_says_nt(checks, d=''):
-    """PASS rows whose observed / verify says NOT_TESTED: publish counts the status, so results patch and finalize -Check refuse them.
+    """PASS rows whose observed / verify says NOT_TESTED or that ran differently (notAsWritten): publish counts the status, so results patch and finalize -Check refuse them.
     firstAttempt is left out: adoptRetry (testy.js) stores the retried NOT_TESTED attempt there by design."""
     return [ps(c.get('id')) for c in checks if isinstance(c, dict) and ps(c.get('result')).upper().startswith('PASS')
-            and re.search(r'\bNOT[_ ]TESTED\b', re.sub(NT_HISTORY, '', f"{note_full(d, c, 'observed') if d else ps(c.get('observed'))} {ps(c.get('verify'))}"))]
+            and (ps(c.get('notAsWritten')).strip() or re.search(r'\bNOT[_ ]TESTED\b', re.sub(NT_HISTORY, '', f"{note_full(d, c, 'observed') if d else ps(c.get('observed'))} {ps(c.get('verify'))}")))]
 
 
 # ---- markdown: ConvertTo-QaReportData, Build-QaReportMd
