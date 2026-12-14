@@ -106,6 +106,10 @@ def test_reads_run_on_the_real_document(tmp_path):
         code = f"import json,glob\nf=glob.glob('D:/x/ev/*agents*.json')\nd=json.load(open(f[0],encoding='utf-8'))\n{body}"   # the -Save file found by a glob (faults 2026-12-14)
         hit = gs.py_file_read(code, tmp_path.as_posix(), glob_save.format(code))
         assert (bad in hit['deny']) if bad else hit is None, code
+    (tmp_path / 'other.json').write_text('[{"id": 1}]', encoding='utf-8')
+    for pat in ('*.json', '*'):   # a wide glob, or a file there now: no layout guess
+        code = f"import json,glob\nf=glob.glob('{tmp_path.as_posix()}/{pat}')\nd=json.load(open(f[0],encoding='utf-8'))\nfor a in d: print(a['id'])"
+        assert gs.py_file_read(code, tmp_path.as_posix(), glob_save.format(code)) is None, pat
     (tmp_path / 'sub').mkdir()
     (tmp_path / 'sub' / 'T1-C1_list.json').write_text('{"items": []}', encoding='utf-8')
     code = f"import json;d=json.load(open('{tmp_path.as_posix()}/sub/T1-C1_list.json'))\nprint(d['items'])"

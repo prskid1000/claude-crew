@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-433 helpers · L436-1319 json walk · L1322-1360 edits · L1363-1730 commands · L1732-1783 agent id ·
-  L1785-1835 reads · L1837-2404 base tools"""
+Sections: L29-433 helpers · L436-1323 json walk · L1326-1364 edits · L1367-1734 commands · L1736-1787 agent id ·
+  L1789-1839 reads · L1841-2408 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1143,8 +1143,12 @@ def py_save_open(code, raw, at, dir_=''):
     names = {re.sub(r'\.json$', '', _leaf_name(m.group('s'))) for m in _POKEY_SAVE.finditer(raw[:at])} if raw and at and at > 0 else set()
     m = re.search(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n]+)\1', code) if names else None
     g = _PY_GLOB.search(code) if names and not m and len(re.findall(r'\bglob\(', code)) == 1 else None   # v = glob.glob('<dir>/*<name>*.json'); open(v[0]) (faults 2026-12-14)
+    gp = g.group('p') if g else ''
+    leaf = _leaf_name(gp).lower()
     if g and re.fullmatch(r'glob\.glob\([^)]*\)', g.group('e').strip()) and re.search(rf"\bopen\(\s*{re.escape(g.group('v'))}\[\s*(0|-1)\s*\]", code) \
-            and any(fnmatch.fnmatch(n.lower() + '.json', _leaf_name(g.group('p')).lower()) for n in names):
+            and any(n.lower() in leaf and fnmatch.fnmatch(n.lower() + '.json', leaf) for n in names) \
+            and not re.search(r'[*?\[]', re.sub(r'[^\\/]*$', '', gp)) \
+            and not glob.glob(gp if _rooted(gp) or re.match(r'^[A-Za-z]:', gp) or not dir_ else _join_path(dir_, gp)):   # a file there now: no layout guess
         out = code[:g.start('e')] + f'[{_SAVE_LIT!r}]' + code[g.end('e'):]
         out = re.sub(rf"\bopen\(\s*{re.escape(g.group('v'))}\[\s*(0|-1)\s*\]", lambda _m: f'open({_SAVE_LIT!r}', out)
         return out, _save_doc(), g.group('p')

@@ -175,7 +175,7 @@ def beat_prompt():
             'line (spawn, resume or message agents, owner asks, decisions, deploy asks); no live run or agent left: stop this heartbeat. '
             'Reply accounts for EVERY ACT and WATCH line, grouped, plain words: done (what) / held (why, until when) / needs you (the question); '
             'a held group unchanged since the last beat = one short line with its count; never paste the stdout '
-            '(detail: the dashboard URL it prints) (bossy E1).')
+            '(detail: the dashboard URL it prints) (bossy E2).')
 
 
 def next_beat(prev, base, act, env_fix, storage, build_fails, agents, live_, running):

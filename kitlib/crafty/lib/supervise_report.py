@@ -379,11 +379,18 @@ def format_supervise_out(d, shown, path=''):
     o = s_(config.setting('supervise.output', 'html')).strip().lower() if path else 'chat'
     o = o if o in ('chat', 'both') else 'html'
     out = format_report(shown) if o != 'html' else []
+    flags = d.get('flags') or []
+    acts = [f for f in flags if f.get('level') == 'ACT']
+    ws = [f for f in flags if f.get('level') == 'WATCH']
+    kinds = {}   # the groups the beat's reply must account for (a missing one shows), on every output route
+    for f in acts + ws:
+        k = f"{f.get('level')} {s_(flag_cells(f)['kind'])}".strip()
+        kinds[k] = kinds.get(k, 0) + 1
+    acc = [f"ACCOUNT FOR · {len(kinds)} group(s): {', '.join(f'{k} x{n}' for k, n in kinds.items())}"] if kinds else []
     if o == 'chat':
-        return out
+        return out + acc
     dl = _opt('bossy.lib.supervise_resources', 'dash_link')   # _kit gap: Get-KitDashLink (the served dashboard): none -> ''
     lk = lambda f: s_(dl(f)) if dl else ''
-    flags = d.get('flags') or []
     out.append(f"report: {lk(path)} (updated {_dt(d.get('at')).strftime('%H:%M')}) · detail: {lk('supervise-report.json')}")
     one = lambda v: re.sub(r'\s+', ' ', s_(v)).strip()
 
@@ -391,13 +398,11 @@ def format_supervise_out(d, shown, path=''):
         c = flag_cells(f)
         act = f' -> {one(c["action"])}' if s_(c['action']).strip() else ''
         return f"{s_(f.get('level'))} · {' · '.join(one(x) for x in (c['kind'], c['who'], c['problem']) if s_(x).strip())}{act}"
-    acts = [f for f in flags if f.get('level') == 'ACT']
-    ws = [f for f in flags if f.get('level') == 'WATCH']
     fx = [re.sub(r'^auto-fixed:\s*', '', s_(f.get('what')), flags=re.I) for f in flags if f.get('level') == 'INFO' and s_(f.get('what')).lower().startswith('auto-fixed:')]
     with contextlib.suppress(Exception):
-        param_obs('supervise.briefLines', 2 + int(bool(fx)) + len(acts) + len(ws))   # the lines this brief needs uncut
+        param_obs('supervise.briefLines', 2 + len(acc) + int(bool(fx)) + len(acts) + len(ws))   # the lines this brief needs uncut
     out += [ln(f) for f in acts]
-    room = int(pnum('supervise.briefLines')) - 2 - int(bool(fx)) - len(acts)
+    room = int(pnum('supervise.briefLines')) - 2 - len(acc) - int(bool(fx)) - len(acts)
     if len(ws) <= room:
         out += [ln(f) for f in ws]
     else:
@@ -418,12 +423,7 @@ def format_supervise_out(d, shown, path=''):
     if fx:
         out.append(f"FIXED · {' · '.join(fx)}")
     out += [f"INFO · {s_(f.get('what'))} -> {s_(f.get('action'))}" for f in flags if s_(f.get('kind')).lower() == 'model override']
-    if acts or ws:   # the groups the beat's reply must account for (a missing one shows)
-        kinds = {}
-        for f in acts + ws:
-            k = f"{f.get('level')} {s_(flag_cells(f)['kind'])}".strip()
-            kinds[k] = kinds.get(k, 0) + 1
-        out.append(f"ACCOUNT FOR · {len(kinds)} group(s): {', '.join(f'{k} x{n}' for k, n in kinds.items())}")
+    out += acc
     out.append(f"{sum(r.get('state') != 'FINISHED' for r in d.get('rows') or [])} agent(s) active · {len(acts)} ACT · {len(ws)} WATCH")
     return out
 

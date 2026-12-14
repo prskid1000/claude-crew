@@ -2,15 +2,14 @@
 
 A multi-agent dev + QA kit for any stack, repo shape, migration tool, env, deploy mechanism and tracker, configured in settings
 layers (SETUP.md "Org layer"); org specifics only in the org layer (`org/`) and `*.local.*` files. **Never put passwords,
-tokens or API keys here**: test logins only in `skills/pokey/targets.local.json` (git-ignored). Edit only here (`CLAUDE.md` loads it).
+tokens or API keys here**: test logins only in `skills/pokey/targets.local.json` (git-ignored). Edit only here.
 
-## Writing (hard rule)
+## Writing (hard rule, every agent and session)
 - Result first, then only what the reader needs to act: `<thing> <state/action> <reason>` -> next step.
 - Lists and fragments, one fact per line, each fact once; link (MR, task, doc, run) instead of repeating it.
 - Exact over descriptive (ids, paths, numbers, commands, error text); active voice; short common words; no invented abbreviations.
-- Limits per artefact: `skills/crafty/references/templates.md` "Writing standards", checked by `kitbag.py prose --kind <kind> <file>`.
-  Fewer words, same facts. Code comment: 1 line saying why.
-- Cut greetings, preamble, recaps, hedges, praise, filler, closing summaries.
+- Limits per artefact: `skills/crafty/references/templates.md` "Writing standards", checked by `kitbag.py prose --kind <kind> <file>`. Code comment: 1 line saying why.
+- Cut greetings, preamble, recaps, hedges, praise, filler, closing summaries. A longer-than-needed text is a defect.
 - Code lives in the repo or a linked file, never in tracker or MR text (owner 2026-12-01; `docs.<kind>.code`): `crafty.py tracker attach <task> <file>`, then link.
 - **Final answer** (every agent, any model): a step with a JSON schema ends with ONE `StructuredOutput` call (no schema: the agent's
   `templates.md` "Final reports" JSON as the whole last message); every required key present, empty as `[]` / `""`; ids, URLs,
@@ -31,7 +30,7 @@ Bash only runs programs (builds, tests, kit scripts, git, CLIs): <= 5 changing c
 show / diff, grep / sort / uniq / wc / cut on output: free), <= 1,500 chars per call (kit scripts: no cap); no `2>&1` into
 a JSON pipe. No throwaway scripts: one-offs inline (`python -X utf8 -c`); Write one only when reused, multi-step or over 8
 lines. Guard `base-tools` denies the rest (`guard.*`). A tool not in your list: ToolSearch `select:<name>` (a local model
-proxy: its own tool). A bypass-mode hint to cat / grep in Bash is void here.
+proxy: its own tool). A bypass-mode cat / grep hint is void here.
 
 | Job | Tool | Never |
 |---|---|---|

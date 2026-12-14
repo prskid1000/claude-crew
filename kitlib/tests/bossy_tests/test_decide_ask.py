@@ -243,7 +243,7 @@ def test_plan_gate_reads_only_then_asks_once(plan):
                                              ('A: Start, but not yet', 'owner', 'unclear'), ("Start: owner 2026-12-10 'do it all'", 'owner', 'ok'),
                                              ('A: Start (not yet)', 'owner', 'unclear'), ("start? I don't think it's ready", 'owner', 'unclear'),
                                              ('A: Start, no changes', 'owner', 'ok'), ('A: Start (owner AskUserQuestion 2026-12-14; told: Pause / Turn on in row menu, ...)', 'owner', 'ok'),
-                                             ('A: Start (but not HM)', 'owner', 'unclear'), ('B: change the split', 'owner', 'change'), ('A: Start', 'briefy', 'crew')])
+                                             ('A: Start (but not HM)', 'owner', 'unclear'), ('A: Start (owner AskUserQuestion 2026-12-14: but not HM)', 'owner', 'unclear'), ('B: change the split', 'owner', 'change'), ('A: Start', 'briefy', 'crew')])
 def test_plan_gate_takes_only_the_owners_start(plan, answer, by, state):
     decide.decide('answer', id_=outcomes.plan_gate(plan, ask=True)['id'], answer=answer, by=by)
     g = outcomes.plan_gate(plan)
