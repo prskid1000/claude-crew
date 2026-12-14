@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-136 helpers · L139-222 ask · L225-268 list · L271-339 answer · L342-365 wait · L368-525 record · L528-654 check ·
-  L657-707 verb"""
+Sections: L22-136 helpers · L139-222 ask · L225-268 list · L271-339 answer · L342-365 wait · L368-525 record · L528-653 check ·
+  L656-706 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -532,6 +532,8 @@ def _check(d, a, crew):
             print(f"NO-WORD id {a['id']}: {got[1]}")
             return 1
         a = {**a, 'id': got[0]}
+    if a['id'] and [g.lower() for g in config.split_list([a['gate']])] == ['scope'] and ((src := _get(d, a['id'])) or {}).get('scopeId') and src.get('gate') != 'scope':
+        a = {**a, 'id': src['scopeId']}   # an owner's answer under another gate (dec-today-2): the scope record its decide answer linked is the word
     i, mrs_in, commit, agent = a['id'], a['mrs'], a['commit'], a['agent']
     if not (i or (a['gate'] and (a['item'] or mrs_in))):
         print('usage: decide check (-Id <id> [-Item <env|task|mr>,..] [-Gate <g>,..] | -Gate <gate> (-Item <env|task> | -Mrs <refs>)) [-Commit] [-MaxHours 12] [-Use -Agent <id>]   (with -Id a non-gate -Gate such as ask is ignored)')
@@ -578,9 +580,6 @@ def _check(d, a, crew):
                 (util.has(rec.get('gate'), gates) if len(gates) > 1 else (not rec.get('gate') or not kit_ask or str(rec.get('gate')).lower() == gates[0].lower()))
         else:
             gate_ok = util.has(rec.get('gate'), gates)
-        if not gate_ok and [g.lower() for g in gates] == ['scope'] and rec.get('gate') != 'scope' and (not i or str(rec.get('id') or '').lower() == i.lower()) \
-                and re.search(r'(?i)\b(scope|area|outside)\b', str(rec.get('question') or '')):
-            gate_ok = True   # an owner's answer to a question about the scope under another gate (dec-today-2); a rule / crew answer is refused below
         if gate_ok and rec.get('gate') == 'scope' and not (item_ok and mr_ok) and (items or want_mrs):
             item_ok = mr_ok = same_item(rec)
         return gate_ok and item_ok and mr_ok

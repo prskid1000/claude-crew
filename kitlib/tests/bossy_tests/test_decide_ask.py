@@ -243,7 +243,7 @@ def test_plan_gate_reads_only_then_asks_once(plan):
                                              ('A: Start, but not yet', 'owner', 'unclear'), ("Start: owner 2026-12-10 'do it all'", 'owner', 'ok'),
                                              ('A: Start (not yet)', 'owner', 'unclear'), ("start? I don't think it's ready", 'owner', 'unclear'),
                                              ('A: Start, no changes', 'owner', 'ok'), ('A: Start (owner AskUserQuestion 2026-12-14; told: Pause / Turn on in row menu, ...)', 'owner', 'ok'),
-                                             ('A: Start (but not HM)', 'owner', 'unclear'), ('A: Start (owner AskUserQuestion 2026-12-14: but not HM)', 'owner', 'unclear'), ('A: yes, start once the T9 merge lands, after lunch', 'owner', 'ok'), ('A: yes, start after the freeze', 'owner', 'ok'), ('B: change the split', 'owner', 'change'),('A: Start', 'briefy', 'crew')])
+                                             ('A: Start (but not HM)', 'owner', 'unclear'), ('A: Start (owner AskUserQuestion 2026-12-14: but not HM)', 'owner', 'unclear'), ('A: yes, start once the T9 merge lands, after lunch', 'owner', 'ok'), ('A: yes, start after the freeze', 'owner', 'ok'), ('A: only after I approve the contracts', 'owner', 'unclear'), ('A: show me the contracts first', 'owner', 'unclear'), ('A: Start until I say so', 'owner', 'unclear'), ('B: change the split', 'owner', 'change'),('A: Start', 'briefy', 'crew')])
 def test_plan_gate_takes_only_the_owners_start(plan, answer, by, state):
     decide.decide('answer', id_=outcomes.plan_gate(plan, ask=True)['id'], answer=answer, by=by)
     g = outcomes.plan_gate(plan)
@@ -296,11 +296,17 @@ def test_scope_word_counts_for_task_branch_and_mr(scope_rec, capsys):
     assert [chk(a, item='f/T-7-fix-x'), chk(a, mrs=['svc!12']), chk(a, item='https://h/g/svc/-/merge_requests/12')] == [0, 0, 0]
     assert [chk(a, item='f/T-8-other'), chk(a, mrs=['svc!13']), chk(a, item='T-8')] == [1, 1, 1]
     assert [chk(b, item='T-8'), chk(b, item='f/T-8-other'), chk(b, item='T-7')] == [0, 0, 1]
-    def other(q, by):   # a scope question under another gate
-        decide.decide('record', gate='other', item='T-7', question=q, answer='yes', source='chat', by=by, no_publish=True)
-        return re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
-    ids = [other('Allow the files outside the area?', 'owner'), other('Merge now?', 'owner')]
-    assert [chk(i, item='T-7') for i in ids] == [0, 1]   # only an answer to a scope question counts
+    def other(ans, **k):   # an owner answer under another gate (dec-today-2): its scopeId links the scope word; a bare yes / no under that gate is none
+        decide.decide('record', gate='other', item='T-7', question='Allow the files outside the area?', answer=ans, source='chat', no_publish=True)
+        i = re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
+        if k:
+            from _kit import jsonio, paths
+            import os.path as osp
+            f = osp.join(paths.kit_path('decisions'), i + '.json')
+            jsonio.write_state(f, {**jsonio.read_json(f), **k}, 2)
+        return i
+    linked, bare, no = other('A: allow', scopeId=a), other('yes'), other('No')
+    assert [chk(linked, item='T-7'), chk(bare, item='T-7'), chk(no, item='T-7')] == [0, 1, 1]
 
 
 @pytest.mark.parametrize('answer,linked', [('A: {did} (owner scope word)', True), ('A', True), ('B', False)])
