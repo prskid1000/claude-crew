@@ -58,6 +58,13 @@ def test_unchanged_image_one_more_look_with_limit(tmp_path, monkeypatch):
     shot.write_bytes(b'png2')
     guard_client.os.utime(shot, (1, 1))   # a new capture under the same name: a new image
     assert guard_client.read_rule({'file_path': str(shot)}, 'w1') is None
+    shot2 = tmp_path / 's2.png'
+    shot2.write_bytes(b'png')
+    view = tmp_path / 'cache' / 'shot-view' / (guard_client.hashlib.sha1(guard_client.osp.abspath(shot2).lower().encode('utf-8')).hexdigest()[:10] + '-s2.jpg')
+    view.parent.mkdir(parents=True)
+    view.write_bytes(b'jpg')   # its smaller copy exists: the Read runs on it, no deny
+    assert str(view) in guard_client.read_rule({'file_path': str(shot2)}, 'w1')
+    assert guard_client.REWRITE == {'file_path': str(view)}
 
 
 def test_whole_read_of_a_mapped_doc_hints_ranges(tmp_path, monkeypatch):
