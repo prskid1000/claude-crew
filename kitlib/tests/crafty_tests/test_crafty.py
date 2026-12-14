@@ -663,5 +663,5 @@ def test_java_inc_conf_reads_the_repo_entry_not_the_slot_folder(tmp_path):
 def test_reactor_between_keeps_a_changed_module_whatever_its_slashes():
     """A module named by a layer's changed files (backslash dir) still joins the reactor beside the walk's mixed-slash dir."""
     from crafty.lib import container_tests as ct
-    need = {'core': {'dir': 'C:\\wt\\common/core', 'deps': []}, 'api': {'dir': 'C:\\wt\\api', 'deps': ['g|core']}}
-    assert sorted(ct.reactor_between(need, {'core': {'dir': 'C:\\wt\\common\\core'}})) == ['api', 'core']
+    need = {'core': {'dir': osp.join('wt', 'common/core'), 'deps': []}, 'api': {'dir': osp.join('wt', 'api'), 'deps': ['g|core']}}
+    assert sorted(ct.reactor_between(need, {'core': {'dir': osp.join('wt', 'common', 'core')}})) == ['api', 'core']
