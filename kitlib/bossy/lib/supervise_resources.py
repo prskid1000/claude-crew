@@ -10,8 +10,8 @@ Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html t
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
 Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1078 supervise · L1081-1510 shells ·
-  L1513-2570 page · L2573-2676 release · L2679-2718 lines · L2721-2888 cleanup · L2891-3013 launch · L3016-3288 pause ·
-  L3291-3330 origin · L3333-3636 page assets
+  L1513-2570 page · L2573-2676 release · L2679-2718 lines · L2721-2888 cleanup · L2891-3013 launch · L3016-3290 pause ·
+  L3293-3332 origin · L3335-3638 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -3069,6 +3069,8 @@ def start_pause(run='', all_=False, reason='owner pause', wait=10.0, status=Fals
         out.append(f'waiting up to {wait} min for each to leave at a checkpoint')
         return out + complete_pause(pf, wait), 0
     supervise_report.background_call(f'pause-finish {osp.splitext(osp.basename(pf))[0]}', kit_cmd_text('orch'), ['pause', '-Finish', pf, '-Wait', f'{wait:g}'])
+    out += [f"STOP THE WORKFLOW: {s.get('run')} ({s.get('runId')}) keeps starting new agents under a pause: stop it now (TaskStop on its workflow task / the Workflow tool's stop for {s.get('runId')}); resume relaunches it"
+            for s in runs if s.get('runId')]   # a pause reaches agents, never the workflow script that spawns them (/testy started new testers under a pause)
     out.append(f'PAUSING: agents stop at their next step boundary (up to {wait:g} min; builds and tests were stopped, a git or MR call finishes first); local env stops after that')
     out.append(f'check: bossy.py pause -Status (says when it is safe to power off); record: {pf}')
     return out, 0
