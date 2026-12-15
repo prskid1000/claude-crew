@@ -44,6 +44,27 @@ def test_api_body_at_file_sends_the_file_text(tmp_path, monkeypatch):
     assert api.api('/x', method='POST', body='@' + (tmp_path / 'b.json').as_posix()) == 0 and seen['body'] == '{"k": 1}'
 
 
+@pytest.mark.parametrize('flag', ['-Path', '-Uri', '-Url', '-Endpoint'])
+def test_api_path_flag_aliases_and_usage_echoes_the_args(flag):
+    """-Uri / -Url / -Endpoint bind to path; without a path the usage stop echoes what it received."""
+    from _kit import cli
+    from pokey.lib.api import api
+    assert cli.parse(api, [flag, '/x', '-Target', 't'], 'api')[1]['path'] == '/x'
+    with pytest.raises(cli.Stop) as e:
+        api(target='stg')
+    assert 'target=stg' in e.value.msg and e.value.code == 2
+
+
+def test_api_keeps_rc_when_the_output_pipe_closes(monkeypatch):
+    """A closed stdout pipe (| head) ends the print loop quietly with the call's rc."""
+    from pokey.lib import api
+    monkeypatch.setattr(api, 'call', lambda *a, **k: (['HTTP 200', 'x'], 0))
+    def broken(*a, **k):
+        raise BrokenPipeError
+    monkeypatch.setattr('builtins.print', broken)
+    assert api.api('/x') == 0
+
+
 def test_deployed_takes_env_and_names_mrs_in_its_usage(capsys):
     """deployed takes -Env as the target; without -Mrs it stops with exit 2 and shows the -Mrs usage."""
     from _kit import cli
