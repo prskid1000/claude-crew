@@ -47,6 +47,7 @@ def test_a_run_record_pairs_with_its_own_self_record_never_a_nearer_other_run(ki
     since = launch.util.now() - launch.datetime.timedelta(days=3650)
     assert launch.stopped_runs_of([rec], [other, own], since, True)[0]['selfFile'] == own['_file']
     assert launch.stopped_runs_of([rec], [other], since, True)[0]['selfFile'] is None
+    assert launch.agent_keys({'agents': ['plain-string-agent', {'id': 'D', 'items': 'A1, A2 (retry)'}]}) == ['d|a1', 'd|a2']   # a resume launch's string agents: skipped, never a crash
 
 
 def test_done_never_closes_the_record_of_another_live_run(kit_env, tmp_path, monkeypatch):

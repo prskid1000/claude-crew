@@ -198,7 +198,7 @@ def run_args(s):
 def agent_keys(a):
     """Extract deduplicated '<id>|<item>' pairs from launched brief items (stripping parenthetical retry suffixes)."""
     out = []
-    for g in [g for g in ((a or {}).get('agents') or [] if isinstance(a, dict) else []) if g]:
+    for g in [g for g in ((a or {}).get('agents') or [] if isinstance(a, dict) else []) if isinstance(g, dict)]:   # a resume launch lists agents as plain strings
         for i in re.split(r',(?![^()]*\))', str(g.get('items') or '')):
             i = re.sub(r'\s+', ' ', re.sub(r'\([^()]*\)', '', i)).strip().lower()
             k = f"{str(g.get('id') or '').lower()}|{i}"

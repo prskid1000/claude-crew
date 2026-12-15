@@ -3291,7 +3291,7 @@ def planned_areas(task_id, since=None, merged=False):
         if since and (_at(pr.get('at')) or MIN) <= (_at(since) or MIN):
             continue
         a = pr.get('args') if isinstance(pr.get('args'), dict) else {}
-        for pa in [x for x in _list(a.get('agents')) if x.get('id') and x.get('items')]:
+        for pa in [x for x in _list(a.get('agents')) if isinstance(x, dict) and x.get('id') and x.get('items')]:
             pid = _s(pa['id'])
             pat = util.norm_task(_s((pr.get('areaTasks') or {}).get(pid)) if isinstance(pr.get('areaTasks'), dict) else '')   # an area subtask: its area counts as planned
             if pat and pat == task_id:

@@ -5,7 +5,7 @@ against the ledger and deduped; compact lines, scrubbed (_kit.log.mask), each fi
 is the P3 API. No model, no network call of its own, prints nothing.
 Usage: python -X utf8 <kit>/kitlib/bossy/lib/practice_capture.py hook < hook input (settings.json UserPromptSubmit); or import
 record_action / tap / poll / read. Exit codes: 0 always (fails open: a fault goes to the kit fault log).
-Sections: L20-59 store · L62-90 owner turns · L93-136 actions · L139-301 world (C3) · L304-343 hook"""
+Sections: L20-59 store · L62-90 owner turns · L93-136 actions · L139-301 world (C3) · L304-344 hook"""
 import json, os, re, sys, time
 import os.path as osp
 
@@ -329,9 +329,10 @@ def unrecorded_line():
     return f'{n} owner messages since the last decision ({last[11:16]} UTC): record each that changes behaviour (decide record -Gate other -Task <id>), or none (-Item none)' if n else ''
 
 
-if __name__ == '__main__' and sys.argv[1:] == ['notice']:   # PreCompact hook: stdout becomes context for the coordinator
+if __name__ == '__main__' and sys.argv[1:] == ['notice']:   # SessionStart hook (startup, compact): one JSON line, its context reaches the coordinator
     try:
-        print(unrecorded_line() or '', end='')
+        nl = unrecorded_line()
+        print(json.dumps({'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': nl}}, ensure_ascii=False) if nl else '', end='')
     except Exception as err:   # noqa: BLE001 (fails open: logged)
         fault(err)
     sys.exit(0)

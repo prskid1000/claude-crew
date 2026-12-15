@@ -432,7 +432,7 @@ def task_claims(run):
     selfs = [x for x in util.read_json_files(paths.kit_path('launches'), 'self-*.json') if not x.get('completed') and x.get('run') in runs]
     for b in act:
         txt = [str(b.get('items') or '')] + [str(g.get('items') or '') for x in selfs if x.get('run') == b['run'] for g in ((x.get('args') or {}).get('agents') or [])
-                                              if g and str(g.get('id')) == b.get('agent')]
+                                              if isinstance(g, dict) and str(g.get('id')) == b.get('agent')]
         for t in util.item_tasks(' '.join(txt)):
             c.setdefault(t, f"run {b['run']} (agent {b.get('agent')}, beat {util.hhmm(b['beat'])})")
     return c

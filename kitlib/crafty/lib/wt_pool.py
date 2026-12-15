@@ -2,8 +2,8 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L17-24 git · L27-76 slots · L79-118 worktrees · L121-436 lanes · L439-643 names · L646-715 helpers ·
-  L718-1107 branches · L1110-1140 sweep · L1143-1272 pool · L1275-1635 lease · L1638-1764 release · L1767-2005 sync ·
-  L2008-2121 pool verb · L2124-2356 sweep verb · L2359-2412 progress
+  L718-1108 branches · L1111-1141 sweep · L1144-1273 pool · L1276-1636 lease · L1639-1765 release · L1768-2006 sync ·
+  L2009-2122 pool verb · L2125-2357 sweep verb · L2360-2413 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
@@ -883,8 +883,9 @@ def add_wt_root(rt):
     if r.code or not r.out.strip():
         return
     outer, full = _full(r.out.strip()), _full(rt)
-    if full.lower().startswith(outer.lower()) and len(full) > len(outer):
-        _exclude_add(git(outer, 'rev-parse', '--path-format=absolute', '--git-common-dir').out.strip(), ['/' + full[len(outer):].lstrip('\\/').replace('\\', '/') + '/'])
+    rel = full[len(outer):].lstrip('\\/').replace('\\', '/')
+    if full.lower().startswith(outer.lower()) and rel and git(outer, 'check-ignore', '-q', rel + '/').code:   # already ignored (a test root under .runtime/): no exclude line
+        _exclude_add(git(outer, 'rev-parse', '--path-format=absolute', '--git-common-dir').out.strip(), ['/' + rel + '/'])
 
 
 def resolve_wt_repo(rr):

@@ -375,6 +375,27 @@ def test_recover_worktree_push_state_and_slow_status(tmp_path, mods, monkeypatch
         pt.cmd_recover(kit, fix)
     assert not (tmp_path / 'kit' / 'same.md').exists() and (tmp_path / 'kit' / 'diff.md').exists()
     assert [r[1] for r in rows if r[1] in ('RECOVER-STRAY', 'RECOVER-DIRTY')] == ['RECOVER-STRAY', 'RECOVER-DIRTY'] and '1 uncommitted' in [r for r in rows if r[1] == 'RECOVER-DIRTY'][0][3]
+    bd = tmp_path / 'none' / 'board'   # a stale board entry is marked left; its .json.cx context sidecar is no entry: never listed or rewritten
+    bd.mkdir(parents=True)
+    (bd / 'a.json').write_text('{"agent": "a", "run": "r", "beat": "2000-01-01T00:00:00+00:00"}')
+    (bd / 'a.json.cx').write_text('{"cx": {}}')
+    rows[:] = []
+    pt.cmd_recover(kit, True)
+    assert [(r[0], r[2]) for r in rows if r[1] == 'RECOVER-BOARD'] == [('FIX', 'a.json')] and (bd / 'a.json.cx').read_text() == '{"cx": {}}'
+
+
+def test_config_tracker_type_names_a_vendor(tmp_path, mods, monkeypatch):
+    """audit config: tracker.type is valid when tracker.init loads it (an alias or kitlib/_kit/vendors/tracker_<name>.py), else CONFIG-VALUE."""
+    _, pt = mods
+    rows = []
+    monkeypatch.setattr(pt, 'out', lambda *a: rows.append(a))
+    monkeypatch.delenv('KIT_TRACKER_TYPE', raising=False)
+    bad = {}
+    for tt in ('clickup', 'github', 'nosuch'):
+        rows[:] = []
+        pt.config_rules(pt.KIT_DIR, {'tracker': {'type': tt, 'repo': 'o/n'}, 'gitHostType': 'gitlab', 'orgTerms': ['x']})
+        bad[tt] = [r[3] for r in rows if r[2] == 'kit.local.json tracker.type']
+    assert not bad['clickup'] and not bad['github'] and 'clickup' in bad['nosuch'][0]
 
 
 def test_org_repo_names_are_org_terms(mods):

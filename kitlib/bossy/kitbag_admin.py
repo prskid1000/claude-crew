@@ -332,8 +332,8 @@ def config_rules(kit, c):
         out('ASK', 'CONFIG-NEED', 'kit.local.json gitHostType', 'git host unknown (no gitHostType, gitHost or repos[].checkout origin): gitlab / github / bitbucket / gitea / azure / command')
     tt =(os.environ.get('KIT_TRACKER_TYPE') or get(c, 'tracker.type') or 'none').lower()
     tn = ((manifest(kit).get('adapters') or {}).get('tracker') or {}).get('names', 'none').split()
-    for f in glob.glob(osp.join(kit, 'kitlib', '*', 'adapters', '*')):   # vendor adapters add their names (adapter:tracker/<name>)
-        tn += re.findall(r'adapter:tracker/([\w-]+)', read(f))
+    from _kit.tracker import VENDOR_OF   # tracker.init's names: its aliases + one kitlib/_kit/vendors/tracker_<name>.py each
+    tn += list(VENDOR_OF) + [osp.basename(f)[8:-3] for f in glob.glob(osp.join(kit, 'kitlib', '_kit', 'vendors', 'tracker_*.py'))]
     if tt not in tn:
         out('ACT', 'CONFIG-VALUE', 'kit.local.json tracker.type', 'not one of ' + ' / '.join(tn))
     if tt in ('github', 'gitlab') and not get(c, 'tracker.repo'):
@@ -605,7 +605,7 @@ def cmd_recover(kit, fix):
             out('WARN', 'RECOVER-LAUNCH', r.get('runId', f), f'workflow launch with no completion, {age:.0f} h old ({osp.basename(str(r.get("script", "")))})',
              'still running in a live session? leave it; dead -> resume (bossy E3) or bossy.py launch -Done -RunId <id>')
     bd = kit_path('board', kit=kit)
-    for f in sorted(os.listdir(bd)) if osp.isdir(bd) else []:
+    for f in sorted(x for x in os.listdir(bd) if x.endswith('.json')) if osp.isdir(bd) else []:   # entries only: .json.cx context sidecars sit beside them
         p = osp.join(bd, f)
         e, err = load_json(p)
         if err or not isinstance(e, dict):
