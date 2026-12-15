@@ -45,24 +45,34 @@ def test_api_body_at_file_sends_the_file_text(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize('flag', ['-Path', '-Uri', '-Url', '-Endpoint'])
-def test_api_path_flag_aliases_and_usage_echoes_the_args(flag):
-    """-Uri / -Url / -Endpoint bind to path; without a path the usage stop echoes what it received."""
+def test_api_path_flag_aliases_bind_to_path(flag):
+    """-Uri / -Url / -Endpoint bind to path."""
     from _kit import cli
     from pokey.lib.api import api
     assert cli.parse(api, [flag, '/x', '-Target', 't'], 'api')[1]['path'] == '/x'
+
+
+def test_api_usage_echoes_the_args_it_received():
+    """Without a path the usage stop echoes the args (a body only by size) with exit 2."""
+    from _kit import cli
+    from pokey.lib.api import api
     with pytest.raises(cli.Stop) as e:
-        api(target='stg')
-    assert 'target=stg' in e.value.msg and e.value.code == 2
+        api(target='stg', body='{"password":"s3cret"}')
+    assert 'target=stg' in e.value.msg and 'body=<21 chars>' in e.value.msg and 's3cret' not in e.value.msg and e.value.code == 2
 
 
-def test_api_keeps_rc_when_the_output_pipe_closes(monkeypatch):
-    """A closed stdout pipe (| head) ends the print loop quietly with the call's rc."""
+@pytest.mark.parametrize('err', [BrokenPipeError(), OSError(22, 'Invalid argument')])
+def test_api_keeps_rc_when_the_output_pipe_closes(monkeypatch, err):
+    """A closed stdout pipe (| head; Windows: OSError 22) ends the print loop through cli.pipe_closed with the call's rc."""
+    from _kit import cli
     from pokey.lib import api
     monkeypatch.setattr(api, 'call', lambda *a, **k: (['HTTP 200', 'x'], 0))
+    seen = []
+    monkeypatch.setattr(cli, 'pipe_closed', lambda e: seen.append(e) or True)
     def broken(*a, **k):
-        raise BrokenPipeError
+        raise err
     monkeypatch.setattr('builtins.print', broken)
-    assert api.api('/x') == 0
+    assert api.api('/x') == 0 and seen == [err]
 
 
 def test_deployed_takes_env_and_names_mrs_in_its_usage(capsys):

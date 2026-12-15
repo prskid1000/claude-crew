@@ -1,7 +1,7 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L15-90 auth · L93-441 call · L444-480 verb"""
+Sections: L15-90 auth · L93-441 call · L444-481 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import log, paths
@@ -447,7 +447,7 @@ def api(path: str = '', path_after_method: str = '', *, method='GET', body='', t
     """Run `api` CLI verb: print 'HTTP <status>' and response body; exit 1 on HTTP >= 400 or error, 2 on NO-USER."""
     from _kit import cli, params
     if not path:   # the usage with a -Path example, not a bare 'missing -Path' (retro digests: 92 hits)
-        got = ' '.join(f'{k}={str(v)[:40]}' for k, v in (('method', method), ('target', target), ('as', as_), ('body', body), ('save', save)) if v and v != 'GET')
+        got = ' '.join(f'{k}={str(v)[:40]}' for k, v in (('method', method), ('target', target), ('as', as_), ('save', save)) if v and v != 'GET') + (f' body=<{len(body)} chars>' if body else '')
         cli.stop("usage: pokey.py api -Target <t> -As <user> -Method <M> -Path '/...' (or api <M> '/...'; -Uri / -Url / -Endpoint = -Path) [-Body <json | @file>] "
                  "[-ContentType <type>] [-Tenant <t>] [-Save <name | full path> -OutDir <abs dir>] [-TimeoutSec <s>] [-Anonymous]"
                  + (f"; received without a path: {got}" if got else ''))
@@ -469,8 +469,9 @@ def api(path: str = '', path_after_method: str = '', *, method='GET', body='', t
     try:
         for x in lines:
             print(x)
-    except BrokenPipeError:   # output piped to head: stop printing, keep rc and the record below
-        pass
+    except OSError as e:   # output piped to head: stop printing, keep rc and the record below
+        if not cli.pipe_closed(e):
+            raise
     if not rc and method.upper() not in ('GET', 'HEAD'):   # the practice ledger (plan P1 C2): API writes, path without its query
         from bossy.lib.practice_capture import record_action
         record_action('api', [], m=method.upper(), p=path.split('?')[0][:120], t=target)
