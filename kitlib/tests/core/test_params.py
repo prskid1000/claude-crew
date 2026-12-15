@@ -224,10 +224,13 @@ def test_disk_verdict_trend():
         return storage.disk_verdict([{'t': 1000 + i * step, 'free': f, 'size': size} for i, f in enumerate(frees)], c, 0.1)
     spike = [700.0] * 8 + [662.0, 644.0]                  # one 56 GB jump on a roomy drive, 10 scans
     assert run(spike, 950)['level'] == 'OK'
-    assert run([700.0] * 5 + [644.0, 700.0, 702.0, 701.0, 700.0], 950)['rate'] == 0   # growth then shrink
+    assert run([90.0] * 9 + [60.0], 300)['level'] == 'OK'                               # one-step burst, tight drive: median step 0
+    assert run([60, 54, 48, 42, 36, 30, 24, 40], 300)['rate'] == 0                      # fill then cleanup: rebound cancels it
     assert run([200 - 2 * i for i in range(11)], 700)['level'] == 'OK'                  # roomy: 10 min of fill is not a trend
     assert run([40 - 2 * i for i in range(11)], 300)['anomaly']                         # tight drive, steady fill
-    assert run([40, 30, 20], 300)['rate'] == 0                                          # under trendScans samples
+    assert run([60, 50, 40], 300, 200)['rate'] == 0                                     # 400 s span but under trendScans samples
+    assert run([60.0 - 8 * i for i in range(5)], 300, 231)['rescue']                    # steady fill at the real 231 s beat gap
+    assert run([400.0 - 2 * i for i in range(36)], 950)['anomaly']                      # roomy drive, 35 min sustained fill
 
 
 def test_log_trim_and_wake(pk, monkeypatch):

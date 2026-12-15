@@ -4,7 +4,7 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L22-50 helpers · L53-661 storage · L664-720 verb · L723-853 orphans · L856-909 starts · L912-1091 logs
+Sections: L22-50 helpers · L53-663 storage · L666-722 verb · L725-855 orphans · L858-911 starts · L914-1093 logs
 """
 import ctypes, datetime, json, os, re, subprocess, threading, time
 import os.path as osp
@@ -196,6 +196,8 @@ def disk_verdict(xs, c, normal=0.1, kit=True, beat_sec=840):
 
     def rt(s, need):
         ws = [x for x in xs if x['t'] >= cur['t'] - s]
+        if len(ws) < need:   # sparse beats: the last `need` samples, at most 2 windows back
+            ws = [x for x in xs[-need:] if x['t'] >= cur['t'] - 2 * s]
         w = ws[0]
         hrs = (cur['t'] - w['t']) / 3600
         if len(ws) < need or hrs < s / 3600 * 0.5:
