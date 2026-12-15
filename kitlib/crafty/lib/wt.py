@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L24-81 helpers · L84-124 deps · L127-455 verb · L458-570 remove
+Sections: L24-81 helpers · L84-124 deps · L127-461 verb · L464-576 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -212,6 +212,9 @@ def _new(o):
         print(x)
 
 
+SYNC_MAX_COMMITS = 300
+
+
 def _sync(o):
     d = resolve_wt(o.dir)
     P.assert_slot_own(d, o.agent, 'wt sync')
@@ -236,6 +239,9 @@ def _sync(o):
         if sk:
             print(sk)
             return
+    n = _out(git(d, 'rev-list', '--count', f'origin/{t}..HEAD'))   # a wrong target or a branch cut from another line replays thousands of commits
+    if n.isdigit() and int(n) > SYNC_MAX_COMMITS:
+        raise WtError(f'wt sync refused: {n} commits of {d} are not on origin/{t} (max {SYNC_MAX_COMMITS}): check the target (git -C {d} log --oneline origin/{t}..HEAD), fix it with wt lease -Target, or git rebase it by hand')
     r = git(d, 'rebase', f'origin/{t}')
     _echo(r)
     why = P.sync_generated(d, t, head0, o.mrs or '') if r.code else ''   # '' (no regenerate) is still a conflict

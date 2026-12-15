@@ -104,7 +104,7 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='
     keys = {i: set(st[i]) for i in set_ids} | {str(c['id']): set(c) for c in add}   # only the fields this patch writes
     own = [x for x in pr if any(f'checks[{i}].{k} ' in x for i, ks in keys.items() for k in ks)]   # '<file> checks[<id>].<field> "...": <n> words (max <m>)'
     gist = lambda t: re.sub(r'\d+', '#', t)   # a doc-level finding by its kind, not its count
-    hint = ('largest:', 'Notes bullets', 'not checked')   # pointers, not findings
+    hint = ('largest:', 'Notes bullets', 'not checked', 'sentence of')   # pointers, not findings
     rest = [x for x in pr if x not in own and not x.startswith(hint)]
     if rest and not p.get('force'):   # a doc-level finding (words, bullets, sentence) this patch brought in refuses too
         write_atomic(f, before)   # the old file as -Check judges it: both halves read the file on disk
@@ -117,6 +117,6 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='
         own += [x for x in rest if gist(x) not in was]
     if own and not p.get('force'):   # one verdict with finalize -Check -FixNames (prose_findings): the patch refuses what it brings in
         write_atomic(f, before)
-        raise RuntimeError(f"results patch refused: over the prose limits (templates.md \"Writing standards\": {prose_caps()}): {'; '.join(own)}; nothing written; shorten the fields named above, then patch again (the same patch is the check)")
+        raise RuntimeError(f"results patch refused: over the prose limits (templates.md \"Writing standards\": {prose_caps()}): {'; '.join(own + [x for x in pr if x.startswith('sentence of')])}; nothing written; shorten the fields named above, then patch again (the same patch is the check)")
     return '\n'.join([f"patched {code}: {len(set_ids)} changed, {len(add)} added, {len(r.get('checks') or [])} checks"] + kept
                      + ([f'LIMITS {prose_caps()}'] if pr else []) + [f'PROSE {x} (finalize refuses it: fix it now)' for x in pr] + [f'{x} (on -Check -FixNames)' for x in fits])

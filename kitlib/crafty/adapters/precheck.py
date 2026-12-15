@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-369 rules · L372-557 diff checks · L560-793 context · L796-868 verb · L871-1067 selftest · L1070-1189 areas"""
+Sections: L38-369 rules · L372-557 diff checks · L560-793 context · L796-870 verb · L873-1069 selftest · L1072-1191 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -846,7 +846,9 @@ def precheck_cmd(argv):
         print(f'precheck {tid}: no MR (pass --mr, --dir with an open MR, or --spec mr.json)', file=sys.stderr)
         return 2
     for ref, title, body, gdir, base, head, branch, pipe, state, *_ in todo:
-        c = context(tid, title, body.replace('\r\n', '\n'), gdir, base, head, ref, branch)
+        sub = DT.task_of_branch(branch)   # a parent task id with an MR of its subtask: TITLE, key and PROOF read the subtask the branch names
+        sub = sub if tid and sub and sub != tid and sub in (DT.read_tracking().get('tasks') or {}) else tid
+        c = context(sub, title, body.replace('\r\n', '\n'), gdir, base, head, ref, branch)
         c.update(pipeline=pipe, ref=ref, state=state)
         if kind:
             c.update(kind=kind, diff=diff_u0(gdir, f'{base}...{head}') if gdir and base and head else '')
