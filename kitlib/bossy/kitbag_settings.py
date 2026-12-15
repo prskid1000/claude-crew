@@ -30,9 +30,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L49-411 catalog · L414-522 audit · L525-649 features · L652-718 naming · L721-875 noread ·
-  L878-1051 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1054-1084 drift · L1087-1245 rows ·
-  L1248-1314 check · L1317-1474 write · L1477-1788 edits
+Sections: L49-416 catalog · L419-527 audit · L530-654 features · L657-723 naming · L726-880 noread ·
+  L883-1056 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1059-1116 drift · L1119-1277 rows ·
+  L1280-1346 check · L1349-1506 write · L1509-1820 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -242,8 +242,13 @@ def team_problem(key, value, layer, decision):
         return f'{key}: a team setting (team orgOnly): --level org (the org repo), never a personal value'
     if decision or not _team_match(key, fr.get('policy')):
         return ''
-    c = catalog().get(key) or {}
-    team = cfg_at(org, key) if cfg_at(org, key) is not None else c.get('default')
+    cat = catalog()
+    c, me = cat.get(key) or {}, map_entry(key, cat)
+    team = cfg_at(org, key)
+    if team is None:
+        team = _at(cat[me[0]]['default'] or {}, me[1].split('.')) if me else c.get('default')
+    if team is None:   # the team never set it: only an off-ish value loosens it
+        return f'{key}: a personal {json.dumps(value)} turns off a team policy: needs --decision <id> (owner dec-may-personal)' if value in (False, 'off', 'none', 0) else ''
     md = [str(m) for m in c.get('modes') or []]
     looser = (md.index(str(value)) > md.index(str(team))) if str(value) in md and str(team) in md else value != team
     return f'{key}: a personal {json.dumps(value)} loosens the team policy {json.dumps(team)}: needs --decision <id> (owner dec-may-personal; bossy.py decide ask)' if looser else ''
@@ -1057,17 +1062,32 @@ def drift(auto_fix=False):
     against the team's next change: class a -> reset when auto_fix (a learned key's pin: the learner owns it again), class b / c -> ACT
     ask; a team rule broken (orgOnly; teamPolicy looser without a decision in its params-changes line) -> ACT."""
     cat, org, reg = catalog(), org_config(), steps_registry()
-    last, pst = last_changes(), (load_json(live_path('param-state'))[0] or {}).get('byKey') or {}
-    user, out = raw_layer('user'), []
+    pall = load_json(live_path('param-state'))[0] or {}
+    pst, learn_on = pall.get('byKey') or {}, str(cfg_at(resolve_config(config_layers(KIT_DIR)), 'params.learning') or 'on') == 'on'
+    decided, f = {}, live_path('params-changes')   # (key, ctx) -> the value a decision kept (every line, not only the newest)
+    for line in open(f, encoding='utf-8', errors='replace') if osp.isfile(f) else ():
+        e = loads_or_text(line)
+        if isinstance(e, dict) and 'decision ' in str(e.get('why') or ''):
+            decided[(e.get('key'), e.get('ctx'))] = e.get('to')
+    user, mach, out = raw_layer('user'), raw_layer('machine'), []
+    out += [{'level': 'WATCH', 'what': f'SETTINGS RENAMED: the org layer sets {p}, now {n} (readers alias it)', 'action': f'kitbag.py settings set {n} <its value> --level org'}
+            for p, n in renamed_keys().items() if cfg_at(org, p) is not None]
     for layer in ('user', 'machine'):
-        raw = user if layer == 'user' else raw_layer('machine')
+        raw = user if layer == 'user' else mach
         for key in [k for k in cat if cfg_at(raw, k) is not None and cat[k]['owner'] != 'derived']:   # derived: its script writes it
             c, v = cat[key], cfg_at(raw, key)
-            below = next((x for x in ((cfg_at(user, key),) if layer == 'machine' else ()) + (cfg_at(org, key),) if x is not None), None)
-            if below is None:
-                lv = ((pst.get(key) or {}).get('_') or {}).get('value') if c.get('learned') else None
-                below = _num(lv) if lv is not None else c['default']
+            u2, m2 = (_drop(user, key), mach) if layer == 'user' else (user, _drop(mach, key))
+            if c['origin'] == 'step':   # the effective value with and without the personal copy (aliases, byKind too)
+                v, below = (step_resolve(key, reg, m, {'org': org, 'user': u})['value'] for m, u in ((mach, user), (m2, u2)))
+            else:
+                below = next((x for x in (cfg_at(m2, key), cfg_at(u2, key), cfg_at(org, key)) if x is not None), None)
+                if below is None and c.get('learned'):   # per-context learning: never judged here
+                    below = _DIFF if any(k2 != '_' and (e or {}).get('value') is not None for k2, e in (pst.get(key) or {}).items()) \
+                        else _learned_now(key, c['default'], pall, learn_on)[0]
+                below = c['default'] if below is None else below
             cls = (reg.get(key) or {}).get('class') or 'a'
+            if decided.get((key, layer), _DIFF) == cfg_at(raw, key):   # an owner word kept it
+                continue
             if v == below:
                 if auto_fix and cls == 'a':
                     rc, msg, _ = set_setting(key, None, layer=layer, why='supervise: the same value as the team (drift)', via='supervise', reset=True)
@@ -1076,12 +1096,24 @@ def drift(auto_fix=False):
                 out.append({'level': 'ACT' if cls != 'a' else 'WATCH', 'what': f'SETTINGS DRIFT: {key} {json.dumps(v)} in your {layer} layer repeats the team value: a team change will not reach you',
                             'action': f'ask the owner (class {cls}): keep it, or kitbag.py settings reset {key} --level {layer}'})
                 continue
-            why = team_problem(key, v, layer, '')
-            ln = last.get(key) or {}
-            if why and not (ln.get('ctx') == layer and ln.get('to') == v and 'decision ' in str(ln.get('why') or '')):
+            why = team_problem(key, cfg_at(raw, key), layer, '')
+            if why:
                 out.append({'level': 'ACT', 'what': f'SETTINGS OVERRIDE: {why}',
-                            'action': f'bossy.py decide ask (keep the personal value?), then kitbag.py settings set {key} <value> --level {layer} --decision <id>; or settings reset {key} --level {layer}'})
+                            'action': f'kitbag.py settings reset {key} --level {layer} (a team value: set it --level org)' if 'orgOnly' in why else
+                            f'bossy.py decide ask (keep the personal value?), then kitbag.py settings set {key} <value> --level {layer} --decision <id>; or settings reset {key} --level {layer}'})
     return out
+
+
+_DIFF = object()   # equal to no value
+
+
+def _drop(d, key):
+    """A copy of layer d without the dotted key."""
+    d, parts = json.loads(json.dumps(d)), key.split('.')
+    node = _at(d, parts[:-1]) if len(parts) > 1 else d
+    if isinstance(node, dict):
+        node.pop(parts[-1], None)
+    return d
 
 
 # ---- rows: each key's value through the layers, its facets, state, control and save layer (dashboard + settings list)

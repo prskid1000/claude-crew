@@ -1,5 +1,5 @@
 """Settings layers (SETUP.md "Org layer"): caller default < org < user < machine; org _locks win.
-Sections: L13-113 layers · L116-249 read
+Sections: L13-113 layers · L116-258 read
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import functools, os, re, types
 import os.path as osp
@@ -138,6 +138,15 @@ def setting(key, default=None, kit=None):
     v = cfg_at(effective(kit), key)
     if isinstance(default, dict) and isinstance(v, dict):
         return merge_config(default, v)
+    return default if _empty(v) else v
+
+
+def setting_alias(key, old, default=None, kit=None):
+    """key, else its old name (params.registry.json _renamed), per layer org < user < machine: the later layer wins whichever name it sets."""
+    v = None
+    for _, ly in layers(kit):
+        x = cfg_at(ly, key) if cfg_at(ly, key) is not None else cfg_at(ly, old)
+        v = x if x is not None else v
     return default if _empty(v) else v
 
 

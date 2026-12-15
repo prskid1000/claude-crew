@@ -282,6 +282,18 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     assert [h['total'] for h in ds.history('py', {'target': 'env-s', 'kind': 'ssh'})] == [3.2]   # unflagged old ssh samples dropped
 
 
+def test_process_gate_reads_steps_policy_gates_then_old_name(monkeypatch):
+    """steps.policy.gates.<gate> (was process.gates): per layer, a later layer wins whichever name it sets; a set '' passes."""
+    from _kit import config
+    from crafty.lib import process_gates as pg
+    ly = {'org': {'process': {'gates': {'merge': 'builtin:none-such'}}}, 'user': {}, 'machine': {}}
+    monkeypatch.setattr(config, 'layers', lambda kit=None: list(ly.items()))
+    monkeypatch.setattr(pg, 'get_step', lambda *a, **k: 'block')
+    assert pg.process_gate('merge')['how'] == 'builtin:none-such'   # the org's old name still read
+    ly['machine'] = {'steps': {'policy': {'gates': {'merge': ''}}}}
+    assert pg.process_gate('merge') == {'ok': True, 'why': '', 'how': 'none'}
+
+
 def test_wait_backoff_takes_a_datetime_end(monkeypatch):
     """wait_backoff takes the end as a datetime or an epoch float; each sleep stays bounded."""
     import datetime, time

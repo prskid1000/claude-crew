@@ -3,7 +3,7 @@ devtools.py process_gate is the python twin of process_gate. process.gates.<gate
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: crafty gate (keep_free_gb), bossy decide (rec_list, word_block,
 format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-61 steps · L64-255 gate · L258-418 process docs · L421-441 waits · L444-494 api budget · L497-647 deploy words
+Sections: L16-61 steps · L64-256 gate · L259-419 process docs · L422-442 waits · L445-495 api budget · L498-648 deploy words
 """
 import contextlib, datetime as dt, glob, importlib.util, json, os, os.path as osp, re, subprocess, time
 
@@ -220,7 +220,8 @@ def process_gate(gate, payload=None):
 
 def _process_gate_run(gate, payload):
     from _kit import adapters
-    how = str(setting(f'steps.policy.gates.{gate}', '') or setting(f'process.gates.{gate}', '') or '').strip()   # alias: an org layer may keep the old name
+    from _kit.config import setting_alias
+    how = str(setting_alias(f'steps.policy.gates.{gate}', f'process.gates.{gate}', '') or '').strip()   # an org layer may keep the old name
 
     def res(ok, why):
         return {'ok': bool(ok), 'why': str(why or '').strip(), 'how': how or 'none'}

@@ -68,7 +68,7 @@ def test_modes_keep_own_keys_and_gate_on_the_applied_value(modes):
     rc, out = modes.use('tdd')
     assert rc == 0 and _read(modes)['steps']['buildy'] == {'merge': 'auto', 'tests': 'test-first'}, out
     modes.save('mine')
-    modes.use('mine')
+    assert modes.use('mine')[0] and modes.use('mine', decision='d1')[0] == 0   # its personal merge auto loosens the org's: a decision (dec-may-personal)
     modes.delete('mine')   # what a deleted mode wrote is still reset (workModes.applied)
     assert modes.use('autonomous', gates=True)[0] == 0 and not _read(modes).get('steps', {}).get('buildy')
 
@@ -113,10 +113,13 @@ def test_settings_team_rules_and_drift(levels, monkeypatch, tmp_path):
     assert 'dec-may-personal' in st.set_setting('steps.buildy.merge', 'auto', layer='user', via='ui')[1]
     assert st.set_setting('steps.buildy.merge', 'auto', layer='user', decision='d1')[0] == 0 and st.check_value('steps.buildy.merge', 'mr-only', layer='user') == ''
     assert 'orgOnly' in st.check_value('deploy.trigger', 'ask', layer='user') and 'fixed' in st.check_value('ask.waitMinutes', 30, layer='user')
-    assert st.check_value('ask.waitMinutes', 30, via='ui', layer='user') == ''
+    assert st.check_value('ask.waitMinutes', 30, via='ui', layer='user') == '' and st.check_value('commit.precommitStrict.on', True, layer='user') == ''   # stricter: free
     set_json(levels.files['user'], {'steps': {'buildy': {'merge': 'auto', 'local': {'rounds': 2}}, 'policy': {'merge': 'warn'}}})
     out = st.drift(auto_fix=True)
     assert 'rounds' not in json.dumps(_read(levels).get('steps', {}).get('buildy')) and [f['level'] for f in out] == ['ACT', 'INFO', 'ACT'], out   # class a reset; b asked
+    (tmp_path / 'params-changes.jsonl').write_text(''.join(json.dumps({'key': k, 'ctx': 'user', 'to': v, 'why': 'x; decision d1'}) + '\n'
+                                                           for k, v in (('steps.buildy.merge', 'auto'), ('steps.policy.merge', 'warn'))), encoding='utf-8')
+    assert st.drift() == []   # a decision kept both: never asked again
 
 
 def test_machine_level_refuses_other_levels():

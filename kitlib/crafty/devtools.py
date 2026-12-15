@@ -29,9 +29,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L49-92 config · L94-179 run · L182-369 tracker · L372-635 process · L638-708 git host · L711-830 scope · L833-1080 MR ·
-  L1083-1436 merge · L1440-1678 docs · L1681-2032 publish · L2035-2469 testing-doc quality (owner 2026-12-10) ·
-  L2472-2734 artefact verbs · L2737-2749 plugins · L2752-3056 selftest · L3059-3193 CLI
+Sections: L49-92 config · L94-179 run · L182-369 tracker · L372-637 process · L640-710 git host · L713-832 scope · L835-1082 MR ·
+  L1085-1438 merge · L1442-1680 docs · L1683-2034 publish · L2037-2471 testing-doc quality (owner 2026-12-10) ·
+  L2474-2736 artefact verbs · L2739-2751 plugins · L2754-3058 selftest · L3061-3195 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -402,7 +402,9 @@ def _label_alts():
 
 def gate_how(gate):
     """steps.policy.gates.<gate> (alias: the old process.gates.<gate>, an org layer may keep it): '' (unset: pass) | builtin:<name> | a command line."""
-    return str(cfg(f'steps.policy.gates.{gate}', '') or cfg(f'process.gates.{gate}', '') or '').strip()
+    gs = ((CFG.get('steps') if isinstance(CFG.get('steps'), dict) else {}).get('policy') or {}).get('gates')
+    set_new = isinstance(gs, dict) and gs.get(gate) is not None   # a set '' (an unset gate) is no fall-through to the old name
+    return str(cfg(f'steps.policy.gates.{gate}', '') if set_new else cfg(f'process.gates.{gate}', '') or '').strip()
 
 
 BUILTIN_GATES = {}   # adapter kind process-gate: builtin name -> {gate: fn(payload) -> (ok, why)}
