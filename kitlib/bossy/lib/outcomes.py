@@ -2249,7 +2249,7 @@ def item_task_map():
         ba = f.get('args') if f.get('args') else f
         at = f.get('areaTasks') if isinstance(f.get('areaTasks'), dict) else {}   # buildy's per-area subtask
         for ag in _list(ba.get('agents') if isinstance(ba, dict) else None):
-            if not _s(ag.get('id')):
+            if not isinstance(ag, dict) or not _s(ag.get('id')):   # a launch file may list agents as plain strings
                 continue
             ts, sub = agent_tasks(ag, known), [x for x in [util.norm_task(_s(at.get(ag['id'])))] if x]   # sub: only a run's proof word reads it
             if ts or sub:
