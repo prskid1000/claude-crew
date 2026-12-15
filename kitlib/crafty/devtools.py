@@ -31,7 +31,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L49-92 config · L94-179 run · L182-374 tracker · L377-644 process · L647-717 git host · L720-839 scope · L842-1089 MR ·
   L1092-1445 merge · L1449-1687 docs · L1690-2041 publish · L2044-2479 testing-doc quality (owner 2026-12-10) ·
-  L2482-2744 artefact verbs · L2747-2759 plugins · L2762-3070 selftest · L3073-3211 CLI
+  L2482-2744 artefact verbs · L2747-2759 plugins · L2762-3073 selftest · L3076-3214 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -343,8 +343,8 @@ def doc_section_gaps(kind, body):
 
 
 def _title_example():
-    """A filled MR title in the configured mrTitleFormat (default `<type>(<scope>): <change> (<task id>)`)."""
-    return fmt_line(CFG.get('mrTitleFormat') or '{type}({scope}): {change} ({task})', {'type': 'fix', 'scope': 'web', 'change': 'save the order', 'task': 'T123', 'code': 'T123', 'repo': 'web'})
+    """A filled MR title made by the real renderer (render_title: mrTitleFormat, else a keyed task's [KEY] form, else mr-title.json); the key is passed in: no tracker lookup."""
+    return render_title({'type': 'fix', 'scope': 'web', 'change': 'save the order', 'task': 'T123', 'code': 'T123', 'repo': 'web', 'key': 'ORD-1' if naming_on() else ''})
 
 
 def prose_gate(kind, text):
@@ -995,7 +995,7 @@ def mr_create(worktree, title, body_md, tgt=None, check=False):
             print(f'[mr] an open MR from {src} already exists (a previous call opened it): {url} - update its description if needed', file=sys.stderr)
     if not url:
         why = str(m.get('raw') if isinstance(m, dict) and 'raw' in m else m).strip()   # the host's error (stderr), not null
-        raise SystemExit(f'MR not created: {why[-500:] or "no host output"}\nnext: push {src} (git push -u origin {src}), check the git host login (AGENTS.md "CLIs") and that {src} has commits over {tgt}; then run mr again (it reuses an open MR)')
+        raise SystemExit(f'MR not created: {why[-500:] or "no host output"}\nnext: push {src} (crafty.py wt push -Dir <the worktree>; a kit worktree: the land train pushes), check the git host login (AGENTS.md "CLIs") and that {src} has commits over {tgt}; then run mr again (it reuses an open MR)')
     mr_labels(host, proj, m if isinstance(m, dict) and (m.get('iid') or m.get('number')) else {'iid': (re.search(r'(\d+)/?$', url) or [0, ''])[1]}, src, title, body_md)
     scope_note(url, globs, src)
     return url
@@ -2664,16 +2664,16 @@ def spec_cmd(a):
       spec trace T1  (S-ids no test case cites: exit 1; finish refuses them)
       spec retire T1 --reason 'superseded by T7'  (doc marked SUPERSEDED, Spec line and links removed)"""
     verbs = ('write', 'questions', 'link', 'trace', 'show', 'retire', 'template', 'setup')
-    if a and a[0] == 'setup':
-        print(mmdc_setup())
-        return 0
-    if a and a[0] == 'template':
-        print(spec_template([k for k in a[1:2] if k in SPEC_KINDS] or SPEC_KINDS), end='')
-        return 0
-    if not a or a[0] in ('-h', '--help', 'help') or a[0] not in verbs or len(a) < 2 or any(x in ('-h', '--help') for x in a):   # a verb's --help never publishes
-        hlp = a and (a[0] in ('-h', '--help', 'help') or any(x in ('-h', '--help') for x in a))
+    hlp = bool(a) and (a[0] in ('-h', '--help', 'help') or any(x in ('-h', '--help') for x in a))   # a verb's --help never runs it
+    if hlp or not a or a[0] not in verbs or (len(a) < 2 and a[0] not in ('setup', 'template')):
         print(spec_cmd.__doc__ + '\n' + SPEC_FIELDS, file=sys.stdout if hlp else sys.stderr)
         return 0 if hlp else 2
+    if a[0] == 'setup':
+        print(mmdc_setup())
+        return 0
+    if a[0] == 'template':
+        print(spec_template([k for k in a[1:2] if k in SPEC_KINDS] or SPEC_KINDS), end='')
+        return 0
     opt = {a[i][2:]: a[i + 1] for i in range(len(a) - 1) if a[i] in ('--by', '--ids', '--reason', '--kind')}
     verb, key = a[0], a[1]
     if verb == 'write':
@@ -2891,6 +2891,9 @@ def selftest():
     with _c.redirect_stdout(io.StringIO()) as hp:
         hrc = spec_cmd(['write', 'T1', 'nofile.json', '--help'])   # usage, exit 0, nothing published
     expect('spec write ... --help: usage and exit 0 before anything is written', hrc == 0 and 'spec write' in hp.getvalue())
+    with _c.redirect_stdout(io.StringIO()) as hp2:
+        hrc2 = spec_cmd(['setup', '--help'])   # usage too: mmdc is not installed
+    expect('spec setup --help: usage and exit 0, no install', hrc2 == 0 and 'spec write' in hp2.getvalue())
     expect('mr-title refusal: a filled example of the format', _title_example() and '{' not in _title_example())
 
     fd, path = tempfile.mkstemp(suffix='.json')

@@ -81,6 +81,13 @@ def test_ref_name_clash_parent_and_child():
     assert P.ref_name_prefix('fix/14z-', refs) == 'fix/14z-x' and P.ref_name_prefix('f/', refs) == ''
     assert P.ref_name_prefix('f/CU-1', ['refs/heads/f/CU-14z-a']) == '' and P.ref_name_prefix('f/CU-14z-', ['refs/heads/f/CU-14z-a']) == 'f/CU-14z-a'
     assert P.ref_name_prefix('fix', refs) == '' and P.ref_name_prefix('f/a', refs) == '' and P.ref_name_prefix('', refs) == ''
+    # the lease hint names a bare task id only: a slashless non-id name gets none
+    from _kit import tracker
+    import re
+    rx = tracker.task_tag_rx()
+    if rx:
+        m = re.search(rx.replace('(?<id>', '(?P<id>'), 'hotfix-login')
+        assert not P._is_task_id('hotfix-login') and not P._is_task_id('fix/a') and (not m or m.group(0) != 'hotfix-login')
 
 
 def test_new_branch_clash_reads_a_real_repo(tmp_path):

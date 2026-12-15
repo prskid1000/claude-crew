@@ -2,8 +2,8 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L17-24 git · L27-76 slots · L79-118 worktrees · L121-436 lanes · L439-643 names · L646-715 helpers ·
-  L718-1108 branches · L1111-1141 sweep · L1144-1273 pool · L1276-1637 lease · L1640-1766 release · L1769-2007 sync ·
-  L2010-2123 pool verb · L2126-2358 sweep verb · L2361-2414 progress
+  L718-1117 branches · L1120-1150 sweep · L1153-1282 pool · L1285-1646 lease · L1649-1775 release · L1778-2016 sync ·
+  L2019-2132 pool verb · L2135-2367 sweep verb · L2370-2423 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
@@ -778,6 +778,15 @@ def sync_generated(d, t, head0, mrs=''):
     return f"regenerated {', '.join(taken)} (target's copy + {len(runs)} command(s)" + ('' if mr else ', no MR yet: {mr} commands skipped') + f'){pushed}'
 
 
+def _is_task_id(name):
+    """A slashless name that is the tracker's task-id form (tracker.task_tag_rx, the rx branch naming uses)."""
+    from _kit import tracker
+    try:
+        return '/' not in name and bool(re.fullmatch(tracker.task_tag_rx().replace('(?<id>', '(?P<id>'), name))
+    except re.error:
+        return False
+
+
 def keep_branch_rx(repo):
     """Build regex matching protected branches (lanes, main lines, deploy branches, origin/HEAD)."""
     from _kit.host import main_lines, protected_branches
@@ -1418,7 +1427,7 @@ def wt_lease(o):
             local_branch = git(repo, 'show-ref', '--verify', '--quiet', f'refs/heads/{o.branch}').code == 0
         if bad:
             raise WtError(f"wt lease: new branch '{o.branch}' is off the naming standard ({bad}): -Task <id> names it, no -Branch re-leases your last one; "
-                          + (f"here {o.branch} is a task id: wt lease -Task {o.branch} (no -Branch) makes the standard name; " if '/' not in o.branch else '')
+                          + (f"here {o.branch} is a task id: wt lease -Task {o.branch} (no -Branch) makes the standard name; " if _is_task_id(o.branch) else '')
                           + "a branch outside it on purpose: -Override '<why>'")
         try:
             if not full:

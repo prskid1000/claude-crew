@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-369 rules · L372-557 diff checks · L560-786 context · L789-861 verb · L864-1060 selftest · L1063-1182 areas"""
+Sections: L38-369 rules · L372-557 diff checks · L560-793 context · L796-868 verb · L871-1067 selftest · L1070-1189 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -742,10 +742,17 @@ def finish_lint_gap(tid):
         rows = []
     full, mb = f'origin/{DT.target_of(wt) or "main"}', merged_base(wt, head, rows)
     c = diff_facts(wt, mb or full, head)
-    if globs := DT.scope_of(wt, DT.SCOPE):   # an area subtask: its own files only, not the feature diff's other files
+    globs = DT.scope_of(wt, DT.SCOPE)
+    if globs:   # an area subtask: its own files only, not the feature diff's other files
+        n0 = len(r_secret(c)) + len(r_id_comment(c))
         c.update({k: area_hits(c.get(k), globs) for k in ('secretHits', 'idHits')})
+        if n0 > len(r_secret(c)) + len(r_id_comment(c)):
+            print(f'[finish] {tid}: hit(s) outside the area {globs} left to their own subtask', file=sys.stderr)
     if mb:   # a merged paired MR's lines are reported, never a refusal: a person may have merged it without the kit's precheck
-        old = [x for x in r_secret(diff_facts(wt, full, head)) if x not in r_secret(c)]
+        fc = diff_facts(wt, full, head)
+        if globs:
+            fc['secretHits'] = area_hits(fc.get('secretHits'), globs)
+        old = [x for x in r_secret(fc) if x not in r_secret(c)]
         if old:
             print(f'[finish] {tid}: {len(old)} SECRET finding(s) in paired MRs already merged (base {mb[:8]}), not blocking: {old[0][1][:200]}', file=sys.stderr)
     bad =[x for x in r_secret(c) + r_id_comment(c) + r_lint(c) if DT.step(f'steps.policy.precheck.{x[0]}', DT.CFG) == 'block']
