@@ -12,8 +12,8 @@ export const meta = {
 }
 
 // Sections: L17-58 shared · L59-106 args · L107-128 record-args · L129-165 prepare · L166-187 config · L188-261 prompts ·
-//   L263-286 local · L288-316 app · L317-365 test-prompt · L367-417 verify · L419-600 run-item · L602-622 pool ·
-//   L624-674 budget · L675-728 run · L730-747 learn
+//   L263-286 local · L288-316 app · L317-365 test-prompt · L367-418 verify · L420-601 run-item · L603-623 pool ·
+//   L625-675 budget · L676-729 run · L731-748 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -413,6 +413,7 @@ function finalPrompt(it, res, written) {
  Then: ${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -ExpectChecks ${res.checks.length} (EXIT=0 = published: report, comments, result rule).
  ${BG_RUN}
 3. If it errors, fix only data problems in results.json (drop a missing evidence name, suffix a duplicate id, shorten the field a PROSE or prose-check line names: same facts, fewer words) and run it once more. Don't edit pokey.py.
+Read files with Read offset/limit, never tail.
 Return ok=true/false and the script's output.`
 }
 
