@@ -501,7 +501,7 @@ def covered(own, check, f):
     return check in own and (not own[check] or any(rx.match(f.replace('\\', '/')) for rx in own[check]))
 
 
-def diff_facts(gdir, base, head, repo=''):
+def diff_facts(gdir, base, head, repo='', lint=True):
     """SECRET, ID-COMMENT and LINT facts of base...head (head 'STAGED': the staged diff, no LINT); files the repo's own hook checks skip
     the kit's copy (owner 2026-12-03: the repo's tooling first, the kit's only where it has none)."""
     c, own, staged = {}, own_checks(gdir, repo), head == 'STAGED'
@@ -514,7 +514,7 @@ def diff_facts(gdir, base, head, repo=''):
     if own.get('secrets') != []:   # [] = the hook scans every file: no kit scan
         gl, c['secretErr'] = timed('secrets', gitleaks, gdir, f'{base}..{head}', staged)
         c['secretHits'] = [h for h in (gl if gl is not None else secret_hits(diff)) if not covered(own, 'secrets', h[0])]
-    if not staged and DT.step('steps.policy.precheck.LINT', DT.CFG) != 'off':
+    if lint and not staged and DT.step('steps.policy.precheck.LINT', DT.CFG) != 'off':   # lint=False: a report-only scan of an older diff (finish: 179 s run, learny-9)
         c['lintHits'], c['lintErr'] = timed('lint', lint_facts, gdir, base, head, own)
     return c
 
@@ -749,7 +749,7 @@ def finish_lint_gap(tid):
         if n0 > len(r_secret(c)) + len(r_id_comment(c)):
             print(f'[finish] {tid}: hit(s) outside the area {globs} left to their own subtask', file=sys.stderr)
     if mb:   # a merged paired MR's lines are reported, never a refusal: a person may have merged it without the kit's precheck
-        fc = diff_facts(wt, full, head)
+        fc = diff_facts(wt, full, head, lint=False)
         if globs:
             fc['secretHits'] = area_hits(fc.get('secretHits'), globs)
         old = [x for x in r_secret(fc) if x not in r_secret(c)]

@@ -31,7 +31,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L49-92 config · L94-179 run · L182-374 tracker · L377-642 process · L645-715 git host · L718-837 scope · L840-1087 MR ·
   L1090-1443 merge · L1447-1685 docs · L1688-2039 publish · L2042-2477 testing-doc quality (owner 2026-12-10) ·
-  L2480-2742 artefact verbs · L2745-2757 plugins · L2760-3071 selftest · L3074-3212 CLI
+  L2480-2746 artefact verbs · L2749-2761 plugins · L2764-3075 selftest · L3078-3216 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -2561,9 +2561,11 @@ def cases_cmd(a):
     if len(a) >= 2 and a[0] not in verbs and a[1] in verbs:   # cases <task> <verb>: swapped
         a = [a[1], a[0]] + list(a[2:])
     if len(a) < 2 or a[0] not in verbs:
-        print(cases_cmd.__doc__, file=sys.stderr)
         near = difflib.get_close_matches(a[0].lower(), verbs, 1, 0.5) if a and a[0] not in verbs else []
-        print(f'did you mean: cases {near[0]} (see its example above)' if near else f'cases {a[0]} needs <task> first (example above)' if a and a[0] in verbs else 'cases <verb> <task> ...: verbs ' + ', '.join(verbs), file=sys.stderr)
+        vb = a[0] if a and a[0] in verbs else near[0] if near else ''
+        eg = next((x.strip() for x in cases_cmd.__doc__.splitlines() if x.strip().startswith(f'cases {vb} ')), '') if vb else ''   # the one matching example, not the whole usage (9x in learny-9)
+        print((f'cases {vb} needs <task> first' if vb in a[:1] else f'cases {a[0] if a else ""}: no such verb, did you mean cases {vb}?' if vb else 'cases <verb> <task> ...: verbs ' + ', '.join(verbs))
+              + (f'\n  e.g. {eg}' if eg else '') + '\n  (cases --help: every verb)', file=sys.stderr)
         return 2
     verb, tid, rest = a[0], a[1], a[2:]
     if verb == 'show':   # read-only: what an agent wanted from "cases show" (retro tidy-20261124-01)
@@ -2707,6 +2709,8 @@ def spec_cmd(a):
             rl = {str(r['id']): r for r in rec['data'].get('rules') or []}
             print('\n'.join(f'{i} {" ".join(str(rl[i].get("text") or "").split())} | {" ".join(str(rl[i].get("acceptance") or "").split())}' for i in spec_wanted(key)[0] if i in rl))
             print('\n'.join(f'OPEN {g.split()[1]}' for g in spec_decision_gaps(key)))
+            if rest_ids := [i for i in rl if i not in spec_wanted(key)[0] and rl[i].get('status') != 'removed']:   # never a silent drop
+                print(f'OTHER S-ids of the spec (a sibling task\'s, not this one\'s): {", ".join(rest_ids)}')
             return 0
         print(f'{rec["key"]} v{rec.get("version")} {"retired: " + rec["retired"].get("reason", "") if rec.get("retired") else "ready" if rec.get("ready") else "draft"} {rec.get("url")} · S-ids '
               + ', '.join(str(r['id']) for r in rec['data'].get('rules') or [] if r.get('status') != 'removed')
