@@ -3,7 +3,7 @@
 Wraps devtools.py: finish's builtin:testingDocs gate, auto_merge (`merge <wt> <iid> --head <sha>`: the reviewed head), mr_create (a non-Draft MR), render_cases (goals: proof + impact sections),
 cases_cmd (`cases result ... viewport=<WxH> hit=PASS|FAIL`; `cases add` refuses a new check without a channel, warns on other gaps), cases_fill_checks (a filled check gets a channel).
 crafty.py wt commit runs `proof --branch <b> --impact` (refuses a non-WIP commit on a task branch without the map).
-Gates on only when process.gates.finish = builtin:testingDocs. Config: qa.testerViewport {web, mobile} (1366x768, 390x844);
+Gates on only when steps.policy.gates.finish = builtin:testingDocs. Config: qa.testerViewport {web, mobile} (1366x768, 390x844);
 qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs no localEnv services[].aiStack);
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves

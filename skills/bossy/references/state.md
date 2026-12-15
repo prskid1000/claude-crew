@@ -62,7 +62,7 @@ another file kind there. Forms: json, dir (one JSON per key, default `*.json`), 
 | `outbox` | tracker writes | `jsonl v0: at` | until replayed |
 | `audit` | `kitlog` streams | `text v0` | 30 d |
 | `last-retro` | `bossy.py learny done` | `text v0` | keep |
-| `retro-ledger` | `learny`, `learn -Fixed` | `jsonl v0: id src sig status + n first last again retro verdict judgedAt ref` | `logs.keepDays` |
+| `retro-ledger` | `learny`, `learn -Fixed` | `jsonl v0: id src sig status + n w first last again retro verdict judgedAt ref` | `logs.keepDays` |
 | `last-kitty-audit` | `kitbag.py audit stamp` | `text v0` | keep |
 | `pauses` | `bossy.py pause / resume` | `dir v1: at run state` | keep |
 | `programs` | `bossy.py program` | `dir v1: updated` | keep |

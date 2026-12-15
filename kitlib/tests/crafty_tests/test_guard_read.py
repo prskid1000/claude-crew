@@ -93,3 +93,12 @@ def test_json_read_is_sized_at_three_bytes_a_token(tmp_path, monkeypatch):
     with pytest.raises(Denied, match='kitbag.py shape'):   # a JSON names its cheap route: the tree, then a key or range
         guard_client.read_rule({'file_path': str(tmp_path / 'a.json')}, '')
     assert guard_client.read_rule({'file_path': str(tmp_path / 'a.txt')}, '') is None
+
+
+def test_sql_rows_times_columns_over_the_big_result_line_is_hinted(monkeypatch):
+    monkeypatch.setattr(guard_client, 'param', lambda k: {'usage.context.bigResultTokens': 8000, 'guard.sqlMaxRows': 200}.get(k, 0))
+    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
+    assert 'fewer columns' in guard_client.sql_rule({'query': 'SELECT a, b, c, d, e, f, g FROM t LIMIT 200'})   # 1400 cells x 8 tokens
+    assert guard_client.sql_rule({'query': 'SELECT a, b FROM t LIMIT 200'}) is None
+    with pytest.raises(Denied, match='without LIMIT'):
+        guard_client.sql_rule({'query': 'SELECT a, b FROM t'})

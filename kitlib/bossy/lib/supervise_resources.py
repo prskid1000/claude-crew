@@ -2605,11 +2605,11 @@ def release_agent(agents, reason='agent finished', session=''):
 
     def sub(name, a):
         r = run_cmd(name, a, 180)
-        last = ([x for x in re.split(r'\r?\n', f'{r.out} {r.err}') if x.strip()] or [''])[-1]
+        lines = [x.strip() for x in re.split(r'\r?\n', f'{r.out} {r.err}') if x.strip()]
         if r.code:
             RELEASE_FAILED['v'] = True
-            return f'FAILED {last}'
-        return last
+            return f"FAILED {' | '.join(lines[-4:])[:400]}"   # the last line alone was a bare 'env:' (its cause sat a line above)
+        return (lines or [''])[-1]
     out = []
     from bossy.lib import kit_admin
     with leases.lease_reason(reason):

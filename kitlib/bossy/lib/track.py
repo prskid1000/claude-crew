@@ -948,7 +948,7 @@ class _Track:
                 if not quiet:
                     how, why = str(pg.get('how') or ''), str(pg.get('why') or '')
                     w = why if how == 'builtin:testingDocs' and why.startswith('task id not readable') else \
-                        'no testing-doc link (process.docs)' if how == 'builtin:testingDocs' else f'process.gates.promote refused ({how}): {why}'
+                        'no testing-doc link (process.docs)' if how == 'builtin:testingDocs' else f'steps.policy.gates.promote refused ({how}): {why}'
                     self.say(f"ATTENTION {tk}: MRs merged, {w}: not promoted (devtools.py finish {tk} <testing.md> --ai <ai.md>); MRs {', '.join(o['mrs'])}")
                 return
         kept = ''
