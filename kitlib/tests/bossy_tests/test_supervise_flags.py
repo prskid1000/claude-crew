@@ -169,7 +169,7 @@ def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
     adapters.invoke('tracker', 'apifake', 'url', {'id': 1})   # no call made: not counted
     assert pg.api_calls() == ['tracker view flags'] * 3 and pg.api_room() == 0
     f = pg.api_beat_flag()
-    assert f['level'] == 'WATCH' and 'API budget: 3 ' in f['what'] and 'flags 3' in f['what']
+    assert f['level'] == 'WATCH' and 'API budget: 3 ' in f['what'] and 'flags (view) 3' in f['what']
     assert not osp.exists(ld) and 'KIT_API_LEDGER' not in os.environ and 'KIT_API_BEAT' not in os.environ
     os.environ['KIT_API_LEDGER'] = ld   # a detached child of the ended beat
     adapters.invoke('tracker', 'apifake', 'view', {'id': 9})

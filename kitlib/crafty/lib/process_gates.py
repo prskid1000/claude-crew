@@ -3,7 +3,7 @@ devtools.py process_gate is the python twin of process_gate. process.gates.<gate
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: crafty gate (keep_free_gb), bossy decide (rec_list, word_block,
 format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-61 steps · L64-255 gate · L258-418 process docs · L421-441 waits · L444-493 api budget · L496-646 deploy words
+Sections: L16-61 steps · L64-255 gate · L258-418 process docs · L421-441 waits · L444-494 api budget · L497-647 deploy words
 """
 import contextlib, datetime as dt, glob, importlib.util, json, os, os.path as osp, re, subprocess, time
 
@@ -486,7 +486,8 @@ def api_beat_flag():
         return None
     by = {}
     for c in calls:
-        k = (c.split(' ', 2) + ['', ''])[2]
+        p = (c.split(' ', 2) + ['', ''])
+        k = f'{p[2]} ({p[1]})'   # the verb too: the WATCH names what to cache
         by[k] = by.get(k, 0) + 1
     top = [f'{k} {n}' for k, n in sorted(by.items(), key=lambda x: -x[1])[:3]]
     return {'level': 'WATCH', 'what': f"API budget: {len(calls)} host / tracker adapter verbs this beat (supervise.apiCallsPerBeat {cap:g}): {', '.join(top)}",

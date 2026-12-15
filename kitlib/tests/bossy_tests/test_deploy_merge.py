@@ -392,7 +392,9 @@ def test_failed_task_follows_its_fix_mrs(failed_task, monkeypatch):
     assert jsonio.read_tracking()['tasks']['F1']['routedMrs'] == ['w!2'] and any('fix MRs: w!2' in x for x in out)
     track.run_track('run', task='F1', detail=True)   # its fix MR open: review
     assert sets[-1][:2] == ('F1', 'review') and 'fix MR open' in sets[-1][2]
-    mrs['w!2'], st['F1'] = 'merged', 'failed testing'
+    assert jsonio.read_tracking()['tasks']['F1']['mergedMrs'] == ['w!1']   # a merged MR is kept on the record
+    assert t.task_mr_state({'task': 'F1', 'mergedMrs': ['w!1']}, 'w!1') == 'merged'   # answered from the record
+    mrs['w!2'], mrs['w!1'], st['F1'] = 'merged', 'opened', 'failed testing'   # w!1 now answers 'opened': a re-asked call would block the promote
     jsonio.update_tracking(lambda x: x['tasks']['F1'].update(lagAt='2000-01-01T00:00:00Z'))
     track.run_track('run', task='F1', detail=True)   # all merged: promoted
     assert sets[-1][:2] == ('F1', 'promoted') and 'fixed by w!2' in sets[-1][2]

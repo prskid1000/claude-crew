@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-53 helpers · L56-123 refs · L126-1024 track · L1027-1071 rebuild · L1074-1088 verb"""
+Sections: L16-53 helpers · L56-123 refs · L126-1034 track · L1037-1081 rebuild · L1084-1098 verb"""
 import contextlib, datetime, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -192,6 +192,16 @@ class _Track:
         if ref not in self.memo:
             self.memo[ref] = self._mr_state(ref)
         return self.memo[ref]
+
+    def task_mr_state(self, o, ref):
+        """A merged MR never changes: kept on the task record (o['mergedMrs']), so later beats skip its host call."""
+        if ref in (o.get('mergedMrs') or []):
+            return 'merged'
+        s = self.mr_state(ref)
+        if s == 'merged':
+            o['mergedMrs'] = _uniq(list(o.get('mergedMrs') or []) + [ref])
+            self.save(o, run=True)
+        return s
 
     @staticmethod
     def _mr_state(ref):
@@ -740,7 +750,7 @@ class _Track:
             o['lagAt'] = _stamp()
             o.pop('lagLine', None)
             self.save(o, run=True)
-            ms = [self.mr_state(r) for r in o['mrs'] if not (self.mr_state(r) == 'closed' and r in ig)]
+            ms = [self.task_mr_state(o, r) for r in o['mrs'] if not (self.task_mr_state(o, r) == 'closed' and r in ig)]
             ls = self.task_status(tk)
             fx = [r for r in o.get('routedMrs') or [] if r] if tracker.status_is(ls, ['failedTesting', 'inProgress']) else []   # a fix round follows its fix MRs only
             if fx and any(str(self.mr_state(r)).startswith('opened') for r in fx) or ls and any(str(x).startswith('opened') for x in ms) and tracker.status_is(ls, 'open'):
@@ -848,7 +858,7 @@ class _Track:
         if not o['mrs']:
             self.hold(f'HOLD {tk}: no MR registered yet (bossy.py track add -Task {tk} -Mrs <repo>!<iid>)')
             return
-        states = {m: self.mr_state(m) for m in o['mrs']}
+        states = {m: self.task_mr_state(o, m) for m in o['mrs']}
         states = {m: v for m, v in states.items() if not (v == 'closed' and m in ig)}
         if not states:
             self.hold(f'HOLD {tk}: its only MRs are closed and ignored (bossy.py track remove -Task {tk} -Mrs <ref>)')
