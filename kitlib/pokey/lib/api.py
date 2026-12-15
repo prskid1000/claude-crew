@@ -1,7 +1,7 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L15-90 auth · L93-441 call · L444-481 verb"""
+Sections: L15-90 auth · L93-443 call · L446-483 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import log, paths
@@ -10,7 +10,7 @@ from _kit.net import split_command
 from _kit.proc import run_exe
 from pokey.lib.common import mem, test_mark
 from pokey.lib.targets import (api_user, bird_name, env_pins, lane_target, login_pair, pokey_targets, production_target, resolve_target,
-                               targets_file)
+                               read_only_tenant, read_only_why, targets_file)
 
 # ---- auth: presets under the target's own auth fields; the token in a login answer
 PRESETS = {'oauth2': {'type': 'login', 'contentType': 'form', 'tokenField': 'access_token', 'refreshField': 'refresh_token'},
@@ -266,6 +266,8 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
         kind = str(a.get('type') or '') or 'login'
         if not tenant_given and str(ua.get('tenant') or ''):
             tenant = str(ua['tenant'])
+    if str(method).upper() not in ('GET', 'HEAD', 'OPTIONS') and read_only_tenant(target, tenant):
+        return [read_only_why(target, tenant, f'api {str(method).upper()} {path}')], 1
     core_kinds = ('login', 'none', 'token', 'query')
     if kind not in core_kinds and kind not in ('basic', 'cookie', 'command'):
         from _kit import adapters

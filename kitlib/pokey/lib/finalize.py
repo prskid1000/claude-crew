@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L17-174 helpers · L177-224 evidence · L227-408 guards · L411-602 check · L605-705 entry · L708-1182 publish"""
+Sections: L17-174 helpers · L177-224 evidence · L227-408 guards · L411-602 check · L605-707 entry · L710-1184 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -636,6 +636,8 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
     res = read_json(osp.join(d, results))
     if not isinstance(res, dict):
         raise RuntimeError(f'{code}: {results} is missing or not JSON in {d}')
+    from pokey.lib.targets import seat_data   # the run's seat logins are test data the tester need not list
+    res['data_created'] = L(res.get('data_created')) + [x for x in seat_data(leaf) if x.split()[2] not in ' '.join(map(s, L(res.get('data_created'))))]
     if expect_checks >= 0 and len(L(res.get('checks'))) != expect_checks:
         m = (f"{code}: {results} has {len(L(res.get('checks')))} check(s), the workflow sent {expect_checks} - a truncated copy; nothing published. "
              'Write the JSON again, complete.')

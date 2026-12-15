@@ -1,6 +1,6 @@
 """pokey seat: QA item claims, gate memory leases, and per-seat login allocation.
 Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again).
-Sections: L15-100 records · L103-172 logins · L175-345 verb"""
+Sections: L16-101 records · L104-180 logins · L183-353 verb"""
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re
 from typing import Literal
 
@@ -9,7 +9,8 @@ from _kit.config import dig as mem_, setting
 from _kit.jsonio import locked, read_json, write_atomic
 from _kit.proc import holder
 from pokey.lib.common import free_gb, keep_free_gb, kit_cmd, num, update_lease
-from pokey.lib.targets import expand, pokey_targets, production_target, qa_lanes, resolve_qa_lane, user_recipe
+from pokey.lib.targets import (expand, pokey_targets, production_target, qa_lanes, read_only_tenant, read_only_why, resolve_qa_lane,
+                               user_recipe)
 
 
 # ---- records: seat / claim files under qa-seats; one machine-wide lock (Global\claude-qa-seats)
@@ -116,11 +117,16 @@ def _last(out):
 
 def seat_login(sx, target, role, ln, run_name):
     """Allocate or plan an isolated seat login under the seats lock (no API call), returning {user, role, state} or {why}."""
+    tt = (pokey_targets()['data'].get('targets') or {}).get(target)
+    if tt and read_only_tenant(target, tt.get('defaultTenant')):   # never create: an existing (not seat) login reads, else the checks are NOT_TESTED
+        made0 = tt.get('created') if isinstance(tt.get('created'), dict) else {}
+        if [n for n in (tt.get('users') or {}) if not (made0.get(n) or {}).get('seat')]:
+            return {'why': f"read-only tenant '{tt.get('defaultTenant')}' (qa.readOnlyTenants): no seat login created"}
+        return {'why': read_only_why(target, tt.get('defaultTenant'), 'seat') + ': no existing login in targets.local.json', 'refuse': True}
     rc = seat_recipe(target)
     if not rc:
         return {'why': 'no qa.userRecipes seats for this target'}
     sc = rc['seats']
-    tt = (pokey_targets()['data'].get('targets') or {}).get(target)
     if not tt:
         return {'why': f'unknown target {target}'}
     if production_target(target, tt):
@@ -166,6 +172,8 @@ def new_seat_login(s, target, ln, run_name):
 
 def format_login(s, target):
     """Format the SEAT_USER status summary line for the tester prompt."""
+    if s.get('refuse'):
+        return f"SEAT_REFUSED {s['why']}"
     if s.get('user'):
         return (f"SEAT_USER {s['user']} (role {s.get('role')}, {s.get('state')}) on {target}: your own login: api -As {s['user']} · b.session(as_="
                 f"'{s['user']}') · ui login -As {s['user']}; never deactivate it")
@@ -240,7 +248,7 @@ def _cleanup(sx, by_run, run_name, dry_run):
             held = [str(x['user']) for x in sx.list() if x.get('target') == tn and x.get('user')]
             idle = float(rc['seats']['idleMinutes']) if rc['seats'].get('idleMinutes') is not None else 60
             for nm, m in list(tt['created'].items()):
-                if not m.get('seat') or m.get('deactivated') or nm in held:
+                if not m.get('seat') or m.get('deactivated') or nm in held or read_only_tenant(tn, m.get('tenant')):   # a read-only tenant: the owner cleans it
                     continue
                 mk = osp.join(sx.marks, f'{_safe(tn)}__{_safe(nm)}')
                 if by_run:

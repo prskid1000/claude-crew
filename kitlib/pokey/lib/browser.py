@@ -7,8 +7,8 @@ webkit (lib/engine_playwright.py).
   b.save_net(s, f) (s.net['failed']); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
 CLI (supervise, bossy release): python -X utf8 <kit>/kitlib/pokey/lib/browser.py sweep [<agent>] -> the count of tabs closed ·
 kill <port> -> a login's browser closed. Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L23-82 config · L85-249 login · L252-330 browsers · L333-521 tabs · L524-655 session · L658-788 actions ·
-  L791-805 ui checks · L808-925 evidence · L928-945 cli"""
+Sections: L23-82 config · L85-249 login · L252-330 browsers · L333-521 tabs · L524-663 session · L666-796 actions ·
+  L799-813 ui checks · L816-933 evidence · L936-953 cli"""
 import atexit, base64, datetime as dt, json, os, os.path as osp, re, shutil, subprocess, sys, threading, time, weakref
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -643,6 +643,14 @@ def session(target=None, tenant=None, as_=None, path=None):
         except BaseException:
             done()
             raise
+    from pokey.lib.targets import read_only_tenant, read_only_why
+    if read_only_tenant(tn, tenant):   # after the login: a form save, a delete or any non-GET call on a read-only tenant never leaves the browser
+        def block_writes(route):
+            if route.request.method in ('GET', 'HEAD', 'OPTIONS'):
+                return route.continue_()
+            print(read_only_why(tn, tenant, f'ui {route.request.method} {route.request.url[:120]}'), file=sys.stderr)
+            return route.abort('blockedbyclient')
+        page.route('**/*', block_writes)
     return Session(browser=browser, page=page, net=net, target=t, tenant=tenant, as_=as_, key=key, port=port, engine=eng, done=done, connect=connect)
 
 

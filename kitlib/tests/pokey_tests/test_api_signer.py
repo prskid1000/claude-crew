@@ -85,6 +85,30 @@ def test_deployed_takes_env_and_names_mrs_in_its_usage(capsys):
     assert '-Mrs <repo>!<iid>' in e.value.msg and e.value.code == 2
 
 
+def test_read_only_tenant_refuses_api_writes_and_seat_creates(tmp_path, monkeypatch):
+    """qa.readOnlyTenants {target: [tenant]}: api POST / PUT / DELETE refuse (rc 1) with no call; a seat uses an existing login, or says NOT_TESTED; seat logins list as data_created."""
+    from pokey.lib import api, seat, targets
+    tg = {'users': {'admin': ['admin', 'pw']}, 'defaultTenant': 'jr', 'api': 'http://h/{tenant}', 'defaultUser': 'admin',
+          'created': {'qa-r-s1': {'seat': True, 'run': 'r', 'tenant': 'jr', 'role': 'admin'}}}
+    data = {'default': 't', 'targets': {'t': tg}}
+    f = tmp_path / 'targets.local.json'
+    f.write_text('{}', encoding='utf-8')
+    monkeypatch.setattr(targets, 'setting', lambda k, d=None: {'t': ['JR']} if k == 'qa.readOnlyTenants' else d)
+    for mod in (api, seat):
+        monkeypatch.setattr(mod, 'pokey_targets', lambda: {'file': str(f), 'data': data})
+    monkeypatch.setattr(targets, 'pokey_targets', lambda: {'file': str(f), 'data': data})
+    monkeypatch.setattr(api, 'targets_file', lambda: str(f))
+    for m in ('POST', 'PUT', 'PATCH', 'DELETE'):
+        lines, rc = api.call('/x', m, '{}', 't', 'admin')
+        assert rc == 1 and 'read-only' in lines[0] and 'NOT_TESTED' in lines[0]
+    s = seat.seat_login(None, 't', '', {'name': 'web', 'kind': 'web'}, 'r2')
+    assert 'read-only' in s['why'] and not s.get('create') and not s.get('refuse')
+    del tg['users']['admin']
+    s = seat.seat_login(None, 't', '', {'name': 'web', 'kind': 'web'}, 'r2')
+    assert s['refuse'] and 'NOT_TESTED' in seat.format_login(s, 't') and not s.get('create')
+    assert targets.seat_data('r') == ['seat login qa-r-s1 created on t, tenant jr, role admin'] and targets.seat_data('r2') == []
+
+
 def test_send_http_gives_code_0_when_nothing_answers():
     import urllib.request
     from pokey.lib import api
