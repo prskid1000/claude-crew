@@ -185,7 +185,7 @@
     "servers": "^(sqlservr|postgres|mysqld|mariadbd|redis-server|memurai|mongod|elasticsearch|rabbitmq.*|erl|nginx|httpd|w3wp)$",
     "vms": "^(vmmem.*|vmwp|vmcompute|wsl.*|wslservice|VirtualBox.*|VBox.*|vmware.*|com\\.docker.*|docker.*|qemu.*)$",
     "windowsPath": "(?i)^[a-z]:\\\\Windows\\\\|\\\\DriverStore\\\\|\\\\Program Files( \\(x86\\))?\\\\(Microsoft|Windows|Intel|Lenovo|Realtek|NVIDIA|Common Files)\\\\" },
-  "caps": {"content": 44, "plumbing": 9, "start": {"_why": "owner 2026-12-14: reviewer reads spec rules and open decision ids (spec show --rules), one block", "devy": 7290, "revy": 7962, "checky": 7516, "kitty": 5678, "briefy": 6010, "rechy": 4511, "datay": 4502, "opsy": 6282, "watchy": 6045, "vidy": 5740, "steppy": 786}},
+  "caps": {"content": 44, "plumbing": 9, "start": {"_why": "one default line replaces per-prompt chunk-read hints in buildy/testy (steppy, checky)", "devy": 7289, "revy": 7958, "checky": 7533, "kitty": 5677, "briefy": 6009, "rechy": 4510, "datay": 4501, "opsy": 6281, "watchy": 6045, "vidy": 5739, "steppy": 804}},
   "renamed": { "dev-agent": "devy", "mr-reviewer": "revy", "qa-tester": "checky", "qa-verifier": "checky", "kit-auditor": "kitty", "kit-audit": "kitty", "tech-audit": "revy",
    "dev-wave": "buildy", "test-and-close": "testy", "kit-retro": "learny", "kit.ps1": "bossy.py", "kitflow.py": "kitbag.py", "paths.json": "kit.example.json", "migrations.py": "devtools.py", "tech-audit.py": "devtools.py",
    "CONTRIBUTING.md": "README.md", "examples/rules.md": "README.md", "multi-agent.md": "AGENTS.md",

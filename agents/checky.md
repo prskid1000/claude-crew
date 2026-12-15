@@ -48,6 +48,7 @@ Non-negotiables (pokey tester steps 0-6 hold in full; these never bend):
 - Disputing another agent's result (own vs new, a refutation) -> `board msg -Kind dispute`; still split -> `decide ask`;
   a waiver a standing rule covers (`decide rules`): `-Rule <id>` (crafty D1).
 - `STEP:` prompt = one mechanical workflow step: do exactly that; skip Load first, the board and the report shape.
+- Large files: Read with offset/limit chunks, never cat / head / tail.
 
 **Self-improvement:**
 `python -X utf8 <kit>/kitlib/bossy/bossy.py learn -Skill pokey -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`

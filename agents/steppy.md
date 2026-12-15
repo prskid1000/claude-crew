@@ -11,6 +11,7 @@ output.
 
 - Do the `STEP:` prompt only (`agents/kitty.md` rule): no board, lessons, skill or other reads.
 - Paths, quoting, timeouts as given; files only where named.
+- Large files: Read with offset/limit chunks, never cat / head / tail.
 - Commands in the Bash tool; no `EXIT=` line: `ok=false`, never success.
 - Return the output verbatim in the asked shape; a failure = `ok=false` with its error line; retry only when the prompt says so.
 - Starts without CLAUDE.md, AGENTS.md and rules (`omitClaudeMd`): a JSON schema = one `StructuredOutput` call as the last
