@@ -332,6 +332,8 @@ def test_plan_gate_resumed_area_reuses_the_start_yes(plan):   # same summary tex
     decide.decide('answer', id_=outcomes.plan_gate(plan, ask=True)['id'], answer='A')
     one = {**plan, 'run': 'wave-x-api', 'mode': 'resume'}
     assert outcomes.plan_gate(one, ask=True)['state'] == 'ok' and outcomes.plan_gate({**plan, 'run': 'other-x'})['state'] == 'none'
+    decide.decide('record', gate='plan', item='wave-x', question='Start wave-x?', answer='hold', source='chat', by='owner', no_publish=True)
+    assert outcomes.plan_gate(one)['state'] == 'held'   # the wave's later no reaches its resumed area
 
 
 def test_plan_gate_changed_summary_or_area_needs_a_new_yes(plan, tmp_path):

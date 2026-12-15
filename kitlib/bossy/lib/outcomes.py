@@ -9,7 +9,7 @@ planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcom
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
   L1413-2057 learny · L2060-2201 the issue ledger · L2204-2234 collisions · L2237-2329 decisions · L2332-2506 run end ·
-  L2509-3032 decision loops · L3035-3141 params · L3144-3246 ci tasks · L3249-3313 planned · L3316-3361 qa
+  L2509-3033 decision loops · L3036-3142 params · L3145-3247 ci tasks · L3250-3314 planned · L3317-3362 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -2585,7 +2585,8 @@ def plan_gate(a, ask=False):
     # decide record -Gate plan on a start question: the owner's word given before the summary (briefy 2026-12-10). The newest record
     # per item (the run or its tasks) decides; all must be a person's plain go newer than every answered ask of the run (a B: change
     # needs the new summary's yes); a newer no beats any yes, on either route
-    mine = lambda it: it == run or (util.norm_task(it) and re.search(r'\d', it) and (util.norm_task(it) in ids or it in run.split('-')))
+    wave = {run} | {r for r in (_s(x.get('item')).partition(' plan ')[0] for x in _json_files('decisions') if x.get('gate') == 'plan') if r != run and (run.startswith(f'{r}-') or r.startswith(f'{run}-'))}   # the wave's own start word counts as the area's
+    mine = lambda it: it in wave or (util.norm_task(it) and re.search(r'\d', it) and (util.norm_task(it) in ids or it in run.split('-')))
     newest = {}
     for x in sorted(_json_files('decisions'), key=lambda x: _s(x.get('at'))):
         if x.get('gate') == 'plan' and not x.get('ask') and x.get('status') == 'answered' and mine(_s(x.get('item'))) and re.search(r'(?i)\b(start|launch)\b', _s(x.get('question'))):
@@ -2594,7 +2595,7 @@ def plan_gate(a, ask=False):
                     and (pick(x, 'A', 'start') or re.match(r'(?i)\s*(yes|go|ok|launch|do it|do all)\b', _s(x.get('answer')))))
     last_ask = max((_s(x.get('answeredAt') or x.get('at')) for x in _json_files('decisions') if x.get('gate') == 'plan' and x.get('status') == 'answered'
                     and _s(x.get('item')).startswith(f'{run} plan ') and not _s(x.get('answer')).startswith('superseded')), default='')
-    rg = next((x for x in newest.values() if _s(x.get('item')) == run and go(x)), None)   # a go on the run clears older holds of its tasks
+    rg = next((x for x in newest.values() if _s(x.get('item')) in wave and go(x)), None)   # a go on the run clears older holds of its tasks
     newest = {k: x for k, x in newest.items() if not rg or _s(x.get('at')) >= _s(rg.get('at'))}
     nos = [x for x in newest.values() if not go(x)]
     pre = max(newest.values(), key=lambda x: _s(x.get('at'))) if newest and not nos and all(_s(x.get('at')) > last_ask for x in newest.values()) else None
