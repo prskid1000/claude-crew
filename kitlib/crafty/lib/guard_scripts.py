@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-433 helpers · L436-1379 json walk · L1382-1420 edits · L1423-1790 commands · L1792-1847 agent id ·
-  L1849-1899 reads · L1901-2468 base tools"""
+Sections: L29-433 helpers · L436-1379 json walk · L1382-1420 edits · L1423-1791 commands · L1793-1848 agent id ·
+  L1850-1900 reads · L1902-2469 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1603,7 +1603,8 @@ def check_script_faults(a, verb=None):
         # timeout <n> python: a killed python loses its buffered output (faults 2026-12-08: 'Bash returned no output')
         if (is_bash and s_at >= 0 and re.match(r'^(python[\d.]*|py)$', leaf) and 'timeout' in [w.lower() for w in words[:wi]]
                 and 'time' not in [w.lower() for w in words[:wi]]   # VAR=1 time ...: bash no longer reads time as its keyword
-                and '-u' not in words[wi + 1:] and not re.search(r'PYTHONUNBUFFERED', raw)):
+                and '-u' not in words[wi + 1:] and not any(w.startswith('PYTHONUNBUFFERED=1') for w in words[:wi])
+                and not re.search(r'\bexport\b[^;\n]*\bPYTHONUNBUFFERED=1', raw)):   # this segment's own or an exported one
             jv_ed.append((s_at, 0, 'PYTHONUNBUFFERED=1 ', 'a python that timeout stops loses what it printed but not yet wrote out: PYTHONUNBUFFERED=1 keeps it (script-fault timeout-silent)'))
         if re.match(r'^(pwsh|powershell)$', leaf):   # ref-ok: a typed shell launcher; the payload it gets after Bash removed the quotes
             ci = next((k for k, w in enumerate(words) if re.match(r'^-(c|command)$', w, re.I)), -1)
