@@ -5,9 +5,9 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
-Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-304 org layer · L307-396 browser policy · L399-594 impact gate ·
-  L597-696 prepush · L699-869 land · L872-1532 land train · L1535-1653 weekly tests · L1656-1682 state lint ·
-  L1685-1738 precommit · L1741-1918 health verb"""
+Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-315 org layer · L318-407 browser policy · L410-605 impact gate ·
+  L608-707 prepush · L710-880 land · L883-1543 land train · L1546-1664 weekly tests · L1667-1693 state lint ·
+  L1696-1749 precommit · L1752-1929 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -251,6 +251,17 @@ def update_org_skills():
                 _mklink(lnk, tg)
                 out.append(f'skill {n}: relinked to this org layer')
     return out
+
+
+def supervise_flags_settings(auto_fix=False):
+    """Settings drift (kitbag_settings.py drift): a personal value repeating the team's (class a: reset on auto_fix) or breaking a team rule."""
+    if _in_worktree():   # the main clone's supervise owns the layers
+        return []
+    bd = osp.join(paths.KITLIB, 'bossy')
+    if bd not in sys.path:
+        sys.path.append(bd)
+    import kitbag
+    return kitbag.plugin('settings').drift(auto_fix)
 
 
 def health_lines_org():

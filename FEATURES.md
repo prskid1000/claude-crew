@@ -1,8 +1,8 @@
 # Features and switches
-Sections: L14-24 How to set a switch · L26-65 Map · L67-77 Coordination · L79-90 Build · L92-101 Test · L103-111 Deploy ·
-  L113-124 Guard · L126-133 Memory and notes · L135-137 Resources and gate · L139-145 Dashboard · L147-150 Mirrors ·
-  L152-163 Tracker and host adapters · L165-168 Phones · L170-174 Local env · L176-184 Roles · L186-193 Modes ·
-  L195-298 Switches · L300-318 Switches outside the settings catalog
+Sections: L14-25 How to set a switch · L27-66 Map · L68-78 Coordination · L80-91 Build · L93-102 Test · L104-112 Deploy ·
+  L114-125 Guard · L127-134 Memory and notes · L136-138 Resources and gate · L140-146 Dashboard · L148-151 Mirrors ·
+  L153-164 Tracker and host adapters · L166-169 Phones · L171-175 Local env · L177-185 Roles · L187-194 Modes ·
+  L196-299 Switches · L301-319 Switches outside the settings catalog
 
 Every kit switch, behaviour and adapter choice, by area.
 - **In scope:** on/off and modes keys, adapter and mode choices (`*.type`, `*.mode`, `*.trigger`, `*.store`, `*.tool`).
@@ -15,11 +15,12 @@ Every kit switch, behaviour and adapter choice, by area.
 `kitbag.py` = `python -X utf8 <kit>/kitlib/bossy/kitbag.py`.
 - **View:** `kitbag.py settings explain <key>` (each layer's value, the winner); `kitbag.py settings list --q "<words>"`.
 - **Set:** `kitbag.py settings set <key> <value> [--level user|machine|org|project] [--repo <r>] [--decision <id>]`;
-  `kitbag.py settings reset <key>`; or the dashboard Settings page.
+  `settings reset <key>`; or the dashboard.
 - **Layers** (later wins): kit default < org (`kit.org.json`, SETUP.md "Org layer") < user (`kit.personal.local.json`) < machine
   (`kit.local.json`) < `steps.byKind.<kind>` < `steps.byRepo.<repo>` < run args. An org `_locks` key holds.
-- **Layer column** below: `org` = a team choice (pushed to the org repo); `user` = yours; `machine` = this computer.
-- **Class:** a = free; b = turning it off needs `--decision <id>` (an owner word, `bossy.py decide ask`); c = fixed.
+- **Layer column**: `org` = the team's (org repo); `user` = yours; `machine` = this computer.
+- **Class:** a = free; b = off needs `--decision <id>`; c = fixed. **Owner**: learned, derived, fixed (`--decision`),
+  setup. `holdMerge`, `deploy.*`: org only; a looser personal merge, LOOP, precommit: `--decision`.
 - **Work modes** set several switches at once: `kitbag.py settings mode use <mode>`; built-ins `autonomous` (default),
   `tdd`, `bdd`, `spec-driven`, `code-review`, `qa-gated` + "Modes"; one active; `settings mode list` shows each.
 

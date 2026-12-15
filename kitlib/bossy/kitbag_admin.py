@@ -278,7 +278,7 @@ def caps_of(c):
     deps = sorted({deploy_kind(d) for r in c.get('repos') or [] if isinstance(r, dict) for d in (r.get('deploys') or []) if isinstance(d, dict)} - {''})
     v = lambda x, d='off': d if x in (None, '', [], {}) else (','.join(map(str, x)) if isinstance(x, list) else str(x))
     return {'tracker': v(get(c, 'tracker.type'), 'none'), 'gitHost': v(c.get('gitHostType') or ('set' if c.get('gitHost') else None)),
-            'docStore': v(get(c, 'reports.type'), 'markdown'), 'processGates': v(sorted((get(c, 'process.gates') or {}).keys())),
+            'docStore': v(get(c, 'reports.type'), 'markdown'), 'processGates': v(sorted({**(get(c, 'process.gates') or {}), **(get(c, 'steps.policy.gates') or {})}.keys())),
             'deployKinds': v(deps), 'deployTrigger': v(get(c, 'deploy.trigger'), 'owner'), 'localEnv': v(len(envs) or None),
             'lanes': 'on' if le.get('laneIds') or any(e.get('lane') for e in envs) else 'off', 'dataStore': v(eng),
             'dbMarks': 'on' if set(eng) & {'mysql', 'mariadb'} else 'off',

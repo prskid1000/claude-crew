@@ -18,7 +18,8 @@ skip). Facets: audience and kind (_facets rules, lint STEP-META), layer (each la
 week, locked, unused, duplicate, secret, learned, collecting: no measurement yet or under 5 observations; a learned key's doc: rule,
 source, window, clamp); a control per type (control_of; an entry's own `control` must fit its type).
 set / reset validate (modes, type, range, port, URL, a machine-layer path exists) and refuse class c, an org-locked key and a
-secret; a class b key off needs --decision <id> (the owner's own dashboard edit is the owner's word, who owner-ui). Levels: user
+secret; a class b key off and a fixed key (settings.desc.json owners) need --decision <id> (the owner's own dashboard edit is the owner's
+word, who owner-ui); a personal value looser than a team policy key needs one on every route; an orgOnly key: --level org. Levels: user
 (kit.personal.local.json; the default) | machine (kit.local.json; the default for machine keys and where a key already lives) |
 org (org/kit.org.json, committed and pushed to the org repo's origin on gitHost, never a kit remote; person-keyed keys refused) |
 project (the org file's steps.byRepo.<repo>; needs --repo) | kit (kit.example.json; a kit worktree only, never the live clone).
@@ -29,9 +30,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L48-356 catalog · L359-467 audit · L470-594 features · L597-663 naming · L666-820 noread ·
-  L823-996 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L999-1157 rows · L1160-1217 check ·
-  L1220-1377 write · L1380-1691 edits
+Sections: L49-411 catalog · L414-522 audit · L525-649 features · L652-718 naming · L721-875 noread ·
+  L878-1051 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1054-1084 drift · L1087-1245 rows ·
+  L1248-1314 check · L1317-1474 write · L1477-1788 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -60,11 +61,12 @@ DESC_JSON = 'kitlib/bossy/settings.desc.json'   # the Description line where a r
 DURATION = {'ms': 0.001, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}
 CONTROLS = {'boolean': {'toggle'}, 'modes': {'toggle', 'segmented', 'dropdown'}, 'number': {'slider', 'number', 'duration', 'port'},
             'list': {'chips', 'order', 'range', 'json'}, 'map': {'map', 'json'}, 'string': {'text', 'template', 'path', 'url'}, 'any': {'json'}}
-FACETS = ('audience', 'kind', 'layer', 'class', 'state')
+FACETS = ('audience', 'kind', 'layer', 'class', 'owner', 'state')
+OWNERS = ('learned', 'derived', 'fixed', 'setup')   # who sets a key (settings.desc.json owners; owner 2026-12-15 dec-settings)
 WRITE_LEVELS = ('user', 'machine', 'org', 'project', 'kit')   # notes' level words (notes-design.md section 1); project = org byRepo
 SHARED_LEVELS = ('org', 'project', 'kit')   # committed files: no person-keyed key
 UNLOCKED_LEVELS = ('org', 'kit')   # an org lock binds the rest (step_resolve drops byRepo values under a lock)
-KIT_WRITERS = ('learner', 'setup')   # params-changes who of the kit's own writes: never a person's change
+KIT_WRITERS = ('learner', 'setup', 'supervise')   # params-changes who of the kit's own writes: never a person's change
 
 
 def facet_rules(kit=None):
@@ -121,7 +123,8 @@ def catalog(kit=None):
     kit = kit or KIT_DIR
     reg = load_json(osp.join(kit, STEPS_JSON))[0] or {}
     fr = reg.get('_facets') or {}
-    pdesc = (load_json(osp.join(kit, DESC_JSON))[0] or {}).get('desc') or {}   # the plain line where a registry has none (a param's doc is its rule)
+    dj = load_json(osp.join(kit, DESC_JSON))[0] or {}
+    pdesc = dj.get('desc') or {}   # the plain line where a registry has none (a param's doc is its rule)
     out = {}
     for key, e in (reg.get('steps') or {}).items():
         out[key] = {'key': key, 'origin': 'step', 'base': 'modes' if e.get('modes') else e.get('type') or 'any', 'default': e.get('default'),
@@ -170,6 +173,7 @@ def catalog(kit=None):
     for c in out.values():   # the desc file wins (written from the code that reads it); else a step's doc
         c['desc'] = pdesc.get(c['key']) or c.get('desc') or c['entry'].get('desc') or c['doc']
         c['desc_own'] = bool(pdesc.get(c['key']) or c['entry'].get('desc'))   # a doc fallback is no description (lint)
+        c['owner'] = owner_of(c, dj)
         if c['base'] == 'map':
             c['desc_entry'] = pdesc.get(c['key'] + '.*', '')
     return out
@@ -196,6 +200,53 @@ def facets_of(c, fr):
         or next((k for rx, k in fr.get('kindByWord') or [] if re.search(rx, key.rsplit('.', 1)[-1])), '') \
         or {'boolean': 'flag', 'number': 'limit', 'modes': 'policy'}.get(c['base'], 'policy')
     return e.get('audience') or (hit[1] if hit else ''), kind
+
+
+def owner_of(c, dj):
+    """learned (a learning spec) | derived | fixed | setup: the exact key in settings.desc.json owners, else its longest glob; '' = none (STEP-META)."""
+    if c.get('learned'):
+        return 'learned'
+    key, best = c['key'], ('', -1)
+    for o, globs in (dj.get('owners') or {}).items():
+        for g in globs if isinstance(globs, list) else []:
+            n = 999 if g == key else len(g) if fnmatchcase(key, g) else -1
+            best = (o, n) if n > best[1] else best
+    return best[0]
+
+
+def _team_match(key, globs):
+    return any(fnmatchcase(key, g) or key.startswith(g + '.') for g in globs or [])   # a map's entry too
+
+
+def team_rules(kit=None):
+    """settings.desc.json team: {policy: [globs], orgOnly: [globs]} (read once per kit: setup asks it per option key)."""
+    k = kit or KIT_DIR
+    if k not in _TEAM:
+        _TEAM[k] = (load_json(osp.join(k, DESC_JSON))[0] or {}).get('team') or {}
+    return _TEAM[k]
+
+
+_TEAM = {}
+
+
+def team_problem(key, value, layer, decision):
+    """'' or why a personal (user / machine) write breaks a team rule: an orgOnly key while an org layer exists; a team policy value looser
+    than the team's (org, else default; modes: later = looser, a map: any other value) without --decision (owner dec-may-personal)."""
+    fr = team_rules()
+    if layer not in ('user', 'machine') or value is None or any(key == p or key.startswith(p + '.') for p in ORG_PERSONAL):
+        return ''
+    org = org_config()
+    if not org:   # no org layer: the person's value is the team's
+        return ''
+    if _team_match(key, fr.get('orgOnly')):
+        return f'{key}: a team setting (team orgOnly): --level org (the org repo), never a personal value'
+    if decision or not _team_match(key, fr.get('policy')):
+        return ''
+    c = catalog().get(key) or {}
+    team = cfg_at(org, key) if cfg_at(org, key) is not None else c.get('default')
+    md = [str(m) for m in c.get('modes') or []]
+    looser = (md.index(str(value)) > md.index(str(team))) if str(value) in md and str(team) in md else value != team
+    return f'{key}: a personal {json.dumps(value)} loosens the team policy {json.dumps(team)}: needs --decision <id> (owner dec-may-personal; bossy.py decide ask)' if looser else ''
 
 
 def control_of(c, fr, kind='', value=None):
@@ -295,6 +346,8 @@ def meta_problems(kit):
     for r in fr.get('rules') or []:
         if len(r) != 3 or r[1] not in aud or (r[2] and r[2] not in kinds):
             out.append(f'_facets rule {json.dumps(r)}: [glob, audience, kind or ""] from audiences / kinds')
+    out += [f'{DESC_JSON} owners "{o}": one of {", ".join(OWNERS[1:])} (learned comes from a params.registry.json spec)'
+            for o in (load_json(osp.join(kit, DESC_JSON))[0] or {}).get('owners') or {} if o not in OWNERS[1:]]
     for name, v in (fr.get('views') or {}).items():
         if set(v) - set(FACETS) - {'q'}:
             out.append(f'_facets view "{name}": facets are {", ".join(FACETS)}, q')
@@ -306,6 +359,8 @@ def meta_problems(kit):
             out.append(f'{c["key"]}: no audience (an _facets rule or the entry\'s own audience)')
         if k not in kinds:
             out.append(f'{c["key"]}: kind "{k}" is not one of _facets kinds')
+        if not c['owner']:
+            out.append(f'{c["key"]}: no owner ({" | ".join(OWNERS[1:])}): add it to {DESC_JSON} owners (nobody edits settings files)')
         ctl = (c.get('entry') or {}).get('control')
         if ctl and ctl not in CONTROLS.get(c['base'], set()):
             out.append(f'{c["key"]}: control {ctl} does not fit its type {c["base"]} ({", ".join(sorted(CONTROLS.get(c["base"], [])))})')
@@ -444,7 +499,7 @@ def settings_check(kit=None, files=None):
     ren = renamed_keys(kit)
     for layer, vals in config_layers(kit):
         for p in key_paths({k: v for k, v in vals.items() if not k.startswith('_')}):
-            if p in ren:
+            if p in ren and layer != 'org':   # the org layer keeps an old name while teammates' kits read it (readers alias it; supervise settings drift lists it)
                 out.append(('SET-RENAMED', f'{layer} layer {p}', f'renamed to {ren[p]}: kitbag.py migrate moves a machine / user value (org: edit org/kit.org.json)'))
             near = None if '._' in p or p in ren else unknown_key(p, kit, names, code)
             if near:
@@ -996,6 +1051,39 @@ def audit(days=0, dry_run=False, now=None):
     return {'at': t, 'counts': {c: sum(v == c for v in cls.values()) for c in 'ABCD'}, 'found': rows}
 
 
+# ---- drift: personal (user / machine) values vs the team (supervise, owner 2026-12-15 plan A P2-P3)
+def drift(auto_fix=False):
+    """[{level, what, action}]: a personal value equal to the one below it (org / user, else the learned value or default) pins the key
+    against the team's next change: class a -> reset when auto_fix (a learned key's pin: the learner owns it again), class b / c -> ACT
+    ask; a team rule broken (orgOnly; teamPolicy looser without a decision in its params-changes line) -> ACT."""
+    cat, org, reg = catalog(), org_config(), steps_registry()
+    last, pst = last_changes(), (load_json(live_path('param-state'))[0] or {}).get('byKey') or {}
+    user, out = raw_layer('user'), []
+    for layer in ('user', 'machine'):
+        raw = user if layer == 'user' else raw_layer('machine')
+        for key in [k for k in cat if cfg_at(raw, k) is not None and cat[k]['owner'] != 'derived']:   # derived: its script writes it
+            c, v = cat[key], cfg_at(raw, key)
+            below = next((x for x in ((cfg_at(user, key),) if layer == 'machine' else ()) + (cfg_at(org, key),) if x is not None), None)
+            if below is None:
+                lv = ((pst.get(key) or {}).get('_') or {}).get('value') if c.get('learned') else None
+                below = _num(lv) if lv is not None else c['default']
+            cls = (reg.get(key) or {}).get('class') or 'a'
+            if v == below:
+                if auto_fix and cls == 'a':
+                    rc, msg, _ = set_setting(key, None, layer=layer, why='supervise: the same value as the team (drift)', via='supervise', reset=True)
+                    out.append({'level': 'INFO', 'what': f'auto-fixed settings drift: {msg}' if not rc else f'settings drift {key}: reset refused: {msg}'})
+                    continue
+                out.append({'level': 'ACT' if cls != 'a' else 'WATCH', 'what': f'SETTINGS DRIFT: {key} {json.dumps(v)} in your {layer} layer repeats the team value: a team change will not reach you',
+                            'action': f'ask the owner (class {cls}): keep it, or kitbag.py settings reset {key} --level {layer}'})
+                continue
+            why = team_problem(key, v, layer, '')
+            ln = last.get(key) or {}
+            if why and not (ln.get('ctx') == layer and ln.get('to') == v and 'decision ' in str(ln.get('why') or '')):
+                out.append({'level': 'ACT', 'what': f'SETTINGS OVERRIDE: {why}',
+                            'action': f'bossy.py decide ask (keep the personal value?), then kitbag.py settings set {key} <value> --level {layer} --decision <id>; or settings reset {key} --level {layer}'})
+    return out
+
+
 # ---- rows: each key's value through the layers, its facets, state, control and save layer (dashboard + settings list)
 def layer_file(layer, kit=None):
     """The file a level writes: machine = kit.local.json, user = kit.personal.local.json (main clone's), org / project = org/kit.org.json,
@@ -1027,7 +1115,7 @@ def last_changes(f=None):
             except ValueError:
                 continue
             if e.get('key'):
-                row = {x: e.get(x) for x in ('at', 'who', 'from', 'to', 'ctx')}
+                row = {x: e.get(x) for x in ('at', 'who', 'from', 'to', 'ctx', 'why')}
                 if row['ctx'] == 'personal':   # rows before the level rename (2026-12-08): read, never rewritten
                     row['ctx'] = 'user'
                 person = (dict(row) if row['who'] not in (None, '', *KIT_WRITERS)   # setup rewrites the machine value; a learner line does not
@@ -1071,7 +1159,7 @@ def _learned_now(key, dflt, st, learn_on=True):
 
 
 def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
-    """[{key, value, default, source, layer, layers, class, group, audience, kind, state, control, target, locked, secret, doc, ...}]."""
+    """[{key, value, default, source, layer, layers, class, owner, group, audience, kind, state, control, target, locked, secret, doc, ...}]."""
     fr, cat, reg = facet_rules(), catalog(), steps_registry()
     ly = config_layers(KIT_DIR)
     lyd, eff = dict(ly), resolve_config(ly)
@@ -1110,7 +1198,7 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
         odd = value is not None and c['base'] in ('list', 'map', 'number', 'boolean', 'string') and _base(value) != c['base']   # holdMerge: true over a list
         ctl = 'locked' if cls == 'c' or lock or secret else 'json' if odd else control_of(c, fr, knd, value)
         out.append({'key': key, 'value': ('(set)' if value not in (None, '') else '') if secret else value, 'default': c['default'], 'example': c.get('example'),
-                    'source': src, 'layer': layer, 'layers': _sets(key, ly, c['entry'].get('alias')) or ['default'], 'class': cls, 'group': c['group'],
+                    'source': src, 'layer': layer, 'layers': _sets(key, ly, c['entry'].get('alias')) or ['default'], 'class': cls, 'owner': c['owner'], 'group': c['group'],
                     'origin': c['origin'], 'base': c['base'], 'modes': c['modes'], 'min': c['min'], 'max': c['max'], 'unit': c['unit'],
                     'audience': aud, 'kind': knd, 'state': state, 'control': ctl, 'doc': c['doc'], 'desc': c['desc'], 'desc_entry': c.get('desc_entry', ''), 'learn': learn_text(c, layer), 'off': (c['entry'].get('off') or {}).get('say', ''),
                     'locked': lock or ('class c (fixed)' if cls == 'c' else 'a secret: never shown or written here' if secret else ''), 'secret': secret,
@@ -1158,6 +1246,12 @@ def facet_counts(rs):
 
 
 # ---- check: is this write allowed (registry, type, range, layer)
+def _fixed_problem(key, c, layer, decision, via):
+    """A fixed key (owner fixed) is the kit's default: a layer value needs an owner word (--decision; the owner's dashboard edit is one)."""
+    return '' if c.get('owner') != 'fixed' or layer == 'kit' or decision or via == 'ui' else \
+        f'{key}: a fixed kit default (owner fixed): overriding it needs --decision <id> (bossy.py decide ask)'
+
+
 def check_value(key, value, decision='', via='cli', layer='machine'):
     """'' when the write is allowed, else why not (unknown, class c, org lock, secret, invalid, class b off without a word)."""
     cat = catalog()
@@ -1166,6 +1260,7 @@ def check_value(key, value, decision='', via='cli', layer='machine'):
         bad = check_value(me[0], None, decision, via, layer)
         if not bad and layer not in UNLOCKED_LEVELS and (lock := (org_config().get('_locks') or {}).get(key)) is not None:
             bad = f'{key}: locked by the org ({lock}; org/kit.org.json _locks)'
+        bad = bad or (value is not None and (_fixed_problem(key, cat[me[0]], layer, decision, via) or team_problem(key, value, layer, decision)))
         if bad or value is None or is_secret(key):   # a map child names its own secret, a step map's too
             return bad or (f'{key}: a secret: never written here' if is_secret(key) else '')
         m, path = cat[me[0]]['default'] or cfg_at(resolve_config(config_layers(KIT_DIR)), me[0]) or {}, me[1].split('.')
@@ -1189,6 +1284,8 @@ def check_value(key, value, decision='', via='cli', layer='machine'):
         return f'{key}: locked by the org ({lock}; org/kit.org.json _locks)'
     if value is None:
         return ''
+    if (bad := _fixed_problem(key, c, layer, decision, via) or team_problem(key, value, layer, decision)):
+        return bad
     num = isinstance(value, (int, float)) and not isinstance(value, bool)
     if c['origin'] == 'step':
         if step_resolve(key, {key: e}, {}, {'run': {'steps': {key: value}, 'stepsDecision': 'x'}})['refused']:
@@ -1365,9 +1462,9 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
         write_key(path, me[0], full, remove=(full == dm and not others) or full == {}, backup=layer not in SHARED_LEVELS)
     else:
         old = write_key(path, key, value, remove=reset, backup=layer not in SHARED_LEVELS)
-    who = 'owner-ui' if via == 'ui' else (os.environ.get('KIT_AGENT') or 'cli')
+    who = 'owner-ui' if via == 'ui' else via if via in KIT_WRITERS else (os.environ.get('KIT_AGENT') or 'cli')
     kitlog('params-changes', 'change', {'key': key, 'ctx': (f'kind {kind}' if kind else f'repo {repo}' if repo else layer), 'from': old, 'to': None if reset else value,
-                                        'why': why or (f'decision {decision}' if decision else ''), 'who': who, 'via': via})
+                                        'why': '; '.join(x for x in (why, f'decision {decision}' if decision else '') if x), 'who': who, 'via': via})
     note = org_push(key) if layer in ('org', 'project') else ''
     if note.startswith('org commit failed'):
         return 1, note, None

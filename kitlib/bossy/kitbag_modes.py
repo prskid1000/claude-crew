@@ -17,7 +17,7 @@ also --decision, as settings set); a machine-layer (kit.local.json) value of the
 (SETUP.md "Summary"), --apply writes it per layer (org, personal, machine); --change asks set keys too.
 use / previous with a live run (board): its pinned steps (launch -Self record) re-resolve, one LIVE line each.
 Exit codes: 0 ok · 1 refused (run: no pinned record; apply: open questions or a refusal) · 2 usage.
-Sections: L29-185 modes · L188-261 runs · L264-361 setup · L364-701 groups
+Sections: L29-185 modes · L188-261 runs · L264-361 setup · L364-703 groups
 """
 import json, os, re, sys
 import os.path as osp
@@ -396,7 +396,9 @@ def _detail_label(r, text):
     return '[' + ', '.join(x for x in re.split(r'[\s,;]+', t) if x) + ']' if lst else t
 
 
-ORG_ONLY = re.compile(r'^(?:holdMerge$|deploy\.)')   # merge and deploy gates: a group sets them only at a person's own org layer
+def _org_only(key):
+    """Merge and deploy gates (settings.desc.json team orgOnly): a group sets them only at a person's own org layer."""
+    return _st()._team_match(key, _st().team_rules().get('orgOnly'))
 
 
 def expand(ans, roles, mode='', who='owner'):
@@ -404,7 +406,7 @@ def expand(ans, roles, mode='', who='owner'):
     the mode's value beats an implied one; an org-only gate outside the person's layers stays as the org set it)."""
     rows, gs = {r['key']: r for r in _st().feature_rows()}, {g['name']: g for g in _st().setup_groups()}
     out, preset = dict(ans), (all_modes().get(mode) or {}).get('set') or {}
-    mine = lambda k: not ORG_ONLY.match(k) or (rows.get(k) or {}).get('layer') in WHO.get(who, WHO['owner'])[1]
+    mine = lambda k: not _org_only(k) or (rows.get(k) or {}).get('layer') in WHO.get(who, WHO['owner'])[1]
     for k, v in ans.items():
         if k.startswith('detail:') and k[7:] in rows and mine(k[7:]) and (lb := _detail_label(rows[k[7:]], v)) is not None:
             out.setdefault(k[7:], lb)
@@ -442,7 +444,7 @@ def group_questions(ans, who, roles, mode, change):
         n = g['name']
         if n in chosen:
             o = next((x for x in g['options'] if x['label'] == chosen[n][0]), {})
-            if (d := o.get('detail')) and f'detail:{d}' not in ans and d in rows and d not in locks and (not ORG_ONLY.match(d) or rows[d]['layer'] in WHO[who][1]):
+            if (d := o.get('detail')) and f'detail:{d}' not in ans and d in rows and d not in locks and (not _org_only(d) or rows[d]['layer'] in WHO[who][1]):
                 now = _cur(d)[0]
                 qs.append(_q(f'detail:{d}', d.split('.')[-1], f'{rows[d]["effect"]} ({d}): which? Type the names (Other), comma separated',
                              [('none', 'nothing listed'), (f'keep {_fmt(now)}' if now not in OFFISH else 'later', 'now' if now not in OFFISH else 'tell the coordinator later')]))
@@ -454,7 +456,7 @@ def group_questions(ans, who, roles, mode, change):
         if (g['askIf'] and not any(map(hold, g['askIf']))) or any(map(hold, g['skipIf'])):
             skipped.add(n)
             continue
-        keys = {k for o in g['options'] for k in o['sets'] if not ORG_ONLY.match(k) or (rows.get(k) or {}).get('layer') in WHO[who][1]}
+        keys = {k for o in g['options'] for k in o['sets'] if not _org_only(k) or (rows.get(k) or {}).get('layer') in WHO[who][1]}
         if not keys or keys <= set(locks) or (not change and keys and all(k in ans for k in keys)):
             skipped.add(n)
             continue

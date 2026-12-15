@@ -96,6 +96,27 @@ def test_settings_level_kit_refused(levels, monkeypatch):
     assert rc == 1 and 'live clone' in msg
 
 
+def test_settings_owner_exact_then_longest_glob():
+    kit_import_path('bossy')
+    st = importlib.import_module('kitbag').plugin('settings')
+    fr = {'owners': {'fixed': ['a.*', 'a.b.c'], 'setup': ['a.b.*']}}
+    own = lambda k, lr=False: st.owner_of({'key': k, 'learned': lr}, fr)
+    assert [own('a.x'), own('a.b.x'), own('a.b.c'), own('a.b.c', True), own('z')] == ['fixed', 'setup', 'fixed', 'learned', '']
+
+
+def test_settings_team_rules_and_drift(levels, monkeypatch, tmp_path):
+    st = levels.st   # owner dec-may-personal: a looser personal value needs a decision; orgOnly: org level; fixed: a word; drift
+    monkeypatch.setattr(st, 'live_path', lambda name, create=False: str(tmp_path / f'{name}.jsonl'))
+    levels.org.update({'steps': {'buildy': {'merge': 'mr-only', 'local': {'rounds': 2}}, 'policy': {'merge': 'warn'}}})
+    assert 'dec-may-personal' in st.set_setting('steps.buildy.merge', 'auto', layer='user', via='ui')[1]
+    assert st.set_setting('steps.buildy.merge', 'auto', layer='user', decision='d1')[0] == 0 and st.check_value('steps.buildy.merge', 'mr-only', layer='user') == ''
+    assert 'orgOnly' in st.check_value('deploy.trigger', 'ask', layer='user') and 'fixed' in st.check_value('ask.waitMinutes', 30, layer='user')
+    assert st.check_value('ask.waitMinutes', 30, via='ui', layer='user') == ''
+    set_json(levels.files['user'], {'steps': {'buildy': {'merge': 'auto', 'local': {'rounds': 2}}, 'policy': {'merge': 'warn'}}})
+    out = st.drift(auto_fix=True)
+    assert 'rounds' not in json.dumps(_read(levels).get('steps', {}).get('buildy')) and [f['level'] for f in out] == ['ACT', 'INFO', 'ACT'], out   # class a reset; b asked
+
+
 def test_machine_level_refuses_other_levels():
     from _kit import cli
     cli.machine_level('', 'log')
