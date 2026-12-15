@@ -113,7 +113,7 @@ def test_settings_team_rules_and_drift(levels, monkeypatch, tmp_path):
     assert 'dec-may-personal' in st.set_setting('steps.buildy.merge', 'auto', layer='user', via='ui')[1]
     assert st.set_setting('steps.buildy.merge', 'auto', layer='user', decision='d1')[0] == 0 and st.check_value('steps.buildy.merge', 'mr-only', layer='user') == ''
     assert 'orgOnly' in st.check_value('deploy.trigger', 'ask', layer='user') and 'fixed' in st.check_value('ask.waitMinutes', 30, layer='user')
-    assert st.check_value('ask.waitMinutes', 30, via='ui', layer='user') == '' and st.check_value('commit.precommitStrict.on', True, layer='user') == ''   # stricter: free
+    assert st.check_value('ask.waitMinutes', 30, via='ui', layer='user') == '' and st.team_problem('commit.precommitStrict.on', True, 'user', '') == ''   # stricter: free
     set_json(levels.files['user'], {'steps': {'buildy': {'merge': 'auto', 'local': {'rounds': 2}}, 'policy': {'merge': 'warn'}}})
     out = st.drift(auto_fix=True)
     assert 'rounds' not in json.dumps(_read(levels).get('steps', {}).get('buildy')) and [f['level'] for f in out] == ['ACT', 'INFO', 'ACT'], out   # class a reset; b asked
