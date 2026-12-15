@@ -29,9 +29,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L49-92 config · L94-179 run · L182-369 tracker · L372-637 process · L640-710 git host · L713-832 scope · L835-1082 MR ·
-  L1085-1438 merge · L1442-1680 docs · L1683-2034 publish · L2037-2472 testing-doc quality (owner 2026-12-10) ·
-  L2475-2737 artefact verbs · L2740-2752 plugins · L2755-3059 selftest · L3062-3200 CLI
+Sections: L49-92 config · L94-179 run · L182-369 tracker · L372-639 process · L642-712 git host · L715-834 scope · L837-1084 MR ·
+  L1087-1440 merge · L1444-1682 docs · L1685-2036 publish · L2039-2474 testing-doc quality (owner 2026-12-10) ·
+  L2477-2739 artefact verbs · L2742-2754 plugins · L2757-3061 selftest · L3064-3202 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -498,7 +498,9 @@ def _finish_strict(p):
     url_key = lambda u, kind: (_pub_key_of(u) if u and not os.path.isfile(u) else '') or f'{tid}:{kind}'   # a parent's doc (area subtask): its own rounds
     ak, hk = url_key(ai, 'testing-ai'), url_key(guide, 'testing-doc')
     rounds = _pub_read(ak).get('rounds') or []
-    ai_md = rd(ai) if os.path.isfile(ai or '') else ((rounds or [{}])[-1].get('body') or '')
+    if not ai and 'testing-ai' in testing_docs_off(CFG):   # AI doc off: the doc given, else the task's latest rendered one, never a stale published round
+        ai = next((f for f in (p.get('ai_src'), os.path.join(kit_path('docs'), re.sub(r'[^\w.-]+', '_', f'{tid}-ai') + '.md')) if f and os.path.isfile(f)), None)
+    ai_md = rd(ai) if os.path.isfile(ai or '') else ((rounds or [{}])[-1].get('body') or '' if ai or 'testing-ai' not in testing_docs_off(CFG) else '')
     own = rounds[:-1] if rounds and rounds[-1].get('body') == ai_md else rounds   # the newest round, already published, is the caller's
     gaps = case_gaps(ai_md, rd(guide) if os.path.isfile(guide or '') else None, own_part(t.get('description') or '', t.get('name') or ''), [r['body'] for r in own],
                      f'finish {tid}', [r['body'] for r in _pub_read(hk).get('rounds') or []], tid,
@@ -544,7 +546,7 @@ def area_docs(tid, t, ts, ai, guide):
     return ai, guide, ({**ts, 'cases': pc} if pc.get('checks') else ts)
 
 
-def finish(tid, guide, status='review', ai=None):
+def finish(tid, guide, status='review', ai=None, ai_src=None):
     """The docs given (human, AI; process.gates.finish builtin:testingDocs: the required process.docs) published by key, the
     description's links block, status (never backwards). guide '-' = none."""
     ai = ai or _pub_read(f'{tid}:testing-ai').get('url')
@@ -557,7 +559,7 @@ def finish(tid, guide, status='review', ai=None):
     guide = None if guide in (None, '', '-') else guide
     if gate_how('finish') == 'builtin:testingDocs' and not ai and 'testing-ai' in need_docs():
         raise SystemExit(f'finish {tid}: no AI testing doc (--ai <ai.md|url>, templates.md "Test cases"); process.docs requires it on every task. Nothing was written.')
-    ok, why, how = process_gate('finish', {'task': tid, 'guide': guide, 'ai': ai, 'status': status, 't': t, 'ts': ts})
+    ok, why, how = process_gate('finish', {'task': tid, 'guide': guide, 'ai': ai, 'ai_src': ai_src, 'status': status, 't': t, 'ts': ts})
     if not ok:
         raise SystemExit(f'finish {tid}: {why}{"" if how.startswith("builtin:") else f" (process.gates.finish {how})"}. Nothing was written.')
     if gaps := spec_trace_gaps(tid):   # every spec rule is proven by a case (templates.md "Spec")
@@ -3121,7 +3123,7 @@ def _cli():
                 print(f'finish {a[1]}: human check(s) added for NOT_TESTED_LOCAL case(s) {", ".join(filled)}: UI steps from the case; edit with cases add --replace', file=sys.stderr)
         # 'cases': rendered from the cases spec, for a doc process.docs lists; a doc docs.testingDocs turns off: none, any route
         rc = lambda p, k, key: None if p and p != '-' and key in testing_docs_off(CFG) else (cases_file(a[1], k) if key in {d['key'] for d in docs()} else None) if p == 'cases' else p
-        finish(a[1], rc(a[2], 'human', 'testing-doc'), *(a[3:4] or ['review']), ai=rc(opt.get('--ai'), 'ai', 'testing-ai'))
+        finish(a[1], rc(a[2], 'human', 'testing-doc'), *(a[3:4] or ['review']), ai=rc(opt.get('--ai'), 'ai', 'testing-ai'), ai_src=cases_file(a[1], 'ai') if opt.get('--ai') == 'cases' and (state_read(task_file(a[1])) or {}).get('cases') else opt.get('--ai'))
         print('done')
     elif cmd == 'mr' and opt.get('--spec'):   # title + body rendered (devtools_render.py "render"); a 2nd positional = target
         if len(a) > 3:

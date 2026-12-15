@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-570 selftest helpers
+# Sections: L6-573 selftest helpers
 
 # ---- selftest helpers: process gates, publish rounds, report adapters (offline)
 def _process_selftest(expect, legacy):
@@ -399,6 +399,9 @@ def _publish_selftest(expect, refused):
         expect('finish refused before any tracker write', not calls)
         finish('T9', human, ai=a2p)
         expect('finish with the last loop round\'s AI doc adds no second round', open(ua, encoding='utf-8').read().count('## Round ') == 1)
+        cf0, g['CFG'] = g['CFG'], {**CFG, 'docs': {'testingDocs': 'human'}}   # AI doc off: the doc given counts, not the stale published round (no T2 row)
+        fs = lambda src: g['_finish_strict']({'task': 'T9', 'guide': w(os.path.join(tmp, 'h4.md'), hm2), 'ai': None, 'ai_src': src, 't': {}, 'ts': {}})
+        expect('finish with the AI doc off: judges the AI doc given (its rows ran T2), never the stale published round', fs(w(os.path.join(tmp, 'a6.md'), a2.replace('| A1 (T1) |', '| A1 (T1 T2) |')))[0] and fs(None)[0]); g['CFG'] = cf0
         refused('finish: a URL other than the doc the key has -> refused (pass the file)', lambda: finish('T9', human, ai='https://other/doc'), 'already is')
         d = next(a[2] for a in calls if a[0] == 'describe')
         expect('finish: links block (human + AI) on top, no comment, status review',

@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-369 rules · L372-557 diff checks · L560-779 context · L782-854 verb · L857-1050 selftest · L1053-1172 areas"""
+Sections: L38-369 rules · L372-557 diff checks · L560-779 context · L782-854 verb · L857-1051 selftest · L1054-1173 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -702,12 +702,12 @@ def merged_base(wt, head, rows):
     only the commits after it, never a paired MR's merged and reviewed code (a task with several MRs could never publish its doc)."""
     best, n = '', None
     for r in rows:
-        sha = str(r[5] or '')
-        if r[8] != 'merged' or not sha or subprocess.run(['git', '-C', wt, 'merge-base', '--is-ancestor', sha, head], capture_output=True).returncode:
-            continue
-        k = int(git(wt, 'rev-list', '--count', f'{sha}..{head}').strip() or 0)
-        if k and (n is None or k < n):
-            best, n = sha, k
+        for sha in ([str(r[5] or ''), str(r[9] or '')] if len(r) > 9 else [str(r[5] or '')]):   # a merged MR's branch is deleted: its head may be unknown here, its merge / squash commit (r[9]) is on the target
+            if r[8] != 'merged' or not sha or subprocess.run(['git', '-C', wt, 'merge-base', '--is-ancestor', sha, head], capture_output=True).returncode:
+                continue
+            k = int(git(wt, 'rev-list', '--count', f'{sha}..{head}').strip() or 0)
+            if k and (n is None or k < n):
+                best, n = sha, k
     return best
 
 
@@ -774,8 +774,8 @@ def mr_targets(tid, refs, wt, spec):
         co = wt or next((x.get('checkout') for x in DT.CFG.get('repos') or [] if isinstance(x, dict) and r[0] in [x.get('name')] + list(x.get('aliases') or [])), '')
         gdir = co if co and os.path.isdir(co) else ''
         if gdir:
-            DT._run(['git', '-C', gdir, 'fetch', '-q', 'origin', m.get('target_branch') or 'main', m.get('source_branch') or ''])
-        out.append((f'{r[0]}!{r[1]}', m['title'], str(m.get('description') or m.get('body') or ''), gdir, f'origin/{m.get("target_branch") or "main"}', m.get('sha') or '', m.get('source_branch') or '', m.get('head_pipeline'), m.get('state') or ''))
+            DT._run(['git', '-C', gdir, 'fetch', '-q', 'origin', m.get('target_branch') or 'main', *([] if m.get('state') == 'merged' else [m.get('source_branch') or ''])])   # merged: its branch is gone
+        out.append((f'{r[0]}!{r[1]}', m['title'], str(m.get('description') or m.get('body') or ''), gdir, f'origin/{m.get("target_branch") or "main"}', m.get('sha') or '', m.get('source_branch') or '', m.get('head_pipeline'), m.get('state') or '', m.get('merge_commit_sha') or m.get('squash_commit_sha') or ''))
     return out
 
 
@@ -1026,7 +1026,8 @@ def selftest():
         row = lambda s, st: ('r!1', 't', '', td, 'origin/main', s, 'b', None, st)
         ex('finish: the newest merged paired MR the head builds on is the base; an open one, the head itself and a stranger are not',
            merged_base(td, sh['c'], [row(sh['a'], 'merged'), row(sh['b'], 'merged'), row(sh['c'], 'merged'), row('0' * 40, 'merged'), row(sh['b'], 'opened')]) == sh['b']
-           and merged_base(td, sh['c'], [row(sh['b'], 'opened')]) == '')
+           and merged_base(td, sh['c'], [row(sh['b'], 'opened')]) == ''
+           and merged_base(td, sh['c'], [(*row('0' * 40, 'merged'), sh['b'])]) == sh['b'])   # head unknown here (branch deleted): its merge commit
     sv = (DT._host, DT.read_tracking, DT.task_of_branch, DT._run)
     try:
         DT.read_tracking, DT._run = (lambda: {'tasks': {'T1': {'mrs': ['web!1', 'web!2']}}}), (lambda *a, **k: '')
