@@ -29,9 +29,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L48-91 config · L93-178 run · L181-368 tracker · L371-632 process · L635-705 git host · L708-827 scope · L830-1077 MR ·
-  L1080-1433 merge · L1437-1675 docs · L1678-2020 publish · L2023-2457 testing-doc quality (owner 2026-12-10) ·
-  L2460-2722 artefact verbs · L2725-2737 plugins · L2740-3041 selftest · L3044-3177 CLI
+Sections: L49-92 config · L94-179 run · L182-369 tracker · L372-633 process · L636-706 git host · L709-828 scope · L831-1078 MR ·
+  L1081-1434 merge · L1438-1676 docs · L1679-2030 publish · L2033-2467 testing-doc quality (owner 2026-12-10) ·
+  L2470-2732 artefact verbs · L2735-2747 plugins · L2750-3054 selftest · L3057-3191 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -43,6 +43,7 @@ KIT_DIR = os.path.dirname(os.path.dirname(KIT))   # the kit (.claude)
 os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # probes never rewrite the index
 sys.path.insert(0, os.path.join(KIT_DIR, 'kitlib', 'bossy'))
 from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, owner_active, step, plugin, resolve_config, config_layers, run as kit_run, param_obs   # shared
+from _kit.config import testing_docs_off   # noqa: E402  (kitbag put kitlib on the path)
 
 
 # ---- config: the settings layers (a kit worktree reads the main clone's), report adapters, plugin verbs
@@ -370,11 +371,11 @@ def set_status(tid, status):
 
 # ---- process: gates + testing docs (crafty lib/process_gates.py is the twin; configuration.md process)
 def docs():
-    """process.docs (an empty list = none), else vocab.json docs -> [{key, label, mrLabel, linkRx, headerRx, required}]."""
-    pc = CFG.get('process') if isinstance(CFG.get('process'), dict) else {}
+    """process.docs (an empty list = none), else vocab.json docs, minus those docs.testingDocs turns off -> [{key, label, mrLabel, linkRx, headerRx, required}]."""
+    pc, off = CFG.get('process') if isinstance(CFG.get('process'), dict) else {}, testing_docs_off(CFG)
     out = []
     for d in (pc['docs'] if 'docs' in pc else VOCAB.get('docs')) or []:
-        if isinstance(d, dict) and d.get('key') and d.get('label'):
+        if isinstance(d, dict) and d.get('key') and d.get('label') and d['key'] not in off:
             out.append({'key': d['key'], 'label': d['label'], 'mrLabel': d.get('mrLabel') or d['label'], 'linkRx': d.get('linkRx') or re.escape(d['label']),
                         'headerRx': py_rx(d.get('headerRx') or ''), 'required': d.get('required') is not False,
                         'columns': [str(c) for c in d.get('columns') or []], 'urlOnly': bool(d.get('urlOnly'))})
@@ -488,7 +489,7 @@ def _finish_strict(p):
         return False, 'no human testing doc (finish <task> <testing.md|url> ...); process.docs requires it on every task'
     if not (guide and os.path.isfile(guide)):   # a URL or no human doc: the local-loop gate still holds
         ok, ev = local_pass(tid)
-        if not ok:
+        if not ok and loop_gate(f'finish {tid}', ev):
             return False, f'the local test loop is {"at " + repr(ev) if ev else "not recorded"}, not PASS (crafty.py checkpoint -Step loop -Item {tid} -Evidence "round <n> PASS")'
     t, ts = p['t'], p['ts']
     rd = lambda f: open(f, encoding='utf-8').read()
@@ -1749,6 +1750,15 @@ def local_pass(task):
     return bool(re.search(r'\bPASS\b', ev) and not re.search(r'\b(FAIL|BLOCKED)\b', ev)), ev
 
 
+def loop_gate(where, ev=''):
+    """A missing local loop PASS refuses only under steps.policy.precheck.LOOP block; warn prints, off passes (every route:
+    finish, doc publish, merge, /buildy; owner 2026-12-15 "no local testing unless i say")."""
+    pol = str(step('steps.policy.precheck.LOOP', CFG) or 'block')
+    if pol == 'warn':
+        print(f'[{where}] WARN (steps.policy.precheck.LOOP warn): local loop {ev[:60] or "not recorded"}, not PASS', file=sys.stderr)
+    return pol == 'block'
+
+
 def _demote(md):
     """A round's Markdown under a '## Round' heading: its H1 dropped, every other heading one level down."""
     return re.sub(r'(?m)^(#{1,5}) ', r'#\1 ', re.sub(r'\A\s*# [^\n]*\n', '', md))
@@ -2245,7 +2255,7 @@ def _check_doc(kind, scope, path, body, prior=(), quiet=False):
             raise SystemExit(f'{path}: ' + '; '.join(gaps) + '. Nothing was published.')
         return   # published every loop round: it is the loop's record
     ok, ev = local_pass(scope)
-    if not ok:
+    if not ok and loop_gate(f'{scope}:{kind}', ev):
         raise SystemExit(f'{kind} of {scope} refused: its local test loop is {"at " + repr(ev) if ev else "not recorded"}, not PASS.'
                          f' Run the loop until every case passes, then `crafty.py checkpoint -Step loop -Item {scope} -Evidence "round <n> PASS"`.'
                          ' Nothing was published.')
@@ -2744,6 +2754,9 @@ def selftest():
     import contextlib as _c, io
     fails = 0
     CFG.pop('holdMerge', None); CFG.pop('steps', None)
+    import kitbag as _kb   # the person's org / personal layers never steer the selftest's gates (a personal LOOP off failed 4 cases)
+    globals()['step'] = lambda k, conf=None, kind=None, repos=(), run=None: _kb.step_resolve(
+        k, _kb.steps_registry(), CFG if conf is None else conf, {'kind': kind, 'repos': list(repos or []), 'run': run})['value']
 
     def expect(what, cond):
         nonlocal fails
@@ -3101,8 +3114,8 @@ def _cli():
             task_index(a[1], lambda x: filled.extend(cases_fill_checks(x.get('cases') or {})))
             if filled:
                 print(f'finish {a[1]}: human check(s) added for NOT_TESTED_LOCAL case(s) {", ".join(filled)}: UI steps from the case; edit with cases add --replace', file=sys.stderr)
-        # 'cases': rendered from the cases spec, for a doc process.docs lists
-        rc = lambda p, k, key: (cases_file(a[1], k) if key in {d['key'] for d in docs()} else None) if p == 'cases' else p
+        # 'cases': rendered from the cases spec, for a doc process.docs lists; a doc docs.testingDocs turns off: none, any route
+        rc = lambda p, k, key: None if p and p != '-' and key in testing_docs_off(CFG) else (cases_file(a[1], k) if key in {d['key'] for d in docs()} else None) if p == 'cases' else p
         finish(a[1], rc(a[2], 'human', 'testing-doc'), *(a[3:4] or ['review']), ai=rc(opt.get('--ai'), 'ai', 'testing-ai'))
         print('done')
     elif cmd == 'mr' and opt.get('--spec'):   # title + body rendered (devtools_render.py "render"); a 2nd positional = target
@@ -3137,8 +3150,9 @@ def _cli():
         print(json.dumps({'dryRun': 'ok', 'type': REPORT_TYPE, 'title': a[1]}))
     elif cmd == 'doc':
         title, path = a[1], a[2]
-        if path == 'cases' and (dk := (opt.get('--key') or '').rpartition(':')[2]) in ('testing-doc', 'testing-ai') and dk not in {d['key'] for d in docs()}:
-            print(f'devtools.py doc: {dk} is not in process.docs: not published (the cases spec keeps the record)')
+        if (dk := (opt.get('--key') or '').rpartition(':')[2]) in ('testing-doc', 'testing-ai') and dk not in {d['key'] for d in docs()} and (
+                path == 'cases' or dk in testing_docs_off(CFG)):   # docs.testingDocs off: a file route too
+            print(f'devtools.py doc: {dk} is not in process.docs (or docs.testingDocs): not published (the cases spec keeps the record)')
             sys.exit(0)
         if path == 'cases' and (opt.get('--key') or '').rpartition(':')[2] in ('testing-doc', 'testing-ai'):   # rendered from the cases spec
             path = cases_file(opt['--key'].rpartition(':')[0], {'testing-doc': 'human', 'testing-ai': 'ai'}[opt['--key'].rpartition(':')[2]])

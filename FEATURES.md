@@ -1,8 +1,8 @@
 # Features and switches
-Sections: L14-24 How to set a switch · L26-65 Map · L67-77 Coordination · L79-92 Build · L94-103 Test · L105-113 Deploy ·
-  L115-126 Guard · L128-135 Memory and notes · L137-139 Resources and gate · L141-147 Dashboard · L149-152 Mirrors ·
-  L154-165 Tracker and host adapters · L167-170 Phones · L172-176 Local env · L178-186 Roles · L188-195 Modes ·
-  L197-299 Switches · L301-319 Switches outside the settings catalog
+Sections: L14-24 How to set a switch · L26-65 Map · L67-77 Coordination · L79-90 Build · L92-101 Test · L103-111 Deploy ·
+  L113-124 Guard · L126-133 Memory and notes · L135-137 Resources and gate · L139-145 Dashboard · L147-150 Mirrors ·
+  L152-163 Tracker and host adapters · L165-168 Phones · L170-174 Local env · L176-184 Roles · L186-193 Modes ·
+  L195-298 Switches · L300-318 Switches outside the settings catalog
 
 Every kit switch, behaviour and adapter choice, by area.
 - **In scope:** on/off and modes keys, adapter and mode choices (`*.type`, `*.mode`, `*.trigger`, `*.store`, `*.tool`).
@@ -87,9 +87,7 @@ flowchart LR
 - **Gates** (`steps.policy.<gate>`) and **precheck** (`steps.policy.precheck.<CHECK>`): `block`, `warn` (printed, passes)
   or `off` (skipped). Off loses the proof check at that point; revy still reads the MR. `COMMITS` is fixed.
 - **Lessons** (`steps.buildy.learn`): run-end learn signals feed /learny; off = cleanup only, no lessons from the run.
-- **Maven offline** (`build.mavenOffline`): `-o` builds when `~/.m2` exists; avoids lock fights between parallel builds.
-- View: `kitbag.py settings list --group "Steps / buildy"`; set e.g. `kitbag.py settings set steps.buildy.merge mr-only
-  --level org --decision <id>`.
+- View: `kitbag.py settings list --group "Steps / buildy"`; set: "How to set a switch".
 
 ## Test
 `/testy` (`workflows/testy.js`) runs prepare -> test -> verify -> close.
@@ -228,6 +226,7 @@ Sorted by area. Values: the default first.
 | `steps.policy.precheck.HOW-TESTED` | build | block / warn / off | org | How tested table with a Not run line (class b) | dev, lead | | |
 | `steps.policy.precheck.UI` | build | block / warn / off | org | changed UI files need a UI: line | dev, lead | | |
 | `steps.policy.precheck.DOCS` | build | block / warn / off | org | a link line per testing doc (class b) | dev, lead | | |
+| `docs.testingDocs` | build | both / human / ai | user | testing docs agents write: human = no AI doc | dev, test, lead | | |
 | `steps.policy.precheck.TRACKER` | build | block / warn / off | org | the body links the tracker task | dev, lead | `tracker.type!=none` | |
 | `steps.policy.precheck.LINKS` | build | block / warn / off | org | sibling MRs named with their URL | dev, lead | | |
 | `steps.policy.precheck.COMMITS` | build | block | kit | WIP commits, message rules, commit marker (class c, fixed) | dev, lead | | |

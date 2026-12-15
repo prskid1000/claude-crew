@@ -29,9 +29,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L48-356 catalog · L359-467 audit · L470-552 features · L555-621 naming · L624-778 noread ·
-  L781-954 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L957-1115 rows · L1118-1175 check ·
-  L1178-1335 write · L1338-1649 edits
+Sections: L48-356 catalog · L359-467 audit · L470-594 features · L597-663 naming · L666-820 noread ·
+  L823-996 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L999-1157 rows · L1160-1217 check ·
+  L1220-1377 write · L1380-1691 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -516,6 +516,48 @@ def feature_rows(kit=None):
     return out
 
 
+COND = re.compile(r'\s*`?([\w.:-]+)\s*(?:(!=|=)\s*([^`]*?))?`?\s*')   # an Ask if / Skip if atom: mode=x, role=x, <group>=<option>, <key>[!=]<value>
+
+
+def setup_groups(kit=None):
+    """SETUP.md "Setup groups" -> [{name, roles, askIf, skipIf [(lhs, op, value)], question, options [{label, sets {key: value}, implies
+    {group: option}, detail}]}]; a row with no Group adds an option to the group above; group `kit`: sets {key: None} (the kit decides)."""
+    out = []
+    conds = lambda s: [(m.group(1), m.group(2) or '', (m.group(3) or '').strip()) for x in s.split(',') if x.strip() and (m := COND.fullmatch(x))]
+    for r in md_table(read(osp.join(kit or KIT_DIR, 'SETUP.md')), 'Setup groups'):
+        if r.get('group', '').strip('`'):
+            out.append({'name': r['group'].strip('`'), 'roles': [x.strip() for x in r.get('roles', '').split(',') if x.strip()],
+                        'askIf': conds(r.get('ask if', '')), 'skipIf': conds(r.get('skip if', '')), 'question': r.get('question', ''), 'options': []})
+        if not out:
+            continue
+        sets = {}
+        for x in re.findall(r'`([^`]+)`', r.get('sets', '')):
+            k, eq, v = x.partition('=')
+            sets[k.strip()] = feature_value(v) if eq else None
+        imp = {g.strip(): o.strip() for x in r.get('implies', '').split(',') if '=' in x for g, _, o in [x.strip().strip('`').partition('=')]}
+        out[-1]['options'].append({'label': r.get('option', '').strip('`'), 'sets': sets, 'implies': imp, 'detail': r.get('detail', '').strip().strip('`')})
+    return out
+
+
+def group_problems(kit, rows):
+    """SET-FEATURE on SETUP.md "Setup groups": a Sets / Detail key with no "Switches" row, an Implies naming no group option, a condition naming
+    nothing (mode, role, a group or a key), a group with under 2 options (an AskUserQuestion needs 2-4)."""
+    keys, gs = {k for r in rows for k in r['keys']}, setup_groups(kit)
+    opts = {g['name']: {o['label'] for o in g['options']} for g in gs}
+    bad = []
+    for g in gs:
+        n = g['name']
+        bad += [f'{n}: Sets {k} (no "Switches" row)' for o in g['options'] for k in o['sets'] if k not in keys]
+        if n == 'kit':
+            continue
+        bad += [f'{n}: {len(g["options"])} option(s), 2-4 needed'] if not 2 <= len(g['options']) <= 4 else []
+        bad += [f'{n}: Detail {o["detail"]} (no "Switches" row)' for o in g['options'] if o['detail'] and o['detail'] not in keys]
+        bad += [f'{n}: Implies {t}={v} (no such group option)' for o in g['options'] for t, v in o['implies'].items() if v not in opts.get(t, ())]
+        bad += [f'{n}: condition {lhs} (not mode, role, a group or a key)' for lhs, _, _ in g['askIf'] + g['skipIf']
+                if lhs not in ('mode', 'role') and lhs not in opts and lhs not in keys]
+    return [('SET-FEATURE', 'SETUP.md "Setup groups"', f'{b} -> fix the row') for b in bad]
+
+
 def feature_meta(kit=None):
     """FEATURES.md "Setup": {roles {name: uses}, modes {name: means}} (the role and mode questions' options)."""
     text = read(osp.join(kit or KIT_DIR, FEATURES_MD))
@@ -539,7 +581,7 @@ def feature_problems(kit, cat):
         bad += [f'role {x} (not in "Roles")' for x in r['roles'] if meta['roles'] and x != 'all' and x not in meta['roles']]
         bad += [f'mode {x} (not in "Modes")' for x in r['modes'] if x not in meta['modes']]
         out += [('SET-FEATURE', f'{FEATURES_MD} {r["key"]}', f'{b} -> fix the row') for b in bad]
-    return out
+    return out + group_problems(kit, rows)
 
 
 NEEDS = {('steps.buildy.tests', 'bdd'): ('steps.buildy.spec', 'spec-first')}   # bdd tests come from the spec's Given/When/Then

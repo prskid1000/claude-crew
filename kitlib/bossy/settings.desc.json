@@ -108,6 +108,7 @@
   "docs.task.code": "Tracker task text code: none = no code; ref = no blocks, <= 2 lines, inline <= 80 ch; block = any (mode)",
   "docs.testing-ai.code": "AI testing-goals doc code: none = no code; ref = no blocks, <= 2 lines, inline <= 80 ch; block = any (mode)",
   "docs.testing-doc.code": "Human testing doc code: none = no code; ref = no blocks, <= 2 lines, inline <= 80 ch; block = any (mode)",
+  "docs.testingDocs": "Testing docs agents write: both; human = no AI doc (not published, gated or linked); ai = no human doc (mode)",
   "docs.tracker.code": "Tracker text code (no own setting): none = no code; ref = no blocks, <= 2 lines, inline <= 80 ch; block = any (mode)",
   "docs.watch-comment.code": "Monitoring tracker comment code: none = no code; ref = no blocks, <= 2 lines, inline <= 80 ch; block = any (mode)",
   "docs.wave-brief.code": "Wave brief code: none = no code; ref = no blocks, <= 2 lines, inline <= 80 ch; block = any (mode)",

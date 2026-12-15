@@ -73,7 +73,8 @@ function normLocal(r) {
 const unitRan = (u) => /crafty\.py\W+check\b/.test(String((u || {}).command)) && /\b(pass(ed)?|ok|green)\b/i.test(String((u || {}).result)) && !/\bfail/i.test(String((u || {}).result))
 const fallbackOk = (lt, r) => (lt.fallback !== 'unit' || unitRan(lt.unitRun)) && (((r && r.mrs) || []).length ? r.mrs.every((m) => [lt.fallback || 'ci', 'ci'].includes(repoNames(m).map((n) => CFG.local[n]).find(Boolean))) : !!Object.keys(CFG.local)[0])
 // BLOCKED, a FAIL beyond env gaps; with a: a code area's NONE, no decide id or fallback
-const noneGated = (lt, a, r) => !!a && !!lt && lt.status === 'NONE' && !['doc', 'spike', 'repro'].includes(a.kind) && !fallbackOk(lt, r)
+// steps.policy.precheck.LOOP off (owner 2026-12-15 "no local testing unless i say"): NONE needs no round or waiver
+const noneGated = (lt, a, r) => !!a && !!lt && lt.status === 'NONE' && !['doc', 'spike', 'repro'].includes(a.kind) && !fallbackOk(lt, r) && !LOOP_OFF(a)
 const RULE_WAIVED = {}
 // NONE's decide ids, in turn: the devy's own, the area's / run's args.localWaiver, ruleWaiver's find or record
 const noneIds = (lt, a) => [lt.decisionId, a.localWaiver, A.localWaiver, RULE_WAIVED[a.id]].filter((x, i, l) => DEC_ID.test(x) && l.indexOf(x) === i)

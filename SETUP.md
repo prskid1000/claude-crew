@@ -1,6 +1,6 @@
 # Setup: from cloned repos to a working kit
-Sections: L8-22 Basics · L24-35 Steps · L37-57 Interview · L59-75 Summary · L77-108 Layers · L110-129 Presets ·
-  L131-143 Services inventory · L145-157 Org layer · L159-162 Backup and restore of layer 0
+Sections: L8-22 Basics · L24-35 Steps · L37-62 Interview · L64-82 Summary · L84-133 Setup groups · L135-166 Layers ·
+  L168-187 Presets · L189-201 Services inventory · L203-215 Org layer · L217-220 Backup and restore of layer 0
 
 Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, the fix beside each, never installs or
 logs in) and the way of working (the interview: who, role, mode, then FEATURES.md switches). Every check id below is tested.
@@ -41,14 +41,19 @@ The coordinator (ROUTER R21) asks in chat with AskUserQuestion; `kitbag.py setti
 1. `interview [--answers <file>] [--change]` prints `{who, roles, mode, pending, questions}`: ask the `questions` (<= 4) as
    given, add the answers to the file (`{"<id>": "<label>" | [labels]}`), rerun until `pending` is 0.
 2. Order: **who** (detected: the org layer has settings -> `teammate`, else `owner`; an agent passes `recover`), **roles**
-   (FEATURES.md "Roles", several allowed), **mode** ("Modes"); then per FEATURES.md area one Keep / Review
-   question (an area with one switch: that switch); then each switch of a reviewed area, a row's Needs parent first, a
-   false parent skips it.
-3. Asked only: rows for your roles, at your layers (owner: org, personal, machine; teammate: personal, machine; recover:
-   detected machine values, no questions), not org-locked, not set yet (`--change`: set ones too, current value shown).
-   An answer outside your layers is saved at personal. Roles land in `workModes.roles`, the mode in `workModes.active`
-   (personal); both show in the session-start `you:` line.
-4. Options: the recommended first (your mode's value, else the current one), each tagged `your mode` / `now` / `kit default`.
+   (FEATURES.md "Roles", several allowed), **mode** ("Modes"); then one plain question per **setup group** ("Setup groups"
+   below: dev method, local tests, testing docs, review, person steps, merge, tracker moves, QA depth, QA fail,
+   reports, deploy asks); then per area one Keep / Review question for the switches no group covers (Review first on the
+   owner's or a lead's first setup; an area with one switch: that switch); then each switch of a reviewed area, a row's
+   Needs parent first, a false parent skips it.
+3. Adaptive, no fixed count: a group's Ask if / Skip if read the roles, the mode and earlier answers (autonomous settles
+   merge and tracker moves; tracker none skips them; manual adds person steps); an option's Implies settles another group;
+   its Detail asks for a value next (repos, envs: typed as Other). The kit's own switches (group `kit`) are never asked.
+4. Asked only: groups and rows for your roles, at your layers (owner: org, personal, machine; teammate: personal, machine;
+   recover: detected machine values, no questions), not org-locked, not set yet (`--change`: set ones too, current value
+   shown). An answer outside your layers is saved at personal. Roles land in `workModes.roles`, the mode in
+   `workModes.active` (personal); both show in the session-start `you:` line. Options: the recommended first (your mode's
+   value, else the current one), tagged `your mode` / `now` (a group: the keys it sets).
 5. Detected, not asked: the git host type (`gitHost`), phone lanes (`adb`, `xcrun`), the CLIs on PATH.
 6. `interview --answers <file> --plan`: show the summary below word for word, then one ask: Apply / Change.
 7. Apply: `interview --answers <file> --apply`: all checked first (a refusal writes nothing), then org (its pull or push can
@@ -61,18 +66,71 @@ The coordinator (ROUTER R21) asks in chat with AskUserQuestion; `kitbag.py setti
 shows only its diff. Format (one line each, areas in FEATURES.md order):
 ```text
 SETUP PLAN · who <owner|teammate|recover> · roles <r1, r2> [(was <old>)] · mode <mode> [(was <old>)]
+Groups: <group> <option> [(implied by <group>)] · ...
 <area>
   ON  <key>  <old> -> <new> · <effect> · <org|personal|machine> [(mode|detected)]
   OFF <key>  <old> -> <new> · <effect> · <layer>
   SET <key>  <old> -> <new> · <effect> · <layer>
   LOCKED <key> <value> · org lock: <why>
   REFUSED <why>
+Kit decides: <n> switch(es) keep the layers' value (settings explain <key>): <keys>
 Detected: <key> <value> [(already set)] · CLIs <names>
 Needs a person: <setup -Check MISSING / MANUAL rows: logins, secrets in *.local files, org-layer push> | nothing
 Next: <steps>
 Confirm: Apply / Change
 ```
 `ON` = off, none, false or empty -> a value; `OFF` = the reverse; `SET` = any other change.
+
+## Setup groups
+Read at run time by the interview ("Interview"): one question per group; the option picked sets each key in its Sets (each a
+FEATURES.md "Switches" row; lint SET-FEATURE). A group's first row holds Roles, Ask if, Skip if and Question; each row is one
+option, the kit default first.
+- **Ask if / Skip if:** any one atom holds: `mode=<m>`, `role=<r>`, `<group>=<option>`, `<key>=<value>`, `<key>!=<value>`. An
+  atom naming a group not settled yet holds the question back a round.
+- **Implies** `<group>=<option>`: that group is settled, not asked. **Detail:** a key asked next as free text.
+- **`kit`:** switches the kit decides (never asked; the layers' value; the plan lists them).
+
+| Group | Roles | Ask if | Skip if | Question | Option | Sets | Implies | Detail |
+|---|---|---|---|---|---|---|---|---|
+| `dev-method` | dev, lead | | `mode=tdd, mode=bdd, mode=spec-driven` | How do agents start a change? | code first | `steps.buildy.spec=current` `steps.buildy.tests=after` | | |
+| | | | | | spec first | `steps.buildy.spec=spec-first` `steps.buildy.tests=after` | | |
+| | | | | | test first | `steps.buildy.spec=current` `steps.buildy.tests=test-first` | | |
+| | | | | | bdd | `steps.buildy.spec=spec-first` `steps.buildy.tests=bdd` | | |
+| `local-tests` | dev, lead | | | Do agents test each change on the local env before its MR? | every change | `steps.policy.precheck.LOOP=block` `steps.policy.merge=block` | | |
+| | | | | | only when I say | `steps.policy.precheck.LOOP=off` `steps.policy.merge=warn` | | |
+| | | | | | warn only | `steps.policy.precheck.LOOP=warn` `steps.policy.merge=warn` | | |
+| `testing-docs` | dev, test, lead | | | Which testing docs do agents write? | human and AI | `docs.testingDocs=both` | | |
+| | | | | | human only | `docs.testingDocs=human` | | |
+| | | | | | AI only | `docs.testingDocs=ai` | | |
+| `review` | dev, lead | | | What do review findings do? | fix rounds | `steps.buildy.review=blocking` | | |
+| | | | | | follow-ups | `steps.buildy.review=advisory` | | |
+| `person-steps` | dev, lead | `mode=manual, mode=semi-auto` | | Where do you step in yourself before merge? | nowhere | `steps.buildy.flow=[code, local, review, merge]` | | |
+| | | | | | review | `steps.buildy.flow=[code, local, review, review:person, merge]` | | |
+| | | | | | local and review | `steps.buildy.flow=[code, local, local:person, review, review:person, merge]` | | |
+| `merge` | dev, lead | | `mode=autonomous` | Who merges the MRs? | agents | `steps.buildy.merge=auto` `holdMerge=[]` | | |
+| | | | | | agents, some repos me | `steps.buildy.merge=auto` | | `holdMerge` |
+| | | | | | me | `steps.buildy.merge=mr-only` | `tracker-moves=up to review` | |
+| `tracker-moves` | dev, lead | | `tracker.type=none, mode=autonomous` | Which task statuses do agents set? | all | `steps.tracker.inProgress=on` `steps.tracker.review=on` `steps.tracker.failedReview=on` `steps.tracker.promoted=on` | | |
+| | | | | | up to review | `steps.tracker.inProgress=on` `steps.tracker.review=on` `steps.tracker.failedReview=on` `steps.tracker.promoted=off` | | |
+| | | | | | none | `steps.tracker.inProgress=off` `steps.tracker.review=off` `steps.tracker.failedReview=off` `steps.tracker.promoted=off` | | |
+| `qa-depth` | test, lead | | | How deep do test runs go? | by task kind | `testing.strategy.bug=regression` `testing.strategy.feature=scenario` `testing.strategy.default=full` | | |
+| | | | | | full | `testing.strategy.bug=full` `testing.strategy.feature=full` `testing.strategy.default=full` | | |
+| | | | | | smoke | `testing.strategy.bug=smoke` `testing.strategy.feature=smoke` `testing.strategy.default=smoke` | | |
+| `qa-failed` | test, lead | | `tracker.type=none` | What happens when QA fails a task? | failed testing, one bug | `process.qaResult.fail=role` `process.qaResult.newDefect=collector` | | |
+| | | | | | reopen, a bug each | `process.qaResult.fail=reopen` `process.qaResult.newDefect=per-defect` | | |
+| | | | | | leave it to me | `process.qaResult.fail=none` `process.qaResult.newDefect=none` | | |
+| `reports` | test, ops, lead | | | Where do reports go? | markdown | `reports.type=markdown` | | |
+| | | | | | html | `reports.type=html` | | |
+| | | | | | gdocs | `reports.type=gdocs` | | |
+| | | | | | confluence | `reports.type=confluence` | | |
+| `deploy-asks` | ops, lead | | | Who starts a deploy? | my word only | `deploy.trigger=owner` | | |
+| | | | | | agents ask me | `deploy.trigger=ask` | | |
+| | | | | | agents ask, some envs never | `deploy.trigger=ask` | | `deploy.hold` |
+| `kit` | | | | | | `testing.cadence` `tests.policy.kit.on` `lint.refLegacy` `steps.pipeline.ci` `steps.buildy.debate` `steps.buildy.learn` `steps.testy.learn` | | |
+| | | | | | | `steps.testy.noteAudit` `steps.testy.strongRetry` `steps.buildy.local.strong` `build.mavenOffline` `params.learning` `steps.flags.watch` | | |
+| | | | | | | `steps.flags.parity` `supervise.osTimer` `testTraffic.mark` `memory.keepDefault` `docs.diagram` `models.local.overflow` `deploy.schedule.mode` | | |
+| | | | | | | `steps.policy.precheck.TITLE` `steps.policy.precheck.SECTIONS` `steps.policy.precheck.PROSE` `steps.policy.precheck.UI` | | |
+| | | | | | | `steps.policy.precheck.LINKS` `steps.policy.precheck.EOL` `steps.policy.precheck.BEHIND` `steps.policy.precheck.LINT` | | |
 
 ## Layers (checks)
 | Layer | Id | What | Why / fix |

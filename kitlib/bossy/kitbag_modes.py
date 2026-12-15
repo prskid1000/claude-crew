@@ -13,11 +13,11 @@ kit.personal.local.json (one locked write: the mode's keys, the active mode's ot
 roles), one params-changes line per key.
 use refuses (nothing written) an org-locked key, class c, a bad value or flow; deploy.* and class b keys need --gates (a class b off
 also --decision, as settings set); a machine-layer (kit.local.json) value of the same key still wins: printed. interview (SETUP.md
-"Interview"): who / roles / mode, then FEATURES.md areas and rows as AskUserQuestion rounds (JSON, <= 4); --plan prints the summary
+"Interview"): who / roles / mode, then FEATURES.md setup groups (adaptive), areas and rows as AskUserQuestion rounds (JSON, <= 4); --plan prints the summary
 (SETUP.md "Summary"), --apply writes it per layer (org, personal, machine); --change asks set keys too.
 use / previous with a live run (board): its pinned steps (launch -Self record) re-resolve, one LIVE line each.
 Exit codes: 0 ok · 1 refused (run: no pinned record; apply: open questions or a refusal) · 2 usage.
-Sections: L29-185 modes · L188-261 runs · L264-583 setup
+Sections: L29-185 modes · L188-261 runs · L264-361 setup · L364-692 groups
 """
 import json, os, re, sys
 import os.path as osp
@@ -353,11 +353,110 @@ def _basics(ans, change):
 
 
 def _askable(who, roles, change):
-    """FEATURES.md rows this person may set: their layers, their roles, a choice of literal values, not org-locked, unset unless change."""
-    locks = _st().org_config().get('_locks') or {}
+    """FEATURES.md rows this person may set: their layers, their roles, a choice of literal values, not org-locked, unset unless change,
+    not set by a setup group or decided by the kit (SETUP.md "Setup groups")."""
+    locks, grouped = _st().org_config().get('_locks') or {}, {k for g in _st().setup_groups() for o in g['options'] for k in o['sets']}
     return [r for r in _st().feature_rows() if len(r['keys']) == 1 and '<' not in r['key'] and r['layer'] in WHO[who][1]
             and len(r['options']) >= 2 and ('all' in r['roles'] or set(r['roles']) & set(roles)) and r['key'] not in locks
-            and (change or _cur(r['key'])[1] == 'default')]
+            and r['key'] not in grouped and (change or _cur(r['key'])[1] == 'default')]
+
+
+# ---- groups: setup's one plain question per intent group, its option sets many keys (owner 2026-12-15: "group them ... for each group
+# ask user question then set based on it"; "number of questions you should decide based on previous group answer")
+def _mine(g, roles):
+    return g['name'] != 'kit' and (not g['roles'] or 'all' in g['roles'] or bool(set(g['roles']) & set(roles)))
+
+
+def chosen_groups(ans, roles):
+    """{group: (option, how)}: answered (group:<name>), else implied by a settled option (fixpoint, the first claim wins)."""
+    gs = {g['name']: g for g in _st().setup_groups() if _mine(g, roles)}
+    out = {n: (_label(ans[f'group:{n}']), 'answer') for n in gs if ans.get(f'group:{n}')}
+    for _ in gs:   # each pass settles one more group at least, else stops
+        n0 = len(out)
+        for n, (lb, _) in list(out.items()):
+            o = next((x for x in gs[n]['options'] if x['label'] == lb), None)
+            for t, v in (o or {}).get('implies', {}).items():
+                if t in gs and t not in out:
+                    out[t] = (v, f'implied by {n}')
+        if len(out) == n0:
+            break
+    return out
+
+
+def _detail_label(r, text):
+    """A Detail answer -> the row's label: 'none' empties it; 'later' / 'keep ...' writes nothing (None); a list row splits names."""
+    t = _label(text)
+    if t == 'later' or t.startswith('keep '):
+        return None
+    lst = any(isinstance(o, list) for o in r['options']) or isinstance(r['default'], list)
+    if t == 'none':
+        return '[]' if lst else 'unset'
+    return '[' + ', '.join(x for x in re.split(r'[\s,;]+', t) if x) + ']' if lst else t
+
+
+def expand(ans, roles, mode=''):
+    """The answers with each settled group's keys added as row answers (a key answered itself wins; a Detail answer beats its option;
+    the mode's value beats an implied one)."""
+    rows, gs = {r['key']: r for r in _st().feature_rows()}, {g['name']: g for g in _st().setup_groups()}
+    out, preset = dict(ans), (all_modes().get(mode) or {}).get('set') or {}
+    for k, v in ans.items():
+        if k.startswith('detail:') and k[7:] in rows and (lb := _detail_label(rows[k[7:]], v)) is not None:
+            out.setdefault(k[7:], lb)
+    for n, (lb, how) in chosen_groups(ans, roles).items():
+        o = next((x for x in gs[n]['options'] if x['label'] == lb), None)
+        for k, v in (o or {}).get('sets', {}).items():
+            if how == 'answer' or k not in preset:
+                out.setdefault(k, _fmt(v))
+    return out
+
+
+def _holds_atom(atom, mode, roles, chosen, val):
+    lhs, op, v = atom
+    if lhs == 'mode':
+        hit = mode == v
+    elif lhs == 'role':
+        hit = v in roles or 'lead' in roles and v != 'lead'
+    elif lhs in chosen:
+        hit = chosen[lhs][0] == v
+    else:
+        return _holds((lhs, op, _st().feature_value(v)), val(lhs))
+    return hit if op != '!=' else not hit
+
+
+def group_questions(ans, who, roles, mode, change):
+    """The open group questions, in FEATURES.md order: a group is asked when its roles match, an Ask if atom holds (none: always) and no
+    Skip if atom does; an atom on an unsettled group holds it back; a settled option with a Detail asks that key next."""
+    gs = [g for g in _st().setup_groups() if _mine(g, roles)]
+    names, chosen = {g['name'] for g in gs}, chosen_groups(ans, roles)
+    eff, preset = expand(ans, roles, mode), (builtin_modes().get(mode) or {}).get('set') or {}
+    rows, locks = {r['key']: r for r in _st().feature_rows()}, _st().org_config().get('_locks') or {}
+    val = lambda k: _row_value(rows[k], eff[k]) if k in eff and k in rows else preset.get(k, _cur(k)[0])
+    qs = []
+    for g in gs:
+        n = g['name']
+        if n in chosen:
+            o = next((x for x in g['options'] if x['label'] == chosen[n][0]), {})
+            if (d := o.get('detail')) and f'detail:{d}' not in ans and d in rows and d not in locks:
+                now = _cur(d)[0]
+                qs.append(_q(f'detail:{d}', d.split('.')[-1], f'{rows[d]["effect"]} ({d}): which? Type the names (Other), comma separated',
+                             [('none', 'nothing listed'), (f'keep {_fmt(now)}' if now not in OFFISH else 'later', 'now' if now not in OFFISH else 'tell the coordinator later')]))
+            continue
+        conds = g['askIf'] + g['skipIf']
+        if any(c[0] in names and c[0] not in chosen for c in conds):   # its parent group is still open
+            continue
+        hold = lambda c: _holds_atom(c, mode, roles, chosen, val)
+        if (g['askIf'] and not any(map(hold, g['askIf']))) or any(map(hold, g['skipIf'])):
+            continue
+        keys = {k for o in g['options'] for k in o['sets']}
+        if keys and keys <= set(locks) or (not change and keys and all(k in ans for k in keys)):
+            continue
+        now = lambda o: all(_cur(k)[0] == v for k, v in o['sets'].items())
+        mine = lambda o: any(k in preset for k in o['sets']) and all(preset.get(k, v) == v for k, v in o['sets'].items())
+        order = sorted(g['options'], key=lambda o: (not mine(o), not now(o)))
+        tag = lambda o: ', '.join([t for t, on in (('your mode', mine(o)), ('now', now(o))) if on] +
+                                  [' '.join(f'{k.split(".")[-1]} {_fmt(v)}' for k, v in o['sets'].items())])
+        qs.append(_q(f'group:{n}', n, g['question'], [(o['label'] + (' (Recommended)' if i == 0 else ''), tag(o)[:150]) for i, o in enumerate(order)]))
+    return qs
 
 
 def _holds(need, value):
@@ -371,17 +470,21 @@ def _row_value(r, label):
 
 
 def setup_questions(ans, change=False):
-    """-> (who, roles, mode, [open questions in order]): basics; then per area Keep / Review; then each row of a reviewed area once
-    its Needs hold (a parent row of that area answered first, a false parent skips the row)."""
+    """-> (who, roles, mode, [open questions in order]): basics; then the setup groups (adaptive: earlier answers settle, skip or open
+    them); then per area Keep / Review (Review first for an owner or lead); then each row of a reviewed area once its Needs hold (a
+    parent row of that area answered first, a false parent skips the row)."""
     who, roles, mode, qs = _basics(ans, change)
     if qs or who == 'recover' or (_wm().get('roles') and not change):   # set up before: only the answers given (a later change)
         return who, roles, mode, qs
+    qs += group_questions(ans, who, roles, mode, change)
     rows, preset = _askable(who, roles, change), (builtin_modes().get(mode) or {}).get('set') or {}
     size = {a: [r['key'] for r in rows if r['area'] == a] for a in dict.fromkeys(r['area'] for r in rows)}
+    deep = not change and (who == 'owner' or 'lead' in roles)   # a first setup by the owner or a lead: fine-tune (owner 2026-12-15)
     for a, n in size.items():
         if f'area:{a}' not in ans and len(n) > 1:   # one switch: asked as itself
+            ab = [('Keep', 'change one later: tell the coordinator'), ('Review', ', '.join(n[:5]) + (' ...' if len(n) > 5 else ''))]
             qs.append(_q(f'area:{a}', a.split(' ')[0], f'{a}: keep the defaults and your mode\'s values ({len(n)} switch(es)), or go through each?',
-                         [('Keep (Recommended)', 'change one later: tell the coordinator'), ('Review', ', '.join(n[:5]) + (' ...' if len(n) > 5 else ''))]))
+                         [(lb + (' (Recommended)' if i == 0 else ''), d) for i, (lb, d) in enumerate(ab[::-1] if deep else ab)]))
     ask = {r['key'] for r in rows if _label(ans.get(f'area:{r["area"]}', '')) == 'Review' or len(size[r['area']]) == 1}
     got = {r['key']: _row_value(r, ans[r['key']]) for r in rows if r['key'] in ans and r['key'] in ask}
     for r in rows:
@@ -403,7 +506,8 @@ def setup_plan(ans, change=False):
     """-> {who, roles, mode, was, rows [{key, area, old, new, effect, layer, how}], locked, detected, clis, person, next, writes {layer: {key: value}}}."""
     st = _st()
     who, roles, mode, open_qs = setup_questions(ans, change)
-    who = who if who in WHO else detect_who()
+    who, ans = who if who in WHO else detect_who(), expand(ans, roles, mode)   # a group's option = its keys' answers
+    kit = [k for g in st.setup_groups() if g['name'] == 'kit' for o in g['options'] for k in o['sets']]
     rows = {r['key']: r for r in st.feature_rows()}
     want = {}   # key -> (new, layer, how)
     was, via = active_mode(), _via(who)
@@ -446,6 +550,7 @@ def setup_plan(ans, change=False):
     if writes.get('org') and (bad := st.org_ready()):
         person.append(f'org layer: {bad} (SETUP.md "Org layer"), then apply again')
     return {'who': who, 'roles': roles, 'roles_was': _wm().get('roles') or [], 'mode': mode, 'was': was, 'rows': out, 'locked': locked, 'detected': found, 'clis': clis,
+            'kit': [k for k in kit if k not in want], 'groups': {n: f'{o}' + ('' if how == 'answer' else f' ({how})') for n, (o, how) in chosen_groups(ans, roles).items()},
             'person': person, 'pending': len(open_qs), 'writes': writes, 'refused': mp['refused'],
             'next': ['bossy.py setup -Check until MISSING is 0', 'bossy.py health (the heartbeat CronCreate call)',
                      'later changes: tell the coordinator ("switch me to semi-auto", "testing only today", "turn off <switch>")']}
@@ -461,6 +566,8 @@ def plan_text(p):
     roles = ', '.join(p['roles']) or 'none'
     roles += f' (was {", ".join(p["roles_was"]) or "none"})' if p['roles'] and p['roles'] != p['roles_was'] else ''
     lines = [f'SETUP PLAN · who {p["who"]} · roles {roles} · mode {mode}']
+    if p.get('groups'):
+        lines.append('Groups: ' + ' · '.join(f'{n} {o}' for n, o in p['groups'].items()))
     for area in dict.fromkeys(r['area'] for r in p['rows']):
         lines.append(area)
         lines += [f'  {_state(r["old"], r["new"]):3} {r["key"]}  {_fmt(r["old"])} -> {_fmt(r["new"])} · {r["effect"]} · {LAYER_NAME[r["layer"]]}'
@@ -469,6 +576,8 @@ def plan_text(p):
         lines.append('no switch changes')
     lines += [f'  LOCKED {x["key"]} {_fmt(x["value"])} · org lock: {x["why"]}' for x in p['locked']]
     lines += [f'  REFUSED {x}' for x in p['refused']]
+    if p.get('kit'):
+        lines.append(f'Kit decides: {len(p["kit"])} switch(es) keep the layers\' value (settings explain <key>): ' + ', '.join(p['kit'][:6]) + (' ...' if len(p['kit']) > 6 else ''))
     det = {r['key'] for r in p['rows'] if r['how'] == 'detected'}
     lines.append('Detected: ' + ' · '.join([f'{k} {_fmt(v)}' + ('' if k in det else ' (already set)') for k, v in p['detected'].items()]
                                            + [f'CLIs {", ".join(p["clis"]) or "none"}']))

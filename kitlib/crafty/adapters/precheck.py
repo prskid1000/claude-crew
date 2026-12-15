@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-369 rules · L372-557 diff checks · L560-753 context · L756-828 verb · L831-1002 selftest · L1005-1124 areas"""
+Sections: L38-369 rules · L372-557 diff checks · L560-756 context · L759-831 verb · L834-1014 selftest · L1017-1136 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -681,8 +681,11 @@ def merge_loop_gap(m, proj, iid, worktree):
         tgt, ok = f'origin/{m.get("target_branch") or "main"}', bool(worktree and os.path.isdir(worktree))
         if bad := r_defaults({'kind': 'dev-env', 'diff': diff_u0(worktree, f'{tgt}...{m.get("sha") or "HEAD"}') if ok else ''}):
             return f'!{iid}: precheck DEFAULTS: {bad[0][1]} -> {bad[0][2]}\nNOT_MERGED'
-    tid = DT._mr_task(m, proj, iid)
-    gaps = loop_gap(tid, worktree if worktree and os.path.isdir(worktree) else '', f'origin/{m.get("target_branch") or "main"}', m.get('sha') or '') if tid else []
+    tid, pol = DT._mr_task(m, proj, iid), DT.step('steps.policy.precheck.LOOP', DT.CFG)   # off: no loop gate here either (precheck's own run skips it)
+    gaps = loop_gap(tid, worktree if worktree and os.path.isdir(worktree) else '', f'origin/{m.get("target_branch") or "main"}', m.get('sha') or '') if tid and pol != 'off' else []
+    if gaps and pol == 'warn':
+        print(f'WARNING !{iid}: precheck LOOP (warn): {gaps[0][1]}')
+        return ''
     for g in [g for g in gaps if 'has no head' in g[1]]:   # SKILL.md's checkpoint lines wrote no head (150 of 343): a warning, never a refusal
         print(f'WARNING !{iid}: precheck LOOP: {g[1]}')
         gaps.remove(g)
@@ -948,11 +951,20 @@ def selftest():
     hid = [default_changes('diff --git k.py k.py\n--- k.py\n+++ k.py\n@@ -1 +1 @@\n-TIMEOUT = 30\n+TIMEOUT = 60\n'), default_changes('diff --git a/k.jks b/k.jks\nBinary files a/k.jks and b/k.jks differ\n')]
     ex('DEFAULTS: a diff whose header names no file (diff.noprefix) and a replaced binary fail closed', all(len(x) == 1 for x in hid) and hid[1][0][0] == 'k.jks')
     # devtools.py merge runs the LOOP rule too (2026-11-26: a merge passed while precheck refused LOOP); an owner word passes
-    mt, lf, gt, g, cf = DT._mr_task, loop_facts, git, globals(), DT.cfg
+    mt, lf, gt, g, cf, st0 = DT._mr_task, loop_facts, git, globals(), DT.cfg, DT.step
     try:
         DT.cfg = lambda k, df=None: None if k == 'mr.requiredLines' else cf(k, df)   # an org's required lines: no BODY-LINES on these bodiless MRs
         DT._mr_task, g['loop_facts'] = (lambda *a: 'T1'), (lambda t: (None, '', ''))
+        pol = {'steps.policy.precheck.LOOP': 'block'}   # the person's own layers never steer these cases
+        DT.step = lambda k, c=None: pol.get(k) or st0(k, c)
         none = merge_loop_gap({'sha': 'abc'}, 'g/r', '7', '')
+        pol['steps.policy.precheck.LOOP'] = 'off'
+        loff = merge_loop_gap({'sha': 'abc'}, 'g/r', '7', '')
+        pol['steps.policy.precheck.LOOP'] = 'warn'
+        with contextlib.redirect_stdout(io.StringIO()) as o:
+            lwarn = merge_loop_gap({'sha': 'abc'}, 'g/r', '7', '')
+        pol['steps.policy.precheck.LOOP'] = 'block'
+        ex('merge: LOOP off merges with no loop, warn prints and merges (every route reads the policy)', loff == '' and lwarn == '' and 'LOOP (warn)' in o.getvalue())
         g['loop_facts'] = lambda t: (True, 'PASS owner word: ship', 'old1234')
         own = merge_loop_gap({'sha': 'abc'}, 'g/r', '7', '')
         g['loop_facts'], g['git'] = (lambda t: (True, 'round 1 PASS', '')), (lambda d, *a: 'a.ts\n')
@@ -969,7 +981,7 @@ def selftest():
         fnd, DT.NO_DOCS = merge_loop_gap({'sha': 'abc'}, 'g/r', '7', os.getcwd()), nd
         ex("merge --no-docs 'dev-env ...': a changed default or an unread diff -> NOT_MERGED naming DEFAULTS, kept defaults merge; a foundation reason runs no DEFAULTS", 'precheck DEFAULTS' in chg and chg.endswith('NOT_MERGED') and kept == '' and 'DEFAULTS' in unread and fnd == '')
     finally:
-        DT._mr_task, g['loop_facts'], g['git'], DT.cfg = mt, lf, gt, cf
+        DT._mr_task, g['loop_facts'], g['git'], DT.cfg, DT.step = mt, lf, gt, cf, st0
     flg, g['finish_lint_gap'] = finish_lint_gap, (lambda t: 'precheck SECRET: 1 added line(s) look like a secret: a.ts:3 AWS key -> move it')
     try:
         DT.finish('T1', '-')

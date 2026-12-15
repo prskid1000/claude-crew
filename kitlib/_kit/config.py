@@ -1,5 +1,5 @@
 """Settings layers (SETUP.md "Org layer"): caller default < org < user < machine; org _locks win.
-Sections: L13-113 layers · L116-240 read
+Sections: L13-113 layers · L116-249 read
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import functools, os, re, types
 import os.path as osp
@@ -159,6 +159,15 @@ def deploy_trigger(target, kit=None):
     if not hit and rps and len(by_repo) == 1 and None not in by_repo:
         hit = by_repo.pop()
     return hit or str(setting('deploy.trigger', 'owner', kit) or 'owner').lower()
+
+
+TESTING_DOCS = {'both': (), 'human': ('testing-ai',), 'ai': ('testing-doc',)}   # docs.testingDocs -> the testing doc keys it turns off
+
+
+def testing_docs_off(cfg=None, kit=None):
+    """The testing doc keys docs.testingDocs turns off (owner 2026-12-15: human only); every process docs reader drops them."""
+    v = cfg_at(effective(kit) if cfg is None else cfg, 'docs.testingDocs')
+    return TESTING_DOCS.get(str(v or 'both').lower(), ())
 
 
 def as_list(name, default=None, kit=None):

@@ -201,18 +201,26 @@ def modes_cfg(data, key):
     return data
 
 
-def _walk(md, ans, area='Review'):
-    """Answer every open question with its first (recommended) option, every area with `area` -> (asked keys, final answers)."""
-    asked = []
+def _walk(md, ans, area='Review', pick=None, groups=None):
+    """Answer every open question with its first (recommended) option (pick: {id: label} wins), every area with `area` -> (asked row
+    keys, final answers); groups: a list that collects the group and detail ids asked."""
+    asked, pick = [], pick or {}
     for _ in range(60):
         qs = md.setup_questions(ans)[3]
         if not qs:
             return asked, ans
         for q in qs[:md.ROUND]:
-            first = q['options'][0]['label']
+            first = pick.get(q['id']) or q['options'][0]['label']
             ans[q['id']] = area if q['id'].startswith('area:') else [first] if q['multiSelect'] else first
-            asked += [] if q['id'].startswith('area:') or q['id'] in ('who', 'roles', 'mode') else [q['id']]
+            if q['id'].startswith(('group:', 'detail:')):
+                (groups if groups is not None else []).append(q['id'])
+            elif not q['id'].startswith('area:') and q['id'] not in ('who', 'roles', 'mode'):
+                asked.append(q['id'])
     raise AssertionError('the interview never closed')
+
+
+def _grouped(md):
+    return {k for g in md.st.setup_groups() for o in g['options'] for k in o['sets']}
 
 
 @pytest.mark.parametrize('role', ['dev', 'test', 'ops', 'lead'])
@@ -221,8 +229,9 @@ def test_setup_asks_only_the_role_rows_a_parent_before_its_children(setup_md, ro
     rows = setup_md.rows
     assert asked and all('all' in rows[k]['roles'] or role in rows[k]['roles'] for k in asked), asked
     want = {k for k, r in rows.items() if ('all' in r['roles'] or role in r['roles']) and r['layer'] in ('org', 'user', 'machine')
-            and len(r['options']) >= 2 and '<' not in k and not r['needs']}
+            and len(r['options']) >= 2 and '<' not in k and not r['needs'] and k not in _grouped(setup_md)}
     assert want <= set(asked), want - set(asked)   # no Needs: always asked once reviewed
+    assert not set(asked) & _grouped(setup_md)   # a group's or the kit's key is never asked as a row
     if role == 'test':
         assert not [k for k in asked if rows[k]['area'] in ('local env', 'build')]   # a tester: no local-env or build questions
     if role == 'dev':
@@ -240,7 +249,52 @@ def test_setup_a_parent_on_asks_its_children_after_it(setup_md):
     assert 'tracker.type' in ids and not [i for i in ids if i.startswith('steps.tracker.')]   # the child waits for its parent
     ans['tracker.type'] = 'jira'
     _, done = _walk(setup_md, ans)
-    assert 'steps.tracker.review' in done and 'steps.tags.kind' in done
+    assert 'steps.tags.kind' in done and 'steps.tracker.review' not in done   # a tracker-moves group key: never a row question
+
+
+def test_setup_groups_adapt_to_roles_mode_and_earlier_answers(setup_md):
+    auto, manual, tester = [], [], []
+    _walk(setup_md, {'who': 'owner', 'roles': ['lead'], 'mode': 'autonomous'}, 'Keep', groups=auto)
+    _walk(setup_md, {'who': 'owner', 'roles': ['lead'], 'mode': 'manual'}, 'Keep', groups=manual)
+    _walk(setup_md, {'who': 'teammate', 'roles': ['test'], 'mode': 'autonomous'}, 'Keep', groups=tester)
+    assert 'group:merge' not in auto and 'group:person-steps' not in auto and len(auto) < len(manual), (auto, manual)   # the mode settles them
+    assert {'group:merge', 'group:person-steps'} <= set(manual) and 'group:tracker-moves' not in auto + manual   # tracker none: moot
+    assert 'group:qa-depth' in tester and not {'group:dev-method', 'group:merge', 'group:deploy-asks'} & set(tester)   # roles pick groups
+    qs = setup_md.setup_questions({'who': 'owner', 'roles': ['lead'], 'mode': 'manual'})[3]
+    merge = next(q for q in qs if q['id'] == 'group:merge')['options'][0]
+    assert merge['label'] == 'me (Recommended)' and 'your mode' in merge['description']   # manual's mr-only, recommended
+    area = lambda who: next(q for q in setup_md.setup_questions({'who': who, 'roles': ['dev'], 'mode': 'autonomous', **dict.fromkeys(
+        [f'group:{g}' for g in ('dev-method', 'local-tests', 'testing-docs', 'review')], 'x')})[3] if q['id'].startswith('area:'))['options'][0]['label']
+    assert area('owner') == 'Review (Recommended)' and area('teammate') == 'Keep (Recommended)'   # fine-tune on the owner's first setup
+    # an answer implies another group (not asked) or opens a Detail question; the plan writes every key of each option
+    base = {'who': 'teammate', 'roles': ['dev'], 'mode': 'semi-auto', 'tracker.type': 'jira'}
+    ids = [q['id'] for q in setup_md.setup_questions({**base, 'group:merge': 'me'})[3]]
+    assert 'group:tracker-moves' not in ids and 'group:merge' not in ids
+    p = setup_md.setup_plan(_walk(setup_md, {**base, 'group:merge': 'me'}, 'Keep')[1])
+    assert p['groups']['tracker-moves'] == 'up to review (implied by merge)' and any(
+        r['key'] == 'steps.tracker.promoted' and r['new'] == 'off' for r in p['rows']), p['groups']
+    ids = [q['id'] for q in setup_md.setup_questions({**base, 'group:merge': 'agents, some repos me'})[3]]
+    assert 'detail:holdMerge' in ids
+    p = setup_md.setup_plan(_walk(setup_md, {**base, 'group:merge': 'agents, some repos me', 'detail:holdMerge': 'web, api'}, 'Keep')[1])
+    assert any(r['key'] == 'holdMerge' and r['new'] == ['web', 'api'] for r in p['rows']), p['rows']
+    assert any(x.startswith('Kit decides: ') for x in setup_md.plan_text(p))
+
+
+def test_setup_group_answers_write_the_owners_flow(setup_md):
+    pick = {'group:local-tests': 'only when I say', 'group:testing-docs': 'human only'}   # owner 2026-12-15: code then MR, human doc only
+    ans = _walk(setup_md, {'who': 'teammate', 'roles': ['dev'], 'mode': 'autonomous'}, 'Keep', pick)[1]
+    rc, out = setup_md.setup_apply(ans)
+    u = _read(setup_md)
+    assert rc == 0 and u['steps']['policy']['precheck']['LOOP'] == 'off' and u['steps']['policy']['merge'] == 'warn', out
+    assert u['docs']['testingDocs'] == 'human' and any('OFF steps.policy.precheck.LOOP' in x or 'SET steps.policy.precheck.LOOP' in x for x in out), out
+
+
+def test_setup_groups_lint_names_bad_rows(setup_md, tmp_path):
+    assert not setup_md.st.group_problems(setup_md.st.KIT_DIR, setup_md.st.feature_rows())   # the shipped table is clean
+    (tmp_path / 'SETUP.md').write_text('## Setup groups\n| Group | Roles | Ask if | Skip if | Question | Option | Sets | Implies | Detail |\n'
+                                          '|---|---|---|---|---|---|---|---|---|\n| `g` | dev | `nope=1` | | Q? | a | `no.such=1` | `g=zz` | `x.y` |\n', encoding='utf-8')
+    bad = ' '.join(x[2] for x in setup_md.st.group_problems(str(tmp_path), setup_md.st.feature_rows()))
+    assert all(w in bad for w in ('Sets no.such', '1 option(s)', 'Detail x.y', 'Implies g=zz', 'condition nope')), bad
 
 
 @pytest.mark.parametrize('mode', ['manual', 'semi-auto', 'autonomous'])
