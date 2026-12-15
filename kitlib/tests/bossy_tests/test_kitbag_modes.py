@@ -102,6 +102,8 @@ def test_settings_owner_exact_then_longest_glob():
     fr = {'owners': {'fixed': ['a.*', 'a.b.c'], 'setup': ['a.b.*']}}
     own = lambda k, lr=False: st.owner_of({'key': k, 'learned': lr}, fr)
     assert [own('a.x'), own('a.b.x'), own('a.b.c'), own('a.b.c', True), own('z')] == ['fixed', 'setup', 'fixed', 'learned', '']
+    cat, sc = st.catalog(), importlib.import_module('bossy.lib.setup_check')   # a size preset pins no learned key but the pool's seed size
+    assert {k for p in sc.PRESETS.values() for k in p['set'] if (cat.get(k) or {}).get('owner') == 'learned'} == {'pool.size'}
 
 
 def test_settings_team_rules_and_drift(levels, monkeypatch, tmp_path):
