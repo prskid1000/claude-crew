@@ -58,8 +58,12 @@ def test_deploy_trigger_target_key_beats_global(kit_env):
 def test_as_list_host_group_and_none_safe_reads(kit_env, monkeypatch):
     from _kit import leases, params, tracker
     with open(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:
-        fh.write(json.dumps({'trackerRepos': 'one-repo', 'protectedBranches': [], 'worktreeRoots': ['W1'], 'gitHostGroup': 'grp'}))
+        fh.write(json.dumps({'trackerRepos': 'one-repo', 'protectedBranches': [], 'worktreeRoots': ['W1'], 'gitHostGroup': 'grp', 'docs': {'testingDocs': 'human'}}))
     config.reload()
+    from crafty.lib import process_gates
+    from pokey.lib import common
+    assert [d['key'] for d in process_gates.process_docs()] == [d['key'] for d in common.process_docs()] == ['testing-doc', 'spec']   # human: no AI doc
+    assert [config.testing_docs_off({'docs': {'testingDocs': v}}) for v in ('both', 'ai', 'odd', None)] == [(), ('testing-doc',), (), ()]
     assert config.as_list('trackerRepos') == ['one-repo'] and config.as_list('protectedBranches', ['d']) == ['d'] and config.as_list('nope') == []
     c = config.conf()   # @(Get-KitValue ...): a str stays one item, [] gives the default
     assert c.tracker_repos == ['one-repo'] and c.protected_branches == [] and 'W1' in c.worktree_roots

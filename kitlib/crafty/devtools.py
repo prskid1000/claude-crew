@@ -29,9 +29,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L49-92 config · L94-179 run · L182-369 tracker · L372-633 process · L636-706 git host · L709-828 scope · L831-1078 MR ·
-  L1081-1434 merge · L1438-1676 docs · L1679-2030 publish · L2033-2467 testing-doc quality (owner 2026-12-10) ·
-  L2470-2732 artefact verbs · L2735-2747 plugins · L2750-3054 selftest · L3057-3191 CLI
+Sections: L49-92 config · L94-179 run · L182-369 tracker · L372-635 process · L638-708 git host · L711-830 scope · L833-1080 MR ·
+  L1083-1436 merge · L1440-1678 docs · L1681-2032 publish · L2035-2469 testing-doc quality (owner 2026-12-10) ·
+  L2472-2734 artefact verbs · L2737-2749 plugins · L2752-3056 selftest · L3059-3193 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -550,6 +550,8 @@ def finish(tid, guide, status='review', ai=None):
     if why := view_failed(tid, t):   # was a silent skip of the links block
         raise SystemExit(f'finish {tid}: {why}; check tracker auth (crafty.py tracker view {tid}; never log in headlessly), then finish again. Nothing was written.')
     ai, guide, ts = area_docs(tid, t, ts, ai, guide)   # '-' stays none: an area subtask's '-' takes no parent doc
+    off = testing_docs_off(CFG)   # a stale or parent doc of a kind docs.testingDocs turns off: never gated, published or linked
+    ai, guide = (None if 'testing-ai' in off else ai), (None if 'testing-doc' in off else guide)
     guide = None if guide in (None, '', '-') else guide
     if gate_how('finish') == 'builtin:testingDocs' and not ai and 'testing-ai' in need_docs():
         raise SystemExit(f'finish {tid}: no AI testing doc (--ai <ai.md|url>, templates.md "Test cases"); process.docs requires it on every task. Nothing was written.')

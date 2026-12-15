@@ -23,7 +23,7 @@ const results = await pipeline(
   const phase = async (x, text, l, more) => ((await gate('Build')) ? goOnIn(mergeReports(x, asRep(await agent(continuePrompt(a, x, text), { ...dvo(a, l, 'Build'), ...more })), `Phase ${l}`), text) : halt(x))
   const phaseNext = (x) => ph && !x.budgetStopped && !cnt(x.mrs) && !cnt(x.needsDecision) && !cnt(x.needsEnvFix)
   r = await goOnIn(r, PH.code)
-  if (phaseNext(r) && ['NONE', undefined].includes(ltOf(r).status)) r = await phase(r, PH.local, 'loop', {})
+  if (phaseNext(r) && !LOOP_OFF(a) && ['NONE', undefined].includes(ltOf(r).status)) r = await phase(r, PH.local, 'loop', {})
   let o = await localLoop(a, r, stepOf('steps.buildy.local.rounds', a, 1), 'Build')
   if (phaseNext(o)) { if (holdsMerge(o.localTest, a, o)) await ruleWaiver(o.localTest, a, o); o = { ...(await phase(o, PH.ship + (holdsMerge(o.localTest, a, o) ? PH.held : ''), 'docs', pick('docs'))), localTest: o.localTest } }
   return dbt ? debated(o, a.debate.item, await dbt, a.debate.question) : o

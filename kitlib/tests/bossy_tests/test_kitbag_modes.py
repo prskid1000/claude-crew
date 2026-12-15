@@ -273,9 +273,11 @@ def test_setup_groups_adapt_to_roles_mode_and_earlier_answers(setup_md):
     p = setup_md.setup_plan(_walk(setup_md, {**base, 'group:merge': 'me'}, 'Keep')[1])
     assert p['groups']['tracker-moves'] == 'up to review (implied by merge)' and any(
         r['key'] == 'steps.tracker.promoted' and r['new'] == 'off' for r in p['rows']), p['groups']
-    ids = [q['id'] for q in setup_md.setup_questions({**base, 'group:merge': 'agents, some repos me'})[3]]
-    assert 'detail:holdMerge' in ids
-    p = setup_md.setup_plan(_walk(setup_md, {**base, 'group:merge': 'agents, some repos me', 'detail:holdMerge': 'web, api'}, 'Keep')[1])
+    some = {**base, 'group:merge': 'agents, some repos me'}
+    assert 'detail:holdMerge' not in [q['id'] for q in setup_md.setup_questions(some)[3]]   # a teammate never sets the org's merge holds
+    assert not [r for r in setup_md.setup_plan(_walk(setup_md, {**some, 'detail:holdMerge': 'web'}, 'Keep')[1])['rows'] if r['key'] == 'holdMerge']
+    assert 'detail:holdMerge' in [q['id'] for q in setup_md.setup_questions({**some, 'who': 'owner'})[3]]
+    p = setup_md.setup_plan(_walk(setup_md, {**some, 'who': 'owner', 'detail:holdMerge': 'web, api'}, 'Keep')[1])
     assert any(r['key'] == 'holdMerge' and r['new'] == ['web', 'api'] for r in p['rows']), p['rows']
     assert any(x.startswith('Kit decides: ') for x in setup_md.plan_text(p))
 

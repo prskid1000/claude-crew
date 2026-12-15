@@ -107,7 +107,7 @@ option, the kit default first.
 | `person-steps` | dev, lead | `mode=manual, mode=semi-auto` | | Where do you step in yourself before merge? | nowhere | `steps.buildy.flow=[code, local, review, merge]` | | |
 | | | | | | review | `steps.buildy.flow=[code, local, review, review:person, merge]` | | |
 | | | | | | local and review | `steps.buildy.flow=[code, local, local:person, review, review:person, merge]` | | |
-| `merge` | dev, lead | | `mode=autonomous` | Who merges the MRs? | agents | `steps.buildy.merge=auto` `holdMerge=[]` | | |
+| `merge` | dev, lead | | `mode=autonomous` | Who merges the MRs? | agents | `steps.buildy.merge=auto` | | |
 | | | | | | agents, some repos me | `steps.buildy.merge=auto` | | `holdMerge` |
 | | | | | | me | `steps.buildy.merge=mr-only` | `tracker-moves=up to review` | |
 | `tracker-moves` | dev, lead | | `tracker.type=none, mode=autonomous` | Which task statuses do agents set? | all | `steps.tracker.inProgress=on` `steps.tracker.review=on` `steps.tracker.failedReview=on` `steps.tracker.promoted=on` | | |

@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16-201 gaps · L204-316 wraps · L319-414 matrix scope · L417-643 preflight · L646-945 verb"""
+Sections: L16-203 gaps · L206-318 wraps · L321-416 matrix scope · L419-645 preflight · L648-952 verb"""
 import json, os, re, sys
 
 DT = None
@@ -115,7 +115,9 @@ def proof_gaps(c, tid='', me=''):
         elif ch == 'ui':
             want, shown = vp['mobile'] if g.get('mobile') else vp['web'], [x for x in ok if _ev_ui(x)]
             at = [x for x in shown if str(x.get('viewport')) == want or g.get('mobile') and str(x.get('viewport', '')).startswith('device')]
-            if not shown:
+            if not shown and (lp := DT.step('steps.policy.precheck.LOOP', DT.CFG)) != 'block':   # no local loop by policy: a tester checks it
+                print(f'[proof] check {gid} (ui): no local UI proof (precheck.LOOP {lp})', file=sys.stderr) if lp == 'warn' else None
+            elif not shown:
                 out.append(f'check {gid} (ui): no PASS case with UI evidence (screenshot, video, trace) of the testing doc steps; API or stub'
                            ' proof and NOT_TESTED_LOCAL prove no ui goal (staging: "preverify": "<link>"; owner: "waiver": "<decision id | local-waiver standing rule id>")')
             elif not at:
@@ -668,7 +670,7 @@ def proof_cmd(argv):
 def selftest():
     """The fixed cases run with testing.missingValueCase off and steps.buildy.tests after, whatever this machine's layers say (own cases turn them on)."""
     st = DT.step
-    DT.step = lambda key, *a, **k: {'testing.missingValueCase': 'off', 'steps.buildy.tests': 'after'}.get(key) or st(key, *a, **k)
+    DT.step = lambda key, *a, **k: {'testing.missingValueCase': 'off', 'steps.buildy.tests': 'after', 'steps.policy.precheck.LOOP': 'block'}.get(key) or st(key, *a, **k)
     try:
         return _selftest()
     finally:
@@ -709,7 +711,12 @@ def _selftest():
     finally:
         DT._mr_api, DT.remote, sys.argv = api0, rem0, argv0
     api_only = {**good, 'cases': [{**good['cases'][0], 'evidence': ['put.json=https://h/x']}, good['cases'][1]]}
-    ex('a ui goal proven by API JSON is a gap', any('T1 (ui): no PASS case with UI evidence' in g for g in proof_gaps(api_only)))
+    st0 = DT.step
+    DT.step = lambda k, c=None: 'block' if k == 'steps.policy.precheck.LOOP' else st0(k, c)
+    gap = any('T1 (ui): no PASS case with UI evidence' in g for g in proof_gaps(api_only))
+    DT.step = lambda k, c=None: 'off' if k == 'steps.policy.precheck.LOOP' else st0(k, c)
+    off, DT.step = not any('T1 (ui)' in g for g in proof_gaps(api_only)), st0
+    ex('a ui goal proven by API JSON is a gap; precheck.LOOP off: no local UI proof is due', gap and off)
     nt = {**good, 'cases': [{**good['cases'][0], 'result': 'NOT_TESTED_LOCAL stubbed'}, good['cases'][1]]}
     ex('a ui goal NOT_TESTED_LOCAL is a gap; a preverify link passes it', any('T1 (ui)' in g for g in proof_gaps(nt)) and
        not proof_gaps({**nt, 'checks': [{**good['checks'][0], 'preverify': 'staging https://h/shot.png'}] + good['checks'][1:]}))

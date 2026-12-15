@@ -17,7 +17,7 @@ also --decision, as settings set); a machine-layer (kit.local.json) value of the
 (SETUP.md "Summary"), --apply writes it per layer (org, personal, machine); --change asks set keys too.
 use / previous with a live run (board): its pinned steps (launch -Self record) re-resolve, one LIVE line each.
 Exit codes: 0 ok · 1 refused (run: no pinned record; apply: open questions or a refusal) · 2 usage.
-Sections: L29-185 modes · L188-261 runs · L264-361 setup · L364-692 groups
+Sections: L29-185 modes · L188-261 runs · L264-361 setup · L364-701 groups
 """
 import json, os, re, sys
 import os.path as osp
@@ -385,27 +385,33 @@ def chosen_groups(ans, roles):
 
 def _detail_label(r, text):
     """A Detail answer -> the row's label: 'none' empties it; 'later' / 'keep ...' writes nothing (None); a list row splits names."""
-    t = _label(text)
-    if t == 'later' or t.startswith('keep '):
+    t = str(text if not isinstance(text, list) else ', '.join(map(str, text))).strip()   # typed names keep a trailing "(...)"
+    if _label(t) == 'later' or t.startswith('keep '):
         return None
     lst = any(isinstance(o, list) for o in r['options']) or isinstance(r['default'], list)
-    if t == 'none':
+    if _label(t) == 'none':
         return '[]' if lst else 'unset'
+    if t.lower() in ('all', 'true') and True in r['options']:   # holdMerge true: every repo
+        return 'true'
     return '[' + ', '.join(x for x in re.split(r'[\s,;]+', t) if x) + ']' if lst else t
 
 
-def expand(ans, roles, mode=''):
+ORG_ONLY = re.compile(r'^(?:holdMerge$|deploy\.)')   # merge and deploy gates: a group sets them only at a person's own org layer
+
+
+def expand(ans, roles, mode='', who='owner'):
     """The answers with each settled group's keys added as row answers (a key answered itself wins; a Detail answer beats its option;
-    the mode's value beats an implied one)."""
+    the mode's value beats an implied one; an org-only gate outside the person's layers stays as the org set it)."""
     rows, gs = {r['key']: r for r in _st().feature_rows()}, {g['name']: g for g in _st().setup_groups()}
     out, preset = dict(ans), (all_modes().get(mode) or {}).get('set') or {}
+    mine = lambda k: not ORG_ONLY.match(k) or (rows.get(k) or {}).get('layer') in WHO.get(who, WHO['owner'])[1]
     for k, v in ans.items():
-        if k.startswith('detail:') and k[7:] in rows and (lb := _detail_label(rows[k[7:]], v)) is not None:
+        if k.startswith('detail:') and k[7:] in rows and mine(k[7:]) and (lb := _detail_label(rows[k[7:]], v)) is not None:
             out.setdefault(k[7:], lb)
     for n, (lb, how) in chosen_groups(ans, roles).items():
         o = next((x for x in gs[n]['options'] if x['label'] == lb), None)
         for k, v in (o or {}).get('sets', {}).items():
-            if how == 'answer' or k not in preset:
+            if (how == 'answer' or k not in preset) and mine(k):
                 out.setdefault(k, _fmt(v))
     return out
 
@@ -428,27 +434,29 @@ def group_questions(ans, who, roles, mode, change):
     Skip if atom does; an atom on an unsettled group holds it back; a settled option with a Detail asks that key next."""
     gs = [g for g in _st().setup_groups() if _mine(g, roles)]
     names, chosen = {g['name'] for g in gs}, chosen_groups(ans, roles)
-    eff, preset = expand(ans, roles, mode), (builtin_modes().get(mode) or {}).get('set') or {}
+    eff, preset = expand(ans, roles, mode, who), (all_modes().get(mode) or {}).get('set') or {}
     rows, locks = {r['key']: r for r in _st().feature_rows()}, _st().org_config().get('_locks') or {}
     val = lambda k: _row_value(rows[k], eff[k]) if k in eff and k in rows else preset.get(k, _cur(k)[0])
-    qs = []
+    qs, skipped = [], set(names) ^ {g['name'] for g in _st().setup_groups()}   # another role's group: never settled, its atoms are false
     for g in gs:
         n = g['name']
         if n in chosen:
             o = next((x for x in g['options'] if x['label'] == chosen[n][0]), {})
-            if (d := o.get('detail')) and f'detail:{d}' not in ans and d in rows and d not in locks:
+            if (d := o.get('detail')) and f'detail:{d}' not in ans and d in rows and d not in locks and (not ORG_ONLY.match(d) or rows[d]['layer'] in WHO[who][1]):
                 now = _cur(d)[0]
                 qs.append(_q(f'detail:{d}', d.split('.')[-1], f'{rows[d]["effect"]} ({d}): which? Type the names (Other), comma separated',
                              [('none', 'nothing listed'), (f'keep {_fmt(now)}' if now not in OFFISH else 'later', 'now' if now not in OFFISH else 'tell the coordinator later')]))
             continue
         conds = g['askIf'] + g['skipIf']
-        if any(c[0] in names and c[0] not in chosen for c in conds):   # its parent group is still open
+        if any(c[0] in names and c[0] not in chosen and c[0] not in skipped for c in conds):   # its parent group is still open
             continue
-        hold = lambda c: _holds_atom(c, mode, roles, chosen, val)
+        hold = lambda c: False if c[0] in skipped else _holds_atom(c, mode, roles, chosen, val)   # a skipped parent: its atoms are false
         if (g['askIf'] and not any(map(hold, g['askIf']))) or any(map(hold, g['skipIf'])):
+            skipped.add(n)
             continue
-        keys = {k for o in g['options'] for k in o['sets']}
-        if keys and keys <= set(locks) or (not change and keys and all(k in ans for k in keys)):
+        keys = {k for o in g['options'] for k in o['sets'] if not ORG_ONLY.match(k) or (rows.get(k) or {}).get('layer') in WHO[who][1]}
+        if not keys or keys <= set(locks) or (not change and keys and all(k in ans for k in keys)):
+            skipped.add(n)
             continue
         now = lambda o: all(_cur(k)[0] == v for k, v in o['sets'].items())
         mine = lambda o: any(k in preset for k in o['sets']) and all(preset.get(k, v) == v for k, v in o['sets'].items())
@@ -506,7 +514,8 @@ def setup_plan(ans, change=False):
     """-> {who, roles, mode, was, rows [{key, area, old, new, effect, layer, how}], locked, detected, clis, person, next, writes {layer: {key: value}}}."""
     st = _st()
     who, roles, mode, open_qs = setup_questions(ans, change)
-    who, ans = who if who in WHO else detect_who(), expand(ans, roles, mode)   # a group's option = its keys' answers
+    who = who if who in WHO else detect_who()
+    ans = expand(ans, roles, mode, who)   # a group's option = its keys' answers
     kit = [k for g in st.setup_groups() if g['name'] == 'kit' for o in g['options'] for k in o['sets']]
     rows = {r['key']: r for r in st.feature_rows()}
     want = {}   # key -> (new, layer, how)
