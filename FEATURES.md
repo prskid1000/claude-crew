@@ -1,18 +1,17 @@
 # Features and switches
-Sections: L13-24 How to set a switch · L26-65 Map · L67-77 Coordination · L79-90 Build · L92-101 Test · L103-111 Deploy ·
-  L113-124 Guard · L126-133 Memory and notes · L135-137 Resources and gate · L139-145 Dashboard · L147-150 Mirrors ·
-  L152-163 Tracker and host adapters · L165-168 Phones · L170-174 Local env · L176-184 Roles · L186-193 Modes ·
-  L195-299 Switches · L301-319 Switches outside the settings catalog
+Sections: L12-23 How to set a switch · L25-64 Map · L66-76 Coordination · L78-89 Build · L91-100 Test · L102-110 Deploy ·
+  L112-123 Guard · L125-132 Memory and notes · L134-136 Resources and gate · L138-144 Dashboard · L146-149 Mirrors ·
+  L151-162 Tracker and host adapters · L164-167 Phones · L169-173 Local env · L175-183 Roles · L185-192 Modes ·
+  L194-298 Switches · L300-318 Switches outside the settings catalog
 
 Every kit switch, behaviour and adapter choice, by area.
 - **In scope:** on/off and modes keys, adapter and mode choices (`*.type`, `*.mode`, `*.trigger`, `*.store`, `*.tool`).
-- **Out of scope:** numbers (timeouts, caps, sizes, thresholds) and every `params.registry.json` key: kit-tuned, hidden until
-  changed (`bossy.py param show`).
-- **Check:** lint `SET-FEATURE`: each switch has a "Switches" row, each row a setting. Details: `skills/crafty/references/configuration.md`.
+- **Out of scope:** numbers (timeouts, caps, sizes, thresholds) and `params.registry.json` keys (`bossy.py param show`).
+- **Check:** lint `SET-FEATURE`: each switch has a row, each row a setting. Details: `skills/crafty/references/configuration.md`.
 
 ## How to set a switch
 `kitbag.py` = `python -X utf8 <kit>/kitlib/bossy/kitbag.py`.
-- **View:** `kitbag.py settings explain <key>` (each layer's value, the winner); `kitbag.py settings list --q "<words>"`.
+- **View:** `kitbag.py settings explain <key>` (each layer's value, the winner); `settings list --q "<words>"`.
 - **Set:** `kitbag.py settings set <key> <value> [--level user|machine|org|project] [--repo <r>] [--decision <id>]`;
   `settings reset <key>`; or the dashboard.
 - **Layers** (later wins): kit default < org (`kit.org.json`, SETUP.md "Org layer") < user (`kit.personal.local.json`) < machine
