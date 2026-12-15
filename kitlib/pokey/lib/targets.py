@@ -64,7 +64,7 @@ def production_target(target, t):
 def read_only_tenant(target, tenant):
     """qa.readOnlyTenants { <target>: [<tenant>] } (org layer): True when no write, user create or cleanup may touch that tenant."""
     m = setting('qa.readOnlyTenants', None)
-    names = m.get(target) if isinstance(m, dict) else None
+    names = mem(m, target)
     return bool(tenant) and isinstance(names, list) and str(tenant).lower() in [str(x).lower() for x in names]
 
 

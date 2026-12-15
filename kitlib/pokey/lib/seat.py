@@ -1,6 +1,6 @@
 """pokey seat: QA item claims, gate memory leases, and per-seat login allocation.
 Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again).
-Sections: L16-101 records · L104-180 logins · L183-353 verb"""
+Sections: L16-101 records · L104-183 logins · L186-356 verb"""
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re
 from typing import Literal
 
@@ -117,7 +117,10 @@ def _last(out):
 
 def seat_login(sx, target, role, ln, run_name):
     """Allocate or plan an isolated seat login under the seats lock (no API call), returning {user, role, state} or {why}."""
-    tt = (pokey_targets()['data'].get('targets') or {}).get(target)
+    try:
+        tt = (pokey_targets()['data'].get('targets') or {}).get(target)
+    except RuntimeError:   # no targets file: shared login, as before
+        tt = None
     if tt and read_only_tenant(target, tt.get('defaultTenant')):   # never create: an existing (not seat) login reads, else the checks are NOT_TESTED
         made0 = tt.get('created') if isinstance(tt.get('created'), dict) else {}
         if [n for n in (tt.get('users') or {}) if not (made0.get(n) or {}).get('seat')]:
