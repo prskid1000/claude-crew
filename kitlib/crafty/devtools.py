@@ -401,8 +401,8 @@ def _label_alts():
 
 
 def gate_how(gate):
-    """process.gates.<gate>: '' (unset: pass) | builtin:<name> | a command line."""
-    return str(cfg(f'process.gates.{gate}', '') or '').strip()
+    """steps.policy.gates.<gate> (alias: the old process.gates.<gate>, an org layer may keep it): '' (unset: pass) | builtin:<name> | a command line."""
+    return str(cfg(f'steps.policy.gates.{gate}', '') or cfg(f'process.gates.{gate}', '') or '').strip()
 
 
 BUILTIN_GATES = {}   # adapter kind process-gate: builtin name -> {gate: fn(payload) -> (ok, why)}

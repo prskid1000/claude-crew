@@ -4,7 +4,7 @@ the modules of its own hook point. Append-only table: each porter adds its own t
 A broken hook never takes the verb down: its error goes to stderr as 'hook <target>: <error>' (as a broken adapter did).
 Usage: from bossy.lib import hooks; for x in hooks.run('supervise_flags', auto_fix=True, pending=pd): ...
 Exit codes: none (library).
-Sections: L10-91 table · L94-133 run"""
+Sections: L10-92 table · L95-134 run"""
 import contextlib, importlib, sys
 
 # ---- table: point (ps1 prefix) -> targets in call order (ps1: Get-Command order = function name order)
@@ -54,6 +54,7 @@ HOOKS = {
         'bossy.lib.supervise_resources:supervise_flags_prior',
         'bossy.lib.storage:supervise_flags_proc_starts',
         'bossy.lib.supervise_resources:supervise_flags_scratch',
+        'bossy.lib.kit_admin:supervise_flags_settings',
         'bossy.lib.kit_admin:supervise_flags_state_lint',
         'bossy.lib.task_clock:supervise_flags_task_clock',
         'bossy.lib.usage:supervise_flags_usage_limit',

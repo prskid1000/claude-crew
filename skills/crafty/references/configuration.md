@@ -1,5 +1,5 @@
 # Configuration
-Sections: L6-73 Configuration · L75-80 Dependency stores · L82-95 Rule examples
+Sections: L6-74 Configuration · L76-81 Dependency stores · L83-96 Rule examples
 
 Every config key; lint CONFIG-UNDOC, `kitbag.py settings explain` and the scaffold read this table.
 
@@ -32,7 +32,8 @@ settings catalog reads its Meaning (no copy in `kit.example.json`).
 | `writes` |  | tracer {csv, time, kind, process, folder, mb, disk}: a disk-write tracer CSV and its column names (tracerCsv: older csv key); drives {csv, names}: GB per drive; soft/hardGBPerHour, kitBudgetGBPerDay: params |
 | `findings` |  | required: fields every module-audit finding fills (default root_cause, why_today, why_not_prod, db_migration, code_location) |
 | `gpu` |  | exclusive.&lt;kind&gt;.processes (regex): one kind on the GPU at a time, others wait; idleExcept (its own backend), idleMaxMB (512), minFreeMB (lanes 2048; 0 off); unset: no limit |
-| `process` |  | gates.&lt;promote/merge/finish/bugFix/mrBody&gt;: unset = pass, builtin:testingDocs / builtin:reproRow, or a hook (payload JSON on stdin, exit 0 = pass); docs[] {key, label, linkRx, headerRx, required, columns} (unset: vocab.json pair, [] = none); humanDocUiOnly (default true); bugFixRx; qaResult {fail: role (default) / reopen / none, newDefect: collector (default) / per-defect / none} |
+| `steps.policy.gates` |  | &lt;promote/merge/finish/bugFix/mrBody&gt;: the check `steps.policy.<gate>` runs (block / warn / off): unset = pass, builtin:testingDocs / builtin:reproRow, or a hook (payload JSON on stdin, exit 0 = pass); was `process.gates` (`kitbag.py migrate` moves it; the org layer's old name is still read) |
+| `process` |  | docs[] {key, label, linkRx, headerRx, required, columns} (unset: vocab.json pair, [] = none); humanDocUiOnly (default true); bugFixRx; qaResult {fail: role (default) / reopen / none, newDefect: collector (default) / per-defect / none} |
 | `mr` |  | footer: last line of every MR body ("" = none); uiFilesRx: UI files (devtools.py); requiredLines: regexes the body holds a line for, commentIds: a regex added code comments, log messages and changelog lines must not match (precheck BODY-LINES, ID-COMMENT; unset: none) |
 | `protectedBranchesBase`, `linkDefaults`, `stack.presets` |  | protected branches (main/master/develop/release/*): never swept, force-pushed or pushed to (MR only), a deploy-MR source; dep folders wt lease / new link; false = no built-in stack presets |
 | `api`, `auth` |  | api.defaultUser (unset: a target's only user), api.tokenFields (login answer token fields, [] = none); targets: auth.tokenField / auth.preset oauth2 / oidc; userAuth.&lt;user&gt; = that login's auth fields (path, body, tokenField, ...) over auth + its tenant; profiles.&lt;name&gt; {login, secret, auth, fields (tenant, {placeholders})} |

@@ -100,7 +100,7 @@
       }
     },
     "process-gate": {
-      "config": "process.gates.<gate>",
+      "config": "steps.policy.gates.<gate>",
       "file": "kitlib/crafty/lib/process_gates.py",
       "verbs": "promote merge finish bugFix mrBody",
       "names": "",

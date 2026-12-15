@@ -15,7 +15,7 @@
  "productTargets": [ { "pathRegex": "^product-a/", "targetRegex": "^a-", "label": "product A test env" } ],
  "repoAliases": { "api": "backend", "web": "frontend", "app": "mobile-app" },
  "holdMerge": [],
- "steps": { "_readme": "defaults: steps.registry.json", "buildy": { "localWaiverRule": null } },
+ "steps": { "_readme": "defaults: steps.registry.json", "buildy": { "localWaiverRule": null }, "policy": { "gates": {} } },
  "workModes": {},
  "notes": { "cap": { "start": 2500 } },
  "naming": { "branchFormat": null, "branchTypes": {}, "areas": {}, "_readme": "products / areas {CODE: name}, digits (3): <PRODUCT>-<AREA>-<nnn> keys in the description's kit table, plain titles (dec-60); tags.<group>: [values] | false (kitbag.py naming tags); tags.areaMap: {AREA code: broad tag} (wide modules, default the area name); titleStrip: [regex] old codes tracker retag cuts (old title kept in the description); titleKind prefix: [Bug] <outcome>; branchTypes {feat: f}", "products": {} },

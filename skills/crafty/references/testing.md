@@ -99,7 +99,7 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
   <Tab>`; needed data without numbered `dataSteps`; a label no repo holds.
 - `cases` = every positive, negative, edge and regression case (invalid input, role denials, boundaries, empty data,
   concurrency, nearby features, impact edges); each human check run by a case naming it (`check`). Bug fix: a `repro` case
-  (`process.gates.bugFix` `builtin:reproRow`: merge refuses without). UI cases at the variants the diff needs
+  (`steps.policy.gates.bugFix` `builtin:reproRow`: merge refuses without). UI cases at the variants the diff needs
   (`devtools.py matrix-scope <task> --dir <wt>`: layout / style / new screen = all of `qa.matrix`, else
   `qa.matrixRun.reduced`: tester web + mobile + one locale), run at once (pokey `lib/matrix.py`), its line in `matrix`.
   Failing case = FAIL, never "pre-existing"; `qa.notLocal` stub path = NOT_TESTED_LOCAL, never PASS; a result needs an

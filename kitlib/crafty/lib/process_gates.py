@@ -220,7 +220,7 @@ def process_gate(gate, payload=None):
 
 def _process_gate_run(gate, payload):
     from _kit import adapters
-    how = str(setting(f'process.gates.{gate}', '') or '').strip()
+    how = str(setting(f'steps.policy.gates.{gate}', '') or setting(f'process.gates.{gate}', '') or '').strip()   # alias: an org layer may keep the old name
 
     def res(ok, why):
         return {'ok': bool(ok), 'why': str(why or '').strip(), 'how': how or 'none'}

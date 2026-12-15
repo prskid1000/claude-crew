@@ -24,7 +24,7 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
   prose limit `wt commit`, `tracker comment`, `mr` refuse: rewrite (`-ProseOk` / `--prose-ok` only for a format the brief
   fixes).
 - **Tracker:** only `crafty.py tracker`: `inProgress` -> `review` (MR and `process.docs` posted) -> `promoted` (`track`,
-  all merged; `process.gates.promote`) -> `inTest` (coordinator, after deploy). Never set `inTest`, `closed`, a parent's
+  all merged; `steps.policy.gates.promote`) -> `inTest` (coordinator, after deploy). Never set `inTest`, `closed`, a parent's
   (= least open child) or a step back (new code round: `-Back`); failedReview, failedTesting -> inProgress; the script
   refuses other moves (configuration.md `tracker`).
 - **Publish once per key:** docs, evidence: `devtools.py doc|evidence --key <task|run>:<kind>` (dated section per round);
