@@ -329,6 +329,9 @@ def test_launch_refuses_without_the_yes_and_check_asks_again(plan, tmp_path, cap
     assert launch.launch(check=True, args_file=str(tmp_path / 'w.args.json')) == 1   # -Check reads the args file
     out = capsys.readouterr().out
     assert '\nOWNER SUMMARY ' in out and '\nPLAN pending: ' in out and outcomes.plan_gate(plan)['id'] != g['id']   # the same summary after B: asked again
+    rs = {'mode': 'resume', 'agents': ['devy-x']}   # a resume names agents as strings: no task, never a crash
+    outcomes.start_failed_tasks(rs, 'wave-x'), outcomes.new_area_tasks(rs, 'wave-x', '')
+    assert not [l for l in outcomes.test_launch_tasks(rs)[0] if 'devy-x' in l]
     monkeypatch.setattr(outcomes, 'plan_gate', lambda *a, **k: 1 / 0)
     assert 'TASKS REFUSED plan: gate check failed' in outcomes.launch_task_steps({**plan, 'mode': 'resume'}, 'wave-x', '')[0]   # fails closed
 

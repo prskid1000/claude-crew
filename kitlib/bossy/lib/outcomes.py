@@ -2670,7 +2670,7 @@ def test_launch_tasks(a, file='', run_name=''):
         if not isinstance(a, dict):
             return ['usage: launch -Check -ArgsFile <buildy args .json>'], 2
     mode_bad = [f"TASKS REFUSED args: mode '{a['mode']}': buildy.js takes feature, bugfix or resume (re-render: devtools.py render wave-brief)"] if a.get('mode') and _s(a['mode']) not in ('feature', 'bugfix', 'resume') else []
-    ids = _uniq([x for x in [util.norm_task(t) for g in _list(a.get('agents')) for t in [_s(g.get('task'))] + util.item_tasks(_s(g.get('items')))] if x])[:20]
+    ids = _uniq([x for x in [util.norm_task(t) for g in _list(a.get('agents')) if isinstance(g, dict) for t in [_s(g.get('task'))] + util.item_tasks(_s(g.get('items')))] if x])[:20]
     bd = osp.dirname(_s(a.get('brief'))) if a.get('brief') else ''
     par, read, out = {}, 0, []
     from bossy.lib import task_rollup
@@ -2765,7 +2765,7 @@ def start_failed_tasks(a, run_name):
     """A launch starts the fix round of every failedTesting task its areas carry: -> inProgress (owner 2026-12-09)."""
     from _kit import tracker
     known, out = tracked_ids(), []
-    for t in _uniq([t for g in _list(a.get('agents')) for t in agent_tasks(g, known)]):
+    for t in _uniq([t for g in _list(a.get('agents')) if isinstance(g, dict) for t in agent_tasks(g, known)]):
         try:
             if tracker.status_is(_s((tracker.get_task(t) or {}).get('status')), 'failedTesting'):
                 r = _s(tracker.set_status(t, 'inProgress', f'failed testing, fix round {run_name}'))
@@ -2804,7 +2804,7 @@ def new_area_tasks(a, run_name, rec_file):
     """Create one subtask per area once when 2+ areas share a task, printing 'AREA TASK <area> <id>' and updating area-tasks.json."""
     from _kit import tracker
     by = {}
-    for g in [g for g in _list(a.get('agents')) if g.get('id')]:
+    for g in [g for g in _list(a.get('agents')) if isinstance(g, dict) and g.get('id')]:
         t = util.norm_task(_s(g.get('task') or a.get('task')))
         if t:
             by.setdefault(t, []).append(g)

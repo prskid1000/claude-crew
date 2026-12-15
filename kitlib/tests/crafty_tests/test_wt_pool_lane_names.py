@@ -124,6 +124,21 @@ def test_wt_list_takes_a_repo_name(monkeypatch, tmp_path, capsys):
     assert 'repo-a' in capsys.readouterr().out
 
 
+def test_wt_root_is_excluded_once_unless_already_ignored(tmp_path):
+    """add_wt_root: a root inside a repo gets one .git/info/exclude line; a root its .gitignore already ignores gets none."""
+    import subprocess
+    r = tmp_path / 'outer'
+    subprocess.run(['git', 'init', '-q', str(r)], check=True, capture_output=True)
+    (r / '.gitignore').write_text('/scratch/\n', encoding='utf-8')
+    ex = r / '.git' / 'info' / 'exclude'
+    before = ex.read_text(encoding='utf-8') if ex.exists() else ''
+    P.add_wt_root(str(r / 'scratch' / 'wt-x'))
+    assert (ex.read_text(encoding='utf-8') if ex.exists() else '') == before
+    for _ in range(2):
+        P.add_wt_root(str(r / 'pool-x'))
+    assert ex.read_text(encoding='utf-8').splitlines().count('/pool-x/') == 1
+
+
 def test_build_owner_skips_a_list_file_in_wt_slots(monkeypatch, tmp_path):
     """build_owner: a slot lease's agent owns its build; a JSON list there (legacy wt-slots/lanes.json) is skipped, never a crash."""
     (tmp_path / 'lanes.json').write_text('[{"lane": "rm", "repo": "x"}]', encoding='utf-8')
