@@ -666,7 +666,7 @@ def _set_status_raw(i, status, scope=''):
 
 def set_status(task_id, key, back='', deployed=''):
     """Set-TrackerStatus: a role or name; off roles, scope-less roles and repeat writes skipped ('SKIPPED: ...'); promoted
-    passes process.gates.promote; inTest needs a deploy record (task-items in_test_write)."""
+    passes steps.policy.gates.promote; inTest needs a deploy record (task-items in_test_write)."""
     raw, st = key, status_key(key)
     if status_off(st):
         skip = f'SKIPPED: {task_id} kept: the org has no {st} status'

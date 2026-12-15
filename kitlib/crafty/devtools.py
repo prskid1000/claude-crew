@@ -2,7 +2,7 @@
 project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker reads and status changes: crafty.py tracker.
 
  finish <taskId> <testing.md|url|-> [review] [--ai <ai.md|url>] [--prose-ok "<why>"] [--quality-ok "<why>"]   the docs given
-  (process.gates.finish builtin:testingDocs) by key after the local loop PASS, links block, status; `cases`: from the cases spec
+  (steps.policy.gates.finish builtin:testingDocs) by key after the local loop PASS, links block, status; `cases`: from the cases spec
  cases add|result|round|render|show|clear|drop <task> ...   the task's test cases (one spec): goals file, AI doc, human doc
  mr <worktree> --spec <mr.json> [target] [--prose-ok "<why>"] [--check]   an MR from the current branch, title (mrTitleFormat) and
   body (templates.md "MR spec") from the spec (its `title` wins; `draft: true`: a Draft MR); --check: gates only; target: wt
@@ -29,9 +29,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L49-92 config · L94-179 run · L182-374 tracker · L377-644 process · L647-717 git host · L720-839 scope · L842-1089 MR ·
-  L1092-1445 merge · L1449-1687 docs · L1690-2041 publish · L2044-2479 testing-doc quality (owner 2026-12-10) ·
-  L2482-2744 artefact verbs · L2747-2759 plugins · L2762-3073 selftest · L3076-3214 CLI
+Sections: L49-92 config · L94-179 run · L182-374 tracker · L377-642 process · L645-715 git host · L718-837 scope · L840-1087 MR ·
+  L1090-1443 merge · L1447-1685 docs · L1688-2039 publish · L2042-2477 testing-doc quality (owner 2026-12-10) ·
+  L2480-2742 artefact verbs · L2745-2757 plugins · L2760-3071 selftest · L3074-3212 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -406,10 +406,8 @@ def _label_alts():
 
 
 def gate_how(gate):
-    """steps.policy.gates.<gate> (alias: the old process.gates.<gate>, an org layer may keep it): '' (unset: pass) | builtin:<name> | a command line."""
-    gs = ((CFG.get('steps') if isinstance(CFG.get('steps'), dict) else {}).get('policy') or {}).get('gates')
-    set_new = isinstance(gs, dict) and gs.get(gate) is not None   # a set '' (an unset gate) is no fall-through to the old name
-    return str(cfg(f'steps.policy.gates.{gate}', '') if set_new else cfg(f'process.gates.{gate}', '') or '').strip()
+    """steps.policy.gates.<gate>: '' (unset: pass) | builtin:<name> | a command line."""
+    return str(cfg(f'steps.policy.gates.{gate}', '') or '').strip()
 
 
 BUILTIN_GATES = {}   # adapter kind process-gate: builtin name -> {gate: fn(payload) -> (ok, why)}
@@ -431,7 +429,7 @@ def _gate_run(gate, payload):
     if m:
         fn = (BUILTIN_GATES.get(m.group(1)) or {}).get(gate)
         if not fn:
-            return False, f'process.gates.{gate} = {how}: no such built-in for this gate in devtools.py', how
+            return False, f'steps.policy.gates.{gate} = {how}: no such built-in for this gate in devtools.py', how
         ok, why = fn(payload)
         return bool(ok), str(why or ''), how
     argv = [a or b or c for a, b, c in re.findall(r'"([^"]*)"|\'([^\']*)\'|(\S+)', how)]
@@ -440,9 +438,9 @@ def _gate_run(gate, payload):
         r = subprocess.run([exe] + argv[1:], input=json.dumps({**{k: v for k, v in payload.items() if not callable(v)}, 'gate': gate}, default=str),
                            capture_output=True, text=True, encoding='utf-8', timeout=120)
     except (OSError, subprocess.SubprocessError) as e:
-        return False, f'process.gates.{gate} hook failed: {e}', how
+        return False, f'steps.policy.gates.{gate} hook failed: {e}', how
     out = (r.stdout or '').strip()
-    return r.returncode == 0, out or ('' if r.returncode == 0 else f'process.gates.{gate} hook exit {r.returncode}: {(r.stderr or "").strip()[:300]}'), how
+    return r.returncode == 0, out or ('' if r.returncode == 0 else f'steps.policy.gates.{gate} hook exit {r.returncode}: {(r.stderr or "").strip()[:300]}'), how
 
 
 def link_line_rx():
@@ -552,7 +550,7 @@ def area_docs(tid, t, ts, ai, guide):
 
 
 def finish(tid, guide, status='review', ai=None, ai_src=None):
-    """The docs given (human, AI; process.gates.finish builtin:testingDocs: the required process.docs) published by key, the
+    """The docs given (human, AI; steps.policy.gates.finish builtin:testingDocs: the required process.docs) published by key, the
     description's links block, status (never backwards). guide '-' = none."""
     ai_src, ai = ai_src or ai, ai or _pub_read(f'{tid}:testing-ai').get('url')
     t, ts = task(tid), state_read(task_file(tid[len(TAG):] if TAG and tid.startswith(TAG) else tid)) or {}   # state keys carry no tag
@@ -566,7 +564,7 @@ def finish(tid, guide, status='review', ai=None, ai_src=None):
         raise SystemExit(f'finish {tid}: no AI testing doc (--ai <ai.md|url>, templates.md "Test cases"); process.docs requires it on every task. Nothing was written.')
     ok, why, how = process_gate('finish', {'task': tid, 'guide': guide, 'ai': ai, 'ai_src': ai_src, 'status': status, 't': t, 'ts': ts})
     if not ok:
-        raise SystemExit(f'finish {tid}: {why}{"" if how.startswith("builtin:") else f" (process.gates.finish {how})"}. Nothing was written.')
+        raise SystemExit(f'finish {tid}: {why}{"" if how.startswith("builtin:") else f" (steps.policy.gates.finish {how})"}. Nothing was written.')
     if gaps := spec_trace_gaps(tid):   # every spec rule is proven by a case (templates.md "Spec")
         raise SystemExit(f'finish {tid}: spec S-id(s) {", ".join(gaps)} have no test case: cases add a check or case with "spec" naming each. Nothing was written.')
     if (sr := spec_rec(tid)).get('data') and not sr.get('retired') and (dg := spec_diagram_gap(sr['data'])):   # owner 2026-11-24: proper diagrams
@@ -963,7 +961,7 @@ def mr_create(worktree, title, body_md, tgt=None, check=False):
     elif how and not how.startswith('builtin:'):   # a hook checks the body: a refusal is a warning (merge gates it)
         ok, why, _ = process_gate('mrBody', {'task': task_of_branch(src), 'branch': src, 'title': title, 'body': body_md})
         if not ok:
-            print(f'[mr] WARNING: process.gates.mrBody: {why}', file=sys.stderr)
+            print(f'[mr] WARNING: steps.policy.gates.mrBody: {why}', file=sys.stderr)
     tgt = tgt or target_of(worktree)
     if not tgt:
         raise SystemExit('no target: no wt record, repos[].target or origin/HEAD: pass it as the 4th argument')
@@ -1299,7 +1297,7 @@ def _loop_waived(tid):
 
 
 def _repro_gap(m, proj, iid):
-    """NOT_MERGED text when process.gates.bugFix refuses a bug fix (builtin:reproRow: its AI testing doc holds no local reproduction;
+    """NOT_MERGED text when steps.policy.gates.bugFix refuses a bug fix (builtin:reproRow: its AI testing doc holds no local reproduction;
     a devy merged a [Bug] fix on unit tests only); '' when no bug fix, the gate passes or --override."""
     if not gate_how('bugFix') or not bug_fix_rx().search(f"{m.get('source_branch') or ''}\n{m.get('title') or ''}"):
         return ''
@@ -1311,7 +1309,7 @@ def _repro_gap(m, proj, iid):
         kitlog('calls', 'repro-override', {'task': tid, 'mr': f'{proj}!{iid}', 'reason': OVERRIDE})
         return ''
     if how != 'builtin:reproRow':
-        return f'!{iid}: process.gates.bugFix ({how}): {why}; --override "<why>" passes, logged\nNOT_MERGED'
+        return f'!{iid}: steps.policy.gates.bugFix ({how}): {why}; --override "<why>" passes, logged\nNOT_MERGED'
     nd = ' (--no-docs exempts the testing docs, not this bug-fix proof)' if NO_DOCS else ''   # !709: --no-docs alone read as enough
     return (f'!{iid}: the miss is the "repro" row of {tid}:testing-ai only{nd}: {why}. Reproduce it first (envy SKILL.md "Debug locally"),'
             f' add the row (the bug before the fix, the same steps after; not reproducible locally: the row says why),'
@@ -1392,7 +1390,7 @@ def _auto_merge(worktree, iid, max_wait):
         ok, why, how = process_gate('merge', {'task': _mr_task(m, proj, iid), 'mr': f'{proj}!{iid}', 'branch': m.get('source_branch') or '',
                                               'target': m.get('target_branch') or '', 'title': m.get('title') or '', 'body': body})
         if not ok:
-            return f'!{iid}: process.gates.merge ({how}): {why}\nNOT_MERGED'
+            return f'!{iid}: steps.policy.gates.merge ({how}): {why}\nNOT_MERGED'
     if gap := _repro_gap(m, proj, iid):
         return gap
     if gap := globals().get('merge_loop_gap', lambda *a: '')(m, proj, iid, worktree): return gap
@@ -2780,7 +2778,7 @@ def selftest():
             fn(); expect(what, False)
         except SystemExit as e:
             expect(what, text in str(e))
-    g0 = globals()   # the legacy process.gates / mr.footer rows; neutral checks below
+    g0 = globals()   # the legacy steps.policy.gates / mr.footer rows; neutral checks below
     LEGACY_GATES = {'promote': 'builtin:testingDocs', 'merge': 'builtin:testingDocs', 'finish': 'builtin:testingDocs', 'mrBody': 'builtin:testingDocs', 'bugFix': 'builtin:reproRow'}
     CFG['process'] = {'gates': dict(LEGACY_GATES)}; g0['FOOTER'] = '\U0001f916 Generated with [Claude Code](https://claude.com/claude-code)'
     refused('a missing body file is refused', lambda: _body('no-such-body.md'), 'file not found')
@@ -2991,7 +2989,7 @@ def selftest():
         expect(f'merge: a task MR without doc lines (or "none") gets them from the published docs and merges; finish writes them into tracked open MRs; a doc not published: NOT_MERGED naming it ({rf}, {miss})',
                rf == 'MERGED' and rfin and up and '## Links\n- Testing doc: https://d/testing-doc\n- Testing doc (AI): https://d/testing-ai\n' in up[0] and 'pending' not in up[0]
                and merge_word(rn) == 'NOT_MERGED' and 'testing-ai' in rn and nm and miss == ['testing-ai'] and 'Testing doc: https://d/testing-doc' in wl and 'pending' not in wl and '- Testing doc: https://d/T8-doc' in wm and 'pending' not in wm)   # several tasks: lines merged
-        # neutral: no process.gates -> no doc lines or refusals
+        # neutral: no steps.policy.gates -> no doc lines or refusals
         g['CFG']['process'] = {}; g['TRACKER_TYPE'] = 'clickup'; g['TAG'] = 'CU-'
         g['_pub_read'] = lambda key: {}
         calls.clear(); g['_host'] = tb('https://app.clickup.com/t/T7\n- Testing doc: none'); n1 = merge_word(auto_merge('.', '7')); n1u = [v for v, _ in calls if v == 'mr.update']
@@ -3005,7 +3003,7 @@ def selftest():
         shutil.rmtree(os.path.dirname(hk), ignore_errors=True)
         g['CFG']['process'] = {'gates': dict(LEGACY_GATES)}
         g['_pub_read'], g['TAG'], g['TRACKER_TYPE'] = pr0, tag0, tt0
-        expect(f'process.gates unset: a task MR with no / "none" doc lines and a bug fix with no repro row merge, no body rewrite; a hook gate refuses with its stdout, exit 0 passes ({n1}, {n2}, {n3!r})',
+        expect(f'steps.policy.gates unset: a task MR with no / "none" doc lines and a bug fix with no repro row merge, no body rewrite; a hook gate refuses with its stdout, exit 0 passes ({n1}, {n2}, {n3!r})',
                n1 == 'MERGED' and not n1u and n2 == 'MERGED' and merge_word(n3) == 'NOT_MERGED' and 'merge says no to g/r!7' in n3 and n3m and hok[0] and hok[2].endswith(f'"{hk}"'))
         calls.clear(); g['_host'] = fake(cfg=False)
         expect('no CI config: merged at once, not merge-when-green', merge_word(auto_merge('.', '7')) == 'MERGED' and merged() and not merged()[0]['auto'])

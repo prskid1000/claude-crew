@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-570 context · L573-669 idle
+Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-573 context · L576-671 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -272,7 +272,7 @@ def ask(tries):
 
 # ---- context: Read and SQL calls answered here (owner 2026-11-22: big whole-file Reads and wide SQL results filled agents' context):
 # a Read of a text file over guard.readMaxLines lines, guard.readMaxKB or usage.context.bigResultTokens, the usage.context.rereadWatch-th whole Read of one file; a SELECT * over 10 rows or a
-# row SELECT without LIMIT <= guard.sqlMaxRows (aggregates, SHOW, DESCRIBE, EXPLAIN pass). Pins: kit.local.json guard.<key>.
+# row SELECT without LIMIT <= guard.sqlMaxRows (aggregates, SHOW, DESCRIBE, EXPLAIN pass; a LIMIT x columns past bigResultTokens / 8 cells: a hint). Pins: kit.local.json guard.<key>.
 def deny(why):
     """A deny here is logged like crafty guard's (bossy audit, supervise WATCH); test runs (no session_id) are not."""
     hi = HOOK if isinstance(HOOK, dict) else {}
@@ -551,19 +551,22 @@ def sql_rule(ti):
     lim = re.search(r'(?i)\blimit\s+(?:\d+\s*,\s*)?(\d+)\s*(?:offset\s+\d+\s*)?(?:for\s+update\s*|lock\s+in\s+share\s+mode\s*)?;?\s*$', q)
     if re.search(r'(?i)\bselect\s+(?:distinct\s+)?(?:[\w]+\.)?\*', q) and not (lim and int(lim.group(1)) <= SQL_STAR_ROWS):
         deny(f'kit guard: SELECT * pulls every column into your context: name the columns you need (DESCRIBE <table> first), or look at a few rows with LIMIT <= {SQL_STAR_ROWS}')
-    if lim:
-        if mx and int(lim.group(1)) > mx:
-            deny(f'kit guard: LIMIT {lim.group(1)} is over {_js(mx)} rows (guard.sqlMaxRows): aggregate (COUNT, GROUP BY) or page with a smaller LIMIT')
-        return
     sels = list(re.finditer(r'(?is)\bselect\s+(?:distinct\s+)?([\s\S]*?)\bfrom\b', m))
-    if not sels:
-        return   # no FROM: one row
-    s0, s1 = sels[-1].span(1)
+    s0, s1 = sels[-1].span(1) if sels else (0, -1)
     items, at = [], s0
     for i in range(s0, s1 + 1):
         if i == s1 or m[i] == ',':
             items.append(base[at:i])
             at = i + 1
+    if lim:
+        if mx and int(lim.group(1)) > mx:
+            deny(f'kit guard: LIMIT {lim.group(1)} is over {_js(mx)} rows (guard.sqlMaxRows): aggregate (COUNT, GROUP BY) or page with a smaller LIMIT')
+        cap = int(param('usage.context.bigResultTokens') or 0) // 8   # ~8 tokens a cell: rows x columns past it is a result over the big-result line
+        if cap and int(lim.group(1)) * max(1, len(items)) > cap:
+            return f'kit guard: LIMIT {lim.group(1)} x {len(items)} columns is ~{int(lim.group(1)) * len(items) * 8} tokens (usage.context.bigResultTokens): fewer columns or a smaller LIMIT, or aggregate'
+        return None
+    if not sels:
+        return None   # no FROM: one row
     agg = r'(?i)\b(count|sum|min|max|avg|group_concat|bit_and|bit_or|std|stddev\w*|variance|var_(pop|samp))\s*\('
     if all(not re.search(r'(?i)\bselect\b', x) and re.search(agg, x) for x in items) and not re.search(r'(?i)\bgroup\s+by\b', q):
         return   # every item an aggregate and no GROUP BY: one row
@@ -652,8 +655,7 @@ def main():
     if tn == 'Monitor':
         _exit(0)
     if tn.startswith('mcp__'):
-        sql_rule(j.get('tool_input') or {})
-        _exit(0)
+        _exit(0, read_out(j, sql_rule(j.get('tool_input') or {})))
     if os.environ.get('KIT_GUARD_WARM') == '0':
         plain(False)
     ask(2)

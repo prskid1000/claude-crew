@@ -1,7 +1,7 @@
 """cleanup verb (bossy.py section cleanup): kit-created leftovers only, never repos or in-use; worktrees + branches through crafty wt sweep.
 Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeRoot <dirs>] [-WorktreeIdleHours 2] [-Detail]
 Exit codes: 0 always (a failed removal is listed as 'FAILED <why>').
-Sections: L13-213 context"""
+Sections: L13-218 context"""
 import json, os, re, shutil, tempfile, types
 import os.path as osp
 from typing import Optional
@@ -147,6 +147,11 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
             for p in _ls(osp.join(rt, top)):
                 if not osp.basename(p).endswith('.lock') and f'{top}/{osp.basename(p)}' not in known and old(p, h):
                     gone(p, f'not in the layout ({top}/)')
+        kit = osp.dirname(paths.KITLIB)
+        g = proc.run_exe('git', ['-C', kit, 'ls-files', '--others', '--exclude-standard'], timeout=60)   # param-ok: hang bound
+        for n in (x.strip('"') for x in (g.out or '').splitlines() if not g.code and '/' not in x):   # an agent's stray file at the clone root (a download's default name)
+            if osp.isfile(osp.join(kit, n)) and old(osp.join(kit, n), 24):
+                gone(osp.join(kit, n), 'untracked file at the kit root > 24 h')
         dk = {str(v).rstrip('/').split('/')[0] for v in (pm.get('durable') or {}).values()}
         odd = [osp.basename(p) for p in _ls(osp.dirname(paths.kit_path('tracking')))
                if osp.basename(p) not in dk and not re.search(r'\.(lock|bad-.*)$', osp.basename(p))]
