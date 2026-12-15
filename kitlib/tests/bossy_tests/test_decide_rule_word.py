@@ -73,7 +73,8 @@ def test_rule_answer_to_a_plain_ask_is_a_proof_word(waiver, kit):   # dec-local-
     set_json(osp.join(ddir, 'dec-ask-1.json'), rec)
     ok = call('check', '-Id', 'dec-ask-1', '-Gate', 'proof', '-Item', 'area-a')
     bad = call('check', '-Id', 'dec-ask-1', '-Gate', 'merge', '-Item', 'area-a')
-    assert ok.returncode == 0 and _text(ok).startswith('WORD dec-ask-1') and bad.returncode == 1, _text(ok) + _text(bad)
+    noid = call('check', '-Gate', 'proof', '-Item', 'area-a')   # the no -Id route (repro-row gate, noneWordOk)
+    assert ok.returncode == 0 and _text(ok).startswith('WORD dec-ask-1') and bad.returncode == 1 and _text(noid).startswith('WORD dec-ask-1'), _text(ok) + _text(bad) + _text(noid)
 
 
 def test_workflow_config_names_the_rule(kit_env, kit_conf, monkeypatch):

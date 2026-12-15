@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-136 helpers · L139-222 ask · L225-268 list · L271-339 answer · L342-365 wait · L368-525 record · L528-654 check ·
-  L657-707 verb"""
+Sections: L22-136 helpers · L139-222 ask · L225-268 list · L271-339 answer · L342-365 wait · L368-525 record · L528-656 check ·
+  L659-709 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -579,11 +579,13 @@ def _check(d, a, crew):
             gate_ok = str(rec.get('id') or '').lower() == i.lower() and bool(rec.get('gate') or a['item'] or want_mrs or ((ri or rt) and not kit_ask)) and \
                 (util.has(rec.get('gate'), gates) if len(gates) > 1 else (not rec.get('gate') or not kit_ask or str(rec.get('gate')).lower() == gates[0].lower()))
         else:
-            gate_ok = util.has(rec.get('gate'), gates)
+            gate_ok = util.has(rec.get('gate'), gates) or (not rec.get('gate') and [g.lower() for g in gates] == ['proof'] and rec.get('source') == 'rule'
+                                                          and str(rec.get('by') or '').removeprefix('standing rule ') in waivers)   # dec-local-env-57 without -Id
         if gate_ok and rec.get('gate') == 'scope' and not (item_ok and mr_ok) and (items or want_mrs):
             item_ok = mr_ok = same_item(rec)
         return gate_ok and item_ok and mr_ok
 
+    waivers = outcomes.local_waiver_rules()
     tgs = config.setting('deploy.triggers', None) if not i and 'deploy' in gates else None
     rps = list(dict.fromkeys(str(m).split('!')[0].split('/')[-1] for m in want_mrs))
 
@@ -599,7 +601,7 @@ def _check(d, a, crew):
             held = True
             break
         # a rule's word: a proof record (the -Gate list is "any of"), or a scope record asked with proof / scope gates only
-        ask_waiver = not dd.get('gate') and [g.lower() for g in gates] == ['proof'] and str(dd.get('by') or '').removeprefix('standing rule ') in outcomes.local_waiver_rules()   # dec-local-env-57: a local-waiver rule's plain ask answer
+        ask_waiver = not dd.get('gate') and [g.lower() for g in gates] == ['proof'] and str(dd.get('by') or '').removeprefix('standing rule ') in waivers   # dec-local-env-57: a local-waiver rule's plain ask answer
         rule_word = dd.get('source') == 'rule' and gates and (dd.get('gate') == 'proof' or ask_waiver or (dd.get('gate') == 'scope' and not [g for g in gates if g not in ('proof', 'scope')])) and \
             not outcomes.rule_sensitive(str(dd.get('gate') or ''), f"{dd.get('question') or ''} {dd.get('ask') or ''}")
         if dd.get('source') == 'rule' and not rule_word:   # name the gate: a rule's word counts only as a proof / scope word
