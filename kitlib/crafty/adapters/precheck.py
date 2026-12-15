@@ -746,7 +746,7 @@ def finish_lint_gap(tid):
 
 
 def mr_targets(tid, refs, wt, spec):
-    """[(ref, title, body, gdir, base, head, branch, head pipeline, MR state)] for each MR to check."""
+    """[(ref, title, body, gdir, base, head, branch, head pipeline, MR state, merge / squash commit)] for each MR to check."""
     host = DT.host_kind(DT.GITLAB_HOST)
     if spec:   # before the MR opens: the rendered texts, the worktree's head
         s = json.load(open(spec, encoding='utf-8'))
@@ -831,7 +831,7 @@ def precheck_cmd(argv):
     if not todo:
         print(f'precheck {tid}: no MR (pass --mr, --dir with an open MR, or --spec mr.json)', file=sys.stderr)
         return 2
-    for ref, title, body, gdir, base, head, branch, pipe, state in todo:
+    for ref, title, body, gdir, base, head, branch, pipe, state, *_ in todo:
         c = context(tid, title, body.replace('\r\n', '\n'), gdir, base, head, ref, branch)
         c.update(pipeline=pipe, ref=ref, state=state)
         if kind:
