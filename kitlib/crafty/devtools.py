@@ -549,7 +549,7 @@ def area_docs(tid, t, ts, ai, guide):
 def finish(tid, guide, status='review', ai=None, ai_src=None):
     """The docs given (human, AI; process.gates.finish builtin:testingDocs: the required process.docs) published by key, the
     description's links block, status (never backwards). guide '-' = none."""
-    ai = ai or _pub_read(f'{tid}:testing-ai').get('url')
+    ai_src, ai = ai_src or ai, ai or _pub_read(f'{tid}:testing-ai').get('url')
     t, ts = task(tid), state_read(task_file(tid[len(TAG):] if TAG and tid.startswith(TAG) else tid)) or {}   # state keys carry no tag
     if why := view_failed(tid, t):   # was a silent skip of the links block
         raise SystemExit(f'finish {tid}: {why}; check tracker auth (crafty.py tracker view {tid}; never log in headlessly), then finish again. Nothing was written.')
