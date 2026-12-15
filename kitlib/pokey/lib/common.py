@@ -152,12 +152,12 @@ def process_docs():
     """Return normalized process doc specs from config/vocab -> [{key, label, mrLabel, linkRx, headerRx, required}]."""
     if f := _hook('process_docs'):
         return f()
-    from _kit.config import effective, vocab
+    from _kit.config import effective, testing_docs_off, vocab
     pr = (effective() or {}).get('process') or {}
-    d = pr['docs'] if isinstance(pr, dict) and 'docs' in pr else (vocab() or {}).get('docs')
+    d, off = pr['docs'] if isinstance(pr, dict) and 'docs' in pr else (vocab() or {}).get('docs'), testing_docs_off(effective() or {})
     return [{'key': str(x['key']), 'label': str(x['label']), 'mrLabel': str(x.get('mrLabel') or x['label']), 'linkRx': str(x.get('linkRx') or re.escape(str(x['label']))),
              'headerRx': str(x.get('headerRx') or ''), 'required': x.get('required') is not False}
-            for x in (d or []) if isinstance(x, dict) and x.get('key') and x.get('label')]
+            for x in (d or []) if isinstance(x, dict) and x.get('key') and x.get('label') and x['key'] not in off]
 
 
 def task_doc_link(task):

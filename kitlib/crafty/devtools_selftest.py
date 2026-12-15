@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-556 selftest helpers
+# Sections: L6-562 selftest helpers
 
 # ---- selftest helpers: process gates, publish rounds, report adapters (offline)
 def _process_selftest(expect, legacy):
@@ -35,6 +35,12 @@ def _process_selftest(expect, legacy):
                ' the links block lists only configured docs',
                all('local test loop' in x[1] for x in (h1, a1, n0)) and 'no human testing doc' in h0[1]
                and lb == '**Doc testing-ai:** [open](https://h/a)\n\nbody')
+        CFG['process'], CFG['docs'] = {'gates': dict(legacy)}, {'testingDocs': 'human'}   # owner 2026-12-15: human doc only, no local loop
+        hu = (sorted(need_docs()), process_gate('finish', {**p, 'guide': 'https://h/g'}))
+        CFG['steps'] = {**(CFG.get('steps') or {}), 'policy': {'precheck': {'LOOP': 'off'}}}
+        lo = process_gate('finish', {**p, 'guide': 'https://h/g'})
+        expect('docs.testingDocs human: no AI doc required or linked; precheck.LOOP off: finish needs no loop PASS',
+               hu[0] == ['testing-doc'] and 'local test loop' in hu[1][1] and lo[0])
         CFG['tracker'] = {'statuses': {'promoted': None, 'inTest': 'deployed'}}
         st = statuses()
         expect('statuses: one source (vocab.json) per key overridden; null = off ([]); a name = a list',
