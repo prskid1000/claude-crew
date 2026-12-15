@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-263 machine+presets · L266-494 check · L497-759 services · L762-956 template · L959-1057 backup"""
+Sections: L17-264 machine+presets · L267-495 check · L498-760 services · L763-957 template · L960-1058 backup"""
 import datetime, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -61,28 +61,29 @@ def preset_name(ram):
     return 'machine16' if ram < 20 else 'machine24' if ram < 28 else 'machine32' if ram < 48 else 'machine64'
 
 
-# set = dotted keys written (parents created), existing = only where the key is there (* = every child); laneShare / phoneShare of free RAM
+# set = dotted keys written (parents created), existing = only where the key is there (* = every child); laneShare / phoneShare of free RAM;
+# no learned key (idle.graceMinutes: the learner owns it, owner 2026-12-15 P3): a preset value would pin it
 _TIERS = {'models.tiers.claude.fast': 'haiku', 'models.tiers.claude.balanced': 'sonnet', 'models.tiers.claude.strong': 'opus'}
 _CLOUD = {'models.runOn.*': 'cloud', 'models.local.maxConcurrent': 0}
 PRESETS = {
     'machine16': dict(note='16 GB: one local lane, one browser seat, no phone beside a lane, no local model, 3 worktree slots, small-disk cleanup',
                       laneShare=0.6, phoneShare=0.25, phoneLanes=0, phoneNote='1 only while no lane runs',
-                      set={'pool.size': 3, 'pool.warm': 1, 'gate.keepFreeGB': 6, 'cleanup.maxBrowserProfiles': 2, 'idle.graceMinutes': 5,
+                      set={'pool.size': 3, 'pool.warm': 1, 'gate.keepFreeGB': 6, 'cleanup.maxBrowserProfiles': 2,
                            'supervise.minDiskFreeGB': 40, **_TIERS, 'models.mode': 'cloud'},
                       existing={'localEnv.envs.*.lanes.max': 1, 'qa.lanes.web.parallel': 1, 'qa.lanes.api.parallel': 2, **_CLOUD}),
     'machine24': dict(note='24 GB: up to 2 lanes, 1 phone lane when at most 1 lane runs, no local model', laneShare=0.6, phoneShare=0.25, phoneLanes=1,
                       phoneNote='1 when at most 1 lane runs',
-                      set={'pool.size': 5, 'pool.warm': 1, 'gate.keepFreeGB': 7, 'cleanup.maxBrowserProfiles': 3, 'idle.graceMinutes': 8,
+                      set={'pool.size': 5, 'pool.warm': 1, 'gate.keepFreeGB': 7, 'cleanup.maxBrowserProfiles': 3,
                            'supervise.minDiskFreeGB': 35, **_TIERS, 'models.mode': 'cloud'},
                       existing={'localEnv.envs.*.lanes.max': 2, 'qa.lanes.web.parallel': 2, 'qa.lanes.api.parallel': 3, **_CLOUD}),
     'machine32': dict(note='32 GB: 2 lanes + 2 phones, no local model (a 20 GB model does not fit beside them)', laneShare=0.6, phoneShare=0.25,
                       phoneLanes=2, phoneNote='',
-                      set={'pool.size': 7, 'pool.warm': 2, 'gate.keepFreeGB': 8, 'cleanup.maxBrowserProfiles': 4, 'idle.graceMinutes': 10,
+                      set={'pool.size': 7, 'pool.warm': 2, 'gate.keepFreeGB': 8, 'cleanup.maxBrowserProfiles': 4,
                            'supervise.minDiskFreeGB': 30, **_TIERS, 'models.mode': 'cloud'},
                       existing={'localEnv.envs.*.lanes.max': 2, 'qa.lanes.web.parallel': 3, 'qa.lanes.api.parallel': 4, **_CLOUD}),
     'machine64': dict(note='64 GB: 3 lanes + 3 phones; a local model may run (models.local, set by hand)', laneShare=0.6, phoneShare=0.25,
                       phoneLanes=3, phoneNote='',
-                      set={'pool.size': 10, 'pool.warm': 2, 'gate.keepFreeGB': 10, 'cleanup.maxBrowserProfiles': 4, 'idle.graceMinutes': 10,
+                      set={'pool.size': 10, 'pool.warm': 2, 'gate.keepFreeGB': 10, 'cleanup.maxBrowserProfiles': 4,
                            'supervise.minDiskFreeGB': 30, **_TIERS},
                       existing={'localEnv.envs.*.lanes.max': 3, 'qa.lanes.web.parallel': 5, 'qa.lanes.api.parallel': 5}),
 }
