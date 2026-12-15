@@ -411,6 +411,8 @@
   "storage.holdMinutes": "Most time new builds wait after disk rescue on kit drive (lifted once drive is OK); higher = longer hold",
   "storage.keepDays": "How long free-space samples and folder scans are kept; higher = longer history, more disk",
   "storage.minRateGBh": "Slowest fill rate counted as steady fill (slower: no anomaly or rescue); higher = fewer alarms",
+  "storage.trendScans": "Fewest samples in the 10 min window before a fill counts (a median interval must fill too, a rebound cancels it); higher = fewer alarms",
+  "storage.bigFreeGB": "Free GB (with over 25% of the drive free) above which only a 30 min sustained fill counts; higher = fewer alarms on roomy drives",
   "storage.rescueEveryMinutes": "Least gap between two disk rescues of same drive; higher = fewer kills and holds",
   "storage.sampleSec": "Least gap between two free-space samples per drive; higher = fewer samples, slower fill detection",
   "storage.scanCooldownMinutes": "Least gap between folder scans started by free-space drop (rising fill skips it); higher = fewer scans",

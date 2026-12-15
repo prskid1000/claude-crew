@@ -216,6 +216,20 @@ def test_data_driven(pk, monkeypatch):
     assert (ch['data']['win'], ch['data']['src'], ch['data']['clamp']) == (14, 'elapsed', [1, 2])
 
 
+def test_disk_verdict_trend():
+    from bossy.lib import storage
+    c = {'minRateGBh': 5, 'factor': 10, 'actHours': 1, 'watchFreeGB': 50, 'actFreeGB': 30, 'scanDropGB': 1, 'trendScans': 4, 'bigFreeGB': 100}
+
+    def run(frees, size, step=60):
+        return storage.disk_verdict([{'t': 1000 + i * step, 'free': f, 'size': size} for i, f in enumerate(frees)], c, 0.1)
+    spike = [700.0] * 8 + [662.0, 644.0]                  # one 56 GB jump on a roomy drive, 10 scans
+    assert run(spike, 950)['level'] == 'OK'
+    assert run([700.0] * 5 + [644.0, 700.0, 702.0, 701.0, 700.0], 950)['rate'] == 0   # growth then shrink
+    assert run([200 - 2 * i for i in range(11)], 700)['level'] == 'OK'                  # roomy: 10 min of fill is not a trend
+    assert run([40 - 2 * i for i in range(11)], 300)['anomaly']                         # tight drive, steady fill
+    assert run([40, 30, 20], 300)['rate'] == 0                                          # under trendScans samples
+
+
 def test_log_trim_and_wake(pk, monkeypatch):
     from _kit import paths
     from _kit.log import read_log

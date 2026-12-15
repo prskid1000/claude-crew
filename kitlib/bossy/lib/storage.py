@@ -4,7 +4,7 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L22-50 helpers · L53-649 storage · L652-708 verb · L711-841 orphans · L844-897 starts · L900-1079 logs
+Sections: L22-50 helpers · L53-661 storage · L664-720 verb · L723-853 orphans · L856-909 starts · L912-1091 logs
 """
 import ctypes, datetime, json, os, re, subprocess, threading, time
 import os.path as osp
@@ -54,7 +54,8 @@ def epoch():
 def storage_conf():
     """Return normalized storage watchdog config settings."""
     d = {'watch': [], 'sampleSec': 60, 'keepDays': 30, 'watchFreeGB': 50, 'actHours': 1, 'factor': 10, 'minRateGBh': 5, 'scanDropGB': 1,
-         'scanCooldownMinutes': 30, 'scanHours': 24, 'drillGB': 1, 'flatDays': 7, 'holdMinutes': 60}
+         'scanCooldownMinutes': 30, 'scanHours': 24, 'drillGB': 1, 'flatDays': 7, 'holdMinutes': 60,
+         'trendScans': 4, 'bigFreeGB': 100}
     for k in list(d):
         d[k] = config.setting(f'storage.{k}', d[k])
     d['actFreeGB'] = float(config.setting('supervise.minDiskFreeGB', 30))
@@ -167,9 +168,9 @@ def storage_samples(drive, tail=0):
         ls = fh.read().splitlines()
     out = []
     for ln in (ls[-tail:] if tail else ls):
-        a, b = re.search(r'"t":(\d+)', ln), re.search(r'"free":([\d.]+)', ln)
+        a, b, z = re.search(r'"t":(\d+)', ln), re.search(r'"free":([\d.]+)', ln), re.search(r'"size":([\d.]+)', ln)
         if a and b and int(a.group(1)):
-            out.append({'t': int(a.group(1)), 'free': float(b.group(1))})
+            out.append({'t': int(a.group(1)), 'free': float(b.group(1)), 'size': float(z.group(1)) if z else 0.0})
     return out
 
 
@@ -190,11 +191,22 @@ def disk_verdict(xs, c, normal=0.1, kit=True, beat_sec=840):
         return None
     cur = xs[-1]
 
-    def rt(s):
-        w = [x for x in xs if x['t'] >= cur['t'] - s][0]
+    big = cur.get('size', 0) > 0 and cur['free'] >= cur['size'] * 0.25 and cur['free'] >= c.get('bigFreeGB', 100)   # roomy drive: only a longer trend counts
+    k = int(c.get('trendScans', 4))
+
+    def rt(s, need):
+        ws = [x for x in xs if x['t'] >= cur['t'] - s]
+        w = ws[0]
         hrs = (cur['t'] - w['t']) / 3600
-        return (w['free'] - cur['free']) / hrs if hrs >= s / 3600 * 0.5 else 0.0
-    rate, late = round(rt(660), 2), rt(330)
+        if len(ws) < need or hrs < s / 3600 * 0.5:
+            return 0.0
+        step = sorted((a['free'] - b['free']) / max(1 / 3600, (b['t'] - a['t']) / 3600) for a, b in zip(ws, ws[1:]))
+        low = min(x['free'] for x in ws)
+        if cur['free'] - low > 0.25 * max(0.1, w['free'] - low):   # growth followed by a shrink: a transient
+            return 0.0
+        return min((w['free'] - cur['free']) / hrs, max(0.0, step[len(step) // 2]))   # one jump among steady scans: median ~0
+    win = 1800 if big else 660
+    rate, late = round(rt(win, k), 2), rt(win // 2, max(2, k // 2))
     prev = [x for x in xs if x['t'] <= cur['t'] - beat_sec]
     drop = round(prev[-1]['free'] - cur['free'], 2) if prev else 0
     ttf = round(cur['free'] / rate, 1) if rate > 0 else float('inf')
