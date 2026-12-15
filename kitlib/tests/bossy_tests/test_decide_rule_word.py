@@ -1,6 +1,7 @@
 """decide record -Rule (bossy/lib/decide.py): the standing rule named in steps.buildy.localWaiverRule (unset: an approved auto rule that
 waives the local proof) is the owner's word of a proof gate,
 so /buildy can waive a devy's missing local proof. Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-rule-word. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import datetime
 import json
 import os.path as osp
 import re
@@ -62,6 +63,17 @@ def test_rule_id_is_a_proof_word_for_its_item(waiver):   # _rule_id_word: a waiv
     for bad in (('-Gate', 'merge', '-Item', 'area-a'), ('-Gate', 'proof')):
         r = call('check', '-Id', rid, *bad)
         assert r.returncode == 1 and _text(r).startswith(f'NO-WORD id {rid}: standing rule'), _text(r)
+
+
+def test_rule_answer_to_a_plain_ask_is_a_proof_word(waiver, kit):   # dec-local-env-57: the waiver rule answered a no-gate ask; -Gate proof takes it
+    rid, call = waiver
+    ddir, now = osp.join(kit, '.runtime', 'work', 'decisions'), datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+    rec = {'id': 'dec-ask-1', 'kind': 'decision', 'status': 'answered', 'item': 'area-a', 'question': 'Local screen tests for area-a? Waive them?', 'answer': f'A: yes (standing rule {rid})',
+           'by': f'standing rule {rid}', 'source': 'rule', 'gate': None, 'at': now, 'answeredAt': now}
+    set_json(osp.join(ddir, 'dec-ask-1.json'), rec)
+    ok = call('check', '-Id', 'dec-ask-1', '-Gate', 'proof', '-Item', 'area-a')
+    bad = call('check', '-Id', 'dec-ask-1', '-Gate', 'merge', '-Item', 'area-a')
+    assert ok.returncode == 0 and _text(ok).startswith('WORD dec-ask-1') and bad.returncode == 1, _text(ok) + _text(bad)
 
 
 def test_workflow_config_names_the_rule(kit_env, kit_conf, monkeypatch):
