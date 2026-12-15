@@ -58,7 +58,8 @@ def test_over_cap_report_names_its_largest_parts():
     from pokey.lib.finalize import _prose_where
     mp = ('\n## Failures in detail\n\n### H4 — width\n**Steps:** a b c\n**Saw:** a b c d e f\n**Independent re-test:** confirmed\n\n'
           '### H5 — hero\n**Steps:** a\n**Saw:** a b\n\n## Notes\n\n- **K1, K2** re-test / note audit: x y\n- one finding here\n')
-    assert _prose_where(mp, ['(all): a sentence of 30 words (max 25): x']) == []
+    assert _prose_where(mp, ['(all): a sentence of 30 words (max 25): x']) == ['sentence of 30 words at report line 15 (Notes)']
+    assert _prose_where(mp, ['(all): a sentence of 30 words (max 25): not in the report']) == []
     out = _prose_where(mp, ['(prose): 1051 words (max 900)', 'Notes: 19 bullets (max 15)'], top=2)
     assert out == ['largest: H4 what_was_done 3 + observed 6 + verify 1 (10 words); Notes K1, K2 verify (8 words)',
                    'Notes bullets (2): K1, K2 verify, findings[0]']
