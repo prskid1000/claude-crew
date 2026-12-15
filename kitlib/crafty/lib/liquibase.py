@@ -5,7 +5,7 @@ _kit.adapters (crafty check -Step migrations; envy imports crafty.lib.<tool> on 
   missingRoutines {e, schema} · rerunRoutines {e, schema} -> notes · unmerged {e} · historyScopes {e} · appendOnly {file} -> bool
 A set: {name, tool, repo, base, changelog, dir, searchPath, schemas, registry, ambiguous}. envy helpers come from envy.lib on use.
 Usage: import (no CLI). Exit codes: none (library).
-Sections: L17-78 check · L81-241 local env (envy) · L244-360 routines · L363-395 unmerged · L398-411 register
+Sections: L17-82 check · L85-245 local env (envy) · L248-364 routines · L367-399 unmerged · L402-415 register
 """
 import datetime as dt, hashlib, inspect, json, os, os.path as osp, re, subprocess
 
@@ -35,9 +35,13 @@ def lb_check(top, ms, since, d='', show=False):
         sd = dt.datetime.strptime(since[:8], '%Y%m%d').strftime('%Y-%m-%d')
     except ValueError:
         sd = (dt.datetime.now() - dt.timedelta(days=params.num('migrations.changedSinceDays'))).strftime('%Y-%m-%d')
-    mb = next((x[0] for t in ('origin/HEAD', 'origin/main', 'origin/master') if (x := _git_lines(top, 'merge-base', 'HEAD', t))), '')
+    gd = (_git_lines(top, 'rev-parse', '--git-dir') or [''])[0]
+    rec = osp.join(gd if osp.isabs(gd) else osp.join(top, gd), 'claude-target')   # the worktree's recorded MR target (devtools.target_of)
+    tl = read_text(rec).split() if osp.exists(rec) else []
+    refs = [f'origin/{tl[0]}'] * bool(tl) + ['origin/HEAD', 'origin/main', 'origin/master']
+    mb = next((x[0] for t in refs if (x := _git_lines(top, 'merge-base', 'HEAD', t))), '')
     # a branch: only the changesets it adds (main's recent ones are another MR's); no target ref: files since the date
-    ch = (_git_lines(top, 'diff', '--name-only', mb, '--', '*.xml') if mb else []) or _git_lines(top, 'log', f'--since={sd}', '--name-only', '--pretty=format:', '--', '*.xml') + _git_lines(top, 'diff', '--name-only', 'HEAD', '--', '*.xml')
+    ch = _git_lines(top, 'diff', '--name-only', mb, '--', '*.xml') if mb else _git_lines(top, 'log', f'--since={sd}', '--name-only', '--pretty=format:', '--', '*.xml') + _git_lines(top, 'diff', '--name-only', 'HEAD', '--', '*.xml')
     os.environ['LBCHECK_CHANGED'] = '|'.join(dict.fromkeys(ch))
     mine = [osp.abspath(osp.join(top, m)) for m in ms]
     if d:

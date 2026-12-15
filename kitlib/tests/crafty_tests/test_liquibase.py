@@ -84,6 +84,32 @@ def test_lbcheck_older_replayed(legacy):
     assert r.returncode == 0 and 'ISSUES 0' in r.out
 
 
+def test_lbcheck_changed_scope(lb, tmp_path):
+    """lb_check lists the changelogs a branch adds past its merge-base with origin/*; with no origin ref, the files of the date window."""
+    import subprocess
+    import sys
+    from conftest import clean_env
+
+    def changed(repo):
+        code = (f"import sys, os; sys.path[:0] = [r'{lb[0]}/kitlib', r'{lb[0]}/kitlib/crafty']\nfrom lib import liquibase as L\n"
+                f"L.lb_check(r'{repo}', ['m-master.xml'], '20200101', show=True)\nprint('CH=' + os.environ['LBCHECK_CHANGED'])")
+        r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', env=clean_env(str(tmp_path / 'home')), timeout=60)
+        return next((l[3:].split('|') for l in r.stdout.splitlines() if l.startswith('CH=')), [r.stderr[-300:]])
+    repo = tmp_path / 'scope-repo'
+    repo.mkdir()
+    (repo / 'm-master.xml').write_text(MASTER)
+    (repo / 'x.xml').write_text(A)
+    save_git_repo(repo, 'main adds X')
+    assert sorted(changed(repo)) == ['m-master.xml', 'x.xml']   # no origin ref: the date window
+    from helpers import git
+    git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+    (repo / 'y.xml').write_text(B)
+    save_git_repo(repo, 'branch adds Y')
+    assert changed(repo) == ['y.xml']
+    git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')   # a branch with no changelog change: nothing from main's window
+    assert changed(repo) == ['']
+
+
 def check_migrations(k, d, *extra):
     return entry(k, 'crafty', 'check', '-Dir', d, '-Step', 'migrations', *extra)
 

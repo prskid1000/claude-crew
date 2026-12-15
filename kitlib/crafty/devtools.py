@@ -31,7 +31,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L49-92 config · L94-179 run · L182-374 tracker · L377-642 process · L645-715 git host · L718-837 scope · L840-1087 MR ·
   L1090-1443 merge · L1447-1685 docs · L1688-2039 publish · L2042-2477 testing-doc quality (owner 2026-12-10) ·
-  L2480-2746 artefact verbs · L2749-2761 plugins · L2764-3075 selftest · L3078-3216 CLI
+  L2480-2746 artefact verbs · L2749-2761 plugins · L2764-3086 selftest · L3089-3227 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -2705,11 +2705,11 @@ def spec_cmd(a):
         if not rec.get('data'):
             print(f'{key}: no spec')
             return 1
-        if '--rules' in a:   # the reviewer's read: this task's rules (id, text, acceptance) + its open decision ids, nothing else
-            rl = {str(r['id']): r for r in rec['data'].get('rules') or []}
-            print('\n'.join(f'{i} {" ".join(str(rl[i].get("text") or "").split())} | {" ".join(str(rl[i].get("acceptance") or "").split())}' for i in spec_wanted(key)[0] if i in rl))
+        if '--rules' in a:   # the reviewer's read: this task's rules (id, text, acceptance) + its open decision ids + the spec's other S-ids
+            rl, want = {str(r['id']): r for r in rec['data'].get('rules') or []}, spec_wanted(key)[0]
+            print('\n'.join(f'{i} {" ".join(str(rl[i].get("text") or "").split())} | {" ".join(str(rl[i].get("acceptance") or "").split())}' for i in want if i in rl))
             print('\n'.join(f'OPEN {g.split()[1]}' for g in spec_decision_gaps(key)))
-            if rest_ids := [i for i in rl if i not in spec_wanted(key)[0] and rl[i].get('status') != 'removed']:   # never a silent drop
+            if rest_ids := [i for i in rl if i not in want and rl[i].get('status') != 'removed']:   # never a silent drop
                 print(f'OTHER S-ids of the spec (a sibling task\'s, not this one\'s): {", ".join(rest_ids)}')
             return 0
         print(f'{rec["key"]} v{rec.get("version")} {"retired: " + rec["retired"].get("reason", "") if rec.get("retired") else "ready" if rec.get("ready") else "draft"} {rec.get("url")} · S-ids '
@@ -2896,6 +2896,17 @@ def selftest():
     with _c.redirect_stdout(io.StringIO()) as hp2:
         hrc2 = spec_cmd(['setup', '--help'])   # usage too: mmdc is not installed
     expect('spec setup --help: usage and exit 0, no install', hrc2 == 0 and 'spec write' in hp2.getvalue())
+    sg, sv = globals(), {}
+    for n_, f_ in (('spec_rec', lambda k: {'data': {'rules': [{'id': 'S1', 'text': 'one'}, {'id': 'S2', 'text': 'two'}, {'id': 'S3', 'status': 'removed'}]}}),
+                   ('spec_wanted', lambda k: (['S1'] if k == 'T1' else ['S2'], {})), ('spec_decision_gaps', lambda k: []), ('state_read', lambda f: {}), ('task_file', lambda k: k)):
+        sv[n_], sg[n_] = sg.get(n_), f_
+    try:
+        with _c.redirect_stdout(io.StringIO()) as rp:
+            spec_cmd(['show', 'T1', '--rules'])
+    finally:
+        sg.update(sv)
+    expect('spec show --rules: this task\'s rules, the spec\'s other S-ids on the OTHER line, never a removed rule',
+           'S1 one' in rp.getvalue() and 'OTHER S-ids' in rp.getvalue() and rp.getvalue().rstrip().endswith('S2') and 'S3' not in rp.getvalue())
     expect('mr-title refusal: a filled example of the format', _title_example() and '{' not in _title_example())
 
     fd, path = tempfile.mkstemp(suffix='.json')
