@@ -9,7 +9,7 @@ planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcom
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
   L1413-2057 learny · L2060-2201 the issue ledger · L2204-2234 collisions · L2237-2329 decisions · L2332-2506 run end ·
-  L2509-3029 decision loops · L3032-3138 params · L3141-3243 ci tasks · L3246-3310 planned · L3313-3358 qa
+  L2509-3032 decision loops · L3035-3141 params · L3144-3246 ci tasks · L3249-3313 planned · L3316-3361 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1449,7 +1449,7 @@ def _mr_repo(m):
 def _step_sig(admin, err, res):
     """One failed step's type: its error line folded (kitbag faults); a kit status line (PENDING <id> ..., NO-WORD id <id> ...) = its word."""
     wl = next((x.strip() for x in err.splitlines() if res == 'wait' and re.match(r'\s*WAITING\b', x)), '')   # a wait slice after a preamble line
-    ln = wl or admin.fault_line(err) or next((x.strip() for x in err.splitlines() if x.strip() and not admin.FAULT_HEAD.match(x.strip())), '')
+    ln = wl or admin.fault_line(err) or next((x.strip() for x in err.splitlines() if x.strip() and not admin.FAULT_HEAD.match(x.strip()) and not x.strip().startswith('NOTE:')), '')   # NOTE: = an info line (track: registering under <task>)
     if not ln:
         return 'no result: the run ended or stopped first' if res == 'stopped' else 'no output'
     s = re.sub(r'^(&:\s*)+', '', re.sub(r'\[(\d+|<n>)(;(\d+|<n>))*m', '', admin.fault_norm(ln)))   # a shell's '&:' prefix and colour codes
@@ -2570,8 +2570,11 @@ def plan_gate(a, ask=False):
     if extra:   # the yes covers the summary's areas only (a subset passes: batches)
         return {'state': 'areas', 'file': f, 'answer': ', '.join(extra)}
     item = f'{run} plan {paths.fnv(txt)}'   # the summary's hash; spaces: never read as a task id
+    def kin(x):   # a person's yes on the same summary text under a run of this wave (bugfix-1215 -> bugfix-1215-ordlock): a resumed area never re-asks
+        r0, _, h0 = _s(x.get('item')).partition(' plan ')
+        return h0 == paths.fnv(txt) and r0 != run and (run.startswith(f'{r0}-') or r0.startswith(f'{run}-')) and yes(x)
     find = lambda: next((x for x in sorted(_json_files('decisions'), key=lambda x: (_s(x.get('at')), x.get('status') == 'pending'), reverse=True)
-                         if x.get('gate') == 'plan' and _s(x.get('item')) == item and not _s(x.get('answer')).startswith('superseded')), None)
+                         if x.get('gate') == 'plan' and not _s(x.get('answer')).startswith('superseded') and (_s(x.get('item')) == item or kin(x))), None)
     pick = lambda x, k, w: bool(re.match(rf'(?i)\s*(?:{k}\s*(?:[:.)(—-]|$)|{w}\b)', _s(x.get('answer'))))
     nogo = lambda x: re.search(PLAN_NOGO, re.sub(r"(?i)\((?:(?:standing rule|rule-|dec-|via|chat|owner \d{4}-)[^)]*|owner AskUserQuestion(?:\s+\d{4}-\d\d-\d\d)?(?:;\s*told:[^)]*)?)\)|\bowner \d{4}-\d\d-\d\d\b|\b(?:no|nothing to|without)\s+(?:more\s+)?(?:changes?|edits|notes)\b|\bowner chat \d{4}-\d\d-\d\d(?:\s+\d\d:\d\d(?:\s+[a-z]{2,4})?)?,?\s*verbatim:\s*[\"“]\s*(?:yes+|yep|yeah|ok|go|start|launch)\b(?:,?\s+but\s+(?:let'?s\s+)?(?:build|start|launch)(?:\s+it)?\s+tomorrow(?:,?\s+not\s+today)?)?(?:\s+i\s?gues+)?[\s.!]*[\"”]",
                                                  ' ', re.sub(r'(?i)\bafter\b(?!\s+(?:I|we|you|my|our|the owner)\b)' if re.match(r'(?i)\s*A\s*[:.)]\s*(?:yes\b[\s,]*)?(?:start|launch|go)\b', _s(x.get('answer'))) else r'(?!)', ' ', _s(x.get('answer')).replace('’', "'"))))   # "A: yes, start after X" = the Start option, its words are no hold; provenance and 'no changes' are no no-word

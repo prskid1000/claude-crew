@@ -6,9 +6,9 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L23-138 helpers · L141-428 usage · L431-627 runs · L630-1064 pass · L1067-1367 page · L1370-2015 context ·
-  L2018-2245 context flags · L2248-2398 waste · L2401-2557 split · L2560-2751 budget · L2754-2857 handoffs · L2860-2903 limits ·
-  L2906-3019 workflow config · L3022-3032 dead runs · L3035-3160 reset
+Sections: L23-138 helpers · L141-428 usage · L431-628 runs · L631-1065 pass · L1068-1368 page · L1371-2016 context ·
+  L2019-2246 context flags · L2249-2399 waste · L2402-2558 split · L2561-2752 budget · L2755-2858 handoffs · L2861-2904 limits ·
+  L2907-3020 workflow config · L3023-3033 dead runs · L3036-3161 reset
 """
 import contextlib, datetime, glob, hashlib, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -585,6 +585,7 @@ STEP_NOT_FAILED = (('wait', None, r'(?m)^\s*(PENDING \S+|DECISION \S+ pending\b|
                    ('wait', ('spike',), r'(?i)\A(?:[^\n]*(?:(?<!not )\banswered\b|\b(?:owner|decide|decision)\b[^\n]*\bdec-[\w-]+)[^\n]*(?:\n|\Z))+\s*\Z'),   # buildy spike: every open one waits on a decide id
                    ('pass', ('none-word',), r'(?m)^\s*NO-WORD (?!id\b)'),   # NO-WORD id <id> answered otherwise: refused, a real failure
                    ('pass', ('release',), r'\A(\s*[\w.-]+: no lease held\b[^\n]*(\n|\Z))+\s*\Z'),
+                   ('wait', ('record-args',), r'(?m)^\s*LIVE (?:BEHIND )?\S+'),   # the live clone lags: deferred, relaunch once it is pulled (no runs live), no failure
                    ('pass', ('record-args', 'rule-waiver'), r'(?m)^\s*RECORDED \S+'))
 
 

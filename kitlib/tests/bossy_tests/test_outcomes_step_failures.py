@@ -60,6 +60,8 @@ def test_step_outcome_probes_waits_and_passed_retries_are_no_failure():
     assert no(w) == 'wait' and no('PENDING dec-a (9 min)') == 'wait' and no('NO-WORD id dec-t-2 a,b: no answered record. Relayed', 'none-word') == 'wait'
     for g in ([_st('wait', 'prepare~wait1', 'steppy', w)], [_st('wait', 'prepare~wait1', 'steppy', '[prepare] job queued\n' + w)]):
         assert outcomes.step_failure_groups([{'run': 't-1', 'steps': g}])[0]['action'] == 'none: a wait slice, run again'
+    assert no('LIVE 3: the live clone lags origin/main; relaunch once it is pulled', 'record-args') == 'wait' and no('LIVE 3: lags', 'ship') == 'fail'   # deferred, no failure
+    assert outcomes._step_sig(outcomes._fault_admin(), 'NOTE: registering under T1 (MR title)\nERROR: publish failed', 'fail') == 'ERROR: publish failed'   # NOTE = info line
     assert no('MISMATCH: the args file differs') == 'fail' and no('release FAILED: no lease held for x', 'release') == 'fail'
     # review 2026-12-09: a probe line beside a real error, a probe of another step, a refused decision id stay failed
     for out, typ in (('devy-a slot: FAILED wt release: dirty tree\ndevy-a-x: no lease held', 'release'), ('FAILED: finish refused\nNO-WORD proof T1', 'none-word'),

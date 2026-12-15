@@ -328,6 +328,12 @@ def test_plan_gate_takes_only_the_owners_start(plan, answer, by, state):
         assert g2['state'] == 'pending' and f"{g['id']} (" in outcomes.plan_refusal(g2) and 'was not taken' in outcomes.plan_refusal(g2)
 
 
+def test_plan_gate_resumed_area_reuses_the_start_yes(plan):   # same summary text, run name + area suffix: no new ask
+    decide.decide('answer', id_=outcomes.plan_gate(plan, ask=True)['id'], answer='A')
+    one = {**plan, 'run': 'wave-x-api', 'mode': 'resume'}
+    assert outcomes.plan_gate(one, ask=True)['state'] == 'ok' and outcomes.plan_gate({**plan, 'run': 'other-x'})['state'] == 'none'
+
+
 def test_plan_gate_changed_summary_or_area_needs_a_new_yes(plan, tmp_path):
     decide.decide('answer', id_=outcomes.plan_gate(plan, ask=True)['id'], answer='A')
     decide.decide('record', gate='plan', item='wave-x', question='Start wave-x?', answer='hold', source='chat', by='owner', no_publish=True)
