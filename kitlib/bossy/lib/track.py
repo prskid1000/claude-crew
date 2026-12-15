@@ -780,7 +780,7 @@ class _Track:
                 self.hold(f'HOLD {tk}: {dep} waits for its review ({owner} still running)')
                 continue
             dm = re.fullmatch(r'(?P<repo>[\w./-]+)!(?P<iid>\d+)', dep)
-            if self.mr_state(on) == 'merged' and self.mr_state(dep) == 'opened' and dm:
+            if self.task_mr_state(o, on) == 'merged' and self.mr_state(dep) == 'opened' and dm:
                 rn = dm['repo'].split('/')[-1]
                 wt = next((r['checkout'] for r in config.value('repos', []) or [] if isinstance(r, dict) and r.get('checkout')
                            and (r.get('name') == rn or rn in (r.get('aliases') or []))), None) or osp.join(config.conf().repos_root, rn)
@@ -843,7 +843,7 @@ class _Track:
                 self.say(f'DROPPED {tk}: deleted in the tracker, no longer tracked')
                 return
             if not tracker.status_is(cur, 'review'):
-                if any(self.mr_state(r) != 'merged' and not (self.mr_state(r) == 'closed' and r in ig) for r in o['mrs']):
+                if any(self.task_mr_state(o, r) != 'merged' and not (self.task_mr_state(o, r) == 'closed' and r in ig) for r in o['mrs']):
                     o.pop('allMergedAt', None)
                     self.save(o, run=True)
                     return
