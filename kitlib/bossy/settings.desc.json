@@ -211,6 +211,7 @@
   "kitTests.stableRuns": "Green runs in row before kit test area enters stable tier (weekly full run, or changed file it names); higher = later (runs)",
   "kitTests.stableDays": "Days of green history kit test area needs for stable tier, and how long per-check results are kept; higher = later",
   "launch.learnLookbackDays": "How far back stopped run with unknown start collects learning signals; higher = more, older signals",
+  "launch.pullWhileLive": "Live clone fast-forwards while other runs are live (tracked changes or a pause still hold it); off = waits, launches refuse LIVE BEHIND (on/off)",
   "launch.selfRecordHours": "Oldest workflow launch record resumed run may re-bind to; higher = older launches match",
   "localEnv.buildTimeoutSec": "Limit for unpacking shared build into local env service; higher = slow unpacks finish",
   "localEnv.cpuSmallStartSec": "Measured start time at or under which service starts without CPU wait; higher = more skip wait",

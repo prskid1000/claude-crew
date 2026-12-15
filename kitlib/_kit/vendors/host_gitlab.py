@@ -1,7 +1,7 @@
 """gitlab: GitLab / self-hosted GitLab through the glab CLI (port of kitlib/_kit/vendors/host_gitlab.py): git host (MRs, merge,
 auto-merge, branch.protect), CI (pipelines, jobs, logs) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label,
 closed = a closed issue). Registers git-host/gitlab, ci/gitlab, tracker/gitlab at import (host.vendor, tracker.init load it).
-Sections: L13-37 glab · L40-110 git-host · L113-175 ci · L178-386 tracker
+Sections: L13-37 glab · L40-110 git-host · L113-175 ci · L178-395 tracker
 Usage: import _kit.vendors.host_gitlab (no CLI). Exit codes: none (library)."""
 import json, os, re
 import urllib.parse
@@ -273,6 +273,14 @@ def _create(a, v):
     return {'id': str(iid), 'url': t.get('web_url') or tracker.url(f'{r}#{iid}')}
 
 
+def _assign(a):
+    u = (_list(tr_gl('GET', f"users?username={urllib.parse.quote(_s(a['assignee']), safe='')}")) or [None])[0]
+    if not (isinstance(u, dict) and u.get('id')):
+        raise RuntimeError(f"tracker (gitlab) assign: no user '{a.get('assignee')}'")
+    tr_gl('PUT', tr_gl_path(a['id']), {'assignee_ids': [u['id']]})
+    return f"assigned #{tracker.tr_ref(a['id'])[1]}"
+
+
 def _move(a, v):
     """move (K54): list = the issue move API to that project; parent = a task-list line on the parent (as create); top: refused."""
     r, n = tracker.tr_ref(a['id'])
@@ -374,6 +382,7 @@ adapters.register('tracker', 'gitlab', {
     'create': _create,
     'describe': lambda a, v: (tr_gl('PUT', tr_gl_path(a['id']), {'description': a.get('text')}), f"described #{tracker.tr_ref(a['id'])[1]}")[1],
     'rename': lambda a, v: (tr_gl('PUT', tr_gl_path(a['id']), {'title': a.get('name')}), f"renamed #{tracker.tr_ref(a['id'])[1]}")[1],
+    'assign': lambda a, v: _assign(a),
     'move': _move,
     'attach': lambda a, v: tracker.tr_attach_text(a),
     'image': _image,

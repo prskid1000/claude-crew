@@ -626,8 +626,14 @@ def test_tracker_flags_golden(kit_env, capsys):
     assert tracker_verb._tracker(['find', 'x']) == 2 and '`list' in capsys.readouterr().out   # a guessed search verb names list
     assert tracker_verb._parse(['view', '-Type', 'jira', '86x', '-DryRun']) == (['view', '86x'], {'Type': 'jira', 'DryRun': True}, '')
     assert tracker_verb._parse(['view', '-Text'])[2] == '-Text'   # a valued flag without a value is refused
-    for no_parent in ([], ['-Parent', '-']):   # owner 2026-12-09: no top-level [Bug]
-        assert tracker_verb._tracker(['bug', *no_parent, '-Key', 'qa-x', '-Name', 'n', '-Text', 't']) == 2
+    assert tracker_verb._tracker(['bug', '-Parent', 'p1', '-Key', 'qa-x', '-Name', 'n']) == 2   # a missing -Text: usage
+    from _kit import tracker as _tr   # owner 2026-12-15: no -Parent is a top-level [Bug] (top=True), assigned to tracker.owner
+    tops = []
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(_tr, 'add_ask_bug', lambda *a, **k: tops.append(k.get('top')) or {})
+        for no_parent in ([], ['-Parent', '-']):
+            assert tracker_verb._tracker(['bug', *no_parent, '-Key', 'qa-x', '-Name', 'n', '-Text', 't']) == 0
+    assert tops == [True, True]
     from _kit import tracker   # an MR task in test owns the defect: a comment, never a [Bug] (owner 2026-12-10)
     said, bug = [], ['bug', '-Parent', 'p1', '-Key', 'watch-st-x', '-Name', 'n', '-Text', 'boom']
     with pytest.MonkeyPatch.context() as mp:

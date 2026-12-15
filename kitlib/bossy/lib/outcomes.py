@@ -1986,7 +1986,7 @@ def upkeep(dry_run=False, no_pull=False, pull_only=False):
 
 
 def live_clone_lag(run='', dry_run=False, paused=False):
-    """Commits the live clone lags origin/main; pulled (fast-forward) when no pause holds it, no other run is live and no tracked file changed."""
+    """Commits the live clone lags origin/main; pulled (fast-forward) when no pause holds it, no other run is live (launch.pullWhileLive: even then) and no tracked file changed."""
     kit = paths.KIT_DIR
     git = lambda *a, t=60: proc.run_exe('git', ['-C', kit, *a], timeout=t)   # param-ok: hang bound
     top = _s(git('rev-parse', '--show-toplevel').out).strip()
@@ -1998,7 +1998,7 @@ def live_clone_lag(run='', dry_run=False, paused=False):
     if not n.isdigit() or not int(n):
         return 'current' if n.isdigit() else 'lag unknown'
     live = [l for l in _json_files('launches', 'self-*.json', 48) if not l.get('completed') and _s(l.get('run')) != run and util.holder_alive(l) is True]
-    why = ('dry run' if dry_run else 'a pause holds auto-fixes' if paused else f'{len(live)} other run(s) live' if live
+    why = ('dry run' if dry_run else 'a pause holds auto-fixes' if paused else f'{len(live)} other run(s) live' if live and not config.setting('launch.pullWhileLive', False)
            else 'tracked changes in the live clone' if _s(git('status', '--porcelain', '--untracked-files=no').out).strip() else '')
     if why:
         return f'BEHIND {n}: not pulled ({why})'

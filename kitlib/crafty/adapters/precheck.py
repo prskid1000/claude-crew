@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-369 rules · L372-557 diff checks · L560-756 context · L759-831 verb · L834-1014 selftest · L1017-1136 areas"""
+Sections: L38-369 rules · L372-557 diff checks · L560-779 context · L782-854 verb · L857-1050 selftest · L1053-1172 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -697,6 +697,20 @@ def merge_loop_gap(m, proj, iid, worktree):
     return f'!{iid}: precheck LOOP: {gaps[0][1]} -> {gaps[0][2]}; --override "<why>" passes, logged\nNOT_MERGED'
 
 
+def merged_base(wt, head, rows):
+    """The newest head sha of the task's other MRs already merged (prechecked at their merge) that head builds on, else '': finish checks
+    only the commits after it, never a paired MR's merged and reviewed code (a task with several MRs could never publish its doc)."""
+    best, n = '', None
+    for r in rows:
+        sha = str(r[5] or '')
+        if r[8] != 'merged' or not sha or subprocess.run(['git', '-C', wt, 'merge-base', '--is-ancestor', sha, head], capture_output=True).returncode:
+            continue
+        k = int(git(wt, 'rev-list', '--count', f'{sha}..{head}').strip() or 0)
+        if k and (n is None or k < n):
+            best, n = sha, k
+    return best
+
+
 def finish_lint_gap(tid):
     """devtools.py finish: SECRET, ID-COMMENT and LINT of the worktree the task's loop checkpoint names (-Dir) as one refusal line;
     '' when they pass, are off by policy or no worktree is recorded or left (a warning: a finish after the merge). A worktree that
@@ -717,8 +731,17 @@ def finish_lint_gap(tid):
         else:
             return (f'precheck SECRET / LINT not run: loop head {hd[:8]} is not readable in {wt} (another branch now) -> '
                     'record the loop checkpoint again with -Dir <the branch worktree>, or --override "<why>" (logged)')
-    c = diff_facts(wt, f'origin/{DT.target_of(wt) or "main"}', head)
-    bad = [x for x in r_secret(c) + r_id_comment(c) + r_lint(c) if DT.step(f'steps.policy.precheck.{x[0]}', DT.CFG) == 'block']
+    try:
+        rows = mr_targets(tid, [], '', None)
+    except (SystemExit, Exception):   # tracker / host unreadable: the whole diff, as before
+        rows = []
+    full, mb = f'origin/{DT.target_of(wt) or "main"}', merged_base(wt, head, rows)
+    c = diff_facts(wt, mb or full, head)
+    if mb:   # a merged paired MR's lines are reported, never a refusal: a person may have merged it without the kit's precheck
+        old = [x for x in r_secret(diff_facts(wt, full, head)) if x not in r_secret(c)]
+        if old:
+            print(f'[finish] {tid}: {len(old)} SECRET finding(s) in paired MRs already merged (base {mb[:8]}), not blocking: {old[0][1][:200]}', file=sys.stderr)
+    bad =[x for x in r_secret(c) + r_id_comment(c) + r_lint(c) if DT.step(f'steps.policy.precheck.{x[0]}', DT.CFG) == 'block']
     return '; '.join(f'precheck {code}: {p} -> {fix}' for code, p, fix in bad)
 
 
@@ -991,6 +1014,19 @@ def selftest():
     finally:
         g['finish_lint_gap'] = flg
     ex(f'finish: a SECRET / LINT gap refuses it before anything is written ({fr})', fr.startswith('finish T1: precheck SECRET') and fr.endswith('Nothing was written.'))
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:   # finish: a paired MR already merged is not checked again, only what came after it
+        sh = {}
+        subprocess.run(['git', '-C', td, 'init', '-q'], capture_output=True)
+        for i in 'abc':
+            open(os.path.join(td, 'f.txt'), 'w').write(i)
+            subprocess.run(['git', '-C', td, 'add', '.'], capture_output=True)
+            subprocess.run(['git', '-C', td, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', i], capture_output=True)
+            sh[i] = git(td, 'rev-parse', 'HEAD').strip()
+        row = lambda s, st: ('r!1', 't', '', td, 'origin/main', s, 'b', None, st)
+        ex('finish: the newest merged paired MR the head builds on is the base; an open one, the head itself and a stranger are not',
+           merged_base(td, sh['c'], [row(sh['a'], 'merged'), row(sh['b'], 'merged'), row(sh['c'], 'merged'), row('0' * 40, 'merged'), row(sh['b'], 'opened')]) == sh['b']
+           and merged_base(td, sh['c'], [row(sh['b'], 'opened')]) == '')
     sv = (DT._host, DT.read_tracking, DT.task_of_branch, DT._run)
     try:
         DT.read_tracking, DT._run = (lambda: {'tasks': {'T1': {'mrs': ['web!1', 'web!2']}}}), (lambda *a, **k: '')

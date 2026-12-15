@@ -49,6 +49,18 @@ def test_tracker_pure_and_local_flow(tr, capsys):
     assert T.tr_comment('u', '', 't', 1)['id'] == '1' and T.tr_who(1, 'n') == {'id': '1', 'username': 'n'}
     i = T.new_task('L1', 'First task', 'some text')['id']   # New-TrackerTask returns the vendor's {id, url}
     assert i and T.get_task(i, fresh=True)['name'].endswith('First task')
+    T.set_assignee(i, 'ana')   # tracker update -Assignee
+    assert [str(x.get('username') if isinstance(x, dict) else x) for x in T.get_task(i, fresh=True)['assignees']] == ['ana']
+    T._ST['owner'] = 'bo'
+    oid = T.new_task('L1', 'Owned task', 'x', new_task='test: owner default')['id']   # no assignee: tracker.owner
+    assert 'bo' in str(T.get_task(oid, fresh=True)['assignees'])
+    T._ST['owner'] = None
+    with pytest.raises(ValueError, match='ask'):   # tracker bug without -Parent is top=True only
+        T.add_ask_bug('', 'watch-x', 'A', '', [])
+    d1 = {'label': 'D1', 'sig': ['sig one'], 'md': 'saw sig one', 'group': ''}
+    b1 = T.add_ask_bug('', 'watch-x', 'Watch x A', '', [d1], 'L1', top=True)   # no ask: a top-level [Bug]; the same key again appends, whatever the title
+    b2 = T.add_ask_bug('', 'watch-x', 'Watch x A (+1 more)', '', [{**d1, 'label': 'D2', 'sig': ['sig two'], 'md': 'saw sig two'}], 'L1', top=True)
+    assert b1['id'] and b2['id'] == b1['id'] and b2['action'] == 'appended'
     T.add_comment(i, 'a note')
     assert any('a note' in c['text'] for c in T.get_comments(i))
     T.set_description(i, 'new text')

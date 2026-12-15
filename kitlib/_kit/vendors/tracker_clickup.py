@@ -2,7 +2,7 @@
 clickup; tracker.list = the list id of new tasks; tracker.statuses = the list's status names; tracker.workspace = the workspace
 id for a list move, else the CLI's config). REST v2/v3 for what the CLI lacks, with the CLI's stored token (never printed).
 HTTP 429: net.retry (CLI) and net.http (REST) wait it out.
-Sections: L18-137 helpers · L140-429 tracker
+Sections: L18-147 helpers · L150-440 tracker
 Usage: imported by _kit.tracker.init when tracker.type is clickup (registers itself). Exit codes: none (library)."""
 import os, re, sys
 import os.path as osp
@@ -106,6 +106,16 @@ def rest(method, url, body, what):
     if host.LAST_FAILED:
         raise RuntimeError(f'tracker (clickup) {what}: {host.LAST_ERROR}')
     return o
+
+
+def assign(a):
+    """tracker update -Assignee: the one assignee (the others come off, as on gitlab / jira)."""
+    who = str(a['assignee'])
+    uid = who if re.match(r'^\d+$', who) else member_id(who)
+    if not uid:
+        raise RuntimeError(f"tracker (clickup) assign: no member '{who}'")
+    old = [str(x.get('id')) for x in (T.get_task(a['id']) or {}).get('assignees') or [] if isinstance(x, dict) and str(x.get('id')) != str(uid)]
+    return _cli('task', 'edit', a['id'], '--assignee', uid, *(['--remove-assignee', ','.join(old)] if old else []))
 
 
 def describe(i, text):
@@ -425,5 +435,6 @@ adapters.register('tracker', 'clickup', {
     'create': create,
     'describe': lambda a, v='': describe(a['id'], str(a.get('text') or '')),
     'rename': lambda a, v='': _cli('task', 'edit', a['id'], '--name', a.get('name')),
+    'assign': lambda a, v='': assign(a),
     'move': move, 'attach': attach, 'image': image, 'list': list_, 'owner': owner, 'checklist': checklist,
 })

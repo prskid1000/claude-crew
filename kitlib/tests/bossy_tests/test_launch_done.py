@@ -196,6 +196,13 @@ def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
     assert outcomes.live_clone_lag('t1') == 'BEHIND 2: pulled' and calls[-1] == 'pull'
     live.append({'run': 'b1'})
     assert outcomes.live_clone_lag('t1') == 'BEHIND 2: not pulled (1 other run(s) live)' and outcomes.live_clone_lag('b1') == 'BEHIND 2: pulled'
+    real = outcomes.config.setting
+    monkeypatch.setattr(outcomes.config, 'setting', lambda k, d=None: True if k == 'launch.pullWhileLive' else real(k, d))   # dec-pull-landed: pull with runs live
+    assert outcomes.live_clone_lag('t1') == 'BEHIND 2: pulled'
+    st['status'] = ' M kitlib/x.py'
+    assert outcomes.live_clone_lag('t1') == 'BEHIND 2: not pulled (tracked changes in the live clone)' and outcomes.live_clone_lag('t1', paused=True).endswith('(a pause holds auto-fixes)')
+    st['status'] = ''
+    monkeypatch.setattr(outcomes.config, 'setting', real)
     live.clear()
     st['status'] = ' M kitlib/x.py'
     assert outcomes.live_clone_lag('t1') == 'BEHIND 2: not pulled (tracked changes in the live clone)'

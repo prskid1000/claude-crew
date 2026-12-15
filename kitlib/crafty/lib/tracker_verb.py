@@ -4,7 +4,7 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage.
-Sections: L22-101 spec · L104-228 publish · L231-259 scope · L262-600 the verb
+Sections: L22-101 spec · L104-228 publish · L231-259 scope · L262-604 the verb
 """
 import copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -432,15 +432,19 @@ def _tracker(argv):
             return 2
         _out(publish_task_spec(sp, dry_run=True))
     elif v == 'update':
-        if not (tid and sp):
-            print('usage: tracker update <id> -Spec <json> [-ReplaceItems [-Force]] (merged by key into the stored spec; -ReplaceItems: its items are the whole list)')
+        if not (tid and (sp or g('Assignee'))):
+            print('usage: tracker update <id> [-Spec <json> [-ReplaceItems [-Force]]] [-Assignee <who>] (the spec is merged by key into the stored spec; -ReplaceItems: its items are the whole list)')
             return 2
+        if g('Assignee'):
+            _say(tracker.set_assignee(tid, g('Assignee')))
+        if not sp:
+            return 0
         _out(publish_task_spec(sp, task=tid, replace_items=bool(g('ReplaceItems')), force=bool(g('Force'))))
     elif v == 'create':
         return _create(sp, opt)
     elif v == 'bug':   # ONE open QA collector [Bug] per ask
-        if not (_s(g('Parent')).strip('- ') and g('Key') and g('Name') and g('Text')):   # -Parent required: a collector is never top-level
-            print("usage: tracker bug -Parent <ask> -Key <qa-<run> | watch-<env>-<signature>> -Name '<title: the kit adds tracker.kindPrefixes.bug>' -File <md> "
+        if not (g('Key') and g('Name') and g('Text')):   # no -Parent: a top-level [Bug] in -List / tracker.list, assigned to tracker.owner (owner 2026-12-15)
+            print("usage: tracker bug [-Parent <ask>] -Key <qa-<run> | watch-<env>-<signature>> -Name '<title: the kit adds tracker.kindPrefixes.bug>' -File <md> "
                   "[-Signature 'a|b'] [-Task <suspect MR's task: in test -> a comment, no [Bug]>] [-List] [-Assignee] [-Priority]")
             return 2
         if not re.match(r'(?i)^(qa|watch)-', g('Key')):
@@ -459,7 +463,7 @@ def _tracker(argv):
             print(f"commented on {own} (kind {g('Key')}): it is in test, so the defect is its own failure, no [Bug] (status kept: its next test run fails it)")
             return 0
         _out(tracker.add_ask_bug(g('Parent', ''), g('Key'), g('Name'), '', [{'label': g('Key'), 'sig': sig, 'md': g('Text'), 'group': ''}],
-                                 g('List', ''), g('Assignee', ''), g('Priority') or '2'))
+                                 g('List', ''), g('Assignee', ''), g('Priority') or '2', top=True))
     elif v == 'scope':
         s = g('Task') or tid
         if not (s and g('Add')):

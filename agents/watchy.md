@@ -30,7 +30,7 @@ Steps (evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>-<window
    triage screenshot maps to its signature or to `unmatched` (its evidence, no task).
 5. **Act** (`crafty.py tracker create` / `comment`): `new` / `rising` with a suspect MR (the deploy's MRs touch its frame or
    endpoint) -> an entry in the ONE `[Bug] <product> — <first defect> (+n more)` under the MR task's top-level parent
-   (none: the task): `crafty.py tracker bug -Parent <ask> -Key watch-<env>-<signature> -Name '<that title>' -File <entry.md>
+   (none: the task): `crafty.py tracker bug [-Parent <ask>] -Key watch-<env>-<signature> -Name '<that title>' -File <entry.md>
    -Signature '<file:line>|<error text>|<URL>' -Task <MR task>` (the open collector under the ask, any agent's, gets the entry,
    never a hand-made [Bug]; a known signature = a duplicate line, never a second task; an MR task in test gets a comment
    instead: its own failure); no suspect MR -> one `[Bug] <env> — <signature>`

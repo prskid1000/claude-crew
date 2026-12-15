@@ -11,7 +11,7 @@
   {"id": "call-path", "rx": "(?<![\\w&])&\\s+(['\"]?)([^\\s'\"`|;()]*?skills[/\\\\]+(?:_kit|bossy|crafty|envy|phoney|pokey|reversy)[/\\\\][^\\s'\"`|;()]+?\\.ps1)\\1(?=[\\s'\"`|;),.]|$)", "to": "python -X utf8 \\1\\2\\1", "why": "& '<kit>/skills/X/X.ps1' verb"},
   {"id": "call-var", "rx": "(?<![\\w&])&\\s+(\\$\\{\\w+\\}|\\$(?:O|D|L)\\b)(?![/\\\\.{])", "to": "python -X utf8 \\1", "why": "& $O / & ${ORCH}: a variable holding a script path (skill steps $O $D $L, workflow ORCH DEV Q; the path itself is renamed by files)"},
   {"id": "regex-name", "rx": "\\b(bossy|crafty|envy|phoney|pokey)(\\\\{1,2})\\.ps1\\b", "to": "\\1\\2.py", "why": "an entry name inside a regex literal (workflows unitRan: crafty\\.ps1\\W+check)"},
-  {"id": "node-mjs", "rx": "\\bnode\\s+(['\"]?)([^\\s'\"`]+?\\.mjs)\\1", "to": "python -X utf8 \\1\\2\\1", "why": "node <script>.mjs"}
+  {"id": "node-mjs", "rx": "\\bnode\\s+(['\"]?)((?=[^\\s'\"`]*(?:skills|kitlib)[/\\\\])[^\\s'\"`]+?\\.mjs)\\1", "to": "python -X utf8 \\1\\2\\1", "why": "node <kit script>.mjs (a product repo's own .mjs / .js / .cjs stays with node)"}
  ],
  "files": {
   "skills/bossy/bossy.ps1": "kitlib/bossy/bossy.py",

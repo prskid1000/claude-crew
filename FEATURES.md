@@ -1,15 +1,14 @@
 # Features and switches
-Sections: L14-25 How to set a switch · L27-66 Map · L68-78 Coordination · L80-91 Build · L93-102 Test · L104-112 Deploy ·
-  L114-125 Guard · L127-134 Memory and notes · L136-138 Resources and gate · L140-146 Dashboard · L148-151 Mirrors ·
-  L153-164 Tracker and host adapters · L166-169 Phones · L171-175 Local env · L177-185 Roles · L187-194 Modes ·
-  L196-299 Switches · L301-319 Switches outside the settings catalog
+Sections: L13-24 How to set a switch · L26-65 Map · L67-77 Coordination · L79-90 Build · L92-101 Test · L103-111 Deploy ·
+  L113-124 Guard · L126-133 Memory and notes · L135-137 Resources and gate · L139-145 Dashboard · L147-150 Mirrors ·
+  L152-163 Tracker and host adapters · L165-168 Phones · L170-174 Local env · L176-184 Roles · L186-193 Modes ·
+  L195-299 Switches · L301-319 Switches outside the settings catalog
 
 Every kit switch, behaviour and adapter choice, by area.
 - **In scope:** on/off and modes keys, adapter and mode choices (`*.type`, `*.mode`, `*.trigger`, `*.store`, `*.tool`).
-- **Out of scope, by category:** numbers (timeouts, caps, sizes, thresholds) and every
-  `params.registry.json` key: kit-tuned, hidden until changed (`bossy.py param show`).
-- **Check:** lint `SET-FEATURE`: each switch has a "Switches" row, each row a setting.
-- Config details: `skills/crafty/references/configuration.md`.
+- **Out of scope:** numbers (timeouts, caps, sizes, thresholds) and every `params.registry.json` key: kit-tuned, hidden until
+  changed (`bossy.py param show`).
+- **Check:** lint `SET-FEATURE`: each switch has a "Switches" row, each row a setting. Details: `skills/crafty/references/configuration.md`.
 
 ## How to set a switch
 `kitbag.py` = `python -X utf8 <kit>/kitlib/bossy/kitbag.py`.
@@ -272,6 +271,7 @@ Sorted by area. Values: the default first.
 | `gitHostType` | adapters | unset / github / gitlab / bitbucket / azure / gitea / command | org | git host adapter | dev, ops, lead | | |
 | `ci.type` | adapters | host / jenkins / command | org | CI adapter | dev, ops, lead | | |
 | `tracker.type` | adapters | none / command / clickup / jira / linear / youtrack / azure / github / gitlab | org | tracker adapter | all | | |
+| `launch.pullWhileLive` | kit | true / false | org | pull with runs live | all | | |
 | `tracker.mineOnly` | adapters | true / false | user | sweeps keep only your tasks | all | `tracker.type!=none` | |
 | `steps.tracker.inProgress` | adapters | on / off | org | agents set in progress | dev, lead | `tracker.type!=none` | manual: off |
 | `steps.tracker.review` | adapters | on / off | org | agents set in review | dev, lead | `tracker.type!=none` | manual: off |

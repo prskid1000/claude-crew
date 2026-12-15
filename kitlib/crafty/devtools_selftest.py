@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-562 selftest helpers
+# Sections: L6-570 selftest helpers
 
 # ---- selftest helpers: process gates, publish rounds, report adapters (offline)
 def _process_selftest(expect, legacy):
@@ -289,6 +289,14 @@ def _publish_selftest(expect, refused):
             mq = _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {}, 'tracker/t/T9')
             expect('merge: a task MR whose published AI doc has no UI case for changed UI files -> NOT_MERGED (the finish gate on a doc --key route)',
                    'no UI case' in mq and mq.endswith('NOT_MERGED'))
+            n_r = len(_pub_read('T9:testing-ai').get('rounds') or [])   # doc --quality-ok with the AI doc off (docs.testingDocs=human): recorded, merge reads it for that round only
+            _pub_update('T9:testing-ai', qualityWaived='a person checks the labels on staging', waivedRounds=n_r)
+            wq = _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {}, 'tracker/t/T9')
+            _pub_update('T9:testing-ai', waivedRounds=n_r - 1)
+            nq = _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {}, 'tracker/t/T9')
+            _pub_update('T9:testing-ai', qualityWaived='', waivedRounds=0)
+            expect('merge: a recorded --quality-ok (AI doc not published) passes its own round; a later round is judged again',
+                   not wq.endswith('NOT_MERGED') and nq.endswith('NOT_MERGED'))
             g['QUALITY_OK'] = 'a person checks the labels on staging'
             with contextlib.redirect_stderr(io.StringIO()) as qe:
                 _check_doc('testing-doc', 'T9', 'hq', doc.replace('| Logins | planner role |', '| Logins |  |'))

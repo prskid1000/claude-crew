@@ -157,6 +157,10 @@ def test_refs_rewrite_keeps_ref_ok_lines(tmp_path):
     rules = ([(re.compile(r'x\.mjs'), 'x.py', None)], [], [], None, None, [])   # ref-ok: test vector
     new, _ = sc.ref_rewrite(str(tmp_path), {}, 'a.md', 'run x.mjs\r\nkeep x.mjs # ref-ok: js\r\nrun x.mjs\r\n', rules)
     assert new == 'run x.py\r\nkeep x.mjs # ref-ok: js\r\nrun x.py\r\n'
+    real = json.loads(Path(__file__).parents[2].joinpath('bossy', 'py-port-map.json').read_text(encoding='utf-8'))   # the shipped map: node stays for a product repo's scripts
+    prod = 'node scripts/copy-vendor-assets.mjs && node b.js && node c.cjs'   # ref-ok: test vector
+    assert sc.ref_rewrite(str(tmp_path), real, 'a.md', prod, sc._ref_rules(str(tmp_path), real), have=set())[0] == prod
+    assert sc.ref_rewrite(str(tmp_path), real, 'a.md', 'node skills/pokey/browser.mjs x', sc._ref_rules(str(tmp_path), real), have=set())[0].startswith('python -X utf8 ')   # ref-ok: test vector
     for d in (tmp_path, tmp_path / 'org'):   # local=True: git-ignored files and a nested repo's (the org layer), never runtime output
         d.mkdir(exist_ok=True)
         subprocess.run(['git', 'init', '-q', str(d)], check=True)

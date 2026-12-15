@@ -51,6 +51,7 @@
  "guard": { "heavyPatterns": null, "envChangeCommands": null, "e2ePatterns": null, "_readme": "layout: warn (default) | block: an agent's own write into .runtime / .state outside the _paths names (crafty.py dir; kit scripts exempt). writeRoots: more folders agents may create files in; a new file at a drive root or outside the workspace, kit, repos, worktree roots, temp, ~/.claude, ~/Downloads is denied.", "layout": "warn", "writeRoots": [] },
  "memory": { "_readme": "false = auto memory off (settings.json); true = on (settings.local.json).", "keepDefault": false },
  "devices": { "avd": {}, "type": "none" },
+ "launch": { "_readme": "pullWhileLive: the live clone fast-forwards while other runs are live; off = it waits (new launches refuse LIVE BEHIND).", "pullWhileLive": false },
  "kitAudit": { "_readme": "everyDays: SessionStart nudges a kitty audit past it (0 = off)." },
  "lint": { "_readme": "refLegacy: lint REF-LEGACY fails on a .ps1 / .mjs / pwsh / PowerShell mention outside the py-port-map.json allow list (the Python port's switch commit turned it on).", "refLegacy": true },
  "commit": { "ignore": null, "env": {}, "precommitStrict": { "env": "PRECOMMIT_STRICT" } },

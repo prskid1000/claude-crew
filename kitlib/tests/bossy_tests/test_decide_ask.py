@@ -125,6 +125,25 @@ def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env):
             json.dump(body, fh)
     want = (it, [{'id': 'C2', 'screen': 'Cart', 'saw': 'no total'}])
     assert [bugbrief._run_item(t) for t in ('B-1', 'F-1', 'F-2')] == [want, want, (None, [])]
+    # -Tasks: one brief (a section per agent), agents[] merged, run set, the args path printed
+    one = bugbrief.bugbrief
+
+    def fake(*, task, agent, run_name='', **kw):
+        assert run_name == 'wave-1'   # every section names the wave's run
+        b = osp.join(it, f'{task}.md')
+        with open(b, 'w', encoding='utf-8') as fh:
+            fh.write(f'brief of {task}\n')
+        print(json.dumps({'brief': b, 'run': f'bugfix-{task}', 'mode': 'bugfix', 'kitDir': 'k', 'mandate': ['m'], 'agents': [{'id': agent, 'items': task}]}))
+        return 0
+    bugbrief.bugbrief = fake
+    try:
+        assert bugbrief._merge(['X1:B-X1', 'X2:B-X2'], 'wave-1', it) == 0
+    finally:
+        bugbrief.bugbrief = one
+    wf = json.load(open(osp.join(it, 'wave-1-args.json'), encoding='utf-8'))
+    assert wf['run'] == 'wave-1' and [a['id'] for a in wf['agents']] == ['B-X1', 'B-X2'] and wf['mode'] == 'bugfix'
+    txt = open(osp.join(it, 'wave-1.md'), encoding='utf-8').read()
+    assert '<!-- section B-X2 (X2) -->' in txt and 'brief of X1' in txt
 
 
 def test_debate_turns_record_rows_and_verdict(kit_env, tmp_path, capsys):

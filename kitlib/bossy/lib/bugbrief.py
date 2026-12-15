@@ -1,9 +1,10 @@
 """bugbrief: bossy verbs bugbrief (a bug-fix brief + /buildy args for QA-raised [Bug] or failedTesting tasks) and debate (a written
 debate on a trigger; agents/rechy.md kind debate). Port of lib/bugbrief.py.
   bugbrief -Task <id> [-Agent B-<task>] [-Repos <repo>[@<branch>],..] [-Hints] [-Range] [-Mandate] [-Only <ids>] [-Skip '<id>=<why>; ..'] [-Complex]
+  bugbrief -Tasks <id>:<agent>,<id>:<agent>,.. -Run <name> [-Out <dir>] [same options]   # one wave: merged brief + ONE args file, its path printed
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | put -File -Side -Round -Json '{..}'|- (stdin) | ask -File
 Exit codes: 0 ok · 1 REFUSED (a second debate in a run) / failed · 2 usage.
-Sections: L15-157 bugbrief · L160-285 debate"""
+Sections: L16-192 bugbrief · L195-320 debate"""
 import json, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -50,8 +51,42 @@ def _has_mig(range_, repos, brief_repos):
 
 
 @cli.aliases(task=['Item'])
-def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range_='', mandate: list = None, only: list = None, skip='', complex_=False):
-    """Run concise multi-agent bug diagnosis briefing for a task/run."""
+def _merge(tasks, run, out, **kw):
+    """-Tasks <id>:<agent>,..: one bugbrief per task, one brief (a section per agent) and ONE /buildy args file (agents[] merged); prints the args path."""
+    import contextlib, io
+    pairs = [(t.partition(':')[0], t.partition(':')[2] or f"B-{t.partition(':')[0]}") for t in config.split_list(tasks) if t]
+    if not run or len(pairs) < 2:
+        cli.stop('bugbrief: -Tasks <id>:<agent>,<id>:<agent>,... (two or more) needs -Run <name> [-Out <dir>]')
+    agents, parts, wf = [], [], {}
+    for t, a in pairs:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            bugbrief(task=t, agent=a, run_name=run, **kw)
+        line = next((x for x in buf.getvalue().splitlines() if x.startswith('{"brief"')), None)
+        if not line:
+            raise RuntimeError(f'bugbrief: no workflow args for {t}: {buf.getvalue()[-300:]}')
+        wf = json.loads(line)
+        agents += wf.get('agents') or []
+        with open(wf['brief'], encoding='utf-8') as fh:
+            parts.append(f'\n\n<!-- section {a} ({t}) -->\n{fh.read()}')
+    d = out or paths.kit_path('briefs', create=True)
+    os.makedirs(d, exist_ok=True)
+    md, js = osp.join(d, f'{run}.md'), osp.join(d, f'{run}-args.json')
+    with open(md, 'w', encoding='utf-8', newline='') as fh:
+        fh.write(f"# Bugfix wave: {', '.join(t for t, _ in pairs)}\n{''.join(parts)}")
+    wf.update({'brief': md.replace('\\', '/'), 'run': run, 'agents': agents})
+    with open(js, 'w', encoding='utf-8', newline='') as fh:
+        json.dump(wf, fh, ensure_ascii=False, indent=1)
+    print(f"brief: {md} ({len(agents)} agents: {', '.join(str(x.get('id')) for x in agents)})\nWorkflow args file (scriptPath {wf.get('kitDir')}/workflows/buildy.js): {js}")
+    return 0
+
+
+@cli.aliases(task=['Item'])
+def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range_='', mandate: list = None, only: list = None, skip='', complex_=False,
+             tasks: list = None, run='', out='', run_name=''):
+    """Run concise multi-agent bug diagnosis briefing for a task/run; -Tasks <id>:<agent>,... -Run <name> [-Out <dir>]: one merged brief + args file."""
+    if tasks:
+        return _merge(tasks, run, out, repos=repos, hints=hints, range_=range_, mandate=mandate, only=only, skip=skip, complex_=complex_)
     if not task:
         cli.stop('bugbrief: -Task <id> missing')
     c = config.conf()
@@ -122,7 +157,7 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
     brief_repos = [rname(s.split('@')[0]) for s in specs]
     lanes = config.setting('qa.lanes', None) or {}
     app = any(not k.startswith('_') and str((v or {}).get('kind')) == 'app' for k, v in lanes.items()) if isinstance(lanes, dict) else False
-    run_name = f'bugfix-{task}'
+    run_name = run_name or f'bugfix-{task}'   # -Tasks: the wave's run, so every section names the run the workflow joins
     from crafty.lib import task_items   # the branch from naming.branchFormat (owner: one branch rule), its slug left to the agent
     try:
         branch = re.sub(r'/-+', '/', task_items.naming(['make', 'branch', f'key={task_items.task_key(j)}', 'type=fix', 'slug=slug', f'tag={c.tracker_tag}{task}']))

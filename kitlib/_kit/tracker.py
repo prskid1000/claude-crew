@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L33-82 hooks · L85-166 setup · L169-422 helpers · L425-589 reads · L592-1039 writes · L1042-1155 prior ·
-  L1158-1302 ask bugs
+Sections: L33-82 hooks · L85-166 setup · L169-422 helpers · L425-589 reads · L592-1051 writes · L1054-1167 prior ·
+  L1170-1322 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -863,7 +863,13 @@ def new_task(list_id='', name='', description='', parent='', assignee='', priori
             write_log('calls', 'prior-refused', {'what': f'task {name}', 'found': dup[0]['id']})
             raise RuntimeError(f"tracker create refused: possible duplicate of {dup[0]['id']} {dup[0]['name']} (score {dup[0]['score']}): extend it (crafty.py tracker scope -Task {dup[0]['id']} -Add '<item>'), or -NewTask '<why it cannot be folded in>'")
     if not assignee:
-        assignee = owner()
+        assignee = owner() or next(iter(me()), '')   # tracker.owner, else the login user
+    if not assignee and sub:   # no owner known: the asker (the parent ask's first assignee) keeps the task, never unassigned
+        try:
+            a0 = next(iter((get_task(parent) or {}).get('assignees') or []), None)
+            assignee = str((a0.get('id') or a0.get('username') or '') if isinstance(a0, dict) else a0 or '')
+        except Exception:
+            assignee = ''
     nm = hook('name_meta')() or {}
     if str(nm.get('key') or '').endswith('-000'):
         name = hook('resolve_task_name')(name, parent, area, False)
@@ -1001,6 +1007,12 @@ def set_name(task_id, name):
     name = hook('rename_name')(task_id, name)
     clear_memo(task_id)
     return tr_a('rename', {'id': task_id, 'name': name})
+
+
+def set_assignee(task_id, who):
+    """tracker update -Assignee: the one assignee of a task (the adapter's 'assign' verb; azure, linear, youtrack: not yet)."""
+    clear_memo(task_id)
+    return tr_a('assign', {'id': task_id, 'assignee': str(who or '').strip()})
 
 
 def move_task(task_id, parent='', list_id='', top=False):
@@ -1192,11 +1204,12 @@ def bug_collector(task):
                 re.match(r'^[^\r\n]*\\?\[kit:bug:[^\]\r\n]+?\\?\][ \t]*(\r?\n|$)', str((task or {}).get('description') or '').lstrip(), re.I))
 
 
-def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority='2', task_id='', mine=False, single=False, area=''):
+def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority='2', task_id='', mine=False, single=False, area='', top=False):
     """Merge source defects into ask's open collector [Bug] under `[kit:bug:<key>]` (or create one) -> {id, url, action, duplicates};
     area: the naming key's <P>-<A> for a new bug (the tested task's)."""
     from .os_ import temp_dir
-    if not str(ask or '').strip('- '):   # owner 2026-12-09: a collector sits under the task it came from, never top-level
+    ask = str(ask or '').strip('- ')
+    if not ask and not top:   # owner 2026-12-09: a QA collector sits under the task it came from; top=True (tracker bug without -Parent, owner 2026-12-15): a top-level [Bug] in list_id / tracker.list
         raise ValueError('add_ask_bug: ask (the parent task) is required')
     name = hook('bug_name')(name)
     key = re.sub(r'[^\w.-]+', '_', str(key or '')).strip('_')
@@ -1248,6 +1261,13 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
                 if hook('bug_task')(sb) and not status_is(str(sb.get('status') or ''), 'closed'):
                     v = open_(sb.get('id'))
                     if v and bug_collector(v):
+                        bug = v
+                        break
+        if not bug and top and not ask:   # no ask: the open collector of this key in the list (a changed title is no new [Bug])
+            for sb in get_tasks(list_id or str(setting('tracker.list', '')), '') or []:
+                if hook('bug_task')(sb) and not status_is(str(sb.get('status') or ''), 'closed'):
+                    v = open_(sb.get('id'))
+                    if v and f'[kit:bug:{key}]' in str(v.get('description') or '').replace('\\', ''):
                         bug = v
                         break
         if bug:

@@ -107,6 +107,7 @@ adapters.register('tracker', 'none', {
     'create': _create,
     'describe': lambda a, v='': _set(a['id'], 'describe', lambda o: o.__setitem__('description', a.get('text')), f"described {a['id']} (tracker none)"),
     'rename': lambda a, v='': _set(a['id'], f"rename {a.get('name')}", lambda o: o.__setitem__('name', a.get('name')), f"renamed {a['id']} (tracker none)"),
+    'assign': lambda a, v='': _set(a['id'], f"assign {a.get('assignee')}", lambda o: o.__setitem__('assignees', [a.get('assignee')]), f"assigned {a['id']} to {a.get('assignee')} (tracker none)"),
     'labels': lambda a, v='': _set(a['id'], f"labels +{','.join(a.get('add') or [])} -{','.join(a.get('remove') or [])}", lambda o: _labels(o, a), f"tags of {a['id']} (tracker none)"),
     'move': lambda a, v='': _set(a['id'], f"move {a.get('parent') or ''}{a.get('list') or ''}", lambda o: _move(o, a), f"moved {a['id']} (tracker none)"),
     'attach': lambda a, v='': _set(a['id'], f"attach {a.get('file')}", lambda o: T.tr_none_note(o, f"{a.get('text') or ''} [attachment: {a.get('file')}]"), f"attached {a.get('leaf')} to {a['id']} (tracker none)"),

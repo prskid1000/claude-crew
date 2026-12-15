@@ -30,8 +30,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L49-92 config · L94-179 run · L182-369 tracker · L372-637 process · L640-710 git host · L713-832 scope · L835-1082 MR ·
-  L1085-1438 merge · L1442-1680 docs · L1683-2034 publish · L2037-2471 testing-doc quality (owner 2026-12-10) ·
-  L2474-2736 artefact verbs · L2739-2751 plugins · L2754-3058 selftest · L3061-3195 CLI
+  L1085-1438 merge · L1442-1680 docs · L1683-2034 publish · L2037-2472 testing-doc quality (owner 2026-12-10) ·
+  L2475-2737 artefact verbs · L2740-2752 plugins · L2755-3059 selftest · L3062-3200 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -2208,7 +2208,8 @@ def merge_quality_gap(tid, iid):
     ai, hd = (((_pub_read(f'{tid}:{k}').get('rounds') or [{}])[-1].get('body') or '') for k in ('testing-ai', 'testing-doc'))
     if not (q := ai_doc_gaps(ai, hd, tid)):
         return ''
-    if QUALITY_LINE in ai:   # the AI doc's own waiver only (a human doc's waiver is for its own gaps)
+    pr = _pub_read(f'{tid}:testing-ai')
+    if QUALITY_LINE in ai or (pr.get('qualityWaived') and pr.get('waivedRounds') == len(pr.get('rounds') or [])):   # the AI doc's own waiver only (a human doc's waiver is for its own gaps); recorded when the doc is not published (docs.testingDocs off)
         print(f'[merge] !{iid}: AI doc gaps waived by its published line: {"; ".join(q)}', file=sys.stderr)
         return ''
     return (f'!{iid}: task {tid}\'s AI doc: {"; ".join(q)}. Fix it (devtools.py doc "<title>" <ai.md> --key {tid}:testing-ai), or waive:'
@@ -3157,6 +3158,10 @@ def _cli():
         if (dk := (opt.get('--key') or '').rpartition(':')[2]) in ('testing-doc', 'testing-ai') and dk not in {d['key'] for d in docs()} and (
                 path == 'cases' or dk in testing_docs_off(CFG)):   # docs.testingDocs off: a file route too
             print(f'devtools.py doc: {dk} is not in process.docs (or docs.testingDocs): not published (the cases spec keeps the record)')
+            if QUALITY_OK and _pub_read(opt.get('--key') or '').get('rounds'):   # an AI doc published earlier: the waiver merge reads
+                _pub_update(opt['--key'], qualityWaived=QUALITY_OK, waivedRounds=len(_pub_read(opt['--key'])['rounds']))   # a later round is judged again
+                kitlog('calls', 'quality-override', {'key': opt['--key'], 'gaps': ['recorded without a publish'], 'reason': QUALITY_OK})
+                print(f'devtools.py doc: --quality-ok recorded on {opt["--key"]} for the merge check: {QUALITY_OK}')
             sys.exit(0)
         if path == 'cases' and (opt.get('--key') or '').rpartition(':')[2] in ('testing-doc', 'testing-ai'):   # rendered from the cases spec
             path = cases_file(opt['--key'].rpartition(':')[0], {'testing-doc': 'human', 'testing-ai': 'ai'}[opt['--key'].rpartition(':')[2]])

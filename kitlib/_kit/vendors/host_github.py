@@ -1,7 +1,7 @@
 """github: GitHub / GitHub Enterprise (port of kitlib/_kit/vendors/host_github.py) as git host (gh), CI (Actions, check runs,
 commit statuses) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label, closed = a closed issue).
 Registers git-host/github, ci/github, tracker/github at import (host.vendor, tracker.init load it).
-Sections: L16-57 gh · L60-272 tracker · L275-379 git-host · L382-454 ci
+Sections: L16-57 gh · L60-281 tracker · L284-388 git-host · L391-463 ci
 Usage: import _kit.vendors.host_github (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import html, os, re
@@ -165,6 +165,14 @@ def _create(a, v):
     return {'id': str(num), 'url': u.group(1) if u else tracker.url(f'{r}#{num}')}
 
 
+def _assign(a):
+    """tracker update -Assignee: the one assignee (the current ones come off, as on gitlab / jira)."""
+    r, n = tracker.tr_ref(a['id'])
+    j = tracker.tr_json(gh_cli(['issue', 'view', n, '-R', r, '--json', 'assignees'])) or {}
+    old = [x.get('login') for x in j.get('assignees') or [] if x.get('login') and x.get('login') != a.get('assignee')]
+    return gh_cli(['issue', 'edit', n, '-R', r, '--add-assignee', a.get('assignee')] + (['--remove-assignee', ','.join(old)] if old else []))
+
+
 def _move(a, v):
     """move (K54): list = gh issue transfer; parent = a task-list line on the parent (as create); top: refused."""
     r, n = tracker.tr_ref(a['id'])
@@ -260,6 +268,7 @@ adapters.register('tracker', 'github', {
     'create': _create,
     'describe': lambda a, v: (lambda rn: tr_body(['issue', 'edit', rn[1], '-R', rn[0]], a.get('text')))(tracker.tr_ref(a['id'])),
     'rename': lambda a, v: (lambda rn: gh_cli(['issue', 'edit', rn[1], '-R', rn[0], '--title', a.get('name')]))(tracker.tr_ref(a['id'])),
+    'assign': lambda a, v: _assign(a),
     'move': _move,
     'attach': lambda a, v: tracker.tr_attach_text(a),
     'image': _image,
