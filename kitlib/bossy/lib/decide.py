@@ -585,7 +585,7 @@ def _check(d, a, crew):
             item_ok = mr_ok = same_item(rec)
         return gate_ok and item_ok and mr_ok
 
-    waivers = outcomes.local_waiver_rules()
+    waivers = outcomes.local_waiver_rules() if [g.lower() for g in gates] == ['proof'] else []   # only a proof check reads the rules
     tgs = config.setting('deploy.triggers', None) if not i and 'deploy' in gates else None
     rps = list(dict.fromkeys(str(m).split('!')[0].split('/')[-1] for m in want_mrs))
 
