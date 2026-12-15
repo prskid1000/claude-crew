@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-369 rules · L372-557 diff checks · L560-779 context · L782-854 verb · L857-1051 selftest · L1054-1173 areas"""
+Sections: L38-369 rules · L372-557 diff checks · L560-786 context · L789-861 verb · L864-1060 selftest · L1063-1182 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -711,6 +711,11 @@ def merged_base(wt, head, rows):
     return best
 
 
+def area_hits(hits, globs):
+    """The (file, ...) hits inside the area globs; a gitleaks failure row ('?') stays."""
+    return [h for h in hits or [] if h[0] == '?' or not DT.scope_outside([str(h[0]).replace('\\', '/')], globs)]
+
+
 def finish_lint_gap(tid):
     """devtools.py finish: SECRET, ID-COMMENT and LINT of the worktree the task's loop checkpoint names (-Dir) as one refusal line;
     '' when they pass, are off by policy or no worktree is recorded or left (a warning: a finish after the merge). A worktree that
@@ -737,6 +742,8 @@ def finish_lint_gap(tid):
         rows = []
     full, mb = f'origin/{DT.target_of(wt) or "main"}', merged_base(wt, head, rows)
     c = diff_facts(wt, mb or full, head)
+    if globs := DT.scope_of(wt, DT.SCOPE):   # an area subtask: its own files only, not the feature diff's other files
+        c.update({k: area_hits(c.get(k), globs) for k in ('secretHits', 'idHits')})
     if mb:   # a merged paired MR's lines are reported, never a refusal: a person may have merged it without the kit's precheck
         old = [x for x in r_secret(diff_facts(wt, full, head)) if x not in r_secret(c)]
         if old:
@@ -874,6 +881,8 @@ def selftest():
     ex('TITLE: a keyed task ends with [KEY]', title_rx('', 'T1', '', 'ORD-1').match('feat(web): save [ORD-1]') and not title_rx('', 'T1', '', 'ORD-1').match('feat(web): save (T1)'))
     ex('TITLE: a set mrTitleFormat wins for a keyed task too (its [KEY] form misses); no format set: [KEY]', not r_title({**good, 'key': 'ORD-1'}) and 'TITLE' in codes({**good, 'key': 'ORD-1', 'title': 'fix(web): save [ORD-1]'})
        and not r_title({**good, 'titleFormat': '', 'key': 'ORD-1', 'title': 'fix(web): save [ORD-1]'}))
+    ex('finish scan: an area subtask keeps its own files\' hits (and a gitleaks failure row), drops the feature diff\'s others',
+       area_hits([('web/a.ts', 3, 'AWS key'), ('cypress/env.json', 1, 'AWS key'), ('?', 0, 'gitleaks')], ['web/**']) == [('web/a.ts', 3, 'AWS key'), ('?', 0, 'gitleaks')])
     ex('SECTIONS: a missing Risks section', 'SECTIONS' in codes({**good, 'body': body.replace('## Risks\n- none known: one field\n', '')}))
     ex('PROSE: findings of the prose check', 'PROSE' in codes({**good, 'prose': {'mr-body': ['300 words (max 260)']}}))
     ex('PROSE: footer, doc lines, Tags and Follow-ups are uncounted', counted('a\n- Testing doc: https://d\nTags: x\n## Follow-ups\n- y\nFOOT', 'FOOT', [re.compile(r'(?i)^[ \t>*_|-]*Testing doc:')]).split() == ['a'])

@@ -2,8 +2,8 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L17-24 git · L27-76 slots · L79-118 worktrees · L121-436 lanes · L439-643 names · L646-715 helpers ·
-  L718-1108 branches · L1111-1141 sweep · L1144-1273 pool · L1276-1636 lease · L1639-1765 release · L1768-2006 sync ·
-  L2009-2122 pool verb · L2125-2357 sweep verb · L2360-2413 progress
+  L718-1108 branches · L1111-1141 sweep · L1144-1273 pool · L1276-1637 lease · L1640-1766 release · L1769-2007 sync ·
+  L2010-2123 pool verb · L2126-2358 sweep verb · L2361-2414 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
@@ -1418,7 +1418,8 @@ def wt_lease(o):
             local_branch = git(repo, 'show-ref', '--verify', '--quiet', f'refs/heads/{o.branch}').code == 0
         if bad:
             raise WtError(f"wt lease: new branch '{o.branch}' is off the naming standard ({bad}): -Task <id> names it, no -Branch re-leases your last one; "
-                          "a branch outside it on purpose: -Override '<why>'")
+                          + (f"here {o.branch} is a task id: wt lease -Task {o.branch} (no -Branch) makes the standard name; " if '/' not in o.branch else '')
+                          + "a branch outside it on purpose: -Override '<why>'")
         try:
             if not full:
                 _prior_gate(o, repo, 'wt lease', claim_it=not o.dry_run)
