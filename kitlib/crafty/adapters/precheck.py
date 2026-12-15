@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-369 rules · L372-557 diff checks · L560-793 context · L796-870 verb · L873-1069 selftest · L1072-1191 areas"""
+Sections: L38-369 rules · L372-557 diff checks · L560-799 context · L802-874 verb · L877-1076 selftest · L1079-1198 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -759,6 +759,12 @@ def finish_lint_gap(tid):
     return '; '.join(f'precheck {code}: {p} -> {fix}' for code, p, fix in bad)
 
 
+def branch_task(tid, branch):
+    """The tracked subtask a branch names (a parent task id with a subtask's MR: TITLE, key and PROOF read the subtask), else tid."""
+    sub = DT.task_of_branch(branch)
+    return sub if tid and sub and sub.lower() != str(tid).lower() and sub in (DT.read_tracking().get('tasks') or {}) else tid
+
+
 def mr_targets(tid, refs, wt, spec):
     """[(ref, title, body, gdir, base, head, branch, head pipeline, MR state, merge / squash commit)] for each MR to check."""
     host = DT.host_kind(DT.GITLAB_HOST)
@@ -846,9 +852,7 @@ def precheck_cmd(argv):
         print(f'precheck {tid}: no MR (pass --mr, --dir with an open MR, or --spec mr.json)', file=sys.stderr)
         return 2
     for ref, title, body, gdir, base, head, branch, pipe, state, *_ in todo:
-        sub = DT.task_of_branch(branch)   # a parent task id with an MR of its subtask: TITLE, key and PROOF read the subtask the branch names
-        sub = sub if tid and sub and sub != tid and sub in (DT.read_tracking().get('tasks') or {}) else tid
-        c = context(sub, title, body.replace('\r\n', '\n'), gdir, base, head, ref, branch)
+        c = context(branch_task(tid, branch), title, body.replace('\r\n', '\n'), gdir, base, head, ref, branch)
         c.update(pipeline=pipe, ref=ref, state=state)
         if kind:
             c.update(kind=kind, diff=diff_u0(gdir, f'{base}...{head}') if gdir and base and head else '')
@@ -1054,6 +1058,9 @@ def selftest():
         with contextlib.redirect_stderr(io.StringIO()) as e:
             own, named = [t[0] for t in mr_targets('T1', [], '', '')], [t[0] for t in mr_targets('T1', ['web!2'], '', '')]
         ex('targets: a task-wide run skips a tracked MR of another task\'s branch, a named --mr is kept', own == ['web!1'] and named == ['web!2'] and 'web!2 skipped' in e.getvalue())
+        DT.read_tracking = lambda: {'tasks': {'T1': {}, 'T1S': {}}}
+        ex('subtask: a branch naming a tracked subtask runs the checks on it (any case), an untracked id or the parent keeps the parent id',
+           branch_task('T1', 'f/T1S') == 'T1S' and branch_task('T1', 'f/t1') == 'T1' and branch_task('T1', 'f/T9') == 'T1' and branch_task('T1', 'f/T1') == 'T1')
     finally:
         DT._host, DT.read_tracking, DT.task_of_branch, DT._run = sv
     wx = {'name': 'x', 'run': 'wave-x', 'mandate': ['m'], 'agents': [{'id': 'A', 'task': 'T1', 'items': 'T1 S1'}, {'id': 'B', 'task': 'T1', 'items': 'T1 S2', 'dependsOn': ['A']}]}

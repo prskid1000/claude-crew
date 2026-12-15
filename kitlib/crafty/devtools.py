@@ -2705,7 +2705,7 @@ def spec_cmd(a):
             return 1
         if '--rules' in a:   # the reviewer's read: this task's rules (id, text, acceptance) + its open decision ids, nothing else
             rl = {str(r['id']): r for r in rec['data'].get('rules') or []}
-            print('\n'.join(f'{i} {" ".join(str(rl[i].get("text") or "").split())} | {" ".join(str(rl[i].get("acceptance") or "").split())}' for i in rl if rl[i].get('status') != 'removed'))   # every live S-id: a sibling's or subtask's claim hid ids from the reviewer
+            print('\n'.join(f'{i} {" ".join(str(rl[i].get("text") or "").split())} | {" ".join(str(rl[i].get("acceptance") or "").split())}' for i in spec_wanted(key)[0] if i in rl))
             print('\n'.join(f'OPEN {g.split()[1]}' for g in spec_decision_gaps(key)))
             return 0
         print(f'{rec["key"]} v{rec.get("version")} {"retired: " + rec["retired"].get("reason", "") if rec.get("retired") else "ready" if rec.get("ready") else "draft"} {rec.get("url")} · S-ids '

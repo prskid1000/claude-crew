@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L17-174 helpers · L177-224 evidence · L227-414 guards · L417-608 check · L611-713 entry · L716-1190 publish"""
+Sections: L17-174 helpers · L177-224 evidence · L227-417 guards · L420-611 check · L614-716 entry · L719-1193 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -271,7 +271,10 @@ def _prose_where(mp, found, top=5):
     sent = []   # an over-long sentence: its report line and section (the finding holds only its first 60 chars)
     for f in found:
         m = re.search(r'a sentence of (\d+) words \(max \d+\): (.*?)(?:\.\.\.)?$', f)
-        if m and (at := mp.find(m.group(2))) >= 0:
+        w = re.findall(r'\w+', m.group(2)[:30]) if m else []   # a table cell's excerpt lost its backticks, links and <br>: match on the words
+        if m and (at := mp.find(m.group(2))) < 0 and w and (hit := re.search(r'\W*'.join(map(re.escape, w)), mp)):
+            at = hit.start()
+        if m and at >= 0:
             head = re.findall(r'(?m)^#{2,3} (.*)$', mp[:at])
             sent.append(f"sentence of {m.group(1)} words at report line {mp.count(chr(10), 0, at) + 1}" + (f" ({head[-1].split(' — ')[0].strip()})" if head else ''))
     if not any(re.search(r': \d+ (words|bullets) \(max', f) for f in found):
