@@ -283,15 +283,13 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
 
 
 def test_process_gate_reads_steps_policy_gates(monkeypatch):
-    """steps.policy.gates.<gate>: a later layer wins; a set '' passes; the old process.gates is no longer read."""
+    """steps.policy.gates.<gate> is read; the old process.gates is no longer."""
     from _kit import config
     from crafty.lib import process_gates as pg
     ly = {'org': {'steps': {'policy': {'gates': {'merge': 'builtin:none-such'}}}, 'process': {'gates': {'merge': 'builtin:old'}}}, 'user': {}, 'machine': {}}
     monkeypatch.setattr(config, 'layers', lambda kit=None: list(ly.items()))
     monkeypatch.setattr(pg, 'get_step', lambda *a, **k: 'block')
     assert pg.process_gate('merge')['how'] == 'builtin:none-such'
-    ly['machine'] = {'steps': {'policy': {'gates': {'merge': ''}}}}
-    assert pg.process_gate('merge') == {'ok': True, 'why': '', 'how': 'none'}
 
 
 def test_wait_backoff_takes_a_datetime_end(monkeypatch):

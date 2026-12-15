@@ -2,8 +2,8 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L17-24 git · L27-76 slots · L79-118 worktrees · L121-436 lanes · L439-643 names · L646-715 helpers ·
-  L718-1117 branches · L1120-1150 sweep · L1153-1282 pool · L1285-1649 lease · L1652-1778 release · L1781-2019 sync ·
-  L2022-2135 pool verb · L2138-2370 sweep verb · L2373-2426 progress
+  L718-1117 branches · L1120-1150 sweep · L1153-1282 pool · L1285-1650 lease · L1653-1779 release · L1782-2020 sync ·
+  L2023-2136 pool verb · L2139-2371 sweep verb · L2374-2427 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
@@ -1406,7 +1406,8 @@ def wt_lease(o):
         raise WtError(f'wt lease: {checkout_name(repo)} has no pool (repos[].poolSize 0, or the kit itself): wt new')
     if not o.target:
         o.target = resolve_target(checkout_name(repo), list(o.paths or [])) or re.sub(r'^origin/', '', git(repo, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').out.strip())
-        lines = sorted({str(t.get('branch')) for t in (host.repo_conf(checkout_name(repo), 'targets', []) or []) if isinstance(t, dict) and t.get('branch')})
+        ts = host.repo_conf(checkout_name(repo), 'targets', []) or []
+        lines = sorted({str(t.get('branch')) for t in (ts if isinstance(ts, list) else [ts]) if isinstance(t, dict) and t.get('branch')} | ({o.target} if ts else set()))
         if len(lines) > 1 and not o.paths:   # a two-line repo with no -Paths: the config default may not be this change's line
             print(f"target:   {o.target} (repos[].target; this repo has lines {', '.join(lines)}: -Target <line> or -Paths <files> picks yours)")
     if not o.target:
