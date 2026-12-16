@@ -1,7 +1,7 @@
 """pokey prepare: create a test-only run directory from a job (run.json, lead-notes.md skeleton, Left out); -RunDir: print it;
 -Wait: detached once per job text. Usage: verb `prepare` (pokey.py VERBS). Last line RUN <run JSON>.
 Exit codes: 0 ok (WAITING too) · 1 crash · 2 usage.
-Sections: L15-115 guide doc · L118-426 deploy rows · L429-466 wait"""
+Sections: L15-115 guide doc · L118-428 deploy rows · L431-468 wait"""
 import json, os, os.path as osp, re, shutil, subprocess, sys, time
 
 from _kit import paths
@@ -222,6 +222,8 @@ def _prepare(job, job_file, job_base):
     nz = lambda v: [x for x in (v if isinstance(v, list) else [v]) if x]
     if isinstance(jb.get('tasks'), str):   # 'a, b': two task ids
         jb['tasks'] = re.split(r'[\s,]+', jb['tasks'])
+    if 'tasks' in jb and not nz(jb['tasks']):
+        raise RuntimeError('prepare: tasks names no task id: name ids, or drop tasks for a status sweep; nothing created')
     if nz(jb.get('tasks')) and not [t for t in nz(jb['tasks']) if (tracker.get_task(str(t)) or {}).get('name')]:
         raise RuntimeError(f"prepare: none of the named tasks {', '.join(map(str, nz(jb['tasks'])))} is readable in the tracker: nothing selected, nothing created")
     new_run_id = lambda kind: naming_next(kind, str(jb.get('name') or ''))

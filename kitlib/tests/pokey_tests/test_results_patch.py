@@ -96,6 +96,9 @@ def test_prepare_refuses_unknown_target_group(tmp_path, monkeypatch):
         list(_prepare(json.dumps(spread), False, ''))
     with pytest.raises(RuntimeError, match='none of the named tasks t8, t9'):
         list(_prepare(json.dumps({'runFolder': str(tmp_path / 'testy-x'), 'target': 'no-such-group-zz', 'tasks': 't8, t9'}), False, ''))
+    for empty in ([], [''], ' '):   # a select with no id never becomes a status sweep
+        with pytest.raises(RuntimeError, match='tasks names no task id'):
+            list(_prepare(json.dumps({'runFolder': str(tmp_path / 'testy-x'), 'target': 'no-such-group-zz', 'tasks': empty}), False, ''))
     assert not (tmp_path / 'testy-x').exists()
 
 

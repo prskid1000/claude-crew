@@ -83,6 +83,23 @@ def test_set_undeclared(lint):
     assert len([p for p in j['problems'] if p['code'] == 'SET-UNDECLARED' and f"baseline {j['baseline']}" in p['problem']]) == 1
 
 
+def test_step_alias_per_layer(monkeypatch):
+    """STEP-ALIAS: a key and its old alias at odds in one layer are flagged on that layer's file; a later layer's key over an earlier alias is no conflict."""
+    from types import SimpleNamespace
+    kit_import_path('bossy')
+    import kitbag
+    monkeypatch.setattr(kitbag, 'leaves_lint', lambda *a: None)
+    k, al, new = SimpleNamespace(dir=SRC, texts={}, files=[]), {'steps': {'buildy': {'spec': 'by-size'}}}, {'steps': {'dev': {'spec': 'spec-first'}}}
+
+    def got(layers):
+        out = []
+        monkeypatch.setattr(kitbag, 'config_layers', lambda _: layers)
+        kitbag.steps_lint(k, lambda *p: out.append(p))
+        return [p[1] for p in out if p[0] == 'STEP-ALIAS']
+    assert got([('org', al), ('user', new), ('machine', {})]) == []
+    assert got([('org', {}), ('user', {}), ('machine', {'steps': {**al['steps'], **new['steps']}})]) == ['kit.local.json']
+
+
 def test_set_feature_rows(tmp_path):
     """SET-FEATURE: a switch or adapter choice needs a Switches row (<x> = any word); numbers, learned keys and names do not; a stale row is flagged."""
     kit_import_path('bossy')

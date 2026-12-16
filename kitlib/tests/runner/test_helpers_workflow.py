@@ -35,9 +35,11 @@ def test_prepstep_full_run_line_starts_the_run():   # the step returns run.json'
     assert out['stopped'] == 'record-args' and f"-RunDir '{RUN_DIR}'" in out['calls'][2]['prompt']
     assert 'the text of <runDir>/run.json whole' in out['calls'][1]['prompt']   # the file, never the echoed RUN line
     assert f'prepared {RUN_DIR}: 1 item(s), 0 left out' in out['logs'] and out['phases'] == ['Prepare']
-    ids = run_workflow('testy.js', {**ARGS, 'select': 'T-1, T-2'}, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': run_line([ITEM])}})
-    job = json.loads(re.search(r'<<<JOB\n(.*)\nJOB>>>', ids['calls'][1]['prompt']).group(1))   # task ids name the tasks, never char keys
-    assert job['tasks'] == ['T-1', 'T-2'] and '0' not in job
+    job = lambda o: json.loads(re.search(r'<<<JOB\n(.*)\nJOB>>>', o['calls'][1]['prompt']).group(1))
+    assert job(out)['statuses'] == ['inTest'] and 'tasks' not in job(out)   # an object select passes as is
+    for sel in ('T-1, T-2', ['T-1', 'T-2']):   # task ids name the tasks, never char keys
+        ids = run_workflow('testy.js', {**ARGS, 'select': sel}, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': run_line([ITEM])}})
+        assert job(ids)['tasks'] == ['T-1', 'T-2'] and '0' not in job(ids)
 
 
 def test_prepstep_cut_run_line_reloads_run_json():

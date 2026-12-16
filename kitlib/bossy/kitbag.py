@@ -2959,7 +2959,7 @@ def steps_lint(k, bad):
         for key, e in steps.items():
             a, b = (_dot(conf, e['alias']) if e.get('alias') else None), _dot(conf, key)
             if a is not None and b is not None and (mv := _alias(e, a)) is not None and mv != b:
-                bad('STEP-ALIAS', {'org': 'org/kit.org.json', 'user': PERSONAL_JSON}.get(ln, 'kit.local.json'), f'{key} = {b!r} but its alias {e["alias"]} = {a!r}: drop the alias')
+                bad('STEP-ALIAS', osp.join(org_dir(k.dir), 'kit.org.json') if ln == 'org' else local_config_path(k.dir, PERSONAL_JSON) if ln == 'user' else 'kit.local.json', f'{key} = {b!r} but its alias {e["alias"]} = {a!r}: drop the alias')
     leaves_lint(k, reg, steps, bad)
 
 

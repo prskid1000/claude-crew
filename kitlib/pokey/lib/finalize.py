@@ -806,7 +806,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             pa = [f"{d}/report.{'html' if rtype == 'gdocs' else 'md'}", '--key', f"{x['pub_key']}:qa-report"]
         rc, o, oe = py_run(tool('devtools'), 'doc', f'{title} {code} - Test Results ({date})', pa[0], map_['folderId'] or d, '--type', rtype, *pa[1:], '--label', target)
         ot = ' '.join(o + oe)
-        if not rc and o and (re.match(r'^https?://', o[-1].strip(), re.I) or osp.isfile(o[-1].strip())):   # a notice line is no report
+        if not rc and o and not o[-1].startswith('devtools.py doc:'):   # the not-published notice is no report
             doc_url = o[-1].strip()
         elif m := re.search(r'(\S+) was uploaded but not shared', ot):
             warn(ot)

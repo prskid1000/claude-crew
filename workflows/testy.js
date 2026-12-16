@@ -147,7 +147,7 @@ if (R.select && !R.runDir && !Array.isArray(R.items)) {
  phase('Prepare')
  const { select: S0, name: N, target: T, ...rest } = R   // T: an env or a group
  if (!T) throw new Error('args.select needs args.target (a targets.local.json name or a qa.targets group)')
- const S = S0.constructor === Object ? S0 : { tasks: String(S0).split(/[\s,]+/) }   // task ids
+ const S = typeof S0 === 'object' && !Array.isArray(S0) ? S0 : { tasks: [].concat(S0).join().split(/[\s,]+/) }
  const statuses = [].concat(S.statuses && S.statuses.length ? S.statuses : [])   // none: prepare picks inTest, else the next on-role
  const job = { ...S, runFolder: `${RTD}/${KP.runtime['qa-runs']}<testy-id>`, name: String(N || `${T}-${statuses.join('-') || 'deployed'}`),
   statuses, target: T, kitDir: K0, runSettings: rest }
