@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-53 helpers · L56-123 refs · L126-1034 track · L1037-1081 rebuild · L1084-1098 verb"""
+Sections: L16-53 helpers · L56-123 refs · L126-1035 track · L1038-1082 rebuild · L1085-1099 verb"""
 import contextlib, datetime, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -1022,9 +1022,10 @@ class _Track:
                 r = x.get('result') if isinstance(x, dict) else None
                 if not isinstance(r, dict) or x.get('type') != 'result':
                     continue
-                mine = any(o['task'] in str(d) for d in r.get('done') or []) or any(norm_ref((m or {}).get('url')) in o['mrs'] for m in r.get('mrs') or [] if isinstance(m, dict))
+                lst = lambda k: r.get(k) if isinstance(r.get(k), list) else []   # a result may carry a bool (done: true)
+                mine = any(o['task'] in str(d) for d in lst('done')) or any(norm_ref(m.get('url')) in o['mrs'] for m in lst('mrs') if isinstance(m, dict))
                 if mine:
-                    out += [str(s) for s in r.get('needsLiveCheck') or []]
+                    out += [str(s) for s in lst('needsLiveCheck')]
         return _uniq(out)
 
 

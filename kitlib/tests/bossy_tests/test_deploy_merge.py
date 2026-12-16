@@ -415,6 +415,12 @@ def test_track_refs_and_dangling_routes(kit_env, monkeypatch, tmp_path):
     assert track.route_target_live(w, {'to': 'run-live', 'kind': 'run'}) and not track.route_target_live(w, {'to': 'run-gone', 'kind': 'run'})
     assert track.route_target_live(w, {'to': 'T1', 'kind': 'task'}) and not track.route_target_live(w, {'to': 'run-ended-b', 'kind': 'task'})
     assert not track.route_target_live(w, {'to': 'run-old', 'kind': 'task'}) and track.route_target_live(w, {'to': 'T2', 'kind': 'task'})   # network: not gone
+    import json
+    from _kit import status
+    (tmp_path / 'journal.jsonl').write_text('\n'.join(json.dumps({'type': 'result', 'result': r}) for r in (
+        {'done': True, 'mrs': True, 'needsLiveCheck': True}, {'done': ['T9 shipped'], 'needsLiveCheck': ['open the card']})), encoding='utf-8')
+    monkeypatch.setattr(status, 'workflow_dirs', lambda: [w])
+    assert track._Track.live_steps({'task': 'T9', 'mrs': []}) == ['open the card']   # bool fields in a journal result are skipped
 
 
 def test_merge_commit_prose_passes():
