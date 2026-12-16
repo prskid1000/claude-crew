@@ -527,7 +527,7 @@ async function runItem(it, idx, L) {
   say(it, `ENV-FIX ${id} (cycle ${cyc}/${ENV_FIX_CYCLES}) -> the coordinator: ${open.map((c) => c.id).join(', ')}`)
   let ans = null, w = { output: 'PENDING ' }, bad = 0
   for (let t = 0; t < ENV_FIX_TRIES && !ans && /PENDING /.test(w.output); t++) {
-   w = (await runStep(`${PY} ${ORCH} decide wait -Id ${id} -MaxMinutes 1`, `envfix-wait:${it.code}`, 'Verify', { ok: 'when it prints ANSWERED', again: ' While it prints PENDING, run the same command again (4 runs at most) and return the last line.' })) || { output: '-' }   // foreground calls: a background poll loop is blocked by the guard
+   w = (await runStep(`${PY} ${ORCH} decide wait -Id ${id} -MaxMinutes 1`, `envfix-wait:${it.code}`, 'Verify', { ok: 'when it prints ANSWERED', again: ' On PENDING, return that line at once: never rerun the command (the workflow loop reruns it).' })) || { output: '-' }   // foreground calls: a background poll loop is blocked by the guard
    if (w.ok) ans = w.output
    else if (!/PENDING /.test(w.output) && bad++ < 2) w = { output: 'PENDING ' }   // a failed step: tried twice more
   }

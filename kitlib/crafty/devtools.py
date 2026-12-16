@@ -2224,7 +2224,7 @@ def ai_doc_gaps(ai_md, human_md, tid):
     if not (ai_md or '').strip():
         return []
     out, ui = [], ui_facts(tid)['ui'] if tid and human_md and _check_rows(human_md) else []
-    if ui and not any(UI_CASE.search(' | '.join(r)) for r in _table_rows(ai_md, full=True)[0]):
+    if ui and not (tid and _loop_waived(tid)) and not any(UI_CASE.search(' | '.join(r)) for r in _table_rows(ai_md, full=True)[0]):
         out.append(f'UI files changed ({", ".join(ui[:3])}{" ..." if len(ui) > 3 else ""}) but the AI doc has no UI case: run each human check'
                    ' it names in the browser (pokey), a screenshot as its evidence')
     if human_md and _needs_data(human_md) and any(not re.search(r'\b(?:[A-Za-z]{1,8}[-#]?\d+|\d{3,})\b', m) for m in re.findall(r'(?im)^\s*Setup[^:\n]*:\s*(?:n/?a|none)\b(.*)$', ai_md)):   # ids named after it: not empty (!9665)

@@ -432,7 +432,7 @@ const byKey = (x, k) => [...new Map(x.map((d) => [d[k], d])).values()], byId = (
 const WAIT_STOP = new Map(), PARKED = []
 async function waitAnswer(id, label, tries) {
  for (let t = 0, bad = 0; t < tries; t++) {
-  const w = await runStep(`python -X utf8 ${ORCH} decide wait -Id ${id} -MaxMinutes 1`, label, 'Decide', { ok: 'when it prints ANSWERED', again: ' While it prints PENDING, run the same command again (4 runs at most) and return the last line.' })
+  const w = await runStep(`python -X utf8 ${ORCH} decide wait -Id ${id} -MaxMinutes 1`, label, 'Decide', { ok: 'when it prints ANSWERED', again: ' On PENDING, return that line at once: never rerun the command (the workflow loop reruns it).' })
   if (w && w.ok) return w.output
   const o = String((w && w.output) || '').trim()
   if (/(^|\n)PENDING \S+/.test(o)) { bad = 0; continue }
