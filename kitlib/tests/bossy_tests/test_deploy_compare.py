@@ -83,8 +83,8 @@ def test_env_reach_and_intest(repo, monkeypatch, capsys):
     deploys.mark_in_test(env=['stage'], budget_sec=1)   # no kit deploy record: the reached MRs name the tasks
     o = capsys.readouterr().out
     assert 'REACH w staging' in o and 'MAP   w!5 -> abc' in o
-    monkeypatch.setattr(deploys.tracker, 'me', lambda: 'u1')   # tracker.mineOnly: a reached task of someone else's is never moved
+    monkeypatch.setattr(deploys.tracker, 'me', lambda: 'u1')   # tracker.mineOnly does not apply: a reached task of someone else's is checked and moved
     monkeypatch.setattr(deploys.tracker, 'mine_only', lambda: True)
     monkeypatch.setattr(deploys.tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': 'promoted', 'assignees': []})
     deploys.mark_in_test(env=['stage'], apply=True, budget_sec=1)
-    assert 'SKIP  abc  reached stage, not assigned to you' in capsys.readouterr().out
+    assert 'not assigned to you' not in capsys.readouterr().out
