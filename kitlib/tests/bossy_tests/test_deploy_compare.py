@@ -87,4 +87,4 @@ def test_env_reach_and_intest(repo, monkeypatch, capsys):
     monkeypatch.setattr(deploys.tracker, 'mine_only', lambda: True)
     monkeypatch.setattr(deploys.tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': 'promoted', 'assignees': []})
     deploys.mark_in_test(env=['stage'], apply=True, budget_sec=1)
-    assert 'not assigned to you' not in capsys.readouterr().out
+    assert 'SKIP  abc  no MRs found' in capsys.readouterr().out   # past the assignee check, at the MR probe

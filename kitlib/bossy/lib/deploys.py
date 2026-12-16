@@ -6,8 +6,8 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (due tasks by name; LIVE NOT IN TEST ACT); the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L21-306 helpers · L309-697 intest · L700-785 deploy · L788-1200 plan · L1203-1264 run · L1267-1360 restart ·
-  L1363-1809 supervise"""
+Sections: L21-306 helpers · L309-686 intest · L689-774 deploy · L777-1189 plan · L1192-1253 run · L1256-1349 restart ·
+  L1352-1798 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -400,31 +400,20 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         if task or (o.get('done') and done_at and (util.now() - done_at).days <= days) or (not o.get('done') and any(_ls(o.get('routedMrs')))):   # a failed task's fix MRs
             cand[id_] = {'mrs': _ls(o.get('mrs')), 'name': ''}
     n_kit, n_list = len(cand), 0
-    try:
-        me = tracker.me()
-    except Exception:
-        me = None
-    me_l = me if isinstance(me, list) else ([me] if me else [])
-    owner_id, mine_only = str(me_l[0]) if me_l else '', tracker.mine_only()
     src_role = next((r for r in ('promoted', 'review', 'inProgress') if not tracker.status_off(r)), 'promoted')
     lists = [] if (scoped or task) else _uniq([x for x in _ls(config.value('trackerLists', []))])
-    if lists and mine_only and not owner_id:
-        out("SKIP  trackerLists: the owner is unknown (tracker.owner), so other people's tasks stay out")
-    else:
-        for l in lists:
-            try:
-                arr = tracker.get_tasks(l, src_role) or []
-            except Exception as e:
-                print(f'WARNING: mark-in-test: list {l} lookup failed: {e}', file=sys.stderr)
-                arr = []
-            for t in arr:
-                if mine_only and not tracker.assigned(t.get('assignees'), me):
-                    continue
-                if t.get('id') not in cand:
-                    cand[t['id']] = {'mrs': [], 'name': t.get('name') or ''}
-                    n_list += 1
-                elif not cand[t['id']]['name']:
-                    cand[t['id']]['name'] = t.get('name') or ''
+    for l in lists:
+        try:
+            arr = tracker.get_tasks(l, src_role) or []
+        except Exception as e:
+            print(f'WARNING: mark-in-test: list {l} lookup failed: {e}', file=sys.stderr)
+            arr = []
+        for t in arr:
+            if t.get('id') not in cand:
+                cand[t['id']] = {'mrs': [], 'name': t.get('name') or ''}
+                n_list += 1
+            elif not cand[t['id']]['name']:
+                cand[t['id']]['name'] = t.get('name') or ''
     if task:
         cand = {k: v for k, v in cand.items() if k in task}
         for k in task:
@@ -675,7 +664,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
 def intest_summary(total, from_kit, from_lists, days, named, tally, sweep):
     """Format the mark-in-test summary line together with its dashboard page line."""
     src = 'the tasks named (-Task / -Mrs / -Env)' if named else ', '.join(
-        ([f'{from_kit} promoted by the kit in {days} d, subtasks included'] if from_kit else []) + ([f'{from_lists} more assigned to you in trackerLists'] if from_lists else []))
+        ([f'{from_kit} promoted by the kit in {days} d, subtasks included'] if from_kit else []) + ([f'{from_lists} more promoted in trackerLists'] if from_lists else []))
     order = ['moved to in test', 'would move to in test (no -Apply)', 'already closed', 'already in test'] + [k for k in tally if k.startswith('now ')] + \
         ['not deployed yet', 'no MRs found', 'not checked (time budget)', 'blocked', 'unreadable', 'deleted in the tracker']
     parts = []

@@ -56,7 +56,7 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
    parent named by `-Task` brings its promoted subtasks. Every MR live but not moved: `LIVE NOT IN TEST` ACT.
    `-Env` without -Mrs also takes every MR that reached the env's deploy branches in `-Since` (else `-Days`), a person's
    deploy outside the kit included (`REACH` lines). A full deploy moves every promoted task whose MRs are live, whoever the
-   assignee (`tracker.mineOnly` does not apply to `deploy intest`; it filters only a `trackerLists` sweep with no MRs).
+   assignee (`tracker.mineOnly` does not apply to `deploy intest`, the `trackerLists` sweep included).
 5. `bossy.py deploy compare -Repo <name> -From <a> -To <b> [-Since <date|Nd>] [-Until <date>]`: each side's own commits
    (a cherry-pick counts as present), first-parent merges and shared history, branch-into-branch merges, MR, task and status
    per row; `-Env <target>`: the deploy branches' pushes (CI runs: merge, fast-forward, reset, force-push; else the fetched
