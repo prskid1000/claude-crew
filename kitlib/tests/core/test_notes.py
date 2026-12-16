@@ -280,6 +280,18 @@ def test_cost_run_sums_each_steps_own_always(monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out)[-1] == {'agent': 'run: buildy (3 steps)', 'always': 230, 'files': 15, 'total': 245}
 
 
+def test_start_note_without_role_defaults_to_board_session_type(kit_env, monkeypatch):
+    import os
+    from _kit import notes, paths
+    assert notes.save('alpha rule for nobody', [])[0] == 2   # no board session: still refused
+    os.makedirs(paths.kit_path('board'), exist_ok=True)
+    with open(osp.join(paths.kit_path('board'), 'kitty-x-1.json'), 'w', encoding='utf-8') as h:
+        h.write('{"type": "kitty"}')
+    monkeypatch.setenv('KIT_SESSION', 'kitty-x-1')
+    assert notes.save('alpha rule for nobody', [])[0] == 0
+    assert notes.find('alpha rule')[0]['roles'] == ['kitty']
+
+
 def test_rule_or_decision_needs_owner_words(kit_env):
     from _kit import notes
     rc, msg = notes.save('never rebase a shared branch', ['devy'], kind='rule')

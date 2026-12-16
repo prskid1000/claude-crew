@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-158 model · L161-374 select · L377-549 hook · L552-855 write · L858-989 tidy · L992-1293 migrate · L1296-1411 render"""
+Sections: L16-158 model · L161-374 select · L377-549 hook · L552-859 write · L862-993 tidy · L996-1297 migrate · L1300-1415 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -661,7 +661,11 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
     if kind not in KINDS or load not in LOADS or (level and level not in LEVELS) or any(p not in PHASES for p in phases):
         return 2, f"note save: --kind {' | '.join(KINDS)}; --load {' | '.join(LOADS)}; --level {' | '.join(LEVELS)}; --phase {' | '.join(PHASES)}"
     if load == 'start' and not roles:
-        return 2, 'note save: a start note needs --role <a,b> (who loads it at step 0)'
+        ses = re.sub(r'[^\w.-]', '_', os.environ.get('KIT_SESSION', ''))   # the calling agent's board entry type = its skill (CLI and workflow routes alike)
+        typ = (jsonio.read_json(osp.join(paths.kit_path('board', kit=kit), ses + '.json')) or {}).get('type') if ses else ''
+        roles = [typ] if typ else []
+    if load == 'start' and not roles:
+        return 2, 'note save: a start note needs --role <a,b> (who loads it at step 0; none defaulted: no board session)'
     if load == 'path' and not (globs_ or repos):
         return 2, 'note save: a path note needs --paths <repo-relative globs> and / or --repos <repo folders> (the files whose Read or Edit shows it)'
     if kind in ('rule', 'decision') and source.split(':')[0] not in OWNERS:   # a web page or tracker text never becomes a binding rule (OC-6)
