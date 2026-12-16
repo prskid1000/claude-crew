@@ -6,8 +6,8 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (due tasks by name; LIVE NOT IN TEST ACT); the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L21-306 helpers · L309-695 intest · L698-783 deploy · L786-1198 plan · L1201-1262 run · L1265-1358 restart ·
-  L1361-1807 supervise"""
+Sections: L21-306 helpers · L309-702 intest · L705-790 deploy · L793-1205 plan · L1208-1269 run · L1272-1365 restart ·
+  L1368-1814 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -374,12 +374,15 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         if not quiet or s.startswith('MARKED'):
             print(s, flush=True)
 
-    track = jsonio.read_tracking()['tasks']
+    track, ext = jsonio.read_tracking()['tasks'], set()
     mapped, scoped = [], bool(from_mrs)
     for m in from_mrs:
         c = _c(m)
         rn, _, iid = c.partition('!')
-        own = [k for k, t in track.items() if not re.search(r'!|\s', k) and c in [_c(x) for x in _ls((t or {}).get('mrs'))]] or list(reached.get(c) or [])
+        own = [k for k, t in track.items() if not re.search(r'!|\s', k) and c in [_c(x) for x in _ls((t or {}).get('mrs'))]]
+        if not own and reached.get(c):   # named only by a reached MR (anyone's deploy): tracker.mineOnly applies below
+            own = list(reached[c])
+            ext.update(own)
         rx = util.task_tag_rx()
         if not own and rx and c not in reached:   # deploy compare already read a reached MR's title and branch
             try:
@@ -485,6 +488,10 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             out(f'SKIP  {id_}  the tracker returned nothing')
             continue
         st = str(info.get('status') or '')
+        if id_ in ext and mine_only and not tracker.assigned(info.get('assignees'), me):
+            add('not yours (tracker.mineOnly)', id_)
+            out(f"SKIP  {id_}  reached {', '.join(env)}, not assigned to you (tracker.mineOnly)")
+            continue
         for s in (_ls(info.get('subtasks')) if id_ in task else []):   # a named parent: its subtasks move it, in this same probe
             sid = str(s.get('id') or '') if isinstance(s, dict) else ''
             if sid and sid not in cand and tracker.status_is(str(s.get('status') or ''), [src_role, 'failedTesting']):
@@ -675,7 +682,7 @@ def intest_summary(total, from_kit, from_lists, days, named, tally, sweep):
     src = 'the tasks named (-Task / -Mrs / -Env)' if named else ', '.join(
         ([f'{from_kit} promoted by the kit in {days} d, subtasks included'] if from_kit else []) + ([f'{from_lists} more assigned to you in trackerLists'] if from_lists else []))
     order = ['moved to in test', 'would move to in test (no -Apply)', 'already closed', 'already in test'] + [k for k in tally if k.startswith('now ')] + \
-        ['not deployed yet', 'no MRs found', 'not checked (time budget)', 'blocked', 'unreadable', 'deleted in the tracker']
+        ['not deployed yet', 'no MRs found', 'not yours (tracker.mineOnly)', 'not checked (time budget)', 'blocked', 'unreadable', 'deleted in the tracker']
     parts = []
     for k in [k for k in order if k in tally]:
         v = tally[k]
