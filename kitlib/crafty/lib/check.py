@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L20-68 lock · L71-156 repo · L159-216 python env · L219-318 e2e lanes · L321-517 e2e · L520-548 migrations ·
-  L551-782 steps
+  L551-786 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -551,6 +551,7 @@ def _migrations(st, since, show):
 # ---- steps: quick = compile, typecheck, lint; each gated, stamped, its digest printed
 TC_RX = r'^\s*(def test_|class \w+\(.*TestCase\)|import (unittest|pytest)|from (unittest|pytest)\b)'
 RECREATE_RX = re.compile(r'Attempt to recreate a file')   # javac Filer error after an incremental compile
+OFFLINE_MISS_RX = re.compile(r'in offline mode and the artifact \S+ has not been downloaded')   # Maven -o: main added a dependency
 FREE_RC = (3, 4, 5, 124, 130, 137, 143)   # gate / unrun / kill: no stamp
 
 
@@ -753,6 +754,9 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                     if py_run and s == 'test':
                         run_text = read_text(run_log)
             ran += 1
+            if rc and run_log and re.search(r'\s-o\s', cmd) and OFFLINE_MISS_RX.search(read_text(run_log) or ''):   # one online resolve, later runs stay offline
+                print(f'[check] {s}: dependency missing offline: rerunning once without -o to download it')
+                rc = gate(cmd=re.sub(r'\s-o(?=\s)', '', cmd, count=1), dir=d, log=run_log)
             stale = py_stale_modules(d, py_run, run_text, tl) if rc and py_run and s == 'test' else []   # 24 of 39 python builds failed on the env
             if stale:
                 write_py_stale_env(d, py_run, stale)
