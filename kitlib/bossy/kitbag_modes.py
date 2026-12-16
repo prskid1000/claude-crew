@@ -17,7 +17,7 @@ also --decision, as settings set); a machine-layer (kit.local.json) value of the
 (SETUP.md "Summary"), --apply writes it per layer (org, personal, machine); --change asks set keys too.
 use / previous with a live run (board): its pinned steps (launch -Self record) re-resolve, one LIVE line each.
 Exit codes: 0 ok · 1 refused (run: no pinned record; apply: open questions or a refusal) · 2 usage.
-Sections: L29-165 modes · L168-241 runs · L244-341 setup · L344-683 groups
+Sections: L29-165 modes · L168-241 runs · L244-343 setup · L346-685 groups
 """
 import json, os, re, sys
 import os.path as osp
@@ -56,7 +56,7 @@ def builtin_modes():
     out = dict(BUILT_IN)
     for name, means in meta['modes'].items():
         old = BUILT_IN.get(name) or {'doc': f'{name}: {means}', 'set': {}}
-        out[name] = {**old, 'set': {**old['set'], **{r['key']: r['modes'][name] for r in rows if name in r['modes'] and r['key'] not in locks}}}
+        out[name] = {**old, 'set': {**old['set'], **{k: r['modes'][name] for r in rows if name in r['modes'] for k in r['keys'] if k not in locks}}}
     return out
 
 
@@ -336,7 +336,9 @@ def _askable(who, roles, change):
     """FEATURES.md rows this person may set: their layers, their roles, a choice of literal values, not org-locked, unset unless change,
     not set by a setup group or decided by the kit (SETUP.md "Setup groups")."""
     locks, grouped = _st().org_config().get('_locks') or {}, {k for g in _st().setup_groups() for o in g['options'] for k in o['sets']}
-    return [r for r in _st().feature_rows() if len(r['keys']) == 1 and '<' not in r['key'] and r['layer'] in WHO[who][1]
+    cat = _st().catalog()   # a row naming several leaves asks each one; a fixed (class c) leaf never
+    leaves = [{**r, 'key': k, 'keys': [k]} for r in _st().feature_rows() for k in r['keys'] if (cat.get(k) or {}).get('class') != 'c']
+    return [r for r in leaves if '<' not in r['key'] and r['layer'] in WHO[who][1]
             and len(r['options']) >= 2 and ('all' in r['roles'] or set(r['roles']) & set(roles)) and r['key'] not in locks
             and r['key'] not in grouped and (change or _cur(r['key'])[1] == 'default')]
 

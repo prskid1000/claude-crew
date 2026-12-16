@@ -30,7 +30,7 @@ a non-kit dir).
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-421 kitlog ·
   L423-1125 load · L1127-1708 lint · L1710-2049 lint command · L2051-2181 audit · L2183-2244 registry · L2246-2303 runOn ·
   L2305-2391 tools · L2393-3161 parity · L3163-3422 arch lint · L3424-3565 prose · L3567-3761 code · L3763-4003 sections ·
-  L4005-4068 budget · L4070-4333 migrate · L4335-4477 plugins · L4479-4673 state lint · L4675-4742 main"""
+  L4005-4068 budget · L4070-4353 migrate · L4355-4497 plugins · L4499-4693 state lint · L4695-4762 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -4283,6 +4283,26 @@ def rename_keys(path):
             if isinstance(up, dict) and up.get(op[i - 1]) == {}:
                 up.pop(op[i - 1])
         moved.append((old, new))
+    for old, news in kit_steps.splits(KIT_DIR).items():   # one old key -> each leaf's mapped value (docs.testingDocs -> steps.docs.*)
+        *op, ol = old.split('.')
+        par = _dot(cfg, '.'.join(op)) if op else cfg
+        if not isinstance(par, dict) or par.get(ol) is None:
+            continue
+        got = [(n, v) for n in news if _dot(cfg, n) is None and (v := kit_steps.split_value(n, par[ol], KIT_DIR)) is not None]
+        if any(not isinstance(_dot(cfg, '.'.join(n.split('.')[:i + 1])), (dict, type(None))) for n, _ in got for i in range(n.count('.'))):
+            continue   # a scalar where a leaf's object is due: left for SET-RENAMED
+        par.pop(ol)
+        for n, v in got:
+            *np_, nl = n.split('.')
+            cur = cfg
+            for part in np_:
+                cur = cur.setdefault(part, {})
+            cur[nl] = v
+        for i in range(len(op), 0, -1):
+            up = _dot(cfg, '.'.join(op[:i - 1])) if i > 1 else cfg
+            if isinstance(up, dict) and up.get(op[i - 1]) == {}:
+                up.pop(op[i - 1])
+        moved.append((old, ', '.join(f'{n}={json.dumps(v)}' for n, v in got) or 'the defaults'))
     if moved:
         text = read(path)
         indent = len(re.search(r'\n( *)"', text).group(1)) if re.search(r'\n( *)"', text) else 2

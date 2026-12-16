@@ -1,12 +1,10 @@
 """steps.py: the one step resolver (owner 2026-12-16: every step one leaf, one key): registry, layers, org locks, kind / repo maps, run pins.
-Sections: L12-34 registry · L37-96 resolve · L99-130 read
+Sections: L10-46 registry · L49-108 resolve · L111-142 read
 Usage: from _kit.steps import step, step_on, step_gate, off_under (no CLI); workflows: prelude stepOn(k, a) over CONFIG steps (usage.workflow_steps).
 Inputs: kitlib/bossy/steps.registry.json; the settings layers (_kit.config.layers). Outputs: values only.
 Exit codes: none (library)."""
 import functools, json
 import os.path as osp
-
-from . import paths
 
 
 # ---- registry: steps.registry.json entries and the old key names they replace
@@ -17,7 +15,7 @@ OFF = ('off', 'none', '', 0, False, None)   # step_on: a leaf with one of these 
 @functools.lru_cache(maxsize=4)
 def _file(kit=None):
     try:
-        with open(osp.join(kit or paths.KIT_DIR, REG_FILE), encoding='utf-8') as fh:
+        with open(osp.join(kit, REG_FILE) if kit else osp.join(osp.dirname(osp.dirname(osp.abspath(__file__))), 'bossy', 'steps.registry.json'), encoding='utf-8') as fh:   # the code's own registry
             return json.load(fh)
     except (OSError, ValueError):
         return {}
@@ -32,6 +30,20 @@ def renames(kit=None):
     """{old key: new key} a layer value moves by (kitbag.py migrate, SET-RENAMED): a step alias of one entry with no aliasMap."""
     al = [e['alias'] for e in registry(kit).values() if e.get('alias')]
     return {e['alias']: k for k, e in registry(kit).items() if str(e.get('alias') or '').startswith('steps.') and not e.get('aliasMap') and al.count(e['alias']) == 1}
+
+
+def splits(kit=None):
+    """{old key: [new keys]} kitbag.py migrate maps through _alias: an old key with an aliasMap or several leaves (docs.testingDocs)."""
+    one, out = renames(kit), {}
+    for k, e in registry(kit).items():
+        if e.get('alias') and e['alias'] not in one:
+            out.setdefault(e['alias'], []).append(k)
+    return out
+
+
+def split_value(key, old_value, kit=None):
+    """The value leaf key takes from its old key's value (None: no mapping, the leaf keeps its default)."""
+    return _alias(registry(kit).get(key) or {}, old_value)
 
 
 # ---- resolve: one key through org < user < machine, org locks, kind / repo maps, run pins (class b: its decision; class c: fixed)

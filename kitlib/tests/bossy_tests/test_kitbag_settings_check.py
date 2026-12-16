@@ -115,10 +115,10 @@ def test_set_needs_bdd_without_spec_first():
     kit_import_path('bossy')
     import kitbag
     need = kitbag.plugin('settings').needs_problems
-    got = need({'steps': {'buildy': {'tests': 'bdd', 'spec': 'by-size'}}})
+    got = need({'steps': {'dev': {'tests': 'bdd', 'spec': 'by-size'}}})
     assert [w for _, w, _ in got] == ['steps.dev.tests bdd'] and 'settings set steps.dev.spec spec-first' in got[0][2], got
-    assert need({'steps': {'buildy': {'tests': 'bdd'}}}) and 'the default' in need({'steps': {'buildy': {'tests': 'bdd'}}})[0][2]
-    assert need({'steps': {'buildy': {'tests': 'bdd', 'spec': 'spec-first'}}}) == [] and need({'steps': {'buildy': {'tests': 'test-first'}}}) == []
+    assert need({'steps': {'dev': {'tests': 'bdd'}}}) and 'the default' in need({'steps': {'dev': {'tests': 'bdd'}}})[0][2]
+    assert need({'steps': {'dev': {'tests': 'bdd', 'spec': 'spec-first'}}}) == [] and need({'steps': {'dev': {'tests': 'test-first'}}}) == []
 
 
 def test_conf_rows_one_doc(tmp_path):

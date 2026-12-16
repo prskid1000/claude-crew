@@ -5,7 +5,7 @@ against the ledger and deduped; compact lines, scrubbed (_kit.log.mask), each fi
 is the P3 API. No model, no network call of its own, prints nothing.
 Usage: python -X utf8 <kit>/kitlib/bossy/lib/practice_capture.py hook < hook input (settings.json UserPromptSubmit); or import
 record_action / tap / poll / read. Exit codes: 0 always (fails open: a fault goes to the kit fault log).
-Sections: L20-59 store · L62-90 owner turns · L93-136 actions · L139-301 world (C3) · L304-344 hook"""
+Sections: L20-62 store · L65-93 owner turns · L96-139 actions · L142-304 world (C3) · L307-347 hook"""
 import json, os, re, sys, time
 import os.path as osp
 
@@ -25,6 +25,9 @@ def _file(name):
 
 def append(name, row):
     """One compact line (empty fields dropped); the file past CAP_BYTES becomes <file>.1 first (the older .1 goes)."""
+    from _kit.steps import step_on
+    if not step_on('steps.learn.practice'):   # off: no store write; the miner finds nothing new
+        return
     f = _file(name)
     row = {k: v for k, v in row.items() if v not in (None, '', [], {})}
     line = (json.dumps(row, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8')

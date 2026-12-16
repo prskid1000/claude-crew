@@ -61,6 +61,13 @@ def test_rotation_keeps_one_copy_and_read_spans_both(kit_env, monkeypatch):
     assert osp.getsize(f) <= 400 and osp.getsize(f + '.1') <= 400
     ids = [r['ids'][0] for r in pc.read('actions')]
     assert ids[-1] == 'b29' and ids == sorted(ids, key=lambda x: int(x[1:])) and 0 < len(ids) < 30   # the oldest rotated out
+    import json
+    from _kit import config
+    with open(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'steps': {'learn': {'practice': 'off'}}}, fh)
+    config.reload()
+    pc.record_action('push', ['b30'])
+    assert [r['ids'][0] for r in pc.read('actions')][-1] == 'b29'   # steps.learn.practice off: nothing recorded
 
 
 def test_world_poll_attributes_and_dedupes(kit_env, monkeypatch, tmp_path):

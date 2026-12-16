@@ -34,8 +34,8 @@ flowchart LR
   BU --> BU1[spec and tests] --> BU1k["steps.dev.spec · .tests · buildy.grouping"]
   BU --> BU2[review and CI] --> BU2k["steps.dev.review · .debate · .followUps · steps.dev.ci"]
   BU --> BU3[merge] --> BU3k["steps.dev.merge · holdMerge"]
-  BU --> BU4[gates] --> BU4k["steps.policy.GATE (5)"]
-  BU --> BU5[precheck] --> BU5k["steps.policy.precheck.CHECK (19)"]
+  BU --> BU4[gates] --> BU4k["steps.dev.gate.GATE (5)"]
+  BU --> BU5[precheck] --> BU5k["steps.dev.precheck.CHECK (17)"]
   BU --> BU6[lessons] --> BU6k["steps.dev.learn"]
   BU --> BU7[maven] --> BU7k["build.mavenOffline"]
   TE --> TE1[test plans] --> TE1k["testing.strategy.KIND · .riskFloor · .missingValueCase"]
@@ -222,7 +222,7 @@ Sorted by area. Values: the default first.
 | `steps.deploy.intestSweep` | build | on / off | org | supervise moves deployed tasks to inTest | ops, lead | | |
 | `steps.dev.mr` `steps.dev.spike` `steps.dev.disputes` `steps.dev.reviewData` | build | on / off | org | MR (off: no review, CI, merge), spike, disputes, migration review | dev, lead | | |
 | `steps.test.report` `steps.test.comment` `steps.test.dataCleanup` | test | on / off | org | QA report, result comment, data cleanup (off) | test, lead | | |
-| `steps.learn.lessons` `steps.learn.notesFold` `steps.learn.kitFix` `steps.notes.inject` `steps.notes.liveInject` | kit | on / off | org | retro notes, folds, kit fixes; notes at start, mid-run | lead | | |
+| `steps.learn.lessons` `steps.learn.notesFold` `steps.learn.kitFix` `steps.learn.practice` `steps.notes.inject` `steps.notes.liveInject` | kit | on / off | org | retro notes, folds, kit fixes, practice capture; notes at start, mid-run | lead | | |
 | `steps.guard.base-tools` `steps.guard.full-tests` `steps.guard.file-dumps` `steps.guard.agent-id` `steps.guard.runtimes` `steps.guard.script-faults` `steps.guard.secrets` `steps.guard.deployed-env` `steps.guard.large-writes` | kit | on / off | org | a guard rule each; the last 3 fixed | lead | | |
 | `build.mavenOffline` | build | false / true | machine | Maven `-o` when `~/.m2` exists | dev, lead | | |
 | `testing.strategy.bug` | test | regression / full / scenario / smoke | org | test plan for bugs | test, lead | | |

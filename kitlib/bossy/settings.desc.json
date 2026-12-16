@@ -391,6 +391,7 @@
   "steps.learn.lessons": "Retro judges save lessons as notes: on; off = lesson verdicts stay proposed (mode)",
   "steps.learn.notesFold": "The kit lander folds and retires notes: on / off (mode)",
   "steps.learn.kitFix": "Retro fix verdicts land as kit changes: on; off = they stay proposed (mode)",
+  "steps.learn.practice": "Practice capture (owner turns, kit actions, person events) for the practice miner: on; off = nothing recorded (mode)",
   "steps.notes.inject": "Notes shown to agents at step 0 (note inject): on / off (mode)",
   "steps.notes.liveInject": "Notes saved mid-run reach running agents (hook): on / off (mode)",
   "steps.guard.base-tools": "Guard rule base-tools (Read / Grep / Edit over shell): on / off (mode)",

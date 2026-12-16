@@ -55,8 +55,19 @@ def test_deploy_trigger_target_key_beats_global(kit_env):
     assert got == {'py-staging': 'auto', 'mc-prod': 'auto', 'solo': 'auto', 'shared': 'ask', 'rm-staging': 'ask', 'mc-staging': 'ask'}, got
 
 
-def test_step_leaf_keys_read_old_names_locks_and_pins(kit_env, monkeypatch):
+def test_step_leaf_keys_read_old_names_locks_and_pins(kit_env, monkeypatch, tmp_path):
+    import importlib
     from _kit import steps
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    kb, lay = importlib.import_module('kitbag'), tmp_path / 'layer.json'
+
+    def migrated(layer):   # kitbag.py migrate: an old name -> its leaf; an aliasMap / several leaves -> each leaf's mapped value
+        lay.write_text(json.dumps(layer), encoding='utf-8')
+        return kb.rename_keys(str(lay)), json.loads(lay.read_text(encoding='utf-8'))
+    moved, got = migrated({'docs': {'testingDocs': 'ai', 'diagram': 'x'}, 'steps': {'docs': {'goals': 'on'}}})
+    assert got == {'docs': {'diagram': 'x'}, 'steps': {'docs': {'goals': 'on', 'testing-doc': 'off'}}} and moved[0][0] == 'docs.testingDocs', got
+    assert migrated({'docs': {'testingDocs': 'none'}})[1] == {'steps': {'docs': {'testing-doc': 'off', 'testing-ai': 'off', 'goals': 'off'}}}
     reg = {'steps.dev.local': {'alias': 'steps.policy.precheck.LOOP', 'class': 'b', 'default': 'block', 'modes': ['block', 'warn', 'off']},
            'steps.dev.reviewPerson': {'alias': 'steps.buildy.flow', 'aliasMap': {'has:review:person': 'on', '*': 'off'}, 'class': 'a', 'default': 'off', 'modes': ['on', 'off']}}
     org = {'steps': {'policy': {'precheck': {'LOOP': 'off'}}, 'buildy': {'flow': ['code', 'review', 'review:person']}}, '_locks': {'steps.policy.precheck.LOOP': 'org'}}
@@ -70,6 +81,8 @@ def test_step_leaf_keys_read_old_names_locks_and_pins(kit_env, monkeypatch):
     assert steps.step_gate('steps.dev.local', cfg={}) == 'block' and steps.step_gate('steps.dev.reviewPerson', cfg={}) == 'off'
     assert not steps.step_on('steps.no.such', cfg={}) and steps.step_on('steps.dev.local', cfg={'steps': {'dev': {'local': 'warn'}}})
     assert steps.off_under('steps.dev.', cfg={'steps': {'dev': {'reviewPerson': 'off'}}}) == ('reviewPerson',)   # a family's skipped leaves
+    assert migrated({'steps': {'buildy': {'flow': ['code', 'review:person']}, 'policy': {'precheck': {'LOOP': 'off'}}}})[1] == \
+        {'steps': {'dev': {'local': 'off', 'reviewPerson': 'on'}}}
     monkeypatch.setattr(steps, 'registry', lambda kit=None: {'steps.dev.merge': {'alias': 'steps.buildy.merge', 'class': 'b', 'default': 'auto', 'modes': ['mr-only', 'auto']}})
     from crafty.lib.process_gates import merge_held   # the one hold check (devtools merge, host merge, /buildy CONFIG holdMerge)
     assert [merge_held('grp/web', c) for c in ({'holdMerge': ['web']}, {'holdMerge': 'api'}, {'holdMerge': True}, {'steps': {'buildy': {'merge': 'mr-only'}}}, {})] == [True, False, True, True, False]
