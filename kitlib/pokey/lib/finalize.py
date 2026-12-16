@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L18-175 helpers · L178-225 evidence · L228-418 guards · L421-612 check · L615-717 entry · L720-1198 publish"""
+Sections: L18-181 helpers · L184-231 evidence · L234-424 guards · L427-618 check · L621-723 entry · L726-1204 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -138,6 +138,12 @@ def py_run(script, *args, timeout=900):
 
 def tool(name):
     return osp.join(paths.KITLIB, *{'devtools': ('crafty', 'devtools.py'), 'kitbag': ('bossy', 'kitbag.py')}[name])
+
+
+def human_doc_on(h_doc_file):
+    """Results go into the human testing doc only while it is published and its process doc is on; else the run report (qa-report)."""
+    from pokey.lib.common import process_docs
+    return osp.exists(h_doc_file) and 'testing-doc' in {d['key'] for d in process_docs()}
 
 
 def take_lock(name, key):
@@ -671,7 +677,7 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
     lost_list = [f"{s(c.get('id'))}: {n}" for c, n in lost]
     st_ids = [s(st.get('id')) for st in subs]
     x = {'d': d, 'code': code, 'item': item, 'res': res, 'run': run, 'run_dir': run_dir, 'results': results, 'date': date, 'rtype': rtype,
-         'title': s(run.get('title')) or leaf, 'h_doc': osp.exists(h_doc_file), 'h_doc_file': h_doc_file, 'pub_key': pub_key, 'run_key': f'{leaf}-{code}',
+         'title': s(run.get('title')) or leaf, 'h_doc': human_doc_on(h_doc_file), 'h_doc_file': h_doc_file, 'pub_key': pub_key, 'run_key': f'{leaf}-{code}',
          'pr_why': f'{code} prose check: shorten the named field (file, path) (crafty/templates.md "Writing standards")',
          'doc_sib': any(s(i.get('code')) != code and [t for t in L(i.get('subtasks')) if s(t.get('id')) in st_ids] for i in L(run.get('items')) if isinstance(i, dict))}
     if check:
@@ -800,7 +806,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             pa = [f"{d}/report.{'html' if rtype == 'gdocs' else 'md'}", '--key', f"{x['pub_key']}:qa-report"]
         rc, o, oe = py_run(tool('devtools'), 'doc', f'{title} {code} - Test Results ({date})', pa[0], map_['folderId'] or d, '--type', rtype, *pa[1:], '--label', target)
         ot = ' '.join(o + oe)
-        if not rc and o:
+        if not rc and o and (re.match(r'^https?://', o[-1].strip(), re.I) or osp.isfile(o[-1].strip())):   # a notice line is no report
             doc_url = o[-1].strip()
         elif m := re.search(r'(\S+) was uploaded but not shared', ot):
             warn(ot)

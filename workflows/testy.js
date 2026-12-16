@@ -145,10 +145,10 @@ const prepStep = async (cmd, label, pre = '') => {
 }
 if (R.select && !R.runDir && !Array.isArray(R.items)) {
  phase('Prepare')
- const { select: S, name: N, target: T, ...rest } = R   // T may be a group, never an env: run.json holds the real target(s)
+ const { select: S0, name: N, target: T, ...rest } = R   // T: an env or a group
  if (!T) throw new Error('args.select needs args.target (a targets.local.json name or a qa.targets group)')
+ const S = S0.constructor === Object ? S0 : { tasks: String(S0).split(/[\s,]+/) }   // task ids
  const statuses = [].concat(S.statuses && S.statuses.length ? S.statuses : [])   // none: prepare picks inTest, else the next on-role
- // folder testy-<words> (<testy-id> filled by pokey)
  const job = { ...S, runFolder: `${RTD}/${KP.runtime['qa-runs']}<testy-id>`, name: String(N || `${T}-${statuses.join('-') || 'deployed'}`),
   statuses, target: T, kitDir: K0, runSettings: rest }
  const jobFile = `${RTD}/${KP.runtime.launches}job-testy-${RUN.replace(/[^\w.-]/g, '_')}.json`

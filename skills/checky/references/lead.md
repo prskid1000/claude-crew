@@ -13,12 +13,12 @@ sections their prompt names.
   prerequisites per guide: flags, accounts, roles, data (by id; local env: `seed -Check`), reindex, server config; what
   the lead cannot unblock -> `skip` + reason.
   **Selection** (`pokey.py prepare -Job <job JSON>` runs steps 1-5, the workflow's Prepare step; by hand the same):
-  1. Folder = `runFolder`; `<testy-id>` -> run name `testy-<name words>` (testy-retest) (old date placeholders still
+  1. Folder = `runFolder`; `<testy-id>` -> run name `testy-<name words>` (old date placeholders
      expand); one with files refused, an empty one reused. Candidates: `crafty.py tracker list <container> <status>` per
      `lists` (empty: `trackerLists`, else `tracker.list` / `tracker.repo`) x `statuses` (logical names via
      `tracker.statuses`; `in test` = `inTest`; other names pass through); `tasks` given: only those + their subtasks in
-     `statuses`; minus `exclude`. `mine` = only the tracker login user's, default of an open sweep (`tracker.mineOnly`);
-     `tasks`, `lists`, `assignee: <person>` or `mine: false` (all) widen it.
+     `statuses` (none readable: refused); minus `exclude`. `mine` = only the tracker login user's, default of an open
+     sweep (`tracker.mineOnly`); `tasks`, `lists`, `assignee: <person>` or `mine: false` (all) widen it.
   2. Per task: MRs `<repo>!<iid>` (`tracking` `<id>.json` `track.mrs`, else the task's MR links); its "Testing doc
      (human):" link -> `<run>/guides/<code>.md` (kept copy, else the link). Missing either -> left out. Tasks sharing a
      doc = one item.
@@ -100,7 +100,7 @@ Work around each blocker (else data, user, path, the API, the lead notes); NOT_T
 ## testy.js args
 ```
 args, one of:
-1. Select (Prepare, pokey L1): { select: { statuses?: ['promoted', 'inTest'] (default inTest, else the next on-role), lists?, tasks?, exclude?, mine?, assignee? },
+1. Select (Prepare, pokey L1): { select: { statuses?: ['promoted', 'inTest'] (default inTest, else the next on-role), lists?, tasks?, exclude?, mine?, assignee? } or task ids,
  target: '<targets.local.json name | qa.targets group>', kitDir, name?, mandate? }
 2. Short form (preferred): { runDir, kitDir (absolute: every form), only?: [codes], lanes?, instance?: 'w2' (an extra worker), batch?: <items per run; the rest -> next>, maxMinutes?: <owner override only; omit: the plan's p90 + margin>, config?: { tiers, models } (bossy.py recover: a resume) }
 3. Full run.json (+ runDir; also written to <runDir>/run.json for pokey.py finalize):

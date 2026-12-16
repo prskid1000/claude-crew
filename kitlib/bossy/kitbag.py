@@ -2950,16 +2950,16 @@ def steps_lint(k, bad):
         for m in STEP_SITE.finditer(t):
             if m.group(1) not in steps:
                 bad('STEP-UNREG', f'{f}:{t.count(chr(10), 0, m.start()) + 1}', f'{m.group(1)} is read here but not in {STEPS_JSON}: register it')
-    conf = local_config(k.dir, 'kit.local.json')
     ex = load_json(osp.join(k.dir, 'kitlib/crafty/kit.example.json'))[0] or {}
     for key, e in steps.items():
         if (xv := _dot(ex, key)) is not None and xv != e.get('default'):
             bad('STEP-REG', 'kitlib/crafty/kit.example.json', f'{key} = {xv!r}, the registry default is {e.get("default")!r}: make them equal')
-    for key, e in steps.items():
-        a, b = (_dot(conf, e['alias']) if e.get('alias') else None), _dot(conf, key)
-        from _kit.steps import _alias   # the resolver's own mapping: an old value it maps to nothing is no conflict
-        if a is not None and b is not None and (mv := _alias(e, a)) is not None and mv != b:
-            bad('STEP-ALIAS', 'kit.local.json', f'{key} = {b!r} but its alias {e["alias"]} = {a!r}: drop the alias')
+    from _kit.steps import _alias   # the resolver's own mapping: an old value it maps to nothing is no conflict
+    for ln, conf in config_layers(k.dir):   # per layer: a later layer's key overrides an earlier one's alias, as resolve does
+        for key, e in steps.items():
+            a, b = (_dot(conf, e['alias']) if e.get('alias') else None), _dot(conf, key)
+            if a is not None and b is not None and (mv := _alias(e, a)) is not None and mv != b:
+                bad('STEP-ALIAS', {'org': 'org/kit.org.json', 'user': PERSONAL_JSON}.get(ln, 'kit.local.json'), f'{key} = {b!r} but its alias {e["alias"]} = {a!r}: drop the alias')
     leaves_lint(k, reg, steps, bad)
 
 
