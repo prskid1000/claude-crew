@@ -322,6 +322,36 @@ def test_merge_waits_until_mergeable(kit_env, monkeypatch, capsys):
     assert calls == ['mr.get'] * 3 + ['mr.merge'] and 'merged deploy MR u' in capsys.readouterr().out
 
 
+def test_cherry_pick_mr_on_the_deploy_branch_merges_as_is(kit_env, monkeypatch, capsys):
+    """-Mrs targeting the deploy branch itself: the head must cherry-pick a source-line commit (trailer or patch-id) and must not move; the word's pin still binds."""
+    from bossy.lib import deploy_merge as dm, util
+    from crafty.lib import process_gates as pg
+    st = {'trailer': '(cherry picked from commit aaaaaaa1)', 'cherry': '+ h1', 'sha': 'h1', 'merged': []}
+
+    def git(*a, cwd=None, **k):
+        out = {'rev-list': 'h1', 'log': st['trailer'], 'cherry': st['cherry'], 'rev-parse': 'aaaaaaa1', 'remote': 'https://h/g/java.git'}.get(a[0], '')
+        return ExeResult(1 if a[0] == 'merge-base' and st.get('off') else 0, out, '')
+
+    def invoke(verb, a=None, no_memo=False):
+        if verb == 'mr.merge':
+            st['merged'].append(a['sha'])
+            return {'state': 'merged', 'merge_commit_sha': 'abcdef12'}
+        return {'state': 'opened', 'sha': st['sha'], 'target_branch': 'prod', 'source_branch': 'pick', 'web_url': 'u', 'detailed_merge_status': 'mergeable'}
+    cfg = {'repos': [{'name': 'java', 'checkout': '/repo', 'ci': {'mrPipelines': False}, 'deploys': [{'target': 'prod', 'branch': 'prod'}]}]}
+    monkeypatch.setattr(util, 'git', git)
+    monkeypatch.setattr(dm.khost, 'invoke', invoke)
+    monkeypatch.setattr(dm.config, 'value', lambda k, d=None, *a: cfg.get(k, d))
+    monkeypatch.setattr(dm, '_host_ha', lambda repo, rc: {'repo': 'g/java', 'type': 'gitlab'})
+    monkeypatch.setattr(dm, 'decision_pin', lambda i: {'pinned': True, 'mrs': ['java!9']})
+    monkeypatch.setattr(pg, 'deploy_pin_covers', lambda wp, m: True)
+    monkeypatch.setattr(util, 'kit_cmd', lambda *a, **k: ExeResult(0, 'WORD ok', ''))
+    go = lambda **k: dm.deploy_merge(repo='/repo', to='prod', from_='main', mr=True, mrs=['java!9'], decision='d', **k)
+    assert go() == 0 and st['merged'] == ['h1']
+    st['cherry'] = ''   # no trailer on an unknown source and no equal patch: refused
+    st['trailer'] = ''
+    assert go() == 1 and st['merged'] == ['h1'] and 'no cherry-pick' in capsys.readouterr().out
+
+
 def test_manual_pipeline_stops_without_a_mergeability_wait(kit_env, monkeypatch, capsys):
     from bossy.lib import deploy_merge as dm
     calls = []

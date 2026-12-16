@@ -4,7 +4,8 @@ deploy/<env> pushed, reused per env; MR per deploy.mergeMethod, merged on green)
 Fixes over the ps1: the MR title comes from the commit subject on every path (the resume path crashed on an unset template, 2026-12-04:
 shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -ProseOk passes through to wt commit.
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
-Sections: L17-73 helpers · L76-327 merge · L330-428 mr · L431-477 resume"""
+-Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
+Sections: L18-121 helpers · L124-388 merge · L391-493 mr · L496-542 resume"""
 import datetime, glob, os.path as osp, re, time
 
 from _kit import config, host as khost, jsonio, log, markdown, paths
@@ -62,6 +63,53 @@ def _ok(r):
     return r.code == 0
 
 
+def _host_ha(repo, rc):
+    """Host project + adapter from the origin URL (else repos[].name and gitHostType)."""
+    host_repo, host_type = khost.host_project(str(rc.get('name') or ''), raw=True), khost.host_type()
+    url0 = util.git('remote', 'get-url', 'origin', cwd=repo).out.strip()
+    m = re.match(r'^(?:https?://(?:[^@/]+@)?(?P<h>[^/]+)/|[^@]+@(?P<h2>[^:]+):)(?P<p>.+?)(?:\.git)?/?$', url0)
+    if m:
+        hn = m.group('h') or m.group('h2')
+        host_repo = re.sub(r'^v3/', '', m.group('p').replace('/_git/', '/'))
+        if hn != config.conf().git_host:
+            host_type = khost.host_kind(hn)
+        if host_type == 'gitlab':
+            import os
+            os.environ['GITLAB_HOST'] = hn
+    return {'repo': host_repo, 'type': host_type}
+
+
+def _direct_mrs(ha, mrs, tb):
+    """{n: MR} when every -Mrs MR is open and targets the deploy branch tb itself (a cherry-pick MR); a mix or an unreadable MR -> {}."""
+    out = {}
+    for m in mrs:
+        n = re.search(r'!(\d+)$', util.mr_ref(m))
+        g = khost.invoke('mr.get', {**ha, 'n': n.group(1)}, no_memo=True) if n else None
+        if not g or str(g.get('target_branch')) != tb:
+            return {}
+        out[n.group(1)] = g
+    return out
+
+
+def _cherry_src(repo, head, from_, tb):
+    """('', sources) when each commit of head past origin/<tb> cherry-picks one of origin/<from_> (trailer, else patch-id; source '' when unknown), else (why, [])."""
+    revs = util.git('rev-list', '--reverse', f'origin/{tb}..{head}', cwd=repo).out.split()
+    if not revs:
+        return f'adds no commit to origin/{tb}', []
+    same = {s[1] for s in (x.split() for x in util.git('cherry', f'origin/{from_}', head, f'origin/{tb}', cwd=repo).out.splitlines()) if len(s) == 2 and s[0] == '-'}
+    srcs = []
+    for r in revs:
+        t = re.findall(r'\(cherry picked from commit ([0-9a-f]{7,40})\)', util.git('log', '-1', '--format=%B', r, cwd=repo).out)
+        x = _rev(repo, t[-1]) if t else ''
+        if x and _ok(util.git('merge-base', '--is-ancestor', x, f'origin/{from_}', cwd=repo)):
+            srcs.append(x)
+        elif r in same:
+            srcs.append('')
+        else:
+            return f'its commit {r[:8]} is no cherry-pick of an origin/{from_} commit (no "(cherry picked from commit ...)" line, no equal patch)', []
+    return '', srcs
+
+
 def _rev(repo, ref):
     return util.git('rev-parse', '-q', '--verify', f'{ref}^{{commit}}', cwd=repo).out.strip()
 
@@ -116,8 +164,27 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
             print('REFUSED deploy merge: no source branch (origin/HEAD unknown); pass -From <branch> or set repos[].target; nothing merged')
             return 1
         print(f'source branch: {from_}')
-    src, pin = f'origin/{from_}', ''
-    if commit:   # -Commit: deploy one main-line commit, never a hand-pushed pin branch (retro 2026-11-25)
+    src, pin, chk = f'origin/{from_}', '', ''
+    tb = str(dep.get('branch') or to)
+    direct, direct_ha = {}, {}   # -Mrs that target the deploy branch itself (a cherry-pick MR): merged as they are, no deploy MR
+    if mr and mrs and not dep.get('tag') and tb != from_:
+        direct_ha = _host_ha(repo, rc)
+        direct = _direct_mrs(direct_ha, mrs, tb)
+    if direct:   # every commit must be a cherry-pick of a commit on the source line (trailer or patch-id); -Commit = the MR head or its source
+        util.git('fetch', '-q', 'origin', from_, tb, cwd=repo)
+        for n, g in direct.items():
+            util.git('fetch', '-q', 'origin', str(g.get('source_branch') or ''), cwd=repo)
+            why, srcs = _cherry_src(repo, str(g.get('sha') or ''), from_, tb)
+            if why:
+                print(f'REFUSED deploy merge: !{n} targets {tb} but {why}; nothing merged')
+                return 1
+            if commit and _rev(repo, commit) not in [_rev(repo, g.get('sha') or '')] + srcs:
+                print(f'REFUSED deploy merge: -Commit {commit} is neither the head of !{n} nor a commit it cherry-picks; nothing merged')
+                return 1
+            c0 = _rev(repo, commit) if commit else ''
+            pin, chk = str(g.get('sha')), next((x for x in [srcs[-1] if srcs else '', c0] if x and _ok(util.git('merge-base', '--is-ancestor', x, f'origin/{from_}', cwd=repo))), chk)
+        print(f"direct: {', '.join('!' + n for n in direct)} target {tb} (cherry-pick of {from_}); merged as they are, no deploy MR")
+    elif commit:   # -Commit: deploy one main-line commit, never a hand-pushed pin branch (retro 2026-11-25)
         util.git('fetch', '-q', 'origin', from_, cwd=repo)
         pin = _rev(repo, commit)
         if not pin:
@@ -136,7 +203,7 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         return 1
     if wp.get('commit'):
         wc = _rev(repo, wp['commit'])
-        bad = not wc or not pin or not _ok(util.git('merge-base', '--is-ancestor', pin, wc, cwd=repo))
+        bad = not wc or not pin or not _ok(util.git('merge-base', '--is-ancestor', chk or pin, wc, cwd=repo))
         if bad:
             print(f"REFUSED deploy merge: word {decision} is pinned at {wp['commit']}{', not a commit of ' + repo if not wc else '; pass -Commit <it or an older commit>'}; nothing merged")
             return 1
@@ -157,6 +224,11 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         if not wd.startswith('WORD '):
             print(f"REFUSED deploy merge -To {w_env}: no person's deploy word to use ({' '.join(wd.split())}); nothing merged")
             return 1
+    if direct:
+        dmm = str(dep.get('mergeMethod') or config.setting('deploy.mergeMethod', 'merge'))
+        c = dict(rc=rc, ha=direct_ha, to=tb, from_=from_, dmm=dmm, dmm_text='a merge commit, squash off' if dmm == 'merge' else f'merge method {dmm}',
+                 wait_minutes=wait_minutes, heads={n: str(g.get('sha')) for n, g in direct.items()})
+        return max(_merge_on_green(c, n, g.get('web_url') or khost.invoke('mr.url', {**direct_ha, 'n': n}), None, '') for n, g in direct.items())
     if dep.get('tag'):
         return _tag(repo, dep, from_, src, to, push)
     env_name = str(dep.get('target') or to)
@@ -175,19 +247,8 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         print(f'REFUSED deploy merge: -Push would push straight to {to} (a deploy branch). It changes only through a deploy MR; re-run with -Mr (pushes {bp}{env_slug}, opens the MR ({dmm_text}), merges on a green pipeline).')
         return 1
     ha, open_ = {}, None
-    if mr:   # host project + adapter from the origin URL (else repos[].name and gitHostType)
-        host_repo, host_type = khost.host_project(str(rc.get('name') or ''), raw=True), khost.host_type()
-        url0 = util.git('remote', 'get-url', 'origin', cwd=repo).out.strip()
-        m = re.match(r'^(?:https?://(?:[^@/]+@)?(?P<h>[^/]+)/|[^@]+@(?P<h2>[^:]+):)(?P<p>.+?)(?:\.git)?/?$', url0)
-        if m:
-            hn = m.group('h') or m.group('h2')
-            host_repo = re.sub(r'^v3/', '', m.group('p').replace('/_git/', '/'))
-            if hn != config.conf().git_host:
-                host_type = khost.host_kind(hn)
-            if host_type == 'gitlab':
-                import os
-                os.environ['GITLAB_HOST'] = hn
-        ha = {'repo': host_repo, 'type': host_type}
+    if mr:
+        ha = direct_ha or _host_ha(repo, rc)
         # a re-run after a cut wait (2026-11-23 !651): the open deploy MR of this env resumes, no second branch or MR
         try:
             listed = list(khost.invoke('mr.list', {**ha, 'state': 'opened', 'target_branch': to, 'per_page': 50}, no_memo=True) or [])
@@ -391,6 +452,10 @@ def _merge_on_green(c, iid, url, made, ahead):
         late = f" after {c['wait_minutes']} min" if time.time() > end else ''
         tail = '; re-run the same command: it resumes this MR' if cs not in ('failed', 'canceled') else f' (crafty.py pipes -Mrs {url}; merge it on green)'
         print(f"deploy MR {url} pipeline {st or 'none'}{late}: not merged{tail}")
+        return 1
+    want = (c.get('heads') or {}).get(str(iid))   # a cherry-pick MR: the head checked against the source line is the head merged
+    if want and str(cur.get('sha')) != want:
+        print(f"deploy MR {url} head moved ({str(cur.get('sha'))[:8]}, checked {want[:8]}): run it again; not merged")
         return 1
     t0 = time.time()
     done = khost.invoke('mr.merge', {**ha, 'n': iid, 'method': dmm, 'sha': cur.get('sha'), 'deployMr': True}) or {}
