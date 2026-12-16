@@ -18,8 +18,8 @@ def guide_doc_spec():
     from pokey.lib.common import process_docs
     docs = process_docs()
     want = str(setting('qa.guideDoc', '') or '')
-    from _kit.config import testing_docs_off
-    want = '' if want in testing_docs_off() else want   # its docs step is off: the first required doc, else the task text
+    from _kit.steps import off_under
+    want = '' if want in off_under('steps.docs.') else want   # its docs step is off: the first required doc, else the task text
     keys = [d['key'] for d in docs]
     at = keys.index(want) if want in keys else (-1 if want else next((i for i, d in enumerate(docs) if d['required']), None))
     if at is None:   # no required doc (steps.docs.* off): the task text guides

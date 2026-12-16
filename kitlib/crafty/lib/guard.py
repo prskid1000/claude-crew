@@ -2,7 +2,7 @@
 L1117-1869). The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L25-170 helpers · L173-223 shell parse · L226-429 ps parse · L432-948 guard state · L951-970 entry"""
+Sections: L25-170 helpers · L173-223 shell parse · L226-429 ps parse · L432-949 guard state · L952-971 entry"""
 import copy, json, os, re, sys, time
 import os.path as osp
 
@@ -869,9 +869,10 @@ class _Guard(_FileRules, _CommandRules):
         ad_raw = self.rw_cmd if self.rw_cmd is not None else self.raw
         ad_cmd = strip_data(self.rw_cmd) if self.rw_cmd is not None else self.cmd
         notes = []
+        from _kit.steps import step as kit_step
         for name in sorted(rules, key=lambda k: k == 'script-faults'):
             check = (rules[name] or {}).get('check')
-            if not check:
+            if not check or kit_step(f'steps.guard.{name}', cfg=self.kc if isinstance(self.kc, dict) else {}) == 'off':   # a rule's leaf (class c rules never go off)
                 continue
             a = {'cmd': ad_cmd, 'raw': ad_raw, 'config': self.kc, 'hook': self.in_, 'rw': self.rw_cmd if self.rw_cmd is not None else self.cmd_in}
             try:

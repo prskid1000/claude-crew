@@ -1,6 +1,6 @@
 """crafty phase: the user's own steps at a phase boundary (steps.custom.<phase>.pre|post, owner 2026-12-08) and the flow version in use.
   python -X utf8 <kit>/kitlib/crafty/crafty.py phase run -Phase <code|local|review|merge> -When <pre|post> [-Dir <wt>] [-Task <id>]
-  python -X utf8 <kit>/kitlib/crafty/crafty.py phase show   # steps.buildy.flow, steps.buildy.tests and every custom step
+  python -X utf8 <kit>/kitlib/crafty/crafty.py phase show   # steps.dev.localPerson / reviewPerson, steps.dev.tests and every custom step
 Inputs: steps.custom (a list of {name, run: a command (bounded, in -Dir; env KIT_TASK, KIT_DIR; {task} {dir} filled when plain) | skill: a step the agent does, blocking}).
 Outputs: one line per step `PHASE-STEP <phase>.<when> <name> PASS|FAIL|DO <text>`, one calls-log line (event custom-step) each.
 Exit codes: 0 ok (none set too) · 1 a blocking step failed · 2 usage.
@@ -18,7 +18,8 @@ PLAIN = re.compile(r'[\w.:/\\-]*')   # a {task} / {dir} value safe as command te
 
 def steps_for(phase, when, custom=None):
     """The steps.custom list at <phase>.<when>; a bad entry -> {name, bad: why}."""
-    c = custom if custom is not None else setting('steps.custom', {}) or {}
+    from _kit.steps import step
+    c = custom if custom is not None else step('steps.custom') or {}
     got = ((c.get(phase) or {}) if isinstance(c, dict) else {}).get(when) or []
     out = []
     for i, s in enumerate(got if isinstance(got, list) else [got]):
@@ -54,7 +55,7 @@ def phase(action: Literal['run', 'show'], *, phase='', when='', dir='', task='')
     """crafty.py phase run | show."""
     if action == 'show':
         from crafty.lib.process_gates import get_step
-        print(f'flow: {get_step("steps.buildy.flow")} · tests: {get_step("steps.buildy.tests")}')
+        print(f'person steps: local {get_step("steps.dev.localPerson")}, review {get_step("steps.dev.reviewPerson")} · tests: {get_step("steps.dev.tests")}')
         for p in PHASES:
             for w in ('pre', 'post'):
                 for s in steps_for(p, w):

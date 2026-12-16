@@ -221,8 +221,8 @@ def debate(action: Literal['start', 'brief', 'put', 'ask'] = None, *, file='', r
             return 2
         own = owner or why == 'owner'
         had = [x for x in util.read_json_files(d_dir) if run and x.get('run') == run and not x.get('owner')]
-        if had and not own and not always:   # -Always: steps.buildy.debate always (tidy-24: REFUSED on a later round)
-            print(f"REFUSED debate start: run {run} had its debate ({had[0].get('id')}); 1 per run unless the owner asks (-Owner) or steps.buildy.debate is always (-Always): ask A/B with decide ask")
+        if had and not own and not always:   # -Always: steps.dev.debate always (tidy-24: REFUSED on a later round)
+            print(f"REFUSED debate start: run {run} had its debate ({had[0].get('id')}); 1 per run unless the owner asks (-Owner) or steps.dev.debate is always (-Always): ask A/B with decide ask")
             return 1
         id_ = task_items.new_name('debate', question, d_dir, 16)
         f = osp.join(d_dir, f'{id_}.json')

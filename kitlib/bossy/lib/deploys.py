@@ -6,8 +6,8 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (due tasks by name; LIVE NOT IN TEST ACT); the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L21-306 helpers · L309-686 intest · L689-774 deploy · L777-1189 plan · L1192-1253 run · L1256-1349 restart ·
-  L1352-1798 supervise"""
+Sections: L21-306 helpers · L309-686 intest · L689-774 deploy · L777-1196 plan · L1199-1260 run · L1263-1356 restart ·
+  L1359-1807 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -828,6 +828,13 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         if not mrs:
             print('usage: deploy request -Mrs <repo>!<iid>,... -Run <run> [-Note ..]')
             return 2
+        from _kit import steps
+        if not steps.step_on('steps.dev.deployRequest'):   # every route (buildy, direct verb) reads the one leaf
+            sv = steps.step('steps.dev.deployRequest', info=True)
+            print(f"deploy request: off (steps.dev.deployRequest): {sv.get('replacement') or 'a person names the MRs'}")
+            if json_:
+                print(json.dumps([{'trigger': 'off', 'mrs': []}], separators=(',', ':')))
+            return
         mrs = [util.mr_ref(m) for m in mrs]
         dv = [_c(m) for t in jsonio.read_tracking()['tasks'].values() if t and ','.join(_ls(t.get('onMerged'))) == 'closed' for m in _ls(t.get('mrs'))]
         no_dep = [m for m in mrs if _c(m) in dv]
@@ -1679,9 +1686,11 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
         opsy = [b for b in util.read_json_files(paths.kit_path('board')) if (b.get('type') == 'opsy' or str(b.get('agent') or '').startswith('opsy')) and b.get('status') != 'left'
                 and util.holder_alive(b) is not False and (not b.get('beat') or util.minutes_since(b['beat'], now) < ob)]
         lines, k = [], ''   # one intest job per round (supervise runs it detached under one job name)
-        if not opsy and age_of('at') >= util.fparam('deploy.inTestSweepMinutes'):   # every task; due ones stay due
+        from _kit import steps
+        off = opsy or not steps.step_on('steps.deploy.intestSweep')   # a live opsy, or the sweep leaf off: opsy's own inTest move only
+        if not off and age_of('at') >= util.fparam('deploy.inTestSweepMinutes'):   # every task; due ones stay due
             k, a = 'at', []
-        elif not opsy and due and age_of('dueAt') >= util.fparam('deploy.inTestRetryMinutes'):   # by name: the sweep's cursor may hold them as checked
+        elif not off and due and age_of('dueAt') >= util.fparam('deploy.inTestRetryMinutes'):   # by name: the sweep's cursor may hold them as checked
             k, a = 'dueAt', ['-Task', ','.join(due)]
         if k:
             swj[k] = stamp()

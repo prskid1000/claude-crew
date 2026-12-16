@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-136 helpers · L139-222 ask · L225-268 list · L271-339 answer · L342-365 wait · L368-525 record · L528-656 check ·
-  L659-709 verb"""
+Sections: L22-136 helpers · L139-222 ask · L225-268 list · L271-339 answer · L342-365 wait · L368-525 record · L528-657 check ·
+  L660-710 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -374,7 +374,7 @@ def _rule_fill(a):
     r = next((x for x in outcomes.read_standing_rules() if x.get('id') == rid and x.get('status') == 'approved' and (not x.get('person') or str(x['person']) == me)), None)
     q = a['question'] or f'Waive the local test proof of this area (standing rule {rid})?'
     if not r or g != 'proof' or not a['item'] or rid not in outcomes.local_waiver_rules() or outcomes.rule_sensitive(g, q):
-        return (f'REFUSED decide record: -Rule {rid} needs -Item, gate proof, an approved rule of yours (decide rules) that steps.buildy.localWaiverRule names '
+        return (f'REFUSED decide record: -Rule {rid} needs -Item, gate proof, an approved rule of yours (decide rules) that steps.dev.localWaiverRule names '
                 '(unset: an auto rule that waives the local proof), and a question with no deploy / prod / data / customer word')
     a.update(gate=g, question=q, answer=str(r.get('text') or r.get('answer') or r.get('question')), source='rule', by=f'standing rule {rid}')
     return ''
@@ -510,7 +510,7 @@ def _rule_id_word(d, a):
         return '', ''
     if 'proof' not in gates or not items or rid not in outcomes.local_waiver_rules():
         return '', (f'standing rule {rid} is a word only for gate proof with -Item, and only an approved local-waiver rule '
-                    f'(steps.buildy.localWaiverRule; unset: {",".join(outcomes.local_waiver_rules()) or "none"})')
+                    f'(steps.dev.localWaiverRule; unset: {",".join(outcomes.local_waiver_rules()) or "none"})')
     by = f'standing rule {rid}'
     since = util.now().timestamp() - a['max_hours'] * 3600
     old = [o for o in reversed(_all(d)) if o.get('status') == 'answered' and o.get('by') == by and o.get('gate') == 'proof' and util.has(o.get('item'), items)
@@ -589,10 +589,11 @@ def _check(d, a, crew):
     tgs = config.setting('deploy.triggers', None) if not i and 'deploy' in gates else None
     rps = list(dict.fromkeys(str(m).split('!')[0].split('/')[-1] for m in want_mrs))
 
-    def auto(k):   # deploy.triggers {<env | repo>: auto}; a repo: every target it deploys to (config.deploy_trigger folds the repo key in)
+    def auto(k):   # deploy.triggers {<env | repo>: auto}; a repo: every target it deploys to; production only under its own key (deploys.auto_word)
+        from bossy.lib import deploys
         tg = [dp.get('target') for r in (config.value('repos', []) or []) if isinstance(r, dict) and r.get('name') == k
               for dp in (r.get('deploys') or []) if isinstance(dp, dict) and dp.get('target')]
-        return all(config.deploy_trigger(t) == 'auto' for t in tg) if tg else config.deploy_trigger(k) == 'auto'
+        return all(deploys.auto_word(t) for t in tg) if tg else deploys.auto_word(k)
     all_auto = isinstance(tgs, dict) and bool(tgs) and bool(items or rps) and not [k for k in items + rps if not auto(k)]
     held = False
     for dd in [r for r in answered if ok(r)]:

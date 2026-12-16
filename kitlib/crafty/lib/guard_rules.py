@@ -487,7 +487,7 @@ class _CommandRules:
         raw, cmd = self.raw, self.cmd
         from crafty.lib import process_gates
         held = process_gates.mr_only()
-        mr_only = ('kit guard: MR only (kit.local.json steps.buildy.merge: mr-only): agents raise MRs and never merge them (CLI, REST or KIT_NO_TASK); leave the task '
+        mr_only = ('kit guard: MR only (kit.local.json steps.dev.merge: mr-only): agents raise MRs and never merge them (CLI, REST or KIT_NO_TASK); leave the task '
                    'at review with the MR link commented, a person reviews and merges it (bossy.py track run then promotes the task).')
         # a REST merge (glab / gh api, curl) is a merge too; other HTTP clients are a known gap
         rm = re.search(r'''(?im)(?:^|[;&|({]|\$\()\s*(?:&\s*)?(?:\w+=\S*\s+)*(?:\S*[\\/])?(?:glab|gh|curl)(?:\.exe)?\s[^|;\n]*?(?:projects/(?P<p>[^/\s'"]+)/merge_requests|'''

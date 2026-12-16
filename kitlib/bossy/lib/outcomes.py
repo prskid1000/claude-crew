@@ -7,9 +7,9 @@ set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1368 rules · L1371-1410 retro due ·
-  L1413-2057 learny · L2060-2201 the issue ledger · L2204-2234 collisions · L2237-2329 decisions · L2332-2506 run end ·
-  L2509-3033 decision loops · L3036-3142 params · L3145-3247 ci tasks · L3250-3314 planned · L3317-3362 qa
+Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1369 rules · L1372-1411 retro due ·
+  L1414-2058 learny · L2061-2202 the issue ledger · L2205-2235 collisions · L2238-2330 decisions · L2333-2507 run end ·
+  L2510-3034 decision loops · L3037-3143 params · L3146-3248 ci tasks · L3251-3315 planned · L3318-3363 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1048,9 +1048,10 @@ LOCAL_WAIVER_RX = r'(?i)\bwaive\b.*\blocal\b|\blocal\b.*\bwaive\b|review-only'  
 
 
 def local_waiver_rules():
-    """Standing rule ids that waive a local proof: steps.buildy.localWaiverRule (an id or comma list), else your approved auto rules whose
+    """Standing rule ids that waive a local proof: steps.dev.localWaiverRule (an id or comma list), else your approved auto rules whose
     question or answer waives the local proof, with no deploy / prod / data / customer word (2026-12-09: the key was unset, website items held)."""
-    named = [x.strip() for x in re.split(r'[,\s]+', _s(config.setting('steps.buildy.localWaiverRule', '') or '')) if x.strip()]
+    from _kit import steps
+    named = [x.strip() for x in re.split(r'[,\s]+', _s(steps.step('steps.dev.localWaiverRule') or '')) if x.strip()]
     if named:
         return named
     from bossy.lib import deploys

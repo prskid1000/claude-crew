@@ -24,7 +24,7 @@ machine; --level kit refuses an org term. A kit note saved on the live clone wai
 /learny folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
 term, secret, a rule or decision not from the owner: bossy.py decide ask); a SAVED text a retired note held adds REGRESSION <id> (kitty step 7).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L33-160 cli · L163-241 lint
+Sections: L33-164 cli · L167-245 lint
 """
 import os
 import os.path as osp
@@ -79,6 +79,10 @@ def cmd_note(a):
         if (s('--event') or 'start') != 'start' or not (roles or outside):   # start is the default event
             print('note inject [--event start] --role <a,b> [--phase <p>] [--project <repos>] · outside the kit workspace: no --role', file=sys.stderr)
             return 2
+        from _kit.steps import step_on
+        if not step_on('steps.notes.inject'):   # off: agents start with no notes (save, retire and path notes still run)
+            print('note inject: steps.notes.inject off: no notes', file=sys.stderr)
+            return 0
         over = plugin('modes').run_over(s('--run')) if s('--run') else None   # a workflow agent: the run's pinned settings
         if s('--run') and over is None:
             print(f'note inject --run {s("--run")}: no launch record with pinned settings, live settings apply', file=sys.stderr)

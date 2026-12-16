@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-53 helpers · L56-123 refs · L126-1035 track · L1038-1082 rebuild · L1085-1099 verb"""
+Sections: L16-53 helpers · L56-123 refs · L126-1036 track · L1039-1083 rebuild · L1086-1100 verb"""
 import contextlib, datetime, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -933,7 +933,8 @@ class _Track:
         from bossy.lib import outcomes
         ci = outcomes.ci_task(tk)
         from crafty.lib import process_gates
-        if 'promoted' in todo and not ci and config.conf().tracker_type != 'none':
+        from _kit import steps
+        if 'promoted' in todo and not ci and config.conf().tracker_type != 'none' and steps.step_on('steps.tracker.promoted'):   # off: no promote, no doc gate; the move SKIPS and the task is done
             pg = process_gates.process_gate('promote', {'task': tk}) or {}
             if not pg.get('ok') and pg.get('how') == 'builtin:testingDocs' and process_gates.task_doc_link(tk) is False:
                 from bossy.lib import task_rollup

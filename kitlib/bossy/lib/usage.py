@@ -8,7 +8,7 @@ Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usag
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
 Sections: L23-138 helpers · L141-428 usage · L431-628 runs · L631-1065 pass · L1068-1368 page · L1371-2016 context ·
   L2019-2246 context flags · L2249-2399 waste · L2402-2558 split · L2561-2752 budget · L2755-2858 handoffs · L2861-2904 limits ·
-  L2907-3020 workflow config · L3023-3033 dead runs · L3036-3161 reset
+  L2907-3027 workflow config · L3030-3040 dead runs · L3043-3168 reset
 """
 import contextlib, datetime, glob, hashlib, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -2945,19 +2945,25 @@ def add_launch_override(file, leaf=''):
     return f"MODEL OVERRIDE {ov['model']}: config (tiers, models) written as the last key of {file} (fnv {paths.fnv(new)}): launch with the file's args"
 
 
+LEGACY_ARGS = {'verify': ('steps.test.verify',), 'learn': ('steps.dev.learn', 'steps.test.learn'), 'envFixCycles': ('ask.envFixCycles',)}   # launch arg -> its leaf keys
+
+
 def workflow_steps(run_args, leaf):
-    """Resolve workflow step overrides and refusals via `kitbag.step`."""
-    bd = osp.join(paths.KITLIB, 'bossy')
-    if bd not in sys.path:
-        sys.path.append(bd)
-    import kitbag
-    reg = kitbag.steps_registry()
-    ly = dict(kitbag.config_layers(kitbag.KIT_DIR))
-    info = lambda k, run: kitbag.step_resolve(k, reg, ly['machine'], {'kind': None, 'repos': [], 'run': run, 'org': ly['org'], 'user': ly['user']})   # Get-KitStep -Info
+    """CONFIG steps of a workflow: {_: key -> value, by: agent id -> its differing values, refused: [why]} (_kit/steps.py; workflows: stepOn)."""
+    from _kit import steps
+    reg = steps.registry()
+    info = lambda k, run: steps.step(k, run=run, info=True)
     wf = re.sub(r'\.js$', '', leaf)
-    keys = [k for k, v in reg.items() if not k.startswith('_') and (k.startswith(f'steps.{wf}.') or k.startswith('ask.') or k.startswith('testing.') or (leaf and f'workflows/{leaf}' in _l((v or {}).get('reads') if isinstance(v, dict) else None)))]
+    fam = {'buildy': 'steps.dev.', 'testy': 'steps.test.', 'learny': 'steps.learn.', 'tidy': 'steps.learn.'}.get(wf, f'steps.{wf}.')   # the flow's leaves (gates and precheck codes: scripts read them)
+    keys = [k for k, v in reg.items() if not k.startswith(('_', 'steps.dev.gate.', 'steps.dev.precheck.')) and (k.startswith(fam) or k.startswith('ask.') or k.startswith('testing.')
+                                                                                                     or (leaf and f'workflows/{leaf}' in _l((v or {}).get('reads') if isinstance(v, dict) else None)))]
     ra = run_args or {}
-    run = {'steps': ra.get('steps'), 'stepsDecision': ra.get('stepsDecision')}
+    pins = dict(ra.get('steps') or {})
+    for arg, ks in LEGACY_ARGS.items():   # a legacy launch arg is a run pin: class b still needs args.stepsDecision (refused, listed)
+        if ra.get(arg) is not None:
+            for k in ks:
+                pins.setdefault(k, {True: 'on', False: 'off'}.get(ra[arg], ra[arg]) if isinstance(ra[arg], bool) else ra[arg])
+    run = {'steps': pins or None, 'stepsDecision': ra.get('stepsDecision')}
     base, by, ref = {}, {}, []
     for k in keys:
         i = info(k, run)
@@ -2970,7 +2976,7 @@ def workflow_steps(run_args, leaf):
         rs = [n for n in rn if re.search(rf'(^|[\s/\\:]){re.escape(n)}([\s/\\:!]|$)', hay)]
         d = {}
         for k in keys:
-            v = kitbag.step(k, kind=str(ag.get('kind') or ''), repos=rs, run=run)
+            v = steps.step(k, str(ag.get('kind') or ''), rs, run)
             if _dump(v) != _dump(base[k]):
                 d[k] = v
         if d:
@@ -3004,7 +3010,7 @@ def workflow_config(run_args, leaf=''):
             if isinstance(md[k], str) and md[k] and md[k] not in ('fast', 'balanced', 'strong', 'inherit') and not k.endswith('Effort'):
                 md[k] = ov['model']
     pd = _ext('crafty.lib.process_gates:process_docs')
-    wc = {'models': md, 'tiers': tiers(), 'roles': roles, 'local': local, 'serial': serial, 'humanDoc': bool([d for d in (pd() if pd else []) if d.get('key') == 'testing-doc']), 'docsOff': list(config.testing_docs_off()),
+    wc = {'models': md, 'tiers': tiers(), 'roles': roles, 'local': local, 'serial': serial, 'humanDoc': bool([d for d in (pd() if pd else []) if d.get('key') == 'testing-doc']),
           'qaLanes': plain(config.setting('qa.lanes', None)), 'intermittentRx': str(config.setting('qa.intermittentRx', '') or ''), 'relaunchTries': _i(param('workflows.relaunchTries', 2))}
     if ro:
         wc['runOn'] = ro
@@ -3013,8 +3019,9 @@ def workflow_config(run_args, leaf=''):
         lw = _ext('bossy.lib.outcomes:local_waiver_rules')() if leaf == 'buildy.js' else []
         if lw:
             wc['localWaiverRule'] = lw[0]   # a standing rule id (the key, else the owner's approved auto local-waiver rule; no steps.registry mode)
-    mo = _ext('crafty.lib.process_gates:mr_only')
-    hm = True if (mo and mo()) else config.setting('holdMerge', None)
+    mh, raw = _ext('crafty.lib.process_gates:merge_held'), config.setting('holdMerge', None)   # the one hold check; the workflow only looks names up
+    names = {str(n).lower() for r in _l(config.setting('repos', [])) if isinstance(r, dict) for n in _l(r.get('name')) + _l(r.get('aliases')) if n} | {str(x).lower() for x in _l(raw) if isinstance(x, str)}
+    hm = (True if mh('\0') else sorted(n for n in names if mh(n))) if mh else raw
     if hm:
         wc['holdMerge'] = hm
     return wc

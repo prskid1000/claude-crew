@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-369 rules · L372-557 diff checks · L560-799 context · L802-874 verb · L877-1076 selftest · L1079-1198 areas"""
+Sections: L38-369 rules · L372-557 diff checks · L560-804 context · L807-879 verb · L882-1081 selftest · L1084-1203 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -514,7 +514,7 @@ def diff_facts(gdir, base, head, repo='', lint=True):
     if own.get('secrets') != []:   # [] = the hook scans every file: no kit scan
         gl, c['secretErr'] = timed('secrets', gitleaks, gdir, f'{base}..{head}', staged)
         c['secretHits'] = [h for h in (gl if gl is not None else secret_hits(diff)) if not covered(own, 'secrets', h[0])]
-    if lint and not staged and DT.step('steps.policy.precheck.LINT', DT.CFG) != 'off':   # lint=False: a report-only scan of an older diff (finish: 179 s run, learny-9)
+    if lint and not staged and DT.step('steps.dev.precheck.LINT', DT.CFG) != 'off':   # lint=False: a report-only scan of an older diff (finish: 179 s run, learny-9)
         c['lintHits'], c['lintErr'] = timed('lint', lint_facts, gdir, base, head, own)
     return c
 
@@ -617,6 +617,11 @@ def loop_facts(tid):
     return ok, ev, str((getattr(DT.local_pass, 'last', None) or {}).get('head') or '')
 
 
+def code_key(code):
+    """A precheck code's one leaf: LOOP -> steps.dev.local, PROOF -> steps.dev.proof, else steps.dev.precheck.<CODE>."""
+    return {'LOOP': 'steps.dev.local', 'PROOF': 'steps.dev.proof'}.get(code, f'steps.dev.precheck.{code}')
+
+
 def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
     """Collect MR, git diff, lint, and prose context dict consumed by precheck rule functions."""
     prose = _std()
@@ -627,7 +632,7 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
          'repo': ref.split('!')[0] if '!' in ref else '', 'sections': list(DT.MR_SECTIONS), 'sectionGaps': DT.doc_section_gaps('mr-body', text), 'docs': docs, 'taskLink': DT.task_link(),
          'prose': {k: f for k, f in (('mr-title', prose('mr-title', title)), ('mr-body', prose('mr-body', text))) if f},
          'requiredLines': [str(x) for x in DT.cfg('mr.requiredLines', None) or [] if str(x).strip()]}
-    if gdir and base and head and DT.step('steps.policy.precheck.BEHIND', DT.CFG) != 'off':
+    if gdir and base and head and DT.step('steps.dev.precheck.BEHIND', DT.CFG) != 'off':
         n = git(gdir, 'rev-list', '--count', f'{head}..{base}').strip()
         c['behind'], (c['conflicts'], err) = int(n) if n.isdigit() else 0, timed('behind', merge_conflicts, gdir, base, head)
         c['behindErr'] = '; '.join(x for x in ('' if n.isdigit() else f'git rev-list {head}..{base} unread', err) if x)
@@ -675,13 +680,13 @@ def merge_loop_gap(m, proj, iid, worktree):
     """devtools.py merge: NOT_MERGED text when BODY-LINES (every MR) or the LOOP rule refuses it; LOOP: '' when no task, it passes or --override (logged)."""
     body = str(m.get('description') or m.get('body') or '').replace('\r\n', '\n')   # an MR merged without its required line; its body was fixed nowhere after (2026-12-09)
     bl = r_body_lines({'body': body, 'requiredLines': [str(x) for x in DT.cfg('mr.requiredLines', None) or [] if str(x).strip()]})
-    if bl and DT.step('steps.policy.precheck.BODY-LINES', DT.CFG) == 'block':
+    if bl and DT.step('steps.dev.precheck.BODY-LINES', DT.CFG) == 'block':
         return f'!{iid}: precheck BODY-LINES: {bl[0][1]} -> {bl[0][2]} (devtools.py mr), merge again; a merged MR body is not fixed later\nNOT_MERGED'
     if str(DT.NO_DOCS).lower().startswith('dev-env'):   # the claim that passed the docs gate is checked here, never taken on word (no override)
         tgt, ok = f'origin/{m.get("target_branch") or "main"}', bool(worktree and os.path.isdir(worktree))
         if bad := r_defaults({'kind': 'dev-env', 'diff': diff_u0(worktree, f'{tgt}...{m.get("sha") or "HEAD"}') if ok else ''}):
             return f'!{iid}: precheck DEFAULTS: {bad[0][1]} -> {bad[0][2]}\nNOT_MERGED'
-    tid, pol = DT._mr_task(m, proj, iid), DT.step('steps.policy.precheck.LOOP', DT.CFG)   # off: no loop gate here either (precheck's own run skips it)
+    tid, pol = DT._mr_task(m, proj, iid), DT.step('steps.dev.local', DT.CFG)   # off: no loop gate here either (precheck's own run skips it)
     gaps = loop_gap(tid, worktree if worktree and os.path.isdir(worktree) else '', f'origin/{m.get("target_branch") or "main"}', m.get('sha') or '') if tid and pol != 'off' else []
     if gaps and pol == 'warn':
         print(f'WARNING !{iid}: precheck LOOP (warn): {gaps[0][1]}')
@@ -755,7 +760,7 @@ def finish_lint_gap(tid):
         old = [x for x in r_secret(fc) if x not in r_secret(c)]
         if old:
             print(f'[finish] {tid}: {len(old)} SECRET finding(s) in paired MRs already merged (base {mb[:8]}), not blocking: {old[0][1][:200]}', file=sys.stderr)
-    bad =[x for x in r_secret(c) + r_id_comment(c) + r_lint(c) if DT.step(f'steps.policy.precheck.{x[0]}', DT.CFG) == 'block']
+    bad =[x for x in r_secret(c) + r_id_comment(c) + r_lint(c) if DT.step(code_key(x[0]), DT.CFG) == 'block']
     return '; '.join(f'precheck {code}: {p} -> {fix}' for code, p, fix in bad)
 
 
@@ -815,10 +820,10 @@ def precheck_cmd(argv):
         if not opt('--dir'):
             print('precheck --staged needs --dir <wt>', file=sys.stderr)
             return 2
-        bad = [x for x in staged_cmd(opt('--dir')) if DT.step(f'steps.policy.precheck.{x[0]}', DT.CFG) != 'off']
+        bad = [x for x in staged_cmd(opt('--dir')) if DT.step(code_key(x[0]), DT.CFG) != 'off']
         for code, p, fix in bad:
             print(f'PRECHECK staged {code}: {p} -> {fix}')
-        return 1 if any(DT.step(f'steps.policy.precheck.{x[0]}', DT.CFG) == 'block' for x in bad) else 0
+        return 1 if any(DT.step(code_key(x[0]), DT.CFG) == 'block' for x in bad) else 0
     DT.SCOPE_OK = opt('--scope-ok') or DT.SCOPE_OK   # a person's scope word (decide record -Gate scope)
     DT.SCOPE = opt('--scope') or DT.SCOPE   # the area globs (the brief's agents[].paths): a branch with no lease or scope log was 'no area'
     tid = next((a for a in argv if not a.startswith('-') and a not in vals), '')
@@ -858,8 +863,8 @@ def precheck_cmd(argv):
             c.update(kind=kind, diff=diff_u0(gdir, f'{base}...{head}') if gdir and base and head else '')
         if gdir and base and head and not c.get('globs') and '--json' not in argv:   # a silent SCOPE read as in-area (lessons 2026-12-05/06)
             print(f'SCOPE: no area for {ref or branch} (no --scope, wt lease -Scope, scope log or wave brief paths for {branch or "its branch"})')
-        for code, problem, fix in run_rules(c):   # steps.policy.precheck.<CODE>: block | warn (printed, not counted) | off
-            if (pol := DT.step(f'steps.policy.precheck.{code}', DT.CFG)) != 'off':
+        for code, problem, fix in run_rules(c):   # steps.dev.precheck.<CODE>: block | warn (printed, not counted) | off
+            if (pol := DT.step(code_key(code), DT.CFG)) != 'off':
                 (warned if pol == 'warn' else found).append({'mr': ref, 'code': code, 'problem': problem, 'fix': fix})
     if '--json' in argv:
         print(json.dumps(found, indent=1, ensure_ascii=False))
@@ -1000,15 +1005,15 @@ def selftest():
     try:
         DT.cfg = lambda k, df=None: None if k == 'mr.requiredLines' else cf(k, df)   # an org's required lines: no BODY-LINES on these bodiless MRs
         DT._mr_task, g['loop_facts'] = (lambda *a: 'T1'), (lambda t: (None, '', ''))
-        pol = {'steps.policy.precheck.LOOP': 'block'}   # the person's own layers never steer these cases
+        pol = {'steps.dev.local': 'block'}   # the person's own layers never steer these cases
         DT.step = lambda k, c=None: pol.get(k) or st0(k, c)
         none = merge_loop_gap({'sha': 'abc'}, 'g/r', '7', '')
-        pol['steps.policy.precheck.LOOP'] = 'off'
+        pol['steps.dev.local'] = 'off'
         loff = merge_loop_gap({'sha': 'abc'}, 'g/r', '7', '')
-        pol['steps.policy.precheck.LOOP'] = 'warn'
+        pol['steps.dev.local'] = 'warn'
         with contextlib.redirect_stdout(io.StringIO()) as o:
             lwarn = merge_loop_gap({'sha': 'abc'}, 'g/r', '7', '')
-        pol['steps.policy.precheck.LOOP'] = 'block'
+        pol['steps.dev.local'] = 'block'
         ex('merge: LOOP off merges with no loop, warn prints and merges (every route reads the policy)', loff == '' and lwarn == '' and 'LOOP (warn)' in o.getvalue())
         g['loop_facts'] = lambda t: (True, 'PASS owner word: ship', 'old1234')
         own = merge_loop_gap({'sha': 'abc'}, 'g/r', '7', '')

@@ -1,4 +1,4 @@
-"""decide record -Rule (bossy/lib/decide.py): the standing rule named in steps.buildy.localWaiverRule (unset: an approved auto rule that
+"""decide record -Rule (bossy/lib/decide.py): the standing rule named in steps.dev.localWaiverRule (unset: an approved auto rule that
 waives the local proof) is the owner's word of a proof gate,
 so /buildy can waive a devy's missing local proof. Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-rule-word. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime
@@ -141,8 +141,8 @@ CASES = [   # (case, held, the decide calls in order)
     ({'lt': NONE, 'words': {'ok': ['dec-found-1'], 'found': 'dec-found-1', 'q': 'merged with the bug-repro gate overridden'}}, True, ['decide check -Gate proof']),
     ({'lt': NONE, 'CFG': {'localWaiverRule': 'rule-x'}, 'words': {'ok': []}}, True, ['decide check -Gate proof', 'decide record -Rule rule-x']),
     ({'lt': NONE, 'ag': {'kind': 'doc'}, 'words': {'ok': []}}, False, []),
-    ({'lt': NONE, 'CFG': {'steps': {'steps.policy.precheck.LOOP': 'off'}}, 'words': {'ok': []}}, False, []),   # no local loop asked for
-    ({'lt': NONE, 'CFG': {'steps': {'steps.policy.precheck.LOOP': 'warn'}}, 'words': {'ok': []}}, False, []),   # warn: as the Python gates
+    ({'lt': NONE, 'CFG': {'steps': {'steps.dev.local': 'off'}}, 'words': {'ok': []}}, False, []),   # no local loop asked for
+    ({'lt': NONE, 'CFG': {'steps': {'steps.dev.local': 'warn'}}, 'words': {'ok': []}}, False, []),   # warn: as the Python gates
 ]
 
 
@@ -337,6 +337,8 @@ def test_target_trigger_key_auto_and_its_holds(kit_env, kit_conf, capsys):
     decide('record', gate='deploy', item='solo', question='Deploy solo?', answer='hold', source='chat', by='owner', no_publish=True)
     capsys.readouterr()
     assert decide('check', gate='deploy', item='solo') == 1 and 'WORD config' not in capsys.readouterr().out
+    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto'}}, 'repos': [{'name': 'svc', 'deploys': [{'target': 'svc-p', 'production': True}]}]})
+    assert decide('check', gate='deploy', mrs=['g/svc!7']) == 1   # a repo key never covers production (supervise auto_word: same rule)
 
 
 def test_deploy_holds_register_a_wait_and_a_hold_word(kit_env, kit_conf, capsys):

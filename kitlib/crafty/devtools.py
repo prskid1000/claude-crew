@@ -29,8 +29,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L49-92 config · L94-179 run · L182-374 tracker · L377-680 process · L683-753 git host · L756-875 scope · L878-1125 MR ·
-  L1128-1483 merge · L1487-1725 docs · L1728-2079 publish · L2082-2518 testing-doc quality (owner 2026-12-10) ·
+Sections: L49-92 config · L94-179 run · L182-374 tracker · L377-683 process · L686-756 git host · L759-878 scope · L881-1130 MR ·
+  L1133-1483 merge · L1487-1725 docs · L1728-2079 publish · L2082-2518 testing-doc quality (owner 2026-12-10) ·
   L2521-2787 artefact verbs · L2790-2802 plugins · L2805-3148 selftest · L3151-3289 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
@@ -43,7 +43,7 @@ KIT_DIR = os.path.dirname(os.path.dirname(KIT))   # the kit (.claude)
 os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # probes never rewrite the index
 sys.path.insert(0, os.path.join(KIT_DIR, 'kitlib', 'bossy'))
 from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, owner_active, step, plugin, resolve_config, config_layers, run as kit_run, param_obs   # shared
-from _kit.config import testing_docs_off   # noqa: E402  (kitbag put kitlib on the path)
+from _kit.steps import off_under, step_on   # noqa: E402  (kitbag put kitlib on the path)
 
 
 # ---- config: the settings layers (a kit worktree reads the main clone's), report adapters, plugin verbs
@@ -377,7 +377,7 @@ def set_status(tid, status):
 # ---- process: gates + testing docs (crafty lib/process_gates.py is the twin; configuration.md process)
 def docs():
     """process.docs (an empty list = none), else vocab.json docs, minus those a docs step switch turns off (steps.docs.*) -> [{key, label, mrLabel, linkRx, headerRx, required}]."""
-    pc, off = CFG.get('process') if isinstance(CFG.get('process'), dict) else {}, testing_docs_off(CFG)
+    pc, off = CFG.get('process') if isinstance(CFG.get('process'), dict) else {}, off_under('steps.docs.', cfg=CFG)
     out = []
     for d in (pc['docs'] if 'docs' in pc else VOCAB.get('docs')) or []:
         if isinstance(d, dict) and d.get('key') and d.get('label') and d['key'] not in off:
@@ -406,27 +406,33 @@ def _label_alts():
 
 
 def gate_how(gate):
-    """steps.policy.gates.<gate>: '' (unset: pass) | builtin:<name> | a command line."""
+    """steps.policy.gates.<gate>: '' (unset: pass) | builtin:<name> | a command line; an inline builtin writes its doc lines
+    whatever steps.dev.gate.<gate> says: gate_fail decides whether a gap refuses."""
     return str(cfg(f'steps.policy.gates.{gate}', '') or '').strip()
-
-
-def doc_gate(gate):
-    """Whether an inline builtin:testingDocs gap refuses at gate (merge, mrBody): '' (gate not builtin, steps.policy.<gate> off, or
-    every doc step off: steps.docs.*) | 'block' | 'warn'; the doc lines are written either way; process_gate() does finish and promote."""
-    if gate_how(gate) != 'builtin:testingDocs' or not need_docs():
-        return ''
-    pol = str(step(f'steps.policy.{gate}', CFG) or 'block')
-    return '' if pol == 'off' else pol
 
 
 BUILTIN_GATES = {}   # adapter kind process-gate: builtin name -> {gate: fn(payload) -> (ok, why)}
 
 
+def gate_mode(gate):
+    """steps.dev.gate.<gate>: block | warn | off (the shared step resolver over this run's CFG); a builtin run inline asks it too."""
+    pol = step(f'steps.dev.gate.{gate}', CFG)
+    return pol if pol in ('block', 'warn') else 'off'
+
+
+def gate_fail(gate, why):
+    """A failed inline gate: block -> why (the caller refuses), warn -> '' after a WARNING line, off -> ''."""
+    if gate_mode(gate) == 'warn':
+        print(f'WARNING (steps.dev.gate.{gate} warn): {why}', file=sys.stderr)
+        return ''
+    return why if gate_mode(gate) == 'block' else ''
+
+
 def process_gate(gate, payload):
-    """Evaluate process gate gate against payload -> (ok, why, how) under steps.policy.<gate> (block | warn | off)."""
-    pol = step(f'steps.policy.{gate}', CFG)
-    ok, why, how = (True, f'steps.policy.{gate} off', 'off') if pol == 'off' else _gate_run(gate, payload)
-    return (True, f'WARN (steps.policy.{gate} warn): {why}', how) if not ok and pol == 'warn' else (ok, why, how)
+    """Evaluate process gate gate against payload -> (ok, why, how) under steps.dev.gate.<gate> (block | warn | off)."""
+    pol = gate_mode(gate)
+    ok, why, how = (True, f'steps.dev.gate.{gate} off', 'off') if pol == 'off' else _gate_run(gate, payload)
+    return (True, f'WARN (steps.dev.gate.{gate} warn): {why}', how) if not ok and pol == 'warn' else (ok, why, how)
 
 
 def _gate_run(gate, payload):
@@ -510,9 +516,9 @@ def _finish_strict(p):
     url_key = lambda u, kind: (_pub_key_of(u) if u and not os.path.isfile(u) else '') or f'{tid}:{kind}'   # a parent's doc (area subtask): its own rounds
     ak, hk = url_key(ai, 'testing-ai'), url_key(guide, 'testing-doc')
     rounds = _pub_read(ak).get('rounds') or []
-    if not ai and 'testing-ai' in testing_docs_off(CFG):   # AI doc off: the doc given, else the task's latest rendered one, never a stale published round
+    if not ai and 'testing-ai' in off_under('steps.docs.', cfg=CFG):   # AI doc off: the doc given, else the task's latest rendered one, never a stale published round
         ai = next((f for f in (p.get('ai_src'), os.path.join(kit_path('docs'), re.sub(r'[^\w.-]+', '_', f'{tid}-ai') + '.md')) if f and os.path.isfile(f)), None)
-    ai_md = rd(ai) if os.path.isfile(ai or '') else ((rounds or [{}])[-1].get('body') or '' if ai or 'testing-ai' not in testing_docs_off(CFG) else '')
+    ai_md = rd(ai) if os.path.isfile(ai or '') else ((rounds or [{}])[-1].get('body') or '' if ai or 'testing-ai' not in off_under('steps.docs.', cfg=CFG) else '')
     own = rounds[:-1] if rounds and rounds[-1].get('body') == ai_md else rounds   # the newest round, already published, is the caller's
     gaps = case_gaps(ai_md, rd(guide) if os.path.isfile(guide or '') else None, own_part(t.get('description') or '', t.get('name') or ''), [r['body'] for r in own],
                      f'finish {tid}', [r['body'] for r in _pub_read(hk).get('rounds') or []], tid,
@@ -593,7 +599,7 @@ def finish(tid, guide, status='review', ai=None, ai_src=None):
     if why := view_failed(tid, t):   # was a silent skip of the links block
         raise SystemExit(f'finish {tid}: {why}; check tracker auth (crafty.py tracker view {tid}; never log in headlessly), then finish again. Nothing was written.')
     ai, guide, ts = area_docs(tid, t, ts, ai, guide)   # '-' stays none: an area subtask's '-' takes no parent doc
-    off = testing_docs_off(CFG)   # a stale or parent doc of a kind its docs step switch turns off: never gated, published or linked
+    off = off_under('steps.docs.', cfg=CFG)   # a stale or parent doc of a kind its docs step switch turns off: never gated, published or linked
     ai, guide = (None if 'testing-ai' in off else ai), (None if 'testing-doc' in off else guide)
     guide = None if guide in (None, '', '-') else guide
     ai, guide = _newest_doc(tid, 'testing-ai', 'ai', ai), _newest_doc(tid, 'testing-doc', 'human', guide)
@@ -634,8 +640,7 @@ def finish(tid, guide, status='review', ai=None, ai_src=None):
         print(f'[finish] {o["id"]}: {tid}\'s testing doc links (fixed by the same MRs)', file=sys.stderr)
     link_mrs(tid)   # after the describe above: the MR line joins the doc lines
     mst, read_ok = [], True
-    if gate_how('mrBody') == 'builtin:testingDocs' and need_docs():   # lines always written; steps.policy.mrBody: whether a gap refuses
-        dg = doc_gate('mrBody')
+    if gate_how('mrBody') == 'builtin:testingDocs' and need_docs():   # lines always written; steps.dev.gate.mrBody: whether a gap refuses
         try:   # after the tracker writes: a host error must not fail finish
             for ref in refresh_mr_docs(tid, states=mst):
                 print(f'[finish] {ref}: testing doc lines written', file=sys.stderr)
@@ -646,11 +651,9 @@ def finish(tid, guide, status='review', ai=None, ai_src=None):
             print(f'[finish] MR {ref} ({st}): tester guide {"linked" if ok else "MISSING"}', file=sys.stderr)
         if read_ok and not mst:
             print(f'[finish] {tid}: no MR tracked (bossy.py track add -Task {tid} -Mrs <repo>!<n> before merge)', file=sys.stderr)
-        if (miss := [ref for ref, st, ok in mst if not ok and st == 'opened']) and dg != 'block':
-            print(f'[finish] WARN (steps.policy.mrBody {dg or "off"}): open MR(s) {", ".join(miss)} have no tester guide line', file=sys.stderr)
-        elif miss:
-            raise SystemExit(f'finish {tid}: open MR(s) {", ".join(miss)} have no tester guide line after the update (a doc not published, or the host refused it): add the testing doc'
-                             f' lines (devtools.py mr), then finish again. The docs are written; the status was not moved.')
+        if (miss := [ref for ref, st, ok in mst if not ok and st == 'opened']) and \
+                (no := gate_fail('mrBody', f'open MR(s) {", ".join(miss)} have no tester guide line after the update (a doc not published, or the host refused it)')):
+            raise SystemExit(f'finish {tid}: {no}: add the testing doc lines (devtools.py mr), then finish again. The docs are written; the status was not moved.')
     cs = statuses()   # the same list _kit reads
     past = [str(n).lower() for k in ('promoted', 'inTest', 'closed') for n in cs.get(k) or []]
     if str(t.get('status', '')).strip().lower() in past:   # a fix round after the merge: links and comment only
@@ -965,6 +968,8 @@ def refresh_mr_docs(tid, host=None, states=None):
 
 def mr_create(worktree, title, body_md, tgt=None, check=False):
     """check: the title / body gates only, before the push (no git host call)."""
+    if not step_on('steps.dev.mr', cfg=CFG):   # every route: /buildy's devy and a direct call
+        raise SystemExit('mr: steps.dev.mr off: agents raise no MR; the branch is pushed, a person raises it. Nothing was created.')
     missing = [h for h in MR_SECTIONS if h not in body_md]
     if missing:
         print(f'[mr] body is missing {missing} - templates.md "MR spec"', file=sys.stderr)
@@ -1269,12 +1274,9 @@ def unmerged_producers(proj, iid, state_of, tracking=None):
 
 
 def held(proj):
-    """mr-only, or holdMerge: true, a repo, a list."""
-    h = CFG.get('holdMerge')
-    if h is True or step('steps.buildy.merge', CFG) == 'mr-only':
-        return True
-    names = [str((CFG.get('repoAliases') or {}).get(x) or x) for x in ([h] if isinstance(h, str) else h or [])]
-    return any(_same_repo(n, proj) for n in names)
+    """mr-only, or holdMerge: true, a repo, a list (the one check: process_gates.merge_held over this run's CFG)."""
+    from crafty.lib.process_gates import merge_held
+    return merge_held(proj, CFG)
 
 
 def no_mr_pipelines(proj):
@@ -1316,7 +1318,7 @@ REPRO = re.compile(r'(?i)\brepro(?:duc\w*|s)?\b')
 def _repro_row(p):
     """builtin:reproRow for bugFix: the AI testing doc of a bug fix's task has a repro row (no task / no stored rounds: unknown, passes)."""
     tid = p.get('task')   # steps.docs.testing-ai off: no AI doc, so no repro row is due
-    rounds = [str(r.get('body') or '') for r in (_pub_read(f'{tid}:testing-ai').get('rounds') or [])] if tid and 'testing-ai' not in testing_docs_off(CFG) else []
+    rounds = [str(r.get('body') or '') for r in (_pub_read(f'{tid}:testing-ai').get('rounds') or [])] if tid and 'testing-ai' not in off_under('steps.docs.', cfg=CFG) else []
     if not rounds or any(REPRO.search(b) for b in rounds):
         return True, ''
     return (True, '') if _loop_waived(tid) else (False, f'bug fix of task {tid} with no local reproduction in its AI testing doc')
@@ -1421,11 +1423,9 @@ def _auto_merge(worktree, iid, max_wait):
         if no := scope_refusal(files, globs, m.get('source_branch') or '', ref, 'merge'):
             return f'!{iid}: {no}\nNOT_MERGED'
     body = str(m.get('description') or m.get('body') or '').replace('\r\n', '\n')
-    if gate_how('merge') == 'builtin:testingDocs':   # the lines are always written; steps.policy.merge only decides whether a gap refuses
-        if need_docs() and (no := _merge_docs(m, proj, iid, H, body)) and (dg := doc_gate('merge')):
-            if dg != 'warn':
-                return no
-            _progress(f'WARN (steps.policy.merge warn): {no.splitlines()[0]}')
+    if gate_how('merge') == 'builtin:testingDocs':   # the lines are always written; steps.dev.gate.merge decides whether a gap refuses
+        if need_docs() and (no := _merge_docs(m, proj, iid, H, body)) and gate_fail('merge', no.replace('\nNOT_MERGED', '')):
+            return no
     elif gate_how('merge'):   # a hook: the MR facts on stdin
         ok, why, how = process_gate('merge', {'task': _mr_task(m, proj, iid), 'mr': f'{proj}!{iid}', 'branch': m.get('source_branch') or '',
                                               'target': m.get('target_branch') or '', 'title': m.get('title') or '', 'body': body})
@@ -1800,11 +1800,11 @@ def local_pass(task):
 
 
 def loop_gate(where, ev=''):
-    """A missing local loop PASS refuses only under steps.policy.precheck.LOOP block; warn prints, off passes (every route:
+    """A missing local loop PASS refuses only under steps.dev.local block; warn prints, off passes (every route:
     finish, doc publish, merge, /buildy; owner 2026-12-15 "no local testing unless i say")."""
-    pol = str(step('steps.policy.precheck.LOOP', CFG) or 'block')
+    pol = str(step('steps.dev.local', CFG) or 'block')
     if pol == 'warn':
-        print(f'[{where}] WARN (steps.policy.precheck.LOOP warn): local loop {ev[:60] or "not recorded"}, not PASS', file=sys.stderr)
+        print(f'[{where}] WARN (steps.dev.local warn): local loop {ev[:60] or "not recorded"}, not PASS', file=sys.stderr)
     return pol == 'block'
 
 
@@ -3209,7 +3209,7 @@ def _cli():
             if filled:
                 print(f'finish {a[1]}: human check(s) added for NOT_TESTED_LOCAL case(s) {", ".join(filled)}: UI steps from the case; edit with cases add --replace', file=sys.stderr)
         # 'cases': rendered from the cases spec, for a doc process.docs lists; a doc its steps.docs switch turns off: none, any route
-        rc = lambda p, k, key: None if p and p != '-' and key in testing_docs_off(CFG) else (cases_file(a[1], k) if key in {d['key'] for d in docs()} else None) if p == 'cases' else p
+        rc = lambda p, k, key: None if p and p != '-' and key in off_under('steps.docs.', cfg=CFG) else (cases_file(a[1], k) if key in {d['key'] for d in docs()} else None) if p == 'cases' else p
         finish(a[1], rc(a[2], 'human', 'testing-doc'), *(a[3:4] or ['review']), ai=rc(opt.get('--ai'), 'ai', 'testing-ai'), ai_src=cases_file(a[1], 'ai') if opt.get('--ai') == 'cases' and (state_read(task_file(a[1])) or {}).get('cases') else opt.get('--ai'))
         print('done')
     elif cmd == 'mr' and opt.get('--spec'):   # title + body rendered (devtools_render.py "render"); a 2nd positional = target
@@ -3245,7 +3245,7 @@ def _cli():
     elif cmd == 'doc':
         title, path = a[1], a[2]
         if (dk := (opt.get('--key') or '').rpartition(':')[2]) in ('testing-doc', 'testing-ai') and dk not in {d['key'] for d in docs()} and (
-                path == 'cases' or dk in testing_docs_off(CFG)):   # steps.docs.<key> off: a file route too
+                path == 'cases' or dk in off_under('steps.docs.', cfg=CFG)):   # steps.docs.<key> off: a file route too
             print(f'devtools.py doc: {dk} is not in process.docs (or its steps.docs switch is off): not published (the cases spec keeps the record)')
             if QUALITY_OK and _pub_read(opt.get('--key') or '').get('rounds'):   # an AI doc published earlier: the waiver merge reads
                 _pub_update(opt['--key'], qualityWaived=QUALITY_OK, waivedRounds=len(_pub_read(opt['--key'])['rounds']))   # a later round is judged again

@@ -5,7 +5,7 @@ one CONTEXT-CHECK line to the agent's context; the agent decides continue or a f
 (inbox_lines) and, while a pause covers it, the KIT PAUSE line (pause_line), and notes saved since the agent started (notes.inject_live).
 Runs after every tool call: stdlib + _kit.notes (one index read), the settings layers only once a check is due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input. Exit codes: 0 always (a check never blocks a call).
-Sections: L17-64 context · L67-177 events · L180-263 main
+Sections: L17-64 context · L67-177 events · L180-264 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -204,7 +204,8 @@ def check(j, out):
     except Exception:
         pass
     try:   # notes saved after this agent started (_kit.notes.inject_live)
-        if j.get('session_id'):
+        from _kit.steps import step_on
+        if j.get('session_id') and step_on('steps.notes.liveInject'):
             from _kit import notes
             out += [x for x in [notes.inject_live(f"{j['session_id']}-{j.get('agent_id') or 'main'}", str(j.get('agent_type') or ''), KIT)] if x]
     except Exception:

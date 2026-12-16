@@ -1,11 +1,12 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L17-174 helpers · L177-224 evidence · L227-417 guards · L420-611 check · L614-716 entry · L719-1193 publish"""
+Sections: L18-175 helpers · L178-225 evidence · L228-418 guards · L421-612 check · L615-717 entry · L720-1198 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
 from _kit.cli import aliases
+from _kit.steps import step_on
 from _kit.jsonio import dumps, read_json, read_text, write_atomic
 from pokey.lib.report import (EVIDENCE_EXT, EVIDENCE_NAME, NT_MIN_WORDS, note_full, nt_question, nt_reasons, nt_vague, pass_says_nt, ps as s, report_html, report_md, task_link,
                               verify_file, verify_status)
@@ -788,6 +789,8 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
     pd = s(prev.get('doc'))
     if re.match(r'^https?://', pd, re.I) and '/d//' not in pd and s(prev.get('report')) in ('', rtype):
         doc_url = pd   # a re-run keeps the posted report
+    elif not step_on('steps.test.report'):   # off on every route (testy, a direct finalize): report.md stays in the run folder, nothing published
+        doc_url = ''
     else:   # human testing doc: per-row results + '<env> run'; else the report by key
         if x['h_doc']:
             with open(f'{d}/cells.json', 'w', encoding='utf-8') as h:
@@ -807,7 +810,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             doc_url = pd
         else:
             raise RuntimeError(f'report publish ({rtype}) failed and there is no previous report (nothing was posted to the tracker): {ot}')
-    report_file = None if re.match(r'^https?://', doc_url, re.I) else doc_url   # a kept file is attached to the task
+    report_file = None if not doc_url or re.match(r'^https?://', doc_url, re.I) else doc_url   # a kept file is attached to the task
     # 3. tracker per subtask
     rh = results_hash(res.get('checks'))
     out = {'report': rtype, 'folderId': map_['folderId'], 'folderLink': map_['folderLink'], 'files': map_['files'], 'doc': doc_url, 'subtasks': [], 'watch': [],
@@ -1156,7 +1159,9 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             except Exception as e:   # one bad format never stops the other subtasks
                 warn(f"{st.get('id')}: qa-result format failed: {e}")
                 text = f"{icon} {pass_} of {len(mine) - oos} checks pass. Screenshots and evidence: {doc_url}"
-            if report_file:
+            if not step_on('steps.test.comment'):   # no result comment or attachment; the status rule below still runs
+                posted = rec['commentOff'] = True
+            elif report_file:
                 posted = try_say(lambda: tracker.add_attachment(st['id'], report_file, text) or True, f"post the report on {st.get('id')}")
             else:   # edits the last result comment
                 posted = try_say(lambda: tracker.set_comment(st['id'], 'qa-result', text) or True, f"comment on {st.get('id')}")

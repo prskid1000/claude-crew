@@ -46,7 +46,7 @@ def test_perf_and_settings_sections(kit_env):
     chg('supervise.stuckMinutes', 'kit', 20, 40)   # a layer is no scope: one value, one row
     chg('gate.needGB.web', 'user', 6, 9)   # a learned scope set by hand: its param row, once
     chg('steps.custom', 'user', {'token': 'abc123'}, {'token': 'def456', 'n': 1})
-    chg('steps.policy.precheck.SECRET', 'user', 'block', 'warn')   # a mode, not a secret
+    chg('steps.dev.precheck.SECRET', 'user', 'block', 'warn')   # a mode, not a secret
     chg('pool.size', 'repo web', 3, 4)
     for i in range(18):
         chg('gate.needGB', f'b{i:02}', 71234.5, 80927.34)

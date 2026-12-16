@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L25-43 helpers · L46-162 context · L165-291 workflows · L294-408 board · L411-507 status · L510-630 tracker ·
-  L633-751 QA · L754-794 decisions · L797-850 retro · L853-887 anomalies · L890-1041 sweep · L1044-1081 server ·
-  L1084-1206 heartbeat
+Sections: L25-43 helpers · L46-163 context · L166-292 workflows · L295-409 board · L412-508 status · L511-631 tracker ·
+  L634-752 QA · L755-795 decisions · L798-851 retro · L854-888 anomalies · L891-1042 sweep · L1045-1082 server ·
+  L1085-1207 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -95,8 +95,9 @@ class Sweep:
         pass
 
     def flag(self, level, what, action, **cols):
-        if level == 'WATCH' and str(config.setting('steps.flags.watch', 'on') or 'on') != 'on':   # off drops, else INFO
-            if str(config.setting('steps.flags.watch')) == 'off':
+        from _kit import steps
+        if level == 'WATCH' and (wf := steps.step('steps.watch.flags')) != 'on':   # off drops, else INFO
+            if wf == 'off':
                 return
             level = 'INFO'
         if level == 'ACT' and self.cur:

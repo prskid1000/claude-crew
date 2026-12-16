@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers live in supervise_resources (`write_
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L24-128 helpers · L131-239 gate · L242-327 waits · L330-450 cpu · L453-1356 writes (owner 2026-11-18 ·
-  L1359-1412 flags · L1415-1568 shells · L1571-1652 parity + faults · L1655-3564 cards · L3567-3827 page assets
+  L1359-1412 flags · L1415-1568 shells · L1571-1653 parity + faults · L1656-3565 cards · L3568-3828 page assets
 """
 import datetime, html, itertools, json, os, re, sys, time
 import os.path as osp
@@ -1588,8 +1588,9 @@ def _kitbag(*args, timeout=120):
 
 
 def supervise_flags_parity(auto_fix=False, sw=None):
-    """Supervise hook: raise ACT when steps.flags.parity is on, parity cells remain open, and no parity kitty is live."""
-    if str(config.setting('steps.flags.parity', 'off') or 'off') != 'on' or kitty_on(_board(sw), 'parity'):
+    """Supervise hook: raise ACT when steps.watch.parity is on, parity cells remain open, and no parity kitty is live."""
+    from _kit import steps
+    if not steps.step_on('steps.watch.parity') or kitty_on(_board(sw), 'parity'):
         return []
     kit = config.conf().kit
     pj = osp.join(kit, 'kitlib', 'crafty', 'parity.json')

@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16-203 gaps · L206-318 wraps · L321-416 matrix scope · L419-645 preflight · L648-960 verb"""
+Sections: L16-222 gaps · L225-336 wraps · L339-434 matrix scope · L437-663 preflight · L666-979 verb"""
 import json, os, re, sys
 
 DT = None
@@ -21,11 +21,28 @@ VIEW = re.compile(r'^(viewport|hit|runs|repos)=(\S+)$')
 
 
 def on():   # steps.docs.goals off: no goal proof is due (steps.policy.finish: process_gate around wrap_finish)
-    return DT.gate_how('finish') == 'builtin:testingDocs' and 'goals' not in DT.testing_docs_off(DT.CFG)
+    from _kit.steps import step_on
+    return DT.gate_how('finish') == 'builtin:testingDocs' and step_on('steps.docs.goals', cfg=DT.CFG)
+
+
+def proof_mode():
+    """steps.dev.proof: block | warn | off (the proof leaf; the testing-docs flow must be on too)."""
+    m = DT.step('steps.dev.proof', DT.CFG)
+    return m if on() and m in ('block', 'warn') else 'off'
+
+
+def proof_refusal(g, head):
+    """Proof gaps under proof_mode: block -> the refusal text, warn -> '' after a WARNING line, off -> ''."""
+    if not g or proof_mode() == 'off':
+        return ''
+    if proof_mode() == 'warn':
+        print(f'WARNING (steps.dev.proof warn): {head}: {"; ".join(g)}', file=sys.stderr)
+        return ''
+    return f'{head}: {"; ".join(g)}'
 
 
 def test_first():
-    return DT.step('steps.buildy.tests', DT.CFG) in ('test-first', 'bdd')
+    return DT.step('steps.dev.tests', DT.CFG) in ('test-first', 'bdd')
 
 
 def viewports():
@@ -90,15 +107,17 @@ def proof_gaps(c, tid='', me=''):
     if not c or not c.get('checks'):
         return ['no goals doc: devtools.py cases add <task> <spec.json> with its checks (templates.md "Test cases")']
     me = me if any(not g.get('by') or g.get('by') == me for g in c['checks']) else ''   # an agent that owns no check and no unlabelled one (a reviewer) judges them all
-    cases, vp, out = [x for x in c.get('cases') or [] if isinstance(x, dict)], viewports(), impact_gaps(c)
+    cases, vp, out = [x for x in c.get('cases') or [] if isinstance(x, dict)], viewports(), impact_gaps(c) if DT.step('steps.dev.impactMap', DT.CFG) != 'off' else []
     out += [f'impact.renders {r["item"]!r}: no result (a case id + PASS, or "excluded: <why>")' for r in renders(c) if r.get('item') and not r.get('result')]
     out += preflight_gaps(c)
     out += DT.spec_rule_gaps(tid, c) if tid else []
     words = {w: _word(w, tid, 'proof') for w in {str(x['waiver']) for x in cases if x.get('waiver') and not _ran(x)}}   # case waivers: an owner word each
     out += [f'case {x.get("id")}: waiver {x["waiver"]} is no owner word for {tid} ({words[str(x["waiver"])][:80]})' for x in cases
             if x.get('waiver') and not _ran(x) and not words[str(x['waiver'])].startswith('WORD ')]
-    if not any(x.get('type') in ('negative', 'edge') and (_ran(x) or x.get('waiver') and words[str(x['waiver'])].startswith('WORD ')) for x in cases):
-        out.append('happy path only: run negative / edge cases (invalid input, role denial, empty data, the failure path a tester tries)')
+    if not any(x.get('type') in ('negative', 'edge') and (_ran(x) or x.get('waiver') and words[str(x['waiver'])].startswith('WORD ')) for x in cases) \
+            and (lp := DT.step('steps.dev.local', DT.CFG)) != 'off':   # no local loop by policy: nothing ran, a tester tries the failure path
+        happy = 'happy path only: run negative / edge cases (invalid input, role denial, empty data, the failure path a tester tries)'
+        out.append(happy) if lp == 'block' else print(f'[proof] {happy} (steps.dev.local warn)', file=sys.stderr)
     if DT.step('testing.missingValueCase', DT.CFG) == 'on' and not re.match(r'(?i)n/a:\s*\S', str(c.get('missingValue') or '')) and not any(x.get('missing') is True and _ran(x) for x in cases):
         out.append('no missing-value case: run one case with "missing": true (an optional value left out, its fallback proven), or set the goals doc\'s missingValue "n/a: <why>"')
     red_na = re.match(r'(?i)n/a:\s*\S', str(c.get('redFirst') or ''))
@@ -106,7 +125,7 @@ def proof_gaps(c, tid='', me=''):
         gid, ch = g.get('id'), str(g.get('channel') or '').lower()
         ok = [x for x in cases if x.get('check') == gid and _passed(x)]
         if test_first() and not red_na and not g.get('waiver') and not any(x.get('red') for x in ok):
-            out.append(f'check {gid}: test-first (steps.buildy.tests): no case run red before the code (cases result <task> <case> FAIL <log> first),'
+            out.append(f'check {gid}: test-first (steps.dev.tests): no case run red before the code (cases result <task> <case> FAIL <log> first),'
                        ' or the goals doc\'s redFirst "n/a: <why>"')
         if ch not in CHANNELS:
             out.append(f'check {gid}: channel {ch or "unset"!r} (ui | api | job | ai: how a tester sees it)')
@@ -115,7 +134,7 @@ def proof_gaps(c, tid='', me=''):
         elif ch == 'ui':
             want, shown = vp['mobile'] if g.get('mobile') else vp['web'], [x for x in ok if _ev_ui(x)]
             at = [x for x in shown if str(x.get('viewport')) == want or g.get('mobile') and str(x.get('viewport', '')).startswith('device')]
-            if not shown and (lp := DT.step('steps.policy.precheck.LOOP', DT.CFG)) != 'block':   # no local loop by policy: a tester checks it
+            if not shown and (lp := DT.step('steps.dev.local', DT.CFG)) != 'block':   # no local loop by policy: a tester checks it
                 print(f'[proof] check {gid} (ui): no local UI proof (precheck.LOOP {lp})', file=sys.stderr) if lp == 'warn' else None
             elif not shown:
                 out.append(f'check {gid} (ui): no PASS case with UI evidence (screenshot, video, trace) of the testing doc steps; API or stub'
@@ -205,23 +224,22 @@ def proof_of(g, c):
 
 # ---- wraps: devtools.py functions this plugin gates (register)
 def wrap_finish(orig):
-    """Wrap devtools `finish` step to verify loop review, doc gaps, and case proofs."""
+    """Wrap devtools `finish` step to verify loop review, doc gaps, and case proofs (steps.dev.proof)."""
     def run(p):
         ok, why = orig(p)
-        if ok and on() and (g := proof_gaps((p.get('ts') or {}).get('cases') or {}, p.get('task') or '', DT.me_agent())):
-            return False, 'proof gaps (testing.md "Proof"): ' + '; '.join(g)
+        if ok and proof_mode() != 'off' and (no := proof_refusal(proof_gaps((p.get('ts') or {}).get('cases') or {}, p.get('task') or '', DT.me_agent()), 'proof gaps (testing.md "Proof")')):
+            return False, no
         return ok, why
     return run
 
 
 def wrap_mr(orig):
-    """Wrap devtools `mr` creation to enforce proof-of-testing prerequisites."""
+    """Wrap devtools `mr` creation to enforce proof-of-testing prerequisites (steps.dev.proof)."""
     def run(worktree, title, body_md, tgt=None, check=False):   # no --override here: a wave's prior-work override must not pass it
-        if not check and on() and not DRAFT.match(title or ''):
+        if not check and proof_mode() != 'off' and not DRAFT.match(title or ''):
             tid = DT.task_of_branch(DT._run(['git', '-C', worktree, 'rev-parse', '--abbrev-ref', 'HEAD']))
-            if tid and (g := proof_gaps((DT.state_read(DT.task_file(tid)) or {}).get('cases') or {}, tid, DT.me_agent())):
-                raise SystemExit(f'mr refused: task {tid} proof gaps (testing.md "Proof"): {"; ".join(g)}. Close them, or open a Draft MR'
-                                 ' (title "Draft: ..."). Nothing was opened.')
+            if tid and (no := proof_refusal(proof_gaps((DT.state_read(DT.task_file(tid)) or {}).get('cases') or {}, tid, DT.me_agent()), f'task {tid} proof gaps (testing.md "Proof")')):
+                raise SystemExit(f'mr refused: {no}. Close them, or open a Draft MR (title "Draft: ..."). Nothing was opened.')
         return orig(worktree, title, body_md, tgt, check)
     return run
 
@@ -655,8 +673,8 @@ def proof_cmd(argv):
     if not (tid or br) or argv[:1] in (['-h'], ['--help']):
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    if not tid or not on():
-        return 0   # no task branch, or no testing-docs flow: nothing to prove
+    if not tid or not on() or (DT.step('steps.dev.impactMap', DT.CFG) == 'off' if '--impact' in argv else '--preflight' not in argv and proof_mode() == 'off'):
+        return 0   # no task branch, no testing-docs flow, or its leaf off (steps.dev.impactMap / steps.dev.proof): nothing to prove
     if '--preflight' in argv:
         return preflight_cmd(tid, argv)
     c = (DT.state_read(DT.task_file(tid)) or {}).get('cases') or {}
@@ -668,9 +686,10 @@ def proof_cmd(argv):
 
 
 def selftest():
-    """The fixed cases run with testing.missingValueCase off and steps.buildy.tests after, whatever this machine's layers say (own cases turn them on)."""
+    """The fixed cases run with testing.missingValueCase off and steps.dev.tests after, whatever this machine's layers say (own cases turn them on)."""
     st = DT.step
-    DT.step = lambda key, *a, **k: {'testing.missingValueCase': 'off', 'steps.buildy.tests': 'after', 'steps.policy.precheck.LOOP': 'block'}.get(key) or st(key, *a, **k)
+    DT.step = lambda key, *a, **k: {'testing.missingValueCase': 'off', 'steps.dev.tests': 'after', 'steps.dev.local': 'block', 'steps.dev.proof': 'block',
+                                    'steps.dev.impactMap': 'on'}.get(key) or st(key, *a, **k)
     try:
         return _selftest()
     finally:
@@ -712,9 +731,9 @@ def _selftest():
         DT._mr_api, DT.remote, sys.argv = api0, rem0, argv0
     api_only = {**good, 'cases': [{**good['cases'][0], 'evidence': ['put.json=https://h/x']}, good['cases'][1]]}
     st0 = DT.step
-    DT.step = lambda k, c=None: 'block' if k == 'steps.policy.precheck.LOOP' else st0(k, c)
+    DT.step = lambda k, c=None: 'block' if k == 'steps.dev.local' else st0(k, c)
     gap = any('T1 (ui): no PASS case with UI evidence' in g for g in proof_gaps(api_only))
-    DT.step = lambda k, c=None: 'off' if k == 'steps.policy.precheck.LOOP' else st0(k, c)
+    DT.step = lambda k, c=None: 'off' if k == 'steps.dev.local' else st0(k, c)
     off, DT.step = not any('T1 (ui)' in g for g in proof_gaps(api_only)), st0
     ex('a ui goal proven by API JSON is a gap; precheck.LOOP off: no local UI proof is due', gap and off)
     nt = {**good, 'cases': [{**good['cases'][0], 'result': 'NOT_TESTED_LOCAL stubbed'}, good['cases'][1]]}
@@ -767,9 +786,9 @@ def _selftest():
         ex('testing.missingValueCase: off no gap; on: a gap until a run missing case or missingValue n/a', not off and mv() and not mv(missingValue='n/a: no optional field') and mv(missingValue='n/a')
            and not mv(cases=[good['cases'][0], {**good['cases'][1], 'missing': True}]) and mv(cases=[good['cases'][0], {**good['cases'][1], 'missing': True, 'result': ''}]))
         rd = lambda **k: [g for g in proof_gaps({**good, 'checks': good['checks'][:2], **k}) if 'test-first' in g]
-        DT.step = lambda key, *a, **k: 'test-first' if key == 'steps.buildy.tests' else 'off' if key == 'testing.missingValueCase' else st0(key, *a, **k)
+        DT.step = lambda key, *a, **k: 'test-first' if key == 'steps.dev.tests' else 'off' if key == 'testing.missingValueCase' else st0(key, *a, **k)
         red = [{**x, 'red': 'out.log'} for x in good['cases']]
-        ex('steps.buildy.tests test-first: a goal with no red case is a gap; a red case that passes now, or redFirst n/a, clears it',
+        ex('steps.dev.tests test-first: a goal with no red case is a gap; a red case that passes now, or redFirst n/a, clears it',
            len(rd()) == 2 and not rd(cases=red) and len(rd(cases=red[:1] + good['cases'][1:])) == 1 and not rd(redFirst='n/a: config only'))
         st = {'cases': {'cases': [{'id': 'A1'}]}}
         keep2 = (DT.state_read, DT.task_index)

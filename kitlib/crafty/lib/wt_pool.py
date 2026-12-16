@@ -914,7 +914,7 @@ def wt_sync_skip(d, t):
     th = git(d, 'diff', '--name-only', f'HEAD...origin/{t}')
     mine = _lines(git(d, 'diff', '--name-only', f'origin/{t}...HEAD'))
     theirs = _lines(th)
-    if th.code or not theirs or str(get_step('steps.policy.precheck.BEHIND')) != 'off' or str(host.repo_conf(_origin_name(d), 'mergeMethod', '') or '') == 'ff' \
+    if th.code or not theirs or str(get_step('steps.dev.precheck.BEHIND')) != 'off' or str(host.repo_conf(_origin_name(d), 'mergeMethod', '') or '') == 'ff' \
             or any(x in mine for x in theirs):
         return ''
     return f"rebase skipped: origin/{t} changed {len(theirs)} file(s), none of this branch's: merge as is"

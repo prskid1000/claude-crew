@@ -1,7 +1,7 @@
 """crafty checkpoint: atomic per-step resume-<run>.json + .md checkpoints and WIP snapshot pruning; -Brief writes
 the resume brief (preserving hand-written briefs and writing generated sections to <name>.generated.md).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok · 1 refused (-Brief with uncommitted work) · 2 usage.
-Sections: L26-45 wip · L48-151 verb"""
+Sections: L20-39 wip · L42-145 verb"""
 import contextlib, os, re
 import os.path as osp
 
@@ -13,13 +13,7 @@ from _kit.paths import checkpoint_file, kit_path, kit_stamp, slug
 from _kit.proc import git
 from crafty.lib.dirs import dir_
 
-STEPS = ['worktree', 'commit', 'goals', 'loop', 'mr', 'review', 'ci', 'doc', 'tracker', 'merge', 'done']
-SWITCHES = {   # each step -> the steps.registry.json keys that switch it off on its own, 'fixed: <why>' or 'gap: <why>' (kitbag lint STEP-SWITCH, STEP-GAP; owner 2026-12-16)
-    'worktree': 'fixed: every change is made in a worktree (AGENTS.md)', 'commit': 'fixed: work reaches the host only as commits',
-    'goals': ['steps.docs.goals'], 'loop': ['steps.policy.precheck.LOOP'], 'mr': 'gap: no key skips the MR (steps.buildy.merge mr-only still raises one)',
-    'review': 'gap: no key skips revy (steps.buildy.review advisory keeps it; steps.buildy.flow is read only for local:person, review:person)',
-    'ci': 'gap: no key skips the pipeline wait (steps.pipeline.ci only orders it)', 'doc': ['steps.docs.testing-doc', 'steps.docs.testing-ai'],
-    'tracker': ['steps.tracker.inProgress', 'steps.tracker.review', 'steps.tracker.promoted', 'steps.tracker.closed'], 'merge': ['steps.buildy.merge']}
+STEPS = ['worktree', 'commit', 'goals', 'loop', 'mr', 'review', 'ci', 'doc', 'tracker', 'merge', 'done']   # each: a steps.registry.json leaf's stage or a _fixed dev.<stage> row (lint STEP-LEAF)
 MARK = '<!-- checkpoint -->'
 
 

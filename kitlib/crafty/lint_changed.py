@@ -4,10 +4,10 @@ Usage: python -X utf8 <kit>/kitlib/crafty/lint_changed.py < PostToolUse hook inp
        python -X utf8 <kit>/kitlib/crafty/lint_changed.py --dir <worktree> --base <ref> [file ...]   (precheck LINT: the branch since its merge-base)
 Tools: eslint from the repo's node_modules (JSON, warnings count; no eslint.config.*: ESLINT_USE_FLAT_CONFIG=false; 40 files a call); hook only: prettier parse errors (exit 2; unformatted is the commit
 hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo paths; output lines <path>:<line>[:col] <message>).
-Skipped: the kit, a main checkout (linked worktrees only), steps.policy.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
+Skipped: the kit, a main checkout (linked worktrees only), steps.dev.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
 Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed)
 · 4 no findings, but changed code files had no linter (LINT SKIPPED line).
-Sections: L19-124 context · L127-151 changed · L154-272 tools · L275-335 main
+Sections: L19-124 context · L127-151 changed · L154-272 tools · L275-336 main
 """
 import json, os, re, subprocess, sys, time
 import os.path as osp
@@ -277,7 +277,8 @@ def main(argv):
     """CLI/PostToolUse hook entry point running line-scoped linters on edited or branched files."""
     def opt(k):
         return argv[argv.index(k) + 1] if k in argv and argv.index(k) + 1 < len(argv) else ''
-    if ((CFG.get('steps') or {}).get('policy') or {}).get('precheck', {}).get('LINT') == 'off':
+    from _kit import steps
+    if steps.step('steps.dev.precheck.LINT') == 'off':
         return 0
     if opt('--dir'):
         d = osp.abspath(opt('--dir'))

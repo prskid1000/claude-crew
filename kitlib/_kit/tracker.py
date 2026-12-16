@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L33-82 hooks · L85-166 setup · L169-422 helpers · L425-589 reads · L592-1052 writes · L1055-1168 prior ·
-  L1171-1323 ask bugs
+Sections: L33-82 hooks · L85-167 setup · L170-423 helpers · L426-590 reads · L593-1053 writes · L1056-1169 prior ·
+  L1172-1324 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -142,7 +142,8 @@ def resolve_status(key, scope=''):
 def status_off(key):
     """Test-TrackerStatusOff: null role or steps.tracker.<role> off."""
     k = status_key(key)
-    return (k in statuses() and not statuses()[k]) or str(hook('get_step')(f'steps.tracker.{k}')) == 'off'
+    from . import steps
+    return (k in statuses() and not statuses()[k]) or steps.step(f'steps.tracker.{k}') == 'off'   # a null name: the board has no such column
 
 
 def status_is(status, logical, scope=''):

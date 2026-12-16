@@ -6,7 +6,7 @@ Sections: L18-175 area · L178-378 recover · L381-400 pause · L403-546 resume"
 import datetime, glob, json, os, re, select, socket
 import os.path as osp
 
-from _kit import cli, config, jsonio, paths
+from _kit import cli, config, jsonio, paths, steps as kit_steps
 from bossy.lib import launch as lch, util
 
 _STATES = ['unknown', 'start', 'build', 'open', 'merged', 'done']
@@ -160,7 +160,7 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
                 done.append('build')
             if known and mine and not opn:
                 done += ['review', 'ci', 'merge']
-            if (doc or {'testing-doc', 'testing-ai'} <= set(config.testing_docs_off())) and mine:   # a doc older than this run's MR is earlier work; a step switched off is done
+            if (doc or {'testing-doc', 'testing-ai'} <= set(kit_steps.off_under('steps.docs.'))) and mine:   # a doc older than this run's MR is earlier work; a step switched off is done
                 done.append('testing-doc')
             rt = reg.get(t) or {} if t else {}
             tr = [nr(x) for x in rt.get('mrs') or []]

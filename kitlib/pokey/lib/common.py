@@ -1,6 +1,6 @@
 """pokey shared helpers: _kit / crafty adapter wrappers (member access, memory gates, test traffic marks, leases, secrets, tracker hooks).
 Each delegates to _kit once implemented or falls back to a local stand-in. Usage: import from pokey.lib modules (no CLI). Exit codes: none (library).
-Sections: L10-35 values · L38-69 machine · L72-87 leases · L90-115 secrets · L118-123 kit commands · L126-256 crafty hooks"""
+Sections: L10-35 values · L38-69 machine · L72-87 leases · L90-115 secrets · L118-123 kit commands · L126-257 crafty hooks"""
 import contextlib, importlib, os, os.path as osp, platform, re, sys
 
 from _kit import paths
@@ -152,9 +152,10 @@ def process_docs():
     """Return normalized process doc specs from config/vocab -> [{key, label, mrLabel, linkRx, headerRx, required}]."""
     if f := _hook('process_docs'):
         return f()
-    from _kit.config import effective, testing_docs_off, vocab
+    from _kit.config import effective, vocab
+    from _kit.steps import off_under
     pr = (effective() or {}).get('process') or {}
-    d, off = pr['docs'] if isinstance(pr, dict) and 'docs' in pr else (vocab() or {}).get('docs'), testing_docs_off(effective() or {})
+    d, off = pr['docs'] if isinstance(pr, dict) and 'docs' in pr else (vocab() or {}).get('docs'), off_under('steps.docs.', cfg=effective() or {})
     return [{'key': str(x['key']), 'label': str(x['label']), 'mrLabel': str(x.get('mrLabel') or x['label']), 'linkRx': str(x.get('linkRx') or re.escape(str(x['label']))),
              'headerRx': str(x.get('headerRx') or ''), 'required': x.get('required') is not False}
             for x in (d or []) if isinstance(x, dict) and x.get('key') and x.get('label') and x['key'] not in off]

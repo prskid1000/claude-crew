@@ -3,59 +3,43 @@ devtools.py process_gate is the python twin of process_gate. steps.policy.gates.
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: crafty gate (keep_free_gb), bossy decide (rec_list, word_block,
 format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-61 steps · L64-257 gate · L260-420 process docs · L423-443 waits · L446-496 api budget · L499-649 deploy words
+Sections: L16-45 steps · L48-241 gate · L244-404 process docs · L407-427 waits · L430-480 api budget · L483-633 deploy words
 """
-import contextlib, datetime as dt, glob, importlib.util, json, os, os.path as osp, re, subprocess, time
+import contextlib, datetime as dt, glob, json, os, os.path as osp, re, subprocess, time
 
 from _kit import paths
 from _kit.config import setting, vocab
 from _kit.jsonio import locked, read_json, write_atomic
-from _kit import clock, host, markdown, params, status
+from _kit import clock, host, markdown, params, status, steps
 
 
-# ---- steps: step / policy switches (kitlib/bossy/steps.registry.json; kitbag.py step_resolve: the same vectors)
-_KB = []
-
-
-def _kitbag():
-    if not _KB:
-        sp = importlib.util.spec_from_file_location('kitbag_steps', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'))
-        m = importlib.util.module_from_spec(sp)
-        sp.loader.exec_module(m)
-        _KB.append(m)
-    return _KB[0]
-
-
+# ---- steps: step / policy switches (kitlib/bossy/steps.registry.json through _kit/steps.py)
 def step_registry():
-    return ((read_json(osp.join(paths.KITLIB, 'bossy', 'steps.registry.json'), {}) or {}).get('steps')) or {}
+    return steps.registry()
 
 
 def get_step(key, kind='', repos=(), run=None, info=False):
-    """Read a steps setting for this kit; when info=True, return {value, source, class, refused, replacement}."""
-    from _kit.config import effective, layers
-    ly = dict(layers())
-    r = _kitbag().step_resolve(key, step_registry(), effective(), {'kind': kind, 'repos': list(repos or []), 'run': run,
-                                                                   'org': ly.get('org') or None, 'user': ly.get('user') or None})
-    return r if info else (r or {}).get('value')
+    """A step key's value (_kit.steps.step); info=True: {value, source, class, refused, replacement}."""
+    return steps.step(key, kind, repos, run, info=info)
 
 
-def mr_only():
-    """Return True if steps.buildy.merge is configured to 'mr-only' (agent merges disallowed)."""
-    return str(get_step('steps.buildy.merge')) == 'mr-only'
+def mr_only(cfg=None):
+    """Return True if steps.dev.merge is configured to 'mr-only' (agent merges disallowed); cfg: a caller's own config as the only layer."""
+    return str(steps.step('steps.dev.merge', cfg=cfg)) == 'mr-only'
 
 
-def merge_held(repo):
-    """Return True if merges are held (mr-only or matching holdMerge bool/repo list)."""
-    if mr_only():
+def merge_held(repo, cfg=None):
+    """The one merge-hold check (devtools merge, host mr.merge, /buildy CONFIG held): mr-only, or holdMerge true / a repo / a list."""
+    if mr_only(cfg):
         return True
-    h = setting('holdMerge', None)
+    h = setting('holdMerge', None) if cfg is None else cfg.get('holdMerge')
     if isinstance(h, bool):
         return h
     from _kit.config import conf
-    al = getattr(conf(), 'repo_aliases', None) or {}
-    b = f'/{repo}'.lower()
+    al = (getattr(conf(), 'repo_aliases', None) if cfg is None else cfg.get('repoAliases')) or {}
+    b = '/' + str(repo).lower().strip('/')
     for x in (h if isinstance(h, list) else [h] if h else []):
-        a = '/' + str(al.get(str(x)) or x).lower()
+        a = '/' + str(al.get(str(x)) or x).lower().strip('/')
         if a != '/' and b.endswith(a):
             return True
     return False
@@ -75,7 +59,7 @@ def assert_merge_allowed(a):
             q['type'] = a['type']
         g = host.invoke('mr.get', q, no_memo=True)
     if not (g and host.deploy_mr(str(a.get('repo')), str(g.get('source_branch')), str(g.get('target_branch')))):
-        raise RuntimeError(f"githost: {a.get('repo')}!{a.get('n')} not merged: MR only (steps.buildy.merge), a person merges it")
+        raise RuntimeError(f"githost: {a.get('repo')}!{a.get('n')} not merged: MR only (steps.dev.merge), a person merges it")
 
 
 def stdin_exe(exe, args, text, timeout_sec=120):
@@ -206,15 +190,15 @@ def supervise_flags_precommit_strict(auto_fix=False):
 
 
 def process_gate(gate, payload=None):
-    """Run process gate with payload -> {ok, why, how} respecting steps.policy.<gate> (block | warn | off)."""
+    """Run process gate with payload -> {ok, why, how} respecting steps.dev.gate.<gate> (block | warn | off)."""
     if gate not in ('promote', 'merge', 'finish', 'bugFix', 'mrBody'):
         raise ValueError(f'process gate {gate}: not one of promote, merge, finish, bugFix, mrBody')
-    pol = get_step(f'steps.policy.{gate}')
+    pol = steps.step_gate(f'steps.dev.gate.{gate}')
     if pol == 'off':
-        return {'ok': True, 'why': f'steps.policy.{gate} off', 'how': 'off'}
+        return {'ok': True, 'why': f'steps.dev.gate.{gate} off', 'how': 'off'}
     r = _process_gate_run(gate, payload or {})
     if not r['ok'] and pol == 'warn':
-        r.update(ok=True, why=f"WARN (steps.policy.{gate} warn): {r['why']}")
+        r.update(ok=True, why=f"WARN (steps.dev.gate.{gate} warn): {r['why']}")
     return r
 
 
@@ -260,9 +244,9 @@ with contextlib.suppress(Exception):
 # ---- process docs: testing docs (process.docs, else vocab.json), bug-run args, QA run gaps
 def process_docs():
     """Return normalized process.docs list (defaulting to vocab.json docs; required defaults true)."""
-    from _kit.config import effective, testing_docs_off
+    from _kit.config import effective
     p = (effective() or {}).get('process') or {}
-    d, off = p['docs'] if isinstance(p, dict) and 'docs' in p else (vocab() or {}).get('docs'), testing_docs_off(effective() or {})
+    d, off = p['docs'] if isinstance(p, dict) and 'docs' in p else (vocab() or {}).get('docs'), steps.off_under('steps.docs.', cfg=effective() or {})
     return [{'key': str(x['key']), 'label': str(x['label']), 'mrLabel': str(x.get('mrLabel') or x['label']),
              'linkRx': str(x.get('linkRx') or re.escape(str(x['label']))), 'headerRx': str(x.get('headerRx') or ''), 'required': x.get('required') is not False}
             for x in d or [] if isinstance(x, dict) and x.get('key') and x.get('label') and x['key'] not in off]

@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L19-82 helpers · L85-230 probe · L233-630 kinds · L633-1030 deployed"""
+Sections: L19-82 helpers · L85-231 probe · L234-631 kinds · L634-1031 deployed"""
 import base64, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -108,7 +108,8 @@ def ssh_service_cmd(s, verb, svc):
 
 def ssh_sudo(s):
     """Return True if sudo is configured via ssh.sudo or deploy.ssh.sudo (default false)."""
-    return _g(s, 'sudo') is True if _g(s, 'sudo') is not None else setting('deploy.ssh.sudo', False) is True
+    from _kit import steps
+    return _g(s, 'sudo') is True if _g(s, 'sudo') is not None else steps.step('deploy.ssh.sudo') is True
 
 
 def ssh_key(s):

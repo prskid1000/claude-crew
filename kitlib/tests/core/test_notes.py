@@ -63,20 +63,20 @@ def test_protected_rule_cut_is_reported(kit_conf):
 
 def test_when_loads_only_while_the_settings_hold(kit_conf):
     from _kit import notes
-    _note('red-first', 'write the failing test first', when=['steps.buildy.tests=test-first|bdd'])
-    _note('person-review', 'a person reviews before merge', when=['steps.buildy.flow=review:person', 'steps.buildy.merge!=auto'])
+    _note('red-first', 'write the failing test first', when=['steps.dev.tests=test-first|bdd'])
+    _note('person-review', 'a person reviews before merge', when=['steps.dev.reviewPerson=on', 'steps.dev.merge!=auto'])
     _note('odd-key', 'loads when its key is unknown', when=['no.such.key=on'])
     _note('any-set', 'only while the key is set', when=['other.key=*'])
     ids = lambda over=None: sorted(x.split(']')[0][3:] for x in notes.start(['devy'], cap=10_000, over=over)[0])
     kit_conf({'steps': {'buildy': {'tests': 'after', 'flow': ['code', 'review'], 'merge': 'auto'}}})
     assert ids() == ['odd-key']   # fail-open: a key set nowhere loads; =* on an unset key does not
     assert 'when: unreadable no.such.key, loaded' in notes.inject_start(['devy'])
-    kit_conf({'steps': {'buildy': {'tests': 'bdd', 'flow': ['code', 'review:person'], 'merge': 'mr-only'}}})
+    kit_conf({'steps': {'buildy': {'tests': 'bdd', 'flow': ['code', 'review:person'], 'merge': 'mr-only'}}})   # old names: read through their leaf keys
     assert ids() == ['odd-key', 'person-review', 'red-first']   # OR inside one value list, list membership, != (AND across)
-    assert ids({'steps.buildy.tests': 'after', 'no.such.key': 'off', 'other.key': 'x'}) == ['any-set', 'person-review']   # the overlay (one mode) wins
-    assert all(notes.save('x y z', ['devy'], when=[c])[0] == 2 for c in ('steps.buildy.tests', 'a==b', 'a=|', 'a=*|b'))
+    assert ids({'steps.dev.tests': 'after', 'no.such.key': 'off', 'other.key': 'x'}) == ['any-set', 'person-review']   # the overlay (one mode) wins
+    assert all(notes.save('x y z', ['devy'], when=[c])[0] == 2 for c in ('steps.dev.tests', 'a==b', 'a=|', 'a=*|b'))
     assert notes.save('x y z', ['devy'], load='find', when=['a=b'])[0] == 2
-    assert [n['id'] for n in notes.find(when='steps.buildy.merge')] == ['person-review']
+    assert [n['id'] for n in notes.find(when='steps.dev.merge')] == ['person-review']
     kit_conf({'repos': [{'name': 'a'}, {'name': 'b', 'localTest': 'none'}]})   # <list>[].<field>: any row's set value
     assert notes.when_check({'when': ['repos[].localTest=optional|none']})[0] and not notes.when_check({'when': ['repos[].localTest=optional']})[0]
     blocks = 'a\n<!-- when repos[].localTest=none -->\nb\n<!-- /when -->\n<!-- when repos[].localTest=optional -->\nc\n<!-- /when -->\nd'
@@ -85,13 +85,13 @@ def test_when_loads_only_while_the_settings_hold(kit_conf):
 
 def test_when_edit_validates_and_clears(kit_conf):
     from _kit import notes
-    _note('mode-only', 'a person reviews before merge', level='user', when=['steps.buildy.merge!=auto'])   # a tracked kit note edits only in a worktree
+    _note('mode-only', 'a person reviews before merge', level='user', when=['steps.dev.merge!=auto'])   # a tracked kit note edits only in a worktree
     kit_conf({'steps': {'buildy': {'merge': 'auto'}}})
     assert 'when does not hold' in '\n'.join(notes.why('mode-only', ['devy']))
-    assert notes.edit('mode-only', load='find')[0] == 2 and notes.edit('mode-only', when=['steps.buildy.merge'])[0] == 2
+    assert notes.edit('mode-only', load='find')[0] == 2 and notes.edit('mode-only', when=['steps.dev.merge'])[0] == 2
     assert notes.edit('mode-only', when=[])[0] == 0 and notes.get('mode-only')['when'] == []   # --no-when
     _note('owner-rule', 'merge only after review', level='user', kind='rule')
-    assert notes.edit('owner-rule', when=['steps.buildy.merge=auto'])[0] == 1   # a when on owner words: the owner only
+    assert notes.edit('owner-rule', when=['steps.dev.merge=auto'])[0] == 1   # a when on owner words: the owner only
 
 
 def test_lint_names_the_agent_whose_skill_rule_is_cut(kit_conf):
@@ -117,21 +117,21 @@ def test_lint_measures_each_mode_and_checks_when_tags(kit_conf):
     kit = kit_conf({'notes': {'cap': {'start': 12}}, 'steps': {'buildy': {'tests': 'after'}}})
     k = type('K', (), {'dir': str(kit), 'texts': {}})()
     _note('bind-a', 'alpha beta gamma delta', kind='rule', protect=True, roles=['crafty'])
-    _note('red-first', 'epsilon zeta eta theta', kind='rule', protect=True, roles=['crafty'], when=['steps.buildy.tests=test-first'])
+    _note('red-first', 'epsilon zeta eta theta', kind='rule', protect=True, roles=['crafty'], when=['steps.dev.tests=test-first'])
     kb.protected_start_lint(k, lambda *f: found.append(f))
     assert not found   # default mode: the tdd rule does not load, nothing is cut
-    kb.protected_start_lint(k, lambda *f: found.append(f), {'steps.buildy.tests': 'test-first'}, 'tdd')
+    kb.protected_start_lint(k, lambda *f: found.append(f), {'steps.dev.tests': 'test-first'}, 'tdd')
     assert found and all('in mode tdd' in f[2] for f in found)
     real = type('K', (), {'dir': osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'texts': {}})()
-    bad = kb.plugin('note').mode_tag(real, ['steps.buildy.tests=red', 'no.such.key=on', 'steps.buildy.merge=mr-only|auto'])
+    bad = kb.plugin('note').mode_tag(real, ['steps.dev.tests=red', 'no.such.key=on', 'steps.dev.merge=mr-only|auto'])
     assert len(bad) == 2 and 'red' in bad[0] and 'no.such.key' in bad[1]
     assert kb.plugin('note').mode_tag(real, ['steps.custom=on']) and not kb.plugin('note').mode_tag(real, ['steps.custom=*'])   # a map: set / unset only
     k2 = type('K', (), {'dir': real.dir, 'files': ['skills/x/SKILL.md', 'skills/x/references/a.md', 'ROUTER.md'],
-                        'texts': {'skills/x/SKILL.md': '`steps.buildy.tests: test-first`\n`steps.buildy.tests: after`\nrun `steps.custom`',
-                                  'skills/x/references/a.md': '`steps.buildy.tests: bdd`', 'ROUTER.md': '`steps.buildy.merge: mr-only`'}})()
+                        'texts': {'skills/x/SKILL.md': '`steps.dev.tests: test-first`\n`steps.dev.tests: after`\nrun `steps.custom`',
+                                  'skills/x/references/a.md': '`steps.dev.tests: bdd`', 'ROUTER.md': '`steps.dev.merge: mr-only`'}})()
     assert [w[1] for w in kb.plugin('note').warn_hook(k2)] == ['skills/x/SKILL.md:1', 'skills/x/SKILL.md:3']   # start docs only, non-default values, map keys
     k3, probs = type('K', (), {'dir': real.dir, 'repo_files': [], 'files': ['ROUTER.md', 'x.md'], 'texts': {
-        'ROUTER.md': '<!-- when steps.buildy.merge=red -->\nx\n<!-- /when -->\n', 'x.md': '<!-- when steps.custom=* -->\n<!-- /when -->\n'}})(), []
+        'ROUTER.md': '<!-- when steps.dev.merge=red -->\nx\n<!-- /when -->\n', 'x.md': '<!-- when steps.custom=* -->\n<!-- /when -->\n'}})(), []
     kb.plugin('note').lint_hook(k3, probs, {})
     assert [(p[0], p[1]) for p in probs] == [('MODE-TAG', 'ROUTER.md'), ('MODE-TAG', 'x.md')] and 'red' in probs[0][2]   # a bad value; a block outside ROUTER.md
 
@@ -142,7 +142,7 @@ def test_budget_modes_compare_and_exit(kit_conf, tmp_path, capsys, monkeypatch):
     kit_import_path('bossy')
     kb = importlib.import_module('kitbag')
     k = type('K', (), {'dir': str(kit_conf({})), 'texts': {}, 'files': []})()
-    monkeypatch.setattr(kb, 'mode_overlays', lambda k: {'tdd': {'steps.buildy.tests': 'test-first'}})
+    monkeypatch.setattr(kb, 'mode_overlays', lambda k: {'tdd': {'steps.dev.tests': 'test-first'}})
     monkeypatch.setattr(kb, 'start_rows', lambda k, ov=None: [('devy', 100, 50 if ov else 40)])
     monkeypatch.setattr(kb, 'phase_rows', lambda k, ov=None: [])
     old = tmp_path / 'old.json'
