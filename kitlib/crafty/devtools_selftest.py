@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-573 selftest helpers
+# Sections: L6-574 selftest helpers
 
 # ---- selftest helpers: process gates, publish rounds, report adapters (offline)
 def _process_selftest(expect, legacy):
@@ -10,34 +10,35 @@ def _process_selftest(expect, legacy):
     keep = {k: g[k] for k in ('TRACKER_TYPE', 'TAG', 'local_pass', '_pub_read')}
     try:
         g['local_pass'], g['_pub_read'] = (lambda t: (None, '')), (lambda k: {})
-        CFG['process'] = {}
+        gates = lambda x: CFG.update(steps={'policy': {'gates': dict(x)}})   # gates live at steps.policy.gates; docs at process.docs
+        CFG['process'] = {}; gates({})
         p = {'task': 'T1', 'guide': None, 'ai': None, 't': {}, 'ts': {}}
         neutral = [process_gate(x, p)[0] for x in ('promote', 'merge', 'finish', 'bugFix', 'mrBody')]
-        CFG['process'] = {'gates': dict(legacy)}
+        gates(legacy)
         strict = process_gate('finish', p)
-        CFG['process'] = {'gates': dict(legacy), 'docs': []}
+        CFG['process'] = {'docs': []}
         nodocs = links_block('**Testing doc (human):** x\n\nbody', {'testing-doc': 'https://h'})
-        CFG['process'] = {'gates': {'merge': 'builtin:noSuch'}}
+        CFG['process'] = {}; gates({'merge': 'builtin:noSuch'})
         unknown = process_gate('merge', p)
         expect(f'process gates: unset = all five pass with no docs; legacy finish refuses without the AI doc; an unknown built-in refuses; '
                f'process.docs [] = no links block ({strict[1][:40]!r})', all(neutral) and not strict[0] and 'no AI testing doc' in strict[1]
                and nodocs == '**Testing doc (human):** x\n\nbody' and not unknown[0] and 'no such built-in' in unknown[1])
         one = lambda keys: [{'key': x, 'label': f'Doc {x}'} for x in keys]
-        CFG['process'] = {'gates': dict(legacy), 'docs': one(['testing-doc'])}
+        gates(legacy); CFG['process'] = {'docs': one(['testing-doc'])}
         h1 = process_gate('finish', {**p, 'guide': 'https://h/g'})
         h0 = process_gate('finish', p)
-        CFG['process'] = {'gates': dict(legacy), 'docs': one(['testing-ai'])}
+        CFG['process'] = {'docs': one(['testing-ai'])}
         a1 = process_gate('finish', {**p, 'ai': 'https://h/a'})
         lb = links_block('body', {'testing-doc': 'https://h/g', 'testing-ai': 'https://h/a'})
-        CFG['process'] = {'gates': dict(legacy), 'docs': []}
+        CFG['process'] = {'docs': []}
         n0 = process_gate('finish', p)
         expect('process.docs drives finish: one human doc needs no AI doc, one AI doc no guide, [] none; the local loop gate always holds;'
                ' the links block lists only configured docs',
                all('local test loop' in x[1] for x in (h1, a1, n0)) and 'no human testing doc' in h0[1]
                and lb == '**Doc testing-ai:** [open](https://h/a)\n\nbody')
-        CFG['process'], CFG['docs'] = {'gates': dict(legacy)}, {'testingDocs': 'human'}   # owner 2026-12-15: human doc only, no local loop
+        CFG['process'], CFG['docs'] = {}, {'testingDocs': 'human'}; gates(legacy)   # owner 2026-12-15: human doc only, no local loop
         hu = (sorted(need_docs()), process_gate('finish', {**p, 'guide': 'https://h/g'}))
-        CFG['steps'] = {**(CFG.get('steps') or {}), 'policy': {'precheck': {'LOOP': 'off'}}}
+        CFG['steps']['policy']['precheck'] = {'LOOP': 'off'}
         lo = process_gate('finish', {**p, 'guide': 'https://h/g'})
         expect('docs.testingDocs human: no AI doc required or linked; precheck.LOOP off: finish needs no loop PASS',
                hu[0] == ['testing-doc'] and 'local test loop' in hu[1][1] and lo[0])

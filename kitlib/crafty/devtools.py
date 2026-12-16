@@ -31,7 +31,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L49-92 config · L94-179 run · L182-374 tracker · L377-670 process · L673-743 git host · L746-865 scope · L868-1115 MR ·
   L1118-1471 merge · L1475-1713 docs · L1716-2067 publish · L2070-2506 testing-doc quality (owner 2026-12-10) ·
-  L2509-2775 artefact verbs · L2778-2790 plugins · L2793-3131 selftest · L3134-3272 CLI
+  L2509-2775 artefact verbs · L2778-2790 plugins · L2793-3136 selftest · L3139-3277 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -2797,7 +2797,12 @@ def selftest():
     import contextlib as _c, io
     fails = 0
     CFG.pop('holdMerge', None); CFG.pop('steps', None)
-    import kitbag as _kb   # the person's org / personal layers never steer the selftest's gates (a personal LOOP off failed 4 cases)
+    from _kit.config import effective as _eff   # process_gates reads the cached effective config: same object, cleaned in place
+    for lay in (CFG, _eff()):
+        lay.pop('process', None); lay.pop('naming', None)
+        if isinstance(lay.get('docs'), dict): lay['docs'] = {k: v for k, v in lay['docs'].items() if k != 'testingDocs'}
+    globals().update(TRACKER_TYPE='none', TAG='')   # a person's tracker.type never steers the selftest (cases set their own)
+    import kitbag as _kb   # the person's org / personal layers never steer the selftest's gates (a personal LOOP off failed 4 cases; docs.testingDocs / process 24)
     globals()['step'] = lambda k, conf=None, kind=None, repos=(), run=None: _kb.step_resolve(
         k, _kb.steps_registry(), CFG if conf is None else conf, {'kind': kind, 'repos': list(repos or []), 'run': run})['value']
 
@@ -2813,7 +2818,7 @@ def selftest():
             expect(what, text in str(e))
     g0 = globals()   # the legacy steps.policy.gates / mr.footer rows; neutral checks below
     LEGACY_GATES = {'promote': 'builtin:testingDocs', 'merge': 'builtin:testingDocs', 'finish': 'builtin:testingDocs', 'mrBody': 'builtin:testingDocs', 'bugFix': 'builtin:reproRow'}
-    CFG['process'] = {'gates': dict(LEGACY_GATES)}; g0['FOOTER'] = '\U0001f916 Generated with [Claude Code](https://claude.com/claude-code)'
+    CFG['steps'] = {'policy': {'gates': dict(LEGACY_GATES)}}; g0['FOOTER'] = '\U0001f916 Generated with [Claude Code](https://claude.com/claude-code)'
     refused('a missing body file is refused', lambda: _body('no-such-body.md'), 'file not found')
     expect('multi-line body text passes', _body('a\nb') == 'a\nb')
     refused('merge: a repo name instead of a worktree folder is refused', lambda: remote('no-such-checkout-x1'), 'not a folder')
@@ -3050,18 +3055,18 @@ def selftest():
                rf == 'MERGED' and rfin and up and '## Links\n- Testing doc: https://d/testing-doc\n- Testing doc (AI): https://d/testing-ai\n' in up[0] and 'pending' not in up[0]
                and merge_word(rn) == 'NOT_MERGED' and 'testing-ai' in rn and nm and miss == ['testing-ai'] and 'Testing doc: https://d/testing-doc' in wl and 'pending' not in wl and '- Testing doc: https://d/T8-doc' in wm and 'pending' not in wm)   # several tasks: lines merged
         # neutral: no steps.policy.gates -> no doc lines or refusals
-        g['CFG']['process'] = {}; g['TRACKER_TYPE'] = 'clickup'; g['TAG'] = 'CU-'
+        g['CFG']['steps'] = {}; g['TRACKER_TYPE'] = 'clickup'; g['TAG'] = 'CU-'
         g['_pub_read'] = lambda key: {}
         calls.clear(); g['_host'] = tb('https://app.clickup.com/t/T7\n- Testing doc: none'); n1 = merge_word(auto_merge('.', '7')); n1u = [v for v, _ in calls if v == 'mr.update']
         calls.clear(); g['_host'] = fb(); n2 = merge_word(auto_merge('.', '7'))
         hk = os.path.join(tempfile.mkdtemp(), 'gate.py')
         with open(hk, 'w', encoding='utf-8') as fh:
             fh.write('import json, sys\np = json.load(sys.stdin)\nprint(p["gate"] + " says no to " + p["mr"])\nsys.exit(0 if p["branch"].startswith("ok/") else 1)\n')
-        g['CFG']['process'] = {'gates': {'merge': f'"{sys.executable}" "{hk}"'}}
+        g['CFG']['steps'] = {'policy': {'gates': {'merge': f'"{sys.executable}" "{hk}"'}}}
         calls.clear(); g['_host'] = tb('x'); n3 = auto_merge('.', '7'); n3m = not merged()
         hok = process_gate('merge', {'mr': 'g/r!7', 'branch': 'ok/x'})
         shutil.rmtree(os.path.dirname(hk), ignore_errors=True)
-        g['CFG']['process'] = {'gates': dict(LEGACY_GATES)}
+        g['CFG']['steps'] = {'policy': {'gates': dict(LEGACY_GATES)}}
         g['_pub_read'], g['TAG'], g['TRACKER_TYPE'] = pr0, tag0, tt0
         expect(f'steps.policy.gates unset: a task MR with no / "none" doc lines and a bug fix with no repro row merge, no body rewrite; a hook gate refuses with its stdout, exit 0 passes ({n1}, {n2}, {n3!r})',
                n1 == 'MERGED' and not n1u and n2 == 'MERGED' and merge_word(n3) == 'NOT_MERGED' and 'merge says no to g/r!7' in n3 and n3m and hok[0] and hok[2].endswith(f'"{hk}"'))
@@ -3095,7 +3100,7 @@ def selftest():
         g['remote'] = lambda wt: ('gitlab', 'g/web'); g['_run'] = lambda *a, **k: puts.append('called') or '{}'
         hm = [merge_word(auto_merge('.', '7')) for CFG['holdMerge'], CFG['steps'] in ((['web'], 0), (True, 0), ('web', 0), ([], {'buildy': {'merge': 'mr-only'}}))]
         expect('holdMerge list / true / str, mr-only: NOT_MERGED, no host call', hm == ['NOT_MERGED'] * 4 and not puts)
-        CFG.pop('holdMerge'); CFG.pop('steps')
+        CFG.pop('holdMerge'); CFG['steps'] = {'policy': {'gates': dict(LEGACY_GATES)}}
         fd, bad = tempfile.mkstemp(suffix='.json'); os.write(fd, b'{broken'); os.close(fd)
         w = saved['unmerged_producers']('g/web', '7', lambda r, i: 'merged', tracking=bad); os.remove(bad)
         expect('an unreadable tracking file is a wait', len(w) == 1 and 'unreadable' in w[0][0])
