@@ -266,7 +266,7 @@ def create(a, v=''):
     if plid:
         lid = plid
     if not lid and not T.DRY:
-        raise RuntimeError('tracker (clickup) create: no list (-List, tracker.list) and no parent to take it from')
+        raise RuntimeError('tracker (clickup) create: no list: pass -List <id> or -Parent <id>, or set tracker.list (the default list id, or one trackerLists entry) in kit.local.json')
     desc = str(a.get('description') or '')
     long_ = len(desc) > 8000
     c = ['task', 'create', '--list-id', lid, '--name', a.get('name')] + ([] if long_ else ['--markdown-description', desc]) + ['--json']

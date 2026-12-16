@@ -634,6 +634,15 @@ def test_wt_push_refuses_behind(module_kit, tmp_path):
         assert git(g, 'rev-parse', 'HEAD').stdout != head0
 
 
+def test_new_task_key_product_name(kit_env):
+    """A product given by name (-Product shop) maps to its naming.products code; a code stays as is."""
+    from crafty.lib import task_items as ti
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(ti, 'setting', lambda k, d=None: {'WS': 'Web Shop', 'BL': 'Blog'} if k == 'naming.products' else d)
+        assert ti.new_task_key('x', '', 'web shop-PRC', True) == 'WS-PRC-000'
+        assert ti.new_task_key('x', '', 'BL-PRC', True) == 'BL-PRC-000'
+
+
 def test_tracker_flags_golden(kit_env, capsys):
     """Golden before the cli.parse move: the refusal line + exit 2; one token per valued flag (the legacy binding)."""
     from crafty.lib import tracker_verb

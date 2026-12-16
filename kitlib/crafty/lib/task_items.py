@@ -1,9 +1,9 @@
 """Task items (port of crafty/lib/task_items.py): naming, the kit table, kind prefixes, task branches, tags; the _kit.tracker
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
-Sections: L20-60 helpers · L63-129 kinds · L132-217 the kit table (dec-60) · L220-413 naming (owner 2026-11-24) ·
-  L416-469 branches · L472-754 tags (kitbag.py naming tags) · L757-942 items · L945-1041 move · L1044-1426 status roles ·
-  L1429-1494 task text · L1497-1513 track lines · L1516-1577 task ids · L1580-1677 order · L1680-1811 files
+Sections: L20-60 helpers · L63-129 kinds · L132-217 the kit table (dec-60) · L220-417 naming (owner 2026-11-24) ·
+  L420-473 branches · L476-758 tags (kitbag.py naming tags) · L761-946 items · L949-1045 move · L1048-1430 status roles ·
+  L1433-1498 task text · L1501-1517 track lines · L1520-1581 task ids · L1584-1681 order · L1684-1815 files
 """
 import contextlib, io, os, os.path as osp, re, sys
 
@@ -343,9 +343,13 @@ def new_task_key(name, parent='', area='', no_allocate=False):
     pk = task_key(parent) if parent and parent != '-' else ''
     pp = pk.split('-') + ['', '']
     ar = [x for x in _s(area).upper().split('-') if x]
-    prods = list(_d(setting('naming.products', None)))
+    pmap = _d(setting('naming.products', None))
+    prods = list(pmap)
     a = ar[-1] if ar else (pp[1] if pk else '')
     p = ar[0] if len(ar) > 1 else (pp[0] if pk else (prods[0] if len(prods) == 1 else ''))
+    if p and p not in prods:   # a product named by its name (-Product "web shop"): the code of the naming.products entry with that name
+        flat = lambda x: re.sub(r'[^a-z0-9]', '', _s(x).lower())
+        p = next((c for c, n in pmap.items() if flat(n) == flat(p)), p)
     if not (a and p):
         areas = ' '.join(_d(setting('naming.areas', None)))
         print(f"WARNING: naming: '{name}' gets no key (pass the spec's area: one of {areas}, or a parent with a key); old-style names are accepted one version", file=sys.stderr)

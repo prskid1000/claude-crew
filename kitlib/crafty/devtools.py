@@ -29,9 +29,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L49-92 config · L94-179 run · L182-374 tracker · L377-642 process · L645-715 git host · L718-837 scope · L840-1087 MR ·
-  L1090-1443 merge · L1447-1685 docs · L1688-2039 publish · L2042-2477 testing-doc quality (owner 2026-12-10) ·
-  L2480-2746 artefact verbs · L2749-2761 plugins · L2764-3086 selftest · L3089-3227 CLI
+Sections: L49-92 config · L94-179 run · L182-374 tracker · L377-670 process · L673-743 git host · L746-865 scope · L868-1115 MR ·
+  L1118-1471 merge · L1475-1713 docs · L1716-2067 publish · L2070-2506 testing-doc quality (owner 2026-12-10) ·
+  L2509-2775 artefact verbs · L2778-2790 plugins · L2793-3131 selftest · L3134-3272 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -549,6 +549,33 @@ def area_docs(tid, t, ts, ai, guide):
     return ai, guide, ({**ts, 'cases': pc} if pc.get('checks') else ts)
 
 
+def _newest_doc(tid, kind, ck, doc):
+    """finish: the task's own published doc named by URL (or by default) while its cases spec renders a different text -> the
+    rendered file (the newest round), not the stale published one; any other doc, no spec or a spec gap -> doc as given."""
+    sk = tid[len(TAG):] if TAG and tid.startswith(TAG) else tid   # state and rendered files carry no tag
+    if not doc or os.path.isfile(doc) or not (state_read(task_file(sk)) or {}).get('cases') \
+            or _pub_read(f'{tid}:{kind}').get('url') != doc or kind not in {d['key'] for d in docs()}:
+        return doc
+    rd = (_pub_read(f'{tid}:{kind}').get('rounds') or [{}])[-1]
+    rp = os.path.join(kit_path('docs'), re.sub(r'[^\w.-]+', '_', f'{sk}-{ck}') + '.md')
+    if rd.get('src') != os.path.normcase(os.path.abspath(rp)):   # a hand-written (or unmarked older) round: as given
+        return doc
+    sf = task_file(sk)
+    if os.path.isfile(sf) and os.path.getmtime(sf) <= float(rd.get('seq') or 0):   # the spec is no newer than the round: nothing newer to read
+        return doc
+    try:
+        path = cases_file(sk, ck)
+    except SystemExit as e:
+        print(f'[finish] {tid}: {kind} not re-rendered from the cases spec ({e}); the published round is gated', file=sys.stderr)
+        return doc
+    last = (rd.get('body') or '').strip()
+    txt = open(path, encoding='utf-8').read()
+    if txt.strip() == last or quality_line(txt, kind).strip() == last:
+        return doc
+    print(f'[finish] {tid}: {kind} differs from its cases spec: the rendered {path} is gated and published (newest round)', file=sys.stderr)
+    return path
+
+
 def finish(tid, guide, status='review', ai=None, ai_src=None):
     """The docs given (human, AI; steps.policy.gates.finish builtin:testingDocs: the required process.docs) published by key, the
     description's links block, status (never backwards). guide '-' = none."""
@@ -560,6 +587,7 @@ def finish(tid, guide, status='review', ai=None, ai_src=None):
     off = testing_docs_off(CFG)   # a stale or parent doc of a kind docs.testingDocs turns off: never gated, published or linked
     ai, guide = (None if 'testing-ai' in off else ai), (None if 'testing-doc' in off else guide)
     guide = None if guide in (None, '', '-') else guide
+    ai, guide = _newest_doc(tid, 'testing-ai', 'ai', ai), _newest_doc(tid, 'testing-doc', 'human', guide)
     if gate_how('finish') == 'builtin:testingDocs' and not ai and 'testing-ai' in need_docs():
         raise SystemExit(f'finish {tid}: no AI testing doc (--ai <ai.md|url>, templates.md "Test cases"); process.docs requires it on every task. Nothing was written.')
     ok, why, how = process_gate('finish', {'task': tid, 'guide': guide, 'ai': ai, 'ai_src': ai_src, 'status': status, 't': t, 'ts': ts})
@@ -2322,7 +2350,8 @@ def publish(key, title, path, parent=None, mode=None, label='', run=None, run_id
                 raise SystemExit(f'{path} dropped Rounds row(s) {", ".join(lost)} of the published doc: rounds are appended, earlier rows stay. Nothing was published.')
             if have is None:
                 print(f'[publish] {key}: no Rounds table (a doc from before it): add one from templates.md "Test cases"', file=sys.stderr)
-        new = {'at': time.strftime('%Y-%m-%d %H:%M'), 'seq': time.time(), 'label': label, 'ext': os.path.splitext(path)[1].lower(), 'body': body}
+        new = {'at': time.strftime('%Y-%m-%d %H:%M'), 'seq': time.time(), 'label': label, 'ext': os.path.splitext(path)[1].lower(), 'body': body,
+               'src': os.path.normcase(os.path.abspath(path))}   # finish re-renders only a round that came from the cases spec
         stale = bool(rounds and runs) and _after(runs[-1], rounds[-1])
         if run is not None:
             runs = [r for r in runs if not (run_id and r.get('id') == run_id)] + [dict(new, cells=run, **({'id': run_id} if run_id else {}))]
@@ -2890,6 +2919,22 @@ def selftest():
     expect('finish: an uncarried NOT_TESTED_LOCAL case gets a human check (free T id, its steps, API case noUi); carried or PASS: none',
            cases_fill_checks(fc) == ['A2 -> T3', 'A5 -> T4'] and fc['cases'][1]['check'] == 'T3' and fc['checks'][1]['steps'] == 'open Help' and fc['checks'][2].get('noUi')
            and not [g for g in cases_gaps(fc) if g.startswith('check ')] and not cases_fill_checks(fc))
+    ng, nv = globals(), {}
+    nd = tempfile.mkdtemp()
+    nf = os.path.join(nd, 'T9-ai.md')
+    open(nf, 'w', encoding='utf-8').write('new round')
+    for n_, f_ in (('state_read', lambda f: {'cases': {'checks': [1]}}), ('task_file', lambda k: os.path.join(nd, 'none.json')), ('cases_file', lambda t, k: nf),
+                   ('docs', lambda: [{'key': 'testing-ai'}]), ('kit_path', lambda n, **k: nd),
+                   ('_pub_read', lambda k: {'url': 'https://d/1', 'rounds': [{'body': 'old round', 'seq': 1, 'src': os.path.normcase(os.path.abspath(nf))}]})):
+        nv[n_], ng[n_] = ng.get(n_), f_
+    try:
+        newest = (_newest_doc('T9', 'testing-ai', 'ai', 'https://d/1'), _newest_doc('T9', 'testing-ai', 'ai', 'https://d/other'), _newest_doc('T9', 'testing-ai', 'ai', None))
+        ng['_pub_read'] = lambda k: {'url': 'https://d/1', 'rounds': [{'body': 'hand written', 'seq': 1, 'src': 'x.md'}]}
+        hand = _newest_doc('T9', 'testing-ai', 'ai', 'https://d/1')
+    finally:
+        ng.update(nv)
+    expect('finish: the task\'s own published doc by URL while its cases spec renders another text -> the rendered file (newest round); another URL, none or a hand-written round: as given',
+           newest == (nf, 'https://d/other', None) and hand == 'https://d/1')
     with _c.redirect_stdout(io.StringIO()) as hp:
         hrc = spec_cmd(['write', 'T1', 'nofile.json', '--help'])   # usage, exit 0, nothing published
     expect('spec write ... --help: usage and exit 0 before anything is written', hrc == 0 and 'spec write' in hp.getvalue())

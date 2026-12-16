@@ -524,7 +524,7 @@
   "tracker.statuses.review": "Statuses meaning in review; first set once task's MR opens, any matches; empty = step skipped (list)",
   "tracker.type": "Where tasks live: none = local files; command = your own commands; vendor (clickup, jira, linear, github, gitlab...) = its API (mode)",
   "tracker.workspace": "ClickUp workspace id to move tasks between lists and prune tags; blank = clickup CLI's own config (text)",
-  "trackerLists": "Tracker containers read when none is named (task lists, deploy check of owner's tasks); empty = single default list (list)",
+  "trackerLists": "Containers read when none is named (lists, deploy check); one entry is also the create default without tracker.list / tracker.repo; empty = single default list (list)",
   "trackerRepos": "Repos searched for task's MRs (tracking discovery, rebuild, deploy, bug briefs); empty = discovery off, some steps use all (list)",
   "uiCheck.timeoutSec": "Limit for one dashboard page check in headless browser; higher = slow pages finish",
   "usage.context.actRuns": "Runs waste pattern must show up in before it is raised as fix item and retro signal; higher = fewer raised (count)",

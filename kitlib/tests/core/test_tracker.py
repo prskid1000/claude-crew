@@ -55,6 +55,14 @@ def test_tracker_pure_and_local_flow(tr, capsys):
     oid = T.new_task('L1', 'Owned task', 'x', new_task='test: owner default')['id']   # no assignee: tracker.owner
     assert 'bo' in str(T.get_task(oid, fresh=True)['assignees'])
     T._ST['owner'] = None
+    seen = []
+    with pytest.MonkeyPatch.context() as mp:   # no -List, no tracker.list: one trackerLists entry is the default; two, or a tracker.repo, are not
+        mp.setattr(T, 'similar_tasks', lambda name, lid, *a: seen.append(lid) or [])
+        for lists, repo in ((['LX'], ''), (['LX', 'LY'], ''), (['LX'], 'o/r')):
+            mp.setattr(T, 'value', lambda k, d=None, _l=lists: _l if k == 'trackerLists' else d)
+            mp.setattr(T, 'tracker_repo', lambda _r=repo: _r)
+            T.new_task('', 'Listed task', 'x')
+    assert seen[0] == 'LX' and seen[1] != 'LX' and seen[2] != 'LX'
     with pytest.raises(ValueError, match='ask'):   # tracker bug without -Parent is top=True only
         T.add_ask_bug('', 'watch-x', 'A', '', [])
     d1 = {'label': 'D1', 'sig': ['sig one'], 'md': 'saw sig one', 'group': ''}

@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L33-82 hooks · L85-166 setup · L169-422 helpers · L425-589 reads · L592-1051 writes · L1054-1167 prior ·
-  L1170-1322 ask bugs
+Sections: L33-82 hooks · L85-166 setup · L169-422 helpers · L425-589 reads · L592-1052 writes · L1055-1168 prior ·
+  L1171-1323 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -851,7 +851,8 @@ def new_task(list_id='', name='', description='', parent='', assignee='', priori
     if gap:
         raise RuntimeError(f"tracker create refused: subtask '{name}' of {parent} lacks {', '.join(gap)} (templates.md task-description): crafty.py tracker create -Spec <json> (crafty.py \"task spec\")")
     if not list_id:
-        list_id = str(setting('tracker.list', ''))
+        tl = list(dict.fromkeys(x for x in (value('trackerLists', []) or []) if x))
+        list_id = str(setting('tracker.list', '')) or (str(tl[0]) if len(tl) == 1 and not tracker_repo() else '')   # the one configured list is the default
     if new_task:
         write_log('calls', 'prior-override', {'what': f'task {name}', 'reason': new_task, **({'matched': [], 'parent': parent} if sub else {})})
     else:
