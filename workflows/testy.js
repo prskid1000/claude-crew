@@ -103,7 +103,7 @@ function takeSteps(c) {
  if (c && c.steps && c.steps._) STEPS = c.steps
  VERIFY = stepOn('steps.test.verify', null, 'on'); LEARN = { on: true, off: false, auto: 'auto' }[stepOf('steps.test.learn', null, 'on')]
  ENV_FIX_CYCLES = stepOf('ask.envFixCycles', null, 2)
- if (!Number.isFinite(R.envFixWaitMinutes)) ENV_FIX_TRIES = Math.max(1, Math.ceil(stepOf('ask.waitMinutes', null, 300) / 4))
+ if (!Number.isFinite(R.envFixWaitMinutes)) ENV_FIX_TRIES = Math.max(1, Math.ceil(stepOf('ask.waitMinutes', null, 300)))
  AUDIT = stepOn('steps.test.noteAudit', null, 'on'); STRONG = stepOn('steps.test.strongRetry', null, 'on'); RETEST = stepOn('steps.test.retestUntested', null, 'on'); CLEAN = stepOn('steps.test.cleanup', null, 'on')
 }
 // ---- record-args: the launch record (a resume needs it byte-exact)
@@ -185,7 +185,7 @@ let VERIFY = true, LEARN = true, AUDIT = true, STRONG = true, RETEST = true, CLE
 // local items: we own the env, so NOT_TESTED is never final
 const LOCALENV = (it) => (it && it.localEnv) || R.localEnv || ''
 let ENV_FIX_CYCLES = 2   // ask.envFixCycles from CONFIG (takeSteps; args.envFixCycles: a run pin)
-let ENV_FIX_TRIES = Math.max(1, Math.ceil((Number.isFinite(R.envFixWaitMinutes) ? R.envFixWaitMinutes : 300) / 4))   // 4 min slices: decide wait's default, inside guard.warmSec
+let ENV_FIX_TRIES = Math.max(1, Math.ceil((Number.isFinite(R.envFixWaitMinutes) ? R.envFixWaitMinutes : 300)))   // 1 min slices: one decide wait -MaxMinutes 1 per step
 const RUNNAME = String(R.runDir).split(/[\\/]/).filter(Boolean).pop() || 'qa-run'
 // ---- prompts: seats, models, schemas
 // pokey.py seat: parallel counts are caps; free memory sets concurrency

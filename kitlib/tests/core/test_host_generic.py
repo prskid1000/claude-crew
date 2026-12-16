@@ -414,7 +414,13 @@ plain = H.replace('| a list, status: Delivered |', '| n/a — UI only |').replac
 print('HUM', not human_doc_gaps(H, (), 'T1') and not human_doc_gaps(plain, (), 'T1') and [g.split(' ')[0] for g in bad] == ['header', 'check(s)', 'the', 'label(s)']
       and "'Acme stock'" not in bad[-1] and d._step1('1. A > B 2. C') == 'A > B')
 ai = '# AI\nSetup: n/a\n| # | Type | Steps / API call + payload | Expected | Result | Evidence |\n|---|---|---|---|---|---|\n| A1 (T1) | positive | GET /l | 200 | PASS | [j](https://j) |\n'
-print('AI', len(ai_doc_gaps(ai, H, 'T1')) == 2 and not ai_doc_gaps(ai.replace('n/a', 'list L-7').replace('[j](https://j)', '![a](https://i/a.png)'), H, 'T1')
+d._loop_waived = lambda t: False   # hermetic: no decide check child
+ai_wv = ai + '| A2 (T1) | UI | waived, a person checks on staging | n/a | n/a | n/a |\n'
+wv_off = len(ai_doc_gaps(ai_wv, H, 'T1'))
+d._loop_waived = lambda t: True
+wv_on = [x.split(' ')[0] for x in ai_doc_gaps(ai_wv, H, 'T1')]
+d._loop_waived = lambda t: False
+print('AI', wv_off == 2 and wv_on == ['the'] and len(ai_doc_gaps(ai, H, 'T1')) == 2 and not ai_doc_gaps(ai.replace('n/a', 'list L-7').replace('[j](https://j)', '![a](https://i/a.png)'), H, 'T1')
       and not ai_doc_gaps('', H, 'T1') and d._needs_data(H))
 d.QUALITY_OK, d.kitlog = 'a person checks on staging', (lambda *a: None)
 print('WAIVE', quality_waived('finish T1', bad) and not quality_waived('finish T1', []) and quality_line(quality_line(H, 'testing-ai'), 'testing-ai').count('Quality check waived') == 1

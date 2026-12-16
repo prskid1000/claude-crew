@@ -2,6 +2,7 @@
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py --area helpers-workflow. Exit codes: pytest's."""
 import json
 import re
+from pathlib import Path
 
 import pytest
 from helpers import run_workflow
@@ -121,6 +122,26 @@ def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     assert 'add-followups' not in prompts or "os.replace(f+'.tmp',f)" in prompts['add-followups']   # run.json: built, then swapped in whole
     steps = [p for p in prompts.values() if p.startswith('STEP: run exactly this')]   # step prompts: 90 s until-loops, no 600 s timeout
     assert steps and all('timeout 90 bash -c "until grep -q EXIT=' in p and 'leave that line out' in p and 'never cat' in p and '600000' not in p for p in steps), steps[:1]
+
+
+def test_envfix_wait_is_one_minute_calls_for_the_whole_window():   # takeSteps / runOf: envFixWaitMinutes N = N one-minute decide wait steps
+    args, replies = RUNS[1][0], dict(RUNS[1][1])
+    replies['envfix-wait:L1'] = [{'ok': False, 'output': 'PENDING envfix-abc'}] * 3
+    out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], 'envFixCycles': 1, 'envFixWaitMinutes': 3, **args}, replies)
+    waits = [c['prompt'] for c in out['calls'] if c['label'] == 'envfix-wait:L1']
+    assert len(waits) == 3 and all('decide wait -Id envfix-abc -MaxMinutes 1' in p for p in waits), out
+
+
+def test_buildy_ask_slices_are_one_minute_in_both_copies():   # buildy.js + buildy/p2-args.js takeConfig: ASK_SLICES = ask.waitMinutes (default 300), one decide wait minute each
+    root = Path(__file__).resolve().parents[3]
+    for rel in ('workflows/buildy.js', 'workflows/buildy/p2-args.js'):
+        src = (root / rel).read_text(encoding='utf8')
+        assert 'ASK_SLICES = 300,' in src and "ASK_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300));" in src, rel
+
+
+def test_ai_doc_waived_ui_row_is_the_publish_selftest_case():   # devtools_selftest.py _publish_selftest holds the ai_doc_gaps waived-row case
+    src = (Path(__file__).resolve().parents[2] / 'crafty' / 'devtools_selftest.py').read_text(encoding='utf8')
+    assert "'UI | waived" not in src and 'waived, a person checks on staging' in src
 
 
 # ---- learny.js: Ingest, Route, Judge, Land, Close each a phase; Land only for judges with fix verdicts (+ the kit note fold)
