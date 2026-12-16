@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-598 selftest helpers
+# Sections: L6-599 selftest helpers
 
 # ---- selftest helpers: process gates, publish rounds, report adapters (offline)
 def _process_selftest(expect, legacy):
@@ -293,21 +293,22 @@ def _publish_selftest(expect, refused):
         refused('testing-doc quality: step 1 with no Menu > Screen path -> refused', lambda: publish('T9:testing-doc', 'X', hq(2, '1. Menu > List > All tab.', '1. Open the list.')), 'T1: step 1 is no path')
         data_row = '1. Menu > List > All tab. 2. Open a list with two rows.'
         refused('testing-doc quality: a check that needs data, no numbered creation steps -> refused', lambda: publish('T9:testing-doc', 'X', hq(3, '1. Menu > List > All tab.', data_row)), 'no numbered steps creating it')
-        uf0, keep_q, keep_mt = g['ui_facts'], g['QUALITY_OK'], (g['task_link'], g['_mr_task'])
+        uf0, keep_q, keep_mt, lw0 = g['ui_facts'], g['QUALITY_OK'], (g['task_link'], g['_mr_task']), g['_loop_waived']
         try:
             g['ui_facts'] = lambda t: {'ui': ['list.html'], 'has': lambda lb: lb != 'Ghost'}
             refused('testing-doc quality: a label no changed UI file or app text holds -> refused', lambda: publish('T9:testing-doc', 'X', hq(4, 'Newest first.', 'the Ghost column shows')), "T1 'Ghost'")
             good = doc.replace('1. Menu > List > All tab.', data_row).replace('Set first:', '1. Menu > List: create a list with two rows\nSet first:')
             ai_ui = '# AI\nSetup: n/a\n' + ait + '| A1 (T1) | positive | GET /list | 200 | PASS | [j](https://j) |\n'
-            lw0, g['_loop_waived'] = g['_loop_waived'], lambda t: False   # hermetic: no decide check child
+            g['_loop_waived'] = lambda t: False   # hermetic: no decide check child
             ai_wv = ai_ui + '| A2 (T1) | UI | waived, a person checks on staging | n/a | n/a | n/a |\n'
             wv_off = ai_doc_gaps(ai_wv, good, 'T9')
             g['_loop_waived'] = lambda t: True
             wv_on = [x.split(' ')[0] for x in ai_doc_gaps(ai_wv, good, 'T9')]
+            wv_other = [x.split(' ')[0] for x in ai_doc_gaps(ai_ui + '| A3 (T1) | negative | POST /x waiverId=9 | 400 | PASS | n/a |\n', good, 'T9')]
             g['_loop_waived'] = lambda t: False
             expect('testing-doc quality: a doc with header cells, a path, numbered data steps and known labels passes; the AI doc of a UI change'
-                   ' needs a UI case (a "waived" row counts only when the loop is waived) and a Setup naming the data',
-                   len(wv_off) == 2 and wv_on == ['the'] and not human_doc_gaps(good, (), 'T9') and [x.split(' ')[0] for x in ai_doc_gaps(ai_ui, good, 'T9')] == ['UI', 'the']
+                   ' needs a UI case (a "UI | waived" row counts only when the loop is waived) and a Setup naming the data',
+                   len(wv_off) == 2 and wv_on == ['the'] and wv_other == ['UI', 'the'] and not human_doc_gaps(good, (), 'T9') and [x.split(' ')[0] for x in ai_doc_gaps(ai_ui, good, 'T9')] == ['UI', 'the']
                    and not ai_doc_gaps(ai_ui.replace('Setup: n/a', 'Setup: list L-7').replace('[j](https://j)', '![A1](https://i/a.png)'), good, 'T9')
                    and not ai_doc_gaps(ai_ui.replace('Setup: n/a', 'Setup: none created; reused list L-7').replace('[j](https://j)', '![A1](https://i/a.png)'), good, 'T9'))
             g.update(task_link=lambda: 'tracker/t/', _mr_task=lambda *a: 'T9')
@@ -334,7 +335,7 @@ def _publish_selftest(expect, refused):
                    f'{QUALITY_LINE} a person checks' in open(uq, encoding='utf-8').read() and _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {}, 'tracker/t/T9').endswith('NOT_MERGED'))
             _pub_write('T9:testing-doc', pr)   # the rounds below start from round 2
         finally:
-            g['ui_facts'], g['QUALITY_OK'], (g['task_link'], g['_mr_task']) = uf0, keep_q, keep_mt
+            g['ui_facts'], g['QUALITY_OK'], (g['task_link'], g['_mr_task']), g['_loop_waived'] = uf0, keep_q, keep_mt, lw0
         expect('cases render human: dataSteps -> numbered "Create the test data" steps under Before you start',
                '1. Menu > Orders: create an order' in render_cases({'title': 'x', 'checks': [{'id': 'T1', 'steps': 's', 'expected': 'e'}], 'dataSteps': ['Menu > Orders: create an order']}, 'human'))
         expect('cases spec: a human check naming an endpoint is a gap; a UI one with noUi is not',

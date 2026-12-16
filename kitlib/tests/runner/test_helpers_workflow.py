@@ -2,7 +2,6 @@
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py --area helpers-workflow. Exit codes: pytest's."""
 import json
 import re
-from pathlib import Path
 
 import pytest
 from helpers import run_workflow
@@ -130,18 +129,6 @@ def test_envfix_wait_is_one_minute_calls_for_the_whole_window():   # takeSteps /
     out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], 'envFixCycles': 1, 'envFixWaitMinutes': 3, **args}, replies)
     waits = [c['prompt'] for c in out['calls'] if c['label'] == 'envfix-wait:L1']
     assert len(waits) == 3 and all('decide wait -Id envfix-abc -MaxMinutes 1' in p for p in waits), out
-
-
-def test_buildy_ask_slices_are_one_minute_in_both_copies():   # buildy.js + buildy/p2-args.js takeConfig: ASK_SLICES = ask.waitMinutes (default 300), one decide wait minute each
-    root = Path(__file__).resolve().parents[3]
-    for rel in ('workflows/buildy.js', 'workflows/buildy/p2-args.js'):
-        src = (root / rel).read_text(encoding='utf8')
-        assert 'ASK_SLICES = 300,' in src and "ASK_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300));" in src, rel
-
-
-def test_ai_doc_waived_ui_row_is_the_publish_selftest_case():   # devtools_selftest.py _publish_selftest holds the ai_doc_gaps waived-row case
-    src = (Path(__file__).resolve().parents[2] / 'crafty' / 'devtools_selftest.py').read_text(encoding='utf8')
-    assert "'UI | waived" not in src and 'waived, a person checks on staging' in src
 
 
 # ---- learny.js: Ingest, Route, Judge, Land, Close each a phase; Land only for judges with fix verdicts (+ the kit note fold)

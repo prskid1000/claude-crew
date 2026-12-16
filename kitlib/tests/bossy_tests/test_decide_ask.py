@@ -62,26 +62,30 @@ def test_buildy_runs_each_debate_turn_itself():
         assert not re.search(r'(?i)Agent tool|moderate|spawn|push origin HEAD:main', open(osp.join(wf, name), encoding='utf-8').read()), name
 
 
-# buildy.js waitAnswer: one foreground 1-min slice per call; a failed step is tried twice more, PENDING again; no decision / 3 failures / the slices used up stop it
+# buildy.js waitAnswer: one foreground 1-min slice per call, PENDING returned at once; a failed step is tried twice more, PENDING again; no decision / 3 failures / the slices used up stop it;
+# takeConfig: one slice per ask.waitMinutes minute
 WAIT_JS = r'''
-const src = require('fs').readFileSync(process.argv[2], 'utf8'), seg = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)))
+const fs = require('fs'), src = fs.readFileSync(process.argv[2], 'utf8'), seg = (a, b, s = src) => s.slice(s.indexOf(a), s.indexOf(b, s.indexOf(a)))
+const cfg = fs.readFileSync(process.argv[3] || process.argv[2], 'utf8'), slices = new Function('stepOf', `let ASK_SLICES; ${seg('ASK_SLICES = Math.ceil', ';', cfg)}; return ASK_SLICES`)(() => 3)
 const run = (script) => { const calls = [], q = [...script], runStep = async (c, l, p, o) => { calls.push([c, o]); return q.shift() }
   return new Function('runStep', 'ORCH', `${seg('const WAIT_STOP', '\nfunction mergeReports')}\nreturn [waitAnswer, WAIT_STOP]`)(runStep, 'b.py').concat([calls]) }
 const P = { ok: false, output: 'PENDING d (no answer within 1 min; wait again)' }, F = { ok: false, output: 'No output yet' }, A = { ok: true, output: 'ANSWERED d: B' }
 ;(async () => { const o = []
   for (const [s, n] of [[[F, F, A], 5], [[F, F, F, A], 5], [[F, P, F, F, A], 5], [[P, P], 2], [[{ ok: false, output: 'no decision d' }], 5]]) { const [w, stop, calls] = run(s); o.push([await w('d', 'l', n), stop.get('d') || '', calls.length, calls[0][0], calls[0][1]]) }
-  console.log(JSON.stringify(o)) })()
+  console.log(JSON.stringify([o, slices])) })()
 '''
 
 
-def test_buildy_decide_wait_is_one_foreground_slice_and_retries_a_failed_step():
+@pytest.mark.parametrize('files', [['buildy.js'], ['buildy/p4-plan.js', 'buildy/p2-args.js']])   # the built workflow and its parts
+def test_buildy_decide_wait_is_one_foreground_slice_and_retries_a_failed_step(files):
     import os.path as osp
     import subprocess
-    out = subprocess.run(['node', '-', osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js')], input=WAIT_JS, capture_output=True, text=True, timeout=60)
+    wf = osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows')
+    out = subprocess.run(['node', '-', *[osp.join(wf, f) for f in files]], input=WAIT_JS, capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
-    got = json.loads(out.stdout)
+    got, slices = json.loads(out.stdout)
     assert [(g[0], g[1], g[2]) for g in got] == [('ANSWERED d: B', '', 3), (None, 'wait failed: No output yet', 3), ('ANSWERED d: B', '', 5), (None, 'no answer within the wait', 2), (None, 'no decision record', 1)]
-    assert got[0][3] == 'python -X utf8 b.py decide wait -Id d -MaxMinutes 1' and not got[0][4].get('slow')
+    assert got[0][3] == 'python -X utf8 b.py decide wait -Id d -MaxMinutes 1' and not got[0][4].get('slow') and 'at once' in got[0][4]['again'] and slices == 3
 
 
 # buildy.js pickup: a parked wait answered meanwhile -> its area continues in outcome.next with the answer, done items and merged MRs
