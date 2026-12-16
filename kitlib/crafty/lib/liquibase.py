@@ -38,7 +38,7 @@ def lb_check(top, ms, since, d='', show=False):
     gd = (_git_lines(top, 'rev-parse', '--git-dir') or [''])[0]
     rec = osp.join(gd if osp.isabs(gd) else osp.join(top, gd), 'claude-target')   # the worktree's recorded MR target (devtools.target_of)
     tl = read_text(rec).split() if osp.exists(rec) else []
-    refs = [f'origin/{tl[0]}'] * bool(tl) + ['origin/HEAD', 'origin/main', 'origin/master']
+    refs = [f'origin/{t}' for t in tl[:1]] +['origin/HEAD', 'origin/main', 'origin/master']
     mb = next((x[0] for t in refs if (x := _git_lines(top, 'merge-base', 'HEAD', t))), '')
     # a branch: only the changesets it adds (main's recent ones are another MR's); no target ref: files since the date
     ch = _git_lines(top, 'diff', '--name-only', mb, '--', '*.xml') if mb else _git_lines(top, 'log', f'--since={sd}', '--name-only', '--pretty=format:', '--', '*.xml') + _git_lines(top, 'diff', '--name-only', 'HEAD', '--', '*.xml')
