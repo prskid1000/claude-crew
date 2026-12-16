@@ -2,7 +2,7 @@
 No -Mrs: a wt worktree's open MRs of its branch, else the open MRs of tracked tasks (-Run: its wave); -Branch: a deploy branch's newest run.
 Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] [-Run <run>] [-Repo <r> -Branch <b> [-Sha <sha>]] [-Findings]
 Exit codes: 0 printed · 2 usage (no MR found).
-Sections: L16-53 state · L56-132 pipes
+Sections: L16-60 state · L63-139 pipes
 """
 import json, os, os.path as osp, re, sys, time
 
@@ -26,7 +26,7 @@ def pipe_failure(o, rq, pid):
 
 
 def pipe_state(url, sha='', until_merged=False, no_mr_ci=()):
-    """State: the host's word normalised; no head pipeline -> no-ci (no CI config) or no-pipeline (may start)."""
+    """State: the host's word normalised (a deploy branch: its deploy job's word, `post` = the pipeline's own); no head pipeline -> no-ci (no CI config) or no-pipeline (may start)."""
     m = re.match(r'^branch:(.+)@([^@]+)$', str(url))
     if m:
         rq = {'repo': host.host_project(m[1], raw=True)}
@@ -34,7 +34,14 @@ def pipe_state(url, sha='', until_merged=False, no_mr_ci=()):
         bp = next((r for r in runs if r and (not sha or str(r.get('sha') or '').startswith(sha))), None)
         if not bp:
             return {'mr': url, 'status': 'no-pipeline'}
-        return pipe_failure({'mr': url, 'status': str(bp.get('state') or '')}, rq, bp.get('id'))
+        o = {'mr': url, 'status': str(bp.get('state') or '')}
+        pat = next((str(d.get('job')) for r in (config.value('repos', []) or []) if isinstance(r, dict) and m[1].lower() in [str(n).lower() for n in [r.get('name')] + list(r.get('aliases') or [])]
+                    for d in r.get('deploys') or [] if isinstance(d, dict) and d.get('branch') == m[2] and d.get('job')), '')
+        if pat and o['status'] != 'success':   # a deploy branch is done when its deploy job is: post-deploy tests (e2e) never gate record / verify
+            js = host.deploy_job(host.invoke('ci.jobs', {**rq, 'id': bp.get('id')}, no_memo=True) or [], pat)[0]
+            if js == 'success' or (js == 'failed' and o['status'] in BUSY):
+                o.update(status=js, **({'post': o['status']} if js == 'success' else {}))
+        return pipe_failure(o, rq, bp.get('id'))
     u = host.mr_url_parts(url)
     if not u:
         return {'mr': url, 'status': 'bad-url'}

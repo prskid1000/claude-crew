@@ -35,16 +35,18 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
      awsStack: `template` (repo path) at the deploy head; laneApk: phoney.py build; manual: prints `manual`, a person
      deploys); while it runs the plan says DEPLOYING; UNSUPPORTED / FAILED rows: by hand, then record.
    - Several targets or repos: `deploy schedule -Env <env> -Mrs <refs>` first. Shape (parallel, serial, staggered or mixed
-     stages) from each row's p50 / p90 (the host's green runs on its deploy branch, build / deploy split; the deploy log's
-     `timing` lines), edges (`repos[].role` producer -> consumer, `deploys[].after`, `-After` / `-Strict`) and limits
+     stages) from each row's p50 / p90 (the host's green runs on its deploy branch: start to the deploy job `deploys[].job` done = live, never
+     the whole pipeline, build / deploy split; the deploy log's `timing` lines), edges (`repos[].role` producer -> consumer, `deploys[].after`, `-After` / `-Strict`) and limits
      (`deploy.schedule` maxParallel, `deploys[].lock`); a consumer finishes at or just after its producer goes live; no
      history: it waits for live.
    - A producer's migrations in the batch set the edge (owner 2026-11-25): breaking (drop, rename, type change, not null,
      delete; `deploy.schedule.breakingMigrationRx`) = strict (starts only once the producer's deploy succeeded, never on
      the predicted clock), additive (add column / table / index) = the p50 edge (runs in parallel).
    - `deploy watch -Env <env> -Started <name | target>=<sha>`: one bounded loop; a gate re-planned on elapsed time (past p90:
-     wait for live); a row with a branch and a sha (ssh too) is polled by its pipeline; DONE only once the target holds the
-     sha (green, not live: `NOT LIVE`, watch again).
+     wait for live); a row with a branch and a sha (ssh too) is polled by its pipeline; DONE when its deploy job succeeds and
+     the target holds the sha (green, not live: `NOT LIVE`, watch again). Post-deploy test jobs (e2e) are reported apart
+     (`pipeline <state> after the deploy job`), never waited for, never gate verify or record (`crafty.py pipes -Branch`,
+     `deploy plan` DEPLOYING, last deploy time: the same).
 3. `bossy.py deploy record -Env <target>[,<target>..] -Mrs <refs> -By <who>`: each a `repos[].deploys` target name (one
    per host deployed), never a host group.
 4. `bossy.py deploy intest -Apply -Env <target> -Mrs <refs>` once live: those MRs' tasks move when all their MRs are live.

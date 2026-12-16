@@ -280,6 +280,19 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
         [(3.2, {'measured': True}), (7679.4, {}), (22.7, {'measured': False})])]
     monkeypatch.setattr(log, 'read_log', lambda names, since: rows)
     assert [h['total'] for h in ds.history('py', {'target': 'env-s', 'kind': 'ssh'})] == [3.2]   # unflagged old ssh samples dropped
+    # a CI row: live = its deploy job done; the running e2e behind it is reported apart, never waited, never a timing (owner 12-16)
+    run = {'id': 5, 'sha': full, 'status': 'running', 'created_at': '2026-12-16T10:00:00+05:30', 'updated_at': '2026-12-16T11:30:00+05:30'}
+    jobs = [{'name': 'build', 'status': 'success', 'finished_at': '2026-12-16T10:05:00+05:30'}, {'name': 'deploy-stg', 'status': 'success', 'finished_at': '2026-12-16T10:13:00+05:30'},
+            {'name': 'e2e', 'status': 'running'}]
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: jobs if verb == 'ci.jobs' else [run])
+    monkeypatch.setattr(deployed, 'commit_live', lambda *a: ('DEPLOYED', ''))
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full, 'p50': 15.0, 'p90': 20.0}]}))
+    got.clear()
+    capsys.readouterr()
+    ds.watch(['env-s'], [], [], 0)
+    assert 'DONE web -> env-s in 13 min' in (o := capsys.readouterr().out) and 'pipeline running after the deploy job' in o
+    assert [(g['totalMin'], g['pipelineMin'], g['buildMin']) for g in got] == [(13.0, 90.0, 5.0)]
+    assert ds.run_split('grp/mc', run, {})['total'] == 90.0   # no deploy job named: the whole pipeline, as before
 
 
 def test_process_gate_reads_steps_policy_gates(monkeypatch):

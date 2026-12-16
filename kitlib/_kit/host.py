@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L29-60 basics · L63-171 kinds · L174-374 helpers · L377-507 verbs · L510-593 refs · L596-802 repos
+Sections: L29-60 basics · L63-171 kinds · L174-389 helpers · L392-522 verbs · L525-608 refs · L611-817 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -364,6 +364,21 @@ def ci_state(word):
         return 'none'
     w = ci_word(word)
     return w if w in ('success', 'failed', 'canceled', 'running') else ('none' if w == 'skipped' else 'pending')
+
+
+def deploy_job(jobs, pat=''):
+    """A CI run's deploy step (deploys[].job, a -like pattern): (state, finished_at); state success | failed | running | none (no job set or found). Post-deploy test jobs never count: live = this job."""
+    import fnmatch
+    hit = [j for j in jobs or [] if pat and isinstance(j, dict) and fnmatch.fnmatchcase(_s(j.get('name')).lower(), _s(pat).lower())]
+    sts = [ci_state(_s(j.get('status'))) for j in hit]
+    if any(s in ('failed', 'canceled') for s in sts):
+        return 'failed', ''
+    live = [j for j, s in zip(hit, sts) if s != 'none']
+    if not live:
+        return 'none', ''
+    if all(s == 'success' for s in sts if s != 'none'):
+        return 'success', max(_s(j.get('finished_at')) for j in live)   # ISO strings of one host sort by time
+    return 'running', ''
 
 
 def _host_state(o):

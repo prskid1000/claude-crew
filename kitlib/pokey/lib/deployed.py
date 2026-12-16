@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L19-82 helpers · L85-230 probe · L233-614 kinds · L617-1014 deployed"""
+Sections: L19-82 helpers · L85-230 probe · L233-630 kinds · L633-1030 deployed"""
 import base64, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -380,9 +380,22 @@ def _ci_is_deployed(a, v):
     return c.not_live_row(d, f"on {br}, but no successful {_s(_g(d, 'job'))} includes it yet")
 
 
+def _ci_job(a, pl):
+    """(state, finished_at) of the row's deploy job in run pl: the live moment is this job, never the pipeline's post-deploy tests; none = no job set or found."""
+    if not _g(a['d'], 'job'):
+        return 'none', ''
+    try:
+        return host.deploy_job(_list(host.invoke('ci.jobs', {'repo': a.get('repo'), 'id': _g(pl, 'id')})), _s(_g(a['d'], 'job')))
+    except Exception:
+        return 'none', ''
+
+
 def _ci_last(a, v):
     for pl in _list(host.invoke('ci.runs', {'repo': a.get('repo'), 'ref': _g(a['d'], 'branch'), 'per_page': 5})):
-        if host.ci_state(_s(_g(pl, 'status'))) == 'success':
+        js, end = _ci_job(a, pl)
+        if js == 'success' and end:
+            return {'at': _local(end), 'source': f"CI {_s(a.get('name'))} {_s(_g(a['d'], 'branch'))}"}
+        if js == 'none' and host.ci_state(_s(_g(pl, 'status'))) == 'success':
             return {'at': _run_at(pl), 'source': f"CI {_s(a.get('name'))} {_s(_g(a['d'], 'branch'))}"}
     return None
 
@@ -392,7 +405,10 @@ def _ci_running(a, v):
         w = host.ci_word(_s(_g(pl, 'status')))
         if w == 'success':
             return False
-        if w in ('running', 'pending'):
+        js = _ci_job(a, pl)[0] if w in ('running', 'pending', 'failed') else 'none'
+        if js == 'success':
+            return False   # live: the pipeline's post-deploy tests may still run
+        if js == 'running' or (js == 'none' and w in ('running', 'pending')):
             return True
     return False
 

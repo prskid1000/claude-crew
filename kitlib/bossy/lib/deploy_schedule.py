@@ -1,8 +1,8 @@
 """deploy_schedule: bossy.py deploy schedule / watch (lib/deploys.py "schedule"). The deploy's shape (single | parallel | serial |
-staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
+staggered | mixed) from p50 / p90 live-moment history (start to the deploy job done, never the whole pipeline; host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L13-93 timing · L96-192 shape · L195-249 migrations · L252-304 pattern · L307-456 schedule · L459-653 watch"""
+Sections: L13-98 timing · L101-197 shape · L200-254 migrations · L257-309 pattern · L312-461 schedule · L464-667 watch"""
 import datetime, glob, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
@@ -25,18 +25,23 @@ def _iso(v):
 
 
 def run_split(project, run, row):
-    """Split a finished CI run into total, build (through last non-deploy job), and deploy durations in minutes."""
-    tot = minutes(run.get('created_at'), run.get('updated_at'))
+    """Split a CI run into total (start -> the deploy job done = live; the whole pipeline when the row has no job or it is not green), pipeline, build (last non-deploy job before live) and deploy minutes."""
+    pipe = minutes(run.get('created_at'), run.get('updated_at'))
     rx = str(config.setting('deploy.schedule.deployJobRx', '(?i)deploy|release|rollout'))
     try:
-        jobs = [j for j in (host.invoke('ci.jobs', {'repo': project, 'id': run.get('id')}) or []) if j and j.get('finished_at')]
+        jobs, ok = [j for j in (host.invoke('ci.jobs', {'repo': project, 'id': run.get('id')}) or []) if j], True
     except Exception:
-        jobs = []
+        jobs, ok = [], False
     import fnmatch
-    ends = sorted(t for t in (offset(j.get('finished_at')) for j in jobs
-                              if (not fnmatch.fnmatchcase(str(j.get('name')).lower(), str(row.get('job')).lower()) if row.get('job') else not re.search(rx, f"{j.get('name')} {j.get('stage')}"))) if t)
+    st, end = host.deploy_job(jobs, row.get('job'))
+    tot = minutes(run.get('created_at'), end) if st == 'success' and end else None
+    tot = pipe if tot is None else tot
+    stop = offset(end) if st == 'success' and end else None
+    ends = sorted(t for t in (offset(j.get('finished_at')) for j in jobs if j.get('finished_at')
+                              and (not fnmatch.fnmatchcase(str(j.get('name')).lower(), str(row.get('job')).lower()) if row.get('job') else not re.search(rx, f"{j.get('name')} {j.get('stage')}"))) if t and (not stop or t <= stop))
     b = minutes(run.get('created_at'), ends[-1]) if ends and len(jobs) > 1 else None
-    return {'at': _iso(run.get('created_at')), 'sha': str(run.get('sha') or ''), 'total': tot, 'build': b, 'deploy': round(tot - b, 1) if b is not None and tot is not None else None}
+    return {'at': _iso(run.get('created_at')), 'sha': str(run.get('sha') or ''), 'total': tot, 'pipeline': pipe, 'build': b, 'deploy': round(tot - b, 1) if b is not None and tot is not None else None,
+            **({'v': 2} if ok else {})}   # v 2: total = live moment (cached v 1 rows were pipeline ends: recomputed)
 
 
 def history(repo, row, runs=None):
@@ -55,7 +60,7 @@ def history(repo, row, runs=None):
             rs = []
         for r in rs:
             key = f"{repo}|{row['branch']}|{row.get('job')}|{r.get('id')}"
-            if key not in cache:
+            if (cache.get(key) or {}).get('v') != 2:
                 cache[key] = run_split(p, r, row)
             x = cache[key]
             if x.get('total') is not None:
@@ -70,7 +75,7 @@ def history(repo, row, runs=None):
     since = util.now() - datetime.timedelta(days=util.fparam('deploy.schedule.historyDays'))
     ci = deployed.deploy_kind(row) in ('ci-job', 'branch-mr')
     for t in log.read_log(['deploy-log'], since):   # a hand-marked finish times the person, not the deploy; no CI: only deploy run's own clock
-        if t.get('measured') is False or (not ci and not t.get('measured')):
+        if t.get('measured') is False or (not ci and not t.get('measured')) or (ci and t.get('pipelineMin') is None):   # a CI line without pipelineMin timed the whole pipeline, not the live moment
             continue
         if t.get('event') == 'timing' and str(t.get('repo')) == repo and str(t.get('target')) == str(row.get('target')) and t.get('status') == 'success' and str(t.get('sha')) not in seen:
             out.append({'at': _iso(t.get('at')), 'sha': str(t.get('sha')), 'total': t.get('totalMin'), 'build': t.get('buildMin'), 'deploy': t.get('deployMin'), 'src': 'log'})
@@ -528,7 +533,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
             was, v1 = i.get('status'), v.strip()
             same = bool(v1 and i.get('sha')) and (str(i['sha']).startswith(v1) or v1.startswith(str(i['sha'])))
             if was == 'pending' or (was != 'running' and not (same and was == 'success')) or (v1 and i.get('sha') and not same):   # a finished item restarts unless its sha ran (12-11: an old success kept)
-                for k in ('run', 'recorded', 'finishedAt', 'measured', 'byPipeline', 'notLive'):
+                for k in ('run', 'recorded', 'finishedAt', 'measured', 'byPipeline', 'notLive', 'post'):
                     i.pop(k, None)
                 i.update(status='running', sha=v, startedAt=util.now().astimezone().isoformat())
                 if was != 'pending':
@@ -560,7 +565,16 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
             except Exception:
                 rs = []
             r = rs[0] if rs else None
-            st = host.ci_state(str(r.get('status'))) if r else 'pending'
+            st, fin = host.ci_state(str(r.get('status'))) if r else 'pending', ''
+            if r and i.get('job'):   # live = the deploy job done: post-deploy test jobs (e2e) never gate DONE, verify or record
+                try:
+                    js, fin = host.deploy_job(host.invoke('ci.jobs', {'repo': p, 'id': r.get('id')}, no_memo=True) or [], i['job'])
+                except Exception:
+                    js = 'none'
+                if js in ('success', 'failed') and (js == 'success' or st not in ('success', 'failed', 'canceled')):
+                    if st != 'success' and js == 'success':
+                        i['post'] = st   # the rest of the pipeline: reported apart
+                    st = js
             if st == 'success' and i.get('sha'):   # a green pipeline is no deploy: the target's own check must hold the commit (12-11: 3 false DONEs)
                 lv, why = deployed.commit_live(i['repo'], i['target'], i['sha'])
                 if lv not in ('DEPLOYED', 'CANNOT'):   # CANNOT: a kind with no commit check keeps its pipeline result
@@ -570,14 +584,14 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
                     continue
                 i.pop('notLive', None)
             if st in ('success', 'failed', 'canceled'):
-                i.update(status='success' if st == 'success' else 'failed', finishedAt=_iso(r.get('updated_at')), run=r, recorded=False,
+                i.update(status='success' if st == 'success' else 'failed', finishedAt=_iso(fin or r.get('updated_at')), run=r, recorded=False,
                          **({} if i.get('kind') in ci else {'byPipeline': True}))   # an ssh row: its deploy run still sets the result
         for i in [i for i in doc['items'] if i.get('status') in ('success', 'failed') and i.get('recorded') is False]:
             sp = run_split(host.host_project(i['repo'], raw=True), i['run'], {'job': i.get('job')}) if i.get('run') else {'total': minutes(i.get('startedAt'), i.get('finishedAt'))}
             tot = sp['total'] if i.get('run') and sp.get('total') is not None else minutes(i.get('startedAt'), i.get('finishedAt'))
             ms = bool(i.get('run')) or i.get('measured') is not False
             log.write_log('deploy-log', 'timing', {'target': i['target'], 'repo': i['repo'], 'sha': i.get('sha'), 'status': i['status'], 'startedAt': i.get('startedAt'),
-                                                   'totalMin': tot, 'buildMin': sp.get('build'), 'deployMin': sp.get('deploy'), 'predictedMin': i.get('p50'), 'p90Min': i.get('p90'), 'measured': ms})
+                                                   'totalMin': tot, 'pipelineMin': sp.get('pipeline') if i.get('run') else tot, 'buildMin': sp.get('build'), 'deployMin': sp.get('deploy'), 'predictedMin': i.get('p50'), 'p90Min': i.get('p90'), 'measured': ms})
             i['recorded'], i['actual'] = True, tot
             i.pop('run', None)
             if i['status'] == 'success' and tot is not None and ms:
@@ -590,7 +604,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
             vs = (f"predicted {_f(i['p50'])}, p90 {_f(i['p90'])}: {'slower than p90' if tot > i['p90'] else 'faster' if tot < i['p50'] else 'on time'}"
                   if i.get('p50') is not None and i.get('p90') is not None and tot is not None else 'no prediction')
             if i['status'] == 'success':
-                out.append(f"DONE {i['name']} -> {i['target']} in {_f(tot)} min ({vs}): verify it now (opsy step 5); the others go on")
+                out.append(f"DONE {i['name']} -> {i['target']} in {_f(tot)} min ({vs}): verify it now (opsy step 5){'; pipeline ' + str(i['post']) + ' after the deploy job: post-deploy tests reported apart, never waited' if i.get('post') else ''}; the others go on")
             else:
                 out.append(f"FAILED {i['name']} -> {i['target']}{f' after {_f(tot)} min' if tot else ''}: opsy step 6 for this target only; the others go on")
                 held(i['name'])
