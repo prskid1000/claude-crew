@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-433 helpers · L436-1400 json walk · L1403-1441 edits · L1444-1816 commands · L1818-1873 agent id ·
-  L1875-1925 reads · L1927-2494 base tools"""
+Sections: L29-433 helpers · L436-1403 json walk · L1406-1444 edits · L1447-1820 commands · L1822-1877 agent id ·
+  L1879-1929 reads · L1931-2498 base tools"""
 import base64
 import fnmatch
 import glob
@@ -880,12 +880,15 @@ def py_attr_miss(code, n, spec):
     """from <n> import x / <n or its alias>.x of a name the local module does not define; from <package n> import x naming no module,
     folder or __init__ name, or x's alias.y its module lacks -> deny text (faults 2026-12-04 / 12-09: a guessed helper or module name);
     names made at run time or an unreadable file -> ''."""
+    import importlib.machinery
     f, dirs = _py_find(spec, n)
     if dirs is None:   # a dotted part no folder holds (faults 2026-12-16: import pokey.lib.user_cmd, a module that exists nowhere)
         at, up = list(spec.submodule_search_locations or []), n.split('.')[0]
         for part in n.split('.')[1:]:
             nxt = [os.path.join(d, part) for d in at if os.path.isdir(os.path.join(d, part))]
-            if not nxt and not any(os.path.isfile(os.path.join(d, part + '.py')) for d in at):
+            if not nxt and any(os.path.isfile(os.path.join(d, part + s)) for d in at for s in importlib.machinery.all_suffixes()):
+                return ''   # a module (.py, .pyd, .so, .pyc): its own names are not read here
+            if not nxt:
                 have = {x[:-3] for d in at for x in _ls(d, False) if x.endswith('.py')} | {x for d in at for x in _ls(d, True)}
                 return _py_no_name(up, ', '.join(at), part, {x for x in have if not x.startswith(('_', '.'))})
             at, up = nxt, up + '.' + part
@@ -1605,7 +1608,7 @@ def check_script_faults(a, verb=None):
         if not words:
             continue
         wi = 0
-        while wi < len(words) and re.match(r'^\w+=|^(env|command|exec|nohup|timeout|sudo|time|do|then|else|\d+[smh]?)$', words[wi], re.I):   # do / then: a loop or if body on the same line
+        while wi < len(words) and re.match(r'^\w+=|^(env|command|exec|nohup|timeout|sudo|time|do|then|\d+[smh]?)$', words[wi], re.I):   # do / then: a loop or if body on the same line (not else: the if test guards it)
             wi += 1
         if wi >= len(words):
             continue
@@ -1689,9 +1692,10 @@ def check_script_faults(a, verb=None):
         pm_at = wi + 1 if pm_leaf == 'cd' else wi + 2 if pm_leaf == 'git' and wi + 1 < len(pw) and pw[wi + 1] == '-C' else -1
         if 0 < pm_at < len(pw) and (va := shell_var(pw[pm_at], body)) is not None:   # C=<dir>; git -C $C (faults 2026-12-09)
             pw = pw[:pm_at] + [va] + pw[pm_at + 1:]
-        elif 0 < pm_at < len(pw) and (lv := re.match(r'^"?\$\{?(\w+)\}?"?$', pw[pm_at])) and (fl := re.search(rf'\bfor\s+{lv.group(1)}\s+in\s+([^;\n]+?)\s*;\s*do\b', body)):
+        elif (0 < pm_at < len(pw) and (lv := re.match(r'^"?\$\{?(\w+)\}?"?$', pw[pm_at])) and (fl := re.search(rf'\bfor\s+{lv.group(1)}\s+in\s+([^;\n]+?)\s*;\s*do\b', body))
+              and not re.search(rf'(?:\btest|\[\[?)\s+(?:!\s+)?-[de]\s+["\']?\$\{{?{lv.group(1)}\b', body)):   # the loop probes its own folder
             # for r in <abs dir> <abs dir>; do git -C $r ...: the first listed folder that is not there stands in (faults 2026-12-15)
-            pw = pw[:pm_at] + [next((w for w in bash_words(fl.group(1)) if re.match(r'^([A-Za-z]:)?/', w) and not re.search(r'[$*?~`]', w)
+            pw = pw[:pm_at] + [next((w for w in bash_words(fl.group(1)) if re.match(r'^([A-Za-z]:)?/', w) and not re.search(r'[$*?~`{]', w)
                                      and not os.path.isdir(re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', w) if win else w)), pw[pm_at])] + pw[pm_at + 1:]
         pm_probe = (re.search(r'^[^;&|\n]*?(\|\||2>\s*/dev/null)', rw[s_at:], re.I) if s_at >= 0 else re.search(r'\|\||2>\s*/dev/null', raw))
         if (is_bash and 0 < pm_at < len(pw) and not pm_probe

@@ -369,7 +369,8 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     (tmp_path / 'rpk' / 'api.py').write_text('class A:\n    def get(self):\n        return 1\napi = A()\n', encoding='utf-8')
     assert read('from rpk import api\nprint(api.get())') == ''   # __init__ binds the name to an object
     from importlib.machinery import ModuleSpec
-    assert 'has no nope' in read('import pk.lib.nope') and read('import pk.lib.wt') == ''   # a dotted part no folder holds
+    (tmp_path / 'pk' / 'lib' / 'fast.pyd').write_bytes(b'')
+    assert 'has no nope' in read('import pk.lib.nope') and read('import pk.lib.wt') == '' and read('import pk.lib.fast') == ''   # a dotted part no folder holds
     assert gs.py_attr_miss('import m\nm.f()', 'm', ModuleSpec('m', None, origin='x/m.pyd')) == ''   # no source: no check, no crash
     assert 'load_json (line 2)' in gs.py_name_miss('import os\nprint(load_json(os.sep))')
     for ok in ('import json\nd=[x for x in range(3)]\ndef f(a):\n  global g\n  g = a\n  return [b*a for b in d]\nf(1); print(g)',
@@ -453,6 +454,8 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert run(f'C={gone}; C={tmp_path.as_posix()}; git -C $C status') is None   # set twice: no single value
     assert 'path-missing' in run(f'for r in {tmp_path.as_posix()} {gone}; do git -C $r status 2>&1; done')   # a loop folder that is not there (faults 2026-12-15)
     assert run(f'for r in {tmp_path.as_posix()}; do git -C $r status; done') is None
+    assert run(f'for r in {tmp_path.as_posix()} {gone}; do [ -d "$r" ] && git -C "$r" status; done') is None   # the loop probes its folder
+    assert run(f'for r in {tmp_path.as_posix()}/{{a,b}}; do git -C $r status; done') is None   # a brace word is no folder
     assert gs.shell_var('$C', 'C=$(pwd); git -C $C status') is None   # a computed value
     for ok in (f'C={gone}; C=$(git rev-parse --show-toplevel); git -C $C status', f'C={gone}; C+=/x; git -C $C status',   # review 2026-12-09
                f'git -C $C status; C={gone}', f'echo "use C={gone} later"; git -C $C status', f'C={gone} true; git -C $C status'):
