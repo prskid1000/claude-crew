@@ -157,7 +157,7 @@ function takeConfig(out) {
  // args.config wins (a resume replays the cached CONFIG)
  const ov = A0.config || {}; setStr(TIERS, c.tiers); setStr(MT, c.models); setStr(TIERS, ov.tiers); setStr(MT, ov.models); tierModels()
  CFG.roles = c.roles || {}; CFG.serial = ls(c.serial)
- CFG.local = c.local || {}; CFG.humanDoc = c.humanDoc; CFG.localWaiverRule = c.localWaiverRule; if (c.runOn) RUNON = c.runOn
+ CFG.local = c.local || {}; CFG.humanDoc = c.humanDoc; CFG.docsOff = c.docsOff || []; CFG.localWaiverRule = c.localWaiverRule; if (c.runOn) RUNON = c.runOn
  hold(c.holdMerge); CFG.steps = c.steps || {}
  WAIT_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300) / 9); ASK_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300) / 4); ENV_FIX_CYCLES = stepOf('ask.envFixCycles', null, 2)
  const rl = [ov.relaunchTries, c.relaunchTries].find(Number.isFinite); if (rl !== undefined) RELAUNCH = Math.max(0, Math.min(5, Math.round(rl)))

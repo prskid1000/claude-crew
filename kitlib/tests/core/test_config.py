@@ -63,7 +63,15 @@ def test_as_list_host_group_and_none_safe_reads(kit_env, monkeypatch):
     from crafty.lib import process_gates
     from pokey.lib import common
     assert [d['key'] for d in process_gates.process_docs()] == [d['key'] for d in common.process_docs()] == ['testing-doc', 'spec']   # human: no AI doc
-    assert [config.testing_docs_off({'docs': {'testingDocs': v}}) for v in ('both', 'ai', 'odd', None)] == [(), ('testing-doc',), (), ()]
+    assert [config.testing_docs_off({'docs': {'testingDocs': v}}) for v in ('both', 'ai', 'odd', None)] == [(), ('testing-doc',), (), ()]   # the legacy key: an alias
+    assert config.testing_docs_off({'steps': {'docs': {'testing-doc': 'off', 'testing-ai': 'off'}}}) == ('testing-doc', 'testing-ai')   # each docs step switched on its own
+    assert config.testing_docs_off({'docs': {'testingDocs': 'ai'}, 'steps': {'docs': {'testing-doc': 'on', 'goals': 'off'}}}) == ('goals',)   # the step key beats the alias
+    from pokey.lib import prepare
+    eff0, config.effective = config.effective, lambda *a: {'steps': {'docs': {'testing-doc': 'off', 'testing-ai': 'off'}}}
+    try:
+        assert [d['key'] for d in common.process_docs()] == ['spec'] and prepare.guide_doc_spec() is None   # no required doc: testy's guide is the task text
+    finally:
+        config.effective = eff0
     assert config.as_list('trackerRepos') == ['one-repo'] and config.as_list('protectedBranches', ['d']) == ['d'] and config.as_list('nope') == []
     c = config.conf()   # @(Get-KitValue ...): a str stays one item, [] gives the default
     assert c.tracker_repos == ['one-repo'] and c.protected_branches == [] and 'W1' in c.worktree_roots

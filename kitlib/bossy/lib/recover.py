@@ -160,7 +160,7 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
                 done.append('build')
             if known and mine and not opn:
                 done += ['review', 'ci', 'merge']
-            if doc and mine:   # a doc older than this run's MR is earlier work
+            if (doc or 'testing-doc' in config.testing_docs_off()) and mine:   # a doc older than this run's MR is earlier work; a step switched off is done
                 done.append('testing-doc')
             rt = reg.get(t) or {} if t else {}
             tr = [nr(x) for x in rt.get('mrs') or []]

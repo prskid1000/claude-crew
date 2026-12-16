@@ -17,11 +17,11 @@ def guide_doc_spec():
     from _kit.config import setting
     from pokey.lib.common import process_docs
     docs = process_docs()
-    if not docs:
-        return None
     want = str(setting('qa.guideDoc', '') or '')
     keys = [d['key'] for d in docs]
-    at = keys.index(want) if want in keys else (-1 if want else 0)
+    at = keys.index(want) if want in keys else (-1 if want else next((i for i, d in enumerate(docs) if d['required']), None))
+    if at is None:   # no required doc (steps.docs.* off): the task text guides
+        return None
     if at < 0:
         raise RuntimeError(f"qa.guideDoc '{want}' is not a process docs key ({', '.join(keys)})")
     d = docs[at]
@@ -375,7 +375,7 @@ def _prepare(job, job_file, job_base):
         if osp.exists(kept):
             copy_guide(kept, gf)
         elif doc.startswith('task:'):
-            _write_lines(gf, f"# Guide: {nm}\n\nNo testing doc configured (process.docs): test what the task text below asks.\n\n{tk.get('description') or ''}")
+            _write_lines(gf, f"# Guide: {nm}\n\nNo testing doc required (process.docs, steps.docs.*): test what the task text below and its MRs ask.\n\n{tk.get('description') or ''}")
         else:
             _write_lines(gf, f"# Guide: {nm}\n\n{g_spec['label']}: {doc} (no kept copy: read the doc itself, fully, before the first check)")
         it['guideFile'] = gf

@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-421 kitlog ·
   L423-1125 load · L1127-1708 lint · L1710-2049 lint command · L2051-2181 audit · L2183-2244 registry · L2246-2303 runOn ·
-  L2305-2391 tools · L2393-3158 parity · L3160-3419 arch lint · L3421-3562 prose · L3564-3758 code · L3760-4000 sections ·
-  L4002-4065 budget · L4067-4329 migrate · L4331-4473 plugins · L4475-4669 state lint · L4671-4738 main"""
+  L2305-2391 tools · L2393-3178 parity · L3180-3439 arch lint · L3441-3582 prose · L3584-3778 code · L3780-4020 sections ·
+  L4022-4085 budget · L4087-4349 migrate · L4351-4493 plugins · L4495-4689 state lint · L4691-4758 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -2964,7 +2964,8 @@ STEP_SITE = re.compile(r"(?:Get-KitStep|\bstep|\bstepOf)\(?\s*'((?:steps|ask|pol
 
 def steps_lint(k, bad):
     """STEP-REG (entry shape), STEP-UNREG (a key read in code but not registered), STEP-UNREAD (no file in its reads names the key
-    or its alias), STEP-ALIAS (kit.local.json sets a key and its alias to different values)."""
+    or its alias), STEP-ALIAS (kit.local.json sets a key and its alias to different values), STEP-SWITCH (a dev-flow step with no
+    switch of its own and no 'fixed: <why>' / 'gap: <why>' in checkpoint.py SWITCHES; gaps: STEP-GAP warnings)."""
     reg, err = load_json(osp.join(k.dir, STEPS_JSON))
     if err:
         bad('STEP-REG', STEPS_JSON, err)
@@ -2997,8 +2998,27 @@ def steps_lint(k, bad):
             bad('STEP-REG', 'kitlib/crafty/kit.example.json', f'{key} = {xv!r}, the registry default is {e.get("default")!r}: make them equal')
     for key, e in steps.items():
         a, b = (_dot(conf, e['alias']) if e.get('alias') else None), _dot(conf, key)
-        if a is not None and b is not None and (e.get('aliasMap') or {}).get(a if isinstance(a, str) else json.dumps(a), a) != b:
+        am = e.get('aliasMap') or {}
+        if a is not None and b is not None and am.get(a if isinstance(a, str) else json.dumps(a), am.get('*', a)) != b:
             bad('STEP-ALIAS', 'kit.local.json', f'{key} = {b!r} but its alias {e["alias"]} = {a!r}: drop the alias')
+    names, sw = step_switches(k)
+    for name in names:
+        to = sw.get(name)
+        if not (isinstance(to, str) and to.startswith(('fixed: ', 'gap: '))) and not (isinstance(to, list) and to and all(
+                (s := steps.get(x)) and s.get('class') != 'c' and (len(s.get('modes') or []) > 1 or s.get('type') == 'list') for x in to)):
+            bad('STEP-SWITCH', 'kitlib/crafty/lib/checkpoint.py', f'dev-flow step {name}: no steps key switches it off on its own: name one in SWITCHES, "fixed: <why>" or "gap: <why>"')
+
+
+def step_switches(k):
+    """checkpoint.py STEPS (without 'done') and SWITCHES: {step: [keys] | 'fixed: <why>' | 'gap: <why>'}."""
+    cp = {n.targets[0].id: n.value for n in ast.parse(k.texts.get('kitlib/crafty/lib/checkpoint.py') or '').body
+          if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id in ('STEPS', 'SWITCHES')}
+    return (ast.literal_eval(cp['STEPS'])[:-1] if 'STEPS' in cp else []), (ast.literal_eval(cp['SWITCHES']) if 'SWITCHES' in cp else {})
+
+
+def step_gap_warns(k):
+    """STEP-GAP (a warning): each dev-flow step SWITCHES marks 'gap: <why>' (no switch yet; the leaf-step build closes them)."""
+    return [('STEP-GAP', 'kitlib/crafty/lib/checkpoint.py', f'dev-flow step {n}: {to[5:]}') for n, to in step_switches(k)[1].items() if isinstance(to, str) and to.startswith('gap: ')]
 
 
 def params_lint(k, bad):
@@ -4331,7 +4351,7 @@ def migrate_config(path):
 # ---- plugins: kitlib/bossy/kitbag_<name>.py modules register commands, audit verbs, args, and lint hooks
 PLUGINS = {}      # command -> handler, from the plugins (skills/bossy/kitbag_<name>.py)
 LINT_HOOKS = []   # (kit, problems, flags) -> None: adds problems
-WARN_HOOKS = []   # (kit) -> [(code, where, msg)]: lint warnings, not counted
+WARN_HOOKS = [step_gap_warns]   # (kit) -> [(code, where, msg)]: lint warnings, not counted
 
 def config_values(cfg, dotted):
     """Every value at a dotted path; `*` walks every key or list item."""

@@ -1,6 +1,6 @@
 # Setup: from cloned repos to a working kit
-Sections: L8-22 Basics · L24-35 Steps · L37-62 Interview · L64-82 Summary · L84-133 Setup groups · L135-166 Layers ·
-  L168-187 Presets · L189-201 Services inventory · L203-215 Org layer · L217-220 Backup and restore of layer 0
+Sections: L8-22 Basics · L24-35 Steps · L37-62 Interview · L64-82 Summary · L84-134 Setup groups · L136-167 Layers ·
+  L169-188 Presets · L190-202 Services inventory · L204-216 Org layer · L218-221 Backup and restore of layer 0
 
 Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, the fix beside each, never installs or
 logs in) and the way of working (the interview: who, role, mode, then FEATURES.md switches). Every check id below is tested.
@@ -99,9 +99,10 @@ option, the kit default first.
 | `local-tests` | dev, lead | | | Do agents test each change on the local env before its MR? | every change | `steps.policy.precheck.LOOP=block` `steps.policy.merge=block` | | |
 | | | | | | only when I say | `steps.policy.precheck.LOOP=off` `steps.policy.merge=warn` | | |
 | | | | | | warn only | `steps.policy.precheck.LOOP=warn` `steps.policy.merge=warn` | | |
-| `testing-docs` | dev, test, lead | | | Which testing docs do agents write? | human and AI | `docs.testingDocs=both` | | |
-| | | | | | human only | `docs.testingDocs=human` | | |
-| | | | | | AI only | `docs.testingDocs=ai` | | |
+| `testing-docs` | dev, test, lead | | | Which testing docs do agents write? | human and AI | `steps.docs.testing-doc=on` `steps.docs.testing-ai=on` `steps.docs.goals=on` | | |
+| | | | | | human only | `steps.docs.testing-doc=on` `steps.docs.testing-ai=off` `steps.docs.goals=on` | | |
+| | | | | | AI only | `steps.docs.testing-doc=off` `steps.docs.testing-ai=on` `steps.docs.goals=on` | | |
+| | | | | | none at all | `steps.docs.testing-doc=off` `steps.docs.testing-ai=off` `steps.docs.goals=off` | | |
 | `review` | dev, lead | | | What do review findings do? | fix rounds | `steps.buildy.review=blocking` | | |
 | | | | | | follow-ups | `steps.buildy.review=advisory` | | |
 | `person-steps` | dev, lead | `mode=manual, mode=semi-auto` | | Where do you step in yourself before merge? | nowhere | `steps.buildy.flow=[code, local, review, merge]` | | |

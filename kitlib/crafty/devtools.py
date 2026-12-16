@@ -29,9 +29,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L49-92 config · L94-179 run · L182-374 tracker · L377-670 process · L673-743 git host · L746-865 scope · L868-1115 MR ·
-  L1118-1471 merge · L1475-1713 docs · L1716-2067 publish · L2070-2506 testing-doc quality (owner 2026-12-10) ·
-  L2509-2775 artefact verbs · L2778-2790 plugins · L2793-3136 selftest · L3139-3277 CLI
+Sections: L49-92 config · L94-179 run · L182-374 tracker · L377-679 process · L682-752 git host · L755-874 scope · L877-1124 MR ·
+  L1127-1482 merge · L1486-1724 docs · L1727-2078 publish · L2081-2517 testing-doc quality (owner 2026-12-10) ·
+  L2520-2786 artefact verbs · L2789-2801 plugins · L2804-3147 selftest · L3150-3288 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -376,7 +376,7 @@ def set_status(tid, status):
 
 # ---- process: gates + testing docs (crafty lib/process_gates.py is the twin; configuration.md process)
 def docs():
-    """process.docs (an empty list = none), else vocab.json docs, minus those docs.testingDocs turns off -> [{key, label, mrLabel, linkRx, headerRx, required}]."""
+    """process.docs (an empty list = none), else vocab.json docs, minus those a docs step switch turns off (steps.docs.*) -> [{key, label, mrLabel, linkRx, headerRx, required}]."""
     pc, off = CFG.get('process') if isinstance(CFG.get('process'), dict) else {}, testing_docs_off(CFG)
     out = []
     for d in (pc['docs'] if 'docs' in pc else VOCAB.get('docs')) or []:
@@ -408,6 +408,15 @@ def _label_alts():
 def gate_how(gate):
     """steps.policy.gates.<gate>: '' (unset: pass) | builtin:<name> | a command line."""
     return str(cfg(f'steps.policy.gates.{gate}', '') or '').strip()
+
+
+def doc_gate(gate):
+    """An inline builtin:testingDocs check for gate (merge, mrBody): '' (gate not builtin, steps.policy.<gate> off, or every doc
+    step off: steps.docs.*) | 'block' | 'warn'; process_gate() applies the same policy to finish and promote."""
+    if gate_how(gate) != 'builtin:testingDocs' or not need_docs():
+        return ''
+    pol = str(step(f'steps.policy.{gate}', CFG) or 'block')
+    return '' if pol == 'off' else pol
 
 
 BUILTIN_GATES = {}   # adapter kind process-gate: builtin name -> {gate: fn(payload) -> (ok, why)}
@@ -584,12 +593,10 @@ def finish(tid, guide, status='review', ai=None, ai_src=None):
     if why := view_failed(tid, t):   # was a silent skip of the links block
         raise SystemExit(f'finish {tid}: {why}; check tracker auth (crafty.py tracker view {tid}; never log in headlessly), then finish again. Nothing was written.')
     ai, guide, ts = area_docs(tid, t, ts, ai, guide)   # '-' stays none: an area subtask's '-' takes no parent doc
-    off = testing_docs_off(CFG)   # a stale or parent doc of a kind docs.testingDocs turns off: never gated, published or linked
+    off = testing_docs_off(CFG)   # a stale or parent doc of a kind its docs step switch turns off: never gated, published or linked
     ai, guide = (None if 'testing-ai' in off else ai), (None if 'testing-doc' in off else guide)
     guide = None if guide in (None, '', '-') else guide
     ai, guide = _newest_doc(tid, 'testing-ai', 'ai', ai), _newest_doc(tid, 'testing-doc', 'human', guide)
-    if gate_how('finish') == 'builtin:testingDocs' and not ai and 'testing-ai' in need_docs():
-        raise SystemExit(f'finish {tid}: no AI testing doc (--ai <ai.md|url>, templates.md "Test cases"); process.docs requires it on every task. Nothing was written.')
     ok, why, how = process_gate('finish', {'task': tid, 'guide': guide, 'ai': ai, 'ai_src': ai_src, 'status': status, 't': t, 'ts': ts})
     if not ok:
         raise SystemExit(f'finish {tid}: {why}{"" if how.startswith("builtin:") else f" (steps.policy.gates.finish {how})"}. Nothing was written.')
@@ -627,7 +634,7 @@ def finish(tid, guide, status='review', ai=None, ai_src=None):
         print(f'[finish] {o["id"]}: {tid}\'s testing doc links (fixed by the same MRs)', file=sys.stderr)
     link_mrs(tid)   # after the describe above: the MR line joins the doc lines
     mst, read_ok = [], True
-    if gate_how('mrBody') == 'builtin:testingDocs':
+    if dg := doc_gate('mrBody'):
         try:   # after the tracker writes: a host error must not fail finish
             for ref in refresh_mr_docs(tid, states=mst):
                 print(f'[finish] {ref}: testing doc lines written', file=sys.stderr)
@@ -638,7 +645,9 @@ def finish(tid, guide, status='review', ai=None, ai_src=None):
             print(f'[finish] MR {ref} ({st}): tester guide {"linked" if ok else "MISSING"}', file=sys.stderr)
         if read_ok and not mst:
             print(f'[finish] {tid}: no MR tracked (bossy.py track add -Task {tid} -Mrs <repo>!<n> before merge)', file=sys.stderr)
-        if miss := [ref for ref, st, ok in mst if not ok and st == 'opened']:
+        if (miss := [ref for ref, st, ok in mst if not ok and st == 'opened']) and dg == 'warn':
+            print(f'[finish] WARN (steps.policy.mrBody warn): open MR(s) {", ".join(miss)} have no tester guide line', file=sys.stderr)
+        elif miss:
             raise SystemExit(f'finish {tid}: open MR(s) {", ".join(miss)} have no tester guide line after the update (a doc not published, or the host refused it): add the testing doc'
                              f' lines (devtools.py mr), then finish again. The docs are written; the status was not moved.')
     cs = statuses()   # the same list _kit reads
@@ -981,7 +990,7 @@ def mr_create(worktree, title, body_md, tgt=None, check=False):
     src = _run(['git', '-C', worktree, 'rev-parse', '--abbrev-ref', 'HEAD'])
     prior_gate(task_of_branch(src), proj, f'devtools.py mr {src}')
     how = gate_how('mrBody')
-    if task_of_branch(src) and how == 'builtin:testingDocs':   # doc lines merge needs, from published records; a missing doc fails here, not at merge
+    if task_of_branch(src) and doc_gate('mrBody'):   # doc lines merge needs, from published records; a missing doc fails here, not at merge
         body_md, nodoc = with_doc_lines(body_md, task_of_branch(src))
         for k in nodoc:
             print(f'[mr] WARNING: task {task_of_branch(src)} has no published {k} doc: devtools.py merge refuses this MR until it has one;'
@@ -1305,8 +1314,8 @@ REPRO = re.compile(r'(?i)\brepro(?:duc\w*|s)?\b')
 
 def _repro_row(p):
     """builtin:reproRow for bugFix: the AI testing doc of a bug fix's task has a repro row (no task / no stored rounds: unknown, passes)."""
-    tid = p.get('task')
-    rounds = [str(r.get('body') or '') for r in (_pub_read(f'{tid}:testing-ai').get('rounds') or [])] if tid else []
+    tid = p.get('task')   # steps.docs.testing-ai off: no AI doc, so no repro row is due
+    rounds = [str(r.get('body') or '') for r in (_pub_read(f'{tid}:testing-ai').get('rounds') or [])] if tid and 'testing-ai' not in testing_docs_off(CFG) else []
     if not rounds or any(REPRO.search(b) for b in rounds):
         return True, ''
     return (True, '') if _loop_waived(tid) else (False, f'bug fix of task {tid} with no local reproduction in its AI testing doc')
@@ -1411,9 +1420,11 @@ def _auto_merge(worktree, iid, max_wait):
         if no := scope_refusal(files, globs, m.get('source_branch') or '', ref, 'merge'):
             return f'!{iid}: {no}\nNOT_MERGED'
     body = str(m.get('description') or m.get('body') or '').replace('\r\n', '\n')
-    if gate_how('merge') == 'builtin:testingDocs':
-        if no := _merge_docs(m, proj, iid, H, body):
-            return no
+    if gate_how('merge') == 'builtin:testingDocs':   # doc_gate: steps.policy.merge and the docs step switches (steps.docs.*)
+        if (dg := doc_gate('merge')) and (no := _merge_docs(m, proj, iid, H, body)):
+            if dg != 'warn':
+                return no
+            _progress(f'WARN (steps.policy.merge warn): {no.splitlines()[0]}')
     elif gate_how('merge'):   # a hook: the MR facts on stdin
         ok, why, how = process_gate('merge', {'task': _mr_task(m, proj, iid), 'mr': f'{proj}!{iid}', 'branch': m.get('source_branch') or '',
                                               'target': m.get('target_branch') or '', 'title': m.get('title') or '', 'body': body})
@@ -2242,7 +2253,7 @@ def merge_quality_gap(tid, iid):
     if not (q := ai_doc_gaps(ai, hd, tid)):
         return ''
     pr = _pub_read(f'{tid}:testing-ai')
-    if QUALITY_LINE in ai or (pr.get('qualityWaived') and pr.get('waivedRounds') == len(pr.get('rounds') or [])):   # the AI doc's own waiver only (a human doc's waiver is for its own gaps); recorded when the doc is not published (docs.testingDocs off)
+    if QUALITY_LINE in ai or (pr.get('qualityWaived') and pr.get('waivedRounds') == len(pr.get('rounds') or [])):   # the AI doc's own waiver only (a human doc's waiver is for its own gaps); recorded when the doc is not published (steps.docs.testing-ai off)
         print(f'[merge] !{iid}: AI doc gaps waived by its published line: {"; ".join(q)}', file=sys.stderr)
         return ''
     return (f'!{iid}: task {tid}\'s AI doc: {"; ".join(q)}. Fix it (devtools.py doc "<title>" <ai.md> --key {tid}:testing-ai), or waive:'
@@ -3196,7 +3207,7 @@ def _cli():
             task_index(a[1], lambda x: filled.extend(cases_fill_checks(x.get('cases') or {})))
             if filled:
                 print(f'finish {a[1]}: human check(s) added for NOT_TESTED_LOCAL case(s) {", ".join(filled)}: UI steps from the case; edit with cases add --replace', file=sys.stderr)
-        # 'cases': rendered from the cases spec, for a doc process.docs lists; a doc docs.testingDocs turns off: none, any route
+        # 'cases': rendered from the cases spec, for a doc process.docs lists; a doc its steps.docs switch turns off: none, any route
         rc = lambda p, k, key: None if p and p != '-' and key in testing_docs_off(CFG) else (cases_file(a[1], k) if key in {d['key'] for d in docs()} else None) if p == 'cases' else p
         finish(a[1], rc(a[2], 'human', 'testing-doc'), *(a[3:4] or ['review']), ai=rc(opt.get('--ai'), 'ai', 'testing-ai'), ai_src=cases_file(a[1], 'ai') if opt.get('--ai') == 'cases' and (state_read(task_file(a[1])) or {}).get('cases') else opt.get('--ai'))
         print('done')
@@ -3233,8 +3244,8 @@ def _cli():
     elif cmd == 'doc':
         title, path = a[1], a[2]
         if (dk := (opt.get('--key') or '').rpartition(':')[2]) in ('testing-doc', 'testing-ai') and dk not in {d['key'] for d in docs()} and (
-                path == 'cases' or dk in testing_docs_off(CFG)):   # docs.testingDocs off: a file route too
-            print(f'devtools.py doc: {dk} is not in process.docs (or docs.testingDocs): not published (the cases spec keeps the record)')
+                path == 'cases' or dk in testing_docs_off(CFG)):   # steps.docs.<key> off: a file route too
+            print(f'devtools.py doc: {dk} is not in process.docs (or its steps.docs switch is off): not published (the cases spec keeps the record)')
             if QUALITY_OK and _pub_read(opt.get('--key') or '').get('rounds'):   # an AI doc published earlier: the waiver merge reads
                 _pub_update(opt['--key'], qualityWaived=QUALITY_OK, waivedRounds=len(_pub_read(opt['--key'])['rounds']))   # a later round is judged again
                 kitlog('calls', 'quality-override', {'key': opt['--key'], 'gaps': ['recorded without a publish'], 'reason': QUALITY_OK})

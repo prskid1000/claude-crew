@@ -218,7 +218,7 @@ function takeConfig(out) {
  // args.config wins (a resume replays the cached CONFIG)
  const ov = A0.config || {}; setStr(TIERS, c.tiers); setStr(MT, c.models); setStr(TIERS, ov.tiers); setStr(MT, ov.models); tierModels()
  CFG.roles = c.roles || {}; CFG.serial = ls(c.serial)
- CFG.local = c.local || {}; CFG.humanDoc = c.humanDoc; CFG.localWaiverRule = c.localWaiverRule; if (c.runOn) RUNON = c.runOn
+ CFG.local = c.local || {}; CFG.humanDoc = c.humanDoc; CFG.docsOff = c.docsOff || []; CFG.localWaiverRule = c.localWaiverRule; if (c.runOn) RUNON = c.runOn
  hold(c.holdMerge); CFG.steps = c.steps || {}
  WAIT_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300) / 9); ASK_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300) / 4); ENV_FIX_CYCLES = stepOf('ask.envFixCycles', null, 2)
  const rl = [ov.relaunchTries, c.relaunchTries].find(Number.isFinite); if (rl !== undefined) RELAUNCH = Math.max(0, Math.min(5, Math.round(rl)))
@@ -289,14 +289,14 @@ const FLOW = `THE DEV FLOW = crafty SKILL.md steps 0-9 and your agent rules with
 const CUSTOM = (p, w) => ls(((stepOf('steps.custom', null, {}) || {})[p] || {})[w])
 const FLOWOF = (a) => ls(stepOf('steps.buildy.flow', a, ['code', 'local', 'review', 'merge']))
 const TST = (a) => stepOf('steps.buildy.tests', a, 'after')
-const modeNote = (a) => (LOOP_OFF(a) ? '\nNO LOCAL LOOP (steps.policy.precheck.LOOP not block): skip crafty step 5 (PHASE code\'s "then step 5" too) unless the brief asks for it; code, unit tests, push, MR, testing docs; report localTest NONE.' : '') + (['test-first', 'bdd'].includes(TST(a)) ? `\nTEST-FIRST (steps.buildy.tests ${TST(a)}): ${K}/SKILL.md step 3 "Test-first": ${TST(a) === 'bdd' ? "the cases and failing tests from the spec's Given/When/Then scenarios" : 'the failing tests and goals cases'} before product code, each run red and its FAIL recorded (devtools.py cases result <task> <case> FAIL <log>), then code to green, then refactor.` : '') +
+const modeNote = (a) => (CFG.docsOff.length ? `\nDOCS STEP OFF (steps.docs.*: ${CFG.docsOff.join(', ')}): write none of those (goals = no cases spec); finish <task> - ${CFG.docsOff.includes('testing-ai') ? '' : '--ai cases '}; no gate asks for them; testerGuide "n/a: steps.docs off" when testing-doc is off.` : '') + (LOOP_OFF(a) ?'\nNO LOCAL LOOP (steps.policy.precheck.LOOP not block): skip crafty step 5 (PHASE code\'s "then step 5" too) unless the brief asks for it; code, unit tests, push, MR, testing docs; report localTest NONE.' : '') + (['test-first', 'bdd'].includes(TST(a)) ? `\nTEST-FIRST (steps.buildy.tests ${TST(a)}): ${K}/SKILL.md step 3 "Test-first": ${TST(a) === 'bdd' ? "the cases and failing tests from the spec's Given/When/Then scenarios" : 'the failing tests and goals cases'} before product code, each run red and its FAIL recorded (devtools.py cases result <task> <case> FAIL <log>), then code to green, then refactor.` : '') +
  (['code', 'local', 'review'].some((p) => CUSTOM(p, 'pre').length || CUSTOM(p, 'post').length) ? `\nCUSTOM STEPS (steps.custom): at the code, local and review boundaries run python -X utf8 ${DEV} phase run -Phase <phase> -When <pre|post> -Dir <wt> -Task <task>; a DO line is yours to do; a blocking FAIL: fix it before the next phase.` : '')
 // args.phases: a devy goes on under 80% budget
 const GO = ' Under 80% of your budget (beat) go on yourself; at 80%: checkpoint, HANDOFF.'
 const PH = {
  code: `\nPHASE code (1 of 3): crafty steps 0-4 (code, cases spec, unit tests, commit, push), checkpoint -Step commit; then step 5, its PASS: ${K}/references/ship.md steps 6-9.${GO}`,
  local: `PHASE local (2 of 3): crafty step 5 on your pushed branch (a fix: steps 3-4 again), checkpoint -Step loop; its PASS: ${K}/references/ship.md steps 6-9.${GO}`,
- ship: `PHASE ship (3 of 3): ${K}/references/ship.md steps 6-9 only; code changes only when a check fails; a local-loop waiver moves who tests or when, the testing docs (docs.testingDocs) and their gates hold (AGENTS.md "Routes"). Report.`,
+ ship: `PHASE ship (3 of 3): ${K}/references/ship.md steps 6-9 only; code changes only when a check fails; a local-loop waiver moves who tests or when, the testing docs (steps.docs.*) and their gates hold (AGENTS.md "Routes"). Report.`,
  held: ' The local loop is held (FAIL, BLOCKED or not run): Draft MRs only; no finish, tracker step or deploy request.' }
 
 // the board RUN-ID holds leases, commits and env deploys: fixed at join (-Agent) so build, lease and ship agree; the bare area id was refused 4x (tidy-11)

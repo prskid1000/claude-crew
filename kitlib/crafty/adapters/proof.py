@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16-203 gaps · L206-318 wraps · L321-416 matrix scope · L419-645 preflight · L648-952 verb"""
+Sections: L16-203 gaps · L206-318 wraps · L321-416 matrix scope · L419-645 preflight · L648-960 verb"""
 import json, os, re, sys
 
 DT = None
@@ -20,8 +20,8 @@ DRAFT = re.compile(r'(?i)^\s*(\[draft\]|draft:|wip:)')
 VIEW = re.compile(r'^(viewport|hit|runs|repos)=(\S+)$')
 
 
-def on():
-    return DT.gate_how('finish') == 'builtin:testingDocs'
+def on():   # steps.policy.finish off or steps.docs.goals off: no goal proof is due
+    return DT.gate_how('finish') == 'builtin:testingDocs' and DT.step('steps.policy.finish', DT.CFG) != 'off' and 'goals' not in DT.testing_docs_off(DT.CFG)
 
 
 def test_first():
@@ -208,7 +208,7 @@ def wrap_finish(orig):
     """Wrap devtools `finish` step to verify loop review, doc gaps, and case proofs."""
     def run(p):
         ok, why = orig(p)
-        if ok and (g := proof_gaps((p.get('ts') or {}).get('cases') or {}, p.get('task') or '', DT.me_agent())):
+        if ok and on() and (g := proof_gaps((p.get('ts') or {}).get('cases') or {}, p.get('task') or '', DT.me_agent())):
             return False, 'proof gaps (testing.md "Proof"): ' + '; '.join(g)
         return ok, why
     return run
@@ -873,7 +873,15 @@ def _selftest():
         for n, f in keep.items():
             setattr(DT, n, f)
     g0 = lambda p: (True, '')
-    ex('finish: a passing testingDocs gate then refuses on proof gaps', not wrap_finish(g0)({'task': 'T1', 'ts': {'cases': api_only}})[0] and wrap_finish(g0)({'task': 'T1', 'ts': {'cases': good}})[0])
+    g_on, cf0 = globals()['on'], DT.CFG
+    try:
+        globals()['on'] = lambda: True
+        fin = not wrap_finish(g0)({'task': 'T1', 'ts': {'cases': api_only}})[0] and wrap_finish(g0)({'task': 'T1', 'ts': {'cases': good}})[0]
+        globals()['on'], DT.CFG = g_on, {**cf0, 'steps': {'docs': {'goals': 'off'}, 'policy': {'gates': {'finish': 'builtin:testingDocs'}}}}
+        fin = fin and not on() and wrap_finish(g0)({'task': 'T1', 'ts': {'cases': {}}})[0]
+    finally:
+        globals()['on'], DT.CFG = g_on, cf0
+    ex('finish: a passing testingDocs gate then refuses on proof gaps; steps.docs.goals off: no goal proof is due', fin)
     md = wrap_render(lambda c, k, t='': '# Testing goals\n\n## Test plan (automated)\n')(good, 'goals')
     ex('goals doc: proof per goal + impact map before the test plan', md.index('## Proof per goal') < md.index('## Impact map') < md.index('## Test plan') and 'A1 PASS viewport 1366x768 hit PASS' in md)
     g_on = globals()['on']
