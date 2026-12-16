@@ -212,6 +212,7 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
           'ci.jobs': lambda a: [{'name': 'deploy-stg', 'status': 'success', 'finished_at': '10:04'}]}
     monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: hv.get(verb, lambda a: [{'sha': full, 'id': 9, 'status': 'success', 'updated_at': '2026-12-10T10:05:00+05:30'}])(a))
     monkeypatch.setattr(ds.host, 'host_project', lambda *a, **k: 'grp/mc')
+    real_split = ds.run_split
     monkeypatch.setattr(ds, 'run_split', lambda *a: {'total': 5.0})
     dsha = [old]   # the host's shaFile: the old deploy until the new one lands
     monkeypatch.setattr(deployed, 'bounded_ssh', lambda args, sec: [f'HEAD={old[:7]} 2026-12-10', f'DSHA={dsha[0]}', 'ANC=no', 'RC=0', 'FILES=1'])
@@ -284,6 +285,7 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     run = {'id': 5, 'sha': full, 'status': 'running', 'created_at': '2026-12-16T10:00:00+05:30', 'updated_at': '2026-12-16T11:30:00+05:30'}
     jobs = [{'name': 'build', 'status': 'success', 'finished_at': '2026-12-16T10:05:00+05:30'}, {'name': 'deploy-stg', 'status': 'success', 'finished_at': '2026-12-16T10:13:00+05:30'},
             {'name': 'e2e', 'status': 'running'}]
+    monkeypatch.setattr(ds, 'run_split', real_split)
     monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: jobs if verb == 'ci.jobs' else [run])
     monkeypatch.setattr(deployed, 'commit_live', lambda *a: ('DEPLOYED', ''))
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full, 'p50': 15.0, 'p90': 20.0}]}))
@@ -293,6 +295,8 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     assert 'DONE web -> env-s in 13 min' in (o := capsys.readouterr().out) and 'pipeline running after the deploy job' in o
     assert [(g['totalMin'], g['pipelineMin'], g['buildMin']) for g in got] == [(13.0, 90.0, 5.0)]
     assert ds.run_split('grp/mc', run, {})['total'] == 90.0   # no deploy job named: the whole pipeline, as before
+    ra = {'repo': 'grp/mc', 'd': {'branch': 'main-c', 'job': 'deploy*'}}   # plan: not DEPLOYING once the deploy job is green; last deploy = that job's end
+    assert deployed._ci_running(ra, None) is False and (deployed._ci_last(ra, None)['at'] - datetime.datetime.fromisoformat('2026-12-16T10:13:00+05:30')).total_seconds() == 0
 
 
 def test_process_gate_reads_steps_policy_gates(monkeypatch):
