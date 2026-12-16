@@ -13,8 +13,8 @@ settings one", facets and a control per type).
   python -X utf8 kitlib/bossy/kitbag.py settings dash --json     # the dashboard's Settings data: rows, facets, controls, the page's edit token, edit statuses
   python -X utf8 kitlib/bossy/kitbag.py settings open           # prints where to edit (the dashboard's URL)
 
-Keys: every entry of steps.registry.json, params.registry.json and kit.example.json (steps.registry.json _facets: maps, ordered,
-skip). Facets: audience and kind (_facets rules, lint STEP-META), layer (each layer setting it; the winner), class, board (hidden: off the dashboard unless changed or class b / c), state (changed: by a person,
+Keys: every entry of steps.registry.json, params.registry.json and kit.example.json (settings.facets.json: maps, ordered,
+skip). Facets: audience and kind (settings.facets.json rules, lint STEP-META), layer (each layer setting it; the winner), class, board (hidden: off the dashboard unless changed or class b / c), state (changed: by a person,
 week, locked, unused, duplicate, secret, learned, collecting: no measurement yet or under 5 observations; a learned key's doc: rule,
 source, window, clamp); a control per type (control_of; an entry's own `control` must fit its type).
 set / reset validate (modes, type, range, port, URL, a machine-layer path exists) and refuse class c, an org-locked key and a
@@ -30,9 +30,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L49-416 catalog · L419-527 audit · L530-654 features · L657-723 naming · L726-880 noread ·
-  L883-1056 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1059-1116 drift · L1119-1277 rows ·
-  L1280-1346 check · L1349-1506 write · L1509-1820 edits
+Sections: L49-419 catalog · L422-532 audit · L535-659 features · L662-728 naming · L731-886 noread ·
+  L889-1062 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1065-1122 drift · L1125-1283 rows ·
+  L1286-1352 check · L1355-1512 write · L1515-1826 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -51,7 +51,7 @@ SECRET = re.compile(r'(?i)(?:^|\.)(?:token|\w*(?:password|secret|apikey|api_key)
 
 
 def is_secret(key, c=None):
-    """A step names its secret (steps.policy.precheck.SECRET is a check); other keys: their entry or the name."""
+    """A step names its secret (steps.dev.precheck.SECRET is a check); other keys: their entry or the name."""
     c = c or {}
     return bool((c.get('entry') or {}).get('secret') or (c.get('origin') != 'step' and SECRET.search(key)))
 
@@ -69,8 +69,11 @@ UNLOCKED_LEVELS = ('org', 'kit')   # an org lock binds the rest (step_resolve dr
 KIT_WRITERS = ('learner', 'setup', 'supervise')   # params-changes who of the kit's own writes: never a person's change
 
 
+FACETS_JSON = 'kitlib/bossy/settings.facets.json'   # audiences, kinds, rules, views, baselines (out of steps.registry.json: its budget)
+
+
 def facet_rules(kit=None):
-    return (load_json(osp.join(kit or KIT_DIR, STEPS_JSON))[0] or {}).get('_facets') or {}
+    return load_json(osp.join(kit or KIT_DIR, FACETS_JSON))[0] or {}
 
 
 def _num(v):
@@ -122,7 +125,7 @@ def catalog(kit=None):
     """{key: {key, origin step|param|config, base, default, example, modes, min, max, unit, doc, desc, group, class, entry, learned}}."""
     kit = kit or KIT_DIR
     reg = load_json(osp.join(kit, STEPS_JSON))[0] or {}
-    fr = reg.get('_facets') or {}
+    fr = facet_rules(kit)
     dj = load_json(osp.join(kit, DESC_JSON))[0] or {}
     pdesc = dj.get('desc') or {}   # the plain line where a registry has none (a param's doc is its rule)
     out = {}
@@ -347,7 +350,7 @@ def meta_problems(kit):
     fr, out = facet_rules(kit), []
     aud, kinds = set(fr.get('audiences') or []), set(fr.get('kinds') or [])
     if not fr:
-        return [f'{STEPS_JSON}: no _facets (audiences, kinds, rules)']
+        return [f'{FACETS_JSON}: no facets (audiences, kinds, rules)']
     for r in fr.get('rules') or []:
         if len(r) != 3 or r[1] not in aud or (r[2] and r[2] not in kinds):
             out.append(f'_facets rule {json.dumps(r)}: [glob, audience, kind or ""] from audiences / kinds')
@@ -381,11 +384,11 @@ def lint_hook(k, problems, flags):
     found, und = settings_check(k.dir)
     base = facet_rules(k.dir).get('undeclared')
     if '--ratchet' in flags and base is not None and len(und) < int(base):   # the count may only fall
-        p = osp.join(k.dir, STEPS_JSON)
+        p = osp.join(k.dir, FACETS_JSON)
         t = re.sub(r'("undeclared":\s*)\d+', lambda m: m.group(1) + str(len(und)), read(p), count=1)
         with open(p, 'w', encoding='utf-8', newline='') as fh:
             fh.write(t)
-        print(f'kitbag lint --ratchet: {STEPS_JSON} _facets.undeclared {base} -> {len(und)}')
+        print(f'kitbag lint --ratchet: {FACETS_JSON} undeclared {base} -> {len(und)}')
     problems.extend(found)
 
 
@@ -502,9 +505,11 @@ def settings_check(kit=None, files=None):
                             '(_kit.config.setting, kit_config.py kitConfig, kitbag.py resolve_config(config_layers(kit))); a writer: `layer-ok: <why>` on the line'))
     code = '\n'.join(read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.py', '.js')) and not f.startswith('kitlib/tests/'))
     ren = renamed_keys(kit)
+    from _kit import steps
+    step_alias = steps.renames(kit)
     for layer, vals in config_layers(kit):
         for p in key_paths({k: v for k, v in vals.items() if not k.startswith('_')}):
-            if p in ren and layer != 'org':   # the org layer keeps an old name while teammates' kits read it (readers alias it; supervise settings drift lists it)
+            if p in ren and layer != 'org' and p not in step_alias:   # the org layer keeps an old name while teammates' kits read it; a step leaf reads its old name (alias): migrate moves it, no lint stop
                 out.append(('SET-RENAMED', f'{layer} layer {p}', f'renamed to {ren[p]}: kitbag.py migrate moves a machine / user value (org: edit org/kit.org.json)'))
             near = None if '._' in p or p in ren else unknown_key(p, kit, names, code)
             if near:
@@ -644,7 +649,7 @@ def feature_problems(kit, cat):
     return out + group_problems(kit, rows)
 
 
-NEEDS = {('steps.buildy.tests', 'bdd'): ('steps.buildy.spec', 'spec-first')}   # bdd tests come from the spec's Given/When/Then
+NEEDS = {('steps.dev.tests', 'bdd'): ('steps.dev.spec', 'spec-first')}   # bdd tests come from the spec's Given/When/Then
 
 
 def needs_problems(cfg):
@@ -876,8 +881,9 @@ def key_readers(kit, keys, files=None):
 
 
 def renamed_keys(kit=None):
-    """{old key: new key} (params.registry.json _renamed): a merged setting's old name; migrate moves its layer values."""
-    return (load_json(osp.join(kit or KIT_DIR, PARAMS_JSON))[0] or {}).get('_renamed') or {}
+    """{old key: new key} (params.registry.json _renamed + step leaf aliases, _kit.steps.renames): a merged setting's old name; migrate moves its layer values."""
+    from _kit import steps
+    return {**steps.renames(kit or KIT_DIR), **((load_json(osp.join(kit or KIT_DIR, PARAMS_JSON))[0] or {}).get('_renamed') or {})}
 
 
 # ---- lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time"): /learny prep proposes, the retro kitty applies

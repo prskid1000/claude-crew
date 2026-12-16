@@ -116,7 +116,7 @@ def test_set_needs_bdd_without_spec_first():
     import kitbag
     need = kitbag.plugin('settings').needs_problems
     got = need({'steps': {'buildy': {'tests': 'bdd', 'spec': 'by-size'}}})
-    assert [w for _, w, _ in got] == ['steps.buildy.tests bdd'] and 'settings set steps.buildy.spec spec-first' in got[0][2], got
+    assert [w for _, w, _ in got] == ['steps.dev.tests bdd'] and 'settings set steps.dev.spec spec-first' in got[0][2], got
     assert need({'steps': {'buildy': {'tests': 'bdd'}}}) and 'the default' in need({'steps': {'buildy': {'tests': 'bdd'}}})[0][2]
     assert need({'steps': {'buildy': {'tests': 'bdd', 'spec': 'spec-first'}}}) == [] and need({'steps': {'buildy': {'tests': 'test-first'}}}) == []
 
@@ -162,7 +162,7 @@ def test_config_doc_empty_row_falls_back_to_readme():
 
 @pytest.mark.real
 def test_settings_explain(module_kit):
-    bad, ok, step = (entry(module_kit, 'bossy', 'settings', 'explain', key, script='kitbag.py') for key in ('pool.sizee', 'pool.size', 'steps.policy.precheck.SECRET'))
+    bad, ok, step = (entry(module_kit, 'bossy', 'settings', 'explain', key, script='kitbag.py') for key in ('pool.sizee', 'pool.size', 'steps.dev.precheck.SECRET'))
     assert bad.returncode == 2 and 'pool.sizee: not a setting, nearest: pool.size' in bad.out and ok.returncode == 0
     assert step.returncode == 0 and 'a secret' not in step.out   # a step named SECRET is a check, not a secret
 
@@ -290,7 +290,7 @@ def test_board_and_person_changed(monkeypatch, tmp_path):
     kit_import_path('bossy')
     import kitbag
     st = kitbag.plugin('settings')
-    assert 'a secret' in st.check_value('steps.custom.dbPassword', 'x') and not st.is_secret('steps.policy.precheck.SECRET', {'origin': 'step'})   # a step map's child names its secret
+    assert 'a secret' in st.check_value('steps.custom.dbPassword', 'x') and not st.is_secret('steps.dev.precheck.SECRET', {'origin': 'step'})   # a step map's child names its secret
     log = tmp_path / 'params-changes.jsonl'
     log.write_text(''.join(json.dumps({'key': k, 'who': w}) + '\n' for k, w in (('a', 'cli'), ('a', 'learner'), ('b', 'cli'), ('b', 'setup'))))
     monkeypatch.setattr(st, 'live_path', lambda name, create=False: str(log))

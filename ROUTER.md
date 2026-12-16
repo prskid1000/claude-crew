@@ -37,15 +37,15 @@ for R6.
 <!-- /at start -->
 
 - One `devy` per brief area; `briefy` writes specs, briefs, contracts; `steppy`: workflow `STEP:` prompts only.
-<!-- when steps.buildy.spec!=current -->
-- **Spec first** (`steps.buildy.spec`; `by-size`: features, migrations, cross-repo, the rest as `current`): a `briefy` spec
-  before devy work or any code edit (R5, R6; `steps.buildy.tests: bdd`: Given/When/Then); a product decision -> `decide ask` first.
+<!-- when steps.dev.spec!=current -->
+- **Spec first** (`steps.dev.spec`; `by-size`: features, migrations, cross-repo, the rest as `current`): a `briefy` spec
+  before devy work or any code edit (R5, R6; `steps.dev.tests: bdd`: Given/When/Then); a product decision -> `decide ask` first.
 <!-- /when -->
 - **Plan first** (owner 2026-12-07): after each `briefy` run your next reply shows its `<brief>.owner.md` word for word
   (`bossy.py launch -Check -ArgsFile <args>`), then its `planDecision` ask (E4): A `/buildy`, only on the owner's own yes
   (no rule or agent answers it); B: E8 with the owner's words, then the new summary; flag `PLAN UNSEEN`: do it now.
-<!-- when steps.buildy.merge=mr-only -->
-- **MR only** (`steps.buildy.merge: mr-only`; default `auto`: merged after review, CI and the local loop): no agent merges an
+<!-- when steps.dev.merge=mr-only -->
+- **MR only** (`steps.dev.merge: mr-only`; default `auto`: merged after review, CI and the local loop): no agent merges an
   MR, in any repo or branch (guard denies CLI and REST merges; opsy's deploy MRs pass); task at `review`, MR link commented; a person
   merges, `bossy.py track run` sets `promoted`. Guard gap: REST merges by other HTTP clients than glab / gh / curl.
 <!-- /when -->

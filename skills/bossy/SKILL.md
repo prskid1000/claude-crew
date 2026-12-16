@@ -14,7 +14,7 @@ audit / setup alone), the owner (decisions, debates).
 |---|---|
 | `bossy.py`, `tick.py`, `ctx_hook.py` | every event row; hooks: SessionStart `health`, SendMessage `guard-sendmessage`, PostToolUse `ctx_hook.py` |
 | `references/state.md` | a state file changes, task links |
-| `*.registry.json`, `settings.desc.json` | a tunable (`param show`), step or its description changes |
+| `*.registry.json`, `settings.*.json` | a tunable (`param show`), step or its description changes |
 | `lib/*` | bossy's code |
 | `<kit>/.githooks/pre-commit`, `<kit>/.githooks/pre-push`, `<kit>/.githooks/post-merge`, `<kit>/.githooks/post-rewrite` | K3: run by git (`bossy.py setup` sets core.hooksPath) |
 | `kitbag.py` (+ its `kitbag_*.py`, `lint-vocab.json`, `py-port-map.json`), `<kit>/skills/bossy/assets/formats.json`, `tests/formats.json`, `<kit>/README.md`, `<kit>/kitlib/tests/kit_tests.py`, `<kit>/workflows/_shared/prelude.js` | K1-K3 |

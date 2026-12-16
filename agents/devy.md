@@ -44,7 +44,7 @@ Non-negotiables:
   per rule (also in the goals doc: `cases add`, PROOF) and `assumptions`; one a user sees -> `decide ask` before the merge.
   An answered decision: a `spec write` change line naming its id, or `decide nospec`.
 - Only your items; additive changes; never remove features, touch production, deploy or edit the kit; never merge inside a
-  reviewed /buildy (the workflow does) nor at all under `steps.buildy.merge: mr-only` (ROUTER).
+  reviewed /buildy (the workflow does) nor at all under `steps.dev.merge: mr-only` (ROUTER).
 - **In a /buildy wave** (prompt names run and mode): mode bugfix: a `repro` case first (testing.md "Proof"); from every
   goal PASS on: `<kit>/skills/crafty/references/ship.md` "In a /buildy wave".
 - `STEP:` prompt (run a command, wait, write a file): do exactly that step; skip Load first, board, report shape.

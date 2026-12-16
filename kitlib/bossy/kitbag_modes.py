@@ -17,7 +17,7 @@ also --decision, as settings set); a machine-layer (kit.local.json) value of the
 (SETUP.md "Summary"), --apply writes it per layer (org, personal, machine); --change asks set keys too.
 use / previous with a live run (board): its pinned steps (launch -Self record) re-resolve, one LIVE line each.
 Exit codes: 0 ok · 1 refused (run: no pinned record; apply: open questions or a refusal) · 2 usage.
-Sections: L29-185 modes · L188-261 runs · L264-361 setup · L364-703 groups
+Sections: L29-165 modes · L168-241 runs · L244-341 setup · L344-683 groups
 """
 import json, os, re, sys
 import os.path as osp
@@ -27,20 +27,18 @@ if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here
     from kitbag import cfg_at, kitlog, plugin, steps_registry
 
 # ---- modes: built-ins, plan, use, save
-PHASES = ('code', 'local', 'review', 'merge')   # agent phases, in the order buildy runs them today
-PERSON = ('local', 'review')   # phases a person can take (a hand-off before merge)
 # the built-in modes, one standard practice each (owner 2026-12-08: "standard modes + custom"); autonomous = the active
 # mode's keys removed (today's flow; the person's own keys stay)
 BUILT_IN = {
     'autonomous': {'doc': "autonomous (today's default): agents code, test, review and merge", 'set': {}},
-    'tdd': {'doc': 'test-driven development: failing tests first (red), then code to green, then refactor', 'set': {'steps.buildy.tests': 'test-first'}},
+    'tdd': {'doc': 'test-driven development: failing tests first (red), then code to green, then refactor', 'set': {'steps.dev.tests': 'test-first'}},
     'bdd': {'doc': 'behaviour-driven development: a spec of Given/When/Then scenarios first, tests from them (red), then code',
-            'set': {'steps.buildy.spec': 'spec-first', 'steps.buildy.tests': 'bdd'}},
-    'spec-driven': {'doc': 'spec-driven development: a spec and design before code, tests after the code', 'set': {'steps.buildy.spec': 'spec-first'}},
+            'set': {'steps.dev.spec': 'spec-first', 'steps.dev.tests': 'bdd'}},
+    'spec-driven': {'doc': 'spec-driven development: a spec and design before code, tests after the code', 'set': {'steps.dev.spec': 'spec-first'}},
     'code-review': {'doc': 'pull-request flow: a person reviews the MRs before merge; agents never merge',
-                    'set': {'steps.buildy.flow': ['code', 'local', 'review', 'review:person', 'merge'], 'steps.buildy.merge': 'mr-only'}},
+                    'set': {'steps.dev.reviewPerson': 'on', 'steps.dev.merge': 'mr-only'}},
     'qa-gated': {'doc': 'QA-gated: a person tests the branch by hand before review, then review and merge',
-                 'set': {'steps.buildy.flow': ['code', 'local', 'local:person', 'review', 'merge']}},
+                 'set': {'steps.dev.localPerson': 'on'}},
 }
 
 
@@ -86,24 +84,6 @@ def mode_keys(modes=None):
     return sorted({k for m in (modes or all_modes()).values() for k in (m.get('set') or {})})
 
 
-def flow_problems(flow):
-    """[why] for a steps.buildy.flow value the buildy runner cannot run yet (design: .runtime work note; next: free agent order)."""
-    if not isinstance(flow, list) or not all(isinstance(x, str) for x in flow):
-        return ['steps.buildy.flow: a list of "<phase>" / "<phase>:person"']
-    out, agents = [], [x for x in flow if ':' not in x]
-    for x in flow:
-        ph, _, who = x.partition(':')
-        if ph not in PHASES or who not in ('', 'person') or (who and ph not in PERSON):
-            out.append(f'{x}: unknown (phases {", ".join(PHASES)}; :person on {", ".join(PERSON)})')
-    if agents != list(PHASES):
-        out.append(f'agent phases {agents}: run now only as {list(PHASES)} (other orders: next)')
-    for x in [x for x in flow if x.endswith(':person') and x.split(':')[0] in PHASES]:
-        i, ph = flow.index(x), x.split(':')[0]
-        if ph in flow and flow.index(ph) > i or 'merge' in flow and flow.index('merge') < i:
-            out.append(f'{x}: after its agent phase {ph}, before merge')
-    return out
-
-
 def _gate(key, cat):
     return key.startswith('deploy.') or (cat.get(key) or {}).get('class') == 'b'
 
@@ -129,7 +109,7 @@ def plan_values(want, decision='', restore=False, via='cli'):
     for key in sorted(want):
         to, now = want[key], cfg_at(mine, key)
         if to is not st.REMOVE:
-            bad = st.check_value(key, to, decision, via, 'user') or ('; '.join(flow_problems(to)) if key == 'steps.buildy.flow' and not restore else '')
+            bad = st.check_value(key, to, decision, via, 'user')
             if bad:
                 out['refused'].append(bad)
                 continue

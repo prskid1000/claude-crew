@@ -1,5 +1,5 @@
 """Settings layers (SETUP.md "Org layer"): caller default < org < user < machine; org _locks win.
-Sections: L13-113 layers · L116-255 read
+Sections: L13-113 layers · L116-240 read
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import functools, os, re, types
 import os.path as osp
@@ -159,21 +159,6 @@ def deploy_trigger(target, kit=None):
     if not hit and rps and len(by_repo) == 1 and None not in by_repo:
         hit = by_repo.pop()
     return hit or str(setting('deploy.trigger', 'owner', kit) or 'owner').lower()
-
-
-@functools.lru_cache(maxsize=1)
-def _doc_steps():
-    """steps.registry.json steps.docs.<key> entries (a process doc key, or goals: the cases spec)."""
-    from crafty.lib.process_gates import step_registry
-    return {k: e for k, e in step_registry().items() if k.startswith('steps.docs.')}
-
-
-def testing_docs_off(cfg=None, kit=None):
-    """The docs step's switches that are off (steps.docs.<key>; legacy docs.testingDocs: its alias) through the shared step
-    resolver (kitbag.py step_resolve): every doc reader and gate asks this one helper (owner 2026-12-16)."""
-    from crafty.lib.process_gates import _kitbag
-    c, reg = effective(kit) if cfg is None else cfg, _doc_steps()
-    return tuple(k[len('steps.docs.'):] for k in reg if _kitbag().step_resolve(k, reg, c)['value'] == 'off')
 
 
 def as_list(name, default=None, kit=None):

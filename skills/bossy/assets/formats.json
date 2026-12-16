@@ -877,13 +877,13 @@
        "type": "bool"
       },
       "red": {
-       "doc": "its first FAIL run before the code, kept (steps.buildy.tests test-first)",
+       "doc": "its first FAIL run before the code, kept (steps.dev.tests test-first)",
        "type": "string"
       }
      }
     },
     "redFirst": {
-     "doc": "\"n/a: <why>\" when no goal can run red before the code (steps.buildy.tests test-first)",
+     "doc": "\"n/a: <why>\" when no goal can run red before the code (steps.dev.tests test-first)",
      "type": "text"
     },
     "missingValue": {

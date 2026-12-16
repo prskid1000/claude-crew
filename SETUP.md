@@ -92,25 +92,25 @@ option, the kit default first.
 
 | Group | Roles | Ask if | Skip if | Question | Option | Sets | Implies | Detail |
 |---|---|---|---|---|---|---|---|---|
-| `dev-method` | dev, lead | | `mode=tdd, mode=bdd, mode=spec-driven` | How do agents start a change? | code first | `steps.buildy.spec=current` `steps.buildy.tests=after` | | |
-| | | | | | spec first | `steps.buildy.spec=spec-first` `steps.buildy.tests=after` | | |
-| | | | | | test first | `steps.buildy.spec=current` `steps.buildy.tests=test-first` | | |
-| | | | | | bdd | `steps.buildy.spec=spec-first` `steps.buildy.tests=bdd` | | |
-| `local-tests` | dev, lead | | | Do agents test each change on the local env before its MR? | every change | `steps.policy.precheck.LOOP=block` `steps.policy.merge=block` | | |
-| | | | | | only when I say | `steps.policy.precheck.LOOP=off` `steps.policy.merge=warn` | | |
-| | | | | | warn only | `steps.policy.precheck.LOOP=warn` `steps.policy.merge=warn` | | |
+| `dev-method` | dev, lead | | `mode=tdd, mode=bdd, mode=spec-driven` | How do agents start a change? | code first | `steps.dev.spec=current` `steps.dev.tests=after` | | |
+| | | | | | spec first | `steps.dev.spec=spec-first` `steps.dev.tests=after` | | |
+| | | | | | test first | `steps.dev.spec=current` `steps.dev.tests=test-first` | | |
+| | | | | | bdd | `steps.dev.spec=spec-first` `steps.dev.tests=bdd` | | |
+| `local-tests` | dev, lead | | | Do agents test each change on the local env before its MR? | every change | `steps.dev.local=block` `steps.dev.gate.merge=block` | | |
+| | | | | | only when I say | `steps.dev.local=off` `steps.dev.gate.merge=warn` | | |
+| | | | | | warn only | `steps.dev.local=warn` `steps.dev.gate.merge=warn` | | |
 | `testing-docs` | dev, test, lead | | | Which testing docs do agents write? | human and AI | `steps.docs.testing-doc=on` `steps.docs.testing-ai=on` `steps.docs.goals=on` | | |
 | | | | | | human only | `steps.docs.testing-doc=on` `steps.docs.testing-ai=off` `steps.docs.goals=on` | | |
 | | | | | | AI only | `steps.docs.testing-doc=off` `steps.docs.testing-ai=on` `steps.docs.goals=on` | | |
 | | | | | | none at all | `steps.docs.testing-doc=off` `steps.docs.testing-ai=off` `steps.docs.goals=off` | | |
-| `review` | dev, lead | | | What do review findings do? | fix rounds | `steps.buildy.review=blocking` | | |
-| | | | | | follow-ups | `steps.buildy.review=advisory` | | |
-| `person-steps` | dev, lead | `mode=manual, mode=semi-auto` | | Where do you step in yourself before merge? | nowhere | `steps.buildy.flow=[code, local, review, merge]` | | |
-| | | | | | review | `steps.buildy.flow=[code, local, review, review:person, merge]` | | |
-| | | | | | local and review | `steps.buildy.flow=[code, local, local:person, review, review:person, merge]` | | |
-| `merge` | dev, lead | | `mode=autonomous` | Who merges the MRs? | agents | `steps.buildy.merge=auto` | | |
-| | | | | | agents, some repos me | `steps.buildy.merge=auto` | | `holdMerge` |
-| | | | | | me | `steps.buildy.merge=mr-only` | `tracker-moves=up to review` | |
+| `review` | dev, lead | | | What do review findings do? | fix rounds | `steps.dev.review=blocking` | | |
+| | | | | | follow-ups | `steps.dev.review=advisory` | | |
+| `person-steps` | dev, lead | `mode=manual, mode=semi-auto` | | Where do you step in yourself before merge? | nowhere | `steps.dev.localPerson=off` `steps.dev.reviewPerson=off` | | |
+| | | | | | review | `steps.dev.localPerson=off` `steps.dev.reviewPerson=on` | | |
+| | | | | | local and review | `steps.dev.localPerson=on` `steps.dev.reviewPerson=on` | | |
+| `merge` | dev, lead | | `mode=autonomous` | Who merges the MRs? | agents | `steps.dev.merge=auto` | | |
+| | | | | | agents, some repos me | `steps.dev.merge=auto` | | `holdMerge` |
+| | | | | | me | `steps.dev.merge=mr-only` | `tracker-moves=up to review` | |
 | `tracker-moves` | dev, lead | | `tracker.type=none, mode=autonomous` | Which task statuses do agents set? | all | `steps.tracker.inProgress=on` `steps.tracker.review=on` `steps.tracker.failedReview=on` `steps.tracker.promoted=on` | | |
 | | | | | | up to review | `steps.tracker.inProgress=on` `steps.tracker.review=on` `steps.tracker.failedReview=on` `steps.tracker.promoted=off` | | |
 | | | | | | none | `steps.tracker.inProgress=off` `steps.tracker.review=off` `steps.tracker.failedReview=off` `steps.tracker.promoted=off` | | |
@@ -127,11 +127,11 @@ option, the kit default first.
 | `deploy-asks` | ops, lead | | | Who starts a deploy? | my word only | `deploy.trigger=owner` | | |
 | | | | | | agents ask me | `deploy.trigger=ask` | | |
 | | | | | | agents ask, some envs never | `deploy.trigger=ask` | | `deploy.hold` |
-| `kit` | | | | | | `testing.cadence` `tests.policy.kit.on` `lint.refLegacy` `steps.pipeline.ci` `steps.buildy.debate` `steps.buildy.learn` `steps.testy.learn` | | |
-| | | | | | | `steps.testy.noteAudit` `steps.testy.strongRetry` `steps.buildy.local.strong` `build.mavenOffline` `params.learning` `steps.flags.watch` | | |
-| | | | | | | `steps.flags.parity` `supervise.osTimer` `testTraffic.mark` `memory.keepDefault` `docs.diagram` `models.local.overflow` `deploy.schedule.mode` | | |
-| | | | | | | `steps.policy.precheck.TITLE` `steps.policy.precheck.SECTIONS` `steps.policy.precheck.PROSE` `steps.policy.precheck.UI` | | |
-| | | | | | | `steps.policy.precheck.LINKS` `steps.policy.precheck.EOL` `steps.policy.precheck.BEHIND` `steps.policy.precheck.LINT` | | |
+| `kit` | | | | | | `testing.cadence` `tests.policy.kit.on` `lint.refLegacy` `steps.dev.ci` `steps.dev.debate` `steps.dev.learn` `steps.test.learn` | | |
+| | | | | | | `steps.test.noteAudit` `steps.test.strongRetry` `steps.dev.localStrong` `build.mavenOffline` `params.learning` `steps.watch.flags` | | |
+| | | | | | | `steps.watch.parity` `supervise.osTimer` `testTraffic.mark` `memory.keepDefault` `docs.diagram` `models.local.overflow` `deploy.schedule.mode` | | |
+| | | | | | | `steps.dev.precheck.TITLE` `steps.dev.precheck.SECTIONS` `steps.dev.precheck.PROSE` `steps.dev.precheck.UI` | | |
+| | | | | | | `steps.dev.precheck.LINKS` `steps.dev.precheck.EOL` `steps.dev.precheck.BEHIND` `steps.dev.precheck.LINT` | | |
 
 ## Layers (checks)
 | Layer | Id | What | Why / fix |

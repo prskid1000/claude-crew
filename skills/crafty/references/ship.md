@@ -6,7 +6,7 @@ python -X utf8 $D wt sync -Dir <wt>; python -X utf8 $D check -Dir <wt>/<module>;
 python -X utf8 $P mr <wt> --spec mr.json   # 6. MR (doc schema mr-body); after finish: again
 python -X utf8 $P finish <task> cases review --ai cases   # human doc, links block, status
 python -X utf8 $P precheck <task> --dir <wt>   # before review (report done, a fix round): 0 problems (SECRET, LINT: finish refuses them too)
-#   7. merge (`steps.buildy.merge: mr-only`: never, a person merges; /buildy: the workflow, never you); one small change:
+#   7. merge (`steps.dev.merge: mr-only`: never, a person merges; /buildy: the workflow, never you); one small change:
 python -X utf8 $P merge <wt> <iid>   #    producers first; last line MERGED|SCHEDULED|WAIT|...
 python -X utf8 $O track add -Task <task> -Mrs <repo>!<iid>,...   #    promoted once all merge; no task: python -X utf8 $D tracker create -Spec <json> (2+ related: parent first)
 python -X utf8 $O deploy request -Mrs <repo>!<iid>,... -Run <run>   # 8. deploy batch, silently (never deploy, never ask)

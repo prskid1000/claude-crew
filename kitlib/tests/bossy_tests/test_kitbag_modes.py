@@ -41,7 +41,7 @@ def test_modes_use_writes_once_and_previous_undoes(modes):
     rc, out = modes.use('bdd')
     p = _read(modes)
     assert rc == 0 and p['steps']['buildy'] == {'spec': 'spec-first', 'tests': 'bdd'}, out
-    assert p['workModes']['active'] == 'bdd' and p['workModes']['previous']['values']['steps.buildy.spec'] == 'by-size' and p['gitHost'] == 'x'
+    assert p['workModes']['active'] == 'bdd' and p['workModes']['previous']['values']['steps.dev.spec'] == 'by-size' and p['gitHost'] == 'x'
     assert len(modes.logged) == 2 and all(e['via'] == 'mode' for e in modes.logged)
     rc, out = modes.use('tdd')   # bdd's spec key goes back to default: no residue
     p = _read(modes)
@@ -82,15 +82,15 @@ def levels(modes, monkeypatch):   # notes phase 7: settings --level; no org repo
 
 def test_settings_level_project_needs_repo(levels):
     st = levels.st
-    assert st.set_setting('steps.buildy.merge', 'auto', layer='project')[0] == 2
-    assert st.set_setting('steps.buildy.merge', 'auto', kind='bug', repo='r', layer='project')[0] == 2
-    rc, msg, _ = st.set_setting('steps.buildy.merge', 'auto', repo='r', layer='project')
-    assert rc == 0 and _read(levels, 'org')['steps']['byRepo']['r'] == {'steps.buildy.merge': 'auto'}, msg
+    assert st.set_setting('steps.dev.merge', 'auto', layer='project')[0] == 2
+    assert st.set_setting('steps.dev.merge', 'auto', kind='bug', repo='r', layer='project')[0] == 2
+    rc, msg, _ = st.set_setting('steps.dev.merge', 'auto', repo='r', layer='project')
+    assert rc == 0 and _read(levels, 'org')['steps']['byRepo']['r'] == {'steps.dev.merge': 'auto'}, msg
 
 
 def test_settings_level_kit_refused(levels, monkeypatch):
     st = levels.st   # a step default lives in its registry; any kit write on the live clone is refused
-    assert st.set_setting('steps.buildy.merge', 'auto', layer='kit')[0] == 2
+    assert st.set_setting('steps.dev.merge', 'auto', layer='kit')[0] == 2
     monkeypatch.setattr(st, 'main_clone', lambda d: d)
     rc, msg, _ = st.set_setting('gitHost', 'x', layer='kit')
     assert rc == 1 and 'live clone' in msg
@@ -110,15 +110,15 @@ def test_settings_team_rules_and_drift(levels, monkeypatch, tmp_path):
     st = levels.st   # owner dec-may-personal: a looser personal value needs a decision; orgOnly: org level; fixed: a word; drift
     monkeypatch.setattr(st, 'live_path', lambda name, create=False: str(tmp_path / f'{name}.jsonl'))
     levels.org.update({'steps': {'buildy': {'merge': 'mr-only', 'local': {'rounds': 2}}, 'policy': {'merge': 'warn'}}})
-    assert 'dec-may-personal' in st.set_setting('steps.buildy.merge', 'auto', layer='user', via='ui')[1]
-    assert st.set_setting('steps.buildy.merge', 'auto', layer='user', decision='d1')[0] == 0 and st.check_value('steps.buildy.merge', 'mr-only', layer='user') == ''
+    assert 'dec-may-personal' in st.set_setting('steps.dev.merge', 'auto', layer='user', via='ui')[1]
+    assert st.set_setting('steps.dev.merge', 'auto', layer='user', decision='d1')[0] == 0 and st.check_value('steps.dev.merge', 'mr-only', layer='user') == ''
     assert 'orgOnly' in st.check_value('deploy.trigger', 'ask', layer='user') and 'fixed' in st.check_value('ask.waitMinutes', 30, layer='user')
     assert st.check_value('ask.waitMinutes', 30, via='ui', layer='user') == '' and st.team_problem('commit.precommitStrict.on', True, 'user', '') == ''   # stricter: free
     set_json(levels.files['user'], {'steps': {'buildy': {'merge': 'auto', 'local': {'rounds': 2}}, 'policy': {'merge': 'warn'}}})
     out = st.drift(auto_fix=True)
     assert 'rounds' not in json.dumps(_read(levels).get('steps', {}).get('buildy')) and [f['level'] for f in out] == ['ACT', 'INFO', 'ACT'], out   # class a reset; b asked
     (tmp_path / 'params-changes.jsonl').write_text(''.join(json.dumps({'key': k, 'ctx': 'user', 'to': v, 'why': 'x; decision d1'}) + '\n'
-                                                           for k, v in (('steps.buildy.merge', 'auto'), ('steps.policy.merge', 'warn'))), encoding='utf-8')
+                                                           for k, v in (('steps.dev.merge', 'auto'), ('steps.dev.gate.merge', 'warn'))), encoding='utf-8')
     assert st.drift() == []   # a decision kept both: never asked again
 
 
@@ -154,12 +154,12 @@ def test_buildy_person_gate_approval_is_the_bare_option():
 
 
 def test_modes_use_refuses_lock_and_needs_gates(modes):
-    modes.locks['steps.buildy.spec'] = 'org rule'
+    modes.locks['steps.dev.spec'] = 'org rule'
     rc, out = modes.use('spec-driven')
     assert rc == 1 and any('lock' in x for x in out) and 'workModes' not in _read(modes), out
     modes.locks.clear()
     rc, out = modes.use('code-review')
-    assert rc == 1 and any('--gates' in x for x in out) and any('GATE steps.buildy.merge' in x for x in out) and 'workModes' not in _read(modes)
+    assert rc == 1 and any('--gates' in x for x in out) and any('GATE steps.dev.merge' in x for x in out) and 'workModes' not in _read(modes)
     rc, _ = modes.use('code-review', gates=True)
     b = _read(modes)['steps']['buildy']
     assert rc == 0 and b['merge'] == 'mr-only' and 'review:person' in b['flow']
@@ -168,10 +168,10 @@ def test_modes_use_refuses_lock_and_needs_gates(modes):
 def test_modes_use_previous_passes_the_same_gates(modes):
     assert modes.use('code-review', gates=True)[0] == 0 and modes.use('autonomous', gates=True)[0] == 0
     rc, out = modes.use('previous')   # back to code-review: merge mr-only is a gate key again
-    assert rc == 1 and any('GATE steps.buildy.merge' in x for x in out) and _read(modes)['workModes']['active'] == 'autonomous', out
+    assert rc == 1 and any('GATE steps.dev.merge' in x for x in out) and _read(modes)['workModes']['active'] == 'autonomous', out
     assert modes.use('previous', gates=True)[0] == 0 and _read(modes)['workModes']['active'] == 'code-review'
     modes.use('spec-driven', gates=True)
-    modes.locks['steps.buildy.spec'] = 'org rule'   # the undo would remove a locked key: refused, nothing written
+    modes.locks['steps.dev.spec'] = 'org rule'   # the undo would remove a locked key: refused, nothing written
     rc, out = modes.use('previous', gates=True)
     assert rc == 1 and any('locked by the org' in x for x in out) and _read(modes)['workModes']['active'] == 'spec-driven', out
     modes.locks.clear()
@@ -184,29 +184,23 @@ def test_modes_use_repins_a_live_run_for_inject(modes, tmp_path, monkeypatch):
     import bossy.lib.usage as usage
     d = tmp_path / 'launches'
     d.mkdir()
-    rec = {'run': 'r1', 'at': '2026-12-08T10:00', 'script': 'x/buildy.js', 'args': {}, 'steps': {'_': {'steps.buildy.tests': 'after'}, 'by': {'a1': {'steps.buildy.review': 'advisory'}}}}
+    rec = {'run': 'r1', 'at': '2026-12-08T10:00', 'script': 'x/buildy.js', 'args': {}, 'steps': {'_': {'steps.dev.tests': 'after'}, 'by': {'a1': {'steps.dev.review': 'advisory'}}}}
     set_json(str(d / 'self-buildy-r1-ab.json'), rec)   # an older attempt written last, and a finished one: never picked
-    set_json(str(d / 'self-buildy-r1-00.json'), {**rec, 'at': '2026-12-08T09:00', 'steps': {'_': {'steps.buildy.tests': 'bdd'}}})
+    set_json(str(d / 'self-buildy-r1-00.json'), {**rec, 'at': '2026-12-08T09:00', 'steps': {'_': {'steps.dev.tests': 'bdd'}}})
     set_json(str(d / 'self-buildy-r1-cd.json'), {**rec, 'at': '2026-12-08T11:00', 'completed': '2026-12-08T11:30'})
-    assert modes.run_over('r1/a1') == {'steps.buildy.tests': 'after', 'steps.buildy.review': 'advisory'} and modes.run_over('r9') is None
+    assert modes.run_over('r1/a1') == {'steps.dev.tests': 'after', 'steps.dev.review': 'advisory'} and modes.run_over('r9') is None
     now = lambda: ((_read(modes).get('steps') or {}).get('buildy') or {}).get('tests', 'after')   # the layers as written
-    monkeypatch.setattr(usage, 'workflow_steps', lambda a, leaf: {'_': {'steps.buildy.tests': now()}, 'by': {}, 'refused': []})
+    monkeypatch.setattr(usage, 'workflow_steps', lambda a, leaf: {'_': {'steps.dev.tests': now()}, 'by': {}, 'refused': []})
     assert not [x for x in modes.use('tdd')[1] if x.startswith('LIVE')]   # not on the board: the record stays
     modes.live.add('r1')
     modes.use('autonomous')
     rc, out = modes.use('tdd')
-    assert rc == 0 and 'LIVE r1: steps.buildy.tests change for agents it spawns from now; its gates only before its first Review' in out, out
-    assert modes.run_over('r1/a1') == {'steps.buildy.tests': 'test-first'} and 'refused' not in modes.run_record('r1')[1]['steps']
+    assert rc == 0 and 'LIVE r1: steps.dev.tests change for agents it spawns from now; its gates only before its first Review' in out, out
+    assert modes.run_over('r1/a1') == {'steps.dev.tests': 'test-first'} and 'refused' not in modes.run_record('r1')[1]['steps']
     monkeypatch.setattr(usage, 'workflow_steps', lambda a, leaf: 1 / 0)   # the mode is written; the re-pin failure is a line
     assert any('re-pin failed' in x for x in modes.use('autonomous')[1])
 
 
-def test_modes_flow_problems_name_unsupported_orders(modes):
-    assert modes.flow_problems(['code', 'local', 'review', 'merge']) == []
-    assert modes.flow_problems(['code', 'local', 'local:person', 'review', 'review:person', 'merge']) == []
-    assert modes.flow_problems(['code', 'review', 'local', 'merge'])   # agent order other than today's: next
-    assert modes.flow_problems(['code', 'code:person', 'local', 'review', 'merge'])   # code by a person: not run yet
-    assert modes.flow_problems(['code', 'local', 'review', 'merge', 'review:person'])   # after merge
 
 
 @pytest.fixture
@@ -314,7 +308,7 @@ def test_setup_group_answers_write_the_owners_flow(setup_md):
     rc, out = setup_md.setup_apply(ans)
     u = _read(setup_md)
     assert rc == 0 and u['steps']['policy']['precheck']['LOOP'] == 'off' and u['steps']['policy']['merge'] == 'warn', out
-    assert u['steps']['docs'] == {'testing-doc': 'off', 'testing-ai': 'off', 'goals': 'off'} and any('OFF steps.policy.precheck.LOOP' in x or 'SET steps.policy.precheck.LOOP' in x for x in out), out
+    assert u['steps']['docs'] == {'testing-doc': 'off', 'testing-ai': 'off', 'goals': 'off'} and any('OFF steps.dev.local' in x or 'SET steps.dev.local' in x for x in out), out
 
 
 def test_setup_groups_lint_names_bad_rows(setup_md, tmp_path):
@@ -332,7 +326,7 @@ def test_setup_mode_presets_per_role_follow_features_md(setup_md, mode, role):
     p = setup_md.setup_plan(ans)
     preset = {k: r['modes'][mode] for k, r in setup_md.rows.items() if mode in r['modes']}
     got = {r['key']: r['new'] for r in p['rows'] if r['how'] == 'mode'}
-    assert got == {k: v for k, v in preset.items() if v != setup_md.rows[k]['default'] or k == 'steps.buildy.flow'} or (mode == 'autonomous' and not got), got
+    assert got == {k: v for k, v in preset.items() if v != setup_md.rows[k]['default']} or (mode == 'autonomous' and not got), got
     assert not [k for k in got if k.startswith('deploy.')]   # deploys always wait for a person's word
     assert p['roles'] == [role] and not p['refused'] and not p['pending'] and not [r for r in p['rows'] if r['how'] == 'answer']
     rc, out = setup_md.setup_apply(ans)
@@ -342,22 +336,22 @@ def test_setup_mode_presets_per_role_follow_features_md(setup_md, mode, role):
 
 
 def test_setup_mode_never_loosens_an_org_lock(setup_md):
-    setup_md.locks['steps.buildy.merge'] = 'a person merges here'
+    setup_md.locks['steps.dev.merge'] = 'a person merges here'
     setup_md.org.update({'steps': {'buildy': {'merge': 'mr-only'}}})
-    assert 'steps.buildy.merge' not in setup_md.builtin_modes()['manual']['set']
-    lines = setup_md.plan_text(setup_md.setup_plan({'who': 'teammate', 'roles': ['dev'], 'mode': 'manual', 'steps.buildy.merge': 'auto'}))
-    assert any(x.startswith('  LOCKED steps.buildy.merge "mr-only"') or x.startswith('  LOCKED steps.buildy.merge mr-only') for x in lines), lines
-    assert not any(' steps.buildy.merge ' in x and '->' in x for x in lines)   # an answer to a locked key is dropped
+    assert 'steps.dev.merge' not in setup_md.builtin_modes()['manual']['set']
+    lines = setup_md.plan_text(setup_md.setup_plan({'who': 'teammate', 'roles': ['dev'], 'mode': 'manual', 'steps.dev.merge': 'auto'}))
+    assert any(x.startswith('  LOCKED steps.dev.merge "mr-only"') or x.startswith('  LOCKED steps.dev.merge mr-only') for x in lines), lines
+    assert not any(' steps.dev.merge ' in x and '->' in x for x in lines)   # an answer to a locked key is dropped
 
 
 def test_setup_summary_format(setup_md):
-    p = setup_md.setup_plan({'who': 'teammate', 'roles': ['dev', 'test'], 'mode': 'semi-auto', 'steps.testy.verify': 'off'})
+    p = setup_md.setup_plan({'who': 'teammate', 'roles': ['dev', 'test'], 'mode': 'semi-auto', 'steps.test.verify': 'off'})
     lines = setup_md.plan_text(p)
     assert lines[0] == 'SETUP PLAN · who teammate · roles dev, test (was none) · mode semi-auto (was none)', lines[0]
     rows = [x for x in lines if x.startswith('  ') and ' -> ' in x]
     assert rows and all(__import__('re').fullmatch(r'  (ON |OFF|SET) \S+  .+ -> .+ · .* · (org|personal|machine)( \((mode|detected)\))?', x) for x in rows), rows
     assert '  OFF steps.tracker.promoted  on -> off · agents set promoted (class b) · personal (mode)' in lines
-    assert '  OFF steps.testy.verify  on -> off · independent re-test of each FAIL (class b) · personal' in lines   # an org row: personal for a teammate
+    assert '  OFF steps.test.verify  on -> off · independent re-test of each FAIL (class b) · personal' in lines   # an org row: personal for a teammate
     areas = [x for x in lines[1:] if x and not x.startswith(' ') and ':' not in x]
     assert areas == [a for a in dict.fromkeys(r['area'] for r in setup_md.rows.values()) if a in areas]   # FEATURES.md order
     assert [x.split(':')[0] for x in lines[-4:]] == ['Detected', 'Needs a person', 'Next', 'Confirm']
@@ -366,13 +360,13 @@ def test_setup_summary_format(setup_md):
 def test_setup_apply_writes_each_layer_or_nothing(setup_md):
     assert setup_md.setup_apply({'who': 'owner'})[0] == 1 and not _read(setup_md)   # open questions: nothing written
     ans = _walk(setup_md, {'who': 'teammate', 'roles': ['test'], 'mode': 'autonomous'}, 'Keep')[1]
-    rc, out = setup_md.setup_apply({**ans, 'devices.type': 'android', 'steps.testy.verify': 'off'})
+    rc, out = setup_md.setup_apply({**ans, 'devices.type': 'android', 'steps.test.verify': 'off'})
     assert rc == 0 and _read(setup_md, 'machine')['devices']['type'] == 'android' and _read(setup_md)['steps']['testy']['verify'] == 'off', out
     assert 'applied machine: 1 key(s) in machine.json' in out and 'applied personal: 1 key(s) in user.json' in out, out
     before = _read(setup_md)
-    rc, out = setup_md.setup_apply({'who': 'recover', 'steps.testy.noteAudit': 'off', 'steps.testy.verify': 'on'})
+    rc, out = setup_md.setup_apply({'who': 'recover', 'steps.test.noteAudit': 'off', 'steps.test.verify': 'on'})
     assert rc == 0 and _read(setup_md)['steps']['testy']['verify'] == 'on', out   # recover: personal answers still pass (on is no class b off)
-    rc, out = setup_md.setup_apply({'who': 'recover', 'steps.testy.verify': 'off'})
+    rc, out = setup_md.setup_apply({'who': 'recover', 'steps.test.verify': 'off'})
     assert rc == 1 and 'class b' in '\n'.join(out) and _read(setup_md)['steps']['testy']['verify'] == 'on'   # an agent: no class b off
     assert before['workModes']['roles'] == ['test']
 
@@ -380,21 +374,21 @@ def test_setup_apply_writes_each_layer_or_nothing(setup_md):
 def test_setup_an_agent_needs_a_decision_and_an_answer_beats_the_mode(setup_md, monkeypatch):
     ans = _walk(setup_md, {'who': 'teammate', 'roles': ['dev'], 'mode': 'manual'}, 'Keep')[1]
     monkeypatch.setenv('KIT_AGENT', 'devy-1')   # a spawned agent: no owner word from a JSON field
-    rc, out = setup_md.setup_apply({**ans, 'steps.policy.merge': 'off'})
+    rc, out = setup_md.setup_apply({**ans, 'steps.dev.gate.merge': 'off'})
     assert rc == 1 and 'class b' in '\n'.join(out) and not _read(setup_md), out
     monkeypatch.delenv('KIT_AGENT')
-    p = setup_md.setup_plan({**ans, 'steps.buildy.merge': 'auto'})   # manual says mr-only; the person says agents merge
-    assert any(r['key'] == 'steps.buildy.merge' and r['new'] == 'auto' and r['layer'] == 'user' for r in p['rows']), p['rows']
-    rc, out = setup_md.setup_apply({**ans, 'steps.buildy.merge': 'auto'})
+    p = setup_md.setup_plan({**ans, 'steps.dev.merge': 'auto'})   # manual says mr-only; the person says agents merge
+    assert any(r['key'] == 'steps.dev.merge' and r['new'] == 'auto' and r['layer'] == 'user' for r in p['rows']), p['rows']
+    rc, out = setup_md.setup_apply({**ans, 'steps.dev.merge': 'auto'})
     u = _read(setup_md)
     assert rc == 0 and u['workModes']['active'] == 'manual' and u['steps']['buildy']['merge'] == 'auto', out
-    assert setup_md.setup_plan({'who': 'teammate', 'steps.testy.verify': 'off'})['pending'] == 0   # set up before: one answer is enough
+    assert setup_md.setup_plan({'who': 'teammate', 'steps.test.verify': 'off'})['pending'] == 0   # set up before: one answer is enough
     assert setup_md.use('tdd', gates=True)[0] == 0   # manual's class b keys move back: --gates
-    assert setup_md.setup_plan({'who': 'teammate', 'steps.testy.verify': 'off'})['pending'] == 0   # a non-FEATURES mode is kept too
+    assert setup_md.setup_plan({'who': 'teammate', 'steps.test.verify': 'off'})['pending'] == 0   # a non-FEATURES mode is kept too
     setup_md.save('mine')
     assert setup_md.use('mine', gates=True)[0] == 0   # a saved mode that sets an org row: the owner's answer to it goes to personal, where the mode wrote
-    p = setup_md.setup_plan({'who': 'owner', 'steps.buildy.tests': 'after'})
-    assert [r['layer'] for r in p['rows'] if r['key'] == 'steps.buildy.tests'] == ['user'], p['rows']
+    p = setup_md.setup_plan({'who': 'owner', 'steps.dev.tests': 'after'})
+    assert [r['layer'] for r in p['rows'] if r['key'] == 'steps.dev.tests'] == ['user'], p['rows']
 
 
 def test_setup_cli_and_the_session_start_line(setup_md, capsys, monkeypatch):

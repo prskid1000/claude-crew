@@ -55,6 +55,26 @@ def test_deploy_trigger_target_key_beats_global(kit_env):
     assert got == {'py-staging': 'auto', 'mc-prod': 'auto', 'solo': 'auto', 'shared': 'ask', 'rm-staging': 'ask', 'mc-staging': 'ask'}, got
 
 
+def test_step_leaf_keys_read_old_names_locks_and_pins(kit_env, monkeypatch):
+    from _kit import steps
+    reg = {'steps.dev.local': {'alias': 'steps.policy.precheck.LOOP', 'class': 'b', 'default': 'block', 'modes': ['block', 'warn', 'off']},
+           'steps.dev.reviewPerson': {'alias': 'steps.buildy.flow', 'aliasMap': {'has:review:person': 'on', '*': 'off'}, 'class': 'a', 'default': 'off', 'modes': ['on', 'off']}}
+    org = {'steps': {'policy': {'precheck': {'LOOP': 'off'}}, 'buildy': {'flow': ['code', 'review', 'review:person']}}, '_locks': {'steps.policy.precheck.LOOP': 'org'}}
+    r = lambda k, m=None, run=None: steps.resolve(k, reg, m or {}, {'org': org, 'run': run})
+    assert r('steps.dev.local')['value'] == 'off' and r('steps.dev.reviewPerson')['value'] == 'on'   # an org layer keeps the old names
+    assert r('steps.dev.local', {'steps': {'dev': {'local': 'block'}}})['value'] == 'off'   # a lock on the old name holds the new key
+    assert r('steps.dev.reviewPerson', run={'steps': {'steps.dev.reviewPerson': 'off'}})['value'] == 'off'   # class a: a run pin
+    pin = steps.resolve('steps.dev.local', reg, {}, {'run': {'steps': {'steps.dev.local': 'off'}}})
+    assert pin['refused'] and pin['value'] == 'block'   # class b: a launch arg without its decision never turns it off
+    monkeypatch.setattr(steps, 'registry', lambda kit=None: reg)
+    assert steps.step_gate('steps.dev.local', cfg={}) == 'block' and steps.step_gate('steps.dev.reviewPerson', cfg={}) == 'off'
+    assert not steps.step_on('steps.no.such', cfg={}) and steps.step_on('steps.dev.local', cfg={'steps': {'dev': {'local': 'warn'}}})
+    assert steps.off_under('steps.dev.', cfg={'steps': {'dev': {'reviewPerson': 'off'}}}) == ('reviewPerson',)   # a family's skipped leaves
+    monkeypatch.setattr(steps, 'registry', lambda kit=None: {'steps.dev.merge': {'alias': 'steps.buildy.merge', 'class': 'b', 'default': 'auto', 'modes': ['mr-only', 'auto']}})
+    from crafty.lib.process_gates import merge_held   # the one hold check (devtools merge, host merge, /buildy CONFIG holdMerge)
+    assert [merge_held('grp/web', c) for c in ({'holdMerge': ['web']}, {'holdMerge': 'api'}, {'holdMerge': True}, {'steps': {'buildy': {'merge': 'mr-only'}}}, {})] == [True, False, True, True, False]
+
+
 def test_as_list_host_group_and_none_safe_reads(kit_env, monkeypatch):
     from _kit import leases, params, tracker
     with open(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:
@@ -62,10 +82,11 @@ def test_as_list_host_group_and_none_safe_reads(kit_env, monkeypatch):
     config.reload()
     from crafty.lib import process_gates
     from pokey.lib import common
+    from _kit.steps import off_under
     assert [d['key'] for d in process_gates.process_docs()] == [d['key'] for d in common.process_docs()] == ['testing-doc', 'spec']   # human: no AI doc
-    assert [config.testing_docs_off({'docs': {'testingDocs': v}}) for v in ('both', 'ai', 'odd', None, 'none')] == [(), ('testing-doc',), (), (), ('testing-doc', 'testing-ai', 'goals')]   # the legacy key: an alias
-    assert config.testing_docs_off({'steps': {'docs': {'testing-doc': 'off', 'testing-ai': 'off'}}}) == ('testing-doc', 'testing-ai')   # each docs step switched on its own
-    assert config.testing_docs_off({'docs': {'testingDocs': 'ai'}, 'steps': {'docs': {'testing-doc': 'on', 'goals': 'off'}}}) == ('goals',)   # the step key beats the alias
+    assert [off_under('steps.docs.', cfg={'docs': {'testingDocs': v}}) for v in ('both', 'ai', 'odd', None, 'none')] == [(), ('testing-doc',), (), (), ('testing-doc', 'testing-ai', 'goals')]   # the legacy key: an alias
+    assert off_under('steps.docs.', cfg={'steps': {'docs': {'testing-doc': 'off', 'testing-ai': 'off'}}}) == ('testing-doc', 'testing-ai')   # each docs step switched on its own
+    assert off_under('steps.docs.', cfg={'docs': {'testingDocs': 'ai'}, 'steps': {'docs': {'testing-doc': 'on', 'goals': 'off'}}}) == ('goals',)   # the step key beats the alias
     from pokey.lib import prepare
     eff0, config.effective = config.effective, lambda *a: {'steps': {'docs': {'testing-doc': 'off', 'testing-ai': 'off'}}}
     try:

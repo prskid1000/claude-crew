@@ -271,9 +271,9 @@ def legacy_refs(kit, fill):
 # capabilities: optional features (off in the generic kit) as this config resolves them; a capability the baseline had on and
 # the config now resolves off = ACT CAPS-LOST (a kit change switched a feature off here). Baseline: <state>/caps-baseline.json
 def _docs_off(c):
-    """The docs steps c switches off (steps.docs.*: _kit.config.testing_docs_off)."""
-    from _kit.config import testing_docs_off
-    return testing_docs_off(c)
+    """The docs steps c switches off (steps.docs.*: _kit.steps.off_under)."""
+    from _kit.steps import off_under
+    return off_under('steps.docs.', cfg=c)
 
 
 def caps_of(c):

@@ -1,0 +1,130 @@
+"""steps.py: the one step resolver (owner 2026-12-16: every step one leaf, one key): registry, layers, org locks, kind / repo maps, run pins.
+Sections: L12-34 registry · L37-96 resolve · L99-130 read
+Usage: from _kit.steps import step, step_on, step_gate, off_under (no CLI); workflows: prelude stepOn(k, a) over CONFIG steps (usage.workflow_steps).
+Inputs: kitlib/bossy/steps.registry.json; the settings layers (_kit.config.layers). Outputs: values only.
+Exit codes: none (library)."""
+import functools, json
+import os.path as osp
+
+from . import paths
+
+
+# ---- registry: steps.registry.json entries and the old key names they replace
+REG_FILE = osp.join('kitlib', 'bossy', 'steps.registry.json')
+OFF = ('off', 'none', '', 0, False, None)   # step_on: a leaf with one of these values is skipped
+
+
+@functools.lru_cache(maxsize=4)
+def _file(kit=None):
+    try:
+        with open(osp.join(kit or paths.KIT_DIR, REG_FILE), encoding='utf-8') as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def registry(kit=None):
+    """{key: entry} of every registered step (steps.registry.json steps)."""
+    return _file(kit).get('steps') or {}
+
+
+def renames(kit=None):
+    """{old key: new key} a layer value moves by (kitbag.py migrate, SET-RENAMED): a step alias of one entry with no aliasMap."""
+    al = [e['alias'] for e in registry(kit).values() if e.get('alias')]
+    return {e['alias']: k for k, e in registry(kit).items() if str(e.get('alias') or '').startswith('steps.') and not e.get('aliasMap') and al.count(e['alias']) == 1}
+
+
+# ---- resolve: one key through org < user < machine, org locks, kind / repo maps, run pins (class b: its decision; class c: fixed)
+def _dot(o, path):
+    for p in path.split('.'):
+        if not isinstance(o, dict) or p not in o:
+            return None
+        o = o[p]
+    return None if o == '' else o
+
+
+def _alias(e, av):
+    """An old key's value in the new key's modes: aliasMap by value, `has:<x>` for a list holding x, `*` for any other value."""
+    am = e.get('aliasMap') or {}
+    if not am:
+        return av
+    if isinstance(av, list):
+        return next((v for k, v in am.items() if k.startswith('has:') and k[4:] in av), am.get('*'))
+    return am.get(av if isinstance(av, str) else json.dumps(av), am.get('*'))
+
+
+def resolve(key, reg, conf, ctx=None):
+    """{value, source, class, refused, trace, replacement} of one key (steps.registry.json _readme)."""
+    e, ctx = (reg or {}).get(key), ctx or {}
+    if not e:
+        return {'value': None, 'source': 'unregistered', 'class': '', 'refused': False, 'replacement': ''}
+    cls, val, src, refused = e.get('class') or 'a', e.get('default'), 'default', False
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    ok = lambda v: (v in e['modes'] and not isinstance(v, bool)) if e.get('modes') else (num(v) and e.get('min', v) <= v <= e.get('max', v)) if e.get('type') == 'number' \
+        else isinstance(v, bool) if e.get('type') == 'boolean' else isinstance(v, {'list': list, 'map': dict, 'string': str}.get(e.get('type'), object)) and v is not None
+    locks = (ctx.get('org') or {}).get('_locks') or {}
+    lock = locks.get(key) or (e.get('alias') and locks.get(e['alias']))   # an org lock on the key or its old name: later layers cannot override it
+    layers = [(n, c) for n, c in (('org', ctx.get('org')), ('user', ctx.get('user')), ('machine', conf)) if c and not (lock and n != 'org')]
+    trace = []
+    for n, c in layers:
+        if e.get('alias') and (av := _dot(c, e['alias'])) is not None:
+            mv = _alias(e, av)
+            trace.append((f'{n} alias', av))
+            if ok(mv):
+                val, src = mv, f'{n} alias {e["alias"]}'
+        if (cv := _dot(c, key)) is not None:
+            trace.append((n, cv))
+            if ok(cv):
+                val, src = cv, n
+    names = [key] + ([e['alias']] if e.get('alias') and not e.get('aliasMap') else [])   # a byKind / byRepo row under the old name counts
+    by = lambda m, x: next((v for _, c in reversed(layers) for n in names if (v := ((_dot(c, f'steps.{m}') or {}).get(x) or {}).get(n)) is not None), None)
+    if not lock and ctx.get('kind') and ok(kv := by('byKind', ctx['kind'])):
+        val, src = kv, f'kind {ctx["kind"]}'
+    rv = [(r, by('byRepo', r)) for r in ([] if lock else ctx.get('repos') or [])]
+    if rv := [(r, v) for r, v in rv if ok(v)]:
+        rank = (lambda v: e['modes'].index(v)) if e.get('modes') else (lambda v: v) if e.get('strict') == 'min' else (lambda v: -v) if num(rv[0][1]) else (lambda v: 0)
+        r, val = min(rv, key=lambda x: rank(x[1])); src = f'repo {r}'
+    run = ctx.get('run') or {}
+    if (sv := (run.get('steps') or {}).get(key)) is not None:
+        if cls == 'c' or lock or (cls == 'b' and not run.get('stepsDecision')) or not ok(sv):
+            refused = True
+        else:
+            val, src = sv, 'run'
+    if cls == 'c' and val != e.get('default'):
+        val, src = e.get('default'), 'clamp (class c)'
+    return {'value': val, 'source': src + (f' (locked: {lock})' if lock and src.startswith('org') else ''), 'class': cls, 'refused': refused, 'trace': trace,
+            'replacement': ((e.get('off') or {}).get('say') or '') if val == 'off' else ''}
+
+
+# ---- read: step (value), step_on (runs?), step_gate (block | warn | off)
+def step(key, kind='', repos=(), run=None, info=False, cfg=None, kit=None):
+    """A step key's value through every layer; cfg: a caller's own config dict as the only layer (tests, a passed config)."""
+    if cfg is None:
+        from .config import layers
+        ly = dict(layers(kit))
+        conf, org, user = ly.get('machine'), ly.get('org') or None, ly.get('user') or None
+    else:
+        conf, org, user = cfg, None, None
+    r = resolve(key, registry(kit), conf, {'kind': kind, 'repos': list(repos or []), 'run': run, 'org': org, 'user': user})
+    return r if info else r['value']
+
+
+def step_on(key, **ctx):
+    """True when the leaf runs: its value is not off / none / 0 (an unregistered key: off, so a typo never turns a step on)."""
+    v = step(key, **ctx)
+    return not (v in OFF or v == [] or v == {})
+
+
+def step_gate(key, **ctx):
+    """A gate leaf's mode: block | warn | off (an on / off leaf: on = block)."""
+    v = step(key, **ctx)
+    return v if v in ('block', 'warn') else 'off' if (v in OFF or v == []) else 'block'
+
+
+def off_under(family, **ctx):
+    """The leaves of one family (steps.docs.) that step_on skips, as their last name part: ('testing-doc', 'goals')."""
+    return tuple(k[len(family):] for k in registry(ctx.get('kit')) if k.startswith(family) and not step_on(k, **ctx))
+
+
+def reload():
+    _file.cache_clear()
