@@ -1605,7 +1605,7 @@ def check_script_faults(a, verb=None):
         if not words:
             continue
         wi = 0
-        while wi < len(words) and re.match(r'^\w+=|^(env|command|exec|nohup|timeout|sudo|time|\d+[smh]?)$', words[wi], re.I):
+        while wi < len(words) and re.match(r'^\w+=|^(env|command|exec|nohup|timeout|sudo|time|do|then|else|\d+[smh]?)$', words[wi], re.I):   # do / then: a loop or if body on the same line
             wi += 1
         if wi >= len(words):
             continue
