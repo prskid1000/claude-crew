@@ -3,8 +3,8 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17-382 helpers · L385-590 check · L593-639 verbs"""
-import json, os, re, sys, time, uuid
+Sections: L17-382 helpers · L385-590 check · L593-656 verbs"""
+import glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
 
@@ -628,12 +628,29 @@ def board(action: Literal['join', 'beat', 'show', 'list', 'check', 'leave', 'msg
     return _inbox(a)
 
 
-def release(agent: list = None, reason='agent finished'):
-    """Release all active leases held by named agent(s); returns exit code 1 if any release fails."""
+def mid_loop(a):
+    """The newest local-loop checkpoint evidence of agent a when it is not PASS while a worktree slot is held, else ''."""
+    if not any(isinstance(x, dict) and x.get('agent') == a and not x.get('parked') for x in util.read_json_files(paths.kit_path('wt-slots'))):
+        return ''
+    last = None
+    for f in glob.glob(osp.join(glob.escape(paths.kit_path('agents')), glob.escape(a), 'resume*.json')):
+        for st in (jsonio.read_json(f) or {}).get('steps') or []:
+            if str(st.get('step', '')).lower() == 'loop' and (not last or str(st.get('at', '')) >= str(last.get('at', ''))):
+                last = st
+    ev = str((last or {}).get('evidence', ''))
+    return '' if not last or (re.search(r'\bPASS\b', ev) and not re.search(r'\b(FAIL|BLOCKED)\b', ev)) else ev[:80] or 'no result'
+
+
+def release(agent: list = None, reason='agent finished', force: bool = False):
+    """Release all active leases held by named agent(s); returns exit code 1 if any release fails.
+    An agent whose last local loop is not PASS keeps its slot and env layer (-Force releases; leave, run close and reclaim always do)."""
     ids = config.split_list(agent or [])
     if not ids:
-        cli.stop('usage: bossy.py release -Agent <id>[,<id>] [-Reason <why>]')
+        cli.stop('usage: bossy.py release -Agent <id>[,<id>] [-Reason <why>] [-Force]')
     from bossy.lib import supervise_resources
-    out = list(supervise_resources.release_agent(ids, reason) or [])
+    kept = {} if force else {a: m for a in ids if (m := mid_loop(a))}
+    out = [f'{a}: KEPT slot and env layer: local loop not PASS ({m}); finish the loop, or release -Force' for a, m in kept.items()]
+    if len(kept) < len(ids):
+        out += list(supervise_resources.release_agent([a for a in ids if a not in kept], reason) or [])
     util.emit(out)
     return 1 if any(re.search(r': FAILED ', str(x)) for x in out) else 0

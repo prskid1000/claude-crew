@@ -73,6 +73,25 @@ def test_parked_board_row_marks_its_step(kit_env, tmp_path):   # board._leave_ro
     assert status.step_mark(launches(), st[0])['state'] == 'paused'
 
 
+def test_release_keeps_the_slot_mid_loop(kit_env, monkeypatch):   # board.release: a worktree slot held with a loop not PASS stays, -Force frees it
+    import json, os
+    from _kit import paths
+    from bossy.lib import board, supervise_resources
+    steps = [{'step': 'loop', 'evidence': 'round 1 PASS', 'at': '2026-12-15T10:00:00Z'}, {'step': 'loop', 'evidence': 'round 2 FAIL', 'at': '2026-12-15T11:00:00Z'}]
+    ad = os.path.join(paths.kit_path('agents', create=True), 'dev-a')
+    os.makedirs(ad, exist_ok=True)
+    for f, o in ((os.path.join(paths.kit_path('wt-slots', create=True), 's1.json'), {'slot': 'p1', 'agent': 'dev-a'}), (os.path.join(ad, 'resume-r.json'), {'steps': steps})):
+        with open(f, 'w', encoding='utf-8') as fh:
+            json.dump(o, fh)
+    got = []
+    monkeypatch.setattr(supervise_resources, 'release_agent', lambda ids, reason='', session='': got.append(ids) or [f'{i}: released' for i in ids])
+    assert board.mid_loop('dev-a') == 'round 2 FAIL' and board.mid_loop('dev-b') == ''
+    board.release(['dev-a', 'dev-b'])
+    assert got == [['dev-b']]   # dev-a kept
+    board.release(['dev-a'], force=True)
+    assert got[-1] == ['dev-a']
+
+
 def test_paused_wait_renders_paused():   # _kit/status.py status_cells: the row state stays WAITING
     from _kit import status
     rows = [status.set_status_state({'name': 'T3', 'wait': 'paused: emulators off'}), status.set_status_state({'name': 'T5', 'wait': 'owner pause'}),
