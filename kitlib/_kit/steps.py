@@ -1,5 +1,5 @@
 """steps.py: the one step resolver (owner 2026-12-16: every step one leaf, one key): registry, layers, org locks, kind / repo maps, run pins.
-Sections: L10-46 registry · L49-108 resolve · L111-142 read
+Sections: L10-46 registry · L49-108 resolve · L111-145 read
 Usage: from _kit.steps import step, step_on, step_gate, off_under (no CLI); workflows: prelude stepOn(k, a) over CONFIG steps (usage.workflow_steps).
 Inputs: kitlib/bossy/steps.registry.json; the settings layers (_kit.config.layers). Outputs: values only.
 Exit codes: none (library)."""
@@ -36,7 +36,7 @@ def splits(kit=None):
     """{old key: [new keys]} kitbag.py migrate maps through _alias: an old key with an aliasMap or several leaves (docs.testingDocs)."""
     one, out = renames(kit), {}
     for k, e in registry(kit).items():
-        if e.get('alias') and e['alias'] not in one:
+        if str(e.get('alias') or '').startswith(('steps.', 'docs.')) and e['alias'] not in one:   # naming.tags.<group> also holds data: never split
             out.setdefault(e['alias'], []).append(k)
     return out
 
@@ -110,13 +110,16 @@ def resolve(key, reg, conf, ctx=None):
 
 # ---- read: step (value), step_on (runs?), step_gate (block | warn | off)
 def step(key, kind='', repos=(), run=None, info=False, cfg=None, kit=None):
-    """A step key's value through every layer; cfg: a caller's own config dict as the only layer (tests, a passed config)."""
+    """A step key's value through every layer; cfg: a caller's own config dict as the only layer (tests, a passed config), except
+    an org lock (on the key or its old name): the org layer still holds it, every route."""
     if cfg is None:
         from .config import layers
         ly = dict(layers(kit))
         conf, org, user = ly.get('machine'), ly.get('org') or None, ly.get('user') or None
     else:
-        conf, org, user = cfg, None, None
+        from .config import org_dir, read_org_config
+        o = read_org_config(org_dir(kit))
+        conf, org, user = cfg, (o if isinstance(o, dict) and o.get('_locks') else None), None
     r = resolve(key, registry(kit), conf, {'kind': kind, 'repos': list(repos or []), 'run': run, 'org': org, 'user': user})
     return r if info else r['value']
 

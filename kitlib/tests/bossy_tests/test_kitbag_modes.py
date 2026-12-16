@@ -343,6 +343,9 @@ def test_setup_mode_never_loosens_an_org_lock(setup_md):
     lines = setup_md.plan_text(setup_md.setup_plan({'who': 'teammate', 'roles': ['dev'], 'mode': 'manual', 'steps.dev.merge': 'auto'}))
     assert any(x.startswith('  LOCKED steps.dev.merge "mr-only"') or x.startswith('  LOCKED steps.dev.merge mr-only') for x in lines), lines
     assert not any(' steps.dev.merge ' in x and '->' in x for x in lines)   # an answer to a locked key is dropped
+    setup_md.locks['steps.policy.promote'] = 'org rule'   # a lock on the old name: the leaf is never asked
+    asked = [r['key'] for r in setup_md._askable('owner', ['dev'], True)]
+    assert 'steps.dev.gate.promote' not in asked and 'steps.dev.gate.finish' in asked, asked
 
 
 def test_setup_summary_format(setup_md):

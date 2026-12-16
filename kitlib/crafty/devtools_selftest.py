@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-582 selftest helpers
+# Sections: L6-591 selftest helpers
 
 # ---- selftest helpers: process gates, publish rounds, report adapters (offline)
 def _process_selftest(expect, legacy):
@@ -44,12 +44,21 @@ def _process_selftest(expect, legacy):
                hu[0] == ['testing-doc'] and 'local test loop' in hu[1][1] and lo[0])
         st0, CFG['docs'] = CFG.get('steps'), {}   # owner 2026-12-16: each docs step switched off alone (steps.docs.*)
         CFG['steps'] = {'docs': {'testing-doc': 'off', 'testing-ai': 'off'}, 'policy': {'precheck': {'LOOP': 'off'}, 'merge': 'block', 'gates': {'merge': 'builtin:testingDocs'}}}
+        doc_gate = lambda gt: '' if gate_how(gt) != 'builtin:testingDocs' or not need_docs() else gate_mode(gt).replace('off', '')   # an inline doc gap refuses?
         off = (sorted(need_docs()), doc_gate('merge'), process_gate('finish', p)[0])
         CFG['steps']['docs'] = {'testing-ai': 'off'}
         dg = [doc_gate('merge')] + [(CFG['steps']['policy'].update(merge=m), doc_gate('merge'))[1] for m in ('warn', 'off')]
+        gf = [(CFG.update(steps={'dev': {'gate': {'merge': m}}}), gate_fail('merge', 'why'))[1] for m in ('block', 'warn', 'off')]
+        CFG['steps'] = {'dev': {'mr': 'off'}}
+        try:
+            mr_create('W', 'feat: x', '## Summary\nx')
+            mo = ''
+        except SystemExit as e:
+            mo = str(e)
         CFG['steps'] = st0
-        expect('steps.docs testing-doc + testing-ai off: no doc required, no doc gate, finish passes; one doc on: merge gate block / warn / off',
-               off == ([], '', True) and dg == ['block', 'warn', ''])
+        expect('steps.docs testing-doc + testing-ai off: no doc required, no doc gate, finish passes; one doc on: merge gate block / warn / off;'
+               ' steps.dev.gate.merge block refuses, warn / off pass; steps.dev.mr off: mr creates nothing',
+               off == ([], '', True) and dg == ['block', 'warn', ''] and gf == ['why', '', ''] and 'steps.dev.mr off' in mo)
         CFG['tracker'] = {'statuses': {'promoted': None, 'inTest': 'deployed'}}
         st = statuses()
         expect('statuses: one source (vocab.json) per key overridden; null = off ([]); a name = a list',

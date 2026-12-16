@@ -68,6 +68,11 @@ def test_step_leaf_keys_read_old_names_locks_and_pins(kit_env, monkeypatch, tmp_
     moved, got = migrated({'docs': {'testingDocs': 'ai', 'diagram': 'x'}, 'steps': {'docs': {'goals': 'on'}}})
     assert got == {'docs': {'diagram': 'x'}, 'steps': {'docs': {'goals': 'on', 'testing-doc': 'off'}}} and moved[0][0] == 'docs.testingDocs', got
     assert migrated({'docs': {'testingDocs': 'none'}})[1] == {'steps': {'docs': {'testing-doc': 'off', 'testing-ai': 'off', 'goals': 'off'}}}
+    tags = {'naming': {'tags': {'kind': ['feature', 'bug'], 'repo': {'api-code': 'api'}}}}
+    assert migrated(tags) == ([], tags)   # an old name that also holds data (a tag list, a repo map): never moved
+    from bossy.lib import usage   # a legacy launch arg is a run pin: class b off needs args.stepsDecision
+    w, wd = usage.workflow_steps({'verify': False}, 'testy.js'), usage.workflow_steps({'verify': False, 'stepsDecision': 'd1'}, 'testy.js')
+    assert w['refused'] and w['_']['steps.test.verify'] == 'on' and wd['_']['steps.test.verify'] == 'off', (w, wd)
     reg = {'steps.dev.local': {'alias': 'steps.policy.precheck.LOOP', 'class': 'b', 'default': 'block', 'modes': ['block', 'warn', 'off']},
            'steps.dev.reviewPerson': {'alias': 'steps.buildy.flow', 'aliasMap': {'has:review:person': 'on', '*': 'off'}, 'class': 'a', 'default': 'off', 'modes': ['on', 'off']}}
     org = {'steps': {'policy': {'precheck': {'LOOP': 'off'}}, 'buildy': {'flow': ['code', 'review', 'review:person']}}, '_locks': {'steps.policy.precheck.LOOP': 'org'}}
@@ -86,6 +91,9 @@ def test_step_leaf_keys_read_old_names_locks_and_pins(kit_env, monkeypatch, tmp_
     monkeypatch.setattr(steps, 'registry', lambda kit=None: {'steps.dev.merge': {'alias': 'steps.buildy.merge', 'class': 'b', 'default': 'auto', 'modes': ['mr-only', 'auto']}})
     from crafty.lib.process_gates import merge_held   # the one hold check (devtools merge, host merge, /buildy CONFIG holdMerge)
     assert [merge_held('grp/web', c) for c in ({'holdMerge': ['web']}, {'holdMerge': 'api'}, {'holdMerge': True}, {'steps': {'buildy': {'merge': 'mr-only'}}}, {})] == [True, False, True, True, False]
+    (tmp_path / 'org').mkdir(exist_ok=True)   # an org lock on the old name holds a passed config's new key too (devtools merge route)
+    (tmp_path / 'org' / 'kit.org.json').write_text(json.dumps({'steps': {'buildy': {'merge': 'mr-only'}}, '_locks': {'steps.buildy.merge': 'org'}}), encoding='utf-8')
+    assert merge_held('grp/web', {'steps': {'dev': {'merge': 'auto'}}})
 
 
 def test_as_list_host_group_and_none_safe_reads(kit_env, monkeypatch):

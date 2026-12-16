@@ -31,7 +31,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L49-92 config · L94-179 run · L182-374 tracker · L377-683 process · L686-756 git host · L759-878 scope · L881-1130 MR ·
   L1133-1483 merge · L1487-1725 docs · L1728-2079 publish · L2082-2518 testing-doc quality (owner 2026-12-10) ·
-  L2521-2787 artefact verbs · L2790-2802 plugins · L2805-3148 selftest · L3151-3289 CLI
+  L2521-2787 artefact verbs · L2790-2802 plugins · L2805-3149 selftest · L3152-3290 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -2814,6 +2814,7 @@ def selftest():
         lay.pop('process', None); lay.pop('naming', None)
         if isinstance(lay.get('docs'), dict): lay['docs'] = {k: v for k, v in lay['docs'].items() if k != 'testingDocs'}
     globals().update(TRACKER_TYPE='none', TAG='')   # a person's tracker.type never steers the selftest (cases set their own)
+    os.environ['KIT_ORG_DIR'] = os.path.join(KIT_DIR, '.runtime', 'selftest-no-org')   # nor an org lock (_kit.steps reads it for a passed config)
     import kitbag as _kb   # the person's org / personal layers never steer the selftest's gates (a personal LOOP off failed 4 cases; docs.testingDocs / process 24)
     globals()['step'] = lambda k, conf=None, kind=None, repos=(), run=None: _kb.step_resolve(
         k, _kb.steps_registry(), CFG if conf is None else conf, {'kind': kind, 'repos': list(repos or []), 'run': run})['value']

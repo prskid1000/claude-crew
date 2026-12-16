@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16-222 gaps · L225-336 wraps · L339-434 matrix scope · L437-663 preflight · L666-979 verb"""
+Sections: L16-220 gaps · L223-334 wraps · L337-432 matrix scope · L435-661 preflight · L664-982 verb"""
 import json, os, re, sys
 
 DT = None
@@ -114,10 +114,8 @@ def proof_gaps(c, tid='', me=''):
     words = {w: _word(w, tid, 'proof') for w in {str(x['waiver']) for x in cases if x.get('waiver') and not _ran(x)}}   # case waivers: an owner word each
     out += [f'case {x.get("id")}: waiver {x["waiver"]} is no owner word for {tid} ({words[str(x["waiver"])][:80]})' for x in cases
             if x.get('waiver') and not _ran(x) and not words[str(x['waiver'])].startswith('WORD ')]
-    if not any(x.get('type') in ('negative', 'edge') and (_ran(x) or x.get('waiver') and words[str(x['waiver'])].startswith('WORD ')) for x in cases) \
-            and (lp := DT.step('steps.dev.local', DT.CFG)) != 'off':   # no local loop by policy: nothing ran, a tester tries the failure path
-        happy = 'happy path only: run negative / edge cases (invalid input, role denial, empty data, the failure path a tester tries)'
-        out.append(happy) if lp == 'block' else print(f'[proof] {happy} (steps.dev.local warn)', file=sys.stderr)
+    if not any(x.get('type') in ('negative', 'edge') and (_ran(x) or x.get('waiver') and words[str(x['waiver'])].startswith('WORD ')) for x in cases):
+        out.append('happy path only: run negative / edge cases (invalid input, role denial, empty data, the failure path a tester tries)')
     if DT.step('testing.missingValueCase', DT.CFG) == 'on' and not re.match(r'(?i)n/a:\s*\S', str(c.get('missingValue') or '')) and not any(x.get('missing') is True and _ran(x) for x in cases):
         out.append('no missing-value case: run one case with "missing": true (an optional value left out, its fallback proven), or set the goals doc\'s missingValue "n/a: <why>"')
     red_na = re.match(r'(?i)n/a:\s*\S', str(c.get('redFirst') or ''))
@@ -896,11 +894,16 @@ def _selftest():
     try:
         globals()['on'] = lambda: True
         fin = not wrap_finish(g0)({'task': 'T1', 'ts': {'cases': api_only}})[0] and wrap_finish(g0)({'task': 'T1', 'ts': {'cases': good}})[0]
+        st1 = DT.step
+        for pm in ('warn', 'off'):   # steps.dev.proof warn: printed, passes; off: skipped
+            DT.step = lambda key, *a, m=pm, **k: m if key == 'steps.dev.proof' else st1(key, *a, **k)
+            fin = fin and proof_mode() == pm and wrap_finish(g0)({'task': 'T1', 'ts': {'cases': api_only}})[0]
+        DT.step = st1
         globals()['on'], DT.CFG = g_on, {**cf0, 'steps': {'docs': {'goals': 'off'}, 'policy': {'gates': {'finish': 'builtin:testingDocs'}}}}
         fin = fin and not on() and wrap_finish(g0)({'task': 'T1', 'ts': {'cases': {}}})[0]
     finally:
         globals()['on'], DT.CFG = g_on, cf0
-    ex('finish: a passing testingDocs gate then refuses on proof gaps; steps.docs.goals off: no goal proof is due', fin)
+    ex('finish: a passing testingDocs gate then refuses on proof gaps (steps.dev.proof warn / off: passes); steps.docs.goals off: no goal proof is due', fin)
     md = wrap_render(lambda c, k, t='': '# Testing goals\n\n## Test plan (automated)\n')(good, 'goals')
     ex('goals doc: proof per goal + impact map before the test plan', md.index('## Proof per goal') < md.index('## Impact map') < md.index('## Test plan') and 'A1 PASS viewport 1366x768 hit PASS' in md)
     g_on = globals()['on']
