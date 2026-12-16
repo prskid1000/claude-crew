@@ -29,9 +29,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L49-92 config · L94-179 run · L182-374 tracker · L377-679 process · L682-752 git host · L755-874 scope · L877-1124 MR ·
-  L1127-1482 merge · L1486-1724 docs · L1727-2078 publish · L2081-2517 testing-doc quality (owner 2026-12-10) ·
-  L2520-2786 artefact verbs · L2789-2801 plugins · L2804-3147 selftest · L3150-3288 CLI
+Sections: L49-92 config · L94-179 run · L182-374 tracker · L377-680 process · L683-753 git host · L756-875 scope · L878-1125 MR ·
+  L1128-1483 merge · L1487-1725 docs · L1728-2079 publish · L2082-2518 testing-doc quality (owner 2026-12-10) ·
+  L2521-2787 artefact verbs · L2790-2802 plugins · L2805-3148 selftest · L3151-3289 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -411,8 +411,8 @@ def gate_how(gate):
 
 
 def doc_gate(gate):
-    """An inline builtin:testingDocs check for gate (merge, mrBody): '' (gate not builtin, steps.policy.<gate> off, or every doc
-    step off: steps.docs.*) | 'block' | 'warn'; process_gate() applies the same policy to finish and promote."""
+    """Whether an inline builtin:testingDocs gap refuses at gate (merge, mrBody): '' (gate not builtin, steps.policy.<gate> off, or
+    every doc step off: steps.docs.*) | 'block' | 'warn'; the doc lines are written either way; process_gate() does finish and promote."""
     if gate_how(gate) != 'builtin:testingDocs' or not need_docs():
         return ''
     pol = str(step(f'steps.policy.{gate}', CFG) or 'block')
@@ -634,7 +634,8 @@ def finish(tid, guide, status='review', ai=None, ai_src=None):
         print(f'[finish] {o["id"]}: {tid}\'s testing doc links (fixed by the same MRs)', file=sys.stderr)
     link_mrs(tid)   # after the describe above: the MR line joins the doc lines
     mst, read_ok = [], True
-    if dg := doc_gate('mrBody'):
+    if gate_how('mrBody') == 'builtin:testingDocs' and need_docs():   # lines always written; steps.policy.mrBody: whether a gap refuses
+        dg = doc_gate('mrBody')
         try:   # after the tracker writes: a host error must not fail finish
             for ref in refresh_mr_docs(tid, states=mst):
                 print(f'[finish] {ref}: testing doc lines written', file=sys.stderr)
@@ -645,8 +646,8 @@ def finish(tid, guide, status='review', ai=None, ai_src=None):
             print(f'[finish] MR {ref} ({st}): tester guide {"linked" if ok else "MISSING"}', file=sys.stderr)
         if read_ok and not mst:
             print(f'[finish] {tid}: no MR tracked (bossy.py track add -Task {tid} -Mrs <repo>!<n> before merge)', file=sys.stderr)
-        if (miss := [ref for ref, st, ok in mst if not ok and st == 'opened']) and dg == 'warn':
-            print(f'[finish] WARN (steps.policy.mrBody warn): open MR(s) {", ".join(miss)} have no tester guide line', file=sys.stderr)
+        if (miss := [ref for ref, st, ok in mst if not ok and st == 'opened']) and dg != 'block':
+            print(f'[finish] WARN (steps.policy.mrBody {dg or "off"}): open MR(s) {", ".join(miss)} have no tester guide line', file=sys.stderr)
         elif miss:
             raise SystemExit(f'finish {tid}: open MR(s) {", ".join(miss)} have no tester guide line after the update (a doc not published, or the host refused it): add the testing doc'
                              f' lines (devtools.py mr), then finish again. The docs are written; the status was not moved.')
@@ -990,7 +991,7 @@ def mr_create(worktree, title, body_md, tgt=None, check=False):
     src = _run(['git', '-C', worktree, 'rev-parse', '--abbrev-ref', 'HEAD'])
     prior_gate(task_of_branch(src), proj, f'devtools.py mr {src}')
     how = gate_how('mrBody')
-    if task_of_branch(src) and doc_gate('mrBody'):   # doc lines merge needs, from published records; a missing doc fails here, not at merge
+    if task_of_branch(src) and how == 'builtin:testingDocs' and need_docs():   # doc lines merge needs, from published records; a missing doc fails here, not at merge
         body_md, nodoc = with_doc_lines(body_md, task_of_branch(src))
         for k in nodoc:
             print(f'[mr] WARNING: task {task_of_branch(src)} has no published {k} doc: devtools.py merge refuses this MR until it has one;'
@@ -1420,8 +1421,8 @@ def _auto_merge(worktree, iid, max_wait):
         if no := scope_refusal(files, globs, m.get('source_branch') or '', ref, 'merge'):
             return f'!{iid}: {no}\nNOT_MERGED'
     body = str(m.get('description') or m.get('body') or '').replace('\r\n', '\n')
-    if gate_how('merge') == 'builtin:testingDocs':   # doc_gate: steps.policy.merge and the docs step switches (steps.docs.*)
-        if (dg := doc_gate('merge')) and (no := _merge_docs(m, proj, iid, H, body)):
+    if gate_how('merge') == 'builtin:testingDocs':   # the lines are always written; steps.policy.merge only decides whether a gap refuses
+        if need_docs() and (no := _merge_docs(m, proj, iid, H, body)) and (dg := doc_gate('merge')):
             if dg != 'warn':
                 return no
             _progress(f'WARN (steps.policy.merge warn): {no.splitlines()[0]}')

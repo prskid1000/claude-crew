@@ -3,7 +3,7 @@ devtools.py process_gate is the python twin of process_gate. steps.policy.gates.
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: crafty gate (keep_free_gb), bossy decide (rec_list, word_block,
 format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-61 steps · L64-255 gate · L258-418 process docs · L421-441 waits · L444-494 api budget · L497-647 deploy words
+Sections: L16-61 steps · L64-257 gate · L260-420 process docs · L423-443 waits · L446-496 api budget · L499-649 deploy words
 """
 import contextlib, datetime as dt, glob, importlib.util, json, os, os.path as osp, re, subprocess, time
 
@@ -243,6 +243,8 @@ def _testing_docs_promote(a, _verb=None):
     from _kit.config import conf
     if getattr(conf(), 'tracker_type', '') == 'none' and os.environ.get('KIT_DOC_GATE') != '1':
         return {'ok': True}   # no tracker: nothing to read (KIT_DOC_GATE=1: tests)
+    if not [d for d in process_docs() if d['required']]:
+        return {'ok': True}   # no doc required (steps.docs.*): nothing to link
     l = task_doc_link(str(a.get('task') or ''))
     need = ' and '.join(f"'{d['label']}:'" for d in process_docs() if d['required'])
     why = (f"task id not readable: {a.get('task')} (a kit key or a wrong id? pass the tracker's native id)" if l is None

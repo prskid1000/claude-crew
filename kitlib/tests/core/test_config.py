@@ -63,7 +63,7 @@ def test_as_list_host_group_and_none_safe_reads(kit_env, monkeypatch):
     from crafty.lib import process_gates
     from pokey.lib import common
     assert [d['key'] for d in process_gates.process_docs()] == [d['key'] for d in common.process_docs()] == ['testing-doc', 'spec']   # human: no AI doc
-    assert [config.testing_docs_off({'docs': {'testingDocs': v}}) for v in ('both', 'ai', 'odd', None)] == [(), ('testing-doc',), (), ()]   # the legacy key: an alias
+    assert [config.testing_docs_off({'docs': {'testingDocs': v}}) for v in ('both', 'ai', 'odd', None, 'none')] == [(), ('testing-doc',), (), (), ('testing-doc', 'testing-ai', 'goals')]   # the legacy key: an alias
     assert config.testing_docs_off({'steps': {'docs': {'testing-doc': 'off', 'testing-ai': 'off'}}}) == ('testing-doc', 'testing-ai')   # each docs step switched on its own
     assert config.testing_docs_off({'docs': {'testingDocs': 'ai'}, 'steps': {'docs': {'testing-doc': 'on', 'goals': 'off'}}}) == ('goals',)   # the step key beats the alias
     from pokey.lib import prepare

@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23-59 helpers · L61-170 setup · L172-447 config · L449-656 recover · L659-708 release · L710-820 cost · L822-907 scan ·
-  L909-1194 faults · L1196-1315 popups · L1317-1350 characters · L1352-1502 tools · L1504-1599 org layer
+Sections: L23-59 helpers · L61-170 setup · L172-453 config · L455-662 recover · L665-714 release · L716-826 cost · L828-913 scan ·
+  L915-1200 faults · L1202-1321 popups · L1323-1356 characters · L1358-1508 tools · L1510-1605 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -270,6 +270,12 @@ def legacy_refs(kit, fill):
 
 # capabilities: optional features (off in the generic kit) as this config resolves them; a capability the baseline had on and
 # the config now resolves off = ACT CAPS-LOST (a kit change switched a feature off here). Baseline: <state>/caps-baseline.json
+def _docs_off(c):
+    """The docs steps c switches off (steps.docs.*: _kit.config.testing_docs_off)."""
+    from _kit.config import testing_docs_off
+    return testing_docs_off(c)
+
+
 def caps_of(c):
     """Extract configured environment capability toggles from kit config c."""
     le = c.get('localEnv') if isinstance(c.get('localEnv'), dict) else {}
@@ -292,7 +298,7 @@ def caps_of(c):
             'evidenceStore': v(get(c, 'reports.evidence') if get(c, 'reports.evidence') not in (None, '', 'report') else {'gdocs': 'drive'}.get(get(c, 'reports.type'), 'local')), 'newDefect': v(get(c, 'process.qaResult.newDefect'), 'collector'),
             # repos whose merge needs the local loop (repos[].localTest required, the default); the testing docs (process.docs, unset: vocab pair)
             'localLoopRepos': v(sorted(str(r.get('name')) for r in c.get('repos') or [] if isinstance(r, dict) and r.get('name') and str(r.get('localTest') or 'required') == 'required')),
-            'testingDocs': v(sorted(str(d.get('key')) for d in (get(c, 'process.docs') if isinstance(get(c, 'process.docs'), list) else (load_json(osp.join(OWN, 'kitlib', 'crafty', 'vocab.json'))[0] or {}).get('docs') or []) if isinstance(d, dict) and d.get('key')))}
+            'testingDocs': v(sorted(str(d.get('key')) for d in (get(c, 'process.docs') if isinstance(get(c, 'process.docs'), list) else (load_json(osp.join(OWN, 'kitlib', 'crafty', 'vocab.json'))[0] or {}).get('docs') or []) if isinstance(d, dict) and d.get('key') and d['key'] not in _docs_off(c)))}
 TRACKER_CAPS = ('attach', 'checklist', 'commentDelete', 'commentEdit', 'move', 'statuses')
 
 def caps_rules(kit, c, ack=False):

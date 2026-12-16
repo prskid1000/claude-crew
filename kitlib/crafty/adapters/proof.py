@@ -20,8 +20,8 @@ DRAFT = re.compile(r'(?i)^\s*(\[draft\]|draft:|wip:)')
 VIEW = re.compile(r'^(viewport|hit|runs|repos)=(\S+)$')
 
 
-def on():   # steps.policy.finish off or steps.docs.goals off: no goal proof is due
-    return DT.gate_how('finish') == 'builtin:testingDocs' and DT.step('steps.policy.finish', DT.CFG) != 'off' and 'goals' not in DT.testing_docs_off(DT.CFG)
+def on():   # steps.docs.goals off: no goal proof is due (steps.policy.finish: process_gate around wrap_finish)
+    return DT.gate_how('finish') == 'builtin:testingDocs' and 'goals' not in DT.testing_docs_off(DT.CFG)
 
 
 def test_first():

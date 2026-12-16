@@ -2,7 +2,7 @@
 Sections: L12-23 How to set a switch · L25-64 Map · L66-76 Coordination · L78-89 Build · L91-100 Test · L102-110 Deploy ·
   L112-123 Guard · L125-132 Memory and notes · L134-136 Resources and gate · L138-144 Dashboard · L146-149 Mirrors ·
   L151-162 Tracker and host adapters · L164-167 Phones · L169-173 Local env · L175-183 Roles · L185-192 Modes ·
-  L194-300 Switches · L302-320 Switches outside the settings catalog
+  L194-298 Switches · L300-318 Switches outside the settings catalog
 
 Every kit switch, behaviour and adapter choice, by area.
 - **In scope:** on/off and modes keys, adapter and mode choices (`*.type`, `*.mode`, `*.trigger`, `*.store`, `*.tool`).
@@ -79,12 +79,12 @@ flowchart LR
 `/buildy` (`workflows/buildy.js`) runs code -> local loop -> review -> merge -> track -> deploy batch -> learn.
 - **Spec and tests** (`steps.buildy.spec`, `.tests`, `buildy.grouping`): briefy spec first or not; tests after, first or
   BDD (`bdd` needs `spec` = `spec-first`, lint SET-NEEDS); one agent per area or per task.
-- **Review and CI** (`steps.buildy.review`, `.debate`, `.followUps`, `steps.pipeline.ci`): `advisory`: blocking
-  findings become Follow-ups (failed CI still blocks); debate off = a plain A/B ask.
-- **Merge** (`steps.buildy.merge`, `holdMerge`): `mr-only` = agents only raise MRs (the guard denies agent merges).
-  `holdMerge` lists repos (or `true`) whose MRs a person merges.
+- **Review and CI** (`steps.buildy.review`, `.debate`, `.followUps`, `steps.pipeline.ci`): `advisory` turns revy's
+  blocking findings into Follow-ups (failed CI still blocks); debate off = a plain A/B owner ask.
+- **Merge** (`steps.buildy.merge`, `holdMerge`): `mr-only` = agents only raise MRs; the guard denies every agent merge,
+  `/buildy` skips ship. `holdMerge` lists repos (or `true`) whose MRs a person merges.
 - **Gates** (`steps.policy.<gate>`) and **precheck** (`steps.policy.precheck.<CHECK>`): `block`, `warn` (printed, passes)
-  or `off`; revy still reads the MR. `COMMITS` is fixed; `steps.docs.*` each alone.
+  or `off` (skipped). Off loses the proof check at that point; revy still reads the MR. `COMMITS` is fixed.
 - **Lessons** (`steps.buildy.learn`): run-end learn signals feed /learny; off = cleanup only, no lessons from the run.
 - View: `kitbag.py settings list --group "Steps / buildy"`; set: "How to set a switch".
 
@@ -94,9 +94,9 @@ flowchart LR
   kind gets; risky items (money, data writes, migrations, auth) get their own check; a missing-value case is required.
 - **Verify** (`steps.testy.verify`, `.noteAudit`, `.strongRetry`, `.learn`): an independent re-test of each FAIL, an
   audit of pass-with-note checks, one stronger retry of untested checks. Off: a FAIL says "not re-tested" (a [Bug] is
-  still raised).
+  still raised); notes stay; untested stays untested.
 - **Evidence** (`process.humanDocUiOnly`, `testTraffic.mark`): human testing docs hold screen clicks only; kit requests
-  name their sender so monitoring can filter them.
+  name their sender so monitoring can filter them. `testTraffic.mark` off: test traffic counts as user traffic.
 - View: `kitbag.py settings list --group "Steps / testy"`.
 
 ## Deploy
@@ -225,9 +225,7 @@ Sorted by area. Values: the default first.
 | `steps.policy.precheck.HOW-TESTED` | build | block / warn / off | org | How tested table with a Not run line (class b) | dev, lead | | |
 | `steps.policy.precheck.UI` | build | block / warn / off | org | changed UI files need a UI: line | dev, lead | | |
 | `steps.policy.precheck.DOCS` | build | block / warn / off | org | a link line per testing doc (class b) | dev, lead | | |
-| `steps.docs.testing-doc` | build | on / off | user | human doc (off: testy reads the task) | dev, test, lead | | |
-| `steps.docs.testing-ai` | build | on / off | user | AI doc | dev, test, lead | | |
-| `steps.docs.goals` | build | on / off | user | goals file, proof gate | dev, test, lead | | |
+| `steps.docs.testing-doc` `steps.docs.testing-ai` `steps.docs.goals` | build | on / off | user | off: ungated | dev, test, lead | | |
 | `steps.policy.precheck.TRACKER` | build | block / warn / off | org | the body links the tracker task | dev, lead | `tracker.type!=none` | |
 | `steps.policy.precheck.LINKS` | build | block / warn / off | org | sibling MRs named with their URL | dev, lead | | |
 | `steps.policy.precheck.COMMITS` | build | block | kit | WIP commits, message rules, commit marker (class c, fixed) | dev, lead | | |

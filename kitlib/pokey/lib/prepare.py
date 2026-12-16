@@ -1,7 +1,7 @@
 """pokey prepare: create a test-only run directory from a job (run.json, lead-notes.md skeleton, Left out); -RunDir: print it;
 -Wait: detached once per job text. Usage: verb `prepare` (pokey.py VERBS). Last line RUN <run JSON>.
 Exit codes: 0 ok (WAITING too) · 1 crash · 2 usage.
-Sections: L14-112 guide doc · L115-417 deploy rows · L420-457 wait"""
+Sections: L14-114 guide doc · L117-419 deploy rows · L422-459 wait"""
 import json, os, os.path as osp, re, shutil, subprocess, sys, time
 
 from _kit import paths
@@ -18,6 +18,8 @@ def guide_doc_spec():
     from pokey.lib.common import process_docs
     docs = process_docs()
     want = str(setting('qa.guideDoc', '') or '')
+    from _kit.config import testing_docs_off
+    want = '' if want in testing_docs_off() else want   # its docs step is off: the first required doc, else the task text
     keys = [d['key'] for d in docs]
     at = keys.index(want) if want in keys else (-1 if want else next((i for i, d in enumerate(docs) if d['required']), None))
     if at is None:   # no required doc (steps.docs.* off): the task text guides

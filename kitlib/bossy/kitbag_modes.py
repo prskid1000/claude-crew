@@ -404,7 +404,7 @@ def _org_only(key):
 def expand(ans, roles, mode='', who='owner'):
     """The answers with each settled group's keys added as row answers (a key answered itself wins; a Detail answer beats its option;
     the mode's value beats an implied one; an org-only gate outside the person's layers stays as the org set it)."""
-    rows, gs = {r['key']: r for r in _st().feature_rows()}, {g['name']: g for g in _st().setup_groups()}
+    rows, gs = {k: r for r in _st().feature_rows() for k in r['keys']}, {g['name']: g for g in _st().setup_groups()}
     out, preset = dict(ans), (all_modes().get(mode) or {}).get('set') or {}
     mine = lambda k: not _org_only(k) or (rows.get(k) or {}).get('layer') in WHO.get(who, WHO['owner'])[1]
     for k, v in ans.items():
@@ -437,7 +437,7 @@ def group_questions(ans, who, roles, mode, change):
     gs = [g for g in _st().setup_groups() if _mine(g, roles)]
     names, chosen = {g['name'] for g in gs}, chosen_groups(ans, roles)
     eff, preset = expand(ans, roles, mode, who), (all_modes().get(mode) or {}).get('set') or {}
-    rows, locks = {r['key']: r for r in _st().feature_rows()}, _st().org_config().get('_locks') or {}
+    rows, locks = {k: r for r in _st().feature_rows() for k in r['keys']}, _st().org_config().get('_locks') or {}
     val = lambda k: _row_value(rows[k], eff[k]) if k in eff and k in rows else preset.get(k, _cur(k)[0])
     qs, skipped = [], set(names) ^ {g['name'] for g in _st().setup_groups()}   # another role's group: never settled, its atoms are false
     for g in gs:
@@ -519,7 +519,7 @@ def setup_plan(ans, change=False):
     who = who if who in WHO else detect_who()
     ans = expand(ans, roles, mode, who)   # a group's option = its keys' answers
     kit = [k for g in st.setup_groups() if g['name'] == 'kit' for o in g['options'] for k in o['sets']]
-    rows = {r['key']: r for r in st.feature_rows()}
+    rows = {k: r for r in st.feature_rows() for k in r['keys']}   # a row may name several keys (steps.docs.*)
     want = {}   # key -> (new, layer, how)
     was, via = active_mode(), _via(who)
     mp = plan(mode, '', via) if mode and (mode != was or change) else {'rows': [], 'refused': []}
