@@ -90,3 +90,12 @@ def test_send_http_gives_code_0_when_nothing_answers():
     from pokey.lib import api
     op = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # no proxy: stays local
     assert api.send_http('GET', 'http://127.0.0.1:9/', {}, None, '', 2, opener=op)[0] == 0
+
+
+def test_seat_data_lists_one_runs_seat_logins_for_data_created(monkeypatch):
+    from pokey.lib import targets
+    made = {'qa-r-s1': {'seat': True, 'run': 'r', 'tenant': 'jr', 'role': 'admin'}, 'qa-x-s1': {'seat': True, 'run': 'x'}}
+    monkeypatch.setattr(targets, 'pokey_targets', lambda: {'data': {'targets': {'t': {'created': made}}}})
+    assert targets.seat_data('r') == ['seat login qa-r-s1 created on t, tenant jr, role admin'] and targets.seat_data('r2') == []
+    monkeypatch.setattr(targets, 'pokey_targets', lambda: (_ for _ in ()).throw(RuntimeError('no file')))
+    assert targets.seat_data('r') == []
