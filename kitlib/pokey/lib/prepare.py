@@ -1,7 +1,7 @@
 """pokey prepare: create a test-only run directory from a job (run.json, lead-notes.md skeleton, Left out); -RunDir: print it;
 -Wait: detached once per job text. Usage: verb `prepare` (pokey.py VERBS). Last line RUN <run JSON>.
 Exit codes: 0 ok (WAITING too) · 1 crash · 2 usage.
-Sections: L14-114 guide doc · L117-419 deploy rows · L422-459 wait"""
+Sections: L15-115 guide doc · L118-426 deploy rows · L429-466 wait"""
 import json, os, os.path as osp, re, shutil, subprocess, sys, time
 
 from _kit import paths
@@ -9,6 +9,7 @@ from _kit.jsonio import dumps, read_json, read_state, read_text, write_atomic
 from pokey.lib.common import mem
 
 POKEY_PY = osp.join(paths.KITLIB, 'pokey', 'pokey.py')
+JOB_KEYS = {'runFolder', 'target', 'name', 'kitDir', 'runSettings', 'lists', 'statuses', 'tasks', 'exclude', 'all', 'mine', 'assignee'}
 
 
 # ---- guide doc: the process docs entry qa.guideDoc (unset: the first); none = the task text guides
@@ -216,7 +217,13 @@ def _prepare(job, job_file, job_base):
     jb = json.loads(read_text(job) if job_file else job)
     if not isinstance(jb, dict) or not (jb.get('runFolder') and jb.get('target')):
         raise RuntimeError('prepare: the job needs runFolder and target')
+    if bad := sorted(set(jb) - JOB_KEYS):   # an unread key (a mistyped select) never widens to every deployed task
+        raise RuntimeError(f"prepare: unknown job key(s) {', '.join(bad)}: name tasks as tasks: [ids]; nothing created")
     nz = lambda v: [x for x in (v if isinstance(v, list) else [v]) if x]
+    if isinstance(jb.get('tasks'), str):   # 'a, b': two task ids
+        jb['tasks'] = re.split(r'[\s,]+', jb['tasks'])
+    if nz(jb.get('tasks')) and not [t for t in nz(jb['tasks']) if (tracker.get_task(str(t)) or {}).get('name')]:
+        raise RuntimeError(f"prepare: none of the named tasks {', '.join(map(str, nz(jb['tasks'])))} is readable in the tracker: nothing selected, nothing created")
     new_run_id = lambda kind: naming_next(kind, str(jb.get('name') or ''))
     target = str(jb['target'])
     tlist, by_deploy = (read_json(targets_file(), {}) or {}).get('targets') or {}, []

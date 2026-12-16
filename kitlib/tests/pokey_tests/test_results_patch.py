@@ -83,12 +83,19 @@ def test_bug_product_from_the_tested_task_title():
     assert bug_product([None], '', title) == 'rm-staging: Fix OCR for demo'
 
 
-def test_prepare_refuses_unknown_target_group(tmp_path):
-    """An unknown qa.targets group is refused before any run folder is written."""
+def test_prepare_refuses_unknown_target_group(tmp_path, monkeypatch):
+    """An unknown qa.targets group, an unknown job key or named tasks none readable are refused before any run folder is written."""
+    from _kit import tracker
     from pokey.lib.prepare import _prepare
+    monkeypatch.setattr(tracker, 'get_task', lambda t: {'name': 'one'} if t == 't1' else None)
     job = json.dumps({'runFolder': str(tmp_path / 'testy-x'), 'target': 'no-such-group-zz', 'tasks': ['t1']})
     with pytest.raises(RuntimeError, match='no qa.targets.no-such-group-zz group'):
         list(_prepare(job, False, ''))
+    spread = {**dict(enumerate('t1')), 'runFolder': str(tmp_path / 'testy-x'), 'target': 'no-such-group-zz'}   # a select string spread into the job
+    with pytest.raises(RuntimeError, match='unknown job key'):
+        list(_prepare(json.dumps(spread), False, ''))
+    with pytest.raises(RuntimeError, match='none of the named tasks t8, t9'):
+        list(_prepare(json.dumps({'runFolder': str(tmp_path / 'testy-x'), 'target': 'no-such-group-zz', 'tasks': 't8, t9'}), False, ''))
     assert not (tmp_path / 'testy-x').exists()
 
 
@@ -99,6 +106,18 @@ def test_prepare_group_resolves_by_deployment():
     dep = lambda mrs, t: rows[t]
     assert live_target(['a!1'], ['rm-st', 'x', 'hm-st'], dep) == 'hm-st' and live_target(['a!1'], ['rm-st', 'x'], dep) == ''
     assert deploy_group('test') and not deploy_group('local') and not deploy_group('no-such-group-zz')
+
+
+def test_finalize_report_route_follows_the_testing_doc_switch(tmp_path, monkeypatch):
+    """Results go into a published human testing doc only while its process doc is on; off: the run report (qa-report) still publishes."""
+    from pokey.lib import common
+    from pokey.lib.finalize import human_doc_on
+    rec = tmp_path / 't1_testing-doc.json'
+    rec.write_text('{}', encoding='utf-8')
+    monkeypatch.setattr(common, 'process_docs', lambda: [{'key': 'testing-doc'}])
+    assert human_doc_on(str(rec)) and not human_doc_on(str(tmp_path / 'none.json'))
+    monkeypatch.setattr(common, 'process_docs', lambda: [{'key': 'goals'}])   # steps.docs.testing-doc off
+    assert not human_doc_on(str(rec))
 
 
 def test_finalize_bug_area_from_tested_task():
