@@ -54,6 +54,12 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
    lines; a deployed state it cannot read: a STATUS WATCH). `PAGE` -> the same command again (a cursor per env resumes).
    A task promoted after its MRs went live moves on its promote (`-Task <id>`, started then; due tasks retried by name); a
    parent named by `-Task` brings its promoted subtasks. Every MR live but not moved: `LIVE NOT IN TEST` ACT.
+   `-Env` without -Mrs also takes every MR that reached the env's deploy branches in `-Since` (else `-Days`), a person's
+   deploy outside the kit included (`REACH` lines).
+5. `bossy.py deploy compare -Repo <name> -From <a> -To <b> [-Since <date|Nd>] [-Until <date>]`: each side's own commits
+   (a cherry-pick counts as present), first-parent merges, fast-forwards, branch-into-branch merges, MR, task and status per
+   row; `-Env <target>`: the deploy branches' pushes (CI runs: merge, fast-forward, reset, force-push) and what they brought.
+   Sidecar JSON path printed; `-Json` prints it.
 
 Deploy kinds (`repos[].deploys[].kind`, else from the row keys): ci-job (branch + job), branch-mr, ssh, awsStack, probe,
 tag, manual, laneApk, command (`{ isDeployed, lastDeploy, isRunning, restart, deploy }` command lines: `{sha} {target}
