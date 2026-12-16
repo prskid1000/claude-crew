@@ -1,12 +1,13 @@
 """deploys: the deploy batch of bossy E5 (lib/deploys.py). Verb `deploy` (bossy.py VERBS):
   deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · request -Mrs <refs> -Run <run> [-Note] [-Json] [-Quiet] · record -Env <t,..>
-  [-Mrs] [-By] [-Note] · intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env] [-Days 14] · merge (deploy_merge.py) · run -To t [-Repo] [-Mrs]
+  [-Mrs] [-By] [-Note] · intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14] (-Env: + MRs that reached the env branches, deploy_compare.py) ·
+  compare -Repo -From -To | -Env [-Since] [-Until] [-Json] (deploy_compare.py) · merge (deploy_merge.py) · run -To t [-Repo] [-Mrs]
   [-Decision -Agent] · schedule / watch (deploy_schedule.py) · restart -Env <t,..> [-Service] [-WaitMinutes 20] [-RecheckSeconds 120] [-Ungated] [-Agent].
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (due tasks by name; LIVE NOT IN TEST ACT); the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-305 helpers · L308-682 intest · L685-767 deploy · L770-1182 plan · L1185-1246 run · L1249-1342 restart ·
-  L1345-1791 supervise"""
+Sections: L21-306 helpers · L309-695 intest · L698-783 deploy · L786-1198 plan · L1201-1262 run · L1265-1358 restart ·
+  L1361-1807 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -325,12 +326,13 @@ def intest_probe_sec(budget_sec, timeout_sec, start):
     return max(timeout_sec + 10.0, budget_sec - (time.time() - start)) if budget_sec > 0 else 10.0 * timeout_sec
 
 
-def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, from_mrs=(), budget_sec=-1, env=()):
+def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, from_mrs=(), budget_sec=-1, env=(), since=''):
     """Record and print in-test marker lines streaming progress as probes complete."""
     env = _uniq(config.split_list(list(env or [])))
     task = [k for t in (task or []) for k in re.split(r'[,\s]+', str(t)) if k]
     from_mrs = [k for m in (from_mrs or []) for k in re.split(r'[,\s]+', str(m)) if k]
     due_h = util.fparam('deploy.inTestDueHours') or 24
+    reached = {}   # -Env: MR -> tasks that reached the env branches (deploy compare), kit-recorded or not
     if env and not from_mrs:
         recs = [r for r in log.read_log(['deploy-log'], util.now() - datetime.timedelta(days=days)) if r.get('event') == 'record' and str(r.get('target')) in env]
         cut = util.now() - datetime.timedelta(hours=due_h)
@@ -340,15 +342,26 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             for r in recs:
                 last[r.get('target')] = r
             recent = list(last.values())
-        if not recent:
-            print(f"mark-in-test: no deploy record for {', '.join(env)}: nothing to check (deploy record -Env <target> -Mrs <refs> first, or pass -Mrs)")
-            return
         # per env: a record with no MRs and no batch hides what it shipped: any env's newest one checks every promoted task; else the MRs after it
         rm, by_env = lambda r: _ls(r.get('mrs')) or _ls(r.get('batch')), {}
         for r in sorted(recent, key=lambda r: str(r.get('at') or '')):
             by_env.setdefault(r.get('target'), []).append(r)
         cut = {e: max((i for i, r in enumerate(rs) if not rm(r)), default=-1) for e, rs in by_env.items()}
-        from_mrs = [] if any(cut[e] == len(rs) - 1 for e, rs in by_env.items()) else _uniq([m for e, rs in by_env.items() for r in rs[cut[e] + 1:] for m in rm(r)])
+        full = any(cut[e] == len(rs) - 1 for e, rs in by_env.items())
+        from_mrs = [] if full else _uniq([m for e, rs in by_env.items() for r in rs[cut[e] + 1:] for m in rm(r)])
+        if not full:   # deploys done outside the kit: what reached the env branches in -Since (else -Days)
+            from bossy.lib import deploy_compare
+            try:
+                g_since = deploy_compare.when(since) or util.now() - datetime.timedelta(days=days)
+            except ValueError:
+                g_since = util.now() - datetime.timedelta(days=days)
+            reached, lines = deploy_compare.reached_mrs(env, g_since)
+            for ln in ([] if quiet else lines):
+                print(ln)
+            from_mrs = _uniq(from_mrs + list(reached))
+            if not from_mrs:
+                print(f"mark-in-test: no deploy record for {', '.join(env)} and no MR reached its branches: nothing to check (deploy record -Env <target> -Mrs <refs>, or pass -Mrs)")
+                return
     if budget_sec < 0:
         budget_sec = max(50, timeout_sec + 30) if (from_mrs or task) else max(240, timeout_sec + 30)
     t0 = time.time()
@@ -366,9 +379,9 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
     for m in from_mrs:
         c = _c(m)
         rn, _, iid = c.partition('!')
-        own = [k for k, t in track.items() if not re.search(r'!|\s', k) and c in [_c(x) for x in _ls((t or {}).get('mrs'))]]
+        own = [k for k, t in track.items() if not re.search(r'!|\s', k) and c in [_c(x) for x in _ls((t or {}).get('mrs'))]] or list(reached.get(c) or [])
         rx = util.task_tag_rx()
-        if not own and rx:
+        if not own and rx and c not in reached:   # deploy compare already read a reached MR's title and branch
             try:
                 title = str((host.invoke('mr.get', {'repo': host.host_project(rn.split('/')[-1], raw=True), 'n': iid}) or {}).get('title') or '')
             except Exception:
@@ -688,9 +701,9 @@ def deploy(action: str = 'plan', *, env: list = None, mrs: list = None, run='', 
            repo: list = None, to='', from_='', commit='', branch='', check='', push=False, mr=False, decision='', wait_minutes: int = None,
            history: int = 300, service='', recheck_seconds: int = 120, ungated=False, agent='', prose_ok='', after: list = None,
            strict: list = None, mode='', started: list = None, finished: list = None, apply=False, quiet=False, task: list = None,
-           timeout_sec: int = None):
+           timeout_sec: int = None, since='', until=''):
     """Trigger or poll deployment (`bossy.py deploy`)."""
-    acts = ('plan', 'request', 'record', 'merge', 'intest', 'restart', 'run', 'schedule', 'watch')
+    acts = ('plan', 'request', 'record', 'merge', 'intest', 'restart', 'run', 'schedule', 'watch', 'compare')
     if action not in acts:
         cli.stop(f"deploy: unknown action '{action}' ({' | '.join(acts)})")
     envs = _uniq(config.split_list(env or []))
@@ -722,8 +735,11 @@ def deploy(action: str = 'plan', *, env: list = None, mrs: list = None, run='', 
             print('usage: deploy run -To <target> [-Repo <name>] [-Mrs <refs>] [-Decision <id> -Agent <you>]')
             return 2
         return deploy_run(to, repo_s, mrs_l, decision, agent)
+    if action == 'compare':
+        from bossy.lib import deploy_compare
+        return deploy_compare.compare(config.split_list(repo or []), from_, to, envs, since, until, days, json_)
     if action == 'intest':
-        return mark_in_test(apply=apply, quiet=quiet, task=task or [], days=days, from_mrs=mrs_l, env=envs, timeout_sec=timeout_sec)
+        return mark_in_test(apply=apply, quiet=quiet, task=task or [], days=days, from_mrs=mrs_l, env=envs, timeout_sec=timeout_sec, since=since)
     return plan(action, envs, mrs_l, run, note, by, json_, offline, days, quiet, timeout_sec, decision)
 
 
