@@ -3004,7 +3004,7 @@ def workflow_config(run_args, leaf=''):
             if isinstance(md[k], str) and md[k] and md[k] not in ('fast', 'balanced', 'strong', 'inherit') and not k.endswith('Effort'):
                 md[k] = ov['model']
     pd = _ext('crafty.lib.process_gates:process_docs')
-    wc = {'models': md, 'tiers': tiers(), 'roles': roles, 'local': local, 'serial': serial, 'humanDoc': bool([d for d in (pd() if pd else []) if d.get('key') == 'testing-doc']),
+    wc = {'models': md, 'tiers': tiers(), 'roles': roles, 'local': local, 'serial': serial, 'humanDoc': bool([d for d in (pd() if pd else []) if d.get('key') == 'testing-doc']), 'docsOff': list(config.testing_docs_off()),
           'qaLanes': plain(config.setting('qa.lanes', None)), 'intermittentRx': str(config.setting('qa.intermittentRx', '') or ''), 'relaunchTries': _i(param('workflows.relaunchTries', 2))}
     if ro:
         wc['runOn'] = ro

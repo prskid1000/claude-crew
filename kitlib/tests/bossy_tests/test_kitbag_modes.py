@@ -309,12 +309,12 @@ def test_setup_groups_adapt_to_roles_mode_and_earlier_answers(setup_md):
 
 
 def test_setup_group_answers_write_the_owners_flow(setup_md):
-    pick = {'group:local-tests': 'only when I say', 'group:testing-docs': 'human only'}   # owner 2026-12-15: code then MR, human doc only
+    pick = {'group:local-tests': 'only when I say', 'group:testing-docs': 'none at all'}   # owner 2026-12-15: code then MR; 12-16: no testing docs
     ans = _walk(setup_md, {'who': 'teammate', 'roles': ['dev'], 'mode': 'autonomous'}, 'Keep', pick)[1]
     rc, out = setup_md.setup_apply(ans)
     u = _read(setup_md)
     assert rc == 0 and u['steps']['policy']['precheck']['LOOP'] == 'off' and u['steps']['policy']['merge'] == 'warn', out
-    assert u['docs']['testingDocs'] == 'human' and any('OFF steps.policy.precheck.LOOP' in x or 'SET steps.policy.precheck.LOOP' in x for x in out), out
+    assert u['steps']['docs'] == {'testing-doc': 'off', 'testing-ai': 'off', 'goals': 'off'} and any('OFF steps.policy.precheck.LOOP' in x or 'SET steps.policy.precheck.LOOP' in x for x in out), out
 
 
 def test_setup_groups_lint_names_bad_rows(setup_md, tmp_path):

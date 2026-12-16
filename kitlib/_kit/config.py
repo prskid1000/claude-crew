@@ -1,5 +1,5 @@
 """Settings layers (SETUP.md "Org layer"): caller default < org < user < machine; org _locks win.
-Sections: L13-113 layers · L116-249 read
+Sections: L13-113 layers · L116-255 read
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import functools, os, re, types
 import os.path as osp
@@ -161,13 +161,19 @@ def deploy_trigger(target, kit=None):
     return hit or str(setting('deploy.trigger', 'owner', kit) or 'owner').lower()
 
 
-TESTING_DOCS = {'both': (), 'human': ('testing-ai',), 'ai': ('testing-doc',)}   # docs.testingDocs -> the testing doc keys it turns off
+@functools.lru_cache(maxsize=1)
+def _doc_steps():
+    """steps.registry.json steps.docs.<key> entries (a process doc key, or goals: the cases spec)."""
+    from crafty.lib.process_gates import step_registry
+    return {k: e for k, e in step_registry().items() if k.startswith('steps.docs.')}
 
 
 def testing_docs_off(cfg=None, kit=None):
-    """The testing doc keys docs.testingDocs turns off (owner 2026-12-15: human only); every process docs reader drops them."""
-    v = cfg_at(effective(kit) if cfg is None else cfg, 'docs.testingDocs')
-    return TESTING_DOCS.get(str(v or 'both').lower(), ())
+    """The docs step's switches that are off (steps.docs.<key>; legacy docs.testingDocs: its alias) through the shared step
+    resolver (kitbag.py step_resolve): every doc reader and gate asks this one helper (owner 2026-12-16)."""
+    from crafty.lib.process_gates import _kitbag
+    c, reg = effective(kit) if cfg is None else cfg, _doc_steps()
+    return tuple(k[len('steps.docs.'):] for k in reg if _kitbag().step_resolve(k, reg, c)['value'] == 'off')
 
 
 def as_list(name, default=None, kit=None):
