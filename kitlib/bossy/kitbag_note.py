@@ -2,7 +2,7 @@
 
   python -X utf8 kitlib/bossy/kitbag.py note inject [--event start] --role <a,b> [--phase code|local|ship] [--project <repos>] [--run <run>[/<area>]]   # step 0 (--run: `when` reads the run's pinned settings)
   python -X utf8 kitlib/bossy/kitbag.py note inject --event start [--workspace <dir>]   # a session outside the kit's workspace (default: the cwd)
-  python -X utf8 kitlib/bossy/kitbag.py note save "<fact>" --role <a,b> [--why <reason>] [--level kit|org|project|user|machine] [--kind <k>] [--load <l>]
+  python -X utf8 kitlib/bossy/kitbag.py note save "<fact>" [--role <a,b>; default: the caller's board session type (--session <tok> | KIT_SESSION | found)] [--why <reason>] [--level kit|org|project|user|machine] [--kind <k>] [--load <l>]
          [--phase <a,b>] [--project <p>] [--repos <a,b> --paths <repo-relative globs>] [--id <id>] [--source owner|retro|agent] [--new | --replaces <id>]
          [--protect (owner words)] [--workspace <dir> (a user or machine fact of one folder outside the kit's workspace)]
          [--when <key>=<v>[|<v>],<key>!=<v> (a start note that loads only while the settings hold; values compared as text,
@@ -24,20 +24,31 @@ machine; --level kit refuses an org term. A kit note saved on the live clone wai
 /learny folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
 term, secret, a rule or decision not from the owner: bossy.py decide ask); a SAVED text a retired note held adds REGRESSION <id> (kitty step 7).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L33-148 cli · L151-229 lint
+Sections: L33-160 cli · L163-241 lint
 """
 import os
 import os.path as osp
 import sys
 
 # ---- cli: kitbag.py note <verb>
-VALUED = {'--event', '--role', '--phase', '--project', '--repos', '--paths', '--level', '--kind', '--load', '--id', '--source', '--replaces', '--why', '--text', '--repo', '--area',
+VALUED = {'--session', '--event', '--role', '--phase', '--project', '--repos', '--paths', '--level', '--kind', '--load', '--id', '--source', '--replaces', '--why', '--text', '--repo', '--area',
           '--workspace', '--when', '--to', '--days', '--run'}
 SWITCHES = {'--new', '--all', '--count', '--retired', '--protect', '--no-protect', '--ok', '--check', '--no-when', '--apply'}
 
 
 def _list(v):
     return [x.strip() for x in str(v).split(',') if x.strip()] if isinstance(v, str) else []
+
+
+def _session(given):
+    """The caller's board session: --session, KIT_SESSION, else the transcript lookup `board beat` uses ('' when none)."""
+    if given or os.environ.get('KIT_SESSION'):
+        return given or os.environ['KIT_SESSION']
+    try:
+        from crafty.lib import supervise_report
+        return supervise_report.find_caller_session('note save') or ''
+    except Exception:
+        return ''
 
 
 def _note_check(kit):
@@ -79,7 +90,8 @@ def cmd_note(a):
         return done(notes.save(' '.join(args), roles, s('--level'), s('--kind') or 'lesson', s('--load') or 'start', _list(flags.get('--phase')),
                                s('--project'), s('--why'), s('--id'), s('--source') or 'agent', '--new' in flags, s('--replaces'),
                                check=_note_check(KIT_DIR), repos=_list(flags.get('--repos')), globs_=_list(flags.get('--paths')),
-                               protect='--protect' in flags, workspace=s('--workspace'), when=_list(flags.get('--when'))))
+                               protect='--protect' in flags, workspace=s('--workspace'), when=_list(flags.get('--when')),
+                               session=_session(s('--session')) if not roles and (s('--load') or 'start') == 'start' else ''))
     if verb in ('find', 'list'):
         if '--retired' in flags:
             print('\n'.join(x for x in notes.retired()[-50:] if all(w.lower() in x.lower() for w in args)) or 'no retired notes')

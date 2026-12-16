@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-158 model · L161-374 select · L377-549 hook · L552-859 write · L862-993 tidy · L996-1297 migrate · L1300-1415 render"""
+Sections: L16-158 model · L161-374 select · L377-549 hook · L552-861 write · L864-995 tidy · L998-1299 migrate · L1302-1417 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -648,7 +648,7 @@ def polar(a, b):
 
 
 def save(text, roles=(), level='', kind='lesson', load='start', phases=(), project='', why='', nid='', source='agent', new=False, replaces='',
-         kit=None, check=None, repos=(), globs_=(), protect=False, workspace='', when=()):
+         kit=None, check=None, repos=(), globs_=(), protect=False, workspace='', when=(), session=''):
     """(rc, message): one new note; a duplicate bumps the old one, a similar one asks --new or --replaces, an opposite one is a CONFLICT? candidate.
     workspace: a user or machine fact of one folder outside the kit's workspace; protect: owner words only (never expire, only the owner edits);
     when: setting conditions a start note loads under (a mode-only rule)."""
@@ -661,9 +661,11 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
     if kind not in KINDS or load not in LOADS or (level and level not in LEVELS) or any(p not in PHASES for p in phases):
         return 2, f"note save: --kind {' | '.join(KINDS)}; --load {' | '.join(LOADS)}; --level {' | '.join(LEVELS)}; --phase {' | '.join(PHASES)}"
     if load == 'start' and not roles:
-        ses = re.sub(r'[^\w.-]', '_', os.environ.get('KIT_SESSION', ''))   # the calling agent's board entry type = its skill (CLI and workflow routes alike)
-        typ = (jsonio.read_json(osp.join(paths.kit_path('board', kit=kit), ses + '.json')) or {}).get('type') if ses else ''
-        roles = [typ] if typ else []
+        ses = re.sub(r'[^\w.-]', '_', session)   # the caller's live board row type = its skill, when a crew skill
+        row = jsonio.read_json(osp.join(paths.kit_path('board', kit=kit), ses + '.json')) or {} if ses else {}
+        man = (jsonio.read_json(osp.join(kit or paths.KIT_DIR, 'kitlib', 'crafty', 'kit.example.json')) or {}).get('_manifest') or {}
+        crew = set(man.get('agents') or {}) | {(a or {}).get('skill') for a in (man.get('agents') or {}).values()}
+        roles = [row['type']] if row.get('status') != 'left' and row.get('type') in crew else []
     if load == 'start' and not roles:
         return 2, 'note save: a start note needs --role <a,b> (who loads it at step 0; none defaulted: no board session)'
     if load == 'path' and not (globs_ or repos):

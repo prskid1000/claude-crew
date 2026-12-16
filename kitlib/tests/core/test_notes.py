@@ -2,6 +2,7 @@
 the org-term refusal and the default level of a save; path notes once per agent, the session cap, live notes once, contradictions;
 tidy merges and expires but never an owner-bound note; a retired text saved again flags a regression.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area notes. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import os
 import os.path as osp
 
 
@@ -280,15 +281,24 @@ def test_cost_run_sums_each_steps_own_always(monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out)[-1] == {'agent': 'run: buildy (3 steps)', 'always': 230, 'files': 15, 'total': 245}
 
 
+def test_start_note_without_role_or_session_refused(kit_env):
+    from _kit import notes
+    assert notes.save('alpha rule for nobody', [])[0] == 2
+
+
 def test_start_note_without_role_defaults_to_board_session_type(kit_env, monkeypatch):
-    import os
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    import kitbag_note
     from _kit import notes, paths
-    assert notes.save('alpha rule for nobody', [])[0] == 2   # no board session: still refused
     os.makedirs(paths.kit_path('board'), exist_ok=True)
-    with open(osp.join(paths.kit_path('board'), 'kitty-x-1.json'), 'w', encoding='utf-8') as h:
-        h.write('{"type": "kitty"}')
-    monkeypatch.setenv('KIT_SESSION', 'kitty-x-1')
-    assert notes.save('alpha rule for nobody', [])[0] == 0
+    for tok, row in (('kitty-x-1', '{"type": "kitty"}'), ('kitty-x-2', '{"type": "kitty", "status": "left"}'), ('co-1', '{"type": "coordinator"}')):
+        with open(osp.join(paths.kit_path('board'), tok + '.json'), 'w', encoding='utf-8') as h:
+            h.write(row)
+    assert notes.save('alpha rule for nobody', [], session='kitty-x-2')[0] == 2   # left row
+    assert notes.save('alpha rule for nobody', [], session='co-1')[0] == 2   # not a crew skill
+    monkeypatch.setattr(kitbag_note, '_session', lambda given: given or 'kitty-x-1')   # the --session flag / lookup boundary
+    assert notes.save('alpha rule for nobody', [], session=kitbag_note._session(''))[0] == 0
     assert notes.find('alpha rule')[0]['roles'] == ['kitty']
 
 
