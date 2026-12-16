@@ -323,14 +323,14 @@ def test_merge_waits_until_mergeable(kit_env, monkeypatch, capsys):
 
 
 def test_cherry_pick_mr_on_the_deploy_branch_merges_as_is(kit_env, monkeypatch, capsys):
-    """-Mrs targeting the deploy branch itself: the head must cherry-pick a source-line commit (trailer or patch-id) and must not move; the word's pin still binds."""
+    """-Mrs targeting the deploy branch itself: every commit needs an equal patch on the source line (a trailer is no proof), at or before a commit-pinned word; the head must not move."""
     from bossy.lib import deploy_merge as dm, util
     from crafty.lib import process_gates as pg
-    st = {'trailer': '(cherry picked from commit aaaaaaa1)', 'cherry': '+ h1', 'sha': 'h1', 'merged': []}
+    st = {'cherry': {'origin/main': '- h1', 'aaaaaaa1': '- h1'}, 'sha': 'h1', 'merged': []}
 
     def git(*a, cwd=None, **k):
-        out = {'rev-list': 'h1', 'log': st['trailer'], 'cherry': st['cherry'], 'rev-parse': 'aaaaaaa1', 'remote': 'https://h/g/java.git'}.get(a[0], '')
-        return ExeResult(1 if a[0] == 'merge-base' and st.get('off') else 0, out, '')
+        out = {'rev-list': 'h1', 'cherry': st['cherry'].get(a[1], ''), 'rev-parse': 'aaaaaaa1', 'remote': 'https://h/g/java.git'}.get(a[0], '')
+        return ExeResult(0, out, '')
 
     def invoke(verb, a=None, no_memo=False):
         if verb == 'mr.merge':
@@ -347,9 +347,14 @@ def test_cherry_pick_mr_on_the_deploy_branch_merges_as_is(kit_env, monkeypatch, 
     monkeypatch.setattr(util, 'kit_cmd', lambda *a, **k: ExeResult(0, 'WORD ok', ''))
     go = lambda **k: dm.deploy_merge(repo='/repo', to='prod', from_='main', mr=True, mrs=['java!9'], decision='d', **k)
     assert go() == 0 and st['merged'] == ['h1']
-    st['cherry'] = ''   # no trailer on an unknown source and no equal patch: refused
-    st['trailer'] = ''
-    assert go() == 1 and st['merged'] == ['h1'] and 'no cherry-pick' in capsys.readouterr().out
+    assert dm._direct_mrs({'repo': 'g/java'}, {'name': 'java'}, ['web!9'], 'prod') == ({}, False)   # another repo's ref is no MR of this checkout
+    assert go(check='x') == 1 and st['merged'] == ['h1']   # -Check has no worktree on this route
+    monkeypatch.setattr(dm, 'decision_pin', lambda i: {'pinned': True, 'mrs': ['java!9'], 'commit': 'p1'})
+    st['cherry']['aaaaaaa1'] = '+ h1'   # a pick not at or before the word's commit
+    assert go() == 1 and st['merged'] == ['h1'] and 'pinned at p1' in capsys.readouterr().out
+    monkeypatch.setattr(dm, 'decision_pin', lambda i: {'pinned': True, 'mrs': ['java!9']})
+    st['cherry']['origin/main'] = '+ h1'   # no equal patch (a forged trailer proves nothing): refused
+    assert go() == 1 and st['merged'] == ['h1'] and 'no equal patch' in capsys.readouterr().out
 
 
 def test_manual_pipeline_stops_without_a_mergeability_wait(kit_env, monkeypatch, capsys):

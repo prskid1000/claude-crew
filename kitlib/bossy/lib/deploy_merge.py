@@ -5,7 +5,7 @@ Fixes over the ps1: the MR title comes from the commit subject on every path (th
 shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -ProseOk passes through to wt commit.
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
-Sections: L18-121 helpers · L124-388 merge · L391-493 mr · L496-542 resume"""
+Sections: L18-118 helpers · L121-397 merge · L400-502 mr · L505-551 resume"""
 import datetime, glob, os.path as osp, re, time
 
 from _kit import config, host as khost, jsonio, log, markdown, paths
@@ -79,35 +79,32 @@ def _host_ha(repo, rc):
     return {'repo': host_repo, 'type': host_type}
 
 
-def _direct_mrs(ha, mrs, tb):
-    """{n: MR} when every -Mrs MR is open and targets the deploy branch tb itself (a cherry-pick MR); a mix or an unreadable MR -> {}."""
-    out = {}
+def _direct_mrs(ha, rc, mrs, tb):
+    """({n: MR}, mixed): every -Mrs MR of this repo is open and targets the deploy branch tb itself (a cherry-pick MR) -> the map; else ({}, some MR targets tb)."""
+    out, hit = {}, False
     for m in mrs:
-        n = re.search(r'!(\d+)$', util.mr_ref(m))
-        g = khost.invoke('mr.get', {**ha, 'n': n.group(1)}, no_memo=True) if n else None
+        n = re.fullmatch(r'(?:([\w.-]+))?!(\d+)', util.mr_ref(m))
+        if not n or (n.group(1) and n.group(1) not in (str(rc.get('name') or ''), str(ha.get('repo') or '').split('/')[-1])):
+            return {}, False
+        try:
+            g = khost.invoke('mr.get', {**ha, 'n': n.group(2)}, no_memo=True)
+        except Exception:   # noqa: BLE001 (an unreadable MR: not a direct merge; the deploy-MR path decides)
+            return {}, False
         if not g or str(g.get('target_branch')) != tb:
-            return {}
-        out[n.group(1)] = g
-    return out
+            return {}, hit
+        hit = True
+        out[n.group(2)] = g
+    return out, False
 
 
-def _cherry_src(repo, head, from_, tb):
-    """('', sources) when each commit of head past origin/<tb> cherry-picks one of origin/<from_> (trailer, else patch-id; source '' when unknown), else (why, [])."""
+def _cherry_src(repo, head, upstream, tb):
+    """'' when each commit of head past origin/<tb> has an equal patch on upstream (git cherry; a trailer proves nothing), else why."""
     revs = util.git('rev-list', '--reverse', f'origin/{tb}..{head}', cwd=repo).out.split()
     if not revs:
-        return f'adds no commit to origin/{tb}', []
-    same = {s[1] for s in (x.split() for x in util.git('cherry', f'origin/{from_}', head, f'origin/{tb}', cwd=repo).out.splitlines()) if len(s) == 2 and s[0] == '-'}
-    srcs = []
-    for r in revs:
-        t = re.findall(r'\(cherry picked from commit ([0-9a-f]{7,40})\)', util.git('log', '-1', '--format=%B', r, cwd=repo).out)
-        x = _rev(repo, t[-1]) if t else ''
-        if x and _ok(util.git('merge-base', '--is-ancestor', x, f'origin/{from_}', cwd=repo)):
-            srcs.append(x)
-        elif r in same:
-            srcs.append('')
-        else:
-            return f'its commit {r[:8]} is no cherry-pick of an origin/{from_} commit (no "(cherry picked from commit ...)" line, no equal patch)', []
-    return '', srcs
+        return f'adds no commit to origin/{tb}'
+    marks = {s[1]: s[0] for s in (x.split() for x in util.git('cherry', upstream, head, f'origin/{tb}', cwd=repo).out.splitlines()) if len(s) == 2}
+    bad = [r for r in revs if marks.get(r) != '-']
+    return f'its commit {bad[0][:8]} has no equal patch on {upstream} (an edited or conflict-resolved pick deploys only through a main-line MR)' if bad else ''
 
 
 def _rev(repo, ref):
@@ -164,25 +161,31 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
             print('REFUSED deploy merge: no source branch (origin/HEAD unknown); pass -From <branch> or set repos[].target; nothing merged')
             return 1
         print(f'source branch: {from_}')
-    src, pin, chk = f'origin/{from_}', '', ''
+    src, pin = f'origin/{from_}', ''
     tb = str(dep.get('branch') or to)
     direct, direct_ha = {}, {}   # -Mrs that target the deploy branch itself (a cherry-pick MR): merged as they are, no deploy MR
     if mr and mrs and not dep.get('tag') and tb != from_:
         direct_ha = _host_ha(repo, rc)
-        direct = _direct_mrs(direct_ha, mrs, tb)
-    if direct:   # every commit must be a cherry-pick of a commit on the source line (trailer or patch-id); -Commit = the MR head or its source
+        direct, mixed = _direct_mrs(direct_ha, rc, mrs, tb)
+        if mixed:
+            print(f'REFUSED deploy merge: -Mrs mixes MRs to {tb} with other MRs: run them separately; nothing merged')
+            return 1
+    if direct:   # every commit must have an equal patch on the source line; -Commit = an MR head or a source-line commit
+        if check:
+            print(f'REFUSED deploy merge: -Check builds a merge worktree; a cherry-pick MR to {tb} is checked by its own pipeline: drop -Check; nothing merged')
+            return 1
         util.git('fetch', '-q', 'origin', from_, tb, cwd=repo)
         for n, g in direct.items():
             util.git('fetch', '-q', 'origin', str(g.get('source_branch') or ''), cwd=repo)
-            why, srcs = _cherry_src(repo, str(g.get('sha') or ''), from_, tb)
+            why = _cherry_src(repo, str(g.get('sha') or ''), f'origin/{from_}', tb)
             if why:
                 print(f'REFUSED deploy merge: !{n} targets {tb} but {why}; nothing merged')
                 return 1
-            if commit and _rev(repo, commit) not in [_rev(repo, g.get('sha') or '')] + srcs:
-                print(f'REFUSED deploy merge: -Commit {commit} is neither the head of !{n} nor a commit it cherry-picks; nothing merged')
-                return 1
-            c0 = _rev(repo, commit) if commit else ''
-            pin, chk = str(g.get('sha')), next((x for x in [srcs[-1] if srcs else '', c0] if x and _ok(util.git('merge-base', '--is-ancestor', x, f'origin/{from_}', cwd=repo))), chk)
+            pin = str(g.get('sha'))
+        cr = _rev(repo, commit) if commit else ''
+        if commit and (not cr or (cr not in [str(g.get('sha')) for g in direct.values()] and not _ok(util.git('merge-base', '--is-ancestor', cr, f'origin/{from_}', cwd=repo)))):
+            print(f'REFUSED deploy merge: -Commit {commit} is neither the head of a -Mrs MR nor a commit of origin/{from_}; nothing merged')
+            return 1
         print(f"direct: {', '.join('!' + n for n in direct)} target {tb} (cherry-pick of {from_}); merged as they are, no deploy MR")
     elif commit:   # -Commit: deploy one main-line commit, never a hand-pushed pin branch (retro 2026-11-25)
         util.git('fetch', '-q', 'origin', from_, cwd=repo)
@@ -203,7 +206,10 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         return 1
     if wp.get('commit'):
         wc = _rev(repo, wp['commit'])
-        bad = not wc or not pin or not _ok(util.git('merge-base', '--is-ancestor', chk or pin, wc, cwd=repo))
+        if direct:   # every pick of every MR has an equal patch at or before the pin
+            bad = not wc or any(_cherry_src(repo, str(g.get('sha') or ''), wc, tb) for g in direct.values())
+        else:
+            bad = not wc or not pin or not _ok(util.git('merge-base', '--is-ancestor', pin, wc, cwd=repo))
         if bad:
             print(f"REFUSED deploy merge: word {decision} is pinned at {wp['commit']}{', not a commit of ' + repo if not wc else '; pass -Commit <it or an older commit>'}; nothing merged")
             return 1
@@ -228,7 +234,10 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         dmm = str(dep.get('mergeMethod') or config.setting('deploy.mergeMethod', 'merge'))
         c = dict(rc=rc, ha=direct_ha, to=tb, from_=from_, dmm=dmm, dmm_text='a merge commit, squash off' if dmm == 'merge' else f'merge method {dmm}',
                  wait_minutes=wait_minutes, heads={n: str(g.get('sha')) for n, g in direct.items()})
-        return max(_merge_on_green(c, n, g.get('web_url') or khost.invoke('mr.url', {**direct_ha, 'n': n}), None, '') for n, g in direct.items())
+        for n, g in direct.items():   # the first failure stops: no later MR lands on a half-applied branch
+            if _merge_on_green(c, n, g.get('web_url') or khost.invoke('mr.url', {**direct_ha, 'n': n}), None, ''):
+                return 1
+        return 0
     if dep.get('tag'):
         return _tag(repo, dep, from_, src, to, push)
     env_name = str(dep.get('target') or to)
