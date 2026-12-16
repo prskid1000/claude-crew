@@ -1,6 +1,6 @@
 """pokey targets: QA lanes, targets.local.json, local-env lane targets, user recipes and templates, and login pairs.
 Usage: import from pokey.lib modules (no CLI). Exit codes: none (library).
-Sections: L12-30 lanes · L33-84 targets file · L87-204 lane targets · L207-258 recipes · L261-285 login pairs (parity.json login)"""
+Sections: L12-30 lanes · L33-61 targets file · L64-181 lane targets · L184-235 recipes · L238-262 login pairs (parity.json login)"""
 import copy, json, os, os.path as osp, re, secrets
 
 from _kit import paths
@@ -59,29 +59,6 @@ def production_target(target, t):
         return bool(t['production'])
     rx = str(setting('deploy.productionPattern', '') or '')
     return bool(rx and re.search(rx, target, re.I))
-
-
-def read_only_tenant(target, tenant):
-    """qa.readOnlyTenants { <target>: [<tenant>] } (org layer): True when no write, user create or cleanup may touch that tenant."""
-    m = setting('qa.readOnlyTenants', None)
-    names = mem(m, target)
-    return bool(tenant) and isinstance(names, list) and str(tenant).lower() in [str(x).lower() for x in names]
-
-
-def read_only_why(target, tenant, what):
-    """The one refusal line every write path prints."""
-    return (f"REFUSED {what}: tenant '{tenant}' on {target} is read-only (kit.local.json qa.readOnlyTenants): no write, user create or cleanup there; "
-            'use an existing login for reads, else mark the checks NOT_TESTED')
-
-
-def seat_data(run):
-    """data_created lines for the seat logins `pokey user create -Seat -Run <run>` made (targets.local.json created), [] when none or no file."""
-    try:
-        tg = pokey_targets()['data'].get('targets') or {}
-    except RuntimeError:
-        return []
-    return [f"seat login {n} created on {tn}, tenant {c.get('tenant')}, role {c.get('role')}" for tn, t in tg.items() if isinstance(t, dict)
-            for n, c in (t.get('created') or {}).items() if isinstance(c, dict) and c.get('seat') and c.get('run') == run]
 
 
 # ---- lane targets: '<target>-<bird>' = that lane of a local env (envy envs -Json), cached by config + envy times

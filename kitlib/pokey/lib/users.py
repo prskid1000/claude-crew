@@ -1,7 +1,7 @@
 """pokey user + ui login: test logins created via admin API (kit.local.json qa.userRecipes); passwords stay in
 targets.local.json and are never printed. Usage: verbs `user`, `ui login` (pokey.py VERBS). Exit codes: 0 ok · 1 crash,
 LOGIN-FAIL, REFUSED · 2 usage, NO-USER.
-Sections: L16-54 steps · L57-282 user · L285-335 ui login"""
+Sections: L16-54 steps · L57-279 user · L282-332 ui login"""
 import datetime as dt, json, os, re
 from typing import Literal
 
@@ -10,7 +10,7 @@ from _kit.jsonio import locked, read_json
 from pokey.lib import api as api_mod
 from pokey.lib.common import mem, secret_op, secret_store
 from pokey.lib.targets import (USER_STEP_KEYS, dotted, env_target, expand, lane_base, login_pair, new_test_password, pokey_targets,
-                               production_target, read_only_tenant, read_only_why, resolve_target, save_targets, user_recipe, user_steps)
+                               production_target, resolve_target, save_targets, user_recipe, user_steps)
 
 
 # ---- steps: one recipe step as the admin
@@ -101,9 +101,6 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
     for k, v in ((made.get(name) or {}).get('ids') or {}).items():
         vars_[k] = v
     vars_['email'] = expand(rc.get('email') or '{login}@example.invalid', vars_)
-    if read_only_tenant(target, tenant):
-        print(read_only_why(target, tenant, f'user {action}'))
-        return 1
     if action == 'reset':
         return _reset(rc, t, target, name, as_, tenant, vars_, role or str((made.get(name) or {}).get('role') or ''))
 

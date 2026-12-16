@@ -637,8 +637,6 @@
   "qa.outOfScope": "Channels QA check may mark OUT_OF_SCOPE; run.json wins; others fail run",
   "qa.preflight": "Data preflight before QA proof (env, tool, tenantSql, roles, maxScanRows); unset = none",
   "qa.preflight.*": "{entry} = one preflight field name and its value",
-  "qa.readOnlyTenants": "Tenants QA never writes (api writes, seat logins, cleanup refused); org layer (map)",
-  "qa.readOnlyTenants.*": "Tenants of target {entry} that stay read-only (list)",
   "qa.shutterText": "Regex for Android camera shutter button text, after common resource ids",
   "reports.share": "Who opens gdocs reports and evidence: anyone (default), domain:<domain>, none; tracker attach puts code on Drive only under domain:<d>",
   "secrets.command": "CLI lines for command secret store ({name}, {prefix}); no set = read-only",
