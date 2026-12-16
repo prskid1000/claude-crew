@@ -17,6 +17,10 @@ def test_top_level_key_missing_but_found_deeper(tmp_path):
     assert 'note' in gs.py_file_read(f"import json\nd=json.load(open('{p}'))\nprint(d['checks'] if 'checks' in d else 0)", str(tmp_path), '')
     assert 'note' in gs.py_file_read(f"import json\nd=json.load(open('{p}'))\nprint(d['checks'] if d.get('checks') else 0)", str(tmp_path), '')
     assert gs.py_file_read(f"import json\nd=json.load(open('{p}'))\nprint(d['spec']['checks'])", str(tmp_path), '') is None
+    (tmp_path / 'u.json').write_text('[{"q": 1}]', encoding='utf-8')
+    (tmp_path / 'w.json').write_text('{"q": {"x": 1}}', encoding='utf-8')
+    loop = "import json\nfor f in ['u.json', '%s.json']:\n    for x in json.load(open(f)):\n        print(x.get('q'))\n"   # a literal file list: each file walked
+    assert gs.py_file_read(loop % 'u', str(tmp_path), '') is None and 'w.json' in gs.py_file_read(loop % 'w', str(tmp_path), '')['deny']
     assert gs.py_file_read(f"import json\nd=json.load(open('{p}'))\nd=d['spec']\nprint(d['checks'])", str(tmp_path), '') is None   # reassigned
     two = tmp_path / 'two.json'   # a body, then a second document: json.load crashes for sure
     two.write_text('[1]\n{"meta": 1}', encoding='utf-8')
@@ -365,6 +369,7 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     (tmp_path / 'rpk' / 'api.py').write_text('class A:\n    def get(self):\n        return 1\napi = A()\n', encoding='utf-8')
     assert read('from rpk import api\nprint(api.get())') == ''   # __init__ binds the name to an object
     from importlib.machinery import ModuleSpec
+    assert 'has no nope' in read('import pk.lib.nope') and read('import pk.lib.wt') == ''   # a dotted part no folder holds
     assert gs.py_attr_miss('import m\nm.f()', 'm', ModuleSpec('m', None, origin='x/m.pyd')) == ''   # no source: no check, no crash
     assert 'load_json (line 2)' in gs.py_name_miss('import os\nprint(load_json(os.sep))')
     for ok in ('import json\nd=[x for x in range(3)]\ndef f(a):\n  global g\n  g = a\n  return [b*a for b in d]\nf(1); print(g)',
@@ -446,6 +451,8 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     for bad in (f'[ -d sub ] && echo; git -C {sub.as_posix()}/nope status', f'X=1; [ -d "$X" ] && echo; git -C {gone} status', f'[ -d {gone}-old ] && echo; git -C {gone} status'):
         assert 'path-missing' in str(run(bad)), bad
     assert run(f'C={gone}; C={tmp_path.as_posix()}; git -C $C status') is None   # set twice: no single value
+    assert 'path-missing' in run(f'for r in {tmp_path.as_posix()} {gone}; do git -C $r status 2>&1; done')   # a loop folder that is not there (faults 2026-12-15)
+    assert run(f'for r in {tmp_path.as_posix()}; do git -C $r status; done') is None
     assert gs.shell_var('$C', 'C=$(pwd); git -C $C status') is None   # a computed value
     for ok in (f'C={gone}; C=$(git rev-parse --show-toplevel); git -C $C status', f'C={gone}; C+=/x; git -C $C status',   # review 2026-12-09
                f'git -C $C status; C={gone}', f'echo "use C={gone} later"; git -C $C status', f'C={gone} true; git -C $C status'):

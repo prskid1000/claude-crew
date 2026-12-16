@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-433 helpers · L436-1379 json walk · L1382-1420 edits · L1423-1791 commands · L1793-1848 agent id ·
-  L1850-1900 reads · L1902-2469 base tools"""
+Sections: L29-433 helpers · L436-1400 json walk · L1403-1441 edits · L1444-1816 commands · L1818-1873 agent id ·
+  L1875-1925 reads · L1927-2494 base tools"""
 import base64
 import fnmatch
 import glob
@@ -881,8 +881,17 @@ def py_attr_miss(code, n, spec):
     folder or __init__ name, or x's alias.y its module lacks -> deny text (faults 2026-12-04 / 12-09: a guessed helper or module name);
     names made at run time or an unreadable file -> ''."""
     f, dirs = _py_find(spec, n)
+    if dirs is None:   # a dotted part no folder holds (faults 2026-12-16: import pokey.lib.user_cmd, a module that exists nowhere)
+        at, up = list(spec.submodule_search_locations or []), n.split('.')[0]
+        for part in n.split('.')[1:]:
+            nxt = [os.path.join(d, part) for d in at if os.path.isdir(os.path.join(d, part))]
+            if not nxt and not any(os.path.isfile(os.path.join(d, part + '.py')) for d in at):
+                have = {x[:-3] for d in at for x in _ls(d, False) if x.endswith('.py')} | {x for d in at for x in _ls(d, True)}
+                return _py_no_name(up, ', '.join(at), part, {x for x in have if not x.startswith(('_', '.'))})
+            at, up = nxt, up + '.' + part
+        return ''
     if not f and not dirs:
-        return ''   # missing, or a .pyd / .so / sourceless module
+        return ''   # a .pyd / .so / sourceless module
     imps = [(w, a or w) for m in re.finditer(rf'\bfrom\s+{re.escape(n)}\s+import[ \t]+([\w \t,]+)', code) for w, a in re.findall(r'(\w+)(?:\s+as\s+(\w+))?', m.group(1))]
     if dirs:   # a package: each imported part is a module, a folder or an __init__ name
         init = _py_defs(f) if f else set()
@@ -1174,6 +1183,15 @@ def _const_ok(code, name):
             and not any(isinstance(n, ast.arg) and n.arg == name or isinstance(n, ast.alias) and (n.asname or n.name) == name for n in ast.walk(tree)))
 
 
+def py_loop_files(code):
+    """for f in ['a.json', 'b.json']: ... open(f) once -> one code per file (the loop replaced by f = '<file>'; if 1:), else []."""
+    m = re.search(r'(?m)^(?P<ind>[ \t]*)for[ \t]+(?P<v>\w+)[ \t]+in[ \t]*[\[(](?P<l>(?:\s*([\'"])[^\'"\r\n{}$*?%]+\.\w{2,5}\4\s*,?){2,6})\s*[\])][ \t]*:', code)
+    if not m or len(re.findall(rf'\bopen\(\s*{m.group("v")}\s*[,)]', code)) != 1 or len(re.findall(rf'\b{m.group("v")}\s*=(?!=)', code)) or re.search(r'[\'"][wax]\+?b?[\'"]', code):
+        return []
+    files = re.findall(r'([\'"])([^\'"\r\n]+)\1', m.group('l'))
+    return [code[:m.start()] + f"{m.group('ind')}{m.group('v')} = {q}{fl}{q}\n{m.group('ind')}if 1:" + code[m.end():] for q, fl in files]
+
+
 _SAVE_LIT = 'pokey-save.json'   # stands for a file an earlier pokey.py api -Save step of the same call writes
 _POKEY_SAVE = re.compile(r'\bpokey(?:\.py)?\b[^;&|\n]*?\sapi\b[^;&|\n]*?\s-Save\s+["\']?(?P<s>[^\s"\';&|]+)')
 
@@ -1302,6 +1320,9 @@ def py_file_read(code, dir_, raw, args=()):
             while have and _split_path(have) and not os.path.isdir(have):
                 have = _split_path(have)
             return {'deny': f'kit guard: the python code writes {m.group("f")}, but the folder {up} does not exist (nearest existing: {have}): os.makedirs({up!r}, exist_ok=True) first (script-fault path-missing).'}
+    each = py_loop_files(code)   # for f in ['a.json', 'b.json']: json.load(open(f)): each file's walk, one at a time (faults 2026-12-16: .get on a str in the 2nd file)
+    if each:
+        return next((r for r in (py_file_read(c, dir_, raw, args) for c in each) if r and 'data-shape' in str(r)), None)
     # keys: one json.load of one literal file this command does not write (a note: Counter, regex groups, second sources stay possible)
     jl, cut = _PY_JL.search(code), None
     if (not jl and (jt := _PY_JT.search(code))   # t = open(x).read(); json.loads(t[t.find('{'):]), each json.loads on t (... if ... else json.loads(t)) (faults 2026-12-08)
@@ -1668,6 +1689,10 @@ def check_script_faults(a, verb=None):
         pm_at = wi + 1 if pm_leaf == 'cd' else wi + 2 if pm_leaf == 'git' and wi + 1 < len(pw) and pw[wi + 1] == '-C' else -1
         if 0 < pm_at < len(pw) and (va := shell_var(pw[pm_at], body)) is not None:   # C=<dir>; git -C $C (faults 2026-12-09)
             pw = pw[:pm_at] + [va] + pw[pm_at + 1:]
+        elif 0 < pm_at < len(pw) and (lv := re.match(r'^"?\$\{?(\w+)\}?"?$', pw[pm_at])) and (fl := re.search(rf'\bfor\s+{lv.group(1)}\s+in\s+([^;\n]+?)\s*;\s*do\b', body)):
+            # for r in <abs dir> <abs dir>; do git -C $r ...: the first listed folder that is not there stands in (faults 2026-12-15)
+            pw = pw[:pm_at] + [next((w for w in bash_words(fl.group(1)) if re.match(r'^([A-Za-z]:)?/', w) and not re.search(r'[$*?~`]', w)
+                                     and not os.path.isdir(re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', w) if win else w)), pw[pm_at])] + pw[pm_at + 1:]
         pm_probe = (re.search(r'^[^;&|\n]*?(\|\||2>\s*/dev/null)', rw[s_at:], re.I) if s_at >= 0 else re.search(r'\|\||2>\s*/dev/null', raw))
         if (is_bash and 0 < pm_at < len(pw) and not pm_probe
                 and not re.search(r'\b(mkdir|clone|worktree\s+add|wt\s+(new|lease)|init|cp|mv|ln|tar|unzip|rsync|venv|create)\b', raw, re.I)):
