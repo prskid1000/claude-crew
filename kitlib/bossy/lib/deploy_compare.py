@@ -7,7 +7,7 @@ Each commit -> its MR (the message's ref, else mr.list merge / squash / head sha
 else tracker.branchRx on MR title, source branch or commit subject) + tracker status. deploys.mark_in_test imports reached_mrs (intest -Env).
 Outputs: counts + a people table; sidecar <runtime>/deploys/compare-<slug>.json (-Json: that JSON on stdout). Read-only on repos, host and tracker.
 Exit codes: 0 ok · 1 a checkout, ref or git call failed · 2 usage.
-Sections: L20-92 dates and git · L95-174 links · L177-274 compare and env · L277-394 report and verb"""
+Sections: L20-92 dates and git · L95-179 links · L182-281 compare and env · L284-401 report and verb"""
 import datetime, json, os.path as osp, re, time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -96,7 +96,9 @@ def _fp_set(repo, r, since, until):
 def _msg_mr(c):
     txt = f"{c['subject']}\n{c['body']}"
     n = next((m.group(1) for rx in MR_MSG for m in [re.search(rx, txt, re.M)] if m), None)
-    return n or next((m.group(1) for m in [re.search(MR_SUBJ, c['subject'])] if m), None)
+    if n or host.host_type() not in ('github', 'gitea'):   # '#n' elsewhere is an issue
+        return n
+    return next((m.group(1) for m in [re.search(MR_SUBJ, c['subject'])] if m), None)
 
 
 def merge_source(c, mr=None):
@@ -121,14 +123,17 @@ def link_mrs(repo, rn, cs, deadline):
             page = [x for x in (host.invoke('mr.list', {'repo': p, 'state': 'merged', 'updated_after': after, 'order_by': 'updated_at', 'per_page': 100, 'page': pg}) or []) if isinstance(x, dict)]
         except Exception:
             page = []
+        new = [x for x in page if str(x.get('iid')) not in det]   # hosts without paging return page 1 again
         for x in page:
             det[str(x.get('iid'))] = x
             for k in ('merge_commit_sha', 'squash_commit_sha', 'sha'):
                 if x.get(k) in by_sha:
                     of.setdefault(x[k], str(x.get('iid')))
-        if len(page) < 100 or all(s in of for s in by_sha):
+        if len(page) < 100 or not new or all(s in of for s in by_sha):
             break
     for c in sorted((c for c in cs if len(c['parents']) > 1 and c['sha'] in of), key=lambda c: _at(c['at']) or datetime.datetime.min.replace(tzinfo=UTC)):
+        if time.time() > deadline:
+            break
         for s in util.git('rev-list', f"{c['sha']}^2", f"^{c['parents'][0]}", cwd=repo).out.split():   # oldest merge first: an inner merge keeps its commits
             if s in by_sha:
                 of.setdefault(s, of[c['sha']])
@@ -148,8 +153,8 @@ def _who(v):
     return str((v.get('username') or v.get('name') or '') if isinstance(v, dict) else (v or ''))
 
 
-def link_tasks(rn, of, det, cs, deadline):
-    """{iid: [task ids]}, {sha: [task ids]} for commits without an MR, {task: status}: track records first, else tracker.branchRx."""
+def link_tasks(rn, of, det, cs, deadline, statuses=True):
+    """{iid: [task ids]}, {sha: [task ids]} for commits without an MR, {task: status} (statuses off: {}): track records first, else tracker.branchRx."""
     from bossy.lib import deploys
     rev = {}
     for tid, t in ((jsonio.read_tracking() or {}).get('tasks') or {}).items():
@@ -168,7 +173,7 @@ def link_tasks(rn, of, det, cs, deadline):
             return str((tracker.get_task(tid) or {}).get('status') or '?')
         except Exception as e:
             return f'(unreadable: {str(e)[:60]})'
-    ids = config.uniq([t for v in list(by_mr.values()) + list(by_c.values()) for t in v])
+    ids = config.uniq([t for v in list(by_mr.values()) + list(by_c.values()) for t in v]) if statuses else []
     with ThreadPoolExecutor(max_workers=6) as pool:   # one tracker read per task, 6 at a time
         st = dict(zip(ids, pool.map(status, ids)))
     return by_mr, {k: v for k, v in by_c.items() if v}, st
@@ -180,11 +185,11 @@ def _row(c, of, by_c):
             'merge': len(c['parents']) > 1, 'tasks': by_c.get(c['sha'], [])}
 
 
-def _finish(rep, repo, rn, cs, deadline, walked):
+def _finish(rep, repo, rn, cs, deadline, walked, statuses=True):
     """MRs, tasks, flows and rows for every commit the report names; walked: {sha: branch it was read on} (a merge's default target)."""
     uniq = list({c['sha']: c for c in cs}.values())
     of, det = link_mrs(repo, rn, uniq, deadline)
-    by_mr, by_c, st = link_tasks(rn, of, det, uniq, deadline)
+    by_mr, by_c, st = link_tasks(rn, of, det, uniq, deadline, statuses)
     flows = {}
     for c in uniq:
         if len(c['parents']) > 1:
@@ -217,7 +222,7 @@ def compare_repo(rp, a, b, since, until, deadline):
     for side, r, other in ((a, ra, rb), (b, rb, ra)):
         rng = ([f'--since={_iso(since)}'] if since else []) + ([f'--until={_iso(until)}'] if until else [])
         fp, fo = commits(d, '--first-parent', '--max-count=500', *rng, r), _fp_set(d, other, since, until)
-        rep['history'][side] = [dict(c, via=(b if side == a else a) if c['sha'] in fo else '') for c in fp]
+        rep['history'][side] = [dict(c, via='both' if c['sha'] in fo else '') for c in fp]   # on both first-parent lines: branched from or fast-forwarded, git cannot tell
         walked.update({c['sha']: side for c in fp})
         cs += fp
     of, by_c = _finish(rep, d, rn, cs, deadline, walked)
@@ -232,7 +237,7 @@ def compare_repo(rp, a, b, since, until, deadline):
     return rep
 
 
-def env_repo(rp, dep, since, until, deadline):
+def env_repo(rp, dep, since, until, deadline, statuses=True):
     """A deploy row's branch: pushes in range from its CI runs (else git dates), the commits they brought, their MRs and tasks."""
     d, rn, br = str(rp.get('checkout') or ''), str(rp.get('name') or ''), str(dep.get('branch'))
     src = next(iter(config.split_list(dep.get('from') or [])), '') or str(rp.get('target') or 'main')
@@ -251,8 +256,10 @@ def env_repo(rp, dep, since, until, deadline):
 
     def fp_before(t):
         return util.git('rev-list', '-1', '--first-parent', f'--before={_iso(t)}', rbr, cwd=d).out.strip()
-    source = 'ci runs' if before else 'ci runs, base by git date' if inr else 'git dates'
-    base = before[-1][1] if before else (fp_before(since) if since else '')
+    rl = util.git('rev-parse', '--verify', '-q', f'{rbr}@{{{_iso(since)}}}', cwd=d) if since and not before and rbr.startswith('origin/') else None
+    logged = rl.out.strip() if rl and not rl.code and 'only goes back' not in (rl.err or '') else ''   # the fetched ref's reflog: its head at -Since
+    source = 'ci runs' if before else 'reflog' if logged else 'git dates (a reset or force-push in range is not visible: no CI run or reflog before -Since)'
+    base = before[-1][1] if before else logged or (fp_before(since) if since else '')
     head = rbr if not until or until >= util.now() else (inr[-1][1] if inr else fp_before(until))
     pushes, prev = [], base
     for t, s in inr:
@@ -266,10 +273,10 @@ def env_repo(rp, dep, since, until, deadline):
         pushes.append({'at': _iso(t), 'sha': s[:8], 'kind': kind, 'from': src if kind in ('fast-forward', 'reset') else merge_source(c)[0] if kind == 'merge' else '',
                        'commits': n, 'by': c.get('by', '')})
         prev = s
-    reached = commits(d, head, f'^{base}') if base else commits(d, '--max-count=500', *([f'--since={_iso(since)}'] if since else []), head)
+    reached = commits(d, '--max-count=2000', head, f'^{base}') if base else commits(d, '--max-count=500', *([f'--since={_iso(since)}'] if since else []), head)
     rep = {'repo': rn, 'mode': 'env', 'env': dep.get('target'), 'branch': br, 'source': source, 'from': src, 'since': _iso(since), 'until': _iso(until),
            'base': base[:8], 'head': (util.git('rev-parse', head, cwd=d).out.strip() or head)[:8], 'pushes': pushes}
-    of, by_c = _finish(rep, d, rn, reached, deadline, {c['sha']: br for c in reached})
+    of, by_c = _finish(rep, d, rn, reached, deadline, {c['sha']: br for c in reached}, statuses)
     rep['reached'] = [_row(c, of, by_c) for c in reached]
     return rep
 
@@ -290,7 +297,7 @@ def reached_mrs(envs, since, until=None, budget_sec=60):
     out, lines, end = {}, [], time.time() + budget_sec
     for rp, dep in env_rows(envs):
         try:
-            rep = env_repo(rp, dep, since, until, end)
+            rep = env_repo(rp, dep, since, until, end, statuses=False)   # intest reads each task's status itself
         except Exception as e:
             lines.append(f"REACH {rp.get('name')} {dep.get('branch')}: not read ({str(e)[:120]})")
             continue
@@ -327,7 +334,7 @@ def _text(rep):
         for x, y in ((a, b), (b, a)):
             h = rep['history'][x]
             yield (f"  {x} not in {y}: {len(rep['only'][x])} commit(s), {rep['cherryPicked'][x]} cherry-picked (in both) · first-parent {len(h)}: "
-                   f"{len([c for c in h if c['merge']])} merge(s), {len([c for c in h if c['via']])} via {y}")
+                   f"{len([c for c in h if c['merge']])} merge(s), {len([c for c in h if c['via']])} shared with {y}")
     else:
         yield f"env {rep['env']}: {rep['repo']} {rep['branch']} {rng} ({rep['source']}), base {rep['base'] or '-'} -> head {rep['head']}"
         for p in rep['pushes']:

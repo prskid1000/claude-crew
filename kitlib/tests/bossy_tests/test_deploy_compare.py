@@ -74,9 +74,17 @@ def test_env_reach_and_intest(repo, monkeypatch, capsys):
     assert got == {'w!5': ['abc']} and '1 push(es), 3 commit(s), 1 MR(s)' in lines[0] and '(ci runs)' in lines[0]
     assert dc.compare([], '', '', ['stage'], '2026-12-15', '', 14, False) == 0
     assert 'reset to main -> ' in capsys.readouterr().out
+    monkeypatch.setattr(dc.host, 'invoke', _host(runs[1:]))   # only the reset's run, no reflog: the base is unknown, said so
+    got, lines = dc.reached_mrs(['stage'], since)
+    assert 'reset or force-push in range is not visible' in lines[0]
     from bossy.lib import deploys
     monkeypatch.setattr(dc, 'reached_mrs', lambda envs, s, u=None: ({'w!5': ['abc']}, ['REACH w staging']))
     monkeypatch.setattr(deploys.tracker, 'me', lambda: None)
     deploys.mark_in_test(env=['stage'], budget_sec=1)   # no kit deploy record: the reached MRs name the tasks
     o = capsys.readouterr().out
     assert 'REACH w staging' in o and 'MAP   w!5 -> abc' in o
+    monkeypatch.setattr(deploys.tracker, 'me', lambda: 'u1')   # tracker.mineOnly: a reached task of someone else's is never moved
+    monkeypatch.setattr(deploys.tracker, 'mine_only', lambda: True)
+    monkeypatch.setattr(deploys.tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': 'promoted', 'assignees': []})
+    deploys.mark_in_test(env=['stage'], apply=True, budget_sec=1)
+    assert 'SKIP  abc  reached stage, not assigned to you' in capsys.readouterr().out

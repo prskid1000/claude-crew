@@ -57,8 +57,9 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
    `-Env` without -Mrs also takes every MR that reached the env's deploy branches in `-Since` (else `-Days`), a person's
    deploy outside the kit included (`REACH` lines).
 5. `bossy.py deploy compare -Repo <name> -From <a> -To <b> [-Since <date|Nd>] [-Until <date>]`: each side's own commits
-   (a cherry-pick counts as present), first-parent merges, fast-forwards, branch-into-branch merges, MR, task and status per
-   row; `-Env <target>`: the deploy branches' pushes (CI runs: merge, fast-forward, reset, force-push) and what they brought.
+   (a cherry-pick counts as present), first-parent merges and shared history, branch-into-branch merges, MR, task and status
+   per row; `-Env <target>`: the deploy branches' pushes (CI runs: merge, fast-forward, reset, force-push; else the fetched
+   ref's reflog, else git dates) and what they brought.
    Sidecar JSON path printed; `-Json` prints it.
 
 Deploy kinds (`repos[].deploys[].kind`, else from the row keys): ci-job (branch + job), branch-mr, ssh, awsStack, probe,
