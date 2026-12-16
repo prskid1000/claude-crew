@@ -11,9 +11,9 @@ export const meta = {
  ],
 }
 
-// Sections: L17-58 shared · L59-106 args · L107-128 record-args · L129-165 prepare · L166-187 config · L188-261 prompts ·
-//   L263-286 local · L288-316 app · L317-365 test-prompt · L367-417 verify · L419-600 run-item · L602-622 pool ·
-//   L624-674 budget · L675-728 run · L730-747 learn
+// Sections: L17-62 shared · L63-108 args · L109-130 record-args · L131-167 prepare · L168-189 config · L190-263 prompts ·
+//   L265-288 local · L290-318 app · L319-367 test-prompt · L369-419 verify · L421-602 run-item · L604-624 pool ·
+//   L626-676 budget · L677-732 run · L734-751 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -34,6 +34,10 @@ const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?` (pokey fina
 // a foreground timeout over 120000 ms is denied (34x + 24x, tidy-23)
 const STEP_BG = (slow) => (slow ? ` ${BG_WAIT},` : ` with a Bash timeout of at most 120000 ms (if Bash moves it to the background, run it again ${BG_WAIT})`)
 const LEARN_SCHEMA = { type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }
+// step leaves resolved at launch (CONFIG steps: layers, org locks, run pins; usage.workflow_steps); a key CONFIG lacks: d (the registry default)
+let STEPS = { _: {}, by: {} }
+const stepOf = (k, a, d) => { const b = (STEPS.by || {})[a && a.id] || {}; return k in b ? b[k] : k in (STEPS._ || {}) ? STEPS._[k] : d }
+const stepOn = (k, a, d) => !['off', 'none', '', 0, false, null, undefined].includes(stepOf(k, a, d))
 // tier -> model (never the session one); CONFIG tiers + models.<stage> win
 const TIERS = { fast: 'haiku', balanced: 'sonnet', strong: 'opus', inherit: '' }, [TF, TB, TS] = ['fast', 'balanced', 'strong']
 const MODELS = {}, setStr = (o, src) => { for (const [k, v] of Object.entries(src || {})) if (typeof v === 'string') o[k] = v }
@@ -95,14 +99,12 @@ function takeConfig(out) {
  if (c.qaLanes && typeof c.qaLanes === 'object' && Object.keys(c.qaLanes).length) QL = c.qaLanes
  if (typeof c.intermittentRx === 'string' && c.intermittentRx) { try { INTERMITTENT = new RegExp(c.intermittentRx, 'i') } catch (e) { log(`WARNING: qa.intermittentRx is no regex (${e.message}): the default stays`) } }
 }
-// settings resolved at launch (CONFIG steps); a run arg wins
 function takeSteps(c) {
- const sv = (k, d) => (c && c.steps && c.steps._ && k in c.steps._ ? c.steps._[k] : d)
- if (R.verify === undefined) VERIFY = sv('steps.testy.verify', 'on') !== 'off'
- if (R.learn === undefined) LEARN = { on: true, off: false, auto: 'auto' }[sv('steps.testy.learn', 'on')]
- if (!Number.isFinite(R.envFixCycles)) ENV_FIX_CYCLES = sv('ask.envFixCycles', 2)
- if (!Number.isFinite(R.envFixWaitMinutes)) ENV_FIX_TRIES = Math.max(1, Math.ceil(sv('ask.waitMinutes', 300) / 4))
- AUDIT = sv('steps.testy.noteAudit', 'on') !== 'off'; STRONG = MT.retest !== '' && sv('steps.testy.strongRetry', 'on') !== 'off'   // models.retest '' = off; inherit = the session model
+ if (c && c.steps && c.steps._) STEPS = c.steps
+ VERIFY = stepOn('steps.test.verify', null, 'on'); LEARN = { on: true, off: false, auto: 'auto' }[stepOf('steps.test.learn', null, 'on')]
+ ENV_FIX_CYCLES = stepOf('ask.envFixCycles', null, 2)
+ if (!Number.isFinite(R.envFixWaitMinutes)) ENV_FIX_TRIES = Math.max(1, Math.ceil(stepOf('ask.waitMinutes', null, 300) / 4))
+ AUDIT = stepOn('steps.test.noteAudit', null, 'on'); STRONG = stepOn('steps.test.strongRetry', null, 'on'); RETEST = stepOn('steps.test.retestUntested', null, 'on'); CLEAN = stepOn('steps.test.cleanup', null, 'on')
 }
 // ---- record-args: the launch record (a resume needs it byte-exact)
 // bossy.py launch -Self (FNV-1a) first; runDir rides along once known
@@ -179,10 +181,10 @@ const LANES = R.lanes || []
 const NODEV = R.devices === 'none'
 if (R.devices === 'ios') throw new Error('devices: ios: /testy drives Android lanes only (iOS Simulators: test by hand, or devices: none)')
 const OWNER = R.instance || 'w1'
-let VERIFY = R.verify !== false, LEARN = R.learn === undefined ? true : R.learn, AUDIT = true, STRONG = true
+let VERIFY = true, LEARN = true, AUDIT = true, STRONG = true, RETEST = true, CLEAN = true
 // local items: we own the env, so NOT_TESTED is never final
 const LOCALENV = (it) => (it && it.localEnv) || R.localEnv || ''
-let ENV_FIX_CYCLES = Number.isFinite(R.envFixCycles) ? R.envFixCycles : 2
+let ENV_FIX_CYCLES = 2   // ask.envFixCycles from CONFIG (takeSteps; args.envFixCycles: a run pin)
 let ENV_FIX_TRIES = Math.max(1, Math.ceil((Number.isFinite(R.envFixWaitMinutes) ? R.envFixWaitMinutes : 300) / 4))   // 4 min slices: decide wait's default, inside guard.warmSec
 const RUNNAME = String(R.runDir).split(/[\\/]/).filter(Boolean).pop() || 'qa-run'
 // ---- prompts: seats, models, schemas
@@ -456,7 +458,7 @@ async function runItem(it, idx, L) {
   const more = await agent(testPrompt({ ...it, scoped: true }, L) + `\nHANDOFF: the last tester hit its budget; read its resume brief ${res.handoff} first, test only the checks it lists as left.`, { ...tester('handoff'), agentType: 'checky' })
   res = more && !more.skipped ? { ...res, handoff: more.handoff || '', checks: [...res.checks.filter((c) => !more.checks.some((m) => m.id === c.id)), ...more.checks], findings: mergeFindings(res, more) } : { ...res, handoff: '' }
  }
- if ((!res || ntShare(res) > 0.25) && !(await late(phase))) {
+ if (RETEST && (!res || ntShare(res) > 0.25) && !(await late(phase))) {   // steps.test.retestUntested
   say(it, `${res ? Math.round(ntShare(res) * 100) + '% NOT_TESTED' : 'no result'} — re-running${res ? ' only those' : ''}`)
   // owner 2026-11-19: a retest re-runs only NOT_TESTED checks (a full rerun took 97 min)
   const open = res ? retryIds(res) : [], full = !open.length   // no result or no checks: the whole guide again
@@ -544,7 +546,7 @@ async function runItem(it, idx, L) {
  if (envFixOpen) say(it, `ENV-FIX UNRESOLVED (${envFix ? `${envFix.state}, ${envFix.cycles} cycle(s)` : 'no cycle'}): results held, not failedTesting - the coordinator decides (bossy E4)`)
  const fails = res.checks.filter((c) => c.result === 'FAIL')
  const capped = fails.length && VERIFY && await late('Verify')
- if (fails.length && (!VERIFY || capped)) for (const c of fails) c.verify = vJoin(`not re-tested (${capped ? 'run time cap' : 'verify: false'})`, c.verify)
+ if (fails.length && (!VERIFY || capped)) for (const c of fails) c.verify = vJoin(`not re-tested (${capped ? 'run time cap' : 'steps.test.verify off'})`, c.verify)
  if (fails.length && VERIFY && !capped) {
   const v = await agent(verifyPrompt(it, fails, L), { label: `verify:${it.code}${tag(L)}`, phase: 'Verify', schema: VERIFY_SCHEMA, agentType: 'checky', ...pick('verify'), ...(it.effort ? { effort: it.effort } : {}) })
   const byId = Object.fromEntries(((v && v.verdicts) || []).map((x) => [x.id, x]))
@@ -725,6 +727,8 @@ if (LANES.length) await runStep(`${PY} ${ORCH} release -Agent '${LANES.map(LEASE
 await runStep(`${PY} ${Q} seat cleanup -RunDir '${R.runDir}'`, 'seat-logins', 'Close').catch(() => null)
 // actual vs predicted minutes -> .state/qa-times.jsonl (the next plan learns)
 await runStep(`${PY} ${ORCH} plan -Record -RunDir '${R.runDir}'`, 'plan-record', 'Close').catch(() => null)
+const made = all.flatMap((r) => (r.result && r.result.data_created) || [])
+if (made.length && stepOn('steps.test.dataCleanup', null, 'off')) log(`data cleanup: ${((await agent(`Kind cleanup: drop this run's test data (keep [Bug] evidence).${PATHS}\n${made.slice(0, 200).join('\n')}`, { label: 'data-cleanup', phase: 'Close', schema: OK_SCHEMA, agentType: 'datay' })) || {}).ok ? 'done' : 'open'}`)
 log('DONE: ' + all.map((r) => r.summary || (r.skipped ? `${r.code}: skipped (${r.reason || 'other worker'})` : `${r.code}: ${r.error}`)).join(' | '))
 
 // ---- learn: signals for /learny
@@ -735,12 +739,12 @@ const retroDue = (results) => { log('RETRO DUE: run /learny (bossy E10) once no 
  budget: { cap: BUD.cap, estimate: BUD.estimate, spent: BUD.spent, stopped: BUD.stop, ...(PLANJ && { plan: { wallP50: PLANJ.wallP50, wallP90: PLANJ.wallP90, budgetMin: PLANJ.budgetMin, basis: PLANJ.basis } }), ...(CAPMIN && { minutes: BUD.min, capMinutes: CAPMIN, timeCapped: !!BUD.late }) }, ...(STOPPED.length + LATER.length ? { next: nextCall([...STOPPED, ...LATER]) } : {}) } }
 const eventful = all.some((r) => r.error || r.eventful)
 if (LEARN === false || (LEARN === 'auto' && !eventful)) {
- await runStep(`${PY} ${ORCH} cleanup -Quiet`, 'cleanup', 'Learn')
- log(`learn: skipped (${LEARN === false ? 'learn: false' : 'auto: clean run'}); cleanup ran`)
+ if (CLEAN) await runStep(`${PY} ${ORCH} cleanup -Quiet`, 'cleanup', 'Learn')
+ log(`learn: skipped (${LEARN === false ? 'steps.test.learn off' : 'auto: clean run'}); cleanup ${CLEAN ? 'ran' : 'off (steps.test.cleanup)'}`)
  return retroDue(all)
 }
 // signals only: /learny (run after every finished run) turns them into lessons
-const learned = await agent(`Kind retro (learn step, your agent file) for this /testy run: -Skill pokey unless another skill's; notable here too: NOT_TESTED causes, audit splits, verify "not reproduced" / "inconclusive"; then ${PY} ${ORCH} cleanup (kit leftovers only): say what it freed.${PATHS}
+const learned = await agent(`Kind retro (learn step, your agent file) for this /testy run: -Skill pokey unless another skill's; notable here too: NOT_TESTED causes, audit splits, verify "not reproduced" / "inconclusive"${CLEAN ? `; then ${PY} ${ORCH} cleanup (kit leftovers only): say what it freed` : ''}.${PATHS}
 Outcome (JSON):
 ${JSON.stringify(all).slice(0, 60000)}`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' })
 if (learned) log(`learn: ${learned.signals} signal(s)`)

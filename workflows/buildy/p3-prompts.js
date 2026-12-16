@@ -13,11 +13,12 @@ const isFnd = (a) => /^(foundation|dev-env)$/.test((a || {}).kind), DV = (x) => 
 const areaNote = (a) => (globs(a) ? `AREA PATHS: wt lease -Scope '${globs(a)}'.\n` : '') + (AREA_TASK[a.id] ? `TRACKER TASK: ${AREA_TASK[a.id]} (subtask of ${a.task || A.task}) = <task> in every tracker step; never the parent's status.\n` : '')
 const SW = `${K}/references/ship.md "In a /buildy wave"`
 const FLOW = `THE DEV FLOW = crafty SKILL.md steps 0-9 and your agent rules with your agent definition's "In a /buildy wave" commands: run ${RUN}, mode ${MODE}, <O> = ${ORCH}. Do NOT merge (the workflow does): merged=false, mergeState OPEN.`
-// work mode (kitbag.py settings mode): steps.buildy.tests, steps.custom, steps.buildy.flow; today's defaults add nothing
+// work mode (kitbag.py settings mode): steps.dev.tests, steps.custom, steps.dev.localPerson / reviewPerson; today's defaults add nothing
 const CUSTOM = (p, w) => ls(((stepOf('steps.custom', null, {}) || {})[p] || {})[w])
-const FLOWOF = (a) => ls(stepOf('steps.buildy.flow', a, ['code', 'local', 'review', 'merge']))
-const TST = (a) => stepOf('steps.buildy.tests', a, 'after')
-const modeNote = (a) => (CFG.docsOff.length ? `\nDOCS STEP OFF (steps.docs.*: ${CFG.docsOff.join(', ')}): write none of those (goals = no cases spec); finish <task> - ${CFG.docsOff.includes('testing-ai') ? '' : CFG.docsOff.includes('goals') ? '--ai <ai.md> ' : '--ai cases '}; no gate asks for them; testerGuide "n/a: steps.docs off" when testing-doc is off.` : '') + (LOOP_OFF(a) ?'\nNO LOCAL LOOP (steps.policy.precheck.LOOP not block): skip crafty step 5 (PHASE code\'s "then step 5" too) unless the brief asks for it; code, unit tests, push, MR, testing docs; report localTest NONE.' : '') + (['test-first', 'bdd'].includes(TST(a)) ? `\nTEST-FIRST (steps.buildy.tests ${TST(a)}): ${K}/SKILL.md step 3 "Test-first": ${TST(a) === 'bdd' ? "the cases and failing tests from the spec's Given/When/Then scenarios" : 'the failing tests and goals cases'} before product code, each run red and its FAIL recorded (devtools.py cases result <task> <case> FAIL <log>), then code to green, then refactor.` : '') +
+const TST = (a) => stepOf('steps.dev.tests', a, 'after')
+const DOCS_OFF = (a) => [!stepOn('steps.docs.testing-doc', a, 'on') && 'testing-doc', !stepOn('steps.docs.testing-ai', a, 'on') && 'testing-ai', !stepOn('steps.docs.goals', a, 'on') && 'goals'].filter(Boolean)
+const docsNote = (off) => (off.length ? `\nDOCS STEP OFF (steps.docs.*: ${off.join(', ')}): write none of those (goals = no cases spec); finish <task> - ${off.includes('testing-ai') ? '' : off.includes('goals') ? '--ai <ai.md> ' : '--ai cases '}; no gate asks for them; testerGuide "n/a: steps.docs off" when testing-doc is off.` : '')
+const modeNote = (a) => (stepOn('steps.dev.mr', a, 'on') ? '' : '\nNO MR (steps.dev.mr off): push the branch, raise no MR (devtools.py mr refuses); report mrs []: review, CI and merge are skipped, a person raises it.') + docsNote(DOCS_OFF(a)) + (LOOP_OFF(a) ?'\nNO LOCAL LOOP (steps.dev.local not block): skip crafty step 5 (PHASE code\'s "then step 5" too) unless the brief asks for it; code, unit tests, push, MR, testing docs; report localTest NONE.' : '') + (['test-first', 'bdd'].includes(TST(a)) ? `\nTEST-FIRST (steps.dev.tests ${TST(a)}): ${K}/SKILL.md step 3 "Test-first": ${TST(a) === 'bdd' ? "the cases and failing tests from the spec's Given/When/Then scenarios" : 'the failing tests and goals cases'} before product code, each run red and its FAIL recorded (devtools.py cases result <task> <case> FAIL <log>), then code to green, then refactor.` : '') +
  (['code', 'local', 'review'].some((p) => CUSTOM(p, 'pre').length || CUSTOM(p, 'post').length) ? `\nCUSTOM STEPS (steps.custom): at the code, local and review boundaries run python -X utf8 ${DEV} phase run -Phase <phase> -When <pre|post> -Dir <wt> -Task <task>; a DO line is yours to do; a blocking FAIL: fix it before the next phase.` : '')
 // args.phases: a devy goes on under 80% budget
 const GO = ' Under 80% of your budget (beat) go on yourself; at 80%: checkpoint, HANDOFF.'
@@ -76,8 +77,9 @@ function migrationPrompt(a, r) {
 ${r.mrs.map((m) => `- ${m.url} (${m.repo})`).join('\n')}
 blocking = data loss, no rollback, rows touched outside the change's filter.`
 }
-const reviews = (a, r, more = '', none = null) => Promise.all([agent(reviewPrompt(a, r) + more, { label: `review:${a.id}`, phase: 'Review', schema: REVIEW_SCHEMA, agentType: 'revy', ...pick('review') }),
- a.migrations ? agent(migrationPrompt(a, r) + more, { label: `migration-review:${a.id}`, phase: 'Review', schema: REVIEW_SCHEMA, agentType: 'datay', ...pick('review') }) : none])
+// steps.dev.review off: no revy (CI still gates); steps.dev.reviewData off: no datay migration review
+const reviews = (a, r, more = '', none = null) => Promise.all([stepOf('steps.dev.review', a, 'blocking') === 'off' ? { findings: [] } : agent(reviewPrompt(a, r) + more, { label: `review:${a.id}`, phase: 'Review', schema: REVIEW_SCHEMA, agentType: 'revy', ...pick('review') }),
+ a.migrations && stepOn('steps.dev.reviewData', a, 'on') ? agent(migrationPrompt(a, r) + more, { label: `migration-review:${a.id}`, phase: 'Review', schema: REVIEW_SCHEMA, agentType: 'datay', ...pick('review') }) : none])
 const fkey = (f) => `${f.file}${f.line ? ':' + f.line : ''}`
 const cl = (s, n) => String(s || '').replace(/["'`$\r\n]+/g, ' ').replace(/,/g, ';').slice(0, n)
 const ANSWERS = obj({ answers: arr(obj({ finding: S, verdict: { enum: ['withdrawn', 'upheld'] }, evidence: S, why: S }, ['finding', 'verdict', 'evidence'])) })
@@ -98,7 +100,7 @@ CLAUDE_AGENT='ci-${a.id}' python -X utf8 ${DEV} pipes -Mrs ${urls(r.mrs.filter((
 Repeat while "done": false (3 runs at most); return the last JSON.`
 }
 // ---- ship-prompt: merge order and holds
-const isHeld = (m) => HOLD.includes('*') || HOLD.includes(m.repo) || HOLD.some((h) => (m.url || '').includes(`/${h}/`))
+const isHeld = (m) => HOLD.includes('*') || repoNames(m).some((n) => HOLD.includes(n))   // CONFIG holdMerge: the repos process_gates.merge_held holds
 const repoNames = (m) => [m.repo, String(m.url || '').replace(/[?#].*$/, '').replace(/\/(-\/)?(merge_requests|pulls?|pull-requests|pullrequest)\/.*$/i, '').split('/').pop()].map((s) => String(s || '').toLowerCase()).filter(Boolean)
 const roleOf = (m) => repoNames(m).map((n) => CFG.roles[n]).find(Boolean) || ''
 const isConsumer = (m) => roleOf(m) === 'consumer'

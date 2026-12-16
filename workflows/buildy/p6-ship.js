@@ -1,6 +1,6 @@
 // ---- ship: CI gate, merge, outcome
 async function ciGate(a, r) {
- if (!r.mrs.some((m) => !m.merged)) return []
+ if (!r.mrs.some((m) => !m.merged) || !stepOn('steps.dev.ci', a, 'with-review')) return []   // steps.dev.ci off: no pipeline wait here
  const ci = await agent(ciPrompt(r, a), { label: `ci:${a.id}`, phase: 'Review', schema: CI_SCHEMA, agentType: 'steppy', model: MODELS.ci || MODELS.step, effort: 'low' })
  if (!ci) say(a, `WARNING CI gate: no answer; merge-when-green still waits for the pipelines`)
  return ls(ci && ci.findings)   // crafty.py pipes -Findings: failed pipelines as blocking findings
@@ -9,7 +9,7 @@ async function ciGate(a, r) {
 async function followUps(a, r, soft) {
  const file = `${rp('agents')}/${a.id}/followups.json`, mrs = r.mrs.filter((m) => !m.merged)
  if (!mrs.length) return []
- if (stepOf('steps.buildy.followUps', a, 'on') === 'off') return soft.map((f) => ({ ...f, written: false }))   // listed in outcome.followUps only
+ if (stepOf('steps.dev.followUps', a, 'on') === 'off') return soft.map((f) => ({ ...f, written: false }))   // listed in outcome.followUps only
  for (const m of mrs) say(a, `${m.url}: ${soft.filter((f) => has(f, m.url) || !mrs.some((o) => has(f, o.url))).map((f) => `${f.severity} ${fkey(f)}`).join(', ') || 'no'} finding(s) -> Follow-ups`)
  const st = await agent(`STEP: put review follow-ups into the MR descriptions. Do exactly this, nothing else:${PATHS}
 1. Write the line between the markers to ${file} with the Write tool, byte for byte (one line of JSON; no markers); read it back: it parses:
@@ -25,7 +25,7 @@ Return ok=true when it exits 0, output = its full output.`, { ...SO(`followups:$
 async function askBlocking(a, r, open, decided) {
  const pend = open.map((f) => decided.get(fkey(f))).filter((v) => v && !['A', 'B'].includes(v))
  if (pend.length === open.length) { say(a, `still blocking; the owner's answer to ${pend[0]} is pending - not merged`); return pend[0] }
- const mrs = urls(r.mrs, ' '), q = cl(open.map((f) => `${fkey(f)}: ${f.problem}`).join(' / '), 400), k = stepOf('steps.buildy.fix.rounds', a, 2), n = `${k} fix round${k === 1 ? '' : 's'}`
+ const mrs = urls(r.mrs, ' '), q = cl(open.map((f) => `${fkey(f)}: ${f.problem}`).join(' / '), 400), k = stepOf('steps.dev.fixRounds', a, 2), n = `${k} fix round${k === 1 ? '' : 's'}`
  const dv = cl(open.map((f) => ((r.disputes || []).find((d) => d.finding === fkey(f)) || {}).evidence).filter(Boolean).join('; ') || (r.summary || '').split('\n').pop(), 200)
  const id = await debateOrAsk(a, { item: mrs, question: `Still blocking after ${n}: ${q}`, trigger: 'rejected twice', recommend: 'B',
   options: [`A: merge by hand, the finding goes to Follow-ups (devy: ${dv})`, `B: hold, fix it by hand (revy: ${cl(open[0].fix, 150)})`] }, 'Fix')
@@ -33,11 +33,11 @@ async function askBlocking(a, r, open, decided) {
  if (id) decisions.push({ agent: a.id, item: mrs, decisionId: id, question: `still blocking: ${q}` })
  return id
 }
-// a person's phase (steps.buildy.flow <phase>:person): ask, wait; changes -> a fix round with the person's words, asked again
+// a person's phase (steps.dev.localPerson / reviewPerson): ask, wait; changes -> a fix round with the person's words, asked again
 async function personGate(a, r, ph) {
  const what = ph === 'local' ? 'test the branch by hand (testing-goals doc)' : 'review the MRs'
  for (let round = 0; ; round++) {
-  const mrs = urls(r.mrs, ' '), id = await debateOrAsk(a, { item: mrs, question: `${ph}:person (steps.buildy.flow): ${what}: ${mrs}`, why: `flow hand-off ${ph}:person, round ${round + 1}`, recommend: 'A',
+  const mrs = urls(r.mrs, ' '), id = await debateOrAsk(a, { item: mrs, question: `${ph}:person (steps.dev.${ph}Person): ${what}: ${mrs}`, why: `flow hand-off ${ph}:person, round ${round + 1}`, recommend: 'A',
    options: ['A: approved - go on', 'B: changes - say what in the answer'] }, ph === 'local' ? 'Review' : 'Fix', true)
   if (!id) return { held: `${ph}:person: the ask failed` }
   decisions.push({ agent: a.id, item: mrs, decisionId: id, question: `${ph}:person` })
@@ -45,7 +45,7 @@ async function personGate(a, r, ph) {
   const w = (await waitAnswer(id, `person-${ph}:${a.id}`, ASK_SLICES)) || ''
   if (PERSON_OK(w)) return { rep: r }
   if (!/ANSWERED \S+:\s*\S/i.test(w)) return { held: `${ph}:person ${id}: ${WAIT_STOP.get(id) || 'no answer within the wait'}` }
-  if (round >= stepOf('steps.buildy.fix.rounds', a, 2) || !(await gate('Fix'))) return { held: `${ph}:person ${id}: changes asked after ${round} fix round(s): a person finishes it` }
+  if (round >= stepOf('steps.dev.fixRounds', a, 2) || !(await gate('Fix'))) return { held: `${ph}:person ${id}: changes asked after ${round} fix round(s): a person finishes it` }
   const said = w.replace(/^[\s\S]*?ANSWERED \S+:\s*/i, '').trim()
   const r2 = await agent(fixPrompt(a, r, [{ mr: urls(r.mrs), file: '-', severity: 'blocking', problem: `${ph}:person asked for changes: ${cl(said, 600)}`, fix: 'as the person says' }]), dvo(a, 'fix', 'Fix'))
   if (!r2) return { held: `${ph}:person: the fix agent returned nothing` }
@@ -64,7 +64,7 @@ async function customSteps(a, r, w) {
 // ---- debate: one revy answer per dispute; still split -> a debate or an A/B ask
 async function settleDisputes(a, rep, open, decided) {
  const of = (d) => open.find((f) => fkey(f) === d.finding), ds = ((rep && rep.disputes) || []).filter((d) => d && d.evidence && of(d) && !decided.has(d.finding))
- if (!ds.length) return open
+ if (!ds.length || !stepOn('steps.dev.disputes', a, 'on')) return open   // steps.dev.disputes off: a contested finding stays open (fix round, then an ask)
  const said = new Map()   // finding key -> the owner's free-text answer
  say(a, `devy contests ${ds.length} finding(s) -> one revy answer`)
  const v = await agent(`Kind dispute: devy ${a.id} contests your findings on ${urls(rep.mrs)}; answer as your agent definition says.${PATHS}
@@ -96,7 +96,7 @@ async function debateRun(a, f, ph) {
 async function debateOrAsk(a, d, ph, plain) {
  const arg = `-Item '${cl(d.item, 200)}' -Question "${cl(d.question, 400)}" -Options ${[].concat(d.options).slice(0, 2).map((o) => `"${cl(o, 300)}"`).join(' ')}`
  const did = (s) => (((s && s.output) || '').match(/DECISION (\S+)/) || [])[1] || '', DOK = { ok: 'when it prints DECISION <id>' }
- const dm = stepOf('steps.buildy.debate', a, 'once')
+ const dm = stepOf('steps.dev.debate', a, 'once')
  if (!plain && (d.owner || dm === 'always' || (dm === 'once' && !DEB.used++)) && await gate(ph)) {
   // debate start refuses a 2nd debate per run unless -Always (mode always; tidy-24: REFUSED debate-still-<n>)
   const st = await runStep(`python -X utf8 ${ORCH} debate start -Run ${RUN}${dm === 'always' ? ' -Always' : ''} -Agent ${a.id} ${arg} -Why '${d.trigger}'${d.owner ? ' -Owner' : ''}`, `debate-start:${a.id}`, ph, { ok: 'when it prints DEBATE <file>' })
@@ -203,7 +203,7 @@ for (const g of outcome.testerGuides) if (g.docsExempt) log(`${g.agent}: ${g.gui
 
 // ---- deploy: merged work joins the deploy batch (bossy E5)
 phase('Deploy')
-const shipped = stepOf('steps.buildy.deployBatch', null, 'on') === 'off' ? (log('deploy batch: off (steps.buildy.deployBatch): a person names the MRs in deploy <env>'), []) : out.flatMap((x) => (x.report && x.resumed !== 'done' && !DV(x) ? x.report.mrs.filter((m) => m.merged || m.mergeState === 'SCHEDULED').map((m) => m.url) : []))
+const shipped = !stepOn('steps.dev.deployRequest', null, 'on') ? (log('deploy request: off (steps.dev.deployRequest): a person names the MRs in deploy <env>'), []) : out.flatMap((x) => (x.report && x.resumed !== 'done' && !DV(x) ? x.report.mrs.filter((m) => m.merged || m.mergeState === 'SCHEDULED').map((m) => m.url) : []))
 const dp = shipped.length ? await runStep(`# record the merged MRs as pending only: this step deploys nothing and asks nobody
 if [ -f '${KIT}/kitlib/bossy/lib/deploys.py' ]; then python -X utf8 ${ORCH} deploy request -Mrs ${shipped.join(',')} -Run ${RUN} -Note "buildy ${RUN}" -Json -Quiet; else echo NO-DEPLOYS; fi`,
  'deploy-batch', 'Deploy', { whole: true }) : null
@@ -219,11 +219,12 @@ else if (shipped.length) {
 phase('Learn')
 const retroDue = (o) => { log('RETRO DUE: run /learny once no other workflow of this session runs'); return { ...o, retroDue: true } }
 const eventful = out.some((x) => x.error || x.blocked || x.fixed !== undefined || cnt(x.findings) || (x.report && x.report.deferred.length)) || outcome.openFindings.length > 0 || decisions.length > 0 || envFixes.length > 0
+const CLEAN = stepOn('steps.dev.cleanup', null, 'on')   // its own leaf; rides in the learn agent's turn only when both run
 if (LEARN === false || (LEARN === 'auto' && !eventful)) {
- await runStep(`python -X utf8 ${ORCH} cleanup -Quiet -WorktreeIdleHours 0`, 'cleanup', 'Learn')
+ if (CLEAN) await runStep(`python -X utf8 ${ORCH} cleanup -Quiet -WorktreeIdleHours 0`, 'cleanup', 'Learn'); else log('cleanup: off (steps.dev.cleanup)')
  return retroDue(outcome)
 }
-const learned = await agent(`Kind retro (learn step): this /buildy run's signals (skills crafty | envy | other), as your agent definition says; cleanup: python -X utf8 ${ORCH} cleanup -WorktreeIdleHours 0 (say what it freed).${PATHS}
+const learned = await agent(`Kind retro (learn step): this /buildy run's signals (skills crafty | envy | other), as your agent definition says${CLEAN ? `; cleanup: python -X utf8 ${ORCH} cleanup -WorktreeIdleHours 0 (say what it freed)` : ''}.${PATHS}
 Outcome (JSON):
 ${JSON.stringify(outcome).slice(0, 60000)}`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' })
 if (learned) log(`learn: ${learned.signals} signal(s)`)

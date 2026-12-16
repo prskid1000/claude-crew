@@ -11,7 +11,7 @@ export const meta = {
  ],
 }
 
-// Sections: L15-56 shared · L57-71 args · L72-99 ingest · L101-110 route · L112-158 judge · L160-193 land · L195-208 close
+// Sections: L15-60 shared · L61-75 args · L76-103 ingest · L105-114 route · L116-163 judge · L165-199 land · L201-214 close
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -32,6 +32,10 @@ const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?` (pokey fina
 // a foreground timeout over 120000 ms is denied (34x + 24x, tidy-23)
 const STEP_BG = (slow) => (slow ? ` ${BG_WAIT},` : ` with a Bash timeout of at most 120000 ms (if Bash moves it to the background, run it again ${BG_WAIT})`)
 const LEARN_SCHEMA = { type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }
+// step leaves resolved at launch (CONFIG steps: layers, org locks, run pins; usage.workflow_steps); a key CONFIG lacks: d (the registry default)
+let STEPS = { _: {}, by: {} }
+const stepOf = (k, a, d) => { const b = (STEPS.by || {})[a && a.id] || {}; return k in b ? b[k] : k in (STEPS._ || {}) ? STEPS._[k] : d }
+const stepOn = (k, a, d) => !['off', 'none', '', 0, false, null, undefined].includes(stepOf(k, a, d))
 // tier -> model (never the session one); CONFIG tiers + models.<stage> win
 const TIERS = { fast: 'haiku', balanced: 'sonnet', strong: 'opus', inherit: '' }, [TF, TB, TS] = ['fast', 'balanced', 'strong']
 const MODELS = {}, setStr = (o, src) => { for (const [k, v] of Object.entries(src || {})) if (typeof v === 'string') o[k] = v }
@@ -92,7 +96,7 @@ ARGS>>>
 Return ok=true when step 3 printed the JSON line.`, { label, phase: 'Ingest', schema: STEP, agentType: 'steppy', ...(label !== 'prep' && { agentType: 'kitty' }), model, effort: 'low' }).catch((e) => log(`${label}: ${String(e.message || e).slice(0, 200)}`))   // a throw (no steppy here): the kitty retry runs
  const lv = /^LIVE .*/m.exec(String((r && r.record) || ''))   // launch -Self: the live clone lags (or a pull changed workflows/): relaunch
  if (lv) return { applied: [], proposedForApproval: [], rejected: [], report: lv[0] }
- try { P = JSON.parse((r && r.prep) || ''); RUN = /^(?:learny|tidy)(?:-[a-z0-9]+)*$/.test(r.run) ? r.run : 'learny'; const cf = jl('CONFIG', r.record) || {}; RUNON = cf.runOn || RUNON; if (Number.isFinite(cf.relaunchTries)) RELAUNCH = Math.max(0, Math.min(5, Math.round(cf.relaunchTries))); break } catch (e) { P = null }
+ try { P = JSON.parse((r && r.prep) || ''); RUN = /^(?:learny|tidy)(?:-[a-z0-9]+)*$/.test(r.run) ? r.run : 'learny'; const cf = jl('CONFIG', r.record) || {}; RUNON = cf.runOn || RUNON; STEPS = cf.steps || STEPS; if (Number.isFinite(cf.relaunchTries)) RELAUNCH = Math.max(0, Math.min(5, Math.round(cf.relaunchTries))); break } catch (e) { P = null }
 }
 if (!P) return { applied: [], proposedForApproval: [], rejected: [], report: 'learny prep failed twice: run bossy.py learny prep by hand' }
 log(`learny prep: ${P.work} item(s), ${P.groups} group(s) of 2+, ledger ${P.ledger || '-'}, ${P.sec} s: ${(P.steps || []).join(', ')}${P.behind ? `; live clone ${P.behind}` : ''}`)
@@ -124,7 +128,8 @@ const RESULT = {
 const WHY = A.mandate && [].concat(A.mandate).length ? `\nWHY: the owner asked, verbatim:\n${[].concat(A.mandate).map((m) => `  "${m}"`).join('\n')}` : ''
 const AREAS = [].concat(R.areas || []).filter((a) => a && /^[a-z]+$/.test(a.area) && a.digest)
 const AJS = AREAS.map((a) => `${rp('retros')}/${RUN}-${a.area}.json`), KJ = `${rp('retros')}/${RUN}.json`, KIT = !!(R.kit && R.digest)
-const AP = (a, j) => `Kind retro (area judge, ${a.area}): judge only the ${a.n} issue groups of ${a.digest}. Read-only on the kit: no worktree, no edit; the Land phase ships your fix verdicts and folds your lessons, Close runs learny done.${PATHS}${WHY}
+const NOLESSON = stepOn('steps.learn.lessons', null, 'on') ? '' : '\nLESSONS OFF (steps.learn.lessons): never run note save; a lesson verdict is "proposed" with its text.'
+const AP = (a, j) => `Kind retro (area judge, ${a.area}): judge only the ${a.n} issue groups of ${a.digest}. Read-only on the kit: no worktree, no edit; the Land phase ships your fix verdicts and folds your lessons, Close runs learny done.${PATHS}${WHY}${NOLESSON}
 Time box: ${P.minutes || 3} min. Read that file (a line's source only when you need it to decide).
 0. python -X utf8 ${C}/kitlib/bossy/bossy.py board join -Type kitty -Run ${RUN} -Subject retro-${a.area} -Area kit (S = its SESSION).
 1. One verdict per [g-...] line (a "seen again" or "Hit again" line is a regression: a fix):
@@ -135,7 +140,7 @@ Time box: ${P.minutes || 3} min. Read that file (a line's source only when you n
 Return the lists and the report path (.md).`
 const ARP = Promise.all(AREAS.map((a, i) => agentOn(AP(a, AJS[i]), { label: `judge:${a.area}`, phase: 'Judge', schema: RESULT, agentType: 'kitty', model: A.model || 'sonnet' })
  .catch((e) => (log(`judge:${a.area}: ${String(e.message || e).slice(0, 160)}`), null))))   // a failed area: its groups stay open for the next retro
-const JP = `Kind retro (kit judge): judge the ${R.kit} lines of ${R.digest}: verdicts only. Read-only on the kit: no worktree, no edit; the Land phase ships fix verdicts and folds lessons, Close runs learny done.${PATHS}${WHY}
+const JP = `Kind retro (kit judge): judge the ${R.kit} lines of ${R.digest}: verdicts only. Read-only on the kit: no worktree, no edit; the Land phase ships fix verdicts and folds lessons, Close runs learny done.${PATHS}${WHY}${NOLESSON}
 Time box: ${P.minutes || 3} min. Read that file (nothing else unless a line needs its source to decide).${AREAS.length ? `\nArea judges take ${AREAS.map((a) => `${a.area} (${a.n})`).join(', ')}: their groups are not yours.` : ''}
 0. python -X utf8 ${C}/kitlib/bossy/bossy.py board join -Type kitty -Run ${RUN} -Subject retro -Area kit (S = its SESSION).
 1. Notes (python -X utf8 ${C}/kitlib/bossy/kitbag.py note): a "Signal groups" line with "-> lesson ... [<id>]" = bump <id>; a group without one = save "<situation> -> <how to avoid it>" --role <s> --why "<the cost seen>" (<= 60 words; org-, project- or vendor-specific (names a product, host, tracker, DB or tool our config picks): --project <name>) -> "applied"; a single signal only when it is a clear win or a hard failure; a "seen again" line = a regression: a fix.
@@ -159,7 +164,7 @@ const PFA = (r) => (r && r.proposedForApproval) || []
 
 // ---- land: a kitty kind fix per judge with fix verdicts (the kit one also folds the lessons judges saved), in parallel, through the land train
 phase('Land')
-const FOLD = (R.pending || 0) > 0 || [res, ...AR].some((r) => r && (r.applied || []).length)
+const FOLD = stepOn('steps.learn.notesFold', null, 'on') && ((R.pending || 0) > 0 || [res, ...AR].some((r) => r && (r.applied || []).length))
 const JUD = [...(KIT ? [{ area: 'kit', r: res, j: KJ, todo: `${rp('agents')}/kitty/kit-${RUN}.md` }] : []), ...AREAS.map((a, i) => ({ area: a.area, r: AR[i], j: AJS[i], todo: `${rp('agents')}/kitty/kit-${RUN}-${a.area}.md` }))]
 if (FOLD && !JUD.some((x) => x.area === 'kit')) JUD.unshift({ area: 'kit', r: null, j: KJ, todo: `${rp('agents')}/kitty/kit-${RUN}.md` })
 const LP = (x, fold) => `Kind fix (learny land, ${x.area}): ship the fix verdicts of ${x.j} (its "proposed" rows; to-do items in ${x.todo}) as one kit change through the land train.${PATHS}${WHY}
@@ -187,7 +192,8 @@ const landOne = async (x) => {
  log(`review:${x.area}: ${rv ? `${(rv.findings || []).length} finding(s)` : 'none came back: not boarded'}`)
  return agentOn(SHP(x, l, rv), { ...o, label: `land:${x.area}~ship`, schema: RESULT })
 }
-const LANDS = JUD.filter((x) => PFA(x.r).length || (x.area === 'kit' && FOLD))
+// steps.learn.kitFix off: fix verdicts stay proposed (no lander); steps.learn.notesFold off: the kit lander folds no notes
+const LANDS = JUD.filter((x) => (stepOn('steps.learn.kitFix', null, 'on') && PFA(x.r).length) || (x.area === 'kit' && FOLD))
 const LR = await Promise.all(LANDS.map((x) => landOne(x)
  .catch((e) => (log(`land:${x.area}: ${String(e.message || e).slice(0, 160)}`), null))))   // a failed lander: its to-do items stay open for a kitty kind fix
 log(`land: ${LANDS.length ? LANDS.map((x, i) => `${x.area} ${LR[i] ? `${(LR[i].applied || []).length} shipped` : 'failed'}`).join(', ') : 'no fix verdicts'}`)

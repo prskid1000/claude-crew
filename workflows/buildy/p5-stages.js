@@ -24,7 +24,7 @@ const results = await pipeline(
   const phaseNext = (x) => ph && !x.budgetStopped && !cnt(x.mrs) && !cnt(x.needsDecision) && !cnt(x.needsEnvFix)
   r = await goOnIn(r, PH.code)
   if (phaseNext(r) && !LOOP_OFF(a) && ['NONE', undefined].includes(ltOf(r).status)) r = await phase(r, PH.local, 'loop', {})
-  let o = await localLoop(a, r, stepOf('steps.buildy.local.rounds', a, 1), 'Build')
+  let o = await localLoop(a, r, stepOf('steps.dev.localRounds', a, 1), 'Build')
   if (phaseNext(o)) { if (holdsMerge(o.localTest, a, o)) await ruleWaiver(o.localTest, a, o); o = { ...(await phase(o, PH.ship + (holdsMerge(o.localTest, a, o) ? PH.held : ''), 'docs', pick('docs'))), localTest: o.localTest } }
   return dbt ? debated(o, a.debate.item, await dbt, a.debate.question) : o
   })
@@ -37,7 +37,7 @@ const results = await pipeline(
   // local PASS: MRs no item waits on
   const wt = [...ls(r.needsDecision), ...ls(r.needsEnvFix), ...ls(r.debate)].map((d) => d.item), fr = r.mrs.filter((m) => m.head && cnt(m.items) && !m.items.some((i) => wt.includes(i)))
   if (fr.length && !a.migrations && ltOf(r).status === 'PASS') EARLY[a.id] = { h: fr.map((m) => nu(m.url) + m.head), p: reviews(a, { ...r, mrs: fr }).then(([v]) => v, () => null) }
-  const goOn = async (c, why, l, note) => localLoop(a, mergeReports(c, await agent(continuePrompt(a, c, why), dvo(a, l, 'Decide')), note), stepOf('steps.buildy.local.rounds', a, 1), 'Decide')
+  const goOn = async (c, why, l, note) => localLoop(a, mergeReports(c, await agent(continuePrompt(a, c, why), dvo(a, l, 'Decide')), note), stepOf('steps.dev.localRounds', a, 1), 'Decide')
   const asked = new Set()
   for (let round = 0; round < 8; round++) {
    for (const q of cur.debate || []) {
@@ -98,23 +98,23 @@ const results = await pipeline(
   }
   if (!r.mrs.length) return cf()
   await reloadSteps()
-  // steps.pipeline.ci before-review: a CI fix round + local loop first, revy reviews green code
-  if (stepOf('steps.pipeline.ci', a) === 'before-review' && stepOf('steps.buildy.fix.rounds', a, 2) && (c0 = await ciGate(a, r)).length) {
+  // steps.dev.ci before-review: a CI fix round + local loop first, revy reviews green code
+  if (stepOf('steps.dev.ci', a) === 'before-review' && stepOn('steps.dev.ciFixRounds', a, 2) && (c0 = await ciGate(a, r)).length) {
    if (!(await gate('Fix'))) return halt(cf())
    say(a, `${c0.length} failed pipeline(s) before review -> fix round`); const rc = await agent(fixPrompt(a, r, c0), dvo(a, 'fix', 'Fix'))
    if (!rc) return cf({ stopped: true })
    const f = await fixLoop(a, r, rc, 'Pipeline fix round'); r = f.rep; if (f.held) return cf({ blocked: f.held })
   }
-  // steps.buildy.flow local:person: a person tests the branch before the agent review
-  if (FLOWOF(a).includes('local:person')) { const pg = await personGate(a, r, 'local'); if (pg.held) return cf({ blocked: pg.held }); r = pg.rep }
+  // steps.dev.localPerson: a person tests the branch before the agent review
+  if (stepOn('steps.dev.localPerson', a)) { const pg = await personGate(a, r, 'local'); if (pg.held) return cf({ blocked: pg.held }); r = pg.rep }
   // review and CI together (owner 2026-11-25): one fix round takes both
   const E = EARLY[a.id], ev = E && (await E.p), same = ev ? r.mrs.filter((m) => E.h.includes(nu(m.url) + m.head)) : [], rest = { ...r, mrs: r.mrs.filter((m) => !same.includes(m)) }
   if (ev) E.pin = E.h
   if (same.length) say(a, `${urls(same)}: reviewed in the owner wait`)
   const [[rv0, mv], ciFails] = await Promise.all([rest.mrs.length ? reviews(a, rest) : [{}], ciGate(a, r)])
   const rv = rv0 && { findings: [...ls(rv0.findings), ...ls(ev && ev.findings).filter((f) => !rest.mrs.some((m) => has(f, m.url)))] }
-  if (!rv || (a.migrations && !mv)) return cf({ findings: [BLOCK(r.mrs, `The ${rv ? 'migration review (datay)' : 'review agent'} returned nothing: unreviewed, not merged.`, rv ? 'Re-run datay kind migration, then merge.' : REREVIEW)], reviewFailed: true })
-  const adv = stepOf('steps.buildy.review', a, 'blocking') === 'advisory', FR = stepOf('steps.buildy.fix.rounds', a, 2)   // advisory: revy's blocking -> Follow-ups (datay's stay)
+  if (!rv || (a.migrations && stepOn('steps.dev.reviewData', a, 'on') && !mv)) return cf({ findings: [BLOCK(r.mrs, `The ${rv ? 'migration review (datay)' : 'review agent'} returned nothing: unreviewed, not merged.`, rv ? 'Re-run datay kind migration, then merge.' : REREVIEW)], reviewFailed: true })
+  const adv = stepOf('steps.dev.review', a, 'blocking') === 'advisory', FR = stepOf('steps.dev.fixRounds', a, 2)   // advisory: revy's blocking -> Follow-ups (datay's stay)
   const findings = [...rv.findings.map((f) => (adv && mustFix(f) ? { ...f, severity: 'should-fix' } : f)), ...ls(mv && mv.findings)]
   const blocking = [...findings.filter(mustFix), ...ciFails], sf = findings.filter((f) => f.severity === 'should-fix')
   let x = cf({ findings, followUps: sf.map((f) => ({ ...f, written: false })) })
@@ -152,8 +152,8 @@ const results = await pipeline(
    const failures = await ciGate(a, x.report)
    if (failures.length) { say(a, `pipelines still failing after the fix round - left open`); return { ...x, fixed: false, findings: [...x.findings, ...failures] } }
   } else if (sf.length) x = { ...x, followUps: await followUps(a, r, sf) }
-  // steps.buildy.flow review:person: a person reviews the MRs after the agent review, before merge
-  if (FLOWOF(a).includes('review:person')) { const pg = await personGate(a, x.report, 'review'); if (pg.held) return { ...x, fixed: false, blocked: pg.held }; x = { ...x, report: pg.rep } }
+  // steps.dev.reviewPerson: a person reviews the MRs after the agent review, before merge
+  if (stepOn('steps.dev.reviewPerson', a)) { const pg = await personGate(a, x.report, 'review'); if (pg.held) return { ...x, fixed: false, blocked: pg.held }; x = { ...x, report: pg.rep } }
   return ship(a, x)
  }).then((y) => { SETTLED[a.id].done(y); return y }),
  // Track

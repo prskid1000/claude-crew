@@ -16,8 +16,9 @@ if (BUD.cap && BUD.estimate > BUD.stopAt * BUD.cap) {
 }
 log(`wave: ${A.agents.length} agents, mode ${MODE}, brief ${A.brief}`)
 
-// ---- spike: rechy answers openQuestions first
-if (OQ.length) {
+// ---- spike: rechy answers openQuestions first (steps.dev.spike off: the questions go to the devy briefs unanswered)
+if (OQ.length && !stepOn('steps.dev.spike', undefined, 'on')) log(`SPIKE OFF (steps.dev.spike): ${OQ.length} open question(s) left to the devys`)
+else if (OQ.length) {
  phase('Spike')
  const sp = await agent(`Kind spike: answer the open questions of the brief ${A.brief} before any devy starts, as your agent definition says.${PATHS}
 ${OQ.map((q, i) => `${i + 1}. ${q}`).join('\n')}
@@ -73,8 +74,8 @@ function normLocal(r) {
 const unitRan = (u) => /crafty\.py\W+check\b/.test(String((u || {}).command)) && /\b(pass(ed)?|ok|green)\b/i.test(String((u || {}).result)) && !/\bfail/i.test(String((u || {}).result))
 const fallbackOk = (lt, r) => (lt.fallback !== 'unit' || unitRan(lt.unitRun)) && (((r && r.mrs) || []).length ? r.mrs.every((m) => [lt.fallback || 'ci', 'ci'].includes(repoNames(m).map((n) => CFG.local[n]).find(Boolean))) : !!Object.keys(CFG.local)[0])
 // BLOCKED, a FAIL beyond env gaps; with a: a code area's NONE, no decide id or fallback
-// steps.policy.precheck.LOOP off / warn (owner 2026-12-15 "no local testing unless i say"): NONE needs no round or waiver, as the Python gates
-const LOOP_OFF = (a) => stepOf('steps.policy.precheck.LOOP', a, 'block') !== 'block'
+// steps.dev.local off / warn (owner 2026-12-15 "no local testing unless i say"): NONE needs no round or waiver, as the Python gates
+const LOOP_OFF = (a) => stepOf('steps.dev.local', a, 'block') !== 'block'   // the local step gates only at block (warn: as the Python gates)
 const noneGated = (lt, a, r) => !!a && !!lt && lt.status === 'NONE' && !['doc', 'spike', 'repro'].includes(a.kind) && !fallbackOk(lt, r) && !LOOP_OFF(a)
 const RULE_WAIVED = {}
 // NONE's decide ids, in turn: the devy's own, the area's / run's args.localWaiver, ruleWaiver's find or record
@@ -146,13 +147,13 @@ async function localLoop(a, r, retries, stage) {
   if (!(await gate(stage))) return halt(r)
   await go(`local test FAILED (${fails(r.localTest)}) - local round ${i + 2}`, `Your local test loop still FAILS: ${fails(r.localTest)}. Debug locally (logs, DB state, debugger), fix, redeploy, re-run every goal.`, 'local', `Local round ${i + 2}`)
  }
- if (failing() && MT.retest !== '' && stepOf('steps.buildy.local.strong', a, 'on') !== 'off') {   // models.retest '' = off; inherit = the session model
+ if (failing() && stepOn('steps.dev.localStrong', a, 'on')) {   // models.retest picks the model only ('' / inherit: the session model)
   if (!(await gate(stage))) return halt(r)
   await go(`local test still FAILS - one stronger fix round on ${MODELS.retest || 'the session model'}`, `STRONGER FIX ROUND: earlier rounds could not make these goals pass: ${fails(r.localTest)}.
 From the evidence (logs, DB state, the reproduction): root cause, fix, redeploy, re-run every goal. An env problem is ours to fix
 (THE DEV FLOW step 3), never a reason to stop.`, 'local-strong', 'Stronger fix round', { model: MODELS.retest || undefined, effort: MODELS.retestEffort || 'high' })
  }
- if (failing() && stepOf('steps.buildy.local.onFail', a) === 'ask') {
+ if (failing() && stepOf('steps.dev.localOnFail', a) === 'ask') {
   const q = `FAIL: ${fails(r.localTest)}`, id = await debateOrAsk(a, { item: a.id, question: q, options: ['A: merge', 'B: hold'], recommend: 'B' }, stage, 1)
   if (id) decisions.push({ agent: a.id, item: a.id, decisionId: id, question: q })
  }

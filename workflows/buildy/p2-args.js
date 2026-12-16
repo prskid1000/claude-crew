@@ -37,9 +37,9 @@ const BLOCK = (mrs, problem, fix) => ({ mr: urls(mrs), file: '-', severity: 'blo
 const consumersOf = (id) => A.agents.filter((c) => DEPS[c.id].includes(id)).map((c) => c.id)
 const MODE = A.mode || 'feature'
 const RES = MODE === 'resume' && A.resume && typeof A.resume === 'object' ? A.resume : {}
-const STEPS = ['build', 'review', 'ci', 'merge', 'testing-doc', 'tracker']
+const DONE_STEPS = ['build', 'review', 'ci', 'merge', 'testing-doc', 'tracker']   // recover's per-area skip list (STEPS: the leaf values)
 const skips = (a, s) => [].concat((RES[a.id] || {}).skip || []).includes(s)
-const allDone = (a) => STEPS.every((s) => skips(a, s))
+const allDone = (a) => DONE_STEPS.every((s) => skips(a, s))
 if (!['feature', 'bugfix', 'resume'].includes(MODE)) throw new Error(`args.mode '${MODE}' is not supported`)
 const unk = (o, keys, pre = '') => Object.keys(o).filter((k) => !keys.split(' ').includes(k)).map((k) => pre + k)
 // a standing local-waiver rule id too: decide check -Id rule-... -Gate proof records it as the word (tidy-23)
@@ -52,12 +52,12 @@ const badArgs = [...unk(A0, 'brief agents openQuestions mandate mode resume comp
 if (badArgs.length) throw new Error(`buildy.js args refused: unknown ${badArgs.join(', ')}; free text: agents[].note or the brief; devtools.py render writes valid args (migrationRange -> migrations, startAfter -> dependsOn / note)`)
 if (!A.mandate || !A.mandate.length) log('WARNING: no args.mandate (owner words): agents may drop items for the latest chat message.')
 const RUN = A.run || 'buildy-' + (A.brief.split(/[\\/]/).pop().toLowerCase().replace(/\.md$/, '').match(/[a-z0-9]+/g) || ['wave']).slice(0, 3).join('-')
-let LEARN = A.learn === undefined ? true : A.learn
+let LEARN = true   // steps.dev.learn from CONFIG (takeConfig)
 const PHASED = A.phases !== false && MODE !== 'resume'
 // 9 min pipes slices; 4 min decide wait slices (4 foreground 1-min calls in one step)
 let WAIT_SLICES = 34, ASK_SLICES = 75, ENV_FIX_CYCLES = 2
 let HOLD = [], HOLD_NOTE = ''
-const hold = (h) => { HOLD = [...HOLD, ...(h === true ? ['*'] : [].concat(h || []))]
+const hold = (h) => { HOLD = [...HOLD, ...(h === true ? ['*'] : [].concat(h || []).map((x) => String(x).toLowerCase().replace(/\/+$/, '').split('/').pop()))]
  HOLD_NOTE = HOLD.length ? `\nMERGE HOLD: never merge or schedule MRs in ${HOLD.includes('*') ? 'ANY repo' : HOLD.join(', ')} (a person merges): open, merged=false, "held for approval".` : '' }; hold(A.holdMerge)
 const has = (f, u) => new RegExp(u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?!\\d)').test(String(f.mr || ''))
 const nu = (u) => String(u || '').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase()
@@ -149,24 +149,22 @@ const MT = { spike: TS, debate: TB, build: TB, review: TS, ci: TF, ship: TF, doc
 setStr(TIERS, (A0.config || {}).tiers); tierModels()
 const recOk = (s) => /\bRECORDED\b/.test(s) && jl('CONFIG', s) && jl('BUDGET', s) && (/^SUM (\w+)/m.exec(s) || [])[1] === fnv((s.match(/^(BUDGET|CONFIG|TASKS|AREA TASK).*/gm) || []).join('\n'))
 // repos[].role (name / alias): merge order
-const CFG = { roles: {}, local: {}, serial: [], steps: {} }
-// a setting at launch: the area's, else the run's, else d
-const stepOf = (k, a, d) => { const s = CFG.steps, b = (s.by || {})[a && a.id] || {}; return k in b ? b[k] : k in (s._ || {}) ? s._[k] : d }
+const CFG = { roles: {}, local: {}, serial: [] }
 function takeConfig(out) {
  const c = jl('CONFIG', out)
  // args.config wins (a resume replays the cached CONFIG)
  const ov = A0.config || {}; setStr(TIERS, c.tiers); setStr(MT, c.models); setStr(TIERS, ov.tiers); setStr(MT, ov.models); tierModels()
  CFG.roles = c.roles || {}; CFG.serial = ls(c.serial)
- CFG.local = c.local || {}; CFG.humanDoc = c.humanDoc; CFG.docsOff = c.docsOff || []; CFG.localWaiverRule = c.localWaiverRule; if (c.runOn) RUNON = c.runOn
- hold(c.holdMerge); CFG.steps = c.steps || {}
+ CFG.local = c.local || {}; CFG.humanDoc = c.humanDoc; CFG.localWaiverRule = c.localWaiverRule; if (c.runOn) RUNON = c.runOn
+ hold(c.holdMerge); STEPS = c.steps || STEPS
  WAIT_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300) / 9); ASK_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300) / 4); ENV_FIX_CYCLES = stepOf('ask.envFixCycles', null, 2)
  const rl = [ov.relaunchTries, c.relaunchTries].find(Number.isFinite); if (rl !== undefined) RELAUNCH = Math.max(0, Math.min(5, Math.round(rl)))
- if (A.learn === undefined) LEARN = { on: true, off: false, auto: 'auto' }[stepOf('steps.buildy.learn', null, 'on')]
+ LEARN = { on: true, off: false, auto: 'auto' }[stepOf('steps.dev.learn', null, 'on')]   // args.learn: a run pin in CONFIG (usage.workflow_steps)
 }
 // a mode use mid-run (LIVE line) re-pins the run's steps: reloaded once, when the first area reaches Review
 let RELOAD = null
 const reloadSteps = () => (RELOAD = RELOAD || runStep(`python -X utf8 ${KIT}/kitlib/bossy/kitbag.py settings mode run '${RUN}'`, 'steps-reload', 'Review', { ok: 'when it prints a STEPS line', whole: true })
- .then((r) => { const o = unwrap(r && r.output), m = /^STEPS (\{.*\})$/m.exec(o), s = jl('STEPS', o); if (s && s._ && m && (/^SUM (\w+)/m.exec(o) || [])[1] === fnv(m[1])) CFG.steps = s }, () => {}))
+ .then((r) => { const o = unwrap(r && r.output), m = /^STEPS (\{.*\})$/m.exec(o), s = jl('STEPS', o); if (s && s._ && m && (/^SUM (\w+)/m.exec(o) || [])[1] === fnv(m[1])) STEPS = s }, () => {}))
 // ---- record-args: the launch record
 async function recordArgs(wf, run, a, phaseName, plan0) {
  const plan = packPlan(plan0), json = JSON.stringify(a), w = !!a.argsFile, file = a.argsFile || `${rp('launches')}/args-${wf}-${run.replace(/[^\w.-]/g, '_')}.json`
