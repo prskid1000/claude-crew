@@ -374,7 +374,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         if not quiet or s.startswith('MARKED'):
             print(s, flush=True)
 
-    track, ext = jsonio.read_tracking()['tasks']
+    track = jsonio.read_tracking()['tasks']
     mapped, scoped = [], bool(from_mrs)
     for m in from_mrs:
         c = _c(m)
