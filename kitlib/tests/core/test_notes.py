@@ -114,7 +114,7 @@ def test_lint_measures_each_mode_and_checks_when_tags(kit_conf):
     from helpers import kit_import_path
     kit_import_path('bossy')
     kb, found = importlib.import_module('kitbag'), []
-    kit = kit_conf({'notes': {'cap': {'start': 12}}, 'steps': {'buildy': {'tests': 'after'}}})
+    kit = kit_conf({'notes': {'cap': {'start': 12}}, 'steps': {'dev': {'tests': 'after'}}})
     k = type('K', (), {'dir': str(kit), 'texts': {}})()
     _note('bind-a', 'alpha beta gamma delta', kind='rule', protect=True, roles=['crafty'])
     _note('red-first', 'epsilon zeta eta theta', kind='rule', protect=True, roles=['crafty'], when=['steps.dev.tests=test-first'])
