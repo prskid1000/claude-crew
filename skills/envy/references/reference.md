@@ -7,7 +7,7 @@ For kitty / the coordinator (`localEnv`, owner verbs); any agent puzzled by a NO
 ## Train and leases
 - Train = every deploy queued when it starts or during its lease wait: one merge, one gated build, one switch-over; a
   conflict refuses that branch; a failed build bisects to the culprit.
-- A layer also leaves when merged, gone from origin, its agent finished (`bossy.py release`) or no live holder past the
+- A layer also leaves when merged, gone from origin, its agent finished (`bossy.py release`; -Force if checks fail) or no live holder past the
   grace (supervise); never a paused or handed-off agent's. An env without lease or hold drops at the next lease (`status`,
   leases.jsonl kind env-layer).
 - A lease keeps services up while its live holder uses them (a gated check or lib/browser.py

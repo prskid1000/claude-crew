@@ -819,7 +819,7 @@ def supervise_guard_resources(auto_fix=False, sw=None):
             id_new.pop(ir['resource'], None)
             continue
         if q >= quiet_min:
-            out.append(flag('WATCH', f"{ir['resource']} held by {ir['holder']}: no live holder for {q} min", f"bossy.py release -Agent {str(ir['holder']).split(', ')[0]} frees it"))
+            out.append(flag('WATCH', f"{ir['resource']} held by {ir['holder']}: no live holder for {q} min", f"bossy.py release -Agent {str(ir['holder']).split(', ')[0]} -Force frees it"))
     jsonio.write_atomic(idf, json.dumps(id_new, separators=(',', ':')))
     need = max([float(q.get('need') or 0) for q in queue] + [0])
     if need:
@@ -2596,8 +2596,8 @@ def stop_agent_builds(agent, reason, dirs=()):
 RELEASE_FAILED = {'v': False}
 
 
-def release_agent(agents, reason='agent finished', session=''):
-    """Release every resource lease held by each named agent (phone, slot, env, gpu, seat, builds, land queue, tabs, stale log holds)."""
+def release_agent(agents, reason='agent finished', session='', keep=()):
+    """Release every resource lease held by each named agent (phone, slot, env, gpu, seat, builds, land queue, tabs, stale log holds); keep: kinds ('slot', 'env') left held."""
     agents = config.split_list(agents if isinstance(agents, (list, tuple)) else [agents])
     if not agents:
         from _kit import cli
@@ -2626,10 +2626,10 @@ def release_agent(agents, reason='agent finished', session=''):
             if kit_cmd('swarm') and any(p.get('agent') == a for p in phones()):
                 out.append(f"{a} phone: {sub('swarm', ['release', '-Agent', a])}")
                 n += 1
-            if [s for s in slots() if not s.get('parked')]:   # WIP commit or parked: never lost
+            if 'slot' not in keep and [s for s in slots() if not s.get('parked')]:   # WIP commit or parked: never lost
                 out.append(f"{a} slot: {sub('dev', ['wt', 'release', '-Agent', a, '-Reason', reason] + (['-Session', session] if session else []))}")
                 n += 1
-            for ev in envs:
+            for ev in ([] if 'env' in keep else envs):
                 if any(l.get('agent') == a for l in ev.get('leases') or []):
                     out.append(f"{a} env: {sub('local', ['release', '-Env', ev['env'], '-Agent', a])}")
                     n += 1
@@ -2663,7 +2663,7 @@ def release_agent(agents, reason='agent finished', session=''):
                 n += 1
                 swept = True
             # a hold only the leases log still has: kinds whose stores were checked above and hold nothing of a
-            kinds = ['env', 'env-layer', 'gpu'] + (['tab'] if swept or not mine_tabs else []) + ([] if slots() else ['slot']) + ([] if any(p.get('agent') == a for p in phones()) else ['lane']) \
+            kinds = ([] if 'env' in keep else ['env', 'env-layer']) + ['gpu'] + (['tab'] if swept or not mine_tabs else []) + ([] if slots() or 'slot' in keep else ['slot']) + ([] if any(p.get('agent') == a for p in phones()) else ['lane']) \
                 + ([] if any(e.get('agent') == a for e in land_line(lock_state())) else ['land'])
             lo = [x for x in resource_rows(util.now() - datetime.timedelta(hours=_p('supervise.windowHours'))) if x['key'].split('|')[0] in kinds and a in x['agents']]
             for x in lo:
