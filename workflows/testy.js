@@ -12,8 +12,8 @@ export const meta = {
 }
 
 // Sections: L17-62 shared · L63-108 args · L109-130 record-args · L131-167 prepare · L168-189 config · L190-263 prompts ·
-//   L265-288 local · L290-318 app · L319-367 test-prompt · L369-419 verify · L421-602 run-item · L604-624 pool ·
-//   L626-676 budget · L677-732 run · L734-751 learn
+//   L265-288 local · L290-318 app · L319-365 test-prompt · L367-417 verify · L419-600 run-item · L602-622 pool ·
+//   L624-674 budget · L675-730 run · L732-749 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -319,17 +319,15 @@ LANE "${laneOf(it)}" (kind ${k}): the tools ${QA}/SKILL.md names for it; evidenc
 // ---- test-prompt: test and audit prompts
 // finalize -Check publishes nothing: renames evidence, rewrites the results file
 const CHECK = (it, extra = '') => `${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -Check -FixNames${extra}`
-const BG_RUN = 'Both runs: run_in_background, then Read its output file until the last line is EXIT=<n> (a 600 s foreground wait is denied).'   // tidy-12: 116 denied waits
-const CHECK_FAILS ='EXIT=1 (+ a FAILED line: it crashed, read the error) = a problem it names (a doc row no check covers: give a check its row id or case; a doc check without a screenshot: capture it from the UI)'
+const BG_RUN = 'Both runs: run_in_background, then Read its output file until the last line is EXIT=<n> (a 600 s foreground wait is denied).'const CHECK_FAILS ='EXIT=1 (+ a FAILED line: it crashed, read the error) = a problem it names (a doc row no check covers: give a check its row id or case; a doc check without a screenshot: capture it from the UI)'
 
-// the plan's pace and levers for one tester (bossy.py plan)
 let PLANJ = null
 const planBlock = (it) => { const t = PLANJ && (PLANJ.tasks || []).find((x) => x.code === it.code); return t ? `PLAN: about ${Math.round(t.p50)} min (p90 ${Math.round(t.p90)}) for ${t.checks} checks. Fastest safe path: ${(PLANJ.levers || []).slice(0, 2).join('; ')}. Past the p90 with checks left: NOT_TESTED with their cause, not running on.` : '' }
 function testPrompt(it, L) {
  return `You are checky (role test, kind ${it.retest ? 'regression' : 'task'}). Test ONE tester guide on the test environment and return a verdict per check.
 
 GUIDE: ${it.title}
-Guide text (the task's human testing doc; read it fully first): ${it.guideFile}
+Guide: ${it.guideFile}: top 40 lines (Sections map), then ranges${it.only ? ' of SCOPE' : ''}, never whole.
 UI ONLY: each guide check from its UI steps, as a person would (pokey step 3 and "Evidence" minimum).
 Package code: ${it.code}. Output folder: ${outDir(it)} (create shots/, evidence/, scripts/). Reuse valid evidence already there.
 Tasks (tag each check with its id):
@@ -376,7 +374,7 @@ function attemptsNeeded(c) {
 function verifyPrompt(it, fails, L) {
  return `You are checky (role verify). Verify these FAILED checks from scratch: ${KIT}/skills/checky/references/lead.md "Verify verdicts" (read it first).
 
-GUIDE: ${it.title}   Guide text: ${it.guideFile}
+GUIDE: ${it.title}   Guide text: ${it.guideFile} (read the failed rows only)
 Package ${it.code}. Output folder ${outDir(it)}; new evidence _verify (pokey "Evidence"), re-run from the UI as the guide says.
 Tasks and MRs: ${(it.subtasks || []).map((s) => `${s.id}${s.mrs ? ` (MRs: ${s.mrs})` : ''}`).join('; ')}
 

@@ -1,7 +1,7 @@
 """pokey prepare: create a test-only run directory from a job (run.json, lead-notes.md skeleton, Left out); -RunDir: print it;
 -Wait: detached once per job text. Usage: verb `prepare` (pokey.py VERBS). Last line RUN <run JSON>.
 Exit codes: 0 ok (WAITING too) · 1 crash · 2 usage.
-Sections: L15-115 guide doc · L118-428 deploy rows · L431-468 wait"""
+Sections: L15-128 guide doc · L131-442 deploy rows · L445-482 wait"""
 import json, os, os.path as osp, re, shutil, subprocess, sys, time
 
 from _kit import paths
@@ -107,6 +107,19 @@ def copy_guide(kept, dest):
     cut = ' and '.join(x for x in (f'older runs ({older})' if older else '', f"the newest run's evidence index ({ev_n} files)" if ev_n else '') if x)
     body = gl[:runs[0][0]] + sec + (['', f'> Not copied: {cut}. In {kept} (read a range when a retest needs one)'] if cut else [])
     _write_lines(dest, '\n'.join(body))
+
+
+def add_guide_map(path, min_lines=150, cap=40):
+    """A guide over `min_lines` gets a 'Sections: L<a>-<b> <title> · ...' line under its title: testers read ranges, not 30k tokens."""
+    gl = (read_text(path) or '').splitlines()
+    if len(gl) <= min_lines or any(x.startswith('Sections:') for x in gl[:4]):
+        return
+    hd = [i for i, ln in enumerate(gl) if i and re.match(r'^(#{2,3} \S.*|[A-Za-z][^|#]{0,60}:)\s*$', ln)][:cap]
+    if not hd:
+        return
+    sh = 2   # the map line + a blank line shift every range
+    sec = ' · '.join(f"L{i + 1 + sh}-{(hd[k + 1] if k + 1 < len(hd) else len(gl)) + sh} {gl[i].lstrip('# ').rstrip(':')[:40]}" for k, i in enumerate(hd))
+    _write_lines(path, '\n'.join([gl[0], f'Sections: {sec}', '', *gl[1:]]))
 
 
 def _write_lines(path, text):
@@ -389,6 +402,7 @@ def _prepare(job, job_file, job_base):
             _write_lines(gf, f"# Guide: {nm}\n\nNo testing doc required (process.docs, steps.docs.*): test what the task text below and its MRs ask.\n\n{tk.get('description') or ''}")
         else:
             _write_lines(gf, f"# Guide: {nm}\n\n{g_spec['label']}: {doc} (no kept copy: read the doc itself, fully, before the first check)")
+        add_guide_map(gf)
         it['guideFile'] = gf
         if not doc.startswith('task:'):
             it['guideUrl'] = doc
