@@ -369,7 +369,7 @@ def ci_state(word):
 def deploy_job(jobs, pat=''):
     """A CI run's deploy step (deploys[].job, a -like pattern): (state, finished_at); state success | failed | running | none (no job set or found). Post-deploy test jobs never count: live = this job."""
     import fnmatch
-    hit = [j for j in jobs or [] if pat and isinstance(j, dict) and fnmatch.fnmatchcase(_s(j.get('name')).lower(), _s(pat).lower())]
+    hit = [j for j in jobs or [] if pat and isinstance(j, dict) and fnmatch.fnmatchcase(_s(j.get('name')).lower(), _s(pat).lower()) and ci_word(_s(j.get('status'))) != 'manual']   # a never-started manual job is no live step
     sts = [ci_state(_s(j.get('status'))) for j in hit]
     if any(s in ('failed', 'canceled') for s in sts):
         return 'failed', ''

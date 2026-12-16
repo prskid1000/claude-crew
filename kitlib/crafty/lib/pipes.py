@@ -2,7 +2,7 @@
 No -Mrs: a wt worktree's open MRs of its branch, else the open MRs of tracked tasks (-Run: its wave); -Branch: a deploy branch's newest run.
 Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] [-Run <run>] [-Repo <r> -Branch <b> [-Sha <sha>]] [-Findings]
 Exit codes: 0 printed · 2 usage (no MR found).
-Sections: L16-60 state · L63-139 pipes
+Sections: L16-62 state · L65-141 pipes
 """
 import json, os, os.path as osp, re, sys, time
 
@@ -39,6 +39,8 @@ def pipe_state(url, sha='', until_merged=False, no_mr_ci=()):
                     for d in r.get('deploys') or [] if isinstance(d, dict) and d.get('branch') == m[2] and d.get('job')), '')
         if pat and o['status'] != 'success':   # a deploy branch is done when its deploy job is: post-deploy tests (e2e) never gate record / verify
             js = host.deploy_job(host.invoke('ci.jobs', {**rq, 'id': bp.get('id')}, no_memo=True) or [], pat)[0]
+            if js == 'none':
+                print(f"pipes: deploy job {pat} not in the run of {m[2]} (yet): waiting for the whole pipeline until it shows", file=sys.stderr)
             if js == 'success' or (js == 'failed' and o['status'] in BUSY):
                 o.update(status=js, **({'post': o['status']} if js == 'success' else {}))
         return pipe_failure(o, rq, bp.get('id'))

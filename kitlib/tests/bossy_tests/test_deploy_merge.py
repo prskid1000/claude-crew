@@ -293,8 +293,16 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     capsys.readouterr()
     ds.watch(['env-s'], [], [], 0)
     assert 'DONE web -> env-s in 13 min' in (o := capsys.readouterr().out) and 'pipeline running after the deploy job' in o
-    assert [(g['totalMin'], g['pipelineMin'], g['buildMin']) for g in got] == [(13.0, 90.0, 5.0)]
+    assert [(g['totalMin'], g['live'], g['buildMin']) for g in got] == [(13.0, 'job', 5.0)]
     assert ds.run_split('grp/mc', run, {})['total'] == 90.0   # no deploy job named: the whole pipeline, as before
+    jobs[1:1] = [{'name': 'deploy-rollback', 'status': 'manual'}]   # a never-started manual job is no live step
+    assert ds.run_split('grp/mc', run, {'job': 'deploy*'})['total'] == 13.0 and ds.run_split('grp/mc', run, {'job': 'nope*'})['total'] == 90.0   # a job not in the run: the whole pipeline
+    jobs[2]['status'] = 'failed'   # the deploy job failed while the pipeline still runs: FAILED now
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full}]}))
+    capsys.readouterr()
+    ds.watch(['env-s'], [], [], 0)
+    assert 'FAILED web' in capsys.readouterr().out
+    jobs[2]['status'] = 'success'
     ra = {'repo': 'grp/mc', 'd': {'branch': 'main-c', 'job': 'deploy*'}}   # plan: not DEPLOYING once the deploy job is green; last deploy = that job's end
     assert deployed._ci_running(ra, None) is False and (deployed._ci_last(ra, None)['at'] - datetime.datetime.fromisoformat('2026-12-16T10:13:00+05:30')).total_seconds() == 0
 
