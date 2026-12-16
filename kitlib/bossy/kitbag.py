@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-421 kitlog ·
   L423-1125 load · L1127-1708 lint · L1710-2049 lint command · L2051-2181 audit · L2183-2244 registry · L2246-2303 runOn ·
-  L2305-2391 tools · L2393-3178 parity · L3180-3439 arch lint · L3441-3582 prose · L3584-3778 code · L3780-4020 sections ·
-  L4022-4085 budget · L4087-4349 migrate · L4351-4493 plugins · L4495-4689 state lint · L4691-4758 main"""
+  L2305-2391 tools · L2393-3161 parity · L3163-3422 arch lint · L3424-3565 prose · L3567-3761 code · L3763-4003 sections ·
+  L4005-4068 budget · L4070-4333 migrate · L4335-4477 plugins · L4479-4673 state lint · L4675-4742 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -2897,66 +2897,26 @@ def _dot(o, path):
     return None if o == '' else o
 
 
-def step_resolve(key, reg, conf, ctx=None):
-    """One key through its layers (steps.registry.json _readme; lib/process_gates.py Resolve-KitStep: same vectors)."""
-    e, ctx = (reg or {}).get(key), ctx or {}
-    if not e:
-        return {'value': None, 'source': 'unregistered', 'class': '', 'refused': False, 'replacement': ''}
-    cls, val, src, refused = e.get('class') or 'a', e.get('default'), 'default', False
-    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
-    ok = lambda v: (v in e['modes'] and not isinstance(v, bool)) if e.get('modes') else (num(v) and e.get('min', v) <= v <= e.get('max', v)) if e.get('type') == 'number' \
-        else isinstance(v, bool) if e.get('type') == 'boolean' else isinstance(v, {'list': list, 'map': dict}.get(e.get('type'), object)) and v is not None
-    lock = ((ctx.get('org') or {}).get('_locks') or {}).get(key)   # an org lock: later layers cannot override it
-    layers = [(n, c) for n, c in (('org', ctx.get('org')), ('user', ctx.get('user')), ('machine', conf)) if c and not (lock and n != 'org')]
-    trace = []
-    for n, c in layers:
-        if e.get('alias') and (av := _dot(c, e['alias'])) is not None:
-            am = e.get('aliasMap') or {}   # "*": any other value (naming.tags.<group> as a list = on)
-            mv = am.get(av if isinstance(av, str) else json.dumps(av), am.get('*')) if am else av
-            trace.append((f'{n} alias', av))
-            if ok(mv):
-                val, src = mv, f'{n} alias {e["alias"]}'
-        if (cv := _dot(c, key)) is not None:
-            trace.append((n, cv))
-            if ok(cv):
-                val, src = cv, n
-    by = lambda m, x: next((v for _, c in reversed(layers) if (v := ((_dot(c, f'steps.{m}') or {}).get(x) or {}).get(key)) is not None), None)
-    if not lock and ctx.get('kind') and ok(kv := by('byKind', ctx['kind'])):
-        val, src = kv, f'kind {ctx["kind"]}'
-    rv = [(r, by('byRepo', r)) for r in ([] if lock else ctx.get('repos') or [])]
-    if rv := [(r, v) for r, v in rv if ok(v)]:
-        rank = (lambda v: e['modes'].index(v)) if e.get('modes') else (lambda v: v) if e.get('strict') == 'min' else (lambda v: -v) if num(rv[0][1]) else (lambda v: 0)
-        r, val = min(rv, key=lambda x: rank(x[1])); src = f'repo {r}'
-    run = ctx.get('run') or {}
-    if (sv := (run.get('steps') or {}).get(key)) is not None:
-        if cls == 'c' or lock or (cls == 'b' and not run.get('stepsDecision')) or not ok(sv):
-            refused = True
-        else:
-            val, src = sv, 'run'
-    if cls == 'c' and val != e.get('default'):
-        val, src = e.get('default'), 'clamp (class c)'
-    return {'value': val, 'source': src + (f' (locked: {lock})' if lock and src.startswith('org') else ''), 'class': cls, 'refused': refused, 'trace': trace,
-            'replacement': ((e.get('off') or {}).get('say') or '') if val == 'off' else ''}
+from _kit.steps import resolve as step_resolve   # noqa: E402  (the one step resolver: _kit/steps.py)
 
 
 STEPS_JSON = 'kitlib/bossy/steps.registry.json'
 PERSONAL_JSON = 'kit.personal.local.json'   # the owner's own layer (skills/crafty/, git-ignored): above org, below machine (kit.local.json)
 
 
-@functools.lru_cache(maxsize=1)
 def steps_registry():
-    """Load steps/registry JSON definition mapping configurable step settings."""
-    try:
-        return json.load(open(osp.join(KIT_DIR, STEPS_JSON), encoding='utf-8')).get('steps') or {}
-    except Exception:
-        return {}
+    """steps.registry.json steps (_kit.steps.registry)."""
+    from _kit import steps as kit_steps
+    return kit_steps.registry(KIT_DIR)
 
 
 def step(key, conf=None, kind=None, repos=(), run=None):
-    """A setting's value: org < user < conf (machine: kit.local.json by default) through the registry; never throws."""
-    ly = dict(config_layers(KIT_DIR))   # raw layers: the registry applies the order and the org _locks itself
-    return step_resolve(key, steps_registry(), ly['machine'] if conf is None else conf,
-                        {'kind': kind, 'repos': list(repos or []), 'run': run, 'org': ly['org'], 'user': ly['user']})['value']
+    """A step key's value (_kit.steps.step); conf: that dict as the machine layer under the kit's org and user layers."""
+    from _kit import steps as kit_steps
+    if conf is None:
+        return kit_steps.step(key, kind or '', repos, run, kit=KIT_DIR)
+    ly = dict(config_layers(KIT_DIR))
+    return step_resolve(key, steps_registry(), conf, {'kind': kind, 'repos': list(repos or []), 'run': run, 'org': ly['org'], 'user': ly['user']})['value']
 
 
 STEP_SITE = re.compile(r"(?:Get-KitStep|\bstep|\bstepOf)\(?\s*'((?:steps|ask|policy|tracker|tags|flags|formats|docs|testing|tasks)\.[\w.-]+)'")
@@ -2964,8 +2924,7 @@ STEP_SITE = re.compile(r"(?:Get-KitStep|\bstep|\bstepOf)\(?\s*'((?:steps|ask|pol
 
 def steps_lint(k, bad):
     """STEP-REG (entry shape), STEP-UNREG (a key read in code but not registered), STEP-UNREAD (no file in its reads names the key
-    or its alias), STEP-ALIAS (kit.local.json sets a key and its alias to different values), STEP-SWITCH (a dev-flow step with no
-    switch of its own and no 'fixed: <why>' / 'gap: <why>' in checkpoint.py SWITCHES; gaps: STEP-GAP warnings)."""
+    or its alias), STEP-ALIAS (kit.local.json sets a key and its alias to different values), STEP-LEAF (leaves_lint)."""
     reg, err = load_json(osp.join(k.dir, STEPS_JSON))
     if err:
         bad('STEP-REG', STEPS_JSON, err)
@@ -2973,8 +2932,8 @@ def steps_lint(k, bad):
     steps = reg.get('steps') or {}
     for key, e in steps.items():
         num = e.get('type') == 'number'
-        if e.get('class') not in ('a', 'b', 'c') or not (e.get('modes') or e.get('type') in ('number', 'boolean', 'list', 'map')) or not e.get('reads') or not e.get('group'):
-            bad('STEP-REG', STEPS_JSON, f'{key}: needs class a|b|c, modes or type number|boolean|list|map, reads, group')
+        if e.get('class') not in ('a', 'b', 'c') or not (e.get('modes') or e.get('type') in ('number', 'boolean', 'list', 'map', 'string')) or not e.get('reads') or not e.get('group'):
+            bad('STEP-REG', STEPS_JSON, f'{key}: needs class a|b|c, modes or type number|boolean|list|map|string, reads, group')
         elif step_resolve(key, steps, {})['value'] != e.get('default') or (num and isinstance(e.get('default'), bool)):
             bad('STEP-REG', STEPS_JSON, f'{key}: default {e.get("default")!r} is not one of its modes / in its range')
         elif e.get('class') == 'b' and 'off' in (e.get('modes') or []) and not (e.get('off') or {}).get('say'):
@@ -2998,27 +2957,51 @@ def steps_lint(k, bad):
             bad('STEP-REG', 'kitlib/crafty/kit.example.json', f'{key} = {xv!r}, the registry default is {e.get("default")!r}: make them equal')
     for key, e in steps.items():
         a, b = (_dot(conf, e['alias']) if e.get('alias') else None), _dot(conf, key)
-        am = e.get('aliasMap') or {}
-        if a is not None and b is not None and am.get(a if isinstance(a, str) else json.dumps(a), am.get('*', a)) != b:
+        from _kit.steps import _alias   # the resolver's own mapping: an old value it maps to nothing is no conflict
+        if a is not None and b is not None and (mv := _alias(e, a)) is not None and mv != b:
             bad('STEP-ALIAS', 'kit.local.json', f'{key} = {b!r} but its alias {e["alias"]} = {a!r}: drop the alias')
-    names, sw = step_switches(k)
-    for name in names:
-        to = sw.get(name)
-        if not (isinstance(to, str) and to.startswith(('fixed: ', 'gap: '))) and not (isinstance(to, list) and to and all(
-                (s := steps.get(x)) and s.get('class') != 'c' and (len(s.get('modes') or []) > 1 or s.get('type') == 'list') for x in to)):
-            bad('STEP-SWITCH', 'kitlib/crafty/lib/checkpoint.py', f'dev-flow step {name}: no steps key switches it off on its own: name one in SWITCHES, "fixed: <why>" or "gap: <why>"')
+    leaves_lint(k, reg, steps, bad)
 
 
-def step_switches(k):
-    """checkpoint.py STEPS (without 'done') and SWITCHES: {step: [keys] | 'fixed: <why>' | 'gap: <why>'}."""
-    cp = {n.targets[0].id: n.value for n in ast.parse(k.texts.get('kitlib/crafty/lib/checkpoint.py') or '').body
-          if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id in ('STEPS', 'SWITCHES')}
-    return (ast.literal_eval(cp['STEPS'])[:-1] if 'STEPS' in cp else []), (ast.literal_eval(cp['SWITCHES']) if 'SWITCHES' in cp else {})
+LEAF_CALL = r"(?:\bstep|\bstep_on|\bstep_gate|\bstepOn|\bstepOf|\bget_step)\(\s*f?['\"`]{}"   # a gate site asks the one resolver
+LEAF_RAW = re.compile(r"(?:\bsetting|\bcfg_at|\bcfg|\b_dot|CFG\.get)\(\s*(?:[\w.()]+,\s*)?['\"]((?:steps|ask|testing|docs|deploy)\.[\w.-]+)['\"]")
+LEAF_ARG = re.compile(r'\b[AR]\.(verify|learn|envFixCycles)\b(?!\s*[:,])')   # a launch arg standing in for a leaf key
 
 
-def step_gap_warns(k):
-    """STEP-GAP (a warning): each dev-flow step SWITCHES marks 'gap: <why>' (no switch yet; the leaf-step build closes them)."""
-    return [('STEP-GAP', 'kitlib/crafty/lib/checkpoint.py', f'dev-flow step {n}: {to[5:]}') for n, to in step_switches(k)[1].items() if isinstance(to, str) and to.startswith('gap: ')]
+def leaves_lint(k, reg, steps, bad):
+    """STEP-LEAF (owner 2026-12-16: every step one leaf, one key): a steps.* key whose code reads (its reads) never ask the resolver
+    (step / step_on / step_gate / stepOn with the key or its built family), a param of no leaf, two keys on one old name (no aliasMap),
+    a raw read of a registered key (setting / cfg_at / cfg / _dot / CFG.get), a launch arg read where its key belongs; _fixed rows need a why;
+    each checkpoint.py dev-flow stage needs a leaf whose "stage" names it, or a _fixed dev.<stage> row."""
+    fixed = reg.get('_fixed') or {}
+    for leaf, why in fixed.items():
+        if not leaf.startswith('_') and not str(why or '').strip():
+            bad('STEP-LEAF', STEPS_JSON, f'_fixed {leaf}: say why it is never switched')
+    cp = next((n.value for n in ast.parse(k.texts.get('kitlib/crafty/lib/checkpoint.py') or '').body if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'STEPS'), None)
+    for st in (ast.literal_eval(cp)[:-1] if cp else []):   # each dev-flow stage (checkpoint.py STEPS, without done): a leaf of its own or a _fixed why
+        own = [x for x, e in steps.items() if e.get('stage') == st and e.get('class') != 'c' and len(e.get('modes') or []) > 1]
+        if not own and f'dev.{st}' not in fixed:
+            bad('STEP-LEAF', STEPS_JSON, f'dev-flow stage {st}: no leaf switches it off on its own: "stage": "{st}" on its key, or _fixed dev.{st} with why')
+    olds = [e['alias'] for e in steps.values() if e.get('alias') and not e.get('aliasMap') and not e.get('param')]
+    for key, e in steps.items():
+        if not key.startswith('steps.'):
+            continue
+        if e.get('param') and e['param'] not in steps:
+            bad('STEP-LEAF', STEPS_JSON, f'{key}: param of {e["param"]}, not a registered leaf')
+        if e.get('alias') in olds and olds.count(e['alias']) > 1:
+            bad('STEP-LEAF', STEPS_JSON, f'{key}: {e["alias"]} switches two leaves: one key per leaf (a sub-value: param)')
+        fam = re.escape(key.rsplit('.', 1)[0])
+        pat = re.compile(LEAF_CALL.format(f"{re.escape(key)}['\"`]") + f"|f['\"]{fam}\\.\\{{|\\boff_under\\(\\s*['\"]{fam}\\.['\"]")   # a built family key: f'steps.dev.gate.{{gate}}'; off_under('steps.docs.')
+        for f in [f for f in e.get('reads') or [] if f.endswith(('.py', '.js'))]:
+            if f in k.texts and not pat.search(k.texts[f]):
+                bad('STEP-LEAF', f, f'reads {key} without step / step_on / step_gate / stepOn: gate it through the resolver (_kit/steps.py)')
+    for f in k.files:
+        t = (k.texts.get(f) or '') if f.endswith(('.py', '.js')) and not f.startswith('kitlib/tests/') and f != 'workflows/buildy.js' else ''
+        for m in LEAF_RAW.finditer(t):
+            if m.group(1) in steps:
+                bad('STEP-LEAF', f'{f}:{t.count(chr(10), 0, m.start()) + 1}', f'raw read of {m.group(1)}: org locks, old names and run pins are lost -> _kit.steps step / step_on / step_gate')
+        for m in LEAF_ARG.finditer(t if f.startswith('workflows/') else ''):
+            bad('STEP-LEAF', f'{f}:{t.count(chr(10), 0, m.start()) + 1}', f'args.{m.group(1)} read as a switch: launch pins it into CONFIG steps (usage.workflow_steps); read stepOn(<key>)')
 
 
 def params_lint(k, bad):
@@ -4276,9 +4259,10 @@ def legacy_rows(path, since):
     return None, list(rows.items())
 
 def rename_keys(path):
-    """[(old, new)] moved in a layer file: a merged setting's old name (params.registry.json _renamed) -> its new one; a set new key wins."""
+    """[(old, new)] moved in a layer file: a merged setting's old name (params.registry.json _renamed, step leaf aliases) -> its new one; a set new key wins."""
+    from _kit import steps as kit_steps
     cfg, err = load_json(path)
-    ren = (load_json(osp.join(KIT_DIR, PARAMS_JSON))[0] or {}).get('_renamed') or {}
+    ren = {**kit_steps.renames(KIT_DIR), **((load_json(osp.join(KIT_DIR, PARAMS_JSON))[0] or {}).get('_renamed') or {})}
     if err or not isinstance(cfg, dict) or not ren:
         return []
     moved = []
@@ -4351,7 +4335,7 @@ def migrate_config(path):
 # ---- plugins: kitlib/bossy/kitbag_<name>.py modules register commands, audit verbs, args, and lint hooks
 PLUGINS = {}      # command -> handler, from the plugins (skills/bossy/kitbag_<name>.py)
 LINT_HOOKS = []   # (kit, problems, flags) -> None: adds problems
-WARN_HOOKS = [step_gap_warns]   # (kit) -> [(code, where, msg)]: lint warnings, not counted
+WARN_HOOKS = []   # (kit) -> [(code, where, msg)]: lint warnings, not counted
 
 def config_values(cfg, dotted):
     """Every value at a dotted path; `*` walks every key or list item."""
