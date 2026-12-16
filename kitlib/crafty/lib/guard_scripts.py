@@ -2474,6 +2474,9 @@ def check_base_tools(a, verb=None):
                     or (lf == 'dir' and re.search(r'\s/s\b', p['text'], re.I))
                     or (re.match(r'^(get-childitem|gci|ls|dir)$', lf) and not bash and re.search(r'\s-(Recurse|r|Filter|Include)\b|[*?]', p['text'], re.I))):
                 say('glob', f'{lf} finds files', 'Glob', format_base_call('glob', p, cwd_b, 0))
+            if (lf == 'git' and av[:1] == ['log'] and not any(_LIMIT.match(g['leaf']) for g in parsed[1:])
+                    and not re.search(r'(^|\s)(-n\s*\d+|-\d+|--max-count\b|--since\b|--after\b|-L\b|--count\b)|--format=%H\s*$', p['text'])):
+                say('bigout', 'git log with no count prints the whole history (git results over the big-result line in 32 agents)', 'a count', 'git log -n 20 --oneline [-- <path>]')
     # how long and how chained: one short call per step (owner 2026-12-01: 38 of 53 commands over 7,000 chars failed)
     t_max = _int('guard.fgTimeoutMaxSec')
     tv = ti.get('timeout')

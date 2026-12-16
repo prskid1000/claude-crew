@@ -408,6 +408,8 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     assert 'use Glob' in names and '*fault*' in names and 'q"' in names and 'Grep pattern "fault"' in body
     inv = gs.check_base_tools({'raw': 'ls q | grep -v test | xargs rm', 'rw': '', 'hook': hook})   # -v: no literal glob; xargs rm is no content search
     assert 'use Glob' in inv and '<name part>' in inv
+    lg = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': hook}) for c in ('git log', 'git log -n 5 --oneline', 'git log --oneline | head -20', 'git log -3')]   # a count or a cap passes
+    assert 'base-tool bigout' in (lg[0] or '') and not any(lg[1:])
     for c in (['init', '-q', '-b', 'rel/next-support'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x']):
         subprocess.run(['git', '-C', d, *c], check=True)
     assert gs.rev_miss(['rev-parse', '--short', 'rel/next-s'], d, False) == ('rel/next-s', d, ['rel/next-support'])

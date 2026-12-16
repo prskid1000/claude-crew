@@ -4,7 +4,7 @@ debate on a trigger; agents/rechy.md kind debate). Port of lib/bugbrief.py.
   bugbrief -Tasks <id>:<agent>,<id>:<agent>,.. -Run <name> [-Out <dir>] [same options]   # one wave: merged brief + ONE args file, its path printed
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | put -File -Side -Round -Json '{..}'|- (stdin) | ask -File
 Exit codes: 0 ok · 1 REFUSED (a second debate in a run) / failed · 2 usage.
-Sections: L16-192 bugbrief · L195-320 debate"""
+Sections: L16-198 bugbrief · L201-326 debate"""
 import json, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -180,6 +180,12 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
     print(f"brief: {out} ({len(checks)} checks: {ids}; model: {'models.complex tier (-Complex)' if complex_ else 'models.build tier'})")
     print(f'Workflow args (scriptPath {c.kit}/workflows/buildy.js):')
     print(json.dumps(wf, ensure_ascii=False, separators=(',', ':')))
+    try:   # /buildy refuses an item whose parent has no delivery section: the bug's checks are its item table
+        from bossy.lib import task_rollup
+        if task_rollup.rollup_checks(str(j.get('parent') or ''), f'{task}.md', agent, [(x.get('id'), x.get('screen') or x.get('id')) for x in checks]):
+            print(f"rollup: {j['parent']} gets the delivery section from {len(checks)} check(s)")
+    except Exception as ex:
+        print(f"rollup NOT written on {j.get('parent')}: {ex}: bossy.py track rollup -Task {j.get('parent')} -From <item table>", file=sys.stderr)
     if task in ((jsonio.read_tracking() or {}).get('tasks') or {}):
         print(f'already tracked: {task}')
         return 0

@@ -148,6 +148,19 @@ def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env):
     assert wf['run'] == 'wave-1' and [a['id'] for a in wf['agents']] == ['B-X1', 'B-X2'] and wf['mode'] == 'bugfix'
     txt = open(osp.join(it, 'wave-1.md'), encoding='utf-8').read()
     assert '<!-- section B-X2 (X2) -->' in txt and 'brief of X1' in txt
+    # the bug's checks become the parent's item table (/buildy refuses a parent with no delivery section); a parent that has one is left alone
+    from bossy.lib import task_rollup
+    saved, seen = (task_rollup.tracker.get_task, task_rollup.update_parent_rollup, task_rollup.jsonio.update_task_index), {}
+    task_rollup.tracker.get_task = lambda t: {'description': 'x'}
+    task_rollup.update_parent_rollup = lambda p, force=False: seen.setdefault('rolled', p)
+    task_rollup.jsonio.update_task_index = lambda p, fn: fn(seen.setdefault('x', {}))
+    try:
+        assert task_rollup.rollup_checks('P1', 'B-1.md', 'B-1', [('C2', 'Cart')]) and seen['rolled'] == 'P1'
+        assert [r['id'] for r in seen['x']['rollup']['triage']['rows']] == ['C2']
+        task_rollup.tracker.get_task = lambda t: {'description': '<!-- kit:delivery -->'}
+        assert not task_rollup.rollup_checks('P1', 'B-1.md', 'B-1', [('C2', 'Cart')]) and not task_rollup.rollup_checks('', 'B-1.md', 'B-1', [])
+    finally:
+        task_rollup.tracker.get_task, task_rollup.update_parent_rollup, task_rollup.jsonio.update_task_index = saved
 
 
 def test_debate_turns_record_rows_and_verdict(kit_env, tmp_path, capsys):

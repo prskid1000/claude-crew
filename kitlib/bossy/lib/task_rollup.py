@@ -12,7 +12,7 @@ checklist (crafty task_items), one comment per milestone. No read while nothing 
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 no item table in -From · 2 usage (cli.stop).
 Sections: L27-68 helpers · L71-146 triage · L149-273 render · L276-527 rollup · L530-656 items · L659-752 mrlinks ·
-  L755-793 markers · L796-962 close
+  L755-793 markers · L796-979 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -817,6 +817,23 @@ def parent_close(parent, pt, rows, ro):
 
 
 # ---- verb and hook (bossy.py track calls these; each returns its output lines)
+def rollup_checks(parent, source, agent, rows):
+    """bugbrief: the bug's checks (id, title) as the parent's item table, so /buildy finds a delivery section; merges with stored rows; False = nothing to do."""
+    if not parent or '<!-- kit:delivery -->' in str((tracker.get_task(parent) or {}).get('description') or ''):
+        return False
+    new = [{'id': str(i), 'sev': '', 'decision': 'fix', 'area': agent, 'decisionId': '', 'title': str(t)} for i, t in rows]
+
+    def put(x):
+        old = _rollup(x).get('triage') or {}
+        keep = [r for r in old.get('rows') or [] if r.get('id') not in {n['id'] for n in new}]
+        ag = [a for a in old.get('agents') or [] if a.get('area') != agent] + [{'area': agent, 'task': '', 'repo': '', 'order': len(old.get('agents') or [])}]
+        _rollup(x)['triage'] = {'source': source, 'rows': keep + new, 'agents': ag}
+    jsonio.update_task_index(parent, put)
+    update_parent_rollup(parent, force=True)
+    tracker.clear_memo(parent)
+    return True
+
+
 def task_rollup(task='', frm='', quiet=False, status=False, all_=False, apply=False):
     """Compute and optionally write parent rollup summaries (`bossy.py track rollup`)."""
     if status:

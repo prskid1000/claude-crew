@@ -98,6 +98,36 @@ def store_link(src, to, store, used=None):
     return True
 
 
+BLOB_MIN = 100_000   # bytes: a bigger non-.py file (png, ps1) is linked from the store too (4 GB of kit-tests copies a day)
+
+
+def store_blob(src, to, store, used=None):
+    """to = a hard link of <store>/<sha1>/<name> (read-only, written once per content); False = the caller copies."""
+    with open(src, 'rb') as fh:
+        data = fh.read()
+    import hashlib
+    key = hashlib.sha1(data).hexdigest()
+    fin = osp.join(store, key, osp.basename(src))
+    try:
+        if not osp.isfile(fin):
+            os.makedirs(osp.dirname(fin), exist_ok=True)
+            tmp = f'{fin}.{os.getpid()}.tmp'
+            with open(tmp, 'wb') as out:
+                out.write(data)
+            try:
+                os.link(tmp, fin)
+            except FileExistsError:
+                pass
+            os.remove(tmp)
+            os.chmod(fin, 0o444)
+        os.link(fin, to)
+    except OSError:
+        return False
+    if used is not None:
+        used.add(key)
+    return True
+
+
 def store_prune(store, used, days=STORE_DAYS):
     """Drop the store's versions no kit copy links, this tree does not hold and no run made in the last `days` days."""
     import time
@@ -136,7 +166,8 @@ def copy_kit(dest, prefixes=None, src=SRC, store=None, used=None):
             with open(osp.join(src, f), 'rb') as fh, open(to, 'wb') as out:
                 out.write(clean_agent_text(fh.read().decode('utf-8')).encode('utf-8'))
             shutil.copystat(osp.join(src, f), to)
-        elif not (store and f.endswith('.py') and store_link(osp.join(src, f), to, store, used)):
+        elif not (store and (f.endswith('.py') and store_link(osp.join(src, f), to, store, used)
+                             or not f.endswith('.py') and osp.getsize(osp.join(src, f)) >= BLOB_MIN and store_blob(osp.join(src, f), to, store, used))):
             shutil.copy2(osp.join(src, f), to)   # the source's time: a pooled slot's unchanged file matches the next run's template
     return dest
 
