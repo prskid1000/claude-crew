@@ -7,7 +7,7 @@ file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L29-433 helpers · L436-1403 json walk · L1406-1444 edits · L1447-1820 commands · L1822-1877 agent id ·
-  L1879-1929 reads · L1931-2498 base tools"""
+  L1879-1929 reads · L1931-2501 base tools"""
 import base64
 import fnmatch
 import glob
