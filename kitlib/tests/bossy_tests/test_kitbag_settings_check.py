@@ -310,7 +310,9 @@ def test_prose_reports_every_over_long_sentence(tmp_path):
     kb = osp.join(SRC, 'kitlib', 'bossy', 'kitbag.py')   # usage errors: rc 2 on stderr, each branch names its gap
     bad = subprocess.run([sys.executable, '-X', 'utf8', kb, 'prose', '--kind', 'bogus', str(md)], capture_output=True, text=True, encoding='utf-8')
     nofile = subprocess.run([sys.executable, '-X', 'utf8', kb, 'prose', '--kind', 'mr-body'], capture_output=True, text=True, encoding='utf-8')
+    typo = subprocess.run([sys.executable, '-X', 'utf8', kb, 'prose', '--kind', 'mr-bdy', str(md)], capture_output=True, text=True, encoding='utf-8')
     assert bad.returncode == 2 and "--kind 'bogus' unknown" in bad.stderr and 'file missing' in nofile.stderr
+    assert typo.returncode == 2 and '(nearest: mr-body)' in typo.stderr and 'nearest' not in bad.stderr
     bc = subprocess.run([sys.executable, '-X', 'utf8', osp.join(SRC, 'kitlib', 'bossy', 'bossy.py'), 'board', 'check', '-Decision', 'continue', '-Ctx', 'k'], capture_output=True, text=True, encoding='utf-8')
     assert bc.returncode == 2 and '-Reason missing' in bc.stderr and '-Ctx' not in bc.stderr.split(':')[-1]
 

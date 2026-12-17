@@ -60,6 +60,47 @@ def test_register_two_ids_one_row(kit_env, monkeypatch):
     assert [r['session'] for r in util.read_json_files(d)] == ['new-id']
 
 
+def test_health_hook_stdin(kit_env, monkeypatch):
+    import sys
+    import threading
+    from bossy.lib import hooks, kit_admin
+
+    class Stop(Exception):
+        pass
+
+    class Pipe:
+        def __init__(self, text, gate=None):
+            self.text, self.gate = text, gate
+
+        def isatty(self):
+            return False
+
+        def read(self):
+            if self.gate:
+                self.gate.wait(10)   # a pipe nobody closes
+            return self.text
+
+    def run_health(pipe):
+        seen = []
+
+        def rec(name, **kw):
+            seen.append(kw.get('hook'))
+            raise Stop   # the rest of health is not under test
+        monkeypatch.setattr(sys, 'stdin', pipe)
+        monkeypatch.setattr(hooks, 'run', rec)
+        monkeypatch.setattr(kit_admin, '_health_kit_lines', lambda kit: [])
+        monkeypatch.setattr(kit_admin, '_HOOK_STDIN_SEC', 0.05)
+        with pytest.raises(Stop):
+            kit_admin.health()
+        return seen
+    gate = threading.Event()
+    try:
+        assert run_health(Pipe('', gate)) == [None]   # never closes: health returns, no hook
+    finally:
+        gate.set()
+    assert run_health(Pipe('{"session_id":"s1"}')) == [{'session_id': 's1'}]
+
+
 def test_kit_of(kit_env, tmp_path):
     from bossy.lib import sessions
     assert sessions.kit_of(str(tmp_path)) == 'this' and sessions.kit_of(kit_env) == 'this'
