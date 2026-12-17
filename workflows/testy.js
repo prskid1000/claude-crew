@@ -401,7 +401,6 @@ function resultsPatch(written, res) {
  }
  for (const k of ['findings', 'setup_changes', 'data_created']) if (!same(res[k] || [], (written && written[k]) || [])) top[k] = res[k] || []
  const p = { ...(Object.keys(set).length ? { set } : {}), ...(add.length ? { add } : {}), ...(Object.keys(top).length ? { top } : {}) }
- // the patch rides in a file: inline it passes the command cap (pokey results patch -File)
  const pf = `${R.runDir}/${res.code}/results-patch.json`
  return Object.keys(p).length ? `Write the line between the markers to ${pf} with the Write tool, byte for byte (one line, no markers):\n<<<PATCH\n${JSON.stringify(p)}\nPATCH>>>\nthen run exactly: ${PY} '${Q}' results patch -RunDir '${R.runDir}' -Code ${res.code} -File '${pf}'` : ''
 }
@@ -413,6 +412,7 @@ function finalPrompt(it, res, written) {
  other than sent: fix that data (step 3) and re-run it until exit 0.
  Then: ${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -ExpectChecks ${res.checks.length} (EXIT=0 = published: report, comments, result rule).
  ${BG_RUN}
+Read with limit, Grep; no poll loop or turn end before finalize's exit. Patch REFUSED: rerun once.
 3. If it errors, fix only data problems in results.json (drop a missing evidence name, suffix a duplicate id, shorten the field a PROSE or prose-check line names: same facts, fewer words) and run it once more. Don't edit pokey.py.
 Return ok=true/false and the script's output.`
 }
@@ -583,7 +583,7 @@ async function runItem(it, idx, L) {
  const pending = res.checks.filter((c) => c.result === 'PENDING').map((c) => c.id), holdLocal = envFixOpen &&!res.checks.some((c) => c.result === 'FAIL' && c.defect !== 'new' && !c.knownBug)
  if (it.skipClose || holdLocal || broken) {
   // verdicts stay on disk for the lead (finalize -Code); held.json tells supervise + workers
-  const why = (broken || (holdLocal ? `local env: checks still NOT_TESTED after ENV-FIX (${envFix ? `${envFix.id || '-'} ${envFix.state}` : 'none raised'}): the coordinator fixes the env + pokey.py retest (never failedTesting)` : 'publish left to the lead (skipClose): the same rows, evidence and gate (AGENTS.md "Routes")')) +
+  const why = (broken || (holdLocal ? `local env: checks still NOT_TESTED after ENV-FIX (${envFix ? `${envFix.id || '-'} ${envFix.state}` : 'none raised'}): the coordinator fixes the env + pokey.py retest (never failedTesting)` : 'publish left to the lead (skipClose)')) +
    res.checks.filter(retryable).map((c) => `; ${c.id} ${c.screen}: ${c.env_fix || c.observed}`).join('').replace(/\s+/g, ' ').slice(0, 900)
   const patch = resultsPatch(written, res)
   await agent(`STEP (checky, role lead): ${patch ? `first ${patch}\nThen ` : ''}run these in Bash, exactly as given, then return ok=true with their output.
@@ -594,7 +594,7 @@ ${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). Exit 1:
   return { code: it.code, summary: line, result: res, eventful: true, envFix, envFixOpen: holdLocal, pending }
  }
  let fin = await agent(finalPrompt(it, res, written), { ...closer('close', pick('close')), agentType: 'checky' })
- if (!(fin && fin.ok)) fin = await agent(finalPrompt(it, res, written), { ...closer('close-retry', { model: MODELS.stepRetry }, {}), agentType: 'checky' })
+ if (!(fin && fin.ok)) fin = await agent(`RELAUNCH: ${PY} ${K0}/kitlib/crafty/crafty.py checkpoint -Agent <your RUN-ID> -Read first.\n${finalPrompt(it, res, written)}`, { ...closer('close-retry', { model: MODELS.stepRetry }, {}), agentType: 'checky' })
  log(line + (fin && fin.ok ? '' : ' [NOT PUBLISHED - the coordinator runs pokey.py finalize for it (pokey L3)]'))
  const eventful = retried || n('FAIL') > 0 || n('NOT_TESTED') > 0 || res.checks.some((c) => /Note audit|not reproduce|inconclusive/.test(`${c.observed || ''} ${c.verify || ''}`)) || !(fin && fin.ok)
  return { code: it.code, summary: line, finalize: fin, eventful, envFix, unpublished: !(fin && fin.ok), result: fin && fin.ok ? undefined : res, pending }

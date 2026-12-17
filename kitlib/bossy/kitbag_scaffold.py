@@ -9,8 +9,8 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L26-77 helpers · L79-248 new · L250-269 shared · L271-390 rename · L392-449 remove · L452-543 bundle · L545-727 refs ·
-  L730-860 port lint (audit S6)
+Sections: L26-77 helpers · L79-248 new · L250-269 shared · L271-390 rename · L392-449 remove · L452-543 bundle · L545-734 refs ·
+  L736-866 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
@@ -725,7 +725,13 @@ def lint_hook(k, problems, flags):
                          for n, ln in ref_legacy(f, read(osp.join(k.dir, f)), rules)]
     problems += port_lint(k.dir)
     problems += amp_lint(k.dir)
+    for rel in bundle_sources(k.dir, getattr(k, 'files', None)):   # node --check passes a top-level name declared twice across the joined sources; the run fails
+        p = osp.join(k.dir, rel)
+        names = TOP_DECL.findall(read(p)) if osp.isfile(p) else []
+        problems += [('WF-DUP-DECL', rel, f'`{n}` declared {names.count(n)}x at top level (let / const / function): rename or drop one') for n in sorted({x for x in names if names.count(x) > 1})]
 
+
+TOP_DECL = re.compile(r'(?m)^(?:export )?(?:let|const|var|(?:async )?function\*?)\s+(\w+)')   # column-0 declarations of a workflow bundle
 
 # ---- port lint (audit S6): the run-time shapes the port left behind and REF-LEGACY cannot see
 NODE_PY = re.compile(r'''(?:['"]node(?:\.exe)?['"]\s*,[^\]\n]*|\bnode\s+(?:-e\s+)?\S*)\.py\b|\bimport\(\s*[^)\n]*\.py['"`]''')   # node running a .py
