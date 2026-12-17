@@ -228,6 +228,16 @@ def test_budget_cloud_row(s2):
     assert _row(bud(tool='claude', model='claude-opus-5-5', role='checky')) == 'claude-1m|967000|400000'
 
 
+def test_budget_local_by_base_url(s2, monkeypatch):
+    """A claude-named model behind the telecode proxy budgets as the local MoE row; a cloud URL stays claude."""
+    bud = kitfn('bossy.lib.budget', 'kit_budget', 'bossy')
+    monkeypatch.setenv('ANTHROPIC_BASE_URL', 'http://localhost:1235')
+    assert _row(bud(tool='claude', model='claude-opus-x', role='devy')) == 'local-moe|200000|160000'
+    assert _row(bud(model='claude-opus-x')) == 'local-moe|200000|160000'
+    monkeypatch.setenv('ANTHROPIC_BASE_URL', 'https://api.anthropic.com')
+    assert _row(bud(tool='claude', model='claude-opus-5-5', role='checky')) == 'claude-1m|967000|400000'
+
+
 def test_budget_served_context(s2, monkeypatch):
     bud = kitfn('bossy.lib.budget', 'kit_budget', 'bossy')
     monkeypatch.setenv('KIT_LOCAL_CTX', '64000')

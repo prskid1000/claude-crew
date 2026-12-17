@@ -7,8 +7,8 @@ Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usag
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
 Sections: L23-138 helpers · L141-428 usage · L431-628 runs · L631-1065 pass · L1068-1368 page · L1371-2016 context ·
-  L2019-2246 context flags · L2249-2399 waste · L2402-2558 split · L2561-2752 budget · L2755-2858 handoffs · L2861-2904 limits ·
-  L2907-3027 workflow config · L3030-3040 dead runs · L3043-3168 reset
+  L2019-2246 context flags · L2249-2399 waste · L2402-2558 split · L2561-2761 budget · L2764-2867 handoffs · L2870-2913 limits ·
+  L2916-3036 workflow config · L3039-3049 dead runs · L3052-3177 reset
 """
 import contextlib, datetime, glob, hashlib, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -2620,9 +2620,16 @@ def instr_cap(window):
     return {'start': int(st), 'cap': int(cap), 'watch': int(max(st, cap * s('watchAt')))}
 
 
+def local_base():
+    """True when this session's API base URL is a local model proxy (budget.localBaseUrls: telecode), whatever ANTHROPIC_MODEL says."""
+    u = str(os.environ.get('ANTHROPIC_BASE_URL') or '').lower()
+    ex = (_example().get('budget') or {}).get('localBaseUrls')
+    return bool(u) and any(str(p).lower() in u for p in _l(config.setting('budget.localBaseUrls', ex)) if p)
+
+
 def tool(model=''):
     """Identify the active agent tool host (`local`, `claude`, `KIT_TOOL`, `claude (CLAUDECODE)`, or `unknown`)."""
-    if re.match(r'^local/', model or '') or os.environ.get('KIT_TOOL') == 'local':
+    if re.match(r'^local/', model or '') or os.environ.get('KIT_TOOL') == 'local' or local_base():
         return 'local'
     if re.match(r'(?i)^(claude|fable|opus|sonnet|haiku)', model or ''):
         return 'claude'
@@ -2696,7 +2703,7 @@ def budget(tool='', model='', window=0, role=''):
         o = config.setting(f'budget.defaults.{n}', None)
         return o if o else ((ex.get('defaults') or {}).get(n) or {})
 
-    tool_ = tool or globals()['tool'](model)
+    tool_ = 'local' if local_base() else (tool or globals()['tool'](model))   # the proxy serves every call of this session
     n, tok, src, mis = 'unknown', 0, '', ''
     env = os.environ.get
     if tool_ == 'claude':
@@ -2720,6 +2727,8 @@ def budget(tool='', model='', window=0, role=''):
         lr = next((x for x in _l(config.setting('budget.models', [])) + _l(ex.get('models')) if isinstance(x, dict) and str(x.get('row')).startswith('local') and x.get('match') and re.search(x['match'], lm) and row(str(x['row']))), None) if lm else None
         if lr:
             n = str(lr['row'])
+        elif local_base() and row('local-moe'):
+            n = 'local-moe'   # a claude-named model behind the proxy: the served MoE's row
         tok = _i(row(n).get('tokens'))
         if window:
             tok, src = window, 'window given'

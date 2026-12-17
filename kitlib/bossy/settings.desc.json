@@ -38,6 +38,7 @@
   "budget.defaults.*": "Field {entry} (tool · tokens, or source note): where that tool's agents compact; higher = later handoff, bigger run caps",
   "budget.estimate": "Expected spend per role or plan unit; summed per planned run, checked against run cap (map)",
   "budget.estimate.*": "Tokens one {entry} is expected to spend; higher = runs refused or split sooner; tuned from real spend (tokens)",
+  "budget.localBaseUrls": "ANTHROPIC_BASE_URL parts that mean a local model proxy (telecode): a session on one budgets as local-moe (list of host:port)",
   "budget.handoffAt": "Share of tool's compaction point at which agent hands off to fresh one; higher = later handoff (ratio 0-1)",
   "budget.instructions.cap": "Most kit-instruction tokens one agent may hold (also capped by share of window); past it = handoff; higher = more (tokens)",
   "budget.instructions.capPct": "Share of design window kit-instruction cap may take; higher = bigger cap on small windows; 0 = off (ratio 0-1)",

@@ -5,7 +5,7 @@ one CONTEXT-CHECK line to the agent's context; the agent decides continue or a f
 (inbox_lines) and, while a pause covers it, the KIT PAUSE line (pause_line), and notes saved since the agent started (notes.inject_live).
 Runs after every tool call: stdlib + _kit.notes (one index read), the settings layers only once a check is due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input. Exit codes: 0 always (a check never blocks a call).
-Sections: L17-64 context · L67-177 events · L180-264 main
+Sections: L17-64 context · L67-177 events · L180-265 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -215,6 +215,7 @@ def check(j, out):
         return
     from kit_config import kit_config, kit_param   # only once a check may be due
     win = float(_cfg_at(kit_config(KIT), 'budget.window') or _cfg_at(ex, 'budget.window') or 0)
+    win = min(win, float(os.environ.get('KIT_LOCAL_CTX') or win))   # a local model: its served context
     first, every = int(kit_param(KIT, 'budget.reviewAt') * win + 0.5), kit_param(KIT, 'budget.reviewEvery')
     if first <= 0 or every <= 0 or ctx < first:
         return
