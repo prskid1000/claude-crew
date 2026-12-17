@@ -102,7 +102,7 @@ const results = await pipeline(
   if (stepOf('steps.dev.ci', a) === 'before-review' && stepOn('steps.dev.ciFixRounds', a, 2) && (c0 = await ciGate(a, r)).length) {
    if (!(await gate('Fix'))) return halt(cf())
    say(a, `${c0.length} failed pipeline(s) before review -> fix round`); const rc = await agent(fixPrompt(a, r, c0), dvo(a, 'fix', 'Fix'))
-   if (!rc) return cf({ stopped: true })
+   if (!rc) return cf({ stopped: stopWhy(a, 'pipeline fix') })
    const f = await fixLoop(a, r, rc, 'Pipeline fix round'); r = f.rep; if (f.held) return cf({ blocked: f.held })
   }
   // steps.dev.localPerson: a person tests the branch before the agent review
@@ -124,7 +124,7 @@ const results = await pipeline(
    say(a, `${blocking.length} blocking finding(s) / failed pipeline(s) -> fix round`)
    const r2 = await agent(fixPrompt(a, r, blocking), dvo(a, 'fix', 'Fix'))
    x = { ...x, findings: [...findings.filter((f) => !mustFix(f)), ...blocking], fixed: !!r2 }
-   if (!r2) return { ...x, stopped: true }
+   if (!r2) return { ...x, stopped: stopWhy(a, 'review fix') }
 
    const loop2 = async (b, r5, n) => { const f = await fixLoop(a, b, r5, n); x = { ...x, report: f.rep }; return f.held }
    let lh = await loop2(r, r2, 'Fix round'); if (lh) return { ...x, fixed: false, blocked: lh }
@@ -144,7 +144,7 @@ const results = await pipeline(
     say(a, `re-review: ${open.length} blocking finding(s) -> one last fix round`)
     const ownB = [...decided].filter(([, v]) => v === 'B').map(([k]) => k)
     const r4 = await agent(fixPrompt(a, x.report, open) + (ownB.length ? `\nThe owner decided these stay: fix them, no dispute: ${ownB.join(', ')}` : ''), dvo(a, 'fix', 'Fix'))
-    if (!r4) return held({ stopped: true })
+    if (!r4) return held({ stopped: stopWhy(a, 're-review fix') })
     open = await settle(r4, open)
     if ((lh = await loop2(x.report, r4, 'Fix round 2'))) return held({ blocked: lh })
    }
@@ -161,7 +161,7 @@ const results = await pipeline(
   if (x && x.report && !x.report.mrs.length && cnt(x.report.noMr)) say(a, `track: no MR yet (${x.report.noMr.join(', ')} is no MR link): tracker task not registered`)
   if (!x || x.error || !x.report || !x.report.mrs.length || (x.resumed && skips(a, 'tracker'))) return x
   const deferred = (x.report.deferred || []).filter((d) => !d.ownerDecided && d.kind !== 'people')
-  const why = x.blocked || (x.budgetStopped ? 'run budget reached: continues in the next run' : '') || (deferred.length ? `deferred items: ${deferred.map((d) => d.id).join(', ')}` : x.stopped ? 'agent stopped' : '')
+  const why = x.blocked || (x.budgetStopped ? 'run budget reached: continues in the next run' : '') || (deferred.length ? `deferred items: ${deferred.map((d) => d.id).join(', ')}` : x.stopped ? String(x.stopped) : '')
   if (why) say(a, `tracker task registered with its promotion HELD (${why}): release with bossy.py track add -Task <id> -HoldPromotion ''`)
   const tr = await runStep((a.tasks ? a.tasks.map((t) => `-Task ${t}`) : ['-Discover']).map((t) => `python -X utf8 ${ORCH} track add ${t} -Mrs '${urls(x.report.mrs, ',')}'${why ? ` -HoldPromotion '${why.replace(/'/g, '').slice(0, 200)}'` : AREA_TASK[a.id] ? ` -HoldPromotion ''` : ''}${DV(a) ? ' -OnMerged closed' : ''}${AREA_TASK[a.id] ? ` -Area ${a.id}` : ''}`).join('; '), `track:${a.id}`, 'Fix', { ok: 'when it exits 0 (a HOLD, KEPT or DONE line: promotion held or following open subtasks, is ok, not a failure; output = that line, so the reason promotion is blocked shows; foreground, timeout 120000, never backgrounded: slower than that, rerun it once)', whole: true })
   if (!tr || !tr.ok) say(a, `WARNING tracker task not registered (${tr ? tr.output : 'agent returned nothing'})`)
