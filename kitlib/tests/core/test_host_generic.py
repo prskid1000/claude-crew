@@ -209,6 +209,11 @@ def test_crafty_scope(scope_env, monkeypatch, check):
     assert SCOPE[check](scope_env)
 
 
+def test_devtools_selftest_passes(kit, tmp_path):   # devtools.py's own offline selftest: a change to it picks this area
+    r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(kit, 'kitlib', 'crafty', 'devtools.py'), 'selftest'], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path), timeout=300)
+    assert r.returncode == 0 and '0 failure(s)' in r.stdout, r.stdout[-600:] + r.stderr[-300:]
+
+
 def test_devtools_scope_word(kit, tmp_path):
     code = (f"import sys, os, datetime; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\n"
             "from _kit import jsonio, paths\n"

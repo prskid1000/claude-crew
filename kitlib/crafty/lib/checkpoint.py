@@ -1,7 +1,7 @@
 """crafty checkpoint: atomic per-step resume-<run>.json + .md checkpoints and WIP snapshot pruning; -Brief writes
 the resume brief (preserving hand-written briefs and writing generated sections to <name>.generated.md).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok · 1 refused (-Brief with uncommitted work) · 2 usage.
-Sections: L20-39 wip · L42-145 verb"""
+Sections: L20-39 wip · L42-146 verb"""
 import contextlib, os, re
 import os.path as osp
 
@@ -62,6 +62,7 @@ def _row_at(v):
 def checkpoint(*, agent='', run='', step='', evidence='', item='', next='', dir='', leases: list = None, read: bool = False, notes='', brief='', no_push: bool = False, level=''):
     machine_level(level, 'artefact')
     if not agent or not (step or read):
+        print(f"checkpoint needs {'-Agent' if not agent else '-Step (or -Read)'}")
         print(f"usage: crafty.py checkpoint -Agent <id> [-Run <run>] -Step <{'|'.join(STEPS)}|<check id>> [-Evidence <sha|iid|url|result>] [-Item <task>] [-Next <step>] [-Dir <wt>] [-Leases <a,b>] [-Notes '<one line>'] [-Brief <handoff path>] | -Agent <id> -Read")
         return 2
     with contextlib.suppress(Exception):   # the inbox never fails the verb

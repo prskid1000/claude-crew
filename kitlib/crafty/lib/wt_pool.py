@@ -2,8 +2,8 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L17-24 git · L27-76 slots · L79-118 worktrees · L121-436 lanes · L439-643 names · L646-715 helpers ·
-  L718-1117 branches · L1120-1150 sweep · L1153-1282 pool · L1285-1650 lease · L1653-1779 release · L1782-2020 sync ·
-  L2023-2136 pool verb · L2139-2371 sweep verb · L2374-2427 progress
+  L718-1117 branches · L1120-1150 sweep · L1153-1282 pool · L1285-1652 lease · L1655-1781 release · L1784-2022 sync ·
+  L2025-2138 pool verb · L2141-2373 sweep verb · L2376-2429 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
@@ -1364,6 +1364,8 @@ def wt_lease(o):
     from crafty.lib import wt as W
     if not o.agent:
         o.agent = str((klog.who() or {}).get('agent') or '')
+    if str(o.branch or '').strip().lower() in ('unknown', 'none', 'null', '-'):   # a placeholder is no branch: the re-lease default or the missing-arg error follows
+        o.branch = ''
     if not (o.repo and o.branch):
         here = o.dir or os.getcwd()
         top = git(here, 'rev-parse', '--show-toplevel').out.strip()

@@ -754,10 +754,10 @@ def finish_lint_gap(tid):
         if n0 > len(r_secret(c)) + len(r_id_comment(c)):
             print(f'[finish] {tid}: hit(s) outside the area {globs} left to their own subtask', file=sys.stderr)
     if mb:   # a merged paired MR's lines are reported, never a refusal: a person may have merged it without the kit's precheck
-        fc = diff_facts(wt, full, head, lint=False)
+        fc = diff_facts(wt, full, mb, lint=False)   # only the merged part (full..mb): mb..head is c's scan, never scanned twice (learny-11: 179 s finish)
         if globs:
             fc['secretHits'] = area_hits(fc.get('secretHits'), globs)
-        old = [x for x in r_secret(fc) if x not in r_secret(c)]
+        old = r_secret(fc)
         if old:
             print(f'[finish] {tid}: {len(old)} SECRET finding(s) in paired MRs already merged (base {mb[:8]}), not blocking: {old[0][1][:200]}', file=sys.stderr)
     bad =[x for x in r_secret(c) + r_id_comment(c) + r_lint(c) if DT.step(code_key(x[0]), DT.CFG) == 'block']

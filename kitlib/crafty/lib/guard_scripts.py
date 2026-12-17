@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-433 helpers · L436-1403 json walk · L1406-1444 edits · L1447-1820 commands · L1822-1877 agent id ·
-  L1879-1929 reads · L1931-2501 base tools"""
+Sections: L29-433 helpers · L436-1403 json walk · L1406-1444 edits · L1447-1824 commands · L1826-1881 agent id ·
+  L1883-1933 reads · L1935-2505 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1729,6 +1729,10 @@ def check_script_faults(a, verb=None):
                         deeper.append(kl)   # skills/<s>/x.py -> kitlib/<s>/x.py (tidy-27: skills/crafty/crafty.py named no hint)
                     where = f"it is at {' or '.join(deeper)}" if deeper else f"{py_up} holds: {', '.join(near)}"
                     return f"kit guard: python script {py_arg} does not exist ({where}): run the real script (script-fault path-missing)."
+                if py_abs and py_up and not os.path.isdir(py_up) and (kb := re.match(r'^(.*/kitlib)/[^/]+/[^/]+\.py$', py_abs.replace('\\', '/'), re.I)) and os.path.isdir(kb[1]):
+                    kl_hit = [f'{kb[1]}/{c}/{_leaf_name(py_f)}' for c in _ls(kb[1], True) if os.path.isfile(os.path.join(kb[1], c, _leaf_name(py_f)))][:3]   # kitlib/devtools/devtools.py -> kitlib/crafty/devtools.py (learny-11: 8 lookups)
+                    if kl_hit:
+                        return f"kit guard: python script {py_arg} does not exist (it is at {' or '.join(kl_hit)}): run the real script (script-fault path-missing)."
                 if py_abs and re.search(r'[\\/]work[\\/](agents|qa-runs)[\\/]', py_abs, re.I) and os.path.isfile(py_abs) and os.path.getsize(py_abs) < 200000:
                     with open(py_abs, encoding='utf-8-sig', errors='replace') as py_fh:
                         py_miss = py_script_miss(py_abs, py_fh.read(), raw, cwd or None, words[words.index(py_arg) + 1:])
