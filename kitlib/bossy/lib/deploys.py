@@ -337,7 +337,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
     from_mrs = [k for m in (from_mrs or []) for k in re.split(r'[,\s]+', str(m)) if k]
     due_h = util.fparam('deploy.inTestDueHours') or 24
     reached = {}   # -Env: MR -> tasks that reached the env branches (deploy compare), kit-recorded or not
-    if env and not from_mrs:
+    if env and not from_mrs and not task:   # -Task names the tasks: no env sweep
         recs = [r for r in log.read_log(['deploy-log'], util.now() - datetime.timedelta(days=days)) if r.get('event') == 'record' and str(r.get('target')) in env]
         cut = util.now() - datetime.timedelta(hours=due_h)
         recent = [r for r in recs if (util.parse_at(r.get('at')) or cut) >= cut]
@@ -423,7 +423,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         for k in task:
             cand.setdefault(k, {'mrs': [], 'name': ''})
     for k in _uniq(mapped):
-        if k not in cand:
+        if k not in cand and (not task or k in task):   # -Task filters -Mrs too
             cand[k] = {'mrs': _ls((track.get(k) or {}).get('mrs')), 'name': ''}
             n_kit += 1
     first = _uniq([k for k in mapped + task if k and k in cand])
