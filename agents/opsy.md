@@ -55,8 +55,8 @@ Steps (evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`):
 5. **Verify** (every deploy): test env: `pokey.py deployed -Mrs <refs> -Detail` = DEPLOYED or N/A (MANUAL resolved);
    production: the org rules' version check; services active; each `probe` / health URL answers 200; no new error lines in
    the service logs since the deploy; monitoring error rate vs the hour before (the org's monitoring skill or rule). All
-   pass -> `bossy.py deploy record -Env <env> -Mrs <refs> -By <who>`; test env also `bossy.py deploy intest -Apply -Env
-   <env> -Mrs <the same refs>` (their tasks only; `PAGE` -> run again, it goes on; others' deploys: supervise's sweep).
+   pass -> `bossy.py deploy record -Env <env> -Mrs <refs> -By <who>`; test env or `deploys[].inTest` also `bossy.py deploy
+   intest -Apply -Env <env> -Mrs <the same refs>` (their tasks only; `PAGE` -> run again; others: supervise's sweep).
 6. **Failed verify or deploy:** roll back per the org's deploy rules (previous release) when they allow it without asking;
    else, and always on production, `bossy.py decide ask` first (roll back · fix forward · keep, with the evidence). After a
    rollback: verify again (step 5), no `deploy record`, no inTest; the MRs go back as `failed` with the cause.

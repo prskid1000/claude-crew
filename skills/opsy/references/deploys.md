@@ -23,6 +23,11 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
      and commits in the printed worktree (no push), then the same command resumes (pushes, opens, merges).
    - `-Commit <sha>` deploys one commit of the source branch (never a hand-pushed pin branch). Never a push to the deploy
      branch (`-Push` there refused, the guard denies it) or a release-job trigger.
+   - One fix onto a deploy branch (a critical env): `deploy pick -Repo <checkout> -To <env> -Mrs <main-line
+     MR refs> -Decision <id> -Agent <you>` cherry-picks each merged MR's squash / merge commits onto the env's branch (no
+     worktree), pushes `<prefix><env>-pick-<iids>`, opens the MR into the deploy branch and merges it on green like `deploy
+     merge -Mrs <pick MR>` (each commit an equal patch of the source line; a conflict: REFUSED, fix through a main-line MR).
+     A re-run resumes the open pick MR. Record and `deploy intest` with the main-line refs.
    - A service restart by hand only through `deploy restart -Env <target>` (busy check re-run on the host right before it;
      NOT RUN: host busy -> `decide ask`), never a bare service restart. ssh rows: `ssh.manager` systemd | docker | pm2 | custom
      restartCmd, `ssh.sudo`, `ssh.key` (else `deploy.ssh.key`: a personal path, kit.personal.local.json); awsStack:
@@ -44,7 +49,8 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
      the predicted clock), additive (add column / table / index) = the p50 edge (runs in parallel).
    - `deploy watch -Env <env> -Started <name | target>=<sha>`: one bounded loop; a gate re-planned on elapsed time (past p90:
      wait for live); a row with a branch and a sha (ssh too) is polled by its pipeline; DONE when its deploy job succeeds and
-     the target holds the sha (green, not live: `NOT LIVE`, watch again). Post-deploy test jobs (e2e) are reported apart
+     the target holds the sha (green, not live: `NOT LIVE`, watch again). Every line names the pipeline and job ids; the
+     job manual or missing: `NO JOB`, it returns (never timed by the whole pipeline). Post-deploy test jobs (e2e) are reported apart
      (`pipeline <state> after the deploy job`), never waited for, never gate verify or record (`crafty.py pipes -Branch`,
      `deploy plan` DEPLOYING, last deploy time: the same).
 3. `bossy.py deploy record -Env <target>[,<target>..] -Mrs <refs> -By <who>`: each a `repos[].deploys` target name (one
@@ -66,7 +72,8 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
 Deploy kinds (`repos[].deploys[].kind`, else from the row keys): ci-job (branch + job), branch-mr, ssh, awsStack, probe,
 tag, manual, laneApk, command (`{ isDeployed, lastDeploy, isRunning, restart, deploy }` command lines: `{sha} {target}
 {branch} {repo} {mr} {service}`). Verbs: pokey lib/deployed.py; a verb a kind lacks = UNKNOWN. Production =
-`deploys[].production`, else `deploy.productionPattern` (no default).
+`deploys[].production`, else `deploy.productionPattern` (no default); a production target moves no task to inTest unless a
+row of it has `deploys[].inTest: true` (a critical env testers check: live there is enough).
 
 ## Full
 Owner 2026-11-27: `deploy <env> full` or "full deployment" (the recorded answer keeps `full`; `decide check` WORD:

@@ -5,7 +5,8 @@ Fixes over the ps1: the MR title comes from the commit subject on every path (th
 shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -ProseOk passes through to wt commit.
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
-Sections: L18-118 helpers · L121-397 merge · L400-502 mr · L505-551 resume"""
+deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
+Sections: L19-135 helpers · L138-420 merge · L423-522 mr · L525-623 pick · L626-672 resume"""
 import datetime, glob, os.path as osp, re, time
 
 from _kit import config, host as khost, jsonio, log, markdown, paths
@@ -118,11 +119,25 @@ def _same_path(a, b):
         return False
 
 
+def _env_slug(rc, env_name, tb):
+    """The deploy branch's env part; one repo, two deploy branches in one env (two UIs): the branch joins it."""
+    two = len([d for d in rc.get('deploys') or [] if d.get('target') == env_name]) > 1
+    return re.sub(r'[^\w]+', '-', env_name + (f'-{tb}' if two else ''))
+
+
+def _tasks_of(refs):
+    tasks = (jsonio.read_tracking() or {}).get('tasks') or {}
+    return sorted(k for k, t in tasks.items() if any(m in refs for m in (t or {}).get('mrs') or []))
+
+
+def _mr_word():
+    mw = config.vocab().get('mrWord')
+    return (mw.get(khost.host_type()) if isinstance(mw, dict) else mw) or 'MR'
+
+
 # ---- merge: tag or trunk, the merge in a worktree
-def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=False, mr=False, mrs: list = None, decision='',
-                 wait_minutes: int = 8, history: int = 300, agent='', prose_ok=''):
-    """Merge feature branch or cherry-pick commit into deploy target branch cleanly (handling MRs and decision pins)."""
-    mrs = config.split_list(mrs or [])
+def _target(repo, to, branch, from_, verb='deploy merge'):
+    """(repos[] row, its deploys[] row of -To, source branch) or an exit code (the refusal printed); deploy merge and deploy pick share it."""
     repos = [r for r in (config.value('repos', []) or []) if isinstance(r, dict)]
     rc = next((r for r in repos if r.get('checkout') and _same_path(r['checkout'], repo)), None)
 
@@ -131,16 +146,16 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
     if not rc:   # -Repo a worktree or another clone: the one repo whose deploys name -To
         cand = [r for r in repos if hit(r)]
         if len(cand) > 1:
-            print(f"deploy merge: -To {to} names deploys of {', '.join(r.get('name', '') for r in cand)}: pass -Repo <that repo's checkout>; nothing merged")
+            print(f"{verb}: -To {to} names deploys of {', '.join(r.get('name', '') for r in cand)}: pass -Repo <that repo's checkout>; nothing merged")
             return 2
         rc = cand[0] if cand else {}
     deps = hit(rc)
     if len(deps) > 1:
-        print(f"deploy merge: -To {to} names {len(deps)} deploys of {rc.get('name')} (branches {', '.join(str(d.get('branch')) for d in deps)}): pass -To {to} -Branch <one of those branches>; nothing merged")
+        print(f"{verb}: -To {to} names {len(deps)} deploys of {rc.get('name')} (branches {', '.join(str(d.get('branch')) for d in deps)}): pass -To {to} -Branch <one of those branches>; nothing merged")
         return 2
     dep = deps[0] if deps else {}
     if dep.get('target') == to and not dep.get('branch') and not dep.get('tag'):
-        print(f'REFUSED deploy merge: deploys[] target {to} has no branch (kit.local.json repos[].deploys[].branch = the branch its CI deploys from); add it or pass -To <branch>; nothing merged')
+        print(f'REFUSED {verb}: deploys[] target {to} has no branch (kit.local.json repos[].deploys[].branch = the branch its CI deploys from); add it or pass -To <branch>; nothing merged')
         return 1
     if not from_:
         f0 = dep.get('from')
@@ -151,17 +166,27 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
             if len(ml) > 1 and tb in ml:
                 from_ = tb
             elif len(ml) > 1:
-                print(f"REFUSED deploy merge: {rc.get('name')} has {len(ml)} main lines ({', '.join(ml)}); set repos[].deploys[].from for -To {to} or pass -From <branch>; nothing merged")
+                print(f"REFUSED {verb}: {rc.get('name')} has {len(ml)} main lines ({', '.join(ml)}); set repos[].deploys[].from for -To {to} or pass -From <branch>; nothing merged")
                 return 1
             from_ = from_ or str(rc.get('target') or '')
         if not from_:
             h = util.git('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD', cwd=repo).out.strip()
             from_ = re.sub(r'^origin/', '', h).strip()
         if not from_:
-            print('REFUSED deploy merge: no source branch (origin/HEAD unknown); pass -From <branch> or set repos[].target; nothing merged')
+            print(f'REFUSED {verb}: no source branch (origin/HEAD unknown); pass -From <branch> or set repos[].target; nothing merged')
             return 1
         print(f'source branch: {from_}')
-    src, pin = f'origin/{from_}', ''
+    return rc, dep, from_
+
+
+def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=False, mr=False, mrs: list = None, decision='',
+                 wait_minutes: int = 8, history: int = 300, agent='', prose_ok='', picks: dict = None):
+    """Merge feature branch or cherry-pick commit into deploy target branch cleanly (handling MRs and decision pins); picks: {pick MR ref: its source MR refs} (deploy pick)."""
+    mrs = config.split_list(mrs or [])
+    t = _target(repo, to, branch, from_)
+    if isinstance(t, int):
+        return t
+    rc, dep, from_ = t
     tb = str(dep.get('branch') or to)
     direct, direct_ha = {}, {}   # -Mrs that target the deploy branch itself (a cherry-pick MR): merged as they are, no deploy MR
     if mr and mrs and not dep.get('tag') and tb != from_:
@@ -215,7 +240,7 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
             return 1
     from crafty.lib import process_gates
     covers = process_gates.deploy_pin_covers if wp else None
-    wo = [m for m in mrs if wp and not covers(wp, m)]
+    wo = [m for m in mrs if wp and not all(covers(wp, s) for s in (picks or {}).get(m) or [m])]   # a pick MR: the word covers its source MRs
     if wp.get('pinned') and not wp.get('commit') and (not pin or not mrs):
         print(f"REFUSED deploy merge: word {decision} is pinned to MRs ({', '.join(wp.get('mrs') or [])}); pass -Mrs and -Commit (the newest commit they need); nothing merged")
         return 1
@@ -249,9 +274,7 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
     bp = str(dep.get('branchPrefix') or config.setting('deploy.branchPrefix', 'deploy/'))
     dmm = str(dep.get('mergeMethod') or config.setting('deploy.mergeMethod', 'merge'))
     dmm_text = 'a merge commit, squash off' if dmm == 'merge' else f'merge method {dmm}'
-    # one repo, two deploy branches in one env (two UIs): the branch joins the slug
-    two = len([d for d in rc.get('deploys') or [] if d.get('target') == env_name]) > 1
-    env_slug = re.sub(r'[^\w]+', '-', env_name + (f'-{to}' if two else ''))
+    env_slug = _env_slug(rc, env_name, to)
     if push:
         print(f'REFUSED deploy merge: -Push would push straight to {to} (a deploy branch). It changes only through a deploy MR; re-run with -Mr (pushes {bp}{env_slug}, opens the MR ({dmm_text}), merges on a green pipeline).')
         return 1
@@ -412,10 +435,7 @@ def _open_mr(c, wt, br, old_head, ahead):
         print(f'push of {br} FAILED (exit {r.code}): no deploy MR; worktree kept: {wt}')
         return 1
     refs = [util.mr_ref(m) for m in c['mrs']]
-    trk = jsonio.read_tracking() or {}
-    tasks = trk.get('tasks') or {}
-    task_ids = sorted(k for k, t in tasks.items() if any(m in refs for m in (t or {}).get('mrs') or []))
-    mw = ((config.vocab().get('mrWord') or {}).get(khost.host_type()) if isinstance(config.vocab().get('mrWord'), dict) else config.vocab().get('mrWord')) or 'MR'
+    task_ids, mw = _tasks_of(refs), _mr_word()
     body = (f"Deploy {mw}: {from_} into {to} (bossy.py deploy merge; {c['dmm_text']}).\n\n- Env: {c['env_name']}\n- {mw}s: {', '.join(refs) or 'none given'}"
             f"\n- Tasks: {', '.join(task_ids) or 'none tracked'}\n- Deploy decision: {c['decision'] or 'none given (deploy.trigger rule)'}"
             f"\n- Commits from {from_}: {ahead}" + (f"\n- Pinned commit: {c['pin']}" if c['pin'] else ''))
@@ -500,6 +520,107 @@ def _merge_on_green(c, iid, url, made, ahead):
     elif not no_ci:
         print(f"Next: python -X utf8 {osp.join(paths.KITLIB, 'crafty', 'crafty.py')} pipes -Repo {rc.get('name')} -Branch {to}{' -Sha ' + msha[:8] if msha else ''} (polls the host up to deploy.pipelineWaitMinutes; JSON done + status; run it in the background)")
     return 0
+
+
+# ---- pick: main-line MRs cherry-picked onto a deploy branch (a critical env), merged through the cherry-pick MR path above
+def _pick_commits(repo, g):
+    """The source-line commits a merged MR landed, oldest first: its squash commit, a merge commit's own side, else diff_refs base..head; [] unknown."""
+    sq, mc = str(g.get('squash_commit_sha') or ''), str(g.get('merge_commit_sha') or '')
+    if sq:
+        return [sq]
+    if mc and len(util.git('rev-list', '--parents', '-n', '1', mc, cwd=repo).out.split()) > 2:
+        return util.git('rev-list', '--reverse', '--no-merges', f'{mc}^1..{mc}', cwd=repo).out.split()
+    base, tip = str((g.get('diff_refs') or {}).get('base_sha') or ''), mc or str(g.get('sha') or '')
+    return util.git('rev-list', '--reverse', '--no-merges', f'{base}..{tip}', cwd=repo).out.split() if base and tip else []
+
+
+def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wait_minutes: int = 8):
+    """deploy pick: main-line MRs cherry-picked onto the env's deploy branch (merge-tree + commit-tree: no worktree), pushed as
+    <prefix><env>-pick-<iids>, the MR into the deploy branch opened (or resumed), then merged by deploy_merge's cherry-pick path."""
+    refs = [util.mr_ref(m) for m in config.split_list(mrs or [])]
+    if not refs:
+        print('usage: deploy pick -Repo <checkout> -To <env> -Mrs <main-line MR refs> [-Branch <row branch>] [-Decision <id> -Agent <you>]')
+        return 2
+    t = _target(repo, to, branch, from_, 'deploy pick')
+    if isinstance(t, int):
+        return t
+    rc, dep, from_ = t
+    tb, env_name = str(dep.get('branch') or to), str(dep.get('target') or to)
+    if dep.get('tag') or tb == from_:
+        print(f"REFUSED deploy pick: -To {to} {'deploys by tag' if dep.get('tag') else 'deploys from ' + from_ + ' itself'}: no deploy branch to pick onto; nothing picked")
+        return 1
+    try:   # fail before any push; deploy_merge checks and uses the word
+        wp = decision_pin(decision) or {}
+    except (ValueError, NotImplementedError) as e:
+        print(f'REFUSED deploy pick: {e}; nothing picked')
+        return 1
+    from crafty.lib import process_gates
+    wo = [m for m in refs if wp and not process_gates.deploy_pin_covers(wp, m)]
+    if wo:
+        print(f"REFUSED deploy pick: word {decision} does not cover {', '.join(wo)}; nothing picked")
+        return 1
+    if not _ok(util.git('fetch', '-q', 'origin', from_, tb, cwd=repo)):
+        print(f'fetch origin {from_} {tb} FAILED (offline or wrong -To): nothing picked')
+        return 1
+    ha, picks, iids = _host_ha(repo, rc), [], []
+    for m in refs:
+        n = re.fullmatch(r'(?:[\w.-]+)?!(\d+)', m)
+        g = (khost.invoke('mr.get', {**ha, 'n': n.group(1)}, no_memo=True) or {}) if n else {}
+        cs = _pick_commits(repo, g) if g.get('state') == 'merged' and str(g.get('target_branch')) == from_ else []
+        off = [c for c in cs if not _ok(util.git('merge-base', '--is-ancestor', c, f'origin/{from_}', cwd=repo))]
+        if not cs or off:
+            why = (f'commit {off[0][:8]} is not on origin/{from_}' if off else f"no MR merged into {from_} ({g.get('state') or 'unreadable'}, into {g.get('target_branch')})"
+                   if g.get('state') != 'merged' or str(g.get('target_branch')) != from_ else 'its landed commits are unknown (no squash or merge commit, no diff_refs)')
+            print(f'REFUSED deploy pick: {m}: {why}; nothing picked')
+            return 1
+        picks += [c for c in cs if c not in picks]
+        iids.append(n.group(1))
+    todo = [c for c in picks if not util.git('cherry', f'origin/{tb}', c, f'{c}^', cwd=repo).out.startswith('-')]   # '-': an equal patch is on the deploy branch
+    if not todo:
+        print(f"nothing to pick: origin/{tb} already has every commit of {', '.join(refs)}")
+        return 0
+    head = _rev(repo, f'origin/{tb}')
+    for c in todo:
+        r = util.git('merge-tree', '--write-tree', '--name-only', '--no-messages', f'--merge-base={c}^', head, c, cwd=repo)
+        tree = (r.out.split() or [''])[0]
+        if not _ok(r) or not tree:
+            print(f"REFUSED deploy pick: {c[:8]} does not apply cleanly on origin/{tb} ({', '.join(r.out.split()[1:6]) or r.err.strip()}): an edited pick deploys only through a main-line MR; nothing pushed")
+            return 1
+        msg = util.git('log', '-1', '--format=%B', c, cwd=repo).out.rstrip() + f'\n\n(cherry picked from commit {c})'
+        head = util.git('commit-tree', tree, '-p', head, '-m', msg, cwd=repo).out.strip()
+        if not head:
+            print(f'REFUSED deploy pick: commit-tree of {c[:8]} failed; nothing pushed')
+            return 1
+    why = _cherry_src(repo, head, f'origin/{from_}', tb)
+    if why:
+        print(f'REFUSED deploy pick: the pick {why}; nothing pushed')
+        return 1
+    bp = str(dep.get('branchPrefix') or config.setting('deploy.branchPrefix', 'deploy/'))
+    br, dmm = f"{bp}{_env_slug(rc, env_name, tb)}-pick-{'-'.join(iids)}", str(dep.get('mergeMethod') or config.setting('deploy.mergeMethod', 'merge'))
+    try:
+        open_ = [x for x in khost.invoke('mr.list', {**ha, 'state': 'opened', 'target_branch': tb, 'per_page': 50}, no_memo=True) or [] if x and str(x.get('source_branch')) == br]
+    except Exception as e:   # noqa: BLE001 (any host failure: nothing done)
+        print(f'deploy pick: open MRs unreadable ({e}): nothing pushed, run it again')
+        return 1
+    if open_:
+        iid = str(open_[0].get('iid'))
+        print(f'pick MR: !{iid} ({br} -> {tb}; resumed: open from an earlier run)')
+    else:
+        old = (util.git('ls-remote', '--heads', 'origin', f'refs/heads/{br}', cwd=repo).out.split() or [''])[0]
+        if not _ok(util.git('push', '-q', f'--force-with-lease=refs/heads/{br}:{old}', 'origin', f'{head}:refs/heads/{br}', cwd=repo)):
+            print(f'push of {br} FAILED: no pick MR')
+            return 1
+        mw = _mr_word()
+        body = (f"Pick {mw}: {', '.join(refs)} cherry-picked from {from_} onto {tb} (bossy.py deploy pick).\n\n- Env: {env_name}\n- Commits: {', '.join(c[:8] for c in todo)}"
+                f"\n- Tasks: {', '.join(_tasks_of(refs)) or 'none tracked'}\n- Deploy decision: {decision or 'none given (deploy.trigger rule)'}")
+        made = khost.invoke('mr.create', {**ha, 'source': br, 'target': tb, 'title': f"chore(deploy): pick {', '.join(refs)} into {tb} ({env_name})", 'body': body, 'method': dmm}) or {}
+        iid = str(made.get('iid') or '')
+        if not iid:
+            print(f'pick MR create FAILED for {br} -> {tb}: open it by hand, then deploy merge -Repo {repo} -To {to} -Mr -Mrs !<its iid>')
+            return 1
+        print(f"pick MR: {made.get('web_url') or '!' + iid} ({br} -> {tb})")
+    ref = f"{rc.get('name') or ''}!{iid}"
+    return deploy_merge(repo=repo, to=to, branch=branch, from_=from_, mr=True, mrs=[ref], decision=decision, wait_minutes=wait_minutes, agent=agent, picks={ref: refs})
 
 
 # ---- resume: an UNRESOLVED merge's worktree, resolved and committed by a devy or a person, handed back (2026-12-02)

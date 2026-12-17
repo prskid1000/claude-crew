@@ -1,13 +1,13 @@
 """deploys: the deploy batch of bossy E5 (lib/deploys.py). Verb `deploy` (bossy.py VERBS):
   deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · request -Mrs <refs> -Run <run> [-Note] [-Json] [-Quiet] · record -Env <t,..>
   [-Mrs] [-By] [-Note] · intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14] (-Env: + MRs that reached the env branches, deploy_compare.py) ·
-  compare -Repo -From -To | -Env [-Since] [-Until] [-Json] (deploy_compare.py) · merge (deploy_merge.py) · run -To t [-Repo] [-Mrs]
+  compare -Repo -From -To | -Env [-Since] [-Until] [-Json] (deploy_compare.py) · merge · pick -Repo -To -Mrs (one fix onto a deploy branch; deploy_merge.py) · run -To t [-Repo] [-Mrs]
   [-Decision -Agent] · schedule / watch (deploy_schedule.py) · restart -Env <t,..> [-Service] [-WaitMinutes 20] [-RecheckSeconds 120] [-Ungated] [-Agent].
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (due tasks by name; LIVE NOT IN TEST ACT); the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L21-306 helpers · L309-686 intest · L689-774 deploy · L777-1196 plan · L1199-1260 run · L1263-1356 restart ·
-  L1359-1807 supervise"""
+Sections: L21-310 helpers · L313-694 intest · L697-789 deploy · L792-1211 plan · L1214-1275 run · L1278-1371 restart ·
+  L1374-1822 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -41,19 +41,23 @@ def _hhmm_s(t):
     return t.astimezone().strftime('%Y-%m-%dT%H:%M:%S') if t else None
 
 
-def no_test_rx(lanes=False):
-    """Get-NoTestRx: targets that are not test envs (deploys[].production, else deploy.productionPattern); lanes: + laneApk."""
+def no_test_rx(lanes=False, intest=False):
+    """Get-NoTestRx: targets that are not test envs (deploys[].production, else deploy.productionPattern); lanes: + laneApk;
+    intest: an intest_targets() production target stays in (deploy intest probes it)."""
     rx = str(config.setting('deploy.productionPattern', '') or '')
-    n = []
-    for r in _repos():
-        for d in _ls(r.get('deploys')):
-            t = d.get('target') if isinstance(d, dict) else None
-            if not t:
-                continue
-            prod = d.get('production') if d.get('production') is not None else bool(rx and re.search(rx, t, re.I))
-            if prod or (lanes and d.get('laneApk')):
-                n.append(re.escape(t))
+    n, rows = [], [d for r in _repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target')]
+    keep = intest_targets() if intest else set()
+    for d in rows:
+        t = d['target']
+        prod = d.get('production') if d.get('production') is not None else bool(rx and re.search(rx, t, re.I))
+        if (prod and t not in keep) or (lanes and d.get('laneApk')):
+            n.append(re.escape(t))
     return f"^({'|'.join(n)})$"
+
+
+def intest_targets():
+    """Targets with deploys[].inTest on a row (e.g. a critical env testers check, production or not): an MR live there is enough for inTest."""
+    return {d['target'] for r in _repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target') and d.get('inTest')}
 
 
 def deploy_targets():
@@ -515,7 +519,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         prog(f'probe round {rnd + 1}: {len(todo)} MR(s)')
         rnd += 1
         cap = int(max(5.0, min(timeout_sec * 1.5 + 5.0, probe_end - time.time())))
-        ch = Child('pokey', ['deployed', '-Mrs', ','.join(todo), '-Lines', '-Exclude', no_test_rx(), '-TimeoutSec', timeout_sec])
+        ch = Child('pokey', ['deployed', '-Mrs', ','.join(todo), '-Lines', '-Exclude', no_test_rx(intest=True), '-TimeoutSec', timeout_sec])
         t1 = time.time()
         fin = ch.wait(cap)
         params.add_elapsed('deploy.deployedTimeoutSec', time.time() - t1, failed=not fin)
@@ -551,7 +555,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
     if rnd > 1:
         out(f"PROBE {len(rows_of)} MR(s) checked in {rnd} round(s){f', {len(why_of)} left: ' + ', '.join(why_of) if why_of else ''}")
     ig_mr = [_c(k) for k in ((jsonio.read_state(paths.kit_path('mr-ignore')) or {}).get('mrs') or {})]
-    lanes_rx = no_test_rx(True)
+    lanes_rx, hot_t = no_test_rx(True), intest_targets()
     from pokey.lib import deployed
     for rd in ready:
         id_, short, mrs = rd['id'], rd['short'], rd['mrs']
@@ -566,6 +570,10 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             if mk in ig_mr and any(r.get('state') == 'NOT-MERGED' and str(r.get('detail')) == 'closed' for r in rows):
                 continue
             ok = [r for r in rows if r.get('state') == 'DEPLOYED' and not re.search(lanes_rx, str(r.get('target') or ''), re.I)]
+            hot = _uniq([str(r.get('target')) for r in rows if r.get('state') == 'DEPLOYED' and r.get('target') in hot_t])
+            if hot:   # live on a deploys[].inTest target (a critical pick): enough, whatever else it feeds
+                live.append(f"{mr} on {'+'.join(hot)}")
+                continue
             missing, matched, need = [], False, []
             rn = mk.split('!')[0].split('/')[-1]
             rp = next((r for r in repos if r.get('name') == rn), {})
@@ -694,7 +702,7 @@ def deploy(action: str = 'plan', *, env: list = None, mrs: list = None, run='', 
            strict: list = None, mode='', started: list = None, finished: list = None, apply=False, quiet=False, task: list = None,
            timeout_sec: int = None, since='', until=''):
     """Trigger or poll deployment (`bossy.py deploy`)."""
-    acts = ('plan', 'request', 'record', 'merge', 'intest', 'restart', 'run', 'schedule', 'watch', 'compare')
+    acts = ('plan', 'request', 'record', 'merge', 'pick', 'intest', 'restart', 'run', 'schedule', 'watch', 'compare')
     if action not in acts:
         cli.stop(f"deploy: unknown action '{action}' ({' | '.join(acts)})")
     envs = _uniq(config.split_list(env or []))
@@ -721,6 +729,13 @@ def deploy(action: str = 'plan', *, env: list = None, mrs: list = None, run='', 
         from bossy.lib.deploy_merge import deploy_merge
         return deploy_merge(repo=repo_s, to=to, branch=branch, from_=from_, commit=commit, check=check, push=push, mr=mr, mrs=mrs or [], decision=decision,
                             wait_minutes=wait_minutes if wait_minutes is not None else 8, history=history, agent=agent, prose_ok=prose_ok)
+    if action == 'pick':
+        if not repo_s or not to:
+            print('usage: deploy pick -Repo <checkout> -To <env> -Mrs <main-line MR refs> [-Branch <row branch>] [-From <branch>] [-Decision <id> -Agent <you>]')
+            return 2
+        from bossy.lib.deploy_merge import deploy_pick
+        return deploy_pick(repo=repo_s, to=to, mrs=mrs_l, branch=branch, from_=from_, decision=decision, agent=agent,
+                           wait_minutes=wait_minutes if wait_minutes is not None else 8)
     if action == 'run':
         if not to:
             print('usage: deploy run -To <target> [-Repo <name>] [-Mrs <refs>] [-Decision <id> -Agent <you>]')
