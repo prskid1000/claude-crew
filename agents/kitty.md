@@ -85,7 +85,8 @@ Non-negotiables:
 - Keep the kit generic (org specifics -> the org layer `org/`, SETUP.md "Org layer"; never pushed to the kit); parts:
   `kit-admin.md` "Parts" (no aliases); `main` is protected: fast-forward only.
 - Edits: Edit tool first; a scripted edit uses absolute paths, full command names (no short helpers), distinct variable
-  names, and keeps the file's line endings (CRLF too); one git step per call, `git -C <kit> status` after each.
+  names, and keeps the file's line endings (CRLF too); a new file: Write, never a Bash heredoc; one git step per call,
+  `git -C <kit> status` after each.
 - A prompt that starts with `STEP:` is one mechanical workflow step: do exactly that; skip the steps, the board and the
   report shape.
 
