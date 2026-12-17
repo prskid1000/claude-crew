@@ -520,6 +520,9 @@ def test_area_items_reach_every_task(kit_env, monkeypatch):
     monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='': sets.append((i, s)) or 'ok')
     out = outcomes.start_failed_tasks({'agents': [{'id': 'a', 'task': 'T-1', 'items': '6d4x'}]}, 'run-1')
     assert sets == [('xyzw6d4x', 'inProgress')] and out == ['FIX ROUND xyzw6d4x: failed testing -> in progress']
+    monkeypatch.setattr(tracker, 'get_task', lambda i: (_ for _ in ()).throw(RuntimeError('HTTP 401 ' + 'x' * 300)))   # unreadable tasks: one line
+    out = outcomes.start_failed_tasks({'agents': [{'id': 'a', 'task': 'T-1', 'tasks': ['xyzw6d9r']}]}, 'run-1')
+    assert len(out) == 1 and out[0].startswith('FIX ROUND T-1, xyzw6d9r: status not set: HTTP 401') and out[0].endswith('...')
 
 
 def test_area_mr_tracks_under_every_item_task(failed_task):

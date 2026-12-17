@@ -93,6 +93,10 @@ def test_json_read_is_sized_at_three_bytes_a_token(tmp_path, monkeypatch):
     with pytest.raises(Denied, match='kitbag.py shape'):   # a JSON names its cheap route: the tree, then a key or range
         guard_client.read_rule({'file_path': str(tmp_path / 'a.json')}, '')
     assert guard_client.read_rule({'file_path': str(tmp_path / 'a.txt')}, '') is None
+    (tmp_path / 'b.txt').write_text('a\n' * 5 + 'y' * 40000 + '\n' + 'a\n' * 30, encoding='utf-8')   # a range holding one 40 KB line: sized whole
+    with pytest.raises(Denied, match='lines 1-36'):
+        guard_client.read_rule({'file_path': str(tmp_path / 'b.txt'), 'limit': 36}, '')
+    assert guard_client.read_rule({'file_path': str(tmp_path / 'b.txt'), 'offset': 7, 'limit': 30}, '') is None
 
 
 def test_sql_rows_times_columns_over_the_big_result_line_is_hinted(monkeypatch):

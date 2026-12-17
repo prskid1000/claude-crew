@@ -9,7 +9,7 @@ planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcom
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1369 rules · L1372-1411 retro due ·
   L1414-2058 learny · L2061-2202 the issue ledger · L2205-2235 collisions · L2238-2330 decisions · L2333-2507 run end ·
-  L2510-3034 decision loops · L3037-3143 params · L3146-3248 ci tasks · L3251-3315 planned · L3318-3363 qa
+  L2510-3037 decision loops · L3040-3146 params · L3149-3251 ci tasks · L3254-3318 planned · L3321-3366 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -2726,8 +2726,8 @@ def test_launch_tasks(a, file='', run_name=''):
     from bossy.lib import sessions
     claims = sessions.task_claims(run_name or _launch_run_name(a)) or {}   # any session's live run: one run per task
     out = [f'TASKS REFUSED {i}: {claims[i]} works on it now: add the work to that run (bossy E8), never launch it twice' for i in ids if claims.get(i)] + out + mode_bad
-    out += [f'NO SPEC {i}: built from the acceptance lines and the owner decisions only (briefy spec write {i}; reviewer and gate then have no S-ids)' for i in ids
-            if not (jsonio.read_state(paths.task_file(i)) or {}).get('specKey')]   # a flag, never a refusal
+    nospec = [i for i in ids if not (jsonio.read_state(paths.task_file(i)) or {}).get('specKey')]   # a flag, never a refusal; one line for all
+    out += [f"NO SPEC {', '.join(nospec)}: built from the acceptance lines and the owner decisions only (briefy spec write <id>; reviewer and gate then have no S-ids)"] if nospec else []
     if not file:
         return out, 0   # launch -Self: launch_task_steps adds the plan gate (read-only, fail closed)
     pg = plan_gate(a, ask=True)   # -Check (the coordinator / briefy): the block the owner reads, the ask, the gate's state
@@ -2769,14 +2769,17 @@ def tracked_ids():
 def start_failed_tasks(a, run_name):
     """A launch starts the fix round of every failedTesting task its areas carry: -> inProgress (owner 2026-12-09)."""
     from _kit import tracker
-    known, out = tracked_ids(), []
+    known, out, bad = tracked_ids(), [], {}
     for t in _uniq([t for g in _list(a.get('agents')) if isinstance(g, dict) for t in agent_tasks(g, known)]):
         try:
             if tracker.status_is(_s((tracker.get_task(t) or {}).get('status')), 'failedTesting'):
                 r = _s(tracker.set_status(t, 'inProgress', f'failed testing, fix round {run_name}'))
                 out.append(f'FIX ROUND {t}: ' + (r[9:] if r.startswith('SKIPPED') else 'failed testing -> in progress'))
         except Exception as ex:
-            out.append(f"FIX ROUND {t}: status not set: {(str(ex).splitlines() or [''])[0]}")
+            bad[t] = (str(ex).splitlines() or [''])[0]
+    if bad:   # one line: 15 item ids the tracker refused printed 15 long API errors (launch -Self, 2026-12-16)
+        first = next(iter(bad.values()))
+        out.append(f"FIX ROUND {', '.join(bad)}: status not set: {first[:200] + '...' if len(first) > 200 else first}")
     return out
 
 
