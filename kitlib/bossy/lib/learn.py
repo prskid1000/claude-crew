@@ -11,7 +11,7 @@ from bossy.lib import util
 
 
 # ---- record: signal lines
-KINDS = 'friction | failure | defect-missed | false-positive | rule-violation | stale-env | flaky | idea | win | observed'   # observed: a person's habit -> the practice store (practice.mine evidence)
+KINDS = 'friction | failure | defect-missed | false-positive | rule-violation | stale-env | flaky | idea | win | cost | observed'   # cost: a token / time waste with its size; observed: a person's habit -> the practice store (practice.mine evidence)
 
 
 def _signals(f):

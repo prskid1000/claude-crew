@@ -228,7 +228,7 @@ def test_ask_notes_land_in_the_rendered_contracts_file(tmp_path):
 def test_ask_gap_names_the_bad_option(tmp_path):
     opts = decisions.choices(['A: waive', 'B: keep the local checks — merge waits for a phone run'], 'A')
     gap = outcomes.ask_gap('decision', 'today: x', 'q?', opts, 'A', '', '', str(tmp_path))
-    assert '(no effect: "A: waive")' in gap and 'B: keep' not in gap
+    assert '"A: waive — <its effect>"' in gap and 'B: keep' not in gap
 
 
 def test_repeat_ask_reuses_the_earlier_record(kit_env, monkeypatch, capsys):

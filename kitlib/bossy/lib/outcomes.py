@@ -1151,8 +1151,8 @@ def ask_gap(kind, context, question, opts, recommend, option_text, diagnostic, d
         miss.append('two or more -Options')
     bad = [o for o in opts if not o.get('description') and len(_s(o.get('label')).split()) < 6]
     if bad:
-        miss.append('each option "<key>: <label> — <its effect on users / business / cost / risk, plain words>" (no effect: '
-                    + '; '.join(f'"{_s(o.get("key")) + ": " if o.get("key") else ""}{_s(o.get("label"))}"' for o in bad) + ')')
+        miss.append('each option "<key>: <label> — <its effect on users / business / cost / risk, plain words>" (a label under 6 words needs its effect: '
+                    + '; '.join(f'"{_s(o.get("key")) + ": " if o.get("key") else ""}{_s(o.get("label"))} — <its effect>"' for o in bad) + ')')
     if not recommend:
         miss.append('-Recommend <key> (the default when the owner is not sure)')
     if miss:
