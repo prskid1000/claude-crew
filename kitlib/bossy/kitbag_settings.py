@@ -9,6 +9,7 @@ settings one", facets and a control per type).
   python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED, SET-NEEDS, SET-FEATURE, SET-DEFAULT, SET-UNIT, NAME-LEGACY, NAME-DUP-HELPER (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
   python -X utf8 kitlib/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--level user|machine|org|project|kit] [--decision <id>] [--why "<text>"]
   python -X utf8 kitlib/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--level user|machine|org|project|kit] [--why "<text>"]
+  python -X utf8 kitlib/bossy/kitbag.py settings unset <key> [--level user|machine|org] [--why "<text>"]   # drop a key no catalog holds (renamed, dead, unknown); a live one: reset
   python -X utf8 kitlib/bossy/kitbag.py settings mode list|show|diff|use|save|delete|interview ...   # work modes (kitbag_modes.py)
   python -X utf8 kitlib/bossy/kitbag.py settings dash --json     # the dashboard's Settings data: rows, facets, controls, the page's edit token, edit statuses
   python -X utf8 kitlib/bossy/kitbag.py settings open           # prints where to edit (the dashboard's URL)
@@ -30,9 +31,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L49-419 catalog · L422-532 audit · L535-659 features · L662-728 naming · L731-886 noread ·
-  L889-1062 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1065-1122 drift · L1125-1283 rows ·
-  L1286-1352 check · L1355-1512 write · L1515-1826 edits
+Sections: L50-420 catalog · L423-538 audit · L541-665 features · L668-734 naming · L737-892 noread ·
+  L895-1068 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1071-1128 drift · L1131-1289 rows ·
+  L1292-1358 check · L1361-1542 write · L1545-1860 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -491,7 +492,7 @@ def code_reads(kit, files=None):
 def settings_check(kit=None, files=None):
     """[(code, where, what)]: SET-LAYER a file besides the three resolvers opens kit.local.json to read settings (org / user values
     are lost there; a writer or a path print says `layer-ok: <why>` on the line); SET-MISSPELT a layer file's key within 2 edits of a
-    known one; SET-UNDECLARED code reads a key no catalog, sample or configuration.md row names (counted against _facets.undeclared); SET-RENAMED
+    known one, or one no catalog, doc or kit / org code names; SET-UNDECLARED code reads a key no catalog, sample or configuration.md row names (counted against _facets.undeclared); SET-RENAMED
     a layer sets a merged key's old name; SET-NEEDS a value without its partner (NEEDS); SET-FEATURE FEATURES.md vs the switches; SET-NOREAD a catalog key no code reads (key_readers; a desc line with `judgement: <why>` is exempt)."""
     kit = kit or KIT_DIR
     cat, names = known_keys(kit)
@@ -504,16 +505,21 @@ def settings_check(kit=None, files=None):
                 out.append(('SET-LAYER', f'{f}:{ln}', 'reads kit.local.json itself: org and user layer values are ignored here -> the merged config '
                             '(_kit.config.setting, kit_config.py kitConfig, kitbag.py resolve_config(config_layers(kit))); a writer: `layer-ok: <why>` on the line'))
     code = '\n'.join(read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.py', '.js')) and not f.startswith('kitlib/tests/'))
+    od = org_dir(kit)   # org skills read org keys (monitoring.*): their code counts as a reader
+    code += '\n'.join(read(osp.join(od, f)) for f in (tracked(od) if osp.isdir(osp.join(od, '.git')) else []) if f.endswith(('.py', '.js')))
     ren = renamed_keys(kit)
     from _kit import steps
     step_alias = steps.renames(kit)
     for layer, vals in config_layers(kit):
         for p in key_paths({k: v for k, v in vals.items() if not k.startswith('_')}):
-            if p in ren and layer != 'org' and p not in step_alias:   # the org layer keeps an old name while teammates' kits read it; a step leaf reads its old name (alias): migrate moves it, no lint stop
+            if p in ren and cfg_at(vals, ren[p]) is not None:   # both names in one layer: the old one is dead weight on every layer
+                out.append(('SET-RENAMED', f'{layer} layer {p}', f'renamed to {ren[p]}, which this layer also sets: kitbag.py settings unset {p} --level {layer}'))
+            elif p in ren and layer != 'org' and p not in step_alias:   # the org layer keeps an old name while teammates' kits read it; a step leaf reads its old name (alias): migrate moves it, no lint stop
                 out.append(('SET-RENAMED', f'{layer} layer {p}', f'renamed to {ren[p]}: kitbag.py migrate moves a machine / user value (org: edit org/kit.org.json)'))
             near = None if '._' in p or p in ren else unknown_key(p, kit, names, code)
-            if near:
-                out.append(('SET-MISSPELT', f'{layer} layer {p}', f'not a setting, nearest: {near} -> rename it (kitbag.py settings explain {near})'))
+            if near or (near == '' and ('.' not in p or is_known(p.rsplit('.', 1)[0], names))):   # '': nothing names or reads it (under an undocumented map read whole: an entry)
+                out.append(('SET-MISSPELT', f'{layer} layer {p}', f'not a setting, nearest: {near} -> rename it (kitbag.py settings explain {near})' if near else
+                            f'not a setting and no kit or org code reads it -> kitbag.py settings unset {p} --level {layer}, or document its reader'))
     user = lambda k: any(k == m or k.startswith(m + '.') for m in USER_MAPS)   # strict: a catalog key, its section, a map entry
     und = {k: w for k, w in code_reads(kit, files).items() if not (k in cat or user(k) or map_entry(k, cat) or any(c.startswith(k + '.') for c in cat))}
     base = facet_rules(kit).get('undeclared')
@@ -1512,6 +1518,30 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
     return 0, msg + (f'; {shadow} ({osp.basename(layer_file(shadow))}) still sets it and wins' if shadow and not (kind or repo) else '') + (f'; {note}' if note else ''), old
 
 
+def unset_setting(key, layer=None, why='', via='cli'):
+    """Drop a key that is no live setting (a renamed old name, a dead or unknown key) from one layer; a live one: reset (validated)."""
+    cat = catalog()
+    if key in cat or (map_entry(key, cat) and unknown_key(key) is None):   # a map entry no sample or code names (a renamed unit) is dead
+        return 1, f'{key}: a live setting: kitbag.py settings reset {key} (validated)', None
+    held = [n for n in ('org', 'user', 'machine') if cfg_at(raw_layer(n), key) is not None]
+    layer = layer or (held[0] if len(held) == 1 else '')
+    if not layer:
+        return (2, f'{key}: set in {", ".join(held)}: name one with --level', None) if held else (0, f'{key}: set in no layer', None)
+    if layer not in ('org', 'user', 'machine'):
+        return 2, f'--level {layer}: unset takes user | machine | org', None
+    if layer not in held:
+        return 0, f'{key}: not set in {layer}', None
+    bad = org_ready() if layer == 'org' else ''
+    if not bad and layer == 'org' and git(org_dir(KIT_DIR), 'pull', '-q', '--ff-only', timeout=90)[0]:   # param-ok: hang bound
+        bad = 'org layer: git pull --ff-only failed in the org repo (behind or diverged): sync it first'
+    if bad:
+        return 1, bad, None
+    old = write_key(layer_file(layer), key, None, remove=True, backup=layer not in SHARED_LEVELS)
+    kitlog('params-changes', 'change', {'key': key, 'ctx': layer, 'from': old, 'to': None, 'why': why or 'unset: no live setting', 'who': os.environ.get('KIT_AGENT') or via, 'via': via})
+    note = org_push(key) if layer == 'org' else ''
+    return (1 if note.startswith('org commit failed') else 0), f'{key}: removed from {osp.basename(layer_file(layer))}' + (f'; {note}' if note else ''), old
+
+
 # ---- edits: the dashboard edits; the page embeds an HMAC token; a save POSTs a signed doc to the local server
 def _edit_secret():
     """The per-machine signing key (.state, never in a page); made on first use."""
@@ -1806,6 +1836,10 @@ def cmd_settings(argv):
     if verb in ('set', 'reset') and pos and (verb == 'reset' or len(pos) > 1):
         rc, msg, _ = set_setting(pos[0], None if verb == 'reset' else loads_or_text(pos[1]), opt('--kind'), repos[0] if repos else None, opt('--level'),
                                  opt('--decision', ''), opt('--why', ''), 'cli', verb == 'reset')   # ui = the panel's own click only
+        print(msg, file=sys.stderr if rc else sys.stdout)
+        return rc
+    if verb == 'unset' and pos:
+        rc, msg, _ = unset_setting(pos[0], opt('--level'), opt('--why', ''))
         print(msg, file=sys.stderr if rc else sys.stdout)
         return rc
     if verb == 'mode':   # work modes: kitbag_modes.py

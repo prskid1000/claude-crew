@@ -54,7 +54,8 @@ def lint(module_kit):
     os.makedirs(osp.join(module_kit, 'skills', 'extra'), exist_ok=True)
     with open(osp.join(module_kit, 'skills', 'extra', 'bad.py'), 'w', encoding='utf-8') as fh:
         fh.write(BAD)
-    set_json(layer(module_kit, 'machine'), {'gitHost': 'git.test', 'pool': {'sise': 3}, 'supervise': {'ramActPct': 85}})
+    set_json(layer(module_kit, 'machine'), {'gitHost': 'git.test', 'pool': {'sise': 3, 'qqzzxw': 1}, 'supervise': {'ramActPct': 85},
+                                            'steps': {'buildy': {'spec': 'by-size'}, 'dev': {'spec': 'by-size'}}})
     reg = osp.join(module_kit, 'kitlib', 'bossy', 'steps.registry.json')   # the test kit holds few readers
     with open(reg, encoding='utf-8') as fh:
         t = fh.read()
@@ -73,8 +74,29 @@ def test_set_layer(lint):
 
 
 def test_set_misspelt(lint):
-    ms = [p for p in lint[1]['problems'] if p['code'] == 'SET-MISSPELT']
-    assert len(ms) == 1 and ms[0]['where'] == 'machine layer pool.sise' and re.search(r'nearest: pool\.size', ms[0]['problem'])
+    ms = {p['where']: p['problem'] for p in lint[1]['problems'] if p['code'] == 'SET-MISSPELT'}
+    assert re.search(r'nearest: pool\.size', ms.pop('machine layer pool.sise'))
+    assert 'settings unset pool.qqzzxw --level machine' in ms.pop('machine layer pool.qqzzxw') and not ms, ms   # nothing names or reads it
+
+
+def test_set_renamed_both_names(lint):
+    rn = [p['where'] for p in lint[1]['problems'] if p['code'] == 'SET-RENAMED' and 'also sets' in p['problem']]
+    assert rn == ['machine layer steps.buildy.spec'], rn
+
+
+def test_settings_unset(monkeypatch, tmp_path):
+    """unset drops a key no catalog holds; a live setting is refused (reset validates it)."""
+    kit_import_path('bossy')
+    import kitbag
+    s = kitbag.plugin('settings')
+    f = tmp_path / 'kit.local.json'
+    f.write_text(json.dumps({'pool': {'qqzzxw': 1, 'size': 2}}), encoding='utf-8')
+    monkeypatch.setattr(s, 'layer_file', lambda n, kit=None: str(f) if n == 'machine' else str(tmp_path / f'{n}.json'))
+    monkeypatch.setattr(s, 'catalog', lambda kit=None: {'pool.size': {}})
+    monkeypatch.setattr(s, 'kitlog', lambda *a, **k: None)
+    rc, msg, old = s.unset_setting('pool.qqzzxw')
+    assert (rc, old) == (0, 1) and json.loads(f.read_text(encoding='utf-8')) == {'pool': {'size': 2}}, msg
+    assert s.unset_setting('pool.size')[0] == 1
 
 
 def test_set_undeclared(lint):

@@ -13,7 +13,7 @@ Every kit switch, behaviour and adapter choice, by area.
 `kitbag.py` = `python -X utf8 <kit>/kitlib/bossy/kitbag.py`.
 - **View:** `kitbag.py settings explain <key>` (each layer's value, the winner); `settings list --q "<words>"`.
 - **Set:** `kitbag.py settings set <key> <value> [--level user|machine|org|project] [--repo <r>] [--decision <id>]`;
-  `settings reset <key>`; or the dashboard.
+  `settings reset <key>`; a renamed or dead key (settings check): `settings unset <key> [--level <l>]`; or the dashboard.
 - **Layers** (later wins): kit default < org (`kit.org.json`, SETUP.md "Org layer") < user (`kit.personal.local.json`) < machine
   (`kit.local.json`) < `steps.byKind.<kind>` < `steps.byRepo.<repo>` < run args. An org `_locks` key holds.
 - **Layer column**: `org` = the team's (org repo); `user` = yours; `machine` = this computer.
