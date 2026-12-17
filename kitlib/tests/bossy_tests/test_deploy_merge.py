@@ -394,6 +394,10 @@ def test_cherry_pick_mr_on_the_deploy_branch_merges_as_is(kit_env, monkeypatch, 
     monkeypatch.setattr(dm, 'decision_pin', lambda i: {'pinned': True, 'mrs': ['java!9']})
     st['cherry']['origin/main'] = '+ h1'   # no equal patch (a forged trailer proves nothing): refused
     assert go() == 1 and st['merged'] == ['h1'] and 'no equal patch' in capsys.readouterr().out
+    cfg['repos'][0]['deploys'][0]['branch'] = 'deploy-prod'   # no -Commit, no -Mrs: the source line's head merges
+    monkeypatch.setattr(dm, 'decision_pin', lambda i: {})
+    monkeypatch.setattr(dm, '_branch', lambda c: 7 if (c['src'], c['pin']) == ('origin/main', '') else 1)
+    assert dm.deploy_merge(repo='/repo', to='prod', from_='main', decision='d') == 7
 
 
 def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, tmp_path):

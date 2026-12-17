@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-146 helpers · L149-431 merge · L434-533 mr · L536-640 pick · L643-689 resume"""
+Sections: L19-146 helpers · L149-432 merge · L435-534 mr · L537-641 pick · L644-690 resume"""
 import datetime, glob, os.path as osp, re, time
 
 from _kit import config, host as khost, jsonio, log, markdown, paths
@@ -198,6 +198,7 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
     if isinstance(t, int):
         return t
     rc, dep, from_ = t
+    src, pin = f'origin/{from_}', ''   # no -Commit: the source line's head (lost in the _target split)
     tb = str(dep.get('branch') or to)
     direct, direct_ha = {}, {}   # -Mrs that target the deploy branch itself (a cherry-pick MR): merged as they are, no deploy MR
     if mr and mrs and not dep.get('tag') and tb != from_:
