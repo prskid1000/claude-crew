@@ -3,7 +3,7 @@ Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
 state: {main_skip, java_inc}}.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN).
-Sections: L15-154 poms · L157-214 reactor · L217-316 engine · L319-607 java incremental
+Sections: L15-154 poms · L157-214 reactor · L217-316 engine · L319-622 java incremental
 """
 import contextlib, datetime as dt, fnmatch, hashlib, importlib, os, re
 import os.path as osp
@@ -485,6 +485,20 @@ def _touch(wt, fs):
 BUILD_IN_RX = re.compile(r'(^|/)(pom\.xml|lombok\.config|\.mvn/.+|src/main/(?!resources/|java/).+)$')   # a change compiles the module clean
 
 
+def java_inc_record_sums(wt, dirty):
+    """A good build's record `sums`: blob hash (or '-' when deleted) of its uncommitted sources and of every uncommitted build input
+    in the repo (root pom, .mvn too), so the next plan counts only a real change (crafty check and envy lane builds both)."""
+    g = lambda *a: run_exe('git', ['-C', wt, '-c', 'core.quotepath=off', *a]).out.splitlines()
+    ins = [x for x in dict.fromkeys(g('diff', '--name-only', 'HEAD') + g('ls-files', '--others', '--exclude-standard')) if BUILD_IN_RX.search(x)]
+    every = list(dict.fromkeys(list(dirty) + ins))
+    live = [x for x in every if osp.exists(osp.join(wt, x))]
+    sums = {x: '-' for x in every if x not in live}
+    hs = g('hash-object', '--no-filters', '--', *live) if live else []
+    if len(hs) == len(live):
+        sums.update(zip(live, hs))
+    return sums
+
+
 def java_inc_plan(wt, d, cmd, o, rec, deps, with_tests=False):
     """Get-KitJavaIncPlan: {mode incremental | verify | full, cmd, base, why, head, n, touched, ...} of module d in worktree wt."""
     rec = rec or {}
@@ -533,6 +547,7 @@ def java_inc_plan(wt, d, cmd, o, rec, deps, with_tests=False):
             continue
         if how != 'D' or (sums or {}).get(f) != '-':   # deleted before the last good build too: no change
             (gone if how == 'D' else java).append(f)
+    ins += [x for x in (sums or {}) if BUILD_IN_RX.search(x) and x not in ins and feeds(x)]   # used uncommitted, now reverted or restored
     if ins:   # an uncommitted input the last good build already used is no change (it was a full build on every check, 12-17)
         here_in = [x for x in ins if osp.exists(osp.join(wt, x))]
         now_h = dict(zip(here_in, _git_lines(wt, 'hash-object', '--no-filters', '--', *here_in) if here_in and sums else []))

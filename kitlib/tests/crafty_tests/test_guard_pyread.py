@@ -413,11 +413,11 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     real = tmp_path / '.claude' / '.claude'
     real.mkdir(parents=True)   # a doubled folder that exists is no typo
     assert 'doubles .claude' not in (gs.check_base_tools({'raw': f'python -X utf8 {real.as_posix()}/x.py', 'rw': '', 'hook': hook}) or '')
-    lg = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': hook}) for c in ('git log', 'git log -n 5 --oneline', 'git log --oneline | head -20', 'git log -3')]   # a count or a cap passes
+    lg = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': hook}) for c in ('git log', 'git log -n 5 --oneline', 'git log --oneline | head -20', 'git log -3', 'git -C r log --oneline a..b')]   # a count or a cap passes
     assert 'base-tool bigout' in (lg[0] or '') and not any(lg[1:])
     gd = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': hook}) for c in (
         'git -C r diff origin/main...HEAD', 'git show abc:src/a.ts', 'git diff --stat origin/main...HEAD', 'git diff x -- a.py', 'git diff x | head -50')]
-    assert 'git -C r diff --stat origin/main...HEAD, then' in str(gd[0]) and "git grep -n '<pattern>' abc -- src/a.ts" in str(gd[1]) and not any(gd[2:])   # a hint, never a deny
+    assert 'git -C r diff --stat origin/main...HEAD, then' in gd[0]['note'] and "git grep -n '<pattern>' abc -- src/a.ts" in gd[1]['note'] and not any(gd[2:])   # a hint, never a deny
     for c in (['init', '-q', '-b', 'rel/next-support'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x']):
         subprocess.run(['git', '-C', d, *c], check=True)
     assert gs.rev_miss(['rev-parse', '--short', 'rel/next-s'], d, False) == ('rel/next-s', d, ['rel/next-support'])

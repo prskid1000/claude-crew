@@ -86,6 +86,11 @@ def test_env_reach_and_intest(repo, monkeypatch, capsys):
     deploys.mark_in_test(env=['stage'], task=['zz9'], budget_sec=1)   # -Task filters: no env sweep
     o = capsys.readouterr().out
     assert 'REACH' not in o and 'abc' not in o
+    with monkeypatch.context() as mp:
+        mp.setattr(deploys.jsonio, 'read_tracking', lambda *a, **k: {'tasks': {'abc': {'mrs': ['w!5']}}})
+        deploys.mark_in_test(from_mrs=['w!5'], task=['zz9'], budget_sec=1)   # -Task filters -Mrs too
+    o = capsys.readouterr().out
+    assert 'MAP   w!5 -> abc' in o and 'abc' not in o.split('MAP', 1)[-1].split('\n', 1)[-1]
     monkeypatch.setattr(deploys.tracker, 'me', lambda: 'u1')   # tracker.mineOnly does not apply: a reached task of someone else's is checked and moved
     monkeypatch.setattr(deploys.tracker, 'mine_only', lambda: True)
     monkeypatch.setattr(deploys.tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': 'promoted', 'assignees': []})

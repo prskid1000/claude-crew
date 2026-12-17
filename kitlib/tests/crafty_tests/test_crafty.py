@@ -707,9 +707,16 @@ def test_java_inc_plan_an_input_the_last_build_used_is_no_change(tmp_path):
     head = subprocess.run(['git', '-C', w, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
     pb = subprocess.run(['git', '-C', w, 'hash-object', 'src/main/proto/x.proto'], capture_output=True, text=True).stdout.strip()
     o = {'fullEvery': 9, 'alwaysWith': '', 'maxFiles': 99}
-    plan = lambda sums: ct.java_inc_plan(w, w, 'mvn test', o, {'sha': head, 'sums': sums}, '')
+    def plan(sums):   # each from a good last build: classes there, no pending full run
+        open(osp.join(w, 'target/classes/A.class'), 'w').write('')
+        if osp.exists(osp.join(w, 'target/javainc-full.pending')):
+            os.remove(osp.join(w, 'target/javainc-full.pending'))
+        return ct.java_inc_plan(w, w, 'mvn test', o, {'sha': head, 'sums': sums}, '')
     assert plan({'src/main/proto/x.proto': pb, 'src/main/java/B.java': '-'})['mode'] == 'incremental'
     assert plan({'src/main/java/B.java': '-'})['why'] == 'build input changed: src/main/proto/x.proto'
+    assert plan({'src/main/proto/x.proto': pb})['why'] == '1 deleted source(s)'   # deleted since the last build: a change
+    subprocess.run(['git', '-C', w, 'checkout', '-q', '--', 'src/main/proto/x.proto'], check=True)   # used edited, now reverted
+    assert plan({'src/main/proto/x.proto': pb, 'src/main/java/B.java': '-'})['why'] == 'build input changed: src/main/proto/x.proto'
 
 
 def test_reactor_between_keeps_a_changed_module_whatever_its_slashes():

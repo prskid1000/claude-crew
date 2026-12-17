@@ -2,8 +2,8 @@
 Per-run state lives in the check context `ck` (crafty.lib.container_tests): ck['state'] = {src_key, main_skip, java_inc}, ck['cmd'] =
 the command the step runs, ck['step'] = the step name ($s); the check's shared variables.
 Usage: import from crafty.lib.check / gate (no CLI). Exit codes: none (library); exit_ci_runs raises SystemExit(0).
-Sections: L15-45 check builds · L48-130 check stamps · L133-209 main skip · L212-300 java incremental · L303-319 ci runs ·
-  L322-367 run digest
+Sections: L15-45 check builds · L48-130 check stamps · L133-209 main skip · L212-295 java incremental · L298-314 ci runs ·
+  L317-362 run digest
 """
 import contextlib, json, os, os.path as osp, re
 
@@ -290,12 +290,7 @@ def save_java_inc(p, rc, log, good):
     a = _git(p['wt'], '-c', 'core.quotepath=off', 'diff', '--name-only', 'HEAD', '--', *roots)[1].splitlines()
     b = _git(p['wt'], '-c', 'core.quotepath=off', 'ls-files', '--others', '--exclude-standard', '--', *roots)[1].splitlines()
     dirty = list(dict.fromkeys(x for x in a + b if x.endswith('.java')))
-    ins = [x for x in dict.fromkeys(a + b) if ct.BUILD_IN_RX.search(x)]   # uncommitted build inputs this build used: no clean compile again
-    live, sums = [x for x in dirty + ins if osp.exists(osp.join(p['wt'], x))], {x: '-' for x in dirty + ins if not osp.exists(osp.join(p['wt'], x))}
-    if live:
-        hs = _git(p['wt'], 'hash-object', '--no-filters', '--', *live)[1].split()
-        if len(hs) == len(live):
-            sums.update(zip(live, hs))
+    sums = ct.java_inc_record_sums(p['wt'], dirty)
     write_atomic(p['file'], json.dumps({'sha': p.get('head'), 'n': int(p.get('n') or 0) + 1 if p.get('mode') == 'incremental' else 0, 'at': paths.kit_stamp(),
                                         'dirty': dirty, 'sums': sums, 'deps': p.get('deps')}, indent=2))
 

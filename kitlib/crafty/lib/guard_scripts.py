@@ -2504,7 +2504,7 @@ def check_base_tools(a, verb=None):
                 while gi < len(av) and av[gi].startswith('-'):
                     gi += 2 if re.match(r'^-[Cc]$', av[gi]) else 1
                 gv, pre = av[gi:], ' '.join(['git'] + av[:gi])
-                if gv[:1] == ['log'] and not re.search(r'(^|\s)(-n\s*\d+|-\d+|--max-count\b|--since\b|--after\b|-L\b|--count\b)|--format=%H\s*$', p['text']):
+                if gv[:1] == ['log'] and not re.search(r'(^|\s)(-n\s*\d+|-\d+|--max-count\b|--since\b|--after\b|-L\b|--count\b|\S\.\.\S)|--format=%H\s*$', p['text']):   # a range is bounded
                     say('bigout', 'git log with no count prints the whole history (git results over the big-result line in 32 agents)', 'a count', f'{pre} log -n 20 --oneline [-- <path>]')
                 elif gv[:1] in (['diff'], ['show']) and not [x for x in gv if re.match(r'^(--(stat|shortstat|numstat|name-only|name-status|dirstat|summary|no-patch|quiet|exit-code|check)\b|-s$)', x)]:
                     big_git = big_git_hint(pre, gv)
