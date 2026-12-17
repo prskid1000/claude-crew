@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-573 context · L576-671 idle
+Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-581 context · L584-679 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -359,7 +359,7 @@ def image_rule(f, who, again=False):
                 if who:
                     seen_lines(who, '.txt', vk, vk)
                 REWRITE['file_path'] = view   # runs as the smaller copy: a deny cost 51 retries in 2 h (bossy audit 2026-12-14)
-                return f'kit guard: read the smaller copy {view} (browser.viewScale, ~40% fewer image tokens); the full image (small text): the same Read with limit: 1'
+                return f'kit guard: ran as the smaller copy {view} (browser.viewScale, ~40% fewer image tokens); the full image (small text): the same Read with limit: 1'
         except OSError:
             pass
     key = f'{rf}|{int(mt + 0.5)}'
@@ -388,9 +388,10 @@ def _js(n):
     return str(int(n)) if isinstance(n, float) and n.is_integer() else str(n)
 
 
-def _scan_range(f, size, frm, upto):
-    """A range's own lines and bytes, long lines in full (Read returns them whole: a 41-line range of 35 KB cost 8.9k tokens); past KIT_GUARD_SCAN_MB scanned: sized by the mean line seen."""
-    n, by, lb, lines, seen, done = 1, 0, 0, 0, 0, False
+def _scan_range(f, size, frm, upto, cap=0):
+    """(lines, bytes, fit, big) of a range, long lines in full (Read returns them whole: a 41-line range of 35 KB cost 8.9k tokens); fit: its
+    leading lines within cap bytes, big: the first line alone over it (0 none); past KIT_GUARD_SCAN_MB scanned: sized by the mean line seen, fit None."""
+    n, by, lb, lines, seen, done, fit, big = 1, 0, 0, 0, 0, False, 0, 0
     scan_max = (float(os.environ.get('KIT_GUARD_SCAN_MB') or 0) or 64) * 1024 * 1024
     with open(f, 'rb') as h:
         while not done and seen < scan_max:
@@ -406,6 +407,10 @@ def _scan_range(f, size, frm, upto):
                     if j >= 0:
                         lines += 1
                         by += lb
+                        if cap and not big and lb + 8 > cap:
+                            big = n
+                        if cap and fit == lines - 1 and by + 8 * lines <= cap:
+                            fit = lines
                         lb = 0
                 if j < 0:
                     break
@@ -417,8 +422,8 @@ def _scan_range(f, size, frm, upto):
             seen += len(buf)
     if not done and seen < size:
         lines = upto - frm
-        by, lb = round(lines * seen / n), 0
-    return lines, by + lb
+        by, lb, fit = round(lines * seen / n), 0, None
+    return lines, by + lb, fit, big
 
 
 def read_rule(ti, who=''):
@@ -434,7 +439,10 @@ def read_rule(ti, who=''):
     if not f or ti.get('pages') or re.search(r'(?i)\.(png|jpe?g|gif|webp|bmp|ico|svg|pdf|ipynb)$', f):
         return None
     max_l, max_kb, max_t = param('guard.readMaxLines'), param('guard.readMaxKB'), param('usage.context.bigResultTokens')
-    kb = lines = nbytes = 0
+    kb = lines = nbytes = big = 0
+    fit_n = None
+    bpt = 3 if f.lower().endswith('.json') else 4   # JSON tokenizes at ~3 bytes a token (a 22 KB spec.json Read cost 8.3k tokens)
+    cap_b = min(max_t * bpt if max_t else 1e12, max_kb * 1024 if max_kb else 1e12)
     ranged = ti.get('offset') is not None or ti.get('limit') is not None
     try:
         frm = max(1, int(float(ti.get('offset') or 1)))
@@ -464,16 +472,16 @@ def read_rule(ti, who=''):
                 with open(f, 'rb') as h:
                     lines = h.read().count(b'\n')
         else:
-            lines, nbytes = _scan_range(f, st.st_size, frm, upto)
+            lines, nbytes, fit_n, big = _scan_range(f, st.st_size, frm, upto, int(cap_b))
             kb = int(nbytes / 1024 + 0.5)
     except OSError:
         return None
-    bpt = 3 if f.lower().endswith('.json') else 4   # JSON tokenizes at ~3 bytes a token (a 22 KB spec.json Read cost 8.3k tokens)
     tok = int((nbytes + 8 * lines) / bpt + 0.5)   # lib/usage.py's sizing: text + a line-number prefix per line, / bytes per token
-    fit = int(min(max_l or 1e9, (min(max_t * bpt if max_t else 1e12, max_kb * 1024 if max_kb else 1e12)) // (nbytes / lines + 8))) if ranged and lines and nbytes else 0
+    fit = int(min(max_l or 1e9, cap_b // (nbytes / lines + 8) if fit_n is None else fit_n)) if ranged and lines and nbytes else 0
     if (max_l and lines > max_l) or (max_kb and kb > max_kb) or (max_t and tok > max_t):
         rng = f' lines {frm}-{frm + lines - 1}' if ranged else ''
-        how = f'Read offset {frm} with limit {fit} or less' if fit else f'kitbag.py shape {f} prints its tree, then Grep the key you need or Read a range (a task spec: devtools.py spec show <task> --rules)' if f.lower().endswith('.json') else "read its section map (top 40 lines; a .md without one: Grep '^#' for its headings) then the range you need (offset / limit)"
+        long_line = f'line {big} alone is over the cap (Read returns it whole): Grep -o a pattern on it, or kitbag.py shape for a JSON'
+        how = (f'Read offset {frm} with limit {fit} or less' + (f'; {long_line}' if big else '')) if fit else long_line if big else f'kitbag.py shape {f} prints its tree, then Grep the key you need or Read a range (a task spec: devtools.py spec show <task> --rules)' if f.lower().endswith('.json') else "read its section map (top 40 lines; a .md without one: Grep '^#' for its headings) then the range you need (offset / limit)"
         deny(f"kit guard: {f}{rng} is {f'{lines} lines / ' if lines else ''}{kb} KB / ~{tok} tokens (cap {_js(max_l)} lines / {_js(max_kb)} KB / {_js(max_t)} tokens: "
              f'usage.context.bigResultTokens, AGENTS.md "File inspection"): {how}; note what you need from it once (crafty.py checkpoint -Notes; a lasting fact: kitbag.py note save)')
     hint, top = None, b''   # a whole Read of a mapped file (owner 2026-12-08: lazy loading): one line, never a block

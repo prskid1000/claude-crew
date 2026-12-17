@@ -376,6 +376,10 @@ def test_launch_refuses_without_the_yes_and_check_asks_again(plan, tmp_path, cap
     rs = {'mode': 'resume', 'agents': ['devy-x']}   # a resume names agents as strings: no task, never a crash
     outcomes.start_failed_tasks(rs, 'wave-x'), outcomes.new_area_tasks(rs, 'wave-x', '')
     assert not [l for l in outcomes.test_launch_tasks(rs)[0] if 'devy-x' in l]
+    from _kit import tracker
+    monkeypatch.setattr(tracker, 'get_task', lambda i: None)
+    ns = [l for l in outcomes.test_launch_tasks({'agents': [{'id': 'a', 'task': 'T-1'}, {'id': 'b', 'task': 'T-2'}]})[0] if l.startswith('NO SPEC')]
+    assert len(ns) == 1 and ns[0].startswith('NO SPEC T-1, T-2: built from')   # one line for every task with no spec
     monkeypatch.setattr(outcomes, 'plan_gate', lambda *a, **k: 1 / 0)
     assert 'TASKS REFUSED plan: gate check failed' in outcomes.launch_task_steps({**plan, 'mode': 'resume'}, 'wave-x', '')[0]   # fails closed
 
