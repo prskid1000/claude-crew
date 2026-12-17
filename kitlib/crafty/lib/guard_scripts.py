@@ -2261,7 +2261,7 @@ def check_base_tools(a, verb=None):
             hit['deny'] = msg
     w_max_l, w_max_c, code_max = _int('guard.writeMaxLines'), _int('guard.writeMaxChars'), _int('guard.inlineMaxLines')
     dbl = re.search(r'(?:[A-Za-z]:|/[A-Za-z])?[\\/][^\s\'"]*?\.claude[\\/]\.claude(?=[\\/\s\'"]|$)[^\s\'"]*', raw)
-    if dbl:   # a kit path built as <workspace root>/.claude + <kit dir> (36x in one run): the real path is named
+    if dbl and not osp.exists(re.sub(r'^/([A-Za-z])/', lambda m: m.group(1) + ':/', dbl.group(0))):   # a kit path built as <workspace root>/.claude + <kit dir> (36x in one run); a real doubled folder passes
         fixed = re.sub(r'\.claude[\\/]\.claude', '.claude', dbl.group(0)).replace('\\', '/')
         fixed = re.sub(r'^/([A-Za-z])/', lambda m: m.group(1).upper() + ':/', fixed)
         say('kit-path', f'{dbl.group(0)} doubles .claude (the kit folder is <kit>, never <kit>/.claude)', 'the kit path itself', fixed)

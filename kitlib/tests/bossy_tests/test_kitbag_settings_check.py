@@ -307,6 +307,12 @@ def test_prose_reports_every_over_long_sentence(tmp_path):
                        capture_output=True, text=True, encoding='utf-8')
     assert len(re.findall('a sentence of 31 words', r.stdout + r.stderr)) == 2 and len(re.findall('a sentence of 35 words', r.stdout + r.stderr)) == 1
     assert len(re.findall('a sentence of', r.stdout + r.stderr)) == 3
+    kb = osp.join(SRC, 'kitlib', 'bossy', 'kitbag.py')   # usage errors: rc 2 on stderr, each branch names its gap
+    bad = subprocess.run([sys.executable, '-X', 'utf8', kb, 'prose', '--kind', 'bogus', str(md)], capture_output=True, text=True, encoding='utf-8')
+    nofile = subprocess.run([sys.executable, '-X', 'utf8', kb, 'prose', '--kind', 'mr-body'], capture_output=True, text=True, encoding='utf-8')
+    assert bad.returncode == 2 and "--kind 'bogus' unknown" in bad.stderr and 'file missing' in nofile.stderr
+    bc = subprocess.run([sys.executable, '-X', 'utf8', osp.join(SRC, 'kitlib', 'bossy', 'bossy.py'), 'board', 'check', '-Decision', 'continue', '-Ctx', 'k'], capture_output=True, text=True, encoding='utf-8')
+    assert bc.returncode == 2 and '-Reason missing' in bc.stderr and '-Ctx' not in bc.stderr.split(':')[-1]
 
 
 def test_prose_filler_skips_backticked_app_text():
