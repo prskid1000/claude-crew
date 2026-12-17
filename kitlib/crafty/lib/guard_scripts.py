@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-453 helpers · L456-1423 json walk · L1426-1464 edits · L1467-1848 commands · L1850-1905 agent id ·
-  L1907-1957 reads · L1959-2558 base tools"""
+Sections: L29-459 helpers · L462-1429 json walk · L1432-1470 edits · L1473-1854 commands · L1856-1911 agent id ·
+  L1913-1963 reads · L1965-2564 base tools"""
 import base64
 import fnmatch
 import glob
@@ -105,7 +105,7 @@ def _git_at(gw, cwd, win):
     d = cwd
     if gw[:1] == ['-C'] and len(gw) > 1:
         d, gw = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', gw[1]) if win else gw[1], gw[2:]
-        d = d if _rooted(d) or not cwd else _join_path(cwd, d)
+        d = d if _rooted(d) else _join_path(cwd, d) if cwd else ''   # unknown base: no check
     return d, gw
 
 
@@ -114,11 +114,17 @@ def sha_miss(gw, cwd, win):
     d, gw = _git_at(gw, cwd, win)
     if gw[:1] not in (['show'], ['diff'], ['log'], ['cat-file'], ['rev-parse'], ['merge-base'], ['rev-list'], ['diff-tree'], ['cherry-pick']) or not d or not os.path.isdir(d):
         return None
-    if {'-e', '-q', '--quiet', '--verify'} & set(gw):
+    if {'-e', '-q', '--quiet', '--verify', '--is-ancestor', '-t', '-s'} & set(gw):
         return None   # a probe: its exit code is the answer
-    for w in gw[1:]:
-        for sha in re.findall(r'(?:^|\.\.\.?)([0-9a-f]{7,40})(?=$|[\^~:.])', w):
-            if re.search(r'\d', sha) and re.search(r'[a-f]', sha) and run_exe('git', ['-C', d, 'cat-file', '-e', sha], timeout=10).code != 0:   # param-ok: hang bound
+    rest = gw[1:gw.index('--')] if '--' in gw else gw[1:]   # after --: paths
+    for i, w in enumerate(rest):
+        if (i and rest[i - 1] in ('-S', '-G', '--grep', '--author', '--committer', '-m')) or os.path.exists(os.path.join(d, w)):
+            continue   # an option's value or a real path, not a rev
+        for sha in re.findall(r'(?:^|\.\.\.?)([0-9a-f]{7,40})(?=$|[\^~:@{]|\.\.)', w):
+            if not (re.search(r'\d', sha) and re.search(r'[a-f]', sha)):
+                continue
+            r = run_exe('git', ['-C', d, 'cat-file', '-e', sha], timeout=10)   # param-ok: hang bound
+            if r.code != 0 and 'ambiguous' not in (r.err or ''):   # ambiguous: git lists the candidates itself
                 return sha, d
     return None
 
@@ -1765,8 +1771,8 @@ def check_script_faults(a, verb=None):
         if is_bash and leaf == 'git' and not pm_probe and (rv := rev_miss(words[wi + 1:], cwd, win)):
             return (f"kit guard: ref {rv[0]} is not in {rv[1]}; refs it starts: {', '.join(rv[2])}: name the whole ref "
                     '(script-fault ref-missing).')
-        if (is_bash and leaf == 'git' and not pm_probe and not re.search(r'\b(fetch|pull|clone)\b', raw)
-                and (sm := sha_miss(words[wi + 1:], cwd, win))):   # a fetch in the call may bring it: unknown until it runs
+        if (is_bash and leaf == 'git' and not pm_probe and not re.search(r'\b(fetch|pull|clone|remote\s+update|wt\s+(lease|sync|new)|(mr|pr)\s+checkout)\b|\|\||(&|\d)?>\s*/dev/null', raw)
+                and not any(w.startswith('GIT_') for w in words[:wi]) and (sm :=sha_miss(words[wi + 1:], cwd, win))):   # a fetch in the call may bring it: unknown until it runs
             return (f"kit guard: commit {sm[0]} is not in {sm[1]}: fetch it first (git -C {sm[1]} fetch origin <branch>; an MR head: "
                     "GitLab merge-requests/<iid>/head, GitHub pull/<n>/head), or it is another repo's commit (script-fault sha-missing).")
         if is_bash and (pc := py_code(words)) and (nm := py_name_miss(pc)):
