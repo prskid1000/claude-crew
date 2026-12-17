@@ -102,6 +102,25 @@ def test_prepare_refuses_unknown_target_group(tmp_path, monkeypatch):
     assert not (tmp_path / 'testy-x').exists()
 
 
+def test_guide_map_ranges_match_headings(tmp_path):
+    """A long guide gets one Sections line whose L<a> is each heading's new line; a short or mapped guide is left alone."""
+    from pokey.lib.prepare import add_guide_map
+    body = ['# Guide: x'] + [x for n in range(50) for x in (f'## Part {n}', *[f'row {n}.{k}' for k in range(5)])]
+    g = tmp_path / 'g.md'
+    g.write_text('\n'.join(body) + '\n', encoding='utf-8')
+    add_guide_map(str(g))
+    ls = g.read_text(encoding='utf-8').splitlines()
+    assert ls[1].startswith('Sections: ') and ls[2] == ''
+    assert ls[int(ls[1].split(' L')[1].split('-')[0]) - 1] == '## Part 0' and ls[1].endswith('(rest)')
+    before = g.read_text(encoding='utf-8')
+    add_guide_map(str(g))
+    assert g.read_text(encoding='utf-8') == before
+    s = tmp_path / 's.md'
+    s.write_text('# Guide\n\n## A\nrow\n', encoding='utf-8')
+    add_guide_map(str(s))
+    assert s.read_text(encoding='utf-8') == '# Guide\n\n## A\nrow\n'
+
+
 def test_prepare_group_resolves_by_deployment():
     """A deploy group resolves to the target where the MRs are deployed; local and unknown groups are not deploy groups."""
     from pokey.lib.prepare import deploy_group, live_target

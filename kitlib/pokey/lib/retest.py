@@ -1,6 +1,6 @@
 """pokey retest: create a RETEST QA item for a live fix (same -Code replaces it).
 Usage: verb `retest` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L12-68 retest"""
+Sections: L12-70 retest"""
 import json, os, os.path as osp, re, shutil
 
 from _kit.cli import aliases
@@ -15,6 +15,7 @@ def retest(*, run_dir, task, code, title='', mrs='', only: list = None, lane='')
     """Create or replace a RETEST item for a live fix using task text/comments and -Only (or latest ### ids)."""
     from _kit import tracker
     from pokey.lib.common import kind_prefix, naming_next
+    from pokey.lib.prepare import add_guide_map
     from pokey.lib.targets import qa_lanes, resolve_qa_lane
     lanes = qa_lanes()
     lane = mem_name(resolve_qa_lane(lane)) if lane else list(lanes)[0]
@@ -45,6 +46,7 @@ def retest(*, run_dir, task, code, title='', mrs='', only: list = None, lane='')
     gf = f'{run_dir}/tasks/{task}.md'
     with open(gf, 'w', encoding='utf-8-sig') as h:
         h.write(md + '\n')
+    add_guide_map(gf)
     old = [p for p in (osp.join(f'{run_dir}/{code}', n) for n in ('finalize.json', 'held.json', 'results.json')) if osp.exists(p)]
     if old:   # reused code: archive the earlier round
         arc = osp.join(f'{run_dir}/{code}', naming_next('round', '', f'{run_dir}/{code}'))

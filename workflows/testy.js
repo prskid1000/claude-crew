@@ -12,8 +12,8 @@ export const meta = {
 }
 
 // Sections: L17-62 shared · L63-108 args · L109-130 record-args · L131-167 prepare · L168-189 config · L190-263 prompts ·
-//   L265-288 local · L290-318 app · L319-365 test-prompt · L367-417 verify · L419-600 run-item · L602-622 pool ·
-//   L624-674 budget · L675-730 run · L732-749 learn
+//   L265-288 local · L290-318 app · L319-366 test-prompt · L368-418 verify · L420-601 run-item · L603-623 pool ·
+//   L625-675 budget · L676-731 run · L733-750 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -319,7 +319,8 @@ LANE "${laneOf(it)}" (kind ${k}): the tools ${QA}/SKILL.md names for it; evidenc
 // ---- test-prompt: test and audit prompts
 // finalize -Check publishes nothing: renames evidence, rewrites the results file
 const CHECK = (it, extra = '') => `${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -Check -FixNames${extra}`
-const BG_RUN = 'Both runs: run_in_background, then Read its output file until the last line is EXIT=<n> (a 600 s foreground wait is denied).'const CHECK_FAILS ='EXIT=1 (+ a FAILED line: it crashed, read the error) = a problem it names (a doc row no check covers: give a check its row id or case; a doc check without a screenshot: capture it from the UI)'
+const BG_RUN = 'Both runs: run_in_background, then Read its output file until the last line is EXIT=<n> (a 600 s foreground wait is denied).'
+const CHECK_FAILS ='EXIT=1 (+ a FAILED line: it crashed, read the error) = a problem it names (a doc row no check covers: give a check its row id or case; a doc check without a screenshot: capture it from the UI)'
 
 let PLANJ = null
 const planBlock = (it) => { const t = PLANJ && (PLANJ.tasks || []).find((x) => x.code === it.code); return t ? `PLAN: about ${Math.round(t.p50)} min (p90 ${Math.round(t.p90)}) for ${t.checks} checks. Fastest safe path: ${(PLANJ.levers || []).slice(0, 2).join('; ')}. Past the p90 with checks left: NOT_TESTED with their cause, not running on.` : '' }

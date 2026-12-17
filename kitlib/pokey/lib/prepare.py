@@ -1,7 +1,7 @@
 """pokey prepare: create a test-only run directory from a job (run.json, lead-notes.md skeleton, Left out); -RunDir: print it;
 -Wait: detached once per job text. Usage: verb `prepare` (pokey.py VERBS). Last line RUN <run JSON>.
 Exit codes: 0 ok (WAITING too) · 1 crash · 2 usage.
-Sections: L15-128 guide doc · L131-442 deploy rows · L445-482 wait"""
+Sections: L15-130 guide doc · L133-444 deploy rows · L447-484 wait"""
 import json, os, os.path as osp, re, shutil, subprocess, sys, time
 
 from _kit import paths
@@ -114,11 +114,13 @@ def add_guide_map(path, min_lines=150, cap=40):
     gl = (read_text(path) or '').splitlines()
     if len(gl) <= min_lines or any(x.startswith('Sections:') for x in gl[:4]):
         return
-    hd = [i for i, ln in enumerate(gl) if i and re.match(r'^(#{2,3} \S.*|[A-Za-z][^|#]{0,60}:)\s*$', ln)][:cap]
+    hd = [i for i, ln in enumerate(gl) if i and re.match(r'^#{2,3} \S', ln)] or [i for i, ln in enumerate(gl) if i and re.match(r'^[A-Za-z][^|#]{0,60}:\s*$', ln)]
     if not hd:
         return
     sh = 2   # the map line + a blank line shift every range
-    sec = ' · '.join(f"L{i + 1 + sh}-{(hd[k + 1] if k + 1 < len(hd) else len(gl)) + sh} {gl[i].lstrip('# ').rstrip(':')[:40]}" for k, i in enumerate(hd))
+    sec = ' · '.join(f"L{i + 1 + sh}-{(hd[k + 1] if k + 1 < len(hd) else len(gl)) + sh} {gl[i].lstrip('# ').rstrip(':')[:30]}" for k, i in enumerate(hd[:cap]))
+    if len(hd) > cap:
+        sec += f' · L{hd[cap] + 1 + sh}-{len(gl) + sh} (rest)'
     _write_lines(path, '\n'.join([gl[0], f'Sections: {sec}', '', *gl[1:]]))
 
 
