@@ -4,7 +4,7 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage.
-Sections: L22-101 spec · L104-228 publish · L231-259 scope · L262-604 the verb
+Sections: L22-101 spec · L104-228 publish · L231-259 scope · L262-605 the verb
 """
 import copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -264,7 +264,8 @@ SWITCHES = ('DryRun', 'Json', 'NoParent', 'ReplaceItems', 'Force', 'Unused', 'Al
 VALUED = ('Type', 'List', 'Name', 'Description', 'Parent', 'Assignee', 'Priority', 'Text', 'File', 'Kind', 'ProseOk', 'CodeOk', 'Key', 'NewTask',
           'Related', 'Task', 'Tasks', 'Add', 'Signature', 'Spec', 'Back', 'Deployed', 'Area', 'Product', 'Shape', 'Apply')
 USAGE = ('usage: crafty.py tracker view|statuses|status|comment|comments|uncomment|create|update|render|bug|scope|owner|url|describe|rename|move|'
-         'group|order|tags|retag|attach|images|list <id> ... [-Type <backend>] [-DryRun]')
+         'group|order|tags|retag|attach|images|list <id> ... [-Type <backend>] [-DryRun]\n'
+         '  list [<list>] [-All] [-Assignee <person>]: prints a bare JSON array of task rows [{id, name, status, url, ...}], no tasks / items wrapper')
 
 
 def _out(o):
@@ -520,7 +521,7 @@ def _tracker(argv):
             return 1
     elif v in ('tags', 'retag'):
         _say(ti.tag_verb(v, tid, pos[2:], opt))
-    elif v == 'list':   # no list named: the login user's tasks (tracker.mineOnly); a list, -All or -Assignee <person> widens it
+    elif v == 'list':   # no list named: the login user's tasks (tracker.mineOnly); a list, -All or -Assignee <person> widens it; output: a bare JSON array (USAGE)
         rows = list(tracker.get_tasks(tid, x) or [])
         _out(rows if tid and not g('Assignee') else tracker.select_mine(rows, bool(g('All')), g('Assignee', '')))
     else:

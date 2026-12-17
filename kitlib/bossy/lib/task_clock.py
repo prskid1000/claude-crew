@@ -86,7 +86,7 @@ def task_clock(at=None, hours=24.0, rows=None, board=None):
     cut = at - datetime.timedelta(hours=hours)
     crow = sorted((r for r in rows if r.get('at') and r.get('phase') and util.parse_at(r['at']) and util.parse_at(r['at']) <= at),
                   key=lambda r: util.parse_at(r['at']))
-    by_item, by_agent, is_run = {}, {}, set()
+    by_item, by_agent, by_other, is_run = {}, {}, {}, set()   # by_other: the agent's rows whose items name other tasks
     for b in board:
         if not (b and b.get('joined') and b.get('beat') and util.parse_at(b['beat']) and util.parse_at(b['beat']) >= cut):
             continue
@@ -94,11 +94,9 @@ def task_clock(at=None, hours=24.0, rows=None, board=None):
             is_run.add(str(b['run']))
         its = str(b.get('items') or '')
         bi = list(dict.fromkeys([x for x in re.split(r'[\s,;()]+', its) if x] + util.item_tasks(its)))
-        if bi:
-            for i in bi:
-                by_item.setdefault(i, []).append(b)
-        else:
-            by_agent.setdefault(str(b.get('agent') or ''), []).append(b)
+        for i in bi:
+            by_item.setdefault(i, []).append(b)
+        (by_agent if not bi else by_other).setdefault(str(b.get('agent') or ''), []).append(b)
     last, by = {}, {}
     alive_min = 2 * util.fparam('idle.graceMinutes', 10)
     tag = config.conf().tracker_tag
@@ -161,7 +159,8 @@ def task_clock(at=None, hours=24.0, rows=None, board=None):
             if id(b) not in seen:
                 seen.add(id(b))
                 mine.append(b)
-        alive = [b for b in mine if b.get('status') != 'left' and _holder_alive(b) is not False and (at - last_sign(b)).total_seconds() / 60 < alive_min]
+        live = lambda b: b.get('status') != 'left' and _holder_alive(b) is not False and (at - last_sign(b)).total_seconds() / 60 < alive_min
+        alive = [b for b in mine if live(b)]
         alive_ids = {id(b) for b in alive}
         for b in mine:
             e = at if id(b) in alive_ids else (util.parse_at(b['beat']) if b.get('status') == 'left' else last_sign(b))
@@ -175,7 +174,8 @@ def task_clock(at=None, hours=24.0, rows=None, board=None):
         if j0 and j0 > now_at and now_p not in opn:
             now_at = j0
         own_b = max(mine, key=lambda b: util.parse_at(b['beat'])) if mine else {}
-        stopped = (not done_at) and ((not alive) if mine else (at - last_at).total_seconds() >= 3 * 3600)
+        other = [b for a in ags for b in by_other.get(a, [])]   # its agent's rows under other item names: a left / dead one closes this clock
+        stopped = (not done_at) and ((not alive) if mine else (not any(map(live, other))) if other else (at - last_at).total_seconds() >= 3 * 3600)
         ag1 = next((str(r['agent']) for r in reversed(rs) if r.get('agent')), '')
         rn1 = next((str(r['run']) for r in reversed(rs) if r.get('run')), '')
         out.append({'task': t, 'agent': ag1 or str(own_b.get('agent') or ''), 'run': rn1 or str(own_b.get('run') or ''), 'start': start,

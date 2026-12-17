@@ -44,6 +44,8 @@ def test_vague_blocker_fails_the_check():
             {'id': 'P5', 'result': 'PASS', 'notAsWritten': 'other role', 'observed': 'ok'}, {'id': 'P6', 'result': 'NOT_TESTED', 'notAsWritten': 'other role'}]   # ran differently: never PASS
 
     assert pass_says_nt(rows) == ['P1', 'P2', 'P5']
+    shaped = [{'id': 'S1', 'subtask_id': 't1'}, {'id': 'S2', 'expected': 'x'}]   # _check shape: publish counts a row only under its subtask
+    assert finalize.shape_gaps(shaped, 2) == (['S2'], ['expected']) and finalize.shape_gaps(shaped, 1) == ([], ['expected'])
 
 
 def test_same_note_audits_share_one_bullet():

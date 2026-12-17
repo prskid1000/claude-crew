@@ -1,8 +1,8 @@
 """Supervise report helpers (port of crafty/lib/supervise_report.py): -Brief tables, flags, acks, anomalies and the report
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
-Sections: L18-48 helpers · L51-119 report · L122-255 flags · L258-378 board messages · L381-398 inbox · L401-454 supervise out ·
-  L457-480 tool what · L483-532 tails · L535-640 transcripts · L643-685 doing · L688-758 sweep · L761-1074 status rows
+Sections: L18-48 helpers · L51-119 report · L122-255 flags · L258-378 board messages · L381-398 inbox · L401-474 supervise out ·
+  L477-500 tool what · L503-552 tails · L555-660 transcripts · L663-705 doing · L708-778 sweep · L781-1094 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -399,6 +399,26 @@ def show_gate_inbox(owner):
 
 
 # ---- supervise out: -Brief stdout (supervise.output): html = link, ACT / WATCH / fix lines, counts; chat = tables; both
+_PATH = r'[\w.*~-]*(?::[\\/])?[\w.*~@{}\[\]-]*(?:[\\/][\w.*~@{}\[\]-]*)+'
+
+
+def brief_paths(t):
+    """A comma list of paths in a brief cell -> its first + '+N more' (the full list: the report)."""
+    return re.sub(rf'{_PATH}(?:, {_PATH})+', lambda m: f"{m.group(0).split(', ')[0]} +{m.group(0).count(', ')} more", t)
+
+
+def brief_alike(lines):
+    """WATCH lines equal but for their numbers (one alert per pipeline, run, MR) -> the first + 'xN alike, last: <its differing words>'."""
+    groups = {}
+    for x in lines:
+        groups.setdefault(re.sub(r'\d+', '#', x), []).append(x)
+    out = []
+    for g in groups.values():
+        diff = [b for a, b in zip(g[0].split(' '), g[-1].split(' ')) if a != b]
+        out.append(g[0] if len(g) == 1 else f"{g[0]} (x{len(g)} alike{', last: ' + ' '.join(diff) if diff else ''})")
+    return out
+
+
 def format_supervise_out(d, shown, path=''):
     """Format-KitSuperviseOut -> lines: at most supervise.briefLines (every ACT, then WATCH; past it one WATCH line per kind)."""
     o = s_(config.setting('supervise.output', 'html')).strip().lower() if path else 'chat'
@@ -423,14 +443,14 @@ def format_supervise_out(d, shown, path=''):
         act = f' -> {one(c["action"])}' if s_(c['action']).strip() else ''
         who = ', '.join(dict.fromkeys(s_(flag_cells(x)['who']) for x in g if s_(flag_cells(x)['who']).strip())) if len(g) > 1 else c['who']
         cols = (c['kind'], group_problem(g, c), who) if s_(f.get('group')).strip() and len(g) > 1 else (c['kind'], who, c['problem'])
-        return f"{s_(f.get('level'))} · {' · '.join(one(x) for x in cols if s_(x).strip())}{act}"
+        return f"{s_(f.get('level'))} · {' · '.join(brief_paths(one(x)) for x in cols if s_(x).strip())}{act}"   # the action stays whole: it is run as written
     fx = [re.sub(r'^auto-fixed:\s*', '', s_(f.get('what')), flags=re.I) for f in flags if f.get('level') == 'INFO' and s_(f.get('what')).lower().startswith('auto-fixed:')]
     with contextlib.suppress(Exception):
         param_obs('supervise.briefLines', 2 + len(acc) + int(bool(fx)) + len(acts) + len(ws))   # the lines this brief needs uncut
     out += [ln(g) for g in acts]
     room = int(pnum('supervise.briefLines')) - 2 - len(acc) - int(bool(fx)) - len(acts)
     if len(ws) <= room:
-        out += [ln(g) for g in ws]
+        out += brief_alike([ln(g) for g in ws])
     else:
         gs = {}
         for g in ws:

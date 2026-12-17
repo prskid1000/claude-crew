@@ -112,7 +112,9 @@ def test_task_clock_board_agent(clock):
     b = lambda ag, t: [{'agent': ag, 'run': 'rb', 'items': t, 'status': 'working', 'joined': at(20), 'beat': at(0)}]
     c3 = tc.task_clock(n, rows=[{'at': at(1200), 'task': 'T15', 'phase': 'precheck', 'event': ev, 'rc': 1} for ev in ('start', 'end')], board=b('a16', 'T15'))[0]
     c4 = tc.task_clock(n, rows=[{'at': at(60), 'task': 'T16', 'phase': 'local', 'event': 'start'}], board=b('a17', 'T16'))[0]
-    assert (c3['agent'], c3['run'], c3['now'], int(c3['nowMin']), c4['now'], int(c4['nowMin'])) == ('a16', 'rb', 'mr', 20, 'local', 60)
+    left = [{**b('a18', 'dec-x')[0], 'status': 'left', 'joined': at(35), 'beat': at(25)}]
+    c5 = tc.task_clock(n, rows=[{'at': at(30), 'task': 'T17', 'phase': 'investigate', 'event': 'start', 'agent': 'a18'}], board=left)[0]
+    assert (c3['agent'], c3['run'], c3['now'], int(c3['nowMin']), c4['now'], int(c4['nowMin']), c5['stopped']) == ('a16', 'rb', 'mr', 20, 'local', 60, True)
 
 
 def test_flags_live(clock):

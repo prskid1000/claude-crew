@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L18-181 helpers · L184-231 evidence · L234-424 guards · L427-618 check · L621-723 entry · L726-1204 publish"""
+Sections: L18-181 helpers · L184-231 evidence · L234-424 guards · L427-632 check · L635-737 entry · L740-1218 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -472,6 +472,14 @@ def _standard_namer(code, checks, files):
     return name
 
 
+def shape_gaps(checks, n_subs):
+    """Rows off the one row shape (testy.js CHECKS_SCHEMA = results patch's RESULT_ROW_KEYS): ids without a subtask_id on a multi-subtask item, unknown keys."""
+    from pokey.lib.results import RESULT_ROW_KEYS
+    rows = [c for c in L(checks) if isinstance(c, dict)]
+    return ([s(c.get('id')) for c in rows if n_subs > 1 and not s(c.get('subtask_id'))],
+            sorted({k for c in rows for k in c if k not in RESULT_ROW_KEYS}))
+
+
 def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list):
     """The -Check branch: prints its findings -> exit code (publish after a clean -FixNames)."""
     from _kit.config import setting
@@ -546,6 +554,12 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
     if no_class:
         fail = True
         say(f"{code} note check: PASS_WITH_NOTE without its class (observed starts with '(a|b|c|d) <why>', pokey SKILL.md step 5; else FAIL): {', '.join(no_class)}")
+    no_sub, odd = shape_gaps(checks, len(L(x['item'].get('subtasks'))))
+    if no_sub:   # publish counts a row only under its subtask: without one it never closed or failed any
+        fail = True
+        say(f"{code} shape check: no subtask_id on a {len(L(x['item'].get('subtasks')))}-subtask item (set it to the tracker id the check belongs to): {', '.join(no_sub)}")
+    if odd:
+        say(f"{code} shape check WARN: row key(s) outside testy.js CHECKS_SCHEMA (publish ignores them; results patch refuses them): {', '.join(odd)}")
     vague = nt_vague(checks)
     if vague:
         fail = True
@@ -1067,7 +1081,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             rec['keptOpen'] = f"unproven FAIL {', '.join(unp)} (verify inconclusive): watchy triage, then finalize -Force"
             return
         if orphans:   # never dropped
-            rec['keptOpen'] = f"{len(orphans)} check(s) name no subtask of this item ({', '.join(dict.fromkeys(s(c.get('subtask_id')) for c in orphans))}): fix their subtask_id, finalize again"
+            rec['keptOpen'] = f"{len(orphans)} check(s) name no subtask of this item ({', '.join(dict.fromkeys(s(c.get('subtask_id')) or 'none' for c in orphans))}): fix their subtask_id, finalize again"
             return
         if rec.get('bugError') or sib['bugError']:   # never close while a defect is untracked
             rec['keptOpen'] = f"new defects have no [Bug] task ({rec.get('bugError') or sib['bugError']})"
@@ -1089,7 +1103,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
         subs = L(item.get('subtasks'))
         dups = item.get('dups') if isinstance(item.get('dups'), dict) else {}
         known = [s(t.get('id')).lower() for t in subs] + [s(v).lower() for v in dups.values()]
-        orphans = [c for c in checks if c.get('subtask_id') and s(c['subtask_id']).lower() not in known and not eq(c.get('result'), 'PASS')] if len(subs) > 1 else []
+        orphans = [c for c in checks if s(c.get('subtask_id')).lower() not in known and not eq(c.get('result'), 'PASS')] if len(subs) > 1 else []   # no subtask_id: an orphan too
         for st in subs:
             mine = [c for c in checks if eq(c.get('subtask_id'), st.get('id'))]
             if not mine and len(subs) == 1:
