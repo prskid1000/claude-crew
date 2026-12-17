@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-421 kitlog ·
   L423-1125 load · L1127-1708 lint · L1710-2049 lint command · L2051-2181 audit · L2183-2244 registry · L2246-2303 runOn ·
-  L2305-2391 tools · L2393-3161 parity · L3163-3422 arch lint · L3424-3565 prose · L3567-3761 code · L3763-4003 sections ·
-  L4005-4068 budget · L4070-4353 migrate · L4355-4497 plugins · L4499-4693 state lint · L4695-4762 main"""
+  L2305-2391 tools · L2393-3161 parity · L3163-3422 arch lint · L3424-3566 prose · L3568-3762 code · L3764-4004 sections ·
+  L4006-4069 budget · L4071-4354 migrate · L4356-4498 plugins · L4500-4694 state lint · L4696-4763 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -3549,8 +3549,9 @@ def prose_check(kind, text, spec, banned):
         rx = commit_rx() if r == 'conv' else (locale_terms().get(r) or REQ_RX.get(r))
         if rx and not re.search(rx, text if r != 'conv' else (body[0] if body else ''), re.M):
             out.append(f'required fact missing: {r}')
+    unquoted = re.sub(r'`[^`\n]*`', ' ', flat)   # a backticked app text is evidence, never our filler
     for b in banned:
-        mm = re.search(b, flat, re.I | re.M)
+        mm = re.search(b, unquoted, re.I | re.M)
         if mm:
             out.append(f'filler: "{mm.group(0).strip()}"')
     if kind.startswith('testing-'):   # a tester never reconfigures or restarts a deployed env (it restarts it for every run on it)

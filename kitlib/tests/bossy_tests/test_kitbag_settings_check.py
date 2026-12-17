@@ -271,6 +271,15 @@ def test_prose_reports_every_over_long_sentence(tmp_path):
     assert len(re.findall('a sentence of', r.stdout + r.stderr)) == 3
 
 
+def test_prose_filler_skips_backticked_app_text():
+    kit_import_path('bossy')
+    import kitbag
+    kinds, banned = kitbag.writing_standards(SRC)
+    spec = kinds['testing-ai']
+    assert not [f for f in kitbag.prose_check('testing-ai', 'App shows `Saved successfully` on save.', spec, banned) if f.startswith('filler')]
+    assert [f for f in kitbag.prose_check('testing-ai', 'App saved it successfully.', spec, banned) if f.startswith('filler')]
+
+
 def test_prose_word_cap_leaves_out_the_format_fixed_text():
     """fixed_words: a rendered kind's (all) cap counts what the writer chose; the format's fixed text and links stay out."""
     kit_import_path('bossy')
