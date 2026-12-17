@@ -526,7 +526,7 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
     stem = osp.basename(self_launch_file(leaf, run))[:-5]
     first = not any(re.fullmatch(re.escape(stem) + r'-[0-9a-f]+\.json', osp.basename(x)) for x in glob.glob(osp.join(glob.escape(osp.dirname(sf)), stem + '-*.json')))
     if not verify and first:   # a run's first record (any args; a continuation keeps its script): a launch right after a landing runs the landed kit (learny-3)
-        if (bf := str(ad.get('brief') or '')) and not re.match(r'(?i)^https?://', bf) and not osp.isfile(bf):   # learny-11: agents read a brief path that was never written
+        if (bf := str(ad.get('brief') or '')) and osp.isabs(bf) and not osp.isfile(bf):   # learny-11: agents read a brief path that was never written
             alt = next((x for x in (osp.splitext(bf)[0], bf + '.md') if x != bf and osp.isfile(x)), '')
             print(f"MISSING: brief {bf} is not a file{f' ({alt} is: rename it to the path the args name)' if alt else ''}; write it, then launch again")
             return 1
