@@ -37,7 +37,8 @@ def _gh_host(args, stdin):
 
 
 @pytest.fixture
-def gh_host(kit_conf, fake_exe):
+def gh_host(kit_conf, fake_exe, monkeypatch):
+    monkeypatch.setenv('KIT_NET_TIMEOUT_SEC', '120')   # a slow fake gh under parallel load must not time out into an empty list
     kit_conf({'gitHostType': 'github'})
     return fake_exe('gh', _gh_host)
 

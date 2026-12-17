@@ -7,8 +7,8 @@ Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 u
 stopped train.
 Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-315 org layer · L318-407 browser policy · L410-605 impact gate ·
   L608-707 prepush · L710-880 land · L883-1543 land train · L1546-1664 weekly tests · L1667-1693 state lint ·
-  L1696-1749 precommit · L1752-1929 health verb"""
-import datetime, glob, json, os, re, subprocess, sys, time
+  L1696-1749 precommit · L1752-1933 health verb"""
+import datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
 
@@ -1835,8 +1835,12 @@ def health(*, flow=False, fetch=False, checks=False):
     msgs = _health_kit_lines(kit)
     hook = None
     if sys.stdin is not None and not sys.stdin.isatty():   # workflows die with their session
+        box = []
+        reader = threading.Thread(target=lambda: box.append(sys.stdin.read()), daemon=True)   # a pipe nobody closes: 2 s, not a hang
+        reader.start()
+        reader.join(2)
         try:
-            hook = json.loads(sys.stdin.read() or 'null')
+            hook = json.loads((box[0] if box else '') or 'null')
         except ValueError:
             hook = None
     hooks.run('register_session', hook=hook)
