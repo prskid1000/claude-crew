@@ -145,6 +145,7 @@ def test_handoff_checkpoint_refuses_uncommitted_work(kit_env, tmp_path, capsys):
     brief = tmp_path / 'brief.md'
     assert checkpoint(agent='c7', run='r7', step='loop', dir=str(d), brief=str(brief)) == 1
     assert 'uncommitted changes' in capsys.readouterr().out and not brief.exists()
+    assert checkpoint(agent='c7', notes='T4 PASS') == 2 and '-Step missing (-Notes rides on a step' in capsys.readouterr().out   # learny-11: -Notes alone
 
 
 def test_checkpoint_no_push_keeps_the_work_local(kit_env, tmp_path, capsys):

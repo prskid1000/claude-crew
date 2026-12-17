@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23-59 helpers · L61-170 setup · L172-453 config · L455-662 recover · L665-714 release · L716-826 cost · L828-913 scan ·
-  L915-1201 faults · L1203-1322 popups · L1324-1357 characters · L1359-1509 tools · L1511-1606 org layer
+  L915-1202 faults · L1204-1323 popups · L1325-1358 characters · L1360-1510 tools · L1512-1607 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -966,6 +966,7 @@ FAULT_CLASSES = [
     ('kit-plugin', r"^NameError: name '\w+' is not defined", r'\bkitbag_\w+\b(?!\.py)', FAULT_GUARD + "python -c importing a kitbag_<x> plugin straight (import_module too) (it lacks kitbag's names) is denied with kitbag.plugin('<x>')", '2026-12-09T05:00'),
     ('py-name', r"^NameError: name '\w+' is not defined", r'\bpy(thon[\d.]*)?(\.exe)?\s+(\S+\s+){0,4}?-c\s', FAULT_GUARD + 'python -c reading a global name no line sets, imports or defines (no exec / eval / globals() / import * / del in it) is denied with the name and line', '2026-12-09T07:30'),
     ('ref-missing', r'fatal: Needed a single revision', r'\bgit\b', FAULT_GUARD + 'git rev-parse of a ref the repo lacks that starts longer ones (a cut branch name) is denied with those refs; rev-parse --short / --verify with 2+ refs is denied', '2026-12-09T07:30'),
+    ('sha-missing', r'fatal: (Not a valid object name|bad object) ', r'\bgit\b', FAULT_GUARD + 'git show / diff / log / cat-file of a hex sha the repo lacks (no fetch in the call) is denied with the fetch and MR-head refs', '2026-12-18T05:00'),
     ('board-msg-sender', r'^usage: board msg', FAULT_KIT, 'script: board msg takes the sender from -Session or KIT_AGENT / CLAUDE_AGENT; the SendMessage deny names -Agent', '2026-11-25'),
     ('prose-refused', r'refused: \d+ prose finding', None, 'accepted: a kit prose check refusing by design (wt commit, mr, tracker): its line names the fix (rewrite, same facts, or -ProseOk <why>)', ''),
     ('tracker-verb', r'^usage: crafty\.py tracker', r'crafty\.py\s+tracker\s+(find|search|query|get|show|ls)\b', 'accepted: a guessed search verb; tracker_verb.py prints a hint after the usage line: `list [<list>] [-All] [-Assignee <person>]`, `view <id>`', ''),
@@ -1045,7 +1046,7 @@ def _fault_calls(h, o, pend):
     if h == 'claude':
         for c in ((o.get('message') or {}).get('content') or []) if isinstance((o.get('message') or {}).get('content'), list) else []:
             if c.get('type') == 'tool_use' and c.get('name') in FAULT_TOOLS:
-                pend[c.get('id')] = (c['name'], fault_mask((c.get('input') or {}).get('command') or '', 600))
+                pend[c.get('id')] = (c['name'], fault_mask((c.get('input') or {}).get('command') or '', 4000))   # whole: a class's cue can sit at the end (| python ... sys.stdin)
             elif c.get('type') == 'tool_result' and c.get('tool_use_id') in pend:
                 tool, cmd = pend.pop(c['tool_use_id'])
                 body = c.get('content')

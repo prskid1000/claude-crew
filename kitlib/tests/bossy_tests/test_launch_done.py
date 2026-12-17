@@ -128,8 +128,12 @@ def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, mo
     assert launch._launch_self('learny.js', 'r1', str(f), want, canon, '', '', False, True) == 1   # other values: refused
     assert 'MISMATCH' in capsys.readouterr().out
     monkeypatch.setattr(outcomes, 'launch_task_steps', lambda a, run, sf: [])
-    f.write_bytes(b'\xef\xbb\xbf{\r\n "brief": "b",\r\n "n": 1\r\n}\r\n')
+    nb = tmp_path / 'b'
+    nb.write_text('# brief\n', encoding='utf-8')   # written without the .md the args name
+    f.write_bytes(('\ufeff{\r\n "brief": "%s.md",\r\n "n": 1\r\n}\r\n' % nb.as_posix()).encode('utf-8'))
     canon = launch.args_canon(json.loads(launch.read_args(str(f))))   # buildy's record-args always passes -Canon
+    assert launch._launch_self('buildy.js', 'r2', str(f), '', canon, '', '', False, True) == 1 and f'({nb.as_posix()} is: rename it' in capsys.readouterr().out
+    nb.rename(tmp_path / 'b.md')
     assert launch._launch_self('buildy.js', 'r2', str(f), '', canon, '', '', False, True) == 0
     assert outcomes.launch_tasks_verb('r2', str(f)) == 0 and 'MISSING' not in capsys.readouterr().out
     assert launch.launch_args_json({'argsFile': str(f)}) == launch.read_args(str(f))

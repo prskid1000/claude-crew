@@ -286,6 +286,11 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch):
     assert fc('python -X utf8 -c "import os"', "NameError: name 'load_json' is not defined")[0] == 'py-name'
     assert fc('python -X utf8 -c "import helpers"', "AttributeError: module 'helpers' has no attribute 'copy_kit'")[0] == 'py-attr'
     assert fc('cd r && git rev-parse --short origin/rm/x', 'fatal: Needed a single revision')[0] == 'ref-missing'
+    assert fc('cd r && git show --stat 707bfbeeb0', 'fatal: Not a valid object name 707bfbeeb0')[0] == 'sha-missing'
+    pend, long_cmd = {}, 'python -c "' + 'x=1;' * 200 + '"; pokey.py api -Path /a | python -c "import sys,json; json.load(sys.stdin)"'
+    list(kitbag.plugin('admin')._fault_calls('claude', {'message': {'content': [{'type': 'tool_use', 'id': 't1', 'name': 'Bash', 'input': {'command': long_cmd}}]}}, pend))
+    got = list(kitbag.plugin('admin')._fault_calls('claude', {'message': {'content': [{'type': 'tool_result', 'tool_use_id': 't1', 'content': 'Exit code 1\njson.decoder.JSONDecodeError: Expecting value'}]}}, pend))
+    assert fc(got[0][1], 'json.decoder.JSONDecodeError: Expecting value: line 1')[0] == 'data-live'   # the cue past 600 chars is kept
     assert fc("python -c \"import json;d=json.load(open('a.json'))\"", "TypeError: string indices must be integers, not 'str'")[0] == 'data-shape'
     assert fc('python pokey.py api -Path /x | python -X utf8 -c "import sys,json"', "KeyError: 'items'")[0] == 'data-live'   # no shape before the run
     assert fc('cd scripts; python -X utf8 mk.py probe', "AttributeError: 'int' object has no attribute 'items'")[0] == 'data-live'
@@ -424,6 +429,9 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     assert gs.rev_miss(['rev-parse', '--verify', '-q', 'rel/next-s'], d, False) is None   # a quiet probe
     assert gs.rev_miss(['rev-parse', '--git-path', 'rm'], d, False) is None   # an option's argument, no ref
     assert gs.rev_miss(['-C', d, 'rev-parse', 'rel/next-support'], '', False) is None and gs.rev_miss(['rev-parse', 'zz/none'], d, False) is None
+    head = subprocess.run(['git', '-C', d, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+    assert gs.sha_miss(['show', '--stat', 'ed4006ca1'], d, False) == ('ed4006ca1', d) and gs.sha_miss(['-C', d, 'diff', f'{head[:9]}..ed4006ca1'], '', False) == ('ed4006ca1', d)
+    assert gs.sha_miss(['show', f'{head[:9]}:a.py'], d, False) is None and gs.sha_miss(['cat-file', '-e', 'ed4006ca1'], d, False) is None and gs.sha_miss(['show', 'deadbeef'], d, False) is None is gs.sha_miss(['log', '-n', '1000000'], d, False)   # present, a probe, no digit, a number
     assert gs.rev_many(['rev-parse', '--short', 'origin/a', 'origin/b'], d, False) == ['origin/a', 'origin/b']   # faults 2026-12-09: --short takes one
     assert gs.rev_many(['rev-parse', 'origin/a', 'origin/b'], d, False) == [] and gs.rev_many(['rev-parse', '--short', 'HEAD'], d, False) == []
     assert gs.rev_many(['rev-parse', '--verify', 'HEAD', '>', '/dev/null'], d, False) == [] == gs.rev_many(['rev-parse', '--short', 'HEAD', '>>', 'o/s.txt'], d, False)
