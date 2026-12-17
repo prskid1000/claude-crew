@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17-382 helpers · L385-590 check · L593-664 verbs"""
+Sections: L17-385 helpers · L388-593 check · L596-667 verbs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -210,7 +210,10 @@ def _join_locked(a, d, stale):
     def fresh_tx(e):
         t = e.get('transcript')
         return bool(t) and osp.exists(t) and (now.timestamp() - osp.getmtime(t)) / 60 < stale / 6
-    peer = [e for e in same if not (a['resume'] or rejoin) and util.holder_alive(e) and (_age(e, now) < stale or fresh_tx(e))]
+    def held(e):   # no holder process found (detached, non-Claude): a row under 3 min is kept below, so it is a peer too
+        hl = util.holder_alive(e)
+        return hl is True or (hl is None and _age(e, now) < 3)
+    peer = [e for e in same if not (a['resume'] or rejoin) and held(e) and (_age(e, now) < stale or fresh_tx(e))]
     other = [e for e in every if not auto and not a['resume'] and run and e.get('run') and (not a['session'] or e.get('session') != a['session'])
              and typ != 'coordinator' and e.get('agent') == agent and str(e.get('run')) != run and e.get('status') != 'left'
              and util.holder_alive(e) and _age(e, now) < stale]   # one id in two live runs shares leases (retro)
