@@ -3,6 +3,7 @@
  "autoMemoryEnabled": false,
  "claudeMdExcludes": ["**/*-.claude/CLAUDE.md", "**/*-.claude/AGENTS.md"],
  "enabledPlugins": { "jdtls-lsp@claude-plugins-official": false },
+ "env": { "GIT_OPTIONAL_LOCKS": "0" },
  "permissions": {
   "allow": [
    "Edit(/.claude/.runtime/**)",

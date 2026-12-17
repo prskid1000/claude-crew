@@ -3,7 +3,7 @@ Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
 state: {main_skip, java_inc}}.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN).
-Sections: L15-154 poms · L157-214 reactor · L217-316 engine · L319-595 java incremental
+Sections: L15-154 poms · L157-214 reactor · L217-316 engine · L319-607 java incremental
 """
 import contextlib, datetime as dt, fnmatch, hashlib, importlib, os, re
 import os.path as osp
@@ -482,6 +482,9 @@ def _touch(wt, fs):
             os.utime(osp.join(wt, f), (t, t))
 
 
+BUILD_IN_RX = re.compile(r'(^|/)(pom\.xml|lombok\.config|\.mvn/.+|src/main/(?!resources/|java/).+)$')   # a change compiles the module clean
+
+
 def java_inc_plan(wt, d, cmd, o, rec, deps, with_tests=False):
     """Get-KitJavaIncPlan: {mode incremental | verify | full, cmd, base, why, head, n, touched, ...} of module d in worktree wt."""
     rec = rec or {}
@@ -506,8 +509,8 @@ def java_inc_plan(wt, d, cmd, o, rec, deps, with_tests=False):
         return full('baseline commit gone')
     if rec.get('deps') and rec['deps'] != deps:
         return full('a dependency jar changed')   # stale mode skips Maven's own dependency check
-    java, java_t, far, gone, gone_t = [], [], [], [], []
-    scope = java_inc_scope(wt, d)
+    java, java_t, far, gone, gone_t, ins = [], [], [], [], [], []
+    scope, sums = java_inc_scope(wt, d), rec.get('sums')
 
     def feeds(f):
         fd = osp.dirname(f).replace('\\', '/')
@@ -520,16 +523,26 @@ def java_inc_plan(wt, d, cmd, o, rec, deps, with_tests=False):
             if with_tests and f.startswith(f'{tsrc}/') and f.endswith('.java'):
                 (gone_t if how == 'D' else java_t).append(f)
             continue
-        if re.search(r'(^|/)(pom\.xml|lombok\.config|\.mvn/.+|src/main/(?!resources/|java/).+)$', f):
-            return full(f'build input changed: {f}')   # .proto and other generated-source inputs
+        if BUILD_IN_RX.search(f):
+            ins.append(f)   # .proto and other generated-source inputs
+            continue
         if not f.endswith('.java'):
             continue
         if not f.startswith(f'{src}/'):
             far.append(f)
             continue
-        (gone if how == 'D' else java).append(f)
+        if how != 'D' or (sums or {}).get(f) != '-':   # deleted before the last good build too: no change
+            (gone if how == 'D' else java).append(f)
+    if ins:   # an uncommitted input the last good build already used is no change (it was a full build on every check, 12-17)
+        here_in = [x for x in ins if osp.exists(osp.join(wt, x))]
+        now_h = dict(zip(here_in, _git_lines(wt, 'hash-object', '--no-filters', '--', *here_in) if here_in and sums else []))
+        new = next((x for x in ins if (sums or {}).get(x) != now_h.get(x, '-')), None)
+        if new:
+            return full(f'build input changed: {new}')
     for f in [x for x in rec.get('dirty') or [] if x and x not in java and x not in java_t and x not in far]:   # last build's uncommitted edits
         here = osp.exists(osp.join(wt, f))
+        if not here and (sums or {}).get(f) == '-':
+            continue   # its deletion was in the last good build
         if f.startswith(f'{src}/'):
             (java if here else gone).append(f)
         elif f.startswith(f'{tsrc}/'):
@@ -539,7 +552,6 @@ def java_inc_plan(wt, d, cmd, o, rec, deps, with_tests=False):
                 java_t.append(f)
         elif not re.search(r'(^|/)src/test/', f):
             far.append(f)
-    sums = rec.get('sums')
     if with_tests and sums is not None:   # a new untracked source in a module this one depends on is a change too
         far += [x for x in _git_lines(wt, 'ls-files', '--others', '--exclude-standard', '--', *(scope if scope is not None else ['.']))
                 if x.endswith('.java') and not re.search(r'(^|/)src/test/', x) and not x.startswith(f'{src}/') and x not in far]

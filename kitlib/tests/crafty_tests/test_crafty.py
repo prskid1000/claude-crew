@@ -691,6 +691,27 @@ def test_java_inc_conf_reads_the_repo_entry_not_the_slot_folder(tmp_path):
     assert cs.java_inc_conf(str(tmp_path), {'repo': lambda: {'conf': None}}) is None   # not a git folder: no fallback hit
 
 
+def test_java_inc_plan_an_input_the_last_build_used_is_no_change(tmp_path):
+    """An uncommitted .proto or deletion the last good build compiled is no clean compile again (a full build per check, 12-17)."""
+    from crafty.lib import container_tests as ct
+    w = str(tmp_path)
+    for f, body in (('pom.xml', '<project/>'), ('src/main/proto/x.proto', 'a'), ('src/main/java/A.java', 'class A {}'), ('src/main/java/B.java', 'class B {}')):
+        os.makedirs(osp.dirname(osp.join(w, f)) or w, exist_ok=True)
+        open(osp.join(w, f), 'w', encoding='utf-8').write(body)
+    for c in (['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'x']):
+        subprocess.run(['git', '-C', w, *c], check=True)
+    os.makedirs(osp.join(w, 'target/classes'))
+    open(osp.join(w, 'target/classes/A.class'), 'w').write('')
+    open(osp.join(w, 'src/main/proto/x.proto'), 'w', encoding='utf-8').write('b')
+    os.remove(osp.join(w, 'src/main/java/B.java'))
+    head = subprocess.run(['git', '-C', w, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+    pb = subprocess.run(['git', '-C', w, 'hash-object', 'src/main/proto/x.proto'], capture_output=True, text=True).stdout.strip()
+    o = {'fullEvery': 9, 'alwaysWith': '', 'maxFiles': 99}
+    plan = lambda sums: ct.java_inc_plan(w, w, 'mvn test', o, {'sha': head, 'sums': sums}, '')
+    assert plan({'src/main/proto/x.proto': pb, 'src/main/java/B.java': '-'})['mode'] == 'incremental'
+    assert plan({'src/main/java/B.java': '-'})['why'] == 'build input changed: src/main/proto/x.proto'
+
+
 def test_reactor_between_keeps_a_changed_module_whatever_its_slashes():
     """A module named by a layer's changed files (backslash dir) still joins the reactor beside the walk's mixed-slash dir."""
     from crafty.lib import container_tests as ct
