@@ -9,6 +9,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
   record, else repos[].targets (two: refused)
  spec write|link|gaps|show <task|subject> ...   the task's or a subject's spec doc (versioned; finish refuses S-ids no case cites); spec --help: the JSON fields
  render <kind> <spec.json> [<out file>]   an artefact from its spec (mr-title mr-body commit final-report retro wave-brief owner-summary)
+ brief <wave-brief.md> <agent id>   that agent's part: Sections map, prose, its table rows (never Read the whole brief)
   mr: over its prose limits refused (exit 1); --prose-ok keeps a brief's format; code over docs.<kind>.code: --code-ok "<owner's words>"
  finish / mr / doc --key <task>:testing-*: the prior-work gate (crafty.py prior -Task <id> first); --override "<why>" passes, logged
  followups <findings.json> <mr url> ...   non-blocking review findings -> each MR's "## Follow-ups"
@@ -2695,7 +2696,7 @@ def cases_cmd(a):
 
 def spec_cmd(a):
     """spec write <task|subject> <spec.json> [--subject] [--by <who>] · questions <key> · link <task> <subject> [--ids S1,S2]
-    · trace <task> · show <task|subject> · retire <task|subject> --reason <why> · template [feature|bug|subject] · setup
+    · trace <task> · show <task|subject> [--rules | --ids S1,S2 | --part <name>] · retire <task|subject> --reason <why> · template [feature|bug|subject] · setup
       spec write T1 spec-t1.json --by briefy-w2  (a task's spec: linked on T1 as its Spec line)
       spec questions T1 [--kind bug]  (open sections, parts, rule gaps: the interview; exit 1 when any)
       spec template bug  (the kind's sections; no kind: all three)
@@ -2715,7 +2716,7 @@ def spec_cmd(a):
     if a[0] == 'template':
         print(spec_template([k for k in a[1:2] if k in SPEC_KINDS] or SPEC_KINDS), end='')
         return 0
-    opt = {a[i][2:]: a[i + 1] for i in range(len(a) - 1) if a[i] in ('--by', '--ids', '--reason', '--kind')}
+    opt = {a[i][2:]: a[i + 1] for i in range(len(a) - 1) if a[i] in ('--by', '--ids', '--reason', '--kind', '--part')}
     verb, key = a[0], a[1]
     if verb == 'write':
         if len(a) < 3:
@@ -2746,16 +2747,23 @@ def spec_cmd(a):
         if not rec.get('data'):
             print(f'{key}: no spec')
             return 1
-        if '--rules' in a:   # the reviewer's read: this task's rules (id, text, acceptance) + its open decision ids + the spec's other S-ids
-            rl, want = {str(r['id']): r for r in rec['data'].get('rules') or []}, spec_wanted(key)[0]
+        if '--rules' in a or opt.get('ids'):   # the reviewer's read: this task's rules (or --ids S1,S2) + its open decision ids + the spec's other S-ids
+            rl, want = {str(r['id']): r for r in rec['data'].get('rules') or []}, _as_list(opt.get('ids')) or spec_wanted(key)[0]
             print('\n'.join(f'{i} {" ".join(str(rl[i].get("text") or "").split())} | {" ".join(str(rl[i].get("acceptance") or "").split())}' for i in want if i in rl))
+            if opt.get('ids'):   # one rule's whole read: its edges and tests too
+                print('\n'.join(f'  {k[:-1]} {i}: {json.dumps({x: y for x, y in e.items() if x != "rule"}, ensure_ascii=False)}' for k in ('edges', 'tests')
+                                for e in rec['data'].get(k) or [] if isinstance(e, dict) for i in [str(e.get('rule'))] if i in want))
             print('\n'.join(f'OPEN {g.split()[1]}' for g in spec_decision_gaps(key)))
-            if rest_ids := [i for i in rl if i not in want and rl[i].get('status') != 'removed']:   # never a silent drop
+            if not opt.get('ids') and (rest_ids := [i for i in rl if i not in want and rl[i].get('status') != 'removed']):   # never a silent drop
                 print(f'OTHER S-ids of the spec (a sibling task\'s, not this one\'s): {", ".join(rest_ids)}')
+            return 0
+        if opt.get('part'):   # one section, never the whole JSON (a 14k-token spec Read, 12-17)
+            print(json.dumps(rec['data'].get(opt['part']), ensure_ascii=False, indent=1))
             return 0
         print(f'{rec["key"]} v{rec.get("version")} {"retired: " + rec["retired"].get("reason", "") if rec.get("retired") else "ready" if rec.get("ready") else "draft"} {rec.get("url")} · S-ids '
               + ', '.join(str(r['id']) for r in rec['data'].get('rules') or [] if r.get('status') != 'removed')
-              + (f' · retest {", ".join(rt["ids"])} (v{rt["version"]})' if rt else ''))
+              + (f' · retest {", ".join(rt["ids"])} (v{rt["version"]})' if rt else '')
+              + f" · parts (--part <name>): {', '.join(k for k, v in rec['data'].items() if v and k != 'rules')}")
     return 0
 def render_cmd(a):
     """render <kind> <spec.json> [<out file>]: the artefact's text on stdout or into the file (kinds: RENDERERS); refused on spec gaps."""
@@ -2784,6 +2792,35 @@ def render_cmd(a):
         return 0
     sys.stdout.flush()
     sys.stdout.buffer.write(txt.encode('utf-8'))   # LF on every OS (a commit message, a golden file)
+    return 0
+
+
+def brief_cmd(a):
+    """brief <wave-brief.md> <agent id>: one agent's part (a whole brief was ~6k tokens per devy, 12-17): the file's Sections map,
+    every prose line, and of each table its header and the rows naming the agent, its items or its repos."""
+    if len(a) < 2 or not os.path.isfile(a[0]):
+        print('usage: devtools.py brief <wave-brief.md> <agent id>', file=sys.stderr)
+        return 2
+    lines = open(a[0], encoding='utf-8').read().splitlines()
+    heads = [i for i, x in enumerate(lines) if x.startswith('## ')]
+    cells = lambda x: [c.strip() for c in x.strip().strip('|').split('|')]
+    at = next((i for i, x in enumerate(lines) if x.startswith('|') and cells(x)[0] == a[1]), -1)
+    if at < 0:
+        print(f'brief: no Agents row {a[1]} in {a[0]}', file=sys.stderr)
+        return 1
+    top = at
+    while top > 0 and lines[top - 1].startswith('|'):
+        top -= 1
+    keys = {a[1]} | {w for h, c in zip(cells(lines[top]), cells(lines[at])) if h.lower() in ('items', 'repos') for w in re.findall(r'[\w.-]+', c)}
+    hit = re.compile('|'.join(rf'(?<![\w-]){re.escape(k)}(?![\w-])' for k in sorted(keys)))
+    print('Sections: ' + ' · '.join(f'L{s + 1}-{heads[k + 1] if k + 1 < len(heads) else len(lines)} {lines[s][3:].split(" (")[0]}' for k, s in enumerate(heads)))
+    n, end = 0, at
+    while end + 1 < len(lines) and lines[end + 1].startswith('|'):
+        end += 1
+    for i, x in enumerate(lines):
+        n = n + 1 if x.startswith('|') else 0
+        if n <= 2 or (i == at if top <= i <= end else hit.search(x)):   # the Agents table: its own row only (others share repos)
+            print(x)
     return 0
 
 
@@ -2966,10 +3003,22 @@ def selftest():
     try:
         with _c.redirect_stdout(io.StringIO()) as rp:
             spec_cmd(['show', 'T1', '--rules'])
+        with _c.redirect_stdout(io.StringIO()) as rp_id:
+            spec_cmd(['show', 'T1', '--ids', 'S2'])
     finally:
         sg.update(sv)
-    expect('spec show --rules: this task\'s rules, the spec\'s other S-ids on the OTHER line, never a removed rule',
-           'S1 one' in rp.getvalue() and 'OTHER S-ids' in rp.getvalue() and rp.getvalue().rstrip().endswith('S2') and 'S3' not in rp.getvalue())
+    expect('spec show --rules: this task\'s rules, the spec\'s other S-ids on the OTHER line, never a removed rule; --ids: those rules only',
+           'S1 one' in rp.getvalue() and 'OTHER S-ids' in rp.getvalue() and rp.getvalue().rstrip().endswith('S2') and 'S3' not in rp.getvalue()
+           and rp_id.getvalue().strip() == 'S2 two |')
+    bd = tempfile.mkdtemp(); bf = os.path.join(bd, 'b.md')
+    open(bf, 'w', encoding='utf-8').write('# W\n## Repos\n| Repo | X |\n|---|---|\n| r1 | a |\n| r2 | b |\n## Agents\n| Agent | Items | Repos |\n|---|---|---|\n'
+                                          '| A | T1 | r1 |\n| B | T2 | r1 |\n## Rule changes\n- T2 only\n')
+    with _c.redirect_stdout(io.StringIO()) as bp:
+        brief_cmd([bf, 'A'])
+    shutil.rmtree(bd, ignore_errors=True)
+    expect('brief <file> <agent>: the Sections map, its own Agents row, the Repos rows it names, every prose line',
+           bp.getvalue().startswith('Sections: L2-6 Repos · L7-11 Agents') and '| A | T1 |' in bp.getvalue() and '| B |' not in bp.getvalue()
+           and '| r1 |' in bp.getvalue() and '| r2 |' not in bp.getvalue() and '- T2 only' in bp.getvalue())
     expect('mr-title refusal: a filled example of the format', _title_example() and '{' not in _title_example())
 
     fd, path = tempfile.mkstemp(suffix='.json')
@@ -3162,6 +3211,8 @@ def _cli():
         sys.exit(render_cmd(a[1:]))
     if cmd == 'spec':
         sys.exit(spec_cmd(a[1:]))
+    if cmd == 'brief':
+        sys.exit(brief_cmd(a[1:]))
     # --help never becomes an id; unknown flags and missing args are usage errors
     use_rx = rf'\s+(python -X utf8 devtools\.py )?{re.escape(cmd)}\b'   # the header's ' <verb> ...' lines (evidence --help printed none, tidy-24)
     use = [ln for ln in __doc__.splitlines() if re.match(use_rx, ln)] if cmd else []

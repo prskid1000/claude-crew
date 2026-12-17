@@ -112,7 +112,7 @@ The PreToolUse hook `guard_client.py` checks every Bash, PowerShell, Edit, Write
   pushes, stray writes, ungated builds, context handoffs). Change them only in a kit worktree.
 - **Base tools** (`guard.baseTools.<class>`): a shell command doing a base tool's job is denied (`on`), noted (`warn`) or
   passed (`off`). Classes: read, write, edit, inline, grep, glob, lsp, monitor, kill, agent, sql, websearch,
-  webfetch, notebook, timeout, chain. Default `on` (lsp `warn`; grep and glob `off` in the desktop Code tab, which
+  webfetch, notebook, timeout, chain, bigout, bigdiff. Default `on` (lsp, bigdiff `warn`; grep and glob `off` in the desktop Code tab, which
   has no Grep / Glob tool).
 - **Write places** (`guard.layout`): an agent's own write into `.runtime` / `.state` outside its named place is noted
   (`warn`) or refused (`block`). `guard.writeRoots` adds folders agents may create files in.

@@ -110,3 +110,6 @@ def test_sql_rows_times_columns_over_the_big_result_line_is_hinted(monkeypatch):
     assert guard_client.sql_rule({'query': 'SELECT a, b FROM t LIMIT 200'}) is None
     with pytest.raises(Denied, match='without LIMIT'):
         guard_client.sql_rule({'query': 'SELECT a, b FROM t'})
+    with pytest.raises(Denied, match="SHOW DATABASES LIKE"):
+        guard_client.sql_rule({'sql': 'SHOW DATABASES'})
+    assert guard_client.sql_rule({'sql': "SHOW DATABASES LIKE '%fast%'"}) is None
