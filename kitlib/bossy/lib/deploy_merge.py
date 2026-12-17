@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-135 helpers · L138-420 merge · L423-522 mr · L525-623 pick · L626-672 resume"""
+Sections: L19-146 helpers · L149-431 merge · L434-533 mr · L536-640 pick · L643-689 resume"""
 import datetime, glob, os.path as osp, re, time
 
 from _kit import config, host as khost, jsonio, log, markdown, paths
@@ -104,8 +104,19 @@ def _cherry_src(repo, head, upstream, tb):
     if not revs:
         return f'adds no commit to origin/{tb}'
     marks = {s[1]: s[0] for s in (x.split() for x in util.git('cherry', upstream, head, f'origin/{tb}', cwd=repo).out.splitlines()) if len(s) == 2}
+    for r in [r for r in revs if marks.get(r) != '-']:   # a diverged branch changes context lines: the -U0 patch of the trailer's source commit on upstream
+        x = re.findall(r'\(cherry picked from commit ([0-9a-f]{40})\)', util.git('log', '-1', '--format=%B', r, cwd=repo).out)
+        if x and _ok(util.git('merge-base', '--is-ancestor', x[-1], upstream, cwd=repo)) and _pid0(repo, r) and _pid0(repo, r) == _pid0(repo, x[-1]):
+            marks[r] = '-'
     bad = [r for r in revs if marks.get(r) != '-']
     return f'its commit {bad[0][:8]} has no equal patch on {upstream} (an edited or conflict-resolved pick deploys only through a main-line MR)' if bad else ''
+
+
+def _pid0(repo, c):
+    """A commit's patch-id with zero context lines ('' unreadable): equal for a clean pick onto a diverged branch."""
+    from _kit import proc
+    d = util.git('show', '-U0', '--format=', c, cwd=repo).out
+    return (proc.git(repo, 'patch-id', '--stable', input=d + '\n').out.split() or [''])[0] if d else ''
 
 
 def _rev(repo, ref):
@@ -559,6 +570,10 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
     if wo:
         print(f"REFUSED deploy pick: word {decision} does not cover {', '.join(wo)}; nothing picked")
         return 1
+    wd = util.kit_cmd('orch', ['decide', 'check', '-Id', decision, '-Gate', 'deploy', '-Item', env_name]).out.strip() if decision else 'WORD '
+    if not wd.startswith('WORD '):   # checked here, used by deploy_merge
+        print(f"REFUSED deploy pick -To {env_name}: no person's deploy word to use ({' '.join(wd.split())}); nothing picked")
+        return 1
     if not _ok(util.git('fetch', '-q', 'origin', from_, tb, cwd=repo)):
         print(f'fetch origin {from_} {tb} FAILED (offline or wrong -To): nothing picked')
         return 1
@@ -567,15 +582,17 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
         n = re.fullmatch(r'(?:[\w.-]+)?!(\d+)', m)
         g = (khost.invoke('mr.get', {**ha, 'n': n.group(1)}, no_memo=True) or {}) if n else {}
         cs = _pick_commits(repo, g) if g.get('state') == 'merged' and str(g.get('target_branch')) == from_ else []
-        off = [c for c in cs if not _ok(util.git('merge-base', '--is-ancestor', c, f'origin/{from_}', cwd=repo))]
+        on = _rev(repo, wp['commit']) if wp.get('commit') else f'origin/{from_}'   # a commit-pinned word: at or before its commit
+        off = [c for c in cs if not on or not _ok(util.git('merge-base', '--is-ancestor', c, on, cwd=repo))]
         if not cs or off:
-            why = (f'commit {off[0][:8]} is not on origin/{from_}' if off else f"no MR merged into {from_} ({g.get('state') or 'unreadable'}, into {g.get('target_branch')})"
+            why = (f"commit {off[0][:8]} is not on {wp.get('commit') or 'origin/' + from_}" if off else f"no MR merged into {from_} ({g.get('state') or 'unreadable'}, into {g.get('target_branch')})"
                    if g.get('state') != 'merged' or str(g.get('target_branch')) != from_ else 'its landed commits are unknown (no squash or merge commit, no diff_refs)')
             print(f'REFUSED deploy pick: {m}: {why}; nothing picked')
             return 1
         picks += [c for c in cs if c not in picks]
         iids.append(n.group(1))
-    todo = [c for c in picks if not util.git('cherry', f'origin/{tb}', c, f'{c}^', cwd=repo).out.startswith('-')]   # '-': an equal patch is on the deploy branch
+    todo = [c for c in picks if not _ok(util.git('merge-base', '--is-ancestor', c, f'origin/{tb}', cwd=repo))
+            and not util.git('cherry', f'origin/{tb}', c, f'{c}^', cwd=repo).out.startswith('-')]   # on it, or an equal patch is
     if not todo:
         print(f"nothing to pick: origin/{tb} already has every commit of {', '.join(refs)}")
         return 0

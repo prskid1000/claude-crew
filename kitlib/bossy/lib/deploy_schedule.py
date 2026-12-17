@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 live-moment history (start to the deploy job done, never the whole pipeline; host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop, returns on the deploy job's end: START · DONE · FAILED (dependents held) · WAIT · RUNNING / NO JOB (manual or absent job: returns, never the whole pipeline); pipeline + job ids.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L13-99 timing · L102-198 shape · L201-255 migrations · L258-310 pattern · L313-462 schedule · L465-692 watch"""
+Sections: L13-99 timing · L102-198 shape · L201-255 migrations · L258-310 pattern · L313-462 schedule · L465-693 watch"""
 import datetime, fnmatch, glob, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
@@ -586,7 +586,8 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
                     jobs, js = [], 'none'
                 mine = [j for j in jobs if isinstance(j, dict) and fnmatch.fnmatchcase(str(j.get('name') or '').lower(), str(i['job']).lower())]
                 i['jobIds'] = [j.get('id') for j in mine]
-                if js == 'none' and jobs:   # the job is manual or absent: never timed by the whole pipeline (its post-deploy tests)
+                manual = [j for j in mine if host.ci_word(str(j.get('status'))) == 'manual']
+                if js == 'none' and st not in ('failed', 'canceled') and (manual or (jobs and not mine and st == 'success')):   # never timed by the post-deploy tests
                     seen = ', '.join(f"{j.get('id')} {j.get('status')}" for j in mine) or 'jobs: ' + ', '.join(str(j.get('name')) for j in jobs[:8] if isinstance(j, dict))
                     i['noJob'] = f"job {i['job']} {'not started' if mine else 'not in it'} ({seen})"
                     continue
@@ -642,7 +643,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
             print(f"watch {time.strftime('%H:%M:%S')} {pq}", file=sys.stderr)
             pz = pq
         live = [x for x in run_l if polled(x)]
-        if go or not live or out or time.time() > end or any(x.get('noJob') for x in live):
+        if go or not live or out or time.time() > end or all(x.get('noJob') for x in live):
             break
         process_gates.wait_backoff(bk, pq, 30, end)   # epoch seconds (a datetime crashed it: datetime minus float)
     for i in go:
