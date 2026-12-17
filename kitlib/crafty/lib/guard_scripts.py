@@ -7,7 +7,7 @@ file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L29-433 helpers · L436-1403 json walk · L1406-1444 edits · L1447-1824 commands · L1826-1881 agent id ·
-  L1883-1933 reads · L1935-2510 base tools"""
+  L1883-1933 reads · L1935-2534 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1946,7 +1946,7 @@ def base_mode(cls):
         return m
     if cls in ('grep', 'glob') and os.environ.get('CLAUDE_CODE_ENTRYPOINT') == 'claude-desktop':
         return 'off'   # the desktop Code tab has no Grep / Glob tool: the shell is the only way (set the class 'on' to force)
-    return 'warn' if cls == 'lsp' else 'on'
+    return 'warn' if cls in ('lsp', 'bigdiff') else 'on'
 
 
 def base_tool(tool):
@@ -2198,6 +2198,22 @@ def free_step(p):
     if leaf == 'sed':
         return not [x for x in av if re.match(r'^(-[a-zA-Z]*i|--in-place)', x)]
     return leaf in ('ls', 'dir', 'pwd', 'cd', 'echo', 'printf', 'true', 'test', '[', 'grep', 'egrep', 'fgrep', 'sort', 'uniq', 'wc', 'cut', 'head', 'tail', 'tr', 'jq')
+
+
+def big_git_hint(pre, gv):
+    """git diff / show past the big-result line (44 agents to 12-17): (why, the narrower call) or None for named files."""
+    sub, rest = gv[0], gv[1:]
+    cut = rest.index('--') if '--' in rest else len(rest)
+    paths, revs = rest[cut + 1:], [x for x in rest[:cut] if not x.startswith('-')]
+    blob = next((x for x in revs if ':' in x and not re.match(r'^[A-Za-z]:[\\/]', x)), '')
+    if sub == 'show' and blob:
+        rev, _, path = blob.partition(':')
+        return 'git show <rev>:<file> prints the whole file', f"{pre} grep -n '<pattern>' {rev} -- {path}, then {pre} show {blob} | sed -n '<from>,<to>p'"
+    if paths and all(re.search(r'\.\w+$', x) and not re.search(r'[*?]', x) for x in paths):
+        return None
+    r = ''.join(f' {x}' for x in revs) + (f" -- {' '.join(paths)}" if paths else '')
+    return (f"git {sub} {'of a folder or glob' if paths else 'with no path'} prints every changed file",
+            f'{pre} {sub} --stat{r}, then {pre} {sub}{"".join(f" {x}" for x in revs)} -- <one file>')
 
 
 _KIT_RX = re.compile(r'(^|[\\/])(skills|kitlib|workflows|tests)[\\/]([\w.-]+[\\/])*[\w.-]+\.(ps1|py|mjs)$', re.I)
@@ -2483,9 +2499,17 @@ def check_base_tools(a, verb=None):
                     or (lf == 'dir' and re.search(r'\s/s\b', p['text'], re.I))
                     or (re.match(r'^(get-childitem|gci|ls|dir)$', lf) and not bash and re.search(r'\s-(Recurse|r|Filter|Include)\b|[*?]', p['text'], re.I))):
                 say('glob', f'{lf} finds files', 'Glob', format_base_call('glob', p, cwd_b, 0))
-            if (lf == 'git' and av[:1] == ['log'] and not any(_LIMIT.match(g['leaf']) for g in parsed[1:])
-                    and not re.search(r'(^|\s)(-n\s*\d+|-\d+|--max-count\b|--since\b|--after\b|-L\b|--count\b)|--format=%H\s*$', p['text'])):
-                say('bigout', 'git log with no count prints the whole history (git results over the big-result line in 32 agents)', 'a count', 'git log -n 20 --oneline [-- <path>]')
+            if lf == 'git' and not any(_LIMIT.match(g['leaf']) or g['leaf'] in ('grep', 'wc', 'sed', 'awk') for g in parsed[1:]):
+                gi = 0
+                while gi < len(av) and av[gi].startswith('-'):
+                    gi += 2 if re.match(r'^-[Cc]$', av[gi]) else 1
+                gv, pre = av[gi:], ' '.join(['git'] + av[:gi])
+                if gv[:1] == ['log'] and not re.search(r'(^|\s)(-n\s*\d+|-\d+|--max-count\b|--since\b|--after\b|-L\b|--count\b)|--format=%H\s*$', p['text']):
+                    say('bigout', 'git log with no count prints the whole history (git results over the big-result line in 32 agents)', 'a count', f'{pre} log -n 20 --oneline [-- <path>]')
+                elif gv[:1] in (['diff'], ['show']) and not [x for x in gv if re.match(r'^(--(stat|shortstat|numstat|name-only|name-status|dirstat|summary|no-patch|quiet|exit-code|check)\b|-s$)', x)]:
+                    big_git = big_git_hint(pre, gv)
+                    if big_git:
+                        say('bigdiff', big_git[0], 'the narrower call first', big_git[1])
     # how long and how chained: one short call per step (owner 2026-12-01: 38 of 53 commands over 7,000 chars failed)
     t_max = _int('guard.fgTimeoutMaxSec')
     tv = ti.get('timeout')

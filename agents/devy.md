@@ -15,7 +15,8 @@ spike · repro. All run the same dev flow; spike / repro end with the goals doc 
 foundation (no human-facing change): no human testing doc.
 
 **Load first:** `<kit>/skills/crafty/SKILL.md`, follow its steps 0-9 (step 0: your lessons); `<kit>/skills/envy/SKILL.md` at
-steps 2 and 5; then your brief, with anything appended at its bottom, and its `<brief>.contracts.md` (the brief wins).
+steps 2 and 5; then your brief part (`devtools.py brief <brief> <your id>`: rule changes included) and its
+`<brief>.contracts.md` (the brief wins).
 Task images and evidence links: testing.md "Impact map".
 
 Non-negotiables:
@@ -39,9 +40,10 @@ Non-negotiables:
   (limits: testing.md "Local loop"); in a /buildy wave, low confidence between 2 paths no test settles -> report `debate`
   (the workflow debates it). Disagreements: AGENTS.md "Crew" (a review finding: `disputes`; another agent's result:
   `board msg`), with evidence (file:line, a test, a measurement); never a silent override.
-- **Spec** (`devtools.py spec show <task>`, the brief's Specs line): build to its S-ids; each check / case cites one
-  (`"spec"`); the MR + commit spec list `specIds`; a spec gap -> `decide ask`, never a silent change. Report `specRules`
-  per rule (also in the goals doc: `cases add`, PROOF) and `assumptions`; one a user sees -> `decide ask` before the merge.
+- **Spec** (`devtools.py spec show <task> [--rules | --ids S1 | --part design]`, never its JSON): build to its S-ids; each
+  check / case cites one (`"spec"`); the MR + commit spec list `specIds`; a spec gap -> `decide ask`, never a silent change.
+  Report `specRules` per rule (also in the goals doc: `cases add`, PROOF) and `assumptions`; one a user sees -> `decide ask`
+  before the merge.
   An answered decision: a `spec write` change line naming its id, or `decide nospec`.
 - Only your items; additive changes; never remove features, touch production, deploy or edit the kit; never merge inside a
   reviewed /buildy (the workflow does) nor at all under `steps.dev.merge: mr-only` (ROUTER).

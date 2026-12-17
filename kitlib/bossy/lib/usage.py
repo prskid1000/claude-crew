@@ -1425,7 +1425,7 @@ def context_cmd_cat(c):
     """Classify a shell command into its context category (matching executed build tools, never operands)."""
     c = str(c or '')
     c1 = re.sub(r'(?i)^\s*cd\s+\S+\s*(&&|;)\s*', '', c)
-    c1 = re.sub(r'^\s*((\w+=\S*)\s+)+', '', c1)
+    c1 = re.sub(r'^\s*(export\s+)?((\w+=\S*)\s+)+', '', c1)
     c1 = re.sub(r'(?i)^\s*(ba|z)?sh\s+-\w*c\s+', '', c1)
     c1 = re.sub(r'^["\']', '', c1)
     if re.match(r'(?i)^(cat|head|tail|sed\s+-n|grep|rg|wc|nl|less|Get-Content|Select-String|git\s+(grep|show|blame))\b', c1) and not re.search(r'&&|;|\|\|', c1):
@@ -2137,7 +2137,7 @@ def context_flags(steps, now, observe=False):
             p = (str(tp).split('|', 2) + ['', '', ''])[:3]
             if _f(p[0]) <= big:
                 continue
-            hd = ' '.join(re.sub(r'^(\S+)\s+(?:cd\s+\S+\s*(?:&&|;)\s*)?(?:\w+=\S*\s+)*', r'\1 ', p[2]).split()[:2])
+            hd = ' '.join(re.sub(r'^(\S+)\s+(?:cd\s+\S+\s*(?:&&|;)\s*)?(?:export\s+)?(?:\w+=\S*\s+)*(?:cd\s+\S+\s*(?:&&|;)\s*)?', r'\1 ', p[2]).split()[:2])   # export A=x; git ..: the tool is git
             grp_by.setdefault(f'{p[1]}|{hd}', {})[who(s)] = str(s.get('role') or '')
     cg = {}
     for gk in (k for k in grp_by if len(grp_by[k]) >= n_act):
