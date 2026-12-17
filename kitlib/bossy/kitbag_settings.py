@@ -31,9 +31,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L50-420 catalog · L423-538 audit · L541-665 features · L668-734 naming · L737-892 noread ·
-  L895-1068 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1071-1128 drift · L1131-1289 rows ·
-  L1292-1358 check · L1361-1542 write · L1545-1860 edits
+Sections: L50-420 catalog · L423-544 audit · L547-671 features · L674-740 naming · L743-898 noread ·
+  L901-1074 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1077-1134 drift · L1137-1295 rows ·
+  L1298-1364 check · L1367-1548 write · L1551-1866 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -445,13 +445,21 @@ def is_known(key, names):
     return any(key.startswith(n + '.') and not any(m.startswith(n + '.') for m in names) for n in names)   # under a leaf (a map, a documented key), not a section
 
 
+def reader_code(kit):
+    """Tracked kit .py / .js (no tests) and the org repo's tracked .py / .js (org skills read org keys): what counts as a settings reader."""
+    od = org_dir(kit)
+    fs = [osp.join(kit, f) for f in tracked(kit) if f.endswith(('.py', '.js')) and not f.startswith('kitlib/tests/')]
+    fs += [osp.join(od, f) for f in (tracked(od) if osp.isdir(osp.join(od, '.git')) else []) if f.endswith(('.py', '.js'))]
+    return '\n'.join(read(f) for f in fs)
+
+
 def unknown_key(key, kit=None, names=None, code=None):
     """None for a real setting, else its nearest known key ('' = none): not known, and its last word in no tracked code (a read through a section object)."""
     kit = kit or KIT_DIR
     names = names if names is not None else known_keys(kit)[1]
     if is_known(key, names):
         return None
-    code = code if code is not None else '\n'.join(read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.py', '.js')) and not f.startswith('kitlib/tests/'))
+    code = code if code is not None else reader_code(kit)
     return None if re.search(r'''['".]''' + re.escape(key.rsplit('.', 1)[-1]) + r'\b', code) else nearest_key(key, names)
 
 
@@ -504,16 +512,14 @@ def settings_check(kit=None, files=None):
             if LAYER_OPEN.search(line) and 'layer-ok:' not in line:
                 out.append(('SET-LAYER', f'{f}:{ln}', 'reads kit.local.json itself: org and user layer values are ignored here -> the merged config '
                             '(_kit.config.setting, kit_config.py kitConfig, kitbag.py resolve_config(config_layers(kit))); a writer: `layer-ok: <why>` on the line'))
-    code = '\n'.join(read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.py', '.js')) and not f.startswith('kitlib/tests/'))
-    od = org_dir(kit)   # org skills read org keys (monitoring.*): their code counts as a reader
-    code += '\n'.join(read(osp.join(od, f)) for f in (tracked(od) if osp.isdir(osp.join(od, '.git')) else []) if f.endswith(('.py', '.js')))
+    code = reader_code(kit)
     ren = renamed_keys(kit)
     from _kit import steps
     step_alias = steps.renames(kit)
     for layer, vals in config_layers(kit):
         for p in key_paths({k: v for k, v in vals.items() if not k.startswith('_')}):
-            if p in ren and cfg_at(vals, ren[p]) is not None:   # both names in one layer: the old one is dead weight on every layer
-                out.append(('SET-RENAMED', f'{layer} layer {p}', f'renamed to {ren[p]}, which this layer also sets: kitbag.py settings unset {p} --level {layer}'))
+            if p in ren and layer != 'org' and cfg_at(vals, ren[p]) is not None:   # both names in a person's layer: migrate keeps both when they differ
+                out.append(('SET-RENAMED', f'{layer} layer {p}', f'renamed to {ren[p]}, which this layer also sets: keep the right value under {ren[p]}, then kitbag.py settings unset {p} --level {layer}'))
             elif p in ren and layer != 'org' and p not in step_alias:   # the org layer keeps an old name while teammates' kits read it; a step leaf reads its old name (alias): migrate moves it, no lint stop
                 out.append(('SET-RENAMED', f'{layer} layer {p}', f'renamed to {ren[p]}: kitbag.py migrate moves a machine / user value (org: edit org/kit.org.json)'))
             near = None if '._' in p or p in ren else unknown_key(p, kit, names, code)
@@ -1521,8 +1527,8 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
 def unset_setting(key, layer=None, why='', via='cli'):
     """Drop a key that is no live setting (a renamed old name, a dead or unknown key) from one layer; a live one: reset (validated)."""
     cat = catalog()
-    if key in cat or (map_entry(key, cat) and unknown_key(key) is None):   # a map entry no sample or code names (a renamed unit) is dead
-        return 1, f'{key}: a live setting: kitbag.py settings reset {key} (validated)', None
+    if key in cat or (key not in renamed_keys() and unknown_key(key) is None):   # a section, a map entry or a key code reads stays; a renamed or unnamed one is dead
+        return 1, f'{key}: a live setting or section: kitbag.py settings reset {key} (validated)', None
     held = [n for n in ('org', 'user', 'machine') if cfg_at(raw_layer(n), key) is not None]
     layer = layer or (held[0] if len(held) == 1 else '')
     if not layer:

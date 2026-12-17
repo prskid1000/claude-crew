@@ -84,19 +84,35 @@ def test_set_renamed_both_names(lint):
     assert rn == ['machine layer steps.buildy.spec'], rn
 
 
-def test_settings_unset(monkeypatch, tmp_path):
-    """unset drops a key no catalog holds; a live setting is refused (reset validates it)."""
+@pytest.fixture
+def unset_kit(monkeypatch, tmp_path):
     kit_import_path('bossy')
     import kitbag
     s = kitbag.plugin('settings')
-    f = tmp_path / 'kit.local.json'
-    f.write_text(json.dumps({'pool': {'qqzzxw': 1, 'size': 2}}), encoding='utf-8')
-    monkeypatch.setattr(s, 'layer_file', lambda n, kit=None: str(f) if n == 'machine' else str(tmp_path / f'{n}.json'))
+    body = {'pool': {'qqzzxw': 1, 'size': 2}, 'localEnv': {'x': 1}}
+    for n in ('machine', 'org'):
+        (tmp_path / f'{n}.json').write_text(json.dumps(body if n == 'machine' else {}), encoding='utf-8')
+    monkeypatch.setattr(s, 'layer_file', lambda n, kit=None: str(tmp_path / f'{n}.json'))
     monkeypatch.setattr(s, 'catalog', lambda kit=None: {'pool.size': {}})
     monkeypatch.setattr(s, 'kitlog', lambda *a, **k: None)
+    return s, tmp_path, body
+
+
+def test_settings_unset_drops_dead_key(unset_kit):
+    s, d, _ = unset_kit
     rc, msg, old = s.unset_setting('pool.qqzzxw')
-    assert (rc, old) == (0, 1) and json.loads(f.read_text(encoding='utf-8')) == {'pool': {'size': 2}}, msg
-    assert s.unset_setting('pool.size')[0] == 1
+    assert (rc, old) == (0, 1) and json.loads((d / 'machine.json').read_text(encoding='utf-8'))['pool'] == {'size': 2}, msg
+
+
+def test_settings_unset_refuses(unset_kit, monkeypatch):
+    """a live key, a section, a user map: refused, file unchanged; two layers without --level, a project level: usage; org not ready: refused."""
+    s, d, body = unset_kit
+    assert [s.unset_setting(k)[0] for k in ('pool.size', 'pool', 'localEnv')] == [1, 1, 1]
+    assert json.loads((d / 'machine.json').read_text(encoding='utf-8')) == body
+    (d / 'org.json').write_text(json.dumps({'pool': {'qqzzxw': 1}}), encoding='utf-8')
+    assert s.unset_setting('pool.qqzzxw')[0] == 2 and s.unset_setting('pool.qqzzxw', 'project')[0] == 2
+    monkeypatch.setattr(s, 'org_ready', lambda: 'org layer: no clone')
+    assert s.unset_setting('pool.qqzzxw', 'org')[:2] == (1, 'org layer: no clone')
 
 
 def test_set_undeclared(lint):
