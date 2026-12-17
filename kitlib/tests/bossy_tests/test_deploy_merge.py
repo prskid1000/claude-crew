@@ -419,8 +419,8 @@ def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, t
     kit_conf({'repos': [{'name': 'svc', 'checkout': str(co), 'target': 'main', 'deploys': [{'target': 'crit', 'branch': 'crit', 'production': True}]}]})
     made, handed = [], []
     monkeypatch.setattr(dm, '_host_ha', lambda repo, rc: {'repo': 'g/svc', 'type': 'gitlab'})
-    monkeypatch.setattr(dm.khost, 'invoke', lambda verb, a=None, **k: {'mr.get': {'state': 'merged', 'target_branch': 'main', 'squash_commit_sha': fix},
-                                                                         'mr.list': []}.get(verb) or made.append(a) or {'iid': 50, 'web_url': 'u50'})
+    reply = {'mr.get': {'state': 'merged', 'target_branch': 'main', 'squash_commit_sha': fix}, 'mr.list': []}
+    monkeypatch.setattr(dm.khost, 'invoke', lambda verb, a=None, **k: reply[verb] if verb in reply else made.append(a) or {'iid': 50, 'web_url': 'u50'})
     monkeypatch.setattr(dm, 'deploy_merge', lambda **k: handed.append(k) or 0)
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 0
     head = g('rev-parse', 'origin/deploy/crit-pick-9')
@@ -623,13 +623,21 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     deploys.mark_in_test(apply=True, task=['F1'])
     assert 'MARKED' not in capsys.readouterr().out and jsonio.read_tracking()['tasks']['F1']['fixedMrs'] == ['w!2']
     # live only on a production target: a deploys[].inTest one moves it, another one never
-    jsonio.update_tracking(lambda t: t['tasks'].update({'P1': {'task': 'P1', 'mrs': ['w!5'], 'done': False}}))
-    monkeypatch.setattr(_Child, '__init__', lambda self, skill, args: setattr(self, 'out', [json.dumps({'mr': 'w!5', 'state': 'DEPLOYED', 'target': 'crit'})]) or setattr(self, 'err', []))
+    jsonio.update_tracking(lambda t: t['tasks'].update({'C1': {'task': 'C1', 'mrs': ['w!95'], 'done': False}}))
+
+    class _Crit(_Child):
+        def __init__(self, skill, args):
+            self.out, self.err = [json.dumps({'mr': 'w!95', 'state': 'DEPLOYED', 'target': 'crit'})], []
+    was = (deploys.no_test_rx, deploys.intest_targets)
+    monkeypatch.setattr(deploys, 'Child', _Crit)
     monkeypatch.setattr(deploys, 'no_test_rx', lambda lanes=False, intest=False: '^()$' if intest else '^(crit)$')
     for hot, moved in ((set(), False), ({'crit'}, True)):
         monkeypatch.setattr(deploys, 'intest_targets', lambda h=hot: h)
-        deploys.mark_in_test(apply=True, task=['P1'])
-        assert ('MARKED  P1' in (o := capsys.readouterr().out)) == moved and (not moved or 'w!5 on crit' in o)
+        deploys.mark_in_test(apply=True, task=['C1'])
+        assert ('MARKED  C1' in (o := capsys.readouterr().out)) == moved and (not moved or 'w!95 on crit' in o)
+    monkeypatch.setattr(deploys, 'Child', _Child)
+    monkeypatch.setattr(deploys, 'no_test_rx', was[0])
+    monkeypatch.setattr(deploys, 'intest_targets', was[1])
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(routedMrs=['w!4']))
     monkeypatch.setattr(tracker, 'set_status', lambda *a, **k: 'SKIPPED: F1 kept: no inTest here')
     deploys.mark_in_test(apply=True, task=['F1'])
