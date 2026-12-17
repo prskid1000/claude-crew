@@ -1,6 +1,6 @@
 """pokey results: manage tester results.json, workflow delta patches by check id, and held.json markers.
 Usage: verb `results patch|hold` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
-Sections: L11-41 rows · L44-145 results"""
+Sections: L11-42 rows · L45-147 results"""
 import json, os, os.path as osp, re, shutil, sys
 from typing import Literal
 
@@ -32,11 +32,12 @@ def _strings(v, at=''):
 
 def _field_of(finding, texts):
     """The written field a report-level 'a sentence of N words (max M): <excerpt>...' finding came from (its excerpt's words), else ''."""
-    m = re.search(r'a sentence of \d+ words \(max \d+\): (.*?)(?:\.\.\.)?$', finding)
-    w = re.findall(r'\w+', m.group(1)) if m else []
+    m = re.search(r'a sentence of (\d+) words \(max \d+\): (.*?)(?:\.\.\.)?$', finding)
+    w = re.findall(r'\w+', m.group(2)) if m else []
     for j in range(3):   # the report may lead with a label (**Saw:**, PASS (re-test:)
-        rx = re.compile(r'\W*'.join(map(re.escape, w[j:j + 6])))
-        if len(w) - j >= 3 and (k := next((k for k, t in texts.items() if rx.search(t)), '')):
+        rx = re.compile(r'(?:^|(?<=[.!?|·])\s|\n)[^\w]*' + r'\W*'.join(map(re.escape, w[j:j + 6])))   # at a sentence start of the field (kitbag splits at . ! ? | ·)
+        hit = lambda t: (s := rx.search(t)) and len(re.findall(r'\w+', re.split(r'(?<=[.!?|·])\s', t[s.start():].strip())[0])) >= int(m.group(1)) - j - 2
+        if len(w) - j >= 3 and (k := next((k for k, t in texts.items() if hit(t)), '')):   # and the field's sentence is that long (labels aside)
             return k
     return ''
 
@@ -118,7 +119,8 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='
     tmp = f'.patch-check-{os.getpid()}.json'   # judged beside results.json before any write (prose_now reads <d>/<name>)
     try:
         write_atomic(osp.join(d, tmp), json.dumps(r, indent=2, ensure_ascii=False))
-        pr, fits = (([x.replace(tmp, osp.basename(results)) for x in v]) for v in prose_now(run_dir, code, tmp))
+        pr, fits = prose_now(run_dir, code, tmp)
+        pr, fits = ([x.replace(tmp, osp.basename(results)) for x in v] for v in (pr, fits))
     except Exception as e:   # a report that cannot render here: finalize -Check still runs it
         pr, fits = [f'not checked ({type(e).__name__}: {e})'], []
     finally:
@@ -126,7 +128,7 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='
             os.remove(osp.join(d, tmp))
     keys = {i: set(st[i]) for i in set_ids} | {str(c['id']): set(c) for c in add}   # only the fields this patch writes
     own = [x for x in pr if any(f'checks[{i}].{k} ' in x for i, ks in keys.items() for k in ks)]   # '<file> checks[<id>].<field> "...": <n> words (max <m>)'
-    texts = {f'checks[{i}].{k}': v for i, ks in keys.items() for k in ks if isinstance(v := seen[i].get(k), str)} | dict(_strings(p.get('top') or {}))
+    texts = {f'checks[{i}].{k}': v for i, row in [(i, st[i]) for i in set_ids] + [(c['id'], c) for c in add] for k in row if isinstance(v := seen[i].get(k), str)} | dict(_strings(p.get('top') or {}))
     gist = lambda t: re.sub(r'\d+', '#', t)   # a doc-level finding by its kind, not its count
     hint = ('largest:', 'Notes bullets', 'not checked', 'sentence of')   # pointers, not findings
     rest = [x for x in pr if x not in own and not x.startswith(hint)]

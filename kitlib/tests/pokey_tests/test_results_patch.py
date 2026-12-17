@@ -49,6 +49,7 @@ def test_patch_guards_text_and_evidence(tmp_path):
     with pytest.raises(RuntimeError, match=r'findings\[0\] \(30 words\): a sentence of 30 words.*findings\[1\] \(30 words\): a sentence of 30 words'):   # every over-cap field in one refusal
         results('patch', run_dir=rd, code='T1', patch=json.dumps({'top': {'findings': [' '.join(['alpha'] * 30) + '.', ' '.join(['beta'] * 30) + '.']}}))
     assert (tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8') == was and not list((tmp_path / 'T1').glob('.patch-check-*'))
+    assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'add': [{'id': 7, 'result': 'PASS', 'observed': 'Re-run: list sorted [basis] Note: audit row kept.'}]}))   # an old sentence quoted in another field: not this patch's
     with pytest.raises(RuntimeError, match='not both'):
         results('patch', run_dir=rd, code='T1', file=str(pf), patch='{}')
 
