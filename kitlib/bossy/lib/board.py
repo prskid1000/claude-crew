@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17-385 helpers · L388-593 check · L596-667 verbs"""
+Sections: L17-385 helpers · L388-591 check · L594-665 verbs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -390,14 +390,12 @@ def _check(a, d, stale):
     from bossy.lib import usage
     if a['decision']:
         if not a['ctx'] or not a['reason']:
-            print('usage: board check -Decision continue|handoff -Reason <why> -Ctx <key> [-Session <token>]')
-            return 2
+            raise cli.Stop('board check -Decision continue|handoff -Reason <why> -Ctx <key> [-Session <token>]: -Reason and -Ctx are both required', usage=True)
         cr = usage.set_ctx_check(a['ctx'], a['decision'], a['reason'], osp.join(d, f"{a['session']}.json") if a['session'] else '')
         util.emit(cr)
         return 1 if str(cr or '').startswith('board check: no ') else 0
     if not a['worktree']:
-        print('usage: board check -Worktree <dir> -Session <token>')
-        return 2
+        raise cli.Stop('board check -Worktree <dir> -Session <token>: -Worktree missing (a CONTEXT-CHECK answer: -Decision)', usage=True)
     mine = norm(a['worktree'])
     others = [e for e in active(stale) if e.get('session') != a['session'] and mine in _claims(e.get('worktrees'))]
     if others:

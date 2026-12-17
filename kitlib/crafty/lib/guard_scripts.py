@@ -7,7 +7,7 @@ file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L29-433 helpers · L436-1403 json walk · L1406-1444 edits · L1447-1824 commands · L1826-1881 agent id ·
-  L1883-1933 reads · L1935-2505 base tools"""
+  L1883-1933 reads · L1935-2510 base tools"""
 import base64
 import fnmatch
 import glob
@@ -2260,6 +2260,11 @@ def check_base_tools(a, verb=None):
         else:
             hit['deny'] = msg
     w_max_l, w_max_c, code_max = _int('guard.writeMaxLines'), _int('guard.writeMaxChars'), _int('guard.inlineMaxLines')
+    dbl = re.search(r'(?:[A-Za-z]:|/[A-Za-z])?[\\/][^\s\'"]*?\.claude[\\/]\.claude(?=[\\/\s\'"]|$)[^\s\'"]*', raw)
+    if dbl:   # a kit path built as <workspace root>/.claude + <kit dir> (36x in one run): the real path is named
+        fixed = re.sub(r'\.claude[\\/]\.claude', '.claude', dbl.group(0)).replace('\\', '/')
+        fixed = re.sub(r'^/([A-Za-z])/', lambda m: m.group(1).upper() + ':/', fixed)
+        say('kit-path', f'{dbl.group(0)} doubles .claude (the kit folder is <kit>, never <kit>/.claude)', 'the kit path itself', fixed)
     # heredocs (Bash) and here-strings (the other tool): a body written to a file is Write's, a body fed to an interpreter is a file to run
     for hd in re.finditer(r'(?ms)^([^\n]*?)<<-?\s*([\'"]?)(\w+)\2([^\n]*)\n(.*?)^\s*\3\s*$', raw):
         opn = hd.group(1) + ' ' + hd.group(4)

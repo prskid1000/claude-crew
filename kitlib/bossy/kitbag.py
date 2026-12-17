@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-421 kitlog ·
   L423-1125 load · L1127-1708 lint · L1710-2049 lint command · L2051-2181 audit · L2183-2244 registry · L2246-2303 runOn ·
-  L2305-2391 tools · L2393-3161 parity · L3163-3422 arch lint · L3424-3566 prose · L3568-3762 code · L3764-4004 sections ·
-  L4006-4069 budget · L4071-4354 migrate · L4356-4498 plugins · L4500-4694 state lint · L4696-4763 main"""
+  L2305-2391 tools · L2393-3161 parity · L3163-3422 arch lint · L3424-3566 prose · L3568-3763 code · L3765-4005 sections ·
+  L4007-4070 budget · L4072-4355 migrate · L4357-4499 plugins · L4501-4695 state lint · L4697-4764 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -3742,7 +3742,8 @@ def cmd_prose(a):
         print(json.dumps({'kind': kind, 'file': files[0], 'findings': found}) if '--json' in flags else '\n'.join(f'PROSE {kind} {files[0]}: {f}' for f in found))
         return 1 if found else 0
     if kind not in kinds or not files:
-        print(f'kitbag prose: --kind <{"|".join(kinds)}> <file | -> [--json]', file=sys.stderr)
+        miss = ('--kind missing' if not kind else f'--kind {kind!r} unknown') if kind not in kinds else 'file missing'
+        print(f'kitbag prose: {miss}; use --kind <{"|".join(kinds)}> <file | -> [--json]', file=sys.stderr)
         return 2
     src = files[0]
     if kind == 'result-note' and src.endswith('.json') and flags.get('--fit'):
