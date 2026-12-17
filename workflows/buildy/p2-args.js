@@ -130,10 +130,11 @@ const hollow = (r, keys, work) => { if (!r || typeof r !== 'object' || r.skipped
   const st = ltOf(r).status; if (st === 'FAIL' || st === 'BLOCKED') return false   // a real verdict, never dead
   return PENDING.test(JSON.stringify(r)) || (work && (!st || st === 'NONE') && !ls(r.worktrees).length) }
 // a step with no result after its relaunches stops with this reason; resume = checkpoint -Read
-const stopWhy = (a, what) => `${what} agent returned no result after ${RELAUNCH} relaunches: resume at its checkpoint (crafty.py checkpoint -Agent <${a.id} RUN-ID> -Read)`
+let RETRY_ON = false
+const stopWhy = (a, what) => { const rid = [...(OTHER_RID[a.id] || [])].pop(); return `${what} agent returned no usable report (none or hollow) ${RETRY_ON ? `after ${RELAUNCH} relaunches` : 'with no relaunch (step retry off)'}: resume at its checkpoint (crafty.py checkpoint -Agent ${rid || `<devy run id of ${a.id}: bossy.py board>`} -Read)` }
 const WORK_KEYS =['done', 'mrs', 'deferred', 'needsDecision', 'needsEnvFix', 'debate', 'disputes']
 const relaunchNote = (n, ed) => `RELAUNCH ${n} of ${RELAUNCH}: no report came back${ed ? ` (or an empty one). First find what is done: python -X utf8 ${DEV} checkpoint -Agent <your RUN-ID> -Read, origin wip/<your branch> (the last WIP snapshot: git fetch origin, restore its files), wt lease + wt status, git log, board, MR state; never apply a change twice; then ` : `: first python -X utf8 ${DEV} checkpoint -Agent <your RUN-ID> -Read (resume there), then `}do it now (a merged MR: report it, never merge twice). Wait in the foreground; never end your turn while a wait runs.\n`
-try { agent = async (p, o = {}) => { const ed = EDIT.test(o.label), tries = ed || REDO.test(o.label) ? RELAUNCH : 0; let r, err
+try { RETRY_ON = true; agent = async (p, o = {}) => { const ed = EDIT.test(o.label), tries = ed || REDO.test(o.label) ? RELAUNCH : 0; let r, err
  for (let n = 0; n <= tries; n++) {
   if (n) { log(`${o.label}: relaunch ${n}/${tries} (${err ? String(err.message || err).slice(0, 80) : r ? 'hollow report' : 'no report'})`); if (typeof setTimeout === 'function') await new Promise((ok) => setTimeout(ok, 20000)) }   // param-ok: relaunch back-off
   const o2 = n ? { agentType: 'devy', ...o, label: `${o.label}@redo${n > 1 ? n : ''}` } : o
