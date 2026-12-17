@@ -95,6 +95,15 @@ def test_done_refused_while_a_live_run_has_no_learn_result(kit_env, tmp_path):
     assert launch.learn_pending([{**h, 'leaf': 'learny.js'}], [str(wf)]) == []   # no Learn phase in the workflow
 
 
+def test_plan_cap_is_agents_times_handoff_not_the_model_window(kit_env, monkeypatch):
+    """-PlanCap: n agents x the role's handoff (agentCap), never x the model window."""
+    from bossy.lib import launch, usage
+    monkeypatch.setattr(usage, 'resolve_plan_model', lambda m, t='': m)
+    monkeypatch.setattr(usage, 'budget', lambda tool='', model='', window=0, role='': {'budget': 967000, 'handoff': 400000 if role == 'devy' else 300000})
+    c = launch.plan_cap('devy/opus:10,revy/opus:2', 'claude')
+    assert c['cap'] == 4000000 + 600000 and c['perModel'] == {'opus': 300000}
+
+
 def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, monkeypatch):
     """launch -Self with -Canon records args with the same values in other bytes; -Fnv alone is byte for byte; other values are refused."""
     from bossy.lib import launch, usage

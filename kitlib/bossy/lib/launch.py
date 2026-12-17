@@ -50,11 +50,11 @@ def plan_cap(plan, tool=''):
             mod = str(config.setting(f'models.{ph.group(1)}', ph.group(2)))
         if has_m:
             mod = usage.resolve_plan_model(mod, tool)
-            if mod not in memo:
-                memo[mod] = usage.budget(tool=tool, model=mod).get('budget') or 0
-            cap += n * memo[mod]
+            if (mod, role) not in memo:   # per agent: its handoff (agentCap, else handoffAt x window), not the model window
+                memo[(mod, role)] = usage.budget(tool=tool, model=mod, role=role).get('handoff') or 0
+            cap += n * memo[(mod, role)]
         est += n * float(util.param('budget.estimate', float(_member(ex.get('estimate'), role) or 0), role) or 0)
-    return {'cap': int(round(cap)), 'estimate': int(round(est)), 'perModel': memo}
+    return {'cap': int(round(cap)), 'estimate': int(round(est)), 'perModel': {m: v for (m, _r), v in memo.items()}}
 
 
 @cli.aliases(json_=['Json'])
