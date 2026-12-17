@@ -487,7 +487,7 @@ def test_local_env_caps_off(cli):
     j = json.loads(cli('bossy', 'supervise', '-Collect', '-Json', env={'KIT_TRACKER_TYPE': 'none'}).stdout)
     fl = [f"{f.get('level')} {f.get('kind')} {f.get('what')}" for f in j.get('flags') or [] if f.get('level') in ('WATCH', 'ACT')]
     h = cli('bossy', 'health', env={'KIT_TRACKER_TYPE': 'none'})
-    hl = [x for x in (h.stdout + h.stderr).splitlines() if re.search(r'\b(WATCH|ACT)\b', x) and rx.search(x)]
+    hl = [x for x in (h.stdout + h.stderr).splitlines() if re.search(r'\b(WATCH|ACT)\b', x) and rx.search(x) and '"hookSpecificOutput"' not in x]   # the injected router text is no flag
     assert j.get('flags') is not None and not [x for x in fl if rx.search(x)] and not hl
 
 
