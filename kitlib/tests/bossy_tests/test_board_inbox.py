@@ -17,8 +17,9 @@ def test_inbox_all_lists_read_messages(run):
 
 
 @pytest.mark.real
-def test_join_parallel_ids_unique(run):   # learny-5: a left retro row of the run lent its id to 3 parallel land spawns
-    import re
+def test_join_parallel_ids_unique(run, kit):   # learny-5: a left retro row of the run lent its id to 3 parallel land spawns
+    import glob, json, os.path as osp, pathlib, re
+    from _kit import paths
     from concurrent.futures import ThreadPoolExecutor
     join = lambda s: run('bossy', 'board', 'join', '-Type', 'kitty', '-Run', 'learny-9', '-Subject', s, '-Area', 'kit').stdout
     first = join('retro')
@@ -29,6 +30,11 @@ def test_join_parallel_ids_unique(run):   # learny-5: a left retro row of the ru
     ids, rid = [re.search(r'RUN-ID: you are (\S+)', o).group(1) for o in outs], re.search(r'RUN-ID: you are (\S+)', first).group(1)
     assert len(set(ids)) == 3 and rid not in ids, outs
     assert re.search(r'RUN-ID: you are (\S+)', join('retro')).group(1) == rid   # the same subject again: its id (checkpoint, inbox) back
+    for f in map(pathlib.Path, glob.glob(osp.join(paths.kit_path('board', kit=kit), '*.json'))):   # a detached run's row: no holder process
+        r = json.loads(f.read_text(encoding='utf-8'))
+        if r.get('agent') == rid and r.get('status') != 'left':
+            f.write_text(json.dumps({k: v for k, v in r.items() if k not in ('holderPid', 'holderStart')}), encoding='utf-8')
+    assert 'PARALLEL:' in join('retro')   # holderless, under 3 min: still a peer
 
 
 def _run_with_steps(tmp_path):

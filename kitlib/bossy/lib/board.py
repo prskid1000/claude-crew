@@ -216,7 +216,7 @@ def _join_locked(a, d, stale):
     peer = [e for e in same if not (a['resume'] or rejoin) and held(e) and (_age(e, now) < stale or fresh_tx(e))]
     other = [e for e in every if not auto and not a['resume'] and run and e.get('run') and (not a['session'] or e.get('session') != a['session'])
              and typ != 'coordinator' and e.get('agent') == agent and str(e.get('run')) != run and e.get('status') != 'left'
-             and util.holder_alive(e) and _age(e, now) < stale]   # one id in two live runs shares leases (retro)
+             and held(e) and _age(e, now) < stale]   # one id in two live runs shares leases (retro)
     if other:
         print(f"REFUSED board join: agent id {agent} is live in run {other[0]['run']}; give this agent another id")
         return 1
