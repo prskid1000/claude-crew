@@ -649,7 +649,7 @@ def read_rows(k, sizes):
     return rows
 # token budgets (UTF-8 bytes / 4), kit-admin.md "Hard rules"; skill = its always-part (budget.instructions.skillAlways): the rest in references
 BUDGETS = {'always': 3500, 'skill': 3000, 'agent': 2400, 'rule': 900, 'template': 2600, 'templates': 4000, 'doc': 7000,
-  'workflow': 17000, 'ps1': 58000, 'py': 77000, 'mjs': 8000, 'json': 7000, 'config': 11100, 'tests': 16000, 'desc': 22500}   # desc: settings.desc.json measured 20.3k + 10% (2026-12-02); tests 9000 -> 16000: split areas merged back (owner 2026-11-27); config +5% (retro 1549: 3-6 lint rounds per new key), +100 models.mode / models.local (2026-11-27), +100 models.override + local-<x> budget rows (2026-12-02), +925 models.runOn: every run unit listed; workflow +500: settings read at launch (owner 2026-12-01 configurable steps)
+  'workflow': 17000, 'ps1': 58000, 'py': 77000, 'mjs': 8000, 'json': 7000, 'config': 11100, 'tests': 16000, 'desc': 22500}   # each cap = measured size + headroom (tests: owner 2026-11-27); why each moved: git log -S on this line
 
 BUNDLE_SRC = re.compile(r'workflows/([\w-]+)/p\d+-[^/]+\.js$')   # a workflow's source module; kitbag.py bundle joins them into workflows/<name>.js
 
