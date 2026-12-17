@@ -1,8 +1,8 @@
 """Supervise report helpers (port of crafty/lib/supervise_report.py): -Brief tables, flags, acks, anomalies and the report
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
-Sections: L18-48 helpers · L51-119 report · L122-256 flags · L259-379 board messages · L382-399 inbox · L402-476 supervise out ·
-  L479-502 tool what · L505-554 tails · L557-662 transcripts · L665-707 doing · L710-780 sweep · L783-1096 status rows
+Sections: L18-48 helpers · L51-119 report · L122-277 flags · L280-400 board messages · L403-420 inbox · L423-497 supervise out ·
+  L500-523 tool what · L526-575 tails · L578-683 transcripts · L686-728 doing · L731-801 sweep · L804-1117 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -158,11 +158,27 @@ def group_problem(g, c):
     return f'{len(g)} {noun}' if noun and len(g) > 1 else c.get('problem')
 
 
-def ack_text(text, no_sort=False):
-    """ConvertTo-KitAckText: -Ack text pasted from the -Brief table, normalised (wraps, escapes, counts, shown lane names)."""
+def ack_text(text, no_sort=False, counts=True):
+    """ConvertTo-KitAckText: -Ack text pasted from the -Brief table, normalised (wraps, escapes, counts unless counts=False, shown lane names)."""
     t = s_(lane_text(s_(text))).lower()
     t = t if no_sort else sorted_lists(t)
-    return re.sub('[\\s\\\\|…·\'"`]', '', re.sub(r'\b\d+\b', '#', t))
+    return re.sub('[\\s\\\\|…·\'"`]', '', re.sub(r'\b\d+\b', '#', t) if counts else t)
+
+
+_ALIKE = re.compile(r'^(.*?)\s*\(x\d+ alike, also: (.*)\)\s*$')
+
+
+def alike_member(flag_texts, key, ns):
+    """A pasted brief_alike line (head + 'xN alike, also: <values>') acks each flag it merged: same head but for numbers, every numbered word listed."""
+    m = _ALIKE.match(s_(key))
+    if not m:
+        return False
+    head, also = m.groups()
+    word = lambda w: re.sub(r'\W', '', w).lower()
+    listed = {word(w) for w in head.split() + re.split(r'[,\s]+', also)}
+    loose = lambda t: re.sub(r'\d+', '#', ack_text(t, ns))
+    lk = loose(head)
+    return len(lk) >= 12 and any(lk in loose(t) and all(word(w) in listed for w in t.split() if re.search(r'\d', w)) for t in flag_texts)
 
 
 def ack_wholes(flag, no_sort=False):
@@ -178,13 +194,18 @@ def acked(flag, keys):
     for ns in (False, True):
         c = flag_cells(flag)
         raw = (s_(flag.get('what')), f"{s_(c['kind'])} {s_(c['who'])} {s_(c['problem'])}")
-        texts = [ack_text(t, ns) for t in raw] + [ack_text(brief_paths(t), ns) for t in raw]   # a pasted -Brief line shows the compacted cells
+        texts = [ack_text(t, ns) for t in raw]
+        packed = [ack_text(brief_paths(t), ns, counts=False) for t in raw]   # a pasted -Brief line shows the compacted cells; '+N more' kept: a grown list is a new flag
         wh = ack_wholes(flag, ns)
         noun = s_(flag.get('group')).strip()
         if noun and any(ack_text(f'2 {noun}', ns) in ack_text(x, ns) for x in keys or []):
             return True   # the group's own brief line: every flag in it ('2' normalises to '#')
-        if any(k and (k in wh or (len(k) >= 12 and any(k in t for t in texts))) for k in (ack_text(re.sub(r'\s*\(x\d+ alike[^)]*\)\s*$', '', s_(x)), ns) for x in keys or [])):
-            return True
+        for x in keys or []:
+            k, kr = ack_text(x, ns), ack_text(x, ns, counts=False)
+            if k and (k in wh or (len(k) >= 12 and (any(k in t for t in texts) or any(kr in t for t in packed)))):
+                return True
+            if alike_member(list(raw) + [brief_paths(t) for t in raw], x, ns):
+                return True
     return False
 
 

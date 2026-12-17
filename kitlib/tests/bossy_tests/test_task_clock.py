@@ -116,7 +116,9 @@ def test_task_clock_board_agent(clock):
     c5 = tc.task_clock(n, rows=[{'at': at(30), 'task': 'T17', 'phase': 'investigate', 'event': 'start', 'agent': 'a18'}], board=left)[0]
     old = [{'at': at(m), 'task': 'T18', 'phase': 'investigate', 'event': e, 'agent': 'a19'} for m, e in ((300, 'start'), (290, 'end'))]
     c6 = tc.task_clock(n, rows=old, board=b('a19', 'TNEW'))[0]   # its agent lives on under other items: the 3 h rule still closes it
-    assert (c3['agent'], c3['run'], c3['now'], int(c3['nowMin']), c4['now'], int(c4['nowMin']), c5['stopped'], c6['stopped']) == ('a16', 'rb', 'mr', 20, 'local', 60, True, True)
+    two = [{'at': at(m), 'task': 'T19', 'phase': 'investigate', 'event': 'start', 'agent': a} for m, a in ((200, 'a20'), (5, 'a21'))]
+    c7 = tc.task_clock(n, rows=two, board=[{**b('a20', 'T9')[0], 'status': 'left', 'beat': at(190)}])[0]   # an earlier agent's left row keeps the latest one's clock open
+    assert (c3['agent'], c3['run'], c3['now'], int(c3['nowMin']), c4['now'], int(c4['nowMin']), c5['stopped'], c6['stopped'], c7['stopped']) == ('a16', 'rb', 'mr', 20, 'local', 60, True, True, False)
 
 
 def test_flags_live(clock):
