@@ -114,7 +114,9 @@ def test_task_clock_board_agent(clock):
     c4 = tc.task_clock(n, rows=[{'at': at(60), 'task': 'T16', 'phase': 'local', 'event': 'start'}], board=b('a17', 'T16'))[0]
     left = [{**b('a18', 'dec-x')[0], 'status': 'left', 'joined': at(35), 'beat': at(25)}]
     c5 = tc.task_clock(n, rows=[{'at': at(30), 'task': 'T17', 'phase': 'investigate', 'event': 'start', 'agent': 'a18'}], board=left)[0]
-    assert (c3['agent'], c3['run'], c3['now'], int(c3['nowMin']), c4['now'], int(c4['nowMin']), c5['stopped']) == ('a16', 'rb', 'mr', 20, 'local', 60, True)
+    old = [{'at': at(m), 'task': 'T18', 'phase': 'investigate', 'event': e, 'agent': 'a19'} for m, e in ((300, 'start'), (290, 'end'))]
+    c6 = tc.task_clock(n, rows=old, board=b('a19', 'TNEW'))[0]   # its agent lives on under other items: the 3 h rule still closes it
+    assert (c3['agent'], c3['run'], c3['now'], int(c3['nowMin']), c4['now'], int(c4['nowMin']), c5['stopped'], c6['stopped']) == ('a16', 'rb', 'mr', 20, 'local', 60, True, True)
 
 
 def test_flags_live(clock):

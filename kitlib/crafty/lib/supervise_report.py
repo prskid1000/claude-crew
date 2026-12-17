@@ -1,8 +1,8 @@
 """Supervise report helpers (port of crafty/lib/supervise_report.py): -Brief tables, flags, acks, anomalies and the report
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
-Sections: L18-48 helpers · L51-119 report · L122-255 flags · L258-378 board messages · L381-398 inbox · L401-474 supervise out ·
-  L477-500 tool what · L503-552 tails · L555-660 transcripts · L663-705 doing · L708-778 sweep · L781-1094 status rows
+Sections: L18-48 helpers · L51-119 report · L122-256 flags · L259-379 board messages · L382-399 inbox · L402-476 supervise out ·
+  L479-502 tool what · L505-554 tails · L557-662 transcripts · L665-707 doing · L710-780 sweep · L783-1096 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -177,12 +177,13 @@ def acked(flag, keys):
     """Return True if ack key matches whole text or (when >=12 chars) is a substring of the flag or cells."""
     for ns in (False, True):
         c = flag_cells(flag)
-        w, cells = ack_text(s_(flag.get('what')), ns), ack_text(f"{s_(c['kind'])} {s_(c['who'])} {s_(c['problem'])}", ns)
+        raw = (s_(flag.get('what')), f"{s_(c['kind'])} {s_(c['who'])} {s_(c['problem'])}")
+        texts = [ack_text(t, ns) for t in raw] + [ack_text(brief_paths(t), ns) for t in raw]   # a pasted -Brief line shows the compacted cells
         wh = ack_wholes(flag, ns)
         noun = s_(flag.get('group')).strip()
         if noun and any(ack_text(f'2 {noun}', ns) in ack_text(x, ns) for x in keys or []):
             return True   # the group's own brief line: every flag in it ('2' normalises to '#')
-        if any(k and (k in wh or (len(k) >= 12 and (k in w or k in cells))) for k in (ack_text(x, ns) for x in keys or [])):
+        if any(k and (k in wh or (len(k) >= 12 and any(k in t for t in texts))) for k in (ack_text(re.sub(r'\s*\(x\d+ alike[^)]*\)\s*$', '', s_(x)), ns) for x in keys or [])):
             return True
     return False
 
@@ -408,14 +409,15 @@ def brief_paths(t):
 
 
 def brief_alike(lines):
-    """WATCH lines equal but for their numbers (one alert per pipeline, run, MR) -> the first + 'xN alike, last: <its differing words>'."""
+    """WATCH lines equal but for their numbers, same action (one alert per pipeline, run, MR) -> the first + 'xN alike, also: <each one's differing words>'."""
     groups = {}
     for x in lines:
-        groups.setdefault(re.sub(r'\d+', '#', x), []).append(x)
+        head, _, act = x.partition(' -> ')
+        groups.setdefault((re.sub(r'\d+', '#', head), act), []).append(x)   # different actions never merge
     out = []
     for g in groups.values():
-        diff = [b for a, b in zip(g[0].split(' '), g[-1].split(' ')) if a != b]
-        out.append(g[0] if len(g) == 1 else f"{g[0]} (x{len(g)} alike{', last: ' + ' '.join(diff) if diff else ''})")
+        vals = [' '.join(b for a, b in zip(g[0].split(' '), y.split(' ')) if a != b) for y in g[1:]]
+        out.append(g[0] if len(g) == 1 else f"{g[0]} (x{len(g)} alike, also: {', '.join(v for v in vals if v)})")
     return out
 
 

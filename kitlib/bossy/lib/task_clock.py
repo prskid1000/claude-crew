@@ -175,7 +175,7 @@ def task_clock(at=None, hours=24.0, rows=None, board=None):
             now_at = j0
         own_b = max(mine, key=lambda b: util.parse_at(b['beat'])) if mine else {}
         other = [b for a in ags for b in by_other.get(a, [])]   # its agent's rows under other item names: a left / dead one closes this clock
-        stopped = (not done_at) and ((not alive) if mine else (not any(map(live, other))) if other else (at - last_at).total_seconds() >= 3 * 3600)
+        stopped = (not done_at) and ((not alive) if mine else (at - last_at).total_seconds() >= 3 * 3600 or (bool(other) and not any(map(live, other))))
         ag1 = next((str(r['agent']) for r in reversed(rs) if r.get('agent')), '')
         rn1 = next((str(r['run']) for r in reversed(rs) if r.get('run')), '')
         out.append({'task': t, 'agent': ag1 or str(own_b.get('agent') or ''), 'run': rn1 or str(own_b.get('run') or ''), 'start': start,
