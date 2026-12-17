@@ -725,7 +725,7 @@ def lint_hook(k, problems, flags):
                          for n, ln in ref_legacy(f, read(osp.join(k.dir, f)), rules)]
     problems += port_lint(k.dir)
     problems += amp_lint(k.dir)
-    for rel in bundle_sources(k.dir, getattr(k, 'files', None)):   # node --check passes a top-level name declared twice across the joined sources; the run fails
+    for rel in bundle_sources(k.dir, getattr(k, 'files', None)):   # a top-level function / var declared twice passes node --check (sloppy script) but fails when the bundle runs as a module
         p = osp.join(k.dir, rel)
         names = TOP_DECL.findall(read(p)) if osp.isfile(p) else []
         problems += [('WF-DUP-DECL', rel, f'`{n}` declared {names.count(n)}x at top level (let / const / function): rename or drop one') for n in sorted({x for x in names if names.count(x) > 1})]

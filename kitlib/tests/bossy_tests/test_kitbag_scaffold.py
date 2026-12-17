@@ -104,12 +104,12 @@ def test_bundle_check_flags_and_rebuilds_stale(kc):
     chk = kb(kc, 'bundle', '--check')
     assert re.search(r'STALE workflows/buildy\.js', chk.stdout + chk.stderr) and re.search(r'BUNDLE-STALE\s+workflows/buildy\.js', kb(kc, 'lint', '--no-flow').stdout)
     assert not osp.exists(osp.join(os.environ['CLAUDE_RUNTIME'], 'cache', 'kit-flow-model.json'))   # conftest pytest_configure: a git test kit's lint reads the flow cache, writes none
-    with open(srcs[-1], 'ab') as fh:   # a name declared twice at top level: node --check passes, the run fails
-        fh.write(b'let DUPX = 1\nconst DUPX = 2\n')
+    with open(srcs[-1], 'ab') as fh:   # a function declared twice: node --check passes, the module run fails
+        fh.write(b'function DUPX() {}\nfunction DUPX() {}\n')
     kb(kc, 'bundle')
     assert re.search(r'WF-DUP-DECL\s+workflows/buildy\.js', kb(kc, 'lint', '--no-flow').stdout)
     with open(srcs[-1], 'rb') as fh:
-        keep = fh.read().replace(b'let DUPX = 1\nconst DUPX = 2\n', b'')
+        keep = fh.read().replace(b'function DUPX() {}\nfunction DUPX() {}\n', b'')
     Path(srcs[-1]).write_bytes(keep)
     kb(kc, 'bundle')
     assert kb(kc, 'bundle', '--check').returncode == 0

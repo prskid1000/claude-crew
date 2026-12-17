@@ -12,8 +12,8 @@ export const meta = {
 }
 
 // Sections: L17-62 shared · L63-108 args · L109-130 record-args · L131-167 prepare · L168-189 config · L190-263 prompts ·
-//   L265-288 local · L290-318 app · L319-366 test-prompt · L368-418 verify · L420-601 run-item · L603-623 pool ·
-//   L625-675 budget · L676-731 run · L733-750 learn
+//   L265-288 local · L290-318 app · L319-366 test-prompt · L368-419 verify · L421-602 run-item · L604-624 pool ·
+//   L626-676 budget · L677-732 run · L734-751 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -401,6 +401,7 @@ function resultsPatch(written, res) {
  }
  for (const k of ['findings', 'setup_changes', 'data_created']) if (!same(res[k] || [], (written && written[k]) || [])) top[k] = res[k] || []
  const p = { ...(Object.keys(set).length ? { set } : {}), ...(add.length ? { add } : {}), ...(Object.keys(top).length ? { top } : {}) }
+ // file: inline hits the command cap
  const pf = `${R.runDir}/${res.code}/results-patch.json`
  return Object.keys(p).length ? `Write the line between the markers to ${pf} with the Write tool, byte for byte (one line, no markers):\n<<<PATCH\n${JSON.stringify(p)}\nPATCH>>>\nthen run exactly: ${PY} '${Q}' results patch -RunDir '${R.runDir}' -Code ${res.code} -File '${pf}'` : ''
 }
@@ -410,9 +411,9 @@ function finalPrompt(it, res, written) {
 1. ${patch ? `The workflow's changes to ${outDir(it)}/results.json (never rewrite that file): ${patch}` : `${outDir(it)}/results.json is final: nothing to change.`}
 2. Run in Bash: ${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). ${CHECK_FAILS}, or a count
  other than sent: fix that data (step 3) and re-run it until exit 0.
- Then: ${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -ExpectChecks ${res.checks.length} (EXIT=0 = published: report, comments, result rule).
+ Then: ${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -ExpectChecks ${res.checks.length} (EXIT=0 = published).
  ${BG_RUN}
-Read with limit, Grep; no poll loop or turn end before finalize's exit. Patch REFUSED: rerun once.
+Read with limit, Grep; no poll loop, no turn end before finalize exits. Patch REFUSED: rerun once.
 3. If it errors, fix only data problems in results.json (drop a missing evidence name, suffix a duplicate id, shorten the field a PROSE or prose-check line names: same facts, fewer words) and run it once more. Don't edit pokey.py.
 Return ok=true/false and the script's output.`
 }
