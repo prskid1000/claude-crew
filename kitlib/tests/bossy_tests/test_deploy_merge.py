@@ -283,7 +283,7 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     assert [h['total'] for h in ds.history('py', {'target': 'env-s', 'kind': 'ssh'})] == [3.2]   # unflagged old ssh samples dropped
     # a CI row: live = its deploy job done; the running e2e behind it is reported apart, never waited, never a timing (owner 12-16)
     run = {'id': 5, 'sha': full, 'status': 'running', 'created_at': '2026-12-16T10:00:00+05:30', 'updated_at': '2026-12-16T11:30:00+05:30'}
-    jobs = [{'name': 'build', 'status': 'success', 'finished_at': '2026-12-16T10:05:00+05:30'}, {'name': 'deploy-stg', 'status': 'success', 'finished_at': '2026-12-16T10:13:00+05:30'},
+    jobs = [{'name': 'build', 'status': 'success', 'finished_at': '2026-12-16T10:05:00+05:30'}, {'id': 7, 'name': 'deploy-stg', 'status': 'success', 'finished_at': '2026-12-16T10:13:00+05:30'},
             {'name': 'e2e', 'status': 'running'}]
     monkeypatch.setattr(ds, 'run_split', real_split)
     monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: jobs if verb == 'ci.jobs' else [run])
@@ -292,8 +292,13 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     got.clear()
     capsys.readouterr()
     ds.watch(['env-s'], [], [], 0)
-    assert 'DONE web -> env-s in 13 min' in (o := capsys.readouterr().out) and 'pipeline running after the deploy job' in o
+    assert 'DONE web -> env-s in 13 min' in (o := capsys.readouterr().out) and 'pipeline running after the deploy job' in o and 'pipeline 5, job deploy* 7' in o
     assert [(g['totalMin'], g['live'], g['buildMin']) for g in got] == [(13.0, 'job', 5.0)]
+    # the deploy job manual (or absent): NO JOB with the ids, returned at once, never timed by the whole pipeline's e2e
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: [{'id': 8, 'name': 'deploy-stg', 'status': 'manual'}, {'id': 9, 'name': 'e2e', 'status': 'running'}] if verb == 'ci.jobs' else [run])
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full}]}))
+    ds.watch(['env-s'], [], [], 5)
+    assert 'NO JOB web -> env-s: pipeline 5, job deploy* not started (8 manual)' in capsys.readouterr().out and jsonio.read_json(f)['items'][0]['status'] == 'running'
     assert ds.run_split('grp/mc', run, {})['total'] == 90.0   # no deploy job named: the whole pipeline, as before
     jobs[1:1] = [{'name': 'deploy-rollback', 'status': 'manual'}]   # a never-started manual job is no live step
     assert ds.run_split('grp/mc', run, {'job': 'deploy*'})['total'] == 13.0 and ds.run_split('grp/mc', run, {'job': 'nope*'})['total'] == 90.0   # a job not in the run: the whole pipeline
@@ -380,6 +385,42 @@ def test_cherry_pick_mr_on_the_deploy_branch_merges_as_is(kit_env, monkeypatch, 
     monkeypatch.setattr(dm, 'decision_pin', lambda i: {'pinned': True, 'mrs': ['java!9']})
     st['cherry']['origin/main'] = '+ h1'   # no equal patch (a forged trailer proves nothing): refused
     assert go() == 1 and st['merged'] == ['h1'] and 'no equal patch' in capsys.readouterr().out
+
+
+def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, tmp_path):
+    """deploy pick: a merged main-line MR's squash commit lands on the deploy branch tip (no worktree), pushed as deploy/<env>-pick-<iid>,
+    the MR into the deploy branch opened and handed to deploy merge's cherry-pick path; a commit that does not apply is refused, nothing pushed."""
+    import subprocess
+    from bossy.lib import deploy_merge as dm
+    g = lambda *a, d=None: subprocess.run(['git', '-C', str(d or co), *a], capture_output=True, text=True, check=True).stdout.strip()   # noqa: E731
+    o, co = tmp_path / 'o.git', tmp_path / 'co'
+    subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(o)], check=True)
+    subprocess.run(['git', 'clone', '-q', str(o), str(co)], check=True, capture_output=True)
+    g('config', 'user.email', 't@t'), g('config', 'user.name', 't')
+
+    def put(name, text, msg):
+        (co / name).write_text(text, encoding='utf-8')
+        g('add', name), g('commit', '-q', '-m', msg)
+        return g('rev-parse', 'HEAD')
+    put('a.txt', 'base\n', 'base'), g('push', '-q', 'origin', 'HEAD:main', 'HEAD:crit')
+    put('b.txt', 'other\n', 'feat: not picked')
+    fix = put('a.txt', 'base\nfix\n', 'fix: the one fix')
+    g('push', '-q', 'origin', 'HEAD:main')
+    kit_conf({'repos': [{'name': 'svc', 'checkout': str(co), 'target': 'main', 'deploys': [{'target': 'crit', 'branch': 'crit', 'production': True}]}]})
+    made, handed = [], []
+    monkeypatch.setattr(dm, '_host_ha', lambda repo, rc: {'repo': 'g/svc', 'type': 'gitlab'})
+    monkeypatch.setattr(dm.khost, 'invoke', lambda verb, a=None, **k: {'mr.get': {'state': 'merged', 'target_branch': 'main', 'squash_commit_sha': fix},
+                                                                         'mr.list': []}.get(verb) or made.append(a) or {'iid': 50, 'web_url': 'u50'})
+    monkeypatch.setattr(dm, 'deploy_merge', lambda **k: handed.append(k) or 0)
+    assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 0
+    head = g('rev-parse', 'origin/deploy/crit-pick-9')
+    assert g('rev-parse', f'{head}^') == g('rev-parse', 'origin/crit') and g('show', f'{head}:a.txt') == 'base\nfix' and 'b.txt' not in g('ls-tree', '--name-only', head)
+    assert [(m['source'], m['target']) for m in made] == [('deploy/crit-pick-9', 'crit')] and handed[0]['mrs'] == ['svc!50'] and handed[0]['picks'] == {'svc!50': ['svc!9']}
+    g('push', '-q', 'origin', f'{head}:crit')   # live already: nothing to pick
+    assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 0 and 'nothing to pick' in capsys.readouterr().out
+    g('push', '-q', 'origin', '-f', f'{fix}~2:crit')
+    g('checkout', '-q', '-b', 'c', f'{fix}~2'), put('a.txt', 'base\ncrit own\n', 'crit'), g('push', '-q', 'origin', '-f', 'HEAD:crit')
+    assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 1 and 'does not apply cleanly' in capsys.readouterr().out and len(made) == 1
 
 
 def test_manual_pipeline_stops_without_a_mergeability_wait(kit_env, monkeypatch, capsys):
