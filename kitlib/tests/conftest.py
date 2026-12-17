@@ -431,7 +431,9 @@ def kit_env(tmp_path, monkeypatch):
     for f in ('kit.example.json', 'vocab.json'):   # vocab: tracker status roles
         shutil.copyfile(osp.join(SRC, 'kitlib', 'crafty', f), k / 'kitlib' / 'crafty' / f)
     monkeypatch.setattr(_kit.paths, 'KIT_DIR', str(k))
-    tr, hst = sys.modules.get('_kit.tracker'), sys.modules.get('_kit.host')   # type, statuses, host and memos are per process: a test starts clean
+    tr, hst, pm = sys.modules.get('_kit.tracker'), sys.modules.get('_kit.host'), sys.modules.get('_kit.params')   # type, statuses, host and memos are per process: a test starts clean
+    if pm:   # a 60 s param state memo of an earlier test (the live .state) beats this kit's
+        monkeypatch.setattr(pm, '_MEMO', {})
     if hst:
         monkeypatch.setattr(hst, '_ST', {'ctx': None, 'warned': False, 'names': None})
         monkeypatch.setattr(hst, 'MEMO', {})
