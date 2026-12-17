@@ -117,6 +117,14 @@ def test_lease_dry_run_takes_nothing(monkeypatch, tmp_path, capsys):
     P.wt_lease(o)
     assert capsys.readouterr().out.startswith('dry run:  would lease f/x-y (new, from origin/main)') and gate == [False]
     assert not list(kit.rglob('*.json')) and not (kit / 'wt-slots' / 'wait').exists() and subprocess.run(['git', '-C', r, 'show-ref', '--verify', '--quiet', 'refs/heads/f/x-y']).returncode != 0
+    wtd = str(tmp_path / 'linked')   # a placeholder -Branch falls back to the linked worktree's branch, a real one is kept
+    subprocess.run(['git', '-C', r, 'worktree', 'add', '-q', '-b', 'f/linked', wtd], check=True, capture_output=True)
+    o.dir, o.branch = wtd, 'Unknown'
+    P.wt_lease(o)
+    assert o.branch == 'f/linked'
+    o.branch = 'f/x-y'
+    P.wt_lease(o)
+    assert o.branch == 'f/x-y'
 
 
 def test_wt_list_takes_a_repo_name(monkeypatch, tmp_path, capsys):

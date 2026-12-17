@@ -339,7 +339,7 @@ d.OVERRIDE = 'owner word'
 passed = pc.finish_lint_gap('T1')
 d.OVERRIDE, lp.last, dcalls = '', {'dir': TMP, 'head': ''}, []   # a merged paired MR: the second (merged-base) scan never lints
 pc.mr_targets, pc.merged_base, d.target_of = (lambda *a: []), (lambda *a: 'mb123456'), (lambda w: 'main')
-pc.diff_facts = lambda wt, base, head, repo='', lint=True: dcalls.append(lint) or {}
+pc.diff_facts = lambda wt, base, head, repo='', lint=True: dcalls.append((base, head, lint)) or {}
 pc.finish_lint_gap('T1')
 d.state_read = lambda f: {'cases': {'checks': [{'id': 'C1', 'channel': 'ui'}]}}
 spec = TMP + '/s.json'
@@ -358,7 +358,7 @@ from devtools import _repro_row
 rep = [_repro_row({'task': t})[0] for t in ('T1', 'T2', 'T3', 'T4')]
 print('REP', rep == [False, True, False, False])
 print('BL', 'precheck BODY-LINES' in bl and bl.endswith('NOT_MERGED') and ok == '')
-print('FIN', 'not readable' in closed and passed == '' and gone == '' and dcalls == [True, False])
+print('FIN', 'not readable' in closed and passed == '' and gone == '' and dcalls == [('mb123456', 'HEAD', True), ('origin/main', 'mb123456', False)])
 print('CH', miss == ['C2'])
 print('RND', 'no case result in round 1' in rnd)
 d._pub_read, d.state_read = (lambda key: {'url': f'https://h/{key}'}), (lambda f: {'cases': {'checks': [{'id': 'P1'}]}} if 'P9' in f else {})
