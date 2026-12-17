@@ -359,7 +359,7 @@ def image_rule(f, who, again=False):
                 if who:
                     seen_lines(who, '.txt', vk, vk)
                 REWRITE['file_path'] = view   # runs as the smaller copy: a deny cost 51 retries in 2 h (bossy audit 2026-12-14)
-                return f'kit guard: read the smaller copy {view} for you (same screen at browser.viewScale, ~40% fewer image tokens); the full image (small text): Read {f} with limit: 1'
+                return f'kit guard: read the smaller copy {view} (browser.viewScale, ~40% fewer image tokens); the full image (small text): the same Read with limit: 1'
         except OSError:
             pass
     key = f'{rf}|{int(mt + 0.5)}'
@@ -389,7 +389,7 @@ def _js(n):
 
 
 def _scan_range(f, size, frm, upto):
-    """A range's own lines and bytes (the tool cuts a line at 2000); past KIT_GUARD_SCAN_MB scanned: sized by the mean line seen."""
+    """A range's own lines and bytes, long lines in full (Read returns them whole: a 41-line range of 35 KB cost 8.9k tokens); past KIT_GUARD_SCAN_MB scanned: sized by the mean line seen."""
     n, by, lb, lines, seen, done = 1, 0, 0, 0, 0, False
     scan_max = (float(os.environ.get('KIT_GUARD_SCAN_MB') or 0) or 64) * 1024 * 1024
     with open(f, 'rb') as h:
@@ -405,7 +405,7 @@ def _scan_range(f, size, frm, upto):
                     lb += seg
                     if j >= 0:
                         lines += 1
-                        by += min(lb, 2000)
+                        by += lb
                         lb = 0
                 if j < 0:
                     break
@@ -417,8 +417,8 @@ def _scan_range(f, size, frm, upto):
             seen += len(buf)
     if not done and seen < size:
         lines = upto - frm
-        by, lb = round(lines * min(seen / n, 2000)), 0
-    return lines, by + min(lb, 2000)
+        by, lb = round(lines * seen / n), 0
+    return lines, by + lb
 
 
 def read_rule(ti, who=''):
@@ -500,8 +500,8 @@ def read_rule(ti, who=''):
              'any other file: use the facts you noted (crafty.py checkpoint -Notes) or Read the range you need (offset / limit)')
     seen_lines(who, '.whole.txt', key, f'{key}\t{lines}')
     if n > 1 and n >= rr_w - 1:
-        return (f'kit guard: {what} {n} of {f} by you ({lines} lines now): a growing log or task output: next time Read offset {frm + lines} (only the new '
-                f'lines), or wait on it with Monitor; any other file: note its facts once (crafty.py checkpoint -Notes), then read ranges (offset / limit); whole Read {_js(rr_w)} is denied')
+        return (f'kit guard: {what} {n} of {f} by you ({lines} lines now; whole Read {_js(rr_w)} is denied): a growing log: next time Read offset {frm + lines} '
+                'or Monitor; another file: note its facts once (crafty.py checkpoint -Notes), then ranges')
     return hint
 
 
