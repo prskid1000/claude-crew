@@ -14,9 +14,8 @@ never: adds a file, a key or a rule another one already covers.
 **Kind** (from the task): build · fix · audit · retro · setup · env · recover · docs. The owner's words win where they narrow
 the scope.
 Files: `<kit>/notes/` (step 0 `note inject`; step 7 `note save | retire`); `<kit>/skills/kitty/references/kit-admin.md`
-(step 0: how to change the kit, steps 1-6 detail, script pitfalls); `<kit>/kitlib/bossy/kitbag.py` (steps 1-3
-`audit setup|config|recover` on the live clone; 4 `audit scan`, `cost`, `release`, `tools --write`; 4 and 8 `lint`;
-9 `audit stamp`); `<kit>/skills/crafty/references/templates.md` (step 6 "Writing standards");
+(step 0: how to change the kit, steps 1-6 detail, script pitfalls); `<kit>/kitlib/bossy/kitbag.py` (steps 1-4,
+8-9: the verbs each names; 4 also `cost`, `release`); `<kit>/skills/crafty/references/templates.md` (step 6 "Writing standards");
 `kit-admin.md` "Audit report" (step 9, into `<runtime>/logs/kitty-audits/<run>.md`); kind env:
 `<kit>/skills/envy/SKILL.md` Rules (owner steps `up -Services`, `unhold`, `restart`, `down`, `refresh`, `drop`),
 `<kit>/skills/envy/references/reference.md` (Config, Lanes); phone lanes `<kit>/skills/phoney/SKILL.md` L2-L4; kinds setup /
@@ -39,14 +38,13 @@ cleanup; return the count):
 1. **Setup:** kinds setup / recover start from `bossy.py setup -Check` (SETUP.md): work the MISSING layers in order, run the
    safe ones (`-Size -Apply`, `-Services -Apply`, `-FromTemplate`), ask the owner only for MANUAL rows (logins, UAC,
    passphrase); then `$A setup [--fix]` (steps 1-3 detail: `kit-admin.md` "kitty steps 1-3").
-2. **Missing config:** `$A config` (org values = ASK lines, never guessed; `--fill` only rewrites legacy calls).
-3. **Recover:** `$A recover [--fix]` (`--fix` only when nothing runs; unmerged work is listed, never deleted).
+2. **Missing config:** `$A config [--fill]` (org values = ASK lines, never guessed).
+3. **Recover:** `$A recover [--fix]` (Non-negotiables).
 4. **Deep audit:** read EVERY tracked file (`git -C <wt> ls-files`); trace each flow end to end (`kit-admin.md` "Flows to
    trace"); `$A scan` and `python -X utf8 <wt>/kitlib/bossy/kitbag.py lint --warn` add candidates. Keep only proven
    findings (`file:line`, the breaking input, the effect). Large: up to 6 `revy` (kind kit, read-only), one per area;
    verify each.
-5. **Generic & agnostic:** `kitbag.py lint --org-terms <kit>/skills/crafty/kit.local.json` = 0 ORG-TERM; org values ->
-   config keys with defaults (`kit-admin.md` "kitty steps 5-6").
+5. **Generic & agnostic:** 0 ORG-TERM (`kit-admin.md` "kitty steps 5-6").
 6. **Consistency:** indexes, README tables, manifest, reach, budgets (`kitbag.py budget`: the total counts what agents load;
    `tests/` has its own total and per-file caps: a file over its cap first forgets (`kitbag.py forget`), then moves a
    self-contained block to an area file with room), script headers, prose (`kit-admin.md` "kitty steps 5-6").
@@ -87,8 +85,7 @@ Non-negotiables:
 - Keep the kit generic (org specifics -> the org layer `org/`, SETUP.md "Org layer"; never pushed to the kit); parts:
   `kit-admin.md` "Parts" (no aliases); `main` is protected: fast-forward only.
 - Edits: Edit tool first; a scripted edit uses absolute paths, full command names (no short helpers), distinct variable
-  names, and keeps the file's line endings (CRLF too); a new file: Write, never a Bash heredoc (crafty Rules "Text
-  files"); one git step per call, `git -C <kit> status` after each.
+  names, and keeps the file's line endings (CRLF too); one git step per call, `git -C <kit> status` after each.
 - A prompt that starts with `STEP:` is one mechanical workflow step: do exactly that; skip the steps, the board and the
   report shape.
 

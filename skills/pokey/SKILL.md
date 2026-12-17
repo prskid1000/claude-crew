@@ -3,10 +3,8 @@ name: pokey
 description: "Load when: testing deployed work on a test env (checky test / verify, or one change checked directly), checky lead setting up a test-only run, or a person testing by hand from a human testing doc. Not when: agents test a batch of deployed tasks -> /testy via bossy; before merge -> envy; static audit -> revy agent; phone lanes -> phoney."
 ---
 
-**Load when:** testing DEPLOYED changes on a test env (never production): `checky` test / verify, the main session checking
-one change, `checky` lead preparing a test-only run, or a person testing by hand.
-**Not when:** several deployed tasks tested by agents -> `/testy` (load `bossy`); before merge -> `envy`; phones -> `phoney`;
-fixing what failed -> `crafty` (bugfix wave).
+**Load when:** the description above (never production).
+**Not when:** the description; also fixing what failed -> `crafty` (bugfix wave).
 **Hands off to:** `pokey.py finalize` (report, tracker comment, result rule; run by /testy), the coordinator (failedTesting
 tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
 **Files** (every file in this folder; read or run each only at its step):

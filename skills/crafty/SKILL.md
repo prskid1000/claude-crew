@@ -3,8 +3,8 @@ name: crafty
 description: "Load when: you write, fix, test or ship code in a repo of this workspace: as devy from a brief, or directly for one small change. Not when: you coordinate several agents -> bossy; you test deployed work on a test env -> pokey; you audit code without changing it or review someone's MRs -> revy agent."
 ---
 
-**Load when:** changing code in a workspace repo: `devy` from a brief, or directly for one small change.
-**Not when:** coordinating -> `bossy`; deployed work -> `pokey`; reviews/audits -> `revy`; local env admin -> `envy`.
+**Load when:** the description above.
+**Not when:** the description; also local env admin -> `envy`.
 **Hands off to:** `envy` (steps 2, 5), coordinator (merge, deploy), testers via human testing doc (step 6).
 **Files** (every file in this folder; read or run each only at its step):
 
