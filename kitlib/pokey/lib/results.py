@@ -1,7 +1,7 @@
 """pokey results: manage tester results.json, workflow delta patches by check id, and held.json markers.
 Usage: verb `results patch|hold` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
-Sections: L11-22 rows · L25-122 results"""
-import json, os.path as osp, re, shutil, sys
+Sections: L11-41 rows · L44-145 results"""
+import json, os, os.path as osp, re, shutil, sys
 from typing import Literal
 
 from _kit.cli import aliases
@@ -22,12 +22,32 @@ def use_retry_results(d):
         sys.stdout.flush()
 
 
+def _strings(v, at=''):
+    """(path, text) of every string a patch's top writes; a list entry by its id, else its index."""
+    if isinstance(v, str):
+        yield at, v
+    for k, x in (v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else []):
+        yield from _strings(x, f'{at}.{k}'.lstrip('.') if isinstance(v, dict) else f'{at}[{x.get("id") or k if isinstance(x, dict) else k}]')
+
+
+def _field_of(finding, texts):
+    """The written field a report-level 'a sentence of N words (max M): <excerpt>...' finding came from (its excerpt's words), else ''."""
+    m = re.search(r'a sentence of \d+ words \(max \d+\): (.*?)(?:\.\.\.)?$', finding)
+    w = re.findall(r'\w+', m.group(1)) if m else []
+    for j in range(3):   # the report may lead with a label (**Saw:**, PASS (re-test:)
+        rx = re.compile(r'\W*'.join(map(re.escape, w[j:j + 6])))
+        if len(w) - j >= 3 and (k := next((k for k, t in texts.items() if rx.search(t)), '')):
+            return k
+    return ''
+
+
 # ---- results: patch | hold
 @aliases(code=['Item'])
 def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='', why='', summary='', env_fix='', results='results.json'):
     """Record a held.json marker or apply a delta patch ({set, add, top}; -Patch '<json>' or -File <json file>: a long patch passes the
     7000-char command cap) to results.json under <run_dir>/<code>; refused: a PASS row whose text says NOT_TESTED, a prose finding the patch
-    brings in (finalize prose_findings: notes as -FixNames fits them); older findings print as PROSE lines."""
+    brings in or a sentence in a field it writes (finalize prose_findings on a copy, before any write), every one named with its field in
+    one refusal; older findings print as PROSE lines."""
     d = osp.join(run_dir, code)
     if action == 'hold':   # supervise + workers read it; the time is the script's
         write_atomic(osp.join(d, 'held.json'), json.dumps({'code': code, 'held': why, 'envFix': json.loads(env_fix) if env_fix else None, 'summary': summary,
@@ -94,29 +114,32 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='
     said_nt = pass_says_nt([seen[i] for i in dict.fromkeys(set_ids + [c['id'] for c in add])], d)
     if said_nt:   # else a publish counts it as passed
         raise RuntimeError(f"results patch refused: status PASS but the text says NOT_TESTED: {', '.join(said_nt)}: set result NOT_TESTED with env_fix, or reword the text; nothing written")
-    before = read_text(f)
-    write_atomic(f, json.dumps(r, indent=2, ensure_ascii=False))
     from pokey.lib.finalize import prose_caps, prose_now
+    tmp = f'.patch-check-{os.getpid()}.json'   # judged beside results.json before any write (prose_now reads <d>/<name>)
     try:
-        pr, fits = prose_now(run_dir, code, osp.basename(results))
+        write_atomic(osp.join(d, tmp), json.dumps(r, indent=2, ensure_ascii=False))
+        pr, fits = (([x.replace(tmp, osp.basename(results)) for x in v]) for v in prose_now(run_dir, code, tmp))
     except Exception as e:   # a report that cannot render here: finalize -Check still runs it
         pr, fits = [f'not checked ({type(e).__name__}: {e})'], []
+    finally:
+        if osp.exists(osp.join(d, tmp)):
+            os.remove(osp.join(d, tmp))
     keys = {i: set(st[i]) for i in set_ids} | {str(c['id']): set(c) for c in add}   # only the fields this patch writes
     own = [x for x in pr if any(f'checks[{i}].{k} ' in x for i, ks in keys.items() for k in ks)]   # '<file> checks[<id>].<field> "...": <n> words (max <m>)'
+    texts = {f'checks[{i}].{k}': v for i, ks in keys.items() for k in ks if isinstance(v := seen[i].get(k), str)} | dict(_strings(p.get('top') or {}))
     gist = lambda t: re.sub(r'\d+', '#', t)   # a doc-level finding by its kind, not its count
     hint = ('largest:', 'Notes bullets', 'not checked', 'sentence of')   # pointers, not findings
     rest = [x for x in pr if x not in own and not x.startswith(hint)]
-    if rest and not p.get('force'):   # a doc-level finding (words, bullets, sentence) this patch brought in refuses too
-        write_atomic(f, before)   # the old file as -Check judges it: both halves read the file on disk
+    if rest and not p.get('force'):   # a doc-level finding this patch brought in, or a sentence in a field it writes, refuses too: all in one pass
         try:
             was = {gist(x) for x in prose_now(run_dir, code, osp.basename(results))[0]}
         except Exception:   # the old file cannot be judged: count nothing as brought in
             was = {gist(x) for x in rest}
-        finally:
-            write_atomic(f, json.dumps(r, indent=2, ensure_ascii=False))
-        own += [x for x in rest if gist(x) not in was]
+        own += [x for x in rest if gist(x) not in was or _field_of(x, texts)]
     if own and not p.get('force'):   # one verdict with finalize -Check -FixNames (prose_findings): the patch refuses what it brings in
-        write_atomic(f, before)
-        raise RuntimeError(f"results patch refused: over the prose limits (templates.md \"Writing standards\": {prose_caps()}): {'; '.join(own + [x for x in pr if x.startswith('sentence of')])}; nothing written; shorten the fields named above, then patch again (the same patch is the check)")
+        named = [f'{fl} ({len(texts[fl].split())} words): {x.split(": ", 1)[-1]}' if (fl := _field_of(x, texts)) else x for x in own]
+        named += [x for x in pr if x.startswith('sentence of')] if any(x == y and 'a sentence of' in x for x, y in zip(named, own)) else []   # an unplaced sentence: its report line
+        raise RuntimeError(f"results patch refused: {len(own)} finding(s) over the prose limits (templates.md \"Writing standards\": {prose_caps()}): {'; '.join(named)}; nothing written; shorten the fields named above, then patch again (the same patch is the check)")
+    write_atomic(f, json.dumps(r, indent=2, ensure_ascii=False))
     return '\n'.join([f"patched {code}: {len(set_ids)} changed, {len(add)} added, {len(r.get('checks') or [])} checks"] + kept
                      + ([f'LIMITS {prose_caps()}'] if pr else []) + [f'PROSE {x} (finalize refuses it: fix it now)' for x in pr] + [f'{x} (on -Check -FixNames)' for x in fits])

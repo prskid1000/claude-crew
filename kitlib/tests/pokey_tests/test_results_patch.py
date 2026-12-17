@@ -45,6 +45,10 @@ def test_patch_guards_text_and_evidence(tmp_path):
     assert out.startswith('patched T1: 1 changed') and 'PROSE ' in out
     with pytest.raises(RuntimeError, match=r'over the prose limits.*data_created\[d1\]\.note'):   # a top note it brings in refuses as -Check does
         results('patch', run_dir=rd, code='T1', patch=json.dumps({'top': {'data_created': [{'id': 'd1', 'note': 'one row. ' * 45}]}}))
+    was = (tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8')
+    with pytest.raises(RuntimeError, match=r'findings\[0\] \(30 words\): a sentence of 30 words.*findings\[1\] \(30 words\): a sentence of 30 words'):   # every over-cap field in one refusal
+        results('patch', run_dir=rd, code='T1', patch=json.dumps({'top': {'findings': [' '.join(['alpha'] * 30) + '.', ' '.join(['beta'] * 30) + '.']}}))
+    assert (tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8') == was and not list((tmp_path / 'T1').glob('.patch-check-*'))
     with pytest.raises(RuntimeError, match='not both'):
         results('patch', run_dir=rd, code='T1', file=str(pf), patch='{}')
 
