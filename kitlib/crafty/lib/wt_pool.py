@@ -1,9 +1,9 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L17-24 git · L27-76 slots · L79-118 worktrees · L121-436 lanes · L439-643 names · L646-715 helpers ·
-  L718-1117 branches · L1120-1150 sweep · L1153-1282 pool · L1285-1652 lease · L1655-1781 release · L1784-2022 sync ·
-  L2025-2138 pool verb · L2141-2373 sweep verb · L2376-2429 progress
+Sections: L17-24 git · L27-76 slots · L79-118 worktrees · L121-436 lanes · L439-643 names · L646-733 helpers ·
+  L736-1135 branches · L1138-1168 sweep · L1171-1300 pool · L1303-1673 lease · L1676-1802 release · L1805-2043 sync ·
+  L2046-2159 pool verb · L2162-2394 sweep verb · L2397-2450 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
@@ -654,6 +654,24 @@ def g(d, *a, timeout=120):
     if r.code:
         raise WtError(f"git -C {d} {' '.join(a)}: {((r.out or '') + ' ' + (r.err or '')).strip()}")
     return r.out or ''
+
+
+def branch_line(repo, branch, lines):
+    """The line an existing branch was cut from: the one fewest commits apart (either side); '' = a new branch or a tie."""
+    ref = next((r for r in (f'refs/remotes/origin/{branch}', f'refs/heads/{branch}') if git(repo, 'rev-parse', '--verify', '-q', r).code == 0), '')
+    if not ref and git(repo, 'ls-remote', '--exit-code', '--heads', 'origin', f'refs/heads/{branch}').code == 0:
+        git(repo, 'fetch', '-q', 'origin', f'+refs/heads/{branch}:refs/remotes/origin/{branch}')
+        ref = f'refs/remotes/origin/{branch}'
+    if not ref:
+        return ''
+    git(repo, 'fetch', '-q', 'origin', *lines)
+    ahead = {}
+    for ln in lines:
+        r = git(repo, 'rev-list', '--count', f'refs/remotes/origin/{ln}...{ref}')   # both sides: a line holding another (rm/x on main) ties on ..
+        if r.code == 0 and (r.out or '').strip().isdigit():
+            ahead[ln] = int(r.out.strip())
+    best = sorted(ahead.items(), key=lambda x: x[1])
+    return best[0][0] if len(best) == len(lines) > 1 and best[0][1] < best[1][1] else ''
 
 
 def git_dir(d):
@@ -1410,7 +1428,10 @@ def wt_lease(o):
         o.target = resolve_target(checkout_name(repo), list(o.paths or [])) or re.sub(r'^origin/', '', git(repo, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').out.strip())
         ts = host.repo_conf(checkout_name(repo), 'targets', []) or []
         lines = sorted({str(t.get('branch')) for t in (ts if isinstance(ts, list) else [ts]) if isinstance(t, dict) and t.get('branch')} | ({o.target} if ts else set()))
-        if len(lines) > 1 and not o.paths:   # a two-line repo with no -Paths: the config default may not be this change's line
+        if len(lines) > 1 and not o.paths and (own := branch_line(repo, o.branch, sorted(lines))):   # learny-11: an HM branch on main leased against the RM line
+            o.target = own
+            print(f"target:   {own} (the line {o.branch} was cut from; this repo has lines {', '.join(lines)}: -Target <line> overrides)")
+        elif len(lines) > 1 and not o.paths:   # a two-line repo with no -Paths: the config default may not be this change's line
             print(f"target:   {o.target} (repos[].target; this repo has lines {', '.join(lines)}: -Target <line> or -Paths <files> picks yours)")
     if not o.target:
         raise WtError('wt lease: no target (repos[].target, origin/HEAD): pass -Target')

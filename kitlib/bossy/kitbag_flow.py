@@ -9,7 +9,7 @@
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path).
 Sections: L22-92 rules · L94-178 parts · L180-352 control · L354-669 parse · L671-915 link · L917-994 cycles · L996-1134 pack ·
-  L1136-1606 page · L1607 command · L1608-1716 impact · L1718-2174 receipt
+  L1136-1606 page · L1607 command · L1608-1716 impact · L1718-2177 receipt
 Exit codes: 0 ok · 2 usage error.
 """
 import hashlib, json, os, re, subprocess, sys, time
@@ -2069,6 +2069,9 @@ def pick_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
     if top:   # lines outside a function (a script's main flow): the areas whose code names the file, its cap smallest
         hit = sorted((len(area_texts(texts).get(a, '')), a) for a in named_areas(texts, path))
         names[f"lines {','.join(map(str, sorted(set(top))[:6]))}" + (f' (smallest {cap} of {len(hit)})' if len(hit) > cap else '')] = {a for _, a in hit[:cap]}
+    st_rx = re.compile(rf'{re.escape(osp.basename(path))}\W{{0,6}}selftest\b')   # the file's own selftest runs every gate it holds (learny-11: 24 FAIL drifted unpicked)
+    if (parts or top) and (st := {a for a, t in area_texts(texts).items() if st_rx.search(t)}):
+        names['selftest'] = st
     picked = sorted({a for s in names.values() for a in s})
     why.append(f"{path}: hub ({len(whole)} areas name it): {len(picked)} area(s) name its changed parts "
                + ('; '.join(f"{n} -> {','.join(sorted(s))}" for n, s in sorted(names.items()) if s) or '(none)'))

@@ -594,6 +594,7 @@ def test_hub_pick_skips_nested_helpers_and_short_names_unless_alone(monkeypatch)
     pick = lambda texts: fl.pick_areas(SRC, {'nodes': nodes, 'files': [{'id': f}], 'edges': []}, texts, f, 'HEAD', {'areas': ['alpha', 'beta', 'gamma']}, cover=False)[0]
     assert pick(t('walk(x)\n', 'run(y)\n', 'check_tdz(z)\n')) == ['gamma']
     assert pick(t('walk(x)\n', 'run(y)\n', '')) == ['beta']
+    assert pick(t('walk(x)\n', 'run(y)\n', "[py, 'js_tdz.py', 'selftest']\n")) == ['beta', 'gamma']   # the file's own selftest rides any change
 
 
 def test_gap_counts_a_pure_function_rename_as_renamed(tmp_path):

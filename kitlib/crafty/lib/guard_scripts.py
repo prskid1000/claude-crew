@@ -2,12 +2,12 @@
 script-faults (owner 2026-11-25): agents' commands that fail the same way again and again (python -c through a .bat shim, bash -n
 failures, shell -Command payloads that do not parse, Git Bash /x arguments, bare java tools, case-clashing agent scripts, decide wait
 under timeout, /tmp in python / node code, sed -i on .py, cd to a missing folder, python -c opening a missing file or key or importing a
-module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref, open(p, 'wb').write(<expr>) emptying p first).
+module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref, git of a commit the repo lacks, open(p, 'wb').write(<expr>) emptying p first).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-433 helpers · L436-1403 json walk · L1406-1444 edits · L1447-1824 commands · L1826-1881 agent id ·
-  L1883-1933 reads · L1935-2534 base tools"""
+Sections: L29-453 helpers · L456-1423 json walk · L1426-1464 edits · L1467-1848 commands · L1850-1905 agent id ·
+  L1907-1957 reads · L1959-2558 base tools"""
 import base64
 import fnmatch
 import glob
@@ -100,12 +100,32 @@ def _ls(d, dirs):
         return []
 
 
-def _rev_refs(gw, cwd, win):
-    """git [-C dir] rev-parse ...: (dir, its words from rev-parse, refs); not rev-parse or a quiet probe (never fails loud): None."""
+def _git_at(gw, cwd, win):
+    """git [-C dir] <words>: (the folder it runs in, its words after -C dir)."""
     d = cwd
     if gw[:1] == ['-C'] and len(gw) > 1:
         d, gw = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', gw[1]) if win else gw[1], gw[2:]
         d = d if _rooted(d) or not cwd else _join_path(cwd, d)
+    return d, gw
+
+
+def sha_miss(gw, cwd, win):
+    """git [-C dir] show / diff / log / cat-file ... <hex sha>: (sha, dir) when the repo lacks that object (fatal: Not a valid object name, faults 2026-12-17), else None."""
+    d, gw = _git_at(gw, cwd, win)
+    if gw[:1] not in (['show'], ['diff'], ['log'], ['cat-file'], ['rev-parse'], ['merge-base'], ['rev-list'], ['diff-tree'], ['cherry-pick']) or not d or not os.path.isdir(d):
+        return None
+    if {'-e', '-q', '--quiet', '--verify'} & set(gw):
+        return None   # a probe: its exit code is the answer
+    for w in gw[1:]:
+        for sha in re.findall(r'(?:^|\.\.\.?)([0-9a-f]{7,40})(?=$|[\^~:.])', w):
+            if re.search(r'\d', sha) and re.search(r'[a-f]', sha) and run_exe('git', ['-C', d, 'cat-file', '-e', sha], timeout=10).code != 0:   # param-ok: hang bound
+                return sha, d
+    return None
+
+
+def _rev_refs(gw, cwd, win):
+    """git [-C dir] rev-parse ...: (dir, its words from rev-parse, refs); not rev-parse or a quiet probe (never fails loud): None."""
+    d, gw = _git_at(gw, cwd, win)
     if gw[:1] != ['rev-parse'] or {'-q', '--quiet', '--'} & set(gw):
         return None
     gw = gw[:next((i for i, w in enumerate(gw) if re.match(r'^\d*[<>]', w)), len(gw))]   # > /dev/null, >> f: no ref
@@ -1745,6 +1765,10 @@ def check_script_faults(a, verb=None):
         if is_bash and leaf == 'git' and not pm_probe and (rv := rev_miss(words[wi + 1:], cwd, win)):
             return (f"kit guard: ref {rv[0]} is not in {rv[1]}; refs it starts: {', '.join(rv[2])}: name the whole ref "
                     '(script-fault ref-missing).')
+        if (is_bash and leaf == 'git' and not pm_probe and not re.search(r'\b(fetch|pull|clone)\b', raw)
+                and (sm := sha_miss(words[wi + 1:], cwd, win))):   # a fetch in the call may bring it: unknown until it runs
+            return (f"kit guard: commit {sm[0]} is not in {sm[1]}: fetch it first (git -C {sm[1]} fetch origin <branch>; an MR head: "
+                    "GitLab merge-requests/<iid>/head, GitHub pull/<n>/head), or it is another repo's commit (script-fault sha-missing).")
         if is_bash and (pc := py_code(words)) and (nm := py_name_miss(pc)):
             return nm
         pa = py_code(words, True) if is_bash else None

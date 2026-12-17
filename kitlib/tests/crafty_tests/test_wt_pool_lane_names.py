@@ -96,6 +96,13 @@ def test_new_branch_clash_reads_a_real_repo(tmp_path):
     for a in (['init', '-q', '-b', 'main'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i'], ['branch', 'fix/14z-x']):
         subprocess.run(['git', '-C', r, *a], check=True, capture_output=True)   # no origin: its ls-remote adds nothing
     assert P.new_branch_clash(r, 'fix') == 'fix/14z-x' and P.new_branch_clash(r, 'fix/other') == ''
+    # branch_line: an existing branch's own line wins over the repo default (learny-11: an HM branch on main leased against rm/x)
+    o = str(tmp_path / 'o')
+    for a in (['clone', '-q', r, o], ['-C', o, 'checkout', '-q', '-b', 'rm/x'], ['-C', o, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'rm'],
+              ['-C', o, 'push', '-q', 'origin', 'rm/x'], ['-C', o, 'checkout', '-q', '-b', 'fix/hm', 'origin/main'],
+              ['-C', o, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'hm']):
+        subprocess.run(['git', *a], check=True, capture_output=True)
+    assert P.branch_line(o, 'fix/hm', ['main', 'rm/x']) == 'main' and P.branch_line(o, 'fix/new', ['main', 'rm/x']) == ''
 
 
 def test_lease_dry_run_takes_nothing(monkeypatch, tmp_path, capsys):

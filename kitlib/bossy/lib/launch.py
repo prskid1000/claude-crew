@@ -3,7 +3,7 @@ the run budget, the stopped-run scan health / recover / resume read.
 Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Script <wf> ...; bossy.py budget [-Plan ..] [-Run <run>].
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
-Sections: L14-35 helpers · L38-98 budget · L101-239 names · L242-375 stopped · L378-418 run id · L421-656 launch"""
+Sections: L14-35 helpers · L38-98 budget · L101-239 names · L242-375 stopped · L378-418 run id · L421-660 launch"""
 import datetime, glob, json, os, re, struct
 import os.path as osp
 
@@ -526,6 +526,10 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
     stem = osp.basename(self_launch_file(leaf, run))[:-5]
     first = not any(re.fullmatch(re.escape(stem) + r'-[0-9a-f]+\.json', osp.basename(x)) for x in glob.glob(osp.join(glob.escape(osp.dirname(sf)), stem + '-*.json')))
     if not verify and first:   # a run's first record (any args; a continuation keeps its script): a launch right after a landing runs the landed kit (learny-3)
+        if (bf := str(ad.get('brief') or '')) and not re.match(r'(?i)^https?://', bf) and not osp.isfile(bf):   # learny-11: agents read a brief path that was never written
+            alt = next((x for x in (osp.splitext(bf)[0], bf + '.md') if x != bf and osp.isfile(x)), '')
+            print(f"MISSING: brief {bf} is not a file{f' ({alt} is: rename it to the path the args name)' if alt else ''}; write it, then launch again")
+            return 1
         lag = outcomes.live_clone_lag(run)
         if 'not pulled' in lag or 'pull failed' in lag:
             print(f'LIVE {lag}: the live clone lags origin/main; relaunch once it is pulled (bossy.py upkeep -PullOnly)')
