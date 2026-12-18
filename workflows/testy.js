@@ -11,9 +11,9 @@ export const meta = {
  ],
 }
 
-// Sections: L17-61 shared · L62-107 args · L108-129 record-args · L130-167 prepare · L168-189 config · L190-263 prompts ·
-//   L265-288 local · L290-318 app · L319-366 test-prompt · L368-419 verify · L421-602 run-item · L604-624 pool ·
-//   L626-676 budget · L677-732 run · L734-751 learn
+// Sections: L17-61 shared · L62-107 args · L108-129 record-args · L130-168 prepare · L169-190 config · L191-264 prompts ·
+//   L266-289 local · L291-319 app · L320-367 test-prompt · L369-420 verify · L422-603 run-item · L605-625 pool ·
+//   L627-677 budget · L678-733 run · L735-752 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -66,19 +66,19 @@ const PY = 'python -X utf8'
 const KP = {"runtime": {"launches": "work/launches/", "qa-runs": "work/qa-runs/"}}
 const say = (it, s) => log(`${it.code}: ${s}`)
 const _S = { type: 'string' }, _B = { type: 'boolean' }, _I = { type: 'integer' }, _SA = { type: 'array', items: _S }, dsc = (d, t = _S) => ({ ...t, description: d })
-// relaunch: <label>~retry<n>; close/hold never
+// relaunch: <label>~retry<n>; close/hold never; dead: no result/checks, a throw (owner 2026-12-03)
 const TRY2 = /^([\w-]*test|retest-strong|handoff|verify|audit):/
 const dead = (r, o) => r == null || (/^([\w-]*test|handoff):/.test(o.label) && !r.skipped && !r.handoff && !(r.checks || []).length)
 try { agent = async (p, o = {}) => { let r = null; const t = TRY2.test(o.label) ? RELAUNCH : 0; for (let n = 0; n <= t && dead(r, o); n++) { if (n) log(`RETRY ${o.label} (${n}/${t})`)
  r = await agentUp(n ? `RELAUNCH ${n} of ${t}: the last try died or had no checks: ${PY} ${K0}/kitlib/crafty/crafty.py checkpoint -Agent <your RUN-ID> -Read first; wait in the foreground.\n${p}` : p, n ? { ...o, label: `${o.label}~retry${n}` } : o).catch((e) => { if (n === t || LIMIT.test(String(e.message || e))) throw e; return null }) } return dead(r, o) ? null : r } } catch { log('WARNING: no retry') }
-const ARGS0 = (() => { if (typeof args !== 'string') return args || {}; try { return JSON.parse(args) || {} } catch (e) { throw new Error(`args not JSON (${e.message}): pass the object (lead.md "testy.js args")`) } })()
+const ARGS0 = (() => { if (typeof args !== 'string') return args || {}; try { return JSON.parse(args) || {} } catch (e) { throw new Error(`args not JSON (${e.message}): pass the object (lead.md "testy.js args")`) } })()   // as given: byte-exact for a resume
 let R = ARGS0
 // unknown args refused, never dropped: forms 1-3 + run.json keys (STATE.md qa-runs:run)
 const ARG_KEYS = 'maxMinutes select name label started only instance batch runtimeDir envFixWaitMinutes title runDir items kitDir tracker target mandate steps stepsDecision left lanes tester envLines localEnv envFixCycles webParallel apiParallel verify learn context contextFiles alsoTargets outOfScope runSettings devices skipClose driveParent config'.split(' ')
 const badArgs = Object.keys(ARGS0).filter((k) => !ARG_KEYS.includes(k))
 if (badArgs.length) throw new Error(`testy.js args refused: unknown ${badArgs.join(', ')}; free text for testers goes in args.context`)
 const K0 = (R.kitDir || '.claude').replace(/[\\/]+$/, '')
-// a relative kitDir breaks step paths; a relative runDir: from the workspace root
+// relative kitDir: step paths break; relative runDir: from the workspace root
 const ABS0 = /^([A-Za-z]:|[\\/])/
 if (!ABS0.test(K0)) throw new Error(`testy.js args.kitDir '${K0}': the absolute <workspace>/.claude path (bossy SKILL "Launch")`)
 if (R.runDir && !ABS0.test(R.runDir) && ABS0.test(K0)) R = { ...R, runDir: `${K0.replace(/[\\/][^\\/]+$/, '')}/${String(R.runDir).replace(/^\.[\\/]/, '')}` }
@@ -87,11 +87,11 @@ const MT = { test: TB, verify: TS, audit: TS, close: TF, hold: TF, learn: TF, re
 setStr(TIERS, (ARGS0.config || {}).tiers); tierModels()
 // test lanes: qa.lanes { <lane>: { kind, parallel, followUp, devices } }; unset = one web lane
 let QL = { web: { kind: 'web' } }   // parallel unset: the plan, else free RAM, else 5
-// SUM = launch -Self's fnv of its BUDGET / CONFIG lines
+// SUM: launch -Self's fnv of BUDGET / CONFIG
 const recOk = (s, plan) => /\bRECORDED\b/.test(s) && jl('CONFIG', s) && (!plan || jl('BUDGET', s)) && (/^SUM (\w+)/m.exec(s) || [])[1] === fnv((s.match(/^(BUDGET|CONFIG) \{.*\}/gm) || []).join('\n'))
 function takeConfig(out) {
  const c = jl('CONFIG', out)
- // args.config wins (a resume replays the cached CONFIG)
+ // args.config wins (a resume replays CONFIG)
  const ov = ARGS0.config || {}; setStr(TIERS, c.tiers); setStr(MT, c.models); setStr(TIERS, ov.tiers); setStr(MT, ov.models); tierModels()
  if (c.runOn) RUNON = c.runOn
  RELAUNCH = Math.min(5, Math.max(0, [ov.relaunchTries, c.relaunchTries].find(Number.isFinite) ?? RELAUNCH))
@@ -128,18 +128,19 @@ Return ok=true when it prints RECORDED, else ok=false; output = every line it pr
 }
 if (!Array.isArray(R.items)) await recordArgs(RUN, R.runDir || '', R.runDir ? 'Test' : 'Prepare')   // recorded again with its plan
 // ---- prepare: pokey.py prepare builds (args.select) or names (runDir) the run; last line RUN <runDir + counts>: the step Reads run.json
-const q0 = (s) => String(s).replace(/'/g, "'\\''"), PREP = `${PY} ${K0}/kitlib/pokey/pokey.py prepare`, PREP_RUNS = 10   // WAITING is slow, not broken: one cheap agent reruns it
+const q0 = (s) => String(s).replace(/'/g, "'\\''"), PREP = `${PY} ${K0}/kitlib/pokey/pokey.py prepare`, PREP_RUNS = 10
 const runOf = (s) => { const t = unwrap(s), i = t.search(/\bRUN \{/), j = t.lastIndexOf('}'); try { const f = JSON.parse(t.slice(t.indexOf('{', i), j + 1)); return f && Array.isArray(f.items) ? f : null } catch { return null } }
 const prepStep = async (cmd, label, pre = '') => {
- const ask = (p, lb, model, runs) => agent(`STEP: ${p}run exactly this (foreground)${runs > 1 ? `; rerun it while it ends "WAITING ...", at most ${runs} runs` : ''}. Return ok=true when it exits 0 (else ok=false); output, nothing else: a last line "WAITING ...": that line; "RUN {...}": "RUN " + the text of <runDir>/run.json whole (Read tool; runDir: from that line; drop Read's line numbers; never copy the echoed line):\n${cmd}`,
+ const ask = (p, lb, model, runs) => agent(`STEP: ${p}run exactly this (foreground)${runs > 1 ? `; rerun it on "WAITING ...", at most ${runs} runs` : ''}. Return ok=true when it exits 0 (else ok=false); output, nothing else: a last line "WAITING ...": that line; "RUN {...}": "RUN " + the text of <runDir>/run.json whole (Read tool; runDir: from that line; drop Read's line numbers; never copy the echoed line):\n${cmd}`,
   { label: lb, phase: 'Prepare', schema: OK_SCHEMA, agentType: 'steppy', model, effort: 'low' })
  for (const [lb, model, runs] of [[label, MODELS.step, PREP_RUNS], [`${label}-retry`, MODELS.stepRetry, 1]]) {
   let g = await ask(pre, lb, model, runs), w = 0
-  while (++w <= 2 && !runOf(g && g.output) && /\bWAITING\b/.test(g && g.output)) g = await ask('', `${lb}~wait${w}`, MODELS.step, PREP_RUNS)
+  const wt = () => /^WAITING /m.test(unwrap(g && g.output))   // slow ≠ broken
+  while (++w <= 2 && !runOf(g && g.output) && wt()) g = await ask('', `${lb}~wait${w}`, MODELS.step, PREP_RUNS)
   const f = runOf(g && g.output); if (f) return f
-  if (/\bWAITING\b/.test(g && g.output)) break
-  const d = /"runDir"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(unwrap(g && g.output))   // a RUN line cut in the echo: its runDir loads run.json
+  const d = /"runDir"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(unwrap(g && g.output))   // a cut RUN line: its runDir loads run.json
   if (d && label === 'prepare') try { return { runDir: JSON.parse(`"${d[1]}"`), cut: true } } catch { }
+  if (wt()) break
  }
  return null
 }

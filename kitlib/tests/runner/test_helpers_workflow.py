@@ -73,6 +73,9 @@ def test_prepstep_waiting_reruns_in_one_agent():   # slow is no break: WAITING r
     assert labels == ['record-args', 'prepare', 'prepare~wait1', 'record-args'], out
     assert 'at most 10 runs' in out['calls'][1]['prompt'] and out['calls'][2]['model'] == out['calls'][1]['model']
     slow = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': wait, 'prepare~wait1': wait, 'prepare~wait2': wait})
+    cut = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': f'RUN {{"runDir":"{RUN_DIR}","title":"WAITING fix"'},
+                                          'load-run': {'ok': True, 'output': run_line([ITEM])}})   # WAITING inside a cut RUN line is no wait
+    assert [c['label'] for c in cut['calls']][2] == 'load-run', cut
     assert 'pokey.py prepare gave no run' in slow['error'] and 'prepare-retry' not in [c['label'] for c in slow['calls']], slow
     broke = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': False, 'output': 'Exit code 4'}, 'prepare-retry': wait,
                                             'prepare-retry~wait1': {'ok': True, 'output': run_line([ITEM])}})

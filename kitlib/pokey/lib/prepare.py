@@ -137,9 +137,10 @@ PROBE = {}   # one deployed Probe per prepare: a process per task re-asked the h
 def deployed_rows(mrs, target):
     """`pokey.py deployed` rows in-process -> [{mr, state, detail, ...}]; the run's shared Probe answers each branch, CI run and MR once."""
     from pokey.lib import deployed as dp
-    if 'p' not in PROBE:
-        PROBE['p'] = dp.Probe()
-    return [x for x in dp.deployed_rows(mrs, target, probe=PROBE['p']) if isinstance(x, dict)]
+    p = PROBE.get('p') or PROBE.setdefault('p', dp.Probe())
+    rows = [x for x in dp.deployed_rows(mrs, target, probe=p) if isinstance(x, dict)]
+    p.memo = {k: v for k, v in p.memo.items() if v is not None}   # a failed host / ssh answer is asked again for the next task
+    return rows
 
 
 def split_live_parts(dep):

@@ -149,13 +149,24 @@ def test_guide_map_ranges_match_headings(tmp_path):
     assert s.read_text(encoding='utf-8') == '# Guide\n\n## A\nrow\n'
 
 
-def test_prepare_group_resolves_by_deployment():
-    """A deploy group resolves to the target where the MRs are deployed; local and unknown groups are not deploy groups."""
+def test_prepare_group_resolves_by_deployment(monkeypatch):
+    """A deploy group resolves to the target where the MRs are deployed; local and unknown groups are not deploy groups.
+    Deploy rows come in-process on one Probe per prepare: shared over tasks, failed answers asked again, a new prepare starts fresh."""
+    from pokey.lib import deployed as dp, prepare
     from pokey.lib.prepare import deploy_group, live_target
     rows = {'rm-st': [{'mr': 'a!1', 'state': 'N/A', 'detail': 'n/a for rm-st'}], 'hm-st': [{'mr': 'a!1', 'state': 'DEPLOYED'}], 'x': [{'mr': 'a!1', 'state': 'NOT-DEPLOYED'}]}
     dep = lambda mrs, t: rows[t]
     assert live_target(['a!1'], ['rm-st', 'x', 'hm-st'], dep) == 'hm-st' and live_target(['a!1'], ['rm-st', 'x'], dep) == ''
     assert deploy_group('test') and not deploy_group('local') and not deploy_group('no-such-group-zz')
+    seen = []
+    monkeypatch.setattr(dp, 'Probe', lambda: type('P', (), {'memo': {}})())
+    monkeypatch.setattr(dp, 'deployed_rows', lambda mrs, t, probe=None: (seen.append(probe), probe.memo.update({'ok': 1, 'bad': None}), rows[t])[2])
+    prepare.PROBE.clear()
+    assert prepare.deployed_rows(['a!1'], 'hm-st') == rows['hm-st'] and prepare.deployed_rows(['b!2'], 'x') == rows['x']
+    assert seen[0] is seen[1] and seen[0].memo == {'ok': 1}
+    with pytest.raises(RuntimeError):
+        list(prepare._prepare('{}', False, ''))
+    assert not prepare.PROBE
 
 
 def test_finalize_report_route_follows_the_testing_doc_switch(tmp_path, monkeypatch):
