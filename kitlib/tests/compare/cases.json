@@ -13,7 +13,7 @@
     {"id": "bossy-decide-check-usage", "skill": "bossy", "args": ["decide", "check"]},
     {"id": "bossy-decide-rules-stray", "skill": "bossy", "args": ["decide", "rules", "stray"]},
     {"id": "bossy-decide-wait-none", "skill": "bossy", "args": ["decide", "wait", "-Id", "dec-none", "-MaxMinutes", "0"]},
-    {"id": "bossy-decide-record-usage", "skill": "bossy", "args": ["decide", "record", "-Gate", "deploy"], "mask": ["proof\\|(?:plan\\|)?other"]},
+    {"id": "bossy-decide-record-usage", "skill": "bossy", "args": ["decide", "record", "-Gate", "deploy"], "mask": ["proof\\|(?:plan\\|)?other", "\\[-Task(?: <id>)?\\][^\\n]*(?:\\ndecide record: missing or wrong:[^\\n]*)?"]},
     {"id": "bossy-learn-badkind", "skill": "bossy", "args": ["learn", "-Skill", "kitty", "-Kind", "bad", "-Text", "x"], "mask": ["-Kind [^(]+\\("]},
     {"id": "bossy-learn-record", "skill": "bossy", "args": ["learn", "-Skill", "kitty", "-Kind", "win", "-Text", "compare case"]},
     {"id": "bossy-heartbeat-badaction", "skill": "bossy", "args": ["heartbeat", "nope"]},
