@@ -540,6 +540,7 @@
   "tracker.branchTag": "Prefix before task id in branch names and MR titles (e.g. CU-), finds ids, rebuilds tracking; blank = tracker default (text)",
   "tracker.duplicateScore": "Title word overlap at which open task is likely duplicate before new one is made; higher = fewer matches (ratio 0-1)",
   "tracker.list": "Default tracker container (list id, Jira project, Linear team, YouTrack project) for new tasks, lists; blank = lists setting (text)",
+  "tracker.bugList": "Container of top-level [Bug]s (tracker bug without -Parent: watch bugs); blank = tracker.list (text)",
   "tracker.mineOnly": "Own tasks only: unnarrowed task sweep keeps tracker login user's tasks; named task, list, person or all widens it; off = all (on/off)",
   "tracker.owner": "Assignee of new tasks, whose tasks deploy checks pick, for whom standing rules act; blank = your OS or git name (text)",
   "tracker.repo": "Repo whose issues are tasks for GitHub or GitLab tracker (owner/name or group/project); those trackers need it (text)",

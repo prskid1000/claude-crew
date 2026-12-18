@@ -23,7 +23,7 @@
   "_readme": "type: none (default) | command | a vendor adapter. Status roles (fixed, transitions crafty ship.md: open inProgress review failedReview promoted inTest failedTesting closed): statuses = default names per role (first set, all match; null skips the step); caps.<cap> false = off (checklist, commentEdit, commentDelete, statuses, move, attach; parity.json); statusMap.<scope>.<role> = one scope's names (a list id, Jira project, Linear team, repo; .other = names that are no role) over its live names (crafty.py tracker roles <scope>); branchTag: branch / MR task tag; kindPrefixes.bug: defect names ([Bug]); ciTaskPattern: CI-raised test task names, closed when their job passes (unset: off). branchRx, kindPrefixes, nameFormat, taskTemplate, urlFragment, bugCollectorTitle: vocabulary (default: vocab.json). blockLinkType: Jira link type of waits on (tracker order; default Blocks).",
   "type": "none",
   "repo": "<owner/name, for github issues>",
-  "list": "<container of new tasks, e.g. a ClickUp list id>", "workspace": "<ClickUp: workspace id for tracker move -List; default the CLI config>",
+  "list": "<container of new tasks, e.g. a ClickUp list id>", "bugList": "", "workspace": "<ClickUp: workspace id for tracker move -List; default the CLI config>",
   "owner": "<assignee of new tasks; empty = your OS full name>", "mineOnly": true,
   "branchTag": "<default by type: CU- / GH->", "blockLinkType": "Blocks",
   "statuses": {

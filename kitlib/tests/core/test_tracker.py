@@ -40,6 +40,8 @@ def test_tracker_pure_and_local_flow(tr, capsys):
     T._ST['statuses'] = {'inTest': ['in test'], 'review': ['inReview', 'for review']}   # the temp kit has no vocab.json
     assert [T.status_key(x) for x in ('in-test', 'inReview', 'for review', 'Nope')] == ['inTest', 'review', 'review', 'Nope']   # a role's name -> the role
     assert T.priority_('1') == T.priority_('1') and T.tr_prio('2') == 'high' and T.tr_short('x' * 200).endswith('...')
+    page = 'API error (HTTP 400): <!DOCTYPE HTML><html><head><style>p{x}</style><title>400 Bad Request</title></head><body><h1>Request Header Too Large</h1></body></html>'
+    assert T.tr_short(page) == 'API error (HTTP 400): 400 Bad Request Request Header Too Large'   # an HTML error page: its text
     assert T.bug_norm('Hello World') == T.bug_norm('hello  world ')
     d = T.set_desc_section('intro', 'kit:items', 'body 1')
     assert 'body 1' in d and 'intro' in d and 'body 2' in T.set_desc_section(d, 'kit:items', 'body 2') and 'body 1' not in T.set_desc_section(d, 'kit:items', 'body 2')
@@ -63,12 +65,31 @@ def test_tracker_pure_and_local_flow(tr, capsys):
             mp.setattr(T, 'tracker_repo', lambda _r=repo: _r)
             T.new_task('', 'Listed task', 'x')
     assert seen[0] == 'LX' and seen[1] != 'LX' and seen[2] != 'LX'
+    with pytest.MonkeyPatch.context() as mp:   # duplicate score counts both titles: a short title inside a long one is no match, a near copy is
+        mp.setattr(T, 'statuses', lambda: {'todo': ['to do']})
+        mp.setattr(T, 'get_tasks', lambda lid, st='': [{'id': 'g1', 'name': 'Traffic sheet HE and HM'}, {'id': 'g2', 'name': '[Bug] Traffic sheet slow on subcontracted legs'}])
+        hits = T.similar_tasks('[Bug] Traffic sheet runs one extra query per subcontracted leg (Nicholls 20-30 s loads)', 'L1')
+        assert [h['id'] for h in hits] == [] and [h['id'] for h in T.similar_tasks('Traffic sheet slow on subcontracted legs', 'L1')] == ['g2']
     with pytest.raises(ValueError, match='ask'):   # tracker bug without -Parent is top=True only
         T.add_ask_bug('', 'watch-x', 'A', '', [])
     d1 = {'label': 'D1', 'sig': ['sig one'], 'md': 'saw sig one', 'group': ''}
     b1 = T.add_ask_bug('', 'watch-x', 'Watch x A', '', [d1], 'L1', top=True)   # no ask: a top-level [Bug]; the same key again appends, whatever the title
     b2 = T.add_ask_bug('', 'watch-x', 'Watch x A (+1 more)', '', [{**d1, 'label': 'D2', 'sig': ['sig two'], 'md': 'saw sig two'}], 'L1', top=True)
     assert b1['id'] and b2['id'] == b1['id'] and b2['action'] == 'appended'
+    with pytest.MonkeyPatch.context() as mp:   # no -List and no default: refused before any list is read; tracker.bugList is the default; other titles are never read
+        reads, gets = [], []
+        mp.setattr(T, 'get_tasks', lambda lid, st='': reads.append(lid) or [{'id': 'o1', 'name': '[Bug] Other thing'}, {'id': 'o2', 'name': '[Bug] Watch y'}])
+        mp.setattr(T, 'get_task', lambda i, fresh=False: gets.append(i) or {})
+        mp.setattr(T, 'new_task', lambda lid, *a, **k: {'id': f'new-in-{lid}'})
+        mp.setattr(T, 'value', lambda k, d=None: ['LX', 'LY'] if k == 'trackerLists' else d)
+        for bl in ('', 'LB'):
+            mp.setattr(T, 'setting', lambda k, d=None, _b=bl: _b if k == 'tracker.bugList' else d)
+            if not bl:
+                with pytest.raises(ValueError, match='no list for a top-level'):
+                    T.add_ask_bug('', 'watch-y', 'Watch y (+2 more)', '', [d1], top=True)
+            else:
+                assert T.add_ask_bug('', 'watch-y', 'Watch y (+2 more)', '', [d1], top=True)['id'] == 'new-in-LB'
+        assert reads == ['LB'] and gets == ['o2']
     T.add_comment(i, 'a note')
     assert any('a note' in c['text'] for c in T.get_comments(i))
     T.set_description(i, 'new text')

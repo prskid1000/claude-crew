@@ -7,10 +7,10 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L33-82 hooks · L85-167 setup · L170-423 helpers · L426-590 reads · L593-1053 writes · L1056-1169 prior ·
-  L1172-1324 ask bugs
+Sections: L33-82 hooks · L85-167 setup · L170-426 helpers · L429-593 reads · L596-1060 writes · L1063-1177 prior ·
+  L1180-1337 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
-import importlib, json, os, re, sys, time, uuid
+import html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
 from urllib.parse import quote, unquote
 
@@ -190,7 +190,10 @@ def tr_quote(a):
 
 
 def tr_short(s):
-    s = re.sub(r'\r?\n', r'\\n', str(s or ''))
+    s = str(s or '')
+    if re.search(r'(?i)<(!doctype\s+html|html)\b', s):   # an HTML error page (a proxy's 400): its visible text, not the markup cut at <!DOCTYPE
+        s = re.sub(r'\s+', ' ', html.unescape(re.sub(r'(?is)<(script|style)\b.*?</\1\s*>|<[^>]+>', ' ', s))).strip()
+    s = re.sub(r'\r?\n', r'\\n', s)
     return s[:157] + '...' if len(s) > 160 else s
 
 
@@ -843,6 +846,12 @@ def set_head_comment(task_id, kind, text, heading='', match=None):
     return r
 
 
+def default_list(bug=False):
+    """A new task's list with no -List: tracker.bugList (a top-level [Bug]), else tracker.list, else the one trackerLists entry."""
+    tl = list(dict.fromkeys(x for x in (value('trackerLists', []) or []) if x))
+    return str((setting('tracker.bugList', '') if bug else '') or setting('tracker.list', '')) or (str(tl[0]) if len(tl) == 1 and not tracker_repo() else '')
+
+
 def new_task(list_id='', name='', description='', parent='', assignee='', priority='', new_task='', related=(), area=''):
     """New-TrackerTask: subtask text gaps refused; duplicate check (new_task='<why>' skips it, logged); assignee = owner()
     unless '-'; the kit table + naming key (task-items); parent synced."""
@@ -851,9 +860,7 @@ def new_task(list_id='', name='', description='', parent='', assignee='', priori
     name = hook('resolve_task_name')(name, parent, area, True)
     if gap:
         raise RuntimeError(f"tracker create refused: subtask '{name}' of {parent} lacks {', '.join(gap)} (templates.md task-description): crafty.py tracker create -Spec <json> (crafty.py \"task spec\")")
-    if not list_id:
-        tl = list(dict.fromkeys(x for x in (value('trackerLists', []) or []) if x))
-        list_id = str(setting('tracker.list', '')) or (str(tl[0]) if len(tl) == 1 and not tracker_repo() else '')   # the one configured list is the default
+    list_id = list_id or default_list()
     if new_task:
         write_log('calls', 'prior-override', {'what': f'task {name}', 'reason': new_task, **({'matched': [], 'parent': parent} if sub else {})})
     else:
@@ -1064,7 +1071,7 @@ def title_words(text):
 
 
 def similar_tasks(name, list_id='', parent='', related=(), skip=()):
-    """Find-KitSimilarTasks: score = shared key words (2+) / the shorter title's, over tracker.duplicateScore -> [{id, name, score, status, assignees}]."""
+    """Find-KitSimilarTasks: score = 2 x shared key words (2+) / both titles' words, over tracker.duplicateScore -> [{id, name, score, status, assignees}]."""
     from .params import param
     mine = title_words(name)
     if not mine:
@@ -1096,9 +1103,10 @@ def similar_tasks(name, list_id='', parent='', related=(), skip=()):
             w2, m3 = [y for y in w if y not in pw], [y for y in mine if y not in pw]
             if len(w2) >= 2 and len(m3) >= 2:
                 w, me2 = w2, m3
-        n, lo = len([y for y in w if y in me2]), max(2, min(len(w), len(me2)))
-        if n >= 2 and n / lo >= mn:
-            out.append({'id': str(x.get('id')), 'name': x.get('name'), 'score': round(n / lo, 2), 'status': str(x.get('status') or ''), 'assignees': x.get('assignees') or []})
+        n = len([y for y in w if y in me2])
+        sc = 2 * n / max(4, len(w) + len(me2))   # both titles' words count: a 2-word title inside a long one is no 1.0 match
+        if n >= 2 and sc >= mn:
+            out.append({'id': str(x.get('id')), 'name': x.get('name'), 'score': round(sc, 2), 'status': str(x.get('status') or ''), 'assignees': x.get('assignees') or []})
     return sorted(out, key=lambda r: -r['score'])
 
 
@@ -1213,6 +1221,10 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
     ask = str(ask or '').strip('- ')
     if not ask and not top:   # owner 2026-12-09: a QA collector sits under the task it came from; top=True (tracker bug without -Parent, owner 2026-12-15): a top-level [Bug] in list_id / tracker.list
         raise ValueError('add_ask_bug: ask (the parent task) is required')
+    if top and not ask:
+        list_id = list_id or default_list(bug=True)
+        if not list_id:   # every trackerLists list read task by task, then the create failed anyway (watchy-prod-14: 20 min)
+            raise ValueError('tracker bug: no list for a top-level [Bug]: pass -List <id>, or set tracker.bugList (else tracker.list) in kit.local.json; nothing read')
     name = hook('bug_name')(name)
     key = re.sub(r'[^\w.-]+', '_', str(key or '')).strip('_')
     if not key:
@@ -1265,9 +1277,10 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
                     if v and bug_collector(v):
                         bug = v
                         break
-        if not bug and top and not ask:   # no ask: the open collector of this key in the list (a changed title is no new [Bug])
-            for sb in get_tasks(list_id or str(setting('tracker.list', '')), '') or []:
-                if hook('bug_task')(sb) and not status_is(str(sb.get('status') or ''), 'closed'):
+        if not bug and top and not ask:   # no ask: the open collector of this key in the list; only rows with the title's stem are read (a '(+n more)' title is no new [Bug])
+            stem = bug_norm(re.sub(r'^\s*(\[[^\]]*\]\s*)+|\s*\(\+\d+ more\)\s*$', '', name))
+            for sb in get_tasks(list_id, '') or []:
+                if hook('bug_task')(sb) and stem in bug_norm(str(sb.get('name') or '')) and not status_is(str(sb.get('status') or ''), 'closed'):
                     v = open_(sb.get('id'))
                     if v and f'[kit:bug:{key}]' in str(v.get('description') or '').replace('\\', ''):
                         bug = v

@@ -446,7 +446,7 @@ def _tracker(argv):
     elif v == 'bug':   # ONE open QA collector [Bug] per ask
         if not (g('Key') and g('Name') and g('Text')):   # no -Parent: a top-level [Bug] in -List / tracker.list, assigned to tracker.owner (owner 2026-12-15)
             print("usage: tracker bug [-Parent <ask>] -Key <qa-<run> | watch-<env>-<signature>> -Name '<title: the kit adds tracker.kindPrefixes.bug>' -File <md> "
-                  "[-Signature 'a|b'] [-Task <suspect MR's task: in test -> a comment, no [Bug]>] [-List] [-Assignee] [-Priority]")
+                  "[-Signature 'a|b'] [-Task <suspect MR's task: in test -> a comment, no [Bug]>] [-Area <naming key area>] [-List (default tracker.bugList)] [-Assignee] [-Priority]")
             return 2
         if not re.match(r'(?i)^(qa|watch)-', g('Key')):
             print(f"tracker bug refused: -Key '{g('Key')}' is no QA / watch defect key (qa-<run>, watch-<env>-<signature>); any other task: tracker create -Spec <json> (crafty.py \"task spec\")")
@@ -464,7 +464,7 @@ def _tracker(argv):
             print(f"commented on {own} (kind {g('Key')}): it is in test, so the defect is its own failure, no [Bug] (status kept: its next test run fails it)")
             return 0
         _out(tracker.add_ask_bug(g('Parent', ''), g('Key'), g('Name'), '', [{'label': g('Key'), 'sig': sig, 'md': g('Text'), 'group': ''}],
-                                 g('List', ''), g('Assignee', ''), g('Priority') or '2', top=True))
+                                 g('List', ''), g('Assignee', ''), g('Priority') or '2', area=g('Area', ''), top=True))
     elif v == 'scope':
         s = g('Task') or tid
         if not (s and g('Add')):
@@ -536,7 +536,7 @@ def _create(sp, opt):
     """tracker create: -Spec rendered (crafty.py "task spec"); free text only for a keyed QA / watch defect."""
     g = opt.get
     if sp is not None:
-        for f, k in (('List', 'list'), ('Parent', 'parent'), ('Area', 'area'), ('Product', 'product'), ('Shape', 'shape')):   # command-line values fill the spec
+        for f, k in (('List', 'list'), ('Parent', 'parent'), ('Area', 'area'), ('Product', 'product'), ('Shape', 'shape'), ('NewTask', 'newTask')):   # command-line values fill the spec
             if g(f) and not sp.get(k):
                 sp[k] = g(f)
         _out(publish_task_spec(sp, dry_run=bool(g('DryRun')), force=bool(g('Force'))))

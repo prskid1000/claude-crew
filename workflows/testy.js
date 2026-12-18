@@ -127,7 +127,7 @@ Return ok=true when it prints RECORDED, else ok=false; output = every line it pr
  throw new Error('launch -Self output re-worded twice: not started')
 }
 if (!Array.isArray(R.items)) await recordArgs(RUN, R.runDir || '', R.runDir ? 'Test' : 'Prepare')   // recorded again with its plan
-// ---- prepare: pokey.py prepare builds (args.select) or prints (runDir) the run; last line RUN <json>
+// ---- prepare: pokey.py prepare builds (args.select) or names (runDir) the run; last line RUN <runDir + counts>: the step Reads run.json
 const q0 = (s) => String(s).replace(/'/g, "'\\''"), PREP = `${PY} ${K0}/kitlib/pokey/pokey.py prepare`
 const runOf = (s) => { const t = unwrap(s), i = t.search(/\bRUN \{/), j = t.lastIndexOf('}'); try { const f = JSON.parse(t.slice(t.indexOf('{', i), j + 1)); return f && Array.isArray(f.items) ? f : null } catch { return null } }
 const prepStep = async (cmd, label, pre = '') => {

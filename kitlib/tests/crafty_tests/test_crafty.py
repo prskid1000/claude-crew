@@ -655,10 +655,15 @@ def test_tracker_flags_golden(kit_env, capsys):
     from _kit import tracker as _tr   # owner 2026-12-15: no -Parent is a top-level [Bug] (top=True), assigned to tracker.owner
     tops = []
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(_tr, 'add_ask_bug', lambda *a, **k: tops.append(k.get('top')) or {})
+        mp.setattr(_tr, 'add_ask_bug', lambda *a, **k: tops.append((k.get('top'), k.get('area'))) or {})
         for no_parent in ([], ['-Parent', '-']):
-            assert tracker_verb._tracker(['bug', *no_parent, '-Key', 'qa-x', '-Name', 'n', '-Text', 't']) == 0
-    assert tops == [True, True]
+            assert tracker_verb._tracker(['bug', *no_parent, '-Key', 'qa-x', '-Name', 'n', '-Text', 't', '-Area', 'RM-API']) == 0
+    assert tops == [(True, 'RM-API'), (True, 'RM-API')]   # -Area: the new [Bug]'s naming key
+    specs = []
+    with pytest.MonkeyPatch.context() as mp:   # -List / -NewTask on the command line fill a -Spec create (the duplicate override reaches new_task)
+        mp.setattr(tracker_verb, 'publish_task_spec', lambda sp, **k: specs.append(sp) or {})
+        assert tracker_verb._tracker(['create', '-Spec', json.dumps({'kind': 'bug', 'title': 't'}), '-List', 'L9', '-NewTask', 'other leg']) == 0
+    assert specs and specs[0]['newTask'] == 'other leg' and specs[0]['list'] == 'L9'
     from _kit import tracker   # an MR task in test owns the defect: a comment, never a [Bug] (owner 2026-12-10)
     said, bug = [], ['bug', '-Parent', 'p1', '-Key', 'watch-st-x', '-Name', 'n', '-Text', 'boom']
     with pytest.MonkeyPatch.context() as mp:

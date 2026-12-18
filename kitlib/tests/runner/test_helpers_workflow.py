@@ -45,11 +45,13 @@ def test_prepstep_full_run_line_starts_the_run():   # the step returns run.json'
 def test_prepstep_cut_run_line_reloads_run_json():
     full = run_line([ITEM])
     cut = full[:full.index('"items"') + 12]   # the echo lost the line's end: runDir survives, items do not
-    out = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': cut},
-                                          'load-run': {'ok': True, 'output': run_line([ITEM])}})
-    assert [c['label'] for c in out['calls']] == ['record-args', 'prepare', 'load-run', 'record-args'], out
-    assert f"pokey.py prepare -RunDir '{RUN_DIR}'" in out['calls'][2]['prompt']
-    assert f'prepared {RUN_DIR}: 1 item(s), 0 left out' in out['logs']
+    echoed = 'RUN ' + json.dumps({'runDir': RUN_DIR, 'file': f'{RUN_DIR}/run.json', 'itemCount': 1, 'leftOut': 0})   # prepare's summary copied, run.json unread
+    for first in (cut, echoed):
+        out = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': first},
+                                              'load-run': {'ok': True, 'output': run_line([ITEM])}})
+        assert [c['label'] for c in out['calls']] == ['record-args', 'prepare', 'load-run', 'record-args'], out
+        assert f"pokey.py prepare -RunDir '{RUN_DIR}'" in out['calls'][2]['prompt']
+        assert f'prepared {RUN_DIR}: 1 item(s), 0 left out' in out['logs']
 
 
 def test_prepare_nothing_live_returns_left():

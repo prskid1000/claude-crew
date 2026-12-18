@@ -1,7 +1,7 @@
-"""pokey prepare: create a test-only run directory from a job (run.json, lead-notes.md skeleton, Left out); -RunDir: print it;
--Wait: detached once per job text. Usage: verb `prepare` (pokey.py VERBS). Last line RUN <run JSON>.
+"""pokey prepare: create a test-only run directory from a job (run.json, lead-notes.md skeleton, Left out); -RunDir: name it;
+-Wait: detached once per job text. Usage: verb `prepare` (pokey.py VERBS). Last line RUN <summary JSON: runDir, file, counts>.
 Exit codes: 0 ok (WAITING too) · 1 crash · 2 usage.
-Sections: L15-130 guide doc · L133-444 deploy rows · L447-484 wait"""
+Sections: L15-130 guide doc · L133-450 deploy rows · L453-490 wait"""
 import json, os, os.path as osp, re, shutil, subprocess, sys, time
 
 from _kit import paths
@@ -196,13 +196,19 @@ def _cell(text):
     return re.sub(r'\s+', ' ', str(text or '')).replace('|', '\\|')
 
 
+def run_line(run_dir, run):
+    """The RUN line: counts + the run.json path; the run stays in that file (a step Reads it), never in stdout."""
+    return 'RUN ' + json.dumps({'runDir': run_dir, 'file': osp.join(run_dir, 'run.json').replace('\\', '/'), 'itemCount': len(run.get('items') or []),
+                                'leftOut': len(run.get('left') or [])}, ensure_ascii=False, separators=(',', ':'))
+
+
 def prepare(*, job='', run_dir='', wait: int = -1):
-    """Create or inspect a test run directory for -Job / -RunDir, emitting last line 'RUN <run JSON>'."""
+    """Create or inspect a test run directory for -Job / -RunDir, emitting last line run_line()."""
     if run_dir:
         rf = osp.join(run_dir, 'run.json')
         if not osp.exists(rf):
             raise RuntimeError(f'no run.json in {run_dir}')
-        print('RUN ' + json.dumps(json.loads(read_text(rf)), ensure_ascii=False, separators=(',', ':')))
+        print(run_line(run_dir, json.loads(read_text(rf))))
         return 0
     if not job:
         print('usage: pokey.py prepare -Job <job JSON | file> [-Wait <s>] | -RunDir <run>')
@@ -438,7 +444,7 @@ def _prepare(job, job_file, job_base):
             kit_cmd('bossy', 'board', 'msg', '-Agent', osp.basename(d), '-To', 'coordinator', '-Text', msg[:1900], timeout=120)   # param-ok: hang bound
         except Exception:
             pass
-    line = 'RUN ' + json.dumps(run, ensure_ascii=False, separators=(',', ':'))
+    line = run_line(d, run)
     if job_file:
         write_atomic(f'{job_base}.run', line)
     yield line

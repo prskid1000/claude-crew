@@ -88,10 +88,15 @@ def test_bug_product_from_the_tested_task_title():
     assert bug_product([None], '', title) == 'rm-staging: Fix OCR for demo'
 
 
-def test_prepare_refuses_unknown_target_group(tmp_path, monkeypatch):
-    """An unknown qa.targets group, an unknown job key or named tasks none readable are refused before any run folder is written."""
+def test_prepare_refuses_unknown_target_group(tmp_path, monkeypatch, capsys):
+    """An unknown qa.targets group, an unknown job key or named tasks none readable are refused before any run folder is written;
+    -RunDir prints counts + the run.json path, never the run."""
     from _kit import tracker
-    from pokey.lib.prepare import _prepare
+    from pokey.lib.prepare import _prepare, prepare
+    (tmp_path / 'run.json').write_text(json.dumps({'runDir': str(tmp_path), 'items': [{'code': 'T1', 'title': 'x' * 900}], 'left': [{}, {}]}), encoding='utf-8')
+    assert prepare(run_dir=str(tmp_path)) == 0
+    out = json.loads(capsys.readouterr().out.strip().removeprefix('RUN '))
+    assert out == {'runDir': str(tmp_path), 'file': f"{tmp_path.as_posix()}/run.json", 'itemCount': 1, 'leftOut': 2}
     monkeypatch.setattr(tracker, 'get_task', lambda t: {'name': 'one'} if t == 't1' else None)
     job = json.dumps({'runFolder': str(tmp_path / 'testy-x'), 'target': 'no-such-group-zz', 'tasks': ['t1']})
     with pytest.raises(RuntimeError, match='no qa.targets.no-such-group-zz group'):

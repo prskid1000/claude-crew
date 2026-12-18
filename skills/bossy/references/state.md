@@ -76,7 +76,7 @@ another file kind there. Forms: json, dir (one JSON per key, default `*.json`), 
 | `decisions` | `bossy.py decide` | `dir v2: id status question + kind run agent item options blocking contracts at task mrs answer by answeredAt recommend commit parentId gate source usedAt usedBy usedFor supersedes scopeId rationale ask branches noSpecChange statusBefore withdrawnAt withdrawnBy withdrawnWhy` | 14 d |
 | `qa-runs` | `testy.js`, `pokey.py finalize` | `dir=*/index.json v1: run items` | 14 d |
 | `qa-runs:run` | `pokey.py prepare`, `retest` | `dir=*/run.json v0: title runDir items + name label started kitDir tracker target mandate left lanes tester envLines localEnv envFixCycles webParallel apiParallel verify learn context contextFiles alsoTargets outOfScope runSettings devices skipClose driveParent` | 14 d |
-| `qa-runs:results` | the tester (testy.js CHECKS_SCHEMA), `pokey.py results patch` | `dir=*/*/results.json v0: code checks + findings setup_changes data_created skipped handoff deviations` | 14 d |
+| `qa-runs:results` | testy.js CHECKS_SCHEMA, `pokey.py results patch` | `dir=*/*/results.json v0: code checks + findings setup_changes data_created assumptions skipped handoff deviations` | 14 d |
 | `qa-runs:held` | `pokey.py results hold` | `dir=*/*/held.json v0: code held at + envFix summary` | 14 d |
 | `qa-runs:bugs` | `pokey.py finalize` | `dir=*/bugs.json v0: groups` | 14 d |
 | `qa-runs:cells` | `pokey.py finalize` | `dir=*/*/cells.json v0` | 14 d |
