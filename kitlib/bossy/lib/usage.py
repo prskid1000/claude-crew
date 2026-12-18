@@ -632,7 +632,7 @@ def run_launches(runs):
     name: its group, else the name's last); keys popped."""
     by_name, out = {}, []
     for r in sorted(runs, key=lambda r: str(r['started'])):
-        lk, stem = set(r.pop('_lk', None) or []), str(r.pop('_rs', '') or '').lower()
+        lk, stem = set(r.pop('_lk', None) or []), paths.slug(str(r.pop('_rs', '') or '')).lower()
         gs = by_name.setdefault(str(r['run']), [])
         hit = next((g for g in gs if lk & g[0]), None) or (stem and (next((g for g in gs if stem in {paths.slug(x['id']).lower() for x in g[1]}), None) or (gs or [None])[-1]))
         if hit:
