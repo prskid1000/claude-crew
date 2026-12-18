@@ -288,10 +288,11 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch):
     assert fc('cd r && git rev-parse --short origin/rm/x', 'fatal: Needed a single revision')[0] == 'ref-missing'
     assert fc('cd r && git cat-file -t 707bfbeeb0', 'fatal: Not a valid object name 707bfbeeb0')[0] == 'sha-missing'
     assert fc('git show --stat ed4006ca1', "fatal: ambiguous argument 'ed4006ca1': unknown revision or path not in the working tree.")[0] == 'sha-missing'
-    pend, long_cmd = {}, 'python -c "' + 'x=1;' * 200 + '"; pokey.py api -Path /a | python -c "import sys,json; json.load(sys.stdin)"'
+    pend, long_cmd = {}, 'python -c "' + 'x=1;' * 1100 + '"; pokey.py api -Path /a | python -c "import sys,json; json.load(sys.stdin)"'
     list(kitbag.plugin('admin')._fault_calls('claude', {'message': {'content': [{'type': 'tool_use', 'id': 't1', 'name': 'Bash', 'input': {'command': long_cmd}}]}}, pend))
     got = list(kitbag.plugin('admin')._fault_calls('claude', {'message': {'content': [{'type': 'tool_result', 'tool_use_id': 't1', 'content': 'Exit code 1\njson.decoder.JSONDecodeError: Expecting value'}]}}, pend))
-    assert fc(got[0][1], 'json.decoder.JSONDecodeError: Expecting value: line 1')[0] == 'json-pokey-pipe'   # the cue past 600 chars is kept
+    assert fc(got[0][1], 'json.decoder.JSONDecodeError: Expecting value: line 1')[0] == 'json-pokey-pipe'   # the cue past 4000 chars is kept
+    assert fc(adm.fault_mask(got[0][1], 200, 300), 'json.decoder.JSONDecodeError: Expecting value')[0] == 'json-pokey-pipe'   # the stored record: relabel reads its tail
     assert fc("python -c \"import json;d=json.load(open('a.json'))\"", "TypeError: string indices must be integers, not 'str'")[0] == 'data-shape'
     assert fc('python pokey.py api -Path /x | python -X utf8 -c "import sys,json"', "KeyError: 'items'")[0] == 'data-live'   # no shape before the run
     assert fc('cd scripts; python -X utf8 mk.py probe', "AttributeError: 'int' object has no attribute 'items'")[0] == 'data-live'

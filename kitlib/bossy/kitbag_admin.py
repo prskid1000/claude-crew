@@ -953,7 +953,7 @@ FAULT_CLASSES = [
     ('timeout-silent', r'^\(Bash returned no output', r'(^|[;&|(]\s*)(\w+=\S+\s+)*timeout\s+(-\S+\s+)*\S+\s+(\S*[\\/])?py(thon[\d.]*)?(\.exe)?\s', 'accepted: guard (crafty lib/guard_scripts.py) runs timeout <n> python with PYTHONUNBUFFERED=1 (rewritten, 2026-12-08), so a silent end is the script\'s own hang before its first print (a wait, a browser step): print progress, or run_in_background past 120 s', ''),
     ('replace-miss', r'^Exception:( miss)?\s*$', r'ReadAllText', 'accepted: the caller\'s scripted replace stopped on its own miss check, nothing written (the Edit tool reports a miss itself)', ''),
     ('json-stderr', r'^json\.decoder\.JSONDecodeError: ', r'2>&1\s*\|\s*(\S*[\\/])?py(thon[\d.]*)?(\.exe)?\s|>\s*\S+\.json\s*2>&1|&>\s*\S+\.json', FAULT_GUARD + "2>&1 piped into a python that json-reads sys.stdin, or written into a .json file a later python of the call json-reads, is denied with 2>/dev/null, kitbag.py shape and pokey.py api -Save", '2026-12-11T08:00'),
-    ('json-pokey-pipe', r'^json\.decoder\.JSONDecodeError: Expecting value', r'\bpokey\.py\s+api\b[^|;&\n]*\|\s*(\S*[\\/])?py(thon[\d.]*)?(\.exe)?\s', FAULT_GUARD + "pokey.py api piped into a python that json-reads sys.stdin (its stdout starts 'HTTP <status>') is denied with -Save <name> -OutDir <dir> and kitbag.py shape", '2026-12-18T12:00'),
+    ('json-pokey-pipe', r'^json\.decoder\.JSONDecodeError: Expecting value', r'\bpokey\.py\s+api\b[^|;&\n]*\|\s*(\S*[\\/])?py(thon[\d.]*)?(\.exe)?\s', FAULT_GUARD + "pokey.py api piped into a python that json-reads sys.stdin (its stdout starts 'HTTP <status>') is denied with -Save <name> -OutDir <dir> and kitbag.py shape; script: a fault record keeps the command's last 300 chars, so a record scanned before a class ships relabels on its tail (2026-12-17 data-shape leak: cut before the pipe)", '2026-12-18T12:00'),
     ('data-live', FAULT_DATA, FAULT_LIVE, 'accepted: data piped from a live call (an API, a kit verb -Json) or read by the caller\'s own script: no shape exists before the run; AGENTS.md "Multi-agent work": kitbag.py shape - first, then .get', ''),
     ('spec-load', r'^KeyError: ', r'spec_from_file_location', 'script: devtools.py load_plugins runs when spec_from_file_location loads it under a name sys.modules lacks', '2026-12-08T13:30'),
     ('data-shape', r"^(KeyError: |TypeError: Cannot read properties of (undefined|null)|json\.decoder\.JSONDecodeError: Expecting value|AttributeError: '(str|list|NoneType|int|float|bool)' object has no attribute '(get|keys|items|values)')", None, FAULT_SHAPE, '2026-12-16T15:00'),   # 8d97112e: a -Save file found by a glob
@@ -1004,9 +1004,10 @@ def fault_known(cmd, text):
         return False
     return bool(FAULT_KNOWN.search(t) or (FAULT_PYMOD.search(t) and re.search(r'\bpy(thon[\d.]*)?(\.exe)?\s', c) and '||' not in c))
 
-def fault_mask(t, n=200):
-    """mask() plus the spaced and short secret forms (-Password x, -u user:pw, mysql -px), then cut to n."""
-    return FAULT_SECRET.sub(lambda m: m.group(1) + '[redacted]', mask(str(t)))[:n]
+def fault_mask(t, n=200, tail=0):
+    """mask() plus the spaced and short secret forms (-Password x, -u user:pw, mysql -px), then cut to n (+ its last `tail` chars)."""
+    s = FAULT_SECRET.sub(lambda m: m.group(1) + '[redacted]', mask(str(t)))
+    return s if len(s) <= n + tail else s[:n] + (' ... ' + s[-tail:] if tail else '')
 FAULT_SKIP = re.compile(r'(?i)kit guard|PreToolUse|hook (error|denied)|\[(Request|Tool call) interrupted|doesn.t want to proceed|Permission (to use|for this command)|<tool_use_error>(?!Error: No such tool)|user (rejected|denied)')
 FAULT_ERR = re.compile(r"(?i)error|exception|not found|not recognized|denied|cannot|can't|failed|fatal|unexpected|invalid|illegal|no such|missing|refused|timed? ?out|^usage:")
 FAULT_HEAD = re.compile(r'(?i)^(exit code|process exited with code|the command exited with code|chunk id|wall time|original token count|output:|created at|completed at)\b')
@@ -1047,8 +1048,7 @@ def _fault_calls(h, o, pend):
     if h == 'claude':
         for c in ((o.get('message') or {}).get('content') or []) if isinstance((o.get('message') or {}).get('content'), list) else []:
             if c.get('type') == 'tool_use' and c.get('name') in FAULT_TOOLS:
-                cm = fault_mask((c.get('input') or {}).get('command') or '', 4000)
-                pend[c.get('id')] = (c['name'], cm if len(cm) <= 1200 else cm[:600] + ' ... ' + cm[-600:])   # head + tail: a class's cue can sit at the end (| python ... sys.stdin)
+                pend[c.get('id')] = (c['name'], fault_mask((c.get('input') or {}).get('command') or '', 600, 600))   # head + tail: a class's cue can sit at the end (| python ... sys.stdin)
             elif c.get('type') == 'tool_result' and c.get('tool_use_id') in pend:
                 tool, cmd = pend.pop(c['tool_use_id'])
                 body = c.get('content')
@@ -1097,7 +1097,7 @@ def fault_scan(days=1):
                         continue
                     cls, prev, _ = fault_class(cmd, text)
                     rec = {'at': at or kit_stamp(), 'harness': h, 'agent': agent, 'tool': tool, 'rc': rc, 'cls': cls, 'sig': f'{cls} {fault_norm(first)}',
-                           'line': fault_mask(first), 'cmd': fault_mask(re.sub(r'\s+', ' ', cmd)), 'prevent': prev}
+                           'line': fault_mask(first), 'cmd': fault_mask(re.sub(r'\s+', ' ', cmd), 200, 300), 'prevent': prev}   # the tail: a class shipped later relabels on it
                     day = datetime.date.fromisoformat(rec['at'][:10]) if re.match(r'\d{4}-\d\d-\d\d', rec['at']) else None
                     with open(log_file('faults', day, create=True), 'a', encoding='utf-8') as out_f:
                         out_f.write(json.dumps(rec, ensure_ascii=False) + '\n')
