@@ -127,7 +127,7 @@ Return ok=true when it prints RECORDED, else ok=false; output = every line it pr
  throw new Error('launch -Self output re-worded twice: not started')
 }
 if (!Array.isArray(R.items)) await recordArgs(RUN, R.runDir || '', R.runDir ? 'Test' : 'Prepare')   // recorded again with its plan
-// ---- prepare: pokey.py prepare builds (args.select) or names (runDir) the run; RUN <runDir, counts>
+// ---- prepare: pokey.py prepare builds (select) or names (runDir) the run
 const q0 = (s) => String(s).replace(/'/g, "'\\''"), PREP = `${PY} ${K0}/kitlib/pokey/pokey.py prepare`, PREP_RUNS = 10
 const runOf = (s) => { const t = unwrap(s), i = t.search(/\bRUN \{/), j = t.lastIndexOf('}'); try { const f = JSON.parse(t.slice(t.indexOf('{', i), j + 1)); return f && Array.isArray(f.items) ? f : null } catch { return null } }
 const prepStep = async (cmd, label, pre = '') => {
@@ -136,9 +136,9 @@ const prepStep = async (cmd, label, pre = '') => {
  for (const [lb, model, runs] of [[label, MODELS.step, PREP_RUNS], [`${label}-retry`, MODELS.stepRetry, 1]]) {
   let g = await ask(pre, lb, model, runs), w = 0
   const wt = () => /^WAITING /m.test(unwrap(g && g.output))   // slow ≠ broken
-  while (++w <= 2 && !runOf(g && g.output) && wt()) g = await ask('', `${lb}~wait${w}`, MODELS.step, PREP_RUNS)
+  while (++w <= 2 && !runOf(g && g.output) && (wt() || !unwrap(g && g.output).trim())) g = await ask('', `${lb}~wait${w}`, MODELS.step, PREP_RUNS)
   const f = runOf(g && g.output); if (f) return f
-  const d = /"runDir"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(unwrap(g && g.output))   // a cut RUN line: its runDir loads run.json
+  const d = /"runDir"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(unwrap(g && g.output))   // a cut RUN line
   if (d && label === 'prepare') try { return { runDir: JSON.parse(`"${d[1]}"`), cut: true } } catch { }
   if (wt()) break
  }

@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L20-68 lock · L71-156 repo · L159-216 python env · L219-318 e2e lanes · L321-517 e2e · L520-548 migrations ·
-  L551-786 steps
+  L551-787 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -662,7 +662,8 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 cli.fail('Check', "-Step test needs -Tests '<names or paths>' (or -AllTests)")
             tl = [x for x in re.split(r'[,\s]+', tests) if x]   # commas reached runners as one name, spaces broke -Dtest
             here = osp.abspath(dir or os.getcwd())   # a path relative to -Dir below the stack root ran as 'file not found' (exit 4)
-            tl = [osp.relpath(osp.join(here, t), d).replace('\\', '/') if not osp.isabs(t) and not osp.exists(osp.join(d, t)) and osp.exists(osp.join(here, t)) else t for t in tl]
+            tl = [osp.relpath(osp.join(here, t.split('::')[0]), d).replace('\\', '/') + t[len(t.split('::')[0]):]   # a pytest node id (path::name) keeps its ::name
+                  if not osp.isabs(t) and not osp.exists(osp.join(d, t.split('::')[0])) and osp.exists(osp.join(here, t.split('::')[0])) else t for t in tl]
             m = re.match(r'^(?P<py>.+?)\s+-m\s+(pytest|unittest)\b', cmd) if st['stack'] == 'python' else None
             py_run = m.group('py') if m else None
             if py_run:   # plain test_*.py scripts (no test cases): run below (0 tests found = exit 5); a folder with cases: the runner's
