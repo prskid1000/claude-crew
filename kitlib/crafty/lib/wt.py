@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-125 deps · L128-540 verb · L543-664 remove
+Sections: L25-82 helpers · L85-125 deps · L128-540 verb · L543-667 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -130,13 +130,13 @@ def set_wt_deps(path, rp, tg, from_):
 def wt(action: Literal['new', 'sync', 'commit', 'status', 'remove', 'list', 'sweep', 'lease', 'release', 'pool', 'help', 'push'], *, repo='', branch='',
        target='', name='', link_from='', root='', dir='', message='', message_file='', spec='', force=False, no_stage=False, paths: list | None = None,
        allow_empty=False, prose_ok='', mrs='', task='', override='', scope='', scope_ok='', idle_hours=2.0, dry_run=False, json=False, agent='',
-       session='', wait_minutes=60, reason='', migrate=False, sync=False, exact_pick='', decision='', conflicts=''):
+       session='', wait_minutes=60, reason='', migrate=False, sync=False, exact_pick='', decision='', conflicts='', takeover=False):
     """Execute a `crafty wt <action>` worktree or pool management command."""
     o = SimpleNamespace(repo=repo, branch=branch, target=target, name=name, link_from=link_from, root=root, dir=dir, message=message,
                         message_file=message_file, spec=spec, force=force, no_stage=no_stage, paths=list(paths or []), allow_empty=allow_empty,
                         prose_ok=prose_ok, mrs=mrs, task=task, override=override, scope=scope, scope_ok=scope_ok, idle_hours=float(idle_hours),
                         dry_run=dry_run, json=json, agent=agent, session=session, wait_minutes=int(wait_minutes), reason=reason, migrate=migrate, sync=sync,
-                        exact_pick=exact_pick, decision=decision, conflicts=conflicts)
+                        exact_pick=exact_pick, decision=decision, conflicts=conflicts, takeover=takeover)
     if action == 'help':
         return WT_HELP
     try:
@@ -599,15 +599,18 @@ def _remove(o):
     d = resolve_wt(d)
     if P.test_slot_dir(d):
         raise WtError(f'{d} is a pool slot: never deleted (its build caches stay warm); free it with wt release -Dir {d}')
-    if not o.force:   # a live agent's claimed tree goes only by its own -Session or Claude process (another session removed two live kitties' trees)
+    if not o.takeover:   # a live agent's claimed tree goes only by its -Session, or its Claude process when no other live row shares it (another session removed two live kitties' trees)
         from _kit.proc import holder
-        me, lp = holder(), osp.abspath(d).rstrip('\\/').lower()
-        by = [r for c, r in P.live_claims() if c == lp and not (o.session and r.get('session') == o.session)
-              and not (me.get('holderPid') and str(r.get('holderPid')) == str(me['holderPid']) and str(r.get('holderStart') or me['holderStart']) == str(me['holderStart']))]
+        me, lp, lc = holder(), osp.abspath(d).rstrip('\\/').lower(), P.live_claims()
+        rows = P.live_rows()
+        solo = lambda r: sum(str(x.get('holderPid')) == str(r.get('holderPid')) for x in rows) == 1
+        mine = lambda r: bool(me.get('holderPid')) and str(r.get('holderPid')) == str(me['holderPid']) and solo(r) \
+            and str(r.get('holderStart') or me['holderStart']) == str(me['holderStart'])
+        by = [r for c, r in lc if c == lp and not (o.session and r.get('session') == o.session) and not mine(r)]
         if by:
             r = by[0]
             raise WtError(f"wt remove refused: {d} is claimed by live board agent {r.get('agent')} (run {r.get('run') or '-'}, beat {r.get('beat')}): "
-                          f"it removes its own tree after LANDED (-Session <its session>); gone or stuck (board show): -Force")
+                          f"it removes its own tree after LANDED (-Session <its session>); gone or stuck (board show): -Takeover")
     br = _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))
     br = '' if br == 'HEAD' else br
     gd = _out(git(d, 'rev-parse', '--path-format=absolute', '--git-dir'))

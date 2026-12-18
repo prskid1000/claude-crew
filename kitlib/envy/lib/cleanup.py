@@ -1,6 +1,6 @@
 """envy cleanup: remove unused worktrees, logs, runs, old releases, and dataRoots orphans (test_readonly_sql also lives here).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L15-202 base"""
+Sections: L15-205 base"""
 import glob, json, os, re, shutil, time
 import os.path as osp
 
@@ -142,7 +142,10 @@ def env_cleanup(quick=False, dry_run=False):
                 continue
             b = _size(o['path'])
             if not dry_run:
-                proc.kit_cmd('crafty', 'wt', 'remove', '-Dir', o['path'], timeout=600)   # param-ok: hang bound
+                rm = proc.kit_cmd('crafty', 'wt', 'remove', '-Dir', o['path'], timeout=600)   # param-ok: hang bound
+                if rm.code:   # refused (a live agent's claim, a locked file): kept, never counted as freed
+                    print(f"  KEPT {o['path']}: {' '.join((rm.err or rm.out or '').split())[:160]}")
+                    continue
             freed[0] += b
             print(_line(verb, b, o['path'], f"worktree: {o['why']}"))
             continue

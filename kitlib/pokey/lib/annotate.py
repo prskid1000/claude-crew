@@ -78,7 +78,7 @@ def annotate_verb(*tokens):
         m = re.match(r'^-(\w+)$', t[i])
         hit = [v for k, v in names.items() if m and k.startswith(m.group(1).lower())]
         if len(hit) != 1:
-            cli.stop(f'annotate: unknown or ambiguous parameter {t[i]}' if m else f"annotate: A positional parameter cannot be found that accepts argument '{t[i]}'.")
+            cli.stop(f'annotate: unknown or ambiguous parameter {t[i]}' if m else f"annotate: A positional parameter cannot be found that accepts argument '{t[i]}': name it (valid: -In -Out -Rect -Copy)")
         i += 1
         if hit[0] == 'copy':
             named['copy'] = True

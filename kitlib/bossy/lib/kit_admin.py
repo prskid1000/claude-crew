@@ -1079,7 +1079,7 @@ def land_board(agent, session, dir_, br, after, alone):
         print(f"LAND BOARDED #{pos} {br} {head[:8]} on a STOPPED train ({stp.get('why')}): tell the coordinator; your wait counts as step time until it runs")
         return 3
     print(f'LAND BOARDED #{pos} {br} {head[:8]}{started}: the train lands it; leave this worktree as is. End your turn or keep working elsewhere:'
-          ' a board msg brings LANDED <sha> (then crafty.py wt remove) or BOUNCED <why> (fix, test, land board again); land status shows the train')
+          ' a board msg brings LANDED <sha> (then crafty.py wt remove -Session <yours>) or BOUNCED <why> (fix, test, land board again); land status shows the train')
     return 0
 
 
@@ -1229,7 +1229,7 @@ def conduct():
     try:
         while True:
             for e in drop_landed():
-                _notify(e, f"UNBOARDED {e['branch']}: its commits are on origin/main already; crafty.py wt remove -Dir {e.get('dir')}")
+                _notify(e, f"UNBOARDED {e['branch']}: its commits are on origin/main already; crafty.py wt remove -Dir {e.get('dir')} -Session {e.get('session') or '<yours>'}")
             boarded = train_state().get('boarded') or []
             if not boarded:
                 return 0
@@ -1532,7 +1532,7 @@ def run_train(train):
                 _git('reset', '-q', '--keep', e['tip'], root=e['dir'])   # its branch now points at its landed commit: merged for cleanup
             record(e, result='LANDED', sha=e['tip'][:12], **({'reused': reused[e['branch']]} if e['branch'] in reused else {}))
             practice_capture.record_action('land', [e['branch']], e['tip'], a=e.get('agent'))
-            _notify(e, f"LANDED {e['branch']} {e['tip'][:12]}: on origin/main; crafty.py wt remove -Dir {e['dir']}, report, board leave")
+            _notify(e, f"LANDED {e['branch']} {e['tip'][:12]}: on origin/main; crafty.py wt remove -Dir {e['dir']} -Session {e.get('session') or '<yours>'}, report, board leave")
         try:   # the live clone follows main at once; held by a live run, supervise retries (upkeep.json 'not pulled')
             from bossy.lib import outcomes
             outcomes.upkeep(pull_only=True)

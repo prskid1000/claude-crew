@@ -1,9 +1,9 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L17-24 git · L27-76 slots · L79-124 worktrees · L127-442 lanes · L445-649 names · L652-739 helpers ·
-  L742-1141 branches · L1144-1174 sweep · L1177-1306 pool · L1309-1679 lease · L1682-1808 release · L1811-2049 sync ·
-  L2052-2165 pool verb · L2168-2400 sweep verb · L2403-2456 progress
+Sections: L17-24 git · L27-76 slots · L79-127 worktrees · L130-445 lanes · L448-652 names · L655-742 helpers ·
+  L745-1144 branches · L1147-1177 sweep · L1180-1309 pool · L1312-1682 lease · L1685-1811 release · L1814-2052 sync ·
+  L2055-2168 pool verb · L2171-2403 sweep verb · L2406-2459 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
@@ -77,15 +77,18 @@ def assert_slot_own(d, agent, verb):
 
 
 # ---- worktrees: held by a live board agent or a running process
+def live_rows():
+    """Board rows not left, beat within board.rowHours."""
+    now, hours = clock.now(naive=True), float(params.param('board.rowHours') or 0)
+    return [r for r in status.read_json_files(paths.kit_path('board')) if r.get('status') != 'left'
+            and (bt := clock.parse(r.get('beat'), naive=True)) and (now - bt).total_seconds() / 3600 < hours]
+
+
 def live_claims():
     """[(lowercase claimed folder, board row)]: live rows' worktrees and checkpoint dirs since their join."""
-    now, hours = clock.now(naive=True), float(params.param('board.rowHours') or 0)
     claimed = []
-    for r in status.read_json_files(paths.kit_path('board')):
-        bt = clock.parse(r.get('beat'), naive=True)
-        if r.get('status') == 'left' or not bt or (now - bt).total_seconds() / 3600 >= hours:
-            continue
-        ds = list(r.get('worktrees') or [])
+    for r in live_rows():
+        ds =list(r.get('worktrees') or [])
         if r.get('agent') and r.get('joined'):
             j = clock.parse(r['joined'], naive=True)
             for s in (read_state(paths.checkpoint_file(r['agent'], str(r.get('run') or ''))) or {}).get('steps') or []:

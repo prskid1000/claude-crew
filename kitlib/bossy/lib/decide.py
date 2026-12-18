@@ -674,7 +674,7 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
     cli.machine_level(level, 'log')
     d = paths.kit_path('decisions', create=True)
     if extra_ids := list(ids[1:] if action == 'show' and not id_ else ids):   # only `decide show <id>` takes a positional
-        raise cli.Stop(f"decide: A positional parameter cannot be found that accepts argument '{extra_ids[0]}'.")
+        raise cli.Stop(f"decide: A positional parameter cannot be found that accepts argument '{extra_ids[0]}': name it (bossy.py decide --help lists the flags)")
     id_ = id_ or (str(ids[0]) if ids else '')   # `decide show <id>` = `-Id <id>`
     alias = util.id_alias
     sup_ids = [alias(s, d) for s in config.split_list(supersedes or [])]
