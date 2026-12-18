@@ -162,44 +162,58 @@ def test_wt_commit_paths(module_kit, outer):
 
 @pytest.mark.real
 def test_wt_commit_exact_pick(module_kit, outer, tmp_path):
-    """-ExactPick: no word or no -Decision refused; a staged patch unlike the source's refused; a -Conflicts file passes on the same added
-    lines; the pick is re-committed (amend) with hooks off, the source's message + trailer, the -U0 patch-id equal."""
+    """-ExactPick: no -Decision, no word or a word for another item refused; a staged patch unlike the source's (text, binary) refused; a
+    -Conflicts file passes only on the same added lines, none removed; a pick is re-committed (amend) or made fresh with hooks off, the
+    source's message + trailer, the -U0 patch-id equal."""
     p = tmp_path / 'pk'
     git(tmp_path, 'init', '-q', '-b', 'main', str(p))
     (p / 'a.txt').write_text('a\n', newline='\n')
     (p / 'm.xml').write_text('<m>\n</m>\n', newline='\n')
+    (p / 'm.sql').write_text('-- note\nx\n', newline='\n')
     save_git_repo(p, 'chore: base')
     git(p, 'checkout', '-q', '-b', 'src')
     (p / 'a.txt').write_text('a\nwhen(x).thenReturn(true);\n', newline='\n')
     (p / 'm.xml').write_text('<m>\n<s1/>\n<s2/>\n</m>\n', newline='\n')
+    (p / 'm.sql').write_text('-- note\nx\ny\n', newline='\n')
+    (p / 'b.bin').write_bytes(b'\x00\x01')
     save_git_repo(p, 'fix: the source\n✅marker')
     s = git(p, 'rev-parse', 'HEAD').stdout.strip()
     git(p, 'checkout', '-q', '-b', 'pick', 'main')
     (p / 'a.txt').write_text('a\nwhen(x).thenReturn(\n  true\n);\n', newline='\n')   # a formatter hook's rewrap
     (p / 'm.xml').write_text('<m>\n<s2/>\n<s1/>\n</m>\n', newline='\n')   # conflict resolved, lines swapped
+    (p / 'm.sql').write_text('x\ny\n', newline='\n')   # conflict resolved, a '-- ' line dropped
+    (p / 'b.bin').write_bytes(b'\x00\x02')
     save_git_repo(p, f'fix: the source\n\n(cherry picked from commit {s})\n\nmarker again')
     hk = tmp_path / 'hk'
     hk.mkdir()
     (hk / 'pre-commit').write_text('#!/bin/sh\nexit 1\n', newline='\n')
     git(p, 'config', 'core.hooksPath', str(hk))
-    rec = entry(module_kit, 'bossy', 'decide', 'record', '-Gate', 'other', '-Item', 'pick', '-Question', 'skip hooks once?', '-Answer', 'yes, once',
-                '-Source', 'askuser', '-By', 'owner').out
-    did = re.search(r'RECORDED (\S+)', rec)[1]
+    word = lambda item: re.search(r'RECORDED (\S+)', entry(module_kit, 'bossy', 'decide', 'record', '-Gate', 'other', '-Item', item, '-Question', 'skip hooks once?',
+                                                              '-Answer', 'yes, once', '-Source', 'askuser', '-By', 'owner').out)[1]
+    did = word('pick')
     run = lambda *a: wt(module_kit, outer, 'commit', '-Dir', p, '-ExactPick', s, *a)
     nod, noword = run(), run('-Decision', 'dec-none-1')
     bad = run('-Decision', did)
-    git(p, 'checkout', '-q', s, '--', 'a.txt')
-    noconf = run('-Decision', did)
+    git(p, 'checkout', '-q', s, '--', 'a.txt', 'b.bin')
+    noconf, sqlrm = run('-Decision', did), run('-Decision', did, '-Conflicts', 'm.xml,m.sql')
+    git(p, 'checkout', '-q', s, '--', 'm.sql')
     ok = run('-Decision', did, '-Conflicts', 'm.xml')
     pid = lambda c: subprocess.run(['git', '-C', str(p), 'patch-id', '--stable'], input=git(p, 'show', '-U0', '--format=', c).stdout,
                                    capture_output=True, text=True).stdout.split()[:1]
     assert nod.returncode and '-Decision' in nod.out and noword.returncode and 'is no owner word' in noword.out
-    assert bad.returncode and re.search(r'2 file\(s\) differ .*a\.txt, m\.xml', bad.out) and noconf.returncode and 'a.txt' not in noconf.out.split('differ')[-1]
+    assert bad.returncode and re.search(r'4 file\(s\) differ .*a\.txt, b\.bin, m\.sql, m\.xml', bad.out)
+    assert noconf.returncode and 'differ from the source\'s -U0 patch: m.sql, m.xml.' in noconf.out and sqlrm.returncode and 'patch: m.sql.' in sqlrm.out
     assert ok.returncode == 0, ok.out
     assert git(p, 'rev-list', '--count', 'main..pick').stdout.strip() == '1'
     assert git(p, 'log', '-1', '--format=%B').stdout.strip() == f'fix: the source\n✅marker\n\n(cherry picked from commit {s})'
     git(p, 'checkout', '-q', s, '--', 'm.xml')
     assert run('-Decision', did).returncode == 0 and pid('HEAD') == pid(s)
+    git(p, 'checkout', '-q', '-b', 'pick2', 'main')   # a fresh pick: a new commit, the word must name it
+    git(p, 'cherry-pick', '--no-commit', s)
+    other = run('-Decision', did)
+    fresh = run('-Decision', word(s))
+    assert other.returncode and 'is no owner word for pick2' in other.out and fresh.returncode == 0, fresh.out
+    assert git(p, 'rev-list', '--count', 'main..pick2').stdout.strip() == '1' and pid('pick2') == pid(s)
 
 
 def test_wt_commit_secret_and_env(module_kit, outer):
