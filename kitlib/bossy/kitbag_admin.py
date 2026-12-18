@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23-59 helpers · L61-170 setup · L172-453 config · L455-662 recover · L665-714 release · L716-826 cost · L828-913 scan ·
-  L915-1204 faults · L1206-1325 popups · L1327-1360 characters · L1362-1512 tools · L1514-1609 org layer
+  L915-1205 faults · L1207-1326 popups · L1328-1361 characters · L1363-1513 tools · L1515-1610 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -922,7 +922,8 @@ FAULT_OWN_PY += r'|\b(?P<pyv>\w+)=(?!\S*\b(crafty|bossy|pokey|envy|phoney|revers
 FAULT_LIVE = r'sys\.stdin|\bfrom\s+(?!(' + '|'.join(sorted(sys.stdlib_module_names)) + r'|kitbag\w*)\s)\w+\s+import\s+\*|\|\s*py(thon[\d.]*)?(\.exe)?\s|\bpokey\.py\s+api\b[^\n]*\s-Save\s+(?P<sv>[\w.-]+)[^\n]*?[;&|]\s*[^\n]*\s-c\s[^\n]*\b(?P=sv)\.json\b|' +FAULT_OWN_PY   # piped JSON, a -Save file the same call writes, or the caller's own script file
 FAULT_SHAPE = FAULT_GUARD + ('python -c json.load(open(<one literal file, sys.argv[n] naming one, the one file a literal glob finds, or sorted(glob)[-1]>)): its reads run on the real file first ([k], [n], .get, .items, for loops, comprehensions, the if tests '
                              'the data decides); the first one Python would refuse (a key one item lacks, .get on a string, a loop over null) is denied with the line and '
-                             'the value\'s shape; a key the file lacks at any depth or not one JSON document: noted; helper kitbag.py shape <file|->; '
+                             'the value\'s shape; files up to 4 MB are walked; a key the file lacks at any depth or a second document: noted; '
+                             'a file with no JSON at all (empty - the writer failed and hid it - or not starting with one) under an unconditional load: denied; helper kitbag.py shape <file|->; '
                              'the file an earlier pokey.py api -Save step of the same call writes: walked on its layout {meta, request, response}; '
                              'f = \'<file>\' set once then open(f), for f in [\'a.json\', \'b.json\']: open(f) one file at a time, a text read parsed by json.loads and re-parsed by a second json.loads(x) / json.dump are walked too; a path built at run time (base + name in a loop) is not walked: kitbag.py shape <file> first, per file; python -I <own>.py reading a live call: class data-live')
 FAULT_PATH = FAULT_GUARD + ('cd / git -C to a missing folder (typed, a $var the same call sets, or a for-loop word list), absolute or relative to the tracked cwd (unless its own 2>/dev/null, || or test -d of that folder) names the nearest parent\'s folders; '
@@ -956,8 +957,8 @@ FAULT_CLASSES = [
     ('json-pokey-pipe', r'^json\.decoder\.JSONDecodeError: Expecting value', r'\bpokey\.py\s+api\b[^|;&\n]*\|\s*(\S*[\\/])?py(thon[\d.]*)?(\.exe)?\s', FAULT_GUARD + "pokey.py api piped into a python that json-reads sys.stdin (its stdout starts 'HTTP <status>') is denied with -Save <name> -OutDir <dir> and kitbag.py shape; script: a fault record keeps the command's last 300 chars, so a record scanned before a class ships relabels on its tail (2026-12-17 data-shape leak: cut before the pipe)", '2026-12-18T12:00'),
     ('data-live', FAULT_DATA, FAULT_LIVE, 'accepted: data piped from a live call (an API, a kit verb -Json) or read by the caller\'s own script: no shape exists before the run; AGENTS.md "Multi-agent work": kitbag.py shape - first, then .get', ''),
     ('spec-load', r'^KeyError: ', r'spec_from_file_location', 'script: devtools.py load_plugins runs when spec_from_file_location loads it under a name sys.modules lacks', '2026-12-08T13:30'),
-    ('data-shape', r"^(KeyError: |TypeError: Cannot read properties of (undefined|null)|json\.decoder\.JSONDecodeError: Expecting value|AttributeError: '(str|list|NoneType|int|float|bool)' object has no attribute '(get|keys|items|values)')", None, FAULT_SHAPE, '2026-12-16T15:00'),   # 8d97112e: a -Save file found by a glob
-    ('data-shape', FAULT_DATA, r'\bjson\.loads?\(', FAULT_SHAPE, '2026-12-16T15:00'),
+    ('data-shape', r"^(KeyError: |TypeError: Cannot read properties of (undefined|null)|json\.decoder\.JSONDecodeError: Expecting value|AttributeError: '(str|list|NoneType|int|float|bool)' object has no attribute '(get|keys|items|values)')", None, FAULT_SHAPE, '2026-12-18T12:05'),   # 8d97112e: a -Save file found by a glob; 2026-12-18: the walk cap 256 KB -> 4 MB (a 1.7 MB report file leaked), no-JSON file denied
+    ('data-shape', FAULT_DATA, r'\bjson\.loads?\(', FAULT_SHAPE, '2026-12-18T12:05'),
     ('own-value', FAULT_DATA, r'\s-c\s', 'accepted: the caller\'s own inline code met a value it did not test (a regex miss, an empty list, None): Python names the line; no guard knows a run-time value', ''),
     ('repo-venv', rf"^ModuleNotFoundError: No module named '(?!({_kit_mods()})\b)", r'[\\/]\.?venv[\\/](Scripts|bin)[\\/]python(\.exe)?\s','accepted: a product repo\'s venv python (its tests, its code, a -c probe) lacks a third-party package: the repo\'s dependency, no kit script ran; crafty.py check -Dir <module> uses the repo\'s own env', ''),   # faults 2026-12-09: pytest and -c under a sibling repo's venv
     ('py-probe', rf"^ModuleNotFoundError: No module named '(?!({_kit_mods()})\b)", r'''-c\s+(["'])\s*(?:(?:import\s+[\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*|from\s+[\w.]+\s+import\s+[\w, ]+)\s*;\s*)+print\([^;\n]*\)\s*;?\s*\1''', 'accepted: an availability probe (python -c of third-party imports and one print, e.g. "import fitz; print(1)"): the error is its answer', ''),

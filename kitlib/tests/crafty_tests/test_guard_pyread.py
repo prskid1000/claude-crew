@@ -28,6 +28,10 @@ def test_top_level_key_missing_but_found_deeper(tmp_path):
     for ok in (f"import json\ntry:\n d=json.load(open('{two.as_posix()}'))\nexcept ValueError:\n d=0",
                f"import json\nt = open('{two.as_posix()}').read()\nd = json.loads(t) if t.startswith('{{') else []"):   # caught or conditional: may run fine
         assert 'deny' not in (gs.py_file_read(ok, str(tmp_path), '') or {}), ok
+    for bad in ('', 'T2-01 result'):   # faults 2026-12-17: an empty evidence file (a failed writer hidden by 2>/dev/null), text that is not JSON
+        (tmp_path / 'bad.json').write_text(bad, encoding='utf-8')
+        hit = gs.py_file_read(f"import json\nd=json.load(open('{(tmp_path / 'bad.json').as_posix()}'))\nprint(d)", str(tmp_path), '')
+        assert hit and 'does not start with JSON' in hit['deny'] and 'exit code' in hit['deny']
 
 
 def test_loop_over_object_keys(tmp_path):
@@ -67,6 +71,10 @@ def test_reads_run_on_the_real_document(tmp_path):
     for two in ("b = json.loads(open('b.json').read())\nprint(b['onlyInB'])", "import pathlib\nb = json.loads(pathlib.Path('b.json').read_text())\nprint(b['onlyInB'])"):
         assert read(two) is None, two   # a second file: no walk against the first
     assert "`b['type']`" in read("t = open('b.json').read()\nprint(t[:9], [b['type'] for b in d['pages'][0]['blocks']])")['deny']   # a text read: no second source
+    big = tmp_path / 'big.json'   # fault 2026-12-18: a report over the old 256 KB cap went unwalked, an empty filtered list indexed [0]
+    big.write_text(json.dumps({'flags': [], 'pad': 'x' * 300000}), encoding='utf-8')
+    hit = gs.py_file_read(f"import json\nd=json.load(open('{big.as_posix()}'))\nf=[x for x in d['flags'] if x.get('kind')=='STUCK']\nprint(f[0])", str(tmp_path), '')
+    assert hit and 'no item 0' in hit['deny']   # the big file is walked like any other
     s = tmp_path / 's.json'   # a saved body kept as JSON text
     s.write_text(json.dumps({'response': {'body': '[{"id": 1}]', 'cut': '{"a": 1}{"b"'}}), encoding='utf-8')
     sread = lambda body: gs.py_file_read(f"import json\nd=json.load(open('{s.as_posix()}'))['response']\n" + body, str(tmp_path), '')
