@@ -1,6 +1,6 @@
 """pokey results: manage tester results.json, workflow delta patches by check id, and held.json markers.
 Usage: verb `results patch|hold` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
-Sections: L11-42 rows · L45-157 results"""
+Sections: L11-42 rows · L45-160 results"""
 import json, os, os.path as osp, re, shutil, sys
 from typing import Literal
 
@@ -152,6 +152,9 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='
     write_atomic(f, json.dumps(r, indent=2, ensure_ascii=False))
     if fits:   # the verdict judged the fitted notes: write them fitted too (full text to an evidence file, as -FixNames does)
         from pokey.lib.finalize import py_run, tool
-        py_run(tool('kitbag'), 'prose', '--kind', 'result-note', f, '--fit', osp.join(d, 'evidence'), '--code', code)
+        rc, fo, fe = py_run(tool('kitbag'), 'prose', '--kind', 'result-note', f, '--fit', osp.join(d, 'evidence'), '--code', code)
+        if rc or not any(ln.startswith('FIT ') for ln in fo):
+            raise RuntimeError(f"results patch: written, but fitting the notes failed (rc {rc}: {' '.join(fe)[-300:]}); run finalize -Check -FixNames")
+        fits = [ln for ln in fo if ln.startswith('FIT ')]   # what was really fitted
     return '\n'.join([f"patched {code}: {len(set_ids)} changed, {len(add)} added, {len(r.get('checks') or [])} checks"] + kept
                      + ([f'LIMITS {prose_caps()}'] if pr else []) + [f'PROSE {x} (finalize refuses it: fix it now)' for x in pr] + fits)
