@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17-389 helpers · L392-596 check · L599-670 verbs"""
+Sections: L17-390 helpers · L393-597 check · L600-671 verbs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -202,7 +202,8 @@ def _join_locked(a, d, stale):
     now = util.now()
     mine = sorted(set(_claims(a['worktrees'])))
     same = [e for e in every if e.get('agent') == agent and str(e.get('run') or '') == run and e.get('status') != 'left']
-    ck0 = util.checkpoint(agent, run) if run and same and not a['resume'] and all(_age(e, now) >= 3 for e in same) else None
+    quiet = util.fparam('guard.warmSec') / 60 + 2   # past the longest wait a live agent sits in (Monitor, kit waits)
+    ck0 = util.checkpoint(agent, run) if run and same and not a['resume'] and all(_age(e, now) >= quiet for e in same) else None
     if isinstance(ck0, dict) and not ck0.get('done') and ck0.get('next') != 'none':   # a resume prompt's join: the quiet row is its own (learny-12-p4)
         a['resume'] = True
         notes.append(f"RESUME: {agent} has a checkpoint in run {run} and its row is quiet: taking it over")

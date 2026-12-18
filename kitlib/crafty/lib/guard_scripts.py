@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-459 helpers · L462-1429 json walk · L1432-1470 edits · L1473-1859 commands · L1861-1916 agent id ·
-  L1918-1968 reads · L1970-2569 base tools"""
+Sections: L29-459 helpers · L462-1429 json walk · L1432-1470 edits · L1473-1860 commands · L1862-1917 agent id ·
+  L1919-1969 reads · L1971-2570 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1814,7 +1814,8 @@ def check_script_faults(a, verb=None):
                 'writes it as {response: {body}} (script-fault json-stderr).')
     # pokey.py api stdout starts 'HTTP <status>': never one JSON document (faults 2026-12-17: Expecting value, line 1 column 1)
     if is_bash and (jp := re.search(r'\bpokey\.py\s+api\b[^|;&\n]*\|\s*(?:\S*[\\/])?(?:python[\d.]*|py)(?:\.exe)?\s[^|]*', body, re.I)) \
-            and re.search(r'\bsys\.stdin', jp.group(0)) and re.search(r'\bjson\.(load|loads|JSONDecoder)\b', jp.group(0)) and 'except' not in jp.group(0):
+            and re.search(r'\bsys\.stdin', jp.group(0)) and re.search(r'\bjson\.(load|loads|JSONDecoder)\b', jp.group(0)) and 'except' not in jp.group(0) \
+            and not re.search(r'readline\(|next\(sys\.stdin|splitlines\(|\[1:\]', jp.group(0)):   # the status line skipped first
         return ("kit guard: pokey.py api prints 'HTTP <status>' before the body, so json.load(sys.stdin) fails at line 1: add -Save <name> -OutDir <dir> "
                 'and read <dir>/<name>.json ({meta, request, response: {status, body}}) after kitbag.py shape <file> (script-fault json-pokey-pipe).')
     # the same into a file a later python of this call json-reads (faults 2026-12-11: cost --json > f 2>&1; json.load(open(f)))

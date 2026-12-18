@@ -511,6 +511,7 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert 'script-fault json-stderr' in run(to_file) and run(to_file.replace('2>&1', '2>/dev/null')) is None   # into a file read next
     papi = 'python -X utf8 kitlib/pokey/pokey.py api -Target t -Path /a | python -X utf8 -c "import sys,json;d=json.load(sys.stdin);print(d)"'
     assert 'script-fault json-pokey-pipe' in run(papi) and run(papi.replace('json.load(sys.stdin)', 'sys.stdin.read()')) is None   # HTTP <status> first
+    assert run(papi.replace('d=json.load', 'sys.stdin.readline();d=json.load')) is None   # the status line skipped first
 
 
 def test_open_file_skips_quoted_data_in_a_python_call():

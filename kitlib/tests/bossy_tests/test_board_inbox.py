@@ -40,12 +40,15 @@ def test_join_parallel_ids_unique(run, kit):   # learny-5: a left retro row of t
     ck = pathlib.Path(paths.kit_path('agents', kit=kit)) / rid / 'resume-learny-9.json'
     ck.parent.mkdir(parents=True, exist_ok=True)
     ck.write_text(json.dumps({'run': 'learny-9', 'next': '4'}), encoding='utf-8')
-    old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=10)).strftime('%Y-%m-%dT%H:%M:%SZ')
-    for f in map(pathlib.Path, glob.glob(osp.join(paths.kit_path('board', kit=kit), '*.json'))):
-        r = json.loads(f.read_text(encoding='utf-8'))
-        if r.get('agent') == rid and r.get('status') != 'left':
-            f.write_text(json.dumps({**r, 'beat': old, 'holderPid': os.getpid(), 'holderStart': proc.pid_start(os.getpid())}), encoding='utf-8')
-    back = run('bossy', 'board', 'join', '-Type', 'kitty', '-Agent', rid, '-Run', 'learny-9', '-Subject', 'retro', '-Area', 'kit').stdout   # the resume prompt's id
+    def quiet_for(mins):
+        old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=mins)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        for f in map(pathlib.Path, glob.glob(osp.join(paths.kit_path('board', kit=kit), '*.json'))):
+            r = json.loads(f.read_text(encoding='utf-8'))
+            if r.get('agent') == rid and r.get('status') != 'left':
+                f.write_text(json.dumps({**r, 'beat': old, 'holderPid': os.getpid(), 'holderStart': proc.pid_start(os.getpid())}), encoding='utf-8')
+        return run('bossy', 'board', 'join', '-Type', 'kitty', '-Agent', rid, '-Run', 'learny-9', '-Subject', 'retro', '-Area', 'kit').stdout   # the resume prompt's id
+    assert 'PARALLEL:' in quiet_for(4)   # inside a Monitor wait (guard.warmSec): a live agent, never taken over
+    back = quiet_for(10)
     assert 'RESUME:' in back and 'TAKEOVER' in back and 'PARALLEL:' not in back and f'SESSION {rid}-' in back, back
 
 

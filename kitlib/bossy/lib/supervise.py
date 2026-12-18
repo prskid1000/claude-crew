@@ -10,7 +10,7 @@ HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBea
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L25-43 helpers · L46-163 context · L166-292 workflows · L295-409 board · L412-508 status · L511-631 tracker ·
   L634-752 QA · L755-795 decisions · L798-851 retro · L854-888 anomalies · L891-1042 sweep · L1045-1082 server ·
-  L1085-1224 heartbeat
+  L1085-1229 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -1105,7 +1105,8 @@ def owner_flags_now(j):
     drop = []
     if dec:
         ids = [str(d.get('id')) for d in pending_decisions() if d.get('id')]
-        drop += [f for f in dec if not any(re.search(rf'(?<![\w-]){re.escape(i)}(?![\w-])', str(f.get('what'))) for i in ids)]
+        drop += [f for f in dec if not any(re.search(rf'(?<![\w-]){re.escape(i)}(?![\w-])', str(f.get('what'))) for i in ids)
+                 and not (ids and ' more next' in str(f.get('what')))]   # it names 4: more still wait
     from bossy.lib import kit_admin
     if st and not kit_admin._in_worktree():   # a worktree reads no layers: its empty answer proves nothing
         now = {str(x.get('what')) for x in kit_admin.supervise_flags_settings(False) or []}
@@ -1126,7 +1127,11 @@ def heartbeat(brief=False, json_=False):
         st['coordAt'] = paths.kit_stamp()
         jsonio.write_atomic(state_file(), jsonio.dumps(st))
     srv = ensure_server()
-    j = owner_flags_now(last_report())
+    j = last_report()
+    try:
+        j = owner_flags_now(j)
+    except Exception:   # noqa: BLE001 (a stale-line filter never costs the beat)
+        pass
     at = util.parse_at(j.get('at'))
     age = f"{int((util.now() - at).total_seconds() / 60)} min ago" if at else 'never'
     head = [] if srv.startswith('UP ') else [f'SERVER {srv}: the lines below are the last sweep ({age})']
