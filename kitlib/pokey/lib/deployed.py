@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L19-82 helpers · L85-231 probe · L234-631 kinds · L634-1031 deployed"""
+Sections: L19-82 helpers · L85-231 probe · L234-631 kinds · L634-1032 deployed"""
 import base64, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -875,9 +875,10 @@ def _mr_ref(m):
     return f"{u['repo'].split('/')[-1]}!{u['n']}" if u else re.sub(r'^[\w./-]+/(?=[\w.-]+!\d+$)', '', _s(m).strip())
 
 
-def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None):
-    """Collect deployment status rows ({mr, target, state, detail[, branch, mrState, mergedAt, source]}) per MR x target."""
-    c, out = Probe(), []
+def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None, probe=None):
+    """Collect deployment status rows ({mr, target, state, detail[, branch, mrState, mergedAt, source]}) per MR x target.
+    probe: a caller's Probe kept across calls (prepare: one per run shares deploy-branch heads and CI runs over every task)."""
+    c, out = probe or Probe(), []
     repos = _list(value('repos', []))
     tg = split_list([target]) if target else []
     tg_l = [x.lower() for x in tg]

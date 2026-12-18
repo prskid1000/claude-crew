@@ -66,6 +66,21 @@ def test_args_not_json_named_error():
     assert out['error'].startswith('args not JSON (') and 'lead.md "testy.js args"' in out['error'] and out['calls'] == [], out
 
 
+def test_prepstep_waiting_reruns_in_one_agent():   # slow is no break: WAITING reruns inside an agent on the step model, never the retry model
+    wait = {'ok': True, 'output': 'WAITING prepare still running (pid 1, log x.log): run the same command again'}
+    out = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': wait, 'prepare~wait1': {'ok': True, 'output': run_line([ITEM])}})
+    labels = [c['label'] for c in out['calls']]
+    assert labels == ['record-args', 'prepare', 'prepare~wait1', 'record-args'], out
+    assert 'at most 10 runs in all' in out['calls'][1]['prompt'] and out['calls'][2]['model'] == out['calls'][1]['model']
+    slow = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': wait, 'prepare~wait1': wait, 'prepare~wait2': wait})
+    assert 'pokey.py prepare gave no run' in slow['error'] and 'prepare-retry' not in [c['label'] for c in slow['calls']], slow
+    broke = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': False, 'output': 'Exit code 4'}, 'prepare-retry': wait,
+                                            'prepare-retry~wait1': {'ok': True, 'output': run_line([ITEM])}})
+    by = {c['label']: c for c in broke['calls']}
+    assert 'at most' not in by['prepare-retry']['prompt'] and by['prepare-retry']['model'] != by['prepare']['model'], broke
+    assert by['prepare-retry~wait1']['model'] == by['prepare']['model'] and f'prepared {RUN_DIR}: 1 item(s)' in ' '.join(broke['logs'])
+
+
 # ---- a whole run (runItem, pool, the prompt builders testPrompt / seatBlock / localBlock / appBlock / laneBlock / planBlock /
 # auditPrompt / verifyPrompt / finalPrompt / recordArgs) on canned checks: the step order and verdicts it reaches
 def check(i, res, **k):

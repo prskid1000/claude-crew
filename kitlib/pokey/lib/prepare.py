@@ -1,7 +1,7 @@
 """pokey prepare: create a test-only run directory from a job (run.json, lead-notes.md skeleton, Left out); -RunDir: name it;
 -Wait: detached once per job text. Usage: verb `prepare` (pokey.py VERBS). Last line RUN <summary JSON: runDir, file, counts>.
 Exit codes: 0 ok (WAITING too) · 1 crash · 2 usage.
-Sections: L15-130 guide doc · L133-450 deploy rows · L453-490 wait"""
+Sections: L15-130 guide doc · L133-444 deploy rows · L447-484 wait"""
 import json, os, os.path as osp, re, shutil, subprocess, sys, time
 
 from _kit import paths
@@ -131,22 +131,15 @@ def _write_lines(path, text):
 
 
 # ---- deploy rows: deployed-checks rows -> not live / local parts / another product
+PROBE = {}   # one deployed Probe per prepare: a process per task re-asked the host for every deploy branch (6 tasks: 32 s fresh, 5 s shared)
+
+
 def deployed_rows(mrs, target):
-    """Query `pokey.py deployed -Mrs -Target -Json` and return [{mr, state, detail, ...}] rows."""
-    from _kit.proc import python_exe, run_exe
-    args = ['deployed', '-Mrs', ','.join(mrs), '-Target', target, '-Json']
-    r = run_exe(python_exe(), ['-X', 'utf8', POKEY_PY, *args], timeout=900)   # param-ok: hang bound
-    if r.code == 2 and 'not ported yet' in (r.err or ''):
-        r = run_exe(sys.executable, ['-X', 'utf8', osp.join(paths.KITLIB, 'pokey', 'pokey.py'), *args], timeout=900)   # param-ok: hang bound
-    out = r.out or ''
-    at = min([i for i in (out.find('['), out.find('{')) if i >= 0], default=-1)
-    try:
-        rows = json.loads(out[at:]) if at >= 0 else None
-    except ValueError:
-        rows = None
-    if rows is None:
-        raise RuntimeError(f"deployed -Json gave no JSON (exit {r.code}): {' | '.join((out + (r.err or '')).splitlines()[-3:])}")
-    return [x for x in (rows if isinstance(rows, list) else [rows]) if isinstance(x, dict)]
+    """`pokey.py deployed` rows in-process -> [{mr, state, detail, ...}]; the run's shared Probe answers each branch, CI run and MR once."""
+    from pokey.lib import deployed as dp
+    if 'p' not in PROBE:
+        PROBE['p'] = dp.Probe()
+    return [x for x in dp.deployed_rows(mrs, target, probe=PROBE['p']) if isinstance(x, dict)]
 
 
 def split_live_parts(dep):
@@ -236,6 +229,7 @@ def _prepare(job, job_file, job_base):
     from pokey.lib.targets import qa_lanes, resolve_target, target_local_env, targets_file
     from _kit.host import host_project, invoke
     jb = json.loads(read_text(job) if job_file else job)
+    PROBE.clear()
     if not isinstance(jb, dict) or not (jb.get('runFolder') and jb.get('target')):
         raise RuntimeError('prepare: the job needs runFolder and target')
     if bad := sorted(set(jb) - JOB_KEYS):   # an unread key (a mistyped select) never widens to every deployed task
