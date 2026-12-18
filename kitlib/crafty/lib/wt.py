@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-125 deps · L128-519 verb · L522-634 remove
+Sections: L25-82 helpers · L85-125 deps · L128-538 verb · L541-653 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -310,14 +310,18 @@ def _exact_pick(d, o, msg):
     """-ExactPick: the owner's word (decide check), the source commit, its message + trailer -> (source sha, message, amend)."""
     if not o.decision:
         raise WtError("commit -ExactPick needs -Decision <id>: the owner's word to commit with hooks off (bossy.py decide ask)")
-    w = kit_cmd('bossy', 'decide', 'check', '-Id', o.decision, '-MaxHours', '72', timeout=120)   # param-ok: hang bound
-    if not _out(w).startswith('WORD '):
-        raise WtError(f"commit -ExactPick: {o.decision} is no owner word: {' '.join(((w.out or '') + ' ' + (w.err or '')).split())[:300]}")
     src = _out(git(d, 'rev-parse', '-q', '--verify', f'{o.exact_pick}^{{commit}}'))
     if not src:
         raise WtError(f'commit -ExactPick: no commit {o.exact_pick} in {d} (git fetch first)')
+    br = _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))
+    keys = ','.join(x for x in [br, src, o.mrs, o.task] if x)   # the word names this pick: its branch, source, MR or task
+    w = kit_cmd('bossy', 'decide', 'check', '-Id', o.decision, '-Gate', 'other', '-Item', keys, '-MaxHours', '72', timeout=120)   # param-ok: hang bound
+    if not _out(w).startswith('WORD '):
+        raise WtError(f"commit -ExactPick: {o.decision} is no owner word for {keys} (decide record -Gate other -Item <branch|source sha|MR>; -Mr / -Task name the MR or task): "
+                      f"{' '.join(((w.out or '') + ' ' + (w.err or '')).split())[:300]}")
     trailer = f'(cherry picked from commit {src})'
-    amend = trailer in (git(d, 'log', '-1', '--format=%B').out or '')   # re-commit of a pick already made
+    others = [x.strip() for x in (git(d, 'branch', '-r', '--contains', 'HEAD').out or '').splitlines() if x.strip() and x.strip() != f'origin/{br}']
+    amend = trailer in (git(d, 'log', '-1', '--format=%B').out or '') and not others   # re-commit of a pick only this branch holds
     if not msg:   # the source's message, byte for byte, then the trailer
         msg = f"{(git(d, 'log', '-1', '--format=%B', src).out or '').rstrip()}\n\n{trailer}\n"
     elif trailer not in msg:
@@ -329,23 +333,33 @@ def pick_mismatch(d, src, base, conflicts=()):
     """Files whose staged -U0 patch (against base) differs from src's (bytes, line numbers aside); a conflicts file passes when both only add the same lines."""
     import subprocess
 
-    def per_file(*rev):
-        out, f = {}, None
-        raw = subprocess.run(['git', '-C', d, '-c', 'core.quotepath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', *rev], capture_output=True).stdout
-        for ln in raw.split(b'\n'):
+    def per_file(*rev):   # {path: [(in hunk, line bytes)]}
+        out, f, hunk = {}, None, False
+        r = subprocess.run(['git', '-C', d, '-c', 'core.quotepath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', '--binary',
+                            '--src-prefix=a/', '--dst-prefix=b/', '--no-renames', *rev], capture_output=True, timeout=300)   # param-ok: hang bound
+        if r.returncode:   # a missing parent reads as an empty patch
+            raise WtError(f"-ExactPick: git diff {' '.join(rev)} failed: {r.stderr.decode('utf-8', 'replace').strip()[:200]}")
+        for ln in r.stdout.split(b'\n'):
             if ln.startswith(b'diff --git '):
-                f = ln.decode('utf-8', 'replace').split(' b/', 1)[-1]
+                rest = ln[11:].decode('utf-8', 'replace')   # 'a/P b/P' (--no-renames: P twice)
+                f, hunk = rest[2:2 + (len(rest) - 5) // 2], False
+                if f in out:
+                    raise WtError(f'-ExactPick: two diff entries for {f}')
                 out[f] = []
-            elif f is not None and not ln.startswith((b'@@', b'index ')):
-                out[f].append(ln)
+            elif f is not None and not ln.startswith(b'index '):
+                hunk = hunk or ln.startswith(b'@@')
+                if not ln.startswith(b'@@'):
+                    out[f].append((hunk, ln))
         return out
     a, b, cf = per_file(f'{src}^', src), per_file('--cached', base), {x.replace('\\', '/') for x in conflicts}
     def adds_only(x):
-        return not [z for z in x if z.startswith(b'-') and not z.startswith(b'--- ')]
+        return not [z for h, z in x if h and z.startswith(b'-')]
     def added(x):
-        return sorted(z for z in x if z.startswith(b'+') and not z.startswith(b'+++ '))
+        return sorted(z for h, z in x if h and z.startswith(b'+'))
+    def heads(x):   # headers, modes, binary patches: always equal
+        return [z for h, z in x if not h]
     return [f for f in sorted(set(a) | set(b)) if a.get(f) != b.get(f)
-            and not (f in cf and f in a and f in b and adds_only(a[f]) and adds_only(b[f]) and added(a[f]) == added(b[f]))]
+            and not (f in cf and f in a and f in b and heads(a[f]) == heads(b[f]) and adds_only(a[f]) and adds_only(b[f]) and added(a[f]) == added(b[f]))]
 
 
 def _commit(o):
@@ -452,18 +466,23 @@ def _commit(o):
             why.append(' · '.join(x for x in lines if re.match(r'^PRECHECK', x)))
         elif sc.code:
             print(f"WARNING: staged precheck did not run: {' '.join(lines)}", file=sys.stderr)
-    if why and kit_br:   # the kit pre-commit hook's own blocks join the same refusal
+    if kit_br and (why or src):   # the kit pre-commit hook's own blocks join the same refusal; -ExactPick: hooks off, so they run here
         hk = run_exe(python_exe(), ['-X', 'utf8', osp.join(d, 'kitlib', 'bossy', 'bossy.py'), 'precommit'], 600, cwd=d)   # param-ok: hang bound
         hl = (hk.out or '').splitlines()
         why += [x.strip() for x in hl[next((n for n, x in enumerate(hl) if 'BLOCKED' in x), len(hl)):] if x.strip()] if hk.code else []   # its BLOCKED lines, no info lines
     if why:
         _err('commit refused: ' + why[0] if len(why) == 1 else f'commit refused: {len(why)} needs, all listed:\n' + '\n'.join(f'  - {x}' for x in why))
     set_commit_env()   # the process exits after the commit
-    if src:   # hooks off for this commit only: an empty hooks folder
-        nh = osp.join(git_dir(d), 'kit-no-hooks')
-        os.makedirs(nh, exist_ok=True)
+    nh = ''
+    if src:   # hooks off for this commit only: an empty hooks folder, gone after it
+        import shutil, tempfile
+        nh = tempfile.mkdtemp(prefix='kit-no-hooks-', dir=git_dir(d))   # arch-ok: inside the repo's git dir, removed after the commit
         c = ['-c', f'core.hooksPath={nh}']
-    r = git(d, *c, 'commit', '-m', msg, *(['--allow-empty'] if o.allow_empty else []), *(['--amend'] if amend else []), timeout=600)   # a deploy MR on a branch equal to its target; param-ok: hang bound
+    try:
+        r = git(d, *c, 'commit', '-m', msg, *(['--allow-empty'] if o.allow_empty else []), *(['--amend'] if amend else []), timeout=600)   # a deploy MR on a branch equal to its target; param-ok: hang bound
+    finally:
+        if nh:
+            shutil.rmtree(nh, ignore_errors=True)
     _echo(r)
     if src and not r.code:
         print(f'exact pick of {src}: -U0 patch equal{" (-Conflicts: " + o.conflicts + ")" if o.conflicts else ""}, hooks off ({o.decision})')

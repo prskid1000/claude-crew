@@ -933,7 +933,7 @@ class _Guard(_FileRules, _CommandRules):
             self.deny(f"the git-host CLI's --web, -w and browse open the owner's browser: read it in the terminal (its view verb, --json). {self.hl}")
         self.check_merges()
         self.check_open()
-        if re.search(r'--no-verify|core\.hooksPath=(/dev/null|nul\b|\s|$)|HUSKY=0|SKIP_HOOKS', self.cmd, re.I) or \
+        if re.search(r'--no-verify|core\.hooksPath=(/dev/null|nul\b|\s|$)|kit-no-hooks|HUSKY=0|SKIP_HOOKS', self.cmd, re.I) or \
                 re.search(r'\bgit\b[^|;&\r\n]*\bcommit\b[^|;&\r\n]*\s-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)', self.cmd, re.I):
             self.deny(f"Hooks must run: commit with {kit_cmd('dev')} wt commit; fix what the hook reports. A pick a formatter hook rewraps, with the owner's word: wt commit -ExactPick <source sha> -Decision <id>.")
         self.check_push()
