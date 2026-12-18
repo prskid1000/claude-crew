@@ -218,9 +218,9 @@ const CHECKS_SCHEMA = {
      subtask_id: dsc('tracker id of the task this check belongs to'),
      screen: _S,
      result: { type: 'string', enum: ['PASS', 'PASS_WITH_NOTE', 'FAIL', 'NOT_TESTED', 'OUT_OF_SCOPE', 'PENDING'] },
-     defect: { type: 'string', enum: ['own', 'new'], description: 'FAIL only (pokey tester step 5)' },
+     defect: { type: 'string', enum: ['own', 'new', 'other'], description: 'FAIL only (pokey tester step 5)' },
      knownBug: dsc('FAIL only: the open task already tracking this defect (pokey step 5)'),
-     signature: dsc('new defect: file:line, exact error text or URL pattern (the open collector [Bug] dedupes on it)'),
+     signature: dsc('other defect: file:line, error text or URL ([Bug] dedupe)'),
      cause: { type: 'string', enum: ['no-mail-sandbox', 'phone-only', 'undeployed', 'env-data', 'tool-down'], description: 'NOT_TESTED only: why' },
      env_fix: dsc('NOT_TESTED: the exact blocker + what unblocks it, by whom'),
      what_was_done: _S,
@@ -247,7 +247,7 @@ const VERIFY_SCHEMA = { type: 'object', properties: { verdicts: { type: 'array',
  attempts: dsc('how many times you ran the check', _I), observed: _S, evidence: _SA,
  basis: dsc('_verify evidence files, the log window read (UTC), or the code path (file:line); none'),
  knownBug: dsc('confirmed FAIL an open, untested task tracks: its id; empty = keep the class'),
- defect: { type: 'string', enum: ['own', 'new', ''], description: 'confirmed FAIL: own = the task\'s own expected behaviour, new = another defect; empty = keep' } },
+ defect: { type: 'string', enum: ['own', 'new', 'other', ''], description: 'confirmed FAIL (pokey step 5); empty = keep' } },
  required: ['id', 'outcome', 'attempts', 'observed', 'evidence', 'basis'] } } }, required: ['verdicts'] }
 const AUDIT_SCHEMA = { type: 'object', properties: {
  reclassify: { type: 'array', items: { type: 'object', properties: { id: _S, defect: _B,
@@ -573,7 +573,7 @@ async function runItem(it, idx, L) {
    // re-test + audit text in verify (outside the Results cell); observed stays within the note cap
    const audit = c.verify
    if (outcome === 'confirmed' && String(x.knownBug || '').trim()) c.knownBug = String(x.knownBug).trim()   // pokey finalize checks the id exists
-   if (outcome === 'confirmed' && ['own', 'new'].includes(x.defect)) c.defect = x.defect   // the verifier corrects the class
+   if (outcome === 'confirmed' && ['own', 'new', 'other'].includes(x.defect)) c.defect = x.defect   // the verifier corrects the class
    if (outcome === 'confirmed') c.verify = vJoin('confirmed', x.observed, audit)   // the status and the report's "Independent re-test" label say it
    else if (outcome === 'inconclusive') c.verify = vJoin('inconclusive', `Conditions not recreated. ${x.observed}`, audit)
    else if (firstEv) { c.verify = vJoin('not reproduced (flaky)', `An independent re-test under the same conditions did not reproduce it; the first run's evidence stands. Re-test: ${x.observed}`, audit); c.flaky = true }
@@ -582,7 +582,7 @@ async function runItem(it, idx, L) {
  }
  const n = (k) => res.checks.filter((c) => c.result === k).length
  const line =`${it.code}: pass ${n('PASS') + n('PASS_WITH_NOTE')}/${res.checks.length - n('OUT_OF_SCOPE')}, fail ${n('FAIL')}, not tested ${n('NOT_TESTED')}, out of scope ${n('OUT_OF_SCOPE')}, pending ${n('PENDING')}`
- const pending = res.checks.filter((c) => c.result === 'PENDING').map((c) => c.id), holdLocal = envFixOpen &&!res.checks.some((c) => c.result === 'FAIL' && c.defect !== 'new' && !c.knownBug)
+ const pending = res.checks.filter((c) => c.result === 'PENDING').map((c) => c.id), holdLocal = envFixOpen &&!res.checks.some((c) => c.result === 'FAIL' && !['new', 'other'].includes(c.defect) && !c.knownBug)
  if (it.skipClose || holdLocal || broken) {
   // verdicts stay on disk for the lead (finalize -Code); held.json tells supervise + workers
   const why = (broken || (holdLocal ? `local env: checks still NOT_TESTED after ENV-FIX (${envFix ? `${envFix.id || '-'} ${envFix.state}` : 'none raised'}): the coordinator fixes the env + pokey.py retest (never failedTesting)` : 'publish left to the lead (skipClose)')) +

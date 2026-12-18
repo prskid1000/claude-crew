@@ -295,7 +295,7 @@ def caps_of(c):
             'fallbackRunner': v(get(c, 'tests.fallbackRunner'), 'none'), 'mavenOffline': v(get(c, 'build.mavenOffline'), 'False'),
             # adapter contracts (kitlib/crafty/parity.json): a tracker cap switched off in tracker.caps, the stores, the QA result rule
             'trackerCaps': v(sorted(k for k in TRACKER_CAPS if get(c, f'tracker.caps.{k}') is not False)), 'secretStore': v(get(c, 'secrets.store'), 'file'),
-            'evidenceStore': v(get(c, 'reports.evidence') if get(c, 'reports.evidence') not in (None, '', 'report') else {'gdocs': 'drive'}.get(get(c, 'reports.type'), 'local')), 'newDefect': v(get(c, 'process.qaResult.newDefect'), 'collector'),
+            'evidenceStore': v(get(c, 'reports.evidence') if get(c, 'reports.evidence') not in (None, '', 'report') else {'gdocs': 'drive'}.get(get(c, 'reports.type'), 'local')), 'newDefect': v(get(c, 'process.qaResult.newDefect'), 'items'),
             # repos whose merge needs the local loop (repos[].localTest required, the default); the testing docs (process.docs, unset: vocab pair)
             'localLoopRepos': v(sorted(str(r.get('name')) for r in c.get('repos') or [] if isinstance(r, dict) and r.get('name') and str(r.get('localTest') or 'required') == 'required')),
             'testingDocs': v(sorted(str(d.get('key')) for d in (get(c, 'process.docs') if isinstance(get(c, 'process.docs'), list) else (load_json(osp.join(OWN, 'kitlib', 'crafty', 'vocab.json'))[0] or {}).get('docs') or []) if isinstance(d, dict) and d.get('key') and d['key'] not in _docs_off(c)))}

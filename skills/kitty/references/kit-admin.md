@@ -106,7 +106,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 | Flow | Hops |
 |---|---|
 | dev | Router -> bossy -> `buildy.js` (build + local loop, decisions, review, fix, ci, ship, track, deploy batch, learn) -> `devy` -> `revy` -> crafty (`crafty.py wt/check/gate/stack`, `devtools.py mr/doc/merge`) -> local env -> `bossy.py track`, `deploy` |
-| test-only | Router -> `testy.js` (prepare, load-run, test, audit, verify, close) -> `checky` lead / test / verify -> `pokey.py seat/deployed/api/finalize` -> result rule -> `bossy.py supervise` (failedTesting, [Bug]) -> bugfix /buildy |
+| test-only | Router -> `testy.js` (prepare, load-run, test, audit, verify, close) -> `checky` lead / test / verify -> `pokey.py seat/deployed/api/finalize` -> result rule -> `bossy.py supervise` (failedTesting, QA findings Items, [Bug]) -> bugfix /buildy |
 | coordinator | server: `bossy.py supervise -Collect` -> board, track, decide, recover, report, cleanup, fixes; `-Brief` reads it |
 | kit | `settings.json` hooks (`crafty.py guard`, `bossy.py health/guard-sendmessage`, `bossy.py cleanup -IfDue`), `.githooks`, `kitbag.py lint/flow`, `kitty` -> `revy` -> push main |
 

@@ -4,7 +4,7 @@ debate on a trigger; agents/rechy.md kind debate). Port of lib/bugbrief.py.
   bugbrief -Tasks <id>:<agent>,<id>:<agent>,.. -Run <name> [-Out <dir>] [same options]   # one wave: merged brief + ONE args file, its path printed
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | put -File -Side -Round -Json '{..}'|- (stdin) | ask -File
 Exit codes: 0 ok · 1 REFUSED (a second debate in a run) / failed · 2 usage.
-Sections: L16-198 bugbrief · L201-326 debate"""
+Sections: L16-201 bugbrief · L204-329 debate"""
 import json, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -31,7 +31,7 @@ def _run_item(task):
     from crafty.lib import process_gates
     for fin in sorted(process_gates.qa_run_files('finalize.json'), key=osp.getmtime, reverse=True):
         o = jsonio.read_json(fin) or {}
-        s = next((s for s in o.get('subtasks') or [] if isinstance(s, dict) and (s.get('bug') == task or s.get('id') == task and s.get('failIds'))), None)
+        s = next((s for s in o.get('subtasks') or [] if isinstance(s, dict) and (task in str(s.get('bug') or '').split(', ') or s.get('id') == task and (s.get('failIds') or s.get('findings')))), None)
         if s:
             fail = [str(x) for x in s.get('failIds') or []]
             rs = (jsonio.read_json(osp.join(osp.dirname(fin), 'results.json')) or {}).get('checks') or []
@@ -180,9 +180,12 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
     print(f"brief: {out} ({len(checks)} checks: {ids}; model: {'models.complex tier (-Complex)' if complex_ else 'models.build tier'})")
     print(f'Workflow args (scriptPath {c.kit}/workflows/buildy.js):')
     print(json.dumps(wf, ensure_ascii=False, separators=(',', ':')))
-    try:   # /buildy refuses an item whose parent has no delivery section: the bug's checks are its item table
+    qa = [str(x.get('id')) for x in checks if re.fullmatch(r'QA\d+', str(x.get('id')))]
+    if qa:   # its QA findings Items now have a fix wave: supervise stops asking
+        jsonio.update_task_index(task, lambda x: x.update(qaBriefed=list(dict.fromkeys(list(x.get('qaBriefed') or []) + qa))))
+    try:   # /buildy refuses an item whose parent has no delivery section: the bug's checks are its item table; a QA [Bug] never gives its parent one (owner 2026-12-18)
         from bossy.lib import task_rollup
-        if task_rollup.rollup_checks(str(j.get('parent') or ''), f'{task}.md', agent, [(x.get('id'), x.get('screen') or x.get('id')) for x in checks]):
+        if not tracker.bug_collector(j) and task_rollup.rollup_checks(str(j.get('parent') or ''), f'{task}.md', agent, [(x.get('id'), x.get('screen') or x.get('id')) for x in checks]):
             print(f"rollup: {j['parent']} gets the delivery section from {len(checks)} check(s)")
     except Exception as ex:
         print(f"rollup NOT written on {j.get('parent')}: {ex}: bossy.py track rollup -Task {j.get('parent')} -From <item table>", file=sys.stderr)

@@ -1,7 +1,7 @@
-"""pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
+"""pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L18-181 helpers · L184-231 evidence · L234-424 guards · L427-636 check · L639-744 entry · L747-1225 publish"""
+Sections: L19-171 helpers · L174-221 evidence · L224-414 guards · L417-626 check · L629-734 entry · L737-1173 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -13,6 +13,7 @@ from pokey.lib.report import (EVIDENCE_EXT, EVIDENCE_NAME, KIT_CAUSED_FIX, NT_MI
 
 POKEY_PY = osp.join(paths.KITLIB, 'pokey', 'pokey.py')
 CODE_EXT = r'\.(mjs|cjs|js|jsx|ts|tsx|java|kt|ps1|py|sh)$|\s'
+NEW = ('new', 'other')   # defect classes outside the task's own behaviour: new = this feature (a QA<n> Item on the task), other = another feature (a top-level [Bug])
 
 
 # ---- helpers: former-shell-shaped values, warnings, kit commands, named locks
@@ -40,23 +41,6 @@ def key_area(tasks, key_of=None):
     return ''
 
 
-def ask_of(task_id, get_task):
-    """A [Bug] collector's ask -> {id, name}: the tested task's parent, else the tested task itself (owner 2026-12-09: never top-level,
-    never shared by unrelated features); a subtask ask -> its top-level parent (ClickUp nests one level). A failed read raises (a guess files twice)."""
-    def view(i):
-        try:
-            return get_task(i) or {}
-        except Exception as e:
-            raise RuntimeError(f'[Bug] ask of {task_id}: tracker read of {i} failed ({e}): re-run finalize') from None
-    aid = s(view(task_id).get('parent')) or s(task_id)
-    at, seen = view(aid), {aid}
-    while s(at.get('parent')) and s(at['parent']) not in seen and len(seen) < 6:
-        aid = s(at['parent'])
-        seen.add(aid)
-        at = view(aid)
-    return {'id': aid, 'name': s(at.get('name'))}
-
-
 def is_unproven(c):
     """A FAIL whose verify is inconclusive and that names no request: a WATCH (watchy triage), never a [Bug]; it holds the close."""
     return bool(re.match(r'^inconclusive\b', verify_status(c.get('verify')), re.I)) and not re.search(
@@ -72,7 +56,7 @@ def own_scope(c, checks, task=None):
     if is_unproven(c):
         return ''
     task, nd_rx = task if isinstance(task, dict) else {}, s(setting('qa.newDefectIdRx', ''))
-    planned = lambda o: not eq(o.get('defect'), 'new') and (bool(s(o.get('defect'))) or not nd_rx or not re.search(nd_rx, s(o.get('id')), re.I))
+    planned = lambda o: s(o.get('defect')).lower() not in NEW and (bool(s(o.get('defect'))) or not nd_rx or not re.search(nd_rx, s(o.get('id')), re.I))
     peers = [o for o in L(checks) if o is not c and planned(o)]
     refs = lambda t: ({f'pipeline {n}' for n in re.findall(r'(?i)\bpipelines?(?:\s*#\s*|\s+|/)(\d{4,})', t)}   # one key per way of writing it
                       | {f'{p.lower()}!{n}' for p, n in re.findall(r'([\w.-]+)(?:!|/-/merge_requests/)(\d+)', t)})
@@ -94,7 +78,7 @@ def own_scope(c, checks, task=None):
 def result_counts(checks, is_new=None, tasks=None):
     """'PASS 7 · FAIL 1 (X1) · unproven X1': what a publish counts; ids for every result but a pass; an own-scope `new` counts as FAIL
     (tasks: the run item's subtasks; each check's task and its checks picked as publish picks `mine`)."""
-    is_new = is_new or (lambda c: eq(c.get('defect'), 'new') and not s(c.get('knownBug')).strip())
+    is_new = is_new or (lambda c: s(c.get('defect')).lower() in NEW and not s(c.get('knownBug')).strip())
     ts = [t for t in L(tasks) if isinstance(t, dict)]
     task_of = lambda c: next((t for t in ts if eq(t.get('id'), c.get('subtask_id'))), ts[0] if len(ts) == 1 else None)
     mine_of = lambda c: [o for o in L(checks) if eq(o.get('subtask_id'), (task_of(c) or {}).get('id'))] or (L(checks) if len(ts) <= 1 else [])
@@ -110,11 +94,17 @@ def result_counts(checks, is_new=None, tasks=None):
                       + ([f"own scope {'; '.join(own)}: fails the task, no [Bug]"] if own else []))
 
 
-def bug_product(task_names, ask_name='', title=''):
-    """A new [Bug]'s '<product>': the first defect's tested task, else the ask, else the run title; its part before ' — '
-    (a run title named another task's product: T3's [Bug] read 'Fix OCR for demo', testy-intest 2026-12-09)."""
-    v = next((s(n) for n in [*L(task_names), ask_name, title] if s(n).strip()), '')
-    return re.split(r' [—-] ', re.sub(r'^\s*(?:[\w.-]+:\s*)?\[[^\]]*\]\s*', '', v), maxsplit=1)[0].strip()
+def qa_items(desc, checks, done, key, code, evidence=lambda c: ''):
+    """Item lines for same-feature QA findings not yet in done (bugs.json: key(check) -> QA<n>, filled here); numbers go on from
+    the task's highest QA<n> (owner 2026-12-18: an Item on the task, never a subtask)."""
+    cut = lambda v, n=140: (lambda t: t if len(t) <= n else t[:n - 1] + '…')(re.sub(r'\s+', ' ', s(v)).strip())
+    n, add = max([int(v) for v in re.findall(r'\bQA(\d+)\b', s(desc))] + [0]), []
+    for c in [c for c in checks if not done.get(key(c))]:
+        n += 1
+        done[key(c)] = f'QA{n}'
+        add.append(f"QA{n} (QA findings): {cut(c.get('screen'), 60)} · check {code} {s(c.get('id'))} · steps: {cut(c.get('what_was_done'))} · saw: "
+                   f"{cut(c.get('observed'))} · evidence: {evidence(c) or 'none'}")
+    return add
 
 
 def results_hash(checks):
@@ -521,7 +511,7 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
     dups = [f'{n} (x{k})' for n, k in seen.values() if k > 1]
     nd_rx = s(setting('qa.newDefectIdRx', ''))   # publish's new_defect rule
     say(f'{code} results ({results}, what a publish counts): ' + result_counts(checks, lambda c: not s(c.get('knownBug')).strip() and (
-        eq(c.get('defect'), 'new') if s(c.get('defect')).lower() in ('new', 'own') else bool(nd_rx) and bool(re.search(nd_rx, s(c.get('id')), re.I))),
+        s(c.get('defect')).lower() in NEW if s(c.get('defect')).lower() in (*NEW, 'own') else bool(nd_rx) and bool(re.search(nd_rx, s(c.get('id')), re.I))),
         x['item'].get('subtasks')))
     fj = f'{d}/finalize.json'
     pf = read_json(fj) if osp.exists(fj) else None
@@ -853,15 +843,18 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
     def new_defect(c):
         if known_bug(c):
             return False
-        if s(c.get('defect')).lower() in ('new', 'own'):
-            return s(c.get('defect')).lower() == 'new'
+        if s(c.get('defect')).lower() in (*NEW, 'own'):
+            return s(c.get('defect')).lower() in NEW
         return bool(nd_rx) and bool(re.search(nd_rx, s(c.get('id')), re.I))
 
-    def format_check(c):   # bossy.py bugbrief parses '### <id> — <screen>' + '**Saw:**'
-        ev = ', '.join(f"[{s(e)}]({map_['files'][s(e)].get('link')})" if isinstance(map_['files'].get(s(e)), dict) else s(e) for e in L(c.get('evidence')) if e)
+    def evidence(c):
+        return ', '.join(f"[{s(e)}]({map_['files'][s(e)].get('link')})" if isinstance(map_['files'].get(s(e)), dict) else s(e) for e in L(c.get('evidence')) if e)
+
+    def format_check(c, hid=''):   # bossy.py bugbrief parses '### <id> — <screen>' + '**Saw:**'; hid: the QA<n> item it became
         cause = f" (cause: {s(c.get('cause'))})" if c.get('cause') else ''
-        return (f"### {s(c.get('id'))} — {s(c.get('screen'))}{' (flaky)' if c.get('flaky') else ''}\n**Steps:** {s(c.get('what_was_done'))}\n\n**Saw:** {s(c.get('observed'))}{cause}\n\n"
-                f"**Independent re-test:** {s(c.get('verify')) if c.get('verify') else 'not re-tested'}\n\n**Evidence:** {ev or 'none'}\n")
+        src = f"check {code} {s(c.get('id'))}: " if hid else ''
+        return (f"### {hid or s(c.get('id'))} — {s(c.get('screen'))}{' (flaky)' if c.get('flaky') else ''}\n**Steps:** {src}{s(c.get('what_was_done'))}\n\n**Saw:** {s(c.get('observed'))}{cause}\n\n"
+                f"**Independent re-test:** {s(c.get('verify')) if c.get('verify') else 'not re-tested'}\n\n**Evidence:** {evidence(c) or 'none'}\n")
 
     def sibling_hold(tid):   # last item on a shared task decides; a retest supersedes the FAILs its only list names (K68r)
         h = {'fail': 0, 'notTested': 0, 'notTestedHold': 0, 'bugError': None, 'pending': 0, 'ntWhy': [], 'unproven': []}
@@ -883,96 +876,47 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             if r.get('bugError'):
                 h['bugError'] = f"{c}: {r['bugError']}"
         return h
-    ask_cache = {}
-
-    def get_ask(st):   # ask_of: never top-level, one subtask level; supervise watches the ask's [Bug] subtasks
-        if st['id'] not in ask_cache:
-            ask_cache[st['id']] = ask_of(st['id'], tracker.get_task)
-            from pokey.lib.common import add_qa_parent
-            try:
-                add_qa_parent(ask_cache[st['id']]['id'])
-            except Exception as e:
-                warn(f'QA parents index: {e}')
-        return ask_cache[st['id']]
-
-    def add_new_defects(st, defects):   # one [Bug] per ask and run (bugs.json, mutex); edits only its own
-        mode = s(setting('process.qaResult.newDefect', 'collector'))
-        if mode == 'none':
-            return {'id': None, 'none': True}
-        ask = get_ask(st)
-        key = ask['id']
-        if mode == 'per-defect':
-            return add_each(st, defects, ask)
+    def add_new_defects(st, defects):   # never a subtask (owner 2026-12-18): this feature -> QA<n> Items + one comment on the tested task; defect other -> one top-level [Bug] each
+        if s(setting('process.qaResult.newDefect', 'items')) == 'none':
+            return {'none': True}
         rel = take_lock('kit-bugs-' + paths.hash_text(run_dir.lower())[:16], 'qa.bugsLockSec')
         if not rel:
             from _kit.params import param
             raise RuntimeError(f"bugs.json of {run_dir} is locked by another finalize for {param('qa.bugsLockSec')} s (qa.bugsLockSec): re-run finalize -Code {code}")
         try:
             f = f'{run_dir}/bugs.json'
-            groups = dict((read_json(f) or {}).get('groups') or {}) if osp.exists(f) else {}
-            if any(s(e.get('task')) == s(st['id']) for e in L((groups.get('-') or {}).get('entries')) if e):   # bugs.json before 2026-12-09
-                warn(f"{st['id']}: its defects move from the old top-level [Bug] {s(groups['-'].get('id'))} to one under {key}: close or move the old one")
-            sg = groups.get(key) or {'id': None, 'url': None, 'entries': []}
-            entries = [e for e in L(sg.get('entries')) if e and not (s(e.get('code')) == code and s(e.get('task')) == s(st['id']))]
-            tl = task_link(st['id'])
-            sn, sid = s(st.get('name')), s(st.get('id'))
-            grp = f"New defects while testing {f'[{sn}]({tl})' if tl else f'{sn} ({sid})'}, package `{code}`"
-            entries.append({'code': code, 'task': st['id'], 'taskName': st.get('name'),
-                            'defects': [{'label': f"{code} {s(c.get('id'))}", 'sig': tracker.defect_sigs(c), 'md': format_check(c), 'group': grp} for c in defects]})
-            ds = [dd for e in entries for dd in (L(e.get('defects')) if e.get('defects') else [{'label': e.get('code'), 'sig': [], 'md': e['md'], 'group': ''}] if e.get('md') else [])]
-            md_all = '\n'.join(s(dd.get('md')) for dd in ds)
-            n = len(re.findall(r'(?m)^### ', md_all))
-            prod = bug_product([e.get('taskName') for e in entries], ask['name'], title)
-            fm = re.search(r'(?m)^### \S+ — (.+?)(?: \(flaky\))?\r?$', md_all)
-            name = f"{kind_prefix('bug')} {prod} — {fm.group(1) if fm else 'new defects'}" + (f' (+{n - 1} more)' if n > 1 else '')
-            head = (f"QA run **{title}** on `{target}` ({date}) found defects outside the tested tasks' changes.\n\n- **Results report:** {md_link(doc_url)}"
-                    + (f'\n- **Tester guide** (check ids refer to it): {md_link(guide_url)}' if guide_url else ''))
-            bt = {}
-            if sg.get('id'):
-                tracker.clear_memo(sg['id'])
-                with contextlib.suppress(Exception):
-                    bt = tracker.get_task(sg['id']) or {}
-            cur = s(bt.get('name'))
-            mine = bool(sg.get('id') and not sg.get('adopted') and ((sg.get('name') and cur == sg.get('name')) or s(bt.get('description')).startswith(f'QA run **{title}**')))
-            r = tracker.add_ask_bug(ask['id'], f'qa-{leaf}', name, head, ds, list_id=bug_list, assignee=s(tr.get('owner')), task_id=s(sg.get('id')), mine=mine,
-                                    area=key_area([st['id']])) or {}   # the tested task's key: one tracker read
-            if not r.get('id'):
-                return None
-            if r.get('action') != 'updated':
-                sg['adopted'] = r.get('action') == 'appended'   # another source's task: never renamed
-            elif not sg.get('adopted'):   # a hand-changed name stays
-                if not sg.get('name') or not cur or cur == sg.get('name'):
-                    tracker.set_name(r['id'], name)
-                else:
-                    name = cur
-            sg.update(id=r['id'], url=r.get('url') or task_link(r['id']), entries=entries, name=name)
-            groups[key] = sg
+            m = read_json(f) if osp.exists(f) else {}
+            done = dict((m if isinstance(m, dict) else {}).get('findings') or {})   # '<task>|<code>|<check>' -> its QA<n> item or [Bug] id: a re-run adds nothing twice
+            tid, sn, tl = s(st['id']), s(st.get('name')), task_link(st['id'])
+            sid = lambda c: f"{tid}|{code}|{s(c.get('id'))}"
+            same, other = [c for c in defects if not eq(c.get('defect'), 'other')], [c for c in defects if eq(c.get('defect'), 'other')]
+            if other and not can_create:
+                raise RuntimeError('no tracker list for a [Bug] in another feature (tracker.list)')
+            cut = lambda v, n=140: (lambda t: t if len(t) <= n else t[:n - 1] + '…')(re.sub(r'\s+', ' ', s(v)).strip())
+            if same:
+                add = qa_items(s((tracker.get_task(tid) or {}).get('description')), same, done, sid, code, evidence)
+                if add:
+                    from crafty.lib.tracker_verb import add_scope
+                    add_scope(tid, add)
+                head = f'QA findings: run {title}, package {code}'
+                tracker.set_comment(tid, 'qa-findings', f"{head}\n\nItems {', '.join(done[sid(c)] for c in same)} on this task ({date}) · **Results report:** {md_link(doc_url)}\n\n"
+                                    + '\n'.join(format_check(c, done[sid(c)]) for c in same), heading=head)
+            found = f'[{sn}]({tl})' if tl else f'{sn} ({tid})'
+            for c in [c for c in other if not done.get(sid(c))]:
+                sg, md = tracker.defect_sigs(c), format_check(c)
+                r = tracker.add_ask_bug('', 'qa-' + paths.hash_text(sg[0] if sg else md)[:12], f"{kind_prefix('bug')} {cut(c.get('screen'), 80)}",
+                                        f'QA run **{title}** ({date}) found it while testing {found}: {md_link(doc_url)}',
+                                        [{'label': f"{code} {s(c.get('id'))}", 'sig': sg, 'md': md, 'group': ''}], list_id=bug_list, assignee=s(tr.get('owner')),
+                                        area=key_area([tid]), top=True) or {}
+                if r.get('id'):
+                    done[sid(c)] = s(r['id'])
+                    try_say(lambda: tracker.add_comment(tid, f"QA run {title} ({date}): {code} {s(c.get('id'))} is in another feature: {r.get('url') or r['id']}"), f"link {r['id']} on {tid}")
             with open(f, 'w', encoding='utf-8') as h:
-                h.write(dumps({'groups': groups}) + '\n')
-            return {'id': sg['id'], 'url': sg['url']}
+                h.write(dumps({'findings': done}) + '\n')
+            return {'items': [done[sid(c)] for c in same], 'bugs': list(dict.fromkeys(done[sid(c)] for c in other if done.get(sid(c)))),
+                    'missing': [s(c.get('id')) for c in other if not done.get(sid(c))]}
         finally:
             rel()
-
-    def add_each(st, defects, ask):   # per-defect: one [Bug] each, key ask + signature; <run>/bugs-each.json maps keys to ids
-        f = f'{run_dir}/bugs-each.json'
-        with locked(f):
-            m = read_json(f) if osp.exists(f) else {}
-            m = m if isinstance(m, dict) else {}
-            ids, ka = [], key_area([st.get('id')])
-            for c in defects:
-                sg, md = tracker.defect_sigs(c), format_check(c)
-                k = 'qa-' + paths.hash_text(f"{ask['id']}|{sg[0] if sg else md}")[:12]
-                t = re.search(r'(?m)^### \S+ — (.+?)(?: \(flaky\))?\r?$', md)
-                bn = t.group(1) if t else f"{code} {s(c.get('id'))}"
-                r = tracker.add_ask_bug(ask['id'], k, f"{kind_prefix('bug')} {bn}", f'QA run **{title}** ({date}): {md_link(doc_url)}',
-                                        [{'label': f"{code} {s(c.get('id'))}", 'sig': sg, 'md': md, 'group': ''}], list_id=bug_list, assignee=s(tr.get('owner')),
-                                        task_id=s(m.get(k)), mine=bool(m.get(k)), single=True, area=ka) or {}
-                if r.get('id'):
-                    m[k] = r['id']
-                    ids.append(s(r['id']))
-            with open(f, 'w', encoding='utf-8') as h:
-                h.write(dumps(m) + '\n')
-            return {'id': ', '.join(dict.fromkeys(ids))} if ids else None
 
     def set_failed_testing(rec, st):   # process.qaResult.fail: role (default) | reopen (inProgress) | none (status kept)
         qf = s(setting('process.qaResult.fail', 'role'))
@@ -1091,7 +1035,10 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             rec['keptOpen'] = f"{len(orphans)} check(s) name no subtask of this item ({', '.join(dict.fromkeys(s(c.get('subtask_id')) or 'none' for c in orphans))}): fix their subtask_id, finalize again"
             return
         if rec.get('bugError') or sib['bugError']:   # never close while a defect is untracked
-            rec['keptOpen'] = f"new defects have no [Bug] task ({rec.get('bugError') or sib['bugError']})"
+            rec['keptOpen'] = f"new defects have no Item or [Bug] task ({rec.get('bugError') or sib['bugError']})"
+            return
+        if rec.get('findings'):   # its own open work now: closes after the fix wave and a retest
+            rec['keptOpen'] = f"QA findings {', '.join(rec['findings'])} are open Items on it: supervise ACT -> bugbrief fix wave, then a retest"
             return
         cs = try_say(lambda: s(tracker.set_status(st['id'], close_status)), f"close {st['id']}")
         if s(cs).startswith('SKIPPED'):
@@ -1153,8 +1100,8 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
                 continue
             rec['late'] = late_merges(st)
             if prev_rec:   # sibling re-run: re-resolve only
-                rec['bug'] = prev_rec.get('bug')
-                rec['bugError'] = prev_rec.get('bugError') or ('new defects have no [Bug] task' if news and not rec['bug'] else None)
+                rec['bug'], rec['findings'] = prev_rec.get('bug'), prev_rec.get('findings')
+                rec['bugError'] = prev_rec.get('bugError') or ('new defects have no Item or [Bug] task' if news and not (rec['bug'] or rec['findings']) else None)
                 out['subtasks'].append(rec)
                 resolve_outcome(rec, st, pend)
                 save()
@@ -1164,19 +1111,20 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             qa = {'icon': icon, 'retest': bool(item.get('retest')), 'env': target, 'date': date, 'pass': pass_, 'total': len(mine) - oos, 'fails': ids(own),
                   'untested': rec['ntWhy'], 'oos': oos or '', 'unproven': ids(unp), 'pend': pend or '', 'late': [s(v) for v in rec['late']],
                   'known': [f"{s(c.get('id'))} ({s(c.get('knownBug')).strip()})" for c in known_fails]}
-            if news and can_create:
-                b = try_say(lambda: add_new_defects(st, news), 'record the new defects in the [Bug] task') or {}
+            if news:
+                b = try_say(lambda: add_new_defects(st, news), 'record the new defects (Items, [Bug])') or {}
+                oth = [c for c in news if eq(c.get('defect'), 'other')]
                 if b.get('none'):
                     qa.update(defects=ids(news), kept=True)
-                elif b.get('id'):
-                    rec['bug'] = b['id']
-                    qa.update(defects=ids(news), bug=s(b['id']))   # one link: the report
-                else:
-                    rec['bugError'] = '[Bug] task could not be created'
-                    warn(f"{st.get('id')}: could not create the [Bug] task for {', '.join(ids(news))}")
-            elif news:
-                rec['bugError'] = 'no bug list configured'
-                warn(f"{st.get('id')}: no tracker list for bug tasks (tracker.list) - task kept open")
+                elif b.get('items') is None or b.get('missing'):
+                    rec['bugError'] = f"new defects {', '.join(b.get('missing') or ids(news))} not recorded (see warning)"
+                    warn(f"{st.get('id')}: new defects {', '.join(b.get('missing') or ids(news))} have no Item or [Bug] - task kept open")
+                if b.get('items'):
+                    rec['findings'] = b['items']
+                    qa['findings'] = b['items']
+                if b.get('bugs'):
+                    rec['bug'] = ', '.join(b['bugs'])
+                    qa.update(defects=ids(oth), bug=rec['bug'])   # one link: the report
             if x['h_doc'] and task_doc_link(st.get('id')) is True:   # testing doc links live only in the description
                 qa['inDoc'] = True
             else:

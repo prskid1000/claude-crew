@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-53 helpers · L56-123 refs · L126-1036 track · L1039-1083 rebuild · L1086-1100 verb"""
+Sections: L16-53 helpers · L56-123 refs · L126-1039 track · L1042-1086 rebuild · L1089-1103 verb"""
 import contextlib, datetime, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -615,6 +615,9 @@ class _Track:
             o.pop(k, None)
         o['reopenedAt'] = at
         self.save(o)
+        qa = [i for i in rt['items'] if re.fullmatch(r'QA\d+', str(i))]
+        if qa:   # its QA findings Items are fixed there: supervise stops asking (same field as bugbrief)
+            jsonio.update_task_index(frm, lambda x: x.update(qaBriefed=list(dict.fromkeys(list(x.get('qaBriefed') or []) + qa))))
         self.say(f'routed {frm} -> {kind} {to}' + (f" (checks {', '.join(rt['items'])})" if rt['items'] else '')
                  + f": its new MRs join {frm}; all merged -> {frm} {' -> '.join(o.get('onMerged') or [])}"
                  + (f" (already merged there, not counted: {', '.join(rt['base'])})" if rt['base'] else ''))

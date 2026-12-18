@@ -4,7 +4,7 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage.
-Sections: L22-101 spec · L104-228 publish · L231-259 scope · L262-605 the verb
+Sections: L22-101 spec · L104-228 publish · L231-278 scope · L281-624 the verb
 """
 import copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -240,14 +240,33 @@ def keyed_comment(kind):
     return k == 'qa-result' or k.startswith('mrs-') or k.startswith('watch-')
 
 
+def items_with(desc, add):
+    """desc with `add` bullets at the end of its Items list (one made at the end when it has none); the owner's text stays."""
+    lb = '|'.join(re.escape(x) for x in dict.fromkeys(list(ti.items_label(all_=True)) + ['Items']))
+    ls = desc.rstrip().split('\n')
+    at = next((i for i, ln in enumerate(ls) if re.match(rf'(?i)^\W{{0,6}}(?:{lb})\b[^:]*:', ln)), None)
+    if at is None:
+        return '\n'.join(ls + ['', f'**{ti.items_label()}:**'] + [f'- {a}' for a in add])
+    end = at + 1
+    while end < len(ls) and re.match(r'^\s*[-*]\s+', ls[end]):
+        end += 1
+    return '\n'.join(ls[:end] + [f'- {a}' for a in add] + ls[end:])
+
+
 def add_scope(task, item):
-    """Append a dated scope extension section to task description while preserving existing text."""
+    """Extend a task: `<id> ...` items (a list: several, one write) join its Items list, ticked by the MRs naming the id;
+    other text: a dated Scope section. Either way the owner's text stays."""
     from _kit.log import write_log
     t = _d(tracker.get_task(task))
     if not t.get('name'):
         raise RuntimeError(f'tracker scope: task {task} not found (UNKNOWN)')
-    tracker.set_description(task, f"{_s(t.get('description')).rstrip()}\n\n**Scope (extended {time.strftime('%Y-%m-%d')}):**\n{item}")
-    write_log('calls', 'task-scope', {'task': task, 'item': item})
+    adds = [_s(i).strip() for i in _l(item) if _s(i).strip()]
+    d = _s(t.get('description')).replace('\r\n', '\n')
+    if all(re.match(r'^[A-Za-z]+-?\d[\w-]*(?![\w-])', a) for a in adds):
+        tracker.set_description(task, items_with(d, adds))
+    else:
+        tracker.set_description(task, f"{d.rstrip()}\n\n**Scope (extended {time.strftime('%Y-%m-%d')}):**\n" + '\n'.join(adds))
+    write_log('calls', 'task-scope', {'task': task, 'item': adds})
     return f'scope of {task} extended: work and open MRs under it'
 
 

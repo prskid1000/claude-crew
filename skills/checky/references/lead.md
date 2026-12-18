@@ -51,8 +51,8 @@ append below.
 - H1. First: every in-app switch ON (the doc's table; env switch off: ask the owner), the logins and data it names.
 - H2. Each check: do the steps in the app, compare with Expected on screen, screenshot always; network / log JSON: extra.
 - H3. Result rule (SKILL.md), each with a comment (check ids, saw, evidence): `crafty.py tracker status <task>
-  closed|failedTesting`; new defect: `crafty.py tracker create -Parent <ask> -Key qa-<ask>-<defect> -Name "<product> —
-  <defect>"` (kit adds [Bug]).
+  closed|failedTesting`; a defect, never a subtask: same feature `tracker scope -Task <task> -Add 'QA<n> (QA findings):
+  <screen> · steps · saw · evidence'`, else `tracker bug -Key qa-<defect> -Name "<screen>"` linking the task.
 
 ## Coordinator (bossy T1-T4)
 **Test-only flow** (/testy; steps: `workflows/testy.js`): result rule (SKILL.md; failedTesting, [Bug]: E6); local env
@@ -86,7 +86,7 @@ Skeptical of the first tester; per FAILED check one verdict, its attempts and ba
 - inconclusive: those conditions not recreated; say which in observed (the FAIL stays).
 - basis: your `_verify` evidence, the log window read (UTC) or the code path (file:line); a refutation without one is
   inconclusive. Read the CURRENT code of the failing path; intermittent server failures: the first tester's log window first.
-- Keep or correct the defect class (own / new / `knownBug: <task id>`: an open, untested task with the same text and signature).
+- Keep or correct the defect class (own / new / other / `knownBug: <task id>`: an open, untested task with the same text and signature).
 
 ## Stronger retry (checky test, testy.js)
 Work around each blocker (else data, user, path, the API, the lead notes); NOT_TESTED again only when truly impossible:
@@ -106,7 +106,7 @@ args, one of:
 3. Full run.json (+ runDir; also written to <runDir>/run.json for pokey.py finalize):
 { runDir: '<runtime>/work/qa-runs/<run>', kitDir: '<abs .claude>', title: '<doc names, bug titles>', target: '<targets name>',
  tester: 'Full Name', mandate: ['<the request, verbatim>'], context: '<builds, accounts, data, screens>', contextFiles: ['<read first>'],
- envLines: ['Web: ...'], tracker: { list, parent: '<the run's ask: QA parents index; a [Bug] goes under its tested task's top-level parent, else that task>', owner, closeStatus: 'closed' },
+ envLines: ['Web: ...'], tracker: { list, parent: '<the run's ask>', owner, closeStatus: 'closed' },
  outOfScope: ['<channel>'] (default qa.outOfScope), <lane>Parallel (webParallel, apiParallel): a lane's parallel cap, verify: true (false: no FAIL re-test),
  learn: true | 'auto', lanes: [{ n, name, serial, user, notes }] (phoney), devices: 'android' | 'none',
  localEnv: '<local env of the run>' (envy), envFixCycles: 2, envFixWaitMinutes: 300 (unset: ask.envFixCycles, ask.waitMinutes), steps / stepsDecision (ship.md),

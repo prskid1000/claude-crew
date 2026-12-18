@@ -965,7 +965,7 @@ def track_rollup_hook(quiet=False):
             tk = None
         if not (tk or {}).get('name'):
             continue
-        p = str(tk.get('parent') or '')
+        p = '' if tracker.bug_collector(tk) else str(tk.get('parent') or '')   # a QA [Bug] child: no delivery / triage on its parent (owner 2026-12-18)
         jsonio.update_task_index(t['task'], lambda y, p=p: y.__setitem__('parent', p))
         if p:
             parents[p] = 1

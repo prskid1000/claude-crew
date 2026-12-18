@@ -1,4 +1,4 @@
-"""pokey results patch: a patch that cuts a text field, brings in a prose finding, a PASS whose text says NOT_TESTED or an untagged FAIL on a kit-caused console error is refused and one that drops evidence items keeps them, unless it says force; finalize's [Bug] naming area. Usage: python -X utf8 kitlib/tests/kit_tests.py --area results-patch. Exit codes: pytest's (0 pass, 1 a test failed)."""
+"""pokey results patch: a patch that cuts a text field, brings in a prose finding, a PASS whose text says NOT_TESTED or an untagged FAIL on a kit-caused console error is refused and one that drops evidence items keeps them, unless it says force; finalize's [Bug] naming area and QA findings Items. Usage: python -X utf8 kitlib/tests/kit_tests.py --area results-patch. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json
 import os
 
@@ -96,14 +96,31 @@ def test_finalize_counts_and_hash_follow_patched_results(tmp_path):
     for row in ({'screen': 'Orders list (pipeline 99999)'}, {'what_was_done': 'regression from web!61'}, {'screen': 'MetalRate moved out of packs'},
                 {'screen': 'CI (pipeline 3176)', 'verify': 'inconclusive | ?'}):
         assert 'own scope' not in result_counts(x(**row), tasks=[task]), row
+    other = x(defect='other', screen='Exports (pipeline 99999)', verify='inconclusive | ?')   # another feature's defect: counted and held like new
+    assert 'unproven X1' in result_counts(other, tasks=[task]) and 'own scope X1' in result_counts(x(defect='other', observed='MetalRate moved out of packs fails'), tasks=[task])
 
 
-def test_bug_product_from_the_tested_task_title():
-    """A new [Bug] takes its product from the tested task, not from the run title's other task."""
-    from pokey.lib.finalize import bug_product
-    title = 'hm-staging: [Bug] rm-staging: Fix OCR for demo — New sale order'
-    assert bug_product(['[Bug] Run Planner: associated-runs 500'], '', title) == 'Run Planner: associated-runs 500'
-    assert bug_product([None], '', title) == 'rm-staging: Fix OCR for demo'
+def test_finalize_findings_join_the_task_items(monkeypatch):
+    """QA findings become Items on the tested task (one write, the owner's text kept, a list made when missing); other text: a Scope section."""
+    from _kit import tracker
+    from crafty.lib import tracker_verb as tv
+    desc = {'t': 'Goal: export\n\n**Items:**\n- E1 export csv\n- E2 header\n\n**Acceptance:** ok', 'u': 'Goal only'}
+    writes = []
+    monkeypatch.setattr(tracker, 'get_task', lambda i: {'name': i, 'description': desc[i]})
+    monkeypatch.setattr(tracker, 'set_description', lambda i, d: writes.append((i, d)))
+    tv.add_scope('t', ['QA1 (QA findings): Export · check T1 X1', 'QA2 (QA findings): Export · check T1 X2'])
+    tv.add_scope('u', 'QA1 (QA findings): Orders')
+    tv.add_scope('u', 'also cover the PDF export')
+    assert writes[0] == ('t', 'Goal: export\n\n**Items:**\n- E1 export csv\n- E2 header\n- QA1 (QA findings): Export · check T1 X1\n- QA2 (QA findings): Export · check T1 X2\n\n**Acceptance:** ok')
+    assert writes[1] == ('u', 'Goal only\n\n**Items:**\n- QA1 (QA findings): Orders') and '**Scope (extended ' in writes[2][1]
+    from bossy.lib.task_rollup import desc_item_ids
+    assert desc_item_ids(writes[0][1]) == ['E1', 'E2', 'QA1', 'QA2']   # the Items checklist ticks them by the MRs naming them
+    from pokey.lib.finalize import qa_items
+    done, key = {}, lambda c: f"t|T1|{c['id']}"
+    rows = [{'id': 'X1', 'screen': 'Export', 'what_was_done': 'clicked CSV', 'observed': 'x ' * 100}, {'id': 'X2', 'screen': 'Export'}]
+    add = qa_items(writes[0][1], rows, done, key, 'T1', lambda c: '[a.png](u)')
+    assert [a.split(' (')[0] for a in add] == ['QA3', 'QA4'] and done == {'t|T1|X1': 'QA3', 't|T1|X2': 'QA4'} and '…' in add[0] and 'evidence: [a.png](u)' in add[1]
+    assert qa_items(writes[0][1], rows, done, key, 'T1') == []   # a re-run adds nothing twice
 
 
 def test_prepare_refuses_unknown_target_group(tmp_path, monkeypatch, capsys):
@@ -188,19 +205,9 @@ def test_finalize_bug_area_from_tested_task():
     assert key_area(['t1', 't2', 't3'], keys.get) == 'WEB-ORD' and key_area(['t1', None], keys.get) == ''
 
 
-def test_finalize_bug_files_under_the_root_ask():
-    """A [Bug] goes under the tested task's root ask; a failed tracker read or an empty ask is refused."""
+def test_finalize_bug_needs_an_ask_unless_top_level():
+    """A [Bug] with no ask is refused unless it is top-level (finalize files another feature's defect with top=True)."""
     from _kit import tracker
-    from pokey.lib.finalize import ask_of
-    tasks = {'a': {'name': 'A'}, 'b': {'parent': 'a', 'name': 'B'}, 'c': {'parent': 'b', 'name': 'C'}, 'd': {'parent': 'e'}, 'p': {'parent': 'q'}, 'q': {'parent': 'p'}}
-    def get(i):
-        if i == 'e':
-            raise RuntimeError('tracker down')
-        return tasks.get(i)
-    assert ask_of('a', get) == {'id': 'a', 'name': 'A'} and ask_of('b', get) == {'id': 'a', 'name': 'A'}
-    assert ask_of('c', get)['id'] == 'a' and ask_of('x', get)['id'] == 'x' and ask_of('p', get)['id'] in ('p', 'q')
-    with pytest.raises(RuntimeError, match='tracker read of e failed'):
-        ask_of('d', get)
     for no_ask in ('', '-'):
         with pytest.raises(ValueError, match='ask'):
             tracker.add_ask_bug(no_ask, 'qa-x', 'n', '', [])

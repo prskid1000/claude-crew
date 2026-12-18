@@ -9,8 +9,8 @@ Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Br
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L25-43 helpers · L46-163 context · L166-292 workflows · L295-409 board · L412-508 status · L511-631 tracker ·
-  L634-752 QA · L755-795 decisions · L798-851 retro · L854-888 anomalies · L891-1042 sweep · L1045-1082 server ·
-  L1085-1236 heartbeat
+  L634-769 QA · L772-812 decisions · L815-868 retro · L871-905 anomalies · L908-1059 sweep · L1062-1099 server ·
+  L1102-1253 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -631,7 +631,19 @@ def sec_scope(sw):
         sw.flag('WATCH', a[0], a[1] if len(a) > 1 else '')
 
 
-# ---- QA: new [Bug] tasks, failedTesting tasks, scope watch (L1377-1424)
+# ---- QA: new [Bug] tasks, QA findings Items, failedTesting tasks, scope watch (L1377-1424)
+def qa_findings():
+    """{task: [QA<n>]} from recent finalize.json records (qa.bugsRecentDays) whose Items no bugbrief or track route took (task state qaBriefed)."""
+    from crafty.lib import process_gates as gates
+    out = {}
+    for fin in gates.qa_run_files('finalize.json', param('qa.bugsRecentDays')):
+        for r in (jsonio.read_json(fin) or {}).get('subtasks') or []:
+            if isinstance(r, dict) and r.get('id') and r.get('findings'):
+                out.setdefault(str(r['id']), []).extend(str(x) for x in r['findings'] if x)
+    took = lambda t: set((jsonio.read_state(paths.task_file(t)) or {}).get('qaBriefed') or [])
+    return {t: v for t, v in ((t, [x for x in dict.fromkeys(v) if x not in took(t)]) for t, v in out.items()) if v}
+
+
 def sec_qa_bugs(sw):
     """Flag newly filed QA [Bug] tasks not yet assigned to a dev fix wave."""
     from crafty.lib import process_gates as gates
@@ -658,6 +670,11 @@ def sec_qa_bugs(sw):
     from _kit import tracker
     subs_of, is_bug = gates.qa_bug_subtasks, task_items.bug_task
     orch = proc.kit_entry('bossy')
+    for tid, f in qa_findings().items():   # QA findings are Items on the tested task (owner 2026-12-18): no subtask to watch
+        note = f' (run {open_runs[tid]} is still testing)' if open_runs.get(tid) else ''
+        sw.flag('ACT', f"QA findings on {tid} not being fixed{note}: {', '.join(f)}",
+                f"ONE wave: python -X utf8 {orch} bugbrief -Task {tid} -Only {','.join(f)} -Agent B-<code> -Repos <repos> -Mandate '<owner words>' (several tasks: -Tasks); "
+                f"fixed in a running wave instead: python -X utf8 {orch} track route -From {tid} -To <task | run> -Items {','.join(f)}.", ackNeeds='ref')
     read = []
     for par in parents:
         if not sw.within('QA bug tasks'):

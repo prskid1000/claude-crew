@@ -117,8 +117,8 @@ option, the kit default first.
 | `qa-depth` | test, lead | | | How deep do test runs go? | by task kind | `testing.strategy.bug=regression` `testing.strategy.feature=scenario` `testing.strategy.default=full` | | |
 | | | | | | full | `testing.strategy.bug=full` `testing.strategy.feature=full` `testing.strategy.default=full` | | |
 | | | | | | smoke | `testing.strategy.bug=smoke` `testing.strategy.feature=smoke` `testing.strategy.default=smoke` | | |
-| `qa-failed` | test, lead | | `tracker.type=none` | What happens when QA fails a task? | failed testing, one bug | `process.qaResult.fail=role` `process.qaResult.newDefect=collector` | | |
-| | | | | | reopen, a bug each | `process.qaResult.fail=reopen` `process.qaResult.newDefect=per-defect` | | |
+| `qa-failed` | test, lead | | `tracker.type=none` | What happens when QA fails a task? | failed testing, findings as Items | `process.qaResult.fail=role` `process.qaResult.newDefect=items` | | |
+| | | | | | reopen, findings as Items | `process.qaResult.fail=reopen` `process.qaResult.newDefect=items` | | |
 | | | | | | leave it to me | `process.qaResult.fail=none` `process.qaResult.newDefect=none` | | |
 | `reports` | test, ops, lead | | | Where do reports go? | markdown | `reports.type=markdown` | | |
 | | | | | | html | `reports.type=html` | | |

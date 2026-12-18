@@ -6,7 +6,7 @@ description: "Load when: testing deployed work on a test env (checky test / veri
 **Load when:** the description above (never production).
 **Not when:** the description; also fixing what failed -> `crafty` (bugfix wave).
 **Hands off to:** `pokey.py finalize` (report, tracker comment, result rule; run by /testy), the coordinator (failedTesting
-tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
+tasks, QA Items, new [Bug]s -> bugfix wave), the person testing by hand (H1-H3).
 **Files** (every file in this folder; read or run each only at its step):
 
 | File | Read / run at |
@@ -57,11 +57,12 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
      both); (d) false conditional ("not applicable: <condition>", with evidence). `observed` starts with the class: `(b) <why>`.
    - **FAIL**: any defect: 5xx, unexpected 4xx, crash, stuck flow, unsaved data, broken navigation, missing screen, silent
      200 with empty data, wrong answer as fact, restart errors. **`defect`**: `own` = task expected behaviour failed, never
-     "pre-existing" (failedTesting -> back to dev); `new` = regression outside change (`X1`... -> [Bug]; one naming its
-     checks' pipeline / MR, the task's MR or title: finalize counts it `own`); **`knownBug: <id>`**: an open task tracks it.
+     "pre-existing" (failedTesting -> back to dev); `new` = outside the change, same screen / flow / feature (`X1`...);
+     `other` = another feature; naming its checks' pipeline / MR, the task's MR or title: `own`; **`knownBug: <id>`**:
+     an open task tracks it.
    - **Upstream 5xx** (502/503/504 or a killed long turn from a service the change does not touch): check its health and
      restart times (log, a control call). Outage -> NOT_TESTED `tool-down`, re-run after recovery; a real defect there ->
-     `defect: new` under that service's owner, one bug per shared cause.
+     `defect: other` under that service's owner, one bug per shared cause.
    - **Retests of a fix** fail on the sibling path: run the whole flow end to end and every screen reading the same
      record/rule; date/shift fixes also cross midnight.
    - **NOT_TESTED** only when truly impossible: what you tried, `cause` (`no-mail-sandbox` | `phone-only` |
@@ -76,7 +77,7 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
      lane's limits and their checks: phoney "Lane capabilities".
    - **LLM-driven checks:** ONE run in a fresh session, its answer's UTC time, `window` set; the dev-proven guard and pass
      rate (crafty testing.md "Proof") carry the variance; a tester never reruns it N times; a verifier recreates it to refute.
-   - **Flaky**: a FAIL no re-test reproduces stays FAIL, `flaky: true` (own -> failedTesting, new -> [Bug] tagged flaky);
+   - **Flaky**: a FAIL no re-test reproduces stays FAIL, `flaky: true` (own -> failedTesting, else tagged flaky);
      no PASS_WITH_NOTE.
    - **Kit-caused console errors**: console errors come from `s.net['console']`; `kitCaused: true` (NG05604: the kit browser
      blocks the caching service worker) never fails a check, one naming it is judged on the rest (`(c) kit-caused: NG05604`).
@@ -96,10 +97,10 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
 
 **Result rule** (finalize applies it per task; same for agents and people):
 all pass -> **closed** · own check FAILED or not all tested -> **failedTesting** (fallback `inProgress` + comment), one QA
-comment (no doc link) names failed / untested checks, why; NO new task · a different defect -> ONE `[Bug] <product> —
-<first defect> (+n)` under the ask (the tested task's top-level parent, else the task; one open collector; known `signature`:
-duplicate line) · verify `inconclusive` + no request named: WATCH, no [Bug] · `knownBug` FAIL: not own, no task, named in
-the result comment · PENDING: open.
+comment (no doc link) names failed / untested checks, why; NO new task · `new` -> a `QA<n>` Item on the tested task + one
+`QA findings` comment, kept open · `other` -> ONE top-level `[Bug] <screen>` linked to it · no
+subtask · verify `inconclusive` + no request named: WATCH, no [Bug] · `knownBug` FAIL: not own, no task, named in the
+result comment · PENDING: open.
 
 **Shared environment:**
 - Data prefixed `QA-<CODE>` (app lanes `QA-L<n>-<CODE>`); delete only what you created; an unexpected change may be

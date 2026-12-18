@@ -660,7 +660,7 @@
   "process.bugFixRx": "Regex marking branch, MR title or task as bug fix; unset = built from naming.branchTypes.fix",
   "process.humanDocUiOnly": "Human testing doc checks describe screen clicks only; false allows API calls",
   "process.qaResult.fail": "Status after failed QA: role (default) = failedTesting, reopen = inProgress, none = unchanged (mode)",
-  "process.qaResult.newDefect": "New defect filing: collector (default) = one [Bug] per ask and run, per-defect, none (mode)",
+  "process.qaResult.newDefect": "New defect filing: items (default) = same feature: QA<n> Items on the tested task, other feature: a top-level [Bug]; none (mode)",
   "qa.aiWaiver": "Owner decision id waiving AI goal pass-rate runs while env runs no AI service",
   "qa.confirmText": "Regex for Android confirm button tapped after camera shutter",
   "qa.guideDoc": "Process docs key QA preparation follows; unset = first process doc",

@@ -1,7 +1,7 @@
 """Supervise flags: QA QUESTION only for a held run; page renderers smoke; the server sweep's
 auto-fixes (left-out MR links, failed-testing routes, memory restarts, parked rows) (area supervise).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-flags. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, os
+import datetime, json, os
 import os.path as osp
 
 from bossy.lib import supervise_resources as sr
@@ -294,8 +294,9 @@ def test_pause_holds_name_the_resume_command_and_keep_the_pause(monkeypatch, tmp
     assert len(out) == 1 and 'bossy.py resume -Run testy-9' in out[0] and json.loads(f.read_text(encoding='utf-8'))['state'] == 'paused'
 
 
-def test_qa_parent_views_run_a_few_at_a_time(monkeypatch):
-    """The QA-parent prefetch keeps QA_VIEW_PARALLEL tracker views running; the parent asked for always starts; supervise reads QA_BUGS."""
+def test_qa_parent_views_run_a_few_at_a_time(monkeypatch, tmp_path):
+    """The QA-parent prefetch keeps QA_VIEW_PARALLEL tracker views running; the parent asked for always starts; supervise reads QA_BUGS;
+    QA findings Items get one ACT per task until bugbrief or track route takes them (qaBriefed)."""
     from _kit import net
     from crafty.lib import process_gates as pg
     class P:
@@ -318,6 +319,11 @@ def test_qa_parent_views_run_a_few_at_a_time(monkeypatch):
     monkeypatch.setattr(pg, 'update_qa_parents', lambda change: change(idx))
     monkeypatch.setattr(sv, 'tracking', lambda: {})
     monkeypatch.setattr(pg, 'QA_BUGS', {'recent': [], 'parents': list(idx), 'pending': list(idx), 'views': {}})
+    fin = tmp_path / 'finalize.json'
+    fin.write_text(json.dumps({'subtasks': [{'id': 'A', 'findings': ['QA1', 'QA2']}, {'id': 'B', 'findings': ['QA1']}, {'id': 'C', 'bug': 'B-1'}]}), encoding='utf-8')
+    monkeypatch.setattr(pg, 'qa_run_files', lambda name, days=0: [str(fin)])
+    from _kit import jsonio
+    monkeypatch.setattr(jsonio, 'read_state', lambda f: {'qaBriefed': ['QA1']} if str(f).endswith(('A.json', 'B.json')) else {})
     started.clear()
     pg._fill_views()
     sw = sv.Sweep(0, {})
@@ -325,6 +331,7 @@ def test_qa_parent_views_run_a_few_at_a_time(monkeypatch):
     sv.sec_qa_bugs(sw)
     assert started == ['T0', 'T1', 'T2', 'T3'] and killed == [7] * 4   # no second prefetch, no view outlives the section
     assert [k for k, o in idx.items() if o.get('seen')] == ['T0']   # only the parent read is stamped
+    assert [f['what'] for f in sw.flags if 'QA findings' in f['what']] == ['QA findings on A not being fixed: QA2']   # B's only Item was briefed
 
 
 def test_write_budget_names_only_kit_writers(monkeypatch):

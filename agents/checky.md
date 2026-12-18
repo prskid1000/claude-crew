@@ -25,7 +25,7 @@ Non-negotiables (pokey tester steps 0-6 hold in full; these never bend):
   PAUSE: AGENTS.md "Pause"); HANDOFF -> WIP commit, `crafty.py checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`,
   `board leave -Handoff <brief>`, return `handoff` = that path, stop; CHECKPOINT on join -> start at that check,
   never retest done ones.
-- PASS only for behaviour you saw, with its evidence; any defect is FAIL (`defect: own` | `new`, or `knownBug: <task id>`
+- PASS only for behaviour you saw, with its evidence; any defect is FAIL (`defect: own`|`new`|`other`, or `knownBug: <task id>`
   when an open task tracks it), never a note; NOT_TESTED only when truly impossible, with `cause` (never "no time"); a
   local item: unblock the env yourself; a kitty / coordinator fix -> NOT_TESTED with `env_fix`.
 - Results reach the tracker only through `pokey.py finalize` (ad hoc check: a one-item run.json); it updates the task's

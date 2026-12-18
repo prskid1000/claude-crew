@@ -267,7 +267,7 @@
  },
  "bug-section": {
   "kind": "bug-section",
-  "doc": "One source's section of a [Bug] task (QA collector or per defect): the Source marker line (read back: class c), the head, one block per defect under its group, the duplicates line. Writer: _kit.tracker.add_ask_bug (pokey.py finalize, watchy via crafty.py tracker bug).",
+  "doc": "One source's section of a [Bug] task (a top-level QA or watch [Bug]): the Source marker line (read back: class c), the head, one block per defect under its group, the duplicates line. Writer: _kit.tracker.add_ask_bug (pokey.py finalize, watchy via crafty.py tracker bug).",
   "fields": {
    "key": {
     "type": "string",
@@ -3031,6 +3031,9 @@
    "bug": {
     "type": "string"
    },
+   "findings": {
+    "type": "list"
+   },
    "known": {
     "type": "list"
    },
@@ -3100,7 +3103,13 @@
     "id": "bug",
     "type": "text",
     "source": "bug",
-    "text": ". New defects ({{defects}}) moved to [Bug] task {{bug}}"
+    "text": ". Defects in another feature ({{defects}}) filed as [Bug] {{bug}}"
+   },
+   {
+    "id": "findings",
+    "type": "text",
+    "source": "findings",
+    "text": ". New defects in this feature added as Items {{findings}} on this task"
    },
    {
     "id": "known",
