@@ -6,9 +6,9 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L23-138 helpers · L141-428 usage · L431-645 runs · L648-1068 pass · L1071-1371 page · L1374-2019 context ·
-  L2022-2249 context flags · L2252-2402 waste · L2405-2561 split · L2564-2764 budget · L2767-2870 handoffs · L2873-2916 limits ·
-  L2919-3039 workflow config · L3042-3052 dead runs · L3055-3180 reset
+Sections: L23-138 helpers · L141-428 usage · L431-646 runs · L649-1069 pass · L1072-1372 page · L1375-2020 context ·
+  L2023-2250 context flags · L2253-2403 waste · L2406-2562 split · L2565-2765 budget · L2768-2871 handoffs · L2874-2917 limits ·
+  L2920-3040 workflow config · L3043-3053 dead runs · L3056-3181 reset
 """
 import contextlib, datetime, glob, hashlib, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -620,12 +620,13 @@ def failed_end(f, tail=65536):
 
 
 def retried_ok(rs):
-    """A failed try whose retry or later round of the same step passed (or ran on as a wait slice) is no failed step (owner 2026-12-09):
-    result pass, `retried` its error."""
+    """A failed try whose retry or later round of the same step passed is no failed step (owner 2026-12-09): result pass (a later
+    wait round only: wait), `retried` its error."""
     base = lambda s: re.sub(r'-retry(?=$|[:@~])|~(retry|wait)\d*|@(redo\d*|up)\b', '', str(s.get('label') or ''))
     for i, s in enumerate(rs):
-        if s.get('result') == 'fail' and any(x.get('result') in ('pass', 'wait') and base(x) == base(s) for x in rs[i + 1:]):
-            s['result'], s['retried'], s['err'] = 'pass', str(s.get('err') or 'fail'), ''
+        later = {x.get('result') for x in rs[i + 1:] if base(x) == base(s)}
+        if s.get('result') == 'fail' and later & {'pass', 'wait'}:   # a later wait round: still waiting, no pass claimed
+            s['result'], s['retried'], s['err'] = 'pass' if 'pass' in later else 'wait', str(s.get('err') or 'fail'), ''
     return rs
 
 

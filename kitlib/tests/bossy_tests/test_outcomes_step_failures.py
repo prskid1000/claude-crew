@@ -78,7 +78,7 @@ def test_step_outcome_probes_waits_and_passed_retries_are_no_failure():
     assert [s['result'] for s in usage.retried_ok(rs)] == ['pass', 'pass', 'fail', 'fail', 'pass', 'pass', 'pass', 'pass', 'pass'] and rs[0]['err'] == ''
     assert rs[0]['retried'] == 'T1 not published' and rs[5]['retried'] == 'fail' and 'retried' not in rs[2]   # the first try's error stays
     lp = usage.retried_ok([{'label': 'decide:B1', 'result': 'fail', 'err': 'kit guard crashed'}, {'label': 'decide:B1', 'result': 'wait'}])   # a wait slice ran on
-    assert lp[0]['result'] == 'pass' and lp[0]['retried'] == 'kit guard crashed'
+    assert lp[0]['result'] == 'wait' and lp[0]['retried'] == 'kit guard crashed'
     row = lambda i, ss: {'run': 'r', 'id': i, 'label': 'r', 'topic': '', 'mandate': [], 'qaName': '', 'tasks': [], 'mrAll': [], 'kind': 'test', 'started': i, 'status': 'ended',
                          'state': 'ended', 'lastAt': i, 'at': i, 'steps': ss}
     m = usage.merge_folders([row('1', [{'label': 'close:T4', 'result': 'fail', 'err': 'e'}]), row('2', [{'label': 'close:T4', 'result': 'pass'}])])   # resumed: a later folder's pass

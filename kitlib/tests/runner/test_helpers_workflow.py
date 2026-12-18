@@ -122,7 +122,7 @@ def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     steps = [p for p in prompts.values() if p.startswith('STEP: run exactly this')]   # step prompts: 90 s until-loops, no 600 s timeout
     assert steps and all('timeout 90 bash -c "until grep -q EXIT=' in p and 'leave that line out' in p and 'never cat' in p and '600000' not in p for p in steps), steps[:1]
     fg = [p for p in steps if 'at most 120000 ms' in p]   # foreground: EXIT= proves the exit; a call moved to the background is waited on, never rerun
-    assert fg and all('; echo EXIT=$?` with a Bash timeout' in p and 'never rerun it' in p for p in fg), fg[:1]
+    assert fg and all('; echo EXIT=$?` with a Bash timeout' in p and 'never rerun it' in p and 'the EXIT= line stays out of the output' in p for p in fg), fg[:1]
 
 
 def test_envfix_wait_is_one_minute_calls_for_the_whole_window():   # takeSteps / runOf: envFixWaitMinutes N = N one-minute decide wait steps

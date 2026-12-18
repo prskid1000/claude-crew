@@ -1494,7 +1494,7 @@ def step_failure_groups(runs, since=MIN, admin=None, denies=()):
         rr = {x for x in map(_mr_repo, _list(r.get('mrAll'))) if x}
         for s in r.get('steps') or []:
             res, err = _s(s.get('result')), _s(s.get('err'))
-            if res == 'pass' and s.get('retried'):
+            if res in ('pass', 'wait') and s.get('retried'):
                 res, err = 'retried', _s(s.get('retried'))
             if res not in ('fail', 'stopped', 'wait', 'retried') or (_at(s.get('at')) or MIN) <= since:
                 continue
