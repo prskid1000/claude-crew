@@ -18,7 +18,7 @@
   python -X utf8 kitbag.py settings list|explain|set|reset ...   # the registered settings: layers, the one writer (kitbag_settings.py)
   python -X utf8 kitbag.py doc schema|fill|render|read|check <kind> ...   # the document engine: definitions in skills/bossy/assets/formats.json (kitbag_docs.py)
   python -X utf8 kitbag.py migrate         # one-time: retired install records out (.githooks/post-merge runs it)
-  python -X utf8 kitbag.py state lint [--since <min>] [--json] | state writers | state todo add|done|lint <file> ...   # state files vs STATE.md Inventory; run files vs its Artefacts (drift guard)
+  python -X utf8 kitbag.py state lint [<file> ...] [--since <min>] [--json] | state writers | state todo add|done|lint <file> ...   # state files vs STATE.md Inventory; run files vs its Artefacts (drift guard)
   python -X utf8 kitbag.py tests record|stats|audit ...   # kit test history: per-check results, stable / flaky / failing, the stable tier (kitbag_tests.py)
   python -X utf8 kitbag.py ui-check <page.html> [--widths 1920,1366,900,390] [--open id,id] [--click 'sel,sel;sel']   # headless shots (<shots>/ui-check) + clipped text; the served dashboard: each fact in one section
 
@@ -30,7 +30,7 @@ a non-kit dir).
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-421 kitlog ·
   L423-1125 load · L1127-1708 lint · L1710-2049 lint command · L2051-2181 audit · L2183-2244 registry · L2246-2303 runOn ·
   L2305-2391 tools · L2393-3161 parity · L3163-3422 arch lint · L3424-3566 prose · L3568-3765 code · L3767-4007 sections ·
-  L4009-4072 budget · L4074-4357 migrate · L4359-4501 plugins · L4503-4697 state lint · L4699-4766 main"""
+  L4009-4072 budget · L4074-4357 migrate · L4359-4501 plugins · L4503-4699 state lint · L4701-4768 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -4565,7 +4565,7 @@ def todo_cmd(a):
         print(todo_cmd.__doc__, file=sys.stderr)
         return 2
     verb, f = a[0], a[1]
-    if not re.search(r'[\\/]', f):   # a bare name lands in the kitty work dir, never the cwd (a kit root)
+    if not re.search(r'[\\/]', f):   # a bare name: the kitty work dir
         f = osp.join(runtime_dir(), 'work', 'agents', 'kitty', f)
         os.makedirs(osp.dirname(f), exist_ok=True)
     lines = read(f).replace('\r\n', '\n').split('\n') if osp.isfile(f) else ['# Kit to-do', '', '']
@@ -4595,7 +4595,7 @@ def todo_cmd(a):
 
 def artefact_files(since_min=0):
     """Drift guard on run files: a .md / .json in a shared place no Artefacts / Inventory row lists = BAD; agent scratch of no
-    listed shape and loose files in work/ itself = WARN (crafty.py dir gives an agent's place)."""
+    listed shape and loose work/ files = WARN."""
     rt, now, out = runtime_dir(), time.time(), []
     rows = [(g, s) for _, _, g, s in artefacts() if g]
     for n, spec in state_schemas().items():   # Inventory dirs: their own files
@@ -4624,8 +4624,8 @@ def artefact_files(since_min=0):
     return out
 
 def state_lint(since_min=0):
-    """[(level, name, file, problem)]: BAD = unreadable, wrong schemaVersion or a required key missing; WARN = written before
-    STATE.md (no schemaVersion) or a time without an offset. since_min: only files written in the last N minutes."""
+    """[(level, name, file, problem)]: BAD = unreadable, wrong schemaVersion or a required key missing; WARN = no schemaVersion
+    or a time without an offset. since_min: only files written in the last N minutes."""
     out, now, schemas = [], time.time(), state_schemas()
     own = {osp.normcase(kit_path(n)) for n, s in schemas.items() if not s.startswith('dir') and (n in MAP['runtime'] or n in MAP['durable'])}   # own-row files (runtimes/locks.json) are not their dir's
     for name, spec in schemas.items():
@@ -4664,7 +4664,7 @@ def state_lint(since_min=0):
     return out + artefact_files(since_min)
 
 def cmd_state(a):
-    """state lint [--since <min>] [--json]: exit 1 on a BAD file (supervise flags them)."""
+    """state lint [<file> ...] [--since <min>] [--json]: exit 1 on a BAD file."""
     flags, rest = parse_opts(a, ('--since',))
     if rest[:1] == ['todo']:
         return todo_cmd(rest[1:])
@@ -4675,9 +4675,11 @@ def cmd_state(a):
         print(f'{len(rows)} kinds, {sum(w.startswith("free: ") for _, w, _, _ in rows)} still free text')
         return 0
     if rest[:1] != ['lint']:
-        print('usage: kitbag.py state lint [--since <minutes>] [--json] | state writers', file=sys.stderr)
+        print('usage: kitbag.py state lint [<file> ...] [--since <minutes>] [--json] | state writers', file=sys.stderr)
         return 2
     found = state_lint(float(flags.get('--since') or 0))
+    if rest[1:]:
+        found = [x for x in found if any(str(w).replace('\\', '/').lower().endswith(x[2].replace('\\', '/').lower()) for w in rest[1:])]
     if flags.get('--json'):
         print(json.dumps([{'level': l, 'name': n, 'file': f, 'problem': p} for l, n, f, p in found]))
     else:   # BAD one line each; WARN counted per name and problem (legacy files are many)

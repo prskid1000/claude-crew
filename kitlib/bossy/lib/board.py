@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17-390 helpers · L393-597 check · L600-671 verbs"""
+Sections: L17-390 helpers · L393-600 check · L603-680 verbs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -400,6 +400,9 @@ def _check(a, d, stale):
         cr = usage.set_ctx_check(a['ctx'], a['decision'], a['reason'], osp.join(d, f"{a['session']}.json") if a['session'] else '')
         util.emit(cr)
         return 1 if str(cr or '').startswith('board check: no ') else 0
+    if not a['worktree']:   # omitted: the kit worktree the caller stands in
+        top = proc.git_out('', 'rev-parse', '--show-toplevel')
+        a['worktree'] = top if top and osp.isfile(osp.join(top, 'kitlib', 'bossy', 'bossy.py')) else ''
     if not a['worktree']:
         raise cli.Stop('board check -Worktree <dir> -Session <token>: -Worktree missing (a CONTEXT-CHECK answer: -Decision)', usage=True)
     mine = norm(a['worktree'])
@@ -599,7 +602,7 @@ def _inbox(a):
 
 # ---- verbs: bossy.py board <action> · bossy.py release
 @cli.aliases(worktrees=['claims'])
-def board(action: Literal['join', 'beat', 'show', 'list', 'check', 'leave', 'msg', 'inbox', 'help'] = 'show', *, agent='', area='', items: list = None,
+def board(action: Literal['join', 'beat', 'show', 'list', 'check', 'leave', 'msg', 'inbox', 'help'] = 'show', *rest, agent='', area='', items: list = None,
           worktrees: list = None, run='', contracts='', session='', status='', worktree='', resume=False, type_='', to='', text='', all_=False,
           model='', tool='', handoff='', wait: float = 1.5, force=False, kind='note', ref='', decision: Literal['', 'continue', 'handoff'] = '',
           reason='', ctx='', subject='', from_=''):
@@ -607,6 +610,12 @@ def board(action: Literal['join', 'beat', 'show', 'list', 'check', 'leave', 'msg
     if from_ and action != 'msg':
         raise cli.Stop(f'board {action}: -From is for msg only (the sender); use -Agent', usage=True)
     agent = agent or from_   # msg: -From is the sender, as -Agent
+    if rest and action != 'msg':
+        raise cli.Stop(f"board {action}: A positional parameter cannot be found that accepts argument '{rest[0]}'.")
+    if rest:   # msg: `board msg <to> words...` or -To <id> with unquoted words after -Text
+        words = [str(x) for x in rest]
+        to = to or words.pop(0)
+        text = ' '.join(([text] if text else []) + words)
     if action == 'help':
         util.emit(['  board join|beat|check|leave|show|msg|inbox -Agent -Run [-Subject <words>: the run label] [-Claims] [-Session] [-Tool] [-Kind] [-Ref]   agent board, messages;',
                    '    check -Decision continue|handoff -Reason <why> -Ctx <key>: answers a CONTEXT-CHECK (board beat, the Claude Code hook)'])

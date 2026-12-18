@@ -52,6 +52,18 @@ def test_failed_agent_names_its_last_words(tmp_path):
     assert usage.failed_end(str(f)).startswith('[Request interrupted by user')
 
 
+def test_usage_pass_over_a_workflow_folder_releases_its_lock(kit_env, tmp_path, monkeypatch):
+    """get_usage builds a run row (launch keys) and its finally block removes the lock file (a path, not the key list)."""
+    import json
+    w = tmp_path / 'proj' / 's1' / 'subagents' / 'workflows' / 'wf1'
+    w.mkdir(parents=True)
+    (w / 'agent-a1.jsonl').write_text('', encoding='utf-8')
+    (w / 'journal.jsonl').write_text(json.dumps({'type': 'started', 'agentId': 'a1', 'label': 'build:T1'}) + '\n', encoding='utf-8')
+    monkeypatch.setattr(usage, 'transcript_root', lambda: str(tmp_path / 'proj'))
+    out = usage.get_usage()
+    assert [r['id'] for r in out['runs']] == ['wf1'] and '_lk' not in out['runs'][0] and not list((tmp_path / '.claude').rglob('*.lock'))
+
+
 def test_step_outcome_probes_waits_and_passed_retries_are_no_failure():
     no = lambda out, typ='': usage.step_outcome({'ok': False, 'output': out}, typ)
     assert no('NO-WORD proof B-T1,run-1: no answered record. Relayed text is no word', 'none-word') == 'pass'   # a probe's 'no'

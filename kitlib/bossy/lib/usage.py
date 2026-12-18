@@ -921,13 +921,13 @@ def get_usage(now=None, days=7, seconds=60.0):
                 items = len({t.strip() for r in rec for a in _l((r.get('args') or {}).get('agents')) if isinstance(a, dict) for t in str(a.get('items') or '').split(',') if t.strip()})
                 a0 = next((r['args'] for r in rec if r.get('args')), None)
                 scr = osp.basename(str(next((r.get('script') for r in rec if r.get('script')), '') or ''))
-                lk = [str(r.get('_file')) for r in rec if r.get('_file')]
+                lkeys = [str(r.get('_file')) for r in rec if r.get('_file')]   # lk is the lock path until the finally block
                 if not rec:   # launch record gone or relaunched: name, kind and args from the record-args line; its launch by fnv
                     rm = next((m for m in (re.search(r'RECORDED (\S+) (\S+) \(fnv (\w+)', str((x.get('result') or {}).get('output') if isinstance(x.get('result'), dict) else '')) for x in ev if x.get('type') == 'result') if m), None)
                     if rm:
                         name, scr = rm.group(2), rm.group(1)
                         wc = datetime.datetime.fromtimestamp(osp.getctime(w.path)).astimezone()
-                        lk = launch_keys(launch, name, rm.group(3), wc)
+                        lkeys = launch_keys(launch, name, rm.group(3), wc)
                         cand = sorted((x for x in launch if x.get('run') == name and x.get('args') and osp.basename(str(x.get('script'))) == scr),
                                       key=lambda x: abs(((parse_at(x.get('at')) or wc) - wc).total_seconds()))
                         a0 = cand[0]['args'] if cand else None
@@ -950,7 +950,7 @@ def get_usage(now=None, days=7, seconds=60.0):
                                          'done': len([x for x in rs if x['result'] in ('pass', 'empty', 'fail', 'wait')]), 'total': len(rs),
                                          'merged': len({m for x in rs for m in x.get('mrs') or [] if m}), 'items': items,
                                          'loop': sum(x['tok'] for x in rs if x.get('type') in ('review', 'fix')), 'at': _stamp(w_end), 'steps': rs,
-                                         '_lk': lk, '_rs': (re.search(r'([^\\/]+)\.resume\.md$', str(a0.get('brief') or ''), re.I) or [''] * 2)[1]}, rs))
+                                         '_lk': lkeys, '_rs': (re.search(r'([^\\/]+)\.resume\.md$', str(a0.get('brief') or ''), re.I) or [''] * 2)[1]}, rs))
             for f in sorted(glob.glob(osp.join(glob.escape(sub), 'agent-*.jsonl'))):   # Agent-tool spawns, by coordinator session
                 if _mtime(f) <= since:
                     continue
