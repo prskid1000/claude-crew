@@ -374,7 +374,7 @@ def _fill_views(force=''):
             continue
         pend.remove(p)
         with contextlib.suppress(Exception):
-            views[p] = net.start_exe(_python(), ['-X', 'utf8', osp.join(paths.KITLIB, 'crafty', 'crafty.py'), 'tracker', 'view', p, '-Full'])   # parses subtasks: the full dict
+            views[p] = net.start_exe(_python(), ['-X', 'utf8', osp.join(paths.KITLIB, 'crafty', 'crafty.py'), 'tracker', 'view', '-Full', p])   # parses subtasks: the full dict
             run += 1
 
 

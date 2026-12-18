@@ -305,7 +305,7 @@ def test_qa_parent_views_run_a_few_at_a_time(monkeypatch, tmp_path):
         def poll(self):
             return None
     started = []
-    monkeypatch.setattr(net, 'start_exe', lambda exe, args: started.append(args[-1]) or {'p': P()})
+    monkeypatch.setattr(net, 'start_exe', lambda exe, args: started.append(args[-1] if '-Full' in args else 'no -Full') or {'p': P()})   # the parse needs the whole task
     monkeypatch.setattr(pg, 'QA_BUGS', {'views': {}, 'pending': [f'T{i}' for i in range(9)]})
     pg._fill_views()
     assert started == ['T0', 'T1', 'T2', 'T3'] and len(pg.QA_BUGS['pending']) == 5
