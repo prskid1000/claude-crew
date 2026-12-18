@@ -688,6 +688,9 @@ def test_dashboard_page_outside_budget(kit_env, monkeypatch):
     monkeypatch.setattr(sv, 'sec_dashboard', boom)
     sw = sv.sweep(budget=0)
     assert 'dashboard data' in sw.learn()['starved'] and any(f['what'].startswith('dashboard data section failed') for f in sw.flags)
+    from _kit import log
+    hit = [r for r in log.read_log(['calls']) or [] if r.get('event') == 'section-failed']
+    assert hit and hit[-1]['section'] == 'dashboard data' and 'in boom' in hit[-1]['stack']   # the WATCH's "calls log has the stack" holds
 
 
 def test_sweep_calls_process_scanner_once(kit_env, monkeypatch):

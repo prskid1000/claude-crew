@@ -4,7 +4,7 @@ the modules of its own hook point. Append-only table: each porter adds its own t
 A broken hook never takes the verb down: its error goes to stderr as 'hook <target>: <error>' (as a broken adapter did).
 Usage: from bossy.lib import hooks; for x in hooks.run('supervise_flags', auto_fix=True, pending=pd): ...
 Exit codes: none (library).
-Sections: L10-92 table · L95-134 run"""
+Sections: L10-92 table · L95-135 run"""
 import contextlib, importlib, sys
 
 # ---- table: point (ps1 prefix) -> targets in call order (ps1: Get-Command order = function name order)
@@ -120,7 +120,8 @@ def run(point, sweep=None, **kw):
             a = kw if any(p.kind == p.VAR_KEYWORD for p in ps.values()) else {k: v for k, v in kw.items() if k in ps}
             r = fn(**a)
         except Exception as e:   # a broken hook must not take every verb down
-            print(f'hook {t}: {type(e).__name__}: {e}', file=sys.stderr)
+            with contextlib.suppress(OSError, ValueError):   # the server's sweep child: its stderr pipe dies with a restarted server (Errno 22)
+                print(f'hook {t}: {type(e).__name__}: {e}', file=sys.stderr)
             continue
         if r is None:
             continue

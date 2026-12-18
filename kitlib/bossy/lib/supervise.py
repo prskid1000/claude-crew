@@ -8,11 +8,11 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L25-43 helpers · L46-163 context · L166-292 workflows · L295-409 board · L412-508 status · L511-631 tracker ·
-  L634-769 QA · L772-812 decisions · L815-868 retro · L871-905 anomalies · L908-1059 sweep · L1062-1099 server ·
-  L1102-1253 heartbeat
+Sections: L25-43 helpers · L46-163 context · L166-292 workflows · L295-409 board · L412-511 status · L514-634 tracker ·
+  L637-772 QA · L775-815 decisions · L818-871 retro · L874-908 anomalies · L911-1063 sweep · L1066-1103 server ·
+  L1106-1257 heartbeat
 """
-import datetime, importlib, json, os, re, sys, time
+import datetime, importlib, json, os, re, sys, time, traceback
 import os.path as osp
 
 from _kit import config, jsonio, log, paths, proc
@@ -496,8 +496,11 @@ def sec_guard_log(sw):
     rows = list(log.read_log(['guard'], since) or [])
     blocks = [r for r in rows if r.get('event') == 'deny']
     if len(blocks) >= 3:
+        from collections import Counter
+        from bossy.lib.report import guard_rule
         who = sr.wasted_trips(blocks, sw.rows)
-        sw.flag('WATCH', f'guard blocked {len(blocks)} commands in the last hour: wasted round trips {who}', 'Agents are tripping a rule: bossy.py audit -Since 1h shows them; add a contracts note or a lesson so they stop.', kind='GUARD', who=who, problem=f'{len(blocks)} commands blocked in the last hour')
+        top = ', '.join(f'{r} {n}' for r, n in Counter(guard_rule(b.get('why')) for b in blocks).most_common(3))
+        sw.flag('WATCH', f'guard blocked {len(blocks)} commands in the last hour ({top}): wasted round trips {who}', 'bossy.py audit -Since 1h -Stream guard lists them, each with its [rule]; a repeating rule: kitty fixes its hint or a script default (a lesson only when no code can).', kind='GUARD', who=who, problem=f'{len(blocks)} commands blocked in the last hour ({top})')
     beat = 60 * max(20.0, 1.25 * param('supervise.heartbeatMinutes', 15))
     recent = [r for r in rows if ts(r.get('at')) >= sw.now - beat]
     slow, crash = [r for r in recent if r.get('event') == 'timeout'], [r for r in recent if r.get('event') == 'crash']
@@ -924,7 +927,8 @@ def _run(sw, name, f, force=False):
     except NotImplementedError as e:
         sw.pending.append(f'{name} ({e})')
     except Exception as e:   # one section never takes the sweep down
-        sw.flag('WATCH', f'{name} section failed: {type(e).__name__}: {e}', 'Fix kitlib/bossy/lib/supervise.py (the calls log has the stack).')
+        log.write_log('calls', 'section-failed', {'section': name, 'error': f'{type(e).__name__}: {e}', 'stack': traceback.format_exc()[-3000:]})
+        sw.flag('WATCH', f'{name} section failed: {type(e).__name__}: {e}', "Fix kitlib/bossy/lib/supervise.py (the calls log's section-failed line has the stack).")
     os.environ.pop('KIT_API_WHO', None)
     sw.ran[name] = round(time.time() - t0, 2)
     sw.cur = ''
