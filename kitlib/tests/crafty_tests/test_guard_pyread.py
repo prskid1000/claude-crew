@@ -293,6 +293,8 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch):
     got = list(kitbag.plugin('admin')._fault_calls('claude', {'message': {'content': [{'type': 'tool_result', 'tool_use_id': 't1', 'content': 'Exit code 1\njson.decoder.JSONDecodeError: Expecting value'}]}}, pend))
     assert fc(got[0][1], 'json.decoder.JSONDecodeError: Expecting value: line 1')[0] == 'json-pokey-pipe'   # the cue past 4000 chars is kept
     assert fc(adm.fault_mask(got[0][1], 200, 300), 'json.decoder.JSONDecodeError: Expecting value')[0] == 'json-pokey-pipe'   # the stored record: relabel reads its tail
+    cut = adm.fault_mask('pokey.py api -Body ' + 'y' * 300 + ' ; ' + 'z' * 900 + ' --password hunter2 | python -c x', 200, 300)
+    assert fc(cut, 'json.decoder.JSONDecodeError: Expecting value')[0] != 'json-pokey-pipe' and 'hunter2' not in cut   # no match across the cut; masked before it
     assert fc("python -c \"import json;d=json.load(open('a.json'))\"", "TypeError: string indices must be integers, not 'str'")[0] == 'data-shape'
     assert fc('python pokey.py api -Path /x | python -X utf8 -c "import sys,json"', "KeyError: 'items'")[0] == 'data-live'   # no shape before the run
     assert fc('cd scripts; python -X utf8 mk.py probe', "AttributeError: 'int' object has no attribute 'items'")[0] == 'data-live'

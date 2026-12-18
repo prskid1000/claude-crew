@@ -1007,7 +1007,7 @@ def fault_known(cmd, text):
 def fault_mask(t, n=200, tail=0):
     """mask() plus the spaced and short secret forms (-Password x, -u user:pw, mysql -px), then cut to n (+ its last `tail` chars)."""
     s = FAULT_SECRET.sub(lambda m: m.group(1) + '[redacted]', mask(str(t)))
-    return s if len(s) <= n + tail else s[:n] + (' ... ' + s[-tail:] if tail else '')
+    return s if len(s) <= n + tail else s[:n] + (' ;...; ' + s[-tail:] if tail else '')   # ';': no class regex spans the cut
 FAULT_SKIP = re.compile(r'(?i)kit guard|PreToolUse|hook (error|denied)|\[(Request|Tool call) interrupted|doesn.t want to proceed|Permission (to use|for this command)|<tool_use_error>(?!Error: No such tool)|user (rejected|denied)')
 FAULT_ERR = re.compile(r"(?i)error|exception|not found|not recognized|denied|cannot|can't|failed|fatal|unexpected|invalid|illegal|no such|missing|refused|timed? ?out|^usage:")
 FAULT_HEAD = re.compile(r'(?i)^(exit code|process exited with code|the command exited with code|chunk id|wall time|original token count|output:|created at|completed at)\b')
