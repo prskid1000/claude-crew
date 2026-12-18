@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-459 helpers · L462-1432 json walk · L1435-1473 edits · L1476-1863 commands · L1865-1920 agent id ·
-  L1922-1972 reads · L1974-2573 base tools"""
+Sections: L29-459 helpers · L462-1441 json walk · L1444-1482 edits · L1485-1872 commands · L1874-1929 agent id ·
+  L1931-1981 reads · L1983-2582 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1221,6 +1221,15 @@ def py_loop_files(code):
     return [code[:m.start()] + f"{m.group('ind')}{m.group('v')} = {q}{fl}{q}\n{m.group('ind')}if 1:" + code[m.end():] for q, fl in files]
 
 
+def _load_certain(code, lds):
+    """Every json load line runs: no branch, short-circuit, loop skip or deferred call in the code (py_loop_files' `if 1:` is no branch)."""
+    body = re.sub(r'(?m)^[ \t]*if 1:[ \t]*$', '', code)
+    if re.search(r'(?m)^[ \t]*(elif|while|for|def|class|with)\b|\b(if|and|or|lambda|continue|break|return)\b', body):
+        return False
+    ind = min((len(ln) - len(ln.lstrip()) for ln in body.splitlines() if ln.strip()), default=0)
+    return all(len(ln) - len(ln.lstrip()) == ind for ln in lds)
+
+
 _SAVE_LIT = 'pokey-save.json'   # stands for a file an earlier pokey.py api -Save step of the same call writes
 _POKEY_SAVE = re.compile(r'\bpokey(?:\.py)?\b[^;&|\n]*?\sapi\b[^;&|\n]*?\s-Save\s+["\']?(?P<s>[^\s"\';&|]+)')
 
@@ -1390,9 +1399,9 @@ def py_file_read(code, dir_, raw, args=()):
         lds = [ln for ln in code.splitlines() if re.search(r'\bjson\.loads?\(', ln)]   # each load unindented and unconditional: a certain crash
         if str(e).startswith('Extra data') and not re.search(r'\bexcept\b|raw_decode|suppress\(', code) and all(ln == ln.lstrip() and not re.search(r'\bif\b', ln) for ln in lds):
             return {'deny': f'kit guard: {f} holds more than one JSON document or text after it ({str(e).splitlines()[0]}): json.JSONDecoder().raw_decode(text[text.find(<first {{ or [>):])[0] reads the first; a .jsonl: one json.loads per line (script-fault json-extra).'}
-        if str(e).startswith('Expecting value') and not re.search(r'\bexcept\b|raw_decode|suppress\(', code) and lds \
-                and (all(ln == ln.lstrip() and not re.search(r'\bif\b', ln) for ln in lds) or re.search(r'^[ \t]*if 1:', code, re.M)):   # a file with no JSON at all: a certain crash (faults 2026-12-17: empty evidence files, a failed writer hidden by 2>/dev/null)
-            return {'deny': f'kit guard: {f} does not start with JSON ({str(e).splitlines()[0]}): empty means the writer that made it failed and hid the error (check its exit code, rerun it); kitbag.py shape {f} shows what it holds (script-fault data-shape).'}
+        if str(e).startswith('Expecting value') and not re.search(r'\bexcept\b|raw_decode|suppress\(', code) and lds and _load_certain(code, lds):   # faults 2026-12-17: empty evidence files, a failed writer hidden by 2>/dev/null
+            what = 'does not start with JSON' if getattr(e, 'pos', 0) == len(text) - len(text.lstrip()) else 'breaks off mid-document (a cut or half-written file)'
+            return {'deny': f'kit guard: {f} {what} ({str(e).splitlines()[0]}): empty or cut means the writer that made it failed and hid the error (check its exit code, rerun it); kitbag.py shape {f} shows what it holds (script-fault data-shape).'}
         return {'note': f'kit guard: {f} is not one JSON document ({str(e).splitlines()[0]}): a .jsonl is one json.loads per non-empty line; kitbag.py shape {f} shows what it holds (script-fault data-shape).'}
     except OSError:
         return None

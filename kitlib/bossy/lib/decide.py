@@ -456,13 +456,13 @@ def _deploy_item(item):
 
 
 def _record(d, a, crew):
+    if not a['item'] and a['task'] and a['gate'] != 'deploy':   # -Item takes a task id: -Task alone names it, -Rule too; a deploy word names its target (faults 2026-12-18)
+        a['item'] = a['task']
     if a['rule']:
         why = _rule_fill(a)
         if why:
             print(why)
             return 1
-    if not a['item'] and a['task']:   # -Item takes a task id: -Task alone names it (faults 2026-12-18)
-        a['item'] = a['task']
     g, item, q, ans, src, by = a['gate'], a['item'], a['question'], a['answer'], a['source'], a['by']
     if not (g in GATES and item and q and ans and src):
         bad = [f'-Gate {g or "(none)"} (one of {"|".join(GATES)})'] if g not in GATES else []

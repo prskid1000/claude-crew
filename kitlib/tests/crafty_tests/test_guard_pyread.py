@@ -28,10 +28,12 @@ def test_top_level_key_missing_but_found_deeper(tmp_path):
     for ok in (f"import json\ntry:\n d=json.load(open('{two.as_posix()}'))\nexcept ValueError:\n d=0",
                f"import json\nt = open('{two.as_posix()}').read()\nd = json.loads(t) if t.startswith('{{') else []"):   # caught or conditional: may run fine
         assert 'deny' not in (gs.py_file_read(ok, str(tmp_path), '') or {}), ok
-    for bad in ('', 'T2-01 result'):   # faults 2026-12-17: an empty evidence file (a failed writer hidden by 2>/dev/null), text that is not JSON
-        (tmp_path / 'bad.json').write_text(bad, encoding='utf-8')
-        hit = gs.py_file_read(f"import json\nd=json.load(open('{(tmp_path / 'bad.json').as_posix()}'))\nprint(d)", str(tmp_path), '')
-        assert hit and 'does not start with JSON' in hit['deny'] and 'exit code' in hit['deny']
+    for bad, say in (('', 'not start with'), ('x', 'not start with'), ('{"a": [1, ', 'breaks off')):   # faults 2026-12-17: empty (a hidden failed writer), text, cut
+        (tmp_path / 'e.json').write_text(bad, encoding='utf-8')
+        assert say in gs.py_file_read("import json\nprint(json.load(open('e.json')))", str(tmp_path), '')['deny']
+    for ok in ("if 1:\n t = open('e.json').read()\n if t: d = json.loads(t)", "t = open('e.json').read()\nd = t and json.loads(t)",   # may exit 0
+               "for f in ['e.json', 'u.json']:\n t = open(f).read()\n if not t: continue\n json.loads(t)", "f = lambda: json.load(open('e.json'))"):
+        assert 'deny' not in (gs.py_file_read('import json\n' + ok, str(tmp_path), '') or {}), ok
 
 
 def test_loop_over_object_keys(tmp_path):

@@ -368,6 +368,9 @@ def test_deploy_word_on_a_target_stem_is_refused(kit_env, kit_conf, capsys):
     out = capsys.readouterr().out
     assert out.startswith('usage: decide record') and '-Gate test (one of deploy|' in out and '-Question' in out.splitlines()[1]
     assert decide('record', gate='other', task='t-1', question='Close t-1?', answer='yes', source='chat', no_publish=True) == 0   # -Task alone names the item
+    capsys.readouterr()
+    assert decide('record', gate='deploy', task='t-1', question='Deploy?', answer='yes', source='chat', no_publish=True) == 2   # a deploy word names its target, never a task
+    assert '-Item' in capsys.readouterr().out.splitlines()[1]
 
 
 def test_env_option_change_records_against_its_word(kit_env, kit_conf, capsys):
