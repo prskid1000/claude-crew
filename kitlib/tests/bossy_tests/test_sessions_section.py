@@ -156,6 +156,12 @@ def test_day_parts_split(kit_env):
     s = sr.format_supervise_html(j, parts=True, only=('runs',))['secs']['runs']
     d4, d5 = s.split("data-g='rd-2026-12-04'")[1].split("data-g='rd-")[0], s.split("data-g='rd-2026-12-05'")[1].split("data-g='rd-")[0]
     assert '>60 min<' in d4 and '>4 h<' in d5 and '>5 h<' not in d5 and 'Build · 1 runs' in s   # time 300 = 60 + 240; one run in the kind chip
+    from bossy.lib.usage import run_launches
+    f = lambda i, at, lk, rs=False: {'run': 'testy-rm', 'id': i, 'started': at, '_lk': lk, '_rs': rs}
+    g = run_launches([f('wf_new', '2026-12-18T10:07', ['self-b']), f('wf_old', '2026-12-14T15:48', ['self-a']), f('wf_res', '2026-12-15T21:04', ['self-a']),
+                      f('wf_brief', '2026-12-16T02:00', [], True)])
+    assert [[r['id'] for r in x] for x in g] == [['wf_old', 'wf_res', 'wf_brief'], ['wf_new']]   # a reused name: one row per launch; its resumes join it
+    assert all('_lk' not in r and '_rs' not in r for x in g for r in x)
 
 
 def test_day_pick():
@@ -319,6 +325,8 @@ def test_lazy_split_and_pack_round_trip(tmp_path):
         (tmp_path / f).write_text(txt, encoding='utf-8')
     (tmp_path / 'runs.js').write_text(f"kcSec(\"runs\",{dl._js(mv)},[])", encoding='utf-8')
     assert dl.read_dash_secs(str(tmp_path)) == {'runs': h}   # the page and checks see every row
+    import re
+    assert re.findall(r"<p class='m kc-miss'([^>]*)>newer data", dl.LZ_JS) == [" style='grid-column:1/-1'"]   # a stale group's note: one full grid row, the cells below keep their columns
 
 
 def test_coord_day_row():

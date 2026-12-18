@@ -6,9 +6,9 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L23-138 helpers · L141-428 usage · L431-646 runs · L649-1069 pass · L1072-1372 page · L1375-2020 context ·
-  L2023-2250 context flags · L2253-2403 waste · L2406-2562 split · L2565-2765 budget · L2768-2871 handoffs · L2874-2917 limits ·
-  L2920-3040 workflow config · L3043-3053 dead runs · L3056-3181 reset
+Sections: L23-138 helpers · L141-428 usage · L431-662 runs · L665-1085 pass · L1088-1388 page · L1391-2036 context ·
+  L2039-2266 context flags · L2269-2419 waste · L2422-2578 split · L2581-2781 budget · L2784-2887 handoffs · L2890-2933 limits ·
+  L2936-3056 workflow config · L3059-3069 dead runs · L3072-3197 reset
 """
 import contextlib, datetime, glob, hashlib, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -619,6 +619,22 @@ def failed_end(f, tail=65536):
     return ''
 
 
+def run_launches(runs):
+    """Workflow folders -> one list per launch (owner 2026-12-18: a run name is reused across launches): by start, a folder joins the
+    last group of its name only when it shares a launch record (`_lk`) or resumes it (`_rs`: a `.resume.md` brief); keys popped."""
+    by_name, out = {}, []
+    for r in sorted(runs, key=lambda r: str(r['started'])):
+        lk, again = set(r.pop('_lk', None) or []), bool(r.pop('_rs', False))
+        last = by_name.get(str(r['run']))
+        if last and (again or lk & last[0]):
+            last[0] |= lk
+            last[1].append(r)
+            continue
+        by_name[str(r['run'])] = [lk, [r]]
+        out.append(by_name[str(r['run'])][1])
+    return out
+
+
 def retried_ok(rs):
     """A failed try whose retry or later round of the same step passed is no failed step (owner 2026-12-09): result pass (a later
     wait round only: wait), `retried` its error."""
@@ -896,10 +912,12 @@ def get_usage(now=None, days=7, seconds=60.0):
                 items = len({t.strip() for r in rec for a in _l((r.get('args') or {}).get('agents')) if isinstance(a, dict) for t in str(a.get('items') or '').split(',') if t.strip()})
                 a0 = next((r['args'] for r in rec if r.get('args')), None)
                 scr = osp.basename(str(next((r.get('script') for r in rec if r.get('script')), '') or ''))
-                if not rec:   # launch record gone or relaunched: name, kind and args from the record-args line
-                    rm = next((m for m in (re.search(r'RECORDED (\S+) (\S+) \(fnv', str((x.get('result') or {}).get('output') if isinstance(x.get('result'), dict) else '')) for x in ev if x.get('type') == 'result') if m), None)
+                lk = [str(r.get('_file')) for r in rec if r.get('_file')]
+                if not rec:   # launch record gone or relaunched: name, kind and args from the record-args line; its launch by fnv
+                    rm = next((m for m in (re.search(r'RECORDED (\S+) (\S+) \(fnv (\w+)', str((x.get('result') or {}).get('output') if isinstance(x.get('result'), dict) else '')) for x in ev if x.get('type') == 'result') if m), None)
                     if rm:
                         name, scr = rm.group(2), rm.group(1)
+                        lk = [str(x.get('_file')) for x in launch if x.get('_file') and str(x.get('fnv')).lower() == rm.group(3).lower() and x.get('run') == name]
                         wc = datetime.datetime.fromtimestamp(osp.getctime(w.path)).astimezone()
                         cand = sorted((x for x in launch if x.get('run') == name and x.get('args') and osp.basename(str(x.get('script'))) == scr),
                                       key=lambda x: abs(((parse_at(x.get('at')) or wc) - wc).total_seconds()))
@@ -922,7 +940,8 @@ def get_usage(now=None, days=7, seconds=60.0):
                                          'wall': round((w_end - wcreated).total_seconds() / 60), 'roles': _roles_line(rs),
                                          'done': len([x for x in rs if x['result'] in ('pass', 'empty', 'fail', 'wait')]), 'total': len(rs),
                                          'merged': len({m for x in rs for m in x.get('mrs') or [] if m}), 'items': items,
-                                         'loop': sum(x['tok'] for x in rs if x.get('type') in ('review', 'fix')), 'at': _stamp(w_end), 'steps': rs}, rs))
+                                         'loop': sum(x['tok'] for x in rs if x.get('type') in ('review', 'fix')), 'at': _stamp(w_end), 'steps': rs,
+                                         '_lk': lk, '_rs': bool(re.search(r'\.resume\.md$', str(a0.get('brief') or ''), re.I))}, rs))
             for f in sorted(glob.glob(osp.join(glob.escape(sub), 'agent-*.jsonl'))):   # Agent-tool spawns, by coordinator session
                 if _mtime(f) <= since:
                     continue
@@ -950,10 +969,7 @@ def get_usage(now=None, days=7, seconds=60.0):
             lr = r['label']
             r['label'] = _shown(lr)
             r['topic'] = str(lr[2]) if lr[0] == 'run' else ''
-        by_run = {}
-        for r in sorted(runs, key=lambda r: str(r['started'])):
-            by_run.setdefault(str(r['run']), []).append(r)
-        runs = [merge_folders(g) for g in by_run.values()]
+        runs = [merge_folders(g) for g in run_launches(runs)]
 
         def grp(by, ss=None):
             ss = steps if ss is None else ss
