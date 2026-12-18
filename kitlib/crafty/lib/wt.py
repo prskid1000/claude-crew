@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-125 deps · L128-538 verb · L541-653 remove
+Sections: L25-82 helpers · L85-125 deps · L128-539 verb · L542-654 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -439,11 +439,6 @@ def _commit(o):
             w = kit_cmd('bossy', 'decide', 'check', *(['-Id', o.scope_ok] if o.scope_ok else ['-Item', br]), '-Gate', 'scope', '-MaxHours', '720', timeout=120)   # param-ok: hang bound
             if not re.match(r'^WORD ', ' '.join((w.out or '').splitlines()).strip()):
                 why.append(f"{len(out)} file(s) outside the area ({', '.join(area)}): {', '.join(out[:12])}. Revert them (a product bug in a test-only area: pin today's behaviour, decide ask); an owner-approved exception: bossy.py decide record -Gate scope -Item {br} ..., then -ScopeOk <id>")
-    if src:   # verified before the commit: nothing to undo on a refusal
-        bad = pick_mismatch(d, src, 'HEAD^' if amend else 'HEAD', split_list(o.conflicts, r'[,\r\n]+'))
-        if bad:
-            why.append(f"-ExactPick {src[:8]}: {len(bad)} file(s) differ from the source's -U0 patch: {', '.join(bad[:12])}. Restore them from {src[:8]} (git checkout {src[:8]} -- <file>); "
-                       'a conflict file whose lines only moved: -Conflicts <file>')
     if not is_merge and not wip and not src and osp.exists(osp.join(paths.KITLIB, 'crafty', 'adapters', 'proof.py')) and not is_kit:   # testing.md "Impact map"
         r = _py(DEVTOOLS, 'proof', '--branch', _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD')), '--impact')
         im = [x for x in ((r.out or '') + '\n' + (r.err or '')).splitlines() if x]
@@ -469,7 +464,13 @@ def _commit(o):
     if kit_br and (why or src):   # the kit pre-commit hook's own blocks join the same refusal; -ExactPick: hooks off, so they run here
         hk = run_exe(python_exe(), ['-X', 'utf8', osp.join(d, 'kitlib', 'bossy', 'bossy.py'), 'precommit'], 600, cwd=d)   # param-ok: hang bound
         hl = (hk.out or '').splitlines()
-        why += [x.strip() for x in hl[next((n for n, x in enumerate(hl) if 'BLOCKED' in x), len(hl)):] if x.strip()] if hk.code else []   # its BLOCKED lines, no info lines
+        blk = [x.strip() for x in hl[next((n for n, x in enumerate(hl) if 'BLOCKED' in x), len(hl)):] if x.strip()] if hk.code else []   # its BLOCKED lines, no info lines
+        why += blk or ([f"kit precommit failed (exit {hk.code}): {' '.join(((hk.err or '') + ' ' + (hk.out or '')).split())[:200]}"] if hk.code and src else [])
+    if src:   # last, after every restaging step; before the commit: nothing to undo on a refusal
+        bad = pick_mismatch(d, src, 'HEAD^' if amend else 'HEAD', split_list(o.conflicts, r'[,\r\n]+'))
+        if bad:
+            why.append(f"-ExactPick {src[:8]}: {len(bad)} file(s) differ from the source's -U0 patch: {', '.join(bad[:12])}. Restore them from {src[:8]} (git checkout {src[:8]} -- <file>); "
+                       'a conflict file whose lines only moved: -Conflicts <file>')
     if why:
         _err('commit refused: ' + why[0] if len(why) == 1 else f'commit refused: {len(why)} needs, all listed:\n' + '\n'.join(f'  - {x}' for x in why))
     set_commit_env()   # the process exits after the commit
