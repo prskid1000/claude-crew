@@ -185,7 +185,7 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
         jsonio.update_task_index(task, lambda x: x.update(qaBriefed=list(dict.fromkeys(list(x.get('qaBriefed') or []) + qa))))
     try:   # /buildy refuses an item whose parent has no delivery section: the bug's checks are its item table; a QA [Bug] never gives its parent one (owner 2026-12-18)
         from bossy.lib import task_rollup
-        if not tracker.bug_collector(j) and task_rollup.rollup_checks(str(j.get('parent') or ''), f'{task}.md', agent, [(x.get('id'), x.get('screen') or x.get('id')) for x in checks]):
+        if not tracker.qa_bug(j) and task_rollup.rollup_checks(str(j.get('parent') or ''), f'{task}.md', agent, [(x.get('id'), x.get('screen') or x.get('id')) for x in checks]):
             print(f"rollup: {j['parent']} gets the delivery section from {len(checks)} check(s)")
     except Exception as ex:
         print(f"rollup NOT written on {j.get('parent')}: {ex}: bossy.py track rollup -Task {j.get('parent')} -From <item table>", file=sys.stderr)

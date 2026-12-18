@@ -12,7 +12,7 @@ checklist (crafty task_items), one comment per milestone. No read while nothing 
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 no item table in -From · 2 usage (cli.stop).
 Sections: L27-68 helpers · L71-146 triage · L149-273 render · L276-527 rollup · L530-656 items · L659-752 mrlinks ·
-  L755-793 markers · L796-979 close
+  L755-793 markers · L796-982 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -800,6 +800,9 @@ def parent_close(parent, pt, rows, ro):
         return {'event': 'parent-closed', 'n': len(rows), 'subtasks': [f"[{tracker.one_line(str(r['name']))}]({r['url']})" if r.get('url') else f"{tracker.one_line(str(r['name']))} ({r['id']})" for r in rows]}
     if tracker.status_is(str(pt.get('status')), 'closed'):
         return {'note': 'parent closed', 'byRollup': True, 'comment': txt()} if ro.get('closedByRollup') else {'note': 'parent closed'}
+    own = [m for m in (jsonio.read_tracking()['tasks'].get(parent) or {}).get('mrs') or [] if m]
+    if own:   # its own MRs close only by testing: a closed child (fixed, folded, duplicate) is no delivery of them (2026-12-18)
+        return {'note': f"parent: its own MRs {', '.join(own)} close by testing"}
     if not rows or any(not r['closed'] for r in rows):
         if ro.get('closeHold'):
             jsonio.update_task_index(parent, lambda y: _rollup(y).__setitem__('closeHold', ''))
@@ -965,7 +968,7 @@ def track_rollup_hook(quiet=False):
             tk = None
         if not (tk or {}).get('name'):
             continue
-        p = '' if tracker.bug_collector(tk) else str(tk.get('parent') or '')   # a QA [Bug] child: no delivery / triage on its parent (owner 2026-12-18)
+        p = '' if tracker.qa_bug(tk) else str(tk.get('parent') or '')   # a QA [Bug] child: no delivery / triage on its parent (owner 2026-12-18)
         jsonio.update_task_index(t['task'], lambda y, p=p: y.__setitem__('parent', p))
         if p:
             parents[p] = 1

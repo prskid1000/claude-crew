@@ -2706,7 +2706,7 @@ def test_launch_tasks(a, file='', run_name=''):
                 out += _list(task_rollup.update_task_items(i, t))
             except Exception as ex:
                 out.append(f'ITEMS {i} failed: {str(ex).splitlines()[0] if str(ex) else ""}')
-        if not p or p in par or tracker.bug_collector(t):   # a QA [Bug] child gives its parent no delivery section (owner 2026-12-18)
+        if not p or p in par or tracker.qa_bug(t):   # a QA [Bug] child gives its parent no delivery section (owner 2026-12-18)
             continue
         try:
             pt = tracker.get_task(p)

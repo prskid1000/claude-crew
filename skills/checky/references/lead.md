@@ -50,9 +50,9 @@ append below.
   or incomplete for this change: write it from that template first.
 - H1. First: every in-app switch ON (the doc's table; env switch off: ask the owner), the logins and data it names.
 - H2. Each check: do the steps in the app, compare with Expected on screen, screenshot always; network / log JSON: extra.
-- H3. Result rule (SKILL.md), each with a comment (check ids, saw, evidence): `crafty.py tracker status <task>
-  closed|failedTesting`; a defect, never a subtask: same feature `tracker scope -Task <task> -Add 'QA<n> (QA findings):
-  <screen> · steps · saw · evidence'`, else `tracker bug -Key qa-<defect> -Name "<screen>"` linking the task.
+- H3. Result rule (SKILL.md), each with a comment (check ids, saw, evidence), `crafty.py tracker`: `status <task>
+  closed|failedTesting`; a defect (no subtask): same feature `scope -Task <task> -Add 'QA<n> (QA findings):
+  <screen> · steps · saw · evidence'`, else `bug -Key qa-<defect> -Name "<screen>"` (no -Task/-Parent) + its URL on the task.
 
 ## Coordinator (bossy T1-T4)
 **Test-only flow** (/testy; steps: `workflows/testy.js`): result rule (SKILL.md; failedTesting, [Bug]: E6); local env

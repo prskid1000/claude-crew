@@ -8,7 +8,7 @@ Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; alway
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
 Sections: L33-82 hooks · L85-167 setup · L170-426 helpers · L429-593 reads · L596-1060 writes · L1063-1177 prior ·
-  L1180-1337 ask bugs
+  L1180-1342 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -1212,6 +1212,11 @@ def bug_collector(task):
     tt = re.escape(str(setting('tracker.bugCollectorTitle', 'new defects')))
     return bool(re.search(rf'[—-]\s*{tt}(\s*\(\d+\))?(:|\s*$)', str((task or {}).get('name') or ''), re.I) or
                 re.match(r'^[^\r\n]*\\?\[kit:bug:[^\]\r\n]+?\\?\][ \t]*(\r?\n|$)', str((task or {}).get('description') or '').lstrip(), re.I))
+
+
+def qa_bug(task):
+    """A QA run's collector [Bug] (section key qa-...), not a watch one: its parent gets no delivery or triage (owner 2026-12-18)."""
+    return bug_collector(task) and '[kit:bug:qa-' in str((task or {}).get('description') or '').replace('\\', '')
 
 
 def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority='2', task_id='', mine=False, single=False, area='', top=False):

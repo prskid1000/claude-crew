@@ -159,6 +159,16 @@ def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env):
         assert [r['id'] for r in seen['x']['rollup']['triage']['rows']] == ['C2']
         task_rollup.tracker.get_task = lambda t: {'description': '<!-- kit:delivery -->'}
         assert not task_rollup.rollup_checks('P1', 'B-1.md', 'B-1', [('C2', 'Cart')]) and not task_rollup.rollup_checks('', 'B-1.md', 'B-1', [])
+        # every child closed: the rollup closes the parent, unless the parent has its own MRs (testing closes those)
+        rt, ss, closed = task_rollup.jsonio.read_tracking, task_rollup.tracker.set_status, []
+        task_rollup.tracker.set_status = lambda t, s: closed.append(t) or 'ok'
+        try:
+            for own, want in ((['java!9869'], []), ([], ['P1'])):
+                task_rollup.jsonio.read_tracking = lambda own=own: {'tasks': {'P1': {'mrs': own}}}
+                pc = task_rollup.parent_close('P1', {'status': 'promoted'}, [{'id': 'Q1', 'name': '[Bug] x', 'closed': True}], {})
+                assert closed == want and ('close by testing' in pc['note']) == bool(own)
+        finally:
+            task_rollup.jsonio.read_tracking, task_rollup.tracker.set_status = rt, ss
     finally:
         task_rollup.tracker.get_task, task_rollup.update_parent_rollup, task_rollup.jsonio.update_task_index = saved
 

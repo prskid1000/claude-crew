@@ -220,7 +220,7 @@ const CHECKS_SCHEMA = {
      result: { type: 'string', enum: ['PASS', 'PASS_WITH_NOTE', 'FAIL', 'NOT_TESTED', 'OUT_OF_SCOPE', 'PENDING'] },
      defect: { type: 'string', enum: ['own', 'new', 'other'], description: 'FAIL only (pokey tester step 5)' },
      knownBug: dsc('FAIL only: the open task already tracking this defect (pokey step 5)'),
-     signature: dsc('other defect: file:line, error text or URL ([Bug] dedupe)'),
+     signature: dsc('other: file:line, error or URL'),
      cause: { type: 'string', enum: ['no-mail-sandbox', 'phone-only', 'undeployed', 'env-data', 'tool-down'], description: 'NOT_TESTED only: why' },
      env_fix: dsc('NOT_TESTED: the exact blocker + what unblocks it, by whom'),
      what_was_done: _S,
@@ -253,10 +253,10 @@ const AUDIT_SCHEMA = { type: 'object', properties: {
  reclassify: { type: 'array', items: { type: 'object', properties: { id: _S, defect: _B,
   notExercised: dsc('part of Expected never exercised', _B),
   unreachable: dsc('with notExercised: its screen/endpoint is missing (-> FAIL)', _B),
-  own: dsc('with defect: the task\'s own expected behaviour', _B),
+  own: dsc('with defect: the task\'s own expected behaviour', _B), other: _B,
   part: dsc('with notExercised: that part of Expected'),
   reason: _S }, required: ['id', 'defect', 'reason'] } },
- newDefects: { type: 'array', items: { type: 'object', properties: { own: dsc('on the task\'s own changed screen/endpoint', _B), screen: _S, what_was_done: _S, observed: dsc('<= 40 words: <observed> vs <expected>; <evidence>'), detail: dsc('the rest, no cap'), evidence: _SA }, required: ['screen', 'what_was_done', 'observed', 'evidence'] } } },
+ newDefects: { type: 'array', items: { type: 'object', properties: { own: dsc('on the task\'s own changed screen/endpoint', _B), other: _B, screen: _S, what_was_done: _S, observed: dsc('<= 40 words: <observed> vs <expected>; <evidence>'), detail: dsc('the rest, no cap'), evidence: _SA }, required: ['screen', 'what_was_done', 'observed', 'evidence'] } } },
  required: ['reclassify', 'newDefects'] }
 // one mechanical command by a cheap agent: { ok, output: its last line, or all (whole: a multi-line JSON) }
 const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whole = false, again = '' } = {}) => unfilled(cmd, label) ||
@@ -486,7 +486,7 @@ async function runItem(it, idx, L) {
   const a = await agent(auditPrompt(it, res), { label: `audit:${it.code}`, phase: 'Verify', schema: AUDIT_SCHEMA, agentType: 'checky', ...pick('audit') })
   for (const d of (a && a.reclassify) || []) {
    const c = res.checks.find((x) => x.id === d.id)
-   if (c && d.defect && c.result === 'PASS_WITH_NOTE') { c.result = 'FAIL'; c.defect = d.own === false ? 'new' : 'own'; c.verify = vJoin(c.verify, `Note audit: a defect, not a note: ${d.reason}`) }
+   if (c && d.defect && c.result === 'PASS_WITH_NOTE') { c.result = 'FAIL'; c.defect = d.own === false ? (d.other ? 'other' : 'new') : 'own'; c.verify = vJoin(c.verify, `Note audit: a defect, not a note: ${d.reason}`) }
    else if (c && d.notExercised) {
     // NOT EXERCISED: untested Expected -> check <id>n (NOT_TESTED; FAIL if unreachable)
     let nid = `${c.id}n`, k = 1
@@ -499,7 +499,7 @@ async function runItem(it, idx, L) {
   }
   let n = maxX(res.checks)
   for (const d of (a && a.newDefects) || []) {
-   res.checks.push({ id: `X${++n}`, subtask_id: ((it.subtasks || [])[0] || {}).id || '', screen: d.screen, result: 'FAIL', defect: d.own ? 'own' : 'new', what_was_done: d.what_was_done, observed: d.observed, verify: vJoin('Note audit: raised this new defect', d.detail), evidence: d.evidence || [] })
+   res.checks.push({ id: `X${++n}`, subtask_id: ((it.subtasks || [])[0] || {}).id || '', screen: d.screen, result: 'FAIL', defect: d.own ? 'own' : d.other ? 'other' : 'new', what_was_done: d.what_was_done, observed: d.observed, verify: vJoin('Note audit: raised this new defect', d.detail), evidence: d.evidence || [] })
   }
   if (a) say(it, `audit -> ${(a.reclassify || []).filter((d) => d.defect).length} note(s) reclassified, ${(a.reclassify || []).filter((d) => !d.defect && d.notExercised).length} not exercised, ${(a.newDefects || []).length} new defect(s)`)
  }

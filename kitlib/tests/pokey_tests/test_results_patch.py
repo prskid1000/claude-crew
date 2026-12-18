@@ -121,6 +121,36 @@ def test_finalize_findings_join_the_task_items(monkeypatch):
     add = qa_items(writes[0][1], rows, done, key, 'T1', lambda c: '[a.png](u)')
     assert [a.split(' (')[0] for a in add] == ['QA3', 'QA4'] and done == {'t|T1|X1': 'QA3', 't|T1|X2': 'QA4'} and '…' in add[0] and 'evidence: [a.png](u)' in add[1]
     assert qa_items(writes[0][1], rows, done, key, 'T1') == []   # a re-run adds nothing twice
+    # file_findings: same feature -> Items + one comment, other -> one top-level [Bug]; saved after each write; a failed comment
+    # or a re-run never adds twice; a retest's same signature reuses its Item; no bug list for an other -> refused
+    from _kit import jsonio
+    from pokey.lib import finalize as fz
+    state, scoped, bugs, said = {}, [], [], []
+    monkeypatch.setattr(tracker, 'clear_memo', lambda i: None)
+    monkeypatch.setattr(tracker, 'get_task', lambda i: {'name': 'T', 'description': '**Items:**\n- QA1 (QA findings): old'})
+    monkeypatch.setattr(tv, 'add_scope', lambda t, a: scoped.append(list(a)))
+    monkeypatch.setattr(tracker, 'set_comment', lambda *a, **k: (_ for _ in ()).throw(RuntimeError('code refused')))
+    monkeypatch.setattr(tracker, 'add_ask_bug', lambda ask, *a, **k: bugs.append((ask, k.get('top'))) or {'id': 'B-7', 'url': 'u/B-7'})
+    monkeypatch.setattr(tracker, 'add_comment', lambda t, x: said.append(t))
+    monkeypatch.setattr(jsonio, 'read_state', lambda f: state)
+    monkeypatch.setattr(jsonio, 'update_task_index', lambda t, fn: fn(state))
+    monkeypatch.setattr(fz, 'task_link', lambda t: '')
+    def tries(fn, what):   # try_say: a failure is a warning, never a stop
+        try:
+            return fn()
+        except RuntimeError:
+            return None
+    x = {'code': 'T1', 'title': 'run', 'date': 'd', 'report': 'r', 'fmt': lambda c, h='': f"### {h or c['id']} — s", 'evidence': lambda c: '', 'list': 'L',
+         'owner': '', 'can_create': True, 'bug': '[Bug]', 'try': tries}
+    defects = [{'id': 'X1', 'defect': 'new', 'signature': 'orders.ts:12'}, {'id': 'X2', 'defect': 'new'}, {'id': 'X3', 'defect': 'other'}]
+    done, saves = {}, []
+    got = fz.file_findings({'id': 't', 'name': 'T'}, defects, done, lambda: saves.append(dict(done)), x)
+    assert got == {'items': ['QA2', 'QA3'], 'bugs': ['B-7'], 'missing': []} and bugs == [('', True)] and said == ['t'] and len(saves) == 2
+    assert fz.file_findings({'id': 't', 'name': 'T'}, defects, done, lambda: None, x)['items'] == ['QA2', 'QA3'] and len(scoped) == 1 and len(bugs) == 1
+    again = fz.file_findings({'id': 't', 'name': 'T'}, [{'id': 'X9', 'defect': 'new', 'signature': 'orders.ts:12'}], {}, lambda: None, {**x, 'code': 'T4'})
+    assert again['items'] == ['QA2'] and len(scoped) == 1   # the retest's defect is still QA2
+    with pytest.raises(RuntimeError, match='no tracker list'):
+        fz.file_findings({'id': 't'}, defects, {}, lambda: None, {**x, 'can_create': False})
 
 
 def test_prepare_refuses_unknown_target_group(tmp_path, monkeypatch, capsys):

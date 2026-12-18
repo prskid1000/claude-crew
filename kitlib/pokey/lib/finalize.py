@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L19-171 helpers · L174-221 evidence · L224-414 guards · L417-626 check · L629-734 entry · L737-1173 publish"""
+Sections: L19-219 helpers · L222-269 evidence · L272-462 guards · L465-674 check · L677-782 entry · L785-1200 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -105,6 +105,54 @@ def qa_items(desc, checks, done, key, code, evidence=lambda c: ''):
         add.append(f"QA{n} (QA findings): {cut(c.get('screen'), 60)} · check {code} {s(c.get('id'))} · steps: {cut(c.get('what_was_done'))} · saw: "
                    f"{cut(c.get('observed'))} · evidence: {evidence(c) or 'none'}")
     return add
+
+
+def file_findings(st, defects, done, save, x):
+    """One task's new defects (owner 2026-12-18, never a subtask): this feature -> QA<n> Items + one comment on the task (a defect whose
+    signature is already one of its Items: that Item); defect other -> one top-level [Bug] each, linked by a comment -> {items, bugs, missing}.
+    x: code, title, date, report (md link), fmt (format_check), evidence, list, owner, can_create, bug (its prefix), try (try_say)."""
+    from _kit import tracker
+    from _kit.jsonio import read_state, update_task_index
+    tid, code = s(st['id']), x['code']
+    sid = lambda c: f"{tid}|{code}|{s(c.get('id'))}"
+    same, other = [c for c in defects if not eq(c.get('defect'), 'other')], [c for c in defects if eq(c.get('defect'), 'other')]
+    if other and not x['can_create']:
+        raise RuntimeError('no tracker list for a [Bug] in another feature (tracker.list)')
+    if same:
+        tracker.clear_memo(tid)
+        t = tracker.get_task(tid) or {}
+        if not t.get('name'):
+            raise RuntimeError(f'QA findings: task {tid} not read: re-run finalize')
+        sigs = dict((read_state(paths.task_file(tid)) or {}).get('qaSigs') or {})   # a retest's same defect: its open Item, never a second one
+        for c in [c for c in same if not done.get(sid(c))]:
+            hit = next((sigs[g] for g in tracker.defect_sigs(c) if g in sigs), None)
+            if hit:
+                done[sid(c)] = hit
+        add = qa_items(t.get('description'), same, done, sid, code, x['evidence'])
+        if add:
+            from crafty.lib.tracker_verb import add_scope
+            add_scope(tid, add)
+            save()
+            update_task_index(tid, lambda y: y.setdefault('qaSigs', {}).update({g: done[sid(c)] for c in same for g in tracker.defect_sigs(c)}))
+        head = f"QA findings: run {x['title']}, package {code}"
+        x['try'](lambda: tracker.set_comment(tid, 'qa-findings', f"{head}\n\nItems {', '.join(done[sid(c)] for c in same)} on this task ({x['date']}) · "
+                                             f"**Results report:** {x['report']}\n\n" + '\n'.join(x['fmt'](c, done[sid(c)]) for c in same), heading=head), f'QA findings comment on {tid}')
+    tl = task_link(tid) if other else ''
+    found = f"[{s(st.get('name'))}]({tl})" if tl else f"{s(st.get('name'))} ({tid})"
+    cut = lambda v, n: (lambda t: t if len(t) <= n else t[:n - 1] + '…')(re.sub(r'\s+', ' ', s(v)).strip())
+    for c in [c for c in other if not done.get(sid(c))]:
+        sg, md = tracker.defect_sigs(c), x['fmt'](c)
+        r = tracker.add_ask_bug('', 'qa-' + paths.hash_text(sg[0] if sg else md)[:12], f"{x['bug']} {cut(c.get('screen'), 80)}",
+                                f"QA run **{x['title']}** ({x['date']}) found it while testing {found}: {x['report']}",
+                                [{'label': f"{code} {s(c.get('id'))}", 'sig': sg, 'md': md, 'group': ''}], list_id=x['list'], assignee=x['owner'],
+                                area=key_area([tid]), top=True) or {}
+        if r.get('id'):
+            done[sid(c)] = s(r['id'])
+            save()
+            x['try'](lambda: tracker.add_comment(tid, f"QA run {x['title']} ({x['date']}): {code} {s(c.get('id'))} is in another feature: {r.get('url') or r['id']}"),
+                     f"link {r['id']} on {tid}")
+    return {'items': list(dict.fromkeys(done[sid(c)] for c in same)), 'bugs': list(dict.fromkeys(done[sid(c)] for c in other if done.get(sid(c)))),
+            'missing': [s(c.get('id')) for c in other if not done.get(sid(c))]}
 
 
 def results_hash(checks):
@@ -887,34 +935,13 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             f = f'{run_dir}/bugs.json'
             m = read_json(f) if osp.exists(f) else {}
             done = dict((m if isinstance(m, dict) else {}).get('findings') or {})   # '<task>|<code>|<check>' -> its QA<n> item or [Bug] id: a re-run adds nothing twice
-            tid, sn, tl = s(st['id']), s(st.get('name')), task_link(st['id'])
-            sid = lambda c: f"{tid}|{code}|{s(c.get('id'))}"
-            same, other = [c for c in defects if not eq(c.get('defect'), 'other')], [c for c in defects if eq(c.get('defect'), 'other')]
-            if other and not can_create:
-                raise RuntimeError('no tracker list for a [Bug] in another feature (tracker.list)')
-            cut = lambda v, n=140: (lambda t: t if len(t) <= n else t[:n - 1] + '…')(re.sub(r'\s+', ' ', s(v)).strip())
-            if same:
-                add = qa_items(s((tracker.get_task(tid) or {}).get('description')), same, done, sid, code, evidence)
-                if add:
-                    from crafty.lib.tracker_verb import add_scope
-                    add_scope(tid, add)
-                head = f'QA findings: run {title}, package {code}'
-                tracker.set_comment(tid, 'qa-findings', f"{head}\n\nItems {', '.join(done[sid(c)] for c in same)} on this task ({date}) · **Results report:** {md_link(doc_url)}\n\n"
-                                    + '\n'.join(format_check(c, done[sid(c)]) for c in same), heading=head)
-            found = f'[{sn}]({tl})' if tl else f'{sn} ({tid})'
-            for c in [c for c in other if not done.get(sid(c))]:
-                sg, md = tracker.defect_sigs(c), format_check(c)
-                r = tracker.add_ask_bug('', 'qa-' + paths.hash_text(sg[0] if sg else md)[:12], f"{kind_prefix('bug')} {cut(c.get('screen'), 80)}",
-                                        f'QA run **{title}** ({date}) found it while testing {found}: {md_link(doc_url)}',
-                                        [{'label': f"{code} {s(c.get('id'))}", 'sig': sg, 'md': md, 'group': ''}], list_id=bug_list, assignee=s(tr.get('owner')),
-                                        area=key_area([tid]), top=True) or {}
-                if r.get('id'):
-                    done[sid(c)] = s(r['id'])
-                    try_say(lambda: tracker.add_comment(tid, f"QA run {title} ({date}): {code} {s(c.get('id'))} is in another feature: {r.get('url') or r['id']}"), f"link {r['id']} on {tid}")
-            with open(f, 'w', encoding='utf-8') as h:
-                h.write(dumps({'findings': done}) + '\n')
-            return {'items': [done[sid(c)] for c in same], 'bugs': list(dict.fromkeys(done[sid(c)] for c in other if done.get(sid(c)))),
-                    'missing': [s(c.get('id')) for c in other if not done.get(sid(c))]}
+
+            def save():   # after each tracker write: a later failure never files it twice
+                with open(f, 'w', encoding='utf-8') as h:
+                    h.write(dumps({'findings': done}) + '\n')
+            return file_findings(st, defects, done, save, {'code': code, 'title': title, 'date': date, 'report': md_link(doc_url), 'fmt': format_check,
+                                                           'evidence': evidence, 'list': bug_list, 'owner': s(tr.get('owner')), 'can_create': can_create,
+                                                           'bug': kind_prefix('bug'), 'try': try_say})
         finally:
             rel()
 
