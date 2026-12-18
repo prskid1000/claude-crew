@@ -17,8 +17,9 @@ def test_inbox_all_lists_read_messages(run):
 
 
 @pytest.mark.real
-def test_join_parallel_ids_unique(run, kit):   # learny-5: a left retro row of the run lent its id to 3 parallel land spawns
+def test_join_parallel_ids_unique(run, kit, monkeypatch):   # learny-5: a left retro row of the run lent its id to 3 parallel land spawns
     import glob, json, os.path as osp, pathlib, re
+    monkeypatch.delenv('CLAUDE_RUNTIME', raising=False)   # the CLI's runtime (clean_env drops it): rows below are the ones it reads
     from _kit import paths
     from concurrent.futures import ThreadPoolExecutor
     join = lambda s: run('bossy', 'board', 'join', '-Type', 'kitty', '-Run', 'learny-9', '-Subject', s, '-Area', 'kit').stdout
@@ -47,10 +48,7 @@ def test_join_parallel_ids_unique(run, kit):   # learny-5: a left retro row of t
         return run('bossy', 'board', 'join', '-Type', 'kitty', '-Agent', rid, '-Run', 'learny-9', '-Subject', 'retro', '-Area', 'kit').stdout   # the resume prompt's id
     assert 'PARALLEL:' in quiet_for(4)   # inside a Monitor wait (guard.warmSec): a live agent, never taken over
     back = quiet_for(10)
-    dbg = ([(r.get('agent'), r.get('beat'), r.get('status')) for r in (json.loads(p.read_text(encoding='utf-8')) for p in map(pathlib.Path, glob.glob(osp.join(paths.kit_path('board', kit=kit), '*.json')))) if str(r.get('agent')).startswith(rid)],
-           [osp.basename(osp.dirname(x)) + '/' + osp.basename(x) + ':' + pathlib.Path(x).read_text(encoding='utf-8')[:200] for x in glob.glob(osp.join(kit, '**', 'resume-learny-9.json'), recursive=True)])
-    assert 'RESUME:' in back, dbg
-    assert 'TAKEOVER' in back and 'PARALLEL:' not in back and f'SESSION {rid}-' in back, back
+    assert 'RESUME:' in back and 'TAKEOVER' in back and 'PARALLEL:' not in back and f'SESSION {rid}-' in back, back
 
 
 def _run_with_steps(tmp_path):
