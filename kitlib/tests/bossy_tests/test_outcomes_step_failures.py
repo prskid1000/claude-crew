@@ -83,5 +83,12 @@ def test_step_outcome_probes_waits_and_passed_retries_are_no_failure():
                          'state': 'ended', 'lastAt': i, 'at': i, 'steps': ss}
     m = usage.merge_folders([row('1', [{'label': 'close:T4', 'result': 'fail', 'err': 'e'}]), row('2', [{'label': 'close:T4', 'result': 'pass'}])])   # resumed: a later folder's pass
     assert [s['result'] for s in m['steps']] == ['pass', 'pass'] and m['resumed'] == 1
+    f = lambda i, at, lk, rs='': dict(row(i, []), started=at, _lk=lk, _rs=rs)   # a reused run name: one row per launch, its resumes join it
+    gl = usage.run_launches([f('wf_new', '2026-12-18T10:07', ['self-b']), f('wf_old', '2026-12-14T15:48', ['self-a']), f('wf_res', '2026-12-15T21:04', ['self-a']),
+                             f('wf_mid', '2026-12-16T01:00', ['self-c']), f('wf_brief', '2026-12-16T02:00', [], 'wf_old')])
+    assert [[r['id'] for r in x] for x in gl] == [['wf_old', 'wf_res', 'wf_brief'], ['wf_mid'], ['wf_new']] and all('_lk' not in r for x in gl for r in x)
+    import datetime as dt
+    wc, lr = dt.datetime(2026, 12, 14, 15, 48).astimezone(), [{'_file': 'self-x', 'fnv': 'AB', 'run': 'R', 'at': '2026-12-14T15:40:00'}]
+    assert usage.launch_keys(lr, 'r', 'ab', wc) == ['self-x'] and usage.launch_keys([dict(lr[0], at='2026-12-18T10:07:00')], 'r', 'ab', wc) == []   # rewritten by a later launch
     g = outcomes.step_failure_groups([{'run': 't-2', 'steps': [dict(rs[0], role='checky', type='close', at='2026-12-05T10:00')]}])
     assert len(g) == 1 and g[0]['result'] == 'retried' and g[0]['action'].startswith('friction:') and outcomes.failed_steps(outcomes.MIN, [{'steps': [dict(s, at='2026-12-05T10:00') for s in rs]}]) == 5
