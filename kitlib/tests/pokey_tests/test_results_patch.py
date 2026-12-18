@@ -33,16 +33,16 @@ def test_patch_guards_text_and_evidence(tmp_path):
     pf = tmp_path / 'p.json'
     pf.write_text(json.dumps({'set': {'X3': {'observed': 'list sorted [basis] Note: audit row kept ' + 'and the row moved down one place ' * 20}}}), encoding='utf-8')
     was = (tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8')
-    with pytest.raises(RuntimeError, match=r'over the prose limits \(templates.md "Writing standards": result-note \w+.*a sentence of \d+ words \(max.*nothing written; shorten the fields named above, then patch again'):   # caps named; judged as -FixNames fits it: what it brings in refuses
-        results('patch', run_dir=rd, code='T1', file=str(pf))
-    assert (tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8') == was
-    pf.write_text(json.dumps({'set': {'X3': {'observed': json.loads(pf.read_text(encoding='utf-8'))['set']['X3']['observed']}}, 'force': True}), encoding='utf-8')
-    out = results('patch', run_dir=rd, code='T1', file=str(pf))
-    assert out.startswith('patched T1: 1 changed') and 'FIT results.json checks[X3].observed' in out   # force: written, PROSE and FIT lines printed
+    out = results('patch', run_dir=rd, code='T1', file=str(pf), check=True)   # -Check: the same verdict, nothing written
+    assert out.startswith('ok T1') and 'FIT results.json checks[X3].observed' in out and (tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8') == was
+    out = results('patch', run_dir=rd, code='T1', file=str(pf))   # an over-cap observed is fitted (full text in an evidence file), never refused
+    assert out.startswith('patched T1: 1 changed') and 'FIT results.json checks[X3].observed' in out and 'PROSE' not in out
+    row = json.loads((tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8'))['checks'][0]
+    assert '(full text: T1-X3_90_full-observed.txt)' in row['observed'] and (tmp_path / 'T1' / 'evidence' / 'T1-X3_90_full-observed.txt').is_file()
     with pytest.raises(RuntimeError, match='status PASS but the text says NOT_TESTED: X3'):   # publish counts the status, not the text
         results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'verify': 'NOT_TESTED | pre-fix build never run'}}}))
     out = results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'result': 'PASS'}}}))   # a field the patch did not write: no refusal
-    assert out.startswith('patched T1: 1 changed') and 'PROSE ' in out
+    assert out.startswith('patched T1: 1 changed') and 'PROSE ' not in out   # the fitted note is within the caps
     with pytest.raises(RuntimeError, match='FAIL citing a console error the kit browser causes: X4'):   # NG05604: the kit's own service-worker block
         results('patch', run_dir=rd, code='T1', patch=json.dumps({'add': [{'id': 'X4', 'result': 'FAIL', 'observed': 'Console shows NG05604 vs none.'}]}))
     tf = tmp_path / 'targets.json'   # the run's target turns the block off (browser.diskCache): a real NG05604, a plain FAIL

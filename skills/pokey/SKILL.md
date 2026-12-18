@@ -86,8 +86,8 @@ tasks, QA Items, new [Bug]s -> bugfix wave), the person testing by hand (H1-H3).
      `phone-only`.
    - **PENDING**: tested later in another lane (the workflow adds `<code>A`). **findings**: context only.
 6. **Leave:** write `results.json` (each `observed`: `<observed> vs <expected>; <evidence>`; retest/audit text: `verify`;
-   limits: 40 words per finding, 25 per sentence, 900 per report; same for run.json `envLines`; `results patch` and `-Check`
-   share one verdict: an over-40-word `observed` / `what_was_done` is fitted (full text to an evidence file), not refused).
+   limits: 40 words per finding, 25 per sentence, 900 per report; same for run.json `envLines`; `results patch [-Check]`
+   and `finalize -Check` share one verdict; an over-40-word `observed` / `what_was_done` is fitted, not refused).
    Run `pokey.py finalize -RunDir <run> -Code <CODE> -Check -FixNames` (scoped retry:
    `-Results results-retry.json`) until exit 0 (missing evidence: save the file or drop the name; duplicate ids: one each;
    `-Check` and publish: `run_in_background`, then a Bash `until` loop (<= 90 s, repeat; a workflow step gets no Monitor

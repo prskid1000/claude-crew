@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-421 kitlog ·
   L423-1125 load · L1127-1708 lint · L1710-2049 lint command · L2051-2181 audit · L2183-2244 registry · L2246-2303 runOn ·
-  L2305-2391 tools · L2393-3161 parity · L3163-3422 arch lint · L3424-3566 prose · L3568-3764 code · L3766-4006 sections ·
-  L4008-4071 budget · L4073-4356 migrate · L4358-4500 plugins · L4502-4696 state lint · L4698-4765 main"""
+  L2305-2391 tools · L2393-3161 parity · L3163-3422 arch lint · L3424-3566 prose · L3568-3765 code · L3767-4007 sections ·
+  L4009-4072 budget · L4074-4357 migrate · L4359-4501 plugins · L4503-4697 state lint · L4699-4766 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -3690,10 +3690,11 @@ def result_notes(obj, at=''):
 
 def notes_fit(path, evdir, code):
     """results.json rows whose `observed` / `what_was_done` break the result-note cap (words, one line): the field keeps its first
-    words + ' … (full text: <file>)', the whole text becomes that evidence file, cited by the row (nothing cut; owner 2026-11-26:
-    365 finalize prose stops in 6 days). -> one 'FIT ...' line per fitted field."""
-    lim = (writing_standards(KIT_DIR)[0].get('result-note') or {}).get('limits', '')
+    words (<= the report's sentence cap too) + ' … (full text: <file>)', the whole text becomes that evidence file. -> 'FIT ...' lines."""
+    ws = writing_standards(KIT_DIR)[0]
+    lim, sw = (ws.get('result-note') or {}).get('limits', ''), re.search(r'(\d+)sw\b', (ws.get('qa-report') or {}).get('limits', ''))
     m, one = re.search(r'(?<![\w:])(\d+)w\b', lim), bool(re.search(r'(?<![\w:])1l\b', lim))
+    cap = min(int(m.group(1)), int(sw.group(1)) if sw else 99) if m else 0
     data, out = json.loads(read(path)), []
     rid_of = lambda c: re.sub(r'[^A-Za-z0-9-]', '', str(c.get('id') or '')) if isinstance(c, dict) else ''
     ids = [rid_of(c) for c in (data.get('checks') or [])] if isinstance(data, dict) else []
@@ -3704,11 +3705,11 @@ def notes_fit(path, evdir, code):
                 continue
             rid = rid_of(c)
             name = f'{code}-{rid}_{what}.txt'
-            if not rid or ids.count(rid) > 1:   # no file of its own: left for the prose stop, never another row's text overwritten
+            if not rid or ids.count(rid) > 1:   # no file of its own: left to the prose stop
                 continue
             tail, keep = f' … (full text: {name})', []
             for w in t.split():
-                if words(' '.join(keep + [w]) + tail) > int(m.group(1)):
+                if words(' '.join(keep + [w]) + tail) > cap:
                     break
                 keep.append(w)
             os.makedirs(evdir, exist_ok=True)
