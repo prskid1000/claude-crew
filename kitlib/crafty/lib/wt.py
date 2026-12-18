@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L24-81 helpers · L84-124 deps · L127-461 verb · L464-576 remove
+Sections: L25-82 helpers · L85-125 deps · L128-519 verb · L522-634 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -16,6 +16,7 @@ from crafty.lib.wt_pool import WtError, g, git_dir, meta, set_meta
 WT_HELP = [   # crafty.py header lines 3-5: wt help prints them
     " wt lease|release|pool|new|sync|commit|push|remove|status|list ...  worktrees (push: BEHIND n refused until wt sync; lease -Repo -Branch -Agent: a pool slot, release: back, pool [-Sync] [-Migrate]; deps linked, hooks run; commit -Spec <json> (devtools.py render commit) | -Message [-ProseOk '<why>'] [-AllowEmpty] [-Paths <p,..> (stages only them)]: over prose limits = refused; sync [-Mrs <iid>]: repos[].regenerate;",
     "   new -Scope '<glob>,..' (brief agents[].paths): commit refuses files outside, -ScopeOk <decision id> = the owner's scope word;",
+    "   commit -ExactPick <source sha> -Decision <id> [-Conflicts <file,..>]: the owner's word, hooks off, the staged -U0 patch equals the source's (a -Conflicts file: the same lines appended), else refused; amends a HEAD whose trailer names the source;",
     "   new / lease -Task <id> without -Branch: a keyed task's branch, kitbag.py naming make branch)",
 ]
 DEVTOOLS = osp.join(paths.KITLIB, 'crafty', 'devtools.py')
@@ -129,12 +130,13 @@ def set_wt_deps(path, rp, tg, from_):
 def wt(action: Literal['new', 'sync', 'commit', 'status', 'remove', 'list', 'sweep', 'lease', 'release', 'pool', 'help', 'push'], *, repo='', branch='',
        target='', name='', link_from='', root='', dir='', message='', message_file='', spec='', force=False, no_stage=False, paths: list | None = None,
        allow_empty=False, prose_ok='', mrs='', task='', override='', scope='', scope_ok='', idle_hours=2.0, dry_run=False, json=False, agent='',
-       session='', wait_minutes=60, reason='', migrate=False, sync=False):
+       session='', wait_minutes=60, reason='', migrate=False, sync=False, exact_pick='', decision='', conflicts=''):
     """Execute a `crafty wt <action>` worktree or pool management command."""
     o = SimpleNamespace(repo=repo, branch=branch, target=target, name=name, link_from=link_from, root=root, dir=dir, message=message,
                         message_file=message_file, spec=spec, force=force, no_stage=no_stage, paths=list(paths or []), allow_empty=allow_empty,
                         prose_ok=prose_ok, mrs=mrs, task=task, override=override, scope=scope, scope_ok=scope_ok, idle_hours=float(idle_hours),
-                        dry_run=dry_run, json=json, agent=agent, session=session, wait_minutes=int(wait_minutes), reason=reason, migrate=migrate, sync=sync)
+                        dry_run=dry_run, json=json, agent=agent, session=session, wait_minutes=int(wait_minutes), reason=reason, migrate=migrate, sync=sync,
+                        exact_pick=exact_pick, decision=decision, conflicts=conflicts)
     if action == 'help':
         return WT_HELP
     try:
@@ -304,6 +306,48 @@ def kit_prep(d):
         print(f"WARNING: flow --impact-diff exit {r.code}: {' '.join((r.err or r.out or '').split())[:300]}", file=sys.stderr)
 
 
+def _exact_pick(d, o, msg):
+    """-ExactPick: the owner's word (decide check), the source commit, its message + trailer -> (source sha, message, amend)."""
+    if not o.decision:
+        raise WtError("commit -ExactPick needs -Decision <id>: the owner's word to commit with hooks off (bossy.py decide ask)")
+    w = kit_cmd('bossy', 'decide', 'check', '-Id', o.decision, '-MaxHours', '72', timeout=120)   # param-ok: hang bound
+    if not _out(w).startswith('WORD '):
+        raise WtError(f"commit -ExactPick: {o.decision} is no owner word: {' '.join(((w.out or '') + ' ' + (w.err or '')).split())[:300]}")
+    src = _out(git(d, 'rev-parse', '-q', '--verify', f'{o.exact_pick}^{{commit}}'))
+    if not src:
+        raise WtError(f'commit -ExactPick: no commit {o.exact_pick} in {d} (git fetch first)')
+    trailer = f'(cherry picked from commit {src})'
+    amend = trailer in (git(d, 'log', '-1', '--format=%B').out or '')   # re-commit of a pick already made
+    if not msg:   # the source's message, byte for byte, then the trailer
+        msg = f"{(git(d, 'log', '-1', '--format=%B', src).out or '').rstrip()}\n\n{trailer}\n"
+    elif trailer not in msg:
+        msg = f'{msg.rstrip()}\n\n{trailer}\n'
+    return src, msg, amend
+
+
+def pick_mismatch(d, src, base, conflicts=()):
+    """Files whose staged -U0 patch (against base) differs from src's (bytes, line numbers aside); a conflicts file passes when both only add the same lines."""
+    import subprocess
+
+    def per_file(*rev):
+        out, f = {}, None
+        raw = subprocess.run(['git', '-C', d, '-c', 'core.quotepath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', *rev], capture_output=True).stdout
+        for ln in raw.split(b'\n'):
+            if ln.startswith(b'diff --git '):
+                f = ln.decode('utf-8', 'replace').split(' b/', 1)[-1]
+                out[f] = []
+            elif f is not None and not ln.startswith((b'@@', b'index ')):
+                out[f].append(ln)
+        return out
+    a, b, cf = per_file(f'{src}^', src), per_file('--cached', base), {x.replace('\\', '/') for x in conflicts}
+    def adds_only(x):
+        return not [z for z in x if z.startswith(b'-') and not z.startswith(b'--- ')]
+    def added(x):
+        return sorted(z for z in x if z.startswith(b'+') and not z.startswith(b'+++ '))
+    return [f for f in sorted(set(a) | set(b)) if a.get(f) != b.get(f)
+            and not (f in cf and f in a and f in b and adds_only(a[f]) and adds_only(b[f]) and added(a[f]) == added(b[f]))]
+
+
 def _commit(o):
     from _kit.config import setting, split_list
     from _kit.os_ import prose_check
@@ -327,6 +371,9 @@ def _commit(o):
         if r.code:
             raise WtError(f"commit spec: {' '.join(((r.out or '') + chr(10) + (r.err or '')).split(chr(10))).strip()}")
         msg = (r.out or '').rstrip()
+    src, amend = '', False
+    if o.exact_pick:   # a conflict-resolved pick a formatter hook would rewrap: no equal patch for deploy merge
+        src, msg, amend = _exact_pick(d, o, msg)
     if not msg or not msg.strip():
         raise WtError("commit needs -Message '<subject>' or -MessageFile <file> (multi-line: write it to $(crafty.py dir -Agent <id> -Name commit-msg.txt) with the Write tool, then -MessageFile <that path>)")
     # a hand-made worktree lacks <hooksPath>/_ and hook deps
@@ -378,7 +425,12 @@ def _commit(o):
             w = kit_cmd('bossy', 'decide', 'check', *(['-Id', o.scope_ok] if o.scope_ok else ['-Item', br]), '-Gate', 'scope', '-MaxHours', '720', timeout=120)   # param-ok: hang bound
             if not re.match(r'^WORD ', ' '.join((w.out or '').splitlines()).strip()):
                 why.append(f"{len(out)} file(s) outside the area ({', '.join(area)}): {', '.join(out[:12])}. Revert them (a product bug in a test-only area: pin today's behaviour, decide ask); an owner-approved exception: bossy.py decide record -Gate scope -Item {br} ..., then -ScopeOk <id>")
-    if not is_merge and not wip and osp.exists(osp.join(paths.KITLIB, 'crafty', 'adapters', 'proof.py')) and not is_kit:   # testing.md "Impact map"
+    if src:   # verified before the commit: nothing to undo on a refusal
+        bad = pick_mismatch(d, src, 'HEAD^' if amend else 'HEAD', split_list(o.conflicts, r'[,\r\n]+'))
+        if bad:
+            why.append(f"-ExactPick {src[:8]}: {len(bad)} file(s) differ from the source's -U0 patch: {', '.join(bad[:12])}. Restore them from {src[:8]} (git checkout {src[:8]} -- <file>); "
+                       'a conflict file whose lines only moved: -Conflicts <file>')
+    if not is_merge and not wip and not src and osp.exists(osp.join(paths.KITLIB, 'crafty', 'adapters', 'proof.py')) and not is_kit:   # testing.md "Impact map"
         r = _py(DEVTOOLS, 'proof', '--branch', _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD')), '--impact')
         im = [x for x in ((r.out or '') + '\n' + (r.err or '')).splitlines() if x]
         if r.code and any(x.startswith('GAP ') for x in im):
@@ -388,7 +440,7 @@ def _commit(o):
     co = main or d   # a repo's own commitStyle replaces the kit-wide conv rule: no conv warning
     pf = prose_check('merge-commit' if is_merge else 'commit', msg, drop='missing: conv' if str(host.repo_conf(P.checkout_name(co), 'commitStyle', '') or '') else '')
     pf = [x for x in pf or [] if 'missing: conv' not in str(x)]
-    if pf and not o.prose_ok and not wip:
+    if pf and not o.prose_ok and not wip and not src:   # a pick keeps the source's message
         why.append(f"{len(pf)} prose finding(s): rewrite the message (same facts), or -ProseOk '<why>' for a format the brief fixes: {'; '.join(map(str, pf))}")
     if not is_merge:
         csw = commit_style(co, msg) or commitlint_why(d, msg)   # a hook that ignores commitlint (|| true) let a wrong prefix in
@@ -407,8 +459,14 @@ def _commit(o):
     if why:
         _err('commit refused: ' + why[0] if len(why) == 1 else f'commit refused: {len(why)} needs, all listed:\n' + '\n'.join(f'  - {x}' for x in why))
     set_commit_env()   # the process exits after the commit
-    r = git(d, *c, 'commit', '-m', msg, *(['--allow-empty'] if o.allow_empty else []), timeout=600)   # a deploy MR on a branch equal to its target; param-ok: hang bound
+    if src:   # hooks off for this commit only: an empty hooks folder
+        nh = osp.join(git_dir(d), 'kit-no-hooks')
+        os.makedirs(nh, exist_ok=True)
+        c = ['-c', f'core.hooksPath={nh}']
+    r = git(d, *c, 'commit', '-m', msg, *(['--allow-empty'] if o.allow_empty else []), *(['--amend'] if amend else []), timeout=600)   # a deploy MR on a branch equal to its target; param-ok: hang bound
     _echo(r)
+    if src and not r.code:
+        print(f'exact pick of {src}: -U0 patch equal{" (-Conflicts: " + o.conflicts + ")" if o.conflicts else ""}, hooks off ({o.decision})')
     if not r.code and not is_merge and not is_kit:   # tidy-26: lint-staged prettier added ~60 reformat-only hunks to test files
         n_ws, n_real, ws = reformat_hunks(d)
         if n_ws > n_real:
