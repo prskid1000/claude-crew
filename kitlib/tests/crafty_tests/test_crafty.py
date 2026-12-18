@@ -727,6 +727,22 @@ def test_tracker_flags_golden(kit_env, capsys):
         mp.setattr(tracker_verb, 'publish_task_spec', lambda sp, **k: specs.append(sp) or {})
         assert tracker_verb._tracker(['create', '-Spec', json.dumps({'kind': 'bug', 'title': 't'}), '-List', 'L9', '-NewTask', 'other leg']) == 0
     assert specs and specs[0]['newTask'] == 'other leg' and specs[0]['list'] == 'L9'
+    capsys.readouterr()   # the usage / {} lines above stay out of the printer captures below
+    task = {'id': 'T1', 'name': 'Feature', 'status': 'open', 'url': 'u', 'assignees': ['a'],
+            'subtasks': [{'id': 'S1', 'name': 's', 'status': 'open', 'url': 'su'}], 'description': 'x' * 1500}
+    with pytest.MonkeyPatch.context() as mp:   # summary-first printers: view / comments default to a summary, -Full the whole payload
+        mp.setattr(_tr, 'get_task', lambda i, fresh=False: dict(task))
+        mp.setattr(_tr, 'get_comments', lambda i: [{'id': 'c1', 'user': 'u', 'date': 'd', 'text': 'y' * 700}])
+        assert tracker_verb._tracker(['view', 'T1']) == 0
+        o = json.loads(capsys.readouterr().out)
+        assert o['descriptionChars'] == 1500 and len(o['description']) < 700 and o['subtasks'][0].get('url') is None and '-Full' in o['full']
+        assert tracker_verb._tracker(['view', 'T1', '-Full']) == 0
+        assert json.loads(capsys.readouterr().out)['description'] == task['description']
+        assert tracker_verb._tracker(['comments', 'T1']) == 0
+        c = json.loads(capsys.readouterr().out)[0]
+        assert c['chars'] == 700 and len(c['head']) < 300
+        assert tracker_verb._tracker(['comments', 'T1', '-Full']) == 0
+        assert json.loads(capsys.readouterr().out)[0]['text'] == 'y' * 700
     from _kit import tracker   # an MR task in test owns the defect: a comment, never a [Bug] (owner 2026-12-10)
     said, bug = [], ['bug', '-Parent', 'p1', '-Key', 'watch-st-x', '-Name', 'n', '-Text', 'boom']
     with pytest.MonkeyPatch.context() as mp:

@@ -210,9 +210,9 @@ def _tracker(*args):
 
 def task(tid):
     """{id, name, status, url, parent, assignees[], subtasks[{id,name,status,url}], list, description}; a failed read: {'raw': why}"""
-    t = _json(_tracker('view', tid))
+    t = _json(_tracker('view', tid, '-Full'))   # -Full: the whole task dict; the default summary would drop description and subtask urls
     if not t.get('id') and AUTH_FAIL.search(view_why(t)):   # one retry: a token refresh or a blip (_run retries only transient errors)
-        t = _json(_tracker('view', tid))
+        t = _json(_tracker('view', tid, '-Full'))
     return t
 
 

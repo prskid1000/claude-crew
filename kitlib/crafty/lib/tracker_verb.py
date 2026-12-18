@@ -4,7 +4,7 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage.
-Sections: L22-101 spec · L104-228 publish · L231-278 scope · L281-624 the verb
+Sections: L22-101 spec · L104-228 publish · L231-278 scope · L281-658 the verb
 """
 import copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -279,12 +279,13 @@ def remove_comment(task, comment):
 
 
 # ---- the verb: CLI tracker dispatcher and flag parser
-SWITCHES = ('DryRun', 'Json', 'NoParent', 'ReplaceItems', 'Force', 'Unused', 'All')
+SWITCHES = ('DryRun', 'Json', 'NoParent', 'ReplaceItems', 'Force', 'Unused', 'All', 'Full')
 VALUED = ('Type', 'List', 'Name', 'Description', 'Parent', 'Assignee', 'Priority', 'Text', 'File', 'Kind', 'ProseOk', 'CodeOk', 'Key', 'NewTask',
           'Related', 'Task', 'Tasks', 'Add', 'Signature', 'Spec', 'Back', 'Deployed', 'Area', 'Product', 'Shape', 'Apply')
 USAGE = ('usage: crafty.py tracker view|statuses|status|comment|comments|uncomment|create|update|render|bug|scope|owner|url|describe|rename|move|'
          'group|order|tags|retag|attach|images|list <id> ... [-Type <backend>] [-DryRun]\n'
-         '  list [<list>] [-All] [-Assignee <person>]: prints a bare JSON array of task rows [{id, name, status, url, ...}], no tasks / items wrapper')
+         '  list [<list>] [-All] [-Assignee <person>]: prints a bare JSON array of task rows [{id, name, status, url, ...}], no tasks / items wrapper\n'
+         '  view <id> / comments <id>: a summary by default (keys, counts, description head); -Full prints the whole payload')
 
 
 def _out(o):
@@ -306,6 +307,37 @@ def _say(o):
 
 def _first(text):
     return re.split(r'\r?\n', _s(text))[0]
+
+
+def _head(s, n=600):
+    """A text's head within n chars; the rest counted, never printed (context guard)."""
+    s = _s(s)
+    return s if len(s) <= n else s[:n].rstrip() + f'... (+{len(s) - n} more chars)'
+
+
+def _brief_task(t):
+    """Summary of a task dict: keys, subtask ids/names/statuses, description head; the whole task: tracker view <id> -Full."""
+    if not isinstance(t, dict):
+        return t
+    o = {k: t[k] for k in ('id', 'name', 'status', 'url', 'parent', 'assignees', 'priority', 'list', 'tags') if t.get(k)}
+    subs = [s for s in (t.get('subtasks') or []) if isinstance(s, dict)]
+    if subs:
+        o['subtasks'] = [{k: s[k] for k in ('id', 'name', 'status') if s.get(k)} for s in subs]
+    d = _s(t.get('description'))
+    if d:
+        o['descriptionChars'], o['description'] = len(d), _head(d)
+    o['full'] = f"summary: tracker view {_s(t.get('id'))} -Full prints the whole task"
+    return o
+
+
+def _brief_comment(c):
+    """Summary of a comment: user, date, id, text head; the whole comment: tracker comments <id> -Full."""
+    if not isinstance(c, dict):
+        return c
+    t = _s(c.get('text'))
+    o = {k: c[k] for k in ('id', 'user', 'date') if c.get(k)}
+    o['chars'], o['head'] = len(t), _head(t, 200)
+    return o
 
 
 def _parse(argv):
@@ -342,7 +374,7 @@ def _tracker(argv):
     if bad:
         print(f'tracker: unknown option {bad} (options: -Spec -Area -Product -Shape small|medium|large -Key -Text -File -Name -Description -List -Parent '
               '-Assignee -Priority -Type -Kind -ProseOk -CodeOk -NewTask -Related -Task -Tasks -Add -Signature -Back -Deployed -Apply -NoParent '
-              '-ReplaceItems -Force -Unused -All -DryRun -Json)')
+              '-ReplaceItems -Force -Unused -All -DryRun -Json -Full)')
         return 2
     sp = None
     if opt.get('Spec'):   # crafty.py "task spec": a file or inline JSON
@@ -373,7 +405,8 @@ def _tracker(argv):
     x = ' '.join(pos[2:])
     g = opt.get
     if v == 'view':
-        _out(tracker.get_task(tid))
+        t = tracker.get_task(tid)
+        _out(t if opt.get('Full') else _brief_task(t))
     elif v == 'statuses':   # supervise: <id> <at> <status>
         bad = 0
         for s in split_list(tid):
@@ -429,7 +462,8 @@ def _tracker(argv):
             raise
         return 0
     elif v == 'comments':
-        _out(list(tracker.get_comments(tid) or []))
+        cs = list(tracker.get_comments(tid) or [])
+        _out(cs if opt.get('Full') else [_brief_comment(c) for c in cs])
     elif v == 'uncomment':   # one comment by id: a stale hand-written kit comment
         if not (tid and x):
             print('usage: tracker uncomment <task> <comment id> (ids: tracker comments <task>)')
