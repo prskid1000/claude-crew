@@ -64,8 +64,8 @@ cleanup; return the count):
    and sha before pushing (no diff file: it reads per file).
 9. **Ship:** `crafty.py wt commit` (Conventional Commits, the org's author rules); after revy, `$O land board -Agent <id>
    -Session <yours> -Dir <wt>` (`-After <branch>`: a producer first; `-Alone`: a split). BOARDED: the train tests and pushes
-   it; end your turn, never touch `<wt>`; a board msg brings LANDED <sha> (`crafty.py wt remove -Dir <wt>`) or BOUNCED
-   <why> (fix, test, board again). Solo `land take` only when the coordinator says. Report (kit-admin.md
+   it; end your turn, never touch `<wt>`; a board msg brings LANDED <sha> (`crafty.py wt remove -Dir <wt> -Session <yours>`)
+   or BOUNCED <why> (fix, test, board again). Solo `land take` only when the coordinator says. Report (kit-admin.md
    "Audit report"). Audit: `$A stamp`. Stop your monitors and background shells (each must end on
    its own: a timeout or bounded loop, no stdin reads), then `board leave`.
 

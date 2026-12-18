@@ -322,6 +322,17 @@ def test_wt_remove_name(module_kit, worktrees, monkeypatch):
              {'agent': 'k9', 'session': 'k9-s', 'run': 'kitty-9', 'status': 'working', 'beat': beat, 'joined': beat, 'worktrees': [str(r / 'wt' / 'c-2-outer')]})
     other, own = (wt(module_kit, r, 'remove', '-Dir', r / 'wt' / 'c-2-outer', *a, cwd=r / 'outer') for a in ([], ['-Session', 'k9-s']))
     assert other.returncode and 'claimed by live board agent k9' in ' '.join(other.out.split()) and own.returncode == 0 and not (r / 'wt' / 'c-2-outer').exists(), (other.out, own.out)
+    from _kit.proc import holder   # the child's host process is ours (python and shells are skipped): alone on it = its own, shared = -Session only
+    hp = holder()
+    for n in ('h1', 'h2'):
+        git(r / 'outer', 'worktree', 'add', '-q', '-b', n, str(r / 'wt' / n), check=False)
+    bd = paths.kit_path('board', kit=str(module_kit))
+    set_json(osp.join(bd, 'k9-s.json'), dict(hp, agent='k9', session='k9-s', status='working', beat=beat, joined=beat, worktrees=[str(r / 'wt' / 'h1')]))
+    solo = wt(module_kit, r, 'remove', '-Dir', r / 'wt' / 'h1', cwd=r / 'outer')
+    set_json(osp.join(bd, 'k8-s.json'), dict(hp, agent='k8', session='k8-s', status='working', beat=beat, joined=beat, worktrees=[str(r / 'wt' / 'h2')]))
+    set_json(osp.join(bd, 'k9-s.json'), dict(hp, agent='k9', session='k9-s', status='working', beat=beat, joined=beat, worktrees=[]))
+    shared, take = (wt(module_kit, r, 'remove', '-Dir', r / 'wt' / 'h2', *a, cwd=r / 'outer') for a in ([], ['-Takeover']))
+    assert (solo.returncode == 0) == bool(hp['holderPid']) and shared.returncode and 'agent k8' in ' '.join(shared.out.split()) and take.returncode == 0, (solo.out, shared.out, take.out)
 
 
 def test_wt_remove_unexpanded(module_kit, worktrees):
