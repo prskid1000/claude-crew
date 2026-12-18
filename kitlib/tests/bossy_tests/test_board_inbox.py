@@ -37,9 +37,7 @@ def test_join_parallel_ids_unique(run, kit):   # learny-5: a left retro row of t
     assert 'PARALLEL:' in join('retro')   # holderless, under 3 min: still a peer
     import datetime, os   # a resume: its checkpoint + its quiet row under a live session process -> taken over, never a new id
     from _kit import proc
-    ck = pathlib.Path(paths.kit_path('agents', kit=kit)) / rid / 'resume-learny-9.json'
-    ck.parent.mkdir(parents=True, exist_ok=True)
-    ck.write_text(json.dumps({'run': 'learny-9', 'next': '4'}), encoding='utf-8')
+    assert run('crafty', 'checkpoint', '-Agent', rid, '-Run', 'learny-9', '-Step', '3').returncode == 0, 'checkpoint'
     def quiet_for(mins):
         old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=mins)).strftime('%Y-%m-%dT%H:%M:%SZ')
         for f in map(pathlib.Path, glob.glob(osp.join(paths.kit_path('board', kit=kit), '*.json'))):
