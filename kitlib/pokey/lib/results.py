@@ -1,6 +1,6 @@
 """pokey results: manage tester results.json, workflow delta patches by check id, and held.json markers.
 Usage: verb `results patch|hold` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
-Sections: L11-42 rows · L45-147 results"""
+Sections: L11-42 rows · L45-151 results"""
 import json, os, os.path as osp, re, shutil, sys
 from typing import Literal
 
@@ -111,10 +111,14 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='
             r.setdefault('checks', []).append(c)
             seen[c['id']] = c
     r.update(p.get('top') or {})
-    from pokey.lib.report import pass_says_nt
-    said_nt = pass_says_nt([seen[i] for i in dict.fromkeys(set_ids + [c['id'] for c in add])], d)
+    from pokey.lib.report import KIT_CAUSED_FIX, kit_caused_fails, pass_says_nt
+    rows = [seen[i] for i in dict.fromkeys(set_ids + [c['id'] for c in add])]
+    said_nt = pass_says_nt(rows, d)
     if said_nt:   # else a publish counts it as passed
         raise RuntimeError(f"results patch refused: status PASS but the text says NOT_TESTED: {', '.join(said_nt)}: set result NOT_TESTED with env_fix, or reword the text; nothing written")
+    kc_bad = kit_caused_fails(rows, d)
+    if kc_bad:
+        raise RuntimeError(f"results patch refused: FAIL citing a console error the kit browser causes: {', '.join(kc_bad)}: {KIT_CAUSED_FIX}; nothing written")
     from pokey.lib.finalize import prose_caps, prose_now
     tmp = f'.patch-check-{os.getpid()}.json'   # judged beside results.json before any write (prose_now reads <d>/<name>)
     try:

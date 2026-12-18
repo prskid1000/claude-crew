@@ -4,11 +4,11 @@ each; logins: one locked session file, never log out. webLogin types: lib/web_lo
 webkit (lib/engine_playwright.py).
   import sys; sys.path.insert(0, '<kit>/kitlib'); from pokey.lib import browser as b
   s = b.session(target=..., as_=..., path='/x'); b.wait_for(s.page, 'Saved'); b.shot(s.page, f); b.sheet(s, [f, g], out)
-  b.save_net(s, f) (s.net['failed']); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
+  b.save_net(s, f) (s.net['failed']; console errors: s.net['console'], kitCaused = the kit's own); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
 CLI (supervise, bossy release): python -X utf8 <kit>/kitlib/pokey/lib/browser.py sweep [<agent>] -> the count of tabs closed ·
 kill <port> -> a login's browser closed. Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L23-82 config · L85-249 login · L252-330 browsers · L333-521 tabs · L524-655 session · L658-788 actions ·
-  L791-805 ui checks · L808-925 evidence · L928-945 cli"""
+Sections: L23-82 config · L85-258 login · L261-339 browsers · L342-530 tabs · L533-664 session · L667-797 actions ·
+  L800-814 ui checks · L817-934 evidence · L937-954 cli"""
 import atexit, base64, datetime as dt, json, os, os.path as osp, re, shutil, subprocess, sys, threading, time, weakref
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -119,9 +119,14 @@ def _page_url(page, p):   # against the tab's own target
     return url(p, q['t']['web'] if q else BASE[0])
 
 
-def watch(page, api_pattern=None):
-    """Attach response/error/dialog listeners to page and return the live network log dict."""
-    net = {'failed': [], 'calls': [], 'jsErrors': 0}
+def watch(page, api_pattern=None, bo=None):
+    """Attach response/error/console/dialog listeners to page -> the live log dict; console: error lines, kitCaused = the kit's own
+    service-worker block (ep.kit_caused), kept out of failed and jsErrors."""
+    net = {'failed': [], 'calls': [], 'jsErrors': 0, 'console': []}
+
+    def on_console(m):
+        if m.type == 'error' and len(net['console']) < 100:
+            net['console'].append({'type': 'error', 'text': str(m.text)[:400], 'url': page.url, 'kitCaused': ep.kit_caused(m.text, bo)})
 
     def on_response(r):
         u = r.url
@@ -137,11 +142,15 @@ def watch(page, api_pattern=None):
             net['failed'].append({**e, 'body': body})
 
     def on_error(err):
+        if ep.kit_caused(err, bo):
+            net['console'].append({'type': 'pageerror', 'text': str(err)[:400], 'url': page.url, 'kitCaused': True})
+            return
         net['jsErrors'] += 1
         if net['jsErrors'] <= 50:
             net['failed'].append({'status': 'JS', 'url': page.url, 'body': str(err)[:400]})
     page.on('response', on_response)
     page.on('pageerror', on_error)
+    page.on('console', on_console)
     page.on('dialog', lambda d: _quiet_call(d.accept))
     return net
 
@@ -628,7 +637,7 @@ def session(target=None, tenant=None, as_=None, path=None):
     set_qa(page, {'t': t, 'tenant': tenant, 'as': as_, 'key': key, 'agent': agent_id})
     page.set_default_timeout(20000)
     page.set_default_navigation_timeout(90000)
-    net = watch(page, t.get('apiPattern'))
+    net = watch(page, t.get('apiPattern'), bo)
     p0 = url(path, t['web']) if path else t['web'] + '/'   # path: one app load, not root + go
     if t.get('webLogin') or path:
         try:

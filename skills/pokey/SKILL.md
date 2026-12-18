@@ -78,6 +78,8 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
      rate (crafty testing.md "Proof") carry the variance; a tester never reruns it N times; a verifier recreates it to refute.
    - **Flaky**: a FAIL no re-test reproduces stays FAIL, `flaky: true` (own -> failedTesting, new -> [Bug] tagged flaky);
      no PASS_WITH_NOTE.
+   - **Kit-caused console errors**: console errors come from `s.net['console']`; `kitCaused: true` (NG05604: the kit browser
+     blocks the caching service worker) never fails a check, one naming it is judged on the rest (`(c) kit-caused: NG05604`).
    - **OUT_OF_SCOPE**: only a `qa.outOfScope` channel (run.json `outOfScope` wins), named, its in-app part tested. Part with
      no build on the target (NO-TARGET): local env (`phoney.py build -Local` + a lane), a "local run"; no lane: NOT_TESTED
      `phone-only`.
