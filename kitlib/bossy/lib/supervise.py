@@ -10,7 +10,7 @@ HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBea
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L25-43 helpers · L46-163 context · L166-292 workflows · L295-409 board · L412-508 status · L511-631 tracker ·
   L634-752 QA · L755-795 decisions · L798-851 retro · L854-888 anomalies · L891-1042 sweep · L1045-1082 server ·
-  L1085-1229 heartbeat
+  L1085-1234 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -1097,8 +1097,8 @@ def last_report():
 
 
 def owner_flags_now(j):
-    """The last sweep with owner flags answered since dropped: a DECISION / ENV-FIX naming no pending id, a SETTINGS line the
-    settings check no longer gives (decide answer and settings set --decision land between sweeps, up to 11 min apart)."""
+    """The last sweep with flags settled since dropped: a DECISION / ENV-FIX naming no pending id, a SETTINGS line the settings
+    check no longer gives, a STUCK row of a run launch -Done closed (all land between sweeps, up to 15 min apart)."""
     fl = j.get('flags') or []
     dec = [f for f in fl if re.match(r'(DECISION|ENV-FIX) ', str(f.get('what') or ''))]
     st = [f for f in fl if str(f.get('what') or '').startswith('SETTINGS ')]
@@ -1111,6 +1111,11 @@ def owner_flags_now(j):
     if st and not kit_admin._in_worktree():   # a worktree reads no layers: its empty answer proves nothing
         now = {str(x.get('what')) for x in kit_admin.supervise_flags_settings(False) or []}
         drop += [f for f in st if str(f.get('what')) not in now]
+    stuck, at = [f for f in fl if f.get('kind') == 'STUCK' and f.get('run')], ts(j.get('at'))
+    if stuck and at:   # launch -Done since the sweep: its run's rows left, never STUCK
+        done = {n for l in util.read_json_files(paths.kit_path('launches')) if ts(l.get('completed')) >= at
+                for n in (l.get('run'), osp.basename(str(l.get('runDir') or '').rstrip('\\/'))) if n}
+        drop += [f for f in stuck if f['run'] in done]
     return dict(j, flags=[f for f in fl if not any(f is d for d in drop)]) if drop else j
 
 

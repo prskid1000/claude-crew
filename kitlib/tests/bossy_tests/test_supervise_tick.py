@@ -26,7 +26,12 @@ def test_heartbeat_reads_the_server_sweep_and_restarts_a_late_one(kit_env, monke
     monkeypatch.setattr(sv, 'ensure_server', lambda: 'RESTARTED: its last sweep is 30 min old')
     owner = [act('DECISION dec-a-2, dec-b-6 (blocking, oldest 9 min): x?', 'DECISION'), act('DECISION dec-c-1 (blocking, oldest 9 min): y?', 'DECISION'),
              act('SETTINGS OVERRIDE: steps.dev.merge auto in your user layer', 'SETTINGS')]   # answered between sweeps: only dec-c-1 stays open
-    monkeypatch.setattr(sv, 'last_report', lambda: {'at': '2026-12-07T08:00:00Z', 'flags': [act('HANDOFF devy-1 (r1) 20 min ago, no fresh agent yet')] + owner})
+    stuck = [dict(act(f'STUCK {a} (checky) ({r}): no progress', 'STUCK'), run=r) for a, r in (('t1', 'qa-9'), ('t2', 'qa-8'))]
+    ld = sv.paths.kit_path('launches', create=True)   # launch -Done after the sweep closed qa-9 (by its runDir); qa-8 closed before it
+    for n, (rd, done) in enumerate((('D:/x/qa-runs/qa-9', '2026-12-07T08:05:00Z'), ('D:/x/qa-runs/qa-8', '2026-12-07T07:55:00Z'))):
+        with open(osp.join(ld, f'self-testy-{n}.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'run': 'testy-rm', 'runDir': rd, 'completed': done}, fh)
+    monkeypatch.setattr(sv, 'last_report', lambda: {'at': '2026-12-07T08:00:00Z', 'flags': [act('HANDOFF devy-1 (r1) 20 min ago, no fresh agent yet')] + owner + stuck})
     monkeypatch.setattr(sv, 'pending_decisions', lambda: [{'id': 'dec-c-1'}, {'id': 'dec-a'}])
     from bossy.lib import kit_admin
     monkeypatch.setattr(kit_admin, 'supervise_flags_settings', lambda auto_fix=False: [])
@@ -35,6 +40,7 @@ def test_heartbeat_reads_the_server_sweep_and_restarts_a_late_one(kit_env, monke
     o = capsys.readouterr()
     assert o.out.startswith('SERVER RESTARTED: its last sweep is 30 min old') and 'HANDOFF' in o.out and 'NEXT=' in o.err
     assert 'dec-c-1' in o.out and 'dec-a-2' not in o.out and 'SETTINGS OVERRIDE' not in o.out
+    assert 't2 (checky)' in o.out and 't1 (checky)' not in o.out
     assert sv.jsonio.read_json(sv.state_file())['coordAt']   # health OVERDUE reads the coordinator's mark
 
 
