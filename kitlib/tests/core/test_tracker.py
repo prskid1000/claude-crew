@@ -82,6 +82,7 @@ def test_tracker_pure_and_local_flow(tr, capsys):
         mp.setattr(T, 'get_task', lambda i, fresh=False: gets.append(i) or {})
         mp.setattr(T, 'new_task', lambda lid, *a, **k: {'id': f'new-in-{lid}'})
         mp.setattr(T, 'value', lambda k, d=None: ['LX', 'LY'] if k == 'trackerLists' else d)
+        mp.setattr(T, 'TYPE', 'clickup')
         for bl in ('', 'LB'):
             mp.setattr(T, 'setting', lambda k, d=None, _b=bl: _b if k == 'tracker.bugList' else d)
             if not bl:
@@ -89,7 +90,11 @@ def test_tracker_pure_and_local_flow(tr, capsys):
                     T.add_ask_bug('', 'watch-y', 'Watch y (+2 more)', '', [d1], top=True)
             else:
                 assert T.add_ask_bug('', 'watch-y', 'Watch y (+2 more)', '', [d1], top=True)['id'] == 'new-in-LB'
-        assert reads == ['LB'] and gets == ['o2']
+        mp.setattr(T, 'TYPE', 'github')   # an issue tracker: its repo is the list
+        mp.setattr(T, 'setting', lambda k, d=None: d)
+        mp.setattr(T, 'tracker_repo', lambda: 'o/r')
+        assert T.add_ask_bug('', 'watch-y', 'Watch y', '', [d1], top=True)['id'] == 'new-in-o/r'
+        assert reads == ['LB', 'o/r'] and gets == ['o2', 'o2']
     T.add_comment(i, 'a note')
     assert any('a note' in c['text'] for c in T.get_comments(i))
     T.set_description(i, 'new text')

@@ -1222,8 +1222,8 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
     if not ask and not top:   # owner 2026-12-09: a QA collector sits under the task it came from; top=True (tracker bug without -Parent, owner 2026-12-15): a top-level [Bug] in list_id / tracker.list
         raise ValueError('add_ask_bug: ask (the parent task) is required')
     if top and not ask:
-        list_id = list_id or default_list(bug=True)
-        if not list_id:   # every trackerLists list read task by task, then the create failed anyway (watchy-prod-14: 20 min)
+        list_id = list_id or default_list(bug=True) or (tracker_repo() if TYPE in ('github', 'gitlab') else '')
+        if not list_id and TYPE not in ('none', 'command'):   # a remote tracker: every trackerLists list read task by task, then no create (watchy-prod-14: 20 min)
             raise ValueError('tracker bug: no list for a top-level [Bug]: pass -List <id>, or set tracker.bugList (else tracker.list) in kit.local.json; nothing read')
     name = hook('bug_name')(name)
     key = re.sub(r'[^\w.-]+', '_', str(key or '')).strip('_')
