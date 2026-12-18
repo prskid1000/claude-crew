@@ -52,7 +52,7 @@ another file kind there. Forms: json, dir (one JSON per key, default `*.json`), 
 | `kit-tests-history` | `kitbag.py tests` | `jsonl v0: at tr k a x + s c n` | age |
 | `kit-tests-compare` | `test_compare.py` | `dir v0` | keep |
 | `outcomes-sweep` | `lib/outcomes.py` | `text v0` | 30 d |
-| `signals` | `bossy.py learn` | `jsonl v0: at skill kind text + run script verb ref source` | `logs.keepDays`, then `logs-summary` (retired: kept) |
+| `signals` | `bossy.py learn` | `jsonl v0: at skill kind text + run script verb ref source id` | `logs.keepDays`, then `logs-summary` (retired: kept) |
 | `notes` | `kitbag.py note` | `dir v0` (`pending/`, `org/`, `project/<p>/` without an org layer, `user/`, `machine/`, `use.json`) | keep |
 | `decisions-log` | `kitlog` | `jsonl v0: at` | `logs.keepDays`, then `logs-summary` |
 | `deploy-log` | `kitlog` | `jsonl v0: at` | `logs.keepDays`, then `logs-summary` |
