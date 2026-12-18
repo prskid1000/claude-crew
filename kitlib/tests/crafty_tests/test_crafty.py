@@ -309,12 +309,19 @@ def worktrees(module_kit, outer):
     return outer
 
 
-def test_wt_remove_name(module_kit, worktrees):
+def test_wt_remove_name(module_kit, worktrees, monkeypatch):
     r = worktrees
     bad = [wt(module_kit, r, 'remove', *a, '-Force', cwd=r / 'outer').returncode for a in ([], ['-Dir', r / 'outer'], ['-Name', 'zz'], ['-Name', 'c'])]
     code = wt(module_kit, r, 'remove', '-Name', 'a', cwd=r / 'outer').returncode
     assert 0 not in bad and code == 0 and not (r / 'wt' / 'a-outer').exists()
     assert all((r / 'wt' / f'{n}-outer').exists() for n in ('ab', 'c-1', 'c-2')) and (r / 'outer' / '.git').exists()
+    from _kit import paths
+    monkeypatch.delenv('CLAUDE_RUNTIME', raising=False)   # the child's runtime: <kit>/.runtime
+    beat = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')   # _remove: a live_claims row refuses all but its own session
+    set_json(osp.join(paths.kit_path('board', create=True, kit=str(module_kit)), 'k9-s.json'),
+             {'agent': 'k9', 'session': 'k9-s', 'run': 'kitty-9', 'status': 'working', 'beat': beat, 'joined': beat, 'worktrees': [str(r / 'wt' / 'c-2-outer')]})
+    other, own = (wt(module_kit, r, 'remove', '-Dir', r / 'wt' / 'c-2-outer', *a, cwd=r / 'outer') for a in ([], ['-Session', 'k9-s']))
+    assert other.returncode and 'claimed by live board agent k9' in ' '.join(other.out.split()) and own.returncode == 0 and not (r / 'wt' / 'c-2-outer').exists(), (other.out, own.out)
 
 
 def test_wt_remove_unexpanded(module_kit, worktrees):

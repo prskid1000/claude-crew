@@ -193,7 +193,7 @@ def parse(fn, tokens, verb):
             break
         args.append(_convert(p, extra.pop(0), verb))
     if extra and not any(p.kind == p.VAR_POSITIONAL for p in sig.parameters.values()):
-        raise Stop(f"{verb}: A positional parameter cannot be found that accepts argument '{extra[0]}'.")
+        raise Stop(f"{verb}: A positional parameter cannot be found that accepts argument '{extra[0]}': name it (valid: {' '.join('-' + flag(k) for k in own)})")
     args += extra
     miss = [flag(p.name) for p in own.values() if p.default is p.empty and p.name not in named and p not in slots[:len(args)]]
     if miss:
