@@ -136,7 +136,7 @@ const prepStep = async (cmd, label, pre = '') => {
  for (const [lb, model, runs] of [[label, MODELS.step, PREP_RUNS], [`${label}-retry`, MODELS.stepRetry, 1]]) {
   let g = await ask(pre, lb, model, runs), w = 0
   const wt = () => /^WAITING /m.test(unwrap(g && g.output))   // slow ≠ broken
-  while (++w <= 2 && !runOf(g && g.output) && (wt() || !unwrap(g && g.output).trim())) g = await ask('', `${lb}~wait${w}`, MODELS.step, PREP_RUNS)
+  while (++w <= 2 && !runOf(g && g.output) && (wt() || (g && g.ok && !unwrap(g.output).trim()))) g = await ask('', `${lb}~wait${w}`, MODELS.step, PREP_RUNS)
   const f = runOf(g && g.output); if (f) return f
   const d = /"runDir"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(unwrap(g && g.output))   // a cut RUN line
   if (d && label === 'prepare') try { return { runDir: JSON.parse(`"${d[1]}"`), cut: true } } catch { }

@@ -279,6 +279,7 @@ def py_val(tmp_path_factory):
     (d / 'validation').mkdir()
     (d / 'requirements.txt').write_text('x==1\n')
     (d / 'validation' / 'test_alpha.py').write_text('print("ok")\n')
+    (d / 'validation' / 'test_beta.py').write_text('import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n')
     (d / 'validation' / 'helper.py').write_text('print("ok")\n')
     (d / 'cases' / 'sub').mkdir(parents=True)
     (d / 'cases' / 'sub' / 'test_c.py').write_text('import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n')
@@ -310,3 +311,5 @@ def test_check_tests_folder_scripts(module_kit, py_val):
     assert re.search(r'test\s*:.*"validation/test_alpha\.py"', out) and not re.search(r'unittest|helper\.py', out), out
     out = _check_show(module_kit, f'{py_val}/validation', 'test_alpha.py')   # a -Tests path relative to a -Dir below the stack root
     assert re.search(r'test\s*:.*"validation/test_alpha\.py"', out), out
+    out = _check_show(module_kit, f'{py_val}/validation', 'test_beta.py::T::test_a')   # a node id keeps its ::name after the rebase
+    assert 'validation/test_beta.py::T::test_a' in out, out
