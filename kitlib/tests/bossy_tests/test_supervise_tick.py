@@ -24,11 +24,17 @@ def test_heartbeat_reads_the_server_sweep_and_restarts_a_late_one(kit_env, monke
     from bossy.lib import supervise as sv
     monkeypatch.setattr(sv, 'sweep', lambda *a, **k: pytest.fail('the heartbeat ran a sweep'))
     monkeypatch.setattr(sv, 'ensure_server', lambda: 'RESTARTED: its last sweep is 30 min old')
-    monkeypatch.setattr(sv, 'last_report', lambda: {'at': '2026-12-07T08:00:00Z', 'flags': [act('HANDOFF devy-1 (r1) 20 min ago, no fresh agent yet')]})
+    owner = [act('DECISION dec-a-2, dec-b-6 (blocking, oldest 9 min): x?', 'DECISION'), act('DECISION dec-c-1 (blocking, oldest 9 min): y?', 'DECISION'),
+             act('SETTINGS OVERRIDE: steps.dev.merge auto in your user layer', 'SETTINGS')]   # answered between sweeps: only dec-c-1 stays open
+    monkeypatch.setattr(sv, 'last_report', lambda: {'at': '2026-12-07T08:00:00Z', 'flags': [act('HANDOFF devy-1 (r1) 20 min ago, no fresh agent yet')] + owner})
+    monkeypatch.setattr(sv, 'pending_decisions', lambda: [{'id': 'dec-c-1'}, {'id': 'dec-a'}])
+    from bossy.lib import kit_admin
+    monkeypatch.setattr(kit_admin, 'supervise_flags_settings', lambda auto_fix=False: [])
     monkeypatch.setattr(sv, 'dash_shell_path', lambda: '')
     assert sv.heartbeat(brief=True) == 0
     o = capsys.readouterr()
     assert o.out.startswith('SERVER RESTARTED: its last sweep is 30 min old') and 'HANDOFF' in o.out and 'NEXT=' in o.err
+    assert 'dec-c-1' in o.out and 'dec-a-2' not in o.out and 'SETTINGS OVERRIDE' not in o.out
     assert sv.jsonio.read_json(sv.state_file())['coordAt']   # health OVERDUE reads the coordinator's mark
 
 

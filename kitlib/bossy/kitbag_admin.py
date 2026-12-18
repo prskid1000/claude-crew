@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23-59 helpers · L61-170 setup · L172-453 config · L455-662 recover · L665-714 release · L716-826 cost · L828-913 scan ·
-  L915-1203 faults · L1205-1324 popups · L1326-1359 characters · L1361-1511 tools · L1513-1608 org layer
+  L915-1204 faults · L1206-1325 popups · L1327-1360 characters · L1362-1512 tools · L1514-1609 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -953,6 +953,7 @@ FAULT_CLASSES = [
     ('timeout-silent', r'^\(Bash returned no output', r'(^|[;&|(]\s*)(\w+=\S+\s+)*timeout\s+(-\S+\s+)*\S+\s+(\S*[\\/])?py(thon[\d.]*)?(\.exe)?\s', 'accepted: guard (crafty lib/guard_scripts.py) runs timeout <n> python with PYTHONUNBUFFERED=1 (rewritten, 2026-12-08), so a silent end is the script\'s own hang before its first print (a wait, a browser step): print progress, or run_in_background past 120 s', ''),
     ('replace-miss', r'^Exception:( miss)?\s*$', r'ReadAllText', 'accepted: the caller\'s scripted replace stopped on its own miss check, nothing written (the Edit tool reports a miss itself)', ''),
     ('json-stderr', r'^json\.decoder\.JSONDecodeError: ', r'2>&1\s*\|\s*(\S*[\\/])?py(thon[\d.]*)?(\.exe)?\s|>\s*\S+\.json\s*2>&1|&>\s*\S+\.json', FAULT_GUARD + "2>&1 piped into a python that json-reads sys.stdin, or written into a .json file a later python of the call json-reads, is denied with 2>/dev/null, kitbag.py shape and pokey.py api -Save", '2026-12-11T08:00'),
+    ('json-pokey-pipe', r'^json\.decoder\.JSONDecodeError: Expecting value', r'\bpokey\.py\s+api\b[^|;&\n]*\|\s*(\S*[\\/])?py(thon[\d.]*)?(\.exe)?\s', FAULT_GUARD + "pokey.py api piped into a python that json-reads sys.stdin (its stdout starts 'HTTP <status>') is denied with -Save <name> -OutDir <dir> and kitbag.py shape", '2026-12-18T12:00'),
     ('data-live', FAULT_DATA, FAULT_LIVE, 'accepted: data piped from a live call (an API, a kit verb -Json) or read by the caller\'s own script: no shape exists before the run; AGENTS.md "Multi-agent work": kitbag.py shape - first, then .get', ''),
     ('spec-load', r'^KeyError: ', r'spec_from_file_location', 'script: devtools.py load_plugins runs when spec_from_file_location loads it under a name sys.modules lacks', '2026-12-08T13:30'),
     ('data-shape', r"^(KeyError: |TypeError: Cannot read properties of (undefined|null)|json\.decoder\.JSONDecodeError: Expecting value|AttributeError: '(str|list|NoneType|int|float|bool)' object has no attribute '(get|keys|items|values)')", None, FAULT_SHAPE, '2026-12-16T15:00'),   # 8d97112e: a -Save file found by a glob
