@@ -4565,7 +4565,7 @@ def todo_cmd(a):
         print(todo_cmd.__doc__, file=sys.stderr)
         return 2
     verb, f = a[0], a[1]
-    if not re.search(r'[\\/]', f):   # a bare name: the kitty work dir
+    if not re.search(r'[\\/]', f):
         f = osp.join(runtime_dir(), 'work', 'agents', 'kitty', f)
         os.makedirs(osp.dirname(f), exist_ok=True)
     lines = read(f).replace('\r\n', '\n').split('\n') if osp.isfile(f) else ['# Kit to-do', '', '']
