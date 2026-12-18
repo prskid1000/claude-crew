@@ -211,7 +211,9 @@ def test_board_agent_ambiguous_transcript(kit_env, tmp_path):
     for n, body in (('h', '{"type":"user","isMeta":true,"turnOrigin":"scheduled","timestamp":"2026-12-04T09:00:00Z","message":{"content":"Run x"}}\n' + used),
                     ('o', '{"type":"user","timestamp":"2026-12-04T09:00:00Z","message":{"content":"fix it"}}\n{"type":"user","isMeta":true,"turnOrigin":"scheduled","timestamp":"2026-12-04T09:01:00Z","message":{"content":"Run x"}}\n')):
         (tmp_path / f'{n * 8}.jsonl').write_text(body, encoding='utf-8')
-    kinds = {s['id']: s['kind'] for s in sh.history(dirs=[str(tmp_path)], cache_file=str(tmp_path / 'c.json'))['sessions']}
+    import datetime
+    at = datetime.datetime(2026, 12, 4, 10, tzinfo=datetime.timezone.utc)   # the transcripts' day: a fixed date ages out of the 14-day window
+    kinds = {s['id']: s['kind'] for s in sh.history(now=at, dirs=[str(tmp_path)], cache_file=str(tmp_path / 'c.json'))['sessions']}
     assert kinds.get('h' * 8) == 'heartbeat' and kinds.get('o' * 8) != 'heartbeat'   # only a session with no owner prompt
     s = _board_page(kit_env, extra_agent=True)
     assert '>No usage record<' in s   # two same-role agents alive at the join: no transcript guessed
