@@ -417,11 +417,9 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
         assert ('kitlib' in (gs.check_script_faults({'raw': rel_cmd, 'rw': rel_cmd, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}}) or '')) == want
     assert gs.py_script_miss(str(wk / 'b.py'), 'from bossy.lib import kit_admin') is None   # no sys.path of its own: the runner sets it
     assert gs.py_script_miss(str(wk / 'test_d.py'), code) is None   # pytest puts the rootdir on the path
-    ls_cmd = 'ls -d q/*Codebase* 2>&1'
+    ls_cmd = 'ls -d q q/*Codebase* 2>&1'
     hint = gs.check_base_tools({'raw': ls_cmd, 'rw': ls_cmd, 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}})
-    assert '/2/' not in hint and 'q"' in hint   # 2>&1 is no folder
-    hint = gs.check_base_tools({'raw': 'ls q q/*', 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}})
-    assert f'{tmp_path.as_posix()}/q"' in hint   # never q/q
+    assert '/2/' not in hint and '/q"' in hint and 'q/q' not in hint   # 2>&1 is no folder; no q/q
     hook = {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}   # tidy-19: the exact call, never '<regex> <dir>' (122 repeats)
     names = gs.check_base_tools({'raw': 'ls q | grep -E fault', 'rw': '', 'hook': hook})
     body = gs.check_base_tools({'raw': 'find q -name "*.py" | xargs grep -l fault', 'rw': '', 'hook': hook})
@@ -467,7 +465,10 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     r2 = run(f'python -X utf8 {(sub / "missing.py").as_posix()}')
     assert r2 and 'script-fault path-missing' in r2
     assert run(f'python -X utf8 {(sub / "real.py").as_posix()}') is None
-    assert run('python -X utf8 ./real.py')['rewrite'] == 'python -X utf8 ./sub/real.py'   # tidy-20: one hit runs
+    assert run('python -X utf8 ./real.py')['rewrite'] == 'python -X utf8 ./sub/real.py'   # tidy-20
+    (tmp_path / 'b').mkdir()
+    (tmp_path / 'b' / 'real.py').write_text('', encoding='utf-8')
+    assert 'or ./sub/' in run('python -X utf8 ./real.py')   # two: deny
     (tmp_path / 'skills' / 'sub').mkdir(parents=True)
     (tmp_path / 'kitlib' / 'sub').mkdir(parents=True)
     (tmp_path / 'kitlib' / 'sub' / 'tool.py').write_text('print(1)\n', encoding='utf-8')

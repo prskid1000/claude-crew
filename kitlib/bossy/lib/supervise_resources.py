@@ -9,9 +9,9 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1078 supervise · L1081-1510 shells ·
-  L1513-2570 page · L2573-2676 release · L2679-2718 lines · L2721-2888 cleanup · L2891-3013 launch · L3016-3290 pause ·
-  L3293-3332 origin · L3335-3638 page assets
+Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-288 builds · L291-1085 supervise · L1088-1517 shells ·
+  L1520-2577 page · L2580-2683 release · L2686-2725 lines · L2728-2895 cleanup · L2898-3020 launch · L3023-3297 pause ·
+  L3300-3339 origin · L3342-3645 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -495,6 +495,13 @@ def deny_who(d, rows):
     return f'session {sid[:8]}' if sid else 'unknown'
 
 
+def guard_rule(why):
+    """A guard line's rule: its last '(base-tool grep', '(script-fault path-missing', '(rule write-place' tag, else its first words (paths, numbers masked)."""
+    m = re.findall(r'\((base-tool|script-fault|rule) ([\w.-]+)', str(why or ''))
+    head = re.sub(r'\S*[\\/]\S*|\d+', '#', re.sub(r'^kit guard:\s*', '', str(why or '')))
+    return (m[-1][1] if m[-1][0] == 'rule' else ' '.join(m[-1])) if m else ' '.join(head.split()[:4])
+
+
 def wasted_trips(denies, rows, mx=3):
     """Summarize guard denies per agent; denied again = a deny of the same agent and rule within 5 min of its last one (tidy-27: a session's 883 'repeats'
     were other agents and rules; identical calls 3+ times: 42 of 2897 on 12-09, the guard's STOP covers those)."""
@@ -502,7 +509,7 @@ def wasted_trips(denies, rows, mx=3):
     for d in denies:
         groups.setdefault(deny_who(d, rows), []).append(d)
     out = []
-    rule = lambda x: (m.group(0) if (m := re.search(r'\((?:base-tool|script-fault|rule) [\w-]+', str(x.get('why') or ''))) else str(x.get('why') or '')[:40])
+    rule = lambda x: guard_rule(x.get('why'))
     for name, g in sorted(groups.items(), key=lambda kv: -len(kv[1]))[:mx]:
         t = sorted(((_dt(x.get('at')), str(x.get('agentId') or ''), rule(x)) for x in g if _dt(x.get('at'))), key=lambda p: p[0])
         last, again = {}, 0

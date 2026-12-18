@@ -31,6 +31,19 @@ def test_guard_flag_counts_one_agents_same_rule_again():
     row = lambda a, w, m: {'session': 's1', 'agentId': a, 'why': f'kit guard: x ({w})', 'at': f'2026-12-09T10:{m:02d}:00+00:00'}
     d = [row('a', 'base-tool grep', 0), row('b', 'base-tool grep', 1), row('a', 'base-tool chain', 2), row('a', 'base-tool grep', 3), row('a', 'base-tool grep', 9)]
     assert sr.wasted_trips(d, []) == 'session s1 5 (1 denied again)'
+    g = sr.guard_rule   # the WATCH's top rules and audit -Stream guard's [rule]
+    assert [g('x (base-tool grep; AGENTS.md)'), g('y (script-fault path-missing) (faults 2026-12-08)'), g('z (rule write-place)'), g(None)] == ['base-tool grep', 'script-fault path-missing', 'write-place', '']
+    assert g('kit guard: Read from line 2 of D:/a/b.py') == g('kit guard: Read from line 7 of D:/c.py')   # untagged: one key, no paths
+
+
+def test_audit_stream_guard_lists_blocks_alone(kit_env, capsys):
+    from _kit import log
+    from bossy.lib import report
+    log.write_log('guard', 'deny', {'session': 's1', 'tool': 'Bash', 'why': 'kit guard: x (base-tool grep; AGENTS.md)', 'cmd': 'grep -r foo .'})
+    log.write_log('calls', 'error', {'error': 'noise'})
+    assert report.audit(since='1h', stream='guard') == 0
+    out = capsys.readouterr().out
+    assert '[base-tool grep] -> grep -r foo .' in out and 'noise' not in out and '1 events' in out
 
 
 def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, monkeypatch):
