@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-459 helpers · L462-1441 json walk · L1444-1482 edits · L1485-1872 commands · L1874-1929 agent id ·
-  L1931-1981 reads · L1983-2582 base tools"""
+Sections: L29-459 helpers · L462-1441 json walk · L1444-1482 edits · L1485-1875 commands · L1877-1932 agent id ·
+  L1934-1984 reads · L1986-2587 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1766,7 +1766,10 @@ def check_script_faults(a, verb=None):
                     if (sk := re.match(r'^(.*)/skills/([^/]+)$', py_up.replace('\\', '/'))) and os.path.isfile(kl := f'{sk[1]}/kitlib/{sk[2]}/{py_leaf}'):
                         deeper.append(kl)   # skills/<s>/x.py -> kitlib/<s>/x.py (tidy-27: skills/crafty/crafty.py named no hint)
                     where = f"it is at {' or '.join(deeper)}" if deeper else f"{py_up} holds: {', '.join(near)}"
-                    return f"kit guard: python script {py_arg} does not exist ({where}): run the real script (script-fault path-missing)."
+                    if len(deeper) == 1 and ' ' not in deeper[0] and s_at >= 0 and (cw := cmd_word_at(seg, words.index(py_arg), s_at, st)):
+                        jv_ed.append((cw[0], cw[1], deeper[0], f'python script {py_arg} does not exist: {deeper[0]} runs (script-fault path-missing)'))   # one real script: run it, no round trip (38 denials 2026-12-18)
+                    else:
+                        return f"kit guard: python script {py_arg} does not exist ({where}): run the real script (script-fault path-missing)."
                 if py_abs and py_up and not os.path.isdir(py_up) and (kb := re.match(r'^(.*/kitlib)/[^/]+/[^/]+\.py$', py_abs.replace('\\', '/'), re.I)) and os.path.isdir(kb[1]):
                     kl_hit = [f'{kb[1]}/{c}/{_leaf_name(py_f)}' for c in _ls(kb[1], True) if os.path.isfile(os.path.join(kb[1], c, _leaf_name(py_f)))][:3]   # kitlib/devtools/devtools.py -> kitlib/crafty/devtools.py (learny-11: 8 lookups)
                     if kl_hit:
@@ -2111,6 +2114,7 @@ def format_base_call(cls, p, cwd, head):
         return f'Grep pattern "{pat or ""}" path "{where}" output_mode {mode}{" -n true" if mode == "content" else ""}{flags}{hl}{more}'
     if cls == 'glob':
         name = dir_ = None
+        shell = False
         av = [x for x in av if not re.match(r'^\d*[<>]', x) and not (re.match(r'^\d+$', x) and re.search(rf'(^|\s){x}[<>]|[<>]&{x}\b', text))]   # 2>&1 (args 2, 1): no folder 2
         deep = leaf in ('find', 'fd', 'fdfind', 'locate') or bool(re.search(r'\s(-Recurse|-r|-R|--recursive|/s)\b', text, re.I))
         i = 0
@@ -2125,12 +2129,13 @@ def format_base_call(cls, p, cwd, head):
             elif re.match(r'^[-/]', x):
                 pass
             elif re.search(r'[*?]', x):
-                name = x.strip('\'"')
+                name, shell = x.strip('\'"'), True
             elif not dir_:
                 dir_ = x
             i += 1
         if name is not None and (nm := re.match(r'^(.*)[\\/]([^\\/]*)$', name)):
-            dir_ = f'{dir_}/{nm.group(1)}' if dir_ else nm.group(1)
+            # a shell glob (ls T8 T8/*) is relative to the cwd, never to the other folder named: no T8/T8
+            dir_ = nm.group(1) if shell or not dir_ or _rooted(nm.group(1)) else f'{dir_}/{nm.group(1)}'
             name = nm.group(2)
         if not name:
             name = '*'

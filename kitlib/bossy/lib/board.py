@@ -567,6 +567,8 @@ def _msg(a, d, stale):
         agent = (jsonio.read_json(sf) or {}).get('agent', '') if a['session'] and osp.exists(sf) else (os.environ.get('KIT_AGENT') or os.environ.get('CLAUDE_AGENT', ''))
     if not (agent and to and text):
         print(f"usage: board msg -Agent <me> (or -From) | -Session <token> -To <id> -Text '<message>' [-Kind {'|'.join(MSG_KINDS)}] [-Ref <id>]")
+        miss = ', '.join(n for n, v in (('the sender (-From; no -Session, KIT_AGENT or CLAUDE_AGENT)', agent), ('-To', to), ('-Text', text)) if not v)
+        print(f"missing {miss}; e.g. board msg -From coordinator -To {to or 'kitty-1'} -Text '<message>' (the main session sends as coordinator)")
         return 2
     from crafty.lib import supervise_report, task_items
     to = task_items.resolve_agent_alias(to)

@@ -420,6 +420,8 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     ls_cmd = 'ls -d q/*Codebase* 2>&1'
     hint = gs.check_base_tools({'raw': ls_cmd, 'rw': ls_cmd, 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}})
     assert '/2/' not in hint and 'q"' in hint   # 2>&1 is no folder
+    hint = gs.check_base_tools({'raw': 'ls q q/*', 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}})
+    assert f'{tmp_path.as_posix()}/q"' in hint   # never q/q
     hook = {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}   # tidy-19: the exact call, never '<regex> <dir>' (122 repeats)
     names = gs.check_base_tools({'raw': 'ls q | grep -E fault', 'rw': '', 'hook': hook})
     body = gs.check_base_tools({'raw': 'find q -name "*.py" | xargs grep -l fault', 'rw': '', 'hook': hook})
@@ -465,11 +467,11 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     r2 = run(f'python -X utf8 {(sub / "missing.py").as_posix()}')
     assert r2 and 'script-fault path-missing' in r2
     assert run(f'python -X utf8 {(sub / "real.py").as_posix()}') is None
-    assert f'it is at {tmp_path.as_posix()}/sub/real.py' in run(f'python -X utf8 {tmp_path.as_posix()}/real.py')   # retro tidy-20: kitlib/kitbag.py
+    assert run('python -X utf8 ./real.py')['rewrite'] == 'python -X utf8 ./sub/real.py'   # tidy-20: one hit runs
     (tmp_path / 'skills' / 'sub').mkdir(parents=True)
     (tmp_path / 'kitlib' / 'sub').mkdir(parents=True)
     (tmp_path / 'kitlib' / 'sub' / 'tool.py').write_text('print(1)\n', encoding='utf-8')
-    assert f'{tmp_path.as_posix()}/kitlib/sub/tool.py' in run(f'python -X utf8 {tmp_path.as_posix()}/skills/sub/tool.py')   # tidy-27: skills/<s>/ -> kitlib/<s>/
+    assert f'{tmp_path.as_posix()}/kitlib/sub/tool.py' in run(f'python -X utf8 {tmp_path.as_posix()}/skills/sub/tool.py')['rewrite']   # tidy-27: skills/<s>/ -> kitlib/<s>/
     assert f'it is at {tmp_path.as_posix()}/kitlib/sub/tool.py' in run(f'python -X utf8 {tmp_path.as_posix()}/kitlib/nosuch/tool.py')   # learny-11: a missing kitlib folder
     assert 'it is at' not in (run(f'python -X utf8 {tmp_path.as_posix()}/kitlib/nosuch/other.py') or '')
     r3 = run(f'pwsh -NoProfile -File {(sub / "none" / "probe.ps1").as_posix()}')   # ref-ok: the launcher the guard reads

@@ -2,7 +2,7 @@
 Usage: bossy.py report -Run <id> [-Detail] [-Stopped] [-Json] [-Session] · audit [-Run <run | wf id>] [-Agent] [-Task] [-Since 2h|3d|<time>] [-Last N] [-All] [-Json]
 Library: wave_report(run, session='', stopped=False) -> the wave dict (written to waves/<run>.json) or None (track reads it).
 Exit codes: 0 ok · 1 workflow not found.
-Sections: L13-189 report · L192-305 audit"""
+Sections: L13-189 report · L192-311 audit"""
 import json, re
 import os.path as osp
 
@@ -199,13 +199,19 @@ def _c(s, n=90):
     return s[:n - 3] + '...' if len(s) > n else s
 
 
+def guard_rule(why):
+    """The rule a guard line names last ('(base-tool grep; ...)', '(script-fault path-missing)'), else its first words."""
+    m = re.findall(r'\((?:rule )?([a-z][\w-]*(?: [\w.-]+)?)(?:;[^)]*)?\)', str(why or ''))
+    return m[-1] if m else ' '.join(re.sub(r'^kit guard:\s*', '', str(why or '')).split()[:4])
+
+
 def _ms(ms):
     return f'{round(ms / 60000, 1)} min' if ms >= 60000 else f'{round(ms / 1000)} s' if ms >= 1000 else f'{ms} ms'
 
 
 @cli.aliases(task=['Item'])
-def audit(*, run='', agent='', task='', since='', last: int = 0, all_=False, json_=False, level=''):
-    """Query structured audit JSONL logs filtered by run, agent, task, or time range (`bossy.py audit`)."""
+def audit(*, run='', agent='', task='', since='', last: int = 0, all_=False, json_=False, level='', stream=''):
+    """Query structured audit JSONL logs filtered by run, agent, task, time range or one log stream (`-Stream guard`: the blocks alone)."""
     cli.machine_level(level, 'log')
     import datetime
     now = util.now()
@@ -230,7 +236,7 @@ def audit(*, run='', agent='', task='', since='', last: int = 0, all_=False, jso
         t = util.parse_at(at)
         if t and t.year > 1970:   # a pre-epoch stamp makes astimezone raise OSError 22 on Windows
             ev.append({'at': t, 'agent': str(who or ''), 'what': _ws(what), 'result': str(res or ''), 'ms': ms})
-    for b in util.read_json_files(paths.kit_path('board')):
+    for b in [] if stream else util.read_json_files(paths.kit_path('board')):
         bt = util.parse_at(b.get('beat'))
         if not b.get('joined') or not bt or bt < frm or (names and b.get('run') not in names) or (agent and b.get('agent') != agent):
             continue
@@ -238,7 +244,7 @@ def audit(*, run='', agent='', task='', since='', last: int = 0, all_=False, jso
         add(b['joined'], b.get('agent'), f"board joined {b.get('area')} {'[' + str(b['items']) + ']' if b.get('items') else ''}", f"session {b.get('session')}")
         if b.get('status') == 'left':
             add(b['beat'], b.get('agent'), 'board left', f"handoff {b['handoffBrief']}" if b.get('handoffBrief') else f"taken over by {b['takenOverBy']}" if b.get('takenOverBy') else '')
-    if wf and j and osp.exists(j):   # times: transcript first/last line
+    if wf and j and osp.exists(j) and not stream:   # times: transcript first/last line
         jl = _journal(wf)
         done = {r.get('agentId'): r.get('result') for r in jl if r.get('type') == 'result'}
         for s in (s for s in jl if s.get('type') == 'started'):
@@ -258,7 +264,7 @@ def audit(*, run='', agent='', task='', since='', last: int = 0, all_=False, jso
             if t0:
                 add(t0, who, f"step {s.get('label')} ({s.get('phase')})", res, int((t1 - t0).total_seconds() * 1000) if t1 and sid in done else None)
     opened = {}
-    for lg in sorted(log.read_log(since=frm) or [], key=lambda x: util.parse_at(x.get('at')) or now):
+    for lg in sorted(log.read_log([stream] if stream else None, since=frm) or [], key=lambda x: util.parse_at(x.get('at')) or now):
         if names and not (lg.get('run') in names or (lg.get('agent') and lg.get('agent') in agents)):
             continue
         if agent and lg.get('agent') != agent:
@@ -280,7 +286,7 @@ def audit(*, run='', agent='', task='', since='', last: int = 0, all_=False, jso
             add(lg.get('at'), w, f"build {lg.get('event')} {lg.get('kind')} {lg.get('project')}",
                 f"waited {lg.get('waitSec')} s" if lg.get('event') == 'start' else f"code {lg.get('code')}, peak {lg.get('peakGB')} GB", 1000 * lg['sec'] if lg.get('sec') else None)
         elif st == 'guard':
-            add(lg.get('at'), w, f"guard {lg.get('event')} {lg.get('tool')}", _c(lg.get('why'), 70))
+            add(lg.get('at'), w if w != '-' else str(lg.get('agentId') or 'main')[:8], f"guard {lg.get('event')} {lg.get('tool')} [{guard_rule(lg.get('why'))}]", _c(lg.get('cmd') or lg.get('why'), 70))
         elif st == 'signals':
             add(lg.get('at'), w, f"learn {lg.get('skill')}/{lg.get('kind')}", _c(lg.get('text')))
         elif st == 'decisions-log':

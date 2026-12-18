@@ -14,6 +14,8 @@ def test_inbox_all_lists_read_messages(run):
     assert run('bossy', 'board', 'msg', '-To', 'agent-a', '-From', 'agent-b', '-Text', 'ping two').returncode == 0   # -From: the sender, as -Agent
     assert 'ping two' in run('bossy', 'board', 'inbox', '-Agent', 'agent-a').stdout
     assert run('bossy', 'board', 'inbox', '-From', 'agent-a').returncode == 2   # msg only
+    bare = run('bossy', 'board', 'msg', '-To', 'agent-a', '-Text', 'ping four', env={'KIT_AGENT': '', 'CLAUDE_AGENT': ''})
+    assert bare.returncode == 2 and '-From coordinator -To agent-a' in bare.stdout   # no sender: the example names it
     assert run('bossy', 'board', 'msg', 'agent-a', 'hello', 'there', '-Agent', 'agent-b').returncode == 0   # words: To, then the text
     assert 'hello there' in run('bossy', 'board', 'inbox', '-Agent', 'agent-a').stdout
     assert run('bossy', 'board', 'show', 'x').returncode == 2   # a stray word: usage
