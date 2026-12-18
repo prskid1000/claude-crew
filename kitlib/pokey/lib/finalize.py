@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L18-181 helpers · L184-231 evidence · L234-424 guards · L427-636 check · L639-741 entry · L744-1222 publish"""
+Sections: L18-181 helpers · L184-231 evidence · L234-424 guards · L427-636 check · L639-744 entry · L747-1225 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -709,6 +709,9 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
     kb_bad = _known_bad(item, L(res.get('checks')))
     if kb_bad:
         raise RuntimeError(f"{code} known-bug check: {'; '.join(kb_bad)} - nothing was published. Fix knownBug in results.json (or drop it: defect own / new), then re-run.")
+    kc_bad = kit_caused_fails(L(res.get('checks')), x['d'])
+    if kc_bad:
+        raise RuntimeError(f"{code} kit-caused check: a FAIL citing a console error the kit browser causes: {KIT_CAUSED_FIX}: {', '.join(kc_bad)} - nothing was published.")
     gaps = _doc_gaps(x)
     if gaps and not x['doc_sib']:
         raise RuntimeError(f"{code} doc check: {', '.join(gaps)}: {GAP_WHY} - nothing was published.")

@@ -1,6 +1,6 @@
 """pokey report: the QA report as Markdown (formats/qa-report.json, tracker comments, report.md) and styled HTML for Google Docs import.
 Usage: import from pokey.lib.finalize (no CLI). Exit codes: none (library).
-Sections: L10-147 names · L150-339 markdown · L342-497 html"""
+Sections: L10-150 names · L153-342 markdown · L345-500 html"""
 import html as _html, json, os.path as osp, re
 from urllib.parse import urlparse
 
@@ -135,10 +135,13 @@ def pass_says_nt(checks, d=''):
 
 def kit_caused_fails(checks, d=''):
     """FAIL rows citing a console error the kit browser causes (engine_playwright.kit_caused, NG05604) untagged: results patch and finalize -Check
-    refuse them; a row that tags it 'kit-caused' failed on something else."""
+    refuse them; a row that tags it 'kit-caused' failed on something else. d (<run>/<code>): its target's browser block wins, as browser_opts."""
     from _kit.jsonio import read_json
     from pokey.lib import engine_playwright as ep, targets
-    bo = (read_json(targets.targets_file(), {}) or {}).get('browser') or {}
+    cf, run = read_json(targets.targets_file(), {}) or {}, (read_json(osp.join(osp.dirname(d), 'run.json'), {}) if d else {}) or {}
+    item = next((i for i in run.get('items') or [] if isinstance(i, dict) and i.get('code') == osp.basename(d)), {}) if isinstance(run, dict) else {}
+    tn = ps(item.get('target') or (run.get('target') if isinstance(run, dict) else ''))
+    bo = {**(cf.get('browser') or {}), **(((cf.get('targets') or {}).get(tn) or {}).get('browser') or {})}
     texts = {ps(c.get('id')): f"{note_full(d, c, 'observed') if d else ps(c.get('observed'))} {ps(c.get('verify'))}"
              for c in checks if isinstance(c, dict) and ps(c.get('result')).upper() == 'FAIL'}
     return [i for i, t in texts.items() if ep.kit_caused(t, bo) and not re.search(r'(?i)\bkit-caused\b', t)]

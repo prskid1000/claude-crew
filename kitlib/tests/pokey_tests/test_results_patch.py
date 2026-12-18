@@ -45,7 +45,22 @@ def test_patch_guards_text_and_evidence(tmp_path):
     assert out.startswith('patched T1: 1 changed') and 'PROSE ' in out
     with pytest.raises(RuntimeError, match='FAIL citing a console error the kit browser causes: X4'):   # NG05604: the kit's own service-worker block
         results('patch', run_dir=rd, code='T1', patch=json.dumps({'add': [{'id': 'X4', 'result': 'FAIL', 'observed': 'Console shows NG05604 vs none.'}]}))
+    tf = tmp_path / 'targets.json'   # the run's target turns the block off (browser.diskCache): a real NG05604, a plain FAIL
+    tf.write_text(json.dumps({'targets': {'t': {'browser': {'diskCache': True}}}}), encoding='utf-8')
+    (tmp_path / 'run.json').write_text(json.dumps({'title': 'r', 'target': 't', 'items': [{'code': 'T1', 'subtasks': []}]}), encoding='utf-8')
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr('pokey.lib.targets.targets_file', lambda: str(tf))
+        assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'add': [{'id': 'X5', 'result': 'FAIL', 'observed': 'Console shows NG05604 vs none.'}]}))
     assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'add': [{'id': 'X4', 'result': 'FAIL', 'observed': 'Save gives 500 vs saved; NG05604 kit-caused.'}]}))
+    from pokey.lib import browser   # browser.watch tags them at capture: kitCaused, out of failed / jsErrors; browser.diskCache on: real ones
+    on, msg = {}, lambda t: type('M', (), {'type': 'error', 'text': t})()
+    page = type('Page', (), {'url': 'u', 'on': lambda self, ev, fn: on.__setitem__(ev, fn)})()
+    for bo in ({}, {'diskCache': True}):
+        net = browser.watch(page, None, bo)
+        on['console'](msg('NG05604'))
+        on['console'](msg('TypeError: options.find'))
+        on['pageerror'](Exception('SecurityError: caching service worker is off in kit browsers'))
+        assert [c['kitCaused'] for c in net['console']] + [net['jsErrors']] == ([True, False, True, 0] if not bo else [False, False, 1])
     with pytest.raises(RuntimeError, match=r'over the prose limits.*data_created\[d1\]\.note'):   # a top note it brings in refuses as -Check does
         results('patch', run_dir=rd, code='T1', patch=json.dumps({'top': {'data_created': [{'id': 'd1', 'note': 'one row. ' * 45}]}}))
     was = (tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8')
