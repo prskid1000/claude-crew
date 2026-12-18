@@ -465,7 +465,7 @@ def _tracker(argv):
     elif v == 'bug':   # ONE open QA collector [Bug] per ask
         if not (g('Key') and g('Name') and g('Text')):   # no -Parent: a top-level [Bug] in -List / tracker.list, assigned to tracker.owner (owner 2026-12-15)
             print("usage: tracker bug [-Parent <ask>] -Key <qa-<run> | watch-<env>-<signature>> -Name '<title: the kit adds tracker.kindPrefixes.bug>' -File <md> "
-                  "[-Signature 'a|b'] [-Task <suspect MR's task: in test -> a comment, no [Bug]>] [-Area <naming key area>] [-List (default tracker.bugList)] [-Assignee] [-Priority]")
+                  "[-Signature 'a|b'] [-Task <suspect MR's task: in test -> a comment, no [Bug]>] [-Area <naming key area>] [-List (default: tracker.bugListByProduct by -Area, else tracker.bugList)] [-Assignee] [-Priority]")
             return 2
         if not re.match(r'(?i)^(qa|watch)-', g('Key')):
             print(f"tracker bug refused: -Key '{g('Key')}' is no QA / watch defect key (qa-<run>, watch-<env>-<signature>); any other task: tracker create -Spec <json> (crafty.py \"task spec\")")

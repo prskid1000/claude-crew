@@ -64,7 +64,11 @@ def test_tracker_pure_and_local_flow(tr, capsys):
             mp.setattr(T, 'value', lambda k, d=None, _l=lists: _l if k == 'trackerLists' else d)
             mp.setattr(T, 'tracker_repo', lambda _r=repo: _r)
             T.new_task('', 'Listed task', 'x')
-    assert seen[0] == 'LX' and seen[1] != 'LX' and seen[2] != 'LX'
+        bcf = {'tracker.list': 'LL', 'tracker.bugListByProduct': {'SH': 'LS'}}
+        mp.setattr(T, 'setting', lambda k, d=None: bcf.get(k, d))   # tracker create of a top-level [Bug]: its product's bug list; other kinds: tracker.list
+        T.new_task('', '[Bug] Shop crash', 'x', area='SH-API')
+        T.new_task('', 'Shop feature', 'x', area='SH-API')
+    assert seen[0] == 'LX' and seen[1] != 'LX' and seen[2] != 'LX' and seen[3:] == ['LS', 'LL']
     with pytest.MonkeyPatch.context() as mp:   # duplicate score counts both titles: a short title inside a long one is no match, a near copy is
         mp.setattr(T, 'statuses', lambda: {'todo': ['to do']})
         mp.setattr(T, 'get_tasks', lambda lid, st='': [{'id': 'g1', 'name': 'Traffic sheet HE and HM'}, {'id': 'g2', 'name': '[Bug] Traffic sheet slow on subcontracted legs'}])
@@ -90,6 +94,9 @@ def test_tracker_pure_and_local_flow(tr, capsys):
                     T.add_ask_bug('', 'watch-y', 'Watch y (+2 more)', '', [d1], top=True)
             else:
                 assert T.add_ask_bug('', 'watch-y', 'Watch y (+2 more)', '', [d1], top=True)['id'] == 'new-in-LB'
+        cfg = {'tracker.bugList': 'LB', 'tracker.list': 'LL', 'naming.products': {'SH': 'Shop App'}, 'tracker.bugListByProduct': {'shopapp': 'LS'}}
+        mp.setattr(T, 'setting', lambda k, d=None: cfg.get(k, d))   # tracker.bugListByProduct first when the product is known (code or name), else tracker.bugList
+        assert [T.default_list(True, p) for p in ('SH-API', 'Shop-App', 'XX-API', '')] == ['LS', 'LS', 'LB', 'LB'] and T.default_list(False, 'SH') == 'LL'
         mp.setattr(T, 'TYPE', 'github')   # an issue tracker: its repo is the list
         mp.setattr(T, 'setting', lambda k, d=None: d)
         mp.setattr(T, 'tracker_repo', lambda: 'o/r')

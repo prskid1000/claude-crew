@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L33-82 hooks · L85-167 setup · L170-426 helpers · L429-593 reads · L596-1060 writes · L1063-1177 prior ·
-  L1180-1342 ask bugs
+Sections: L33-82 hooks · L85-167 setup · L170-426 helpers · L429-593 reads · L596-1073 writes · L1076-1190 prior ·
+  L1193-1355 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -846,10 +846,21 @@ def set_head_comment(task_id, kind, text, heading='', match=None):
     return r
 
 
-def default_list(bug=False):
-    """A new task's list with no -List: tracker.bugList (a top-level [Bug]), else tracker.list, else the one trackerLists entry."""
+def product_bug_list(product):
+    """tracker.bugListByProduct's list for a product code (HM, HM-API) or its naming.products name (any case); '' unmapped."""
+    flat = lambda s: re.sub(r'[^a-z0-9]', '', str(s or '').lower())
+    by = {flat(k): str(v) for k, v in (setting('tracker.bugListByProduct', {}) or {}).items() if v}
+    code = str(product or '').split('-')[0]
+    names = setting('naming.products', {}) or {}
+    return next((by[c] for c in (flat(product), flat(code), flat(names.get(code.upper(), '') if isinstance(names, dict) else '')) if c and c in by), '') if by and code else ''
+
+
+def default_list(bug=False, product=''):
+    """A new task's list with no -List: a top-level [Bug]: tracker.bugListByProduct (product known), else tracker.bugList;
+    then tracker.list, else the one trackerLists entry."""
     tl = list(dict.fromkeys(x for x in (value('trackerLists', []) or []) if x))
-    return str((setting('tracker.bugList', '') if bug else '') or setting('tracker.list', '')) or (str(tl[0]) if len(tl) == 1 and not tracker_repo() else '')
+    bl = (product_bug_list(product) or setting('tracker.bugList', '')) if bug else ''
+    return str(bl or setting('tracker.list', '')) or (str(tl[0]) if len(tl) == 1 and not tracker_repo() else '')
 
 
 def new_task(list_id='', name='', description='', parent='', assignee='', priority='', new_task='', related=(), area=''):
@@ -860,7 +871,9 @@ def new_task(list_id='', name='', description='', parent='', assignee='', priori
     name = hook('resolve_task_name')(name, parent, area, True)
     if gap:
         raise RuntimeError(f"tracker create refused: subtask '{name}' of {parent} lacks {', '.join(gap)} (templates.md task-description): crafty.py tracker create -Spec <json> (crafty.py \"task spec\")")
-    list_id = list_id or default_list()
+    if not list_id:   # a top-level [Bug] (tracker create -Spec / -Key): its product's bug list (owner dec-default)
+        bug = not sub and str(hook('name_kind')(name).get('kind') or '').lower() == 'bug' if hook('name_kind') else False
+        list_id = default_list(bug, area or (hook('name_meta')() or {}).get('key', ''))
     if new_task:
         write_log('calls', 'prior-override', {'what': f'task {name}', 'reason': new_task, **({'matched': [], 'parent': parent} if sub else {})})
     else:
@@ -1227,9 +1240,9 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
     if not ask and not top:   # owner 2026-12-09: a QA collector sits under the task it came from; top=True (tracker bug without -Parent, owner 2026-12-15): a top-level [Bug] in list_id / tracker.list
         raise ValueError('add_ask_bug: ask (the parent task) is required')
     if top and not ask:
-        list_id = list_id or default_list(bug=True) or (tracker_repo() if TYPE in ('github', 'gitlab') else '')
+        list_id = list_id or default_list(bug=True, product=area) or (tracker_repo() if TYPE in ('github', 'gitlab') else '')
         if not list_id and TYPE not in ('none', 'command'):   # a remote tracker: every trackerLists list read task by task, then no create (watchy-prod-14: 20 min)
-            raise ValueError('tracker bug: no list for a top-level [Bug]: pass -List <id>, or set tracker.bugList (else tracker.list) in kit.local.json; nothing read')
+            raise ValueError('tracker bug: no list for a top-level [Bug]: pass -List <id>, or set tracker.bugListByProduct / tracker.bugList (else tracker.list) in kit.local.json; nothing read')
     name = hook('bug_name')(name)
     key = re.sub(r'[^\w.-]+', '_', str(key or '')).strip('_')
     if not key:
