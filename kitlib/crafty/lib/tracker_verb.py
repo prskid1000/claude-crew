@@ -4,7 +4,7 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage.
-Sections: L22-101 spec · L104-228 publish · L231-278 scope · L281-658 the verb
+Sections: L22-101 spec · L104-228 publish · L231-278 scope · L281-660 the verb
 """
 import copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -330,13 +330,15 @@ def _brief_task(t):
     return o
 
 
-def _brief_comment(c):
-    """Summary of a comment: user, date, id, text head; the whole comment: tracker comments <id> -Full."""
+def _brief_comment(c, tid=''):
+    """Summary of a comment: user, date, id, text head; a cut text names tracker comments <id> -Full."""
     if not isinstance(c, dict):
         return c
     t = _s(c.get('text'))
     o = {k: c[k] for k in ('id', 'user', 'date') if c.get(k)}
     o['chars'], o['head'] = len(t), _head(t, 200)
+    if len(t) > 200:
+        o['full'] = f'tracker comments {tid} -Full prints the whole text'
     return o
 
 
@@ -463,7 +465,7 @@ def _tracker(argv):
         return 0
     elif v == 'comments':
         cs = list(tracker.get_comments(tid) or [])
-        _out(cs if opt.get('Full') else [_brief_comment(c) for c in cs])
+        _out(cs if opt.get('Full') else [_brief_comment(c, tid) for c in cs])
     elif v == 'uncomment':   # one comment by id: a stale hand-written kit comment
         if not (tid and x):
             print('usage: tracker uncomment <task> <comment id> (ids: tracker comments <task>)')

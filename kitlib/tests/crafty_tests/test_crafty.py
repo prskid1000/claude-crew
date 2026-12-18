@@ -740,7 +740,7 @@ def test_tracker_flags_golden(kit_env, capsys):
         assert json.loads(capsys.readouterr().out)['description'] == task['description']
         assert tracker_verb._tracker(['comments', 'T1']) == 0
         c = json.loads(capsys.readouterr().out)[0]
-        assert c['chars'] == 700 and len(c['head']) < 300
+        assert c['chars'] == 700 and len(c['head']) < 300 and 'comments T1 -Full' in c['full']
         assert tracker_verb._tracker(['comments', 'T1', '-Full']) == 0
         assert json.loads(capsys.readouterr().out)[0]['text'] == 'y' * 700
     from _kit import tracker   # an MR task in test owns the defect: a comment, never a [Bug] (owner 2026-12-10)

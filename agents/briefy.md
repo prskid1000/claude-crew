@@ -39,8 +39,8 @@ Non-negotiables:
    `spec retire <task> --reason 'superseded by <task>'`.
 
 **brief / bugfix:**
-1. Read every item (`crafty.py tracker view <id>` + comments; bugs: `bossy.py bugbrief -Task <id> -Mandate '<words>'`,
-   templates.md "Bug-fix brief").
+1. Read every item (`crafty.py tracker view <id> -Full` + `comments <id> -Full`;
+   bugs: `bossy.py bugbrief -Task <id> -Mandate '<words>'`, templates.md "Bug-fix brief").
 2. **Impact check** per item (read-only): callers of each changed API, method, table (grep, `git log -S`); settings and
    feature switches on the path; live data shapes (read-only SQL); open MRs on the same files; bugs: a fresh repro plan.
    Each finding -> the item's row or Overlaps.

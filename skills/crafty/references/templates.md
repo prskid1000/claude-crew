@@ -99,7 +99,7 @@ gap, a rule not as-written with no decision, an answered decision no `change` li
 ## Bug-fix brief
 `bossy.py bugbrief -Task <id>` writes it (failed checks, evidence, repos), added to the wave brief:
 ```markdown
-1. Read the bug: crafty.py tracker view <id> + comments (the QA comment lists failed and untested checks).
+1. Read the bug: crafty.py tracker view <id> -Full + comments -Full (QA comment: failed, untested checks).
 2. Investigate before any edit (crafty step 2): reproduce LOCALLY (envy "Debug locally" -> `repro` case; else say why, reproduce
    on the test env) -> the impact map.
 3. Classify each check: real bug (root cause + regression test red, then green) · stale deploy (the missing commit)
