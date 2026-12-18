@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17-390 helpers · L393-600 check · L603-680 verbs"""
+Sections: L17-390 helpers · L393-601 check · L604-681 verbs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -400,9 +400,10 @@ def _check(a, d, stale):
         cr = usage.set_ctx_check(a['ctx'], a['decision'], a['reason'], osp.join(d, f"{a['session']}.json") if a['session'] else '')
         util.emit(cr)
         return 1 if str(cr or '').startswith('board check: no ') else 0
-    if not a['worktree']:   # omitted: the kit worktree the caller stands in
+    if not a['worktree']:   # omitted: the linked kit worktree the caller stands in (never the main checkout)
         top = proc.git_out('', 'rev-parse', '--show-toplevel')
-        a['worktree'] = top if top and osp.isfile(osp.join(top, 'kitlib', 'bossy', 'bossy.py')) else ''
+        gd, cd = (osp.normcase(osp.abspath(proc.git_out('', 'rev-parse', *o) or '')) for o in (('--absolute-git-dir',), ('--path-format=absolute', '--git-common-dir')))
+        a['worktree'] = top if top and gd != cd and osp.isfile(osp.join(top, 'kitlib', 'bossy', 'bossy.py')) else ''
     if not a['worktree']:
         raise cli.Stop('board check -Worktree <dir> -Session <token>: -Worktree missing (a CONTEXT-CHECK answer: -Decision)', usage=True)
     mine = norm(a['worktree'])

@@ -14,6 +14,18 @@ def test_inbox_all_lists_read_messages(run):
     assert run('bossy', 'board', 'msg', '-To', 'agent-a', '-From', 'agent-b', '-Text', 'ping two').returncode == 0   # -From: the sender, as -Agent
     assert 'ping two' in run('bossy', 'board', 'inbox', '-Agent', 'agent-a').stdout
     assert run('bossy', 'board', 'inbox', '-From', 'agent-a').returncode == 2   # msg only
+    assert run('bossy', 'board', 'msg', 'agent-a', 'hello', 'there', '-Agent', 'agent-b').returncode == 0   # words: To, then the text
+    assert 'hello there' in run('bossy', 'board', 'inbox', '-Agent', 'agent-a').stdout
+    assert run('bossy', 'board', 'show', 'x').returncode == 2   # a stray word: usage
+    assert run('bossy', 'board', 'check', '-Session', 'x').returncode == 2   # cwd not in a linked kit worktree: no claim written
+
+
+def test_state_lint_names_a_file_with_no_finding(capsys):
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    import kitbag
+    assert kitbag.cmd_state(['lint', 'no-such-dir/none.json']) == 0
+    assert 'no finding' in capsys.readouterr().err
 
 
 @pytest.mark.real

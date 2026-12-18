@@ -18,7 +18,7 @@
   python -X utf8 kitbag.py settings list|explain|set|reset ...   # the registered settings: layers, the one writer (kitbag_settings.py)
   python -X utf8 kitbag.py doc schema|fill|render|read|check <kind> ...   # the document engine: definitions in skills/bossy/assets/formats.json (kitbag_docs.py)
   python -X utf8 kitbag.py migrate         # one-time: retired install records out (.githooks/post-merge runs it)
-  python -X utf8 kitbag.py state lint [<file> ...] [--since <min>] [--json] | state writers | state todo add|done|lint <file> ...   # state files vs STATE.md Inventory; run files vs its Artefacts (drift guard)
+  python -X utf8 kitbag.py state lint [<file> ...] [--since <min>] [--json] | state writers | state todo add|done|lint <file> ...   # state and run files vs STATE.md (drift guard)
   python -X utf8 kitbag.py tests record|stats|audit ...   # kit test history: per-check results, stable / flaky / failing, the stable tier (kitbag_tests.py)
   python -X utf8 kitbag.py ui-check <page.html> [--widths 1920,1366,900,390] [--open id,id] [--click 'sel,sel;sel']   # headless shots (<shots>/ui-check) + clipped text; the served dashboard: each fact in one section
 
@@ -30,7 +30,7 @@ a non-kit dir).
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-421 kitlog ·
   L423-1125 load · L1127-1708 lint · L1710-2049 lint command · L2051-2181 audit · L2183-2244 registry · L2246-2303 runOn ·
   L2305-2391 tools · L2393-3161 parity · L3163-3422 arch lint · L3424-3566 prose · L3568-3765 code · L3767-4007 sections ·
-  L4009-4072 budget · L4074-4357 migrate · L4359-4501 plugins · L4503-4699 state lint · L4701-4768 main"""
+  L4009-4072 budget · L4074-4357 migrate · L4359-4501 plugins · L4503-4702 state lint · L4704-4771 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -4542,7 +4542,7 @@ def artefact_lint(kit, scripts):
     return out
 
 def shape_ok(shape, f):
-    """A file vs an Artefacts shape: md = its first non-empty line matches, json = one object with those keys."""
+    """A file vs an Artefacts shape: md = first line matches, json = an object with those keys."""
     if not shape or shape == 'any':
         return True
     if shape.startswith('json '):
@@ -4559,8 +4559,8 @@ def shape_ok(shape, f):
 TODO_ITEM = re.compile(r'^- \[[ x]\] [\w.-]+ · [^·\n]+ · \S[^\n]*$')   # - [ ] <code> · <desc> · <ref>
 
 def todo_cmd(a):
-    """state todo add <file> <code> "<desc>" <ref> | done <file> <code> [<ref>] | lint <file>: a kitty to-do / handoff list,
-    one item shape (STATE.md Artefacts kitty-todo); a bare <file> name goes under <runtime>/work/agents/kitty/."""
+    """state todo add <file> <code> "<desc>" <ref> | done <file> <code> [<ref>] | lint <file>: a kitty to-do list; a bare name:
+    <runtime>/work/agents/kitty/."""
     if len(a) < 2 or a[0] not in ('add', 'done', 'lint'):
         print(todo_cmd.__doc__, file=sys.stderr)
         return 2
@@ -4594,8 +4594,7 @@ def todo_cmd(a):
     return 0
 
 def artefact_files(since_min=0):
-    """Drift guard on run files: a .md / .json in a shared place no Artefacts / Inventory row lists = BAD; agent scratch of no
-    listed shape and loose work/ files = WARN."""
+    """Run files: a .md / .json no Artefacts / Inventory row lists = BAD; unlisted agent scratch and loose work/ files = WARN."""
     rt, now, out = runtime_dir(), time.time(), []
     rows = [(g, s) for _, _, g, s in artefacts() if g]
     for n, spec in state_schemas().items():   # Inventory dirs: their own files
@@ -4625,9 +4624,9 @@ def artefact_files(since_min=0):
 
 def state_lint(since_min=0):
     """[(level, name, file, problem)]: BAD = unreadable, wrong schemaVersion or a required key missing; WARN = no schemaVersion
-    or a time without an offset. since_min: only files written in the last N minutes."""
+    or a time without an offset. since_min: files written in the last N minutes."""
     out, now, schemas = [], time.time(), state_schemas()
-    own = {osp.normcase(kit_path(n)) for n, s in schemas.items() if not s.startswith('dir') and (n in MAP['runtime'] or n in MAP['durable'])}   # own-row files (runtimes/locks.json) are not their dir's
+    own = {osp.normcase(kit_path(n)) for n, s in schemas.items() if not s.startswith('dir') and (n in MAP['runtime'] or n in MAP['durable'])}   # own-row files are not their dir's
     for name, spec in schemas.items():
         m = re.match(r'(json|jsonl|text|dir)(?:=(\S+))?\s+v(\d+)(?::\s*(.*))?$', spec)
         base = name.split(':')[0]   # <_paths name>:<part> = another file kind in that folder (qa-runs:results)
@@ -4664,7 +4663,7 @@ def state_lint(since_min=0):
     return out + artefact_files(since_min)
 
 def cmd_state(a):
-    """state lint [<file> ...] [--since <min>] [--json]: exit 1 on a BAD file."""
+    """state lint ...: exit 1 on a BAD file."""
     flags, rest = parse_opts(a, ('--since',))
     if rest[:1] == ['todo']:
         return todo_cmd(rest[1:])
@@ -4675,11 +4674,15 @@ def cmd_state(a):
         print(f'{len(rows)} kinds, {sum(w.startswith("free: ") for _, w, _, _ in rows)} still free text')
         return 0
     if rest[:1] != ['lint']:
-        print('usage: kitbag.py state lint [<file> ...] [--since <minutes>] [--json] | state writers', file=sys.stderr)
+        print('usage: kitbag.py state lint [<file> ...] [--since <min>] [--json]', file=sys.stderr)
         return 2
     found = state_lint(float(flags.get('--since') or 0))
     if rest[1:]:
-        found = [x for x in found if any(str(w).replace('\\', '/').lower().endswith(x[2].replace('\\', '/').lower()) for w in rest[1:])]
+        absf = lambda f: osp.normcase(osp.abspath(osp.join(runtime_dir() if f.startswith('work/') else KIT_DIR, f)))
+        want = {osp.normcase(osp.abspath(w)) for w in rest[1:]}
+        found = [x for x in found if absf(x[2]) in want]
+        for w in sorted(want - {absf(x[2]) for x in found}):
+            print(f'state lint: {w}: no finding', file=sys.stderr)
     if flags.get('--json'):
         print(json.dumps([{'level': l, 'name': n, 'file': f, 'problem': p} for l, n, f, p in found]))
     else:   # BAD one line each; WARN counted per name and problem (legacy files are many)
