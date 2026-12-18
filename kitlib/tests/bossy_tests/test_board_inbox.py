@@ -47,7 +47,7 @@ def test_join_parallel_ids_unique(run, kit):   # learny-5: a left retro row of t
         return run('bossy', 'board', 'join', '-Type', 'kitty', '-Agent', rid, '-Run', 'learny-9', '-Subject', 'retro', '-Area', 'kit').stdout   # the resume prompt's id
     assert 'PARALLEL:' in quiet_for(4)   # inside a Monitor wait (guard.warmSec): a live agent, never taken over
     back = quiet_for(10)
-    assert 'RESUME:' in back and 'TAKEOVER' in back and 'PARALLEL:' not in back and f'SESSION {rid}-' in back, back
+    assert 'RESUME:' in back and 'TAKEOVER' in back and 'PARALLEL:' not in back and f'SESSION {rid}-' in back, (back, [(r.get('agent'), r.get('beat'), r.get('status'), r.get('holderPid')) for r in (json.loads(p.read_text(encoding='utf-8')) for p in map(pathlib.Path, glob.glob(osp.join(paths.kit_path('board', kit=kit), '*.json'))))], glob.glob(osp.join(kit, '.runtime', '**', 'resume-*'), recursive=True))
 
 
 def _run_with_steps(tmp_path):
