@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-125 deps · L128-539 verb · L542-654 remove
+Sections: L25-82 helpers · L85-125 deps · L128-540 verb · L543-655 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -452,7 +452,8 @@ def _commit(o):
     if pf and not o.prose_ok and not wip and not src:   # a pick keeps the source's message
         why.append(f"{len(pf)} prose finding(s): rewrite the message (same facts), or -ProseOk '<why>' for a format the brief fixes: {'; '.join(map(str, pf))}")
     if not is_merge:
-        csw = commit_style(co, msg) or commitlint_why(d, msg)   # a hook that ignores commitlint (|| true) let a wrong prefix in
+        own = src and not (o.message or o.message_file or o.spec)   # -ExactPick with the source's own message: its target took it already
+        csw = '' if own else commit_style(co, msg) or commitlint_why(d, msg)   # a hook that ignores commitlint (|| true) let a wrong prefix in
         if csw:
             why.append(csw)
         sc = _py(DEVTOOLS, 'precheck', '--staged', '--dir', d)   # secrets and task ids never enter a commit

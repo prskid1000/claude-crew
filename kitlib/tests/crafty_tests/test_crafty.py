@@ -211,7 +211,14 @@ def test_wt_commit_exact_pick(module_kit, outer, tmp_path):
     git(p, 'checkout', '-q', '-b', 'pick2', 'main')   # a fresh pick: a new commit, the word must name it
     git(p, 'cherry-pick', '--no-commit', s)
     other = run('-Decision', did)
-    fresh = run('-Decision', word(s))
+    local_cfg(module_kit, {'repos': [{'name': 'pk', 'checkout': str(p), 'commitStyle': '^api: .{20,}'}]})   # the source's own subject passes, a new one is checked
+    try:
+        did2 = word(s)
+        restyled = run('-Decision', did2, '-Message', 'fix: a new subject')
+        fresh = run('-Decision', did2)
+    finally:
+        local_cfg(module_kit, None)
+    assert restyled.returncode and 'misses repos[].commitStyle' in restyled.out
     assert other.returncode and 'is no owner word for pick2' in other.out and fresh.returncode == 0, fresh.out
     assert git(p, 'rev-list', '--count', 'main..pick2').stdout.strip() == '1' and pid('pick2') == pid(s)
 
