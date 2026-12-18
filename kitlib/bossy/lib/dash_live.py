@@ -277,7 +277,7 @@ function every(s,f){var k={};s.querySelectorAll('.rgg[data-lz]').forEach(functio
  a.forEach(function(n){var cb=function(x){if(x!==0)got=1;if(--c==0)(bad&&f.e?f.e:f)(got?undefined:0)};cb.e=function(){bad=1;cb()};need(n,cb)})}
 function rs(x){var v=null;try{v=localStorage.getItem('kc-'+x.dataset.g)}catch(e){}if(v===null)return;x.classList.toggle('cl',v=='1');var b=x.querySelector(':scope>.gk .rtg,:scope>.gk .rgb');if(b)b.setAttribute('aria-expanded',v!='1')}
 function put(g,all){var z=Z[key(g)],h=z&&z[2]==g.getAttribute('data-lz')?z[0][g.dataset.g]:null;if(!g.hasAttribute('data-lz'))return;g.removeAttribute('data-lz');
- g.insertAdjacentHTML('beforeend',h==null?"<p class='m kc-miss'>newer data: reload the page</p>":KC_EX([h,z[1]]));g.querySelectorAll('.rgg[data-g]').forEach(rs);
+ g.insertAdjacentHTML('beforeend',h==null?"<p class='m kc-miss' style='grid-column:1/-1'>newer data: reload the page</p>":KC_EX([h,z[1]]));g.querySelectorAll('.rgg[data-g]').forEach(rs);
  if(!all)g.querySelectorAll('.rgg[data-lz]:not(.cl)').forEach(function(x){fill(x)});if(window.kcKb)kcKb()}
 function fill(g,all){var c=function(){put(g,all)};c.e=c;need(key(g),c)}
 function deep(s,f,got,bad){var c=function(a){if(a!==0)got=1;[].slice.call(s.querySelectorAll('.rgg[data-lz]')).forEach(function(x){if(x.hasAttribute('data-lz'))put(x,1)});
