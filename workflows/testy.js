@@ -11,9 +11,9 @@ export const meta = {
  ],
 }
 
-// Sections: L17-62 shared · L63-108 args · L109-130 record-args · L131-167 prepare · L168-189 config · L190-263 prompts ·
-//   L265-288 local · L290-318 app · L319-366 test-prompt · L368-419 verify · L421-602 run-item · L604-624 pool ·
-//   L626-676 budget · L677-732 run · L734-751 learn
+// Sections: L17-61 shared · L62-107 args · L108-129 record-args · L130-166 prepare · L167-188 config · L189-262 prompts ·
+//   L264-287 local · L289-317 app · L318-365 test-prompt · L367-418 verify · L420-601 run-item · L603-623 pool ·
+//   L625-675 budget · L676-731 run · L733-750 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -29,10 +29,9 @@ const DEVIATIONS = { type: 'array', items: { type: 'string' }, description: 'eac
 // assumptions: one definition for every role's report (templates.md "Final reports"); [] when there are none
 const ASSUMPTIONS = { type: 'array', items: { type: 'string' }, description: 'each thing the spec, brief or task does not say that you chose or took as given: "<gap> -> <what you chose> -> <who notices>"; none: []' }
 const OK_SCHEMA ={ type: 'object', properties: { ok: { type: 'boolean' }, output: { type: 'string' }, deviations: DEVIATIONS }, required: ['ok', 'output'] }
-// runStep's wait: the guard denies a foreground call over 120 s, and a call Bash moved to the background was returned as 'exit unknown' (4 steps, 2026-12-03/05)
 const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?` (pokey finalize prints its own EXIT= line: no echo), then wait with foreground Bash calls `timeout 90 bash -c "until grep -q EXIT= <output file>; do sleep 2; done"` (the guard denies a bare loop, a sleep over 30 s and grep outside bash -c), repeated until EXIT= shows, then Read the output file with offset and limit (never cat; only the exit marker: leave that line out of the output you return)'
-// a foreground timeout over 120000 ms is denied (34x + 24x, tidy-23)
-const STEP_BG = (slow) => (slow ? ` ${BG_WAIT},` : ` with a Bash timeout of at most 120000 ms (if Bash moves it to the background, run it again ${BG_WAIT})`)
+// runStep: guard caps foreground at 120 s; EXIT= proves the exit (47 ok=false steps 12-17), a backgrounded call is waited on
+const STEP_BG = (slow) => (slow ? ` ${BG_WAIT},` : ` as \`<command>; echo EXIT=$?\` with a Bash timeout of at most 120000 ms (moved to the background: never rerun it, wait ${BG_WAIT.slice(BG_WAIT.indexOf('with foreground'))})`)
 const LEARN_SCHEMA = { type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }
 // step leaves resolved at launch (CONFIG steps: layers, org locks, run pins; usage.workflow_steps); a key CONFIG lacks: d (the registry default)
 let STEPS = { _: {}, by: {} }

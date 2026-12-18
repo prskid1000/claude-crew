@@ -11,7 +11,7 @@ export const meta = {
  ],
 }
 
-// Sections: L15-60 shared · L61-75 args · L76-103 ingest · L105-114 route · L116-163 judge · L165-199 land · L201-214 close
+// Sections: L15-59 shared · L60-74 args · L75-102 ingest · L104-113 route · L115-162 judge · L164-198 land · L200-213 close
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -27,10 +27,9 @@ const DEVIATIONS = { type: 'array', items: { type: 'string' }, description: 'eac
 // assumptions: one definition for every role's report (templates.md "Final reports"); [] when there are none
 const ASSUMPTIONS = { type: 'array', items: { type: 'string' }, description: 'each thing the spec, brief or task does not say that you chose or took as given: "<gap> -> <what you chose> -> <who notices>"; none: []' }
 const OK_SCHEMA ={ type: 'object', properties: { ok: { type: 'boolean' }, output: { type: 'string' }, deviations: DEVIATIONS }, required: ['ok', 'output'] }
-// runStep's wait: the guard denies a foreground call over 120 s, and a call Bash moved to the background was returned as 'exit unknown' (4 steps, 2026-12-03/05)
 const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?` (pokey finalize prints its own EXIT= line: no echo), then wait with foreground Bash calls `timeout 90 bash -c "until grep -q EXIT= <output file>; do sleep 2; done"` (the guard denies a bare loop, a sleep over 30 s and grep outside bash -c), repeated until EXIT= shows, then Read the output file with offset and limit (never cat; only the exit marker: leave that line out of the output you return)'
-// a foreground timeout over 120000 ms is denied (34x + 24x, tidy-23)
-const STEP_BG = (slow) => (slow ? ` ${BG_WAIT},` : ` with a Bash timeout of at most 120000 ms (if Bash moves it to the background, run it again ${BG_WAIT})`)
+// runStep: guard caps foreground at 120 s; EXIT= proves the exit (47 ok=false steps 12-17), a backgrounded call is waited on
+const STEP_BG = (slow) => (slow ? ` ${BG_WAIT},` : ` as \`<command>; echo EXIT=$?\` with a Bash timeout of at most 120000 ms (moved to the background: never rerun it, wait ${BG_WAIT.slice(BG_WAIT.indexOf('with foreground'))})`)
 const LEARN_SCHEMA = { type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }
 // step leaves resolved at launch (CONFIG steps: layers, org locks, run pins; usage.workflow_steps); a key CONFIG lacks: d (the registry default)
 let STEPS = { _: {}, by: {} }
@@ -104,7 +103,7 @@ const PN = [].concat(P.parity || []).map((c) => `parity next: ${c}`)   // script
 
 // ---- route: the one batched owner ask, SCRIPT-FAULTS, judge queues per kit area (ranked), kitties booked; runs on a no-news prep too (the ask)
 phase('Route')
-const RT1 = await agentOn(`STEP: run exactly this in Bash, foreground, default timeout, nothing else:${PATHS}
+const RT1 = await agentOn(`STEP: run exactly this in Bash, foreground as \`<command>; echo EXIT=$?\` (the EXIT= line stays out of the output), default timeout, nothing else:${PATHS}
 python -X utf8 ${C}/kitlib/bossy/bossy.py learny route -Run '${RUN}' -Json
 Return ok=true when it printed one JSON line; output = that line, verbatim.`, { label: 'route', phase: 'Route', schema: OK_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' }).catch((e) => (log(`route: ${String(e.message || e).slice(0, 160)}`), null))
 let R = null
@@ -171,7 +170,7 @@ const LP = (x, fold) => `Kind fix (learny land, ${x.area}): ship the fix verdict
 0. python -X utf8 ${C}/kitlib/bossy/bossy.py board join -Type kitty -Run ${RUN} -Subject land-${x.area} -Area kit (S = its SESSION, ID = its RUN-ID). A rerun: python -X utf8 ${C}/kitlib/crafty/crafty.py checkpoint -Agent ID -Read; a kit/${RUN}-${x.area} worktree (git -C ${C} worktree list) -> continue in it, never a second; a boarded or pushed commit is never redone (done items in ${x.todo} are shipped). Worktree (never edit ${C}, the live clone): python -X utf8 ${C}/kitlib/crafty/crafty.py wt new -Repo ${C} -Branch kit/${RUN}-${x.area} -Target main -Name ${RUN}-${x.area}; W = its dir; W's own scripts (W/kitlib/...) for every step below but the board, land and learn.${fold ? `
 1. Notes (python -X utf8 W/kitlib/bossy/kitbag.py note): fold (the live clone's pending notes and hit counts into W/notes/); tidy --apply (never a protected, rule or decision note); a SIMILAR line that is one fact: save "<both>" --replaces <id>, then retire the other. A lint NOTE-CAP role still over: retire its least-hit notes (note list --role <s> --load start --level kit; note retire <id> --why "<why>"; never delete a note file by hand), then python -X utf8 W/kitlib/bossy/kitbag.py forget --target over-cap --apply (a BATCH line: run its decide ask once).` : ''}
 2. Each proposal: python -X utf8 W/kitlib/bossy/kitbag.py flow --impact <its file or function>, then its exact edit on every route of its step (AGENTS.md "Routes"); a test case only for code-level logic, as a missing case in the feature's test. One that needs the owner's word, or that an open kit/* branch already makes: leave its to-do item open, list it in "proposedForApproval" with the exact edit.
-3. python -X utf8 W/kitlib/bossy/kitbag.py lint (0 from your edits); python -X utf8 ${C}/kitlib/crafty/crafty.py wt commit -Dir W (it runs tools --write and flow --impact-diff); python -X utf8 W/kitlib/tests/kit_tests.py once on that HEAD (no --area).
+3. python -X utf8 W/kitlib/bossy/kitbag.py lint (0 from your edits); python -X utf8 ${C}/kitlib/crafty/crafty.py wt commit -Dir W (it runs tools --write and flow --impact-diff); python -X utf8 W/kitlib/tests/kit_tests.py, once on that HEAD (no --area).
 4. No land board: python -X utf8 ${C}/kitlib/bossy/bossy.py board leave -Session S -Status paused (nothing committed: board leave -Session S); the workflow reviews the commit with revy, then a ship step rejoins as ID and lands it. Return applied ("<g-ids>: <change>" each), proposedForApproval (left open), rejected, report = ${x.todo}, sha = W's HEAD ("" when nothing was committed), dir = W, session = S, agent = ID.`
 // review + ship: a workflow agent cannot start agents (learny-5: a land kitty boarded 0980fe32 unreviewed), so revy runs as its own step
 const LAND = { ...RESULT, properties: { ...RESULT.properties, sha: { type: 'string' }, dir: { type: 'string' }, session: { type: 'string' }, agent: { type: 'string' } }, required: [...RESULT.required, 'sha', 'dir', 'session', 'agent'] }
@@ -179,7 +178,7 @@ const REVIEW = { type: 'object', properties: { findings: { type: 'array', items:
 const RVP = (x, l) => `Kind kit (run ${RUN}, learny land ${x.area}): review kit/${RUN}-${x.area} at ${l.sha} in ${l.dir} against origin/main, per file (git -C ${l.dir} diff origin/main...${l.sha} -- <file>), as your agent definition says; findings only.${PATHS}`
 const SHP = (x, l, rv) => `Kind fix (learny land, ${x.area}), ship step: you continue agent ${l.agent}; W = ${l.dir} holds kit/${RUN}-${x.area} at ${l.sha}; its to-do items: ${x.todo}.${PATHS}
 0. python -X utf8 ${C}/kitlib/bossy/bossy.py board join -Type kitty -Agent ${l.agent} -Run ${RUN} -Subject land-${x.area} -Area kit -Resume (S = its SESSION), then python -X utf8 ${C}/kitlib/bossy/bossy.py board check -Worktree W -Session S.
-1. ${rv ? `revy's findings below: fix each blocking and should-fix in W (a test case only for code-level logic; one you reject: the reason in "rejected"); after any fix: python -X utf8 W/kitlib/bossy/kitbag.py lint, python -X utf8 ${C}/kitlib/crafty/crafty.py wt commit -Dir W, python -X utf8 W/kitlib/tests/kit_tests.py once on that HEAD.
+1. ${rv ? `revy's findings below: fix each blocking and should-fix in W (a test case only for code-level logic; one you reject: the reason in "rejected"); after any fix: python -X utf8 W/kitlib/bossy/kitbag.py lint, python -X utf8 ${C}/kitlib/crafty/crafty.py wt commit -Dir W, python -X utf8 W/kitlib/tests/kit_tests.py, once on that HEAD.
 Findings: ${JSON.stringify(rv.findings || [])}` : `no review came back: never land board; "rejected" gets "kit/${RUN}-${x.area} ${l.sha}: not reviewed, not landed"; go to step 3.`}
 2. python -X utf8 ${C}/kitlib/bossy/bossy.py land board -Agent ${l.agent} -Session S -Dir W. BOARDED: never touch W again; per shipped group: python -X utf8 ${C}/kitlib/bossy/bossy.py learn -Fixed <g-id> -Ref <sha>, and python -X utf8 ${C}/kitlib/bossy/kitbag.py state todo done ${x.todo} <code>. LAND NOT READY: the reason in "rejected", never into ${C}.
 3. python -X utf8 ${C}/kitlib/bossy/bossy.py board leave -Session S.
@@ -201,7 +200,7 @@ log(`land: ${LANDS.length ? LANDS.map((x, i) => `${x.area} ${LR[i] ? `${(LR[i].a
 // ---- close: the judged groups marked (a shipped fix stays fixed); no kit judge report: the last retro stamp stays (its lines come back, judged groups do not)
 phase('Close')
 const JF = [...(KIT ? [KJ] : []), ...AJS]
-const CL = await agentOn(`STEP: run exactly this in Bash, foreground, default timeout, nothing else:${PATHS}
+const CL = await agentOn(`STEP: run exactly this in Bash, foreground as \`<command>; echo EXIT=$?\` (the EXIT= line stays out of the output), default timeout, nothing else:${PATHS}
 python -X utf8 ${C}/kitlib/bossy/bossy.py learny done -At '${P.at}' -Run '${RUN}'${JF.length ? ` -Judged '${JF.join(',')}'` : ''}
 Return ok=true when it exits 0; output = its output, verbatim.`, { label: 'close', phase: 'Close', schema: OK_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' }).catch((e) => (log(`close: ${String(e.message || e).slice(0, 160)}`), null))
 log(`close: ${String((CL && CL.output) || 'failed: run bossy.py learny done by hand').replace(/\s+/g, ' ').slice(0, 200)}`)

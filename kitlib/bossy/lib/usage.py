@@ -6,9 +6,9 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L23-138 helpers · L141-428 usage · L431-628 runs · L631-1065 pass · L1068-1368 page · L1371-2016 context ·
-  L2019-2246 context flags · L2249-2399 waste · L2402-2558 split · L2561-2761 budget · L2764-2867 handoffs · L2870-2913 limits ·
-  L2916-3036 workflow config · L3039-3049 dead runs · L3052-3177 reset
+Sections: L23-138 helpers · L141-428 usage · L431-645 runs · L648-1068 pass · L1071-1371 page · L1374-2019 context ·
+  L2022-2249 context flags · L2252-2402 waste · L2405-2561 split · L2564-2764 budget · L2767-2870 handoffs · L2873-2916 limits ·
+  L2919-3039 workflow config · L3042-3052 dead runs · L3055-3180 reset
 """
 import contextlib, datetime, glob, hashlib, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -620,12 +620,29 @@ def failed_end(f, tail=65536):
 
 
 def retried_ok(rs):
-    """A failed try whose retry or later round of the same step passed is no failed step (owner 2026-12-09): result pass, `retried` its error."""
+    """A failed try whose retry or later round of the same step passed (or ran on as a wait slice) is no failed step (owner 2026-12-09):
+    result pass, `retried` its error."""
     base = lambda s: re.sub(r'-retry(?=$|[:@~])|~(retry|wait)\d*|@(redo\d*|up)\b', '', str(s.get('label') or ''))
     for i, s in enumerate(rs):
-        if s.get('result') == 'fail' and any(x.get('result') == 'pass' and base(x) == base(s) for x in rs[i + 1:]):
+        if s.get('result') == 'fail' and any(x.get('result') in ('pass', 'wait') and base(x) == base(s) for x in rs[i + 1:]):
             s['result'], s['retried'], s['err'] = 'pass', str(s.get('err') or 'fail'), ''
     return rs
+
+
+def merge_folders(g):
+    """One run = one row: a resumed run's workflow folders (oldest first) merge; a retry that passed in a later folder clears the failure."""
+    if len(g) == 1:
+        return g[0]
+    nw, ss = g[-1], retried_ok([s for r in g for s in r['steps']])
+    sum_of = lambda p: int(sum(_f(r.get(p)) for r in g))
+    mx = lambda p: sorted(str(r.get(p) or '') for r in g)[-1]
+    cs0 = [r['cost'] for r in g if r.get('cost') is not None]
+    return _with_split({'run': nw['run'], 'id': nw['id'], 'ids': [r['id'] for r in g], 'resumed': len(g) - 1, 'label': nw['label'], 'topic': nw['topic'], 'mandate': nw['mandate'],
+                        'qaName': nw['qaName'], 'tasks': list(dict.fromkeys(t for r in g for t in r['tasks'] if t)), 'mrAll': list(dict.fromkeys(m for r in g for m in r['mrAll'] if m)),
+                        'kind': nw['kind'], 'started': g[0]['started'], 'status': nw['status'], 'state': nw['state'], 'lastAt': mx('lastAt'),
+                        'cap': max(_i(r.get('cap')) for r in g), 'spent': max(_i(r.get('spent')) for r in g), 'tok': sum_of('tok'), 'cost': round(sum(cs0), 2) if cs0 else None,
+                        'wall': sum_of('wall'), 'roles': _roles_line(ss), 'done': sum_of('done'), 'total': sum_of('total'),
+                        'merged': len({m for s in ss for m in s.get('mrs') or [] if m}), 'items': max(_i(r.get('items')) for r in g), 'loop': sum_of('loop'), 'at': mx('at'), 'steps': ss}, ss)
 
 
 # ---- pass: aggregate runs, steps, background agents, and coordinator sessions of the last `days` days
@@ -935,21 +952,7 @@ def get_usage(now=None, days=7, seconds=60.0):
         by_run = {}
         for r in sorted(runs, key=lambda r: str(r['started'])):
             by_run.setdefault(str(r['run']), []).append(r)
-        runs = []
-        for g in by_run.values():   # one run = one row: a resumed run's folders merge
-            if len(g) == 1:
-                runs.append(g[0])
-                continue
-            nw, ss = g[-1], [s for r in g for s in r['steps']]
-            sum_of = lambda p: int(sum(_f(r.get(p)) for r in g))
-            mx = lambda p: sorted(str(r.get(p) or '') for r in g)[-1]
-            cs0 = [r['cost'] for r in g if r.get('cost') is not None]
-            runs.append(_with_split({'run': nw['run'], 'id': nw['id'], 'ids': [r['id'] for r in g], 'resumed': len(g) - 1, 'label': nw['label'], 'topic': nw['topic'], 'mandate': nw['mandate'],
-                                     'qaName': nw['qaName'], 'tasks': list(dict.fromkeys(t for r in g for t in r['tasks'] if t)), 'mrAll': list(dict.fromkeys(m for r in g for m in r['mrAll'] if m)),
-                                     'kind': nw['kind'], 'started': g[0]['started'], 'status': nw['status'], 'state': nw['state'], 'lastAt': mx('lastAt'),
-                                     'cap': max(_i(r.get('cap')) for r in g), 'spent': max(_i(r.get('spent')) for r in g), 'tok': sum_of('tok'), 'cost': round(sum(cs0), 2) if cs0 else None,
-                                     'wall': sum_of('wall'), 'roles': _roles_line(ss), 'done': sum_of('done'), 'total': sum_of('total'),
-                                     'merged': len({m for s in ss for m in s.get('mrs') or [] if m}), 'items': max(_i(r.get('items')) for r in g), 'loop': sum_of('loop'), 'at': mx('at'), 'steps': ss}, ss))
+        runs = [merge_folders(g) for g in by_run.values()]
 
         def grp(by, ss=None):
             ss = steps if ss is None else ss
