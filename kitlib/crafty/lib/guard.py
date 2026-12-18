@@ -935,7 +935,7 @@ class _Guard(_FileRules, _CommandRules):
         self.check_open()
         if re.search(r'--no-verify|core\.hooksPath=(/dev/null|nul\b|\s|$)|HUSKY=0|SKIP_HOOKS', self.cmd, re.I) or \
                 re.search(r'\bgit\b[^|;&\r\n]*\bcommit\b[^|;&\r\n]*\s-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)', self.cmd, re.I):
-            self.deny(f"Hooks must run: commit with {kit_cmd('dev')} wt commit; fix what the hook reports.")
+            self.deny(f"Hooks must run: commit with {kit_cmd('dev')} wt commit; fix what the hook reports. A pick a formatter hook rewraps, with the owner's word: wt commit -ExactPick <source sha> -Decision <id>.")
         self.check_push()
         self.check_live_writes()
         self.check_heavy()
