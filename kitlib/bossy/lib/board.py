@@ -202,6 +202,10 @@ def _join_locked(a, d, stale):
     now = util.now()
     mine = sorted(set(_claims(a['worktrees'])))
     same = [e for e in every if e.get('agent') == agent and str(e.get('run') or '') == run and e.get('status') != 'left']
+    ck0 = util.checkpoint(agent, run) if run and same and not a['resume'] and all(_age(e, now) >= 3 for e in same) else None
+    if isinstance(ck0, dict) and not ck0.get('done') and ck0.get('next') != 'none':   # a resume prompt's join: the quiet row is its own (learny-12-p4)
+        a['resume'] = True
+        notes.append(f"RESUME: {agent} has a checkpoint in run {run} and its row is quiet: taking it over")
     # no claims, no -Session: two spawns of one id -> PARALLEL
     rj = [e for e in same if not a['resume'] and (mine or (a['session'] and e.get('session') == a['session'])) and _age(e, now) < 2
           and '|'.join(sorted(set(_claims(e.get('worktrees'))))) == '|'.join(mine)]

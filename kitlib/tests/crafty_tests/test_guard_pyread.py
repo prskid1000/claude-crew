@@ -306,6 +306,7 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch):
     jde = 'json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)'
     assert fc('x --json 2>&1 | python -X utf8 -c "import sys,json"', jde)[0] == 'json-stderr'
     assert fc('x --json > c.json 2>&1; python -X utf8 -c "import json"', jde)[0] == 'json-stderr'   # into the file read next
+    assert fc('python -X utf8 pokey.py api -Target t -Path /a | python -X utf8 -c "import sys,json"', jde)[0] == 'json-pokey-pipe'   # stdout starts HTTP <status>
     assert fc('glab mr view 1 -F json 2>/dev/null | python -X utf8 -c "import sys,json"', jde)[0] == 'data-live'   # an empty live answer
     assert fc("python -c \"import json;json.load(open('a.json'))\"", jde)[0] == 'data-shape'
     assert fc('python -X utf8 kitlib/crafty/crafty.py check', "KeyError: 'repo'")[0] == 'data-shape'   # a kit script's own crash stays open
@@ -510,6 +511,8 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert run(pipe.replace('2>&1', '2>/dev/null')) is None
     to_file = "kitbag.py cost --json > c.json 2>&1; python -X utf8 -c \"import json;print(json.load(open('c.json')))\""
     assert 'script-fault json-stderr' in run(to_file) and run(to_file.replace('2>&1', '2>/dev/null')) is None   # into a file read next
+    papi = 'python -X utf8 kitlib/pokey/pokey.py api -Target t -Path /a | python -X utf8 -c "import sys,json;d=json.load(sys.stdin);print(d)"'
+    assert 'script-fault json-pokey-pipe' in run(papi) and run(papi.replace('json.load(sys.stdin)', 'sys.stdin.read()')) is None   # HTTP <status> first
 
 
 def test_open_file_skips_quoted_data_in_a_python_call():

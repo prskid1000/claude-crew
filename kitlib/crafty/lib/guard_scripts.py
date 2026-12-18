@@ -1812,6 +1812,11 @@ def check_script_faults(a, verb=None):
         return ('kit guard: 2>&1 sends warnings and errors into the JSON this python reads from the pipe (JSONDecodeError): use 2>/dev/null, '
                 f"i.e. {re.sub(r'2>&1', '2>/dev/null', jp.group(0), count=1)[:120]}, or save it to a file and run kitbag.py shape <file> first; pokey.py api prints 'HTTP <status>' before the body: -Save <name> "
                 'writes it as {response: {body}} (script-fault json-stderr).')
+    # pokey.py api stdout starts 'HTTP <status>': never one JSON document (faults 2026-12-17: Expecting value, line 1 column 1)
+    if is_bash and (jp := re.search(r'\bpokey\.py\s+api\b[^|;&\n]*\|\s*(?:\S*[\\/])?(?:python[\d.]*|py)(?:\.exe)?\s[^|]*', body, re.I)) \
+            and re.search(r'\bsys\.stdin', jp.group(0)) and re.search(r'\bjson\.(load|loads|JSONDecoder)\b', jp.group(0)) and 'except' not in jp.group(0):
+        return ("kit guard: pokey.py api prints 'HTTP <status>' before the body, so json.load(sys.stdin) fails at line 1: add -Save <name> -OutDir <dir> "
+                'and read <dir>/<name>.json ({meta, request, response: {status, body}}) after kitbag.py shape <file> (script-fault json-pokey-pipe).')
     # the same into a file a later python of this call json-reads (faults 2026-12-11: cost --json > f 2>&1; json.load(open(f)))
     for jm in (re.finditer(r'(?:&>|>)\s*(?P<f>[^\s;&|<>]+\.json)\b(?P<e>\s*2>&1)?', body) if is_bash else ()):
         rest = body[jm.end():]

@@ -35,6 +35,18 @@ def test_join_parallel_ids_unique(run, kit):   # learny-5: a left retro row of t
         if r.get('agent') == rid and r.get('status') != 'left':
             f.write_text(json.dumps({k: v for k, v in r.items() if k not in ('holderPid', 'holderStart')}), encoding='utf-8')
     assert 'PARALLEL:' in join('retro')   # holderless, under 3 min: still a peer
+    import datetime, os   # a resume: its checkpoint + its quiet row under a live session process -> taken over, never a new id
+    from _kit import proc
+    ck = pathlib.Path(paths.kit_path('agents', kit=kit)) / rid / 'resume-learny-9.json'
+    ck.parent.mkdir(parents=True, exist_ok=True)
+    ck.write_text(json.dumps({'run': 'learny-9', 'next': '4'}), encoding='utf-8')
+    old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=10)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    for f in map(pathlib.Path, glob.glob(osp.join(paths.kit_path('board', kit=kit), '*.json'))):
+        r = json.loads(f.read_text(encoding='utf-8'))
+        if r.get('agent', '').startswith(rid) and r.get('status') != 'left':
+            f.write_text(json.dumps({**r, 'agent': rid, 'beat': old, 'holderPid': os.getpid(), 'holderStart': proc.pid_start(os.getpid())}), encoding='utf-8')
+    back = join('retro')
+    assert 'RESUME:' in back and 'TAKEOVER' in back and 'PARALLEL:' not in back and f'RUN-ID: you are {rid} ' in back, back
 
 
 def _run_with_steps(tmp_path):

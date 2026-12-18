@@ -1096,6 +1096,23 @@ def last_report():
     return dash_live.read_dash_json(pj) or {}
 
 
+def owner_flags_now(j):
+    """The last sweep with owner flags answered since dropped: a DECISION / ENV-FIX naming no pending id, a SETTINGS line the
+    settings check no longer gives (decide answer and settings set --decision land between sweeps, up to 11 min apart)."""
+    fl = j.get('flags') or []
+    dec = [f for f in fl if re.match(r'(DECISION|ENV-FIX) ', str(f.get('what') or ''))]
+    st = [f for f in fl if str(f.get('what') or '').startswith('SETTINGS ')]
+    drop = []
+    if dec:
+        ids = [str(d.get('id')) for d in pending_decisions() if d.get('id')]
+        drop += [f for f in dec if not any(re.search(rf'(?<![\w-]){re.escape(i)}(?![\w-])', str(f.get('what'))) for i in ids)]
+    if st:
+        from bossy.lib import kit_admin
+        now = {str(x.get('what')) for x in kit_admin.supervise_flags_settings(False) or []}
+        drop += [f for f in st if str(f.get('what')) not in now]
+    return dict(j, flags=[f for f in fl if not any(f is d for d in drop)]) if drop else j
+
+
 def heartbeat(brief=False, json_=False):
     """The coordinator's beat: its mark (coordAt, health OVERDUE), the server kept up, the last sweep's ACT / WATCH lines."""
     from crafty.lib import supervise_report as srep
@@ -1109,7 +1126,7 @@ def heartbeat(brief=False, json_=False):
         st['coordAt'] = paths.kit_stamp()
         jsonio.write_atomic(state_file(), jsonio.dumps(st))
     srv = ensure_server()
-    j = last_report()
+    j = owner_flags_now(last_report())
     at = util.parse_at(j.get('at'))
     age = f"{int((util.now() - at).total_seconds() / 60)} min ago" if at else 'never'
     head = [] if srv.startswith('UP ') else [f'SERVER {srv}: the lines below are the last sweep ({age})']

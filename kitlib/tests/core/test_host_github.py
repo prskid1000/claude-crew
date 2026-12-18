@@ -50,7 +50,7 @@ def _host_checks(calls):
     c = api('projects/o%2Fr/merge_requests/7/changes')
     b = api('projects/o%2Fr/repository/merge_base?refs[]=abc&refs[]=staging')
     p = list(api('projects/o%2Fr/pipelines?ref=staging&per_page=10'))
-    j = list(api(f'projects/o%2Fr/pipelines/{p[0]["id"]}/jobs?per_page=100'))
+    j = list(api(f'projects/o%2Fr/pipelines/{p[0]["id"]}/jobs?per_page=100')) if p else []   # no run: only gh-runs fails, never every case
     api('projects/o%2Fr/merge_requests/7/merge', method='PUT', fields={'merge_when_pipeline_succeeds': 'true'})
     lst = list(verb('mr.list', {'repo': 'o/r', 'state': 'opened', 'source_branch': 'f/z'}) or [])
     s = verb('ci.status', {'repo': 'o/r', 'sha': 'zzz'}, no_memo=True)
@@ -62,7 +62,7 @@ def _host_checks(calls):
         'gh-merged': m8['state'] == 'merged' and m8['merge_commit_sha'] == 'm8',
         'gh-changes': len(c['changes']) == 2 and c['changes'][1]['old_path'] == 'old.txt',
         'gh-base': b['id'] == 'base1',
-        'gh-runs': p[0]['sha'] == 'm8' and j[0]['name'] == 'deploy-staging' and j[0]['status'] == 'success',
+        'gh-runs': bool(p and j) and p[0]['sha'] == 'm8' and j[0]['name'] == 'deploy-staging' and j[0]['status'] == 'success',
         'gh-auto': calls.count('gh pr merge 7 -R o/r --squash --delete-branch --auto') == 1,
         'gh-list-head': len(lst) == 1 and lst[0]['iid'] == 9,
         'gh-status-external': s['status'] == 'pending',
