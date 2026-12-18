@@ -43,10 +43,10 @@ def test_join_parallel_ids_unique(run, kit):   # learny-5: a left retro row of t
     old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=10)).strftime('%Y-%m-%dT%H:%M:%SZ')
     for f in map(pathlib.Path, glob.glob(osp.join(paths.kit_path('board', kit=kit), '*.json'))):
         r = json.loads(f.read_text(encoding='utf-8'))
-        if r.get('agent', '').startswith(rid) and r.get('status') != 'left':
-            f.write_text(json.dumps({**r, 'agent': rid, 'beat': old, 'holderPid': os.getpid(), 'holderStart': proc.pid_start(os.getpid())}), encoding='utf-8')
-    back = join('retro')
-    assert 'RESUME:' in back and 'TAKEOVER' in back and 'PARALLEL:' not in back and f'RUN-ID: you are {rid} ' in back, back
+        if r.get('agent') == rid and r.get('status') != 'left':
+            f.write_text(json.dumps({**r, 'beat': old, 'holderPid': os.getpid(), 'holderStart': proc.pid_start(os.getpid())}), encoding='utf-8')
+    back = run('bossy', 'board', 'join', '-Type', 'kitty', '-Agent', rid, '-Run', 'learny-9', '-Subject', 'retro', '-Area', 'kit').stdout   # the resume prompt's id
+    assert 'RESUME:' in back and 'TAKEOVER' in back and 'PARALLEL:' not in back and f'SESSION {rid}-' in back, back
 
 
 def _run_with_steps(tmp_path):
