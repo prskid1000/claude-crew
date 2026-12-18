@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23-59 helpers · L61-170 setup · L172-453 config · L455-662 recover · L665-714 release · L716-826 cost · L828-913 scan ·
-  L915-1205 faults · L1207-1326 popups · L1328-1361 characters · L1363-1513 tools · L1515-1610 org layer
+  L915-1206 faults · L1208-1327 popups · L1329-1362 characters · L1364-1514 tools · L1516-1611 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -973,6 +973,7 @@ FAULT_CLASSES = [
     ('prose-refused', r'refused: \d+ prose finding', None, 'accepted: a kit prose check refusing by design (wt commit, mr, tracker): its line names the fix (rewrite, same facts, or -ProseOk <why>)', ''),
     ('tracker-verb', r'^usage: crafty\.py tracker', r'crafty\.py\s+tracker\s+(find|search|query|get|show|ls)\b', 'accepted: a guessed search verb; tracker_verb.py prints a hint after the usage line: `list [<list>] [-All] [-Assignee <person>]`, `view <id>`', ''),
     ('ui-timeout', r'^playwright\._impl\._errors\.TimeoutError', None, 'accepted: the caller\'s own browser step did not find or click its element in time (the error names the locator and its call log); no guard knows a page state', ''),
+    ('decide-record-flags', r'^usage: decide record\b', FAULT_KIT, 'script: decide record names each missing or wrong flag after its usage line (an unknown -Gate lists the gates); -Task <id> alone stands for -Item', '2026-12-18T12:30'),
     ('kit-usage', r'^usage:', FAULT_KIT, '', ''),
     ('kit-verb', r'.', FAULT_KIT, 'accepted: a kit verb refusing by design (calls.jsonl rc; friction: bossy.py learn)', ''),
     ('own-assert', r'^AssertionError\b', None, 'accepted: the caller\'s own assert stopped its script (a scripted replace\'s miss check, nothing written); base-tools (2026-12-01) sends edits to the Edit tool', ''),

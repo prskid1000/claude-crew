@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-136 helpers · L139-222 ask · L225-268 list · L271-339 answer · L342-365 wait · L368-525 record · L528-657 check ·
-  L660-710 verb"""
+Sections: L22-136 helpers · L139-222 ask · L225-268 list · L271-339 answer · L342-365 wait · L368-530 record · L533-662 check ·
+  L665-715 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -461,9 +461,14 @@ def _record(d, a, crew):
         if why:
             print(why)
             return 1
+    if not a['item'] and a['task']:   # -Item takes a task id: -Task alone names it (faults 2026-12-18)
+        a['item'] = a['task']
     g, item, q, ans, src, by = a['gate'], a['item'], a['question'], a['answer'], a['source'], a['by']
     if not (g in GATES and item and q and ans and src):
-        print(f"usage: decide record -Gate {'|'.join(GATES)} -Item <env|task|MR> -Question <q> -Answer <pick, verbatim> -Source askuser|chat [-By <person>] [-Mrs | -Commit] [-Task] [-Supersedes <ids>] [-NoPublish]")
+        bad = [f'-Gate {g or "(none)"} (one of {"|".join(GATES)})'] if g not in GATES else []
+        bad += [f for f, v in (('-Item', item), ('-Question', q), ('-Answer', ans), ('-Source', src)) if not v]
+        print(f"usage: decide record -Gate {'|'.join(GATES)} -Item <env|task|MR> -Question <q> -Answer <pick, verbatim> -Source askuser|chat [-By <person>] [-Mrs | -Commit] [-Task <id>] [-Supersedes <ids>] [-NoPublish]")
+        print(f"decide record: missing or wrong: {', '.join(bad)}")   # after usage: the fault class keys on ^usage: (faults 2026-12-14: -Gate test, no -Question)
         return 2
     if src == 'coordinator':   # the coordinator's own choice: logged as its own, never a person's word (decide check: "no person")
         if (a['agent'] and a['agent'] != 'coordinator') or g not in ('other', 'plan') or a['sup_ids']:
