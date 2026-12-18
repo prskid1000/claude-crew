@@ -223,7 +223,8 @@ def test_cli_parse_powershell_style():
     assert a == ['join'] and k == {'agent': 'a1', 'run': '-hm-1121', 'claims': True, 'mrs': ['r!1', 'r!2'], 'n': 3}
     _, k = cli.parse(_verb, ['-Agent', 'two', 'words', '-Claims:$false'], 'board')
     assert k == {'agent': 'two words', 'claims': False}
-    for bad, why in ((['-Agnet', 'x'], r'unknown or ambiguous.*valid:.* -RunDir\b'), (['--agent', 'x'], 'unknown option'), (['nope'], 'does not belong to the set')):
+    for bad, why in ((['-Agnet', 'x'], r'unknown or ambiguous.*valid:.* -RunDir\b'), (['--agent', 'x'], 'unknown option'), (['nope'], 'does not belong to the set'),
+                     (['show', 'kitty-2'], r"argument 'kitty-2': name it \(valid:.* -Agent\b")):
         with pytest.raises(cli.Stop, match=why):
             cli.parse(_verb, bad, 'board')
 

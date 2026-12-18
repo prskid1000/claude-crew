@@ -1,9 +1,9 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L17-24 git · L27-76 slots · L79-118 worktrees · L121-436 lanes · L439-643 names · L646-733 helpers ·
-  L736-1135 branches · L1138-1168 sweep · L1171-1300 pool · L1303-1673 lease · L1676-1802 release · L1805-2043 sync ·
-  L2046-2159 pool verb · L2162-2394 sweep verb · L2397-2450 progress
+Sections: L17-24 git · L27-76 slots · L79-124 worktrees · L127-442 lanes · L445-649 names · L652-739 helpers ·
+  L742-1141 branches · L1144-1174 sweep · L1177-1306 pool · L1309-1679 lease · L1682-1808 release · L1811-2049 sync ·
+  L2052-2165 pool verb · L2168-2400 sweep verb · L2403-2456 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
@@ -77,8 +77,8 @@ def assert_slot_own(d, agent, verb):
 
 
 # ---- worktrees: held by a live board agent or a running process
-def wt_held_test():
-    """Classify open test worktree path owner: 'a board agent', 'a running process', or ''."""
+def live_claims():
+    """[(lowercase claimed folder, board row)]: live rows' worktrees and checkpoint dirs since their join."""
     now, hours = clock.now(naive=True), float(params.param('board.rowHours') or 0)
     claimed = []
     for r in status.read_json_files(paths.kit_path('board')):
@@ -92,7 +92,13 @@ def wt_held_test():
                 at = clock.parse(s.get('at'), naive=True) if isinstance(s, dict) else None
                 if at and j and s.get('dir') and at >= j:
                     ds.append(s['dir'])
-        claimed += [osp.abspath(str(x)).rstrip('\\/').lower() for x in ds if re.match(r'^([A-Za-z]:)?[\\/]', str(x))]
+        claimed += [(osp.abspath(str(x)).rstrip('\\/').lower(), r) for x in ds if re.match(r'^([A-Za-z]:)?[\\/]', str(x))]
+    return claimed
+
+
+def wt_held_test():
+    """Classify open test worktree path owner: 'a board agent', 'a running process', or ''."""
+    claimed = [c for c, _ in live_claims()]
     cmds = [p['CommandLine'].replace('/', '\\').lower() for p in os_.sys_procs() if p.get('Id') != os.getpid() and p.get('CommandLine')]
 
     def held(p):

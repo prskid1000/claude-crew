@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-125 deps · L128-540 verb · L543-655 remove
+Sections: L25-82 helpers · L85-125 deps · L128-540 verb · L543-664 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -599,6 +599,15 @@ def _remove(o):
     d = resolve_wt(d)
     if P.test_slot_dir(d):
         raise WtError(f'{d} is a pool slot: never deleted (its build caches stay warm); free it with wt release -Dir {d}')
+    if not o.force:   # a live agent's claimed tree goes only by its own -Session or Claude process (another session removed two live kitties' trees)
+        from _kit.proc import holder
+        me, lp = holder(), osp.abspath(d).rstrip('\\/').lower()
+        by = [r for c, r in P.live_claims() if c == lp and not (o.session and r.get('session') == o.session)
+              and not (me.get('holderPid') and str(r.get('holderPid')) == str(me['holderPid']) and str(r.get('holderStart') or me['holderStart']) == str(me['holderStart']))]
+        if by:
+            r = by[0]
+            raise WtError(f"wt remove refused: {d} is claimed by live board agent {r.get('agent')} (run {r.get('run') or '-'}, beat {r.get('beat')}): "
+                          f"it removes its own tree after LANDED (-Session <its session>); gone or stuck (board show): -Force")
     br = _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))
     br = '' if br == 'HEAD' else br
     gd = _out(git(d, 'rev-parse', '--path-format=absolute', '--git-dir'))
