@@ -26,11 +26,16 @@ def test_heartbeat_reads_the_server_sweep_and_restarts_a_late_one(kit_env, monke
     monkeypatch.setattr(sv, 'ensure_server', lambda: 'RESTARTED: its last sweep is 30 min old')
     owner = [act('DECISION dec-a-2, dec-b-6 (blocking, oldest 9 min): x?', 'DECISION'), act('DECISION dec-c-1 (blocking, oldest 9 min): y?', 'DECISION'),
              act('SETTINGS OVERRIDE: steps.dev.merge auto in your user layer', 'SETTINGS')]   # answered between sweeps: only dec-c-1 stays open
-    stuck = [dict(act(f'STUCK {a} (checky) ({r}): no progress', 'STUCK'), run=r) for a, r in (('t1', 'qa-9'), ('t2', 'qa-8'))]
-    ld = sv.paths.kit_path('launches', create=True)   # launch -Done after the sweep closed qa-9 (by its runDir); qa-8 closed before it
-    for n, (rd, done) in enumerate((('D:/x/qa-runs/qa-9', '2026-12-07T08:05:00Z'), ('D:/x/qa-runs/qa-8', '2026-12-07T07:55:00Z'))):
+    stuck = [dict(act(f'STUCK {a} (checky) ({r}): no progress', 'STUCK'), run=r, session=s) for a, r, s in
+             (('t1', 'qa-9', 's1'), ('t2', 'qa-9', 's2'), ('t5', 'qa-5', None), ('t6', 'testy-hm', None))]
+    bd = sv.paths.kit_path('board', create=True)   # board rows: s1 left since the sweep, s2 of the same run still open
+    for s, st in (('s1', 'left'), ('s2', 'working')):
+        with open(osp.join(bd, f'{s}.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'session': s, 'run': 'qa-9', 'status': st}, fh)
+    ld = sv.paths.kit_path('launches', create=True)   # steps: launch -Done after the sweep closed qa-5 (runDir) and a testy-hm; another testy-hm runs
+    for n, (rn, rd, done) in enumerate((('testy-rm', 'D:/x/qa-runs/qa-5', '2026-12-07T08:05:00Z'), ('testy-hm', '', '2026-12-07T08:05:00Z'), ('testy-hm', '', None))):
         with open(osp.join(ld, f'self-testy-{n}.json'), 'w', encoding='utf-8') as fh:
-            json.dump({'run': 'testy-rm', 'runDir': rd, 'completed': done}, fh)
+            json.dump({'run': rn, 'runDir': rd, 'completed': done}, fh)
     monkeypatch.setattr(sv, 'last_report', lambda: {'at': '2026-12-07T08:00:00Z', 'flags': [act('HANDOFF devy-1 (r1) 20 min ago, no fresh agent yet')] + owner + stuck})
     monkeypatch.setattr(sv, 'pending_decisions', lambda: [{'id': 'dec-c-1'}, {'id': 'dec-a'}])
     from bossy.lib import kit_admin
@@ -40,7 +45,7 @@ def test_heartbeat_reads_the_server_sweep_and_restarts_a_late_one(kit_env, monke
     o = capsys.readouterr()
     assert o.out.startswith('SERVER RESTARTED: its last sweep is 30 min old') and 'HANDOFF' in o.out and 'NEXT=' in o.err
     assert 'dec-c-1' in o.out and 'dec-a-2' not in o.out and 'SETTINGS OVERRIDE' not in o.out
-    assert 't2 (checky)' in o.out and 't1 (checky)' not in o.out
+    assert 't2 (checky)' in o.out and 't6 (checky)' in o.out and 't1 (checky)' not in o.out and 't5 (checky)' not in o.out
     assert sv.jsonio.read_json(sv.state_file())['coordAt']   # health OVERDUE reads the coordinator's mark
 
 

@@ -307,7 +307,7 @@ def stuck_flags(rows, now, stuck_min):
         age = f'{m} min' if m < big else None
         nxt = re.sub(r'^.*; resume it or ', '', str(r.get('next') or ''))
         yield flag('ACT' if m >= 3 * stuck_min else 'WATCH', f"STUCK {r.get('name')} ({r.get('task')}): no progress for {age or 'its whole run'}, nothing it waits on",
-                   f'Read its transcript tail; resume it with RESUME_BRIEF or {nxt}.', kind='STUCK', who=f"{r.get('name')} ({r.get('task')})", age=age, run=r.get('run'),
+                   f'Read its transcript tail; resume it with RESUME_BRIEF or {nxt}.', kind='STUCK', who=f"{r.get('name')} ({r.get('task')})", age=age, run=r.get('run'), session=r.get('session'),
                    problem=f"no progress{' for its whole run' if m == big else ''}, nothing it waits on")
 
 
