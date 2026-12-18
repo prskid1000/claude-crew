@@ -1,4 +1,4 @@
-"""pokey results patch: a patch that cuts a text field, brings in a prose finding or a PASS whose text says NOT_TESTED is refused and one that drops evidence items keeps them, unless it says force; finalize's [Bug] naming area. Usage: python -X utf8 kitlib/tests/kit_tests.py --area results-patch. Exit codes: pytest's (0 pass, 1 a test failed)."""
+"""pokey results patch: a patch that cuts a text field, brings in a prose finding, a PASS whose text says NOT_TESTED or an untagged FAIL on a kit-caused console error is refused and one that drops evidence items keeps them, unless it says force; finalize's [Bug] naming area. Usage: python -X utf8 kitlib/tests/kit_tests.py --area results-patch. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json
 import os
 
@@ -43,6 +43,9 @@ def test_patch_guards_text_and_evidence(tmp_path):
         results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'verify': 'NOT_TESTED | pre-fix build never run'}}}))
     out = results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'result': 'PASS'}}}))   # a field the patch did not write: no refusal
     assert out.startswith('patched T1: 1 changed') and 'PROSE ' in out
+    with pytest.raises(RuntimeError, match='FAIL citing a console error the kit browser causes: X4'):   # NG05604: the kit's own service-worker block
+        results('patch', run_dir=rd, code='T1', patch=json.dumps({'add': [{'id': 'X4', 'result': 'FAIL', 'observed': 'Console shows NG05604 vs none.'}]}))
+    assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'add': [{'id': 'X4', 'result': 'FAIL', 'observed': 'Save gives 500 vs saved; NG05604 kit-caused.'}]}))
     with pytest.raises(RuntimeError, match=r'over the prose limits.*data_created\[d1\]\.note'):   # a top note it brings in refuses as -Check does
         results('patch', run_dir=rd, code='T1', patch=json.dumps({'top': {'data_created': [{'id': 'd1', 'note': 'one row. ' * 45}]}}))
     was = (tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8')

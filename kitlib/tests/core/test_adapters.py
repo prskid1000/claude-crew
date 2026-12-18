@@ -436,6 +436,15 @@ def test_browser_engines(engines, tmp_path):
     served = kitfn('pokey.lib.engine_playwright', 'pw_served', 'pokey_node')
     a, b = served('firefox', {}, {'width': 9, 'height': 9}, [], 0, str(tmp_path)), served('firefox', {}, {'width': 9, 'height': 9}, [], 0, str(tmp_path))
     assert a['ws'] == b['ws'] and re.match(r'^ws://127\.0\.0\.1:\d+/[0-9a-f]{48}$', a['ws']) and '/kit' not in a['ws']
+    on = {}   # the service-worker block's own errors: tagged kitCaused, out of failed / jsErrors; browser.diskCache on: real ones
+    page = type('Page', (), {'url': 'u', 'on': lambda self, ev, fn: on.__setitem__(ev, fn)})()
+    msg = lambda t: type('M', (), {'type': 'error', 'text': t})()
+    for bo in ({}, {'diskCache': True}):
+        net = kitfn('pokey.lib.browser', 'watch', 'pokey_node')(page, None, bo)
+        on['console'](msg('NG05604'))
+        on['console'](msg('TypeError: options.find'))
+        on['pageerror'](Exception('SecurityError: caching service worker is off in kit browsers'))
+        assert [c['kitCaused'] for c in net['console']] + [net['jsErrors']] == ([True, False, True, 0] if not bo else [False, False, 1])
 
 
 def test_served_browser_idle_exit(engines, tmp_path, monkeypatch):

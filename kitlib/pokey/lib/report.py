@@ -1,6 +1,6 @@
 """pokey report: the QA report as Markdown (formats/qa-report.json, tracker comments, report.md) and styled HTML for Google Docs import.
 Usage: import from pokey.lib.finalize (no CLI). Exit codes: none (library).
-Sections: L10-133 names · L136-325 markdown · L328-483 html"""
+Sections: L10-147 names · L150-339 markdown · L342-497 html"""
 import html as _html, json, os.path as osp, re
 from urllib.parse import urlparse
 
@@ -131,6 +131,20 @@ def pass_says_nt(checks, d=''):
     firstAttempt is left out: adoptRetry (testy.js) stores the retried NOT_TESTED attempt there by design."""
     return [ps(c.get('id')) for c in checks if isinstance(c, dict) and ps(c.get('result')).upper().startswith('PASS')
             and (ps(c.get('notAsWritten')).strip() or re.search(r'\bNOT[_ ]TESTED\b', re.sub(NT_HISTORY, '', f"{note_full(d, c, 'observed') if d else ps(c.get('observed'))} {ps(c.get('verify'))}")))]
+
+
+def kit_caused_fails(checks, d=''):
+    """FAIL rows citing a console error the kit browser causes (engine_playwright.kit_caused, NG05604) untagged: results patch and finalize -Check
+    refuse them; a row that tags it 'kit-caused' failed on something else."""
+    from _kit.jsonio import read_json
+    from pokey.lib import engine_playwright as ep, targets
+    bo = (read_json(targets.targets_file(), {}) or {}).get('browser') or {}
+    texts = {ps(c.get('id')): f"{note_full(d, c, 'observed') if d else ps(c.get('observed'))} {ps(c.get('verify'))}"
+             for c in checks if isinstance(c, dict) and ps(c.get('result')).upper() == 'FAIL'}
+    return [i for i, t in texts.items() if ep.kit_caused(t, bo) and not re.search(r'(?i)\bkit-caused\b', t)]
+
+
+KIT_CAUSED_FIX = 'judge the check on the rest (nothing else failed: PASS_WITH_NOTE "(c) kit-caused: NG05604"; else tag it "kit-caused" in the text)'
 
 
 # ---- markdown: ConvertTo-QaReportData, Build-QaReportMd

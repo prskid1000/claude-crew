@@ -1,14 +1,14 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L18-181 helpers · L184-231 evidence · L234-424 guards · L427-632 check · L635-737 entry · L740-1218 publish"""
+Sections: L18-181 helpers · L184-231 evidence · L234-424 guards · L427-636 check · L639-741 entry · L744-1222 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
 from _kit.cli import aliases
 from _kit.steps import step_on
 from _kit.jsonio import dumps, read_json, read_text, write_atomic
-from pokey.lib.report import (EVIDENCE_EXT, EVIDENCE_NAME, NT_MIN_WORDS, note_full, nt_question, nt_reasons, nt_vague, pass_says_nt, ps as s, report_html, report_md, task_link,
+from pokey.lib.report import (EVIDENCE_EXT, EVIDENCE_NAME, KIT_CAUSED_FIX, NT_MIN_WORDS, kit_caused_fails, note_full, nt_question, nt_reasons, nt_vague, pass_says_nt, ps as s, report_html, report_md, task_link,
                               verify_file, verify_status)
 
 POKEY_PY = osp.join(paths.KITLIB, 'pokey', 'pokey.py')
@@ -575,6 +575,10 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
     if pre_ex:
         fail = True
         say(f"{code} pre-existing check: a check of the doc is the task's own: a defect in it is FAIL (defect own; outside the change: new), never waived as pre-existing: {', '.join(pre_ex)}")
+    kc_bad = kit_caused_fails(checks, d)
+    if kc_bad:
+        fail = True
+        say(f"{code} kit-caused check: a FAIL citing a console error the kit browser causes (its service-worker block): {KIT_CAUSED_FIX}: {', '.join(kc_bad)}")
     kb_bad = _known_bad(x['item'], checks)
     if kb_bad:
         fail = True
@@ -621,7 +625,7 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
         why = f"title arrived as '{up_got}', sent '{up_title}'" if not up_rc and up_got is not None else ' | '.join(up_all[-3:])
         say(f"{code} upload check ({x['rtype']} dry run, exit {up_rc}): {why} - fix run.json title or the CLI, then re-run")
     if fail:
-        fix_text = pr or no_class or vague or said_nt or pre_ex or dups or kb_bad or oos_bad or (gaps and not x['doc_sib'])
+        fix_text = pr or no_class or vague or said_nt or pre_ex or kc_bad or dups or kb_bad or oos_bad or (gaps and not x['doc_sib'])
         say(f"next: {f'fix the text above in {results}' + (' (renamed files already in it)' if renamed else '') + ', then ' if fix_text else ''}ONE run: {check_cmd}", 'EXIT=1')
         return 1
     say(f"{code} evidence check: OK ({len(files)} files, standard names, supported types, none empty, unique check ids, note classes, untested blockers, prose"
