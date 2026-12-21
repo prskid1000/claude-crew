@@ -3,7 +3,6 @@ id: editing-file-mixed-crlf-lf
 kind: lesson
 load: start
 roles: [crafty, kitty]
-phases: [code]
 source: migrated:LESSONS.md
 created: 2026-12-01
 updated: 2026-12-22
