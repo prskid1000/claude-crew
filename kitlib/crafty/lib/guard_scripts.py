@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-444 helpers · L447-1500 json walk · L1503-1541 edits · L1544-2071 commands · L2073-2128 agent id ·
-  L2130-2180 reads · L2182-2829 base tools"""
+Sections: L29-444 helpers · L447-1501 json walk · L1504-1542 edits · L1545-2078 commands · L2080-2135 agent id ·
+  L2137-2187 reads · L2189-2851 base tools"""
 import base64
 import fnmatch
 import glob
@@ -472,10 +472,11 @@ def py_json_walk(code, doc, cap=400, budget=60000, src=None):
     Anything it cannot know (another source, a call, a store into the data) is left alone: no guess (faults 2026-12-07)."""
     import ast
     tree = ast.parse(code)
-    for n in ast.walk(tree):   # the code changes the data, or handles its own misses: not walked
-        if (isinstance(n, (ast.Subscript, ast.Attribute)) and not isinstance(n.ctx, ast.Load)) or isinstance(n, (ast.Try, ast.Global, ast.Nonlocal)) \
-                or (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in _J_CHANGE):
-            return None
+    for i, st in enumerate(tree.body):   # from the first statement that changes the data or handles its own misses: not walked (the reads before it run on the file as read; faults 2026-12-21 d['pages'] += after the miss)
+        if any((isinstance(n, (ast.Subscript, ast.Attribute)) and not isinstance(n.ctx, ast.Load)) or isinstance(n, (ast.Try, ast.Global, ast.Nonlocal))
+               or (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in _J_CHANGE) for n in ast.walk(st)):
+            del tree.body[i:]
+            break
     env, left = {}, [budget]
 
     def stored(node):
@@ -2025,13 +2026,19 @@ def check_script_faults(a, verb=None):
             return (f"kit guard: 2>&1 writes warnings and errors into {jm.group('f')}, the JSON this call reads next (JSONDecodeError): "
                     f"use 2>/dev/null or 2>{jm.group('f')}.err, then kitbag.py shape {jm.group('f')} (script-fault json-stderr).")
     # a fetch writes the file a later python of this call json-reads: an HTML page, an empty body or pokey's 'HTTP <status>' line (faults 2026-12-18/19)
-    for fm in (re.finditer(r'\b(?P<w>curl|wget|pokey\.py\s+api)\b[^;&|\n]*?(?:\s(?P<o>-o|-O|--output(?:-document)?)[\s=]+|\s>\s*)["\']?(?P<f>[^\s;&|<>"\']+)', body) if is_bash else ()):
+    # a kit verb's --json / -Json into the file too: the walk cannot see a file the call has not written yet (faults 2026-12-21: tracker view --json assignees are names)
+    for fm in (re.finditer(r'\b(?P<w>curl|wget|pokey\.py\s+api|(?P<k>(?:bossy|crafty|kitbag|envy|phoney)\.py)(?=[^;&|\n]*?\s-(?:-json|Json)\b))\b[^;&|\n]*?(?:\s(?P<o>-o|-O|--output(?:-document)?)[\s=]+|\s>\s*)["\']?(?P<f>[^\s;&|<>"\']+)', body) if is_bash else ()):
         f = fm.group('f')
         if f.lower() in ('-', '/dev/null', 'nul') or (fm.group('w') == 'wget' and fm.group('o') == '-o'):
             continue   # stdout, a discard or wget's log: no file read next
         rest, leaf = body[fm.end():], _leaf_name(f)
         word = r'(?<![\w.-])' + re.escape(leaf) + r'(?![\w.-])'
         if leaf and re.search(word, rest) and re.search(r'\bjson\.loads?\(', rest) and 'except' not in rest and not re.search(r'\bshape\b[^;&|\n]*' + word, rest):
+            if fm.group('k'):
+                if not re.search(r'[\])]\s*\[|\w\[\s*\\?[\'"]|\.(get|items|keys|values)\(|\bfor\b', rest):
+                    continue   # the whole document printed or passed on: nothing indexed
+                return (f"kit guard: {fm.group('k')} writes {f} in the same call that json-reads it, so its shape is unknown before the read "
+                        f"(a list of names where a dict is expected): run the verb alone, then kitbag.py shape {f}, then read it (script-fault data-shape).")
             return (f"kit guard: {fm.group('w').split()[0]} writes {f} in the same call that json-reads it: an error page, an empty body or "
                     f"pokey's 'HTTP <status>' line fails at line 1 (JSONDecodeError): run the fetch alone (pokey.py api: -Save <name> -OutDir <dir>), "
                     f"then kitbag.py shape {f}, then read it (script-fault json-fetch).")
@@ -2785,7 +2792,7 @@ def check_base_tools(a, verb=None):
                     or (lf == 'dir' and re.search(r'\s/s\b', p['text'], re.I))
                     or (re.match(r'^(get-childitem|gci|ls|dir)$', lf) and not bash and re.search(r'\s-(Recurse|r|Filter|Include)\b|[*?]', p['text'], re.I))):
                 say('glob', f'{lf} finds files', 'Glob', format_base_call('glob', p, cwd_b, 0))
-            if lf == 'git' and not any(_LIMIT.match(g['leaf']) or g['leaf'] in ('grep', 'wc', 'sed', 'awk') for g in parsed[1:]):
+            if lf == 'git' and not any(_git_limited(g) for g in parsed[1:]):
                 gi = 0
                 while gi < len(av) and av[gi].startswith('-'):
                     gi += 2 if re.match(r'^-[Cc]$', av[gi]) else 1
@@ -2826,4 +2833,19 @@ def check_base_tools(a, verb=None):
 
 
 GIT_CAP_LINES = 300   # ~4k tokens of diff: under usage.context.bigResultTokens (5.9k)
+
+
+def _git_limited(g):
+    """A pipe step after git that keeps <= GIT_CAP_LINES lines: grep / wc / awk, head / tail -n N, sed -n a,bp, select -First N (CTX-2: | head -n 2000 or | cat passed)."""
+    lf, t = g['leaf'].lower(), ' '.join(g['args'])
+    if lf in ('grep', 'wc', 'awk'):
+        return True
+    if lf in ('head', 'tail'):
+        m = re.search(r'(?:^|\s)(?:-n\s*|--lines[=\s]|-)(\+?)(\d+)\b', t)
+        return not m.group(1) and int(m.group(2)) <= GIT_CAP_LINES if m else not re.search(r'(^|\s)-c\b', t)   # default 10 lines; tail -n +N, -c bytes: no line count
+    if lf == 'sed':
+        m = re.search(r'-n\s+[\'"]?(\d+)\s*,\s*(\d+)\s*p', t)
+        return bool(m) and int(m.group(2)) - int(m.group(1)) < GIT_CAP_LINES
+    m = re.search(r'-(?:First|Last)\s+(\d+)', t, re.I) if lf in ('select-object', 'select') else None
+    return bool(m) and int(m.group(1)) <= GIT_CAP_LINES
 adapters.register('guard', 'base-tools', {'check': check_base_tools})

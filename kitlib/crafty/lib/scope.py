@@ -127,7 +127,7 @@ def scope(*, mrs='', days: int = 7, json_: bool = False):
     probed = {k: v for k, v in probed.items() if (now - (clock.parse(v, naive=True) or now)).days < 1}
     write_atomic(pf, json.dumps(probed, separators=(',', ':')))
     if hits:
-        print(f"WATCH OUT-OF-AREA merged: {'; '.join(hits)} | Tell the owner before any deploy of it: a revert MR, or their yes: decide record -Gate scope -Item <branch> (then supervise -Ack).")
+        print(f"WATCH OUT-OF-AREA merged: {'; '.join(hits)} | Tell the owner before any deploy of it: a revert MR, or their yes: decide record -Gate scope -Item <branch> (then supervise -Ack '<flag start, 20+ characters>' -Reason '<their yes>').")
     else:
         print('scope: no merged MR outside its area')
     return 0

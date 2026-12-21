@@ -6,8 +6,8 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
 Sections: L21-58 helpers · L61-77 health · L80-150 mirrors · L153-321 org layer · L324-413 browser policy · L416-611 impact gate ·
-  L614-713 prepush · L716-886 land · L889-1548 land train · L1551-1669 weekly tests · L1672-1699 state lint ·
-  L1702-1755 precommit · L1758-1937 health verb"""
+  L614-713 prepush · L716-886 land · L889-1549 land train · L1552-1670 weekly tests · L1673-1700 state lint ·
+  L1703-1756 precommit · L1759-1938 health verb"""
 import datetime, functools, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
@@ -1253,7 +1253,8 @@ def conduct():
                 if not run_train(train):
                     return 1
             except Exception as x:   # stopped, so the finally below never respawns into the same crash
-                train_state(lambda s: s.update(stopped=dict(at=paths.kit_stamp(), why=f'conductor crashed: {x!r}'[:300])))
+                why = f'conductor crashed: {x!r}'[:300]   # bound before the lambda: pyflakes reads x in a closure as undefined
+                train_state(lambda s: s.update(stopped=dict(at=paths.kit_stamp(), why=why)))
                 raise
             finally:
                 update_land('release', TRAIN_AGENT, sess)

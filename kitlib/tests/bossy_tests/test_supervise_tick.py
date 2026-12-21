@@ -52,6 +52,7 @@ def test_heartbeat_reads_the_server_sweep_and_restarts_a_late_one(kit_env, monke
     from crafty.lib import supervise_report as srep
     srep.add_flag_ack('DECISION dec-c-1, dec-q-3', 'owner asked')   # a rebuilt line keeps the sweep's ack filter
     assert sv.heartbeat(brief=True) == 0 and 'ship c-1?' not in capsys.readouterr().out
+    assert sv.supervise(ack='') == 2 and "-Ack '<flag start>'" in capsys.readouterr().out   # a bare -Ack names the form, no report (learn 2026-12-22)
 
 
 def test_server_sweep_fixes_unless_paused(kit_env, monkeypatch, capsys):

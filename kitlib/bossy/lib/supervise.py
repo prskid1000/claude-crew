@@ -738,7 +738,7 @@ def sec_failed_testing(sw):
         if mt > sw.now - 86400:
             uw += [f"{run}/{item} {w.get('id')} ({w.get('task')}, {w.get('screen')}) on {w.get('env')}" for w in fo.get('watch') or [] if w]
     if uw:
-        sw.flag('WATCH', f"{len(uw)} unproven QA finding(s), verify inconclusive, no request named: {'; '.join(uw)}", "One watchy kind triage per env for the finding's window (its results.json observed); a confirmed defect -> its [Bug]; then supervise -Ack.")
+        sw.flag('WATCH', f"{len(uw)} unproven QA finding(s), verify inconclusive, no request named: {'; '.join(uw)}", "One watchy kind triage per env for the finding's window (its results.json observed); a confirmed defect -> its [Bug]; then supervise -Ack '{len(uw)} unproven QA finding(s), verify inconclusive' -Reason '<triage result>'.")
     trk = tracking().get('tasks') or {}
     fs = sw.state['ftStatus'] = sw.state.get('ftStatus') if isinstance(sw.state.get('ftStatus'), dict) else {}
     for k in [k for k in fs if k not in ft]:
@@ -1228,7 +1228,7 @@ def _print_beat_prompt():
         print(f'HEARTBEAT_PROMPT={p}', file=sys.stderr)
 
 
-def supervise(*, json_: bool = False, brief: bool = False, ack='', reason='', collect: bool = False, sections='', out='', auto_fix: bool = False):
+def supervise(*, json_: bool = False, brief: bool = False, ack: str = None, reason='', collect: bool = False, sections='', out='', auto_fix: bool = False):
     """The session's heartbeat, the server's sweep (-Collect), its Runs refresh (-Collect -Sections) or a flag ack (-Ack);
     -AutoFix (the old heartbeat cron prompt, gone 2026-12-07): one line naming the new prompt, exit 2."""
     from crafty.lib import supervise_report as srep
@@ -1242,10 +1242,10 @@ def supervise(*, json_: bool = False, brief: bool = False, ack='', reason='', co
         return dash_live.collect(sections, out)
     if collect:
         return server_sweep(json_)
-    if ack:   # flag hidden 24 h
+    if ack is not None:   # flag hidden 24 h; a bare -Ack names the form, never the full report (learn 2026-12-22)
         whole = srep.ack_whole
         if len(ack.strip()) < 20 and not whole(ack):
-            print("supervise -Ack: give the flag's start, 20+ characters, or a short flag's whole text (a short start would hide other problems)")
+            print("supervise -Ack '<flag start>' [-Reason '<why>']: give the flag's start, 20+ characters, or a short flag's whole text (a short start would hide other problems)")
             return 2
         r = srep.add_flag_ack(ack, reason)
         print(r)

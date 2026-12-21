@@ -1101,7 +1101,7 @@ def untracked_mr_flag(state, now, within=lambda: True):
     no_task = f" (no task yet: python -X utf8 {kit_cmd_text('dev')} tracker create -Spec <json> (crafty.py 'task spec'), never free text)" if any('<task>' in a for a in adds) else ''
     listed = '; '.join(f"{m['repo']}!{m['iid']} ({m['title'][:50]})" for m in un)
     return flag('WATCH', f"{len(un)} MR(s) of {um['user']} merged in {_p('supervise.windowHours'):g} h tracked by no task: {listed}",
-                f"Link each to its task: {'; '.join(adds)}{no_task}; then track run (no task: supervise -Ack; not the owner's: track ignore -Mrs <MR> -Reason '<why>').",
+                f"Link each to its task: {'; '.join(adds)}{no_task}; then track run (no task: supervise -Ack '{len(un)} MR(s) of {um['user']} merged' -Reason '<why>'; not the owner's: track ignore -Mrs <MR> -Reason '<why>').",
                 kind='UNTRACKED MR', who=um['user'], problem=f"{', '.join(refs[:5])}{f' +{len(refs) - 5}' if len(refs) > 5 else ''} merged, no task",
                 next='track add -Task <id> -Mrs <MR> each (full: report)', refs=refs)
 

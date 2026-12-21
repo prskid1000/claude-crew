@@ -6,9 +6,9 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L23-111 helpers · L114-401 usage · L404-640 runs · L643-1062 pass · L1065-1366 page · L1369-2014 context ·
-  L2017-2247 context flags · L2250-2400 waste · L2403-2559 split · L2562-2764 budget · L2767-2870 handoffs · L2873-2916 limits ·
-  L2919-3039 workflow config · L3042-3052 dead runs · L3055-3174 reset
+Sections: L23-111 helpers · L114-401 usage · L404-640 runs · L643-1062 pass · L1065-1366 page · L1369-2016 context ·
+  L2019-2254 context flags · L2257-2407 waste · L2410-2566 split · L2569-2771 budget · L2774-2877 handoffs · L2880-2923 limits ·
+  L2926-3046 workflow config · L3049-3059 dead runs · L3062-3181 reset
 """
 import contextlib, datetime, glob, hashlib, html, json, math, os, re, time
 import os.path as osp
@@ -1445,8 +1445,10 @@ def context_cmd_cat(c):
     run = ' ; '.join(segs)
     if re.search(r'(?i)crafty\.py\S*\s+check\b|\bpy(thon[\d.]*)?(\.exe)?["\']?(\s+-[\w.]+(\s+\w+)?)*\s+("[^"]*|\'[^\']*|\S*)kit_tests\.py|\b(yarn|npm|pnpm)\s+(run\s+)?(test|build|lint|e2e)|\bdotnet\s+(test|build)|\bng\s+(build|test|lint)\b|kitbag\.py\S*\s+(lint|ui-check|port)\b', run) or any(re.search('(?i)' + _TOOL_RX, s) for s in segs):
         return 4
-    if re.search(r'(?i)note\s+inject|\b(SKILL|kit-admin|templates|AGENTS|CLAUDE)\.md', c):
-        return 0
+    inst = r'(?i)note\s+inject|\b(SKILL|kit-admin|templates|AGENTS|CLAUDE)\.md'
+    if re.search(inst, c):   # a chained call: its other steps decide (CTX-2: board join after note inject counted as instructions)
+        rest = [s for s in re.split(r'&&|\|\||;|\r?\n', c) if s.strip() and not re.search(inst, s) and not re.match(r'(?i)\s*(cd|export)\s|\s*\w+=\S*\s*$|\s*echo\b', s)]
+        return context_cmd_cat(' ; '.join(rest)) if rest else 0
     if re.search(r'(?i)resume-[\w.-]+\.md|[\\/]briefs?[\\/]|contracts?[\w-]*\.(md|json)|lead-notes', c):
         return 1
     if re.search(r'(?i)\bgws\b|devtools\.py\S*\s+doc\b', c):
@@ -2052,9 +2054,14 @@ def context_flags(steps, now, observe=False):
     big, rr_w, fac, n_act = fparam('usage.context.bigResultTokens', 8000), int(fparam('usage.context.rereadWatch', 3)), fparam('usage.context.startFactor', 1.5), int(fparam('usage.context.actRuns'))
     beat = leases.beat_minutes()
     ss = [s for s in steps if s.get('cx') and str(s.get('role')) != 'coordinator']
+    tx_key = lambda p: str(p).lower().replace('\\', '/')
+    rows = {tx_key(b['transcript']): b for b in read_json_files(paths.kit_path('board')) if b.get('transcript')}
 
     def is_live(s):
         tf = str(s.get('tf') or '')
+        b = rows.get(tx_key(tf)) if tf else None
+        if b and (b.get('status') in ('left', 'crashed') or util.holder_alive(b) is False):   # KA8-25: a left row or a dead holder flags nothing
+            return False
         tw = _mtime(tf) if tf and osp.exists(tf) else None
         if tw and (now - tw).total_seconds() / 60 >= 2 * beat:
             return False

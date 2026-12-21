@@ -577,6 +577,15 @@ def test_af_park_stuck_rows_of_a_paused_run(kit_env, monkeypatch):
     assert [e['agent'] for e in sv.returned(sw, rows)] == ['e', 'f']
 
 
+def test_context_flags_watch_live_agents_only(kit_env, monkeypatch):   # KA8-25: a left board row flags nothing
+    from bossy.lib import usage
+    st = {'cx': {**usage.new_context_rec(), 'top': ['90000|1|huge.log'], 'last': 1000, 'add': [0] * 8, 'rr': [0, ''], 'w': [0] * 6}, 'role': 'devy', 'label': 'devy-1', 'tf': 'D:/t/agent-1.jsonl', 'result': 'running'}
+    now = datetime.datetime.now(datetime.timezone.utc)
+    for status, seen in (('active', True), ('left', False)):
+        monkeypatch.setattr(usage, 'read_json_files', lambda *a, s=status: [{'transcript': 'D:\\t\\agent-1.jsonl', 'status': s}])
+        assert any('devy-1' in f['what'] for f in usage.context_flags([dict(st)], now)) is seen, status
+
+
 def test_reread_meter_counts_unchanged_results_only(kit_env):
     # a re-shot screen under one name and a failed Read are no re-reads (the guard's count); the same body three times is
     import json
@@ -611,6 +620,8 @@ def test_reread_meter_counts_unchanged_results_only(kit_env):
         assert usage.context_cmd_cat(c) != 4, c
     for c in ('python kitbag.py lint 2>/dev/null', 'mvn -q test 2>&1', 'mvn test > b.log 2>&1; cat b.log', 'mvn test 2>&1 | grep -v DEBUG'):
         assert usage.context_cmd_cat(c) == 4, c
+    # instructions: only the call's own note inject / kit doc reads (CTX-2: a chained board join counted as instructions)
+    assert [usage.context_cmd_cat(c) for c in ('cd k && python kitbag.py note inject --role x', 'python kitbag.py note inject --role x; python bossy.py board join -Type x')] == [0, 3]
     # an item's guide is task input its tester reads whole (a brief), other run files kit data
     assert [usage.context_path_cat(f'D:/w/.claude/.state/qa-runs/r/{p}', 2) for p in ('guides/T1.md', 'run.json')] == [1, 3]
     # a context fix counts from when this clone's HEAD got it (reflog), not its commit date: older agents ran the old categories
