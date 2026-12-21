@@ -67,7 +67,7 @@ def test_args_not_json_named_error():
 
 
 def test_prepstep_waiting_reruns_in_one_agent():   # slow is no break: WAITING reruns inside an agent on the step model, never the retry model
-    wait = {'ok': True, 'output': 'WAITING prepare still running (pid 1, log x.log): run the same command again'}
+    wait = {'ok': False, 'output': 'WAITING prepare still running (pid 1, log x.log): run the same command again'}   # -Wait WAITING exits 4
     out = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': wait, 'prepare~wait1': {'ok': True, 'output': run_line([ITEM])}})
     labels = [c['label'] for c in out['calls']]
     assert labels == ['record-args', 'prepare', 'prepare~wait1', 'record-args'], out

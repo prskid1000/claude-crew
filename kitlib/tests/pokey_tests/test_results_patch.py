@@ -110,9 +110,15 @@ def test_patch_guards_text_and_evidence(tmp_path):
         assert already(rd, 'T1') == '' and not fj.exists() and list((tmp_path / 'T1').glob('round*/finalize.json'))   # that round archived: tests afresh
 
 
-def test_finalize_counts_and_hash_follow_patched_results(tmp_path):
+def test_finalize_counts_and_hash_follow_patched_results(tmp_path, monkeypatch):
     """Counts and the results hash reflect patched results; an unconfirmed FAIL counts as unproven."""
-    from pokey.lib.finalize import result_counts, results_hash
+    from _kit import config
+    from pokey.lib.finalize import new_defect, result_counts, results_hash
+    real = config.setting
+    monkeypatch.setattr(config, 'setting', lambda k, d=None: r'^N\d' if k == 'qa.newDefectIdRx' else real(k, d))   # no class: the id decides
+    assert new_defect({'id': 'N1'}) and not new_defect({'id': 'X1'}) and not new_defect({'id': 'N1', 'defect': 'own'})
+    assert not new_defect({'id': 'N1', 'knownBug': 'B-1'}) and 'unproven N1' in result_counts([{'id': 'N1', 'result': 'FAIL', 'verify': 'inconclusive | ?'}])
+    monkeypatch.setattr(config, 'setting', real)
     rd = _run(tmp_path)
     before = results_hash(json.loads((tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8'))['checks'])
     results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'result': 'FAIL', 'defect': 'new', 'verify': 'inconclusive | Re-test inconclusive'}},
