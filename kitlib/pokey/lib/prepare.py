@@ -454,7 +454,7 @@ def _prepare(job, job_file, job_base):
     rs = jb.get('runSettings') if isinstance(jb.get('runSettings'), dict) else {}
     run = {'name': str(jb.get('name') or ''), 'label': lb, 'started': paths.kit_stamp(),
            'title': limit_words(f"{target}: {'; '.join(i['title'] for i in items)}", 25, f'+{len(items)}-items'), 'target': target,
-           'kitDir': str(jb.get('kitDir') or ''), 'runDir': d, 'mandate': nz(rs.get('mandate')), 'tracker': {'list': str(lists[0])}, 'items': items, 'left': left}
+           'kitDir': str(jb.get('kitDir') or ''), 'runDir': d, 'mandate': nz(rs.get('mandate')), 'tracker': {**(rs.get('tracker') if isinstance(rs.get('tracker'), dict) else {}), 'list': str(lists[0])}, 'items': items, 'left': left}
     for k in rs:
         if k and k not in run:
             run[k] = rs[k]

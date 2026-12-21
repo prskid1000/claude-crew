@@ -97,7 +97,7 @@ tasks, QA Items, new [Bug]s -> bugfix wave), the person testing by hand (H1-H3).
 **Result rule** (finalize applies it per task; same for agents and people):
 all pass -> **closed** · own check FAILED or not all tested -> **failedTesting** (fallback `inProgress` + comment), one QA
 comment (no doc link) names failed / untested checks, why; NO new task · `new` -> a `QA<n>` Item on the tested task + one
-`QA findings` comment, kept open · `other` -> ONE top-level `[Bug] <screen>` linked to it · no
+`QA findings` comment, kept open · `other` -> ONE `[Bug] <screen>` under its open parent · no
 subtask · verify `inconclusive` + no request named: WATCH, no [Bug] · `knownBug` FAIL: not own, no task, named in the
 result comment · PENDING: open.
 

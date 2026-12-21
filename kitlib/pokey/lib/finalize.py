@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L19-219 helpers · L222-269 evidence · L272-462 guards · L465-674 check · L677-782 entry · L785-1202 publish"""
+Sections: L19-246 helpers · L249-296 evidence · L299-489 guards · L492-701 check · L704-809 entry · L812-1229 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -13,7 +13,7 @@ from pokey.lib.report import (EVIDENCE_EXT, EVIDENCE_NAME, KIT_CAUSED_FIX, NT_MI
 
 POKEY_PY = osp.join(paths.KITLIB, 'pokey', 'pokey.py')
 CODE_EXT = r'\.(mjs|cjs|js|jsx|ts|tsx|java|kt|ps1|py|sh)$|\s'
-NEW = ('new', 'other')   # defect classes outside the task's own behaviour: new = this feature (a QA<n> Item on the task), other = another feature (a top-level [Bug])
+NEW = ('new', 'other')   # defect classes outside the task's own behaviour: new = this feature (a QA<n> Item on the task), other = another feature (a [Bug], bug_parent)
 
 
 # ---- helpers: former-shell-shaped values, warnings, kit commands, named locks
@@ -107,10 +107,32 @@ def qa_items(desc, checks, done, key, code, evidence=lambda c: ''):
     return add
 
 
+def bug_parent(tid, routed=''):
+    """A new [Bug]'s parent (owner 2026-12-21): the found-on task's open parent, else the run's routed open task in its area
+    (run.json tracker.parent, from runSettings), else top-level -> (id, name, why) | ('', '', '')."""
+    from _kit import tracker
+    def open_(i):
+        try:
+            t = tracker.get_task(i) or {}
+        except Exception:
+            return {}
+        return t if t.get('name') and not tracker.status_is(s(t.get('status')), 'closed') else {}
+    try:
+        up = s((tracker.get_task(tid) or {}).get('parent'))
+    except Exception:
+        up = ''
+    for i, why in ((up, f'the parent of {tid}'), (s(routed), 'the run routes this area there')):
+        t = open_(i) if i and i != tid else {}
+        if t and (i == up or tracker.hook('same_area')(t, tid)):
+            return i, s(t['name']), why
+    return '', '', ''
+
+
 def file_findings(st, defects, done, save, x):
     """One task's new defects (owner 2026-12-18, never a subtask): this feature -> QA<n> Items + one comment on the task (a defect whose
-    signature is already one of its Items: that Item); defect other -> one top-level [Bug] each, linked by a comment -> {items, bugs, missing}.
-    x: code, title, date, report (md link), fmt (format_check), evidence, list, owner, can_create, bug (its prefix), try (try_say)."""
+    signature is already one of its Items: that Item); defect other -> one [Bug] each under bug_parent (none: top-level), linked by a comment
+    -> {items, bugs, missing}. x: code, title, date, report (md link), fmt (format_check), evidence, list, owner, can_create, bug (its prefix),
+    try (try_say), parent (run.json tracker.parent)."""
     from _kit import tracker
     from _kit.jsonio import read_state, update_task_index
     tid, code = s(st['id']), x['code']
@@ -140,15 +162,20 @@ def file_findings(st, defects, done, save, x):
     tl = task_link(tid) if other else ''
     found = f"[{s(st.get('name'))}]({tl})" if tl else f"{s(st.get('name'))} ({tid})"
     cut = lambda v, n: (lambda t: t if len(t) <= n else t[:n - 1] + '…')(re.sub(r'\s+', ' ', s(v)).strip())
-    for c in [c for c in other if not done.get(sid(c))]:
+    todo = [c for c in other if not done.get(sid(c))]
+    pid, pname, pwhy = bug_parent(tid, x.get('parent')) if todo else ('', '', '')
+    for c in todo:
         sg, md = tracker.defect_sigs(c), x['fmt'](c)
         r = tracker.add_ask_bug('', 'qa-' + paths.hash_text(sg[0] if sg else md)[:12], f"{x['bug']} {cut(c.get('screen'), 80)}",
-                                f"QA run **{x['title']}** ({x['date']}) found it while testing {found}: {x['report']}",
+                                [f"QA run **{x['title']}** ({x['date']}) found it while testing {found}: {x['report']}"]
+                                + ([f"**Parent:** {pname} ({pid}), {pwhy}"] if pid else []),
                                 [{'label': f"{code} {s(c.get('id'))}", 'sig': sg, 'md': md, 'group': ''}], list_id=x['list'], assignee=x['owner'],
                                 area=key_area([tid]), top=True) or {}
         if r.get('id'):
             done[sid(c)] = s(r['id'])
             save()
+            if pid and r.get('action') == 'created':   # the same verb as crafty.py tracker move -Parent; an appended collector stays where it is
+                x['try'](lambda: tracker.move_task(s(r['id']), parent=pid), f"put {r['id']} under {pid}")
             x['try'](lambda: tracker.add_comment(tid, f"QA run {x['title']} ({x['date']}): {code} {s(c.get('id'))} is in another feature: {r.get('url') or r['id']}"),
                      f"link {r['id']} on {tid}")
     return {'items': list(dict.fromkeys(done[sid(c)] for c in same)), 'bugs': list(dict.fromkeys(done[sid(c)] for c in other if done.get(sid(c)))),
@@ -924,7 +951,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             if r.get('bugError'):
                 h['bugError'] = f"{c}: {r['bugError']}"
         return h
-    def add_new_defects(st, defects):   # never a subtask (owner 2026-12-18): this feature -> QA<n> Items + one comment on the tested task; defect other -> one top-level [Bug] each
+    def add_new_defects(st, defects):   # never a subtask (owner 2026-12-18): this feature -> QA<n> Items + one comment on the tested task; defect other -> one [Bug] each (bug_parent)
         if s(setting('process.qaResult.newDefect', 'items')) == 'none':
             return {'none': True}
         rel = take_lock('kit-bugs-' + paths.hash_text(run_dir.lower())[:16], 'qa.bugsLockSec')
@@ -941,7 +968,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
                     h.write(dumps({'findings': done}) + '\n')
             return file_findings(st, defects, done, save, {'code': code, 'title': title, 'date': date, 'report': md_link(doc_url), 'fmt': format_check,
                                                            'evidence': evidence, 'list': bug_list, 'owner': s(tr.get('owner')), 'can_create': can_create,
-                                                           'bug': kind_prefix('bug'), 'try': try_say})
+                                                           'bug': kind_prefix('bug'), 'try': try_say, 'parent': s(tr.get('parent'))})
         finally:
             rel()
 

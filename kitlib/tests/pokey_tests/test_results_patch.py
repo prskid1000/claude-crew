@@ -189,6 +189,28 @@ def test_finalize_findings_join_the_task_items(monkeypatch):
     assert again['items'] == ['QA2'] and len(scoped) == 1   # the retest's defect is still QA2
     with pytest.raises(RuntimeError, match='no tracker list'):
         fz.file_findings({'id': 't'}, defects, {}, lambda: None, {**x, 'can_create': False})
+    # bug_parent (owner 2026-12-21): a new [Bug] goes under the found-on task's open parent, else the run's routed open task in its
+    # area, else top-level; the description names it; an appended collector is never moved
+    tasks = {'t': {'name': 'T', 'parent': 'P'}, 'P': {'name': 'Epic', 'status': 'open'}, 'R': {'name': 'Area', 'status': 'open', 'area': 'A'}}
+    heads, moved = [], []
+    monkeypatch.setattr(tracker, 'get_task', lambda i: tasks.get(i) or {})
+    monkeypatch.setattr(tracker, 'status_is', lambda st, k: st == 'closed')
+    monkeypatch.setattr(tracker, 'hook', lambda n: lambda t, a: t.get('area') == 'A')
+    monkeypatch.setattr(tracker, 'add_ask_bug', lambda ask, *a, **k: heads.append(a[2]) or {'id': 'B-8', 'action': 'created'})
+    monkeypatch.setattr(tracker, 'move_task', lambda i, parent='': moved.append((i, parent)))
+    other = [{'id': 'X3', 'defect': 'other'}]
+    assert fz.file_findings({'id': 't', 'name': 'T'}, other, {}, lambda: None, {**x, 'parent': 'R'})['bugs'] == ['B-8']
+    assert moved == [('B-8', 'P')] and heads[-1][1] == '**Parent:** Epic (P), the parent of t'
+    tasks['P']['status'] = 'closed'
+    assert fz.bug_parent('t', 'R') == ('R', 'Area', 'the run routes this area there')
+    tasks['R'].pop('area')
+    assert fz.bug_parent('t', 'R') == ('', '', '')   # another area's routed task: top-level
+    fz.file_findings({'id': 't', 'name': 'T'}, other, {}, lambda: None, x)
+    assert len(moved) == 1 and len(heads[-1]) == 1
+    monkeypatch.setattr(tracker, 'add_ask_bug', lambda ask, *a, **k: {'id': 'B-9', 'action': 'appended'})
+    tasks['P']['status'] = 'open'
+    fz.file_findings({'id': 't', 'name': 'T'}, other, {}, lambda: None, x)
+    assert len(moved) == 1
 
 
 def test_prepare_refuses_unknown_target_group(tmp_path, monkeypatch, capsys):
