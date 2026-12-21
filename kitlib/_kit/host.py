@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L29-60 basics · L63-171 kinds · L174-389 helpers · L392-558 verbs · L561-644 refs · L647-853 repos
+Sections: L29-60 basics · L63-171 kinds · L174-389 helpers · L392-577 verbs · L580-663 refs · L666-872 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -437,7 +437,7 @@ def invoke(verb, a=None, no_memo=False):
         a['method'] = _s(repo_conf(a.get('repo'), 'mergeMethod', 'squash'))
     kind, name, v2 = ('ci', ci, verb[3:]) if verb.lower().startswith('ci.') else ('git-host', t, verb)
     mk = f"{name}|{verb}|{'&'.join(f'{k}={_s(a[k])}' for k in sorted(a, key=str.lower))}"
-    bf = _beat_memo(mk) if verb in BEAT_SHARED and not no_memo else ''
+    bf, t0 = _beat_memo(mk) if verb in BEAT_SHARED and not no_memo else '', time.time()
     if verb in _WRITES:
         MEMO.clear()
         _beat_drop()
@@ -446,7 +446,7 @@ def invoke(verb, a=None, no_memo=False):
         if c and time.time() - c['at'] < 90 and c['v'] is not None:
             return c['v']
         try:
-            if bf and osp.isfile(bf):
+            if bf and osp.isfile(bf) and time.time() - osp.getmtime(bf) < 90 and osp.getmtime(bf) > _drop_at():   # the MEMO's 90 s; none from before a write
                 with open(bf, encoding='utf-8') as h:
                     return json.load(h)
         except (OSError, ValueError):
@@ -466,10 +466,12 @@ def invoke(verb, a=None, no_memo=False):
         for m in (v if isinstance(v, list) else [v]):
             if isinstance(m, dict) and m.get('head_pipeline'):
                 _host_state(m['head_pipeline'])
-    if verb not in _WRITES and v is not None:
+    if verb in _WRITES:
+        _beat_drop()   # again once the write landed: a read in between saved pre-write data
+    elif v is not None:
         MEMO[mk] = {'at': time.time(), 'v': v}
         try:
-            if bf:
+            if bf and t0 > _drop_at():   # a list begun before a write elsewhere is not shared
                 os.makedirs(osp.dirname(bf), exist_ok=True)
                 with open(f'{bf}.{os.getpid()}.tmp', 'w', encoding='utf-8') as h:
                     json.dump(v, h, default=str)
@@ -489,9 +491,26 @@ def _beat_memo(mk):
     return osp.join(paths.kit_path('cache'), 'api-memo', b, 'host-' + hashlib.sha1(mk.encode('utf-8')).hexdigest()[:20] + '.json') if b else ''
 
 
+def _drop_stamp():
+    return osp.join(paths.kit_path('cache'), 'api-memo', 'host-writes.stamp')
+
+
+def _drop_at():
+    try:
+        return osp.getmtime(_drop_stamp())
+    except OSError:
+        return 0.0
+
+
 def _beat_drop():
-    """A host write: every live beat's shared host answers go (any process may write)."""
+    """A host write: every live beat's shared host answers go (any process may write); the stamp refuses older answers."""
     import glob
+    try:
+        os.makedirs(osp.join(paths.kit_path('cache'), 'api-memo'), exist_ok=True)
+        with open(_drop_stamp(), 'w', encoding='utf-8'):
+            pass
+    except OSError:
+        pass
     for f in glob.glob(osp.join(glob.escape(paths.kit_path('cache')), 'api-memo', '*', 'host-*.json')):
         try:
             os.remove(f)

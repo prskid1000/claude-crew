@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-688 context · L691-788 idle
+Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-723 context · L726-823 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -604,58 +604,95 @@ def glob_rule(ti, cwd=''):
              f'"**/*<name>*.json", or one level: Glob pattern "*" path {folder}')
     above = '**' in tail and rt.startswith(at) and not at.startswith(rt)
     if at.startswith(rt) or above:
-        bound = _index_bound(osp.relpath(folder, rt).replace('\\', '/') if not above else '', tail, rt[:-1])   # an upper bound: index names its last part matches
-        if sum(bound.values()) < GLOB_MAX_HITS:
+        rel = _fold(osp.relpath(folder, rt).replace('\\', '/')) if not above else ''
+        rel = '' if rel == '.' else rel
+        idx = None if rel.count('/') >= 2 else _runtime_index(rt[:-1], _index_stale(rt[:-1], rel))   # 3+ deep or no fresh index: the live walk
+        bound = _index_bound(idx, rel, tail) if idx is not None else None   # an upper bound: index names its last part matches
+        if bound is not None and sum(bound.values()) < GLOB_MAX_HITS:
             return None
-        exact = re.fullmatch(r'(\*\*/)+[^/]+', tail) and (above or at == rt)   # **/<name part> over the whole tree: the bound is the count
+        exact = bound is not None and re.fullmatch(r'(\*\*/)+[^/]+', tail) and not rel   # **/<name part> over the whole tree: the bound is the count
         hits = bound if exact else _runtime_hits(folder, tail, rt[:-1] if above else folder)
         if hits is None or sum(hits.values()) >= GLOB_MAX_HITS:   # out of time with a 60+ bound: refused, never let through
-            top = ', '.join(f'{k} ({n})' for k, n in (hits or bound).most_common(3))
+            src = hits if hits is not None else bound
+            top = ', '.join(f'{k} ({n})' for k, n in src.most_common(3)) if src else 'a tree too big to count in time'
             deny(f'kit guard: Glob {tail} over {folder} matches {"up to " if hits is None else ""}{GLOB_MAX_HITS}+ runtime files (most under {top}; ~8k tokens): '
                  f'narrow the folder (your own: crafty.py dir -Agent <id>) or the name part')
 
 
 GLOB_MAX_HITS = 60   # the Glob tool lists up to 100 paths: 60 long runtime paths are ~5k tokens (usage -Context 12-18..12-21)
-GLOB_INDEX_SEC = 600   # the runtime name index: one ~1.4 s walk per 10 min serves every Glob (review 12-21: a walk per Glob, load-dependent)
+GLOB_INDEX_SEC = 600   # the runtime name index: one ~1.4 s walk per 10 min serves every Glob (review 12-21: a walk per Glob, load-dependent).
+# Its gap: files added 4+ levels deep within 10 min, seen only by a Glob from inside that folder (3+ deep walks live).
 
 
-def _runtime_index(rt):
-    """{first three runtime folders ('.' = its top files): {lowercase file name: count}}, rebuilt when older than GLOB_INDEX_SEC."""
-    f = osp.join(rt, 'cache', 'glob-index.json')
+def _fold(p):
+    return p.lower() if os.name == 'nt' else p   # Windows paths match in any case
+
+
+def _brace_alts(s):
+    m = re.search(r'\{([^{}]*)\}', s)
+    return [y for a in m.group(1).split(',') for y in _brace_alts(s[:m.start()] + a + s[m.end():])] if m else [s]
+
+
+def _index_stale(rt, rel):
+    """A folder on the Glob's path (the tree, its first 2 levels) changed after the index was written: new run folders it has not seen."""
     try:
-        if time.time() - osp.getmtime(f) < GLOB_INDEX_SEC:
-            with open(f, encoding='utf-8') as h:
-                return json.load(h)
+        t = osp.getmtime(osp.join(rt, 'cache', 'glob-index.json')) + 1   # +1: its own write in cache/
+        parts = [p for p in rel.split('/') if p]
+        return any(osp.getmtime(osp.join(rt, *parts[:i])) > t for i in range(len(parts) + 1))
+    except OSError:
+        return False   # no index yet: _runtime_index builds it
+
+
+def _runtime_index(rt, fresh=False):
+    """{first three runtime folders ('.' = its top files; Windows: lowercase): {lowercase file name: count}}, rebuilt when older than
+    GLOB_INDEX_SEC or fresh (a folder on the Glob's path changed), one process at a time (lock); None: another process rebuilds it
+    and the old one is stale or missing (the caller walks live)."""
+    f = osp.join(rt, 'cache', 'glob-index.json')
+    old = None
+    try:
+        young = time.time() - osp.getmtime(f) < GLOB_INDEX_SEC and not fresh
+        with open(f, encoding='utf-8') as h:
+            old = json.load(h)
+        if young:
+            return old
+        old = None   # stale: never a bound
     except (OSError, ValueError):
         pass
-    idx = {}
-    for root, dirs, files in os.walk(rt):
-        rel = osp.relpath(root, rt).replace('\\', '/')
-        d = idx.setdefault('/'.join(rel.split('/')[:3]), {})
-        for n in files:
-            d[n.lower()] = d.get(n.lower(), 0) + 1
+    lock = f + '.lock'
     try:
+        if osp.isfile(lock) and time.time() - osp.getmtime(lock) > 30:
+            os.remove(lock)   # a rebuild that died
         os.makedirs(osp.dirname(f), exist_ok=True)
+        os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except OSError:
+        return old   # another process rebuilds it
+    try:
+        idx = {}
+        for root, dirs, files in os.walk(rt):
+            d = idx.setdefault(_fold('/'.join(osp.relpath(root, rt).replace('\\', '/').split('/')[:3])), {})
+            for n in files:
+                d[n.lower()] = d.get(n.lower(), 0) + 1
         with open(f'{f}.{os.getpid()}.tmp', 'w', encoding='utf-8') as h:
             json.dump(idx, h, separators=(',', ':'))
         os.replace(f'{f}.{os.getpid()}.tmp', f)
+        return idx
     except OSError:
-        pass
-    return idx
+        return old
+    finally:
+        try:
+            os.remove(lock)
+        except OSError:
+            pass
 
 
-def _index_bound(rel, tail, rt):
-    """Counter(index key: files whose name matches tail's last part) under rel ('' or '.': the whole tree): >= the real hits."""
+def _index_bound(idx, rel, tail):
+    """Counter(index key: files whose name matches tail's last part) under rel ('': the whole tree, else at most 2 deep): >= the real hits."""
     import fnmatch
     from collections import Counter
-    rel = '' if rel in ('', '.') else rel
-    key = '/'.join(rel.split('/')[:3])
-    last = tail.split('/')[-1].lower()
-    m = re.search(r'\{([^{}]*)\}', last)
-    rx = re.compile('|'.join(fnmatch.translate(last[:m.start()] + a + last[m.end():]) for a in m.group(1).split(',')) if m else fnmatch.translate(last))
+    rx = re.compile('|'.join(fnmatch.translate(a.split('/')[-1].lower()) for a in set(_brace_alts(tail))))
     out = Counter()
-    for k, names in _runtime_index(rt).items():
-        if not rel or k == key or (rel.count('/') < 2 and k.startswith(rel + '/')):
+    for k, names in idx.items():
+        if not rel or k == rel or k.startswith(rel + '/'):
             n = sum(c for name, c in names.items() if rx.match(name))
             if n:
                 out[k] = n
@@ -669,9 +706,7 @@ def _runtime_hits(folder, tail, base, secs=1.5):   # the live runtime tree (220k
     from collections import Counter
     if not hasattr(glob, 'translate'):
         return None
-    m = re.search(r'\{([^{}]*)\}', tail)
-    alts = [tail[:m.start()] + a + tail[m.end():] for a in m.group(1).split(',')] if m else [tail]
-    rx = [re.compile(glob.translate(a, recursive=True, include_hidden=True), re.I if os.name == 'nt' else 0) for a in alts]
+    rx = [re.compile(glob.translate(a, recursive=True, include_hidden=True), re.I if os.name == 'nt' else 0) for a in set(_brace_alts(tail))]
     deep, hits, t0 = '**' in tail, Counter(), time.monotonic()
     for root, dirs, files in os.walk(base):
         if time.monotonic() - t0 > secs:

@@ -127,6 +127,10 @@ def test_mr_list_once_per_beat(kit_conf, monkeypatch):   # a supervise beat's pr
     host.invoke('mr.list', q, no_memo=True)
     monkeypatch.delenv('KIT_API_BEAT'), host.invoke('mr.note', {'repo': 'shop', 'n': 1, 'body': 'x'}), monkeypatch.setenv('KIT_API_BEAT', 'b1')
     assert host.invoke('mr.list', q) == [{'iid': 1}] and seen == ['mr.list', 'mr.list', 'mr.note', 'mr.list']
+    bf = host._beat_memo(next(k for k in host.MEMO if '|mr.list|' in k))
+    host.MEMO.clear(), os.utime(bf, (time.time() - 91, time.time() - 91))   # older than the MEMO's 90 s: asked again
+    host.invoke('mr.list', q)
+    assert seen[-1] == 'mr.list' and len(seen) == 5
 
 
 # ---- area scope: globs, post-hoc WATCH, -Mrs plan, the scope word; tracker statuses; spec merge

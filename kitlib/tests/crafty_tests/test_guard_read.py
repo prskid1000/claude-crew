@@ -2,6 +2,9 @@
 from it (the offset after the last seen line); Reads with a limit pass, open-ended ones count per offset (1 = whole); a whole Read of a file with a Sections: map gets a one-line hint;
 an unchanged image: one more look with limit: 1, then denied; base tools off on the desktop client (guard_scripts.base_mode); a fetched file json-read in the same call.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-read. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import os
+import time
+
 import pytest
 
 from helpers import kit_import_path
@@ -133,15 +136,26 @@ def test_nameless_runtime_glob_denied(tmp_path, monkeypatch):   # usage -Context
         (tmp_path / 'rt' / 'work' / 'agents' / f'a{n % 3}').mkdir(parents=True, exist_ok=True)
         (tmp_path / 'rt' / 'work' / 'agents' / f'a{n % 3}' / f'mr-{n}.json').write_text('{}')
     (tmp_path / 'rt' / 'cache' / 'glob-index.json').unlink()   # the name index (10 min) was built empty above
-    for ti in ({'pattern': '**/mr*.json', 'path': f'{rt}/work/agents'}, {'pattern': '**/mr-*.{json,md}'}, {'pattern': '*/*.json', 'path': f'{rt}/work/agents'}):
-        with pytest.raises(Denied, match=r'matches 60\+ runtime files \(most under (a0|work)'):
+    (tmp_path / 'rt' / 'work' / 'agents' / 'a1' / 'x' / 'y').mkdir(parents=True)   # 4 deep: walked live
+    for n in range(guard_client.GLOB_MAX_HITS):
+        (tmp_path / 'rt' / 'work' / 'agents' / 'a1' / 'x' / 'y' / f'r{n}.txt').write_text('')
+    for ti in ([{'pattern': '**/mr*.json', 'path': f'{rt}/work/agents'}, {'pattern': '**/mr-*.{json,md}'}, {'pattern': '*/*.json', 'path': f'{rt}/work/agents'},
+               {'pattern': '**/{mr,xx}-*.{json,md}', 'path': f'{rt}/work/agents'}, {'pattern': '**/r*.txt', 'path': f'{rt}/work/agents/a1/x'}]
+              + ([{'pattern': '**/mr*.json', 'path': f'{rt}/Work/Agents'}] if os.name == 'nt' else [])):
+        with pytest.raises(Denied, match=r'matches 60\+ runtime files \(most under '):
             guard_client.glob_rule(ti, str(tmp_path))
     assert guard_client.glob_rule({'pattern': '**/mr-1.json', 'path': rt}, str(tmp_path)) is None
     assert guard_client.glob_rule({'pattern': '*.json', 'path': f'{rt}/work/agents/a1'}, str(tmp_path)) is None   # 20 files
+    time.sleep(1.1)   # a run folder made after the index: its path changed, so the index is rebuilt
+    (tmp_path / 'rt' / 'work' / 'new-run').mkdir()
+    for n in range(guard_client.GLOB_MAX_HITS):
+        (tmp_path / 'rt' / 'work' / 'new-run' / f'q{n}.json').write_text('{}')
+    with pytest.raises(Denied, match=r'matches 60\+'):
+        guard_client.glob_rule({'pattern': '*.json', 'path': f'{rt}/work/new-run'}, str(tmp_path))
     monkeypatch.setattr(guard_client, '_runtime_hits', lambda *a: None)   # a walk out of time with a 60+ bound: refused; a small bound: no walk
     with pytest.raises(Denied, match=r'up to 60\+'):
         guard_client.glob_rule({'pattern': '*/mr-*.json', 'path': f'{rt}/work/agents'}, str(tmp_path))
-    assert guard_client.glob_rule({'pattern': 'a1/*.json', 'path': f'{rt}/work/agents'}, str(tmp_path)) is None
+    assert guard_client.glob_rule({'pattern': '**/q1.json', 'path': f'{rt}/work'}, str(tmp_path)) is None
 
 
 def test_shell_read_hint_names_the_read_file(tmp_path):   # guard log 2026-12-21: hints named a sed script and /dev/null as the file
