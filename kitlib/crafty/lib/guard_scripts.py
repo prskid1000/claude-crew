@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L30-460 helpers · L463-1483 json walk · L1486-1524 edits · L1527-1992 commands · L1994-2049 agent id ·
-  L2051-2101 reads · L2103-2749 base tools"""
+Sections: L30-460 helpers · L463-1483 json walk · L1486-1524 edits · L1527-2003 commands · L2005-2060 agent id ·
+  L2062-2112 reads · L2114-2760 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1549,25 +1549,36 @@ def py_truncating_write(code):
 
 def py_anchor_miss(code, dir_):
     """s = open(<literal file>).read() then a top-level s.index('<literal>') the file lacks -> deny text (faults 12-04..12-21: scripted cuts
-    raising ValueError: substring not found); the file is read the way the code reads it (newline='', 'rb' + decode: CRLF kept)."""
-    import ast
+    raising ValueError: substring not found); the file is read the way the code reads it (newline set, 'rb' + decode: CRLF kept)."""
+    if not re.search(r'\.r?index\(', code or '') or re.search(r'\bchdir\(', code):
+        return ''   # no cut, or the code moves its own cwd
     try:
-        tree = ast.parse(code)
-    except (SyntaxError, ValueError, TypeError):
+        return _py_anchor_miss(code, dir_)
+    except Exception:   # a guard crash blocks the call: no guess
         return ''
-    stores = {}
+
+
+def _py_anchor_miss(code, dir_):
+    import ast
+    tree = ast.parse(code)
+    stores, tested = {}, set()
     for n in ast.walk(tree):
         if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
             stores[n.id] = stores.get(n.id, 0) + 1
-    if any(isinstance(n, ast.Try) for n in ast.walk(tree)):
-        return ''   # the code handles its own miss
+        elif isinstance(n, ast.Try):
+            return ''   # the code handles its own miss
+        elif isinstance(n, ast.Compare) and any(isinstance(o, (ast.In, ast.NotIn)) for o in n.ops):
+            tested |= {c.id for c in n.comparators if isinstance(c, ast.Name)}   # 'x' in s: the code tests the anchor first
+        elif isinstance(n, ast.Attribute) and n.attr in ('find', 'rfind', 'count', 'startswith', 'endswith') and isinstance(n.value, ast.Name):
+            tested.add(n.value.id)
     lits, texts = {}, {}
 
-    def flat(n):   # one statement's expressions, no branch (x if c else y, a and b, lambdas, comprehensions)
-        yield n
-        for c in ast.iter_child_nodes(n):
-            if not isinstance(c, (ast.IfExp, ast.BoolOp, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
-                yield from flat(c)
+    def flat(st):   # one simple statement's expressions, no branch (x if c else y, a and b, lambdas, comprehensions)
+        todo = [st]
+        while todo:
+            n = todo.pop()
+            yield n
+            todo += [c for c in ast.iter_child_nodes(n) if not isinstance(c, (ast.IfExp, ast.BoolOp, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp))]
     for st in tree.body:   # top level only: a branch or loop may skip the call
         one = isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name) and stores.get(st.targets[0].id) == 1
         v, val = (st.targets[0].id, st.value) if one else ('', None)
@@ -1577,23 +1588,23 @@ def py_anchor_miss(code, dir_):
         dec = isinstance(val, ast.Call) and isinstance(val.func, ast.Attribute) and val.func.attr == 'decode'
         rd = val.func.value if dec else val
         op = rd.func.value if isinstance(rd, ast.Call) and isinstance(rd.func, ast.Attribute) and rd.func.attr == 'read' and not rd.args else None
-        if isinstance(op, ast.Call) and isinstance(op.func, ast.Name) and op.func.id == 'open' and op.args:
+        if isinstance(op, ast.Call) and isinstance(op.func, ast.Name) and op.func.id == 'open' and op.args and v not in tested:
             f = op.args[0].value if isinstance(op.args[0], ast.Constant) else lits.get(getattr(op.args[0], 'id', None))
-            kw = {k.arg: k.value.value for k in op.keywords if isinstance(k.value, ast.Constant)}
-            mode = op.args[1].value if len(op.args) > 1 and isinstance(op.args[1], ast.Constant) else kw.get('mode', 'r')
+            known = all(isinstance(x, ast.Constant) for x in op.args[1:] + [k.value for k in op.keywords] + (val.args + [k.value for k in val.keywords] if dec else []))
+            kw = {k.arg: k.value.value for k in op.keywords} if known else {}
+            mode = op.args[1].value if len(op.args) > 1 else kw.get('mode', 'r')
             p = f if not isinstance(f, str) or _rooted(f) else _join_path(dir_, f) if dir_ else None
-            if isinstance(p, str) and isinstance(mode, str) and os.path.isfile(p) and os.path.getsize(p) <= 4 * 1024 * 1024:
-                try:
-                    with open(p, 'rb') as fh:
-                        b = fh.read()
-                    if 'b' in mode:
-                        texts[v] = (f, b.decode('utf-8', 'replace') if dec else b)
-                    elif not dec:
-                        t = b.decode(str(kw.get('encoding') or 'utf-8'), 'replace')
-                        texts[v] = (f, t if kw.get('newline') == '' else t.replace('\r\n', '\n').replace('\r', '\n'))
-                except (OSError, LookupError):   # an unknown encoding name: Python's own error names it
-                    pass
+            if known and isinstance(p, str) and isinstance(mode, str) and os.path.isfile(p) and os.path.getsize(p) <= 4 * 1024 * 1024:
+                with open(p, 'rb') as fh:
+                    b = fh.read()
+                if 'b' in mode:
+                    texts[v] = (f, b.decode(str((val.args[0].value if val.args else None) or 'utf-8'), 'replace') if dec else b)
+                elif not dec:
+                    t = b.decode(str(kw.get('encoding') or 'utf-8'), 'replace')
+                    texts[v] = (f, t if kw.get('newline') is not None else t.replace('\r\n', '\n').replace('\r', '\n'))   # any newline= keeps \r\n
             continue
+        if not texts or not isinstance(st, (ast.Expr, ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            continue   # if / for / while / with / def bodies may never run the call
         for n in flat(st):
             if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ('index', 'rindex') and n.args
                     and isinstance(n.func.value, ast.Name) and n.func.value.id in texts and isinstance(n.args[0], ast.Constant)):

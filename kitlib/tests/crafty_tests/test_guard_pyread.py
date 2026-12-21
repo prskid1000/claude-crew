@@ -324,7 +324,7 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch):
     assert fc('python -X utf8 kitlib/crafty/crafty.py check', "KeyError: 'repo'")[0] == 'data-shape'   # a kit script's own crash stays open
     assert [fc('python -X utf8 q.py "SELECT 1"', t)[0] for t in ('"errorClass": "INVALID_INPUT",', '{"errorClass":"INVALID_INPUT"}', '"message": "NRQL Syntax Error: Error at line 1",')] == ['query-refused'] * 3   # the caller's own query
     assert fc('python -X utf8 -c "import re"', "AttributeError: 'NoneType' object has no attribute 'group'")[0] == 'own-value'
-    assert [fc(c, 'ValueError: substring not found')[0] for c in ('cd w && python -X utf8 -c " s=open(p).read()"', 'python -X utf8 w/cut.py x')] == ['py-anchor', 'own-anchor']
+    assert [fc(c, 'ValueError: substring not found')[0] for c in ('python -c "1"', 'python w.py')] == ['py-anchor', 'own-anchor']
     assert fc('pwsh -NoProfile -File x/probe.ps1', "The argument 'x/probe.ps1' is not recognized as the name of a script file.")[0] == 'path-missing'   # ref-ok: a past command
     assert fc('cd D:/k/rt/work/qa-runs/t/T2/scripts && python -X utf8 web1.py 2>&1 | tail', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'
     assert fc('cd w; python -X utf8 -c " import sys,types sys.path.insert(0,\'.\')"', "ModuleNotFoundError: No module named 'secrets_manager'")[0] == 'py-foreign'   # stubs a foreign tree; faults 2026-12-14
@@ -594,7 +594,7 @@ def test_live_writes_keep_bash_escaped_quotes_whole():
 
 
 def test_truncating_write_one_liner_denied(tmp_path):
-    """open(p,'wb').write(<expr>) in python -c or a heredoc is py-truncate (not with-blocks, appends, messages); s.index of an absent anchor: py-anchor."""
+    """py-truncate: open(p,'wb').write(<expr>) in -c or a heredoc (no with-block, append, message); py-anchor: s.index of a missing text."""
     gs = importlib.import_module('crafty.lib.guard_scripts')
     bad = ["open(p,'wb').write(t.replace(a, b))", "open(os.path.join(d, 'v.py'), 'wb').write(x)", "open(p, mode='w+b').write(x)"]
     ok = ["t = open(p).read()", "with open(p, 'wb') as fh: fh.write(new)", "open(p, 'ab').write(x)", "open(p, 'rb').read()"]
@@ -602,11 +602,12 @@ def test_truncating_write_one_liner_denied(tmp_path):
     sf = lambda raw: gs.check_script_faults({'raw': raw, 'hook': {'tool_name': 'Bash'}}) or ''
     assert 'py-truncate' in sf(f'python -X utf8 -c "{bad[0]}"') and 'py-truncate' in sf(f"python -X utf8 - <<'EOF'\n{bad[0]}\nEOF")
     assert 'py-truncate' not in sf(f'python -X utf8 kitlib/crafty/crafty.py wt commit -Message "guard: denies {bad[0]}"')   # a message quoting it is data
-    (tmp_path / 'a.py').write_bytes(b'"""a.py: x"""\r\nimport os\r\n')
-    an = lambda code: sf(f'cd {tmp_path.as_posix()} && python -X utf8 -c "{code}"')
-    assert "'import os\\r\\n' is there" in an("p='a.py'; s=open(p,newline='').read(); s.index('import os\\n')")
-    assert 'py-anchor' in an("b=open('a.py','rb').read(); b.rindex(b'zz')")
-    assert not any(an(c) for c in ("s=open('a.py').read(); s.index('import os\\n')", "s=open('a.py').read(); 'zz' in s and s.index('zz')", "s=open('gone.py').read(); s.index('zz')"))
+    (tmp_path / 'a.py').write_bytes(b'import os\r\n')
+    assert "'os\\r\\n' is there" in sf(f"""cd {tmp_path.as_posix()} && python -c "p='a.py'; s=open(p,newline='').read(); s.index('os\\n')\"""")
+    s, d = "s=open('a.py'%s).read()\n", str(tmp_path)
+    assert 'py-anchor' in gs.py_anchor_miss(s % ",'rb'" + "s.rindex(b'z')", d)
+    assert not any(gs.py_anchor_miss(s % a + b, d) for a, b in (('', "s.index('os\\n')"), ('', "'z' in s and s.index('z')"), ('', "if 1: s.index('z')"),
+                                                                (",newline='\\n'", "s.index('os\\r\\n')"), ('', '1+' * 3000 + "'z'.index('z')")))
 
 
 def test_inline_cap_names_a_tool_the_role_has(monkeypatch):
