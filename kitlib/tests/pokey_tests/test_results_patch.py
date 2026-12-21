@@ -197,7 +197,7 @@ def test_finalize_findings_join_the_task_items(monkeypatch):
     real_hook = tracker.hook
     monkeypatch.setattr(tracker, 'get_task', lambda i: tasks.get(i) or {})
     monkeypatch.setattr(tracker, 'status_is', lambda st, k: st == 'closed')
-    monkeypatch.setattr(tracker, 'hook', lambda n: {'same_area': lambda t, a: t.get('area') == 'A', 'task_key': lambda t: t.get('key', '')}.get(n) or real_hook(n))
+    monkeypatch.setattr(tracker, 'hook', lambda n: {'same_area': lambda t, a: t.get('area') == 'A', 'task_key': lambda t: (t if isinstance(t, dict) else {}).get('key', '')}.get(n) or real_hook(n))
     monkeypatch.setattr(tracker, 'add_ask_bug', lambda ask, *a, **k: heads.append((a[2], k.get('list_id'), k.get('home'), k.get('home_list'))) or {'id': 'B-8', 'action': 'created'})
     def mv(i, parent=''):
         if fails:
