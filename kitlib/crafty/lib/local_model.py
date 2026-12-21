@@ -1,7 +1,7 @@
 """crafty local: Claude Code, Claude Desktop or VS Code on a local model server (models.local), one seat per client (port of lib/local_model.py).
 Usage: crafty local <claude|desktop|code> [-Model id] [-Print] [-Json] [-Unsafe] [-WaitMinutes m] [-- <client args>] · claude -PromptFile f [-SchemaFile f] [-AgentType t] · status [-Json] · resolve -Unit u [-Json] · run -JobFile f [-Fnv h] [-DeadlineSec 540] · bench <sub> ...
 Exit codes: 0 ok · 1 refused (forbidden model, RAM, server down, model not served, client missing) · 2 usage · 3 no seat, run: fall back to the cloud · 4 run: MISMATCH · else the client's (its 1-3 as 11-13).
-Sections: L20-266 config · L269-361 checks · L364-609 verb
+Sections: L20-266 config · L269-361 checks · L364-612 verb
 """
 import contextlib, datetime as dt, fnmatch, json, os, os.path as osp, re, shutil, subprocess, sys, time, urllib.request
 from typing import Literal
@@ -113,7 +113,7 @@ def local_model_config():
     for k, v in ((lc or {}).get('commands') or {}).items() if isinstance(lc, dict) else []:
         cmds[k] = [x for x in (v if isinstance(v, list) else [v]) if x]
     lst = lambda v: [x for x in (v if isinstance(v, list) else [v]) if x]   # @(... | Where-Object { $_ })
-    return {'baseUrl': str(setting('models.local.baseUrl', 'http://localhost:8080')).rstrip('/'),
+    return {'baseUrl': str(os.environ.get('KIT_LOCAL_BASE_URL') or setting('models.local.baseUrl', 'http://localhost:8080')).rstrip('/'),   # env: a smoke or test points it elsewhere
             'token': str(setting('models.local.token', 'env:LOCAL_MODEL_TOKEN') or ''), 'defaultModel': str(setting('models.local.defaultModel', '') or ''),
             'forbidden': lst(setting('models.local.forbiddenModels', [])), 'commands': cmds, 'env': (lc or {}).get('env') if isinstance(lc, dict) else None,
             'retiredUse': lst(setting('models.local.use', [])), 'overflow': str(setting('models.local.overflow', 'cloud') or '').lower(),
@@ -396,6 +396,8 @@ def _run_job(job_file, fnv, deadline_sec, agent):
     rs = resolve_run_on(unit)
     if rs['on'] != 'local':
         fall(f"is cloud ({rs['why']})")
+    if not (isinstance(job.get('schema'), dict) and job['schema']):   # never a free-text local step: --json-schema is the request's StructuredOutput tool
+        fall('has no schema (a workflow step passes its schema: agent(..., { schema }))')
     stem = re.sub(r'(?i)\.json$', '', job_file)
     pf = f'{stem}.prompt.md'
     with open(pf, 'w', encoding='utf-8', newline='') as h:
@@ -430,9 +432,10 @@ def _run_job(job_file, fnv, deadline_sec, agent):
     elif res and res.get('result'):
         with contextlib.suppress(Exception):
             val = json.loads(re.sub(r'(?i)^```(json)?\s*|\s*```$', '', str(res['result']).strip()))
-    if val is None or isinstance(val, str):
+    miss = [k for k in job['schema'].get('required') or [] if not (isinstance(val, dict) and k in val)] if val is not None and not isinstance(val, str) else []
+    if val is None or isinstance(val, str) or miss:   # a reply the step's schema cannot take: the cloud runs it
         txt = re.sub(r'\s+', ' ', (f"{(res or {}).get('result') or ''}{'' if res else last}").strip())
-        fall(f'no JSON answer ({txt[:160]})', True)
+        fall(f"no JSON answer{f' with {miss}' if miss else ''} ({txt[:160]})", True)
     return _js(val)
 
 
@@ -533,12 +536,12 @@ def _start(client, rest, cfg, tok, model, unsafe, print_, json_, prompt_file, sc
         return out + [f'  {k}={v}' for k, v in po['env'].items()]
     if not exe:
         cli.stop(f"REFUSED local {client}: {client} not found (models.local.commands.{client}: {', '.join(cfg['commands'].get(client) or [])})", 1)
+    sv = local_model_served(cfg, tok)   # first: a down server is the cause, never the RAM check that could not ask it
+    if not sv['up']:
+        cli.stop(f"REFUSED local {client}: no local model server at {cfg['baseUrl']} ({sv['error']}): start it or set models.local.baseUrl", 1)
     ram = local_model_ram(cfg, tok, mdl)
     if not ram['ok']:
         cli.stop(f"REFUSED local {client}: RAM {_n(ram['availGB'])} GB available; a local start needs {_n(ram['needGB'])} GB over the {_n(ram['keepFreeGB'])} GB floor (models.local.needGB, gate.keepFreeGB)", 1)
-    sv = local_model_served(cfg, tok)
-    if not sv['up']:
-        cli.stop(f"REFUSED local {client}: no local model server at {cfg['baseUrl']} ({sv['error']}): start it or set models.local.baseUrl", 1)
     ok_ids = [x for x in sv['ids'] if not local_model_forbidden(cfg, x)]
     if mdl and mdl not in sv['ids']:
         cli.stop(f"REFUSED local {client}: model {mdl} is not served at {cfg['baseUrl']} (served: {', '.join(ok_ids)})", 1)

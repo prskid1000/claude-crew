@@ -861,7 +861,8 @@ def test_reactor_between_keeps_a_changed_module_whatever_its_slashes():
 
 
 def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypatch):
-    """local bench run: an id done by this shard, a sibling shard or the merged model is skipped; a row another writer saved meanwhile stays."""
+    """local bench run: an id done by this shard, a sibling shard or the merged model is skipped; a row another writer saved meanwhile stays;
+    a task's schema.json rides the request (-SchemaFile, row schemaSent) and the StructuredOutput reply is read."""
     import argparse, importlib.util
     from helpers import kit_import_path
     kit_import_path('bossy')
@@ -876,13 +877,15 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
     set_json(str(tmp_path / 'local-bench' / 's' / 'm_s1' / 'results.json'), row('t1'))   # a sibling shard
     set_json(str(tmp_path / 'local-bench' / 's' / 'm' / 'results.json'), row('t2'))   # the merged model
     set_json(str(tmp_path / 'local-bench' / 's' / 'm_1221' / 'results.json'), row('t3'))   # a baseline snapshot: never a skip
-    ran, mine = [], str(tmp_path / 'local-bench' / 's' / 'm_s2' / 'results.json')
+    set_json(str(tmp_path / 'local-bench' / 's' / 'tasks' / 't3' / 'schema.json'), {'type': 'object', 'required': ['ok']})   # sent as a request field
+    ran, argvs, mine = [], [], str(tmp_path / 'local-bench' / 's' / 'm_s2' / 'results.json')
 
     class Pr:
         returncode = 0
 
         def __init__(self, argv, **kw):
             ran.append(argv[argv.index('-PromptFile') + 1])
+            argvs.append(argv)
             set_json(mine, row('tx'))   # the old shard process, still running, saves its row
 
         def communicate(self, timeout=None):
@@ -891,6 +894,52 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
     monkeypatch.setattr(lb, 'spawn_hidden', Pr, raising=False)
     a = argparse.Namespace(set='s', model='m~s2', ids=None, roles=None, force=False, agent='x', timeoutsec=5)
     assert lb.cmd_run(a) == 0 and len(ran) == 1 and 't3' in ran[0]
-    assert sorted(get_json(mine)) == ['t3', 'tx']
+    assert sorted(get_json(mine)) == ['t3', 'tx'] and get_json(mine)['t3']['schemaSent'] is True
+    av = argvs[0]
+    assert av[av.index('-SchemaFile') + 1].endswith(osp.join('t3', 'schema.json'))   # the schema rides the request (StructuredOutput), not only the prompt
+    assert open(av[av.index('--append-system-prompt-file') + 1], encoding='utf-8').read() == lb.SO_NOTE
+    assert lb.tasks_of(argparse.Namespace(set='s', ids=['t', 't2'], roles=[]))[1] == ['t2']   # -Ids: exact ids, never a substring
+    assert lb.reply_of(str(tmp_path / 'none.json')) == ''
+    with open(str(tmp_path / 'so.json'), 'w', encoding='utf-8') as h:
+        h.write(json.dumps({'result': '', 'structured_output': {'ok': True}}))
+    assert json.loads(lb.reply_of(str(tmp_path / 'so.json'))) == {'ok': True}
     open(mine, 'w').write('{torn')   # an unreadable file: the rows this run knows are written back, never a one-row file
     assert sorted(lb.locked_update(mine, 't4', {}, {'t3': {}})) == ['t3', 't4'] and not osp.exists(mine + '.lock')
+
+
+def test_local_run_falls_back_to_the_cloud_on_every_failure(tmp_path, monkeypatch):
+    """local run: server down, seats full, too slow and a reply the schema cannot take each exit 3 FALLBACK (started once the
+    client ran), logged; a full reply passes; supervise raises one WATCH for the failures (seat overflow left out); a job with
+    no schema never starts."""
+    from _kit import cli
+    from _kit.proc import ExeResult
+    from crafty.lib import local_model as lm, video
+    logged = []
+    monkeypatch.setattr(lm, 'resolve_run_on', lambda u: {'unit': u, 'on': 'local', 'why': 'models.runOn', 'mode': 'mixed'})
+    monkeypatch.setattr(lm, 'add_run_on_fallback', lambda u, w: logged.append(w))
+    jf = str(tmp_path / 'job.json')
+    with open(jf, 'w', encoding='utf-8') as h:
+        h.write(json.dumps({'unit': 'steppy:ci', 'agentType': 'steppy', 'prompt': 'STEP: x', 'schema': {'type': 'object', 'required': ['ok', 'output']}}))
+
+    def run(res):
+        monkeypatch.setattr(lm, 'kit_cmd', lambda *a, **k: res)
+        try:
+            return lm._run_job(jf, '', 0, 'a1')
+        except cli.Stop as e:
+            return (e.code, e.msg)
+    down = run(ExeResult(1, 'REFUSED local claude: no local model server at http://localhost:1 (refused)', ''))
+    assert down[0] == 3 and down[1].startswith('FALLBACK cloud: steppy:ci launcher exit 1')
+    assert run(ExeResult(3, 'OVERFLOW cloud: local model seats full (1/1: b) -> run this step on the cloud', ''))[1].startswith('FALLBACK cloud: ')
+    assert run(ExeResult(124, '', '', True))[1].startswith('FALLBACK cloud (started): steppy:ci no answer in 540 s')
+    half = run(ExeResult(0, json.dumps({'result': '{"ok": true}'}), ''))
+    assert half[0] == 3 and "with ['output']" in half[1] and half[1].startswith('FALLBACK cloud (started)')
+    assert json.loads(run(ExeResult(0, json.dumps({'structured_output': {'ok': True, 'output': 'done'}}), ''))) == {'ok': True, 'output': 'done'}
+    assert len(logged) == 4
+    monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': w} for w in logged])
+    fl = video.local_fallback_flag()
+    assert len(fl) == 1 and fl[0]['level'] == 'WATCH' and '3 runOn step(s)' in fl[0]['what'] and '(broken reply, server down, too slow)' in fl[0]['what']
+    monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': logged[1]}])
+    assert video.local_fallback_flag() == []   # seats full: the cloud by design, no flag
+    with open(jf, 'w', encoding='utf-8') as h:   # a step with no schema never runs free-text on the local model
+        h.write(json.dumps({'unit': 'steppy:ci', 'agentType': 'steppy', 'prompt': 'STEP: x'}))
+    assert run(None)[1] == 'FALLBACK cloud: steppy:ci has no schema (a workflow step passes its schema: agent(..., { schema }))'

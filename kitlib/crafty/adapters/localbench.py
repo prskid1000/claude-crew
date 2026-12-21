@@ -17,7 +17,8 @@
   report ... -WriteRunonEvidence   + each unit's accept rate on this set into kit.local.json models.runOn.<unit>.evidence.<set>
          (never flips its cloud | local)
   run    -Model m [-Set s] [-Ids a,b] [-Roles ..] [-TimeoutSec 600] [-Force]   resumable: skips ids that
-         ran (rc 0) on the same prompt + contract; -Ids re-runs them; claude --tools= (none); a ~contract model appends the answer's shape
+         ran (rc 0) on the same prompt + contract + schemaSent; -Ids re-runs them; claude --tools= (none) and the task's schema.json
+         as -SchemaFile (the request's StructuredOutput tool, row schemaSent); a ~contract model appends the answer's shape
          (as StructuredOutput's schema is in production) as a system prompt file; loop 1 measured it: the 35B reasoned in the reply, no gain
   score  -Model m [-Set s]        strict / repairable / lenient JSON, schema, outcome per id (fields, list items, text facts)
   judge: score -Judge <model> (or models.local.bench.judge; none: word recall) = free text judged by a cheap claude model, one call per
@@ -34,8 +35,8 @@ derived from the answer the cloud run returned (cloud.json). Nothing runs tools:
 writes a tool call as text scores tool-call-text. Store: <state>/local-bench/<set>/tasks/<id>/ (set) and
 <state>/local-bench/<set>/<model>/ (runs/<id>.json, results.json, score.json); re-running ids overwrites only those ids.
 Transcripts: Claude Code subagent transcripts (the transcript adapter's root, */subagents/**). Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage.
-Sections: L54-149 store · L152-289 runon · L292-337 reply parsing · L340-492 outcome · L495-649 build · L652-723 contract ·
-  L726-944 curate · L947-1242 run
+Sections: L57-152 store · L155-292 runon · L295-340 reply parsing · L343-495 outcome · L498-652 build · L655-726 contract ·
+  L729-947 curate · L950-1251 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, time
 import os.path as osp
@@ -49,6 +50,8 @@ PREFIX = ('SHADOW TASK. No tools exist in this session: never call a tool, never
           'Below: the instructions a workflow step gave an agent, then every tool call that agent made, in order, with its output '
           '(long outputs cut). Your job: write the final answer that step returns, judged from those outputs, as ONE JSON object '
           'matching the schema at the end. Reply with the JSON object only: no prose, no code fence.\n\n=== STEP INSTRUCTIONS (already carried out) ===\n')
+# run with the task's schema.json sent (-SchemaFile: the request's StructuredOutput tool): the one tool the prompt's "no tools" leaves
+SO_NOTE = '\nThe one tool here is StructuredOutput: call it exactly once with the JSON answer as its input. Call no other tool.\n'
 
 
 # ---- store: models.local config, <state>/local-bench paths, JSON files
@@ -966,17 +969,21 @@ def cmd_run(a):
         psha = (rjson(osp.join(td, tid, 'meta.json'), {}) or {}).get('promptSha')
         con = '' if bare else contract_of(td, tid)
         csha = sha(con)
-        ok = lambda r: (r or {}).get('rc') == '0' and r.get('promptSha') == psha and r.get('contract') == csha
+        sf = osp.join(td, tid, 'schema.json')   # the answer's schema as a request field (StructuredOutput's input_schema), not only prompt text
+        sch = rjson(sf, None)
+        sent = isinstance(sch, dict) and bool(sch)
+        ok = lambda r: (r or {}).get('rc') == '0' and r.get('promptSha') == psha and r.get('contract') == csha and bool(r.get('schemaSent')) == sent
         if not a.force and any(ok(r.get(tid)) for r in done_rows(a.set, a.model)):
             continue   # ran on this prompt (this shard, a sibling shard or the merged model, read now: a resumed or parallel run); a refusal or a timeout runs again
         # --tools= (not --tools ''): a .cmd shim drops an empty argument
         os.makedirs(osp.join(md, 'runs'), exist_ok=True)
         cp = osp.join(md, 'runs', tid + '.system.md')
-        if not bare:
+        sys_txt = con + (SO_NOTE if sent else '')
+        if sys_txt:
             with open(cp, 'w', encoding='utf-8') as fh:
-                fh.write(con)
-        rest = ['--', '--tools=', '--strict-mcp-config', '--no-session-persistence'] + ([] if bare else ['--append-system-prompt-file', cp])
-        argv = [sys.executable, '-X', 'utf8', crafty, 'local', 'claude', '-Model', real, '-Agent', a.agent, '-WaitMinutes', '0', '-PromptFile', osp.join(td, tid, 'prompt.md')] + rest
+                fh.write(sys_txt)
+        rest = ['--', '--tools=', '--strict-mcp-config', '--no-session-persistence'] + (['--append-system-prompt-file', cp] if sys_txt else [])
+        argv = [sys.executable, '-X', 'utf8', crafty, 'local', 'claude', '-Model', real, '-Agent', a.agent, '-WaitMinutes', '0', '-PromptFile', osp.join(td, tid, 'prompt.md')] + (['-SchemaFile', sf] if sent else []) + rest
         t0 = time.time()
         from _kit.proc import spawn_hidden
         pr = (subprocess.Popen(argv, cwd=osp.join(td, tid), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) if os.name == 'nt'   # shares the console: Ctrl+C reaches it
@@ -999,7 +1006,7 @@ def cmd_run(a):
             fh.write(out or b'')
         with open(osp.join(md, 'runs', tid + '.err'), 'wb') as fh:
             fh.write(err or b'')
-        row = {'id': tid, 'rc': str(rc), 'sec': round(time.time() - t0, 1), 'at': datetime.datetime.now().isoformat(timespec='seconds'), 'client': 'claude', 'promptSha': psha, 'contract': csha}
+        row = {'id': tid, 'rc': str(rc), 'sec': round(time.time() - t0, 1), 'at': datetime.datetime.now().isoformat(timespec='seconds'), 'client': 'claude', 'promptSha': psha, 'contract': csha, 'schemaSent': sent}
         res = locked_update(res_p, tid, row, res)   # another writer's rows stay (shards resumed while the old one ran, 12-21: ~70 tasks redone)
         print(f"run {tid}: rc {rc}, {res[tid]['sec']} s", flush=True)
     return 0
@@ -1013,6 +1020,8 @@ def reply_of(path):
             d = json.loads(ln)
         except ValueError:
             continue
+        if isinstance(d, dict) and d.get('structured_output') is not None:   # a run with the schema sent: the StructuredOutput call
+            return json.dumps(d['structured_output'], ensure_ascii=False)
         if isinstance(d, dict) and 'result' in d:
             return str(d.get('result') or '')
     return raw   # no JSON result line: the whole stdout

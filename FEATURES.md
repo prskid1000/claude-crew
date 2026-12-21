@@ -1,8 +1,8 @@
 # Features and switches
-Sections: L12-23 How to set a switch · L25-64 Map · L66-76 Coordination · L78-85 Build · L87-96 Test · L98-106 Deploy ·
-  L108-119 Guard · L121-128 Memory and notes · L130-132 Resources and gate · L134-140 Dashboard · L142-145 Mirrors ·
-  L147-158 Tracker and host adapters · L160-163 Phones · L165-169 Local env · L171-179 Roles · L181-188 Modes ·
-  L190-284 Switches · L286-304 Switches outside the settings catalog
+Sections: L12-23 How to set a switch · L25-64 Map · L66-78 Coordination · L80-87 Build · L89-98 Test · L100-108 Deploy ·
+  L110-121 Guard · L123-130 Memory and notes · L132-134 Resources and gate · L136-142 Dashboard · L144-147 Mirrors ·
+  L149-160 Tracker and host adapters · L162-165 Phones · L167-171 Local env · L173-181 Roles · L183-190 Modes ·
+  L192-286 Switches · L288-306 Switches outside the settings catalog
 
 Every kit switch, behaviour and adapter choice, by area.
 - **In scope:** on/off and modes keys, adapter and mode choices (`*.type`, `*.mode`, `*.trigger`, `*.store`, `*.tool`).
@@ -67,6 +67,8 @@ flowchart LR
 - **Work modes:** a named set of switches (above). Off: none; each key stays as set. View: `kitbag.py settings mode show`.
 - **Crew models** (`models.mode`): where agents run. `local` and `mixed` need a local model server (`models.local.*`,
   `crafty.py local`); none answering: local starts are refused. `models.runOn` picks cloud or local per agent in `mixed`.
+  A local step sends its schema as the request's StructuredOutput tool; down, no seat, past its deadline or a reply the schema
+  cannot take: the same step runs on the cloud, and supervise raises one WATCH while any fell back in the last hour.
 - **Standing rules:** a saved owner answer answers the same question later (`bossy.py decide rules`, `-Revoke <id>`);
   never for deploy, data, prod, customer or `decide.neverAuto` words. File: `rules/standing-rules.local.md` (per person).
   Practice seen on 2+ days (`lib/practice.py`) joins that ask (daily, 5 items): yes -> a note, no -> never asked again.
@@ -294,7 +296,7 @@ Sorted by area. Values: the default first.
 | `KIT_LIVE_EDIT=1` | env | one command | allows an edit in the live kit clone |
 | `KIT_NO_TASK=<reason>` | env | one command | an MR command with no tracker task (logged) |
 | `KIT_IMPACT_OK=<decision id>` | env | one push | skips the kit impact tests on an owner's answered decision |
-| `KIT_TRACKER_TYPE`, `KIT_REPORT_TYPE`, `KIT_MODEL_MODE` | env | shell | override `tracker.type`, `reports.type`, `models.mode` |
+| `KIT_TRACKER_TYPE`, `KIT_REPORT_TYPE`, `KIT_MODEL_MODE`, `KIT_LOCAL_BASE_URL` | env | shell | override `tracker.type`, `reports.type`, `models.mode`, `models.local.baseUrl` |
 | `KIT_TRACKER_DRYRUN=1`, `KIT_NO_OUTBOX=1` | env | shell | tracker writes printed only; no retry queue for lost writes |
 | `KIT_BROWSER_ENGINE` | env | shell | browser engine for `lib/browser.py` |
 | `KIT_SERVE=0` | env | shell | no dashboard server start |
