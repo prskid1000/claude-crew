@@ -69,7 +69,7 @@ def test_fmt_forms():
     assert fmt.json_text({'a': 'x '}, compress=True) == '{"a":"x\\u2028"}'
 
 
-def test_locks_try_and_hold(tmp_path):
+def test_locks_try_and_hold(tmp_path, monkeypatch):
     p = str(tmp_path / 'x.lock')
     fd = locks.try_lock(p)
     assert fd is not None and locks.try_lock(p) is None
@@ -109,11 +109,7 @@ def test_locks_try_and_hold(tmp_path):
     os.remove(w + '.lock')
     with locks.machine_lock('Global\\kit-test-' + str(os.getpid()), timeout=5, path=str(tmp_path / 'm')):
         pass
-
-
-def test_machine_lock_posix_timeout(monkeypatch, tmp_path):
-    """POSIX machine_lock: timeout=None waits without a limit (as the Windows mutex does), a number is passed on."""
-    import contextlib
+    import contextlib   # POSIX machine_lock: timeout=None waits without a limit (as the Windows mutex does), a number is passed on
     seen = []
     monkeypatch.setattr(locks, 'locked', lambda p, stale=120: seen.append(stale) or contextlib.nullcontext())
     monkeypatch.setattr(locks.os, 'name', 'posix')

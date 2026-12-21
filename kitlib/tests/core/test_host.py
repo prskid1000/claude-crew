@@ -232,6 +232,9 @@ def test_http_get_retries_only_transient_codes(hst, monkeypatch):
     seen.clear()
     monkeypatch.setattr(urllib.request, 'urlopen', opener(503))
     assert net.http('GET', 'https://h/x') is None and len(seen) == 3 and len(waits) == 2 and net.HTTP_CODE == 503
+    seen.clear()
+    monkeypatch.setattr(urllib.request, 'urlopen', opener(408))
+    assert net.http('GET', 'https://h/x') is None and len(seen) == 3
 
 
 def test_secret_store_env_file_command(kit_env, monkeypatch, tmp_path):

@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-369 rules · L372-556 diff checks · L559-803 context · L806-878 verb · L881-1080 selftest · L1083-1208 areas"""
+Sections: L38-370 rules · L373-557 diff checks · L560-804 context · L807-879 verb · L882-1081 selftest · L1084-1209 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -55,7 +55,8 @@ def title_rx(fmt, task, tag, key='', known=()):
 
 def r_title(c):
     """TITLE: the title matches mrTitleFormat, else the keyed naming form, else the mr-title format render_title uses."""
-    fmt = c.get('titleFormat') or re.sub(r'\{\{(\w+)\}\}', r'{\1}', DT.plugin('docs').doc_def('mr-title')['blocks'][0]['text'])
+    blk = ((DT.plugin('docs').doc_def('mr-title') or {}).get('blocks') or [{}])[0]   # {{if:..}} / {{join:..}} stay literal: such a format fails TITLE
+    fmt = c.get('titleFormat') or re.sub(r'\{\{\s*(\w+)\s*\}\}', r'{\1}', str(blk.get('text') or '{{type}}({{scope}}): {{change}} ({{task}})'))
     key = (c.get('key') or '') if not c.get('titleFormat') or '{key}' in fmt else ''   # a set mrTitleFormat wins over the naming form (devtools_render.py render_title)
     if title_rx(fmt, c.get('task') or '', c.get('tag') or '', key, ['repo'] if c.get('repo') else []).match(re.sub(r'(?i)^(draft|wip)\s*:\s*', '', (c.get('title') or '').strip())):   # a Draft MR (mr spec draft)
         return []
