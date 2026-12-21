@@ -2,8 +2,8 @@
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
 Sections: L20-60 helpers · L63-129 kinds · L132-217 the kit table (dec-60) · L220-417 naming (owner 2026-11-24) ·
-  L420-473 branches · L476-758 tags (kitbag.py naming tags) · L761-946 items · L949-1045 move · L1048-1486 status roles ·
-  L1489-1554 task text · L1557-1573 track lines · L1576-1637 task ids · L1640-1737 order · L1740-1901 files
+  L420-473 branches · L476-758 tags (kitbag.py naming tags) · L761-949 items · L952-1048 move · L1051-1489 status roles ·
+  L1492-1557 task text · L1560-1576 track lines · L1579-1640 task ids · L1643-1740 order · L1743-1904 files
 """
 import contextlib, io, os, os.path as osp, re, sys
 
@@ -927,10 +927,13 @@ def update_parent_meta(parent, pt=None):
 
 
 def merge_task_spec(old, new):
-    """Merge-KitTaskSpec: items / subtasks by code, decisions by id; any other field replaces; an entry without its key is kept."""
+    """Merge-KitTaskSpec: items / subtasks by code, decisions by id, docs by doc key; any other field replaces; an entry without its key is kept."""
     m = dict(old or {})
     for k, v in (new or {}).items():
         key = {'items': 'code', 'subtasks': 'code', 'decisions': 'id'}.get(k)
+        if k == 'docs' and isinstance(v, dict) and isinstance(m.get(k), dict):   # one doc link never drops the others (Spec)
+            m[k] = {**m[k], **v}
+            continue
         if not key:
             m[k] = v
             continue

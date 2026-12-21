@@ -112,6 +112,8 @@ def test_as_list_host_group_and_none_safe_reads(kit_env, monkeypatch):
     eff0, config.effective = config.effective, lambda *a: {'steps': {'docs': {'testing-doc': 'off', 'testing-ai': 'off'}}}
     try:
         assert [d['key'] for d in common.process_docs()] == ['spec'] and prepare.guide_doc_spec() is None   # no required doc: testy's guide is the task text
+        from crafty.lib.tracker_verb import task_data   # a doc link set by hand still renders when its step is off
+        assert 'https://d/t' in [d['url'] for d in task_data({'docs': {'spec': 'https://d/s', 'testing-doc': 'https://d/t'}})['docs']]
     finally:
         config.effective = eff0
     assert config.as_list('trackerRepos') == ['one-repo'] and config.as_list('protectedBranches', ['d']) == ['d'] and config.as_list('nope') == []

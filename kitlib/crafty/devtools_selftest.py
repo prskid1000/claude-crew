@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-599 selftest helpers
+# Sections: L6-606 selftest helpers
 
 # ---- selftest helpers: process gates, publish rounds, report adapters (offline)
 def _process_selftest(expect, legacy):
@@ -549,7 +549,14 @@ def _publish_selftest(expect, refused):
             calls.clear(); finish('CU-T6', 'https://x/h', ai='https://x/ai-doc')
         finally:
             g['TAG'] = tg
-        expect('finish on a spec-rendered task (tagged id too): links into its spec (tracker update), never describe', [a[0] for a in calls if a[0] in ('update', 'describe')] == ['update'])
+        sw = [a[0] for a in calls if a[0] in ('update', 'describe')]
+        st0, CFG['steps'] = CFG.get('steps'), {'docs': {'testing-doc': 'off', 'testing-ai': 'off'}, 'policy': {'precheck': {'LOOP': 'off'}}}
+        try:
+            calls.clear(); finish('T6', '-')
+        finally:
+            CFG['steps'] = st0
+        expect('finish on a spec-rendered task (tagged id too): links into its spec (tracker update), never describe; steps.docs off: no write',
+               sw == ['update'] and not [a for a in calls if a[0] in ('update', 'describe')])
         calls.clear(); finish('B7', 'https://x/h', ai='https://x/ai-doc')
         expect('finish: a [Bug] task links docs the kit published under its fixing task\'s key; the links stay keyed there',
                any(a[0] == 'describe' and a[1] == 'B7' and 'https://x/h' in a[2] for a in calls) and not _pub_read('B7:testing-doc'))

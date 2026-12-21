@@ -197,10 +197,11 @@ def _scope_globs(e):
         ' '.join(so(['a/x.ts', 'a/b/x.ts', 'A/x.ts'], ['a/*.ts'])) == 'a/b/x.ts A/x.ts' and ' '.join(so(['s/a.ts', 's/b/c.html', 's/d.css'], ['s/**/*.{ts,html}'])) == 's/d.css'
 
 
-def _scope_spec(e):   # a spec merge leaves the stored spec as read and keeps entries without a key
-    o0 = {'items': [{'code': 'A1', 'desc': 'old'}]}
-    mg = kitfn('crafty.lib.tracker', 'merge_task_spec', 'crafty')(o0, {'items': [{'code': 'A1', 'desc': 'new'}, {'desc': 'no code'}]})
-    return o0['items'][0]['desc'] == 'old' and mg['items'][0]['desc'] == 'new' and len(mg['items']) == 2 and mg['items'][1]['desc'] == 'no code'
+def _scope_spec(e):   # a spec merge leaves the stored spec as read, keeps entries without a key and merges docs by key
+    o0 = {'items': [{'code': 'A1', 'desc': 'old'}], 'docs': {'spec': 'https://d/s'}}
+    mg = kitfn('crafty.lib.tracker', 'merge_task_spec', 'crafty')(o0, {'items': [{'code': 'A1', 'desc': 'new'}, {'desc': 'no code'}], 'docs': {'testing-doc': 'https://d/t'}})
+    return o0['items'][0]['desc'] == 'old' and mg['items'][0]['desc'] == 'new' and len(mg['items']) == 2 and mg['items'][1]['desc'] == 'no code' and \
+        mg['docs'] == {'spec': 'https://d/s', 'testing-doc': 'https://d/t'} and o0['docs'] == {'spec': 'https://d/s'}
 
 
 def _scope_statuses(e, monkeypatch=None):

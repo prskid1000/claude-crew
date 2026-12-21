@@ -242,14 +242,14 @@ with contextlib.suppress(Exception):
 
 
 # ---- process docs: testing docs (process.docs, else vocab.json), bug-run args, QA run gaps
-def process_docs():
-    """Return normalized process.docs list (defaulting to vocab.json docs; required defaults true)."""
+def process_docs(with_off=False):
+    """Return normalized process.docs list (defaulting to vocab.json docs; required defaults true); with_off: docs a steps.docs switch turns off too."""
     from _kit.config import effective
     p = (effective() or {}).get('process') or {}
     d, off = p['docs'] if isinstance(p, dict) and 'docs' in p else (vocab() or {}).get('docs'), steps.off_under('steps.docs.', cfg=effective() or {})
     return [{'key': str(x['key']), 'label': str(x['label']), 'mrLabel': str(x.get('mrLabel') or x['label']),
              'linkRx': str(x.get('linkRx') or re.escape(str(x['label']))), 'headerRx': str(x.get('headerRx') or ''), 'required': x.get('required') is not False}
-            for x in d or [] if isinstance(x, dict) and x.get('key') and x.get('label') and x['key'] not in off]
+            for x in d or [] if isinstance(x, dict) and x.get('key') and x.get('label') and (with_off or x['key'] not in off)]
 
 
 def doc_label_rx():

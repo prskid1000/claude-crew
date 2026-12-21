@@ -78,7 +78,7 @@ def _doc_url(spec, doc, at):
 def task_data(spec):
     """ConvertTo-KitTaskData (formats/task.json): doc links (process.docs, once they exist), then the tracker.taskTemplate sections."""
     from crafty.lib.process_gates import process_docs
-    dk = process_docs()
+    dk = process_docs(with_off=True)   # a link set by hand shows even when its steps.docs switch is off
     docs = [{'label': _s(d['label']), 'url': u} for i, d in enumerate(dk) for u in [_doc_url(spec, d, i)] if u]
     links = [f"[{x.get('text') or x.get('url')}]({x.get('url')})" if isinstance(x, dict) else _s(x) for x in _l(spec.get('links')) if x]
     return {'docs': docs, 'labels': {_s(s.get('key')): _s(s.get('label')) for s in ti.task_template()},

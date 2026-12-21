@@ -30,9 +30,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L50-93 config · L95-180 run · L183-375 tracker · L378-681 process · L684-754 git host · L757-876 scope · L879-1128 MR ·
-  L1131-1481 merge · L1485-1723 docs · L1726-2077 publish · L2080-2516 testing-doc quality (owner 2026-12-10) ·
-  L2519-2821 artefact verbs · L2824-2836 plugins · L2839-3195 selftest · L3198-3339 CLI
+Sections: L50-93 config · L95-180 run · L183-375 tracker · L378-684 process · L687-757 git host · L760-879 scope · L882-1131 MR ·
+  L1134-1484 merge · L1488-1726 docs · L1729-2080 publish · L2083-2519 testing-doc quality (owner 2026-12-10) ·
+  L2522-2824 artefact verbs · L2827-2839 plugins · L2842-3198 selftest · L3201-3342 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -625,8 +625,11 @@ def finish(tid, guide, status='review', ai=None, ai_src=None):
     new = links_block(md, {**spec_link(tid), 'testing-doc': guide_url, 'testing-ai': ai_url})   # the Spec line stays
     given = {k: u for k, u in (('testing-doc', guide_url), ('testing-ai', ai_url)) if u}   # by doc key (crafty.py Get-KitSpecDocUrl)
     # failed lookup: describing would wipe the description
-    if ts.get('spec') and given and all(re.match(r'https?://', u) for u in given.values()):   # a spec-rendered task refuses describe: the links go into its spec
-        _tracker('update', tid, '-Spec', json.dumps({'docs': given, **({'proseOk': PROSE_OK} if PROSE_OK else {})}) + '\n')   # \n: via a file, quotes kept
+    if ts.get('spec'):   # a spec-rendered task refuses describe: web links go into its spec, docs off or local files: no write
+        if given and all(re.match(r'https?://', u) for u in given.values()):
+            _tracker('update', tid, '-Spec', json.dumps({'docs': given, **({'proseOk': PROSE_OK} if PROSE_OK else {})}) + '\n')   # \n: via a file, quotes kept
+        else:
+            print(f'[finish] {tid}: rendered from its spec, no doc link to add' + (f' (not a web link: {", ".join(given.values())})' if given else ''), file=sys.stderr)
     elif t.get('id') and t.get('name') and new != md:
         _tracker('describe', tid, new)
     for o in bug_twins(tid, ts) if given else []:   # its promotion needs the same links (a bug task was stuck unpromoted)
