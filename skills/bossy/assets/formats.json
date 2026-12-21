@@ -1,7 +1,7 @@
 {
  "bug-brief": {
   "kind": "bug-brief",
-  "doc": "One bug to fix (templates.md Bug-fix brief): the checks, evidence, repos, ownership; added to the wave brief. Writer: bossy.py bugbrief (lib/bugbrief.py ConvertTo-KitBugBriefData).",
+  "doc": "One bug to fix (templates.md Bug-fix brief): the checks, evidence, repos, ownership; added to the wave brief. Writer: bossy.py bugbrief (lib/bugbrief.py bugbrief).",
   "title": "Bug-fix brief: {{name}}",
   "fields": {
    "name": {
@@ -1357,7 +1357,7 @@
  },
  "decision-list": {
   "kind": "decision-list",
-  "doc": "Decision records shown to the coordinator (doc-formats 35-36, display only; the stored record stays internal): style log = bossy.py decide list, fyi = decide list -Fyi (the owner's non-blocking questions). Writer: _kit.decisions.decision_list.",
+  "doc": "Decision records shown to the coordinator (templates.md decisions, display only; the stored record stays internal): style log = bossy.py decide list, fyi = decide list -Fyi (the owner's non-blocking questions). Writer: _kit.decisions.decision_list.",
   "fields": {
    "style": {
     "type": "enum",
@@ -1473,7 +1473,7 @@
  },
  "decision-request": {
   "kind": "decision-request",
-  "doc": "A decision the owner makes (templates.md decision-request): contracts-file note and the fallback with no question tool. Writer: _kit.decisions.decision_text (decide ask, decide list -Ask); cells arrive escaped (Get-KitMdCell).",
+  "doc": "A decision the owner makes (templates.md decision-request): contracts-file note and the fallback with no question tool. Writer: _kit.decisions.decision_text (decide ask, decide list -Ask); cells arrive escaped (_kit.markdown.md_cell).",
   "join": "\n",
   "fields": {
    "id": {
@@ -1591,7 +1591,7 @@
  },
  "delivery": {
   "kind": "delivery",
-  "doc": "A parent's delivery status (description section between kit:delivery markers): the summary line, then one table per repo. Writer: bossy.py track rollup (lib/task_rollup.py ConvertTo-KitDeliveryData).",
+  "doc": "A parent's delivery status (description section between kit:delivery markers): the summary line, then one table per repo. Writer: bossy.py track rollup (lib/task_rollup.py delivery_data).",
   "fields": {
    "merged": {
     "type": "number"
@@ -1693,7 +1693,7 @@
  },
  "deploy-plan": {
   "kind": "deploy-plan",
-  "doc": "bossy.py deploy plan (chat): per test env its status, the reason, the last deploy and the batch MRs (files, OUT-OF-AREA). Writer: lib/deploys.py Invoke-Deploy plan (values arrive as text).",
+  "doc": "bossy.py deploy plan (chat): per test env its status, the reason, the last deploy and the batch MRs (files, OUT-OF-AREA). Writer: lib/deploys.py plan_data (values arrive as text).",
   "join": "\n",
   "fields": {
    "plan": {
@@ -1918,7 +1918,7 @@
  },
  "howto-comment": {
   "kind": "howto-comment",
-  "doc": "The task comment with the dev agent's how-to-test steps, posted once when a task is tracked without a testing doc (doc-formats 7, a status comment). Writer: bossy.py track.",
+  "doc": "The task comment with the dev agent's how-to-test steps, posted once when a task is tracked without a testing doc (a status comment). Writer: bossy.py track.",
   "fields": {
    "steps": {
     "type": "list",
@@ -2238,7 +2238,7 @@
    },
    "summary": {
     "type": "text",
-    "max": 60
+    "max": 40
    },
    "visible": {
     "type": "string"
@@ -2449,7 +2449,7 @@
      "doc": "the subject",
      "type": "string",
      "required": true,
-     "max": 14
+     "max": 15
     },
     "code": {
      "type": "string"
@@ -2594,7 +2594,7 @@
  },
  "owner-message": {
   "kind": "owner-message",
-  "doc": "A coordinator reply to the owner (doc-formats 48; templates.md owner-message): result first, the facts as lines, then the ask and the next step; chat only, never a file. Writer: the coordinator for a status, decision or end-of-run reply (doc fill owner-message, doc render owner-message --to chat); a one-line answer needs no render.",
+  "doc": "A coordinator reply to the owner (templates.md owner-message): result first, the facts as lines, then the ask and the next step; chat only, never a file. Writer: the coordinator for a status, decision or end-of-run reply (doc fill owner-message, doc render owner-message --to chat); a one-line answer needs no render.",
   "fields": {
    "result": {
     "type": "text",
@@ -2662,7 +2662,7 @@
  },
  "qa-report": {
   "kind": "qa-report",
-  "doc": "The QA run report (Google Doc section, templates.md qa-report): verdict, counts, scope table, per task, per check with evidence, failures in detail, notes, setup and test data, the evidence index. Writer: pokey.py finalize (ConvertTo-QaReportData); verdict codes stay internal.",
+  "doc": "The QA run report (Google Doc section, templates.md qa-report): verdict, counts, scope table, per task, per check with evidence, failures in detail, notes, setup and test data, the evidence index. Writer: pokey.py finalize (lib/report.py report_data); verdict codes stay internal.",
   "title": "{{title}} — {{code}}",
   "fields": {
    "title": {
@@ -3126,7 +3126,7 @@
    {
     "id": "doc",
     "type": "text",
-    "needs": "!inDoc",
+    "needs": "!inDoc && doc",
     "text": ". Screenshots and evidence: {{doc}}"
    }
   ],
@@ -3136,7 +3136,7 @@
  },
  "resume-brief": {
   "kind": "resume-brief",
-  "doc": "An agent's checkpoint / resume brief (templates.md Resume brief; TAKEOVER reads it): next step, the last steps done, what is open. Writer: crafty.py checkpoint (label Checkpoint for the .md, Resume brief for -Brief); cells arrive escaped (Get-KitMdCell).",
+  "doc": "An agent's checkpoint / resume brief (templates.md Resume brief; TAKEOVER reads it): next step, the last steps done, what is open. Writer: crafty.py checkpoint (label Checkpoint for the .md, Resume brief for -Brief); cells arrive escaped (_kit.markdown.md_cell).",
   "title": "{{label}}: {{agent}} (run `{{run}}`)",
   "join": "\n",
   "fields": {
@@ -3259,7 +3259,7 @@
     "type": "text",
     "gate": true,
     "glue": "\n\n",
-    "text": "**Worktrees:** {{join:worktrees:, }}\n**Leases:** {{join:leases:, }}\n**Decisions pending:** {{join:decisions:, }}"
+    "text": "**Worktrees:** {{worktrees|none}}\n**Leases:** {{leases|none}}\n**Decisions pending:** {{decisions|none}}"
    },
    {
     "id": "notesHead",
@@ -3424,7 +3424,7 @@
  },
  "runbook": {
   "kind": "runbook",
-  "doc": "An ops procedure (deploy, restore, rollback; doc-formats 45, templates.md runbook): opsy's runbook doc, the org's deploy steps. Writer: opsy step 7 (agents/opsy.md), any agent writing an ops procedure: doc fill runbook, doc render --out <f>, then devtools.py doc --key <env>:runbook-<name>.",
+  "doc": "An ops procedure (deploy, restore, rollback; templates.md runbook): opsy's runbook doc, the org's deploy steps. Writer: opsy step 7 (agents/opsy.md), any agent writing an ops procedure: doc fill runbook, doc render --out <f>, then devtools.py doc --key <env>:runbook-<name>.",
   "title": "{{title}}",
   "fields": {
    "title": {
@@ -3606,7 +3606,7 @@
  },
  "standing-rules": {
   "kind": "standing-rules",
-  "doc": "The approved standing rules every session loads (doc-formats 37): rules/standing-rules.local.md. Writer: bossy.py decide rules (lib/outcomes.py Save-KitStandingRules); the rules themselves live in .state with their evidence and approver (decide rules -Json; the never-auto list stays code). Every session loads the file: one short line per rule (owner 2026-12-03 trim).",
+  "doc": "The approved standing rules every session loads: rules/standing-rules.local.md. Writer: bossy.py decide rules (lib/outcomes.py save_standing_rules); the rules themselves live in .state with their evidence and approver (decide rules -Json; the never-auto list stays code). Every session loads the file: one short line per rule (owner 2026-12-03 trim).",
   "title": "Standing rules (owner-approved; written by bossy.py decide rules, never by hand)",
   "fields": {
    "rules": {
@@ -3656,7 +3656,7 @@
     "item": [
      {
       "when": "text",
-      "text": "{{id}}: \"{{text}}\" (owner words, {{approved}})"
+      "text": "{{id}}: \"{{text}}\" (owner words, {{approved}}){{if:guidance: (guidance: never auto-answered)}}"
      },
      {
       "text": "{{id}}: asked \"{{question}}\" -> \"{{answer}}\"{{if:guidance: (guidance: never auto-answered)}}{{if:pick: (pick $)}} (approved {{approved}})"
@@ -3671,7 +3671,7 @@
  },
  "status-comment": {
   "kind": "status-comment",
-  "doc": "One-line kit comments on a status event (doc-formats 7): ci-pass = a CI-only task closed on its passing job (supervise, edits the qa-result comment); no-failed-status = a failed test on a board with no failedTesting status (pokey.py finalize).",
+  "doc": "One-line kit comments on a status event: ci-pass = a CI-only task closed on its passing job (supervise, edits the qa-result comment); no-failed-status = a failed test on a board with no failedTesting status (pokey.py finalize).",
   "fields": {
    "event": {
     "type": "enum",
@@ -3714,7 +3714,7 @@
  },
  "supervise-report": {
   "kind": "supervise-report",
-  "doc": "The supervise report (templates.md kit-report): chat body (status, flags, RAM, resources, shells; cells arrive cut and escaped) and, with full, the report file (whole cells, all flags, sweep). Writer: lib/supervise_report.py Format-KitReport / Write-KitSuperviseReport.",
+  "doc": "The supervise report (templates.md kit-report): chat body (status, flags, RAM, resources, shells; cells arrive cut and escaped) and, with full, the report file (whole cells, all flags, sweep). Writer: lib/supervise_report.py format_report / write_supervise_report.",
   "fields": {
    "full": {
     "type": "bool"
@@ -4246,7 +4246,7 @@
  },
  "task": {
   "kind": "task",
-  "doc": "Tracker task description: doc links, Problem, Goal, Items, Acceptance, Links. Writer: crafty.py tracker create|update|render -Spec (Format-KitTaskText); labels: tracker.taskTemplate.",
+  "doc": "Tracker task description: doc links, Problem, Goal, Items, Acceptance, Links. Writer: crafty.py tracker create|update|render -Spec (lib/tracker_verb.py task_text); labels: tracker.taskTemplate.",
   "trim": true,
   "fields": {
    "docs": {
@@ -4444,7 +4444,7 @@
  },
  "triage": {
   "kind": "triage",
-  "doc": "A parent's triage section (between kit:triage markers): counts, severity x verdict, the items not in this wave. Writer: bossy.py track rollup (lib/task_rollup.py ConvertTo-KitTriageData); the verdict codes stay internal.",
+  "doc": "A parent's triage section (between kit:triage markers): counts, severity x verdict, the items not in this wave. Writer: bossy.py track rollup (lib/task_rollup.py triage_data); the verdict codes stay internal.",
   "fields": {
    "total": {
     "type": "number"
@@ -4563,7 +4563,7 @@
  },
  "watch-comment": {
   "kind": "watch-comment",
-  "doc": "watchy's comment on a known signature's task (doc-formats 12; templates.md watch-<env>): counts vs baseline, window, sample, query. Writer: watchy (doc fill, doc render --out <f>, then crafty.py tracker comment <task> -Kind watch-<env> -File <f>: the next window edits it).",
+  "doc": "watchy's comment on a known signature's task (templates.md watch-<env>): counts vs baseline, window, sample, query. Writer: watchy (doc fill, doc render --out <f>, then crafty.py tracker comment <task> -Kind watch-<env> -File <f>: the next window edits it).",
   "fields": {
    "env": {
     "type": "string",
@@ -4634,7 +4634,7 @@
  },
  "watch-report": {
   "kind": "watch-report",
-  "doc": "watchy's report of one window, sweep or triage (doc-formats 46): window vs baseline, sources, a row per error signature, the actions taken. Writer: watchy (doc render watch-report, then devtools.py doc --key <env>:watch-<kind>).",
+  "doc": "watchy's report of one window, sweep or triage: window vs baseline, sources, a row per error signature, the actions taken. Writer: watchy (doc render watch-report, then devtools.py doc --key <env>:watch-<kind>).",
   "title": "Watch {{env}} {{kind}}: {{window}}",
   "fields": {
    "env": {
@@ -4955,7 +4955,7 @@
    {
     "id": "specs",
     "type": "text",
-    "needs": "specsOn",
+    "needs": "specsOn && specs",
     "text": "**Specs** (build against their S-ids; `devtools.py spec show <task>`): {{specs}}"
    },
    {
@@ -5138,6 +5138,27 @@
       },
       "task": {
        "type": "string"
+      },
+      "tasks": {
+       "type": "any",
+       "doc": "the area's tracker tasks (a list or one id); the first names its MR"
+      },
+      "kind": {
+       "type": "string",
+       "doc": "feature, fix, doc, spike, repro, ... (devy's kind line)"
+      },
+      "branch": {
+       "type": "string"
+      },
+      "branches": {
+       "type": "any"
+      },
+      "shipAlone": {
+       "type": "bool"
+      },
+      "localWaiver": {
+       "type": "string",
+       "doc": "a decide id (dec-..., d-... or a standing rule-...) that waives this area's local loop"
       }
      }
     },

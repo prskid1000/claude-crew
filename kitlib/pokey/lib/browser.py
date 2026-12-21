@@ -7,15 +7,15 @@ webkit (lib/engine_playwright.py).
   b.save_net(s, f) (s.net['failed']; console errors: s.net['console'], kitCaused = the kit's own); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
 CLI (supervise, bossy release): python -X utf8 <kit>/kitlib/pokey/lib/browser.py sweep [<agent>] -> the count of tabs closed ·
 kill <port> -> a login's browser closed. Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L23-82 config · L85-258 login · L261-339 browsers · L342-530 tabs · L533-664 session · L667-797 actions ·
-  L800-814 ui checks · L817-934 evidence · L937-954 cli"""
+Sections: L23-83 config · L86-259 login · L262-340 browsers · L343-531 tabs · L534-665 session · L668-798 actions ·
+  L801-815 ui checks · L818-933 evidence · L936-953 cli"""
 import atexit, base64, datetime as dt, json, os, os.path as osp, re, shutil, subprocess, sys, threading, time, weakref
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 if SKILLS not in sys.path:
     sys.path.insert(0, SKILLS)
 from _kit import paths as _paths   # noqa: E402
-from pokey.lib import engine_playwright as ep, ui_checks as ui, web_login as wl   # noqa: E402
+from pokey.lib import engine_playwright as ep, report, ui_checks as ui, web_login as wl   # noqa: E402
 
 KIT = osp.dirname(SKILLS)
 
@@ -76,10 +76,11 @@ CHROME = next((x for x in _browsers() if osp.exists(x)), None)
 QUIET_ARGS = list((_read_json(osp.join(SKILLS, 'crafty', 'vocab.json'), {}) or {}).get('chromeQuietArgs') or [])
 
 
-def browser_opts(t):
+def browser_opts(t, c=None):
+    """The browser block: defaults, then the config's (c, else cfg()), then target t's."""
     import locale
     lang = (locale.getlocale()[0] or 'en-US').replace('_', '-')
-    return {'engine': 'chrome', 'lang': lang, 'width': 1600, 'height': 1000, **(cfg().get('browser') or {}), **((t or {}).get('browser') or {})}
+    return {'engine': 'chrome', 'lang': lang, 'width': 1600, 'height': 1000, **((cfg() if c is None else c).get('browser') or {}), **((t or {}).get('browser') or {})}
 
 
 # ---- login: targets, network watch, login steps, saved logins
@@ -815,9 +816,7 @@ def sheet(s, files, out, **o):
 
 
 # ---- evidence: marks, network logs, screenshots, recordings, token
-# evidence names: kept identical to pokey report.EVIDENCE_NAME
-EVIDENCE_NAME = re.compile(r'^(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-[A-Za-z]*\d+[a-z]?(_verify(_\d{2}m?)?|_\d{2}m?)_[a-z0-9]+([-._][a-z0-9]+)*|'
-                           r'[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)\.(jpe?g|png|json|log|mp4|pdf|csv|txt|html|xlsx?|jsonl|ndjson)$', re.I)
+EVIDENCE_NAME = re.compile(report.EVIDENCE_NAME, re.I)   # one literal: report.py
 
 
 def check_name(file):

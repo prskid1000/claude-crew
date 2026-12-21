@@ -30,6 +30,10 @@ def test_reports_show_the_blocker():
     assert '**Blocked:**' not in rd['results'][1]['saw'] and cells['J1']['why'].startswith('coordinator: a quote row')
     html = report_html('T', 'T10', {'title': 'T'}, res, {'files': {}, 'folderLink': ''}, {}, 'qa', '2026-12-07', '')
     assert '<b>Blocked:</b> coordinator: a quote row unbooked' in html
+    res = {'checks': [{'id': 'P1', 'result': 'pass'}, {'id': 'A1', 'result': 'Pending'}]}   # md and HTML: one verdict, any result case counted
+    rd = report_data('T', 'T10', {'title': 'T'}, res, {'files': {}}, {}, 'qa', '2026-12-21', '')
+    html = report_html('T', 'T10', {'title': 'T'}, res, {'files': {}, 'folderLink': ''}, {}, 'qa', '2026-12-21', '')
+    assert rd['verdict'] == 'Passed so far — other-lane checks pending' and f"<b>{rd['verdict']}</b>" in html and (rd['pass'], rd['pend']) == (1, 1)
 
 
 def test_vague_blocker_fails_the_check():

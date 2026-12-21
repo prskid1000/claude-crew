@@ -1,13 +1,13 @@
 """pokey report: the QA report as Markdown (formats/qa-report.json, tracker comments, report.md) and styled HTML for Google Docs import.
 Usage: import from pokey.lib.finalize (no CLI). Exit codes: none (library).
-Sections: L10-150 names · L153-342 markdown · L345-500 html"""
+Sections: L10-150 names · L153-352 markdown · L355-509 html"""
 import html as _html, json, os.path as osp, re
 from urllib.parse import urlparse
 
 from pokey.lib.common import core, num
 
 
-# ---- names: evidence names, captions, verify text (SKILL.md "Evidence"; same literal as lib/browser.py EVIDENCE_NAME)
+# ---- names: evidence names, captions, verify text (SKILL.md "Evidence"; lib/browser.py compiles it)
 EVIDENCE_NAME = (r'^(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-[A-Za-z]*\d+[a-z]?(_verify(_\d{2}m?)?|_\d{2}m?)_[a-z0-9]+([-._][a-z0-9]+)*|'
                  r'[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)\.(jpe?g|png|json|log|mp4|pdf|csv|txt|html|xlsx?|jsonl|ndjson)$')
 EVIDENCE_EXT = r'^\.(jpe?g|png|json|jsonl|ndjson|log|csv|txt|pdf|mp4|html|xlsx?)$'   # types finalize publishes
@@ -137,11 +137,11 @@ def kit_caused_fails(checks, d=''):
     """FAIL rows citing a console error the kit browser causes (engine_playwright.kit_caused, NG05604) untagged: results patch and finalize -Check
     refuse them; a row that tags it 'kit-caused' failed on something else. d (<run>/<code>): its target's browser block wins, as browser_opts."""
     from _kit.jsonio import read_json
-    from pokey.lib import engine_playwright as ep, targets
+    from pokey.lib import browser, engine_playwright as ep, targets
     cf, run = read_json(targets.targets_file(), {}) or {}, (read_json(osp.join(osp.dirname(d), 'run.json'), {}) if d else {}) or {}
     item = next((i for i in run.get('items') or [] if isinstance(i, dict) and i.get('code') == osp.basename(d)), {}) if isinstance(run, dict) else {}
     tn = ps(item.get('target') or (run.get('target') if isinstance(run, dict) else ''))
-    bo = {**(cf.get('browser') or {}), **(((cf.get('targets') or {}).get(tn) or {}).get('browser') or {})}
+    bo = browser.browser_opts((cf.get('targets') or {}).get(tn), cf)
     texts = {ps(c.get('id')): f"{note_full(d, c, 'observed') if d else ps(c.get('observed'))} {ps(c.get('verify'))}"
              for c in checks if isinstance(c, dict) and ps(c.get('result')).upper() == 'FAIL'}
     return [i for i, t in texts.items() if ep.kit_caused(t, bo) and not re.search(r'(?i)\bkit-caused\b', t)]
@@ -229,6 +229,18 @@ def _peek(d, f, c, line=False):
 LABEL = {'PASS': 'PASS', 'PASS_WITH_NOTE': 'PASS (note)', 'FAIL': '**FAIL**', 'NOT_TESTED': 'NOT TESTED', 'PENDING': 'PENDING', 'OUT_OF_SCOPE': 'OUT OF SCOPE'}
 
 
+def _checks(res):
+    """The result rows, result upper-cased (any case counts, as finalize and nt_reasons read it); copies, res untouched."""
+    return [{**c, 'result': ps(c.get('result')).upper()} for c in (res.get('checks') or []) if isinstance(c, dict)]
+
+
+def verdict(checks):
+    """(colour, words) both reports lead with: the worst status present wins."""
+    n = {k: sum(1 for c in checks if c.get('result') == k) for k in LABEL}
+    return (('#991b1b', 'Failures found') if n['FAIL'] else ('#374151', 'Partly tested') if n['NOT_TESTED'] else
+            ('#1e40af', 'Passed so far — other-lane checks pending') if n['PENDING'] else ('#166534', 'All checks passed'))
+
+
 def report_data(title, code, item, res, map_, run, tester, date, guide_url, cells=None, d=''):
     """ConvertTo-QaReportData: the qa-report format's data; cells (a dict) gets the human doc's row per check id."""
     if (map_ or {}).get('files') is None:
@@ -253,11 +265,9 @@ def report_data(title, code, item, res, map_, run, tester, date, guide_url, cell
             return f"{s + ' · ' if s else ''}full text: {lnk(vf)}"
         return _md_esc(ps(c.get('verify')).replace(' | ', ' · '))
 
-    checks = [c for c in (res.get('checks') or []) if isinstance(c, dict)]
+    checks = _checks(res)
     n = {k: sum(1 for c in checks if c.get('result') == k) for k in LABEL}
     fails = [c for c in checks if c.get('result') == 'FAIL']
-    verdict = ('Failures found' if fails else 'Partly tested' if n['NOT_TESTED'] else 'Passed so far — other-lane checks pending' if n['PENDING']
-               else 'All checks passed')
     subs = [s for s in (item.get('subtasks') or []) if s]
     info = [{'k': 'Scope', 'v': f"[{_md_esc(item.get('title'))}]({guide_url}) (tester guide)" if guide_url else _md_esc(item.get('title'))}]
     if subs:
@@ -329,7 +339,7 @@ def report_data(title, code, item, res, map_, run, tester, date, guide_url, cell
     for f in sorted(fs, key=str.lower):
         m = re.match(r'^[A-Za-z0-9]+-([A-Za-z]*\d+)', f)
         ev.append({'file': lnk(f), 'check': m.group(1) if m else '', 'shows': _md_esc(caption(f))})
-    return {'title': ps(title), 'code': ps(code), 'date': ps(date), 'verdict': verdict, 'pass': n['PASS'] + n['PASS_WITH_NOTE'], 'note': n['PASS_WITH_NOTE'],
+    return {'title': ps(title), 'code': ps(code), 'date': ps(date), 'verdict': verdict(checks)[1], 'pass': n['PASS'] + n['PASS_WITH_NOTE'], 'note': n['PASS_WITH_NOTE'],
             'fail': n['FAIL'], 'nt': n['NOT_TESTED'], 'pend': n['PENDING'], 'oos': n['OUT_OF_SCOPE'], 'total': len(checks), 'info': info, 'tasks': tasks,
             'results': results, 'fails': fd,
             'notes': note_bullets(v_notes, verify_md) + [_md_esc(x) for x in items(res.get('findings'))],
@@ -375,10 +385,10 @@ def _chip(k, n):
 
 
 def _img(map_, f, w):
-    src = esc(_f(map_, f).get('src')) if _f(map_, f).get('src') else ps(_f(map_, f).get('link'))
+    src = esc(_f(map_, f).get('src')) if _f(map_, f).get('src') else esc(_f(map_, f).get('link'))
     m = re.match(r'^[A-Za-z0-9]+-([A-Za-z]*\d+[a-z]?)_', f)   # caption = check id + what it shows
     return (f"<p style='margin:4px 0 12px 0'><img src='{src}' width='{w}'><br><span style='font-size:9pt;color:#6b7280'>"
-            f"{esc((m.group(1) + ': ' if m else '') + caption(f))} · <a href='{ps(_f(map_, f).get('link'))}'>{esc(f)}</a></span></p>")
+            f"{esc((m.group(1) + ': ' if m else '') + caption(f))} · <a href='{esc(_f(map_, f).get('link'))}'>{esc(f)}</a></span></p>")
 
 
 def _fact(k, v):
@@ -388,12 +398,11 @@ def _fact(k, v):
 def report_html(title, code, item, res, map_, run, tester, date, guide_url, doc_note=''):
     """Build-QaReport: the styled HTML report (colour chips, zebra tables, gallery)."""
     fs = _files(map_)
-    checks = [c for c in (res.get('checks') or []) if isinstance(c, dict)]
+    checks = _checks(res)
     n = {k: sum(1 for c in checks if c.get('result') == k) for k in PALETTE}
     fails = [c for c in checks if c.get('result') == 'FAIL']
     pass_all = n['PASS'] + n['PASS_WITH_NOTE']
-    verdict = (('#991b1b', 'Failures found') if fails else ('#374151', 'Partly tested') if n['NOT_TESTED'] else
-               ('#1e40af', 'Passed so far — app checks pending') if n['PENDING'] else ('#166534', 'All checks passed'))
+    vd = verdict(checks)
     h = []
     a = h.append
 
@@ -401,13 +410,13 @@ def report_html(title, code, item, res, map_, run, tester, date, guide_url, doc_
         vf = verify_file(code, c)
         if vf and fs.get(vf):
             s = verify_status(c.get('verify'))
-            return f"{esc(s) + ' · ' if s else ''}full text: <a href='{ps(fs[vf].get('link'))}'>{esc(vf)}</a>"
+            return f"{esc(s) + ' · ' if s else ''}full text: <a href='{esc(fs[vf].get('link'))}'>{esc(vf)}</a>"
         return esc(c.get('verify'))
 
     a(f"<html><head><meta charset='utf-8'></head><body style='{FONT};color:#111827;font-size:10.5pt'>")
     a(f"<p style='font-size:9pt;color:#6b7280;margin:0'>TEST RESULTS · {esc(date)}</p>")
     a(f"<h1 style='font-size:20pt;margin:2px 0 4px 0;color:#111827'>{esc(title)} — {esc(code)}</h1>")
-    a(f"<p style='font-size:12pt;margin:0 0 10px 0;color:{verdict[0]}'><b>{verdict[1]}</b></p>")
+    a(f"<p style='font-size:12pt;margin:0 0 10px 0;color:{vd[0]}'><b>{vd[1]}</b></p>")
     a("<table style='border-collapse:collapse;margin:6px 0 12px 0'><tr>")
     for k in ('PASS', 'PASS_WITH_NOTE', 'FAIL', 'NOT_TESTED', 'PENDING', 'OUT_OF_SCOPE'):
         if n[k] or k in ('PASS', 'FAIL'):
@@ -429,15 +438,15 @@ def report_html(title, code, item, res, map_, run, tester, date, guide_url, doc_
     if doc_note:
         a(f"<p style='background:#f3f4f6;padding:6px 8px'>{doc_note}</p>")
     a("<table style='border-collapse:collapse;width:100%;margin:8px 0'>")
-    a(_fact('Scope', f"<a href='{guide_url}'>{esc(item.get('title'))}</a> (tester guide)" if guide_url else esc(item.get('title'))))
+    a(_fact('Scope', f"<a href='{esc(guide_url)}'>{esc(item.get('title'))}</a> (tester guide)" if guide_url else esc(item.get('title'))))
     subs = [s for s in (item.get('subtasks') or []) if s]
     if subs:
-        a(_fact('Tasks', '<br>'.join(f"<a href='{task_link(s.get('id'))}'>{esc(s.get('name'))}</a>"
+        a(_fact('Tasks', '<br>'.join(f"<a href='{esc(task_link(s.get('id')))}'>{esc(s.get('name'))}</a>"
                                      + (f" <span style='color:#6b7280'>· MRs {esc(s.get('mrs'))}</span>" if s.get('mrs') else '') for s in subs)))
     if items(run.get('envLines')):
         a(_fact('Environment', '<br>'.join(esc(x) for x in items(run.get('envLines')))))
     a(_fact('Tested by', f'{esc(tester)} with Claude Code · {esc(date)}'))
-    a(_fact('Evidence', f"<a href='{ps(map_.get('folderLink'))}'>{ps(map_.get('label'))}</a> · {len(fs)} files"))
+    a(_fact('Evidence', f"<a href='{esc(map_.get('folderLink'))}'>{ps(map_.get('label'))}</a> · {len(fs)} files"))
     a('</table>')
     a(H2.format('#647c64', 16, '') + 'Results</h2>')
     a("<table style='border-collapse:collapse;width:100%'><tr>")
@@ -450,8 +459,8 @@ def report_html(title, code, item, res, map_, run, tester, date, guide_url, doc_
         v = f"<br><span style='font-size:8pt;color:#374151'>re-test: {esc(vs)}</span>" if vs else ''
         kb = ps(c.get('knownBug')).strip()
         if kb and c.get('result') == 'FAIL':
-            v = f" (known: <a href='{task_link(kb)}'>{esc(kb)}</a>){v}"
-        ev = ''.join(_img(map_, e, min(260, img_width(e))) if re.search(r'\.(png|jpe?g)$', e) else f"file: <a href='{ps(fs[e].get('link'))}'>{esc(e)}</a><br>"
+            v = f" (known: <a href='{esc(task_link(kb))}'>{esc(kb)}</a>){v}"
+        ev = ''.join(_img(map_, e, min(260, img_width(e))) if re.search(r'\.(png|jpe?g)$', e) else f"file: <a href='{esc(fs[e].get('link'))}'>{esc(e)}</a><br>"
                      for e in map(ps, items(c.get('evidence'))) if fs.get(e))
         a(f"<tr style='background:{zebra}'><td style='{CELL}'><b>{esc(c.get('id'))}</b> {esc(c.get('screen'))}</td><td style='{CELL};background:{p['bg']};"
           f"color:{p['fg']}'><b>{p['label']}</b>{v}</td><td style='{CELL}'>{esc_code(c.get('observed'))}</td><td style='{CELL}'>{ev}</td></tr>")
@@ -465,7 +474,7 @@ def report_html(title, code, item, res, map_, run, tester, date, guide_url, doc_
             if c.get('verify'):
                 a(_fact('Independent re-test', v_full(c)))
             if kb := ps(c.get('knownBug')).strip():
-                a(_fact('Known defect', f"tracked in <a href='{task_link(kb)}'>{esc(kb)}</a>; no new bug task"))
+                a(_fact('Known defect', f"tracked in <a href='{esc(task_link(kb))}'>{esc(kb)}</a>; no new bug task"))
             a('</table>')
     notes = [c for c in checks if c.get('result') in ('PASS_WITH_NOTE', 'NOT_TESTED', 'OUT_OF_SCOPE')]
     finds = res.get('findings') or []
@@ -493,7 +502,7 @@ def report_html(title, code, item, res, map_, run, tester, date, guide_url, doc_
             kind = next((t for rx, t in ((r'\.(png|jpe?g)$', 'Screenshot'), (r'\.json$', 'API / data'), (r'\.(jsonl|ndjson)$', 'Data (JSON lines)'),
                                           (r'\.(log|txt)$', 'Log'), (r'\.csv$', 'Export (CSV)'), (r'\.pdf$', 'Document (PDF)'), (r'\.mp4$', 'Recording'))
                          if re.search(rx, f, re.I)), 'File')
-            a(f"<tr><td style='{CELL}'><a href='{ps(fs[f].get('link'))}'>{esc(f)}</a></td><td style='{CELL}'>{esc(m.group(1) if m else '')}</td>"
+            a(f"<tr><td style='{CELL}'><a href='{esc(fs[f].get('link'))}'>{esc(f)}</a></td><td style='{CELL}'>{esc(m.group(1) if m else '')}</td>"
               f"<td style='{CELL}'>{kind}</td><td style='{CELL}'>{esc(caption(f))}</td></tr>")
         a('</table>')
     a('</body></html>')

@@ -2,7 +2,7 @@
 lib/ui_checks.py); browser.py re-exports them. Usage: from pokey.lib import browser as b; b.layout_issues(s.page);
 b.contrast(s.page, '.icon'); a case at every variant: python -X utf8 <kit>/kitlib/pokey/lib/matrix.py; kitbag.py ui-check's render: (cwd <kit>/kitlib) python -X utf8 -m pokey.lib.ui_checks
 page-check < <json>. Exit codes: none (a module) · page-check: 0 one JSON line · 1 the render failed · 2 usage.
-Sections: L11-89 checks · L92-244 matrix · L247-335 waits · L338-415 page check"""
+Sections: L11-89 checks · L92-248 matrix · L251-339 waits · L342-419 page check"""
 import base64, hashlib, html, os, os.path as osp, re, threading, time
 
 from pokey.lib import engine_playwright as ep
@@ -129,6 +129,7 @@ def _variant_page(s, browser, v, state, hold):
     kw = {'viewport': vp, 'locale': v.get('locale'), 'color_scheme': _scheme(v), 'user_agent': ep.marked_ua(browser), 'storage_state': state}
     ctx = browser.new_context(**{k: x for k, x in kw.items() if x})
     hold['close'] = lambda: ctx.close()
+    ep.block_service_workers(ctx, b.browser_opts(getattr(s, 'target', None)))   # as the session's own context (browser.session)
     page = b.open_tab(browser, s.key, agent=b.qa_of(s.page).get('agent'), ctx=ctx)
     hold['close'] = lambda: (b.close_tab(page, s.key), ctx.close())
     b.set_qa(page, b.qa_of(s.page))
@@ -153,12 +154,15 @@ def matrix(s, fn, m, parallel=1, variant_sec=300):
                 if v.get('viewport'):
                     s.page.set_viewport_size(dims(v['viewport']))
                 t0 = time.time()
-                out.append({'variant': v['tag'], 'result': fn({**v, 'page': s.page}), 'ms': int((time.time() - t0) * 1000)})
+                try:
+                    res = fn({**v, 'page': s.page})
+                except Exception as e:   # one variant's throw is its FAIL row, the rest still run
+                    res = {'result': 'FAIL', 'error': str(e)[:300]}
+                out.append({'variant': v['tag'], 'result': res, 'ms': int((time.time() - t0) * 1000)})
         finally:
             if v0:
                 s.page.set_viewport_size(v0)
         return out
-    from pokey.lib import browser as b
     state, url = s.page.context.storage_state(), s.page.url
     out = [None] * len(vs)
     nxt, lock = [0], threading.Lock()

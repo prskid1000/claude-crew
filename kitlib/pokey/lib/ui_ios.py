@@ -1,7 +1,7 @@
 """pokey ui on iOS Simulators (devices.type ios; KIT_DEVICE = udid, else the booted one) (lib/ui_ios.py): shot, openurl, log through
 xcrun simctl; dump, tap, tapid, tapxy, type, clear, key, swipe, shotmark, wait through idb (fb-idb + idb_companion). photo / mic refuse.
-Usage: pokey.lib.ui calls run(action, [arg, arg2, arg3, arg4], emit). Exit codes: run's return (0 ok · 2 usage); a failed idb raises.
-Sections: L16-152 device"""
+Usage: pokey.lib.ui calls run(action, [arg, arg2, arg3, arg4], emit). Exit codes: run's return (0 ok · 1 NOT FOUND / TIMEOUT · 2 usage); a failed idb raises.
+Sections: L16-156 device"""
 import json, os, re, time
 import os.path as osp
 
@@ -80,9 +80,12 @@ def run(action, a, emit):
     if action not in ios:
         emit(f"ios: no ui {action} (a Simulator has no camera and no audio injection): use {' | '.join(sorted(ios))}, prove the rest on an android lane or by hand")
         return 2
+    failed = False
 
     def tap(n, w):
+        nonlocal failed
         if not n:
+            failed = True
             return emit(f'NOT FOUND: {w}')
         idb('ui', 'tap', *udid(), n['x'], n['y'])
         emit(tapped(n, w))
@@ -145,8 +148,9 @@ def run(action, a, emit):
                 return 0
             time.sleep(2)   # param-ok: settle pause
         emit(f"TIMEOUT waiting for '{arg}'")
+        return 1
     elif action == 'log':
         pred = f"process == '{arg}'" if arg else 'messageType == error'
         for x in run_exe('xcrun', ['simctl', 'spawn', tag(), 'log', 'show', '--last', '5m', '--style', 'compact', '--predicate', pred], timeout=120).out.splitlines():   # param-ok: hang bound
             emit(x)
-    return 0
+    return 1 if failed else 0   # NOT FOUND: the caller must not read it as done
