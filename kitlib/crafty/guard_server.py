@@ -139,7 +139,7 @@ def main(argv):
                 continue
             code, out = _call(cli, fn, json.loads(raw))
             conn.send_bytes(b'{"reload":true}' if code < 0 else json.dumps({'code': code, 'out': out}, separators=(',', ':'), ensure_ascii=False).encode('utf-8'))
-            if code < 0:
+            if code < 0 or _changed(seen):   # seeds the modules this call loaded; an edit since ends the server
                 return 0
         except (EOFError, OSError):   # a queued caller that gave up (its plain path answered): serve the next one
             continue

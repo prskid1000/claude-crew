@@ -1303,7 +1303,7 @@ def _save_doc():
 
 def _alone(raw, at):
     """Only cd / export / VAR= run before raw[at:] (steps split on && || ; | & newline): no earlier step writes what it reads."""
-    return at >= 0 and all(re.match(r'\s*(cd\s|export\s|\w+=\S*\s*$|$)', s) for s in re.split(r'&&|\|\||[;|&\n]', raw[:at])[:-1])
+    return at >= 0 and all(re.match(r'\s*(cd\s|export\s|\w+=\S*\s*$|$)', s) for s in re.split(r'&&|\|\||[;|\n]|(?<![<>])&(?!>)', raw[:at])[:-1])   # 2>&1 / &> are redirects
 
 
 def py_glob_one(code, dir_, raw='', at=None):

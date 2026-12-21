@@ -477,7 +477,7 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert r2 and 'script-fault path-missing' in r2
     assert run(f'python -X utf8 {(sub / "real.py").as_posix()}') is None
     nm = f"python -c \"open('{sub.as_posix()}/nm/p.json')\""
-    assert f'nearest existing: {sub}' in run(nm) and run('npm ci && ' + nm) is None and run('npm ci\n' + nm) is None   # a missing folder on the way; an earlier step may make it
+    assert f'nearest existing: {sub}' in run(nm) and run('npm ci && ' + nm) is None and run('npm ci\n' + nm) is None and 'nearest' in run('cd . 2>&1 && ' + nm)   # a missing folder on the way; an earlier step may make it
     assert run('python -X utf8 ./real.py')['rewrite'] == 'python -X utf8 ./sub/real.py'   # tidy-20
     (tmp_path / 'b').mkdir()
     (tmp_path / 'b' / 'real.py').write_text('', encoding='utf-8')
@@ -610,7 +610,7 @@ def test_guard_paths_and_row_counts(monkeypatch):
     monkeypatch.setenv('KIT_GUARD_OS', 'linux')
     assert gd.resolve('/d/x', '') == gd._full('/d/x') and gd.resolve('a$b', '/') is None
     monkeypatch.setenv('KIT_GUARD_OS', 'windows')
-    assert gd.drive_path('/d/x') == 'd:/x'
+    assert gd.drive_path('/d/x') == 'd:/x' and gd.drive_path('/d') == 'd:/'
     assert 'data.maxRows' in gl.check_large_writes({'raw': 'python -c "c.executemany(q, [(i,) for i in range(int(5e4))])"'})
 
 

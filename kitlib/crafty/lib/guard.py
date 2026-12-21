@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L25-191 helpers · L194-244 shell parse · L247-450 ps parse · L453-915 guard state · L918-937 entry"""
+Sections: L25-193 helpers · L196-246 shell parse · L249-452 ps parse · L455-917 guard state · L920-939 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -82,7 +82,9 @@ def is_rooted(p):
 
 def drive_path(p):
     """Git Bash /d/x = D:/x on Windows only; elsewhere /d/x is a real path (rule msys-path)."""
-    return re.sub(r'^[\\/]([A-Za-z])(?=[\\/]|$)', r'\1:', p or '') if is_win() else (p or '')
+    p = p or ''
+    q = re.sub(r'^[\\/]([A-Za-z])(?=[\\/]|$)', r'\1:', p) if is_win() else p
+    return q + '/' if len(q) == 2 and q != p else q   # bare /d = the drive root, not d: (that drive's cwd)
 
 
 def _jp(a, b):
