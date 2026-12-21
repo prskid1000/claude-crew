@@ -1,6 +1,6 @@
 # Module audit (revy kind module)
 
-One folder, feature or service; findings only, no code changes.
+Read by: revy kind module (one folder, feature or service; findings only, no code changes).
 
 0. `python -X utf8 <kit>/kitlib/crafty/devtools.py findings schema` (key formats, an example, the profile shape); profile:
    `<kit>/org/projects/<project>.md`, else `<kit>/skills/crafty/projects/<project>.local.md` (none -> return a draft in

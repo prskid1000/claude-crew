@@ -1,11 +1,12 @@
 # Local env DB (envy SKILL.md "Model" detail)
-Sections: L10-18 Migration tool · L20-60 DB marks, restore, seed · L62-66 DB temp · L68-73 DB buffer pool · L75-113 Tenants
+Sections: L11-19 Migration tool · L21-61 DB marks, restore, seed · L63-65 Test data · L67-71 DB temp · L73-76 DB buffer pool ·
+  L78-116 Tenants
 
-Readers: datay, coordinator (`mark`, `restore`, `seed`, `tenant`, `teardown`, `dbtemp`), kitty (`db`), devy (migrations).
+Read by: datay, devy (test data, migrations), the coordinator (owner verbs), kitty.
 - `db.engine` = a `lib/db_engines.py` adapter (kind db-engine; missing verb refuses). Cascade guard and schema tenants need
   mysql / mariadb (`supportsMarks`); never a whole dump. Snapshot marks (sqlserver, sqlite, oracle, search engines) revert
   the scopes whole.
-- Scopes (`get_data_scopes`): `db.schemas` + `db.schemasQuery`, else `db.name`; a mark records them, a restore uses the mark's.
+- Scopes: `db.schemas` + `db.schemasQuery`, else `db.name`; a mark records them, a restore uses the mark's.
 
 ## Migration tool (kind migration)
 - `db.migrations.tool` (else top-level `migrations.tool`; default none: no tool verbs, touched tables from changed files).
@@ -56,21 +57,23 @@ Readers: datay, coordinator (`mark`, `restore`, `seed`, `tenant`, `teardown`, `d
   on DRIFT only with `create.upsert: true`, then the check again; the last line names each item not created and why.
 - A tool with `missingRoutines` (liquibase) adds DRIFT `routines:<schema>` = a procedure / function an executed migration
   created that the schema lacks (fix: `rerunRoutines`, reset a migration skip marker, restart).
-- `db.timeoutSec`: seconds per hook (number or `{ "<hook>": n }`; default 1800, query 120). `tasks` (`task -Task <name>`),
+- `db.timeoutSec`: seconds, one or per hook (default 1800, query 120). `tasks` (`task -Task <name>`),
   `sql -Query` (read-only).
 
+## Test data (SKILL.md "Local testing" step 2)
+- Added data under `data.maxRows` / `data.maxMB` (guard blocks more; supervise warns `DATA GROWTH`), dropped when done.
+- A suite's tenant reset (~1 GB): once per lease; re-runs name their specs.
+
 ## DB temp
-- mysql: once a minute the controller kills the connection with the most temp on disk (session temp tablespaces + TempTable
-  mmap files) above `db.tempMaxGB` (5).
-- `dbtemp [-Kill <id>]` lists / kills them with the env file's credential: `storage.db.use` =
-  `python -X utf8 <kit>/kitlib/envy/envy.py dbtemp -Env <env>`, `storage.db.kill` = the same `-Kill {id}`.
+- mysql: each minute the controller kills the connection with the most temp on disk (temp tablespaces + TempTable mmap
+  files) above `db.tempMaxGB` (5).
+- `dbtemp [-Kill <id>]` lists / kills them (env file credential); `storage.db.use` = `envy.py dbtemp -Env <env>`,
+  `storage.db.kill` = the same `-Kill {id}`.
 
 ## DB buffer pool
-- mysql, `db.bufferPool` set (e.g. `{}`): while a lease or train is live on any env of that db server, the controller grows
-  `innodb_buffer_pool_size` online to `busyMB` (2048); none for `idle.graceMinutes` (or the loop exits): shrinks to `idleMB`
-  (256).
-- Chunk-aligned, one resize at a time, never mid switch-over, one log line each; `db.expect` skips the pool.
-- `SET GLOBAL` only: keep the configured size (my.cnf / `SET PERSIST`) the idle one.
+- mysql, `db.bufferPool` set: a lease or train live on any env of that server grows `innodb_buffer_pool_size`
+  online to `busyMB` (2048); none for `idle.graceMinutes`: shrinks to `idleMB` (256). Chunk-aligned, one resize at a time,
+  never mid switch-over; `db.expect` skips it; `SET GLOBAL` only (my.cnf / `SET PERSIST` keeps the idle size).
 
 ## Tenants (owner upkeep)
 - `tenants.model`: none (default; verbs refuse) | schema (a schema per tenant + a registry) | database (same, databases as

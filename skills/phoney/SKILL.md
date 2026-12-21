@@ -1,12 +1,12 @@
 ---
-name: android-swarm
+name: phoney
 description: "Load when: an Android phone lane is needed: devy's local test with the local-env APK, checky on an app lane, checky lead building a run's lane APK, kitty creating / resetting lanes, a person leasing a phone. Not when: driving the app on a leased phone -> pokey (pokey.py ui); a batch of app tests -> /testy via bossy."
 ---
 
 **Load when** (all hold): Android emulators or an APK are involved; you are `devy` (local test loop), an app-lane `checky`
 (lead: the lane APK), `kitty` (lanes), or a person testing by hand.
 **Not when:** driving the app UI -> `pokey` (`pokey.py ui`); testing a batch -> `/testy`; coding -> `crafty`.
-**Hands off to:** `pokey` step 3 / `local-env` "Local testing" (the leased phone), `/testy` with `lanes`.
+**Hands off to:** `pokey` step 3 / `envy` "Local testing" (the leased phone), `/testy` with `lanes`.
 **Files** (read or run each only at its step):
 
 | File | Read / run at |
@@ -21,10 +21,10 @@ description: "Load when: an Android phone lane is needed: devy's local test with
 - Also here: `app.kind` presets (flutter, maui, capacitor, Expo), `phoney.py arrange` (visible windows in a row).
 - Output (APKs, logs, `swarm.json`): `<runtime>/cache/android-swarm/` (`outDir` overrides).
 - **lane APK** `apk/app.apk` (+ `app.json` stamp): the merged branch, installed on every lane at acquire (test-only runs).
-- **local-env APK** `apk/app-local.apk` (+ `app-local.json`): `phoney.py build -Local [-AppDir <worktree>]` = a JS-bundled
-  release build with the app's cleartext manifest overlay (`app.localManifests`, first that exists) for the local env's http
-  API (non-Gradle `app.kind` / `app.buildCmd`: `app.localBuildCmd`, else refused); `acquire -Apk local` installs it and
-  reverses `app.localReverse`. Not debug variants: they need Metro / a dev launcher.
+- **local-env APK** `apk/app-local.apk` (+ `app-local.json`): `phoney.py build -Local [-AppDir <worktree>]` = a release
+  build with the cleartext manifest overlay (`app.localManifests`) for the local env's http API (non-Gradle:
+  `app.localBuildCmd`, else refused); `acquire -Apk local` installs it and reverses `app.localReverse`. Never a debug
+  variant (needs Metro / a dev launcher).
 - Only a clean origin/<app.branch> HEAD or a lane branch (`lane/*`) replaces an APK; else a side APK (`acquire -Apk <path>`).
 
 ## App-lane steps (devy and checky)
@@ -41,15 +41,14 @@ description: "Load when: an Android phone lane is needed: devy's local test with
   - Camera: the app's camera icon, then `pokey.py ui photo [shutterId]`.
   - Voice: start the app's listening, then `pokey.py ui mic <16-bit PCM wav | phrase>` (phrase: Windows speech); on-device
     speech needs the language pack (Settings > System > Languages > On-device recognition, once per lane). Lanes boot with
-    `-allow-host-audio` (else injected audio never reaches the guest): listening with nothing injected hears the host mic;
-    speakers stay off.
+    `-allow-host-audio`: listening with nothing injected hears the host mic; speakers stay off.
 - A2b. Offline lane (`phoney.py status`: "down, leased by <you>"): `phoney.py ensure -Agent <id>` (cold boot, lease and
   reverses kept). Lease file gone: `acquire -Agent <id> -Lane <name> -NoInstall`.
 - A3. Before long non-phone work: `phoney.py release -Agent <id>` (removes reverses); acquire again later.
 - A4. Done: `phoney.py release -Agent <id>`. The next acquire without `-Apk` puts the lane APK back.
 - A5. Recording for vidy: `phoney.py events start -Serial <s>` ... `events stop -Serial <s> -Out <recording>` writes
-  `<recording>.events.json` (getevent taps / swipes, uiautomator clicks with their text, typing, screens; show taps on while
-  it runs). Off by default: `swarm.config.json` `"events": true`.
+  `<recording>.events.json` (taps, swipes, clicks with their text, typing, screens; show taps on while it runs). Off by
+  default: `swarm.config.json` `"events": true`.
 
 ## Lead steps
 - L0. `kitbag.py note inject --role phoney`; `swarm.config.json` once.
@@ -62,15 +61,15 @@ description: "Load when: an Android phone lane is needed: devy's local test with
   - Image: `devices.avd`, else `swarm.config.json` `avd`; default `abi` = the host's (`arm64-v8a` or `x86_64`); `gpu`: `host`
     (default) or a software mode (`swiftshader`: no GPU memory, no GPU lease; emulator 36.4 on Windows crashes on exit with
     it). A lane made before the virtual mic needs `recreate` for `ui mic`.
-  - `slim` (Play Store and Google extras off; the store updates apps each boot: + 0.7 GB data, + 80 MB RAM measured): Play
-    services cannot fetch modules. ONE lane keeps it: `"caps": ["play"]` on its `lanes[]` row (a `google_apis_playstore`
-    image whatever `avd.tag` says), then once, while free, `avd reset -Lanes <name> -Level cold` (its next shutdown saves the
-    snapshot with the store on; a lane made from another image: `-Level recreate`).
+  - `slim` (Play Store and Google extras off): Play services cannot fetch modules. ONE lane keeps them: `"caps": ["play"]`
+    on its `lanes[]` row (a `google_apis_playstore` image), then once, while free, `avd reset -Lanes <name> -Level cold`
+    (made from another image: `-Level recreate`).
   - No Google account, no root: lanes install APKs by `adb install`, never write the system image.
 - L3. Never boot or shut phones yourself: agents lease them, the workflow releases a lane after its last item, `acquire` and
-  the server's sweep reclaim leases with no live holder, the sweep stops idle phones. At most 2
-  app lanes while a web pool or a dev wave runs.
-- L4. A person testing by hand: `phoney.py acquire -Agent manual -Lane <name>` ... `release -Agent manual` (owner hold, 240 min).
+  the server's sweep reclaim leases with no live holder, the sweep stops idle phones. App lanes while a web pool or a dev
+  wave runs: at most `devices.maxLanesBusy`.
+- L4. A person testing by hand: `phoney.py acquire -Agent manual -Lane <name>` ... `release -Agent manual` (owner hold,
+  `devices.manualHoldMinutes`).
 - Linux/macOS: SDK from `$ANDROID_HOME` / `$ANDROID_SDK_ROOT`.
 
 ## Lane capabilities
@@ -84,17 +83,14 @@ Read before calling anything a lane limit; `phoney.py status` and the acquire JS
 | Push through FCM | needs the lane's token (the app registers it after login) | `pokey.py ui log <tag>`: the token registration line |
 | iOS | macOS only (Simulators need Xcode); on Windows / Linux app checks are NOT_TESTED with that reason | `phoney.py status`: `devices.type ios needs a macOS host` |
 
-Any other "the lane cannot" is an env failure: ENV-FIX first (devy: crafty D2; checky: NOT_TESTED with `env_fix`) with what
-you checked (package state, config, device log, `status` caps), never a waiver; `bossy.py decide ask` refuses an env-blamed
-ask without `-Diagnostic "<checked>; <ENV-FIX id>"`.
-
-**Learn:** `bossy.py learn -Skill android-swarm -Kind <kind> -Text "<what + fix>"`.
+Any other "the lane cannot" is an env failure: ENV-FIX first (envy "Unblock yourself"; checky: NOT_TESTED with `env_fix`)
+with what you checked (package state, config, device log, `status` caps), never a waiver.
 
 ## Config (an example `skills/phoney/swarm.config.json`)
 ```json
 {
  "swarm.config.json": {
-   "_readme": "Lanes = AVD names lane-<nn> (phoney.py avd create; iOS: a udid; -Lane lane-<nn> or an old bird name also picks the nn-th lane; lanes[].avd: boot an existing AVD by name instead, no new copy, never created or recreated), each with its test login (user: targets.local.json) and notes; caps: [\"play\"] on one lane = its Play Store stays on (acquire -Cap play). avd {abi, api, device, tag} over kit.local.json devices.avd (default android-35, pixel_7, google_apis). app.kind: native (default) | react-native | kmp; flutter, maui, capacitor (lib/app_kinds.py). localManifests: cleartext manifests build -Local merges; localReverse: ports acquire -Apk local reverses (local API). react-native buildArgs without -PreactNativeArchitectures: build compiles the lanes' ABIs only (AVD abi.type, attached phones); an install whose phone ABI is missing rebuilds every ABI once.",
+   "_readme": "Lanes = AVD names lane-<nn> (iOS: a udid; an old bird name also picks the nn-th lane), each with its test login (user: targets.local.json) and notes. app.kind: native (default) | react-native | kmp | flutter | maui | capacitor (lib/app_kinds.py). react-native buildArgs without -PreactNativeArchitectures: only the lanes' ABIs are built. Every key and default: swarm_config in lib/config.py.",
    "avdDir": "",
    "outDir": "",
    "headless": false,

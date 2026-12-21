@@ -1,12 +1,11 @@
 # Local env reference (envy SKILL.md "Model" detail)
-Sections: L7-30 Train and leases · L32-56 Lanes · L58-69 Lane service standard · L71-100 Config · L102-128 Speed and disk ·
-  L130-133 Cleanup
+Sections: L7-29 Train and leases · L31-55 Lanes · L57-66 Lane service standard · L68-71 Names · L73-102 Config ·
+  L104-130 Speed and disk · L132-135 Cleanup
 
-For kitty / the coordinator (`localEnv`, owner verbs); any agent puzzled by a NOTICE, wait or lane.
+Read by: kitty / the coordinator (`localEnv`, owner verbs); any agent puzzled by a NOTICE, wait or lane.
 
 ## Train and leases
-- Train = every deploy queued when it starts or during its lease wait: one merge, one gated build, one switch-over; a
-  conflict refuses that branch; a failed build bisects to the culprit.
+- A train (SKILL.md "Model") also takes deploys queued during its lease wait.
 - A layer also leaves when merged, gone from origin, its agent finished (`bossy.py release`; -Force if checks fail) or no live holder past the
   grace (supervise); never a paused or handed-off agent's. An env without lease or hold drops at the next lease (`status`,
   leases.jsonl kind env-layer).
@@ -63,10 +62,13 @@ on a breach):
   never `external` (always on), never an OS service.
 - Data and logs under the kit (`.state/localenv/lanes/<service>-<product>-<bird>`), never the system drive; low-write
   settings (MySQL lane ini: doublewrite off, `sync_binlog=0`).
-- Names (`localEnv.laneIds`; default `bird`): `nn` lane `lane-<10 x env index + k>`, `bird` `<product>-<bird>`; shown
-  `shop·Kestrel`; the id in `-Env`, state, logs. Older ids warn (`doctor`: old keys).
 - Move a base env: `kitlib/envy/lib/mysql_base_move.py` (`-Apply` copies product schemas only, `-Rename [-Ids nn]` lane
   names, `-Config`; config `localEnv.baseMove`).
+
+## Names
+- `localEnv.laneIds` (default `bird`): `nn` lane `lane-<10 x env index + k>`, `bird` `<product>-<bird>`; shown
+  `shop·Kestrel`; the id in `-Env`, state, logs. Older ids warn (`doctor`: old keys).
+- Layer branch `lane/<product>-<bird>` (a second target: `-<target>`), never pushed.
 
 ## Config
 - Envs inherit `localEnv.defaults`, then `envs.<env>.extends` (another env); objects merge, named lists (`services`,
