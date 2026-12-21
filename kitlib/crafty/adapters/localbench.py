@@ -34,8 +34,8 @@ derived from the answer the cloud run returned (cloud.json). Nothing runs tools:
 writes a tool call as text scores tool-call-text. Store: <state>/local-bench/<set>/tasks/<id>/ (set) and
 <state>/local-bench/<set>/<model>/ (runs/<id>.json, results.json, score.json); re-running ids overwrites only those ids.
 Transcripts: Claude Code subagent transcripts (the transcript adapter's root, */subagents/**). Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage.
-Sections: L54-115 store · L118-255 runon · L258-303 reply parsing · L306-458 outcome · L461-615 build · L618-689 contract ·
-  L692-910 curate · L913-1208 run
+Sections: L54-149 store · L152-289 runon · L292-337 reply parsing · L340-492 outcome · L495-649 build · L652-723 contract ·
+  L726-944 curate · L947-1242 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, time
 import os.path as osp
@@ -85,11 +85,13 @@ def bench_dir(st, model=None, create=False):
 
 
 def done_rows(st, model):
-    """results.json dicts that may hold this model's finished ids: its own, its shards' (<model>~<shard>) and the merged model's."""
-    base = model.split('~')[0]
-    root = bench_dir(st)
-    pre = re.sub(r'[^\w.-]', '_', base)
-    dirs = {bench_dir(st, model), bench_dir(st, base)} | ({osp.join(root, d) for d in os.listdir(root) if d.startswith(pre + '_')} if osp.isdir(root) else set())
+    """results.json dicts that may hold this model's finished ids: its own; a shard (<model>[~contract]~s<n>) also its sibling shards'
+    and the merged model's (a baseline <model>_<MMDD> or another model never; the merged model scores only its own rows)."""
+    base, root = model.split('~')[0], bench_dir(st)
+    dirs = {bench_dir(st, model)}
+    if re.search(r'~s\d+$', model):
+        shard = re.compile(re.escape(re.sub(r'[^\w.-]', '_', base)) + r'(_contract)?_s\d+')
+        dirs |= {bench_dir(st, base)} | ({osp.join(root, d) for d in os.listdir(root) if shard.fullmatch(d)} if osp.isdir(root) else set())
     return [r for r in (rjson(osp.join(d, 'results.json'), {}) or {} for d in sorted(dirs)) if isinstance(r, dict)]
 
 
@@ -112,7 +114,39 @@ def wjson(p, v):
     tmp = f'{p}.{os.getpid()}.tmp'   # two writers never share one temp file
     with open(tmp, 'w', encoding='utf-8') as fh:
         json.dump(v, fh, ensure_ascii=False, indent=1)
-    os.replace(tmp, p)
+    for i in range(40):   # Windows: a reader (a sibling shard) holding p open makes replace fail for a moment
+        try:
+            return os.replace(tmp, p)
+        except PermissionError:
+            if i == 39:
+                raise
+            time.sleep(0.05)
+
+
+def locked_update(p, key, row, mine):
+    """Set p[key] = row under a lock file (another writer's rows stay); mine: the rows this run saved, kept when a read fails."""
+    lk = p + '.lock'
+    for _ in range(200):   # ~10 s
+        try:
+            fd = os.open(lk, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                if time.time() - osp.getmtime(lk) > 60:
+                    os.remove(lk)   # a writer that died holding it
+            except OSError:
+                pass
+            time.sleep(0.05)
+    else:
+        fd = None
+    try:
+        res = {**mine, **(rjson(p, {}) or {}), key: row}   # the file's rows win; a failed read never writes a smaller file
+        wjson(p, res)
+        return res
+    finally:
+        if fd is not None:
+            os.close(fd)
+            os.remove(lk)
 
 
 # ---- runon: models.runOn units, edited in place in a config file (its layout kept: only the runOn object is rewritten)
@@ -918,6 +952,7 @@ def cmd_run(a):
         print(f'run: no tasks in set {a.set} (local bench build first)'); return 1
     md = bench_dir(a.set, a.model, create=True)
     res_p = osp.join(md, 'results.json')
+    res = rjson(res_p, {}) or {}
     env = dict(os.environ)
     real, bare = a.model.split('~')[0], not a.model.endswith('~contract')
     benv = (cfg().get('bench') or {}).get('env')
@@ -964,9 +999,8 @@ def cmd_run(a):
             fh.write(out or b'')
         with open(osp.join(md, 'runs', tid + '.err'), 'wb') as fh:
             fh.write(err or b'')
-        res = rjson(res_p, {}) or {}   # the file as it is now: another writer's rows stay (shards resumed while the old one ran, 12-21: ~70 tasks redone)
-        res[tid] = {'id': tid, 'rc': str(rc), 'sec': round(time.time() - t0, 1), 'at': datetime.datetime.now().isoformat(timespec='seconds'), 'client': 'claude', 'promptSha': psha, 'contract': csha}
-        wjson(res_p, res)
+        row = {'id': tid, 'rc': str(rc), 'sec': round(time.time() - t0, 1), 'at': datetime.datetime.now().isoformat(timespec='seconds'), 'client': 'claude', 'promptSha': psha, 'contract': csha}
+        res = locked_update(res_p, tid, row, res)   # another writer's rows stay (shards resumed while the old one ran, 12-21: ~70 tasks redone)
         print(f"run {tid}: rc {rc}, {res[tid]['sec']} s", flush=True)
     return 0
 

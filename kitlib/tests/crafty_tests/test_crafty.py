@@ -875,6 +875,7 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
     row = lambda t: {t: {'rc': '0', 'promptSha': 'p', 'contract': lb.sha('')}}
     set_json(str(tmp_path / 'local-bench' / 's' / 'm_s1' / 'results.json'), row('t1'))   # a sibling shard
     set_json(str(tmp_path / 'local-bench' / 's' / 'm' / 'results.json'), row('t2'))   # the merged model
+    set_json(str(tmp_path / 'local-bench' / 's' / 'm_1221' / 'results.json'), row('t3'))   # a baseline snapshot: never a skip
     ran, mine = [], str(tmp_path / 'local-bench' / 's' / 'm_s2' / 'results.json')
 
     class Pr:
@@ -891,3 +892,5 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
     a = argparse.Namespace(set='s', model='m~s2', ids=None, roles=None, force=False, agent='x', timeoutsec=5)
     assert lb.cmd_run(a) == 0 and len(ran) == 1 and 't3' in ran[0]
     assert sorted(get_json(mine)) == ['t3', 'tx']
+    open(mine, 'w').write('{torn')   # an unreadable file: the rows this run knows are written back, never a one-row file
+    assert sorted(lb.locked_update(mine, 't4', {}, {'t3': {}})) == ['t3', 't4'] and not osp.exists(mine + '.lock')
