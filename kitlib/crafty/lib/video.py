@@ -136,20 +136,20 @@ def supervise_guard_local_ai(auto_fix=False):
 
 
 _FALL_KINDS = (('no answer in', 'too slow'), ('no JSON answer', 'broken reply'), ('no local model server', 'server down'), (': RAM ', 'RAM short'), ('QUEUED', 'seat wait'),
-               ('is not served', 'model not served'), ('forbidden', 'config'), ('not found', 'config'), ('is cloud', 'config'), ('without -SchemaFile', 'config'))
+               ('OVERFLOW', 'seats full'), ('is not served', 'model not served'), ('forbidden', 'config'), ('not found', 'config'), ('is cloud', 'config'), ('without -SchemaFile', 'config'))
 
 
 def local_fallback_flag():
-    """One WATCH while runOn steps fell back to the cloud in the last hour (seat overflow is by design: left out); its `what`
+    """One WATCH while runOn steps fell back to the cloud in the last hour (seats full included: the owner sees it); its `what`
     holds only a count (flag_key: #), the kinds go in the action, so one ack holds it."""
     from crafty.lib.local_model import run_on_fallbacks
-    fb = [str(x.get('why') or '') for x in run_on_fallbacks(1.0) if 'OVERFLOW' not in str(x.get('why') or '')]   # param-ok: the flag says 1 h
+    fb = [str(x.get('why') or '') for x in run_on_fallbacks(1.0)]   # param-ok: the flag says 1 h
     if not fb:
         return []
     kinds = sorted({next((k for s, k in _FALL_KINDS if s in w), 'client error') for w in fb})
     return [{'level': 'WATCH', 'what': f'local model: {len(fb)} runOn step(s) fell back to the cloud in 1 h',
              'action': f"Kinds: {', '.join(kinds)}. The steps still ran, on the cloud. crafty.py local status shows the server and seats: start it or fix models.local.baseUrl; "
-                       'one unit failing alone: set it cloud (models.runOn).'}]
+                       'seats full: models.local.maxConcurrent vs the server slots; one unit failing alone: set it cloud (models.runOn).'}]
 
 
 def _age(now, at):

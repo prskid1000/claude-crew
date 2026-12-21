@@ -35,8 +35,8 @@ derived from the answer the cloud run returned (cloud.json). Nothing runs tools:
 writes a tool call as text scores tool-call-text. Store: <state>/local-bench/<set>/tasks/<id>/ (set) and
 <state>/local-bench/<set>/<model>/ (runs/<id>.json, results.json, score.json); re-running ids overwrites only those ids.
 Transcripts: Claude Code subagent transcripts (the transcript adapter's root, */subagents/**). Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage.
-Sections: L57-152 store · L155-292 runon · L295-340 reply parsing · L343-495 outcome · L498-652 build · L655-726 contract ·
-  L729-947 curate · L950-1251 run
+Sections: L58-153 store · L156-293 runon · L296-341 reply parsing · L344-496 outcome · L499-653 build · L656-727 contract ·
+  L730-948 curate · L951-1260 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, time
 import os.path as osp
@@ -51,7 +51,8 @@ PREFIX = ('SHADOW TASK. No tools exist in this session: never call a tool, never
           '(long outputs cut). Your job: write the final answer that step returns, judged from those outputs, as ONE JSON object '
           'matching the schema at the end. Reply with the JSON object only: no prose, no code fence.\n\n=== STEP INSTRUCTIONS (already carried out) ===\n')
 # run with the task's schema.json sent (-SchemaFile: the request's StructuredOutput tool): the one tool the prompt's "no tools" leaves
-SO_NOTE = '\nThe one tool here is StructuredOutput: call it exactly once with the JSON answer as its input. Call no other tool.\n'
+SO_NOTE = ("\nException to 'no tools' in the task: StructuredOutput exists. Call it exactly once, with the JSON answer as its input; "
+           'call no other tool.\n')
 
 
 # ---- store: models.local config, <state>/local-bench paths, JSON files
@@ -1038,9 +1039,9 @@ def cmd_score(a):
     sc_p = osp.join(md, 'score.json')
     sc = {k: v for k, v in (rjson(sc_p, {}) or {}).items() if osp.isdir(osp.join(td, k))}   # ids of a rebuilt set drop out
     for tid in ids:
-        r = res.get(tid)
-        if not r or r.get('promptSha') != (rjson(osp.join(td, tid, 'meta.json'), {}) or {}).get('promptSha'):
-            sc.pop(tid, None)   # never run, or run on an older prompt
+        r, sch = res.get(tid), rjson(osp.join(td, tid, 'schema.json'), None)
+        if not r or r.get('promptSha') != (rjson(osp.join(td, tid, 'meta.json'), {}) or {}).get('promptSha') or bool(r.get('schemaSent')) != (isinstance(sch, dict) and bool(sch)):
+            sc.pop(tid, None)   # never run, run on an older prompt, or in the other mode (schema sent or prompt only: never one rate)
             continue
         meta, schema, cloud = (rjson(osp.join(td, tid, f), {}) for f in ('meta.json', 'schema.json', 'cloud.json'))
         JUDGE = judge if meta.get('scoring') in (None, 'judge') else None   # a curated task with objective fields: no model call
@@ -1052,7 +1053,7 @@ def cmd_score(a):
             oc, why = None, f"infra: rc {r['rc']} (launcher refusal or client error; {open(osp.join(md, 'runs', tid + '.err'), encoding='utf-8', errors='replace').read()[-160:].strip() if osp.exists(osp.join(md, 'runs', tid + '.err')) else ''})"
         sc[tid] = {'id': tid, 'role': meta.get('role'), 'tier': meta.get('tier'), 'cloudTier': meta.get('cloudTier') or tier_of(meta.get('tier'), tiers()), 'rc': r['rc'], 'sec': r['sec'], 'strict': isinstance(rp['strict'], dict),
                    'repairable': isinstance(rp['repairable'], dict), 'lenient': isinstance(rp['lenient'], dict), 'toolText': rp['toolText'],
-                   'schema': sv, 'outcome': oc, 'accepted': bool(isinstance(rp['strict'], dict) and sv and oc), 'why': why}
+                   'schema': sv, 'outcome': oc, 'accepted': bool(isinstance(rp['strict'], dict) and sv and oc), 'why': why, 'schemaSent': bool(r.get('schemaSent'))}
     JUDGE = None
     wjson(sc_p, sc)
     print(f'score {a.set}/{a.model}: {len(sc)} scored, {sum(s["accepted"] for s in sc.values())} accepted ({sc_p})')
@@ -1107,6 +1108,12 @@ def write_evidence(a, sc):
     print(f'report: evidence for {len(per)} unit(s) written to {p} (models.runOn.<unit>.evidence.{a.set}; settings unchanged)')
 
 
+def mode_of(sc):
+    """A score's request mode: 'schema sent' (StructuredOutput tool), 'prompt only' (rows before it), or 'mixed'."""
+    ms = {bool(s.get('schemaSent')) for s in sc.values()}
+    return 'mixed' if len(ms) > 1 else 'schema sent' if ms == {True} else 'prompt only'
+
+
 def cmd_report(a):
     """Print summary table of local-bench scoring results."""
     sc = rjson(osp.join(bench_dir(a.set, a.model), 'score.json'), {}) or {}
@@ -1119,7 +1126,7 @@ def cmd_report(a):
         return report_tiers(a, sc)
     if a.json:
         print(json.dumps(rows)); return 0
-    print(f'{a.set} on {a.model}: {sum(r["accepted"] for r in rows)}/{sum(r["n"] - r["infra"] for r in rows)} accepted ({sum(r["infra"] for r in rows)} infra)')
+    print(f'{a.set} on {a.model} ({mode_of(sc)}): {sum(r["accepted"] for r in rows)}/{sum(r["n"] - r["infra"] for r in rows)} accepted ({sum(r["infra"] for r in rows)} infra)')
     print(f'{"role":22} {"tier":10} {"n":>3} {"accept":>7} {"p50 s":>7} {"p90 s":>7} {"badJSON":>8} {"repair":>7} {"toolTxt":>8} {"timeout":>8} {"infra":>6}')
     for r in rows:
         print(f'{r["role"]:22} {r["tier"]:10} {r["n"]:3} {pct(r["rate"]):>7} {str(r["p50"]):>7} {str(r["p90"]):>7} {r["badJson"]:8} {r["repairable"]:7} {r["toolText"]:8} {r["timeouts"]:8} {r["infra"]:6}')
@@ -1187,7 +1194,9 @@ def cmd_diff(a):
     if not s1 or not s2:
         print(f'diff: a score is missing ({a.model}: {len(s1)}, {a.against}: {len(s2)})'); return 1
     both = sorted(set(s1) & set(s2))
-    r1 = {r['role']: r for r in summary({i: s1[i] for i in both})}
+    if mode_of({i: s1[i] for i in both}) != mode_of({i: s2[i] for i in both}):
+        print(f'diff: {a.model} ran {mode_of(s1)}, {a.against} ran {mode_of(s2)}: no diff across modes (rerun one in the other mode)'); return 1
+    r1 ={r['role']: r for r in summary({i: s1[i] for i in both})}
     r2 = {r['role']: r for r in summary({i: s2[i] for i in both})}
     judged = lambda s: s['outcome'] is not None and s['rc'] in ('0', 'timeout')   # an infra fail never flips
     flips = [(i, s1[i]['accepted'], s2[i]['accepted']) for i in both if judged(s1[i]) and judged(s2[i]) and s1[i]['accepted'] != s2[i]['accepted']]

@@ -1,7 +1,7 @@
 """crafty local: Claude Code, Claude Desktop or VS Code on a local model server (models.local), one seat per client (port of lib/local_model.py).
 Usage: crafty local <claude|desktop|code> [-Model id] [-Print] [-Json] [-Unsafe] [-WaitMinutes m] [-- <client args>] · claude -PromptFile f [-SchemaFile f] [-AgentType t] · status [-Json] · resolve -Unit u [-Json] · run -JobFile f [-Fnv h] [-DeadlineSec 540] · bench <sub> ...
 Exit codes: 0 ok · 1 refused (forbidden model, RAM, server down, model not served, client missing) · 2 usage · 3 no seat, run: fall back to the cloud · 4 run: MISMATCH · else the client's (its 1-3 as 11-13).
-Sections: L20-266 config · L269-361 checks · L364-612 verb
+Sections: L22-268 config · L271-385 checks · L388-641 verb
 """
 import contextlib, datetime as dt, fnmatch, json, os, os.path as osp, re, shutil, subprocess, sys, time, urllib.request
 from typing import Literal
@@ -9,6 +9,8 @@ from typing import Literal
 from _kit import cli, clock, gate, os_, params, paths
 from _kit.config import setting
 from _kit.fmt import num_text as _n
+from _kit.jsonio import read_json, write_atomic
+from _kit.locks import locked
 from _kit.proc import kit_cmd, pid_start, run_exe, spawn_hidden
 from crafty.lib.process_gates import keep_free_gb
 from crafty.lib.video import local_ai_state, remove_local_ai, update_local_ai, use_local_ai
@@ -274,12 +276,43 @@ def _get(url, token):
         return json.loads(r.read().decode('utf-8-sig'))
 
 
+def probe(cfg, token, force=False):
+    """The server's state, one probe a window for every process on the machine (<cache>/local-probe.json under a lock):
+    {url, up, error, models, active, props, until, downs}. Up: models.local.probeUpSec; down: probeDownSec, doubled per repeat (x8).
+    force: local status only."""
+    f = osp.join(paths.kit_path('cache', create=True), 'local-probe.json')
+    with locked(f):
+        c = read_json(f) or {}
+        if not force and c.get('url') == cfg['baseUrl'] and time.time() < float(c.get('until') or 0):
+            return c
+        t0, was_down = time.time(), c.get('url') == cfg['baseUrl'] and c.get('up') is False
+        try:
+            c = {'url': cfg['baseUrl'], 'up': True, 'error': '', 'models': _get(f"{cfg['baseUrl']}/v1/models", token), 'downs': 0}
+        except Exception as e:
+            c = {'url': cfg['baseUrl'], 'up': False, 'error': re.sub(r'\s+', ' ', str(e)), 'downs': int(c.get('downs') or 0) + 1 if was_down else 1}
+        with contextlib.suppress(Exception):
+            params.add_elapsed('models.local.probeSec', time.time() - t0, failed=not c['up'])
+        for k, pp in (('active', '/v1/models/active'), ('props', '/props')) if c['up'] else ():
+            with contextlib.suppress(Exception):
+                c[k] = _get(f"{cfg['baseUrl']}{pp}", token)
+        c['until'] = time.time() + (params.num('models.local.probeUpSec') if c['up'] else params.num('models.local.probeDownSec') * min(8, 2 ** (c['downs'] - 1)))
+        write_atomic(f, json.dumps(c, ensure_ascii=False))
+    return c
+
+
+def mark_down(cfg, why):
+    """A real request failed on the server: the cache reads down for a probeDownSec window, so the next callers go to the cloud unprobed."""
+    f = osp.join(paths.kit_path('cache', create=True), 'local-probe.json')
+    with contextlib.suppress(Exception), locked(f):
+        c = read_json(f) or {}
+        downs = int(c.get('downs') or 0) + 1 if c.get('up') is False else 1
+        write_atomic(f, json.dumps({'url': cfg['baseUrl'], 'up': False, 'error': f'request failed: {why}'[:300], 'downs': downs,
+                                    'until': time.time() + params.num('models.local.probeDownSec') * min(8, 2 ** (downs - 1))}))
+
+
 def local_model_resident(cfg, token, model):
-    """Query GET /v1/models/active to check whether a model is already loaded in resident RAM."""
-    try:
-        ac = _get(f"{cfg['baseUrl']}/v1/models/active", token)
-    except Exception:
-        return False
+    """Whether a model is already loaded in resident RAM (the cached /v1/models/active)."""
+    ac = probe(cfg, token).get('active')
     am = str((ac or {}).get('active_model') or '') if isinstance(ac, dict) else ''
     return bool(ac.get('alive') and am and not local_model_forbidden(cfg, am) and (not model or am == model)) if am else False
 
@@ -295,33 +328,24 @@ def local_model_ram(cfg, token='', model=''):
     return {'ok': ok, 'resident': res, 'availGB': avl, 'needGB': cfg['needGB'], 'keepFreeGB': flo}
 
 
-def local_model_served(cfg, token):
-    """Query GET <baseUrl>/v1/models -> {up, ids, error}."""
-    t0 = time.time()
-    try:
-        rs = _get(f"{cfg['baseUrl']}/v1/models", token)
-        served = {'up': True, 'ids': [str(x.get('id')) for x in ((rs or {}).get('data') or []) if isinstance(x, dict) and x.get('id')], 'error': ''}
-    except Exception as e:
-        served = {'up': False, 'ids': [], 'error': re.sub(r'\s+', ' ', str(e))}
-    with contextlib.suppress(Exception):
-        params.add_elapsed('models.local.probeSec', time.time() - t0, failed=not served['up'])
-    return served
+def local_model_served(cfg, token, force=False):
+    """The cached /v1/models -> {up, ids, error}."""
+    c = probe(cfg, token, force)
+    rs = c.get('models') if isinstance(c.get('models'), dict) else {}
+    return {'up': bool(c.get('up')), 'ids': [str(x.get('id')) for x in (rs.get('data') or []) if isinstance(x, dict) and x.get('id')], 'error': str(c.get('error') or '')}
 
 
 def local_model_ctx(cfg, token, model):
-    """Return served context length in tokens for model from local server metadata (0 if unreported)."""
+    """Return served context length in tokens for model from the cached server metadata (0 if unreported)."""
     def pick(po):
         for pf in ('ctx_size', 'n_ctx', 'context_length'):
             pv = po.get(pf) if isinstance(po, dict) else None
             if re.fullmatch(r'\d+', _ps_str(pv) if pv is not None else '') and int(pv) > 0:
                 return int(pv)
         return 0
-    for pp in ('/v1/models/active', '/v1/models', '/props'):
-        try:
-            pr = _get(f"{cfg['baseUrl']}{pp}", token)
-        except Exception:
-            continue
-        pr = pr if isinstance(pr, dict) else {}
+    c = probe(cfg, token)
+    for pp, k in (('/v1/models/active', 'active'), ('/v1/models', 'models'), ('/props', 'props')):
+        pr = c.get(k) if isinstance(c.get(k), dict) else {}
         pc = 0
         if pp.endswith('active'):
             if not model or str(pr.get('active_model') or '') == model:
@@ -410,12 +434,15 @@ def _run_job(job_file, fnv, deadline_sec, agent):
     la = ['local', 'claude', '-PromptFile', pf, '-SchemaFile', sf, '-AgentType', str(job.get('agentType') or ''), '-Agent', agent, '-WaitMinutes', str(qw)]
     child = kit_cmd('crafty', *la, timeout=dl)   # the STEP's tool times out at 600 s: past the deadline the client tree is ended
     if child.timed_out:
+        mark_down(local_model_config(), f'no answer in {dl} s')
         fall(f'no answer in {dl} s (client ended)', True)
     rc, out = child.code, [x for x in re.split(r'\r?\n', f'{child.out}\n{child.err}') if x]
     last = out[-1] if out else ''
     if rc in (1, 2, 3):
         fall(f"launcher exit {rc}: {next((x for x in [next((o for o in out if re.search('REFUSED|OVERFLOW|QUEUED', o, re.I)), None), last] if x), '')}")
     if rc:
+        if re.search(r'(?i)ECONN|connect|socket hang up|fetch failed|API Error: 5\d\d', f'{child.out}\n{child.err}'):   # the server, not the model
+            mark_down(local_model_config(), last)
         fall(f'client exit {rc}: {last}', True)
     res = None   # claude -p --output-format json: the last JSON line with result / structured_output
     for ol in reversed(out):
@@ -439,7 +466,7 @@ def _run_job(job_file, fnv, deadline_sec, agent):
 
 def _status(cfg, tok, json_):
     """local status: mode, runOn counts, server models, seats, RAM, token set or not."""
-    sv, ram, sts, mo = local_model_served(cfg, tok), local_model_ram(cfg, tok, cfg['defaultModel']), local_ai_state('local-model'), model_mode()
+    sv, ram, sts, mo = local_model_served(cfg, tok, force=True),local_model_ram(cfg, tok, cfg['defaultModel']), local_ai_state('local-model'), model_mode()
     roc = run_on_counts()
     so = {'mode': mo, 'runOn': roc, 'baseUrl': cfg['baseUrl'], 'up': sv['up'], 'served': sv['ids'], 'forbidden': [x for x in sv['ids'] if local_model_forbidden(cfg, x)],
           'error': sv['error'], 'seats': len(sts['leases']), 'maxConcurrent': cfg['maxConcurrent'], 'overflow': cfg['overflow'],
@@ -554,10 +581,12 @@ def _start(client, rest, cfg, tok, model, unsafe, print_, json_, prompt_file, sc
     if sctx:   # budgets follow the served context; board join flags a declared row that differs
         env_map['KIT_LOCAL_CTX'] = str(sctx)
     over = headless and model_mode() == 'mixed' and cfg['overflow'] == 'cloud'
-    wait = 0.0 if over else wait_minutes if wait_minutes >= 0 else params.num('models.local.queueMinutes')   # overflow cloud: never a seat wait
+    wait = wait_minutes if wait_minutes >= 0 else params.num('models.local.queueMinutes')
+    if over:   # overflow cloud: a brief wait (a local step takes ~20 s), then the cloud
+        wait = min(wait, 0.5)   # param-ok: the owner's "waits briefly"
     t0 = time.time()
     seat = use_local_ai('local-model', agent=agent, session=session, wait_minutes=wait, max_=cfg['maxConcurrent'])
-    if not over and (seat or wait_minutes < 0):   # a wait that got a seat; a full default wait at the limit: censored
+    if not over and wait > 0 and (seat or wait_minutes < 0):   # a wait that got a seat; a full default wait at the limit: censored; -WaitMinutes 0 never waited
         with contextlib.suppress(Exception):
             params.add_elapsed('models.local.queueMinutes', time.time() - t0)
     if not seat:

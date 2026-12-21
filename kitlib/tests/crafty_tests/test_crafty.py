@@ -899,6 +899,9 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
     assert av[av.index('-SchemaFile') + 1].endswith(osp.join('t3', 'schema.json'))   # the schema rides the request (StructuredOutput), not only the prompt
     assert open(av[av.index('--append-system-prompt-file') + 1], encoding='utf-8').read() == lb.SO_NOTE
     assert lb.tasks_of(argparse.Namespace(set='s', ids=['t', 't2'], roles=[]))[1] == ['t2']   # -Ids: exact ids, never a substring
+    for m, s in (('a', {'schemaSent': True}), ('b', {})):   # schema sent vs prompt only: never one diff
+        set_json(str(tmp_path / 'local-bench' / 's' / m / 'score.json'), {'t1': {'role': 'r', 'rc': '0', 'accepted': True, 'outcome': True, **s}})
+    assert lb.cmd_diff(argparse.Namespace(set='s', model='a', against='b', json=False)) == 1 and lb.mode_of({'x': {}}) == 'prompt only'
     assert lb.reply_of(str(tmp_path / 'none.json')) == ''
     with open(str(tmp_path / 'so.json'), 'w', encoding='utf-8') as h:
         h.write(json.dumps({'result': '', 'structured_output': {'ok': True}}))

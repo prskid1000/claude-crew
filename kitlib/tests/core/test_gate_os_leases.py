@@ -304,13 +304,13 @@ def test_wait_change_wakes_on_a_rename_and_ends_at_its_time(tmp_path, monkeypatc
     assert len(calls) <= 3   # an ended pid fires once, never a 10 Hz spin
 
 
-def test_local_run_falls_back_to_the_cloud_on_every_failure(tmp_path, monkeypatch):
+def test_local_run_falls_back_to_the_cloud_on_every_failure(kit_env, tmp_path, monkeypatch):
     """crafty local run (the local-model seat lease): down, no seat, slow, a reply the schema cannot take: exit 3 FALLBACK, logged;
     one ackable WATCH (no overflow); no schema: never starts; the probe runs before the RAM check; seat waits are learned."""
     from _kit import cli
     from _kit.proc import ExeResult
     from crafty.lib import local_model as lm, video
-    logged = []
+    logged, real_state = [], video.local_ai_state
     monkeypatch.setattr(lm, 'resolve_run_on', lambda u: {'unit': u, 'on': 'local', 'why': 'models.runOn', 'mode': 'mixed'})
     monkeypatch.setattr(lm, 'add_run_on_fallback', lambda u, w: logged.append(w))
     jf = str(tmp_path / 'job.json')
@@ -338,12 +338,12 @@ def test_local_run_falls_back_to_the_cloud_on_every_failure(tmp_path, monkeypatc
     assert len(logged) == 6 and logged[-1].startswith('launcher exit 3: QUEUED')
     monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': w} for w in logged])
     fl = video.local_fallback_flag()
-    assert len(fl) == 1 and fl[0]['level'] == 'WATCH' and '5 runOn step(s)' in fl[0]['what'] and 'Kinds: broken reply, seat wait, server down, too slow.' in fl[0]['action']
+    assert len(fl) == 1 and fl[0]['level'] == 'WATCH' and '6 runOn step(s)' in fl[0]['what'] and 'Kinds: broken reply, seat wait, seats full, server down, too slow.' in fl[0]['action']
     from crafty.lib.supervise_report import flag_key
-    monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': logged[0]}])
-    assert flag_key(video.local_fallback_flag()[0]['what']) == flag_key(fl[0]['what'])   # other count and kinds: one ack holds
     monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': logged[1]}])
-    assert video.local_fallback_flag() == []   # seats full: the cloud by design
+    assert flag_key(video.local_fallback_flag()[0]['what']) == flag_key(fl[0]['what'])   # other count and kinds: one ack holds
+    monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [])
+    assert video.local_fallback_flag() == []
     monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': logged[0]}])
     monkeypatch.setattr(lm, 'local_model_seats', lambda: {'mode': 'mixed', 'max': 1, 'used': 0, 'waiting': 0, 'holders': []})
     monkeypatch.setattr(video, 'local_ai_state', lambda n: {'leases': [], 'waiting': []})
@@ -366,12 +366,48 @@ def test_local_run_falls_back_to_the_cloud_on_every_failure(tmp_path, monkeypatc
     monkeypatch.setattr(lm, 'local_model_ram', lambda *a: {'ok': True})
     monkeypatch.setattr(lm, 'local_model_ctx', lambda *a: 0)
     waits, learned = [], []
-    monkeypatch.setattr(lm, 'use_local_ai', lambda *a, **k: waits.append(k['wait_minutes']) or k['wait_minutes'] > 0)
+    monkeypatch.setattr(lm, 'use_local_ai', lambda *a, **k: waits.append(k['wait_minutes']) or k['wait_minutes'] == 1)
     monkeypatch.setattr(lm.params, 'add_elapsed', lambda k, s, **kw: learned.append(k))
     monkeypatch.setattr(lm, 'model_mode', lambda: 'mixed')
-    with pytest.raises(cli.Stop, match='OVERFLOW cloud'):   # overflow cloud never waits, whatever -WaitMinutes says
+    with pytest.raises(cli.Stop, match='OVERFLOW cloud'):   # overflow cloud waits briefly (0.5 min), whatever -WaitMinutes says
         st('', '', 4)
     monkeypatch.setattr(lm, 'model_mode', lambda: 'local')
     monkeypatch.setattr(lm, 'remove_local_ai', lambda n: None)
     monkeypatch.setattr(lm.subprocess, 'run', lambda *a, **k: type('R', (), {'returncode': 0})())
-    assert st('', '', 1) == 0 and waits == [0.0, 1] and learned == ['models.local.queueMinutes']   # a capped wait that got a seat is learned
+    assert st('', '', 1) == 0 and waits == [0.5, 1] and learned == ['models.local.queueMinutes']   # a capped wait that got a seat is learned
+    monkeypatch.setattr(lm, 'use_local_ai', lambda *a, **k: True)
+    assert st('', '', 0) == 0 and learned == ['models.local.queueMinutes']   # -WaitMinutes 0 (bench) is never learned
+    monkeypatch.setattr(video, 'local_ai_state', real_state)   # one seat pool for every caller (steps, agents, bench): 6 at once on 5 seats
+    monkeypatch.setattr(lm, 'use_local_ai', video.use_local_ai)
+    got = [video.use_local_ai('local-model', agent=f'a{i}', wait_minutes=0, max_=5) for i in range(5)]
+    monkeypatch.setattr(lm, 'model_mode', lambda: 'mixed')
+    with pytest.raises(cli.Stop, match=r'OVERFLOW cloud: local model seats full \(5/5'):   # the 6th: the cloud, said
+        lm._start('claude', [], {**lm.local_model_config(), 'overflow': 'cloud', 'defaultModel': 'm', 'forbidden': [], 'maxConcurrent': 5}, '', '', False, False, False, pf, '', '', 'a6', '', 0)
+    assert got == [True] * 5 and len(real_state('local-model')['leases']) == 5
+    video.remove_local_ai('local-model')
+
+
+def test_local_probe_is_one_per_window_for_every_caller(kit_env, monkeypatch):
+    """20 parallel callers in one window: 1 probe of /v1/models; down: no probe inside its window (doubled on a repeat);
+    a failed real request marks it down; status forces one."""
+    import threading, time
+    from crafty.lib import local_model as lm
+    gets, up = [], [True]
+
+    def get(url, tok):
+        gets.append(url)
+        if not up[0]:
+            raise OSError('refused')
+        return {'data': [{'id': 'm'}]} if url.endswith('/v1/models') else {}
+    monkeypatch.setattr(lm, '_get', get)
+    cfg = {**lm.local_model_config(), 'baseUrl': 'http://probe.test'}
+    ts = [threading.Thread(target=lm.local_model_served, args=(cfg, '')) for _ in range(20)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert sum(u.endswith('/v1/models') for u in gets) == 1 and lm.local_model_ctx(cfg, '', 'm') == 0 and len(gets) == 3
+    lm.mark_down(cfg, 'ECONNREFUSED')
+    assert lm.local_model_served(cfg, '') == {'up': False, 'ids': [], 'error': 'request failed: ECONNREFUSED'} and len(gets) == 3
+    up[0] = False
+    assert not lm.local_model_served(cfg, '', force=True)['up'] and len(gets) == 4   # status: fresh
+    c = lm.probe(cfg, '')
+    assert c['downs'] == 2 and c['until'] - time.time() > lm.params.num('models.local.probeDownSec') * 1.5 and len(gets) == 4
