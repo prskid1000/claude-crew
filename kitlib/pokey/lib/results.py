@@ -1,6 +1,6 @@
 """pokey results: manage tester results.json, workflow delta patches by check id, and held.json markers.
-Usage: verb `results patch|hold` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
-Sections: L11-42 rows · L45-160 results"""
+Usage: verb `results patch|hold|saved` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
+Sections: L11-42 rows · L45-179 results"""
 import json, os, os.path as osp, re, shutil, sys
 from typing import Literal
 
@@ -42,14 +42,33 @@ def _field_of(finding, texts):
     return ''
 
 
-# ---- results: patch | hold
+# ---- results: patch | hold | saved
+def saved_items(run_dir):
+    """{code: {state, results}} of the run's items already closed as seat acquire reads them: published (finalize.json) or held (held.json);
+    results = each saved row's result (testy.js sums them like a live item), pending = its PENDING ids; a resumed run skips these (dec-stopped)."""
+    obj = lambda *p: v if isinstance(v := read_json(osp.join(run_dir, *p)), dict) else {}
+    out = {}
+    for it in [i for i in obj('run.json').get('items') or [] if isinstance(i, dict)]:
+        c = str(it.get('code') or '')
+        st = next((s for s, f in (('published', 'finalize.json'), ('held', 'held.json')) if c and osp.isfile(osp.join(run_dir, c, f))), '')
+        if st:
+            rows = [x for x in obj(c, 'results.json').get('checks') or [] if isinstance(x, dict)]
+            pend = [str(x.get('id') or '') for x in rows if x.get('result') == 'PENDING']   # the follow-up item a killed run never added
+            out[c] = {'state': st, 'results': [str(x.get('result') or '') for x in rows], **({'pending': pend} if pend else {})}
+    return out
+
+
 @aliases(code=['Item'])
-def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', file='', why='', summary='', env_fix='', results='results.json', check: bool = False):
+def results(action: Literal['patch', 'hold', 'saved'], *, run_dir, code='', patch='', file='', why='', summary='', env_fix='', results='results.json', check: bool = False):
     """Record a held.json marker or apply a delta patch ({set, add, top}; -Patch '<json>' or -File <json file>: a long patch passes the
     7000-char command cap) to results.json under <run_dir>/<code>; refused: a PASS row whose text says NOT_TESTED, a prose finding the patch
     brings in or a sentence in a field it writes (finalize prose_findings on a copy, before any write), every one named with its field in
     one refusal; older findings print as PROSE lines. An over-cap observed / what_was_done is fitted into an evidence file, not refused;
-    -Check: the same verdict, nothing written."""
+    -Check: the same verdict, nothing written. saved: one line SAVED <json> (saved_items), no -Code."""
+    if action == 'saved':
+        return 'SAVED ' + json.dumps(saved_items(run_dir), ensure_ascii=False, separators=(',', ':'))
+    if not code:
+        raise RuntimeError(f'results {action}: -Code <item code> is required; nothing written')
     d = osp.join(run_dir, code)
     if action == 'hold':   # supervise + workers read it; the time is the script's
         write_atomic(osp.join(d, 'held.json'), json.dumps({'code': code, 'held': why, 'envFix': json.loads(env_fix) if env_fix else None, 'summary': summary,

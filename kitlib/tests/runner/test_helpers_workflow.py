@@ -99,7 +99,9 @@ def checks(code, *rows):
 
 
 STEP = {'ok': True, 'output': 'EXIT=0'}
-TAIL = {'budget': [{'ok': True, 'output': '{"spent": 1, "minutes": 1}'}] * 3, 'seat-logins': STEP, 'plan-record': STEP, 'learn': {'signals': 1}}
+TAIL = {'budget': [{'ok': True, 'output': '{"spent": 1, "minutes": 1}'}] * 3, 'seat-logins': STEP, 'plan-record': STEP, 'learn': {'signals': 1},
+        'saved': {'ok': True, 'output': 'SAVED {}'}}
+F12 = [{'code': c, 'title': c, 'guideFile': 'g.md', 'subtasks': [{'id': 'T-1', 'name': 'n'}]} for c in ('F1', 'F2')]
 LANES = {'app': {'kind': 'app', 'devices': True, 'followUp': 'web'}, 'web': {'kind': 'web'}}
 STILL = checks('L1', check('C1', 'NOT_TESTED', cause='env-data', env_fix='seed'))
 RUNS = [   # (args, replies, step labels, DONE line)
@@ -111,7 +113,7 @@ RUNS = [   # (args, replies, step labels, DONE line)
       'retest-strong:F1': checks('F1', check('C4', 'PASS'), check('C2n', 'PASS')),
       'verify:F1': {'verdicts': [{'id': 'C3', 'outcome': 'refuted', 'attempts': 1, 'observed': 'fine', 'evidence': [], 'basis': 'a.js:3'}]},
       'close:F1': STEP},
-     ['record-args', 'test:F1', 'audit:F1', 'retest-strong:F1', 'verify:F1', 'close:F1', 'budget', 'seat-logins', 'plan-record', 'learn'],
+     ['saved', 'record-args', 'test:F1', 'audit:F1', 'retest-strong:F1', 'verify:F1', 'close:F1', 'budget', 'seat-logins', 'plan-record', 'learn'],
      'DONE: F1: pass 5/5, fail 0, not tested 0, out of scope 0, pending 0'),
     ({'localEnv': 'dev', 'lanes': [{'n': 1, 'name': 'p1', 'serial': 'emu-1'}],
       'items': [{'code': 'L1', 'title': 'Two', 'guideFile': 'g2.md', 'lane': 'app', 'localParts': ['!3'], 'subtasks': [{'id': 'T-2', 'name': 'n'}]}]},
@@ -120,7 +122,7 @@ RUNS = [   # (args, replies, step labels, DONE line)
       'retest:L1@p1': STILL, 'retest-strong:L1@p1': STILL, 'envfix-retest:L1@p1': [STILL] * 2,
       'envfix-ask:L1': [{'ok': True, 'output': 'ASKED envfix-abc'}] * 2, 'envfix-wait:L1': [{'ok': True, 'output': 'ANSWERED seeded'}] * 2,
       'hold:L1': STEP, 'release:p1': STEP, 'add-followups': STEP, 'release:lanes': STEP, 'test:L1W': checks('L1W', check('C2', 'PASS')), 'close:L1W': STEP},
-     ['record-args', 'test:L1@p1', 'retest:L1@p1', 'retest-strong:L1@p1'] + ['envfix-ask:L1', 'envfix-wait:L1', 'envfix-retest:L1@p1'] * 2 +
+     ['saved', 'record-args', 'test:L1@p1', 'retest:L1@p1', 'retest-strong:L1@p1'] + ['envfix-ask:L1', 'envfix-wait:L1', 'envfix-retest:L1@p1'] * 2 +
      ['hold:L1', 'release:p1', 'add-followups', 'test:L1W', 'close:L1W', 'budget', 'release:lanes', 'seat-logins', 'plan-record', 'learn'],
      'DONE: L1: pass 0/2, fail 0, not tested 1, out of scope 0, pending 1 | L1W: pass 1/1, fail 0, not tested 0, out of scope 0, pending 0'),
     ({'items': [{'code': 'F1', 'title': 'One', 'guideFile': 'g.md', 'subtasks': [{'id': 'T-1', 'name': 'n'}]}]},   # a retry's FAILs count
@@ -129,17 +131,24 @@ RUNS = [   # (args, replies, step labels, DONE line)
       'retest-strong:F1': checks('F1', check('C4', 'PASS'), check('C1', 'FAIL', defect='own'), check('X1', 'FAIL', defect='new')),
       'verify:F1': {'verdicts': [{'id': i, 'outcome': 'confirmed', 'attempts': 1, 'observed': 'again', 'evidence': [], 'basis': 'a.js:3'} for i in ('X1', 'X2')]},
       'close:F1': STEP},
-     ['record-args', 'test:F1', 'retest-strong:F1', 'verify:F1', 'close:F1', 'budget', 'seat-logins', 'plan-record', 'learn'],
+     ['saved', 'record-args', 'test:F1', 'retest-strong:F1', 'verify:F1', 'close:F1', 'budget', 'seat-logins', 'plan-record', 'learn'],
      'DONE: F1: pass 4/6, fail 2, not tested 0, out of scope 0, pending 0'),
+    ({'items': F12},   # a resumed run (dec-stopped): F1 published by the stopped try is not run again, its saved rows give its line
+     {**TAIL, 'record-args': recorded(budget='{}'), 'saved': {'ok': True, 'output': 'SAVED {"F1":{"state":"published","results":["PASS","FAIL"]}}'},
+      'test:F2': checks('F2', check('C1', 'FAIL', defect='own')), 'close:F2': STEP,
+      'verify:F2': {'verdicts': [{'id': 'C1', 'outcome': 'confirmed', 'attempts': 1, 'observed': 'again', 'evidence': [], 'basis': 'a.js:3'}]}},
+     ['saved', 'record-args', 'test:F2', 'verify:F2', 'close:F2', 'budget', 'seat-logins', 'plan-record', 'learn'],
+     'DONE: F1: pass 1/2, fail 1, not tested 0, out of scope 0, pending 0 (saved: published) | F2: pass 0/1, fail 1'),
 ]
 
 
-@pytest.mark.parametrize('args,replies,labels,done', RUNS, ids=['web-verify-refutes', 'local-envfix-app-followup', 'retry-keeps-its-fails'])
+@pytest.mark.parametrize('args,replies,labels,done', RUNS, ids=['web-verify-refutes', 'local-envfix-app-followup', 'retry-keeps-its-fails', 'resume-skips-saved'])
 def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, replies)
     assert [c['label'] for c in out['calls']] == labels and done in out['logs'] and 'missing' not in out, out
     assert out['result']['retroDue'] is True, out
     prompts = {c['label']: c['prompt'] for c in out['calls']}
+    assert all('SAVE AS YOU GO' in p for k, p in prompts.items() if k.startswith('test:')), prompts   # a stopped run keeps each finished check
     patched = [p for k, p in prompts.items() if k.split(':')[0] in ('close', 'hold') and '<<<PATCH' in p]
     assert (patched or done.startswith('DONE: L1:')) and all("-File '/ws/runs/testy-env-a/" in p and '-Patch' not in p for p in patched), patched   # a long patch never inline
     assert 'add-followups' not in prompts or "os.replace(f+'.tmp',f)" in prompts['add-followups']   # run.json: built, then swapped in whole

@@ -76,6 +76,15 @@ def test_patch_guards_text_and_evidence(tmp_path):
     assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'add': [{'id': 7, 'result': 'PASS', 'observed': 'Re-run: list sorted [basis] Note: audit row kept.'}]}))   # an old sentence quoted in another field: not this patch's
     with pytest.raises(RuntimeError, match='not both'):
         results('patch', run_dir=rd, code='T1', file=str(pf), patch='{}')
+    with pytest.raises(RuntimeError, match='-Code <item code> is required'):
+        results('patch', run_dir=rd, patch='{}')
+    saved = lambda: json.loads(results('saved', run_dir=rd).removeprefix('SAVED '))   # dec-stopped: a resumed testy skips these
+    rows = [c['result'] for c in json.loads((tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8'))['checks']]
+    assert saved() == {}   # tested, neither held nor published: run again
+    results('hold', run_dir=rd, code='T1', why='env')
+    assert saved() == {'T1': {'state': 'held', 'results': rows}}
+    (tmp_path / 'T1' / 'finalize.json').write_text('{}', encoding='utf-8')   # seat acquire's ALREADY reads the same files
+    assert saved()['T1']['state'] == 'published'
 
 
 def test_finalize_counts_and_hash_follow_patched_results(tmp_path):
@@ -220,6 +229,16 @@ def test_prepare_group_resolves_by_deployment(monkeypatch):
     with pytest.raises(RuntimeError):
         list(prepare._prepare('{}', False, ''))
     assert not prepare.PROBE
+    # a rerun selection leaves out a task fully tested after the last deploy of its MRs there (dec-stopped)
+    runs = [{'env': 'hm-st', 'run': 'r1', 'code': 'T1', 'notTested': 0, 'at': '2026-12-20T10:00:00+00:00'}]
+    monkeypatch.setattr(prepare, 'read_state', lambda f: {'envRuns': runs})
+    rec = lambda at, **k: {'target': 'hm-st', 'at': at, 'mrs': [], **k}
+    assert prepare.tested_on_deploy('t', ['g/a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', mrs=['a!1'])]) == runs[0]
+    assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', batch=['g/a!1, b!2'])]) == runs[0]
+    assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T11:00:00+00:00', mrs=['a!1'])]) is None   # deployed again since
+    assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', mrs=['b!2'])]) is None   # its deploy unproven
+    runs[0]['notTested'] = 1
+    assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', mrs=['a!1'])]) is None   # an incomplete result
 
 
 def test_finalize_report_route_follows_the_testing_doc_switch(tmp_path, monkeypatch):

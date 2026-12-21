@@ -1,7 +1,7 @@
 """pokey prepare: create a test-only run directory from a job (run.json, lead-notes.md skeleton, Left out); -RunDir: name it;
 -Wait: detached once per job text. Usage: verb `prepare` (pokey.py VERBS). Last line RUN <summary JSON: runDir, file, counts>.
 Exit codes: 0 ok (WAITING too) · 1 crash · 2 usage.
-Sections: L15-130 guide doc · L133-445 deploy rows · L448-485 wait"""
+Sections: L15-130 guide doc · L133-467 deploy rows · L470-507 wait"""
 import json, os, os.path as osp, re, shutil, subprocess, sys, time
 
 from _kit import paths
@@ -132,6 +132,7 @@ def _write_lines(path, text):
 
 # ---- deploy rows: deployed-checks rows -> not live / local parts / another product
 PROBE = {}   # one deployed Probe per prepare: a process per task re-asked the host for every deploy branch (6 tasks: 32 s fresh, 5 s shared)
+DEPLOYS = {}   # deploy-log records, read once per prepare (tested_on_deploy)
 
 
 def deployed_rows(mrs, target):
@@ -161,6 +162,20 @@ def waits_on_not_live(tid, tk, target, dep_fn=deployed_rows):
         if wm and split_live_parts(dep_fn(wm, target))['notLive']:
             out.append(w)
     return out
+
+
+def tested_on_deploy(tid, mrs, target, records):
+    """The task's newest complete published result on target (task index envRuns, no NOT_TESTED) after the newest deploy-log record of
+    its MRs there; no record (deploy unproven) or none newer: None. A rerun selection leaves it out (dec-stopped)."""
+    from _kit.clock import parse as parse_time
+    leaf = lambda v: re.sub(r'^.*/(?=[\w.-]+!\d+$)', '', str(v or '').strip())
+    own = {leaf(m) for m in mrs}
+    deps = [t for o in records if str(o.get('target') or '') == target and (t := parse_time(o.get('at')))
+            and own & {leaf(v) for m in [*(o.get('mrs') or []), *(o.get('batch') or [])] for v in re.split(r'[,\s]+', str(m)) if v}]
+    runs = [(t, e) for e in (read_state(paths.task_file(tid)) or {}).get('envRuns') or [] if isinstance(e, dict) and str(e.get('env') or '') == target
+            and not int(e.get('notTested') or 0) and (t := parse_time(e.get('at')))]
+    t, e = max(runs, key=lambda x: x[0], default=(None, None))
+    return e if deps and t and t > max(deps) else None
 
 
 def deploy_group(name):
@@ -231,6 +246,7 @@ def _prepare(job, job_file, job_base):
     from _kit.host import host_project, invoke
     jb = json.loads(read_text(job) if job_file else job)
     PROBE.clear()
+    DEPLOYS.clear()
     if not isinstance(jb, dict) or not (jb.get('runFolder') and jb.get('target')):
         raise RuntimeError('prepare: the job needs runFolder and target')
     if bad := sorted(set(jb) - JOB_KEYS):   # an unread key (a mistyped select) never widens to every deployed task
@@ -392,6 +408,12 @@ def _prepare(job, job_file, job_base):
             wo = waits_on_not_live(tid, tk, it['target'])
             if wo:
                 out(f"waits on {', '.join(wo)}: not deployed on {it['target']} yet (untested, not failedTesting)")
+                continue
+            if 'r' not in DEPLOYS:   # read once per prepare
+                from _kit.log import read_log
+                DEPLOYS['r'] = [o for o in read_log(['deploy-log'], parse_time('1970-01-02T00:00:00+00:00')) if o.get('event') == 'record']
+            if done := tested_on_deploy(tid, mrs, it['target'], DEPLOYS['r']):
+                out(f"tested on this deploy: {done.get('run')} {done.get('code')}, pass {done.get('pass')} fail {done.get('fail')} ({done.get('at')}); to test again: pokey.py retest")
                 continue
         if doc in by_doc:   # tasks sharing a doc = one item
             by_doc[doc]['subtasks'].append(it['subtasks'][0])

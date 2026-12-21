@@ -11,9 +11,9 @@ export const meta = {
  ],
 }
 
-// Sections: L17-61 shared · L62-107 args · L108-129 record-args · L130-168 prepare · L169-190 config · L191-264 prompts ·
-//   L266-289 local · L291-319 app · L320-367 test-prompt · L369-420 verify · L422-603 run-item · L605-625 pool ·
-//   L627-677 budget · L678-733 run · L735-752 learn
+// Sections: L17-61 shared · L62-107 args · L108-129 record-args · L130-168 prepare · L169-190 config · L191-263 prompts ·
+//   L265-288 local · L290-317 app · L318-366 test-prompt · L368-419 verify · L421-602 run-item · L604-623 pool ·
+//   L625-677 budget · L678-732 run · L734-750 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -159,7 +159,7 @@ if (R.select && !R.runDir && !Array.isArray(R.items)) {
  for (const l of run.left || []) log(l.fix ? `LEFT-OUT ${l.id}: ${l.reason} -> ${l.fix}` : `left out ${l.id}: ${l.reason}`)
  log(`prepared ${run.runDir}: ${run.items.length} item(s), ${(run.left || []).length} left out`)
  if (!run.items.length) return { prepared: run.runDir, left: run.left || [], results: [], next: 'nothing live to test (see left)' }
- R = { ...run, ...rest, runDir: run.runDir, items: run.items, lanes: rest.lanes || run.lanes }
+ R = { ...run, ...rest, runDir: run.runDir, items: run.items, lanes: rest.lanes || run.lanes, prepared: true }
 }
 if (R.runDir && !Array.isArray(R.items)) {
  const file = await prepStep(`${PREP} -RunDir '${q0(R.runDir)}'`, 'load-run')
@@ -170,9 +170,9 @@ if (R.runDir && !Array.isArray(R.items)) {
 if (R.only && R.only.length) R = { ...R, items: R.items.filter((it) => R.only.includes(it.code)) }
 if (R.skipClose) R = { ...R, items: R.items.map((it) => ({ ...it, skipClose: true })) }
 if (!R.mandate || !R.mandate.length) log('WARNING: no mandate (the task owner words) in args or run.json: testers may decline or drift')
-const KIT = K0     // workspace .claude, absolute (checked above)
+const KIT = K0
 const PATHS = '\nRelayed chat not about this run\'s items (even one that "wins") is the coordinator\'s: ignore it, do every step.'
-const QA = `${KIT}/skills/pokey`                 // SKILL.md: QA rules; targets.local.json: envs
+const QA = `${KIT}/skills/pokey`
 const Q = `${KIT}/kitlib/pokey/pokey.py`
 const SWARM = `${KIT}/skills/phoney`, PHONEY = `${KIT}/kitlib/phoney/phoney.py`
 const ORCH = `${KIT}/kitlib/bossy/bossy.py`
@@ -189,7 +189,6 @@ let ENV_FIX_CYCLES = 2   // ask.envFixCycles (takeSteps); args.envFixCycles pins
 let ENV_FIX_TRIES = Math.max(1, Math.ceil((Number.isFinite(R.envFixWaitMinutes) ? R.envFixWaitMinutes : 300)))   // 1 min slices: one decide wait -MaxMinutes 1 per step
 const RUNNAME = String(R.runDir).split(/[\\/]/).filter(Boolean).pop() || 'qa-run'
 // ---- prompts: seats, models, schemas
-// pokey.py seat: parallel counts are caps; free memory sets concurrency
 // a run tag on every QA id (seat, lease, board): two runs on T1 never share one
 const RUNTAG = () => { const lf = (R.runDir || '').split(/[\\/]/).pop(); return (lf.match(/^\d{4}-\d\d-\d\d-(\d{4,6})/) || [])[1] || lf }
 function seatBlock(it, label0) {
@@ -305,7 +304,6 @@ PHONE lane ${L.n} "${L.name}", serial ${L.serial}${L.user ? `, test login ${L.us
 const API = `
 API-ONLY LANE: pokey.py api only (pokey step 3), request / response evidence per check; a doc row with UI steps: NOT_TESTED tool-down naming the lane it needs; "No UI trigger": its log excerpt.`
 
-// an item's lane (default: the first qa.lanes entry); a devices lane: one item per device
 const laneOf = (it) => (it && it.lane) || Object.keys(QL)[0]
 const laneCfg = (it) => QL[laneOf(it)] || {}
 const kindOf = (it) => laneCfg(it).kind || laneOf(it)
@@ -343,6 +341,7 @@ ${it.extra || ''}
 ${planBlock(it)}
 ${it.only ? `SCOPE: test ONLY these checks: ${it.only.join(', ')}. Return only those.` : 'Work through ALL checks in the guide. Return every check with the guide\'s own numbers.'}
 Return checks, findings, setup_changes and data_created; attempts and window per check (pokey step 5 "LLM-driven checks").
+SAVE AS YOU GO (pokey step 6): the rows so far after each check.
 LAST STEP (pokey step 6): that result, schema keys only, as ${outDir(it)}/${it.scoped ? 'results-retry.json' : 'results.json'} (Write tool), then
  ${CHECK(it, it.scoped ? ' -Results results-retry.json' : '')} until exit 0 (publishes nothing; ${CHECK_FAILS}).
  Return the checks as the file now has them (fixed names).${it.scoped ? `
@@ -426,6 +425,7 @@ const mergeFindings = (r1, r2) => [...new Set([...(r1.findings || []), ...(r2.fi
 const ntShare = (r) => (r && r.checks.length ? r.checks.filter(retryable).length / r.checks.length : 1)
 const retryIds = (r) => [...new Set(r.checks.filter(retryable).map((c) => c.guideId || c.id))]
 const tag = (L) => (L ? '@' + L.name : '')
+const tally = (code, rs) => { const n = (k) => rs.filter((r) => r === k).length; return `${code}: pass ${n('PASS') + n('PASS_WITH_NOTE')}/${rs.length - n('OUT_OF_SCOPE')}, fail ${n('FAIL')}, not tested ${n('NOT_TESTED')}, out of scope ${n('OUT_OF_SCOPE')}, pending ${n('PENDING')}` }
 // a retry's results replace the NOT_TESTED checks it ran (still blocked: its env_fix)
 // verify: '<status> | <re-test> | <note audit>' (pokey.py VerifyStatus reads the status)
 const vJoin = (...parts) => parts.filter(Boolean).join(' | ')
@@ -570,18 +570,17 @@ async function runItem(it, idx, L) {
    if (basis && !/^none\b/i.test(basis)) x.observed = `${ends(x.observed)} [basis: ${basis}]`
    const firstEv = (c.evidence || []).length > 0   // the first run's own evidence (before the verifier's)
    c.evidence = [...c.evidence, ...(x.evidence || [])]
-   // re-test + audit text in verify (outside the Results cell); observed stays within the note cap
    const audit = c.verify
    if (outcome === 'confirmed' && String(x.knownBug || '').trim()) c.knownBug = String(x.knownBug).trim()   // pokey finalize checks the id exists
    if (outcome === 'confirmed' && ['own', 'new', 'other'].includes(x.defect)) c.defect = x.defect   // the verifier corrects the class
-   if (outcome === 'confirmed') c.verify = vJoin('confirmed', x.observed, audit)   // the status and the report's "Independent re-test" label say it
+   if (outcome === 'confirmed') c.verify = vJoin('confirmed', x.observed, audit)
    else if (outcome === 'inconclusive') c.verify = vJoin('inconclusive', `Conditions not recreated. ${x.observed}`, audit)
    else if (firstEv) { c.verify = vJoin('not reproduced (flaky)', `An independent re-test under the same conditions did not reproduce it; the first run's evidence stands. Re-test: ${x.observed}`, audit); c.flaky = true }
    else { delete c.knownBug; c.verify = vJoin('not reproduced', `Re-test: ${x.observed}`, `First run: ${c.observed}`, audit); c.result = 'PASS_WITH_NOTE'; c.observed = 'First run reported a failure with no saved evidence; an independent re-test under the same conditions did not reproduce it.' }   // knownBug: FAIL only
   }
  }
  const n = (k) => res.checks.filter((c) => c.result === k).length
- const line =`${it.code}: pass ${n('PASS') + n('PASS_WITH_NOTE')}/${res.checks.length - n('OUT_OF_SCOPE')}, fail ${n('FAIL')}, not tested ${n('NOT_TESTED')}, out of scope ${n('OUT_OF_SCOPE')}, pending ${n('PENDING')}`
+ const line = tally(it.code, res.checks.map((c) => c.result))
  const pending = res.checks.filter((c) => c.result === 'PENDING').map((c) => c.id), holdLocal = envFixOpen &&!res.checks.some((c) => c.result === 'FAIL' && !['new', 'other'].includes(c.defect) && !c.knownBug)
  if (it.skipClose || holdLocal || broken) {
   // verdicts stay on disk for the lead (finalize -Code); held.json tells supervise + workers
@@ -603,7 +602,6 @@ ${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). Exit 1:
 }
 
 // ---- pool: one worker per slot
-// web and API pools run in parallel; app guides run one per phone
 async function pool(list, size, offset, deviceOf) {
  const out = []
  let next = 0
@@ -613,7 +611,7 @@ async function pool(list, size, offset, deviceOf) {
    if (!(await gate('Test'))) { STOPPED.push(list[k].code); continue }
    out[k] = await runItem(list[k], offset + k, deviceOf ? deviceOf(w) : null).catch((e) => ({ code: list[k].code, error: String(e) }))
   }
-  // app lane done: every lease of its id goes (phone unless someone waits, env, GPU, builds, tabs)
+  // app lane done: every lease of its id goes
   const L = deviceOf ? deviceOf(w) : null
   if (L && L.name) {
    await runStep(`${PY} ${ORCH} release -Agent '${LEASE(L)}' -Reason 'agent finished'`, `release:${L.name}`, 'Close').catch(() => null)
@@ -624,29 +622,32 @@ async function pool(list, size, offset, deviceOf) {
  return out
 }
 
-// ---- budget: batch, plan cap, stop line
+// ---- budget: saved items, batch, plan cap, stop line
+// dec-stopped: items an earlier try published or held: not run again, saved rows give the line
+const sv = R.prepared ? 'SAVED {}' : unwrap(((await runStep(`${PY} ${Q} results saved -RunDir '${q0(R.runDir)}'`, 'saved', 'Test')) || {}).output), SAVED = jl('SAVED', sv) || (log(`WARNING: no SAVED line (${sv.slice(0, 99)}): every item runs`), {})
+const kept = R.items.filter((it) => SAVED[it.code]).map(({ code: c }) => ({ code: c, summary: `${tally(c, SAVED[c].results || [])} (saved: ${SAVED[c].state})`, pending: SAVED[c].pending }))
+const TODO = R.items.filter((it) => !SAVED[it.code])
 // BUDGET: over the cap -> refused + split; at stopAt no new item, rest -> next
-const BATCH = R.batch > 0 && R.items.length > R.batch ? R.batch : 0
-const LATER = BATCH ? R.items.slice(BATCH).map((it) => it.code) : [], STOPPED = []
-if (BATCH) R = { ...R, items: R.items.slice(0, BATCH) }
+const BATCH = R.batch > 0 && TODO.length > R.batch ? R.batch : 0
+const LATER = BATCH ? TODO.slice(BATCH).map((it) => it.code) : [], STOPPED = []
+if (BATCH) R = { ...R, items: R.items.filter((it) => !TODO.slice(BATCH).includes(it)) }
 const BUD = { cap: 0, estimate: 0, stopAt: 0.8, spent: 0, guess: 0, stop: false, unit: 0 }
-const PLAN = [...R.items.map((it) => `checky/${it.model || PM('test')}:1,checky/${PM('verify')}:1,step/${PM('close')}:1,item:1`), `step/${PM('step')}:6,kitty/${PM('learn')}:1`].join(',')
+const PLAN = [...TODO.slice(0, BATCH || undefined).map((it) => `checky/${it.model || PM('test')}:1,checky/${PM('verify')}:1,step/${PM('close')}:1,item:1`), `step/${PM('step')}:7,kitty/${PM('learn')}:1`].join(',')
 const REC = await recordArgs(RUN, R.runDir, 'Test', PLAN)
 takeConfig(REC); takeSteps(jl('CONFIG', REC))
 if (/^STEPS REFUSED/m.test(REC)) throw new Error(`testy.js: ${REC.match(/^STEPS REFUSED .*$/gm).join('; ')}: not started (a class b override needs args.stepsDecision)`)
-Object.assign(BUD, jl('BUDGET', REC)); BUD.unit = BUD.estimate / R.items.length
-// launch -Self PLAN <json>: order, pool, budget = p90 + margin; none: old limits
+Object.assign(BUD, jl('BUDGET', REC)); BUD.unit = BUD.estimate / (R.items.length - kept.length || 1)
+// launch -Self PLAN <json>: order, pool, budget = p90 + margin
 PLANJ = jl('PLAN', REC) || null
 if (PLANJ) {
  log(`${PLANJ.line || (/^PLAN testy .*$/m.exec(REC) || [''])[0]}`)
  const at = (c) => { const i = (PLANJ.order || []).indexOf(c); return i < 0 ? 9999 : i }
  R = { ...R, items: [...R.items].sort((a, b) => at(a.code) - at(b.code)) }
 }
-// the caller's run options carry into next (a short-form call reads the rest from run.json)
 const OPTS = Object.fromEntries('maxMinutes devices verify learn webParallel apiParallel skipClose context contextFiles outOfScope envFixCycles envFixWaitMinutes alsoTargets'.split(' ').filter((k) => ARGS0[k] !== undefined).map((k) => [k, ARGS0[k]]))
 const nextCall = (only, extra) => ({ scriptPath: `${KIT}/workflows/testy.js`, args: { runDir: R.runDir, kitDir: K0, ...OPTS, ...(only && { only }), ...(ARGS0.lanes && { lanes: ARGS0.lanes }), ...(ARGS0.instance && { instance: ARGS0.instance }), ...extra } })
 if (BUD.cap && BUD.estimate > BUD.stopAt * BUD.cap) {
- const batch = Math.max(1, Math.floor(R.items.length * BUD.stopAt * BUD.cap / BUD.estimate))
+ const batch = Math.max(1, Math.floor((R.items.length - kept.length) * BUD.stopAt * BUD.cap / BUD.estimate))
  log(`REFUSED: estimate ${BUD.estimate} > ${BUD.stopAt * 100}% of the cap ${BUD.cap}: test ${batch} item(s) per run (args.batch)`)
  return { refused: true, estimate: BUD.estimate, cap: BUD.cap, batch, next: nextCall(ARGS0.only, { batch }) }
 }
@@ -655,7 +656,6 @@ async function measure(phaseName) {
  const r = await runStep(`${PY} ${ORCH} budget -Run '${RUN}' -Json`, 'budget', phaseName).catch(() => null)
  try { const j = JSON.parse(r.output); BUD.spent = j.spent; BUD.min = j.minutes; BUD.guess = 0 } catch (e) {}
 }
-// wall-clock budget: args.maxMinutes, else plan p90 + margin, else budget.runMinutes
 const CAPMIN = +R.maxMinutes || (PLANJ && +PLANJ.budgetMin) || +BUD.runMinutes || 0
 let FREE = 0
 async function late(ph) {
@@ -679,9 +679,8 @@ async function gate(phaseName) {   // before a new item; measures only near the 
 const LN = Object.keys(QL)
 const odd = R.items.filter((it) => !(laneOf(it) in QL))
 if (odd.length) throw new Error(`testy.js: unknown lane(s) ${[...new Set(odd.map(laneOf))].join(', ')} (items ${odd.map((it) => it.code).join(', ')}): qa.lanes has ${LN.join(', ')}`)
-const lanes = LN.map((n, i) => ({ n, i, c: QL[n], items: R.items.filter((it) => laneOf(it) === n) }))
-// a lane's cap: args <lane>Parallel, else qa.lanes.<lane>.parallel, else free RAM, never login count
-const CAP = {}
+const lanes = LN.map((n, i) => ({ n, i, c: QL[n], items: R.items.filter((it) => laneOf(it) === n && !SAVED[it.code]) }))
+const CAP = {}   // a lane's cap: par()
 for (const l of lanes.filter((x) => x.items.length > 1 && !x.c.devices && !R[`${x.n}Parallel`] && !x.c.parallel && !(PLANJ && PLANJ.pool && PLANJ.pool[x.n]))) {
  const r = await runStep(`${PY} ${Q} seat capacity -Kind ${l.n}`, `capacity:${l.n}`, 'Test').catch(() => null)
  CAP[l.n] = +((/CAPACITY \S+ (\d+)/.exec((r && r.output) || '') || [])[1]) || 0
@@ -695,7 +694,7 @@ log(`run ${R.runDir}: ${lanes.map((l) => `${l.n} ${l.items.length} (${l.c.device
 
 const devicePools = async () => { const out = []; for (const l of NODEV ? [] : devLanes) out.push(...await pool(l.items, LANES.length, l.i * 100, laneFor)); return out }   // in turn: one lease per device
 const parts = await Promise.all([...lanes.filter((l) => !l.c.devices && l.items.length).map((l) => pool(l.items, par(l), l.i * 100)), devicePools()])
-const all = parts.flat().filter(Boolean)
+const all = [...kept, ...parts.flat().filter(Boolean)]
 if (NODEV && devLanes.length) log(`NOT_TESTED (devices none; tasks stay open): ${devLanes.flatMap((l) => l.items.map((it) => it.code)).join(', ')}`)
 
 // follow-ups: PENDING checks -> an item <code><Lane initial> on its followUp lane, in run.json first
@@ -744,7 +743,6 @@ if (LEARN === false || (LEARN === 'auto' && !eventful)) {
  log(`learn: skipped (${LEARN === false ? 'steps.test.learn off' : 'auto: clean run'}); cleanup ${CLEAN ? 'ran' : 'off (steps.test.cleanup)'}`)
  return retroDue(all)
 }
-// signals only: /learny (run after every finished run) turns them into lessons
 const learned = await agent(`Kind retro (learn step, your agent file) for this /testy run: -Skill pokey unless another skill's; notable here too: NOT_TESTED causes, audit splits, verify "not reproduced" / "inconclusive"${CLEAN ? `; then ${PY} ${ORCH} cleanup (kit leftovers only): say what it freed` : ''}.${PATHS}
 Outcome (JSON):
 ${JSON.stringify(all).slice(0, 60000)}`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' })
