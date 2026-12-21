@@ -286,7 +286,7 @@ def test_start_note_without_role_or_session_refused(kit_env):
     assert notes.save('alpha rule for nobody', [])[0] == 2
 
 
-def test_start_note_without_role_defaults_to_board_session_type(kit_env, monkeypatch):
+def test_start_note_without_role_defaults_to_board_session_type(kit_env, monkeypatch, capsys):
     from helpers import kit_import_path
     kit_import_path('bossy')
     import kitbag_note
@@ -300,6 +300,13 @@ def test_start_note_without_role_defaults_to_board_session_type(kit_env, monkeyp
     monkeypatch.setattr(kitbag_note, '_session', lambda given: given or 'kitty-x-1')   # the --session flag / lookup boundary
     assert notes.save('alpha rule for nobody', [], session=kitbag_note._session(''))[0] == 0
     assert notes.find('alpha rule')[0]['roles'] == ['kitty']
+    assert notes.save('alpha beta for kitty', ['kitty'])[0] == 0
+    monkeypatch.setattr(kitbag_note, 'FIND_ROWS', 1)   # note find <words>: the best rows, the rest counted
+    capsys.readouterr()
+    assert kitbag_note.cmd_note(['find', 'alpha', 'beta']) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert len(out) == 2 and 'alpha beta' in out[0] and out[1] == '(1 more, fewer words matched: --n 0 for all)'
+    assert kitbag_note.cmd_note(['find', 'alpha', '--n', '0']) == 0 and len(capsys.readouterr().out.splitlines()) == 2
 
 
 def test_rule_or_decision_needs_owner_words(kit_env):

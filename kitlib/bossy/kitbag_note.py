@@ -7,7 +7,7 @@
          [--protect (owner words)] [--workspace <dir> (a user or machine fact of one folder outside the kit's workspace)]
          [--when <key>=<v>[|<v>],<key>!=<v> (a start note that loads only while the settings hold; values compared as text,
           booleans true|false; * = set; <list>[].<field>: any row's value; a key set nowhere or unreadable: loads)]
-  python -X utf8 kitlib/bossy/kitbag.py note find [<words>] | list [--count | --retired]   [--role --level --kind --load --new --all --when <key>]
+  python -X utf8 kitlib/bossy/kitbag.py note find [<words>] | list [--count | --retired]   [--role --level --kind --load --new --all --when <key> --n <rows>]   # find <words>: best 20 rows (--n 0: all)
   python -X utf8 kitlib/bossy/kitbag.py note show <id> [--level <l>] · bump <id> · retire <id> --why "<why>" [--source owner] · promote <id> --to <level> [--level <from>]
   python -X utf8 kitlib/bossy/kitbag.py note tidy [--apply] [--days <n>]   # /learny: MERGE duplicates, list SIMILAR, EXPIRE notes unused <n> days (default 90,
          once shown-tracking covers them); never a protected, rule or decision note
@@ -24,7 +24,7 @@ machine; --level kit refuses an org term. A kit note saved on the live clone wai
 /learny folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
 term, secret, a rule or decision not from the owner: bossy.py decide ask); a SAVED text a retired note held adds REGRESSION <id> (kitty step 7).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L33-164 cli · L167-245 lint
+Sections: L33-167 cli · L170-248 lint
 """
 import os
 import os.path as osp
@@ -32,7 +32,8 @@ import sys
 
 # ---- cli: kitbag.py note <verb>
 VALUED = {'--session', '--event', '--role', '--phase', '--project', '--repos', '--paths', '--level', '--kind', '--load', '--id', '--source', '--replaces', '--why', '--text', '--repo', '--area',
-          '--workspace', '--when', '--to', '--days', '--run'}
+          '--workspace', '--when', '--to', '--days', '--run', '--n'}
+FIND_ROWS = 20   # note find <words>: the best-scored rows; --n <rows> (0: all)
 SWITCHES = {'--new', '--all', '--count', '--retired', '--protect', '--no-protect', '--ok', '--check', '--no-when', '--apply'}
 
 
@@ -109,7 +110,9 @@ def cmd_note(a):
         if verb == 'find' and args:
             notes.mark_shown([n['id'] for n in found[:10]])   # expiry: a find note someone looked up is in use
         u = notes.use()
-        print('\n'.join(notes.row(n, u) for n in found) or 'no note matches')
+        cap = int(s('--n')) if s('--n').isdigit() else FIND_ROWS if verb == 'find' and args else 0   # any word matches: 98 rows, 5k tokens (usage -Context 12-19)
+        print('\n'.join([notes.row(n, u) for n in (found[:cap] if cap else found)] + ([f'({len(found) - cap} more, fewer words matched: --n 0 for all)']
+                                                                                     if cap and len(found) > cap else [])) or 'no note matches')
         return 0 if found else 1
     if verb == 'why':
         if not args and not roles:

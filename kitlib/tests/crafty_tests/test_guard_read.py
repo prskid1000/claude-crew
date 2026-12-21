@@ -129,6 +129,14 @@ def test_nameless_runtime_glob_denied(tmp_path, monkeypatch):   # usage -Context
     for ti in ({'pattern': '**/*bugs*.json', 'path': f'{rt}/work'}, {'pattern': '*', 'path': f'{rt}/work'}, {'pattern': '**/T2/**/*', 'path': rt},
                {'pattern': '**/*', 'path': str(tmp_path / 'src')}):
         assert guard_client.glob_rule(ti, str(tmp_path)) is None
+    for n in range(guard_client.GLOB_MAX_HITS):   # a named Glob still matching 60+ runtime files: in, at, or recursive from above the tree
+        (tmp_path / 'rt' / 'work' / 'agents' / f'a{n % 3}').mkdir(parents=True, exist_ok=True)
+        (tmp_path / 'rt' / 'work' / 'agents' / f'a{n % 3}' / f'mr-{n}.json').write_text('{}')
+    for ti in ({'pattern': '**/mr*.json', 'path': f'{rt}/work/agents'}, {'pattern': '**/mr-*.{json,md}'}, {'pattern': '*/*.json', 'path': f'{rt}/work/agents'}):
+        with pytest.raises(Denied, match=r'matches 60\+ runtime files \(most under (a0|work)'):
+            guard_client.glob_rule(ti, str(tmp_path))
+    assert guard_client.glob_rule({'pattern': '**/mr-1.json', 'path': rt}, str(tmp_path)) is None
+    assert guard_client.glob_rule({'pattern': '*.json', 'path': f'{rt}/work/agents/a1'}, str(tmp_path)) is None   # 20 files
 
 
 def test_shell_read_hint_names_the_read_file(tmp_path):   # guard log 2026-12-21: hints named a sed script and /dev/null as the file
@@ -149,6 +157,17 @@ def test_fetch_json_read_in_the_same_call(tmp_path):   # faults 2026-12-19: curl
     get = 'curl -o j.json u; wc j.json; python -c "import json;json.load(open(\'j.json\'))"'
     assert [bool(run(get.replace(a, b))) for a, b in (('', ''), ('-o', '>'), ('curl', 'pokey.py api'), ('wc', 'kitbag.py shape'), ('-o j.json u', '-o /dev/null u; cp x j.json'),
                                                        ('-o j', '-o aj'), ('curl -o', 'wget -o'))] == [True] * 3 + [False] * 4
+
+
+def test_installed_package_version_read(tmp_path, monkeypatch):   # faults 12-04..12-21: playwright.__version__ x6 (py-attr)
+    from crafty.lib import guard_scripts as gs
+    for name, init in (('vno_x3', ''), ('vhas_x3', '__version__ = "1"\n')):
+        (tmp_path / 's' / name).mkdir(parents=True)
+        (tmp_path / 's' / name / '__init__.py').write_text(init)
+    monkeypatch.syspath_prepend(str(tmp_path / 's'))
+    ver = lambda c, raw='': (gs.py_file_read(c, str(tmp_path), raw) or {}).get('deny') or ''
+    assert "m.version('vno_x3')" in ver('import vno_x3; vno_x3.__version__') and 'no __version__' in ver('from vno_x3 import __version__')
+    assert ver('import vhas_x3; vhas_x3.__version__') == ver('import vno_x3; vno_x3.__version__', 'venv/bin/activate; python') == ''
 
 
 def test_desktop_client_without_grep_glob_tools(monkeypatch):   # the desktop Code tab has no Grep / Glob: grep and find stay allowed

@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-459 helpers · L462-1449 json walk · L1452-1490 edits · L1493-1899 commands · L1901-1956 agent id ·
-  L1958-2008 reads · L2010-2642 base tools"""
+Sections: L29-459 helpers · L462-1471 json walk · L1474-1512 edits · L1515-1921 commands · L1923-1978 agent id ·
+  L1980-2030 reads · L2032-2664 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1014,6 +1014,26 @@ def _py_try_import(code):
                for t in ast.walk(tree) if isinstance(t, tries) for s in t.body for n in ast.walk(s))
 
 
+def _py_version_miss(code, names, raw):
+    """<pkg>.__version__ / from <pkg> import __version__ of an installed package whose __init__ defines none -> deny text
+    (faults 2026-12-04..21: playwright.__version__ six times); another python (venv, uv run) or names made at run time -> ''."""
+    import importlib.machinery
+    import sys
+    if re.search(r'activate|VIRTUAL_ENV|\b(uv|poetry|pipenv|pdm|hatch|conda)\s+run\b|\bpy\s+-\d|python\d', raw):
+        return ''
+    for top in dict.fromkeys(n.split('.')[0] for n in names):
+        if top in sys.builtin_module_names or top in getattr(sys, 'stdlib_module_names', ()):
+            continue
+        if not re.search(rf'(?<![\w.]){re.escape(top)}\.__version__\b|\bfrom\s+{re.escape(top)}\s+import\s[^\n;]*\b__version__\b', code):
+            continue
+        spec = importlib.machinery.PathFinder.find_spec(top, [p for p in sys.path if p])
+        have = _py_defs(spec.origin) if spec and (spec.origin or '').endswith('__init__.py') else None
+        if have is not None and '__version__' not in have:
+            return (f'kit guard: {top} defines no __version__ (AttributeError): '
+                    f'import importlib.metadata as m; print(m.version({top!r})) (script-fault py-attr).')
+    return ''
+
+
 def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
     """A python -c import that cannot load -> {'deny'} naming where the module lives (faults 2026-12-05: No module named, 'bossy' is not
     a package, NameError from a kitbag_<x> plugin imported straight); a guess (non-literal sys.path, an import inside try, cwd unknown) -> None
@@ -1028,7 +1048,9 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
     if (re.search(r'(?<!from )\bimportlib\.util\.', code) and re.search(r'\bimport\s+([\w.]+\s*,\s*)*importlib\b(?!\.)', code)
             and not re.search(r'\bimport\s+([\w.]+(\s+as\s+\w+)?\s*,\s*)*importlib\.util\b|\bfrom\s+importlib(\.util)?\s+import\b', code)):
         return {'deny': 'kit guard: import importlib does not load importlib.util (AttributeError): import importlib.util (script-fault py-attr).'}
-    plug = next((n for n in names if re.match(r'kitbag_\w+$', n)), None)
+    if what == 'python -c' and (ver := _py_version_miss(code, names, raw)):
+        return {'deny': ver}
+    plug =next((n for n in names if re.match(r'kitbag_\w+$', n)), None)
     if plug:
         return {'deny': f"kit guard: {plug} is a kitbag plugin: it gets kitbag's names (KIT_DIR, load_json, read) only through kitbag: "
                         f"import kitbag; m = kitbag.plugin('{plug[7:]}') (script-fault kit-plugin)."}

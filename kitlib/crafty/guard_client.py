@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-602 context · L605-702 idle
+Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-639 context · L642-739 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -586,20 +586,57 @@ def sql_rule(ti):
 
 
 def glob_rule(ti, cwd=''):
-    """Deny a recursive Glob with no name part over the runtime tree: up to 100 long paths, 6-11k tokens a call (usage -Context 12-15..12-18)."""
+    """Deny a recursive Glob with no name part over the runtime tree, or one matching GLOB_MAX_HITS+ runtime files (from the
+    tree, inside it, or recursive from a folder above it): up to 100 long paths, 6-11k tokens a call (usage -Context 12-15..12-21)."""
     segs = str(ti.get('pattern') or '').replace('\\', '/').split('/')
     i = next((n for n, s in enumerate(segs) if re.search(r'[*?[{]', s)), len(segs))   # the literal folders before the first wildcard
     lit = '/'.join(segs[:i])
     folder = osp.normpath(lit if osp.isabs(lit) else osp.join(str(ti.get('path') or cwd or os.getcwd()), lit)).replace('\\', '/')
     tail = '/'.join(segs[i:])
-    if '**' not in tail or re.search(r'[\w-]', re.sub(r'\.[\w{},]+$', '', tail)):
+    if not tail:
         return None
     if osp.dirname(HERE) not in sys.path:
         sys.path.append(osp.dirname(HERE))
     from _kit.paths import runtime_dir
-    if (osp.normcase(osp.abspath(folder)) + os.sep).startswith(osp.normcase(runtime_dir()) + os.sep):
+    rt, at = osp.normcase(runtime_dir()) + os.sep, osp.normcase(osp.abspath(folder)) + os.sep
+    if '**' in tail and not re.search(r'[\w-]', re.sub(r'\.[\w{},]+$', '', tail)) and at.startswith(rt):
         deny(f'kit guard: Glob {tail} over {folder} lists every file of a runtime tree (up to 100 paths, ~8k tokens): name the file part, e.g. Glob pattern '
              f'"**/*<name>*.json", or one level: Glob pattern "*" path {folder}')
+    if at.startswith(rt) or ('**' in tail and rt.startswith(at)):
+        hits = _runtime_hits(folder, tail, rt[:-1] if rt.startswith(at) and not at.startswith(rt) else folder)
+        if hits and sum(hits.values()) >= GLOB_MAX_HITS:
+            top = ', '.join(f'{k} ({n})' for k, n in hits.most_common(3))
+            deny(f'kit guard: Glob {tail} over {folder} matches {GLOB_MAX_HITS}+ runtime files (most under {top}; ~8k tokens): narrow the folder '
+                 f'(your own: crafty.py dir -Agent <id>) or the name part')
+
+
+GLOB_MAX_HITS = 60   # the Glob tool lists up to 100 paths: 60 long runtime paths are ~5k tokens (usage -Context 12-18..12-21)
+
+
+def _runtime_hits(folder, tail, base, secs=1.5):   # the live runtime tree (220k files) walks in ~1.3 s
+    """Counter(first folder under base: files under base that Glob tail from folder matches), up to GLOB_MAX_HITS within secs;
+    None: out of time or no translate (no guess)."""
+    import glob
+    from collections import Counter
+    if not hasattr(glob, 'translate'):
+        return None
+    m = re.search(r'\{([^{}]*)\}', tail)
+    alts = [tail[:m.start()] + a + tail[m.end():] for a in m.group(1).split(',')] if m else [tail]
+    rx = [re.compile(glob.translate(a, recursive=True, include_hidden=True), re.I if os.name == 'nt' else 0) for a in alts]
+    deep, hits, t0 = '**' in tail, Counter(), time.monotonic()
+    for root, dirs, files in os.walk(base):
+        if time.monotonic() - t0 > secs:
+            return None
+        rel = osp.relpath(root, folder).replace('\\', '/')
+        rel = '' if rel == '.' else rel + '/'
+        if not deep and rel.count('/') >= tail.count('/'):
+            dirs[:] = []
+        for f in files:
+            if any(r.match(rel + f) for r in rx):
+                hits[osp.relpath(root, base).replace('\\', '/').split('/')[0]] += 1
+                if sum(hits.values()) >= GLOB_MAX_HITS:
+                    return hits
+    return hits
 
 
 # ---- idle: an idle wait over the 5 min prompt-cache life re-writes the whole context on the next call (owner 2026-11-27)
