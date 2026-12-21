@@ -385,6 +385,16 @@ def test_local_run_falls_back_to_the_cloud_on_every_failure(kit_env, tmp_path, m
         lm._start('claude', [], {**lm.local_model_config(), 'overflow': 'cloud', 'defaultModel': 'm', 'forbidden': [], 'maxConcurrent': 5}, '', '', False, False, False, pf, '', '', 'a6', '', 0)
     assert got == [True] * 5 and len(real_state('local-model')['leases']) == 5
     video.remove_local_ai('local-model')
+    pc, cf = osp.join(lm.paths.kit_path('cache'), 'local-probe.json'), lm.local_model_config()   # a real request's server failure marks the probe down
+    monkeypatch.setattr(lm, '_get', lambda *a: (_ for _ in ()).throw(AssertionError('probed')))
+    with open(jf, 'w', encoding='utf-8') as h:
+        h.write(json.dumps({'unit': 'steppy:ci', 'agentType': 'steppy', 'prompt': 'STEP: x', 'schema': {'type': 'object'}}))
+    for res in (ExeResult(124, '', '', True), ExeResult(11, '', 'connect ECONNREFUSED 127.0.0.1:1235')):
+        os.path.exists(pc) and os.remove(pc)
+        run(res)
+        assert lm.probe(cf, '')['up'] is False   # read from the cache: no probe
+    model_text, api_400 = json.dumps({'is_error': True, 'result': 'the connect() pool leaks'}), json.dumps({'is_error': True, 'result': 'API Error: 400 x', 'api_error_status': 400})
+    assert not lm.server_failed(model_text, '') and not lm.server_failed(api_400, '') and lm.server_failed(json.dumps({'is_error': True, 'result': 'API Error: Connection error.'}), '')
 
 
 def test_local_probe_is_one_per_window_for_every_caller(kit_env, monkeypatch):

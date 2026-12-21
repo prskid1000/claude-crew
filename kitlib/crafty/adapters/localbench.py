@@ -36,7 +36,7 @@ writes a tool call as text scores tool-call-text. Store: <state>/local-bench/<se
 <state>/local-bench/<set>/<model>/ (runs/<id>.json, results.json, score.json); re-running ids overwrites only those ids.
 Transcripts: Claude Code subagent transcripts (the transcript adapter's root, */subagents/**). Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage.
 Sections: L58-153 store · L156-293 runon · L296-341 reply parsing · L344-496 outcome · L499-653 build · L656-727 contract ·
-  L730-948 curate · L951-1260 run
+  L730-948 curate · L951-1276 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, time
 import os.path as osp
@@ -1007,10 +1007,26 @@ def cmd_run(a):
             fh.write(out or b'')
         with open(osp.join(md, 'runs', tid + '.err'), 'wb') as fh:
             fh.write(err or b'')
+        if rc not in (0, 'timeout'):
+            mark_down_if_server(out, err)
         row = {'id': tid, 'rc': str(rc), 'sec': round(time.time() - t0, 1), 'at': datetime.datetime.now().isoformat(timespec='seconds'), 'client': 'claude', 'promptSha': psha, 'contract': csha, 'schemaSent': sent}
         res = locked_update(res_p, tid, row, res)   # another writer's rows stay (shards resumed while the old one ran, 12-21: ~70 tasks redone)
         print(f"run {tid}: rc {rc}, {res[tid]['sec']} s", flush=True)
     return 0
+
+
+def mark_down_if_server(out, err):
+    """A shard's failed run caused by the server marks the shared probe down, as a workflow step's does (crafty local run)."""
+    try:
+        kl = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))   # <kit>/kitlib
+        if kl not in sys.path:
+            sys.path.insert(0, kl)
+        from crafty.lib import local_model as lm
+        o, e = (out or b'').decode('utf-8', 'replace'), (err or b'').decode('utf-8', 'replace')
+        if lm.server_failed(o, e):
+            lm.mark_down(lm.local_model_config(), (e.strip().splitlines() or o.strip().splitlines() or [''])[-1])
+    except Exception as x:
+        print(f'run: probe mark-down skipped ({x})', file=sys.stderr)
 
 
 def reply_of(path):

@@ -1,7 +1,7 @@
 """crafty local: Claude Code, Claude Desktop or VS Code on a local model server (models.local), one seat per client (port of lib/local_model.py).
 Usage: crafty local <claude|desktop|code> [-Model id] [-Print] [-Json] [-Unsafe] [-WaitMinutes m] [-- <client args>] · claude -PromptFile f [-SchemaFile f] [-AgentType t] · status [-Json] · resolve -Unit u [-Json] · run -JobFile f [-Fnv h] [-DeadlineSec 540] · bench <sub> ...
 Exit codes: 0 ok · 1 refused (forbidden model, RAM, server down, model not served, client missing) · 2 usage · 3 no seat, run: fall back to the cloud · 4 run: MISMATCH · else the client's (its 1-3 as 11-13).
-Sections: L22-268 config · L271-385 checks · L388-641 verb
+Sections: L22-270 config · L273-404 checks · L407-660 verb
 """
 import contextlib, datetime as dt, fnmatch, json, os, os.path as osp, re, shutil, subprocess, sys, time, urllib.request
 from typing import Literal
@@ -169,6 +169,8 @@ def local_model_env(client, cfg, token, model):
         ev[k] = v
     if model:
         ev['ANTHROPIC_MODEL'] = model
+    # every kit call says so (a proxy may keep a profile for it); a caller's own headers (bench env) win
+    ev['ANTHROPIC_CUSTOM_HEADERS'] = os.environ.get('ANTHROPIC_CUSTOM_HEADERS') or 'User-Agent: kit-local'
     for k, v in (cfg.get('env') or {}).items() if isinstance(cfg.get('env'), dict) else []:
         if v is None or str(v) == '':
             ev.pop(k, None)
@@ -310,6 +312,23 @@ def mark_down(cfg, why):
                                     'until': time.time() + params.num('models.local.probeDownSec') * min(8, 2 ** (downs - 1))}))
 
 
+SERVER_ERR = re.compile(r'(?i)ECONNREFUSED|ECONNRESET|ETIMEDOUT|socket hang up|fetch failed|Unable to connect|API Error: (5\d\d|Connection)')
+
+
+def server_failed(out, err):
+    """A failed claude -p run whose cause is the server (transport error on stderr, or the result line's API error: no status
+    or 5xx), never the model's reply text."""
+    if SERVER_ERR.search(err or ''):
+        return True
+    for ln in str(out or '').splitlines():
+        with contextlib.suppress(Exception):
+            o = json.loads(ln)
+            st = o.get('api_error_status') if isinstance(o, dict) else None
+            if isinstance(o, dict) and o.get('is_error') and str(o.get('result') or '').startswith('API Error') and (st is None or int(st) >= 500):
+                return True
+    return False
+
+
 def local_model_resident(cfg, token, model):
     """Whether a model is already loaded in resident RAM (the cached /v1/models/active)."""
     ac = probe(cfg, token).get('active')
@@ -441,7 +460,7 @@ def _run_job(job_file, fnv, deadline_sec, agent):
     if rc in (1, 2, 3):
         fall(f"launcher exit {rc}: {next((x for x in [next((o for o in out if re.search('REFUSED|OVERFLOW|QUEUED', o, re.I)), None), last] if x), '')}")
     if rc:
-        if re.search(r'(?i)ECONN|connect|socket hang up|fetch failed|API Error: 5\d\d', f'{child.out}\n{child.err}'):   # the server, not the model
+        if server_failed(child.out, child.err):
             mark_down(local_model_config(), last)
         fall(f'client exit {rc}: {last}', True)
     res = None   # claude -p --output-format json: the last JSON line with result / structured_output

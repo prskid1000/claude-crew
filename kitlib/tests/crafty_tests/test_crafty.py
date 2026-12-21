@@ -902,6 +902,9 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
     for m, s in (('a', {'schemaSent': True}), ('b', {})):   # schema sent vs prompt only: never one diff
         set_json(str(tmp_path / 'local-bench' / 's' / m / 'score.json'), {'t1': {'role': 'r', 'rc': '0', 'accepted': True, 'outcome': True, **s}})
     assert lb.cmd_diff(argparse.Namespace(set='s', model='a', against='b', json=False)) == 1 and lb.mode_of({'x': {}}) == 'prompt only'
+    set_json(str(tmp_path / 'local-bench' / 's' / 'c' / 'results.json'), {t: {'rc': '0', 'sec': 1, 'promptSha': 'p'} for t in ('t2', 't3')})
+    lb.cmd_score(argparse.Namespace(set='s', model='c', judge='off', ids=[], roles=[]))   # t3 sends its schema now: its prompt-only row is no score
+    assert sorted(get_json(str(tmp_path / 'local-bench' / 's' / 'c' / 'score.json'))) == ['t2']
     assert lb.reply_of(str(tmp_path / 'none.json')) == ''
     with open(str(tmp_path / 'so.json'), 'w', encoding='utf-8') as h:
         h.write(json.dumps({'result': '', 'structured_output': {'ok': True}}))
