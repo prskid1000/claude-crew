@@ -183,10 +183,11 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     assert 'use Edit' in vr[5]   # a scripted read-replace-write: the Edit tool
     run = lambda c, mode='bypassPermissions': gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix(), 'permission_mode': mode}}) or ''
     gd = [run(c) for c in ('cd r && git diff origin/main...HEAD;', "git show a -- '*.ts'; git status", 'git diff a...b # all')] + [run('git diff a...b', 'default')]
-    assert gd[0]['rewrite'] == 'cd r && git diff origin/main...HEAD | head -n 300' and 'capped at 300' in gd[0]['why']   # the last statement only: capped
+    assert gd[0]['rewrite'] == 'cd r && git diff origin/main...HEAD | head -n 300' and 'first 300 lines shown' in gd[0]['why']   # the last statement only: capped
     assert all('rewrite' not in x and 'note' in x for x in gd[1:])   # not last, a comment, a prompting mode: the hint alone
     nf = run('git -C r diff a...b -- x.py y.ts')   # named files: capped, no up-front hint
-    assert nf['rewrite'].endswith('y.ts | head -n 300') and 'more: git -C r diff --stat' in nf['why']
+    assert nf['rewrite'] == 'git -C r diff a...b -- x.py y.ts | head -n 300' and 'sed -n 301,600p' in nf['why']
+    assert not run('git -C r diff a...b -- x.py', 'default')   # named files outside bypass mode: untouched
     wait, out = "timeout 90 bash -c 'until grep -q EXIT= \"T/tasks/b1.output\"; do sleep 2; done'", 'T/tasks/b1.output'   # guard log 12-21: 14 wait + tail denied
     wt = [run(c) for c in (f'{wait}; tail -c 300 "{out}"', f'{wait}; tail -n +1 {out}', f'tail -n 5 {out}', f'{wait}; tail -n 5 q/x.log',
                            f'{wait}; tail -n 4000 {out}', f'tail -n 5 {out} # sleep')]

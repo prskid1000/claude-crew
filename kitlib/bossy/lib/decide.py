@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-140 helpers · L143-226 ask · L229-298 list · L301-369 answer · L372-395 wait · L398-560 record · L563-692 check ·
-  L695-745 verb"""
+Sections: L22-140 helpers · L143-226 ask · L229-301 list · L304-372 answer · L375-398 wait · L401-563 record · L566-695 check ·
+  L698-748 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -286,10 +286,13 @@ def _list(d, a):
             return 0
         print(jsonio.dumps(al))
         return 0
-    cut_ids = [o.get('id') for o in al if not a['id'] and any(len(str(o.get(k) or '')) > ROW_MAX for k in ('question', 'answer', 'rationale'))]
+    labels = lambda o: [c for c in o.get('options') or [] if isinstance(c, dict)]   # v1 string options stay: order() matches them to -Recommend
+    cut_ids = [o.get('id') for o in al if not a['id'] and (any(len(str(o.get(k) or '')) > ROW_MAX for k in ('question', 'answer', 'rationale'))
+                                                           or sum(len(str(c.get('label') or '')) for c in labels(o)) > ROW_MAX)]
     if cut_ids:
-        clip = lambda s: re.sub(r'\s+', ' ', str(s or ''))[:ROW_MAX - 1].rstrip() + '…' if len(str(s or '')) > ROW_MAX else s
-        al = [dict(o, **{k: clip(o.get(k)) for k in ('question', 'answer', 'rationale')}) if o.get('id') in cut_ids else o for o in al]
+        clip = lambda s, n=ROW_MAX: re.sub(r'\s+', ' ', str(s or ''))[:n - 1].rstrip() + '…' if len(str(s or '')) > n else s
+        al = [dict(o, **{k: clip(o.get(k)) for k in ('question', 'answer', 'rationale')},
+                   options=[dict(c, label=clip(c.get('label'), 80)) if isinstance(c, dict) else c for c in o.get('options') or []]) if o.get('id') in cut_ids else o for o in al]
     util.emit(decisions.decision_list(al, 'log'))   # formats/decision-list.json; none: 'no decisions'
     if cut_ids:
         print(f'{len(cut_ids)} row(s) cut at {ROW_MAX} chars (…): decide show <id> prints one whole')
