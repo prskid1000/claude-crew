@@ -2,8 +2,8 @@
 Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|build|format|migrations] [-Tests t] [-Files f] [-AllTests]
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
-Sections: L20-68 lock · L71-156 repo · L159-216 python env · L219-318 e2e lanes · L321-517 e2e · L520-548 migrations ·
-  L551-791 steps
+Sections: L20-68 lock · L71-162 repo · L165-222 python env · L225-324 e2e lanes · L327-523 e2e · L526-554 migrations ·
+  L557-796 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -117,6 +117,12 @@ def check_repo(d):
     roots = [x for x in (_full(main), _full(top)) if x]
     conf = next((r for r in value('repos', []) or [] if isinstance(r, dict) and r.get('checkout') and _full(r['checkout']) in roots), None)
     return {'top': top, 'conf': conf}
+
+
+def no_checks(d):
+    """The repos[] name when its entry says checks none (docs-only / no build), else ''; check and stack honour it."""
+    c = check_repo(d if osp.isdir(d) else osp.dirname(d)).get('conf') or {}
+    return str(c.get('name') or '?') if str(c.get('checks') or '') == 'none' else ''
 
 
 def path_builds(ck):
@@ -588,9 +594,8 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
     from crafty.lib.ts_typecheck import typecheck
     since = since or (dt.datetime.now() - dt.timedelta(days=14)).strftime('%Y%m%d000000')   # param-ok: default lookback, -Since overrides
     st, dd = None, dir or os.getcwd()
-    nc = check_repo(dd if osp.isdir(dd) else osp.dirname(dd)).get('conf') or {}
-    if str(nc.get('checks') or '') == 'none':   # a docs-only / no-build repo: a pass with nothing run, never a stack failure
-        print(f"[check] no checks: repos[].checks is none for {nc.get('name')}")
+    if nc := no_checks(dd):   # a docs-only / no-build repo: a pass with nothing run, never a stack failure
+        print(f'[check] no checks: repos[].checks is none for {nc}')
         return 0
     try:
         st, dd = find_stack(dd)

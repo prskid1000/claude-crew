@@ -2,7 +2,7 @@
 .claude-stack.json overrides (stack, commands, deps). Presets: crafty.lib.stack_presets (core first, then stack.presets).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok, a FAILED stop = 1.
 
-Sections: L19-46 get_stack · L49-68 find_stack · L71-86 stack"""
+Sections: L19-46 get_stack · L49-68 find_stack · L71-91 stack"""
 import json, os
 import os.path as osp
 
@@ -70,6 +70,11 @@ def find_stack(d):
 
 def stack(*, dir='', json_: bool = False):
     """Detect and print stack metadata and step commands for dir (or cwd)."""
+    from crafty.lib.check import no_checks
+    if nc := no_checks(dir or os.getcwd()):   # repos[].checks none: no commands, never a failure
+        hit = {'stack': 'none', 'dir': dir or os.getcwd(), 'deps': [], 'commands': dict.fromkeys(KEYS)}
+        print(json.dumps(hit, indent=2) if json_ else f'stack: none   dir: {hit["dir"]} (repos[].checks is none for {nc})')
+        return 0
     try:
         hit, d = find_stack(dir or os.getcwd())
     except (LookupError, FileNotFoundError) as e:
