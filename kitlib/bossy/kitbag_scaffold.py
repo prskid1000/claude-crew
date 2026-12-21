@@ -9,8 +9,8 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L26-77 helpers · L79-248 new · L250-269 shared · L271-390 rename · L392-449 remove · L452-543 bundle · L545-734 refs ·
-  L736-866 port lint (audit S6)
+Sections: L26-77 helpers · L79-242 new · L244-263 shared · L265-384 rename · L386-443 remove · L446-537 bundle · L539-728 refs ·
+  L730-860 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
@@ -104,24 +104,20 @@ description: "{TODO}: what it does. Spawned by {TODO}: which workflow or the coo
 model: sonnet
 ---
 
-`<kit>` = the workspace's `.claude` folder (the directory the session started in holds it).
-
 **Character:** traits: {TODO} · bias: {TODO} · catchphrase: "{TODO}" · never: {TODO}.
 
-**Kind** (the prompt names it): {TODO}.
+**Kind** (from the prompt): {TODO}.
 
-**Load first:** `<kit>/skills/{skill}/SKILL.md` and follow its steps (step 0 prints your lessons).
+**Load first:** `kitbag.py note inject --role {name}` (prints the rendered flow line for this role); `skills/{skill}/SKILL.md` {TODO}: which part.
 
-Non-negotiables:
-- Board first (`bossy.py board join -Type {name} ...`; it lists every live agent on this machine); a file, task, env or seat someone
-  else holds -> `board msg` the holder; a disagreement -> /buildy `disputes`, a debate (`bossy.py debate start`) or `board msg`; `leave` at the end.
-- {TODO}: the limits of this job.
-- A prompt that starts with `STEP:` is one mechanical workflow step: do exactly that; skip Load first, the board and the report shape.
+## Steps
+0. **Start:** `bossy.py board join -Type {name} ...` ({TODO}: the args this role needs).
+1. **{TODO}:** action -> result.
 
-Finish with the report your task asks for (crafty templates.md "Final reports").
+## Rules
+- {TODO}: only what binds this role and no other; an owner date or the check that enforces it.
 
-**Self-improvement:**
-`python -X utf8 <kit>/kitlib/bossy/bossy.py learn -Skill {name} -Kind <kind> -Text "<what happened + what fixed it>" [-Ref <id>]`
+**Finish:** the `{name}` JSON (templates.md "Final reports").
 ''')
         ch = {'traits': TODO, 'bias': TODO, 'catchphrase': TODO, 'never': TODO}
         _edit_manifest(kit, lambda m: m.setdefault('agents', {}).__setitem__(name, {'job': TODO, 'kinds': [], 'roles': [], 'skill': skill, 'tools': 'crew', 'usedIn': [], 'cant': TODO, 'character': ch}))
@@ -150,10 +146,8 @@ description: "Load when: {TODO}. Not when: {TODO} -> <sibling skill>."
 0. `kitbag.py note inject --role {name}`.
 1. **{TODO}:** action -> result.
 
-**Rules**
-- {TODO}
-
-**Learn:** `bossy.py learn -Skill {name} -Kind <kind> -Text "<what + fix>"`.
+## Rules
+- **{TODO}:** one rule per bullet; setting-driven behaviour names the key, never its value.
 ''')
         _edit_manifest(kit, lambda m: m.setdefault('skills', []).append(name) or m['skills'].sort())
         rid = _router_stub(kit, f'`{name}`', f'{TODO}: the conditions that load {name}')

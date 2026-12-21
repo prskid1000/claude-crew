@@ -24,10 +24,11 @@ machine; --level kit refuses an org term. A kit note saved on the live clone wai
 /learny folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
 term, secret, a rule or decision not from the owner: bossy.py decide ask); a SAVED text a retired note held adds REGRESSION <id> (kitty step 7).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L33-167 cli · L170-248 lint
+Sections: L34-168 cli · L171-245 lint · L248-335 start-doc shape (WARN first, owner dec-kit-rewrite)
 """
 import os
 import os.path as osp
+import re
 import sys
 
 # ---- cli: kitbag.py note <verb>
@@ -241,6 +242,92 @@ def warn_hook(k):
                 next((f'{key} (set)' for key in maps if f'`{key}`' in ln), '')
             if hit:
                 out.append(('MODE-UNTAGGED', f'{f}:{i}', f'names {hit} (not the default): mode-only text -> a note (kitbag.py note save --when)'))
+    return out + doc_warns(k)
+
+
+# ---- start-doc shape (WARN first, owner dec-kit-rewrite): FLOW-LITERAL, AGENT-BLOCK, SKILL-NAME, DUP-FACT
+FLOW_RUN, DUP_WORDS = 3, 8   # stages in one `->` chain that restate the FLOW line; words in a sentence two start docs repeat
+AGENT_BLOCKS = (('**Kind**',), ('**Load first:**',), ('## Steps', '## Rules'), ('**Finish:**',))   # the `kitbag.py new agent` stub's order
+
+
+def _start_files(k):
+    return sorted(f for f in k.files if f in ('AGENTS.md', 'ROUTER.md') or (f.endswith('.md') and (f.startswith('agents/') or (f.startswith('skills/') and f.endswith('/SKILL.md')))))
+
+
+def _body(text):
+    """(text without front matter, its first line number)."""
+    m = re.match(r'---\r?\n.*?\r?\n---\r?\n', text, re.S)
+    return (text[m.end():], text[:m.end()].count('\n') + 1) if m else (text, 1)
+
+
+def _flow_terms(k):
+    """Stage words of every flow label (steps.registry.json label, _flow): 'local loop', 'local', 'goals doc', 'goals', 'review' ..."""
+    from _kit import jsonio
+    reg = jsonio.read_json(osp.join(k.dir, 'kitlib', 'bossy', 'steps.registry.json'), {}) or {}
+    labels = [e['label'] for e in list((reg.get('steps') or {}).values()) + list((reg.get('_flow') or {}).values()) if isinstance(e, dict) and e.get('label')]
+    texts = [t for lb in labels for t in ([lb] if isinstance(lb, str) else [v for x, v in lb.items() if not x.startswith('_') and isinstance(v, str)])]
+    heads = {re.split(r'[(\[,]', p)[0].strip().lower() for t in texts for p in t.split('->') if p.strip()}
+    return sorted({h for h in heads if h} | {h.split()[0] for h in heads if h}, key=len, reverse=True)
+
+
+def _literal_keys(k):
+    """[(key, default text)]: number keys (params.registry.json, steps number leaves) and mode leaves with a default other than on / off."""
+    from _kit import jsonio, notes
+    reg = notes._defaults(k.dir)[0]
+    pr = (jsonio.read_json(osp.join(k.dir, 'kitlib', 'bossy', 'params.registry.json'), {}) or {}).get('params') or {}
+    out = [(key, str(e['default'])) for key, e in reg.items() if isinstance(e, dict) and (e.get('type') == 'number' or e.get('modes'))
+           and str(e.get('default')) not in ('on', 'off', 'True', 'False', '', 'None')]
+    out += [(key, m.group(1).rstrip('0').rstrip('.') if '.' in m.group(1) else m.group(1)) for key, s in pr.items() if (m := re.search(r'\bdefault=([\d.]+)', str(s)))]
+    return out
+
+
+def doc_warns(k):
+    """FLOW-LITERAL: a start doc restates the flow (FLOW_RUN stages chained by `->`) or a key beside its literal value (ROUTER.md:
+    outside `when` blocks); AGENT-BLOCK: an agent file's blocks off the stub's order; SKILL-NAME: a SKILL.md front-matter name or
+    `-Skill` that is not its folder / a manifest name; DUP-FACT: a sentence of DUP_WORDS+ words in two start docs (one owner, a pointer)."""
+    from _kit import notes
+    terms = _flow_terms(k)
+    term_rx = re.compile(r'(?i)(?<![\w-])(?:' + '|'.join(re.escape(t) for t in terms) + r')(?![\w])') if terms else None
+    keys, man = _literal_keys(k), notes._defaults(k.dir)[1].get('_manifest') or {}
+    names = set(man.get('skills') or []) | set(man.get('agents') or {})
+    out, seen = [], {}
+    for f in _start_files(k):
+        text = k.texts.get(f) or ''
+        body, first = _body(notes.WHEN_BLOCK.sub(lambda m: '\n' * m.group(0).count('\n'), text) if f == 'ROUTER.md' else text)
+        lines = body.splitlines()
+        for i, ln in enumerate(lines, first):
+            segs = ln.split('->')
+            run = best = 0
+            for s in segs:
+                run = run + 1 if term_rx and term_rx.search(s) else 0
+                best = max(best, run)
+            if len(segs) > 2 and best >= FLOW_RUN:
+                out.append(('FLOW-LITERAL', f'{f}:{i}', f'{best} flow stages chained: the FLOW line renders them (kitbag.py flow --steps dev|test); name a stage or its key'))
+            hit = next(((key, v) for key, v in keys if key in ln and re.search(rf'(?<![\w.-]){re.escape(v)}(?![\w-]|\.\d)', ln.replace(key, ''))), None)
+            if hit:
+                out.append(('FLOW-LITERAL', f'{f}:{i}', f'names {hit[0]} with its value {hit[1]}: name the key only (its value varies by layer and mode)'))
+        if f.startswith('agents/'):
+            at = [min([body.find(x) for x in alts if x in body] or [-1]) for alts in AGENT_BLOCKS]
+            miss = [' / '.join(alts) for alts, p in zip(AGENT_BLOCKS, at) if p < 0]
+            if miss or at != sorted(at):
+                out.append(('AGENT-BLOCK', f, (f"no {', '.join(miss)}" if miss else 'blocks out of order') + ': **Kind**, **Load first:**, ## Steps / ## Rules, **Finish:** in that order (kitbag.py new agent stub)'))
+        if f.startswith('skills/'):
+            folder, nm = f.split('/')[1], re.search(r'(?m)^name:\s*(\S+)', text[:text.find('\n---', 4)] if text.startswith('---') else '')
+            if not nm or nm.group(1) != folder or folder not in names:
+                out.append(('SKILL-NAME', f, f"front-matter name {nm.group(1) if nm else '(none)'}: the folder {folder}" + ('' if folder in names else ', and _manifest.skills names it')))
+            for m in re.finditer(r'-Skill ([\w-]+)', text):
+                if m.group(1) not in names | {folder}:
+                    out.append(('SKILL-NAME', f'{f}:{text.count(chr(10), 0, m.start()) + 1}', f'-Skill {m.group(1)}: no skill or agent of that name (the folder: {folder})'))
+        no_code = re.sub(r'```.*?```', lambda m: '\n' * m.group(0).count('\n'), body, flags=re.S)
+        for i, ln in enumerate(no_code.splitlines(), first):
+            for s in [] if ln.startswith('**Files**') else re.split(r'(?<=[.;!?])\s+', ln.strip(' -|#>*0123456789.')):
+                norm = ' '.join(re.sub(r'[^a-z0-9<>/.-]+', ' ', s.lower()).split()).strip(' .')
+                if len(norm.split()) >= DUP_WORDS:
+                    seen.setdefault(norm, {}).setdefault(f, i)
+    for norm, at in seen.items():
+        if len(at) > 1:
+            (f0, l0), rest = sorted(at.items())[0], sorted(at)[1:]
+            out.append(('DUP-FACT', f'{f0}:{l0}', f"\"{norm[:70]}...\" also in {', '.join(rest)}: one owner file, a pointer (<file> \"<heading>\") elsewhere"))
     return out
 
 

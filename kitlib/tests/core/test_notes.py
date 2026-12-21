@@ -129,11 +129,51 @@ def test_lint_measures_each_mode_and_checks_when_tags(kit_conf):
     k2 = type('K', (), {'dir': real.dir, 'files': ['skills/x/SKILL.md', 'skills/x/references/a.md', 'ROUTER.md'],
                         'texts': {'skills/x/SKILL.md': '`steps.dev.tests: test-first`\n`steps.dev.tests: after`\nrun `steps.custom`',
                                   'skills/x/references/a.md': '`steps.dev.tests: bdd`', 'ROUTER.md': '`steps.dev.merge: mr-only`'}})()
-    assert [w[1] for w in kb.plugin('note').warn_hook(k2)] == ['skills/x/SKILL.md:1', 'skills/x/SKILL.md:3']   # start docs only, non-default values, map keys
+    assert [w[1] for w in kb.plugin('note').warn_hook(k2) if w[0] == 'MODE-UNTAGGED'] == ['skills/x/SKILL.md:1', 'skills/x/SKILL.md:3']   # start docs only, non-default values, map keys
     k3, probs = type('K', (), {'dir': real.dir, 'repo_files': [], 'files': ['ROUTER.md', 'x.md'], 'texts': {
         'ROUTER.md': '<!-- when steps.dev.merge=red -->\nx\n<!-- /when -->\n', 'x.md': '<!-- when steps.custom=* -->\n<!-- /when -->\n'}})(), []
     kb.plugin('note').lint_hook(k3, probs, {})
     assert [(p[0], p[1]) for p in probs] == [('MODE-TAG', 'ROUTER.md'), ('MODE-TAG', 'x.md')] and 'red' in probs[0][2]   # a bad value; a block outside ROUTER.md
+
+
+def test_start_doc_warns_flow_blocks_skill_names_and_dup_facts():
+    import importlib
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    real = osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))))
+    same = 'Never print or copy a value from a local settings file anywhere.'
+    texts = {'AGENTS.md': f'code -> goals doc -> local loop -> review -> merge\nHeartbeat every 15 min (`supervise.heartbeatMinutes`).\n{same}\n',
+             'ROUTER.md': '<!-- when steps.dev.mr=off -->\ncode -> MR -> review -> merge\n<!-- /when -->\nonly `steps.dev.review` here\n',
+             'agents/a.md': f'---\nname: a\n---\n**Kind** x\n**Load first:** y\n## Steps\n**Finish:** z\n{same}\n',
+             'agents/b.md': '**Load first:** y\n**Kind** x\n## Rules\n**Finish:** z\n',
+             'skills/envy/SKILL.md': '---\nname: local-env\n---\nlearn -Skill local-env\n**Files** read or run each only at its step, never in between.\n',
+             'skills/pokey/SKILL.md': '---\nname: pokey\n---\n**Files** read or run each only at its step, never in between.\n'}
+    k = type('K', (), {'dir': real, 'files': sorted(texts), 'texts': texts})()
+    got = sorted((w[0], w[1]) for w in importlib.import_module('kitbag').plugin('note').doc_warns(k))
+    assert got == [('AGENT-BLOCK', 'agents/b.md'), ('DUP-FACT', 'AGENTS.md:3'), ('FLOW-LITERAL', 'AGENTS.md:1'), ('FLOW-LITERAL', 'AGENTS.md:2'),
+                   ('SKILL-NAME', 'skills/envy/SKILL.md'), ('SKILL-NAME', 'skills/envy/SKILL.md:4')]   # ROUTER when blocks, the Files block header: exempt
+
+
+def test_flow_line_renders_the_settings_at_step_0(kit_conf):
+    from _kit import notes, steps
+    kit_conf({'deploy': {'trigger': 'owner'}, 'holdMerge': []})
+    assert steps.flow_line('dev') == ('FLOW dev: code -> tests -> goals doc -> local loop (rounds 1) -> MR -> review -> CI -> merge -> testing doc -> promoted'
+                                      ' -> deploy word -> inTest')
+    assert steps.flow_line('test') == 'FLOW test: prepare -> test -> retry NOT_TESTED -> verify -> note audit -> QA report -> comment -> closed -> cleanup'
+    kit_conf({'steps': {'dev': {'localWaiverRule': 'rule-x'}, 'docs': {'goals': 'off'}, 'byRepo': {'web': {'steps.dev.review': 'off'}}},
+              'holdMerge': ['web'], 'deploy': {'trigger': 'auto', 'triggers': {'staging': 'ask'}}})
+    assert steps.flow_lines(['dev'], ['web', 'api'], {'steps.dev.ci': 'before-review'}) == [   # off drops, waiver and held repos shown, over wins, one repo line
+        'FLOW dev: code -> tests -> local loop (rounds 1, waiver rule-x) -> MR -> review -> CI (before review) -> merge (held: web) -> testing doc -> promoted'
+        ' -> auto deploy (by target: staging ask) -> inTest',
+        'FLOW dev repo web: code -> tests -> local loop (rounds 1, waiver rule-x) -> MR -> CI (before review) -> merge (held: web) -> testing doc -> promoted'
+        ' -> auto deploy (by target: staging ask) -> inTest']
+    assert steps._shown({'a': 'auto', 'b': 'auto', 'c': 'auto', 'd': 'auto', 'e': 'ask'}) == '4 auto, e ask' and steps._shown(True) == 'all'   # a map over 3 keys: counted
+    kit_conf({'steps': {'dev': {'mr': 'off', 'local': 'off'}, 'test': {'verify': 'off'}}})
+    assert steps.flow_line('dev', over={'steps.dev.tests': 'test-first'}).startswith('FLOW dev: tests -> code -> goals doc -> push, no MR -> testing doc')   # mr off drops review, CI, merge
+    assert notes.inject_start(['crafty']).startswith('FLOW dev: ') and notes.inject_start(['pokey']).startswith('FLOW test: prepare -> test -> retry NOT_TESTED -> note audit')
+    assert 'FLOW' not in notes.inject_start(['kitty'])
+    assert notes.start_context('# R\n<!-- flow test -->\nend', ['bossy']).startswith('# R\nFLOW test: ') and 'FLOW dev' not in notes.start_context('# R\n<!-- flow test -->', ['bossy'])
+    assert notes.start_context('# R', ['bossy']).split('\n\n')[0].split('\n')[0].startswith('FLOW dev: ')   # no mark: before ROUTER.md
 
 
 def test_budget_modes_compare_and_exit(kit_conf, tmp_path, capsys, monkeypatch):

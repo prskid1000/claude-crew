@@ -5,18 +5,19 @@
       the blast radius from the same model, no page: upstream, downstream, the test areas to run, broken chains, cycles (exit 1: no match);
       writes a receipt (<runtime>/work/impact/<branch>.json: files + blobs, downstream, areas) the kit's pre-commit / pre-push check
   python -X utf8 kitlib/bossy/kitbag.py flow [<kit>] --impact-diff [--base origin/main]   # every file changed since the merge-base: one receipt
+  python -X utf8 kitlib/bossy/kitbag.py flow --steps dev|test[,..] [--repo <r>] [--mode <m>]   # the FLOW line from the steps.* / deploy.trigger values (_kit/steps.py flow_lines)
   python -X utf8 kitlib/bossy/kitbag.py lint ...   # adds FLOW-* problems (never draws the page)
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path).
-Sections: L22-92 rules · L94-178 parts · L180-352 control · L354-669 parse · L671-915 link · L917-994 cycles · L996-1134 pack ·
-  L1136-1606 page · L1607 command · L1608-1716 impact · L1718-2177 receipt
+Sections: L23-93 rules · L95-179 parts · L181-353 control · L355-670 parse · L672-916 link · L918-995 cycles · L997-1135 pack ·
+  L1137-1607 page · L1608 command · L1609-1717 impact · L1719-2197 receipt
 Exit codes: 0 ok · 2 usage error.
 """
 import hashlib, json, os, re, subprocess, sys, time
 import os.path as osp
 from collections import defaultdict, deque
 
-ARGS = {'flow': ({'--html', '--open', '--public', '--json', '--impact-diff', '--no-receipt'}, {'--out', '--impact', '--depth', '--base'}, True)}
+ARGS = {'flow': ({'--html', '--open', '--public', '--json', '--impact-diff', '--no-receipt'}, {'--out', '--impact', '--depth', '--base', '--steps', '--repo', '--mode'}, True)}
 
 # ==== the flow model
 # ---- rules: patterns for refs, control flow, loops, outcomes
@@ -2142,8 +2143,10 @@ def cmd_flow(a):
         i = a.index('--html')
         if i + 1 < len(a) and not a[i + 1].startswith('-') and not is_kit(a[i + 1]):
             a[i:i + 2] = ['--html', '--out', a[i + 1]]
-    flags, rest = parse_opts(a, {'--out', '--impact', '--depth', '--base'})
+    flags, rest = parse_opts(a, {'--out', '--impact', '--depth', '--base', '--steps', '--repo', '--mode'})
     kit = osp.abspath(rest[0] if rest else KIT_DIR)
+    if flags.get('--steps'):
+        return cmd_steps(kit, flags)
     if '--impact-diff' in flags:
         return cmd_impact_diff(kit, flags)
     if flags.get('--impact'):
@@ -2161,6 +2164,23 @@ def cmd_flow(a):
             os.startfile(out)  # type: ignore[attr-defined]  # noqa
         else:
             subprocess.run(['open' if sys.platform == 'darwin' else 'xdg-open', out], check=False)
+    return 0
+
+def cmd_steps(kit, flags):
+    """flow --steps dev|test [--repo <r>] [--mode <m>]: the FLOW line(s) the settings give (note inject and start_context print the same)."""
+    from _kit.steps import FLOWS, flow_lines
+    flows = [x for x in str(flags['--steps']).split(',') if x]
+    if not flows or set(flows) - set(FLOWS):
+        print(f"kitbag flow --steps {'|'.join(FLOWS)}[,...] [--repo <r>] [--mode <m>]", file=sys.stderr)
+        return 2
+    over = None
+    if flags.get('--mode'):
+        modes = plugin('modes').all_modes()
+        if flags['--mode'] not in modes:
+            print(f"kitbag flow: no mode {flags['--mode']!r} ({', '.join(sorted(modes))})", file=sys.stderr)
+            return 2
+        over = modes[flags['--mode']].get('set') or {}
+    print('\n'.join(flow_lines(flows, [flags['--repo']] if flags.get('--repo') else (), over, kit)))
     return 0
 
 def lint_hook(k, problems, flags):

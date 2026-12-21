@@ -1,9 +1,9 @@
 """steps.py: the one step resolver (owner 2026-12-16: every step one leaf, one key): registry, layers, org locks, kind / repo maps, run pins.
-Sections: L10-46 registry · L49-108 resolve · L111-145 read
-Usage: from _kit.steps import step, step_on, step_gate, off_under (no CLI); workflows: prelude stepOn(k, a) over CONFIG steps (usage.workflow_steps).
+Sections: L10-46 registry · L49-108 resolve · L111-145 read · L148-201 flow
+Usage: from _kit.steps import step, step_on, step_gate, off_under, flow_lines (no CLI: kitbag.py flow --steps); workflows: prelude stepOn(k, a) over CONFIG steps (usage.workflow_steps).
 Inputs: kitlib/bossy/steps.registry.json; the settings layers (_kit.config.layers). Outputs: values only.
 Exit codes: none (library)."""
-import functools, json
+import functools, json, re
 import os.path as osp
 
 
@@ -143,3 +143,59 @@ def off_under(family, **ctx):
 
 def reload():
     _file.cache_clear()
+
+
+# ---- flow: the dev / test sequence rendered from the stage leaves' values (kitbag.py flow --steps, note inject, start_context)
+FLOWS = ('dev', 'test')
+
+
+def _shown(v):
+    """A value as label text; a map grouped by value, a group over 3 keys as its count (one line stays short)."""
+    if isinstance(v, dict):
+        by = {}
+        for k, x in v.items():
+            by.setdefault(str(x), []).append(str(k))
+        return ', '.join(f"{', '.join(ks) if len(ks) <= 3 else len(ks)} {x}" for x, ks in by.items())
+    return 'all' if v is True else ', '.join(map(str, v)) if isinstance(v, list) else str(v)
+
+
+def _fill(label, val):
+    """A label with `{key}` values; a `[...]` part drops when a key in it is empty, off or unset."""
+    def part(m):
+        vals = [val(k) for k in re.findall(r'\{([\w.-]+)\}', m.group(1))]
+        return '' if any(v in OFF or v == [] or v == {} for v in vals) else re.sub(r'\{([\w.-]+)\}', lambda x: _shown(val(x.group(1))), m.group(1))
+    return re.sub(r'\{([\w.-]+)\}', lambda x: _shown(val(x.group(1))), re.sub(r'\[([^\[\]]*)\]', part, label))
+
+
+def flow_line(flow, repos=(), over=None, kit=None):
+    """`FLOW <flow>: a -> b -> ...`: each stage (registry flow / order / label, _flow) labelled by its value through every layer
+    (over: a run's pins or a mode's values win); a label per value ('' drops the stage), or one text shown unless the value is off
+    (a fixed stage has none); a `_drops` value drops the stages it names."""
+    from .config import setting
+    src = kit if registry(kit) else None   # a kit folder without the registry (a test fixture): the code's own
+    reg, over = registry(src), over or {}
+    val = lambda k: over[k] if k in over else step(k, repos=repos, kit=src) if k in reg else setting(k, None, kit)
+    rows = sorted([(e['order'], k, e) for k, e in {**reg, **(_file(src).get('_flow') or {})}.items() if isinstance(e, dict) and e.get('flow') == flow], key=lambda r: r[0])
+    parts, drop = [], set()
+    for _, key, e in rows:
+        lb, v = e['label'], val(key)
+        if key in drop:
+            continue
+        if isinstance(lb, str):
+            text = '' if v is not None and (v in OFF or v == 'none') else lb
+        else:
+            text = lb.get(v if isinstance(v, str) else json.dumps(v), lb.get('*', ''))
+            drop |= set((lb.get('_drops') or {}).get(v) or [])
+            text += lb.get('_more', '') if text else ''
+        if text:
+            parts.append(_fill(text, val))
+    return f'FLOW {flow}: ' + ' -> '.join(parts)
+
+
+def flow_lines(flows=FLOWS, repos=(), over=None, kit=None):
+    """The FLOW line per flow, then `FLOW <flow> repo <r>: ...` for each repo whose byRepo values change it."""
+    out = []
+    for fl in flows:
+        base = flow_line(fl, (), over, kit)
+        out += [base] + [f'FLOW {fl} repo {r}: ' + own.split(': ', 1)[1] for r in repos or () if (own := flow_line(fl, (r,), over, kit)) != base]
+    return out

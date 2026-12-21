@@ -7,8 +7,8 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L17-159 model · L162-378 select · L381-553 hook · L556-865 write · L868-999 tidy · L1002-1303 migrate ·
-  L1306-1421 render"""
+Sections: L17-159 model · L162-400 select · L403-575 hook · L578-887 write · L890-1021 tidy · L1024-1325 migrate ·
+  L1328-1443 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -327,12 +327,27 @@ def bound(roles, phase='', projects=(), kit=None, ws=''):
 
 HOOK_CAP, START_TARGET, STATUS_ROOM = 10000, 9000, 600   # chars: over HOOK_CAP the harness shows a 2 KB preview of a SessionStart context
 AT_START = re.compile(r'<!-- at start: (.*?) -->\n.*?<!-- /at start -->\n?', re.S)   # ROUTER.md text read on demand: its pointer line at start
+FLOW_SKILLS = {'crafty': ('dev',), 'bossy': ('dev', 'test'), 'pokey': ('test',)}   # a role's skill -> the FLOW lines its step 0 prints
+FLOW_MARK = re.compile(r'<!-- flow ([\w,]+) -->')   # ROUTER.md: where start_context puts the FLOW lines (none: after the bound rules)
+
+
+def flow_text(roles, kit=None, over=None, repos=(), flows=None):
+    """The rendered FLOW lines (_kit/steps.py flow_lines) for the roles' skills (a role is a skill or a manifest agent); '' on none or an error."""
+    if flows is None:
+        man = ((jsonio.read_json(osp.join(kit or paths.KIT_DIR, 'kitlib', 'crafty', 'kit.example.json')) or {}).get('_manifest') or {}).get('agents') or {}
+        skills = [r if r in FLOW_SKILLS else ((man.get(r) or {}).get('skill') or '') for r in roles or []]
+        flows = [f for f in ('dev', 'test') if any(f in FLOW_SKILLS.get(s, ()) for s in skills)]
+    try:
+        from .steps import flow_lines
+        return '\n'.join(x for x in flow_lines(flows, repos, over, kit) if not x.endswith(': ')) if flows else ''
+    except Exception as e:   # fail-open: step 0 never breaks on a flow render
+        return f'FLOW: not rendered ({e})'
 
 
 def start_context(router, roles, kit=None, over=None):
-    """The main session's SessionStart context before health's status lines: the roles' bound rules (their only full print), then
-    ROUTER.md with each `at start` block as its pointer line and its when blocks rendered (an error: the raw file); lint START-BUDGET
-    keeps it plus STATUS_ROOM within START_TARGET."""
+    """The main session's SessionStart context before health's status lines: the roles' bound rules (their only full print), the
+    FLOW lines (at a `<!-- flow dev,test -->` mark, else after the rules), then ROUTER.md with each `at start` block as its pointer line
+    and its when blocks rendered (an error: the raw file); lint START-BUDGET keeps it plus STATUS_ROOM within START_TARGET."""
     got = bound(roles, kit=kit) if roles else []
     head = ('## Owner rules bound to your role (notes; they bind)\n' + '\n'.join(got)) if got else ''
     router = AT_START.sub(lambda m: m.group(1) + '\n', router.replace('\r', '').strip())
@@ -341,7 +356,11 @@ def start_context(router, roles, kit=None, over=None):
     except Exception as e:   # fail-open: the whole file
         import sys
         print(f'start context: when blocks: {e}', file=sys.stderr)
-    return '\n\n'.join(x for x in (head, router) if x)
+    mark = FLOW_MARK.search(router)
+    flows = flow_text(roles, kit, over, flows=mark.group(1).split(',') if mark else None) if roles else ''
+    if mark:
+        router, flows = FLOW_MARK.sub(lambda m: flows, router, count=1), ''
+    return '\n\n'.join(x for x in (head, flows, router) if x)
 
 
 def start_held(roles, kit=None, over=None):
@@ -369,8 +388,11 @@ def start_text(roles, phase='', projects=(), kit=None, cap=None, ws='', over=Non
 def inject_start(roles, phase='', projects=(), kit=None, ws='', over=None):
     """The whole step-0 text (`note inject --event start`): the roles' start notes, rules first; START-BUDGET counts it.
     No roles: a session in folder <ws> outside the kit's workspace (its workspace notes and the person's and machine's).
-    The main session's roles: bound rules by id while its start context holds them in full (start_held)."""
-    return start_text(roles, phase, projects, kit, ws=ws, over=over, held=start_held(roles, kit, over))
+    The main session's roles: bound rules by id while its start context holds them in full (start_held), which also holds the FLOW lines;
+    any other role: its FLOW lines first (per repo of <projects> whose byRepo values change them)."""
+    held = start_held(roles, kit, over)
+    flows = '' if held else flow_text(roles, kit, over, projects)
+    return '\n'.join(x for x in (flows, start_text(roles, phase, projects, kit, ws=ws, over=over, held=held)) if x)
 
 
 def protected_cut(roles, phase='', projects=(), kit=None, over=None):

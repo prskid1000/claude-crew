@@ -53,6 +53,8 @@ def test_new_agent(kc):
     k.registry_lint(k.load(kc), lambda code, where, msg: found.append(code))   # lint's TODO-STUB rule in-process (a whole lint run: test_bundle)
     assert osp.isfile(osp.join(kc, 'agents', 'zappy.md')) and manifest(kc)['agents'].get('zappy')
     assert re.search(r'\| R\d+ \| TODO\(new\).*`zappy` agent', text(kc, 'ROUTER.md')) and 'TODO-STUB' in found
+    stub = type('K', (), {'dir': kc, 'files': ['agents/zappy.md'], 'texts': {'agents/zappy.md': text(kc, 'agents/zappy.md')}})()
+    assert not [w for w in k.plugin('note').doc_warns(stub) if w[0] == 'AGENT-BLOCK']   # the stub is the standard's block order
 
 
 def test_rename_agent(kc):
