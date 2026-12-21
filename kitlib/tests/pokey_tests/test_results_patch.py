@@ -251,6 +251,14 @@ def test_prepare_refuses_unknown_target_group(tmp_path, monkeypatch, capsys):
         with pytest.raises(RuntimeError, match='tasks names no task id'):
             list(_prepare(json.dumps({'runFolder': str(tmp_path / 'testy-x'), 'target': 'no-such-group-zz', 'tasks': empty}), False, ''))
     assert not (tmp_path / 'testy-x').exists()
+    from _kit import cli
+    from pokey.lib.finalize import finalize
+    for call, said in ((lambda: prepare(), 'usage: pokey.py prepare -Job'),   # usage errors: exit 2, the text on stderr (testy waits on EXIT=)
+                       (lambda: finalize(run_dir=str(tmp_path / 'nosuch'), code='T1', results='r.json'), r'(?s)works only with -Check.*EXIT=2'),
+                       (lambda: finalize(run_dir=str(tmp_path / 'nosuch'), code='T1', check=True), r'(?s)Cannot find path.*EXIT=2')):
+        with pytest.raises(cli.Stop, match=said) as e:
+            call()
+        assert e.value.code == 2
 
 
 def test_guide_map_ranges_match_headings(tmp_path):
