@@ -225,7 +225,7 @@ def serve(eng, port, used, args):
         return 0
     finally:
         if p.poll() is None:
-            p.kill()
+            proc.kill_tree(p.pid)   # p.kill() left the wrapper's node and browser children running (~270 MB a login)
         if _read_text(tok_f) == tok:
             os.remove(tok_f)
         if osp.exists(cfg):

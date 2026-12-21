@@ -443,37 +443,43 @@ def test_browser_engines(engines):
 
 
 def test_served_browser(engines, monkeypatch):   # a real headless chromium: one server per login port, reused, gone once kill_session drops its .used
-    import socket, time
+    import psutil, socket, time
     from _kit.paths import kit_path
     from pokey.lib import browser, engine_playwright as ep
+    try:
+        exe = ep.pw_type('chromium').executable_path
+    except Exception as e:   # no Playwright for Python: nothing to serve
+        pytest.skip(str(e))
+    if not osp.exists(exe):
+        pytest.skip('python -m playwright install chromium')
     monkeypatch.setenv('KIT_PW_IDLE_MS', '600000')
     with socket.socket() as s:
         s.bind(('127.0.0.1', 0))
         port = s.getsockname()[1]
     d = kit_path('sessions')
     os.makedirs(d, exist_ok=True)
-    tok = osp.join(d, f'pw-{port}.token')
+    tok, held = osp.join(d, f'pw-{port}.token'), []
     try:
         a = ep.pw_served('chromium', {}, {'width': 9, 'height': 9}, [], port, d)
-    except RuntimeError as e:
-        if 'playwright install' in str(e):
-            pytest.skip(str(e))
-        raise
-    for _ in range(20):   # the server writes its token just after the port opens: a client can connect first
-        if osp.exists(tok):
-            break
-        time.sleep(0.25)
-    t1 = open(tok, encoding='utf-8').read()
-    b = ep.pw_served('chromium', {}, {'width': 9, 'height': 9}, [], port, d)
-    same = open(tok, encoding='utf-8').read() == t1
-    for br, _ in (a, b):
-        br.close()
-    browser.kill_session(port)
+        held = [c.pid for c in psutil.net_connections('tcp') if c.laddr and c.laddr.port == port and c.status == 'LISTEN']
+        for _ in range(20):   # the server writes its token just after the port opens: a client can connect first
+            if osp.exists(tok):
+                break
+            time.sleep(0.25)
+        t1 = open(tok, encoding='utf-8').read()
+        monkeypatch.setattr(ep, 'spawn_hidden', lambda *x, **k: pytest.fail('the second call spawned a server'))
+        b = ep.pw_served('chromium', {}, {'width': 9, 'height': 9}, [], port, d)
+        same = open(tok, encoding='utf-8').read() == t1
+        for br, _ in (a, b):
+            br.close()
+    finally:
+        browser.kill_session(port)
     for _ in range(30):   # the server polls its .used every 5 s
-        if not osp.exists(tok):
+        if not osp.exists(tok) and not [x for x in held if psutil.pid_exists(x)]:
             break
         time.sleep(0.5)
     assert re.match(r'^[0-9a-f]{48}$', t1) and same and not osp.exists(tok) and not osp.exists(osp.join(d, f'pw-{port}.used'))
+    assert held and not [x for x in held if psutil.pid_exists(x)]   # the browser server's process tree ends with it
 
 
 # ---- login surfaces (parity.json login): api, app and web share the login pair: a secret:<name> ref, a profile's login + store secret + tenant
