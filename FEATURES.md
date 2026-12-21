@@ -67,7 +67,7 @@ flowchart LR
 - **Work modes:** a named set of switches (above). Off: none; each key stays as set. View: `kitbag.py settings mode show`.
 - **Crew models** (`models.mode`): where agents run. `local` and `mixed` need a local model server (`models.local.*`,
   `crafty.py local`); none answering: local starts are refused. `models.runOn` picks cloud or local per agent in `mixed`.
-  A local step sends its schema as the request's StructuredOutput tool; down, no seat, past its deadline or a reply the schema
+  A local step or agent sends its schema as the request's StructuredOutput tool (none: the cloud runs it); down, no seat, past its deadline or a reply the schema
   cannot take: the same step runs on the cloud, and supervise raises one WATCH while any fell back in the last hour.
 - **Standing rules:** a saved owner answer answers the same question later (`bossy.py decide rules`, `-Revoke <id>`);
   never for deploy, data, prod, customer or `decide.neverAuto` words. File: `rules/standing-rules.local.md` (per person).

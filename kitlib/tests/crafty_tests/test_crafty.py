@@ -908,9 +908,8 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
 
 
 def test_local_run_falls_back_to_the_cloud_on_every_failure(tmp_path, monkeypatch):
-    """local run: server down, seats full, too slow and a reply the schema cannot take each exit 3 FALLBACK (started once the
-    client ran), logged; a full reply passes; supervise raises one WATCH for the failures (seat overflow left out); a job with
-    no schema never starts."""
+    """local run: down, no seat, slow, a reply the schema cannot take: exit 3 FALLBACK, logged; one ackable WATCH (no overflow);
+    no schema: never starts; the probe runs before the RAM check."""
     from _kit import cli
     from _kit.proc import ExeResult
     from crafty.lib import local_model as lm, video
@@ -933,13 +932,38 @@ def test_local_run_falls_back_to_the_cloud_on_every_failure(tmp_path, monkeypatc
     assert run(ExeResult(124, '', '', True))[1].startswith('FALLBACK cloud (started): steppy:ci no answer in 540 s')
     half = run(ExeResult(0, json.dumps({'result': '{"ok": true}'}), ''))
     assert half[0] == 3 and "with ['output']" in half[1] and half[1].startswith('FALLBACK cloud (started)')
+    assert 'no JSON answer (sorry)' in run(ExeResult(0, json.dumps({'result': 'sorry'}), ''))[1]
     assert json.loads(run(ExeResult(0, json.dumps({'structured_output': {'ok': True, 'output': 'done'}}), ''))) == {'ok': True, 'output': 'done'}
-    assert len(logged) == 4
+    seen = {}
+    monkeypatch.setattr(lm, 'kit_cmd', lambda *a, **k: seen.update(a=a) or ExeResult(3, 'QUEUED: seats full after 4 min -> rerun', ''))
+    with pytest.raises(cli.Stop):
+        lm._run_job(jf, '', 0, 'a1')
+    a = list(seen['a'])
+    assert float(a[a.index('-WaitMinutes') + 1]) <= 4 and '-SchemaFile' in a
+    assert len(logged) == 6 and logged[-1].startswith('launcher exit 3: QUEUED')
     monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': w} for w in logged])
     fl = video.local_fallback_flag()
-    assert len(fl) == 1 and fl[0]['level'] == 'WATCH' and '3 runOn step(s)' in fl[0]['what'] and '(broken reply, server down, too slow)' in fl[0]['what']
+    assert len(fl) == 1 and fl[0]['level'] == 'WATCH' and '5 runOn step(s)' in fl[0]['what'] and 'Kinds: broken reply, seat wait, server down, too slow.' in fl[0]['action']
+    from crafty.lib.supervise_report import flag_key
+    monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': logged[0]}])
+    assert flag_key(video.local_fallback_flag()[0]['what']) == flag_key(fl[0]['what'])
     monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': logged[1]}])
-    assert video.local_fallback_flag() == []   # seats full: the cloud by design, no flag
-    with open(jf, 'w', encoding='utf-8') as h:   # a step with no schema never runs free-text on the local model
+    assert video.local_fallback_flag() == []
+    monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': logged[0]}])
+    monkeypatch.setattr(lm, 'local_model_seats', lambda: {'mode': 'mixed', 'max': 1, 'used': 0, 'waiting': 0, 'holders': []})
+    monkeypatch.setattr(video, 'local_ai_state', lambda n: {'leases': [], 'waiting': []})
+    monkeypatch.setattr(video, 'local_ai_file', lambda n: str(tmp_path / f'{n}.json'))
+    assert [x['level'] for x in video.supervise_guard_local_ai() if isinstance(x, dict)] == ['WATCH']
+    with open(jf, 'w', encoding='utf-8') as h:
         h.write(json.dumps({'unit': 'steppy:ci', 'agentType': 'steppy', 'prompt': 'STEP: x'}))
-    assert run(None)[1] == 'FALLBACK cloud: steppy:ci has no schema (a workflow step passes its schema: agent(..., { schema }))'
+    assert run(None)[1].startswith('FALLBACK cloud: steppy:ci has no schema') and len(logged) == 6
+    pf = str(tmp_path / 'p.md')
+    open(pf, 'w').write('x')
+    monkeypatch.setattr(lm, 'resolve_local_model_exe', lambda c, cfg: 'claude.exe')
+    monkeypatch.setattr(lm, 'local_model_served', lambda cfg, tok: {'up': False, 'ids': [], 'error': 'refused'})
+    monkeypatch.setattr(lm, 'local_model_ram', lambda *a: (_ for _ in ()).throw(AssertionError('RAM before the probe')))
+    st = lambda at, sf: lm._start('claude', [], lm.local_model_config(), '', '', False, False, False, pf, sf, at, 'a1', '', -1)
+    with pytest.raises(cli.Stop, match='no local model server'):
+        st('', '')
+    with pytest.raises(cli.Stop, match='without -SchemaFile'):
+        st('revy', '')

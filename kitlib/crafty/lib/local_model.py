@@ -396,20 +396,18 @@ def _run_job(job_file, fnv, deadline_sec, agent):
     rs = resolve_run_on(unit)
     if rs['on'] != 'local':
         fall(f"is cloud ({rs['why']})")
-    if not (isinstance(job.get('schema'), dict) and job['schema']):   # never a free-text local step: --json-schema is the request's StructuredOutput tool
-        fall('has no schema (a workflow step passes its schema: agent(..., { schema }))')
+    if not (isinstance(job.get('schema'), dict) and job['schema']):   # routing, not a failure (onLocal skips these): no log
+        cli.stop(f'FALLBACK cloud: {unit} has no schema (a local step answers through StructuredOutput: agent(..., {{ schema }}))', 3)
     stem = re.sub(r'(?i)\.json$', '', job_file)
-    pf = f'{stem}.prompt.md'
+    pf, sf = f'{stem}.prompt.md', f'{stem}.schema.json'
     with open(pf, 'w', encoding='utf-8', newline='') as h:
         h.write(str(job.get('prompt') or ''))
-    # the child is the crafty entry (its own checks, seat and env)
-    la = ['local', 'claude', '-PromptFile', pf, '-AgentType', str(job.get('agentType') or ''), '-Agent', agent]
-    if job.get('schema'):
-        sf = f'{stem}.schema.json'
-        with open(sf, 'w', encoding='utf-8') as h:
-            h.write(_js(job['schema']) + '\n')
-        la += ['-SchemaFile', sf]
+    with open(sf, 'w', encoding='utf-8') as h:
+        h.write(_js(job['schema']) + '\n')
     dl = deadline_sec if deadline_sec > 0 else 540
+    qw = min(params.num('models.local.queueMinutes'), max(0.0, (dl - 300) / 60))   # param-ok: the seat wait leaves the answer 5 min of the deadline
+    # the child is the crafty entry (its own checks, seat and env)
+    la = ['local', 'claude', '-PromptFile', pf, '-SchemaFile', sf, '-AgentType', str(job.get('agentType') or ''), '-Agent', agent, '-WaitMinutes', str(qw)]
     child = kit_cmd('crafty', *la, timeout=dl)   # the STEP's tool times out at 600 s: past the deadline the client tree is ended
     if child.timed_out:
         fall(f'no answer in {dl} s (client ended)', True)
@@ -485,7 +483,7 @@ def local(client: Literal['claude', 'desktop', 'code', 'status', 'bench', 'resol
             cli.stop('local resolve: -Unit <agent | agent@kind | agentType:step label> (local bench runon lists them)')
         rs = resolve_run_on(unit)
         lib = LIB_DIR.replace('\\', '/')
-        rs['launch'] = (f"python -X utf8 {lib}/crafty.py local claude -AgentType {re.split('[:@]', unit)[0]} -PromptFile <prompt file> [-SchemaFile <schema file>]"
+        rs['launch'] = (f"python -X utf8 {lib}/crafty.py local claude -AgentType {re.split('[:@]', unit)[0]} -PromptFile <prompt file> -SchemaFile <schema file>"
                         + (' (a workflow step: local run -JobFile)' if re.match(r'^\w+:', unit) else '')) if rs['on'] == 'local' else ''
         if json_:
             return _js(rs)
@@ -513,6 +511,8 @@ def _start(client, rest, cfg, tok, model, unsafe, print_, json_, prompt_file, sc
         cli.stop(f'local: -SchemaFile needs -PromptFile and an existing file ({schema_file})')
     if agent_type and not headless:
         cli.stop('local: -AgentType runs a crew agent headless: claude -PromptFile only')
+    if agent_type and not schema_file:   # a crew agent never runs free-text local: the caller runs it on the cloud
+        cli.stop(f'REFUSED local {client}: -AgentType {agent_type} without -SchemaFile (a local agent answers through StructuredOutput)', 1)
     if unsafe and client in ('desktop', 'code'):
         cli.stop(f'local {client}: -Unsafe has no flag there')
     if unsafe and not print_ and (headless or os.environ.get('CLAUDECODE') or os.environ.get('CLAUDE_AGENT') or not sys.stdin.isatty()):
@@ -554,7 +554,7 @@ def _start(client, rest, cfg, tok, model, unsafe, print_, json_, prompt_file, sc
     if sctx:   # budgets follow the served context; board join flags a declared row that differs
         env_map['KIT_LOCAL_CTX'] = str(sctx)
     over = headless and model_mode() == 'mixed' and cfg['overflow'] == 'cloud'
-    wait = wait_minutes if wait_minutes >= 0 else 0.0 if over else params.num('models.local.queueMinutes')
+    wait = 0.0 if over else wait_minutes if wait_minutes >= 0 else params.num('models.local.queueMinutes')   # overflow cloud: never a seat wait
     t0 = time.time()
     seat = use_local_ai('local-model', agent=agent, session=session, wait_minutes=wait, max_=cfg['maxConcurrent'])
     if wait_minutes < 0 and not over:   # the seat wait; at the limit: censored

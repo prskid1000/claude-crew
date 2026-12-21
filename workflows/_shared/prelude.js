@@ -27,9 +27,9 @@ const MODELS = {}, setStr = (o, src) => { for (const [k, v] of Object.entries(sr
 const tierModels = () => { for (const [k, v] of Object.entries(MT)) MODELS[k] = v in TIERS ? TIERS[v] : v }
 const pick = (stage) => (MODELS[stage] ? { model: MODELS[stage] } : {})
 const PM = (stage) => `@${stage}=${MODELS[stage] || ''}`   // plan token
-// models.runOn: a unit runs as one local STEP; refused: the cloud step; started, then failed: it first checks what is done
+// models.runOn: a unit with a schema runs as one local STEP; refused: cloud; started, then failed: cloud checks what is done
 let RUNON = { units: [] }
-const onLocal = async (p, o) => { const u = `${o.agentType}:${String(o.label).split(/[:@~]/)[0].replace(/-retry$/, '')}`; if (!RUNON.units.some((x) => x === u || x === '*')) return
+const onLocal = async (p, o) => { const u = `${o.agentType}:${String(o.label).split(/[:@~]/)[0].replace(/-retry$/, '')}`; if (!o.schema || !RUNON.units.some((x) => x === u || x === '*')) return
  const j = JSON.stringify({ unit: u, agentType: o.agentType, schema: o.schema, prompt: p })
  const r = await agent1(RUNON.step.replace(/\{name\}/g, `${RUN}-${o.label}`.replace(/[^\w.-]/g, '_')).replace('{fnv}', fnv(j)).replace('{job}', () => j), { label: `${o.label}@local`, phase: o.phase, schema: OK_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' }).catch(() => null)
  try { if (r && r.ok) return JSON.parse(r.output) } catch { }

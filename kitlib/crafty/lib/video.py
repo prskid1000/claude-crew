@@ -1,7 +1,7 @@
 """pokey evidence: the video flow passthrough to kitlib/pokey/video.py plus the local STT server lease (port of crafty/lib/video.py).
 Usage: pokey evidence <verb> [args] -> python video.py <verb> [args] · evidence stt <key> [-WaitMinutes 30] [-Agent a] [-Refresh] (JSON)
 Exit codes: 0 ok · 1 problem (video.py's) · 2 usage.
-Sections: L17-160 lease · L163-196 stt · L199-219 verb
+Sections: L17-161 lease · L164-197 stt · L200-220 verb
 """
 import contextlib, json, math, os, os.path as osp, subprocess, sys, time
 
@@ -135,19 +135,20 @@ def supervise_guard_local_ai(auto_fix=False):
     return out
 
 
-_FALL_KINDS = (('no answer in', 'too slow'), ('no JSON answer', 'broken reply'), ('no local model server', 'server down'), (': RAM ', 'RAM short'), ('QUEUED', 'seat wait'))
+_FALL_KINDS = (('no answer in', 'too slow'), ('no JSON answer', 'broken reply'), ('no local model server', 'server down'), (': RAM ', 'RAM short'), ('QUEUED', 'seat wait'),
+               ('is not served', 'model not served'), ('forbidden', 'config'), ('not found', 'config'), ('is cloud', 'config'), ('without -SchemaFile', 'config'))
 
 
 def local_fallback_flag():
-    """One WATCH while runOn steps fell back to the cloud in the last hour (seat overflow is by design: left out); its text
-    names only the kinds (no unit, no count change in the key), so one ack holds it."""
+    """One WATCH while runOn steps fell back to the cloud in the last hour (seat overflow is by design: left out); its `what`
+    holds only a count (flag_key: #), the kinds go in the action, so one ack holds it."""
     from crafty.lib.local_model import run_on_fallbacks
     fb = [str(x.get('why') or '') for x in run_on_fallbacks(1.0) if 'OVERFLOW' not in str(x.get('why') or '')]   # param-ok: the flag says 1 h
     if not fb:
         return []
     kinds = sorted({next((k for s, k in _FALL_KINDS if s in w), 'client error') for w in fb})
-    return [{'level': 'WATCH', 'what': f"local model: {len(fb)} runOn step(s) fell back to the cloud in 1 h ({', '.join(kinds)})",
-             'action': 'The steps still ran, on the cloud. crafty.py local status shows the server and seats: start it or fix models.local.baseUrl; '
+    return [{'level': 'WATCH', 'what': f'local model: {len(fb)} runOn step(s) fell back to the cloud in 1 h',
+             'action': f"Kinds: {', '.join(kinds)}. The steps still ran, on the cloud. crafty.py local status shows the server and seats: start it or fix models.local.baseUrl; "
                        'one unit failing alone: set it cloud (models.runOn).'}]
 
 
