@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L30-460 helpers · L463-1489 json walk · L1492-1530 edits · L1533-2043 commands · L2045-2100 agent id ·
-  L2102-2152 reads · L2154-2801 base tools"""
+Sections: L30-460 helpers · L463-1504 json walk · L1507-1545 edits · L1548-2058 commands · L2060-2115 agent id ·
+  L2117-2167 reads · L2169-2816 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1010,14 +1010,18 @@ def py_script_miss(path, code, raw='', cwd=None, args=()):
     folded = py_argv(code, args) if args else code
     if not re.search(r'sys\.argv\[\s*\d+\s*\]\s*[-+%.\[(]|[+%]\s*sys\.argv', folded):   # still built from argv: no guess
         code = folded
-    if not _PY_SYSPATH.search(code) or re.match(r'(test_.*|.*_test|conftest)\.py$', os.path.basename(path), re.I):
+    if re.match(r'(test_.*|.*_test|conftest)\.py$', os.path.basename(path), re.I):
+        return None   # pytest sets the path
+    if plug := _py_plugin_deny(code):
+        return plug   # fails under any sys.path, a built one too (faults 2026-12-21: kit + '/kitlib/bossy' fell through to _kit)
+    if not _PY_SYSPATH.search(code):
         return None   # no literal sys.path of its own: the runner (PYTHONPATH, -m, pytest) sets it; no guess
     try:
         im = py_import_miss(code, os.path.dirname(os.path.abspath(path)).replace('\\', '/'), raw, what=os.path.basename(path), cwd=cwd)
     except Exception:   # a finder's own error: no guess (a guard crash blocks the call)
         return None
     deny = (im or {}).get('deny') or ''
-    return deny if re.search(r'script-fault (py-import|kit-plugin)\)', deny) else None   # the attr / importlib rules read prose in a whole file: python -c only (faults 2026-12-21: a plugin import fell through to _kit)
+    return deny if 'script-fault py-import)' in deny else None   # the attr / importlib rules read prose in a whole file: python -c only
 
 
 def _py_try_import(code):
@@ -1052,24 +1056,35 @@ def _py_version_miss(code, names, raw, where):
     return ''
 
 
+def _py_import_names(code):
+    """Top names a code imports: import / from statements and importlib.import_module('<literal>'), relative ones dropped."""
+    names = []
+    for m in _PY_IMP.finditer(code):
+        names += [m.group('f')] if m.group('f') else [re.split(r'\s+as\s+', x.strip())[0] for x in m.group('i').split(',')]
+    names += _PY_IMPMOD.findall(code)   # importlib.import_module('<literal>') loads like an import (faults 2026-12-09)
+    return [n for n in dict.fromkeys(names) if n and not n.startswith('.')]
+
+
+def _py_plugin_deny(code):
+    """A kitbag_<x> plugin imported straight -> the deny text ('' none): it fails under any sys.path (no kitbag names, no _kit path)."""
+    plug = next((n for n in _py_import_names(code) if re.match(r'kitbag_\w+$', n)), None)
+    return (f"kit guard: {plug} is a kitbag plugin: it gets kitbag's names (KIT_DIR, load_json, read) only through kitbag: "
+            f"import kitbag; m = kitbag.plugin('{plug[7:]}') (script-fault kit-plugin).") if plug else ''
+
+
 def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
     """A python -c import that cannot load -> {'deny'} naming where the module lives (faults 2026-12-05: No module named, 'bossy' is not
     a package, NameError from a kitbag_<x> plugin imported straight); a guess (non-literal sys.path, an import inside try, cwd unknown) -> None
     (faults 2026-12-10: any except, even round a page wait, skipped the check)."""
     import importlib.machinery
     import sys
-    names = []
-    for m in _PY_IMP.finditer(code):
-        names += [m.group('f')] if m.group('f') else [re.split(r'\s+as\s+', x.strip())[0] for x in m.group('i').split(',')]
-    names += _PY_IMPMOD.findall(code)   # importlib.import_module('<literal>') loads like an import (faults 2026-12-09)
-    names = [n for n in dict.fromkeys(names) if n and not n.startswith('.')]
+    names = _py_import_names(code)
     if (re.search(r'(?<!from )\bimportlib\.util\.', code) and re.search(r'\bimport\s+([\w.]+\s*,\s*)*importlib\b(?!\.)', code)
             and not re.search(r'\bimport\s+([\w.]+(\s+as\s+\w+)?\s*,\s*)*importlib\.util\b|\bfrom\s+importlib(\.util)?\s+import\b', code)):
         return {'deny': 'kit guard: import importlib does not load importlib.util (AttributeError): import importlib.util (script-fault py-attr).'}
-    plug = next((n for n in names if re.match(r'kitbag_\w+$', n)), None)
+    plug = _py_plugin_deny(code)
     if plug:
-        return {'deny': f"kit guard: {plug} is a kitbag plugin: it gets kitbag's names (KIT_DIR, load_json, read) only through kitbag: "
-                        f"import kitbag; m = kitbag.plugin('{plug[7:]}') (script-fault kit-plugin)."}
+        return {'deny': plug}
     specs = [m.group('f') for m in _PY_SPECFILE.finditer(code)] if 'exec_module(' in code else []
     scan = _PY_IMPMOD.sub('', code)
     if (not dir_ or not names or _py_try_import(code) or re.search(r'importlib\.|import_module|__import__|runpy|os\.chdir|\bsite\.|\bfrom\s+sys\s+import\b|\bimport\s+sys\s+as\b', _PY_SPECLOAD.sub('', scan) if specs else scan)

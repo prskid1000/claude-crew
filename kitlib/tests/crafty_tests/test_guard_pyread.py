@@ -422,7 +422,9 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
         assert ('kitlib' in (gs.check_script_faults({'raw': av_cmd, 'rw': av_cmd, 'hook': {'tool_name': 'Bash', 'cwd': d}}) or '')) == want
         rel_cmd = f'cd {tmp_path.as_posix()} && python -X utf8 work/qa-runs/T1/s5.py {(tmp_path / "skills").as_posix()}'   # a relative script path (Windows join: \)
         assert ('kitlib' in (gs.check_script_faults({'raw': rel_cmd, 'rw': rel_cmd, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}}) or '')) == want
-    assert "kitbag.plugin('settings')" in gs.py_script_miss(str(wk / 'p.py'), "import sys\nk, o = sys.argv[1], sys.argv[2]\nsys.path.insert(0, k + '/kitlib/bossy')\nimport kitbag_settings as s")
+    for plug_code in ("import sys\nk, o = sys.argv[1], sys.argv[2]\nsys.path.insert(0, k + '/kitlib/bossy')\nimport kitbag_settings as s",
+                      "import sys\nsys.path.insert(0, 'D:/k/kitlib/bossy')\nimport kitbag_settings"):   # a built and a literal sys.path
+        assert "kitbag.plugin('settings')" in (gs.py_script_miss(str(wk / 'p.py'), plug_code) or '')
     assert gs.py_script_miss(str(wk / 'b.py'), 'from bossy.lib import kit_admin') is None   # no sys.path of its own: the runner sets it
     assert gs.py_script_miss(str(wk / 'test_d.py'), code) is None   # pytest puts the rootdir on the path
     ls_cmd = 'ls -d q q/*Codebase* 2>&1'
