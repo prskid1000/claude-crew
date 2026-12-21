@@ -317,7 +317,7 @@ SERVER_ERR = re.compile(r'(?i)ECONNREFUSED|ECONNRESET|ETIMEDOUT|socket hang up|f
 
 def server_failed(out, err):
     """A failed claude -p run whose cause is the server (transport error on stderr, or the result line's API error: no status
-    or 5xx), never the model's reply text."""
+    or 5xx, from api_error_status or the error body), never the model's reply or a malformed tool call the server rejected."""
     if SERVER_ERR.search(err or ''):
         return True
     for ln in str(out or '').splitlines():
@@ -328,7 +328,7 @@ def server_failed(out, err):
                 continue   # the model's malformed output, answered by a live server
             m = re.search(r'API Error: (\d{3})|"status":\s*(\d{3})|"code":\s*(\d{3})', r)
             st = o.get('api_error_status') or next((g for g in (m.groups() if m else ()) if g), None)
-            if r.startswith('API Error: Connection') or (st is not None and int(st) >= 500):
+            if st is None or int(st) >= 500:
                 return True
     return False
 
