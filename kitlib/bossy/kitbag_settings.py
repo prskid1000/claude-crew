@@ -1218,7 +1218,7 @@ def _learned_now(key, dflt, st, learn_on=True):
     return dflt, 'default'
 
 
-def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
+def rows(group=None, changed=False, kind=None, repos=()):
     """[{key, value, default, source, layer, layers, class, owner, group, audience, kind, state, control, target, locked, secret, doc, ...}]."""
     fr, cat, reg = facet_rules(), catalog(), steps_registry()
     ly = config_layers(KIT_DIR)
@@ -1226,7 +1226,7 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
     locks = lyd['org'].get('_locks') or {}
     last = last_changes()
     week = changed_since(7, last)
-    dead, dup = candidates() if dead_check else (set(), {})
+    dead, dup = candidates()   # its code scan also feeds collecting and the learn text: always needed
     pall = load_json(live_path('param-state'))[0] or {}
     pst, learn_on = pall.get('byKey') or {}, str(cfg_at(eff, 'params.learning') or 'on') == 'on'
     # learning: collecting = a learned key no code observes yet, or no context with enough observations
@@ -1632,7 +1632,7 @@ def _save_edits_state(keys, seen, key=None):
         cur = _edits_state()
         key = str(cur.get('key') or '') if len(str(cur.get('key') or '')) >= 64 else key
         with open(p + '.tmp', 'w', encoding='utf-8') as fh:
-            json.dump({'key': key, 'keys': {**(cur.get('keys') or {}), **keys}, 'ids': {**_spent(cur), **seen}}, fh, ensure_ascii=False)
+            json.dump({'key': key, 'keys': {**(cur.get('keys') or {}), **keys}, 'ids': _spent({'ids': {**_spent(cur), **seen}})}, fh, ensure_ascii=False)
         os.replace(p + '.tmp', p)
     return key
 
@@ -1688,7 +1688,7 @@ def dash_payload(now=None):
         row = {'k': r['key'], 'v': r['value'], 'd': r['default'], **{k: v for k, v in (
             ('ly', r['layer']), ('lys', r['layers']), ('c', r['class']), ('a', r['audience']), ('kd', r['kind']), ('s', r['state']), ('ct', r['control']),
             ('b', r['base']), ('m', r['modes']), ('mn', r['min']), ('mx', r['max']), ('u', r['unit']), ('lk', r['locked']), ('t', r['target']),
-            ('doc', (r['doc'] or '')[:200]), ('ds', r['desc']), ('lr', r['learn']), ('rule', '' if str(r['learn']).startswith('Fixed') else r['learn']), ('lt', (r['last'] or {}).get('at')), ('bh', 1 if r['board'] == 'hidden' else None)) if v not in (None, '', [])}}
+            ('doc', (r['doc'] or '')[:200]), ('ds', r['desc']), ('lr', r['learn']), ('rule', None if str(r['learn']).startswith('Fixed') else 1), ('lt', (r['last'] or {}).get('at')), ('bh', 1 if r['board'] == 'hidden' else None)) if v not in (None, '', [])}}
         rs.append(row)
         if r['base'] == 'map' and not r['secret']:   # owner 2026-12-02: a map = a header row (its entry count) + one editable row per entry
             ents = map_rows(row, ly, last, r['desc_entry'])
@@ -1784,7 +1784,7 @@ def cmd_settings(argv):
                 print(f'--where {w}: a facet of {", ".join(FACETS)}', file=sys.stderr)
                 return 2
             want[f] = want.get(f, []) + v.split(',')
-        rs = [r for r in rows(opt('--group'), '--changed' in rest, opt('--kind'), repos, dead_check=any(f == 'state' for f in want)) if match(r, want)]
+        rs = [r for r in rows(opt('--group'), '--changed' in rest, opt('--kind'), repos) if match(r, want)]
         if '--json' in rest:
             print(json.dumps(rs, ensure_ascii=False, default=str))
         else:

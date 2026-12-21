@@ -67,6 +67,7 @@ def test_events_stream_sends_live_on_section_write(sv, monkeypatch):
     (sv.rd / 'supervise-data').mkdir()
     monkeypatch.setitem(sv._EV, 'ver', None)
     srv = sv.make_server(port=0)
+    assert sv.stale(srv) == '' and srv.code >= sv.code_mtime()   # a module imported later, older than the start: no restart loop
     threading.Thread(target=sv.serve, args=(srv,), kwargs={'state': False, 'collect': False, 'tick': 5.0}, daemon=True).start()
     c = http.client.HTTPConnection('127.0.0.1', srv.server_port, timeout=10)
     try:
@@ -172,6 +173,10 @@ def test_settings_post_checks_signing_expiry_and_replay(kit_env, tmp_path, monke
     assert st.apply_post(doc)[0] == 200
     st._save_edits_state({}, {f'x{i}': exp for i in range(250)})   # many later saves: a spent id stays until its token expires
     assert st.apply_post(doc) == (403, {'error': 'replayed: this file id was applied already'})
+    (tmp_path / 'settings-edits.json').write_text(json.dumps({'key': key, 'ids': ['e1']}), encoding='utf-8')   # the old list format
+    assert st.apply_post(doc)[0] == 403
+    st._save_edits_state({}, {'old': int(time.time()) - 1})
+    assert 'old' not in st._edits_state()['ids'] and 'e1' in st._edits_state()['ids']   # an expired id goes, a live one stays
 
 
 def test_dash_live_keeps_board_keys_and_the_usage_window(monkeypatch):

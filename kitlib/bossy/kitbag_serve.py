@@ -20,7 +20,7 @@ page open or not; the Runs section while a page is open). No request log; files 
 port, started, key} (key: stop only), its lock file (once), dash-server.err (a failed start; supervise_resources.py start_dash_server
 reads it) and dash-sweep.err (a failed sweep's stderr tail).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L28-103 core · L106-239 routes · L242-419 events · L422-682 lifecycle
+Sections: L28-103 core · L106-239 routes · L242-419 events · L422-683 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -494,7 +494,8 @@ def make_server(port=None):
                 self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             super().server_bind()
     srv = Excl(('127.0.0.1', port_param() if port is None else int(port)), _handler())
-    srv.daemon_threads, srv.fixed, srv.code, srv.restart, srv.key = True, port is None, code_mtime(), '', secrets.token_hex(16)
+    # code: the start time too, so a module imported later but older than the start never restarts it
+    srv.daemon_threads, srv.fixed, srv.code, srv.restart, srv.key = True, port is None, max(code_mtime(), time.time()), '', secrets.token_hex(16)
     return srv
 
 

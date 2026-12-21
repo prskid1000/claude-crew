@@ -46,7 +46,7 @@ function open(tr){if(tr.classList.contains('ed'))return;var r=R[tr.dataset.k];if
  var lay=LY.map(function(l){return '<option'+(l===r.t?' selected':'')+(l==='org'&&X.org?' disabled':'')+'>'+l+'</option>'}).join('');
  tr.insertAdjacentHTML('afterend','<tr class="sedr'+(tr.classList.contains('c7')?' c7':'')+'"><td colspan='+tr.cells.length+'><div class=sed><span class=sc>'+ctl(r,cur(r))+'</span><span class=sbt><button type=button class="tgk spr" data-sa=save>Save</button><button type=button class=tgk data-sa=cancel>Cancel</button>'+
   (LY.indexOf(r.ly)>=0?'<button type=button class=tgk data-sa=reset title="remove it from '+E(r.ly)+'">Reset to default</button>':'')+'<label class=su>save to <select class=sf data-sa=level aria-label="level"'+(X.org?' title="org: '+E(X.org)+'"':'')+'>'+lay+'</select></label></span><span class=serr role=alert></span>'+
-  '<span class=su>default '+E(fv(r.d))+(r.rule?' · '+E(r.rule):'')+(tr.dataset.ln?' · '+E(tr.dataset.ln):'')+'</span></div></td></tr>');
+  '<span class=su>default '+E(fv(r.d))+(tr.dataset.ln?' · '+E(tr.dataset.ln):'')+'</span></div></td></tr>');
  var f=tr.nextElementSibling.querySelector('input,select,textarea,button');if(f)f.focus()}
 async function send(tr,edits){var x=tr.nextElementSibling,er=x.querySelector('.serr'),res;er.textContent='';x.querySelectorAll('button').forEach(function(b){b.disabled=true});
  try{res=await core.save(edits)}catch(e){er.textContent='not saved: '+((e&&e.message)||e);x.querySelectorAll('button').forEach(function(b){b.disabled=false});return}
