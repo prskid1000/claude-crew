@@ -1,6 +1,6 @@
 # Setup: from cloned repos to a working kit
-Sections: L8-16 Basics · L18-29 Steps · L31-51 Interview · L53-71 Summary · L73-123 Setup groups · L125-152 Layers ·
-  L154-166 Wiring · L168-188 Presets · L190-205 Services inventory · L207-222 Org layer · L224-228 Backup and restore of layer 0
+Sections: L8-16 Basics · L18-30 Steps · L32-52 Interview · L54-72 Summary · L74-124 Setup groups · L126-153 Layers ·
+  L155-167 Wiring · L169-189 Presets · L191-208 Services inventory · L210-225 Org layer · L227-231 Backup and restore of layer 0
 
 Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, each with its fix; it never
 installs or logs in) and the way of working ("Interview"). Every check id in "Layers (checks)" has a test.
@@ -19,8 +19,9 @@ installs or logs in) and the way of working ("Interview"). Every check id in "La
 1. Install git, Python 3.8+ and Claude Code (layer 1); clone the kit: `git clone <kit repo> <workspace>/.claude`.
 2. A new org: `bossy.py setup -WriteLocal`, fill `kit.local.json` (repos, git host, tracker), create the org repo ("Org
    layer"). Joining one: get the owner's `kit.local.json` or an encrypted backup ("Backup and restore of layer 0"; never a
-   login file), then `python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Onboard -Template <file> [-Preset machine16|24|32|64]
-   [-Root <repos dir>]` = `-WriteLocal` + `-FromTemplate -Apply` (org config kept, paths and counts for this machine,
+   login file), then:
+   `python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Onboard -Template <file> [-Preset machine16|24|32|64] [-Root <repos dir>]`
+   = `-WriteLocal` + `-FromTemplate -Apply` (org config kept, paths and counts for this machine,
    owner-only items dropped and listed, secrets blanked, a login stub with names only) + `-Check`.
 3. By hand: `<host CLI> auth login`, `skills/pokey/targets.local.json`, `npm ci --prefix kitlib/pokey`, the repo clones, a UAC
    click if the container engine is stopped, `setup -Services -Apply`, the tenant restore (`skills/envy/SKILL.md`).
@@ -159,15 +160,15 @@ builds, context handoffs); change them only in a kit worktree.
 |---|---|
 | SessionStart | `bossy.py health`, `practice_capture.py notice`; async: `bossy.py cleanup -IfDue -Quiet`, `bossy.py health -Fetch` |
 | UserPromptSubmit | async `practice_capture.py hook` |
-| PreToolUse | `guard_client.py` (Bash, PowerShell, Edit, Write, Read, Glob, Monitor, SQL); `bossy.py guard-sendmessage` (SendMessage) |
-| PostToolUse | `lint_changed.py` (Edit, Write), `ctx_hook.py` (every tool) |
+| PreToolUse | `guard_client.py` (Bash, PowerShell, Edit, Write, MultiEdit, NotebookEdit, Read, Glob, Monitor, SQL MCP tools); `bossy.py guard-sendmessage` (SendMessage) |
+| PostToolUse | `lint_changed.py` (Edit, Write, MultiEdit), `ctx_hook.py` (every tool) |
 
 The guard client hands each call to a warm `guard_server.py`; env flags `KIT_GUARD_BYPASS`, `KIT_GUARD_WARM`: FEATURES.md
 "Switches outside the settings catalog". Plugin jdtls-lsp stays off (owner 2026-12-01: ~11 GB/week).
 
 ## Presets
-`setup -Size` (`kit.example.json` `setup.presets`) reads RAM, cores, GPU and free disk, picks the preset (RAM < 20 / 28 / 48
-GB: machine16 / 24 / 32, else 64) and prints current vs recommended; `-Apply` writes `kit.local.json` (backup beside it),
+`setup -Size` (`lib/setup_check.py` PRESETS, with `laneShare` and `phoneShare`; overrides: `setup.presets`) reads RAM,
+cores, GPU and free disk, picks the preset (RAM < 20 / 28 / 48 GB: machine16 / 24 / 32, else 64) and prints current vs recommended; `-Apply` writes `kit.local.json` (backup beside it),
 only raising counts while runs are live. A hand override stays and shows as a difference on the next `-Size` (kit-tuned keys
 stay off the dashboard until changed: `kitbag.py settings explain <key>`). Lanes are also capped by RAM: `laneShare` x
 (RAM - `gate.keepFreeGB`) / laned envs / the env's `services[].ramGB` sum.
@@ -176,7 +177,7 @@ stay off the dashboard until changed: `kitbag.py settings explain <key>`). Lanes
 |---|---|---|---|---|---|
 | `pool.size` / `pool.warm` | 3 / 1 | 5 / 1 | 7 / 2 | 10 / 2 | disk, not RAM: under 100 GB free, 3 / 1; kit-tuned: `kitbag.py settings explain pool.size` |
 | `localEnv.envs.*.lanes.max` | 1 | 2 (RAM cap) | 2 | 3 | each service's measured `services[].ramGB` |
-| phone lanes (`swarm.config.json`) | 0 (1 only with no lane up) | 1 | 2 | 3 | `devices.phoneGB` per emulator x `phoneShare` |
+| phone lanes (`swarm.config.json`) | 0 (1 only with no lane up) | 1 | 2 | 3 | the preset's count, capped at `phoneShare` x free RAM / `devices.phoneGB` per emulator |
 | `qa.lanes.web / api .parallel` | 1 / 2 | 2 / 3 | 3 / 4 | 5 / 5 | RAM per seat; kit-tuned: `kitbag.py settings explain qa.seatGB` |
 | `gate.keepFreeGB` | 6 | 7 | 8 | 10 | 15% of RAM, min 6: builds queue instead of swapping |
 | `models.mode`, `models.runOn.*` | cloud | cloud | cloud | unchanged | a local model needs `models.local.needGB` free beside lanes |
@@ -191,7 +192,8 @@ the dashboard server; live -> `kitbag.py serve ensure`.
 Wanted: each `localEnv.envs.*.services[]` entry named like MySQL / MariaDB, Elasticsearch / OpenSearch, Redis, a queue or a
 mail sandbox, with its port, version and `ramGB`. Found: listening ports and their process, running Windows services,
 `docker ps`, WSL distros, versions read on each wanted port without credentials (MySQL / MariaDB greeting packet, the
-search root endpoint, Redis `INFO server`). A service is classed by its name, else by the program its `start` runs. Decision per service:
+search root endpoint, Redis `INFO server`). A service is classed by its name, else by the program its `start` runs.
+
 | Decision | When | Effect |
 |---|---|---|
 | reuse | a service of that kind runs and its version fits | `-Apply` sets that port (a container's published one) in the lane's `services[].port`; nothing of yours is changed |
@@ -199,6 +201,7 @@ search root endpoint, Redis `INFO server`). A service is classed by its name, el
 | running | an instance of that kind already listens on the port | used as is |
 | docker | none found, or a version the lane cannot use | the kit's own container on its port |
 | conflict | the port belongs to another program | the next free port (not another lane's, not a kind's default) goes into `services[].port` on `-Apply` |
+
 Your services are never stopped, reconfigured or deleted; a lane writes only its own new schema. Low RAM: reuse beats a
 container. `-Apply` records the decisions in `.state/setup-services.json`, writes the chosen ports (a MySQL service: `db.host`
 / `db.port`) into `kit.local.json` (backup `.bak`), then runs `envy.py doctor` on those lanes: a port FAIL puts the old file

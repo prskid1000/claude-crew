@@ -21,8 +21,8 @@ Every kit switch, behaviour and adapter choice, by area. The interview (SETUP.md
 - **Class:** a = free; b = off needs `--decision <id>`; c = fixed. **Owner**: learned, derived, fixed (`--decision`),
   setup. `holdMerge`, `deploy.*`: org only; a looser personal merge, LOOP, precommit: `--decision`.
 - **Work modes** set several switches at once: `kitbag.py settings mode use <mode>`; built-ins `autonomous` (default),
-  `tdd`, `bdd`, `spec-driven`, `code-review`, `qa-gated` + "Modes"; one active (`settings mode show`), each listed by
-  `settings mode list`; with no mode each key stays as set.
+  `tdd`, `bdd`, `spec-driven`, `code-review`, `qa-gated` + "Modes"; one active (`settings mode list` marks it;
+  `settings mode show <name>` lists its keys); with no mode each key stays as set.
 
 ## Map
 ```mermaid
@@ -83,7 +83,7 @@ Who may start a deploy: `skills/opsy/references/deploys.md`; `opsy` runs it.
 
 ## Guard
 `guard_client.py` (PreToolUse; hooks: SETUP.md "Wiring") checks every Bash, PowerShell, Edit, Write, Read, Glob, Monitor
-and SQL call; `steps.guard.<rule>` turns one rule off.
+and SQL call; `steps.guard.<rule>` turns one rule off (secrets, deployed-env, large-writes: fixed).
 - **Base tools** (`guard.baseTools.<class>`): a shell command doing a base tool's job is denied (`on`), noted (`warn`) or
   passed (`off`). Classes: read, write, edit, inline, grep, glob, lsp, monitor, kill, agent, sql, websearch,
   webfetch, notebook, timeout, chain, bigout, bigdiff. Default `on` (lsp, bigdiff `warn`; grep and glob `off` in the desktop Code tab, which
