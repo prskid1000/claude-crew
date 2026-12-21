@@ -224,6 +224,13 @@ def test_show_lists_one_decision(kit_env, monkeypatch, capsys):
     assert decide.decide('show', id_='dec-b', json_=True) == 0
     assert [o['id'] for o in json.loads(capsys.readouterr().out)] == ['dec-b']
     assert decide.decide('show', id_='dec-zz') == 1 and 'no decision dec-zz' in capsys.readouterr().out
+    rows = [{'id': f'dec-{i}', 'status': 'answered', 'run': 'r1' if i == 0 else 'r2'} for i in range(decide.LIST_MAX + 2)] + [{'id': 'dec-p', 'status': 'pending'}]
+    monkeypatch.setattr(decide, '_all', lambda d: rows)
+    assert decide.decide('list', run='r1', json_=True) == 0 and [o['id'] for o in json.loads(capsys.readouterr().out)] == ['dec-0']   # -Run narrows
+    monkeypatch.setattr(decide.decisions, 'decision_list', lambda al, style: [o['id'] for o in al])
+    assert decide.decide('list') == 0
+    out = capsys.readouterr().out
+    assert 'dec-1\n' not in out and 'dec-2\n' in out and 'dec-p' in out and '+2 older answered' in out   # the log: newest answered + every pending
 
 
 def test_answer_on_an_env_fix_record_is_refused(kit_env, monkeypatch, capsys):

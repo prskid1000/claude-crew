@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-53 helpers · L56-123 refs · L126-1039 track · L1042-1086 rebuild · L1089-1103 verb"""
+Sections: L16-54 helpers · L57-124 refs · L127-1040 track · L1043-1087 rebuild · L1090-1104 verb"""
 import contextlib, datetime, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -22,8 +22,9 @@ def proj_path(repo):
     return f'{g}/{repo}' if g else None
 
 
-def find_task_mrs(task, repos=None):
-    """Find open or merged MRs whose title or source branch contains the tagged task id (`-> ['repo!n', ..]`)."""
+def find_task_mrs(task, repos=None, recent=False):
+    """Find open or merged MRs whose title or source branch contains the tagged task id (`-> ['repo!n', ..]`);
+    recent: only the repo's newest 100 (one memoised list for every task: a rediscovery finds new MRs there, no search per task)."""
     c = config.conf()
     tagged = f'{c.tracker_tag}{task}'
     rx = re.compile(f'(?i){re.escape(tagged)}(?![A-Za-z0-9])')
@@ -32,8 +33,8 @@ def find_task_mrs(task, repos=None):
         pp = proj_path(r)
         if not pp:
             continue
-        rows = list(host.invoke('mr.list', {'repo': pp, 'search': tagged, 'searchIn': 'title', 'state': 'all', 'per_page': 50}) or [])
-        rows += [m for m in host.invoke('mr.list', {'repo': pp, 'state': 'all', 'per_page': 100}) or [] if m and rx.search(str(m.get('source_branch') or ''))]
+        rows = [] if recent else list(host.invoke('mr.list', {'repo': pp, 'search': tagged, 'searchIn': 'title', 'state': 'all', 'per_page': 50}) or [])
+        rows += [m for m in host.invoke('mr.list', {'repo': pp, 'state': 'all', 'per_page': 100}) or [] if m and rx.search(f"{m.get('source_branch') or ''} {m.get('title') or ''}")]
         out += [f"{r}!{m['iid']}" for m in rows if m and m.get('iid') and m.get('state') != 'closed']
     return list(dict.fromkeys(out))
 
@@ -833,7 +834,7 @@ class _Track:
             if not config.conf().tracker_repos and not o['mrs'] and not quiet:
                 self.say(f'CONFIG {tk}: -Discover needs "trackerRepos" in kit.local.json (or register MRs: bossy.py track add -Task {tk} -Mrs <repo>!<iid>)')
             if not o['mrs'] or not o.get('discoveredAt') or _mins(o['discoveredAt']) >= 30:
-                found = [r for r in find_task_mrs(tk) if r not in o['mrs']]
+                found = [r for r in find_task_mrs(tk, recent=bool(o.get('discoveredAt'))) if r not in o['mrs']]   # API budget: one search per task, then the shared newest list
                 if found and tracker.status_is(self.task_status(tk), 'failedTesting'):
                     o['routedMrs'] = _uniq(list(o.get('routedMrs') or []) + found)
                 o['mrs'] = _uniq(o['mrs'] + found)

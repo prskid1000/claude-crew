@@ -30,7 +30,8 @@ Non-negotiables:
 
 **Steps:**
 1. Read the given context (task text, testing doc, question, env / app type): it says what to look for. Inline task
-   description images: `crafty.py tracker images <task>` saves them to its evidence folder (a refused one says why).
+   description images: `crafty.py tracker images <task>`, comment files: `tracker files <task> -Save` (evidence folder;
+   a refused one says why).
 2. `pokey.py evidence index <link> -Agent <id>`; header `screen text: <n> frames (vidy ...)` and no unread keyframes ->
    already read: go to 5.
 3. `pokey.py evidence frames <key>`: unread keyframes in batches, segments, the cap. More than one segment -> spawn one `vidy`

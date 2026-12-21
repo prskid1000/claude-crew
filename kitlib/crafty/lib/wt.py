@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-125 deps · L128-540 verb · L543-667 remove
+Sections: L25-82 helpers · L85-125 deps · L128-563 verb · L566-690 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -232,8 +232,8 @@ def _sync(o):
         if git(d, '-c', 'core.editor=true', 'rebase', '--continue').code:
             _err(f'REBASE CONFLICT (next commit). {hlp}')
         print(f"resumed rebase finished on {_out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))}")
-    if _out(git(d, 'status', '--porcelain', '--untracked-files=no')):
-        raise WtError(f"uncommitted changes in {d}: crafty.py wt commit -Dir {d} -Message 'wip: <what>' (WIP is fine; never git stash), then wt sync again")
+        _carry_back(d)
+    dirty = bool(_out(git(d, 'status', '--porcelain', '--untracked-files=no')))
     g(d, 'fetch', '-q', 'origin', t)
     head0 = g(d, 'rev-parse', 'HEAD').strip()
     if o.mrs:
@@ -244,6 +244,13 @@ def _sync(o):
     n = _out(git(d, 'rev-list', '--count', f'origin/{t}..HEAD'))   # a wrong target or a branch cut from another line replays thousands of commits
     if n.isdigit() and int(n) > SYNC_MAX_COMMITS:
         raise WtError(f'wt sync refused: {n} commits of {d} are not on origin/{t} (max {SYNC_MAX_COMMITS}): check the target (git -C {d} log --oneline origin/{t}..HEAD), fix it with wt lease -Target, or git rebase it by hand')
+    if dirty:   # uncommitted edits ride along as a patch, never git stash: a WIP commit lint refuses no longer deadlocks the sync (kitty-retro-32)
+        git(d, 'add', '-u')
+        why, pf = P.save_wip_patch(d, _out(git(d, 'branch', '--show-current')) or 'detached', 'wt sync')
+        if why:
+            raise WtError(f"uncommitted changes in {d} ({why}): crafty.py wt commit -Dir {d} -Message 'wip: <what>' (WIP is fine; never git stash), then wt sync again")
+        set_meta(d, 'carry', pf)
+        print(f'uncommitted edits saved to {pf} for the rebase')
     r = git(d, 'rebase', f'origin/{t}')
     _echo(r)
     why = P.sync_generated(d, t, head0, o.mrs or '') if r.code else ''   # '' (no regenerate) is still a conflict
@@ -252,9 +259,25 @@ def _sync(o):
     elif r.code:
         if why:
             print(why)
-        print(f'REBASE CONFLICT. {hlp}')
+        print(f'REBASE CONFLICT. {hlp}' + (' Your uncommitted edits come back after it.' if dirty else ''))
         return 1
     print(f'rebased onto origin/{t}')
+    return _carry_back(d)
+
+
+def _carry_back(d):
+    """Re-apply the edits wt sync saved before its rebase (claude-carry); a clash leaves conflict markers and keeps the patch."""
+    pf = ''.join(meta(d, 'carry')).strip()
+    if not pf:
+        return None
+    os.remove(osp.join(git_dir(d), 'claude-carry'))
+    r = git(d, 'apply', '--index', '--3way', pf)
+    if r.code:
+        print(f"CARRY CONFLICT: your uncommitted edits clash with origin: fix the marked files, git add them (patch kept: {pf}). {' '.join((r.err or r.out or '').split())[:300]}")
+        return 1
+    os.remove(pf)
+    print('uncommitted edits restored (staged)')
+    return None
 
 
 def _push(o):

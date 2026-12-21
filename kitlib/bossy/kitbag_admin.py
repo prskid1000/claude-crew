@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23-59 helpers · L61-170 setup · L172-453 config · L455-662 recover · L665-714 release · L716-826 cost · L828-913 scan ·
-  L915-1206 faults · L1208-1327 popups · L1329-1362 characters · L1364-1514 tools · L1516-1611 org layer
+  L915-1207 faults · L1209-1328 popups · L1330-1363 characters · L1365-1515 tools · L1517-1612 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -919,7 +919,7 @@ FAULT_KIT = r'\b(crafty|bossy|pokey|envy|phoney|reversy|devtools|kitbag\w*|brows
 FAULT_DATA = r"^(KeyError: |json\.decoder\.JSONDecodeError: Expecting value|IndexError: list index out of range|TypeError: ('\w+' object is not subscriptable|(string|list) indices must be integers)|AttributeError: '(str|list|dict|NoneType|int|float|bool)' object has no attribute )"   # a value of another shape than the code assumed
 FAULT_OWN_PY = r'\bpy(thon[\d.]*)?(\.exe)?\s+(?:-X\s+\S+\s+|-I\s+)*(?!-)(?!\S*\b(crafty|bossy|pokey|envy|phoney|reversy|devtools|kitbag\w*|browser|video|kit_tests)\.py)\S+\.py\b'   # the caller's own script file
 FAULT_OWN_PY += r'|\b(?P<pyv>\w+)=(?!\S*\b(crafty|bossy|pokey|envy|phoney|reversy|devtools|kitbag\w*|browser|video|kit_tests)\.py)\S+\.py\b[\s\S]*\bpy(thon[\d.]*)?(\.exe)?\s+(-X\s+\S+\s+)?"?\$\{?(?P=pyv)\b'   # S=<own>.py; python $S (faults 2026-12-10)
-FAULT_LIVE = r'sys\.stdin|\bfrom\s+(?!(' + '|'.join(sorted(sys.stdlib_module_names)) + r'|kitbag\w*)\s)\w+\s+import\s+\*|\|\s*py(thon[\d.]*)?(\.exe)?\s|\bpokey\.py\s+api\b[^\n]*\s-Save\s+(?P<sv>[\w.-]+)[^\n]*?[;&|]\s*[^\n]*\s-c\s[^\n]*\b(?P=sv)\.json\b|' +FAULT_OWN_PY   # piped JSON, a -Save file the same call writes, or the caller's own script file
+FAULT_LIVE = r'sys\.stdin|\bfrom\s+(?!(' + '|'.join(sorted(sys.stdlib_module_names)) + r'|kitbag\w*)\s)\w+\s+import\s+\*|\bimport\s+(?:\w+\s*,\s*)*(?P<hm>(?!(?:' + '|'.join(sorted(sys.stdlib_module_names)) + r'|kitbag\w*)\b)\w+)\b[\s\S]*\b(?P=hm)\.\w+\(|\|\s*py(thon[\d.]*)?(\.exe)?\s|\bpokey\.py\s+api\b[^\n]*\s-Save\s+(?P<sv>[\w.-]+)[^\n]*?[;&|]\s*[^\n]*\s-c\s[^\n]*\b(?P=sv)\.json\b|' +FAULT_OWN_PY   # piped JSON, an own helper's call (import h; h.call), a -Save file the same call writes, or the caller's own script file
 FAULT_SHAPE = FAULT_GUARD + ('python -c json.load(open(<one literal file, sys.argv[n] naming one, the one file a literal glob finds, or sorted(glob)[-1]>)): its reads run on the real file first ([k], [n], .get, .items, for loops, comprehensions, the if tests '
                              'the data decides); the first one Python would refuse (a key one item lacks, .get on a string, a loop over null) is denied with the line and '
                              'the value\'s shape; files up to 4 MB are walked; a key the file lacks at any depth or a second document: noted; '
@@ -927,7 +927,7 @@ FAULT_SHAPE = FAULT_GUARD + ('python -c json.load(open(<one literal file, sys.ar
                              'the file an earlier pokey.py api -Save step of the same call writes: walked on its layout {meta, request, response}; '
                              'f = \'<file>\' set once then open(f), for f in [\'a.json\', \'b.json\']: open(f) one file at a time, a text read parsed by json.loads and re-parsed by a second json.loads(x) / json.dump are walked too; a path built at run time (base + name in a loop) is not walked: kitbag.py shape <file> first, per file; python -I <own>.py reading a live call: class data-live')
 FAULT_PATH = FAULT_GUARD + ('cd / git -C to a missing folder (typed, a $var the same call sets, or a for-loop word list), absolute or relative to the tracked cwd (unless its own 2>/dev/null, || or test -d of that folder) names the nearest parent\'s folders; '
-                            'python <missing x.py>, pwsh -File <missing script> and python -c opening a missing literal file (open(\'x\'), for f in [\'x\'] and for f in sys.argv[1:] with its words; a grep / ls of the name in the same call does not skip it) name the near files; python -c open(\'<folder>/x\', \'w\') into a missing folder is denied with os.makedirs')   # ref-ok: classifies agents' past shell faults
+                            'python <missing x.py>, pwsh -File <missing script> and python -c opening a missing literal file (open(\'x\'), for f in [\'x\'] and for f in sys.argv[1:] with its words; a grep / ls of the name in the same call does not skip it) name the near files, a missing folder on the way its nearest existing one; python -c open(\'<folder>/x\', \'w\') into a missing folder is denied with os.makedirs')   # ref-ok: classifies agents' past shell faults
 def _kit_mods():
     """Kit module names (kitlib folders, their .py files and lib/ files): a missing one is the guard's, never a repo venv's."""
     lib, out = osp.join(KIT_DIR, 'kitlib'), {'kitlib', 'lib'}
@@ -955,7 +955,8 @@ FAULT_CLASSES = [
     ('replace-miss', r'^Exception:( miss)?\s*$', r'ReadAllText', 'accepted: the caller\'s scripted replace stopped on its own miss check, nothing written (the Edit tool reports a miss itself)', ''),
     ('json-stderr', r'^json\.decoder\.JSONDecodeError: ', r'2>&1\s*\|\s*(\S*[\\/])?py(thon[\d.]*)?(\.exe)?\s|>\s*\S+\.json\s*2>&1|&>\s*\S+\.json', FAULT_GUARD + "2>&1 piped into a python that json-reads sys.stdin, or written into a .json file a later python of the call json-reads, is denied with 2>/dev/null, kitbag.py shape and pokey.py api -Save", '2026-12-11T08:00'),
     ('json-pokey-pipe', r'^json\.decoder\.JSONDecodeError: Expecting value', r'\bpokey\.py\s+api\b[^|;&\n]*\|\s*(\S*[\\/])?py(thon[\d.]*)?(\.exe)?\s', FAULT_GUARD + "pokey.py api piped into a python that json-reads sys.stdin (its stdout starts 'HTTP <status>') is denied with -Save <name> -OutDir <dir> and kitbag.py shape; script: a fault record keeps the command's last 300 chars, so a record scanned before a class ships relabels on its tail (2026-12-17 data-shape leak: cut before the pipe)", '2026-12-18T12:00'),
-    ('data-live', FAULT_DATA, FAULT_LIVE, 'accepted: data piped from a live call (an API, a kit verb -Json) or read by the caller\'s own script: no shape exists before the run; AGENTS.md "Multi-agent work": kitbag.py shape - first, then .get', ''),
+    ('json-fetch', r'^json\.decoder\.JSONDecodeError: Expecting value', r'\b(curl|wget|pokey\.py\s+api)\b[^;&|\n]*?(\s(-o|-O|--output)[\s=]+|\s>\s*)\S+[\s\S]*\bjson\.loads?\(', FAULT_GUARD + "curl / wget -o <f> (or > <f>, pokey.py api > <f>) then a python json-reading <f> in the same call is denied with: the fetch alone, kitbag.py shape <f>, then read (2026-12-19 jam.dev HTML body)", '2026-12-21T12:00'),
+    ('data-live', FAULT_DATA, FAULT_LIVE, 'accepted: data piped from a live call (an API, a kit verb -Json, an own helper: import h; h.call) or read by the caller\'s own script: no shape exists before the run; AGENTS.md "Multi-agent work": kitbag.py shape - first, then .get', ''),
     ('spec-load', r'^KeyError: ', r'spec_from_file_location', 'script: devtools.py load_plugins runs when spec_from_file_location loads it under a name sys.modules lacks', '2026-12-08T13:30'),
     ('data-shape', r"^(KeyError: |TypeError: Cannot read properties of (undefined|null)|json\.decoder\.JSONDecodeError: Expecting value|AttributeError: '(str|list|NoneType|int|float|bool)' object has no attribute '(get|keys|items|values)')", None, FAULT_SHAPE, '2026-12-18T13:28'),   # 8d97112e: a -Save file found by a glob; 8c3023d5b (landed 13:28Z): the walk cap 256 KB -> 4 MB (a 1.7 MB report file leaked), no-JSON file denied
     ('data-shape', FAULT_DATA, r'\bjson\.loads?\(', FAULT_SHAPE, '2026-12-18T13:28'),
@@ -990,7 +991,7 @@ FAULT_CLASSES = [
     ('not-found', r'command not found|is not recognized as (the name of )?a|No module named', None, '', ''),
     ('probe', r'^(ls|cat|grep|head|tail|wc|find|stat|cd|du|file|diff|cmp|sed|rg):', None, 'accepted: a look at a path that is not there (no fix)', ''),
     ('own-file', r'^FileNotFoundError: ', r'(?s)^(?!.*\s-c\s).*(?:' + FAULT_OWN_PY + ')', 'accepted: the caller\'s own script opened a file its run names (a step before it failed, e.g. a subprocess it did not check): no guard knows a run-time name; Python names the line', ''),
-    ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, FAULT_PATH, '2026-12-16T15:00'),
+    ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, FAULT_PATH, '2026-12-21T12:00'),
     ('py-exception', r'^Traceback|^[\w.]+(Error|Exception): ', None, '', ''),
     ('ps-quote', r'.', r"\bpwsh\b[^\n]*-Command\s+'[^']*[^']''[^']", FAULT_GUARD + "'' inside a single-quoted Bash word (PowerShell's escaped quote) vanishes in Bash: denied, the message names '\\'' or a .ps1", '2026-12-02'),   # last: any more specific class wins; ref-ok: classifies agents' past shell faults
 ]

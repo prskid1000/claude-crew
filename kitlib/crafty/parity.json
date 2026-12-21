@@ -11,6 +11,7 @@
       "vendors": "clickup github gitlab jira jira-server linear youtrack azure",
       "fallback": {
         "assign": "tracker update -Assignee: refused with the missing verb named (azure, linear, youtrack, command); the person is set on create (tracker.owner) or by hand in the tool",
+        "files": "tracker files: the Markdown links in comment text (github, gitlab, linear keep a comment's upload as one); clickup (REST comment parts) and jira (issue attachments) list them natively",
         "image": "tracker images: a plain GET of each inline image (public hosts); one the host refuses is listed with its why, never a sign-in page saved",
         "images": "tracker images: the inline image URLs of the description (Markdown / HTML image tags); only a tracker that keeps inline images as attachment nodes with no URL (Jira ADF / wiki) lists its image attachments",
         "checklist": "an Items block in the description (<!-- kit:<name> -->): a markdown task list, the tool's own checklist form where it has no checklist API (Linear, YouTrack: a checklist lives in the description)",

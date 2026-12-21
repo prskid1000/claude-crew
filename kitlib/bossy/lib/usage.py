@@ -7,8 +7,8 @@ Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usag
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
 Sections: L23-138 helpers · L141-428 usage · L431-671 runs · L674-1094 pass · L1097-1397 page · L1400-2045 context ·
-  L2048-2275 context flags · L2278-2428 waste · L2431-2587 split · L2590-2790 budget · L2793-2896 handoffs · L2899-2942 limits ·
-  L2945-3065 workflow config · L3068-3078 dead runs · L3081-3206 reset
+  L2048-2278 context flags · L2281-2431 waste · L2434-2590 split · L2593-2793 budget · L2796-2899 handoffs · L2902-2945 limits ·
+  L2948-3068 workflow config · L3071-3081 dead runs · L3084-3209 reset
 """
 import contextlib, datetime, glob, hashlib, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -2074,6 +2074,9 @@ _FIX = {4: 'trim build / test output to the failure lines at the source (crafty.
         6: 'fetch only the needed section of web pages and docs', 0: 'move detail behind a pointer', 1: 'shorter briefs and prompts', 7: 'shorter agent reports'}
 
 
+CTX_FIX_GREP = r'^(fix|perf)\(([a-z-]+,)*context(,[a-z-]+)*\)'   # a multi-scope fix(context,tracker) counts too
+
+
 def context_flags(steps, now, observe=False):
     """Emit WATCH flags for the top 8 live agents, ACT flags for repeated waste signals, and norm observations on ended agents."""
     fl = []
@@ -2141,7 +2144,7 @@ def context_flags(steps, now, observe=False):
     for x in sorted(wl, key=lambda x: -x[0])[:8]:
         fl.append({'level': 'WATCH', 'what': x[1], 'action': x[2]})
     wfx = waste_fixes()
-    c_sha = _git('log', '-1', '-E', '--grep=^(fix|perf)\\(context\\)', '--format=%H').strip()
+    c_sha = _git('log', '-1', '-E', f'--grep={CTX_FIX_GREP}', '--format=%H').strip()
     c_at = parse_at(_live_since(c_sha)) if c_sha else None   # cached categories keep pre-fix labels until the clone ran the fix (T1.md: 12-10)
 
     def post(s, k):

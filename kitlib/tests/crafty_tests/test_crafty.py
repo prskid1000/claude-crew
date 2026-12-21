@@ -711,8 +711,9 @@ def test_wt_push_refuses_behind(module_kit, tmp_path):
             W._sync(NS(dir=str(g), agent='', mrs=''))
         assert git(g, 'rev-parse', 'HEAD').stdout == head0
         mp.setattr(W, 'SYNC_MAX_COMMITS', 1)
+        (g / 'm0.txt').write_text('mine\n')   # a tracked edit rides along (patch, never stash): no WIP commit lint could refuse
         W._sync(NS(dir=str(g), agent='', mrs=''))
-        assert git(g, 'rev-parse', 'HEAD').stdout != head0
+        assert git(g, 'rev-parse', 'HEAD').stdout != head0 and (g / 'm0.txt').read_text() == 'mine\n' and 'm0.txt' in git(g, 'diff', '--cached', '--name-only').stdout
 
 
 def test_new_task_key_product_name(kit_env):

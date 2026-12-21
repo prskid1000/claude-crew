@@ -2,7 +2,7 @@
 clickup; tracker.list = the list id of new tasks; tracker.statuses = the list's status names; tracker.workspace = the workspace
 id for a list move, else the CLI's config). REST v2/v3 for what the CLI lacks, with the CLI's stored token (never printed).
 HTTP 429: net.retry (CLI) and net.http (REST) wait it out.
-Sections: L18-147 helpers · L150-440 tracker
+Sections: L18-147 helpers · L150-452 tracker
 Usage: imported by _kit.tracker.init when tracker.type is clickup (registers itself). Exit codes: none (library)."""
 import os, re, sys
 import os.path as osp
@@ -244,6 +244,18 @@ def comments(a, v=''):
     return [T.tr_comment((c.get('user') or {}).get('username'), c.get('date'), c.get('comment_text'), c.get('id')) for c in (T.tr_json(_cli('comment', 'list', a['id'], '--json')) or []) if c]
 
 
+def files(a, v=''):
+    """Comment attachments and images (the CLI's comment list drops them): REST comment parts -> [{name, url, comment}]."""
+    o = rest('GET', f"{API}/task/{a['id']}/comment", None, 'files') or {}
+    out = []
+    for c in (o.get('comments') or [] if isinstance(o, dict) else []):
+        for p in (c.get('comment') or [] if isinstance(c, dict) else []):
+            f = (p.get('attachment') or p.get('image')) if isinstance(p, dict) else None
+            if isinstance(f, dict) and f.get('url'):
+                out.append({'name': str(f.get('title') or f.get('name') or p.get('text') or ''), 'url': str(f['url']), 'comment': str(c.get('id') or '')})
+    return out
+
+
 def create(a, v=''):
     """A subtask lives in its parent's list; one subtask level (a parent that is a subtask -> its top-level parent)."""
     lid, pj = a.get('list'), None
@@ -429,7 +441,7 @@ adapters.register('tracker', 'clickup', {
     'url': lambda a, v='': f"https://app.clickup.com/t/{a['id']}",
     'view': view, 'status': status, 'statuses': statuses,
     'comment': lambda a, v='': comment(a['id'], '', a.get('text')),
-    'comments': comments,
+    'comments': comments, 'files': files,
     'comment-edit': lambda a, v='': comment(a['id'], a.get('comment'), a.get('text')),
     'comment-delete': lambda a, v='': _cli('comment', 'delete', a['comment'], '--yes'),
     'create': create,

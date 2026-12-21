@@ -252,6 +252,10 @@ def test_tracker_image_token_only_to_own_host(tr, monkeypatch):
 def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
     tr('clickup', dry=True)
     assert adapters.invoke('tracker', 'clickup', 'url', {'id': 'abc'}) == 'https://app.clickup.com/t/abc'
+    from _kit.vendors import tracker_clickup as CU
+    parts = [{'text': 'see'}, {'type': 'attachment', 'attachment': {'title': 'v.mp4', 'url': 'https://a.clickup-attachments.com/v.mp4'}}, {'type': 'image', 'image': {'name': 'i.png', 'url': 'https://a/i.png'}}, 'x']
+    monkeypatch.setattr(CU, 'rest', lambda m, u, b, w: {'comments': [{'id': 9, 'comment': parts}, None]})
+    assert adapters.invoke('tracker', 'clickup', 'files', {'id': 'abc'}) == [{'name': 'v.mp4', 'url': 'https://a.clickup-attachments.com/v.mp4', 'comment': '9'}, {'name': 'i.png', 'url': 'https://a/i.png', 'comment': '9'}]   # comment files the CLI drops
     monkeypatch.setenv('JIRA_BASE_URL', 'https://j.example')
     T.TYPE = 'jira'
     assert adapters.invoke('tracker', 'jira', 'create', {'list': 'J', 'name': 'N', 'description': 'd'}) == {'id': '<new>', 'url': ''}

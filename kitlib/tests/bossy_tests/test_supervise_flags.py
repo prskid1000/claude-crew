@@ -530,10 +530,11 @@ def test_reread_meter_counts_unchanged_results_only(kit_env):
     for d in (src, str(kit_env)):
         os.makedirs(d, exist_ok=True)
         g(d, 'init', '-q')
-    for m, at in (('base', '2019-01-01T00:00:00Z'), ('fix(context): x', '2020-01-01T00:00:00Z')):
+    for m, at in (('base', '2019-01-01T00:00:00Z'), ('fix(context,tracker): x', '2020-01-01T00:00:00Z')):
         g(src, 'commit', '-q', '--allow-empty', '-m', m, GIT_COMMITTER_DATE=at)
         g(str(kit_env), 'pull', '-q', '--ff-only', src, 'HEAD')   # the clone gets each today
     assert usage._live_since('HEAD') > '2020-01-02' and usage._live_since('HEAD~1').startswith('2019')   # older than the reflog: its commit time
+    assert usage._git('log', '-1', '-E', f'--grep={usage.CTX_FIX_GREP}', '--format=%s').strip() == 'fix(context,tracker): x'   # a multi-scope fix counts
 
 
 def test_a_handoff_with_no_run_closes_when_its_id_rejoins(kit_env, monkeypatch):

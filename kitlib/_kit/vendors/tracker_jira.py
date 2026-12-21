@@ -1,6 +1,6 @@
 """tracker-jira (_kit/vendors/tracker_jira.py): Jira Cloud (tracker.type jira: REST v3, ADF texts, JIRA_BASE_URL + JIRA_EMAIL +
 JIRA_API_TOKEN) and Jira Server / Data Center (jira-server: REST v2, wiki texts, JIRA_TOKEN bearer or email + token).
-Sections: L14-115 texts · L118-138 rest · L141-322 tracker
+Sections: L14-115 texts · L118-138 rest · L141-328 tracker
 Usage: imported by _kit.tracker.init when tracker.type is jira | jira-server (registers both). Exit codes: none (library)."""
 import base64, os, re
 from urllib.parse import quote, urlparse
@@ -254,6 +254,12 @@ def images(a, v=''):
     return [str(x['content']) for x in ((r.get('fields') or {}).get('attachment') or [] if isinstance(r, dict) else []) if str(x.get('mimeType') or '').startswith('image/') and x.get('content')]
 
 
+def files(a, v=''):
+    """A comment's file is an issue attachment (no comment link in the API): every attachment -> [{name, url, comment}]."""
+    r = jira('GET', f"issue/{a['id']}?fields=attachment") or {}
+    return [{'name': str(x.get('filename') or ''), 'url': str(x['content']), 'comment': ''} for x in ((r.get('fields') or {}).get('attachment') or [] if isinstance(r, dict) else []) if isinstance(x, dict) and x.get('content')]
+
+
 def image(a, v=''):
     """One image: the account's auth only to the JIRA_BASE_URL host; Cloud's redirect to its media host followed without it."""
     if T.DRY:
@@ -316,7 +322,7 @@ VERBS = {
     'url': lambda a, v='': f"{R.base('JIRA_BASE_URL')}/browse/{a['id']}",
     'view': view, 'status': status, 'statuses': statuses, 'comment': comment, 'comments': comments, 'comment-edit': comment_edit,
     'comment-delete': comment_delete, 'create': create, 'describe': describe, 'rename': rename, 'assign': assign, 'move': move, 'attach': attach,
-    'images': images, 'image': image, 'list': list_, 'dependencies': dependencies, 'labels': labels, 'owner': owner,
+    'images': images, 'files': files, 'image': image, 'list': list_, 'dependencies': dependencies, 'labels': labels, 'owner': owner,
 }
 adapters.register('tracker', 'jira', VERBS)
 adapters.register('tracker', 'jira-server', dict(VERBS, caps={'linkMarkers': True, 'image': True, 'images': True}))   # REST v2; labels a cap (tags native)

@@ -3,7 +3,7 @@ hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
 Sections: L20-60 helpers · L63-129 kinds · L132-217 the kit table (dec-60) · L220-417 naming (owner 2026-11-24) ·
   L420-473 branches · L476-758 tags (kitbag.py naming tags) · L761-946 items · L949-1045 move · L1048-1430 status roles ·
-  L1433-1498 task text · L1501-1517 track lines · L1520-1581 task ids · L1584-1681 order · L1684-1815 files
+  L1433-1498 task text · L1501-1517 track lines · L1520-1581 task ids · L1584-1681 order · L1684-1842 files
 """
 import contextlib, io, os, os.path as osp, re, sys
 
@@ -1807,6 +1807,33 @@ def save_tracker_images(id):
         why = '' if img else r.get('why') or (f"the host answered a sign-in page (HTTP {r.get('code')}, {r.get('type')}): it does not accept the tracker's API token for {urllib_host(u)}; open the task in a browser logged in, or attach the image as a file"
                                                if 300 <= code < 400 or 'html' in _s(r.get('type')).lower() else f"no image (HTTP {r.get('code')}, {r.get('type')})")
         rows.append({'url': u, 'file': f if img else '', 'why': why})
+    return rows
+
+
+def tracker_files(id, save=False):
+    """tracker files <task> [-Save]: comment attachments (the adapter's files verb; fallback: links in comment text) -> [{name, url, comment}],
+    -Save: each into evidence/<task>/<task>-file-<n>-<name> (+ file / why; a sign-in page is never kept)."""
+    from _kit.paths import slug
+    if tracker.tr_can('files'):
+        rows = [_d(r) for r in tracker.tr_a('files', {'id': id}) or []]
+    else:
+        rows = [{'name': m.group(1), 'url': m.group(2), 'comment': _s(c.get('id'))} for c in map(_d, tracker.get_comments(id) or [])
+                for m in re.finditer(r'\[([^\]]*)\]\((https?://[^)\s]+)\)', _s(c.get('text')))]
+    if not save:
+        return rows
+    d = osp.join(kit_path('evidence'), slug(id))
+    os.makedirs(d, exist_ok=True)
+    for n, r in enumerate(rows, 1):
+        f = osp.join(d, f"{slug(id)}-file-{n}-{re.sub(r'[^A-Za-z0-9._-]+', '-', _s(r.get('name')))[-60:] or 'x'}")
+        try:
+            g = _d(tracker.tr_a('image', {'id': id, 'url': r.get('url'), 'file': f})) if tracker.tr_can('image') else tracker_image_file(r.get('url'), f)
+        except Exception as e:
+            g = {'why': str(e)}
+        page = 'html' in _s(g.get('type')).lower() and not re.search(r'\.html?$', _s(r.get('name')), re.I)
+        ok = osp.isfile(f) and not g.get('why') and 200 <= int(g.get('code') or 0) < 300 and not page
+        if not ok and osp.isfile(f):
+            os.remove(f)
+        r.update(file=f if ok else '', why='' if ok else g.get('why') or f"HTTP {g.get('code')} {g.get('type')}: open the task in a logged-in browser")
     return rows
 
 

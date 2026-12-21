@@ -8,7 +8,7 @@ Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lin
 - **One file per key** (task, session, decision, run, publish key); a shared map: one owning writer.
 - **Writes:** `state_write`: temp + move, `schemaVersion`, `updated`, `holder`; read-modify-write inside `locked()`. Log
   lines: kitlog only.
-- **Reads:** `state_read`: `None` when missing or broken; unknown fields kept.
+- **Reads:** `state_read`: `None` if missing or broken; unknown fields kept.
 - **Times:** `kit_stamp` (UTC ISO ms), never in a name; readers accept older forms.
 - **Ids:** stable, file-safe; task = tracker id; names: `kitbag.py naming next name <kind> <topic>` (<= 12 chars, tie -2).
 - **Change a schema:** bump `v<n>` in its row and the writer; readers accept `n-1`. New file: a `_paths` name + a row.
@@ -78,7 +78,7 @@ another file kind there. Forms: json, dir (one JSON per key, default `*.json`), 
 | `qa-runs:run` | `pokey.py prepare`, `retest` | `dir=*/run.json v0: title runDir items + name label started kitDir tracker target mandate left lanes tester envLines localEnv envFixCycles webParallel apiParallel verify learn context contextFiles alsoTargets outOfScope runSettings devices skipClose driveParent instance` | 14 d |
 | `qa-runs:results` | testy.js CHECKS_SCHEMA, `pokey.py results patch` | `dir=*/*/results.json v0: code checks + findings setup_changes data_created assumptions skipped handoff deviations` | 14 d |
 | `qa-runs:held` | `pokey.py results hold` | `dir=*/*/held.json v0: code held at + envFix summary` | 14 d |
-| `qa-runs:bugs` | `pokey.py finalize` | `dir=*/bugs.json v0: groups` | 14 d |
+| `qa-runs:bugs` | `pokey.py finalize` | `dir=*/bugs.json v0: findings` | 14 d |
 | `qa-runs:cells` | `pokey.py finalize` | `dir=*/*/cells.json v0` | 14 d |
 | `waves` | `bossy.py report` | `dir v0: run` | 14 d |
 | `supervise-state` | `bossy.py supervise` | `json v0` | 30 d |
