@@ -1,9 +1,9 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L17-24 git · L27-76 slots · L79-127 worktrees · L130-445 lanes · L448-652 names · L655-742 helpers ·
-  L745-1180 branches · L1183-1213 sweep · L1216-1345 pool · L1348-1718 lease · L1721-1847 release · L1850-2088 sync ·
-  L2091-2204 pool verb · L2207-2439 sweep verb · L2442-2495 progress
+Sections: L17-24 git · L27-76 slots · L79-127 worktrees · L130-449 lanes · L452-656 names · L659-746 helpers ·
+  L749-1204 branches · L1207-1237 sweep · L1240-1369 pool · L1372-1742 lease · L1745-1871 release · L1874-2112 sync ·
+  L2115-2228 pool verb · L2231-2463 sweep verb · L2466-2519 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
@@ -416,6 +416,10 @@ def lane_resync(dry_run=False):
                     bad = [x for x in drops if str(x.get('why') or '').startswith('conflicts') or 'gone' in str(x.get('why') or '')]
                     if res.get('err') or bad:
                         git(d, 'reset', '-q', '--hard', old)
+                        try:
+                            code.lane_standard.sync_dep_links(e, r)   # links follow the restored lockfile
+                        except Exception as ex:   # noqa: BLE001 (the lane stays as it was; the next deploy relinks)
+                            _warn(f'[{e}] {rl}: dependency relink after the rollback failed: {ex}')
                         if rs:
                             rs['layers'] = json.loads(snap) if snap else []
                         row['kept'] = 'conflict'
@@ -1092,20 +1096,40 @@ def dep_print(d):
     return f"package.json:{hashlib.sha1(h.encode()).hexdigest()}" if h else ''
 
 
+def _dep_lines(d, lock):
+    """The lockfile's distinct lines (package.json: its name@version deps) -> a set, for the nearest-store score."""
+    if lock == 'package.json':
+        return set(dep_hash(osp.join(d, lock)).split(';')) - {''}
+    try:
+        with open(osp.join(d, lock), 'rb') as fh:
+            return {x.strip() for x in fh.read().splitlines()} - {b''}
+    except OSError:
+        return set()
+
+
 def match_dep_store(wt, srcs):
-    """Match-DepStore: srcs with the store whose dependency files match wt's first (srcs, then _deps-* beside them) -> (srcs, note)."""
+    """Match-DepStore: srcs with the store whose dependency files match wt's first (exact, else the most shared lockfile lines;
+    named stores, then _deps-* beside them) -> (srcs, note)."""
     srcs, want = [str(x) for x in srcs or [] if x], dep_print(wt)
     if not srcs or not want:
         return srcs, ''
     k = lambda p: osp.normcase(osp.abspath(p)).rstrip('\\/')
     mine, lock = {k(s) for s in srcs}, want.split(':')[0]
-    near = [osp.join(par, n) for par in dict.fromkeys(osp.dirname(k(s)) for s in srcs) if osp.isdir(par) for n in sorted(os.listdir(par)) if n.startswith('_deps-')]
-    hit = next((s for s in srcs + [x for x in near if k(x) not in mine] if osp.isdir(s) and dep_print(s) == want), None)   # an unnamed store only when no named one matches
-    if not hit:
-        return srcs, f"no dependency store matches {wt}'s {lock}: linked {srcs[0]} (make one: crafty configuration.md \"Dependency stores\")"
+    pars = dict.fromkeys(osp.dirname(osp.abspath(s).rstrip('\\/')) for s in srcs)
+    cands = [s for s in srcs + [osp.join(p, n) for p in pars if osp.isdir(p) for n in sorted(os.listdir(p)) if n.startswith('_deps-') and k(osp.join(p, n)) not in mine]
+             if osp.isdir(s)]   # an unnamed store only when no named one matches
+    hit, note = next((s for s in cands if dep_print(s) == want), None), ''
+    if not hit:   # a branch a few packages off its store: the nearest install beats the first named one
+        have = _dep_lines(wt, lock)
+        score = {s: len(have & _dep_lines(s, lock)) for s in cands}
+        hit = max(cands, key=score.get, default=None)   # ties: the first, named before unnamed
+        if not hit or not score[hit]:
+            return srcs, f"no dependency store matches {wt}'s {lock}: linked {srcs[0]} (make one: crafty configuration.md \"Dependency stores\")"
+        note = (f"no dependency store matches {wt}'s {lock} exactly: linked the nearest, {hit} ({score[hit]} of {len(have)} lines shared; "
+                'reinstall it or make one: crafty configuration.md "Dependency stores")')
     if k(hit) == k(srcs[0]):
-        return srcs, ''
-    return [hit, *(s for s in srcs if k(s) != k(hit))], f"dependency store {hit} matches {wt}'s {lock}: linked first"
+        return srcs, note
+    return [hit, *(s for s in srcs if k(s) != k(hit))], note or f"dependency store {hit} matches {wt}'s {lock}: linked first"
 
 
 def stale_deps_note(nm):

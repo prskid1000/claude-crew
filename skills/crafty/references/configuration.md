@@ -78,7 +78,7 @@ theirs (file header). A repo whose stack is detected wrongly: `.claude-stack.jso
 One install per target, `<worktree root>/_deps-<repo>-<target>[-<product>]` (`/` as `-`), named in
 `repos[].linkFromByTarget.<target>` (a path or list; older `linkFrom`); worktrees link, never copy or install. A worktree
 and an env lane (after its layers) link the store whose root lockfile (else `package.json` deps) matches theirs first: the
-named ones, then any `_deps-*` beside them; none matches: the first, with a warning. Make:
+named ones, then any `_deps-*` beside them; none exactly: the one sharing most lockfile lines, with a warning. Make:
 `git worktree add --detach <store> origin/<target>` + a frozen-lockfile install + the entry. Delete only an orphan (no
 entry, no link: `bossy.py storage -Folders`); rename (no run live): `git worktree move` + the entry. Maven, Gradle, .NET:
 the tool's user cache.
