@@ -109,7 +109,7 @@ def qa_items(desc, checks, done, key, code, evidence=lambda c: ''):
 
 def bug_parent(tid, routed=''):
     """A new [Bug]'s parent (owner 2026-12-21): the found-on task's open parent, else the run's routed open task in its area
-    (run.json tracker.parent, from runSettings), else top-level -> (id, name, why) | ('', '', '')."""
+    (run.json tracker.parent, from runSettings), else top-level -> (id, name, why, its list) | ('', '', '', '')."""
     from _kit import tracker
     def open_(i):
         try:
@@ -124,8 +124,8 @@ def bug_parent(tid, routed=''):
     for i, why in ((up, f'the parent of {tid}'), (s(routed), 'the run routes this area there')):
         t = open_(i) if i and i != tid else {}
         if t and (i == up or tracker.hook('same_area')(t, tid)):
-            return i, s(t['name']), why
-    return '', '', ''
+            return i, s(t['name']), why, s(t.get('list'))
+    return '', '', '', ''
 
 
 def file_findings(st, defects, done, save, x):
@@ -163,13 +163,13 @@ def file_findings(st, defects, done, save, x):
     found = f"[{s(st.get('name'))}]({tl})" if tl else f"{s(st.get('name'))} ({tid})"
     cut = lambda v, n: (lambda t: t if len(t) <= n else t[:n - 1] + '…')(re.sub(r'\s+', ' ', s(v)).strip())
     todo = [c for c in other if not done.get(sid(c))]
-    pid, pname, pwhy = bug_parent(tid, x.get('parent')) if todo else ('', '', '')
+    pid, pname, pwhy, plist = bug_parent(tid, x.get('parent')) if todo else ('', '', '', '')   # a subtask lives in its parent's list
     for c in todo:
         sg, md = tracker.defect_sigs(c), x['fmt'](c)
         r = tracker.add_ask_bug('', 'qa-' + paths.hash_text(sg[0] if sg else md)[:12], f"{x['bug']} {cut(c.get('screen'), 80)}",
                                 [f"QA run **{x['title']}** ({x['date']}) found it while testing {found}: {x['report']}"]
                                 + ([f"**Parent:** {pname} ({pid}), {pwhy}"] if pid else []),
-                                [{'label': f"{code} {s(c.get('id'))}", 'sig': sg, 'md': md, 'group': ''}], list_id=x['list'], assignee=x['owner'],
+                                [{'label': f"{code} {s(c.get('id'))}", 'sig': sg, 'md': md, 'group': ''}], list_id=plist or x['list'], assignee=x['owner'],
                                 area=key_area([tid]), top=True) or {}
         if r.get('id'):
             done[sid(c)] = s(r['id'])
