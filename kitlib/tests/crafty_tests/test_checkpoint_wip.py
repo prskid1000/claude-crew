@@ -51,6 +51,12 @@ def test_release_keeps_a_branch_only_its_wip_snapshot_holds(kit_env, tmp_path, m
     git(d, 'push', '-q', 'origin', 'f/x')
     git(d, 'fetch', '-q', 'origin')
     assert not P.branch_verdict(str(d), 'f/x', {}, idle_hours=0, ignore_checkout=True)['delete']   # open: origin/f/x not merged
+    git(d, 'push', '-q', 'origin', 'f/x:main')   # merged; the snapshot still holds b.txt, never committed on f/x
+    git(d, 'remote', 'set-head', 'origin', 'main')
+    git(d, 'fetch', '-q', 'origin')
+    git(d, 'switch', '-q', '--detach')
+    gone, why, sn = P.delete_branch_if_safe(str(d), 'f/x')
+    assert gone and why == 'merged into origin/main' and sn.startswith('wip: origin/wip/f/x kept (files not on ') and _wip_refs(o) == 'refs/heads/wip/f/x'
 
 
 def _commit(d, msg, **files):

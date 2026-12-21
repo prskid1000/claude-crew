@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-128 deps · L131-569 verb · L572-696 remove
+Sections: L25-82 helpers · L85-128 deps · L131-569 verb · L572-692 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -572,18 +572,14 @@ def _sweep(o):
 # ---- remove: links first, then git worktree remove, then the branch when nothing is lost (never cwd: may be a main tree or the live kit)
 def _finish(rp, br):
     """prune, then the branch when its verdict says nothing is lost -> lines."""
-    from crafty.lib.checkpoint import remove_wip_snapshot
     git(rp, 'worktree', 'prune')
     if not br:
         return []
     try:
-        bv = P.branch_verdict(rp, br, {}, idle_hours=0)
-        if not bv['delete']:
-            return [f"kept branch {br}: {bv['why']}"]
-        bt = _out(git(rp, 'rev-parse', br))
-        git(rp, 'branch', '-D', br)
-        sn = remove_wip_snapshot(rp, br, 'merged', bt)
-        return [f"deleted branch {br} ({bv['why']})"] + ([sn] if sn else [])
+        gone, why, sn = P.delete_branch_if_safe(rp, br)
+        if not gone:
+            return [f'kept branch {br}: {why}']
+        return [f'deleted branch {br} ({why})'] + ([sn] if sn else [])
     except Exception as e:
         return [f'kept branch {br}: verdict failed ({e})']
 

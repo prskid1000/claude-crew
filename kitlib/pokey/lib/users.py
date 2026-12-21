@@ -1,15 +1,15 @@
 """pokey user + ui login: test logins created via admin API (kit.local.json qa.userRecipes); passwords stay in
 targets.local.json and are never printed. Usage: verbs `user`, `ui login` (pokey.py VERBS). Exit codes: 0 ok · 1 crash,
 LOGIN-FAIL, REFUSED · 2 usage, NO-USER.
-Sections: L16-54 steps · L57-279 user · L282-332 ui login"""
+Sections: L16-64 steps · L67-291 user · L294-340 ui login"""
 import datetime as dt, json, os, re
 from typing import Literal
 
 from _kit.host import _list
 from _kit.jsonio import locked, read_json
 from pokey.lib import api as api_mod
-from pokey.lib.common import mem, secret_op, secret_store
-from pokey.lib.targets import (USER_STEP_KEYS, dotted, env_target, expand, lane_base, login_pair, new_test_password, pokey_targets,
+from pokey.lib.common import secret_op, secret_store
+from pokey.lib.targets import (USER_STEP_KEYS, dotted, env_target, expand, lane_base, login_pair, login_tenant, new_test_password, pokey_targets,
                                production_target, resolve_target, save_targets, user_recipe, user_steps)
 
 
@@ -47,6 +47,16 @@ def user_step(step, vars_, target, as_, tenant):
             vars_['@' + str(step['name'])] = ans
         for k, p in (step.get('save') or {}).items():
             vars_[k] = dotted(ans, p)
+    return ans
+
+
+def _find(steps, vars_, target, as_, tenant):
+    """The recipe's find steps (one step or a list) in order -> the last answer; None as soon as one finds nothing."""
+    ans = None
+    for st in _list(steps):
+        ans = user_step(st, vars_, target, as_, tenant)
+        if ans is None:
+            return None
     return ans
 
 
@@ -96,8 +106,8 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
     if not tenant:
         tenant = str((made.get(name) or {}).get('tenant') or t.get('defaultTenant') or '')
     local = (t.get('users') or {}).get(name)
-    vars_ = {'login': name, 'tenant': tenant, 'run': run, 'role': role,
-             'password': str(list(local)[1]) if local and len(list(local)) > 1 else new_test_password()}
+    lp = (login_pair(t, name)['u'] if local else []) + [None, None]   # a secret: ref resolved, as _reset does
+    vars_ = {'login': name, 'tenant': tenant, 'run': run, 'role': role, 'password': str(lp[1]) if lp[1] else new_test_password()}
     for k, v in ((made.get(name) or {}).get('ids') or {}).items():
         vars_[k] = v
     vars_['email'] = expand(rc.get('email') or '{login}@example.invalid', vars_)
@@ -134,7 +144,7 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
         if not steps['deactivate']:
             raise RuntimeError(f"recipe {rc['name']} has no deactivate steps")
         gone = (mk.get('broken') and not [k for k in (mk.get('ids') or {}) if k] and steps['find']
-                and not user_step(steps['find'], vars_, target, as_, tenant))
+                and not _find(steps['find'], vars_, target, as_, tenant))
         if not gone:
             for st in _list(steps['deactivate']):
                 user_step(st, vars_, target, as_, tenant)
@@ -161,7 +171,7 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
             vars_[k] = v
     if not steps['create']:
         raise RuntimeError(f"recipe {rc['name']} role {role} has no create steps")
-    found = user_step(steps['find'], vars_, target, as_, tenant) if steps['find'] else None
+    found = _find(steps['find'], vars_, target, as_, tenant) if steps['find'] else None
     if found and not local:
         raise RuntimeError(f"'{name}' exists on {target} tenant '{tenant}' with no password in targets.local.json: pick another -Name")
     state = 'EXISTS' if found else 'CREATED'
@@ -173,8 +183,10 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
         rec['seat'] = True
     if not found:
         rec['broken'] = True   # until every create step passed (a killed create is never handed out as a seat)
-    pw_ref = str(vars_['password'])
-    if secret_store() != 'file':
+    old_ref = str(local[1]) if isinstance(local, list) and len(local) > 1 else ''
+    keep = old_ref.startswith('secret:') and bool(lp[1])   # a stored ref stays: its secret already holds the password
+    pw_ref = old_ref if keep else str(vars_['password'])
+    if secret_store() != 'file' and not keep:
         pw_ref = f'secret:targets/{target}/{name}/password'
         secret_op('set', pw_ref[7:], vars_['password'])
 
@@ -188,7 +200,7 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
                 user_step(st, vars_, target, as_, tenant)
         except Exception:
             try:
-                there = user_step(steps['find'], vars_, target, as_, tenant) if steps['find'] else None
+                there = _find(steps['find'], vars_, target, as_, tenant) if steps['find'] else None
             except Exception:
                 there = None
             if not there:
@@ -196,7 +208,7 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
                     tt['users'].pop(name, None)
                     tt['created'].pop(name, None)
                 save(drop)
-                if pw_ref.startswith('secret:'):
+                if pw_ref.startswith('secret:') and not keep:   # only the secret this create wrote
                     secret_op('delete', pw_ref[7:])
             else:
                 rec['ids'] = ids()
@@ -296,11 +308,7 @@ def ui_login(target, as_, serial='', tenant=''):
     if not u[0]:
         print(f"NO-USER '{as_}' in target {target}: pokey.py user list -Target {target}, or user create")
         return 2
-    if not tenant and str(mem(mem(lp['pf'], 'fields'), 'tenant') or ''):
-        tenant = str(lp['pf']['fields']['tenant'])
-    if not tenant:
-        cr = t.get('created') if isinstance(t.get('created'), dict) else {}
-        tenant = str((cr.get(as_) or {}).get('tenant') or t.get('defaultTenant') or '')
+    tenant = login_tenant(t, as_, tenant)
     app = user_recipe(target).get('app') or {}
     if not app.get('steps'):
         raise RuntimeError(f"kit.local.json qa.userRecipes entry for '{target}' has no app.steps ([{{ into: <resource-id>, text: '{{user}}' | "

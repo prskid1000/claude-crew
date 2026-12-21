@@ -1,6 +1,6 @@
 """pokey targets: QA lanes, targets.local.json, local-env lane targets, user recipes and templates, and login pairs.
 Usage: import from pokey.lib modules (no CLI). Exit codes: none (library).
-Sections: L12-30 lanes · L33-71 targets file · L74-191 lane targets · L194-245 recipes · L248-272 login pairs (parity.json login)"""
+Sections: L12-30 lanes · L33-71 targets file · L74-191 lane targets · L194-245 recipes · L248-282 login pairs (parity.json login)"""
 import copy, json, os, os.path as osp, re, secrets
 
 from _kit import paths
@@ -254,6 +254,16 @@ def login_pair(t, as_):
     u = mem(mem(t, 'users'), as_)
     u = u if isinstance(u, list) else ([] if u is None else [u])
     return {'u': [resolve_secret_ref(x) for x in u], 'pf': None}
+
+
+def login_tenant(t, as_, given=''):
+    """A login's tenant: given, else userAuth.<as_> (a profile's auth), created.<as_>, the profile's fields, defaultTenant (api.call's chain)."""
+    pf = mem(mem(t, 'profiles'), as_)
+    ua = pf.get('auth') if isinstance(pf, dict) and pf.get('auth') else mem(mem(t, 'userAuth'), as_)
+    for v in (given, mem(ua, 'tenant'), mem(mem(mem(t, 'created'), as_), 'tenant'), mem(mem(pf, 'fields'), 'tenant'), mem(t, 'defaultTenant')):
+        if str(v or ''):
+            return str(v)
+    return ''
 
 
 def api_user(t):

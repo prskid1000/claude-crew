@@ -17,13 +17,13 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-112 helpers · L115-230 work · L233-252 slot · L255-319 records · L322-346 flags · L349-381 status agents ·
-  L384-406 verb"""
+Sections: L30-119 helpers · L122-234 work · L237-256 slot · L259-323 records · L326-350 flags · L353-385 status agents ·
+  L388-410 verb"""
 import datetime, json, os, re
 import os.path as osp
 from typing import Literal
 
-from _kit import config, jsonio, paths, proc
+from _kit import config, host, jsonio, paths, proc
 from bossy.lib import util
 
 
@@ -83,13 +83,20 @@ def orphan_live(path, branch, rows):
                for r in rows)
 
 
+def _holder_state(r):
+    """A board row's holder: True alive, False gone, None no pid (an old row's pid / pidStart stand in)."""
+    if not (r.get('holderPid') or r.get('pid')):
+        return None
+    return util.holder_alive(r if r.get('holderPid') else {**r, 'holderPid': r.get('pid'), 'holderStart': r.get('pidStart')})
+
+
 def _live_rows(rows, now, grace):
     def live(r):
         if r.get('paused'):
             return True
         if r.get('status') == 'left':
             return False
-        if (r.get('holderPid') or r.get('pid')) and util.holder_alive(r if r.get('holderPid') else {**r, 'holderPid': r.get('pid'), 'holderStart': r.get('pidStart')}) is True:
+        if _holder_state(r) is True:
             return True
         m = util.minutes_since(r.get('beat'), now)
         return m is not None and m < grace
@@ -113,9 +120,6 @@ def save(rec):
 
 
 # ---- work: kit worktrees and origin kit/* branches
-SECRET_RX = r'\.(pem|key|p12|pfx|jks|keystore)$|^\.env(\.|$)|^id_(rsa|ed25519|ecdsa)$|(?i:secret|credential|token)'
-
-
 def _path_of(line):
     return line[3:].strip('"').split(' -> ')[-1]
 
@@ -123,7 +127,7 @@ def _path_of(line):
 def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, rescue_min=None):
     """Detect, optionally rescue via auto_fix, and record orphan worktrees/branches."""
     now, kit, train = now or util.now(), kit or paths.KIT_DIR, _train()
-    grace = float(config.setting('idle.graceMinutes', 10) if grace_min is None else grace_min)
+    grace = util.fparam('idle.graceMinutes', 10) if grace_min is None else float(grace_min)
     rescue = max(grace, util.fparam('supervise.stuckMinutes')) if rescue_min is None else rescue_min
     base, main_p = orphan_base(kit), _full(kit)
     all_ = list(board) if board is not None else util.read_json_files(paths.kit_path('board'))
@@ -160,7 +164,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
             continue
         said = f'{len(dirty)} uncommitted file(s), {ahead} unpushed commit(s)'
         fix, pf = bool(auto_fix and ts and mins >= rescue), ''
-        sec = [x for x in dirty if x.startswith('??') and re.search(SECRET_RX, osp.basename(x[3:].strip('"')))]
+        sec = [x for x in dirty if x.startswith('??') and host.secret_named(osp.basename(x[3:].strip('"')))]
         gd = _g1(p, 'rev-parse', '--absolute-git-dir')
         add = [_path_of(x) for x in dirty if x not in sec]
         if any(re.search('U|AA|DD', x[:2]) for x in dirty) or (gd and any(osp.exists(osp.join(gd, h)) for h in ('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REBASE_HEAD'))):
@@ -233,7 +237,7 @@ def _drop_cmd(base):
 # ---- slot: a pool slot lease with no live holder past the grace (supervise -AutoFix)
 def orphan_slot(ls):
     """Save orphan pool slot WIP to origin/wip/<branch>, record relaunch marker, and release slot."""
-    from _kit import host, leases
+    from _kit import leases
     path, br, repo, agent = str(ls.get('path') or ''), str(ls.get('branch') or ''), str(ls.get('repo') or ''), str(ls.get('agent') or '')
     wip = host.wip_snapshot(path, 'orphan') if br and osp.exists(path) else ''
     if re.match(r'^wip: (pushed|push refused|origin/wip/.* already)', wip or ''):
@@ -350,11 +354,11 @@ def health_lines_orphans(kit=None):
 def status_agents(now=None, board=None, grace_min=None):
     """Classify live vs STALLED (live holder, silent agent) vs DEAD agents from heartbeat/transcript timestamps."""
     now = now or util.now()
-    grace = float(config.setting('idle.graceMinutes', 10) if grace_min is None else grace_min)
+    grace = util.fparam('idle.graceMinutes', 10) if grace_min is None else float(grace_min)
     rows = [r for r in (board if board is not None else util.read_json_files(paths.kit_path('board'))) if str(r.get('status')) != 'left']
     out = []
     for r in sorted(rows, key=lambda r: (str(r.get('run') or ''), str(r.get('agent') or ''))):
-        h = util.holder_alive(r if r.get('holderPid') else {**r, 'holderPid': r.get('pid'), 'holderStart': r.get('pidStart')}) if (r.get('holderPid') or r.get('pid')) else None
+        h = _holder_state(r)
         bm = util.minutes_since(r.get('beat'), now)
         bm = int(bm) if bm is not None else None
         tx = str(r.get('transcript') or '')

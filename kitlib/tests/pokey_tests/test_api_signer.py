@@ -99,3 +99,25 @@ def test_seat_data_lists_one_runs_seat_logins_for_data_created(monkeypatch):
     assert targets.seat_data('r') == ['seat login qa-r-s1 created on t, tenant jr, role admin'] and targets.seat_data('r2') == []
     monkeypatch.setattr(targets, 'pokey_targets', lambda: (_ for _ in ()).throw(RuntimeError('no file')))
     assert targets.seat_data('r') == []
+
+
+def test_user_create_keeps_a_secret_ref_and_login_tenant_follows_api(tmp_path, monkeypatch):
+    """user create on a login stored as secret:<name> uses the resolved password and keeps the ref; ui login's tenant chain is api's."""
+    import json
+    from pokey.lib import common, targets, users
+    ref = 'secret:targets/t/qa1/password'
+    tt = {'api': 'http://h', 'production': False, 'users': {'qa1': ['qa1', ref]}, 'created': {}}
+    f = tmp_path / 'targets.local.json'
+    f.write_text(json.dumps({'targets': {'t': tt}}), encoding='utf-8')
+    ops, seen = [], []
+    monkeypatch.setattr(users, 'pokey_targets', lambda: {'file': str(f), 'data': {'targets': {'t': tt}}})
+    monkeypatch.setattr(users, 'user_recipe', lambda target: {'name': 'r', 'roles': {'admin': {}}, 'find': [{'path': '/u'}], 'create': [{'path': '/u'}]})
+    monkeypatch.setattr(users, 'user_step', lambda st, v, *a: seen.append(v['password']) or {'id': 1})
+    monkeypatch.setattr(users, 'secret_store', lambda: 'vault')
+    for m in (common, users):
+        monkeypatch.setattr(m, 'secret_op', lambda verb, name, value=None: ops.append(verb) or ('pw-real' if verb == 'get' else None))
+    assert users.user('create', target='t', name='qa1', role='admin', run='') == 0
+    assert seen == ['pw-real'] and 'set' not in ops and json.loads(f.read_text(encoding='utf-8'))['targets']['t']['users']['qa1'] == ['qa1', ref]
+    t = {'defaultTenant': 'd', 'created': {'a': {'tenant': 'c'}}, 'userAuth': {'a': {'tenant': 'u'}}, 'profiles': {'p': {'fields': {'tenant': 'f'}}}}
+    assert [targets.login_tenant(t, 'a', 'g'), targets.login_tenant(t, 'a'), targets.login_tenant({**t, 'userAuth': {}}, 'a'),
+            targets.login_tenant(t, 'p'), targets.login_tenant(t, 'x')] == ['g', 'u', 'c', 'f', 'd']

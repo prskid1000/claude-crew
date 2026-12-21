@@ -1,7 +1,7 @@
 """orphans (bossy/lib/orphans.py): a clean worktree pushed under another name is no orphan and its old record closes; work only in
 its checkpoint copy origin/wip/<branch> is rescued to origin/<branch>, its record open (main 2026-12-04).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area orphans-pushed. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, re, subprocess
+import datetime, os, re, subprocess
 import os.path as osp
 
 from bossy.lib import orphans
@@ -25,6 +25,9 @@ def test_pushed_elsewhere_and_checkpoint_copy(kit_env, tmp_path):
     git(kc, 'worktree', 'add', '-q', '-b', 'kit/ck2', str(c2), 'origin/main')
     git(c2, 'commit', '-q', '--allow-empty', '-m', 'c2', env=old)
     git(c2, 'push', '-q', 'origin', 'HEAD:refs/heads/wip/kit/ck2')   # only its checkpoint copy
+    for n in ('n.txt', 'deploy.PFX'):   # a secret-named file, any case: kept untracked, never pushed
+        (c2 / n).write_text('x', encoding='utf-8')
+        os.utime(c2 / n, (0, (datetime.datetime.now() - datetime.timedelta(hours=3)).timestamp()))
     git(kc, 'fetch', '-q', 'origin')
     orphans.orphan_work(auto_fix=True, kit=str(kc), board=[], grace_min=10, rescue_min=10)
     rf = osp.join(orphans.paths.kit_path('orphans'), 'pushed-.claude.json')
@@ -34,7 +37,8 @@ def test_pushed_elsewhere_and_checkpoint_copy(kit_env, tmp_path):
     recs = orphans.orphan_records(str(kc))
     assert not [r for r in recs if r['branch'] == 'wip/pushed'] and not osp.exists(rf)   # its old record closes
     assert [r['rescued'] for r in recs if r['branch'] == 'kit/ck2'] == [True]
-    assert git(org, 'log', '-1', '--format=%s', 'kit/ck2').stdout.strip() == 'c2'
+    assert git(org, 'log', '-1', '--format=%s', 'kit/ck2^').stdout.strip() == 'c2'
+    assert git(org, 'ls-tree', '-r', '--name-only', 'kit/ck2').stdout.split() == ['n.txt'] and (c2 / 'deploy.PFX').exists()
 
 
 def test_the_land_train_branch_is_no_orphan(kit_env, tmp_path):

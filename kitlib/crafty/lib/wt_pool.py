@@ -2,8 +2,8 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L17-24 git · L27-76 slots · L79-127 worktrees · L130-449 lanes · L452-656 names · L659-746 helpers ·
-  L749-1204 branches · L1207-1237 sweep · L1240-1369 pool · L1372-1742 lease · L1745-1871 release · L1874-2114 sync ·
-  L2117-2230 pool verb · L2233-2465 sweep verb · L2468-2521 progress
+  L749-1204 branches · L1207-1237 sweep · L1240-1369 pool · L1372-1742 lease · L1745-1876 release · L1879-2119 sync ·
+  L2122-2235 pool verb · L2238-2470 sweep verb · L2473-2526 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
@@ -1769,8 +1769,19 @@ def _st_target(line):
 
 
 def _secret_named(leaf, sk):
-    return bool(re.search(r'\.(pem|key|p12|pfx|jks|keystore)$|^\.env(\.|$)|^id_(rsa|ed25519|ecdsa)$', leaf, re.I)
-                or (sk and re.search(sk, leaf, re.I) and re.search(r'\.(json|ya?ml|propert[i]es)$', leaf, re.I)))
+    from _kit.host import secret_named   # words off: a code file named *token* still rides the WIP commit
+    return secret_named(leaf, words=False) or bool(sk and re.search(sk, leaf, re.I) and re.search(r'\.(json|ya?ml|propert[i]es)$', leaf, re.I))
+
+
+def delete_branch_if_safe(rp, br):
+    """branch_verdict, then the branch and its origin wip snapshot (kept when it holds files not on the tip) -> (deleted, why, wip line)."""
+    from crafty.lib.checkpoint import remove_wip_snapshot
+    bv = branch_verdict(rp, br, {}, idle_hours=0)
+    if not bv['delete']:
+        return False, bv['why'], ''
+    tip = git(rp, 'rev-parse', '-q', '--verify', f'refs/heads/{br}').out.strip()
+    git(rp, 'branch', '-D', br)
+    return True, bv['why'], remove_wip_snapshot(rp, br, 'merged', tip) or ''
 
 
 def wt_release(o):
@@ -1778,7 +1789,6 @@ def wt_release(o):
     import fnmatch
     from _kit import log as klog
     from _kit.leases import write_lease_log
-    from crafty.lib.checkpoint import remove_wip_snapshot
     from crafty.lib.process_gates import restore_commit_env, set_commit_env
     if not (o.agent or o.dir):
         raise WtError('release needs -Agent <id> or -Dir <slot>')
@@ -1856,13 +1866,8 @@ def wt_release(o):
         bn = ''
         if br:   # a kept branch keeps its wip snapshot (an orphan's rescue)
             try:
-                bv = branch_verdict(str(x.get('repo') or ''), br, {}, idle_hours=0)
-                if bv['delete']:
-                    git(str(x['repo']), 'branch', '-D', br)
-                    sn = remove_wip_snapshot(str(x['repo']), br, 'merged')
-                    bn = f"; branch {br} deleted ({bv['why']})" + (f'; {sn}' if sn else '')
-                else:
-                    bn = f"; branch {br} kept ({bv['why']})"
+                gone, bw, sn = delete_branch_if_safe(str(x.get('repo') or ''), br)
+                bn = f'; branch {br} deleted ({bw})' + (f'; {sn}' if sn else '') if gone else f'; branch {br} kept ({bw})'
             except Exception:
                 bn = f'; branch {br} kept'
         set_meta(p, 'released', paths.kit_stamp())   # pool.evictIdleMinutes counts from it
