@@ -1,6 +1,6 @@
 """kitlib/crafty/guard_client.py read_rule: whole re-reads of one file are noted one read before usage.context.rereadWatch and denied
 from it (the offset after the last seen line); Reads with a limit pass, open-ended ones count per offset (1 = whole); a whole Read of a file with a Sections: map gets a one-line hint;
-an unchanged image: one more look with limit: 1, then denied; base tools off on the desktop client (guard_scripts.base_mode); a fetched file json-read in the same call; py-truncate and py-anchor (a read file cut at a literal it lacks).
+every secret-store file denied; an unchanged image: one more look with limit: 1, then denied; base tools off on the desktop client (guard_scripts.base_mode); a fetched file json-read in the same call; py-truncate and py-anchor (a read file cut at a literal it lacks).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-read. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os
 import time
@@ -76,6 +76,21 @@ def test_unchanged_image_one_more_look_with_limit(tmp_path, monkeypatch):
     assert 'updatedInput' not in guard_client.json.loads(guard_client.read_out({'tool_input': {'file_path': 'a.txt'}}, 'note'))['hookSpecificOutput']
 
 
+def test_secret_store_files_denied(tmp_path, monkeypatch):
+    """targets.local.json and every secrets.<store>.paths file: denied in any folder; a sibling passes."""
+    import kit_config
+    monkeypatch.setattr(guard_client, 'param', lambda k: 0)
+    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
+    monkeypatch.setattr(kit_config, 'kit_config', lambda kit: {'secrets': {'store': 'Vault', 'vault': {'paths': ['org\\keys.local.json']}}})
+    for f in (tmp_path / 'skills' / 'pokey' / 'targets.local.json', tmp_path / 'org' / 'KEYS.local.json'):
+        with pytest.raises(Denied, match='holds test logins'):
+            guard_client.read_rule({'file_path': str(f)}, '')
+    for f in (tmp_path / 'org' / 'notes.json', tmp_path / 'xorg' / 'keys.local.json'):   # a sibling; a folder tail, never a name tail
+        f.parent.mkdir()
+        f.write_text('{}', encoding='utf-8')
+        assert guard_client.read_rule({'file_path': str(f)}, '') is None
+
+
 def test_whole_read_of_a_mapped_doc_hints_ranges(tmp_path, monkeypatch):
     monkeypatch.setattr(guard_client, 'param', lambda k: 0)
     doc = tmp_path / 'ref.md'
@@ -101,8 +116,6 @@ def test_json_read_is_sized_at_three_bytes_a_token(tmp_path, monkeypatch):
         guard_client.read_rule({'file_path': str(tmp_path / 'b.txt'), 'limit': 36}, '')
     with pytest.raises(Denied, match=r'\): line 6 alone is over the cap'):
         guard_client.read_rule({'file_path': str(tmp_path / 'b.txt'), 'offset': 6, 'limit': 1}, '')
-    with pytest.raises(Denied, match='lines 1-36'):
-        guard_client.read_rule({'file_path': str(tmp_path / 'b.txt'), 'limit': 36}, '')
     assert guard_client.read_rule({'file_path': str(tmp_path / 'b.txt'), 'offset': 7, 'limit': 30}, '') is None
 
 
@@ -126,6 +139,7 @@ def test_runtime_glob_size(tmp_path, monkeypatch):   # usage -Context: a Glob ov
     monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
     rt = str(tmp_path / 'rt')
     monkeypatch.setenv('CLAUDE_RUNTIME', rt)
+    assert guard_client.cache_dir() == os.path.join(rt, 'cache')   # the guard's cache follows CLAUDE_RUNTIME (guard_server.py's rule)
     for ti in ({'pattern': '**/*bugs*.json', 'path': f'{rt}/work'}, {'pattern': '*', 'path': f'{rt}/work'}, {'pattern': '**/T2/**/*', 'path': rt},
                {'pattern': '**/*', 'path': str(tmp_path / 'src')}, {'pattern': '**/*', 'path': f'{rt}/work/agents'}, {'pattern': 'rt/work/**/*.json'}):
         assert guard_client.glob_rule(ti, str(tmp_path)) is None   # a small folder lists whole, name-less too

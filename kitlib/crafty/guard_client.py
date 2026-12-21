@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-763 context · L766-863 idle
+Sections: L25-119 crash · L122-205 plain · L208-274 warm · L277-784 context · L787-884 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -128,8 +128,7 @@ def _guard_cmd(server):
 def noload():
     """The server marks a failed load with the crafty + lib mtimes: True while both are unchanged and the mark is under 5 min old."""
     try:
-        m = _paths()
-        mk = osp.join(KIT, m['runtimeDir'], m['runtime']['cache'], f'{NAME}.noload')
+        mk = osp.join(cache_dir() or '?', f'{NAME}.noload')
         if os.stat(mk).st_mtime < time.time() - 300:
             return False
         with open(mk, encoding='utf-8') as h:
@@ -228,11 +227,16 @@ def _talk(res):
     except OSError:
         res['err'] = 'BUSY'   # all instances busy or between two calls: retry
         return
+    except Exception:   # noqa: BLE001
+        res['err'] = 'ERROR'
+        return
     try:
         c.send_bytes(json.dumps({'env': ENV, 'input': INPUT}, ensure_ascii=False).encode('utf-8'))
         res['line'] = c.recv_bytes().decode('utf-8', 'replace')   # the caller's join() bounds the time
     except (EOFError, OSError):
         res['err'] = 'CLOSED'   # the server ended with this call queued (kit changed, a failed request)
+    except Exception:   # noqa: BLE001 - any other wire error: the plain guard answers, never a crash block
+        res['err'] = 'ERROR'
     finally:
         try:
             c.close()
@@ -287,11 +291,13 @@ def deny(why):
 
 
 def cache_dir():
-    """Return runtime cache directory path or '' if paths config cannot be read."""
+    """The runtime cache folder (_kit.paths kit_path: CLAUDE_RUNTIME wins, as guard_server.py), '' if the paths map cannot be read."""
     try:
-        m = _paths()
-        return osp.join(KIT, m['runtimeDir'], m['runtime']['cache'])
-    except Exception:
+        if osp.dirname(HERE) not in sys.path:
+            sys.path.append(osp.dirname(HERE))
+        from _kit.paths import kit_path
+        return kit_path('cache')
+    except Exception:   # noqa: BLE001
         return ''
 
 
@@ -376,6 +382,20 @@ SECRET_WAYS = ("Instead: names + tenants: pokey.py user list -Target <t> · a ca
                "-Name <login> -Role <role> · keys: kitbag.py audit config")   # rule secrets: the same text as lib/guard_localenv.py
 
 
+def secret_paths():
+    """_kit.vendors.secret_store.secret_paths() without the vendor imports: targets.local.json + secrets.<store>.paths, as
+    lowercase '/' paths (a relative one matches any folder's tail); unreadable settings: targets.local.json alone."""
+    ps = ['skills/pokey/targets.local.json']
+    try:
+        from kit_config import kit_config, cfg_at
+        cfg = kit_config(KIT)
+        more = cfg_at(cfg, f"secrets.{str(cfg_at(cfg, 'secrets.store') or 'file').lower()}.paths") or []
+        ps += [more] if isinstance(more, str) else list(more)
+    except Exception:   # noqa: BLE001 - the default file stays denied
+        pass
+    return [p for p in dict.fromkeys(osp.normpath(str(x)).replace('\\', '/').strip('/').lower() for x in ps if x) if p not in ('', '.')]
+
+
 def _num(s):
     try:
         v = float(s)
@@ -429,8 +449,9 @@ def _scan_range(f, size, frm, upto, cap=0):
 def read_rule(ti, who=''):
     """Enforce read limits on secret files, duplicate screenshot reads, oversized kit scripts, and token budgets."""
     f = str(ti.get('file_path') or '')
-    # the test logins: settings.json's deny covers Claude Code's Read; this covers every CLI's own file view
-    if re.search(r'(?i)(^|[\\/])skills[\\/]pokey[\\/]targets\.local\.json$', f):
+    # the secret store's files: settings.json's deny covers Claude Code's Read of targets.local.json; this covers every file and CLI
+    fn = osp.normpath(f).replace('\\', '/').lower() if f else ''
+    if fn and any(fn == p or fn.endswith('/' + p) for p in secret_paths()):
         deny(f'kit guard: {f} holds test logins and secrets (secrets.store): never read or print it. {SECRET_WAYS}')
     if f and re.search(r'(?i)\.(png|jpe?g|webp)$', f):
         note = image_rule(f, who, ti.get('limit') is not None)
@@ -665,7 +686,7 @@ def _brace_alts(s):
 def _index_stale(rt, rel):
     """A folder on the Glob's path, or below it to 3 levels deep in the tree, changed after the index was written: files it has not seen."""
     try:
-        t = osp.getmtime(osp.join(rt, 'cache', 'glob-index.json')) + 1   # +1: its own write in cache/
+        t = osp.getmtime(osp.join(cache_dir() or '?', 'glob-index.json')) + 1   # +1: its own write in cache/
         parts = [p for p in rel.split('/') if p]
         if any(osp.getmtime(osp.join(rt, *parts[:i])) > t for i in range(len(parts) + 1)):
             return True
@@ -687,7 +708,7 @@ def _runtime_index(rt, fresh=False):
     """{first three runtime folders ('.' = its top files; Windows: lowercase): {lowercase file name: count}}, rebuilt when older than
     GLOB_INDEX_SEC or fresh (a folder on the Glob's path changed), one process at a time (lock); None: another process rebuilds it
     and the old one is stale or missing (the caller walks live)."""
-    f = osp.join(rt, 'cache', 'glob-index.json')
+    f = osp.join(cache_dir() or '?', 'glob-index.json')
     old = None
     try:
         young = time.time() - osp.getmtime(f) < GLOB_INDEX_SEC and not fresh

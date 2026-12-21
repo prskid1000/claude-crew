@@ -3,7 +3,7 @@
 (default: skills/pokey/targets.local.json, names targets/<t>/<user>/login|password), env (KIT_SECRET_<NAME>; read-only), keychain
 (the OS store), command (secrets.command.<verb> CLI lines). caps: write, list, rotate. A config value `secret:<name>` resolves
 through the store (resolve_ref). Guard: secret_paths(). Registers secret-store/file|env|keychain|command at import.
-Sections: L16-71 store · L74-135 file · L138-145 env · L148-244 keychain · L247-277 command
+Sections: L16-72 store · L75-136 file · L139-146 env · L149-245 keychain · L248-278 command
 Usage: from _kit.vendors import secret_store (no CLI). Exit codes: none (a missing secret raises)."""
 import json, os, re, shutil
 import os.path as osp
@@ -59,8 +59,9 @@ def resolve_ref(v):
 
 
 def secret_paths():
-    """Return protected secret file paths blocked by read guard (targets.local.json + secrets.<store>.paths)."""
-    return list(dict.fromkeys(x for x in ['skills/pokey/targets.local.json'] + list(setting(f'secrets.{store()}.paths', []) or []) if x))
+    """Return protected secret file paths blocked by read guard (targets.local.json + secrets.<store>.paths; guard_client.py mirrors it)."""
+    more = setting(f'secrets.{store()}.paths', []) or []
+    return list(dict.fromkeys(x for x in ['skills/pokey/targets.local.json'] + ([more] if isinstance(more, str) else list(more)) if x))
 
 
 def secret_file():
