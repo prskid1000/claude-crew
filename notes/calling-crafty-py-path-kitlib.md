@@ -6,8 +6,7 @@ roles: [crafty]
 source: agent
 status: new
 created: 2026-12-10
-updated: 2026-12-10
-hits: 1
+updated: 2026-12-22
+hits: 2
 ---
-Calling crafty.py -> path is kitlib/crafty/crafty.py, never skills/crafty/crafty.py
-**Why:** att-web finish step hit guard missing-path error
+Crafty scripts live in kitlib/crafty/: `kitlib/crafty/crafty.py`, `kitlib/crafty/devtools.py`; never skills/crafty/ or kitlib/devtools/ (guard missing-path cost 4 finish rounds).

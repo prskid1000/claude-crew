@@ -5,7 +5,7 @@ load: start
 roles: [kitty]
 source: migrated:LESSONS.md
 created: 2026-11-13
-updated: 2026-11-13
-hits: 2
+updated: 2026-12-22
+hits: 5
 ---
-Writing a file that holds regex or Windows paths -> use the Write tool (Bash heredocs in this harness mangle backslashes).
+Writing a file or edit script that holds regex, backslashes or Windows paths -> the Write tool, then run it; never a Bash heredoc (heredocs dropped backslashes, apostrophes and CRLF anchors: 5 missed replaces, broken test regexes).

@@ -2,10 +2,10 @@
 id: testy-run-ends-via-launch
 kind: lesson
 load: start
-roles: [pokey]
+roles: [bossy, pokey]
 source: migrated:LESSONS.md
 created: 2026-12-04
-updated: 2026-12-04
-hits: 9
+updated: 2026-12-22
+hits: 11
 ---
-a testy run ends via launch -Done -> finish the Learn phase (record signals) before launch -Done (run stopped before Learn 3x: steps and results lost)
+Closing a /testy or /buildy run with `launch -Done` -> let its Learn phase record its signals first (-Done before it keeps only an auto friction signal; 6 runs lost steps and lessons).

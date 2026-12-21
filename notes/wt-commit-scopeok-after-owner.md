@@ -2,11 +2,11 @@
 id: wt-commit-scopeok-after-owner
 kind: lesson
 load: start
-roles: [crafty]
+roles: [bossy, crafty]
 phases: [ship]
 source: migrated:LESSONS.md
 created: 2026-11-27
-updated: 2026-12-09
-hits: 5
+updated: 2026-12-22
+hits: 6
 ---
-wt commit -ScopeOk after an owner answer saying scope ok -> record scope with decide record -Gate scope -Item <branch>; the check reads a record keyed by branch (NO-WORD 2x)
+An owner answer or standing rule clears a gate (scope ok, proof waiver) -> `decide record -Gate scope|proof -Item <branch|task>` first, its id in the brief; `wt commit -ScopeOk` and finish read the record, never the answer text (NO-WORD 8x).

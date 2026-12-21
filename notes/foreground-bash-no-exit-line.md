@@ -5,8 +5,8 @@ load: start
 roles: [steppy]
 source: agent
 created: 2026-12-16
-updated: 2026-12-17
-hits: 2
+updated: 2026-12-22
+hits: 4
 ---
-A foreground Bash with no EXIT= line gives no proof of success -> end every launch with echo EXIT=$? unless the script prints its own EXIT= marker; a backgrounded command: read its output file until EXIT= shows.
-**Why:** 9 steps re-ran or guessed after output had no exit code +21 steps 2026-12-17 [g-f1bff84b]
+A Bash step -> append `; echo EXIT=$?` on the first call unless the script prints its own `EXIT=`; a backgrounded command: read its output file until `EXIT=` shows; still none: confirm by read-only checks (git status / log), never assume success.
+**Why:** 33 steps re-ran or guessed without an exit code (2026-12-17, g-f1bff84b)

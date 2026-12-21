@@ -5,7 +5,7 @@ load: start
 roles: [kitty]
 source: migrated:LESSONS.md
 created: 2026-11-13
-updated: 2026-11-13
-hits: 4
+updated: 2026-12-22
+hits: 5
 ---
-Kit token cap work -> measure the whole pass's headroom first (one trim plan), then one file per agent, never trim a file another agent edits, prove each trim by token or AST equality (parallel trims collided).
+Token cap work or a fix in a file near its cap (buildy.js, crafty SKILL.md, a test file) -> measure headroom first (`kitbag.py budget`, one trim plan per pass), forget or move a block before editing; one file per agent, never trim a file another agent edits; prove each trim by token or AST equality (parallel trims collided).
