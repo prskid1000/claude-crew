@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23-59 helpers · L61-170 setup · L172-453 config · L455-662 recover · L665-714 release · L716-826 cost · L828-913 scan ·
-  L915-1207 faults · L1209-1328 popups · L1330-1363 characters · L1365-1515 tools · L1517-1612 org layer
+  L915-1209 faults · L1211-1330 popups · L1332-1365 characters · L1367-1517 tools · L1519-1614 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -968,6 +968,8 @@ FAULT_CLASSES = [
     ('py-attr', r"^AttributeError: module '[\w.]+' has no attribute|^ImportError: cannot import name", r'\bpy(thon[\d.]*)?(\.exe)?\s+(\S+\s+){0,4}?-c\s', FAULT_GUARD + 'python -c using importlib.util after a bare import importlib, a name (from m import x, m.x, alias.x) its local module file does not define, or from <package> import x naming no module, folder or __init__ name (and x.y its module lacks) is denied with the near names; <pkg>.__version__ of an installed package defining none is denied with importlib.metadata.version', '2026-12-21T08:00'),
     ('kit-plugin', r"^NameError: name '\w+' is not defined", r'\bkitbag_\w+\b(?!\.py)', FAULT_GUARD + "python -c importing a kitbag_<x> plugin straight (import_module too) (it lacks kitbag's names) is denied with kitbag.plugin('<x>')", '2026-12-09T05:00'),
     ('py-name', r"^NameError: name '\w+' is not defined", r'\bpy(thon[\d.]*)?(\.exe)?\s+(\S+\s+){0,4}?-c\s', FAULT_GUARD + 'python -c reading a global name no line sets, imports or defines (no exec / eval / globals() / import * / del in it) is denied with the name and line', '2026-12-09T07:30'),
+    ('py-anchor', r'^ValueError: substring not found', r'\bpy(thon[\d.]*)?(\.exe)?\s+(\S+\s+){0,4}?-c\s', FAULT_GUARD + "python -c s = open(<literal file> or p = '<file>').read() ('rb' + decode, newline='' kept) then a top-level s.index / rindex('<literal>') the file lacks is denied (the CRLF form named when that is there): Grep the anchor, the Edit tool, or .find() and -1", '2026-12-21T14:00'),
+    ('own-anchor', r'^ValueError: substring not found', None, 'accepted: the caller\'s own script file or heredoc cut its run-time text at an anchor it did not find (Python names the line); no guard knows a run-time text', ''),
     ('ref-missing', r'fatal: Needed a single revision', r'\bgit\b', FAULT_GUARD + 'git rev-parse of a ref the repo lacks that starts longer ones (a cut branch name) is denied with those refs; rev-parse --short / --verify with 2+ refs is denied', '2026-12-09T07:30'),
     ('sha-missing', r"fatal: (Not a valid object name|bad object) |fatal: ambiguous argument '(?:[^']*\.\.\.?)?[0-9a-f]{7,40}(?:[\^~:][^']*)?': unknown revision", r'\bgit\b', FAULT_GUARD + 'git show / diff / log / cat-file of a hex sha the repo lacks (no fetch in the call) is denied with the fetch and MR-head refs', '2026-12-18T05:00'),
     ('board-msg-sender', r'^usage: board msg', FAULT_KIT, 'script: board msg takes the sender from -Session or KIT_AGENT / CLAUDE_AGENT; the SendMessage deny names -Agent', '2026-11-25'),

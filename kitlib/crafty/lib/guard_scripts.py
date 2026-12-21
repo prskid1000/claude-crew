@@ -2,12 +2,13 @@
 script-faults (owner 2026-11-25): agents' commands that fail the same way again and again (python -c through a .bat shim, bash -n
 failures, shell -Command payloads that do not parse, Git Bash /x arguments, bare java tools, case-clashing agent scripts, decide wait
 under timeout, /tmp in python / node code, sed -i on .py, cd to a missing folder, python -c opening a missing file or key or importing a
-module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref, git of a commit the repo lacks, open(p, 'wb').write(<expr>) emptying p first).
+module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref, git of a commit the repo lacks, open(p, 'wb').write(<expr>) emptying p first,
+s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-459 helpers · L462-1482 json walk · L1485-1523 edits · L1526-1932 commands · L1934-1989 agent id ·
-  L1991-2041 reads · L2043-2689 base tools"""
+Sections: L30-460 helpers · L463-1483 json walk · L1486-1524 edits · L1527-1992 commands · L1994-2049 agent id ·
+  L2051-2101 reads · L2103-2749 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1546,6 +1547,65 @@ def py_truncating_write(code):
             "Build the bytes first (new = ...), then write them (with open(p, 'wb') as fh: fh.write(new)), or use the Edit tool (script-fault py-truncate).")
 
 
+def py_anchor_miss(code, dir_):
+    """s = open(<literal file>).read() then a top-level s.index('<literal>') the file lacks -> deny text (faults 12-04..12-21: scripted cuts
+    raising ValueError: substring not found); the file is read the way the code reads it (newline='', 'rb' + decode: CRLF kept)."""
+    import ast
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError, TypeError):
+        return ''
+    stores = {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
+            stores[n.id] = stores.get(n.id, 0) + 1
+    if any(isinstance(n, ast.Try) for n in ast.walk(tree)):
+        return ''   # the code handles its own miss
+    lits, texts = {}, {}
+
+    def flat(n):   # one statement's expressions, no branch (x if c else y, a and b, lambdas, comprehensions)
+        yield n
+        for c in ast.iter_child_nodes(n):
+            if not isinstance(c, (ast.IfExp, ast.BoolOp, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+                yield from flat(c)
+    for st in tree.body:   # top level only: a branch or loop may skip the call
+        one = isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name) and stores.get(st.targets[0].id) == 1
+        v, val = (st.targets[0].id, st.value) if one else ('', None)
+        if isinstance(val, ast.Constant) and isinstance(val.value, str):
+            lits[v] = val.value   # p = '<file>'; open(p)
+            continue
+        dec = isinstance(val, ast.Call) and isinstance(val.func, ast.Attribute) and val.func.attr == 'decode'
+        rd = val.func.value if dec else val
+        op = rd.func.value if isinstance(rd, ast.Call) and isinstance(rd.func, ast.Attribute) and rd.func.attr == 'read' and not rd.args else None
+        if isinstance(op, ast.Call) and isinstance(op.func, ast.Name) and op.func.id == 'open' and op.args:
+            f = op.args[0].value if isinstance(op.args[0], ast.Constant) else lits.get(getattr(op.args[0], 'id', None))
+            kw = {k.arg: k.value.value for k in op.keywords if isinstance(k.value, ast.Constant)}
+            mode = op.args[1].value if len(op.args) > 1 and isinstance(op.args[1], ast.Constant) else kw.get('mode', 'r')
+            p = f if not isinstance(f, str) or _rooted(f) else _join_path(dir_, f) if dir_ else None
+            if isinstance(p, str) and isinstance(mode, str) and os.path.isfile(p) and os.path.getsize(p) <= 4 * 1024 * 1024:
+                try:
+                    with open(p, 'rb') as fh:
+                        b = fh.read()
+                    if 'b' in mode:
+                        texts[v] = (f, b.decode('utf-8', 'replace') if dec else b)
+                    elif not dec:
+                        t = b.decode(str(kw.get('encoding') or 'utf-8'), 'replace')
+                        texts[v] = (f, t if kw.get('newline') == '' else t.replace('\r\n', '\n').replace('\r', '\n'))
+                except (OSError, LookupError):   # an unknown encoding name: Python's own error names it
+                    pass
+            continue
+        for n in flat(st):
+            if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ('index', 'rindex') and n.args
+                    and isinstance(n.func.value, ast.Name) and n.func.value.id in texts and isinstance(n.args[0], ast.Constant)):
+                (f, t), a = texts[n.func.value.id], n.args[0].value
+                if type(a) is type(t) and a not in t:
+                    crlf = (' (its lines end in CRLF: ' + repr(a.replace('\n', '\r\n')) + ' is there)'
+                            if isinstance(a, str) and '\n' in a and a.replace('\n', '\r\n') in t else '')
+                    return (f'kit guard: {f} has no {a!r}{crlf}: {n.func.value.id}.{n.func.attr}() raises ValueError: substring not found. '
+                            'Grep the anchor first and copy it, or use the Edit tool (old_string); a scripted cut: .find() and stop on -1 (script-fault py-anchor).')
+    return ''
+
+
 def _py_risky(code):
     """cmd.exe ends at a newline, toggles on \\", splits a space-free argument at & | < > ^."""
     return bool(re.search(r'[\r\n"]', code) or (not re.search(r'\s', code) and re.search(r'[&|<>^()%]', code)))
@@ -1836,7 +1896,7 @@ def check_script_faults(a, verb=None):
                 and not any(w.startswith('GIT_') for w in words[:wi]) and (sm :=sha_miss(words[wi + 1:], cwd, win))):   # a fetch in the call may bring it: unknown until it runs
             return (f"kit guard: commit {sm[0]} is not in {sm[1]}: fetch it first (git -C {sm[1]} fetch origin <branch>; an MR head: "
                     "GitLab merge-requests/<iid>/head, GitHub pull/<n>/head), or it is another repo's commit (script-fault sha-missing).")
-        if is_bash and (pc := py_code(words)) and (nm := py_name_miss(pc)):
+        if is_bash and (pc := py_code(words)) and (nm := py_name_miss(pc) or py_anchor_miss(pc, cwd)):
             return nm
         pa = py_code(words, True) if is_bash else None
         if pa and re.search(r'[<>]', re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", '', seg)):
