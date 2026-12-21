@@ -288,6 +288,7 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch):
     assert fc('cd r/app && ../mcp/.venv/Scripts/python.exe -X utf8 -m pytest t.py; cd D:/k/rt/work/agents/a && ls', "ModuleNotFoundError: No module named 'google.adk'")[0] == 'repo-venv'   # faults 2026-12-09
     assert fc('r/.venv/Scripts/python.exe -X utf8 -c "import pokey.lib"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # python -c: the guard's
     assert fc('cd r/app && ../mcp/.venv/Scripts/python.exe -X utf8 -c "from services import sd"', "ModuleNotFoundError: No module named 'google.adk'")[0] == 'repo-venv'   # third-party
+    assert fc('cd D:/k/rt/work/evidence/t && "C:/u/mdb/.venv/Scripts/python.exe" -X utf8 dump.py', "ModuleNotFoundError: No module named 'openpyxl'")[0] == 'repo-venv'   # a quoted venv python
     assert fc('r/.venv/Scripts/python.exe -c "from lib import guard"', "ModuleNotFoundError: No module named 'lib'")[0] == 'py-import'   # a kit name
     assert kitbag.plugin('admin').fault_known('python s1.py 2>&1 | tail', "Traceback (most recent call last):\n  File \"s1.py\"\nModuleNotFoundError: No module named 'pokey.lib'")
     assert not kitbag.plugin('admin').fault_known('python -c "import bcrypt" 2>&1 || pip install bcrypt', "ModuleNotFoundError: No module named 'bcrypt'")
@@ -421,6 +422,7 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
         assert ('kitlib' in (gs.check_script_faults({'raw': av_cmd, 'rw': av_cmd, 'hook': {'tool_name': 'Bash', 'cwd': d}}) or '')) == want
         rel_cmd = f'cd {tmp_path.as_posix()} && python -X utf8 work/qa-runs/T1/s5.py {(tmp_path / "skills").as_posix()}'   # a relative script path (Windows join: \)
         assert ('kitlib' in (gs.check_script_faults({'raw': rel_cmd, 'rw': rel_cmd, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}}) or '')) == want
+    assert "kitbag.plugin('settings')" in gs.py_script_miss(str(wk / 'p.py'), "import sys\nk, o = sys.argv[1], sys.argv[2]\nsys.path.insert(0, k + '/kitlib/bossy')\nimport kitbag_settings as s")
     assert gs.py_script_miss(str(wk / 'b.py'), 'from bossy.lib import kit_admin') is None   # no sys.path of its own: the runner sets it
     assert gs.py_script_miss(str(wk / 'test_d.py'), code) is None   # pytest puts the rootdir on the path
     ls_cmd = 'ls -d q q/*Codebase* 2>&1'

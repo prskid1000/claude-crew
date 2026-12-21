@@ -1017,7 +1017,7 @@ def py_script_miss(path, code, raw='', cwd=None, args=()):
     except Exception:   # a finder's own error: no guess (a guard crash blocks the call)
         return None
     deny = (im or {}).get('deny') or ''
-    return deny if 'script-fault py-import)' in deny else None   # the attr / importlib rules read prose in a whole file: python -c only
+    return deny if re.search(r'script-fault (py-import|kit-plugin)\)', deny) else None   # the attr / importlib rules read prose in a whole file: python -c only (faults 2026-12-21: a plugin import fell through to _kit)
 
 
 def _py_try_import(code):
