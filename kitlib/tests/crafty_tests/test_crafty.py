@@ -922,6 +922,8 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
     argvs.clear()   # a contract shard (<m>~contract~s<n>) sends the contract like <m>~contract
     assert lb.cmd_run(argparse.Namespace(set='s', model='m~contract~s1', ids=['t1'], roles=None, force=False, agent='x', timeoutsec=5, shape='replay', cloud='')) == 0
     assert open(argvs[0][argvs[0].index('--append-system-prompt-file') + 1], encoding='utf-8').read().startswith('Your whole reply is ONE JSON object')
+    lb.cmd_score(argparse.Namespace(set='s', model='m~contract~s1', judge='off', ids=['t1'], roles=[]))   # score reads the shard as contract too
+    assert 't1' in get_json(str(tmp_path / 'local-bench' / 's' / 'm_contract_s1' / 'score.json'))
     # score: a client exit (11-13) fails the answer, a launcher refusal is infra; a count that differs fails the decision
     set_json(str(tmp_path / 'local-bench' / 's' / 'c' / 'results.json'), {'t1': {'rc': '11', 'sec': 1, 'promptSha': 'p'}, 't2': {'rc': '1', 'sec': 1, 'promptSha': 'p'}})
     lb.cmd_score(argparse.Namespace(set='s', model='c', judge='off', ids=[], roles=[]))
