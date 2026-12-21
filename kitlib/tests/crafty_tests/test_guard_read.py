@@ -82,9 +82,16 @@ def test_secret_store_files_denied(tmp_path, monkeypatch):
     monkeypatch.setattr(guard_client, 'param', lambda k: 0)
     monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
     monkeypatch.setattr(kit_config, 'kit_config', lambda kit: {'secrets': {'store': 'Vault', 'vault': {'paths': ['org\\keys.local.json']}}})
-    for f in (tmp_path / 'skills' / 'pokey' / 'targets.local.json', tmp_path / 'org' / 'KEYS.local.json'):
+    tl = str(tmp_path / 'skills' / 'pokey' / 'targets.local.json')
+    for f in (tl, tl + '.', tl + ' ', tl + '::$DATA', str(tmp_path / 'org' / 'KEYS.local.json')):   # Windows opens each alias as the file
         with pytest.raises(Denied, match='holds test logins'):
-            guard_client.read_rule({'file_path': str(f)}, '')
+            guard_client.read_rule({'file_path': f}, '')
+    monkeypatch.setattr(kit_config, 'kit_config', lambda kit: {'secrets': {'file': {'paths': '../keys.json'}}})   # a string; next to the kit
+    with pytest.raises(Denied, match='holds test logins'):
+        guard_client.read_rule({'file_path': os.path.join(os.path.dirname(guard_client.KIT), 'keys.json')}, '')
+    monkeypatch.setattr(kit_config, 'kit_config', lambda kit: (_ for _ in ()).throw(ValueError('bad layer')))   # unreadable settings
+    with pytest.raises(Denied, match='holds test logins'):
+        guard_client.read_rule({'file_path': tl}, '')
     for f in (tmp_path / 'org' / 'notes.json', tmp_path / 'xorg' / 'keys.local.json'):   # a sibling; a folder tail, never a name tail
         f.parent.mkdir()
         f.write_text('{}', encoding='utf-8')

@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-119 crash · L122-205 plain · L208-274 warm · L277-784 context · L787-884 idle
+Sections: L25-119 crash · L122-205 plain · L208-274 warm · L277-789 context · L792-889 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -384,7 +384,7 @@ SECRET_WAYS = ("Instead: names + tenants: pokey.py user list -Target <t> · a ca
 
 def secret_paths():
     """_kit.vendors.secret_store.secret_paths() without the vendor imports: targets.local.json + secrets.<store>.paths, as
-    lowercase '/' paths (a relative one matches any folder's tail); unreadable settings: targets.local.json alone."""
+    lowercase '/' paths (a relative one: also under the kit, and any folder's tail); unreadable settings: targets.local.json alone."""
     ps = ['skills/pokey/targets.local.json']
     try:
         from kit_config import kit_config, cfg_at
@@ -393,7 +393,9 @@ def secret_paths():
         ps += [more] if isinstance(more, str) else list(more)
     except Exception:   # noqa: BLE001 - the default file stays denied
         pass
-    return [p for p in dict.fromkeys(osp.normpath(str(x)).replace('\\', '/').strip('/').lower() for x in ps if x) if p not in ('', '.')]
+    ps = [osp.expanduser(str(x)) for x in ps if x]
+    ps += [osp.join(KIT, x) for x in ps if not osp.isabs(x)]   # '../keys.json': next to the kit
+    return [p for p in dict.fromkeys(osp.normpath(x).replace('\\', '/').strip('/').lower() for x in ps) if p not in ('', '.') and not p.startswith('../')]
 
 
 def _num(s):
@@ -450,8 +452,8 @@ def read_rule(ti, who=''):
     """Enforce read limits on secret files, duplicate screenshot reads, oversized kit scripts, and token budgets."""
     f = str(ti.get('file_path') or '')
     # the secret store's files: settings.json's deny covers Claude Code's Read of targets.local.json; this covers every file and CLI
-    fn = osp.normpath(f).replace('\\', '/').lower() if f else ''
-    if fn and any(fn == p or fn.endswith('/' + p) for p in secret_paths()):
+    forms = {re.sub(r'(::\$\w+|[. ]+)$', '', osp.normpath(x)).replace('\\', '/').lower() for x in ((f, osp.realpath(f)) if f else ())}   # Windows aliases, links
+    if any(x == p or x.endswith('/' + p) for x in forms for p in secret_paths()):
         deny(f'kit guard: {f} holds test logins and secrets (secrets.store): never read or print it. {SECRET_WAYS}')
     if f and re.search(r'(?i)\.(png|jpe?g|webp)$', f):
         note = image_rule(f, who, ti.get('limit') is not None)
@@ -708,7 +710,10 @@ def _runtime_index(rt, fresh=False):
     """{first three runtime folders ('.' = its top files; Windows: lowercase): {lowercase file name: count}}, rebuilt when older than
     GLOB_INDEX_SEC or fresh (a folder on the Glob's path changed), one process at a time (lock); None: another process rebuilds it
     and the old one is stale or missing (the caller walks live)."""
-    f = osp.join(cache_dir() or '?', 'glob-index.json')
+    cache = cache_dir()
+    if not cache:
+        return None   # no cache folder: the caller walks live
+    f = osp.join(cache, 'glob-index.json')
     old = None
     try:
         young = time.time() - osp.getmtime(f) < GLOB_INDEX_SEC and not fresh
