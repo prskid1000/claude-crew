@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L30-460 helpers · L463-1483 json walk · L1486-1524 edits · L1527-2003 commands · L2005-2060 agent id ·
-  L2062-2112 reads · L2114-2760 base tools"""
+Sections: L30-460 helpers · L463-1483 json walk · L1486-1524 edits · L1527-2011 commands · L2013-2068 agent id ·
+  L2070-2120 reads · L2122-2768 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1550,8 +1550,8 @@ def py_truncating_write(code):
 def py_anchor_miss(code, dir_):
     """s = open(<literal file>).read() then a top-level s.index('<literal>') the file lacks -> deny text (faults 12-04..12-21: scripted cuts
     raising ValueError: substring not found); the file is read the way the code reads it (newline set, 'rb' + decode: CRLF kept)."""
-    if not re.search(r'\.r?index\(', code or '') or re.search(r'\bchdir\(', code):
-        return ''   # no cut, or the code moves its own cwd
+    if not re.search(r'\.r?index\(', code or '') or re.search(r'\bchdir\(|\.write_(text|bytes)\(|\bsubprocess\b|\bos\.(system|replace|rename)\b|\bshutil\.', code):
+        return ''   # no cut, or the code moves its cwd or changes files another way
     try:
         return _py_anchor_miss(code, dir_)
     except Exception:   # a guard crash blocks the call: no guess
@@ -1571,7 +1571,18 @@ def _py_anchor_miss(code, dir_):
             tested |= {c.id for c in n.comparators if isinstance(c, ast.Name)}   # 'x' in s: the code tests the anchor first
         elif isinstance(n, ast.Attribute) and n.attr in ('find', 'rfind', 'count', 'startswith', 'endswith') and isinstance(n.value, ast.Name):
             tested.add(n.value.id)
-    lits, texts = {}, {}
+    lits = {n.targets[0].id: n.value.value for n in ast.walk(tree) if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
+            and stores.get(n.targets[0].id) == 1 and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)}   # p = '<file>'; open(p)
+    wrote = set()   # files the code writes: read back after the write, the disk copy is stale (None: a path known only at run time)
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == 'open' and n.args:
+            m = n.args[1] if len(n.args) > 1 else next((k.value for k in n.keywords if k.arg == 'mode'), ast.Constant('r'))
+            if not (isinstance(m, ast.Constant) and isinstance(m.value, str) and not re.search(r'[wax+]', m.value)):
+                a = n.args[0]
+                wrote.add(a.value if isinstance(a, ast.Constant) else lits.get(a.id) if isinstance(a, ast.Name) else None)
+    if None in wrote:
+        return ''
+    texts = {}
 
     def flat(st):   # one simple statement's expressions, no branch (x if c else y, a and b, lambdas, comprehensions)
         todo = [st]
@@ -1582,9 +1593,6 @@ def _py_anchor_miss(code, dir_):
     for st in tree.body:   # top level only: a branch or loop may skip the call
         one = isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name) and stores.get(st.targets[0].id) == 1
         v, val = (st.targets[0].id, st.value) if one else ('', None)
-        if isinstance(val, ast.Constant) and isinstance(val.value, str):
-            lits[v] = val.value   # p = '<file>'; open(p)
-            continue
         dec = isinstance(val, ast.Call) and isinstance(val.func, ast.Attribute) and val.func.attr == 'decode'
         rd = val.func.value if dec else val
         op = rd.func.value if isinstance(rd, ast.Call) and isinstance(rd.func, ast.Attribute) and rd.func.attr == 'read' and not rd.args else None
@@ -1594,7 +1602,7 @@ def _py_anchor_miss(code, dir_):
             kw = {k.arg: k.value.value for k in op.keywords} if known else {}
             mode = op.args[1].value if len(op.args) > 1 else kw.get('mode', 'r')
             p = f if not isinstance(f, str) or _rooted(f) else _join_path(dir_, f) if dir_ else None
-            if known and isinstance(p, str) and isinstance(mode, str) and os.path.isfile(p) and os.path.getsize(p) <= 4 * 1024 * 1024:
+            if known and f not in wrote and isinstance(p, str) and isinstance(mode, str) and os.path.isfile(p) and os.path.getsize(p) <= 4 * 1024 * 1024:
                 with open(p, 'rb') as fh:
                     b = fh.read()
                 if 'b' in mode:
