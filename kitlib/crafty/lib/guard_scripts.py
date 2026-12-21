@@ -937,8 +937,10 @@ def py_attr_miss(code, n, spec):
                 return _py_no_name(n, ', '.join(dirs), w, {x for x in parts | init if not x.startswith(('_', '.'))})
         for m in re.finditer(rf'\bimport\s+{re.escape(n)}(?:\s+as\s+(\w+))?(?![\w.])', code):   # import <package>; <package>.x (faults 2026-12-21: _kit.log_file)
             used, sets = _py_uses(code, m.group(1) or (n if '.' not in n else ''))
+            if re.search(rf'\bsetattr\(\s*{re.escape(m.group(1) or n)}\s*,', code):
+                continue   # the code makes names at run time
             for w in dict.fromkeys(used):
-                if init is None or w in init | sets or w.startswith('__') or any(os.path.exists(os.path.join(d, w + s)) for d in dirs for s in ('.py', '')):
+                if init is None or w in init | sets or w.startswith('__') or any(os.path.exists(os.path.join(d, w + s)) for d in dirs for s in ('', *importlib.machinery.all_suffixes())):
                     continue
                 homes = [os.path.join(d, x) for d in dirs for x in _ls(d, False) if x.endswith('.py') and w in (_py_defs(os.path.join(d, x)) or ())]
                 own = [p for p in homes if re.search(rf'^(def|class)\s+{w}\b|^{w}\s*=', open(p, encoding='utf-8').read(), re.M)]   # its definer over a re-import

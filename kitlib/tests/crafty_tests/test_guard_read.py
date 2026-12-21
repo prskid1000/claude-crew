@@ -219,6 +219,21 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     assert not sl[0] and 'base-tool monitor' in sl[1] and 'base-tool monitor' in sl[2]
 
 
+def test_heavy_kit_pytest_names_the_area(monkeypatch):   # guard log 12-21: 40 kit pytest runs got the product gate hint
+    gd = importlib.import_module('crafty.lib.guard')
+    monkeypatch.setattr(gd, 'write_log', lambda *a, **k: None)
+
+    def deny(cmd, cwd='D:/r/app'):
+        try:
+            gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': cwd}).check_heavy()
+        except gd._Done as e:
+            return str(e.out)
+        return ''
+    assert '--area guard-pyread' in deny('python -m pytest kitlib/tests/crafty_tests/test_guard_pyread.py -k pkg')
+    assert '--area guard-read' in deny('python -m pytest crafty_tests/test_guard_read.py', 'D:/w/.kit-worktrees/k-.claude/kitlib/tests')   # the kit cwd
+    assert 'memory gate' in deny('python -m pytest tests/test_orders.py')   # a product run keeps the gate hint
+
+
 def test_fetch_json_read_in_the_same_call(tmp_path):   # faults 2026-12-19: curl -o an HTML page, then json.load
     from crafty.lib import guard_scripts as gs
     run = lambda cmd: gs.check_script_faults({'raw': cmd, 'rw': cmd, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}})
