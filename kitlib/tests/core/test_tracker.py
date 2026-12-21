@@ -44,6 +44,12 @@ def test_tracker_pure_and_local_flow(tr, capsys, monkeypatch):
     m = ti.to_scope_roles('L9', [{'name': n, 'type': y} for n, y in (('To Do', 'open'), ('refined', 'open'), ('shipped', 'closed'), ('odd', 'custom'), ('blocked', 'custom'), ('promoted', 'custom'))])
     assert m['roles'].get('open') == ['To Do', 'refined'] and m['roles']['closed'] == ['shipped'] and m['roles']['onHold'] == ['blocked'] and m['unmapped'] == ['odd']
     assert ti.missing_roles(m) == ['inTest'] and ti.unmapped_status('odd', 'L9').startswith('UNMAPPED STATUS odd (list L9)')
+    with monkeypatch.context() as mp:   # inTest turned off on purpose: no MISSING ROLE
+        mp.setattr(T, 'status_off', lambda k: k == 'inTest')
+        assert ti.missing_roles(m) == []
+    with monkeypatch.context() as mp:
+        mp.setattr(ti, 'setting', lambda k, d=None: {'L9': {'inTest': None}} if k == 'tracker.statusMap' else d)
+        assert ti.missing_roles(m) == []
     # parent follows its subtasks: a held subtask holds it; a held parent moves only to inTest, once every open subtask is in test
     assert ti.parent_status_target('onHold', ['inTest', 'closed']) == 'inTest' and ti.parent_status_target('onHold', ['inTest', 'promoted']) == ''
     assert ti.parent_status_target('promoted', ['inTest', 'onHold']) == '' and ti.parent_status_target('promoted', ['inTest']) == 'inTest'
