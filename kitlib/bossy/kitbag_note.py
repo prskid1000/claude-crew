@@ -303,7 +303,7 @@ def doc_warns(k):
                 best = max(best, run)
             if len(segs) > 2 and best >= FLOW_RUN:
                 out.append(('FLOW-LITERAL', f'{f}:{i}', f'{best} flow stages chained: the FLOW line renders them (kitbag.py flow --steps dev|test); name a stage or its key'))
-            near = lambda key, v: re.search(rf'{re.escape(key)}`?\s*[:=]\s*`?{re.escape(v)}(?![\w-])|(?<![\w.-]){re.escape(v)}(?![\w-])[^`\n]{{0,20}}`{re.escape(key)}', ln)   # the value beside its key
+            near = lambda key, v: re.search(rf'{re.escape(key)}`?\s*[:=]\s*`?{re.escape(v)}(?![\w-])|(?<![\w.-]){re.escape(v)}(?![\w-])(?:\s+\w+)?\s*\(`{re.escape(key)}', ln)   # the value beside its key
             hit = next(((key, v) for key, v in keys if key in ln and near(key, v)), None)
             if hit:
                 out.append(('FLOW-LITERAL', f'{f}:{i}', f'names {hit[0]} with its value {hit[1]}: name the key only (its value varies by layer and mode)'))
