@@ -9,9 +9,9 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-296 builds · L299-1104 supervise · L1107-1536 shells ·
-  L1539-2596 page · L2599-2702 release · L2705-2744 lines · L2747-2914 cleanup · L2917-3039 launch · L3042-3316 pause ·
-  L3319-3358 origin · L3361-3664 page assets
+Sections: L27-149 helpers · L152-183 land · L186-198 reap · L201-296 builds · L299-1106 supervise · L1109-1540 shells ·
+  L1543-2593 page · L2596-2695 release · L2698-2737 lines · L2740-2907 cleanup · L2910-3032 launch · L3035-3312 pause ·
+  L3315-3354 origin · L3357-3660 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -21,9 +21,7 @@ from _kit.clock import parse as _dt
 from _kit.jsonio import read_json as _read
 from bossy.lib import util
 
-LAND_LOCK = 'kit-land'   # lib/kit_admin.py $KitLandLock
 IS_WIN = os.name == 'nt'
-MSG_KINDS = ('note', 'hold', 'dispute', 'rule', 'rollback', 'report', 'pause')   # board msg schema {kind, to, text, ref}
 
 
 # ---- helpers: time, params, cross-area calls, kit commands, process snapshot
@@ -154,10 +152,11 @@ def _update_lease(o):
 # ---- land: who holds or waits in the land queue (<state>/runtimes/locks.json {held: {lock: entry}, waiting: [entry]})
 def land_line(state=None):
     """Return land queue entries, holder first: [{agent | holder, session, dir, ...}]."""
+    from bossy.lib.kit_admin import LAND
     st = state if isinstance(state, dict) else (jsonio.read_json(paths.kit_path('locks'), {}) or {})
     held = (st.get('held') or {}) if isinstance(st.get('held'), dict) else {}
-    out = [held[LAND_LOCK]] if isinstance(held.get(LAND_LOCK), dict) else []
-    out += sorted((w for w in (st.get('waiting') or []) if isinstance(w, dict) and w.get('lock') == LAND_LOCK), key=lambda w: str(w.get('at') or ''))
+    out = [held[LAND]] if isinstance(held.get(LAND), dict) else []
+    out += sorted((w for w in (st.get('waiting') or []) if isinstance(w, dict) and w.get('lock') == LAND), key=lambda w: str(w.get('at') or ''))
     return out
 
 
@@ -208,7 +207,7 @@ def build_failures(hist, now, log_rows=(), minutes=60):
         if len(last) != 3 or any(x.get('ok') for x in last) or not last[-1].get('at') or _min(now, _dt(last[-1]['at'])) >= minutes:
             continue
         fail_at, d = _dt(last[-1]['at']), k.split('|', 1)[-1]
-        ends = [e for e in log_rows if e.get('event') == 'end' and e.get('at')]
+        ends = [e for e in log_rows if e.get('event') == 'end' and _dt(e.get('at'))]   # an unparsable stamp: skipped, never compared
         whos = [e.get('owner') for e in ends if f"{e.get('kind')}|{e.get('project')}" == k and int(e.get('code') or 0)]
         who = whos[-1] if whos else None
         if who:
@@ -281,7 +280,8 @@ def cache_flush(wait_min, mem, now, timeout_sec=120):
         return None
     with open(st, 'w', encoding='utf-8') as fh:
         fh.write(_stamp(now))
-    r = proc.run_exe('pwsh', ['-NoProfile', '-NonInteractive', '-Command', cmd], int(timeout_sec))   # ref-ok: gate.cacheFlush is a person's shell command, run as configured
+    sh = ('pwsh', ['-NoProfile', '-NonInteractive', '-Command', cmd]) if IS_WIN else ('sh', ['-c', cmd])   # ref-ok: gate.cacheFlush is a person's shell command, run as configured
+    r = proc.run_exe(sh[0], sh[1], int(timeout_sec))
     if r.timed_out or r.code:
         first = ([x for x in f'{r.err}\n{r.out}'.split('\n') if x.strip()] or [''])[0]
         why = f'timed out after {int(timeout_sec)} s' if r.timed_out else f'exit {r.code}: {first}'
@@ -468,6 +468,8 @@ def qa_left_out_flags(now=None, cleared=None, room=None, link=None, held=None):
         if not x.get('inTestAt') or x.get('notMine'):
             continue
         at = _dt(x['inTestAt'])
+        if not at:
+            continue
         h = (now - at).total_seconds() / 3600
         if h < hrs:
             continue
@@ -635,7 +637,7 @@ def supervise_guard_resources(auto_fix=False, sw=None):
     bph = int(_p('gate.buildsPerHour'))
     from bossy.lib import kit_admin, orphans, supervise_stats
     by_owner = supervise_stats.builds_by_owner
-    ends = lambda a, b: [e for e in b_log if e.get('event') == 'end' and e.get('at') and a <= _dt(e['at']) < b]
+    ends = lambda a, b: [e for e in b_log if e.get('event') == 'end' and (t := _dt(e.get('at'))) and a <= t < b]
     h_end = now.astimezone().replace(minute=0, second=0, microsecond=0)
     h_key = h_end.strftime('%Y%m%d%H')   # one sample per builder per finished clock hour
     if state.get('buildsObsHour') != h_key:
@@ -1098,7 +1100,7 @@ def untracked_mr_flag(state, now, within=lambda: True):
         adds.append(f"python -X utf8 {kit_cmd_text('orch')} track add -Task {mt.group('id') if mt else '<task>'} -Mrs '{m['repo']}!{m['iid']}'")
     no_task = f" (no task yet: python -X utf8 {kit_cmd_text('dev')} tracker create -Spec <json> (crafty.py 'task spec'), never free text)" if any('<task>' in a for a in adds) else ''
     listed = '; '.join(f"{m['repo']}!{m['iid']} ({m['title'][:50]})" for m in un)
-    return flag('WATCH', f"{len(un)} MR(s) of {um['user']} merged in 24 h tracked by no task: {listed}",
+    return flag('WATCH', f"{len(un)} MR(s) of {um['user']} merged in {_p('supervise.windowHours'):g} h tracked by no task: {listed}",
                 f"Link each to its task: {'; '.join(adds)}{no_task}; then track run (no task: supervise -Ack; not the owner's: track ignore -Mrs <MR> -Reason '<why>').",
                 kind='UNTRACKED MR', who=um['user'], problem=f"{', '.join(refs[:5])}{f' +{len(refs) - 5}' if len(refs) > 5 else ''} merged, no task",
                 next='track add -Task <id> -Mrs <MR> each (full: report)', refs=refs)
@@ -1247,7 +1249,7 @@ def find_shell_transcripts(want):
                         continue
                     gap = abs((_dt(o['timestamp']) - want[k]['created']).total_seconds()) if o.get('timestamp') else 119
                     if gap <= 120:
-                        seen.setdefault(k, set()).add(_full(f))
+                        seen.setdefault(k, set()).add(_norm_path(f))
                     if gap <= 120 and (k not in out or gap < out[k]['gap']):
                         out[k] = {'file': f, 'bg': u['bg'], 'mon': u['mon'], 'gap': gap, 'tuid': u['id'], 'out': out_path(text, u['id']) if kind == 'claude' else ''}
     for k, v in out.items():
@@ -1255,8 +1257,10 @@ def find_shell_transcripts(want):
     return out
 
 
-def _full(x):
-    return osp.abspath(str(x)).rstrip('\\/').lower() if IS_WIN else osp.abspath(str(x)).rstrip('/')
+def _norm_path(x):
+    """A path compared across callers: absolute, '/' separators, no trailing '/'; case-folded on Windows (_norm_dir: command text)."""
+    p = osp.abspath(str(x)).replace('\\', '/').rstrip('/')
+    return p.lower() if IS_WIN else p
 
 
 def shell_owner(tx, board):
@@ -1264,9 +1268,9 @@ def shell_owner(tx, board):
     if not tx:
         return {'name': 'unknown', 'finished': False, 'coordinator': False}
     root = _transcript_root('claude').get('dir')
-    if root and _full(osp.dirname(tx)) == _full(root):
+    if root and _norm_path(osp.dirname(tx)) == _norm_path(root):
         return {'name': 'coordinator', 'finished': False, 'coordinator': True}
-    es = sorted((b for b in board if b.get('transcript') and _full(b['transcript']) == _full(tx)), key=lambda b: _dt(b.get('joined')) or util.now())
+    es = sorted((b for b in board if b.get('transcript') and _norm_path(b['transcript']) == _norm_path(tx)), key=lambda b: _dt(b.get('joined')) or util.now())
     e = es[-1] if es else None
     name, fin = (e or {}).get('agent'), (e or {}).get('status') == 'left'
     m = re.search(r'agent-(\w+)\.jsonl$', tx)
@@ -1490,8 +1494,8 @@ def stop_left_shells(entry, procs=None, hits=None, kill=None, board=None, land_s
     board = _json_files(paths.kit_path('board')) if board is None else board
     others = [b for b in board if str(b.get('session') or '') != ses]
     root = _transcript_root('claude').get('dir')
-    if (root and _full(osp.dirname(tx)) == _full(root)) or any(
-            b.get('status') != 'left' and b.get('transcript') and _full(b['transcript']) == _full(tx) for b in others):
+    if (root and _norm_path(osp.dirname(tx)) == _norm_path(root)) or any(
+            b.get('status') != 'left' and b.get('transcript') and _norm_path(b['transcript']) == _norm_path(tx) for b in others):
         return []   # a shared transcript: no shell is provably this session's
     me = {'name': entry.get('agent'), 'session': ses}
     keep = held_dirs(others, land_state)   # land entries' dirs (its own too: a handoff's successor lands there) + live rows' worktrees
@@ -1507,7 +1511,7 @@ def stop_left_shells(entry, procs=None, hits=None, kill=None, board=None, land_s
     for p in sh:
         h = hits.get(str(p['pid']))
         w = want[str(p['pid'])]
-        if not h or not h.get('bg') or h.get('shared') or _full(h['file']) != _full(tx):
+        if not h or not h.get('bg') or h.get('shared') or _norm_path(h['file']) != _norm_path(tx):
             continue
         if hp and str(p.get('ppid')) != hp:
             continue   # another agent process's shell (pid ancestry: its parent is not this row's holder)
@@ -1539,13 +1543,7 @@ def supervise_guard_shells(auto_fix=False, sw=None):
 # ---- page: dashboard data (the server renders; supervise.output)
 def dash_url():
     """Return the local dashboard base URL."""
-    dp = int(_p('dashboard.port'))
-    if dp < 1:
-        try:
-            dp = int(params.spec('dashboard.port').get('default'))
-        except Exception:
-            dp = 8765
-    return f'http://127.0.0.1:{dp}/'
+    return f"http://127.0.0.1:{int(_p('dashboard.port'))}/"   # the port kitbag_serve.port_param binds (registry default)
 
 
 def dash_up():
@@ -2049,9 +2047,8 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     from bossy.lib import dash_live as dl
     h = page_helpers(j, only)
     j, st, e, n1, ps, at, want = h.j, h.st, h.e, h.n1, ss.ps, h.at, h.want
-    when, fold, section, table, task_a = h.when, h.fold, h.section, h.table, h.task_a
+    when, fold, section, task_a = h.when, h.fold, h.section, h.task_a
     num, rnd, dt = ss.num, ss.rnd, ss.dt
-    nw_ = lambda: datetime.timedelta
     # L730-753: agents (one agent = one row: a QA run's board row joins its live workflow), counts, memory, disks
     agents = _l(j.get('agents'))
     flags = _l(j.get('flags'))
@@ -2600,8 +2597,8 @@ def _params_rows():
 def agent_builds(agent, dirs=()):
     """Find live gated builds for `agent` ('*' matches all) via gate holder or worktree path."""
     def inside(p):
-        p = str(p or '').rstrip('\\/').lower()
-        return any(w and p.startswith(str(w).rstrip('\\/').lower()) for w in dirs)
+        p = _norm_path(p) if p else ''
+        return bool(p) and any(w and (p == _norm_path(w) or p.startswith(_norm_path(w) + '/')) for w in dirs)   # kitty-1 never matches kitty-10
     return [t for t in _ledger_entries(False) if agent == '*' or t.get('owner') == agent or inside(t.get('dir'))]
 
 
@@ -2619,9 +2616,6 @@ def stop_agent_builds(agent, reason, dirs=()):
     return out
 
 
-RELEASE_FAILED = {'v': False}
-
-
 def release_agent(agents, reason='agent finished', session='', keep=()):
     """Release every resource lease held by each named agent (phone, slot, env, gpu, seat, builds, land queue, tabs, stale log holds); keep: kinds ('slot', 'env') left held."""
     agents = config.split_list(agents if isinstance(agents, (list, tuple)) else [agents])
@@ -2633,7 +2627,6 @@ def release_agent(agents, reason='agent finished', session='', keep=()):
         r = run_cmd(name, a, 180)
         lines = [x.strip() for x in re.split(r'\r?\n', f'{r.out} {r.err}') if x.strip()]
         if r.code:
-            RELEASE_FAILED['v'] = True
             return f"FAILED {' | '.join(lines[-4:])[:400]}"   # the last line alone was a bare 'env:' (its cause sat a line above)
         return (lines or [''])[-1]
     out = []
@@ -3141,7 +3134,7 @@ def close_finished_runs(hours=168):
             wf = next((w for w in wfs if osp.basename(str(w)) == s['runId']), None)
         elif sj.get('wfDir') and sj.get('fnv'):
             for w in wfs:
-                if _full(w) == _full(str(sj['wfDir'])) and any(rx.search(jsonio.read_text(a) or '') for a in glob.glob(osp.join(glob.escape(str(w)), 'agent-*.jsonl'))):
+                if _norm_path(w) == _norm_path(str(sj['wfDir'])) and any(rx.search(jsonio.read_text(a) or '') for a in glob.glob(osp.join(glob.escape(str(w)), 'agent-*.jsonl'))):
                     wf = w
                     break
         hl = sum(1 for x in (s.get('record'), sj) if x and util.holder_alive(x) is True)
@@ -3172,6 +3165,8 @@ def close_stale_pauses(hours=24):
         if p.get('state') not in ('paused', 'pausing') or not p.get('at'):
             continue
         at = _dt(p['at'])
+        if not at:
+            continue
         why = None
         age = (now - at).total_seconds() / 3600
         fin_live = p.get('finisher') and proc.pid_alive(p['finisher'])
@@ -3220,7 +3215,8 @@ def pause_count(rec, opn):
 def pause_safe(a, at):
     """Verify an unconfirmed paused agent is safe to power off (recent checkpoint, clean worktrees, no builds or local-env leases)."""
     ck = util.checkpoint(a.get('agent'), str(a.get('run') or ''))
-    if not ck or ck.get('done') or not ck.get('updated') or (at and _dt(ck['updated']) < _dt(at)):
+    up, at = _dt((ck or {}).get('updated')), _dt(at) if at else None
+    if not ck or ck.get('done') or not up or (at and up < at):
         return False
     b = _board(a) or {}
     wts = list(dict.fromkeys(w for w in list(ck.get('worktrees') or []) + list(b.get('worktrees') or []) if re.search(r'[\\/]', str(w)) and osp.isdir(str(w))))

@@ -182,6 +182,59 @@ def test_land_gone_holder(kit_env):
     assert sv.land_gone(train, [], t, lambda e: 0, no, True) is None and sv.land_gone(train, [], t, lambda e: 0, no, False) == 8
 
 
+def test_workflows_skip_torn_lines_and_closed_runs(kit_env, monkeypatch, tmp_path):
+    """A torn journal line is skipped, never fails the section; a run launch -Done closed raises no DECISION LOOP."""
+    from _kit import status as kstatus
+    from bossy.lib import outcomes, supervise as sv
+    dirs = []
+    for name in ('wf_open', 'wf_done'):
+        d = tmp_path / name
+        d.mkdir()
+        ev = [{'type': 'started', 'agentId': 'a1', 'label': 'build:p3'}, {'type': 'completed'}]
+        (d / 'journal.jsonl').write_text('\n'.join(json.dumps(e) for e in ev) + '\n{"type": "res', encoding='utf-8')
+        dirs.append(str(d))
+    _launch('done', runId='wf_done', completed='2026-12-21T16:40:56Z')
+    monkeypatch.setattr(kstatus, 'recent_workflow_dirs', lambda scope='': dirs)
+    monkeypatch.setattr(outcomes, 'decision_loops', lambda ev, w: [{'label': 'build:p3', 'created': None, 'what': f'DECISION LOOP {osp.basename(w)}', 'action': 'x'}])
+    sw = sv.Sweep(datetime.datetime.now().timestamp(), {})
+    sv.sec_workflows(sw)
+    assert [f['what'] for f in sw.flags if 'LOOP' in f['what']] == ['DECISION LOOP wf_open']
+
+
+def test_track_lines_skip_held_and_closed_tasks(kit_env, monkeypatch):
+    """track run lines read the task store: a held promotion's LAG and a closed track's LAG (an older background result) are dropped."""
+    from _kit import jsonio
+    from bossy.lib import supervise as sv
+    from crafty.lib import task_items
+    monkeypatch.setattr(task_items, 'track_line_stale', lambda l: False)
+    jsonio.update_tracking(lambda t: t['tasks'].update({k: dict(v, task=k) for k, v in (('T1', {'done': True}), ('T2', {'holdPromotion': 'x'}), ('T3', {}))}))
+    skip = sv.track_skip(sv.tracking().get('tasks') or {})
+    lines = [f"LAG {t}: all MRs merged at 10:00, status still 'review'" for t in ('T1', 'T2', 'T3')] + ['ATTENTION T1: grp/web!1 opened (conflict)']
+    assert [l for l in lines if not skip(l)] == lines[2:]
+
+
+def test_section_act_survives_a_skipped_section(kit_env, monkeypatch):
+    """An ACT a section adds records its section: a later sweep that skips that section keeps the ACT, never drops or re-wakes it."""
+    from bossy.lib import supervise as sv, supervise_tick as tk
+    from crafty.lib import task_items
+    monkeypatch.setattr(task_items, 'naming_on', lambda: True)
+    monkeypatch.setattr(task_items, 'tag_gap_flag', lambda: {'level': 'ACT', 'what': 'TAGS: 2 branches have no task tag', 'action': 'Rename them.', 'kind': 'TAGS'})
+    sw = sv.Sweep(datetime.datetime.now().timestamp(), {})
+    sw.cur = 'tags'
+    sv.sec_tags(sw)
+    st = {}
+    assert len(tk.update_acts(st, sw.flags, sw.now, {'tags'}, sw.act_sec)) == 1 and sw.flags[0]['kind'] == 'TAGS'
+    assert tk.update_acts(st, [], sw.now + 60, set(), {}) == [] and [o['section'] for o in st['wake'].values()] == ['tags']
+
+
+def test_agent_builds_match_whole_folders(monkeypatch, tmp_path):
+    """release stops the builds inside an agent's worktree: kitty-1 and its subfolders, never kitty-10."""
+    w = tmp_path / 'kitty-1'
+    rows = [{'owner': 'a', 'dir': str(tmp_path / 'kitty-10')}, {'owner': 'b', 'dir': str(w / 'sub')}, {'owner': 'c', 'dir': str(w) + os.sep}, {'owner': 'd'}]
+    monkeypatch.setattr(sr, '_ledger_entries', lambda live: rows)
+    assert [t['owner'] for t in sr.agent_builds('nobody', [str(w)])] == ['b', 'c']
+
+
 def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
     from _kit import adapters, params
     from crafty.lib import process_gates as pg
@@ -193,7 +246,7 @@ def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
     adapters.invoke('tracker', 'apifake', 'view', {'id': 1})   # no beat: nothing recorded
     assert pg.api_calls() == [] and pg.api_room() == 2
     ld = pg.start_api_beat()
-    os.environ['KIT_API_WHO'] = 'flags'
+    monkeypatch.setenv('KIT_API_WHO', 'flags')   # setenv: undone after the test (delenv of an unset name records nothing)
     for i in range(3):
         adapters.invoke('tracker', 'apifake', 'view', {'id': i})
     adapters.invoke('tracker', 'apifake', 'url', {'id': 1})   # no call made: not counted
@@ -201,7 +254,7 @@ def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
     f = pg.api_beat_flag()
     assert f['level'] == 'WATCH' and 'API budget: 3 ' in f['what'] and 'flags (view) 3' in f['what']
     assert not osp.exists(ld) and 'KIT_API_LEDGER' not in os.environ and 'KIT_API_BEAT' not in os.environ
-    os.environ['KIT_API_LEDGER'] = ld   # a detached child of the ended beat
+    monkeypatch.setenv('KIT_API_LEDGER', ld)   # a detached child of the ended beat
     adapters.invoke('tracker', 'apifake', 'view', {'id': 9})
     assert not osp.exists(ld)
     pg.start_api_beat()
@@ -457,8 +510,8 @@ def test_af_failed_routes_to_the_run_whose_brief_names_it(kit_env, monkeypatch, 
         if run != 'nowave-1':
             os.makedirs(paths.kit_path('waves'), exist_ok=True)
             open(osp.join(paths.kit_path('waves'), f'{run}.json'), 'w').close()
-    from bossy.lib import supervise as sv0
-    monkeypatch.setattr(sv0, 'tracking', lambda: {'tasks': {'5': {'routes': [{'to': 'fix-1', 'at': '2026-12-01T00:00:00Z'}]}}})   # routed before: the ACT stays
+    from _kit import jsonio   # the task store track writes (a legacy tracking.json is gone after the first write)
+    jsonio.update_tracking(lambda t: t['tasks'].update({'5': {'task': '5', 'routes': [{'to': 'fix-1', 'at': '2026-12-01T00:00:00Z'}]}}))   # routed before: the ACT stays
     conf = lambda: type('C', (), {'tracker_tag': 'T-'})()
     conf.cache_clear = lambda: None   # the kit_env teardown clears it
     monkeypatch.setattr(sv.config, 'conf', conf)

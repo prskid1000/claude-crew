@@ -3,7 +3,7 @@ ACT wake: a new ACT wakes the session once; a coordinator ACT still open next sw
 owner ACT (decision, deploy ask) wakes again every supervise.ownerRecheckHours; gone -> dropped; WATCH never wakes. The sweep writes
 the due lines to <cache>/supervise-wake.json; tick.py --wait prints them.
 Usage: imported by bossy.lib.supervise and tick.py (no CLI). Exit codes: none (library).
-Sections: L18-29 keys · L32-72 acts · L75-94 wake file · L97-129 waiter
+Sections: L18-29 keys · L32-72 acts · L75-94 wake file · L97-130 waiter
 """
 import datetime, json, os, re
 import os.path as osp
@@ -103,12 +103,13 @@ def wait(poll=2.0, max_seconds=12 * 3600, since=None, out=print):
     """Blocks until the tick writes a wake past `since` (default: the seq at start), prints its lines, returns 0.
     Another live waiter -> 'WAITER live pid <n>' and 0 at once (the 60-min cron re-arm is idempotent). Expiry -> 'WAITER expired' and 0."""
     wf = waiter_file()
-    other = jsonio.read_json(wf, {}) or {}
-    if other.get('pid') and other.get('pid') != os.getpid() and proc.pid_alive(other.get('pid'), other.get('start')):
-        out(f"WAITER live pid {other['pid']}")
-        return 0
-    me = {'pid': os.getpid(), 'start': proc.pid_start(os.getpid()), 'at': paths.kit_stamp()}
-    jsonio.write_atomic(wf, json.dumps(me))
+    with jsonio.locked(wf):   # check and claim as one step: two waiters started together, one runs
+        other = jsonio.read_json(wf, {}) or {}
+        if other.get('pid') and other.get('pid') != os.getpid() and proc.pid_alive(other.get('pid'), other.get('start')):
+            out(f"WAITER live pid {other['pid']}")
+            return 0
+        me = {'pid': os.getpid(), 'start': proc.pid_start(os.getpid()), 'at': paths.kit_stamp()}
+        jsonio.write_atomic(wf, json.dumps(me))
     try:
         from _kit.os_ import wait_change
         seq0 = read_wake()[0] if since is None else int(since)

@@ -6,16 +6,17 @@ work, the heartbeat only the agent and owner actions, the OS timer only keeps th
 -Collect: one sweep, every section in SECTIONS once (sub-steps gate on sw.within(name): the time budget), auto-fixes (none while a
 pause covers product or kit runs), the report, page and ACT wake lines (supervise_tick.update_acts). Section helpers are direct imports (lazy).
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
-HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
+HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L25-43 helpers · L46-163 context · L166-292 workflows · L295-409 board · L412-518 status · L521-641 tracker ·
-  L644-779 QA · L782-822 decisions · L825-878 retro · L881-915 anomalies · L918-1070 sweep · L1073-1110 server ·
-  L1113-1272 heartbeat
+Sections: L26-37 helpers · L40-147 context · L150-276 workflows · L279-394 board · L397-498 status · L501-627 tracker ·
+  L630-765 QA · L768-804 decisions · L807-860 retro · L863-897 anomalies · L900-1044 sweep · L1047-1084 server ·
+  L1087-1246 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time, traceback
 import os.path as osp
 
 from _kit import config, jsonio, log, paths, proc
+from _kit.status import label_names
 from bossy.lib import hooks, util
 from bossy.lib import supervise_resources as sr
 from bossy.lib import supervise_tick as tk
@@ -34,13 +35,6 @@ def stamp(t):
 
 def json_files(name):
     return util.read_json_files(paths.kit_path(name))
-
-
-def holder_alive(o):
-    """Return True if a lease holder process is alive, False if gone, or None when unnamed (checking holderStart against PID reuse)."""
-    if not o or not o.get('holderPid'):
-        return None
-    return proc.pid_alive(o['holderPid'], o.get('holderStart') or None)
 
 
 # ---- context: one sweep's flags, lines, state and budget
@@ -90,9 +84,6 @@ class Sweep:
 
     def left(self):
         return max(5, int(self.deadline - time.time()))
-
-    def phase(self, name):   # hooks.run(sweep=...) names each target's phase
-        pass
 
     def flag(self, level, what, action, **cols):
         from _kit import steps
@@ -150,13 +141,6 @@ def mark_left(e, as_='crashed'):
     util.update_entry(f, ch)
 
 
-def label_names(label):
-    """LabelNames:'kind:item@x' -> item, item-kind, kind-item."""
-    p = str(label or '').split(':')
-    n = p[-1].split('@')[0]
-    return [n] + ([f'{n}-{p[0]}', f'{p[0]}-{n}'] if len(p) > 1 else [])
-
-
 def last_activity(tx, entry=None, tool=''):
     from bossy.lib import sessions
     t = sessions.last_activity(tx, entry, tool)
@@ -188,7 +172,7 @@ def sec_workflows(sw):
         name, j = osp.basename(w), osp.join(w, 'journal.jsonl')
         if not osp.exists(j):
             continue
-        ev = [json.loads(x) for x in jsonio.read_text(j).splitlines() if x.strip()]
+        ev = [e for e in sstats.read_jsonl(j) if isinstance(e, dict)]   # a torn line (a write in progress) is skipped
         started = [e for e in ev if e.get('type') == 'started']
         res = {r.get('agentId'): r for r in ev if r.get('type') == 'result'}
         label_of = {s.get('agentId'): str(s.get('label') or '') for s in started}
@@ -202,14 +186,14 @@ def sec_workflows(sw):
                 sw.shipped_at[ak] = max(sw.shipped_at.get(ak, 0), created)
             for nm in label_names(dl):
                 sw.done_at[nm] = max(sw.done_at.get(nm, 0), wrote)
-        dec_loops += list(outcomes.decision_loops(ev, w) or [])
-        if name in finished:
+        if name in finished:   # launch -Done closed it: its decision loop is no longer the coordinator's
             continue
+        dec_loops += list(outcomes.decision_loops(ev, w) or [])
         wrec = list(kstatus.workflow_records(w, ev, lnch) or [])
         wsc = next((str(r.get('script')) for r in wrec if r.get('script')), '')
         done = any(e.get('type') in ('finished', 'completed', 'done') for e in ev)
         if not done and wsc:
-            quiet = 10 if any(holder_alive(r) is True for r in wrec) else 2
+            quiet = 10 if any(util.holder_alive(r) is True for r in wrec) else 2
             done = bool(sr.journal_finished(w, osp.basename(wsc), quiet))
         if not done and sw.auto_fix and not st['closedRuns'].get(name) and kstatus.run_closeable(w, wrec, ev, sw.dt) and sw.within('run records'):
             st['closedRuns'][name] = stamp(sw.now)
@@ -398,8 +382,9 @@ def land_gone(held, entries, now, quiet, tests_running, train_alive):
     kit-tests in its worktree."""
     if not held:
         return None
+    from bossy.lib import kit_admin as ka
     since = (now - ts(held.get('at'))) / 60
-    if held.get('holder') == 'land-train':
+    if held.get('holder') == ka.TRAIN_AGENT:
         q = 0 if train_alive else since
     elif tests_running(held.get('dir')):
         return None
@@ -449,7 +434,7 @@ def sec_status_rows(sw):
     park_paused(sw, rows)
     link = sr.left_out_link if sw.auto_fix else None
     for x in list(sr.stuck_flags(rows, sw.dt, sw.idle_min) or []) + list(sr.qa_question_flags(sw.dt) or []) + list(sr.qa_left_out_flags(sw.dt, link=link) or []):
-        sw.flags.append(x)
+        sw.add(x)
     for e in returned(sw, rows) if sw.auto_fix else []:
         mark_left(e, 'finished')
         sw.flag('INFO', f"auto-fixed: board entry {e.get('agent')} ({e.get('run')}) left: its agent returned", 'Nothing to do.')
@@ -469,18 +454,15 @@ def sec_memory(sw):
     kf = os.environ.get('CLAUDE_GATE_KEEP_FREE_GB')
     sw.keep_free = float(kf) if kf else float(config.setting('gate.keepFreeGB', max(6, round(tot * 0.15))) or 6)
     since = ts(sw.state.get('settingsSeen')) or sw.now - 3600
-    try:
-        from _kit import params
-        sw.owner_info = list(params.changes(datetime.datetime.fromtimestamp(since, datetime.timezone.utc)) or [])
-    except NotImplementedError:
-        pass
+    from _kit import params
+    sw.owner_info = list(params.changes(datetime.datetime.fromtimestamp(since, datetime.timezone.utc)) or [])
     if sw.auto_fix:
         sw.state['settingsSeen'] = stamp(sw.now)
 
 
 def sec_guards(sw):
     """Machine guards first (build gate, cache flush, phones, QA seats, shells), then the RAM ACT."""
-    for x in hooks.run('supervise_guard', sweep=sw, auto_fix=sw.auto_fix, sw=sw):
+    for x in hooks.run('supervise_guard', auto_fix=sw.auto_fix, sw=sw):
         sw.add(x)
     if sw.pct >= int(config.setting('supervise.ramActPct', 90) or 90):
         sw.flag('ACT', f'RAM {sw.pct}% used', 'Hold new launches; run bossy.py cleanup; check for orphaned java/node/chrome from finished agents.')
@@ -492,8 +474,6 @@ def sec_storage(sw):
     try:
         for x in storage.storage_round() or []:
             sw.add(x)
-    except NotImplementedError:
-        raise
     except Exception as e:
         sw.flag('WATCH', f'storage round failed: {e}', 'bossy.py storage')
 
@@ -567,25 +547,31 @@ def track_flag(sw, l):
 
 
 def tracking():
-    return jsonio.read_json(paths.kit_path('tracking'), {}) or {}
+    return jsonio.read_tracking()
+
+
+def track_skip(tasks):
+    """A filter of track run lines: a held promotion's LAG / doc line, a stale doc ATTENTION, and the LAG of a task track has
+    closed since (the background result can be an older run's)."""
+    from crafty.lib import task_items
+    held = [t.get('task') for t in tasks.values() if isinstance(t, dict) and t.get('holdPromotion') and not t.get('done')]
+    done = {x for k, t in tasks.items() if isinstance(t, dict) and t.get('done') for x in (k, t.get('task')) if x}
+    return lambda l: (task_items.held_line(l, held) or l.startswith('LAG ') and task_items.held_line(l, done)
+                      or task_items.track_line_stale(l))
 
 
 def sec_tracker_checks(sw):
     """Run bounded track/outbox checks, clean up stale rows, and schedule periodic maintenance."""
     from bossy.lib import kit_admin, outcomes
-    from crafty.lib import task_items
     due = sw.within('kit lint') and outcomes.upkeep_due()   # live-clone pull + kit lint in every sweep (owner 2026-12-10): no lease held; its file holds the result
     if due and (sw.auto_fix or due == 'lint'):   # a held pull retries each sweep
         sw.bounded('bossy', ['upkeep'] + (['-PullOnly'] if due == 'pull' else []) + ([] if sw.auto_fix else ['-NoPull']))
     if not sw.auto_fix:
         return
-    tasks = (tracking().get('tasks') or {})
-    held = [t.get('task') for t in tasks.values() if isinstance(t, dict) and t.get('holdPromotion') and not t.get('done')]
-    held_line, stale_line = task_items.held_line, task_items.track_line_stale
+    skip = track_skip(tracking().get('tasks') or {})
     for l in sw.bounded('bossy', ['track', 'run', '-Detail']):   # the last background result
-        if held_line(l, held) or stale_line(l):
-            continue
-        track_flag(sw, l)
+        if not skip(l):
+            track_flag(sw, l)
     from _kit import tracker
     try:
         outbox = list(tracker.flush_outbox() or [])
@@ -619,7 +605,7 @@ def sec_untracked_mrs(sw):
         return
     x = sr.untracked_mr_flag(sw.state, sw.dt, lambda: sw.within('untracked MRs'))   # one flag or None
     if x:
-        sw.flags.append(x)
+        sw.add(x)
 
 
 def sec_tags(sw):
@@ -629,7 +615,7 @@ def sec_tags(sw):
         return
     x = task_items.tag_gap_flag()   # one flag dict or None (a dict iterated gave its keys: supervise crashed)
     if x:
-        sw.flags.append(x)
+        sw.add(x)
 
 
 def sec_scope(sw):
@@ -737,7 +723,7 @@ def sec_failed_testing(sw):
     from crafty.lib import process_gates as gates
     from crafty.lib import task_items
     ft, ft_at, uw = {}, {}, []
-    for fj in gates.qa_run_files('finalize.json', 7) or []:
+    for fj in gates.qa_run_files('finalize.json', param('qa.bugsRecentDays')) or []:
         fo = jsonio.read_json(fj, {}) or {}
         run, item, mt = osp.basename(osp.dirname(osp.dirname(fj))), osp.basename(osp.dirname(fj)), osp.getmtime(fj)
         for s in (s for s in fo.get('subtasks') or [] if s.get('failedTesting')):
@@ -781,12 +767,8 @@ def sec_failed_testing(sw):
 
 # ---- decisions: ENV-FIX, adapters' flags (L1427-1441)
 def pending_decisions():
-    """decide list -Pending: bossy.lib.decide.pending() once area bossy lands it, else the open decision files."""
-    try:
-        from bossy.lib import decide
-        return list(decide.pending())
-    except (ImportError, AttributeError, NotImplementedError):
-        return [d for d in json_files('decisions') if d.get('status') == 'pending' and not d.get('answer')]
+    """decide list -Pending: the open decision files."""
+    return [d for d in json_files('decisions') if d.get('status') == 'pending' and not d.get('answer')]
 
 
 def sec_decisions(sw):
@@ -814,7 +796,7 @@ def sec_decisions(sw):
 
 def sec_flags(sw):
     """Run the supervise flag hooks and raise a RAM floor ACT when needed."""
-    for x in hooks.run('supervise_flags', sweep=sw, auto_fix=sw.auto_fix, sw=sw):
+    for x in hooks.run('supervise_flags', auto_fix=sw.auto_fix, sw=sw):
         sw.add(x)
     avail = float(sw.mem.get('AvailGB') or 0)
     if sw.ram_need and sw.mem and avail < sw.keep_free + sw.ram_need:
@@ -831,12 +813,12 @@ def sec_retro(sw):
         return
     since = outcomes.retro_since()
     since_t = ts(since) if since else 0.0
-    rx = re.compile(r'"label":"(build|test|retest|verify|fix):')
+    rx = re.compile(r'"label":\s*"(build|test|retest|verify|fix):')
     finished = sum(1 for w in sw.wf_dirs if osp.getmtime(w) > since_t and rx.search(jsonio.read_text(osp.join(w, 'journal.jsonl')) or ''))
     due = outcomes.retro_due(run_finished=bool(finished))
     if due:
         kit = paths.KIT_DIR.replace('\\', '/')
-        marg = usage.model_arg()
+        marg = usage.model_arg() or ''   # None (no override) printed 'None' into the Workflow args
         sw.flag('ACT', f'retro due: {due}, {finished} dev/QA run(s) finished or stopped since, no workflow running',
                 f"E10, no owner ask: Workflow({{ scriptPath: '{kit}/workflows/learny.js', args: {{ kitDir: '{kit}'{marg} }} }})")
 
@@ -959,12 +941,12 @@ def _acks(sw):
     sw.flags = list(srep.select_flags(sw.flags, st['acks'], sw.dt) or [])
 
 
-def sweep(auto_fix=False, me='', write=True, budget=240, scope=''):
+def sweep(auto_fix=False, write=True, budget=240):
     """One process, each section once. Returns the Sweep (flags, lines, wake lines in .wake)."""
     from _kit import status as kstatus
     now = time.time()
     state = jsonio.read_json(state_file(), {}) or {}
-    sw = Sweep(now, state, auto_fix, me, budget, scope)
+    sw = Sweep(now, state, auto_fix, budget=budget)
     sr._PROCS.clear()
     try:
         from bossy.lib import supervise_stats as sstats
@@ -986,7 +968,7 @@ def sweep(auto_fix=False, me='', write=True, budget=240, scope=''):
         if ab:
             sw.flag(ab['level'], ab['what'], ab['action'])
         _acks(sw)
-        return _finish(sw, state, now, me, write)
+        return _finish(sw, state, now, write)
     finally:
         kstatus.end_sweep_memo()
 
@@ -994,7 +976,7 @@ def sweep(auto_fix=False, me='', write=True, budget=240, scope=''):
 def _beat(sw, auto_fix):
     """The beat's prefetch and due sections."""
     os.environ['KIT_API_WHO'] = 'prefetch'
-    hooks.run('supervise_prefetch', sweep=sw, sw=sw)   # slow children start now, their sections read them
+    hooks.run('supervise_prefetch', sw=sw)   # slow children start now, their sections read them
     if sw.within('budget usage'):
         _run(sw, 'budget usage', lambda s: s.bounded('bossy', ['budget', '-Usage']))
     if auto_fix and sw.within('param learn'):
@@ -1002,8 +984,6 @@ def _beat(sw, auto_fix):
             from _kit import params
             for x in params.learn(due=True, deadline=time.time() + 3) or []:
                 sw.flag(x['level'], x['what'], x['action'])
-        except NotImplementedError:
-            sw.pending.append('param learn (_kit.params.learn)')
         except Exception as e:
             sw.flag('WATCH', f'param learn failed: {e}', 'Look at .state/params.json (bossy.py param show).')
     for name, f in SECTIONS:
@@ -1017,15 +997,12 @@ def _beat(sw, auto_fix):
         sw.line(f"pending port: {', '.join(sw.pending)}")
 
 
-def _finish(sw, state, now, me, write):
+def _finish(sw, state, now, write):
     """ACT wake lines, next beat, the page, state and log."""
     due = tk.update_acts(state, sw.flags, now, set(sw.ran), sw.act_sec, param('supervise.ownerRecheckHours', 4))
     sw.wake = [tk.act_line(f) for f in due]
-    try:
-        from _kit import params
-        params.add_act_obs(state, [tk.flag_key(f['what']) for f in sw.flags if f['level'] == 'ACT'], sw.dt, sw.act_sec, [s for s in sw.ran if s not in sw.skipped])
-    except NotImplementedError:
-        pass
+    from _kit import params
+    params.add_act_obs(state, [tk.flag_key(f['what']) for f in sw.flags if f['level'] == 'ACT'], sw.dt, sw.act_sec, [s for s in sw.ran if s not in sw.skipped])
     for k in ('heavyAt', 'tiers'):   # the tiers' marks (gone 2026-12-07)
         state.pop(k, None)
     state['report'] = {'at': stamp(now)}
@@ -1053,21 +1030,18 @@ def _finish(sw, state, now, me, write):
 def next_beat(sw):
     """Return the next suggested heartbeat interval in minutes and the triggering reason."""
     base = param('supervise.heartbeatMinutes', 15)
-    try:
-        from _kit import leases
-        fresh = [f for f in sw.flags if f['level'] == 'ACT' and tk.act_line(f) in sw.wake]
-        since = datetime.datetime.fromtimestamp(sw.now - 7200, datetime.timezone.utc)
-        fails = 0
-        for b in sorted((r for r in log.read_log(['builds'], since) or [] if r.get('event') == 'end'), key=lambda r: ts(r.get('at')), reverse=True):
-            if not int(b.get('code') or 0):
-                break
-            fails += 1
-        nx = leases.next_beat(float(sw.state.get('nextBeat') or base), base, len(fresh), sum(1 for f in fresh if f['what'].startswith('ENV-FIX')),
-                              any(f['level'] != 'INFO' and f['what'].startswith('disk ') for f in sw.flags), fails, sw.n_act + len(sw.wf_agents),
-                              len(sw.live_labels) + sw.n_act, sw.run_total)
-        return int(nx['min']), str(nx['why'])
-    except NotImplementedError:
-        return int(base), 'base' if not sw.wake else 'new ACT'
+    from _kit import leases
+    fresh = [f for f in sw.flags if f['level'] == 'ACT' and tk.act_line(f) in sw.wake]
+    since = datetime.datetime.fromtimestamp(sw.now - 7200, datetime.timezone.utc)
+    fails = 0
+    for b in sorted((r for r in log.read_log(['builds'], since) or [] if r.get('event') == 'end'), key=lambda r: ts(r.get('at')), reverse=True):
+        if not int(b.get('code') or 0):
+            break
+        fails += 1
+    nx = leases.next_beat(float(sw.state.get('nextBeat') or base), base, len(fresh), sum(1 for f in fresh if f['what'].startswith('ENV-FIX')),
+                          any(f['level'] != 'INFO' and f['what'].startswith('disk ') for f in sw.flags), fails, sw.n_act + len(sw.wf_agents),
+                          len(sw.live_labels) + sw.n_act, sw.run_total)
+    return int(nx['min']), str(nx['why'])
 
 
 # ---- server: the dashboard server's sweep (kitbag_serve.py collector: supervise -Collect every dashboard.collectSec)
@@ -1098,7 +1072,7 @@ def _server_sweep(json_):
     now = time.time()
     p = util.active_pause('') or util.active_pause('kit-sweep')
     os.environ['KIT_NET_TIMEOUT_SEC'], os.environ['KIT_NET_TRIES'] = '20', '2'
-    sw = sweep(auto_fix=not p, me='server')
+    sw = sweep(auto_fix=not p)
     if p:
         sw.line(f"paused ({p.get('reason') or ''}): flags only, no fixes")
     srep.write_supervise_report(report(sw), sw.lines, sw.next_line)
