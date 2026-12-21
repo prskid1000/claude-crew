@@ -2,7 +2,7 @@
 lib/ui_checks.py); browser.py re-exports them. Usage: from pokey.lib import browser as b; b.layout_issues(s.page);
 b.contrast(s.page, '.icon'); a case at every variant: python -X utf8 <kit>/kitlib/pokey/lib/matrix.py; kitbag.py ui-check's render: (cwd <kit>/kitlib) python -X utf8 -m pokey.lib.ui_checks
 page-check < <json>. Exit codes: none (a module) · page-check: 0 one JSON line · 1 the render failed · 2 usage.
-Sections: L11-89 checks · L92-252 matrix · L255-343 waits · L346-423 page check"""
+Sections: L11-89 checks · L92-259 matrix · L262-350 waits · L353-430 page check"""
 import base64, hashlib, html, os, os.path as osp, re, threading, time
 
 from pokey.lib import engine_playwright as ep
@@ -216,10 +216,17 @@ def qa_cfg():
 def tester_screen(s, fn, mobile=False):
     """fn at qa.testerViewport (web 1366x768, mobile 390x844); fn's throw is raised, as a direct call would."""
     v = {'web': '1366x768', 'mobile': '390x844', **(qa_cfg().get('testerViewport') or {})}
-    rows = matrix(s, fn, {'viewports': [v['mobile' if mobile else 'web']]})
-    err = isinstance(rows[0]['result'], dict) and rows[0]['result'].get('error')
-    if err:
-        raise RuntimeError(err)
+    thrown = []
+
+    def run(x):
+        try:
+            return fn(x)
+        except Exception as e:   # matrix makes it a FAIL row; a direct-call script needs the throw itself
+            thrown.append(e)
+            raise
+    rows = matrix(s, run, {'viewports': [v['mobile' if mobile else 'web']]})
+    if thrown:
+        raise thrown[0]
     return rows
 
 
