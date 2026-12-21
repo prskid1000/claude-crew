@@ -2,20 +2,16 @@
 section's checked never older than the sweep; /events sends a live event on a section write; the collector gathers only for a
 viewer and a changed Runs source; dash_live's rows. Data only: UI changes are proved by kitbag.py ui-check (owner 2026-12-04).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-serve-live. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import importlib.util, json, sys
+import importlib, json, sys
 import os.path as osp
 
 import pytest
-from conftest import SRC
-
+from helpers import kit_import_path
 
 
 def _kb():
-    if 'kitbag' not in sys.modules:   # by path: skills/bossy on sys.path would shadow the bossy package with bossy.py
-        spec = importlib.util.spec_from_file_location('kitbag', osp.join(SRC, 'kitlib', 'bossy', 'kitbag.py'))
-        sys.modules['kitbag'] = m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(m)
-    return sys.modules['kitbag']
+    kit_import_path('bossy')
+    return importlib.import_module('kitbag')
 
 
 @pytest.fixture
@@ -67,13 +63,17 @@ def test_page_lib_import_failure_is_a_watch(kit_env, monkeypatch):
 
 
 def test_events_stream_sends_live_on_section_write(sv, monkeypatch):
-    import http.client, threading, time
+    import http.client, threading
     (sv.rd / 'supervise-data').mkdir()
     monkeypatch.setitem(sv._EV, 'ver', None)
     srv = sv.make_server(port=0)
     threading.Thread(target=sv.serve, args=(srv,), kwargs={'state': False, 'collect': False, 'tick': 5.0}, daemon=True).start()
     c = http.client.HTTPConnection('127.0.0.1', srv.server_port, timeout=10)
     try:
+        for hd in ({'Host': f'evil.example:{srv.server_port}'}, {'Origin': 'http://evil.example'}):   # DNS rebinding, another site's page
+            c.request('GET', '/health', headers=hd)
+            r = c.getresponse()
+            assert r.status == 403 and r.read()
         c.request('GET', '/events')
         r = c.getresponse()
         assert r.status == 200 and r.getheader('Content-Type') == 'text/event-stream'
@@ -87,8 +87,9 @@ def test_events_stream_sends_live_on_section_write(sv, monkeypatch):
             return lines
         assert event() == ['retry: 3000'] and event()[0].startswith('id: ')
         assert sv._EV['clients'] == 1
-        time.sleep(0.2)
         (sv.rd / 'supervise-data' / 'runs.js').write_text('x', encoding='utf-8')
+        with sv._BUS:   # the watcher's publish: a folder event, else its 5 s tick
+            assert sv._BUS.wait_for(lambda: 'runs' in json.loads((sv._EV['ver'] or ['{}'])[0]), 10)
         ev = event()
         assert ev[0].startswith('id: ') and json.loads(ev[1][6:])['sections']['runs'][1] == 1
     finally:
@@ -145,6 +146,8 @@ def test_ensure_starts_a_down_server_restarts_a_late_sweep(sv, monkeypatch):
     did.clear()
     assert sv.ensure(wait_stop=1).startswith('RESTARTED: its last sweep ended') and did == ['stop', 'start']
     monkeypatch.setattr(sv, 'server_url', lambda: 'http://x/')
+    did.clear()
+    assert 'still answers' in sv.ensure(wait_stop=0) and did == ['stop']   # an old server outliving the wait: no second start
     monkeypatch.setattr(sv, 'stop', lambda: False)
     assert sv.ensure().startswith('RESTART FAILED: ')   # a refused stop is said, never a RESTARTED
     monkeypatch.setattr(sv, '_sweep_end', lambda: time.time() - lim + 30)   # a sweep running its whole limit: on time
@@ -152,6 +155,23 @@ def test_ensure_starts_a_down_server_restarts_a_late_sweep(sv, monkeypatch):
     monkeypatch.setattr(sv, '_sweep_end', lambda: None)
     monkeypatch.setattr(sv, '_state', lambda: {'started': _kb().kit_stamp()})
     assert sv.sweep_late(time.time()) == ''   # a fresh server sweeps first
+
+
+def test_settings_post_checks_signing_expiry_and_replay(kit_env, tmp_path, monkeypatch):
+    import time
+    st = _kb().plugin('settings')
+    monkeypatch.setattr(st, 'live_path', lambda name, create=False: str(tmp_path / f'{name}.json'))   # never the live clone's key
+    key = st._edit_secret()
+    assert st._save_edits_state({}, {}, 'f' * 64) == key == st._edit_secret()   # a second first key never replaces the saved one
+    exp, body = int(time.time()) + 60, '[]'
+    tok = st.edit_token('b1', exp)
+    doc = {'id': 'e1', 'build': 'b1', 'exp': exp, 'tok': tok, 'body': body, 'sig': st._hmac(tok, f'e1|{body}')}
+    assert st.check_edit_file({**doc, 'tok': 'f' * 64}).startswith('unsigned')
+    assert st.check_edit_file({**doc, 'body': '[1]'}).startswith('tampered')
+    assert st.check_edit_file(doc, now=exp + 1).startswith('stale')
+    assert st.apply_post(doc)[0] == 200
+    st._save_edits_state({}, {f'x{i}': exp for i in range(250)})   # many later saves: a spent id stays until its token expires
+    assert st.apply_post(doc) == (403, {'error': 'replayed: this file id was applied already'})
 
 
 def test_dash_live_keeps_board_keys_and_the_usage_window(monkeypatch):

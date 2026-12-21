@@ -475,7 +475,7 @@ def setup_questions(ans, change=False):
     if qs or who == 'recover' or (_wm().get('roles') and not change):   # set up before: only the answers given (a later change)
         return who, roles, mode, qs
     qs += group_questions(ans, who, roles, mode, change)
-    rows, preset = _askable(who, roles, change), (builtin_modes().get(mode) or {}).get('set') or {}
+    rows, preset = _askable(who, roles, change), (all_modes().get(mode) or {}).get('set') or {}
     size = {a: [r['key'] for r in rows if r['area'] == a] for a in dict.fromkeys(r['area'] for r in rows)}
     deep = not change and (who == 'owner' or 'lead' in roles)   # a first setup by the owner or a lead: fine-tune (owner 2026-12-15)
     for a, n in size.items():
@@ -688,4 +688,4 @@ def cmd_mode(rest):
     return rc
 
 
-ARGS = {'settings': ({'--gates', '--change', '--plan', '--apply'}, {'--answers', '--doc', '--name'}, False)}
+ARGS = {'settings': ({'--gates', '--change', '--plan', '--apply'}, {'--answers', '--doc'}, False)}

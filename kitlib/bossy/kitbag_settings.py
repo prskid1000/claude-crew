@@ -5,6 +5,7 @@ settings one", facets and a control per type).
   python -X utf8 kitlib/bossy/kitbag.py settings facets [--json]   # counts per facet; dead (unread params) and duplicate (two registries) candidates
   python -X utf8 kitlib/bossy/kitbag.py settings stale [--json]   # kit-tuned keys untouched 30+ d by cause (learny prep: one digest line + sidecar)
   python -X utf8 kitlib/bossy/kitbag.py settings audit [--json] [--days N] [--at <iso>] [--dry-run]   # class A / B / C / D per key + drift (learny prep, weekly: ledger rows)
+  python -X utf8 kitlib/bossy/kitbag.py settings lifecycle [--json]   # delete / merge / inline candidates over the window (plan 5c)
   python -X utf8 kitlib/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json]   # each layer's value and the winner (any config key)
   python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED, SET-NEEDS, SET-FEATURE, SET-DEFAULT, SET-UNIT, NAME-LEGACY, NAME-DUP-HELPER (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
   python -X utf8 kitlib/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--level user|machine|org|project|kit] [--decision <id>] [--why "<text>"]
@@ -31,9 +32,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L50-420 catalog · L423-544 audit · L547-671 features · L674-740 naming · L743-898 noread ·
-  L901-1074 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1077-1134 drift · L1137-1295 rows ·
-  L1298-1364 check · L1367-1548 write · L1551-1866 edits
+Sections: L52-430 catalog · L433-554 audit · L557-681 features · L684-750 naming · L753-908 noread ·
+  L911-1084 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1087-1144 drift · L1147-1305 rows ·
+  L1308-1374 check · L1377-1560 write · L1563-1874 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -41,6 +42,7 @@ from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING
 
 from _kit.jsonio import loads_or_text, write_atomic
+from _kit.proc import run_exe
 if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here for pyright only
     from kitbag import (KIT_DIR, ORG_PERSONAL, PARAMS_JSON, PARAM_FIXED, PARAM_WINDOWS, PERSONAL_JSON, STEPS_JSON, USER_MAPS, bak_name, cfg_at,
                         code_line, conf_rows, config_layers, git, key_paths, kit_path, kit_stamp, kitlog, load_json, local_config_path, locked,
@@ -325,7 +327,7 @@ def learn_text(c, layer='default'):
     q, k, d, unit = n('q', .95), n('k', 1.5), _num(sp.get('default')) or 0, sp.get('unit', '')
     if src not in LEARN_SRC or how not in ('quantile', 'peak', 'ewma', 'aimd'):
         return ''
-    if c.get('key') in _CAND.get(KIT_DIR + '|nosrc', set()):   # no Add-KitParamObs site: the rule below never runs
+    if c.get('key') in _nosrc():   # no param_obs site: the rule below never runs
         return f'Not learning yet: no code measures {LEARN_SRC[src]}; its default is used (rule when it does: {how})'
     safe_up = sp.get('safe', 'up') != 'down'
     method = {'quantile': f'p{_num(round(100 * q))} of {LEARN_SRC[src]} × {k}' + (f' (p90 × {_num(2 * k)} under {round(5 / (1 - q))} samples)' if q > .9 else ''),
@@ -418,6 +420,14 @@ def candidates(kit=None):
             dup[key] = srcs
     _CAND[kit] = (dead, dup)
     return _CAND[kit]
+
+
+def _nosrc(kit=None):
+    """Learned keys no code observes (candidates' code scan, run here when not yet): the same answer whatever ran first."""
+    kit = kit or KIT_DIR
+    if kit + '|nosrc' not in _CAND:
+        candidates(kit)
+    return _CAND[kit + '|nosrc']
 
 
 # ---- audit: settings check (settings audit 2026-12-02): layer files vs known keys, code reads vs known keys, the one layer reader
@@ -1175,7 +1185,7 @@ def last_changes(f=None):
 
 
 def changed_since(days, last=None):
-    """Return set of config/param keys modified within trailing N days or since timestamp."""
+    """The keys whose last change (last_changes) is within the last `days` days."""
     since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
     out = set()
     for key, e in (last if last is not None else last_changes()).items():
@@ -1220,7 +1230,7 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
     pall = load_json(live_path('param-state'))[0] or {}
     pst, learn_on = pall.get('byKey') or {}, str(cfg_at(eff, 'params.learning') or 'on') == 'on'
     # learning: collecting = a learned key no code observes yet, or no context with enough observations
-    collecting = _CAND.get(KIT_DIR + '|nosrc', set()) | {x for x, c in cat.items() if c.get('learned') and
+    collecting = _nosrc() | {x for x, c in cat.items() if c.get('learned') and
                                             not any((e or {}).get('n', 0) >= 5 for e in (pst.get(x) or {}).values())}
     out = []
     for key, c in cat.items():
@@ -1235,7 +1245,7 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
             value, cls = cfg_at(eff, key) if sets else None, 'a'
             value = c['default'] if value is None else value
             src = f'org (locked: {lock})' if lock and 'org' in sets else sets[-1] if sets and not lock else 'default'
-            if c.get('learned') and not sets:   # what Get-KitParam returns: a param pin, else the learned value (was: the registry default)
+            if c.get('learned') and not sets:   # what _kit.params.param returns: a param pin, else the learned value (was: the registry default)
                 value, src = _learned_now(key, value, pall, learn_on)
         if changed and src == 'default':
             continue
@@ -1286,7 +1296,7 @@ def match(row, want):
 
 
 def facet_counts(rs):
-    """Tally settings catalog rows across filter facets (tier, area, kind, status, etc.)."""
+    """{facet: {value: rows}} over FACETS (audience, kind, layer, class, owner, state)."""
     out = {f: {} for f in FACETS}
     for r in rs:
         for f in FACETS:
@@ -1441,24 +1451,24 @@ def org_ready():
 
 
 def org_push(key):
-    """Push org-layer setting change for key when org_dir git checkout is configured."""
+    """Commit and push the org layer's kit.org.json for key: '' | why the commit failed (the file put back) | why the push failed."""
     d = org_dir(KIT_DIR)
     ce = (resolve_config(config_layers(KIT_DIR)).get('commit') or {}).get('env') or {}
-    os.environ.update({str(k): str(v) for k, v in (ce.items() if isinstance(ce, dict) else ())})   # commit.env: the repo's hooks see it
-    try:   # commit.precommitStrict: on only while its tools run (lib/process_gates.py Get-KitPrecommitStrict writes this)
+    env = {**os.environ, **{str(k): str(v) for k, v in (ce.items() if isinstance(ce, dict) else ())}}   # commit.env: the repo's hooks see it; this process keeps its own
+    try:   # commit.precommitStrict: on only while its tools run (crafty/lib/process_gates.py precommit_strict writes this)
         st = load_json(osp.join(kit_path('cache'), 'precommit-strict.json'))[0] or {}
         if st.get('on') and st.get('var'):
-            os.environ[str(st['var'])] = '1'
+            env[str(st['var'])] = '1'
     except (OSError, ValueError, AttributeError):
         pass
     for step in (('add', 'kit.org.json'), ('commit', '-m', f'chore(settings): {key} from the owner\'s settings edit', '--', 'kit.org.json')):
-        rc, _, err = git(d, *step, timeout=60)   # param-ok: hang bound
-        if rc:   # never a live, uncommitted org value
+        r = run_exe('git', ['-C', d, *step], timeout=60, env=env)   # param-ok: hang bound
+        if r.code:   # never a live, uncommitted org value
             git(d, 'reset', '-q', '--', 'kit.org.json', timeout=20)   # param-ok: hang bound
             git(d, 'checkout', '--', 'kit.org.json', timeout=20)   # param-ok: hang bound
-            return f'org commit failed: {err.strip()[:200]}'
-    rc, _, err = git(d, 'push', 'origin', 'HEAD', timeout=90)   # param-ok: hang bound
-    return '' if rc == 0 else f'committed in the org repo, push failed ({err.strip()[:160]}): git -C {d} push origin HEAD'
+            return f'org commit failed: {r.err.strip()[:200]}'
+    r = run_exe('git', ['-C', d, 'push', 'origin', 'HEAD'], timeout=90, env=env)   # param-ok: hang bound
+    return '' if r.code == 0 else f'committed in the org repo, push failed ({r.err.strip()[:160]}): git -C {d} push origin HEAD'
 
 
 def default_layer(key):
@@ -1512,12 +1522,12 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
         write_key(path, me[0], full, remove=(full == dm and not others) or full == {}, backup=layer not in SHARED_LEVELS)
     else:
         old = write_key(path, key, value, remove=reset, backup=layer not in SHARED_LEVELS)
+    note = org_push(key) if layer in ('org', 'project') else ''
+    if note.startswith('org commit failed'):   # the file is put back: no change to log
+        return 1, note, None
     who = 'owner-ui' if via == 'ui' else via if via in KIT_WRITERS else (os.environ.get('KIT_AGENT') or 'cli')
     kitlog('params-changes', 'change', {'key': key, 'ctx': (f'kind {kind}' if kind else f'repo {repo}' if repo else layer), 'from': old, 'to': None if reset else value,
                                         'why': '; '.join(x for x in (why, f'decision {decision}' if decision else '') if x), 'who': who, 'via': via})
-    note = org_push(key) if layer in ('org', 'project') else ''
-    if note.startswith('org commit failed'):
-        return 1, note, None
     order = ('kit', 'org', 'user', 'machine')   # last wins; project always has a repo: no shadow
     shadow = '' if kind or repo else next((n for n in reversed(order[order.index(layer) + 1:]) if cfg_at(raw_layer(n), key) is not None), '')
     msg = f'{key}{f" ({at})" if at != key else ""}: {json.dumps(old)} -> {"default" if reset else json.dumps(value)} in {osp.basename(path)}'
@@ -1543,20 +1553,20 @@ def unset_setting(key, layer=None, why='', via='cli'):
     if bad:
         return 1, bad, None
     old = write_key(layer_file(layer), key, None, remove=True, backup=layer not in SHARED_LEVELS)
-    kitlog('params-changes', 'change', {'key': key, 'ctx': layer, 'from': old, 'to': None, 'why': why or 'unset: no live setting', 'who': os.environ.get('KIT_AGENT') or via, 'via': via})
     note = org_push(key) if layer == 'org' else ''
-    return (1 if note.startswith('org commit failed') else 0), f'{key}: removed from {osp.basename(layer_file(layer))}' + (f'; {note}' if note else ''), old
+    if note.startswith('org commit failed'):   # the file is put back: no change to log
+        return 1, f'{key}: {note}', None
+    kitlog('params-changes', 'change', {'key': key, 'ctx': layer, 'from': old, 'to': None, 'why': why or 'unset: no live setting', 'who': os.environ.get('KIT_AGENT') or via, 'via': via})
+    return 0, f'{key}: removed from {osp.basename(layer_file(layer))}' + (f'; {note}' if note else ''), old
 
 
 # ---- edits: the dashboard edits; the page embeds an HMAC token; a save POSTs a signed doc to the local server
 def _edit_secret():
     """The per-machine signing key (.state, never in a page); made on first use."""
-    st = _edits_state()
-    s = str(st.get('key') or '')
+    s = str(_edits_state().get('key') or '')
     if len(s) < 64:
         import secrets
-        s = secrets.token_hex(32)
-        _save_edits_state(st.get('keys') or {}, list(st.get('ids') or []), s)
+        s = _save_edits_state({}, {}, secrets.token_hex(32))   # a key another process saved first wins: its pages stay valid
     return s
 
 
@@ -1607,14 +1617,24 @@ def _edit_bad(e):
     return ''
 
 
+def _spent(st, now=None):
+    """The state's spent ids {id: its page token's expiry}, expired ones dropped (an old list: kept a full token life)."""
+    now = now or time.time()
+    ids = st.get('ids')
+    ids = ids if isinstance(ids, dict) else dict.fromkeys(ids if isinstance(ids, list) else [], now + 86400)
+    return {i: e for i, e in ids.items() if isinstance(e, (int, float)) and e >= now}
+
+
 def _save_edits_state(keys, seen, key=None):
+    """Merge keys and seen ({id: exp}) into the state under its lock; -> the signing key kept (one already saved wins over key)."""
     key, p = key or _edit_secret(), live_path('settings-edits', create=True)
     with locked(p):   # merged with what another process (server / sweep) saved since our read: no spent id is lost
         cur = _edits_state()
-        ids = list(cur.get('ids') or []) + [i for i in seen if i not in (cur.get('ids') or [])]
+        key = str(cur.get('key') or '') if len(str(cur.get('key') or '')) >= 64 else key
         with open(p + '.tmp', 'w', encoding='utf-8') as fh:
-            json.dump({'key': key, 'keys': {**(cur.get('keys') or {}), **keys}, 'ids': ids[-200:]}, fh, ensure_ascii=False)
+            json.dump({'key': key, 'keys': {**(cur.get('keys') or {}), **keys}, 'ids': {**_spent(cur), **seen}}, fh, ensure_ascii=False)
         os.replace(p + '.tmp', p)
+    return key
 
 
 def check_edits_doc(doc, now=None, seen=()):
@@ -1631,8 +1651,8 @@ def check_edits_doc(doc, now=None, seen=()):
 
 def apply_doc_edits(doc, edits, keys, seen):
     """Every edit of a checked doc through set_setting (via ui = the owner's click), a status per key; the id spent.
-    -> [(level, line)]; keys and seen are updated (the caller saves them)."""
-    seen.append(doc['id'])
+    -> [(level, line)]; keys and seen ({id: exp}) are updated (the caller saves them)."""
+    seen[doc['id']] = doc['exp']
     out = []
     for e in edits:
         try:
@@ -1648,7 +1668,7 @@ def apply_doc_edits(doc, edits, keys, seen):
 def apply_post(doc, now=None):
     """The server's POST /api/settings: one signed doc applied at once. -> (http code, reply)."""
     st = _edits_state()
-    keys, seen = st.get('keys') or {}, list(st.get('ids') or [])
+    keys, seen = st.get('keys') or {}, _spent(st, now)
     bad, edits = check_edits_doc(doc, now, seen)
     if bad:
         return 403 if bad.startswith(('unsigned', 'tampered', 'stale', 'replayed')) else 400, {'error': bad}
@@ -1662,15 +1682,13 @@ def dash_payload(now=None):
     import secrets
     now = int(now or time.time())
     build, exp = f'{kit_stamp("file")}-{secrets.token_hex(3)}', now + 86400   # no ISO stamp: a JSON reader would re-format a date
-    pr = (load_json(osp.join(KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}
     ly, last = config_layers(KIT_DIR), last_changes()
     rs = []
-    for r in rows():   # with the code scan: the unused chip and collecting (no Add-KitParamObs site) as settings facets counts them
-        sp = pr.get(r['key'])
+    for r in rows():   # with the code scan: the unused chip and collecting (no param_obs site) as settings facets counts them
         row = {'k': r['key'], 'v': r['value'], 'd': r['default'], **{k: v for k, v in (
             ('ly', r['layer']), ('lys', r['layers']), ('c', r['class']), ('a', r['audience']), ('kd', r['kind']), ('s', r['state']), ('ct', r['control']),
             ('b', r['base']), ('m', r['modes']), ('mn', r['min']), ('mx', r['max']), ('u', r['unit']), ('lk', r['locked']), ('t', r['target']),
-            ('doc', (r['doc'] or '')[:200]), ('ds', r['desc']), ('lr', r['learn']), ('rule', _rule(sp)), ('lt', (r['last'] or {}).get('at')), ('bh', 1 if r['board'] == 'hidden' else None)) if v not in (None, '', [])}}
+            ('doc', (r['doc'] or '')[:200]), ('ds', r['desc']), ('lr', r['learn']), ('rule', '' if str(r['learn']).startswith('Fixed') else r['learn']), ('lt', (r['last'] or {}).get('at')), ('bh', 1 if r['board'] == 'hidden' else None)) if v not in (None, '', [])}}
         rs.append(row)
         if r['base'] == 'map' and not r['secret']:   # owner 2026-12-02: a map = a header row (its entry count) + one editable row per entry
             ents = map_rows(row, ly, last, r['desc_entry'])
@@ -1717,16 +1735,6 @@ def _at(o, path):
     return o
 
 
-def _rule(spec):
-    """A learned param's rule, source, window and clamp (owner rule-data-driven); '' for a fixed one."""
-    if not isinstance(spec, str) or spec.startswith('config'):
-        return ''
-    sp = param_spec(spec)
-    args = ' '.join(f'{k}={v}' for k, v in sp.items() if k not in ('how', 'default', 'unit', 'floor', 'ceil', 'window', 'sample', 'class', 'board'))
-    win = sp.get('window') or (f'last {sp["sample"]} samples' if sp.get('sample') else 'all samples')
-    return f'rule {sp.get("how")} {args}'.strip() + f' · source live observations{" (" + sp["class"] + ")" if sp.get("class") else ""} · window {win} · clamp {sp.get("floor", "-")}..{sp.get("ceil", "-")}'
-
-
 # ---- explain
 def deploy_trigger_clash(key):
     """deploy.trigger beside deploy.triggers keys: the winner per target (owner 2026-12-08: the more specific key wins; config.deploy_trigger)."""
@@ -1762,7 +1770,7 @@ def explain_text(key, kind=None, repos=()):
 
 # ---- command
 def cmd_settings(argv):
-    """CLI handler for `kitbag.py settings` (catalog, check, explain, org-push, facets)."""
+    """CLI handler for `kitbag.py settings <verb>` (the verbs in this module's docstring)."""
     verb, rest = (argv[0], argv[1:]) if argv else ('', [])
     opt = lambda n, d=None: rest[rest.index(n) + 1] if n in rest and rest.index(n) + 1 < len(rest) else d
     many = lambda n: [rest[i + 1] for i, x in enumerate(rest) if x == n and i + 1 < len(rest)]

@@ -221,15 +221,17 @@ def modes_cfg(data, key):
     return data
 
 
-def _walk(md, ans, area='Review', pick=None, groups=None):
+def _walk(md, ans, area='Review', pick=None, groups=None, seen=None):
     """Answer every open question with its first (recommended) option (pick: {id: label} wins), every area with `area` -> (asked row
-    keys, final answers); groups: a list that collects the group and detail ids asked."""
+    keys, final answers); groups: a list that collects the group and detail ids asked; seen: a dict that collects each question by id."""
     asked, pick = [], pick or {}
     for _ in range(60):
         qs = md.setup_questions(ans)[3]
         if not qs:
             return asked, ans
         for q in qs[:md.ROUND]:
+            if seen is not None:
+                seen[q['id']] = q
             first = pick.get(q['id']) or q['options'][0]['label']
             ans[q['id']] = area if q['id'].startswith('area:') else [first] if q['multiSelect'] else first
             if q['id'].startswith(('group:', 'detail:')):
@@ -334,6 +336,17 @@ def test_setup_mode_presets_per_role_follow_features_md(setup_md, mode, role):
     u = _read(setup_md)
     assert rc == 0 and u['workModes']['roles'] == [role] and u['workModes']['active'] == mode, out
     assert all(modes_cfg(u, k) == v for k, v in got.items()), u   # what the summary showed is what was written
+
+
+def test_setup_rows_recommend_a_saved_modes_value(setup_md):
+    base = {'who': 'teammate', 'roles': ['dev']}
+    asked, _ = _walk(setup_md, {**base, 'mode': 'autonomous'})
+    k, v = next((k, o) for k in asked for o in setup_md.rows[k]['options'][::-1] if o != setup_md.rows[k]['default'])
+    set_json(setup_md.files['user'], {'workModes': {'saved': {'mine': {'doc': 'mine', 'set': {k: v}}}}})
+    seen = {}
+    _walk(setup_md, {**base, 'mode': 'mine'}, seen=seen)
+    first = seen[k]['options'][0]
+    assert first['label'] == setup_md._fmt(v) + ' (Recommended)' and 'your mode' in first['description'], seen[k]
 
 
 def test_setup_mode_never_loosens_an_org_lock(setup_md):
