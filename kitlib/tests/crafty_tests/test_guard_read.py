@@ -1,6 +1,6 @@
 """kitlib/crafty/guard_client.py read_rule: whole re-reads of one file are noted one read before usage.context.rereadWatch and denied
 from it (the offset after the last seen line); Reads with a limit pass, open-ended ones count per offset (1 = whole); a whole Read of a file with a Sections: map gets a one-line hint;
-an unchanged image: one more look with limit: 1, then denied; base tools off on the desktop client (guard_scripts.base_mode); a fetched file json-read in the same call.
+an unchanged image: one more look with limit: 1, then denied; base tools off on the desktop client (guard_scripts.base_mode); a fetched file json-read in the same call; py-truncate and py-anchor (a read file cut at a literal it lacks).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-read. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os
 import time
@@ -200,6 +200,28 @@ def test_fetch_json_read_in_the_same_call(tmp_path):   # faults 2026-12-19: curl
     get = 'curl -o j.json u; wc j.json; python -c "import json;json.load(open(\'j.json\'))"'
     assert [bool(run(get.replace(a, b))) for a, b in (('', ''), ('-o', '>'), ('curl', 'pokey.py api'), ('wc', 'kitbag.py shape'), ('-o j.json u', '-o /dev/null u; cp x j.json'),
                                                        ('-o j', '-o aj'), ('curl -o', 'wget -o'))] == [True] * 3 + [False] * 4
+
+
+def test_truncating_write_one_liner_denied(tmp_path):
+    """py-truncate: open(p,'wb').write(x) in -c / heredoc; py-anchor: s.index('<absent>'); a parse cut at t.find('<absent>')."""
+    from crafty.lib import guard_scripts as gs
+    bad = ["open(p,'wb').write(t.replace(a, b))", "open(os.path.join(d, 'v.py'), 'wb').write(x)", "open(p, mode='w+b').write(x)"]
+    ok = ["t = open(p).read()", "with open(p, 'wb') as fh: fh.write(new)", "open(p, 'ab').write(x)", "open(p, 'rb').read()"]
+    assert all('py-truncate' in (gs.py_truncating_write(c) or '') for c in bad) and not any(gs.py_truncating_write(c) for c in ok)
+    sf = lambda raw: gs.check_script_faults({'raw': raw, 'hook': {'tool_name': 'Bash'}}) or ''
+    assert 'py-truncate' in sf(f'python -X utf8 -c "{bad[0]}"') and 'py-truncate' in sf(f"python -X utf8 - <<'EOF'\n{bad[0]}\nEOF")
+    assert 'py-truncate' not in sf(f'python -X utf8 kitlib/crafty/crafty.py wt commit -Message "guard: denies {bad[0]}"')   # a message quoting it is data
+    (tmp_path / 'a.py').write_bytes(b'import os\r\n')
+    assert 'CRLF' in sf(f"""cd {tmp_path.as_posix()} && python -c "p='a.py'; s=open(p,newline='').read(); s.index('os\\n')\"""")
+    s, d = "s=open('a.py'%s).read()\n", str(tmp_path)
+    assert 'py-anchor' in gs.py_anchor_miss(s % ",'rb'" + "s.rindex(b'z')", d)
+    assert not any(gs.py_anchor_miss(s % a + b, d) for a, b in (('', "s.index('os\\n')"), ('', "open('./a.py','a'); t=open('a.py').read(); t.index('z')"), ('', "'z' in s and s.index('z')"), ('', "if 1: s.index('z')"),
+                                                                (",newline='\\n'", "s.index('os\\r\\n')"), ('', '1+' * 3000 + "'z'.index('z')")))
+    (tmp_path / 'i.json').write_text('{\n  "agents": [1]\n}')   # faults 2026-12-21: indented JSON, find gives -1, the parse reads its last character
+    cut = "import json, sys\nt=open(sys.argv[1]).read()\n"
+    assert 'gives -1' in gs.py_anchor_miss(cut + "i=t.find('{\"agents\"')\nd=json.JSONDecoder().raw_decode(t[i:])[0]", d, ['i.json'])
+    assert 'gives -1' in gs.py_anchor_miss(cut + "print(json.loads(t[t.find('{\"x\"'):]))", d, ['i.json'])
+    assert not any(gs.py_anchor_miss(cut + c, d, ['i.json']) for c in ("print(json.loads(t[t.find('{'):]))", "i=t.find('{\"x\"')\nif i < 0: i = 0\nd=json.loads(t[i:])"))
 
 
 def test_installed_package_version_read(tmp_path, monkeypatch):   # faults 12-04..12-21: playwright.__version__ x6 (py-attr)

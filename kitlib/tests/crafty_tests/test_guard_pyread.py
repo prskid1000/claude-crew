@@ -55,6 +55,8 @@ def test_reads_run_on_the_real_document(tmp_path):
     assert 'has no .get()' in read(nx % 'not ')['deny'] and read(nx % '') is None
     assert "no key 'nope'" in read("print(next((a for a in d['adapters'].values()), d['nope']))")['deny']   # its default is read first
     assert 'StopIteration' in read("print(next(a for a in d['adapters'].values() if a == 0))")['deny']
+    ak = "for b in d['pages'][0]['blocks']:\n if %s(k in b for k in (%s)): print(b['type'])"   # any() / all() decide the if (faults 2026-12-21)
+    assert "b['type']" in read(ak % ('any', "'id', 'x'"))['deny'] and read(ak % ('all', "'type',")) is None
     for ok in ("print([b.get('type') for p in d['pages'] for b in p['blocks']])", "print([b['type'] for b in d['pages'][0]['blocks'] if 'type' in b])",
                "for a in d['adapters'].values():\n if isinstance(a, dict): print(a['gaps'])", "print(next((b for b in d['pages'][0]['blocks'] if b['type'] == 'hero'), None))",
                "for b in d['pages'][0]['blocks']:\n if cond(b): continue\n print(b['type'])", "print(d['n'] + 1, d['pages'][-1]['path'])",
@@ -153,6 +155,8 @@ def test_reads_run_on_the_real_document(tmp_path):
         assert gs.py_file_read(ok, str(tmp_path), 'python -c "..." gone.json', ['gone.json']) is None, ok   # a built name or a filtered loop: no guess
     redir = f'python -X utf8 -c "{code.replace(chr(39) + "{}" + chr(39), repr("next"))}" > {tmp_path.as_posix()}/out.json {w.as_posix()}'
     assert gs.check_script_faults({'raw': redir, 'rw': redir, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}}) is None   # a > target: argv unknown
+    var = redir.replace('python', f'F={w.as_posix()}; python').replace(f'> {tmp_path.as_posix()}/out.json {w.as_posix()}', '$F')   # F=<file>; ... $F (faults 2026-12-21)
+    assert "d['next']" in gs.check_script_faults({'raw': var, 'rw': var, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}})
 
 
 def test_agent_id_spoof_is_denied(monkeypatch, tmp_path):
@@ -591,23 +595,6 @@ def test_live_writes_keep_bash_escaped_quotes_whole():
     assert not denied(patch, live)   # '\'' keeps the quoted note one word
     assert denied('echo x > notes/zz-probe.md', live)
     assert denied("printf %s $'\\'\\'' > notes/zz-probe.md; echo 'done ok'", live)   # an ANSI-C $'..' quote ends there: the write is real
-
-
-def test_truncating_write_one_liner_denied(tmp_path):
-    """py-truncate: open(p,'wb').write(x) in -c / heredoc; py-anchor: s.index('<absent>')."""
-    gs = importlib.import_module('crafty.lib.guard_scripts')
-    bad = ["open(p,'wb').write(t.replace(a, b))", "open(os.path.join(d, 'v.py'), 'wb').write(x)", "open(p, mode='w+b').write(x)"]
-    ok = ["t = open(p).read()", "with open(p, 'wb') as fh: fh.write(new)", "open(p, 'ab').write(x)", "open(p, 'rb').read()"]
-    assert all('py-truncate' in (gs.py_truncating_write(c) or '') for c in bad) and not any(gs.py_truncating_write(c) for c in ok)
-    sf = lambda raw: gs.check_script_faults({'raw': raw, 'hook': {'tool_name': 'Bash'}}) or ''
-    assert 'py-truncate' in sf(f'python -X utf8 -c "{bad[0]}"') and 'py-truncate' in sf(f"python -X utf8 - <<'EOF'\n{bad[0]}\nEOF")
-    assert 'py-truncate' not in sf(f'python -X utf8 kitlib/crafty/crafty.py wt commit -Message "guard: denies {bad[0]}"')   # a message quoting it is data
-    (tmp_path / 'a.py').write_bytes(b'import os\r\n')
-    assert 'CRLF' in sf(f"""cd {tmp_path.as_posix()} && python -c "p='a.py'; s=open(p,newline='').read(); s.index('os\\n')\"""")
-    s, d = "s=open('a.py'%s).read()\n", str(tmp_path)
-    assert 'py-anchor' in gs.py_anchor_miss(s % ",'rb'" + "s.rindex(b'z')", d)
-    assert not any(gs.py_anchor_miss(s % a + b, d) for a, b in (('', "s.index('os\\n')"), ('', "open('./a.py','a'); t=open('a.py').read(); t.index('z')"), ('', "'z' in s and s.index('z')"), ('', "if 1: s.index('z')"),
-                                                                (",newline='\\n'", "s.index('os\\r\\n')"), ('', '1+' * 3000 + "'z'.index('z')")))
 
 
 def test_inline_cap_names_a_tool_the_role_has(monkeypatch):

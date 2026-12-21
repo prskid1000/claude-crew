@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L30-460 helpers · L463-1483 json walk · L1486-1524 edits · L1527-2016 commands · L2018-2073 agent id ·
-  L2075-2125 reads · L2127-2773 base tools"""
+Sections: L30-460 helpers · L463-1489 json walk · L1492-1530 edits · L1533-2043 commands · L2045-2100 agent id ·
+  L2102-2152 reads · L2154-2800 base tools"""
 import base64
 import fnmatch
 import glob
@@ -522,8 +522,11 @@ def py_json_walk(code, doc, cap=400, budget=60000, src=None):
             return [v[0]]
         return None   # unknown
 
-    def comp(node, elts, lazy=False, first=False):
+    def comp(node, elts, lazy=False, first=False, until=''):
         out, known, outer = [], [True], dict(env)
+
+        def done():   # next(): its first item; any() / all(): the first item that decides it (or one it cannot know)
+            return (first and (out or not known[0])) or (until and (not known[0] or (out and (out[-1] is _J_UNK or bool(out[-1]) == (until == 'any')))))
 
         def level(i):
             if i == len(node.generators):
@@ -546,7 +549,7 @@ def py_json_walk(code, doc, cap=400, budget=60000, src=None):
                         break
                 else:
                     level(i + 1)
-                if first and (out or not known[0]):   # next(<generator>): it stops at the first item its filters pass
+                if done():   # next(<generator>), any(), all(): they stop early
                     return
                 if lazy:   # a generator its caller may stop early: only its first item is sure to be read
                     known[0] = False
@@ -634,6 +637,9 @@ def py_json_walk(code, doc, cap=400, budget=60000, src=None):
                 elif r == []:
                     raise _JsonMiss(n, 'no item passes its filters: next() raises StopIteration (give it a default)')
                 return r[0] if r and r is not _J_UNK else _J_UNK
+            if builtin and name in ('any', 'all') and len(n.args) == 1 and isinstance(n.args[0], ast.GeneratorExp) and not kws:   # faults 2026-12-21: if any(x in fl for x in (...)) gated f['line']
+                r = comp(n.args[0], [n.args[0].elt], until=name)
+                return r if r is _J_UNK else (any if name == 'any' else all)(r)
             recv, root = _J_UNK, f
             while isinstance(root, ast.Attribute):
                 root = root.value
@@ -1547,10 +1553,12 @@ def py_truncating_write(code):
             "Build the bytes first (new = ...), then write them (with open(p, 'wb') as fh: fh.write(new)), or use the Edit tool (script-fault py-truncate).")
 
 
-def py_anchor_miss(code, dir_):
-    """s = open(<literal file>).read() then a top-level s.index('<literal>') the file lacks -> deny text (faults 12-04..12-21: scripted cuts
-    raising ValueError: substring not found); the file is read the way the code reads it (newline set, 'rb' + decode: CRLF kept)."""
-    if not re.search(r'\.r?index\(', code or '') or re.search(r'\bchdir\(|\bos\.(system|replace|rename|remove)\b|\b(shutil|subprocess)\.|\.(open|write_text|write_bytes)\('
+def py_anchor_miss(code, dir_, args=()):
+    """s = open(<literal file | sys.argv[N]>).read() then a top-level s.index('<literal>') the file lacks, or a s.find('<literal>') it lacks
+    cutting the text a json.loads / raw_decode parses -> deny text (faults 12-04..12-21: scripted cuts raising ValueError: substring not
+    found; 12-21: t[t.find('{"agents"'):] of indented JSON); the file is read the way the code reads it (newline set, 'rb' + decode: CRLF kept)."""
+    code = py_argv(code or '', args)
+    if not re.search(r'\.r?index\(', code) and not (re.search(r'\.r?find\(', code) and re.search(r'\b(raw_decode|loads)\(', code)) or re.search(r'\bchdir\(|\bos\.(system|replace|rename|remove)\b|\b(shutil|subprocess)\.|\.(open|write_text|write_bytes)\('
                                                           r'|\bfrom\s+(os|io|shutil|pathlib)\s+import\b', code):
         return ''   # no cut, or the code may move its cwd or change files another way than open()
     try:
@@ -1562,15 +1570,36 @@ def py_anchor_miss(code, dir_):
 def _py_anchor_miss(code, dir_):
     import ast
     tree = ast.parse(code)
-    stores, tested = {}, set()
+    stores, tested, compared = {}, set(), set()
+
+    def flat(st):   # one simple statement's expressions, no branch (x if c else y, a and b, lambdas, comprehensions)
+        todo = [st]
+        while todo:
+            n = todo.pop()
+            yield n
+            todo += [c for c in ast.iter_child_nodes(n) if not isinstance(c, (ast.IfExp, ast.BoolOp, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp))]
     for n in ast.walk(tree):
         if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
             stores[n.id] = stores.get(n.id, 0) + 1
         elif isinstance(n, ast.Try):
             return ''   # the code handles its own miss
-        elif isinstance(n, ast.Compare) and any(isinstance(o, (ast.In, ast.NotIn)) for o in n.ops):
-            tested |= {c.id for c in n.comparators if isinstance(c, ast.Name)}   # 'x' in s: the code tests the anchor first
-        elif isinstance(n, ast.Attribute) and n.attr in ('find', 'rfind', 'count', 'startswith', 'endswith') and isinstance(n.value, ast.Name):
+        elif isinstance(n, ast.Compare):
+            compared |= {c.id for c in [n.left, *n.comparators] if isinstance(c, ast.Name)}
+            if any(isinstance(o, (ast.In, ast.NotIn)) for o in n.ops):
+                tested |= {c.id for c in n.comparators if isinstance(c, ast.Name)}   # 'x' in s: the code tests the anchor first
+    sets = {st.targets[0].id: st.value for st in tree.body if isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name)}
+    cuts = set()   # a top-level parse of the text from a .find('<literal>'): t[t.find(x):], or i = t.find(x) never compared, then t[i:]
+    for n in (x for st in tree.body for x in flat(st)):
+        if isinstance(n, ast.Call) and getattr(n.func, 'attr', '') in ('raw_decode', 'loads') and n.args and isinstance(n.args[0], ast.Subscript) \
+                and isinstance(n.args[0].value, ast.Name) and isinstance(n.args[0].slice, ast.Slice):
+            lo = n.args[0].slice.lower
+            lo = sets.get(lo.id) if isinstance(lo, ast.Name) and stores.get(lo.id) == 1 and lo.id not in compared else lo
+            if isinstance(lo, ast.Call) and getattr(lo.func, 'attr', '') in ('find', 'rfind') and getattr(lo.func.value, 'id', '') == n.args[0].value.id \
+                    and lo.args and isinstance(lo.args[0], ast.Constant):
+                cuts.add(lo)
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Attribute) and n.attr in ('find', 'rfind', 'count', 'startswith', 'endswith') and isinstance(n.value, ast.Name) \
+                and not any(c.func is n for c in cuts):
             tested.add(n.value.id)
     lits = {n.targets[0].id: n.value.value for n in ast.walk(tree) if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
             and stores.get(n.targets[0].id) == 1 and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)}   # p = '<file>'; open(p)
@@ -1588,13 +1617,6 @@ def _py_anchor_miss(code, dir_):
     if None in wrote:
         return ''
     texts = {}
-
-    def flat(st):   # one simple statement's expressions, no branch (x if c else y, a and b, lambdas, comprehensions)
-        todo = [st]
-        while todo:
-            n = todo.pop()
-            yield n
-            todo += [c for c in ast.iter_child_nodes(n) if not isinstance(c, (ast.IfExp, ast.BoolOp, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp))]
     for st in tree.body:   # top level only: a branch or loop may skip the call
         one = isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name) and stores.get(st.targets[0].id) == 1
         v, val = (st.targets[0].id, st.value) if one else ('', None)
@@ -1619,6 +1641,10 @@ def _py_anchor_miss(code, dir_):
         if not texts or not isinstance(st, (ast.Expr, ast.Assign, ast.AugAssign, ast.AnnAssign)):
             continue   # if / for / while / with / def bodies may never run the call
         for n in flat(st):
+            if n in cuts and n.func.value.id in texts and type(n.args[0].value) is type(texts[n.func.value.id][1]) and n.args[0].value not in texts[n.func.value.id][1]:
+                f, a = texts[n.func.value.id][0], n.args[0].value
+                return (f'kit guard: {f} has no {a!r}: {n.func.value.id}.{n.func.attr}() gives -1, so the parse reads only its last character '
+                        f'(JSONDecodeError); an indented file spaces it out: json.load the whole file, kitbag.py shape {f} prints the tree (script-fault data-shape).')
             if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ('index', 'rindex') and n.args
                     and isinstance(n.func.value, ast.Name) and n.func.value.id in texts and isinstance(n.args[0], ast.Constant)):
                 (f, t), a = texts[n.func.value.id], n.args[0].value
@@ -1920,11 +1946,12 @@ def check_script_faults(a, verb=None):
                 and not any(w.startswith('GIT_') for w in words[:wi]) and (sm :=sha_miss(words[wi + 1:], cwd, win))):   # a fetch in the call may bring it: unknown until it runs
             return (f"kit guard: commit {sm[0]} is not in {sm[1]}: fetch it first (git -C {sm[1]} fetch origin <branch>; an MR head: "
                     "GitLab merge-requests/<iid>/head, GitHub pull/<n>/head), or it is another repo's commit (script-fault sha-missing).")
-        if is_bash and (pc := py_code(words)) and (nm := py_name_miss(pc) or py_anchor_miss(pc, cwd)):
-            return nm
         pa = py_code(words, True) if is_bash else None
         if pa and re.search(r'[<>]', re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", '', seg)):
             pa = []   # bash_words drops < / > but keeps their targets: argv positions unknown
+        pa = [shell_var(w, raw) or w for w in pa or ()]   # F=<file>; python -c "..." $F: the literal it names (faults 2026-12-21: KeyError 'line')
+        if is_bash and (pc := py_code(words)) and (nm := py_name_miss(pc) or py_anchor_miss(pc, cwd, pa)):
+            return nm
         if is_bash and (pc := py_code(words)) and (fr := py_file_read(pc, cwd, raw, pa or ())):
             if fr.get('deny'):
                 return fr['deny']
