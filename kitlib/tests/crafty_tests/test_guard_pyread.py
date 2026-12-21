@@ -510,7 +510,13 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert run(f'for r in {tmp_path.as_posix()}/{{a,b}}; do git -C $r status; done') is None   # a brace word is no folder
     lp = 'do python -c "import sys;open(sys.argv[1])" $f; done'
     assert 'sub/no-*' in run(f'for f in sub/no-*; {lp}') and run(f'for f in sub/no-*; do [ -e "$f" ] || continue; {lp[3:]}') is None
-    assert run('python bossy.py board beat -Session s; python bossy.py board msg k hi')['rewrite'].endswith('msg k hi -Session s')
+    for ok in ('shopt -s nullglob; ', 'mkdir -p sub && touch sub/no-1; '):
+        assert run(f'{ok}for f in sub/no-*; {lp}') is None, ok
+    assert run(f'for f in sub/no-*; do echo $f; done; for f in sub/real.py; {lp}') is None   # the loop it runs in
+    bm = 'python bossy.py board beat -Session s; python bossy.py '
+    assert run(bm + 'board msg k hi | tail -2')['rewrite'].endswith('msg k hi -Session s | tail -2')
+    for ok in ('learn -Skill x "board msg"', 'board msg -Agent a k hi'):
+        assert run(bm + ok) is None, ok
     assert gs.shell_var('$C', 'C=$(pwd); git -C $C status') is None   # a computed value
     for ok in (f'C={gone}; C=$(git rev-parse --show-toplevel); git -C $C status', f'C={gone}; C+=/x; git -C $C status',   # review 2026-12-09
                f'git -C $C status; C={gone}', f'echo "use C={gone} later"; git -C $C status', f'C={gone} true; git -C $C status'):
@@ -545,23 +551,6 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     papi = 'python -X utf8 kitlib/pokey/pokey.py api -Target t -Path /a | python -X utf8 -c "import sys,json;d=json.load(sys.stdin);print(d)"'
     assert 'script-fault json-pokey-pipe' in run(papi) and run(papi.replace('json.load(sys.stdin)', 'sys.stdin.read()')) is None   # HTTP <status> first
     assert run(papi.replace('d=json.load', 'sys.stdin.readline();d=json.load')) is None   # the status line skipped first
-
-
-def test_open_file_skips_quoted_data_in_a_python_call():
-    """rule open-file treats quoted -Patch JSON and open('x.json') inside $(...) as data; a real file argument is still caught."""
-    gd = importlib.import_module('crafty.lib.guard')
-    g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'x'}, 'cwd': '.'})
-    k = "python -X utf8 'D:/k/kitlib/pokey/pokey.py' results patch -RunDir 'D:/k/qa' -Code T6 -Patch "
-    p1 = k + """'{"observed":"page'\\''s POST answered; code: block.ts submit() reloads; documents-list.ts loads on sign-in"}' 2>&1 | tail -20"""
-    p2 = k + '''"$(python -X utf8 -c "import sys;sys.stdout.write(open('D:/k/qa/T9/patch-T9.json',encoding='utf8').read())")" 2>&1 | tail -20'''
-    p3 = p2.replace(",encoding='utf8'", '')
-    for c in (p1, p2, p3):
-        assert g.open_doc(c, 'Bash') is None and g.find_runs_file(c, 'Bash', '.') is None, c
-    for c in ('grep -n "open(" a.py ; notes/a.md "x"', 'grep "f(" a && notes/a.md "x"'):   # an argument never spans a command separator
-        assert g.find_runs_file(c, 'Bash', '.') == 'notes/a.md', c
-    assert g.open_doc('x; documents-list.ts', 'Bash') == 'script' and g.find_runs_file('notes/a.md', 'Bash', '.') == 'notes/a.md'   # still caught
-    assert 'git push --force' in gd.strip_data("echo a\\\\'b c' ; git push --force origin 'x'", True)   # \\ is one literal backslash
-    assert 'Remove-Item' in gd.strip_data("Set-Location C:\\'Program Files' ; Remove-Item 'z'")   # ref-ok: a PowerShell command text; no backslash escape there
 
 
 def test_reworded_calls_of_one_rule_stop_at_the_third(kit_env, monkeypatch):

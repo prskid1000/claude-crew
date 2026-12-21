@@ -1,7 +1,8 @@
 """kitlib/crafty/guard_client.py read_rule: whole re-reads of one file are noted one read before usage.context.rereadWatch and denied
 from it (the offset after the last seen line); Reads with a limit pass, open-ended ones count per offset (1 = whole); a whole Read of a file with a Sections: map gets a one-line hint;
-every secret-store file denied; an unchanged image: one more look with limit: 1, then denied; base tools off on the desktop client (guard_scripts.base_mode); a fetched file json-read in the same call; py-truncate and py-anchor (a read file cut at a literal it lacks).
+every secret-store file denied; an unchanged image: one more look with limit: 1, then denied; base tools off on the desktop client (guard_scripts.base_mode); a fetched file json-read in the same call; py-truncate and py-anchor (a read file cut at a literal it lacks); rule open-file skips quoted data.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-read. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import importlib
 import os
 import time
 
@@ -291,3 +292,22 @@ def test_gws_download_without_output_denied():
     allow = ['gws drive files export -o D:/w/a.txt', 'gws drive files export --help', 'gws drive files delete --params y --dry-run',
              'gws drive files export --params \'{"q":"a&b"}\' -o out.txt', 'git commit -m "gws drive files export fix"']
     assert [c for c in deny if not denied(c)] == [] and [c for c in allow if denied(c)] == []
+
+
+def test_open_file_skips_quoted_data_in_a_python_call():
+    """rule open-file treats quoted -Patch JSON and open('x.json') inside $(...) as data; a real file argument is still caught."""
+    gd = importlib.import_module('crafty.lib.guard')
+    g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'x'}, 'cwd': '.'})
+    k = "python -X utf8 'D:/k/kitlib/pokey/pokey.py' results patch -RunDir 'D:/k/qa' -Code T6 -Patch "
+    p1 = k + """'{"observed":"page'\\''s POST answered; code: block.ts submit() reloads; documents-list.ts loads on sign-in"}' 2>&1 | tail -20"""
+    p2 = k + '''"$(python -X utf8 -c "import sys;sys.stdout.write(open('D:/k/qa/T9/patch-T9.json',encoding='utf8').read())")" 2>&1 | tail -20'''
+    p3 = p2.replace(",encoding='utf8'", '')
+    for c in (p1, p2, p3):
+        assert g.open_doc(c, 'Bash') is None and g.find_runs_file(c, 'Bash', '.') is None, c
+    for c in ('grep -n "open(" a.py ; notes/a.md "x"', 'grep "f(" a && notes/a.md "x"'):   # an argument never spans a command separator
+        assert g.find_runs_file(c, 'Bash', '.') == 'notes/a.md', c
+    assert g.open_doc('x; documents-list.ts', 'Bash') == 'script' and g.find_runs_file('notes/a.md', 'Bash', '.') == 'notes/a.md'   # still caught
+    assert 'git push --force' in gd.strip_data("echo a\\\\'b c' ; git push --force origin 'x'", True)   # \\ is one literal backslash
+    assert 'Remove-Item' in gd.strip_data("Set-Location C:\\'Program Files' ; Remove-Item 'z'")   # ref-ok: a PowerShell command text; no backslash escape there
+
+

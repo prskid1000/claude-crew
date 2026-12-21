@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L30-460 helpers · L463-1504 json walk · L1507-1545 edits · L1548-2074 commands · L2076-2131 agent id ·
-  L2133-2183 reads · L2185-2832 base tools"""
+Sections: L30-460 helpers · L463-1504 json walk · L1507-1545 edits · L1548-2076 commands · L2078-2133 agent id ·
+  L2135-2185 reads · L2187-2834 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1829,10 +1829,10 @@ def check_script_faults(a, verb=None):
             jv_ed.append((cw[0], cw[1], f'"$JAVA_HOME/bin/{leaf}"',
                           f'Git Bash misses {leaf} when PATH holds the JDK in Windows form: "$JAVA_HOME/bin/{leaf}" runs the JDK the gated build uses (script-fault jdk-path)'))
         # board msg with no sender after a board verb's -Session in the same call: that session sends it (faults 2026-12-21: 3 usage errors)
-        if (is_bash and s_at >= 0 and any(w.endswith('bossy.py') for w in words[wi:wi + 5]) and re.search(r'\bboard\s+msg\b', st)
-                and not {'-Agent', '-From', '-Session'} & set(words) and not re.search(r'\b(KIT|CLAUDE)_AGENT=', raw)
+        if (is_bash and s_at >= 0 and (bi := next((k for k in range(wi, min(wi + 5, len(words))) if words[k].endswith('bossy.py')), -1)) >= 0
+                and words[bi + 1:bi + 3] == ['board', 'msg'] and not {'-Agent', '-From', '-Session'} & set(words) and not re.search(r'\b(KIT|CLAUDE)_AGENT=', raw)
                 and not re.search(r'[<>]', re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", '', st))
-                and len(ses := set(re.findall(r'\bboard\s+\w+\b[^;&|\n]*?\s-Session\s+([\w.@:-]+)', body))) == 1):   # appended: positionals after -Session are lost
+                and len(ses := set(re.findall(r'\bboard\s+(?:check|beat|leave)\b[^;&|\n]*?\s-Session\s+([\w.@:-]+)(?=\s|$|[;&|)])', body))) == 1):   # appended: positionals after -Session are lost
             jv_ed.append((s_at + len(st), 0, f' -Session {next(iter(ses))}', 'board msg had no sender: the -Session this call gives board check / beat sends it (script-fault board-msg-sender)'))
         # python -c code the shim breaks: the real python.exe runs it
         if py_r and (pc := py_code(words)) and _py_risky(pc):
@@ -1973,8 +1973,10 @@ def check_script_faults(a, verb=None):
         pa = [shell_var(w, raw) or w for w in pa or ()]   # F=<file>; python -c "..." $F: the literal it names (faults 2026-12-21: KeyError 'line')
         for j, lw in enumerate(pa if cwd and not re.search(r'\bshopt\s+-s\s+nullglob\b', raw) else ()):   # for f in <glob>; do python -c "open(sys.argv[1])" $f: a glob matching nothing arrives as its text (faults 2026-12-21)
             lv = re.match(r'^"?\$\{?(\w+)\}?"?$', lw)
-            fl = lv and re.search(rf'\bfor\s+{lv.group(1)}\s+in\s+([^;\n]+?)\s*;\s*do\b', body)
-            if not fl or not re.search(rf'\bopen\(\s*sys\.argv\[\s*{j + 1}\s*\]', py_code(words) or '') or re.search(rf'(?:\btest|\[\[?)\s+(?:!\s+)?-[efs]\s+["\']?\$\{{?{lv.group(1)}\b', body):
+            fl = lv and ([*re.finditer(rf'\bfor\s+{lv.group(1)}\s+in\s+([^;\n]+?)\s*;\s*do\b', body[:body.find(st) + len(st)] if st in body else body)] or [None])[-1]   # the loop this python runs in
+            if (not fl or not re.search(rf'\bopen\(\s*sys\.argv\[\s*{j + 1}\s*\]', py_code(words) or '') or re.search(rf'(?:\btest|\[\[?)\s+(?:!\s+)?-[efs]\s+["\']?\$\{{?{lv.group(1)}\b', body)
+                    or re.search(rf'(exists|isfile)\(\s*sys\.argv\[\s*{j + 1}\s*\]|\btry\s*:', py_code(words) or '')
+                    or re.search(r'\b(mkdir|touch|cp|mv|tee|unzip|tar)\b|\s-Save\s|(?<![2&])>\s*[^&\s]', body[:fl.start()])):   # the code checks it; an earlier step may make it
                 continue
             for fw in bash_words(fl.group(1)):
                 fp = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', fw) if win else fw

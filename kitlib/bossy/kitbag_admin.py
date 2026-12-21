@@ -980,7 +980,7 @@ FAULT_CLASSES = [
     ('own-anchor', r'^ValueError: substring not found', None, 'accepted: the caller\'s own script file or heredoc cut its run-time text at an anchor it did not find (Python names the line); no guard knows a run-time text', ''),
     ('ref-missing', r'fatal: Needed a single revision', r'\bgit\b', FAULT_GUARD + 'git rev-parse of a ref the repo lacks that starts longer ones (a cut branch name) is denied with those refs; rev-parse --short / --verify with 2+ refs is denied', '2026-12-09T07:30'),
     ('sha-missing', r"fatal: (Not a valid object name|bad object) |fatal: ambiguous argument '(?:[^']*\.\.\.?)?[0-9a-f]{7,40}(?:[\^~:][^']*)?': unknown revision", r'\bgit\b', FAULT_GUARD + 'git show / diff / log / cat-file of a hex sha the repo lacks (no fetch in the call) is denied with the fetch and MR-head refs', '2026-12-18T05:00'),
-    ('board-msg-sender', r'^usage: board msg', FAULT_KIT, FAULT_GUARD + 'board msg with no -Agent / -From / -Session in a call whose board check / beat names one -Session runs with that -Session (rewritten); script: the sender from -Session or KIT_AGENT / CLAUDE_AGENT', '2026-12-21T19:30'),
+    ('board-msg-sender', r'^usage: board msg', FAULT_KIT, FAULT_GUARD + 'board msg with no -Agent / -From / -Session in a call whose board check / beat / leave names one -Session runs with that -Session (rewritten); script: the sender from -Session or KIT_AGENT / CLAUDE_AGENT', '2026-12-21T20:00'),
     ('prose-refused', r'refused: \d+ prose finding', None, 'accepted: a kit prose check refusing by design (wt commit, mr, tracker): its line names the fix (rewrite, same facts, or -ProseOk <why>)', ''),
     ('tracker-verb', r'^usage: crafty\.py tracker', r'crafty\.py\s+tracker\s+(find|search|query|get|show|ls)\b', 'accepted: a guessed search verb; tracker_verb.py prints a hint after the usage line: `list [<list>] [-All] [-Assignee <person>]`, `view <id>`', ''),
     ('ui-timeout', r'^playwright\._impl\._errors\.TimeoutError', None, 'accepted: the caller\'s own browser step did not find or click its element in time (the error names the locator and its call log); no guard knows a page state', ''),
@@ -1001,7 +1001,7 @@ FAULT_CLASSES = [
     ('not-found', r'command not found|is not recognized as (the name of )?a|No module named', None, '', ''),
     ('probe', r'^(ls|cat|grep|head|tail|wc|find|stat|cd|du|file|diff|cmp|sed|rg):', None, 'accepted: a look at a path that is not there (no fix)', ''),
     ('own-file', r'^FileNotFoundError: ', r'(?s)^(?!.*\s-c\s).*(?:' + FAULT_OWN_PY + ')', 'accepted: the caller\'s own script opened a file its run names (a step before it failed, e.g. a subprocess it did not check): no guard knows a run-time name; Python names the line', ''),
-    ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, FAULT_PATH, '2026-12-21T19:30'),
+    ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, FAULT_PATH, '2026-12-21T20:00'),
     ('py-exception', r'^Traceback|^[\w.]+(Error|Exception): ', None, '', ''),
     ('ps-quote', r'.', r"\bpwsh\b[^\n]*-Command\s+'[^']*[^']''[^']", FAULT_GUARD + "'' inside a single-quoted Bash word (PowerShell's escaped quote) vanishes in Bash: denied, the message names '\\'' or a .ps1", '2026-12-02'),   # last: any more specific class wins; ref-ok: classifies agents' past shell faults
 ]
