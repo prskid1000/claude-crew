@@ -31,7 +31,7 @@ read journals). Tunables learn live. /testy: `plan` first, relay its PLAN line; 
 `Workflow({ scriptPath: "<kit>/workflows/<wf>.js", args })` with `kitDir` (absolute); buildy / testy: `mandate` (owner's words).
 
 **Dev flow** (/buildy = `devy` -> `revy` -> CI -> merge -> `devy` (doc, tracker), or one `devy`, or you on a small change;
-steps: AGENTS.md "The two flows"): merged work waits for a person's deploy word (`deploy.trigger`) -> E5.
+steps: `kitbag.py flow --steps dev`): merged work waits for a person's deploy word (`deploy.trigger`) -> E5.
 Your own small or urgent fix (R6) still needs a task (existing or new): `devtools.py mr`, `track add` before the merge;
 a new task (merged MRs too): `crafty.py tracker create -Spec`, never free text.
 

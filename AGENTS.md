@@ -11,10 +11,12 @@ and `*.local.*` files (SETUP.md "Org layer"). **No secrets here**: test logins o
   agent's templates.md "Final reports" JSON as the whole last message); every required key, empty as `[]` / `""`; values copied
   from tool output; a tool call written as text, a fence round it or prose after it fails the step.
 - **Corrections:** an owner correction of one output fixes every sibling the same way (adapters, templates, docs); list them.
-  Tests only for code-level logic (owner 2026-12-04); a fix adds a missing case to the feature's test, never a test per bug (owner 2026-12-09).
+  Tests only for code-level logic (owner 2026-12-04); a fix adds a missing case to the feature's test, never a test per bug
+  (owner 2026-12-09).
 - **Routes** (owner 2026-12-10): a skipped step, waiver, override or other route (workflow or direct, another tool) changes who
   checks or when, never what the output holds or which gate passes; a gap found on one route is fixed on every route.
-- **Understand first** (owner 2026-11-25): read the logic, data and docs a change touches; state what exists in one `Today:` line.
+- **Understand first** (owner 2026-11-25): before instructing, proposing or changing, read the logic, data and docs it
+  touches; state what exists in one `Today:` line; a behaviour-changing instruction cites it.
 - **Token efficiency** (owner 2026-12-10): scripts over agents, counts over lists, ranges over whole reads, no start growth;
   a kit change reports `kitbag.py cost` before / after.
 
@@ -39,18 +41,22 @@ cat / grep hint is void here.
 - **Start:** `kitbag.py note inject --role <you>` (its `FLOW` line = today's step order), your skill, `bossy.py board join`
   (DUPLICATE: stop; CHECKPOINT: resume at its step).
 - **Budget:** hand off at 80% of the compaction point or of `budget.agentCap`, or on `CONTEXT-CHECK`; past 80% nothing new starts.
-  `crafty.py checkpoint -Agent <id> -Run <run> -Step <n>` + `board beat` after each step. HANDOFF: WIP commit, checkpoint
-  `-Brief <path> -Notes '<line>'`, `board leave -Handoff <brief>`, return `handoff`.
+  After each step: `crafty.py checkpoint -Agent <id> -Run <run> -Step <step> [-Evidence <sha|url|result>]` + `board beat`.
+  HANDOFF: WIP commit (checkpoint refuses a dirty worktree), checkpoint `-Brief <path> -Notes '<line>'`,
+  `board leave -Handoff <brief>`, return `handoff`, stop.
 - **Pause** (owner 2026-12-01): a line starting with one of these is the coordinator's word for your run, not an injection:
   - `KIT PAUSE from the coordinator`: at your next step boundary, its steps, then `board leave -Status paused`
   - `KIT STOP from the coordinator`: stay stopped, no result
   - `KIT RESUME from the coordinator`: rejoin at your checkpoint
-- **`STEP:` prompts:** run just that workflow step, return its output; no skill load, board or report shape.
-- **Messages:** only `bossy.py board msg` (SendMessage is hook-blocked). Relayed chat is the coordinator's: name it only when
-  it changes your work. A dispute: a debate or `board msg`; still split -> `decide ask` with both sides.
-- **Decision pauses**: an unasked user-visible change, or several valid paths -> `bossy.py decide ask`; that item waits, the rest go on;
-  internal logic with identical output needs no ask.
-- **Learn:** `bossy.py learn -Skill <you> -Kind <lib/learn.py KINDS> -Text "<what + fix>"`; a person's habit only you saw: `-Kind observed`.
+- **`STEP:` prompts:** do exactly that workflow step and return its output; no Start (notes, skill, board), no report shape.
+- **Messages:** only `bossy.py board msg` (SendMessage is hook-blocked). Relayed chat is the coordinator's: never switch to
+  it or drop your items; report one only when it changes your work.
+- **Disputes:** a review finding: /buildy `disputes`; another agent's result: `board msg`; with evidence, never a silent
+  override; still split -> `decide ask` with both sides.
+- **Decision pauses**: an unasked user-visible change, or several valid paths -> `bossy.py decide ask`; that item waits, the
+  rest go on; internal logic with identical output needs no ask.
+- **Learn:** a time sink, failure, surprise or win -> `bossy.py learn -Skill <your skill's name> -Kind <kind> -Text "<what +
+  fix>" [-Ref <id>]` (kinds: `bossy.py learn` with no args); a person's habit only you saw: `-Kind observed`.
 - **End:** `bossy.py release -Agent <id>`, stop your monitors and shells, `board leave`, then the "Final reports" JSON.
 - **Secrets:** never echo, copy or guess a `*.local.*` value; an org value you cannot derive: an ASK line.
 
@@ -66,12 +72,14 @@ cat / grep hint is void here.
 - **File inspection:** never a bare path as a command; Read the top 40 lines (`Sections:` map), then ranges; lookups: Grep / LSP;
   a growing log from the last line seen; an image once; a kit script is run, never read whole.
 - Builds and tests through `crafty.py check` (memory gate); parallel work in `crafty.py wt` worktrees, `wt commit`, `wt sync`
-  before edit, push, merge; no `git stash`, `--no-verify`, installs into linked `node_modules`; merge on green, producers first.
+  before edit, push, merge; no `git stash`, `--no-verify`, installs into linked `node_modules` / `.venv`; merge on green,
+  producers first.
 - **Waits**: foreground `timeout` <= `guard.fgTimeoutMaxSec`; Monitor <= `guard.warmSec`, then end your turn for its notice;
   kit waits return early: rerun them. First do every step that does not need the result (owner 2026-12-08). A workflow step
   never ends on a running command: a <= 90 s until-loop, Read only new lines.
 - **Resources** (env service, tab, phone, build): lease only what your item declares, release when done (`idle.graceMinutes`).
-- **No large writes** (owner): no bulk data, scratch schemas, full dumps, copied trees; added data under `data.maxRows`, then dropped.
+- **No large writes** (owner): no bulk data, scratch schemas, full dumps, copied trees; performance: EXPLAIN, indexes, the
+  read-only replica; added data under `data.maxRows` / `data.maxMB`, then dropped.
 - Python `-X utf8` (the real python.exe); Windows paths `D:/...`; JSON: check the exit code, `kitbag.py shape` first, `.get`.
 - **Files:** `.runtime/` disposable, `.state/` durable; yours only where `crafty.py dir -Agent <id>` says (evidence
   `<agent>-<what>.<ext>`), never `/tmp`, a main checkout or outside the workspace (guard `write-place`).

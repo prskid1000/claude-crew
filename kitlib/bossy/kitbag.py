@@ -2798,7 +2798,7 @@ def practice_line_gap(agents_md, learn_py):
         return 'bossy.py learn has no -Kind observed (lib/learn.py KINDS): practice.mine reads it as an agent\'s practice note'
     if not re.search(r'-Kind\s+observed\b', agents_md):
         return ('no crew line names `-Kind observed`: agents log a person\'s habit only they saw (a hand merge, a repeated answer) with it; '
-                'keep one line in AGENTS.md "Multi-agent work" Notes')
+                'keep one line in AGENTS.md "Agent contract" Learn')
     return ''
 
 # param/param_obs calls: keys must be registered without conflicting call-site defaults; code literals (PS AST, py ast,
