@@ -2,7 +2,8 @@
 standing_rule_answer): an option label keeps its commas, the refusal names the bad option, a 'local' never word stays askable
 by a rule, a matching rule that cannot pick passes to the next one, the plan gate (plan_gate) takes only the owner's yes, and a
 scope word (item_keys) counts for its task id, branch and MR; buildy.js runs each debate turn itself and debate put
-(bossy/lib/bugbrief.py) builds the rows and verdict; bugbrief finds a failed task's run checks; list -Ask drops merge asks of done MRs; a repeat ask reuses the earlier record (_repeat).
+(bossy/lib/bugbrief.py) builds the rows and verdict; bugbrief finds a failed task's run checks; list -Ask drops merge asks of done MRs; a repeat ask reuses the earlier record (_repeat);
+task_rollup find_parents skips QA [Bug] parents for delivery and refuses a missing -From.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-ask. Exit codes: pytest's (0 pass, 1 a test failed)."""
 
 import json
@@ -115,7 +116,7 @@ def test_buildy_picks_up_a_parked_wait_answered_meanwhile():
     assert 'a' not in none['resume'] and 'a' not in thrown['resume'] and cannot['resume']['b']['answers'] == []   # PENDING / a step that threw / an env "cannot": no pickup
 
 
-def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env, monkeypatch, tmp_path):
+def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env):
     """bugbrief _run_item: the run item that raised the [Bug] or failed the feature task, with that task's failed checks from results.json."""
     import os
     import os.path as osp
@@ -172,20 +173,31 @@ def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env, monkeypa
                 assert closed == want and ('close by testing' in pc['note']) == bool(own)
         finally:
             task_rollup.jsonio.read_tracking, task_rollup.tracker.set_status = rt, ss
-        # a QA [Bug] child names no parent on both routes (rollup -Status -All, the track run hook); -Apply stores '' for it
-        monkeypatch.setattr(task_rollup.jsonio, 'read_tracking', lambda: {'tasks': {'Q1': {'task': 'Q1'}, 'S1': {'task': 'S1'}}})
-        monkeypatch.setattr(task_rollup.jsonio, 'read_state', lambda f: None)
-        monkeypatch.setattr(task_rollup.tracker, 'qa_bug', lambda t: t['name'] == '[Bug] q')
-        task_rollup.tracker.get_task = lambda t: {'name': '[Bug] q' if t == 'Q1' else 's', 'parent': f'P-{t}'}
-        stored = {}
-        task_rollup.jsonio.update_task_index = lambda t, fn: fn(stored.setdefault(t, {}))
-        assert [task_rollup.find_parents(a, cap=c, open_only=o) for a, c, o in ((True, 0, False), (False, 10, True))] == [{'P-S1': 1}] * 2
-        assert stored == {'Q1': {'parent': ''}, 'S1': {'parent': 'P-S1'}}
-        with pytest.raises(cli.Stop) as e:   # -From naming a missing file: refused, its folder's other docs never read
-            task_rollup.task_rollup(task='P1', frm=str(tmp_path / 'missing.md'))
-        assert e.value.code == 1
     finally:
         task_rollup.tracker.get_task, task_rollup.update_parent_rollup, task_rollup.jsonio.update_task_index = saved
+
+
+def test_rollup_parent_discovery_and_from(kit_env, monkeypatch, tmp_path):
+    """find_parents: a QA [Bug] child's parent gets no delivery rollup (the hook), only the status sweep names it; a stored
+    parent tagged parentQa wins, an untagged one is read again; cap and open_only bound the hook. -From missing: refused."""
+    from bossy.lib import task_rollup
+    tasks = {k: {'task': k, 'done': k == 'D'} for k in ('A', 'Q', 'S', 'D', 'U')}
+    st = {'A': {'parent': 'P-A', 'parentQa': ''}, 'U': {'parent': 'P-old'}}   # U: stored before the QA check
+    monkeypatch.setattr(task_rollup.jsonio, 'read_tracking', lambda: {'tasks': tasks})
+    monkeypatch.setattr(task_rollup.paths, 'task_file', lambda t: t)
+    monkeypatch.setattr(task_rollup.jsonio, 'read_state', lambda f: st.get(f))
+    monkeypatch.setattr(task_rollup.tracker, 'qa_bug', lambda t: t['name'] == '[Bug] q')
+    monkeypatch.setattr(task_rollup.tracker, 'get_task', lambda t: {'name': '[Bug] q' if t in 'QU' else 's', 'parent': f'P-{t}'})
+    stored = {}
+    monkeypatch.setattr(task_rollup.jsonio, 'update_task_index', lambda t, fn: fn(stored.setdefault(t, {})))
+    assert task_rollup.find_parents(False, cap=1, open_only=True) == {'P-A': 1}   # Q is the one read; D skipped
+    assert task_rollup.find_parents(True, open_only=True) == {'P-A': 1, 'P-S': 1}
+    assert stored == {'Q': {'parent': '', 'parentQa': 'P-Q'}, 'S': {'parent': 'P-S', 'parentQa': ''}, 'U': {'parent': '', 'parentQa': 'P-U'}}
+    assert task_rollup.find_parents(False, with_qa=True) == {'P-A': 1, 'P-Q': 1, 'P-S': 1, 'P-D': 1, 'P-U': 1}
+    (tmp_path / 'sibling.md').write_text('| ID | Area | Title |\n|---|---|---|\n| X1 | web | decoy |\n', encoding='utf-8')
+    with pytest.raises(cli.Stop) as e:   # a missing -From file: refused, the sibling table never read
+        task_rollup.task_rollup(task='P1', frm=str(tmp_path / 'missing.md'))
+    assert e.value.code == 1 and 'not found' in str(e.value)
 
 
 def test_debate_turns_record_rows_and_verdict(kit_env, tmp_path, capsys):

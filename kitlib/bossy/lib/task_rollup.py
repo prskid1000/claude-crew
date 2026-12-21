@@ -12,7 +12,7 @@ checklist (crafty task_items), one comment per milestone. No read while nothing 
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 -From not found or no item table in it · 2 usage (cli.stop).
 Sections: L27-68 helpers · L71-146 triage · L149-273 render · L276-527 rollup · L530-653 items · L656-749 mrlinks ·
-  L752-790 markers · L793-975 close
+  L752-790 markers · L793-981 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -858,15 +858,17 @@ def task_rollup(task='', frm='', quiet=False, status=False, all_=False, apply=Fa
     return out
 
 
-def find_parents(apply, cap=0, open_only=False):
-    """{parent: 1} of tracked tasks: the stored `parent`, else the tracker's (a QA [Bug] child: none, owner 2026-12-18);
-    apply stores what it read; cap > 0 bounds tracker reads; open_only skips done tasks."""
+def find_parents(apply, cap=0, open_only=False, with_qa=False):
+    """{parent: 1} of tracked tasks: the stored `parent`, else the tracker's; a QA [Bug] child's parent (`parentQa`) gets no
+    delivery / triage (owner 2026-12-18), only with_qa (the status sweep) names it. apply stores what it read; cap > 0 bounds
+    tracker reads; open_only skips done tasks. A `parent` stored without `parentQa` predates the QA check: read again."""
     parents, look = {}, 0
     for t in (t for t in jsonio.read_tracking()['tasks'].values() if t.get('task') and not (open_only and t.get('done'))):
         x = jsonio.read_state(paths.task_file(t['task']))
-        if x and 'parent' in x:
-            if x['parent']:
-                parents[str(x['parent'])] = 1
+        if x and 'parentQa' in x:
+            for k in ('parent', 'parentQa') if with_qa else ('parent',):
+                if x.get(k):
+                    parents[str(x[k])] = 1
             continue
         look += 1
         if cap and look > cap:
@@ -877,11 +879,14 @@ def find_parents(apply, cap=0, open_only=False):
             tk = None
         if not (tk or {}).get('name'):
             continue
-        p = '' if tracker.qa_bug(tk) else str(tk.get('parent') or '')
+        raw = str(tk.get('parent') or '')
+        q = raw if tracker.qa_bug(tk) else ''
+        p = '' if q else raw
         if apply:
-            jsonio.update_task_index(t['task'], lambda y, p=p: y.__setitem__('parent', p))
-        if p:
-            parents[p] = 1
+            jsonio.update_task_index(t['task'], lambda y, p=p, q=q: y.update(parent=p, parentQa=q))
+        for v in (p, q if with_qa else ''):
+            if v:
+                parents[v] = 1
     return parents
 
 
@@ -898,9 +903,10 @@ def status_sweep(task='', all_=False, apply=False):
             x = jsonio.read_state(osp.join(td, f)) or {}
             if x.get('task') and isinstance(x.get('rollup'), dict):
                 parents[str(x['task'])] = 1
-            if x.get('parent'):
-                parents[str(x['parent'])] = 1
-        parents.update(find_parents(apply))
+            for k in ('parent', 'parentQa'):
+                if x.get(k):
+                    parents[str(x[k])] = 1
+        parents.update(find_parents(apply, with_qa=True))
     out, cnt = [], 0
     from crafty.lib import task_items
     for p in list(parents):
