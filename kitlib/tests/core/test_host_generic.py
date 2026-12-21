@@ -116,6 +116,19 @@ def test_no_git_host(kit_conf, fake_exe, capsys):
     assert kitfn('_kit.host', 'host_user')() == '' and conf().git_host == '' and not calls
 
 
+def test_mr_list_once_per_beat(kit_conf, monkeypatch):   # a supervise beat's processes share one mr.list answer; a write anywhere drops it
+    from _kit import adapters, host
+    kit_conf({'gitHostType': 'gitea', 'repos': [{'name': 'shop'}]})
+    seen = []
+    monkeypatch.setattr(adapters, 'invoke', lambda k, n, v, a=None: seen.append(v) or ([{'iid': 1}] if v == 'mr.list' else {}))
+    monkeypatch.setenv('KIT_API_BEAT', 'b1')
+    q = {'repo': 'shop', 'state': 'opened'}
+    host.invoke('mr.list', q), host.MEMO.clear(), host.invoke('mr.list', q)   # MEMO cleared: another process of the beat
+    host.invoke('mr.list', q, no_memo=True)
+    monkeypatch.delenv('KIT_API_BEAT'), host.invoke('mr.note', {'repo': 'shop', 'n': 1, 'body': 'x'}), monkeypatch.setenv('KIT_API_BEAT', 'b1')
+    assert host.invoke('mr.list', q) == [{'iid': 1}] and seen == ['mr.list', 'mr.list', 'mr.note', 'mr.list']
+
+
 # ---- area scope: globs, post-hoc WATCH, -Mrs plan, the scope word; tracker statuses; spec merge
 @pytest.fixture
 def scope_env(kit_env, monkeypatch, capsys):

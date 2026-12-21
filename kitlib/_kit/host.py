@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L29-60 basics · L63-171 kinds · L174-389 helpers · L392-522 verbs · L525-608 refs · L611-817 repos
+Sections: L29-60 basics · L63-171 kinds · L174-389 helpers · L392-558 verbs · L561-644 refs · L647-853 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -437,12 +437,20 @@ def invoke(verb, a=None, no_memo=False):
         a['method'] = _s(repo_conf(a.get('repo'), 'mergeMethod', 'squash'))
     kind, name, v2 = ('ci', ci, verb[3:]) if verb.lower().startswith('ci.') else ('git-host', t, verb)
     mk = f"{name}|{verb}|{'&'.join(f'{k}={_s(a[k])}' for k in sorted(a, key=str.lower))}"
+    bf = _beat_memo(mk) if verb in BEAT_SHARED and not no_memo else ''
     if verb in _WRITES:
         MEMO.clear()
+        _beat_drop()
     elif not no_memo:
         c = MEMO.get(mk)
         if c and time.time() - c['at'] < 90 and c['v'] is not None:
             return c['v']
+        try:
+            if bf and osp.isfile(bf):
+                with open(bf, encoding='utf-8') as h:
+                    return json.load(h)
+        except (OSError, ValueError):
+            pass
     ad = vendor(kind, name)
     if verb == 'ci.failure' and ad and 'failure' not in ad:
         v = ci_failure(a)
@@ -460,7 +468,35 @@ def invoke(verb, a=None, no_memo=False):
                 _host_state(m['head_pipeline'])
     if verb not in _WRITES and v is not None:
         MEMO[mk] = {'at': time.time(), 'v': v}
+        try:
+            if bf:
+                os.makedirs(osp.dirname(bf), exist_ok=True)
+                with open(f'{bf}.{os.getpid()}.tmp', 'w', encoding='utf-8') as h:
+                    json.dump(v, h, default=str)
+                os.replace(f'{bf}.{os.getpid()}.tmp', bf)
+        except (OSError, TypeError, ValueError):
+            pass
     return v
+
+
+BEAT_SHARED = ('mr.list',)   # one supervise beat lists the same MRs from several sections and children (17 calls a beat, 12-21)
+
+
+def _beat_memo(mk):
+    """A supervise beat's shared answer file for one call (KIT_API_BEAT; the beat's end drops the folder); '' outside a beat."""
+    import hashlib
+    b = os.environ.get('KIT_API_BEAT')
+    return osp.join(paths.kit_path('cache'), 'api-memo', b, 'host-' + hashlib.sha1(mk.encode('utf-8')).hexdigest()[:20] + '.json') if b else ''
+
+
+def _beat_drop():
+    """A host write: every live beat's shared host answers go (any process may write)."""
+    import glob
+    for f in glob.glob(osp.join(glob.escape(paths.kit_path('cache')), 'api-memo', '*', 'host-*.json')):
+        try:
+            os.remove(f)
+        except OSError:
+            pass
 
 
 def ci_failure(a, job=None):

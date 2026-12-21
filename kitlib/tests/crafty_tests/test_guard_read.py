@@ -132,11 +132,16 @@ def test_nameless_runtime_glob_denied(tmp_path, monkeypatch):   # usage -Context
     for n in range(guard_client.GLOB_MAX_HITS):   # a named Glob still matching 60+ runtime files: in, at, or recursive from above the tree
         (tmp_path / 'rt' / 'work' / 'agents' / f'a{n % 3}').mkdir(parents=True, exist_ok=True)
         (tmp_path / 'rt' / 'work' / 'agents' / f'a{n % 3}' / f'mr-{n}.json').write_text('{}')
+    (tmp_path / 'rt' / 'cache' / 'glob-index.json').unlink()   # the name index (10 min) was built empty above
     for ti in ({'pattern': '**/mr*.json', 'path': f'{rt}/work/agents'}, {'pattern': '**/mr-*.{json,md}'}, {'pattern': '*/*.json', 'path': f'{rt}/work/agents'}):
         with pytest.raises(Denied, match=r'matches 60\+ runtime files \(most under (a0|work)'):
             guard_client.glob_rule(ti, str(tmp_path))
     assert guard_client.glob_rule({'pattern': '**/mr-1.json', 'path': rt}, str(tmp_path)) is None
     assert guard_client.glob_rule({'pattern': '*.json', 'path': f'{rt}/work/agents/a1'}, str(tmp_path)) is None   # 20 files
+    monkeypatch.setattr(guard_client, '_runtime_hits', lambda *a: None)   # a walk out of time with a 60+ bound: refused; a small bound: no walk
+    with pytest.raises(Denied, match=r'up to 60\+'):
+        guard_client.glob_rule({'pattern': '*/mr-*.json', 'path': f'{rt}/work/agents'}, str(tmp_path))
+    assert guard_client.glob_rule({'pattern': 'a1/*.json', 'path': f'{rt}/work/agents'}, str(tmp_path)) is None
 
 
 def test_shell_read_hint_names_the_read_file(tmp_path):   # guard log 2026-12-21: hints named a sed script and /dev/null as the file
