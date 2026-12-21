@@ -1,5 +1,5 @@
-"""scaffold: kitbag.py new / rename / remove (agent, event, adr, skill, adapter) and bundle on one throw-away git copy of the kit.
-The cases run in order on one shared copy (a module fixture).
+"""scaffold: kitbag.py new / rename / remove (agent, event, adr, skill, adapter, config-key) and bundle on one throw-away git copy
+of the kit (a module fixture); each part's case runs its whole lifecycle, so no case needs another to run first.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-scaffold. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, re, shutil, subprocess, sys
 import os.path as osp
@@ -47,17 +47,16 @@ def test_table_rows_skips_each_tables_header():
     assert [r[0] for r in kitbag_mod().table_rows(two)] == ['R1', 'R9']   # the second header and separator skipped
 
 
-def test_new_agent(kc):
+def test_agent_new_rename_remove(kc):
+    """One lifecycle: new (kit_tests.py still compiles; lint TODO-STUB holds the stub), rename (every reference), remove."""
     kb(kc, 'new', 'agent', 'zappy', '--skill', 'crafty')
     k, found = kitbag_mod(), []
+    compile(text(kc, 'kitlib/tests/kit_tests.py'), 'kit_tests.py', 'exec')
     k.registry_lint(k.load(kc), lambda code, where, msg: found.append(code))   # lint's TODO-STUB rule in-process (a whole lint run: test_bundle)
     assert osp.isfile(osp.join(kc, 'agents', 'zappy.md')) and manifest(kc)['agents'].get('zappy')
     assert re.search(r'\| R\d+ \| TODO\(new\).*`zappy` agent', text(kc, 'ROUTER.md')) and 'TODO-STUB' in found
     stub = type('K', (), {'dir': kc, 'files': ['agents/zappy.md'], 'texts': {'agents/zappy.md': text(kc, 'agents/zappy.md')}})()
     assert not [w for w in k.plugin('note').doc_warns(stub) if w[0] == 'AGENT-BLOCK']   # the stub is the standard's block order
-
-
-def test_rename_agent(kc):
     with open(osp.join(kc, 'skills', 'crafty', 'references', 'templates.md'), 'a', encoding='utf-8') as fh:
         fh.write('\nsee last-zappys and zappy-stamp')
     kb(kc, 'rename', 'agent', 'zappy', 'zippy')
@@ -65,11 +64,27 @@ def test_rename_agent(kc):
     assert manifest(kc)['renamed']['zappy'] == 'zippy'
     assert 'see last-zippys and zippy-stamp' in text(kc, 'skills/crafty/references/templates.md') and '`zippy` agent' in text(kc, 'ROUTER.md')
     assert re.search(r'(?m)^tools: .+', text(kc, 'agents/zippy.md'))
-
-
-def test_remove_agent(kc):
     kb(kc, 'remove', 'agent', 'zippy')
     assert not osp.exists(osp.join(kc, 'agents', 'zippy.md')) and not manifest(kc)['agents'].get('zippy') and 'zippy' not in text(kc, 'ROUTER.md')
+
+
+def test_config_key_new_rename_remove(kc):
+    """config-key edits are span edits (the example's layout stays byte for byte); rename also moves the key in the layer file that holds it."""
+    ex, loc = Path(kc, 'kitlib', 'crafty', 'kit.example.json'), Path(kc, 'skills', 'crafty', 'kit.local.json')
+    before = ex.read_bytes()
+    assert kb(kc, 'new', 'config-key', 'zeta.zapKey').returncode == 0
+    assert json.loads(ex.read_text(encoding='utf-8'))['zeta'] == {'zapKey': kitbag_mod().TODO + ': the default'}
+    loc.write_text(json.dumps({'gitHost': 'git.test', 'zeta': {'zapKey': 5}}, indent=2), encoding='utf-8')
+    r = kb(kc, 'rename', 'config-key', 'zeta.zapKey', 'zeta.zipKey')
+    assert json.loads(loc.read_text(encoding='utf-8'))['zeta'] == {'zipKey': 5} and 'migrated skills' in r.stdout, r.stdout + r.stderr
+    kb(kc, 'remove', 'config-key', 'zeta')
+    assert ex.read_bytes() == before and kb(kc, 'remove', 'config-key', 'zeta').returncode != 0
+    sc, f = kitbag_mod().plugin('scaffold'), Path(kc, 'skills', 'crafty', 'kit.personal.local.json')   # in process: CRLF, a brace in a string
+    f.write_bytes(b'{\r\n  "a": { "x": 1, "y": [1, {"z": "}"}] },\r\n  "_manifest": {"k": 1}\r\n}\r\n')
+    assert str(f) in sc._layer_files(kc) and sc._edit_key(str(f), 'a.q.r', 'add', 3) and sc._edit_key(str(f), 'top', 'add', 0)
+    assert not sc._edit_key(str(f), 'a.x.w', 'add', 0) and sc._edit_key(str(f), 'a.q', 'rename', new='p') and sc._edit_key(str(f), 'a.x', 'remove')
+    assert f.read_bytes() == b'{\r\n  "a": { "y": [1, {"z": "}"}], "p": {"r": 3} },\r\n  "top": 0,\r\n  "_manifest": {"k": 1}\r\n}\r\n'
+    f.unlink()
 
 
 def test_rename_event_and_adr(kc):
@@ -89,7 +104,7 @@ def test_remove_empty_skill_refused(kc):
     assert kb(kc, 'remove', 'skill', '').returncode != 0 and count() == n
 
 
-@pytest.mark.xfail(strict=False, reason='awaiting refs porter: new adapter writes adapters/<name>.py after the switch (today _kit/vendors/secret_store.py)')
+@pytest.mark.xfail(strict=True, reason='awaiting refs porter: new adapter writes adapters/<name>.py after the switch (today _kit/vendors/secret_store.py)')
 def test_new_adapter(kc):
     pj = osp.join(kc, 'kitlib', 'crafty', 'parity.json')
     kb(kc, 'new', 'adapter', 'secret-store', 'vaultx')

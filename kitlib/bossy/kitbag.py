@@ -11,7 +11,7 @@
   python -X utf8 kitbag.py faults [next] [--n 3] [--days 7] [--json] · shape <file|-> [--depth 3]   # agents' failed commands -> recurring script-fault items; a JSON file's type tree (kitbag_admin.py)
   python -X utf8 kitbag.py sections [--fix] [<file> ...]   # `Sections: L<start>-<end>` maps by each type's generator (SEC_GEN; lint SECTION-*, HEADER-TYPE)
   python -X utf8 kitbag.py bundle [--check]   # workflows/<name>.js from its sources workflows/<name>/*.js (lint BUNDLE-STALE; kitbag_scaffold.py)
-  python -X utf8 kitbag.py budget [show] [--accept "<why>"]   # start tokens per role vs START_CAP (lint START-BUDGET: local and standing rules count too); repo and tests totals (INFO); --accept: the START-GROWTH baseline
+  python -X utf8 kitbag.py budget [show] [--accept "<why>"]   # start tokens per role vs budget.instructions.start (lint START-BUDGET: local and standing rules count too); repo and tests totals (INFO); --accept: the START-GROWTH baseline
   python -X utf8 kitbag.py budget --modes [--json <out>] [--compare <saved>]   # per role x work mode (notes' `when`), the delta against a saved run
   python -X utf8 kitbag.py naming check|next|make|scan|rename ...   # the naming standard: keys, titles, docs, runs, branches (kitbag_naming.py)
   python -X utf8 kitbag.py parity [--json] | parity next [--n 3; 0 = all]   # adapter x verb: native / fallback / gap (lint PARITY; kitlib/crafty/parity.json); next: cells to close first
@@ -27,10 +27,10 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-421 kitlog ·
-  L423-1125 load · L1127-1708 lint · L1710-2049 lint command · L2051-2181 audit · L2183-2214 registry · L2216-2273 runOn ·
-  L2275-2361 tools · L2363-3131 parity · L3133-3392 arch lint · L3394-3536 prose · L3538-3735 code · L3737-3977 sections ·
-  L3979-4042 budget · L4044-4327 migrate · L4329-4471 plugins · L4473-4672 state lint · L4674-4741 main"""
+Sections: L45-61 coverage · L63-75 paths · L77-115 state · L116-295 the one name normaliser (owner 2026-11-25) · L297-412 kitlog ·
+  L414-1118 load · L1120-1681 lint · L1683-2022 lint command · L2024-2154 audit · L2156-2187 registry · L2189-2246 runOn ·
+  L2248-2334 tools · L2336-3104 parity · L3106-3365 arch lint · L3367-3509 prose · L3511-3708 code · L3710-3950 sections ·
+  L3952-4027 budget · L4029-4312 migrate · L4314-4456 plugins · L4458-4650 state lint · L4652-4719 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -84,16 +84,7 @@ def state_read(path):
     except (OSError, ValueError):
         return None
 
-def state_write(path, data, version=1):
-    """schemaVersion, updated (ISO + offset), holder; an atomic replace."""
-    data = dict(data, schemaVersion=version, updated=kit_stamp(),
-                holder={'agent': kit_who().get('agent', ''), 'session': os.environ.get('KIT_SESSION', ''), 'pid': os.getpid()})
-    os.makedirs(osp.dirname(path), exist_ok=True)
-    tmp = f'{path}.{os.getpid()}.tmp'
-    with open(tmp, 'w', encoding='utf-8') as fh:
-        json.dump(data, fh, indent=1, ensure_ascii=False)
-    os.replace(tmp, path)
-    return data
+state_write = jsonio.write_state   # the one state writer: skips a file whose only change is the stamp (owner 2026-12-09)
 
 # names the kit makes (owner 2026-11-24): words first (next_name), a counter only where no word names it (next_id); never a date or padding
 def _counter(group):
@@ -427,7 +418,6 @@ REPO_ONLY = ('LICENSE', '.gitignore', '.gitattributes', '.github', 'assets', 'no
 ASSETS = ('assets/', 'notes/')   # outside the per-file token budget and the file caps (a note: one fact, capped where it loads: START-BUDGET, NOTE-CAP)
 # caps: content = read by agents / people; plumbing = read only by git, CI, harness
 PLUMBING = ('LICENSE', '.gitignore', '.gitattributes', '.githooks/', '.github/', 'settings.json')
-START_CAP = 12000   # what one role loads at start (always-loaded + its agent file + its skill + its step-0 notes; lint START-BUDGET)
 
 CONF_DOC = 'skills/crafty/references/configuration.md'   # every config key's row (lint CONFIG-UNDOC, scaffold, audit scan)
 DOCS = ('README.md', 'FEATURES.md', 'SETUP.md', 'docs/')   # people's docs: README, FEATURES, SETUP ('docs/' reserved) (budget 'doc', no Files-index pointer)
@@ -621,20 +611,23 @@ def phase_sync(k):
     """Phases PHASES names that workflows/buildy.js PH no longer prompts (`PHASE <name>`): START-BUDGET would measure a ghost."""
     wf = k.texts.get('workflows/buildy.js') or ''
     return [f'{r}:{p}' for r, ps in PHASES.items() for p in ps if wf and f'PHASE {p} ' not in wf]
-def instr_cap(kdir, key='cap', dflt=50000):
-    """budget.instructions.<key> of kit.example.json: cap = kit-instruction tokens one agent may hold (the hard max: supervise
-    ACT + handoff), start = a role's kit files at start (START-BUDGET), skillAlways = a SKILL.md (BUDGET skill)."""
+def instr_cap(kdir, key='cap'):
+    """budget.instructions.<key>, the layers (org < user < machine) over kit.example.json: cap = kit-instruction tokens one agent may
+    hold (the hard max: supervise ACT + handoff), start = a role's kit files at start (START-BUDGET), skillAlways = a SKILL.md (BUDGET skill)."""
+    from _kit import config as kit_config
+    dflt = {'cap': 50000, 'start': 12000, 'skillAlways': 3000, 'watchAt': 0.6}[key]   # only a kit.example.json without the key
     try:
-        return int(json.loads(read(osp.join(kdir, PATHS_JSON)))['budget']['instructions'][key])
+        dflt = type(dflt)(json.loads(read(osp.join(kdir, PATHS_JSON)))['budget']['instructions'][key])
     except Exception:
+        pass
+    try:
+        return type(dflt)(kit_config.setting(f'budget.instructions.{key}', dflt, kdir))
+    except (TypeError, ValueError):
         return dflt
 
 def instr_target(kdir):
     """watchAt x cap (30k): what a role's start + every doc its skill can read may total (READ-BUDGET); live: supervise WATCH."""
-    try:
-        return int(instr_cap(kdir) * float(json.loads(read(osp.join(kdir, PATHS_JSON)))['budget']['instructions']['watchAt']))
-    except Exception:
-        return int(instr_cap(kdir) * 0.6)
+    return int(instr_cap(kdir) * instr_cap(kdir, 'watchAt'))
 
 def read_rows(k, sizes):
     """[(role, start + required reads, largest reads)]: the worst case of one run: its start, every doc of its skill folder,
@@ -1125,26 +1118,6 @@ def graph(k):
     return {'nodes': nodes, 'edges': edges}
 
 # ---- lint: the checks (problem codes: kit-admin.md)
-def js_code(src):
-    """Workflow source with comments and string/template literals removed (to look at code only)."""
-    out, i, n, st = [], 0, len(src), None
-    while i < n:
-        c, c2 = src[i], src[i:i + 2]
-        if st is None:
-            if c2 == '//':
-                j = src.find('\n', i); i = n if j < 0 else j; continue
-            if c2 == '/*':
-                j = src.find('*/', i + 2); i = n if j < 0 else j + 2; continue
-            if c in '\'"`':
-                st = c; i += 1; continue
-            out.append(c)
-        elif c == '\\':
-            i += 1
-        elif c == st:
-            st = None
-        i += 1
-    return ''.join(out)
-
 def js_names(src, tmpl=None):
     """Workflow source with comments and literal text blanked, template ${} code and line breaks kept (tmpl: gets the line breaks inside template text)."""
     out, i, n, stack = [], 0, len(src), []   # stack: 'T' template text, '$' a ${ } in it, '{' a code brace
@@ -1360,7 +1333,7 @@ def lint(k, g=None, org_terms=None):
         if not re.match(r'^Load when: .+ Not when: .+->', desc, re.S):
             bad('SKILL-DESC', p, 'description must read "Load when: <conditions>. Not when: <condition> -> <sibling>. ..."')
         if len(desc) > 450:
-            bad('SKILL-DESC', p, f'description is {len(desc)} chars (keep it under ~400)')
+            bad('SKILL-DESC', p, f'description is {len(desc)} chars (keep it under 450)')
         for blk in BLOCKS:
             if not re.search(r'^\*\*' + blk + r':?\*\*', text, re.M):
                 bad('SKILL-BLOCK', p, f'no **{blk}** block')
@@ -1391,7 +1364,7 @@ def lint(k, g=None, org_terms=None):
             bad('WF-WHEN', p, 'meta.whenToUse missing')
         elif norm(m.group(1)) not in rnorm:
             bad('WF-WHEN', p, 'meta.whenToUse is not word for word the conditions of a router row')
-        if re.search(r'\bDate\.now\s*\(|\bnew\s+Date\s*\(', js_code(src)):
+        if re.search(r'\bDate\.now\s*\(|\bnew\s+Date\s*\(', js_names(src)):
             bad('WF-CLOCK', p, 'workflow code reads the clock (Date.now / new Date): it breaks resume')
         for line, name, used in js_tdz(src):
             bad('WF-TDZ', p, f'L{line} {name} is reached from L{used} before it is declared ("Cannot access before initialization"): declare it above L{used}')
@@ -1492,16 +1465,16 @@ def lint(k, g=None, org_terms=None):
     # ---- token budgets: per role (and devy phase) at start, per file type
     loc_skills, loc_rules = start_local(k)   # this machine's local-only files: a WARN, the kit's own files: the cap (same on every clone)
     loc_std = start_standing(k)   # owner 2026-12-03: the start cap counts what really loads, local and standing rules too
-    base = {}
+    base, start_cap = {}, instr_cap(k.dir, 'start')
     for mode, over in [('', None)] + list(mode_overlays(k).items()):   # one cap for every role x mode (owner 2026-12-08)
         for role, always, own in start_rows(k, over) + phase_rows(k, over):
             if mode and base.get(role) == always + own:
                 continue   # the same as the default: reported once
             base.setdefault(role, always + own)
-            if always + own > instr_cap(k.dir, 'start', START_CAP):
+            if always + own > start_cap:
                 bad('START-BUDGET', f'agents/{role.split(":")[0]}.md', f'{role}{" in mode " + mode if mode else ""} loads {always + own} tokens at start (kit files '
                     f'{always + own - loc_skills - loc_rules - loc_std}, local skill descriptions {loc_skills}, rules/*.local.md + rules/org {loc_rules}, '
-                    f'standing rules {loc_std}; cap {START_CAP}): move detail behind a pointer (a doc its skill names at the step that needs it), or trim the local rules')
+                    f'standing rules {loc_std}; cap {start_cap}): move detail behind a pointer (a doc its skill names at the step that needs it), or trim the local rules')
         protected_start_lint(k, bad, over, mode)
         if 'ROUTER.md' in k.texts:
             main_start_lint(k, bad, over, mode)
@@ -1516,7 +1489,7 @@ def lint(k, g=None, org_terms=None):
         if total > icap:
             bad('READ-BUDGET', f'agents/{role}.md', f'{role} start + every doc its skill can read = {total} tokens (target {icap} = '
                 f'budget.instructions.watchAt x cap): split a reference so a step reads only its section ({", ".join(reads[:4])})')
-    caps_t = {**BUDGETS, 'skill': instr_cap(k.dir, 'skillAlways', BUDGETS['skill'])}
+    caps_t = {**BUDGETS, 'skill': instr_cap(k.dir, 'skillAlways')}
     over = [(f, c, caps_t[b]) for f, n in sizes.items() if (b := budget_type(f, sizes)) and (c := cap_tokens(k.dir, f, n)) > caps_t[b]]
     always = sum(sizes.get(f, 0) for f in ('CLAUDE.md', 'AGENTS.md') + tuple(f for f in counted if re.match(r'rules/[^/]+\.md$', f) and 'paths' not in frontmatter(k.texts.get(f, ''))))
     if always > BUDGETS['always']:
@@ -3033,7 +3006,7 @@ def literal_sites(k):
                             and not ok & set(range(n.lineno, (n.end_lineno or n.lineno) + 1)):   # a marker anywhere in the call passes
                         hits[f].add(n.lineno)
         elif f.endswith('.js'):
-            code = js_names(t)   # line breaks kept: js_code drops those inside templates (wrong line numbers)
+            code = js_names(t)   # line breaks kept: right line numbers
             for m in re.finditer(r'\b(?:timeout|\w+(?:Ms|Sec|Seconds|Minutes))\s*[:=]\s*\d{2,}|setTimeout\([^;]*?,\s*\d{2,}\s*\)', code):
                 hits[f].add(code.count('\n', 0, m.start()) + 1)
         hits[f] -= ok
@@ -3132,7 +3105,7 @@ def literal_warns(k, ratchet=False):
 
 # ---- arch lint: ARCH-* (core stays neutral: defaults, enums, vendor calls, platform calls, lessons, dead keys); vocab in VOCAB_JSON
 VOCAB_JSON = 'kitlib/bossy/lint-vocab.json'
-ARCH_COUNTED = {'ARCH-DEAD-KEY', 'ARCH-DEFAULT', 'ARCH-VENDOR-API', 'ARCH-PLATFORM', 'ARCH-LESSON', 'NOTE-ORG', 'ARCH-SBLOG', 'ARCH-TEMP', 'SERVE-SECTION'}
+ARCH_COUNTED = {'ARCH-DEAD-KEY', 'ARCH-DEFAULT', 'ARCH-VENDOR-API', 'ARCH-PLATFORM', 'ARCH-LESSON', 'NOTE-ORG', 'ARCH-TEMP', 'SERVE-SECTION'}
 SERVE_SOURCES = re.compile(r"""_jsons\(\s*['"](board|qa-seats|launches|decisions|deploys)|kit_path\(\s*['"](board|qa-seats|launches|decisions|deploys|usage-cache|supervise-state)['"]|usage-cache|usage\.result|board_live|\[['"]stats['"]\]|get\(['"]stats['"]\)""")   # SERVE-SECTION   # counted; ARCH-ENUM stays WARN (vendor dispatch tables name vendors)
 CODE_EXT = ('.py', '.js')
 
@@ -3976,7 +3949,7 @@ def cmd_sections(a):
         left += len(probs)
     return 1 if left else 0
 
-# ---- budget: start tokens per role vs START_CAP; repo and tests totals as INFO
+# ---- budget: start tokens per role vs budget.instructions.start; repo and tests totals as INFO
 def budget_modes(k, flags):
     """kitbag.py budget --modes: start tokens per role x work mode, the mode-only share, the delta against a saved --json (--compare)."""
     from _kit import notes
@@ -3991,7 +3964,8 @@ def budget_modes(k, flags):
     for m, per in rows.items():
         print(f'mode {m}: ' + ' · '.join(f'{r} {t}' + (f' ({t - old[m][r]:+d})' if isinstance((old.get(m) or {}).get(r), int) else '')
                                      + (f' [mode-only {t - rows["default"][r]:+d}]' if m != 'default' and t != rows['default'][r] else '') for r, t in per.items()))
-    over = sorted({f'{r} in {m}' for m, per in rows.items() for r, t in per.items() if t > instr_cap(k.dir, 'start', START_CAP)})
+    start_cap = instr_cap(k.dir, 'start')
+    over = sorted({f'{r} in {m}' for m, per in rows.items() for r, t in per.items() if t > start_cap})
     print(f'INFO not in a start row: the agent-type listing ~{sum(tok(frontmatter(k.texts.get(f, "")).get("description", "")) for f in k.files if re.match(r"agents/[^/]+[.]md$", f))} '
           f'tokens (roles with the Agent tool) · main = the main session\'s health context (bound rules + ROUTER.md; + status lines, '
           f'all within {notes.START_TARGET} chars)')
@@ -3999,11 +3973,20 @@ def budget_modes(k, flags):
         from _kit import jsonio
         jsonio.write_atomic(flags['--json'], json.dumps(rows, indent=1) + '\n')
         print(f"saved {flags['--json']}")
-    print(f"OVER {START_CAP}: {', '.join(over)}" if over else f'every role x mode fits {START_CAP}')
+    print(f"OVER {start_cap}: {', '.join(over)}" if over else f'every role x mode fits {start_cap}')
     return 1 if over else 0
 
+def caps_replace(text, caps):
+    """text with its "caps" object span replaced by caps on one line (layout and line ends kept); '' when it has none."""
+    at = re.search(r'"caps":\s*(?=\{)', text)
+    try:
+        end = json.JSONDecoder().raw_decode(text, at.end())[1] if at else -1   # a brace in a _why or a 2nd nested map still ends right
+    except ValueError:
+        return ''
+    return text[:at.start()] + '"caps": ' + json.dumps(caps, ensure_ascii=False, separators=(', ', ': ')) + text[end:] if end > 0 else ''
+
 def cmd_budget(a):
-    """kitbag.py budget [show] [--modes [--json <out>] [--compare <saved json>]]: start tokens per role (always-loaded + own) vs START_CAP,
+    """kitbag.py budget [show] [--modes [--json <out>] [--compare <saved json>]]: start tokens per role (always-loaded + own) vs budget.instructions.start,
     then INFO lines: repo and tests totals; --modes: per role x work mode (a note's `when`), the delta against a saved run;
     --accept "<why>": the kit-file start tokens per role become the START-GROWTH baseline (_manifest.caps.start, a kit worktree)."""
     flags, rest = parse_opts(a, {'--json', '--compare', '--accept'})
@@ -4017,8 +4000,10 @@ def cmd_budget(a):
             return 2
         rows, ex = start_kit_rows(k), osp.join(KIT_DIR, 'kitlib', 'crafty', 'kit.example.json')
         caps = {**(manifest(KIT_DIR).get('caps') or {}), 'start': {'_why': flags['--accept'], **rows}}
-        text = read(ex)   # the caps line only: the file's layout and line ends stay
-        new_text = re.sub(r'"caps": \{[^{}]*(?:\{[^{}]*\}[^{}]*)?\}', lambda m: '"caps": ' + json.dumps(caps, ensure_ascii=False, separators=(', ', ': ')), text, count=1)
+        new_text = caps_replace(read(ex), caps)
+        if not new_text:
+            print(f'kitbag budget --accept: no "caps" object in {ex}: nothing written', file=sys.stderr)
+            return 1
         with open(ex, 'w', encoding='utf-8', newline='') as fh:
             fh.write(new_text)
         print(f'START-GROWTH baseline: {len(rows)} role(s), why: {flags["--accept"]}')
@@ -4029,11 +4014,11 @@ def cmd_budget(a):
     if '--modes' in flags:
         return budget_modes(k, flags)
     sizes = {f: size_tokens(KIT_DIR, f) for f in counted_files(KIT_DIR)}
-    reads = {r: t for r, t, _ in read_rows(k, sizes)}
+    reads, start_cap = {r: t for r, t, _ in read_rows(k, sizes)}, instr_cap(KIT_DIR, 'start')
     for role, always, own in phase_rows(k):
-        print(f'{role:10} start {always + own:6} of {START_CAP} (always-loaded {always} + own {own}: phase lessons, entry docs)')
+        print(f'{role:10} start {always + own:6} of {start_cap} (always-loaded {always} + own {own}: phase lessons, entry docs)')
     for role, always, own in start_rows(k):
-        print(f'{role:8} start {always + own:6} of {START_CAP} (always-loaded {always} + own {own}) · with every read {reads.get(role, 0)} of {instr_target(KIT_DIR)} (live max {instr_cap(KIT_DIR)})')
+        print(f'{role:8} start {always + own:6} of {start_cap} (always-loaded {always} + own {own}) · with every read {reads.get(role, 0)} of {instr_target(KIT_DIR)} (live max {instr_cap(KIT_DIR)})')
     loc_skills, loc_rules = start_local(k)
     print(f'INFO always-loaded counts this machine\'s local-only files: skill descriptions {loc_skills} · rules/*.local.md + rules/org {loc_rules} tokens')
     print(f'INFO standing rules ({STANDING_MD}) {start_standing(k)} tokens: every session loads them; never cut (owner); in each role\'s start')
@@ -4327,7 +4312,7 @@ def migrate_config(path):
     return None, added
 
 # ---- plugins: kitlib/bossy/kitbag_<name>.py modules register commands, audit verbs, args, and lint hooks
-PLUGINS = {}      # command -> handler, from the plugins (skills/bossy/kitbag_<name>.py)
+PLUGINS = {}      # command -> handler, from the plugins (kitlib/bossy/kitbag_<name>.py)
 LINT_HOOKS = []   # (kit, problems, flags) -> None: adds problems
 WARN_HOOKS = []   # (kit) -> [(code, where, msg)]: lint warnings, not counted
 
@@ -4659,17 +4644,10 @@ def cmd_state(a):
         for l, n, f, p in found:
             if l == 'BAD':
                 print(f'BAD  {f}: {p}')
-        for (n, p), c in sorted(collections_counter((n, p) for l, n, f, p in found if l == 'WARN').items()):
+        for (n, p), c in sorted(Counter((n, p) for l, n, f, p in found if l == 'WARN').items()):
             print(f'WARN {n}: {c} file(s): {p}')
         print(f'kitbag state lint: {sum(1 for x in found if x[0] == "BAD")} bad, {sum(1 for x in found if x[0] == "WARN")} warn')
     return 1 if any(x[0] == 'BAD' for x in found) else 0
-
-def collections_counter(items):
-    """Count item frequencies into a plain dict mapping element -> count."""
-    c = defaultdict(int)
-    for x in items:
-        c[x] += 1
-    return c
 
 # ---- main: argument checks, command dispatch
 # per command: switches, value flags, kit dir positional? (`lint --help` once became a kit dir)

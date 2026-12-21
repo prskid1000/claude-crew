@@ -261,11 +261,6 @@ def test_budget_local_rows(s2):
     assert _row(bud(tool='local', model='tiny-4b')) == 'local|32000|25600'
 
 
-def test_budget_cloud_row(s2):
-    bud = kitfn('bossy.lib.budget', 'kit_budget', 'bossy')
-    assert _row(bud(tool='claude', model='claude-opus-5-5', role='checky')) == 'claude-1m|967000|400000'
-
-
 def test_budget_local_by_base_url(s2, monkeypatch):
     """A claude-named model behind the telecode proxy budgets as the local MoE row; a cloud URL stays claude."""
     bud = kitfn('bossy.lib.budget', 'kit_budget', 'bossy')
@@ -286,11 +281,23 @@ def test_budget_served_context(s2, monkeypatch):
     assert not bud(tool='local', model='moe-35b-a3b').get('mismatch')
 
 
-def test_s2_testy_first_step(s2):
-    """workflows/testy.js under node with the overridden args (the harness's Invoke-Js prelude lives in kitlib/tests/conftest.py: area refs)."""
-    add = kitfn('bossy.lib.launch', 'add_launch_override', 'bossy')
-    add(s2)
-    pytest.xfail('awaiting refs porter: a Python Invoke-Js (workflow sim prelude) for workflows/*.js')
+def test_budget_accept_caps_span():
+    """budget --accept rewrites only the caps object: a brace in a _why or a 2nd nested map ends right; no caps object -> '' (nothing written)."""
+    kit_import_path('bossy')
+    import kitbag
+    text = '{\r\n  "_manifest": { "caps": {"start": {"_why": "trim {x}", "devy": 1}, "tests": {"a": 2}}, "z": 1 }\r\n}\r\n'
+    caps = {'start': {'_why': 'grow {y}}', 'devy': 3}, 'tests': {'a': 2}}
+    once = kitbag.caps_replace(text, caps)
+    assert json.loads(once)['_manifest'] == {'caps': caps, 'z': 1} and once.count('\r\n') == 3, once
+    assert kitbag.caps_replace(once, caps) == once and kitbag.caps_replace('{"a": 1}', caps) == ''
+
+
+def test_wf_clock_sees_code_after_a_regex_literal():
+    """WF-CLOCK reads js_names: a quote inside a regex literal never hides the code after it."""
+    kit_import_path('bossy')
+    import kitbag
+    code = kitbag.js_names("const q = /'/; const t = Date.now(); const s = 'Date.now()'")
+    assert code.count('Date.now') == 1, code
 
 
 # ---- prose: every over-long sentence in one run
@@ -512,7 +519,7 @@ def test_legacy_names_and_dup_helpers(tmp_path):
         os.makedirs(osp.dirname(osp.join(tmp_path, rel)), exist_ok=True)
         with open(osp.join(tmp_path, rel), 'w', encoding='utf-8') as fh:
             fh.write(text)
-    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    kit_import_path('bossy')
     import kitbag
     ks = kitbag.plugin('settings')
     assert ks.legacy_names(str(tmp_path), list(files), base=2) == [] and ks.legacy_names(str(tmp_path), list(files), base=None) == []

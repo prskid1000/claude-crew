@@ -1,4 +1,4 @@
-"""kitbag_scaffold.py (plugin): add, rename or remove a kit part with its registry entry, Router / Events row and a test stub;
+"""kitbag_scaffold.py (plugin): add, rename or remove a kit part with its registry entry and Router / Events row (lint TODO-STUB holds it until filled);
 bundle a workflow from its source modules; rewrite script references per the Python port map.
 
   python -X utf8 kitlib/bossy/kitbag.py new agent|skill|workflow|rule|event|config-key <name> [--crew <agent>] [--skill <skill>]
@@ -9,8 +9,8 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L26-77 helpers · L79-242 new · L244-263 shared · L265-384 rename · L386-443 remove · L446-537 bundle · L539-728 refs ·
-  L730-860 port lint (audit S6)
+Sections: L25-122 helpers · L124-265 new · L267-286 shared · L288-394 rename · L396-445 remove · L448-539 bundle · L541-730 refs ·
+  L732-862 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
@@ -18,12 +18,11 @@ import os.path as osp
 from _kit import proc
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here for pyright only
-    from kitbag import (BUNDLE_SRC, CONF_DOC, KIT_DIR, PARITY_JSON, PATHS_JSON, PLUGINS, TEXT_EXT, _sub_file, cfg_at, defaultdict, load_json,
-                        local_config, manifest, old_name_rx, parse_opts, read, role_tools, sec_check, section, set_tools_line, tracked)
+    from kitbag import (BUNDLE_SRC, CONF_DOC, KIT_DIR, PARITY_JSON, PATHS_JSON, PERSONAL_JSON, PLUGINS, TEXT_EXT, TODO, _sub_file, cfg_at,
+                        defaultdict, load_json, local_config, local_config_path, manifest, old_name_rx, org_dir, parse_opts, read, role_tools,
+                        sec_check, section, set_tools_line, tracked)
 
-TODO = 'TODO(new)'
-
-# ---- helpers: manifest edits, stubs
+# ---- helpers: manifest and config edits
 def _edit_manifest(kit, change):
     p = osp.join(kit, PATHS_JSON)
     raw = read(p)
@@ -66,15 +65,61 @@ def _router_stub(kit, target, cond):
     _edit_manifest(kit, lambda m: m.setdefault('router', []).insert(len(m.get('router', [])) - 1, rid['id']))
     return rid['id']
 
-TEST_MARK = '# ---- scaffolded parts (kitbag.py new appends a test stub per part here; replace each with a real check)'
+WS = re.compile(r'\s*')
 
-def _test_stub(kit, what):
-    def fn(t):
-        line = f"  Expect '{what}: {TODO} a real check' ($false)   # {TODO}\n"
-        if TEST_MARK in t:
-            return t.replace(TEST_MARK + '\n', TEST_MARK + '\n' + line, 1)
-        return t.rstrip('\n') + '\n' + TEST_MARK + '\n' + line
-    _sub_file(kit, 'kitlib/tests/kit_tests.py', fn)
+def _members(raw, at):
+    """[(key, key start, key end, value start, value end)] of the JSON object opening at raw[at] == '{', and its end."""
+    out, i = [], WS.match(raw, at + 1).end()
+    while raw[i] != '}':
+        key, kend = json.decoder.scanstring(raw, i + 1)
+        vat = WS.match(raw, WS.match(raw, kend).end() + 1).end()   # past the ':'
+        vend = json.JSONDecoder().raw_decode(raw, vat)[1]
+        out.append((key, i, kend, vat, vend))
+        i = WS.match(raw, vend).end()
+        i = WS.match(raw, i + 1).end() if raw[i] == ',' else i
+    return out, i + 1
+
+def _edit_key(path, dotted, op, val=None, new=None):
+    """One config key in a JSON file by span edit (layout, order and line ends kept; CS-32): op add (the missing parents too),
+    rename (same parent, new leaf name) or remove. False: the key is absent (rename, remove) or present (add); nothing written."""
+    raw, parts = read(path, raw=True), dotted.split('.')
+    at, mems = WS.match(raw).end(), None
+    for depth, part in enumerate(parts):
+        mems, _ = _members(raw, at)
+        hit = [m for m in mems if m[0] == part]
+        if depth == len(parts) - 1 or not hit or raw[hit[0][3]] != '{':
+            break
+        at = hit[0][3]
+    leaf = depth == len(parts) - 1 and hit
+    if op != 'add' and not leaf or op == 'add' and leaf or op == 'add' and hit and raw[hit[0][3]] != '{':
+        return False
+    if op == 'rename':
+        raw = raw[:hit[0][1]] + json.dumps(new, ensure_ascii=False) + raw[hit[0][2]:]
+    elif op == 'remove':
+        n = mems.index(hit[0])
+        a, b = (mems[n - 1][4], hit[0][4]) if n else (hit[0][1], mems[1][1] if len(mems) > 1 else hit[0][4])
+        raw = raw[:a] + raw[b:]
+    else:
+        for x in reversed(parts[depth + 1:]):
+            val = {x: val}
+        item = f'{json.dumps(parts[depth], ensure_ascii=False)}: {json.dumps(val, ensure_ascii=False)}'
+        if not mems:
+            raw = raw[:at + 1] + item + raw[at + 1:]
+        else:
+            last = mems[-1]
+            gap = raw[(mems[-2][4] if len(mems) > 1 else at + 1):last[1]]   # what sits before a member: its line break and indent
+            sep = gap[gap.index('\n') - (1 if '\r\n' in gap else 0):] if '\n' in gap else ' '
+            nxt = [m for m in mems if m[0] in ('_manifest', '_paths')] if at == WS.match(raw).end() else []   # top level: before the registry
+            raw = (raw[:nxt[0][1]] + item + ',' + sep + raw[nxt[0][1]:]) if nxt else raw[:last[4]] + ',' + sep + item + raw[last[4]:]
+    with open(path, 'w', encoding='utf-8', newline='') as fh:
+        fh.write(raw)
+    return True
+
+def _layer_files(kit):
+    """The config layer files of this kit that exist (org < user < machine), never the main clone's from a worktree."""
+    fs = [osp.join(org_dir(kit), 'kit.org.json'), local_config_path(kit, PERSONAL_JSON), local_config_path(kit, 'kit.local.json')]
+    root = osp.normcase(osp.abspath(kit)) + os.sep
+    return [f for f in fs if f and osp.isfile(f) and osp.normcase(osp.abspath(f)).startswith(root)]
 
 # ---- new: a part from its template
 def cmd_new(a):
@@ -127,7 +172,6 @@ model: sonnet
         with open(ap, 'w', encoding='utf-8', newline='') as fh:
             fh.write(set_tools_line(at, role_tools(name, kit)))
         rid = _router_stub(kit, f'`{name}` agent', f'{TODO}: the conditions that route to {name}')
-        _test_stub(kit, f'agent {name}')
     elif kind == 'skill':
         _write_new(kit, f'skills/{name}/SKILL.md', f'''---
 name: {name}
@@ -151,7 +195,6 @@ description: "Load when: {TODO}. Not when: {TODO} -> <sibling skill>."
 ''')
         _edit_manifest(kit, lambda m: m.setdefault('skills', []).append(name) or m['skills'].sort())
         rid = _router_stub(kit, f'`{name}`', f'{TODO}: the conditions that load {name}')
-        _test_stub(kit, f'skill {name}')
     elif kind == 'workflow':
         crew = opt('--crew', 'devy')
         cond = f'{TODO}: the conditions that launch /{name}'
@@ -178,10 +221,8 @@ return r || {{ ok: false, summary: 'the agent returned nothing' }}
 ''')
         rid = _router_stub(kit, f'`/{name}`', cond)
         _edit_manifest(kit, lambda m: m.setdefault('workflows', {}).__setitem__(name, {'covers': TODO, 'crew': [crew], 'router': rid}))
-        _test_stub(kit, f'workflow {name}')
     elif kind == 'rule':
         _write_new(kit, f'rules/{name}.md', f'---\npaths: ["{TODO}: the files this rule is for"]\n---\n# {name}\n- {TODO}: one short hard rule per line\n')
-        _test_stub(kit, f'rule {name}')
     elif kind == 'event':
         ids = {}
 
@@ -193,32 +234,15 @@ return r || {{ ok: false, summary: 'the agent returned nothing' }}
             return t.replace(last, last + f'\n| E{n} | {TODO}: {name} | {TODO}: the action |', 1)
         _sub_file(kit, 'skills/bossy/SKILL.md', fn)
         _edit_manifest(kit, lambda m: m.setdefault('events', []).append(ids['id']))
-        _test_stub(kit, f'event {ids["id"]} {name}')
     elif kind == 'config-key':
-        def addkey(d):
-            cur = d
-            parts = name.split('.')
-            for x in parts[:-1]:
-                cur = cur.setdefault(x, {})
-                if not isinstance(cur, dict):
-                    sys.exit(f'kitbag new: {x} in {name} is not an object')
-            if parts[-1] in cur:
-                sys.exit(f'kitbag new: {name} already exists (its default stays)')
-            cur[parts[-1]] = f'{TODO}: the default'
-        p = osp.join(kit, PATHS_JSON)
-        d = json.loads(read(p))
-        addkey(d)
-        man, pth = d.pop('_manifest', None), d.pop('_paths', None)
-        d['_manifest'], d['_paths'] = man, pth
-        with open(p, 'w', encoding='utf-8', newline='\n') as fh:
-            fh.write(json.dumps(d, indent=2, ensure_ascii=False) + '\n')
+        if not _edit_key(osp.join(kit, PATHS_JSON), name, 'add', f'{TODO}: the default'):
+            sys.exit(f'kitbag new: {name} already exists (its default stays) or a parent is not an object')
 
         def fn(t):
             sec = section(t, 'Configuration') or ''
             last = [l for l in sec.split('\n') if l.startswith('| `')][-1]
             return t.replace(last, last + f'\n| `{name}` | {TODO} | {TODO}: what it changes (today\'s behaviour is the default) |', 1)
         _sub_file(kit, CONF_DOC, fn)
-        _test_stub(kit, f'config key {name}')
     elif kind == 'adapter':   # new adapter <kind> <name>: every verb stubbed, before adapter-end:<kind>
         ak, name, man = name, (a[2] if len(a) > 2 else ''), manifest(kit).get('adapters') or {}
         ad = man.get(ak)
@@ -233,7 +257,6 @@ return r || {{ ok: false, summary: 'the agent returned nothing' }}
             fam['names'] = f"{fam.get('names', '')} {name}".strip()
             return json.dumps(reg, indent=2, ensure_ascii=False) + '\n'
         _sub_file(kit, PARITY_JSON, add_name)
-        _test_stub(kit, f'adapter {ak}/{name} against a recorded API fixture')
     else:
         print(cmd_new.__doc__, file=sys.stderr)
         return 2
@@ -276,28 +299,15 @@ def _rename_id(kit, kind, old, new):
         po, pn = old.split('.'), new.split('.')
         if po[:-1] != pn[:-1]:
             sys.exit('kitbag rename config-key: same parent only (a.b.old -> a.b.new)')
-
-        def leaf(path):   # parse + rename in memory; both files parse before either is written
-            d = json.loads(read(path))
-            cur = d
-            for x in po[:-1]:
-                cur = cur.get(x) if isinstance(cur, dict) else None
-            if not isinstance(cur, dict) or po[-1] not in cur or pn[-1] in cur:
-                return None
-            items = [(pn[-1] if x == po[-1] else x, v) for x, v in cur.items()]   # same place in the file
-            cur.clear()
-            cur.update(items)
-            return d
-        ex, loc = osp.join(kit, PATHS_JSON), osp.join(kit, PATHS_JSON.replace('example', 'local'))
-        done = [(p, leaf(p)) for p in (ex, loc) if osp.exists(p)]
-        if not done or done[0][1] is None:
+        ex = osp.join(kit, PATHS_JSON)
+        files = [ex] + _layer_files(kit)   # the example, then each layer file that holds the key
+        docs = {p: json.loads(read(p)) for p in files}   # every file parses before any is written
+        has = lambda p, key: cfg_at(docs[p], key) is not None   # noqa: E731
+        if not has(ex, old) or has(ex, new):
             sys.exit(f'kitbag rename config-key: {old} must exist in {PATHS_JSON} and {new} must not')
-        for p, d in done:
-            if d is not None:
-                with open(p, 'w', encoding='utf-8', newline='\n') as fh:
-                    fh.write(json.dumps(d, indent=2, ensure_ascii=False) + '\n')
-                if p == loc:
-                    print(f'migrated {osp.basename(loc)}: {old} -> {new}')
+        for p in files:
+            if not has(p, new) and _edit_key(p, old, 'rename', new=pn[-1]) and p != ex:
+                print(f'migrated {osp.relpath(p, kit)}: {old} -> {new}')
         for ln in proc.git(kit, 'grep', '-n', '-w', po[-1], '--', '*.py', '*.js').out.splitlines()[:20]:
             if old not in ln:
                 print(f'WARN nested read? {ln[:160]} (renamed only dotted {old}: check by hand)')
@@ -324,7 +334,7 @@ def bad_names(names):
 
 def cmd_rename(a):
     """kitbag.py rename agent|skill|workflow|rule|event|config-key <old> <new>: moves the part, rewrites every reference, updates
-    the manifest (a part's old -> new joins _manifest.renamed; a config key also moves in kit.local.json), regenerates the agents' generated lines."""
+    the manifest (a part's old -> new joins _manifest.renamed; a config key also moves in each layer file of this kit), regenerates the agents' generated lines."""
     kit = KIT_DIR
     if bad_names(a[1:3]):
         sys.exit(f'kitbag rename: not a part name: {bad_names(a[1:3])}')
@@ -423,16 +433,8 @@ def cmd_remove(a):
         _sub_file(kit, 'skills/bossy/SKILL.md', lambda t: re.sub(r'^\|\s*' + re.escape(name) + r'\s*\|.*\n', '', t, count=1, flags=re.M))
         _edit_manifest(kit, lambda man: man.__setitem__('events', [x for x in man.get('events', []) if x != name]))
     elif kind == 'config-key':
-        p = osp.join(kit, PATHS_JSON)
-        d = json.loads(read(p))
-        cur = d
-        for x in name.split('.')[:-1]:
-            cur = cur.get(x) if isinstance(cur, dict) else None
-        if not isinstance(cur, dict) or name.split('.')[-1] not in cur:
+        if not _edit_key(osp.join(kit, PATHS_JSON), name, 'remove'):
             sys.exit(f'kitbag remove: no config key {name} in {PATHS_JSON}')
-        cur.pop(name.split('.')[-1])
-        with open(p, 'w', encoding='utf-8', newline='\n') as fh:
-            fh.write(json.dumps(d, indent=2, ensure_ascii=False) + '\n')
         _sub_file(kit, CONF_DOC, lambda t: re.sub(r'^\| `' + re.escape(name) + r'` \|.*\n', '', t, count=1, flags=re.M))
     else:
         print(cmd_remove.__doc__, file=sys.stderr)
@@ -788,7 +790,7 @@ _PORT_NAMES = {}
 
 def _module_names(kit, mod):
     """Top-level names a kitlib/ module defines (defs, classes, assignments, imports); None: no such file."""
-    if mod not in _PORT_NAMES:
+    if (kit, mod) not in _PORT_NAMES:   # keyed by kit too: a test kit and the live kit differ
         p = osp.join(kit, 'kitlib', *mod.split('.')) + '.py'
         names = None
         if osp.isfile(p):
@@ -801,8 +803,8 @@ def _module_names(kit, mod):
                     names |= {t.id for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)}
                 elif isinstance(n, (ast.Import, ast.ImportFrom)):
                     names |= {(a.asname or a.name).split('.')[0] for a in n.names}
-        _PORT_NAMES[mod] = names
-    return _PORT_NAMES[mod]
+        _PORT_NAMES[(kit, mod)] = names
+    return _PORT_NAMES[(kit, mod)]
 
 
 def port_targets(kit, f, text):
