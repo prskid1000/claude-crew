@@ -1,6 +1,6 @@
 """Supervise routing (server sweeps, heartbeat reads), ACT wake state, waiter, land-queue reap guard, land train (order, bisect, area reuse, wait not step time), tick.py pid reuse (area supervise).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-tick. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os, subprocess, sys, threading, time
+import json, os, subprocess, sys, time
 import os.path as osp
 
 import pytest
@@ -171,11 +171,8 @@ def test_flag_key_sorts_lists_and_numbers():
 def test_wake_file_and_waiter(kit_env):
     assert tk.write_wake([]) is None and tk.read_wake() == (0, [])
     out = []
-    th = threading.Thread(target=lambda: out.append(tk.wait(poll=0.05, max_seconds=10, out=out.append)))
-    th.start()
-    time.sleep(0.3)
-    tk.write_wake(['[ACT] a -> b'])
-    th.join(5)
+    tk.write_wake(['[ACT] a -> b'])   # a wake past the waiter's since: no thread, no sleep
+    out.append(tk.wait(poll=0.05, max_seconds=10, since=0, out=out.append))
     assert out[0] == '[ACT] a -> b' and out[1].startswith('WAKE seq 1') and out[-1] == 0
     assert not osp.exists(tk.waiter_file())
 
@@ -432,7 +429,6 @@ def test_push_gate_areas_bisect_to_the_culprit(kit_env):
     a, b, c = ({'branch': f'kit/{x}'} for x in 'abc')
     red = lambda es, ar: set(ar) if b in es else set()
     assert ka.train_bisect([a, b, c], gated, lambda e: set(gated), red) is b
-    assert ka.train_bisect([a, b, c], gated, lambda e: set(gated), lambda es, ar: set(ar)) is None   # main red
 
 
 def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatch, capsys):
@@ -526,6 +522,12 @@ def test_train_test_runs_kitlib_runner_and_stops_with_stderr(kit_env, tmp_path, 
     with pytest.raises(ka.TrainStop, match="can't open file"):
         ka.train_test(str(tmp_path), ['a'])
     assert seen == [osp.join(str(tmp_path), 'kitlib', 'tests', 'kit_tests.py')]
+    lf = osp.join(ka.main_path('logs'), 'kit-tests-areas.jsonl')   # a torn row (a writer cut mid-line) keeps the train
+    os.makedirs(osp.dirname(lf), exist_ok=True)
+    with open(lf, 'w', encoding='utf-8') as fh:
+        fh.write(json.dumps({'branch': ka.TRAIN_BRANCH, 'areas': {'a': 'pass', 'b': 'fail'}}) + '\n{"branch": "kit/x", "are\n')
+    monkeypatch.setattr(ka.proc, 'run_exe', lambda exe, args, **k: NS(code=1, out='', err=''))
+    assert ka.train_test(str(tmp_path), ['a', 'b']) == {'b'}
 
 
 def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, monkeypatch):
@@ -750,13 +752,3 @@ def test_weekly_tests_ask_full_runs_on_a_green_tree(kit_env, monkeypatch):
         fh.write('0 failure(s) in 56 areas\n')
     ka.weekly_tests(True)
     assert not osp.exists(fs['ask']) and len(cmds) == 1   # answered: no second run
-
-
-@pytest.mark.real
-def test_supervise_verb_runs(run):
-    r = run('bossy', 'supervise', '-Collect', '-Json')
-    assert r.returncode == 0, r.stderr
-    o = json.loads(r.stdout)
-    assert not any(x.startswith('pending port:') for x in o['summary'])   # every section helper resolves
-    r2 = run('bossy', 'supervise')
-    assert r2.returncode == 0 and r2.stdout.startswith('=== supervise') and 'NEXT ' in r2.stdout

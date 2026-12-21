@@ -102,6 +102,7 @@ def test_plan_cap_is_agents_times_handoff_not_the_model_window(kit_env, monkeypa
     monkeypatch.setattr(usage, 'budget', lambda tool='', model='', window=0, role='': {'budget': 967000, 'handoff': 400000 if role == 'devy' else 300000})
     c = launch.plan_cap('devy/opus:10,revy/opus:2', 'claude')
     assert c['cap'] == 4000000 + 600000 and c['perModel'] == {'opus': 300000}
+    assert launch.budget(run='no-such-run') == 1   # -Run with no launch record or board agent: the board path's exit code
 
 
 def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, monkeypatch):
@@ -161,7 +162,7 @@ def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, mo
 def test_digest_file_lands_in_the_given_folder(kit_env, tmp_path):
     """The learny digest is a .md file named digest, in the folder passed in."""
     import datetime
-    first = outcomes.digest_file(str(tmp_path), datetime.datetime(2026, 12, 5))
+    first = outcomes.digest_file(str(tmp_path))
     assert osp.dirname(first) == str(tmp_path) and first.endswith('.md') and 'digest' in osp.basename(first)
     # a section: its count, only lines the last judged digest did not show, '<n> more' naming the sidecar
     p = outcomes.digest_part('T', ['a', 'b', 'c', 'd'], ['a'], 2, first)

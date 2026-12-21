@@ -5,21 +5,27 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
-Sections: L22-52 helpers · L55-71 health · L74-144 mirrors · L147-315 org layer · L318-407 browser policy · L410-605 impact gate ·
-  L608-707 prepush · L710-880 land · L883-1543 land train · L1546-1664 weekly tests · L1667-1694 state lint ·
-  L1697-1750 precommit · L1753-1934 health verb"""
-import datetime, glob, json, os, re, subprocess, sys, threading, time
+Sections: L21-58 helpers · L61-77 health · L80-150 mirrors · L153-321 org layer · L324-413 browser policy · L416-611 impact gate ·
+  L614-713 prepush · L716-886 land · L889-1548 land train · L1551-1669 weekly tests · L1672-1699 state lint ·
+  L1702-1755 precommit · L1758-1937 health verb"""
+import datetime, functools, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
 
 from _kit import cli, config, jsonio, net, notes, paths, proc
 from bossy.lib import practice_capture, util
 
-CREW_RX = r'^(coordinator|kitty|devy|revy|checky|briefy|datay|opsy|rechy|vidy|watchy|steppy)\b'
 LAND = 'kit-land'
 
 
-# ---- helpers: git, python, the main clone
+# ---- helpers: git, python, the main clone, the crew
+@functools.lru_cache(None)
+def crew_rx():
+    """A crew agent's name or id (kit.example.json `_manifest.agents` + coordinator; `devy-api` yes, `vidya` no), any case."""
+    ag = ((jsonio.read_json(osp.join(paths.KITLIB, 'crafty', 'kit.example.json')) or {}).get('_manifest') or {}).get('agents') or {}
+    return rf"(?i)^({'|'.join(re.escape(str(n)) for n in ['coordinator', *ag])})\b"
+
+
 def _root():
     return paths.KIT_DIR
 
@@ -411,7 +417,7 @@ def setup_lines_browser(undo=False, clean=False):
 def impact_ok_answered(ok):
     """KIT_IMPACT_OK=<decision id> counts only when that decision is answered by a person (not a crew agent)."""
     dk = jsonio.read_json(osp.join(main_path('decisions'), f'{ok}.json')) if re.fullmatch(r'[\w.-]+', ok or '') else None
-    return isinstance(dk, dict) and dk.get('status') == 'answered' and not re.match(CREW_RX, str(dk.get('by') or ''))
+    return isinstance(dk, dict) and dk.get('status') == 'answered' and not re.match(crew_rx(), str(dk.get('by') or ''))
 
 
 def impact_gate(stage, blobs, tree='', sha=''):
@@ -1346,9 +1352,8 @@ def _train_chunks(wt, areas):
             _say(f'kit_tests exit {r.code}:', '\n'.join((r.out or '').splitlines()[-8:]), *(['\nstderr:', err] if err else []))
             if r.code != 3:
                 break
-        lf = osp.join(main_path('logs'), 'kit-tests-areas.jsonl')
-        recs = [json.loads(x) for x in (jsonio.read_text(lf) or '').splitlines()[-20:] if x.strip().startswith('{')]
-        rec = next((x for x in reversed(recs) if x.get('branch') == TRAIN_BRANCH and set(part) <= set(x.get('areas') or {})), None)
+        recs = area_recs()[-20:]   # a torn row is skipped, never a TRAIN STOPPED
+        rec = next((x for x in reversed(recs) if x.get('branch') == TRAIN_BRANCH and isinstance(x.get('areas'), dict) and set(part) <= set(x['areas'])), None)
         if r.code not in (0, 1) or not rec:
             tail = (err.splitlines() or [''])[-1][:200]
             raise TrainStop(f"kit_tests.py --area {','.join(part)}: exit {r.code}, no area record{f' ({tail})' if tail else ''} (see {osp.join(main_path('logs'), 'land-train.log')})")
@@ -1646,7 +1651,7 @@ def weekly_tests(idle):
     except OSError as e:   # stamped: no retry every beat
         st['read'] = True
         _answer_ask(fs, st)   # no retry each beat; the owner asks again
-        out.append(f'kit tests (full): the run did not start ({e}); ' + ('ask again: kit_tests.py --ask-full' if asked else 'next try in 24 h'))
+        out.append(f'kit tests ({kind}): the run did not start ({e}); ' + ('ask again: kit_tests.py --ask-full' if asked else f'next try in {util._num(retry)} h (kitTests.retryHours)'))
     jsonio.write_atomic(sf, json.dumps(st, separators=(',', ':')))
     return out
 
@@ -1918,10 +1923,8 @@ def health(*, flow=False, fetch=False, checks=False):
     msgs += hooks.run('health_lines')   # weekly audit nudge, mirrors, org, orphans, ...
     rf = osp.join(kit, 'ROUTER.md')
     router = (jsonio.read_text(rf) or '').strip() if osp.exists(rf) else ''
-    cap, floor = 10000, 600
+    cap, floor = notes.HOOK_CAP, notes.STATUS_ROOM
     try:   # bound rules (the main session's; a subagent's after its compaction), then ROUTER.md with mode-only blocks rendered
-        from _kit import notes
-        cap, floor = notes.HOOK_CAP, notes.STATUS_ROOM
         hk = hook if isinstance(hook, dict) else {}
         main_or_compact = not hk.get('agent_id') or hk.get('source') == 'compact'
         roles = notes.agent_roles(str(hk.get('agent_type') or '') if hk.get('agent_id') else '') if main_or_compact else []

@@ -3,7 +3,7 @@ the run budget, the stopped-run scan health / recover / resume read.
 Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Script <wf> ...; bossy.py budget [-Plan ..] [-Run <run>].
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
-Sections: L14-35 helpers · L38-98 budget · L101-239 names · L242-375 stopped · L378-418 run id · L421-660 launch"""
+Sections: L14-35 helpers · L38-95 budget · L98-236 names · L239-372 stopped · L375-415 run id · L418-657 launch"""
 import datetime, glob, json, os, re, struct
 import os.path as osp
 
@@ -68,10 +68,7 @@ def budget(*, tool='', model='', window: int = 0, plan='', run='', json_=False, 
     if run:
         sfs = sorted([o for o in util.read_json_files(_launches(), 'self-*.json') if o.get('run') == run], key=lambda o: _at(o) or util.now(), reverse=True)
         if not sfs:   # outside a workflow (lib/usage.py)
-            r = list(usage_mod.write_board_run_budget(run, json_) or [])
-            if r:
-                print(r[0])
-            return r[-1] if r and isinstance(r[-1], int) else 0
+            return usage_mod.write_board_run_budget(run, json_)
         sf = sfs[0]
         wf = sf.get('wfDir') if sf.get('wfDir') and osp.exists(sf['wfDir']) else None
         if not wf:

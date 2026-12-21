@@ -25,6 +25,7 @@ def test_supervise_json_shape(first):
     o = json.loads(r.stdout)
     assert {'at', 'seconds', 'summary', 'flags', 'report', 'nextBeat'} <= set(o)
     assert not [f for f in o['flags'] if 'section failed' in f['what']], o['flags']
+    assert not any(x.startswith('pending port:') for x in o['summary'])   # every section helper resolves
 
 
 @pytest.mark.real
@@ -33,6 +34,8 @@ def test_supervise_heartbeat_reads_the_sweep(first):
     r = entry(first[0], 'bossy', 'supervise', '-Json', timeout=120)
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout)['at']   # the server sweep's report, no section run here
+    r2 = entry(first[0], 'bossy', 'supervise', timeout=120)
+    assert r2.returncode == 0 and r2.stdout.startswith('=== supervise') and 'NEXT ' in r2.stdout
 
 
 @pytest.mark.parametrize('args', [['usage', '-Context', '-Json'], ['stats'], ['storage']])

@@ -1,5 +1,5 @@
 """Failed / stopped / waited workflow steps grouped by type for the learny prep digest (bossy/lib/outcomes.py step_failure_groups),
-and which step results count as failed (bossy/lib/usage.py step_outcome, retried_ok).
+and which step results count as failed (bossy/lib/usage.py step_outcome, retried_ok); QA days, crew -By, MR ref forms (outcomes.py).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area outcomes-step-failures. Exit codes: pytest's (0 pass, 1 a test failed)."""
 from bossy.lib import outcomes, usage
 
@@ -104,3 +104,41 @@ def test_step_outcome_probes_waits_and_passed_retries_are_no_failure():
     assert usage.launch_keys(lr, 'r', 'ab', wc) == ['self-x'] and usage.launch_keys([dict(lr[0], at='2026-12-18T10:07:00')], 'r', 'ab', wc) == []   # rewritten by a later launch
     g = outcomes.step_failure_groups([{'run': 't-2', 'steps': [dict(rs[0], role='checky', type='close', at='2026-12-05T10:00')]}])
     assert len(g) == 1 and g[0]['result'] == 'retried' and g[0]['action'].startswith('friction:') and outcomes.failed_steps(outcomes.MIN, [{'steps': [dict(s, at='2026-12-05T10:00') for s in rs]}]) == 5
+
+
+def test_qa_days_counts_item_and_run_level_results_under_their_run(kit_env):
+    """qa_days: <qa-runs>/<run>/<item>/results.json and <qa-runs>/<run>/results.json both count under <run>."""
+    import datetime, json, os
+    from _kit import paths
+    qd = paths.kit_path('qa-runs')
+    for rel, res in (('r1', 'PASS'), (os.path.join('r2', 'i1'), 'FAIL')):
+        os.makedirs(os.path.join(qd, rel))
+        with open(os.path.join(qd, rel, 'results.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'at': '2026-12-05T10:00:00Z', 'checks': [{'result': res}]}, fh)
+    now = datetime.datetime(2026, 12, 5, 12, tzinfo=datetime.timezone.utc)
+    day = next(d for d in outcomes.qa_days(now)['days'] if d['day'] == now.astimezone().strftime('%Y-%m-%d'))
+    assert sorted((r['run'], r['pass'], r['fail']) for r in day['runs']) == [('r1', 1, 0), ('r2', 0, 1)]
+
+
+def test_crew_by_is_a_whole_manifest_name_in_any_case(kit_env, capsys):
+    """-By / an answer's by: a crew name or id (any case) is no person; a name that only starts like one is."""
+    assert all(outcomes._crew(b) for b in ('Devy', 'devy-api', 'coordinator', 'STEPPY'))
+    assert not any(outcomes._crew(b) for b in ('vidya', 'owner', 'devyn', ''))
+    assert outcomes.standing_rules(text='keep x', by='Devy') == 1 and 'REFUSED' in capsys.readouterr().out
+    assert outcomes.standing_rules(text='keep x', by='vidya') == 0
+
+
+def test_mr_refs_read_github_and_gitlab_forms(kit_env, fake_host, monkeypatch):
+    """area_mrs and the MR-spread check take repo#n and /pull/ URLs as well as repo!n and merge_requests URLs."""
+    import json, os
+    from _kit import paths
+    wd = paths.kit_path('waves')
+    os.makedirs(wd)
+    with open(os.path.join(wd, 'w1.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'agents': {'api': {'mrs': ['https://github.com/acme/api/pull/7', {'url': 'https://gitlab.com/acme/web/-/merge_requests/3'}]}}}, fh)
+    assert outcomes.area_mrs('api') == ['acme/api!7', 'acme/web!3']
+    made = {'7': '2026-12-05T10:00:00Z', '3': '2026-12-05T14:00:00Z'}
+    fake_host.answers['mr.get'] = lambda a: {'iid': int(a['n']), 'state': 'opened', 'source_branch': 'f', 'target_branch': 'main', 'web_url': 'u', 'created_at': made[str(a['n'])]}
+    monkeypatch.setattr(outcomes.jsonio, 'read_tracking', lambda strict=False: {'tasks': {'T1': {'task': 'T1', 'mrs': ['acme/api#7', 'https://github.com/acme/web/pull/3']}}})
+    fl = outcomes.mr_spread_flags()
+    assert len(fl) == 1 and 'MR-SPREAD T1' in fl[0]['what'] and '240 min' in fl[0]['what']

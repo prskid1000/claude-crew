@@ -7,9 +7,9 @@ set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L23-91 helpers · L94-385 outcomes · L388-910 summary · L913-1025 patterns · L1028-1369 rules · L1372-1411 retro due ·
-  L1414-2058 learny · L2061-2202 the issue ledger · L2205-2235 collisions · L2238-2330 decisions · L2333-2507 run end ·
-  L2510-3037 decision loops · L3040-3146 params · L3149-3251 ci tasks · L3254-3318 planned · L3321-3366 qa
+Sections: L23-97 helpers · L100-391 outcomes · L394-916 summary · L919-1031 patterns · L1034-1378 rules · L1381-1420 retro due ·
+  L1423-2067 learny · L2070-2211 the issue ledger · L2214-2244 collisions · L2247-2339 decisions · L2342-2516 run end ·
+  L2519-3043 decision loops · L3046-3152 params · L3155-3247 ci tasks · L3250-3314 planned · L3317-3362 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -69,6 +69,12 @@ def _fl(v):
         return 0.0
 
 
+def _fresh(v, minutes):
+    """True when stamp v is under `minutes` old (age 0 included; empty or unparsable: False)."""
+    m = util.minutes_since(v)
+    return m is not None and m < minutes
+
+
 def _lower_median(v):
     s = sorted(v)
     return s[(len(s) - 1) // 2] if s else None
@@ -116,14 +122,12 @@ def bug_name(name):
 
 def owner_answers():
     """Return recorded owner answers, excluding agent, standing-rule, or superseded entries."""
-    crew = ['coordinator'] + sorted(osp.splitext(f)[0] for f in os.listdir(osp.join(paths.KIT_DIR, 'agents')) if f.endswith('.md')) if osp.isdir(osp.join(paths.KIT_DIR, 'agents')) else ['coordinator']
-    crew_rx = re.compile(r'(?i)^(' + '|'.join(re.escape(c) for c in crew) + r')([-_ :]|$)')
     last = {}
     for r in log.read_log(['decisions-log'], MIN):
         if r.get('id') and r.get('event') == 'answered':
             last[str(r['id'])] = r
     gone = [s for v in last.values() for s in _list(v.get('supersedes'))]
-    return [v for v in last.values() if v.get('kind') != 'envfix' and v.get('item') != 'standing-rules' and v.get('answer') and not crew_rx.search(_s(v.get('by')))
+    return [v for v in last.values() if v.get('kind') != 'envfix' and v.get('item') != 'standing-rules' and v.get('answer') and not _crew(v.get('by'))
             and _s(v.get('source')) != 'rule' and not re.match(r'^standing rule', _s(v.get('by'))) and v.get('id') not in gone]
 
 
@@ -288,6 +292,7 @@ def _sig(o):
 def update_outcomes(all_=False):
     """Update outcomes rows changed since the last sweep (or all tasks), keeping cumulative fields monotonic."""
     t0 = util.now()
+    _PLAN['recs'] = None   # planned_areas re-reads launches and waves once per sweep (a long-lived process kept the first read)
     stamp_file = paths.kit_path('outcomes-sweep', create=True)
     stamp = None
     if not all_ and osp.isfile(stamp_file):
@@ -296,7 +301,9 @@ def update_outcomes(all_=False):
         st = stamp.timestamp()
         fresh = lambda n, pat: sum(1 for f in glob.glob(osp.join(glob.escape(paths.kit_path(n)), pat)) if osp.isfile(f) and osp.getmtime(f) > st)
         left = sum(1 for f in glob.glob(osp.join(glob.escape(paths.kit_path('board')), '*.json')) if osp.getmtime(f) > st and re.search(r'"status":\s*"left"', jsonio.read_text(f) or ''))
-        if not (fresh('tasks', '*.json') + fresh('waves', '*.json') + fresh('launches', 'self-*.json') + left):
+        dl = paths.kit_path('decisions-log')   # owner answers and goals docs feed outcome_context too
+        answers = int(osp.isfile(dl) and osp.getmtime(dl) > st)
+        if not (fresh('tasks', '*.json') + fresh('waves', '*.json') + fresh('launches', 'self-*.json') + fresh('published', '*_testing-ai.json') + answers + left):
             jsonio.write_atomic(stamp_file, _stamp(t0) + '\n')
             return 0
     ctx = outcome_context()
@@ -348,17 +355,16 @@ def mr_spread_flags():
         first, cut, new0 = {}, False, new
         by_repo = {}
         for r in _list(o.get('mrs')):
-            if re.match(r'^[\w./-]+!\d+$', str(r)):
-                by_repo.setdefault(str(r).split('!')[0], []).append(str(r))
-        for ref in [sorted(g, key=lambda x: int(x.split('!')[1]))[0] for g in by_repo.values()]:   # a repo's lowest iid is its first MR
-            rp, n = ref.split('!', 1)
+            if (pr := host.parse_mr_ref(str(r))):   # repo!n, repo#n or an MR / PR URL
+                by_repo.setdefault(pr['repo'], []).append((str(r), pr['repo'], pr['n']))
+        for ref, rp, n in [min(g, key=lambda x: int(x[2])) for g in by_repo.values()]:   # a repo's lowest iid is its first MR
             if ref not in op:
                 if new >= 10:
                     cut = True
                     continue
                 new += 1
                 try:
-                    m = host.invoke('mr.get', {'repo': host.host_project(rp, raw=True), 'n': n})
+                    m = host.invoke('mr.get', {'repo': rp, 'n': n})
                 except Exception:
                     m = None
                 if not (m or {}).get('created_at'):
@@ -1247,7 +1253,10 @@ def format_rules_ask(open_, max_words=70):
     return q
 
 
-_CREW_BY = r'^(coordinator|devy|checky|revy|kitty|briefy|rechy|datay|opsy|watchy|vidy|steppy)'
+def _crew(by):
+    """True when -By / an answer's `by` names a crew agent, not a person."""
+    from bossy.lib import kit_admin
+    return bool(re.match(kit_admin.crew_rx(), _s(by)))
 
 
 def _new_name(kind, text, cap=20):
@@ -1267,7 +1276,7 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
     f = paths.kit_path('standing-rules', create=True)
     show = lambda r: f'"{r["text"]}" (owner words)' if r.get('text') else f'asked "{_s(r.get("question"))}" -> "{_s(r.get("answer"))}"'
     if text:   # owner 2026-11-30: a free-text rule (owner words): approved, guidance only (never auto-answers)
-        if re.match(_CREW_BY, by):
+        if _crew(by):
             print("REFUSED decide rules: a standing rule is the owner's words; use -By owner (the coordinator relays them)")
             return 1
         with jsonio.locked(f):
@@ -1279,7 +1288,7 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
         print(f"APPROVED {tr['id']}: {show(tr)} (revoke: decide rules -Revoke {tr['id']})")
         return 0
     if rule and pick:   # the regex an option label must match for this rule's choice
-        if re.match(_CREW_BY, by):
+        if _crew(by):
             print("REFUSED decide rules: a pick is the owner's (or the coordinator relaying one); use -By owner")
             return 1
         try:
@@ -1417,7 +1426,7 @@ def _cut(s, n=140):
     return s[:n - 3] + '...' if len(s) > n else s
 
 
-def digest_file(folder, t0):
+def digest_file(folder):
     from crafty.lib import task_items
     return osp.join(folder, f"{task_items.new_name('digest', '', folder)}.md")   # digest, a tie digest-2
 
@@ -1703,9 +1712,9 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     qa = [osp.join(qd, x) for x in sorted(os.listdir(qd)) if osp.isdir(osp.join(qd, x)) and osp.getmtime(osp.join(qd, x)) > since.timestamp()] if osp.isdir(qd) else []
     m = re.search(r'(\d+) problem', ' '.join(_list(uk.get('lint'))))
     lp = int(m.group(1)) if m else 0
-    file = digest_file(paths.kit_path('retros', create=True), t0)
+    file = digest_file(paths.kit_path('retros', create=True))
     prev, side = last_digest_sections(osp.dirname(file), since), {}
-    oc_t = 'Outcomes, 30 days (worst areas, most fix rounds, repeat causes: lesson or rule candidates)'
+    oc_t = f"Outcomes, {int(util.fparam('outcomes.days'))} days (worst areas, most fix rounds, repeat causes: lesson or rule candidates)"
     oc = outcome_lines()
     oc_new = [x for x in oc if x not in set(prev.get(oc_t) or [])]   # a cause the last judged digest showed is no new work
     failed = [s for s in steps if s['state'] == 'failed']
@@ -2194,7 +2203,7 @@ def orphan_qa_items(hours=48):
             continue
         if rows is None:   # agents a live session runs without a workflow: its own = still worked; another's = owned there
             rows = [r for r in _json_files('board', '*.json', rh) if r.get('status') not in ('left', 'crashed') and r.get('run') and r.get('beat')
-                    and (util.minutes_since(r['beat']) or 1e9) / 60 < rh and util.holder_alive(r) is True]
+                    and _fresh(r['beat'], rh * 60) and util.holder_alive(r) is True]
         wk = [r for r in rows if _s(r.get('run')) in (name, _s(rj.get('name')))]
         if any(sessions.is_mine(r) for r in wk):
             continue
@@ -2579,7 +2588,7 @@ def plan_gate(a, ask=False):
     pick = lambda x, k, w: bool(re.match(rf'(?i)\s*(?:{k}\s*(?:[:.)(—-]|$)|{w}\b)', _s(x.get('answer'))))
     nogo = lambda x: re.search(PLAN_NOGO, re.sub(r"(?i)\((?:(?:standing rule|rule-|dec-|via|chat|owner \d{4}-)[^)]*|owner AskUserQuestion(?:\s+\d{4}-\d\d-\d\d)?(?:;\s*told:[^)]*)?)\)|\bowner \d{4}-\d\d-\d\d\b|\b(?:no|nothing to|without)\s+(?:more\s+)?(?:changes?|edits|notes)\b|\bowner chat \d{4}-\d\d-\d\d(?:\s+\d\d:\d\d(?:\s+[a-z]{2,4})?)?,?\s*verbatim:\s*[\"“]\s*(?:yes+|yep|yeah|ok|go|start|launch)\b(?:,?\s+but\s+(?:let'?s\s+)?(?:build|start|launch)(?:\s+it)?\s+tomorrow(?:,?\s+not\s+today)?)?(?:\s+i\s?gues+)?[\s.!]*[\"”]",
                                                  ' ', re.sub(r'(?i)\bafter\b(?!\s+(?:I|we|you|my|our|the owner)\b)' if re.match(r'(?i)\s*A\s*[:.)]\s*(?:yes\b[\s,]*)?(?:start|launch|go)\b', _s(x.get('answer'))) else r'(?!)', ' ', _s(x.get('answer')).replace('’', "'"))))   # "A: yes, start after X" = the Start option, its words are no hold; provenance and 'no changes' are no no-word
-    yes = lambda x: x.get('status') == 'answered' and x.get('source') != 'rule' and not re.match(_CREW_BY, _s(x.get('by')), re.I) and pick(x, 'A', 'start') and not nogo(x)
+    yes = lambda x: x.get('status') == 'answered' and x.get('source') != 'rule' and not _crew(x.get('by')) and pick(x, 'A', 'start') and not nogo(x)
     o, said = find(), ''
     from bossy.lib import decide
     ids = {util.norm_task(t) for g in _list(a.get('agents')) if isinstance(g, dict) for t in [_s(g.get('task'))] + util.item_tasks(_s(g.get('items'))) if t}
@@ -2592,7 +2601,7 @@ def plan_gate(a, ask=False):
     for x in sorted(_json_files('decisions'), key=lambda x: _s(x.get('at'))):
         if x.get('gate') == 'plan' and not x.get('ask') and x.get('status') == 'answered' and mine(_s(x.get('item'))) and re.search(r'(?i)\b(start|launch)\b', _s(x.get('question'))):
             newest[util.norm_task(_s(x.get('item'))) or _s(x.get('item'))] = x
-    go = lambda x: (x.get('source') != 'rule' and not re.match(_CREW_BY, _s(x.get('by')), re.I) and not nogo(x)
+    go = lambda x: (x.get('source') != 'rule' and not _crew(x.get('by')) and not nogo(x)
                     and (pick(x, 'A', 'start') or re.match(r'(?i)\s*(yes|go|ok|launch|do it|do all)\b', _s(x.get('answer')))))
     last_ask = max((_s(x.get('answeredAt') or x.get('at')) for x in _json_files('decisions') if x.get('gate') == 'plan' and x.get('status') == 'answered'
                     and _s(x.get('item')).startswith(f'{run} plan ') and not _s(x.get('answer')).startswith('superseded')), default='')
@@ -2626,10 +2635,10 @@ def plan_gate(a, ask=False):
             if pv and not yes(pv):
                 m = nogo(pv)
                 g['prev'] = f"{pv.get('id')} ('{' '.join(_s(pv.get('answer')).split())[:60]}') was not taken: " + (
-                    'a standing rule answered' if pv.get('source') == 'rule' else f"answered by {_s(pv.get('by'))}, no person" if re.match(_CREW_BY, _s(pv.get('by')), re.I)
+                    'a standing rule answered' if pv.get('source') == 'rule' else f"answered by {_s(pv.get('by'))}, no person" if _crew(pv.get('by'))
                     else 'B (Change)' if pick(pv, 'B', 'change') else 'neither A (Start) nor B' if not pick(pv, 'A', 'start') else f"hold word '{m.group(0)}'")
         return {**g, 'state': 'pending' if o else 'none'}
-    if o.get('source') == 'rule' or re.match(_CREW_BY, g['by'], re.I):
+    if o.get('source') == 'rule' or _crew(g['by']):
         return {**g, 'state': 'crew'}
     return {**g, 'state': 'ok' if yes(o) else 'change' if pick(o, 'B', 'change') else 'unclear'}
 
@@ -2950,7 +2959,7 @@ def supervise_flags_area_tasks(auto_fix=False):
     tr = jsonio.read_tracking()
     tasks = tr.get('tasks') or {}
     out = []
-    for p in [p for p in tasks.values() if p.get('done') and p.get('doneAt') and (util.minutes_since(p['doneAt']) or 1e9) / 1440 < 14]:
+    for p in [p for p in tasks.values() if p.get('done') and _fresh(p.get('doneAt'), 14 * 1440)]:
         am = (jsonio.read_state(paths.task_file(p['task'])) or {}).get('areaTasks')
         if not am:
             continue
@@ -2968,7 +2977,7 @@ def supervise_flags_area_tasks(auto_fix=False):
 
 
 def area_mrs(area):
-    """Return normalized tracked MR refs recorded in a wave file for an area."""
+    """Return normalized tracked MR refs (`repo!n`, GitLab and GitHub URLs) recorded in a wave file for an area."""
     out = []
     wd = paths.kit_path('waves')
     for f in sorted(glob.glob(osp.join(glob.escape(wd), '*.json'))) if osp.isdir(wd) else []:
@@ -2976,11 +2985,8 @@ def area_mrs(area):
         ag = (w.get('agents') or {}).get(area) if isinstance(w.get('agents'), dict) else None
         for m in _list((ag or {}).get('mrs') if isinstance(ag, dict) else None):
             u = _s(m.get('url')) if isinstance(m, dict) else _s(m)
-            mm = re.search(r'(?!\d+/merge_requests/)([^/]+)/(?:-/)?merge_requests/(\d+)', u)
-            if mm:
-                out.append(f'{mm.group(1)}!{mm.group(2)}')
-            elif u:
-                out.append(u)
+            if u:
+                out.append(_norm_ref(u))
     return _uniq(out)
 
 
@@ -3039,7 +3045,7 @@ def launch_tasks_verb(run='', args_file='', d=''):
 
 # ---- params: the bossy.py param verbs (audited in history and params-changes.jsonl)
 def param_verb(action, key='', value='', context='', json_=False):
-    """Execute param subcommands (`history | show | pin | unpin | approve | freeze | reset`) and return `(lines_or_json, exit_code)`."""
+    """Execute param subcommands (`history | show | pin | unpin | approve | freeze | reset`): lines, a JSON string, or an `ERROR ...` string (the verb maps it to exit 2)."""
     from _kit import params
     st = params.read_params()
     reg = list(params.keys())
@@ -3174,14 +3180,6 @@ def ci_task(task):
     return {'url': _s(ju.get('url')), 'job': _s(ju.get('job')), 'jobName': jn, 'run': _s(ju.get('run')), 'branch': bm.group('b') if bm else ''}
 
 
-def _proj_path(repo):
-    """Return `'group/repo'` for a host API call, or None without a configured group."""
-    if '/' in repo:
-        return repo
-    g = getattr(config.conf(), 'git_host_group', '') or ''
-    return f'{g}/{repo}' if g else None
-
-
 def ci_task_job(ci, mrs):
     """Return True if a newer run of the same CI job includes every merged MR commit of the repo."""
     from _kit import host
@@ -3189,11 +3187,9 @@ def ci_task_job(ci, mrs):
         return {'state': 'bad', 'why': 'its description names no Job (URL or name), Pipeline or Branch'}
     refs = []
     for m in mrs:
-        if re.match(r'^[^!]+!\d+$', _s(m)):
-            r, n = _s(m).split('!')
-            p = _proj_path(r)
-            if p:
-                refs.append({'repo': p, 'n': n})
+        pr = host.parse_mr_ref(_s(m))   # repo!n, repo#n or an MR / PR URL
+        if pr and '/' in pr['repo']:   # a host API call needs 'group/repo'
+            refs.append({'repo': pr['repo'], 'n': pr['n']})
     repo = next((r['repo'] for r in refs if f"/{r['repo']}/" in ci.get('url', '')), None) or (refs[0]['repo'] if refs else None)
     if not repo:
         return {'state': 'bad', 'why': 'no MR ref to find its repo'}
@@ -3277,7 +3273,7 @@ def planned_areas(task_id, since=None, merged=False):
         return False
     if _PLAN['recs'] is None:
         ph = util.fparam('track.planHours')
-        _PLAN['recs'] = [r for r in _json_files('launches', 'self-*.json') if r.get('at') and (util.minutes_since(r['at']) or 1e9) / 60 < ph]
+        _PLAN['recs'] = [r for r in _json_files('launches', 'self-*.json') if _fresh(r.get('at'), ph * 60)]
         _PLAN['done'] = {}
         starts = sorted(_at(r['at']) for r in _PLAN['recs'] if _at(r['at']))
         wd = paths.kit_path('waves')
@@ -3345,7 +3341,7 @@ def qa_days(now=None, days=7, stats_from=None):
         if rt < frm:
             continue
         dk = rt.strftime('%Y-%m-%d')
-        run = osp.basename(osp.dirname(osp.dirname(f)))
+        run = re.split(r'[\\/]', osp.relpath(f, qd))[0]   # run-level results.json too
         if dk not in by_day:
             continue
         r = by_day[dk].setdefault(run, {'run': run, 'items': 0, 'pass': 0, 'fail': 0, 'nt': 0, 'oos': 0})

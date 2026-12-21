@@ -6,11 +6,11 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L23-138 helpers · L141-428 usage · L431-671 runs · L674-1094 pass · L1097-1397 page · L1400-2045 context ·
-  L2048-2278 context flags · L2281-2431 waste · L2434-2590 split · L2593-2795 budget · L2798-2901 handoffs · L2904-2947 limits ·
-  L2950-3070 workflow config · L3073-3083 dead runs · L3086-3211 reset
+Sections: L23-111 helpers · L114-401 usage · L404-640 runs · L643-1062 pass · L1065-1366 page · L1369-2014 context ·
+  L2017-2247 context flags · L2250-2400 waste · L2403-2559 split · L2562-2764 budget · L2767-2870 handoffs · L2873-2916 limits ·
+  L2919-3039 workflow config · L3042-3052 dead runs · L3055-3174 reset
 """
-import contextlib, datetime, glob, hashlib, html, importlib, json, math, os, re, sys, time
+import contextlib, datetime, glob, hashlib, html, json, math, os, re, time
 import os.path as osp
 from typing import Literal
 
@@ -20,16 +20,7 @@ from bossy.lib import util
 from bossy.lib.util import fparam, param, parse_at, read_json_files
 
 
-# ---- helpers: time, numbers, cross-area calls
-def _ext(target):
-    """A function of another area's module ('pkg.mod:fn'), None while not ported."""
-    mod, _, name = target.partition(':')
-    try:
-        return getattr(importlib.import_module(mod), name, None)
-    except ImportError:
-        return None
-
-
+# ---- helpers: time, numbers, cross-area calls (in-function imports: hooks import this module, the callees are large)
 def _day(t):
     """A time's local day yyyy-MM-dd ('' when unparsable)."""
     d = parse_at(t)
@@ -72,22 +63,8 @@ def _dump(o):
 
 def compact_num(v):
     """Format numbers compactly via supervise_stats (`12k`, `3.4M`, `1.2B`, or short value)."""
-    fn = _ext('bossy.lib.supervise_stats:compact_num')
-    if fn:
-        return fn(v)
-    if v is None:
-        return ''
-    d = float(v)
-    g = lambda x: (f'{x:.1f}'.rstrip('0').rstrip('.'))
-    if d >= 999.95e6:
-        return g(d / 1e9) + 'B'
-    if d >= 999.5e3:
-        return g(d / 1e6) + 'M'
-    if d >= 1e4:
-        return f'{round(d / 1e3)}k'
-    if d >= 999.5:
-        return g(d / 1e3) + 'k'
-    return _num(round(d, 1) if d % 1 else int(d))
+    from bossy.lib import supervise_stats
+    return supervise_stats.compact_num(v)
 
 
 def _fz(v):
@@ -100,18 +77,14 @@ def _example():
 
 
 def _shown(row):
-    """Normalize an agent or task row display name via task_items (fallback: topic, then name)."""
-    fn = _ext('crafty.lib.task_items:shown_name')
-    if fn:
-        return fn(*row)
-    kind, name, topic = (list(row) + ['', '', ''])[:3]
-    return str(topic or name or '') if kind == 'run' else str(name or '')
+    """Normalize an agent or task row display name via task_items."""
+    from crafty.lib import task_items
+    return task_items.shown_name(*row)
 
 
 def _register_shown(rows):
-    fn = _ext('crafty.lib.task_items:register_shown_names')
-    if fn:
-        fn(rows)
+    from crafty.lib import task_items
+    task_items.register_shown_names(rows)
 
 
 def _git(*a):
@@ -416,8 +389,8 @@ def usage_host_mrs(since, now, prev):
             if (not au or au == hu) and ma and ma >= cut and not host.deploy_mr(rp, str(m.get('source_branch') or ''), str(m.get('target_branch') or '')):
                 ca = parse_at(m.get('created_at'))
                 mrs.append({'ref': f"{rp}!{m['iid']}", 'day': ma.astimezone().strftime('%Y-%m-%d'), 'lead': round((ma - ca).total_seconds() / 3600, 1) if ca else None})
-    if err:
-        return prev
+    if err:   # a host error keeps the cache only for the same window
+        return prev if prev and str(prev.get('since')) == since.strftime('%Y-%m-%d') else None
     uniq = {x['ref']: x for x in sorted(mrs, key=lambda x: x['ref'])}
     return {'at': _stamp(now), 'since': since.strftime('%Y-%m-%d'), 'user': hu, 'mrs': list(uniq.values())}
 
@@ -462,10 +435,6 @@ def run_label_row(a, run='', run_dir='', role=''):
     return ['run', run, tp, role] if run else ['desc', tp, '', '']
 
 
-def run_label(a, run='', run_dir='', role=''):
-    return _shown(run_label_row(a, run, run_dir, role))
-
-
 _LAUNCH = {'at': 0.0, 'recs': None}
 
 
@@ -501,8 +470,8 @@ def run_mandate(a):
 def board_runs(since, u=None, all_=False, run='', no_label=False):
     """Group non-workflow board runs into `[{run, label, kind, started, at, live, spend, agents, rows}]`."""
     cut_s = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc) if all_ else stats_cutoff()
-    wfn = _ext('bossy.lib.outcomes:workflow_run_names')
-    wf = (wfn(u) if wfn else {}) or {}
+    from bossy.lib import outcomes
+    wf = outcomes.workflow_run_names(u) or {}
     rows = [b for b in read_json_files(paths.kit_path('board')) if b.get('run') and (not run or str(b['run']) == run) and str(b['run']) != 'solo' and str(b.get('type')) != 'coordinator'
             and b.get('joined') and b.get('beat') and parse_at(b['beat']) and parse_at(b['beat']) >= since and str(b['run']) not in wf and not re.search(r'[\\/]workflows[\\/]', str(b.get('transcript') or ''))]
     kind_of = {'devy': 'build', 'briefy': 'build', 'checky': 'test', 'kitty': 'kit', 'opsy': 'deploy'}
@@ -1060,7 +1029,6 @@ def get_usage(now=None, days=7, seconds=60.0):
         with contextlib.suppress(OSError):
             os.remove(lk)
         with contextlib.suppress(Exception):
-            from _kit import params
             params.add_elapsed('usage.passSec', time.time() - t_pass, failed=_PARTIAL[0])
             params.add_obs('usage.lockStaleMinutes', (time.time() - t_pass) / 60)
 
@@ -1259,8 +1227,8 @@ def format_usage_html(u, h, runs_only=False):
     def res_of(r):
         out = []
         if kind_of(r) == 'test':
-            rq = _ext('bossy.lib.outcomes:run_qa')
-            q = rq(r, ix) if rq else None
+            from bossy.lib import outcomes
+            q = outcomes.run_qa(r, ix)
             if q:
                 tip = e(f"tasks: {len(q.get('closed') or [])} closed · {len(q.get('failed') or [])} failed testing · {len(q.get('untested') or [])} untested")
                 cl = 's-stuck' if q.get('fail') else 's-oth' if q.get('nt') else 's-act'
@@ -1277,7 +1245,7 @@ def format_usage_html(u, h, runs_only=False):
     def links_of(r):
         ts = [t for t in r.get('tasks') or [] if t]
         ms = []
-        ml = _ext('_kit.host:mr_link')
+        from _kit.host import mr_link as ml
         for m in list(r.get('mrAll') or []) + [x for s in r.get('steps') or [] for x in s.get('mrs') or []]:
             if not m:
                 continue
@@ -1319,7 +1287,8 @@ def format_usage_html(u, h, runs_only=False):
     if not runs_only and when:
         parts = []
         try:   # the list opens on its steps by failure type (owner 2026-12-05): the tile's count, grouped; the agents' action per type stays in learny prep
-            fgs = _ext('bossy.lib.outcomes:step_failure_groups')(runs)
+            from bossy.lib import outcomes
+            fgs = outcomes.step_failure_groups(runs)
         except Exception:
             fgs = None
         for o in (o for o in oc if o[3] != 'pass'):
@@ -2517,8 +2486,8 @@ def split_total(o, kind, sp):
 
 
 def _heat_shade(r):
-    fn = _ext('bossy.lib.supervise_stats:heat_shade')
-    return fn(r) if fn else round(100 * min(1.0, max(0.0, r)))
+    from bossy.lib import supervise_stats
+    return supervise_stats.heat_shade(r)
 
 
 def split_cell(o, kind, tip, peaks=None, heat=False, now=False):
@@ -2624,7 +2593,7 @@ def show_board_rows(act):
         g.setdefault(str(a.get('run') or ''), []).append(a)
     _register_shown([run_shown_row(n, board_run_topic(x)) for n, x in g.items() if n] +
                     [['agent', str(a.get('agent')), re.sub('(?i)^area-', '', str(a.get('area') or '').strip()), str(a.get('type') or '').lower()] for a in act])
-    label = _ext('bossy.lib.supervise_stats:agent_label')
+    from bossy.lib.supervise_stats import agent_label as label
     for name in sorted(g):
         if name:
             rt = run_title(name, board_run_topic(g[name]))
@@ -2632,7 +2601,7 @@ def show_board_rows(act):
         for a in sorted(g[name], key=lambda a: str(a.get('agent'))):
             task = str(a.get('items') or '')
             cl = ','.join(osp.basename(str(w)) for w in _l(a.get('worktrees')) if w)
-            al = label({'n': a.get('agent'), 'ar': a.get('area'), 'sub': a.get('type')}) if label else str(a.get('agent'))
+            al = label({'n': a.get('agent'), 'ar': a.get('area'), 'sub': a.get('type')})
             if re.sub(' · .*$', '', al) != str(a.get('agent')):
                 al = f"{al} ({a.get('agent')})"
             hp = f"s{a['holderPid']}" if a.get('holderPid') else ''
@@ -3045,26 +3014,26 @@ def workflow_config(run_args, leaf=''):
     ov = model_override() if tool() == 'claude' else None
     if md:
         md.pop('runOn', None)
-    ro_fn = _ext('crafty.lib.local_model:run_on_config')
-    ro = ro_fn() if ro_fn else None
+    from bossy.lib import outcomes
+    from crafty.lib import local_model, process_gates
+    ro = local_model.run_on_config()
     if ov:
         md = md or {}
         for k in list(md):
             if isinstance(md[k], str) and md[k] and md[k] not in ('fast', 'balanced', 'strong', 'inherit') and not k.endswith('Effort'):
                 md[k] = ov['model']
-    pd = _ext('crafty.lib.process_gates:process_docs')
-    wc = {'models': md, 'tiers': tiers(), 'roles': roles, 'local': local, 'serial': serial, 'humanDoc': bool([d for d in (pd() if pd else []) if d.get('key') == 'testing-doc']),
+    wc = {'models': md, 'tiers': tiers(), 'roles': roles, 'local': local, 'serial': serial, 'humanDoc': bool([d for d in process_gates.process_docs() if d.get('key') == 'testing-doc']),
           'qaLanes': plain(config.setting('qa.lanes', None)), 'intermittentRx': str(config.setting('qa.intermittentRx', '') or ''), 'relaunchTries': _i(param('workflows.relaunchTries', 2))}
     if ro:
         wc['runOn'] = ro
     if leaf:
         wc['steps'] = workflow_steps(run_args, leaf)
-        lw = _ext('bossy.lib.outcomes:local_waiver_rules')() if leaf == 'buildy.js' else []
+        lw = outcomes.local_waiver_rules() if leaf == 'buildy.js' else []
         if lw:
             wc['localWaiverRule'] = lw[0]   # a standing rule id (the key, else the owner's approved auto local-waiver rule; no steps.registry mode)
-    mh, raw = _ext('crafty.lib.process_gates:merge_held'), config.setting('holdMerge', None)   # the one hold check; the workflow only looks names up
+    mh, raw = process_gates.merge_held, config.setting('holdMerge', None)   # the one hold check; the workflow only looks names up
     names = {str(n).lower() for r in _l(config.setting('repos', [])) if isinstance(r, dict) for n in _l(r.get('name')) + _l(r.get('aliases')) if n} | {str(x).lower() for x in _l(raw) if isinstance(x, str)}
-    hm = (True if mh('\0') else sorted(n for n in names if mh(n))) if mh else raw
+    hm = True if mh('\0') else sorted(n for n in names if mh(n))
     if hm:
         wc['holdMerge'] = hm
     return wc
@@ -3073,8 +3042,8 @@ def workflow_config(run_args, leaf=''):
 # ---- dead runs: a wave whose run is marked done, or whose workflow folder is quiet 3x supervise.stuckMinutes
 def wave_dead(w):
     """Return True if a workflow wave appears stalled or dead."""
-    fr = _ext('bossy.lib.supervise:finished_runs')
-    if fr and str(w.get('run')) in (fr() or []):
+    from bossy.lib import supervise
+    if str(w.get('run')) in (supervise.finished_runs() or []):
         return True
     wd = next((d for d in _l(status.workflow_dirs()) if osp.basename(d if isinstance(d, str) else str(getattr(d, 'path', d))) == str(w.get('run'))), None)
     if not wd:
@@ -3089,9 +3058,9 @@ def stats_files():
     rt = paths.runtime_dir()
     sd = osp.dirname(paths.kit_path('disk-writes'))
     cache = paths.kit_path('cache')
-    roll = _ext('bossy.lib.dash_live:dash_roll_paths')
+    from bossy.lib import dash_live
     ps = [paths.kit_path('disk-writes'), paths.kit_path('mem-samples'), osp.splitext(paths.kit_path('supervise-report'))[0] + '.json', osp.join(cache, 'supervise-writes.json'),
-          osp.join(cache, 'runs-rows.jsonl')] + list(roll() if roll else [])
+          osp.join(cache, 'runs-rows.jsonl')] + list(dash_live.dash_roll_paths())
     out = []
     for p in ps:
         in_state = p.lower().startswith(sd.lower())
@@ -3101,14 +3070,8 @@ def stats_files():
 
 def _new_name(kind, folder):
     """Generate a unique `stats-reset` archive folder name inside `folder`."""
-    fn = _ext('crafty.lib.task_items:new_name')
-    if fn:
-        return fn(kind, '', folder)
-    n, name = 1, kind
-    while osp.exists(osp.join(folder, name)):
-        n += 1
-        name = f'{kind}-{n}'
-    return name
+    from crafty.lib import task_items
+    return task_items.new_name(kind, '', folder)
 
 
 def stats_cutoff():
