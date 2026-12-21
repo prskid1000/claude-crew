@@ -72,10 +72,10 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
   prints). Fix round, resume, handoff: lease the same branch again (never shared). `wt new` only for env, deploy merge,
   kit. Deps-differ warning -> `-LinkFrom <target checkout>`. Worktrees link the `repos[].linkFromByTarget` stores, never
   copy or install (configuration.md "Dependency stores").
-- **Gate:** `crafty.py check` (or `gate -Cmd "<cmd>"`); waits and kills are normal; run it in the background, then Read
-  its output; while it queues: AGENTS.md "Waits" (other items' code, testing docs, MR text, tracker, review fixes).
-  Still queued when you must stop: push, Draft MR `Not run: <gate>`, report NOT_MERGED. No dev servers by hand; at most
-  one headless browser; Docker / WSL / VMs: `crafty.py runtime use -Name <r>` first, `release` when done.
+- **Gate:** `crafty.py check` (or `gate -Cmd "<cmd>"`); waits and kills are normal; run it in the background (bounded, no stdin
+  read), then Read its output; while it queues: AGENTS.md "Waits" (other items' code, testing docs, MR text, tracker, review
+  fixes). Still queued when you must stop: push, Draft MR `Not run: <gate>`, report NOT_MERGED. No dev servers by hand; at
+  most one headless browser; Docker / WSL / VMs: `crafty.py runtime use -Name <r>` first, `release` when done.
 - **Builds** (75-450 MB each; WATCH past `gate.buildsPerHour`): changed module and named tests only (`-Tests`, `-Touched`);
   no `-Step build` (the env builds its own); review fixes in one rebuild; a flaky test rerun alone; docs and MR text need
   none (`-Force` reruns unchanged sources).
@@ -95,7 +95,8 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
 - **Shared code** (helper, hook, service, formatter, validator, default, global style): every caller in the impact map and
   the MR; overrides opt-in; formatters keyed by field; a round-trip test. A fix on one path fixes every path that writes,
   serves or proxies the same data (siblings, other products, render paths) in the same MR; an API status-code change
-  drops stale known-bug blocks in its API / e2e specs. MR, commit and test-doc texts: pass file paths (specs).
+  drops stale known-bug blocks in its API / e2e specs.
+- **Text files:** pass file paths (MR, commit, test docs: specs).
 - **Migrations** (any tool): only your assigned range; never edit a merged migration; a down / rollback per change;
   append-only changelog conflicts: `python devtools.py keepboth <file>`; before every push `check -Step migrations` = exit 0
   (exit 5 = UNRUN: say so in the MR). Local DB drift (leftover table, missing user): report it, never "fix" the shared DB.

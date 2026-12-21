@@ -1,7 +1,7 @@
 export const meta = {
  name: 'buildy',
  description: 'Multi-item dev flow (any stack): code, local loop, review, CI, merge, docs, tracker; deploy on a person\'s word',
- whenToUse: 'Coding (features, fixes, QA-raised bugs or failedTesting tasks) with `buildy.minItems`+ items, 2+ repos, or one large item (new feature, migrations, many screens)',
+ whenToUse: 'Coding (features, fixes, QA-raised bugs or failedTesting tasks) with `buildy.minItems` (default 3) or more items, 2+ repos, or one large item (new feature, migrations, many screens)',
  phases: [
   { title: 'Spike', detail: 'rechy answers args.openQuestions first' },
   { title: 'Build', detail: 'a devy per area: code, goals doc, local loop, MRs, testing docs' },

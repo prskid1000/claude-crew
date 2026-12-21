@@ -1,10 +1,10 @@
 # Tests (crafty Rules > Tests)
-Sections: L25-31 Test policy · L33-47 Impact map · L49-66 Preflight · L68-82 Proof · L84-94 Local loop · L96-111 Test cases
+Sections: L25-31 Test policy · L33-46 Impact map · L48-65 Preflight · L67-81 Proof · L83-94 Local loop · L96-111 Test cases
 
-Read by devy at steps 2 and 4-5 and revy (kinds mr, kit, config); any stack.
+Read by devy at steps 2 and 4-5 and revy (kinds mr, kit, config).
 
 - **Ship:** unit tests for new/changed code-level logic; a regression test per fixed logic bug (red before, green after; kit:
-  a case in the feature's test, AGENTS.md "Corrections"); integration/API tests for endpoints touched; no new tests for
+  AGENTS.md "Corrections"); integration/API tests for endpoints touched; no new tests for
   UI-only changes, prose, config, docs or wiring (owner 2026-12-04; their proof: build, lint, screenshots, the local loop).
   Never weaken, skip or delete a test to pass.
 - **Shape:** arrange / act / assert; one behaviour per test; names `should_<behaviour>_when_<condition>` (or the repo's
@@ -14,16 +14,16 @@ Read by devy at steps 2 and 4-5 and revy (kinds mr, kit, config); any stack.
   tenant: unique ids from one helper (no random, no real clock); assert only records the test made; settings and cleanup
   in before/after hooks registered before the mutation; cleanup accepts 2xx/404 only; the MR lists leftovers.
 - **Place:** next to the repo's existing tests (its convention wins; runner: `crafty.py stack`). Web project
-  without a unit-test target: `kitlib/crafty/spec.py` when `tests.fallbackRunner` is `spec`. `kit.local.json`
-  `tests.<stack>.testFor` maps a source name to its test names for `-Touched`. node-spec cannot bundle code needing
-  framework DI or a linker (forms, router, store, injectable services): move the logic into a pure helper the component
+  without a unit-test target: `kitlib/crafty/spec.py` when `tests.fallbackRunner` is `spec`. `-Touched`
+  maps a source name to its tests by `tests.<stack>.testFor` (kit.local.json). node-spec cannot bundle code needing
+  framework DI or a linker (forms, router, store, DI services): move the logic into a pure helper the component
   calls, spec that helper (never a local copy), list the wiring as a live check.
 - **Run:** `check -Step test -Tests <new tests> -Touched` once, after all code, before the push; never `-AllTests` (people run
   suites). Each testing goal names its test or manual check. E2E: only `check -Step
-  e2e` (the diff's specs, each with its reason, for the goals doc; none = e2e NOT_TESTED).
+  e2e` (the diff's specs with reasons, for the goals doc; none = NOT_TESTED).
 
 ## Test policy (`tests.policy.<project>`; `kitbag.py tests policy|audit`, code `kitbag_tests.py`)
-- On for the kit; a product repo off until the owner says yes (per-test coverage adds CI time). The coverage map is built in
+- On for the kit; a product repo off until the owner says yes (CI time). The coverage map is built in
   wide runs only; without it, tests are picked by name / graph.
 - Push gate COVER-GAP: changed code lines no test runs or names, under `gapTargetPct`; new code needs a covering test.
 - A check green over `kitTests.stableRuns` runs and `stableDays` leaves per-change runs for the weekly full run; one failure
@@ -32,19 +32,18 @@ Read by devy at steps 2 and 4-5 and revy (kinds mr, kit, config); any stack.
 
 ## Impact map (crafty step 2, BEFORE any edit; `wt commit` refuses a task branch's code commit without it)
 `impact` in the cases spec (templates.md "Test cases"; one-line fix: a short map); revy checks the diff touches or
-excludes each item. Time box `budget.investigateMinutes`: past it stop reading, the Today: line and this map hold what
+excludes each item. Time box `budget.investigateMinutes`: past it stop reading; the Today: line and this map hold what
 you know:
 - `logic`: the existing logic you change and why: `git log -L` / blame of the touched lines, the tests that state it
   (a disabled test expecting the behaviour is the spec).
-- `callers`: callers and consumers of each changed function, endpoint, DTO field and column (grep / LSP in every repo:
-  web, app, services, AI tools).
+- `callers`: callers and consumers of each changed function, endpoint, DTO field and column (grep / LSP, every repo).
 - `renders`: `[{item, result}]`: every screen, record type and state that renders or uses it (sibling screens, other
   record types, empty / deleted / flagged states); `result` = case id + PASS, or `excluded: <why>` (finish refuses open).
 - `path`: the tester's end-to-end path (UI -> API -> DB / AI -> UI), cross-repo, run end to end once.
 - Seed shaped like staging: read-only staging queries (counts, nulls, flags, deleted rows, volume; never rows copied out)
   set `data`; never assume a flag or field value.
 - Inline task images: `crafty.py tracker images <task>`. Evidence links (videos, screenshots): `pokey.py evidence index
-  <link>` first; `unread: run vidy` -> spawn `vidy` (R19) with the task, its testing doc and your question; use its report.
+  <link>` first; `unread: run vidy` -> spawn `vidy` (R19: the task, its testing doc, your question), use its report.
 
 ## Preflight (staging-shaped data, `qa.preflight` set; owner 2026-11-26; a gap refuses finish, a non-Draft `mr` and `merge`)
 `preflight` in the cases spec, all four lists (`[]` = the change has none):
@@ -78,20 +77,21 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
   2026-11-26, dec-came-back C): `cases result <task> <id> PASS runs=<passed>/<runs>` (runs >= n, share >= k/n).
   `qa.aiWaiver` (owner's decision id) waives the runs while the doc's `env` runs no `services[].aiStack` service; then due.
 - **Failure paths:** >= 1 negative or edge case (invalid input, a denial, empty data); not runnable locally: case `waiver`
-  = owner's decision id (no Evidence; doc prints "waived by <id>"). `testing.missingValueCase: on`: one run case has
+  = owner's decision id (doc prints "waived by <id>"). `testing.missingValueCase: on`: one run case has
   `missing: true` (optional value left out, fallback proven), else the goals doc's `missingValue` says `n/a: <why>`.
 
 ## Local loop (crafty step 5; its steps: envy SKILL.md "Local testing")
 - Lease ONLY your items' services (brief "Services"), `-Session <board token>`.
-- Max 3 rounds, then FAIL (/buildy adds `steps.dev.localRounds`, then `steps.dev.localStrong`), until 0 open bugs and every
-  goal PASS (`qa.notLocal`: NOT_TESTED_LOCAL naming the stub passes api / job goals; ui needs `preverify` or `waiver`);
-  each round republishes the AI doc with its Rounds row.
+- Your rounds: until 0 open bugs and every goal PASS, max 3, then FAIL + failing goals (`qa.notLocal`: NOT_TESTED_LOCAL
+  naming the stub passes api / job goals; ui needs `preverify` or `waiver`); each round republishes the AI doc (Rounds row).
+- /buildy, while that FAIL blocks the merge: `steps.dev.localRounds` (0-3, default 1) fix rounds, then one stronger-model
+  round (`steps.dev.localStrong` on), then `steps.dev.localOnFail`; a NONE report gets one round first.
 - Down container engine: `crafty.py runtime use -Name docker`; `NOT RUN ... left to CI` is no pass: a container test your
   brief or decision names runs with `-Force`.
 - Env or lane limit: ENV-FIX first, never a waiver ask (phoney "Lane capabilities"; a standing rule: crafty D1 `-Rule`).
 - ENV GAP (engine start failed, owner's click timed out, empty local index, model limit; no ENV-FIX closes it): tests run
-  in the MR pipeline: NOT_TESTED_LOCAL + pipeline link in the AI doc; localTest FAIL + envGap true (merged on green CI).
-  Product failure: envGap false.
+  in the MR pipeline: NOT_TESTED_LOCAL + pipeline link in the AI doc; localTest FAIL + envGap true (merged on green CI;
+  a product failure: false).
 
 ## Test cases (the gates judge the rendered text)
 - `checks` = the human doc (`| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |`), POSITIVE
@@ -107,5 +107,5 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
   (`devtools.py matrix-scope <task> --dir <wt>`: layout / style / new screen = all of `qa.matrix`, else
   `qa.matrixRun.reduced`: tester web + mobile + one locale), run at once (pokey `lib/matrix.py`), its line in `matrix`.
   Failing case = FAIL, never "pre-existing"; `qa.notLocal` stub path = NOT_TESTED_LOCAL, never PASS; a result needs an
-  evidence link (screenshot, request / response JSON, run output: `devtools.py evidence`). UI files changed: a UI case;
+  evidence link (`devtools.py evidence`: screenshot, JSON, run output). UI files changed: a UI case;
   needed data: `setup` ids. `--quality-ok "<why>"` (finish, doc) waives, logged.
