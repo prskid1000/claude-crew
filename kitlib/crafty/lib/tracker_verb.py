@@ -164,7 +164,7 @@ def publish_task_spec(spec, task='', dry_run=False, replace_items=False, force=F
         tracker.clear_memo(task)
         cur, nd = _s(_d(tracker.get_task(task)).get('description')).replace('\r\n', '\n'), r['description']
         from crafty.lib.process_gates import process_docs
-        lbs = [d['label'] for d in process_docs()]
+        lbs = [d['label'] for d in process_docs(with_off=True)]   # a hand-set link of a doc whose step is off stays too
         docs = [ln for ln in cur.split('\n') if any(ln.startswith(f'**{b}:**') and f'{b}:' not in nd for b in lbs)]
         if docs:
             nd = '\n\n'.join(docs) + '\n\n' + nd

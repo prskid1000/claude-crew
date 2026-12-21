@@ -201,7 +201,8 @@ def _scope_spec(e):   # a spec merge leaves the stored spec as read, keeps entri
     o0 = {'items': [{'code': 'A1', 'desc': 'old'}], 'docs': {'spec': 'https://d/s'}}
     mg = kitfn('crafty.lib.tracker', 'merge_task_spec', 'crafty')(o0, {'items': [{'code': 'A1', 'desc': 'new'}, {'desc': 'no code'}], 'docs': {'testing-doc': 'https://d/t'}})
     return o0['items'][0]['desc'] == 'old' and mg['items'][0]['desc'] == 'new' and len(mg['items']) == 2 and mg['items'][1]['desc'] == 'no code' and \
-        mg['docs'] == {'spec': 'https://d/s', 'testing-doc': 'https://d/t'} and o0['docs'] == {'spec': 'https://d/s'}
+        mg['docs'] == {'spec': 'https://d/s', 'testing-doc': 'https://d/t'} and o0['docs'] == {'spec': 'https://d/s'} and \
+        kitfn('crafty.lib.tracker', 'merge_task_spec', 'crafty')(mg, {'docs': {'spec': ''}})['docs'] == {'spec': '', 'testing-doc': 'https://d/t'}
 
 
 def _scope_statuses(e, monkeypatch=None):
