@@ -491,7 +491,7 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert 'it is at' not in (run(f'python -X utf8 {tmp_path.as_posix()}/kitlib/nosuch/other.py') or '')
     r3 = run(f'pwsh -NoProfile -File {(sub / "none" / "probe.ps1").as_posix()}')   # ref-ok: the launcher the guard reads
     assert r3 and 'script-fault path-missing' in r3 and 'no script' in r3
-    gone = (tmp_path / 'gone-wt').as_posix()   # faults 2026-12-08: a listing in the same call, a git -C held in a variable
+    gone = (tmp_path / 'gone-wt').as_posix()   # faults 2026-12-08
     assert 'path-missing' in run(f'git worktree list; git -C {gone} status')
     assert 'path-missing' in run(f'G="git -C {gone}"; $G log -1')
     assert 'path-missing' in run(f'C={gone}; git -C $C fetch origin -q 2>&1 | tail -2')   # faults 2026-12-09: the folder in a variable
@@ -504,10 +504,13 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     for bad in (f'[ -d sub ] && echo; git -C {sub.as_posix()}/nope status', f'X=1; [ -d "$X" ] && echo; git -C {gone} status', f'[ -d {gone}-old ] && echo; git -C {gone} status'):
         assert 'path-missing' in str(run(bad)), bad
     assert run(f'C={gone}; C={tmp_path.as_posix()}; git -C $C status') is None   # set twice: no single value
-    assert 'path-missing' in run(f'for r in {tmp_path.as_posix()} {gone}; do git -C $r status 2>&1; done')   # a loop folder that is not there (faults 2026-12-15)
+    assert 'path-missing' in run(f'for r in {tmp_path.as_posix()} {gone}; do git -C $r status 2>&1; done')   # faults 2026-12-15
     assert run(f'for r in {tmp_path.as_posix()}; do git -C $r status; done') is None
     assert run(f'for r in {tmp_path.as_posix()} {gone}; do [ -d "$r" ] && git -C "$r" status; done') is None   # the loop probes its folder
     assert run(f'for r in {tmp_path.as_posix()}/{{a,b}}; do git -C $r status; done') is None   # a brace word is no folder
+    lp = 'do python -c "import sys;open(sys.argv[1])" $f; done'
+    assert 'sub/no-*' in run(f'for f in sub/no-*; {lp}') and run(f'for f in sub/no-*; do [ -e "$f" ] || continue; {lp[3:]}') is None
+    assert run('python bossy.py board beat -Session s; python bossy.py board msg k hi')['rewrite'].endswith('msg k hi -Session s')
     assert gs.shell_var('$C', 'C=$(pwd); git -C $C status') is None   # a computed value
     for ok in (f'C={gone}; C=$(git rev-parse --show-toplevel); git -C $C status', f'C={gone}; C+=/x; git -C $C status',   # review 2026-12-09
                f'git -C $C status; C={gone}', f'echo "use C={gone} later"; git -C $C status', f'C={gone} true; git -C $C status'):

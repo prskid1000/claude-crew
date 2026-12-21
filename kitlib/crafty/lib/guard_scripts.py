@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L30-460 helpers · L463-1504 json walk · L1507-1545 edits · L1548-2058 commands · L2060-2115 agent id ·
-  L2117-2167 reads · L2169-2816 base tools"""
+Sections: L30-460 helpers · L463-1504 json walk · L1507-1545 edits · L1548-2074 commands · L2076-2131 agent id ·
+  L2133-2183 reads · L2185-2832 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1828,6 +1828,12 @@ def check_script_faults(a, verb=None):
                 and os.path.exists(os.path.join(jh, 'bin', f'{leaf}.exe')) and (cw := cmd_word_at(seg, wi, s_at, st))):
             jv_ed.append((cw[0], cw[1], f'"$JAVA_HOME/bin/{leaf}"',
                           f'Git Bash misses {leaf} when PATH holds the JDK in Windows form: "$JAVA_HOME/bin/{leaf}" runs the JDK the gated build uses (script-fault jdk-path)'))
+        # board msg with no sender after a board verb's -Session in the same call: that session sends it (faults 2026-12-21: 3 usage errors)
+        if (is_bash and s_at >= 0 and any(w.endswith('bossy.py') for w in words[wi:wi + 5]) and re.search(r'\bboard\s+msg\b', st)
+                and not {'-Agent', '-From', '-Session'} & set(words) and not re.search(r'\b(KIT|CLAUDE)_AGENT=', raw)
+                and not re.search(r'[<>]', re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", '', st))
+                and len(ses := set(re.findall(r'\bboard\s+\w+\b[^;&|\n]*?\s-Session\s+([\w.@:-]+)', body))) == 1):   # appended: positionals after -Session are lost
+            jv_ed.append((s_at + len(st), 0, f' -Session {next(iter(ses))}', 'board msg had no sender: the -Session this call gives board check / beat sends it (script-fault board-msg-sender)'))
         # python -c code the shim breaks: the real python.exe runs it
         if py_r and (pc := py_code(words)) and _py_risky(pc):
             if s_at < 0 or not re.match(r'^python3?$', words[wi], re.I) or not (cw := cmd_word_at(seg, wi, s_at, st)):
@@ -1965,6 +1971,16 @@ def check_script_faults(a, verb=None):
         if pa and re.search(r'[<>]', re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", '', seg)):
             pa = []   # bash_words drops < / > but keeps their targets: argv positions unknown
         pa = [shell_var(w, raw) or w for w in pa or ()]   # F=<file>; python -c "..." $F: the literal it names (faults 2026-12-21: KeyError 'line')
+        for j, lw in enumerate(pa if cwd and not re.search(r'\bshopt\s+-s\s+nullglob\b', raw) else ()):   # for f in <glob>; do python -c "open(sys.argv[1])" $f: a glob matching nothing arrives as its text (faults 2026-12-21)
+            lv = re.match(r'^"?\$\{?(\w+)\}?"?$', lw)
+            fl = lv and re.search(rf'\bfor\s+{lv.group(1)}\s+in\s+([^;\n]+?)\s*;\s*do\b', body)
+            if not fl or not re.search(rf'\bopen\(\s*sys\.argv\[\s*{j + 1}\s*\]', py_code(words) or '') or re.search(rf'(?:\btest|\[\[?)\s+(?:!\s+)?-[efs]\s+["\']?\$\{{?{lv.group(1)}\b', body):
+                continue
+            for fw in bash_words(fl.group(1)):
+                fp = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', fw) if win else fw
+                if not re.search(r'[$`~{]', fw) and not glob.glob(fp if _rooted(fp) else _join_path(cwd, fp)):
+                    return (f'kit guard: for {lv.group(1)} in ...: {fw} names no file, so bash passes it as typed and open(sys.argv[{j + 1}]) fails: '
+                            f'drop the word, or skip it in the loop ([ -e "${lv.group(1)}" ] || continue) (script-fault path-missing).')
         if is_bash and (pc := py_code(words)) and (nm := py_name_miss(pc) or py_anchor_miss(pc, cwd, pa)):
             return nm
         if is_bash and (pc := py_code(words)) and (fr := py_file_read(pc, cwd, raw, pa or ())):
