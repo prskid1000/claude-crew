@@ -201,6 +201,19 @@ def test_workflows_skip_torn_lines_and_closed_runs(kit_env, monkeypatch, tmp_pat
     assert [f['what'] for f in sw.flags if 'LOOP' in f['what']] == ['DECISION LOOP wf_open']
 
 
+def test_retro_counts_finished_runs_in_spaced_journals(kit_env, monkeypatch, tmp_path):
+    """A journal json.dumps wrote ('"label": "build:') counts as a finished dev run; no model override adds no args text."""
+    from bossy.lib import outcomes, usage, supervise as sv
+    (tmp_path / 'journal.jsonl').write_text(json.dumps({'type': 'started', 'label': 'build:p1'}) + '\n', encoding='utf-8')
+    monkeypatch.setattr(outcomes, 'retro_since', lambda: None)
+    monkeypatch.setattr(outcomes, 'retro_due', lambda run_finished=False: '3 signal(s)' if run_finished else None)
+    monkeypatch.setattr(usage, 'model_arg', lambda: None)
+    sw = sv.Sweep(datetime.datetime.now().timestamp(), {})
+    sw.wf_dirs = [str(tmp_path)]
+    sv.sec_retro(sw)
+    assert [f['what'][:10] for f in sw.flags] == ['retro due:'] and 'None' not in sw.flags[0]['action']
+
+
 def test_track_lines_skip_held_and_closed_tasks(kit_env, monkeypatch):
     """track run lines read the task store: a held promotion's LAG and a closed track's LAG (an older background result) are dropped."""
     from _kit import jsonio

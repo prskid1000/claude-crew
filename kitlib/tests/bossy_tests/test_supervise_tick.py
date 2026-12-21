@@ -55,13 +55,13 @@ def test_heartbeat_reads_the_server_sweep_and_restarts_a_late_one(kit_env, monke
 
 
 def test_server_sweep_fixes_unless_paused(kit_env, monkeypatch, capsys):
-    from bossy.lib import supervise as sv, util
+    from bossy.lib import supervise as sv
     from crafty.lib import supervise_report as srep
     got = []
 
     def fake(**k):
         got.append(k['auto_fix'])
-        s = sv.Sweep(time.time(), {}, k['auto_fix'], k['me'])
+        s = sv.Sweep(time.time(), {}, k['auto_fix'])
         s.lines, s.wake, s.next_line = ['sweep: 1 s'], [], ''
         return s
     monkeypatch.setattr(sv, 'sweep', fake)
@@ -129,7 +129,7 @@ def test_sweep_state_write_keeps_a_beat_and_an_ack_made_during_it(kit_env, monke
     sw = sv.Sweep(time.time(), dict(old), True, 'server')
     with open(sv.state_file(), 'w', encoding='utf-8') as fh:   # the heartbeat and an -Ack wrote while the sweep ran
         json.dump({'coordAt': sv.paths.kit_stamp(), 'acks': {'disk 9': {'at': sv.paths.kit_stamp()}}}, fh)
-    sv._finish(sw, sw.state, sw.now, 'server', True)
+    sv._finish(sw, sw.state, sw.now, True)
     st = sv.jsonio.read_json(sv.state_file())
     assert st['coordAt'] != old['coordAt'] and 'disk 9' in st['acks'] and st['report']
 

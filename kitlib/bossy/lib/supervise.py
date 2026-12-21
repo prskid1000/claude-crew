@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L26-37 helpers · L40-147 context · L150-276 workflows · L279-394 board · L397-498 status · L501-627 tracker ·
-  L630-765 QA · L768-804 decisions · L807-860 retro · L863-897 anomalies · L900-1044 sweep · L1047-1084 server ·
-  L1087-1246 heartbeat
+Sections: L26-44 helpers · L47-154 context · L157-283 workflows · L286-401 board · L404-505 status · L508-634 tracker ·
+  L637-772 QA · L775-811 decisions · L814-867 retro · L870-904 anomalies · L907-1051 sweep · L1054-1091 server ·
+  L1094-1253 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -31,6 +31,13 @@ def ts(s):
 
 def stamp(t):
     return paths.kit_stamp('stored', datetime.datetime.fromtimestamp(t, datetime.timezone.utc))
+
+
+def _json_line(s):
+    try:
+        return json.loads(s)
+    except ValueError:
+        return None
 
 
 def json_files(name):
@@ -172,7 +179,7 @@ def sec_workflows(sw):
         name, j = osp.basename(w), osp.join(w, 'journal.jsonl')
         if not osp.exists(j):
             continue
-        ev = [e for e in sstats.read_jsonl(j) if isinstance(e, dict)]   # a torn line (a write in progress) is skipped
+        ev = [e for e in map(_json_line, (jsonio.read_text(j) or '').splitlines()) if isinstance(e, dict)]   # a torn line (a write in progress) is skipped
         started = [e for e in ev if e.get('type') == 'started']
         res = {r.get('agentId'): r for r in ev if r.get('type') == 'result'}
         label_of = {s.get('agentId'): str(s.get('label') or '') for s in started}
