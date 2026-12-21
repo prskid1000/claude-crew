@@ -448,7 +448,9 @@ def test_served_browser(engines, monkeypatch):   # a real headless chromium: one
     from pokey.lib import browser, engine_playwright as ep
     try:
         exe = ep.pw_type('chromium').executable_path
-    except Exception as e:   # no Playwright for Python: nothing to serve
+    except RuntimeError as e:   # no Playwright for Python: nothing to serve
+        if 'is missing' not in str(e):
+            raise
         pytest.skip(str(e))
     if not osp.exists(exe):
         pytest.skip('python -m playwright install chromium')
@@ -461,7 +463,8 @@ def test_served_browser(engines, monkeypatch):   # a real headless chromium: one
     tok, held = osp.join(d, f'pw-{port}.token'), []
     try:
         a = ep.pw_served('chromium', {}, {'width': 9, 'height': 9}, [], port, d)
-        held = [c.pid for c in psutil.net_connections('tcp') if c.laddr and c.laddr.port == port and c.status == 'LISTEN']
+        held = [c.pid for c in psutil.net_connections('tcp') if c.pid and c.laddr and c.laddr.port == port and c.status == 'LISTEN']
+        held += [k.pid for x in held for k in psutil.Process(x).children(recursive=True)]   # chrome children too: the leak was theirs
         for _ in range(20):   # the server writes its token just after the port opens: a client can connect first
             if osp.exists(tok):
                 break
