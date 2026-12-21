@@ -2344,6 +2344,7 @@ _WRITE_RX = re.compile(r'(?<![\d&<>-])>>?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]
 _TO_FILE = re.compile(r'(?<![\d&<>-])>>?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]', re.I)
 _QUOTED = re.compile(r'"(?:\\.|[^"\\])*"|\'[^\']*\'')
 _UNIT = {'': 1, 's': 1, 'm': 60, 'h': 3600, 'd': 86400}
+_TASK_OUT = re.compile(r'[\\/]tasks[\\/][\w-]+\.output$', re.I)   # the harness's background-command output
 _REDIR = re.compile(r'\d*(?:<<<|>>|>|<)\s*(?:&\d+|"(?:\\.|[^"\\])*"|\'[^\']*\'|[^\s;|&]+)')
 
 
@@ -2527,7 +2528,7 @@ def check_base_tools(a, verb=None):
                         sec = float(sm.group(1))
                 elif lf == 'timeout' and (tm := re.search(r'/t\s+(\d+)', p['text'], re.I)):
                     sec = float(tm.group(1))
-                if sec is not None and sec > _int('guard.sleepMaxSec'):
+                if sec is not None and sec > _int('guard.sleepMaxSec') and not (sec <= max(10, _int('guard.fgTimeoutMaxSec') - 30) and in_workflow(hook)):   # a step's own wait hint: 19 denied 12-21
                     say('monitor', f"a {_num(sec)} s sleep in the foreground (cap {_num(param('guard.sleepMaxSec'))} s: guard.sleepMaxSec)", base_tool('Monitor'),
                         'run_in_background, then Monitor with an until-loop and timeout_ms')
                 if p['timeout'] > _int('guard.fgTimeoutMaxSec'):
@@ -2616,6 +2617,9 @@ def check_base_tools(a, verb=None):
                 continue
             media = bool([x for x in files if re.search(r'\.(png|jpe?g|gif|webp|bmp|pdf)$', x, re.I)])
             rf, sed_s = read_args(p) if bash and not media else (files, '')
+            if (lf == 'tail' and rf and all(_TASK_OUT.search(x) for x in rf) and re.search(r'\b(until|sleep)\b', raw)
+                    and all(int(n) <= 4000 and '+' not in x for x in av if x not in rf for n in re.findall(r'\d+', x) or ['0'])):
+                rf = []   # the wait hint's own end: a capped tail of the waited-on task output (14 denied 12-21)
             cap = re.search(r'(\w+)=(?:\$\(|`)', p['text'])   # V=$(...): captured, not shown, unless the call prints $V
             if rf and not (cap and not re.search(r'\b(echo|printf|cat)\b[^;|&]*\$\{?' + cap.group(1) + r'\b', raw)) and (re.match(r'^(cat|head|tail|less|more|nl|get-content|gc)$', lf) or (not bash and lf == 'type')
                                                                    or (lf == 'sed' and [x for x in av if re.match(r'^-[a-zA-Z]*n', x)] and not [x for x in av if re.match(r'^(-[a-zA-Z]*i|--in-place)', x)])
@@ -2651,6 +2655,8 @@ def check_base_tools(a, verb=None):
                     big_git = big_git_hint(pre, gv)
                     if big_git:
                         say('bigdiff', big_git[0], 'the narrower call first', big_git[1])
+                        if base_mode('bigdiff').lower() == 'warn' and bash and st is sts[-1] and len(pipe) == 1 and not to_file and '<<' not in raw and not re.search(r'[&\\]\s*$', raw):
+                            hit['cap'] = f'{raw.rstrip()} | head -n {GIT_CAP_LINES}'   # the last statement: a note alone let 6-9k-token git results through (usage -Context 12-21)
     # how long and how chained: one short call per step (owner 2026-12-01: 38 of 53 commands over 7,000 chars failed)
     t_max = _int('guard.fgTimeoutMaxSec')
     tv = ti.get('timeout')
@@ -2667,9 +2673,12 @@ def check_base_tools(a, verb=None):
             'one call per step; code over 8 lines: Write a file, run it')
     if hit['deny']:
         return hit['deny']
+    if hit.get('cap'):
+        return {'rewrite': hit['cap'], 'why': '\n'.join(notes + [f'kit guard: output capped at {GIT_CAP_LINES} lines (| head added); the narrower call above shows the rest'])}
     if notes:
         return {'note': '\n'.join(notes)}
     return None
 
 
+GIT_CAP_LINES = 300   # ~4k tokens of diff: under usage.context.bigResultTokens (5.9k)
 adapters.register('guard', 'base-tools', {'check': check_base_tools})

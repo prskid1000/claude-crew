@@ -436,7 +436,7 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     assert 'base-tool bigout' in (lg[0] or '') and not any(lg[1:])
     gd = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': hook}) for c in (
         'git -C r diff origin/main...HEAD', 'git show abc:src/a.ts', 'git diff --stat origin/main...HEAD', 'git diff x -- a.py', 'git diff x | head -50')]
-    assert 'git -C r diff --stat origin/main...HEAD, then' in gd[0]['note'] and "git grep -n '<pattern>' abc -- src/a.ts" in gd[1]['note'] and not any(gd[2:])   # a hint, never a deny
+    assert 'git -C r diff --stat origin/main...HEAD, then' in gd[0]['why'] and "git grep -n '<pattern>' abc -- src/a.ts" in gd[1]['why'] and not any(gd[2:])   # never a deny
     for c in (['init', '-q', '-b', 'rel/next-support'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x']):
         subprocess.run(['git', '-C', d, *c], check=True)
     assert gs.rev_miss(['rev-parse', '--short', 'rel/next-s'], d, False) == ('rel/next-s', d, ['rel/next-support'])

@@ -161,9 +161,16 @@ def test_runtime_glob_size(tmp_path, monkeypatch):   # usage -Context: a Glob ov
     with pytest.raises(Denied, match=r'up to 60\+'):
         guard_client.glob_rule({'pattern': '*/mr-*.json', 'path': f'{rt}/work/agents'}, str(tmp_path))
     assert guard_client.glob_rule({'pattern': '**/q1.json', 'path': f'{rt}/work'}, str(tmp_path)) is None
+    for r in ('ra', 'rb'):   # a workspace root above several repos (usage -Context 12-21: 7-9k tokens): Glob in one repo
+        (tmp_path / 'ws' / r / '.git').mkdir(parents=True)
+    monkeypatch.setattr(guard_client, '_in_repo', lambda f: os.path.exists(os.path.join(f, '.git')))   # the test's own temp may sit in a repo
+    with pytest.raises(Denied, match=r'walks 2 repos.*path .*ws/ra'):
+        guard_client.glob_rule({'pattern': '**/*.ts', 'path': str(tmp_path / 'ws')}, str(tmp_path))
+    assert guard_client.glob_rule({'pattern': '**/*.ts', 'path': str(tmp_path / 'ws' / 'ra')}, '') is None   # in a repo
+    assert guard_client.glob_rule({'pattern': '*/README.md', 'path': str(tmp_path / 'ws')}, '') is None   # one level: no walk
 
 
-def test_shell_read_hint_names_the_read_file(tmp_path):   # guard log 2026-12-21: hints named a sed script and /dev/null as the file
+def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard log 2026-12-21: hints named a sed script and /dev/null as the file
     from crafty.lib import guard_scripts as gs
     rd = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) or '' for c in (
         "sed -n '3,5p;9,10p' q/a.py", "sed -n '/^R/,/^E/p' q/d.sh", 'cat 2>/dev/null q/x.md', 'cat > /dev/null <<< ""', 'S=$(sed -n 1p q/d.sh)', 'S=$(cat q/x.md); echo "$S"')]
@@ -173,6 +180,15 @@ def test_shell_read_hint_names_the_read_file(tmp_path):   # guard log 2026-12-21
         "python - <<'E'\ns=open(p).read().replace('a','b')\n" + 'x=1\n' * 9 + "open(p,'w').write(s)\nE")]
     assert 'Read file_path "D:/w/a.py"' in vr[0] and '"D:/w/a.py"' in vr[1] and 'file_path "$F"' in vr[2] and not vr[3] and 'a count or a range' in vr[4]   # $VAR set in the call: its value
     assert 'use Edit' in vr[5]   # a scripted read-replace-write: the Edit tool
+    gd = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) for c in ('cd r && git diff origin/main...HEAD', "git show a -- '*.ts'; git status")]
+    assert gd[0]['rewrite'] == 'cd r && git diff origin/main...HEAD | head -n 300' and 'capped at 300' in gd[0]['why'] and 'note' in gd[1]   # the last statement only: capped
+    wait, out = "timeout 90 bash -c 'until grep -q EXIT= \"T/tasks/b1.output\"; do sleep 2; done'", 'T/tasks/b1.output'   # guard log 12-21: 14 wait + tail denied
+    wt = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) or '' for c in (
+        f'{wait}; tail -c 300 "{out}"', f'{wait}; tail -n +1 {out}', f'tail -n 5 {out}', f'{wait}; tail -n 5 q/x.log')]
+    assert not wt[0] and all('base-tool read' in x for x in wt[1:])   # the whole file, no wait, another file: Read
+    monkeypatch.setattr(gs, 'in_workflow', lambda hook: True)   # a workflow step's sleep within its own wait hint's bound
+    sl = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) or '' for c in ('sleep 60', 'sleep 200')]
+    assert not sl[0] and 'base-tool monitor' in sl[1]
 
 
 def test_fetch_json_read_in_the_same_call(tmp_path):   # faults 2026-12-19: curl -o an HTML page, then json.load

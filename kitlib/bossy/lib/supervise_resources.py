@@ -9,9 +9,9 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-296 builds · L299-1093 supervise · L1096-1525 shells ·
-  L1528-2585 page · L2588-2691 release · L2694-2733 lines · L2736-2903 cleanup · L2906-3028 launch · L3031-3305 pause ·
-  L3308-3347 origin · L3350-3653 page assets
+Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-296 builds · L299-1100 supervise · L1103-1532 shells ·
+  L1535-2592 page · L2595-2698 release · L2701-2740 lines · L2743-2910 cleanup · L2913-3035 launch · L3038-3312 pause ·
+  L3315-3354 origin · L3357-3660 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -412,6 +412,8 @@ def qa_left_out_flags(now=None, cleared=None, room=None, link=None, held=None):
     tracker no longer has in test). link (the server's sweep: left_out_link) links a 'no MRs' task's MRs instead of flagging it."""
     now = _dt(now) or util.now()
     from pokey.lib import prepare
+    memo_f = osp.join(paths.kit_path('cache', create=True), 'left-out-seen.json') if cleared is None else ''   # live views only
+    memo = (jsonio.read_json(memo_f) if memo_f else None) or {}
     cleared = cleared or prepare.left_out_cleared
     from crafty.lib import process_gates
     room = room or process_gates.api_room
@@ -437,10 +439,15 @@ def qa_left_out_flags(now=None, cleared=None, room=None, link=None, held=None):
                 last[str(lo['id'])] = {'run': r['kitRunName'], 'reason': str(lo.get('reason') or ''), 'fix': str(lo['fix'])}
     for i in sorted(k for k in last if last[k].get('fix')):
         lo = last[i]
-        try:
-            if room() > 0 and cleared(i, lo['reason']):   # budget spent: the flag stays until a beat with room
-                last[i] = {}
-                continue
+        seen = _dt(memo.get(i))
+        try:   # a live 'still left out' answer holds an hour: 26 views a beat were the top API caller (heartbeat 12-21)
+            if not (seen and (now - seen).total_seconds() < 3600) and room() > 0:   # budget spent: the flag stays until a beat with room
+                if cleared(i, lo['reason']):
+                    last[i] = {}
+                    continue
+                if memo_f:
+                    memo[i] = paths.kit_stamp()
+                    jsonio.write_atomic(memo_f, jsonio.dumps({k: v for k, v in memo.items() if k in last}))
         except Exception:
             pass   # tracker unreachable: keep the flag
         try:

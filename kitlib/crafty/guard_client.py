@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-739 context · L742-839 idle
+Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-763 context · L766-863 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -600,6 +600,10 @@ def glob_rule(ti, cwd=''):
     from _kit.paths import runtime_dir
     rt, at = osp.join(osp.normcase(runtime_dir()), ''), osp.join(osp.normcase(osp.abspath(folder)), '')   # a drive root keeps one separator
     above = '**' in tail and rt.startswith(at) and not at.startswith(rt)
+    repos = _child_repos(folder) if '**' in tail and not at.startswith(rt) else []
+    if len(repos) >= 2:   # a folder above several repos: up to 100 paths, 7-9k tokens (usage -Context 12-21: the workspace root)
+        deny(f'kit guard: Glob {tail} over {folder} walks {len(repos)} repos (~8k tokens): Glob in one, e.g. Glob pattern "{tail}" path {folder}/{repos[0]} '
+             f"(repos: {', '.join(repos[:6])})")
     if above:
         import fnmatch
         down = _fold(osp.relpath(rt[:-1], folder).replace('\\', '/')).split('/')
@@ -627,6 +631,26 @@ def glob_rule(ti, cwd=''):
 GLOB_MAX_HITS = 60   # the Glob tool lists up to 100 paths: 60 long runtime paths are ~5k tokens (usage -Context 12-18..12-21)
 GLOB_INDEX_SEC = 600   # the runtime name index: one ~1.4 s walk per 10 min serves every Glob (review 12-21: a walk per Glob, load-dependent).
 # Its gap: files added 5+ levels deep within 10 min (a folder 3+ deep walks live; _index_stale reads 3 levels).
+
+
+def _child_repos(folder):
+    """The child folders holding a .git, when folder itself is in no repo (a workspace root); [] inside a repo or unreadable."""
+    if _in_repo(folder):
+        return []
+    try:
+        with os.scandir(folder) as it:
+            return sorted(e.name for e in it if e.is_dir(follow_symlinks=False) and osp.exists(osp.join(e.path, '.git')))
+    except OSError:
+        return []
+
+
+def _in_repo(folder):
+    up = folder
+    while not osp.exists(osp.join(up, '.git')):
+        if osp.dirname(up) == up:
+            return False
+        up = osp.dirname(up)
+    return True
 
 
 def _fold(p):
