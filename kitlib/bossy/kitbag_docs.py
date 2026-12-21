@@ -24,8 +24,8 @@ a data shape (docs.shapes: small compact, medium detailed, large full), plus the
 a gate block always shows (empty: its why). Existing text (--into): origin kit = replaced; origin person = untouched, the kit's
 region (<!-- kit:<kind> --> ... <!-- /kit:<kind> -->) updated in place or appended (formats.origin.body: append-blocks | comment-only | off).
 Exit codes: 0 ok · 1 invalid data / definition, a golden differs · 2 usage error.
-Sections: L35-104 model · L107-169 conditions · L172-222 detail · L225-330 render · L333-365 existing · L368-434 tests ·
-  L437-722 commands
+Sections: L35-100 model · L103-165 conditions · L168-218 detail · L221-331 render · L334-366 existing · L369-436 tests ·
+  L439-727 commands
 """
 import json, math, os, re, shutil, subprocess, sys
 import os.path as osp
@@ -98,10 +98,6 @@ def get(data, path):
 
 def empty(v):
     return v is None or v == '' or v == [] or v == {}
-
-
-def words(s):
-    return len(re.findall(r'\S+', str(s or '')))
 
 
 # ---- conditions: relevance rules (`when` / `needs`) on the data, no code
@@ -228,7 +224,12 @@ def _esc(s):
     t = str(s).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
     t = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', t)
     t = re.sub(r'`([^`]+)`', r'<code>\1</code>', t)
-    return re.sub(r'\[([^\]]+)\]\(([^)\s]+)\)', r'<a href="\2">\1</a>', t)
+    return re.sub(r'\[([^\]]+)\]\(([^)\s]+)\)', lambda m: f'<a href="{m[2]}">{m[1]}</a>' if _safe_url(m[2]) else m[1], t)
+
+
+def _safe_url(u):
+    """http(s), mailto or relative: a javascript: / data: href never goes live."""
+    return not re.match(r'\s*[A-Za-z][\w+.-]*:', u) or bool(re.match(r'(?i)\s*(https?|mailto):', u))
 
 
 def _cell(v):
@@ -270,7 +271,7 @@ def render_block(b, data, detail, labels, html=False):
         return out + ([f'<pre>{_esc(_cell(src))}</pre>'] if html else [f'```{b.get("lang", "")}', _cell(src), '```'])
     if t == 'link':
         url, lab = fill(b.get('url', '{{' + str(b.get('source')) + '}}'), data, labels), fill(b.get('label', head or 'link'), data, labels)
-        return [f'<p><a href="{_esc(url)}">{_esc(lab)}</a></p>'] if html else [f'[{lab}]({url})']
+        return ([f'<p><a href="{_esc(url)}">{_esc(lab)}</a></p>'] if _safe_url(url) else [f'<p>{_esc(lab)}</p>']) if html else [f'[{lab}]({url})']
     rows = src if isinstance(src, list) else [src] if isinstance(src, dict) and t != 'kv' else []
     if t in ('table', 'list', 'checklist') and float(b.get('collapseBelow', -1)) > detail:
         txt = fill(b.get('collapse', '{{count:' + str(b.get('source')) + '}} ' + (head or b.get('id', ''))), data, labels)
@@ -358,7 +359,7 @@ def merge_existing(kind, existing, rendered, origin='person', mode=None):
 
 def read_doc(text):
     """The data a rendered doc carries (kit:data marker), {} when none."""
-    m = re.search(r'<!-- kit:data (\{.*?\}) -->', str(text or ''))   # render writes > as >: no --> inside
+    m = re.search(r'<!-- kit:data (\{.*?\}) -->', str(text or ''))   # render writes > as \u003e: no --> inside
     try:
         return json.loads(m.group(1)) if m else {}
     except ValueError:
@@ -422,6 +423,7 @@ def test_plan(data, strategy=None, detail=None):
             add('edge', [i['id']], i.get('target') or '', 'a negative / edge case on a risky item')
     else:   # smoke: no code change (after a deploy)
         tg = list((data.get('smoke') or {}).values())[0] if isinstance(data.get('smoke'), dict) and data['smoke'] else [t.get('target', '') for t in impact]
+        tg = [tg] if isinstance(tg, str) else tg   # {"web": "home"}: one check, not one per character
         for t in tg[:cap('smoke', 'checks')]:
             add('smoke', [], t, 'smoke after deploy')
     if step('testing.riskFloor') != 'off':   # class b: an owner word relaxes it
@@ -621,7 +623,7 @@ def diagram(src, out=None):
 
 
 DESTINATIONS = {   # built-in adapters: the kit's own writers
-    'tracker-comment': ['python', '-X', 'utf8', '{{kit}}/kitlib/crafty/crafty.py', 'tracker', 'comment', '{{id}}', '{{file}}', '-Kind', '{{kind}}'],
+    'tracker-comment': [sys.executable, '-X', 'utf8', '{{kit}}/kitlib/crafty/crafty.py', 'tracker', 'comment', '{{id}}', '{{file}}', '-Kind', '{{kind}}'],
     'gdoc': [sys.executable, '-X', 'utf8', '{{kit}}/kitlib/crafty/devtools.py', 'doc', '--key', '{{id}}:{{kind}}', '{{file}}'],
 }
 
@@ -651,6 +653,9 @@ def cmd_doc(argv):
     d = doc_def(kind)
     if not d:
         print(f'doc: no definition {kind} in {FORMATS_FILE} (kinds: {", ".join(doc_kinds())})', file=sys.stderr)
+        return 2
+    if verb == 'render' and _opt(rest, '--to') not in (None, '', 'chat', 'stdout') and not _opt(rest, '--out'):   # send() reads the written file
+        print(f'doc render: --to {_opt(rest, "--to")} needs --out <file>', file=sys.stderr)
         return 2
     if verb in ('schema', 'fill') and d.get('input') and '--render' not in rest:   # the agent's form, not the render data
         d = {'kind': kind, 'fields': d['input'].get('fields') or {}, 'open': True, 'via': d['input'].get('via', '')}

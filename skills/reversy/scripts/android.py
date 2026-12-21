@@ -2,7 +2,7 @@
 Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py android <apk> [--quick]  (then find / show <class>)
   reversy.py android device packages [regex] | pull <package> | logcat [lines] | screencap | props   (ANDROID_SERIAL = your phoney lease)
 Safe unzip: budget max(256 MiB, 500 x compressed), path rules, O_EXCL (lib.py). Exit codes: as reversy.py.
-Sections: L15-20 args · L22-51 flutter · L53-169 run · L171-223 device · L225-232 show
+Sections: L15-20 args · L22-51 flutter · L53-169 run · L171-222 device · L224-231 show
 """
 import os
 import os.path as osp
@@ -181,8 +181,7 @@ def device(a, out):
     adb = lib.tool('adb')
     sh = lambda *c, t=60: lib.run([adb, '-s', serial, *c], timeout=t)
     op = a.op or 'packages'
-    work = osp.join(lib.kit_path('agents'), a.agent, 'reversy', 'device')
-    os.makedirs(work, exist_ok=True)
+    work = lib.agent_dir(a.agent, 'device')
     if op == 'packages':
         code, txt, _ = sh('shell', 'pm', 'list', 'packages', '-f')
         rows = [l[8:] for l in txt.splitlines() if l.startswith('package:') and (not a.arg or re.search(a.arg, l, re.I))]

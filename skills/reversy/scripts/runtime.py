@@ -3,7 +3,7 @@ Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py runtime pcap <file
   frida <pid|name> --script <hook.js> [--seconds n]   (browsers: CDP through <kit>/kitlib/pokey/lib/browser.py, not here)
 pcap: our reader (pcap + pcapng: endpoints, DNS names, TLS SNI); tshark adds its protocol table when installed.
 Exit codes: as reversy.py.
-Sections: L16-22 args · L24-111 pcap · L113-133 sqlite · L135-152 frida · L154-188 run
+Sections: L16-22 args · L24-111 pcap · L113-133 sqlite · L135-152 frida · L154-187 run
 """
 import os
 import os.path as osp
@@ -153,8 +153,7 @@ def frida(a, out, work):
 
 # ---- run: dispatch by op
 def run(a, out):
-    work = osp.join(lib.kit_path('agents'), a.agent, 'reversy', 'runtime')
-    os.makedirs(work, exist_ok=True)
+    work = lib.agent_dir(a.agent, 'runtime')
     if a.op in ('procs', 'frida'):
         return frida(a, out, work)
     if not a.path or not osp.exists(a.path):

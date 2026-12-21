@@ -1,10 +1,10 @@
 """lib.py: reversy's shared parts (not run on its own): tool lookup and first-need install, bounded runs, caches, evidence
 records, the UNTRUSTED fence, capped output, safe unzip, a PE parser.
 Usage: imported by reversy.py and its verb modules (python -X utf8 <kit>/skills/reversy/scripts/reversy.py <verb> ...).
-Inputs: REVERSY_TOOLS (tools folder, default ~/.rea-tools), REVERSY_OFFLINE=1 (never download), GHIDRA_INSTALL_DIR, JAVA_HOME.
+Inputs: REVERSY_TOOLS (tools folder, else kit.local.json reverse.toolsDir, else <runtime>/tools), REVERSY_OFFLINE=1 (never download), GHIDRA_INSTALL_DIR, JAVA_HOME.
 Exit codes: none here (reversy.py exits 0 ok · 1 problem · 2 usage).
-Sections: L9-24 imports · L26-98 output · L100-167 cache · L169-188 evidence · L190-214 runs · L216-391 tools · L393-450 unzip ·
-  L452-488 pe
+Sections: L9-24 imports · L26-96 output · L98-179 cache · L181-200 evidence · L202-227 runs · L229-406 tools · L408-465 unzip ·
+  L467-503 pe
 """
 # ---- imports: kit paths through kitbag (tempfile lands in <runtime>/tmp)
 import hashlib
@@ -86,9 +86,7 @@ def entropy(b):
     if not b:
         return 0.0
     import math
-    counts = [0] * 256
-    for x in b:
-        counts[x] += 1
+    counts = [b.count(x) for x in range(256)]   # C-speed per value: a 128 MiB image in seconds
     return -sum(c / len(b) * math.log2(c / len(b)) for c in counts if c)
 
 def printable_runs(b, min_len=6, limit=5000):
@@ -105,9 +103,18 @@ def sha256_file(path):
             h.update(blk)
     return h.hexdigest()
 
+_SUBJECTS = {}
+
 def subject(path):
+    """{path, name, size, sha256, dir}, hashed once per process (main's same-call key and the verb share it)."""
     path = osp.abspath(path)
     st = os.stat(path)
+    key = (path, st.st_size, st.st_mtime_ns)
+    if key not in _SUBJECTS:
+        _SUBJECTS[key] = _subject(path, st)
+    return _SUBJECTS[key]
+
+def _subject(path, st):
     if osp.isdir(path):   # a folder: names and sizes, not contents
         h = hashlib.sha256()
         for root, dirs, files in os.walk(path):
@@ -135,10 +142,15 @@ def ghidra_project(sha):
     os.makedirs(p, exist_ok=True)
     return p
 
-def out_dir(agent, sha):
-    p = osp.join(kit_path('agents'), re.sub(r'[^\w.-]', '_', agent or 'reversy'), 'reversy', sha[:16])
+def agent_dir(agent, *sub):
+    """<runtime>/work/agents/<agent>/reversy/<sub>, the agent slugged as crafty.py dir does (`--agent ../..` stays inside)."""
+    from _kit.paths import slug
+    p = osp.join(kit_path('agents'), slug(agent) or 'reversy', 'reversy', *sub)
     os.makedirs(p, exist_ok=True)
     return p
+
+def out_dir(agent, sha):
+    return agent_dir(agent, sha[:16])
 
 def set_last(subj, verb):
     p = osp.join(kit_path('cache'), 'reversy', 'last.json')
@@ -201,7 +213,8 @@ def run(cmd, timeout=RUN_TIMEOUT, cap=RUN_CAP, cwd=None, env=None, log=None):
         try:
             code = p.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            p.kill()
+            from _kit.proc import kill_tree
+            kill_tree(p.pid)   # a .bat launcher's JVM (Ghidra, jadx) too
             p.wait()
             code = 124
         fh.seek(0)
@@ -235,7 +248,6 @@ TOOLS = {
     'jadx': (['jadx'], None, 'jadx*/bin/jadx' + SCRIPT_EXT, {'release': 'skylot/jadx', 'asset': r'^jadx-[\d.]+\.zip$'}),
     'apktool': ([], None, 'apktool*/apktool*.jar', {'release': 'iBotPeaches/Apktool', 'asset': r'^apktool_[\d.]+\.jar$'}),
     'rizin': (['rizin'], None, 'rizin*/**/rizin' + EXE, {'release': 'rizinorg/rizin', 'asset': r'rizin-.*windows.*\.zip$' if os.name == 'nt' else None}),
-    'objdump': (['objdump', 'llvm-objdump'], None, None, None),
     'wasm-objdump': (['wasm-objdump'], None, 'wabt*/**/wasm-objdump' + EXE, {'release': 'WebAssembly/wabt', 'asset': r'wabt-.*windows-x64\.tar\.gz$' if os.name == 'nt' else r'wabt-.*linux-x64\.tar\.gz$', 'into': 'wabt'}),
     'wasm2wat': (['wasm2wat'], None, 'wabt*/**/wasm2wat' + EXE, {'same': 'wasm-objdump'}),
     'ilspycmd': (['ilspycmd'], None, 'ilspycmd/ilspycmd' + EXE, {'dotnet': 'ilspycmd'}),
@@ -327,10 +339,12 @@ def _install(name, recipe):
     dotnet tool (version). No pin: refused."""
     if 'same' in recipe:
         return tool(recipe['same'])
-    pin = pins().get(name)
+    pin = {k: v.get(os.name) if isinstance(v, dict) else v for k, v in (pins().get(name) or {}).items()}   # asset / sha256 may be {nt, posix}
     if not pin or not pin.get('version') or (recipe.get('asset') and not (pin.get('asset') and pin.get('sha256'))):
         raise ToolMissing(f'{name}: no pin in reverse.pins (version' + (', asset, sha256' if recipe.get('asset') else '') +
                           '): add one to kit.local.json; nothing downloaded')
+    if recipe.get('asset') and not re.search(recipe['asset'], pin['asset']):
+        raise ToolMissing(f'{name}: pinned asset {pin["asset"]} is not this OS\'s ({recipe["asset"]}): pin asset.{os.name} + sha256.{os.name}; nothing downloaded')
     os.makedirs(TOOLS_DIR, exist_ok=True)
     print(f'reversy: installing {name} {pin["version"]} into {TOOLS_DIR} (first need)', file=sys.stderr)
     if 'npm' in recipe:
@@ -374,11 +388,12 @@ def _install(name, recipe):
         if recipe.get('root'):   # the zip holds one top folder (ghidra_<v>_PUBLIC): move it up
             tops = os.listdir(tmp)
             for t in tops:
+                shutil.rmtree(osp.join(TOOLS_DIR, t), ignore_errors=True)   # an existing folder would nest the move inside it
                 shutil.move(osp.join(tmp, t), osp.join(TOOLS_DIR, t))
-            shutil.rmtree(tmp, ignore_errors=True)
             into = osp.join(TOOLS_DIR, tops[0]) if tops else into
         else:
             os.replace(tmp, into) if not osp.exists(into) else shutil.copytree(tmp, into, dirs_exist_ok=True)
+        shutil.rmtree(tmp, ignore_errors=True)
     elif file.endswith('.tar.gz'):
         import tarfile
         with tarfile.open(file) as tf:

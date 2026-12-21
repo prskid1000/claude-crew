@@ -116,6 +116,8 @@ def test_crew_tool_allowlists(tmp_path, mods, role_kit, monkeypatch):
     fl = pt.mcp_failed(lambda: ml)   # a server that fails to connect is named; connected ones and no CLI output: no line
     assert 'plugin:dev-mcp:devtools failed to connect' in fl and ' db' not in fl
     assert pt.mcp_failed(lambda: 'db: x - ✔ Connected\n') == '' and pt.mcp_failed(lambda: '') == ''
+    assert pt.cmd_tools(['--days']) == 2 and pt.cmd_tools(['--days', 'x']) == 2   # in-process callers skip check_args: usage, no IndexError
+    assert kt.plugin('docs').cmd_doc(['render', 'merge-commit', '--to', 'file']) == 2   # nothing to send without --out: refused, not exit 0
 
 
 def _par(kit, man, mods):
@@ -396,6 +398,12 @@ def test_config_tracker_type_names_a_vendor(tmp_path, mods, monkeypatch):
         pt.config_rules(pt.KIT_DIR, {'tracker': {'type': tt, 'repo': 'o/n'}, 'gitHostType': 'gitlab', 'orgTerms': ['x']})
         bad[tt] = [r[3] for r in rows if r[2] == 'kit.local.json tracker.type']
     assert not bad['clickup'] and not bad['github'] and 'clickup' in bad['nosuch'][0]
+    monkeypatch.delenv('KIT_REPORT_TYPE', raising=False)
+    monkeypatch.setattr(pt.shutil, 'which', lambda x, *a: f'/bin/{x}')   # gws on PATH: reports stay markdown, as conf().report_type
+    for rep, asks in ((None, False), ('gdocs', True)):
+        rows[:] = []
+        pt.config_rules(pt.KIT_DIR, {'tracker': {'type': 'clickup'}, 'gitHostType': 'gitlab', 'orgTerms': ['x'], **({'reports': {'type': rep}} if rep else {})})
+        assert any(r[2] == 'kit.local.json driveParent' for r in rows) == asks
 
 
 def test_org_repo_names_are_org_terms(mods):

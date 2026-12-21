@@ -1,8 +1,8 @@
 """firmware: images and blobs: signature scan, entropy map, UEFI (UEFIExtract report, ifrextractor); binwalk / unblob need WSL.
 Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py firmware <image> [--wsl]  (then find <regex>)
-Limits: 128 MiB read, 256 MiB written, 10k files. --wsl: also runs binwalk (inspect) through WSL when it is installed there.
+Limits: 128 MiB read. --wsl: also runs binwalk (inspect) through WSL when it is installed there.
 Exit codes: as reversy.py.
-Sections: L13-16 args · L18-43 scan · L45-123 run
+Sections: L13-16 args · L18-43 scan · L45-126 run
 """
 import os
 import os.path as osp
@@ -21,7 +21,7 @@ SIGS = [('UEFI firmware volume', b'_FVH', 40), ('Intel flash descriptor', b'\x5a
         ('cramfs', b'\x45\x3d\xcd\x28', 0), ('uImage', b'\x27\x05\x19\x56', 0), ('ELF', b'\x7fELF', 0), ('cpio', b'070701', 0),
         ('UBI', b'UBI#', 0), ('Android boot', b'ANDROID!', 0), ('device tree', b'\xd0\x0d\xfe\xed', 0), ('JFFS2', b'\x85\x19', 0),
         ('7z', b"7z\xbc\xaf'\x1c", 0), ('bzip2', b'BZh91AY', 0), ('lzma', b'\x5d\x00\x00\x80\x00', 0), ('U-Boot', b'U-Boot ', 0)]
-READ_CAP, OUT_CAP, FILE_CAP = 128 << 20, 256 << 20, 10000
+READ_CAP = 128 << 20
 
 def scan(b):
     hits = []
@@ -67,7 +67,9 @@ def run(a, out):
         recs += uefi(subj, cache, out, lims)
     if a.wsl:
         wsl = shutil.which('wsl')
-        code, txt, _ = lib.run([wsl, '-e', 'binwalk', '--quiet', subj['path'].replace('\\', '/')], timeout=300) if wsl else (127, 'no wsl', False)   # param-ok: hang bound
+        code, txt, _ = lib.run([wsl, '-e', 'wslpath', '-u', subj['path'].replace('\\', '/')], timeout=60) if wsl else (127, 'no wsl', False)   # param-ok: hang bound; D:/x -> /mnt/d/x
+        if code == 0:
+            code, txt, _ = lib.run([wsl, '-e', 'binwalk', '--quiet', txt.strip()], timeout=300)   # param-ok: hang bound
         out.add(f'binwalk (WSL) exit {code}')
         out.untrusted('binwalk', txt[:3000], 3000)
     else:
@@ -104,10 +106,11 @@ def uefi(subj, cache, out, lims):
     except lib.ToolMissing as e:
         lims.append(str(e))
     try:
-        ifr = lib.tool('ifrextractor')
-        before = set(os.listdir(work))
-        lib.run([ifr, img, 'verbose'], timeout=600, cwd=work)   # param-ok: hang bound
-        made = sorted(set(os.listdir(work)) - before)
+        ifr_files = lambda: sorted(n for n in os.listdir(work) if '.ifr' in n.lower())   # <image>.<n>.<m>.<lang>.uefi.ifr.txt
+        made = ifr_files()
+        if not made:   # a second run reuses them
+            lib.run([lib.tool('ifrextractor'), img, 'verbose'], timeout=600, cwd=work)   # param-ok: hang bound
+            made = ifr_files()
         if made:
             out.add(f'ifrextractor: {len(made)} files in {work}: ' + ', '.join(made[:8]))
             recs += [{'kind': 'ifr', 'verb': 'firmware', 'name': m, 'file': osp.join(work, m)} for m in made]

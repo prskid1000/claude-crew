@@ -13,7 +13,7 @@ Verbs: binary <exe|dll|so|elf|raw> [--quick] [--timeout s]   PE/ELF facts, Go / 
 Inputs: lib.py header (REVERSY_TOOLS, REVERSY_OFFLINE). Outputs: a summary <= 2k tokens; full text + evidence.jsonl in
   <runtime>/work/agents/<agent>/reversy/<sha16>/; the index and engine caches in <runtime>/cache/reversy/<sha16>/.
 Exit codes: 0 ok · 1 problem (target unreadable, engine failed) · 2 usage error.
-Sections: L18-31 imports · L33-75 find · L77-116 show · L118-131 tools · L133-193 main
+Sections: L18-31 imports · L33-77 find · L79-120 show · L122-135 tools · L137-201 main
 """
 # ---- imports: one module per verb
 import argparse
@@ -32,7 +32,9 @@ VERBS = {'binary': binary, 'managed': managed, 'android': android, 'web': web, '
 
 # ---- find: regex over the index records of one target
 def find(a, out):
-    subj = target_subject(a)
+    subj = target_subject(a, out)
+    if not subj:
+        return 2
     recs = lib.read_index(subj['sha256'])
     if not recs:
         out.add(f'reversy find: no index for {subj["name"]}: run its verb first (binary / managed / android / web)')
@@ -76,7 +78,9 @@ def line_of(r, rx=None):
 
 # ---- show: one record in full (callers, callees, strings, code), capped at 3k tokens
 def show(a, out):
-    subj = target_subject(a)
+    subj = target_subject(a, out)
+    if not subj:
+        return 2
     recs = lib.read_index(subj['sha256'])
     key = a.name.lower()
     rec = None
@@ -105,14 +109,14 @@ def show(a, out):
     mod = VERBS.get(rec.get('verb')) or binary
     return mod.show(rec, subj, a, out)
 
-def target_subject(a):
+def target_subject(a, out):
     if a.target:   # becomes the last target: later calls and the full-text file follow it
         subj = lib.subject(a.target)
         lib.set_last(subj, a.verb)
         return subj
     last = lib.get_last()
     if not last:
-        raise SystemExit('reversy: no target yet: name one with --target <file>, or run a verb on it first')
+        out.add('reversy: no target yet: name one with --target <file>, or run a verb on it first')
     return last
 
 # ---- tools: what is found where (install one on demand)
@@ -126,7 +130,7 @@ def tools(a, out):
             out.add(f'  {name:13} {lib.tool(name, install=False)}')
         except lib.ToolMissing:
             pat = lib.TOOLS[name][2]
-            old = pat and lib.TOOLS[name][3].get('adopt', True) and osp.isdir(lib.LEGACY_DIR) and lib._glob_one(pat, lib.LEGACY_DIR)
+            old = pat and (lib.TOOLS[name][3] or {}).get('adopt', True) and osp.isdir(lib.LEGACY_DIR) and lib._glob_one(pat, lib.LEGACY_DIR)
             out.add(f'  {name:13} ' + (f'- (in {lib.LEGACY_DIR}: copied on first need)' if old else '-'))
     return 0
 
@@ -174,13 +178,17 @@ def main(argv):
     except lib.ToolMissing as e:
         out.add(f'reversy {a.verb}: {e}')
         code = 1
+    except re.error as e:   # a bad user pattern (android device packages "("): usage
+        out.add(f'reversy {a.verb}: bad regex: {e}')
+        code = 2
     except (OSError, ValueError, KeyError, IndexError, TypeError, struct.error, zipfile.BadZipFile, sqlite3.Error, RuntimeError,
             NotImplementedError, RecursionError) as e:   # a malformed target: exit 1 with the reason, never a traceback
         out.add(f'reversy {a.verb}: target unreadable or malformed: {type(e).__name__}: {str(e)[:300]}')
         code = 1
-    last = lib.get_last()
+    own = live and not (a.verb == 'runtime' and a.op in ('pcap', 'sqlite') and a.path and osp.exists(a.path))   # no subject of its own: never the previous target's folder
+    last = None if own else lib.get_last()
     tag = hashlib.sha256(' '.join(argv).encode('utf-8')).hexdigest()[:8]   # one full-text file per distinct call
-    full = osp.join(lib.out_dir(a.agent, last['sha256']), f'{a.verb}-{a.page}-{tag}.txt') if last else None
+    full = osp.join(lib.agent_dir(a.agent, a.verb) if own else lib.out_dir(a.agent, last['sha256']), f'{a.verb}-{a.page}-{tag}.txt') if own or last else None
     text = out.emit(full)
     if code == 0 and not live:
         memo, _ = lib.same_call([x for x in argv if x != '--again'], sha)   # keyed on the index as this run left it

@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23-59 helpers · L61-170 setup · L172-453 config · L455-662 recover · L665-714 release · L716-826 cost · L828-913 scan ·
-  L915-1210 faults · L1212-1331 popups · L1333-1366 characters · L1368-1518 tools · L1520-1615 org layer
+Sections: L23-63 helpers · L65-174 setup · L176-455 config · L457-664 recover · L667-716 release · L718-828 cost · L830-915 scan ·
+  L917-1212 faults · L1214-1333 popups · L1335-1368 characters · L1370-1521 tools · L1523-1618 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -57,6 +57,10 @@ def get(d, dotted):
             return None
         cur = cur[part]
     return cur
+
+def report_type(c):
+    """reports.type as _kit.config conf().report_type resolves it (env, then the merged config, else markdown; gws on PATH is no default)."""
+    return (os.environ.get('KIT_REPORT_TYPE') or get(c, 'reports.type') or 'markdown').lower()
 
 # ---- setup: audit setup, the install checks
 def cmd_setup(kit, fix):
@@ -149,7 +153,7 @@ def cmd_setup(kit, fix):
     # as _kit.host: by name only, no vendor default (unknown: the config step asks for gitHostType)
     hk = get(cfg, 'gitHostType') or next((k for k, rx in (('github', 'github'), ('bitbucket', 'bitbucket'), ('azure', r'dev\.azure|visualstudio'), ('gitea', 'gitea|forgejo|codeberg'), ('gitlab', 'gitlab')) if re.search(rx, str(get(cfg, 'gitHost') or ''))), '')
     host_cli = {'github': 'gh', 'gitlab': 'glab'}.get(hk)   # REST hosts need a token, no CLI
-    for v in {'bitbucket': ['BITBUCKET_TOKEN'], 'azure': ['AZURE_DEVOPS_EXT_PAT'], 'gitea': ['GITEA_TOKEN']}.get(hk, []):
+    for v in [get(cfg, 'gitHostApi.tokenEnv') or d for d in {'bitbucket': ['BITBUCKET_TOKEN'], 'azure': ['AZURE_DEVOPS_EXT_PAT'], 'gitea': ['GITEA_TOKEN']}.get(hk, [])]:   # as _kit.host.rest
         if not os.environ.get(v):
             out('ASK', 'SETUP-AUTH', v, f'environment variable not set (git host {hk})')
     for exe in sorted(set(need + [host_cli] if host_cli else need)):
@@ -165,7 +169,7 @@ def cmd_setup(kit, fix):
     for v in envs.get(tt, []):
         if not os.environ.get(v):
             out('ASK', 'SETUP-AUTH', v, f'environment variable not set (tracker.type {tt})')
-    rt = (os.environ.get('KIT_REPORT_TYPE') or get(cfg, 'reports.type') or ('gdocs' if shutil.which('gws') else 'markdown')).lower()
+    rt = report_type(cfg)
     if rt == 'gdocs' and not shutil.which('gws'):
         out('ASK', 'SETUP-CLI', 'gws', 'reports.type gdocs needs the gws CLI on PATH, logged in')
 
@@ -324,11 +328,9 @@ def _deploy_kinds():
         ks += [k for k in re.findall(r"register\(\s*'deploy-kind',\s*'([\w-]+)'", read(f)) if k not in ks]
     return ks
 def deploy_kind(d):
-    """Infer deploy kind from deploys[] item fields."""
-    if d.get('kind'):
-        return str(d['kind'])
-    # registry: deploy kinds: pokey/lib/deployed.py (kind deploy-kind)
-    return next((k for k in ('laneApk', 'ssh', 'tag', 'probe', 'manual', 'awsStack', 'command') if d.get(k)), 'ci-job' if d.get('branch') else '')
+    """A deploys[] row's kind: pokey/lib/deployed.py's one resolver (`ssh: {}` is ssh)."""
+    from pokey.lib.deployed import deploy_kind as kind_of
+    return kind_of(d)
 
 def config_rules(kit, c):
     """Values a feature in use needs and no default can supply: ASK the lead (key paths only, never values)."""
@@ -344,7 +346,7 @@ def config_rules(kit, c):
         out('ACT', 'CONFIG-VALUE', 'kit.local.json tracker.type', 'not one of ' + ' / '.join(tn))
     if tt in ('github', 'gitlab') and not get(c, 'tracker.repo'):
         out('ASK', 'CONFIG-NEED', 'kit.local.json tracker.repo', f'tracker.type {tt} needs owner/name or group/project')
-    rt = (os.environ.get('KIT_REPORT_TYPE') or get(c, 'reports.type') or ('gdocs' if shutil.which('gws') else 'markdown')).lower()
+    rt = report_type(c)
     if rt == 'gdocs' and not c.get('driveParent'):
         out('ASK', 'CONFIG-NEED', 'kit.local.json driveParent', 'reports.type gdocs needs the Drive folder id for guides and evidence')
     if not c.get('orgTerms'):
@@ -643,7 +645,7 @@ def cmd_recover(kit, fix):
     cl = osp.join(kit, 'kitlib', 'bossy', 'bossy.py')
     rc, o, e = kit_run(cl, 'cleanup', *(['-Quiet'] if fix else ['-DryRun']), timeout=kit_param('audit.cleanupTimeoutSec'), param='audit.cleanupTimeoutSec')   # without the verb: usage, exit 2
     if rc == 124:
-        out('WARN', 'RECOVER-CLEANUP', 'bossy.py cleanup', 'did not finish within 5 min (git host lookups for many branches?): run it by hand with -DryRun')
+        out('WARN', 'RECOVER-CLEANUP', 'bossy.py cleanup', f'did not finish within {kit_param("audit.cleanupTimeoutSec")} s (git host lookups for many branches?): run it by hand with -DryRun')
     elif rc != 0:
         out('ACT', 'RECOVER-CLEANUP', 'bossy.py cleanup', f'exit {rc}: {(e or o)[:200]}')
     elif o and not fix:
@@ -998,7 +1000,7 @@ FAULT_CLASSES = [
     ('py-exception', r'^Traceback|^[\w.]+(Error|Exception): ', None, '', ''),
     ('ps-quote', r'.', r"\bpwsh\b[^\n]*-Command\s+'[^']*[^']''[^']", FAULT_GUARD + "'' inside a single-quoted Bash word (PowerShell's escaped quote) vanishes in Bash: denied, the message names '\\'' or a .ps1", '2026-12-02'),   # last: any more specific class wins; ref-ok: classifies agents' past shell faults
 ]
-FAULT_KNOWN = re.compile('|'.join(c[1] for c in FAULT_CLASSES[2:6]))   # error text that marks a fault even under exit 0 (a pipe hides it)
+FAULT_KNOWN = re.compile('|'.join(c[1] for c in FAULT_CLASSES if c[0] in ('py-shim-quote', 'msys-path', 'java-escape', 'wrapper-path')))   # error text that marks a fault even under exit 0 (a pipe hides it)
 FAULT_PYMOD = re.compile(r'(?m)^ModuleNotFoundError: ')   # python x.py | tail: exit 0, counted for a python run with no || fallback
 FAULT_READ = re.compile(r'^\s*(cd\s+\S+\s*(&&|;)\s*)?(cat|grep|rg|sed|awk|head|tail|less|git\s+(-C\s+\S+\s+)?(show|diff|log|grep)|Get-Content|Select-String)\b|.*\blearn\b[^|;&\n]*\s-(Show|Stats)\b(?!.*(;|&&))|.*\bnote\s+(inject|find|list|show|why)\b(?!.*(;|&&))')   # signals and notes quote fault text
 FAULT_SECRET = re.compile(r'(?i)(-{1,2}(?:passw\w*|token|secret|api-?key|pwd)[\s=]+|\bmysql\w*\b[^|;&\n]*?\s-p(?=\S)|\s-u\s+[^\s:]+:|//[^/\s:@]+:)[^\s\'"]+')
@@ -1410,23 +1412,19 @@ def tools_filter(mode, path):
         sys.stdout.buffer.write(data)
     return 0
 
-def git_quiet(*args):
-    import subprocess
-    return subprocess.run(['git', '-C', KIT_DIR, *args], capture_output=True, text=True, timeout=kit_param('flow.gitTimeoutSec'))
-
 def tools_deploy():
     """Installed kit: the filter in .git/config, grants rendered (status stays clean), MCP coverage line."""
     if not tools_live(KIT_DIR) or not osp.exists(osp.join(KIT_DIR, '.git')):
         return
-    py = Path(sys.executable).as_posix()
+    py, gt = Path(sys.executable).as_posix(), kit_param('flow.gitTimeoutSec')
     for verb in ('clean', 'smudge'):
         want = (f'k=kitlib/bossy/kitbag.py; [ -f "$k" ] || k="{Path(__file__).resolve().parent.as_posix()}/kitbag.py"; '   # the checkout's own code (the live clone's lags a train tree's manifest); none: the absolute one
                 f'"{py}" -X utf8 "$k" tools --filter {verb} --file %f')
-        if git_quiet('config', '--local', f'filter.{FILTER}.{verb}').stdout.strip() != want:
-            git_quiet('config', '--local', f'filter.{FILTER}.{verb}', want)
+        if git(KIT_DIR, 'config', '--local', f'filter.{FILTER}.{verb}', timeout=gt)[1] != want:
+            git(KIT_DIR, 'config', '--local', f'filter.{FILTER}.{verb}', want, timeout=gt)
     for p in write_tools(KIT_DIR):   # a re-add refreshes the stat cache (update-index --refresh keeps the file M); same blob only
-        if git_quiet('diff', '--quiet', '--', p).returncode == 0:
-            git_quiet('add', '--', p)
+        if git(KIT_DIR, 'diff', '--quiet', '--', p, timeout=gt)[0] == 0:
+            git(KIT_DIR, 'add', '--', p, timeout=gt)
     if (line := mcp_line()):
         print(line)
 
@@ -1498,9 +1496,14 @@ def cmd_tools(a):
         if (line := mcp_failed()):
             print(line)
         return 0
+    flags, _ = parse_opts(a, ('--filter', '--file', '--days'))
     if '--filter' in a:
-        return tools_filter(a[a.index('--filter') + 1], a[a.index('--file') + 1] if '--file' in a else '')
-    days = int(a[a.index('--days') + 1]) if '--days' in a else 14
+        return tools_filter(str(flags.get('--filter')), str(flags.get('--file') or ''))
+    days = flags.get('--days')
+    if days is True or (days is not None and not str(days).isdigit()):
+        print('usage: kitbag.py tools [--days <n>] [--json] | --write | --deploy', file=sys.stderr)
+        return 2
+    days = int(days or 14)
     use, rows = tool_use(days), []
     for r in manifest(KIT_DIR).get('agents') or {}:
         allow = (role_tools(r, KIT_DIR, True) or '').split(', ')

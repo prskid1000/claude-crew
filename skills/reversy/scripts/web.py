@@ -1,10 +1,10 @@
 """web: JS bundles, source maps, Electron (asar, IPC, fuses), wasm, HAR / SAZ: read from literals and the AST, never executed.
 Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py web <file|folder> [--source <dir>]  (then find / show <module|source>)
 Engines: @babel/parser with error recovery (node, installed into the tools folder on first need; regex fallback), our asar
-  reader, wasm-objdump when present. --source: score local source files against the source map (digest 100 · path 70 ·
+  reader, our wasm name reader (show: wasm2wat). --source: score local source files against the source map (digest 100 · path 70 ·
   exact name 60 · suffix 40 · basename 20; under 20 dropped). Exit codes: as reversy.py.
-Sections: L20-25 args · L27-112 ast · L114-174 collect · L176-245 sourcemaps · L247-271 electron · L273-348 wasm-har ·
-  L350-413 run · L415-434 show
+Sections: L20-25 args · L27-112 ast · L114-174 collect · L176-247 sourcemaps · L249-273 electron · L275-350 wasm-har ·
+  L352-415 run · L417-438 show
 """
 import base64
 import hashlib
@@ -55,17 +55,17 @@ for (const f of JSON.parse(fs.readFileSync(listFile, 'utf8'))) {
         const c = nm(n.callee), a0 = n.arguments[0]
         if (/\.push$/.test(c) && /(webpack|rspack)Chunk/i.test(c) && a0 && a0.type === 'ArrayExpression' && a0.elements[1] && a0.elements[1].type === 'ObjectExpression') {
           r.bundler.push(/rspack/i.test(c) ? 'rspack' : 'webpack')
-          for (const p of a0.elements[1].properties) r.modules.push({ id: String(key(p)), line: p.loc.start.line, fp: fp(p.value || p) })
+          for (const p of a0.elements[1].properties) r.modules.push({ id: String(key(p)), line: p.loc.start.line, at: p.start, fp: fp(p.value || p) })
         } else if ((c === '__commonJS' || c === '__esm') && a0 && a0.type === 'ObjectExpression') {
           r.bundler.push('esbuild')
-          for (const p of a0.properties) r.modules.push({ id: String(key(p)), line: p.loc.start.line, fp: fp(p.value || p) })
+          for (const p of a0.properties) r.modules.push({ id: String(key(p)), line: p.loc.start.line, at: p.start, fp: fp(p.value || p) })
         } else if (c === '__vite__mapDeps') r.bundler.push('vite')
         const m = /(?:^|\.)(ipcRenderer|ipcMain)\.(\w+)$/.exec(c)
-        if (m && IPC.has(m[2]) && a0 && a0.type === 'StringLiteral') r.ipc.push({ side: m[1] === 'ipcMain' ? 'main' : 'renderer', method: m[2], channel: a0.value, line: n.loc.start.line })
+        if (m && IPC.has(m[2]) && a0 && a0.type === 'StringLiteral') r.ipc.push({ side: m[1] === 'ipcMain' ? 'main' : 'renderer', method: m[2], channel: a0.value, line: n.loc.start.line, at: n.start })
       }
       if (n.type === 'VariableDeclarator' && n.id.name === '__webpack_modules__' && n.init && n.init.type === 'ObjectExpression') {
         r.bundler.push('webpack')
-        for (const p of n.init.properties) r.modules.push({ id: String(key(p)), line: p.loc.start.line, fp: fp(p.value || p) })
+        for (const p of n.init.properties) r.modules.push({ id: String(key(p)), line: p.loc.start.line, at: p.start, fp: fp(p.value || p) })
       }
       if (n.type === 'AssignmentExpression' && n.left.type === 'MemberExpression' && (n.left.property.name === 'f' || n.left.property.name === 'viteFileDeps') && n.right.type === 'ArrayExpression')
         r.viteDeps.push(...n.right.elements.filter(e => e && e.type === 'StringLiteral').map(e => e.value))
@@ -231,11 +231,13 @@ def score(rows, src_dir):
     for where, s, got in rows:
         norm = re.sub(r'^[a-z-]+://[^/]*/?', '', s or '').lstrip('./')
         best = (0, None)
+        gd = lib.sha256_file(got) if got else None   # once per row; each local file once per call
         for rel, p in local.items():
             sc = 0
-            if got:
-                dg = digests.setdefault(p, hashlib.sha256(open(p, 'rb').read()).hexdigest())
-                sc = 100 if dg == hashlib.sha256(open(got, 'rb').read()).hexdigest() else 0
+            if gd:
+                if p not in digests:
+                    digests[p] = lib.sha256_file(p)
+                sc = 100 if digests[p] == gd else 0
             sc = sc or (70 if rel == norm else 60 if rel.lower() == norm.lower() else 40 if norm.endswith(rel) or rel.endswith(norm)
                         else 20 if osp.basename(rel) == osp.basename(norm) else 0)
             if sc > best[0]:
@@ -361,7 +363,7 @@ def run(a, out):
         for x in r['bundler']:
             bund[x] = bund.get(x, 0) + 1
         for m in r['modules']:
-            recs.append({'kind': 'module', 'verb': 'web', 'name': m['id'], 'file': r['file'], 'addr': f'line {m["line"]}', 'value': m['fp']})
+            recs.append({'kind': 'module', 'verb': 'web', 'name': m['id'], 'file': r['file'], 'addr': f'line {m["line"]}', 'value': m['fp'], 'at': m.get('at')})
         nmod += len(r['modules'])
         calls += [{**c, 'file': r['file']} for c in r['ipc']]
         vite += r['viteDeps']
@@ -377,7 +379,7 @@ def run(a, out):
         out.untrusted('IPC channels (status: renderer -> main)', '\n'.join(
             f'{ch}: {st}: {", ".join(c["method"] for c in r)} -> {", ".join(c["method"] for c in m)} ({osp.basename((r or m)[0]["file"])}:{(r or m)[0]["line"]})'
             for ch, (st, r, m) in list(pairs.items())[:40]), 2500)
-        recs += [{'kind': 'ipc', 'verb': 'web', 'name': ch, 'value': st, 'file': (r or m)[0]['file'], 'addr': f'line {(r or m)[0]["line"]}'}
+        recs += [{'kind': 'ipc', 'verb': 'web', 'name': ch, 'value': st, 'file': (r or m)[0]['file'], 'addr': f'line {(r or m)[0]["line"]}', 'at': (r or m)[0].get('at')}
                  for ch, (st, r, m) in pairs.items()]
     for e in exes[:5]:
         fz = fuses(e)
@@ -393,12 +395,12 @@ def run(a, out):
             sc = score(rec, a.source)
             out.add(f'source match vs {a.source}: {len(sc)} of {len(rec)} sources score >= 20 · ' +
                     ', '.join(f'{s} -> {l} {p}' for s, l, p in sorted(sc, key=lambda x: -x[2])[:12]))
-    for w in [o for o in others if o.endswith('.wasm')] + ([a.path] if a.path.endswith('.wasm') else []):
+    for w in [o for o in others if o.endswith('.wasm')]:   # collect lists a .wasm / .har target itself
         names = wasm_names(w)
         if names:
             out.add(f'wasm {osp.basename(w)}: {len(names[0])} imports · {len(names[1])} exports: ' + ', '.join(names[1][:15]))
             recs += [{'kind': 'wasm', 'verb': 'web', 'name': n, 'file': w} for n in names[0] + names[1]]
-    for h in [o for o in others if o.endswith(('.har', '.saz'))] + ([a.path] if a.path.endswith(('.har', '.saz')) else []):
+    for h in [o for o in others if o.endswith(('.har', '.saz'))]:
         hr = har_rows(h)
         hosts = sorted({re.sub(r'^\w+ (https?://[^/ ]+).*', r'\1', r) for r in hr})
         out.add(f'{osp.basename(h)}: {len(hr)} requests · {len(hosts)} hosts')
@@ -427,8 +429,10 @@ def show(rec, subj, a, out):
     if rec['kind'] in ('module', 'ipc') and rec.get('addr', '').startswith('line '):
         ln = int(rec['addr'][5:])
         lines = text.split('\n')
-        if len(lines) > 3:   # a pretty bundle: the module's lines; a one-line bundle: the slice around it
+        if len(lines) > 3:   # a pretty bundle: the module's lines; a one-line bundle: the slice from its start offset
             text = '\n'.join(lines[max(0, ln - 1):ln + 120])
+        elif isinstance(rec.get('at'), int):
+            text = text[rec['at']:rec['at'] + 12000]
     out.add(f'{rec["kind"]} {rec["name"]} {f} {rec.get("addr", "")} fp {rec.get("value", "")}')
     out.untrusted(f'{rec["kind"]} text', text, 10000)
     return 0
