@@ -46,7 +46,7 @@ def test_lane_up_needs_a_udid_and_turn_minutes_default(kit_env, monkeypatch, tmp
     _ios(monkeypatch, tmp_path, True)
     monkeypatch.setattr(config, 'simctl', lambda *a, **k: SimpleNamespace(out='iPhone 15 (U-1) (Booted)'))
     assert config.lane_up({'name': 'L1', 'udid': 'U-1'}) and not config.lane_up({'name': 'L2', 'udid': ''})   # '' is in every string
-    for v, want in (('', 30), ('x', 30), ('1', 1), ('2.0', 2)):
+    for v, want in (('', 30), ('x', 30), ('inf', 30), ('-5', 1), ('1', 1), ('2.0', 2)):
         monkeypatch.setenv('KIT_SWARM_TURN_MIN', v)
         assert up._turn_minutes() == want, v
 

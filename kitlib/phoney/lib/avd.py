@@ -1,6 +1,6 @@
 """phoney avd: list, create, and reset Android emulator AVDs from the lane template.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-68 helpers · L71-151 avd"""
+Sections: L18-68 helpers · L71-156 avd"""
 import os, re, shutil
 import os.path as osp
 from typing import Literal
@@ -144,8 +144,13 @@ def avd(action: Literal['list', 'create', 'reset'], *, lanes: list = None, level
             lf = osp.join(leases, f'{n}.json')
             with phone_mutex():   # any lease on a reset phone is void; acquire and release hold the same mutex
                 held = read_json(lf)
-                _rm(lf)
-            if isinstance(held, dict) and held:
+                nh = str(held.get('agent') or '') if isinstance(held, dict) else ''
+                kept = nh and nh not in (h, 'manual') and not force   # leased while the reset ran
+                if not kept:
+                    _rm(lf)
+            if kept:
+                warn(f'{n} was leased by {nh} during the reset - lease kept')
+            elif isinstance(held, dict) and held:
                 write_lease_log('release', 'lane', n, held, f'avd reset -Level {level}')
             if not no_boot:
                 say(*swarm_lines(swarm('up', '-Lanes', n, '-Mode', 'None', '-ColdBoot'))[-2:])

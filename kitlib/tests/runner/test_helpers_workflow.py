@@ -42,6 +42,7 @@ def test_prepstep_full_run_line_starts_the_run():   # the step returns run.json'
         assert job(ids)['tasks'] == ['T-1', 'T-2'] and '0' not in job(ids)
     rel = run_workflow('testy.js', {**ARGS, 'kitDir': '.claude'}, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': run_line([ITEM])}})
     assert 'error' not in rel and ' .claude/kitlib/pokey/pokey.py prepare' in rel['calls'][1]['prompt'], rel   # a relative kitDir runs, as buildy and learny
+    assert all('relative to the workspace root' in c['prompt'] for c in rel['calls'][:2]) and 'relative to' not in out['calls'][0]['prompt'], rel
 
 
 def test_prepstep_cut_run_line_reloads_run_json():

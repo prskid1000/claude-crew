@@ -20,8 +20,8 @@ from .config import PHONE_GB, avd_elsewhere, emu_procs, lane_avd, lane_cap, lane
 def _turn_minutes():
     """KIT_SWARM_TURN_MIN (phone.py's RAM queue sets 1), else 30; empty or not a number: 30."""
     try:
-        return int(float(os.environ.get('KIT_SWARM_TURN_MIN') or 30))
-    except ValueError:
+        return max(1, int(float(os.environ.get('KIT_SWARM_TURN_MIN') or 30)))
+    except (ValueError, OverflowError):
         return 30
 
 
