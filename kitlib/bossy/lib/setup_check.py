@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-264 machine+presets · L267-495 check · L498-760 services · L763-957 template · L960-1058 backup"""
+Sections: L17-264 machine+presets · L267-500 check · L503-765 services · L768-962 template · L965-1063 backup"""
 import datetime, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -362,6 +362,11 @@ def setup_items(layer=(), quick=False):
         if ok and _get(c, 'verify') and not quick and proc.run_probe(c['verify'], 30, key=f"setup.checks[{_get(c, 'name') or _get(c, 'what')}].verify").code != 0:
             st = 'WARN' if _get(c, 'optional') else 'MISSING'
         add(n, f"L{n}.{_get(c, 'name') or _get(c, 'what')}", st, _s(_get(c, 'what') or _get(c, 'name')), _get(c, 'fix'))
+    if on(2) and not quick and _s(_get(cfg, 'tracker', 'type')) not in ('', 'none', 'command'):   # a board column of no kit role is skipped by every move
+        from crafty.lib import task_items as ti
+        um = [f"{m['scope']}: {', '.join(m['unmapped'])}" for m in (ti.scope_roles(sc, refresh=True) or {} for sc in ti.tracked_scopes()) if m.get('unmapped')]
+        add(2, 'L2.trackerStatuses', 'MISSING' if um else 'PASS', f"tracked list statuses map to kit roles{': UNMAPPED ' + '; '.join(um) if um else ''}",
+            'crafty.py tracker roles, then tracker.statuses.<role> (org layer) or tracker.statusMap.<list>.<role>')
     # L3 Claude Code wiring
     if on(3):
         add(3, 'L3.hooks', pf(_git1(kit, 'config', 'core.hooksPath') == '.githooks'), 'git hooks (core.hooksPath .githooks)', 'python -X utf8 kitlib/bossy/bossy.py setup')

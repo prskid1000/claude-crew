@@ -39,6 +39,15 @@ def test_tracker_pure_and_local_flow(tr, capsys, monkeypatch):
     assert T.status_key('') == '' and T.one_line('a\n\n b ') == T.one_line('a b')
     T._ST['statuses'] = {'inTest': ['in test'], 'review': ['inReview', 'for review']}   # the temp kit has no vocab.json
     assert [T.status_key(x) for x in ('in-test', 'inReview', 'for review', 'Nope')] == ['inTest', 'review', 'review', 'Nope']   # a role's name -> the role
+    from crafty.lib import task_items as ti   # a live name of no role: its open / closed type maps it, custom stays unmapped
+    T._ST['statuses'] = {'open': ['to do'], 'promoted': ['promoted'], 'inTest': ['in test'], 'closed': ['closed'], 'onHold': ['blocked']}
+    m = ti.to_scope_roles('L9', [{'name': n, 'type': y} for n, y in (('To Do', 'open'), ('refined', 'open'), ('shipped', 'closed'), ('odd', 'custom'), ('blocked', 'custom'), ('promoted', 'custom'))])
+    assert m['roles'].get('open') == ['To Do', 'refined'] and m['roles']['closed'] == ['shipped'] and m['roles']['onHold'] == ['blocked'] and m['unmapped'] == ['odd']
+    assert ti.missing_roles(m) == ['inTest'] and ti.unmapped_status('odd', 'L9').startswith('UNMAPPED STATUS odd (list L9)')
+    # parent follows its subtasks: a held subtask holds it; a held parent moves only to inTest, once every open subtask is in test
+    assert ti.parent_status_target('onHold', ['inTest', 'closed']) == 'inTest' and ti.parent_status_target('onHold', ['inTest', 'promoted']) == ''
+    assert ti.parent_status_target('promoted', ['inTest', 'onHold']) == '' and ti.parent_status_target('promoted', ['inTest']) == 'inTest'
+    T._ST['statuses'] = {'inTest': ['in test'], 'review': ['inReview', 'for review']}
     assert T.priority_('1') == T.priority_('1') and T.tr_prio('2') == 'high' and T.tr_short('x' * 200).endswith('...')
     page = 'API error (HTTP 400): <!DOCTYPE HTML><html><head><style>p{x}</style><title>400 Bad Request</title></head><body><h1>Request Header Too Large</h1></body></html>'
     assert T.tr_short(page) == 'API error (HTTP 400): 400 Bad Request Request Header Too Large'   # an HTML error page: its text

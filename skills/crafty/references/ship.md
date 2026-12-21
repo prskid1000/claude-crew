@@ -25,7 +25,8 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
   fixes).
 - **Tracker:** only `crafty.py tracker`: `inProgress` -> `review` (MR and `process.docs` posted) -> `promoted` (`track`,
   all merged; `steps.policy.gates.promote`) -> `inTest` (coordinator, after deploy). Never set `inTest`, `closed`, a parent's
-  (= least open child) or a step back (new code round: `-Back`); failedReview, failedTesting -> inProgress; the script
+  (= least open child) or a step back (new code round: `-Back`); failedReview, failedTesting -> inProgress; `onHold`
+  is never set: a held task moves only to inTest, once every MR and open subtask is live (`deploy intest` HELD); the script
   refuses other moves (configuration.md `tracker`).
 - **Publish once per key:** docs, evidence: `devtools.py doc|evidence --key <task|run>:<kind>` (dated section per round);
   comments: `tracker comment -Kind <kind>` (edits the last kit one; decisions: `decide` only); `mr` edits the open MR.

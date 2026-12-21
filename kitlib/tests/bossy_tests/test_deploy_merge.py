@@ -676,6 +676,20 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     o = capsys.readouterr().out
     assert ('S1', 'inTest', '') in sets and 'S2' not in o and "LIVE  O1  status 'Open', every MR live on stage, not promoted" in o
     assert 'LIVE  O2' not in o and 'LIVE  P2' not in o and "SKIP  P2  status 'in progress'" in o
+    # a held parent: HELD while an open subtask lags, never moved on its own; to inTest once every open subtask is in test
+    st.update({'H1': 'blocked', 'S3': 'for test', 'S4': 'promoted'})
+    subs['H1'] = [{'id': 'S3', 'status': 'for test'}, {'id': 'S4', 'status': 'promoted'}]
+    deploys.mark_in_test(apply=True, task=['H1'])
+    assert "HELD  H1  status 'blocked': open subtask(s) not in test: S4 'promoted'" in capsys.readouterr().out and ('H1', 'inTest', '') not in sets
+    subs['H1'][1]['status'] = 'in test'
+    deploys.mark_in_test(apply=True, task=['H1'])
+    assert 'MARKED  H1  in test (2 open subtask(s) in test)' in capsys.readouterr().out and ('H1', 'inTest', '') in sets
+    # the dry run says what -Apply does: a parent that follows a lagging subtask is KEPT, and the summary counts every outcome
+    jsonio.update_tracking(lambda t: t['tasks'].update({'K1': {'task': 'K1', 'mrs': ['w!9'], 'done': True}}))
+    st['K1'], subs['K1'] = 'promoted', [{'id': 'S2', 'status': 'in progress'}]
+    deploys.mark_in_test(task=['K1'])
+    o = capsys.readouterr().out
+    assert 'KEPT  K1  would keep it: not set to inTest: it follows its 1 open subtask(s)' in o and '1 kept (follows its subtasks)' in o and 'MARK  K1' not in o
     # -Env, no -Mrs: the env's recent deploy records name the MRs; a record with none (deploy record without -Mrs) checks every task
     from _kit import log
     log.write_log('deploy-log', 'record', {'target': 'stage', 'mrs': ['w!5']})
@@ -707,7 +721,7 @@ def test_supervise_intest_retries_due_tasks_by_name(kit_env):
     jsonio.update_tracking(lambda t: t['tasks'].update({'T1': {'task': 'T1', 'inTestDue': paths.kit_stamp()}, 'T2': {'task': 'T2'}}))
     task_items.complete_status_write('T2', 'promoted', 'ok', {}, '')   # its promote makes it due (a test run starts no child)
     calls, lines = [], ['WAIT  T1  w!1 not live on: stage | x', "LIVE  O1  status 'Open', every MR live on stage, not promoted", 'ERROR T2  could not set status: 500',
-                        'ERROR T3  tracker view failed: 503']
+                        'ERROR T3  tracker view failed: 503', "HELD  H1  status 'blocked': open subtask(s) not in test: S4 'promoted' | x"]   # on hold: WATCH each round
     sw = SimpleNamespace(within=lambda n: n != 'deploy plan', bounded=lambda s, a: calls.append(a) or (lines if '-Task' in a else []))
     deploys.supervise_flags_deploys(auto_fix=True, sw=sw)   # one job a round: the overdue sweep first; its lines name no due task
     assert calls == [['deploy', 'intest', '-Apply']] and jsonio.read_tracking()['tasks']['T2'].get('inTestDue')
@@ -715,7 +729,9 @@ def test_supervise_intest_retries_due_tasks_by_name(kit_env):
     assert calls[1:] == [['deploy', 'intest', '-Apply', '-Task', 'T1,T2']]
     acts = [r['what'] for r in res if r.get('level') == 'ACT']
     assert acts == ["LIVE NOT IN TEST O1: status 'Open', every MR live on stage, not promoted", 'LIVE NOT IN TEST T2: every MR live, still promoted: could not set status: 500']
-    assert any(r['what'] == 'STATUS T3: tracker view failed: 503' for r in res if r.get('level') == 'WATCH')   # a read error proves nothing live
+    watch = [r['what'] for r in res if r.get('level') == 'WATCH']
+    assert 'STATUS T3: tracker view failed: 503' in watch   # a read error proves nothing live
+    assert any(w.startswith("ON HOLD H1: status 'blocked'") for w in watch)
     tk = jsonio.read_tracking()['tasks']
     assert tk['T1'].get('inTestDue') and tk['T2'].get('inTestDue')   # T1 waits on its deploy; T2's error makes it due again
     deploys.supervise_flags_deploys(auto_fix=True, sw=sw)   # inside both intervals: nothing runs

@@ -28,9 +28,10 @@
   "branchTag": "<default by type: CU- / GH->", "blockLinkType": "Blocks",
   "statuses": {
    "open": ["open", "to do"], "inProgress": "in progress", "review": ["for review", "in review"], "failedReview": ["failed review", "changes requested"],
-   "promoted": "promoted", "inTest": ["in test", "for test"], "failedTesting": ["failed testing", "test failed"], "closed": ["closed", "complete", "done"]
+   "promoted": "promoted", "inTest": ["in test", "for test"], "failedTesting": ["failed testing", "test failed"], "closed": ["closed", "complete", "done"],
+   "onHold": ["on hold", "blocked", "paused"]
   },
-  "statusMap": { "<scope id>": { "inTest": "qa", "failedReview": null, "other": ["blocked"] } },
+  "statusMap": { "<scope id>": { "inTest": "qa", "failedReview": null, "other": ["backlog"] } },
   "_examples": {
    "command": { "type": "command", "commands": { "view": "mytracker show {id} --json", "status": "mytracker move {id} {status}", "comment": "mytracker note {id} {text}" } }
   }

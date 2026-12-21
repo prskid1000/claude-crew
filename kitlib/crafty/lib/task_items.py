@@ -2,8 +2,8 @@
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
 Sections: L20-60 helpers · L63-129 kinds · L132-217 the kit table (dec-60) · L220-417 naming (owner 2026-11-24) ·
-  L420-473 branches · L476-758 tags (kitbag.py naming tags) · L761-946 items · L949-1045 move · L1048-1430 status roles ·
-  L1433-1498 task text · L1501-1517 track lines · L1520-1581 task ids · L1584-1681 order · L1684-1845 files
+  L420-473 branches · L476-758 tags (kitbag.py naming tags) · L761-946 items · L949-1045 move · L1048-1479 status roles ·
+  L1482-1547 task text · L1550-1566 track lines · L1569-1630 task ids · L1633-1730 order · L1733-1894 files
 """
 import contextlib, io, os, os.path as osp, re, sys
 
@@ -1046,10 +1046,10 @@ def task_group(parent, tasks, spec, dry_run=False):
 
 
 # ---- status roles: fixed roles, the transition table, live names per scope (owner, 2026-11-19)
-STATUS_ROLES = ('open', 'inProgress', 'review', 'failedReview', 'promoted', 'inTest', 'failedTesting', 'closed')
+STATUS_ROLES = ('open', 'inProgress', 'review', 'failedReview', 'promoted', 'inTest', 'failedTesting', 'closed', 'onHold')   # onHold: no rank, never set
 STATUS_RANK = {'open': 0, 'inProgress': 1, 'failedReview': 1, 'failedTesting': 1, 'review': 2, 'promoted': 3, 'inTest': 4, 'closed': 5}
 STATUS_EDGES = {'review': ('failedReview', 'inProgress'), 'failedReview': ('inProgress',), 'promoted': ('failedTesting',), 'inTest': ('failedTesting',), 'failedTesting': ('inProgress',)}
-_SCOPES = {'roles': {}, 'all': None, 'set': {}}
+_SCOPES = {'roles': {}, 'all': None, 'set': {}, 'loud': set()}
 
 
 def status_edge(frm, to):
@@ -1119,12 +1119,13 @@ def to_scope_roles(scope, live):
         else:
             names = [x['name'] for w in (status_word(y) for y in want) for x in live if status_word(x.get('name')) == w]
         roles[r] = list(dict.fromkeys(names))
-    for r, ks in (('open', ('open', 'new', 'unstarted')), ('closed', ('closed', 'done', 'completed'))):
-        if live and r not in ov and not roles[r]:
-            roles[r] = [x['name'] for x in live if x.get('type') in ks][:1]
     oth = ov.get('other') if 'other' in ov else vocab().get('statusOther')
     other = [_s(x) for x in (oth if isinstance(oth, list) else [oth]) if _s(x).strip()]
     known = {status_word(x) for v in roles.values() for x in v} | {status_word(x) for x in other}
+    for r, ks in (('open', ('open', 'new', 'unstarted')), ('closed', ('closed', 'done', 'completed'))):   # a name of no role: the tracker's own type
+        if live and r not in ov:
+            roles[r] += [x['name'] for x in live if x.get('type') in ks and status_word(x.get('name')) not in known]
+    known |= {status_word(x) for r in ('open', 'closed') for x in roles[r]}
     return {'scope': scope, 'live': live is not None, 'names': [x.get('name') for x in live or []], 'roles': roles, 'other': other, 'fresh': False,
             'unmapped': [x.get('name') for x in live or [] if status_word(x.get('name')) not in known]}
 
@@ -1138,28 +1139,50 @@ def label_live(labels):
     return out + [{'name': x, 'type': 'custom'} for x in extra if x]
 
 
+def missing_roles(m):
+    """Roles a live scope lacks that dead-end the deploy flow: promoted there, inTest not (deploy intest keeps its tasks)."""
+    r = _d(m).get('roles') or {}
+    return ['inTest'] if _d(m).get('live') and r.get('promoted') and not r.get('inTest') else []
+
+
+def tracked_scopes():
+    """The configured containers: tracker.list, then every trackerLists entry."""
+    from _kit.config import value
+    return list(dict.fromkeys(_s(x) for x in [setting('tracker.list', '')] + list(value('trackerLists', []) or []) if _s(x).strip()))
+
+
 def show_scope_roles(scope):
-    """Show-KitScopeRoles: tracker roles <scope> (read live) -> lines; unmapped names exit 1."""
-    if not scope:
-        print('tracker: usage: tracker roles <scope: list / project / team id, repo>')
+    """Show-KitScopeRoles: tracker roles [<scope>] (read live; none: every tracked list) -> lines; unmapped names exit 1."""
+    scopes = [scope] if scope else tracked_scopes()
+    if not scopes:
+        print('tracker: usage: tracker roles [<scope: list / project / team id, repo>] (none: tracker.list + trackerLists)')
         sys.exit(2)
-    m = scope_roles(scope, refresh=True) or {}
-    lines = [f"scope {m['scope']} ({tracker.TYPE}, {'live names' if m['live'] else 'default names: no live list'}):"]
-    lines += ['  {0:<14} {1}'.format(r, ' / '.join(v) if v else '- (step skipped)') for r, v in m['roles'].items()]
-    o = [x for x in m['names'] if x in m['other']]
-    if o:
-        lines.append('  {0:<14} {1}'.format('other (no role)', ' / '.join(o)))
-    if m['unmapped']:
-        print('\n'.join(lines + [f"UNMAPPED: {', '.join(m['unmapped'])}: kit.local.json tracker.statusMap.{m['scope']}.<role> (or .other)"]))
+    lines, bad = [], 0
+    for sc in scopes:
+        m = scope_roles(sc, refresh=True) or {}
+        lines += [f"scope {m['scope']} ({tracker.TYPE}, {'live names' if m['live'] else 'default names: no live list'}):"]
+        lines += ['  {0:<14} {1}'.format(r, ' / '.join(v) if v else '- (step skipped)') for r, v in m['roles'].items()]
+        o = [x for x in m['names'] if x in m['other']]
+        if o:
+            lines.append('  {0:<14} {1}'.format('other (no role)', ' / '.join(o)))
+        lines += [f"MISSING ROLE {r} in scope {m['scope']}: its promoted tasks never reach {r} (deploy intest keeps them); add the status on the board or tracker.statusMap.{m['scope']}.{r}" for r in missing_roles(m)]
+        if m['unmapped']:
+            bad += 1
+            lines.append(f"UNMAPPED: {', '.join(m['unmapped'])}: kit.local.json tracker.statusMap.{m['scope']}.<role> (or .other)")
+    if bad:
+        print('\n'.join(lines))
         sys.exit(1)
     return lines
 
 
 def scope_watch():
-    """Return one WATCH flag per cached tracker scope with unmapped live status names."""
-    return [{'what': f"tracker scope {m['scope']}: status(es) {', '.join(repr(x) for x in m['unmapped'])} map to no role",
+    """Return one WATCH flag per cached tracker scope with unmapped live status names (UNMAPPED STATUS) or a dead-end role (MISSING ROLE)."""
+    return [{'what': f"UNMAPPED STATUS tracker scope {m['scope']}: status(es) {', '.join(repr(x) for x in m['unmapped'])} map to no role",
              'action': f"kit.local.json tracker.statusMap.{m['scope']}.<role> = '<name>' (.other: names that are no role); check: crafty.py tracker roles {m['scope']}"}
-            for m in cached_scope_roles() if m.get('unmapped')]
+            for m in cached_scope_roles() if m.get('unmapped')] + \
+        [{'what': f"MISSING ROLE {r} in tracker scope {m['scope']}: its statuses ({', '.join(m.get('names') or [])}) have none for {r}; deploy intest keeps its promoted tasks",
+          'action': f"the owner adds a {r} status to that list, or kit.local.json tracker.statusMap.{m['scope']}.{r} = '<name>'; check: crafty.py tracker roles {m['scope']}"}
+         for m in cached_scope_roles() for r in missing_roles(m)]
 
 
 def failed_live(ids, trk, cache):
@@ -1249,6 +1272,23 @@ def status_writer():
     return a if a and not re.match(r'^(main|coordinator|supervise)$', a, re.I) else ''
 
 
+def open_subtasks(was):
+    """The open subtasks a parent's status follows ([]: it sets its own; also when one has a status the kit does not know)."""
+    sc = _s(_d(was).get('list'))
+    subs = [s for s in _d(was).get('subtasks') or [] if _d(s).get('id')]
+    opn = [s for s in subs if not tracker.status_is(_s(s.get('status')), 'closed', sc)]
+    return [] if any(not tracker_status_key(_s(s.get('status')), sc) for s in subs) else opn
+
+
+def unmapped_status(name, scope=''):
+    """One loud UNMAPPED STATUS line per name and scope (stderr), never a silent skip; returns it."""
+    ln = f"UNMAPPED STATUS {name} (list {scope or '?'}): no kit role; crafty.py tracker roles {scope}, then tracker.statuses.<role> or tracker.statusMap.<list>.<role>"
+    if (name, scope) not in _SCOPES['loud']:
+        _SCOPES['loud'].add((name, scope))
+        print(ln, file=sys.stderr)
+    return ln
+
+
 def status_write(id, status, back, was):
     """Check if status update should be skipped (returning UNCHANGED / SKIPPED reason, or '' to proceed)."""
     from _kit.leases import live
@@ -1263,11 +1303,12 @@ def status_write(id, status, back, was):
         return f"SKIPPED: {id} kept '{was.get('status')}': {own} owns its code round, not {ag}"
     if not back and cur and not status_edge(cur, status):
         return f"SKIPPED: {id} kept '{was.get('status')}': {cur} -> {status} is no role transition (a new code round on it: -Back '<why>')"
-    subs = [s for s in was.get('subtasks') or [] if _d(s).get('id')]
-    opn = [s for s in subs if not tracker.status_is(_s(s.get('status')), 'closed')]
-    if status == 'failedTesting' or not opn or any(not tracker_status_key(_s(s.get('status')), sc) for s in subs):
+    opn = open_subtasks(was)
+    if status == 'failedTesting' or not opn:
         return ''
     sy = sync_tracker_parent(parent_id=id)
+    if _s(sy).endswith(f'-> {tracker.resolve_status(status)} (follows its open subtasks)'):
+        return f'MOVED: {id} set to {status} by its open subtasks ({sy})'   # not SKIPPED: the caller sees it moved
     return f"SKIPPED: {id} not set to {status}: it follows its {len(opn)} open subtask(s){f' ({sy})' if sy else ''}"
 
 
@@ -1367,10 +1408,15 @@ def promoted_live_check(id):
 
 
 def parent_status_target(parent_key, child_keys, new_child=False, reopen=False):
-    """Derive target parent status role from least-advanced open subtask (reopening closed parents on new children)."""
+    """Derive target parent status role from least-advanced open subtask (reopening closed parents on new children); a held
+    subtask holds its parent; a held parent moves only to inTest, once every open subtask is in test (owner 2026-12-21)."""
+    opn = [k for k in child_keys if k and k in STATUS_RANK and k != 'closed']
+    if 'onHold' in child_keys:
+        return ''
+    if parent_key == 'onHold':
+        return 'inTest' if opn and all(STATUS_RANK[k] == STATUS_RANK['inTest'] for k in opn) else ''
     if parent_key not in STATUS_RANK:
         return ''
-    opn = [k for k in child_keys if k and k in STATUS_RANK and k != 'closed']
     if not opn:
         return ''
     t = sorted(opn, key=lambda k: STATUS_RANK[k])[0]
@@ -1401,17 +1447,20 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
         p = _d(tracker.get_task(parent_id))
         if not p.get('name'):
             return None
-        keys, found = [], False
+        names, found, sc = [], False, _s(p.get('list'))
         for s in p.get('subtasks') or []:
             if child_status and child_id and tracker_key(_d(s).get('id')) == tracker_key(child_id):
                 found = True
-                keys.append(tracker_status_key(child_status))
+                names.append(child_status)
             else:
-                keys.append(tracker_status_key(_s(_d(s).get('status'))))
+                names.append(_s(_d(s).get('status')))
         if child_status and child_id and not found:
-            keys.append(tracker_status_key(child_status))
+            names.append(child_status)
+        keys = [tracker_status_key(n, sc) for n in names]   # the parent's list: its type fallback too
         if any(not k for k in keys):
-            return None   # a subtask status the kit does not know: guess nothing
+            for n in [n for n, k in zip(names, keys) if not k]:
+                unmapped_status(n, sc)
+            return None   # a subtask status the kit does not know: guess nothing, say it
         frm = tracker_status_key(_s(p.get('status')), _s(p.get('list')))
         t = parent_status_target(frm, keys, new_child, reopen)
         if not t or tracker.status_off(t) or (_s(p.get('list')) and not role_names(t, _s(p.get('list')))):

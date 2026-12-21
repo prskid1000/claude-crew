@@ -144,7 +144,7 @@ option, the kit default first.
 | | L0.state | `.state/learning.jsonl` | lessons, decisions, outcomes, params; empty on a new machine |
 | 1 base tools | L1.git, L1.python | git, Python 3.8+ (real `python.exe` first on PATH; packages: cryptography, playwright, Pillow, pywin32 on Windows) | `winget install` / `brew install` line printed |
 | | L1.claude, L1.ffmpeg, L1.jq | Claude Code CLI, ffmpeg (evidence video), jq | optional: WARN |
-| 2 CLIs, logins | L2.host, L2.hostauth | the git host's CLI and its login | MANUAL `<cli> auth login` |
+| 2 CLIs, logins | L2.host, L2.hostauth, L2.trackerStatuses | the git host's CLI and its login; every tracked list's statuses map to a kit role | MANUAL `<cli> auth login`; `crafty.py tracker roles` |
 | | `setup.checks` | the org's CLIs (tracker, gws, aws, nrql ...): `{layer, name, what, verify, fix, optional}` | ids `L<layer>.<name>` |
 | 3 wiring | L3.hooks, L3.settings, L3.allow | `core.hooksPath`, `settings.json` hooks, `settings.local.json` | `bossy.py setup` |
 | | L3.mcp | `setup.mcp` server names in `.mcp.json` / `~/.claude.json` | `claude mcp add <name> ...` |
