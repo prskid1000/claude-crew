@@ -1067,7 +1067,7 @@ def _py_import_names(code):
 
 def _py_plugin_deny(code):
     """A kitbag_<x> plugin imported straight -> the deny text ('' none): it fails under any sys.path (no kitbag names, no _kit path)."""
-    plug = next((n for n in _py_import_names(code) if re.match(r'kitbag_\w+$', n)), None)
+    plug = next((n for n in _py_import_names(re.sub(r'(?s)(\'\'\'|""").*?\1', '', code)) if re.match(r'kitbag_\w+$', n)), None)   # an import line inside a string is text
     return (f"kit guard: {plug} is a kitbag plugin: it gets kitbag's names (KIT_DIR, load_json, read) only through kitbag: "
             f"import kitbag; m = kitbag.plugin('{plug[7:]}') (script-fault kit-plugin).") if plug else ''
 

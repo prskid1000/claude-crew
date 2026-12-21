@@ -425,6 +425,8 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     for plug_code in ("import sys\nk, o = sys.argv[1], sys.argv[2]\nsys.path.insert(0, k + '/kitlib/bossy')\nimport kitbag_settings as s",
                       "import sys\nsys.path.insert(0, 'D:/k/kitlib/bossy')\nimport kitbag_settings"):   # a built and a literal sys.path
         assert "kitbag.plugin('settings')" in (gs.py_script_miss(str(wk / 'p.py'), plug_code) or '')
+    for ok_code in ("import sys\nk = sys.argv[1]\nsys.path.insert(0, k + '/kitlib/bossy')\nimport kitbag\nm = kitbag.plugin('settings')", "s = '''\nimport kitbag_settings\n'''"):
+        assert gs.py_script_miss(str(wk / 'q.py'), ok_code) is None   # through kitbag; an import line inside a string
     assert gs.py_script_miss(str(wk / 'b.py'), 'from bossy.lib import kit_admin') is None   # no sys.path of its own: the runner sets it
     assert gs.py_script_miss(str(wk / 'test_d.py'), code) is None   # pytest puts the rootdir on the path
     ls_cmd = 'ls -d q q/*Codebase* 2>&1'
