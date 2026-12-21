@@ -393,8 +393,10 @@ def test_local_run_falls_back_to_the_cloud_on_every_failure(kit_env, tmp_path, m
         os.path.exists(pc) and os.remove(pc)
         run(res)
         assert lm.probe(cf, '')['up'] is False   # read from the cache: no probe
-    model_text, api_400 = json.dumps({'is_error': True, 'result': 'the connect() pool leaks'}), json.dumps({'is_error': True, 'result': 'API Error: 400 x', 'api_error_status': 400})
-    assert not lm.server_failed(model_text, '') and not lm.server_failed(api_400, '') and lm.server_failed(json.dumps({'is_error': True, 'result': 'API Error: Connection error.'}), '')
+    sf = lambda r: lm.server_failed(json.dumps({'is_error': True, 'api_error_status': None, 'result': r}), '')   # captured result-line shapes
+    assert not sf('the connect() pool leaks') and not sf('API Error: 400 {"type":"error","error":{"status":400}}')
+    assert not sf('API Error: {"type":"error","error":{"type":"upstream_error","status":500,"message":"Failed to parse tool call arguments"}}')
+    assert sf('API Error: Connection error.') and sf('API Error: {"type":"error","error":{"type":"upstream_error","status":503}}')
 
 
 def test_local_probe_is_one_per_window_for_every_caller(kit_env, monkeypatch):

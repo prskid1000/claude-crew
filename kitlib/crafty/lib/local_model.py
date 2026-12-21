@@ -1,7 +1,7 @@
 """crafty local: Claude Code, Claude Desktop or VS Code on a local model server (models.local), one seat per client (port of lib/local_model.py).
 Usage: crafty local <claude|desktop|code> [-Model id] [-Print] [-Json] [-Unsafe] [-WaitMinutes m] [-- <client args>] · claude -PromptFile f [-SchemaFile f] [-AgentType t] · status [-Json] · resolve -Unit u [-Json] · run -JobFile f [-Fnv h] [-DeadlineSec 540] · bench <sub> ...
 Exit codes: 0 ok · 1 refused (forbidden model, RAM, server down, model not served, client missing) · 2 usage · 3 no seat, run: fall back to the cloud · 4 run: MISMATCH · else the client's (its 1-3 as 11-13).
-Sections: L22-270 config · L273-404 checks · L407-660 verb
+Sections: L22-270 config · L273-408 checks · L411-664 verb
 """
 import contextlib, datetime as dt, fnmatch, json, os, os.path as osp, re, shutil, subprocess, sys, time, urllib.request
 from typing import Literal
@@ -323,8 +323,12 @@ def server_failed(out, err):
     for ln in str(out or '').splitlines():
         with contextlib.suppress(Exception):
             o = json.loads(ln)
-            st = o.get('api_error_status') if isinstance(o, dict) else None
-            if isinstance(o, dict) and o.get('is_error') and str(o.get('result') or '').startswith('API Error') and (st is None or int(st) >= 500):
+            r = str(o.get('result') or '') if isinstance(o, dict) else ''
+            if not (o.get('is_error') and r.startswith('API Error')) or re.search(r'(?i)parse tool call|invalid tool|grammar', r):
+                continue   # the model's malformed output, answered by a live server
+            m = re.search(r'API Error: (\d{3})|"status":\s*(\d{3})|"code":\s*(\d{3})', r)
+            st = o.get('api_error_status') or next((g for g in (m.groups() if m else ()) if g), None)
+            if r.startswith('API Error: Connection') or (st is not None and int(st) >= 500):
                 return True
     return False
 
