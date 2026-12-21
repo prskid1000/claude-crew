@@ -50,6 +50,7 @@ def test_history_stats_tiers_stable_areas_only(tmp_path, monkeypatch):
         (tmp_path / 'kitlib' / 'tests' / 'a_tests' / f'test_{name}.py').write_text(body, encoding='utf-8')
     monkeypatch.setattr(tp, 'kit_files', lambda kit: ['kitlib/foo.py'])
     monkeypatch.setattr(tp, 'main_clone', lambda kit: str(tmp_path))
+    monkeypatch.setattr(tp, 'policy', lambda *a, **k: {'on': False})   # its config read spawns git
     w = tp.window()
     n, span = w['runs'] + 1, w['days'] + 1
     rows = [{'at': ago(span * (n - i) / n).isoformat(), 'tr': f't{i}', 'a': a, 's': 1} for i in range(n) for a in ('foo', 'bar', 'baz')]
@@ -70,9 +71,11 @@ def test_lint_test_real_flags_unmarked_spawning_tests():
     # wide (warn_hook until KA8-60): kit copies, subprocess / proc.git, one fixture or helper level, conftest names
     wide = ('@pytest.fixture\ndef waiver(cli):\n    pass\ndef test_k(waiver):\n    pass\ndef test_l(kit):\n    pass\n'
             'def test_m():\n    subprocess.run(["git"])\ndef test_n():\n    proc.git(".", "status")\ndef test_o():\n    slot_git(1)\n'
-            'def test_p(kit_env):\n    pass\n')
+            'def test_p(kit_env):\n    pass\ndef test_q(git_tree):\n    pass\ndef test_r():\n    def run(x):\n        return x\n    run(1)\n'
+            'from helpers import slot_git\n')
     assert t.unmarked_real_tests(wide) == {}
-    assert t.unmarked_real_tests(wide, wide=True, outer={'slot_git'}) == {'test_k': 4, 'test_l': 6, 'test_m': 8, 'test_n': 10, 'test_o': 12}
+    assert t.unmarked_real_tests(wide, True, {'git_tree'}, {'slot_git', 'run'}) == {
+        'test_k': 4, 'test_l': 6, 'test_m': 8, 'test_n': 10, 'test_o': 12, 'test_q': 16}   # test_r's run is its own fake
 
 
 def test_lint_test_bugname_flags_tests_named_or_described_for_one_bug():

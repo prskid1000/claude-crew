@@ -16,8 +16,8 @@ protected (guard areas, a test comment citing an owner or hard rule), names a co
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
 Sections: L26-128 store · L130-329 stability · L331-421 record · L423-586 audit · L588-1040 policy ·
-  L1042-1069 lint TEST-REAL (owner 2026-12-04) · L1071-1089 lint TEST-BUGNAME (owner 2026-12-09) ·
-  L1091-1202 lint NAME-TESTPREFIX (owner 2026-12-04)
+  L1042-1073 lint TEST-REAL (owner 2026-12-04) · L1075-1093 lint TEST-BUGNAME (owner 2026-12-09) ·
+  L1095-1206 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, contextlib, datetime, hashlib, io, json, os, re, statistics, sys, tokenize
 import os.path as osp
@@ -913,7 +913,7 @@ def diff_gap(kit, data, texts, changed, mb):
         hunks = [(int(h[1]), int(h[2] or 1)) for h in re.finditer(r'^@@ -\S+ \+(\d+)(?:,(\d+))? @@', diff or '', re.M)]
         gone = {s for s, n in hunks if not n} - {ln for s, n in hunks if n for ln in range(s, s + n)}
         # a pure deletion of whole defs adds no code line; one inside a surviving body removes logic: still counted
-        cut = {s for s in gone if not any(nd[3] <= s <= nd[6] for nd in nodes if nd[2] == fi and nd[1] == 'fn' and nd[6])}
+        cut = {s for s in gone if not any(nd[3] <= s < nd[6] for nd in nodes if nd[2] == fi and nd[1] == 'fn' and nd[6])}
         for u, n in changed_units(kit, data, f, mb, rl | doc | cut).items():
             fn = u.split('#', 1)[1]
             out['lines'] += n
@@ -1046,13 +1046,16 @@ WIDE_CALLS = {'copy_kit', 'proc.git', 'subprocess.run', 'subprocess.Popen', 'sub
 FN_DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 def real_uses(fn, fixtures, calls):
-    """fn takes one of fixtures or calls one of calls (a call by its dotted name)."""
-    return bool({a.arg for a in fn.args.args} & fixtures or any(isinstance(c, ast.Call) and ast.unparse(c.func) in calls for c in ast.walk(fn)))
+    """fn takes one of fixtures or calls one of calls (a call by its dotted name; a name fn binds itself is its own fake)."""
+    own = {m.name for m in ast.walk(fn) if isinstance(m, FN_DEFS) and m is not fn} | \
+        {t.id for m in ast.walk(fn) if isinstance(m, ast.Assign) for t in m.targets if isinstance(t, ast.Name)}
+    return bool({a.arg for a in fn.args.args} & fixtures or any(isinstance(c, ast.Call) and ast.unparse(c.func) in calls - own for c in ast.walk(fn)))
 
-def unmarked_real_tests(src, wide=False, outer=()):
+def unmarked_real_tests(src, wide=False, fixtures=(), helpers=()):
     """{test name: line}: tests (module level, Test* class methods, async too) taking run / cli / git_kit / mysqld or calling entry(),
     without a `real` mark (module pytestmark and class marks count). wide: also kit copies (kit, module_kit, copy_kit()), subprocess /
-    proc.git calls, and one level of the module's fixtures or helpers doing any of these, plus outer (conftest names that do)."""
+    proc.git calls, one level of the module's fixtures or helpers doing any of these, fixtures (conftest's that do) and helpers
+    (helpers.py's that do, when this module imports them)."""
     try:
         tree = ast.parse(src)
     except SyntaxError:
@@ -1062,8 +1065,9 @@ def unmarked_real_tests(src, wide=False, outer=()):
         return {}
     fix, calls = (REAL_FIXTURES | WIDE_FIXTURES, {'entry'} | WIDE_CALLS) if wide else (REAL_FIXTURES, {'entry'})
     if wide:   # one level: a module fixture or helper that spawns makes its users real
-        names = {n.name for n in tree.body if isinstance(n, FN_DEFS) and not n.name.startswith('test_') and real_uses(n, fix, calls)} | set(outer)
-        fix, calls = fix | names, calls | names
+        names = {n.name for n in tree.body if isinstance(n, FN_DEFS) and not n.name.startswith('test_') and real_uses(n, fix, calls)}
+        used = {a.asname or a.name for m in ast.walk(tree) if isinstance(m, ast.ImportFrom) and m.module == 'helpers' for a in m.names if a.name in helpers}
+        fix, calls = fix | names | set(fixtures), calls | names | used
     tests = [(n, []) for n in tree.body if isinstance(n, FN_DEFS)]
     tests += [(m, c.decorator_list) for c in tree.body if isinstance(c, ast.ClassDef) and c.name.startswith('Test') for m in c.body if isinstance(m, FN_DEFS)]
     return {n.name: n.lineno for n, marks in tests if n.name.startswith('test_') and not real(n.decorator_list + marks) and real_uses(n, fix, calls)}
@@ -1139,18 +1143,18 @@ def lint_hook(k, problems, flags):
 
 def warn_hook(k):
     """TEST-REAL's wide scan (kit copies, subprocess, one wrapper level) as warnings until KA8-60 marks what it finds."""
-    outer = set()
-    for f in ('kitlib/tests/conftest.py', 'kitlib/tests/helpers.py'):   # the shared fixtures and helpers every test file sees
+    outer = {}   # conftest: fixtures (taken as args); helpers.py: functions (called once imported)
+    for f in ('kitlib/tests/conftest.py', 'kitlib/tests/helpers.py'):
         with contextlib.suppress(SyntaxError):
-            outer |= {n.name for n in ast.parse(k.texts.get(f) or '').body if isinstance(n, FN_DEFS)
-                      and real_uses(n, REAL_FIXTURES | WIDE_FIXTURES, {'entry'} | WIDE_CALLS)}
+            outer[f] = {n.name for n in ast.parse(k.texts.get(f) or '').body if isinstance(n, FN_DEFS)
+                        and real_uses(n, REAL_FIXTURES | WIDE_FIXTURES, {'entry'} | WIDE_CALLS)}
     out = []
     for f in sorted(x for x in k.files if re.match(r'kitlib/tests/(.+/)?test_[^/]+\.py$', x)):
         src = k.texts.get(f) or ''
         narrow = unmarked_real_tests(src)
         out += [('TEST-REAL', f'{f}:{ln}', f'{name} copies the kit or spawns a process (directly or through one fixture or helper) '
                  'without @pytest.mark.real: mark it real or fake it (kitlib/tests/conftest.py header)')
-                for name, ln in unmarked_real_tests(src, wide=True, outer=outer).items() if name not in narrow]
+                for name, ln in unmarked_real_tests(src, True, outer.get('kitlib/tests/conftest.py', ()), outer.get('kitlib/tests/helpers.py', ())).items() if name not in narrow]
     return out
 
 # ---- command
