@@ -138,7 +138,7 @@ def test_mr_refs_read_github_and_gitlab_forms(kit_env, fake_host, monkeypatch):
         json.dump({'agents': {'api': {'mrs': ['https://github.com/acme/api/pull/7', {'url': 'https://gitlab.com/acme/web/-/merge_requests/3'}]}}}, fh)
     assert outcomes.area_mrs('api') == ['acme/api!7', 'acme/web!3']
     made = {'7': '2026-12-05T10:00:00Z', '3': '2026-12-05T14:00:00Z'}
-    fake_host.answers['mr.get'] = lambda a: {'iid': int(a['n']), 'state': 'opened', 'source_branch': 'f', 'target_branch': 'main', 'web_url': 'u', 'created_at': made[str(a['n'])]}
+    fake_host.answers['mr.get'] = lambda a: {'iid': int(a['n']), 'state': 'merged', 'source_branch': 'f', 'target_branch': 'main', 'web_url': 'u', 'created_at': made[str(a['n'])]}
     monkeypatch.setattr(outcomes.jsonio, 'read_tracking', lambda strict=False: {'tasks': {'T1': {'task': 'T1', 'mrs': ['acme/api#7', 'https://github.com/acme/web/pull/3']}}})
     fl = outcomes.mr_spread_flags()
     assert len(fl) == 1 and 'MR-SPREAD T1' in fl[0]['what'] and '240 min' in fl[0]['what']
