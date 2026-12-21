@@ -8,12 +8,13 @@ Wire: multiprocessing.connection (send_bytes / recv_bytes), one UTF-8 JSON messa
 address(name): the client's address for a pipe name (import this module, or the same rule).
 Exit codes: 0 ended (idle, kit changed, failed request, stop) · 1 the pipe is taken (another server runs) or the guard did not load.
 
-Sections: L19-24 address · L27-39 _changed · L42-49 _guard · L52-58 _noload_mark · L61-83 _call · L86-150 main"""
+Sections: L20-25 address · L28-40 _changed · L43-50 _guard · L53-59 _noload_mark · L62-84 _call · L87-151 main"""
 import contextlib, io, json, os, sys, threading, time
 import os.path as osp
 
 SKILLS = osp.dirname(osp.dirname(osp.abspath(__file__)))
-sys.path[0] = SKILLS   # replace the script dir: skills/crafty first would load crafty.py as package `crafty`
+if __name__ == '__main__':   # an importer's sys.path stays whole (a test's kitlib/crafty entry)
+    sys.path[0] = SKILLS   # replace the script dir: skills/crafty first would load crafty.py as package `crafty`
 
 
 def address(name):
