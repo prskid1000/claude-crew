@@ -13,7 +13,7 @@ Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lin
 - **Ids:** stable, file-safe; task = tracker id; names: `kitbag.py naming next name <kind> <topic>` (<= 12 chars, tie -2).
 - **Change a schema:** bump `v<n>` in its row and the writer; readers accept `n-1`. New file: a `_paths` name + a row.
   Deleting live state: owner decides.
-- **Lifecycle:** `.runtime` ages by `_paths.keep`; `.state` trims Inventory logs (age/size), deletes `tracking.json.migrated`.
+- **Lifecycle:** `.runtime` ages by `_paths.keep`; `.state` trims Inventory logs (age/size).
 
 ## Indexes
 - `.state/tasks/<id>.json`:
@@ -85,10 +85,9 @@ another file kind there. Forms: json, dir (one JSON per key, default `*.json`), 
 | `live-steps` | `bossy.py supervise` | `json v0: at` | 30 d |
 
 ## Artefacts (drift guard)
-Each agent-written kind (templates.md, run files): writer (renderer or `free: <who> (<plan>)`), place,
-shape (`md <first-line regex>`, `todo <regex>` (`state todo` items), `json <keys>`, `any`; longest place
-wins). Lint [ARTEFACT]: a kind with no row fails. `state lint`: an unlisted `.md` / `.json` in
-`work/briefs|waves` or a QA run's folder = BAD; in `work/docs`, `work/agents/<id>/` or loose in `work/` = WARN.
+Each agent-written kind: writer (renderer or `free: <who> (<plan>)`), place, shape (`md <first-line
+regex>`, `todo <regex>`, `json <keys>`, `any`; longest place wins). Lint [ARTEFACT]: no row fails. `state lint`: an
+unlisted `.md` / `.json` in `work/briefs|waves` or a QA run's folder = BAD; in `work/docs`, `work/agents/<id>/` or loose in `work/` = WARN.
 
 | Kind | Writer | Where (runtime) | Shape |
 |---|---|---|---|
@@ -100,6 +99,7 @@ wins). Lint [ARTEFACT]: a kind with no row fails. `state lint`: an unlisted `.md
 | `note` | `kitbag.py note save` | — | — |
 | `wave-brief` | `devtools.py render wave-brief` | `work/briefs/*.md` | `md ^# (Wave brief\|Bugfix wave\|Contracts)` |
 | `bug-brief` | `bossy.py bugbrief` | `work/briefs/*.md` | `md ^# Bug-fix brief:` |
+| `buildy-args` | `bossy.py bugbrief` | `work/briefs/*args.json` | `json brief agents` |
 | `resume-brief` | `crafty.py checkpoint`, `bossy.py recover` | `work/briefs/*.md` | `md ^# Resume brief:` |
 | `handoff` | `crafty.py checkpoint -Brief` | `work/briefs/handoff-*.md` | `md ^# Resume brief:` |
 | `testing-goals` | `devtools.py cases render` | `work/docs/*-goals.md` | `md ^# Testing goals:` |

@@ -1,10 +1,10 @@
 """bugbrief: bossy verbs bugbrief (a bug-fix brief + /buildy args for QA-raised [Bug] or failedTesting tasks) and debate (a written
 debate on a trigger; agents/rechy.md kind debate). Port of lib/bugbrief.py.
-  bugbrief -Task <id> [-Agent B-<task>] [-Repos <repo>[@<branch>],..] [-Hints] [-Range] [-Mandate] [-Only <ids>] [-Skip '<id>=<why>; ..'] [-Complex]
-  bugbrief -Tasks <id>:<agent>,<id>:<agent>,.. -Run <name> [-Out <dir>] [same options]   # one wave: merged brief + ONE args file, its path printed
+  bugbrief -Task <id> [-Agent B-<task>] [-Repos <repo>[@<branch>],..] [-Hints] [-Range] [-Mandate '<words>' ..] [-Only <ids>] [-Skip '<id>=<why>; ..'] [-Complex]   # brief + <task>.args.json beside it
+  bugbrief -Tasks <id>:<agent>,<id>:<agent>,.. -Run <name> [-Out <dir>] [same options]   # one wave: merged brief + ONE <run>.args.json, its path printed
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | put -File -Side -Round -Json '{..}'|- (stdin) | ask -File
 Exit codes: 0 ok · 1 REFUSED (a second debate in a run) / failed · 2 usage.
-Sections: L16-201 bugbrief · L204-329 debate"""
+Sections: L16-207 bugbrief · L210-335 debate"""
 import json, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -69,9 +69,11 @@ def _merge(tasks, run, out, **kw):
         agents += wf.get('agents') or []
         with open(wf['brief'], encoding='utf-8') as fh:
             parts.append(f'\n\n<!-- section {a} ({t}) -->\n{fh.read()}')
+        with contextlib.suppress(OSError):   # the wave launches from ONE args file
+            os.remove(f"{wf['brief'][:-3]}.args.json")
     d = out or paths.kit_path('briefs', create=True)
     os.makedirs(d, exist_ok=True)
-    md, js = osp.join(d, f'{run}.md'), osp.join(d, f'{run}-args.json')
+    md, js = osp.join(d, f'{run}.md'), osp.join(d, f'{run}.args.json')
     with open(md, 'w', encoding='utf-8', newline='') as fh:
         fh.write(f"# Bugfix wave: {', '.join(t for t, _ in pairs)}\n{''.join(parts)}")
     wf.update({'brief': md.replace('\\', '/'), 'run': run, 'agents': agents})
@@ -82,6 +84,7 @@ def _merge(tasks, run, out, **kw):
 
 
 @cli.aliases(task=['Item'])
+@cli.whole('mandate')   # the owner's words keep their commas
 def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range_='', mandate: list = None, only: list = None, skip='', complex_=False,
              tasks: list = None, run='', out='', run_name=''):
     """Run concise multi-agent bug diagnosis briefing for a task/run; -Tasks <id>:<agent>,... -Run <name> [-Out <dir>]: one merged brief + args file."""
@@ -177,8 +180,11 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
     from crafty.lib import process_gates
     wf = process_gates.bug_wf_args(out, run_name, agent, f'{task} {ids}', '; '.join(str(x.get('screen') or '') for x in checks),
                                                              mandate or [], complex_, c.kit)
+    js = f'{out[:-3]}.args.json'   # the launch's argsFile: the coordinator never hand-writes one (state.md "Artefacts")
+    with open(js, 'w', encoding='utf-8', newline='') as fh:
+        json.dump(wf, fh, ensure_ascii=False, indent=1)
     print(f"brief: {out} ({len(checks)} checks: {ids}; model: {'models.complex tier (-Complex)' if complex_ else 'models.build tier'})")
-    print(f'Workflow args (scriptPath {c.kit}/workflows/buildy.js):')
+    print(f'Workflow args file (scriptPath {c.kit}/workflows/buildy.js): {js}')
     print(json.dumps(wf, ensure_ascii=False, separators=(',', ':')))
     qa = [str(x.get('id')) for x in checks if re.fullmatch(r'QA\d+', str(x.get('id')))]
     if qa:   # its QA findings Items now have a fix wave: supervise stops asking

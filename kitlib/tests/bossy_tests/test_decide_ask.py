@@ -137,6 +137,7 @@ def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env):
         b = osp.join(it, f'{task}.md')
         with open(b, 'w', encoding='utf-8') as fh:
             fh.write(f'brief of {task}\n')
+        open(b[:-3] + '.args.json', 'w').close()   # its own args file: dropped, the wave launches from one
         print(json.dumps({'brief': b, 'run': f'bugfix-{task}', 'mode': 'bugfix', 'kitDir': 'k', 'mandate': ['m'], 'agents': [{'id': agent, 'items': task}]}))
         return 0
     bugbrief.bugbrief = fake
@@ -144,8 +145,10 @@ def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env):
         assert bugbrief._merge(['X1:B-X1', 'X2:B-X2'], 'wave-1', it) == 0
     finally:
         bugbrief.bugbrief = one
-    wf = json.load(open(osp.join(it, 'wave-1-args.json'), encoding='utf-8'))
-    assert wf['run'] == 'wave-1' and [a['id'] for a in wf['agents']] == ['B-X1', 'B-X2'] and wf['mode'] == 'bugfix'
+    wf = json.load(open(osp.join(it, 'wave-1.args.json'), encoding='utf-8'))
+    assert not osp.exists(osp.join(it, 'X1.args.json')) and wf['run'] == 'wave-1'
+    from _kit import cli
+    assert cli.parse(one, ['-Task', 'X1', '-Mandate', 'fix a, b and c', '-Repos', 'r1,r2'], 'bugbrief')[1] == {'task': 'X1', 'mandate': ['fix a, b and c'], 'repos': ['r1', 'r2']} and [a['id'] for a in wf['agents']] == ['B-X1', 'B-X2'] and wf['mode'] == 'bugfix'
     txt = open(osp.join(it, 'wave-1.md'), encoding='utf-8').read()
     assert '<!-- section B-X2 (X2) -->' in txt and 'brief of X1' in txt
     # the bug's checks become the parent's item table (/buildy refuses a parent with no delivery section); a parent that has one is left alone

@@ -36,16 +36,6 @@ def test_top_level_key_missing_but_found_deeper(tmp_path):
         assert 'deny' not in (gs.py_file_read('import json\n' + ok, str(tmp_path), '') or {}), ok
 
 
-def test_loop_over_object_keys(tmp_path):
-    gs = importlib.import_module('crafty.lib.guard_scripts')
-    f = tmp_path / 'w.json'
-    f.write_text(json.dumps({'agents': {'a1': {'state': 'done'}}}), encoding='utf-8')
-    p = f.as_posix()
-    hit = gs.py_file_read(f"import json\nd=json.load(open('{p}'))\nfor a in d['agents']:\n print(a.get('state'))", str(tmp_path), '')
-    assert hit and '.items()' in hit['deny']
-    assert gs.py_file_read(f"import json\nd=json.load(open('{p}'))\nfor a in d['agents'].values():\n print(a.get('state'))", str(tmp_path), '') is None
-
-
 def test_reads_run_on_the_real_document(tmp_path):
     gs = importlib.import_module('crafty.lib.guard_scripts')
     f = tmp_path / 'p.json'
@@ -56,9 +46,12 @@ def test_reads_run_on_the_real_document(tmp_path):
     hit = read("print(collections.Counter(b['type'] for p in d['pages'] for b in p['blocks']))")   # the second block has no type
     assert hit and "line 3 `b['type']`" in hit['deny'] and 'keys: id' in hit['deny']
     assert 'has no .get()' in read("for f, a in d['adapters'].items():\n print(a.get('gaps'))")['deny']   # one value is a string
-    assert 'has no .get()' in read("r = d.get('results', d)\nfor x in r:\n print(x.get('id'))")['deny']   # a loop over the object's keys
+    assert '.items()' in read("r = d.get('results', d)\nfor x in r:\n print(x.get('id'))")['deny']   # a loop over the object's keys
+    assert read("for a in d['adapters'].values():\n print(a if isinstance(a, str) else a.get('gaps'))") is None
     assert 'no item 2' in read("print(d['pages'][0]['blocks'][2])")['deny'] and 'it is null' in read("print(d['none']['x'])")['deny']
     assert 'a loop cannot walk it' in read("for x in d['n']:\n print(x)")['deny']
+    nx = "print(next(v for v in d['adapters'].values() if %sisinstance(v, dict)).get('gaps'))"   # next(<generator>): its first passing item
+    assert 'has no .get()' in read(nx % 'not ')['deny'] and read(nx % '') is None
     for ok in ("print([b.get('type') for p in d['pages'] for b in p['blocks']])", "print([b['type'] for b in d['pages'][0]['blocks'] if 'type' in b])",
                "for a in d['adapters'].values():\n if isinstance(a, dict): print(a['gaps'])", "print(next((b for b in d['pages'][0]['blocks'] if b['type'] == 'hero'), None))",
                "for b in d['pages'][0]['blocks']:\n if cond(b): continue\n print(b['type'])", "print(d['n'] + 1, d['pages'][-1]['path'])",
@@ -323,6 +316,7 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch):
     assert fc('curl -o j.json u; python -c "json.load(open(\'j.json\'))"', jde)[0] == 'json-fetch'
     assert fc('x --json > c.json 2>&1; python -X utf8 -c "import json"', jde)[0] == 'json-stderr'   # into the file read next
     assert fc('glab mr view 1 -F json 2>/dev/null | python -X utf8 -c "import sys,json"', jde)[0] == 'data-live'   # an empty live answer
+    assert fc('python -X utf8 -c "import urllib.request,json;print(json.load(urllib.request.urlopen(u)))"', jde)[0] == 'data-live'   # its own HTTP read
     assert fc("python -c \"import json;json.load(open('a.json'))\"", jde)[0] == 'data-shape'
     assert fc('python -X utf8 kitlib/crafty/crafty.py check', "KeyError: 'repo'")[0] == 'data-shape'   # a kit script's own crash stays open
     assert [fc('python -X utf8 q.py "SELECT 1"', t)[0] for t in ('"errorClass": "INVALID_INPUT",', '{"errorClass":"INVALID_INPUT"}', '"message": "NRQL Syntax Error: Error at line 1",')] == ['query-refused'] * 3   # the caller's own query

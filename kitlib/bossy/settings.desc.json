@@ -178,7 +178,7 @@
   "guard.bashMaxChars": "Longest Bash command guard passes (tool breaks long ones); higher = longer commands (chars)",
   "guard.bashParseMs": "Time for bash -n syntax check of command; higher = slow checks finish, lower = commands pass unchecked",
   "guard.chainMaxSegments": "Changing commands allowed in one shell call (reads free); higher = longer chains; 0 = off (commands)",
-  "guard.clientRetryMs": "Pause before guard hook retries busy guard server, then falls back to slower cold check; higher = longer waits",
+  "guard.clientRetryMs": "Pause before guard hook retries busy guard server, then cold check; higher = longer waits",
   "guard.cmdMaxChars": "Longest shell command allowed (kit scripts exempt); higher = longer commands; 0 = off (chars)",
   "guard.fgTimeoutMaxSec": "Largest foreground timeout shell call may set, also detached step's return limit; higher = longer blocking calls",
   "guard.inlineMaxLines": "Lines of inline code (python -c, stdin, here-string) one call may run before it must be file; higher = longer inline code",

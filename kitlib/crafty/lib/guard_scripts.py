@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-459 helpers · L462-1471 json walk · L1474-1512 edits · L1515-1921 commands · L1923-1978 agent id ·
-  L1980-2030 reads · L2032-2664 base tools"""
+Sections: L29-459 helpers · L462-1477 json walk · L1480-1518 edits · L1521-1927 commands · L1929-1984 agent id ·
+  L1986-2036 reads · L2038-2670 base tools"""
 import base64
 import fnmatch
 import glob
@@ -521,7 +521,7 @@ def py_json_walk(code, doc, cap=400, budget=60000, src=None):
             return [v[0]]
         return None   # unknown
 
-    def comp(node, elts, lazy=False):
+    def comp(node, elts, lazy=False, first=False):
         out, known, outer = [], [True], dict(env)
 
         def level(i):
@@ -545,6 +545,8 @@ def py_json_walk(code, doc, cap=400, budget=60000, src=None):
                         break
                 else:
                     level(i + 1)
+                if first and (out or not known[0]):   # next(<generator>): it stops at the first item its filters pass
+                    return
                 if lazy:   # a generator its caller may stop early: only its first item is sure to be read
                     known[0] = False
                     return
@@ -553,6 +555,8 @@ def py_json_walk(code, doc, cap=400, budget=60000, src=None):
         finally:   # its loop names are its own
             env.clear()
             env.update(outer)
+        if first:
+            return out[0] if known[0] and out else _J_UNK
         return out if known[0] and not any(x is _J_UNK for x in out) else _J_UNK
     full = set()   # generators handed whole to a caller that reads every item
 
@@ -622,6 +626,8 @@ def py_json_walk(code, doc, cap=400, budget=60000, src=None):
                 if v is not _J_UNK and all(isinstance(w, ast.Name) and w.id in kinds and w.id not in env for w in want):
                     return isinstance(v, tuple(kinds[w.id] for w in want))
                 return _J_UNK
+            if builtin and name == 'next' and 1 <= len(n.args) <= 2 and isinstance(n.args[0], ast.GeneratorExp) and not kws:   # faults 2026-12-21: next(v for v in d.values() if ...)
+                return comp(n.args[0], [n.args[0].elt], first=True)
             recv, root = _J_UNK, f
             while isinstance(root, ast.Attribute):
                 root = root.value
