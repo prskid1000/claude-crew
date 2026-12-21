@@ -9,9 +9,9 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-296 builds · L299-1100 supervise · L1103-1532 shells ·
-  L1535-2592 page · L2595-2698 release · L2701-2740 lines · L2743-2910 cleanup · L2913-3035 launch · L3038-3312 pause ·
-  L3315-3354 origin · L3357-3660 page assets
+Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-296 builds · L299-1104 supervise · L1107-1536 shells ·
+  L1539-2596 page · L2599-2702 release · L2705-2744 lines · L2747-2914 cleanup · L2917-3039 launch · L3042-3316 pause ·
+  L3319-3358 origin · L3361-3664 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -439,15 +439,19 @@ def qa_left_out_flags(now=None, cleared=None, room=None, link=None, held=None):
                 last[str(lo['id'])] = {'run': r['kitRunName'], 'reason': str(lo.get('reason') or ''), 'fix': str(lo['fix'])}
     for i in sorted(k for k in last if last[k].get('fix')):
         lo = last[i]
+        if memo.get(i) == 'cleared':   # answered cleared: no view until a newer run drops it from last
+            last[i] = {}
+            continue
         seen = _dt(memo.get(i))
         try:   # a live 'still left out' answer holds an hour: 26 views a beat were the top API caller (heartbeat 12-21)
-            if not (seen and (now - seen).total_seconds() < 3600) and room() > 0:   # budget spent: the flag stays until a beat with room
-                if cleared(i, lo['reason']):
+            if not (seen and 0 <= (now - seen).total_seconds() < 3600) and room() > 0:   # budget spent: the flag stays until a beat with room
+                gone = cleared(i, lo['reason'])
+                if memo_f:
+                    memo[i] = 'cleared' if gone else paths.kit_stamp(t=now)
+                    jsonio.write_atomic(memo_f, jsonio.dumps({k: v for k, v in memo.items() if k in last}))
+                if gone:
                     last[i] = {}
                     continue
-                if memo_f:
-                    memo[i] = paths.kit_stamp()
-                    jsonio.write_atomic(memo_f, jsonio.dumps({k: v for k, v in memo.items() if k in last}))
         except Exception:
             pass   # tracker unreachable: keep the flag
         try:

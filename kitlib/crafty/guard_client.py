@@ -600,7 +600,7 @@ def glob_rule(ti, cwd=''):
     from _kit.paths import runtime_dir
     rt, at = osp.join(osp.normcase(runtime_dir()), ''), osp.join(osp.normcase(osp.abspath(folder)), '')   # a drive root keeps one separator
     above = '**' in tail and rt.startswith(at) and not at.startswith(rt)
-    repos = _child_repos(folder) if '**' in tail and not at.startswith(rt) else []
+    repos = _child_repos(folder) if '**' in tail and re.search(r'[*?[{]', tail.split('/')[-1]) and not at.startswith(rt) else []   # **/<exact name>: one path a repo
     if len(repos) >= 2:   # a folder above several repos: up to 100 paths, 7-9k tokens (usage -Context 12-21: the workspace root)
         deny(f'kit guard: Glob {tail} over {folder} walks {len(repos)} repos (~8k tokens): Glob in one, e.g. Glob pattern "{tail}" path {folder}/{repos[0]} '
              f"(repos: {', '.join(repos[:6])})")

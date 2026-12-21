@@ -2443,7 +2443,7 @@ def check_base_tools(a, verb=None):
     if not bg and re.search(r'(?is)(?<![-\w])(until|while)\b[^;{\n]*(;\s*do\b(?:(?!\bdone\b).)*?\bsleep\b|\{[^}]*?\bStart-Sleep\b)', loop_txt):
         say('monitor', 'a poll loop (while / until + sleep) in the foreground', base_tool('Monitor'), 'Monitor command "until <check>; do sleep 5; done" timeout_ms 270000')
     sts = split_shell_statements(body, tool)
-    seg_n, any_kit = 0, False
+    seg_n, any_kit, slept = 0, False, 0.0
     kr = _full(paths.KIT_DIR).replace('\\', '/').rstrip('/').lower() + '/'
     cwd_b = str(hook.get('cwd') or '') or os.getcwd()
     for st in sts:
@@ -2528,7 +2528,8 @@ def check_base_tools(a, verb=None):
                         sec = float(sm.group(1))
                 elif lf == 'timeout' and (tm := re.search(r'/t\s+(\d+)', p['text'], re.I)):
                     sec = float(tm.group(1))
-                if sec is not None and sec > _int('guard.sleepMaxSec') and not (sec <= max(10, _int('guard.fgTimeoutMaxSec') - 30) and in_workflow(hook)):   # a step's own wait hint: 19 denied 12-21
+                slept += sec or 0   # the call's total: one bounded wait
+                if sec is not None and sec > _int('guard.sleepMaxSec') and not (slept <= max(10, _int('guard.fgTimeoutMaxSec') - 30) and in_workflow(hook)):   # a step's own wait hint: 19 denied 12-21
                     say('monitor', f"a {_num(sec)} s sleep in the foreground (cap {_num(param('guard.sleepMaxSec'))} s: guard.sleepMaxSec)", base_tool('Monitor'),
                         'run_in_background, then Monitor with an until-loop and timeout_ms')
                 if p['timeout'] > _int('guard.fgTimeoutMaxSec'):
@@ -2617,8 +2618,10 @@ def check_base_tools(a, verb=None):
                 continue
             media = bool([x for x in files if re.search(r'\.(png|jpe?g|gif|webp|bmp|pdf)$', x, re.I)])
             rf, sed_s = read_args(p) if bash and not media else (files, '')
-            if (lf == 'tail' and rf and all(_TASK_OUT.search(x) for x in rf) and re.search(r'\b(until|sleep)\b', raw)
-                    and all(int(n) <= 4000 and '+' not in x for x in av if x not in rf for n in re.findall(r'\d+', x) or ['0'])):
+            opt = ' '.join(x for x in av if x not in rf)
+            cm, lm = re.search(r'(-c\s*|--bytes=)(\d+)\b', opt), re.search(r'(-n\s*|--lines=|^-|\s-)(\d+)\b', opt)
+            if (lf == 'tail' and rf and all(_TASK_OUT.search(x) for x in rf) and re.search(r'\b(until|sleep)\b', re.sub(r'(?m)(^|\s)#[^\n]*', '', raw))
+                    and '+' not in opt and (not cm or int(cm.group(2)) <= 4000) and (not lm or int(lm.group(2)) <= 60)):
                 rf = []   # the wait hint's own end: a capped tail of the waited-on task output (14 denied 12-21)
             cap = re.search(r'(\w+)=(?:\$\(|`)', p['text'])   # V=$(...): captured, not shown, unless the call prints $V
             if rf and not (cap and not re.search(r'\b(echo|printf|cat)\b[^;|&]*\$\{?' + cap.group(1) + r'\b', raw)) and (re.match(r'^(cat|head|tail|less|more|nl|get-content|gc)$', lf) or (not bash and lf == 'type')
@@ -2655,8 +2658,10 @@ def check_base_tools(a, verb=None):
                     big_git = big_git_hint(pre, gv)
                     if big_git:
                         say('bigdiff', big_git[0], 'the narrower call first', big_git[1])
-                        if base_mode('bigdiff').lower() == 'warn' and bash and st is sts[-1] and len(pipe) == 1 and not to_file and '<<' not in raw and not re.search(r'[&\\]\s*$', raw):
-                            hit['cap'] = f'{raw.rstrip()} | head -n {GIT_CAP_LINES}'   # the last statement: a note alone let 6-9k-token git results through (usage -Context 12-21)
+                        base_ = re.sub(r'[\s;]+$', '', raw)   # a rewrite prompts outside bypass mode: the note alone there
+                        if (base_mode('bigdiff').lower() == 'warn' and bash and st is sts[-1] and len(pipe) == 1 and not to_file and '<<' not in raw and not re.search(r'[&\\]$', base_)
+                                and str(hook.get('permission_mode') or '').lower() == 'bypasspermissions' and not re.search(r'(^|\s)#', _QUOTED.sub('""', base_.splitlines()[-1]))):
+                            hit['cap'] = f'{base_} | head -n {GIT_CAP_LINES}'   # the last statement: a note alone let 6-9k-token git results through (usage -Context 12-21)
     # how long and how chained: one short call per step (owner 2026-12-01: 38 of 53 commands over 7,000 chars failed)
     t_max = _int('guard.fgTimeoutMaxSec')
     tv = ti.get('timeout')

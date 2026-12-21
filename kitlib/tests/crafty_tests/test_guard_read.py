@@ -168,6 +168,7 @@ def test_runtime_glob_size(tmp_path, monkeypatch):   # usage -Context: a Glob ov
         guard_client.glob_rule({'pattern': '**/*.ts', 'path': str(tmp_path / 'ws')}, str(tmp_path))
     assert guard_client.glob_rule({'pattern': '**/*.ts', 'path': str(tmp_path / 'ws' / 'ra')}, '') is None   # in a repo
     assert guard_client.glob_rule({'pattern': '*/README.md', 'path': str(tmp_path / 'ws')}, '') is None   # one level: no walk
+    assert guard_client.glob_rule({'pattern': '**/README.md', 'path': str(tmp_path / 'ws')}, '') is None   # an exact name: one path a repo
 
 
 def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard log 2026-12-21: hints named a sed script and /dev/null as the file
@@ -180,15 +181,17 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
         "python - <<'E'\ns=open(p).read().replace('a','b')\n" + 'x=1\n' * 9 + "open(p,'w').write(s)\nE")]
     assert 'Read file_path "D:/w/a.py"' in vr[0] and '"D:/w/a.py"' in vr[1] and 'file_path "$F"' in vr[2] and not vr[3] and 'a count or a range' in vr[4]   # $VAR set in the call: its value
     assert 'use Edit' in vr[5]   # a scripted read-replace-write: the Edit tool
-    gd = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) for c in ('cd r && git diff origin/main...HEAD', "git show a -- '*.ts'; git status")]
-    assert gd[0]['rewrite'] == 'cd r && git diff origin/main...HEAD | head -n 300' and 'capped at 300' in gd[0]['why'] and 'note' in gd[1]   # the last statement only: capped
+    run = lambda c, mode='bypassPermissions': gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix(), 'permission_mode': mode}}) or ''
+    gd = [run(c) for c in ('cd r && git diff origin/main...HEAD;', "git show a -- '*.ts'; git status", 'git diff a...b # all')] + [run('git diff a...b', 'default')]
+    assert gd[0]['rewrite'] == 'cd r && git diff origin/main...HEAD | head -n 300' and 'capped at 300' in gd[0]['why']   # the last statement only: capped
+    assert all('rewrite' not in x and 'note' in x for x in gd[1:])   # not last, a comment, a prompting mode: the hint alone
     wait, out = "timeout 90 bash -c 'until grep -q EXIT= \"T/tasks/b1.output\"; do sleep 2; done'", 'T/tasks/b1.output'   # guard log 12-21: 14 wait + tail denied
-    wt = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) or '' for c in (
-        f'{wait}; tail -c 300 "{out}"', f'{wait}; tail -n +1 {out}', f'tail -n 5 {out}', f'{wait}; tail -n 5 q/x.log')]
-    assert not wt[0] and all('base-tool read' in x for x in wt[1:])   # the whole file, no wait, another file: Read
-    monkeypatch.setattr(gs, 'in_workflow', lambda hook: True)   # a workflow step's sleep within its own wait hint's bound
-    sl = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) or '' for c in ('sleep 60', 'sleep 200')]
-    assert not sl[0] and 'base-tool monitor' in sl[1]
+    wt = [run(c) for c in (f'{wait}; tail -c 300 "{out}"', f'{wait}; tail -n +1 {out}', f'tail -n 5 {out}', f'{wait}; tail -n 5 q/x.log',
+                           f'{wait}; tail -n 4000 {out}', f'tail -n 5 {out} # sleep')]
+    assert not wt[0] and all('base-tool read' in x for x in wt[1:])   # the whole file, no wait, another file, too many lines: Read
+    monkeypatch.setattr(gs, 'in_workflow', lambda hook: True)   # a workflow step's sleeps within its own wait hint's bound
+    sl = [run(c) for c in ('sleep 60', 'sleep 200', 'sleep 60; sleep 60')]
+    assert not sl[0] and 'base-tool monitor' in sl[1] and 'base-tool monitor' in sl[2]
 
 
 def test_fetch_json_read_in_the_same_call(tmp_path):   # faults 2026-12-19: curl -o an HTML page, then json.load

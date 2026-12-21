@@ -150,7 +150,9 @@ def test_left_out_rechecks_the_live_task(kit_env, monkeypatch):
     assert [x['who'] for x in sr.qa_left_out_flags()] == ['B2 (testy-lo-1)', 'C3 (testy-lo-1)']   # default wiring: A1 cleared live
     views = []
     monkeypatch.setattr(tracker, 'get_task', lambda i: views.append(i) or live.get(i))
-    assert len(list(sr.qa_left_out_flags())) == 2 and views == ['A1']   # B2, C3 answered 'still left out' within the hour: no view
+    assert len(list(sr.qa_left_out_flags())) == 2 and views == []   # A1 cleared, B2, C3 'still left out' within the hour: no view
+    later = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=61)
+    assert len(list(sr.qa_left_out_flags(now=later))) == 2 and views == ['B2', 'C3']   # the hour is over: asked again
     live['B2']['status'] = 'Closed'
     assert prepare.left_out_cleared('B2', why['B2']) is True       # closed: nothing to test
     seen = []
