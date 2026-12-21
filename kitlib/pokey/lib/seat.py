@@ -1,6 +1,6 @@
 """pokey seat: QA item claims, gate memory leases, and per-seat login allocation.
 Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again).
-Sections: L15-100 records · L103-172 logins · L175-345 verb"""
+Sections: L15-100 records · L103-172 logins · L175-343 verb"""
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re
 from typing import Literal
 
@@ -283,12 +283,10 @@ def _acquire(sx, agent, kind, ln, run_dir, code, owner, wait_minutes, keep_free,
         run = osp.basename(run_dir.rstrip('\\/'))
         cf = osp.join(sx.claims, f'{_safe(run)}__{_safe(code)}.json')
         with sx.locked():
-            verdict = None
-            if osp.exists(osp.join(run_dir, code, 'finalize.json')):
-                verdict = f'ALREADY: {code} was finished and published'
-            elif osp.exists(osp.join(run_dir, code, 'held.json')):
-                verdict = f'ALREADY: {code} was tested; results held for the lead to publish'
-            else:
+            from pokey.lib.results import saved_items
+            verdict = {'published': f'ALREADY: {code} was finished and published', 'held': f'ALREADY: {code} was tested; results held for the lead to publish',
+                       'partial': f'ALREADY: {code} was tested; its publish was cut short: pokey.py finalize -Code {code}'}.get((saved_items(run_dir, code).get(code) or {}).get('state'))
+            if not verdict:
                 c = _read(cf) if osp.exists(cf) else None
                 if c and c.get('owner') != owner and sx.lease_live(c, cf):
                     verdict = f"ALREADY: {code} is being tested by worker {c.get('owner')}"

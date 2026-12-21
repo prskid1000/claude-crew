@@ -101,7 +101,7 @@ def checks(code, *rows):
 STEP = {'ok': True, 'output': 'EXIT=0'}
 TAIL = {'budget': [{'ok': True, 'output': '{"spent": 1, "minutes": 1}'}] * 3, 'seat-logins': STEP, 'plan-record': STEP, 'learn': {'signals': 1},
         'saved': {'ok': True, 'output': 'SAVED {}'}}
-F12 = [{'code': c, 'title': c, 'guideFile': 'g.md', 'subtasks': [{'id': 'T-1', 'name': 'n'}]} for c in ('F1', 'F2')]
+F12 = [{'code': c, 'title': c, 'guideFile': 'g.md', 'subtasks': [{'id': 'T-1', 'name': 'n'}]} for c in ('F1', 'F2', 'F3')]
 LANES = {'app': {'kind': 'app', 'devices': True, 'followUp': 'web'}, 'web': {'kind': 'web'}}
 STILL = checks('L1', check('C1', 'NOT_TESTED', cause='env-data', env_fix='seed'))
 RUNS = [   # (args, replies, step labels, DONE line)
@@ -134,11 +134,11 @@ RUNS = [   # (args, replies, step labels, DONE line)
      ['saved', 'record-args', 'test:F1', 'retest-strong:F1', 'verify:F1', 'close:F1', 'budget', 'seat-logins', 'plan-record', 'learn'],
      'DONE: F1: pass 4/6, fail 2, not tested 0, out of scope 0, pending 0'),
     ({'items': F12},   # a resumed run (dec-stopped): F1 published by the stopped try is not run again, its saved rows give its line
-     {**TAIL, 'record-args': recorded(budget='{}'), 'saved': {'ok': True, 'output': 'SAVED {"F1":{"state":"published","results":["PASS","FAIL"]}}'},
+     {**TAIL, 'record-args': recorded(budget='{}'), 'saved': {'ok': True, 'output': 'SAVED {"F1":{"state":"published","n":{"PASS":1,"FAIL":1}},"F3":{"state":"partial","n":{"PASS":2}}}'},
       'test:F2': checks('F2', check('C1', 'FAIL', defect='own')), 'close:F2': STEP,
       'verify:F2': {'verdicts': [{'id': 'C1', 'outcome': 'confirmed', 'attempts': 1, 'observed': 'again', 'evidence': [], 'basis': 'a.js:3'}]}},
      ['saved', 'record-args', 'test:F2', 'verify:F2', 'close:F2', 'budget', 'seat-logins', 'plan-record', 'learn'],
-     'DONE: F1: pass 1/2, fail 1, not tested 0, out of scope 0, pending 0 (saved: published) | F2: pass 0/1, fail 1, not tested 0, out of scope 0, pending 0'),
+     'DONE: F1: pass 1/2, fail 1, not tested 0, out of scope 0, pending 0 (saved: published) | F3: pass 2/2, fail 0, not tested 0, out of scope 0, pending 0 (saved: partial) | F2: pass 0/1, fail 1, not tested 0, out of scope 0, pending 0'),
 ]
 
 
@@ -146,9 +146,10 @@ RUNS = [   # (args, replies, step labels, DONE line)
 def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, replies)
     assert [c['label'] for c in out['calls']] == labels and done in out['logs'] and 'missing' not in out, out
-    assert out['result']['retroDue'] is True, out
+    assert out['result']['retroDue'] is True and out['result']['unpublished'] == (['F3'] if 'partial' in done else []), out   # a cut publish: finalize, no retest
     prompts = {c['label']: c['prompt'] for c in out['calls']}
-    assert all('SAVE AS YOU GO' in p for k, p in prompts.items() if k.startswith('test:')), prompts   # a stopped run keeps each finished check
+    testers = [p for k, p in prompts.items() if re.match(r'(test|retest|retest-strong|envfix-retest|handoff):', k)]   # a stopped run keeps each finished check
+    assert testers and all('SAVE AS YOU GO' in p and 'to the LAST STEP file' in p for p in testers), testers[:1]
     patched = [p for k, p in prompts.items() if k.split(':')[0] in ('close', 'hold') and '<<<PATCH' in p]
     assert (patched or done.startswith('DONE: L1:')) and all("-File '/ws/runs/testy-env-a/" in p and '-Patch' not in p for p in patched), patched   # a long patch never inline
     assert 'add-followups' not in prompts or "os.replace(f+'.tmp',f)" in prompts['add-followups']   # run.json: built, then swapped in whole

@@ -12,8 +12,8 @@ export const meta = {
 }
 
 // Sections: L17-61 shared · L62-107 args · L108-129 record-args · L130-168 prepare · L169-190 config · L191-263 prompts ·
-//   L265-288 local · L290-317 app · L318-366 test-prompt · L368-419 verify · L421-602 run-item · L604-623 pool ·
-//   L625-677 budget · L678-732 run · L734-750 learn
+//   L265-288 local · L290-317 app · L318-366 test-prompt · L368-419 verify · L421-602 run-item · L604-622 pool ·
+//   L624-676 budget · L677-730 run · L732-748 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -341,7 +341,7 @@ ${it.extra || ''}
 ${planBlock(it)}
 ${it.only ? `SCOPE: test ONLY these checks: ${it.only.join(', ')}. Return only those.` : 'Work through ALL checks in the guide. Return every check with the guide\'s own numbers.'}
 Return checks, findings, setup_changes and data_created; attempts and window per check (pokey step 5 "LLM-driven checks").
-SAVE AS YOU GO (pokey step 6): the rows so far after each check.
+SAVE AS YOU GO (pokey step 6): the rows so far after each check, to the LAST STEP file.
 LAST STEP (pokey step 6): that result, schema keys only, as ${outDir(it)}/${it.scoped ? 'results-retry.json' : 'results.json'} (Write tool), then
  ${CHECK(it, it.scoped ? ' -Results results-retry.json' : '')} until exit 0 (publishes nothing; ${CHECK_FAILS}).
  Return the checks as the file now has them (fixed names).${it.scoped ? `
@@ -425,7 +425,7 @@ const mergeFindings = (r1, r2) => [...new Set([...(r1.findings || []), ...(r2.fi
 const ntShare = (r) => (r && r.checks.length ? r.checks.filter(retryable).length / r.checks.length : 1)
 const retryIds = (r) => [...new Set(r.checks.filter(retryable).map((c) => c.guideId || c.id))]
 const tag = (L) => (L ? '@' + L.name : '')
-const tally = (code, rs) => { const n = (k) => rs.filter((r) => r === k).length; return `${code}: pass ${n('PASS') + n('PASS_WITH_NOTE')}/${rs.length - n('OUT_OF_SCOPE')}, fail ${n('FAIL')}, not tested ${n('NOT_TESTED')}, out of scope ${n('OUT_OF_SCOPE')}, pending ${n('PENDING')}` }
+const tally = (code, m = {}) => { const n = (k) => m[k] || 0; return `${code}: pass ${n('PASS') + n('PASS_WITH_NOTE')}/${Object.values(m).reduce((a, b) => a + b, 0) - n('OUT_OF_SCOPE')}, fail ${n('FAIL')}, not tested ${n('NOT_TESTED')}, out of scope ${n('OUT_OF_SCOPE')}, pending ${n('PENDING')}` }
 // a retry's results replace the NOT_TESTED checks it ran (still blocked: its env_fix)
 // verify: '<status> | <re-test> | <note audit>' (pokey.py VerifyStatus reads the status)
 const vJoin = (...parts) => parts.filter(Boolean).join(' | ')
@@ -580,7 +580,7 @@ async function runItem(it, idx, L) {
   }
  }
  const n = (k) => res.checks.filter((c) => c.result === k).length
- const line = tally(it.code, res.checks.map((c) => c.result))
+ const line = tally(it.code, res.checks.reduce((m, c) => (m[c.result] = n(c.result), m), {}))
  const pending = res.checks.filter((c) => c.result === 'PENDING').map((c) => c.id), holdLocal = envFixOpen &&!res.checks.some((c) => c.result === 'FAIL' && !['new', 'other'].includes(c.defect) && !c.knownBug)
  if (it.skipClose || holdLocal || broken) {
   // verdicts stay on disk for the lead (finalize -Code); held.json tells supervise + workers
@@ -611,7 +611,6 @@ async function pool(list, size, offset, deviceOf) {
    if (!(await gate('Test'))) { STOPPED.push(list[k].code); continue }
    out[k] = await runItem(list[k], offset + k, deviceOf ? deviceOf(w) : null).catch((e) => ({ code: list[k].code, error: String(e) }))
   }
-  // app lane done: every lease of its id goes
   const L = deviceOf ? deviceOf(w) : null
   if (L && L.name) {
    await runStep(`${PY} ${ORCH} release -Agent '${LEASE(L)}' -Reason 'agent finished'`, `release:${L.name}`, 'Close').catch(() => null)
@@ -623,9 +622,9 @@ async function pool(list, size, offset, deviceOf) {
 }
 
 // ---- budget: saved items, batch, plan cap, stop line
-// dec-stopped: items an earlier try published or held: not run again, saved rows give the line
-const sv = R.prepared ? 'SAVED {}' : unwrap(((await runStep(`${PY} ${Q} results saved -RunDir '${q0(R.runDir)}'`, 'saved', 'Test')) || {}).output), SAVED = jl('SAVED', sv) || (log(`WARNING: no SAVED line (${sv.slice(0, 99)}): every item runs`), {})
-const kept = R.items.filter((it) => SAVED[it.code]).map(({ code: c }) => ({ code: c, summary: `${tally(c, SAVED[c].results || [])} (saved: ${SAVED[c].state})`, pending: SAVED[c].pending }))
+// dec-stopped: published or held items are not run again; saved rows give the line
+const sv = R.prepared ? 'SAVED {}' : unwrap(((await runStep(`${PY} ${Q} results saved -RunDir '${q0(R.runDir)}'`, 'saved', 'Test').catch(() => null)) || {}).output), SAVED = jl('SAVED', sv) || (log(`WARNING: no SAVED line, all run (${sv.slice(0, 80)})`), {})
+const kept = R.items.filter((it) => SAVED[it.code]).map(({ code: c }) => ({ code: c, summary: `${tally(c, SAVED[c].n)} (saved: ${SAVED[c].state})`, pending: SAVED[c].pending, unpublished: SAVED[c].state === 'partial' }))
 const TODO = R.items.filter((it) => !SAVED[it.code])
 // BUDGET: over the cap -> refused + split; at stopAt no new item, rest -> next
 const BATCH = R.batch > 0 && TODO.length > R.batch ? R.batch : 0
@@ -637,7 +636,7 @@ const REC = await recordArgs(RUN, R.runDir, 'Test', PLAN)
 takeConfig(REC); takeSteps(jl('CONFIG', REC))
 if (/^STEPS REFUSED/m.test(REC)) throw new Error(`testy.js: ${REC.match(/^STEPS REFUSED .*$/gm).join('; ')}: not started (a class b override needs args.stepsDecision)`)
 Object.assign(BUD, jl('BUDGET', REC)); BUD.unit = BUD.estimate / (R.items.length - kept.length || 1)
-// launch -Self PLAN <json>: order, pool, budget = p90 + margin
+// launch -Self PLAN: order, pool, budget = p90 + margin
 PLANJ = jl('PLAN', REC) || null
 if (PLANJ) {
  log(`${PLANJ.line || (/^PLAN testy .*$/m.exec(REC) || [''])[0]}`)
@@ -697,7 +696,7 @@ const parts = await Promise.all([...lanes.filter((l) => !l.c.devices && l.items.
 const all = [...kept, ...parts.flat().filter(Boolean)]
 if (NODEV && devLanes.length) log(`NOT_TESTED (devices none; tasks stay open): ${devLanes.flatMap((l) => l.items.map((it) => it.code)).join(', ')}`)
 
-// follow-ups: PENDING checks -> an item <code><Lane initial> on its followUp lane, in run.json first
+// follow-ups: PENDING checks -> item <code><Lane initial> on its followUp lane, run.json first
 const fuLane = (it) => { const t = laneCfg(it).followUp; return t && t in QL ? t : '' }
 const pend = all.filter((x) => x.pending && x.pending.length).map((r) => ({ r, it: R.items.find((x) => x.code === r.code) })).filter((p) => p.it)
 for (const { r, it } of pend.filter((p) => !fuLane(p.it) || (QL[fuLane(p.it)].devices && !LANES.length))) {
@@ -706,7 +705,7 @@ for (const { r, it } of pend.filter((p) => !fuLane(p.it) || (QL[fuLane(p.it)].de
 }
 const followUps = pend.filter((p) => fuLane(p.it) && !(QL[fuLane(p.it)].devices && !LANES.length)).map(({ r, it }) => {
  const t = fuLane(it), code = `${it.code}${t[0].toUpperCase()}`, dev = !!QL[t].devices
- if (R.items.some((x) => x.code === code)) return null
+ if (R.items.some((x) => x.code === code) || SAVED[code] || LATER.includes(code)) return null
  return { ...it, code, title: `${it.title} — ${t} checks ${r.pending.join(', ')}`, lane: t, only: r.pending,
   taskFiles: [...(it.taskFiles || []), `${outDir(it)}/results.json`],
   extra: `${it.extra || ''} The ${laneOf(it)} pass (${it.code}) left ${r.pending.join(', ')} PENDING for ${dev ? 'a device' : `the ${t} lane`}: test exactly those${dev ? ' on your phone' : ''}.` }
@@ -725,7 +724,6 @@ await measure('Test')
 if (LANES.length) await runStep(`${PY} ${ORCH} release -Agent '${LANES.map(LEASE).join(',')}' -Reason 'agent finished'`, 'release:lanes', 'Close').catch(() => null)   // backstop: idempotent
 // seat logins deactivated (a crashed run: bossy.py cleanup)
 await runStep(`${PY} ${Q} seat cleanup -RunDir '${R.runDir}'`, 'seat-logins', 'Close').catch(() => null)
-// actual vs predicted minutes -> .state/qa-times.jsonl (the next plan learns)
 await runStep(`${PY} ${ORCH} plan -Record -RunDir '${R.runDir}'`, 'plan-record', 'Close').catch(() => null)
 const made = all.flatMap((r) => (r.result && r.result.data_created) || [])
 if (made.length && stepOn('steps.test.dataCleanup', null, 'off')) log(`data cleanup: ${((await agent(`Kind cleanup: drop this run's test data (keep [Bug] evidence).${PATHS}\n${made.slice(0, 200).join('\n')}`, { label: 'data-cleanup', phase: 'Close', schema: OK_SCHEMA, agentType: 'datay' })) || {}).ok ? 'done' : 'open'}`)

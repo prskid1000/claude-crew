@@ -12,17 +12,17 @@ Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lin
 - **Times:** `kit_stamp` (UTC ISO ms), never in a name; readers accept older forms.
 - **Ids:** stable, file-safe; task = tracker id; names: `kitbag.py naming next name <kind> <topic>` (<= 12 chars, tie -2).
 - **Change a schema:** bump `v<n>` in its row and the writer; readers accept `n-1`. New file: a `_paths` name + a row.
-  Deleting state in use: owner decides.
-- **Lifecycle:** `.runtime` ages by `_paths.keep`; `.state` trims Inventory logs only (age, size), deletes `tracking.json.migrated`.
+  Deleting live state: owner decides.
+- **Lifecycle:** `.runtime` ages by `_paths.keep`; `.state` trims Inventory logs (age/size), deletes `tracking.json.migrated`.
 
 ## Indexes
 - `.state/tasks/<id>.json`:
   - `track` (`bossy.py track`: MRs in merge order, mergeAfter, onMerged, done, `removed[]`, `routes[]`).
   - `docs.<kind>` (url, key, type: `devtools.py doc --key <id>:<kind>`); `comments.<kind>` (`tracker comment -Kind`).
-  - `envRuns[]` (env, run, code, pass, fail, notTested, doc: `pokey.py finalize`); `cases`.
+  - `envRuns[]` (env, run, code, pass, fail, notTested, pending, doc: `pokey.py finalize`); `cases`.
   - `rollup` (`lib/task_rollup.py`; a parent: sections, milestones, `parentClosed`, `closedByRollup`, `closeHold`).
   - Items: `itemIds` / `itemsFrom` / `itemsSig` / `itemsFinal`; `itemsDropped` (`track forget-item`); `itemsOpenMrs`; `heldNote`.
-- `<qa run>/index.json`: `items.<code>` -> tasks, doc, pubKey, pass, fail (`pokey.py finalize`); build run: `waves`.
+- `<qa run>/index.json`: `items.<code>` -> tasks, doc, pubKey, pass, fail (`pokey.py finalize`); build: `waves`.
 
 ## Inventory
 Schema: `<form>[=<glob>] v<n>: <required keys> [+ <allowed keys>]` (another key = drift, BAD); a `<name>:<part>` row =

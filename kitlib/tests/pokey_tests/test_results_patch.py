@@ -78,13 +78,23 @@ def test_patch_guards_text_and_evidence(tmp_path):
         results('patch', run_dir=rd, code='T1', file=str(pf), patch='{}')
     with pytest.raises(RuntimeError, match='-Code <item code> is required'):
         results('patch', run_dir=rd, patch='{}')
+    from pokey.lib import prepare
+    recs = []
     saved = lambda: json.loads(results('saved', run_dir=rd).removeprefix('SAVED '))   # dec-stopped: a resumed testy skips these
     rows = [c['result'] for c in json.loads((tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8'))['checks']]
-    assert saved() == {}   # tested, neither held nor published: run again
-    results('hold', run_dir=rd, code='T1', why='env')
-    assert saved() == {'T1': {'state': 'held', 'results': rows}}
-    (tmp_path / 'T1' / 'finalize.json').write_text('{}', encoding='utf-8')   # seat acquire's ALREADY reads the same files
-    assert saved()['T1']['state'] == 'published'
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(prepare, 'deploy_records', lambda: recs)
+        assert saved() == {}   # tested, neither held nor published: run again
+        results('hold', run_dir=rd, code='T1', why='env')
+        assert saved() == {'T1': {'state': 'held', 'n': {r: rows.count(r) for r in rows}}}
+        fj = tmp_path / 'T1' / 'finalize.json'   # seat acquire's ALREADY reads the same verdict
+        (tmp_path / 'run.json').write_text(json.dumps({'target': 't', 'items': [{'code': 'T1', 'subtasks': [{'id': 'K-1', 'mrs': 'g/a!1'}]}]}), encoding='utf-8')
+        fj.write_text(json.dumps({'subtasks': [{'id': 'K-1', 'commentFailed': True}]}), encoding='utf-8')
+        assert saved()['T1']['state'] == 'partial'   # a publish cut short: finalize again, no retest
+        fj.write_text(json.dumps({'subtasks': [{'id': 'K-1'}]}), encoding='utf-8')
+        assert saved()['T1']['state'] == 'published'
+        recs.append({'target': 't', 'at': '2999-01-01T00:00:00+00:00', 'mrs': ['a!1']})   # deployed again after the publish
+        assert saved() == {} and not fj.exists() and list((tmp_path / 'T1').glob('round*/finalize.json'))   # that round archived: tests afresh
 
 
 def test_finalize_counts_and_hash_follow_patched_results(tmp_path):
@@ -211,7 +221,7 @@ def test_guide_map_ranges_match_headings(tmp_path):
     assert s.read_text(encoding='utf-8') == '# Guide\n\n## A\nrow\n'
 
 
-def test_prepare_group_resolves_by_deployment(monkeypatch):
+def test_prepare_group_resolves_by_deployment(monkeypatch, tmp_path):
     """A deploy group resolves to the target where the MRs are deployed; local and unknown groups are not deploy groups.
     Deploy rows come in-process on one Probe per prepare: shared over tasks, failed answers asked again, a new prepare starts fresh."""
     from pokey.lib import deployed as dp, prepare
@@ -237,8 +247,23 @@ def test_prepare_group_resolves_by_deployment(monkeypatch):
     assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', batch=['g/a!1, b!2'])]) == runs[0]
     assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T11:00:00+00:00', mrs=['a!1'])]) is None   # deployed again since
     assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', mrs=['b!2'])]) is None   # its deploy unproven
-    runs[0]['notTested'] = 1
+    runs[0]['pending'] = 1
+    assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', mrs=['a!1'])]) is None   # PENDING checks left: not done
+    runs[0].update(pending=0, notTested=1)
     assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', mrs=['a!1'])]) is None   # an incomplete result
+    runs[0]['notTested'] = 0   # a selection of that task: left out with the run that tested it
+    from _kit import tracker
+    from pokey.lib import targets
+    monkeypatch.setattr(tracker, 'get_task', lambda t: {'name': 'one', 'description': 'x'})
+    monkeypatch.setattr(targets, 'resolve_target', lambda tl, t: {'name': t})
+    monkeypatch.setattr(targets, 'target_local_env', lambda t: '')
+    for k, v in {'task_mrs': lambda d, t: ['a!1'], 'guide_doc_spec': lambda: None, 'waits_on_not_live': lambda *a: [],
+                 'deploy_records': lambda: [rec('2026-12-20T09:00:00+00:00', mrs=['a!1'])]}.items():
+        monkeypatch.setattr(prepare, k, v)
+    monkeypatch.setattr(prepare, 'deployed_rows', lambda mrs, t: [{'mr': 'a!1', 'state': 'DEPLOYED'}])
+    lines = list(prepare._prepare(json.dumps({'runFolder': str(tmp_path / 'testy-x'), 'target': 'hm-st', 'tasks': ['t1'], 'all': True}), False, ''))
+    left = json.loads((tmp_path / 'testy-x' / 'run.json').read_text(encoding='utf-8'))['left']
+    assert ' 0 item(s), 1 left out' in lines[0] and left[0]['reason'].startswith('tested on this deploy: r1 T1, pass'), (lines, left)
 
 
 def test_finalize_report_route_follows_the_testing_doc_switch(tmp_path, monkeypatch):

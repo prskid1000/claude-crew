@@ -1,6 +1,6 @@
 """pokey results: manage tester results.json, workflow delta patches by check id, and held.json markers.
 Usage: verb `results patch|hold|saved` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
-Sections: L11-42 rows · L45-179 results"""
+Sections: L11-42 rows · L45-199 results"""
 import json, os, os.path as osp, re, shutil, sys
 from typing import Literal
 
@@ -43,18 +43,38 @@ def _field_of(finding, texts):
 
 
 # ---- results: patch | hold | saved
-def saved_items(run_dir):
-    """{code: {state, results}} of the run's items already closed as seat acquire reads them: published (finalize.json) or held (held.json);
-    results = each saved row's result (testy.js sums them like a live item), pending = its PENDING ids; a resumed run skips these (dec-stopped)."""
+def saved_items(run_dir, code=''):
+    """{code: {state, n, pending?}} of the run's items closed on the current deploy, as seat acquire reads them: published (finalize.json
+    records every subtask, no failed comment or [Bug]), partial (a publish cut short: finalize -Code again, no retest) or held (held.json);
+    a deploy-log record of the item's MRs on its target after that file: that round is archived (retest archive_round), the item tests
+    afresh. n = saved row counts by result,
+    pending = PENDING ids (the follow-up a killed run never added). A resumed testy skips these (dec-stopped); code: that item only."""
+    from datetime import datetime, timezone
+    from pokey.lib.prepare import deploy_records, last_deploy
     obj = lambda *p: v if isinstance(v := read_json(osp.join(run_dir, *p)), dict) else {}
-    out = {}
-    for it in [i for i in obj('run.json').get('items') or [] if isinstance(i, dict)]:
-        c = str(it.get('code') or '')
-        st = next((s for s, f in (('published', 'finalize.json'), ('held', 'held.json')) if c and osp.isfile(osp.join(run_dir, c, f))), '')
-        if st:
-            rows = [x for x in obj(c, 'results.json').get('checks') or [] if isinstance(x, dict)]
-            pend = [str(x.get('id') or '') for x in rows if x.get('result') == 'PENDING']   # the follow-up item a killed run never added
-            out[c] = {'state': st, 'results': [str(x.get('result') or '') for x in rows], **({'pending': pend} if pend else {})}
+    run, out = obj('run.json'), {}
+    items = [i for i in run.get('items') or [] if isinstance(i, dict) and (not code or i.get('code') == code)] or ([{'code': code}] if code else [])
+    for it in items:
+        c, subs = str(it.get('code') or ''), [s for s in it.get('subtasks') or [] if isinstance(s, dict)]
+        f = next((osp.join(run_dir, c, n) for n in ('finalize.json', 'held.json') if c and osp.isfile(osp.join(run_dir, c, n))), '')
+        dep = f and last_deploy([s.get('mrs') or '' for s in subs], str(it.get('target') or run.get('target') or ''), deploy_records())
+        if f and dep and dep > datetime.fromtimestamp(osp.getmtime(f), timezone.utc):
+            from pokey.lib.retest import archive_round
+            print(*archive_round(run_dir, c), file=sys.stderr)   # an earlier deploy's round: the item tests afresh
+            continue
+        if not f:
+            continue
+        st = 'held'
+        if f.endswith('finalize.json'):
+            recs = {str(r.get('id') or '').lower(): r for r in obj(c, 'finalize.json').get('subtasks') or [] if isinstance(r, dict)}
+            done = all(str(s.get('id') or '').lower() in recs for s in subs) and not any(r.get('commentFailed') or r.get('bugError') for r in recs.values())
+            st = 'published' if done else 'partial'
+        rows = [x for x in obj(c, 'results.json').get('checks') or [] if isinstance(x, dict)]
+        n = {}
+        for x in rows:
+            n[str(x.get('result') or '')] = n.get(str(x.get('result') or ''), 0) + 1
+        pend = [str(x.get('id') or '') for x in rows if x.get('result') == 'PENDING']
+        out[c] = {'state': st, 'n': n, **({'pending': pend} if pend else {})}
     return out
 
 

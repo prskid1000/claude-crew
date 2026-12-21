@@ -102,7 +102,7 @@ Work around each blocker (else data, user, path, the API, the lead notes); NOT_T
 args, one of:
 1. Select (Prepare, pokey L1): { select: { statuses?: ['promoted', 'inTest'] (default inTest, else the next on-role), lists?, tasks?, exclude?, mine?, assignee? } or task ids,
  target: '<targets.local.json name | qa.targets group>', kitDir, name?, mandate? }
-2. Short form (preferred): { runDir, kitDir (absolute: every form), only?: [codes], lanes?, instance?: 'w2' (an extra worker), batch?: <items per run; the rest -> next>, maxMinutes?: <owner override only; omit: the plan's p90 + margin>, config?: { tiers, models } (bossy.py recover: a resume) }
+2. Short form (preferred): { runDir, kitDir (absolute), only?: [codes], lanes?, instance?: 'w2' (an extra worker), batch?: <items per run; rest -> next>, maxMinutes?: <owner override only>, config?: { tiers, models } (bossy.py recover: a resume) }; saved items: not rerun (pokey.py retest)
 3. Full run.json (+ runDir; also written to <runDir>/run.json for pokey.py finalize):
 { runDir: '<runtime>/work/qa-runs/<run>', kitDir: '<abs .claude>', title: '<doc names, bug titles>', target: '<targets name>',
  tester: 'Full Name', mandate: ['<the request, verbatim>'], context: '<builds, accounts, data, screens>', contextFiles: ['<read first>'],
