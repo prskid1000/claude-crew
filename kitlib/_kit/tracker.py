@@ -1117,7 +1117,7 @@ def similar_tasks(name, list_id='', parent='', related=(), skip=()):
         return []
     c = {}
     if not parent or parent == '-':
-        for st in [k for k in statuses() if k != 'closed']:
+        for st in [k for k in statuses() if k != 'closed']:   # onHold too: a held task is open work a new one may duplicate
             for x in get_tasks(list_id, st):
                 c[str(x.get('id'))] = x
     for i in [x for x in [parent, *(related or [])] if x and x != '-']:

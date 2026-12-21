@@ -30,9 +30,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L50-93 config · L95-180 run · L183-375 tracker · L378-684 process · L687-757 git host · L760-879 scope · L882-1131 MR ·
-  L1134-1484 merge · L1488-1726 docs · L1729-2080 publish · L2083-2519 testing-doc quality (owner 2026-12-10) ·
-  L2522-2824 artefact verbs · L2827-2839 plugins · L2842-3198 selftest · L3201-3341 CLI
+Sections: L50-93 config · L95-180 run · L183-375 tracker · L378-681 process · L684-754 git host · L757-876 scope · L879-1128 MR ·
+  L1131-1481 merge · L1485-1723 docs · L1726-2077 publish · L2080-2516 testing-doc quality (owner 2026-12-10) ·
+  L2519-2821 artefact verbs · L2824-2836 plugins · L2839-3195 selftest · L3198-3339 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -547,9 +547,6 @@ def bug_twins(tid, ts):
         elif str(x.get('name') or '').startswith(bp) or 'bug' in [str(t).lower() for t in x.get('tags') or []]:   # keyed: the kind is a tag
             out.append(x)
     return out
-
-
-STATUS_ROLES = ('open', 'inProgress', 'review', 'failedReview', 'promoted', 'inTest', 'failedTesting', 'closed')   # finish [status]: a role key
 
 
 def area_docs(tid, t, ts, ai, guide):
@@ -3252,7 +3249,8 @@ def _cli():
             print(f'  e.g. {USAGE_EXAMPLES[cmd]}', file=sys.stderr)
         sys.exit(2)
     if cmd == 'finish':
-        if len(a) > 4 or (len(a) > 3 and a[3] not in STATUS_ROLES):   # dec-remove (owner 2026-12-01): no solution text, a status role only
+        from crafty.lib.task_items import STATUS_ROLES   # one role list; onHold is never set
+        if len(a) > 4 or (len(a) > 3 and (a[3] not in STATUS_ROLES or a[3] == 'onHold')):   # dec-remove (owner 2026-12-01): no solution text, a status role only
             raise SystemExit(f'finish {a[1]}: no solution argument any more (the solution comment is removed): devtools.py finish {a[1]} <testing doc> [status] --ai <ai doc>. Nothing was written.')
         prior_gate(a[1], '', f'devtools.py finish {a[1]}')
         if 'cases' in (a[2], opt.get('--ai')) and (state_read(task_file(a[1])) or {}).get('cases'):   # retro tidy-3: refusals for a missing human check row

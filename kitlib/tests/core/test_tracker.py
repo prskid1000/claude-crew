@@ -47,6 +47,9 @@ def test_tracker_pure_and_local_flow(tr, capsys, monkeypatch):
     # parent follows its subtasks: a held subtask holds it; a held parent moves only to inTest, once every open subtask is in test
     assert ti.parent_status_target('onHold', ['inTest', 'closed']) == 'inTest' and ti.parent_status_target('onHold', ['inTest', 'promoted']) == ''
     assert ti.parent_status_target('promoted', ['inTest', 'onHold']) == '' and ti.parent_status_target('promoted', ['inTest']) == 'inTest'
+    assert ti.open_subtasks({'subtasks': [{'id': 'a', 'status': 'blocked'}, {'id': 'b', 'status': 'in test'}]}) == []   # a held subtask: the parent sets its own
+    monkeypatch.setattr(ti, 'scope_roles', lambda sc, refresh=False: {'L9': m, 'L2': {'scope': 'L2', 'live': False, 'unmapped': []}}.get(sc))
+    assert ti.scopes_check(['L9', 'L2']) == ([('L9', ['odd'])], ['L2'])   # the setup -Check row: unmapped names, lists not read
     T._ST['statuses'] = {'inTest': ['in test'], 'review': ['inReview', 'for review']}
     assert T.priority_('1') == T.priority_('1') and T.tr_prio('2') == 'high' and T.tr_short('x' * 200).endswith('...')
     page = 'API error (HTTP 400): <!DOCTYPE HTML><html><head><style>p{x}</style><title>400 Bad Request</title></head><body><h1>Request Header Too Large</h1></body></html>'

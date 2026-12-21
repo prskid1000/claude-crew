@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-264 machine+presets · L267-500 check · L503-765 services · L768-962 template · L965-1063 backup"""
+Sections: L17-264 machine+presets · L267-501 check · L504-766 services · L769-963 template · L966-1064 backup"""
 import datetime, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -364,8 +364,9 @@ def setup_items(layer=(), quick=False):
         add(n, f"L{n}.{_get(c, 'name') or _get(c, 'what')}", st, _s(_get(c, 'what') or _get(c, 'name')), _get(c, 'fix'))
     if on(2) and not quick and _s(_get(cfg, 'tracker', 'type')) not in ('', 'none', 'command'):   # a board column of no kit role is skipped by every move
         from crafty.lib import task_items as ti
-        um = [f"{m['scope']}: {', '.join(m['unmapped'])}" for m in (ti.scope_roles(sc, refresh=True) or {} for sc in ti.tracked_scopes()) if m.get('unmapped')]
-        add(2, 'L2.trackerStatuses', 'MISSING' if um else 'PASS', f"tracked list statuses map to kit roles{': UNMAPPED ' + '; '.join(um) if um else ''}",
+        um, nr = ti.scopes_check()
+        add(2, 'L2.trackerStatuses', 'MISSING' if um else 'WARN' if nr else 'PASS', 'tracked list statuses map to kit roles'
+            + (': UNMAPPED ' + '; '.join(f"{s}: {', '.join(n)}" for s, n in um) if um else '') + (f"; not read: {', '.join(nr)}" if nr else ''),
             'crafty.py tracker roles, then tracker.statuses.<role> (org layer) or tracker.statusMap.<list>.<role>')
     # L3 Claude Code wiring
     if on(3):

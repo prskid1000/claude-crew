@@ -677,19 +677,39 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     assert ('S1', 'inTest', '') in sets and 'S2' not in o and "LIVE  O1  status 'Open', every MR live on stage, not promoted" in o
     assert 'LIVE  O2' not in o and 'LIVE  P2' not in o and "SKIP  P2  status 'in progress'" in o
     # a held parent: HELD while an open subtask lags, never moved on its own; to inTest once every open subtask is in test
-    st.update({'H1': 'blocked', 'S3': 'for test', 'S4': 'promoted'})
+    st.update({'H1': 'blocked', 'S3': 'for test', 'S4': 'promoted', 'H2': 'paused'})
     subs['H1'] = [{'id': 'S3', 'status': 'for test'}, {'id': 'S4', 'status': 'promoted'}]
-    deploys.mark_in_test(apply=True, task=['H1'])
-    assert "HELD  H1  status 'blocked': open subtask(s) not in test: S4 'promoted'" in capsys.readouterr().out and ('H1', 'inTest', '') not in sets
+    deploys.mark_in_test(apply=True, task=['H1', 'H2'])
+    o = capsys.readouterr().out
+    assert "HELD  H1  status 'blocked': open subtask(s) not in test: S4 'promoted'" in o and ('H1', 'inTest', '') not in sets
+    assert "HELD  H2  status 'paused': no MRs and no open subtask to prove it live" in o and '2 held (onHold)' in o
     subs['H1'][1]['status'] = 'in test'
     deploys.mark_in_test(apply=True, task=['H1'])
     assert 'MARKED  H1  in test (2 open subtask(s) in test)' in capsys.readouterr().out and ('H1', 'inTest', '') in sets
+    # its subtask moved in the same run rolls the held parent up: MARKED, not HELD
+    subs['H1'][1]['status'], st['H1'] = 'promoted', 'blocked'
+    jsonio.update_tracking(lambda t: t['tasks'].update({'S4': {'task': 'S4', 'mrs': ['w!10'], 'done': True}}))
+    monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='', dep='': (st.__setitem__('H1', 'in test') if i == 'S4' else None) or sets.append((i, s, back)) or 'ok')
+    deploys.mark_in_test(apply=True, task=['H1'])
+    assert 'MARKED  H1  in test (its open subtasks moved it)' in (o := capsys.readouterr().out) and 'HELD  H1' not in o and 'held' not in o
     # the dry run says what -Apply does: a parent that follows a lagging subtask is KEPT, and the summary counts every outcome
     jsonio.update_tracking(lambda t: t['tasks'].update({'K1': {'task': 'K1', 'mrs': ['w!9'], 'done': True}}))
     st['K1'], subs['K1'] = 'promoted', [{'id': 'S2', 'status': 'in progress'}]
     deploys.mark_in_test(task=['K1'])
     o = capsys.readouterr().out
     assert 'KEPT  K1  would keep it: not set to inTest: it follows its 1 open subtask(s)' in o and '1 kept (follows its subtasks)' in o and 'MARK  K1' not in o
+    # a list with no inTest status: the dry run and -Apply both say KEPT and count it
+    from crafty.lib import task_items
+    jsonio.update_tracking(lambda t: t['tasks'].update({'K2': {'task': 'K2', 'mrs': ['w!11'], 'done': True}}))
+    st['K2'] = 'promoted'
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': st[i], 'subtasks': subs.get(i, []), 'list': 'L7' if i == 'K2' else ''})
+    monkeypatch.setattr(task_items, 'role_names', lambda role, scope='': [] if scope == 'L7' else ['x'])
+    deploys.mark_in_test(task=['K2'])
+    o = capsys.readouterr().out
+    assert 'KEPT  K2  would keep it: scope L7 has no inTest status' in o and '1 kept (its scope has no inTest status)' in o and 'MARK  K2' not in o
+    monkeypatch.setattr(tracker, 'set_status', lambda *a, **k: "SKIPPED: K2 kept 'promoted': scope L7 has no inTest status (step skipped)")
+    deploys.mark_in_test(apply=True, task=['K2'])
+    assert '1 kept (its scope has no inTest status)' in capsys.readouterr().out
     # -Env, no -Mrs: the env's recent deploy records name the MRs; a record with none (deploy record without -Mrs) checks every task
     from _kit import log
     log.write_log('deploy-log', 'record', {'target': 'stage', 'mrs': ['w!5']})

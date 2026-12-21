@@ -2,8 +2,8 @@
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
 Sections: L20-60 helpers · L63-129 kinds · L132-217 the kit table (dec-60) · L220-417 naming (owner 2026-11-24) ·
-  L420-473 branches · L476-758 tags (kitbag.py naming tags) · L761-946 items · L949-1045 move · L1048-1479 status roles ·
-  L1482-1547 task text · L1550-1566 track lines · L1569-1630 task ids · L1633-1730 order · L1733-1894 files
+  L420-473 branches · L476-758 tags (kitbag.py naming tags) · L761-946 items · L949-1045 move · L1048-1486 status roles ·
+  L1489-1554 task text · L1557-1573 track lines · L1576-1637 task ids · L1640-1737 order · L1740-1901 files
 """
 import contextlib, io, os, os.path as osp, re, sys
 
@@ -1141,8 +1141,15 @@ def label_live(labels):
 
 def missing_roles(m):
     """Roles a live scope lacks that dead-end the deploy flow: promoted there, inTest not (deploy intest keeps its tasks)."""
-    r = _d(m).get('roles') or {}
-    return ['inTest'] if _d(m).get('live') and r.get('promoted') and not r.get('inTest') else []
+    r, ov = _d(m).get('roles') or {}, _d(_d(setting('tracker.statusMap', None)).get(_d(m).get('scope')))
+    off = 'inTest' in ov or tracker.status_off('inTest')   # turned off on purpose: statusMap.<list>.inTest null, steps.tracker.inTest off
+    return ['inTest'] if _d(m).get('live') and r.get('promoted') and not r.get('inTest') and not off else []
+
+
+def scopes_check(scopes=None):
+    """Every tracked list read live -> ([(scope, unmapped names)], [scopes not read]): the setup -Check row."""
+    ms = [scope_roles(sc, refresh=True) or {'scope': sc} for sc in (tracked_scopes() if scopes is None else scopes)]
+    return [(m['scope'], m['unmapped']) for m in ms if m.get('unmapped')], [m['scope'] for m in ms if not m.get('live')]
 
 
 def tracked_scopes():
@@ -1273,11 +1280,11 @@ def status_writer():
 
 
 def open_subtasks(was):
-    """The open subtasks a parent's status follows ([]: it sets its own; also when one has a status the kit does not know)."""
+    """The open subtasks a parent's status follows ([]: it sets its own; also when one is held or has a status the kit does not know)."""
     sc = _s(_d(was).get('list'))
     subs = [s for s in _d(was).get('subtasks') or [] if _d(s).get('id')]
     opn = [s for s in subs if not tracker.status_is(_s(s.get('status')), 'closed', sc)]
-    return [] if any(not tracker_status_key(_s(s.get('status')), sc) for s in subs) else opn
+    return [] if any(tracker_status_key(_s(s.get('status')), sc) in ('', 'onHold') for s in subs) else opn
 
 
 def unmapped_status(name, scope=''):
@@ -1409,7 +1416,7 @@ def promoted_live_check(id):
 
 def parent_status_target(parent_key, child_keys, new_child=False, reopen=False):
     """Derive target parent status role from least-advanced open subtask (reopening closed parents on new children); a held
-    subtask holds its parent; a held parent moves only to inTest, once every open subtask is in test (owner 2026-12-21)."""
+    subtask: no guess (as an unknown one); a held parent moves only to inTest, once every open subtask is in test (owner 2026-12-21)."""
     opn = [k for k in child_keys if k and k in STATUS_RANK and k != 'closed']
     if 'onHold' in child_keys:
         return ''

@@ -6,8 +6,8 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (due tasks by name; LIVE NOT IN TEST ACT); the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L21-310 helpers · L313-729 intest · L732-824 deploy · L827-1246 plan · L1249-1310 run · L1313-1406 restart ·
-  L1409-1861 supervise"""
+Sections: L21-310 helpers · L313-747 intest · L750-842 deploy · L845-1264 plan · L1267-1328 run · L1331-1424 restart ·
+  L1427-1879 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -325,7 +325,7 @@ def track_blocker(task_id, trk=None, status=''):
     return f' ({why}{route}; bossy.py track show {task_id})'
 
 
-KEPT_SCOPE, KEPT_SUBS = 'kept (its scope has no inTest status)', 'kept (follows its subtasks)'
+KEPT_SCOPE, KEPT_SUBS, HELD = 'kept (its scope has no inTest status)', 'kept (follows its subtasks)', 'held (onHold)'
 
 
 def keep_why(info):
@@ -466,7 +466,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
     def mr_paths(mr):
         return [x.get('new_path') for x in _ls(mr_changes(_c(mr)).get('changes')) if isinstance(x, dict) and x.get('new_path')]
 
-    gone, tally, ready = [], {}, []
+    gone, tally, ready, held_out = [], {}, [], {}
 
     def add(outcome, detail):
         tally.setdefault(outcome, []).append(detail)
@@ -507,9 +507,9 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         if held:   # never moved on its own; to inTest once every MR and open subtask is live (owner 2026-12-21)
             opn = [s for s in _ls(info.get('subtasks')) if isinstance(s, dict) and not tracker.status_is(str(s.get('status') or ''), 'closed', sc)]
             lag = [f"{s.get('id')} '{s.get('status')}'" for s in opn if not tracker.status_is(str(s.get('status') or ''), 'inTest', sc)]
-            if lag or not (opn or cand[id_]['mrs']):
-                add('held (onHold)', id_)
-                out(f"HELD  {id_}  status '{st}': {'open subtask(s) not in test: ' + ', '.join(lag) if lag else 'no MRs and no open subtask to prove it live'} | {(info.get('name') or '')[:70]}")
+            if lag:   # said after the moves: its subtasks queued here may move it (rollup)
+                add(HELD, id_)
+                held_out[id_] = f"HELD  {id_}  status '{st}': open subtask(s) not in test: {', '.join(lag)} | {(info.get('name') or '')[:70]}"
                 continue
         elif st and not tracker.hook('tracker_status_key')(st, sc):
             from crafty.lib.task_items import unmapped_status
@@ -534,6 +534,10 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
                     if m.get('iid') and re.search(re.escape(tag), f"{m.get('title')} {m.get('source_branch')}", re.I):
                         mrs.append(f"{r}!{m['iid']}")
             mrs = _uniq(mrs)
+        if not mrs and not opn and held:
+            add(HELD, id_)
+            out(f"HELD  {id_}  status '{st}': no MRs and no open subtask to prove it live | {short}")
+            continue
         if not mrs and not opn:
             add('no MRs found', id_)
             out(f'SKIP  {id_}  no MRs found | {short}')
@@ -685,6 +689,20 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         except Exception as e:
             add('blocked', f'{id_}: {e}')
             out(stale + str(e) if stale else f'ERROR {id_}  could not set status: {e}')
+    for h, ln in held_out.items():   # a subtask moved here may have rolled its held parent up to inTest
+        if apply and tally.get('moved to in test'):
+            try:
+                tracker.clear_memo(h)
+                hi = tracker.get_task(h) or {}
+            except Exception:
+                hi = {}
+            if tracker.status_is(str(hi.get('status') or ''), 'inTest', str(hi.get('list') or '')):
+                tally[HELD].remove(h)
+                tally[HELD] or tally.pop(HELD)
+                add('moved to in test', h)
+                out(f'MARKED  {h}  in test (its open subtasks moved it) | {ln.rsplit(" | ", 1)[-1]}')
+                continue
+        out(ln)
     sw = None
     if cur_f:
         cur['done'] = _uniq(list(cur_done) + [k for k in chk if k not in unpr])
@@ -709,7 +727,7 @@ def intest_summary(total, from_kit, from_lists, days, named, tally, sweep):
     src = 'the tasks named (-Task / -Mrs / -Env)' if named else ', '.join(
         ([f'{from_kit} promoted by the kit in {days} d, subtasks included'] if from_kit else []) + ([f'{from_lists} more promoted in trackerLists'] if from_lists else []))
     order = ['moved to in test', 'would move to in test (no -Apply)', 'already closed', 'already in test'] + [k for k in tally if k.startswith('now ')] + \
-        [KEPT_SCOPE, KEPT_SUBS, 'held (onHold)', 'not deployed yet', 'no MRs found', 'not checked (time budget)', 'blocked', 'unreadable', 'deleted in the tracker']
+        [KEPT_SCOPE, KEPT_SUBS, HELD, 'not deployed yet', 'no MRs found', 'not checked (time budget)', 'blocked', 'unreadable', 'deleted in the tracker']
     parts = []
     for k in [k for k in order if k in tally] + [k for k in tally if k not in order]:   # every outcome counted (12-21: 5 kept tasks went unsaid)
         v = tally[k]
