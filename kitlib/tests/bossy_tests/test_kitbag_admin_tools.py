@@ -121,6 +121,10 @@ def test_crew_tool_allowlists(tmp_path, mods, role_kit, monkeypatch):
     assert dc.cmd_doc(['render', 'merge-commit', '--to', 'file']) == 2   # nothing to send without --out: refused, not exit 0
     assert dc._esc('[x](javascript:alert(1))') == 'x)' and 'onmouseover="' not in dc._esc('[x](https://a"onmouseover="alert(1))')
     assert dc._esc('[a](https://x)') == '<a href="https://x">a</a>' and dc._esc('[a](rel/x)') == '<a href="rel/x">a</a>'
+    assert not any(dc._safe_url(u) for u in ('java\tscript:x', 'java\nscript:x', '\x01javascript:x', ' JavaScript:x'))   # read as a browser does
+    link = lambda u: dc.render_block({'type': 'link', 'url': u, 'label': 'L'}, {}, 100, {}, html=True)
+    assert link('java\tscript:alert(1)') == ['<p>L</p>'] and link('https://x/?a=1&b="2"') == ['<p><a href="https://x/?a=1&amp;b=&quot;2&quot;">L</a></p>']
+    assert link('https://x/a_b_c**d**') == ['<p><a href="https://x/a_b_c**d**">L</a></p>']   # html.escape: no markdown inside a url
     assert [c['target'] for c in dc.test_plan({'smoke': {'web': 'home'}}, 'smoke')['checks'] if c['type'] == 'smoke'] == ['home']
 
 

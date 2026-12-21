@@ -24,11 +24,12 @@ a data shape (docs.shapes: small compact, medium detailed, large full), plus the
 a gate block always shows (empty: its why). Existing text (--into): origin kit = replaced; origin person = untouched, the kit's
 region (<!-- kit:<kind> --> ... <!-- /kit:<kind> -->) updated in place or appended (formats.origin.body: append-blocks | comment-only | off).
 Exit codes: 0 ok · 1 invalid data / definition, a golden differs · 2 usage error.
-Sections: L35-100 model · L103-165 conditions · L168-218 detail · L221-331 render · L334-366 existing · L369-436 tests ·
-  L439-727 commands
+Sections: L36-101 model · L104-166 conditions · L169-219 detail · L222-334 render · L337-369 existing · L372-439 tests ·
+  L442-730 commands
 """
 import json, math, os, re, shutil, subprocess, sys
 import os.path as osp
+from html import escape as html_escape   # render_block's html flag shadows the module name
 
 from _kit.jsonio import loads_or_text
 
@@ -228,8 +229,10 @@ def _esc(s):
 
 
 def _safe_url(u):
-    """http(s), mailto or relative: a javascript: / data: href never goes live."""
-    return not re.match(r'\s*[A-Za-z][\w+.-]*:', u) or bool(re.match(r'(?i)\s*(https?|mailto):', u))
+    """http(s), mailto or relative: a javascript: / data: href never goes live (read as browsers do: tabs and line breaks dropped,
+    leading controls and spaces stripped)."""
+    u = re.sub(r'[\t\n\r]', '', str(u)).lstrip(''.join(map(chr, range(33))))
+    return not re.match(r'[A-Za-z][\w+.-]*:', u) or bool(re.match(r'(?i)(https?|mailto):', u))
 
 
 def _cell(v):
@@ -271,7 +274,7 @@ def render_block(b, data, detail, labels, html=False):
         return out + ([f'<pre>{_esc(_cell(src))}</pre>'] if html else [f'```{b.get("lang", "")}', _cell(src), '```'])
     if t == 'link':
         url, lab = fill(b.get('url', '{{' + str(b.get('source')) + '}}'), data, labels), fill(b.get('label', head or 'link'), data, labels)
-        return ([f'<p><a href="{_esc(url).replace(chr(34), "&quot;")}">{_esc(lab)}</a></p>'] if _safe_url(url) else [f'<p>{_esc(lab)}</p>']) if html else [f'[{lab}]({url})']
+        return ([f'<p><a href="{html_escape(url, quote=True)}">{_esc(lab)}</a></p>'] if _safe_url(url) else [f'<p>{_esc(lab)}</p>']) if html else [f'[{lab}]({url})']
     rows = src if isinstance(src, list) else [src] if isinstance(src, dict) and t != 'kv' else []
     if t in ('table', 'list', 'checklist') and float(b.get('collapseBelow', -1)) > detail:
         txt = fill(b.get('collapse', '{{count:' + str(b.get('source')) + '}} ' + (head or b.get('id', ''))), data, labels)
