@@ -408,6 +408,8 @@ def test_config_tracker_type_names_a_vendor(tmp_path, mods, monkeypatch):
         rows[:] = []
         pt.config_rules(pt.KIT_DIR, {'tracker': {'type': 'clickup'}, 'gitHostType': 'gitlab', 'orgTerms': ['x'], **({'reports': {'type': rep}} if rep else {})})
         assert any(r[2] == 'kit.local.json driveParent' for r in rows) == asks
+    assert pt.host_token_envs({'gitHostApi': {'tokenEnv': 'MY_TOK'}}, 'gitea') == ['MY_TOK'] and pt.host_token_envs({}, 'gitea') == ['GITEA_TOKEN']
+    assert pt.host_token_envs({'gitHostApi': {'tokenEnv': 'MY_TOK'}}, 'github') == []   # a CLI host: its own auth status
 
 
 def test_org_repo_names_are_org_terms(mods):

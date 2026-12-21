@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23-63 helpers · L65-174 setup · L176-455 config · L457-664 recover · L667-716 release · L718-828 cost · L830-915 scan ·
-  L917-1212 faults · L1214-1333 popups · L1335-1368 characters · L1370-1521 tools · L1523-1618 org layer
+Sections: L23-68 helpers · L70-179 setup · L181-460 config · L462-669 recover · L672-721 release · L723-833 cost · L835-920 scan ·
+  L922-1217 faults · L1219-1338 popups · L1340-1373 characters · L1375-1526 tools · L1528-1623 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -61,6 +61,11 @@ def get(d, dotted):
 def report_type(c):
     """reports.type as _kit.config conf().report_type resolves it (env, then the merged config, else markdown; gws on PATH is no default)."""
     return (os.environ.get('KIT_REPORT_TYPE') or get(c, 'reports.type') or 'markdown').lower()
+
+def host_token_envs(c, hk):
+    """The token env var a REST git host reads, as _kit.host.rest: gitHostApi.tokenEnv, else the vendor's default."""
+    d = {'bitbucket': 'BITBUCKET_TOKEN', 'azure': 'AZURE_DEVOPS_EXT_PAT', 'gitea': 'GITEA_TOKEN'}.get(hk)
+    return [get(c, 'gitHostApi.tokenEnv') or d] if d else []
 
 # ---- setup: audit setup, the install checks
 def cmd_setup(kit, fix):
@@ -153,7 +158,7 @@ def cmd_setup(kit, fix):
     # as _kit.host: by name only, no vendor default (unknown: the config step asks for gitHostType)
     hk = get(cfg, 'gitHostType') or next((k for k, rx in (('github', 'github'), ('bitbucket', 'bitbucket'), ('azure', r'dev\.azure|visualstudio'), ('gitea', 'gitea|forgejo|codeberg'), ('gitlab', 'gitlab')) if re.search(rx, str(get(cfg, 'gitHost') or ''))), '')
     host_cli = {'github': 'gh', 'gitlab': 'glab'}.get(hk)   # REST hosts need a token, no CLI
-    for v in [get(cfg, 'gitHostApi.tokenEnv') or d for d in {'bitbucket': ['BITBUCKET_TOKEN'], 'azure': ['AZURE_DEVOPS_EXT_PAT'], 'gitea': ['GITEA_TOKEN']}.get(hk, [])]:   # as _kit.host.rest
+    for v in host_token_envs(cfg, hk):
         if not os.environ.get(v):
             out('ASK', 'SETUP-AUTH', v, f'environment variable not set (git host {hk})')
     for exe in sorted(set(need + [host_cli] if host_cli else need)):

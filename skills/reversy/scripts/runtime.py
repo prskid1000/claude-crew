@@ -3,9 +3,8 @@ Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py runtime pcap <file
   frida <pid|name> --script <hook.js> [--seconds n]   (browsers: CDP through <kit>/kitlib/pokey/lib/browser.py, not here)
 pcap: our reader (pcap + pcapng: endpoints, DNS names, TLS SNI); tshark adds its protocol table when installed.
 Exit codes: as reversy.py.
-Sections: L16-22 args · L24-111 pcap · L113-133 sqlite · L135-152 frida · L154-187 run
+Sections: L15-21 args · L23-110 pcap · L112-132 sqlite · L134-151 frida · L153-186 run
 """
-import os
 import os.path as osp
 import shutil
 import sqlite3
