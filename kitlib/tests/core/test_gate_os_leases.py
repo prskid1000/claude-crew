@@ -105,6 +105,34 @@ def test_os_files_links_memo_procs(kit_env, tmp_path):
     assert os_.resolve_tool('no-such-tool-xyz', 'python', 'python3') and os_.resolve_tool('no-such-tool-xyz') is None
 
 
+@pytest.mark.skipif(os.name != 'nt', reason='Windows only')
+def test_kill_tree_child_first():
+    import psutil, subprocess, time
+    from _kit import proc
+    root = subprocess.Popen([sys.executable, '-c', 'import subprocess,sys; subprocess.run([sys.executable, "-c", "import time; time.sleep(60)"])'],
+                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    for _ in range(150):
+        kids = psutil.Process(root.pid).children()
+        if kids:
+            break
+        time.sleep(0.2)
+    child = kids[0]
+    proc.kill_tree(root.pid)
+    root.wait(10)
+    gone, alive = psutil.wait_procs([child], timeout=10)
+    assert root.poll() is not None and not alive
+
+
+def test_read_json_files_max_age(tmp_path):
+    import time
+    from _kit.status import read_json_files as rd
+    (tmp_path / 'old.json').write_text('{"id":"old"}')
+    (tmp_path / 'new.json').write_text('{"id":"new"}')
+    t = time.time() - 9 * 3600
+    os.utime(tmp_path / 'old.json', (t, t))
+    assert [x['id'] for x in rd(str(tmp_path), '*.json', 6)] == ['new'] and sorted(x['id'] for x in rd(str(tmp_path))) == ['new', 'old']
+
+
 def test_os_spend_prose_auth_mark(kit_env, tmp_path, monkeypatch, capsys):
     tx = tmp_path / 't.jsonl'
     tx.write_text('\n'.join([json.dumps({'message': {'model': 'm1', 'usage': {'input_tokens': 10, 'output_tokens': 5, 'cache_read_input_tokens': 100}}}),

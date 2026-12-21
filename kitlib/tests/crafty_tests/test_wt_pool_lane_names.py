@@ -1,9 +1,13 @@
-"""crafty wt_pool lane names (port of lib/wt_pool.py Get-KitLaneMap / Alias / Names, ConvertTo-KitLaneId / Text) on fixture settings.
+"""crafty wt_pool lane names (port of lib/wt_pool.py Get-KitLaneMap / Alias / Names, ConvertTo-KitLaneId / Text) on fixture settings;
+the sweep's kept deploy-merge worktree and leftover cap, dependency-store matching.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area wt-pool-lane-names. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import os
+import os.path as osp
 
 import pytest
 from _kit import config
 from crafty.lib import wt_pool as P
+from helpers import git, set_json
 
 
 def _cfg(monkeypatch, scheme, envs):
@@ -195,3 +199,46 @@ def test_pool_warm_learns_from_held(monkeypatch, tmp_path):
     assert P.pool_usage('r', 10, 2, [], now=t0)['warm'] == 0   # a new repo, nothing held: no spare checkout
     assert P.pool_usage('r', 10, 2, one, now=t0 + dt.timedelta(hours=1))['warm'] == 1
     assert P.pool_usage('r', 10, 2, one, now=t0 + dt.timedelta(days=1, hours=1))['warm'] == 2
+
+
+def test_sweep_keeps_the_deploy_merge_worktree(tmp_path, monkeypatch):
+    """kit_sweep keeps a clean idle deploymerge-* worktree for the next merge's reset."""
+    repo, root = tmp_path / 'repo', tmp_path / 'wt'
+    git(tmp_path, 'init', '-q', '-b', 'main', str(repo))
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'one')
+    git(repo, 'worktree', 'add', '-q', '-b', 'deploy/staging', str(root / 'deploymerge-staging-repo'), 'main')
+    monkeypatch.setattr(P, 'repo_dirs', lambda: [str(repo)])
+    monkeypatch.setattr(P, 'wt_held_test', lambda: lambda d: '')
+    monkeypatch.setattr(P, 'keep_branch_rx', lambda rp: '^main$')
+    r = P.kit_sweep([str(root)], idle_hours=0, dry_run=True)
+    assert not r['actions'] and any('deploymerge-staging-repo' in k and 'reused by the next merge' in k for k in r['kept']), r
+    big, seen, walk = root / 'stray-store', [], P._walk_files   # a stray dependency tree: counting stops at the cap (recover took 2 min)
+    big.mkdir()
+    for i in range(520):
+        (big / f'f{i}').write_text('x')
+    monkeypatch.setattr(P, '_walk_files', lambda d, depth=None: (seen.append(f) or f for f in walk(d, depth)))
+    monkeypatch.setattr(P, 'dep_stores', lambda links=False: [])
+    assert P.leftover_verdict(str(big), [])['why'] == 'over 500 files: check by hand' and len(seen) == 501
+
+
+def test_dep_store_matches_the_lockfile(tmp_path):
+    """The store whose lockfile (line ends ignored; else the most shared lines) or package.json deps match the worktree
+    links first, named or not."""
+    old, new, wt = (str(tmp_path / n) for n in ('_deps-web-rm', '_deps-web-rm-ng22', 'lane'))
+    for d, lock in ((old, b'core@21\nrxjs@7\n'), (new, b'core@22\r\nrxjs@7\r\n'), (wt, b'core@22\nrxjs@7\n')):
+        os.makedirs(d)
+        (tmp_path / d / 'yarn.lock').write_bytes(lock)
+    assert P.match_dep_store(wt, [old, new])[0] == [new, old]   # both named: the matching one first
+    srcs, note = P.match_dep_store(wt, [old])   # the next upgrade's store, not named yet
+    assert srcs == [new, old] and new in note
+    assert P.match_dep_store(wt, [new, old]) == ([new, old], '')
+    (tmp_path / wt / 'yarn.lock').write_bytes(b'core@22\nrxjs@7\nleft-pad@1\n')   # a branch one package off: the nearest
+    srcs, note = P.match_dep_store(wt, [old, new])
+    assert srcs == [new, old] and 'linked the nearest' in note and '2 of 3' in note
+    (tmp_path / wt / 'yarn.lock').write_bytes(b'ng23 next\n')
+    srcs, note = P.match_dep_store(wt, [old, new])
+    assert srcs == [old, new] and note.startswith('no dependency store matches')
+    for d, v in ((old, '21'), (new, '22'), (wt, '22')):   # no lockfile: package.json deps decide
+        os.remove(osp.join(d, 'yarn.lock'))
+        set_json(osp.join(d, 'package.json'), {'dependencies': {'@angular/core': v}, 'scripts': {'x': d}})
+    assert P.match_dep_store(wt, [old, new])[0] == [new, old]

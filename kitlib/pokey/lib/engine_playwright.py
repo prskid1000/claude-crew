@@ -5,15 +5,14 @@ browser server per login reused across calls: `playwright launch-server`, exits 
 touching <used>, within 5 s once <used> is gone). quiet_profile: the Local State every kit Chrome profile starts with; no caching
 service worker unless browser.diskCache; spawn_hidden: a background process with no console window. Headless always.
 Exit codes: none (a module) · serve: 0 idle end · 1 the port is taken or the browser did not start (<used>.err names the fix).
-Sections: L20-38 profile · L41-119 engine · L122-233 server ·
-  L236-258 registry (parity.json browser-engine; browser.py session() picks by browser.engine; context"""
+Sections: L19-37 profile · L40-118 engine · L121-256 server"""
 import json, os, os.path as osp, secrets, socket, subprocess, sys, time
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 if SKILLS not in sys.path:
     sys.path.insert(0, SKILLS)
 KIT = osp.dirname(SKILLS)
-from _kit import proc   # noqa: E402  (spawn_hidden; its import hides every child's window)
+from _kit import adapters, proc   # noqa: E402  (spawn_hidden; its import hides every child's window)
 from _kit.jsonio import read_json   # noqa: E402
 
 
@@ -233,26 +232,25 @@ def serve(eng, port, used, args):
             os.remove(cfg)
 
 
-# ---- registry (parity.json browser-engine; browser.py session() picks by browser.engine; context: the matrix)
+# ---- registry (parity.json browser-engine; browser.py session() picks by browser.engine)
 # chrome = a CDP session per login, reused across calls (browser.py); the Playwright engines a browser server per login (pw_served)
-ADAPTERS = {'browser-engine': {}}
-ADAPTERS['browser-engine']['chrome'] = {'session': True, 'reuse': True, 'context': True}
-ADAPTERS['browser-engine']['chromium'] = {'session': pw_page, 'reuse': pw_served, 'context': True}
-ADAPTERS['browser-engine']['firefox'] = {'session': pw_page, 'reuse': pw_served, 'context': True}
-ADAPTERS['browser-engine']['webkit'] = {'session': pw_page, 'reuse': pw_served, 'context': True}
+adapters.register('browser-engine', 'chrome', {'reuse': True})
+adapters.register('browser-engine', 'chromium', {'reuse': pw_served})
+adapters.register('browser-engine', 'firefox', {'reuse': pw_served})
+adapters.register('browser-engine', 'webkit', {'reuse': pw_served})
 
 
 def engine(eng):
     """Return adapter registration dict for browser.engine eng, raising RuntimeError if unknown."""
-    e = ADAPTERS['browser-engine'].get(eng)
-    if not e:
-        raise RuntimeError(f"browser.engine {eng}: unknown ({' | '.join(ADAPTERS['browser-engine'])})")
-    return e
+    reg = adapters.ADAPTERS.get('browser-engine', {})
+    if not reg.get(eng):
+        raise RuntimeError(f"browser.engine {eng}: unknown ({' | '.join(reg)})")
+    return reg[eng]
 
 
 if __name__ == '__main__':
     if len(sys.argv) >= 5 and sys.argv[1] == 'serve':
         sys.exit(serve(*sys.argv[2:5], sys.argv[5] if len(sys.argv) > 5 else '[]'))
-    print(__doc__.split('\n')[0])
-    print('usage: engine_playwright.py serve <engine> <port> <used> <args json> (pw_served starts it: never by hand)')
+    print(__doc__.split('\n')[0], file=sys.stderr)
+    print('usage: engine_playwright.py serve <engine> <port> <used> <args json> (pw_served starts it: never by hand)', file=sys.stderr)
     sys.exit(0 if '--help' in sys.argv or '-?' in sys.argv else 2)

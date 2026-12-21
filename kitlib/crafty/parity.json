@@ -202,7 +202,6 @@
     "browser-engine": {
       "config": "browser.engine",
       "file": "kitlib/pokey/lib/engine_playwright.py",
-      "verbs": "session context",
       "caps": "reuse",
       "names": "chrome chromium firefox webkit"
     },

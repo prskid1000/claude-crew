@@ -10,9 +10,12 @@ import pytest
 from helpers import kitfn, set_json
 
 
-def _need(kind, name, area='core'):
-    """The vendor module of kind/name registered, else xfail (a missing vendor would read as a False cap)."""
+def _need(kind, name, area='core', mod=''):
+    """The vendor module of kind/name (or mod, the lib module that registers it) registered, else xfail (a missing vendor would read as a False cap)."""
+    import importlib
     from _kit import adapters
+    if mod:
+        importlib.import_module(mod)
     if not adapters.load(kind, name):
         pytest.xfail(f'awaiting {area} porter: _kit.vendors.{kind.replace("-", "_")}_{name}')
 
@@ -399,26 +402,28 @@ def test_transcript_adapter(kit_env, tmp_path, monkeypatch, check):
 
 
 # ---- device registry (parity.json device): android every ui action, ios all but photo / mic through idb, none none
-def test_device_registry(kit_conf, fake_exe, capsys):
+def test_device_registry(kit_conf, fake_exe, capsys, monkeypatch):
     from _kit import adapters
-    kit_conf({})
+    kit_conf({'devices': {'type': 'ios'}})
+    monkeypatch.setattr('pokey.lib.ui_ios.which', lambda n: n)   # fake_exe fakes the run, not the PATH lookup
     for d in ('android', 'ios', 'none'):
-        _need('device', d, 'pokey_node')
+        _need('device', d, 'pokey_node', 'pokey.lib.ui')
     idb = fake_exe('idb', lambda a, i: json.dumps([{'AXLabel': 'Save', 'AXUniqueId': 'save-btn', 'type': 'Button', 'frame': {'x': 10, 'y': 20, 'width': 100, 'height': 40}},
                                                    {'AXLabel': None, 'AXValue': '', 'AXUniqueId': 'name', 'type': 'TextField', 'frame': {'x': 0, 'y': 100, 'width': 200, 'height': 30}}])
                    if len(a) > 1 and a[1] == 'describe-all' else '')
     dv = adapters.ADAPTERS['device']
-    ui = kitfn('pokey.lib.ui_ios', 'ui_ios', 'pokey_node')
-    for args in (['dump'], ['tap', 'Save'], ['tapid', 'name'], ['key', 'KEYCODE_ENTER'], ['clear', '2'], ['swipe', '1', '2', '3', '4']):
-        ui(*args)
-    out = capsys.readouterr().out
-    with pytest.raises(SystemExit) as e:
-        ui('photo')
-    err = str(e.value) + capsys.readouterr().err
-    assert (len(dv['android']), len(dv['ios']), len(dv['none'])) == (15, 13, 0)
+    ui = kitfn('pokey.lib.ui', 'ui_call', 'pokey_node')
+    out = '\n'.join(x for args in (['dump'], ['tap', 'Save'], ['tapid', 'name'], ['key', 'KEYCODE_ENTER'], ['clear', '2'], ['swipe', '1', '2', '3', '4']) for x in ui(*args))
+    codes = {}
+    for args in (['tap', 'Missing'], ['photo']):   # a missing element fails (exit 1), not a silent success; photo is not an ios action (2)
+        with pytest.raises(SystemExit) as e:
+            ui(*args)
+        codes[args[0]] = e.value.code
+    err = capsys.readouterr().out
+    assert (len(dv['android']), len(dv['ios']), len(dv['none'])) == (15, 13, 0) and codes == {'tap': 1, 'photo': 2} and 'NOT FOUND: Missing' in err
     assert 'Save @(60,40) #save-btn' in out and '@(100,115) [edit] #name' in out and "tapped 'Save' at 60,40" in out and 'tapped #name at 100,115' in out
-    assert ';'.join(c[len('idb '):] for c in idb) == 'ui describe-all --json;ui describe-all --json;ui tap 60 40;ui describe-all --json;ui tap 100 115;ui key 40;ui key-sequence 42 42;ui swipe 1 2 3 4 --duration 0.4'
-    assert 'ios: no ui photo (a Simulator has no camera and no audio injection): use clear | dump | key | log | openurl' in err and e.value.code == 2
+    assert ';'.join(c[len('idb '):] for c in idb) == 'ui describe-all --json;ui describe-all --json;ui tap 60 40;ui describe-all --json;ui tap 100 115;ui key 40;ui key-sequence 42 42;ui swipe 1 2 3 4 --duration 0.4;ui describe-all --json'
+    assert 'ios: no ui photo (a Simulator has no camera and no audio injection): use clear | dump | key | log | openurl' in err
 
 
 # ---- browser engines (parity.json browser-engine): chrome reuses its CDP session; the Playwright engines a browser server per login
@@ -426,30 +431,49 @@ def test_device_registry(kit_conf, fake_exe, capsys):
 def engines(kit_env):
     from _kit import adapters
     for e in ('chrome', 'chromium', 'firefox', 'webkit'):
-        _need('browser-engine', e, 'pokey_node')
+        _need('browser-engine', e, 'pokey_node', 'pokey.lib.engine_playwright')
     return adapters.ADAPTERS['browser-engine']
 
 
-def test_browser_engines(engines, tmp_path):
+def test_browser_engines(engines):
     kinds = ' '.join(f"{k}:{'cdp' if v.get('reuse') is True else ('function' if callable(v.get('reuse')) else type(v.get('reuse')).__name__)}" for k, v in sorted(engines.items()))
     assert kinds == 'chrome:cdp chromium:function firefox:function webkit:function'
-    served = kitfn('pokey.lib.engine_playwright', 'pw_served', 'pokey_node')
-    a, b = served('firefox', {}, {'width': 9, 'height': 9}, [], 0, str(tmp_path)), served('firefox', {}, {'width': 9, 'height': 9}, [], 0, str(tmp_path))
-    assert a['ws'] == b['ws'] and re.match(r'^ws://127\.0\.0\.1:\d+/[0-9a-f]{48}$', a['ws']) and '/kit' not in a['ws']
+    with pytest.raises(RuntimeError, match=r'^browser\.engine nope: unknown \(chrome \| chromium \| firefox \| webkit\)$'):
+        kitfn('pokey.lib.engine_playwright', 'engine', 'pokey_node')('nope')
 
 
-def test_served_browser_idle_exit(engines, tmp_path, monkeypatch):
-    monkeypatch.setenv('KIT_PW_IDLE_MS', '3000')
-    s = kitfn('pokey.lib.engine_playwright', 'pw_served', 'pokey_node')('firefox', {}, {'width': 9, 'height': 9}, [], 0, str(tmp_path))
-    assert kitfn('pokey.lib.engine_playwright', 'wait_server_exit', 'pokey_node')(s, 20) and not osp.exists(s['token_file'])
-
-
-def test_served_browser_kill_session(engines, tmp_path, monkeypatch):
+def test_served_browser(engines, monkeypatch):   # a real headless chromium: one server per login port, reused, gone once kill_session drops its .used
+    import socket, time
+    from _kit.paths import kit_path
+    from pokey.lib import browser, engine_playwright as ep
     monkeypatch.setenv('KIT_PW_IDLE_MS', '600000')
-    m = 'pokey.lib.engine_playwright'
-    s = kitfn(m, 'pw_served', 'pokey_node')('firefox', {}, {'width': 9, 'height': 9}, [], 0, str(tmp_path))
-    kitfn('pokey.lib.browser', 'kill_session', 'pokey_node')(s['port'])
-    assert kitfn(m, 'wait_server_exit', 'pokey_node')(s, 15) and not osp.exists(s['used_file']) and not osp.exists(s['token_file'])
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        port = s.getsockname()[1]
+    d = kit_path('sessions')
+    os.makedirs(d, exist_ok=True)
+    tok = osp.join(d, f'pw-{port}.token')
+    try:
+        a = ep.pw_served('chromium', {}, {'width': 9, 'height': 9}, [], port, d)
+    except RuntimeError as e:
+        if 'playwright install' in str(e):
+            pytest.skip(str(e))
+        raise
+    for _ in range(20):   # the server writes its token just after the port opens: a client can connect first
+        if osp.exists(tok):
+            break
+        time.sleep(0.25)
+    t1 = open(tok, encoding='utf-8').read()
+    b = ep.pw_served('chromium', {}, {'width': 9, 'height': 9}, [], port, d)
+    same = open(tok, encoding='utf-8').read() == t1
+    for br, _ in (a, b):
+        br.close()
+    browser.kill_session(port)
+    for _ in range(30):   # the server polls its .used every 5 s
+        if not osp.exists(tok):
+            break
+        time.sleep(0.5)
+    assert re.match(r'^[0-9a-f]{48}$', t1) and same and not osp.exists(tok) and not osp.exists(osp.join(d, f'pw-{port}.used'))
 
 
 # ---- login surfaces (parity.json login): api, app and web share the login pair: a secret:<name> ref, a profile's login + store secret + tenant

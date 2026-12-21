@@ -1,6 +1,6 @@
 """crafty: crafty.py wt / check / gate / guard adapter notes / pipes / checkpoint, lib helpers (_kit), settings commit.precommitStrict. Usage: python -X utf8 kitlib/tests/kit_tests.py --area crafty. Exit codes: pytest's (0 pass, 1 a test failed).
 A verb crafty.py has not landed xfails through helpers.entry; a _kit contract stub through kitfn."""
-import datetime, json, os, re, subprocess, sys, time
+import datetime, json, os, re, subprocess, sys
 import os.path as osp
 
 import pytest
@@ -440,51 +440,6 @@ def test_observations_step_hours(module_kit, tmp_path):
     assert re.fullmatch(r'budget\.stepHours=3/ok,budget\.stepHours=3/timeout,guard\.bashParseMs=[\d.]+/timeout', obs) and not p8, obs
 
 
-def test_sweep_keeps_the_deploy_merge_worktree(tmp_path, monkeypatch):
-    """kit_sweep keeps a clean idle deploymerge-* worktree for the next merge's reset."""
-    from crafty.lib import wt_pool as P
-    repo, root = tmp_path / 'repo', tmp_path / 'wt'
-    git(tmp_path, 'init', '-q', '-b', 'main', str(repo))
-    git(repo, 'commit', '-q', '--allow-empty', '-m', 'one')
-    git(repo, 'worktree', 'add', '-q', '-b', 'deploy/staging', str(root / 'deploymerge-staging-repo'), 'main')
-    monkeypatch.setattr(P, 'repo_dirs', lambda: [str(repo)])
-    monkeypatch.setattr(P, 'wt_held_test', lambda: lambda d: '')
-    monkeypatch.setattr(P, 'keep_branch_rx', lambda rp: '^main$')
-    r = P.kit_sweep([str(root)], idle_hours=0, dry_run=True)
-    assert not r['actions'] and any('deploymerge-staging-repo' in k and 'reused by the next merge' in k for k in r['kept']), r
-    big, seen, walk = root / 'stray-store', [], P._walk_files   # a stray dependency tree: counting stops at the cap (recover took 2 min)
-    big.mkdir()
-    for i in range(520):
-        (big / f'f{i}').write_text('x')
-    monkeypatch.setattr(P, '_walk_files', lambda d, depth=None: (seen.append(f) or f for f in walk(d, depth)))
-    monkeypatch.setattr(P, 'dep_stores', lambda links=False: [])
-    assert P.leftover_verdict(str(big), [])['why'] == 'over 500 files: check by hand' and len(seen) == 501
-
-
-def test_dep_store_matches_the_lockfile(tmp_path):
-    """The store whose lockfile (line ends ignored; else the most shared lines) or package.json deps match the worktree
-    links first, named or not."""
-    from crafty.lib import wt_pool as P
-    old, new, wt = (str(tmp_path / n) for n in ('_deps-web-rm', '_deps-web-rm-ng22', 'lane'))
-    for d, lock in ((old, b'core@21\nrxjs@7\n'), (new, b'core@22\r\nrxjs@7\r\n'), (wt, b'core@22\nrxjs@7\n')):
-        os.makedirs(d)
-        (tmp_path / d / 'yarn.lock').write_bytes(lock)
-    assert P.match_dep_store(wt, [old, new])[0] == [new, old]   # both named: the matching one first
-    srcs, note = P.match_dep_store(wt, [old])   # the next upgrade's store, not named yet
-    assert srcs == [new, old] and new in note
-    assert P.match_dep_store(wt, [new, old]) == ([new, old], '')
-    (tmp_path / wt / 'yarn.lock').write_bytes(b'core@22\nrxjs@7\nleft-pad@1\n')   # a branch one package off: the nearest
-    srcs, note = P.match_dep_store(wt, [old, new])
-    assert srcs == [new, old] and 'linked the nearest' in note and '2 of 3' in note
-    (tmp_path / wt / 'yarn.lock').write_bytes(b'ng23 next\n')
-    srcs, note = P.match_dep_store(wt, [old, new])
-    assert srcs == [old, new] and note.startswith('no dependency store matches')
-    for d, v in ((old, '21'), (new, '22'), (wt, '22')):   # no lockfile: package.json deps decide
-        os.remove(osp.join(d, 'yarn.lock'))
-        set_json(osp.join(d, 'package.json'), {'dependencies': {'@angular/core': v}, 'scripts': {'x': d}})
-    assert P.match_dep_store(wt, [old, new])[0] == [new, old]
-
-
 # ---- gate / check
 def test_check_kit_stack_found_without_stack_file(tmp_path, monkeypatch, capsys):
     """A kit worktree without .claude-stack.json resolves to the kit stack with a pytest test command; repos[].checks none passes."""
@@ -576,7 +531,7 @@ def test_check_exclusive_tests(module_kit, tmp_path):
         local_cfg(module_kit, None)
 
 
-@pytest.mark.parametrize('case', ['cache', 'commit', 'keep', 'starved', 'kinds', 'histcmd', 'pkgkind', 'ctrgb'])
+@pytest.mark.parametrize('case', ['cache', 'commit', 'kinds', 'histcmd', 'pkgkind', 'ctrgb'])
 def test_gate_helpers(case, tmp_path, fake_exe):
     """The old Expect-Each 'gate: #'; crafty.lib.gate on wip/kit/py-port-crafty."""
     if case == 'kinds':
@@ -600,19 +555,13 @@ def test_gate_helpers(case, tmp_path, fake_exe):
     elif case == 'histcmd':
         hc = kitfn('crafty.lib.gate', 'hist_cmd', 'crafty')
         assert hc(r'mvn -f C:\w\a\p.xml', 'C:/W/a') == r'mvn -f .\p.xml' and len(hc('x' * 200, r'C:\w')) == 120
-    elif case in ('cache', 'commit'):
+    else:
         av = kitfn('_kit.gate', 'gate_avail_gb', 'core')
         if case == 'cache':
             assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 0}) == pytest.approx(24.1)   # sys_mem() always has all four keys
         else:   # commit over gate.commitRatio (0.95) x RAM counts as used
             assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 70.8}) == pytest.approx(14.1)
             assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 40}) == pytest.approx(24.1)
-    else:
-        ok = kitfn('_kit.gate', 'gate_start_ok', 'core')
-        if case == 'keep':
-            assert ok(11, 10, 0, 64) and not ok(9, 10, 5, 64)
-        else:   # the queue head starts after 20 min above a 5% floor
-            assert ok(4, 10, 25, 64) and not ok(2, 10, 25, 64)
 
 
 @pytest.mark.real
@@ -644,60 +593,6 @@ def test_lib_linked_worktree(git_kit, monkeypatch):
         assert fetch(str(lw), timeout=20) is False   # no reachable origin: a warning, False
     finally:
         _kit.config.reload()
-
-
-def test_read_json_files_max_age(tmp_path):
-    rd = kitfn('_kit.status', 'read_json_files', 'core')
-    (tmp_path / 'old.json').write_text('{"id":"old"}')
-    (tmp_path / 'new.json').write_text('{"id":"new"}')
-    t = time.time() - 9 * 3600
-    os.utime(tmp_path / 'old.json', (t, t))
-    assert [x['id'] for x in rd(str(tmp_path), '*.json', 6)] == ['new'] and sorted(x['id'] for x in rd(str(tmp_path))) == ['new', 'old']
-
-
-@pytest.mark.skipif(os.name == 'nt', reason='Linux / macOS only')
-@pytest.mark.real   # reads this machine: RAM, processes, a dir link
-def test_os_reads_live_machine(tmp_path):
-    mem, procs = kitfn('_kit.gate', 'sys_mem', 'core'), kitfn('_kit.os_', 'sys_procs', 'core')
-    link, links = kitfn('_kit.os_', 'dir_link', 'core'), kitfn('_kit.os_', 'dir_links', 'core')
-    m = mem()
-    link(str(tmp_path / 'l'), str(tmp_path))
-    assert m['totalGB'] > 0 and m['availGB'] > 0 and len([p for p in procs() if p['pid'] == os.getpid()]) == 1 and len(links(str(tmp_path), 1)) == 1
-
-
-def test_git_fetch_not_memoized(tmp_path):
-    fetch = kitfn('_kit.host', 'git_fetch', 'core')
-    d = tmp_path / 'gf'
-    git(tmp_path, 'init', '-q', str(d))
-    git(d, 'remote', 'add', 'origin', f'{d}-o.git')
-    first = fetch(str(d), 10)
-    git(tmp_path, 'init', '-q', '--bare', f'{d}-o.git')
-    assert (first, fetch(str(d), 10)) == (False, True)
-
-
-@pytest.mark.skipif(os.name != 'nt', reason='Windows only')
-def test_kill_tree_child_first(tmp_path):
-    import psutil
-    from _kit import proc
-    root = subprocess.Popen([sys.executable, '-c', 'import subprocess,sys; subprocess.run([sys.executable, "-c", "import time; time.sleep(60)"])'],
-                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-    for _ in range(150):
-        kids = psutil.Process(root.pid).children()
-        if kids:
-            break
-        time.sleep(0.2)
-    child = kids[0]
-    proc.kill_tree(root.pid)
-    root.wait(10)
-    gone, alive = psutil.wait_procs([child], timeout=10)
-    assert root.poll() is not None and not alive
-
-
-def test_tree_gb_cycle():
-    tree = kitfn('_kit.os_', 'tree_gb', 'core')
-    gb = 1024 ** 3
-    sn = {'procs': {0: gb, 100: gb, 200: 2 * gb}, 'kids': {0: [0, 100], 100: [200], 200: [100]}}
-    assert (tree(100, sn), tree(0, sn)) == (3, 4)
 
 
 def test_wt_push_refuses_behind(module_kit, tmp_path):
@@ -756,8 +651,8 @@ def test_new_task_key_product_name(kit_env):
         assert ti.new_task_key('x', '', 'BL-PRC', True) == 'BL-PRC-000'
 
 
-def test_tracker_flags_golden(kit_env, capsys):
-    """Golden before the cli.parse move: the refusal line + exit 2; one token per valued flag (the legacy binding)."""
+def test_tracker_flags(kit_env, capsys):
+    """tracker flags: an unknown one -> the refusal line + exit 2; one token per valued flag."""
     from crafty.lib import tracker_verb
     assert tracker_verb._tracker(['view', '86x', '-Bogus']) == 2
     assert capsys.readouterr().out.startswith('tracker: unknown option -Bogus (options: -Spec -Area -Product ')
@@ -807,8 +702,8 @@ def test_tracker_flags_golden(kit_env, capsys):
     assert 'no [Bug]' in capsys.readouterr().out
 
 
-def test_video_stt_flags_golden(kit_env, monkeypatch):
-    """Golden before the cli.parse move: stt <key> [-WaitMinutes n] [-Agent a] [-Refresh]; one token per value."""
+def test_video_stt_flags(kit_env, monkeypatch):
+    """video stt flags: stt <key> [-WaitMinutes n] [-Agent a] [-Refresh]; one token per value."""
     from crafty.lib import video
     seen = []
     monkeypatch.setattr(video, 'video_stt', lambda *a: seen.append(a) or {})

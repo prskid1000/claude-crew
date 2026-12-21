@@ -22,7 +22,7 @@ def _patch_all(monkeypatch, module, name, fn):
 
 # ---- 1. Gitea on code.acme.internal: deployed check over a command kind, an ssh/docker row and an unknown kind
 @pytest.fixture
-def gitea(kit_conf, fake_exe, monkeypatch, capsys):
+def gitea(kit_conf, fake_exe, monkeypatch):
     import _kit.net
     kit_conf({'gitHost': 'code.acme.internal', 'gitHostType': 'gitea', 'repos': [{'name': 'shop', 'deploys': [
         {'target': 'k8s-stg', 'command': {'isDeployed': f'"{sys.executable}" -X utf8 -c "print(\'DEPLOYED-{{sha}}\')"'}},
@@ -47,10 +47,8 @@ def gitea(kit_conf, fake_exe, monkeypatch, capsys):
     verb = kitfn('_kit.host', 'invoke')
     p = verb('mr.parseRef', {'ref': 'shop!3'})
     out = {'parse': p['repo'] == 'shop' and str(p['n']) == '3', 'unknownverb': verb('mr.rebase', {'repo': 'shop', 'n': 3}) is None,
-           'lacks': kitfn('_kit.host', 'deploy_kind', 'core')({'target': 'm', 'manual': True}, 'lastDeploy') is None}
-    capsys.readouterr()
-    kitfn('pokey.lib.deployed', 'deployed', 'pokey_node')(mrs='shop!3', json_=True)
-    rows = {r['target']: r for r in json.loads(re.sub(r'(?s)^.*?(\[.*\]).*$', r'\1', capsys.readouterr().out))}
+           'lacks': kitfn('pokey.lib.deployed', 'run_deploy_kind', 'pokey_node')({'target': 'm', 'manual': True}, 'lastDeploy') is None}
+    rows = {r['target']: r for r in json.loads(kitfn('pokey.lib.deployed', 'deployed', 'pokey_node')(mrs='shop!3', json_=True))}
     return {'http': http, 'ssh': '\n'.join(ssh), 'cli': [c for c in clis if not c.startswith('ssh ')], 'rows': rows, **out}
 
 
