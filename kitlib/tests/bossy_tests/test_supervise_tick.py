@@ -25,6 +25,7 @@ def test_heartbeat_reads_the_server_sweep_and_restarts_a_late_one(kit_env, monke
     monkeypatch.setattr(sv, 'sweep', lambda *a, **k: pytest.fail('the heartbeat ran a sweep'))
     monkeypatch.setattr(sv, 'ensure_server', lambda: 'RESTARTED: its last sweep is 30 min old')
     owner = [act('DECISION dec-a-2, dec-b-6 (blocking, oldest 9 min): x?', 'DECISION'), act('DECISION dec-c-1 (blocking, oldest 9 min): y?', 'DECISION'),
+             act('DECISION dec-j-2, dec-k-9 (blocking, oldest 70 min; 1 more next): z?', 'DECISION'),   # its named ids answered, one more waits
              act('SETTINGS OVERRIDE: steps.dev.merge auto in your user layer', 'SETTINGS')]   # answered between sweeps: only dec-c-1 stays open
     stuck = [dict(act(f'STUCK {a} (checky) ({r}): no progress', 'STUCK'), run=r, session=s) for a, r, s in
              (('t1', 'qa-9', 's1'), ('t2', 'qa-9', 's2'), ('t5', 'qa-5', None), ('t6', 'testy-hm', None), ('t8', 'qa-8', None))]
@@ -45,7 +46,7 @@ def test_heartbeat_reads_the_server_sweep_and_restarts_a_late_one(kit_env, monke
     assert sv.heartbeat(brief=True) == 0
     o = capsys.readouterr()
     assert o.out.startswith('SERVER RESTARTED: its last sweep is 30 min old') and 'HANDOFF' in o.out and 'NEXT=' in o.err
-    assert 'dec-c-1' in o.out and 'dec-a-2' not in o.out and 'SETTINGS OVERRIDE' not in o.out
+    assert 'dec-c-1' in o.out and 'dec-a-2' not in o.out and 'dec-j-2' not in o.out and 'more next' not in o.out and 'SETTINGS OVERRIDE' not in o.out
     assert 't2 (checky)' in o.out and 't6 (checky)' in o.out and 't8 (checky)' in o.out and 't1 (checky)' not in o.out and 't5 (checky)' not in o.out
     assert sv.jsonio.read_json(sv.state_file())['coordAt']   # health OVERDUE reads the coordinator's mark
 

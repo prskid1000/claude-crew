@@ -10,7 +10,7 @@ HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBea
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L25-43 helpers · L46-163 context · L166-292 workflows · L295-409 board · L412-510 status · L513-633 tracker ·
   L636-771 QA · L774-814 decisions · L817-870 retro · L873-907 anomalies · L910-1062 sweep · L1065-1102 server ·
-  L1105-1256 heartbeat
+  L1105-1260 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -1117,16 +1117,16 @@ def last_report():
 
 
 def owner_flags_now(j):
-    """The last sweep with flags settled since dropped: a DECISION / ENV-FIX naming no pending id, a SETTINGS line the settings
-    check no longer gives, a STUCK board row left or step of a run launch -Done closed since (all land between sweeps, up to 15 min apart)."""
+    """The last sweep with flags settled since dropped: DECISION / ENV-FIX lines rebuilt from the pending records, a SETTINGS line the
+    settings check no longer gives, a STUCK board row left or step of a run launch -Done closed since (all land between sweeps, up to 15 min apart)."""
     fl = j.get('flags') or []
     dec = [f for f in fl if re.match(r'(DECISION|ENV-FIX) ', str(f.get('what') or ''))]
     st = [f for f in fl if str(f.get('what') or '').startswith('SETTINGS ')]
-    drop = []
-    if dec:
-        ids = [str(d.get('id')) for d in pending_decisions() if d.get('id')]
-        drop += [f for f in dec if not any(re.search(rf'(?<![\w-]){re.escape(i)}(?![\w-])', str(f.get('what'))) for i in ids)
-                 and not (ids and ' more next' in str(f.get('what')))]   # it names 4: more still wait
+    drop, fresh = [], None
+    if dec:   # rebuilt, not filtered: a line naming answered ids next to open ones ('4 more next') stayed whole
+        fresh = Sweep(time.time(), {})
+        sec_decisions(fresh)
+        drop += dec
     from bossy.lib import kit_admin
     if st and not kit_admin._in_worktree():   # a worktree reads no layers: its empty answer proves nothing
         now = {str(x.get('what')) for x in kit_admin.supervise_flags_settings(False) or []}
@@ -1138,7 +1138,11 @@ def owner_flags_now(j):
         names = lambda l: {n for n in (l.get('run'), osp.basename(str(l.get('runDir') or '').rstrip('\\/'))) if n}
         done = set().union(*[names(l) for l in ls if ts(l.get('completed')) >= at]) - set().union(*[names(l) for l in ls if not l.get('completed')])
         drop += [f for f in stuck if ((str(f['session']), str(f['run'])) not in open_rows if f.get('session') else f['run'] in done)]
-    return dict(j, flags=[f for f in fl if not any(f is d for d in drop)]) if drop else j
+    if not drop:
+        return j
+    i0 = next((i for i, f in enumerate(fl) if f is dec[0]), 0) if dec else 0
+    keep = lambda part: [f for f in part if not any(f is d for d in drop)]
+    return dict(j, flags=keep(fl[:i0]) + (fresh.flags if fresh else []) + keep(fl[i0:]))
 
 
 def heartbeat(brief=False, json_=False):

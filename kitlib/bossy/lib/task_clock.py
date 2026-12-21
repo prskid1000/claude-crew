@@ -5,7 +5,7 @@ per phase, MR opened, done. supervise: ACT past budget.taskMrMinutes with no MR 
 blocker phase; WATCH investigating past budget.investigateMinutes. The page: each Delivery task row (bossy.lib.outcomes).
 Usage: clock_phase(script, verb, named) (cli) · task_clock(now) · hooks 'supervise_flags' · format_cell / clock_line (page).
 Exit codes: none (library).
-Sections: L19-50 phase · L53-186 clock · L189-237 flags · L240-269 page"""
+Sections: L19-50 phase · L53-187 clock · L190-238 flags · L241-270 page"""
 import datetime, html, os, re, subprocess
 import os.path as osp
 
@@ -176,7 +176,8 @@ def task_clock(at=None, hours=24.0, rows=None, board=None):
         own_b = max(mine, key=lambda b: util.parse_at(b['beat'])) if mine else {}
         ag1 = next((str(r['agent']) for r in reversed(rs) if r.get('agent')), '')
         other = by_other.get(ag1, [])   # the latest agent's rows under other item names: a left / dead one closes this clock; an earlier agent's never does
-        stopped = (not done_at) and ((not alive) if mine else (at - last_at).total_seconds() >= 3 * 3600 or (bool(other) and not any(map(live, other))))
+        quiet = 3 * 3600 if opn else alive_min * 60   # no board row: its clock rows are its only sign; a phase still open (a long build) keeps 3 h
+        stopped = (not done_at) and ((not alive) if mine else (at - last_at).total_seconds() >= quiet or (bool(other) and not any(map(live, other))))
         rn1 = next((str(r['run']) for r in reversed(rs) if r.get('run')), '')
         out.append({'task': t, 'agent': ag1 or str(own_b.get('agent') or ''), 'run': rn1 or str(own_b.get('run') or ''), 'start': start,
                     'min': round(span_minutes(spans, start, end), 1), 'done': bool(done_at), 'doneAt': done_at, 'mrAt': mr_at,
