@@ -557,7 +557,7 @@ def _start(client, rest, cfg, tok, model, unsafe, print_, json_, prompt_file, sc
     wait = 0.0 if over else wait_minutes if wait_minutes >= 0 else params.num('models.local.queueMinutes')   # overflow cloud: never a seat wait
     t0 = time.time()
     seat = use_local_ai('local-model', agent=agent, session=session, wait_minutes=wait, max_=cfg['maxConcurrent'])
-    if wait_minutes < 0 and not over:   # the seat wait; at the limit: censored
+    if not over and (seat or wait_minutes < 0):   # a wait that got a seat; a full default wait at the limit: censored
         with contextlib.suppress(Exception):
             params.add_elapsed('models.local.queueMinutes', time.time() - t0)
     if not seat:

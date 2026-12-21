@@ -1,4 +1,5 @@
-"""_kit.gate, _kit.os_, _kit.leases (_kit OS, gate, GPU, locks, leases) + the skeleton's config / jsonio / paths helpers.
+"""_kit.gate, _kit.os_, _kit.leases (_kit OS, gate, GPU, locks, leases) + the skeleton's config / jsonio / paths helpers;
+crafty local run's seat lease and its cloud fallback.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area gate-os-leases. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime as dt
 import json
@@ -301,3 +302,76 @@ def test_wait_change_wakes_on_a_rename_and_ends_at_its_time(tmp_path, monkeypatc
     calls.clear()
     os_.wait_change(lambda: calls.append(1), [str(tmp_path)], 1, 1, pids=[p.pid])
     assert len(calls) <= 3   # an ended pid fires once, never a 10 Hz spin
+
+
+def test_local_run_falls_back_to_the_cloud_on_every_failure(tmp_path, monkeypatch):
+    """crafty local run (the local-model seat lease): down, no seat, slow, a reply the schema cannot take: exit 3 FALLBACK, logged;
+    one ackable WATCH (no overflow); no schema: never starts; the probe runs before the RAM check; seat waits are learned."""
+    from _kit import cli
+    from _kit.proc import ExeResult
+    from crafty.lib import local_model as lm, video
+    logged = []
+    monkeypatch.setattr(lm, 'resolve_run_on', lambda u: {'unit': u, 'on': 'local', 'why': 'models.runOn', 'mode': 'mixed'})
+    monkeypatch.setattr(lm, 'add_run_on_fallback', lambda u, w: logged.append(w))
+    jf = str(tmp_path / 'job.json')
+    with open(jf, 'w', encoding='utf-8') as h:
+        h.write(json.dumps({'unit': 'steppy:ci', 'agentType': 'steppy', 'prompt': 'STEP: x', 'schema': {'type': 'object', 'required': ['ok', 'output']}}))
+
+    def run(res, dl=0):
+        monkeypatch.setattr(lm, 'kit_cmd', lambda *a, **k: seen.update(a=a) or res)
+        try:
+            return lm._run_job(jf, '', dl, 'a1')
+        except cli.Stop as e:
+            return (e.code, e.msg)
+    seen = {}
+    down = run(ExeResult(1, 'REFUSED local claude: no local model server at http://localhost:1 (refused)', ''))
+    assert down[0] == 3 and down[1].startswith('FALLBACK cloud: steppy:ci launcher exit 1')
+    assert run(ExeResult(3, 'OVERFLOW cloud: local model seats full (1/1: b) -> run this step on the cloud', ''))[1].startswith('FALLBACK cloud: ')
+    assert run(ExeResult(124, '', '', True))[1].startswith('FALLBACK cloud (started): steppy:ci no answer in 540 s')
+    half = run(ExeResult(0, json.dumps({'result': '{"ok": true}'}), ''))
+    assert half[0] == 3 and "with ['output']" in half[1] and half[1].startswith('FALLBACK cloud (started)')
+    assert 'no JSON answer (sorry)' in run(ExeResult(0, json.dumps({'result': 'sorry'}), ''))[1]
+    assert json.loads(run(ExeResult(0, json.dumps({'structured_output': {'ok': True, 'output': 'done'}}), ''))) == {'ok': True, 'output': 'done'}
+    run(ExeResult(3, 'QUEUED: seats full after 1 min -> rerun', ''), 360)
+    a = list(seen['a'])
+    assert float(a[a.index('-WaitMinutes') + 1]) == 1.0 and '-SchemaFile' in a   # (360 - 300) / 60: the answer keeps 5 min
+    assert len(logged) == 6 and logged[-1].startswith('launcher exit 3: QUEUED')
+    monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': w} for w in logged])
+    fl = video.local_fallback_flag()
+    assert len(fl) == 1 and fl[0]['level'] == 'WATCH' and '5 runOn step(s)' in fl[0]['what'] and 'Kinds: broken reply, seat wait, server down, too slow.' in fl[0]['action']
+    from crafty.lib.supervise_report import flag_key
+    monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': logged[0]}])
+    assert flag_key(video.local_fallback_flag()[0]['what']) == flag_key(fl[0]['what'])   # other count and kinds: one ack holds
+    monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': logged[1]}])
+    assert video.local_fallback_flag() == []   # seats full: the cloud by design
+    monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': logged[0]}])
+    monkeypatch.setattr(lm, 'local_model_seats', lambda: {'mode': 'mixed', 'max': 1, 'used': 0, 'waiting': 0, 'holders': []})
+    monkeypatch.setattr(video, 'local_ai_state', lambda n: {'leases': [], 'waiting': []})
+    monkeypatch.setattr(video, 'local_ai_file', lambda n: str(tmp_path / f'{n}.json'))
+    assert [x['level'] for x in video.supervise_guard_local_ai() if isinstance(x, dict)] == ['WATCH']   # once a sweep
+    with open(jf, 'w', encoding='utf-8') as h:   # no schema: never free-text local, and no fallback logged
+        h.write(json.dumps({'unit': 'steppy:ci', 'agentType': 'steppy', 'prompt': 'STEP: x'}))
+    assert run(None)[1].startswith('FALLBACK cloud: steppy:ci has no schema') and len(logged) == 6
+    pf = str(tmp_path / 'p.md')
+    open(pf, 'w').write('x')
+    monkeypatch.setattr(lm, 'resolve_local_model_exe', lambda c, cfg: 'claude.exe')
+    monkeypatch.setattr(lm, 'local_model_served', lambda cfg, tok: {'up': False, 'ids': [], 'error': 'refused'})
+    monkeypatch.setattr(lm, 'local_model_ram', lambda *a: (_ for _ in ()).throw(AssertionError('RAM before the probe')))
+    st = lambda at, sf, w=-1: lm._start('claude', [], {**lm.local_model_config(), 'overflow': 'cloud', 'defaultModel': 'm', 'forbidden': []}, '', '', False, False, False, pf, sf, at, 'a1', '', w)
+    with pytest.raises(cli.Stop, match='no local model server'):
+        st('', '')
+    with pytest.raises(cli.Stop, match='without -SchemaFile'):   # a crew agent never runs free-text local
+        st('revy', '')
+    monkeypatch.setattr(lm, 'local_model_served', lambda cfg, tok: {'up': True, 'ids': ['m'], 'error': ''})
+    monkeypatch.setattr(lm, 'local_model_ram', lambda *a: {'ok': True})
+    monkeypatch.setattr(lm, 'local_model_ctx', lambda *a: 0)
+    waits, learned = [], []
+    monkeypatch.setattr(lm, 'use_local_ai', lambda *a, **k: waits.append(k['wait_minutes']) or k['wait_minutes'] > 0)
+    monkeypatch.setattr(lm.params, 'add_elapsed', lambda k, s, **kw: learned.append(k))
+    monkeypatch.setattr(lm, 'model_mode', lambda: 'mixed')
+    with pytest.raises(cli.Stop, match='OVERFLOW cloud'):   # overflow cloud never waits, whatever -WaitMinutes says
+        st('', '', 4)
+    monkeypatch.setattr(lm, 'model_mode', lambda: 'local')
+    monkeypatch.setattr(lm, 'remove_local_ai', lambda n: None)
+    monkeypatch.setattr(lm.subprocess, 'run', lambda *a, **k: type('R', (), {'returncode': 0})())
+    assert st('', '', 1) == 0 and waits == [0.0, 1] and learned == ['models.local.queueMinutes']   # a capped wait that got a seat is learned
