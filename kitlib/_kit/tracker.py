@@ -7,10 +7,10 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L33-82 hooks · L85-167 setup · L170-426 helpers · L429-593 reads · L596-1073 writes · L1076-1190 prior ·
-  L1193-1355 ask bugs
+Sections: L33-82 hooks · L85-167 setup · L170-426 helpers · L429-614 reads · L617-1094 writes · L1097-1211 prior ·
+  L1214-1376 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
-import html, importlib, json, os, re, sys, time, uuid
+import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
 from urllib.parse import quote, unquote
 
@@ -444,24 +444,45 @@ def _view(i):
     return tr_stub(i)
 
 
+def _beat_memo(k):
+    """A supervise beat's shared view file for type|id (KIT_API_BEAT: its sections and children; dropped at the beat's end); '' outside a beat."""
+    b = os.environ.get('KIT_API_BEAT')
+    return osp.join(kit_path('cache'), 'api-memo', b, 'tracker-' + re.sub(r'[^\w.-]+', '_', k)[:80] + '.json') if b else ''
+
+
 def get_task(task_id, fresh=False):
-    """Get-TrackerTask: memoized 90 s per type|id (a task without a name is not kept); fresh=True refetches."""
+    """Get-TrackerTask: memoized 90 s per type|id, and for a whole supervise beat across its processes (a task without a name is
+    not kept); fresh=True refetches, except a view this beat already made (usage 12-21: one beat viewed a task twice, 121 calls)."""
     k = f'{_ensure()}|{task_id}'
+    bf = _beat_memo(k)
     if fresh:
         _MEMO.pop(k, None)
     e = _MEMO.get(k)
     if e and time.time() - e[0] < 90:
         return e[1]
+    with contextlib.suppress(OSError, ValueError):
+        if bf and osp.isfile(bf):
+            with open(bf, encoding='utf-8') as h:
+                return json.load(h)
     v = _view(task_id)
     if v and v.get('name'):
         _MEMO[k] = (time.time(), v)
-        return v
-    return _view(task_id)
+        with contextlib.suppress(OSError, TypeError, ValueError):
+            if bf:
+                os.makedirs(osp.dirname(bf), exist_ok=True)
+                with open(f'{bf}.{os.getpid()}.tmp', 'w', encoding='utf-8') as h:
+                    json.dump(v, h, default=str)
+                os.replace(f'{bf}.{os.getpid()}.tmp', bf)
+    return v
 
 
 def clear_memo(task_id=''):
-    """Clear-TrackerMemo."""
-    _MEMO.pop(f'{_ensure()}|{task_id}', None)
+    """Clear-TrackerMemo (a write: the beat's shared view too)."""
+    k = f'{_ensure()}|{task_id}'
+    _MEMO.pop(k, None)
+    with contextlib.suppress(OSError):
+        if _beat_memo(k):
+            os.remove(_beat_memo(k))
 
 
 def _plain_markers(v):

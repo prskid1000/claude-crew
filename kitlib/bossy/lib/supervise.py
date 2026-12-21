@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L25-43 helpers · L46-163 context · L166-292 workflows · L295-409 board · L412-510 status · L513-633 tracker ·
-  L636-771 QA · L774-814 decisions · L817-870 retro · L873-907 anomalies · L910-1062 sweep · L1065-1102 server ·
-  L1105-1264 heartbeat
+Sections: L25-43 helpers · L46-163 context · L166-292 workflows · L295-409 board · L412-518 status · L521-641 tracker ·
+  L644-779 QA · L782-822 decisions · L825-878 retro · L881-915 anomalies · L918-1070 sweep · L1073-1110 server ·
+  L1113-1272 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -430,6 +430,17 @@ def park_paused(sw, rows, leave=None):
             sw.flag('INFO', f'auto-fixed: parked {name} ({run}): its run is paused', 'Nothing to do; a resume picks it up.')
 
 
+def returned(sw, rows):
+    """Board entries of a subagent that returned but never left (a turn end, quiet idle.beatMinutes): left, never STUCK. A turn end
+    with a live background shell or Monitor of its own waits for that notice (kitty-qwen-bench 12-21: its bench shards ran on)."""
+    norm = lambda f: osp.normcase(osp.abspath(str(f)))
+    waits = {norm(s['tx']) for s in (sw.state.get('shells') or {}).values() if isinstance(s, dict) and s.get('tx') and s.get('bg') and not s.get('ended') and not s.get('killed')}
+    bm = param('idle.beatMinutes')
+    done = {r['session'] for r in rows if r.get('session') and r.get('done') == 'turn complete' and re.search(r'[\\/]subagents[\\/]', str(r.get('tx') or ''))
+            and r.get('last') and (sw.now - ts(r['last'])) / 60 >= bm and norm(r['tx']) not in waits}
+    return [e for e in sw.entries if e.get('session') in done and e.get('status') != 'left']
+
+
 def sec_status_rows(sw):
     """Gather live agent status rows and emit stuck, QA-question, and left-out flags."""
     from _kit import status as kstatus
@@ -439,12 +450,9 @@ def sec_status_rows(sw):
     link = sr.left_out_link if sw.auto_fix else None
     for x in list(sr.stuck_flags(rows, sw.dt, sw.idle_min) or []) + list(sr.qa_question_flags(sw.dt) or []) + list(sr.qa_left_out_flags(sw.dt, link=link) or []):
         sw.flags.append(x)
-    bm = param('idle.beatMinutes')
-    for r in rows:   # a subagent that returned but never left: left, never STUCK
-        if sw.auto_fix and r.get('session') and r.get('done') == 'turn complete' and re.search(r'[\\/]subagents[\\/]', str(r.get('tx') or '')) and r.get('last') and (sw.now - ts(r['last'])) / 60 >= bm:
-            for e in (e for e in sw.entries if e.get('session') == r['session'] and e.get('status') != 'left'):
-                mark_left(e, 'finished')
-                sw.flag('INFO', f"auto-fixed: board entry {e.get('agent')} ({e.get('run')}) left: its agent returned", 'Nothing to do.')
+    for e in returned(sw, rows) if sw.auto_fix else []:
+        mark_left(e, 'finished')
+        sw.flag('INFO', f"auto-fixed: board entry {e.get('agent')} ({e.get('run')}) left: its agent returned", 'Nothing to do.')
     live = kstatus.live_transcripts
     sw.n_act = max(len(sw.active), len(list(live(sw.dt, 10, '*') or [])))
 

@@ -493,6 +493,13 @@ def test_af_park_stuck_rows_of_a_paused_run(kit_env, monkeypatch):
     sv.park_paused(sw, rows, leave=lambda a: got.append((a['run'], a['agent'], a['status'])) or 0)
     assert got == [('web-1', 'devy-1', 'parked'), ('web-1', 'devy-2', 'parked')]
     assert [r['state'] for r in rows] == ['WAITING', 'WAITING', 'STUCK'] and not list(sr.stuck_flags(rows[:2], datetime.datetime.now(), 30))
+    tx = lambda n: f'C:/p/s/subagents/agent-{n}.jsonl'   # a turn end quiet past idle.beatMinutes: returned, unless its own background shell runs
+    shells = {'1@a': {'tx': tx('w'), 'bg': True}, '2@a': {'tx': tx('e'), 'bg': True, 'ended': True}, '3@a': {'tx': tx('f'), 'bg': False}}
+    sw = sv.Sweep(datetime.datetime.now().timestamp(), {'shells': shells}, True, 'server')
+    sw.entries = [{'session': n, 'agent': n} for n in 'wefx']
+    at = lambda h: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=h)).isoformat()
+    rows = [{'session': n, 'done': 'turn complete', 'tx': tx(n), 'last': at(2 if n != 'x' else 0)} for n in 'wefx']
+    assert [e['agent'] for e in sv.returned(sw, rows)] == ['e', 'f']
 
 
 def test_reread_meter_counts_unchanged_results_only(kit_env):

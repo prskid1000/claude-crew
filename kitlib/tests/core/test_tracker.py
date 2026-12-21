@@ -34,7 +34,7 @@ def tr(kit_env, monkeypatch):
     T._ST.update(statuses=None, init=False)
 
 
-def test_tracker_pure_and_local_flow(tr, capsys):
+def test_tracker_pure_and_local_flow(tr, capsys, monkeypatch):
     tr('none')
     assert T.status_key('') == '' and T.one_line('a\n\n b ') == T.one_line('a b')
     T._ST['statuses'] = {'inTest': ['in test'], 'review': ['inReview', 'for review']}   # the temp kit has no vocab.json
@@ -114,6 +114,12 @@ def test_tracker_pure_and_local_flow(tr, capsys):
         T.set_status(i, 'inProgress' if T.resolve_status('inProgress') else 'open')
     T.flush_outbox()
     assert T.tr_none_all() and capsys.readouterr() is not None
+    views = []   # a supervise beat views a task once across its processes; a write clears it; a nameless answer: one call
+    monkeypatch.setenv('KIT_API_BEAT', 'b1')
+    monkeypatch.setattr(T, '_view', lambda x: views.append(x) or ({'id': x, 'name': 'n'} if x != 'z' else {'id': x}))
+    T.get_task(oid, fresh=True), T._MEMO.clear(), T.get_task(oid, fresh=True)
+    T.clear_memo(oid), T.get_task(oid, fresh=True), T.get_task('z')
+    assert views == [oid, oid, 'z']
 
 
 def _jira(method, uri, body):
