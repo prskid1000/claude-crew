@@ -218,7 +218,7 @@ def test_debate_turns_record_rows_and_verdict(kit_env, tmp_path, capsys):
         pytest.skip('no bash: the printed put line was not run (forward-slash path checked)')
 
 
-def test_show_lists_one_decision(kit_env, monkeypatch, capsys):
+def test_show_lists_one_decision(kit_env, monkeypatch, capsys, tmp_path):
     """decide show -Id lists that one decision; an unknown id exits 1."""
     monkeypatch.setattr(decide, '_all', lambda d: [{'id': 'dec-a', 'status': 'pending'}, {'id': 'dec-b', 'status': 'pending'}])
     assert decide.decide('show', id_='dec-b', json_=True) == 0
@@ -229,7 +229,8 @@ def test_show_lists_one_decision(kit_env, monkeypatch, capsys):
     rows[1].update(item='i1', task='T1')
     for f, want in (({'run': 'r1'}, ['dec-0']), ({'item': 'i1'}, ['dec-1']), ({'task': 'T1'}, ['dec-1'])):   # -Run / -Item / -Task narrow
         assert decide.decide('list', json_=True, **f) == 0 and [o['id'] for o in json.loads(capsys.readouterr().out)] == want
-    assert decide.decide('list', task='<task>') == 2   # a placeholder: no uncapped log
+    assert decide.decide('list', task='<task>') == 2 and 'no task id' in capsys.readouterr().out   # a placeholder: no uncapped log
+    monkeypatch.setattr(decide.paths, 'kit_path', lambda n, create=False: str(tmp_path))
     assert decide.decide('list', json_=True) == 0   # all of them: counts + a file, never the store on stdout
     side = capsys.readouterr().out
     assert side.startswith(f'{len(rows)} decision(s), 1 pending -> ') and len(json.load(open(side.split(' -> ')[1].split(' (')[0], encoding='utf-8'))) == len(rows)
