@@ -3,7 +3,7 @@ parses only new lines; a workflow step session, a hidden one, context per call, 
 (coordinator + interactive sessions only).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area session-history. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, json
-DAY = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()   # yesterday: inside the 2-day shell-call cut, which reads the real clock
+DAY = '2026-12-04'   # history(NOW) prunes on NOW, never the real clock
 NOW = datetime.datetime.fromisoformat(f'{DAY}T12:00').astimezone()
 
 

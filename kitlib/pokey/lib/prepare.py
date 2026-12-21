@@ -1,10 +1,10 @@
 """pokey prepare: create a test-only run directory from a job (run.json, lead-notes.md skeleton, Left out); -RunDir: name it;
 -Wait: detached once per job text. Usage: verb `prepare` (pokey.py VERBS). Last line RUN <summary JSON: runDir, file, counts>.
-Exit codes: 0 ok (WAITING too) · 1 crash · 2 usage.
-Sections: L15-130 guide doc · L133-480 deploy rows · L483-520 wait"""
+Exit codes: 0 ok · 1 crash · 2 usage · 4 WAITING (-Wait: run it again).
+Sections: L15-130 guide doc · L133-496 deploy rows · L499-536 wait"""
 import json, os, os.path as osp, re, shutil, subprocess, sys, time
 
-from _kit import paths
+from _kit import cli, paths
 from _kit.jsonio import dumps, read_json, read_state, read_text, write_atomic
 from pokey.lib.common import mem
 
@@ -236,13 +236,13 @@ def prepare(*, job='', run_dir='', wait: int = -1):
         print(run_line(run_dir, json.loads(read_text(rf))))
         return 0
     if not job:
-        print('usage: pokey.py prepare -Job <job JSON | file> [-Wait <s>] | -RunDir <run>')
-        return 2
+        cli.stop('usage: pokey.py prepare -Job <job JSON | file> [-Wait <s>] | -RunDir <run>')
     job_file = osp.isfile(job)
     job_base = f"{job}.{paths.hash_text((read_text(job) or '').strip())[:8].lower()}" if job_file else ''
     if wait >= 0:
-        print(wait_prepare(job, job_base, wait))
-        return 0
+        line = wait_prepare(job, job_base, wait)
+        print(line)
+        return 4 if line.startswith('WAITING ') else 0
     for line in _prepare(job, job_file, job_base):
         print(line)
         sys.stdout.flush()
@@ -252,14 +252,10 @@ def prepare(*, job='', run_dir='', wait: int = -1):
 def _prepare(job, job_file, job_base):
     from _kit import tracker
     from _kit.config import conf, setting, value
-    from _kit.jsonio import read_tracking
-    from _kit.params import param
     from _kit.status import limit_words
-    from _kit.clock import now, parse as parse_time
     from _kit.markdown import format_doc
-    from pokey.lib.common import kit_cmd, naming_next, remove_name_key, task_key
-    from pokey.lib.targets import qa_lanes, resolve_target, target_local_env, targets_file
-    from _kit.host import host_project, invoke
+    from pokey.lib.common import kit_cmd, naming_next
+    from pokey.lib.targets import resolve_target, target_local_env, targets_file
     jb = json.loads(read_text(job) if job_file else job)
     PROBE.clear()
     DEPLOYS.clear()
@@ -295,9 +291,71 @@ def _prepare(job, job_file, job_base):
         raise RuntimeError(f'prepare: {d} exists with files: pass another name, or launch with {{ runDir }}')
     os.makedirs(osp.join(d, 'guides'), exist_ok=True)
     d = osp.abspath(d).replace('\\', '/')
-    # 1. candidates: lists x statuses, plus tasks, minus exclude
     lists = nz(jb.get('lists')) or nz(value('trackerLists', [])) or ['']
     sts = nz(jb.get('statuses')) or [x for x in ('inTest', 'promoted', 'review', 'inProgress') if not tracker.status_off(x)][:1]
+    ids = nz(jb.get('tasks'))
+    cand, n_tracked = _candidates(jb, lists, sts, nz)
+    n_list = len(cand) - n_tracked
+    # mine: on for a sweep nobody narrowed (tracker.mineOnly); named tasks, lists, assignee or all widen it; explicit mine wins
+    mine_on = False if jb.get('all') else bool(jb['mine']) if jb.get('mine') is not None else tracker.mine_only() and not ids and not nz(jb.get('lists'))
+    owner = [x for x in (tracker.person(str(jb['assignee'])) if jb.get('assignee') else tracker.me() if mine_on else []) if x]
+    if (mine_on or jb.get('assignee')) and not owner:
+        raise RuntimeError("prepare: the tracker's login user is unknown (tracker.owner in kit.local.json), so 'mine' selects nothing: name tasks, or pass all")
+    job_t = {'target': target, 'rules': setting(f'qa.targets.{target}', None), 'by_deploy': by_deploy, 'local': None}
+    g_spec = guide_doc_spec()
+    items, left, by_doc = [], [], {}
+    for tid in list(cand):
+        tk = tracker.get_task(tid) or {}
+        nm = str(tk.get('name') or '')
+        if nm and owner and not tracker.assigned(tk.get('assignees'), owner):
+            continue
+        it, doc, why = _item_for(tid, tk, nm, cand[tid], job_t, g_spec) if nm else (None, '', 'not readable in the tracker')
+        if why:
+            left.append({'id': tid, 'name': nm, 'reason': why, 'fix': left_out_fix(tid, why)})
+            continue
+        if doc in by_doc:   # tasks sharing a doc = one item
+            by_doc[doc]['subtasks'].append(it['subtasks'][0])
+            continue
+        it['code'] = f'T{len(items) + 1}'
+        _add_guide(it, f"{d}/guides/{it['code']}.md", tk, doc, g_spec)
+        items.append(it)
+        by_doc[doc] = it
+    # 5. run.json + lead-notes.md; title: 25 words at most
+    rs = jb.get('runSettings') if isinstance(jb.get('runSettings'), dict) else {}
+    run = {'name': str(jb.get('name') or ''), 'label': _run_label(items), 'started': paths.kit_stamp(),
+           'title': limit_words(f"{target}: {'; '.join(i['title'] for i in items)}", 25, f'+{len(items)}-items'), 'target': target,
+           'kitDir': str(jb.get('kitDir') or ''), 'runDir': d, 'mandate': nz(rs.get('mandate')), 'tracker': {**(rs.get('tracker') if isinstance(rs.get('tracker'), dict) else {}), 'list': str(lists[0])}, 'items': items, 'left': left}
+    for k in rs:
+        if k and k not in run:
+            run[k] = rs[k]
+    write_atomic(f'{d}/run.json', dumps(run))
+    write_atomic(f'{d}/lead-notes.md', format_doc('lead-notes', {
+        'name': osp.basename(d), 'in': len(items), 'out': len(left), 'of': len(cand), 'statuses': ' / '.join(map(str, sts)), 'target': target,
+        'lists': str(n_list), 'offList': str(n_tracked),
+        'items': [{'item': f"{i['code']} {_cell(i['title'])}", 'state': f"envy.py status -Env {i['localEnv']}: every MR commit running?" if i.get('localEnv') else 'to check'} for i in items],
+        'left': [{'task': f"{x['id']} {_cell(x['name'])}", 'reason': _cell(x['reason'])} for x in left]}))
+    yield f'prepared {d}: {len(items)} item(s), {len(left)} left out of {len(cand)} (lists {n_list}, tracked off-list {n_tracked})'
+    lfx = [x for x in left if x['fix']]
+    for x in lfx:
+        yield f"LEFT-OUT {x['id']}: {x['reason']} -> {x['fix']}"
+    if lfx:   # the coordinator acts at once (bossy E6)
+        msg = f"LEFT-OUT {len(lfx)} task(s) of {osp.basename(d)}: " + ' · '.join(f"{x['id']} {x['reason']} -> {x['fix']}" for x in lfx)
+        try:
+            kit_cmd('bossy', 'board', 'msg', '-Agent', osp.basename(d), '-To', 'coordinator', '-Text', msg[:1900], timeout=120)   # param-ok: hang bound
+        except Exception:
+            pass
+    line = run_line(d, run)
+    if job_file:
+        write_atomic(f'{job_base}.run', line)
+    yield line
+
+
+def _candidates(jb, lists, sts, nz):
+    """1. candidates: lists x statuses, plus tasks, minus exclude -> ({task id: its list}, tracked tasks a list sweep missed)."""
+    from _kit import tracker
+    from _kit.clock import now, parse as parse_time
+    from _kit.jsonio import read_tracking
+    from _kit.params import param
     ids, st_pick = nz(jb.get('tasks')), nz(jb.get('statuses'))
     is_st = lambda s, x: tracker.status_is(str(s or ''), x) or str(s or '').lower() == str(x).lower()
     cand = {}
@@ -329,155 +387,113 @@ def _prepare(job, job_file, job_base):
                 n_tracked += 1
     for tid in nz(jb.get('exclude')):
         cand.pop(str(tid), None)
-    n_list = len(cand) - n_tracked
-    # mine: on for a sweep nobody narrowed (tracker.mineOnly); named tasks, lists, assignee or all widen it; explicit mine wins
-    mine_on = False if jb.get('all') else bool(jb['mine']) if jb.get('mine') is not None else tracker.mine_only() and not ids and not nz(jb.get('lists'))
-    owner = [x for x in (tracker.person(str(jb['assignee'])) if jb.get('assignee') else tracker.me() if mine_on else []) if x]
-    if (mine_on or jb.get('assignee')) and not owner:
-        raise RuntimeError("prepare: the tracker's login user is unknown (tracker.owner in kit.local.json), so 'mine' selects nothing: name tasks, or pass all")
-    tgt_rules = setting(f'qa.targets.{target}', None)
-    g_spec = guide_doc_spec()
-    items, left, by_doc, job_local = [], [], {}, None
-    for tid in list(cand):
-        tk = tracker.get_task(tid) or {}
-        nm = str(tk.get('name') or '')
+    return cand, n_tracked
 
-        def out(why):
-            left.append({'id': tid, 'name': nm, 'reason': why, 'fix': left_out_fix(tid, why)})
-        if not nm:
-            out('not readable in the tracker')
-            continue
-        if owner and not tracker.assigned(tk.get('assignees'), owner):
-            continue
-        # 2. MRs (tracking, else MR links in the description) and the human testing doc
-        trk = read_json(paths.task_file(tid))
-        trk = trk if isinstance(trk, dict) else None
-        mrs = task_mrs(str(tk.get('description') or ''), trk)
-        doc = guide_doc_url(str(tk.get('description') or ''), trk, g_spec)
-        if not mrs:
-            out('no MRs (tracking or task links)')
-            continue
-        if g_spec and not doc:
-            out(f'no "{g_spec["label"]}:" link')
-            continue
-        doc = doc or f'task:{tid}'   # no guide doc configured: the task text is the guide
-        # 3. target: the job's target names a targets.local.json entry, else the first qa.targets rule that matches
-        it = {'code': '', 'title': nm, 'guideFile': '', 'lane': next(iter(qa_lanes())), 'subtasks': [{'id': tid, 'name': nm, 'mrs': ', '.join(mrs)}]}
-        if tgt_rules:
-            repo_names = [x.split('!')[0] for x in mrs]
-            got, cut = {}, []
 
-            def mr_paths():   # asked once; a cut list cannot prove a path is absent (K68s)
-                if 'p' not in got:
-                    got['p'] = []
-                    for x in mrs:
-                        r0 = x.split('!')
-                        ch = invoke('mr.changes', {'repo': host_project(r0[0], raw=True), 'n': r0[1]}) or {}
-                        if ch.get('overflow') or len(ch.get('changes') or []) >= 100:
-                            cut.append(x)
-                        got['p'] += [str(c.get('new_path') or '') for c in ch.get('changes') or []]
-                return got['p']
-            hit = cut_rule = None
-            for rule in (tgt_rules if isinstance(tgt_rules, list) else [tgt_rules]):
-                if ((not rule.get('lists') or cand[tid].lower() in [str(x).lower() for x in rule['lists']]) and
-                        (not rule.get('repos') or [r for r in repo_names if r.lower() in [str(x).lower() for x in rule['repos']]]) and
-                        (not rule.get('nameRegex') or re.search(rule['nameRegex'], nm, re.I))):
-                    if not rule.get('pathRegex') or [p for p in mr_paths() if re.search(rule['pathRegex'], p, re.I)]:
-                        hit = rule
-                        break
-                    if cut:
-                        cut_rule = rule
-                        break
-            if cut_rule:
-                out(f"qa.targets.{target} rule -> {cut_rule.get('target')}: {', '.join(cut)} changes list cut by the host, pathRegex unprovable (name the task's target in the job)")
-                continue
-            if not hit:
-                out(f'no qa.targets.{target} rule matches')
-                continue
-            it['target'] = str(hit.get('target') or '')
-            if hit.get('localEnv'):
-                it['localEnv'] = str(hit['localEnv'])
-        elif by_deploy:   # a documented group with no rules: the first deployed target holding every MR
-            it['target'] = live_target(mrs, by_deploy)
-            if not it['target']:
-                out(f"not live on any of {', '.join(by_deploy)} (qa.targets.{target} has no rules: the deployed targets were tried)")
-                continue
-        else:
-            it['target'] = target
-            if job_local is None:
-                job_local = target_local_env(target) or ''
-            if job_local:
-                it['localEnv'] = job_local   # a local target: envy deploys what is missing (lead)
-        # 4. live: every MR deployed on the target (N/A, MANUAL count as in; all N/A for this target: left out)
-        if not it.get('localEnv'):
-            dep = deployed_rows(mrs, it['target'])
-            if other_target(dep):
-                out(f"other product / target: {', '.join(mrs)} N/A on {it['target']} (no change for it)")
-                continue
-            lp = split_live_parts(dep)
-            if lp['local']:
-                it['localParts'] = lp['local']
-            if lp['notLive']:
-                rows = ', '.join(f"{r.get('mr')} {r.get('state')}" for r in lp['notLive'])
-                out(f"not live on {it['target']}: {rows}")
-                continue
-            wo = waits_on_not_live(tid, tk, it['target'])
-            if wo:
-                out(f"waits on {', '.join(wo)}: not deployed on {it['target']} yet (untested, not failedTesting)")
-                continue
-            if done := tested_on_deploy(tid, mrs, it['target'], deploy_records()):
-                out(f"tested on this deploy: {done.get('run')} {done.get('code')}, pass {done.get('pass')} fail {done.get('fail')} ({done.get('at')}); to test again: pokey.py retest")
-                continue
-        if doc in by_doc:   # tasks sharing a doc = one item
-            by_doc[doc]['subtasks'].append(it['subtasks'][0])
-            continue
-        it['code'] = f'T{len(items) + 1}'
-        gf = f"{d}/guides/{it['code']}.md"
-        kept = osp.join(paths.kit_path('docs'), f'{tid}_testing-doc.md')
-        if osp.exists(kept):
-            copy_guide(kept, gf)
-        elif doc.startswith('task:'):
-            _write_lines(gf, f"# Guide: {nm}\n\nNo testing doc required (process.docs, steps.docs.*): test what the task text below and its MRs ask.\n\n{tk.get('description') or ''}")
-        else:
-            _write_lines(gf, f"# Guide: {nm}\n\n{g_spec['label']}: {doc} (no kept copy: read the doc itself, fully, before the first check)")
-        add_guide_map(gf)
-        it['guideFile'] = gf
-        if not doc.startswith('task:'):
-            it['guideUrl'] = doc
-        items.append(it)
-        by_doc[doc] = it
-    # 5. run.json + lead-notes.md; label '<KEY> <short title>' (+N more tasks); title: 25 words at most
-    lb = ''
+def _item_for(tid, tk, nm, in_list, job_t, g_spec):
+    """2-4: one readable task -> (run item, its guide doc, '') or (None, '', why it is left out).
+    job_t: {target, rules (qa.targets.<target>), by_deploy (deployed targets of a rule-less group), local (the target's env, cached)}."""
+    from _kit.host import host_project, invoke
+    from pokey.lib.targets import qa_lanes, target_local_env
+    target, tgt_rules, by_deploy = job_t['target'], job_t['rules'], job_t['by_deploy']
+    # 2. MRs (tracking, else MR links in the description) and the human testing doc
+    trk = read_json(paths.task_file(tid))
+    trk = trk if isinstance(trk, dict) else None
+    mrs = task_mrs(str(tk.get('description') or ''), trk)
+    doc = guide_doc_url(str(tk.get('description') or ''), trk, g_spec)
+    if not mrs:
+        return None, '', 'no MRs (tracking or task links)'
+    if g_spec and not doc:
+        return None, '', f'no "{g_spec["label"]}:" link'
+    doc = doc or f'task:{tid}'   # no guide doc configured: the task text is the guide
+    # 3. target: the job's target names a targets.local.json entry, else the first qa.targets rule that matches
+    it = {'code': '', 'title': nm, 'guideFile': '', 'lane': next(iter(qa_lanes())), 'subtasks': [{'id': tid, 'name': nm, 'mrs': ', '.join(mrs)}]}
+    if tgt_rules:
+        repo_names = [x.split('!')[0] for x in mrs]
+        got, cut = {}, []
+
+        def mr_paths():   # asked once; a cut list cannot prove a path is absent (K68s)
+            if 'p' not in got:
+                got['p'] = []
+                for x in mrs:
+                    r0 = x.split('!')
+                    ch = invoke('mr.changes', {'repo': host_project(r0[0], raw=True), 'n': r0[1]}) or {}
+                    if ch.get('overflow') or len(ch.get('changes') or []) >= 100:
+                        cut.append(x)
+                    got['p'] += [str(c.get('new_path') or '') for c in ch.get('changes') or []]
+            return got['p']
+        hit = cut_rule = None
+        for rule in (tgt_rules if isinstance(tgt_rules, list) else [tgt_rules]):
+            if ((not rule.get('lists') or in_list.lower() in [str(x).lower() for x in rule['lists']]) and
+                    (not rule.get('repos') or [r for r in repo_names if r.lower() in [str(x).lower() for x in rule['repos']]]) and
+                    (not rule.get('nameRegex') or re.search(rule['nameRegex'], nm, re.I))):
+                if not rule.get('pathRegex') or [p for p in mr_paths() if re.search(rule['pathRegex'], p, re.I)]:
+                    hit = rule
+                    break
+                if cut:
+                    cut_rule = rule
+                    break
+        if cut_rule:
+            return None, '', (f"qa.targets.{target} rule -> {cut_rule.get('target')}: {', '.join(cut)} changes list cut by the host, pathRegex unprovable "
+                              "(name the task's target in the job)")
+        if not hit:
+            return None, '', f'no qa.targets.{target} rule matches'
+        it['target'] = str(hit.get('target') or '')
+        if hit.get('localEnv'):
+            it['localEnv'] = str(hit['localEnv'])
+    elif by_deploy:   # a documented group with no rules: the first deployed target holding every MR
+        it['target'] = live_target(mrs, by_deploy)
+        if not it['target']:
+            return None, '', f"not live on any of {', '.join(by_deploy)} (qa.targets.{target} has no rules: the deployed targets were tried)"
+    else:
+        it['target'] = target
+        if job_t['local'] is None:
+            job_t['local'] = target_local_env(target) or ''
+        if job_t['local']:
+            it['localEnv'] = job_t['local']   # a local target: envy deploys what is missing (lead)
+    if it.get('localEnv'):
+        return it, doc, ''
+    # 4. live: every MR deployed on the target (N/A, MANUAL count as in; all N/A for this target: left out)
+    dep = deployed_rows(mrs, it['target'])
+    if other_target(dep):
+        return None, '', f"other product / target: {', '.join(mrs)} N/A on {it['target']} (no change for it)"
+    lp = split_live_parts(dep)
+    if lp['local']:
+        it['localParts'] = lp['local']
+    if lp['notLive']:
+        return None, '', f"not live on {it['target']}: " + ', '.join(f"{r.get('mr')} {r.get('state')}" for r in lp['notLive'])
+    if wo := waits_on_not_live(tid, tk, it['target']):
+        return None, '', f"waits on {', '.join(wo)}: not deployed on {it['target']} yet (untested, not failedTesting)"
+    if done := tested_on_deploy(tid, mrs, it['target'], deploy_records()):
+        return None, '', (f"tested on this deploy: {done.get('run')} {done.get('code')}, pass {done.get('pass')} fail {done.get('fail')} ({done.get('at')}); "
+                          'to test again: pokey.py retest')
+    return it, doc, ''
+
+
+def _add_guide(it, gf, tk, doc, g_spec):
+    """The item's guide file: the kept testing doc, else the task text (no doc configured), else a pointer to the doc."""
+    tid, nm = it['subtasks'][0]['id'], it['title']
+    kept = osp.join(paths.kit_path('docs'), f'{tid}_testing-doc.md')
+    if osp.exists(kept):
+        copy_guide(kept, gf)
+    elif doc.startswith('task:'):
+        _write_lines(gf, f"# Guide: {nm}\n\nNo testing doc required (process.docs, steps.docs.*): test what the task text below and its MRs ask.\n\n{tk.get('description') or ''}")
+    else:
+        _write_lines(gf, f"# Guide: {nm}\n\n{g_spec['label']}: {doc} (no kept copy: read the doc itself, fully, before the first check)")
+    add_guide_map(gf)
+    it['guideFile'] = gf
+    if not doc.startswith('task:'):
+        it['guideUrl'] = doc
+
+
+def _run_label(items):
+    """'<KEY> <short title>' (+N more items) of the first item; no key: ''."""
+    from _kit.status import limit_words
+    from pokey.lib.common import remove_name_key, task_key
     lk = task_key(str(items[0]['subtasks'][0]['id'])) if items else ''
     if lk and (m := re.match(r'^(?:\[[^\]]+\]\s*)?(?:[^:]{1,30}:\s*)?(?P<t>.+)$', remove_name_key(items[0]['title']))):
-        lb = f"{lk} {limit_words(m.group('t'), 7)}" + (f' +{len(items) - 1}' if len(items) > 1 else '')
-    rs = jb.get('runSettings') if isinstance(jb.get('runSettings'), dict) else {}
-    run = {'name': str(jb.get('name') or ''), 'label': lb, 'started': paths.kit_stamp(),
-           'title': limit_words(f"{target}: {'; '.join(i['title'] for i in items)}", 25, f'+{len(items)}-items'), 'target': target,
-           'kitDir': str(jb.get('kitDir') or ''), 'runDir': d, 'mandate': nz(rs.get('mandate')), 'tracker': {**(rs.get('tracker') if isinstance(rs.get('tracker'), dict) else {}), 'list': str(lists[0])}, 'items': items, 'left': left}
-    for k in rs:
-        if k and k not in run:
-            run[k] = rs[k]
-    write_atomic(f'{d}/run.json', dumps(run))
-    write_atomic(f'{d}/lead-notes.md', format_doc('lead-notes', {
-        'name': osp.basename(d), 'in': len(items), 'out': len(left), 'of': len(cand), 'statuses': ' / '.join(map(str, sts)), 'target': target,
-        'lists': str(n_list), 'offList': str(n_tracked),
-        'items': [{'item': f"{i['code']} {_cell(i['title'])}", 'state': f"envy.py status -Env {i['localEnv']}: every MR commit running?" if i.get('localEnv') else 'to check'} for i in items],
-        'left': [{'task': f"{x['id']} {_cell(x['name'])}", 'reason': _cell(x['reason'])} for x in left]}))
-    yield f'prepared {d}: {len(items)} item(s), {len(left)} left out of {len(cand)} (lists {n_list}, tracked off-list {n_tracked})'
-    lfx = [x for x in left if x['fix']]
-    for x in lfx:
-        yield f"LEFT-OUT {x['id']}: {x['reason']} -> {x['fix']}"
-    if lfx:   # the coordinator acts at once (bossy E6)
-        msg = f"LEFT-OUT {len(lfx)} task(s) of {osp.basename(d)}: " + ' · '.join(f"{x['id']} {x['reason']} -> {x['fix']}" for x in lfx)
-        try:
-            kit_cmd('bossy', 'board', 'msg', '-Agent', osp.basename(d), '-To', 'coordinator', '-Text', msg[:1900], timeout=120)   # param-ok: hang bound
-        except Exception:
-            pass
-    line = run_line(d, run)
-    if job_file:
-        write_atomic(f'{job_base}.run', line)
-    yield line
+        return f"{lk} {limit_words(m.group('t'), 7)}" + (f' +{len(items) - 1}' if len(items) > 1 else '')
+    return ''
 
 
 # ---- wait: prepare runs detached once per job text; each call waits <= s for its RUN line, else WAITING
@@ -486,14 +502,14 @@ def wait_prepare(job, base, seconds):
     from _kit.params import param
     from _kit.proc import pid_alive, pid_start, python_exe, spawn_hidden
     if not base:
-        raise RuntimeError('prepare -Wait needs -Job <file>')
+        cli.stop('prepare -Wait needs -Job <file>')
     out_f, pid_f, log_f = f'{base}.run', f'{base}.pid', f'{base}.log'
     if osp.exists(out_f):
         try:
             old_dir = str(json.loads(re.sub(r'^RUN ', '', read_text(out_f) or '')).get('runDir') or '')
         except (ValueError, AttributeError):
             old_dir = ''
-        if time.time() - osp.getmtime(out_f) > 7200 or not (old_dir and osp.exists(osp.join(old_dir, 'run.json'))):
+        if time.time() - osp.getmtime(out_f) > 7200 or not (old_dir and osp.exists(osp.join(old_dir, 'run.json'))):   # param-ok: 2 h old = another run of the job
             for f in (out_f, pid_f):   # an older run of the same job, or its folder gone: select again
                 if osp.exists(f):
                     os.remove(f)

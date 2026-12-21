@@ -220,7 +220,6 @@ def test_skeleton_config_jsonio_paths(kit_env):
     assert 'T2' not in jsonio.read_tracking()['tasks'] and jsonio.read_state(paths.task_file('T2'))['task'] == 'T2'   # docs stay
     with pytest.raises(ValueError):
         jsonio.update_task_index('-x', lambda x: None)
-    assert sys.version_info >= (3, 8)
 
 
 def test_sweep_memo_serves_one_process_scan(kit_env, monkeypatch):

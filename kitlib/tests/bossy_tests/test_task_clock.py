@@ -1,5 +1,5 @@
 """task-clock: clock phases (vocab clockPhases), the per-task clock (bossy.lib.task_clock), supervise TASK CLOCK, the wave-brief split
-check, dead-workflow holds (track run), dev-env tags / close / precheck, the USAGE LIMIT ACT, check python -Tests <folder>. Usage: python -X utf8 kitlib/tests/kit_tests.py --area task-clock. Exit codes: pytest's (0 pass, 1 a test failed)."""
+check, dead-workflow holds (track in_flight), dev-env tags / precheck, the USAGE LIMIT ACT, check python -Tests <folder>. Usage: python -X utf8 kitlib/tests/kit_tests.py --area task-clock. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, json, os, subprocess, sys
 import os.path as osp
 
@@ -197,11 +197,20 @@ def test_wave_order_contract_never_closes_a_cycle(capsys):
     assert 'contract c1: trk after tools closes a cycle' in capsys.readouterr().err
 
 
-# ---- track HOLD on a dead workflow (owner 2026-11-26); the bossy track verb is not ported yet
-def test_track_dead_hold(kit_env):
-    finished = kitfn('bossy.lib.track', 'finished_runs', 'bossy')
-    track_add = kitfn('bossy.lib.track', 'track_add', 'bossy')
-    assert finished() is not None and track_add is not None   # the journal set-up comes with the bossy track port (the old script 'dead-hold' block)
+# ---- track HOLD on a dead workflow (owner 2026-11-26)
+def test_track_dead_hold(tmp_path, monkeypatch):
+    """A running wave step holds its MR (track in_flight); the wave of a finished run never does."""
+    from bossy.lib import supervise, usage
+    from bossy.lib.track import _Track
+    w = {'run': 'wf-1', 'running': ['build:web'], 'agents': {'web': {'mrs': ['https://h/grp/web/-/merge_requests/7']}}}
+    (tmp_path / 'wf-1.json').write_text(json.dumps(w), encoding='utf-8')
+    t = object.__new__(_Track)
+    t.waves = str(tmp_path)
+    monkeypatch.setattr(usage.status, 'workflow_dirs', lambda: [])
+    monkeypatch.setattr(supervise, 'finished_runs', lambda: [])
+    assert t.in_flight('grp/web!7') == 'build:web (wf-1)' and t.in_flight('grp/web!8') is None
+    monkeypatch.setattr(supervise, 'finished_runs', lambda: ['wf-1'])
+    assert t.in_flight('grp/web!7') is None
 
 
 def test_pending_ask_finds_an_open_ask_by_task_or_mr():
@@ -224,11 +233,6 @@ def test_naming_tags_dev_env(module_kit):
         os.remove(cfg)
     assert ','.join(json.loads(ok.stdout)['tags']) == 'chore,dev-env,website'
     assert "flow tag 'staging': not in the vocabulary" in bad.stdout + bad.stderr
-
-
-def test_track_on_merged_closed(kit_env):
-    track_add = kitfn('bossy.lib.track', 'track_add', 'bossy')
-    assert track_add is not None   # set-up: host verb merged, tracker status review, Set-TrackerStatus recorded (the old script 'dev-env-close' block)
 
 
 def test_precheck_dev_env(module_kit, tmp_path):
@@ -290,7 +294,7 @@ def py_val(tmp_path_factory):
 def _check_show(module_kit, d, tests):
     r = _py(module_kit, 'kitlib/crafty/crafty.py', 'check', '-Dir', d, '-Step', 'test', '-Tests', tests, '-Show')
     out = r.stdout + r.stderr
-    if 'not ported' in out or 'pending' in out.lower():
+    if 'check: not ported yet (porter area ' in r.stderr:   # cli.dispatch's exact pending marker; any other output is a result
         pytest.xfail('awaiting crafty porter: crafty.py check')
     return out
 

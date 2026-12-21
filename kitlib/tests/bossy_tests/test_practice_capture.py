@@ -2,6 +2,12 @@
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area practice-capture. Exit codes: pytest's (0 pass, 1 a test failed)."""
 
 
+def _reg(monkeypatch, kind, name, verbs):
+    """A fake adapter in the live registry, removed after the test (as conftest fake_host)."""
+    from _kit import adapters
+    monkeypatch.setitem(adapters.ADAPTERS.setdefault(kind, {}), name, verbs)
+
+
 def test_owner_turn_tagged_scrubbed_and_agents_skipped(kit_env, monkeypatch):
     from bossy.lib import practice_capture as pc
     pc.hook({'prompt': 'no, I said merge 14abc9def0x first on eu-staging, urgent; password=letmein99 mail a.b@x.io', 'session_id': 'sess12345'})
@@ -31,15 +37,15 @@ def test_kit_merge_and_tracker_write_land_in_the_ledger(kit_env, monkeypatch):
     from _kit import adapters, host, tracker
     from bossy.lib import practice_capture as pc
     monkeypatch.setenv('KIT_AGENT', 'devy-2')
-    adapters.register('git-host', 'fakehost', {'mr.merge': lambda a, v: {'sha': 'f00dbeef1234567', 'state': 'merged'}, 'mr.get': lambda a, v: {}})
-    adapters.register('tracker', 'faketr', {'status': lambda a, v: 'status of t1', 'view': lambda a, v: {}})
+    _reg(monkeypatch, 'git-host', 'fakehost', {'mr.merge': lambda a, v: {'sha': 'f00dbeef1234567', 'state': 'merged'}, 'mr.get': lambda a, v: {}})
+    _reg(monkeypatch, 'tracker', 'faketr', {'status': lambda a, v: 'status of t1', 'view': lambda a, v: {}})
     monkeypatch.setitem(host._ST, 'ctx', ('h', 'fakehost'))
     monkeypatch.setattr(host, '_crafty', lambda name: lambda a: a.pop('deployMr', None))   # assert_merge_allowed pops it
     host.invoke('mr.merge', {'repo': 'web', 'n': 7})
     host.invoke('mr.merge', {'repo': 'web', 'n': 8, 'deployMr': True, 'sha': 'abc1234'})
     host.invoke('mr.get', {'repo': 'web', 'n': 7})   # a read: no line
     for name, out in (('failhost', None), ('openhost', {'state': 'opened'})):   # a failed merge (None, or the open MR back): no line
-        adapters.register('git-host', name, {'mr.merge': lambda a, v, o=out: o})
+        _reg(monkeypatch, 'git-host', name, {'mr.merge': lambda a, v, o=out: o})
         adapters.invoke('git-host', name, 'mr.merge', {'repo': 'web', 'n': 9})
     monkeypatch.setattr(tracker, 'DRY', True)
     adapters.invoke('tracker', 'faketr', 'status', {'id': 't0', 'logical': 'promoted'})   # a dry run: no line
@@ -90,15 +96,15 @@ def test_world_poll_attributes_and_dedupes(kit_env, monkeypatch, tmp_path):
     monkeypatch.delenv('KIT_AGENT')
     task = {'id': 't1', 'status': 'open'}
     merged = {'iid': 9, 'state': 'merged', 'merged_at': iso(170), 'merge_commit_sha': 'cccc2222dddd'}
-    adapters.register('ci', 'fakeci', {'runs': lambda a, v: [
+    _reg(monkeypatch, 'ci', 'fakeci', {'runs': lambda a, v: [
         {'id': 5, 'sha': 'aaaa1111bbbb', 'ref': 'v1', 'source': 'push', 'created_at': iso(60)},       # the kit's tag deploy
         {'id': 6, 'sha': 'aaaa1111bbbb', 'ref': 'staging', 'source': 'web', 'created_at': iso(120)},  # started by hand
         {'id': 7, 'sha': 'cccc2222dddd', 'ref': 'main', 'source': 'push', 'created_at': iso(180)},    # the merge commit's push
         {'id': 8, 'sha': 'eeee3333ffff', 'ref': 'main', 'source': 'schedule', 'created_at': iso(190)},
         {'id': 9, 'sha': '9999aaaa0000', 'ref': 'staging', 'source': 'push', 'created_at': iso(150)}]})   # the deploy MR's push
-    adapters.register('git-host', 'fakegh', {'mr.list': lambda a, v: [merged, {'iid': 3, 'merged_at': iso(-2 * 86400), 'sha': 'bbbb5555cccc'}],
-                                              'mr.get': lambda a, v: merged})
-    adapters.register('tracker', 'faketr', {'view': lambda a, v: dict(task)})
+    _reg(monkeypatch, 'git-host', 'fakegh', {'mr.list': lambda a, v: [merged, {'iid': 3, 'merged_at': iso(-2 * 86400), 'sha': 'bbbb5555cccc'}],
+                                             'mr.get': lambda a, v: merged})
+    _reg(monkeypatch, 'tracker', 'faketr', {'view': lambda a, v: dict(task)})
 
     def beat():
         adapters.invoke('ci', 'fakeci', 'runs', {'repo': 'grp/web', 'ref': 'main'})

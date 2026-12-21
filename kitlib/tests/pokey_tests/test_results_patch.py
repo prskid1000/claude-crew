@@ -292,6 +292,10 @@ def test_prepare_group_resolves_by_deployment(monkeypatch, tmp_path):
     assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', batch=['g/a!1, b!2'])]) == runs[0]
     assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T11:00:00+00:00', mrs=['a!1'])]) is None   # deployed again since
     assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', mrs=['b!2'])]) is None   # its deploy unproven
+    from pokey.lib.finalize import deployed_before, when   # finalize's late merges: the same records, a batch deploy covers too
+    t0 = when('2026-12-20T10:00:00+00:00')
+    assert deployed_before('g/a!1', 'hm-st', t0, [rec('2026-12-20T09:00:00+00:00', batch=['b!2, g/a!1'])])
+    assert not deployed_before('a!1', 'hm-st', t0, [rec('2026-12-20T11:00:00+00:00', mrs=['a!1']), rec('2026-12-20T09:00:00+00:00', target='x', mrs=['a!1'])])
     runs[0]['tested'] = '2026-12-20T08:00:00+00:00'   # tested on the old build, published after the deploy
     assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', mrs=['a!1'])]) is None
     del runs[0]['tested']
@@ -312,6 +316,9 @@ def test_prepare_group_resolves_by_deployment(monkeypatch, tmp_path):
     lines = list(prepare._prepare(json.dumps({'runFolder': str(tmp_path / 'testy-x'), 'target': 'hm-st', 'tasks': ['t1'], 'all': True}), False, ''))
     left = json.loads((tmp_path / 'testy-x' / 'run.json').read_text(encoding='utf-8'))['left']
     assert ' 0 item(s), 1 left out' in lines[0] and left[0]['reason'].startswith('tested on this deploy: r1 T1, pass'), (lines, left)
+    from pokey.lib.finalize import with_seats   # the run's seat logins join data_created unless a row names that login whole
+    seat = lambda n: f'seat login {n} created on hm-st, tenant t, role r'
+    assert with_seats(['user qa10 made'], [seat('qa1'), seat('qa10')]) == ['user qa10 made', seat('qa1')]
 
 
 def test_finalize_report_route_follows_the_testing_doc_switch(tmp_path, monkeypatch):

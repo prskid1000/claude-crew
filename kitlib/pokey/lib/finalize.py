@@ -1,8 +1,8 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
-Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L19-257 helpers · L260-307 evidence · L310-500 guards · L503-712 check · L715-820 entry · L823-1240 publish"""
-import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
+Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop; EXIT=2 last).
+Sections: L19-281 helpers · L284-331 evidence · L334-524 guards · L527-751 check · L754-860 entry · L863-1266 publish"""
+import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
 from _kit import cli, paths
 from _kit.cli import aliases
@@ -30,6 +30,12 @@ def eq(a, b):
 def warn(msg):
     print(f'WARNING: {msg}', file=sys.stderr)
     sys.stderr.flush()
+
+
+def with_seats(data, seats):
+    """data_created plus the run's seat lines ('seat login <name> ...') whose login no row names as a whole word."""
+    words = set(re.findall(r'[\w@+-]+(?:\.[\w@+-]+)*', ' '.join(map(s, data))))
+    return data + [x for x in seats if x.split()[2] not in words]
 
 
 def key_area(tasks, key_of=None):
@@ -75,10 +81,22 @@ def own_scope(c, checks, task=None):
     return ''
 
 
+def new_defect(c):
+    """A defect publish files apart from the task (QA<n> Item or [Bug]): defect new / other (own: never), no class: an id matching
+    qa.newDefectIdRx; a knownBug never."""
+    from _kit.config import setting
+    if s(c.get('knownBug')).strip():
+        return False
+    if s(c.get('defect')).lower() in (*NEW, 'own'):
+        return s(c.get('defect')).lower() in NEW
+    rx = s(setting('qa.newDefectIdRx', ''))
+    return bool(rx) and bool(re.search(rx, s(c.get('id')), re.I))
+
+
 def result_counts(checks, is_new=None, tasks=None):
     """'PASS 7 · FAIL 1 (X1) · unproven X1': what a publish counts; ids for every result but a pass; an own-scope `new` counts as FAIL
     (tasks: the run item's subtasks; each check's task and its checks picked as publish picks `mine`)."""
-    is_new = is_new or (lambda c: s(c.get('defect')).lower() in NEW and not s(c.get('knownBug')).strip())
+    is_new = is_new or new_defect
     ts = [t for t in L(tasks) if isinstance(t, dict)]
     task_of = lambda c: next((t for t in ts if eq(t.get('id'), c.get('subtask_id'))), ts[0] if len(ts) == 1 else None)
     mine_of = lambda c: [o for o in L(checks) if eq(o.get('subtask_id'), (task_of(c) or {}).get('id'))] or (L(checks) if len(ts) <= 1 else [])
@@ -255,6 +273,12 @@ def when(v):
         t = v if isinstance(v, dt.datetime) else dt.datetime.fromisoformat(str(v).replace('Z', '+00:00'))
         return t if t.tzinfo else t.astimezone()
     return None
+
+
+def deployed_before(ref, target, t0, records):
+    """A deploy-log record (its mrs or batch, prepare.last_deploy) put the MR ref on target before t0."""
+    from pokey.lib.prepare import last_deploy
+    return last_deploy(ref, target, [o for o in records if (when(o.get('at')) or t0) < t0]) is not None
 
 
 # ---- evidence: copy cited files in, verify files, renames, the file list
@@ -556,75 +580,34 @@ def shape_gaps(checks, n_subs):
             sorted({k for c in rows for k in c if k not in RESULT_ROW_KEYS}))
 
 
-def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list):
-    """The -Check branch: prints its findings -> exit code (publish after a clean -FixNames)."""
+def _fix_names(d, results, files, suggest, remap, renamed):
+    """-FixNames: rename each suggested file and retag results (earlier renames too); suggest keeps the ones it could not rename."""
+    rf = osp.join(d, results)
+    raw = read_text(rf) or ''
+    retag = lambda t, old, new: re.sub(r'(?<![\w.-])' + re.escape(old) + r'(?![\w-]|\.\w)', lambda _: new, t, flags=re.I)   # any case
+    for o, n in remap.items():
+        raw = retag(raw, o, n)
+        say(f'  {results}: {o} -> {n} (renamed by an earlier -FixNames)')
+    for b in list(suggest):
+        new = suggest[b]
+        if not new:
+            continue
+        f = next(f for f in files if f['name'].lower() == b.lower())
+        os.rename(f['path'], osp.join(osp.dirname(f['path']), new))
+        raw = retag(raw, b, new)
+        renamed[b] = new
+        say(f"  renamed {f['dir']}/{b} -> {f['dir']}/{new}")
+        del suggest[b]
+    with open(rf, 'w', encoding='utf-8', newline='') as h:
+        h.write(raw)
+    write_atomic(f'{d}/evidence-renames.json', json.dumps(renamed, indent=2, ensure_ascii=False))
+
+
+def _text_checks(x, checks):
+    """Row text rules (note class, subtask, blocker, status words, pre-existing, kit-caused, known bug, scope) -> (fail, a text fix is due)."""
     from _kit.config import setting
-    d, code, res, results, run = x['d'], x['code'], x['res'], x['results'], x['run']
-    checks = L(res.get('checks'))
-    cited = {s(e): s(c.get('id')) for c in checks for e in L(c.get('evidence')) if e}
-    empty = [f for f in files if f['size'] == 0 and f['name'] in cited]   # 0 bytes = failed capture: report, never rename
-    empty_names = {f['name'] for f in empty}
-    if results != 'results.json':
-        bad_names = [b for b in bad_names if b in cited]
-    namer = _standard_namer(code, checks, files)
-    suggest = {b: None if b in empty_names else namer(b) for b in bad_names}
-    if a['fix_names'] and (suggest or remap):
-        rf = osp.join(d, results)
-        raw = read_text(rf) or ''
-        retag = lambda t, old, new: re.sub(r'(?<![\w.-])' + re.escape(old) + r'(?![\w-]|\.\w)', lambda _: new, t, flags=re.I)   # any case
-        for o, n in remap.items():
-            raw = retag(raw, o, n)
-            say(f'  {results}: {o} -> {n} (renamed by an earlier -FixNames)')
-        for b in list(suggest):
-            new = suggest[b]
-            if not new:
-                continue
-            f = next(f for f in files if f['name'].lower() == b.lower())
-            os.rename(f['path'], osp.join(osp.dirname(f['path']), new))
-            raw = retag(raw, b, new)
-            renamed[b] = new
-            say(f"  renamed {f['dir']}/{b} -> {f['dir']}/{new}")
-            del suggest[b]
-        with open(rf, 'w', encoding='utf-8', newline='') as h:
-            h.write(raw)
-        write_atomic(f'{d}/evidence-renames.json', json.dumps(renamed, indent=2, ensure_ascii=False))
-        bad_names = list(suggest)
-    seen = {}
-    for c in checks:
-        if c.get('id'):
-            k = s(c['id']).lower()
-            seen.setdefault(k, [s(c['id']), 0])[1] += 1
-    dups = [f'{n} (x{k})' for n, k in seen.values() if k > 1]
-    nd_rx = s(setting('qa.newDefectIdRx', ''))   # publish's new_defect rule
-    say(f'{code} results ({results}, what a publish counts): ' + result_counts(checks, lambda c: not s(c.get('knownBug')).strip() and (
-        s(c.get('defect')).lower() in NEW if s(c.get('defect')).lower() in (*NEW, 'own') else bool(nd_rx) and bool(re.search(nd_rx, s(c.get('id')), re.I))),
-        x['item'].get('subtasks')))
-    fj = f'{d}/finalize.json'
-    pf = read_json(fj) if osp.exists(fj) else None
-    if isinstance(pf, dict) and (s(pf.get('resultsHash')) != results_hash(checks) if pf.get('resultsHash') else osp.getmtime(osp.join(d, results)) > osp.getmtime(fj)):
-        say(f'{code}: changed since the last publish (a correction): finalize -Force publishes the report and task records again')
+    d, code, run = x['d'], x['code'], x['run']
     fail = False
-    if lost_list:
-        fail = True
-        say(f'{code} evidence check: {len(lost_list)} file(s) listed in results.json but missing:', *(f'  {t}' for t in lost_list))
-    can_fix = len([v for v in suggest.values() if v])
-    pr, fits = prose_findings(x, files, v_text, fit=not a['fix_names'])
-    rd = x['run_dir'].replace("'", "''")
-    check_cmd = (f"python -X utf8 '{POKEY_PY}' finalize -RunDir '{rd}' -Code {code} -Check" + (' -FixNames' if can_fix or fits else '') +
-                 (f" -ExpectChecks {a['expect_checks']}" if a['expect_checks'] >= 0 else '') + (f' -Results {results}' if results != 'results.json' else ''))
-    if bad_names:   # a name -FixNames renames blocks until renamed; one it cannot rename is a WARN
-        fail = fail or bool(can_fix)
-        say(f"{code} evidence check{'' if can_fix else ' WARN'}: {len(bad_names)} off-standard name(s) (pokey SKILL.md Evidence):")
-        say(*(f"  {b} -> {suggest.get(b) or ('(empty file: not renamed, see below)' if b in empty_names else '(no suggestion: rename by hand)')}" for b in bad_names))
-        if can_fix:
-            say(f'  rename them all with: {check_cmd}')
-    if empty:
-        fail = True
-        say(f'{code} evidence check: {len(empty)} empty file(s) cited (0 bytes: the capture failed; re-capture or drop them from results.json; -FixNames leaves them):',
-            *(f"  {cited[f['name']]}: {f['dir']}/{f['name']}" for f in empty))
-    if dups:
-        fail = True
-        say(f"{code} evidence check: duplicate check id(s) in results.json (merge or renumber them): {', '.join(dups)}")
     no_class = [s(c.get('id')) for c in checks if eq(c.get('result'), 'PASS_WITH_NOTE') and not (c.get('verify') and not re.match(r'^Note audit', s(c.get('verify')), re.I))
                 and not re.match(r'^\s*\([a-d]\)\s', s(c.get('observed')), re.I)]   # a classless note hides defects (re-tests exempt)
     if no_class:
@@ -667,6 +650,73 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
         fail = True
         say(f"{code} scope check: OUT_OF_SCOPE is only for a qa.outOfScope channel ({', '.join(oos_ch) if oos_ch else 'none set'}), named in the check: {', '.join(oos_bad)}. "
             'A part with no build on the target: test it on the local env (phoney.py build -Local + a lane, a "local run"); no lane can run it -> NOT_TESTED phone-only (the owner decides)')
+    return fail, bool(no_class or vague or said_nt or pre_ex or kc_bad or kb_bad or oos_bad)
+
+
+def _upload_dry_run(x, code, results):
+    """The publish's upload launch, dry: a title the launcher or a CLI shim mangles fails here, not after the checks (retro tidy-6) -> failed."""
+    up_title = f"{x['title']} {code} - Test Results ({x['date']})"
+    up_rc, up_out, up_err = py_run(tool('devtools'), 'doc', up_title, osp.join(x['d'], results), '--type', x['rtype'], '--dry-run')
+    up_all = up_out + up_err
+    try:
+        up_got = json.loads([ln for ln in up_all if ln.startswith('{')][-1]).get('title')
+    except (IndexError, ValueError, AttributeError):
+        up_got = None
+    if up_rc or up_got != up_title:
+        why = f"title arrived as '{up_got}', sent '{up_title}'" if not up_rc and up_got is not None else ' | '.join(up_all[-3:])
+        say(f"{code} upload check ({x['rtype']} dry run, exit {up_rc}): {why} - fix run.json title or the CLI, then re-run")
+        return True
+    return False
+
+
+def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list):
+    """The -Check branch: prints its findings -> exit code (publish after a clean -FixNames)."""
+    d, code, res, results = x['d'], x['code'], x['res'], x['results']
+    checks = L(res.get('checks'))
+    cited = {s(e): s(c.get('id')) for c in checks for e in L(c.get('evidence')) if e}
+    empty = [f for f in files if f['size'] == 0 and f['name'] in cited]   # 0 bytes = failed capture: report, never rename
+    empty_names = {f['name'] for f in empty}
+    if results != 'results.json':
+        bad_names = [b for b in bad_names if b in cited]
+    namer = _standard_namer(code, checks, files)
+    suggest = {b: None if b in empty_names else namer(b) for b in bad_names}
+    if a['fix_names'] and (suggest or remap):
+        _fix_names(d, results, files, suggest, remap, renamed)
+        bad_names = list(suggest)
+    seen = {}
+    for c in checks:
+        if c.get('id'):
+            k = s(c['id']).lower()
+            seen.setdefault(k, [s(c['id']), 0])[1] += 1
+    dups = [f'{n} (x{k})' for n, k in seen.values() if k > 1]
+    say(f'{code} results ({results}, what a publish counts): ' + result_counts(checks, tasks=x['item'].get('subtasks')))
+    fj = f'{d}/finalize.json'
+    pf = read_json(fj) if osp.exists(fj) else None
+    if isinstance(pf, dict) and (s(pf.get('resultsHash')) != results_hash(checks) if pf.get('resultsHash') else osp.getmtime(osp.join(d, results)) > osp.getmtime(fj)):
+        say(f'{code}: changed since the last publish (a correction): finalize -Force publishes the report and task records again')
+    fail = False
+    if lost_list:
+        fail = True
+        say(f'{code} evidence check: {len(lost_list)} file(s) listed in results.json but missing:', *(f'  {t}' for t in lost_list))
+    can_fix = len([v for v in suggest.values() if v])
+    pr, fits = prose_findings(x, files, v_text, fit=not a['fix_names'])
+    check_cmd = (f"python -X utf8 {shlex.quote(POKEY_PY)} finalize -RunDir {shlex.quote(x['run_dir'])} -Code {code} -Check" + (' -FixNames' if can_fix or fits else '') +
+                 (f" -ExpectChecks {a['expect_checks']}" if a['expect_checks'] >= 0 else '') + (f' -Results {results}' if results != 'results.json' else ''))
+    if bad_names:   # a name -FixNames renames blocks until renamed; one it cannot rename is a WARN
+        fail = fail or bool(can_fix)
+        say(f"{code} evidence check{'' if can_fix else ' WARN'}: {len(bad_names)} off-standard name(s) (pokey SKILL.md Evidence):")
+        say(*(f"  {b} -> {suggest.get(b) or ('(empty file: not renamed, see below)' if b in empty_names else '(no suggestion: rename by hand)')}" for b in bad_names))
+        if can_fix:
+            say(f'  rename them all with: {check_cmd}')
+    if empty:
+        fail = True
+        say(f'{code} evidence check: {len(empty)} empty file(s) cited (0 bytes: the capture failed; re-capture or drop them from results.json; -FixNames leaves them):',
+            *(f"  {cited[f['name']]}: {f['dir']}/{f['name']}" for f in empty))
+    if dups:
+        fail = True
+        say(f"{code} evidence check: duplicate check id(s) in results.json (merge or renumber them): {', '.join(dups)}")
+    t_fail, t_fix = _text_checks(x, checks)
+    fail = fail or t_fail
     shot_bad = _no_shot(x)
     if shot_bad:
         fail = True
@@ -688,20 +738,9 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
     pr_run = _prose_run(x['run_dir'])
     if pr_run:
         say(f'{code} prose WARN (run.json / bugs.json, shared by every package: fix there; does not hold this close):', *(f'  {t}' for t in pr_run))
-    # the publish's upload launch, dry: a title the launcher or a CLI shim mangles fails here, not after the checks (retro tidy-6)
-    up_title = f"{x['title']} {code} - Test Results ({x['date']})"
-    up_rc, up_out, up_err = py_run(tool('devtools'), 'doc', up_title, osp.join(d, results), '--type', x['rtype'], '--dry-run')
-    up_all = up_out + up_err
-    try:
-        up_got = json.loads([ln for ln in up_all if ln.startswith('{')][-1]).get('title')
-    except (IndexError, ValueError, AttributeError):
-        up_got = None
-    if up_rc or up_got != up_title:
-        fail = True
-        why = f"title arrived as '{up_got}', sent '{up_title}'" if not up_rc and up_got is not None else ' | '.join(up_all[-3:])
-        say(f"{code} upload check ({x['rtype']} dry run, exit {up_rc}): {why} - fix run.json title or the CLI, then re-run")
+    fail = _upload_dry_run(x, code, results) or fail
     if fail:
-        fix_text = pr or no_class or vague or said_nt or pre_ex or kc_bad or dups or kb_bad or oos_bad or (gaps and not x['doc_sib'])
+        fix_text = pr or t_fix or dups or (gaps and not x['doc_sib'])
         say(f"next: {f'fix the text above in {results}' + (' (renamed files already in it)' if renamed else '') + ', then ' if fix_text else ''}ONE run: {check_cmd}", 'EXIT=1')
         return 1
     say(f"{code} evidence check: OK ({len(files)} files, standard names, supported types, none empty, unique check ids, note classes, untested blockers, prose"
@@ -720,20 +759,21 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
     from pokey.lib.results import use_retry_results
     cli.ON_ERROR = lambda e: say('EXIT=1')   # a crash exits 1, EXIT=1 first
     date = date or dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%d')
+    usage = lambda m: cli.stop(f'{m}\nEXIT=2')   # testy waits for the EXIT= line
     if results != 'results.json' and not check:
-        raise RuntimeError('-Results works only with -Check (publishing reads results.json)')
+        usage('-Results works only with -Check (publishing reads results.json)')
     publish_after = fix_names and not check   # -FixNames alone: publish after a clean rename
     check = check or fix_names
     rtype = report or conf().report_type
     if not osp.isdir(run_dir):
-        raise RuntimeError(f"Cannot find path '{osp.abspath(run_dir)}' because it does not exist.")
+        usage(f"Cannot find path '{osp.abspath(run_dir)}' because it does not exist.")
     run_dir = osp.abspath(run_dir)
     run = read_json(f'{run_dir}/run.json')
     if not isinstance(run, dict):
-        raise RuntimeError(f'no readable run.json in {run_dir}')
+        usage(f'no readable run.json in {run_dir}')
     item = next((i for i in L(run.get('items')) if isinstance(i, dict) and s(i.get('code')) == code), None)
     if not item:
-        raise RuntimeError(f'no item {code} in {run_dir}/run.json')
+        usage(f'no item {code} in {run_dir}/run.json')
     d, leaf = f'{run_dir}/{code}', osp.basename(run_dir)
     subs = L(item.get('subtasks'))
     pub_key = s(subs[0].get('id')) if len(subs) == 1 else f'{leaf}-{code}'   # one report per task, else per run item
@@ -747,7 +787,7 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
     if not isinstance(res, dict):
         raise RuntimeError(f'{code}: {results} is missing or not JSON in {d}')
     from pokey.lib.targets import seat_data   # the run's seat logins are test data the tester need not list
-    res['data_created'] = L(res.get('data_created')) + [x for x in seat_data(leaf) if x.split()[2] not in ' '.join(map(s, L(res.get('data_created'))))]
+    res['data_created'] = with_seats(L(res.get('data_created')), seat_data(leaf))
     if expect_checks >= 0 and len(L(res.get('checks'))) != expect_checks:
         m = (f"{code}: {results} has {len(L(res.get('checks')))} check(s), the workflow sent {expect_checks} - a truncated copy; nothing published. "
              'Write the JSON again, complete.')
@@ -922,16 +962,8 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
     is_local = s(item.get('localEnv') or run.get('localEnv'))
     bug_list = s(tr.get('list')) or s(setting('tracker.list', ''))
     can_create = bool(bug_list) or tt == 'none' or bool(mem(mem((vocab() or {}).get('trackers'), tt), 'listless'))
-    nd_rx = s(setting('qa.newDefectIdRx', ''))
     nt_hold = [s(v) for v in L(setting('qa.holdCauses', [])) if v]
     known_bug = lambda c: bool(s(c.get('knownBug')).strip())
-
-    def new_defect(c):
-        if known_bug(c):
-            return False
-        if s(c.get('defect')).lower() in (*NEW, 'own'):
-            return s(c.get('defect')).lower() in NEW
-        return bool(nd_rx) and bool(re.search(nd_rx, s(c.get('id')), re.I))
 
     def evidence(c):
         return ', '.join(f"[{s(e)}]({map_['files'][s(e)].get('link')})" if isinstance(map_['files'].get(s(e)), dict) else s(e) for e in L(c.get('evidence')) if e)
@@ -1022,7 +1054,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
     def late_merges(st):   # the task's MRs merged after this item started and not deployed to its target before then
         from _kit import host
         from _kit.jsonio import read_tracking
-        from _kit.log import read_log
+        from pokey.lib.prepare import deploy_records
         m = re.match(r'^(\d{4}-\d{2}-\d{2}-\d{6})', leaf)
         t0 = dt.datetime.strptime(m.group(1), '%Y-%m-%d-%H%M%S').astimezone() if m else when((read_json(f'{run_dir}/run.json') or {}).get('started'))
         i0 = when(item.get('added')) if item.get('added') else min((dt.datetime.fromtimestamp(osp.getmtime(osp.join(r, f))).astimezone()
@@ -1031,19 +1063,13 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             t0 = i0
         if not t0:
             return []
-        strip = lambda v: re.sub(r'^.*/(?=[\w.-]+!\d+$)', '', s(v))
-        covered = {strip(v) for o in read_log(['deploy-log'], dt.datetime(1970, 1, 2, tzinfo=dt.timezone.utc))
-                   if o.get('event') == 'record' and s(o.get('target')) == target and (when(o.get('at')) or t0) < t0
-                   for mm in L(o.get('mrs')) for v in re.split(r'[,\s]+', s(mm)) if v}
         trk = ((read_tracking().get('tasks') or {}).get(s(st['id'])) or {})
         refs = list(dict.fromkeys(v for v in re.split(r'[,\s]+', s(st.get('mrs'))) + [s(v) for v in L(trk.get('mrs'))] if re.match(r'^[\w./-]+!\d+$', v)))
-        late = []
-        for ref in [r for r in refs if strip(r) not in covered]:
+        late, records = [], deploy_records()
+        for ref in [r for r in refs if not deployed_before(r, target, t0, records)]:
             rp, iid = ref.split('!', 1)
-            if '/' not in rp and conf().git_host_group:
-                rp = f'{conf().git_host_group}/{rp}'
             try:
-                mr = host.invoke('mr.get', {'repo': rp, 'n': iid}) or {}
+                mr = host.invoke('mr.get', {'repo': host.host_project(rp, raw=True), 'n': iid}) or {}
             except Exception:
                 mr = {}
             ma = when(mr.get('merged_at')) if isinstance(mr, dict) and mr.get('merged_at') else None
