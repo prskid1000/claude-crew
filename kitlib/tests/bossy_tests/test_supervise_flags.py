@@ -19,10 +19,11 @@ def test_supervise_days_and_cpu_stats_with_no_stats_reset(kit_env):
 
 
 def test_builds_over_rate_skips_finished_agents(kit_env, monkeypatch):
-    """BUILDS over gate.buildsPerHour: a live builder over the cap is named; a finished one (board left) or one under it is not."""
-    monkeypatch.setattr(sr, '_live', lambda o: o['agent'] != 'done-1')
-    ends = [{'owner': a, 'event': 'end', 'code': 0, 'sec': 60} for a, n in (('live-1', 3), ('done-1', 3), ('slow-1', 1)) for _ in range(n)]
-    assert [b['name'] for b in sr.builds_over(ends, 2)] == ['live-1'] and sr.builds_over(ends, 0) == []
+    """BUILDS over gate.buildsPerHour: a live builder over the cap is named; a finished board agent or one under it is not; a run-named owner (no board row) is."""
+    monkeypatch.setattr(sr, '_live', lambda o: o['agent'] not in ('done-1', 'run-1'))
+    monkeypatch.setattr(sr.util, 'read_json_files', lambda d: [{'agent': 'live-1'}, {'agent': 'done-1'}])
+    ends = [{'owner': a, 'event': 'end', 'code': 0, 'sec': 60} for a, n in (('live-1', 3), ('done-1', 3), ('run-1', 3), ('slow-1', 1)) for _ in range(n)]
+    assert [b['name'] for b in sr.builds_over(ends, 2)] == ['live-1', 'run-1'] and sr.builds_over(ends, 0) == []
 
 
 def test_flag_hours_add_the_current_hour_bucket():

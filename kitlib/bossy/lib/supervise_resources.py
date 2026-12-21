@@ -9,9 +9,9 @@ cleanup hooks take ctx (now, dry_run, actions list, gone(path, why), old(path, h
 Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-294 builds · L297-1091 supervise · L1094-1523 shells ·
-  L1526-2583 page · L2586-2689 release · L2692-2731 lines · L2734-2901 cleanup · L2904-3026 launch · L3029-3303 pause ·
-  L3306-3345 origin · L3348-3651 page assets
+Sections: L29-151 helpers · L154-184 land · L187-199 reap · L202-296 builds · L299-1093 supervise · L1096-1525 shells ·
+  L1528-2585 page · L2588-2691 release · L2694-2733 lines · L2736-2903 cleanup · L2906-3028 launch · L3031-3305 pause ·
+  L3308-3347 origin · L3350-3653 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -222,9 +222,11 @@ def build_failures(hist, now, log_rows=(), minutes=60):
 
 
 def builds_over(ends, mx):
-    """Builders of `ends` (build end rows) over gate.buildsPerHour `mx`; a finished agent dropped (no one to tell, as build_failures)."""
+    """Builders of `ends` (build end rows) over gate.buildsPerHour `mx`; a finished board agent dropped (no one to tell, as build_failures);
+    an owner named after a run, lane or folder (wt_pool.build_owner) has no board row to finish: kept."""
     from bossy.lib import supervise_stats
-    return [b for b in supervise_stats.builds_by_owner(ends) if mx > 0 and b['n'] > mx and _live({'agent': b['name']}) is not False]
+    agents = {str(e.get('agent') or '') for e in util.read_json_files(paths.kit_path('board'))}
+    return [b for b in supervise_stats.builds_by_owner(ends) if mx > 0 and b['n'] > mx and (b['name'] not in agents or _live({'agent': b['name']}) is not False)]
 
 
 def send_builds_rule(owner, n, mx, now):

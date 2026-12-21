@@ -49,6 +49,9 @@ def test_heartbeat_reads_the_server_sweep_and_restarts_a_late_one(kit_env, monke
     assert 'ship c-1? / ship q-3?' in o.out and 'dec-a-2' not in o.out and 'dec-j-2' not in o.out and 'more next' not in o.out and 'SETTINGS OVERRIDE' not in o.out
     assert 't2 (checky)' in o.out and 't6 (checky)' in o.out and 't8 (checky)' in o.out and 't1 (checky)' not in o.out and 't5 (checky)' not in o.out
     assert sv.jsonio.read_json(sv.state_file())['coordAt']   # health OVERDUE reads the coordinator's mark
+    from crafty.lib import supervise_report as srep
+    srep.add_flag_ack('DECISION dec-c-1, dec-q-3', 'owner asked')   # a rebuilt line keeps the sweep's ack filter
+    assert sv.heartbeat(brief=True) == 0 and 'ship c-1?' not in capsys.readouterr().out
 
 
 def test_server_sweep_fixes_unless_paused(kit_env, monkeypatch, capsys):

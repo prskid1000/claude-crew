@@ -176,7 +176,7 @@ def task_clock(at=None, hours=24.0, rows=None, board=None):
         own_b = max(mine, key=lambda b: util.parse_at(b['beat'])) if mine else {}
         ag1 = next((str(r['agent']) for r in reversed(rs) if r.get('agent')), '')
         other = by_other.get(ag1, [])   # the latest agent's rows under other item names: a left / dead one closes this clock; an earlier agent's never does
-        quiet = 3 * 3600 if opn else alive_min * 60   # no board row: its clock rows are its only sign; a phase still open (a long build) keeps 3 h
+        quiet = 3 * 3600 if opn or any(map(live, other)) else alive_min * 60   # no live board row: its clock rows are its only sign; an open phase (a long build) or a live row under other items keeps 3 h
         stopped = (not done_at) and ((not alive) if mine else (at - last_at).total_seconds() >= quiet or (bool(other) and not any(map(live, other))))
         rn1 = next((str(r['run']) for r in reversed(rs) if r.get('run')), '')
         out.append({'task': t, 'agent': ag1 or str(own_b.get('agent') or ''), 'run': rn1 or str(own_b.get('run') or ''), 'start': start,

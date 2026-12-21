@@ -119,8 +119,8 @@ def test_task_clock_board_agent(clock):
     two = [{'at': at(m), 'task': 'T19', 'phase': 'investigate', 'event': 'start', 'agent': a} for m, a in ((200, 'a20'), (5, 'a21'))]
     c7 = tc.task_clock(n, rows=two, board=[{**b('a20', 'T9')[0], 'status': 'left', 'beat': at(190)}])[0]   # an earlier agent's left row keeps the latest one's clock open
     assert (c3['agent'], c3['run'], c3['now'], int(c3['nowMin']), c4['now'], int(c4['nowMin']), c5['stopped'], c6['stopped'], c7['stopped']) == ('a16', 'rb', 'mr', 20, 'local', 60, True, True, False)
-    quiet = lambda m: tc.task_clock(n, rows=[{'at': at(x), 'task': 'T20', 'phase': 'investigate', 'event': e, 'agent': 'a22'} for x, e in ((m + 1, 'start'), (m, 'end'))], board=[])[0]
-    assert (quiet(30)['stopped'], quiet(5)['stopped']) == (True, False)   # no board row, no open phase: quiet past 2 x idle.graceMinutes = finished
+    quiet = lambda m, bd=(): tc.task_clock(n, rows=[{'at': at(x), 'task': 'T20', 'phase': 'investigate', 'event': e, 'agent': 'a22'} for x, e in ((m + 1, 'start'), (m, 'end'))], board=list(bd))[0]
+    assert (quiet(30)['stopped'], quiet(5)['stopped'], quiet(30, b('a22', 'other-item'))['stopped']) == (True, False, False)   # no board row, no open phase: quiet past 2 x idle.graceMinutes = finished; a live row under other items keeps 3 h
 
 
 def test_flags_live(clock):

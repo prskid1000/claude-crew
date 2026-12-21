@@ -10,7 +10,7 @@ HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, nextBea
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L25-43 helpers · L46-163 context · L166-292 workflows · L295-409 board · L412-510 status · L513-633 tracker ·
   L636-771 QA · L774-814 decisions · L817-870 retro · L873-907 anomalies · L910-1062 sweep · L1065-1102 server ·
-  L1105-1260 heartbeat
+  L1105-1264 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -1126,6 +1126,10 @@ def owner_flags_now(j):
     if dec:   # rebuilt, not filtered: a line naming answered ids next to open ones ('4 more next') stayed whole
         fresh = Sweep(time.time(), {})
         sec_decisions(fresh)
+        from crafty.lib import supervise_report as srep
+        acks = (jsonio.read_json(state_file(), {}) or {}).get('acks') or {}   # the sweep's ack filter: an acked line stays hidden
+        own = {id(f) for f in fresh.flags}
+        fresh.flags = [f for f in srep.select_flags(fresh.flags, acks, fresh.dt) or [] if id(f) in own]   # its added 'N hidden' line: the report has one
         drop += dec
     from bossy.lib import kit_admin
     if st and not kit_admin._in_worktree():   # a worktree reads no layers: its empty answer proves nothing
