@@ -17,8 +17,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-119 helpers · L122-234 work · L237-256 slot · L259-323 records · L326-350 flags · L353-385 status agents ·
-  L388-410 verb"""
+Sections: L30-119 helpers · L122-235 work · L238-257 slot · L260-324 records · L327-351 flags · L354-386 status agents ·
+  L389-411 verb"""
 import datetime, json, os, re
 import os.path as osp
 from typing import Literal
@@ -174,13 +174,14 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
         if fix:
             if add:
                 _g(p, 'add', '-A', '--', *add)
-                env = None
-                try:
-                    env = process_gates.set_commit_env()
+                try:   # set_commit_env sets os.environ and returns the prior values (None = unset): restored after
+                    prev = process_gates.set_commit_env()
                 except Exception:
-                    env = None
-                r = proc.run_exe('git', ['-C', p, 'commit', '-q', '-m', f'wip(orphan): {b} rescued by supervise ({len(add)} file(s), idle {mins} min)'],
-                                 env={**os.environ, **env} if isinstance(env, dict) else None)
+                    prev = None
+                try:
+                    r = proc.run_exe('git', ['-C', p, 'commit', '-q', '-m', f'wip(orphan): {b} rescued by supervise ({len(add)} file(s), idle {mins} min)'])
+                finally:
+                    process_gates.restore_commit_env(prev)
                 if r.code:
                     pf = osp.join(paths.kit_path('wip-patches', create=True), re.sub(r'[^\w.-]', '_', b) + '~orphan.patch')
                     _g(p, 'diff', '--cached', '--binary', f'--output={pf}')
