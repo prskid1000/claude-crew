@@ -1,5 +1,5 @@
 """liquibase: devtools.py lbcheck on a small changelog (re-added column, no rollback, empty "not reversible" rollback, rollback beside
-tagDatabase) and crafty.py check -Step migrations running it.
+tagDatabase), crafty.py check -Step migrations running it, and the routine / history SQL against an SQL stub.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area liquibase. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os
 import os.path as osp
@@ -85,14 +85,14 @@ def test_lbcheck_older_replayed(legacy):
 
 
 def test_lbcheck_changed_scope(lb, tmp_path):
-    """lb_check lists the changelogs a branch adds past its merge-base with origin/*; with no origin ref, the files of the date window."""
+    """lb_check lists the changelogs a branch adds past its merge-base with the MR target (origin/HEAD); with no target ref, the files of the date window."""
     import subprocess
     import sys
     from conftest import clean_env
 
     def changed(repo):
         code = (f"import sys, os; sys.path[:0] = [r'{lb[0]}/kitlib', r'{lb[0]}/kitlib/crafty']\nfrom lib import liquibase as L\n"
-                f"L.lb_check(r'{repo}', ['m-master.xml'], '20200101', show=True)\nprint('CH=' + os.environ['LBCHECK_CHANGED'])")
+                f"print('CH=' + '|'.join(L.changed_xml(r'{repo}', '20200101')))")
         r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', env=clean_env(str(tmp_path / 'home')), timeout=60)
         return next((l[3:].split('|') for l in r.stdout.splitlines() if l.startswith('CH=')), [r.stderr[-300:]])
     repo = tmp_path / 'scope-repo'
@@ -103,11 +103,41 @@ def test_lbcheck_changed_scope(lb, tmp_path):
     assert sorted(changed(repo)) == ['m-master.xml', 'x.xml']   # no origin ref: the date window
     from helpers import git
     git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+    git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
     (repo / 'y.xml').write_text(B)
     save_git_repo(repo, 'branch adds Y')
     assert changed(repo) == ['y.xml']
     git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')   # a branch with no changelog change: nothing from main's window
     assert changed(repo) == ['']
+
+
+def test_routine_and_history_sql(monkeypatch, tmp_path):
+    """missing_routines / rerun_routines / unmerged against an SQL stub: every schema goes through eng.sql_id (a postgres-style
+    quote here), a missing routine's history row is deleted, an applied changeSet the files lack is listed; a set's base dir is a
+    whole path part (api is no prefix of api-v2)."""
+    import types
+    from crafty.lib import liquibase as L
+    (tmp_path / 'changelog').mkdir()
+    (tmp_path / 'changelog' / 'r.xml').write_text('<databaseChangeLog>\n <changeSet id="r1" author="t"><sql>CREATE PROCEDURE p_one() BEGIN END</sql></changeSet>\n</databaseChangeLog>\n')
+    seen = []
+
+    def db_sql(e, sql):
+        seen.append(sql)
+        if 'MAX(ORDEREXECUTED)' in sql: return [('changelog/r.xml', 1)]
+        if sql.startswith('SELECT AUTHOR'): return [('t', 'r1', 'changelog/r.xml'), ('t', 'gone', 'old.xml')]
+        return []
+    ms = {'tool': 'liquibase', 'name': 'default', 'dir': str(tmp_path), 'schemas': ['a"b']}
+    eng = types.SimpleNamespace(sql_id=lambda n: '"' + n.replace('"', '""') + '"', sql_q=lambda v: "'" + str(v).replace("'", "''") + "'")
+    monkeypatch.setattr(L, '_envy', lambda: (types.SimpleNamespace(resolve_mig_sets=lambda e: [ms]), None, None, eng, types.SimpleNamespace(db_sql=db_sql)))
+    assert L.missing_routines('e1')[0]['names'] == ['p_one']
+    assert L.rerun_routines('e1')[-1].startswith('routines p_one missing in a"b: 1 changeSet row(s) deleted')
+    assert "DELETE FROM \"a\"\"b\".DATABASECHANGELOG WHERE (FILENAME = 'changelog/r.xml' AND AUTHOR = 't' AND ID = 'r1')" in seen
+    assert L.unmerged('e1') == [{'schema': 'a"b', 'set': 'default', 'count': 1, 'sample': ['t:gone@old.xml']}]
+    assert all('"a""b"' in s or "'a\"b'" in s for s in seen) and not any('`' in s for s in seen)
+    v2 = str(tmp_path / 'api-v2')
+    monkeypatch.setattr(L, 'master_files', lambda d: [osp.join(v2, 'liquibase', 'master.xml')] if d == v2 else [])
+    monkeypatch.setattr(L, 'schemas', lambda e: [])
+    assert L.discovered_set({'e': 'e1', 'dirs': [{'dir': str(tmp_path / 'api'), 'repo': 'api'}, {'dir': v2, 'repo': 'api-v2'}]})['repo'] == 'api-v2'
 
 
 def check_migrations(k, d, *extra):

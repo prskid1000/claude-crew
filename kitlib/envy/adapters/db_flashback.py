@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-274 binlog · L277-406 row events · L409-664 flashback · L667-703 touched · L706-765 slices · L768-863 structure ·
-  L866-916 objects · L919-987 guard · L990-1208 mask
+Sections: L42-275 binlog · L278-407 row events · L410-664 flashback · L667-708 touched · L711-770 slices · L773-878 structure ·
+  L881-931 objects · L934-1002 guard · L1005-1224 mask
 """
 import argparse, base64, gzip, hashlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -167,7 +167,8 @@ def ddl_of(sql, db):
         rn = re.search(r'(?i)\bRENAME\s+(?:TO|AS)?\s*([`\w.]+)\s*$', s) if kind == 'alter' else None
         if rn: sb, tb = split_name(rn.group(1), sch); r.update(kind='rename', to=f'{sb}.{tb}')
         return [r]
-    if re.match(r'(?i)^(CREATE|DROP|ALTER)\s+(DATABASE|SCHEMA)\b', s): return [{'schema': split_name(s.split()[-1], db)[1], 'table': '', 'kind': 'database'}]
+    m = re.match(r'(?i)^(?:CREATE|DROP|ALTER)\s+(?:DATABASE|SCHEMA)\b(?:\s+IF\s+(?:NOT\s+)?EXISTS)?(?:\s+(?!(?:DEFAULT|CHARACTER|CHARSET|COLLATE|ENCRYPTION|READ)\b)(`(?:[^`]|``)+`|\w+))?', s)
+    if m: return [{'schema': split_name(m.group(1), db)[1] if m.group(1) else db, 'table': '', 'kind': 'database'}]   # the name, never a CHARACTER SET value
     return [{'schema': db, 'table': '', 'kind': 'unknown'}] if re.match(r'(?i)^(CREATE|DROP|ALTER|RENAME|TRUNCATE)\b', s) else []
 
 
@@ -611,7 +612,6 @@ def flashback(a, db, schemas, frm, to, skips):
                 item = ('sql', x, {t})
             if cur is None or cur['tx'] != r['tx']: cur = {'tx': r['tx'], 'items': []}; txs.append(cur)
             cur['items'].append(item)
-        if a.order == 'tables': txs = [{'tx': i, 'items': [it]} for i, it in enumerate(sorted((it for x in txs for it in x['items']), key=lambda it: str(it[1])))]   # test only: wrong order
         def live(): return {t: c for t, c in res['tables'].items() if t in m['cols'] and t not in fb}
         res['statements'] = sum(c['insert'] + c['update'] + c['delete'] for c in live().values())
         res['ai'] = sorted(t for t, c in live().items() if any(x['ai'] for x in m['cols'][t]) and c['insert'])
@@ -672,7 +672,7 @@ def touched_sql(sql, out):
         for d in ddl_of(st, ''):
             if not d['table'] or d['kind'] in ('database', 'unknown', 'object'): continue
             kind = {'drop': 'table', 'truncate': 'table'}.get(d['kind'], 'create')
-            cols = [x.group(2).strip('`"') for x in re.finditer(r'(?i)\b(DROP|MODIFY|CHANGE)\s+(?:COLUMN\s+)?(?!(?:INDEX|KEY|FOREIGN|PRIMARY|CONSTRAINT|CHECK|UNIQUE|PARTITION)\b)([`"\w]+)', st)] if d['kind'] == 'alter' else []
+            cols = [x.group(2).strip('`"') for x in re.finditer(r'(?i)\b(DROP|MODIFY|CHANGE|RENAME(?=\s+COLUMN\b))\s+(?:COLUMN\s+)?(?!(?:INDEX|KEY|FOREIGN|PRIMARY|CONSTRAINT|CHECK|UNIQUE|PARTITION)\b)([`"\w]+)', st)] if d['kind'] == 'alter' else []
             out.append({'table': d['table'], 'kind': 'column' if cols else kind, 'columns': cols})
             if d.get('to'): out.append({'table': d['to'].split('.')[-1], 'kind': 'create', 'columns': []})
 
@@ -689,7 +689,12 @@ def touched_cmd(a):
                 at = dict(re.findall(r'(\w+)\s*[=:]\s*"?([\w.]+)"?', attrs or ''))
                 t = (at.get('tableName') or at.get('baseTableName') or '').split('.')[-1]
                 if not t: continue
-                if tag in ('dropColumn', 'modifyDataType'): out.append({'table': t, 'kind': 'column', 'columns': [at['columnName']] if at.get('columnName') else []})
+                if tag in ('dropColumn', 'modifyDataType', 'renameColumn'):
+                    cols = [at.get('columnName') or at.get('oldColumnName')]
+                    if tag == 'dropColumn' and not cols[0] and m.group(1) and not attrs.rstrip().endswith('/'):   # <column name> children
+                        e = text.find('</dropColumn>', m.end())
+                        cols = re.findall(r'<column\b[^>]*?\bname\s*=\s*"([\w.]+)"', text[m.end():max(e, m.end())])
+                    out.append({'table': t, 'kind': 'column', 'columns': [c for c in cols if c]})
                 elif tag == 'dropTable': out.append({'table': t, 'kind': 'table', 'columns': []})
                 elif tag not in ('insert', 'update', 'delete', 'loadData', 'loadUpdateData', 'column', 'where'): out.append({'table': t, 'kind': 'create', 'columns': []})
             for m in re.finditer(r'(?s)<(sql|createProcedure)\b[^>]*>(.*?)</\1>', text): touched_sql(re.sub(r'<!\[CDATA\[|\]\]>', '', m.group(2)), out)
@@ -772,10 +777,16 @@ def norm_create(t):
     return re.sub(r' /\*!50100 TABLESPACE `innodb_system` \*/| AUTO_INCREMENT=\d+', '', (t or '').strip())
 
 
+def body_end(create):
+    """index of the ')' that closes the column list: the last line starting with ')' (a COMMENT or PARTITION ')' comes after it)"""
+    i = create.rfind('\n)')
+    return i + 1 if i >= 0 else create.rindex(')')
+
+
 def parts(create):
     """(columns {name: def} in order, keys {name: line}, fks {name: line}) of a CREATE TABLE text"""
     cols, keys, fks = {}, {}, {}
-    body = create[create.index('(') + 1:create.rindex(')')]
+    body = create[create.index('(') + 1:body_end(create)]
     for line in (l.strip().rstrip(',') for l in body.split('\n') if l.strip()):
         if line.startswith('`'):
             m = re.match(r'`((?:[^`]|``)+)`\s+(.*)$', line); cols[m.group(1)] = m.group(2)
@@ -794,8 +805,12 @@ def inverse_alter(sch, t, cur, old):
     out += [f'ALTER TABLE {tn} DROP FOREIGN KEY {q(n)};' for n in cf if of.get(n) != cf[n]]
     for n in ck:
         if ok.get(n) != ck[n]: out.append(f'ALTER TABLE {tn} DROP PRIMARY KEY;' if n == 'PRIMARY' else (f'ALTER TABLE {tn} DROP CHECK {q(n)};' if ck[n].startswith('CONSTRAINT') else f'ALTER TABLE {tn} DROP INDEX {q(n)};'))
-    out += [f'ALTER TABLE {tn} DROP COLUMN {q(n)};' for n in cc if n not in oc]
     names = list(oc)
+    prev = lambda ns, n: ns[ns.index(n) - 1] if ns.index(n) else None
+    for n in [x for x in cc if x not in oc]:   # a renamed column (same definition, same column before it) goes back by name, values kept
+        was = next((o for o in names if o not in cc and oc[o] == cc[n] and prev(names, o) == prev(list(cc), n)), None)
+        if was: out.append(f'ALTER TABLE {tn} CHANGE COLUMN {q(n)} {q(was)} {oc[was]};'); cc = {(was if k == n else k): v for k, v in cc.items()}
+        else: out.append(f'ALTER TABLE {tn} DROP COLUMN {q(n)};')
     for i, n in enumerate(names):
         if n in cc and cc[n] != oc[n]: out.append(f'ALTER TABLE {tn} MODIFY COLUMN {q(n)} {oc[n]};')
         elif n not in cc: out.append(f"ALTER TABLE {tn} ADD COLUMN {q(n)} {oc[n]} {'FIRST' if i == 0 else 'AFTER ' + q(names[i - 1])};")
@@ -819,7 +834,7 @@ def structure_cmd(a, db):
             if x['kind'] != 'table' or not x['rows']: fb[f'{sch}.{t}'] = 'dropped after the mark and no row slice kept'; continue
             cols, keys, fks = parts(x['create'])
             body = ',\n'.join([f'  {q(n)} {v}' for n, v in cols.items()] + [f'  {v}' for v in keys.values()])
-            tail = x['create'][x['create'].rindex(')') + 1:]
+            tail = x['create'][body_end(x['create']) + 1:]
             sql.append(f'CREATE TABLE {tn} (\n{body}\n){tail};')
             sql += [f'USE {q(sch)};', f"SOURCE {os.path.join(d, x['rows'][:-3]).replace(os.sep, '/')}"]
             fk_last += [f'ALTER TABLE {tn} ADD {v};' for v in fks.values()]
@@ -1004,7 +1019,6 @@ PERSONAL = [   # the built-in profile 'personal': table.column globs (lower case
     ('*.*address*', 'address'), ('*.street*', 'address'),
     ('*.postcode', 'shape'), ('*.post_code', 'shape'), ('*.postal_code', 'shape'), ('*.zip', 'shape'), ('*.zipcode', 'shape'), ('*.zip_code', 'shape')]
 KINDS = {'keep', 'null', 'fixed', 'password', 'hash', 'email', 'login', 'shape', 'first', 'last', 'name', 'address', 'text'}
-LOGINS = set()   # login kind: service accounts kept (masking.logins, and keepValues)
 EMAIL = re.compile(r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}')
 CELL = re.compile(r"'(?:[^'\\]|\\.)*'|[^,()']+", re.S)
 SQL_UNESC = {'0': '\0', "'": "'", '"': '"', 'b': '\b', 'n': '\n', 'r': '\r', 't': '\t', 'Z': '\x1a', '\\': '\\'}
@@ -1020,7 +1034,7 @@ class Masker:
         ext = prof.get('extends', 'personal') == 'personal'   # masking.rules extend the built-in profile only
         s.rules = [(k.lower(), v if isinstance(v, dict) else {'kind': v}) for k, v in rows(prof.get('rules')) + (rows(kit.get('rules')) if ext else [])]
         if ext: s.rules += [(k, {'kind': v}) for k, v in PERSONAL]
-        s.logins = set(kit.get('logins') or LOGINS)
+        s.logins = set(kit.get('logins') or ())   # login kind: service accounts kept (masking.logins, and keepValues)
         nm = kit.get('names') or {}
         s.first, s.last, s.streets = nm.get('first') or FIRST, nm.get('last') or LAST, nm.get('streets') or STREETS
         bad = [f'{k}: {r.get("kind")}' for k, r in s.rules if r.get('kind') not in KINDS]
@@ -1168,21 +1182,23 @@ def mask_cmd(a):
 
 
 # ---- cli
+FAILS = (RuntimeError, OSError, subprocess.TimeoutExpired, ValueError, KeyError, IndexError, AttributeError)   # -> {"error"} exit 1, never a traceback
+
+
 def main(argv):
     """CLI entry point for db_flashback.py commands (plan, apply, slice, structure, objects, guard, touched, mask)."""
     ap = argparse.ArgumentParser(prog='db_flashback.py', fromfile_prefix_chars='@')   # @<file>: options one per line, past the command-line limit
     ap.add_argument('cmd', choices=['plan', 'apply', 'slice', 'structure', 'objects', 'guard', 'touched', 'mask'])
     for o in ('--from', '--to', '--schemas', '--host', '--port', '--user', '--skip', '--out', '--spec', '--dir', '--tables', '--files', '--exclude', '--objects', '--names', '--schema', '--profile', '--in'): ap.add_argument(o)
     ap.add_argument('--tool', default=TOOL); ap.add_argument('--batch', type=int, default=1000)   # param-ok: CLI default, --batch overrides
-    ap.add_argument('--order', default='global'); ap.add_argument('--apply', action='store_true'); ap.add_argument('--remove', action='store_true')
+    ap.add_argument('--apply', action='store_true'); ap.add_argument('--remove', action='store_true')
     ap.add_argument('--mysqlbinlog', default='mysqlbinlog'); ap.add_argument('--mysql', default='mysql'); ap.add_argument('--mysqldump', default='mysqldump')
     a = ap.parse_args(argv)
-    if a.cmd == 'touched': print(json.dumps(touched_cmd(a))); return 0
-    if not a.user and not (a.cmd == 'mask' and a.__dict__['in']) or a.cmd == 'mask' and not a.out: ap.print_usage(sys.stderr); return 2
+    if a.cmd != 'touched' and (not a.user and not (a.cmd == 'mask' and a.__dict__['in']) or a.cmd == 'mask' and not a.out): ap.print_usage(sys.stderr); return 2
     a.host, a.port = a.host or '127.0.0.1', a.port or '3306'
-    if a.cmd == 'mask':
-        try: print(json.dumps(mask_cmd(a), indent=1)); return 0
-        except (RuntimeError, OSError, subprocess.TimeoutExpired, ValueError, KeyError, IndexError) as e: print(json.dumps({'error': f'{type(e).__name__}: {e}'})); return 1
+    if a.cmd in ('mask', 'touched'):
+        try: print(json.dumps(touched_cmd(a)) if a.cmd == 'touched' else json.dumps(mask_cmd(a), indent=1)); return 0
+        except FAILS as e: print(json.dumps({'error': f'{type(e).__name__}: {e}'})); return 1
     db = Db(a)
     try:
         if a.cmd in ('apply', 'structure', 'objects') and a.apply or a.cmd == 'apply': triggers_heal(db)
@@ -1198,7 +1214,7 @@ def main(argv):
             skips = [tuple(key(x) for x in r.split('~', 1)) for r in (a.skip or '').split(',') if r.strip()]
             schemas = {x.strip() for x in a.schemas.split(',') if x.strip()} - SYSTEM - {JOURNAL}
             res = flashback(a, db, schemas, key(a.__dict__['from']), key(a.to) if a.to else None, skips)
-    except (RuntimeError, OSError, subprocess.TimeoutExpired, ValueError, KeyError) as e:
+    except FAILS as e:
         print(json.dumps({'error': f'{type(e).__name__}: {e}'})); return 1
     print(json.dumps(res, indent=1))
     return 1 if res.get('refused') or res.get('error') or (a.cmd == 'apply' and not res.get('applied')) else 0

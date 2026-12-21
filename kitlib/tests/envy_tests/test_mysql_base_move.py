@@ -1,6 +1,6 @@
 """mysql-base-move: envy/lib/mysql_base_move.py (lane ini, the kit.local.json edit, dry run and refusals, -Rename / -Rollback, -Ids nn),
-envy lane ids (laneIds bird / nn), the lane pick, the lane standard rows and lane resync, seed on a down DB, kitlib/tests/mysqld.py (the one test mysqld: lock takeover, holder exit, strays). Usage: python -X utf8 kitlib/tests/kit_tests.py --area mysql-base-move. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import glob, json, os, re, socket, subprocess, sys, time, types
+envy lane ids (laneIds bird / nn), the lane pick, the lane standard rows and lane resync, seed on a down DB, db_flashback offline parsing (touched slices, CREATE text, inverse ALTER), kitlib/tests/mysqld.py (the one test mysqld: lock takeover, holder exit, strays). Usage: python -X utf8 kitlib/tests/kit_tests.py --area mysql-base-move. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import glob, os, re, socket, subprocess, sys, time, types
 import os.path as osp
 
 import pytest
@@ -565,6 +565,24 @@ def test_structure_compare_skips_the_system_tablespace():
     old = norm_create(t.format(''))
     assert norm_create(t.format(' /*!50100 TABLESPACE `innodb_system` */').replace('=7', '=9')) == old
     assert norm_create(t.format(' /*!50100 TABLESPACE `innodb_file_per_table` */')) != old and norm_create(t.format('').replace(' NOT NULL', '')) != old
+
+
+def test_flashback_slices_and_inverse(tmp_path):
+    """touched slices a renamed and a nested dropColumn column; a COMMENT ')' does not end the column list; a renamed column goes
+    back by CHANGE (values kept); CREATE DATABASE .. CHARACTER SET names the database."""
+    from envy.adapters.db_flashback import body_end, ddl_of, inverse_alter, parts, touched_cmd
+    sql, xml = tmp_path / 'm.sql', tmp_path / 'c.xml'
+    sql.write_text('ALTER TABLE a RENAME COLUMN note TO memo;\nALTER TABLE b RENAME TO b2;')
+    xml.write_text('<changeSet id="1" author="t"><dropColumn tableName="c"><column name="x"/><column name="y"/></dropColumn>'
+                   '<renameColumn tableName="d" oldColumnName="old" newColumnName="new" columnDataType="int"/></changeSet>')
+    got = {i['table']: i['columns'] for i in touched_cmd(types.SimpleNamespace(files=f'{sql},{xml}'))['items']}
+    assert got == {'a': ['note'], 'b': [], 'b2': [], 'c': ['x', 'y'], 'd': ['old']}
+    old = "CREATE TABLE `a` (\n  `id` int NOT NULL,\n  `note` text,\n  `k` int\n) ENGINE=InnoDB COMMENT='a (b) c'"
+    assert list(parts(old)[0]) == ['id', 'note', 'k'] and old[body_end(old):] == ") ENGINE=InnoDB COMMENT='a (b) c'"
+    cur = old.replace('`note`', '`memo`').replace('  `k` int\n', '  `k` int,\n  `z` int\n')
+    assert inverse_alter('s', 'a', cur, old)[0] == ['ALTER TABLE `s`.`a` CHANGE COLUMN `memo` `note` text;', 'ALTER TABLE `s`.`a` DROP COLUMN `z`;']
+    assert ddl_of('CREATE DATABASE x CHARACTER SET utf8mb4', '')[0]['schema'] == 'x'
+    assert ddl_of('ALTER DATABASE CHARACTER SET utf8mb4', 'cur')[0]['schema'] == 'cur'
 
 
 def test_named_lane_is_a_lane_id_not_the_group(monkeypatch):

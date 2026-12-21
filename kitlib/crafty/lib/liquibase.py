@@ -5,11 +5,11 @@ _kit.adapters (crafty check -Step migrations; envy imports crafty.lib.<tool> on 
   missingRoutines {e, schema} · rerunRoutines {e, schema} -> notes · unmerged {e} · historyScopes {e} · appendOnly {file} -> bool
 A set: {name, tool, repo, base, changelog, dir, searchPath, schemas, registry, ambiguous}. envy helpers come from envy.lib on use.
 Usage: import (no CLI). Exit codes: none (library).
-Sections: L17-82 check · L85-245 local env (envy) · L248-364 routines · L367-399 unmerged · L402-415 register
+Sections: L17-90 check · L93-253 local env (envy) · L256-372 routines · L375-407 unmerged · L410-423 register
 """
-import datetime as dt, hashlib, inspect, json, os, os.path as osp, re, subprocess
+import datetime as dt, hashlib, inspect, json, os, os.path as osp, re
 
-from _kit import adapters, paths, proc
+from _kit import adapters, host, paths, proc
 from _kit.jsonio import read_json, read_text
 from _kit import params
 
@@ -28,9 +28,8 @@ def masters(top, other=False):
     return [f for f in _git_lines(top, 'ls-files', *MASTERS) if re.search(r'(?i)liquibase|changelog', f) and bool(re.search(r'(?i)\.xml$', f)) != other]
 
 
-def lb_check(top, ms, since, d='', show=False):
-    """Run `devtools.py lbcheck` across changelog masters (respecting subdir d and optional show-only mode)."""
-    from _kit.proc import python_exe
+def changed_xml(top, since):
+    """The changelogs lbcheck reports: a branch's own past its merge-base with the MR target, else the date window's."""
     try:
         sd = dt.datetime.strptime(since[:8], '%Y%m%d').strftime('%Y-%m-%d')
     except ValueError:
@@ -38,11 +37,19 @@ def lb_check(top, ms, since, d='', show=False):
     gd = (_git_lines(top, 'rev-parse', '--git-dir') or [''])[0]
     rec = osp.join(gd if osp.isabs(gd) else osp.join(top, gd), 'claude-target')   # the worktree's recorded MR target (devtools.target_of)
     tl = read_text(rec).split() if osp.exists(rec) else []
-    refs = [f'origin/{t}' for t in tl[:1]] +['origin/HEAD', 'origin/main', 'origin/master']
+    url = (_git_lines(top, 'remote', 'get-url', 'origin') or [''])[0]
+    conf = host.repo_conf(re.sub(r'\.git$', '', url.rstrip('/')), 'target', '') if url else ''   # kit.local.json repos[].target
+    refs = [f'origin/{t}' for t in (tl[:1] or [conf] if conf else tl[:1])] + ['origin/HEAD']
     mb = next((x[0] for t in refs if (x := _git_lines(top, 'merge-base', 'HEAD', t))), '')
     # a branch: only the changesets it adds (main's recent ones are another MR's); no target ref: files since the date
     ch = _git_lines(top, 'diff', '--name-only', mb, '--', '*.xml') if mb else _git_lines(top, 'log', f'--since={sd}', '--name-only', '--pretty=format:', '--', '*.xml') + _git_lines(top, 'diff', '--name-only', 'HEAD', '--', '*.xml')
-    os.environ['LBCHECK_CHANGED'] = '|'.join(dict.fromkeys(ch))
+    return list(dict.fromkeys(ch))
+
+
+def lb_check(top, ms, since, d='', show=False):
+    """Run `devtools.py lbcheck` across changelog masters (respecting subdir d and optional show-only mode)."""
+    from _kit.proc import python_exe, run_exe
+    env = {**os.environ, 'LBCHECK_CHANGED': '|'.join(changed_xml(top, since))}
     mine = [osp.abspath(osp.join(top, m)) for m in ms]
     if d:
         pre = osp.abspath(d).rstrip('\\/').lower() + os.sep
@@ -50,13 +57,14 @@ def lb_check(top, ms, since, d='', show=False):
     rc, out = 0, []
     dev = osp.join(paths.KIT_DIR, 'kitlib', 'crafty', 'devtools.py')
     for full in mine:
-        a = [python_exe(), dev, 'lbcheck', full, since]
+        a = ['-X', 'utf8', dev, 'lbcheck', full, since]
         if show:
-            out.append(' '.join(a))
+            out.append(' '.join([python_exe()] + a))
             continue
         print(f'[check] liquibase: {full} (files since {since})', flush=True)
-        c = subprocess.run(a).returncode
-        rc = c or rc
+        r = run_exe(python_exe(), a, timeout=1800, env=env)   # param-ok: hang bound
+        print(r.out + r.err, end='', flush=True)
+        rc = r.code or rc
     return out if show else rc
 
 
@@ -155,7 +163,7 @@ def discovered_set(a, _verb=None):
     m = list(dict.fromkeys(f for x in a.get('dirs') or [] for f in master_files(x.get('dir'))))
     if not m:
         return []
-    base = next((x for x in a.get('dirs') or [] if m[0].lower().startswith(osp.abspath(x['dir']).lower())), {})
+    base = next((x for x in a.get('dirs') or [] if osp.abspath(m[0]).lower().startswith(osp.abspath(x['dir']).rstrip('\\/').lower() + os.sep)), {})   # D:/src/api is no prefix of D:/src/api-v2
     sc = schemas(e)
     return {'name': 'default', 'tool': 'liquibase', 'repo': base.get('repo'), 'base': base.get('dir'), 'changelog': m[0], 'dir': None,
             'searchPath': search_path(m[0]), 'schemas': sc, 'registry': bool(a.get('registry') and a['registry'] in sc),
@@ -184,8 +192,8 @@ def edited_change_sets(old, new, merged):
 
 
 def _show(wt, ref):
-    r = subprocess.run(['git', '-C', wt, 'show', ref], capture_output=True, text=True, encoding='utf-8', errors='replace')
-    return r.stdout if r.returncode == 0 else ''
+    r = proc.git(wt, 'show', ref)
+    return r.out if r.code == 0 else ''
 
 
 def reset_edited(e, env_repos, cur, new_layers):
@@ -303,7 +311,7 @@ def _parse_root(root):
 
 def missing_routines(e, schema=''):
     """Get-LiquibaseMissingRoutines -> [{schema, names, files, changeSets, kept}] per set (schema: that one only)."""
-    code, _, _, _, dp = _envy()
+    code, _, _, eng, dp = _envy()
     out = []
     for ms in [x for x in code.resolve_mig_sets(e) if x.get('tool') == 'liquibase']:
         made = {}
@@ -320,7 +328,7 @@ def missing_routines(e, schema=''):
             return made[hit[0]] if len(hit) == 1 else None
         for s in [x for x in ms.get('schemas') or [] if not schema or x == schema]:
             want, frm = {}, {}
-            for r in dp.db_sql(e, f"SELECT FILENAME, MAX(ORDEREXECUTED) o FROM `{s}`.DATABASECHANGELOG WHERE EXECTYPE IN ('EXECUTED', 'RERAN') GROUP BY FILENAME ORDER BY o") or []:
+            for r in dp.db_sql(e, f"SELECT FILENAME, MAX(ORDEREXECUTED) o FROM {eng.sql_id(s)}.DATABASECHANGELOG WHERE EXECTYPE IN ('EXECUTED', 'RERAN') GROUP BY FILENAME ORDER BY o") or []:
                 m = find(str(r[0]))
                 if not m:
                     continue
@@ -328,7 +336,7 @@ def missing_routines(e, schema=''):
                     want[n], frm[n] = str(r[0]), m['by'].get(n)
                 for n in m['drop']:
                     want.pop(n, None)
-            have = {str(r[0]) for r in dp.db_sql(e, "SELECT LOWER(ROUTINE_NAME) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = '" + s.replace("'", "''") + "'") or []}
+            have = {str(r[0]) for r in dp.db_sql(e, "SELECT LOWER(ROUTINE_NAME) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = " + eng.sql_q(s)) or []}
             gone = [n for n in want if n not in have]
             css, keep = {}, {}   # a changeSet re-runs whole: only one holding nothing but routine DDL, each routine it creates missing or dropped first
             for n in gone:
