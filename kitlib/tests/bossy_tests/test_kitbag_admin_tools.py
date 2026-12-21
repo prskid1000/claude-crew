@@ -117,7 +117,11 @@ def test_crew_tool_allowlists(tmp_path, mods, role_kit, monkeypatch):
     assert 'plugin:dev-mcp:devtools failed to connect' in fl and ' db' not in fl
     assert pt.mcp_failed(lambda: 'db: x - ✔ Connected\n') == '' and pt.mcp_failed(lambda: '') == ''
     assert pt.cmd_tools(['--days']) == 2 and pt.cmd_tools(['--days', 'x']) == 2   # in-process callers skip check_args: usage, no IndexError
-    assert kt.plugin('docs').cmd_doc(['render', 'merge-commit', '--to', 'file']) == 2   # nothing to send without --out: refused, not exit 0
+    dc = kt.plugin('docs')
+    assert dc.cmd_doc(['render', 'merge-commit', '--to', 'file']) == 2   # nothing to send without --out: refused, not exit 0
+    assert dc._esc('[x](javascript:alert(1))') == 'x)' and 'onmouseover="' not in dc._esc('[x](https://a"onmouseover="alert(1))')
+    assert dc._esc('[a](https://x)') == '<a href="https://x">a</a>' and dc._esc('[a](rel/x)') == '<a href="rel/x">a</a>'
+    assert [c['target'] for c in dc.test_plan({'smoke': {'web': 'home'}}, 'smoke')['checks'] if c['type'] == 'smoke'] == ['home']
 
 
 def _par(kit, man, mods):

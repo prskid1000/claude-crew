@@ -4,7 +4,7 @@ Engines: @babel/parser with error recovery (node, installed into the tools folde
   reader, our wasm name reader (show: wasm2wat). --source: score local source files against the source map (digest 100 · path 70 ·
   exact name 60 · suffix 40 · basename 20; under 20 dropped). Exit codes: as reversy.py.
 Sections: L20-25 args · L27-112 ast · L114-174 collect · L176-247 sourcemaps · L249-273 electron · L275-350 wasm-har ·
-  L352-415 run · L417-438 show
+  L352-415 run · L417-439 show
 """
 import base64
 import hashlib
@@ -432,7 +432,8 @@ def show(rec, subj, a, out):
         if len(lines) > 3:   # a pretty bundle: the module's lines; a one-line bundle: the slice from its start offset
             text = '\n'.join(lines[max(0, ln - 1):ln + 120])
         elif isinstance(rec.get('at'), int):
-            text = text[rec['at']:rec['at'] + 12000]
+            u = text.encode('utf-16-le')   # babel offsets count UTF-16 units, not code points
+            text = u[rec['at'] * 2:(rec['at'] + 12000) * 2].decode('utf-16-le', errors='replace')
     out.add(f'{rec["kind"]} {rec["name"]} {f} {rec.get("addr", "")} fp {rec.get("value", "")}')
     out.untrusted(f'{rec["kind"]} text', text, 10000)
     return 0

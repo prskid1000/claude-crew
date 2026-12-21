@@ -224,7 +224,7 @@ def _esc(s):
     t = str(s).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
     t = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', t)
     t = re.sub(r'`([^`]+)`', r'<code>\1</code>', t)
-    return re.sub(r'\[([^\]]+)\]\(([^)\s]+)\)', lambda m: f'<a href="{m[2]}">{m[1]}</a>' if _safe_url(m[2]) else m[1], t)
+    return re.sub(r'\[([^\]]+)\]\(([^)\s]+)\)', lambda m: f'<a href="{m[2].replace(chr(34), "&quot;")}">{m[1]}</a>' if _safe_url(m[2]) else m[1], t)   # a " never ends the href
 
 
 def _safe_url(u):
@@ -271,7 +271,7 @@ def render_block(b, data, detail, labels, html=False):
         return out + ([f'<pre>{_esc(_cell(src))}</pre>'] if html else [f'```{b.get("lang", "")}', _cell(src), '```'])
     if t == 'link':
         url, lab = fill(b.get('url', '{{' + str(b.get('source')) + '}}'), data, labels), fill(b.get('label', head or 'link'), data, labels)
-        return ([f'<p><a href="{_esc(url)}">{_esc(lab)}</a></p>'] if _safe_url(url) else [f'<p>{_esc(lab)}</p>']) if html else [f'[{lab}]({url})']
+        return ([f'<p><a href="{_esc(url).replace(chr(34), "&quot;")}">{_esc(lab)}</a></p>'] if _safe_url(url) else [f'<p>{_esc(lab)}</p>']) if html else [f'[{lab}]({url})']
     rows = src if isinstance(src, list) else [src] if isinstance(src, dict) and t != 'kv' else []
     if t in ('table', 'list', 'checklist') and float(b.get('collapseBelow', -1)) > detail:
         txt = fill(b.get('collapse', '{{count:' + str(b.get('source')) + '}} ' + (head or b.get('id', ''))), data, labels)
