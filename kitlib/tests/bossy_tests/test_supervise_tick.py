@@ -39,14 +39,14 @@ def test_heartbeat_reads_the_server_sweep_and_restarts_a_late_one(kit_env, monke
         with open(osp.join(ld, f'self-testy-{n}.json'), 'w', encoding='utf-8') as fh:
             json.dump({'run': rn, 'runDir': rd, 'completed': done}, fh)
     monkeypatch.setattr(sv, 'last_report', lambda: {'at': '2026-12-07T08:00:00Z', 'flags': [act('HANDOFF devy-1 (r1) 20 min ago, no fresh agent yet')] + owner + stuck})
-    monkeypatch.setattr(sv, 'pending_decisions', lambda: [{'id': 'dec-c-1'}, {'id': 'dec-a'}])
+    monkeypatch.setattr(sv, 'pending_decisions', lambda: [{'id': 'dec-c-1', 'question': 'ship c-1?'}, {'id': 'dec-q-3', 'question': 'ship q-3?'}])
     from bossy.lib import kit_admin
     monkeypatch.setattr(kit_admin, 'supervise_flags_settings', lambda auto_fix=False: [])
     monkeypatch.setattr(sv, 'dash_shell_path', lambda: '')
     assert sv.heartbeat(brief=True) == 0
     o = capsys.readouterr()
     assert o.out.startswith('SERVER RESTARTED: its last sweep is 30 min old') and 'HANDOFF' in o.out and 'NEXT=' in o.err
-    assert 'dec-c-1' in o.out and 'dec-a-2' not in o.out and 'dec-j-2' not in o.out and 'more next' not in o.out and 'SETTINGS OVERRIDE' not in o.out
+    assert 'ship c-1? / ship q-3?' in o.out and 'dec-a-2' not in o.out and 'dec-j-2' not in o.out and 'more next' not in o.out and 'SETTINGS OVERRIDE' not in o.out
     assert 't2 (checky)' in o.out and 't6 (checky)' in o.out and 't8 (checky)' in o.out and 't1 (checky)' not in o.out and 't5 (checky)' not in o.out
     assert sv.jsonio.read_json(sv.state_file())['coordAt']   # health OVERDUE reads the coordinator's mark
 
