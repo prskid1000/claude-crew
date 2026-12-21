@@ -10,9 +10,9 @@ Reads: task state, the git host (mr.get / mr.url; merged MRs cached for good), t
 the parent description between <!-- kit:delivery --> / <!-- kit:triage --> markers, the parent's and each subtask's "Items"
 checklist (crafty task_items), one comment per milestone. No read while nothing local changed and track.rollupMinutes has not passed.
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
-task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 no item table in -From · 2 usage (cli.stop).
-Sections: L27-68 helpers · L71-146 triage · L149-273 render · L276-527 rollup · L530-656 items · L659-752 mrlinks ·
-  L755-793 markers · L796-982 close
+task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 -From not found or no item table in it · 2 usage (cli.stop).
+Sections: L27-68 helpers · L71-146 triage · L149-273 render · L276-527 rollup · L530-653 items · L656-749 mrlinks ·
+  L752-790 markers · L793-975 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -605,8 +605,9 @@ def update_task_items(task, t=None, force=False):
             dsc['MRs'] = t['name']
     mc = dict(x['itemsMrs']) if isinstance(x.get('itemsMrs'), dict) else {}
     om = dict(x['itemsOpenMrs']) if isinstance(x.get('itemsOpenMrs'), dict) else {}   # open MRs: the ids they name (fix rounds)
-    named = {}
-    look = not x.get('itemsReadAt') or (util.minutes_since(x['itemsReadAt']) or 0) >= util.fparam('track.rollupMinutes', 30)
+    named, all_urls = {}, []
+    ago = util.minutes_since(x.get('itemsReadAt'))   # None: missing or unparsable -> read again
+    look = ago is None or ago >= util.fparam('track.rollupMinutes', 30)
     refs = track_refs(tr.get('mrs'))
     for ref in refs:
         if (look or force or ref not in om) and ref not in mc and re.fullmatch(r'[^!]+!\d+', ref):   # merged MRs only, each read once
@@ -622,15 +623,11 @@ def update_task_items(task, t=None, force=False):
         m = re.fullmatch(r'(?P<r>[^!]+)!(?P<i>\d+)', ref)
         pp = proj_path(m['r']) if m else None
         u = _mr_url(pp, m['i']) if pp else ''
+        if pp:
+            all_urls.append(u)
         for y in (['MRs'] if one else mc.get(ref) or []):
             if y:
                 named[y] = [v for v in (named.get(y) or []) + [u] if v]
-    all_urls = []
-    for ref in refs:
-        m = re.fullmatch(r'(?P<r>[^!]+)!(?P<i>\d+)', ref)
-        pp = proj_path(m['r']) if m else None
-        if pp:
-            all_urls.append(_mr_url(pp, m['i']))
     all_in = one and bool(refs) and all(r in mc for r in refs)   # the one MRs item: resolved once every MR merged
     items = [{'id': i, 'desc': str(dsc.get(i) or ''), 'text': tracker.item_text(i, dsc.get(i), named[i] if named.get(i) else all_urls if tr.get('done') or all_in else None),
               'done': bool(tr.get('done') or all_in or (not one and i in named))} for i in ids]
@@ -845,6 +842,9 @@ def task_rollup(task='', frm='', quiet=False, status=False, all_=False, apply=Fa
         cli.stop('usage: bossy.py track rollup -Task <parent> [-From <brief dir | item table .md>] | -Status (-Task <parent> | -All) [-Apply]', 2)
     out = []
     if frm:
+        gone = [p.strip() for p in str(frm).split(';') if p.strip() and not osp.exists(p.strip())]
+        if gone:   # a missing file would scan its folder's other docs
+            cli.stop(f"REFUSED track rollup: -From {', '.join(gone)} not found; pass the brief dir or its item table .md", 1)
         tri = read_triage(frm)
         if not tri['rows']:
             cli.stop(f'track rollup: no item table with ID and Area columns in {frm}', 1)
@@ -856,6 +856,33 @@ def task_rollup(task='', frm='', quiet=False, status=False, all_=False, apply=Fa
     elif not quiet:
         out.append(f'ROLLUP {task}: no change')
     return out
+
+
+def find_parents(apply, cap=0, open_only=False):
+    """{parent: 1} of tracked tasks: the stored `parent`, else the tracker's (a QA [Bug] child: none, owner 2026-12-18);
+    apply stores what it read; cap > 0 bounds tracker reads; open_only skips done tasks."""
+    parents, look = {}, 0
+    for t in (t for t in jsonio.read_tracking()['tasks'].values() if t.get('task') and not (open_only and t.get('done'))):
+        x = jsonio.read_state(paths.task_file(t['task']))
+        if x and 'parent' in x:
+            if x['parent']:
+                parents[str(x['parent'])] = 1
+            continue
+        look += 1
+        if cap and look > cap:
+            continue
+        try:
+            tk = tracker.get_task(t['task'])
+        except Exception:
+            tk = None
+        if not (tk or {}).get('name'):
+            continue
+        p = '' if tracker.qa_bug(tk) else str(tk.get('parent') or '')
+        if apply:
+            jsonio.update_task_index(t['task'], lambda y, p=p: y.__setitem__('parent', p))
+        if p:
+            parents[p] = 1
+    return parents
 
 
 def status_sweep(task='', all_=False, apply=False):
@@ -873,23 +900,7 @@ def status_sweep(task='', all_=False, apply=False):
                 parents[str(x['task'])] = 1
             if x.get('parent'):
                 parents[str(x['parent'])] = 1
-        for t in (t for t in jsonio.read_tracking()['tasks'].values() if t.get('task')):
-            x = jsonio.read_state(paths.task_file(t['task']))
-            if x and 'parent' in x:
-                if x['parent']:
-                    parents[str(x['parent'])] = 1
-                continue
-            try:
-                tk = tracker.get_task(t['task'])
-            except Exception:
-                tk = None
-            if not (tk or {}).get('name'):
-                continue
-            p = str(tk.get('parent') or '')
-            if apply:
-                jsonio.update_task_index(t['task'], lambda y, p=p: y.__setitem__('parent', p))
-            if p:
-                parents[p] = 1
+        parents.update(find_parents(apply))
     out, cnt = [], 0
     from crafty.lib import task_items
     for p in list(parents):
@@ -938,7 +949,7 @@ def forget_items(task, item):
 
 def track_rollup_hook(quiet=False):
     """Hook syncing parent rollups and task Items during `track run`."""
-    parents, look, out = {}, 0, []
+    parents, out = {}, []
     td = paths.kit_path('tasks')
     for f in sorted(os.listdir(td)) if osp.isdir(td) else []:
         if not f.endswith('.json'):
@@ -953,25 +964,7 @@ def track_rollup_hook(quiet=False):
                 o = f"ITEMS {x['task']} failed: {_first_line(e)}"
             if o and not quiet:
                 out.append(o)
-    for t in (t for t in jsonio.read_tracking()['tasks'].values() if t.get('task') and not t.get('done')):
-        x = jsonio.read_state(paths.task_file(t['task']))
-        if x and 'parent' in x:
-            if x['parent']:
-                parents[str(x['parent'])] = 1
-            continue
-        look += 1
-        if look > 10:
-            continue
-        try:
-            tk = tracker.get_task(t['task'])
-        except Exception:
-            tk = None
-        if not (tk or {}).get('name'):
-            continue
-        p = '' if tracker.qa_bug(tk) else str(tk.get('parent') or '')   # a QA [Bug] child: no delivery / triage on its parent (owner 2026-12-18)
-        jsonio.update_task_index(t['task'], lambda y, p=p: y.__setitem__('parent', p))
-        if p:
-            parents[p] = 1
+    parents.update(find_parents(True, cap=10, open_only=True))
     for p in list(parents):
         try:
             o = update_parent_rollup(p)

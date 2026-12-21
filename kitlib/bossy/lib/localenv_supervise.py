@@ -4,15 +4,16 @@ status -Json (never the env's state files) except the controller beat (status wa
 Hooks (bossy.lib.hooks): supervise_prefetch_local_env, supervise_guard_local_env, supervise_flags_local_env (sw = the Sweep: now,
 state, within, deadline), pause_local_env (bossy.py pause), cpu_groups_local_env, status_wait_local_env (status rows).
 Usage: imported by the hooks, no CLI. Exit codes: none (library).
-Sections: L20-59 helpers · L62-138 logs · L141-194 rows · L197-211 pause · L214-277 spike · L280-588 status · L591-610 waits ·
-  L613-626 cpu
+Sections: L21-60 helpers · L63-139 logs · L142-195 rows · L198-212 pause · L215-278 spike · L281-589 status · L592-611 waits ·
+  L614-627 cpu
 """
 import datetime, json, os, re, socket, subprocess, time
 import os.path as osp
 
 from _kit import config, jsonio, log, paths, proc
 from bossy.lib import util
-from bossy.lib.storage import fparam, stamp
+from bossy.lib.storage import stamp
+from bossy.lib.util import fparam
 
 MB = 1024 ** 2
 

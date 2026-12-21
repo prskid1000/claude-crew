@@ -3,7 +3,7 @@
   plan -Record -RunDir <dir>    actual against predicted per task into .state/qa-times.jsonl (the next plan learns from it)
 Also: launch_plan_lines (launch -Self for testy.js), supervise_flags_plan (TEST OVER P90), plan_days / plan_day_rows (dashboard).
 Exit codes: 0 ok · 1 problem · 2 usage.
-Sections: L17-265 plan · L268-354 record · L357-423 watch"""
+Sections: L17-261 plan · L264-350 record · L353-419 watch"""
 import datetime, glob, json, os, re
 import os.path as osp
 from typing import Literal
@@ -15,10 +15,6 @@ KINDS = ('api', 'ui', 'app')
 
 
 # ---- plan: guide -> checks by kind, history -> minutes per check, pool + order + wall p50 / p90
-def _p(key):
-    return float(params.param(key) or 0)
-
-
 def lane_kind(lane):
     """Map QA lane name to execution kind ('api', 'ui', or 'app')."""
     k = str(config.setting(f'qa.lanes.{lane}.kind', lane) or '').lower()
@@ -77,9 +73,9 @@ def plan_rows(now=None):
 
 def plan_rates(rows, model):
     """Compute EWMA p50 and p90 minutes-per-check rates by test kind (with sensible defaults)."""
-    setup, need, f90, o = _p('plan.setupMinutes'), int(_p('plan.minHistory')), _p('plan.p90Factor'), {}
+    setup, need, f90, o = util.fparam('plan.setupMinutes'), int(util.fparam('plan.minHistory')), util.fparam('plan.p90Factor'), {}
     for k in KINDS:
-        d = _p(f'plan.minPerCheck.{k}')
+        d = util.fparam(f'plan.minPerCheck.{k}')
         rk = sorted([r for r in rows if r.get('dom') == k], key=lambda r: str(r.get('at') or ''))
         pm = [r for r in rk if model and str(r.get('model') or '') == model]
         by_model = len(pm) >= need
@@ -100,7 +96,7 @@ def wall_factor(now=None):
     rows = sorted([r for r in _qa_times(60, now) if r.get('event') == 'run' and float(r.get('p50') or 0) > 0 and float(r.get('minutes') or 0) > 0],
                   key=lambda r: str(r.get('at') or ''))
     r = [float(x['minutes']) / float(x['p50']) for x in rows]
-    if len(r) < int(_p('plan.minHistory')) or not r:
+    if len(r) < int(util.fparam('plan.minHistory')) or not r:
         return 1.0
     return min(2.5, max(0.7, ewma(r)))
 
@@ -137,9 +133,9 @@ def _r(x, n=1):
 
 def test_plan(items, target='', model='', devices=0, capacity=''):
     """Generate QA execution plan dict (including summary 'line') for items [{code, lane, guideFile, model}]."""
-    rows, setup, dc, tasks, cache = plan_rows(), _p('plan.setupMinutes'), int(_p('plan.defaultChecks')), [], {}
+    rows, setup, dc, tasks, cache = plan_rows(), util.fparam('plan.setupMinutes'), int(util.fparam('plan.defaultChecks')), [], {}
     lanes_cfg = config.setting('qa.lanes', None) or {'web': 1}
-    need = int(_p('plan.minHistory'))
+    need = int(util.fparam('plan.minHistory'))
     for it in items:
         lane = str(it.get('lane') or '') or next(iter(lanes_cfg), '')
         mo = str(it.get('model') or '') or model
@@ -158,7 +154,7 @@ def test_plan(items, target='', model='', devices=0, capacity=''):
                       'app': int(g['app']), 'needs': ['phone'] if int(g['app']) > 0 else [], 'p50': _r(p50), 'p90': _r(p90),
                       'basis': f'no doc: {dc} checks assumed' if unk else '; '.join(f"{k} {rt[k]['src']}" for k in uses),
                       'defaults': [k for k in uses if rt[k]['n'] < need]})
-    factor, max_pool = wall_factor(), int(_p('plan.maxPool'))
+    factor, max_pool = wall_factor(), int(util.fparam('plan.maxPool'))
     pool, w50, w90, d50, d90, order = {}, 0.0, 0.0, 0.0, 0.0, []
     groups = {}
     for t in tasks:
@@ -177,11 +173,11 @@ def test_plan(items, target='', model='', devices=0, capacity=''):
     w50, w90 = max(w50, d50), max(w90, d90)
     w50 = _r(w50 * factor)
     w90 = _r(max(w90 * factor, w50))
-    mp = _p('plan.marginPct')
-    budget = int(-(-(w90 + max(_p('plan.marginFloorMinutes'), w90 * mp / 100)) // 1))
+    mp = util.fparam('plan.marginPct')
+    budget = int(-(-(w90 + max(util.fparam('plan.marginFloorMinutes'), w90 * mp / 100)) // 1))
     dflt = list(dict.fromkeys(k for t in tasks for k in t['defaults']))
     basis = (f'history {len(rows)} items' if len(rows) >= need and not dflt else f"history {len(rows)} items, defaults for {', '.join(dflt)} (too few past checks)" if rows
-             else f"defaults (no history): conservative minutes per check, p90 x{util._num(_p('plan.p90Factor'))}")
+             else f"defaults (no history): conservative minutes per check, p90 x{util._num(util.fparam('plan.p90Factor'))}")
     lev = ['API-first: an API call answers a check where the doc allows it, the screen only for what the call cannot show',
            'one login session per tester: sign in once, reuse the context for every check']
     ph = [t['code'] for t in tasks if 'phone' in t['needs']]   # a phone check never ends NOT_TESTED while a lane can boot
@@ -285,7 +281,7 @@ def item_obs(g, minutes, pt, clean):
     if not clean or not int(g['checks']):
         return
     dom = sorted(('ui', 'api', 'app'), key=lambda k: -int(g[k]))[0]
-    params.add_obs(f'plan.minPerCheck.{dom}', max(0.05, (minutes - _p('plan.setupMinutes')) / int(g['checks'])))
+    params.add_obs(f'plan.minPerCheck.{dom}', max(0.05, (minutes - util.fparam('plan.setupMinutes')) / int(g['checks'])))
     if pt and float(pt.get('p50') or 0) > 0:
         params.add_obs('plan.p90Factor', minutes / float(pt['p50']))
 
@@ -383,7 +379,7 @@ def plan_overrun(now):
 def supervise_flags_plan(auto_fix=False, at=None):
     """Emit TEST OVER P90 WATCH supervise flags for overdue QA items."""
     out = []
-    for o in plan_overrun(at or datetime.datetime.now().astimezone()):
+    for o in plan_overrun(at or util.now().astimezone()):
         out.append({'level': 'WATCH', 'what': f"TEST OVER P90: {o['run']}/{o['code']} {o['min']} min, planned p50 {util._num(o['p50'])} / p90 {util._num(o['p90'])} min ({o['basis']})",
                     'kind': 'TEST OVER P90', 'who': f"qa-{o['code']}", 'age': f"{o['min']} min", 'problem': 'past its own p90',
                     'action': "Read the tester's last evidence file and board status: waiting on a seat or env -> its holder releases; stuck on one check -> a lead note (lead-notes.md) to skip it NOT_TESTED with its cause; near its budget it hands off"})
@@ -392,7 +388,7 @@ def supervise_flags_plan(auto_fix=False, at=None):
 
 def plan_days(now=None, days=7):
     """Aggregate predicted vs actual test minutes per local date."""
-    now = (now or datetime.datetime.now()).astimezone()
+    now = (now or util.now()).astimezone()
     start = datetime.datetime.combine(now.date() - datetime.timedelta(days=days - 1), datetime.time()).astimezone()
     rows = [r for r in log.read_log(['qa-times'], start) if r.get('event') == 'item' and float(r.get('p50') or 0) > 0 and float(r.get('minutes') or 0) > 0]
     ds = []

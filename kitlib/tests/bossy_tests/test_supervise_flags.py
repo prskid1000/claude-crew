@@ -45,13 +45,17 @@ def test_guard_flag_counts_one_agents_same_rule_again():
 
 
 def test_audit_stream_guard_lists_blocks_alone(kit_env, capsys):
-    from _kit import log
+    import pytest
+    from _kit import cli, log
     from bossy.lib import report
     log.write_log('guard', 'deny', {'session': 's1', 'tool': 'Bash', 'why': 'kit guard: x (base-tool grep; AGENTS.md)', 'cmd': 'grep -r foo .'})
     log.write_log('calls', 'error', {'error': 'noise'})
     assert report.audit(since='1h', stream='guard') == 0
     out = capsys.readouterr().out
     assert '[base-tool grep] -> grep -r foo .' in out and 'noise' not in out and '1 events' in out
+    with pytest.raises(cli.Stop) as e:   # a -Since it cannot read: usage, never a silent last day
+        report.audit(since='2w')
+    assert e.value.code == 2
 
 
 def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, monkeypatch):

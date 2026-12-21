@@ -1,8 +1,8 @@
 """report + audit verbs (bossy.py sections report, audit): a run from its journal (waves/<run>.json); one timeline of a run, agent or task.
 Usage: bossy.py report -Run <id> [-Detail] [-Stopped] [-Json] [-Session] · audit [-Run <run | wf id>] [-Agent] [-Task] [-Since 2h|3d|<time>] [-Last N] [-All] [-Json]
 Library: wave_report(run, session='', stopped=False) -> the wave dict (written to waves/<run>.json) or None (track reads it).
-Exit codes: 0 ok · 1 workflow not found.
-Sections: L13-189 report · L192-306 audit"""
+Exit codes: 0 ok · 1 workflow not found · 2 usage (bad -Since).
+Sections: L13-188 report · L191-307 audit"""
 import json, re
 import os.path as osp
 
@@ -117,7 +117,6 @@ def report(*, run, session='', json_=False, detail=False, stopped=False):
     if out is None:
         root = (adapters.invoke('transcript', 'claude', 'root') or {}).get('dir')
         cli.stop(f'wave-report: workflow {run} not found under {root}', 1)
-        return 1
     addressed = out.pop('_addressed')
     if json_:
         print(jsonio.dumps(out))
@@ -211,6 +210,8 @@ def audit(*, run='', agent='', task='', since='', last: int = 0, all_=False, jso
     now = util.now()
     m = re.fullmatch(r'(\d+)([mhd]?)', since or '')
     frm = now - datetime.timedelta(minutes=int(m[1]) * {'m': 1, 'h': 60}.get(m[2], 1440)) if m else util.parse_at(since) if since else None
+    if since and not frm:
+        cli.stop(f'usage: bossy.py audit -Since <n>m|<n>h|<n>d|<date>; got {since!r}', 2)
     names, agents, wf, j = [], [], None, None
     if run:   # kit run name or workflow run id
         self_ = [x for x in util.read_json_files(paths.kit_path('launches'), 'self-*.json')

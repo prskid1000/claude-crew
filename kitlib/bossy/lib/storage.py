@@ -4,7 +4,7 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L22-50 helpers · L53-663 storage · L666-722 verb · L725-855 orphans · L858-911 starts · L914-1093 logs
+Sections: L22-42 helpers · L45-651 storage · L654-710 verb · L713-843 orphans · L846-899 starts · L902-1081 logs
 """
 import ctypes, datetime, json, os, re, subprocess, threading, time
 import os.path as osp
@@ -20,14 +20,6 @@ MB = 1024 ** 2
 
 
 # ---- helpers: params, clock
-def fparam(key, default=0.0, context=''):
-    """Read numeric dynamic param cleanly without raising (falling back to default)."""
-    try:
-        return float(util.param(key, default, context))
-    except (TypeError, ValueError):
-        return float(default)
-
-
 def obs(key, value, context=''):
     """Emit param observation (a failed write is ignored)."""
     try:
@@ -270,7 +262,7 @@ def db_queries(c):
         return []
     st = storage_state()
     m = mins_since(st.get('dbDownAt'))
-    if m is not None and m < fparam('storage.dbDownRetryMinutes', 5):
+    if m is not None and m < util.fparam('storage.dbDownRetryMinutes', 5):
         return []
     r = shell_line(db['use'])
     if r.timed_out:
@@ -322,7 +314,7 @@ def storage_tick(force=False):
             v.update(drive=d['name'], root=d['root'], kit=d['kit'])
             out.append(v)
     # db.use (3-5 s): a forced tick reuses a list under storage.dbFastMinutes / dbSlowMinutes old while every drive is OK
-    db_min = fparam('storage.dbFastMinutes' if any(float(v['rate']) >= c['minRateGBh'] for v in out) else 'storage.dbSlowMinutes', 5)
+    db_min = util.fparam('storage.dbFastMinutes' if any(float(v['rate']) >= c['minRateGBh'] for v in out) else 'storage.dbSlowMinutes', 5)
     m = mins_since(st.get('dbAt'))
     due = (not force or m is None or m >= db_min or any(v['level'] != 'OK' or v['anomaly'] for v in out)
            or any(float((q or {}).get('gb') or 0) >= 1 for q in (st.get('dbQ') or [])))
@@ -353,7 +345,7 @@ def disk_rescue(c, v, q):
         s.setdefault('rescues', {})
         h = s['rescues'].get(v['drive'])
         m = mins_since(h.get('at')) if h else None
-        if m is not None and m < fparam('storage.rescueEveryMinutes'):
+        if m is not None and m < util.fparam('storage.rescueEveryMinutes'):
             return False
         s['rescues'][v['drive']] = {'drive': v['drive'], 'kit': bool(v['kit']), 'at': stamp(), 'reason': why, 'lines': []}
         return True
@@ -586,11 +578,6 @@ def folder_growth(drive, top=3):
     return sorted((g for g in out if g['grew'] > 0), key=lambda g: -g['grew'])[:top]
 
 
-def _hm(v):
-    t = util.parse_at(v)
-    return t.astimezone().strftime('%H:%M') if t else ''
-
-
 def storage_round():
     """Run storage sweep step emitting per-drive line and ACT/WATCH flags for top writers, DB temp, and grown folders."""
     c = storage_conf()
@@ -622,7 +609,8 @@ def storage_round():
             start_storage_scan(v['drive'])
             set_storage_state(lambda s, v=v: s.setdefault('trigger', {}).__setitem__(v['drive'], v['rate']))
         h = (st.get('rescues') or {}).get(v['drive'])
-        held = bool(h) and (mins_since(h.get('at')) or 0) < hm
+        ha = mins_since(h.get('at')) if h else None   # an unparsable `at` holds nothing
+        held = ha is not None and ha < hm
         if v['level'] == 'OK':
             if h:
                 set_storage_state(lambda s, v=v: (s.get('rescues') or {}).pop(v['drive'], None))
@@ -632,7 +620,7 @@ def storage_round():
         why = []
         if v['anomaly'] or v['rescue']:   # top writers sample ~2 s: once per storage.topCacheMinutes while a drive stays anomalous
             tm = mins_since(st.get('topAt'))
-            if tm is not None and tm < fparam('storage.topCacheMinutes', 5):
+            if tm is not None and tm < util.fparam('storage.topCacheMinutes', 5):
                 tw = list(st.get('top') or [])
             else:
                 tw = top_writers()
@@ -667,7 +655,7 @@ def storage_round():
 def _since(s):
     mm = re.fullmatch(r'(\d+)([mhd]?)', s or '')
     if mm:
-        return datetime.datetime.now() - datetime.timedelta(minutes=int(mm[1]) * {'m': 1, 'h': 60}.get(mm[2], 1440))
+        return util.now().astimezone().replace(tzinfo=None) - datetime.timedelta(minutes=int(mm[1]) * {'m': 1, 'h': 60}.get(mm[2], 1440))
     t = util.parse_at(s)
     if not t:
         raise ValueError(f'Cannot convert value "{s}" to type "System.DateTime".')
@@ -740,7 +728,7 @@ def scratch_orphans(procs=None, at=None):
     rx = re.compile(r'--datadir=("[^"]*|[^" ]*)[\\/]' + re.escape(paths.MAP['runtimeDir']) + r'[\\/]work[\\/]')
     dbs = [p for p in procs if re.match(r'^(mysqld|mariadbd)(\.exe)?$', p['name'] or '') and rx.search(p['cmd'] or '')]
     ids = {p['id'] for p in dbs}
-    grace = fparam('idle.graceMinutes')
+    grace = util.fparam('idle.graceMinutes')
     for d in (d for d in dbs if d['ppid'] not in ids and d['created']):
         par = next((p for p in procs if p['id'] == d['ppid']), None)
         if _older(par, d) or (at - d['created']).total_seconds() / 60 < grace:
@@ -793,7 +781,7 @@ def stop_test_mysql_unheld(dry_run=False):
         return []
     if not live(st.get('server')) or live(st.get('owner')) or any(live(h) for h in (st.get('holders') or [])):
         return []
-    if (time.time() - osp.getmtime(sf)) / 60 < fparam('idle.graceMinutes'):
+    if (time.time() - osp.getmtime(sf)) / 60 < util.fparam('idle.graceMinutes'):
         return []
     try:   # an area holds it (FileShare None): the open fails
         lk = open(osp.join(osp.dirname(sf), 'mysql.lock'), 'a+b')
@@ -819,7 +807,7 @@ def suspended_orphans(procs=None, at=None, is_suspended=None):
     is_suspended = is_suspended or susp
     procs = sys_procs() if procs is None else procs
     at = at or util.now()
-    grace = fparam('idle.graceMinutes')
+    grace = util.fparam('idle.graceMinutes')
     for d in procs:
         if not re.match(r'^(git|glab|gh)(\.exe)?$', d['name'] or '') or not d['created'] or (at - d['created']).total_seconds() / 60 < grace:
             continue
@@ -945,7 +933,7 @@ def log_trim(dry_run=False, now=None):
         if not dry_run:
             obs('logs.maxMB', osp.getsize(f) / MB, sn)   # its size each cleanup: the cap's data
         by = LOG_TRIM[sn]
-        cut = now - datetime.timedelta(days=fparam('logs.keepDays', sn))
+        cut = now - datetime.timedelta(days=util.fparam('logs.keepDays', None, sn))
         old, keep = [], []
         with jsonio.locked(f):
             with open(f, 'rb') as fh:
@@ -961,7 +949,7 @@ def log_trim(dry_run=False, now=None):
                     keep.append(ln)
                 else:
                     old.append(o)
-            cap = fparam('logs.maxMB', sn) * MB   # over logs.maxMB on top of the age: the oldest kept lines roll too, until half the cap is left
+            cap = util.fparam('logs.maxMB', None, sn) * MB   # over logs.maxMB on top of the age: the oldest kept lines roll too, until half the cap is left
             kb = sum(len(x.encode('utf-8')) + 1 for x in keep)
             if cap > 0 and kb > cap:
                 k2, keep = keep, []
@@ -1011,7 +999,7 @@ def log_trim(dry_run=False, now=None):
 def limit_log_file(file, ctx, dry_run=False):
     """Limit-KitLogFile: a line file over logs.maxMB loses its oldest lines until half the cap is left -> MB cut, else None."""
     ln = osp.getsize(file) if osp.exists(file) else 0
-    cap = fparam('logs.maxMB', ctx) * MB
+    cap = util.fparam('logs.maxMB', None, ctx) * MB
     if cap <= 0 or ln <= cap:
         return None
     if dry_run:
@@ -1067,7 +1055,7 @@ def log_caps(actions, dry_run=False, gone=None, size=None):
         if cut:
             freed += int(cut * MB)
             actions.append({'mb': cut, 'why': 'trimmed oldest lines (over logs.maxMB)', 'path': cf['f']})
-    data_cap = fparam('logs.maxMB', 'data') * MB
+    data_cap = util.fparam('logs.maxMB', None, 'data') * MB
     sd = osp.dirname(paths.kit_path('tracking'))
     for jf in _files(cache, ('.json',), False) + _files(sd, ('.json',), False):
         if osp.getsize(jf) > data_cap:
@@ -1081,7 +1069,7 @@ def log_caps(actions, dry_run=False, gone=None, size=None):
     tot = sum(b for _, b in days)
     if not dry_run and tot:
         obs('logs.auditMaxMB', tot / MB)
-    acap = fparam('logs.auditMaxMB') * MB
+    acap = util.fparam('logs.auditMaxMB') * MB
     for p, b in days[:-1]:
         if tot <= acap:
             break

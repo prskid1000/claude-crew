@@ -261,9 +261,11 @@ def test_log_trim_and_wake(pk, monkeypatch):
     dl = paths.kit_path('decisions-log', create=True)
     with open(dl, 'w', encoding='utf-8') as fh:
         fh.writelines(json.dumps({'at': (n0 - dt.timedelta(hours=h)).isoformat(), 'event': 'ask', 'agent': f'a{h}', 'question': 'q' * 60}) + '\n' for h in (4, 3, 2, 1))
-    monkeypatch.setenv('KIT_PARAM_LOGS_MAXMB', '0.0003')
+    s = pk.read_params()   # the stream's own learned cap is read (the default 64 MB keeps all)
+    s.setdefault('byKey', {})['logs.maxMB'] = {'decisions-log': {'value': 0.0003}}
+    _save(s)
+    pk._MEMO.clear()
     sz = storage.log_trim(now=n0)
-    monkeypatch.delenv('KIT_PARAM_LOGS_MAXMB')
     with open(dl, encoding='utf-8') as fh:
         assert (sz[0]['rolled'], [json.loads(x)['agent'] for x in fh if x.strip()]) == (3, ['a1'])
     assert [o for o in read_log(['params'], hr) if o.get('key') == 'logs.maxMB' and o.get('ctx') == 'decisions-log']
