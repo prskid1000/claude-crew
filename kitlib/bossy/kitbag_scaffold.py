@@ -9,8 +9,8 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L25-122 helpers · L124-265 new · L267-286 shared · L288-394 rename · L396-445 remove · L448-539 bundle · L541-730 refs ·
-  L732-862 port lint (audit S6)
+Sections: L25-135 helpers · L137-278 new · L280-299 shared · L301-411 rename · L413-462 remove · L465-556 bundle · L558-747 refs ·
+  L749-879 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
@@ -18,7 +18,7 @@ import os.path as osp
 from _kit import proc
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here for pyright only
-    from kitbag import (BUNDLE_SRC, CONF_DOC, KIT_DIR, PARITY_JSON, PATHS_JSON, PERSONAL_JSON, PLUGINS, TEXT_EXT, TODO, _sub_file, cfg_at,
+    from kitbag import (BUNDLE_SRC, CONF_DOC, KIT_DIR, PARAMS_JSON, PARITY_JSON, PATHS_JSON, PERSONAL_JSON, PLUGINS, TEXT_EXT, TODO, _sub_file, cfg_at,
                         defaultdict, load_json, local_config, local_config_path, manifest, old_name_rx, org_dir, parse_opts, read, role_tools,
                         sec_check, section, set_tools_line, tracked)
 
@@ -81,9 +81,10 @@ def _members(raw, at):
 
 def _edit_key(path, dotted, op, val=None, new=None):
     """One config key in a JSON file by span edit (layout, order and line ends kept; CS-32): op add (the missing parents too),
-    rename (same parent, new leaf name) or remove. False: the key is absent (rename, remove) or present (add); nothing written."""
-    raw, parts = read(path, raw=True), dotted.split('.')
-    at, mems = WS.match(raw).end(), None
+    rename (same parent, new leaf name) or remove; dotted: a key list when a name holds dots. False: the key is absent (rename,
+    remove), present (add) or the new name taken (rename); nothing written."""
+    raw, parts = read(path, raw=True), dotted if isinstance(dotted, list) else dotted.split('.')
+    top = at = WS.match(raw, 1 if raw.startswith('\ufeff') else 0).end()   # a BOM some editors write stays
     for depth, part in enumerate(parts):
         mems, _ = _members(raw, at)
         hit = [m for m in mems if m[0] == part]
@@ -91,13 +92,14 @@ def _edit_key(path, dotted, op, val=None, new=None):
             break
         at = hit[0][3]
     leaf = depth == len(parts) - 1 and hit
-    if op != 'add' and not leaf or op == 'add' and leaf or op == 'add' and hit and raw[hit[0][3]] != '{':
+    if op != 'add' and not leaf or op == 'add' and leaf or op == 'add' and hit and raw[hit[0][3]] != '{' \
+            or op == 'rename' and any(m[0] == new for m in mems):
         return False
     if op == 'rename':
         raw = raw[:hit[0][1]] + json.dumps(new, ensure_ascii=False) + raw[hit[0][2]:]
     elif op == 'remove':
         n = mems.index(hit[0])
-        a, b = (mems[n - 1][4], hit[0][4]) if n else (hit[0][1], mems[1][1] if len(mems) > 1 else hit[0][4])
+        a, b = (mems[n - 1][4], hit[0][4]) if n else (hit[0][1], mems[1][1]) if len(mems) > 1 else (at + 1, WS.match(raw, hit[0][4]).end())
         raw = raw[:a] + raw[b:]
     else:
         for x in reversed(parts[depth + 1:]):
@@ -109,17 +111,28 @@ def _edit_key(path, dotted, op, val=None, new=None):
             last = mems[-1]
             gap = raw[(mems[-2][4] if len(mems) > 1 else at + 1):last[1]]   # what sits before a member: its line break and indent
             sep = gap[gap.index('\n') - (1 if '\r\n' in gap else 0):] if '\n' in gap else ' '
-            nxt = [m for m in mems if m[0] in ('_manifest', '_paths')] if at == WS.match(raw).end() else []   # top level: before the registry
+            nxt = [m for m in mems if m[0] in ('_manifest', '_paths')] if at == top else []   # top level: before the registry
             raw = (raw[:nxt[0][1]] + item + ',' + sep + raw[nxt[0][1]:]) if nxt else raw[:last[4]] + ',' + sep + item + raw[last[4]:]
     with open(path, 'w', encoding='utf-8', newline='') as fh:
         fh.write(raw)
     return True
 
-def _layer_files(kit):
-    """The config layer files of this kit that exist (org < user < machine), never the main clone's from a worktree."""
+def _layer_files(kit, own=True):
+    """The config layer files that exist (org < user < machine); own: only this kit's, never the main clone's from a worktree."""
     fs = [osp.join(org_dir(kit), 'kit.org.json'), local_config_path(kit, PERSONAL_JSON), local_config_path(kit, 'kit.local.json')]
     root = osp.normcase(osp.abspath(kit)) + os.sep
-    return [f for f in fs if f and osp.isfile(f) and osp.normcase(osp.abspath(f)).startswith(root)]
+    return [f for f in fs if f and osp.isfile(f) and (not own or osp.normcase(osp.abspath(f)).startswith(root))]
+
+def _read_json(p):
+    return json.loads(read(p).lstrip('\ufeff'))
+
+def _has_key(doc, parts):
+    """Presence, not value: a key set to null is there (70 example keys default to null)."""
+    for x in parts:
+        if not isinstance(doc, dict) or x not in doc:
+            return False
+        doc = doc[x]
+    return True
 
 # ---- new: a part from its template
 def cmd_new(a):
@@ -301,13 +314,15 @@ def _rename_id(kit, kind, old, new):
             sys.exit('kitbag rename config-key: same parent only (a.b.old -> a.b.new)')
         ex = osp.join(kit, PATHS_JSON)
         files = [ex] + _layer_files(kit)   # the example, then each layer file that holds the key
-        docs = {p: json.loads(read(p)) for p in files}   # every file parses before any is written
-        has = lambda p, key: cfg_at(docs[p], key) is not None   # noqa: E731
-        if not has(ex, old) or has(ex, new):
+        docs = {p: _read_json(p) for p in files}   # every file parses before any is written
+        if not _has_key(docs[ex], po) or _has_key(docs[ex], pn):
             sys.exit(f'kitbag rename config-key: {old} must exist in {PATHS_JSON} and {new} must not')
         for p in files:
-            if not has(p, new) and _edit_key(p, old, 'rename', new=pn[-1]) and p != ex:
+            if _edit_key(p, old, 'rename', new=pn[-1]) and p != ex:
                 print(f'migrated {osp.relpath(p, kit)}: {old} -> {new}')
+        for p in set(_layer_files(kit, own=False)) - set(files):   # the main clone's layers: settings migrate moves them after the merge
+            if _has_key(_read_json(p), po):
+                print(f'WARN {p} sets {old}: kitbag.py settings migrate after the merge (params.registry.json _renamed)')
         for ln in proc.git(kit, 'grep', '-n', '-w', po[-1], '--', '*.py', '*.js').out.splitlines()[:20]:
             if old not in ln:
                 print(f'WARN nested read? {ln[:160]} (renamed only dotted {old}: check by hand)')
@@ -323,6 +338,8 @@ def _rename_id(kit, kind, old, new):
             with open(p, 'w', encoding='utf-8', newline='') as fh:
                 fh.write(t2)
             print(f'updated {f}')
+    if kind == 'config-key' and osp.isfile(osp.join(kit, PARAMS_JSON)):   # after the sweep: it would rewrite the entry's own old name
+        _edit_key(osp.join(kit, PARAMS_JSON), ['_renamed', old], 'add', new)   # settings migrate moves every clone's layer value
     _regen(kit)
     print(f'renamed {kind} {old} -> {new}')
     return 0

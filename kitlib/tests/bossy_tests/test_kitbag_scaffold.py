@@ -77,13 +77,16 @@ def test_config_key_new_rename_remove(kc):
     loc.write_text(json.dumps({'gitHost': 'git.test', 'zeta': {'zapKey': 5}}, indent=2), encoding='utf-8')
     r = kb(kc, 'rename', 'config-key', 'zeta.zapKey', 'zeta.zipKey')
     assert json.loads(loc.read_text(encoding='utf-8'))['zeta'] == {'zipKey': 5} and 'migrated skills' in r.stdout, r.stdout + r.stderr
+    assert json.loads(text(kc, 'kitlib/bossy/params.registry.json'))['_renamed']['zeta.zapKey'] == 'zeta.zipKey'   # settings migrate: other clones
     kb(kc, 'remove', 'config-key', 'zeta')
     assert ex.read_bytes() == before and kb(kc, 'remove', 'config-key', 'zeta').returncode != 0
-    sc, f = kitbag_mod().plugin('scaffold'), Path(kc, 'skills', 'crafty', 'kit.personal.local.json')   # in process: CRLF, a brace in a string
-    f.write_bytes(b'{\r\n  "a": { "x": 1, "y": [1, {"z": "}"}] },\r\n  "_manifest": {"k": 1}\r\n}\r\n')
+    sc, f = kitbag_mod().plugin('scaffold'), Path(kc, 'skills', 'crafty', 'kit.personal.local.json')   # in process: BOM, CRLF, a brace in a string
+    f.write_bytes('\ufeff{\r\n  "a": { "x": 1, "y": [1, {"z": "}"}] },\r\n  "n": null,\r\n  "_manifest": {"k": 1}\r\n}\r\n'.encode('utf-8'))
     assert str(f) in sc._layer_files(kc) and sc._edit_key(str(f), 'a.q.r', 'add', 3) and sc._edit_key(str(f), 'top', 'add', 0)
     assert not sc._edit_key(str(f), 'a.x.w', 'add', 0) and sc._edit_key(str(f), 'a.q', 'rename', new='p') and sc._edit_key(str(f), 'a.x', 'remove')
-    assert f.read_bytes() == b'{\r\n  "a": { "y": [1, {"z": "}"}], "p": {"r": 3} },\r\n  "top": 0,\r\n  "_manifest": {"k": 1}\r\n}\r\n'
+    assert not sc._edit_key(str(f), 'a.y', 'rename', new='p') and sc._edit_key(str(f), 'n', 'rename', new='m')   # a taken name refused; null is a key
+    assert sc._edit_key(str(f), 'a.p.r', 'remove') and sc._has_key(sc._read_json(str(f)), ['m'])   # an only member leaves an empty {}
+    assert f.read_bytes() == '\ufeff{\r\n  "a": { "y": [1, {"z": "}"}], "p": {} },\r\n  "m": null,\r\n  "top": 0,\r\n  "_manifest": {"k": 1}\r\n}\r\n'.encode('utf-8')
     f.unlink()
 
 
