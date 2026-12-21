@@ -2,8 +2,8 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L17-24 git · L27-76 slots · L79-127 worktrees · L130-449 lanes · L452-656 names · L659-746 helpers ·
-  L749-1204 branches · L1207-1237 sweep · L1240-1369 pool · L1372-1742 lease · L1745-1871 release · L1874-2112 sync ·
-  L2115-2228 pool verb · L2231-2463 sweep verb · L2466-2519 progress
+  L749-1204 branches · L1207-1237 sweep · L1240-1369 pool · L1372-1742 lease · L1745-1871 release · L1874-2114 sync ·
+  L2117-2230 pool verb · L2233-2465 sweep verb · L2468-2521 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
@@ -1874,7 +1874,7 @@ def wt_release(o):
 # ---- sync: every pooled repo (wt pool; supervise every sync.everyMinutes): fetch, fast-forward branches strictly behind, prune lane
 # branches no worktree holds and gone-upstream merged ones; diverged or dirty: listed only; free clean slots detached at origin/<target>
 def pool_usage(repo, size, default, slot_list, now=None, shrunk=False):
-    """Update-KitPoolUsage (K40, rule-data-driven): warm = p90 of pool.sampleDays + 1; slots unleased over pool.shrinkWindowMonths
+    """Update-KitPoolUsage (K40, rule-data-driven): warm = p90 of pool.sampleDays + 1 (under a day: the most held, <= default); slots unleased over pool.shrinkWindowMonths
     beyond that window's peak + warm -> drop (one a day) -> {warm, target, drop[, held]}."""
     import datetime as dt
     from _kit.jsonio import write_state
@@ -1912,6 +1912,8 @@ def pool_usage(repo, size, default, slot_list, now=None, shrunk=False):
         if vals and min(pt(x[0]) for x in u['samples']) <= now - dt.timedelta(days=1):
             import math
             res['target'] = res['warm'] = min(size, vals[min(len(vals) - 1, math.ceil(0.9 * len(vals)) - 1)] + 1)
+        elif vals:   # under a day of data: spares up to the most held yet (writes 12-21: 2 unused ~0.7 GB checkouts per new repo)
+            res['target'] = res['warm'] = min(default, max(vals))
         keep = max(pk.values()) + res['warm']
         covered = months > 0 and pt(u['peaksSince']) <= win_cut.replace(hour=0, minute=0, second=0, microsecond=0)
         if covered and len(slot_list) > keep and not (u.get('shrunk') and pt(u['shrunk']) > now - dt.timedelta(days=1)):

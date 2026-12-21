@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-734 context · L737-834 idle
+Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-739 context · L742-839 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -586,8 +586,8 @@ def sql_rule(ti):
 
 
 def glob_rule(ti, cwd=''):
-    """Deny a recursive Glob with no name part over the runtime tree, or one matching GLOB_MAX_HITS+ runtime files (from the
-    tree, inside it, or recursive from a folder above it): up to 100 long paths, 6-11k tokens a call (usage -Context 12-15..12-21)."""
+    """Deny a Glob matching GLOB_MAX_HITS+ runtime files (from the tree, inside it, or recursive from a folder above it): up to
+    100 long paths, 6-11k tokens a call (usage -Context 12-15..12-21); a small folder lists whole (guard log 12-21: 21 denied **/* of item folders)."""
     segs = str(ti.get('pattern') or '').replace('\\', '/').split('/')
     i = next((n for n, s in enumerate(segs) if re.search(r'[*?[{]', s)), len(segs))   # the literal folders before the first wildcard
     lit = '/'.join(segs[:i])
@@ -599,10 +599,13 @@ def glob_rule(ti, cwd=''):
         sys.path.append(osp.dirname(HERE))
     from _kit.paths import runtime_dir
     rt, at = osp.join(osp.normcase(runtime_dir()), ''), osp.join(osp.normcase(osp.abspath(folder)), '')   # a drive root keeps one separator
-    if '**' in tail and not re.search(r'[\w-]', re.sub(r'\.[\w{},]+$', '', tail)) and at.startswith(rt):
-        deny(f'kit guard: Glob {tail} over {folder} lists every file of a runtime tree (up to 100 paths, ~8k tokens): name the file part, e.g. Glob pattern '
-             f'"**/*<name>*.json", or one level: Glob pattern "*" path {folder}')
     above = '**' in tail and rt.startswith(at) and not at.startswith(rt)
+    if above:
+        import fnmatch
+        down = _fold(osp.relpath(rt[:-1], folder).replace('\\', '/')).split('/')
+        lead = lambda a: [_fold(s) for s in a.split('**')[0].split('/') if s]
+        if not any(all(fnmatch.fnmatchcase(d, s) for d, s in zip(down, lead(a))) for a in _brace_alts(tail)):
+            return None   # its fixed lead (repo-*/**) never enters the runtime tree: no runtime hit, no walk
     if at.startswith(rt) or above:
         rel = _fold(osp.relpath(folder, rt).replace('\\', '/')) if not above else ''
         rel = '' if rel == '.' else rel
@@ -615,8 +618,10 @@ def glob_rule(ti, cwd=''):
         if hits is None or sum(hits.values()) >= GLOB_MAX_HITS:   # out of time with a 60+ bound: refused, never let through
             src = hits if hits is not None else bound
             top = ', '.join(f'{k} ({n})' for k, n in src.most_common(3)) if src else 'a tree too big to count in time'
-            deny(f'kit guard: Glob {tail} over {folder} matches {"up to " if hits is None else ""}{GLOB_MAX_HITS}+ runtime files (most under {top}; ~8k tokens): '
-                 f'narrow the folder (your own: crafty.py dir -Agent <id>) or the name part')
+            nameless = not re.search(r'[\w-]', re.sub(r'\.[\w{},]+$', '', tail.split('/')[-1]))
+            fix = (f'that count is the overview: Glob one folder named there with a name part, e.g. Glob pattern "**/*<name>*.json" path {folder}/<folder>'
+                   if nameless else 'narrow the folder (your own: crafty.py dir -Agent <id>) or the name part')
+            deny(f'kit guard: Glob {tail} over {folder} matches {"up to " if hits is None else ""}{GLOB_MAX_HITS}+ runtime files (most under {top}; ~8k tokens): {fix}')
 
 
 GLOB_MAX_HITS = 60   # the Glob tool lists up to 100 paths: 60 long runtime paths are ~5k tokens (usage -Context 12-18..12-21)

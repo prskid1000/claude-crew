@@ -2193,7 +2193,7 @@ def format_base_call(cls, p, cwd, head):
             dir_ = nm.group(1) if shell or not dir_ or _rooted(nm.group(1)) else f'{dir_}/{nm.group(1)}'
             name = nm.group(2)
         if not name:
-            name = '*<name part>*' if deep else '*'   # a name-less recursive Glob over .runtime is denied (guard_client glob_rule)
+            name = '*'   # ls -R: **/*; guard_client glob_rule lets a small folder list whole and answers a big one with its counts
         return f'Glob pattern "{"**/" if deep else ""}{name}" path "{full(dir_) if dir_ else cwd.replace(chr(92), "/")}"'
     if cls == 'read':
         f = next((x for x in av if not re.match(r'^[-+]', x) and not re.match(r'^\d+$', x) and not re.match(r'^\d+,\d+p$', x, re.I)), None)

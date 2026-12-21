@@ -122,16 +122,13 @@ def test_sql_rows_times_columns_over_the_big_result_line_is_hinted(monkeypatch):
     assert guard_client.sql_rule({'sql': "SHOW DATABASES LIKE '%fast%'"}) is None
 
 
-def test_nameless_runtime_glob_denied(tmp_path, monkeypatch):   # usage -Context: a name-less Glob over the runtime work tree was 6-11k tokens a call
+def test_runtime_glob_size(tmp_path, monkeypatch):   # usage -Context: a Glob over the runtime work tree was 6-11k tokens a call
     monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
     rt = str(tmp_path / 'rt')
     monkeypatch.setenv('CLAUDE_RUNTIME', rt)
-    for ti in ({'pattern': '**/*', 'path': f'{rt}/work/agents'}, {'pattern': 'rt/work/**/*.json'}, {'pattern': f'{rt}/**/*.{{md,json}}'}):
-        with pytest.raises(Denied, match='name the file part'):
-            guard_client.glob_rule(ti, str(tmp_path))
     for ti in ({'pattern': '**/*bugs*.json', 'path': f'{rt}/work'}, {'pattern': '*', 'path': f'{rt}/work'}, {'pattern': '**/T2/**/*', 'path': rt},
-               {'pattern': '**/*', 'path': str(tmp_path / 'src')}):
-        assert guard_client.glob_rule(ti, str(tmp_path)) is None
+               {'pattern': '**/*', 'path': str(tmp_path / 'src')}, {'pattern': '**/*', 'path': f'{rt}/work/agents'}, {'pattern': 'rt/work/**/*.json'}):
+        assert guard_client.glob_rule(ti, str(tmp_path)) is None   # a small folder lists whole, name-less too
     for n in range(guard_client.GLOB_MAX_HITS):   # a named Glob still matching 60+ runtime files: in, at, or recursive from above the tree
         (tmp_path / 'rt' / 'work' / 'agents' / f'a{n % 3}').mkdir(parents=True, exist_ok=True)
         (tmp_path / 'rt' / 'work' / 'agents' / f'a{n % 3}' / f'mr-{n}.json').write_text('{}')
@@ -144,7 +141,11 @@ def test_nameless_runtime_glob_denied(tmp_path, monkeypatch):   # usage -Context
               + ([{'pattern': '**/mr*.json', 'path': f'{rt}/Work/Agents'}] if os.name == 'nt' else [])):
         with pytest.raises(Denied, match=r'matches 60\+ runtime files \(most under '):
             guard_client.glob_rule(ti, str(tmp_path))
+    for ti in ({'pattern': '**/*', 'path': f'{rt}/work/agents'}, {'pattern': f'{rt}/**/*.{{md,json}}'}):
+        with pytest.raises(Denied, match='that count is the overview'):
+            guard_client.glob_rule(ti, str(tmp_path))
     assert guard_client.glob_rule({'pattern': '**/mr-1.json', 'path': rt}, str(tmp_path)) is None
+    assert guard_client.glob_rule({'pattern': 'src*/**/mr*.json'}, str(tmp_path)) is None   # from above, a lead that never enters the tree
     assert guard_client.glob_rule({'pattern': '*.json', 'path': f'{rt}/work/agents/a1'}, str(tmp_path)) is None   # 20 files
     idx_file, old = tmp_path / 'rt' / 'cache' / 'glob-index.json', time.time() - 5   # files made after the index: on or below the Glob's path
     for new, name, ti in (('work/new-run', 'q', {'pattern': '*.json', 'path': f'{rt}/work/new-run'}), ('work/agents/a2', 'z', {'pattern': '**/z*.json', 'path': rt})):

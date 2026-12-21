@@ -182,3 +182,16 @@ def test_release_by_shared_name_without_a_session_is_refused(monkeypatch, tmp_pa
         with pytest.raises(P.WtError, match='-Dir'):
             P.wt_release(SimpleNamespace(agent='devy-x', dir='', repo=rp, session='', force=False, reason=''))
     assert len(list(tmp_path.glob('*.json'))) == 2
+
+
+def test_pool_warm_learns_from_held(monkeypatch, tmp_path):
+    """pool_usage: under a day of samples warm = the most slots held yet (<= the default); after a day p90 + 1."""
+    import datetime as dt
+    monkeypatch.setattr(P.paths, 'kit_path', lambda name, **kw: str(tmp_path / name))
+    monkeypatch.setattr(P, 'checkout_name', lambda r: 'svc')
+    monkeypatch.setattr(P, 'read_slot_lease', lambda f: {'agent': 'a'} if f == 'held' else None)
+    monkeypatch.setattr(P.params, 'add_obs', lambda *a: None)
+    t0, one = dt.datetime(2026, 12, 1, 9), [{'n': 1, 'file': 'held'}]
+    assert P.pool_usage('r', 10, 2, [], now=t0)['warm'] == 0   # a new repo, nothing held: no spare checkout
+    assert P.pool_usage('r', 10, 2, one, now=t0 + dt.timedelta(hours=1))['warm'] == 1
+    assert P.pool_usage('r', 10, 2, one, now=t0 + dt.timedelta(days=1, hours=1))['warm'] == 2
