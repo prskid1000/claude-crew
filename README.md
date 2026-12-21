@@ -34,12 +34,12 @@ Every script prints its usage with no arguments.
 | Fact | Kit store |
 |---|---|
 | rule / standing answer | `kitty` change / `bossy.py decide rules` |
-| lesson, fact | `kitbag.py note save` (`--level machine`: this laptop; org facts: `--level org` / `project`, org layer); a run's scratch: `crafty.py checkpoint -Notes` |
-| signal | `bossy.py learn` (logs `learn` / `audit` / `decide` and artefacts `crafty.py dir` / `checkpoint`: machine level only) |
-| config | kit `kitlib/crafty/kit.example.json` < org `<kit>/org` `kit.org.json` < user `kit.personal.local.json` < machine `kit.local.json` |
+| lesson, fact | `kitbag.py note save` (levels below); a run's scratch: `crafty.py checkpoint -Notes` |
+| signal | `bossy.py learn` (logs and artefacts: machine level only) |
+| config | settings layers, later wins: SETUP.md "Org layer" |
 
-Layers (owner 2026-12-01, SETUP.md "Org layer"): settings and rules by id, later wins; an org `_locks` key stays.
-`kitbag.py settings explain <key>` / `kitbag.py rules` show the winner; `kitbag.py settings set <key> <value>` or the dashboard changes one.
+`kitbag.py settings explain <key>` / `kitbag.py rules` show the winning value; `kitbag.py settings set <key> <value>` or the
+dashboard changes one.
 
 ## Memory and notes
 One store: `kitbag.py note` (no harness auto-memory). One fact per file; the same id at a higher level replaces the lower one.
@@ -54,13 +54,12 @@ One store: `kitbag.py note` (no harness auto-memory). One fact per file; the sam
 
 - **Scope:** `--role` (the agents that load it), `--phase`, `--project`, `--repos` / `--paths`, `--when <setting>`; load `start`
   (step 0), `always` (every session), `path` (a Read or Edit of a matching file), `find` (only `note find`).
-- **Step 0:** `note inject --role <skill>` (main session: `--event start`; a folder outside the workspace: `--workspace`);
-  capped at `notes.cap.start` tokens (2,500), highest rank first; `note why` shows what the cap cut.
+- **Step 0:** `note inject --role <skill>` (main session: `--event start`); capped at `notes.cap.start` tokens, highest rank
+  first; `note why` shows what the cap cut.
 - **Save:** `note save "<fact>"`: `--replaces <id>` updates a fact, `--protect` keeps owner words from tidy and expiry; a
   duplicate bumps the old note; an org term at level kit, a secret, or a rule not from the owner is refused.
-- **Signals vs notes:** `bossy.py learn` logs a signal (friction, failure, win); /learny turns repeats into a kit fix or a note
-  (kind `lesson`); `note retire` drops a fixed one, and its text saved again flags a regression.
-- Org and project notes never reach the public kit: `--level kit` refuses an org term, and `kitbag.py lint --org-terms` checks it.
+- **Signals vs notes:** /learny turns repeated `bossy.py learn` signals into a kit fix or a note; `note retire` drops a fixed
+  one, and its text saved again flags a regression.
 
 ## Folder structure
 | Path | Holds |
@@ -68,13 +67,12 @@ One store: `kitbag.py note` (no harness auto-memory). One fact per file; the sam
 | `CLAUDE.md`, `AGENTS.md` | rules every session and agent loads |
 | `ROUTER.md` | the coordinator's routing table and its own rules |
 | `agents/*.md` | one file per crew agent |
-| `skills/<skill>/` | a skill: `SKILL.md`, its scripts (`<skill>.py`, `lib/`, `adapters/`) and reference docs |
-| `kitlib/_kit/` | the shared Python library (config, paths, logs, leases, adapters) |
-| `workflows/*.js` | `/buildy`, `/testy`, `/learny` |
+| `skills/<skill>/` | a skill: `SKILL.md` and its reference docs |
+| `kitlib/` | the scripts: `_kit/` shared library, one folder per skill (`<skill>.py`, `lib/`, `adapters/`), `tests/` |
+| `workflows/*.js` | `/buildy`, `/testy`, `/learny` (`tidy.js`: its old name) |
 | `settings.json`, `.githooks/` | Claude Code hooks; git hooks |
-| `tests/` | the kit's own tests (`kitlib/tests/kit_tests.py`) |
-| `notes/`, `SETUP.md` | kit notes, one fact per file (`kitbag.py note`); machine and org setup |
-| `FEATURES.md` | every on/off switch and behaviour choice, by area (lint SET-FEATURE) |
+| `notes/` | kit notes, one fact per file |
+| `SETUP.md`, `FEATURES.md` | machine and org setup; every on/off switch by area |
 | `.runtime/`, `.state/` | disposable output; durable local state (both git-ignored) |
 
 ## Crew and skills
@@ -96,35 +94,18 @@ One store: `kitbag.py note` (no harness auto-memory). One fact per file; the sam
 Skills: `bossy` (coordinate), `crafty` (build and ship), `envy` (local env), `phoney` (phones), `pokey` (test),
 `reversy` (reverse engineering).
 
-## Triggers
-- **Router:** the coordinator classifies every request by `ROUTER.md` (first matching row wins) and loads that skill or
-  spawns that agent; big work goes to `/buildy`, one small fix is done directly, QA to `/testy`, kit work to `kitty`.
-- **Hooks** (`settings.json`): SessionStart `bossy.py health` (state, stopped runs, due work) and `cleanup -IfDue`;
-  PreToolUse `guard_client.py` (blocks force pushes, skipped hooks, ungated builds, secrets, stray writes; fixes what it can)
-  and `guard-sendmessage`; PostToolUse `lint_changed.py` on edits and `ctx_hook.py` (context check, `KIT PAUSE`); UserPromptSubmit `practice_capture.py hook` (owner turns to
-  `.state/practice/`, silent). Git hooks:
-  pre-commit lint, pre-push org-term and local-file checks.
-- **Deploy word** (`deploy.trigger`): only a person's `deploy <env>` starts a deploy (`owner`, default); `ask`: one batched ask
-  per env; `triggers.<repo|env>: auto`: a standing word. Then `opsy` deploys, verifies and moves the tasks to in test.
-
-## Events
-The coordinator handles each event by `skills/bossy/SKILL.md` "Events": a run launched (heartbeat), supervise flags (ACT /
-WATCH), stopped or crashed runs (`bossy.py pause -All`, `resume -All`), decisions (`decide ask`), `deploy <env>`, failed
-testing or a new bug (a bug-fix `/buildy`), a finished run (report, then `/learny`), a rule change mid-run (`briefy`), kit
-friction (`kitty`), a new repo or stack, a recorded deploy (`watchy` windows).
-
-## Polling
-- **Sweep:** the dashboard server runs `bossy.py supervise -Collect` every
-  `dashboard.collectSec` (kit-tuned: `kitbag.py settings explain dashboard.collectSec`): board, tracking, decisions, recovery,
-  cleanup, script auto-fixes, flags, the page.
-- **Heartbeat:** while a run is live, one recurring durable session cron runs `bossy.py supervise -Brief` every
-  `supervise.heartbeatMinutes` (15, kit-tuned: `kitbag.py settings explain supervise.heartbeatMinutes`): reads the last sweep,
-  prints ACT / WATCH lines for agent and owner actions.
-- **OS timer** (opt-in, no Claude Code needed): `bossy.py heartbeat install` ticks `tick.py` every
-  `supervise.osTimerTickMinutes` (5): it starts the dashboard server when down or its sweep is late, stops it when nothing is live.
-- **Dashboard:** `http://127.0.0.1:47831/` (`dashboard.port`); the page polls the server for new data.
-  Without a browser: `bossy.py status -Watch`.
-- **Decisions:** a Monitor on `bossy.py decide watch` relays agents' questions at once.
+## How it runs
+- **Router:** the coordinator matches each request to the first `ROUTER.md` row that fits: big work to `/buildy`, one small
+  fix done directly, QA to `/testy`, kit work to `kitty`.
+- **Flows:** the dev and test step order comes from settings (`kitbag.py flow --steps dev|test`); deploys start only on a
+  person's word (`deploy.trigger`, [FEATURES.md](FEATURES.md)).
+- **Events:** the coordinator handles runs, flags, decisions, deploys and failures by `skills/bossy/SKILL.md` "Events".
+- **Hooks:** `settings.json` (guard, health, context check, pause) and git hooks (pre-commit lint, pre-push org-term and
+  local-file checks): SETUP.md "Wiring".
+- **Polling:** the dashboard server sweeps state every `dashboard.collectSec`; while a run is live a session cron runs
+  `bossy.py supervise -Brief` every `supervise.heartbeatMinutes`; opt-in OS timer: `bossy.py heartbeat install`. Values:
+  `kitbag.py settings explain <key>`.
+- **Dashboard:** `http://127.0.0.1:<dashboard.port>/`; without a browser: `bossy.py status -Watch`.
 
 ## Contributing
 - Change the kit through `kitty`, or by hand in a kit worktree (`crafty.py wt new -Repo <kit> -Branch kit/<name> -Target main`), never in

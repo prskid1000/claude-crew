@@ -1,4 +1,3 @@
 @AGENTS.md
 
-## Claude Code mechanics
-- **Hooks, plugins** (`settings.json`): SETUP.md "Wiring". Skills, workflows, heartbeat: ROUTER.md "Coordinator".
+Claude Code mechanics: hooks and plugins (`settings.json`): SETUP.md "Wiring"; skills, workflows, heartbeat: ROUTER.md "Coordinator".

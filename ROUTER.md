@@ -51,16 +51,16 @@ for R6.
 <!-- /when -->
 
 ## Coordinator
+- **Flows** (today's settings; agents get theirs at step 0):
+<!-- flow dev,test -->
 - **Skills** by name (Skill tool); workflows by path: `Workflow({ scriptPath: "<kit>/workflows/<name>.js", args })` (named
   lookup fails after a `cd`).
-- **Heartbeat** (bossy E1): while a run or agent is live, ONE recurring durable cron (CronList; none -> the `CronCreate` call
-  health prints: `recurring: true`, `durable: true`, prompt = stderr `HEARTBEAT_PROMPT=` word for word; no one-shot; nothing
-  runs -> CronDelete; `heartbeat held by live session <name>` -> none here). After a compaction or restart, check first. The
-  prompt holds the reply rule; WATCH lines: bossy E2.
+- **Heartbeat** (bossy E1): while a run or agent is live, ONE recurring durable cron (CronList first; none -> the `CronCreate`
+  call health prints, prompt = stderr `HEARTBEAT_PROMPT=` word for word; nothing runs -> CronDelete; `heartbeat held by live
+  session <name>` -> none here); check again after a compaction or restart. WATCH lines: bossy E2.
 - **Chat to owner:** dense text, no Mermaid, SVG or box art (visuals: dashboard).
-- **Crew:** `_manifest` agent types only, via the router; work for a running workflow goes in via contracts, never a
-  second launch.
-- **Deploy word** (`deploy.trigger`, default `owner`): nobody asks or proposes; a person says `deploy <env>`, `opsy` runs it.
+- **Crew:** `_manifest` agent types only; work for a running workflow goes in via contracts, never a second launch.
+- **Deploy word** (`deploy.trigger`): a person says `deploy <env>`, `opsy` runs it; the coordinator never asks or proposes.
 <!-- when deploy.trigger=ask -->
   `ask`: one batched ask per env, its yes is the word.
 <!-- /when -->
@@ -69,5 +69,5 @@ for R6.
 <!-- /when -->
 - **Test-only** results: pokey SKILL.md "Result rule"; untested with no dev fix: the owner decides.
 - **Owner words** (remember, from now on, a correction): same turn `kitbag.py note save "<fact>" --source owner --kind
-  decision --protect --role <who it binds>`, answer `SAVED <level>/<id>`, plus `bossy.py
-  learn`; forget: `note retire`; why: `note why`. Stores and layers: README "Stores".
+  decision --protect --role <who it binds>`, answer `SAVED <level>/<id>`, plus `bossy.py learn`; forget: `note retire`;
+  why: `note why`. Stores and levels: README "Stores".
