@@ -594,7 +594,7 @@ def test_live_writes_keep_bash_escaped_quotes_whole():
 
 
 def test_truncating_write_one_liner_denied(tmp_path):
-    """py-truncate: open(p,'wb').write(x) in -c / heredoc (not with, append); py-anchor: s.index('<absent>')."""
+    """py-truncate: open(p,'wb').write(x) in -c / heredoc; py-anchor: s.index('<absent>')."""
     gs = importlib.import_module('crafty.lib.guard_scripts')
     bad = ["open(p,'wb').write(t.replace(a, b))", "open(os.path.join(d, 'v.py'), 'wb').write(x)", "open(p, mode='w+b').write(x)"]
     ok = ["t = open(p).read()", "with open(p, 'wb') as fh: fh.write(new)", "open(p, 'ab').write(x)", "open(p, 'rb').read()"]
@@ -606,7 +606,7 @@ def test_truncating_write_one_liner_denied(tmp_path):
     assert 'CRLF' in sf(f"""cd {tmp_path.as_posix()} && python -c "p='a.py'; s=open(p,newline='').read(); s.index('os\\n')\"""")
     s, d = "s=open('a.py'%s).read()\n", str(tmp_path)
     assert 'py-anchor' in gs.py_anchor_miss(s % ",'rb'" + "s.rindex(b'z')", d)
-    assert not any(gs.py_anchor_miss(s % a + b, d) for a, b in (('', "open('a.py','a').write('z'); t=open('a.py').read(); t.index('z')"), ('', "'z' in s and s.index('z')"), ('', "if 1: s.index('z')"),
+    assert not any(gs.py_anchor_miss(s % a + b, d) for a, b in (('', "s.index('os\\n')"), ('', "open('./a.py','a'); t=open('a.py').read(); t.index('z')"), ('', "'z' in s and s.index('z')"), ('', "if 1: s.index('z')"),
                                                                 (",newline='\\n'", "s.index('os\\r\\n')"), ('', '1+' * 3000 + "'z'.index('z')")))
 
 

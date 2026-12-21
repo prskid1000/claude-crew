@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L30-460 helpers · L463-1483 json walk · L1486-1524 edits · L1527-2011 commands · L2013-2068 agent id ·
-  L2070-2120 reads · L2122-2768 base tools"""
+Sections: L30-460 helpers · L463-1483 json walk · L1486-1524 edits · L1527-2016 commands · L2018-2073 agent id ·
+  L2075-2125 reads · L2127-2773 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1550,8 +1550,9 @@ def py_truncating_write(code):
 def py_anchor_miss(code, dir_):
     """s = open(<literal file>).read() then a top-level s.index('<literal>') the file lacks -> deny text (faults 12-04..12-21: scripted cuts
     raising ValueError: substring not found); the file is read the way the code reads it (newline set, 'rb' + decode: CRLF kept)."""
-    if not re.search(r'\.r?index\(', code or '') or re.search(r'\bchdir\(|\.write_(text|bytes)\(|\bsubprocess\b|\bos\.(system|replace|rename)\b|\bshutil\.', code):
-        return ''   # no cut, or the code moves its cwd or changes files another way
+    if not re.search(r'\.r?index\(', code or '') or re.search(r'\bchdir\(|\bos\.(system|replace|rename|remove)\b|\b(shutil|subprocess)\.|\.(open|write_text|write_bytes)\('
+                                                          r'|\bfrom\s+(os|io|shutil|pathlib)\s+import\b', code):
+        return ''   # no cut, or the code may move its cwd or change files another way than open()
     try:
         return _py_anchor_miss(code, dir_)
     except Exception:   # a guard crash blocks the call: no guess
@@ -1573,13 +1574,17 @@ def _py_anchor_miss(code, dir_):
             tested.add(n.value.id)
     lits = {n.targets[0].id: n.value.value for n in ast.walk(tree) if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
             and stores.get(n.targets[0].id) == 1 and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)}   # p = '<file>'; open(p)
+
+    def rp(x):   # one spelling per file: ./a.py, a.py and <cwd>/a.py match
+        return os.path.normcase(os.path.normpath(x if _rooted(x) or not dir_ else _join_path(dir_, x)))
     wrote = set()   # files the code writes: read back after the write, the disk copy is stale (None: a path known only at run time)
     for n in ast.walk(tree):
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == 'open' and n.args:
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == 'open':
             m = n.args[1] if len(n.args) > 1 else next((k.value for k in n.keywords if k.arg == 'mode'), ast.Constant('r'))
             if not (isinstance(m, ast.Constant) and isinstance(m.value, str) and not re.search(r'[wax+]', m.value)):
-                a = n.args[0]
-                wrote.add(a.value if isinstance(a, ast.Constant) else lits.get(a.id) if isinstance(a, ast.Name) else None)
+                a = n.args[0] if n.args else next((k.value for k in n.keywords if k.arg == 'file'), None)
+                w = a.value if isinstance(a, ast.Constant) else lits.get(a.id) if isinstance(a, ast.Name) else None
+                wrote.add(rp(w) if isinstance(w, str) else None)
     if None in wrote:
         return ''
     texts = {}
@@ -1602,7 +1607,7 @@ def _py_anchor_miss(code, dir_):
             kw = {k.arg: k.value.value for k in op.keywords} if known else {}
             mode = op.args[1].value if len(op.args) > 1 else kw.get('mode', 'r')
             p = f if not isinstance(f, str) or _rooted(f) else _join_path(dir_, f) if dir_ else None
-            if known and f not in wrote and isinstance(p, str) and isinstance(mode, str) and os.path.isfile(p) and os.path.getsize(p) <= 4 * 1024 * 1024:
+            if known and isinstance(p, str) and rp(p) not in wrote and isinstance(mode, str) and os.path.isfile(p) and os.path.getsize(p) <= 4 * 1024 * 1024:
                 with open(p, 'rb') as fh:
                     b = fh.read()
                 if 'b' in mode:
