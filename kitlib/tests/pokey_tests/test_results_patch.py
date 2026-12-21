@@ -190,23 +190,33 @@ def test_finalize_findings_join_the_task_items(monkeypatch):
     with pytest.raises(RuntimeError, match='no tracker list'):
         fz.file_findings({'id': 't'}, defects, {}, lambda: None, {**x, 'can_create': False})
     # bug_parent (owner 2026-12-21): a new [Bug] goes under the found-on task's open parent, else the run's routed open task in its
-    # area, else top-level; the description names it; an appended collector is never moved
-    tasks = {'t': {'name': 'T', 'parent': 'P'}, 'P': {'name': 'Epic', 'status': 'open', 'list': 'LP'}, 'R': {'name': 'Area', 'status': 'open', 'area': 'A'}}
-    heads, moved = [], []
+    # area (no kit key: the run's word), else top-level; created in the parent's list; the description names it; a failed move is
+    # retried by the next finalize; an appended collector is never moved
+    tasks = {'t': {'name': 'T', 'parent': 'P'}, 'P': {'name': 'Epic', 'status': 'open', 'list': 'LP'}, 'R': {'name': 'Area', 'status': 'open', 'area': 'A', 'key': 'K'}}
+    heads, moved, fails = [], [], ['ClickUp 500']
+    real_hook = tracker.hook
     monkeypatch.setattr(tracker, 'get_task', lambda i: tasks.get(i) or {})
     monkeypatch.setattr(tracker, 'status_is', lambda st, k: st == 'closed')
-    monkeypatch.setattr(tracker, 'hook', lambda n: lambda t, a: t.get('area') == 'A')
-    monkeypatch.setattr(tracker, 'add_ask_bug', lambda ask, *a, **k: heads.append((a[2], k.get('list_id'))) or {'id': 'B-8', 'action': 'created'})
-    monkeypatch.setattr(tracker, 'move_task', lambda i, parent='': moved.append((i, parent)))
-    other = [{'id': 'X3', 'defect': 'other'}]
-    assert fz.file_findings({'id': 't', 'name': 'T'}, other, {}, lambda: None, {**x, 'parent': 'R'})['bugs'] == ['B-8']
-    assert moved == [('B-8', 'P')] and heads[-1] == (['QA run **run** (d) found it while testing T (t): r', '**Parent:** Epic (P), the parent of t'], 'LP')
+    monkeypatch.setattr(tracker, 'hook', lambda n: {'same_area': lambda t, a: t.get('area') == 'A', 'task_key': lambda t: t.get('key', '')}.get(n) or real_hook(n))
+    monkeypatch.setattr(tracker, 'add_ask_bug', lambda ask, *a, **k: heads.append((a[2], k.get('list_id'), k.get('home'), k.get('home_list'))) or {'id': 'B-8', 'action': 'created'})
+    def mv(i, parent=''):
+        if fails:
+            raise RuntimeError(fails.pop())
+        moved.append((i, parent))
+    monkeypatch.setattr(tracker, 'move_task', mv)
+    other, done = [{'id': 'X3', 'defect': 'other'}], {}
+    assert fz.file_findings({'id': 't', 'name': 'T'}, other, done, lambda: None, {**x, 'parent': 'R'})['bugs'] == ['B-8']
+    assert moved == [] and done['move|B-8'] == 'P'
+    assert heads[-1] == (['QA run **run** (d) found it while testing T (t): r', '**Parent:** Epic (P), the parent of t'], 'L', 'P', 'LP')
+    assert fz.file_findings({'id': 't', 'name': 'T'}, other, done, lambda: None, x)['bugs'] == ['B-8'] and moved == [('B-8', 'P')] and 'move|B-8' not in done
     tasks['P']['status'] = 'closed'
     assert fz.bug_parent('t', 'R') == ('R', 'Area', 'the run routes this area there', '')
     tasks['R'].pop('area')
     assert fz.bug_parent('t', 'R') == ('', '', '', '')   # another area's routed task: top-level
+    tasks['R'].pop('key')
+    assert fz.bug_parent('t', 'R')[0] == 'R'
     fz.file_findings({'id': 't', 'name': 'T'}, other, {}, lambda: None, x)
-    assert len(moved) == 1 and heads[-1] == (heads[-1][0][:1], 'L')
+    assert len(moved) == 1 and heads[-1] == (heads[-1][0][:1], 'L', '', '')
     monkeypatch.setattr(tracker, 'add_ask_bug', lambda ask, *a, **k: {'id': 'B-9', 'action': 'appended'})
     tasks['P']['status'] = 'open'
     fz.file_findings({'id': 't', 'name': 'T'}, other, {}, lambda: None, x)

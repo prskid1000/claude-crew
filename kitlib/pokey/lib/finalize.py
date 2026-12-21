@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L19-246 helpers · L249-296 evidence · L299-489 guards · L492-701 check · L704-809 entry · L812-1229 publish"""
+Sections: L19-257 helpers · L260-307 evidence · L310-500 guards · L503-712 check · L715-820 entry · L823-1240 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -123,8 +123,10 @@ def bug_parent(tid, routed=''):
         up = ''
     for i, why in ((up, f'the parent of {tid}'), (s(routed), 'the run routes this area there')):
         t = open_(i) if i and i != tid else {}
-        if t and (i == up or tracker.hook('same_area')(t, tid)):
+        if t and (i == up or not tracker.hook('task_key')(t) or tracker.hook('same_area')(t, tid)):   # a routed task with no kit key: the run's word
             return i, s(t['name']), why, s(t.get('list'))
+        if t:
+            warn(f'bug_parent: routed {i} is outside the area of {tid}: a top-level [Bug]')
     return '', '', '', ''
 
 
@@ -164,18 +166,27 @@ def file_findings(st, defects, done, save, x):
     cut = lambda v, n: (lambda t: t if len(t) <= n else t[:n - 1] + '…')(re.sub(r'\s+', ' ', s(v)).strip())
     todo = [c for c in other if not done.get(sid(c))]
     pid, pname, pwhy, plist = bug_parent(tid, x.get('parent')) if todo else ('', '', '', '')   # a subtask lives in its parent's list
+
+    def move(bid, to):   # the same verb as crafty.py tracker move -Parent; a failed move stays in bugs.json ('move|<bug>') for the next finalize
+        done['move|' + bid] = to
+        save()
+        if x['try'](lambda: tracker.move_task(bid, parent=to) or True, f'put {bid} under {to}'):
+            done.pop('move|' + bid)
+            save()
+    for k in [k for k in done if k.startswith('move|')]:
+        move(k[5:], done[k])
     for c in todo:
         sg, md = tracker.defect_sigs(c), x['fmt'](c)
         r = tracker.add_ask_bug('', 'qa-' + paths.hash_text(sg[0] if sg else md)[:12], f"{x['bug']} {cut(c.get('screen'), 80)}",
                                 [f"QA run **{x['title']}** ({x['date']}) found it while testing {found}: {x['report']}"]
                                 + ([f"**Parent:** {pname} ({pid}), {pwhy}"] if pid else []),
-                                [{'label': f"{code} {s(c.get('id'))}", 'sig': sg, 'md': md, 'group': ''}], list_id=plist or x['list'], assignee=x['owner'],
-                                area=key_area([tid]), top=True) or {}
+                                [{'label': f"{code} {s(c.get('id'))}", 'sig': sg, 'md': md, 'group': ''}], list_id=x['list'], assignee=x['owner'],
+                                area=key_area([tid]), top=True, home=pid, home_list=plist) or {}
         if r.get('id'):
             done[sid(c)] = s(r['id'])
             save()
-            if pid and r.get('action') == 'created':   # the same verb as crafty.py tracker move -Parent; an appended collector stays where it is
-                x['try'](lambda: tracker.move_task(s(r['id']), parent=pid), f"put {r['id']} under {pid}")
+            if pid and r.get('action') == 'created':   # an appended collector stays where it is
+                move(s(r['id']), pid)
             x['try'](lambda: tracker.add_comment(tid, f"QA run {x['title']} ({x['date']}): {code} {s(c.get('id'))} is in another feature: {r.get('url') or r['id']}"),
                      f"link {r['id']} on {tid}")
     return {'items': list(dict.fromkeys(done[sid(c)] for c in same)), 'bugs': list(dict.fromkeys(done[sid(c)] for c in other if done.get(sid(c)))),

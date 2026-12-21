@@ -120,6 +120,8 @@ def test_tracker_pure_and_local_flow(tr, capsys, monkeypatch):
         mp.setattr(T, 'tracker_repo', lambda: 'o/r')
         assert T.add_ask_bug('', 'watch-y', 'Watch y', '', [d1], top=True)['id'] == 'new-in-o/r'
         assert reads == ['LB', 'o/r'] and gets == ['o2', 'o2']
+        # home (a QA [Bug]'s parent): its subtasks are read for the key's collector too; a new one is created in home_list
+        assert T.add_ask_bug('', 'watch-h', 'Watch h', '', [d1], 'LB', top=True, home='H', home_list='LH')['id'] == 'new-in-LH' and gets[-1] == 'H'
     T.add_comment(i, 'a note')
     assert any('a note' in c['text'] for c in T.get_comments(i))
     T.set_description(i, 'new text')

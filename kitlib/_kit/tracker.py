@@ -8,7 +8,7 @@ Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; alway
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
 Sections: L33-82 hooks · L85-167 setup · L170-426 helpers · L429-619 reads · L622-1099 writes · L1102-1216 prior ·
-  L1219-1381 ask bugs
+  L1219-1390 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -1258,9 +1258,11 @@ def qa_bug(task):
     return bug_collector(task) and '[kit:bug:qa-' in str((task or {}).get('description') or '').replace('\\', '')
 
 
-def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority='2', task_id='', mine=False, single=False, area='', top=False):
+def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority='2', task_id='', mine=False, single=False, area='', top=False,
+                home='', home_list=''):
     """Merge source defects into ask's open collector [Bug] under `[kit:bug:<key>]` (or create one) -> {id, url, action, duplicates};
-    area: the naming key's <P>-<A> for a new bug (the tested task's)."""
+    area: the naming key's <P>-<A> for a new bug (the tested task's); home: the parent a top-level one moves under (its key's
+    collector there is found too), home_list: that parent's list, where a new one is created."""
     from .os_ import temp_dir
     ask = str(ask or '').strip('- ')
     if not ask and not top:   # owner 2026-12-09: a QA collector sits under the task it came from; top=True (tracker bug without -Parent, owner 2026-12-15): a top-level [Bug] in list_id / tracker.list
@@ -1329,10 +1331,17 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
                     if v and f'[kit:bug:{key}]' in str(v.get('description') or '').replace('\\', ''):
                         bug = v
                         break
+        if not bug and top and not ask and home:   # the list read shows no subtasks: this key's collector under home
+            clear_memo(home)
+            for sb in (get_task(home) or {}).get('subtasks') or []:
+                v = open_(sb.get('id')) if hook('bug_task')(sb) else None
+                if v and f'[kit:bug:{key}]' in str(v.get('description') or '').replace('\\', ''):
+                    bug = v
+                    break
         if bug:
             return put(bug)
         s0 = put({'id': None, 'description': ''})
-        mk = lambda why='': new_task(list_id, name, s0['section'], ask, assignee, priority, why, area=area)
+        mk = lambda why='': new_task(home_list or list_id, name, s0['section'], ask, assignee, priority, why, area=area)
         try:
             t = mk()
         except Exception as e:
