@@ -149,8 +149,9 @@ def test_start_doc_warns_flow_blocks_skill_names_and_dup_facts():
              'agents/b.md': '**Load first:** y\n**Kind** x\n## Rules\n**Finish:** z\n',
              'skills/envy/SKILL.md': '---\nname: local-env\n---\nlearn -Skill local-env\n**Files** read or run each only at its step, never in between.\n',
              'skills/pokey/SKILL.md': '---\nname: pokey\n---\n**Files** read or run each only at its step, never in between.\n'}
-    k = type('K', (), {'dir': real, 'files': sorted(texts), 'texts': texts})()
-    got = sorted((w[0], w[1]) for w in importlib.import_module('kitbag').plugin('note').doc_warns(k))
+    k, probs = type('K', (), {'dir': real, 'files': sorted(texts), 'texts': texts, 'repo_files': []})(), []
+    importlib.import_module('kitbag').plugin('note').lint_hook(k, probs, {})   # errors, not warnings
+    got = sorted((w[0], w[1]) for w in probs)
     assert got == [('AGENT-BLOCK', 'agents/b.md'), ('DUP-FACT', 'AGENTS.md:3'), ('FLOW-LITERAL', 'AGENTS.md:1'), ('FLOW-LITERAL', 'AGENTS.md:2'),
                    ('SKILL-NAME', 'skills/envy/SKILL.md'), ('SKILL-NAME', 'skills/envy/SKILL.md:4')]   # ROUTER when blocks, the Files block header: exempt
 

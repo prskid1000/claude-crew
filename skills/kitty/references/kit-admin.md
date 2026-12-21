@@ -1,5 +1,5 @@
 # Changing the kit
-Sections: L7-22 Parts · L24-44 Hard rules · L46-67 Shapes · L69-76 Before every push · L78-83 Dashboard · L85-94 kitty steps 1-3 ·
+Sections: L7-21 Parts · L23-43 Hard rules · L45-67 Shapes · L69-76 Before every push · L78-83 Dashboard · L85-94 kitty steps 1-3 ·
   L96-103 kitty steps 5-6 · L105-111 Flows to trace · L113-125 Audit report
 
 Read by `kitty` (step 0), `revy` (kind kit); `[CODE]`: its lint code.
@@ -19,7 +19,6 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 - **Formats** [SCHEMA, AGENT-TYPE]: SKILL.md and subagent front matter + the Character shape, JSON-Schema checked; every
   workflow `agent()` names a crew agentType.
 - **Versions**: SemVer from Conventional Commits (`kitbag.py release`).
-- Every addition: front matter, reach edge, flow node, docs row (lint refuses half-added).
 
 ## Hard rules
 - **Doc and plumbing file caps** (`_manifest.caps`) [FILE-CAP, PLUMBING-CAP]: docs = tracked `.md` files; plumbing =
@@ -53,10 +52,11 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   call is UNKNOWN; paths via `kit_path` / `rp()`; `encoding='utf-8'`, `shutil.which` for shims, bounded calls; no desktop
   opens without `--open`. State writes: temp + rename, or append-only; a lease, gate slot or board row keeps pid +
   its start time (a reused pid holds nothing).
-- **Skill** [SKILL-DESC, SKILL-BLOCK, FILES-*]: `description: "Load when: ... Not when: ... -> <sibling>."`; blocks Load
-  when, Not when, Hands off to, Files (each file with its step), steps, Rules, Learn.
-- **Agent** [AGENT-SPAWN, AGENT-SKILL, TOOLS-SCOPE]: description with "Spawned by", "Precondition", "Not for"; `tools` =
-  `_manifest` allowlist; body: Character, Kind, Load first, non-negotiables (+ Budget), `STEP:` rule, report, self-improvement.
+- **Skill** [SKILL-DESC, SKILL-BLOCK, SKILL-NAME, FILES-*]: `name` = folder; `description: "Load when: ... Not when: ... ->
+  <sibling>."`; blocks Load when, Not when, Hands off to, Files (each with its step), steps, Rules.
+- **Agent** [AGENT-SPAWN, AGENT-SKILL, AGENT-BLOCK, TOOLS-SCOPE]: description with "Spawned by", "Precondition", "Not for";
+  `tools` = `_manifest` allowlist; body = the `new agent` stub; the shared rest: AGENTS.md "Agent contract".
+  Start docs [FLOW-LITERAL, DUP-FACT]: no flow chain or key value, a fact in one file.
 - **Workflow** [WF-WHEN, WF-CLOCK, WF-CRLF, WF-TDZ]: `whenToUse` = its router row; every arg in the header; no clock calls; LF;
   plan + config `budget` gate; ends with Learn + cleanup; checks: `node --check`, `cost --steps`. Models
   (`MODELS`, owner 2026-11-26; `agents[].model`, `items[].model` win): build, fix, docs, test, debate, complex sonnet;

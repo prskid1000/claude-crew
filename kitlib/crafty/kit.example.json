@@ -186,7 +186,7 @@
     "servers": "^(sqlservr|postgres|mysqld|mariadbd|redis-server|memurai|mongod|elasticsearch|rabbitmq.*|erl|nginx|httpd|w3wp)$",
     "vms": "^(vmmem.*|vmwp|vmcompute|wsl.*|wslservice|VirtualBox.*|VBox.*|vmware.*|com\\.docker.*|docker.*|qemu.*)$",
     "windowsPath": "(?i)^[a-z]:\\\\Windows\\\\|\\\\DriverStore\\\\|\\\\Program Files( \\(x86\\))?\\\\(Microsoft|Windows|Intel|Lenovo|Realtek|NVIDIA|Common Files)\\\\" },
-  "caps": {"content": 44, "plumbing": 9, "start": {"_why": "one default line replaces per-prompt chunk-read hints in buildy/testy (steppy, checky)", "devy": 7289, "revy": 7958, "checky": 7533, "kitty": 5677, "briefy": 6009, "rechy": 4510, "datay": 4501, "opsy": 6281, "watchy": 6045, "vidy": 5739, "steppy": 804}},
+  "caps": {"content": 44, "plumbing": 9, "start": {"_why": "md rewrite", "devy": 5990, "revy": 5989, "checky": 6263, "kitty": 4319, "briefy": 4740, "rechy": 3498, "datay": 3528, "opsy": 5144, "watchy": 4989, "vidy": 4707, "steppy": 804}},
   "renamed": { "dev-agent": "devy", "mr-reviewer": "revy", "qa-tester": "checky", "qa-verifier": "checky", "kit-auditor": "kitty", "kit-audit": "kitty", "tech-audit": "revy",
    "dev-wave": "buildy", "test-and-close": "testy", "kit-retro": "learny", "kit.ps1": "bossy.py", "kitflow.py": "kitbag.py", "paths.json": "kit.example.json", "migrations.py": "devtools.py", "tech-audit.py": "devtools.py",
    "CONTRIBUTING.md": "README.md", "examples/rules.md": "README.md", "multi-agent.md": "AGENTS.md",

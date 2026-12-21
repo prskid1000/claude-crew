@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-115 state · L116-295 the one name normaliser (owner 2026-11-25) · L297-412 kitlog ·
-  L414-1118 load · L1120-1681 lint · L1683-2022 lint command · L2024-2154 audit · L2156-2187 registry · L2189-2246 runOn ·
-  L2248-2334 tools · L2336-3104 parity · L3106-3365 arch lint · L3367-3509 prose · L3511-3708 code · L3710-3950 sections ·
-  L3952-4027 budget · L4029-4312 migrate · L4314-4456 plugins · L4458-4650 state lint · L4652-4719 main"""
+  L414-1118 load · L1120-1684 lint · L1686-2025 lint command · L2027-2157 audit · L2159-2190 registry · L2192-2249 runOn ·
+  L2251-2337 tools · L2339-3107 parity · L3109-3375 arch lint · L3377-3519 prose · L3521-3718 code · L3720-3960 sections ·
+  L3962-4037 budget · L4039-4322 migrate · L4324-4466 plugins · L4468-4660 state lint · L4662-4729 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -1417,6 +1417,9 @@ def lint(k, g=None, org_terms=None):
         if f.startswith('workflows/') and f.endswith('.js'):
             for ln, t in wf_dead_paths(k.texts.get(f, ''), lambda p: p in k.fileset or p in k.all):
                 bad('REF-DANGLING', f'{f}:{ln}', f'{t}: no such kit file')
+    for f in k.files if 'AGENTS.md' in k.texts else []:   # AGENTS.md "<part>" pointers: code and docs quote its parts
+        for ln, part in [] if f.startswith('kitlib/tests/') else agents_ref_misses(k.texts['AGENTS.md'], k.texts.get(f, '')):   # test fixtures quote missing parts
+            bad('REF-DANGLING', f'{f}:{ln}', f'AGENTS.md "{part}": no such heading or bold label there')
     # ---- reach from CLAUDE.md
     for f, n in sorted(g['nodes'].items()):
         if (n['kind'] in ('history', 'other', 'config') and n['local']) or (osp.basename(f).startswith('.') and not f.startswith('.githooks/')):
@@ -3145,6 +3148,13 @@ def poll_write_hits(text):
         if hit and any(getattr(c.func, 'attr', '') == 'sleep' for c in calls) and not re.search(r'write-ok:\s*\S', ls[node.lineno - 1]):
             out.append((node.lineno, '/'.join(hit)))
     return out
+
+
+def agents_ref_misses(agents, text):
+    """[(line, part)] of `AGENTS.md "<part>"` pointers in text whose part starts no heading (up to ` (` / `:`) or bold label of agents."""
+    parts = [re.split(r'\s*[(:]', h)[0] for h in re.findall(r'(?m)^#+\s+(.+)$', agents)] + re.findall(r'\*\*([^*:]+?):?\*\*', agents)
+    return [(text.count('\n', 0, m.start()) + 1, m.group(1)) for m in re.finditer(r'AGENTS\.md`?\s+\\?"([A-Z][^"\\\n]{1,59})\\?"', text)
+            if not any(p.startswith(m.group(1)) for p in parts)]
 
 
 def wf_dead_paths(src, exists):
