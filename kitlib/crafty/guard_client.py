@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-723 context · L726-823 idle
+Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-734 context · L737-834 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -621,7 +621,7 @@ def glob_rule(ti, cwd=''):
 
 GLOB_MAX_HITS = 60   # the Glob tool lists up to 100 paths: 60 long runtime paths are ~5k tokens (usage -Context 12-18..12-21)
 GLOB_INDEX_SEC = 600   # the runtime name index: one ~1.4 s walk per 10 min serves every Glob (review 12-21: a walk per Glob, load-dependent).
-# Its gap: files added 4+ levels deep within 10 min, seen only by a Glob from inside that folder (3+ deep walks live).
+# Its gap: files added 5+ levels deep within 10 min (a folder 3+ deep walks live; _index_stale reads 3 levels).
 
 
 def _fold(p):
@@ -634,11 +634,22 @@ def _brace_alts(s):
 
 
 def _index_stale(rt, rel):
-    """A folder on the Glob's path (the tree, its first 2 levels) changed after the index was written: new run folders it has not seen."""
+    """A folder on the Glob's path, or below it to 3 levels deep in the tree, changed after the index was written: files it has not seen."""
     try:
         t = osp.getmtime(osp.join(rt, 'cache', 'glob-index.json')) + 1   # +1: its own write in cache/
         parts = [p for p in rel.split('/') if p]
-        return any(osp.getmtime(osp.join(rt, *parts[:i])) > t for i in range(len(parts) + 1))
+        if any(osp.getmtime(osp.join(rt, *parts[:i])) > t for i in range(len(parts) + 1)):
+            return True
+        todo = [(osp.join(rt, *parts), len(parts))]   # the folders below it, to 3 deep in the tree (the index keys): new files there
+        while todo:
+            d, depth = todo.pop()
+            with os.scandir(d) as it:
+                for e in it:
+                    if depth < 3 and e.is_dir(follow_symlinks=False):
+                        if e.stat().st_mtime > t:
+                            return True
+                        todo.append((e.path, depth + 1))
+        return False
     except OSError:
         return False   # no index yet: _runtime_index builds it
 

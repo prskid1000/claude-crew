@@ -146,12 +146,14 @@ def test_nameless_runtime_glob_denied(tmp_path, monkeypatch):   # usage -Context
             guard_client.glob_rule(ti, str(tmp_path))
     assert guard_client.glob_rule({'pattern': '**/mr-1.json', 'path': rt}, str(tmp_path)) is None
     assert guard_client.glob_rule({'pattern': '*.json', 'path': f'{rt}/work/agents/a1'}, str(tmp_path)) is None   # 20 files
-    time.sleep(1.1)   # a run folder made after the index: its path changed, so the index is rebuilt
-    (tmp_path / 'rt' / 'work' / 'new-run').mkdir()
-    for n in range(guard_client.GLOB_MAX_HITS):
-        (tmp_path / 'rt' / 'work' / 'new-run' / f'q{n}.json').write_text('{}')
-    with pytest.raises(Denied, match=r'matches 60\+'):
-        guard_client.glob_rule({'pattern': '*.json', 'path': f'{rt}/work/new-run'}, str(tmp_path))
+    idx_file, old = tmp_path / 'rt' / 'cache' / 'glob-index.json', time.time() - 5   # files made after the index: on or below the Glob's path
+    for new, name, ti in (('work/new-run', 'q', {'pattern': '*.json', 'path': f'{rt}/work/new-run'}), ('work/agents/a2', 'z', {'pattern': '**/z*.json', 'path': rt})):
+        os.utime(idx_file, (old, old))
+        (tmp_path / 'rt' / new).mkdir(exist_ok=True)
+        for n in range(guard_client.GLOB_MAX_HITS):
+            (tmp_path / 'rt' / new / f'{name}{n}.json').write_text('{}')
+        with pytest.raises(Denied, match=r'matches 60\+'):
+            guard_client.glob_rule(ti, str(tmp_path))
     monkeypatch.setattr(guard_client, '_runtime_hits', lambda *a: None)   # a walk out of time with a 60+ bound: refused; a small bound: no walk
     with pytest.raises(Denied, match=r'up to 60\+'):
         guard_client.glob_rule({'pattern': '*/mr-*.json', 'path': f'{rt}/work/agents'}, str(tmp_path))
