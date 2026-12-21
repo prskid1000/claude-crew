@@ -911,3 +911,22 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
     assert json.loads(lb.reply_of(str(tmp_path / 'so.json'))) == {'ok': True}
     open(mine, 'w').write('{torn')   # an unreadable file: the rows this run knows are written back, never a one-row file
     assert sorted(lb.locked_update(mine, 't4', {}, {'t3': {}})) == ['t3', 't4'] and not osp.exists(mine + '.lock')
+    # -Shape production: the crew agent with its tools (refused by the deny-tool hook), the step's own schema, stored apart; a replay row never counts as done
+    set_json(str(tmp_path / 'local-bench' / 's' / 'tasks' / 't1' / 'meta.json'), {'promptSha': 'p', 'role': 'checky:close'})
+    set_json(str(tmp_path / 'local-bench' / 's' / 'tasks' / 't1' / 'cloud.json'), {'ok': True, 'items': [{'id': 'a'}]})
+    argvs.clear()
+    assert lb.cmd_run(argparse.Namespace(set='s', model='m~s2', ids=['t1'], roles=None, force=False, agent='x', timeoutsec=5, shape='production', cloud='')) == 0
+    av, prow = argvs[0], get_json(str(tmp_path / 'local-bench' / 's' / 'm_production_s2' / 'results.json'))['t1']
+    assert '--tools=' not in av and av[av.index('-AgentType') + 1] == 'checky' and av[av.index('--permission-mode') + 1] == 'dontAsk' and 'deny-tool' in open(av[av.index('--settings') + 1]).read()
+    assert prow['shape'] == 'production' and prow['schemaSrc'] == 'derived' and get_json(av[av.index('-SchemaFile') + 1])['properties']['items']['items']['required'] == ['id']
+    # score: a client exit (11-13) fails the answer, a launcher refusal is infra; a count that differs fails the decision
+    set_json(str(tmp_path / 'local-bench' / 's' / 'c' / 'results.json'), {'t1': {'rc': '11', 'sec': 1, 'promptSha': 'p'}, 't2': {'rc': '1', 'sec': 1, 'promptSha': 'p'}})
+    lb.cmd_score(argparse.Namespace(set='s', model='c', judge='off', ids=[], roles=[]))
+    sc = get_json(str(tmp_path / 'local-bench' / 's' / 'c' / 'score.json'))
+    assert sc['t1']['clientErr'] and not sc['t1']['accepted'] and not lb.is_infra(sc['t1']) and lb.is_infra(sc['t2'])
+    assert not lb.compare({'failed': 0, 'k': 'x'}, {'failed': 3, 'k': 'x'})[0]
+    # merge: the shards' rows (newest at per id) into the model, then scored
+    for n, at in ((1, '2026-12-01'), (2, '2026-12-02')):
+        set_json(str(tmp_path / 'local-bench' / 's' / f'q_s{n}' / 'results.json'), {'t2': {'rc': '0', 'sec': n, 'at': at, 'promptSha': 'p'}})
+    assert lb.cmd_merge(argparse.Namespace(set='s', model='q', judge='off', ids=[], roles=[])) == 0
+    assert get_json(str(tmp_path / 'local-bench' / 's' / 'q' / 'results.json'))['t2']['sec'] == 2

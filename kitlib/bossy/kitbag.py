@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-124 state · L125-304 the one name normaliser (owner 2026-11-25) · L306-421 kitlog ·
-  L423-1125 load · L1127-1708 lint · L1710-2049 lint command · L2051-2181 audit · L2183-2244 registry · L2246-2303 runOn ·
-  L2305-2391 tools · L2393-3161 parity · L3163-3422 arch lint · L3424-3566 prose · L3568-3765 code · L3767-4007 sections ·
-  L4009-4072 budget · L4074-4357 migrate · L4359-4501 plugins · L4503-4702 state lint · L4704-4771 main"""
+  L423-1125 load · L1127-1708 lint · L1710-2049 lint command · L2051-2181 audit · L2183-2214 registry · L2216-2273 runOn ·
+  L2275-2361 tools · L2363-3131 parity · L3133-3392 arch lint · L3394-3536 prose · L3538-3735 code · L3737-3977 sections ·
+  L3979-4042 budget · L4044-4327 migrate · L4329-4471 plugins · L4473-4672 state lint · L4674-4741 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -2201,37 +2201,7 @@ SCHEMAS = {
          'tools': {'type': 'string', 'minLength': 3}, 'usedIn': {'type': 'array', 'items': {'type': 'string'}},
          'cant': {'type': 'string', 'minLength': 3}, 'character': {'type': 'object'}}},
 }
-TYPES = {'object': dict, 'array': list, 'string': str, 'boolean': bool, 'number': (int, float), 'integer': int}
-
-def schema_errors(obj, sch, where='$'):
-    """Problems of obj against a JSON Schema subset (the formats the kit uses)."""
-    out = []
-    t = sch.get('type')
-    if t and not isinstance(obj, TYPES[t]):
-        return [f'{where}: expected {t}, got {type(obj).__name__}']
-    if t == 'object':
-        for r in sch.get('required', []):
-            if r not in obj:
-                out.append(f'{where}: missing field "{r}"')
-        props = sch.get('properties', {})
-        for key, v in obj.items():
-            if key in props:
-                out += schema_errors(v, props[key], f'{where}.{key}')
-            elif sch.get('additionalProperties') is False:
-                out.append(f'{where}: unknown field "{key}"')
-    if t == 'array' and 'items' in sch:
-        for i, v in enumerate(obj):
-            out += schema_errors(v, sch['items'], f'{where}[{i}]')
-    if t == 'string':
-        if 'enum' in sch and obj not in sch['enum']:
-            out.append(f'{where}: "{obj}" not one of {sch["enum"]}')
-        if 'pattern' in sch and not re.search(sch['pattern'], obj, re.S):
-            out.append(f'{where}: does not match {sch["pattern"]}')
-        if len(obj) < sch.get('minLength', 0):
-            out.append(f'{where}: shorter than {sch["minLength"]}')
-        if 'maxLength' in sch and len(obj) > sch['maxLength']:
-            out.append(f'{where}: {len(obj)} chars (max {sch["maxLength"]})')
-    return out
+from _kit.jsonio import schema_errors   # noqa: E402,F401  (one validator: lint formats, local step replies, the bench)
 
 PARITY_JSON = 'kitlib/crafty/parity.json'   # the adapter families (manifest 'adapters')
 

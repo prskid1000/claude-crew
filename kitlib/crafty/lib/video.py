@@ -1,7 +1,7 @@
 """pokey evidence: the video flow passthrough to kitlib/pokey/video.py plus the local STT server lease (port of crafty/lib/video.py).
 Usage: pokey evidence <verb> [args] -> python video.py <verb> [args] · evidence stt <key> [-WaitMinutes 30] [-Agent a] [-Refresh] (JSON)
 Exit codes: 0 ok · 1 problem (video.py's) · 2 usage.
-Sections: L17-161 lease · L164-197 stt · L200-220 verb
+Sections: L17-162 lease · L165-198 stt · L201-221 verb
 """
 import contextlib, json, math, os, os.path as osp, subprocess, sys, time
 
@@ -135,7 +135,8 @@ def supervise_guard_local_ai(auto_fix=False):
     return out
 
 
-_FALL_KINDS = (('no answer in', 'too slow'), ('no JSON answer', 'broken reply'), ('no local model server', 'server down'), (': RAM ', 'RAM short'), ('QUEUED', 'seat wait'),
+_FALL_KINDS = (('no answer in', 'too slow'), ('no JSON answer', 'broken reply'), ('schema invalid', 'broken reply'), ('token limit', 'token limit'),
+               ('job copy', 'job copy'), ('job file', 'job copy'), ('too long for', 'context'), ('no local model server', 'server down'), (': RAM ', 'RAM short'), ('QUEUED', 'seat wait'),
                ('OVERFLOW', 'seats full'), ('is not served', 'model not served'), ('forbidden', 'config'), ('not found', 'config'), ('is cloud', 'config'), ('without -SchemaFile', 'config'))
 
 

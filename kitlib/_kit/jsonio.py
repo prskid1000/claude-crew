@@ -1,5 +1,5 @@
 """JSON + state io (locked state read/write, atomic writes, and task index updates).
-Sections: L9-93 io · L96-140 state · L143-229 tracking
+Sections: L9-135 io · L138-182 state · L185-271 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, sys, time
 import os.path as osp
@@ -88,6 +88,48 @@ def write_atomic(path, text, volatile=None):
                 os.remove(tmp)
                 raise
             time.sleep(0.05)
+
+
+_TYPES = {'object': dict, 'array': list, 'string': str, 'boolean': bool, 'number': (int, float), 'integer': int, 'null': type(None)}
+
+
+def schema_errors(obj, sch, where='$'):
+    """Problems of obj against a JSON Schema subset (kit formats, workflow step schemas): type (or a list of types; a bool is no
+    number), enum, const, anyOf / oneOf, required, properties, additionalProperties false, items, min / max items, length, pattern."""
+    import re
+    if not isinstance(sch, dict):
+        return []
+    ts = sch.get('type')
+    ts = ts if isinstance(ts, list) else [ts] if ts else []
+    if ts and not any(t in _TYPES and isinstance(obj, _TYPES[t]) and not (t in ('number', 'integer') and isinstance(obj, bool)) for t in ts):
+        return [f'{where}: expected {"|".join(map(str, ts))}, got {type(obj).__name__}']
+    out = [f'{where}: {json.dumps(obj, ensure_ascii=False)[:60]} not one of {sch["enum"]}'] if 'enum' in sch and obj not in sch['enum'] else []
+    if 'const' in sch and obj != sch['const']:
+        out.append(f'{where}: not {sch["const"]!r}')
+    for k in ('anyOf', 'oneOf'):
+        if isinstance(sch.get(k), list) and sch[k] and all(schema_errors(obj, s, where) for s in sch[k]):
+            out.append(f'{where}: matches none of {k}')
+    if isinstance(obj, dict):
+        out += [f'{where}: missing field "{r}"' for r in sch.get('required', []) if r not in obj]
+        props = sch.get('properties') or {}
+        for key, v in obj.items():
+            if key in props:
+                out += schema_errors(v, props[key], f'{where}.{key}')
+            elif sch.get('additionalProperties') is False:
+                out.append(f'{where}: unknown field "{key}"')
+    if isinstance(obj, list):
+        for i, v in enumerate(obj if isinstance(sch.get('items'), dict) else []):
+            out += schema_errors(v, sch['items'], f'{where}[{i}]')
+        if len(obj) < sch.get('minItems', 0) or len(obj) > sch.get('maxItems', len(obj)):
+            out.append(f'{where}: {len(obj)} items (min {sch.get("minItems", 0)}, max {sch.get("maxItems", "-")})')
+    if isinstance(obj, str):
+        if 'pattern' in sch and not re.search(sch['pattern'], obj, re.S):
+            out.append(f'{where}: does not match {sch["pattern"]}')
+        if len(obj) < sch.get('minLength', 0):
+            out.append(f'{where}: shorter than {sch["minLength"]}')
+        if 'maxLength' in sch and len(obj) > sch['maxLength']:
+            out.append(f'{where}: {len(obj)} chars (max {sch["maxLength"]})')
+    return out
 
 
 from .locks import _lock_byte, lock_held, locked   # noqa: F401  (moved to locks.py; old names kept)

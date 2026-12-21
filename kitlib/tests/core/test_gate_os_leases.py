@@ -312,13 +312,14 @@ def test_local_run_falls_back_to_the_cloud_on_every_failure(kit_env, tmp_path, m
     from crafty.lib import local_model as lm, video
     logged, real_state = [], video.local_ai_state
     monkeypatch.setattr(lm, 'resolve_run_on', lambda u: {'unit': u, 'on': 'local', 'why': 'models.runOn', 'mode': 'mixed'})
-    monkeypatch.setattr(lm, 'add_run_on_fallback', lambda u, w: logged.append(w))
-    jf = str(tmp_path / 'job.json')
-    with open(jf, 'w', encoding='utf-8') as h:
-        h.write(json.dumps({'unit': 'steppy:ci', 'agentType': 'steppy', 'prompt': 'STEP: x', 'schema': {'type': 'object', 'required': ['ok', 'output']}}))
+    monkeypatch.setattr(lm, 'add_run_on_fallback', lambda u, w, kind='fallback', **k: kind == 'fallback' and logged.append(w))
+    jf, job = str(tmp_path / 'job.json'), {'unit': 'steppy:ci', 'agentType': 'steppy', 'prompt': 'STEP: x', 'schema': {'type': 'object', 'properties': {'ok': {'type': 'boolean'}}, 'required': ['ok', 'output']}}
 
-    def run(res, dl=0):
-        monkeypatch.setattr(lm, 'kit_cmd', lambda *a, **k: seen.update(a=a) or res)
+    def run(res, dl=0, jb=None):   # the job's files go with each run: written again
+        with open(jf, 'w', encoding='utf-8') as h:
+            h.write(json.dumps(job if jb is None else jb))
+        seen['n'] = 0
+        monkeypatch.setattr(lm, 'kit_cmd', lambda *a, **k: seen.update(a=a, n=seen['n'] + 1) or res)
         try:
             return lm._run_job(jf, '', dl, 'a1')
         except cli.Stop as e:
@@ -328,14 +329,26 @@ def test_local_run_falls_back_to_the_cloud_on_every_failure(kit_env, tmp_path, m
     assert down[0] == 3 and down[1].startswith('FALLBACK cloud: steppy:ci launcher exit 1')
     assert run(ExeResult(3, 'OVERFLOW cloud: local model seats full (1/1: b) -> run this step on the cloud', ''))[1].startswith('FALLBACK cloud: ')
     assert run(ExeResult(124, '', '', True))[1].startswith('FALLBACK cloud (started): steppy:ci no answer in 540 s')
-    half = run(ExeResult(0, json.dumps({'result': '{"ok": true}'}), ''))
-    assert half[0] == 3 and "with ['output']" in half[1] and half[1].startswith('FALLBACK cloud (started)')
+    half = run(ExeResult(0, json.dumps({'result': '{"ok": "true", "output": "x"}'}), ''))   # every schema rule, not only the required keys
+    assert half[0] == 3 and 'schema invalid: $.ok: expected boolean' in half[1] and half[1].startswith('FALLBACK cloud (started)')
     assert 'no JSON answer (sorry)' in run(ExeResult(0, json.dumps({'result': 'sorry'}), ''))[1]
-    assert json.loads(run(ExeResult(0, json.dumps({'structured_output': {'ok': True, 'output': 'done'}}), ''))) == {'ok': True, 'output': 'done'}
+    rep = run(ExeResult(0, json.dumps({'structured_output': {'ok': True, 'output': 'done'}}), ''))
+    assert rep.split(' ', 2)[:2] == ['REPLY', lm.paths.fnv(rep.split(' ', 2)[2])] and json.loads(rep.split(' ', 2)[2]) == {'ok': True, 'output': 'done'} and not osp.exists(jf)
     run(ExeResult(3, 'QUEUED: seats full after 1 min -> rerun', ''), 360)
     a = list(seen['a'])
-    assert float(a[a.index('-WaitMinutes') + 1]) == 1.0 and '-SchemaFile' in a   # (360 - 300) / 60: the answer keeps 5 min
+    assert float(a[a.index('-WaitMinutes') + 1]) == 1.0 and '-SchemaFile' in a and '-DeadlineSec' in a   # (360 - 300) / 60: the answer keeps 5 min
     assert len(logged) == 6 and logged[-1].startswith('launcher exit 3: QUEUED')
+    cut = run(ExeResult(0, json.dumps({'result': '', 'stop_reason': 'max_tokens', 'num_turns': 4}), ''))   # out of tokens: a failed answer, the cloud redoes it
+    assert cut[1].startswith('FALLBACK cloud (started): steppy:ci token limit')
+    blip = run(ExeResult(11, json.dumps({'is_error': True, 'num_turns': 1, 'result': 'API Error: 400 bad'}), ''))   # refused before any tool: once more, then not started
+    assert seen['n'] == 2 and blip[1].startswith('FALLBACK cloud: steppy:ci client exit 11')
+    monkeypatch.setenv('KIT_SMOKE_NONCE', '')
+    monkeypatch.setattr(lm, 'kit_cmd', lambda *a, **k: ExeResult(0, json.dumps({'structured_output': {'ok': True, 'output': os.environ['KIT_SMOKE_NONCE']}}), ''))
+    assert lm._smoke('a1').startswith('SMOKE ok')   # the shell value came back: Bash ran in a step with a schema
+    monkeypatch.setattr(lm, 'kit_cmd', lambda *a, **k: ExeResult(0, json.dumps({'structured_output': {'ok': True, 'output': 'guess'}}), ''))
+    with pytest.raises(cli.Stop, match='SMOKE failed: the answer lacks the shell value'):
+        lm._smoke('a1')
+    del logged[6:]
     monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': w} for w in logged])
     fl = video.local_fallback_flag()
     assert len(fl) == 1 and fl[0]['level'] == 'WATCH' and '6 runOn step(s)' in fl[0]['what'] and 'Kinds: broken reply, seat wait, seats full, server down, too slow.' in fl[0]['action']
@@ -349,9 +362,8 @@ def test_local_run_falls_back_to_the_cloud_on_every_failure(kit_env, tmp_path, m
     monkeypatch.setattr(video, 'local_ai_state', lambda n: {'leases': [], 'waiting': []})
     monkeypatch.setattr(video, 'local_ai_file', lambda n: str(tmp_path / f'{n}.json'))
     assert [x['level'] for x in video.supervise_guard_local_ai() if isinstance(x, dict)] == ['WATCH']   # once a sweep
-    with open(jf, 'w', encoding='utf-8') as h:   # no schema: never free-text local, and no fallback logged
-        h.write(json.dumps({'unit': 'steppy:ci', 'agentType': 'steppy', 'prompt': 'STEP: x'}))
-    assert run(None)[1].startswith('FALLBACK cloud: steppy:ci has no schema') and len(logged) == 6
+    # no schema: never free-text local, and no fallback logged
+    assert run(None, jb={'unit': 'steppy:ci', 'agentType': 'steppy', 'prompt': 'STEP: x'})[1].startswith('FALLBACK cloud: steppy:ci has no schema') and len(logged) == 6
     pf = str(tmp_path / 'p.md')
     open(pf, 'w').write('x')
     monkeypatch.setattr(lm, 'resolve_local_model_exe', lambda c, cfg: 'claude.exe')
@@ -373,7 +385,7 @@ def test_local_run_falls_back_to_the_cloud_on_every_failure(kit_env, tmp_path, m
         st('', '', 4)
     monkeypatch.setattr(lm, 'model_mode', lambda: 'local')
     monkeypatch.setattr(lm, 'remove_local_ai', lambda n: None)
-    monkeypatch.setattr(lm.subprocess, 'run', lambda *a, **k: type('R', (), {'returncode': 0})())
+    monkeypatch.setattr(lm.subprocess, 'Popen', lambda *a, **k: type('P', (), {'returncode': 0, 'pid': 1, 'communicate': lambda s, i=None, timeout=None: ('', '')})())
     assert st('', '', 1) == 0 and waits == [0.5, 1] and learned == ['models.local.queueMinutes']   # a capped wait that got a seat is learned
     monkeypatch.setattr(lm, 'use_local_ai', lambda *a, **k: True)
     assert st('', '', 0) == 0 and learned == ['models.local.queueMinutes']   # -WaitMinutes 0 (bench) is never learned
@@ -387,11 +399,9 @@ def test_local_run_falls_back_to_the_cloud_on_every_failure(kit_env, tmp_path, m
     video.remove_local_ai('local-model')
     pc, cf = osp.join(lm.paths.kit_path('cache'), 'local-probe.json'), lm.local_model_config()   # a real request's server failure marks the probe down
     monkeypatch.setattr(lm, '_get', lambda *a: (_ for _ in ()).throw(AssertionError('probed')))
-    with open(jf, 'w', encoding='utf-8') as h:
-        h.write(json.dumps({'unit': 'steppy:ci', 'agentType': 'steppy', 'prompt': 'STEP: x', 'schema': {'type': 'object'}}))
     for res in (ExeResult(124, '', '', True), ExeResult(11, '', 'connect ECONNREFUSED 127.0.0.1:1235')):
         os.path.exists(pc) and os.remove(pc)
-        run(res)
+        run(res, jb={'unit': 'steppy:ci', 'agentType': 'steppy', 'prompt': 'STEP: x', 'schema': {'type': 'object'}})
         assert lm.probe(cf, '')['up'] is False   # read from the cache: no probe
     sf = lambda r: lm.server_failed(json.dumps({'is_error': True, 'api_error_status': None, 'result': r}), '')   # captured result-line shapes
     assert not sf('the connect() pool leaks') and not sf('API Error: 400 {"type":"error","error":{"status":400}}')
@@ -423,3 +433,19 @@ def test_local_probe_is_one_per_window_for_every_caller(kit_env, monkeypatch):
     assert not lm.local_model_served(cfg, '', force=True)['up'] and len(gets) == 4   # status: fresh
     c = lm.probe(cfg, '')
     assert c['downs'] == 2 and c['until'] - time.time() > lm.params.num('models.local.probeDownSec') * 1.5 and len(gets) == 4
+    # one request's context: a slot's share (conversation_ctx, else the window over total_slots)
+    monkeypatch.setattr(lm, 'probe', lambda *a, **k: {'active': {'active_model': 'm', 'ctx_size': 1000000, 'conversation_ctx': 125000}})
+    assert lm.local_model_ctx(cfg, '', 'm') == 125000
+    monkeypatch.setattr(lm, 'probe', lambda *a, **k: {'props': {'n_ctx': 800, 'total_slots': 8}})
+    assert lm.local_model_ctx(cfg, '', 'm') == 100
+    # the child env: a User-Agent naming the kit merged with other header lines, the config's mode kept, background calls pinned
+    monkeypatch.setenv('ANTHROPIC_CUSTOM_HEADERS', 'User-Agent: me')
+    ev = lm.local_model_env('claude', {**cfg, 'env': {'ANTHROPIC_CUSTOM_HEADERS': 'X-A: 1'}}, '', 'm')
+    assert ev['ANTHROPIC_CUSTOM_HEADERS'].split('\n') == ['User-Agent: me kit-local', 'X-A: 1'] and 'KIT_MODEL_MODE' not in ev and ev['ANTHROPIC_SMALL_FAST_MODEL'] == 'm'
+    assert 'Agent' not in json.loads(lm.local_model_agent_json('checky', ('Agent',)))['checky']['tools']   # a subagent would hold no seat
+    # runOn local takes effect only on production-shape evidence
+    ro = {'a:x': 'local', 'a:y': {'on': 'local', 'evidence': {'s': {'shape': 'replay', 'qualifies': True, 'n': 50}}},
+          'a:z': {'on': 'local', 'evidence': {'s': {'shape': 'production', 'qualifies': True, 'n': 12}}}}
+    monkeypatch.setattr(lm, 'setting', lambda k, d=None: {'models.runOn': ro, 'models.mode': 'mixed'}.get(k, d))
+    monkeypatch.delenv('KIT_MODEL_MODE', raising=False)
+    assert [lm.resolve_run_on(u)['on'] for u in ro] == ['cloud', 'cloud', 'local'] and 'no production-shape' in lm.resolve_run_on('a:x')['why']

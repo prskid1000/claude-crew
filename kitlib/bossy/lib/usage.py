@@ -7,8 +7,8 @@ Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usag
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
 Sections: L23-138 helpers · L141-428 usage · L431-671 runs · L674-1094 pass · L1097-1397 page · L1400-2045 context ·
-  L2048-2278 context flags · L2281-2431 waste · L2434-2590 split · L2593-2793 budget · L2796-2899 handoffs · L2902-2945 limits ·
-  L2948-3068 workflow config · L3071-3081 dead runs · L3084-3209 reset
+  L2048-2278 context flags · L2281-2431 waste · L2434-2590 split · L2593-2795 budget · L2798-2901 handoffs · L2904-2947 limits ·
+  L2950-3070 workflow config · L3073-3083 dead runs · L3086-3211 reset
 """
 import contextlib, datetime, glob, hashlib, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -2653,10 +2653,12 @@ def instr_cap(window):
 
 
 def local_base():
-    """True when this session's API base URL is a local model proxy (budget.localBaseUrls: telecode), whatever ANTHROPIC_MODEL says."""
+    """True when this session's API base URL is a local model proxy (models.local.baseUrl's host:port, plus budget.localBaseUrls:
+    other proxies), whatever ANTHROPIC_MODEL says."""
     u = str(os.environ.get('ANTHROPIC_BASE_URL') or '').lower()
     ex = (_example().get('budget') or {}).get('localBaseUrls')
-    return bool(u) and any(str(p).lower() in u for p in _l(config.setting('budget.localBaseUrls', ex)) if p)
+    own = re.sub(r'^\w+://|/.*$', '', str(config.setting('models.local.baseUrl', '') or '').lower())
+    return bool(u) and any(str(p).lower() in u for p in [own] + _l(config.setting('budget.localBaseUrls', ex)) if p)
 
 
 def tool(model=''):

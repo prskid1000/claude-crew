@@ -1,5 +1,5 @@
 {
- "_readme": "Per tunable: '<how> [field=value ...]': fields and defaults _kit/params.py spec, src words kitbag_settings.py LEARN_SRC, allowed values lint PARAM-REG / PARAM-NORULE, rules configuration.md params. Read: params.param(<key>), no call-site default. _literals: code literals per file (PARAM-LITERAL; `param-ok: <why>` exempts one). _renamed: old key -> new (kitbag.py migrate).",
+ "_readme": "Per tunable: '<how> [field=value ...]': fields: _kit/params.py spec; src: kitbag_settings.py LEARN_SRC; values: lint PARAM-REG, PARAM-NORULE; rules: configuration.md params. Read: params.param(<key>), no call default. _literals: literals per file (PARAM-LITERAL; `param-ok: <why>` exempts). _renamed: old -> new key.",
  "_renamed": { "process.gates": "steps.policy.gates", "tracker.bugPrefix": "tracker.kindPrefixes.bug", "board.transcriptRetryMinutes": "supervise.transcriptRetryMinutes", "pool.waitFreshMinutes": "supervise.waitFreshMinutes", "phone.waitFreshMinutes": "supervise.waitFreshMinutes",
   "decide.topicSimilarity": "similarity.wordOverlap.topic", "decide.sameChoice": "similarity.wordOverlap.sameChoice", "decide.ruleMatch": "similarity.wordOverlap.ruleMatch",
   "outcomes.causeSimilarity": "similarity.wordOverlap.cause", "tidy.groupSimilarity": "similarity.wordOverlap.group", "tidy.regressionSimilarity": "similarity.wordOverlap.regression",
@@ -198,6 +198,7 @@
   "pool.fetchFreshMinutes": "config tier=behaviour fixed=onesided default=10 unit=min",
   "media.stt.ramGB": "peak k=1.15 tier=structural src=peak default=2 unit=GB",
   "media.stt.longWaitMinutes": "quantile tier=timing src=elapsed default=30 unit=min",
+  "models.local.answerSec": "quantile tier=timing src=elapsed default=1800 unit=s",
   "models.local.maxConcurrent": "peak k=1.15 tier=structural src=count default=2 cap=8 unit=count",
   "models.local.needGB": "config tier=behaviour fixed=safety default=2 unit=GB",
   "models.local.probeDownSec": "config tier=behaviour default=60 unit=s",

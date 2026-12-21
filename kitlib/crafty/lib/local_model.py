@@ -1,7 +1,7 @@
 """crafty local: Claude Code, Claude Desktop or VS Code on a local model server (models.local), one seat per client (port of lib/local_model.py).
-Usage: crafty local <claude|desktop|code> [-Model id] [-Print] [-Json] [-Unsafe] [-WaitMinutes m] [-- <client args>] · claude -PromptFile f [-SchemaFile f] [-AgentType t] · status [-Json] · resolve -Unit u [-Json] · run -JobFile f [-Fnv h] [-DeadlineSec 540] · bench <sub> ...
-Exit codes: 0 ok · 1 refused (forbidden model, RAM, server down, model not served, client missing) · 2 usage · 3 no seat, run: fall back to the cloud · 4 run: MISMATCH · else the client's (its 1-3 as 11-13).
-Sections: L22-270 config · L273-408 checks · L411-664 verb
+Usage: crafty local <claude|desktop|code> [-Model id] [-Print] [-Json] [-Unsafe] [-WaitMinutes m] [-- <client args>] · claude -PromptFile f [-SchemaFile f] [-AgentType t] [-DeadlineSec s] · status [-Json] · resolve -Unit u [-Json] · run -JobFile f [-Fnv h] [-DeadlineSec 540] · smoke · bench <sub> ...
+Exit codes: 0 ok · 1 refused (forbidden model, RAM, server down, model not served, prompt over the context, client missing), smoke failed · 2 usage · 3 no seat, run: fall back to the cloud · 4 run: MISMATCH · 124 no answer in time (client ended) · else the client's (its 1-3 as 11-13).
+Sections: L22-306 config · L309-445 checks · L448-794 verb
 """
 import contextlib, datetime as dt, fnmatch, json, os, os.path as osp, re, shutil, subprocess, sys, time, urllib.request
 from typing import Literal
@@ -9,9 +9,9 @@ from typing import Literal
 from _kit import cli, clock, gate, os_, params, paths
 from _kit.config import setting
 from _kit.fmt import num_text as _n
-from _kit.jsonio import read_json, write_atomic
+from _kit.jsonio import read_json, schema_errors, write_atomic
 from _kit.locks import locked
-from _kit.proc import kit_cmd, pid_start, run_exe, spawn_hidden
+from _kit.proc import kill_tree, kit_cmd, pid_start, run_exe, spawn_hidden
 from crafty.lib.process_gates import keep_free_gb
 from crafty.lib.video import local_ai_state, remove_local_ai, update_local_ai, use_local_ai
 
@@ -26,15 +26,26 @@ def model_mode():
     return mm if mm in ('cloud', 'local', 'mixed') else 'cloud'
 
 
-def run_on_map():
-    """Return normalized models.runOn map per run unit -> 'local' or 'cloud' (default 'cloud')."""
+def run_on_evidence(v):
+    """A runOn entry's bench proof: production-shape evidence (local bench run -Shape production) that qualifies on
+    MIN_EVIDENCE+ tasks; replay-shape evidence never moves a unit to local."""
+    ev = (v.get('evidence') or {}) if isinstance(v, dict) else {}
+    return any(isinstance(e, dict) and e.get('shape') == 'production' and e.get('qualifies') and int(e.get('n') or 0) >= MIN_EVIDENCE for e in ev.values())
+
+
+MIN_EVIDENCE = 10   # param-ok: bench tasks a unit needs to go local (n=3 moved 14 units: 12-21 audit)
+
+
+def run_on_map(asked=False):
+    """Return normalized models.runOn map per run unit -> 'local' or 'cloud' (default 'cloud'); a unit set local runs local only
+    with production-shape evidence (run_on_evidence); asked: the setting as written."""
     ro = {}
     m = setting('models.runOn', None)
     for k, v in (m.items() if isinstance(m, dict) else []):
         if k.startswith('_'):
             continue
         rv = v if isinstance(v, str) else (v.get('on') if isinstance(v, dict) else None)
-        ro[k] = 'local' if str(rv or '').lower() == 'local' else 'cloud'
+        ro[k] = 'local' if str(rv or '').lower() == 'local' and (asked or run_on_evidence(v)) else 'cloud'
     return ro
 
 
@@ -43,6 +54,8 @@ def resolve_run_on(unit):
     mo, mp = model_mode(), run_on_map()
     if mo != 'mixed':
         on, why = mo, f'models.mode {mo}'
+    elif unit in mp and mp[unit] != run_on_map(asked=True).get(unit):
+        on, why = 'cloud', 'models.runOn local, no production-shape bench evidence (local bench run -Shape production; report -WriteRunonEvidence)'
     elif unit in mp:
         on, why = mp[unit], 'models.runOn'
     else:
@@ -62,26 +75,29 @@ def run_on_config():
             f'1. Write the line between the markers to {d}/{{name}}.json with the Write tool, byte for byte (one line of JSON; no markers, nothing added):\n'
             '<<<JOB\n{job}\nJOB>>>\n'
             f"2. Run in Bash (tool timeout 600000): python -X utf8 {lib}/crafty.py local run -JobFile '{d}/{{name}}.json' -Fnv {{fnv}}\n"
-            'Return ok=true when it exits 0 (else ok=false); output = its last output line, verbatim (MISMATCH: write the file again once, re-run).')
-    return {'units': units, 'step': step,
+            'Return ok=true when it exits 0 (else ok=false); output = its last output line (exit 0: the whole REPLY line), verbatim (MISMATCH: write the file again once, re-run).')
+    # maxJobChars: the STEP copies the job byte for byte (cloud output tokens ~ chars / 4): a longer step runs on the cloud, routing
+    return {'units': units, 'step': step, 'maxJobChars': local_model_config()['maxJobChars'],
             'redo': 'A local run of this step stopped part way: first find what is done (wt status, git log, the board, MR and tracker state), never apply a change twice; then finish it.'}
 
 
-def add_run_on_fallback(unit, why):
-    """Append a JSON line recording a runOn fallback event (capped at 2000 lines above 1 MB)."""
+def add_run_on_fallback(unit, why, kind='fallback', **extra):
+    """Append a JSON line recording a runOn fallback event (kind run: a local step's job size, for status; capped at 2000 lines above 1 MB)."""
     lf = paths.kit_path('local-fallbacks', create=True)
-    ln = json.dumps({'at': dt.datetime.now().strftime('%Y-%m-%dT%H:%M:%S'), 'unit': unit, 'why': re.sub(r'\s+', ' ', str(why).strip())}, ensure_ascii=False, separators=(',', ':'))
-    with open(lf, 'a', encoding='utf-8') as h:
-        h.write(ln + '\n')
-    if osp.getsize(lf) > 1024 * 1024:
-        with open(lf, encoding='utf-8-sig') as h:
-            keep = h.read().splitlines()[-2000:]
-        with open(lf, 'w', encoding='utf-8') as h:
-            h.write('\n'.join(keep) + '\n')
+    ln = json.dumps({'at': dt.datetime.now().strftime('%Y-%m-%dT%H:%M:%S'), 'unit': unit, 'why': re.sub(r'\s+', ' ', str(why).strip()), **({'kind': kind} if kind != 'fallback' else {}), **extra},
+                    ensure_ascii=False, separators=(',', ':'))
+    with locked(lf):   # parallel steps: no lost line, no truncate under an append
+        with open(lf, 'a', encoding='utf-8') as h:
+            h.write(ln + '\n')
+        if osp.getsize(lf) > 1024 * 1024:
+            with open(lf, encoding='utf-8-sig') as h:
+                keep = h.read().splitlines()[-2000:]
+            with open(lf, 'w', encoding='utf-8') as h:
+                h.write('\n'.join(keep) + '\n')
 
 
-def run_on_fallbacks(hours=24.0):
-    """Read fallback event log records from the trailing hours window."""
+def run_on_fallbacks(hours=24.0, kind='fallback'):
+    """Read fallback event log records (kind run: local steps that answered) from the trailing hours window."""
     lf = paths.kit_path('local-fallbacks')
     if not osp.exists(lf):
         return []
@@ -91,21 +107,24 @@ def run_on_fallbacks(hours=24.0):
             with contextlib.suppress(Exception):
                 o = json.loads(ln)
                 t = clock.parse(o.get('at'), naive=True)
-                if o and t and t >= since:
+                if o and t and t >= since and o.get('kind', 'fallback') == kind:
                     out.append(o)
     return out
 
 
 def run_on_counts():
-    """Summarize local vs cloud unit counts and recent fallbacks for status and dashboard Machine row, or None when unset."""
-    mp, mo = run_on_map(), model_mode()
+    """Summarize local vs cloud unit counts and recent fallbacks for status and dashboard Machine row, or None when unset;
+    asked: units set local; unproven: set local without production-shape evidence (run on the cloud)."""
+    mp, mo, asked = run_on_map(), model_mode(), run_on_map(asked=True)
     if not mp and mo != 'local':
         return None
     if not mp:
         return {'mode': mo, 'local': 'all', 'cloud': 0, 'fallbacks': len(run_on_fallbacks()), 'last': ''}
     nl = len(mp) if mo == 'local' else 0 if mo == 'cloud' else sum(1 for v in mp.values() if v == 'local')
     fb = run_on_fallbacks()
-    return {'mode': mo, 'local': nl, 'cloud': len(mp) - nl, 'fallbacks': len(fb), 'last': f"{fb[-1].get('unit')}: {fb[-1].get('why')}" if fb else None}
+    na = sum(1 for v in asked.values() if v == 'local')
+    return {'mode': mo, 'local': nl, 'cloud': len(mp) - nl, 'fallbacks': len(fb), 'last': f"{fb[-1].get('unit')}: {fb[-1].get('why')}" if fb else None,
+            'asked': na, 'unproven': sum(1 for u, v in asked.items() if v == 'local' and mp.get(u) != 'local')}
 
 
 def local_model_config():
@@ -115,11 +134,18 @@ def local_model_config():
     for k, v in ((lc or {}).get('commands') or {}).items() if isinstance(lc, dict) else []:
         cmds[k] = [x for x in (v if isinstance(v, list) else [v]) if x]
     lst = lambda v: [x for x in (v if isinstance(v, list) else [v]) if x]   # @(... | Where-Object { $_ })
-    return {'baseUrl': str(os.environ.get('KIT_LOCAL_BASE_URL') or setting('models.local.baseUrl', 'http://localhost:8080')).rstrip('/'),   # env: a smoke or test points it elsewhere
+    return {'baseUrl': str(os.environ.get('KIT_LOCAL_BASE_URL') or setting('models.local.baseUrl', '') or '').rstrip('/'),   # no default: an unset one never probes another service; env: a smoke or test points it elsewhere
             'token': str(setting('models.local.token', 'env:LOCAL_MODEL_TOKEN') or ''), 'defaultModel': str(setting('models.local.defaultModel', '') or ''),
             'forbidden': lst(setting('models.local.forbiddenModels', [])), 'commands': cmds, 'env': (lc or {}).get('env') if isinstance(lc, dict) else None,
             'retiredUse': lst(setting('models.local.use', [])), 'overflow': str(setting('models.local.overflow', 'cloud') or '').lower(),
-            'maxConcurrent': max(1, int(round(params.num('models.local.maxConcurrent')))), 'needGB': params.num('models.local.needGB')}
+            'maxConcurrent': max(1, int(round(params.num('models.local.maxConcurrent')))), 'needGB': params.num('models.local.needGB'),
+            'maxOutputTokens': int(setting('models.local.maxOutputTokens', 16384) or 16384), 'ctxTokens': int(setting('models.local.ctxTokens', 0) or 0),
+            'maxJobChars': int(setting('models.local.maxJobChars', 40000) or 40000)}
+
+
+# a local run's crew agent never gets these: a subagent would run on the model without a seat; a monitor outlives the step
+DROP_TOOLS = ('Agent', 'Monitor', 'TaskStop')
+OVERHEAD_TOKENS = 20000   # param-ok: the client's system prompt and tool definitions, counted before a start's context check
 
 
 def _user_env(name):
@@ -159,23 +185,31 @@ def local_secret_name(name):
 
 def local_model_env(client, cfg, token, model):
     """Build environment variable overrides for running Claude CLI against configured local model endpoint."""
-    ev = {'KIT_TOOL': 'local', 'KIT_MODEL_MODE': 'local'}   # kit budgets (lib/usage.py Get-KitTool) and mode see the session as local
+    # budgets see the session as local (lib/usage.py Get-KitTool); KIT_MODEL_MODE stays the config's: a workflow started inside keeps models.runOn
+    ev = {'KIT_TOOL': 'local'}
     ev['ANTHROPIC_BASE_URL'] = cfg['baseUrl']
     ev['ANTHROPIC_AUTH_TOKEN'] = token or 'local'   # the client needs a non-empty key; a server without auth ignores it
     # a local server: no prompt-cache markers, telemetry, betas, 1M window or tool search; slow tokens: long shell timeouts
     for dv in ('DISABLE_PROMPT_CACHING=1', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1', 'CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1', 'CLAUDE_CODE_ATTRIBUTION_HEADER=0',
-               'CLAUDE_CODE_MAX_OUTPUT_TOKENS=16384', 'ENABLE_TOOL_SEARCH=false', 'CLAUDE_CODE_DISABLE_1M_CONTEXT=1', 'BASH_DEFAULT_TIMEOUT_MS=1800000', 'BASH_MAX_TIMEOUT_MS=3600000'):
+               'ENABLE_TOOL_SEARCH=false', 'CLAUDE_CODE_DISABLE_1M_CONTEXT=1', 'BASH_DEFAULT_TIMEOUT_MS=1800000', 'BASH_MAX_TIMEOUT_MS=3600000'):
         k, v = dv.split('=', 1)
         ev[k] = v
-    if model:
-        ev['ANTHROPIC_MODEL'] = model
-    # every kit call says so (a proxy may keep a profile for it); a caller's own headers (bench env) win
-    ev['ANTHROPIC_CUSTOM_HEADERS'] = os.environ.get('ANTHROPIC_CUSTOM_HEADERS') or 'User-Agent: kit-local'
+    ev['CLAUDE_CODE_MAX_OUTPUT_TOKENS'] = str(cfg.get('maxOutputTokens') or 16384)
+    if model:   # background calls (titles, summaries) on the same model, never a cloud alias the server may relay
+        ev['ANTHROPIC_MODEL'] = ev['ANTHROPIC_SMALL_FAST_MODEL'] = ev['ANTHROPIC_DEFAULT_HAIKU_MODEL'] = model
+    hd = {}   # header lines by name: the caller's, then models.local.env's; a User-Agent always names the kit (a proxy's kit profile)
+    for src in (os.environ.get('ANTHROPIC_CUSTOM_HEADERS'), ((cfg.get('env') or {}) if isinstance(cfg.get('env'), dict) else {}).get('ANTHROPIC_CUSTOM_HEADERS')):
+        for ln in re.split(r'\r?\n', str(src or '')):
+            if ':' in ln:
+                hd[ln.split(':', 1)[0].strip().lower()] = ln.strip()
+    ua = hd.get('user-agent', 'User-Agent: kit-local')
+    hd['user-agent'] = ua if re.search(r'(?i)kit', ua.split(':', 1)[1]) else f'{ua} kit-local'
     for k, v in (cfg.get('env') or {}).items() if isinstance(cfg.get('env'), dict) else []:
         if v is None or str(v) == '':
             ev.pop(k, None)
-        else:
+        elif k != 'ANTHROPIC_CUSTOM_HEADERS':
             ev[k] = _ps_str(v)
+    ev['ANTHROPIC_CUSTOM_HEADERS'] = '\n'.join(hd.values())
     return ev
 
 
@@ -207,8 +241,9 @@ def format_token_ref(ref):
     return ref if re.match(r'^(env|secret):\w', ref or '', re.I) else '<a value, ignored: use env:<VAR> | secret:<name>>' if ref else ''
 
 
-def local_model_agent_json(agent_type):
-    """Serialize agent crew JSON inline when launching headless Claude so StructuredOutput and model settings stay intact."""
+def local_model_agent_json(agent_type, drop=()):
+    """Serialize agent crew JSON inline when launching headless Claude so StructuredOutput and model settings stay intact;
+    drop: tools a local run never gets (DROP_TOOLS)."""
     af = osp.join(paths.KIT_DIR, 'agents', f'{agent_type}.md')
     if not osp.isfile(af):
         return None
@@ -224,6 +259,7 @@ def local_model_agent_json(agent_type):
     tl = [x for x in re.split(r',\s*', re.sub(r'^\[|\]$', '', str(fm.get('tools') or ''))) if x]
     if not tl:   # no allowlist: nothing is dropped
         return None
+    tl = [x for x in tl if x not in drop]
     # the run uses ANTHROPIC_MODEL: the model the RAM and forbidden checks saw, never the crew file's alias
     ad = {'description': str(fm.get('description') or ''), 'prompt': mt.group(2).strip(), 'tools': list(dict.fromkeys(tl + ['StructuredOutput'])), 'model': 'inherit'}
     return json.dumps({agent_type: ad}, ensure_ascii=False, separators=(',', ':'))
@@ -242,7 +278,7 @@ def local_model_args(client, cfg, model, unsafe, prompt_file, schema_file, agent
                 with open(schema_file, encoding='utf-8-sig') as h:
                     av += ['--json-schema', h.read().strip()]
             if agent_type:
-                aj = local_model_agent_json(agent_type)
+                aj = local_model_agent_json(agent_type, DROP_TOOLS)
                 if not aj and osp.exists(osp.join(paths.KIT_DIR, 'agents', f'{agent_type}.md')):
                     print(f'WARNING: agent {agent_type}: no tools list parsed, StructuredOutput may be dropped', file=sys.stderr)
                 if aj:
@@ -273,7 +309,9 @@ def resolve_local_model_exe(client, cfg):
 # ---- checks: RAM, the server's models, seats (lease local-model)
 def _get(url, token):
     """Single HTTP GET with timeout returning parsed JSON; raises on connection error, HTTP error, or invalid JSON."""
-    hd = {'Authorization': f'Bearer {token}', 'x-api-key': token} if token else {}
+    if not re.match(r'(?i)^https?://[^/]', url):
+        raise ValueError('models.local.baseUrl is not set')
+    hd = {'User-Agent': 'kit-local', **({'Authorization': f'Bearer {token}', 'x-api-key': token} if token else {})}   # every kit call names the kit
     with urllib.request.urlopen(urllib.request.Request(url, headers=hd), timeout=int(round(params.num('models.local.probeSec')))) as r:
         return json.loads(r.read().decode('utf-8-sig'))
 
@@ -359,13 +397,12 @@ def local_model_served(cfg, token, force=False):
 
 
 def local_model_ctx(cfg, token, model):
-    """Return served context length in tokens for model from the cached server metadata (0 if unreported)."""
+    """One request's context in tokens for model from the cached server metadata (0 if unreported): conversation_ctx (a slot's
+    share), else ctx_size / n_ctx / context_length split over total_slots (a server shares its window between slots)."""
     def pick(po):
-        for pf in ('ctx_size', 'n_ctx', 'context_length'):
-            pv = po.get(pf) if isinstance(po, dict) else None
-            if re.fullmatch(r'\d+', _ps_str(pv) if pv is not None else '') and int(pv) > 0:
-                return int(pv)
-        return 0
+        num = lambda pf: int(po[pf]) if isinstance(po, dict) and re.fullmatch(r'\d+', _ps_str(po.get(pf)) if po.get(pf) is not None else '') and int(po[pf]) > 0 else 0
+        one, slots = (num(pf) for pf in ('conversation_ctx', 'total_slots'))   # param-ok: the server's fields
+        return one or next((num(pf) for pf in ('ctx_size', 'n_ctx', 'context_length') if num(pf)), 0) // max(1, slots)
     c = probe(cfg, token)
     for pp, k in (('/v1/models/active', 'active'), ('/v1/models', 'models'), ('/props', 'props')):
         pr = c.get(k) if isinstance(c.get(k), dict) else {}
@@ -374,7 +411,7 @@ def local_model_ctx(cfg, token, model):
             if not model or str(pr.get('active_model') or '') == model:
                 pc = pick(pr)
         elif pp == '/props':
-            pc = pick(pr.get('default_generation_settings'))
+            pc = pick(pr) or pick(pr.get('default_generation_settings'))
         else:
             pi = next((x for x in (pr.get('data') or []) if isinstance(x, dict) and str(x.get('id')) == model), None)
             if pi:
@@ -421,70 +458,113 @@ def _bench(rest, agent, json_, force, add, write_runon_evidence, n, min_, timeou
     return subprocess.call([python_exe(), '-X', 'utf8', osp.join(LIB_DIR, 'adapters/localbench.py'), *ba])
 
 
-def _run_job(job_file, fnv, deadline_sec, agent):
-    """local run: one workflow step (a job file a STEP wrote) on the local model; any failure exits 3, the workflow runs it on the cloud."""
+STEP_SEC, STEP_ANSWER_SEC = 540, 300   # param-ok: a local step's deadline (the STEP's Bash tool stops at 600 s) and the part a seat wait leaves the answer
+
+
+def result_line(text):
+    """claude -p --output-format json: the last JSON line with result / structured_output (None: no such line)."""
+    for ol in reversed([x for x in re.split(r'\r?\n', str(text or '')) if x]):
+        with contextlib.suppress(Exception):
+            oj = json.loads(ol)
+            if isinstance(oj, dict) and ('result' in oj or 'structured_output' in oj):
+                return oj
+    return None
+
+
+def reply_value(res):
+    """The answer: StructuredOutput's input, else the result text as JSON (a fence stripped); None: no JSON."""
+    if res and res.get('structured_output') is not None:
+        return res['structured_output']
+    with contextlib.suppress(Exception):
+        return json.loads(re.sub(r'(?i)^```(json)?\s*|\s*```$', '', str((res or {}).get('result') or '').strip()))
+    return None
+
+
+def token_limit(res, text=''):
+    """A reply cut by its output budget (stop_reason max_tokens, the client's output token maximum): a failed answer, never infra."""
+    return bool(res and (res.get('stop_reason') == 'max_tokens' or 'max_tokens' in str(res.get('subtype') or ''))) or bool(re.search(r'(?i)output token maximum|\bmax_tokens\b', text or ''))
+
+
+def _run_job(job_file, fnv, deadline_sec, agent, routed=True):
+    """local run: one workflow step (a job file a STEP wrote) on the local model; any failure exits 3, the workflow runs it on the
+    cloud. Prints REPLY <fnv> <answer json> (onLocal checks the copy). routed False: the smoke (no runOn check)."""
     try:
         with open(job_file, encoding='utf-8', newline='') as h:
             raw = h.read().lstrip('\ufeff').rstrip('\r\n')
     except Exception as e:
+        add_run_on_fallback('?', f'job file unreadable: {e}')
         cli.stop(f'local run: -JobFile <job json {{ unit, agentType, schema, prompt }}>: {e}')
-    if fnv and paths.fnv(raw) != fnv.strip().lower():   # a re-typed prompt never runs changed
-        cli.stop(f'MISMATCH: the job file hashes to {paths.fnv(raw)}, not {fnv}: write it again, byte for byte', 4)
-    try:
+    job = None
+    with contextlib.suppress(Exception):
         job = json.loads(raw)
-    except Exception as e:
-        cli.stop(f'local run: the job file is no JSON: {e}')
-    job = job if isinstance(job, dict) else {}
-    unit = str(job.get('unit') or '')
+    unit = str(job.get('unit') or '?') if isinstance(job, dict) else '?'
+    if fnv and paths.fnv(raw) != fnv.strip().lower():   # a re-typed prompt never runs changed
+        add_run_on_fallback(unit, f'job copy: MISMATCH {paths.fnv(raw)} vs {fnv}')
+        cli.stop(f'MISMATCH: the job file hashes to {paths.fnv(raw)}, not {fnv}: write it again, byte for byte', 4)
+    if not isinstance(job, dict):
+        add_run_on_fallback(unit, 'job file is no JSON object')
+        cli.stop('local run: the job file is no JSON object')
 
     def fall(why, started=False):   # before the client starts: "FALLBACK cloud:"; after: "FALLBACK cloud (started):"
         add_run_on_fallback(unit, f"{'started: ' if started else ''}{why}")
         cli.stop(f"FALLBACK cloud{' (started)' if started else ''}: {unit} {why}", 3)
-    rs = resolve_run_on(unit)
+    rs = resolve_run_on(unit) if routed else {'on': 'local'}
     if rs['on'] != 'local':
         fall(f"is cloud ({rs['why']})")
     if not (isinstance(job.get('schema'), dict) and job['schema']):   # routing, not a failure (onLocal skips these): no log
         cli.stop(f'FALLBACK cloud: {unit} has no schema (a local step answers through StructuredOutput: agent(..., {{ schema }}))', 3)
+    if len(raw) > local_model_config()['maxJobChars']:   # routing (onLocal skips these too): no log
+        cli.stop(f'FALLBACK cloud: {unit} job of {len(raw)} chars over models.local.maxJobChars', 3)
     stem = re.sub(r'(?i)\.json$', '', job_file)
     pf, sf = f'{stem}.prompt.md', f'{stem}.schema.json'
     with open(pf, 'w', encoding='utf-8', newline='') as h:
         h.write(str(job.get('prompt') or ''))
     with open(sf, 'w', encoding='utf-8') as h:
         h.write(_js(job['schema']) + '\n')
-    dl = deadline_sec if deadline_sec > 0 else 540
-    qw = min(params.num('models.local.queueMinutes'), max(0.0, (dl - 300) / 60))   # param-ok: the seat wait leaves the answer 5 min of the deadline
-    # the child is the crafty entry (its own checks, seat and env)
-    la = ['local', 'claude', '-PromptFile', pf, '-SchemaFile', sf, '-AgentType', str(job.get('agentType') or ''), '-Agent', agent, '-WaitMinutes', str(qw)]
-    child = kit_cmd('crafty', *la, timeout=dl)   # the STEP's tool times out at 600 s: past the deadline the client tree is ended
-    if child.timed_out:
-        mark_down(local_model_config(), f'no answer in {dl} s')
-        fall(f'no answer in {dl} s (client ended)', True)
-    rc, out = child.code, [x for x in re.split(r'\r?\n', f'{child.out}\n{child.err}') if x]
-    last = out[-1] if out else ''
-    if rc in (1, 2, 3):
-        fall(f"launcher exit {rc}: {next((x for x in [next((o for o in out if re.search('REFUSED|OVERFLOW|QUEUED', o, re.I)), None), last] if x), '')}")
-    if rc:
-        if server_failed(child.out, child.err):
-            mark_down(local_model_config(), last)
-        fall(f'client exit {rc}: {last}', True)
-    res = None   # claude -p --output-format json: the last JSON line with result / structured_output
-    for ol in reversed(out):
-        with contextlib.suppress(Exception):
-            oj = json.loads(ol)
-            if isinstance(oj, dict) and ('result' in oj or 'structured_output' in oj):
-                res = oj
+    dl, t0 = deadline_sec if deadline_sec > 0 else STEP_SEC, time.time()
+    qw = min(params.num('models.local.queueMinutes'), max(0.0, (dl - STEP_ANSWER_SEC) / 60))   # the seat wait leaves the answer its time
+    tries, res = 2, None   # param-ok: one rerun of a step refused before any tool ran
+    try:
+        for n in range(tries):
+            left = int(dl - (time.time() - t0))
+            # the child is the crafty entry (its own checks, seat and env); it ends its client at -DeadlineSec
+            la = ['local', 'claude', '-PromptFile', pf, '-SchemaFile', sf, '-AgentType', str(job.get('agentType') or ''), '-Agent', agent,
+                  '-WaitMinutes', str(qw if n == 0 else 0), '-DeadlineSec', str(left)]
+            child = kit_cmd('crafty', *la, timeout=left + 15)   # param-ok: the child's own end first; the STEP's tool times out at 600 s
+            if child.timed_out:
+                mark_down(local_model_config(), f'no answer in {dl} s')
+                fall(f'no answer in {dl} s (client ended)', True)
+            rc, out = child.code, [x for x in re.split(r'\r?\n', f'{child.out}\n{child.err}') if x]
+            last = out[-1] if out else ''
+            if rc in (1, 2, 3):
+                fall(f"launcher exit {rc}: {next((x for x in [next((o for o in out if re.search('REFUSED|OVERFLOW|QUEUED', o, re.I)), None), last] if x), '')}")
+            res = result_line(child.out)
+            early = bool(res) and res.get('num_turns') is not None and int(res['num_turns'] or 0) <= 1   # answered or refused before any tool ran: nothing to redo
+            if not rc:
                 break
-    val = None
-    if res and res.get('structured_output') is not None:
-        val = res['structured_output']
-    elif res and res.get('result'):
-        with contextlib.suppress(Exception):
-            val = json.loads(re.sub(r'(?i)^```(json)?\s*|\s*```$', '', str(res['result']).strip()))
-    miss = [k for k in job['schema'].get('required') or [] if not (isinstance(val, dict) and k in val)] if val is not None and not isinstance(val, str) else []
-    if val is None or isinstance(val, str) or miss:   # a reply the step's schema cannot take: the cloud runs it
+            if token_limit(res, f"{(res or {}).get('result') or ''} {last}"):
+                fall(f'token limit: {last[:160]}', not early)
+            if rc == 124:
+                fall(f'no answer in {dl} s (client ended)', True)
+            if early and n + 1 < tries and dl - (time.time() - t0) > STEP_ANSWER_SEC / 2:
+                continue   # refused before any tool ran (a connection blip): once more, no seat wait; marked down only if it fails again
+            if server_failed(child.out, child.err):
+                mark_down(local_model_config(), last)
+            fall(f'client exit {rc}: {last}', not early)
+        val = reply_value(res)
         txt = re.sub(r'\s+', ' ', (f"{(res or {}).get('result') or ''}{'' if res else last}").strip())
-        fall(f"no JSON answer{f' with {miss}' if miss else ''} ({txt[:160]})", True)
-    return _js(val)
+        if val is None or isinstance(val, str):   # a reply the step's schema cannot take: the cloud runs it
+            fall(f"{'token limit' if token_limit(res) else 'no JSON answer'} ({txt[:160]})", not early)
+        errs = schema_errors(val, job['schema'])
+        if errs:
+            fall(f"schema invalid: {'; '.join(errs[:3])}", not early)
+    finally:
+        for f in (pf, sf, job_file):   # the job's files go with the run (the fallback log keeps why)
+            with contextlib.suppress(OSError):
+                os.remove(f)
+    js = _js(val)
+    add_run_on_fallback(unit, 'answered', kind='run', chars=len(raw), sec=round(time.time() - t0))
+    return f'REPLY {paths.fnv(js)} {js}'
 
 
 def _status(cfg, tok, json_):
@@ -499,6 +579,13 @@ def _status(cfg, tok, json_):
     lines = [f'mode: {mo}' + (f" · overflow {cfg['overflow']}" if mo == 'mixed' else '')]
     if roc:
         lines.append(f"runOn: {roc['local']} local / {roc['cloud']} cloud · fallbacks to the cloud in 24 h: {roc['fallbacks']}" + (f" (last {roc['last']})" if roc['last'] else ''))
+        if mo == 'cloud' and roc.get('asked'):
+            lines.append(f"WARNING: models.runOn lists {roc['asked']} local unit(s); models.mode cloud ignores them (mixed runs them)")
+        if mo == 'mixed' and roc.get('unproven'):
+            lines.append(f"WARNING: {roc['unproven']} unit(s) set local run on the cloud: no production-shape evidence on {MIN_EVIDENCE}+ tasks (local bench run -Shape production)")
+        rn = run_on_fallbacks(kind='run')
+        if rn:   # the STEP copies each job: cloud output tokens ~ chars / 4
+            lines.append(f"local steps in 24 h: {len(rn)} answered, ~{_n(sum(int(x.get('chars') or 0) for x in rn) / 4 / len(rn))} cloud output tokens each to copy the job (models.local.maxJobChars {_n(cfg['maxJobChars'])})")
     else:
         lines.append('runOn: not set: every unit cloud (local bench runon -Write <kit.local.json> lists them all)')
     if cfg['retiredUse']:
@@ -516,18 +603,18 @@ def _status(cfg, tok, json_):
 
 
 @cli.aliases(deadline_sec=['DeadlineSeconds'], timeout_sec=['TimeoutSeconds'])
-def local(client: Literal['claude', 'desktop', 'code', 'status', 'bench', 'resolve', 'run'], *rest, unit='', job_file='', fnv='', deadline_sec: int = 0,
+def local(client: Literal['claude', 'desktop', 'code', 'status', 'bench', 'resolve', 'run', 'smoke'], *rest, unit='', job_file='', fnv='', deadline_sec: int = 0,
           model='', unsafe: bool = False, print_: bool = False, json_: bool = False, prompt_file='', schema_file='', agent_type='', agent='', session='',
           wait_minutes: float = -1.0, set_='', roles='', ids='', against='', n: int = 0, since='', transcripts='', timeout_sec: int = 0, force: bool = False,
           add: bool = False, degrade='', judge='', write='', write_runon_evidence: bool = False, min_: int = 0, curate: int = 0, keep='', unfreeze: bool = False,
-          by_tier: bool = False):
+          by_tier: bool = False, shape='', cloud=''):
     """Run a local-model management action (status, preflight, seats, env, run)."""
     agent = agent or os.environ.get('CLAUDE_AGENT') or 'main'
     rest = [x for x in rest if x is not None]
     if client == 'bench':
         return _bench(rest, agent, json_, force, add, write_runon_evidence, n, min_, timeout_sec, curate, unfreeze, by_tier,
                       [('-Model', model), ('-Set', set_), ('-Roles', roles), ('-Ids', ids), ('-Against', against), ('-Degrade', degrade), ('-Judge', judge),
-                       ('-Since', since), ('-Transcripts', transcripts), ('-Write', write), ('-Keep', keep)])
+                       ('-Since', since), ('-Transcripts', transcripts), ('-Write', write), ('-Keep', keep), ('-Shape', shape), ('-Cloud', cloud)])
     if client == 'resolve':   # one run unit: cloud | local and how a local one starts (the coordinator, before each spawn)
         if not unit:
             cli.stop('local resolve: -Unit <agent | agent@kind | agentType:step label> (local bench runon lists them)')
@@ -543,15 +630,39 @@ def local(client: Literal['claude', 'desktop', 'code', 'status', 'bench', 'resol
         return 0
     if client == 'run':
         return _run_job(job_file, fnv, deadline_sec, agent)
+    if client == 'smoke':
+        return _smoke(agent)
     cfg = local_model_config()
     tok = local_model_token(cfg['token'])
     if client == 'status':
         return _status(cfg, tok, json_)
-    return _start(client, rest, cfg, tok, model, unsafe, print_, json_, prompt_file, schema_file, agent_type, agent, session, wait_minutes)
+    return _start(client, rest, cfg, tok, model, unsafe, print_, json_, prompt_file, schema_file, agent_type, agent, session, wait_minutes, deadline_sec)
 
 
-def _start(client, rest, cfg, tok, model, unsafe, print_, json_, prompt_file, schema_file, agent_type, agent, session, wait_minutes):
-    """local claude | desktop | code: the checks in order, a seat, then the client."""
+def _smoke(agent):
+    """local smoke: one real steppy step with a schema must run Bash (its answer holds a value only the shell sees) and answer through
+    StructuredOutput; run it after a server, proxy or Claude Code upgrade. Exit 0 ok, 1 failed (why)."""
+    import secrets
+    nonce = secrets.token_hex(6)
+    os.environ['KIT_SMOKE_NONCE'] = nonce   # the child's env only: no file or prompt holds it
+    jf = osp.join(paths.kit_path('agents', create=True), 'local-runs', f'smoke-{os.getpid()}.json')
+    os.makedirs(osp.dirname(jf), exist_ok=True)
+    with open(jf, 'w', encoding='utf-8') as h:
+        h.write(_js({'unit': 'steppy:smoke', 'agentType': 'steppy', 'schema': {'type': 'object', 'properties': {'ok': {'type': 'boolean'}, 'output': {'type': 'string'}}, 'required': ['ok', 'output']},
+                     'prompt': 'STEP: run in Bash: python -X utf8 -c "import os; print(os.environ[\'KIT_SMOKE_NONCE\'])"\nReturn ok=true and output = the line it printed.'}))
+    try:
+        rep = _run_job(jf, '', STEP_SEC, agent, routed=False)
+    except cli.Stop as e:
+        cli.stop(f'SMOKE failed: {e.msg}', 1)
+    val = json.loads(rep.split(' ', 2)[2])
+    if nonce not in str(val.get('output')):
+        cli.stop(f'SMOKE failed: the answer lacks the shell value (no Bash tool_use ran in a step with a schema): {_js(val)[:200]}', 1)
+    return f'SMOKE ok: a Bash tool_use ran in a step with a schema and the answer came back through it ({rep.split(" ", 2)[1]})'
+
+
+def _start(client, rest, cfg, tok, model, unsafe, print_, json_, prompt_file, schema_file, agent_type, agent, session, wait_minutes, deadline_sec=0):
+    """local claude | desktop | code: the checks in order, a seat, then the client (headless: ended at -DeadlineSec, else models.local.answerSec)."""
+    t_in = time.time()
     headless = bool(prompt_file)
     if headless and client != 'claude':
         cli.stop(f'local {client}: -PromptFile runs claude only')
@@ -588,7 +699,7 @@ def _start(client, rest, cfg, tok, model, unsafe, print_, json_, prompt_file, sc
         cli.stop(f"REFUSED local {client}: {client} not found (models.local.commands.{client}: {', '.join(cfg['commands'].get(client) or [])})", 1)
     sv = local_model_served(cfg, tok)   # first: a down server is the cause, never the RAM check that could not ask it
     if not sv['up']:
-        cli.stop(f"REFUSED local {client}: no local model server at {cfg['baseUrl']} ({sv['error']}): start it or set models.local.baseUrl", 1)
+        cli.stop(f"REFUSED local {client}: no local model server at {cfg['baseUrl'] or '(models.local.baseUrl unset)'} ({sv['error']}): start it or set models.local.baseUrl", 1)
     ram = local_model_ram(cfg, tok, mdl)
     if not ram['ok']:
         cli.stop(f"REFUSED local {client}: RAM {_n(ram['availGB'])} GB available; a local start needs {_n(ram['needGB'])} GB over the {_n(ram['keepFreeGB'])} GB floor (models.local.needGB, gate.keepFreeGB)", 1)
@@ -600,9 +711,15 @@ def _start(client, rest, cfg, tok, model, unsafe, print_, json_, prompt_file, sc
             mdl = env_map['ANTHROPIC_MODEL'] = cfg['defaultModel']
         else:
             cli.stop(f"REFUSED local {client}: {cfg['baseUrl']} serves a forbidden model ({', '.join(x for x in sv['ids'] if x not in ok_ids)}): pass -Model <an allowed id> or set models.local.defaultModel", 1)
-    sctx = local_model_ctx(cfg, tok, mdl)
+    sctx = local_model_ctx(cfg, tok, mdl) or cfg['ctxTokens']   # the server's size; models.local.ctxTokens only when it reports none
     if sctx:   # budgets follow the served context; board join flags a declared row that differs
         env_map['KIT_LOCAL_CTX'] = str(sctx)
+    if headless and sctx:   # never start what cannot fit: prompt + crew prompt + schema (~3.5 chars a token) + client overhead + the answer
+        with open(prompt_file, encoding='utf-8-sig') as h:
+            chars = len(h.read()) + len(local_model_agent_json(agent_type, DROP_TOOLS) or '' if agent_type else '') + (osp.getsize(schema_file) if schema_file else 0)
+        need = int(chars / 3.5 + OVERHEAD_TOKENS + int(env_map['CLAUDE_CODE_MAX_OUTPUT_TOKENS']))
+        if need > sctx:
+            cli.stop(f'REFUSED local {client}: prompt too long for ctx (~{_n(need)} tokens needed, {_n(sctx)} served; models.local.maxOutputTokens)', 1)
     over = headless and model_mode() == 'mixed' and cfg['overflow'] == 'cloud'
     wait = wait_minutes if wait_minutes >= 0 else params.num('models.local.queueMinutes')
     if over:   # overflow cloud: a brief wait (a local step takes ~20 s), then the cloud
@@ -622,9 +739,22 @@ def _start(client, rest, cfg, tok, model, unsafe, print_, json_, prompt_file, sc
     if client in ('desktop', 'code'):
         return _start_app(client, exe, argv, env, cfg)
     try:   # the env goes to the child only: this process keeps its own
-        if headless:
+        if headless:   # a stalled server never holds the seat: the client tree ends at the deadline
+            lim = max(1, int(deadline_sec - (time.time() - t_in))) if deadline_sec > 0 else int(params.num('models.local.answerSec'))
             with open(prompt_file, encoding='utf-8-sig') as h:
-                rc = subprocess.run([exe, *argv], input=h.read(), env=env, text=True, encoding='utf-8').returncode
+                p = subprocess.Popen([exe, *argv], stdin=subprocess.PIPE, env=env, text=True, encoding='utf-8')
+                try:
+                    t1 = time.time()
+                    p.communicate(h.read(), timeout=lim)
+                    rc = p.returncode
+                    if not rc and deadline_sec <= 0:   # a direct run's answer time: answerSec learns from it
+                        with contextlib.suppress(Exception):
+                            params.add_elapsed('models.local.answerSec', time.time() - t1)
+                except subprocess.TimeoutExpired:
+                    kill_tree(p.pid)
+                    mark_down(cfg, f'no answer in {lim} s')
+                    print(f'FALLBACK cloud (started): no answer in {lim} s (client ended)', file=sys.stderr)
+                    return 124
         else:
             rc = subprocess.call([exe, *argv], env=env)
     finally:

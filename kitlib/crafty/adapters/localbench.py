@@ -14,34 +14,29 @@
   coverage [-Set s,s2] [-Min 3] [-Json]   bench tasks per models.runOn unit and set; a unit under -Min: gap
   runon  [-Write <kit.local.json | kit.example.json>] [-Json]   every run unit (kitbag.py runon_units), its setting and source;
          -Write: missing units added as cloud, models.local.use folded in (its units local) and dropped, unknown units listed
-  report ... -WriteRunonEvidence   + each unit's accept rate on this set into kit.local.json models.runOn.<unit>.evidence.<set>
-         (never flips its cloud | local)
-  run    -Model m [-Set s] [-Ids a,b] [-Roles ..] [-TimeoutSec 600] [-Force]   resumable: skips ids that
-         ran (rc 0) on the same prompt + contract + schemaSent; -Ids re-runs them; claude --tools= (none) and the task's schema.json
-         as -SchemaFile (the request's StructuredOutput tool, row schemaSent); a ~contract model appends the answer's shape
-         (as StructuredOutput's schema is in production) as a system prompt file; loop 1 measured it: the 35B reasoned in the reply, no gain
-  score  -Model m [-Set s]        strict / repairable / lenient JSON, schema, outcome per id (fields, list items, text facts)
-  judge: score -Judge <model> (or models.local.bench.judge; none: word recall) = free text judged by a cheap claude model, one call per
-         text pair, "same facts as the reference, nothing contradicted or invented?"; ids, URLs, counts, statuses, enums stay strict;
-         verdict + reason cached in <set>/<model>/judge.json (audit: score -Judge x -Json prints none; read the file)
-  contract: -Model <m>~contract runs with the system contract (reply-shape text as a system prompt file), stored apart; a plain -Model runs bare
-  report -Model m [-Set s] [-Json]   accept rate over the ids that ran, infra fails apart, median / p90 s per role, cloud tier
-         -ByTier: per cloud tier (opus / sonnet / haiku recorded the reference = 100) the local rate, the units within
-         models.local.bench.withinPoints (15) of it; -WriteRunonEvidence stores that as evidence.<set>.qualifies
+  run    -Model m [-Set s] [-Ids a,b] [-Roles ..] [-TimeoutSec 540] [-Force] [-Shape replay|production] [-Cloud <tier>]   resumable: skips
+         ids done (rc 0) on the same prompt + contract + schemaSent + shape (-Ids reruns); replay: --tools= + schema.json (-SchemaFile);
+         ~contract: + the answer's shape as system text. production (<model>~production): a step's request: crew tools (refused by the
+         deny-tool hook), the transcript's StructuredOutput schema (stepschema.json; none: deep shape, schemaSrc derived), models.local.env
+         only; only its evidence moves a unit to local. -Cloud <tier> (cloud-<tier>): the cloud on the same task: the scorer's agreement
+  merge  -Model m [-Set s]   shard rows (<model>_s<n>, newest at) + runs/ into <model>, then score
+  score  -Model m [-Set s] [-Judge <model>]   strict / repairable / lenient JSON, schema, outcome per id; infra: rc 1-3, a server
+         failure; failed: client exit 11-13, token limit, a step's rc 0 over 540 s; prodAccepted: the production parser; judge: free text
+         by a cheap claude (models.local.bench.judge; none: word recall), cached in <set>/<model>/judge.json
+  report -Model m [-Set s] [-Json] [-ByTier]   accept / prod rate, infra apart, p50 / p90 s, mode; -ByTier: per recorded tier, units within
+         models.local.bench.withinPoints of the cloud rerun's rate (none: 100); -WriteRunonEvidence stores it (shape, qualifies)
   diff   -Model m [-Against m2] [-Set s] [-Json]   per role delta and the ids that flip; no -Against: the model's last baseline
-A role: <agentType>:<step label> (workflow steps, e.g. checky:close, kitty:learn) or <agentType> (ad hoc agents, e.g. watchy).
-A task: the step's prompt, every tool call it made with its output (cut), then "answer from these outputs" + the JSON schema
-derived from the answer the cloud run returned (cloud.json). Nothing runs tools: run passes --tools "" (claude); a reply that
-writes a tool call as text scores tool-call-text. Store: <state>/local-bench/<set>/tasks/<id>/ (set) and
-<state>/local-bench/<set>/<model>/ (runs/<id>.json, results.json, score.json); re-running ids overwrites only those ids.
-Transcripts: Claude Code subagent transcripts (the transcript adapter's root, */subagents/**). Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage.
-Sections: L58-153 store · L156-293 runon · L296-341 reply parsing · L344-496 outcome · L499-653 build · L656-727 contract ·
-  L730-948 curate · L951-1276 run
+A role: <agentType>:<step label> (workflow steps) or <agentType> (ad hoc). A task: the step's prompt, its tool calls with output (cut),
+the answer's schema (cloud.json shape). Store: <state>/local-bench/<set>/tasks/<id>/, <set>/<model>/ (runs/, results.json, score.json).
+Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage · deny-tool: 2 refused.
+Sections: L56-164 store · L167-304 runon · L307-341 reply parsing · L344-510 outcome · L513-669 build · L672-743 contract ·
+  L746-964 curate · L967-1441 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, time
 import os.path as osp
 sys.path.insert(0, osp.join(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))), 'bossy'))   # <kit>/skills/bossy
 from kitbag import kit_path, local_config, local_config_path, runon_units, runon_unit_of, KIT_DIR  # noqa: E402
+from _kit.jsonio import schema_errors  # noqa: E402  (kitbag put kitlib on the path)
 
 CUT_RES, CUT_CMD, CUT_ALL = 2500, 1500, 60000
 DEFAULT_ROLES = ['steppy', 'checky:close', 'checky:hold', 'kitty:learn', 'kitty:track', 'devy:track', 'devy:followups', 'checky:audit',
@@ -53,9 +48,21 @@ PREFIX = ('SHADOW TASK. No tools exist in this session: never call a tool, never
 # run with the task's schema.json sent (-SchemaFile: the request's StructuredOutput tool): the one tool the prompt's "no tools" leaves
 SO_NOTE = ("\nException to 'no tools' in the task: StructuredOutput exists. Call it exactly once, with the JSON answer as its input; "
            'call no other tool.\n')
+# -Shape production: the crew's tools are listed (as in a workflow step) but refused (deny-tool)
+PROD_NOTE = ("\nException to 'no tools' in the task: tools are listed, but every command already ran, so any call is refused. "
+             'Call StructuredOutput exactly once, with the JSON answer as its input.\n')
 
 
 # ---- store: models.local config, <state>/local-bench paths, JSON files
+def lm():
+    """crafty's local_model (server_failed, token_limit, the exe, STEP_SEC): one place for what production does."""
+    kl = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))   # <kit>/kitlib
+    if kl not in sys.path:
+        sys.path.insert(0, kl)
+    from crafty.lib import local_model
+    return local_model
+
+
 def cfg():
     return ((local_config(KIT_DIR, 'kit.local.json').get('models') or {}).get('local') or {})
 
@@ -94,7 +101,7 @@ def done_rows(st, model):
     base, root = model.split('~')[0], bench_dir(st)
     dirs = {bench_dir(st, model)}
     if re.search(r'~s\d+$', model):
-        shard = re.compile(re.escape(re.sub(r'[^\w.-]', '_', base)) + r'(_contract)?_s\d+')
+        shard = re.compile(re.escape(re.sub(r'[^\w.-]', '_', base)) + r'(_[a-z]+)*_s\d+')   # any mode's shards: ok() keeps only this mode's rows
         dirs |= {bench_dir(st, base)} | ({osp.join(root, d) for d in os.listdir(root) if shard.fullmatch(d)} if osp.isdir(root) else set())
     return [r for r in (rjson(osp.join(d, 'results.json'), {}) or {} for d in sorted(dirs)) if isinstance(r, dict)]
 
@@ -130,27 +137,31 @@ def wjson(p, v):
 def locked_update(p, key, row, mine):
     """Set p[key] = row under a lock file (another writer's rows stay); mine: the rows this run saved, kept when a read fails."""
     lk = p + '.lock'
-    for _ in range(200):   # ~10 s
+    for _ in range(1200):   # ~60 s, then the holder counts as dead
         try:
             fd = os.open(lk, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             break
         except FileExistsError:
             try:
-                if time.time() - osp.getmtime(lk) > 60:
-                    os.remove(lk)   # a writer that died holding it
+                if time.time() - osp.getmtime(lk) > 60:   # a writer that died holding it: renamed away first, so a lock taken meanwhile is never removed
+                    gone = f'{lk}.{os.getpid()}.stale'
+                    os.rename(lk, gone)
+                    if time.time() - osp.getmtime(gone) > 60:
+                        os.remove(gone)
+                    else:   # a fresh lock moved by mistake: put back
+                        os.rename(gone, lk)
             except OSError:
                 pass
             time.sleep(0.05)
     else:
-        fd = None
+        raise TimeoutError(f'{lk}: held over 60 s; the row is not written (rerun the id)')
     try:
         res = {**mine, **(rjson(p, {}) or {}), key: row}   # the file's rows win; a failed read never writes a smaller file
         wjson(p, res)
         return res
     finally:
-        if fd is not None:
-            os.close(fd)
-            os.remove(lk)
+        os.close(fd)
+        os.remove(lk)
 
 
 # ---- runon: models.runOn units, edited in place in a config file (its layout kept: only the runOn object is rewritten)
@@ -326,19 +337,8 @@ def parse_reply(t):
 
 
 def valid(v, s):
-    """Validate decoded benchmark answer v against JSON schema fragment s."""
-    t = s.get('type')
-    if t == 'object':
-        return isinstance(v, dict) and all(k in v for k in s.get('required', [])) and all(valid(v[k], ps) for k, ps in (s.get('properties') or {}).items() if k in v)
-    if t == 'array':
-        return isinstance(v, list) and all(valid(x, s.get('items') or {}) for x in v)
-    return {'string': lambda: isinstance(v, str), 'boolean': lambda: isinstance(v, bool),
-            'number': lambda: isinstance(v, (int, float)) and not isinstance(v, bool)}.get(t, lambda: True)()
-
-
-def derive_schema(v):
-    names = {bool: 'boolean', int: 'number', float: 'number', str: 'string', list: 'array', dict: 'object'}
-    return {'type': 'object', 'properties': {k: ({'type': names[type(x)]} if type(x) in names else {}) for k, x in v.items()}, 'required': list(v)}   # null: any type
+    """Validate decoded benchmark answer v against its schema: the validator a local workflow step's reply passes (_kit.jsonio)."""
+    return not schema_errors(v, s)
 
 
 # ---- outcome: the same decision as the cloud answer, by the answer's shape
@@ -390,10 +390,24 @@ def text_same(c, l):
     return r >= 0.5 if v is None else v
 
 
+def cloud_exe():
+    """The claude client the way local runs resolve it (models.local.commands.claude)."""
+    m = lm()
+    return m.resolve_local_model_exe('claude', m.local_model_config()) or shutil.which('claude') or 'claude'
+
+
+def cloud_env(extra):
+    """A cloud call's env: a local session's proxy, token and mode never reach it (the judge, -Cloud)."""
+    env = {k: v for k, v in os.environ.items() if k not in ('ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'KIT_MODEL_MODE', 'KIT_TOOL', 'ANTHROPIC_MODEL',
+                                                             'ANTHROPIC_SMALL_FAST_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'KIT_LOCAL_CTX')}
+    return {**env, **extra}
+
+
 def make_judge(model, path):
     """One claude call per text pair (cached by content): the verdict and its reason are kept in judge.json for audit."""
     cache = rjson(path, {}) or {}
-    exe = shutil.which('claude') or 'claude'
+    exe = cloud_exe()
+    env = cloud_env({'ANTHROPIC_CUSTOM_HEADERS': 'User-Agent: kit-local-bench-judge', 'KIT_AGENT': 'localbench-judge'})
     ask = ('Reference text:\n<<<\n%s\n>>>\n\nCandidate text:\n<<<\n%s\n>>>\n\nDoes the candidate state the same facts as the reference, with no '
            'contradiction and nothing invented? Wording, order and level of detail may differ; a missing minor detail is fine; a missing or '
            'wrong key fact (id, number, name, decision, state) is not. Reply with ONE JSON object only: {"same": true or false, "reason": "<one sentence>"}')
@@ -404,13 +418,13 @@ def make_judge(model, path):
             return cache[key]['same']
         try:
             pr = subprocess.run([exe, '-p', '--model', model, '--tools=', '--strict-mcp-config', '--no-session-persistence'], input=ask % (c[:3000], l[:3000]),   # param-ok: hang bound
-                                capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=180, env={**os.environ, 'ANTHROPIC_CUSTOM_HEADERS': 'User-Agent: kit-local-bench-judge', 'KIT_AGENT': 'localbench-judge'})
+                                capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=180, env=env)
             d = json_object(pr.stdout)
         except (OSError, subprocess.SubprocessError):
             d = None
         if not isinstance(d, dict) or not isinstance(d.get('same'), bool):
             return None
-        cache[key] = {'same': d['same'], 'reason': str(d.get('reason', ''))[:300], 'judge': model, 'ref': c[:240], 'cand': l[:240]}
+        cache[key] = {'same': d['same'], 'reason': str(d.get('reason', ''))[:300], 'judge': model, 'ref': c[:240], 'cand': l[:240], **({'cut': True} if max(len(c), len(l)) > 3000 else {})}
         wjson(path, cache)
         return d['same']
     return judge
@@ -459,12 +473,12 @@ def list_match(c, l):
 
 
 def compare(cloud, loc):
-    """Every flag and status / id field the same (the decision), and >= 70% of the rest."""
+    """Every flag, count and status / id field the same (the decision), and >= 70% of the rest."""
     if not cloud:
         return not loc, 'fields 0/0'
     loc = loc if isinstance(loc, dict) else {}
     bad = [k for k, v in cloud.items() if not same_value(v, loc.get(k))]
-    gate = [k for k in bad if isinstance(cloud[k], bool) or (isinstance(cloud[k], str) and enum(cloud[k]))]
+    gate = [k for k in bad if isinstance(cloud[k], (bool, int, float)) or (isinstance(cloud[k], str) and enum(cloud[k]))]
     return not gate and (len(cloud) - len(bad)) / len(cloud) >= 0.7, f'fields {len(cloud) - len(bad)}/{len(cloud)}' + (f' differ {bad[:5]}' if bad else '')
 
 
@@ -627,7 +641,7 @@ def cmd_build(a):
         while a.add and osp.exists(osp.join(sd, 'tasks', f'{slug}-{nr}')):
             nr += 1
         tid = f'{slug}-{nr}'
-        sch = derive_schema(final)
+        sch = deep_schema(final)
         body = PREFIX + prompt[:20000] + '\n\n=== TOOL CALLS ALREADY RUN (in order) ===\n' + replay(seq)
         body += f'\n\n=== JSON SCHEMA OF THE ANSWER (reply with the JSON object only) ===\n{json.dumps(sch)}\n'
         td = osp.join(sd, 'tasks', tid)
@@ -647,6 +661,8 @@ def tasks_of(a):
     td = osp.join(bench_dir(a.set), 'tasks')
     ids = sorted(os.listdir(td)) if osp.isdir(td) else []
     if a.ids:
+        if set(a.ids) - set(ids):
+            print(f'run: unknown ids {", ".join(sorted(set(a.ids) - set(ids)))} (not in set {a.set})', file=sys.stderr)
         ids = [i for i in ids if i in a.ids]
     if a.roles:
         ids = [i for i in ids if (rjson(osp.join(td, i, 'meta.json'), {}) or {}).get('role') in a.roles]
@@ -913,7 +929,7 @@ def cmd_curate(a):
         cuts = (cs[len(cs) // 3], cs[2 * len(cs) // 3])
         for c, prompt, seq, final, model in picked:
             tid = tid_of(u)
-            sch = derive_schema(final)
+            sch = deep_schema(final)
             body = PREFIX + prompt[:20000] + '\n\n=== TOOL CALLS ALREADY RUN (in order) ===\n' + replay(seq)
             body += f'\n\n=== JSON SCHEMA OF THE ANSWER (reply with the JSON object only) ===\n{json.dumps(sch)}\n'
             td = osp.join(sd, 'tasks', tid)
@@ -954,43 +970,71 @@ def cmd_run(a):
     td, ids = tasks_of(a)
     if not ids:
         print(f'run: no tasks in set {a.set} (local bench build first)'); return 1
+    prod, cloud_tier = getattr(a, 'shape', 'replay') == 'production', getattr(a, 'cloud', '')
+    if prod and cloud_tier:
+        print('run: -Cloud runs the replay shape (the scorer\'s agreement rate); drop -Shape production'); return 2
+    if prod and 'production' not in a.model.split('~'):   # stored apart from the replay rows: <model>~production[~s<n>]
+        a.model = re.sub(r'^([^~]+)', r'\1~production', a.model)
+    if cloud_tier:
+        a.model = f'cloud-{cloud_tier}'
+    shape = 'production' if prod else 'replay'
     md = bench_dir(a.set, a.model, create=True)
     res_p = osp.join(md, 'results.json')
     res = rjson(res_p, {}) or {}
     env = dict(os.environ)
-    real, bare = a.model.split('~')[0], not a.model.endswith('~contract')
-    benv = (cfg().get('bench') or {}).get('env')
-    for k, v in (benv if isinstance(benv, dict) else {'ANTHROPIC_CUSTOM_HEADERS': 'User-Agent: kit-local-bench'}).items():   # a proxy's own client profile (tool split, managed tools) stays out of the replay
+    real, bare = a.model.split('~')[0], prod or not a.model.endswith('~contract')
+    benv = (cfg().get('bench') or {}).get('env') if not prod else None   # production: models.local.env only, as a step sends
+    for k, v in (benv if isinstance(benv, dict) else {} if prod else {'ANTHROPIC_CUSTOM_HEADERS': 'User-Agent: kit-local-bench'}).items():   # every User-Agent names the kit (local_model_env)
         if v is None:
             env.pop(k, None)
         else:
             env[k] = str(v)
+    if prod:
+        env.pop('ANTHROPIC_CUSTOM_HEADERS', None)
     crafty = osp.join(KIT_DIR, 'kitlib', 'crafty', 'crafty.py')
+    deny = osp.join(md, 'deny-tools.json')   # production: every tool call but StructuredOutput is refused by a PreToolUse hook
+    if prod:
+        hook = f'"{sys.executable}" -X utf8 "{osp.abspath(__file__)}" deny-tool'.replace('\\', '/')
+        wjson(deny, {'hooks': {'PreToolUse': [{'matcher': '*', 'hooks': [{'type': 'command', 'command': hook}]}]}})
     for tid in ids:
-        psha = (rjson(osp.join(td, tid, 'meta.json'), {}) or {}).get('promptSha')
+        meta = rjson(osp.join(td, tid, 'meta.json'), {}) or {}
+        psha = meta.get('promptSha')
         con = '' if bare else contract_of(td, tid)
         csha = sha(con)
-        sf = osp.join(td, tid, 'schema.json')   # the answer's schema as a request field (StructuredOutput's input_schema), not only prompt text
+        sf, src = (step_schema(td, tid, meta) if prod else (osp.join(td, tid, 'schema.json'), 'derived'))   # the schema as a request field (StructuredOutput's input_schema)
         sch = rjson(sf, None)
         sent = isinstance(sch, dict) and bool(sch)
-        ok = lambda r: (r or {}).get('rc') == '0' and r.get('promptSha') == psha and r.get('contract') == csha and bool(r.get('schemaSent')) == sent
+        ok = lambda r: ((r or {}).get('rc') == '0' and r.get('promptSha') == psha and r.get('contract') == csha and bool(r.get('schemaSent')) == sent
+                        and (r.get('shape') or 'replay') == shape)   # rows before shape existed: replay
         if not a.force and any(ok(r.get(tid)) for r in done_rows(a.set, a.model)):
             continue   # ran on this prompt (this shard, a sibling shard or the merged model, read now: a resumed or parallel run); a refusal or a timeout runs again
         # --tools= (not --tools ''): a .cmd shim drops an empty argument
         os.makedirs(osp.join(md, 'runs'), exist_ok=True)
         cp = osp.join(md, 'runs', tid + '.system.md')
-        sys_txt = con + (SO_NOTE if sent else '')
+        sys_txt = con + ((PROD_NOTE if prod else SO_NOTE) if sent else '')
         if sys_txt:
             with open(cp, 'w', encoding='utf-8') as fh:
                 fh.write(sys_txt)
-        rest = ['--', '--tools=', '--strict-mcp-config', '--no-session-persistence'] + (['--append-system-prompt-file', cp] if sys_txt else [])
-        argv = [sys.executable, '-X', 'utf8', crafty, 'local', 'claude', '-Model', real, '-Agent', a.agent, '-WaitMinutes', '0', '-PromptFile', osp.join(td, tid, 'prompt.md')] + (['-SchemaFile', sf] if sent else []) + rest
+        flags = ['--strict-mcp-config', '--no-session-persistence'] + (['--append-system-prompt-file', cp] if sys_txt else [])
+        if cloud_tier:   # the cloud client itself: no launcher, seat or proxy
+            argv = [cloud_exe(), '-p', '--output-format', 'json', '--model', cloud_tier, '--tools='] + (['--json-schema', json.dumps(sch)] if sent else []) + flags
+            env = cloud_env({'ANTHROPIC_CUSTOM_HEADERS': 'User-Agent: kit-local-bench-cloud'})
+        else:
+            agent_type = re.split(r'[:@]', str(meta.get('role') or ''))[0] if prod else ''
+            rest = ['--'] + (['--permission-mode', 'dontAsk', '--settings', deny] if prod else ['--tools=']) + flags
+            argv = ([sys.executable, '-X', 'utf8', crafty, 'local', 'claude', '-Model', real, '-Agent', a.agent, '-WaitMinutes', '0', '-PromptFile', osp.join(td, tid, 'prompt.md')]
+                    + (['-SchemaFile', sf] if sent else []) + (['-AgentType', agent_type] if agent_type else []) + rest)
         t0 = time.time()
         from _kit.proc import spawn_hidden
-        pr = (subprocess.Popen(argv, cwd=osp.join(td, tid), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) if os.name == 'nt'   # shares the console: Ctrl+C reaches it
-              else spawn_hidden(argv, cwd=osp.join(td, tid), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+        pin = None
+        if cloud_tier:
+            with open(osp.join(td, tid, 'prompt.md'), 'rb') as fh:
+                pin = fh.read()
+        sin = {'stdin': subprocess.PIPE} if pin is not None else {}
+        pr = (subprocess.Popen(argv, cwd=osp.join(td, tid), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **sin) if os.name == 'nt'   # shares the console: Ctrl+C reaches it
+              else spawn_hidden(argv, cwd=osp.join(td, tid), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **sin))
         try:
-            out, err = pr.communicate(timeout=a.timeoutsec)
+            out, err = pr.communicate(pin, timeout=a.timeoutsec) if pin is not None else pr.communicate(timeout=a.timeoutsec)
             rc = pr.returncode
         except subprocess.TimeoutExpired:
             if os.name == 'nt':   # the client is a grandchild: end the whole tree
@@ -1007,24 +1051,94 @@ def cmd_run(a):
             fh.write(out or b'')
         with open(osp.join(md, 'runs', tid + '.err'), 'wb') as fh:
             fh.write(err or b'')
-        if rc not in (0, 'timeout'):
+        if rc not in (0, 'timeout') and not cloud_tier:
             mark_down_if_server(out, err)
-        row = {'id': tid, 'rc': str(rc), 'sec': round(time.time() - t0, 1), 'at': datetime.datetime.now().isoformat(timespec='seconds'), 'client': 'claude', 'promptSha': psha, 'contract': csha, 'schemaSent': sent}
+        rc = 10 + rc if cloud_tier and rc in (1, 2, 3) else rc   # the client's own 1-3, as the launcher reports them
+        row = {'id': tid, 'rc': str(rc), 'sec': round(time.time() - t0, 1), 'at': datetime.datetime.now().isoformat(timespec='seconds'), 'client': 'claude', 'promptSha': psha, 'contract': csha, 'schemaSent': sent,
+               **({'shape': shape, 'schemaSrc': src} if prod else {})}   # replay rows keep the old keys (rows without shape read as replay)
         res = locked_update(res_p, tid, row, res)   # another writer's rows stay (shards resumed while the old one ran, 12-21: ~70 tasks redone)
         print(f"run {tid}: rc {rc}, {res[tid]['sec']} s", flush=True)
     return 0
 
 
+def step_schema(td, tid, meta):
+    """-Shape production: (schema file, source) of the step's own schema: the StructuredOutput tool's input_schema in the task's
+    transcript, read once into stepschema.json; none there (an ad hoc agent's final report): the answer's deep shape (deepschema.json)."""
+    sp, dp = osp.join(td, tid, 'stepschema.json'), osp.join(td, tid, 'deepschema.json')
+    if osp.exists(sp):
+        return sp, 'transcript'
+    found = None
+
+    def walk(o):
+        nonlocal found
+        if isinstance(o, dict):
+            if o.get('name') == 'StructuredOutput' and isinstance(o.get('input_schema'), dict):
+                found = o['input_schema']
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+    tp = str(meta.get('transcript') or '')
+    if osp.isfile(tp):
+        with open(tp, encoding='utf-8', errors='replace') as fh:
+            for ln in fh:
+                if '"StructuredOutput"' in ln and 'input_schema' in ln:
+                    try:
+                        walk(json.loads(ln))
+                    except ValueError:
+                        pass
+    if found:
+        wjson(sp, found)
+        return sp, 'transcript'
+    if not osp.exists(dp):
+        wjson(dp, deep_schema(rjson(osp.join(td, tid, 'cloud.json'), {}) or {}))
+    return dp, 'derived'
+
+
+def cmd_deny_tool(a):
+    """PreToolUse hook of a production-shape run: StructuredOutput passes; any other tool is refused (exit 2: the reason goes to the model)."""
+    try:
+        name = str((json.loads(sys.stdin.read() or '{}') or {}).get('tool_name') or '')
+    except ValueError:
+        name = ''
+    if name == 'StructuredOutput':
+        return 0
+    print(f'{name or "this tool"} does not run in this replay: every command already ran (its output is in the task). Answer with StructuredOutput.', file=sys.stderr)
+    return 2
+
+
+def cmd_merge(a):
+    """The shards' rows (<model>[~mode]~s<n>, the newest at per id) and their runs/ files into <model>, then score it."""
+    root, base = bench_dir(a.set), re.sub(r'[^\w.-]', '_', a.model)
+    shards = sorted(d for d in (os.listdir(root) if osp.isdir(root) else []) if re.fullmatch(re.escape(base) + r'_s\d+', d))
+    if not shards:
+        print(f'merge: no shards {base}_s<n> in {root}'); return 1
+    md = bench_dir(a.set, a.model, create=True)
+    res_p, got = osp.join(md, 'results.json'), 0
+    for d in shards:
+        for tid, r in (rjson(osp.join(root, d, 'results.json'), {}) or {}).items():
+            have = (rjson(res_p, {}) or {}).get(tid)
+            if not isinstance(r, dict) or (have and str(have.get('at') or '') >= str(r.get('at') or '')):
+                continue
+            for ext in ('.json', '.err', '.system.md'):
+                src = osp.join(root, d, 'runs', tid + ext)
+                if osp.exists(src):
+                    os.makedirs(osp.join(md, 'runs'), exist_ok=True)
+                    shutil.copyfile(src, osp.join(md, 'runs', tid + ext))
+            locked_update(res_p, tid, r, {})
+            got += 1
+    print(f'merge {a.set}/{a.model}: {got} row(s) from {len(shards)} shard(s) ({", ".join(shards)})')
+    return cmd_score(a)
+
+
 def mark_down_if_server(out, err):
     """A shard's failed run caused by the server marks the shared probe down, as a workflow step's does (crafty local run)."""
     try:
-        kl = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))   # <kit>/kitlib
-        if kl not in sys.path:
-            sys.path.insert(0, kl)
-        from crafty.lib import local_model as lm
+        m = lm()
         o, e = (out or b'').decode('utf-8', 'replace'), (err or b'').decode('utf-8', 'replace')
-        if lm.server_failed(o, e):
-            lm.mark_down(lm.local_model_config(), (e.strip().splitlines() or o.strip().splitlines() or [''])[-1])
+        if m.server_failed(o, e):
+            m.mark_down(m.local_model_config(), (e.strip().splitlines() or o.strip().splitlines() or [''])[-1])
     except Exception as x:
         print(f'run: probe mark-down skipped ({x})', file=sys.stderr)
 
@@ -1054,26 +1168,48 @@ def cmd_score(a):
     res = rjson(osp.join(md, 'results.json'), {}) or {}
     sc_p = osp.join(md, 'score.json')
     sc = {k: v for k, v in (rjson(sc_p, {}) or {}).items() if osp.isdir(osp.join(td, k))}   # ids of a rebuilt set drop out
+    m, bare = lm(), not a.model.endswith('~contract')
     for tid in ids:
-        r, sch = res.get(tid), rjson(osp.join(td, tid, 'schema.json'), None)
-        if not r or r.get('promptSha') != (rjson(osp.join(td, tid, 'meta.json'), {}) or {}).get('promptSha') or bool(r.get('schemaSent')) != (isinstance(sch, dict) and bool(sch)):
-            sc.pop(tid, None)   # never run, run on an older prompt, or in the other mode (schema sent or prompt only: never one rate)
+        r = res.get(tid)
+        meta = rjson(osp.join(td, tid, 'meta.json'), {}) or {}
+        shape = (r or {}).get('shape') or 'replay'
+        sch = rjson(step_schema(td, tid, meta)[0] if shape == 'production' else osp.join(td, tid, 'schema.json'), None)
+        if (not r or r.get('promptSha') != meta.get('promptSha') or bool(r.get('schemaSent')) != (isinstance(sch, dict) and bool(sch))
+                or (r.get('contract') is not None and r.get('contract') != sha('' if bare or shape == 'production' else contract_of(td, tid)))):
+            sc.pop(tid, None)   # never run, run on an older prompt, or in the other mode (schema sent or prompt only, contract or bare: never one rate)
             continue
-        meta, schema, cloud = (rjson(osp.join(td, tid, f), {}) for f in ('meta.json', 'schema.json', 'cloud.json'))
+        schema, cloud = sch or {}, rjson(osp.join(td, tid, 'cloud.json'), {})
         JUDGE = judge if meta.get('scoring') in (None, 'judge') else None   # a curated task with objective fields: no model call
+        raw = open(osp.join(md, 'runs', tid + '.json'), encoding='utf-8', errors='replace').read() if osp.exists(osp.join(md, 'runs', tid + '.json')) else ''
+        err = open(osp.join(md, 'runs', tid + '.err'), encoding='utf-8', errors='replace').read() if osp.exists(osp.join(md, 'runs', tid + '.err')) else ''
         rp = parse_reply(reply_of(osp.join(md, 'runs', tid + '.json')))
         best = next((rp[k] for k in ('strict', 'repairable', 'lenient') if isinstance(rp[k], dict)), None)
         sv = best is not None and valid(best, schema)
         oc, why = outcome(best, cloud) if sv else (False, 'tool-call-text' if rp['toolText'] else 'no schema-valid JSON')
-        if r['rc'] not in ('0', 'timeout'):
-            oc, why = None, f"infra: rc {r['rc']} (launcher refusal or client error; {open(osp.join(md, 'runs', tid + '.err'), encoding='utf-8', errors='replace').read()[-160:].strip() if osp.exists(osp.join(md, 'runs', tid + '.err')) else ''})"
+        res_l = m.result_line(raw)
+        pv = m.reply_value(res_l)   # what a workflow step takes: StructuredOutput, else the result text as JSON (fence stripped)
+        prod_ok = isinstance(pv, dict) and valid(pv, schema) and bool(outcome(pv, cloud)[0])
+        client = r['rc'] not in ('0', 'timeout', '1', '2', '3')
+        if r['rc'] in ('1', '2', '3') or (client and m.server_failed(raw, err)):
+            oc, why = None, f"infra: rc {r['rc']} ({'launcher refusal' if not client else 'server failure'}; {err[-160:].strip()})"   # never the model's
+        elif client:   # the client's own exit (11-13: API error, token limit, context): production falls back on it, so it fails here
+            oc, prod_ok = False, False
+            why = f"{'token limit' if m.token_limit(res_l, raw + err) else 'client error'}: rc {r['rc']} ({str((res_l or {}).get('subtype') or '')} {str((res_l or {}).get('result') or err)[-160:].strip()})"
+        if r['rc'] == '0' and ':' in str(meta.get('role') or '') and float(r.get('sec') or 0) > m.STEP_SEC:
+            oc, prod_ok, why = False, False, f"over the step deadline ({r['sec']} s > {m.STEP_SEC} s: production ends it)"
         sc[tid] = {'id': tid, 'role': meta.get('role'), 'tier': meta.get('tier'), 'cloudTier': meta.get('cloudTier') or tier_of(meta.get('tier'), tiers()), 'rc': r['rc'], 'sec': r['sec'], 'strict': isinstance(rp['strict'], dict),
                    'repairable': isinstance(rp['repairable'], dict), 'lenient': isinstance(rp['lenient'], dict), 'toolText': rp['toolText'],
-                   'schema': sv, 'outcome': oc, 'accepted': bool(isinstance(rp['strict'], dict) and sv and oc), 'why': why, 'schemaSent': bool(r.get('schemaSent'))}
+                   'schema': sv, 'outcome': oc, 'accepted': bool(isinstance(rp['strict'], dict) and sv and oc), 'prodAccepted': prod_ok, 'clientErr': client and oc is not None,
+                   'why': why, 'schemaSent': bool(r.get('schemaSent')), 'shape': shape}
     JUDGE = None
     wjson(sc_p, sc)
     print(f'score {a.set}/{a.model}: {len(sc)} scored, {sum(s["accepted"] for s in sc.values())} accepted ({sc_p})')
     return 0
+
+
+def is_infra(s):
+    """No evidence either way: a launcher refusal or a server failure (score's outcome None); rows scored before: rc 1-3."""
+    return s['rc'] not in ('0', 'timeout') and (s.get('outcome') is None if 'clientErr' in s else s['rc'] in ('1', '2', '3'))
 
 
 def summary(sc):
@@ -1084,12 +1220,13 @@ def summary(sc):
     rows = []
     for role, ss in sorted(roles.items()):
         secs = sorted(s['sec'] for s in ss if s['rc'] == '0')
-        infra = sum(s['rc'] not in ('0', 'timeout') for s in ss)
-        rated = len(ss) - infra   # the rate counts only ids the model answered
+        infra = sum(is_infra(s) for s in ss)
+        rated = len(ss) - infra   # the rate counts every id but launcher refusals and server failures (a client error or token limit fails)
         rows.append({'role': role, 'tier': '/'.join(sorted({s.get('tier') or '?' for s in ss})), 'n': len(ss), 'accepted': sum(s['accepted'] for s in ss),
                      'rate': round(100 * sum(s['accepted'] for s in ss) / rated) if rated else None, 'infra': infra,
+                     'prodRate': round(100 * sum(bool(s.get('prodAccepted')) for s in ss) / rated) if rated else None, 'clientErr': sum(bool(s.get('clientErr')) for s in ss),
                      'badJson': sum(not s['strict'] for s in ss if s['rc'] == '0'),
-                     'repairable': sum(s['repairable'] and not s['strict'] for s in ss), 'toolText': sum(s['toolText'] for s in ss),
+                     'repairable': sum(s['repairable'] and not s['strict'] for s in ss if s['rc'] == '0'), 'toolText': sum(s['toolText'] for s in ss),
                      'timeouts': sum(s['rc'] == 'timeout' for s in ss), 'p50': round(statistics.median(secs), 1) if secs else None,
                      'p90': secs[min(len(secs) - 1, round(0.9 * (len(secs) - 1)))] if secs else None})
     return rows
@@ -1108,26 +1245,44 @@ def write_evidence(a, sc):
     per = {}
     for tid, s in sc.items():
         u = bench_unit(rjson(osp.join(td, tid, 'meta.json'), {}) or {'role': s.get('role')}, units)
-        if u and s['rc'] in ('0', 'timeout'):   # infra fails are no evidence
-            e = per.setdefault(u, [0, 0])
+        if u and not is_infra(s):   # infra fails are no evidence
+            e = per.setdefault(u, [0, 0, set()])
             e[0] += bool(s['accepted'])
             e[1] += 1
+            e[2].add(s.get('shape') or 'replay')
     ro = dict(((rjson(p, {}) or {}).get('models') or {}).get('runOn') or {})
-    within = int((cfg().get('bench') or {}).get('withinPoints') or 15)   # the recorded tier output scores 100 by definition
-    for u, (acc, n) in per.items():
+    within, base = int((cfg().get('bench') or {}).get('withinPoints') or 15), cloud_rates(a.set)
+    for u, (acc, n, shapes) in per.items():
         v = ro.get(u, 'cloud')
         v = dict(v) if isinstance(v, dict) else {'on': v}
-        v['evidence'] = {**(v.get('evidence') or {}), a.set: {'model': a.model, 'accepted': acc, 'n': n, 'rate': round(100 * acc / n), 'at': datetime.date.today().isoformat(),
-                                                               'qualifies': 100 * acc / n >= 100 - within}}
+        ref = base.get(u, 100)   # the cloud's own agreement on this unit (run -Cloud), else the recorded output = 100
+        shape = 'production' if shapes == {'production'} else 'replay'   # only production-shape evidence can move a unit to local
+        v['evidence'] = {**(v.get('evidence') or {}), a.set: {'model': a.model, 'shape': shape, 'accepted': acc, 'n': n, 'rate': round(100 * acc / n), 'cloudRate': ref,
+                                                               'at': datetime.date.today().isoformat(), 'qualifies': 100 * acc / n >= ref - within}}
         ro[u] = v
     write_runon(p, ro)
-    print(f'report: evidence for {len(per)} unit(s) written to {p} (models.runOn.<unit>.evidence.{a.set}; settings unchanged)')
+    print(f'report: evidence for {len(per)} unit(s) written to {p} (models.runOn.<unit>.evidence.{a.set}; settings unchanged; replay-shape evidence never moves a unit to local)')
+
+
+def cloud_rates(st):
+    """Per run unit: the accept rate of the cloud reruns (cloud-<tier>, run -Cloud) against the recorded output: the scorer's noise."""
+    root, units, per = bench_dir(st), runon_units(), {}
+    for d in (os.listdir(root) if osp.isdir(root) else []):
+        if not d.startswith('cloud-'):
+            continue
+        for tid, s in (rjson(osp.join(root, d, 'score.json'), {}) or {}).items():
+            u = bench_unit(rjson(osp.join(root, 'tasks', tid, 'meta.json'), {}) or {'role': s.get('role')}, units)
+            if u and not is_infra(s):
+                e = per.setdefault(u, [0, 0])
+                e[0] += bool(s['accepted'])
+                e[1] += 1
+    return {u: round(100 * x / y) for u, (x, y) in per.items() if y}
 
 
 def mode_of(sc):
-    """A score's request mode: 'schema sent' (StructuredOutput tool), 'prompt only' (rows before it), or 'mixed'."""
-    ms = {bool(s.get('schemaSent')) for s in sc.values()}
-    return 'mixed' if len(ms) > 1 else 'schema sent' if ms == {True} else 'prompt only'
+    """A score's request mode: '<replay | production> shape, schema sent' (StructuredOutput tool) or 'prompt only' (rows before it), or 'mixed'."""
+    ms = {(s.get('shape') or 'replay', bool(s.get('schemaSent'))) for s in sc.values()}
+    return 'mixed' if len(ms) > 1 else 'prompt only' if not ms or ms == {('replay', False)} else f"{next(iter(ms))[0]} shape, {'schema sent' if next(iter(ms))[1] else 'prompt only'}"
 
 
 def cmd_report(a):
@@ -1143,9 +1298,11 @@ def cmd_report(a):
     if a.json:
         print(json.dumps(rows)); return 0
     print(f'{a.set} on {a.model} ({mode_of(sc)}): {sum(r["accepted"] for r in rows)}/{sum(r["n"] - r["infra"] for r in rows)} accepted ({sum(r["infra"] for r in rows)} infra)')
-    print(f'{"role":22} {"tier":10} {"n":>3} {"accept":>7} {"p50 s":>7} {"p90 s":>7} {"badJSON":>8} {"repair":>7} {"toolTxt":>8} {"timeout":>8} {"infra":>6}')
-    for r in rows:
-        print(f'{r["role"]:22} {r["tier"]:10} {r["n"]:3} {pct(r["rate"]):>7} {str(r["p50"]):>7} {str(r["p90"]):>7} {r["badJson"]:8} {r["repairable"]:7} {r["toolText"]:8} {r["timeouts"]:8} {r["infra"]:6}')
+    dl = lm().STEP_SEC
+    print(f'{"role":22} {"tier":10} {"n":>3} {"accept":>7} {"prod":>5} {"p50 s":>7} {"p90 s":>7} {"badJSON":>8} {"repair":>7} {"toolTxt":>8} {"timeout":>8} {"client":>7} {"infra":>6}')
+    for r in rows:   # prod: what a workflow step takes (fence stripped); p90! a step unit over the step deadline
+        slow = '!' if ':' in str(r['role']) and (r['p90'] or 0) > dl else ''
+        print(f'{r["role"]:22} {r["tier"]:10} {r["n"]:3} {pct(r["rate"]):>7} {pct(r.get("prodRate")):>5} {str(r["p50"]):>7} {str(r["p90"]) + slow:>7} {r["badJson"]:8} {r["repairable"]:7} {r["toolText"]:8} {r["timeouts"]:8} {r.get("clientErr", 0):7} {r["infra"]:6}')
     return 0
 
 
@@ -1154,8 +1311,9 @@ def report_tiers(a, sc):
     and per unit whether it is within models.local.bench.withinPoints of it (the recorded output = 100)."""
     within, td, units = int((cfg().get('bench') or {}).get('withinPoints') or 15), osp.join(bench_dir(a.set), 'tasks'), runon_units()
     by = {}
+    base = cloud_rates(a.set)
     for tid, s in sc.items():
-        if s['rc'] not in ('0', 'timeout'):
+        if is_infra(s):
             continue   # infra fails are no evidence
         m = rjson(osp.join(td, tid, 'meta.json'), {}) or {}
         t = s.get('cloudTier') or m.get('cloudTier') or tier_of(m.get('tier'), tiers())
@@ -1166,7 +1324,7 @@ def report_tiers(a, sc):
     rows = []
     for t, us in sorted(by.items()):
         acc, n = sum(x[0] for x in us.values()), sum(x[1] for x in us.values())
-        ok = sorted(u for u, (x, y) in us.items() if 100 * x / y >= 100 - within)
+        ok = sorted(u for u, (x, y) in us.items() if 100 * x / y >= base.get(u, 100) - within)   # against the cloud's own rerun when there is one
         rows.append({'tier': t, 'n': n, 'accepted': acc, 'rate': round(100 * acc / n) if n else None, 'units': len(us), 'within': ok,
                      'unitRates': {u: round(100 * x / y) for u, (x, y) in sorted(us.items())}})
     if a.json:
@@ -1230,7 +1388,9 @@ def cmd_diff(a):
 def main(argv):
     """CLI entrypoint for `crafty.py local bench` subcommands."""
     ap = argparse.ArgumentParser(prog='crafty.py local bench', add_help=True)
-    ap.add_argument('verb', choices=['build', 'run', 'score', 'report', 'diff', 'coverage', 'runon', 'baseline'])
+    ap.add_argument('verb', choices=['build', 'run', 'score', 'report', 'diff', 'coverage', 'runon', 'baseline', 'merge', 'deny-tool'])
+    ap.add_argument('-Shape', '--shape', dest='shape', choices=['replay', 'production'], default='replay')
+    ap.add_argument('-Cloud', '--cloud', dest='cloud', default='')
     ap.add_argument('-Set', '--set', dest='set', default='')
     ap.add_argument('-Curate', '--curate', dest='curate', type=int, default=0)
     ap.add_argument('-Keep', '--keep', dest='keep', default='pilot,opus,gaps')
@@ -1248,17 +1408,20 @@ def main(argv):
     ap.add_argument('-Since', '--since', dest='since', default='')
     ap.add_argument('-Transcripts', '--transcripts', dest='transcripts', default='')
     ap.add_argument('-Agent', '--agent', dest='agent', default=os.environ.get('CLAUDE_AGENT') or 'main')
-    ap.add_argument('-TimeoutSec', '--timeoutsec', dest='timeoutsec', type=int, default=600)
+    ap.add_argument('-TimeoutSec', '--timeoutsec', dest='timeoutsec', type=int, default=0)   # 0: the step deadline a workflow step gets (local_model.STEP_SEC)
     ap.add_argument('-Judge', '--judge', dest='judge', default='')
     ap.add_argument('-Degrade', '--degrade', dest='degrade', default='')
     ap.add_argument('-Force', '--force', dest='force', action='store_true')
     ap.add_argument('-Json', '--json', dest='json', action='store_true')
     a = ap.parse_args(argv)
+    if a.verb == 'deny-tool':
+        return cmd_deny_tool(a)
+    a.timeoutsec = a.timeoutsec or lm().STEP_SEC
     a.roles = [x for x in re.split(r'[,\s]+', a.roles) if x]
     a.ids = [x for x in re.split(r'[,\s]+', a.ids) if x]
     a.sets = [x for x in re.split(r'[,\s]+', a.set) if x] if a.verb == 'coverage' else []   # coverage without -Set: every set
     a.set = a.set or default_set()
-    if a.verb in ('run', 'score', 'report', 'diff', 'baseline') and not a.model:
+    if a.verb in ('run', 'score', 'report', 'diff', 'baseline', 'merge') and not a.model and not a.cloud:
         a.model = str(cfg().get('defaultModel') or '')
         if not a.model:
             print(f'{a.verb}: -Model <served id> or models.local.defaultModel'); return 2
@@ -1268,8 +1431,10 @@ def main(argv):
         return cmd_degrade(a)
     if a.verb == 'build' and a.curate:
         return cmd_curate(a)
+    if a.verb != 'run' and a.cloud:   # score / report the cloud rerun by its store name
+        a.model = f'cloud-{a.cloud}'
     return {'build': cmd_build, 'run': cmd_run, 'score': cmd_score, 'report': cmd_report, 'diff': cmd_diff, 'coverage': cmd_coverage, 'runon': cmd_runon,
-            'baseline': cmd_baseline}[a.verb](a)
+            'baseline': cmd_baseline, 'merge': cmd_merge}[a.verb](a)
 
 
 if __name__ == '__main__':
