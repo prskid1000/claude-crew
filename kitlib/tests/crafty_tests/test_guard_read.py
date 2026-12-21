@@ -224,8 +224,10 @@ def test_heavy_kit_pytest_names_the_area(monkeypatch):   # guard log 12-21: 40 k
     monkeypatch.setattr(gd, 'write_log', lambda *a, **k: None)
 
     def deny(cmd, cwd='D:/r/app'):
+        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': cwd})
+        g.raw = g.cmd = cmd   # run() sets them
         try:
-            gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': cwd}).check_heavy()
+            g.check_heavy()
         except gd._Done as e:
             return str(e.out)
         return ''
