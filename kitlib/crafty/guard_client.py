@@ -603,7 +603,7 @@ def glob_rule(ti, cwd=''):
     if above:
         import fnmatch
         down = _fold(osp.relpath(rt[:-1], folder).replace('\\', '/')).split('/')
-        lead = lambda a: [_fold(s) for s in a.split('**')[0].split('/') if s]
+        lead = lambda a: [_fold(s) for s in a.split('/')[:next((n for n, s in enumerate(a.split('/')) if '**' in s), None)] if s]   # up to the first segment holding ** (.r**/ is * there)
         if not any(all(fnmatch.fnmatchcase(d, s) for d, s in zip(down, lead(a))) for a in _brace_alts(tail)):
             return None   # its fixed lead (repo-*/**) never enters the runtime tree: no runtime hit, no walk
     if at.startswith(rt) or above:

@@ -146,6 +146,8 @@ def test_runtime_glob_size(tmp_path, monkeypatch):   # usage -Context: a Glob ov
             guard_client.glob_rule(ti, str(tmp_path))
     assert guard_client.glob_rule({'pattern': '**/mr-1.json', 'path': rt}, str(tmp_path)) is None
     assert guard_client.glob_rule({'pattern': 'src*/**/mr*.json'}, str(tmp_path)) is None   # from above, a lead that never enters the tree
+    with pytest.raises(Denied, match=r'matches 60\+ runtime files'):
+        guard_client.glob_rule({'pattern': 'r*/w**/agents/**/mr*.json'}, str(tmp_path))   # ** inside a name is *: the lead still enters the tree
     assert guard_client.glob_rule({'pattern': '*.json', 'path': f'{rt}/work/agents/a1'}, str(tmp_path)) is None   # 20 files
     idx_file, old = tmp_path / 'rt' / 'cache' / 'glob-index.json', time.time() - 5   # files made after the index: on or below the Glob's path
     for new, name, ti in (('work/new-run', 'q', {'pattern': '*.json', 'path': f'{rt}/work/new-run'}), ('work/agents/a2', 'z', {'pattern': '**/z*.json', 'path': rt})):
