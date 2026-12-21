@@ -265,10 +265,13 @@ def test_show_lists_one_decision(kit_env, monkeypatch, capsys, tmp_path):
     assert decide.decide('list') == 0
     out = capsys.readouterr().out
     assert 'dec-1\n' not in out and 'dec-2\n' in out and 'dec-p' in out and '+2 older answered' in out   # the log: newest answered + every pending
-    rows[-1]['question'], rows[-1]['options'], rows[-2]['options'] = 'q ' * 400, [{'key': 'A', 'label': 'x' * 300}], [{'key': 'A', 'label': 'y' * 300}]
+    rows[-1]['options'] = [{'key': 'A', 'label': 'x' * 300}]
+    rows[-2].update(answer='B', options=[{'key': 'A', 'label': 'y' * 300}, {'key': 'B', 'label': 'b' * 5}])
     monkeypatch.setattr(decide.decisions, 'decision_list', lambda al, style: [len(o.get('question') or '') + sum(len(c['label']) for c in o.get('options') or []) for o in al])
-    assert decide.decide('list') == 0 and f'\n0\n{decide.ROW_MAX + 80}\n' in (out := capsys.readouterr().out) and '1 row(s) cut' in out   # long question / label cut; answered: no options
-    assert decide.decide('show', id_='dec-p') == 0 and '800\n' in capsys.readouterr().out   # show: whole
+    assert decide.decide('list') == 0 and '\n5\n80\n' in (out := capsys.readouterr().out) and '1 row(s) cut' in out   # a long label: cut; answered: the picked option only
+    rows[-1]['question'] = 'q ' * 400
+    assert decide.decide('list') == 0 and f'\n5\n{decide.ROW_MAX + 80}\n' in (out := capsys.readouterr().out) and '1 row(s) cut' in out   # a long question: cut
+    assert decide.decide('show', id_='dec-p') == 0 and '1100\n' in capsys.readouterr().out   # show: whole
 
 
 def test_answer_on_an_env_fix_record_is_refused(kit_env, monkeypatch, capsys):
