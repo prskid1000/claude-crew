@@ -1,6 +1,6 @@
 """phoney avd: list, create, and reset Android emulator AVDs from the lane template.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-67 helpers · L70-145 avd"""
+Sections: L18-68 helpers · L71-151 avd"""
 import os, re, shutil
 import os.path as osp
 from typing import Literal
@@ -8,9 +8,10 @@ from typing import Literal
 from _kit import cli
 from _kit.config import setting, split_list
 from _kit.jsonio import read_json
+from _kit.leases import write_lease_log
 from _kit.paths import kit_path
 
-from .common import IS_WIN, Throw, as_list, props, say, stop_proc, swarm, swarm_lines, throws, wait_poll, warn
+from .common import IS_WIN, Throw, as_list, phone_mutex, props, say, stop_proc, swarm, swarm_lines, throws, wait_poll, warn
 from .config import AVD_TEMPLATE, emu_procs, lane_avd, lane_cap, lane_names, lane_up, resolve_lane, swarm_config
 
 
@@ -140,6 +141,11 @@ def avd(action: Literal['list', 'create', 'reset'], *, lanes: list = None, level
                 _rm(d)
                 _rm(osp.join(avd_home, f'{n}.ini'))
                 _new_avd(c, sdk, avd_home, n)
-            _rm(osp.join(leases, f'{n}.json'))   # any lease on a reset phone is void
+            lf = osp.join(leases, f'{n}.json')
+            with phone_mutex():   # any lease on a reset phone is void; acquire and release hold the same mutex
+                held = read_json(lf)
+                _rm(lf)
+            if isinstance(held, dict) and held:
+                write_lease_log('release', 'lane', n, held, f'avd reset -Level {level}')
             if not no_boot:
                 say(*swarm_lines(swarm('up', '-Lanes', n, '-Mode', 'None', '-ColdBoot'))[-2:])

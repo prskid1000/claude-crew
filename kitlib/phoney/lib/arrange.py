@@ -1,13 +1,13 @@
 """phoney arrange: tile visible emulator windows in a row on the main monitor (Windows).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L10-28 windows · L31-75 arrange"""
+Sections: L10-28 windows · L31-76 arrange"""
 import os, re
 
 from .common import say, warn
-from .config import lane_names, swarm_config
+from .config import lane_avd, swarm_config
 
 
-# ---- windows: top-level windows titled 'Android Emulator - <lane>:' (Win32 via ctypes)
+# ---- windows: top-level windows titled 'Android Emulator - <avd>:<port>' (Win32 via ctypes)
 def _emulator_windows(user32, wt):
     import ctypes
     found = []
@@ -18,7 +18,7 @@ def _emulator_windows(user32, wt):
             if n:
                 b = ctypes.create_unicode_buffer(n + 1)
                 user32.GetWindowTextW(h, b, n + 1)
-                m = re.search(r'Android Emulator - (\w+):', b.value)
+                m = re.search(r'Android Emulator - ([^:]+):', b.value)
                 if m:
                     found.append((m.group(1), h))
         return True
@@ -42,7 +42,7 @@ def arrange(*, gap: int = 16, height_share: float = 0.78):
     user32.MonitorFromPoint.argtypes = [wt.POINT, wt.DWORD]
     # 64-bit handles: declared types, never ctypes' int default
     for fn, at in (('IsWindowVisible', [wt.HWND]), ('GetWindowTextLengthW', [wt.HWND]), ('GetWindowTextW', [wt.HWND, wt.LPWSTR, ctypes.c_int]),
-                   ('ShowWindow', [wt.HWND, ctypes.c_int]), ('GetWindowRect', [wt.HWND, ctypes.POINTER(wt.RECT)]),
+                   ('GetMonitorInfoW', [wt.HMONITOR, ctypes.POINTER(MONITORINFO)]), ('ShowWindow', [wt.HWND, ctypes.c_int]), ('GetWindowRect', [wt.HWND, ctypes.POINTER(wt.RECT)]),
                    ('SetWindowPos', [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT])):
         getattr(user32, fn).argtypes = at
     user32.SetProcessDPIAware()
@@ -51,8 +51,9 @@ def arrange(*, gap: int = 16, height_share: float = 0.78):
     user32.GetMonitorInfoW(user32.MonitorFromPoint(wt.POINT(0, 0), 1), ctypes.byref(mi))   # point 0,0; 1 = primary
     work = mi.work
     mw, mh = work.right - work.left, work.bottom - work.top
-    order = lane_names(swarm_config())
-    wins = sorted(_emulator_windows(user32, wt), key=lambda x: order.index(x[0]) if x[0] in order else -1)
+    by_avd = {lane_avd(l): str(l.get('name')) for l in swarm_config()['lanes']}   # lane AVDs only: the owner's own emulators stay put
+    order = list(by_avd.values())
+    wins = sorted(((by_avd[a], h) for a, h in _emulator_windows(user32, wt) if a in by_avd), key=lambda x: order.index(x[0]))
     if not wins:
         say('no emulator windows found')
         return

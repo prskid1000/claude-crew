@@ -139,12 +139,14 @@ const hollow = (r, keys, work) => { if (!r || typeof r !== 'object' || r.skipped
 let RETRY_ON = false
 const stopWhy = (a, what) => { const rid = [...(OTHER_RID[a.id] || [])].pop(); return `${what} agent returned no usable report (none or hollow) ${RETRY_ON ? `after ${RELAUNCH} relaunches` : 'with no relaunch (step retry off)'}: resume at its checkpoint (crafty.py checkpoint -Agent ${rid || `<devy run id of ${a.id}: bossy.py board>`} -Read)` }
 const WORK_KEYS =['done', 'mrs', 'deferred', 'needsDecision', 'needsEnvFix', 'debate', 'disputes']
-const relaunchNote = (n, ed) => `RELAUNCH ${n} of ${RELAUNCH}: no report came back${ed ? ` (or an empty one). First find what is done: python -X utf8 ${DEV} checkpoint -Agent <your RUN-ID> -Read, origin wip/<your branch> (the last WIP snapshot: git fetch origin, restore its files), wt lease + wt status, git log, board, MR state; never apply a change twice; then ` : `: first python -X utf8 ${DEV} checkpoint -Agent <your RUN-ID> -Read (resume there), then `}do it now (a merged MR: report it, never merge twice). Wait in the foreground; never end your turn while a wait runs.\n`
+// a STEP prompt goes to Bash as written: its note holds no <...> (a redirect)
+const relaunchNote = (n, ed, step) => step ? `RELAUNCH ${n} of ${RELAUNCH}: no report came back; rerun the same command.\n` : `RELAUNCH ${n} of ${RELAUNCH}: no report came back${ed ? ` (or an empty one). First find what is done: python -X utf8 ${DEV} checkpoint -Agent <your RUN-ID> -Read, origin wip/<your branch> (the last WIP snapshot: git fetch origin, restore its files), wt lease + wt status, git log, board, MR state; never apply a change twice; then ` : `: first python -X utf8 ${DEV} checkpoint -Agent <your RUN-ID> -Read (resume there), then `}do it now (a merged MR: report it, never merge twice). Wait in the foreground; never end your turn while a wait runs.\n`
 try { RETRY_ON = true; agent = async (p, o = {}) => { const ed = EDIT.test(o.label), tries = ed || REDO.test(o.label) ? RELAUNCH : 0; let r, err
  for (let n = 0; n <= tries; n++) {
   if (n) { log(`${o.label}: relaunch ${n}/${tries} (${err ? String(err.message || err).slice(0, 80) : r ? 'hollow report' : 'no report'})`); if (typeof setTimeout === 'function') await new Promise((ok) => setTimeout(ok, 20000)) }   // param-ok: relaunch back-off
   const o2 = n ? { agentType: 'devy', ...o, label: `${o.label}@redo${n > 1 ? n : ''}` } : o
-  try { err = null; r = await agentUp(n ? p.replace(/^(STEP: )?/, `$1${relaunchNote(n, ed)}`) : p, o2) } catch (e) { if (!tries || LIMIT.test(String(e.message || e))) throw e; err = e; r = null }
+  const p2 = n ? p.replace(/^(STEP: )?/, `$1${relaunchNote(n, ed, o2.agentType === 'steppy')}`) : p
+  try { err = null; r = await ((o2.agentType === 'steppy' && unfilled(p2, o2.label)) || agentUp(p2, o2)) } catch (e) { if (!tries || LIMIT.test(String(e.message || e))) throw e; err = e; r = null }
   noteRid(o2, r); if (r && !hollow(r, WORK_KEYS, ed)) return mrRefs(r, o2.label) }
  if (err) throw err; return null } } catch { log('WARNING: no step retry') }
 const SO = (label, phase, model = MODELS.step) => ({ label, phase, schema: OK_SCHEMA, model, effort: 'low' })

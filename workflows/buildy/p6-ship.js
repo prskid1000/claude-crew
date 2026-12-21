@@ -21,7 +21,7 @@ Return ok=true when it exits 0, output = its full output.`, { ...SO(`followups:$
  if (!st || !st.ok) { say(a, `WARNING Follow-ups not written (${st ? st.output : 'the step returned nothing'}): add them by hand`); return soft.map((f) => ({ ...f, written: false })) }
  return soft
 }
-// blocking after 2 rounds: owner decision
+// blocking after steps.dev.fixRounds rounds: owner decision
 async function askBlocking(a, r, open, decided) {
  const pend = open.map((f) => decided.get(fkey(f))).filter((v) => v && !['A', 'B'].includes(v))
  if (pend.length === open.length) { say(a, `still blocking; the owner's answer to ${pend[0]} is pending - not merged`); return pend[0] }
@@ -205,10 +205,9 @@ for (const g of outcome.testerGuides) if (g.docsExempt) log(`${g.agent}: ${g.gui
 phase('Deploy')
 const shipped = !stepOn('steps.dev.deployRequest', null, 'on') ? (log('deploy request: off (steps.dev.deployRequest): a person names the MRs in deploy <env>'), []) : out.flatMap((x) => (x.report && x.resumed !== 'done' && !DV(x) ? x.report.mrs.filter((m) => m.merged || m.mergeState === 'SCHEDULED').map((m) => m.url) : []))
 const dp = shipped.length ? await runStep(`# record the merged MRs as pending only: this step deploys nothing and asks nobody
-if [ -f '${KIT}/kitlib/bossy/lib/deploys.py' ]; then python -X utf8 ${ORCH} deploy request -Mrs ${shipped.join(',')} -Run ${RUN} -Note "buildy ${RUN}" -Json -Quiet; else echo NO-DEPLOYS; fi`,
+python -X utf8 ${ORCH} deploy request -Mrs ${shipped.join(',')} -Run ${RUN} -Note "buildy ${RUN}" -Json -Quiet`,
  'deploy-batch', 'Deploy', { whole: true }) : null
-if (dp && /NO-DEPLOYS/.test(dp.output || '')) log('deploy batch skipped: no deploys adapter in this kit (merged work waits for a person)')
-else if (shipped.length) {
+if (shipped.length) {
  try { outcome.deployBatch = JSON.parse((dp && dp.output) || '[]') } catch (e) { outcome.deployBatch = { raw: dp ? dp.output : 'deploy-batch agent returned nothing' } }
  const ask = Array.isArray(outcome.deployBatch) && outcome.deployBatch.some((p) => p && p.trigger === 'ask')
  log(ask ? `DEPLOY ASK: ${shipped.length} MR(s) merged; the coordinator asks the owner once per env (bossy.py deploy plan)`

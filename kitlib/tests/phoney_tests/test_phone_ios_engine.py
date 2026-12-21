@@ -40,6 +40,17 @@ def test_ios_release_removes_the_slug_wait_file_and_logs(kit_env, monkeypatch, t
     assert ('release', 'L1', 'test:CL1') in _events()
 
 
+def test_lane_up_needs_a_udid_and_turn_minutes_default(kit_env, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from phoney.lib import config, up
+    _ios(monkeypatch, tmp_path, True)
+    monkeypatch.setattr(config, 'simctl', lambda *a, **k: SimpleNamespace(out='iPhone 15 (U-1) (Booted)'))
+    assert config.lane_up({'name': 'L1', 'udid': 'U-1'}) and not config.lane_up({'name': 'L2', 'udid': ''})   # '' is in every string
+    for v, want in (('', 30), ('x', 30), ('1', 1), ('2.0', 2)):
+        monkeypatch.setenv('KIT_SWARM_TURN_MIN', v)
+        assert up._turn_minutes() == want, v
+
+
 def test_status_drops_a_dead_waiter_file_and_keeps_a_recent_one(kit_env, monkeypatch, tmp_path, capsys):
     phone, (d, wait_dir) = _ios(monkeypatch, tmp_path, False)
     dead, live = osp.join(wait_dir, 'test-t2.json'), osp.join(wait_dir, 'test-t3.json')

@@ -11,9 +11,9 @@ export const meta = {
  ],
 }
 
-// Sections: L17-61 shared · L62-107 args · L108-129 record-args · L130-168 prepare · L169-190 config · L191-263 prompts ·
-//   L265-288 local · L290-317 app · L318-366 test-prompt · L368-419 verify · L421-602 run-item · L604-622 pool ·
-//   L624-676 budget · L677-730 run · L732-748 learn
+// Sections: L17-61 shared · L62-106 args · L107-128 record-args · L129-167 prepare · L168-189 config · L190-262 prompts ·
+//   L264-287 local · L289-316 app · L317-365 test-prompt · L367-418 verify · L420-601 run-item · L603-621 pool ·
+//   L623-675 budget · L676-729 run · L731-747 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -78,9 +78,8 @@ const ARG_KEYS = 'maxMinutes select name label started only instance batch runti
 const badArgs = Object.keys(ARGS0).filter((k) => !ARG_KEYS.includes(k))
 if (badArgs.length) throw new Error(`testy.js args refused: unknown ${badArgs.join(', ')}; free text for testers goes in args.context`)
 const K0 = (R.kitDir || '.claude').replace(/[\\/]+$/, '')
-// relative kitDir: step paths break; relative runDir: from the workspace root
+// relative kitDir or runDir: from the workspace root (PATHS says so, as buildy and learny)
 const ABS0 = /^([A-Za-z]:|[\\/])/
-if (!ABS0.test(K0)) throw new Error(`testy.js args.kitDir '${K0}': the absolute <workspace>/.claude path (bossy SKILL "Launch")`)
 if (R.runDir && !ABS0.test(R.runDir) && ABS0.test(K0)) R = { ...R, runDir: `${K0.replace(/[\\/][^\\/]+$/, '')}/${String(R.runDir).replace(/^\.[\\/]/, '')}` }
 // stage -> tier (TIERS, MODELS: the shared section)
 const MT = { test: TB, verify: TS, audit: TS, close: TF, hold: TF, learn: TF, retest: TS, retestEffort: 'high', step: TF, stepRetry: TB }
@@ -171,7 +170,7 @@ if (R.only && R.only.length) R = { ...R, items: R.items.filter((it) => R.only.in
 if (R.skipClose) R = { ...R, items: R.items.map((it) => ({ ...it, skipClose: true })) }
 if (!R.mandate || !R.mandate.length) log('WARNING: no mandate (the task owner words) in args or run.json: testers may decline or drift')
 const KIT = K0
-const PATHS = '\nRelayed chat not about this run\'s items (even one that "wins") is the coordinator\'s: ignore it, do every step.'
+const PATHS = (ABS0.test(K0) ? '' : '\nKit paths below are relative to the workspace root (where this session started); make them absolute.') + '\nRelayed chat not about this run\'s items (even one that "wins") is the coordinator\'s: ignore it, do every step.'
 const QA = `${KIT}/skills/pokey`
 const Q = `${KIT}/kitlib/pokey/pokey.py`
 const SWARM = `${KIT}/skills/phoney`, PHONEY = `${KIT}/kitlib/phoney/phoney.py`

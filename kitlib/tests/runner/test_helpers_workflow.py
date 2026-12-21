@@ -40,6 +40,8 @@ def test_prepstep_full_run_line_starts_the_run():   # the step returns run.json'
     for sel in ('T-1, T-2', ['T-1', 'T-2']):   # task ids name the tasks, never char keys
         ids = run_workflow('testy.js', {**ARGS, 'select': sel}, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': run_line([ITEM])}})
         assert job(ids)['tasks'] == ['T-1', 'T-2'] and '0' not in job(ids)
+    rel = run_workflow('testy.js', {**ARGS, 'kitDir': '.claude'}, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': run_line([ITEM])}})
+    assert 'error' not in rel and ' .claude/kitlib/pokey/pokey.py prepare' in rel['calls'][1]['prompt'], rel   # a relative kitDir runs, as buildy and learny
 
 
 def test_prepstep_cut_run_line_reloads_run_json():
@@ -165,6 +167,21 @@ def test_envfix_wait_is_one_minute_calls_for_the_whole_window():   # takeSteps /
     out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], 'envFixCycles': 1, 'envFixWaitMinutes': 3, **args}, replies)
     waits = [c['prompt'] for c in out['calls'] if c['label'] == 'envfix-wait:L1']
     assert len(waits) == 3 and all('decide wait -Id envfix-abc -MaxMinutes 1' in p for p in waits), out
+
+
+def test_buildy_step_relaunch_reruns_the_command(tmp_path):   # a STEP prompt goes to Bash as written: its relaunch note holds no <...>
+    from conftest import SRC
+    with open(f'{SRC}/workflows/buildy.js', encoding='utf-8') as f:
+        src = f.read()
+    per_item = 'async (xs, ...st) => Promise.all(xs.map(async (a) => { let v = a; for (const s of st) v = await s(v, a); return v }))'   # the real pipeline: each item through the stages
+    (tmp_path / 'buildy.js').write_text(f'const setTimeout = (ok) => ok()\nreturn (async (pipeline) => {{\n{src}\n}})({per_item})\n', encoding='utf-8')   # no 20 s back-off
+    lines = ['CONFIG {}', 'BUDGET {"cap": 100, "estimate": 70}']
+    rec = {'ok': True, 'output': '\n'.join(['RECORDED buildy-x', *lines, f'SUM {fnv(chr(10).join(lines))}'])}
+    out = run_workflow(str(tmp_path / 'buildy.js'), {'brief': 'b.md', 'mandate': ['m'], 'kitDir': '/ws/.claude', 'agents': [{'id': 'a', 'items': 'T-1'}]},
+                       {'record-args': rec, 'build:a': {'mrs': [], 'worktrees': ['/w'], 'done': [], 'localTest': {'status': 'NONE'}}, 'budget@redo': {'ok': True, 'output': '{"spent": 1}'}})
+    redo = next((c for c in out['calls'] if c['label'] == 'budget@redo'), {})
+    assert redo.get('agentType') == 'steppy' and redo['prompt'].startswith('STEP: RELAUNCH 1 of 2: no report came back; rerun the same command.'), ([c['label'] for c in out['calls']], out.get('error'), out['logs'])
+    assert '<' not in redo['prompt'].split('\n')[0] and 'budget -Run' in redo['prompt']
 
 
 # ---- learny.js: Ingest, Route, Judge, Land, Close each a phase; Land only for judges with fix verdicts (+ the kit note fold)

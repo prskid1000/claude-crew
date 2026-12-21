@@ -16,7 +16,7 @@ const results = await pipeline(
   const dbt = a.debate && MODE !== 'resume' ? debateOrAsk(a, { ...a.debate, trigger: 'brief' }, 'Build') : null
   const ph = PHASED && !['spike', 'repro'].includes(a.kind)
   let r = await agent(buildPrompt(a) + (ph ? PH.code : ''), dvo(a, 'build', 'Build'))
-  if (!r) return { id: a.id, error: 'agent returned nothing (twice)' }
+  if (!r) return { id: a.id, error: stopWhy(a, 'build') }
   // a HANDOFF keeps its phase; no report: earlier stands
   const asRep = (x) => (x && Array.isArray(x.mrs) ? x : null)
   const goOnIn = async (x, text) => { for (let h = 0; ph && x.handoff && h < HANDOFFS; h++) x = mergeReports({ ...x, handoff: '' }, asRep(await agent(continuePrompt(a, x, `${text === PH.code ? '' : loopFirst(a, x)}HANDOFF: read your resume brief ${x.handoff} first, continue.${LEARN_NOW} ${text}`), dvo(a, 'handoff', 'Build'))), 'Handoff'); return ph && x.handoff ? spent(a, x) : x }
@@ -94,7 +94,7 @@ const results = await pipeline(
   if (await mergeHeld(lt, r.mrs.length && a, r)) {
    const why = lt.status === 'BLOCKED' ? `${lt.blockedKind}: ${lt.blockedReason || ''}` : lt.status === 'NONE' ? 'no local loop: run it, or an owner word (localTest.decisionId)' : fails(lt) || lt.env
    say(a, `local test ${lt.status} - not reviewed, not merged (${why})${['FAIL', 'NONE'].includes(lt.status) || lt.blockedKind === 'remote' ? ': the coordinator decides' : ''}`)
-   return cf({ blocked: `local test ${lt.status}${lt.status === 'FAIL' ? ' after the stronger fix round' : ''}: ${why}` })
+   return cf({ blocked: `local test ${lt.status}${lt.status === 'FAIL' && stepOn('steps.dev.localStrong', a, 'on') ? ' after the stronger fix round' : ''}: ${why}` })
   }
   if (!r.mrs.length) return cf()
   await reloadSteps()

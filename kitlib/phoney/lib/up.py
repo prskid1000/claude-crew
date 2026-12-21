@@ -1,6 +1,6 @@
 """phoney up: boot lanes, run slim once, apply settings, install the APK, and update swarm.json (run by acquire).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19-35 helpers · L38-156 up"""
+Sections: L19-39 helpers · L42-159 up"""
 import datetime, json, os, re
 import os.path as osp
 from typing import Literal
@@ -18,7 +18,11 @@ from .config import PHONE_GB, avd_elsewhere, emu_procs, lane_avd, lane_cap, lane
 
 # ---- helpers: the gate turn, the window rule, a child verb's output
 def _turn_minutes():
-    return int(os.environ['KIT_SWARM_TURN_MIN']) if os.environ.get('KIT_SWARM_TURN_MIN') else 30
+    """KIT_SWARM_TURN_MIN (phone.py's RAM queue sets 1), else 30; empty or not a number: 30."""
+    try:
+        return int(float(os.environ.get('KIT_SWARM_TURN_MIN') or 30))
+    except ValueError:
+        return 30
 
 
 def _turn(c, what, name, gb):
@@ -26,7 +30,7 @@ def _turn(c, what, name, gb):
     r = gate('-Dir', c['dir'], '-Cmd', f'exit 0 #{what} {name}', '-NeedGB', num(gb), '-WaitMinutes', _turn_minutes())
     say(*(r.out or '').splitlines()[-1:])
     if r.code:
-        warn(f'{name} not started: no memory turn within 30 min')
+        warn(f'{name} not started: no memory turn within {_turn_minutes()} min')
     return not r.code
 
 
@@ -73,8 +77,7 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
                 warn(f"{name} not started: AVD {lane_avd(l)} already runs outside the lane (pid {', '.join(str(p.Id) for p in ae)}): close that emulator first")
                 continue
             # the GPU (gpu.exclusive): no boot while another GPU kind holds it, nor under minFreeMB free; the caller's queue retries
-            gw = float(os.environ['KIT_SWARM_TURN_MIN']) if os.environ.get('KIT_SWARM_TURN_MIN') is not None else 30.0
-            if on_gpu and not kit_gate.use_gpu('emulator', name, wait_minutes=gw, min_free_mb=2048):
+            if on_gpu and not kit_gate.use_gpu('emulator', name, wait_minutes=_turn_minutes(), min_free_mb=2048):
                 refused = kit_gate.GPU_REFUSED or {}
                 warn(f"lane {name}: {refused.get('holder')}; not started: no memory turn" if refused.get('vram') else f'{name} not started: no memory turn (waiting for GPU)')
                 continue

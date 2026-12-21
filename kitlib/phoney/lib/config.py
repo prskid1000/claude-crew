@@ -1,6 +1,6 @@
 """phoney config: swarm.config.json loading with defaults, lane resolution helpers, and the lane AVD template.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L60-192 base"""
+Sections: L60-193 base"""
 import os, platform, re
 import os.path as osp
 
@@ -188,5 +188,6 @@ def lane_up(l):
     """Return True if lane l is currently booted (Simulator udid booted on ios, or adb 'device' online)."""
     c = swarm_config()
     if c['kind'] == 'ios':
-        return str(l.get('udid') or '') in ' '.join(simctl('list', 'devices', 'booted', timeout=60).out.splitlines())   # param-ok: hang bound
+        u = str(l.get('udid') or '')   # no udid: no Simulator yet, down ('' is in every string)
+        return bool(u) and u in ' '.join(simctl('list', 'devices', 'booted', timeout=60).out.splitlines())   # param-ok: hang bound
     return any(re.match(rf"^emulator-{l.get('port')}\s+device", x) for x in exe(c['adb'], ['devices']))
