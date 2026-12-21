@@ -138,7 +138,7 @@ RUNS = [   # (args, replies, step labels, DONE line)
       'test:F2': checks('F2', check('C1', 'FAIL', defect='own')), 'close:F2': STEP,
       'verify:F2': {'verdicts': [{'id': 'C1', 'outcome': 'confirmed', 'attempts': 1, 'observed': 'again', 'evidence': [], 'basis': 'a.js:3'}]}},
      ['saved', 'record-args', 'test:F2', 'verify:F2', 'close:F2', 'budget', 'seat-logins', 'plan-record', 'learn'],
-     'DONE: F1: pass 1/2, fail 1, not tested 0, out of scope 0, pending 0 (saved: published) | F2: pass 0/1, fail 1'),
+     'DONE: F1: pass 1/2, fail 1, not tested 0, out of scope 0, pending 0 (saved: published) | F2: pass 0/1, fail 1, not tested 0, out of scope 0, pending 0'),
 ]
 
 
