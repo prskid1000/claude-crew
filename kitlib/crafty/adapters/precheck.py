@@ -446,7 +446,7 @@ def lint_facts(gdir, base, head, own=None):
                 d = os.path.dirname(d)
             if d not in pk and os.path.isfile(os.path.join(d, 'tsconfig.json')):
                 pk.append(d)
-        cf = os.path.join(DT.kit_path('cache'), 'precheck-typecheck.json')   # one typecheck per package and code state
+        cf = os.path.join(DT.kit_path('cache'), 'precheck-typecheck.json')   # one clean typecheck per package and code state
         try:
             with open(cf, encoding='utf-8') as fh:
                 memo = json.load(fh)
@@ -456,11 +456,11 @@ def lint_facts(gdir, base, head, own=None):
         state = git(gdir, 'rev-parse', 'HEAD').strip() + '-' + str(zlib.crc32(git(gdir, 'diff', 'HEAD').encode('utf-8', 'replace')))
         for d in pk[:3]:
             k, res = f'{os.path.normcase(d)}|{state}', None
-            if (res := memo.get(k)) is None:
+            if (res := memo.get(k)) != []:   # [] = a clean run at this state
                 r = run([sys.executable, '-X', 'utf8', os.path.join(kit, 'kitlib', 'crafty', 'crafty.py'), 'check', '-Step', 'typecheck', '-Dir', d], 3600)
                 errs = [x.strip() for x in r.stdout.splitlines() if re.search(r'error TS\d+|\[check\].*(FAIL|UNRUN)', x)] or [r.stdout.strip()[-200:]]
                 res = errs[:5] if r.returncode and 'has no \'typecheck\' step' not in r.stdout else []
-                if not any('UNRUN' in e for e in res):   # a run the gate stopped is no result
+                if not res:   # only a clean run is kept: a failure re-runs, so a deps fix (relinked node_modules) shows (agents dumped and hand-edited this file, 12-18)
                     memo[k] = res
             out += [f'typecheck {os.path.relpath(d, gdir)}: {e}' for e in res]
         os.makedirs(os.path.dirname(cf), exist_ok=True)

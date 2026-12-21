@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-601 context · L604-701 idle
+Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-602 context · L605-702 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -564,10 +564,11 @@ def sql_rule(ti):
         deny(f'kit guard: SELECT * pulls every column into your context: name the columns you need (DESCRIBE <table> first), or look at a few rows with LIMIT <= {SQL_STAR_ROWS}')
     sels = list(re.finditer(r'(?is)\bselect\s+(?:distinct\s+)?([\s\S]*?)\bfrom\b', m))
     s0, s1 = sels[-1].span(1) if sels else (0, -1)
-    items, at = [], s0
+    items, tops, at = [], [], s0
     for i in range(s0, s1 + 1):
         if i == s1 or m[i] == ',':
             items.append(base[at:i])
+            tops.append(m[at:i])   # paren bodies blanked: SUM(EXISTS(SELECT ..)) stays one aggregate
             at = i + 1
     if lim:
         if mx and int(lim.group(1)) > mx:
@@ -579,7 +580,7 @@ def sql_rule(ti):
     if not sels:
         return None   # no FROM: one row
     agg = r'(?i)\b(count|sum|min|max|avg|group_concat|bit_and|bit_or|std|stddev\w*|variance|var_(pop|samp))\s*\('
-    if all(not re.search(r'(?i)\bselect\b', x) and re.search(agg, x) for x in items) and not re.search(r'(?i)\bgroup\s+by\b', q):
+    if all(re.search(agg, x) for x in tops) and not re.search(r'(?i)\bgroup\s+by\b', q):
         return   # every item an aggregate and no GROUP BY: one row
     deny(f'kit guard: a row query without LIMIT can fill your context: add LIMIT <= {_js(mx)} (guard.sqlMaxRows), or aggregate (COUNT, GROUP BY ... LIMIT)')
 

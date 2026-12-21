@@ -110,6 +110,9 @@ def test_sql_rows_times_columns_over_the_big_result_line_is_hinted(monkeypatch):
     assert guard_client.sql_rule({'query': 'SELECT a, b FROM t LIMIT 200'}) is None
     with pytest.raises(Denied, match='without LIMIT'):
         guard_client.sql_rule({'query': 'SELECT a, b FROM t'})
+    assert guard_client.sql_rule({'query': 'SELECT count(*) n, sum(EXISTS(SELECT 1 FROM d WHERE d.p = p.id)) k FROM p'}) is None   # aggregates only: one row
+    with pytest.raises(Denied, match='without LIMIT'):
+        guard_client.sql_rule({'query': 'SELECT (SELECT max(x) FROM d) v FROM p'})
     with pytest.raises(Denied, match="SHOW DATABASES LIKE"):
         guard_client.sql_rule({'sql': 'SHOW DATABASES'})
     assert guard_client.sql_rule({'sql': "SHOW DATABASES LIKE '%fast%'"}) is None
@@ -132,6 +135,11 @@ def test_shell_read_hint_names_the_read_file(tmp_path):   # guard log 2026-12-21
     rd = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) or '' for c in (
         "sed -n '3,5p;9,10p' q/a.py", "sed -n '/^R/,/^E/p' q/d.sh", 'cat 2>/dev/null q/x.md', 'cat > /dev/null <<< ""', 'S=$(sed -n 1p q/d.sh)', 'S=$(cat q/x.md); echo "$S"')]
     assert 'q/a.py" offset 3 limit 3' in rd[0] and 'Grep pattern "^R"' in rd[1] and 'q/x.md"' in rd[2] and not rd[3] and not rd[4] and 'q/x.md"' in rd[5]   # a redirect, a capture: no read; a printed capture is one
+    vr = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) or '' for c in (
+        'W=D:/w; cat $W/a.py', 'W=D:/w; cd $W; cat a.py', 'for F in a b; do cat "$F"; done', 'git log --oneline origin/main..$S', 'git log --oneline',
+        "python - <<'E'\ns=open(p).read().replace('a','b')\n" + 'x=1\n' * 9 + "open(p,'w').write(s)\nE")]
+    assert 'Read file_path "D:/w/a.py"' in vr[0] and '"D:/w/a.py"' in vr[1] and 'file_path "$F"' in vr[2] and not vr[3] and 'a count or a range' in vr[4]   # $VAR set in the call: its value
+    assert 'use Edit' in vr[5]   # a scripted read-replace-write: the Edit tool
 
 
 def test_fetch_json_read_in_the_same_call(tmp_path):   # faults 2026-12-19: curl -o an HTML page, then json.load

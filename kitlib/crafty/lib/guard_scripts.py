@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-459 helpers · L462-1449 json walk · L1452-1490 edits · L1493-1894 commands · L1896-1951 agent id ·
-  L1953-2003 reads · L2005-2629 base tools"""
+Sections: L29-459 helpers · L462-1449 json walk · L1452-1490 edits · L1493-1899 commands · L1901-1956 agent id ·
+  L1958-2008 reads · L2010-2642 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1532,6 +1532,11 @@ def shell_var(word, body):
     return next((g for g in lit.groups() if g is not None), '') if lit else None
 
 
+def _var_path(word, body):
+    """A path word with a leading $X / ${X}: X's literal value from the call (shell_var), else unchanged (guard log 12-21: hints named <cwd>/$W/...)."""
+    return re.sub(r'^\$\{?(\w+)\}?(?=[\\/]|$)', lambda m: shell_var('$' + m.group(1), body) or m.group(0), word or '')
+
+
 def check_script_faults(a, verb=None):
     """Register-KitAdapter guard script-faults: deny (or rewrite) commands that fail the same way again and again; each names its fix."""
     raw, rw = str(a.get('raw') or ''), str(a.get('rw') or '')
@@ -2054,6 +2059,13 @@ def _dir_call():
     return f"python -X utf8 {paths.KIT_DIR.replace(chr(92), '/')}/kitlib/crafty/crafty.py dir -Agent <your RUN-ID> -Name <name>.py (prints the path)"
 
 
+def _inline_use(code, run):
+    """(use, e.g.) of an over-cap program: one that reads a file, replaces text and writes it back is an edit (guard log 12-21: 9 of 31)."""
+    if re.search(r'\.read\(|read_text\(', code) and re.search(r'\.write\(|write_text\(', code) and re.search(r'\.replace\(|\.index\(|re\.sub\(', code):
+        return 'Edit (one call per change)', 'Edit file_path <file> old_string <exact text> new_string <new text>'
+    return 'Write, then run the file', f'{_dir_call()}, Write the program there, then {run} <that path>'
+
+
 def format_base_call(cls, p, cwd, head):
     """Format-KitBaseCall: the exact base-tool call for a denied command: its own pattern, paths and limits (retro tidy-13)."""
     av = list(p.get('args') or [])
@@ -2061,7 +2073,9 @@ def format_base_call(cls, p, cwd, head):
     leaf, text = p.get('leaf') or '', p.get('text') or ''
 
     def full(f):
-        f = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', str(f or '').strip('\'"'))
+        f = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', _var_path(str(f or '').strip('\'"'), p.get('raw') or ''))
+        if f.startswith('$'):
+            return f   # a variable the call computes: never joined to the folder
         try:
             return _full(f if _rooted(f) else _join_path(cwd, f)).replace('\\', '/')
         except (OSError, ValueError):
@@ -2381,8 +2395,7 @@ def check_base_tools(a, verb=None):
                 say('write', f'a heredoc writes {n[0]} lines / {n[1]} chars (cap {w_max_l} / {w_max_c}: guard.writeMaxLines, guard.writeMaxChars)', 'Write',
                     'Write file_path <file> content <the text>')
         elif _STDIN_PROG.search(opn) and n[0] > code_max:
-            say('inline', f'a {n[0]}-line program on stdin (cap {code_max}: guard.inlineMaxLines)', 'Write, then run the file',
-                f'{_dir_call()}, Write the program there, then python -X utf8 <that path>')
+            say('inline', f'a {n[0]}-line program on stdin (cap {code_max}: guard.inlineMaxLines)', *_inline_use(hd.group(5), 'python -X utf8'))
     for hs in re.finditer(r'(?s)@([\'"])\r?\n(.*?)\r?\n\1@', raw):
         n = _size(hs.group(2))
         if _WRITE_RX.search(raw):
@@ -2441,7 +2454,7 @@ def check_base_tools(a, verb=None):
             # cd <dir> && python -X utf8 <rel kit script>: resolved from <dir>; a subshell's cd stays in it, popd goes back
             cd_arg = next((x for x in w[wi + 1:] if not x.startswith('-')), None)
             if re.match(r'^(cd|pushd|set-location|sl|push-location)$', leaf) and cd_arg and not re.match(r'^\s*\(', st[0]):
-                t = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', cd_arg)
+                t = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', _var_path(cd_arg, raw))
                 try:
                     cwd_b = _full(t if _rooted(t) else os.path.join(cwd_b, t))
                 except (OSError, ValueError):
@@ -2455,7 +2468,7 @@ def check_base_tools(a, verb=None):
                 except (OSError, ValueError):
                     kit_run = False
             any_kit = any_kit or kit_run
-            parsed.append({'text': c, 'words': w, 'at': wi, 'leaf': leaf, 'args': w[wi + 1:], 'timeout': to, 'kit': kit_run})
+            parsed.append({'text': c, 'words': w, 'at': wi, 'leaf': leaf, 'args': w[wi + 1:], 'timeout': to, 'kit': kit_run, 'raw': raw})
         seg_n += len([p for p in parsed if not free_step(p)])
         head = parsed[0]
         fed = bool([p for p in parsed[1:] if not _LIMIT.match(p['leaf'])])   # piped into a program: its input
@@ -2542,8 +2555,7 @@ def check_base_tools(a, verb=None):
             if re.match(r'^(python[\d.]*|py|node|deno|bun|perl|ruby|php|bash|sh|zsh|pwsh|powershell)$', lf):   # ref-ok: interpreters a typed command may start
                 code_arg = next((av[j + 1] for j in range(len(av) - 1) if re.match(r'^(-c|-e|--eval|-p|--print|-Command|-command|-r)$', av[j])), None)
             if code_arg and (n := _size(code_arg))[0] > code_max:
-                say('inline', f'{lf} runs {n[0]} lines of inline code (cap {code_max}: guard.inlineMaxLines)', 'Write, then run the file',
-                    f'{_dir_call()}, Write the program there, then {lf} <that path>')
+                say('inline', f'{lf} runs {n[0]} lines of inline code (cap {code_max}: guard.inlineMaxLines)', *_inline_use(code_arg, lf))
             if p is not head:
                 continue   # only a pipeline's own first command reads, finds or searches for you
             lsp_hit = (re.match(r'^(grep|egrep|rg|ag|ack|select-string|sls)$', lf)
@@ -2599,8 +2611,9 @@ def check_base_tools(a, verb=None):
                 while gi < len(av) and av[gi].startswith('-'):
                     gi += 2 if re.match(r'^-[Cc]$', av[gi]) else 1
                 gv, pre = av[gi:], ' '.join(['git'] + av[:gi])
-                if gv[:1] == ['log'] and not re.search(r'(^|\s)(-n\s*\d+|-\d+|--max-count\b|--since\b|--after\b|-L\b|--count\b|\S\.\.\S)|--format=%H\s*$', p['text']):   # a range is bounded
-                    say('bigout', 'git log with no count prints the whole history (git results over the big-result line in 32 agents)', 'a count', f'{pre} log -n 20 --oneline [-- <path>]')
+                if gv[:1] == ['log'] and not re.search(r'(^|\s)(-n\s*\d+|-\d+|--max-count\b|--since\b|--after\b|-L\b|--count\b)|\S\.\.\S|--format=%H\s*$', p['text']):   # a range (main..x) is bounded
+                    say('bigout', 'git log with no count or range prints the whole history (git results over the big-result line in 32 agents)', 'a count or a range',
+                        f'{pre} log -n 20 --oneline [-- <path>], or {pre} log --oneline <base>..<head>')
                 elif gv[:1] in (['diff'], ['show']) and not [x for x in gv if re.match(r'^(--(stat|shortstat|numstat|name-only|name-status|dirstat|summary|no-patch|quiet|exit-code|check)\b|-s$)', x)]:
                     big_git = big_git_hint(pre, gv)
                     if big_git:

@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-139 helpers · L142-225 ask · L228-286 list · L289-357 answer · L360-383 wait · L386-548 record · L551-680 check ·
-  L683-733 verb"""
+Sections: L22-139 helpers · L142-225 ask · L228-291 list · L294-362 answer · L365-388 wait · L391-553 record · L556-685 check ·
+  L688-738 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -278,11 +278,16 @@ def _list(d, a):
         util.emit(decisions.fyi_list(al) if al else None)
         return 0
     if a['json']:
+        if not (a['id'] or a['pending'] or a['run'] or a['item'] or a['task']) and len(al) > LIST_MAX:   # all of them was 1.9 MB on stdout
+            f = osp.join(paths.kit_path('cache', create=True), 'decisions-all.json')
+            jsonio.write_atomic(f, jsonio.dumps(al))
+            print(f"{len(al)} decision(s), {len([o for o in al if o.get('status') == 'pending'])} pending -> {f} (kitbag.py shape {f}; narrow: -Run / -Task / -Item / -Id / -Pending)")
+            return 0
         print(jsonio.dumps(al))
         return 0
     util.emit(decisions.decision_list(al, 'log'))   # formats/decision-list.json; none: 'no decisions'
     if older:
-        print(f'+{older} older answered decision(s): decide list -Run / -Task / -Item <x>, -Id <id>, or -Json for all')
+        print(f'+{older} older answered decision(s): decide list -Run / -Task / -Item <x>, -Id <id>, or -Json (all, to a file)')
     return 0
 
 

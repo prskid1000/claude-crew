@@ -230,6 +230,9 @@ def test_show_lists_one_decision(kit_env, monkeypatch, capsys):
     for f, want in (({'run': 'r1'}, ['dec-0']), ({'item': 'i1'}, ['dec-1']), ({'task': 'T1'}, ['dec-1'])):   # -Run / -Item / -Task narrow
         assert decide.decide('list', json_=True, **f) == 0 and [o['id'] for o in json.loads(capsys.readouterr().out)] == want
     assert decide.decide('list', task='<task>') == 2   # a placeholder: no uncapped log
+    assert decide.decide('list', json_=True) == 0   # all of them: counts + a file, never the store on stdout
+    side = capsys.readouterr().out
+    assert side.startswith(f'{len(rows)} decision(s), 1 pending -> ') and len(json.load(open(side.split(' -> ')[1].split(' (')[0], encoding='utf-8'))) == len(rows)
     monkeypatch.setattr(decide.decisions, 'decision_list', lambda al, style: [o['id'] for o in al])
     assert decide.decide('list') == 0
     out = capsys.readouterr().out
