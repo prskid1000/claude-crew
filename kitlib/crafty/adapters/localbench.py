@@ -982,7 +982,7 @@ def cmd_run(a):
     res_p = osp.join(md, 'results.json')
     res = rjson(res_p, {}) or {}
     env = dict(os.environ)
-    real, bare = a.model.split('~')[0], prod or not a.model.endswith('~contract')
+    real, bare = a.model.split('~')[0], prod or 'contract' not in a.model.split('~')   # a shard (<m>~contract~s1) too
     benv = (cfg().get('bench') or {}).get('env') if not prod else None   # production: models.local.env only, as a step sends
     for k, v in (benv if isinstance(benv, dict) else {} if prod else {'ANTHROPIC_CUSTOM_HEADERS': 'User-Agent: kit-local-bench'}).items():   # every User-Agent names the kit (local_model_env)
         if v is None:
@@ -1170,7 +1170,7 @@ def cmd_score(a):
     res = rjson(osp.join(md, 'results.json'), {}) or {}
     sc_p = osp.join(md, 'score.json')
     sc = {k: v for k, v in (rjson(sc_p, {}) or {}).items() if osp.isdir(osp.join(td, k))}   # ids of a rebuilt set drop out
-    m, bare = lm(), not a.model.endswith('~contract')
+    m, bare = lm(), 'contract' not in a.model.split('~')
     for tid in ids:
         r = res.get(tid)
         meta = rjson(osp.join(td, tid, 'meta.json'), {}) or {}
