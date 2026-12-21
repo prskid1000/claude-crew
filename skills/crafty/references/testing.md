@@ -1,7 +1,7 @@
 # Tests (crafty Rules > Tests)
 Sections: L25-31 Test policy · L33-46 Impact map · L48-65 Preflight · L67-81 Proof · L83-94 Local loop · L96-111 Test cases
 
-Read by devy at steps 2 and 4-5 and revy (kinds mr, kit, config).
+Readers: devy steps 2, 4-5; revy kinds mr, kit, config.
 
 - **Ship:** unit tests for new/changed code-level logic; a regression test per fixed logic bug (red before, green after; kit:
   AGENTS.md "Corrections"); integration/API tests for endpoints touched; no new tests for
@@ -22,7 +22,7 @@ Read by devy at steps 2 and 4-5 and revy (kinds mr, kit, config).
   suites). Each testing goal names its test or manual check. E2E: only `check -Step
   e2e` (the diff's specs with reasons, for the goals doc; none = NOT_TESTED).
 
-## Test policy (`tests.policy.<project>`; `kitbag.py tests policy|audit`, code `kitbag_tests.py`)
+## Test policy (`tests.policy.<project>`; `kitbag.py tests policy|audit`)
 - On for the kit; a product repo off until the owner says yes (CI time). The coverage map is built in
   wide runs only; without it, tests are picked by name / graph.
 - Push gate COVER-GAP: changed code lines no test runs or names, under `gapTargetPct`; new code needs a covering test.
@@ -83,9 +83,9 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
 ## Local loop (crafty step 5; its steps: envy SKILL.md "Local testing")
 - Lease ONLY your items' services (brief "Services"), `-Session <board token>`.
 - Your rounds: until 0 open bugs and every goal PASS, max 3, then FAIL + failing goals (`qa.notLocal`: NOT_TESTED_LOCAL
-  naming the stub passes api / job goals; ui needs `preverify` or `waiver`); each round republishes the AI doc (Rounds row).
+  naming the stub passes api / job goals; ui needs `preverify` or `waiver`); each round republishes the AI doc + Rounds row.
 - /buildy, while that FAIL blocks the merge: `steps.dev.localRounds` (0-3, default 1) fix rounds, then one stronger-model
-  round (`steps.dev.localStrong` on), then `steps.dev.localOnFail`; a NONE report gets one round first.
+  round (`steps.dev.localStrong` on), then `steps.dev.localOnFail`; a NONE report gets one round first (localRounds >= 1).
 - Down container engine: `crafty.py runtime use -Name docker`; `NOT RUN ... left to CI` is no pass: a container test your
   brief or decision names runs with `-Force`.
 - Env or lane limit: ENV-FIX first, never a waiver ask (phoney "Lane capabilities"; a standing rule: crafty D1 `-Rule`).

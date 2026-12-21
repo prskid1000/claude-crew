@@ -73,9 +73,10 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
   kit. Deps-differ warning -> `-LinkFrom <target checkout>`. Worktrees link the `repos[].linkFromByTarget` stores, never
   copy or install (configuration.md "Dependency stores").
 - **Gate:** `crafty.py check` (or `gate -Cmd "<cmd>"`); waits and kills are normal; run it in the background (bounded, no stdin
-  read), then Read its output; while it queues: AGENTS.md "Waits" (other items' code, testing docs, MR text, tracker, review
-  fixes). Still queued when you must stop: push, Draft MR `Not run: <gate>`, report NOT_MERGED. No dev servers by hand; at
-  most one headless browser; Docker / WSL / VMs: `crafty.py runtime use -Name <r>` first, `release` when done.
+  read, killed before `leave`), then Read its output; while it queues: AGENTS.md "Waits" (other items' code, testing
+  docs, MR text, tracker, review fixes). Still queued when you must stop: push, Draft MR `Not run: <gate>`, report
+  NOT_MERGED. No dev servers by hand; at most one headless browser; Docker / WSL / VMs: `crafty.py runtime use -Name
+  <r>` first, `release` when done.
 - **Builds** (75-450 MB each; WATCH past `gate.buildsPerHour`): changed module and named tests only (`-Tests`, `-Touched`);
   no `-Step build` (the env builds its own); review fixes in one rebuild; a flaky test rerun alone; docs and MR text need
   none (`-Force` reruns unchanged sources).
