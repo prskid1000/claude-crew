@@ -291,9 +291,9 @@ def test_lint_poll_write_flags_a_sleep_loop_that_writes_state():   # owner 2026-
     assert kitbag.poll_write_hits(src) == [(1, 'write_state')]
 
 
-def test_wf_dead_paths_resolves_kit_constants():
+def test_ref_dangling_resolves_kit_paths_and_agents_parts():
     """REF-DANGLING in workflows: `${KIT}/x` and consts built on it (an alias, a chain) resolve to kit paths; local files and live paths miss;
-    an AGENTS.md "<part>" pointer names a heading or bold label there."""
+    an AGENTS.md "<part>" pointer names a heading (whole or up to ` (`) or bold label there, as whole words."""
     kit_import_path('bossy')
     import kitbag
     src = ("const K0 = (R.kitDir || '.claude').replace(/x/, '')\nconst KIT = K0     // alias\nconst QA = `${KIT}/skills/pokey`\n"
@@ -301,8 +301,9 @@ def test_wf_dead_paths_resolves_kit_constants():
     live = {'kitlib/pokey/pokey.py', 'skills/pokey/SKILL.md'}
     assert kitbag.wf_dead_paths(src, live.__contains__) == [(4, 'skills/pokey/pokey.py')], kitbag.wf_dead_paths(src, live.__contains__)
     agents = '## Agent contract (every agent)\n- **Decision pauses**: ask\n## Multi-agent work, builds\n'
-    text = 'AGENTS.md "Agent contract" Learn\n(AGENTS.md \\"Decision pauses\\")\nAGENTS.md "Multi-agent work"\nAGENTS.md "Parity"\nAGENTS.md "<part>"\n'
-    assert kitbag.agents_ref_misses(agents, text) == [(4, 'Parity')]   # a heading, a bold label, an escaped quote pass; a placeholder is skipped
+    text = ('AGENTS.md "Agent contract" Learn\n(AGENTS.md \\"Decision pauses\\")\nAGENTS.md "Multi-agent work"\nAGENTS.md "Parity"\nAGENTS.md "<part>"\n'   # ref-ok: fixture
+            'AGENTS.md "Agent contract (every agent)"\nAGENTS.md "Agen"\nAGENTS.md "Gone"  # ref-ok: quoted on purpose\n')   # ref-ok: fixture
+    assert kitbag.agents_ref_misses(agents, text) == [(4, 'Parity'), (7, 'Agen')]   # whole heading, bold label, escaped quote pass; placeholder, ref-ok skipped
 
 
 def test_tests_audit_expects_duplicates_dead_refs(tmp_path):

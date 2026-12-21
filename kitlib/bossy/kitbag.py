@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-115 state · L116-295 the one name normaliser (owner 2026-11-25) · L297-412 kitlog ·
   L414-1118 load · L1120-1684 lint · L1686-2025 lint command · L2027-2157 audit · L2159-2190 registry · L2192-2249 runOn ·
-  L2251-2337 tools · L2339-3107 parity · L3109-3375 arch lint · L3377-3519 prose · L3521-3718 code · L3720-3960 sections ·
-  L3962-4037 budget · L4039-4322 migrate · L4324-4466 plugins · L4468-4660 state lint · L4662-4729 main"""
+  L2251-2337 tools · L2339-3107 parity · L3109-3377 arch lint · L3379-3521 prose · L3523-3720 code · L3722-3962 sections ·
+  L3964-4039 budget · L4041-4324 migrate · L4326-4468 plugins · L4470-4662 state lint · L4664-4731 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -1418,7 +1418,7 @@ def lint(k, g=None, org_terms=None):
             for ln, t in wf_dead_paths(k.texts.get(f, ''), lambda p: p in k.fileset or p in k.all):
                 bad('REF-DANGLING', f'{f}:{ln}', f'{t}: no such kit file')
     for f in k.files if 'AGENTS.md' in k.texts else []:   # AGENTS.md "<part>" pointers: code and docs quote its parts
-        for ln, part in [] if f.startswith('kitlib/tests/') else agents_ref_misses(k.texts['AGENTS.md'], k.texts.get(f, '')):   # test fixtures quote missing parts
+        for ln, part in [] if f == 'CLAUDE.md' else agents_ref_misses(k.texts['AGENTS.md'], k.texts.get(f, '')):   # CLAUDE.md's text inlines AGENTS.md
             bad('REF-DANGLING', f'{f}:{ln}', f'AGENTS.md "{part}": no such heading or bold label there')
     # ---- reach from CLAUDE.md
     for f, n in sorted(g['nodes'].items()):
@@ -3151,10 +3151,12 @@ def poll_write_hits(text):
 
 
 def agents_ref_misses(agents, text):
-    """[(line, part)] of `AGENTS.md "<part>"` pointers in text whose part starts no heading (up to ` (` / `:`) or bold label of agents."""
-    parts = [re.split(r'\s*[(:]', h)[0] for h in re.findall(r'(?m)^#+\s+(.+)$', agents)] + re.findall(r'\*\*([^*:]+?):?\*\*', agents)
-    return [(text.count('\n', 0, m.start()) + 1, m.group(1)) for m in re.finditer(r'AGENTS\.md`?\s+\\?"([A-Z][^"\\\n]{1,59})\\?"', text)
-            if not any(p.startswith(m.group(1)) for p in parts)]
+    """[(line, part)] of `AGENTS.md "<part>"` pointers in text whose part is no whole-word start of a heading (whole, or up to ` (` / `:`)
+    or bold label of agents; a `ref-ok` line (a fixture) passes."""
+    parts = [x for h in re.findall(r'(?m)^#+\s+(.+)$', agents) for x in (h.strip(), re.split(r'\s*[(:]', h)[0])] + re.findall(r'\*\*([^*:]+?):?\*\*', agents)
+    lines = text.splitlines()
+    hits = [(text.count('\n', 0, m.start()) + 1, m.group(1)) for m in re.finditer(r'AGENTS\.md`?\s+\\?"([A-Z][^"\\\n]{1,59})\\?"', text)]
+    return [(ln, q) for ln, q in hits if 'ref-ok' not in lines[ln - 1] and not any(p == q or p.startswith((q + ' ', q + ',')) for p in parts)]
 
 
 def wf_dead_paths(src, exists):

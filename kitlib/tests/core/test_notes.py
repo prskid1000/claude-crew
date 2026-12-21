@@ -136,7 +136,7 @@ def test_lint_measures_each_mode_and_checks_when_tags(kit_conf):
     assert [(p[0], p[1]) for p in probs] == [('MODE-TAG', 'ROUTER.md'), ('MODE-TAG', 'x.md')] and 'red' in probs[0][2]   # a bad value; a block outside ROUTER.md
 
 
-def test_start_doc_warns_flow_blocks_skill_names_and_dup_facts():
+def test_start_doc_errors_flow_blocks_skill_names_and_dup_facts():
     import importlib
     from helpers import kit_import_path
     kit_import_path('bossy')
@@ -150,7 +150,9 @@ def test_start_doc_warns_flow_blocks_skill_names_and_dup_facts():
              'skills/envy/SKILL.md': '---\nname: local-env\n---\nlearn -Skill local-env\n**Files** read or run each only at its step, never in between.\n',
              'skills/pokey/SKILL.md': '---\nname: pokey\n---\n**Files** read or run each only at its step, never in between.\n'}
     k, probs = type('K', (), {'dir': real, 'files': sorted(texts), 'texts': texts, 'repo_files': []})(), []
-    importlib.import_module('kitbag').plugin('note').lint_hook(k, probs, {})   # errors, not warnings
+    mod = importlib.import_module('kitbag').plugin('note')
+    mod.lint_hook(k, probs, {})   # errors, not warnings
+    assert not [w for w in mod.warn_hook(k) if w[0] in ('FLOW-LITERAL', 'AGENT-BLOCK', 'SKILL-NAME', 'DUP-FACT')]   # reported once
     got = sorted((w[0], w[1]) for w in probs)
     assert got == [('AGENT-BLOCK', 'agents/b.md'), ('DUP-FACT', 'AGENTS.md:3'), ('FLOW-LITERAL', 'AGENTS.md:1'), ('FLOW-LITERAL', 'AGENTS.md:2'),
                    ('SKILL-NAME', 'skills/envy/SKILL.md'), ('SKILL-NAME', 'skills/envy/SKILL.md:4')]   # ROUTER when blocks, the Files block header: exempt
