@@ -35,11 +35,11 @@ another file kind there. Forms: json, dir (one JSON per key, default `*.json`), 
 | `automerge` | `devtools.py merge`, `bossy.py track run` | `json v1: refs` | an entry until its MR merges |
 | `mr-ignore` | `bossy.py track ignore` | `json v1: mrs` | keep |
 | `published` | `devtools.py doc --key`, `crafty.py tracker create -Key` | `dir v1: key` | keep |
-| `desc-backups` | `Set-TrackerDescription` | `text v0` | newest 10 per task |
+| `desc-backups` | `_kit.tracker` | `text v0` | newest 10 per task |
 | `wip-patches` | `wt release` | `text v0` | until applied |
 | `param-state` | `_kit.params` | `json v0: byKey` | keep (raw obs 14 d, hourly sketches 90 d) |
-| `params-changes` | `kitlog` (`Write-KitParamChange`) | `jsonl v0: at key ctx` | keep (append-only) |
-| `logs-summary` | `kitlog` (`Invoke-KitLogTrim`) | `jsonl v0: at stream period n` | keep |
+| `params-changes` | `_kit.params`, `kitbag.py settings` | `jsonl v0: at key ctx` | keep (append-only) |
+| `logs-summary` | `lib/storage.py` (log trim) | `jsonl v0: at stream period n` | keep |
 | `outcomes` | `kitlog` (`lib/outcomes.py`: supervise, `learny prep`) | `jsonl v0: at task stage` | keep (append-only) |
 | `standing-rules` | `bossy.py decide rules`, `decide answer` (its ask) | `json v1: rules` | keep (approved ones -> `rules/standing-rules.local.md`) |
 | `forgotten` | `kitbag.py forget` | `text v0` | `forget --purge` |

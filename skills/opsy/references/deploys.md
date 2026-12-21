@@ -86,8 +86,3 @@ Owner 2026-11-27: `deploy <env> full` or "full deployment" (the recorded answer 
    Skipped: the plan's per-MR list, OUT-OF-AREA, MR-body order, per-MR deployed check.
 3. Verify per env: deploy job green, health / probe 200, smoke, error rate vs the hour before, no new log errors;
    `deploy record -Env <target> -By <who>`; `deploy intest -Apply` (no -Mrs / -Env: every task whose MRs are all live).
-
-## Before an ask
-An ask (`decide ask`, AskUserQuestion) about testing, deploying or a task's state: first `pokey.py deployed -Mrs <its MRs>`
-and `crafty.py tracker view <id>`, their result in the ask. Every MR deployed and the task in test: no ask, route it (R8
-`/testy` when it has a human testing doc and no org row sends it to a person). ENV-FIX and other decisions: as before.
