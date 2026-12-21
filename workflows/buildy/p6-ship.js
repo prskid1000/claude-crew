@@ -121,7 +121,7 @@ async function waitMerged(wait, label, tries = WAIT_SLICES) {
 async function producersOpen(a) {
  if (!DEPS[a.id].length) return []
  const prods = await Promise.all(DEPS[a.id].map((id) => SETTLED[id].p))
- const unmerged = (i) => !prods[i] || !prods[i].report || !prods[i].report.mrs.length ? [{ url: '' }] : prods[i].report.mrs.filter((m) => !m.merged && !MERGED_SEEN.has(nu(m.url)))
+ const unmerged = (i) => !prods[i] || !prods[i].report || !prods[i].report.mrs.length ? [{ url: '' }] : uniqMr(prods[i].report.mrs).filter((m) => !m.merged && !MERGED_SEEN.has(nu(m.url)))
  const wait = DEPS[a.id].flatMap((id, i) => unmerged(i))
  if (wait.every((m) => m.url && ['SCHEDULED', 'WAIT'].includes(m.mergeState) && !isHeld(m))) await waitMerged(wait, `producer-wait:${a.id}`)
  return DEPS[a.id].filter((id, i) => unmerged(i).length)

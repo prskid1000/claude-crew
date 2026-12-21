@@ -465,6 +465,7 @@ def test_track_refs_and_dangling_routes(kit_env, monkeypatch, tmp_path):
     from bossy.lib import track
     assert not track.MR_REF.fullmatch(track.norm_ref('https://gitlab.example/-/project/1234/merge_requests/71'))   # refused on add, BADREF on run
     assert track.MR_REF.fullmatch(track.norm_ref('https://gitlab.example/g/shop-web/-/merge_requests/71'))
+    assert track.norm_ref('https://gitlab.example/g/shop-web/merge_requests/71') == track.norm_ref('https://gitlab.example/g/shop-web/-/merge_requests/71')   # both forms: one key
     (tmp_path / 'run-live.json').write_text('{}', encoding='utf-8')
     err = {'run-old': '404 Not Found', 'run-ended-b': 'ClickUp API error (HTTP 401): {"err":"Team not authorized"}', 'T2': 'timed out'}
     monkeypatch.setattr(tracker, 'get_task', lambda i: {'name': 'x'} if i == 'T1' else (_ for _ in ()).throw(RuntimeError(err[i])))

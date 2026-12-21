@@ -60,8 +60,9 @@ let HOLD = [], HOLD_NOTE = ''
 const hold = (h) => { HOLD = [...HOLD, ...(h === true ? ['*'] : [].concat(h || []).map((x) => String(x).toLowerCase().replace(/\/+$/, '').split('/').pop()))]
  HOLD_NOTE = HOLD.length ? `\nMERGE HOLD: never merge or schedule MRs in ${HOLD.includes('*') ? 'ANY repo' : HOLD.join(', ')} (a person merges): open, merged=false, "held for approval".` : '' }; hold(A.holdMerge)
 const has = (f, u) => new RegExp(u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?!\\d)').test(String(f.mr || ''))
-const nu = (u) => String(u || '').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase()
-const uniqMr = (l) => l.filter((m, i) => l.findIndex((n) => nu(n.url) === nu(m.url)) === i).map((m) => ({ ...m, merged: l.every((n) => nu(n.url) !== nu(m.url) || n.merged) }))
+// one MR key <repo>!<iid> for every form (.../-/merge_requests/<n>, .../merge_requests/<n>, a sub-page, group/repo!n): one MR stored twice stays one
+const nu = (u) => { const s = String(u || '').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase(), m = /\/([^/]+)\/(?:-\/)?(?:merge_requests|pulls?|pull-requests|pullrequest)\/(\d+)(?:\/|$)/.exec(s) || /([^/\s!]+)!(\d+)$/.exec(s); return m ? `${m[1]}!${m[2]}` : s }
+const uniqMr = (l) => l.filter((m, i) => l.findIndex((n) => nu(n.url) === nu(m.url)) === i).map((m) => ({ ...m, merged: l.some((n) => nu(n.url) === nu(m.url) && n.merged) }))   // merged is final: any copy
 // a report's mrs: MR links or <repo>!<iid> only; a URL an agent built from remote + branch (github.com/origin/<branch>, faults 2026-12-09) = no MR yet
 const MR_LINK = /(\/(-\/)?(merge_requests|pulls?|pull-requests|pullrequest)\/\d+|^[\w./-]+!\d+)(\/(diffs|commits|pipelines|changes|files|checks|overview))?$/i
 const MR_PAGE = /(\/(?:-\/)?(?:merge_requests|pulls?|pull-requests|pullrequest)\/\d+)\/(?:diffs|commits|pipelines|changes|files|checks|overview)\/?(?=[?#]|$)/i   // a sub-page: the bare MR link kept

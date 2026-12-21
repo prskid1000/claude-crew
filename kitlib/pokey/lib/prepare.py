@@ -49,7 +49,7 @@ def task_mrs(description, track):
     from _kit.host import mr_url_parts
     mrs = [x for x in (((track or {}).get('track') or {}).get('mrs') or []) if x]
     if not mrs:
-        mrs = list(dict.fromkeys(f"{mu['repo'].split('/')[-1]}!{mu['n']}" for u in re.findall(r'https?://\S+?/(?:-/merge_requests|pulls?|pull-requests)/\d+', description or '')
+        mrs = list(dict.fromkeys(f"{mu['repo'].split('/')[-1]}!{mu['n']}" for u in re.findall(r'https?://\S+?/(?:(?:-/)?merge_requests|pulls?|pull-requests)/\d+', description or '')
                                  if (mu := mr_url_parts(u))))
     return mrs
 

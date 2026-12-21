@@ -1102,8 +1102,8 @@ def followups(findings, url):
 
 def _mr_read(url, verb):
     """An MR / PR URL, <repo>!<iid> or <group>/<repo>!<iid> -> (host, project, iid, the MR via mr.get); unreadable -> exit."""
-    m, r = re.match(r'^\w+://([^/]+)/(.+?)/(?:-/merge_requests|pulls?|pull-requests|pullrequest)/(\d+)', str(url)), _norm_ref(url)
-    if m:   # a URL without its group (host/<repo>/-/merge_requests/<n>: a 404) takes the configured path as <repo>!<n> does
+    m, r = re.match(r'^\w+://([^/]+)/(.+?)/(?:(?:-/)?merge_requests|pulls?|pull-requests|pullrequest)/(\d+)', str(url)), _norm_ref(url)
+    if m and not re.search(r'(^|/)-(/|$)', m.group(2)):   # a URL without its group (host/<repo>/-/merge_requests/<n>: a 404) takes the configured path as <repo>!<n> does
         host, proj, iid = host_kind(m.group(1)), m.group(2).replace('/_git/', '/'), m.group(3)
         proj = _ref_path(host, proj)
     elif r:   # <repo>!<iid> or <group>/<repo>!<iid>: the configured host
@@ -1211,8 +1211,8 @@ def _norm_ref(ref):
     """'web!12', quoted ref, MR/PR URL or alias -> (repo, iid) as bossy.py track stores them."""
     r = str(ref or '').strip().strip('\'"')
     group = host_group()
-    m = re.search(r'://[^/]+/(?P<p>[\w./-]+?)/(?:-/merge_requests|pulls?|pull-requests|pullrequest)/(?P<i>\d+)', r)
-    if m:
+    m = re.search(r'://[^/]+/(?P<p>[\w./-]+?)/(?:(?:-/)?merge_requests|pulls?|pull-requests|pullrequest)/(?P<i>\d+)', r)
+    if m and not re.search(r'(^|/)-(/|$)', m.group('p')):   # .../-/project/<id>/...: no repo path
         p = m.group('p').replace('/_git/', '/')
         if group and p.lower().startswith(group.lower() + '/'):
             p = p[len(group) + 1:]

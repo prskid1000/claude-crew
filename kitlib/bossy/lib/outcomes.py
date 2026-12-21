@@ -2976,7 +2976,7 @@ def area_mrs(area):
         ag = (w.get('agents') or {}).get(area) if isinstance(w.get('agents'), dict) else None
         for m in _list((ag or {}).get('mrs') if isinstance(ag, dict) else None):
             u = _s(m.get('url')) if isinstance(m, dict) else _s(m)
-            mm = re.search(r'([^/]+)/-/merge_requests/(\d+)', u)
+            mm = re.search(r'([^/]+)/(?:-/)?merge_requests/(\d+)', u)
             if mm:
                 out.append(f'{mm.group(1)}!{mm.group(2)}')
             elif u:

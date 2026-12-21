@@ -506,7 +506,7 @@ def pin_ref(r):
 def deploy_word_pin(d):
     """Parse commit/MR/exclusion pins from a deploy decision word text into {commit, mrs, not, pinned, full}."""
     ans, sha = str(d.get('answer') or ''), str(d.get('commit') or '').strip().lower()
-    rx = r'(?:https?://\S+?/-/merge_requests/\d+|https?://\S+?/pull/\d+|[\w./-]*![0-9]+)'
+    rx = r'(?:https?://\S+?/(?:-/)?merge_requests/\d+|https?://\S+?/pull/\d+|[\w./-]*![0-9]+)'
     if not sha:
         m = re.search(r'(?i)\b(?:pinned\s+(?:at|to)|pin|commit|sha|head)\s+((?=[0-9a-f]*\d)[0-9a-f]{7,40})\b', ans)
         if m:

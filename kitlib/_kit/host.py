@@ -16,7 +16,7 @@ LAST_ERROR = ''       # $global:KitHostError
 MEMO = {}             # $global:KitHostMemo: 90 s per verb + args
 FETCHED = {}          # $global:KitFetched: git fetch memo (10 min)
 _ST = {'ctx': None, 'warned': False, 'names': None}
-MR_SEG_RX = r'(?:-/merge_requests|pulls?|pull-requests|pullrequest)'
+MR_SEG_RX = r'(?:(?:-/)?merge_requests|pulls?|pull-requests|pullrequest)'   # GitLab serves both /-/merge_requests and /merge_requests
 _WRITES = ('mr.create', 'mr.update', 'mr.merge', 'mr.unauto', 'mr.note')
 _HOST_CLI = {
     'gitlab': {'exe': 'glab', 'noun': 'mr', 'allow': ['mr *', 'api *', 'auth status*'], 'source': ['-s', '--source-branch'], 'target': ['-b', '--target-branch'],
@@ -99,10 +99,10 @@ def host_type():
 
 def mr_url_parts(url):
     """ConvertFrom-MrUrl -> {repo, n, type} | None."""
-    m = re.match(r'^https?://(?P<h>[^/\s]+)/(?P<p>[^\s?#]+?)/(?P<s>-/merge_requests|pulls?|pull-requests|pullrequest)/(?P<n>\d+)', str(url or ''), re.I)
-    if not m:
+    m = re.match(r'^https?://(?P<h>[^/\s]+)/(?P<p>[^\s?#]+?)/(?P<s>(?:-/)?merge_requests|pulls?|pull-requests|pullrequest)/(?P<n>\d+)', str(url or ''), re.I)
+    if not m or re.search(r'(^|/)-(/|$)', m['p']):   # .../-/project/<id>/merge_requests/<n>: no repo path
         return None
-    t = {'-/merge_requests': 'gitlab', 'pull': 'github', 'pulls': 'gitea', 'pull-requests': 'bitbucket', 'pullrequest': 'azure'}[m['s'].lower()]
+    t = {'-/merge_requests': 'gitlab', 'merge_requests': 'gitlab', 'pull': 'github', 'pulls': 'gitea', 'pull-requests': 'bitbucket', 'pullrequest': 'azure'}[m['s'].lower()]
     return {'repo': re.sub('/_git/', '/', m['p'], flags=re.I), 'n': m['n'], 'type': 'gitea' if t == 'github' and host_kind(m['h']) == 'gitea' else t}
 
 

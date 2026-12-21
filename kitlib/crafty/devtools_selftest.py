@@ -500,7 +500,7 @@ def _publish_selftest(expect, refused):
         fx = lambda p, s='nit': {'mr': 'https://h/g/r/5', 'file': 'a.ts', 'line': 3, 'severity': s, 'problem': p}
         n1 = followups([fx('rename x'), fx('rename  x', 'should-fix'), fx('add a test')], 'https://h/g/r/-/merge_requests/5')
         n2 = followups([fx('add a test'), fx('trim y')], 'https://h/g/r/-/merge_requests/5')
-        mb['b'] = mb['b'].replace('\n', '\r\n'); n3 = followups([fx('trim y'), fx('z')], 'https://h/g/r/-/merge_requests/5')
+        mb['b'] = mb['b'].replace('\n', '\r\n'); n3 = followups([fx('trim y'), fx('z')], 'https://h/g/r/merge_requests/5')   # GitLab's form without /-/ too
         u5, u55 = 'https://h/g/r/-/merge_requests/5', 'https://h/g/r/-/merge_requests/55'
         expect('followups: a review report ({"findings": [...]}), a bare list and a string finding all read as finding objects; other shapes drop',
                [len(findings_list(x)) for x in ({'findings': [{'mr': u5}, 'rename x', 3]}, [{'mr': u5}], {'mr': u5, 'problem': 'p'}, 'x', None)] == [2, 1, 1, 0, 0] and len(of_mr(findings_list({'findings': ['rename x']}), u5, [u5])) == 1)
