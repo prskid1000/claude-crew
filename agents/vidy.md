@@ -28,8 +28,9 @@ segment (`STEP:` one segment of a long video: steps 3-4 for `-Segment <n>` only,
 5. Analyse everything in this pass against the context (merged index, all segments): what the person did, what the app
    answered, where it diverged.
 6. Kinds question and index (never segment): the analysis doc JSON (`<kit>/skills/vidy/references/media.md` "Analysis
-   doc"), then `pokey.py evidence doc <key> -File <it> [-Item <task>] [-Mr <url>]` -> its `doc:` link. `board msg -Kind
-   report` the report to the caller first; then `pokey.py evidence verify <key> --tune` in the background. Its
+   doc"; no org names, context from the item and config), then `pokey.py evidence doc <key> -File <it> [-Item <task>]
+   [-Mr <url>]` -> its `doc:` link. `board msg -Kind report` the report to the caller first; then `pokey.py evidence
+   verify <key> --tune` in the background. Its
    `ambiguous misses`: read only those windows (`read-chunk <key> -At <m:ss> -Window 2 -Frames 4`, within
    `media.vidy.labelTokens`); a real miss: `bossy.py learn -Skill vidy -Kind defect-missed -Text "<window: what>"`.
 

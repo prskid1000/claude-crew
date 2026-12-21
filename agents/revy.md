@@ -22,7 +22,8 @@ serve>` (none named: no -Run) alone in a call; checkpoint `-Step review` per rou
    origin`, `diff --stat origin/<target>...<MR head sha>` (kit commit: `show --stat <sha>`), then each file's diff as you
    review it (`... -- <path>`); never a whole diff saved to a file.
 2. Surrounding code (`git -C <checkout> show <sha>:<path>`), the repo's `CLAUDE.md`, the testing-goals doc. Kind mr also:
-   `devtools.py spec show <task> --rules`, acceptance lines, your area's `<brief>.contracts.md` rows.
+   `devtools.py spec show <task> --rules` (area rules + OPEN decision ids), acceptance lines, your area's
+   `<brief>.contracts.md` rows; a linked document: the range a rule names.
 3. Check against the items asked and crafty Rules (kit: `kit-admin.md`; lint; `kitbag.py flow --impact <changed file>`: a
    missed caller or test area is a finding). Tests: testing.md "Ship" and "Shape" (kit: lint TEST-BUGNAME); every goal names
    its test or local check; local-env proof present (or "local env: none"). A weakened, skipped or deleted test or assert,
@@ -32,8 +33,9 @@ serve>` (none named: no -Run) alone in a call; checkpoint `-Step review` per rou
    "Impact map"). Missed before: a proxy / relay endpoint allow-lists its methods and paths; no lock or transaction held
    across an external call; ids from model or user output validated (format, ownership) before use.
    **Spec rules** (kind mr, blocking): each rule of the area judged from the code, not the author's `specRules`: as written /
-   different / missing + file:line (`rules`); expected values copied from the code, not the spec; a contract shorter than its
-   rule; an answered decision in no spec change line. No spec: the acceptance lines.
+   different / missing + file:line (`rules`); not as written with no owner decision; expected values copied from the
+   code, not the spec; a contract shorter than its rule; an answered decision in no spec change line.
+   No spec: the acceptance lines.
 4. An unasked change to user-visible behaviour: **blocking** ("needs decision"); identical user-visible behaviour is not.
    **Diff within the area** (blocking): quote the brief's area and its `paths` globs; each file outside them is a finding
    naming it (a test-only area editing product source: pin today's behaviour, decide ask), unless a `decide record -Gate
@@ -46,9 +48,8 @@ serve>` (none named: no -Run) alone in a call; checkpoint `-Step review` per rou
 
 **doc / qa:** the artefact against its templates.md section and "Writing standards" (`kitbag.py prose --kind <kind>`); qa:
 pokey step 5 (every verdict has its evidence, defects FAIL, own vs new right); a human testing doc: testing.md "Test
-cases"; a spec (`devtools.py spec show`): each S-id one
-testable rule with a Given / When / Then acceptance, n/a sections with a reason, options with trade-offs, owner questions in
-plain words, no rule contradicting its contracts.
+cases"; a spec (`devtools.py spec show`): each S-id one testable rule with a Given / When / Then acceptance, n/a sections
+with a reason, options with trade-offs, owner questions in plain words, no rule contradicting its contracts.
 **plan:** each claim checked against its evidence (runs, numbers, diffs); a contracts file against its spec: a rule shortened
 or dropped is blocking.
 **dispute** (/buildy fix round, one answer): per finding check devy's evidence (open the file:line, run the test);

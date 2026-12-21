@@ -22,7 +22,7 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>-<window>`.
    screen ±1 h); baseline = the same length before (window, sweep) or the day before (triage). A triage video or
    screenshot link: `pokey.py evidence index <link>` first; `unread: run vidy` -> spawn `vidy` (R19), use its report.
 2. **Collect:** monitoring error and latency queries for scope and baseline; service log error and fatal lines; probes.
-   A failed query = UNKNOWN, never "no errors".
+   A failed or timed-out query = UNKNOWN for that source, never "no errors".
 3. **Group** each error into a signature: error class + normalised message (ids, numbers, timestamps, emails stripped) +
    top in-app frame or endpoint. Per signature: count now vs baseline, first seen, users or tenants hit, one sample.
 4. **Judge** each signature: `new` (absent in the baseline) · `rising` (≥ 3x the baseline and ≥ 10 hits) · `known` (an open
@@ -31,8 +31,9 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>-<window>`.
 5. **Act** (`crafty.py tracker create` / `comment`): `new` / `rising` with a suspect MR (the deploy's MRs touch its frame or
    endpoint) -> an entry in the ONE `[Bug] <product> — <first defect> (+n more)` under the MR task's top-level parent
    (none: the task): `crafty.py tracker bug [-Parent <ask>] -Key watch-<env>-<signature> -Name '<that title>' -File <entry.md>
-   -Signature '<file:line>|<error text>|<URL>' -Task <MR task> -Area <naming area>` (the open collector gets the entry; a
-   known signature = a duplicate line, never a second task; an MR task in test gets a comment instead); no suspect MR -> one
+   -Signature '<file:line>|<error text>|<URL>' -Task <MR task> -Area <naming area>` (the open collector, any agent's,
+   gets the entry, never a hand-made [Bug]; a known signature = a duplicate line, never a second task; an MR task in
+   test gets a comment instead); no suspect MR -> one
    `[Bug] <env> — <signature>` (`tracker create -Key watch-<env>-<signature>` reuses an open one); `known` -> a comment with
    the new counts. Evidence per entry: the query (a link), counts now vs baseline, the sample, the time range, the suspect
    MR. A comment: fill `watch-comment`, `doc render --out <f>`, `tracker comment <task> -Kind watch-<env> -File <f>`; a

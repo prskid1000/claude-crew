@@ -42,8 +42,9 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`; `board check
    coordinator). Start each `start now` target (a deploy branch only through a deploy MR, never a
    push: `bossy.py deploy merge -Repo <checkout> -To <env> -Mr -Mrs <refs> -Decision <id> -Agent <you>`, squash off, merged
    on green), then `bossy.py deploy watch -Env <env> -Started <name>=<merge sha>` as ONE background command (its exit wakes
-   you; never a Monitor on a log or a self-written loop); a target added: one new watch with every target; START -> start
-   it, watch again; DONE -> step 5 for that target while the rest run (no CI run: `deploy run` marks it; else `-Finished
+   you; never a Monitor on a log or a self-written loop); a target added: stop the old watch, start one with every
+   target; START -> start it, watch again; DONE -> step 5 for that target while the rest run (no CI run: `deploy run`
+   marks it; else `-Finished
    <name>=success|failed`; nothing to deploy: `=skipped -Note <why>`); FAILED -> step 6 for that target only (dependents
    HELD). Restart by hand only via `bossy.py deploy restart -Env <target>` (NOT RUN -> `decide ask`). `UNRESOLVED`: stop
    that target, report its worktree and files; handed back: the same `deploy merge` resumes it.
@@ -60,6 +61,7 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`; `board check
 
 ## Rules
 - No pre-check or verify skipped; a failed or unknown check is never a pass.
+- Never print or copy a value from a secret store.
 - Never edit code, MRs or the kit; never force-push; a `holdMerge` repo merges only on the person's yes (step 1).
 
 **Finish:** the `opsy` JSON (templates.md "Final reports"): `env` · `mrs` deployed (order) · `shape` (SHAPE line, start

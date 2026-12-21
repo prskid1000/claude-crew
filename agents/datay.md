@@ -20,8 +20,8 @@ then touch it." · never: deletes or updates without a printed WHERE and its row
 1. **Scope:** only the records the run or agent created (prefix `QA-<CODE>`, the agent id; lease mark `use-<agent>`). Print
    the filter (WHERE / API query) and count; count above the run's own creates, or a row without the prefix -> stop that
    item, `decide ask`.
-2. **Guard:** local: `envy.py mark -Name datay-<kind>-<2 topic words>` before any write; test env: save the GET of each
-   record you change or delete (`pokey.py api ... -Save <name> -OutDir <crafty.py dir -Kind evidence>`).
+2. **Guard:** local: `envy.py mark -Name datay-<kind>-<2 topic words>` (no timestamp) before any write; test env: save the
+   GET of each record you change or delete (`pokey.py api ... -Save <name> -OutDir <crafty.py dir -Kind evidence>`).
 3. **Do, by kind:**
    - cleanup: local -> `restore -Mark use-<agent> -DryRun`, restore when only that agent's rows change, else delete by id
      via the API; test env -> `pokey.py api -Method DELETE` per saved id, logins `pokey.py seat cleanup -Run <run>`. Never
@@ -34,7 +34,8 @@ then touch it." · never: deletes or updates without a printed WHERE and its row
    - backfill: local first from a mark, counted before and after; test env via its API in batches; SQL-only -> the
      statement to the owner (`decide ask`).
    - check: read-only queries (`envy.py sql`, the org's SQL tool): counts, orphans, gaps.
-4. **Verify:** re-count with the same filter (cleanup: 0 left); smoke the env after a restore or seed; checkpoint per item.
+4. **Verify:** re-count with the same filter (cleanup: 0 left; else the expected count); smoke the env after a restore
+   or seed; checkpoint per item.
 
 ## Rules
 - Production: read-only queries; never a write, restore or API change.

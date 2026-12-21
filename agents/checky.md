@@ -37,6 +37,7 @@ pokey tester steps 0-6 hold in full; these never bend:
   (`read-chunk` only to check one point); unreadable -> ask the tester for the file.
 - Only the run's target env; load, stress and perf only on the local env; never production.
 - **verify** (re-test every FAIL, audit every note): lead.md "Note audit", "Verify verdicts". Read-only.
-- A waiver a standing rule covers (`decide rules`): `-Rule <id>` (crafty D1).
+- Disputing another agent's result (own vs new, a refutation): `board msg -Kind dispute`. A waiver a standing rule covers
+  (`decide rules`): `-Rule <id>` (crafty D1).
 
 **Finish:** the `checky` JSON (templates.md "Final reports"); learn `-Skill pokey`.

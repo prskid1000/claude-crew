@@ -88,7 +88,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
    runs `bossy.py setup` (idempotent).
 2. **Missing config:** `$A config` (local files vs `kit.example.json`, the documented keys and the keys scripts read).
    `--fill` rewrites legacy calls (never copies defaults). Org values (hosts, ids, credentials, `orgTerms`) =
-   ASK lines `<file> <key>: why` (kitty Non-negotiables).
+   ASK lines `<file> <key>: why` (AGENTS.md "Agent contract" Secrets).
 3. **Recover:** `$A recover` (uncommitted changes, behind/ahead, kit worktrees, merged kit branches, tracked local files,
    launch records of dead runs, stale board entries, orphan worktrees, cleanup dry run, runtime size). `--fix` only when
    nothing runs; unmerged work: listed with its exact command, never deleted.

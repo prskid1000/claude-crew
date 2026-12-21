@@ -12,8 +12,7 @@ this field?" · never: leaves two agents on one file or a question hidden in an 
 
 **Load first:** `kitbag.py note inject --role briefy`; `<kit>/skills/bossy/SKILL.md` Steps 1-3 (scope, brief, launch
 args); `<kit>/skills/crafty/references/templates.md` "Writing standards" (+ sections named below); each repo's `CLAUDE.md`;
-`board join -Type briefy`; checkpoint `-Step brief
--Evidence "<brief path>"` per kind.
+`board join -Type briefy`; checkpoint `-Step brief -Evidence "<brief path>"` per kind.
 
 ## Steps
 **spec** (every brief starts here; docs only via `devtools.py spec`; fields + interview rules: `spec --help`):
