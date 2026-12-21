@@ -217,6 +217,23 @@ def test_git_fetch_memo(hst, monkeypatch, tmp_path):
     assert runs[0][2:] == ['fetch', '-q', '--prune', 'origin']
 
 
+def test_http_get_retries_only_transient_codes(hst, monkeypatch):
+    import io, urllib.error, urllib.request
+    seen, waits = [], []
+
+    def opener(code):
+        def fake(req, timeout=None):
+            seen.append(req.full_url)
+            raise urllib.error.HTTPError(req.full_url, code, 'x', {}, io.BytesIO(b''))
+        return fake
+    monkeypatch.setattr(net.time, 'sleep', waits.append)
+    monkeypatch.setattr(urllib.request, 'urlopen', opener(404))
+    assert net.http('GET', 'https://h/x') is None and len(seen) == 1 and waits == [] and net.HTTP_CODE == 404 and hst.LAST_FAILED
+    seen.clear()
+    monkeypatch.setattr(urllib.request, 'urlopen', opener(503))
+    assert net.http('GET', 'https://h/x') is None and len(seen) == 3 and len(waits) == 2 and net.HTTP_CODE == 503
+
+
 def test_secret_store_env_file_command(kit_env, monkeypatch, tmp_path):
     from _kit.vendors import secret_store as ss
     monkeypatch.setattr(ss, 'store', lambda: 'env')

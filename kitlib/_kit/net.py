@@ -1,6 +1,6 @@
 """Network calls and child programs: async exe, transient retry, net timeouts and counts, HTTP,
 config commands. The blocking run is proc.run_exe. Failures set host.LAST_FAILED / LAST_ERROR and HTTP_CODE here.
-Sections: L16-48 exe · L51-190 net · L193-275 http
+Sections: L16-48 exe · L51-190 net · L193-276 http
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, json, logging, os, re, subprocess, sys, threading, time
 import os.path as osp
@@ -225,7 +225,8 @@ def http(method, uri, body=None, headers=None):
                 poll_wait(rate_wait(f"http 429{f' retry-after {ra}' if ra and ra.isdigit() else ''}{f' x-ratelimit-reset {rs}' if rs else ''}", 2 * 3 ** rl))
                 rl += 1
                 continue
-            if method.upper() == 'GET' and e.code >= 400 and tries < 2:
+            # 4xx other than 408 / 429 is final: a retry only delays the same answer.
+            if method.upper() == 'GET' and (e.code in (408, 429) or e.code >= 500) and tries < 2:
                 tries += 1
                 time.sleep(num('net.getRetrySec') or 3)
                 continue

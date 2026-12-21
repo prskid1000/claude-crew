@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-369 rules · L372-557 diff checks · L560-804 context · L807-879 verb · L882-1081 selftest · L1084-1203 areas"""
+Sections: L38-369 rules · L372-556 diff checks · L559-803 context · L806-878 verb · L881-1080 selftest · L1083-1208 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -54,8 +54,8 @@ def title_rx(fmt, task, tag, key='', known=()):
 
 
 def r_title(c):
-    """Check MR title compliance against configured conventional commit / task-key format."""
-    fmt = c.get('titleFormat') or '{type}({scope}): {change} ({task})'
+    """TITLE: the title matches mrTitleFormat, else the keyed naming form, else the mr-title format render_title uses."""
+    fmt = c.get('titleFormat') or re.sub(r'\{\{(\w+)\}\}', r'{\1}', DT.plugin('docs').doc_def('mr-title')['blocks'][0]['text'])
     key = (c.get('key') or '') if not c.get('titleFormat') or '{key}' in fmt else ''   # a set mrTitleFormat wins over the naming form (devtools_render.py render_title)
     if title_rx(fmt, c.get('task') or '', c.get('tag') or '', key, ['repo'] if c.get('repo') else []).match(re.sub(r'(?i)^(draft|wip)\s*:\s*', '', (c.get('title') or '').strip())):   # a Draft MR (mr spec draft)
         return []
@@ -71,7 +71,7 @@ def counted(body, footer, doc_rx):
 
 
 def r_sections(c):
-    """Check MR body for required sections (Why, What, Testing, Links)."""
+    """SECTIONS: every MR spec section heading (c['sections']) is in the body; the spec's empty / order gaps (sectionGaps)."""
     body, out = c.get('body') or '', []
     miss = [h for h in c.get('sections') or [] if not re.search(r'(?m)^' + re.escape(h) + r'\s*$', body)]
     if miss:
@@ -85,7 +85,7 @@ def r_prose(c):
 
 
 def r_how_tested(c):
-    """Verify MR description includes structured test evidence/explanation under How Tested."""
+    """HOW-TESTED: a "## How tested" section is a table with a "Not run:" / "Pure logic:" line; no mark contradicts its verdict."""
     body, out = c.get('body') or '', []
     m = re.search(r'(?ms)^## How tested[^\n]*\n(.*?)(?=^## |\Z)', body)
     if not m:
@@ -113,7 +113,7 @@ def r_ui(c):
 
 
 def r_docs(c):
-    """Verify documentation files touched or linked per doc policy."""
+    """DOCS: the body has a "<label>: <url>" line for each doc the task needs (c['docs'])."""
     out = []
     for d in c.get('docs') or []:
         if not d['rx'].search(c.get('body') or ''):
@@ -362,7 +362,7 @@ def id_comments(diff, rx):
 
 
 def r_id_comment(c):
-    """Flag bare tracking IDs in code comments lacking context."""
+    """ID-COMMENT: no added comment, log message or changelog line names a task or audit id (mr.commentIds); a bad regex is named."""
     hits = c.get('idHits') or []
     return ([('ID-COMMENT', c['idErr'], 'fix the regex in the kit config')] if c.get('idErr') else []) + \
         ([('ID-COMMENT', f'{len(hits)} added comment(s), log message(s) or changelog line(s) name a task or audit id: ' + ', '.join(f'{f} "{h}"' for f, h in hits[:5]),
@@ -414,7 +414,7 @@ def gitleaks(gdir, rng='', staged=False):
 
 
 def r_secret(c):
-    """Block commits/MRs introducing secret tokens or credential strings."""
+    """SECRET: no added line looks like a secret (gitleaks, else SECRETS); a gitleaks failure is named."""
     hits = c.get('secretHits') or []
     return ([('SECRET', c['secretErr'], 'install or fix gitleaks, re-run')] if c.get('secretErr') else []) + \
         ([('SECRET', f'{len(hits)} added line(s) look like a secret: ' + ', '.join(f'{f}:{n} {k}' for f, n, k in hits[:5]),
@@ -424,7 +424,6 @@ def r_secret(c):
 def lint_facts(gdir, base, head, own=None):
     """(findings, why not run): changed-line lint (lint_changed.py; files the repo's own hook lints skipped) and the typecheck (crafty.py
     check -Step typecheck, memory-gated) of a worktree at head; the package folder of each changed .ts file is one typecheck."""
-    import shutil
     if not gdir or git(gdir, 'rev-parse', 'HEAD').strip() != git(gdir, 'rev-parse', head).strip():
         return [], ''   # another checkout: nothing on disk to lint (revy's plain precheck)
     kit, out, why = DT.KIT_DIR, [], []
@@ -472,7 +471,7 @@ def lint_facts(gdir, base, head, own=None):
 
 
 def r_lint(c):
-    """Report line-scoped linter violations across changed branch files."""
+    """LINT: no lint finding on changed lines and a clean typecheck (lint_facts); a run that could not start is named."""
     hits = c.get('lintHits') or []
     return ([('LINT', f'not run: {c["lintErr"]}', 're-run precheck when RAM is free (crafty.py gate holds it), or fix the tool')] if c.get('lintErr') else []) + \
         ([('LINT', f'{len(hits)} finding(s) on changed lines or in the typecheck: ' + ' · '.join(hits[:5]),
@@ -526,7 +525,7 @@ def staged_cmd(wt):
 
 
 def r_body_lines(c):
-    """Check MR description body line counts against formatting guidelines."""
+    """BODY-LINES: the body has a line matching each mr.requiredLines regex; a bad regex is named."""
     out = []
     for rx in c.get('requiredLines') or []:
         try:
@@ -774,9 +773,9 @@ def mr_targets(tid, refs, wt, spec):
     """[(ref, title, body, gdir, base, head, branch, head pipeline, MR state, merge / squash commit)] for each MR to check."""
     host = DT.host_kind(DT.GITLAB_HOST)
     if spec:   # before the MR opens: the rendered texts, the worktree's head
-        s = json.load(open(spec, encoding='utf-8'))
+        s = DT.load_spec(spec)   # a file (BOM too) or inline JSON, as mr --spec reads it
         tgt = DT.target_of(wt) or 'main'
-        return [(f'spec {os.path.basename(spec)}', DT.mr_spec_title(s), DT.render_mr_body(s), wt, f'origin/{tgt}', 'HEAD',
+        return [('spec inline' if str(spec).lstrip().startswith('{') else f'spec {os.path.basename(spec)}', DT.mr_spec_title(s), DT.render_mr_body(s), wt, f'origin/{tgt}', 'HEAD',
                  git(wt, 'rev-parse', '--abbrev-ref', 'HEAD').strip(), None, 'opened')]
     if not refs and wt:
         host, proj = DT.remote(wt)
@@ -866,11 +865,11 @@ def precheck_cmd(argv):
         for code, problem, fix in run_rules(c):   # steps.dev.precheck.<CODE>: block | warn (printed, not counted) | off
             if (pol := DT.step(code_key(code), DT.CFG)) != 'off':
                 (warned if pol == 'warn' else found).append({'mr': ref, 'code': code, 'problem': problem, 'fix': fix})
+    for f in warned:   # --json: stdout stays the blocking rows, the warn rows go to stderr
+        print(f"PRECHECK-WARN {f['mr']} {f['code']}: {f['problem']} -> {f['fix']}", file=sys.stderr if '--json' in argv else sys.stdout)
     if '--json' in argv:
         print(json.dumps(found, indent=1, ensure_ascii=False))
     else:
-        for f in warned:
-            print(f"PRECHECK-WARN {f['mr']} {f['code']}: {f['problem']} -> {f['fix']}")
         for f in found:
             print(f"PRECHECK {f['mr']} {f['code']}: {f['problem']} -> {f['fix']}")
         print(f'precheck {tid or "-"}: {len(found)} problem(s) in {len(todo)} MR(s)' + ('' if found else ' - ask for review'))
@@ -1082,6 +1081,12 @@ def selftest():
 
 
 # ---- areas: devtools.py render wave-brief refuses a brief's area ids and a split whose areas should be one (kitlib/tests/bossy_tests/test_task_clock.py)
+def area_repos(x):
+    """An area's repos, lower case: a list or a ',; '-separated string."""
+    v = x.get('repos')
+    return {r.strip().lower() for r in re.split(r'[,;\s]+', ' '.join(map(str, v)) if isinstance(v, list) else str(v or '')) if r.strip()}
+
+
 def area_gaps(s):
     """A numbered area-<AREA>[-n] id (owner 2026-11-24: ids say what they cover). The split (owner 2026-11-25: each MR costs pipelines
     and builds; split only into disjoint files that run in parallel, else one item and one MR per repo per task): two areas sharing a
@@ -1092,7 +1097,7 @@ def area_gaps(s):
     num = [str(x.get('id')) for x in ags if re.match(r'^area-[A-Za-z]{2,6}(?:-\d+)?$', str(x.get('id') or ''))]
     if num:
         return [f'numbered area ids {", ".join(num)}: name each by what it covers (<feature>-<topic>: ask-prompts, web-orders), or leave the id to the renderer (agents[].area words)']
-    repos = lambda x: {r.strip().lower() for r in re.split(r'[,;\s]+', str(x.get('repos') or '')) if r.strip()}
+    repos = area_repos
     near = lambda x, y: not repos(x) or not repos(y) or bool(repos(x) & repos(y))
     stem = lambda g: re.split(r'[*?\[]', g.replace('\\', '/'), 1)[0]
     lit = lambda g: stem(g) == g   # a file, no wildcard
@@ -1118,7 +1123,7 @@ def group_areas(s, mode='area'):
     ags = [dict(a) for a in s.get('agents') or []]
     if mode != 'area' or len(ags) < 2:
         return s
-    repos = lambda x: {r.strip().lower() for r in re.split(r'[,;\s]+', ' '.join(x['repos']) if isinstance(x.get('repos'), list) else str(x.get('repos') or '')) if r.strip()}
+    repos = area_repos
     stem = lambda g: re.split(r'[*?\[]', g.replace('\\', '/'), 1)[0]
     hit = lambda g, h: g == h or fnmatch(h, g) or fnmatch(g, h) or bool(stem(g) and stem(h) and (stem(g).startswith(stem(h)) or stem(h).startswith(stem(g))))
     task = lambda x: x.get('task') or s.get('task') or ''

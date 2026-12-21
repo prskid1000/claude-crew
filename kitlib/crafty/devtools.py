@@ -32,7 +32,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L50-93 config · L95-180 run · L183-375 tracker · L378-685 process · L688-758 git host · L761-880 scope · L883-1132 MR ·
   L1135-1485 merge · L1489-1727 docs · L1730-2081 publish · L2084-2520 testing-doc quality (owner 2026-12-10) ·
-  L2523-2825 artefact verbs · L2828-2840 plugins · L2843-3199 selftest · L3202-3343 CLI
+  L2523-2825 artefact verbs · L2828-2840 plugins · L2843-3201 selftest · L3204-3345 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -904,7 +904,7 @@ def _ui_line_missing(worktree, tgt, body_md):
     """Changed UI files vs origin/<target> when the body has no 'UI:' line, else []."""
     if re.search(r'(?im)^\s*[-*|]?\s*(\*\*)?UI(\*\*)?\s*[:|]', body_md) or not tgt:
         return []
-    out = _run(['git', '-C', worktree, 'diff', '--name-only', f'origin/{tgt}...HEAD'])
+    out = _run(['git', '-C', worktree, '-c', 'core.quotepath=false', 'diff', '--name-only', f'origin/{tgt}...HEAD'])
     return [f for f in out.splitlines() if UI_FILES.search(f.strip())]
 
 
@@ -1288,8 +1288,8 @@ def no_mr_pipelines(proj):
                for r in CFG.get('repos') or [])
 
 
-def auto_merge(worktree, iid, max_wait=90):
-    """Enable auto-merge on MR/PR iid inside worktree within max_wait seconds."""
+def auto_merge(worktree, iid, max_wait=90, head=''):
+    """Enable auto-merge on MR/PR iid inside worktree within max_wait seconds; head (merge --head) is checked by the proof adapter."""
     STOP_AT[0] = time.time() + max_wait   # 10 s floor per call
     try:
         return _auto_merge(worktree, iid, max_wait)
@@ -2988,7 +2988,7 @@ def selftest():
         ng['_pub_read'] = lambda k: {'url': 'https://d/1', 'rounds': [{'body': 'hand written', 'seq': 1, 'src': 'x.md'}]}
         hand = _newest_doc('T9', 'testing-ai', 'ai', 'https://d/1')
     finally:
-        ng.update(nv)
+        ng.update(nv); shutil.rmtree(nd, ignore_errors=True)
     expect('finish: the task\'s own published doc by URL while its cases spec renders another text -> the rendered file (newest round); another URL, none or a hand-written round: as given',
            newest == (nf, 'https://d/other', None) and hand == 'https://d/1')
     with _c.redirect_stdout(io.StringIO()) as hp:
@@ -3052,9 +3052,10 @@ def selftest():
         return h
     merged = lambda: [a for v, a in calls if v == 'mr.merge']
     sleep0, time.sleep = time.sleep, lambda s: None   # fake clock: re-read waits cost nothing
+    mt = tempfile.mkdtemp()
     try:
         g['remote'] = lambda wt: ('gitlab', 'g/r'); g['unmerged_producers'] = lambda *a, **k: []; g['_progress'] = lambda m: None
-        g['kit_path'] = lambda n, **k: os.path.join(tempfile.mkdtemp(), 'tracking.json')
+        g['kit_path'] = lambda n, **k: os.path.join(tempfile.mkdtemp(dir=mt), 'tracking.json')   # a fresh tracking file per call
         g['merge_loop_gap'], g['_host'] = lambda *a: '', fake()
         expect('CI, no head pipeline after 5 min: NOT_MERGED, no merge', merge_word(auto_merge('.', '7', max_wait=0)) == 'NOT_MERGED' and not merged())
         calls.clear(); g['_host'] = fake(runs={'raw': 'error: 500'})
@@ -3155,7 +3156,7 @@ def selftest():
         calls.clear(); g['_host'] = fake(hp={'status': 'running'}, put={'auto_merge': 'kit'})
         expect('kit-emulated merge-when-green: SCHEDULED', merge_word(auto_merge('.', '7')) == 'SCHEDULED')
     finally:
-        g.update(saved); time.sleep = sleep0
+        g.update(saved); time.sleep = sleep0; shutil.rmtree(mt, ignore_errors=True)
     # holdMerge, unreadable tracking, lost intent
     saved = {k: g[k] for k in ('_run', 'remote', 'unmerged_producers', 'kit_path')}
     cfg0, puts = dict(CFG), []
@@ -3191,6 +3192,7 @@ def selftest():
     CFG.clear(); expect('mr_word: GitLab MR, unknown host MR', (mr_word('gitlab.example.com'), mr_word('x.example')) == ('MR', 'MR')); CFG.update(cfg0)
     _process_selftest(expect, LEGACY_GATES)
     _report_selftest(expect)
+    _precheck_selftest(expect)
     _publish_selftest(expect, refused)
     print(f'{fails} failure(s)')
     return 1 if fails else 0
@@ -3224,11 +3226,11 @@ def _cli():
     if cmd in ('-h', '--help', 'help') or (cmd in ARITY and any(x in ('-h', '--help') for x in a[1:])):   # before flag values: merge --no-docs --help logged a waiver (tidy-29)
         print('\n'.join(use + ([f'  e.g. {USAGE_EXAMPLES[cmd]}'] if cmd in USAGE_EXAMPLES else [])) if use or cmd in USAGE_EXAMPLES else __doc__)
         sys.exit(0)
-    FLAGS, opt = {}, {}
+    opt = {}
     CHECK = cmd == 'mr' and '--check' in a   # the body gates before the push (retro 2026-11-22: 9 mr-body refusals after it)
     DRY = cmd in ('doc', 'evidence') and '--dry-run' in a   # pokey finalize -Check (tidy-6)
     a = [x for x in a if not (CHECK and x == '--check') and not (DRY and x == '--dry-run')]
-    for f in ('--type', '--parent', '--folder', '--files-from', '--key', '--mode', '--label', '--run', '--run-id', '--override', '--code-ok', '--quality-ok') if cmd in ('doc', 'evidence', 'docgaps') else ('--prose-ok', '--code-ok', '--ai', '--override', '--spec') + (('--scope', '--scope-ok') if cmd == 'mr' else ('--quality-ok',) if cmd == 'finish' else ()) if cmd in ('comment', 'finish', 'mr') else ('--override', '--scope', '--scope-ok', '--no-docs', '--head') if cmd == 'merge' else ():
+    for f in ('--type', '--parent', '--folder', '--files-from', '--key', '--mode', '--label', '--run', '--run-id', '--override', '--code-ok', '--quality-ok') if cmd in ('doc', 'evidence', 'docgaps') else ('--prose-ok', '--code-ok', '--ai', '--override', '--spec') + (('--scope', '--scope-ok') if cmd == 'mr' else ('--quality-ok',) if cmd == 'finish' else ()) if cmd in ('finish', 'mr') else ('--override', '--scope', '--scope-ok', '--no-docs', '--head') if cmd == 'merge' else ():
         if f in a[1:-1]:
             i = a.index(f, 1); opt[f] = a[i + 1]; del a[i:i + 2]
         elif len(a) > 1 and a[-1] == f:   # an empty variable left the flag bare: name it, not "unknown option"
@@ -3244,7 +3246,7 @@ def _cli():
     if not cmd:   # agents call it bare to see the verbs: no usage error
         print(f"devtools.py verbs: {', '.join(sorted(set(ARITY) | set(VERBS)))}\n{__doc__}")
         sys.exit(0)
-    bad = [x for x in a[1:] if re.match(r'^--?[A-Za-z][\w-]*$', x) and x not in FLAGS.get(cmd, set())]
+    bad = [x for x in a[1:] if re.match(r'^--?[A-Za-z][\w-]*$', x)]   # every known flag was consumed above
     if cmd not in ARITY or bad or len(a) - 1 < ARITY[cmd]:
         print((f'devtools.py {cmd}: unknown option {bad[0]}' if bad else f'devtools.py {cmd}: missing arguments') if cmd in ARITY
               else f"devtools.py: unknown verb {cmd}: python -X utf8 devtools.py <verb> ... (verbs: {', '.join(sorted(ARITY))})\n{__doc__}", file=sys.stderr)
@@ -3284,7 +3286,7 @@ def _cli():
             new = followups(of_mr(items, u, urls), u)
             print(f'followups {u}: {len(new)} added' + ''.join(f'{chr(10)}  - {b}' for b in new))
     elif cmd == 'merge':   # merge now / arm merge-when-green; waits <= 90 s
-        res = auto_merge(a[1], a[2])
+        res = auto_merge(a[1], a[2], head=opt.get('--head') or '')
         print(res)
         if merge_word(res) in ('MERGED', 'SCHEDULED'):   # the MR on its task's links block
             link_mrs(mt := _mr_task({}, remote(a[1])[1], str(a[2]).rsplit('!', 1)[-1].lstrip('#')))

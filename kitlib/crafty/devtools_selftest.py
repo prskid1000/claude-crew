@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-607 selftest helpers
+# Sections: L6-632 selftest helpers
 
 # ---- selftest helpers: process gates, publish rounds, report adapters (offline)
 def _process_selftest(expect, legacy):
@@ -79,6 +79,29 @@ def _process_selftest(expect, legacy):
         expect('bug fix: no branch type -> fix/ or bugfix/', bool(b.search('fix/x')) and bool(b.search('bugfix/x')) and bool(b.search('[Bug] y')))
     finally:
         CFG.clear(); CFG.update(cfg0); g.update(keep)
+
+
+def _precheck_selftest(expect):
+    """UI files under a non-ASCII path; precheck --spec as a BOM file or inline JSON; list repos in the area split."""
+    g, td = globals(), tempfile.mkdtemp()   # arch-ok: runs in devtools.py, whose kitbag import puts tempfile under <runtime>/tmp
+    keep = {k: g[k] for k in ('mr_spec_title', 'render_mr_body', 'target_of')}
+    try:
+        git = lambda *a: subprocess.run(['git', '-C', td, '-c', 'user.name=t', '-c', 'user.email=t@t', *a], capture_output=True)
+        git('init', '-q'); git('commit', '-q', '--allow-empty', '-m', 'i'); git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+        os.makedirs(os.path.join(td, 'src')); open(os.path.join(td, 'src', 'über.html'), 'w').close()
+        git('add', '.'); git('commit', '-q', '-m', 'ui')
+        expect('mr UI line: a UI file under a non-ASCII path is found (core.quotepath off)', _ui_line_missing(td, 'main', 'body') == ['src/über.html'])
+        mt = area_gaps.__globals__['mr_targets']   # the precheck plugin's
+        g.update(mr_spec_title=lambda s: s['title'], render_mr_body=lambda s: 'b', target_of=lambda w: 'main')
+        sf = os.path.join(td, 'mr.json')
+        with open(sf, 'w', encoding='utf-8-sig') as fh:
+            fh.write('{"title": "fix: x"}')
+        rows = [mt('T1', [], td, s)[0][:2] for s in (sf, ' {"title": "fix: x"}')]
+        expect('precheck --spec: a BOM file and inline JSON both load (as mr --spec)', rows == [('spec mr.json', 'fix: x'), ('spec inline', 'fix: x')])
+        ag = {'agents': [{'id': 'web-a', 'repos': ['web'], 'paths': ['src/a/*']}, {'id': 'web-b', 'repos': ['web', 'api'], 'paths': ['src/a/x.ts']}]}
+        expect('area split: list repos sharing one repo and a path glob are one area', any('share src/a/*' in x for x in area_gaps(ag)))
+    finally:
+        g.update(keep); shutil.rmtree(td, ignore_errors=True)
 
 
 def _publish_selftest(expect, refused):
@@ -596,6 +619,8 @@ def _report_selftest(expect):
                 make_doc('T', md)
         except SystemExit as e:
             expect('a report type with no adapter: exit 3 + one line naming it', e.code == 3 and 'reports.type no-such-type: no such report adapter' in err.getvalue())
+        else:
+            expect('a report type with no adapter: exit 3 + one line naming it (make_doc returned)', False)
         tl = with_tags('# T\n\nx\n', '.md', ['wave-2'])   # owner 2026-11-24
         expect('doc tags: a Tags line under the title (once, replaced), first in an HTML body; every adapter native',
                tl == '# T\n\nTags: wave-2\n\nx\n' and with_tags(tl, '.md', ['bug']) == '# T\n\nTags: bug\n\nx\n' and with_tags(tl, '.md', []) == '# T\n\nx\n'

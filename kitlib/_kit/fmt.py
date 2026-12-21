@@ -3,7 +3,7 @@ Flavours stay per caller until a golden run shows what the legacy script printed
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
 Sections: L10-21 ps_num · L24-26 num_text · L29-31 text_of · L34-44 value_text · L47-62 ps_str · L68-83 fmt_dt ·
-  L86-101 json_str · L104-117 json_date · L120-144 json_text"""
+  L86-101 json_str · L104-117 json_date · L120-146 json_text"""
 import datetime, re
 
 
@@ -126,8 +126,10 @@ def json_text(v, compress=False, lvl=0):
     if isinstance(v, int):
         return str(v)
     if isinstance(v, float):
+        if v != v or v in (float('inf'), float('-inf')):   # bare nan / inf is invalid JSON
+            return 'null'
         r = repr(v).replace('e', 'E')
-        return r if ('.' in r or 'E' in r or 'n' in r) else r + '.0'
+        return r if ('.' in r or 'E' in r) else r + '.0'
     if isinstance(v, str):
         return json_str(json_date(v))
     if isinstance(v, (datetime.datetime, datetime.date)):

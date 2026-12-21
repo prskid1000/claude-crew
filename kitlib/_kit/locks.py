@@ -37,8 +37,8 @@ def locked(path, stale=120):
 
 @contextlib.contextmanager
 def _locked_file(path, lock, stale):
-    """Hold one lock file of `path` (see locked)."""
-    fd, end = None, time.time() + stale + 10
+    """Hold one lock file of `path` (see locked); stale None = wait without a timeout (macOS takeover age stays 120 s)."""
+    fd, end = None, (float('inf') if stale is None else time.time() + stale + 10)
     os.makedirs(osp.dirname(osp.abspath(lock)), exist_ok=True)
     if sys.platform == 'darwin':
         while fd is None:
@@ -46,7 +46,7 @@ def _locked_file(path, lock, stale):
                 fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
                 with contextlib.suppress(OSError):
-                    if time.time() - osp.getmtime(lock) > stale:
+                    if time.time() - osp.getmtime(lock) > (120 if stale is None else stale):
                         os.remove(lock)
                         continue
                 if time.time() > end:
@@ -135,12 +135,12 @@ def try_hold(path):
 @contextlib.contextmanager
 def machine_lock(name, timeout=None, path=None, label='mutex'):
     """A machine-wide lock held inside the with block. Windows: the named mutex `name` as given (Global\\<x>: legacy holders take the
-    same one); elsewhere locked(path) (default: <runtime>/locks/<name>). timeout (s): TimeoutError when not taken."""
+    same one); elsewhere locked(path) (default: <runtime>/locks/<name>). timeout (s): TimeoutError when not taken; None waits on every OS."""
     if os.name != 'nt':
         if not path:
             from .paths import kit_path
             path = osp.join(kit_path('runtime'), 'locks', re.sub(r'[^\w.-]', '_', name))
-        with locked(path, stale=timeout or 120):
+        with locked(path, stale=timeout):
             yield
         return
     import ctypes

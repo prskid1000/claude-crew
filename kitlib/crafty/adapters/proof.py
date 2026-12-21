@@ -222,7 +222,7 @@ def proof_of(g, c):
 
 # ---- wraps: devtools.py functions this plugin gates (register)
 def wrap_finish(orig):
-    """Wrap devtools `finish` step to verify loop review, doc gaps, and case proofs (steps.dev.proof)."""
+    """finish's testingDocs gate: a passing gate also refuses on the task's proof gaps (steps.dev.proof)."""
     def run(p):
         ok, why = orig(p)
         if ok and proof_mode() != 'off' and (no := proof_refusal(proof_gaps((p.get('ts') or {}).get('cases') or {}, p.get('task') or '', DT.me_agent()), 'proof gaps (testing.md "Proof")')):
@@ -232,7 +232,7 @@ def wrap_finish(orig):
 
 
 def wrap_mr(orig):
-    """Wrap devtools `mr` creation to enforce proof-of-testing prerequisites (steps.dev.proof)."""
+    """mr_create: a non-Draft MR (not --check) of a task with proof gaps is refused (steps.dev.proof)."""
     def run(worktree, title, body_md, tgt=None, check=False):   # no --override here: a wave's prior-work override must not pass it
         if not check and proof_mode() != 'off' and not DRAFT.match(title or ''):
             tid = DT.task_of_branch(DT._run(['git', '-C', worktree, 'rev-parse', '--abbrev-ref', 'HEAD']))
@@ -243,7 +243,7 @@ def wrap_mr(orig):
 
 
 def wrap_render(orig):
-    """Wrap devtools `render` command to inject testing-doc case proof status."""
+    """render_cases goals doc: adds the proof-per-goal and impact-map sections (and the preflight line) before the test plan."""
     def run(c, kind, tid=''):
         out = orig(c, kind, tid)
         if kind != 'goals':
@@ -275,7 +275,7 @@ def new_checks_without_channel(tid, spec_file):
 
 
 def wrap_cases(orig):
-    """Wrap devtools `cases` generation with proof-token and run validation."""
+    """cases verb: add refuses checks without a channel and keeps preflight; result stores view keys and the red run; add warns on gaps."""
     def run(a):
         a = list(a)
         if a[:1] == ['help'] or '--help' in a or '-h' in a:   # the usage only: '--help' is no task (tidy-24)
@@ -308,7 +308,7 @@ def wrap_cases(orig):
 
 
 def wrap_fill(orig):
-    """Wrap devtools fill/context helper to enrich testing proof fields."""
+    """cases_fill_checks: checks it just made get a default channel (job when noUi, else ui)."""
     def run(c):
         old = {id(g) for g in c.get('checks') or []}
         notes = orig(c)
@@ -319,9 +319,9 @@ def wrap_fill(orig):
 
 
 def wrap_merge(orig):
-    """Wrap devtools `merge` to verify MR head proof, CI status, and approvals."""
-    def run(worktree, iid, *k):   # merge ... --head <sha>: the reviewed head (buildy early review); the host MR must still be at it
-        want = (sys.argv[sys.argv.index('--head') + 1] if '--head' in sys.argv[:-1] else '').strip().lower()
+    """auto_merge: with head (merge --head) the host MR must still be at the reviewed sha, else NOT_MERGED (no answer: WAIT)."""
+    def run(worktree, iid, *k, head='', **kw):   # merge ... --head <sha>: the reviewed head (buildy early review); the host MR must still be at it
+        want = str(head or '').strip().lower()
         if want:
             m = DT._mr_api(*DT.remote(worktree), str(iid).rsplit('!', 1)[-1].lstrip('#'))('mr.get')
             got = str((m if isinstance(m, dict) else {}).get('sha') or '').lower()
@@ -330,7 +330,7 @@ def wrap_merge(orig):
             if len(want) < 7 or not got.startswith(want):
                 return (f'HEAD MOVED: !{iid} is at {got[:12]} on the host, the reviewed head is {want[:12]}: later commits are '
                         'unreviewed. Review them (revy kind mr), then merge without --head\nNOT_MERGED')
-        return orig(worktree, iid, *k)
+        return orig(worktree, iid, *k, head=head, **kw)
     return run
 
 
@@ -609,7 +609,7 @@ def preflight_gaps(c):
 
 
 def wrap_loop_gap(orig):
-    """Wrap devtools merge loop-gap check alongside task preflight checks."""
+    """merge's loop gap: after precheck's LOOP rule, a task's unrun or failed preflight is NOT_MERGED unless --override (logged)."""
     def run(m, proj, iid, worktree):   # devtools.py merge: precheck's LOOP rule, then the task's preflight
         if gap := orig(m, proj, iid, worktree):
             return gap
@@ -715,18 +715,18 @@ def _selftest():
     ex('no cases spec = no goals doc', proof_gaps({})[0].startswith('no goals doc'))
     own = {**good, 'checks': [{**good['checks'][0], 'by': 'devy-a'}] + [{**x, 'by': 'devy-b'} for x in good['checks'][1:]], 'cases': good['cases'][1:]}   # devy-a's check has no case
     ex('me judges its own checks; an agent owning none (a reviewer) judges all', not proof_gaps(own, '', 'devy-b') and proof_gaps(own, '', 'review-a') and proof_gaps(own, '', 'devy-a'))
-    api0, rem0, argv0, sha = DT._mr_api, DT.remote, sys.argv, ['abc1234def']
+    api0, rem0, sha = DT._mr_api, DT.remote, ['abc1234def']
     DT.remote, DT._mr_api = (lambda w: ('h', 'g/p')), (lambda h, p, n: lambda verb, **a: {'sha': sha[0]} if sha[0] else None)
     try:
-        mg = wrap_merge(lambda w, i, *k: 'ok\nMERGED')
-        hd = lambda *a: [sys.__setattr__('argv', ['devtools.py', 'merge', '.', '7', *a]), mg('.', 'g/p!7')][1]
+        mg = wrap_merge(lambda w, i, *k, **kw: 'ok\nMERGED')
+        hd = lambda *a: mg('.', 'g/p!7', head=a[1] if a else '')   # the CLI passes opt['--head'] in
         ok = (hd('--head', 'ABC1234').endswith('MERGED') and 'NOT_' not in hd('--head', 'abc1234') and hd('--head', '9999999').startswith('HEAD MOVED') and
               hd('--head', '9999999').endswith('NOT_MERGED') and hd('--head', 'abc').endswith('NOT_MERGED') and hd() == 'ok\nMERGED')
         sha[0] = ''
         ex('merge --head: the host MR at the reviewed head merges, a moved head (or a sha under 7 chars) is NOT_MERGED, no host answer is WAIT, no --head merges',
            ok and hd('--head', 'abc1234').endswith('\nWAIT') and hd() == 'ok\nMERGED')
     finally:
-        DT._mr_api, DT.remote, sys.argv = api0, rem0, argv0
+        DT._mr_api, DT.remote = api0, rem0
     api_only = {**good, 'cases': [{**good['cases'][0], 'evidence': ['put.json=https://h/x']}, good['cases'][1]]}
     st0 = DT.step
     DT.step = lambda k, c=None: 'block' if k == 'steps.dev.local' else st0(k, c)

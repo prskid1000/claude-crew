@@ -64,6 +64,8 @@ def test_fmt_forms():
     assert fmt.ps_num(None, text=True) == '' and fmt.ps_num(True, text=True) == 'True' and fmt.ps_num(3.0, text=True) == '3'
     assert fmt.ps_str([1.0, None, True, float('nan'), 1e20]) == '1  True NaN 1E+20'
     assert fmt.json_text({'a': [1, 2.0], 'b': {}}) == '{\n  "a": [\n    1,\n    2.0\n  ],\n  "b": {}\n}'
+    import json
+    assert json.loads(fmt.json_text([float('nan'), float('-inf'), 1e20], compress=True)) == [None, None, 1e20]
     assert fmt.json_text({'a': 'x '}, compress=True) == '{"a":"x\\u2028"}'
 
 
@@ -106,6 +108,21 @@ def test_locks_try_and_hold(tmp_path):
     assert gone == [locks.lock_path(y), w + '.lock']   # ... and drops it once unheld and old
     os.remove(w + '.lock')
     with locks.machine_lock('Global\\kit-test-' + str(os.getpid()), timeout=5, path=str(tmp_path / 'm')):
+        pass
+
+
+def test_machine_lock_posix_timeout(monkeypatch, tmp_path):
+    """POSIX machine_lock: timeout=None waits without a limit (as the Windows mutex does), a number is passed on."""
+    import contextlib
+    seen = []
+    monkeypatch.setattr(locks, 'locked', lambda p, stale=120: seen.append(stale) or contextlib.nullcontext())
+    monkeypatch.setattr(locks.os, 'name', 'posix')
+    for t in (None, 5):
+        with locks.machine_lock('m', timeout=t, path=str(tmp_path / 'm')):
+            pass
+    monkeypatch.undo()
+    assert seen == [None, 5]
+    with locks._locked_file('d', str(tmp_path / 'd.lock'), None):   # no limit: the free lock is taken
         pass
 
 

@@ -220,7 +220,7 @@ def read_json_files(d, filter_='*.json', max_age_hours=0):
 
 
 def sweep_memo():
-    """Context manager memoizing parsed JSON files and process snapshot (os_.PROC_MEMO) across one supervise sweep."""
+    """Start memoizing parsed JSON files and the process snapshot (os_.PROC_MEMO) for one supervise sweep; end_sweep_memo() ends it."""
     global _JSON_MEMO
     from . import os_
     _JSON_MEMO = {}
