@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-139 helpers · L142-225 ask · L228-291 list · L294-362 answer · L365-388 wait · L391-553 record · L556-685 check ·
-  L688-738 verb"""
+Sections: L22-140 helpers · L143-226 ask · L229-298 list · L301-369 answer · L372-395 wait · L398-560 record · L563-692 check ·
+  L695-745 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -86,6 +86,7 @@ def _pub(t, named, no_publish, link):
 
 
 LIST_MAX = 20   # decide list: answered decisions shown (newest); the rest is one count line
+ROW_MAX = 240   # decide list: chars of a row's question / answer / rationale; decide show <id> prints it whole (2.5k-char rows: 6k-token lists, usage -Context 12-21)
 
 
 def _all(d):
@@ -285,7 +286,13 @@ def _list(d, a):
             return 0
         print(jsonio.dumps(al))
         return 0
+    cut_ids = [o.get('id') for o in al if not a['id'] and any(len(str(o.get(k) or '')) > ROW_MAX for k in ('question', 'answer', 'rationale'))]
+    if cut_ids:
+        clip = lambda s: re.sub(r'\s+', ' ', str(s or ''))[:ROW_MAX - 1].rstrip() + '…' if len(str(s or '')) > ROW_MAX else s
+        al = [dict(o, **{k: clip(o.get(k)) for k in ('question', 'answer', 'rationale')}) if o.get('id') in cut_ids else o for o in al]
     util.emit(decisions.decision_list(al, 'log'))   # formats/decision-list.json; none: 'no decisions'
+    if cut_ids:
+        print(f'{len(cut_ids)} row(s) cut at {ROW_MAX} chars (…): decide show <id> prints one whole')
     if older:
         print(f'+{older} older answered decision(s): decide list -Run / -Task / -Item <x>, -Id <id>, or -Json (all, to a file)')
     return 0

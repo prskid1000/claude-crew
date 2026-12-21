@@ -8,7 +8,7 @@ file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L30-460 helpers · L463-1489 json walk · L1492-1530 edits · L1533-2043 commands · L2045-2100 agent id ·
-  L2102-2152 reads · L2154-2800 base tools"""
+  L2102-2152 reads · L2154-2801 base tools"""
 import base64
 import fnmatch
 import glob
@@ -2769,10 +2769,11 @@ def check_base_tools(a, verb=None):
                     big_git = big_git_hint(pre, gv)
                     if big_git:
                         say('bigdiff', big_git[0], 'the narrower call first', big_git[1])
-                        base_ = re.sub(r'[\s;]+$', '', raw)   # a rewrite prompts outside bypass mode: the note alone there
-                        if (base_mode('bigdiff').lower() == 'warn' and bash and st is sts[-1] and len(pipe) == 1 and not to_file and '<<' not in raw and not re.search(r'[&\\]$', base_)
-                                and str(hook.get('permission_mode') or '').lower() == 'bypasspermissions' and not re.search(r'(^|\s)#', _QUOTED.sub('""', base_.splitlines()[-1]))):
-                            hit['cap'] = f'{base_} | head -n {GIT_CAP_LINES}'   # the last statement: a note alone let 6-9k-token git results through (usage -Context 12-21)
+                    base_ = re.sub(r'[\s;]+$', '', raw)   # a rewrite prompts outside bypass mode: the note alone there; named files too (revy: 7k-token diffs of 2-3 files, usage -Context 12-21)
+                    if (base_mode('bigdiff').lower() == 'warn' and bash and st is sts[-1] and len(pipe) == 1 and not to_file and '<<' not in raw and not re.search(r'[&\\]$', base_)
+                            and str(hook.get('permission_mode') or '').lower() == 'bypasspermissions' and not re.search(r'(^|\s)#', _QUOTED.sub('""', base_.splitlines()[-1]))):
+                        hit['cap'] = f'{base_} | head -n {GIT_CAP_LINES}'   # the last statement: a note alone let 6-9k-token git results through (usage -Context 12-21)
+                        hit['more'] = 'the narrower call above shows the rest' if big_git else f'more: {pre} {gv[0]} --stat, then one file or | sed -n <from>,<to>p'
     # how long and how chained: one short call per step (owner 2026-12-01: 38 of 53 commands over 7,000 chars failed)
     t_max = _int('guard.fgTimeoutMaxSec')
     tv = ti.get('timeout')
@@ -2790,7 +2791,7 @@ def check_base_tools(a, verb=None):
     if hit['deny']:
         return hit['deny']
     if hit.get('cap'):
-        return {'rewrite': hit['cap'], 'why': '\n'.join(notes + [f'kit guard: output capped at {GIT_CAP_LINES} lines (| head added); the narrower call above shows the rest'])}
+        return {'rewrite': hit['cap'], 'why': '\n'.join(notes + [f'kit guard: output capped at {GIT_CAP_LINES} lines (| head added); {hit["more"]}'])}
     if notes:
         return {'note': '\n'.join(notes)}
     return None

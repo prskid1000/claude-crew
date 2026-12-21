@@ -241,6 +241,10 @@ def test_show_lists_one_decision(kit_env, monkeypatch, capsys, tmp_path):
     assert decide.decide('list') == 0
     out = capsys.readouterr().out
     assert 'dec-1\n' not in out and 'dec-2\n' in out and 'dec-p' in out and '+2 older answered' in out   # the log: newest answered + every pending
+    rows[-1]['question'] = 'q ' * 400
+    monkeypatch.setattr(decide.decisions, 'decision_list', lambda al, style: [len(o.get('question') or '') for o in al])
+    assert decide.decide('list') == 0 and f'{decide.ROW_MAX}\n' in (out := capsys.readouterr().out) and '1 row(s) cut' in out   # a long row: cut in the list
+    assert decide.decide('show', id_='dec-p') == 0 and '800\n' in capsys.readouterr().out   # show: whole
 
 
 def test_answer_on_an_env_fix_record_is_refused(kit_env, monkeypatch, capsys):
