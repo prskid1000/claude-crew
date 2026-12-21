@@ -63,7 +63,7 @@ def lb_check(top, ms, since, d='', show=False):
             continue
         print(f'[check] liquibase: {full} (files since {since})', flush=True)
         r = run_exe(python_exe(), a, timeout=1800, env=env)   # param-ok: hang bound
-        print(r.out + r.err, end='', flush=True)
+        print('\n'.join(x for x in (r.out, r.err) if x), flush=True)
         rc = r.code or rc
     return out if show else rc
 

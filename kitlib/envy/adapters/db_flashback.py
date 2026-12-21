@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-275 binlog · L278-407 row events · L410-664 flashback · L667-708 touched · L711-770 slices · L773-878 structure ·
-  L881-931 objects · L934-1002 guard · L1005-1224 mask
+Sections: L42-276 binlog · L279-408 row events · L411-665 flashback · L668-712 touched · L715-774 slices · L777-884 structure ·
+  L887-937 objects · L940-1008 guard · L1011-1230 mask
 """
 import argparse, base64, gzip, hashlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -167,8 +167,9 @@ def ddl_of(sql, db):
         rn = re.search(r'(?i)\bRENAME\s+(?:TO|AS)?\s*([`\w.]+)\s*$', s) if kind == 'alter' else None
         if rn: sb, tb = split_name(rn.group(1), sch); r.update(kind='rename', to=f'{sb}.{tb}')
         return [r]
-    m = re.match(r'(?i)^(?:CREATE|DROP|ALTER)\s+(?:DATABASE|SCHEMA)\b(?:\s+IF\s+(?:NOT\s+)?EXISTS)?(?:\s+(?!(?:DEFAULT|CHARACTER|CHARSET|COLLATE|ENCRYPTION|READ)\b)(`(?:[^`]|``)+`|\w+))?', s)
-    if m: return [{'schema': split_name(m.group(1), db)[1] if m.group(1) else db, 'table': '', 'kind': 'database'}]   # the name, never a CHARACTER SET value
+    u = re.sub(r'/\*!\d*\s*(.*?)\s*\*/', r'\1', s, flags=re.S)   # mysqldump's /*!32312 IF NOT EXISTS*/
+    m = re.match(r'(?i)^(CREATE|DROP|ALTER)\s+(?:DATABASE|SCHEMA)\b(?:\s+IF\s+(?:NOT\s+)?EXISTS)?(?:\s+(?!(?:DEFAULT|CHARACTER|CHARSET|COLLATE|ENCRYPTION|READ)\b)(`(?:[^`]|``)+`|\w+))?', u)
+    if m: return [{'schema': split_name(m.group(2), db)[1] if m.group(2) else (db if m.group(1).upper() == 'ALTER' else ''), 'table': '', 'kind': 'database'}]   # the name, never a CHARACTER SET value
     return [{'schema': db, 'table': '', 'kind': 'unknown'}] if re.match(r'(?i)^(CREATE|DROP|ALTER|RENAME|TRUNCATE)\b', s) else []
 
 
@@ -694,6 +695,9 @@ def touched_cmd(a):
                     if tag == 'dropColumn' and not cols[0] and m.group(1) and not attrs.rstrip().endswith('/'):   # <column name> children
                         e = text.find('</dropColumn>', m.end())
                         cols = re.findall(r'<column\b[^>]*?\bname\s*=\s*"([\w.]+)"', text[m.end():max(e, m.end())])
+                    elif tag == 'dropColumn' and not cols[0]:   # YAML: the "- column: name:" items indented under it
+                        ind = m.start() - text.rfind('\n', 0, m.start()) - 1
+                        cols = re.findall(r'(?m)^\s+name:\s*"?([\w.]+)', re.match(r'(?:[ \t]{%d,}\S.*\n?|[ \t]*\n)*' % (ind + 1), text[m.end():]).group(0))
                     out.append({'table': t, 'kind': 'column', 'columns': [c for c in cols if c]})
                 elif tag == 'dropTable': out.append({'table': t, 'kind': 'table', 'columns': []})
                 elif tag not in ('insert', 'update', 'delete', 'loadData', 'loadUpdateData', 'column', 'where'): out.append({'table': t, 'kind': 'create', 'columns': []})
@@ -799,9 +803,9 @@ def parts(create):
 
 
 def inverse_alter(sch, t, cur, old):
-    """ALTER statements that turn CREATE text cur into old"""
+    """(ALTER statements, FK adds, renames [(cur name, old name)]) that turn CREATE text cur into old"""
     cc, ck, cf = parts(cur); oc, ok, of = parts(old)
-    tn, out = f'{q(sch)}.{q(t)}', []
+    tn, out, ren = f'{q(sch)}.{q(t)}', [], []
     out += [f'ALTER TABLE {tn} DROP FOREIGN KEY {q(n)};' for n in cf if of.get(n) != cf[n]]
     for n in ck:
         if ok.get(n) != ck[n]: out.append(f'ALTER TABLE {tn} DROP PRIMARY KEY;' if n == 'PRIMARY' else (f'ALTER TABLE {tn} DROP CHECK {q(n)};' if ck[n].startswith('CONSTRAINT') else f'ALTER TABLE {tn} DROP INDEX {q(n)};'))
@@ -809,13 +813,13 @@ def inverse_alter(sch, t, cur, old):
     prev = lambda ns, n: ns[ns.index(n) - 1] if ns.index(n) else None
     for n in [x for x in cc if x not in oc]:   # a renamed column (same definition, same column before it) goes back by name, values kept
         was = next((o for o in names if o not in cc and oc[o] == cc[n] and prev(names, o) == prev(list(cc), n)), None)
-        if was: out.append(f'ALTER TABLE {tn} CHANGE COLUMN {q(n)} {q(was)} {oc[was]};'); cc = {(was if k == n else k): v for k, v in cc.items()}
+        if was: out.append(f'ALTER TABLE {tn} CHANGE COLUMN {q(n)} {q(was)} {oc[was]};'); cc = {(was if k == n else k): v for k, v in cc.items()}; ren.append((n, was))
         else: out.append(f'ALTER TABLE {tn} DROP COLUMN {q(n)};')
     for i, n in enumerate(names):
         if n in cc and cc[n] != oc[n]: out.append(f'ALTER TABLE {tn} MODIFY COLUMN {q(n)} {oc[n]};')
         elif n not in cc: out.append(f"ALTER TABLE {tn} ADD COLUMN {q(n)} {oc[n]} {'FIRST' if i == 0 else 'AFTER ' + q(names[i - 1])};")
     out += [f'ALTER TABLE {tn} ADD {ok[n]};' for n in ok if ck.get(n) != ok[n]]
-    return out, [f'ALTER TABLE {tn} ADD {of[n]};' for n in of if cf.get(n) != of[n]]
+    return out, [f'ALTER TABLE {tn} ADD {of[n]};' for n in of if cf.get(n) != of[n]], ren
 
 
 def structure_cmd(a, db):
@@ -840,8 +844,10 @@ def structure_cmd(a, db):
             fk_last += [f'ALTER TABLE {tn} ADD {v};' for v in fks.values()]
             done.append(f'{sch}.{t}: recreated, rows from the slice')
         elif norm_create(cur) != norm_create(x['create']):
-            alters, fadd = inverse_alter(sch, t, cur, x['create']); sql += alters; fk_last += fadd
+            alters, fadd, ren = inverse_alter(sch, t, cur, x['create']); sql += alters; fk_last += fadd
             done.append(f'{sch}.{t}: {len(alters) + len(fadd)} inverse ALTER(s)')
+            for n, was in ren:   # paired by definition only: without a slice a drop + add could pass as a rename
+                if was not in (x['columns'] or {}): fb[f'{sch}.{t}'] = f'{n} -> {was} paired by definition only: no slice proves a rename'
         if x['noPk'] and x['kind'] == 'column': fb[f'{sch}.{t}'] = 'no primary key: its dropped / changed column values cannot be put back exactly'
         for c, f in (x['columns'] or {}).items():
             cmap = {r[0]: r[1].lower() for r in db.rows(f"SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = {inl([sch])} AND TABLE_NAME = {inl([t])}")} if cur else {}

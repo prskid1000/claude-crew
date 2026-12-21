@@ -7,7 +7,7 @@ import os.path as osp
 import pytest
 
 from conftest import copy_kit
-from helpers import entry, save_git_repo, set_json
+from helpers import entry, get_json, save_git_repo, set_json
 
 MASTER = '''<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog">
  <include file="changelog/20240101000000_a.xml" relativeToChangelogFile="true"/>
@@ -85,7 +85,7 @@ def test_lbcheck_older_replayed(legacy):
 
 
 def test_lbcheck_changed_scope(lb, tmp_path):
-    """lb_check lists the changelogs a branch adds past its merge-base with the MR target (origin/HEAD); with no target ref, the files of the date window."""
+    """lb_check lists the changelogs a branch adds past its merge-base with the MR target (repos[].target, else origin/HEAD); with no target ref, the files of the date window."""
     import subprocess
     import sys
     from conftest import clean_env
@@ -103,10 +103,19 @@ def test_lbcheck_changed_scope(lb, tmp_path):
     assert sorted(changed(repo)) == ['m-master.xml', 'x.xml']   # no origin ref: the date window
     from helpers import git
     git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
-    git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
+    git(repo, 'remote', 'add', 'origin', 'https://host.invalid/g/scope-repo.git')
     (repo / 'y.xml').write_text(B)
     save_git_repo(repo, 'branch adds Y')
-    assert changed(repo) == ['y.xml']
+    assert sorted(changed(repo)) == ['m-master.xml', 'x.xml', 'y.xml']   # origin/main alone names no target: the date window
+    cfg = lb[3]
+    keep = get_json(cfg) if osp.exists(cfg) else None
+    set_json(cfg, {**(keep or {}), 'repos': [{'name': 'scope-repo', 'target': 'main'}]})
+    try:
+        assert changed(repo) == ['y.xml']   # repos[].target
+    finally:
+        set_json(cfg, keep) if keep is not None else os.remove(cfg)
+    git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
+    assert changed(repo) == ['y.xml']   # the host's default branch
     git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')   # a branch with no changelog change: nothing from main's window
     assert changed(repo) == ['']
 
