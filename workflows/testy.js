@@ -624,7 +624,7 @@ async function pool(list, size, offset, deviceOf) {
 // ---- budget: saved items, batch, plan cap, stop line
 // dec-stopped: published or held items are not run again; saved rows give the line
 const sv = R.prepared ? 'SAVED {}' : unwrap(((await runStep(`${PY} ${Q} results saved -RunDir '${q0(R.runDir)}'`, 'saved', 'Test').catch(() => null)) || {}).output), SAVED = jl('SAVED', sv) || (log(`WARNING: no SAVED line, all run (${sv.slice(0, 80)})`), {})
-const kept = R.items.filter((it) => SAVED[it.code]).map(({ code: c }) => ({ code: c, summary: `${tally(c, SAVED[c].n)} (saved: ${SAVED[c].state})`, pending: SAVED[c].pending, unpublished: SAVED[c].state === 'partial' }))
+const kept = R.items.filter((it) => SAVED[it.code]).map(({ code: c }) => ({ ...SAVED[c], code: c, summary: `${tally(c, SAVED[c].n)} (saved: ${SAVED[c].state})`, unpublished: SAVED[c].state === 'partial' }))
 const TODO = R.items.filter((it) => !SAVED[it.code])
 // BUDGET: over the cap -> refused + split; at stopAt no new item, rest -> next
 const BATCH = R.batch > 0 && TODO.length > R.batch ? R.batch : 0

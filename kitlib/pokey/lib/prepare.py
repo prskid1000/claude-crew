@@ -189,7 +189,7 @@ def tested_on_deploy(tid, mrs, target, records):
     from _kit.clock import parse as parse_time
     dep = last_deploy(mrs, target, records)
     runs = [(t, e) for e in (read_state(paths.task_file(tid)) or {}).get('envRuns') or [] if isinstance(e, dict) and str(e.get('env') or '') == target
-            and not int(e.get('notTested') or 0) and not int(e.get('pending') or 0) and (t := parse_time(e.get('at')))]
+            and not int(e.get('notTested') or 0) and not int(e.get('pending') or 0) and (t := parse_time(e.get('tested') or e.get('at')))]   # tested: before a later publish
     t, e = max(runs, key=lambda x: x[0], default=(None, None))
     return e if dep and t and t > dep else None
 

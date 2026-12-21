@@ -1,6 +1,6 @@
 """pokey retest: create a RETEST QA item for a live fix (same -Code replaces it).
 Usage: verb `retest` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L12-77 retest"""
+Sections: L12-82 retest"""
 import json, os, os.path as osp, re, shutil
 
 from _kit.cli import aliases
@@ -51,8 +51,9 @@ def retest(*, run_dir, task, code, title='', mrs='', only: list = None, lane='')
     r = read_json(f'{run_dir}/run.json')
     if not isinstance(r, dict):
         raise RuntimeError(f'retest: no readable run.json in {run_dir}')
+    tgt = next((i['target'] for i in r.get('items') or [] if i.get('target') and any(s.get('id') == task for s in i.get('subtasks') or [])), None)   # a deploy target, never the job's group
     r['items'] = [i for i in (r.get('items') or []) if i.get('code') != code] + [
-        {'code': code, 'lane': lane, 'title': title, 'guideFile': gf, 'retest': True, 'added': kit_stamp(), 'only': only,
+        {'code': code, 'lane': lane, 'title': title, 'guideFile': gf, 'retest': True, 'added': kit_stamp(), 'only': only, **({'target': tgt} if tgt else {}),
          'subtasks': [{'id': task, 'name': t['name'], 'mrs': mrs}]}]
     write_atomic(f'{run_dir}/run.json', json.dumps(r, indent=2, ensure_ascii=False))
     rd = run_dir.replace('\\', '\\\\')
@@ -69,7 +70,11 @@ def archive_round(run_dir, code):
     arc = osp.join(f'{run_dir}/{code}', naming_next('round', '', f'{run_dir}/{code}'))
     os.makedirs(arc, exist_ok=True)
     for f in old:
-        shutil.move(f, arc)
+        if osp.exists(f):   # another worker's results saved may have moved it first
+            try:
+                shutil.move(f, arc)
+            except FileNotFoundError:
+                pass
     return [f"archived the earlier round of {code} ({', '.join(osp.basename(f) for f in old)}) to {arc}"]
 
 

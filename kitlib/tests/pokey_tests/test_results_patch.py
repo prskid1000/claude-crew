@@ -1,6 +1,7 @@
 """pokey results patch: a patch that cuts a text field, brings in a prose finding, a PASS whose text says NOT_TESTED or an untagged FAIL on a kit-caused console error is refused and one that drops evidence items keeps them, unless it says force; finalize's [Bug] naming area and QA findings Items. Usage: python -X utf8 kitlib/tests/kit_tests.py --area results-patch. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json
 import os
+import time
 
 import pytest
 
@@ -91,10 +92,22 @@ def test_patch_guards_text_and_evidence(tmp_path):
         (tmp_path / 'run.json').write_text(json.dumps({'target': 't', 'items': [{'code': 'T1', 'subtasks': [{'id': 'K-1', 'mrs': 'g/a!1'}]}]}), encoding='utf-8')
         fj.write_text(json.dumps({'subtasks': [{'id': 'K-1', 'commentFailed': True}]}), encoding='utf-8')
         assert saved()['T1']['state'] == 'partial'   # a publish cut short: finalize again, no retest
+        fj.write_text('{}', encoding='utf-8')
+        assert saved()['T1']['state'] == 'partial'   # K-1 has no record
+        from pokey.lib.seat import already
+        assert already(rd, 'T1').endswith('cut short: pokey.py finalize -Code T1')
+        fj.write_text(json.dumps({'subtasks': [{'id': 'K-1', 'bugError': 'tracker down'}]}), encoding='utf-8')
+        assert saved()['T1']['bugError'] == 'tracker down' and 'new defects not recorded (tracker down)' in already(rd, 'T1')
         fj.write_text(json.dumps({'subtasks': [{'id': 'K-1'}]}), encoding='utf-8')
-        assert saved()['T1']['state'] == 'published'
-        recs.append({'target': 't', 'at': '2999-01-01T00:00:00+00:00', 'mrs': ['a!1']})   # deployed again after the publish
-        assert saved() == {} and not fj.exists() and list((tmp_path / 'T1').glob('round*/finalize.json'))   # that round archived: tests afresh
+        recs.append({'target': 't', 'at': '2000-01-01T00:00:00+00:00', 'mrs': ['a!1']})   # deployed before the test: still saved
+        assert saved()['T1']['state'] == 'published' and already(rd, 'T1') == 'ALREADY: T1 was finished and published'
+        rj, old = tmp_path / 'T1' / 'results.json', time.time() - 7200   # tested on the old build, published after the new deploy
+        os.utime(rj, (old, old))
+        recs.append({'target': 't', 'at': time.strftime('%Y-%m-%dT%H:%M:%S+00:00', time.gmtime(old + 3600)), 'mrs': ['a!1']})
+        (tmp_path / 'run.json').write_text(json.dumps({'target': 't', 'items': [{'code': 'T1', 'localEnv': 'dev', 'subtasks': [{'id': 'K-1', 'mrs': 'g/a!1'}]}]}), encoding='utf-8')
+        assert saved()['T1']['state'] == 'published'   # a local item: remote deploys never age it
+        (tmp_path / 'run.json').write_text(json.dumps({'target': 't', 'items': [{'code': 'T1', 'subtasks': [{'id': 'K-1', 'mrs': 'g/a!1'}]}]}), encoding='utf-8')
+        assert already(rd, 'T1') == '' and not fj.exists() and list((tmp_path / 'T1').glob('round*/finalize.json'))   # that round archived: tests afresh
 
 
 def test_finalize_counts_and_hash_follow_patched_results(tmp_path):
@@ -247,6 +260,9 @@ def test_prepare_group_resolves_by_deployment(monkeypatch, tmp_path):
     assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', batch=['g/a!1, b!2'])]) == runs[0]
     assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T11:00:00+00:00', mrs=['a!1'])]) is None   # deployed again since
     assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', mrs=['b!2'])]) is None   # its deploy unproven
+    runs[0]['tested'] = '2026-12-20T08:00:00+00:00'   # tested on the old build, published after the deploy
+    assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', mrs=['a!1'])]) is None
+    del runs[0]['tested']
     runs[0]['pending'] = 1
     assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', mrs=['a!1'])]) is None   # PENDING checks left: not done
     runs[0].update(pending=0, notTested=1)

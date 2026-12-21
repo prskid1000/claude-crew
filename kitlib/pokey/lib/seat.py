@@ -1,6 +1,6 @@
 """pokey seat: QA item claims, gate memory leases, and per-seat login allocation.
 Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again).
-Sections: L15-100 records · L103-172 logins · L175-343 verb"""
+Sections: L15-100 records · L103-172 logins · L175-350 verb"""
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re
 from typing import Literal
 
@@ -275,6 +275,15 @@ def _cleanup(sx, by_run, run_name, dry_run):
     return 0
 
 
+def already(run_dir, code):
+    """The ALREADY line for an item saved on this deploy (results.saved_items: may archive an older deploy's round); none: ''."""
+    from pokey.lib.results import saved_items
+    s = saved_items(run_dir, code).get(code) or {}
+    bug = f"; new defects not recorded ({s['bugError']}): record them by hand" if s.get('bugError') else ''
+    return {'published': f'ALREADY: {code} was finished and published{bug}', 'held': f'ALREADY: {code} was tested; results held for the lead to publish',
+            'partial': f'ALREADY: {code} was tested; its publish was cut short: pokey.py finalize -Code {code}'}.get(s.get('state'), '')
+
+
 def _acquire(sx, agent, kind, ln, run_dir, code, owner, wait_minutes, keep_free, target, role, run_name, need, lease):
     from _kit import cli, clock, params, status
     if not agent:
@@ -283,9 +292,7 @@ def _acquire(sx, agent, kind, ln, run_dir, code, owner, wait_minutes, keep_free,
         run = osp.basename(run_dir.rstrip('\\/'))
         cf = osp.join(sx.claims, f'{_safe(run)}__{_safe(code)}.json')
         with sx.locked():
-            from pokey.lib.results import saved_items
-            verdict = {'published': f'ALREADY: {code} was finished and published', 'held': f'ALREADY: {code} was tested; results held for the lead to publish',
-                       'partial': f'ALREADY: {code} was tested; its publish was cut short: pokey.py finalize -Code {code}'}.get((saved_items(run_dir, code).get(code) or {}).get('state'))
+            verdict = already(run_dir, code)
             if not verdict:
                 c = _read(cf) if osp.exists(cf) else None
                 if c and c.get('owner') != owner and sx.lease_live(c, cf):

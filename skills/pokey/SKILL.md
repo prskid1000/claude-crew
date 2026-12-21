@@ -86,11 +86,11 @@ tasks, QA Items, new [Bug]s -> bugfix wave), the person testing by hand (H1-H3).
      `phone-only`.
    - **PENDING**: tested later in another lane (the workflow adds `<code>A`). **findings**: context only.
 6. **Leave:** `results.json` (scoped: `results-retry.json`) gets the rows so far after each check (an earlier try's:
-   keep each not NOT_TESTED) (each `observed`: `<observed> vs <expected>; <evidence>`; retest/audit text: `verify`;
+   keep all but NOT_TESTED) (each `observed`: `<observed> vs <expected>; <evidence>`; retest/audit text: `verify`;
    limits: 40 words per finding, 25 per sentence, 900 per report; same for run.json `envLines`; `results patch [-Check]`
-   and `finalize -Check` share one verdict; an over-cap `observed` is fitted). Run `pokey.py finalize
+   and `finalize -Check` share one verdict; an over-cap `observed` / `what_was_done` is fitted). Run `pokey.py finalize
    -RunDir <run> -Code <CODE> -Check -FixNames` (scoped: `-Results <that file>`) until exit 0 (missing evidence: save
-   the file or drop the name; duplicate ids: one each; `-Check` and publish: `run_in_background`, then a Bash `until`
+   it or drop the name; duplicate ids: one each; `-Check` and publish: `run_in_background`, then a Bash `until`
    loop (<= 90 s, repeat) on its output file's last line `EXIT=<n>`). Kill your background shells, `board leave`,
    release seat / phone, close your tab (`s.done()`, never `kill_session`); return the results.
 

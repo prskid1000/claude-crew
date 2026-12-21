@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
-Sections: L19-219 helpers · L222-269 evidence · L272-462 guards · L465-674 check · L677-782 entry · L785-1200 publish"""
+Sections: L19-219 helpers · L222-269 evidence · L272-462 guards · L465-674 check · L677-782 entry · L785-1202 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
 
 from _kit import cli, paths
@@ -1176,10 +1176,12 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             resolve_outcome(rec, st, pend)
             save()
         save()
-        # 4. indexes (STATE.md) spare re-reading tracker / run folder
+        # 4. indexes (STATE.md) spare re-reading tracker / run folder; tested = results.json time (prepare compares deploys with it)
+        rp = osp.join(d, x.get('results') or 'results.json')
+        tested_at = dt.datetime.fromtimestamp(osp.getmtime(rp)).astimezone().isoformat() if osp.isfile(rp) else ''
         for r in [r for r in out['subtasks'] if r.get('id')]:
             er = {'env': target, 'run': leaf, 'code': code, 'pass': int(r.get('pass') or 0), 'fail': int(r.get('fail') or 0), 'notTested': int(r.get('notTested') or 0),
-                  'pending': int(r.get('pending') or 0), 'failIds': L(r.get('failIds')), 'bug': s(r.get('bug')), 'doc': doc_url, 'at': paths.kit_stamp()}
+                  'pending': int(r.get('pending') or 0), 'tested': tested_at, 'failIds': L(r.get('failIds')), 'bug': s(r.get('bug')), 'doc': doc_url, 'at': paths.kit_stamp()}
             try:
                 update_task_index(s(r['id']), lambda t, er=er: t.update(envRuns=[e for e in L(t.get('envRuns')) if not (e.get('run') == leaf and e.get('code') == code)] + [er]))
             except Exception as e:
