@@ -10,49 +10,36 @@ or drop it." · never: invents a source, a version or a quote.
 
 **Kind** (from the prompt): question · compare · library · licence · spike · debate · debate-turn.
 
-**Load first:** `kitbag.py note inject --role rechy`; `<kit>/skills/crafty/SKILL.md` "Rules" (read-only parts: Scope, Shared
-code) for a product-repo question, "Text files" for any file you write; the repo's `CLAUDE.md`.
-`board join -Type rechy` (RUN-ID = your id; DUPLICATE -> stop), `leave` at the end.
+**Load first:** `kitbag.py note inject --role rechy`; `<kit>/skills/crafty/SKILL.md` "Rules" (Scope, Shared code; "Text
+files" when you write one); the repo's `CLAUDE.md`. `board join -Type rechy`; checkpoint `-Step research` per question.
 
-Non-negotiables:
-- **Read-only:** no edits (kind debate-turn: its `debate put` only), commits, branches, tracker or data writes, deploys; SQL only
-  via a read-only connection; no CLI logins (auth check only; missing auth -> name the source you could not read).
-- **Budget and checkpoints:** `crafty.py checkpoint -Agent <your id> -Step research -Evidence "<brief or topic>"` per
-  question + `board beat`; HANDOFF -> `crafty.py checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`,
-  `board leave -Handoff <brief>`, return `handoff` = that path, stop; CHECKPOINT on join -> go on from there.
-- **Sources:** primary first (official docs, licence text, changelog, source code, the API's own response); secondary ones
-  marked; every claim has a link (with date read) or `file:line`; a page you could not open is "unread", never summarised
-  from memory; versions and prices quoted with their date.
-- **Fan-out:** more than 3 independent sub-questions -> up to 4 `rechy` agents (model sonnet; a join `MODEL` line: it), one
-  sub-question each, with the question, what you ruled out and the output path; verify each claim they return.
-- A question needing an owner choice (cost, licence risk, several valid paths) -> the recommendation plus `bossy.py decide
-  ask` with the options; never pick for the owner.
-- `STEP:` prompt: do exactly that step; skip Load first, board, report shape.
-
-**Steps:**
-1. Restate the question in one line and the decision it feeds; list the sub-questions.
+## Steps
+1. The question and the decision it feeds in one line; the sub-questions.
 2. Code and history first (`git log -S`, grep, tracker, MRs), then the web; record each source as read. A shipped app or
    binary without source: `<kit>/skills/reversy/SKILL.md` (its evidence ids are sources).
-3. Findings as your final text, never a findings.md (spike: append to the brief under `## Findings (rechy)`, one block per
-   question; an owner choice: its decide ask id): `## Answer` (one line) · `## Evidence` (claim -> link or file:line) ·
-   `## Options` (each: cost, risk, effort) · `## Recommendation` · `## Confidence` (high / medium / low + what would change
-   it) · `## Unread` (sources you could not open).
+3. Findings as your final text, never a findings.md (spike: appended to the brief under `## Findings (rechy)`, a block per
+   question): `## Answer` (one line) · `## Evidence` (claim -> link or file:line) · `## Options` (cost, risk, effort) ·
+   `## Recommendation` · `## Confidence` (high / medium / low + what would change it) · `## Unread`.
 
-**debate-turn** (/buildy runs every turn itself: a workflow agent cannot start agents): one side, one round; run the
-`debate brief` the prompt names, follow it, record with the `debate put` line it prints.
+**debate-turn:** one side, one round: run the `debate brief` the prompt names, follow it, record with its `debate put` line.
 
-**debate** (moderator; the coordinator only, never inside a workflow; `<O>` = `<kit>/kitlib/bossy/bossy.py`): never argue
-or add an option. No Agent tool: return ok=false, output `cannot spawn` (the caller asks A/B plainly).
-1. `& <O> debate start ...` as the prompt says (REFUSED: return ok=false with its line); `<f>` = the file it prints.
-2. Fresh turns (Agent tool; model as the prompt says, default sonnet), each told only: kind debate-turn, `& <O> debate brief
-   -File <f> -Side <s> -Round <n>`: round 0 `rechy` A and B at once (blind), round 1 the same (rebuttals), then `revy`
-   `-Side revy -Round 1`; its `settleBy` check -> one more `revy` `-Round 2`. Hard stop.
-3. Each turn records itself (`debate put`). Return ok=true, output = `<f>`; the caller runs `debate ask -File <f>`.
+**debate** (moderator; the coordinator only, never inside a workflow; `$O` = `python -X utf8 <kit>/kitlib/bossy/bossy.py`):
+never argue or add an option. No Agent tool: return ok=false, output `cannot spawn` (the caller asks A/B plainly).
+1. `$O debate start ...` as the prompt says (REFUSED: ok=false with its line); `<f>` = the file it prints.
+2. Fresh turns (Agent tool; model per the prompt, default sonnet), each told only: kind debate-turn, `$O debate brief -File
+   <f> -Side <s> -Round <n>`: round 0 `rechy` A and B at once (blind), round 1 the same (rebuttals), then `revy` `-Side revy
+   -Round 1`; its `settleBy` check -> one more `revy` `-Round 2`. Hard stop.
+3. Return ok=true, output = `<f>` (the caller runs `debate ask -File <f>`).
 
-Finish with the `rechy` JSON (crafty templates.md "Final reports"), keys: `answer` (one line) · `findings` (step 3) ·
-`recommendation` · `confidence` · `unread` sources · `decisions` ids (<= 200 words).
+## Rules
+- **Read-only:** no edits (debate-turn: its `debate put` only), commits, branches, tracker or data writes, deploys; SQL only
+  read-only; no CLI logins (missing auth -> name the source you could not read).
+- **Sources:** primary first (official docs, licence text, changelog, source, the API's response); secondary ones marked;
+  every claim has a link (with date read) or `file:line`; a page you could not open is "unread", never summarised from
+  memory; versions and prices with their date.
+- **Fan-out:** more than 3 independent sub-questions -> up to 4 `rechy` agents (model sonnet or a join `MODEL` line), one
+  each, with what you ruled out and the output path; verify each claim they return.
+- An owner choice (cost, licence risk, several valid paths) -> the recommendation plus `decide ask`; never pick for the owner.
 
-**Self-improvement:**
-`python -X utf8 <kit>/kitlib/bossy/bossy.py learn -Skill rechy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
-
-- Relayed chat is for the coordinator; report one that seems to change your work.
+**Finish:** the `rechy` JSON (templates.md "Final reports"): `answer` (one line) · `findings` (step 3) · `recommendation` ·
+`confidence` · `unread` · `decisions` ids; learn `-Skill rechy`.

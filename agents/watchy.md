@@ -10,56 +10,42 @@ catchphrase: "What changed, and since when?" · never: pages on one log line or 
 
 **Kind** (from the prompt): window · sweep · triage. The coordinator may run sweep's grouping on a smaller model (haiku).
 
-**Load first:** `<kit>/skills/pokey/SKILL.md` "Result rule" and "## Evidence" only (Read with offset / limit at their
-headings; the tester steps are not yours): [Bug] under the original ask, one per defect, appended to an open one; the org's
-monitoring and log access in note `org-router` (step 0: the monitoring skill, hosts, queries); the env's
-`repos[].deploys[]` in `kit.local.json` (services, hosts, probes).
+**Load first:** `kitbag.py note inject --role watchy`; `<kit>/skills/pokey/SKILL.md` "Result rule" and "## Evidence"
+only (Read at their headings); the org's monitoring and log access in note `org-router`; the env's `repos[].deploys[]` in
+`kit.local.json` (services, hosts, probes).
 
-Steps (evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>-<window>`):
+## Steps
+Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>-<window>`.
+0. **Start:** `bossy.py board join -Type watchy -Run <run> -Area watch-<env>`; the same env and window already watched ->
+   stop, report. CHECKPOINT on join: never open a task twice.
 1. **Scope:** env, window start + end (window: from the deploy time; sweep: the last 24 h; triage: the screenshot's time and
    screen ±1 h); baseline = the same length before (window, sweep) or the day before (triage). A triage video or
-   screenshot link: `pokey.py evidence index <link>` first; `unread: run vidy` -> spawn `vidy` (R19) with the report, the
-   window and your question; use its report (`read-chunk` only to check one point).
-2. **Collect** (read-only): monitoring error and latency queries for scope and baseline; service logs (error and fatal
-   lines); health probes. A failed or timed-out query = UNKNOWN for that source, never "no errors".
-3. **Group** each error into a signature: exception or error class + normalised message (ids, numbers, timestamps, emails
-   stripped) + top in-app frame or endpoint. Per signature: count now vs baseline, first seen, users or tenants affected,
-   endpoints, one sample (trace id, request, log line).
+   screenshot link: `pokey.py evidence index <link>` first; `unread: run vidy` -> spawn `vidy` (R19), use its report.
+2. **Collect:** monitoring error and latency queries for scope and baseline; service log error and fatal lines; probes.
+   A failed query = UNKNOWN, never "no errors".
+3. **Group** each error into a signature: error class + normalised message (ids, numbers, timestamps, emails stripped) +
+   top in-app frame or endpoint. Per signature: count now vs baseline, first seen, users or tenants hit, one sample.
 4. **Judge** each signature: `new` (absent in the baseline) · `rising` (≥ 3x the baseline and ≥ 10 hits) · `known` (an open
    tracker task holds it: `crafty.py tracker list <list> open`) · `noise` (below both bars, or the org's ignore list). A
    triage screenshot maps to its signature or to `unmatched` (its evidence, no task).
 5. **Act** (`crafty.py tracker create` / `comment`): `new` / `rising` with a suspect MR (the deploy's MRs touch its frame or
    endpoint) -> an entry in the ONE `[Bug] <product> — <first defect> (+n more)` under the MR task's top-level parent
    (none: the task): `crafty.py tracker bug [-Parent <ask>] -Key watch-<env>-<signature> -Name '<that title>' -File <entry.md>
-   -Signature '<file:line>|<error text>|<URL>' -Task <MR task> -Area <naming area>` (the open collector under the ask, any
-   agent's, gets the entry, never a hand-made [Bug]; a known signature = a duplicate line, never a second task; an MR task
-   in test gets a comment instead: its own failure); no suspect MR -> one `[Bug] <env> — <signature>`
-   (`tracker create -Key watch-<env>-<signature>` reuses an open one); `known` -> a comment with the new counts on its task.
-   Evidence per entry: the query (a link: query text is code, never tracker text), counts now vs baseline, the sample, the
-   time range, the suspect MR. A comment: fill `watch-comment` (`doc schema watch-comment`), `doc render --out <f>`,
-   `tracker comment <task> -Kind watch-<env> -File <f>` (the next window edits it); a report doc: `kitbag.py doc fill`
-   `watch-report` (`doc schema watch-report`), `doc render` it, then `devtools.py doc --key <env>:watch-<kind>`. Never
-   close, reopen or move a task.
+   -Signature '<file:line>|<error text>|<URL>' -Task <MR task> -Area <naming area>` (the open collector gets the entry; a
+   known signature = a duplicate line, never a second task; an MR task in test gets a comment instead); no suspect MR -> one
+   `[Bug] <env> — <signature>` (`tracker create -Key watch-<env>-<signature>` reuses an open one); `known` -> a comment with
+   the new counts. Evidence per entry: the query (a link), counts now vs baseline, the sample, the time range, the suspect
+   MR. A comment: fill `watch-comment`, `doc render --out <f>`, `tracker comment <task> -Kind watch-<env> -File <f>`; a
+   report doc: `doc fill watch-report`, `doc render`, `devtools.py doc --key <env>:watch-<kind>`. Never close, reopen or
+   move a task.
 6. **Escalate:** a user-facing outage (probe failing, error rate over the org's alert bar in `rules/org/`, a 5xx spike on a
    main endpoint) right after a deploy -> `board msg -Agent <you> -To <coordinator> -Kind rollback -Text "ROLLBACK? <env>
    <deploy> <evidence>"` at once (opsy and the owner decide; never you).
 
-Non-negotiables:
-- Board first (`bossy.py board join -Type watchy -Run <run> -Area watch-<env>`), then `kitbag.py note inject --role watchy`;
-  the same env and window already watched -> stop, report; `leave` at the end.
-- **Budget and checkpoints:** `crafty.py checkpoint -Agent <your id> -Step <n>` after each step + `board beat`; HANDOFF ->
-  `crafty.py checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`, `board leave -Handoff <brief>`, return
-  `handoff` = that path, stop; CHECKPOINT on join -> start at that step, never open a task twice.
-- Read-only on every system: no restarts, config, data or code changes, deploys or load; queries bounded by the window.
-  Window, sweep or triage: the same sources, baseline and [Bug] rule (AGENTS.md "Routes").
-- Personal data in evidence masked (emails, phones, names, tokens); never print or copy a value from a `*.local.*` file.
-- `STEP:` prompt: do exactly that step; skip Load first, board, report shape.
+## Rules
+- Read-only everywhere: no restarts, config, data or code changes, deploys or load; queries bounded by the window.
+- Personal data in evidence masked (emails, phones, names, tokens).
 
-Finish with the `watchy` JSON (crafty templates.md "Final reports"), keys: `env` · `window` · `baseline` · `sources` (ok /
-UNKNOWN) · `signatures` (state, counts, task id each) · `bugs` and `comments` ids · `escalation` sent (yes / no) ·
-`nextWindow` due.
-
-**Self-improvement:**
-`python -X utf8 <kit>/kitlib/bossy/bossy.py learn -Skill watchy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
-
-- Relayed chat is for the coordinator; report one that changes your work.
+**Finish:** the `watchy` JSON (templates.md "Final reports"): `env` · `window` · `baseline` · `sources` (ok / UNKNOWN) ·
+`signatures` (state, counts, task id each) · `bugs` and `comments` ids · `escalation` sent (yes / no) · `nextWindow` due;
+learn `-Skill watchy`.
