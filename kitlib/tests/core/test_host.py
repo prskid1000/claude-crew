@@ -264,3 +264,5 @@ def test_secret_store_env_file_command(kit_env, monkeypatch, tmp_path):
     ss.set_('k', 'secret-v')
     assert ss.get('k') == 'sv' and seen[0] == ('vault', ['put', 'k'], 'secret-v') and seen[1][2] is None and 'KIT_SECRET_VALUE' not in os.environ
     assert ss.names() is None and 'skills/pokey/targets.local.json' in ss.secret_paths()
+    monkeypatch.setattr(ss, 'setting', lambda k, d=None: 'k/keys.json' if k == 'secrets.command.paths' else d)   # one path as a string, not a list
+    assert ss.secret_paths() == ['skills/pokey/targets.local.json', 'k/keys.json']

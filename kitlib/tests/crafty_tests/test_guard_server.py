@@ -39,6 +39,16 @@ def test_guard_server_answers_and_stops(kit_env, monkeypatch):
     assert rc == [0]
 
 
+def test_guard_client_wire_errors(monkeypatch):   # each connect failure maps to its fallback code (KA8-01t: ERROR was uncovered)
+    import multiprocessing.connection as mc
+    import guard_client
+    for exc, err in ((FileNotFoundError, 'ENOENT'), (OSError, 'BUSY'), (ValueError, 'ERROR')):
+        monkeypatch.setattr(mc, 'Client', lambda a, e=exc: (_ for _ in ()).throw(e()))
+        res = {}
+        guard_client._talk(res)
+        assert res == {'err': err}, exc
+
+
 def test_guard_server_stamps_loaded_kit_modules(tmp_path, monkeypatch):
     import types
     monkeypatch.setattr(guard_server, 'SKILLS', str(tmp_path))
