@@ -221,7 +221,8 @@ def test_truncating_write_one_liner_denied(tmp_path):
     cut = "import json, sys\nt=open(sys.argv[1]).read()\n"
     assert 'gives -1' in gs.py_anchor_miss(cut + "i=t.find('{\"agents\"')\nd=json.JSONDecoder().raw_decode(t[i:])[0]", d, ['i.json'])
     assert 'gives -1' in gs.py_anchor_miss(cut + "print(json.loads(t[t.find('{\"x\"'):]))", d, ['i.json'])
-    assert not any(gs.py_anchor_miss(cut + c, d, ['i.json']) for c in ("print(json.loads(t[t.find('{'):]))", "i=t.find('{\"x\"')\nif i < 0: i = 0\nd=json.loads(t[i:])"))
+    assert not any(gs.py_anchor_miss(cut + c, d, ['i.json']) for c in ("print(json.loads(t[t.find('{'):]))", "i=t.find('{\"x\"')\nif i < 0: i = 0\nd=json.loads(t[i:])",
+                                                                    "i=t.find('{\"x\"')\nassert i >= 0\nd=json.loads(t[i:])", "i=t.find('{\"x\"')\nif len(sys.argv) > 2: print(json.loads(t[i:]))"))
 
 
 def test_installed_package_version_read(tmp_path, monkeypatch):   # faults 12-04..12-21: playwright.__version__ x6 (py-attr)

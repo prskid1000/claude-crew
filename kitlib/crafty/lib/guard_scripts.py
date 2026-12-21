@@ -1589,7 +1589,7 @@ def _py_anchor_miss(code, dir_):
                 tested |= {c.id for c in n.comparators if isinstance(c, ast.Name)}   # 'x' in s: the code tests the anchor first
     sets = {st.targets[0].id: st.value for st in tree.body if isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name)}
     cuts = set()   # a top-level parse of the text from a .find('<literal>'): t[t.find(x):], or i = t.find(x) never compared, then t[i:]
-    for n in (x for st in tree.body for x in flat(st)):
+    for n in (x for st in tree.body if isinstance(st, (ast.Expr, ast.Assign, ast.AugAssign, ast.AnnAssign)) for x in flat(st)):   # a branch or def may skip the parse
         if isinstance(n, ast.Call) and getattr(n.func, 'attr', '') in ('raw_decode', 'loads') and n.args and isinstance(n.args[0], ast.Subscript) \
                 and isinstance(n.args[0].value, ast.Name) and isinstance(n.args[0].slice, ast.Slice):
             lo = n.args[0].slice.lower
