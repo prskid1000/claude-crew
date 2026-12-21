@@ -8,7 +8,7 @@ from bossy.lib import orphans
 from helpers import git
 
 
-def test_pushed_elsewhere_and_checkpoint_copy(kit_env, tmp_path):
+def test_pushed_elsewhere_and_checkpoint_copy(kit_env, tmp_path, monkeypatch):
     org, kc = tmp_path / 'origin.git', tmp_path / 'kit'
     subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(org)], check=True)
     subprocess.run(['git', 'clone', '-q', str(org), str(kc)], check=True, capture_output=True)
@@ -29,7 +29,13 @@ def test_pushed_elsewhere_and_checkpoint_copy(kit_env, tmp_path):
         (c2 / n).write_text('x', encoding='utf-8')
         os.utime(c2 / n, (0, (datetime.datetime.now() - datetime.timedelta(hours=3)).timestamp()))
     git(kc, 'fetch', '-q', 'origin')
+    from crafty.lib import process_gates
+    def fake_env():
+        os.environ['KIT_ORPHAN_T'] = '1'
+        return {'KIT_ORPHAN_T': None}   # its prior value: unset
+    monkeypatch.setattr(process_gates, 'set_commit_env', fake_env)
     orphans.orphan_work(auto_fix=True, kit=str(kc), board=[], grace_min=10, rescue_min=10)
+    assert 'KIT_ORPHAN_T' not in os.environ   # the rescue commit's env is restored
     rf = osp.join(orphans.paths.kit_path('orphans'), 'pushed-.claude.json')
     assert not osp.exists(rf) and not git(org, 'branch', '--list', 'wip/pushed').stdout.strip()
     orphans.save({'name': 'pushed-.claude', 'kind': 'kit worktree', 'path': str(pu), 'branch': 'wip/pushed', 'files': [], 'idleMin': 200,

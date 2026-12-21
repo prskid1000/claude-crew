@@ -175,8 +175,8 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
     if not steps['create']:
         raise RuntimeError(f"recipe {rc['name']} role {role} has no create steps")
     found = _find(steps['find'], vars_, target, as_, tenant) if steps['find'] else None
-    if found and not local:
-        raise RuntimeError(f"'{name}' exists on {target} tenant '{tenant}' with no password in targets.local.json: pick another -Name")
+    if found and not (local and lp[1]):   # no usable stored password (no entry, or its secret: ref is gone): never overwrite
+        raise RuntimeError(f"'{name}' exists on {target} tenant '{tenant}' with no usable password in targets.local.json: pick another -Name")
     state = 'EXISTS' if found else 'CREATED'
     old = made.get(name) or {}
     rec = {'tenant': tenant, 'role': role, 'recipe': rc['name'], 'at': old.get('at') or _utc(), 'run': old.get('run') or run, 'ids': ids()}

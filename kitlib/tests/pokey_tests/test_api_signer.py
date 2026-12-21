@@ -127,8 +127,14 @@ def test_user_create_keeps_a_secret_ref_and_login_tenant_follows_api(tmp_path, m
     assert seen[1] == 'pw-real' and 'delete' not in ops and json.loads(f.read_text(encoding='utf-8'))['targets']['t']['users']['qa1'] == ['qa1', ref]
     tt['created']['qa1'] = {'tenant': ''}
     f.write_text(json.dumps({'targets': {'t': tt}}), encoding='utf-8')
-    for m in (common, users):   # the ref is gone from the store: deactivate still runs
-        monkeypatch.setattr(m, 'secret_op', lambda verb, name, value=None: (_ for _ in ()).throw(LookupError(name)) if verb == 'get' else None)
+    ops.clear()
+    for m in (common, users):   # the ref is gone from the store: create on an existing account refuses, deactivate still runs
+        monkeypatch.setattr(m, 'secret_op', lambda verb, name, value=None: ops.append(verb) or ((_ for _ in ()).throw(LookupError(name)) if verb == 'get' else None))
+    monkeypatch.setattr(users, 'user_step', lambda st, v, *a: {'id': 1})
+    monkeypatch.setattr(users, 'user_recipe', lambda target: {'name': 'r', 'roles': {'admin': {}}, 'find': [{'path': '/f'}], 'create': [{'path': '/c'}]})
+    with pytest.raises(cli.Stop):
+        users.user('create', target='t', name='qa1', role='admin', run='')
+    assert 'set' not in ops and json.loads(f.read_text(encoding='utf-8'))['targets']['t']['users']['qa1'] == ['qa1', ref]
     monkeypatch.setattr(users, 'user_recipe', lambda target: {'name': 'r', 'deactivate': [{'path': '/d'}]})
     assert users.user('deactivate', target='t', name='qa1') == 0
     t = {'defaultTenant': 'd', 'created': {'a': {'tenant': 'c'}}, 'userAuth': {'a': {'tenant': 'u'}}, 'profiles': {'p': {'fields': {'tenant': 'f'}}}}
