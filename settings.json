@@ -90,7 +90,7 @@
   ],
   "PreToolUse": [
    {
-    "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Monitor|mcp__.*(sql|query).*",
+    "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Glob|Monitor|mcp__.*(sql|query).*",
     "hooks": [
      {
       "type": "command",

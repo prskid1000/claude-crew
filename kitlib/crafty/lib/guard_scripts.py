@@ -7,7 +7,7 @@ file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L29-459 helpers · L462-1449 json walk · L1452-1490 edits · L1493-1894 commands · L1896-1951 agent id ·
-  L1953-2003 reads · L2005-2606 base tools"""
+  L1953-2003 reads · L2005-2628 base tools"""
 import base64
 import fnmatch
 import glob
@@ -2157,7 +2157,7 @@ def format_base_call(cls, p, cwd, head):
             dir_ = nm.group(1) if shell or not dir_ or _rooted(nm.group(1)) else f'{dir_}/{nm.group(1)}'
             name = nm.group(2)
         if not name:
-            name = '*'
+            name = '*<name part>*' if deep else '*'   # a name-less recursive Glob over .runtime is denied (guard_client glob_rule)
         return f'Glob pattern "{"**/" if deep else ""}{name}" path "{full(dir_) if dir_ else cwd.replace(chr(92), "/")}"'
     if cls == 'read':
         f = next((x for x in av if not re.match(r'^[-+]', x) and not re.match(r'^\d+$', x) and not re.match(r'^\d+,\d+p$', x, re.I)), None)
@@ -2297,6 +2297,25 @@ _WRITE_RX = re.compile(r'(?<![\d&<>-])>>?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]
 _TO_FILE = re.compile(r'(?<![\d&<>-])>>?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]', re.I)
 _QUOTED = re.compile(r'"(?:\\.|[^"\\])*"|\'[^\']*\'')
 _UNIT = {'': 1, 's': 1, 'm': 60, 'h': 3600, 'd': 86400}
+_REDIR = re.compile(r'\d*(?:<<<|>>|>|<)\s*(?:&\d+|"(?:\\.|[^"\\])*"|\'[^\']*\'|[^\s;|&]+)')
+
+
+def read_args(p):
+    """(files, sed script) a read command names: redirect targets and sed's own script are no files (guard log 2026-12-21: hints named /dev/null, a sed script)."""
+    w, out, script, i = bash_words(_REDIR.sub(' ', p['text'])), [], None, 0
+    w = w[w.index(p['words'][p['at']]) + 1:] if p['at'] < len(p['words']) and p['words'][p['at']] in w else p['args']
+    while i < len(w):
+        x = w[i]
+        if p['leaf'] == 'sed' and re.match(r'^(-e|-f|--expression|--file)$', x):
+            script, i = w[i + 1] if i + 1 < len(w) else '', i + 2
+            continue
+        if not re.match(r'^[-+]', x) and not re.match(r'^\d+$', x):
+            if p['leaf'] == 'sed' and script is None:
+                script = x
+            else:
+                out.append(x)
+        i += 1
+    return out, script or ''
 
 
 def _size(t):
@@ -2551,11 +2570,14 @@ def check_base_tools(a, verb=None):
                     say('lsp', f'{lf} searches code for a symbol', lsp_use, lsp_eg)
                 continue
             media = bool([x for x in files if re.search(r'\.(png|jpe?g|gif|webp|bmp|pdf)$', x, re.I)])
-            if files and (re.match(r'^(cat|head|tail|less|more|nl|get-content|gc)$', lf) or (not bash and lf == 'type')
-                          or (lf == 'sed' and [x for x in av if re.match(r'^-[a-zA-Z]*n', x)] and not [x for x in av if re.match(r'^(-[a-zA-Z]*i|--in-place)', x)])
-                          or (media and re.match(r'^(xxd|od|hexdump|base64|strings|pdftotext|pdfinfo|exiftool|identify)$', lf))):
+            rf, sed_s = read_args(p) if bash and not media else (files, '')
+            if rf and not re.search(r'\w=\$\(|\w=`', p['text']) and (re.match(r'^(cat|head|tail|less|more|nl|get-content|gc)$', lf) or (not bash and lf == 'type')
+                                                                   or (lf == 'sed' and [x for x in av if re.match(r'^-[a-zA-Z]*n', x)] and not [x for x in av if re.match(r'^(-[a-zA-Z]*i|--in-place)', x)])
+                                                                   or (media and re.match(r'^(xxd|od|hexdump|base64|strings|pdftotext|pdfinfo|exiftool|identify)$', lf))):   # V=$(...): captured, not shown
+                rm_ = re.match(r'^\s*/((?:\\.|[^/])+)/', sed_s)   # a /regex/ address: find its line first
                 eg = (f"Read file_path {files[0]}{' pages 1-5' if re.search(r'[.]pdf$', files[0], re.I) else ''}" if media
-                      else format_base_call('read', p, cwd_b, head_n))
+                      else f'Grep pattern "{rm_.group(1)}" path "{format_base_call("read", dict(p, args=rf), cwd_b, 0).split(chr(34))[1]}" -n, then Read from that line'
+                      if lf == 'sed' and rm_ else format_base_call('read', dict(p, args=rf), cwd_b, head_n))
                 say('read', f"{lf} reads a file{' (image / PDF)' if media else ''}", 'Read', eg)
             quiet = bool([x for x in av if re.match(r'^(-[a-zA-Z]*q|--quiet)$', x)])   # a condition (if grep -q ...): the shell needs its exit code
             searches = bool(re.match(r'^(rg|ag|ack)$', lf) or (re.match(r'^(grep|egrep|fgrep|findstr|select-string|sls)$', lf) and (

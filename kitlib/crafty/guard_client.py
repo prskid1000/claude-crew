@@ -1,12 +1,12 @@
 """guard_client.py: the PreToolUse hook (settings.json): hands the hook input to the warm guard server over a
 named pipe (~0.1 s, no interpreter start); no server, busy, a reload or any error -> this call runs the plain guard (crafty.py guard;
-same answer), and a server is started for the next call. Read (+ its path notes), SQL (mcp__*) and idle-wait rules are
+same answer), and a server is started for the next call. Read (+ its path notes), Glob, SQL (mcp__*) and idle-wait rules are
 answered here. Usage: python -X utf8 <kit>/kitlib/crafty/guard_client.py < hook input.
 Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other exit, non-JSON stdout) = 2, fail-closed (K67),
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-584 context · L587-682 idle
+Sections: L25-119 crash · L122-206 plain · L209-270 warm · L273-601 context · L604-701 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -277,7 +277,7 @@ def deny(why):
     """A deny here is logged like crafty guard's (bossy audit, supervise WATCH); test runs (no session_id) are not."""
     hi = HOOK if isinstance(HOOK, dict) else {}
     ti = hi.get('tool_input') or {}
-    cmd = next((ti[k] for k in ('file_path', 'query', 'sql', 'statement', 'command') if ti.get(k) is not None), None)
+    cmd = next((ti[k] for k in ('file_path', 'query', 'sql', 'statement', 'command', 'pattern') if ti.get(k) is not None), None)
     if cmd is None:
         cmd = f"timeout_ms {ti['timeout_ms']}" if ti.get('timeout_ms') is not None else ''
     cmd = re.sub(r'[\r\n\t]+', ' // ', str(cmd))[:2000]
@@ -584,6 +584,23 @@ def sql_rule(ti):
     deny(f'kit guard: a row query without LIMIT can fill your context: add LIMIT <= {_js(mx)} (guard.sqlMaxRows), or aggregate (COUNT, GROUP BY ... LIMIT)')
 
 
+def glob_rule(ti, cwd=''):
+    """Deny a recursive Glob with no name part over the runtime tree: up to 100 long paths, 6-11k tokens a call (usage -Context 12-15..12-18)."""
+    segs = str(ti.get('pattern') or '').replace('\\', '/').split('/')
+    i = next((n for n, s in enumerate(segs) if re.search(r'[*?[{]', s)), len(segs))   # the literal folders before the first wildcard
+    lit = '/'.join(segs[:i])
+    folder = osp.normpath(lit if osp.isabs(lit) else osp.join(str(ti.get('path') or cwd or os.getcwd()), lit)).replace('\\', '/')
+    tail = '/'.join(segs[i:])
+    if '**' not in tail or re.search(r'[\w-]', re.sub(r'\.[\w{},]+$', '', tail)):
+        return None
+    if osp.dirname(HERE) not in sys.path:
+        sys.path.append(osp.dirname(HERE))
+    from _kit.paths import runtime_dir
+    if (osp.normcase(osp.abspath(folder)) + os.sep).startswith(osp.normcase(runtime_dir()) + os.sep):
+        deny(f'kit guard: Glob {tail} over {folder} lists every file of a runtime tree (up to 100 paths, ~8k tokens): name the file part, e.g. Glob pattern '
+             f'"**/*<name>*.json", a nearer folder (<run>/<item>), or one level: Glob pattern "*" path <folder>')
+
+
 # ---- idle: an idle wait over the 5 min prompt-cache life re-writes the whole context on the next call (owner 2026-11-27)
 def in_workflow(sub):
     """A workflow step agent: its turn end is its final result, so a Monitor notice never reaches it (2026-12-03)."""
@@ -662,6 +679,8 @@ def main():
         who = f"{j['session_id']}-{j.get('agent_id') or 'main'}" if j.get('session_id') else ''
         note = '\n'.join(x for x in (read_rule(j.get('tool_input') or {}, who), path_notes((j.get('tool_input') or {}).get('file_path'), who, j.get('agent_type'))) if x)
         _exit(0, read_out(j, note))
+    if tn == 'Glob':
+        _exit(0, glob_rule(j.get('tool_input') or {}, str(j.get('cwd') or '')) or '')
     warm_rule(tn, j.get('tool_input') or {}, j.get('agent_id'))
     if tn == 'Monitor':
         _exit(0)

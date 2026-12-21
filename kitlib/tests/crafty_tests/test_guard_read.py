@@ -115,6 +115,25 @@ def test_sql_rows_times_columns_over_the_big_result_line_is_hinted(monkeypatch):
     assert guard_client.sql_rule({'sql': "SHOW DATABASES LIKE '%fast%'"}) is None
 
 
+def test_nameless_runtime_glob_denied(tmp_path, monkeypatch):   # usage -Context: a name-less Glob over the runtime work tree was 6-11k tokens a call
+    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
+    rt = str(tmp_path / 'rt')
+    monkeypatch.setenv('CLAUDE_RUNTIME', rt)
+    for ti in ({'pattern': '**/*', 'path': f'{rt}/work/agents'}, {'pattern': 'rt/work/**/*.json'}, {'pattern': f'{rt}/**/*.{{md,json}}'}):
+        with pytest.raises(Denied, match='name the file part'):
+            guard_client.glob_rule(ti, str(tmp_path))
+    for ti in ({'pattern': '**/*bugs*.json', 'path': f'{rt}/work'}, {'pattern': '*', 'path': f'{rt}/work'}, {'pattern': '**/T2/**/*', 'path': rt},
+               {'pattern': '**/*', 'path': str(tmp_path / 'src')}):
+        assert guard_client.glob_rule(ti, str(tmp_path)) is None
+
+
+def test_shell_read_hint_names_the_read_file(tmp_path):   # guard log 2026-12-21: hints named a sed script and /dev/null as the file
+    from crafty.lib import guard_scripts as gs
+    rd = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) or '' for c in (
+        "sed -n '3,5p;9,10p' q/a.py", "sed -n '/^R/,/^E/p' q/d.sh", 'cat 2>/dev/null q/x.md', 'cat > /dev/null <<< ""', 'S=$(sed -n 1p q/d.sh)')]
+    assert 'q/a.py" offset 3 limit 3' in rd[0] and 'Grep pattern "^R"' in rd[1] and 'q/x.md"' in rd[2] and not rd[3] and not rd[4]   # a redirect, a capture: no read
+
+
 def test_fetch_json_read_in_the_same_call(tmp_path):   # faults 2026-12-19: curl -o an HTML page, then json.load
     from crafty.lib import guard_scripts as gs
     run = lambda cmd: gs.check_script_faults({'raw': cmd, 'rw': cmd, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}})
