@@ -8,7 +8,7 @@ from _kit import config
 
 
 # ---- lanes: lib/wt_pool.py names, from the crafty port (one copy)
-from crafty.lib.wt_pool import BIRDS, bird_name, lane_branch, lane_map, lane_row, lane_slug, pool_label  # noqa: E402,F401
+from crafty.lib.wt_pool import BIRDS, bird_name, lane_branch, lane_map, lane_row, lane_slug, match_dep_store, pool_label  # noqa: E402,F401
 
 
 def lane_ids():

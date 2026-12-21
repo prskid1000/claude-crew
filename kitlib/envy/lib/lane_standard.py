@@ -1,6 +1,6 @@
 """envy lane standard: lane standard checks, port clashes, lane worktrees, dep links, sparse shared files, doctor, baseline.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-359 small helpers · L362-438 lane standard · L441-793 lane worktrees · L796-933 doctor · L936-1070 baseline"""
+Sections: L16-359 small helpers · L362-438 lane standard · L441-797 lane worktrees · L800-937 doctor · L940-1074 baseline"""
 import contextlib, datetime, fnmatch, glob, io, json, os, re, shutil, stat, subprocess
 import os.path as osp
 
@@ -618,7 +618,11 @@ def sync_dep_links(e, r):
         if not osp.exists(s):
             kitlib.warn(f"[{e}] dependency source {s} for {r['name']} @ {r.get('target')} does not exist")
             return
-    srcs = [osp.abspath(s) for s in srcs]
+    srcs, note = [osp.abspath(s) for s in srcs], ''
+    if not _same(srcs[0], (r.get('cfg') or {}).get('checkout')):   # stores only: the branch's lockfile picks one, not the target's name
+        srcs, note = kitlib.match_dep_store(r['wt'], srcs)
+    if note:
+        print(f"[{e}] {r['name']}: {note}")
     for pj in [x for x in _git(r['wt'], 'ls-files', '--', 'package.json', '*/package.json').out.splitlines() if x and 'node_modules/' not in x]:
         rel = osp.dirname(pj) or '.'
         src = next((s for s in srcs if osp.exists(osp.join(s, rel, 'node_modules'))), srcs[0])

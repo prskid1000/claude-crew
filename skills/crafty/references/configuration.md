@@ -1,5 +1,5 @@
 # Configuration
-Sections: L6-75 Configuration · L77-82 Dependency stores · L84-97 Rule examples
+Sections: L6-75 Configuration · L77-84 Dependency stores · L86-99 Rule examples
 
 Every config key; lint CONFIG-UNDOC, `kitbag.py settings explain` and the scaffold read this table.
 
@@ -76,7 +76,9 @@ theirs (file header). A repo whose stack is detected wrongly: `.claude-stack.jso
 
 ## Dependency stores
 One install per target, `<worktree root>/_deps-<repo>-<target>[-<product>]` (`/` as `-`), named in
-`repos[].linkFromByTarget.<target>` (a path or list; older `linkFrom`); worktrees link, never copy or install. Make:
+`repos[].linkFromByTarget.<target>` (a path or list; older `linkFrom`); worktrees link, never copy or install. A worktree
+and an env lane (after its layers) link the store whose root lockfile (else `package.json` deps) matches theirs first: the
+named ones, then any `_deps-*` beside them; none matches: the first, with a warning. Make:
 `git worktree add --detach <store> origin/<target>` + a frozen-lockfile install + the entry. Delete only an orphan (no
 entry, no link: `bossy.py storage -Folders`); rename (no run live): `git worktree move` + the entry. Maven, Gradle, .NET:
 the tool's user cache.

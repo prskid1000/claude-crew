@@ -429,7 +429,6 @@ def get_merged_why(d, branch, sha, target, tref, no_host=False):
 def sync_repo(e, r, layers, no_fetch=False, base=None, keep_running=False):
     """Sync-Repo: base = a target commit (restore), else origin/<target>; keep_running: no train restart (lane resync)."""
     lane_standard.ensure_worktree(e, r)
-    lane_standard.sync_dep_links(e, r)
     d = r['wt']
     if not lane_standard.test_lane_worktree(d):
         raise RuntimeError(f'[{e}] {d} is not its own git worktree: not reset (envy.py doctor -Env {e} -Fix)')
@@ -471,6 +470,7 @@ def sync_repo(e, r, layers, no_fetch=False, base=None, keep_running=False):
             continue
         l['sha'] = sha
         kept.append(l)
+    lane_standard.sync_dep_links(e, r)   # after the layers: their lockfile picks the store
     lane_standard.sync_lane_shared(e, r)   # before prepare: it may read them
     # services[].prepare: a local-only edit of the env worktree after every sync: committed on localenv/<env>, never pushed
     for s in [s for s in config.env_services(e) if s.get('prepare') and s.get('repo') and config.repo_of(e, s) == r['name']]:

@@ -2,8 +2,8 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L17-24 git · L27-76 slots · L79-127 worktrees · L130-445 lanes · L448-652 names · L655-742 helpers ·
-  L745-1144 branches · L1147-1177 sweep · L1180-1309 pool · L1312-1682 lease · L1685-1811 release · L1814-2052 sync ·
-  L2055-2168 pool verb · L2171-2403 sweep verb · L2406-2459 progress
+  L745-1180 branches · L1183-1213 sweep · L1216-1345 pool · L1348-1718 lease · L1721-1847 release · L1850-2088 sync ·
+  L2091-2204 pool verb · L2207-2439 sweep verb · L2442-2495 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
@@ -1070,6 +1070,42 @@ def dep_hash(pkg):
     if not isinstance(p, dict):
         return ''
     return ';'.join(f'{k}@{v}' for sec in ('dependencies', 'devDependencies') if isinstance(p.get(sec), dict) for k, v in sorted(p[sec].items()))
+
+
+DEP_LOCKS, _DEP_PRINTS = ('yarn.lock', 'package-lock.json', 'pnpm-lock.yaml', 'bun.lock'), {}
+
+
+def dep_print(d):
+    """DepPrint: the root lockfile's sha1 (line ends normalised), else the root package.json's deps; '' when neither."""
+    import hashlib
+    for n in DEP_LOCKS:
+        f = osp.join(d, n)
+        if osp.isfile(f):
+            st = os.stat(f)
+            k = (osp.normcase(osp.abspath(f)), st.st_mtime_ns, st.st_size)
+            if k not in _DEP_PRINTS:   # a lockfile is MBs: hash it once per change
+                with open(f, 'rb') as fh:
+                    body = fh.read().replace(b'\r\n', b'\n')
+                _DEP_PRINTS[k] = f'{n}:{hashlib.sha1(body).hexdigest()}'
+            return _DEP_PRINTS[k]
+    h = dep_hash(osp.join(d, 'package.json'))
+    return f"package.json:{hashlib.sha1(h.encode()).hexdigest()}" if h else ''
+
+
+def match_dep_store(wt, srcs):
+    """Match-DepStore: srcs with the store whose dependency files match wt's first (srcs, then _deps-* beside them) -> (srcs, note)."""
+    srcs, want = [str(x) for x in srcs or [] if x], dep_print(wt)
+    if not srcs or not want:
+        return srcs, ''
+    k = lambda p: osp.normcase(osp.abspath(p)).rstrip('\\/')
+    mine, lock = {k(s) for s in srcs}, want.split(':')[0]
+    near = [osp.join(par, n) for par in dict.fromkeys(osp.dirname(k(s)) for s in srcs) if osp.isdir(par) for n in sorted(os.listdir(par)) if n.startswith('_deps-')]
+    hit = next((s for s in srcs + [x for x in near if k(x) not in mine] if osp.isdir(s) and dep_print(s) == want), None)   # an unnamed store only when no named one matches
+    if not hit:
+        return srcs, f"no dependency store matches {wt}'s {lock}: linked {srcs[0]} (make one: crafty configuration.md \"Dependency stores\")"
+    if k(hit) == k(srcs[0]):
+        return srcs, ''
+    return [hit, *(s for s in srcs if k(s) != k(hit))], f"dependency store {hit} matches {wt}'s {lock}: linked first"
 
 
 def stale_deps_note(nm):

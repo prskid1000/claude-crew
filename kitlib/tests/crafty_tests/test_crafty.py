@@ -461,6 +461,26 @@ def test_sweep_keeps_the_deploy_merge_worktree(tmp_path, monkeypatch):
     assert P.leftover_verdict(str(big), [])['why'] == 'over 500 files: check by hand' and len(seen) == 501
 
 
+def test_dep_store_matches_the_lockfile(tmp_path):
+    """The store whose lockfile (line ends ignored) or package.json deps match the worktree links first, named or not."""
+    from crafty.lib import wt_pool as P
+    old, new, wt = (str(tmp_path / n) for n in ('_deps-web-rm', '_deps-web-rm-ng22', 'lane'))
+    for d, lock in ((old, b'ng21\n'), (new, b'ng22\r\n'), (wt, b'ng22\n')):
+        os.makedirs(d)
+        (tmp_path / d / 'yarn.lock').write_bytes(lock)
+    assert P.match_dep_store(wt, [old, new])[0] == [new, old]   # both named: the matching one first
+    srcs, note = P.match_dep_store(wt, [old])   # the next upgrade's store, not named yet
+    assert srcs == [new, old] and new in note
+    assert P.match_dep_store(wt, [new, old]) == ([new, old], '')
+    (tmp_path / wt / 'yarn.lock').write_bytes(b'ng23 next\n')
+    srcs, note = P.match_dep_store(wt, [old, new])
+    assert srcs == [old, new] and note.startswith('no dependency store matches')
+    for d, v in ((old, '21'), (new, '22'), (wt, '22')):   # no lockfile: package.json deps decide
+        os.remove(osp.join(d, 'yarn.lock'))
+        set_json(osp.join(d, 'package.json'), {'dependencies': {'@angular/core': v}, 'scripts': {'x': d}})
+    assert P.match_dep_store(wt, [old, new])[0] == [new, old]
+
+
 # ---- gate / check
 def test_check_kit_stack_found_without_stack_file(tmp_path):
     """A kit worktree without .claude-stack.json resolves to the kit stack with a pytest test command."""

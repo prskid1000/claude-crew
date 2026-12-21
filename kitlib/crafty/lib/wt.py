@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-125 deps · L128-566 verb · L569-693 remove
+Sections: L25-82 helpers · L85-128 deps · L131-569 verb · L572-696 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -94,6 +94,9 @@ def set_wt_deps(path, rp, tg, from_):
         if from_:
             out.append(f"linking dependencies from {', '.join(from_)} (target {tg})")
     srcs = [osp.abspath(x) for x in from_] if from_ else [rp]   # a list: the first is the source of record
+    if from_:
+        srcs, note = P.match_dep_store(path, srcs)
+        out += [note] if note else []
     was, kept, key = ''.join(meta(path, 'linksrc')).strip(), [], ';'.join(srcs)
     if was and was != key:   # a slot moved to another target's install
         for l in [x for x in meta(path, 'links') if x and osp.lexists(x)]:
