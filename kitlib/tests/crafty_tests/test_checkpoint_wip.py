@@ -51,7 +51,9 @@ def test_release_keeps_a_branch_only_its_wip_snapshot_holds(kit_env, tmp_path, m
     git(d, 'push', '-q', 'origin', 'f/x')
     git(d, 'fetch', '-q', 'origin')
     assert not P.branch_verdict(str(d), 'f/x', {}, idle_hours=0, ignore_checkout=True)['delete']   # open: origin/f/x not merged
-    git(d, 'push', '-q', 'origin', 'f/x:main')   # merged; the snapshot still holds b.txt, never committed on f/x
+    (d / 'e.txt').write_text('e', encoding='utf-8')
+    assert host.wip_snapshot(str(d)).startswith('wip: pushed origin/wip/f/x')
+    git(d, 'push', '-q', 'origin', 'f/x:main')   # merged; the snapshot still holds e.txt, never committed on f/x
     git(d, 'remote', 'set-head', 'origin', 'main')
     git(d, 'fetch', '-q', 'origin')
     git(d, 'switch', '-q', '--detach')

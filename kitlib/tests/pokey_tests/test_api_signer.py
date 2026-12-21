@@ -118,6 +118,19 @@ def test_user_create_keeps_a_secret_ref_and_login_tenant_follows_api(tmp_path, m
         monkeypatch.setattr(m, 'secret_op', lambda verb, name, value=None: ops.append(verb) or ('pw-real' if verb == 'get' else None))
     assert users.user('create', target='t', name='qa1', role='admin', run='') == 0
     assert seen == ['pw-real'] and 'set' not in ops and json.loads(f.read_text(encoding='utf-8'))['targets']['t']['users']['qa1'] == ['qa1', ref]
+    from _kit import cli
+    seen.clear()
+    monkeypatch.setattr(users, 'user_step', lambda st, v, *a: seen.append(v['password']) or ((_ for _ in ()).throw(RuntimeError('500')) if st['path'] == '/c' else None))
+    monkeypatch.setattr(users, 'user_recipe', lambda target: {'name': 'r', 'roles': {'admin': {}}, 'find': [{'path': '/f'}], 'create': [{'path': '/c'}]})
+    with pytest.raises(cli.Stop):   # a failed create: the ref and its secret stay
+        users.user('create', target='t', name='qa1', role='admin', run='')
+    assert seen[1] == 'pw-real' and 'delete' not in ops and json.loads(f.read_text(encoding='utf-8'))['targets']['t']['users']['qa1'] == ['qa1', ref]
+    tt['created']['qa1'] = {'tenant': ''}
+    f.write_text(json.dumps({'targets': {'t': tt}}), encoding='utf-8')
+    for m in (common, users):   # the ref is gone from the store: deactivate still runs
+        monkeypatch.setattr(m, 'secret_op', lambda verb, name, value=None: (_ for _ in ()).throw(LookupError(name)) if verb == 'get' else None)
+    monkeypatch.setattr(users, 'user_recipe', lambda target: {'name': 'r', 'deactivate': [{'path': '/d'}]})
+    assert users.user('deactivate', target='t', name='qa1') == 0
     t = {'defaultTenant': 'd', 'created': {'a': {'tenant': 'c'}}, 'userAuth': {'a': {'tenant': 'u'}}, 'profiles': {'p': {'fields': {'tenant': 'f'}}}}
     assert [targets.login_tenant(t, 'a', 'g'), targets.login_tenant(t, 'a'), targets.login_tenant({**t, 'userAuth': {}}, 'a'),
             targets.login_tenant(t, 'p'), targets.login_tenant(t, 'x')] == ['g', 'u', 'c', 'f', 'd']

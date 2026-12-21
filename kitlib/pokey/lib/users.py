@@ -1,7 +1,7 @@
 """pokey user + ui login: test logins created via admin API (kit.local.json qa.userRecipes); passwords stay in
 targets.local.json and are never printed. Usage: verbs `user`, `ui login` (pokey.py VERBS). Exit codes: 0 ok · 1 crash,
 LOGIN-FAIL, REFUSED · 2 usage, NO-USER.
-Sections: L16-64 steps · L67-291 user · L294-340 ui login"""
+Sections: L16-64 steps · L67-295 user · L298-344 ui login"""
 import datetime as dt, json, os, re
 from typing import Literal
 
@@ -106,7 +106,10 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
     if not tenant:
         tenant = str((made.get(name) or {}).get('tenant') or t.get('defaultTenant') or '')
     local = (t.get('users') or {}).get(name)
-    lp = (login_pair(t, name)['u'] if local else []) + [None, None]   # a secret: ref resolved, as _reset does
+    try:   # a secret: ref resolved, as _reset does; a ref gone from the store = no stored password (deactivate never needs it)
+        lp = (login_pair(t, name)['u'] if local else []) + [None, None]
+    except (LookupError, NotImplementedError):
+        lp = [None, None]
     vars_ = {'login': name, 'tenant': tenant, 'run': run, 'role': role, 'password': str(lp[1]) if lp[1] else new_test_password()}
     for k, v in ((made.get(name) or {}).get('ids') or {}).items():
         vars_[k] = v
@@ -205,7 +208,8 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
                 there = None
             if not there:
                 def drop(tt):
-                    tt['users'].pop(name, None)
+                    if not keep:   # a kept ref was stored before this create: it stays
+                        tt['users'].pop(name, None)
                     tt['created'].pop(name, None)
                 save(drop)
                 if pw_ref.startswith('secret:') and not keep:   # only the secret this create wrote
