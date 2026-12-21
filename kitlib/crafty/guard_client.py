@@ -580,7 +580,7 @@ def sql_rule(ti):
     if not sels:
         return None   # no FROM: one row
     agg = r'(?i)\b(count|sum|min|max|avg|group_concat|bit_and|bit_or|std|stddev\w*|variance|var_(pop|samp))\s*\('
-    if all(re.search(agg, x) for x in tops) and not re.search(r'(?i)\bgroup\s+by\b', q):
+    if all(re.search(agg, t) or (re.search(agg, x) and not re.search(r'(?i)\bselect\b', x)) for x, t in zip(items, tops)) and not re.search(r'(?i)\bgroup\s+by\b', q):
         return   # every item an aggregate and no GROUP BY: one row
     deny(f'kit guard: a row query without LIMIT can fill your context: add LIMIT <= {_js(mx)} (guard.sqlMaxRows), or aggregate (COUNT, GROUP BY ... LIMIT)')
 

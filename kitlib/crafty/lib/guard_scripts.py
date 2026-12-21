@@ -2061,7 +2061,7 @@ def _dir_call():
 
 def _inline_use(code, run):
     """(use, e.g.) of an over-cap program: one that reads a file, replaces text and writes it back is an edit (guard log 12-21: 9 of 31)."""
-    if re.search(r'\.read\(|read_text\(', code) and re.search(r'\.write\(|write_text\(', code) and re.search(r'\.replace\(|\.index\(|re\.sub\(', code):
+    if re.search(r'(?<!stdin)\.read\(|read_text\(', code) and re.search(r'(?<!stdout)\.write\(|write_text\(', code) and re.search(r'\.replace\(|\.index\(|re\.sub\(', code):
         return 'Edit (one call per change)', 'Edit file_path <file> old_string <exact text> new_string <new text>'
     return 'Write, then run the file', f'{_dir_call()}, Write the program there, then {run} <that path>'
 
@@ -2611,7 +2611,7 @@ def check_base_tools(a, verb=None):
                 while gi < len(av) and av[gi].startswith('-'):
                     gi += 2 if re.match(r'^-[Cc]$', av[gi]) else 1
                 gv, pre = av[gi:], ' '.join(['git'] + av[:gi])
-                if gv[:1] == ['log'] and not re.search(r'(^|\s)(-n\s*\d+|-\d+|--max-count\b|--since\b|--after\b|-L\b|--count\b)|\S\.\.\S|--format=%H\s*$', p['text']):   # a range (main..x) is bounded
+                if gv[:1] == ['log'] and not re.search(r'(^|\s)(-n\s*\d+|-\d+|--max-count\b|--since\b|--after\b|-L\b|--count\b)|(?:^|\s)[^\s-][^\s=]*?[^\s/]\.\.\.?[^\s/.]|--format=%H\s*$', p['text']):   # a range word (main..x), not a path or option value
                     say('bigout', 'git log with no count or range prints the whole history (git results over the big-result line in 32 agents)', 'a count or a range',
                         f'{pre} log -n 20 --oneline [-- <path>], or {pre} log --oneline <base>..<head>')
                 elif gv[:1] in (['diff'], ['show']) and not [x for x in gv if re.match(r'^(--(stat|shortstat|numstat|name-only|name-status|dirstat|summary|no-patch|quiet|exit-code|check)\b|-s$)', x)]:

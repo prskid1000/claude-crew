@@ -252,6 +252,22 @@ def test_precheck_brief_scope_reads_paths_by_branch_or_task(kit, tmp_path):
     assert osp.samefile(pc.branch_wt(str(repo), 'f/x'), wt) and pc.branch_wt(str(repo), 'f/none') == ''
 
 
+def test_precheck_typecheck_memo_keeps_clean_runs_only(kit, tmp_path):
+    """lint_facts caches a clean typecheck per package and code state; a failure runs again (a deps fix shows)."""
+    import importlib.util
+    from types import SimpleNamespace as NS
+    sp = importlib.util.spec_from_file_location('precheck_m', osp.join(kit, 'kitlib', 'crafty', 'adapters', 'precheck.py'))
+    pc = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(pc)
+    (tmp_path / 'tsconfig.json').write_text('{}', encoding='utf-8')
+    pc.DT, pc.git = NS(KIT_DIR=kit, kit_path=lambda n: str(tmp_path / 'c')), lambda d, *a: 'a.ts' if '--name-only' in a else 'h'
+    rc, calls = [1], []
+    pc.subprocess = NS(run=lambda a, **k: calls.append(a) or NS(returncode=rc[0], stdout='a.ts(1,1): error TS1: bad' if rc[0] else ''), SubprocessError=OSError)
+    for rc[0] in (1, 1, 0, 0):
+        assert bool(pc.lint_facts(str(tmp_path), 'b', 'h', {'lint': []})[0]) == bool(rc[0])
+    assert len(calls) == 3   # both failures ran; the second clean one came from the cache
+
+
 def test_devtools_rows_by_owner(kit, tmp_path):
     """rows_by_owner splits case rows into the agent's own and other agents' rows, by owner."""
     code = (f"import sys; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\n"
