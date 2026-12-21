@@ -115,7 +115,7 @@
     {"id": "crafty-wt-new-noargs", "skill": "crafty", "args": ["wt", "new", "-Repo", "r"]},
     {"id": "crafty-wt-sweep-json-dry", "skill": "crafty", "args": ["wt", "sweep", "-Root", "{kit}/fx-roots", "-DryRun", "-Json"], "seed": {"fx-roots/.keep": ""}},
     {"id": "crafty-tracker-usage", "skill": "crafty", "args": ["tracker"], "mask": ["\\[-DryRun\\](?:\\n  list \\[<list>\\][^\\n]*)?(?:\\n  view <id> / comments <id>:[^\\n]*)?"]},
-    {"id": "crafty-tracker-badopt", "skill": "crafty", "args": ["tracker", "view", "-Bogus"], "mask": ["-Json(?: -Full)?\\)"]},
+    {"id": "crafty-tracker-badopt", "skill": "crafty", "args": ["tracker", "view", "-Bogus"], "mask": ["-Json(?: -Full)?(?: -Save)?\\)"]},
     {"id": "crafty-tracker-render-usage", "skill": "crafty", "args": ["tracker", "render"]},
     {"id": "crafty-tracker-status-usage", "skill": "crafty", "args": ["tracker", "status", "T1"]},
     {"id": "crafty-tracker-comment-notext", "skill": "crafty", "args": ["tracker", "comment", "T1"]},
