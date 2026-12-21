@@ -106,7 +106,7 @@ Deploys start only from a person's word; `opsy` runs them.
 - Detail: `skills/opsy/references/deploys.md`. View: `kitbag.py settings explain deploy.trigger`.
 
 ## Guard
-The PreToolUse hook `guard_client.py` checks every Bash, PowerShell, Edit, Write, Read, Monitor and SQL call.
+The PreToolUse hook `guard_client.py` checks every Bash, PowerShell, Edit, Write, Read, Glob, Monitor and SQL call.
 - **Hooks** (`settings.json`): SessionStart `bossy.py health`, `cleanup -IfDue`, `health -Fetch`; PreToolUse guard,
   `guard-sendmessage`; PostToolUse `lint_changed.py`, `ctx_hook.py`. No switch: removing one drops its safety (force
   pushes, stray writes, ungated builds, context handoffs). Change them only in a kit worktree.

@@ -598,7 +598,7 @@ def glob_rule(ti, cwd=''):
     from _kit.paths import runtime_dir
     if (osp.normcase(osp.abspath(folder)) + os.sep).startswith(osp.normcase(runtime_dir()) + os.sep):
         deny(f'kit guard: Glob {tail} over {folder} lists every file of a runtime tree (up to 100 paths, ~8k tokens): name the file part, e.g. Glob pattern '
-             f'"**/*<name>*.json", a nearer folder (<run>/<item>), or one level: Glob pattern "*" path <folder>')
+             f'"**/*<name>*.json", or one level: Glob pattern "*" path {folder}')
 
 
 # ---- idle: an idle wait over the 5 min prompt-cache life re-writes the whole context on the next call (owner 2026-11-27)
@@ -661,7 +661,7 @@ def warm_rule(tn, ti, sub):
 
 # ---- main
 def main():
-    """PreToolUse hook entry point routing Read, Monitor, SQL, and warm/plain guard checks."""
+    """PreToolUse hook entry point routing Read, Glob, Monitor, SQL, and warm/plain guard checks."""
     global INPUT, HOOK
     try:
         INPUT = sys.stdin.buffer.read().decode('utf-8')
