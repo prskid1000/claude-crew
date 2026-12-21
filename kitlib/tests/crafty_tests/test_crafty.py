@@ -858,3 +858,36 @@ def test_reactor_between_keeps_a_changed_module_whatever_its_slashes():
     from crafty.lib import container_tests as ct
     need = {'core': {'dir': osp.join('wt', 'common/core'), 'deps': []}, 'api': {'dir': osp.join('wt', 'api'), 'deps': ['g|core']}}
     assert sorted(ct.reactor_between(need, {'core': {'dir': osp.join('wt', 'common', 'core')}})) == ['api', 'core']
+
+
+def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypatch):
+    """local bench run: an id done by this shard, a sibling shard or the merged model is skipped; a row another writer saved meanwhile stays."""
+    import argparse, importlib.util
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    p = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))), 'crafty', 'adapters', 'localbench.py')
+    s = importlib.util.spec_from_file_location('localbench_t', p)
+    lb = importlib.util.module_from_spec(s)
+    s.loader.exec_module(lb)
+    monkeypatch.setattr(lb, 'kit_path', lambda n, create=False: str(tmp_path / n))
+    for t in ('t1', 't2', 't3'):
+        set_json(str(tmp_path / 'local-bench' / 's' / 'tasks' / t / 'meta.json'), {'promptSha': 'p'})
+    row = lambda t: {t: {'rc': '0', 'promptSha': 'p', 'contract': lb.sha('')}}
+    set_json(str(tmp_path / 'local-bench' / 's' / 'm_s1' / 'results.json'), row('t1'))   # a sibling shard
+    set_json(str(tmp_path / 'local-bench' / 's' / 'm' / 'results.json'), row('t2'))   # the merged model
+    ran, mine = [], str(tmp_path / 'local-bench' / 's' / 'm_s2' / 'results.json')
+
+    class Pr:
+        returncode = 0
+
+        def __init__(self, argv, **kw):
+            ran.append(argv[argv.index('-PromptFile') + 1])
+            set_json(mine, row('tx'))   # the old shard process, still running, saves its row
+
+        def communicate(self, timeout=None):
+            return b'{}', b''
+    monkeypatch.setattr(lb.subprocess, 'Popen', Pr)
+    monkeypatch.setattr(lb, 'spawn_hidden', Pr, raising=False)
+    a = argparse.Namespace(set='s', model='m~s2', ids=None, roles=None, force=False, agent='x', timeoutsec=5)
+    assert lb.cmd_run(a) == 0 and len(ran) == 1 and 't3' in ran[0]
+    assert sorted(get_json(mine)) == ['t3', 'tx']

@@ -34,8 +34,8 @@ derived from the answer the cloud run returned (cloud.json). Nothing runs tools:
 writes a tool call as text scores tool-call-text. Store: <state>/local-bench/<set>/tasks/<id>/ (set) and
 <state>/local-bench/<set>/<model>/ (runs/<id>.json, results.json, score.json); re-running ids overwrites only those ids.
 Transcripts: Claude Code subagent transcripts (the transcript adapter's root, */subagents/**). Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage.
-Sections: L54-106 store · L109-246 runon · L249-294 reply parsing · L297-449 outcome · L452-606 build · L609-680 contract ·
-  L683-901 curate · L904-1198 run
+Sections: L54-115 store · L118-255 runon · L258-303 reply parsing · L306-458 outcome · L461-615 build · L618-689 contract ·
+  L692-910 curate · L913-1208 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, time
 import os.path as osp
@@ -84,6 +84,15 @@ def bench_dir(st, model=None, create=False):
     return p
 
 
+def done_rows(st, model):
+    """results.json dicts that may hold this model's finished ids: its own, its shards' (<model>~<shard>) and the merged model's."""
+    base = model.split('~')[0]
+    root = bench_dir(st)
+    pre = re.sub(r'[^\w.-]', '_', base)
+    dirs = {bench_dir(st, model), bench_dir(st, base)} | ({osp.join(root, d) for d in os.listdir(root) if d.startswith(pre + '_')} if osp.isdir(root) else set())
+    return [r for r in (rjson(osp.join(d, 'results.json'), {}) or {} for d in sorted(dirs)) if isinstance(r, dict)]
+
+
 def rjson(p, default=None):
     """Read UTF-8 JSON file p, returning default on OSError or parse failure."""
     try:
@@ -100,7 +109,7 @@ def sha(text):
 def wjson(p, v):
     """Atomically write value v as pretty-printed UTF-8 JSON to path p."""
     os.makedirs(osp.dirname(p), exist_ok=True)
-    tmp = p + '.tmp'
+    tmp = f'{p}.{os.getpid()}.tmp'   # two writers never share one temp file
     with open(tmp, 'w', encoding='utf-8') as fh:
         json.dump(v, fh, ensure_ascii=False, indent=1)
     os.replace(tmp, p)
@@ -909,7 +918,6 @@ def cmd_run(a):
         print(f'run: no tasks in set {a.set} (local bench build first)'); return 1
     md = bench_dir(a.set, a.model, create=True)
     res_p = osp.join(md, 'results.json')
-    res = rjson(res_p, {}) or {}
     env = dict(os.environ)
     real, bare = a.model.split('~')[0], not a.model.endswith('~contract')
     benv = (cfg().get('bench') or {}).get('env')
@@ -923,8 +931,9 @@ def cmd_run(a):
         psha = (rjson(osp.join(td, tid, 'meta.json'), {}) or {}).get('promptSha')
         con = '' if bare else contract_of(td, tid)
         csha = sha(con)
-        if not a.force and (res.get(tid) or {}).get('rc') == '0' and res[tid].get('promptSha') == psha and res[tid].get('contract') == csha:
-            continue   # ran on this prompt; a launcher refusal or a timeout runs again
+        ok = lambda r: (r or {}).get('rc') == '0' and r.get('promptSha') == psha and r.get('contract') == csha
+        if not a.force and any(ok(r.get(tid)) for r in done_rows(a.set, a.model)):
+            continue   # ran on this prompt (this shard, a sibling shard or the merged model, read now: a resumed or parallel run); a refusal or a timeout runs again
         # --tools= (not --tools ''): a .cmd shim drops an empty argument
         os.makedirs(osp.join(md, 'runs'), exist_ok=True)
         cp = osp.join(md, 'runs', tid + '.system.md')
@@ -955,6 +964,7 @@ def cmd_run(a):
             fh.write(out or b'')
         with open(osp.join(md, 'runs', tid + '.err'), 'wb') as fh:
             fh.write(err or b'')
+        res = rjson(res_p, {}) or {}   # the file as it is now: another writer's rows stay (shards resumed while the old one ran, 12-21: ~70 tasks redone)
         res[tid] = {'id': tid, 'rc': str(rc), 'sec': round(time.time() - t0, 1), 'at': datetime.datetime.now().isoformat(timespec='seconds'), 'client': 'claude', 'promptSha': psha, 'contract': csha}
         wjson(res_p, res)
         print(f"run {tid}: rc {rc}, {res[tid]['sec']} s", flush=True)
