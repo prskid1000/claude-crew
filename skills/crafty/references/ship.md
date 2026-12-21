@@ -23,11 +23,13 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
   holds a consumer). MR state in any text: only from the host at write time (`host mr.get`, merge's last line). Over the
   prose limit `wt commit`, `tracker comment`, `mr` refuse: rewrite (`-ProseOk` / `--prose-ok` only for a format the brief
   fixes).
-- **Tracker:** only `crafty.py tracker`: `inProgress` -> `review` (MR and `process.docs` posted) -> `promoted` (`track`,
-  all merged; `steps.policy.gates.promote`) -> `inTest` (coordinator, after deploy). Never set `inTest`, `closed`, a parent's
-  (= least open child) or a step back (new code round: `-Back`); failedReview, failedTesting -> inProgress; `onHold`
-  is never set: a held task moves only to inTest, once every MR and open subtask is live (`deploy intest` HELD); the script
-  refuses other moves (configuration.md `tracker`).
+- **Tracker:** only `crafty.py tracker`; status roles, never board names: `inProgress` -> `review` (MR and `process.docs`
+  posted) -> `promoted` (`track`, all merged; `steps.policy.gates.promote`) -> `inTest` (coordinator, after deploy). A role
+  whose `steps.tracker.<role>` is off is skipped; forward skips pass. Never set `inTest`, `closed`, a parent's (= least open
+  child) or a step back (new code round: `-Back`); review -> failedReview (rejected); failedReview, failedTesting ->
+  inProgress; `onHold` is never set: a held task moves only to inTest, once every MR and open subtask is live (`deploy
+  intest` HELD). The script refuses other moves, a sibling's write while the round owner is live and stale QA results;
+  live names per scope: `crafty.py tracker roles <scope>`.
 - **Publish once per key:** docs, evidence: `devtools.py doc|evidence --key <task|run>:<kind>` (dated section per round);
   comments: `tracker comment -Kind <kind>` (edits the last kit one; decisions: `decide` only); `mr` edits the open MR.
 - **Dev-env change** (owner 2026-11-26): product-repo change serving only the dev env (lane settings, defaults unchanged)

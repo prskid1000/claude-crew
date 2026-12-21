@@ -1,6 +1,11 @@
 // ---- args: the run's input, checked
-// args, outcome: crafty templates.md "buildy.js args"
-const ARG0 = (() => { try { return (typeof args === 'string' ? JSON.parse(args) : args) || {} } catch { throw new Error('args: not JSON; pass the args object (templates.md "buildy.js args"), e.g. the content of briefy\'s <brief>.args.json') } })()   // a large object can arrive as its JSON text
+// args (`.args.json`: devtools.py render writes it; unknown keys refused, badArgs): brief (required), agents[] (the spec's,
+//   no repos / services; migrationRange -> migrations, startAfter -> dependsOn / note; + kind, branch(es), debate), mode
+//   (feature | bugfix | resume), mandate, task, openQuestions, holdMerge, kitDir, label, debateModels, resume + config
+//   (bossy.py recover), complex, phases, learn (+ 'auto'), batch, runtimeDir, run, argsFile, steps (class b: + stepsDecision;
+//   c: refused), localWaiver
+// returns: outcome, { resumedDone } / { refused, batch | taskGaps, next } / { spikeOpen, next }
+const ARG0 = (() => { try { return (typeof args === 'string' ? JSON.parse(args) : args) || {} } catch { throw new Error('args: not JSON; pass the args object (workflows/buildy.js "args" comment), e.g. the content of briefy\'s <brief>.args.json') } })()   // a large object can arrive as its JSON text
 // {argsFile} alone: a steppy reads the file; launch -Self -Canon (record-args) then checks the copy against it
 const fileArgs = async (a) => { const r = await agent1(`STEP: Read ${a.argsFile} with the Read tool (a relative path is from the workspace root) and return ok=true with output = its whole content, byte for byte, nothing else; not found or not JSON: ok=false, output = the error.`,
  { label: 'read-args', phase: 'Build', schema: OK_SCHEMA, agentType: 'steppy', model: TIERS.balanced, effort: 'low' }).catch((e) => ({ ok: false, output: String(e.message || e) }))

@@ -1,25 +1,25 @@
 # Tests (crafty Rules > Tests)
-Sections: L25-31 Test policy · L33-47 Impact map · L49-66 Preflight · L68-90 Proof · L92-107 Test cases
+Sections: L25-31 Test policy · L33-47 Impact map · L49-66 Preflight · L68-82 Proof · L84-94 Local loop · L96-111 Test cases
 
-Read by devy at steps 2 and 4-5 and revy (kinds mr, kit, config). Any stack; CI may skip tests, the dev loop guards.
+Read by devy at steps 2 and 4-5 and revy (kinds mr, kit, config); any stack.
 
 - **Ship:** unit tests for new/changed code-level logic; a regression test per fixed logic bug (red before, green after; kit:
-  a case in the feature's test, never a bug-named test, AGENTS.md "Corrections");
-  integration/API tests for endpoints touched; no new tests for UI-only changes, prose, config, docs or wiring (owner
-  2026-12-04; their proof: build, lint, screenshots, the local loop).
+  a case in the feature's test, AGENTS.md "Corrections"); integration/API tests for endpoints touched; no new tests for
+  UI-only changes, prose, config, docs or wiring (owner 2026-12-04; their proof: build, lint, screenshots, the local loop).
+  Never weaken, skip or delete a test to pass.
 - **Shape:** arrange / act / assert; one behaviour per test; names `should_<behaviour>_when_<condition>` (or the repo's
   style); fixed clock, no sleeps; no shared mutable state; deterministic builders / fixtures; mocks only at boundaries; no
-  network unless tagged integration. Every assertion runs: assert a list non-empty before looping it; a success test calls
-  the endpoint, never branches on an error status; a placeholder is a listed coverage gap, never counted. Shared env or
+  network unless tagged integration. Every assertion runs (a list non-empty before looping it; a success test never
+  branches on an error status); a placeholder is a listed coverage gap, never counted. Shared env or
   tenant: unique ids from one helper (no random, no real clock); assert only records the test made; settings and cleanup
   in before/after hooks registered before the mutation; cleanup accepts 2xx/404 only; the MR lists leftovers.
-- **Place:** next to the repo's existing tests (its convention wins; `crafty.py stack` shows the runner). Web project
+- **Place:** next to the repo's existing tests (its convention wins; runner: `crafty.py stack`). Web project
   without a unit-test target: `kitlib/crafty/spec.py` when `tests.fallbackRunner` is `spec`. `kit.local.json`
   `tests.<stack>.testFor` maps a source name to its test names for `-Touched`. node-spec cannot bundle code needing
   framework DI or a linker (forms, router, store, injectable services): move the logic into a pure helper the component
   calls, spec that helper (never a local copy), list the wiring as a live check.
-- **Run:** `check -Step test -Tests <new tests> -Touched` once, after all code, before the push; never `-AllTests` (guard
-  rule-full-near: a person runs whole suites). Each testing goal names its test or manual check. E2E: only `check -Step
+- **Run:** `check -Step test -Tests <new tests> -Touched` once, after all code, before the push; never `-AllTests` (people run
+  suites). Each testing goal names its test or manual check. E2E: only `check -Step
   e2e` (the diff's specs, each with its reason, for the goals doc; none = e2e NOT_TESTED).
 
 ## Test policy (`tests.policy.<project>`; `kitbag.py tests policy|audit`, code `kitbag_tests.py`)
@@ -80,14 +80,18 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
 - **Failure paths:** >= 1 negative or edge case (invalid input, a denial, empty data); not runnable locally: case `waiver`
   = owner's decision id (no Evidence; doc prints "waived by <id>"). `testing.missingValueCase: on`: one run case has
   `missing: true` (optional value left out, fallback proven), else the goals doc's `missingValue` says `n/a: <why>`.
-- **Local loop in a /buildy wave** (devy step 5): lease ONLY the services your items declare (brief "Services") with
-  -Session <board token>; rounds until 0 open bugs and every goal PASS (qa.notLocal path: NOT_TESTED_LOCAL naming the stub,
-  passes api / job goals; ui needs `preverify` or `waiver`), each republishing the AI doc with its Rounds row (crafty step
-  4). Down container engine is no gap: `crafty.py runtime use -Name docker`; `NOT RUN ... left to CI` is no pass: a
-  container test your brief or decision names runs with `-Force`. Env or lane limit: ENV-FIX first, never a waiver ask
-  (phoney "Lane capabilities"; a standing rule: D1 `-Rule`). ENV GAP (engine start failed, owner's click timed out,
-  empty local index, model limit; no ENV-FIX closes it): tests run in the MR pipeline: NOT_TESTED_LOCAL + pipeline link in
-  the AI doc; localTest FAIL + envGap true (merged on green CI). Product failure: envGap false.
+
+## Local loop (crafty step 5; its steps: envy SKILL.md "Local testing")
+- Lease ONLY your items' services (brief "Services"), `-Session <board token>`.
+- Max 3 rounds, then FAIL (/buildy adds `steps.dev.localRounds`, then `steps.dev.localStrong`), until 0 open bugs and every
+  goal PASS (`qa.notLocal`: NOT_TESTED_LOCAL naming the stub passes api / job goals; ui needs `preverify` or `waiver`);
+  each round republishes the AI doc with its Rounds row.
+- Down container engine: `crafty.py runtime use -Name docker`; `NOT RUN ... left to CI` is no pass: a container test your
+  brief or decision names runs with `-Force`.
+- Env or lane limit: ENV-FIX first, never a waiver ask (phoney "Lane capabilities"; a standing rule: crafty D1 `-Rule`).
+- ENV GAP (engine start failed, owner's click timed out, empty local index, model limit; no ENV-FIX closes it): tests run
+  in the MR pipeline: NOT_TESTED_LOCAL + pipeline link in the AI doc; localTest FAIL + envGap true (merged on green CI).
+  Product failure: envGap false.
 
 ## Test cases (the gates judge the rendered text)
 - `checks` = the human doc (`| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |`), POSITIVE
