@@ -486,8 +486,11 @@ def test_dep_store_matches_the_lockfile(tmp_path):
 
 
 # ---- gate / check
-def test_check_kit_stack_found_without_stack_file(tmp_path):
-    """A kit worktree without .claude-stack.json resolves to the kit stack with a pytest test command."""
+def test_check_kit_stack_found_without_stack_file(tmp_path, monkeypatch, capsys):
+    """A kit worktree without .claude-stack.json resolves to the kit stack with a pytest test command; repos[].checks none passes."""
+    ckf = kitfn('crafty.lib.check', 'check', 'crafty')   # a docs-only repo with no stack: no checks, exit 0
+    monkeypatch.setitem(ckf.__globals__, 'check_repo', lambda d: {'top': str(tmp_path), 'conf': {'name': 'docs', 'checks': 'none'}})
+    assert ckf(dir=str(tmp_path), step='build') == 0 and 'no checks' in capsys.readouterr().out
     ks = kitfn('crafty.lib.check', 'kit_stack', 'crafty')
     (tmp_path / 'kitlib' / 'tests').mkdir(parents=True)
     (tmp_path / 'kitlib' / 'tests' / 'pytest.ini').write_text('[pytest]\n')

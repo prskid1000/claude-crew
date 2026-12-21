@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L20-68 lock · L71-156 repo · L159-216 python env · L219-318 e2e lanes · L321-517 e2e · L520-548 migrations ·
-  L551-787 steps
+  L551-791 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -588,6 +588,10 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
     from crafty.lib.ts_typecheck import typecheck
     since = since or (dt.datetime.now() - dt.timedelta(days=14)).strftime('%Y%m%d000000')   # param-ok: default lookback, -Since overrides
     st, dd = None, dir or os.getcwd()
+    nc = check_repo(dd if osp.isdir(dd) else osp.dirname(dd)).get('conf') or {}
+    if str(nc.get('checks') or '') == 'none':   # a docs-only / no-build repo: a pass with nothing run, never a stack failure
+        print(f"[check] no checks: repos[].checks is none for {nc.get('name')}")
+        return 0
     try:
         st, dd = find_stack(dd)
     except (LookupError, FileNotFoundError) as e:
