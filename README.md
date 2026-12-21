@@ -36,7 +36,7 @@ Every script prints its usage with no arguments.
 | rule / standing answer | `kitty` change / `bossy.py decide rules` |
 | lesson, fact | `kitbag.py note save` (levels below); a run's scratch: `crafty.py checkpoint -Notes` |
 | signal | `bossy.py learn` (logs and artefacts: machine level only) |
-| config | settings layers, later wins: SETUP.md "Org layer" |
+| config | layers and locks: SETUP.md "Org layer" |
 
 `kitbag.py settings explain <key>` / `kitbag.py rules` show the winning value; `kitbag.py settings set <key> <value>` or the
 dashboard changes one.
