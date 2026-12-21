@@ -1,6 +1,6 @@
 """kitlib/crafty/guard_client.py read_rule: whole re-reads of one file are noted one read before usage.context.rereadWatch and denied
 from it (the offset after the last seen line); Reads with a limit pass, open-ended ones count per offset (1 = whole); a whole Read of a file with a Sections: map gets a one-line hint;
-an unchanged image: one more look with limit: 1, then denied; base tools off on the desktop client (guard_scripts.base_mode).
+an unchanged image: one more look with limit: 1, then denied; base tools off on the desktop client (guard_scripts.base_mode); a fetched file json-read in the same call.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-read. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import pytest
 
@@ -113,6 +113,14 @@ def test_sql_rows_times_columns_over_the_big_result_line_is_hinted(monkeypatch):
     with pytest.raises(Denied, match="SHOW DATABASES LIKE"):
         guard_client.sql_rule({'sql': 'SHOW DATABASES'})
     assert guard_client.sql_rule({'sql': "SHOW DATABASES LIKE '%fast%'"}) is None
+
+
+def test_fetch_json_read_in_the_same_call(tmp_path):   # faults 2026-12-19: curl -o an HTML page, then json.load
+    from crafty.lib import guard_scripts as gs
+    run = lambda cmd: gs.check_script_faults({'raw': cmd, 'rw': cmd, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}})
+    get = 'curl -o j.json u; wc j.json; python -c "import json;json.load(open(\'j.json\'))"'
+    assert [bool(run(get.replace(a, b))) for a, b in (('', ''), ('-o', '>'), ('curl', 'pokey.py api'), ('wc', 'kitbag.py shape'), ('-o j.json u', '-o /dev/null u; cp x j.json'),
+                                                       ('-o j', '-o aj'), ('curl -o', 'wget -o'))] == [True] * 3 + [False] * 4
 
 
 def test_desktop_client_without_grep_glob_tools(monkeypatch):   # the desktop Code tab has no Grep / Glob: grep and find stay allowed

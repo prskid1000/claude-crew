@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-459 helpers · L462-1448 json walk · L1451-1489 edits · L1492-1889 commands · L1891-1946 agent id ·
-  L1948-1998 reads · L2000-2601 base tools"""
+Sections: L29-459 helpers · L462-1449 json walk · L1452-1490 edits · L1493-1894 commands · L1896-1951 agent id ·
+  L1953-2003 reads · L2005-2606 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1331,10 +1331,11 @@ def py_file_read(code, dir_, raw, args=()):
         if not up or not _split_path(up):
             continue
         if not os.path.isdir(up):   # a missing folder on the way (faults 2026-12-20: a deps store with no node_modules)
-            have = _split_path(up)
+            have, miss = up, ''
             while have and _split_path(have) and not os.path.isdir(have):
-                have = _split_path(have)
-            if have and _split_path(have):
+                have, miss = _split_path(have), _leaf_name(have)
+            first = at0 >= 0 and all(re.match(r'\s*(cd\s|export\s|\w+=\S*\s*$|$)', s) for s in re.split(r'&&|\|\||[;|&\n]', raw[:at0])[:-1])   # an earlier step (npm ci, clone, unzip) may make it
+            if have and _split_path(have) and first and not _named_twice(raw, miss, src):
                 return {'deny': f'kit guard: the python code opens {f}, but the folder {up} does not exist (nearest existing: {have}): Glob the real file there first (script-fault path-missing).'}
             continue
         stem = leaf[:6]
@@ -1847,12 +1848,16 @@ def check_script_faults(a, verb=None):
             return (f"kit guard: 2>&1 writes warnings and errors into {jm.group('f')}, the JSON this call reads next (JSONDecodeError): "
                     f"use 2>/dev/null or 2>{jm.group('f')}.err, then kitbag.py shape {jm.group('f')} (script-fault json-stderr).")
     # a fetch writes the file a later python of this call json-reads: an HTML page, an empty body or pokey's 'HTTP <status>' line (faults 2026-12-18/19)
-    for fm in (re.finditer(r'\b(?P<w>curl|wget|pokey\.py\s+api)\b[^;&|\n]*?(?:\s(?:-o|-O|--output(?:-document)?)[\s=]+|\s>\s*)["\']?(?P<f>[^\s;&|<>"\']+)', body, re.I) if is_bash else ()):
-        rest, leaf = body[fm.end():], _leaf_name(fm.group('f'))
-        if leaf and leaf in rest and re.search(r'\bjson\.loads?\(', rest) and 'except' not in rest and not re.search(r'\bshape\b[^;&|\n]*' + re.escape(leaf), rest):
-            return (f"kit guard: {fm.group('w').split()[0]} writes {fm.group('f')} in the same call that json-reads it: an error page, an empty body or "
+    for fm in (re.finditer(r'\b(?P<w>curl|wget|pokey\.py\s+api)\b[^;&|\n]*?(?:\s(?P<o>-o|-O|--output(?:-document)?)[\s=]+|\s>\s*)["\']?(?P<f>[^\s;&|<>"\']+)', body) if is_bash else ()):
+        f = fm.group('f')
+        if f.lower() in ('-', '/dev/null', 'nul') or (fm.group('w') == 'wget' and fm.group('o') == '-o'):
+            continue   # stdout, a discard or wget's log: no file read next
+        rest, leaf = body[fm.end():], _leaf_name(f)
+        word = r'(?<![\w.-])' + re.escape(leaf) + r'(?![\w.-])'
+        if leaf and re.search(word, rest) and re.search(r'\bjson\.loads?\(', rest) and 'except' not in rest and not re.search(r'\bshape\b[^;&|\n]*' + word, rest):
+            return (f"kit guard: {fm.group('w').split()[0]} writes {f} in the same call that json-reads it: an error page, an empty body or "
                     f"pokey's 'HTTP <status>' line fails at line 1 (JSONDecodeError): run the fetch alone (pokey.py api: -Save <name> -OutDir <dir>), "
-                    f"then kitbag.py shape {fm.group('f')}, then read it (script-fault data-shape).")
+                    f"then kitbag.py shape {f}, then read it (script-fault json-fetch).")
     # killed waits, Git Bash /tmp (faults: decide wait under timeout, /tmp read by a Windows python)
     if (is_bash and re.search(r'\bdecide\s+wait\b', raw, re.I) and re.search(r'(^|[;&|(]\s*)timeout\s+\S+\s', raw, re.I)
             and not re.search('-MaxMinutes', raw, re.I)):

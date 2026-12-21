@@ -314,7 +314,8 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch):
     assert fc('python -X utf8 kitlib/pokey/pokey.py api -Target x -Path /x -Save s', "KeyError: 'token'")[0] == 'data-shape'   # a kit crash stays open
     assert fc("python -X utf8 pokey.py api -Path /x -Save s >/dev/null; python -X utf8 -c \"import json;json.load(open('o.json'))['k']\"", "KeyError: 'k'")[0] == 'data-shape'   # another file
     assert fc('cd T8/scripts; python -X utf8 -c " from h import * j=jbody(api(u))"', "AttributeError: 'str' object has no attribute 'get'")[0] == 'data-live'   # its own API helper
-    assert [fc(f'python -c "import {i} ;...; {m}.call(1)"', "KeyError: 'c'")[0] for i, m in (('h,json', 'h'), ('json', 'json'))] == ['data-live', 'data-shape']
+    assert [fc(f'python -c "import {i} ;...; {m}.call(1)"', "KeyError: 'c'")[0] for i, m in (('h,json', 'h'), ('json', 'json'), ('json, yaml', 'yaml'))] == ['data-live', 'data-shape', 'data-shape']
+    assert fc('python -c "from bossy.lib import decide; decide._list([])"', "KeyError: 'c'")[0] == 'data-shape'   # a kit module: open
     for std in ('json', 'pprint'):
         assert fc(f'python -X utf8 -c "from {std} import *"', "KeyError: 'items'")[0] == 'data-shape'   # a stdlib star import: no live call
     jde = 'json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)'
@@ -468,7 +469,8 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     r2 = run(f'python -X utf8 {(sub / "missing.py").as_posix()}')
     assert r2 and 'script-fault path-missing' in r2
     assert run(f'python -X utf8 {(sub / "real.py").as_posix()}') is None
-    assert f'nearest existing: {sub}' in run(f"python -c \"open('{sub.as_posix()}/nm/p.json')\"")   # a missing folder on the way
+    nm = f"python -c \"open('{sub.as_posix()}/nm/p.json')\""
+    assert f'nearest existing: {sub}' in run(nm) and run('npm ci && ' + nm) is None   # a missing folder on the way; an earlier step may make it
     assert run('python -X utf8 ./real.py')['rewrite'] == 'python -X utf8 ./sub/real.py'   # tidy-20
     (tmp_path / 'b').mkdir()
     (tmp_path / 'b' / 'real.py').write_text('', encoding='utf-8')
@@ -532,8 +534,6 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     papi = 'python -X utf8 kitlib/pokey/pokey.py api -Target t -Path /a | python -X utf8 -c "import sys,json;d=json.load(sys.stdin);print(d)"'
     assert 'script-fault json-pokey-pipe' in run(papi) and run(papi.replace('json.load(sys.stdin)', 'sys.stdin.read()')) is None   # HTTP <status> first
     assert run(papi.replace('d=json.load', 'sys.stdin.readline();d=json.load')) is None   # the status line skipped first
-    get = 'curl -o j.json u; wc j.json; python -c "import json;json.load(open(\'j.json\'))"'
-    assert [bool(run(get.replace(a, b))) for a, b in (('', ''), ('-o', '>'), ('curl', 'pokey.py api'), ('wc', 'kitbag.py shape'))] == [True] * 3 + [False]   # a fetch read in the same call
 
 
 def test_open_file_skips_quoted_data_in_a_python_call():

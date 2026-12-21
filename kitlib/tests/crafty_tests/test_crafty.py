@@ -366,7 +366,7 @@ def test_wt_remove_why_sync(module_kit, worktrees):
     (w / 'stray.txt').write_text('y\n')
     ws = ' '.join(wt(module_kit, r, *a).out for a in (['remove', '-Dir', r / 'wt' / 'c-1-outer', '-Force'], ['sync', '-Dir', w], ['sync', '-Dir', r / 'wt']))
     ws = re.sub(r'\s*\r?\n\s*\|?\s*', ' ', ws)
-    assert re.search('remove failed.*locked', ws) and re.search(r"wt commit -Dir .*ab-outer -Message 'wip: ", ws) and re.search('holds worktrees.*-outer', ws), ws
+    assert re.search('remove failed.*locked', ws) and re.search('ab-outer fetch', ws) and re.search('holds worktrees.*-outer', ws), ws   # edits never stop a sync: they ride the rebase
 
 
 def test_wt_sync_regenerate(module_kit, tmp_path):
@@ -714,6 +714,9 @@ def test_wt_push_refuses_behind(module_kit, tmp_path):
         (g / 'm0.txt').write_text('mine\n')   # a tracked edit rides along (patch, never stash): no WIP commit lint could refuse
         W._sync(NS(dir=str(g), agent='', mrs=''))
         assert git(g, 'rev-parse', 'HEAD').stdout != head0 and (g / 'm0.txt').read_text() == 'mine\n' and 'm0.txt' in git(g, 'diff', '--cached', '--name-only').stdout
+        W.set_meta(str(g), 'carry', 'old.patch')
+        with pytest.raises(W.WtError, match='earlier carry old.patch'):   # a carry not restored is never overwritten
+            W._sync(NS(dir=str(g), agent='', mrs=''))
 
 
 def test_new_task_key_product_name(kit_env):

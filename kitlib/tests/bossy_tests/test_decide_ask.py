@@ -226,7 +226,10 @@ def test_show_lists_one_decision(kit_env, monkeypatch, capsys):
     assert decide.decide('show', id_='dec-zz') == 1 and 'no decision dec-zz' in capsys.readouterr().out
     rows = [{'id': f'dec-{i}', 'status': 'answered', 'run': 'r1' if i == 0 else 'r2'} for i in range(decide.LIST_MAX + 2)] + [{'id': 'dec-p', 'status': 'pending'}]
     monkeypatch.setattr(decide, '_all', lambda d: rows)
-    assert decide.decide('list', run='r1', json_=True) == 0 and [o['id'] for o in json.loads(capsys.readouterr().out)] == ['dec-0']   # -Run narrows
+    rows[1].update(item='i1', task='T1')
+    for f, want in (({'run': 'r1'}, ['dec-0']), ({'item': 'i1'}, ['dec-1']), ({'task': 'T1'}, ['dec-1'])):   # -Run / -Item / -Task narrow
+        assert decide.decide('list', json_=True, **f) == 0 and [o['id'] for o in json.loads(capsys.readouterr().out)] == want
+    assert decide.decide('list', task='<task>') == 2   # a placeholder: no uncapped log
     monkeypatch.setattr(decide.decisions, 'decision_list', lambda al, style: [o['id'] for o in al])
     assert decide.decide('list') == 0
     out = capsys.readouterr().out

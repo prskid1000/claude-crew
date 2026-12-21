@@ -2,7 +2,7 @@
 clickup; tracker.list = the list id of new tasks; tracker.statuses = the list's status names; tracker.workspace = the workspace
 id for a list move, else the CLI's config). REST v2/v3 for what the CLI lacks, with the CLI's stored token (never printed).
 HTTP 429: net.retry (CLI) and net.http (REST) wait it out.
-Sections: L18-147 helpers · L150-452 tracker
+Sections: L18-147 helpers · L150-460 tracker
 Usage: imported by _kit.tracker.init when tracker.type is clickup (registers itself). Exit codes: none (library)."""
 import os, re, sys
 import os.path as osp
@@ -246,9 +246,17 @@ def comments(a, v=''):
 
 def files(a, v=''):
     """Comment attachments and images (the CLI's comment list drops them): REST comment parts -> [{name, url, comment}]."""
-    o = rest('GET', f"{API}/task/{a['id']}/comment", None, 'files') or {}
+    page = lambda u: [c for c in ((rest('GET', u, None, 'files') or {}).get('comments') or []) if isinstance(c, dict)]
+    cs, q = [], ''
+    for _ in range(40):   # 25 per page, newest first: start + start_id name the next
+        got = page(f"{API}/task/{a['id']}/comment{q}")
+        cs += got
+        if len(got) < 25:
+            break
+        q = f"?start={got[-1].get('date')}&start_id={got[-1].get('id')}"
+    cs += [r for c in list(cs) if int(c.get('reply_count') or 0) for r in page(f"{API}/comment/{c.get('id')}/reply")]   # threaded replies
     out = []
-    for c in (o.get('comments') or [] if isinstance(o, dict) else []):
+    for c in cs:
         for p in (c.get('comment') or [] if isinstance(c, dict) else []):
             f = (p.get('attachment') or p.get('image')) if isinstance(p, dict) else None
             if isinstance(f, dict) and f.get('url'):

@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-139 helpers · L142-225 ask · L228-283 list · L286-354 answer · L357-380 wait · L383-545 record · L548-677 check ·
-  L680-730 verb"""
+Sections: L22-139 helpers · L142-225 ask · L228-286 list · L289-357 answer · L360-383 wait · L386-548 record · L551-680 check ·
+  L683-733 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -248,6 +248,9 @@ def _list(d, a):
     for k in ('run', 'item', 'task'):   # each was ignored: decide list -Run printed all 588 KB (supervise ACT 2026-12-21)
         if a[k]:
             want = util.norm_task(a[k]) if k == 'task' else str(a[k])
+            if not want:
+                print(f'usage: decide list -Task <task id> ({a[k]!r} is no task id)')
+                return 2
             al = [o for o in al if str(o.get(k) or '') == want]
     older = 0
     if not (a['id'] or a['json'] or a['ask'] or a['fyi'] or a['run'] or a['item'] or a['task']):   # the log: every pending + the newest answered

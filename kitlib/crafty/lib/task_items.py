@@ -3,7 +3,7 @@ hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
 Sections: L20-60 helpers · L63-129 kinds · L132-217 the kit table (dec-60) · L220-417 naming (owner 2026-11-24) ·
   L420-473 branches · L476-758 tags (kitbag.py naming tags) · L761-946 items · L949-1045 move · L1048-1430 status roles ·
-  L1433-1498 task text · L1501-1517 track lines · L1520-1581 task ids · L1584-1681 order · L1684-1842 files
+  L1433-1498 task text · L1501-1517 track lines · L1520-1581 task ids · L1584-1681 order · L1684-1845 files
 """
 import contextlib, io, os, os.path as osp, re, sys
 
@@ -1810,6 +1810,9 @@ def save_tracker_images(id):
     return rows
 
 
+FILE_LINK = r'\[([^\]]*)\]\((https?://(?:[^)\s]*/(?:uploads|user-attachments/(?:files|assets))/|uploads\.linear\.app/|[\w.-]+\.githubusercontent\.com/)[^)\s]+)\)'   # an upload, never an MR / task / doc link
+
+
 def tracker_files(id, save=False):
     """tracker files <task> [-Save]: comment attachments (the adapter's files verb; fallback: links in comment text) -> [{name, url, comment}],
     -Save: each into evidence/<task>/<task>-file-<n>-<name> (+ file / why; a sign-in page is never kept)."""
@@ -1818,7 +1821,7 @@ def tracker_files(id, save=False):
         rows = [_d(r) for r in tracker.tr_a('files', {'id': id}) or []]
     else:
         rows = [{'name': m.group(1), 'url': m.group(2), 'comment': _s(c.get('id'))} for c in map(_d, tracker.get_comments(id) or [])
-                for m in re.finditer(r'\[([^\]]*)\]\((https?://[^)\s]+)\)', _s(c.get('text')))]
+                for m in re.finditer(FILE_LINK, _s(c.get('text')))]
     if not save:
         return rows
     d = osp.join(kit_path('evidence'), slug(id))

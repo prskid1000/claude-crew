@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-125 deps · L128-563 verb · L566-690 remove
+Sections: L25-82 helpers · L85-125 deps · L128-566 verb · L569-693 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -232,7 +232,8 @@ def _sync(o):
         if git(d, '-c', 'core.editor=true', 'rebase', '--continue').code:
             _err(f'REBASE CONFLICT (next commit). {hlp}')
         print(f"resumed rebase finished on {_out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))}")
-        _carry_back(d)
+        if _carry_back(d):
+            return 1   # conflict markers to fix first; the kept patch is named
     dirty = bool(_out(git(d, 'status', '--porcelain', '--untracked-files=no')))
     g(d, 'fetch', '-q', 'origin', t)
     head0 = g(d, 'rev-parse', 'HEAD').strip()
@@ -245,6 +246,8 @@ def _sync(o):
     if n.isdigit() and int(n) > SYNC_MAX_COMMITS:
         raise WtError(f'wt sync refused: {n} commits of {d} are not on origin/{t} (max {SYNC_MAX_COMMITS}): check the target (git -C {d} log --oneline origin/{t}..HEAD), fix it with wt lease -Target, or git rebase it by hand')
     if dirty:   # uncommitted edits ride along as a patch, never git stash: a WIP commit lint refuses no longer deadlocks the sync (kitty-retro-32)
+        if old := ''.join(meta(d, 'carry')).strip():
+            raise WtError(f'wt sync refused: an earlier carry {old} is not restored: git -C {d} apply --index --3way {old}, then wt sync again')
         git(d, 'add', '-u')
         why, pf = P.save_wip_patch(d, _out(git(d, 'branch', '--show-current')) or 'detached', 'wt sync')
         if why:

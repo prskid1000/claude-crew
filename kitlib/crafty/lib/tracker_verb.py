@@ -279,7 +279,7 @@ def remove_comment(task, comment):
 
 
 # ---- the verb: CLI tracker dispatcher and flag parser
-SWITCHES = ('DryRun', 'Json', 'NoParent', 'ReplaceItems', 'Force', 'Unused', 'All', 'Full')
+SWITCHES = ('DryRun', 'Json', 'NoParent', 'ReplaceItems', 'Force', 'Unused', 'All', 'Full', 'Save')
 VALUED = ('Type', 'List', 'Name', 'Description', 'Parent', 'Assignee', 'Priority', 'Text', 'File', 'Kind', 'ProseOk', 'CodeOk', 'Key', 'NewTask',
           'Related', 'Task', 'Tasks', 'Add', 'Signature', 'Spec', 'Back', 'Deployed', 'Area', 'Product', 'Shape', 'Apply')
 USAGE = ('usage: crafty.py tracker view|statuses|status|comment|comments|uncomment|create|update|render|bug|scope|owner|url|describe|rename|move|'
@@ -376,7 +376,7 @@ def _tracker(argv):
     if bad:
         print(f'tracker: unknown option {bad} (options: -Spec -Area -Product -Shape small|medium|large -Key -Text -File -Name -Description -List -Parent '
               '-Assignee -Priority -Type -Kind -ProseOk -CodeOk -NewTask -Related -Task -Tasks -Add -Signature -Back -Deployed -Apply -NoParent '
-              '-ReplaceItems -Force -Unused -All -DryRun -Json -Full)')
+              '-ReplaceItems -Force -Unused -All -DryRun -Json -Full -Save)')
         return 2
     sp = None
     if opt.get('Spec'):   # crafty.py "task spec": a file or inline JSON

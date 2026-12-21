@@ -478,7 +478,7 @@ def test_track_refs_and_dangling_routes(kit_env, monkeypatch, tmp_path):
         {'done': True, 'mrs': True, 'needsLiveCheck': True}, {'done': ['T9 shipped'], 'needsLiveCheck': ['open the card']})), encoding='utf-8')
     monkeypatch.setattr(status, 'workflow_dirs', lambda: [w])
     assert track._Track.live_steps({'task': 'T9', 'mrs': []}) == ['open the card']   # bool fields in a journal result are skipped
-    calls, newest = [], [{'iid': 4, 'title': '#T7 fix', 'source_branch': 'x', 'state': 'opened'}, {'iid': 5, 'title': 'y', 'source_branch': 'fix/T7-a', 'state': 'merged'}]
+    calls, newest = [], [{'iid': 4, 'title': '#T7 fix', 'source_branch': 'x', 'state': 'opened'}, {'iid': 5, 'title': 'y', 'source_branch': 'fix/#T7-a', 'state': 'merged'}]
     monkeypatch.setattr(track, 'proj_path', lambda r: f'g/{r}')
     monkeypatch.setattr(track.host, 'invoke', lambda v, a: calls.append(a.get('search', '')) or ([] if a.get('search') else newest))
     monkeypatch.setattr(track.config.conf(), 'tracker_tag', '#', raising=False)

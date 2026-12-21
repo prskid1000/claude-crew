@@ -249,6 +249,23 @@ def test_tracker_image_token_only_to_own_host(tr, monkeypatch):
     assert lu == 'https://uploads.linear.app/a/b' and l_auth and lrx == r'^uploads\.linear\.app$'
 
 
+def test_tracker_files(tr, monkeypatch, tmp_path):
+    """tracker files: jira attachments; the fallback lists only uploads; -Save keeps a 2xx file, drops a sign-in page; verb exit codes."""
+    for k, v in (('JIRA_BASE_URL', 'https://j.example'), ('JIRA_EMAIL', 'a@b'), ('JIRA_API_TOKEN', 't')):
+        monkeypatch.setenv(k, v)
+    tr('jira', lambda m, u, b: {'fields': {'attachment': [{'filename': 'a.mp4', 'content': 'https://j.example/a'}, {'filename': 'x'}]}})
+    assert adapters.invoke('tracker', 'jira', 'files', {'id': 'J-1'}) == [{'name': 'a.mp4', 'url': 'https://j.example/a', 'comment': ''}]
+    from crafty.lib import task_items as ti, tracker_verb as tv
+    monkeypatch.setattr(ti.tracker, 'tr_can', lambda c: False)
+    monkeypatch.setattr(ti.tracker, 'get_comments', lambda i: [{'id': 'c1', 'text': '[MR](https://g/x/-/merge_requests/1) [v.mp4](https://g/p/uploads/h/v.mp4) [i](https://uploads.linear.app/a/i.png)'}])
+    assert [r['name'] for r in ti.tracker_files('T1')] == ['v.mp4', 'i']   # an MR link is no file
+    monkeypatch.setattr(ti, 'kit_path', lambda k: str(tmp_path))
+    monkeypatch.setattr(ti, 'tracker_image_file', lambda u, f: open(f, 'w').close() or {'code': 200, 'type': 'text/html' if 'v.mp4' in u else 'image/png'})
+    rows = ti.tracker_files('T1', save=True)
+    assert [bool(r['file']) for r in rows] == [False, True] and 'HTTP 200 text/html' in rows[0]['why']   # a sign-in page is never kept
+    assert (tv._tracker(['files']), tv._tracker(['files', 'T1', '-Save'])) == (2, 1)
+
+
 def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
     tr('clickup', dry=True)
     assert adapters.invoke('tracker', 'clickup', 'url', {'id': 'abc'}) == 'https://app.clickup.com/t/abc'
