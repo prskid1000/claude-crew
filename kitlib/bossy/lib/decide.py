@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-140 helpers · L143-226 ask · L229-301 list · L304-372 answer · L375-398 wait · L401-563 record · L566-695 check ·
-  L698-748 verb"""
+Sections: L22-140 helpers · L143-226 ask · L229-303 list · L306-374 answer · L377-400 wait · L403-565 record · L568-697 check ·
+  L700-750 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -286,6 +286,8 @@ def _list(d, a):
             return 0
         print(jsonio.dumps(al))
         return 0
+    if not a['id']:   # an answered row's answer holds the pick: its options stay in decide show (a 33-row run list was 4.7k tokens, usage 12-22)
+        al = [o if o.get('status') == 'pending' else dict(o, options=[], recommend='') for o in al]
     labels = lambda o: [c for c in o.get('options') or [] if isinstance(c, dict)]   # v1 string options stay: order() matches them to -Recommend
     cut_ids = [o.get('id') for o in al if not a['id'] and (any(len(str(o.get(k) or '')) > ROW_MAX for k in ('question', 'answer', 'rationale'))
                                                            or sum(len(str(c.get('label') or '')) for c in labels(o)) > ROW_MAX)]

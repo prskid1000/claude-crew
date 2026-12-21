@@ -45,6 +45,8 @@ def test_rank_then_cap_cut(kit_env):
     assert [x.split(']')[0][3:] for x in lines] == ['guarded', 'mine', 'many-hits', 'low-hits']   # protect, level, hits
     lines, cut = notes.start(['devy'], cap=10_000, max_=2)
     assert len(lines) == 2 and [n['id'] for n in cut] == ['many-hits', 'low-hits']
+    _note('long', 'first line rule\n\n**Why:** long history')   # detail behind a pointer
+    assert '- [long] first line rule (more: kitbag.py note show long)' in notes.start(['devy'], cap=10_000)[0]
 
 
 def test_protected_rule_cut_is_reported(kit_conf):

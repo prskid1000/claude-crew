@@ -7,8 +7,8 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L17-159 model · L162-400 select · L403-575 hook · L578-887 write · L890-1021 tidy · L1024-1325 migrate ·
-  L1328-1443 render"""
+Sections: L17-159 model · L162-402 select · L405-577 hook · L580-889 write · L892-1023 tidy · L1026-1327 migrate ·
+  L1330-1445 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -308,6 +308,8 @@ def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX, ws='
     out, used = [], 0
     for i, n in enumerate(cand):
         miss = chk.get(n['id'], (True, []))[1]
+        b = n['body'].strip().split('\n')   # step 0 prints the first line, the rest behind a pointer (supervise 2026-12-22: 270-token notes)
+        n = dict(n, body=b[0] + (f" (more: kitbag.py note show {n['id']})" if any(x.strip() for x in b[1:]) else ''))
         ln = line(n, u) + (f" · when: unreadable {', '.join(miss)}, loaded" if miss else '')
         if len(out) >= max_ or used + tok(ln) > cap:
             return out, cand[i:]
