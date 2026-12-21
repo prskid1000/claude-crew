@@ -2,7 +2,7 @@
 clickup; tracker.list = the list id of new tasks; tracker.statuses = the list's status names; tracker.workspace = the workspace
 id for a list move, else the CLI's config). REST v2/v3 for what the CLI lacks, with the CLI's stored token (never printed).
 HTTP 429: net.retry (CLI) and net.http (REST) wait it out.
-Sections: L18-151 helpers · L154-464 tracker
+Sections: L18-151 helpers · L154-481 tracker
 Usage: imported by _kit.tracker.init when tracker.type is clickup (registers itself). Exit codes: none (library)."""
 import os, re, sys
 import os.path as osp
@@ -399,6 +399,23 @@ def owner(a, v=''):
     return [str(u.get('id') or ''), str(u.get('username') or ''), str(u.get('email') or '')] if a.get('all') else str(u.get('id') or '')
 
 
+ITEM_MAX = 340   # ClickUp refuses longer checklist item names (HTTP 403 CHECK_054, 2026-12-21: 38 MR URLs); 345 seen accepted
+
+
+def item_cap(t, n=ITEM_MAX):
+    """'<id> · <words> · <URLs>' within n chars: trailing URLs give way to '+<k> MRs', then the words end in '…'."""
+    t = str(t or '')
+    if len(t) <= n:
+        return t
+    head, _, tail = t.rpartition(' · ') if re.match(r'https?://', t.rsplit(' · ', 1)[-1]) else (t, '', '')
+    urls = tail.split()
+    for k in range(len(urls), -1, -1):
+        s = ' · '.join(x for x in (head, ' '.join(urls[:k] + ([f'+{len(urls) - k} MRs'] if k < len(urls) else []))) if x)
+        if len(s) <= n:
+            return s
+    return s[:n - 1] + '…'
+
+
 def checklist(a, v=''):
     """One checklist by name: items keyed by text up to the first ' · '; prune kit lines not wanted; keepDone keeps resolved."""
     def get():
@@ -414,7 +431,7 @@ def checklist(a, v=''):
         if T.DRY:
             return None
         raise RuntimeError(f"tracker (clickup): checklist '{a.get('name')}' not created on {a['id']}")
-    items = list(a.get('items') or [])
+    items = [dict(w, text=item_cap(w.get('text'))) for w in a.get('items') or []]
     want = {key(w.get('text')): w for w in items}
     have, n, rm = {}, 0, 0
     for i in cl.get('items') or []:

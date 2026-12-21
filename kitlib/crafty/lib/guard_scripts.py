@@ -897,10 +897,10 @@ def _py_uses(code, al):
     return re.findall(rf'(?<![\w.]){re.escape(al)}\.(\w+)\b', code), set(re.findall(rf'(?<![\w.]){re.escape(al)}\.(\w+)\s*=(?!=)', code))
 
 
-def _py_no_name(n, where, w, have):
+def _py_no_name(n, where, w, have, home=''):
     import difflib
     near = difflib.get_close_matches(w, sorted(have), 3, 0.5)
-    return f"kit guard: {n} ({where}) has no {w}{'; near: ' + ', '.join(near) if near else ''}: use a name it has (Grep 'def ' / Glob in it) (script-fault py-attr)."
+    return f"kit guard: {n} ({where}) has no {w}{'; it is in ' + home if home else ''}{'; near: ' + ', '.join(near) if near else ''}: use a name it has (Grep 'def ' / Glob in it) (script-fault py-attr)."
 
 
 def py_attr_miss(code, n, spec):
@@ -935,6 +935,15 @@ def py_attr_miss(code, n, spec):
             elif init is not None and w not in init and not any(os.path.isdir(os.path.join(d, w)) for d in dirs):
                 parts = {x[:-3] for d in dirs for x in _ls(d, False) if x.endswith('.py')} | {x for d in dirs for x in _ls(d, True)}
                 return _py_no_name(n, ', '.join(dirs), w, {x for x in parts | init if not x.startswith(('_', '.'))})
+        for m in re.finditer(rf'\bimport\s+{re.escape(n)}(?:\s+as\s+(\w+))?(?![\w.])', code):   # import <package>; <package>.x (faults 2026-12-21: _kit.log_file)
+            used, sets = _py_uses(code, m.group(1) or (n if '.' not in n else ''))
+            for w in dict.fromkeys(used):
+                if init is None or w in init | sets or w.startswith('__') or any(os.path.exists(os.path.join(d, w + s)) for d in dirs for s in ('.py', '')):
+                    continue
+                homes = [os.path.join(d, x) for d in dirs for x in _ls(d, False) if x.endswith('.py') and w in (_py_defs(os.path.join(d, x)) or ())]
+                own = [p for p in homes if re.search(rf'^(def|class)\s+{w}\b|^{w}\s*=', open(p, encoding='utf-8').read(), re.M)]   # its definer over a re-import
+                home = os.path.basename((own or homes or [''])[0])[:-3]
+                return _py_no_name(n, ', '.join(dirs), w, init, f'{n}.{home}: from {n}.{home} import {w}' if home else '')
         return ''
     have = _py_defs(f)
     if have is None:

@@ -18,6 +18,8 @@ def test_inbox_all_lists_read_messages(run):
     assert bare.returncode == 2 and '-From coordinator -To agent-a' in bare.stdout   # no sender: the example names it
     assert run('bossy', 'board', 'msg', 'agent-a', 'hello', 'there', '-Agent', 'agent-b').returncode == 0   # words: To, then the text
     assert 'hello there' in run('bossy', 'board', 'inbox', '-Agent', 'agent-a').stdout
+    assert run('bossy', 'board', 'msg', '-Agent', 'agent-b', 'agent-a', 'after', 'flag').returncode == 0   # words a scalar id flag joined
+    assert 'after flag' in run('bossy', 'board', 'inbox', '-Agent', 'agent-a').stdout
     assert run('bossy', 'board', 'show', 'x').returncode == 2   # a stray word: usage
     assert run('bossy', 'board', 'check', '-Session', 'x').returncode == 2   # cwd not in a linked kit worktree: no claim written
 

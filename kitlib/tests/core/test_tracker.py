@@ -316,6 +316,9 @@ def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
     parts = [{'text': 'see'}, {'type': 'attachment', 'attachment': {'title': 'v.mp4', 'url': 'https://a.clickup-attachments.com/v.mp4'}}, {'type': 'image', 'image': {'name': 'i.png', 'url': 'https://a/i.png'}}, 'x']
     monkeypatch.setattr(CU, 'rest', lambda m, u, b, w: {'comments': [{'id': 9, 'comment': parts}, None]})
     assert adapters.invoke('tracker', 'clickup', 'files', {'id': 'abc'}) == [{'name': 'v.mp4', 'url': 'https://a.clickup-attachments.com/v.mp4', 'comment': '9'}, {'name': 'i.png', 'url': 'https://a/i.png', 'comment': '9'}]   # comment files the CLI drops
+    long = 'W1 · fix it · ' + ' '.join(f'https://g/r/-/merge_requests/{n}' for n in range(30))
+    assert CU.item_cap(long, 120) == 'W1 · fix it · https://g/r/-/merge_requests/0 https://g/r/-/merge_requests/1 https://g/r/-/merge_requests/2 +27 MRs'
+    assert CU.item_cap('W1 · ' + 'w' * 50, 20) == 'W1 · ' + 'w' * 14 + '…' and CU.item_cap('W1 · ok') == 'W1 · ok'   # checklist names within ClickUp's cap
     monkeypatch.setenv('JIRA_BASE_URL', 'https://j.example')
     monkeypatch.setattr(T, 'TYPE', 'jira')
     assert adapters.invoke('tracker', 'jira', 'create', {'list': 'J', 'name': 'N', 'description': 'd'}) == {'id': '<new>', 'url': ''}

@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17-390 helpers · L393-603 check · L606-683 verbs"""
+Sections: L17-390 helpers · L393-603 check · L606-686 verbs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -615,6 +615,9 @@ def board(action: Literal['join', 'beat', 'show', 'list', 'check', 'leave', 'msg
     agent = agent or from_   # msg: -From is the sender, as -Agent
     if rest and action != 'msg':
         raise cli.Stop(f"board {action}: A positional parameter cannot be found that accepts argument '{rest[0]}'.")
+    if action == 'msg':   # an id holds no space: words a scalar id flag joined (-Session X <to> <text>) are the positionals (FLT-2)
+        ids = [str(v or '').split() for v in (session, agent, to)]
+        (session, agent, to), rest = [w[0] if w else '' for w in ids], (*[x for w in ids for x in w[1:]], *rest)
     if rest:   # msg: `board msg <to> words...` or -To <id> with unquoted words after -Text
         words = [str(x) for x in rest]
         to = to or words.pop(0)

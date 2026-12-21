@@ -394,6 +394,7 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
     (tmp_path / 'rpk' / '__init__.py').write_text('from .api import api\n', encoding='utf-8')
     (tmp_path / 'rpk' / 'api.py').write_text('class A:\n    def get(self):\n        return 1\napi = A()\n', encoding='utf-8')
     assert read('from rpk import api\nprint(api.get())') == ''   # __init__ binds the name to an object
+    assert 'from rpk.api import A' in read('import rpk, os\nrpk.A()') and read('import rpk\nrpk.api.get()') == ''   # import <package>; <package>.x
     from importlib.machinery import ModuleSpec
     (tmp_path / 'pk' / 'lib' / 'fast.pyd').write_bytes(b'')
     assert 'has no nope' in read('import pk.lib.nope') and read('import pk.lib.wt') == '' and read('import pk.lib.fast') == ''   # a dotted part no folder holds

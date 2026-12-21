@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-60 helpers · L63-479 file rules · L482-985 command rules"""
+Sections: L16-60 helpers · L63-479 file rules · L482-989 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -962,7 +962,11 @@ class _CommandRules:
         if re.search(r'''crafty\.py["']?\s+gate\b''', cmd, re.I) and not re.search(r'\s-Log\s', cmd, re.I) and gm and '>' not in gm.group(1) and \
                 re.search(r'''(^|[\s"'\\/.])(mvnw?|mvnd|gradlew?|pytest|jest|vitest)(\.cmd|\.bat)?(\s|$)|\b(dotnet|ng)\s+(test|build)\b|\b(npm|yarn|pnpm)\s+(run\s+)?(test|build)\b''', gm.group(1), re.I):
             self.deny('crafty.py gate + a build / test tool needs -Log <file>: it prints a digest + first failures, not the whole log.')
-        if heavy and not gated:
+        kt = sorted({m.replace('_', '-') for m in re.findall(r'(?<!\w)test_(\w+)\.py\b', cmd)}) if re.search(r'kitlib|\.kit-worktrees|[\\/]\.claude\b', cmd) else []
+        if heavy and not gated and kt:   # audit 2026-12-21: 40 kit pytest runs denied with the product hint, some twice
+            self.deny(f"Kit tests run per area: python -X utf8 kitlib/tests/kit_tests.py --area {','.join(kt)} from the worktree root (area = the test file's name; "
+                      "-k / ::node picks run the whole area).")
+        elif heavy and not gated:
             self.deny(f"Heavy builds/tests go through the memory gate: python -X utf8 {dev} check -Dir <module> [-Step test -Tests X | -Step build], else crafty.py gate -Dir <dir> "
                       "-Cmd '<cmd>' -Log <crafty.py dir file> (prints a digest, not the whole log).")
 
