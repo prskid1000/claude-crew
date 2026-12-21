@@ -57,6 +57,7 @@ def test_pure_kinds_urls_ci_words(hst):
     assert [hst.host_kind(x) for x in ('github.com', 'gitlab.x.io', 'codeberg.org', 'dev.azure.com', 'foo')] == ['github', 'gitlab', 'gitea', 'azure', '']
     assert hst.mr_url_parts('https://github.com/a/b/pull/7') == {'repo': 'a/b', 'n': '7', 'type': 'github'}
     assert hst.mr_url_parts('https://gitlab.com/g/s/r/-/merge_requests/12#note') == {'repo': 'g/s/r', 'n': '12', 'type': 'gitlab'} == hst.mr_url_parts('https://gitlab.com/g/s/r/merge_requests/12')   # GitLab serves both forms
+    assert hst.mr_url_parts('https://gitlab.com/-/project/12/merge_requests/5') is None is hst.mr_url_parts('https://gitlab.com/api/v4/projects/12/merge_requests/5')   # no repo path
     assert hst.mr_url_parts('https://dev.azure.com/o/p/_git/r/pullrequest/3')['repo'] == 'o/p/r'
     assert hst.mr_url_parts('https://bitbucket.org/w/r/pull-requests/9')['type'] == 'bitbucket'
     assert hst.mr_url_parts('x') is None

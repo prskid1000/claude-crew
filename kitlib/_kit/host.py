@@ -100,7 +100,7 @@ def host_type():
 def mr_url_parts(url):
     """ConvertFrom-MrUrl -> {repo, n, type} | None."""
     m = re.match(r'^https?://(?P<h>[^/\s]+)/(?P<p>[^\s?#]+?)/(?P<s>(?:-/)?merge_requests|pulls?|pull-requests|pullrequest)/(?P<n>\d+)', str(url or ''), re.I)
-    if not m or re.search(r'(^|/)-(/|$)', m['p']):   # .../-/project/<id>/merge_requests/<n>: no repo path
+    if not m or re.search(r'(^|/)(-|api/v\d+/projects)(/|$)', m['p']):   # .../-/project/<id>/..., an API URL: no repo path
         return None
     t = {'-/merge_requests': 'gitlab', 'merge_requests': 'gitlab', 'pull': 'github', 'pulls': 'gitea', 'pull-requests': 'bitbucket', 'pullrequest': 'azure'}[m['s'].lower()]
     return {'repo': re.sub('/_git/', '/', m['p'], flags=re.I), 'n': m['n'], 'type': 'gitea' if t == 'github' and host_kind(m['h']) == 'gitea' else t}

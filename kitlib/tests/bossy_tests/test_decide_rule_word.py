@@ -213,7 +213,7 @@ MR_HARNESS = r'''
 const src = require('fs').readFileSync(process.argv[2], 'utf8'), logs = [], log = (s) => logs.push(s), ls = (x) => [].concat(x || [])
 const nu = eval(/^const nu = (.*)$/m.exec(src)[1]), MR_LINK = eval(/^const MR_LINK = (.*)$/m.exec(src)[1]), MR_PAGE = eval(/^const MR_PAGE = (\/.*\/i)/m.exec(src)[1])
 const mrRefs = eval(src.slice(src.indexOf('const mrRefs = ') + 15, src.indexOf('\n', src.indexOf('return bad.length ||'))))
-const r = mrRefs({ mrs: [{ url: 'https://github.com/origin/f/CU-1-x' }, { url: 'https://gitlab.x/g/web/-/merge_requests/7/' }, { url: 'api!9' }, { url: 'https://gitlab.x/g/web/-/merge_requests/8/diffs' }] }, 'build:a')
+const r = mrRefs({ mrs: [{ url: 'https://github.com/origin/f/CU-1-x' }, { url: 'https://gitlab.x/g/web/-/merge_requests/7/' }, { url: 'api!9' }, { url: 'https://gitlab.x/g/web/-/merge_requests/8/diffs' }, { url: 'https://gitlab.x/g/web/merge_requests/9/edit' }] }, 'build:a')
 const same = { mrs: [{ url: 'api!1' }] }, uniqMr = eval(/^const uniqMr = (.*?)(\s+\/\/.*)?$/m.exec(src)[1])
 const twice = uniqMr([{ url: 'https://gitlab.com/g/svc-api/merge_requests/9920', merged: false }, { url: 'https://gitlab.com/g/svc-api/-/merge_requests/9920', merged: true }, { url: 'g/svc-api!9921' }])
 console.log(JSON.stringify({ mrs: r.mrs.map((m) => m.url), noMr: r.noMr, logs, same: mrRefs(same, 'x') === same, twice: twice.map((m) => [nu(m.url), !!m.merged]) }))
@@ -227,7 +227,7 @@ def test_buildy_drops_a_built_branch_url_as_no_mr():
     out = subprocess.run(['node', '-', osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js')], input=MR_HARNESS, capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     got = json.loads(out.stdout)
-    assert got['mrs'] == ['https://gitlab.x/g/web/-/merge_requests/7/', 'api!9', 'https://gitlab.x/g/web/-/merge_requests/8'] and got['noMr'] == ['https://github.com/origin/f/CU-1-x'] and got['same']
+    assert got['mrs'] == ['https://gitlab.x/g/web/-/merge_requests/7/', 'api!9', 'https://gitlab.x/g/web/-/merge_requests/8'] and got['noMr'] == ['https://github.com/origin/f/CU-1-x', 'https://gitlab.x/g/web/merge_requests/9/edit'] and got['same']
     assert 'no MR yet' in got['logs'][0]
     assert got['twice'] == [['svc-api!9920', True], ['svc-api!9921', False]]   # both URL forms: one MR, merged when any copy is
 

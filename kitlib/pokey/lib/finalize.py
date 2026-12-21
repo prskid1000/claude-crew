@@ -59,7 +59,7 @@ def own_scope(c, checks, task=None):
     planned = lambda o: s(o.get('defect')).lower() not in NEW and (bool(s(o.get('defect'))) or not nd_rx or not re.search(nd_rx, s(o.get('id')), re.I))
     peers = [o for o in L(checks) if o is not c and planned(o)]
     refs = lambda t: ({f'pipeline {n}' for n in re.findall(r'(?i)\bpipelines?(?:\s*#\s*|\s+|/)(\d{4,})', t)}   # one key per way of writing it
-                      | {f'{p.lower()}!{n}' for p, n in re.findall(r'([\w.-]+)(?:!|/(?:-/)?merge_requests/)(\d+)', t)})
+                      | {f'{p.lower()}!{n}' for p, n in re.findall(r'(?!\d+/merge_requests/)([\w.-]+)(?:!|/(?:-/)?merge_requests/)(\d+)', t)})
     mine, task_mrs = refs(f"{s(c.get('screen'))} {s(c.get('what_was_done'))}"), refs(' '.join(s(m) for m in L(task.get('mrs'))))
     for o in peers:   # a sibling's MR list may name other tasks' MRs: only its pipeline counts, unless the task lists no MR
         hit = sorted(r for r in mine & refs(f"{s(o.get('screen'))} {s(o.get('what_was_done'))}") if r.startswith('pipeline') or not task_mrs)

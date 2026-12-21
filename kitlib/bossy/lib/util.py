@@ -104,7 +104,7 @@ def mr_ref(m):
     """ConvertTo-MrRef: an MR URL -> '<repo>!<n>'; 'group/repo!n' -> 'repo!n'; else trimmed."""
     s = str(m or '')
     u = re.match(r'^https?://[^/\s]+/(?P<p>[^\s?#]+?)/(?:(?:-/)?merge_requests|pulls?|pull-requests|pullrequest)/(?P<n>\d+)', s)
-    if u and not re.search(r'(^|/)-(/|$)', u.group('p')):   # .../-/project/<id>/...: no repo path
+    if u and not re.search(r'(^|/)(-|api/v\d+/projects)(/|$)', u.group('p')):   # .../-/project/<id>/...: no repo path
         return f"{u.group('p').replace('/_git/', '/').split('/')[-1]}!{u.group('n')}"
     return re.sub(r'^[\w./-]+/(?=[\w.-]+!\d+$)', '', s.strip())
 

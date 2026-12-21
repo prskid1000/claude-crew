@@ -220,7 +220,7 @@ def ack_ref(reason):
     for m in re.finditer(r'\b(?:(?:dec|envfix)-[a-z0-9]+(?:-[a-z0-9]+)*|d-\d{8,}-[\w-]+)\b', s_(reason)):
         if osp.exists(osp.join(paths.kit_path('decisions'), m.group(0) + '.json')):
             return True
-    named = [f"{m.group('r')}!{m.group('n')}" for m in re.finditer(r'(?P<r>[\w.-]+)(?:!|/(?:-/)?merge_requests/|/pulls?/)(?P<n>\d+)', s_(reason))]
+    named = [f"{m.group('r')}!{m.group('n')}" for m in re.finditer(r'(?!\d+/merge_requests/)(?P<r>[\w.-]+)(?:!|/(?:-/)?merge_requests/|/pulls?/)(?P<n>\d+)', s_(reason))]
     if not named:
         return False
     tasks = ((read_tracking() or {}).get('tasks') or {}).values()

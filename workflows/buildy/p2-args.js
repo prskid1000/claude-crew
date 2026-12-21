@@ -66,7 +66,7 @@ const uniqMr = (l) => l.filter((m, i) => l.findIndex((n) => nu(n.url) === nu(m.u
 // a report's mrs: MR links or <repo>!<iid> only; a URL an agent built from remote + branch (github.com/origin/<branch>, faults 2026-12-09) = no MR yet
 const MR_LINK = /(\/(-\/)?(merge_requests|pulls?|pull-requests|pullrequest)\/\d+|^[\w./-]+!\d+)(\/(diffs|commits|pipelines|changes|files|checks|overview))?$/i
 const MR_PAGE = /(\/(?:-\/)?(?:merge_requests|pulls?|pull-requests|pullrequest)\/\d+)\/(?:diffs|commits|pipelines|changes|files|checks|overview)\/?(?=[?#]|$)/i   // a sub-page: the bare MR link kept
-const mrRefs = (r, label) => { if (!r || !Array.isArray(r.mrs)) return r; const bad = r.mrs.filter((m) => !MR_LINK.test(nu(m && m.url)))
+const mrRefs = (r, label) => { if (!r || !Array.isArray(r.mrs)) return r; const bad = r.mrs.filter((m) => !MR_LINK.test(String((m && m.url) || '').replace(/[?#].*$/, '').replace(/\/+$/, '')))
  if (bad.length) log(`${label}: no MR yet: ${bad.map((m) => (m && m.url) || '(no url)').join(', ')} is no MR link (<host>/.../merge_requests/<iid> or <repo>!<iid>): left out`)
  const mrs = r.mrs.filter((m) => !bad.includes(m)).map((m) => (MR_PAGE.test(m.url) ? { ...m, url: m.url.replace(MR_PAGE, '$1') } : m))
  return bad.length || mrs.some((m, i) => m !== r.mrs[i]) ? { ...r, mrs, ...(bad.length ? { noMr: [...ls(r.noMr), ...bad.map((m) => String((m && m.url) || ''))] } : {}) } : r }
