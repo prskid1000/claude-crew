@@ -578,8 +578,11 @@ def test_flashback_slices_and_inverse(tmp_path):
                    '<renameColumn tableName="d" oldColumnName="old" newColumnName="new" columnDataType="int"/></changeSet>')
     yml.write_text('- changeSet:\n    changes:\n    - dropColumn:\n        tableName: e\n        columns:\n        - column:\n            name: p\n'
                    '        - column:\n            name: r\n    - dropTable:\n        tableName: f\n')
-    got = {i['table']: i['columns'] for i in touched_cmd(types.SimpleNamespace(files=f'{sql},{xml},{yml}'))['items']}
-    assert got == {'a': ['note'], 'b': [], 'b2': [], 'c': ['x', 'y'], 'd': ['old'], 'e': ['p', 'r'], 'f': []}
+    js = tmp_path / 'g.json'   # a JSON changelog: the same changes (KA8-29f)
+    js.write_text(json.dumps({'databaseChangeLog': [{'changeSet': {'changes': [{'dropColumn': {'tableName': 'g', 'columns': [{'column': {'name': 'q'}}]}}, {'sql': {'sql': 'DROP TABLE h'}}],
+                                                                   'rollback': [{'dropTable': {'tableName': 'z'}}]}}]}))
+    got = {i['table']: i['columns'] for i in touched_cmd(types.SimpleNamespace(files=f'{sql},{xml},{yml},{js}'))['items']}
+    assert got == {'a': ['note'], 'b': [], 'b2': [], 'c': ['x', 'y'], 'd': ['old'], 'e': ['p', 'r'], 'f': [], 'g': ['q'], 'h': []}
     old = "CREATE TABLE `a` (\n  `id` int NOT NULL,\n  `note` text,\n  `k` int\n) ENGINE=InnoDB COMMENT='a (b) c'"
     assert list(parts(old)[0]) == ['id', 'note', 'k'] and old[body_end(old):] == ") ENGINE=InnoDB COMMENT='a (b) c'"
     cur = old.replace('`note`', '`memo`').replace('  `k` int\n', '  `k` int,\n  `z` int\n')

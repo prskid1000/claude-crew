@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-276 binlog · L279-408 row events · L411-665 flashback · L668-712 touched · L715-774 slices · L777-884 structure ·
-  L887-937 objects · L940-1008 guard · L1011-1230 mask
+Sections: L42-276 binlog · L279-408 row events · L411-665 flashback · L668-744 touched · L747-806 slices · L809-916 structure ·
+  L919-969 objects · L972-1040 guard · L1043-1262 mask
 """
 import argparse, base64, gzip, hashlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -678,11 +678,43 @@ def touched_sql(sql, out):
             if d.get('to'): out.append({'table': d['to'].split('.')[-1], 'kind': 'create', 'columns': []})
 
 
+def _json_as_xml(text):
+    """A JSON Liquibase changelog as the XML tags touched_cmd reads ({"dropColumn": {"tableName": ..}} -> <dropColumn tableName=".."/>; KA8-29f W13)."""
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return text
+    out = []
+
+    def walk(v):
+        if isinstance(v, list):
+            for x in v:
+                walk(x)
+        elif isinstance(v, dict):
+            for k, x in v.items():
+                if k == 'rollback':
+                    continue   # never runs forward
+                body = x.get('sql' if k == 'sql' else 'procedureBody') if isinstance(x, dict) and k in ('sql', 'createProcedure') else None
+                if isinstance(body, str):
+                    out.append(f'<{k}>{body}</{k}>')
+                elif isinstance(x, dict) and (x.get('tableName') or x.get('baseTableName')):
+                    at = ' '.join(f'{n}="{x[n]}"' for n in ('tableName', 'baseTableName', 'columnName', 'oldColumnName') if isinstance(x.get(n), str))
+                    cols = [c.get('column', {}).get('name') for c in x.get('columns') or [] if isinstance(c, dict) and isinstance(c.get('column'), dict)]
+                    out.append(f'<{k} {at}>' + ''.join(f'<column name="{c}"/>' for c in cols if c) + f'</{k}>' if k == 'dropColumn' and cols else f'<{k} {at}/>')
+                    walk(x)
+                else:
+                    walk(x)
+    walk(doc)
+    return '\n'.join(out)
+
+
 def touched_cmd(a):
     """Inspect migration files (SQL or Liquibase XML/YAML/JSON) and return normalized per-table slice items."""
     out = []
     for f in [x for x in (a.files or '').split(',') if x]:
         text = open(f, encoding='utf-8', errors='replace').read()
+        if f.lower().endswith('.json'):
+            text = _json_as_xml(text)
         if f.lower().endswith(('.xml', '.yaml', '.yml', '.json')):   # Liquibase-style changelogs: tags / keys naming tables
             text = re.sub(r'(?s)<rollback\b[^>]*/>|<rollback\b[^>]*>.*?</rollback>', ' ', text)   # never runs forward: its DROP is no slice (YAML / JSON: slice skips absent columns)
             for m in re.finditer(r'<(\w+)\b([^>]*)>|-\s*(\w+):\s*\n((?:\s+\w+:.*\n)+)', text):

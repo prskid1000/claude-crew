@@ -3,8 +3,8 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Props per engine: defaultPort, passwordEnv, supportsMarks, supportsTemp, query / exec / jdbc (command presets), schemaSizes, tempSql;
 verbs fn(a, verb): sql {e, sql, sec[, db]} -> rows, pos, binlogs, snap, unsnap, revert, sizes, kill.
-Sections: L18-48 private stand-ins · L51-92 mysql / mariadb ·
-  L95-118 other clients (postgres, sqlserver, sqlite, oracle, mongodb) · L121-422 engines"""
+Sections: L18-48 private stand-ins · L51-97 mysql / mariadb ·
+  L100-123 other clients (postgres, sqlserver, sqlite, oracle, mongodb) · L126-427 engines"""
 import glob, json, os, re, ssl, time, urllib.error, urllib.request
 import os.path as osp
 
@@ -53,7 +53,12 @@ def sql_q(v):
     return "'" + str(v).replace('\\', '\\\\').replace("'", "''") + "'"
 
 
-def sql_id(n):
+def sql_id(n, engine=''):
+    """An identifier quoted for the engine (db.engine): "x" for postgres / oracle / sqlite, [x] for sqlserver, `x` for the mysql family (KA8-29f W13)."""
+    if engine in ('postgres', 'oracle', 'sqlite'):
+        return '"' + str(n).replace('"', '""') + '"'
+    if engine == 'sqlserver':
+        return '[' + str(n).replace(']', ']]') + ']'
     return '`' + str(n).replace('`', '``') + '`'
 
 

@@ -221,7 +221,7 @@ def reset_edited(e, env_repos, cur, new_layers):
                 for sc in scs or schemas(e):
                     try:
                         for c in ids:
-                            dp.db_sql(e, f"UPDATE {eng.sql_id(sc)}.DATABASECHANGELOG SET MD5SUM = NULL WHERE ID = {eng.sql_q(c['id'])} AND AUTHOR = {eng.sql_q(c['author'])} "
+                            dp.db_sql(e, f"UPDATE {eng.sql_id(sc, dp.get_db_engine_name(e))}.DATABASECHANGELOG SET MD5SUM = NULL WHERE ID = {eng.sql_q(c['id'])} AND AUTHOR = {eng.sql_q(c['author'])} "
                                                 f"AND (FILENAME = {eng.sql_q(leaf)} OR FILENAME LIKE {eng.sql_q(like)})")
                     except Exception as x:
                         bad.append(f"{sc} ({str(x).splitlines()[0] if str(x) else ''})")
@@ -328,7 +328,7 @@ def missing_routines(e, schema=''):
             return made[hit[0]] if len(hit) == 1 else None
         for s in [x for x in ms.get('schemas') or [] if not schema or x == schema]:
             want, frm = {}, {}
-            for r in dp.db_sql(e, f"SELECT FILENAME, MAX(ORDEREXECUTED) o FROM {eng.sql_id(s)}.DATABASECHANGELOG WHERE EXECTYPE IN ('EXECUTED', 'RERAN') GROUP BY FILENAME ORDER BY o") or []:
+            for r in dp.db_sql(e, f"SELECT FILENAME, MAX(ORDEREXECUTED) o FROM {eng.sql_id(s, dp.get_db_engine_name(e))}.DATABASECHANGELOG WHERE EXECTYPE IN ('EXECUTED', 'RERAN') GROUP BY FILENAME ORDER BY o") or []:
                 m = find(str(r[0]))
                 if not m:
                     continue
@@ -366,7 +366,7 @@ def rerun_routines(e, schema=''):
         w = [f"(FILENAME = {eng.sql_q(c['file'])} AND AUTHOR = {eng.sql_q(c['author'])} AND ID = {eng.sql_q(c['id'])})" for c in g['changeSets']]
         if not w:
             continue
-        dp.db_sql(e, f"DELETE FROM {eng.sql_id(g['schema'])}.DATABASECHANGELOG WHERE {' OR '.join(w)}")
+        dp.db_sql(e, f"DELETE FROM {eng.sql_id(g['schema'], dp.get_db_engine_name(e))}.DATABASECHANGELOG WHERE {' OR '.join(w)}")
         notes.append(f"routines {', '.join(n for n in g['names'] if n not in g['kept'])} missing in {g['schema']}: {len(w)} changeSet row(s) deleted from DATABASECHANGELOG; "
                      'the next migration run creates them')
     return notes
@@ -389,7 +389,7 @@ def unmerged(e):
                     r'''(?m)^\s*-?\s*changeSet:\s*\r?\n\s*id:\s*["']?(?P<id>[^"'\r\n]+?)["']?\s*\r?\n\s*author:\s*["']?(?P<au>[^"'\r\n]+?)["']?\s*$''', t)]
                 have |= {f'{k}@{n}'.lower() for k in keys for n in names}
         for s in [x for x in ms.get('schemas') or [] if x] or schemas(e):   # a set naming no scope: every scope with a history table
-            miss = [f"{r[0]}:{r[1]}@{file_key(str(r[2])).split('/')[-1]}" for r in dp.db_sql(e, f'SELECT AUTHOR, ID, FILENAME FROM {eng.sql_id(s)}.DATABASECHANGELOG') or []]
+            miss = [f"{r[0]}:{r[1]}@{file_key(str(r[2])).split('/')[-1]}" for r in dp.db_sql(e, f'SELECT AUTHOR, ID, FILENAME FROM {eng.sql_id(s, dp.get_db_engine_name(e))}.DATABASECHANGELOG') or []]
             miss = [x for x in miss if x.lower() not in have]
             if miss:
                 out.append({'schema': s, 'set': str(ms.get('name') or ''), 'count': len(miss), 'sample': miss[:3]})

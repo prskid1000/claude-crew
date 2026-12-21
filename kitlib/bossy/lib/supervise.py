@@ -10,7 +10,7 @@ HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, wake, n
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L26-44 helpers · L47-154 context · L157-283 workflows · L286-401 board · L404-505 status · L508-634 tracker ·
   L637-772 QA · L775-811 decisions · L814-867 retro · L870-904 anomalies · L907-1051 sweep · L1054-1091 server ·
-  L1094-1253 heartbeat
+  L1094-1254 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -1245,7 +1245,8 @@ def supervise(*, json_: bool = False, brief: bool = False, ack: str = None, reas
     if ack is not None:   # flag hidden 24 h; a bare -Ack names the form, never the full report (learn 2026-12-22)
         whole = srep.ack_whole
         if len(ack.strip()) < 20 and not whole(ack):
-            print("supervise -Ack '<flag start>' [-Reason '<why>']: give the flag's start, 20+ characters, or a short flag's whole text (a short start would hide other problems)")
+            print(("supervise -Ack '<flag start>' [-Reason '<why>']: " if not ack.strip() else 'supervise -Ack: ') +
+                  "give the flag's start, 20+ characters, or a short flag's whole text (a short start would hide other problems)")
             return 2
         r = srep.add_flag_ack(ack, reason)
         print(r)

@@ -136,13 +136,15 @@ def test_routine_and_history_sql(monkeypatch, tmp_path):
         if sql.startswith('SELECT AUTHOR'): return [('t', 'r1', 'changelog/r.xml'), ('t', 'gone', 'old.xml')]
         return []
     ms = {'tool': 'liquibase', 'name': 'default', 'dir': str(tmp_path), 'schemas': ['a"b']}
-    eng = types.SimpleNamespace(sql_id=lambda n: '"' + n.replace('"', '""') + '"', sql_q=lambda v: "'" + str(v).replace("'", "''") + "'")
-    monkeypatch.setattr(L, '_envy', lambda: (types.SimpleNamespace(resolve_mig_sets=lambda e: [ms]), None, None, eng, types.SimpleNamespace(db_sql=db_sql)))
+    from envy.lib import db_engines as eng   # the env's db.engine picks the quote (postgres here)
+    monkeypatch.setattr(eng, 'sql_q', lambda v: "'" + str(v).replace("'", "''") + "'")
+    monkeypatch.setattr(L, '_envy', lambda: (types.SimpleNamespace(resolve_mig_sets=lambda e: [ms]), None, None, eng, types.SimpleNamespace(db_sql=db_sql, get_db_engine_name=lambda e: 'postgres')))
     assert L.missing_routines('e1')[0]['names'] == ['p_one']
     assert L.rerun_routines('e1')[-1].startswith('routines p_one missing in a"b: 1 changeSet row(s) deleted')
     assert "DELETE FROM \"a\"\"b\".DATABASECHANGELOG WHERE (FILENAME = 'changelog/r.xml' AND AUTHOR = 't' AND ID = 'r1')" in seen
     assert L.unmerged('e1') == [{'schema': 'a"b', 'set': 'default', 'count': 1, 'sample': ['t:gone@old.xml']}]
     assert all('"a""b"' in s or "'a\"b'" in s for s in seen) and not any('`' in s for s in seen)
+    assert [eng.sql_id('a', x) for x in ('mysql', 'sqlserver')] == ['`a`', '[a]'] and L._show(str(tmp_path), 'HEAD:x.xml') == ''   # no repo: no old text
     v2 = str(tmp_path / 'api-v2')
     monkeypatch.setattr(L, 'master_files', lambda d: [osp.join(v2, 'liquibase', 'master.xml')] if d == v2 else [])
     monkeypatch.setattr(L, 'schemas', lambda e: [])

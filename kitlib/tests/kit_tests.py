@@ -759,5 +759,5 @@ def run(argv=None, out=print):
 
 
 if __name__ == '__main__':
-    sys.stdout.reconfigure(encoding='utf-8')
+    sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)   # each line as printed: a queued run into a file showed nothing for ~40 min (KT-flush)
     sys.exit(run(sys.argv[1:]))
