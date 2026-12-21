@@ -111,7 +111,7 @@ def cmd_note(a):
             notes.mark_shown([n['id'] for n in found[:10]])   # expiry: a find note someone looked up is in use
         u = notes.use()
         cap = int(s('--n')) if s('--n').isdigit() else FIND_ROWS if verb == 'find' and args else 0   # any word matches: 98 rows, 5k tokens (usage -Context 12-19)
-        print('\n'.join([notes.row(n, u) for n in (found[:cap] if cap else found)] + ([f'({len(found) - cap} more, fewer words matched: --n 0 for all)']
+        print('\n'.join([notes.row(n, u) for n in (found[:cap] if cap else found)] + ([f'({len(found) - cap} more, lower rank: --n 0 for all)']
                                                                                      if cap and len(found) > cap else [])) or 'no note matches')
         return 0 if found else 1
     if verb == 'why':

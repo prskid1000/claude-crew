@@ -307,7 +307,7 @@ def test_start_note_without_role_defaults_to_board_session_type(kit_env, monkeyp
     capsys.readouterr()
     assert plug.cmd_note(['find', 'alpha', 'beta']) == 0
     out = capsys.readouterr().out.splitlines()
-    assert len(out) == 2 and 'alpha beta' in out[0] and out[1] == '(1 more, fewer words matched: --n 0 for all)'
+    assert len(out) == 2 and 'alpha beta' in out[0] and out[1] == '(1 more, lower rank: --n 0 for all)'
     assert plug.cmd_note(['find', 'alpha', '--n', '0']) == 0 and len(capsys.readouterr().out.splitlines()) == 2
 
 

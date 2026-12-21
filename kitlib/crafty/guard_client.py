@@ -598,7 +598,7 @@ def glob_rule(ti, cwd=''):
     if osp.dirname(HERE) not in sys.path:
         sys.path.append(osp.dirname(HERE))
     from _kit.paths import runtime_dir
-    rt, at = osp.normcase(runtime_dir()) + os.sep, osp.normcase(osp.abspath(folder)) + os.sep
+    rt, at = osp.join(osp.normcase(runtime_dir()), ''), osp.join(osp.normcase(osp.abspath(folder)), '')   # a drive root keeps one separator
     if '**' in tail and not re.search(r'[\w-]', re.sub(r'\.[\w{},]+$', '', tail)) and at.startswith(rt):
         deny(f'kit guard: Glob {tail} over {folder} lists every file of a runtime tree (up to 100 paths, ~8k tokens): name the file part, e.g. Glob pattern '
              f'"**/*<name>*.json", or one level: Glob pattern "*" path {folder}')

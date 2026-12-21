@@ -119,7 +119,9 @@ def test_tracker_pure_and_local_flow(tr, capsys, monkeypatch):
     monkeypatch.setattr(T, '_view', lambda x: views.append(x) or ({'id': x, 'name': 'n'} if x != 'z' else {'id': x}))
     T.get_task(oid, fresh=True), T._MEMO.clear(), T.get_task(oid, fresh=True)
     T.clear_memo(oid), T.get_task(oid, fresh=True), T.get_task('z')
-    assert views == [oid, oid, 'z']
+    monkeypatch.delenv('KIT_API_BEAT'), T.clear_memo(oid), monkeypatch.setenv('KIT_API_BEAT', 'b1')   # a write outside the beat clears its copy too
+    T.get_task(oid, fresh=True)
+    assert views == [oid, oid, 'z', oid]
 
 
 def _jira(method, uri, body):

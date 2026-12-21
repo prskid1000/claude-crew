@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L33-82 hooks · L85-167 setup · L170-426 helpers · L429-614 reads · L617-1094 writes · L1097-1211 prior ·
-  L1214-1376 ask bugs
+Sections: L33-82 hooks · L85-167 setup · L170-426 helpers · L429-619 reads · L622-1099 writes · L1102-1216 prior ·
+  L1219-1381 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -447,7 +447,11 @@ def _view(i):
 def _beat_memo(k):
     """A supervise beat's shared view file for type|id (KIT_API_BEAT: its sections and children; dropped at the beat's end); '' outside a beat."""
     b = os.environ.get('KIT_API_BEAT')
-    return osp.join(kit_path('cache'), 'api-memo', b, 'tracker-' + re.sub(r'[^\w.-]+', '_', k)[:80] + '.json') if b else ''
+    return osp.join(kit_path('cache'), 'api-memo', b, _memo_name(k)) if b else ''
+
+
+def _memo_name(k):
+    return 'tracker-' + re.sub(r'[^\w.-]+', '_', k)[:80] + '.json'
 
 
 def get_task(task_id, fresh=False):
@@ -477,12 +481,13 @@ def get_task(task_id, fresh=False):
 
 
 def clear_memo(task_id=''):
-    """Clear-TrackerMemo (a write: the beat's shared view too)."""
+    """Clear-TrackerMemo (a write: every live beat's shared view too, whoever writes)."""
+    import glob
     k = f'{_ensure()}|{task_id}'
     _MEMO.pop(k, None)
-    with contextlib.suppress(OSError):
-        if _beat_memo(k):
-            os.remove(_beat_memo(k))
+    for f in glob.glob(osp.join(glob.escape(kit_path('cache')), 'api-memo', '*', glob.escape(_memo_name(k)))):
+        with contextlib.suppress(OSError):
+            os.remove(f)
 
 
 def _plain_markers(v):

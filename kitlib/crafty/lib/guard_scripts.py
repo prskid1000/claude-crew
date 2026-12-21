@@ -1014,19 +1014,19 @@ def _py_try_import(code):
                for t in ast.walk(tree) if isinstance(t, tries) for s in t.body for n in ast.walk(s))
 
 
-def _py_version_miss(code, names, raw):
-    """<pkg>.__version__ / from <pkg> import __version__ of an installed package whose __init__ defines none -> deny text
-    (faults 2026-12-04..21: playwright.__version__ six times); another python (venv, uv run) or names made at run time -> ''."""
+def _py_version_miss(code, names, raw, where):
+    """<pkg>.__version__ / from <pkg> import __version__ of a package (first on where: the call's sys.path) whose __init__ defines none
+    -> deny text (faults 2026-12-04..21: playwright.__version__ six times); another python (venv, uv run), a try, or names made at run time -> ''."""
     import importlib.machinery
     import sys
-    if re.search(r'activate|VIRTUAL_ENV|\b(uv|poetry|pipenv|pdm|hatch|conda)\s+run\b|\bpy\s+-\d|python\d', raw):
+    if re.search(r'activate|VIRTUAL_ENV|\b(uv|poetry|pipenv|pdm|hatch|conda)\s+run\b|\bpy\s+-\d|python\d', raw) or re.search(r'\btry\s*:', code):
         return ''
     for top in dict.fromkeys(n.split('.')[0] for n in names):
         if top in sys.builtin_module_names or top in getattr(sys, 'stdlib_module_names', ()):
             continue
         if not re.search(rf'(?<![\w.]){re.escape(top)}\.__version__\b|\bfrom\s+{re.escape(top)}\s+import\s[^\n;]*\b__version__\b', code):
             continue
-        spec = importlib.machinery.PathFinder.find_spec(top, [p for p in sys.path if p])
+        spec = importlib.machinery.PathFinder.find_spec(top, where)
         have = _py_defs(spec.origin) if spec and (spec.origin or '').endswith('__init__.py') else None
         if have is not None and '__version__' not in have:
             return (f'kit guard: {top} defines no __version__ (AttributeError): '
@@ -1048,9 +1048,7 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
     if (re.search(r'(?<!from )\bimportlib\.util\.', code) and re.search(r'\bimport\s+([\w.]+\s*,\s*)*importlib\b(?!\.)', code)
             and not re.search(r'\bimport\s+([\w.]+(\s+as\s+\w+)?\s*,\s*)*importlib\.util\b|\bfrom\s+importlib(\.util)?\s+import\b', code)):
         return {'deny': 'kit guard: import importlib does not load importlib.util (AttributeError): import importlib.util (script-fault py-attr).'}
-    if what == 'python -c' and (ver := _py_version_miss(code, names, raw)):
-        return {'deny': ver}
-    plug =next((n for n in names if re.match(r'kitbag_\w+$', n)), None)
+    plug = next((n for n in names if re.match(r'kitbag_\w+$', n)), None)
     if plug:
         return {'deny': f"kit guard: {plug} is a kitbag plugin: it gets kitbag's names (KIT_DIR, load_json, read) only through kitbag: "
                         f"import kitbag; m = kitbag.plugin('{plug[7:]}') (script-fault kit-plugin)."}
@@ -1077,6 +1075,8 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
         sys.path_importer_cache.pop(p, None)
     kit_lib = os.path.dirname(os.path.dirname(os.path.abspath(paths.__file__)))
     env = [p for p in sys.path if p and not os.path.abspath(p).lower().startswith(kit_lib.lower())]
+    if what == 'python -c' and (ver := _py_version_miss(code, names, raw, here + back + [p for p in sys.path if p])):
+        return {'deny': ver}
     pf, found = importlib.machinery.PathFinder, []
     for n in names:
         top = n.split('.')[0]

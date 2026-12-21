@@ -168,6 +168,10 @@ def test_installed_package_version_read(tmp_path, monkeypatch):   # faults 12-04
     ver = lambda c, raw='': (gs.py_file_read(c, str(tmp_path), raw) or {}).get('deny') or ''
     assert "m.version('vno_x3')" in ver('import vno_x3; vno_x3.__version__') and 'no __version__' in ver('from vno_x3 import __version__')
     assert ver('import vhas_x3; vhas_x3.__version__') == ver('import vno_x3; vno_x3.__version__', 'venv/bin/activate; python') == ''
+    (tmp_path / 'vnd' / 'vno_x3').mkdir(parents=True)   # its own sys.path holds a copy that defines one; a try; PYTHONPATH
+    (tmp_path / 'vnd' / 'vno_x3' / '__init__.py').write_text('__version__ = "2"\n')
+    assert ver(f"import sys; sys.path.insert(0, {str(tmp_path / 'vnd')!r}); import vno_x3; vno_x3.__version__") == ''
+    assert ver('import vno_x3\ntry:\n    vno_x3.__version__\nexcept AttributeError:\n    pass') == ver('import vno_x3; vno_x3.__version__', 'PYTHONPATH=src python -c') == ''
 
 
 def test_desktop_client_without_grep_glob_tools(monkeypatch):   # the desktop Code tab has no Grep / Glob: grep and find stay allowed
