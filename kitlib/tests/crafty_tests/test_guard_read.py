@@ -209,3 +209,19 @@ def test_desktop_client_without_grep_glob_tools(monkeypatch):   # the desktop Co
     assert gs.base_mode('grep') == 'on'
     monkeypatch.setenv('CLAUDE_CODE_ENTRYPOINT', 'cli')
     assert gs.base_mode('glob') == 'on'
+
+
+def test_gws_download_without_output_denied():
+    """gws files export / delete / alt=media without -o writes download.<ext> into the cwd: denied; -o, --help, --dry-run and quoted text pass."""
+    from crafty.lib import guard as gd
+
+    def denied(cmd):
+        try:
+            gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': 'D:/w'}).run()
+        except gd._Done as e:
+            return 'gws: add' in str(e.out)
+        return False
+    deny = ['gws drive files export --params x', 'gws drive files get --params \'{"fileId":"1","alt":"media"}\'', 'gws.cmd drive files export --params x']
+    allow = ['gws drive files export -o D:/w/a.txt', 'gws drive files export --help', 'gws drive files delete --params y --dry-run',
+             'gws drive files export --params \'{"q":"a&b"}\' -o out.txt', 'git commit -m "gws drive files export fix"']
+    assert [c for c in deny if not denied(c)] == [] and [c for c in allow if denied(c)] == []

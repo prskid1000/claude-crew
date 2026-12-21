@@ -46,12 +46,15 @@ def test_reads_run_on_the_real_document(tmp_path):
     hit = read("print(collections.Counter(b['type'] for p in d['pages'] for b in p['blocks']))")   # the second block has no type
     assert hit and "line 3 `b['type']`" in hit['deny'] and 'keys: id' in hit['deny']
     assert 'has no .get()' in read("for f, a in d['adapters'].items():\n print(a.get('gaps'))")['deny']   # one value is a string
-    assert '.items()' in read("r = d.get('results', d)\nfor x in r:\n print(x.get('id'))")['deny']   # a loop over the object's keys
+    assert 'has no .get()' in read("r = d.get('results', d)\nfor x in r:\n print(x.get('id'))")['deny']   # a loop over the object's keys
+    assert '.items()' in read("for a in d['adapters']:\n print(a.get('gaps'))")['deny']
     assert read("for a in d['adapters'].values():\n print(a if isinstance(a, str) else a.get('gaps'))") is None
     assert 'no item 2' in read("print(d['pages'][0]['blocks'][2])")['deny'] and 'it is null' in read("print(d['none']['x'])")['deny']
     assert 'a loop cannot walk it' in read("for x in d['n']:\n print(x)")['deny']
     nx = "print(next(v for v in d['adapters'].values() if %sisinstance(v, dict)).get('gaps'))"   # next(<generator>): its first passing item
     assert 'has no .get()' in read(nx % 'not ')['deny'] and read(nx % '') is None
+    assert "no key 'nope'" in read("print(next((a for a in d['adapters'].values()), d['nope']))")['deny']   # its default is read first
+    assert 'StopIteration' in read("print(next(a for a in d['adapters'].values() if a == 0))")['deny']
     for ok in ("print([b.get('type') for p in d['pages'] for b in p['blocks']])", "print([b['type'] for b in d['pages'][0]['blocks'] if 'type' in b])",
                "for a in d['adapters'].values():\n if isinstance(a, dict): print(a['gaps'])", "print(next((b for b in d['pages'][0]['blocks'] if b['type'] == 'hero'), None))",
                "for b in d['pages'][0]['blocks']:\n if cond(b): continue\n print(b['type'])", "print(d['n'] + 1, d['pages'][-1]['path'])",
@@ -587,22 +590,6 @@ def test_live_writes_keep_bash_escaped_quotes_whole():
     assert not denied(patch, live)   # '\'' keeps the quoted note one word
     assert denied('echo x > notes/zz-probe.md', live)
     assert denied("printf %s $'\\'\\'' > notes/zz-probe.md; echo 'done ok'", live)   # an ANSI-C $'..' quote ends there: the write is real
-
-
-def test_gws_download_without_output_denied():
-    """gws files export / delete / alt=media without -o writes download.<ext> into the cwd: denied; -o, --help, --dry-run and quoted text pass."""
-    gd = importlib.import_module('crafty.lib.guard')
-
-    def denied(cmd):
-        try:
-            gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': 'D:/w'}).run()
-        except gd._Done as e:
-            return 'gws: add' in str(e.out)
-        return False
-    deny = ['gws drive files export --params x', 'gws drive files get --params \'{"fileId":"1","alt":"media"}\'', 'gws.cmd drive files export --params x']
-    allow = ['gws drive files export -o D:/w/a.txt', 'gws drive files export --help', 'gws drive files delete --params y --dry-run',
-             'gws drive files export --params \'{"q":"a&b"}\' -o out.txt', 'git commit -m "gws drive files export fix"']
-    assert [c for c in deny if not denied(c)] == [] and [c for c in allow if denied(c)] == []
 
 
 def test_truncating_write_one_liner_denied():

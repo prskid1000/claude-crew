@@ -10,10 +10,10 @@ Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lin
   lines: kitlog only.
 - **Reads:** `state_read`: `None` if missing or broken; unknown fields kept.
 - **Times:** `kit_stamp` (UTC ISO ms), never in a name; readers accept older forms.
-- **Ids:** stable, file-safe; task = tracker id; names: `kitbag.py naming next name <kind> <topic>` (<= 12 chars, tie -2).
+- **Ids:** stable, file-safe; task = tracker id; names: `kitbag.py naming next name <kind> <topic>`.
 - **Change a schema:** bump `v<n>` in its row and the writer; readers accept `n-1`. New file: a `_paths` name + a row.
   Deleting live state: owner decides.
-- **Lifecycle:** `.runtime` ages by `_paths.keep`; `.state` trims Inventory logs (age/size).
+- **Lifecycle:** `.runtime` ages by `_paths.keep`; `.state` trims Inventory logs, deletes `tracking.json.migrated`.
 
 ## Indexes
 - `.state/tasks/<id>.json`:

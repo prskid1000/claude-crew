@@ -6,8 +6,8 @@ module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-459 helpers · L462-1477 json walk · L1480-1518 edits · L1521-1927 commands · L1929-1984 agent id ·
-  L1986-2036 reads · L2038-2670 base tools"""
+Sections: L29-459 helpers · L462-1482 json walk · L1485-1523 edits · L1526-1932 commands · L1934-1989 agent id ·
+  L1991-2041 reads · L2043-2675 base tools"""
 import base64
 import fnmatch
 import glob
@@ -556,7 +556,7 @@ def py_json_walk(code, doc, cap=400, budget=60000, src=None):
             env.clear()
             env.update(outer)
         if first:
-            return out[0] if known[0] and out else _J_UNK
+            return out[:1] if known[0] else _J_UNK   # [] = known empty
         return out if known[0] and not any(x is _J_UNK for x in out) else _J_UNK
     full = set()   # generators handed whole to a caller that reads every item
 
@@ -627,7 +627,12 @@ def py_json_walk(code, doc, cap=400, budget=60000, src=None):
                     return isinstance(v, tuple(kinds[w.id] for w in want))
                 return _J_UNK
             if builtin and name == 'next' and 1 <= len(n.args) <= 2 and isinstance(n.args[0], ast.GeneratorExp) and not kws:   # faults 2026-12-21: next(v for v in d.values() if ...)
-                return comp(n.args[0], [n.args[0].elt], first=True)
+                r = comp(n.args[0], [n.args[0].elt], first=True)
+                if len(n.args) == 2:   # its default is read before next() runs
+                    ev(n.args[1])
+                elif r == []:
+                    raise _JsonMiss(n, 'no item passes its filters: next() raises StopIteration (give it a default)')
+                return r[0] if r and r is not _J_UNK else _J_UNK
             recv, root = _J_UNK, f
             while isinstance(root, ast.Attribute):
                 root = root.value
