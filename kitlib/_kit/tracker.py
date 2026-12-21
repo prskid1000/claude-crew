@@ -222,7 +222,7 @@ class TaskGone(RuntimeError):
     """A vendor's own answer that the task id does not exist (ClickUp: 401 'Team not authorized' for an unknown id)."""
 
 
-GONE_RX = r'(?i)\b404\b|not found|does not exist|no such (task|issue|item|ticket)|could not resolve to an? issue|\binvalid (task|issue|item)\b'
+GONE_RX = r'(?is)\b(task|issue|item|ticket)\b[^.\n]{0,30}\b(not found|does not exist|deleted)\b|no such (task|issue|item|ticket)|could not resolve to an? issue|\binvalid (task|issue|item) id\b'
 AUTH_RX = r'(?i)\b40[13]\b|unauthori[sz]ed|forbidden|expired|authenticat|invalid (token|api.?key|credential)'
 
 

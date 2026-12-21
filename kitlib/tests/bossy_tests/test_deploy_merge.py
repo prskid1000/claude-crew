@@ -210,7 +210,7 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     ds.mark_run('env-s', 'py', '2026-12-02T18:00:00+05:30', True)
     got = []
     monkeypatch.setattr(log, 'write_log', lambda n, e, o: got.append(o))
-    ds.watch(['env-s'], [], ['mc=success'], 0)
+    assert ds.watch(['env-s'], [], ['mc=success'], 0) == 0   # all finished: 0; still open: 1
     assert [(o['repo'], o['measured']) for o in got] == [('py', True), ('mc', False)]
     assert [i['status'] for i in jsonio.read_json(f)['items']] == ['success', 'success']
     # an ssh row merged to its branch: -Started <target>=<sha> maps to its one item and polls the branch pipeline (tidy-27)
@@ -304,7 +304,7 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     # the deploy job manual (or absent): NO JOB with the ids, returned at once, never timed by the whole pipeline's e2e
     monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: [{'id': 8, 'name': 'deploy-stg', 'status': 'manual'}, {'id': 9, 'name': 'e2e', 'status': 'running'}] if verb == 'ci.jobs' else [run])
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full}]}))
-    ds.watch(['env-s'], [], [], 5)
+    assert ds.watch(['env-s'], [], [], 5) == 1
     assert 'NO JOB web -> env-s: pipeline 5, job deploy* not started (8 manual)' in capsys.readouterr().out and jsonio.read_json(f)['items'][0]['status'] == 'running'
     monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: [{'name': 'build', 'status': 'failed'}, {'id': 3, 'name': 'deploy-stg', 'status': 'skipped'}] if verb == 'ci.jobs' else [{**run, 'status': 'failed'}])
     ds.watch(['env-s'], [], [], 0)   # a build failed before the deploy job: FAILED, never NO JOB
@@ -316,7 +316,7 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     jobs[2]['status'] = 'failed'   # the deploy job failed while the pipeline still runs: FAILED now
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full}]}))
     capsys.readouterr()
-    ds.watch(['env-s'], [], [], 0)
+    assert ds.watch(['env-s'], [], [], 0, json_=True) == 0
     assert 'FAILED web' in capsys.readouterr().out
     jobs[2]['status'] = 'success'
     ra = {'repo': 'grp/mc', 'd': {'branch': 'main-c', 'job': 'deploy*'}}   # plan: not DEPLOYING once the deploy job is green; last deploy = that job's end
@@ -469,7 +469,7 @@ def test_track_refs_and_dangling_routes(kit_env, monkeypatch, tmp_path):
     assert track.MR_REF.fullmatch(track.norm_ref('https://gitlab.example/g/shop-web/-/merge_requests/71'))
     assert track.norm_ref('https://gitlab.example/g/shop-web/merge_requests/71') == track.norm_ref('https://gitlab.example/g/shop-web/-/merge_requests/71')   # both forms: one key
     (tmp_path / 'run-live.json').write_text('{}', encoding='utf-8')
-    err = {'run-old': RuntimeError('404 Not Found'), 'run-ended-b': tracker.TaskGone('HTTP 401 Team not authorized'), 'T2': RuntimeError('timed out')}
+    err = {'run-old': RuntimeError('HTTP 404: task not found'), 'run-ended-b': tracker.TaskGone('HTTP 401 Team not authorized'), 'T2': RuntimeError('timed out')}
     monkeypatch.setattr(tracker, 'get_task', lambda i: {'name': 'x'} if i == 'T1' else (_ for _ in ()).throw(err[i]))
     w = str(tmp_path)
     assert track.route_target_live(w, {'to': 'run-live', 'kind': 'run'}) and not track.route_target_live(w, {'to': 'run-gone', 'kind': 'run'})

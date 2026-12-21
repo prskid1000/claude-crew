@@ -3,6 +3,7 @@ request each REST vendor builds (net.http recorded, no network).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area tracker. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import contextlib
 import importlib
+import json
 
 import pytest
 
@@ -140,9 +141,13 @@ def test_tracker_pure_and_local_flow(tr, monkeypatch):
         jsonio.write_state(paths.task_file('P7'), {'prior': {'at': at, 'found': []}})
         with pytest.raises(RuntimeError, match='refused') if not ok else contextlib.nullcontext():
             T.assert_prior('P7', what='wt new')
+    q = [{'op': 'status', 'id': i, 'arg': 'review', 'at': at, 'tries': 1} for at in ('2026-12-20T07:00:00Z', '2026-12-20T06:00:00Z')]   # 23.5 h: sent; 24.5 h: given up
+    jsonio.write_atomic(paths.kit_path('outbox'), '\n'.join(json.dumps(x) for x in q) + '\n')
+    assert [x.split()[0] for x in T.flush_outbox()] == ['SENT', 'GAVE']
     monkeypatch.delenv('KIT_NOW')
     gone = {'HTTP 404: task not found': True, 'Issue does not exist or you do not have permission to see it (404)': True, T.TaskGone('401 Team not authorized'): True,
-            'HTTP 401: token expired, resource not found': False, 'invalid token': False, 'timed out': False}
+            'HTTP 401: token expired, resource not found': False, 'invalid token': False, 'timed out': False, 'Error: config file not found': False,
+            '404 Not Found <html>nginx</html>': False, 'tracker (linear): workspace not found': False}
     assert {str(k): T.task_gone(k) for k in gone} == {str(k): v for k, v in gone.items()}   # an auth error is never "task gone"
     views = []   # a supervise beat views a task once across its processes; a write clears it; a nameless answer: one call
     monkeypatch.setenv('KIT_API_BEAT', 'b1')
@@ -320,3 +325,9 @@ def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
     assert R.prio_name('3', 'A B C D') == 'C' and R.prio_name('x', 'A') == 'x' and R.base('NOPE_ENV') == '<NOPE_ENV>'
     rows = R.tag_prune_rows('s', ['a', 'b', 'kit-x'], [], lambda t: 0 if t == 'a' else 1, lambda t: None, keep='kit-')
     assert [r['result'] for r in rows] == ['would delete', 'skipped (in use)', 'skipped (status label)']
+    monkeypatch.setattr(T, 'tr_cli', lambda exe, a: (_ for _ in ()).throw(RuntimeError('HTTP 401 Team not authorized')))   # an unknown id, or a token without the workspace
+    for team_ok, kind in ((True, T.TaskGone), (False, RuntimeError)):
+        monkeypatch.setattr(CU, 'rest', lambda m, u, b, w, _ok=team_ok: {} if _ok else (_ for _ in ()).throw(RuntimeError('401')))
+        with pytest.raises(RuntimeError) as ei:
+            CU._cli('task', 'view', 'zz9')
+        assert type(ei.value) is kind

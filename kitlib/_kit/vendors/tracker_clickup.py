@@ -2,7 +2,7 @@
 clickup; tracker.list = the list id of new tasks; tracker.statuses = the list's status names; tracker.workspace = the workspace
 id for a list move, else the CLI's config). REST v2/v3 for what the CLI lacks, with the CLI's stored token (never printed).
 HTTP 429: net.retry (CLI) and net.http (REST) wait it out.
-Sections: L18-147 helpers · L150-460 tracker
+Sections: L18-151 helpers · L154-464 tracker
 Usage: imported by _kit.tracker.init when tracker.type is clickup (registers itself). Exit codes: none (library)."""
 import os, re, sys
 import os.path as osp
@@ -23,6 +23,10 @@ def _cli(*args):
         if 'Team not authorized' not in str(e):
             raise
         ids = [str(x) for x in args[1:3] if re.fullmatch(r'[A-Za-z0-9]{1,30}', str(x))]
+        try:   # the same text means a token without workspace access: gone only when the token still reads its teams
+            rest('GET', f'{API}/team', None, 'token check')
+        except RuntimeError:
+            raise e from None
         raise T.TaskGone(f"{e} -> ClickUp says 401 'Team not authorized' for a task id it does not know: check the full id"
                          f"{' (' + ids[0] + '?)' if ids else ''}, e.g. from the branch CU-<id> or the task URL; the token is fine when other calls work") from None
 
