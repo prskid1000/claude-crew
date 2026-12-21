@@ -210,8 +210,8 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     nf = run('git -C r diff a...b -- x.py y.ts')   # named files: capped, no up-front hint
     assert nf['rewrite'] == 'git -C r diff a...b -- x.py y.ts | head -n 300' and 'sed -n 301,600p' in nf['why']
     assert not run('git -C r diff a...b -- x.py', 'default')   # named files outside bypass mode: untouched
-    lim = [run('git diff a...b | ' + t) for t in ('head -n 50', 'tail -300', 'sed -n 1,200p', 'grep x', 'head -n 2000', 'cat', 'tail -n +2')]   # CTX-2: a limiter counts when it keeps <= 300 lines
-    assert [bool(x) for x in lim] == [False] * 4 + [True] * 3, lim
+    lim = [run('git diff a...b | ' + t) for t in ('head -n 50', 'tail -300', 'sed -n 1,200p', 'grep x', 'head -n 2000', 'cat', 'tail -n +2', 'head -n -5')]
+    assert [bool(x) for x in lim] == [False] * 4 + [True] * 4, lim   # CTX-2: a limiter counts when it keeps <= 300 lines
     wait, out = "timeout 90 bash -c 'until grep -q EXIT= \"T/tasks/b1.output\"; do sleep 2; done'", 'T/tasks/b1.output'   # guard log 12-21: 14 wait + tail denied
     wt = [run(c) for c in (f'{wait}; tail -c 300 "{out}"', f'{wait}; tail -n +1 {out}', f'tail -n 5 {out}', f'{wait}; tail -n 5 q/x.log',
                            f'{wait}; tail -n 4000 {out}', f'tail -n 5 {out} # sleep')]
@@ -245,7 +245,8 @@ def test_fetch_json_read_in_the_same_call(tmp_path):   # faults 2026-12-19: curl
     assert [bool(run(get.replace(a, b))) for a, b in (('', ''), ('-o', '>'), ('curl', 'pokey.py api'), ('wc', 'kitbag.py shape'), ('-o j.json u', '-o /dev/null u; cp x j.json'),
                                                        ('-o j', '-o aj'), ('curl -o', 'wget -o'))] == [True] * 3 + [False] * 4
     kit = 'crafty.py tracker view 1 --json > j.json; python -c "import json;print(json.load(open(\'j.json\')).get(\'a\'))"'   # faults 2026-12-21: assignees are names
-    assert [bool(run(kit.replace(a, b))) for a, b in (('', ''), ('--json', '-Json'), ('--json ', ''), ('j.json;', 'j.json; kitbag.py shape j.json;'))] == [True] * 2 + [False] * 2
+    assert [bool(run(kit.replace(a, b))) for a, b in (('', ''), ('--json', '-Json'), (".get('a')", '[0]'), ('--json ', ''), ('j.json;', 'j.json; kitbag.py shape j.json;'),
+                                                       (".get('a'))\"", ")\"; for x in a; do echo $x; done"))] == [True] * 3 + [False] * 3   # only the code reading j.json counts
 
 
 def test_truncating_write_one_liner_denied(tmp_path):

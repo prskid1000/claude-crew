@@ -332,6 +332,7 @@ def test_state_todo_bare_name_lands_in_the_kitty_work_dir(tmp_path, mods, monkey
     monkeypatch.setattr(kt, 'runtime_dir', lambda: str(tmp_path / 'rt'))
     assert kt.todo_cmd(['add', 'kit-x.md', 'p1', 'one fix', 'a.py:1']) == 0
     assert (tmp_path / 'rt' / 'work' / 'agents' / 'kitty' / 'kit-x.md').is_file() and not (tmp_path / 'kit-x.md').exists()
+    assert kt.todo_cmd(['done', 'kit-x', 'p1', 'sha1']) == 0   # the name without .md finds kit-x.md
     assert kt.todo_cmd(['add', str(tmp_path / 'y.md'), 'p1', 'two', 'b']) == 0 and (tmp_path / 'y.md').is_file()
 
 

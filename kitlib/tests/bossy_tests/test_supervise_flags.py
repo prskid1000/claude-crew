@@ -621,7 +621,8 @@ def test_reread_meter_counts_unchanged_results_only(kit_env):
     for c in ('python kitbag.py lint 2>/dev/null', 'mvn -q test 2>&1', 'mvn test > b.log 2>&1; cat b.log', 'mvn test 2>&1 | grep -v DEBUG'):
         assert usage.context_cmd_cat(c) == 4, c
     # instructions: only the call's own note inject / kit doc reads (CTX-2: a chained board join counted as instructions)
-    assert [usage.context_cmd_cat(c) for c in ('cd k && python kitbag.py note inject --role x', 'python kitbag.py note inject --role x; python bossy.py board join -Type x')] == [0, 3]
+    assert [usage.context_cmd_cat(c) for c in ('cd k && python kitbag.py note inject --role x', 'python kitbag.py note inject --role x; python bossy.py board join -Type x',
+                                               'git -C k pull && python kitbag.py note inject', 'python -c "import re; print(open(\'k/SKILL.md\').read()[:900])"')] == [0, 3, 0, 0]
     # an item's guide is task input its tester reads whole (a brief), other run files kit data
     assert [usage.context_path_cat(f'D:/w/.claude/.state/qa-runs/r/{p}', 2) for p in ('guides/T1.md', 'run.json')] == [1, 3]
     # a context fix counts from when this clone's HEAD got it (reflog), not its commit date: older agents ran the old categories

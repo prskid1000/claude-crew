@@ -82,12 +82,12 @@ def test_reads_run_on_the_real_document(tmp_path):
     assert 'JSON text' in sread("for x in d['body']:\n print(x.get('id'))")['deny']   # a loop over its characters
     assert sread("k = 'zz'\nfor ch in d['body']:\n if ch == '1': k = 'body'\nprint(d[k])") is None   # later characters may set k: unknown after
     assert 'json.loads fails' in sread("print(json.loads(d['cut']))")['deny'] and 'deny' not in sread("print([x['id'] for x in json.loads(d['body'])])")   # parsed first: its reads pass
-    w = tmp_path / 'w.output'   # text, then JSON cut from it: the walk runs on that document
+    w = tmp_path / 'w.output'   # text, then JSON cut from it: walked
     w.write_text('agent noise\n{"result": "x", "n": 1}', encoding='utf-8')
     whead = f"import json\nt=open(r'{w.as_posix()}',encoding='utf8').read()\nd=json.loads(t[t.find('{{'):])\n"
     hit = gs.py_file_read(whead + "for r in d['results']:\n print(r)\nd['x']+=1", str(tmp_path), '')
     assert hit and "d['results']" in hit['deny']
-    assert 'deny' not in (gs.py_file_read(whead + "print(d.get('results'))", str(tmp_path), '') or {})   # tested: a note at most
+    assert 'deny' not in (gs.py_file_read(whead + "print(d.get('results'))", str(tmp_path), '') or {})   # a note at most
     assert gs.py_file_read(whead.replace("t[t.find('{'):]", 't[5:]') + "print(d['results'])", str(tmp_path), '') is None   # another cut: no guess
     g = "import json,glob;f=[x for x in glob.glob('w.out*')];t=open(f[0],encoding='utf8').read();d=json.loads(t[t.index('{'):]) if not t.startswith('{') else json.loads(t)\n"
     assert "d['events']" in gs.py_file_read(g + "print(d['events'])", str(tmp_path), '')['deny']   # one glob match, either parse
@@ -102,8 +102,8 @@ def test_reads_run_on_the_real_document(tmp_path):
         hit = gs.py_file_read(tail.format(tmp_path.as_posix(), folder, tmp_path.as_posix(), folder), str(tmp_path), '')   # a write into a missing folder
         assert (hit and 'os.makedirs' in hit['deny'] and 'does not exist' in hit['deny']) if folder == 'gone' and 'import' not in tail else hit is None, tail
     for ok in ("import json\nf='out.json'\njson.dump({'a': 1}, open(f, 'w'))\nd = json.load(open(f))\nprint(d['a'])", "import zipfile\nn='m.json'\nprint(zipfile.ZipFile('b.zip').open(n).read())",
-               "import json\nf='nofile.json'\ndef rd(f): return json.load(open(f))\nprint(rd('r.output')['k'], f)", f"import json, re\ns=open('{w.as_posix()}').read()\nd=json.loads(s[s.find('{{'):])\ne=json.loads(re.sub('k','q',s))\nprint(e['q'])"):
-        assert 'deny' not in (gs.py_file_read(ok, str(tmp_path), '') or {}), ok   # a name that is written, rebound or an archive member; changed text: no guess
+               "import json\nf='nofile.json'\ndef rd(f): return json.load(open(f))\nprint(rd('r.output')['k'], f)", f"import json, re\ns=open('{w.as_posix()}').read()\nd=json.loads(s[s.find('{{'):])\ne=json.loads(re.sub('k','q',s))\nprint(e['q'])", whead + "d['results']=[]\nprint(d['results'])"):
+        assert 'deny' not in (gs.py_file_read(ok, str(tmp_path), '') or {}), ok   # written, rebound, archived, changed or stored into: no guess
     wr = "open('{}/gone/f.json','w')".format(tmp_path.as_posix())
     assert gs.py_file_read(wr, str(tmp_path), f'cp -r a gone && python -c "{wr}"') is None   # an earlier step may make the folder
     assert "d['zz']" in gs.py_file_read(f"import json\nf='{w.name}'\nt=open(f).read()\nd=json.loads(t[t.find('{{'):])\nprint(d['n'], d['zz'])", str(tmp_path), '')['deny']   # a name set once holds the file

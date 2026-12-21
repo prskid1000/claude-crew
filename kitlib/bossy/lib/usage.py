@@ -1447,7 +1447,7 @@ def context_cmd_cat(c):
         return 4
     inst = r'(?i)note\s+inject|\b(SKILL|kit-admin|templates|AGENTS|CLAUDE)\.md'
     if re.search(inst, c):   # a chained call: its other steps decide (CTX-2: board join after note inject counted as instructions)
-        rest = [s for s in re.split(r'&&|\|\||;|\r?\n', c) if s.strip() and not re.search(inst, s) and not re.match(r'(?i)\s*(cd|export)\s|\s*\w+=\S*\s*$|\s*echo\b', s)]
+        rest = [s for s in re.split(r'&&|\|\||;|\r?\n', c) if not re.search(inst, s) and re.search(r'(bossy|crafty|kitbag|envy|devtools)\.py\S*\s+\w', s)]   # another kit verb only (revy: a quoted ; split python -c)
         return context_cmd_cat(' ; '.join(rest)) if rest else 0
     if re.search(r'(?i)resume-[\w.-]+\.md|[\\/]briefs?[\\/]|contracts?[\w-]*\.(md|json)|lead-notes', c):
         return 1

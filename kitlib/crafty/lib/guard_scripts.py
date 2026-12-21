@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-444 helpers · L447-1501 json walk · L1504-1542 edits · L1545-2078 commands · L2080-2135 agent id ·
-  L2137-2187 reads · L2189-2851 base tools"""
+Sections: L29-444 helpers · L447-1501 json walk · L1504-1542 edits · L1545-2079 commands · L2081-2136 agent id ·
+  L2138-2188 reads · L2190-2852 base tools"""
 import base64
 import fnmatch
 import glob
@@ -2035,7 +2035,8 @@ def check_script_faults(a, verb=None):
         word = r'(?<![\w.-])' + re.escape(leaf) + r'(?![\w.-])'
         if leaf and re.search(word, rest) and re.search(r'\bjson\.loads?\(', rest) and 'except' not in rest and not re.search(r'\bshape\b[^;&|\n]*' + word, rest):
             if fm.group('k'):
-                if not re.search(r'[\])]\s*\[|\w\[\s*\\?[\'"]|\.(get|items|keys|values)\(|\bfor\b', rest):
+                seg = next((c.group(2) for c in re.finditer(r'''-c\s+(["'])(.*?)(?<!\\)\1''', rest, re.S) if re.search(word, c.group(2))), rest)   # the python code that opens it
+                if not re.search(r'[\w\])]\s*\[(?!\s*\])|\.(get|items|keys|values)\(|\bfor\b', seg):
                     continue   # the whole document printed or passed on: nothing indexed
                 return (f"kit guard: {fm.group('k')} writes {f} in the same call that json-reads it, so its shape is unknown before the read "
                         f"(a list of names where a dict is expected): run the verb alone, then kitbag.py shape {f}, then read it (script-fault data-shape).")
@@ -2841,11 +2842,11 @@ def _git_limited(g):
     if lf in ('grep', 'wc', 'awk'):
         return True
     if lf in ('head', 'tail'):
-        m = re.search(r'(?:^|\s)(?:-n\s*|--lines[=\s]|-)(\+?)(\d+)\b', t)
-        return not m.group(1) and int(m.group(2)) <= GIT_CAP_LINES if m else not re.search(r'(^|\s)-c\b', t)   # default 10 lines; tail -n +N, -c bytes: no line count
+        m = re.search(r'(?:^|\s)(?:-n\s*|--lines[=\s]|-)([+-]?)(\d+)\b', t)
+        return not m.group(1) and int(m.group(2)) <= GIT_CAP_LINES if m else not re.search(r'(^|\s)-c\b', t)   # default 10 lines; tail -n +N, head -n -N, -c bytes: no line count
     if lf == 'sed':
-        m = re.search(r'-n\s+[\'"]?(\d+)\s*,\s*(\d+)\s*p', t)
-        return bool(m) and int(m.group(2)) - int(m.group(1)) < GIT_CAP_LINES
+        rs = re.findall(r'(\d+)\s*,\s*(\d+)\s*p', t) if re.search(r'(^|\s)-n\b', t) else []
+        return bool(rs) and sum(int(b) - int(a) + 1 for a, b in rs) <= GIT_CAP_LINES
     m = re.search(r'-(?:First|Last)\s+(\d+)', t, re.I) if lf in ('select-object', 'select') else None
     return bool(m) and int(m.group(1)) <= GIT_CAP_LINES
 adapters.register('guard', 'base-tools', {'check': check_base_tools})
