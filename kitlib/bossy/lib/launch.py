@@ -99,8 +99,8 @@ def budget(*, tool='', model='', window: int = 0, plan='', run='', json_=False, 
 
 
 # ---- names: args canon, run names, resume keys
-def args_canon(v):
-    """Hash sorted canonical JSON lines from parsed launch args (excluding argsFile)."""
+def args_canon(v, html=False):
+    """Hash sorted canonical JSON lines from parsed launch args (excluding argsFile); html: strings as a workflow sees them (& < > escaped)."""
     out = []
 
     def walk(x, p):
@@ -114,7 +114,7 @@ def args_canon(v):
         elif x is None:
             out.append(f'{p}\tobject:null')
         elif isinstance(x, str):
-            out.append(f'{p}\tstring:{x}')
+            out.append(f"{p}\tstring:{x.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;') if html else x}")
         elif isinstance(x, bool):
             out.append(f"{p}\tboolean:{str(x).lower()}")
         else:
@@ -502,7 +502,7 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
         return 1
     if canon:   # same values, other bytes (escapes, spacing): recorded under the workflow's -Fnv, the one its transcript names
         cg = args_canon(a)
-        if cg != canon.strip().lower():
+        if canon.strip().lower() not in (cg, args_canon(a, html=True)):   # workflow args arrive with & < > HTML-escaped (wf_c53bec22-412)
             print(f'MISMATCH: the args file differs from the args this workflow runs with (canon {cg}, workflow {canon}): it holds other args; rewrite it from the launch args')
             return 1
         got = fnv.strip().lower() or got
