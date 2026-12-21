@@ -9,9 +9,9 @@
   python -X utf8 kitlib/bossy/kitbag.py lint ...   # adds FLOW-* problems (never draws the page)
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path).
-Sections: L23-93 rules · L95-179 parts · L181-353 control · L355-670 parse · L672-916 link · L918-995 cycles · L997-1135 pack ·
-  L1137-1607 page · L1608 command · L1609-1717 impact · L1719-2197 receipt
-Exit codes: 0 ok · 2 usage error.
+Sections: L23-93 rules · L95-179 parts · L181-353 control · L355-670 parse · L672-916 link · L918-995 cycles · L997-1134 pack ·
+  L1136-1606 page · L1607 command · L1608-1716 impact · L1718-2198 receipt
+Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import hashlib, json, os, re, subprocess, sys, time
 import os.path as osp
@@ -114,7 +114,7 @@ class P:
         s.refs.append(list(r))
 
 def doc_bound(t):
-    """Find documentation section boundary character offset inside text t."""
+    """The loop bound a doc line states ('max 3 rounds', 'every 5 min', a named stop), normalised; '' when none."""
     m = DOC_BOUND.search(t or '')
     if not m:
         return ''
@@ -715,7 +715,7 @@ def fkind(f):
 
 def link(k, parsed, problems):
     """Link parsed per-file nodes/edges into global kit flow graph and detect unresolved refs."""
-    N, E, issues, grp = {}, {}, [], {}
+    N, E, issues = {}, {}, []
 
     def node(i, label, kind, f, ln=0, d='', end=0):
         if i not in N:
@@ -1064,9 +1064,8 @@ def pack(k, N, E, issues, named=()):
     counted = [it for it in issues if not it.get('deliberate')]
     counts = {'nodes': len(nodes), 'edges': len(edges), 'files': len([f for f in files if not f.startswith('(')]), 'issues': len(counted),
       'deliberate': len(deliberate), 'cycles': len(uniq)}
-    dirty = bool(subprocess.run(['git', '-C', k.dir, 'status', '--porcelain'], capture_output=True, text=True).stdout.strip()) if osp.isdir(k.dir) else False
     return {'kit': k.dir, 'generated': time.strftime('%Y-%m-%d %H:%M:%S'), 'files': fk, 'nodes': nodes, 'edges': edges,
-      'cycles': uniq[:80], 'issues': counted, 'deliberate': deliberate, 'dirty': dirty, 'counts': counts}
+      'cycles': uniq[:80], 'issues': counted, 'deliberate': deliberate, 'counts': counts}
 
 TESTF = re.compile(r'(?:^|/)tests?/|\.tests?\.\w+$')
 
@@ -1494,7 +1493,7 @@ function code(n) {
  $('#sh').innerHTML = svgI(KD[n.kk][1], n.col, 18) + `<span style="overflow-wrap:anywhere;min-width:0">${esc(n.l)}</span><small style="color:var(--mut);font-weight:400">${esc(KD[n.kk][2])}</small>`;
  const m = $('#meta'); m.style.display = 'block'; const iss = bad.get(n.i) || [];
  m.innerHTML = `<div class="f">${esc(f)}${n.ln ? ':' + n.ln : ''}</div>${desc ? `<div>${esc(desc)}</div>` : ''}${iss.map(it => `<div style="color:var(--bad)">⚠ ${esc(it.code)}: ${esc(it.text)}</div>`).join('')}
-  <div>${n.out.length} out · ${n.in.length} in${real ? ` · ${D.kit ? `<a href="vscode://file/${encodeURI(abs)}:${ln}">open in editor</a>` : ''}${D.repoUrl ? `<a target="_blank" rel="noopener" href="${D.repoUrl}/${encodeURI(f)}#L${ln}">view on GitHub</a>` : ''}<button class="lnk" id="cp">copy path:line</button>` : ' · '}<button class="lnk" id="cl">copy link</button>${kitL}</div>`;
+  <div>${n.out.length} out · ${n.in.length} in${real ? ` · ${D.kit ? `<a href="vscode://file/${encodeURI(abs)}:${ln}">open in editor</a>` : ''}${D.repoUrl ? `<a target="_blank" rel="noopener" href="${esc(D.repoUrl)}/${encodeURI(f)}#L${ln}">view on GitHub</a>` : ''}<button class="lnk" id="cp">copy path:line</button>` : ' · '}<button class="lnk" id="cl">copy link</button>${kitL}</div>`;
  const copy = (t, b) => { (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).catch(() => { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); document.execCommand('copy'); a.remove() }); b.textContent = 'copied' };
  if (real) $('#cp').onclick = () => copy(`${f}:${ln}`, $('#cp'));
  $('#cl').onclick = () => { toHash(); copy(location.href, $('#cl')) };
@@ -1731,7 +1730,7 @@ def blobs(kit, paths):
 
 def write_receipt(kit, query, file_areas, downstream, gap=None):
     """Appends {at, head, query, files: {path: blob}, fileAreas: {path: [area]}, downstream, areas[, gap]} to the branch's receipt file (last 60 kept)."""
-    rc, branch, _ = git(kit, 'rev-parse', '--abbrev-ref', 'HEAD', timeout=20)   # param-ok: hang bound
+    rc, branch, _ = git(kit, 'rev-parse', '--abbrev-ref', 'HEAD', timeout=kit_param('flow.gitTimeoutSec'))
     files = [f for f in file_areas if not f.startswith('(')]
     areas = sorted({a for f in files for a in file_areas[f]})
     if rc or branch in ('', 'HEAD') or not files:
@@ -1739,7 +1738,7 @@ def write_receipt(kit, query, file_areas, downstream, gap=None):
     p = receipt_file(kit, branch)
     old, _ = load_json(p)
     rows = (old or {}).get('receipts') or []
-    rows.append({'at': kit_stamp(), 'head': git(kit, 'rev-parse', 'HEAD', timeout=20)[1], 'query': query, 'files': blobs(kit, files), 'fileAreas': {f: file_areas[f] for f in files},   # param-ok: hang bound
+    rows.append({'at': kit_stamp(), 'head': git(kit, 'rev-parse', 'HEAD', timeout=kit_param('flow.gitTimeoutSec'))[1], 'query': query, 'files': blobs(kit, files), 'fileAreas': {f: file_areas[f] for f in files},
                  'downstream': [f"{x['kind']} {x['label']} ({x['file']}:{x['line']})" for x in downstream[:60]], 'areas': areas})
     if gap:
         rows[-1]['gap'] = {k: v for k, v in gap.items() if k != 'units'} | {'units': gap['units'][:30]}
@@ -1750,12 +1749,12 @@ def write_receipt(kit, query, file_areas, downstream, gap=None):
 
 def cmd_impact_diff(kit, flags):
     """--impact-diff [--base <ref>] [--json] [--no-receipt (a reviewer; the guard adds it for revy)]: every file changed since the merge-base (+ untracked), one receipt, its picked areas
-    (pick_areas; kitlib/tests/kit_tests.py with no -Area runs them)."""
+    (pick_areas; kitlib/tests/kit_tests.py with no --area runs them)."""
     base = flags.get('--base') or 'origin/main'
-    rc, mb, err = git(kit, 'merge-base', 'HEAD', base, timeout=20)   # param-ok: hang bound
+    rc, mb, err = git(kit, 'merge-base', 'HEAD', base, timeout=kit_param('flow.gitTimeoutSec'))
     mb, fb = mb.strip(), []
     if rc:   # no base ref (a fresh clone, no fetch): the working-tree diff against HEAD, said once (kitty-kit-5)
-        if git(kit, 'rev-parse', '--verify', 'HEAD', timeout=20)[0]:   # param-ok: hang bound
+        if git(kit, 'rev-parse', '--verify', 'HEAD', timeout=kit_param('flow.gitTimeoutSec'))[0]:
             print(f'flow --impact-diff: no merge-base with {base} and no HEAD: {err[:200]}', file=sys.stderr)
             return 2
         mb, fb = 'HEAD', [f'WARN no merge-base with {base} ({err.strip()[:120]}): picked from the working-tree diff against HEAD']
@@ -1843,7 +1842,7 @@ def named_areas(texts, path):
     return sorted({area_of(path)} if AREA_RX.match(path) and path in texts else set()) + sorted({a for a, t in area_texts(texts).items() if area_path(texts, a) != path and rx.search(t)})
 
 def merge_base(kit, base='origin/main'):
-    rc, mb, _ = git(kit, 'merge-base', 'HEAD', base, timeout=20)   # param-ok: hang bound
+    rc, mb, _ = git(kit, 'merge-base', 'HEAD', base, timeout=kit_param('flow.gitTimeoutSec'))
     return '' if rc else mb.strip()
 
 _RENAMES = {}
@@ -1862,7 +1861,7 @@ def diff_u0(kit, mb, path):
     return ''.join(s for s in re.split(r'(?m)^(?=diff --git )', out) if re.search(r'(?m)^\+\+\+ b/' + re.escape(path) + r'$', s)) if old else out   # the old path's own edit (a forwarder) is not this file's
 
 def hunk_lines(kit, mb, path):
-    """The new-side lines git diff -U0 changes in path since mb (a pure deletion: the line after it)."""
+    """The new-side lines git diff -U0 changes in path since mb (a pure deletion: the line before it, git's +N,0)."""
     out = diff_u0(kit, mb, path)
     return [ln for m in re.finditer(r'^@@ -\S+ \+(\d+)(?:,(\d+))? @@', out, re.M) for ln in range(int(m.group(1)), int(m.group(1)) + max(1, int(m.group(2) or 1)))]
 
@@ -2001,12 +2000,12 @@ def pick_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
     file or hunk no area names: a WARN line (add a case to the area that owns it)."""
     cap = int(kit_param('kitTests.maxAreas'))
     if (m := BUNDLE_SRC.match(path)):   # a workflow source: the areas of its bundle (rebuilt in the same change: lint BUNDLE-STALE)
-        return pick_areas(kit, data, texts, f'workflows/{m.group(1)}.js', mb, stable=stable)
+        return pick_areas(kit, data, texts, f'workflows/{m.group(1)}.js', mb, stable=stable, cover=cover)
     sc = plugin('scaffold')
     if path == sc.SHARED:   # the shared prelude: the areas of every workflow that carries it (kitbag.py bundle refills them)
         areas, wfs, why = set(), sorted(sc.bundle_sources(kit)), []
         for wf in wfs:
-            a, w = pick_areas(kit, data, texts, wf, mb, stable=stable)
+            a, w = pick_areas(kit, data, texts, wf, mb, stable=stable, cover=cover)
             areas |= set(a)
             why += w
         return sorted(areas), [f'{path}: shared by {len(wfs)} workflow(s)'] + why
@@ -2129,6 +2128,8 @@ def build(kit, public=False):
 def render(kit, out, quiet=False, data=None, public=False):
     """Write built flow graph HTML viewer and data bundle to out path."""
     data = data or build(kit, public)
+    if osp.isdir(kit):   # the page's "uncommitted" badge only: lint never pays for a git status
+        data['dirty'] = bool(git(kit, 'status', '--porcelain', timeout=kit_param('flow.gitTimeoutSec'), param='flow.gitTimeoutSec')[1])
     os.makedirs(osp.dirname(out), exist_ok=True)
     write(out, data, data.pop('_texts', {}))
     c = data['counts']

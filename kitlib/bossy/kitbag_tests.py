@@ -16,8 +16,8 @@ protected (guard areas, a test comment citing an owner or hard rule), names a co
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
 Sections: L26-128 store · L130-329 stability · L331-421 record · L423-586 audit · L588-1040 policy ·
-  L1042-1056 lint TEST-REAL (owner 2026-12-04) · L1058-1077 lint TEST-BUGNAME (owner 2026-12-09) ·
-  L1079-1175 lint NAME-TESTPREFIX (owner 2026-12-04)
+  L1042-1069 lint TEST-REAL (owner 2026-12-04) · L1071-1089 lint TEST-BUGNAME (owner 2026-12-09) ·
+  L1091-1202 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, contextlib, datetime, hashlib, io, json, os, re, statistics, sys, tokenize
 import os.path as osp
@@ -217,7 +217,7 @@ def area_files(kit):
 
 def kit_files(kit):
     """List tracked repository files under kit directory via git ls-files."""
-    rc, out, _ = git(kit, 'ls-files', timeout=30)   # param-ok: hang bound
+    rc, out, _ = git(kit, 'ls-files', timeout=kit_param('flow.gitTimeoutSec'))
     if not rc:
         return [x for x in out.split('\n') if x]
     return [osp.relpath(osp.join(r, f), kit).replace('\\', '/') for r, ds, fs in os.walk(kit)
@@ -416,8 +416,8 @@ def import_logs(path=None):
         rows = read_rows(path)
         if any(r.get('k') == 'import' for r in rows):   # a parallel first run imported meanwhile
             return 0
-        with open(path, 'w', encoding='utf-8') as fh:   # history first, then what was recorded since
-            fh.writelines(json.dumps(r, separators=(',', ':')) + '\n' for r in sorted(new + rows, key=lambda r: when(r['at'])))
+        jsonio.write_atomic(path, ''.join(json.dumps(r, separators=(',', ':')) + '\n'   # history first, then what was recorded since
+                                          for r in sorted(new + rows, key=lambda r: when(r['at']))))
     return len(new)
 
 # ---- audit: a one-time report of what to cut (proposals only) and what the tier saves
@@ -498,10 +498,10 @@ def replay(kit, n, tier):
     fl = plugin('flow')
     k = fl.load(kit)
     data, texts = fl.page_data(k, []), {f: k.texts.get(f, '') for f in k.files}
-    shas = git(kit, 'log', '--first-parent', '--format=%H', f'-{n * 3}', 'origin/main', timeout=30)[1].split()   # param-ok: hang bound
+    shas = git(kit, 'log', '--first-parent', '--format=%H', f'-{n * 3}', 'origin/main', timeout=kit_param('flow.gitTimeoutSec'))[1].split()
     out = []
     for sha in shas:
-        ch = [f for f in git(kit, 'diff', '--name-only', '--no-renames', f'{sha}^', sha, timeout=30)[1].split('\n') if f in k.fileset]   # param-ok: hang bound
+        ch = [f for f in git(kit, 'diff', '--name-only', '--no-renames', f'{sha}^', sha, timeout=kit_param('flow.gitTimeoutSec'))[1].split('\n') if f in k.fileset]
         if not any(f.endswith(CODE_EXT) for f in ch):
             continue
         b, a = set(), set()
@@ -554,7 +554,7 @@ def audit(kit, flags):
         os.makedirs(osp.dirname(osp.abspath(flags['--out'])), exist_ok=True)
         with open(flags['--out'], 'w', encoding='utf-8') as fh:
             fh.write(md)
-        print(f"tests audit: {flags['--out']}")
+        print(f"tests audit: {flags['--out']}", file=sys.stderr)   # stdout stays the --json document
     elif not flags.get('--json'):
         print(md)
     return 0
@@ -913,7 +913,7 @@ def diff_gap(kit, data, texts, changed, mb):
         hunks = [(int(h[1]), int(h[2] or 1)) for h in re.finditer(r'^@@ -\S+ \+(\d+)(?:,(\d+))? @@', diff or '', re.M)]
         gone = {s for s, n in hunks if not n} - {ln for s, n in hunks if n for ln in range(s, s + n)}
         # a pure deletion of whole defs adds no code line; one inside a surviving body removes logic: still counted
-        cut = {s for s in gone if not any(nd[3] <= s < nd[6] for nd in nodes if nd[2] == fi and nd[1] == 'fn' and nd[6])}
+        cut = {s for s in gone if not any(nd[3] <= s <= nd[6] for nd in nodes if nd[2] == fi and nd[1] == 'fn' and nd[6])}
         for u, n in changed_units(kit, data, f, mb, rl | doc | cut).items():
             fn = u.split('#', 1)[1]
             out['lines'] += n
@@ -975,7 +975,7 @@ def proposals(kit, m, rows=None, known=None):
 def risky(kit, m, n=15):
     """Uncovered functions in the files changed most over stableDays' ceil: where to add tests first."""
     w = window()
-    log = git(kit, 'log', f'--since={int(w["daysCeil"])}.days', '--name-only', '--format=', timeout=30)[1].split('\n')   # param-ok: hang bound
+    log = git(kit, 'log', f'--since={int(w["daysCeil"])}.days', '--name-only', '--format=', timeout=kit_param('flow.gitTimeoutSec'))[1].split('\n')
     churn = {}
     for f in log:
         if f.endswith(CODE_EXT) and not f.startswith('kitlib/tests/'):
@@ -986,7 +986,7 @@ def risky(kit, m, n=15):
 
 def name_pick(d, changed):
     """The fallback without a map (any repo): test files named after each changed file ({name}Test, test_{name}, {name}.spec ...)."""
-    tracked = git(d, 'ls-files', timeout=30)[1].split('\n')   # param-ok: hang bound
+    tracked = git(d, 'ls-files', timeout=kit_param('flow.gitTimeoutSec'))[1].split('\n')
     tx = re.compile(r'(?i)(^|/)(test_[^/]+|[^/]+(_test|Tests?|IT|\.spec|\.test)\.\w+)$|(^|/)tests?/')
     tests_ = [t for t in tracked if tx.search(t)]
     pick, gap = {}, []
@@ -1006,8 +1006,8 @@ def cmd_policy(flags):
     d = osp.abspath(flags['--dir']) if isinstance(flags.get('--dir'), str) else KIT_DIR
     base = flags.get('--base') if isinstance(flags.get('--base'), str) else 'origin/main'
     p, fl = policy(project), plugin('flow')
-    mb = git(d, 'merge-base', 'HEAD', base, timeout=20)[1].strip() or 'HEAD'   # param-ok: hang bound
-    changed = [f for f in git(d, '-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', mb, timeout=30)[1].split('\n') if f]   # param-ok: hang bound
+    mb = git(d, 'merge-base', 'HEAD', base, timeout=kit_param('flow.gitTimeoutSec'))[1].strip() or 'HEAD'
+    changed = [f for f in git(d, '-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', mb, timeout=kit_param('flow.gitTimeoutSec'))[1].split('\n') if f]
     res = {'project': project, 'dir': d, 'on': p['on'], 'policy': p, 'base': base, 'changed': len(changed)}
     m = load_map(project) if osp.normcase(d) == osp.normcase(KIT_DIR) else None
     if osp.normcase(d) == osp.normcase(KIT_DIR):
@@ -1041,10 +1041,18 @@ def cmd_policy(flags):
 
 # ---- lint TEST-REAL (owner 2026-12-04): logic tests fake; a test that spawns the kit, git or mysqld says so with @pytest.mark.real
 REAL_FIXTURES = {'run', 'cli', 'git_kit', 'mysqld'}
+WIDE_FIXTURES = {'kit', 'module_kit'}   # kit copies; counted once KA8-60 marks the tests it finds (warn_hook until then)
+WIDE_CALLS = {'copy_kit', 'proc.git', 'subprocess.run', 'subprocess.Popen', 'subprocess.call', 'subprocess.check_call', 'subprocess.check_output'}
+FN_DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
-def unmarked_real_tests(src):
-    """{test name: line}: module-level tests taking run / cli / git_kit / mysqld or calling entry(), without a `real` mark (module pytestmark counts)."""
-    import ast
+def real_uses(fn, fixtures, calls):
+    """fn takes one of fixtures or calls one of calls (a call by its dotted name)."""
+    return bool({a.arg for a in fn.args.args} & fixtures or any(isinstance(c, ast.Call) and ast.unparse(c.func) in calls for c in ast.walk(fn)))
+
+def unmarked_real_tests(src, wide=False, outer=()):
+    """{test name: line}: tests (module level, Test* class methods, async too) taking run / cli / git_kit / mysqld or calling entry(),
+    without a `real` mark (module pytestmark and class marks count). wide: also kit copies (kit, module_kit, copy_kit()), subprocess /
+    proc.git calls, and one level of the module's fixtures or helpers doing any of these, plus outer (conftest names that do)."""
     try:
         tree = ast.parse(src)
     except SyntaxError:
@@ -1052,18 +1060,22 @@ def unmarked_real_tests(src):
     real = lambda nodes: any('mark.real' in ast.unparse(n) for n in nodes)
     if real(n.value for n in tree.body if isinstance(n, ast.Assign) and any(getattr(t, 'id', '') == 'pytestmark' for t in n.targets)):
         return {}
-    return {n.name: n.lineno for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_') and not real(n.decorator_list)
-            and ({a.arg for a in n.args.args} & REAL_FIXTURES or any(isinstance(c, ast.Call) and getattr(c.func, 'id', '') == 'entry' for c in ast.walk(n)))}
+    fix, calls = (REAL_FIXTURES | WIDE_FIXTURES, {'entry'} | WIDE_CALLS) if wide else (REAL_FIXTURES, {'entry'})
+    if wide:   # one level: a module fixture or helper that spawns makes its users real
+        names = {n.name for n in tree.body if isinstance(n, FN_DEFS) and not n.name.startswith('test_') and real_uses(n, fix, calls)} | set(outer)
+        fix, calls = fix | names, calls | names
+    tests = [(n, []) for n in tree.body if isinstance(n, FN_DEFS)]
+    tests += [(m, c.decorator_list) for c in tree.body if isinstance(c, ast.ClassDef) and c.name.startswith('Test') for m in c.body if isinstance(m, FN_DEFS)]
+    return {n.name: n.lineno for n, marks in tests if n.name.startswith('test_') and not real(n.decorator_list + marks) and real_uses(n, fix, calls)}
 
 # ---- lint TEST-BUGNAME (owner 2026-12-09): kit tests cover features and their cases, never one test per bug (AGENTS.md "Corrections")
-BUG_NAME = re.compile(r'(?:^|_)(?:regression|regress|hotfix|bugfix|incident|(?:bug|fix|issue|ticket)_?\d+|20\d\d)(?:_|$)')
+BUG_NAME = re.compile(r'(?:^|_)(?:regression|regress|hotfix|bugfix|incident|(?:bug|fix|issue|ticket)_?\d+|20\d\d_[01]\d(?:_[0-3]\d)?)(?:_|$)')   # a date, not a number (test_cap_2048_rows)
 BUG_DOC = re.compile(r'^(?:(?:faults|supervise|retro|incident)\s+)?20\d\d-\d\d-\d\d\b'   # an incident date, run id or bug word leads it
                      r'|^(?!(?:utf|sha|iso|rfc|md)-)[a-z]+(?:-[a-z]+)*-\d+(?:\s+[A-Z]\d+)?\s*[:(]|^(?i:regression|bug|hotfix)\b\s*[:(]')
 
 def bug_named_tests(src):
     """{test name: line}: module-level tests named for one bug (regression / issue / ticket words, ids, dates) or whose docstring
     opens with an incident date or run id ('2026-12-08: ...', 'faults 2026-12-08: ...'); an 'owner <date>' spec citation is fine."""
-    import ast
     try:
         tree = ast.parse(src)
     except SyntaxError:
@@ -1083,7 +1095,6 @@ def prefix_problems(files, texts, runner_text=''):
     """NAME-TESTPREFIX: a test file outside the mirror (folder not core / runner / compare / <pkg>_tests, or a name not
     test_<module>[_<topic>] of that package); a test named with one word (test_<unit>_<behaviour>); a test_* function outside a
     test file (pytest collects a fixture or helper so named); an EXTENDED area with no test file."""
-    import ast
     mods = {}
     for f in files:
         p = f.split('/')
@@ -1126,9 +1137,25 @@ def lint_hook(k, problems, flags):
                       'behaviour name, or drop it when another test covers it (AGENTS.md "Corrections")')
                      for name, ln in bug_named_tests(k.texts.get(f) or '').items()]
 
+def warn_hook(k):
+    """TEST-REAL's wide scan (kit copies, subprocess, one wrapper level) as warnings until KA8-60 marks what it finds."""
+    outer = set()
+    for f in ('kitlib/tests/conftest.py', 'kitlib/tests/helpers.py'):   # the shared fixtures and helpers every test file sees
+        with contextlib.suppress(SyntaxError):
+            outer |= {n.name for n in ast.parse(k.texts.get(f) or '').body if isinstance(n, FN_DEFS)
+                      and real_uses(n, REAL_FIXTURES | WIDE_FIXTURES, {'entry'} | WIDE_CALLS)}
+    out = []
+    for f in sorted(x for x in k.files if re.match(r'kitlib/tests/(.+/)?test_[^/]+\.py$', x)):
+        src = k.texts.get(f) or ''
+        narrow = unmarked_real_tests(src)
+        out += [('TEST-REAL', f'{f}:{ln}', f'{name} copies the kit or spawns a process (directly or through one fixture or helper) '
+                 'without @pytest.mark.real: mark it real or fake it (kitlib/tests/conftest.py header)')
+                for name, ln in unmarked_real_tests(src, wide=True, outer=outer).items() if name not in narrow]
+    return out
+
 # ---- command
 def cmd_tests(a):
-    """CLI handler for `kitbag.py tests` (stats, audit, pick, gap)."""
+    """CLI handler for `kitbag.py tests` (record, stats, audit, policy, coverage)."""
     flags, rest = parse_opts(a, {'--out', '--commits', '--project', '--dir', '--base', '--build', '--tree'})
     verb = rest[0] if rest else ''
     if verb == 'record':
