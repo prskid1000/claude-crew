@@ -446,7 +446,7 @@ def report_html(title, code, item, res, map_, run, tester, date, guide_url, doc_
     if items(run.get('envLines')):
         a(_fact('Environment', '<br>'.join(esc(x) for x in items(run.get('envLines')))))
     a(_fact('Tested by', f'{esc(tester)} with Claude Code · {esc(date)}'))
-    a(_fact('Evidence', f"<a href='{esc(map_.get('folderLink'))}'>{ps(map_.get('label'))}</a> · {len(fs)} files"))
+    a(_fact('Evidence', f"<a href='{esc(map_.get('folderLink'))}'>{esc(map_.get('label'))}</a> · {len(fs)} files"))
     a('</table>')
     a(H2.format('#647c64', 16, '') + 'Results</h2>')
     a("<table style='border-collapse:collapse;width:100%'><tr>")

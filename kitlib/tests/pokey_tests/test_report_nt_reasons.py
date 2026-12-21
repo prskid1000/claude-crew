@@ -34,6 +34,8 @@ def test_reports_show_the_blocker():
     rd = report_data('T', 'T10', {'title': 'T'}, res, {'files': {}}, {}, 'qa', '2026-12-21', '')
     html = report_html('T', 'T10', {'title': 'T'}, res, {'files': {}, 'folderLink': ''}, {}, 'qa', '2026-12-21', '')
     assert rd['verdict'] == 'Passed so far — other-lane checks pending' and f"<b>{rd['verdict']}</b>" in html and (rd['pass'], rd['pend']) == (1, 1)
+    html = report_html('T', 'T10', {'title': 'T'}, res, {'files': {}, 'folderLink': "https://x/a'b", 'label': 'a&b'}, {}, 'qa', '2026-12-21', 'https://g/?a=1&b=2')
+    assert "href='https://x/a&#39;b'>a&amp;b</a>" in html and "href='https://g/?a=1&amp;b=2'" in html   # a ' or & in a link keeps the attribute whole
 
 
 def test_vague_blocker_fails_the_check():
