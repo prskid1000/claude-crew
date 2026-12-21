@@ -257,7 +257,7 @@ def _take(c, d, wait_dir, wf, lanes, agent, holder, since, wait_rec, state):
         booting = [l for l in free if any(re.match(rf'^{re.escape(lane_serial(l))}\s', x) for x in devs)]
         pick = booting[0] if booting else free[0]
     new = {'lane': pick.get('name'), 'serial': lane_serial(pick), 'since': now_s(), 'holder': holder,
-           **new_lease(agent, '', param('devices.manualHoldMinutes') if agent == 'manual' else 0)}   # no live holder for idle.graceMinutes: reclaimed
+           **new_lease(agent, '', param('devices.manualHoldMinutes', 240) if agent == 'manual' else 0)}   # no live holder for idle.graceMinutes: reclaimed
     _save(new, _lf(d, pick.get('name')))
     write_lease_log('acquire', 'lane', pick.get('name'), {**new, 'at': since})   # logged since = when it began to wait
     return pick

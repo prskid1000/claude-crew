@@ -142,7 +142,8 @@ def test_start_doc_warns_flow_blocks_skill_names_and_dup_facts():
     kit_import_path('bossy')
     real = osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))))
     same = 'Never print or copy a value from a local settings file anywhere.'
-    texts = {'AGENTS.md': f'code -> goals doc -> local loop -> review -> merge\nHeartbeat every 15 min (`supervise.heartbeatMinutes`).\n{same}\n',
+    texts = {'AGENTS.md': f'code -> goals doc -> local loop -> review -> merge\nHeartbeat every 15 min (`supervise.heartbeatMinutes`).\n{same}\n'
+                          'one area\'s tasks per agent (`buildy.grouping`)\n| E7 | a run ends | the merge -> a test of it -> note it -> cleanup later |\n',
              'ROUTER.md': '<!-- when steps.dev.mr=off -->\ncode -> MR -> review -> merge\n<!-- /when -->\nonly `steps.dev.review` here\n',
              'agents/a.md': f'---\nname: a\n---\n**Kind** x\n**Load first:** y\n## Steps\n**Finish:** z\n{same}\n',
              'agents/b.md': '**Load first:** y\n**Kind** x\n## Rules\n**Finish:** z\n',
@@ -168,7 +169,9 @@ def test_flow_line_renders_the_settings_at_step_0(kit_conf):
         'FLOW dev repo web: code -> tests -> local loop (rounds 1, waiver rule-x) -> MR -> CI (before review) -> merge (held: web) -> testing doc -> promoted'
         ' -> auto deploy (by target: staging ask) -> inTest']
     assert steps._shown({'a': 'auto', 'b': 'auto', 'c': 'auto', 'd': 'auto', 'e': 'ask'}) == '4 auto, e ask' and steps._shown(True) == 'all'   # a map over 3 keys: counted
-    kit_conf({'steps': {'dev': {'mr': 'off', 'local': 'off'}, 'test': {'verify': 'off'}}})
+    kit = kit_conf({'steps': {'dev': {'mr': 'off', 'local': 'off'}, 'test': {'verify': 'off'}}})
+    own = steps.flow_line('dev', kit=kit, over={'steps.tracker.inTest': 'off'})   # the given kit's layers; a class c pin refused; deploy.trigger unset: owner
+    assert 'push, no MR' in own and own.endswith('-> deploy word -> inTest')
     assert steps.flow_line('dev', over={'steps.dev.tests': 'test-first'}).startswith('FLOW dev: tests -> code -> goals doc -> push, no MR -> testing doc')   # mr off drops review, CI, merge
     assert notes.inject_start(['crafty']).startswith('FLOW dev: ') and notes.inject_start(['pokey']).startswith('FLOW test: prepare -> test -> retry NOT_TESTED -> note audit')
     assert 'FLOW' not in notes.inject_start(['kitty'])

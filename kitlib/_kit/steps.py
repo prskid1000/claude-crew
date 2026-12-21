@@ -1,5 +1,5 @@
 """steps.py: the one step resolver (owner 2026-12-16: every step one leaf, one key): registry, layers, org locks, kind / repo maps, run pins.
-Sections: L10-46 registry · L49-108 resolve · L111-145 read · L148-201 flow
+Sections: L10-46 registry · L49-108 resolve · L111-145 read · L148-204 flow
 Usage: from _kit.steps import step, step_on, step_gate, off_under, flow_lines (no CLI: kitbag.py flow --steps); workflows: prelude stepOn(k, a) over CONFIG steps (usage.workflow_steps).
 Inputs: kitlib/bossy/steps.registry.json; the settings layers (_kit.config.layers). Outputs: values only.
 Exit codes: none (library)."""
@@ -156,7 +156,7 @@ def _shown(v):
         for k, x in v.items():
             by.setdefault(str(x), []).append(str(k))
         return ', '.join(f"{', '.join(ks) if len(ks) <= 3 else len(ks)} {x}" for x, ks in by.items())
-    return 'all' if v is True else ', '.join(map(str, v)) if isinstance(v, list) else str(v)
+    return 'all' if v is True else (', '.join(map(str, v)) if len(v) <= 3 else str(len(v))) if isinstance(v, list) else str(v)
 
 
 def _fill(label, val):
@@ -172,10 +172,13 @@ def flow_line(flow, repos=(), over=None, kit=None):
     (over: a run's pins or a mode's values win); a label per value ('' drops the stage), or one text shown unless the value is off
     (a fixed stage has none); a `_drops` value drops the stages it names."""
     from .config import setting
-    src = kit if registry(kit) else None   # a kit folder without the registry (a test fixture): the code's own
-    reg, over = registry(src), over or {}
-    val = lambda k: over[k] if k in over else step(k, repos=repos, kit=src) if k in reg else setting(k, None, kit)
-    rows = sorted([(e['order'], k, e) for k, e in {**reg, **(_file(src).get('_flow') or {})}.items() if isinstance(e, dict) and e.get('flow') == flow], key=lambda r: r[0])
+    from .config import layers
+    src = kit if registry(kit) else None   # a kit folder without the registry (a test fixture): the code's own, the kit's layers
+    reg, over, ly, fl = registry(src), over or {}, dict(layers(kit)), _file(src).get('_flow') or {}
+    ctx = {'repos': list(repos or ()), 'org': ly.get('org') or None, 'user': ly.get('user') or None,
+           'run': {'steps': {k: v for k, v in over.items() if k in reg}, 'stepsDecision': True}}   # over as run pins: class c, org locks still hold
+    val = lambda k: resolve(k, reg, ly.get('machine'), ctx)['value'] if k in reg else over[k] if k in over else setting(k, (fl.get(k) or {}).get('default'), kit)
+    rows = sorted([(e['order'], k, e) for k, e in {**reg, **fl}.items() if isinstance(e, dict) and e.get('flow') == flow], key=lambda r: r[0])
     parts, drop = [], set()
     for _, key, e in rows:
         lb, v = e['label'], val(key)

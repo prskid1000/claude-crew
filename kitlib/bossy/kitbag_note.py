@@ -24,7 +24,7 @@ machine; --level kit refuses an org term. A kit note saved on the live clone wai
 /learny folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
 term, secret, a rule or decision not from the owner: bossy.py decide ask); a SAVED text a retired note held adds REGRESSION <id> (kitty step 7).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L34-168 cli · L171-245 lint · L248-335 start-doc shape (WARN first, owner dec-kit-rewrite)
+Sections: L34-168 cli · L171-245 lint · L248-336 start-doc shape (WARN first, owner dec-kit-rewrite)
 """
 import os
 import os.path as osp
@@ -299,11 +299,12 @@ def doc_warns(k):
             segs = ln.split('->')
             run = best = 0
             for s in segs:
-                run = run + 1 if term_rx and term_rx.search(s) else 0
+                run = run + 1 if term_rx and term_rx.match(s.strip(' `*_')) else 0   # a segment that starts with a stage
                 best = max(best, run)
             if len(segs) > 2 and best >= FLOW_RUN:
                 out.append(('FLOW-LITERAL', f'{f}:{i}', f'{best} flow stages chained: the FLOW line renders them (kitbag.py flow --steps dev|test); name a stage or its key'))
-            hit = next(((key, v) for key, v in keys if key in ln and re.search(rf'(?<![\w.-]){re.escape(v)}(?![\w-]|\.\d)', ln.replace(key, ''))), None)
+            near = lambda key, v: re.search(rf'{re.escape(key)}`?\s*[:=]\s*`?{re.escape(v)}(?![\w-])|(?<![\w.-]){re.escape(v)}(?![\w-])[^`\n]{{0,20}}`{re.escape(key)}', ln)   # the value beside its key
+            hit = next(((key, v) for key, v in keys if key in ln and near(key, v)), None)
             if hit:
                 out.append(('FLOW-LITERAL', f'{f}:{i}', f'names {hit[0]} with its value {hit[1]}: name the key only (its value varies by layer and mode)'))
         if f.startswith('agents/'):

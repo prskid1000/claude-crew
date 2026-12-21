@@ -333,11 +333,11 @@ FLOW_MARK = re.compile(r'<!-- flow ([\w,]+) -->')   # ROUTER.md: where start_con
 
 def flow_text(roles, kit=None, over=None, repos=(), flows=None):
     """The rendered FLOW lines (_kit/steps.py flow_lines) for the roles' skills (a role is a skill or a manifest agent); '' on none or an error."""
-    if flows is None:
-        man = ((jsonio.read_json(osp.join(kit or paths.KIT_DIR, 'kitlib', 'crafty', 'kit.example.json')) or {}).get('_manifest') or {}).get('agents') or {}
-        skills = [r if r in FLOW_SKILLS else ((man.get(r) or {}).get('skill') or '') for r in roles or []]
-        flows = [f for f in ('dev', 'test') if any(f in FLOW_SKILLS.get(s, ()) for s in skills)]
     try:
+        if flows is None:
+            man = ((jsonio.read_json(osp.join(kit or paths.KIT_DIR, 'kitlib', 'crafty', 'kit.example.json')) or {}).get('_manifest') or {}).get('agents') or {}
+            skills = [r if r in FLOW_SKILLS else ((man.get(r) or {}).get('skill') or '') for r in roles or []]
+            flows = [f for f in ('dev', 'test') if any(f in FLOW_SKILLS.get(s, ()) for s in skills)]
         from .steps import flow_lines
         return '\n'.join(x for x in flow_lines(flows, repos, over, kit) if not x.endswith(': ')) if flows else ''
     except Exception as e:   # fail-open: step 0 never breaks on a flow render
