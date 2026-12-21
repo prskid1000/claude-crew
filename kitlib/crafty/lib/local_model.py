@@ -1,7 +1,7 @@
 """crafty local: Claude Code, Claude Desktop or VS Code on a local model server (models.local), one seat per client (port of lib/local_model.py).
 Usage: crafty local <claude|desktop|code> [-Model id] [-Print] [-Json] [-Unsafe] [-WaitMinutes m] [-- <client args>] · claude -PromptFile f [-SchemaFile f] [-AgentType t] [-DeadlineSec s] · status [-Json] · resolve -Unit u [-Json] · run -JobFile f [-Fnv h] [-DeadlineSec 540] · smoke · bench <sub> ...
 Exit codes: 0 ok · 1 refused (forbidden model, RAM, server down, model not served, prompt over the context, client missing), smoke failed · 2 usage · 3 no seat, run: fall back to the cloud · 4 run: MISMATCH · 124 no answer in time (client ended) · else the client's (its 1-3 as 11-13).
-Sections: L22-306 config · L309-445 checks · L448-794 verb
+Sections: L22-306 config · L309-445 checks · L448-799 verb
 """
 import contextlib, datetime as dt, fnmatch, json, os, os.path as osp, re, shutil, subprocess, sys, time, urllib.request
 from typing import Literal
@@ -506,11 +506,16 @@ def _run_job(job_file, fnv, deadline_sec, agent, routed=True):
         cli.stop('local run: the job file is no JSON object')
 
     def fall(why, started=False):   # before the client starts: "FALLBACK cloud:"; after: "FALLBACK cloud (started):"
+        with contextlib.suppress(OSError):   # the job holds the whole prompt: never left behind
+            os.remove(job_file)
         add_run_on_fallback(unit, f"{'started: ' if started else ''}{why}")
         cli.stop(f"FALLBACK cloud{' (started)' if started else ''}: {unit} {why}", 3)
     rs = resolve_run_on(unit) if routed else {'on': 'local'}
     if rs['on'] != 'local':
         fall(f"is cloud ({rs['why']})")
+    if not (isinstance(job.get('schema'), dict) and job['schema']) or len(raw) > local_model_config()['maxJobChars']:
+        with contextlib.suppress(OSError):
+            os.remove(job_file)
     if not (isinstance(job.get('schema'), dict) and job['schema']):   # routing, not a failure (onLocal skips these): no log
         cli.stop(f'FALLBACK cloud: {unit} has no schema (a local step answers through StructuredOutput: agent(..., {{ schema }}))', 3)
     if len(raw) > local_model_config()['maxJobChars']:   # routing (onLocal skips these too): no log
@@ -562,7 +567,7 @@ def _run_job(job_file, fnv, deadline_sec, agent, routed=True):
         for f in (pf, sf, job_file):   # the job's files go with the run (the fallback log keeps why)
             with contextlib.suppress(OSError):
                 os.remove(f)
-    js = _js(val)
+    js = json.dumps(val, ensure_ascii=True, separators=(',', ':'))   # ASCII: U+2028 / U+2029 break the JS line match
     add_run_on_fallback(unit, 'answered', kind='run', chars=len(raw), sec=round(time.time() - t0))
     return f'REPLY {paths.fnv(js)} {js}'
 
@@ -747,7 +752,7 @@ def _start(client, rest, cfg, tok, model, unsafe, print_, json_, prompt_file, sc
                     t1 = time.time()
                     p.communicate(h.read(), timeout=lim)
                     rc = p.returncode
-                    if not rc and deadline_sec <= 0:   # a direct run's answer time: answerSec learns from it
+                    if not rc and deadline_sec <= 0 and wait_minutes != 0:   # a direct run's answer time (never the bench's): answerSec learns from it
                         with contextlib.suppress(Exception):
                             params.add_elapsed('models.local.answerSec', time.time() - t1)
                 except subprocess.TimeoutExpired:

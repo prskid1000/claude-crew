@@ -386,9 +386,9 @@ def test_local_run_falls_back_to_the_cloud_on_every_failure(kit_env, tmp_path, m
     monkeypatch.setattr(lm, 'model_mode', lambda: 'local')
     monkeypatch.setattr(lm, 'remove_local_ai', lambda n: None)
     monkeypatch.setattr(lm.subprocess, 'Popen', lambda *a, **k: type('P', (), {'returncode': 0, 'pid': 1, 'communicate': lambda s, i=None, timeout=None: ('', '')})())
-    assert st('', '', 1) == 0 and waits == [0.5, 1] and learned == ['models.local.queueMinutes']   # a capped wait that got a seat is learned
+    assert st('', '', 1) == 0 and waits == [0.5, 1] and learned == ['models.local.queueMinutes', 'models.local.answerSec']   # a capped wait that got a seat, the answer time: learned
     monkeypatch.setattr(lm, 'use_local_ai', lambda *a, **k: True)
-    assert st('', '', 0) == 0 and learned == ['models.local.queueMinutes']   # -WaitMinutes 0 (bench) is never learned
+    assert st('', '', 0) == 0 and learned == ['models.local.queueMinutes', 'models.local.answerSec']   # -WaitMinutes 0 (bench) is never learned
     monkeypatch.setattr(video, 'local_ai_state', real_state)   # one seat pool for every caller (steps, agents, bench): 6 at once on 5 seats
     monkeypatch.setattr(lm, 'use_local_ai', video.use_local_ai)
     got = [video.use_local_ai('local-model', agent=f'a{i}', wait_minutes=0, max_=5) for i in range(5)]
@@ -442,7 +442,10 @@ def test_local_probe_is_one_per_window_for_every_caller(kit_env, monkeypatch):
     monkeypatch.setenv('ANTHROPIC_CUSTOM_HEADERS', 'User-Agent: me')
     ev = lm.local_model_env('claude', {**cfg, 'env': {'ANTHROPIC_CUSTOM_HEADERS': 'X-A: 1'}}, '', 'm')
     assert ev['ANTHROPIC_CUSTOM_HEADERS'].split('\n') == ['User-Agent: me kit-local', 'X-A: 1'] and 'KIT_MODEL_MODE' not in ev and ev['ANTHROPIC_SMALL_FAST_MODEL'] == 'm'
-    assert 'Agent' not in json.loads(lm.local_model_agent_json('checky', ('Agent',)))['checky']['tools']   # a subagent would hold no seat
+    os.makedirs(osp.join(lm.paths.KIT_DIR, 'agents'), exist_ok=True)
+    with open(osp.join(lm.paths.KIT_DIR, 'agents', 'checky.md'), 'w', encoding='utf-8') as h:
+        h.write('---\ntools: Bash, Agent, Monitor\n---\nx')
+    assert json.loads(lm.local_model_agent_json('checky', lm.DROP_TOOLS))['checky']['tools'] == ['Bash', 'StructuredOutput']   # a subagent would hold no seat
     # runOn local takes effect only on production-shape evidence
     ro = {'a:x': 'local', 'a:y': {'on': 'local', 'evidence': {'s': {'shape': 'replay', 'qualifies': True, 'n': 50}}},
           'a:z': {'on': 'local', 'evidence': {'s': {'shape': 'production', 'qualifies': True, 'n': 12}}}}

@@ -30,7 +30,7 @@ A role: <agentType>:<step label> (workflow steps) or <agentType> (ad hoc). A tas
 the answer's schema (cloud.json shape). Store: <state>/local-bench/<set>/tasks/<id>/, <set>/<model>/ (runs/, results.json, score.json).
 Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage · deny-tool: 2 refused.
 Sections: L56-164 store · L167-304 runon · L307-341 reply parsing · L344-510 outcome · L513-669 build · L672-743 contract ·
-  L746-964 curate · L967-1441 run
+  L746-964 curate · L967-1443 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, time
 import os.path as osp
@@ -995,7 +995,8 @@ def cmd_run(a):
     deny = osp.join(md, 'deny-tools.json')   # production: every tool call but StructuredOutput is refused by a PreToolUse hook
     if prod:
         hook = f'"{sys.executable}" -X utf8 "{osp.abspath(__file__)}" deny-tool'.replace('\\', '/')
-        wjson(deny, {'hooks': {'PreToolUse': [{'matcher': '*', 'hooks': [{'type': 'command', 'command': hook}]}]}})
+        wjson(deny, {'hooks': {'PreToolUse': [{'matcher': '*', 'hooks': [{'type': 'command', 'command': hook}]}]},   # a crashed hook: the deny list still refuses
+                     'permissions': {'deny': ['Read', 'Grep', 'Glob', 'Bash', 'PowerShell', 'Write', 'Edit', 'WebFetch', 'WebSearch']}})
     for tid in ids:
         meta = rjson(osp.join(td, tid, 'meta.json'), {}) or {}
         psha = meta.get('promptSha')
@@ -1023,7 +1024,7 @@ def cmd_run(a):
             agent_type = re.split(r'[:@]', str(meta.get('role') or ''))[0] if prod else ''
             rest = ['--'] + (['--permission-mode', 'dontAsk', '--settings', deny] if prod else ['--tools=']) + flags
             argv = ([sys.executable, '-X', 'utf8', crafty, 'local', 'claude', '-Model', real, '-Agent', a.agent, '-WaitMinutes', '0', '-PromptFile', osp.join(td, tid, 'prompt.md')]
-                    + (['-SchemaFile', sf] if sent else []) + (['-AgentType', agent_type] if agent_type else []) + rest)
+                    + (['-SchemaFile', sf] if sent else []) + (['-AgentType', agent_type] if agent_type else []) + ['-DeadlineSec', str(a.timeoutsec)] + rest)
         t0 = time.time()
         from _kit.proc import spawn_hidden
         pin = None
@@ -1031,8 +1032,9 @@ def cmd_run(a):
             with open(osp.join(td, tid, 'prompt.md'), 'rb') as fh:
                 pin = fh.read()
         sin = {'stdin': subprocess.PIPE} if pin is not None else {}
-        pr = (subprocess.Popen(argv, cwd=osp.join(td, tid), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **sin) if os.name == 'nt'   # shares the console: Ctrl+C reaches it
-              else spawn_hidden(argv, cwd=osp.join(td, tid), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **sin))
+        cwd = osp.join(md, 'runs') if prod else osp.join(td, tid)   # production: never next to cloud.json (the reference answer)
+        pr = (subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **sin) if os.name == 'nt'   # shares the console: Ctrl+C reaches it
+              else spawn_hidden(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **sin))
         try:
             out, err = pr.communicate(pin, timeout=a.timeoutsec) if pin is not None else pr.communicate(timeout=a.timeoutsec)
             rc = pr.returncode
@@ -1224,7 +1226,7 @@ def summary(sc):
         rated = len(ss) - infra   # the rate counts every id but launcher refusals and server failures (a client error or token limit fails)
         rows.append({'role': role, 'tier': '/'.join(sorted({s.get('tier') or '?' for s in ss})), 'n': len(ss), 'accepted': sum(s['accepted'] for s in ss),
                      'rate': round(100 * sum(s['accepted'] for s in ss) / rated) if rated else None, 'infra': infra,
-                     'prodRate': round(100 * sum(bool(s.get('prodAccepted')) for s in ss) / rated) if rated else None, 'clientErr': sum(bool(s.get('clientErr')) for s in ss),
+                     'prodRate': round(100 * sum(bool(s.get('prodAccepted')) for s in ss) / rated) if rated and any('prodAccepted' in s for s in ss) else None, 'clientErr': sum(bool(s.get('clientErr')) for s in ss),
                      'badJson': sum(not s['strict'] for s in ss if s['rc'] == '0'),
                      'repairable': sum(s['repairable'] and not s['strict'] for s in ss if s['rc'] == '0'), 'toolText': sum(s['toolText'] for s in ss),
                      'timeouts': sum(s['rc'] == 'timeout' for s in ss), 'p50': round(statistics.median(secs), 1) if secs else None,
@@ -1257,7 +1259,7 @@ def write_evidence(a, sc):
         v = dict(v) if isinstance(v, dict) else {'on': v}
         ref = base.get(u, 100)   # the cloud's own agreement on this unit (run -Cloud), else the recorded output = 100
         shape = 'production' if shapes == {'production'} else 'replay'   # only production-shape evidence can move a unit to local
-        v['evidence'] = {**(v.get('evidence') or {}), a.set: {'model': a.model, 'shape': shape, 'accepted': acc, 'n': n, 'rate': round(100 * acc / n), 'cloudRate': ref,
+        v['evidence'] = {**(v.get('evidence') or {}), (a.set if shape == 'replay' else f'{a.set}~production'): {'model': a.model, 'shape': shape, 'accepted': acc, 'n': n, 'rate': round(100 * acc / n), 'cloudRate': ref,
                                                                'at': datetime.date.today().isoformat(), 'qualifies': 100 * acc / n >= ref - within}}
         ro[u] = v
     write_runon(p, ro)
@@ -1272,7 +1274,7 @@ def cloud_rates(st):
             continue
         for tid, s in (rjson(osp.join(root, d, 'score.json'), {}) or {}).items():
             u = bench_unit(rjson(osp.join(root, 'tasks', tid, 'meta.json'), {}) or {'role': s.get('role')}, units)
-            if u and not is_infra(s):
+            if u and s['rc'] == '0' and d == f"cloud-{s.get('cloudTier')}":   # a cloud error says nothing on agreement; only the unit's own tier
                 e = per.setdefault(u, [0, 0])
                 e[0] += bool(s['accepted'])
                 e[1] += 1
