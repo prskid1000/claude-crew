@@ -3,10 +3,9 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command reads
 the secret store; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L18-27 helpers · L30-73 deployed-env · L75-148 large-writes · L150-217 secrets · L220-255 full-tests"""
+Sections: L17-26 helpers · L29-72 deployed-env · L74-147 large-writes · L149-216 secrets · L219-254 full-tests"""
 import os
 import re
-import sys
 
 from _kit import adapters, proc
 from _kit.fmt import ps_num
@@ -17,7 +16,7 @@ from _kit.vendors.secret_store import secret_paths
 
 # ---- helpers: guard-scope functions (crafty.lib.guard), params as integers
 def _g(name):
-    """A guard-scope helper of crafty.lib.guard (imported late: it imports this module)."""
+    """A guard-scope helper of crafty.lib.guard (imported late: guard_scripts imports _g while guard may still load)."""
     from crafty.lib import guard
     return getattr(guard, name)
 
@@ -82,7 +81,7 @@ _LW_CLIENT = re.compile(r'(?:^|[;&|(]\s*|\n\s*)(?:&\s*)?(?:\w+=\S*\s+)*(mysql|ma
 _LW_PORT = re.compile(r'(?:\s-P\s*|--port[= ]|\bpsql\b[^|;&]*\s-p\s*|\bMYSQL_TCP_PORT=)(\d+)', re.I)
 # the count bound to its generator; 1ek alone with <= 4 digits before e (a uuid group or a sha is an id, not a count)
 _LW_GEN = re.compile(r'\brange\s*\(\s*(?:\d[\d_]*\s*,\s*)?(\d[\d_]*)\s*[,)]|\bgenerate_series\s*\(\s*\d+\s*,\s*(\d+)|\bseq\s+(?:\d+\s+)*(\d+)\b|'
-                     r'\bRECURSIVE\b[\s\S]*?\b\w+\s*<=?\s*(\d+)\b|\b\d+\.\.(\d[\d_]*)\b|\b10\s*\*\*\s*(\d)\b|(?<![\w.:/-])\d{1,4}e(\d)(?![\w.:/-])', re.I)
+                     r'\bRECURSIVE\b[\s\S]*?\b\w+\s*<=?\s*(\d+)\b|\b\d+\.\.(\d[\d_]*)\b|\b10\s*\*\*\s*(\d)\b|(?<![\w.:/-])(\d{1,4}e\d)(?![\w.:/-])', re.I)
 # a generator counts only next to a DB or file write (audit 2026-11-27)
 _LW_SINK = re.compile(r'\binsert\b|executemany|(?<![\d&>-])>{1,2}(?!&)\s*[^\s&|]|\b(tee|Out-File|Set-Content|Add-Content)\b|\.write\(|writelines|to_csv|'
                       r'open\([^)]*[\'"][wa]|\bcopy\s+\w+\s+from\b|to_sql|bulk_?(insert|create|write)|\bload\s+data\b|\b(mysql|psql|sqlcmd|mariadb|sqlite3)\b|\.execute\(', re.I)
@@ -117,8 +116,8 @@ def check_large_writes(a, verb=None):
         vals = []
         for i in range(1, 8):
             if gm.group(i) is not None:
-                v = int(gm.group(i).replace('_', ''))
-                vals.append(10 ** v if i >= 6 else v)
+                v = gm.group(i).replace('_', '').lower()
+                vals.append(10 ** int(v) if i == 6 else int(v.split('e')[0]) * 10 ** int(v.split('e')[1]) if i == 7 else int(v))   # 5e4: mantissa x 10**exp
         if [v for v in vals if v > lw_rows]:
             gen_hit += 1
     why = None
@@ -169,7 +168,7 @@ def _pw_hit(text):
 
 
 def login_literal(path, text):
-    """Test-KitLoginLiteral: a work/agents file with a password literal next to a login -> the deny text, else ''."""
+    """A work/agents file with a password literal next to a login -> the deny text, else ''."""
     path, text = str(path or ''), str(text or '')
     # a browser's --user-data-dir is no login (retro tidy-6); a key or a form word / verdict value is no secret (audit 2026-11-27)
     if (not re.search(r'[\\/]work[\\/]agents[\\/]', path, re.I)
@@ -193,7 +192,7 @@ _SEC_MSG = [
 
 
 def check_secrets(a, verb=None):
-    """Register-KitAdapter guard secrets: no command reads or prints the secret store's files."""
+    """Guard rule secrets: no command reads or prints the secret store's files."""
     sec_cmd = str(a.get('raw') or '')
     if re.search(r'\bcommit\b', sec_cmd, re.I):
         for rx, rep in _SEC_MSG:
@@ -219,7 +218,7 @@ adapters.register('guard', 'secrets', {'check': check_secrets})
 
 # ---- full-tests: rule-full-near (owner 2026-12-01 "dont allow full test run"): an agent runs its change's areas and named tests
 def check_full_tests(a, verb=None):
-    """Register-KitAdapter guard full-tests: no wide kit-tests run or whole product suite by an agent (the idle runs or a person's)."""
+    """Guard rule full-tests: no wide kit-tests run or whole product suite by an agent (the idle runs or a person's)."""
     if not str((a.get('hook') or {}).get('agent_id') or ''):
         return None   # the main session: a person's word runs there
     ft = str(a.get('cmd') or '')   # quoted text dropped: a message naming the flags is no run

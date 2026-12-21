@@ -8,7 +8,7 @@ Wire: multiprocessing.connection (send_bytes / recv_bytes), one UTF-8 JSON messa
 address(name): the client's address for a pipe name (import this module, or the same rule).
 Exit codes: 0 ended (idle, kit changed, failed request, stop) · 1 the pipe is taken (another server runs) or the guard did not load.
 
-Sections: L19-24 address · L27-33 _stamp · L36-43 _guard · L46-52 _noload_mark · L55-77 _call · L80-142 main"""
+Sections: L19-24 address · L27-39 _changed · L42-49 _guard · L52-58 _noload_mark · L61-83 _call · L86-150 main"""
 import contextlib, io, json, os, sys, threading, time
 import os.path as osp
 
@@ -24,13 +24,19 @@ def address(name):
     return osp.join(kit_path('cache', create=True), f'{name}.sock')
 
 
-def _stamp():
-    """The code the answer depends on (crafty + _kit .py / .json): a change ends the server (no stale code)."""
-    out = []
-    for d in (osp.join(SKILLS, 'crafty'), osp.join(SKILLS, '_kit')):
-        for root, _, names in os.walk(d):
-            out += [f'{n}|{os.stat(osp.join(root, n)).st_mtime_ns}' for n in names if n.endswith(('.py', '.json'))]
-    return ';'.join(sorted(out))
+def _changed(seen):
+    """True: a file the answer depends on (crafty + _kit .py / .json, every loaded kit module) changed or went since seen first
+    (seen: path -> mtime; a module loaded later joins at its first sight): a change ends the server (no stale code)."""
+    fs = [osp.join(root, n) for d in ('crafty', '_kit') for root, _, names in os.walk(osp.join(SKILLS, d)) for n in names if n.endswith(('.py', '.json'))]
+    fs += [f for m in list(sys.modules.values()) if (f := getattr(m, '__file__', None) or '').startswith(SKILLS + os.sep)]   # bossy guard rules too
+    for f in dict.fromkeys(fs):
+        try:
+            t = os.stat(f).st_mtime_ns
+        except OSError:
+            t = None
+        if seen.setdefault(f, t) != t:
+            return True
+    return False
 
 
 def _guard():
@@ -83,8 +89,10 @@ def main(argv):
     if not name or '--help' in argv:
         print('usage: guard_server.py -Pipe <name> (guard_client.py names it)')
         return 1 if not name else 0
-    s0 = _stamp()
+    seen = {}
+    _changed(seen)   # before the import: an edit while it loads still ends the server
     g = _guard()
+    _changed(seen)
     from _kit.paths import kit_path
     mk = osp.join(kit_path('cache'), f'{name}.noload')
     if not g:   # a half-loaded guard would answer every call with an empty allow: the client's plain path decides
@@ -123,7 +131,7 @@ def main(argv):
         last[0] = time.monotonic()
         try:
             raw = conn.recv_bytes().decode('utf-8')
-            stale = _stamp() != s0 or raw.strip() == '{"stop":true}'   # stop: tests, kitty
+            stale = _changed(seen) or raw.strip() == '{"stop":true}'   # stop: tests, kitty
             if stale or not raw.strip():
                 conn.send_bytes(b'{"reload":true}')
                 if stale:

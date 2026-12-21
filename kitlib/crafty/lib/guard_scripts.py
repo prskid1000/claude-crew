@@ -1,4 +1,4 @@
-"""Guard rules script-faults, file-dumps, base-tools.
+"""Guard rules script-faults, agent-id, file-dumps, base-tools.
 script-faults (owner 2026-11-25): agents' commands that fail the same way again and again (python -c through a .bat shim, bash -n
 failures, shell -Command payloads that do not parse, Git Bash /x arguments, bare java tools, case-clashing agent scripts, decide wait
 under timeout, /tmp in python / node code, sed -i on .py, cd to a missing folder, python -c opening a missing file or key or importing a
@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L30-460 helpers · L463-1504 json walk · L1507-1545 edits · L1548-2076 commands · L2078-2133 agent id ·
-  L2135-2185 reads · L2187-2834 base tools"""
+Sections: L29-444 helpers · L447-1489 json walk · L1492-1530 edits · L1533-2060 commands · L2062-2117 agent id ·
+  L2119-2169 reads · L2171-2818 base tools"""
 import base64
 import fnmatch
 import glob
@@ -22,9 +22,8 @@ from _kit.config import setting
 from _kit.fmt import ps_num
 from _kit.params import num as pnum, param
 from _kit.proc import run_exe, which
+from crafty.lib.guard import drive_path, is_rooted, is_win
 from crafty.lib.guard_localenv import _g
-
-_WIN = os.name == 'nt'
 
 
 # ---- helpers: guard scope, Windows paths, bash words, the python shim, Git Bash, parsers
@@ -53,30 +52,15 @@ def _u16_idx(s, off):
     return len(s)
 
 
-def _rooted(p):
-    """[IO.Path]::IsPathRooted."""
-    return bool(re.match(r'^([A-Za-z]:|[\\/])', p)) if _WIN else p.startswith('/')
-
-
-def _full(p):
-    """[IO.Path]::GetFullPath."""
-    return os.path.abspath(p)
-
-
-def _ps_norm(p):
-    return p.replace('/', '\\') if _WIN else p
-
-
 def _join_path(a, b):
-    """Join-Path a b (OS separators)."""
-    sep = '\\' if _WIN else '/'
-    return _ps_norm(a).rstrip('\\/') + sep + _ps_norm(b).lstrip('\\/')
+    """Join-Path a b (OS separators throughout, unlike guard._jp: deny texts and _split_path read them)."""
+    return (a or '').replace('/', os.sep).rstrip('\\/') + os.sep + (b or '').replace('/', os.sep).lstrip('\\/')
 
 
 def _split_path(p):
     """Split-Path p (the parent, OS separators); '' above a root."""
-    sep = '\\' if _WIN else '/'
-    p = _ps_norm(p or '')
+    sep = os.sep
+    p = (p or '').replace('/', sep)
     if re.match(r'^([A-Za-z]:)?[\\/]?$', p):
         return ''
     p = p.rstrip('\\/')
@@ -105,8 +89,8 @@ def _git_at(gw, cwd, win):
     """git [-C dir] <words>: (the folder it runs in, its words after -C dir)."""
     d = cwd
     if gw[:1] == ['-C'] and len(gw) > 1:
-        d, gw = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', gw[1]) if win else gw[1], gw[2:]
-        d = d if _rooted(d) else _join_path(cwd, d) if cwd else ''   # unknown base: no check
+        d, gw = drive_path(gw[1]) if win else gw[1], gw[2:]
+        d = d if is_rooted(d) else _join_path(cwd, d) if cwd else ''   # unknown base: no check
     return d, gw
 
 
@@ -293,7 +277,7 @@ _GITBASH = {}
 def git_bash():
     """Locate Git for Windows bash.exe (avoiding WSL System32 bash), or /bin/bash on POSIX."""
     if 'v' not in _GITBASH:
-        if not _WIN:
+        if not is_win():
             _GITBASH['v'] = '/bin/bash'
         else:
             git = which('git') or ''
@@ -310,7 +294,7 @@ def bash_parse(text):
         return ''
     t0 = time.monotonic()
     # igncr: a text pipe on Windows sends CRLF; bash wants LF
-    r = run_exe(exe, (['-o', 'igncr'] if _WIN else []) + ['-n'], timeout=max(0.1, pnum('guard.bashParseMs') / 1000), stdin=text.replace('\r\n', '\n'))
+    r = run_exe(exe, (['-o', 'igncr'] if is_win() else []) + ['-n'], timeout=max(0.1, pnum('guard.bashParseMs') / 1000), stdin=text.replace('\r\n', '\n'))
     try:
         from _kit.params import add_elapsed
         add_elapsed('guard.bashParseMs', time.monotonic() - t0, failed=r.timed_out)
@@ -814,8 +798,7 @@ def _tests_dir(raw, d, cwd=''):
     for t in re.findall(r'(?:^|[\s;&|(!])(?:test|\[\[?)\s+(?:!\s+)?-[de]\s+("[^"\n]*"|\'[^\'\n]*\'|[^\s;&|)]+)', raw):
         t = re.sub(r'^\$\{?(\w+)\}?(?=/|$)', lambda m: shell_var('$' + m.group(1), raw) or m.group(0), t.strip('"\''))
         t = t.replace('\\', '/').rstrip('/')
-        if os.name == 'nt':
-            t = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', t)
+        t = drive_path(t)
         at = t if not cwd or re.match(r'^([A-Za-z]:|/)', t) else _join_path(cwd, t)
         tp = t.lower().split('/')
         if parts[-1] in tp or (tp[-1] in parts and not os.path.isdir(at)):
@@ -1100,10 +1083,10 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
         else:
             front = re.findall(r'[\'"]([^\'"\r\n]*)[\'"]', m.group('l')) + front
     rel = dir_ if cwd == '' else cwd   # a script: relative inserts follow the shell's cwd, its own folder comes first
-    if not rel and any(not _rooted(p) for p in front + back):
+    if not rel and any(not is_rooted(p) for p in front + back):
         return None
-    here = [p if _rooted(p) else _join_path(rel, p) for p in front] + [dir_]
-    back = [p if _rooted(p) else _join_path(rel, p) for p in back]
+    here = [p if is_rooted(p) else _join_path(rel, p) for p in front] + [dir_]
+    back = [p if is_rooted(p) else _join_path(rel, p) for p in back]
     for p in here + back:   # the warm guard server would keep a then-missing folder cached as None
         sys.path_importer_cache.pop(p, None)
     kit_lib = os.path.dirname(os.path.dirname(os.path.abspath(paths.__file__)))
@@ -1154,7 +1137,7 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
             how = f'the repo venv ({venv}) python, or crafty.py check' if venv else f'pip list; Glob {top}.py'
             return {'note': f'kit guard: {what} imports {n}, which this python lacks ({how}) (script-fault py-import).'}
         return {'deny': f'kit guard: {what} imports {n}, which its sys.path ({dir_} + its inserts) does not hold: a kit module: {at[0]} (script-fault py-import).'}
-    loads = [f for f in (p if _rooted(p) else _join_path(rel, p) for p in specs if rel or _rooted(p))
+    loads = [f for f in (p if is_rooted(p) else _join_path(rel, p) for p in specs if rel or is_rooted(p))
              if os.path.isfile(f) and not re.search(r'(?i)[\\/]kitlib[\\/]', f)]   # outside kitlib: its own sys.path setup finds no kit
     return _py_kit_dep_miss(code, found, here + back, loads, kit_lib)
 
@@ -1208,7 +1191,7 @@ def _py_kit_dep_miss(code, found, path, loads=(), kit_lib=''):
             if top in sys.builtin_module_names or top in getattr(sys, 'stdlib_module_names', ()) or not pf.find_spec(top, [lib]):
                 continue   # not a kit module
             fd = os.path.dirname(f)   # a loaded file also finds its own folder and its literal inserts
-            s = pf.find_spec(top, path + [fd] + [p if _rooted(p) else _join_path(fd, p) for m in _PY_SYSPATH.finditer(src) for p in [m.group('p') or m.group('p2')] if p]
+            s = pf.find_spec(top, path + [fd] + [p if is_rooted(p) else _join_path(fd, p) for m in _PY_SYSPATH.finditer(src) for p in [m.group('p') or m.group('p2')] if p]
                              if f in loads else path)
             if s and not ('.' in dep and s.submodule_search_locations is None):
                 continue
@@ -1300,14 +1283,14 @@ def py_save_open(code, raw, at, dir_=''):
     if g and re.fullmatch(r'glob\.glob\([^)]*\)', g.group('e').strip()) and re.search(rf"\bopen\(\s*{re.escape(g.group('v'))}\[\s*(0|-1)\s*\]", code) \
             and any(n.lower() in leaf and fnmatch.fnmatch(n.lower() + '.json', leaf) for n in names) \
             and not re.search(r'[*?\[]', re.sub(r'[^\\/]*$', '', gp)) \
-            and not glob.glob(gp if _rooted(gp) or re.match(r'^[A-Za-z]:', gp) or not dir_ else _join_path(dir_, gp)):   # a file there now: no layout guess
+            and not glob.glob(gp if is_rooted(gp) or re.match(r'^[A-Za-z]:', gp) or not dir_ else _join_path(dir_, gp)):   # a file there now: no layout guess
         out = code[:g.start('e')] + f'[{_SAVE_LIT!r}]' + code[g.end('e'):]
         out = re.sub(rf"\bopen\(\s*{re.escape(g.group('v'))}\[\s*(0|-1)\s*\]", lambda _m: f'open({_SAVE_LIT!r}', out)
         return out, _save_doc(), g.group('p')
     if not m or re.sub(r'\.json$', '', _leaf_name(m.group('f'))) not in names:
         return code, None, ''
     f = m.group('f')
-    if '$' not in f and os.path.isfile(f if _rooted(f) or re.match(r'^[A-Za-z]:', f) or not dir_ else _join_path(dir_, f)):
+    if '$' not in f and os.path.isfile(f if is_rooted(f) or re.match(r'^[A-Za-z]:', f) or not dir_ else _join_path(dir_, f)):
         return code, None, ''   # a file there now (maybe another one of the same name): no layout guess
     return code[:m.start('f')] + _SAVE_LIT + code[m.end('f'):], _save_doc(), m.group('f')
 
@@ -1316,6 +1299,11 @@ def _save_doc():
     u = _J_UNK   # the layout kitlib/pokey/lib/api.py writes (pokey SKILL.md step 3); body: whatever the server sent
     return {'meta': dict.fromkeys(('code', 'check', 'target', 'tenant', 'user', 'at', 'durationMs', 'tool'), u),
             'request': dict.fromkeys(('method', 'url', 'headers', 'body'), u), 'response': dict.fromkeys(('status', 'headers', 'body'), u)}
+
+
+def _alone(raw, at):
+    """Only cd / export / VAR= run before raw[at:] (steps split on && || ; | & newline): no earlier step writes what it reads."""
+    return at >= 0 and all(re.match(r'\s*(cd\s|export\s|\w+=\S*\s*$|$)', s) for s in re.split(r'&&|\|\||[;|&\n]', raw[:at])[:-1])
 
 
 def py_glob_one(code, dir_, raw='', at=None):
@@ -1327,11 +1315,10 @@ def py_glob_one(code, dir_, raw='', at=None):
     pick = _PY_GLOB_PICK.fullmatch(m.group('e').strip()) if m else None   # v = sorted(glob(p))[-1]: v is the path itself (faults 2026-12-09)
     if not m or not (pick or _PY_GLOB_ONLY.fullmatch(m.group('e').strip())) or re.search(r'[*?\[]', re.sub(r'[^\\/]*$', '', m.group('p'))):
         return code
-    at = (raw.find(code.strip()[:40]) if raw else 0) if at is None else at
-    if at < 0 or any(not re.match(r'\s*(cd\s|export\s|\w+=\S*\s*$|$)', s) for s in re.split(r'&&|\|\||[;|]', raw[:at])[:-1]):
+    if not _alone(raw, (raw.find(code.strip()[:40]) if raw else 0) if at is None else at):
         return code
     v, p = re.escape(m.group('v')), m.group('p')
-    hits = glob.glob(p if _rooted(p) or re.match(r'^[A-Za-z]:', p) else _join_path(dir_, p))
+    hits = glob.glob(p if is_rooted(p) or re.match(r'^[A-Za-z]:', p) else _join_path(dir_, p))
     if pick:
         hits = [sorted(hits)[int(pick.group('i'))]] if hits and (pick.group('s') or len(hits) == 1) else []
         if not hits or not os.path.isfile(hits[0]) or not re.search(rf'\bopen\(\s*{v}\s*[,)]', code):
@@ -1371,10 +1358,10 @@ def py_file_read(code, dir_, raw, args=()):
                 loops += [a for a in args if a[:1] != '-' and re.search(r'[\\/.]', a) and not re.search(r'[$`*?\'"]', a)]
 
     def resolve(f):
-        f = re.sub(r'^/([A-Za-z])(?=/)', r'\1:', f.replace('\\\\', '\\'))
+        f = drive_path(f.replace('\\\\', '\\'))
         if re.match(r'^[A-Za-z]:|^\\\\', f):
             return f
-        return _join_path(dir_, f) if dir_ and not _rooted(f) else None   # /x and no cwd: unknown
+        return _join_path(dir_, f) if dir_ and not is_rooted(f) else None   # /x and no cwd: unknown
     for f in dict.fromkeys(opens + loops):
         p = resolve(f) if f != _SAVE_LIT else None
         if not p or os.path.isfile(p):
@@ -1389,8 +1376,7 @@ def py_file_read(code, dir_, raw, args=()):
             have, miss = up, ''
             while have and _split_path(have) and not os.path.isdir(have):
                 have, miss = _split_path(have), _leaf_name(have)
-            first = at0 >= 0 and all(re.match(r'\s*(cd\s|export\s|\w+=\S*\s*$|$)', s) for s in re.split(r'&&|\|\||[;|&\n]', raw[:at0])[:-1])   # an earlier step (npm ci, clone, unzip) may make it
-            if have and _split_path(have) and first and not _named_twice(raw, miss, src):
+            if have and _split_path(have) and _alone(raw, at0) and not _named_twice(raw, miss, src):   # an earlier step (npm ci, clone, unzip) may make it
                 return {'deny': f'kit guard: the python code opens {f}, but the folder {up} does not exist (nearest existing: {have}): Glob the real file there first (script-fault path-missing).'}
             continue
         stem = leaf[:6]
@@ -1402,15 +1388,14 @@ def py_file_read(code, dir_, raw, args=()):
                 with os.scandir(d) as it:
                     for e in it:
                         if e.is_file() and e.name.lower() == leaf.lower() and len(deep) < 3:
-                            deep.append(d.rstrip('\\/') + ('\\' if _WIN else '/') + e.name)
+                            deep.append(d.rstrip('\\/') + os.sep + e.name)
                         elif e.is_dir() and lv < 2:
                             queue.append((e.path, lv + 1))
             except OSError:
                 pass
         has = f"found at: {', '.join(deep)}" if deep else f"{up} holds: {', '.join(near)}" if near else f'{up} has no {stem}* file'
         return {'deny': f'kit guard: the python code opens {f}, which does not exist ({has}): open the real file (Glob finds it); a file made first: check os.path.exists (script-fault path-missing).'}
-    alone = at0 >= 0 and all(re.match(r'\s*(cd\s|export\s|\w+=\S*\s*$|$)', s) for s in re.split(r'&&|\|\||[;|&\n]', raw[:at0])[:-1])   # only cd / export / VAR= before it: no earlier step makes the folder
-    for m in _PY_OPEN.finditer(code) if alone else ():   # open('<folder>/x', 'w') into a folder that is not there (faults 2026-12-14: FileNotFoundError writing findings.json)
+    for m in _PY_OPEN.finditer(code) if _alone(raw, at0) else ():   # no earlier step makes the folder   # open('<folder>/x', 'w') into a folder that is not there (faults 2026-12-14: FileNotFoundError writing findings.json)
         if not re.search(r'^\s*,\s*[\'"][^\'"]*[wax]|\bmode\s*=\s*[\'"][^\'"]*[wax]', m.group('rest'), re.I) or code[:m.start()].endswith('.') \
                 or re.search(r'mkdir|makedirs|exist_ok|New-Item|-OutDir|-Save|\bis_?dir\(|chdir\(|copytree\(|extract(all)?\(|unpack_archive\(|\bmove\(|rename\(|subprocess|os\.system\(', src + raw):
             continue
@@ -1440,7 +1425,7 @@ def py_file_read(code, dir_, raw, args=()):
     p = resolve(f)
     if not save_doc and (not p or _named_twice(raw, _leaf_name(p), src) or not os.path.isfile(p) or os.path.getsize(p) > 4 * 1024 * 1024):   # cap up from 256 KB: big report files are walked too (fault 2026-12-18: a 1.7 MB report, an empty filtered list indexed [0]); the walk's budget still bounds the cost
         return None
-    dv_rx = r'\b(\w+)\s*=\s*' + (r'json\.load\(\s*open\(' if jl else rf"json\.loads\(\s*{jt.group('v')}\b")
+    dv_rx = r'\b(\w+)\s*=\s*' + (r'json\.load\(\s*open\(' if cut is None else rf"json\.loads\(\s*{jt.group('v')}\b")   # cut set: jl is the text read jt
 
     def own(k):   # a key the code makes itself
         q = re.escape(k)
@@ -1483,7 +1468,7 @@ def py_file_read(code, dir_, raw, args=()):
     miss = json_keys(doc, want) if want else []
     if not miss:   # a key found deeper only: indexed straight off the loaded document, the top level must hold it (faults 2026-12-04: KeyError 'checks')
         v = dv
-        head = rf'\b{re.escape(v.group(1))}' if v else r'json\.load\(\s*open\([^)]*\)\s*\)' if jl else r'(?!)'
+        head = rf'\b{re.escape(v.group(1))}' if v else r'json\.load\(\s*open\([^)]*\)\s*\)' if cut is None else r'(?!)'
         again = v and (len(re.findall(rf'\b{re.escape(v.group(1))}\s*=(?!=)', code)) > 1   # a reassigned name is no longer the document
                        or re.search(rf'\b{re.escape(v.group(1))}\s*=\s*json\.loads?\((?:[^()\n]|\([^()\n]*(?:\([^()\n]*\))?[^()\n]*\))*\)\s*\[', code))   # nor a part of it (d = json.load(...)['response'])
         top = [] if again else [m.group(2) for m in re.finditer(head + r'\[\s*([\'"])([^\'"\r\n]{1,80})\1\s*\]', code) if not own(m.group(2))]
@@ -1620,7 +1605,7 @@ def _py_anchor_miss(code, dir_):
             and stores.get(n.targets[0].id) == 1 and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)}   # p = '<file>'; open(p)
 
     def rp(x):   # one spelling per file: ./a.py, a.py and <cwd>/a.py match
-        return os.path.normcase(os.path.normpath(x if _rooted(x) or not dir_ else _join_path(dir_, x)))
+        return os.path.normcase(os.path.normpath(x if is_rooted(x) or not dir_ else _join_path(dir_, x)))
     wrote = set()   # files the code writes: read back after the write, the disk copy is stale (None: a path known only at run time)
     for n in ast.walk(tree):
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == 'open':
@@ -1643,7 +1628,7 @@ def _py_anchor_miss(code, dir_):
             known = all(isinstance(x, ast.Constant) for x in op.args[1:] + [k.value for k in op.keywords] + (val.args + [k.value for k in val.keywords] if dec else []))
             kw = {k.arg: k.value.value for k in op.keywords} if known else {}
             mode = op.args[1].value if len(op.args) > 1 else kw.get('mode', 'r')
-            p = f if not isinstance(f, str) or _rooted(f) else _join_path(dir_, f) if dir_ else None
+            p = f if not isinstance(f, str) or is_rooted(f) else _join_path(dir_, f) if dir_ else None
             if known and isinstance(p, str) and rp(p) not in wrote and isinstance(mode, str) and os.path.isfile(p) and os.path.getsize(p) <= 4 * 1024 * 1024:
                 with open(p, 'rb') as fh:
                     b = fh.read()
@@ -1703,7 +1688,7 @@ def check_script_faults(a, verb=None):
     cwd = str(hook.get('cwd') or '') or os.getcwd()
     cwd0 = cwd   # cwd follows cd; None after a cd to an unknown place
     is_bash = tool == 'Bash'
-    win = _g('is_win')()
+    win = is_win()
     fix = f"python -X utf8 {_g('kit_cmd')('dev')} dir -Agent <id> -Name"
     body = _DOC_BODY.sub(r'<<doc\3', raw)   # heredoc bodies are data
     segs = _g('split_command_segments')(body, 'Bash') if is_bash or not tool else []
@@ -1752,16 +1737,16 @@ def check_script_faults(a, verb=None):
                 if not hm.group('q') and re.search(r'[$`]', hm.group('b')):
                     continue   # <<EOF: bash expands the body, the file holds other text
                 hd_cd = re.findall(r'(?:^|[;&|\n(])\s*cd\s+("[^"]+"|\'[^\']+\'|[^\s;&|)]+)', raw[:hm.start()])
-                hd_dir = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', hd_cd[-1].strip('\'"')) if hd_cd else cwd0
-                hd_f = re.sub(r'^/([A-Za-z])(?=/)', r'\1:', hm.group('f').replace('\\', '/'))
+                hd_dir = drive_path(hd_cd[-1].strip('\'"')) if hd_cd else cwd0
+                hd_f = drive_path(hm.group('f').replace('\\', '/'))
                 hd_abs = hd_f if re.match(r'^[A-Za-z]:', hd_f) else _join_path(hd_dir, hd_f) if re.match(r'^[A-Za-z]:', hd_dir or '') else ''
                 if hd_abs and not re.search(r'[$`~*?]', hd_abs) and re.search(r'/work/(agents|qa-runs)/', hd_abs.replace('\\', '/'), re.I):
                     if hd_miss := py_script_miss(hd_abs, hm.group('b'), raw, hd_dir):
                         return hd_miss
     # the Bash tool and Git Bash on Windows change a command after bash -n passed (measured 2026-12-01)
     if win and is_bash:
-        if _ulen(raw) > _int('guard.bashMaxChars'):
-            return (f'kit guard: this Bash command is {_ulen(raw)} chars: the Bash tool breaks commands over ~7000 (-c: line <n>: unexpected EOF while '
+        if _ulen(raw) > (b_max := _int('guard.bashMaxChars')):
+            return (f'kit guard: this Bash command is {_ulen(raw)} chars, over guard.bashMaxChars ({b_max}): the Bash tool breaks long commands (-c: line <n>: unexpected EOF while '
                     'looking for a matching quote; bash -n passes). Write file content with the Write tool (a heredoc body is file content), then run a '
                     'short command (script-fault sh-quote).')
         # \\ arrives as \: in a quoted heredoc, '...', outside quotes and \\\\ in "..."; a ' inside "..." is no quote (faults 2026-12-03)
@@ -1789,7 +1774,7 @@ def check_script_faults(a, verb=None):
             fw = c['w']
             if fw and re.match(r'^(Set-Location|cd|sl|chdir|Push-Location|pushd|Pop-Location|popd)$', fw[0], re.I):
                 to = fw[1] if len(fw) == 2 and not re.search('Pop', fw[0], re.I) else None   # follows a literal location
-                ps_dir = (None if not to or re.search(r'[$`~*?]', to) else to if _rooted(to) else _join_path(ps_dir, to) if ps_dir else None)
+                ps_dir = (None if not to or re.search(r'[$`~*?]', to) else to if is_rooted(to) else _join_path(ps_dir, to) if ps_dir else None)
                 continue
             if (pc := py_code(fw)) and (fr := py_file_read(pc, ps_dir, raw)):
                 if fr.get('deny'):
@@ -1873,11 +1858,11 @@ def check_script_faults(a, verb=None):
                             f'(Write tool; {fix} x.py) and run python -X utf8 <file> (script-fault ps-parse).')
             # -File <an agent's own script>: parsed first, so a syntax slip costs no run
             fi = next((k for k, w in enumerate(words) if re.match(r'^-(f|file)$', w, re.I)), -1)
-            ps_f = re.sub(r'^/([A-Za-z])(?=/)', r'\1:', words[fi + 1].replace('\\', '/')) if 0 < fi and fi + 1 < len(words) else ''
+            ps_f = drive_path(words[fi + 1].replace('\\', '/')) if 0 < fi and fi + 1 < len(words) else ''
             # -File <a script that is not there> (faults 2026-12-03: an agent with no Write tool ran the file it never made)
             if (is_bash and ps_f.lower().endswith('.ps1') and '/' in ps_f and not re.search(r'[$*?~`]', ps_f) and not _named_twice(raw, _leaf_name(ps_f))   # ref-ok: a typed script path
                     and not re.search(r'\|\||2>\s*/dev/null', raw)):
-                ps_abs = ps_f if re.match(r'^[A-Za-z]:|^/', ps_f) else (_join_path(cwd, ps_f) if cwd and not _rooted(ps_f) else '')
+                ps_abs = ps_f if re.match(r'^[A-Za-z]:|^/', ps_f) else (_join_path(cwd, ps_f) if cwd and not is_rooted(ps_f) else '')
                 ps_up = _split_path(ps_abs) if ps_abs and not os.path.isfile(ps_abs) else ''
                 while ps_up and not os.path.isdir(ps_up):
                     ps_up = _split_path(ps_up)
@@ -1885,8 +1870,8 @@ def check_script_faults(a, verb=None):
                     near = [x for x in _ls(ps_up, False) if x.lower().endswith('.ps1')][:10]   # ref-ok: lists the folder's scripts
                     return (f"kit guard: script {words[fi + 1]} does not exist ({ps_up} holds: {', '.join(near) or 'no script'}): write it first (Write tool) "
                             "or run the code inline (pwsh -Command '<code>') (script-fault path-missing).")   # ref-ok: names what was typed
-            if 0 < fi and fi + 1 < len(words) and re.search(r'/work/agents/.+\.ps1$', words[fi + 1].replace('\\', '/'), re.I) and os.path.isfile(words[fi + 1]):   # ref-ok: an agent's own PowerShell script
-                with open(words[fi + 1], encoding='utf-8-sig', errors='replace') as fh:
+            if re.search(r'/work/agents/.+\.ps1$', ps_f, re.I) and os.path.isfile(ps_f):   # ref-ok: an agent's own PowerShell script
+                with open(ps_f, encoding='utf-8-sig', errors='replace') as fh:
                     pe = ps_parse_error(fh.read())
                 if pe:
                     return f'kit guard: {words[fi + 1]} does not parse ({pe}): fix it with the Edit tool, then run it (script-fault ps-parse).'
@@ -1911,14 +1896,13 @@ def check_script_faults(a, verb=None):
               and not re.search(rf'(?:\btest|\[\[?)\s+(?:!\s+)?-[de]\s+["\']?\$\{{?{lv.group(1)}\b', body)):   # the loop probes its own folder
             # for r in <abs dir> <abs dir>; do git -C $r ...: the first listed folder that is not there stands in (faults 2026-12-15)
             pw = pw[:pm_at] + [next((w for w in bash_words(fl.group(1)) if re.match(r'^([A-Za-z]:)?/', w) and not re.search(r'[$*?~`{]', w)
-                                     and not os.path.isdir(re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', w) if win else w)), pw[pm_at])] + pw[pm_at + 1:]
+                                     and not os.path.isdir(drive_path(w))),pw[pm_at])] + pw[pm_at + 1:]
         pm_probe = (re.search(r'^[^;&|\n]*?(\|\||2>\s*/dev/null)', rw[s_at:], re.I) if s_at >= 0 else re.search(r'\|\||2>\s*/dev/null', raw))
         if (is_bash and 0 < pm_at < len(pw) and not pm_probe
                 and not re.search(r'\b(mkdir|clone|worktree\s+add|wt\s+(new|lease)|init|cp|mv|ln|tar|unzip|rsync|venv|create)\b', raw, re.I)):
             pm_dir = pw[pm_at].replace('\\', '/')
-            if win:
-                pm_dir = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', pm_dir)
-            pm_abs = pm_dir if re.match(r'^([A-Za-z]:)?/', pm_dir) else (_join_path(cwd, pm_dir) if cwd and not _rooted(pm_dir) else '')
+            pm_dir = drive_path(pm_dir)
+            pm_abs = pm_dir if re.match(r'^([A-Za-z]:)?/', pm_dir) else (_join_path(cwd, pm_dir) if cwd and not is_rooted(pm_dir) else '')
             if pm_abs and not re.search(r'[$*?~`]', pm_dir) and not os.path.isdir(pm_abs) and not _tests_dir(raw, pm_dir, cwd):
                 pm_up = _split_path(pm_abs)
                 while pm_up and not os.path.isdir(pm_up):
@@ -1931,10 +1915,10 @@ def check_script_faults(a, verb=None):
                             f'{pm_leaf} to the real folder (repo folders: the repos setting, kitbag.py settings explain repos) (script-fault path-missing).')
         if is_bash and re.match(r'^(python[\d.]*|py)$', leaf) and not pm_probe and not py_code(words):
             py_arg = next((w for w in words[wi + 1:] if not w.startswith('-') and not re.match(r'^utf8$', w, re.I)), '')
-            py_f = re.sub(r'^/([A-Za-z])(?=/)', r'\1:', py_arg.replace('\\', '/'))
+            py_f = drive_path(py_arg.replace('\\', '/'))
             if (py_f.lower().endswith('.py') and '/' in py_f and not re.search(r'[$*?~`]', py_f) and not _named_twice(raw, _leaf_name(py_f))
                     and not any(w in ('-m', '-c') for w in words[wi + 1:words.index(py_arg) if py_arg in words else len(words)])):
-                py_abs = py_f if re.match(r'^[A-Za-z]:|^/', py_f) else (_join_path(cwd, py_f) if cwd and not _rooted(py_f) else '')
+                py_abs = py_f if re.match(r'^[A-Za-z]:|^/', py_f) else (_join_path(cwd, py_f) if cwd and not is_rooted(py_f) else '')
                 py_up = _split_path(py_abs) if py_abs else ''
                 if py_abs and py_up and os.path.isdir(py_up) and not os.path.isfile(py_abs):
                     near = [x for x in _ls(py_up, False) if x.lower().endswith('.py')][:10]
@@ -1979,8 +1963,8 @@ def check_script_faults(a, verb=None):
                     or re.search(r'\b(mkdir|touch|cp|mv|tee|unzip|tar)\b|\s-Save\s|(?<![2&])>\s*[^&\s]', body[:fl.start()])):   # the code checks it; an earlier step may make it
                 continue
             for fw in bash_words(fl.group(1)):
-                fp = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', fw) if win else fw
-                if not re.search(r'[$`~{]', fw) and not glob.glob(fp if _rooted(fp) else _join_path(cwd, fp)):
+                fp = drive_path(fw)
+                if not re.search(r'[$`~{]', fw) and not glob.glob(fp if is_rooted(fp) else _join_path(cwd, fp)):
                     return (f'kit guard: for {lv.group(1)} in ...: {fw} names no file, so bash passes it as typed and open(sys.argv[{j + 1}]) fails: '
                             f'drop the word, or skip it in the loop ([ -e "${lv.group(1)}" ] || continue) (script-fault path-missing).')
         if is_bash and (pc := py_code(words)) and (nm := py_name_miss(pc) or py_anchor_miss(pc, cwd, pa)):
@@ -1990,9 +1974,9 @@ def check_script_faults(a, verb=None):
                 return fr['deny']
             py_notes.append(fr['note'])
         if leaf in ('cd', 'pushd', 'popd'):   # cwd follows a literal cd; popd, cd -, bare cd: unknown
-            to = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', words[wi + 1]) if leaf != 'popd' and wi + 1 < len(words) and words[wi + 1] != '-' else None
+            to = drive_path(words[wi + 1]) if leaf != 'popd' and wi + 1 < len(words) and words[wi + 1] != '-' else None
             cwd = (None if not to or re.search(r'[$`~*?]', to) else to if re.match(r'^[A-Za-z]:', to)
-                   else _join_path(cwd, to) if cwd and not _rooted(to) else None)
+                   else _join_path(cwd, to) if cwd and not is_rooted(to) else None)
         # Git Bash turns a /x argument into C:/Program Files/Git/x for a Windows program (measured 2026-12-02): MSYS_NO_PATHCONV=1 (rewrite)
         # unless the segment also passes a mount path; pokey.py api turns it back itself
         if (win and is_bash and not re.search(r'MSYS_NO_PATHCONV=1|MSYS2_ARG_CONV_EXCL', raw, re.I) and _MS_LEAF.match(leaf)
@@ -2050,8 +2034,8 @@ def check_script_faults(a, verb=None):
                 f'put the file under {fix} <file> (script-fault posix-path).')   # arch-ok: matches agents' /tmp, writes none
     # an agent's own script about to run with $a / $A in one scope (the second spelling overwrites the first)
     for m in _AGENT_PS1.finditer(raw):
-        sp = re.sub(r'^/([A-Za-z])(?=/)', r'\1:', m.group('p'))
-        sp = sp if _rooted(sp) else _join_path(cwd0, sp)
+        sp = drive_path(m.group('p'))
+        sp = sp if is_rooted(sp) else _join_path(cwd0, sp)
         if os.path.isfile(sp):
             with open(sp, encoding='utf-8-sig', errors='replace') as fh:
                 cc = ps_case_clash(fh.read())[0]
@@ -2152,13 +2136,13 @@ def check_file_dumps(a, verb=None):
         d = cwd
         cds = list(_FD_CD.finditer(body[:m.start()]))
         if cds:
-            d = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', cds[-1].group('d').strip('\'"'))
+            d = drive_path(cds[-1].group('d').strip('\'"'))
         for f in [x for x in re.split(r'\s+', m.group('a')) if x and not x.startswith('-')]:
-            f = re.sub(r'^/([A-Za-z])(?=/)', r'\1:', f.strip('\'"'))
+            f = drive_path(f.strip('\'"'))
             if re.search(r'[$*?`{]', f) or re.search(r'\.(png|jpe?g|gif|webp|pdf|zip|exe|dll|class|jar)$', f, re.I):
                 continue
             try:
-                full = _full(f if _rooted(f) else _join_path(d, f))
+                full = os.path.abspath(f if is_rooted(f) else _join_path(d, f))
             except (OSError, ValueError):
                 continue
             if not os.path.isfile(full):
@@ -2250,11 +2234,11 @@ def format_base_call(cls, p, cwd, head):
     leaf, text = p.get('leaf') or '', p.get('text') or ''
 
     def full(f):
-        f = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', _var_path(str(f or '').strip('\'"'), p.get('raw') or ''))
+        f = drive_path(_var_path(str(f or '').strip('\'"'), p.get('raw') or ''))
         if f.startswith('$'):
             return f   # a variable the call computes: never joined to the folder
         try:
-            return _full(f if _rooted(f) else _join_path(cwd, f)).replace('\\', '/')
+            return os.path.abspath(f if is_rooted(f) else _join_path(cwd, f)).replace('\\', '/')
         except (OSError, ValueError):
             return f
     if cls == 'grep':
@@ -2345,7 +2329,7 @@ def format_base_call(cls, p, cwd, head):
             i += 1
         if name is not None and (nm := re.match(r'^(.*)[\\/]([^\\/]*)$', name)):
             # a shell glob (ls T8 T8/*) is relative to the cwd, never to the other folder named: no T8/T8
-            dir_ = nm.group(1) if shell or not dir_ or _rooted(nm.group(1)) else f'{dir_}/{nm.group(1)}'
+            dir_ = nm.group(1) if shell or not dir_ or is_rooted(nm.group(1)) else f'{dir_}/{nm.group(1)}'
             name = nm.group(2)
         if not name:
             name = '*'   # ls -R: **/*; guard_client glob_rule lets a small folder list whole and answers a big one with its counts
@@ -2560,7 +2544,7 @@ def check_base_tools(a, verb=None):
             hit['deny'] = msg
     w_max_l, w_max_c, code_max = _int('guard.writeMaxLines'), _int('guard.writeMaxChars'), _int('guard.inlineMaxLines')
     dbl = re.search(r'(?:[A-Za-z]:|/[A-Za-z])?[\\/][^\s\'"]*?\.claude[\\/]\.claude(?=[\\/\s\'"]|$)[^\s\'"]*', raw)
-    if dbl and not os.path.exists(re.sub(r'^/([A-Za-z])/', lambda m: m.group(1) + ':/', re.sub(r'(\.claude[\\/]\.claude).*', r'\1', dbl.group(0), flags=re.S))):   # a kit path built as <workspace root>/.claude + <kit dir> (36x in one run); a real doubled folder passes
+    if dbl and not os.path.exists(drive_path(re.sub(r'(\.claude[\\/]\.claude).*', r'\1', dbl.group(0), flags=re.S))):   # a kit path built as <workspace root>/.claude + <kit dir> (36x in one run); a real doubled folder passes
         fixed = re.sub(r'\.claude[\\/]\.claude', '.claude', dbl.group(0)).replace('\\', '/')
         fixed = re.sub(r'^/([A-Za-z])/', lambda m: m.group(1).upper() + ':/', fixed)
         say('kit-path', f'{dbl.group(0)} doubles .claude (the kit folder is <kit>, never <kit>/.claude)', 'the kit path itself', fixed)
@@ -2588,7 +2572,7 @@ def check_base_tools(a, verb=None):
         say('monitor', 'a poll loop (while / until + sleep) in the foreground', base_tool('Monitor'), 'Monitor command "until <check>; do sleep 5; done" timeout_ms 270000')
     sts = split_shell_statements(body, tool)
     seg_n, any_kit, slept = 0, False, 0.0
-    kr = _full(paths.KIT_DIR).replace('\\', '/').rstrip('/').lower() + '/'
+    kr = os.path.abspath(paths.KIT_DIR).replace('\\', '/').rstrip('/').lower() + '/'
     cwd_b = str(hook.get('cwd') or '') or os.getcwd()
     for st in sts:
         pipe = [c for c in (re.sub(r'^((do|then|else|elif|\{|\(|!)\s+)+', '', c, flags=re.I) for c in st)
@@ -2632,9 +2616,9 @@ def check_base_tools(a, verb=None):
             # cd <dir> && python -X utf8 <rel kit script>: resolved from <dir>; a subshell's cd stays in it, popd goes back
             cd_arg = next((x for x in w[wi + 1:] if not x.startswith('-')), None)
             if re.match(r'^(cd|pushd|set-location|sl|push-location)$', leaf) and cd_arg and not re.match(r'^\s*\(', st[0]):
-                t = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', _var_path(cd_arg, raw))
+                t = drive_path(_var_path(cd_arg, raw))
                 try:
-                    cwd_b = _full(t if _rooted(t) else os.path.join(cwd_b, t))
+                    cwd_b = os.path.abspath(t if is_rooted(t) else os.path.join(cwd_b, t))
                 except (OSError, ValueError):
                     pass
             elif re.match(r'^(popd|pop-location)$', leaf):
@@ -2642,7 +2626,7 @@ def check_base_tools(a, verb=None):
             kit_run = False
             if script0 and _KIT_RX.search(script0):
                 try:
-                    kit_run = _full(script0 if _rooted(script0) else os.path.join(cwd_b, script0)).replace('\\', '/').lower().startswith(kr)
+                    kit_run = os.path.abspath(script0 if is_rooted(script0) else os.path.join(cwd_b, script0)).replace('\\', '/').lower().startswith(kr)
                 except (OSError, ValueError):
                     kit_run = False
             any_kit = any_kit or kit_run

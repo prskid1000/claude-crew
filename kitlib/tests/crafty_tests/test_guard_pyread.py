@@ -16,6 +16,7 @@ def test_top_level_key_missing_but_found_deeper(tmp_path):
     assert hit and "['checks']" in hit['deny'] and 'spec' in hit['deny']   # a certain KeyError: denied, not noted
     assert 'note' in gs.py_file_read(f"import json\nd=json.load(open('{p}'))\nprint(d['checks'] if 'checks' in d else 0)", str(tmp_path), '')
     assert 'note' in gs.py_file_read(f"import json\nd=json.load(open('{p}'))\nprint(d['checks'] if d.get('checks') else 0)", str(tmp_path), '')
+    assert 'note' in gs.py_file_read(f"import json\nt=open('{p}').read()\nd=json.loads(t)\nprint(d['checks'] if 'checks' in d else 0)", str(tmp_path), '')   # a text read too
     assert gs.py_file_read(f"import json\nd=json.load(open('{p}'))\nprint(d['spec']['checks'])", str(tmp_path), '') is None
     (tmp_path / 'u.json').write_text('[{"q": 1}]', encoding='utf-8')
     (tmp_path / 'w.json').write_text('{"q": {"x": 1}}', encoding='utf-8')
@@ -465,9 +466,7 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
 
 
 def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path):
-    gd = importlib.import_module('crafty.lib.guard')
     gs = importlib.import_module('crafty.lib.guard_scripts')
-    assert hasattr(gd, 'run_guard') or True
     sub = tmp_path / 'sub'
     sub.mkdir()
     (sub / 'real.py').write_text('print(1)\n', encoding='utf-8')
@@ -478,7 +477,7 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert r2 and 'script-fault path-missing' in r2
     assert run(f'python -X utf8 {(sub / "real.py").as_posix()}') is None
     nm = f"python -c \"open('{sub.as_posix()}/nm/p.json')\""
-    assert f'nearest existing: {sub}' in run(nm) and run('npm ci && ' + nm) is None   # a missing folder on the way; an earlier step may make it
+    assert f'nearest existing: {sub}' in run(nm) and run('npm ci && ' + nm) is None and run('npm ci\n' + nm) is None   # a missing folder on the way; an earlier step may make it
     assert run('python -X utf8 ./real.py')['rewrite'] == 'python -X utf8 ./sub/real.py'   # tidy-20
     (tmp_path / 'b').mkdir()
     (tmp_path / 'b' / 'real.py').write_text('', encoding='utf-8')
@@ -603,5 +602,15 @@ def test_inline_cap_names_a_tool_the_role_has(monkeypatch):
     raw = "python -X utf8 - <<'EOF'\n" + 'print(1)\n' * 30 + 'EOF'
     msg = {t: gs.check_base_tools({'raw': raw, 'hook': {'tool_name': 'Bash', 'agent_type': t, 'tool_input': {'command': raw}}}) or '' for t in ('reader', 'kitty')}
     assert 'crafty.py gate' in msg['reader'] and 'Write, then run' not in msg['reader'] and 'Write, then run' in msg['kitty']
+
+
+def test_guard_paths_and_row_counts(monkeypatch):
+    """One resolve for the guard's path rules: Git Bash /d/x only on Windows; a 1ek count keeps its mantissa (5e4 = 50000)."""
+    gd, gl = importlib.import_module('crafty.lib.guard'), importlib.import_module('crafty.lib.guard_localenv')
+    monkeypatch.setenv('KIT_GUARD_OS', 'linux')
+    assert gd.resolve('/d/x', '') == gd._full('/d/x') and gd.resolve('a$b', '/') is None
+    monkeypatch.setenv('KIT_GUARD_OS', 'windows')
+    assert gd.drive_path('/d/x') == 'd:/x'
+    assert 'data.maxRows' in gl.check_large_writes({'raw': 'python -c "c.executemany(q, [(i,) for i in range(int(5e4))])"'})
 
 

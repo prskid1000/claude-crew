@@ -1,6 +1,7 @@
-"""kitlib/crafty/guard_server.py: one request answered in the caller's env, stop ends it, an unloadable guard exits 1 + marks.
+"""kitlib/crafty/guard_server.py: one request answered in the caller's env, stop ends it, any loaded kit module's edit ends it, an
+unloadable guard exits 1 + marks.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-server. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os, threading, time
+import json, os, sys, threading, time
 import os.path as osp
 
 from helpers import kit_import_path
@@ -36,6 +37,19 @@ def test_guard_server_answers_and_stops(kit_env, monkeypatch):
     assert c.recv_bytes() == b'{"reload":true}'
     t.join(5)
     assert rc == [0]
+
+
+def test_guard_server_stamps_loaded_kit_modules(tmp_path, monkeypatch):
+    import types
+    monkeypatch.setattr(guard_server, 'SKILLS', str(tmp_path))
+    rule = tmp_path / 'bossy' / 'lib' / 'rule.py'   # a bossy guard rule module: outside crafty and _kit
+    rule.parent.mkdir(parents=True)
+    rule.write_text('x = 1\n', encoding='utf-8')
+    monkeypatch.setitem(sys.modules, 'kit_test_rule', types.SimpleNamespace(__file__=str(rule)))
+    seen = {}
+    assert not guard_server._changed(seen) and not guard_server._changed(seen)
+    os.utime(rule, ns=(rule.stat().st_atime_ns, rule.stat().st_mtime_ns + 10 ** 9))
+    assert guard_server._changed(seen)
 
 
 def test_guard_server_unloadable_marks(kit_env, monkeypatch):

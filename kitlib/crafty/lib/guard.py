@@ -1,9 +1,9 @@
-"""guard.py: the PreToolUse guard: a deny, a rewrite, a note or nothing per tool call (port of crafty.py Invoke-Guard
-L1117-1869). The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
+"""guard.py: the PreToolUse guard: a deny, a rewrite, a note or nothing per tool call.
+The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L25-170 helpers · L173-223 shell parse · L226-429 ps parse · L432-949 guard state · L952-971 entry"""
-import copy, json, os, re, sys, time
+Sections: L25-191 helpers · L194-244 shell parse · L247-450 ps parse · L453-915 guard state · L918-937 entry"""
+import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
 from _kit import cli, config, host, paths, proc
@@ -96,6 +96,27 @@ def _full(p):
         return osp.abspath(p) if p else None
     except (ValueError, OSError, TypeError):
         return None
+
+
+def resolve(p, base, meta=r'[$*?<>|`]'):
+    """The full path of a typed word: Git Bash /d/x on Windows (drive_path), relative -> base; None: empty, a meta character, no base."""
+    if not p or (meta and re.search(meta, p)):
+        return None
+    p = drive_path(p)
+    if not is_rooted(p):
+        if not base:
+            return None
+        p = _jp(base, p)
+    return _full(p)
+
+
+def _two_args(fn):
+    """True: fn needs a second positional argument (a rule registered as fn(a, verb))."""
+    try:
+        ps = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return sum(p.default is p.empty and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD) for p in ps) >= 2
 
 
 def _rel(root, p):
@@ -448,27 +469,12 @@ def _is_kit_repo(repo, kit=None):
 
 
 def _pool_size(repo):
-    """Get-KitPoolSize (lib/wt_pool.py L323)."""
+    """The repo's worktree pool size (0: no pool, the kit itself)."""
     from crafty.lib import wt_pool
-    fn = getattr(wt_pool, 'pool_size', None)
-    if fn:
-        return int(fn(repo) or 0)
-    # _kit gap: wt_pool.pool_size not ported yet
-    from _kit import params
-    try:
-        if osp.exists(repo) and osp.samefile(repo, config.conf().kit):
-            return 0
-    except OSError:
-        pass
-    leaf = re.split(r'[\\/]', str(repo).rstrip('\\/'))[-1]
-    v = host.repo_conf(leaf, 'poolSize', None)
-    try:
-        return int(v) if v is not None else int(params.num('pool.size', None, leaf))
-    except (TypeError, ValueError):
-        return 0
+    return int(wt_pool.pool_size(repo) or 0)
 
 
-from crafty.lib.guard_rules import _CommandRules, _FileRules, _cli_words, _opt_val, _rule_fn   # noqa: E402,F401  the rule groups (re-exported)
+from crafty.lib.guard_rules import _CommandRules, _FileRules   # noqa: E402  imports this module's helpers above
 
 
 class _Guard(_FileRules, _CommandRules):
@@ -639,14 +645,10 @@ class _Guard(_FileRules, _CommandRules):
 
     # ---- paths: live clone, runtime kinds, write places
     def in_live(self, p, base):
-        """Return True if path p resolves inside the live kit checkout."""
-        if not self.live or not p or re.search(r'[$*?<>|`]', p):
+        """p's path relative to the live kit checkout when inside it (never .git), else None."""
+        if not self.live or not (f := resolve(p, base)):
             return None
-        if not is_rooted(p):
-            if not base:
-                return None
-            p = _jp(base, p)
-        rel = _rel(self.live, _full(drive_path(p)))
+        rel = _rel(self.live, f)
         if rel is not None and not re.match(r'^\.\.([\\/]|$)|^\.git([\\/]|$)', rel, re.I) and not is_rooted(rel):
             return rel
 
@@ -661,7 +663,7 @@ class _Guard(_FileRules, _CommandRules):
         return _git('-C', self.live, 'check-ignore', '-q', '--', rel).code == 0
 
     def live_file(self, p, base):
-        """Return True if p targets the live kit's writable runtime/state areas or external files."""
+        """True: p is a tracked (not git-ignored) file of the live kit outside its runtime and state folders."""
         own = '^(' + re.escape(self.rt_leaf) + '|' + re.escape(self.state_dir) + r')([\\/]|$)'
         rel = self.in_live(p, base)
         if rel and rel != '.' and not re.match(own, rel, re.I):
@@ -670,13 +672,7 @@ class _Guard(_FileRules, _CommandRules):
 
     def crlf_kit_file(self, p, base):
         """Git Bash sed -i rewrites tracked CRLF kit files LF."""
-        if not p or re.search(r'[$*?<>|`]', p):
-            return None
-        if not is_rooted(p):
-            if not base:
-                return None
-            p = _jp(base, p)
-        p = _full(drive_path(p))
+        p = resolve(p, base)
         if not p or not osp.isfile(p):
             return None
         top = _git_out('-C', _parent(p), 'rev-parse', '--show-toplevel')
@@ -692,14 +688,7 @@ class _Guard(_FileRules, _CommandRules):
 
     def full_of(self, p, base):
         """Resolve literal relative path p against base inside the kit, rejecting shell metacharacters."""
-        if not p or re.search(r'[$%~*?<>|`]', p):
-            return None
-        p = drive_path(p)
-        if not is_rooted(p):
-            if not base:
-                return None
-            p = _jp(base, p)
-        f = _full(p)
+        f = resolve(p, base, r'[$%~*?<>|`]')
         return f.rstrip('\\/') if f else None
 
     def runtime_kind(self, tok, base):
@@ -727,14 +716,7 @@ class _Guard(_FileRules, _CommandRules):
 
     def main_scratch(self, p, base):
         """Scratch at a shared main checkout's top (repos[].checkout)."""
-        if not p or not self.main_roots or re.search(r'[$*?<>|`]', p):
-            return False
-        p = re.sub(r'^/([A-Za-z])/', r'\1:/', p)
-        if not is_rooted(p):
-            if not base:
-                return False
-            p = _jp(base, p)
-        full = _full(p)
+        full = resolve(p, base) if self.main_roots else None
         return bool(full) and _parent(full).lower() in [x.lower() for x in self.main_roots] and not osp.exists(full)
 
     def stray_write(self, p, base):
@@ -745,14 +727,10 @@ class _Guard(_FileRules, _CommandRules):
         drive_rel = self.win and bool(re.match(r'^[\\/](?![\\/]|[A-Za-z]([\\/]|$))', p))
         if drive_rel and (_ieq(self.tool, 'Bash') or not base):
             return None
-        p = drive_path(re.sub(r'^~(?=[\\/]|$)', lambda m: self.uh, p))
+        p = re.sub(r'^~(?=[\\/]|$)', lambda m: self.uh, p)
         if drive_rel:
             p = _path_root(_full(base)).rstrip('\\/') + p
-        if not is_rooted(p):
-            if not base:
-                return None
-            p = _jp(base, p)
-        f = _full(p)
+        f = resolve(p, base, None)
         if not f:
             return None
         r0 = _path_root(f)
@@ -801,13 +779,9 @@ class _Guard(_FileRules, _CommandRules):
 
     def off_layout(self, p, base):
         """Runtime / state writes need a _paths name (guard.layout)."""
-        if not p or re.search(r'[$*?<>|`]', p):
+        p = resolve(p, base)
+        if not p:
             return []
-        if not is_rooted(p):
-            if not base:
-                return []
-            p = _jp(base, p)
-        p = _full(drive_path(p))
         out = []
         for root, kind in ((paths.runtime_dir(), 'runtime'), (osp.dirname(paths.kit_path('tracking')), 'durable')):
             rel = _rel(root, p)
@@ -848,12 +822,7 @@ class _Guard(_FileRules, _CommandRules):
         """Normalize word as a file path inside base for guard rule checks."""
         if not word or re.search(r'[$*?<>|`]', word):
             return None
-        p = drive_path(re.sub(r'^~(?=[\\/]|$)', lambda m: self.uh, word))
-        if not is_rooted(p):
-            if not base:
-                return None
-            p = _jp(base, p)
-        return _full(p)
+        return resolve(re.sub(r'^~(?=[\\/]|$)', lambda m: self.uh, word), base, None)
 
     # ---- adapters: rule modules last (script-faults after bans): notes only follow commands that run
     def run_adapters(self):
@@ -875,10 +844,7 @@ class _Guard(_FileRules, _CommandRules):
             if not check or kit_step(f'steps.guard.{name}', cfg=self.kc if isinstance(self.kc, dict) else {}) == 'off':   # a rule's leaf (class c rules never go off)
                 continue
             a = {'cmd': ad_cmd, 'raw': ad_raw, 'config': self.kc, 'hook': self.in_, 'rw': self.rw_cmd if self.rw_cmd is not None else self.cmd_in}
-            try:
-                why = check(a)
-            except TypeError:   # runtimes registered fn(a, verb)
-                why = check(a, None)
+            why = check(a, None) if _two_args(check) else check(a)   # runtimes registered fn(a, verb)
             if isinstance(why, dict):
                 if why.get('note'):
                     notes.append(why['note'])
